@@ -8,6 +8,8 @@ mod value;
 pub use error::{Error, ErrorKind, Position};
 pub use value::{Cons, Function, Symbol, Value};
 
+use std::iter;
+
 use reader::Reader;
 use value::Symbols;
 
@@ -18,6 +20,7 @@ pub struct Interpreter {
 
 impl Interpreter {
     pub fn read(&mut self, text: &str) -> Result<Vec<Value>, Error> {
-        Reader::new(text, &mut self.symbols).forms()
+        let mut reader = Reader::new(text);
+        iter::from_fn(|| reader.form(&mut self.symbols).transpose()).collect()
     }
 }

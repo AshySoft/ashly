@@ -12,7 +12,6 @@ pub(crate) struct Reader<'a> {
     offset: usize,
     position: Position,
     open: Vec<Open>,
-    symbols: &'a mut Symbols,
 }
 
 struct Open {
@@ -29,19 +28,18 @@ enum Kind {
 }
 
 impl<'a> Reader<'a> {
-    pub(crate) fn new(text: &'a str, symbols: &'a mut Symbols) -> Self {
-        Self { text, offset: 0, position: Position { line: 1, column: 1 }, open: Vec::new(), symbols }
+    pub(crate) fn new(text: &'a str) -> Self {
+        Self { text, offset: 0, position: Position { line: 1, column: 1 }, open: Vec::new() }
     }
 
-    pub(crate) fn forms(mut self) -> Result<Vec<Value>, Error> {
-        let mut forms = Vec::new();
+    pub(crate) fn form(&mut self, symbols: &mut Symbols) -> Result<Option<Value>, Error> {
         loop {
             self.skip_blank();
             let value = match self.peek() {
-                None => return self.open.last().map_or(Ok(forms), |open| Err(open.unfinished())),
+                None => return self.open.last().map_or(Ok(None), |open| Err(open.unfinished())),
                 Some(')') => self.close()?,
                 Some(opener @ ('(' | '\'' | '`' | ',')) => {
-                    self.nest(opener)?;
+                    self.nest(opener, symbols)?;
                     continue;
                 }
                 Some('.') if self.at_dot() => {
@@ -49,9 +47,11 @@ impl<'a> Reader<'a> {
                     continue;
                 }
                 Some('"') => self.string()?,
-                Some(_) => self.token()?,
+                Some(_) => self.token(symbols)?,
             };
-            forms.extend(self.deliver(value)?);
+            if let Some(form) = self.deliver(value)? {
+                return Ok(Some(form));
+            }
         }
     }
 
@@ -82,13 +82,13 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn nest(&mut self, opener: char) -> Result<(), Error> {
+    fn nest(&mut self, opener: char, symbols: &mut Symbols) -> Result<(), Error> {
         let at = self.position;
         self.bump();
         let kind = match opener {
             '(' => Kind::List { items: Vec::new(), dot: None, tail: None },
-            '\'' => Kind::Quote { prefix: "'", operator: self.symbols.intern(QUOTE) },
-            '`' => Kind::Quote { prefix: "`", operator: self.symbols.intern(BACKQUOTE) },
+            '\'' => Kind::Quote { prefix: "'", operator: symbols.intern(QUOTE) },
+            '`' => Kind::Quote { prefix: "`", operator: symbols.intern(BACKQUOTE) },
             _ if self.peek() == Some('@') => {
                 self.bump();
                 Kind::Comma { prefix: ",@" }
@@ -185,7 +185,7 @@ impl<'a> Reader<'a> {
         Err(Error { kind: ErrorKind::UnclosedString, position: at })
     }
 
-    fn token(&mut self) -> Result<Value, Error> {
+    fn token(&mut self, symbols: &mut Symbols) -> Result<Value, Error> {
         let at = self.position;
         let start = self.offset;
         while self.peek().is_some_and(|next| !ends_token(next)) {
@@ -198,19 +198,9 @@ impl<'a> Reader<'a> {
             Some(Err(kind)) => kind,
             None if token == ":" => ErrorKind::LoneColon,
             None if token.starts_with('#') => ErrorKind::Unreadable(token.to_owned()),
-            None => return Ok(self.symbol(token)),
+            None => return Ok(symbol(token, symbols)),
         };
         Err(Error { kind, position: at })
-    }
-
-    fn symbol(&mut self, token: &str) -> Value {
-        let name = token.to_lowercase();
-        match (name.as_str(), name.strip_prefix(':')) {
-            ("true", _) => Value::True,
-            ("false", _) => Value::False,
-            (_, Some(keyword)) => Value::Keyword(self.symbols.intern(keyword)),
-            (name, None) => Value::Symbol(self.symbols.intern(name)),
-        }
     }
 }
 
@@ -221,6 +211,16 @@ impl Open {
             Kind::Quote { prefix, .. } | Kind::Comma { prefix } => ErrorKind::MissingOperand(prefix),
         };
         Error { kind, position: self.at }
+    }
+}
+
+fn symbol(token: &str, symbols: &mut Symbols) -> Value {
+    let name = token.to_lowercase();
+    match (name.as_str(), name.strip_prefix(':')) {
+        ("true", _) => Value::True,
+        ("false", _) => Value::False,
+        (_, Some(keyword)) => Value::Keyword(symbols.intern(keyword)),
+        (name, None) => Value::Symbol(symbols.intern(name)),
     }
 }
 
