@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::builtins::Builtin;
+use crate::env::Env;
 use crate::error::{Error, ErrorKind, Position};
 use crate::value::{Cons, Symbol, Value};
 
@@ -45,7 +46,7 @@ pub(crate) struct Parameters {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Place {
+enum Place {
     TopLevel,
     LetBody,
     Inner,
@@ -69,7 +70,24 @@ impl<'a> Analyzer<'a> {
         Self { interpreter, blocks: Vec::new() }
     }
 
-    pub(crate) fn form(&mut self, form: &Value, at: Position, place: Place) -> Result<Node, Error> {
+    pub(crate) fn top_level(&mut self, form: &Value, at: Position) -> Result<Value, Error> {
+        let at = position(form, at);
+        if let Value::Cons(cell) = form
+            && matches!(&cell.car, Value::Symbol(operator) if operator.name() == "progn")
+        {
+            let forms = elements(&cell.cdr)
+                .filter(|forms| !forms.is_empty())
+                .ok_or_else(|| ErrorKind::Malformed("progn").at(at))?;
+            self.interpreter.descend(at)?;
+            let value = forms.into_iter().try_fold(Value::Empty, |_, form| self.top_level(form, at));
+            self.interpreter.depth -= 1;
+            return value;
+        }
+        let node = self.form(form, at, Place::TopLevel)?;
+        Ok(self.interpreter.eval(&node, &Env::default())?)
+    }
+
+    fn form(&mut self, form: &Value, at: Position, place: Place) -> Result<Node, Error> {
         let Value::Cons(cell) = form else {
             let kind = match form {
                 Value::Symbol(name) => Kind::Variable(name.clone()),
@@ -277,7 +295,7 @@ pub(crate) fn elements(list: &Value) -> Option<Vec<&Value>> {
     matches!(rest, Value::Empty).then_some(elements)
 }
 
-pub(crate) fn position(form: &Value, at: Position) -> Position {
+fn position(form: &Value, at: Position) -> Position {
     match form {
         Value::Cons(cell) => cell.position.unwrap_or(at),
         _ => at,

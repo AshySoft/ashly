@@ -5,6 +5,7 @@ use crate::analyzer::{Key, Kind, Lambda, Node, Parameters};
 use crate::builtins::Builtin;
 use crate::env::{Binding, Env};
 use crate::error::{Error, ErrorKind, Position};
+use crate::printer::culprit;
 use crate::value::{Function, Symbol, Value};
 
 pub(crate) enum Unwind {
@@ -20,6 +21,15 @@ pub(crate) enum Callee {
 impl From<Error> for Unwind {
     fn from(error: Error) -> Self {
         Self::Error(error)
+    }
+}
+
+impl From<Unwind> for Error {
+    fn from(unwind: Unwind) -> Self {
+        match unwind {
+            Unwind::Error(error) => error,
+            Unwind::Return { block, at, .. } => ErrorKind::BlockExited(culprit(block.name())).at(at),
+        }
     }
 }
 

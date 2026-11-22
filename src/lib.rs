@@ -17,10 +17,8 @@ use std::collections::HashMap;
 use std::iter;
 use std::rc::{Rc, Weak};
 
-use analyzer::{Analyzer, Place, elements, position};
-use env::{Env, Frame};
-use eval::Unwind;
-use printer::culprit;
+use analyzer::Analyzer;
+use env::Frame;
 use reader::Reader;
 use value::Symbols;
 
@@ -62,29 +60,9 @@ impl Interpreter {
         let mut reader = Reader::new(text);
         let mut last = None;
         while let Some((at, form)) = reader.form(&mut self.symbols)? {
-            last = Some(self.top_level(&form, at)?);
+            last = Some(Analyzer::new(self).top_level(&form, at)?);
         }
         last.ok_or_else(|| ErrorKind::NoForms.at(Position { line: 1, column: 1 }))
-    }
-
-    fn top_level(&mut self, form: &Value, at: Position) -> Result<Value, Error> {
-        let at = position(form, at);
-        if let Value::Cons(cell) = form
-            && matches!(&cell.car, Value::Symbol(operator) if operator.name() == "progn")
-        {
-            let forms = elements(&cell.cdr)
-                .filter(|forms| !forms.is_empty())
-                .ok_or_else(|| ErrorKind::Malformed("progn").at(at))?;
-            self.descend(at)?;
-            let value = forms.into_iter().try_fold(Value::Empty, |_, form| self.top_level(form, at));
-            self.depth -= 1;
-            return value;
-        }
-        let node = Analyzer::new(self).form(form, at, Place::TopLevel)?;
-        self.eval(&node, &Env::default()).map_err(|unwind| match unwind {
-            Unwind::Error(error) => error,
-            Unwind::Return { block, at, .. } => ErrorKind::BlockExited(culprit(block.name())).at(at),
-        })
     }
 
     fn descend(&mut self, at: Position) -> Result<(), Error> {

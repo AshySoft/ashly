@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use crate::error::{Error, ErrorKind, Position};
 use crate::value::{Symbol, Symbols, Value};
 
@@ -161,8 +159,7 @@ impl<'a> Reader<'a> {
                     let at = Some(*at);
                     Value::cons(Value::Symbol(operator.clone()), Value::cons(value, Value::Empty, at), at)
                 }
-                Some(Open { kind: Kind::Comma { prefix: ",@" }, .. }) => Value::CommaAt(Rc::new(value)),
-                Some(Open { kind: Kind::Comma { .. }, .. }) => Value::Comma(Rc::new(value)),
+                Some(Open { kind: Kind::Comma { prefix }, .. }) => Value::marker(value, *prefix == ",@"),
             };
             self.open.pop();
         }

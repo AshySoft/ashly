@@ -188,7 +188,7 @@ fn equal(left: &Value, right: &Value) -> bool {
                 true
             }
             (Value::Comma(left), Value::Comma(right)) | (Value::CommaAt(left), Value::CommaAt(right)) => {
-                pending.push((left, right));
+                pending.push((&left.car, &right.car));
                 true
             }
             (Value::Empty, Value::Empty) | (Value::False, Value::False) | (Value::True, Value::True) => true,

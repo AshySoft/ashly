@@ -15,7 +15,7 @@ enum Node {
 impl Node {
     fn of(value: &Value) -> Option<Self> {
         match value {
-            Value::Cons(cell) => Some(Self::Cons(Rc::clone(cell))),
+            Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => Some(Self::Cons(Rc::clone(cell))),
             Value::Function(function) => Some(Self::Function(Rc::clone(function))),
             _ => None,
         }

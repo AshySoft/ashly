@@ -47,14 +47,14 @@ impl Display for Value {
                     None => f.write_str("#<function>"),
                 },
                 Self::Comma(operand) => {
-                    pending.push(Piece::Value(operand));
-                    match &**operand {
+                    pending.push(Piece::Value(&operand.car));
+                    match &operand.car {
                         Self::Symbol(symbol) if symbol.name().starts_with('@') => f.write_str(", "),
                         _ => f.write_char(','),
                     }
                 }
                 Self::CommaAt(operand) => {
-                    pending.push(Piece::Value(operand));
+                    pending.push(Piece::Value(&operand.car));
                     f.write_str(",@")
                 }
             }?;

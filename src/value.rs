@@ -19,8 +19,8 @@ pub enum Value {
     Float(f64),
     String(Rc<str>),
     Function(Rc<Function>),
-    Comma(Rc<Value>),
-    CommaAt(Rc<Value>),
+    Comma(Rc<Cons>),
+    CommaAt(Rc<Cons>),
 }
 
 #[derive(Clone)]
@@ -56,6 +56,11 @@ impl Value {
 
     pub(crate) fn list(values: &[Value]) -> Value {
         values.iter().rfold(Value::Empty, |cdr, car| Value::cons(car.clone(), cdr, None))
+    }
+
+    pub(crate) fn marker(operand: Value, splice: bool) -> Value {
+        let cell = Rc::new(Cons { car: operand, cdr: Value::Empty, position: None });
+        if splice { Value::CommaAt(cell) } else { Value::Comma(cell) }
     }
 }
 
@@ -112,7 +117,9 @@ pub(crate) fn dismantle(release: impl FnOnce(&mut Vec<Owned>)) {
 
 pub(crate) fn unshare(value: &mut Value, owned: &mut Vec<Owned>) {
     match mem::replace(value, Value::Empty) {
-        Value::Cons(cell) => owned.extend(Rc::try_unwrap(cell).ok().map(Owned::Cons)),
+        Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
+            owned.extend(Rc::try_unwrap(cell).ok().map(Owned::Cons));
+        }
         Value::Function(function) => owned.extend(Rc::try_unwrap(function).ok().map(Owned::Function)),
         _ => {}
     }
