@@ -17,15 +17,20 @@ use std::collections::HashMap;
 use std::iter;
 use std::rc::{Rc, Weak};
 
-use analyzer::Analyzer;
+use analyzer::{Analyzer, Lambda};
 use env::Frame;
 use reader::Reader;
 use value::Symbols;
 
+pub(crate) enum Operator {
+    Function(Rc<Function>),
+    Macro(Rc<Lambda>),
+}
+
 pub struct Interpreter {
     symbols: Symbols,
     variables: HashMap<Symbol, Value>,
-    functions: HashMap<Symbol, Rc<Function>>,
+    operators: HashMap<Symbol, Operator>,
     candidates: HashMap<*const Frame, Weak<Frame>>,
     depth: usize,
     depth_limit: usize,
@@ -36,7 +41,7 @@ impl Interpreter {
         Self {
             symbols: Symbols::default(),
             variables: HashMap::new(),
-            functions: HashMap::new(),
+            operators: HashMap::new(),
             candidates: HashMap::new(),
             depth: 0,
             depth_limit,
@@ -77,7 +82,7 @@ impl Interpreter {
 impl Drop for Interpreter {
     fn drop(&mut self) {
         self.variables.clear();
-        self.functions.clear();
+        self.operators.clear();
         self.collect_cycles();
     }
 }

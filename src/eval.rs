@@ -1,12 +1,13 @@
 use std::rc::Rc;
+use std::{mem, slice};
 
-use crate::Interpreter;
-use crate::analyzer::{Key, Kind, Lambda, Node, Parameters};
+use crate::analyzer::{Key, Kind, Lambda, Node, Parameters, Target, Template, elements};
 use crate::builtins::Builtin;
 use crate::env::{Binding, Env};
 use crate::error::{Error, ErrorKind, Position};
 use crate::printer::culprit;
 use crate::value::{Function, Symbol, Value};
+use crate::{Interpreter, Operator};
 
 pub(crate) enum Unwind {
     Error(Error),
@@ -35,10 +36,18 @@ impl From<Unwind> for Error {
 
 impl Interpreter {
     pub(crate) fn eval(&mut self, node: &Node, env: &Env) -> Result<Value, Unwind> {
-        self.descend(node.at)?;
-        let value = self.step(node, env);
+        self.deeper(node.at, |interpreter| interpreter.step(node, env))
+    }
+
+    pub(crate) fn deeper<T>(
+        &mut self,
+        at: Position,
+        f: impl FnOnce(&mut Self) -> Result<T, Unwind>,
+    ) -> Result<T, Unwind> {
+        self.descend(at)?;
+        let result = f(self);
         self.depth -= 1;
-        value
+        result
     }
 
     fn step(&mut self, node: &Node, env: &Env) -> Result<Value, Unwind> {
@@ -55,9 +64,14 @@ impl Interpreter {
             Kind::Flet(functions, body) => self.body(body, &env.bind(Binding::Functions(Rc::clone(functions)))),
             Kind::Block(name, body) => self.block(name, body, env),
             Kind::ReturnFrom(name, form) => self.return_from(name, form, env, node.at),
-            Kind::Fn(name, lambda) => Ok(self.define(name, lambda, env)),
+            Kind::Fn(name, lambda) => {
+                let function = Function { lambda: Rc::clone(lambda), env: env.clone() };
+                Ok(self.define(name, Operator::Function(Rc::new(function))))
+            }
+            Kind::Macro(name, lambda) => Ok(self.define(name, Operator::Macro(Rc::clone(lambda)))),
             Kind::Var(name, form) => self.var(name, form, env),
             Kind::Call(name, arguments) => self.call(name, arguments, env, node.at),
+            Kind::Template(template) => self.build(slice::from_ref(template), env, node.at),
         }
     }
 
@@ -97,9 +111,8 @@ impl Interpreter {
         Err(Unwind::Return { block, value, at })
     }
 
-    fn define(&mut self, name: &Symbol, lambda: &Rc<Lambda>, env: &Env) -> Value {
-        let function = Function { lambda: Rc::clone(lambda), env: env.clone() };
-        self.functions.insert(name.clone(), Rc::new(function));
+    fn define(&mut self, name: &Symbol, operator: Operator) -> Value {
+        self.operators.insert(name.clone(), operator);
         Value::Symbol(name.clone())
     }
 
@@ -119,7 +132,7 @@ impl Interpreter {
         if let Some((lambda, scope)) = env.function(name) {
             return Ok(Callee::Lambda(lambda, scope));
         }
-        if let Some(function) = self.functions.get(name) {
+        if let Some(Operator::Function(function)) = self.operators.get(name) {
             return Ok(Callee::Lambda(Rc::clone(&function.lambda), function.env.clone()));
         }
         let builtin =
@@ -166,28 +179,45 @@ impl Interpreter {
             Callee::Lambda(lambda, scope) => (lambda, scope),
             Callee::Builtin(builtin, name) => return self.builtin(builtin, &name, arguments, env, at),
         };
-        let scope = self.parameters(&lambda, &scope, arguments, at)?;
+        let name = lambda.name.as_ref().map_or("lambda", Symbol::name);
+        let scope = self.destructure(&lambda.parameters, scope, arguments, name, at)?;
         match &lambda.name {
             Some(name) => self.block(name, &lambda.body, &scope),
             None => self.body(&lambda.body, &scope),
         }
     }
 
-    fn parameters(&mut self, lambda: &Lambda, env: &Env, arguments: Vec<Value>, at: Position) -> Result<Env, Unwind> {
-        let Parameters { required, rest, keys } = &lambda.parameters;
+    fn target(&mut self, target: &Target, scope: Env, value: Value, name: &str, at: Position) -> Result<Env, Unwind> {
+        match target {
+            Target::Name(parameter) => Ok(scope.bind(Binding::Variable(parameter.clone(), value.into()))),
+            Target::List(parameters) => {
+                let arguments = elements(&value).ok_or_else(|| ErrorKind::NotAList(culprit(&value)).at(at))?;
+                let arguments = arguments.into_iter().cloned().collect();
+                self.deeper(at, |interpreter| interpreter.destructure(parameters, scope, arguments, name, at))
+            }
+        }
+    }
+
+    fn destructure(
+        &mut self,
+        parameters: &Parameters,
+        mut scope: Env,
+        arguments: Vec<Value>,
+        name: &str,
+        at: Position,
+    ) -> Result<Env, Unwind> {
+        let Parameters { required, rest, keys } = parameters;
         let more = rest.is_some() || keys.is_some();
         if arguments.len() < required.len() || (!more && arguments.len() > required.len()) {
-            let name = lambda.name.as_ref().map_or("lambda", Symbol::name);
             return Err(ErrorKind::ArgumentCount(name.to_owned()).at(at).into());
         }
         let mut arguments = arguments.into_iter();
-        let mut scope = env.clone();
-        for (parameter, argument) in required.iter().zip(arguments.by_ref()) {
-            scope = scope.bind(Binding::Variable(parameter.clone(), argument.into()));
+        for (target, argument) in required.iter().zip(arguments.by_ref()) {
+            scope = self.target(target, scope, argument, name, at)?;
         }
         let extra: Vec<Value> = arguments.collect();
-        if let Some(parameter) = rest {
-            scope = scope.bind(Binding::Variable(parameter.clone(), Value::list(&extra).into()));
+        if let Some(target) = rest {
+            scope = self.target(target, scope, Value::list(&extra), name, at)?;
         }
         let Some(keys) = keys else { return Ok(scope) };
         check_keywords(&extra, keys, at)?;
@@ -204,6 +234,36 @@ impl Interpreter {
             scope = scope.bind(Binding::Variable(parameter.clone(), value.into()));
         }
         Ok(scope)
+    }
+
+    fn build(&mut self, templates: &[Template], env: &Env, at: Position) -> Result<Value, Unwind> {
+        let mut values = Vec::new();
+        for template in templates {
+            self.fill(template, env, at, &mut values)?;
+        }
+        let tail = values.pop().expect("a template's last part gives one value");
+        Ok(values.into_iter().rfold(tail, |cdr, car| Value::cons(car, cdr, None)))
+    }
+
+    fn fill(&mut self, template: &Template, env: &Env, at: Position, into: &mut Vec<Value>) -> Result<(), Unwind> {
+        match template {
+            Template::Constant(value) => into.push(value.clone()),
+            Template::Unquote(node) => into.push(self.eval(node, env)?),
+            Template::Splice(node) => {
+                let list = self.eval(node, env)?;
+                let spliced = elements(&list).ok_or_else(|| ErrorKind::NotAList(culprit(&list)).at(node.at))?;
+                into.extend(spliced.into_iter().cloned());
+            }
+            Template::List(parts) => into.push(self.deeper(at, |interpreter| interpreter.build(parts, env, at))?),
+            Template::Marker(inner, splice) => {
+                let start = into.len();
+                self.deeper(at, |interpreter| interpreter.fill(inner, env, at, into))?;
+                for value in &mut into[start..] {
+                    *value = Value::marker(mem::replace(value, Value::Empty), *splice);
+                }
+            }
+        }
+        Ok(())
     }
 }
 

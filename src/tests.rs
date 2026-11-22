@@ -2,6 +2,7 @@ mod builtins;
 mod calls;
 mod forms;
 mod load;
+mod macros;
 mod memory;
 mod numbers;
 mod printer;

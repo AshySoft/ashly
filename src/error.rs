@@ -48,6 +48,7 @@ pub enum ErrorKind {
     EmptyList(String),
     NotANumber(String),
     NotAString(String),
+    FunctionInCode,
     DivisionByZero,
     Signaled(String),
 }
@@ -99,6 +100,7 @@ impl Display for ErrorKind {
             Self::EmptyList(name) => write!(f, "{name} of ()"),
             Self::NotANumber(value) => write!(f, "not a number: {value}"),
             Self::NotAString(value) => write!(f, "not a string: {value}"),
+            Self::FunctionInCode => f.write_str("function object in code"),
             Self::DivisionByZero => f.write_str("division by zero"),
             Self::Signaled(message) => f.write_str(message),
         }

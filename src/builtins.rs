@@ -131,10 +131,7 @@ impl Interpreter {
             (Builtin::Gensym, []) => return Ok(Value::Symbol(self.symbols.gensym())),
             (builtin, arguments) => return Ok(compute(builtin, name, arguments, at)?),
         };
-        self.descend(at)?;
-        let value = self.invoke(callee, arguments, env, at);
-        self.depth -= 1;
-        value
+        self.deeper(at, |interpreter| interpreter.invoke(callee, arguments, env, at))
     }
 
     fn callee(&self, function: &Value, env: &Env, at: Position) -> Result<Callee, Error> {

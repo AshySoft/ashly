@@ -46,3 +46,11 @@ fn dropping_the_interpreter_frees_the_cycles_its_globals_held() {
     drop(interpreter);
     assert_eq!(Rc::strong_count(&held), 1);
 }
+
+#[test]
+fn a_cycle_through_a_comma_is_freed_when_its_call_returns() {
+    let mut interpreter = interpreter();
+    let held = held(&mut interpreter);
+    interpreter.load("(let ((kept held) (b 1)) (set b `(x `(y ,,(lambda () b)))) 1)").unwrap();
+    assert_eq!(Rc::strong_count(&held), 2);
+}

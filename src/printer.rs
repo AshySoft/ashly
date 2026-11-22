@@ -108,7 +108,7 @@ fn tail<'a>(rest: &'a Value, pending: &mut Vec<Piece<'a>>) -> &'static str {
     }
 }
 
-fn short_form(cell: &Cons) -> Option<(&'static str, &Value)> {
+pub(crate) fn short_form(cell: &Cons) -> Option<(&'static str, &Value)> {
     let (Value::Symbol(operator), Value::Cons(rest)) = (&cell.car, &cell.cdr) else {
         return None;
     };

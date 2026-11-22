@@ -34,6 +34,7 @@ fn progn_gives_back_its_last_forms_value() {
 fn a_dotted_form_is_refused() {
     assert_eq!(load("(if true 1 . 2)"), "1:1: malformed if");
     assert_eq!(load("(f 1 . 2)"), "1:1: malformed call");
+    assert_eq!(load("(macro m (&rest r) 1) (m 1 . 2)"), "1:23: malformed call");
 }
 
 #[test]
@@ -158,6 +159,7 @@ fn a_keyword_is_refused_wherever_a_name_stands() {
 fn fn_and_var_give_back_the_name_they_define() {
     assert_eq!(load("(fn greet () 'hi)"), "greet");
     assert_eq!(load("(var title 1)"), "title");
+    assert_eq!(load("(macro m () 1)"), "m");
 }
 
 #[test]
@@ -172,8 +174,21 @@ fn a_function_may_call_one_defined_after_it() {
 
 #[test]
 fn a_function_may_not_be_named_after_a_special_or_defining_form() {
-    let reserved =
-        ["quote", "lambda", "if", "progn", "set", "let", "flet", "block", "return-from", "fn", "var", "macro"];
+    let reserved = [
+        "quote",
+        "backquote",
+        "lambda",
+        "if",
+        "progn",
+        "set",
+        "let",
+        "flet",
+        "block",
+        "return-from",
+        "fn",
+        "var",
+        "macro",
+    ];
     for name in reserved {
         assert_eq!(load(&format!("(fn {name} () 1)")), format!("1:1: reserved name: {name}"));
     }
