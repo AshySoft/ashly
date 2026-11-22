@@ -95,14 +95,17 @@ impl Interpreter {
 
     fn call(&mut self, name: &Symbol, arguments: &[Node], env: &Env, at: Position) -> Result<Value, Unwind> {
         let arguments = arguments.iter().map(|argument| self.eval(argument, env)).collect::<Result<_, _>>()?;
-        let (lambda, scope) = match env.function(name) {
-            Some(local) => local,
-            None => match self.functions.get(name) {
-                Some(function) => (Rc::clone(&function.lambda), function.env.clone()),
-                None => return Err(ErrorKind::UndefinedFunction(name.name().to_owned()).at(at).into()),
-            },
-        };
+        let (lambda, scope) = self.function(name, env, at)?;
         self.invoke(&lambda, &scope, arguments, at)
+    }
+
+    fn function(&self, name: &Symbol, env: &Env, at: Position) -> Result<(Rc<Lambda>, Env), Error> {
+        if let Some(local) = env.function(name) {
+            return Ok(local);
+        }
+        let function =
+            self.functions.get(name).ok_or_else(|| ErrorKind::UndefinedFunction(name.name().to_owned()).at(at))?;
+        Ok((Rc::clone(&function.lambda), function.env.clone()))
     }
 
     fn body(&mut self, body: &[Node], env: &Env) -> Result<Value, Unwind> {
@@ -155,8 +158,7 @@ impl Interpreter {
         }
         let extra: Vec<Value> = arguments.collect();
         if let Some(parameter) = rest {
-            let list = extra.iter().rfold(Value::Empty, |cdr, car| Value::cons(car.clone(), cdr, None));
-            scope = scope.bind(Binding::Variable(parameter.clone(), list.into()));
+            scope = scope.bind(Binding::Variable(parameter.clone(), Value::list(&extra).into()));
         }
         let Some(keys) = keys else { return Ok(scope) };
         check_keywords(&extra, keys, at)?;

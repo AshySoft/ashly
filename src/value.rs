@@ -50,6 +50,10 @@ impl Value {
     pub(crate) fn cons(car: Value, cdr: Value, position: Option<Position>) -> Value {
         Value::Cons(Rc::new(Cons { car, cdr, position }))
     }
+
+    pub(crate) fn list(values: &[Value]) -> Value {
+        values.iter().rfold(Value::Empty, |cdr, car| Value::cons(car.clone(), cdr, None))
+    }
 }
 
 impl Symbol {
