@@ -1,0 +1,194 @@
+use super::read;
+use crate::reader::DEPTH_LIMIT;
+use crate::{Interpreter, Value};
+
+const LONG_LIST: usize = 100_000;
+
+fn elements(text: &str) -> Vec<String> {
+    let mut elements = Vec::new();
+    let mut rest = Interpreter::default().read(text).unwrap().remove(0);
+    while let Value::Cons(cell) = rest {
+        elements.push(cell.car.to_string());
+        rest = cell.cdr.clone();
+    }
+    elements
+}
+
+#[test]
+fn integers_read_with_an_optional_sign() {
+    assert_eq!(read("42 -7 +5 -0"), "42 -7 5 0");
+}
+
+#[test]
+fn floats_read_with_digits_on_both_sides_of_a_point() {
+    assert_eq!(read("1.5 -2.25 +0.5"), "1.5 -2.25 0.5");
+}
+
+#[test]
+fn a_token_other_than_a_sign_and_digits_reads_as_a_symbol() {
+    assert_eq!(read("1+ - 1. .5 1e5 1.5.2"), "1+ - 1. .5 1e5 1.5.2");
+}
+
+#[test]
+fn an_integer_past_64_bits_is_refused() {
+    assert_eq!(read("-9223372036854775808"), "-9223372036854775808");
+    assert_eq!(read("(a 9223372036854775808)"), "1:4: integer out of range: 9223372036854775808");
+}
+
+#[test]
+fn a_float_past_the_finite_range_is_refused() {
+    let huge = format!("1{}.0", "0".repeat(f64::MAX_10_EXP as usize + 1));
+    assert_eq!(read(&huge), format!("1:1: float out of range: {huge}"));
+}
+
+#[test]
+fn negative_zero_reads_as_zero() {
+    assert_eq!(read("-0.0"), "0.0");
+}
+
+#[test]
+fn symbols_read_downcased() {
+    assert_eq!(read("Elf ELF Élan"), "elf elf élan");
+}
+
+#[test]
+fn names_differing_in_case_read_as_one_symbol() {
+    let forms = Interpreter::default().read("elf Elf").unwrap();
+    let [Value::Symbol(lower), Value::Symbol(mixed)] = forms.as_slice() else { panic!("two symbols") };
+    assert!(lower == mixed);
+}
+
+#[test]
+fn true_and_false_read_as_values_rather_than_symbols() {
+    let forms = Interpreter::default().read("TRUE false").unwrap();
+    assert!(matches!(forms.as_slice(), [Value::True, Value::False]));
+}
+
+#[test]
+fn a_token_starting_with_a_colon_reads_as_a_downcased_keyword() {
+    let forms = Interpreter::default().read(":Title").unwrap();
+    assert!(matches!(forms.as_slice(), [Value::Keyword(name)] if name.name() == "title"));
+}
+
+#[test]
+fn a_lone_colon_is_refused() {
+    assert_eq!(read("(a :)"), "1:4: keyword with no name");
+}
+
+#[test]
+fn an_empty_list_reads_whatever_space_it_holds() {
+    let forms = Interpreter::default().read("() ( )").unwrap();
+    assert!(matches!(forms.as_slice(), [Value::Empty, Value::Empty]));
+}
+
+#[test]
+fn a_dotted_tail_ends_a_list() {
+    assert_eq!(read("(a . b) (a b . c) (a . (b c)) (a .())"), "(a . b) (a b . c) (a b c) (a)");
+}
+
+#[test]
+fn a_dot_anywhere_but_before_a_lists_last_element_is_refused() {
+    assert_eq!(read("."), "1:1: misplaced dot");
+    assert_eq!(read("(. a)"), "1:2: misplaced dot");
+    assert_eq!(read("(a . b c)"), "1:4: misplaced dot");
+    assert_eq!(read("(a . )"), "1:4: misplaced dot");
+}
+
+#[test]
+fn a_string_reads_its_quote_and_backslash_escapes() {
+    let forms = Interpreter::default().read(r#""say \"hi\" \\ now""#).unwrap();
+    assert!(matches!(forms.as_slice(), [Value::String(string)] if &**string == r#"say "hi" \ now"#));
+}
+
+#[test]
+fn a_backslash_before_any_other_character_is_refused() {
+    assert_eq!(read(r#""a\nb""#), r"1:3: unknown escape: \n");
+}
+
+#[test]
+fn an_unclosed_string_is_refused_where_it_opens() {
+    assert_eq!(read("(a \"bc)"), "1:4: unclosed string");
+}
+
+#[test]
+fn an_unclosed_list_is_refused_where_it_opens() {
+    assert_eq!(read("(a (b) (c"), "1:8: unclosed list");
+}
+
+#[test]
+fn a_close_paren_with_no_open_list_is_refused() {
+    assert_eq!(read("a )"), "1:3: unmatched )");
+}
+
+#[test]
+fn positions_count_lines_and_columns_from_one_with_a_tab_as_one_column() {
+    assert_eq!(read("a\n\t)"), "2:2: unmatched )");
+    assert_eq!(read("\"a\nb\" )"), "2:4: unmatched )");
+}
+
+#[test]
+fn a_comment_runs_to_the_end_of_its_line() {
+    assert_eq!(read("a ; b )\nc ;"), "a c");
+}
+
+#[test]
+fn a_quote_reads_as_a_list_headed_by_quote() {
+    assert_eq!(elements("'x"), ["quote", "x"]);
+}
+
+#[test]
+fn a_backquote_reads_as_a_list_headed_by_backquote() {
+    assert_eq!(elements("`x"), ["backquote", "x"]);
+}
+
+#[test]
+fn blanks_and_comments_may_stand_between_a_quote_and_its_form() {
+    assert_eq!(read("' ; c\n x"), "'x");
+}
+
+#[test]
+fn a_quote_with_no_form_after_it_is_refused() {
+    assert_eq!(read("(a ')"), "1:4: nothing after '");
+    assert_eq!(read("`"), "1:1: nothing after `");
+    assert_eq!(read("`(,@)"), "1:3: nothing after ,@");
+}
+
+#[test]
+fn a_comma_reads_as_a_marker_around_its_form() {
+    assert_eq!(elements("`,b"), ["backquote", ",b"]);
+    assert_eq!(elements("`,@b"), ["backquote", ",@b"]);
+}
+
+#[test]
+fn backquotes_nest_with_each_comma_reaching_one_outward() {
+    assert_eq!(read("``(a ,,b ,,@c ,',d)"), "``(a ,,b ,,@c ,',d)");
+}
+
+#[test]
+fn a_comma_outside_any_backquote_is_refused() {
+    assert_eq!(read("(a ,b)"), "1:4: comma outside a backquote");
+    assert_eq!(read("`(a ,,b)"), "1:6: comma outside a backquote");
+}
+
+#[test]
+fn a_token_starting_with_a_hash_is_refused() {
+    assert_eq!(read("(call #'car x)"), "1:7: unreadable token: #");
+    assert_eq!(read("#| block |#"), "1:1: unreadable token: #|");
+}
+
+#[test]
+fn lists_nest_up_to_the_depth_limit() {
+    let text = format!("{}{}", "(".repeat(DEPTH_LIMIT), ")".repeat(DEPTH_LIMIT));
+    assert_eq!(read(&text), text);
+}
+
+#[test]
+fn nesting_past_the_depth_limit_is_refused_with_a_quote_as_one_level() {
+    let text = format!("{}'x{}", "(".repeat(DEPTH_LIMIT), ")".repeat(DEPTH_LIMIT));
+    assert_eq!(read(&text), format!("1:{}: lists nested more than {DEPTH_LIMIT} deep", DEPTH_LIMIT + 1));
+}
+
+#[test]
+fn a_long_list_drops_without_exhausting_the_stack() {
+    drop(Interpreter::default().read(&format!("({})", "0 ".repeat(LONG_LIST))).unwrap());
+}
