@@ -3,9 +3,17 @@ use std::fmt::{self, Display, Formatter, Write};
 use crate::reader::{BACKQUOTE, QUOTE};
 use crate::value::{Cons, Value};
 
+const CULPRIT_LENGTH: usize = 40;
+
 enum Piece<'a> {
     Value(&'a Value),
+    Tail(&'a Value),
     Text(&'static str),
+}
+
+struct Culprit {
+    text: String,
+    room: usize,
 }
 
 impl Display for Value {
@@ -14,6 +22,10 @@ impl Display for Value {
         while let Some(piece) = pending.pop() {
             let value = match piece {
                 Piece::Value(value) => value,
+                Piece::Tail(rest) => {
+                    f.write_str(tail(rest, &mut pending))?;
+                    continue;
+                }
                 Piece::Text(text) => {
                     f.write_str(text)?;
                     continue;
@@ -51,25 +63,49 @@ impl Display for Value {
     }
 }
 
+impl Write for Culprit {
+    fn write_str(&mut self, printed: &str) -> fmt::Result {
+        for next in printed.chars() {
+            self.room = self.room.checked_sub(1).ok_or(fmt::Error)?;
+            if next == '\n' {
+                self.text.push_str("\\n");
+            } else {
+                self.text.push(next);
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn culprit(culprit: impl Display) -> String {
+    let mut cut = Culprit { text: String::new(), room: CULPRIT_LENGTH };
+    if write!(cut, "{culprit}").is_err() {
+        cut.text.push_str("...");
+    }
+    cut.text
+}
+
 fn list<'a>(cell: &'a Cons, pending: &mut Vec<Piece<'a>>) -> &'static str {
     if let Some((prefix, operand)) = short_form(cell) {
         pending.push(Piece::Value(operand));
         return prefix;
     }
-    let mut pieces = vec![Piece::Value(&cell.car)];
-    let mut rest = &cell.cdr;
-    while let Value::Cons(next) = rest
-        && short_form(next).is_none()
-    {
-        pieces.extend([Piece::Text(" "), Piece::Value(&next.car)]);
-        rest = &next.cdr;
-    }
-    if !matches!(rest, Value::Empty) {
-        pieces.extend([Piece::Text(" . "), Piece::Value(rest)]);
-    }
-    pieces.push(Piece::Text(")"));
-    pending.extend(pieces.into_iter().rev());
+    pending.extend([Piece::Tail(&cell.cdr), Piece::Value(&cell.car)]);
     "("
+}
+
+fn tail<'a>(rest: &'a Value, pending: &mut Vec<Piece<'a>>) -> &'static str {
+    match rest {
+        Value::Empty => ")",
+        Value::Cons(next) if short_form(next).is_none() => {
+            pending.extend([Piece::Tail(&next.cdr), Piece::Value(&next.car)]);
+            " "
+        }
+        _ => {
+            pending.extend([Piece::Text(")"), Piece::Value(rest)]);
+            " . "
+        }
+    }
 }
 
 fn short_form(cell: &Cons) -> Option<(&'static str, &Value)> {

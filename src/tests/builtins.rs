@@ -1,0 +1,223 @@
+use super::{DEPTH_LIMIT, LONG, interpreter, load, shown};
+
+#[test]
+fn call_calls_a_function_object_with_the_arguments_after_it() {
+    assert_eq!(load("(call (lambda (a b) b) 1 2)"), "2");
+}
+
+#[test]
+fn call_resolves_a_symbol_to_a_local_function_before_a_global_one() {
+    assert_eq!(load("(fn f () 'global) (flet ((f () 'local)) (call 'f))"), "local");
+    assert_eq!(load("(fn f () 'global) (call 'f)"), "global");
+}
+
+#[test]
+fn call_resolves_a_symbol_only_to_the_local_functions_around_its_form() {
+    assert_eq!(load("(fn g () (call 'f)) (flet ((f () 'local)) (g))"), "1:10: undefined function: f");
+}
+
+#[test]
+fn call_resolves_a_symbol_naming_a_builtin_function() {
+    assert_eq!(load("(call '+ 1 2)"), "3");
+}
+
+#[test]
+fn call_and_apply_refuse_a_value_that_names_no_function() {
+    for (function, error) in
+        [("1", "not a function: 1"), (":car", "not a function: :car"), ("'f", "undefined function: f")]
+    {
+        assert_eq!(load(&format!("(call {function})")), format!("1:1: {error}"));
+        assert_eq!(load(&format!("(apply {function} ())")), format!("1:1: {error}"));
+    }
+}
+
+#[test]
+fn apply_spreads_its_last_argument_after_the_others() {
+    assert_eq!(load("(apply 'list 1 2 '(3 4))"), "(1 2 3 4)");
+    assert_eq!(load("(apply (lambda (&key a) a) '(:a 1))"), "1");
+}
+
+#[test]
+fn apply_needs_a_list_last() {
+    assert_eq!(load("(apply 'list 1 2)"), "1:1: not a list: 2");
+    assert_eq!(load("(apply 'list '(1 . 2))"), "1:1: not a list: (1 . 2)");
+}
+
+#[test]
+fn a_chain_of_builtin_calls_counts_against_the_depth_limit() {
+    let text = format!("(apply 'call '({}list))", "call ".repeat(DEPTH_LIMIT));
+    assert_eq!(load(&text), format!("1:1: recursion deeper than {DEPTH_LIMIT}"));
+}
+
+#[test]
+fn return_from_a_block_that_has_exited_is_an_error() {
+    assert_eq!(load("(fn f () (lambda () (return-from f 1))) (call (f))"), "1:21: block already exited: f");
+}
+
+#[test]
+fn the_exited_block_error_cuts_the_blocks_name_after_40_characters() {
+    let name = format!("{}{}", "b".repeat(40), "c".repeat(5));
+    let text = format!("(fn f () (block {name} (lambda () (return-from {name} 1)))) (call (f))");
+    assert_eq!(load(&text), format!("1:74: block already exited: {}...", "b".repeat(40)));
+}
+
+#[test]
+fn a_builtin_functions_error_names_the_form_that_called_it() {
+    assert_eq!(load("(progn\n  (car 1))"), "2:3: not a list: 1");
+    assert_eq!(load("(fn f (x) (call 'car x))\n(f 1)"), "1:11: not a list: 1");
+}
+
+#[test]
+fn an_error_naming_a_value_cuts_it_after_40_characters() {
+    let whole = "(aaaaaaaaaa bbbbbbbbbb cccccccccc ddddd)";
+    assert_eq!(load(&format!("(+ '{whole})")), format!("1:1: not a number: {whole}"));
+    let cut = "1:1: not a number: (aaaaaaaaaa bbbbbbbbbb cccccccccc dddddd...";
+    assert_eq!(load("(+ '(aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd))"), cut);
+}
+
+#[test]
+fn an_error_naming_a_value_prints_only_the_part_it_keeps() {
+    let text = format!("(var a 1) {}(+ a)", "(set a (list a a)) ".repeat(60));
+    assert_eq!(load(&text), format!("1:{}: not a number: {}...", text.len() - 4, "(".repeat(40)));
+}
+
+#[test]
+fn an_error_naming_a_value_shows_each_line_break_as_one_character_written_backslash_n() {
+    assert_eq!(load("(car \"one\ntwo\")"), r#"1:1: not a list: "one\ntwo""#);
+    let x = "x".repeat(38);
+    assert_eq!(load(&format!("(car \"{x}\nmore\")")), format!(r#"1:1: not a list: "{x}\n..."#));
+}
+
+#[test]
+fn each_builtin_function_refuses_a_wrong_number_of_arguments() {
+    let calls = [
+        "(call)",
+        "(apply 'list)",
+        "(error)",
+        "(error \"a\" \"b\")",
+        "(cons 1)",
+        "(car)",
+        "(cdr 1 2)",
+        "(equal 1)",
+        "(not)",
+        "(gensym 1)",
+        "(-)",
+        "(/)",
+        "(=)",
+        "(<)",
+        "(>)",
+        "(<=)",
+        "(>=)",
+        "(cons?)",
+        "(empty? 1 2)",
+    ];
+    for call in calls {
+        let name = call[1..].split([' ', ')']).next().unwrap();
+        assert_eq!(load(call), format!("1:1: wrong number of arguments: {name}"));
+    }
+}
+
+#[test]
+fn error_stops_the_script_with_its_message() {
+    let mut interpreter = interpreter();
+    assert_eq!(shown(interpreter.load("(var a 1)\n(progn (error \"bad elf\") (set a 2))")), "2:8: bad elf");
+    assert_eq!(shown(interpreter.load("a")), "1");
+}
+
+#[test]
+fn error_takes_only_a_string() {
+    assert_eq!(load("(error 'oops)"), "1:1: not a string: oops");
+}
+
+#[test]
+fn cons_car_and_cdr_build_and_take_apart_a_pair() {
+    assert_eq!(load("(cons 1 2)"), "(1 . 2)");
+    assert_eq!(load("(car '(1 2))"), "1");
+    assert_eq!(load("(cdr '(1 2))"), "(2)");
+}
+
+#[test]
+fn car_and_cdr_of_the_empty_list_are_errors() {
+    assert_eq!(load("(car ())"), "1:1: car of ()");
+    assert_eq!(load("(cdr ())"), "1:1: cdr of ()");
+}
+
+#[test]
+fn list_builds_a_list_of_its_arguments() {
+    assert_eq!(load("(list 1 'a \"b\")"), "(1 a \"b\")");
+    assert_eq!(load("(list)"), "()");
+}
+
+#[test]
+fn not_is_true_only_of_false() {
+    assert_eq!(load("(list (not false) (not ()) (not 0))"), "(true false false)");
+}
+
+#[test]
+fn each_predicate_is_true_only_of_its_own_kind() {
+    let values = ["'(1)", "()", "'a", ":a", "1", "1.5", "\"s\"", "(lambda () 1)", "true", "false"];
+    let predicates = [
+        ("cons?", "(true false false false false false false false false false)"),
+        ("symbol?", "(false false true true false false false false false false)"),
+        ("number?", "(false false false false true true false false false false)"),
+        ("string?", "(false false false false false false true false false false)"),
+        ("function?", "(false false false false false false false true false false)"),
+        ("empty?", "(false true false false false false false false false false)"),
+    ];
+    for (predicate, expected) in predicates {
+        let calls: Vec<_> = values.iter().map(|value| format!("({predicate} {value})")).collect();
+        assert_eq!(load(&format!("(list {})", calls.join(" "))), expected);
+    }
+}
+
+#[test]
+fn gensym_gives_fresh_symbols_counted_per_interpreter() {
+    let mut interpreter = interpreter();
+    assert_eq!(shown(interpreter.load("(list (gensym) (gensym))")), "(g1 g2)");
+    assert_eq!(shown(interpreter.load("(gensym)")), "g3");
+    assert_eq!(load("(gensym)"), "g1");
+}
+
+#[test]
+fn a_gensym_is_equal_only_to_itself() {
+    assert_eq!(load("(let ((g (gensym))) (list (equal g g) (equal g 'g1) (equal g (gensym))))"), "(true false false)");
+}
+
+#[test]
+fn equal_numbers_are_the_same_kind_with_the_same_value() {
+    assert_eq!(load("(list (equal 1 1) (equal 1 1.0) (equal 1.5 1.5) (equal 1 2))"), "(true false true false)");
+}
+
+#[test]
+fn equal_symbols_keywords_and_constants_are_equal_only_to_themselves() {
+    let text = "(list (equal 'a 'a) (equal 'a :a) (equal :a :a) (equal () false) (equal true true) (equal () ()))";
+    assert_eq!(load(text), "(true false true false true true)");
+}
+
+#[test]
+fn equal_compares_lists_element_by_element_through_equal() {
+    assert_eq!(load("(equal '(1 (a \"b\") . c) (cons 1 (cons (list 'a \"b\") 'c)))"), "true");
+    assert_eq!(load("(list (equal '(1) '(1.0)) (equal '(1 2) '(1 . 2)) (equal '(1) '(1 2)))"), "(false false false)");
+}
+
+#[test]
+fn equal_compares_strings_character_by_character_with_case() {
+    assert_eq!(load("(list (equal \"elf\" \"elf\") (equal \"Elf\" \"elf\"))"), "(true false)");
+}
+
+#[test]
+fn equal_functions_are_equal_only_to_themselves() {
+    assert_eq!(load("(let ((f (lambda () 1))) (list (equal f f) (equal f (lambda () 1))))"), "(true false)");
+}
+
+#[test]
+fn equal_compares_backquote_forms_by_their_contents() {
+    assert_eq!(load("(list (equal '`(a ,b ,@c) '`(a ,b ,@c)) (equal '`,a '`,@a))"), "(true false)");
+}
+
+#[test]
+fn equal_compares_lists_nested_past_the_stacks_reach() {
+    let wrap = |name| format!("{}{name}{}", "(list ".repeat(50), ")".repeat(50));
+    let steps = format!("(set a {} b {}) ", wrap("a"), wrap("b")).repeat(LONG / 50);
+    assert_eq!(load(&format!("(var a 1) (var b 1) {steps}(equal a b)")), "true");
+}

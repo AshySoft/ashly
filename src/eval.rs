@@ -2,13 +2,19 @@ use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::analyzer::{Key, Kind, Lambda, Node, Parameters};
+use crate::builtins::Builtin;
 use crate::env::{Binding, Env};
 use crate::error::{Error, ErrorKind, Position};
 use crate::value::{Function, Symbol, Value};
 
 pub(crate) enum Unwind {
     Error(Error),
-    Return { block: Rc<Symbol>, value: Value },
+    Return { block: Rc<Symbol>, value: Value, at: Position },
+}
+
+pub(crate) enum Callee {
+    Lambda(Rc<Lambda>, Env),
+    Builtin(Builtin, Symbol),
 }
 
 impl From<Error> for Unwind {
@@ -38,7 +44,7 @@ impl Interpreter {
             Kind::Let(bindings, body) => self.bind(bindings, body, env),
             Kind::Flet(functions, body) => self.body(body, &env.bind(Binding::Functions(Rc::clone(functions)))),
             Kind::Block(name, body) => self.block(name, body, env),
-            Kind::ReturnFrom(name, form) => self.return_from(name, form, env),
+            Kind::ReturnFrom(name, form) => self.return_from(name, form, env, node.at),
             Kind::Fn(name, lambda) => Ok(self.define(name, lambda, env)),
             Kind::Var(name, form) => self.var(name, form, env),
             Kind::Call(name, arguments) => self.call(name, arguments, env, node.at),
@@ -75,10 +81,10 @@ impl Interpreter {
         self.body(body, &scope)
     }
 
-    fn return_from(&mut self, name: &Symbol, form: &Node, env: &Env) -> Result<Value, Unwind> {
+    fn return_from(&mut self, name: &Symbol, form: &Node, env: &Env, at: Position) -> Result<Value, Unwind> {
         let block = env.block(name).expect("the load checked that a block encloses its return-from");
         let value = self.eval(form, env)?;
-        Err(Unwind::Return { block, value })
+        Err(Unwind::Return { block, value, at })
     }
 
     fn define(&mut self, name: &Symbol, lambda: &Rc<Lambda>, env: &Env) -> Value {
@@ -95,17 +101,20 @@ impl Interpreter {
 
     fn call(&mut self, name: &Symbol, arguments: &[Node], env: &Env, at: Position) -> Result<Value, Unwind> {
         let arguments = arguments.iter().map(|argument| self.eval(argument, env)).collect::<Result<_, _>>()?;
-        let (lambda, scope) = self.function(name, env, at)?;
-        self.invoke(&lambda, &scope, arguments, at)
+        let callee = self.function(name, env, at)?;
+        self.invoke(callee, arguments, env, at)
     }
 
-    fn function(&self, name: &Symbol, env: &Env, at: Position) -> Result<(Rc<Lambda>, Env), Error> {
-        if let Some(local) = env.function(name) {
-            return Ok(local);
+    pub(crate) fn function(&self, name: &Symbol, env: &Env, at: Position) -> Result<Callee, Error> {
+        if let Some((lambda, scope)) = env.function(name) {
+            return Ok(Callee::Lambda(lambda, scope));
         }
-        let function =
-            self.functions.get(name).ok_or_else(|| ErrorKind::UndefinedFunction(name.name().to_owned()).at(at))?;
-        Ok((Rc::clone(&function.lambda), function.env.clone()))
+        if let Some(function) = self.functions.get(name) {
+            return Ok(Callee::Lambda(Rc::clone(&function.lambda), function.env.clone()));
+        }
+        let builtin =
+            Builtin::named(name.name()).ok_or_else(|| ErrorKind::UndefinedFunction(name.name().to_owned()).at(at))?;
+        Ok(Callee::Builtin(builtin, name.clone()))
     }
 
     fn body(&mut self, body: &[Node], env: &Env) -> Result<Value, Unwind> {
@@ -119,7 +128,7 @@ impl Interpreter {
     fn block(&mut self, name: &Symbol, body: &[Node], env: &Env) -> Result<Value, Unwind> {
         let block = Rc::new(name.clone());
         match self.body(body, &env.bind(Binding::Block(Rc::clone(&block)))) {
-            Err(Unwind::Return { block: target, value }) if Rc::ptr_eq(&target, &block) => Ok(value),
+            Err(Unwind::Return { block: target, value, .. }) if Rc::ptr_eq(&target, &block) => Ok(value),
             result => result,
         }
     }
@@ -136,8 +145,18 @@ impl Interpreter {
         Ok(())
     }
 
-    fn invoke(&mut self, lambda: &Lambda, env: &Env, arguments: Vec<Value>, at: Position) -> Result<Value, Unwind> {
-        let scope = self.parameters(lambda, env, arguments, at)?;
+    pub(crate) fn invoke(
+        &mut self,
+        callee: Callee,
+        arguments: Vec<Value>,
+        env: &Env,
+        at: Position,
+    ) -> Result<Value, Unwind> {
+        let (lambda, scope) = match callee {
+            Callee::Lambda(lambda, scope) => (lambda, scope),
+            Callee::Builtin(builtin, name) => return self.builtin(builtin, &name, arguments, env, at),
+        };
+        let scope = self.parameters(&lambda, &scope, arguments, at)?;
         match &lambda.name {
             Some(name) => self.block(name, &lambda.body, &scope),
             None => self.body(&lambda.body, &scope),

@@ -38,7 +38,10 @@ pub struct Function {
 }
 
 #[derive(Default)]
-pub(crate) struct Symbols(HashSet<Rc<str>>);
+pub(crate) struct Symbols {
+    interned: HashSet<Rc<str>>,
+    made: u64,
+}
 
 pub(crate) enum Owned {
     Cons(Cons),
@@ -117,11 +120,16 @@ pub(crate) fn unshare(value: &mut Value, owned: &mut Vec<Owned>) {
 
 impl Symbols {
     pub(crate) fn intern(&mut self, name: &str) -> Symbol {
-        if let Some(interned) = self.0.get(name) {
+        if let Some(interned) = self.interned.get(name) {
             return Symbol(Rc::clone(interned));
         }
         let interned: Rc<str> = name.into();
-        self.0.insert(Rc::clone(&interned));
+        self.interned.insert(Rc::clone(&interned));
         Symbol(interned)
+    }
+
+    pub(crate) fn gensym(&mut self) -> Symbol {
+        self.made += 1;
+        Symbol(format!("g{}", self.made).into())
     }
 }

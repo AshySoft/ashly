@@ -1,4 +1,5 @@
 mod analyzer;
+mod builtins;
 mod collector;
 mod env;
 mod error;
@@ -19,6 +20,7 @@ use std::rc::{Rc, Weak};
 use analyzer::{Analyzer, Place, elements, position};
 use env::{Env, Frame};
 use eval::Unwind;
+use printer::culprit;
 use reader::Reader;
 use value::Symbols;
 
@@ -81,7 +83,7 @@ impl Interpreter {
         let node = Analyzer::new(self).form(form, at, Place::TopLevel)?;
         self.eval(&node, &Env::default()).map_err(|unwind| match unwind {
             Unwind::Error(error) => error,
-            Unwind::Return { .. } => unreachable!("the block a return-from names encloses it and catches its return"),
+            Unwind::Return { block, at, .. } => ErrorKind::BlockExited(culprit(block.name())).at(at),
         })
     }
 

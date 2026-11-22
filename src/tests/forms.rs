@@ -111,6 +111,11 @@ fn flet_may_not_name_a_special_or_defining_form() {
 }
 
 #[test]
+fn flet_may_hide_a_builtin_function() {
+    assert_eq!(load("(flet ((car (x) 'mine)) (list (car 1) (call 'car 1)))"), "(mine mine)");
+}
+
+#[test]
 fn flet_may_not_name_one_function_twice() {
     assert_eq!(load("(flet ((f () 1) (f () 2)) 1)"), "1:17: named twice: f");
 }
@@ -172,6 +177,11 @@ fn a_function_may_not_be_named_after_a_special_or_defining_form() {
     for name in reserved {
         assert_eq!(load(&format!("(fn {name} () 1)")), format!("1:1: reserved name: {name}"));
     }
+}
+
+#[test]
+fn a_function_may_not_be_named_after_a_builtin_function() {
+    assert_eq!(load("(fn car (x) x)"), "1:1: reserved name: car");
 }
 
 #[test]

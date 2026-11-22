@@ -42,6 +42,14 @@ pub enum ErrorKind {
     NoKeywordValue(String),
     UnknownKeyword(String),
     RecursionTooDeep(usize),
+    BlockExited(String),
+    NotAFunction(String),
+    NotAList(String),
+    EmptyList(String),
+    NotANumber(String),
+    NotAString(String),
+    DivisionByZero,
+    Signaled(String),
 }
 
 impl ErrorKind {
@@ -85,6 +93,14 @@ impl Display for ErrorKind {
             Self::NoKeywordValue(keyword) => write!(f, "no value for keyword: {keyword}"),
             Self::UnknownKeyword(keyword) => write!(f, "unknown keyword: {keyword}"),
             Self::RecursionTooDeep(limit) => write!(f, "recursion deeper than {limit}"),
+            Self::BlockExited(name) => write!(f, "block already exited: {name}"),
+            Self::NotAFunction(value) => write!(f, "not a function: {value}"),
+            Self::NotAList(value) => write!(f, "not a list: {value}"),
+            Self::EmptyList(name) => write!(f, "{name} of ()"),
+            Self::NotANumber(value) => write!(f, "not a number: {value}"),
+            Self::NotAString(value) => write!(f, "not a string: {value}"),
+            Self::DivisionByZero => f.write_str("division by zero"),
+            Self::Signaled(message) => f.write_str(message),
         }
     }
 }

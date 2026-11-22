@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::Interpreter;
+use crate::builtins::Builtin;
 use crate::error::{Error, ErrorKind, Position};
 use crate::value::{Cons, Symbol, Value};
 
@@ -177,7 +178,7 @@ impl<'a> Analyzer<'a> {
             let Some(&[name, parameters, ref body @ ..]) = parts.as_deref().filter(|parts| parts.len() > 2) else {
                 return Err(malformed(at));
             };
-            let name = function_name(name, at)?;
+            let name = function_name(name, at, false)?;
             if !names.insert(name.clone()) {
                 return Err(ErrorKind::NamedTwice(name.name().to_owned()).at(at));
             }
@@ -200,7 +201,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn define(&mut self, name: &Value, parameters: &Value, body: &[&Value], at: Position) -> Result<Kind, Error> {
-        let name = function_name(name, at)?;
+        let name = function_name(name, at, true)?;
         Ok(Kind::Fn(name.clone(), self.lambda(Some(name), parameters, body, at)?))
     }
 
@@ -290,9 +291,9 @@ fn name(value: &Value, at: Position) -> Result<Symbol, Error> {
     }
 }
 
-fn function_name(value: &Value, at: Position) -> Result<Symbol, Error> {
+fn function_name(value: &Value, at: Position, global: bool) -> Result<Symbol, Error> {
     let name = name(value, at)?;
-    if RESERVED.contains(&name.name()) {
+    if RESERVED.contains(&name.name()) || (global && Builtin::named(name.name()).is_some()) {
         return Err(ErrorKind::Reserved(name.name().to_owned()).at(at));
     }
     Ok(name)
