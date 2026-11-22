@@ -1,6 +1,11 @@
 use std::collections::HashSet;
-use std::mem;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
+use std::{mem, ptr};
+
+use crate::analyzer::Lambda;
+use crate::env::{Env, Frame};
+use crate::error::Position;
 
 #[derive(Clone)]
 pub enum Value {
@@ -24,18 +29,26 @@ pub struct Symbol(Rc<str>);
 pub struct Cons {
     pub(crate) car: Value,
     pub(crate) cdr: Value,
+    pub(crate) position: Option<Position>,
 }
 
 pub struct Function {
-    pub(crate) name: Option<Symbol>,
+    pub(crate) lambda: Rc<Lambda>,
+    pub(crate) env: Env,
 }
 
 #[derive(Default)]
 pub(crate) struct Symbols(HashSet<Rc<str>>);
 
+pub(crate) enum Owned {
+    Cons(Cons),
+    Function(Function),
+    Frame(Frame),
+}
+
 impl Value {
-    pub(crate) fn cons(car: Value, cdr: Value) -> Value {
-        Value::Cons(Rc::new(Cons { car, cdr }))
+    pub(crate) fn cons(car: Value, cdr: Value, position: Option<Position>) -> Value {
+        Value::Cons(Rc::new(Cons { car, cdr, position }))
     }
 }
 
@@ -53,23 +66,48 @@ impl PartialEq for Symbol {
 
 impl Eq for Symbol {}
 
+impl Hash for Symbol {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        ptr::hash(Rc::as_ptr(&self.0), state);
+    }
+}
+
+impl Cons {
+    fn release(&mut self, owned: &mut Vec<Owned>) {
+        unshare(&mut self.car, owned);
+        unshare(&mut self.cdr, owned);
+    }
+}
+
 impl Drop for Cons {
     fn drop(&mut self) {
-        let mut owned = Vec::new();
-        unshare(&mut self.car, &mut owned);
-        unshare(&mut self.cdr, &mut owned);
-        while let Some(mut cell) = owned.pop() {
-            unshare(&mut cell.car, &mut owned);
-            unshare(&mut cell.cdr, &mut owned);
+        dismantle(|owned| self.release(owned));
+    }
+}
+
+impl Drop for Function {
+    fn drop(&mut self) {
+        dismantle(|owned| self.env.release(owned));
+    }
+}
+
+pub(crate) fn dismantle(release: impl FnOnce(&mut Vec<Owned>)) {
+    let mut owned = Vec::new();
+    release(&mut owned);
+    while let Some(mut next) = owned.pop() {
+        match &mut next {
+            Owned::Cons(cell) => cell.release(&mut owned),
+            Owned::Function(function) => function.env.release(&mut owned),
+            Owned::Frame(frame) => frame.release(&mut owned),
         }
     }
 }
 
-fn unshare(value: &mut Value, owned: &mut Vec<Cons>) {
-    if let Value::Cons(cell) = mem::replace(value, Value::Empty)
-        && let Ok(cell) = Rc::try_unwrap(cell)
-    {
-        owned.push(cell);
+pub(crate) fn unshare(value: &mut Value, owned: &mut Vec<Owned>) {
+    match mem::replace(value, Value::Empty) {
+        Value::Cons(cell) => owned.extend(Rc::try_unwrap(cell).ok().map(Owned::Cons)),
+        Value::Function(function) => owned.extend(Rc::try_unwrap(function).ok().map(Owned::Function)),
+        _ => {}
     }
 }
 

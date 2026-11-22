@@ -28,6 +28,26 @@ pub enum ErrorKind {
     TooDeep,
     IntegerOutOfRange(String),
     FloatOutOfRange(String),
+    NoForms,
+    Malformed(&'static str),
+    NotAName(String),
+    Reserved(String),
+    NamedTwice(String),
+    Misplaced(&'static str),
+    NoBlock(String),
+    UndefinedVariable(String),
+    UndefinedFunction(String),
+    ArgumentCount(String),
+    NotAKeyword(String),
+    NoKeywordValue(String),
+    UnknownKeyword(String),
+    RecursionTooDeep(usize),
+}
+
+impl ErrorKind {
+    pub(crate) fn at(self, position: Position) -> Error {
+        Error { kind: self, position }
+    }
 }
 
 impl Display for Position {
@@ -51,6 +71,20 @@ impl Display for ErrorKind {
             Self::TooDeep => write!(f, "lists nested more than {DEPTH_LIMIT} deep"),
             Self::IntegerOutOfRange(token) => write!(f, "integer out of range: {token}"),
             Self::FloatOutOfRange(token) => write!(f, "float out of range: {token}"),
+            Self::NoForms => f.write_str("no forms"),
+            Self::Malformed(form) => write!(f, "malformed {form}"),
+            Self::NotAName(value) => write!(f, "not a name: {value}"),
+            Self::Reserved(name) => write!(f, "reserved name: {name}"),
+            Self::NamedTwice(name) => write!(f, "named twice: {name}"),
+            Self::Misplaced(form) => write!(f, "misplaced {form}"),
+            Self::NoBlock(name) => write!(f, "no enclosing block: {name}"),
+            Self::UndefinedVariable(name) => write!(f, "undefined variable: {name}"),
+            Self::UndefinedFunction(name) => write!(f, "undefined function: {name}"),
+            Self::ArgumentCount(name) => write!(f, "wrong number of arguments: {name}"),
+            Self::NotAKeyword(value) => write!(f, "not a keyword: {value}"),
+            Self::NoKeywordValue(keyword) => write!(f, "no value for keyword: {keyword}"),
+            Self::UnknownKeyword(keyword) => write!(f, "unknown keyword: {keyword}"),
+            Self::RecursionTooDeep(limit) => write!(f, "recursion deeper than {limit}"),
         }
     }
 }

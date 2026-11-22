@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
-use super::read;
-use crate::value::{Function, Symbols, Value};
+use super::{LONG, interpreter, load, read};
+use crate::Value;
 
 #[test]
 fn true_false_and_the_empty_list_print_as_written() {
@@ -45,7 +45,14 @@ fn a_comma_before_a_symbol_starting_with_an_at_sign_prints_apart_from_a_comma_at
 
 #[test]
 fn a_function_prints_with_its_name_when_it_has_one() {
-    let greet = Value::Function(Rc::new(Function { name: Some(Symbols::default().intern("greet")) }));
-    let lambda = Value::Function(Rc::new(Function { name: None }));
-    assert_eq!(format!("{greet} {lambda}"), "#<function greet> #<function>");
+    let mut interpreter = interpreter();
+    interpreter.load("(fn greet () 1)").unwrap();
+    let greet = Value::Function(Rc::clone(interpreter.functions.values().next().unwrap()));
+    assert_eq!(format!("{greet} {}", load("(lambda () 1)")), "#<function greet> #<function>");
+}
+
+#[test]
+fn a_list_nested_past_the_stacks_reach_prints() {
+    let text = format!("(fn wrap (&rest r) r) (var a 1) {}a", "(set a (wrap a)) ".repeat(LONG));
+    assert_eq!(load(&text), format!("{}1{}", "(".repeat(LONG), ")".repeat(LONG)));
 }

@@ -3,48 +3,73 @@ use std::fmt::{self, Display, Formatter, Write};
 use crate::reader::{BACKQUOTE, QUOTE};
 use crate::value::{Cons, Value};
 
+enum Piece<'a> {
+    Value(&'a Value),
+    Text(&'static str),
+}
+
 impl Display for Value {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Empty => f.write_str("()"),
-            Self::False => f.write_str("false"),
-            Self::True => f.write_str("true"),
-            Self::Symbol(symbol) => f.write_str(symbol.name()),
-            Self::Keyword(symbol) => write!(f, ":{}", symbol.name()),
-            Self::Cons(cell) => list(cell, f),
-            Self::Integer(integer) => write!(f, "{integer}"),
-            Self::Float(float) if float.fract() == 0.0 => write!(f, "{float}.0"),
-            Self::Float(float) => write!(f, "{float}"),
-            Self::String(string) => quoted_string(string, f),
-            Self::Function(function) => match &function.name {
-                Some(name) => write!(f, "#<function {}>", name.name()),
-                None => f.write_str("#<function>"),
-            },
-            Self::Comma(operand) => match &**operand {
-                Self::Symbol(symbol) if symbol.name().starts_with('@') => write!(f, ", {operand}"),
-                _ => write!(f, ",{operand}"),
-            },
-            Self::CommaAt(operand) => write!(f, ",@{operand}"),
+        let mut pending = vec![Piece::Value(self)];
+        while let Some(piece) = pending.pop() {
+            let value = match piece {
+                Piece::Value(value) => value,
+                Piece::Text(text) => {
+                    f.write_str(text)?;
+                    continue;
+                }
+            };
+            match value {
+                Self::Empty => f.write_str("()"),
+                Self::False => f.write_str("false"),
+                Self::True => f.write_str("true"),
+                Self::Symbol(symbol) => f.write_str(symbol.name()),
+                Self::Keyword(symbol) => write!(f, ":{}", symbol.name()),
+                Self::Cons(cell) => f.write_str(list(cell, &mut pending)),
+                Self::Integer(integer) => write!(f, "{integer}"),
+                Self::Float(float) if float.fract() == 0.0 => write!(f, "{float}.0"),
+                Self::Float(float) => write!(f, "{float}"),
+                Self::String(string) => quoted_string(string, f),
+                Self::Function(function) => match &function.lambda.name {
+                    Some(name) => write!(f, "#<function {}>", name.name()),
+                    None => f.write_str("#<function>"),
+                },
+                Self::Comma(operand) => {
+                    pending.push(Piece::Value(operand));
+                    match &**operand {
+                        Self::Symbol(symbol) if symbol.name().starts_with('@') => f.write_str(", "),
+                        _ => f.write_char(','),
+                    }
+                }
+                Self::CommaAt(operand) => {
+                    pending.push(Piece::Value(operand));
+                    f.write_str(",@")
+                }
+            }?;
         }
+        Ok(())
     }
 }
 
-fn list(cell: &Cons, f: &mut Formatter<'_>) -> fmt::Result {
+fn list<'a>(cell: &'a Cons, pending: &mut Vec<Piece<'a>>) -> &'static str {
     if let Some((prefix, operand)) = short_form(cell) {
-        return write!(f, "{prefix}{operand}");
+        pending.push(Piece::Value(operand));
+        return prefix;
     }
-    write!(f, "({}", cell.car)?;
+    let mut pieces = vec![Piece::Value(&cell.car)];
     let mut rest = &cell.cdr;
     while let Value::Cons(next) = rest
         && short_form(next).is_none()
     {
-        write!(f, " {}", next.car)?;
+        pieces.extend([Piece::Text(" "), Piece::Value(&next.car)]);
         rest = &next.cdr;
     }
     if !matches!(rest, Value::Empty) {
-        write!(f, " . {rest}")?;
+        pieces.extend([Piece::Text(" . "), Piece::Value(rest)]);
     }
-    f.write_char(')')
+    pieces.push(Piece::Text(")"));
+    pending.extend(pieces.into_iter().rev());
+    "("
 }
 
 fn short_form(cell: &Cons) -> Option<(&'static str, &Value)> {

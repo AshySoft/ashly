@@ -32,9 +32,11 @@ impl<'a> Reader<'a> {
         Self { text, offset: 0, position: Position { line: 1, column: 1 }, open: Vec::new() }
     }
 
-    pub(crate) fn form(&mut self, symbols: &mut Symbols) -> Result<Option<Value>, Error> {
+    pub(crate) fn form(&mut self, symbols: &mut Symbols) -> Result<Option<(Position, Value)>, Error> {
+        let mut start = None;
         loop {
             self.skip_blank();
+            let at = *start.get_or_insert(self.position);
             let value = match self.peek() {
                 None => return self.open.last().map_or(Ok(None), |open| Err(open.unfinished())),
                 Some(')') => self.close()?,
@@ -50,7 +52,7 @@ impl<'a> Reader<'a> {
                 Some(_) => self.token(symbols)?,
             };
             if let Some(form) = self.deliver(value)? {
-                return Ok(Some(form));
+                return Ok(Some((at, form)));
             }
         }
     }
@@ -98,10 +100,10 @@ impl<'a> Reader<'a> {
         let (depth, backquotes) = self.open.last().map_or((0, 0), |open| (open.depth, open.backquotes));
         let (depth, backquotes) = match &kind {
             Kind::Comma { .. } if backquotes == 0 => {
-                return Err(Error { kind: ErrorKind::CommaOutsideBackquote, position: at });
+                return Err(ErrorKind::CommaOutsideBackquote.at(at));
             }
             Kind::Comma { .. } => (depth, backquotes - 1),
-            _ if depth == DEPTH_LIMIT => return Err(Error { kind: ErrorKind::TooDeep, position: at }),
+            _ if depth == DEPTH_LIMIT => return Err(ErrorKind::TooDeep.at(at)),
             Kind::Quote { prefix: "`", .. } => (depth + 1, backquotes + 1),
             Kind::List { .. } | Kind::Quote { .. } => (depth + 1, backquotes),
         };
@@ -122,7 +124,7 @@ impl<'a> Reader<'a> {
                 *dot = Some(at);
                 Ok(())
             }
-            _ => Err(Error { kind: ErrorKind::MisplacedDot, position: at }),
+            _ => Err(ErrorKind::MisplacedDot.at(at)),
         }
     }
 
@@ -130,12 +132,12 @@ impl<'a> Reader<'a> {
         let at = self.position;
         self.bump();
         match self.open.pop() {
-            None => Err(Error { kind: ErrorKind::UnmatchedParen, position: at }),
+            None => Err(ErrorKind::UnmatchedParen.at(at)),
             Some(Open { kind: Kind::List { dot: Some(dot), tail: None, .. }, .. }) => {
-                Err(Error { kind: ErrorKind::MisplacedDot, position: dot })
+                Err(ErrorKind::MisplacedDot.at(dot))
             }
-            Some(Open { kind: Kind::List { items, tail, .. }, .. }) => {
-                Ok(items.into_iter().rfold(tail.unwrap_or(Value::Empty), |cdr, car| Value::cons(car, cdr)))
+            Some(Open { at, kind: Kind::List { items, tail, .. }, .. }) => {
+                Ok(items.into_iter().rfold(tail.unwrap_or(Value::Empty), |cdr, car| Value::cons(car, cdr, Some(at))))
             }
             Some(open) => Err(open.unfinished()),
         }
@@ -143,23 +145,24 @@ impl<'a> Reader<'a> {
 
     fn deliver(&mut self, mut value: Value) -> Result<Option<Value>, Error> {
         loop {
-            value = match self.open.last_mut().map(|open| &mut open.kind) {
+            value = match self.open.last_mut() {
                 None => return Ok(Some(value)),
-                Some(Kind::List { items, dot: None, .. }) => {
+                Some(Open { kind: Kind::List { items, dot: None, .. }, .. }) => {
                     items.push(value);
                     return Ok(None);
                 }
-                Some(Kind::List { dot: Some(dot), tail, .. }) => {
+                Some(Open { kind: Kind::List { dot: Some(dot), tail, .. }, .. }) => {
                     return match tail.replace(value) {
                         None => Ok(None),
-                        Some(_) => Err(Error { kind: ErrorKind::MisplacedDot, position: *dot }),
+                        Some(_) => Err(ErrorKind::MisplacedDot.at(*dot)),
                     };
                 }
-                Some(Kind::Quote { operator, .. }) => {
-                    Value::cons(Value::Symbol(operator.clone()), Value::cons(value, Value::Empty))
+                Some(Open { at, kind: Kind::Quote { operator, .. }, .. }) => {
+                    let at = Some(*at);
+                    Value::cons(Value::Symbol(operator.clone()), Value::cons(value, Value::Empty, at), at)
                 }
-                Some(Kind::Comma { prefix: ",@" }) => Value::CommaAt(Rc::new(value)),
-                Some(Kind::Comma { .. }) => Value::Comma(Rc::new(value)),
+                Some(Open { kind: Kind::Comma { prefix: ",@" }, .. }) => Value::CommaAt(Rc::new(value)),
+                Some(Open { kind: Kind::Comma { .. }, .. }) => Value::Comma(Rc::new(value)),
             };
             self.open.pop();
         }
@@ -175,14 +178,14 @@ impl<'a> Reader<'a> {
                 Some('"') => return Ok(Value::String(string.into())),
                 Some('\\') => match self.bump() {
                     Some(escaped @ ('"' | '\\')) => string.push(escaped),
-                    Some(escaped) => return Err(Error { kind: ErrorKind::UnknownEscape(escaped), position: escape }),
+                    Some(escaped) => return Err(ErrorKind::UnknownEscape(escaped).at(escape)),
                     None => break,
                 },
                 Some(next) => string.push(next),
                 None => break,
             }
         }
-        Err(Error { kind: ErrorKind::UnclosedString, position: at })
+        Err(ErrorKind::UnclosedString.at(at))
     }
 
     fn token(&mut self, symbols: &mut Symbols) -> Result<Value, Error> {
@@ -200,7 +203,7 @@ impl<'a> Reader<'a> {
             None if token.starts_with('#') => ErrorKind::Unreadable(token.to_owned()),
             None => return Ok(symbol(token, symbols)),
         };
-        Err(Error { kind, position: at })
+        Err(kind.at(at))
     }
 }
 
@@ -210,7 +213,7 @@ impl Open {
             Kind::List { .. } => ErrorKind::UnclosedList,
             Kind::Quote { prefix, .. } | Kind::Comma { prefix } => ErrorKind::MissingOperand(prefix),
         };
-        Error { kind, position: self.at }
+        kind.at(self.at)
     }
 }
 

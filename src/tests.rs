@@ -1,11 +1,30 @@
+mod calls;
+mod forms;
+mod load;
+mod memory;
 mod printer;
 mod reader;
 
-use crate::Interpreter;
+use crate::{Error, Interpreter, Value};
+
+const DEPTH_LIMIT: usize = 100;
+const LONG: usize = 20_000;
+
+fn interpreter() -> Interpreter {
+    Interpreter::new(DEPTH_LIMIT)
+}
 
 fn read(text: &str) -> String {
-    match Interpreter::default().read(text) {
+    match interpreter().read(text) {
         Ok(forms) => forms.iter().map(ToString::to_string).collect::<Vec<_>>().join(" "),
         Err(error) => error.to_string(),
     }
+}
+
+fn load(text: &str) -> String {
+    shown(interpreter().load(text))
+}
+
+fn shown(result: Result<Value, Error>) -> String {
+    result.map_or_else(|error| error.to_string(), |value| value.to_string())
 }
