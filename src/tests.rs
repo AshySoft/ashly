@@ -1,5 +1,6 @@
 mod builtins;
 mod calls;
+mod case;
 mod disassembly;
 mod forms;
 mod load;

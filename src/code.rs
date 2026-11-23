@@ -31,6 +31,7 @@ pub(crate) enum Op {
     Pop,
     Jump(usize),
     JumpIfFalse(usize),
+    Case(usize),
     Unwind { values: usize, builders: usize },
     Closure(usize),
     Group { group: usize, cell: usize },
@@ -81,6 +82,7 @@ pub(crate) struct Code {
     pub(crate) callees: Vec<(Access, usize)>,
     pub(crate) sites: Vec<Site>,
     pub(crate) keys: Vec<Box<[Symbol]>>,
+    pub(crate) cases: Vec<Vec<(Value, usize)>>,
     pub(crate) cells: usize,
     pub(crate) required: usize,
     pub(crate) more: bool,
@@ -182,6 +184,11 @@ impl Code {
             Op::Pop => "pop".to_owned(),
             Op::Jump(target) => format!("jump {target}"),
             Op::JumpIfFalse(target) => format!("jump-if-false {target}"),
+            Op::Case(table) => {
+                let targets: Vec<String> =
+                    self.cases[table].iter().map(|(value, target)| format!("{value} to {target}")).collect();
+                format!("case {}", targets.join(", "))
+            }
             Op::Unwind { values, builders } => format!("unwind {values} {builders}"),
             Op::Closure(function) => format!("closure {function}"),
             Op::Group { group, cell } => format!("group {group} in {cell}"),

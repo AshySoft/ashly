@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use crate::analyzer::elements;
-use crate::builtins::{Builtin, Comparison, Operator as Operation, compute, truth};
+use crate::builtins::{Builtin, Comparison, Operator as Operation, compute, equal_atoms, truth};
 use crate::code::{Access, Code, Env, Op, Site, Upvalue};
 use crate::error::{Error, ErrorKind, Position};
 use crate::printer::culprit;
@@ -394,6 +394,14 @@ impl Interpreter {
                 let slot = m.current.base + slot;
                 let value = mem::replace(&mut m.stack[slot], Value::Empty);
                 m.make(cell, Upvalue::Cell(Rc::new(RefCell::new(value))));
+            }
+            Op::Case(table) => {
+                let key = m.pop();
+                let mut values = code.cases[table].iter();
+                let Some((_, target)) = values.find(|(value, _)| equal_atoms(value, &key)) else {
+                    return Err(self.fail(ErrorKind::NoCase(culprit(&key))));
+                };
+                m.current.pc = *target;
             }
             Op::Unwind { values, builders } => {
                 let value = m.pop();

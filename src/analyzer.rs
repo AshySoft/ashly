@@ -10,8 +10,22 @@ use crate::reader::DEPTH_LIMIT;
 use crate::value::{Cons, Symbol, Value};
 use crate::{Interpreter, Operator};
 
-const RESERVED: [&str; 13] =
-    ["quote", "backquote", "lambda", "if", "progn", "set", "let", "flet", "block", "return-from", "fn", "var", "macro"];
+const RESERVED: [&str; 14] = [
+    "quote",
+    "backquote",
+    "lambda",
+    "if",
+    "progn",
+    "set",
+    "let",
+    "flet",
+    "block",
+    "return-from",
+    "case",
+    "fn",
+    "var",
+    "macro",
+];
 
 pub(crate) struct Node {
     pub(crate) at: Position,
@@ -24,6 +38,7 @@ pub(crate) enum Kind {
     Global(Symbol),
     Lambda(Rc<Lambda>),
     If(Box<[Node]>),
+    Case(Box<Node>, Box<[Clause]>),
     Progn(Box<[Node]>),
     Set(Box<[(Variable, Box<Node>)]>),
     Let(Bindings, Box<[Node]>),
@@ -75,6 +90,7 @@ pub(crate) struct Block {
     pub(crate) slot: Cell<usize>,
 }
 
+pub(crate) type Clause = (Box<[Value]>, Box<[Node]>);
 pub(crate) type Bindings = Box<[(Rc<Local>, Box<Node>)]>;
 pub(crate) type Visible = (Symbol, Rc<Group>, usize);
 
@@ -303,6 +319,7 @@ impl<'a> Analyzer<'a> {
             "backquote" => self.backquote(parts, at),
             "lambda" => self.closure(parts, at),
             "if" => self.branch(parts, at),
+            "case" => self.case(parts, at),
             "progn" => self.progn(parts, at),
             "set" => self.set(parts, at),
             "let" => self.bind(parts, at, place),
@@ -359,6 +376,27 @@ impl<'a> Analyzer<'a> {
             return malformed("if", at);
         }
         Ok(Kind::If(self.body(parts, at, Place::Inner)?))
+    }
+
+    fn case(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[key, ref clauses @ ..] = parts else { return malformed("case", at) };
+        if clauses.is_empty() {
+            return malformed("case", at);
+        }
+        let key = self.form(key, at, Place::Inner)?;
+        let mut analyzed = Vec::with_capacity(clauses.len());
+        for clause in clauses {
+            analyzed.push(self.clause(clause, at)?);
+        }
+        Ok(Kind::Case(key, analyzed.into()))
+    }
+
+    fn clause(&mut self, clause: &Value, at: Position) -> Analysis<Clause> {
+        let at = self.place(clause, at);
+        let parts = elements(clause).unwrap_or_default();
+        let &[values, ref body @ ..] = parts.as_slice() else { return malformed("case", at) };
+        let Some(values) = case_values(values).filter(|_| !body.is_empty()) else { return malformed("case", at) };
+        Ok((values, self.body(body, at, Place::Inner)?))
     }
 
     fn progn(&mut self, body: &[&Value], at: Position) -> Analysis<Kind> {
@@ -685,6 +723,16 @@ fn name(value: &Value, at: Position) -> Analysis<Symbol> {
         Value::Symbol(name) => Ok(name.clone()),
         _ => fail(ErrorKind::NotAName(culprit(value)), at),
     }
+}
+
+fn case_values(values: &Value) -> Option<Box<[Value]>> {
+    let values = match values {
+        Value::Cons(cell) if short_form(cell).is_some() => return None,
+        Value::Cons(_) => elements(values)?,
+        _ => vec![values],
+    };
+    let atoms = values.iter().all(|value| !matches!(value, Value::Cons(_) | Value::Comma(_) | Value::CommaAt(_)));
+    atoms.then(|| values.into_iter().cloned().collect())
 }
 
 fn binding_parts(binding: &Value, at: Position) -> Analysis<(Symbol, &Value)> {

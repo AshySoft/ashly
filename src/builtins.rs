@@ -203,21 +203,25 @@ fn equal(left: &Value, right: &Value) -> bool {
                 pending.push((&left.car, &right.car));
                 true
             }
-            (Value::Empty, Value::Empty) | (Value::False, Value::False) | (Value::True, Value::True) => true,
-            (Value::Symbol(left), Value::Symbol(right)) | (Value::Keyword(left), Value::Keyword(right)) => {
-                left == right
-            }
-            (Value::Integer(left), Value::Integer(right)) => left == right,
-            (Value::Float(left), Value::Float(right)) => left.get() == right.get(),
-            (Value::String(left), Value::String(right)) => left == right,
-            (Value::Function(left), Value::Function(right)) => Rc::ptr_eq(left, right),
-            _ => false,
+            (left, right) => equal_atoms(left, right),
         };
         if !same {
             return false;
         }
     }
     true
+}
+
+pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Empty, Value::Empty) | (Value::False, Value::False) | (Value::True, Value::True) => true,
+        (Value::Symbol(left), Value::Symbol(right)) | (Value::Keyword(left), Value::Keyword(right)) => left == right,
+        (Value::Integer(left), Value::Integer(right)) => left == right,
+        (Value::Float(left), Value::Float(right)) => left.get() == right.get(),
+        (Value::String(left), Value::String(right)) => left == right,
+        (Value::Function(left), Value::Function(right)) => Rc::ptr_eq(left, right),
+        _ => false,
+    }
 }
 
 fn number(value: &Value) -> Option<Number> {

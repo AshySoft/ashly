@@ -1,7 +1,9 @@
 use std::rc::Rc;
 
 use crate::Interpreter;
-use crate::analyzer::{Block, Callee, Group, Kind, Lambda, Local, Node, Parameters, Target, Template, Variable};
+use crate::analyzer::{
+    Block, Callee, Clause, Group, Kind, Lambda, Local, Node, Parameters, Target, Template, Variable,
+};
 use crate::builtins::Builtin;
 use crate::code::{Access, Code, GroupCode, Nested, Op, Site};
 use crate::error::Position;
@@ -106,6 +108,7 @@ impl<'a> Compiler<'a> {
             | Op::Rest(_) => (1, 0),
             Op::Pop
             | Op::JumpIfFalse(_)
+            | Op::Case(_)
             | Op::DefineVar(_)
             | Op::ListPush
             | Op::ListSplice
@@ -194,6 +197,7 @@ impl<'a> Compiler<'a> {
                 self.emit(Op::Closure(function), at);
             }
             Kind::If(parts) => self.branch(parts, tail, at),
+            Kind::Case(key, clauses) => self.case(key, clauses, tail, at),
             Kind::Progn(body) => self.body(body, tail),
             Kind::Set(pairs) => self.set(pairs, at),
             Kind::Let(bindings, body) => self.bind(bindings, body, tail, at),
@@ -250,6 +254,30 @@ impl<'a> Compiler<'a> {
         if let Some(done) = done {
             self.patch(done);
         }
+    }
+
+    fn case(&mut self, key: &Node, clauses: &[Clause], tail: bool, at: Position) {
+        self.node(key, false);
+        let table = push(&mut self.state().code.cases, Vec::new());
+        self.emit(Op::Case(table), at);
+        let depth = self.state().depth;
+        let mut ends = Vec::with_capacity(clauses.len());
+        for (values, body) in clauses {
+            let code = &mut self.state().code;
+            let target = code.ops.len();
+            code.cases[table].extend(values.iter().map(|value| (value.clone(), target)));
+            self.state().depth = depth;
+            self.body(body, tail);
+            if tail {
+                self.emit(Op::Return, at);
+            } else {
+                ends.push(self.emit(Op::Jump(0), at));
+            }
+        }
+        for end in ends {
+            self.patch(end);
+        }
+        self.state().depth = depth + 1;
     }
 
     fn get(&mut self, local: &Rc<Local>, at: Position) {
