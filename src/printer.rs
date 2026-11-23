@@ -11,9 +11,18 @@ enum Piece<'a> {
     Text(&'static str),
 }
 
-struct Culprit {
+struct Cut {
     text: String,
     room: usize,
+}
+
+#[derive(Debug)]
+pub struct Culprit(String);
+
+impl Display for Culprit {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
 }
 
 impl Display for Value {
@@ -63,7 +72,7 @@ impl Display for Value {
     }
 }
 
-impl Write for Culprit {
+impl Write for Cut {
     fn write_str(&mut self, printed: &str) -> fmt::Result {
         for next in printed.chars() {
             self.room = self.room.checked_sub(1).ok_or(fmt::Error)?;
@@ -77,12 +86,12 @@ impl Write for Culprit {
     }
 }
 
-pub(crate) fn culprit(culprit: impl Display) -> String {
-    let mut cut = Culprit { text: String::new(), room: CULPRIT_LENGTH };
+pub(crate) fn culprit(culprit: impl Display) -> Culprit {
+    let mut cut = Cut { text: String::new(), room: CULPRIT_LENGTH };
     if write!(cut, "{culprit}").is_err() {
         cut.text.push_str("...");
     }
-    cut.text
+    Culprit(cut.text)
 }
 
 fn list<'a>(cell: &'a Cons, pending: &mut Vec<Piece<'a>>) -> &'static str {

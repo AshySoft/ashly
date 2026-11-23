@@ -11,6 +11,7 @@ mod tests;
 mod value;
 
 pub use error::{Error, ErrorKind, Position};
+pub use printer::Culprit;
 pub use value::{Cons, Function, Symbol, Value};
 
 use std::collections::HashMap;

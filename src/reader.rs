@@ -1,4 +1,5 @@
 use crate::error::{Error, ErrorKind, Position};
+use crate::printer::culprit;
 use crate::value::{Symbol, Symbols, Value};
 
 pub(crate) const DEPTH_LIMIT: usize = 1000;
@@ -197,7 +198,7 @@ impl<'a> Reader<'a> {
             Some(Ok(number)) => return Ok(number),
             Some(Err(kind)) => kind,
             None if token == ":" => ErrorKind::LoneColon,
-            None if token.starts_with('#') => ErrorKind::Unreadable(token.to_owned()),
+            None if token.starts_with('#') => ErrorKind::Unreadable(culprit(token)),
             None => return Ok(symbol(token, symbols)),
         };
         Err(kind.at(at))
@@ -233,11 +234,11 @@ fn number(token: &str) -> Option<Result<Value, ErrorKind>> {
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
     match unsigned.split_once('.') {
         None if digits(unsigned) => {
-            Some(token.parse().map(Value::Integer).map_err(|_| ErrorKind::IntegerOutOfRange(token.to_owned())))
+            Some(token.parse().map(Value::Integer).map_err(|_| ErrorKind::IntegerOutOfRange(culprit(token))))
         }
         Some((whole, fraction)) if digits(whole) && digits(fraction) => Some(match token.parse::<f64>() {
             Ok(float) if float.is_finite() => Ok(Value::Float(if float == 0.0 { 0.0 } else { float })),
-            _ => Err(ErrorKind::FloatOutOfRange(token.to_owned())),
+            _ => Err(ErrorKind::FloatOutOfRange(culprit(token))),
         }),
         _ => None,
     }

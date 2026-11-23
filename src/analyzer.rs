@@ -5,7 +5,7 @@ use crate::builtins::Builtin;
 use crate::env::Env;
 use crate::error::{Error, ErrorKind, Position};
 use crate::eval::Callee;
-use crate::printer::short_form;
+use crate::printer::{culprit, short_form};
 use crate::value::{Cons, Symbol, Value};
 use crate::{Interpreter, Operator};
 
@@ -270,7 +270,7 @@ impl<'a> Analyzer<'a> {
             let parts = elements(function).filter(|parts| parts.len() > 2).ok_or_else(|| malformed(at))?;
             let name = function_name(parts[0], at, false)?;
             if !names.insert(name.clone()) {
-                return Err(ErrorKind::NamedTwice(name.name().to_owned()).at(at));
+                return Err(ErrorKind::NamedTwice(culprit(name.name())).at(at));
             }
             self.functions.push(name.clone());
             definitions.push((name, parts, at));
@@ -292,7 +292,7 @@ impl<'a> Analyzer<'a> {
     fn return_from(&mut self, block: &Value, value: &Value, at: Position) -> Result<Kind, Error> {
         let block = name(block, at)?;
         if !self.blocks.contains(&block) {
-            return Err(ErrorKind::NoBlock(block.name().to_owned()).at(at));
+            return Err(ErrorKind::NoBlock(culprit(block.name())).at(at));
         }
         Ok(Kind::ReturnFrom(block, Box::new(self.form(value, at, Place::Inner)?)))
     }
@@ -443,14 +443,14 @@ fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*
 fn name(value: &Value, at: Position) -> Result<Symbol, Error> {
     match value {
         Value::Symbol(name) => Ok(name.clone()),
-        _ => Err(ErrorKind::NotAName(value.to_string()).at(at)),
+        _ => Err(ErrorKind::NotAName(culprit(value)).at(at)),
     }
 }
 
 fn function_name(value: &Value, at: Position, global: bool) -> Result<Symbol, Error> {
     let name = name(value, at)?;
     if RESERVED.contains(&name.name()) || (global && Builtin::named(name.name()).is_some()) {
-        return Err(ErrorKind::Reserved(name.name().to_owned()).at(at));
+        return Err(ErrorKind::Reserved(culprit(name.name())).at(at));
     }
     Ok(name)
 }
@@ -458,10 +458,10 @@ fn function_name(value: &Value, at: Position, global: bool) -> Result<Symbol, Er
 fn parameter_name(value: &Value, at: Position, names: &mut HashSet<Symbol>) -> Result<Symbol, Error> {
     let name = name(value, at)?;
     if name.name().starts_with('&') {
-        return Err(ErrorKind::NotAName(name.name().to_owned()).at(at));
+        return Err(ErrorKind::NotAName(culprit(name.name())).at(at));
     }
     if !names.insert(name.clone()) {
-        return Err(ErrorKind::NamedTwice(name.name().to_owned()).at(at));
+        return Err(ErrorKind::NamedTwice(culprit(name.name())).at(at));
     }
     Ok(name)
 }

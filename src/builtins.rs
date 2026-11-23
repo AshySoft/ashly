@@ -6,7 +6,7 @@ use crate::analyzer::elements;
 use crate::env::Env;
 use crate::error::{Error, ErrorKind, Position};
 use crate::eval::{Callee, Unwind};
-use crate::printer::culprit;
+use crate::printer::{Culprit, culprit};
 use crate::value::{Cons, Symbol, Value};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
@@ -160,14 +160,14 @@ fn compute(builtin: Builtin, name: &Symbol, arguments: &[Value], at: Position) -
             Ok(truth(numbers.array_windows().all(|&[left, right]| test(order(left, right)))))
         }
         (Builtin::Is(test), [value]) => Ok(truth(test(value))),
-        _ => Err(ErrorKind::ArgumentCount(name.name().to_owned()).at(at)),
+        _ => Err(ErrorKind::ArgumentCount(culprit(name.name())).at(at)),
     }
 }
 
 fn cell<'a>(value: &'a Value, name: &Symbol, at: Position) -> Result<&'a Cons, Error> {
     match value {
         Value::Cons(cell) => Ok(cell),
-        Value::Empty => Err(ErrorKind::EmptyList(name.name().to_owned()).at(at)),
+        Value::Empty => Err(ErrorKind::EmptyList(culprit(name.name())).at(at)),
         _ => Err(ErrorKind::NotAList(culprit(value)).at(at)),
     }
 }
@@ -226,8 +226,8 @@ fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value], at: Positi
             Number::Float(_) => None,
         })
         .collect();
-    let failed = |by_zero: bool, kind: fn(String) -> ErrorKind| {
-        (if by_zero { ErrorKind::DivisionByZero } else { kind(name.name().to_owned()) }).at(at)
+    let failed = |by_zero: bool, kind: fn(Culprit) -> ErrorKind| {
+        (if by_zero { ErrorKind::DivisionByZero } else { kind(culprit(name.name())) }).at(at)
     };
     if let Some(integers) = integers {
         let (&first, rest) = integers.split_first().expect(OPERAND);

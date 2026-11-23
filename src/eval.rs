@@ -136,7 +136,7 @@ impl Interpreter {
             return Ok(Callee::Lambda(Rc::clone(&function.lambda), function.env.clone()));
         }
         let builtin =
-            Builtin::named(name.name()).ok_or_else(|| ErrorKind::UndefinedFunction(name.name().to_owned()).at(at))?;
+            Builtin::named(name.name()).ok_or_else(|| ErrorKind::UndefinedFunction(culprit(name.name())).at(at))?;
         Ok(Callee::Builtin(builtin, name.clone()))
     }
 
@@ -209,7 +209,7 @@ impl Interpreter {
         let Parameters { required, rest, keys } = parameters;
         let more = rest.is_some() || keys.is_some();
         if arguments.len() < required.len() || (!more && arguments.len() > required.len()) {
-            return Err(ErrorKind::ArgumentCount(name.to_owned()).at(at).into());
+            return Err(ErrorKind::ArgumentCount(culprit(name)).at(at).into());
         }
         let mut arguments = arguments.into_iter();
         for (target, argument) in required.iter().zip(arguments.by_ref()) {
@@ -276,11 +276,11 @@ fn check_keywords(extra: &[Value], keys: &[Key], at: Position) -> Result<(), Err
             (Value::Keyword(_), None) => ErrorKind::NoKeywordValue,
             _ => ErrorKind::NotAKeyword,
         };
-        return Err(kind(argument.to_string()).at(at));
+        return Err(kind(culprit(argument)).at(at));
     }
     Ok(())
 }
 
 fn undefined_variable(name: &Symbol, at: Position) -> Error {
-    ErrorKind::UndefinedVariable(name.name().to_owned()).at(at)
+    ErrorKind::UndefinedVariable(culprit(name.name())).at(at)
 }

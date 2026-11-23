@@ -231,3 +231,15 @@ fn var_stands_only_at_top_level() {
     assert_eq!(load("(let () (var a 1))"), "1:9: misplaced var");
     assert_eq!(load("(if true (var a 1) 2)"), "1:10: misplaced var");
 }
+
+#[test]
+fn a_list_where_a_name_belongs_is_cut_after_40_characters_in_its_error() {
+    let list = format!("({})", "x ".repeat(30));
+    assert_eq!(load(&format!("(fn {list} () 1)")), format!("1:1: not a name: {}...", &list[..40]));
+}
+
+#[test]
+fn an_undefined_name_is_cut_after_40_characters_in_its_error() {
+    let name = "a".repeat(200);
+    assert_eq!(load(&format!("({name})")), format!("1:1: undefined function: {}...", &name[..40]));
+}

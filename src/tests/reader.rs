@@ -38,7 +38,7 @@ fn an_integer_past_64_bits_is_refused() {
 #[test]
 fn a_float_past_the_finite_range_is_refused() {
     let huge = format!("1{}.0", "0".repeat(f64::MAX_10_EXP as usize + 1));
-    assert_eq!(read(&huge), format!("1:1: float out of range: {huge}"));
+    assert_eq!(read(&huge), format!("1:1: float out of range: {}...", &huge[..40]));
 }
 
 #[test]
