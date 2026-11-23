@@ -7,6 +7,8 @@ use crate::reader::DEPTH_LIMIT;
 
 const SHOWN_CROSSINGS: usize = 10;
 
+pub(crate) const PRELUDE: u32 = u32::MAX;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Position {
     pub(crate) source: u32,
@@ -75,6 +77,10 @@ impl ErrorKind {
 impl Position {
     pub(crate) const fn start(source: u32) -> Self {
         Self { source, line: 1, column: 1 }
+    }
+
+    pub(crate) fn in_prelude(self) -> bool {
+        self.source == PRELUDE
     }
 
     pub(crate) fn source_in(self, sources: &[Arc<str>]) -> Option<&str> {

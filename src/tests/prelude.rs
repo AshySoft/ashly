@@ -191,3 +191,34 @@ fn a_long_form_expands_without_costing_depth() {
 fn a_prelude_function_cannot_be_defined_again() {
     assert_eq!(load("(fn expand-all (a) a)"), "1:1: reserved name: expand-all");
 }
+
+#[test]
+fn an_error_in_the_prelude_stands_at_the_call_into_it() {
+    assert_eq!(load("(list\n  (expand-all '(f (and 1))))"), "2:3: wrong number of arguments: and");
+    assert_eq!(load("(fn f (x) (expand-all x))\n(f '(and 1))"), "1:11: wrong number of arguments: and");
+    assert_eq!(load("(expand-all '(and . 1))"), "1:1: malformed call");
+}
+
+#[test]
+fn an_error_in_a_macro_the_prelude_expands_lists_no_crossing_into_the_prelude() {
+    assert_eq!(load("(macro m (x) (car x))\n(expand-all '(list (m 1)))"), "1:14: not a list: 1");
+}
+
+#[test]
+fn crossings_past_the_prelude_are_listed() {
+    let mut interpreter = interpreter();
+    interpreter.load_named("lib.ash", "(macro m (x) (car x))").unwrap();
+    let loaded = interpreter.load_named("main.ash", "1\n(expand-all '(m 1))");
+    assert_eq!(shown(loaded), "lib.ash:1:14: not a list: 1\n  called from main.ash:2:1");
+}
+
+#[test]
+fn a_hosts_source_named_as_the_prelude_keeps_its_positions() {
+    assert_eq!(shown(interpreter().load_named("prelude.ash", "(car 1)")), "prelude.ash:1:1: not a list: 1");
+}
+
+#[test]
+fn recursion_too_deep_in_the_prelude_stands_at_the_call_into_it() {
+    let nested = "(f ".repeat(DEPTH_LIMIT) + &")".repeat(DEPTH_LIMIT);
+    assert_eq!(expanded(&nested), format!("1:1: recursion deeper than {DEPTH_LIMIT}"));
+}

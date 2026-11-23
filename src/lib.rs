@@ -27,6 +27,7 @@ use std::{fs, iter};
 use analyzer::{Analyzer, Node};
 use code::{Cell, Code, Names};
 use compiler::Compiler;
+use error::PRELUDE;
 use files::Progress;
 use globals::Globals;
 use reader::Reader;
@@ -34,7 +35,6 @@ use value::Symbols;
 use vm::Machine;
 
 const ANONYMOUS: u32 = 0;
-const PRELUDE: &str = include_str!("prelude.ash");
 
 type Disassembly = Box<dyn FnMut(&str)>;
 
@@ -70,8 +70,7 @@ impl Interpreter {
             disassembly: None,
             depth_limit,
         };
-        let prelude = interpreter.source("prelude.ash");
-        interpreter.load_source(prelude, PRELUDE).expect("the prelude loads");
+        interpreter.load_source(PRELUDE, include_str!("prelude.ash")).expect("the prelude loads");
         interpreter.operators.seal();
         interpreter.symbols.recount();
         interpreter

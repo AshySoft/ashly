@@ -1,8 +1,8 @@
 use std::cell::RefCell;
-use std::mem;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::{iter, mem};
 
 use crate::analyzer::elements;
 use crate::builtins::{Builtin, Comparison, Operator as Operation, compute, equal_atoms, truth};
@@ -184,7 +184,10 @@ impl Machine {
         if self.cells.len() > self.current.cells {
             self.cells.truncate(self.current.cells);
         }
-        self.current.tail_called = Some(self.current.at());
+        let at = self.current.at();
+        if !at.in_prelude() {
+            self.current.tail_called = Some(at);
+        }
         (self.current.code, self.current.env, self.current.pc) = (code, env, 0);
     }
 
@@ -258,13 +261,12 @@ impl Interpreter {
     }
 
     fn fail_at(&self, kind: ErrorKind, at: Position) -> Error {
-        let mut error = kind.at(at);
-        let mut frame = &self.machine.current;
-        for caller in self.machine.waiting.iter().rev() {
-            error = frame.tail_called.into_iter().chain([caller.at()]).fold(error, Error::called_from);
-            frame = caller;
-        }
-        error
+        let callers = self.machine.waiting.iter().rev();
+        let frames = iter::once(&self.machine.current).chain(callers.clone());
+        let calls = frames.zip(callers).flat_map(|(frame, caller)| [frame.tail_called, Some(caller.at())]);
+        let mut shown = iter::once(Some(at)).chain(calls).flatten().filter(|at| !at.in_prelude());
+        let first = shown.next().unwrap_or(at);
+        shown.fold(kind.at(first), Error::called_from)
     }
 
     fn undefined_function(&self, global: usize) -> Error {
