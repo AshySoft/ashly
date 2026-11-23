@@ -216,6 +216,31 @@ fn equal_compares_backquote_forms_by_their_contents() {
 }
 
 #[test]
+fn append_joins_two_or_more_lists_in_order() {
+    assert_eq!(load("(append '(a b) '(c))"), "(a b c)");
+    assert_eq!(load("(append '(a) () '(b (c)) () '(d))"), "(a b (c) d)");
+    assert_eq!(load("(append () ())"), "()");
+}
+
+#[test]
+fn append_leaves_its_lists_as_they_were() {
+    assert_eq!(load("(let ((a '(1)) (b '(2))) (list (append a b) (append b a) a b))"), "((1 2) (2 1) (1) (2))");
+}
+
+#[test]
+fn append_needs_two_arguments() {
+    assert_eq!(load("(append)"), "1:1: wrong number of arguments: append");
+    assert_eq!(load("(append '(1))"), "1:1: wrong number of arguments: append");
+}
+
+#[test]
+fn append_takes_only_proper_lists() {
+    assert_eq!(load("(append 1 '(a))"), "1:1: not a list: 1");
+    assert_eq!(load("(append '(a) 1)"), "1:1: not a list: 1");
+    assert_eq!(load("(append '(a) '(b . c) '(d))"), "1:1: not a list: (b . c)");
+}
+
+#[test]
 fn equal_compares_lists_nested_past_the_stacks_reach() {
     let wrap = |name| format!("{}{name}{}", "(list ".repeat(50), ")".repeat(50));
     let steps = format!("(set a {} b {}) ", wrap("a"), wrap("b")).repeat(LONG / 50);

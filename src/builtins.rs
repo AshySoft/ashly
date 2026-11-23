@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 use std::rc::Rc;
 
+use crate::analyzer::elements;
 use crate::error::ErrorKind;
 use crate::printer::{Culprit, culprit};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
@@ -16,6 +17,7 @@ pub(crate) enum Builtin {
     Car,
     Cdr,
     List,
+    Append,
     Equal,
     Not,
     Gensym,
@@ -58,6 +60,7 @@ impl Builtin {
             "car" => Self::Car,
             "cdr" => Self::Cdr,
             "list" => Self::List,
+            "append" => Self::Append,
             "equal" => Self::Equal,
             "not" => Self::Not,
             "gensym" => Self::Gensym,
@@ -155,6 +158,7 @@ pub(crate) fn compute(
         (Builtin::Car, [list]) => Ok(cell(list, name)?.car.clone()),
         (Builtin::Cdr, [list]) => Ok(cell(list, name)?.cdr.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
+        (Builtin::Append, [lists @ .., last]) if !lists.is_empty() => append(lists, last),
         (Builtin::Equal, [left, right]) => Ok(truth(equal(left, right))),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
@@ -173,6 +177,13 @@ fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, ErrorKind> {
         Value::Empty => Err(ErrorKind::EmptyList(culprit(name.name()))),
         _ => Err(ErrorKind::NotAList(culprit(value))),
     }
+}
+
+fn append(lists: &[Value], last: &Value) -> Result<Value, ErrorKind> {
+    let proper = |list| elements(list).ok_or_else(|| ErrorKind::NotAList(culprit(list)));
+    let lists: Vec<Vec<&Value>> = lists.iter().map(proper).collect::<Result<_, _>>()?;
+    proper(last)?;
+    Ok(lists.into_iter().flatten().rfold(last.clone(), |cdr, car| Value::cons(car.clone(), cdr, None)))
 }
 
 #[inline]
