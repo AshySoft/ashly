@@ -73,6 +73,7 @@ impl Interpreter {
         let prelude = interpreter.source("prelude.ash");
         interpreter.load_source(prelude, PRELUDE).expect("the prelude loads");
         interpreter.operators.seal();
+        interpreter.symbols.recount();
         interpreter
     }
 

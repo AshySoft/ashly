@@ -178,6 +178,10 @@ impl Symbols {
         interned
     }
 
+    pub(crate) fn recount(&mut self) {
+        self.made = 0;
+    }
+
     pub(crate) fn gensym(&mut self) -> Symbol {
         self.made += 1;
         Symbol(Rc::new(format!("g{}", self.made)))

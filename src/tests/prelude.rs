@@ -71,3 +71,117 @@ fn a_prelude_macro_is_not_a_function() {
 fn the_prelude_leaves_the_gensym_count_at_its_start() {
     assert_eq!(shown(interpreter().load("(gensym)")), "g1");
 }
+
+fn expanded(form: &str) -> String {
+    load(&format!("(expand-all '{form})"))
+}
+
+#[test]
+fn expand_all_expands_a_form_until_it_is_no_macro_call() {
+    assert_eq!(expanded("(and a b c)"), "(if a (if b c false) false)");
+    assert_eq!(load("(macro m (a) `(and ,a 1)) (expand-all '(m b))"), "(if b 1 false)");
+}
+
+#[test]
+fn expand_all_expands_the_forms_inside_a_call_or_a_special_form() {
+    assert_eq!(expanded("(f (and a b) (g (and c d)))"), "(f (if a b false) (g (if c d false)))");
+    assert_eq!(
+        expanded("(if (and a b) (progn (and c d)) (set x (and e f)))"),
+        "(if (if a b false) (progn (if c d false)) (set x (if e f false)))"
+    );
+    assert_eq!(expanded("(block and (return-from and (and a b)))"), "(block and (return-from and (if a b false)))");
+}
+
+#[test]
+fn expand_all_leaves_quoted_data_and_templates() {
+    assert_eq!(expanded("(f '(and a b) `(and ,(and a b)))"), "(f '(and a b) `(and ,(and a b)))");
+}
+
+#[test]
+fn expand_all_expands_let_values_and_bodies_and_no_names() {
+    assert_eq!(
+        expanded("(let ((and (and a b)) (c 1)) (and c d))"),
+        "(let ((and (if a b false)) (c 1)) (if c d false))"
+    );
+}
+
+#[test]
+fn expand_all_expands_bodies_and_key_defaults_and_no_parameters() {
+    assert_eq!(
+        expanded("(lambda (and &key or (c (and a b))) (and c d))"),
+        "(lambda (and &key or (c (if a b false))) (if c d false))"
+    );
+    assert_eq!(expanded("(fn f (a &rest r) (and a r))"), "(fn f (a &rest r) (if a r false))");
+    assert_eq!(
+        expanded("(macro m ((and b &key (c (and a b))) d) (and c d))"),
+        "(macro m ((and b &key (c (if a b false))) d) (if c d false))"
+    );
+}
+
+#[test]
+fn expand_all_expands_a_cases_key_and_bodies_and_no_values() {
+    assert_eq!(
+        expanded("(case (and a b) ((and c) (and d e)) (and 1))"),
+        "(case (if a b false) ((and c) (if d e false)) (and 1))"
+    );
+}
+
+#[test]
+fn expand_all_leaves_calls_of_the_local_functions_inside_the_form() {
+    let text = "(flet ((and (a &key (b (and 1 2))) (and a (if (and c) d e)))) (and (and e f) 2))";
+    assert_eq!(expanded(text), text);
+    let outside = "(f (flet ((and (a) a)) (and 1)) (and 2 3))";
+    assert_eq!(expanded(outside), "(f (flet ((and (a) a)) (and 1)) (if 2 3 false))");
+}
+
+#[test]
+fn expand_all_expands_the_macros_inside_a_local_function() {
+    let text = "(flet ((f (a &key (b (and 1 2))) (and a b))) (and (f 1) 2))";
+    assert_eq!(expanded(text), "(flet ((f (a &key (b (if 1 2 false))) (if a b false))) (if (f 1) 2 false))");
+}
+
+#[test]
+fn expand_all_expands_the_forms_an_expansion_holds() {
+    assert_eq!(expanded("(or a (and b c))"), "(let ((g1 a)) (if g1 g1 (if b c false)))");
+}
+
+#[test]
+fn expand_all_gives_back_what_holds_no_macro_call() {
+    assert_eq!(
+        load("(list (expand-all 'a) (expand-all 1) (expand-all ()) (expand-all '(f)) (expand-all '((f) 1)))"),
+        "(a 1 () (f) ((f) 1))"
+    );
+}
+
+#[test]
+fn expand_all_leaves_a_malformed_form_as_far_as_it_can_be_read() {
+    assert_eq!(expanded("(let a (and b c))"), "(let a (if b c false))");
+    assert_eq!(
+        expanded("(f (lambda) (fn f) (flet g 1) (case 1 2) (let) (flet (g (h)) 1) . (and a b))"),
+        "(f (lambda) (fn f) (flet g 1) (case 1 2) (let) (flet (g (h)) 1) and a b)"
+    );
+    assert_eq!(expanded("(f (and a b) . c)"), "(f (if a b false) . c)");
+}
+
+#[test]
+fn expand_all_leaves_a_macro_expanding_to_its_own_call() {
+    assert_eq!(load("(macro m () '(m)) (expand-all '(f (m)))"), "(f (m))");
+}
+
+#[test]
+fn expand_all_of_a_form_runs_as_the_form_does() {
+    let form = "(let ((x 1) (f (lambda (a &key (b (or false 2))) (and a b)))) (case (and x 1) (1 (list (call f 1) (or false x)))))";
+    assert_eq!(load(form), "(2 1)");
+    assert_eq!(load(&format!("(macro run (form) (expand-all form)) (run {form})")), "(2 1)");
+}
+
+#[test]
+fn a_long_form_expands_without_costing_depth() {
+    let text = "(and a b) ".repeat(DEPTH_LIMIT * 2);
+    assert!(expanded(&format!("(f {text})")).ends_with("(if a b false))"));
+}
+
+#[test]
+fn a_prelude_function_cannot_be_defined_again() {
+    assert_eq!(load("(fn expand-all (a) a)"), "1:1: reserved name: expand-all");
+}
