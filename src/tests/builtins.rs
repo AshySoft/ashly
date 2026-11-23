@@ -246,3 +246,11 @@ fn equal_compares_lists_nested_past_the_stacks_reach() {
     let steps = format!("(set a {} b {}) ", wrap("a"), wrap("b")).repeat(LONG / 50);
     assert_eq!(load(&format!("(var a 1) (var b 1) {steps}(equal a b)")), "true");
 }
+
+#[test]
+fn identity_gives_back_its_one_argument() {
+    assert_eq!(load("(list (identity 'a) (identity '(1 2)) (identity false))"), "(a (1 2) false)");
+    assert_eq!(load("(list (map 'identity 3) (filter 'identity '(1 false ())))"), "((0 1 2) (1 ()))");
+    assert_eq!(load("(identity)"), "1:1: wrong number of arguments: identity");
+    assert_eq!(load("(identity 1 2)"), "1:1: wrong number of arguments: identity");
+}
