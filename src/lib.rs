@@ -31,6 +31,7 @@ use value::Symbols;
 use vm::Machine;
 
 const ANONYMOUS: u32 = 0;
+const PRELUDE: &str = include_str!("prelude.ash");
 
 type Disassembly = Box<dyn FnMut(&str)>;
 
@@ -53,7 +54,7 @@ pub struct Interpreter {
 
 impl Interpreter {
     pub fn new(depth_limit: usize) -> Self {
-        Self {
+        let mut interpreter = Self {
             symbols: Symbols::default(),
             globals: Globals::new(),
             operators: Globals::new(),
@@ -63,7 +64,10 @@ impl Interpreter {
             stop: Arc::default(),
             disassembly: None,
             depth_limit,
-        }
+        };
+        interpreter.load_named("prelude.ash", PRELUDE).expect("the prelude loads");
+        interpreter.operators.seal();
+        interpreter
     }
 
     pub fn stop_flag(&self) -> Arc<AtomicBool> {

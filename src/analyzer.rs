@@ -488,6 +488,9 @@ impl<'a> Analyzer<'a> {
         }
         let expands = definer == "macro";
         let name = function_name(name, at, true)?;
+        if self.interpreter.operators.is_sealed(&name) {
+            return fail(ErrorKind::Reserved(culprit(name.name())), at);
+        }
         let lambda = self.lambda(Some(name.clone()), None, parameters, body, at, expands)?;
         Ok(if expands { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
     }

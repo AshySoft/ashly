@@ -6,6 +6,7 @@ mod load;
 mod macros;
 mod memory;
 mod numbers;
+mod prelude;
 mod printer;
 mod reader;
 mod stop;

@@ -47,7 +47,7 @@ fn a_comma_before_a_symbol_starting_with_an_at_sign_prints_apart_from_a_comma_at
 fn a_function_prints_with_its_name_when_it_has_one() {
     let mut interpreter = interpreter();
     interpreter.load("(fn greet () 1)").unwrap();
-    let Some(Some(Operator::Function(greet))) = interpreter.operators.values.first() else { panic!("a function") };
+    let Some(Some(Operator::Function(greet))) = interpreter.operators.values.last() else { panic!("a function") };
     let greet = Value::Function(Rc::clone(greet));
     assert_eq!(format!("{greet} {}", load("(lambda () 1)")), "#<function greet> #<function>");
 }
