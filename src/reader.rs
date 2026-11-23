@@ -272,9 +272,23 @@ fn ends_token(next: char) -> bool {
     next.is_whitespace() || matches!(next, '(' | ')' | '{' | '}' | '\'' | '`' | ',' | '"' | ';')
 }
 
+fn word(token: &str, unsigned: &str, radix: u32) -> Result<Value, ErrorKind> {
+    let digits = &unsigned[2..];
+    if token != unsigned || digits.is_empty() || !digits.chars().all(|digit| digit.is_digit(radix)) {
+        return Err(ErrorKind::Unreadable(culprit(token)));
+    }
+    let word = u64::from_str_radix(digits, radix).map_err(|_| ErrorKind::IntegerOutOfRange(culprit(token)))?;
+    Ok(Value::Integer(word.cast_signed()))
+}
+
 pub(crate) fn number(token: &str) -> Option<Result<Value, ErrorKind>> {
     let unsigned = token.strip_prefix(['+', '-']).unwrap_or(token);
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    match unsigned.as_bytes() {
+        [b'0', b'x' | b'X', ..] => return Some(word(token, unsigned, 16)),
+        [b'0', b'b' | b'B', ..] => return Some(word(token, unsigned, 2)),
+        _ => {}
+    }
     match unsigned.split_once('.') {
         None if digits(unsigned) => {
             Some(token.parse().map(Value::Integer).map_err(|_| ErrorKind::IntegerOutOfRange(culprit(token))))
