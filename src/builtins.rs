@@ -328,6 +328,7 @@ fn distinct(list: &Value) -> Result<Value, ErrorKind> {
 fn length(collection: &Value) -> Result<Value, ErrorKind> {
     let length = match collection {
         Value::Table(table) => Some(table.length()),
+        Value::String(string) => Some(string.chars().count()),
         _ => elements(collection).map(|elements| elements.len()),
     };
     let length = length.ok_or_else(|| ErrorKind::NotACollection(culprit(collection)))?;

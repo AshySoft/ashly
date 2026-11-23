@@ -192,7 +192,7 @@ impl Display for ErrorKind {
             Self::BlockExited(name) => write!(f, "block already exited: {name}"),
             Self::NotAFunction(value) => write!(f, "not a function: {value}"),
             Self::NotATable(value) => write!(f, "not a table: {value}"),
-            Self::NotACollection(value) => write!(f, "not a list or a table: {value}"),
+            Self::NotACollection(value) => write!(f, "not a list, a table or a string: {value}"),
             Self::NotWalkable(value) => write!(f, "not a list, a table or an integer: {value}"),
             Self::NotAKey(value) => write!(f, "not a key: {value}"),
             Self::NoKey(key) => write!(f, "no such key: {key}"),

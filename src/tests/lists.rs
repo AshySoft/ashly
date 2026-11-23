@@ -86,10 +86,19 @@ fn length_gives_how_many_keys_a_table_has() {
 }
 
 #[test]
+fn length_gives_how_many_characters_a_string_has() {
+    let strings = [("", 0), ("abc", 3), ("a b", 3), ("é", 1), ("e\u{301}", 2), ("日本", 2), ("🐟", 1)];
+    for (string, length) in strings {
+        assert_eq!(load(&format!("(length \"{string}\")")), length.to_string(), "{string}");
+    }
+    assert_eq!(load(r#"(length "\"\\")"#), "2");
+}
+
+#[test]
 fn length_of_anything_but_a_proper_list_or_a_table_is_an_error() {
-    assert_eq!(load("(length 5)"), "1:1: not a list or a table: 5");
-    assert_eq!(load("(length \"abc\")"), "1:1: not a list or a table: \"abc\"");
-    assert_eq!(load("(length '(1 . 2))"), "1:1: not a list or a table: (1 . 2)");
+    assert_eq!(load("(length 5)"), "1:1: not a list, a table or a string: 5");
+    assert_eq!(load("(length 'a)"), "1:1: not a list, a table or a string: a");
+    assert_eq!(load("(length '(1 . 2))"), "1:1: not a list, a table or a string: (1 . 2)");
     assert_eq!(load("(length () ())"), "1:1: wrong number of arguments: length");
 }
 
