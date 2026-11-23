@@ -74,6 +74,7 @@ pub enum ErrorKind {
     NotAString(Culprit),
     FunctionInCode,
     DivisionByZero,
+    ZeroStep,
     Signaled(String),
 }
 
@@ -179,6 +180,7 @@ impl Display for ErrorKind {
             Self::NotAnInteger(value) => write!(f, "not an integer: {value}"),
             Self::NotAString(value) => write!(f, "not a string: {value}"),
             Self::FunctionInCode => f.write_str("function object in code"),
+            Self::ZeroStep => f.write_str("step of 0"),
             Self::DivisionByZero => f.write_str("division by zero"),
             Self::Signaled(message) => f.write_str(message),
         }

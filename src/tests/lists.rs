@@ -209,3 +209,88 @@ fn distinct_takes_one_proper_list() {
     assert_eq!(load("(distinct {})"), "1:1: not a list: {}");
     assert_eq!(load("(distinct () ())"), "1:1: wrong number of arguments: distinct");
 }
+
+#[test]
+fn range_gives_the_integers_from_one_to_another_both_included() {
+    assert_eq!(load("(list (range 3 7) (range 3 3) (range -2 1) (range 7 3))"), "((3 4 5 6 7) (3) (-2 -1 0 1) ())");
+}
+
+#[test]
+fn ranges_step_comes_after_by() {
+    assert_eq!(
+        load("(list (range 3 7 :by 2) (range 3 8 :by 2) (range 3 4 :by 2) (range 1 10 :by 100))"),
+        "((3 5 7) (3 5 7) (3) (1))"
+    );
+    assert_eq!(
+        load("(list (range 7 3 :by -1) (range 7 2 :by -2) (range 3 7 :by -1) (range 3 3 :by -5))"),
+        "((7 6 5 4 3) (7 5 3) () (3))"
+    );
+    assert_eq!(load("(range 1 5 :by 2 :by 3)"), "(1 3 5)");
+}
+
+#[test]
+fn range_reaches_the_ends_of_the_integers() {
+    assert_eq!(
+        load("(range 9223372036854775805 9223372036854775807 :by 2)"),
+        "(9223372036854775805 9223372036854775807)"
+    );
+    assert_eq!(
+        load("(range -9223372036854775808 9223372036854775807 :by 9223372036854775807)"),
+        "(-9223372036854775808 -1 9223372036854775806)"
+    );
+    assert_eq!(load("(var n 0) (for (x (range 9223372036854775806 9223372036854775807)) (set n (+ n 1))) n"), "2");
+    assert_eq!(
+        load("(var n 0) (for (x (range -9223372036854775807 -9223372036854775808 :by -1)) (set n (+ n 1))) n"),
+        "2"
+    );
+}
+
+#[test]
+fn range_takes_two_integers_and_a_step() {
+    for (call, error) in [
+        ("(range 1)", "wrong number of arguments: range"),
+        ("(range 1 2.0)", "not an integer: 2.0"),
+        ("(range 'a 2)", "not an integer: a"),
+        ("(range 1 2 :by 0)", "step of 0"),
+        ("(range 1 2 :by 0.5)", "not an integer: 0.5"),
+        ("(range 1 2 :step 1)", "unknown keyword: :step"),
+        ("(range 1 2 :by)", "no value for keyword: :by"),
+        ("(range 1 2 3)", "not a keyword: 3"),
+        ("(range 1 2 3 4)", "not a keyword: 3"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
+        assert_eq!(load(&format!("(for (x\n  {call}) x)")), format!("2:3: {error}"));
+    }
+}
+
+#[test]
+fn for_over_a_range_goes_over_what_the_list_holds() {
+    for range in [
+        "(range 3 7)",
+        "(range 3 8 :by 2)",
+        "(range 7 3 :by -2)",
+        "(range 7 3)",
+        "(range -1 -1)",
+        "(range 1 5 :by 2 :by 3)",
+    ] {
+        let text = format!(
+            "(fn over (list) (let ((seen ())) (for (x list) (set seen (cons x seen))) seen)) (let ((seen ())) (for (x {range}) (set seen (cons x seen))) (equal seen (over {range})))"
+        );
+        assert_eq!(load(&text), "true", "{range}");
+    }
+    assert_eq!(
+        load(
+            "(let ((low 2) (high 4) (seen ())) (for (x (range low (+ high 1) :by (- high 3))) (set seen (cons x seen))) seen)"
+        ),
+        "(5 4 3 2)"
+    );
+}
+
+#[test]
+fn for_over_a_range_makes_no_list() {
+    assert_eq!(load("(block b (for (x (range 0 9223372036854775807)) (if (= x 3) (return-from b x) ())))"), "3");
+    assert_eq!(
+        load("(flet ((range (a b) (list b a))) (let ((seen ())) (for (x (range 1 2)) (set seen (cons x seen))) seen))"),
+        "(1 2)"
+    );
+}

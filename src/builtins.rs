@@ -22,6 +22,7 @@ pub(crate) enum Builtin {
     List,
     Append,
     Distinct,
+    Range,
     Table,
     With,
     Without,
@@ -83,6 +84,7 @@ impl Builtin {
             "list" => Self::List,
             "append" => Self::Append,
             "distinct" => Self::Distinct,
+            "range" => Self::Range,
             "table" => Self::Table,
             "with" => Self::With,
             "without" => Self::Without,
@@ -122,6 +124,35 @@ impl Builtin {
             "empty?" => Self::Empty,
             _ => return None,
         })
+    }
+}
+
+pub(crate) struct Range {
+    pub(crate) first: i64,
+    pub(crate) last: i64,
+    pub(crate) step: i64,
+}
+
+impl Range {
+    pub(crate) fn of(first: &Value, last: &Value, options: &[Value]) -> Result<Self, ErrorKind> {
+        let of = |value| integer(value).ok_or_else(|| ErrorKind::NotAnInteger(culprit(value)));
+        let step = option(options, "by")?.map_or(Ok(1), of)?;
+        if step == 0 {
+            return Err(ErrorKind::ZeroStep);
+        }
+        Ok(Self { first: of(first)?, last: of(last)?, step })
+    }
+
+    fn list(&self) -> Value {
+        let (first, last, step) = (i128::from(self.first), i128::from(self.last), i128::from(self.step));
+        let mut list = Value::Empty;
+        let mut left = if step > 0 { (last - first).div_euclid(step) } else { (first - last).div_euclid(-step) };
+        while left >= 0 {
+            let integer = i64::try_from(first + left * step).expect("a range stays between its ends");
+            list = Value::cons(Value::Integer(integer), list, None);
+            left -= 1;
+        }
+        list
     }
 }
 
@@ -210,6 +241,7 @@ pub(crate) fn compute(
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Append, [lists @ .., last]) if !lists.is_empty() => append(lists, last),
         (Builtin::Distinct, [list]) => distinct(list),
+        (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
         (Builtin::Table, parts) => with(Table::default(), parts),
         (Builtin::With, [table, parts @ ..]) => with(Table::clone(of(table)?), parts),
         (Builtin::Without, [table, keys @ ..]) => {
@@ -249,6 +281,23 @@ fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, ErrorKind> {
         Value::Cons(cell) => Ok(cell),
         Value::Empty => Err(ErrorKind::EmptyList(culprit(name.name()))),
         _ => Err(ErrorKind::NotAList(culprit(value))),
+    }
+}
+
+fn option<'a>(options: &'a [Value], name: &str) -> Result<Option<&'a Value>, ErrorKind> {
+    let (pairs, rest) = options.as_chunks();
+    let mut found = None;
+    for [keyword, value] in pairs {
+        match keyword {
+            Value::Keyword(keyword) if keyword.name() == name => found = found.or(Some(value)),
+            Value::Keyword(_) => return Err(ErrorKind::UnknownKeyword(culprit(keyword))),
+            _ => return Err(ErrorKind::NotAKeyword(culprit(keyword))),
+        }
+    }
+    match rest {
+        [keyword @ Value::Keyword(_)] => Err(ErrorKind::NoKeywordValue(culprit(keyword))),
+        [other, ..] => Err(ErrorKind::NotAKeyword(culprit(other))),
+        [] => Ok(found),
     }
 }
 

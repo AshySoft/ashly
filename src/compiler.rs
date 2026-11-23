@@ -109,8 +109,9 @@ impl<'a> Compiler<'a> {
             | Op::TableEnd(_)
             | Op::Arg(_)
             | Op::Rest(_)
-            | Op::Walk
             | Op::Next { .. } => (1, 0),
+            Op::Walk => (3, 1),
+            Op::WalkRange(count) => (3, count),
             Op::Pop
             | Op::JumpIfFalse(_)
             | Op::Case(_)
@@ -350,8 +351,18 @@ impl<'a> Compiler<'a> {
 
     fn walk(&mut self, Binding { target, value, at: bound }: &Binding, body: &[Node], at: Position) {
         let slot = self.state().depth;
-        self.node(value, false);
-        self.emit(Op::Walk, *bound);
+        match &value.kind {
+            Kind::Call(callee, arguments) if matches!(**callee, Callee::Builtin(Builtin::Range, _)) => {
+                for argument in arguments {
+                    self.node(argument, false);
+                }
+                self.emit(Op::WalkRange(arguments.len()), value.at);
+            }
+            _ => {
+                self.node(value, false);
+                self.emit(Op::Walk, *bound);
+            }
+        }
         let depth = self.state().depth;
         let next = self.emit(Op::Next { slot, target: 0 }, *bound);
         self.name(target, *bound, false);

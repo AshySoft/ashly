@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::{iter, mem};
 
 use crate::analyzer::elements;
-use crate::builtins::{Builtin, Comparison, Operator as Operation, compute, equal_atoms, truth};
+use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, compute, equal_atoms, truth};
 use crate::code::{Access, Code, Env, Op, Site, Tail, Upvalue};
 use crate::error::{Error, ErrorKind, Position};
 use crate::printer::culprit;
@@ -161,19 +161,21 @@ impl Machine {
 
     #[inline]
     fn next(&mut self, slot: usize) -> Result<Option<Value>, ErrorKind> {
-        let Some([rest, counted, ..]) = self.stack.get_mut(slot..) else { unreachable!("a loop keeps its place") };
-        match (&*rest, &mut *counted) {
-            (Value::Cons(cell), _) => {
+        let Some([rest, next, step, ..]) = self.stack.get_mut(slot..) else { unreachable!("a loop keeps its place") };
+        match (&*rest, &*next, &*step) {
+            (Value::Cons(cell), ..) => {
                 let (car, cdr) = (cell.car.clone(), cell.cdr.clone());
                 *rest = cdr;
                 Ok(Some(car))
             }
-            (Value::Integer(limit), Value::Integer(count)) if *count < *limit => {
-                *count += 1;
-                Ok(Some(Value::Integer(*count - 1)))
+            (&Value::Integer(last), &Value::Integer(at), &Value::Integer(step))
+                if (step > 0 && at <= last) || (step < 0 && at >= last) =>
+            {
+                *next = at.checked_add(step).map_or(Value::Empty, Value::Integer);
+                Ok(Some(Value::Integer(at)))
             }
-            (Value::Empty, _) | (Value::Integer(_), Value::Integer(_)) => Ok(None),
-            (tail, _) => Err(ErrorKind::NotAList(culprit(tail))),
+            (Value::Empty, ..) | (_, _, Value::Integer(_)) => Ok(None),
+            (tail, ..) => Err(ErrorKind::NotAList(culprit(tail))),
         }
     }
 
@@ -439,13 +441,24 @@ impl Interpreter {
             }
             Op::Walk => {
                 let walked = m.pop();
-                let (rest, counted) = match walked {
-                    Value::Integer(_) => (walked, Value::Integer(0)),
-                    Value::Table(table) => (table.pairs(), Value::Empty),
-                    Value::Cons(_) | Value::Empty => (walked, Value::Empty),
+                let place = match walked {
+                    Value::Integer(end) => counting(&Range { first: 0, last: end.saturating_sub(1), step: 1 }),
+                    Value::Table(table) => [table.pairs(), Value::Empty, Value::Empty],
+                    Value::Cons(_) | Value::Empty => [walked, Value::Empty, Value::Empty],
                     _ => return Err(self.fail(ErrorKind::NotWalkable(culprit(&walked)))),
                 };
-                m.stack.extend([rest, counted]);
+                m.stack.extend(place);
+            }
+            Op::WalkRange(count) => {
+                let start = m.stack.len() - count;
+                let range = match &m.stack[start..] {
+                    [first, last, options @ ..] => Range::of(first, last, options),
+                    _ => Err(ErrorKind::ArgumentCount(culprit("range"))),
+                };
+                let place = range.map_err(|kind| self.fail(kind)).map(|range| counting(&range))?;
+                let m = &mut self.machine;
+                m.cut(start);
+                m.stack.extend(place);
             }
             Op::Unwind { values, builders } => {
                 let value = m.pop();
@@ -710,6 +723,10 @@ impl Interpreter {
             None => Err(self.fail(ErrorKind::UndefinedFunction(culprit(name.name())))),
         }
     }
+}
+
+fn counting(range: &Range) -> [Value; 3] {
+    [range.last, range.first, range.step].map(Value::Integer)
 }
 
 fn accepts(required: usize, more: bool, count: usize) -> bool {
