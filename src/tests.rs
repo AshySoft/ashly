@@ -4,6 +4,7 @@ mod case;
 mod disassembly;
 mod files;
 mod forms;
+mod lists;
 mod load;
 mod macros;
 mod memory;

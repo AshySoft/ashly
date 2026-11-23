@@ -3,50 +3,50 @@ use super::{DEPTH_LIMIT, load};
 const TURNS: usize = DEPTH_LIMIT * 3;
 
 fn looped(definitions: &str) -> String {
-    load(&format!("{definitions} (count {TURNS})"))
+    load(&format!("{definitions} (turn {TURNS})"))
 }
 
 #[test]
 fn a_call_ending_a_function_costs_no_depth() {
-    assert_eq!(looped("(fn count (n) (if (= n 0) 'done (count (- n 1))))"), "done");
+    assert_eq!(looped("(fn turn (n) (if (= n 0) 'done (turn (- n 1))))"), "done");
 }
 
 #[test]
 fn functions_ending_in_calls_to_each_other_cost_no_depth() {
-    let odd = "(fn odd (n) (if (= n 0) 'odd (count (- n 1))))";
-    assert_eq!(looped(&format!("{odd} (fn count (n) (if (= n 0) 'even (odd (- n 1))))")), "even");
+    let odd = "(fn odd (n) (if (= n 0) 'odd (turn (- n 1))))";
+    assert_eq!(looped(&format!("{odd} (fn turn (n) (if (= n 0) 'even (odd (- n 1))))")), "even");
 }
 
 #[test]
 fn a_call_ending_a_let_progn_flet_or_block_costs_no_depth() {
-    assert_eq!(looped("(fn count (n) (let ((m (- n 1))) (if (= m 0) 'done (count m))))"), "done");
-    assert_eq!(looped("(fn count (n) (progn 1 (if (= n 0) 'done (count (- n 1)))))"), "done");
-    assert_eq!(looped("(fn count (n) (flet ((less () (- n 1))) (if (= n 0) 'done (count (less)))))"), "done");
-    assert_eq!(looped("(fn count (n) (block b (if (= n 0) (return-from b 'done) (count (- n 1)))))"), "done");
+    assert_eq!(looped("(fn turn (n) (let ((m (- n 1))) (if (= m 0) 'done (turn m))))"), "done");
+    assert_eq!(looped("(fn turn (n) (progn 1 (if (= n 0) 'done (turn (- n 1)))))"), "done");
+    assert_eq!(looped("(fn turn (n) (flet ((less () (- n 1))) (if (= n 0) 'done (turn (less)))))"), "done");
+    assert_eq!(looped("(fn turn (n) (block b (if (= n 0) (return-from b 'done) (turn (- n 1)))))"), "done");
 }
 
 #[test]
 fn a_call_returned_from_a_functions_block_costs_no_depth() {
-    assert_eq!(looped("(fn count (n) (progn (if (= n 0) 1 (return-from count (count (- n 1)))) 'done))"), "done");
-    assert_eq!(looped("(fn count (n) (if (= n 0) 'done (list 1 (return-from count (count (- n 1))))))"), "done");
+    assert_eq!(looped("(fn turn (n) (progn (if (= n 0) 1 (return-from turn (turn (- n 1)))) 'done))"), "done");
+    assert_eq!(looped("(fn turn (n) (if (= n 0) 'done (list 1 (return-from turn (turn (- n 1))))))"), "done");
 }
 
 #[test]
 fn local_functions_ending_in_calls_to_each_other_cost_no_depth() {
-    let text = "(fn count (n) (flet ((a (n) (if (= n 0) 'done (b n))) (b (n) (a (- n 1)))) (a n)))";
+    let text = "(fn turn (n) (flet ((a (n) (if (= n 0) 'done (b n))) (b (n) (a (- n 1)))) (a n)))";
     assert_eq!(looped(text), "done");
 }
 
 #[test]
 fn call_and_apply_ending_a_function_cost_no_depth() {
-    assert_eq!(looped("(fn count (n) (if (= n 0) 'done (call 'count (- n 1))))"), "done");
-    assert_eq!(looped("(fn count (n) (if (= n 0) 'done (apply 'count (list (- n 1)))))"), "done");
-    assert_eq!(looped("(fn count (n) (call (fn (m) (if (= m 0) 'done (count (- m 1)))) n))"), "done");
+    assert_eq!(looped("(fn turn (n) (if (= n 0) 'done (call 'turn (- n 1))))"), "done");
+    assert_eq!(looped("(fn turn (n) (if (= n 0) 'done (apply 'turn (list (- n 1)))))"), "done");
+    assert_eq!(looped("(fn turn (n) (call (fn (m) (if (= m 0) 'done (turn (- m 1)))) n))"), "done");
 }
 
 #[test]
 fn a_tail_call_with_rest_and_key_parameters_costs_no_depth() {
-    let text = "(fn count (n &rest r &key (m (- n 1))) (if (= n 0) (list m r) (count m :m (- m 1))))";
+    let text = "(fn turn (n &rest r &key (m (- n 1))) (if (= n 0) (list m r) (turn m :m (- m 1))))";
     assert_eq!(looped(text), "(-1 (:m -1))");
 }
 

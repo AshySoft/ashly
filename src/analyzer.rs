@@ -369,16 +369,17 @@ impl<'a> Analyzer<'a> {
 
     fn call(&mut self, operator: &Symbol, arguments: &[&Value], at: Position) -> Analysis<Kind> {
         let arguments = self.body(arguments, at, Place::Inner)?;
-        Ok(Kind::Call(Box::new(self.callee(operator)), arguments))
+        Ok(Kind::Call(Box::new(self.callee(operator, at)), arguments))
     }
 
-    fn callee(&self, name: &Symbol) -> Callee {
+    fn callee(&self, name: &Symbol, at: Position) -> Callee {
         if let Some((_, group, member)) = self.functions.iter().rev().find(|(local, ..)| local == name) {
             return Callee::Local(Rc::clone(group), *member);
         }
         match Builtin::named(name.name()) {
             Some(builtin @ (Builtin::Call | Builtin::Apply)) => {
-                Callee::Dynamic(builtin, name.clone(), self.functions.as_slice().into())
+                let visible = if at.in_prelude() { &[] } else { self.functions.as_slice() };
+                Callee::Dynamic(builtin, name.clone(), visible.into())
             }
             Some(builtin @ Builtin::Expand) => Callee::Dynamic(builtin, name.clone(), Box::default()),
             Some(builtin) => Callee::Builtin(builtin, name.clone()),

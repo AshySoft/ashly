@@ -75,3 +75,10 @@
                            (walk expanded hidden)))))
                form)))
     (walk form ())))
+
+(fn count (f list)
+  (flet ((walk (list n)
+           (if (empty? list)
+               n
+               (walk (cdr list) (if (call f (car list)) (+ n 1) n)))))
+    (walk list 0)))
