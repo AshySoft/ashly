@@ -53,6 +53,25 @@ enum Target {
 }
 
 impl Frame {
+    #[inline]
+    fn suspend(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, base: usize, cells: usize) -> Self {
+        Self {
+            code: mem::replace(&mut self.code, code),
+            env: mem::replace(&mut self.env, env),
+            pc: mem::replace(&mut self.pc, 0),
+            base: mem::replace(&mut self.base, base),
+            cells: mem::replace(&mut self.cells, cells),
+            tail_called: self.tail_called.take(),
+        }
+    }
+
+    #[inline]
+    fn resume(&mut self, caller: Self) {
+        let Self { code, env, pc, base, cells, tail_called } = caller;
+        (self.code, self.env, self.pc) = (code, env, pc);
+        (self.base, self.cells, self.tail_called) = (base, cells, tail_called);
+    }
+
     fn at(&self) -> Position {
         self.code.positions[self.pc - 1]
     }
@@ -91,6 +110,14 @@ impl Machine {
         self.stack.pop().expect(OPERAND)
     }
 
+    #[inline]
+    fn cut(&mut self, length: usize) {
+        while self.stack.len() > length {
+            self.pop().release();
+        }
+    }
+
+    #[inline]
     fn top(&self) -> &Value {
         self.stack.last().expect(OPERAND)
     }
@@ -225,14 +252,14 @@ impl Interpreter {
             let (ops, base, mut pc) = (code.ops.as_slice(), self.machine.current.base, self.machine.current.pc);
             loop {
                 let m = &mut self.machine;
-                let op = ops[pc];
+                let op = &ops[pc];
                 pc += 1;
                 m.current.pc = pc;
                 if stop.load(Ordering::Relaxed) {
                     stop.store(false, Ordering::Relaxed);
                     return Err(self.fail(ErrorKind::Stopped));
                 }
-                match op {
+                match *op {
                     Op::Constant(index) => m.stack.push(code.constants[index].clone()),
                     Op::Get(slot) => {
                         let value = m.stack[base + slot].clone();
@@ -251,13 +278,12 @@ impl Interpreter {
                         None => return Err(self.undefined_variable(global)),
                     },
                     Op::Set(slot) => m.stack[base + slot] = m.top().clone(),
-                    Op::Pop => drop(m.pop()),
+                    Op::Pop => m.pop().release(),
                     Op::Jump(target) => pc = target,
-                    Op::JumpIfFalse(target) => {
-                        if matches!(m.pop(), Value::False) {
-                            pc = target;
-                        }
-                    }
+                    Op::JumpIfFalse(target) => match m.pop() {
+                        Value::False => pc = target,
+                        value => value.release(),
+                    },
                     Op::Arithmetic { operator, builtin } => {
                         if !m.arithmetic(operator) {
                             self.builtin(builtin, 2)?;
@@ -285,12 +311,12 @@ impl Interpreter {
                     }
                     Op::Return => {
                         let value = m.pop();
-                        m.stack.truncate(base);
+                        m.cut(base);
                         if code.cells > 0 {
                             m.cells.truncate(m.current.cells);
                         }
                         let Some(caller) = m.waiting.pop() else { return Ok(value) };
-                        m.current = caller;
+                        m.current.resume(caller);
                         m.stack.push(value);
                         break;
                     }
@@ -303,9 +329,9 @@ impl Interpreter {
         }
     }
 
-    fn other(&mut self, op: Op, code: &Code) -> Result<(), Error> {
+    fn other(&mut self, op: &Op, code: &Code) -> Result<(), Error> {
         let m = &mut self.machine;
-        match op {
+        match *op {
             Op::SetCell(cell) => {
                 let cell = Rc::clone(m.cell(cell).cell());
                 self.assign(&cell);
@@ -387,9 +413,9 @@ impl Interpreter {
         Ok(())
     }
 
-    fn bind(&mut self, op: Op, code: &Code) -> Result<(), Error> {
+    fn bind(&mut self, op: &Op, code: &Code) -> Result<(), Error> {
         let m = &mut self.machine;
-        match op {
+        match *op {
             Op::Arity { required, more } => {
                 if !accepts(required, more, m.binding().len()) {
                     return Err(self.fail_binding(ErrorKind::ArgumentCount(culprit(code.called()))));
@@ -478,7 +504,19 @@ impl Interpreter {
         }
     }
 
+    #[inline]
     fn enter(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
+        let m = &mut self.machine;
+        let plain = code.direct && code.cells == 0 && code.required == count;
+        if tail || !plain || m.waiting.len() >= self.depth_limit {
+            return self.enter_fully(code, env, count, tail);
+        }
+        let (base, cells) = (m.stack.len() - count, m.cells.len());
+        m.waiting.push(m.current.suspend(code, env, base, cells));
+        Ok(())
+    }
+
+    fn enter_fully(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
         if !accepts(code.required, code.more, count) {
             return Err(self.fail(ErrorKind::ArgumentCount(culprit(code.called()))));
         }
@@ -496,8 +534,7 @@ impl Interpreter {
             if m.waiting.len() >= self.depth_limit {
                 return Err(self.fail(ErrorKind::RecursionTooDeep(self.depth_limit)));
             }
-            let callee = Frame { code, env, pc: 0, base, cells: m.cells.len(), tail_called: None };
-            m.waiting.push(mem::replace(&mut m.current, callee));
+            m.waiting.push(m.current.suspend(code, env, base, m.cells.len()));
         }
         if cells > 0 {
             m.cells.resize(m.cells.len() + cells, None);

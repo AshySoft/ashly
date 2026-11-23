@@ -11,11 +11,11 @@ pub enum Value {
     Empty,
     False,
     True,
+    Integer(i64),
+    Float(Float),
     Symbol(Symbol),
     Keyword(Symbol),
     Cons(Rc<Cons>),
-    Integer(i64),
-    Float(Float),
     String(Rc<String>),
     Function(Rc<Function>),
     Comma(Rc<Cons>),
@@ -54,6 +54,13 @@ enum Owned {
 }
 
 impl Value {
+    #[inline]
+    pub(crate) fn release(self) {
+        if matches!(self, Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_)) {
+            mem::forget(self);
+        }
+    }
+
     pub(crate) fn cons(car: Value, cdr: Value, position: Option<Position>) -> Value {
         Value::Cons(Rc::new(Cons { car, cdr, position }))
     }
