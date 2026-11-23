@@ -26,6 +26,7 @@ pub(crate) enum Builtin {
     Get,
     Has,
     Pairs,
+    Length,
     Equal,
     Not,
     Gensym,
@@ -85,6 +86,7 @@ impl Builtin {
             "get" => Self::Get,
             "has?" => Self::Has,
             "pairs" => Self::Pairs,
+            "length" => Self::Length,
             "equal" => Self::Equal,
             "not" => Self::Not,
             "gensym" => Self::Gensym,
@@ -218,6 +220,7 @@ pub(crate) fn compute(
             let pairs: Vec<Value> = of(table)?.entries().iter().map(pair).collect();
             Ok(Value::list(&pairs))
         }
+        (Builtin::Length, [collection]) => length(collection),
         (Builtin::Equal, [left, right]) => Ok(truth(equal(left, right))),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
@@ -247,6 +250,15 @@ fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, ErrorKind> {
         Value::Empty => Err(ErrorKind::EmptyList(culprit(name.name()))),
         _ => Err(ErrorKind::NotAList(culprit(value))),
     }
+}
+
+fn length(collection: &Value) -> Result<Value, ErrorKind> {
+    let length = match collection {
+        Value::Table(table) => Some(table.length()),
+        _ => elements(collection).map(|elements| elements.len()),
+    };
+    let length = length.ok_or_else(|| ErrorKind::NotACollection(culprit(collection)))?;
+    Ok(Value::Integer(i64::try_from(length).expect("a length fits in 64 bits")))
 }
 
 fn of(value: &Value) -> Result<&Table, ErrorKind> {

@@ -72,3 +72,26 @@ fn count_takes_a_function_and_a_list() {
     assert_eq!(load("(count 'not)"), "1:1: wrong number of arguments: count");
     assert_eq!(load("(count 'not () ())"), "1:1: wrong number of arguments: count");
 }
+
+#[test]
+fn length_gives_how_many_elements_a_list_has() {
+    assert_eq!(load("(list (length ()) (length '(a)) (length '(a (b c) d)))"), "(0 1 3)");
+}
+
+#[test]
+fn length_gives_how_many_keys_a_table_has() {
+    assert_eq!(
+        load(
+            "(list (length {}) (length {:a 1 :b 2}) (length (with {:a 1} :a 2 :b 3)) (length (without {:a 1 :b 2} :a :c)))"
+        ),
+        "(0 2 2 1)"
+    );
+}
+
+#[test]
+fn length_of_anything_but_a_proper_list_or_a_table_is_an_error() {
+    assert_eq!(load("(length 5)"), "1:1: not a list or a table: 5");
+    assert_eq!(load("(length \"abc\")"), "1:1: not a list or a table: \"abc\"");
+    assert_eq!(load("(length '(1 . 2))"), "1:1: not a list or a table: (1 . 2)");
+    assert_eq!(load("(length () ())"), "1:1: wrong number of arguments: length");
+}
