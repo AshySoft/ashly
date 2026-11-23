@@ -194,6 +194,80 @@ fn mod_takes_two_numbers() {
 }
 
 #[test]
+fn expt_of_two_integers_is_exact() {
+    each(&[
+        ("(list (expt 2 10) (expt 3 5) (expt 10 18) (expt 7 1) (expt 7 0))", "(1024 243 1000000000000000000 7 1)"),
+        ("(list (expt -2 3) (expt -2 4) (expt -1 7) (expt -1 8))", "(-8 16 -1 1)"),
+        ("(list (expt 0 0) (expt 0 5) (expt 1 5))", "(1 0 1)"),
+        ("(list (expt 2 62) (expt -2 63))", "(4611686018427387904 -9223372036854775808)"),
+    ]);
+}
+
+#[test]
+fn expt_of_two_integers_past_64_bits_is_out_of_range() {
+    for (base, power) in [("2", "63"), ("-2", "64"), ("10", "19"), ("3", "9223372036854775807")] {
+        assert_eq!(load(&format!("(expt {base} {power})")), "1:1: integer out of range: expt");
+    }
+    let huge = "9223372036854775807";
+    let text = format!("(list (expt 1 {huge}) (expt 0 {huge}) (expt -1 {huge}) (expt -1 9223372036854775806))");
+    assert_eq!(load(&text), "(1 0 -1 1)");
+}
+
+#[test]
+fn expt_of_an_integer_to_a_negative_power_is_an_error() {
+    each(&[
+        ("(expt 2 -3)", "1:1: integer to a negative power: -3"),
+        ("(expt 0 -1)", "1:1: integer to a negative power: -1"),
+        ("(expt 1 -1)", "1:1: integer to a negative power: -1"),
+    ]);
+}
+
+#[test]
+fn expt_with_a_float_gives_a_float() {
+    each(&[
+        ("(list (expt 2.0 3) (expt 2 3.0) (expt 2.0 -3) (expt 2 -3.0))", "(8.0 8.0 0.125 0.125)"),
+        ("(list (expt 2.0 0.5) (expt 4 0.5) (expt 9.0 -0.5))", "(1.4142135623730951 2.0 0.3333333333333333)"),
+        ("(list (expt -2.0 3) (expt -2.0 3.0) (expt -2 2.0))", "(-8.0 -8.0 4.0)"),
+        ("(list (expt 0.0 0) (expt 0.0 2) (expt -5.0 0) (expt 5 0.0) (expt -5 0.0))", "(1.0 0.0 1.0 1.0 1.0)"),
+        ("(= (expt 2.0 -53) (/ 1 (expt 2.0 53)))", "true"),
+        ("(expt 2.0 -2000)", "0.0"),
+    ]);
+}
+
+#[test]
+fn expt_of_zero_to_a_float_zero_is_an_error() {
+    each(&[
+        ("(expt 0 0.0)", "1:1: zero to the power 0.0"),
+        ("(expt 0.0 0.0)", "1:1: zero to the power 0.0"),
+        ("(expt 0 -0.0)", "1:1: zero to the power 0.0"),
+    ]);
+}
+
+#[test]
+fn expt_giving_no_finite_float_is_an_error() {
+    each(&[
+        ("(expt -8.0 0.5)", "1:1: float out of range: expt"),
+        ("(expt -8 0.333)", "1:1: float out of range: expt"),
+        ("(expt 10.0 400)", "1:1: float out of range: expt"),
+        ("(expt 0.0 -1)", "1:1: division by zero"),
+        ("(expt 0 -0.5)", "1:1: division by zero"),
+    ]);
+}
+
+#[test]
+fn expt_takes_two_numbers() {
+    each(&[
+        ("(expt)", "1:1: wrong number of arguments: expt"),
+        ("(expt 2)", "1:1: wrong number of arguments: expt"),
+        ("(expt 2 3 4)", "1:1: wrong number of arguments: expt"),
+        ("(expt 'a 2)", "1:1: not a number: a"),
+        ("(expt 2 'a)", "1:1: not a number: a"),
+        ("(list (call 'expt 2 3) (map (fn (x) (expt x 2)) 4))", "(8 (0 1 4 9))"),
+        ("(fn expt (a) a)", "1:1: reserved name: expt, write #/expt to define your own"),
+    ]);
+}
+
+#[test]
 fn even_and_odd_tell_integers_apart() {
     each(&[("(list (even? 0) (even? 3) (even? -4) (even? -3))", "(true false true false)")]);
     each(&[("(list (odd? 0) (odd? 3) (odd? -4) (odd? -3))", "(false true false true)")]);

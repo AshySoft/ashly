@@ -42,6 +42,7 @@ pub(crate) enum Builtin {
     Floor,
     Int,
     Float,
+    Power,
     Even,
     Odd,
     Arithmetic(Operator),
@@ -106,6 +107,7 @@ impl Builtin {
             "ceiling" => Self::Ceiling,
             "floor" => Self::Floor,
             "int" => Self::Int,
+            "expt" => Self::Power,
             "even?" => Self::Even,
             "odd?" => Self::Odd,
             "float" => Self::Float,
@@ -271,6 +273,7 @@ pub(crate) fn compute(
         (Builtin::Floor, [value]) => of_kind(value, name, Some, f64::floor),
         (Builtin::Int, [value]) => int(value, name),
         (Builtin::Float, [value]) => float(value),
+        (Builtin::Power, [base, exponent]) => power(base, exponent, name),
         (Builtin::Even, [value]) => Ok(truth(parity(value)? == 0)),
         (Builtin::Odd, [value]) => Ok(truth(parity(value)? != 0)),
         (Builtin::Arithmetic(Operator::Modulo), [_] | [_, _, _, ..]) => {
@@ -466,6 +469,25 @@ fn of_kind(
         }
         Value::Float(float) => Ok(Value::Float(Float::new(floats(float.get())))),
         _ => Err(ErrorKind::NotANumber(culprit(value))),
+    }
+}
+
+fn power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value, ErrorKind> {
+    let operand = |value| number(value).ok_or_else(|| ErrorKind::NotANumber(culprit(value)));
+    let (base, power) = match (operand(base)?, operand(exponent)?) {
+        (Number::Integer(_), Number::Integer(..0)) => return Err(ErrorKind::NegativePower(culprit(exponent))),
+        (Number::Integer(base), Number::Integer(power)) => {
+            let power = if base.unsigned_abs() > 1 { power } else { power.min(2 + power % 2) };
+            let result = u32::try_from(power).ok().and_then(|power| base.checked_pow(power));
+            return result.map(Value::Integer).ok_or_else(|| ErrorKind::IntegerOutOfRange(culprit(name.name())));
+        }
+        (base, Number::Float(0.0)) if base.float() == 0.0 => return Err(ErrorKind::ZeroToZero),
+        (base, power) => (base.float(), power.float()),
+    };
+    match base.powf(power) {
+        result if result.is_finite() => Ok(Value::Float(Float::new(result))),
+        _ if base == 0.0 => Err(ErrorKind::DivisionByZero),
+        _ => Err(ErrorKind::FloatOutOfRange(culprit(name.name()))),
     }
 }
 
