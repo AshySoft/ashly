@@ -3,11 +3,12 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use crate::Interpreter;
-use crate::env::{Binding, Frame};
+use crate::code::{Cell, Env, Upvalue};
 use crate::value::{Cons, Function, Value};
 
 enum Node {
-    Frame(Rc<Frame>),
+    Cell(Rc<Cell>),
+    Env(Rc<Env>),
     Function(Rc<Function>),
     Cons(Rc<Cons>),
 }
@@ -23,7 +24,8 @@ impl Node {
 
     fn key(&self) -> *const () {
         match self {
-            Self::Frame(frame) => Rc::as_ptr(frame).cast(),
+            Self::Cell(cell) => Rc::as_ptr(cell).cast(),
+            Self::Env(env) => Rc::as_ptr(env).cast(),
             Self::Function(function) => Rc::as_ptr(function).cast(),
             Self::Cons(cell) => Rc::as_ptr(cell).cast(),
         }
@@ -31,7 +33,8 @@ impl Node {
 
     fn count(&self) -> usize {
         match self {
-            Self::Frame(frame) => Rc::strong_count(frame),
+            Self::Cell(cell) => Rc::strong_count(cell),
+            Self::Env(env) => Rc::strong_count(env),
             Self::Function(function) => Rc::strong_count(function),
             Self::Cons(cell) => Rc::strong_count(cell),
         }
@@ -39,28 +42,28 @@ impl Node {
 
     fn children(&self, into: &mut Vec<Self>) {
         match self {
-            Self::Frame(frame) => {
-                into.extend(frame.next.0.clone().map(Self::Frame));
-                if let Binding::Variable(_, value) = &frame.binding {
-                    into.extend(Self::of(&value.borrow()));
-                }
-            }
-            Self::Function(function) => into.extend(function.env.0.clone().map(Self::Frame)),
+            Self::Cell(cell) => into.extend(Self::of(&cell.borrow())),
+            Self::Env(env) => into.extend(env.upvalues.iter().filter_map(|upvalue| match upvalue {
+                Upvalue::Cell(cell) => Some(Self::Cell(Rc::clone(cell))),
+                Upvalue::Group(env) => Some(Self::Env(Rc::clone(env))),
+                Upvalue::Tag(_) => None,
+            })),
+            Self::Function(function) => into.extend(function.env.clone().map(Self::Env)),
             Self::Cons(cell) => into.extend(Self::of(&cell.car).into_iter().chain(Self::of(&cell.cdr))),
         }
     }
 }
 
 impl Interpreter {
-    pub(crate) fn remember(&mut self, frame: &Rc<Frame>) {
+    pub(crate) fn remember(&mut self, cell: &Rc<Cell>) {
         if self.candidates.len() == self.candidates.capacity() {
             self.prune();
         }
-        self.candidates.insert(Rc::as_ptr(frame), Rc::downgrade(frame));
+        self.candidates.insert(Rc::as_ptr(cell), Rc::downgrade(cell));
     }
 
     pub(crate) fn collect_cycles(&mut self) {
-        let mut pending: Vec<Node> = self.candidates.values().filter_map(Weak::upgrade).map(Node::Frame).collect();
+        let mut pending: Vec<Node> = self.candidates.values().filter_map(Weak::upgrade).map(Node::Cell).collect();
         let mut graph = HashMap::new();
         while let Some(node) = pending.pop() {
             if let Entry::Vacant(entry) = graph.entry(node.key()) {
@@ -86,11 +89,10 @@ impl Interpreter {
             }
         }
         for (key, node) in &graph {
-            if let Node::Frame(frame) = node
-                && let Binding::Variable(_, value) = &frame.binding
+            if let Node::Cell(cell) = node
                 && !live.contains(key)
             {
-                *value.borrow_mut() = Value::Empty;
+                cell.replace(Value::Empty);
             }
         }
         drop(graph);
@@ -98,6 +100,6 @@ impl Interpreter {
     }
 
     fn prune(&mut self) {
-        self.candidates.retain(|_, frame| frame.strong_count() > 0);
+        self.candidates.retain(|_, cell| cell.strong_count() > 0);
     }
 }

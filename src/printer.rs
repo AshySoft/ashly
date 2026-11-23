@@ -51,7 +51,7 @@ impl Display for Value {
                 Self::Float(float) if float.fract() == 0.0 => write!(f, "{float}.0"),
                 Self::Float(float) => write!(f, "{float}"),
                 Self::String(string) => quoted_string(string, f),
-                Self::Function(function) => match &function.lambda.name {
+                Self::Function(function) => match &function.code.name {
                     Some(name) => write!(f, "#<function {}>", name.name()),
                     None => f.write_str("#<function>"),
                 },

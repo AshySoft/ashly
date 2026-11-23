@@ -3,8 +3,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::{mem, ptr};
 
-use crate::analyzer::Lambda;
-use crate::env::{Env, Frame};
+use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
 
 #[derive(Clone)]
@@ -33,8 +32,8 @@ pub struct Cons {
 }
 
 pub struct Function {
-    pub(crate) lambda: Rc<Lambda>,
-    pub(crate) env: Env,
+    pub(crate) code: Rc<Code>,
+    pub(crate) env: Option<Rc<Env>>,
 }
 
 #[derive(Default)]
@@ -43,10 +42,10 @@ pub(crate) struct Symbols {
     made: u64,
 }
 
-pub(crate) enum Owned {
+enum Owned {
     Cons(Cons),
     Function(Function),
-    Frame(Frame),
+    Env(Env),
 }
 
 impl Value {
@@ -91,6 +90,28 @@ impl Cons {
     }
 }
 
+impl Function {
+    fn release(&mut self, owned: &mut Vec<Owned>) {
+        owned.extend(self.env.take().and_then(Rc::into_inner).map(Owned::Env));
+    }
+}
+
+impl Env {
+    fn release(&mut self, owned: &mut Vec<Owned>) {
+        for upvalue in self.upvalues.drain(..) {
+            match upvalue {
+                Upvalue::Cell(cell) => {
+                    if let Some(cell) = Rc::into_inner(cell) {
+                        unshare(&mut cell.into_inner(), owned);
+                    }
+                }
+                Upvalue::Group(env) => owned.extend(Rc::into_inner(env).map(Owned::Env)),
+                Upvalue::Tag(_) => {}
+            }
+        }
+    }
+}
+
 impl Drop for Cons {
     fn drop(&mut self) {
         dismantle(|owned| self.release(owned));
@@ -99,28 +120,28 @@ impl Drop for Cons {
 
 impl Drop for Function {
     fn drop(&mut self) {
-        dismantle(|owned| self.env.release(owned));
+        dismantle(|owned| self.release(owned));
     }
 }
 
-pub(crate) fn dismantle(release: impl FnOnce(&mut Vec<Owned>)) {
+fn dismantle(release: impl FnOnce(&mut Vec<Owned>)) {
     let mut owned = Vec::new();
     release(&mut owned);
     while let Some(mut next) = owned.pop() {
         match &mut next {
             Owned::Cons(cell) => cell.release(&mut owned),
-            Owned::Function(function) => function.env.release(&mut owned),
-            Owned::Frame(frame) => frame.release(&mut owned),
+            Owned::Function(function) => function.release(&mut owned),
+            Owned::Env(env) => env.release(&mut owned),
         }
     }
 }
 
-pub(crate) fn unshare(value: &mut Value, owned: &mut Vec<Owned>) {
+fn unshare(value: &mut Value, owned: &mut Vec<Owned>) {
     match mem::replace(value, Value::Empty) {
         Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
-            owned.extend(Rc::try_unwrap(cell).ok().map(Owned::Cons));
+            owned.extend(Rc::into_inner(cell).map(Owned::Cons));
         }
-        Value::Function(function) => owned.extend(Rc::try_unwrap(function).ok().map(Owned::Function)),
+        Value::Function(function) => owned.extend(Rc::into_inner(function).map(Owned::Function)),
         _ => {}
     }
 }

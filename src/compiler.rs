@@ -1,0 +1,516 @@
+use std::rc::Rc;
+
+use crate::Interpreter;
+use crate::analyzer::{Block, Callee, Group, Kind, Lambda, Local, Node, Parameters, Target, Template, Variable};
+use crate::code::{Access, Code, GroupCode, Nested, Op, Site};
+use crate::error::Position;
+use crate::value::{Symbol, Value};
+
+#[derive(Clone)]
+enum Entity {
+    Local(Rc<Local>),
+    Group(Rc<Group>),
+    Block(Rc<Block>),
+}
+
+struct Exit {
+    block: Rc<Block>,
+    depth: usize,
+    builders: usize,
+    tail: bool,
+    jumps: Vec<usize>,
+}
+
+struct State {
+    id: usize,
+    group: Option<Rc<Group>>,
+    captures: usize,
+    code: Code,
+    depth: usize,
+    builders: usize,
+    exits: Vec<Exit>,
+}
+
+pub(crate) struct Compiler<'a> {
+    interpreter: &'a mut Interpreter,
+    states: Vec<State>,
+    captures: Vec<Vec<(Entity, Access)>>,
+}
+
+impl Entity {
+    fn owner(&self) -> usize {
+        match self {
+            Self::Local(local) => local.owner,
+            Self::Group(group) => group.owner,
+            Self::Block(block) => block.owner,
+        }
+    }
+
+    fn slot(&self) -> usize {
+        match self {
+            Self::Local(local) => local.slot.get(),
+            Self::Group(group) => group.slot.get(),
+            Self::Block(block) => block.slot.get(),
+        }
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Local(left), Self::Local(right)) => Rc::ptr_eq(left, right),
+            (Self::Group(left), Self::Group(right)) => Rc::ptr_eq(left, right),
+            (Self::Block(left), Self::Block(right)) => Rc::ptr_eq(left, right),
+            _ => false,
+        }
+    }
+}
+
+impl State {
+    fn new(id: usize, group: Option<Rc<Group>>, captures: usize, name: Option<Symbol>) -> Self {
+        let code = Code { name, ..Code::default() };
+        Self { id, group, captures, code, depth: 0, builders: 0, exits: Vec::new() }
+    }
+}
+
+impl<'a> Compiler<'a> {
+    pub(crate) fn top_level(interpreter: &'a mut Interpreter, node: &Node) -> Rc<Code> {
+        let states = vec![State::new(0, None, 0, None)];
+        let mut compiler = Self { interpreter, states, captures: vec![Vec::new()] };
+        compiler.node(node, false);
+        compiler.close(node.at)
+    }
+
+    fn state(&mut self) -> &mut State {
+        self.states.last_mut().expect("a function is being compiled")
+    }
+
+    fn open(&mut self, lambda: &Lambda, captures: usize) {
+        self.states.push(State::new(lambda.id, lambda.group.clone(), captures, lambda.name.clone()));
+    }
+
+    fn close(&mut self, at: Position) -> Rc<Code> {
+        self.emit(Op::Return, at);
+        Rc::new(self.states.pop().expect("a function is being compiled").code)
+    }
+
+    fn emit(&mut self, op: Op, at: Position) -> usize {
+        let (pushed, popped) = match op {
+            Op::Constant(_)
+            | Op::Get(_)
+            | Op::GetCell(_)
+            | Op::GetCaptured(_)
+            | Op::GetGlobal(_)
+            | Op::Closure(_)
+            | Op::ListEnd
+            | Op::Arg(_)
+            | Op::Rest(_) => (1, 0),
+            Op::Pop
+            | Op::JumpIfFalse(_)
+            | Op::DefineVar(_)
+            | Op::ListPush
+            | Op::ListSplice
+            | Op::EnterList
+            | Op::Throw(_)
+            | Op::Return => (0, 1),
+            Op::Unwind { values, .. } => (0, values),
+            Op::Builtin { count, .. }
+            | Op::Global { count, .. }
+            | Op::Local { count, .. }
+            | Op::Dynamic { count, .. } => (1, count),
+            _ => (0, 0),
+        };
+        let state = self.state();
+        match op {
+            Op::ListStart => state.builders += 1,
+            Op::ListEnd | Op::Markers(_) => state.builders -= 1,
+            _ => {}
+        }
+        state.depth = state.depth + pushed - popped;
+        state.code.ops.push(op);
+        state.code.positions.push(at);
+        state.code.ops.len() - 1
+    }
+
+    fn patch(&mut self, at: usize) {
+        let ops = &mut self.state().code.ops;
+        let here = ops.len();
+        match &mut ops[at] {
+            Op::Jump(target) | Op::JumpIfFalse(target) | Op::Key { target, .. } | Op::Catch { target, .. } => {
+                *target = here;
+            }
+            _ => unreachable!("only jumps are patched"),
+        }
+    }
+
+    fn cell(&mut self) -> usize {
+        let code = &mut self.state().code;
+        code.cells += 1;
+        code.cells - 1
+    }
+
+    fn constant(&mut self, value: Value, at: Position) {
+        let index = push(&mut self.state().code.constants, value);
+        self.emit(Op::Constant(index), at);
+    }
+
+    fn access(&mut self, function: usize, entity: &Entity) -> Access {
+        let state = &self.states[function];
+        if entity.owner() == state.id {
+            return Access::Cell(entity.slot());
+        }
+        if let (Entity::Group(group), Some(own)) = (entity, &state.group)
+            && Rc::ptr_eq(own, group)
+        {
+            return Access::Own;
+        }
+        let captures = state.captures;
+        if let Some(index) = self.captures[captures].iter().position(|(captured, _)| captured.same(entity)) {
+            return Access::Captured(index);
+        }
+        let source = self.access(function - 1, entity);
+        Access::Captured(push(&mut self.captures[captures], (entity.clone(), source)))
+    }
+
+    fn reach(&mut self, entity: &Entity) -> Access {
+        self.access(self.states.len() - 1, entity)
+    }
+
+    fn captured(&mut self, captures: usize) -> Box<[Access]> {
+        self.captures[captures].iter().map(|&(_, access)| access).collect()
+    }
+
+    fn node(&mut self, node: &Node, tail: bool) {
+        let at = node.at;
+        match &node.kind {
+            Kind::Constant(value) => self.constant(value.clone(), at),
+            Kind::Local(local) => self.get(local, at),
+            Kind::Global(name) => {
+                let global = self.interpreter.globals.id(name);
+                self.emit(Op::GetGlobal(global), at);
+            }
+            Kind::Lambda(lambda) => {
+                let function = self.nested(lambda);
+                self.emit(Op::Closure(function), at);
+            }
+            Kind::If(parts) => self.branch(parts, tail, at),
+            Kind::Progn(body) => self.body(body, tail),
+            Kind::Set(pairs) => self.set(pairs, at),
+            Kind::Let(bindings, body) => self.bind(bindings, body, tail, at),
+            Kind::Flet(group, lambdas, body) => self.flet(group, lambdas, body, tail, at),
+            Kind::Block(block, body) => self.block(block, body, tail, at),
+            Kind::ReturnFrom(block, value) => self.return_from(block, value, at),
+            Kind::Fn(name, lambda) => self.define(name, lambda, at, false),
+            Kind::Macro(name, lambda) => self.define(name, lambda, at, true),
+            Kind::Var(name, value) => {
+                self.node(value, false);
+                let global = self.interpreter.globals.id(name);
+                self.emit(Op::DefineVar(global), at);
+                self.constant(Value::Symbol(name.clone()), at);
+            }
+            Kind::Call(callee, arguments) => self.call(callee, arguments, tail, at),
+            Kind::Template(template) => {
+                self.emit(Op::ListStart, at);
+                self.fill(template, at);
+                self.emit(Op::ListEnd, at);
+            }
+        }
+    }
+
+    fn define(&mut self, name: &Symbol, lambda: &Lambda, at: Position, expands: bool) {
+        let function = self.nested(lambda);
+        let global = self.interpreter.operators.id(name);
+        let define = if expands { Op::DefineMacro { global, function } } else { Op::DefineFn { global, function } };
+        self.emit(define, at);
+        self.constant(Value::Symbol(name.clone()), at);
+    }
+
+    fn body(&mut self, body: &[Node], tail: bool) {
+        for (index, node) in body.iter().enumerate() {
+            if index > 0 {
+                self.emit(Op::Pop, node.at);
+            }
+            self.node(node, tail && index + 1 == body.len());
+        }
+    }
+
+    fn branch(&mut self, parts: &[Node], tail: bool, at: Position) {
+        let [test, then, otherwise] = parts else { unreachable!("an if has three parts") };
+        self.node(test, false);
+        let skip = self.emit(Op::JumpIfFalse(0), at);
+        let depth = self.state().depth;
+        self.node(then, tail);
+        let done = (!tail).then(|| self.emit(Op::Jump(0), at));
+        if tail {
+            self.emit(Op::Return, at);
+        }
+        self.patch(skip);
+        self.state().depth = depth;
+        self.node(otherwise, tail);
+        if let Some(done) = done {
+            self.patch(done);
+        }
+    }
+
+    fn get(&mut self, local: &Rc<Local>, at: Position) {
+        let op = if local.captured.get() {
+            match self.reach(&Entity::Local(Rc::clone(local))) {
+                Access::Captured(index) => Op::GetCaptured(index),
+                _ => Op::GetCell(local.slot.get()),
+            }
+        } else {
+            Op::Get(local.slot.get())
+        };
+        self.emit(op, at);
+    }
+
+    fn set(&mut self, pairs: &[(Variable, Box<Node>)], at: Position) {
+        for (index, (variable, value)) in pairs.iter().enumerate() {
+            if index > 0 {
+                self.emit(Op::Pop, at);
+            }
+            self.node(value, false);
+            let op = match variable {
+                Variable::Global(name) => Op::SetGlobal(self.interpreter.globals.id(name)),
+                Variable::Local(local) if local.captured.get() => match self.reach(&Entity::Local(Rc::clone(local))) {
+                    Access::Captured(index) => Op::SetCaptured(index),
+                    _ => Op::SetCell(local.slot.get()),
+                },
+                Variable::Local(local) => Op::Set(local.slot.get()),
+            };
+            self.emit(op, at);
+        }
+    }
+
+    fn bind(&mut self, bindings: &[(Rc<Local>, Box<Node>)], body: &[Node], tail: bool, at: Position) {
+        let depth = self.state().depth;
+        for (local, value) in bindings {
+            self.node(value, false);
+            self.declare(local, at);
+        }
+        self.body(body, tail);
+        if !tail && !bindings.is_empty() {
+            self.emit(Op::Unwind { values: bindings.len(), builders: 0 }, at);
+        }
+        self.state().depth = depth + 1;
+    }
+
+    fn declare(&mut self, local: &Local, at: Position) {
+        let slot = self.state().depth - 1;
+        local.slot.set(slot);
+        self.enclose(local, at);
+    }
+
+    fn enclose(&mut self, local: &Local, at: Position) {
+        if local.captured.get() {
+            let (slot, cell) = (local.slot.get(), self.cell());
+            local.slot.set(cell);
+            self.emit(Op::MakeCell { slot, cell }, at);
+        }
+    }
+
+    fn flet(&mut self, group: &Group, lambdas: &[Rc<Lambda>], body: &[Node], tail: bool, at: Position) {
+        let cell = self.cell();
+        group.slot.set(cell);
+        let captures = push(&mut self.captures, Vec::new());
+        let mut members = Vec::with_capacity(lambdas.len());
+        for lambda in lambdas {
+            members.push(self.function(lambda, captures));
+        }
+        let captures = self.captured(captures);
+        let group = push(&mut self.state().code.groups, GroupCode { members: members.into(), captures });
+        self.emit(Op::Group { group, cell }, at);
+        self.body(body, tail);
+    }
+
+    fn nested(&mut self, lambda: &Lambda) -> usize {
+        let captures = push(&mut self.captures, Vec::new());
+        let code = self.function(lambda, captures);
+        let captures = self.captured(captures);
+        push(&mut self.state().code.functions, Nested { code, captures })
+    }
+
+    fn function(&mut self, lambda: &Lambda, captures: usize) -> Rc<Code> {
+        self.open(lambda, captures);
+        self.arguments(&lambda.parameters, lambda.at);
+        match &lambda.block {
+            Some(block) => self.block(block, &lambda.body, true, lambda.at),
+            None => self.body(&lambda.body, true),
+        }
+        self.close(lambda.at)
+    }
+
+    fn arguments(&mut self, parameters: &Parameters, at: Position) {
+        let direct: Option<Vec<&Rc<Local>>> = parameters.required.iter().map(Target::name).collect();
+        let code = &mut self.state().code;
+        (code.required, code.more) = (parameters.required.len(), parameters.open());
+        match direct {
+            Some(locals) if !parameters.open() => {
+                self.state().code.direct = true;
+                for local in locals {
+                    self.state().depth += 1;
+                    self.declare(local, at);
+                }
+            }
+            _ => {
+                self.parameters(parameters, at);
+                self.emit(Op::EndArgs, at);
+            }
+        }
+    }
+
+    fn parameters(&mut self, parameters: &Parameters, at: Position) {
+        let Parameters { required, rest, keys } = parameters;
+        for (index, target) in required.iter().enumerate() {
+            self.target(Op::Arg(index), target, at);
+        }
+        if let Some(rest) = rest {
+            self.target(Op::Rest(required.len()), rest, at);
+        }
+        let Some(keys) = keys else { return };
+        let keywords = keys.iter().map(|key| key.keyword.clone()).collect();
+        let index = push(&mut self.state().code.keys, keywords);
+        self.emit(Op::Keys { from: required.len(), keys: index }, at);
+        for key in keys {
+            let keyword = push(&mut self.state().code.symbols, key.keyword.clone());
+            let passed = self.emit(Op::Key { keyword, target: 0 }, at);
+            match &key.default {
+                Some(default) => self.node(default, false),
+                None => self.constant(Value::False, at),
+            }
+            self.patch(passed);
+            self.declare(&key.local, at);
+        }
+    }
+
+    fn target(&mut self, argument: Op, target: &Target, at: Position) {
+        self.emit(argument, at);
+        match target {
+            Target::Name(local) => self.declare(local, at),
+            Target::List(parameters) => {
+                self.emit(Op::EnterList, at);
+                self.emit(Op::Arity { required: parameters.required.len(), more: parameters.open() }, at);
+                self.parameters(parameters, at);
+                self.emit(Op::LeaveList, at);
+            }
+        }
+    }
+
+    fn block(&mut self, block: &Rc<Block>, body: &[Node], tail: bool, at: Position) {
+        let catch = block.nonlocal.get().then(|| {
+            let cell = self.cell();
+            block.slot.set(cell);
+            let block = push(&mut self.state().code.blocks, (block.name.clone(), cell));
+            self.emit(Op::Catch { block, target: 0 }, at)
+        });
+        let tail = tail && catch.is_none();
+        let state = self.state();
+        let (depth, builders) = (state.depth, state.builders);
+        state.exits.push(Exit { block: Rc::clone(block), depth, builders, tail, jumps: Vec::new() });
+        self.body(body, tail);
+        let exit = self.state().exits.pop().expect("a block is open");
+        for jump in exit.jumps {
+            self.patch(jump);
+        }
+        if let Some(catch) = catch {
+            self.emit(Op::Uncatch, at);
+            self.patch(catch);
+        }
+    }
+
+    fn return_from(&mut self, block: &Rc<Block>, value: &Node, at: Position) {
+        let depth = self.state().depth;
+        if block.owner != self.state().id {
+            self.node(value, false);
+            let tag = self.reach(&Entity::Block(Rc::clone(block)));
+            self.emit(Op::Throw(tag), at);
+            self.state().depth = depth + 1;
+            return;
+        }
+        let state = self.state();
+        let exit = state.exits.iter().rposition(|exit| Rc::ptr_eq(&exit.block, block));
+        let exit = exit.expect("a block's own function returns from inside it");
+        let caught = state.exits[exit + 1..].iter().filter(|exit| exit.block.nonlocal.get()).count();
+        let values = depth - state.exits[exit].depth;
+        let builders = state.builders - state.exits[exit].builders;
+        if state.exits[exit].tail && caught == 0 && builders == 0 {
+            self.node(value, true);
+            self.emit(Op::Return, at);
+            self.state().depth = depth + 1;
+            return;
+        }
+        self.node(value, false);
+        for _ in 0..caught {
+            self.emit(Op::Uncatch, at);
+        }
+        if values + builders > 0 {
+            self.emit(Op::Unwind { values, builders }, at);
+        }
+        let jump = self.emit(Op::Jump(0), at);
+        self.state().exits[exit].jumps.push(jump);
+        self.state().depth = depth + 1;
+    }
+
+    fn call(&mut self, callee: &Callee, arguments: &[Node], tail: bool, at: Position) {
+        for argument in arguments {
+            self.node(argument, false);
+        }
+        let count = arguments.len();
+        let op = match callee {
+            Callee::Builtin(builtin, name) => {
+                let builtin = push(&mut self.state().code.builtins, (*builtin, name.clone()));
+                Op::Builtin { builtin, count }
+            }
+            Callee::Global(name) => Op::Global { global: self.interpreter.operators.id(name), count, tail },
+            Callee::Local(group, member) => {
+                let group = self.reach(&Entity::Group(Rc::clone(group)));
+                let callee = push(&mut self.state().code.callees, (group, *member));
+                Op::Local { callee, count, tail }
+            }
+            Callee::Dynamic(builtin, name, visible) => {
+                let locals = visible
+                    .iter()
+                    .map(|(local, group, member)| {
+                        (local.clone(), self.reach(&Entity::Group(Rc::clone(group))), *member)
+                    })
+                    .collect();
+                let site = Site { builtin: *builtin, name: name.clone(), locals };
+                Op::Dynamic { site: push(&mut self.state().code.sites, site), count, tail }
+            }
+        };
+        self.emit(op, at);
+    }
+
+    fn fill(&mut self, template: &Template, at: Position) {
+        match template {
+            Template::Constant(value) => {
+                self.constant(value.clone(), at);
+                self.emit(Op::ListPush, at);
+            }
+            Template::Unquote(node) => {
+                self.node(node, false);
+                self.emit(Op::ListPush, at);
+            }
+            Template::Splice(node) => {
+                self.node(node, false);
+                self.emit(Op::ListSplice, node.at);
+            }
+            Template::List(parts) => {
+                self.emit(Op::ListStart, at);
+                for part in parts {
+                    self.fill(part, at);
+                }
+                self.emit(Op::ListEnd, at);
+                self.emit(Op::ListPush, at);
+            }
+            Template::Marker(inner, splice) => {
+                self.emit(Op::ListStart, at);
+                self.fill(inner, at);
+                self.emit(Op::Markers(*splice), at);
+            }
+        }
+    }
+}
+
+fn push<T>(items: &mut Vec<T>, item: T) -> usize {
+    items.push(item);
+    items.len() - 1
+}

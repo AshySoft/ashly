@@ -1,18 +1,17 @@
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::mem;
 use std::rc::Rc;
 
 use crate::builtins::Builtin;
-use crate::env::Env;
 use crate::error::{Error, ErrorKind, Position};
-use crate::eval::Callee;
 use crate::printer::{culprit, short_form};
+use crate::reader::DEPTH_LIMIT;
 use crate::value::{Cons, Symbol, Value};
 use crate::{Interpreter, Operator};
 
 const RESERVED: [&str; 13] =
     ["quote", "backquote", "lambda", "if", "progn", "set", "let", "flet", "block", "return-from", "fn", "var", "macro"];
-
-pub(crate) type Key = (Symbol, Option<Node>);
 
 pub(crate) struct Node {
     pub(crate) at: Position,
@@ -21,33 +20,71 @@ pub(crate) struct Node {
 
 pub(crate) enum Kind {
     Constant(Value),
-    Variable(Symbol),
+    Local(Rc<Local>),
+    Global(Symbol),
     Lambda(Rc<Lambda>),
-    If(Box<[Node; 3]>),
+    If(Box<[Node]>),
     Progn(Box<[Node]>),
-    Set(Box<[(Symbol, Node)]>),
-    Let(Box<[(Symbol, Node)]>, Box<[Node]>),
-    Flet(Rc<[Rc<Lambda>]>, Box<[Node]>),
-    Block(Symbol, Box<[Node]>),
-    ReturnFrom(Symbol, Box<Node>),
+    Set(Box<[(Variable, Box<Node>)]>),
+    Let(Bindings, Box<[Node]>),
+    Flet(Rc<Group>, Box<[Rc<Lambda>]>, Box<[Node]>),
+    Block(Rc<Block>, Box<[Node]>),
+    ReturnFrom(Rc<Block>, Box<Node>),
     Fn(Symbol, Rc<Lambda>),
     Macro(Symbol, Rc<Lambda>),
     Var(Symbol, Box<Node>),
-    Call(Symbol, Box<[Node]>),
+    Call(Box<Callee>, Box<[Node]>),
     Template(Box<Template>),
+}
+
+pub(crate) enum Callee {
+    Local(Rc<Group>, usize),
+    Builtin(Builtin, Symbol),
+    Dynamic(Builtin, Symbol, Box<[Visible]>),
+    Global(Symbol),
+}
+
+pub(crate) enum Variable {
+    Local(Rc<Local>),
+    Global(Symbol),
 }
 
 pub(crate) enum Template {
     Constant(Value),
-    Unquote(Node),
-    Splice(Node),
+    Unquote(Box<Node>),
+    Splice(Box<Node>),
     List(Box<[Template]>),
     Marker(Box<Template>, bool),
 }
 
+pub(crate) struct Local {
+    pub(crate) owner: usize,
+    pub(crate) captured: Cell<bool>,
+    pub(crate) slot: Cell<usize>,
+}
+
+pub(crate) struct Group {
+    pub(crate) owner: usize,
+    pub(crate) slot: Cell<usize>,
+}
+
+pub(crate) struct Block {
+    pub(crate) name: Symbol,
+    pub(crate) owner: usize,
+    pub(crate) nonlocal: Cell<bool>,
+    pub(crate) slot: Cell<usize>,
+}
+
+pub(crate) type Bindings = Box<[(Rc<Local>, Box<Node>)]>;
+pub(crate) type Visible = (Symbol, Rc<Group>, usize);
+
 pub(crate) struct Lambda {
     pub(crate) name: Option<Symbol>,
+    pub(crate) id: usize,
+    pub(crate) at: Position,
+    pub(crate) group: Option<Rc<Group>>,
     pub(crate) parameters: Parameters,
+    pub(crate) block: Option<Rc<Block>>,
     pub(crate) body: Box<[Node]>,
 }
 
@@ -58,8 +95,29 @@ pub(crate) struct Parameters {
 }
 
 pub(crate) enum Target {
-    Name(Symbol),
+    Name(Rc<Local>),
     List(Box<Parameters>),
+}
+
+pub(crate) struct Key {
+    pub(crate) keyword: Symbol,
+    pub(crate) local: Rc<Local>,
+    pub(crate) default: Option<Box<Node>>,
+}
+
+impl Parameters {
+    pub(crate) fn open(&self) -> bool {
+        self.rest.is_some() || self.keys.is_some()
+    }
+}
+
+impl Target {
+    pub(crate) fn name(&self) -> Option<&Rc<Local>> {
+        match self {
+            Self::Name(local) => Some(local),
+            Self::List(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -77,271 +135,425 @@ enum Section {
     Keys,
 }
 
+type Analysis<T> = Result<T, Box<Error>>;
+type Definition<'v> = (Symbol, Vec<&'v Value>, Position);
+
 pub(crate) struct Analyzer<'a> {
     interpreter: &'a mut Interpreter,
-    blocks: Vec<Symbol>,
-    functions: Vec<Symbol>,
-    trusted: Option<HashSet<*const Cons>>,
+    locals: Vec<(Symbol, Rc<Local>)>,
+    blocks: Vec<Rc<Block>>,
+    functions: Vec<Visible>,
+    function: usize,
+    made: usize,
+    depth: usize,
+    trusted: Vec<HashSet<*const Cons>>,
 }
 
 impl<'a> Analyzer<'a> {
     pub(crate) fn new(interpreter: &'a mut Interpreter) -> Self {
-        Self { interpreter, blocks: Vec::new(), functions: Vec::new(), trusted: None }
-    }
-
-    pub(crate) fn top_level(&mut self, form: &Value, at: Position) -> Result<Value, Error> {
-        let at = self.place(form, at);
-        if let Value::Cons(cell) = form {
-            if let Some(expanded) = self.expand(cell, at, |analyzer, expansion| analyzer.top_level(expansion, at)) {
-                return expanded;
-            }
-            if matches!(&cell.car, Value::Symbol(operator) if operator.name() == "progn") {
-                let forms = elements(&cell.cdr)
-                    .filter(|forms| !forms.is_empty())
-                    .ok_or_else(|| ErrorKind::Malformed("progn").at(at))?;
-                return self.deeper(at, |analyzer| {
-                    forms.into_iter().try_fold(Value::Empty, |_, form| analyzer.top_level(form, at))
-                });
-            }
+        Self {
+            interpreter,
+            locals: Vec::new(),
+            blocks: Vec::new(),
+            functions: Vec::new(),
+            function: 0,
+            made: 0,
+            depth: 0,
+            trusted: Vec::new(),
         }
-        let node = self.form(form, at, Place::TopLevel)?;
-        Ok(self.interpreter.eval(&node, &Env::default())?)
     }
 
-    fn form(&mut self, form: &Value, at: Position, place: Place) -> Result<Node, Error> {
-        let Value::Cons(cell) = form else {
-            let kind = match form {
-                Value::Symbol(name) => Kind::Variable(name.clone()),
-                _ => Kind::Constant(form.clone()),
-            };
-            return Ok(Node { at, kind });
-        };
+    pub(crate) fn top_level(&mut self, form: &Value, at: Position) -> Analysis<Value> {
         let at = self.place(form, at);
-        self.expand(cell, at, |analyzer, expansion| analyzer.form(expansion, at, place))
-            .unwrap_or_else(|| self.deeper(at, |analyzer| analyzer.list(cell, at, place)).map(|kind| Node { at, kind }))
+        let Value::Cons(cell) = form else { return self.run(form, at) };
+        if let Some(expansion) = self.expand(cell, at)? {
+            let value = self.top_level(&expansion, at)?;
+            self.leave_expansion();
+            return Ok(value);
+        }
+        if !matches!(&cell.car, Value::Symbol(operator) if operator.name() == "progn") {
+            return self.run(form, at);
+        }
+        let Some(forms) = elements(&cell.cdr).filter(|forms| !forms.is_empty()) else {
+            return malformed("progn", at);
+        };
+        self.descend(at)?;
+        let mut value = Value::Empty;
+        for form in forms {
+            value = self.top_level(form, at)?;
+        }
+        self.depth -= 1;
+        Ok(value)
     }
 
-    fn deeper<T>(&mut self, at: Position, analyze: impl FnOnce(&mut Self) -> Result<T, Error>) -> Result<T, Error> {
-        self.interpreter.descend(at)?;
-        let analyzed = analyze(self);
-        self.interpreter.depth -= 1;
-        analyzed
+    fn run(&mut self, form: &Value, at: Position) -> Analysis<Value> {
+        let node = self.form(form, at, Place::TopLevel)?;
+        let code = self.interpreter.compile(&node);
+        drop(node);
+        Ok(self.interpreter.run(code)?)
+    }
+
+    fn form(&mut self, form: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
+        let Value::Cons(cell) = form else { return Ok(self.atom(form, at)) };
+        let at = self.place(form, at);
+        match self.expand(cell, at)? {
+            Some(expansion) => self.expanded(&expansion, at, place),
+            None => self.list(cell, at, place),
+        }
+    }
+
+    fn expanded(&mut self, expansion: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
+        let node = self.form(expansion, at, place)?;
+        self.leave_expansion();
+        Ok(node)
+    }
+
+    fn atom(&self, form: &Value, at: Position) -> Box<Node> {
+        let kind = match form {
+            Value::Symbol(name) => match self.variable(name) {
+                Variable::Local(local) => Kind::Local(local),
+                Variable::Global(name) => Kind::Global(name),
+            },
+            _ => Kind::Constant(form.clone()),
+        };
+        Box::new(Node { at, kind })
+    }
+
+    fn descend(&mut self, at: Position) -> Analysis<()> {
+        if self.depth == DEPTH_LIMIT {
+            return fail(ErrorKind::TooDeep, at);
+        }
+        self.depth += 1;
+        Ok(())
     }
 
     fn place(&self, form: &Value, at: Position) -> Position {
         match form {
-            Value::Cons(cell) if self.trusted.as_ref().is_none_or(|trusted| trusted.contains(&Rc::as_ptr(cell))) => {
+            Value::Cons(cell) if self.trusted.last().is_none_or(|trusted| trusted.contains(&Rc::as_ptr(cell))) => {
                 cell.position.unwrap_or(at)
             }
             _ => at,
         }
     }
 
-    fn expand<T>(
+    fn variable(&self, name: &Symbol) -> Variable {
+        match self.locals.iter().rev().find(|(bound, _)| bound == name) {
+            Some((_, local)) => {
+                if local.owner != self.function {
+                    local.captured.set(true);
+                }
+                Variable::Local(Rc::clone(local))
+            }
+            None => Variable::Global(name.clone()),
+        }
+    }
+
+    fn local(&mut self, name: Symbol) -> Rc<Local> {
+        let local = Rc::new(Local { owner: self.function, captured: Cell::new(false), slot: Cell::new(0) });
+        self.locals.push((name, Rc::clone(&local)));
+        local
+    }
+
+    fn expand(&mut self, cell: &Cons, at: Position) -> Analysis<Option<Value>> {
+        let Value::Symbol(name) = &cell.car else { return Ok(None) };
+        if self.functions.iter().any(|(local, ..)| local == name) {
+            return Ok(None);
+        }
+        let Some(Operator::Macro(function)) = self.interpreter.operators.get(name) else { return Ok(None) };
+        let function = Rc::clone(function);
+        self.descend(at)?;
+        let Some(arguments) = elements(&cell.cdr) else { return malformed("call", at) };
+        let mut trusted = HashSet::new();
+        reach(arguments.iter().copied(), &mut trusted);
+        if let Some(outer) = self.trusted.last() {
+            trusted.retain(|cell| outer.contains(cell));
+        }
+        let expansion = self.interpreter.call(&function, &arguments, at)?;
+        if reach([&expansion], &mut HashSet::new()) {
+            return fail(ErrorKind::FunctionInCode, at);
+        }
+        self.trusted.push(trusted);
+        Ok(Some(expansion))
+    }
+
+    fn leave_expansion(&mut self) {
+        self.trusted.pop();
+        self.depth -= 1;
+    }
+
+    fn list(&mut self, cell: &Cons, at: Position, place: Place) -> Analysis<Box<Node>> {
+        self.descend(at)?;
+        let (operator, form) = operator(cell, at, place)?;
+        let Some(parts) = elements(&cell.cdr) else { return malformed(form, at) };
+        let kind = self.special(operator, form, &parts, at, place);
+        self.depth -= 1;
+        kind.map(|kind| Box::new(Node { at, kind }))
+    }
+
+    fn special(
         &mut self,
-        cell: &Cons,
+        operator: &Symbol,
+        form: &'static str,
+        parts: &[&Value],
         at: Position,
-        then: impl FnOnce(&mut Self, &Value) -> Result<T, Error>,
-    ) -> Option<Result<T, Error>> {
-        let Value::Symbol(name) = &cell.car else { return None };
-        let Some(Operator::Macro(lambda)) =
-            self.interpreter.operators.get(name).filter(|_| !self.functions.contains(name))
-        else {
-            return None;
-        };
-        let callee = Callee::Lambda(Rc::clone(lambda), Env::default());
-        Some(self.deeper(at, |analyzer| {
-            let arguments = elements(&cell.cdr).ok_or_else(|| ErrorKind::Malformed("call").at(at))?;
-            let mut trusted = HashSet::new();
-            reach(arguments.iter().copied(), &mut trusted);
-            if let Some(outer) = &analyzer.trusted {
-                trusted.retain(|cell| outer.contains(cell));
-            }
-            let arguments = arguments.into_iter().cloned().collect();
-            let expansion = analyzer.interpreter.invoke(callee, arguments, &Env::default(), at)?;
-            if reach([&expansion], &mut HashSet::new()) {
-                return Err(ErrorKind::FunctionInCode.at(at));
-            }
-            let outer = analyzer.trusted.replace(trusted);
-            let expanded = then(analyzer, &expansion);
-            analyzer.trusted = outer;
-            expanded
-        }))
-    }
-
-    fn list(&mut self, cell: &Cons, at: Position, place: Place) -> Result<Kind, Error> {
-        let operator = name(&cell.car, at)?;
-        let form = RESERVED.into_iter().find(|&reserved| reserved == operator.name()).unwrap_or("call");
-        let malformed = || ErrorKind::Malformed(form).at(at);
-        let misplaced = match form {
-            "fn" => place == Place::Inner,
-            "var" | "macro" => place != Place::TopLevel,
-            _ => false,
-        };
-        if misplaced {
-            return Err(ErrorKind::Misplaced(form).at(at));
-        }
-        let parts = elements(&cell.cdr).ok_or_else(malformed)?;
-        match (form, parts.as_slice()) {
-            ("quote", &[datum]) => Ok(Kind::Constant(datum.clone())),
-            ("backquote", &[template]) => {
-                self.template(template, at, 1, false).map(|template| Kind::Template(Box::new(template)))
-            }
-            ("lambda", &[parameters, ref body @ ..]) if !body.is_empty() => {
-                self.lambda(None, parameters, body, at, false).map(Kind::Lambda)
-            }
-            ("if", &[test, then, otherwise]) => self.branch([test, then, otherwise], at),
-            ("progn", body) if !body.is_empty() => self.body(body, at, Place::Inner).map(Kind::Progn),
-            ("set", parts) if let (pairs @ [_, ..], []) = parts.as_chunks() => self.set(pairs, at),
-            ("let", &[bindings, ref body @ ..]) if !body.is_empty() => self.bind(bindings, body, at, place),
-            ("flet", &[functions, ref body @ ..]) if !body.is_empty() => self.flet(functions, body, at),
-            ("block", &[block, ref body @ ..]) if !body.is_empty() => self.block(block, body, at),
-            ("return-from", &[block, value]) => self.return_from(block, value, at),
-            (definer @ ("fn" | "macro"), &[name, parameters, ref body @ ..]) if !body.is_empty() => {
-                let (name, expands) = (function_name(name, at, true)?, definer == "macro");
-                let lambda = self.lambda(Some(name.clone()), parameters, body, at, expands)?;
-                Ok(if expands { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
-            }
-            ("var", &[variable, value]) => {
-                Ok(Kind::Var(name(variable, at)?, Box::new(self.form(value, at, Place::Inner)?)))
-            }
-            ("call", arguments) => {
-                self.body(arguments, at, Place::Inner).map(|arguments| Kind::Call(operator, arguments))
-            }
-            _ => Err(malformed()),
+        place: Place,
+    ) -> Analysis<Kind> {
+        match form {
+            "quote" => quote(parts, at),
+            "backquote" => self.backquote(parts, at),
+            "lambda" => self.closure(parts, at),
+            "if" => self.branch(parts, at),
+            "progn" => self.progn(parts, at),
+            "set" => self.set(parts, at),
+            "let" => self.bind(parts, at, place),
+            "flet" => self.flet(parts, at),
+            "block" => self.block(parts, at),
+            "return-from" => self.return_from(parts, at),
+            "fn" | "macro" => self.define(parts, at, form),
+            "var" => self.var(parts, at),
+            _ => self.call(operator, parts, at),
         }
     }
 
-    fn body(&mut self, forms: &[&Value], at: Position, place: Place) -> Result<Box<[Node]>, Error> {
+    fn call(&mut self, operator: &Symbol, arguments: &[&Value], at: Position) -> Analysis<Kind> {
+        let arguments = self.body(arguments, at, Place::Inner)?;
+        Ok(Kind::Call(Box::new(self.callee(operator)), arguments))
+    }
+
+    fn callee(&self, name: &Symbol) -> Callee {
+        if let Some((_, group, member)) = self.functions.iter().rev().find(|(local, ..)| local == name) {
+            return Callee::Local(Rc::clone(group), *member);
+        }
+        match Builtin::named(name.name()) {
+            Some(builtin @ (Builtin::Call | Builtin::Apply)) => {
+                Callee::Dynamic(builtin, name.clone(), self.functions.as_slice().into())
+            }
+            Some(builtin) => Callee::Builtin(builtin, name.clone()),
+            None => Callee::Global(name.clone()),
+        }
+    }
+
+    fn body(&mut self, forms: &[&Value], at: Position, place: Place) -> Analysis<Box<[Node]>> {
         let mut body = Vec::with_capacity(forms.len());
         for form in forms {
-            body.push(self.form(form, at, place)?);
+            body.push(*self.form(form, at, place)?);
         }
         Ok(body.into())
     }
 
-    fn within(&mut self, block: Option<Symbol>, body: &[&Value], at: Position) -> Result<Box<[Node]>, Error> {
-        let outer = self.blocks.len();
-        self.blocks.extend(block);
-        let body = self.body(body, at, Place::Inner);
-        self.blocks.truncate(outer);
-        body
+    fn backquote(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[template] = parts else { return malformed("backquote", at) };
+        Ok(Kind::Template(Box::new(self.template(template, at, 1, false)?)))
     }
 
-    fn branch(&mut self, [test, then, otherwise]: [&Value; 3], at: Position) -> Result<Kind, Error> {
-        let test = self.form(test, at, Place::Inner)?;
-        let then = self.form(then, at, Place::Inner)?;
-        Ok(Kind::If(Box::new([test, then, self.form(otherwise, at, Place::Inner)?])))
+    fn closure(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[parameters, ref body @ ..] = parts else { return malformed("lambda", at) };
+        if body.is_empty() {
+            return malformed("lambda", at);
+        }
+        Ok(Kind::Lambda(self.lambda(None, None, parameters, body, at, false)?))
     }
 
-    fn set(&mut self, pairs: &[[&Value; 2]], at: Position) -> Result<Kind, Error> {
+    fn branch(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        if parts.len() != 3 {
+            return malformed("if", at);
+        }
+        Ok(Kind::If(self.body(parts, at, Place::Inner)?))
+    }
+
+    fn progn(&mut self, body: &[&Value], at: Position) -> Analysis<Kind> {
+        if body.is_empty() {
+            return malformed("progn", at);
+        }
+        Ok(Kind::Progn(self.body(body, at, Place::Inner)?))
+    }
+
+    fn set(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let (pairs @ [_, ..], []) = parts.as_chunks() else { return malformed("set", at) };
         let mut assignments = Vec::with_capacity(pairs.len());
-        for [variable, value] in pairs {
-            assignments.push((name(variable, at)?, self.form(value, at, Place::Inner)?));
+        for &[variable, value] in pairs {
+            let variable = self.variable(&name(variable, at)?);
+            assignments.push((variable, self.form(value, at, Place::Inner)?));
         }
         Ok(Kind::Set(assignments.into()))
     }
 
-    fn bind(&mut self, bindings: &Value, body: &[&Value], at: Position, place: Place) -> Result<Kind, Error> {
-        let malformed = |at| ErrorKind::Malformed("let").at(at);
+    fn bind(&mut self, parts: &[&Value], at: Position, place: Place) -> Analysis<Kind> {
+        let &[bindings, ref body @ ..] = parts else { return malformed("let", at) };
+        if body.is_empty() {
+            return malformed("let", at);
+        }
+        let outer = self.locals.len();
+        let bound = self.bindings(bindings, at)?;
+        let place = if place == Place::Inner { Place::Inner } else { Place::LetBody };
+        let body = self.body(body, at, place)?;
+        self.locals.truncate(outer);
+        Ok(Kind::Let(bound, body))
+    }
+
+    fn bindings(&mut self, bindings: &Value, at: Position) -> Analysis<Bindings> {
         let list = self.place(bindings, at);
-        let bindings = elements(bindings).ok_or_else(|| malformed(list))?;
+        let Some(bindings) = elements(bindings) else { return malformed("let", list) };
         let mut bound = Vec::with_capacity(bindings.len());
         for binding in bindings {
             let at = self.place(binding, list);
-            let Some(&[variable, value]) = elements(binding).as_deref() else {
-                return Err(malformed(at));
-            };
-            bound.push((name(variable, at)?, self.form(value, at, Place::Inner)?));
+            let (variable, value) = binding_parts(binding, at)?;
+            let value = self.form(value, at, Place::Inner)?;
+            bound.push((self.local(variable), value));
         }
-        let place = if place == Place::Inner { Place::Inner } else { Place::LetBody };
-        Ok(Kind::Let(bound.into(), self.body(body, at, place)?))
+        Ok(bound.into())
     }
 
-    fn flet(&mut self, functions: &Value, body: &[&Value], at: Position) -> Result<Kind, Error> {
-        let malformed = |at| ErrorKind::Malformed("flet").at(at);
-        let list = self.place(functions, at);
-        let functions = elements(functions).ok_or_else(|| malformed(list))?;
+    fn flet(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[functions, ref body @ ..] = parts else { return malformed("flet", at) };
+        if body.is_empty() {
+            return malformed("flet", at);
+        }
         let outer = self.functions.len();
+        let group = Rc::new(Group { owner: self.function, slot: Cell::new(0) });
+        let members = self.members(&group, functions, at)?;
+        let body = self.body(body, at, Place::Inner)?;
+        self.functions.truncate(outer);
+        Ok(Kind::Flet(group, members, body))
+    }
+
+    fn members(&mut self, group: &Rc<Group>, functions: &Value, at: Position) -> Analysis<Box<[Rc<Lambda>]>> {
+        let definitions = self.definitions(group, functions, at)?;
+        let mut members = Vec::with_capacity(definitions.len());
+        for (name, parts, at) in definitions {
+            members.push(self.lambda(Some(name), Some(Rc::clone(group)), parts[1], &parts[2..], at, false)?);
+        }
+        Ok(members.into())
+    }
+
+    fn definitions<'v>(
+        &mut self,
+        group: &Rc<Group>,
+        functions: &'v Value,
+        at: Position,
+    ) -> Analysis<Vec<Definition<'v>>> {
+        let list = self.place(functions, at);
+        let Some(functions) = elements(functions) else { return malformed("flet", list) };
         let mut names = HashSet::new();
         let mut definitions = Vec::with_capacity(functions.len());
-        for function in functions {
+        for (member, function) in functions.into_iter().enumerate() {
             let at = self.place(function, list);
-            let parts = elements(function).filter(|parts| parts.len() > 2).ok_or_else(|| malformed(at))?;
+            let Some(parts) = elements(function).filter(|parts| parts.len() > 2) else {
+                return malformed("flet", at);
+            };
             let name = function_name(parts[0], at, false)?;
             if !names.insert(name.clone()) {
-                return Err(ErrorKind::NamedTwice(culprit(name.name())).at(at));
+                return fail(ErrorKind::NamedTwice(culprit(name.name())), at);
             }
-            self.functions.push(name.clone());
+            self.functions.push((name.clone(), Rc::clone(group), member));
             definitions.push((name, parts, at));
         }
-        let lambdas: Result<Rc<[_]>, _> = definitions
-            .into_iter()
-            .map(|(name, parts, at)| self.lambda(Some(name), parts[1], &parts[2..], at, false))
-            .collect();
-        let kind = lambdas.and_then(|lambdas| Ok(Kind::Flet(lambdas, self.body(body, at, Place::Inner)?)));
-        self.functions.truncate(outer);
-        kind
+        Ok(definitions)
     }
 
-    fn block(&mut self, block: &Value, body: &[&Value], at: Position) -> Result<Kind, Error> {
-        let block = name(block, at)?;
-        Ok(Kind::Block(block.clone(), self.within(Some(block), body, at)?))
-    }
-
-    fn return_from(&mut self, block: &Value, value: &Value, at: Position) -> Result<Kind, Error> {
-        let block = name(block, at)?;
-        if !self.blocks.contains(&block) {
-            return Err(ErrorKind::NoBlock(culprit(block.name())).at(at));
+    fn block(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[block, ref body @ ..] = parts else { return malformed("block", at) };
+        if body.is_empty() {
+            return malformed("block", at);
         }
-        Ok(Kind::ReturnFrom(block, Box::new(self.form(value, at, Place::Inner)?)))
+        let block = self.open_block(name(block, at)?);
+        let body = self.body(body, at, Place::Inner)?;
+        self.blocks.pop();
+        Ok(Kind::Block(block, body))
     }
 
-    fn template(&mut self, template: &Value, at: Position, level: usize, element: bool) -> Result<Template, Error> {
+    fn open_block(&mut self, name: Symbol) -> Rc<Block> {
+        let (nonlocal, slot) = (Cell::new(false), Cell::new(0));
+        let block = Rc::new(Block { name, owner: self.function, nonlocal, slot });
+        self.blocks.push(Rc::clone(&block));
+        block
+    }
+
+    fn return_from(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[block, value] = parts else { return malformed("return-from", at) };
+        let name = name(block, at)?;
+        let Some(block) = self.blocks.iter().rev().find(|block| block.name == name).map(Rc::clone) else {
+            return fail(ErrorKind::NoBlock(culprit(name.name())), at);
+        };
+        if block.owner != self.function {
+            block.nonlocal.set(true);
+        }
+        Ok(Kind::ReturnFrom(block, self.form(value, at, Place::Inner)?))
+    }
+
+    fn define(&mut self, parts: &[&Value], at: Position, definer: &'static str) -> Analysis<Kind> {
+        let &[name, parameters, ref body @ ..] = parts else { return malformed(definer, at) };
+        if body.is_empty() {
+            return malformed(definer, at);
+        }
+        let expands = definer == "macro";
+        let name = function_name(name, at, true)?;
+        let lambda = self.lambda(Some(name.clone()), None, parameters, body, at, expands)?;
+        Ok(if expands { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
+    }
+
+    fn var(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[variable, value] = parts else { return malformed("var", at) };
+        let variable = name(variable, at)?;
+        Ok(Kind::Var(variable, self.form(value, at, Place::Inner)?))
+    }
+
+    fn template(&mut self, template: &Value, at: Position, level: usize, element: bool) -> Analysis<Template> {
         let at = self.place(template, at);
         let (cell, splice) = match template {
-            Value::Cons(cell) => {
-                return self.deeper(at, |analyzer| {
-                    let nested = short_form(cell).is_some_and(|(prefix, _)| prefix == "`");
-                    let mut parts = vec![analyzer.template(&cell.car, at, level, true)?];
-                    let mut rest = &cell.cdr;
-                    while let Value::Cons(next) = rest
-                        && short_form(next).is_none()
-                    {
-                        parts.push(analyzer.template(&next.car, at, level + usize::from(nested), !nested)?);
-                        rest = &next.cdr;
-                    }
-                    parts.push(analyzer.template(rest, at, level, false)?);
-                    Ok(Template::List(parts.into()))
-                });
-            }
+            Value::Cons(cell) => return self.template_list(cell, at, level),
             Value::Comma(cell) => (cell, false),
             Value::CommaAt(cell) => (cell, true),
             _ => return Ok(Template::Constant(template.clone())),
         };
-        match level {
-            1 if splice && !element => Err(ErrorKind::Malformed("backquote").at(at)),
-            1 => {
-                let node = self.form(&cell.car, at, Place::Inner)?;
-                Ok(if splice { Template::Splice(node) } else { Template::Unquote(node) })
-            }
-            _ => self
-                .deeper(at, |analyzer| analyzer.template(&cell.car, at, level - 1, element))
-                .map(|inner| Template::Marker(Box::new(inner), splice)),
+        if level > 1 {
+            self.descend(at)?;
+            let inner = Box::new(self.template(&cell.car, at, level - 1, element)?);
+            self.depth -= 1;
+            return Ok(Template::Marker(inner, splice));
         }
+        if splice && !element {
+            return malformed("backquote", at);
+        }
+        let node = self.form(&cell.car, at, Place::Inner)?;
+        Ok(if splice { Template::Splice(node) } else { Template::Unquote(node) })
+    }
+
+    fn template_list(&mut self, cell: &Cons, at: Position, level: usize) -> Analysis<Template> {
+        self.descend(at)?;
+        let nested = short_form(cell).is_some_and(|(prefix, _)| prefix == "`");
+        let mut parts = vec![self.template(&cell.car, at, level, true)?];
+        let mut rest = &cell.cdr;
+        while let Value::Cons(next) = rest
+            && short_form(next).is_none()
+        {
+            parts.push(self.template(&next.car, at, level + usize::from(nested), !nested)?);
+            rest = &next.cdr;
+        }
+        parts.push(self.template(rest, at, level, false)?);
+        self.depth -= 1;
+        Ok(Template::List(parts.into()))
     }
 
     fn lambda(
         &mut self,
         name: Option<Symbol>,
+        group: Option<Rc<Group>>,
         parameters: &Value,
         body: &[&Value],
         at: Position,
         destructures: bool,
-    ) -> Result<Rc<Lambda>, Error> {
+    ) -> Analysis<Rc<Lambda>> {
+        self.made += 1;
+        let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
+        let (locals, blocks) = (self.locals.len(), self.blocks.len());
         let parameters = self.parameters(parameters, at, &mut HashSet::new(), destructures)?;
-        let body = self.within(name.clone(), body, at)?;
-        Ok(Rc::new(Lambda { name, parameters, body }))
+        let block = name.clone().map(|name| self.open_block(name));
+        let body = self.body(body, at, Place::Inner)?;
+        self.function = outer;
+        self.locals.truncate(locals);
+        self.blocks.truncate(blocks);
+        Ok(Rc::new(Lambda { name, id, at, group, parameters, block, body }))
     }
 
     fn parameters(
@@ -350,12 +562,12 @@ impl<'a> Analyzer<'a> {
         at: Position,
         names: &mut HashSet<Symbol>,
         destructures: bool,
-    ) -> Result<Parameters, Error> {
+    ) -> Analysis<Parameters> {
         let list = self.place(parameters, at);
-        let malformed = || ErrorKind::Malformed("parameter list").at(list);
+        let Some(parameters) = elements(parameters) else { return malformed("parameter list", list) };
         let (mut required, mut rest, mut keys) = (Vec::new(), None, Vec::new());
         let mut section = Section::Required;
-        for parameter in elements(parameters).ok_or_else(malformed)? {
+        for parameter in parameters {
             let marker = match parameter {
                 Value::Symbol(marker) => marker.name(),
                 _ => "",
@@ -375,11 +587,11 @@ impl<'a> Analyzer<'a> {
                     keys.push(self.key(parameter, list, names)?);
                     Section::Keys
                 }
-                (_, Section::Rested) => return Err(malformed()),
+                (_, Section::Rested) => return malformed("parameter list", list),
             };
         }
         if section == Section::Rest {
-            return Err(malformed());
+            return malformed("parameter list", list);
         }
         let keys = (section == Section::Keys).then(|| keys.into_boxed_slice());
         Ok(Parameters { required: required.into(), rest, keys })
@@ -391,27 +603,52 @@ impl<'a> Analyzer<'a> {
         at: Position,
         names: &mut HashSet<Symbol>,
         destructures: bool,
-    ) -> Result<Target, Error> {
-        match parameter {
-            Value::Cons(_) if destructures => self
-                .deeper(at, |analyzer| analyzer.parameters(parameter, at, names, true))
-                .map(|parameters| Target::List(Box::new(parameters))),
-            _ => parameter_name(parameter, at, names).map(Target::Name),
+    ) -> Analysis<Target> {
+        if destructures && matches!(parameter, Value::Cons(_)) {
+            self.descend(at)?;
+            let parameters = Box::new(self.parameters(parameter, at, names, true)?);
+            self.depth -= 1;
+            return Ok(Target::List(parameters));
         }
+        let name = parameter_name(parameter, at, names)?;
+        Ok(Target::Name(self.local(name)))
     }
 
-    fn key(&mut self, key: &Value, at: Position, names: &mut HashSet<Symbol>) -> Result<Key, Error> {
+    fn key(&mut self, key: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Key> {
         let Value::Cons(_) = key else {
-            return Ok((parameter_name(key, at, names)?, None));
+            let keyword = parameter_name(key, at, names)?;
+            return Ok(Key { local: self.local(keyword.clone()), keyword, default: None });
         };
         let at = self.place(key, at);
-        match elements(key).as_deref() {
-            Some([name, default]) => {
-                Ok((parameter_name(name, at, names)?, Some(self.form(default, at, Place::Inner)?)))
-            }
-            _ => Err(ErrorKind::Malformed("parameter list").at(at)),
-        }
+        let Some(&[name, default]) = elements(key).as_deref() else { return malformed("parameter list", at) };
+        let keyword = parameter_name(name, at, names)?;
+        let default = self.form(default, at, Place::Inner)?;
+        Ok(Key { local: self.local(keyword.clone()), keyword, default: Some(default) })
     }
+}
+
+fn fail<T>(kind: ErrorKind, at: Position) -> Analysis<T> {
+    Err(Box::new(kind.at(at)))
+}
+
+fn malformed<T>(form: &'static str, at: Position) -> Analysis<T> {
+    fail(ErrorKind::Malformed(form), at)
+}
+
+fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'static str)> {
+    let Value::Symbol(operator) = &cell.car else { return fail(ErrorKind::NotAName(culprit(&cell.car)), at) };
+    let form = RESERVED.into_iter().find(|&reserved| reserved == operator.name()).unwrap_or("call");
+    let misplaced = match form {
+        "fn" => place == Place::Inner,
+        "var" | "macro" => place != Place::TopLevel,
+        _ => false,
+    };
+    if misplaced { fail(ErrorKind::Misplaced(form), at) } else { Ok((operator, form)) }
+}
+
+fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
+    let &[datum] = parts else { return malformed("quote", at) };
+    Ok(Kind::Constant(datum.clone()))
 }
 
 pub(crate) fn elements(list: &Value) -> Option<Vec<&Value>> {
@@ -440,28 +677,33 @@ fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*
     false
 }
 
-fn name(value: &Value, at: Position) -> Result<Symbol, Error> {
+fn name(value: &Value, at: Position) -> Analysis<Symbol> {
     match value {
         Value::Symbol(name) => Ok(name.clone()),
-        _ => Err(ErrorKind::NotAName(culprit(value)).at(at)),
+        _ => fail(ErrorKind::NotAName(culprit(value)), at),
     }
 }
 
-fn function_name(value: &Value, at: Position, global: bool) -> Result<Symbol, Error> {
+fn binding_parts(binding: &Value, at: Position) -> Analysis<(Symbol, &Value)> {
+    let Some(&[variable, value]) = elements(binding).as_deref() else { return malformed("let", at) };
+    Ok((name(variable, at)?, value))
+}
+
+fn function_name(value: &Value, at: Position, global: bool) -> Analysis<Symbol> {
     let name = name(value, at)?;
     if RESERVED.contains(&name.name()) || (global && Builtin::named(name.name()).is_some()) {
-        return Err(ErrorKind::Reserved(culprit(name.name())).at(at));
+        return fail(ErrorKind::Reserved(culprit(name.name())), at);
     }
     Ok(name)
 }
 
-fn parameter_name(value: &Value, at: Position, names: &mut HashSet<Symbol>) -> Result<Symbol, Error> {
+fn parameter_name(value: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Symbol> {
     let name = name(value, at)?;
     if name.name().starts_with('&') {
-        return Err(ErrorKind::NotAName(culprit(name.name())).at(at));
+        return fail(ErrorKind::NotAName(culprit(name.name())), at);
     }
     if !names.insert(name.clone()) {
-        return Err(ErrorKind::NamedTwice(culprit(name.name())).at(at));
+        return fail(ErrorKind::NamedTwice(culprit(name.name())), at);
     }
     Ok(name)
 }

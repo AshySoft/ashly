@@ -1,14 +1,16 @@
 mod analyzer;
 mod builtins;
+mod code;
 mod collector;
-mod env;
+mod compiler;
 mod error;
-mod eval;
+mod globals;
 mod printer;
 mod reader;
 #[cfg(test)]
 mod tests;
 mod value;
+mod vm;
 
 pub use error::{Error, ErrorKind, Position};
 pub use printer::Culprit;
@@ -18,26 +20,34 @@ use std::collections::HashMap;
 use std::iter;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
-use analyzer::{Analyzer, Lambda};
-use env::Frame;
+use analyzer::{Analyzer, Node};
+use code::{Cell, Code, Names};
+use compiler::Compiler;
+use globals::Globals;
 use reader::Reader;
 use value::Symbols;
+use vm::Machine;
 
-const ANONYMOUS: usize = 0;
+const ANONYMOUS: u32 = 0;
+
+type Disassembly = Box<dyn FnMut(&str)>;
 
 pub(crate) enum Operator {
     Function(Rc<Function>),
-    Macro(Rc<Lambda>),
+    Macro(Rc<Function>),
 }
 
 pub struct Interpreter {
     symbols: Symbols,
-    variables: HashMap<Symbol, Value>,
-    operators: HashMap<Symbol, Operator>,
-    candidates: HashMap<*const Frame, Weak<Frame>>,
+    globals: Globals<Value>,
+    operators: Globals<Operator>,
+    candidates: HashMap<*const Cell, Weak<Cell>>,
     sources: Vec<Arc<str>>,
-    depth: usize,
+    machine: Machine,
+    stop: Arc<AtomicBool>,
+    disassembly: Option<Disassembly>,
     depth_limit: usize,
 }
 
@@ -45,13 +55,23 @@ impl Interpreter {
     pub fn new(depth_limit: usize) -> Self {
         Self {
             symbols: Symbols::default(),
-            variables: HashMap::new(),
-            operators: HashMap::new(),
+            globals: Globals::new(),
+            operators: Globals::new(),
             candidates: HashMap::new(),
             sources: Vec::new(),
-            depth: 0,
+            machine: Machine::default(),
+            stop: Arc::default(),
+            disassembly: None,
             depth_limit,
         }
+    }
+
+    pub fn stop_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.stop)
+    }
+
+    pub fn disassemble(&mut self, into: impl FnMut(&str) + 'static) {
+        self.disassembly = Some(Box::new(into));
     }
 
     pub fn read(&mut self, text: &str) -> Result<Vec<Value>, Error> {
@@ -70,36 +90,40 @@ impl Interpreter {
             self.sources.push(name.into());
             self.sources.len() - 1
         });
-        self.load_source(index + 1, text)
+        self.load_source(u32::try_from(index + 1).expect("an interpreter loads fewer than 2^32 sources"), text)
     }
 
-    fn load_source(&mut self, source: usize, text: &str) -> Result<Value, Error> {
+    fn load_source(&mut self, source: u32, text: &str) -> Result<Value, Error> {
         let loaded = self.load_forms(source, text).map_err(|error| error.named(&self.sources));
         self.collect_cycles();
         loaded
     }
 
-    fn load_forms(&mut self, source: usize, text: &str) -> Result<Value, Error> {
+    fn load_forms(&mut self, source: u32, text: &str) -> Result<Value, Error> {
         let mut reader = Reader::new(text, source);
         let mut last = None;
         while let Some((at, form)) = reader.form(&mut self.symbols)? {
-            last = Some(Analyzer::new(self).top_level(&form, at)?);
+            last = Some(Analyzer::new(self).top_level(&form, at).map_err(|error| *error)?);
         }
         last.ok_or_else(|| ErrorKind::NoForms.at(Position::start(source)))
     }
 
-    fn descend(&mut self, at: Position) -> Result<(), Error> {
-        if self.depth == self.depth_limit {
-            return Err(ErrorKind::RecursionTooDeep(self.depth_limit).at(at));
+    pub(crate) fn compile(&mut self, node: &Node) -> Rc<Code> {
+        let code = Compiler::top_level(self, node);
+        if let Some(disassembly) = &mut self.disassembly {
+            let names =
+                Names { globals: &self.globals.names, operators: &self.operators.names, sources: &self.sources };
+            let mut listing = String::new();
+            code.disassemble("top level", &names, &mut listing);
+            disassembly(&listing);
         }
-        self.depth += 1;
-        Ok(())
+        code
     }
 }
 
 impl Drop for Interpreter {
     fn drop(&mut self) {
-        self.variables.clear();
+        self.globals.clear();
         self.operators.clear();
         self.collect_cycles();
     }

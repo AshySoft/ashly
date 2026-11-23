@@ -1,9 +1,5 @@
 use super::{DEPTH_LIMIT, LONG, interpreter, load, shown};
-use crate::Value;
-
-fn nested(open: &str, close: &str, depth: usize) -> String {
-    format!("{}1{}", open.repeat(depth), close.repeat(depth))
-}
+use crate::{Value, reader};
 
 #[test]
 fn a_script_with_no_forms_is_refused() {
@@ -50,21 +46,27 @@ fn an_error_in_a_bare_name_at_top_level_names_the_name() {
 
 #[test]
 fn recursion_past_the_depth_limit_is_an_error() {
-    assert_eq!(load("(fn f () (f)) (f)"), format!("1:10: recursion deeper than {DEPTH_LIMIT}"));
-}
-
-#[test]
-fn nesting_past_the_depth_limit_is_refused_at_load() {
-    let open = "(flet ((f () ";
-    let text = nested(open, ")) 1)", DEPTH_LIMIT + 1);
-    assert_eq!(load(&text), format!("1:{}: recursion deeper than {DEPTH_LIMIT}", open.len() * DEPTH_LIMIT + 1));
+    assert_eq!(load("(fn f () (list (f))) (f)"), format!("1:16: recursion deeper than {DEPTH_LIMIT}"));
 }
 
 #[test]
 fn a_load_after_a_depth_error_has_the_whole_depth_limit() {
     let mut interpreter = interpreter();
-    assert!(interpreter.load("(fn f () (f)) (f)").is_err());
-    assert_eq!(shown(interpreter.load(&nested("(if true ", " 1)", DEPTH_LIMIT - 1))), "1");
+    assert!(interpreter.load("(fn down (n) (if (= n 1) 0 (+ 1 (down (- n 1))))) (down -1)").is_err());
+    let deepest = format!("(down {DEPTH_LIMIT})");
+    assert_eq!(shown(interpreter.load(&deepest)), (DEPTH_LIMIT - 1).to_string());
+}
+
+#[test]
+fn forms_nest_as_deep_as_the_reader_reads() {
+    let levels = reader::DEPTH_LIMIT;
+    assert_eq!(load(&format!("{}1{}", "(if true ".repeat(levels), " 2)".repeat(levels))), "1");
+}
+
+#[test]
+fn forms_a_macro_builds_nested_past_the_readers_limit_are_refused() {
+    let text = "(macro wrap (n) (if (= n 0) 1 `(list (wrap ,(- n 1)))))\n(wrap 600)";
+    assert_eq!(load(text), "2:1: lists nested more than 1000 deep");
 }
 
 #[test]
@@ -98,8 +100,23 @@ fn an_error_lists_each_crossing_into_another_source_and_none_within_one() {
 
 #[test]
 fn past_ten_crossings_an_error_counts_the_rest() {
-    let a = "(fn down-a (n) (if (= n 0) (car ()) (down-b (- n 1))))";
-    let printed = loaded(&[("a.ash", a), ("b.ash", "(fn down-b (n) (down-a n))"), ("c.ash", "(down-a 14)")]);
+    let a = "(fn down-a (n) (if (= n 0) (car ()) (list (down-b (- n 1)))))";
+    let printed = loaded(&[("a.ash", a), ("b.ash", "(fn down-b (n) (list (down-a n)))"), ("c.ash", "(down-a 14)")]);
     assert_eq!(printed.lines().count(), 12);
     assert_eq!(printed.lines().last(), Some("  ... and 19 more"));
+}
+
+#[test]
+fn a_tail_call_into_another_source_lists_the_call_its_caller_began_with_too() {
+    let library = "(fn first (x) (car x))";
+    let sources = [("lib.ash", library), ("use.ash", "(fn use (x)\n  (first x))"), ("main.ash", "(list (use ()))")];
+    let expected = "lib.ash:1:15: car of ()\n  called from use.ash:2:3\n  called from main.ash:1:7";
+    assert_eq!(loaded(&sources), expected);
+}
+
+#[test]
+fn a_wrong_number_of_arguments_names_the_call() {
+    assert_eq!(load("(fn f (a) a)\n(list\n  (f))"), "3:3: wrong number of arguments: f");
+    assert_eq!(load("(fn f (a) a) (fn g ()\n  (f))\n(g)"), "2:3: wrong number of arguments: f");
+    assert_eq!(load("(fn f (&key a) a) (fn g ()\n  (f :b 1))\n(g)"), "2:3: unknown keyword: :b");
 }

@@ -1,0 +1,210 @@
+use std::cell::RefCell;
+use std::fmt::Write;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use crate::builtins::Builtin;
+use crate::error::{Position, located};
+use crate::value::{Function, Symbol, Value};
+
+pub(crate) type Cell = RefCell<Value>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Access {
+    Cell(usize),
+    Own,
+    Captured(usize),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Op {
+    Constant(usize),
+    Get(usize),
+    GetCell(usize),
+    GetCaptured(usize),
+    GetGlobal(usize),
+    Set(usize),
+    SetCell(usize),
+    SetCaptured(usize),
+    SetGlobal(usize),
+    MakeCell { slot: usize, cell: usize },
+    Pop,
+    Jump(usize),
+    JumpIfFalse(usize),
+    Unwind { values: usize, builders: usize },
+    Closure(usize),
+    Group { group: usize, cell: usize },
+    DefineVar(usize),
+    DefineFn { global: usize, function: usize },
+    DefineMacro { global: usize, function: usize },
+    Catch { block: usize, target: usize },
+    Uncatch,
+    Throw(Access),
+    ListStart,
+    ListPush,
+    ListSplice,
+    ListEnd,
+    Markers(bool),
+    Builtin { builtin: usize, count: usize },
+    Global { global: usize, count: usize, tail: bool },
+    Local { callee: usize, count: usize, tail: bool },
+    Dynamic { site: usize, count: usize, tail: bool },
+    Return,
+    Arity { required: usize, more: bool },
+    Arg(usize),
+    Rest(usize),
+    Keys { from: usize, keys: usize },
+    Key { keyword: usize, target: usize },
+    EnterList,
+    LeaveList,
+    EndArgs,
+}
+
+#[derive(Default)]
+pub(crate) struct Code {
+    pub(crate) name: Option<Symbol>,
+    pub(crate) ops: Vec<Op>,
+    pub(crate) positions: Vec<Position>,
+    pub(crate) constants: Vec<Value>,
+    pub(crate) symbols: Vec<Symbol>,
+    pub(crate) functions: Vec<Nested>,
+    pub(crate) groups: Vec<GroupCode>,
+    pub(crate) blocks: Vec<(Symbol, usize)>,
+    pub(crate) builtins: Vec<(Builtin, Symbol)>,
+    pub(crate) callees: Vec<(Access, usize)>,
+    pub(crate) sites: Vec<Site>,
+    pub(crate) keys: Vec<Box<[Symbol]>>,
+    pub(crate) cells: usize,
+    pub(crate) required: usize,
+    pub(crate) more: bool,
+    pub(crate) direct: bool,
+}
+
+pub(crate) struct Nested {
+    pub(crate) code: Rc<Code>,
+    pub(crate) captures: Box<[Access]>,
+}
+
+pub(crate) struct GroupCode {
+    pub(crate) members: Rc<[Rc<Code>]>,
+    pub(crate) captures: Box<[Access]>,
+}
+
+pub(crate) struct Site {
+    pub(crate) builtin: Builtin,
+    pub(crate) name: Symbol,
+    pub(crate) locals: Box<[(Symbol, Access, usize)]>,
+}
+
+#[derive(Default)]
+pub(crate) struct Env {
+    pub(crate) members: Option<Rc<[Rc<Code>]>>,
+    pub(crate) upvalues: Vec<Upvalue>,
+}
+
+#[derive(Clone)]
+pub(crate) enum Upvalue {
+    Cell(Rc<Cell>),
+    Group(Rc<Env>),
+    Tag(Rc<Symbol>),
+}
+
+pub(crate) struct Names<'a> {
+    pub(crate) globals: &'a [Symbol],
+    pub(crate) operators: &'a [Symbol],
+    pub(crate) sources: &'a [Arc<str>],
+}
+
+impl Code {
+    pub(crate) fn calling(function: &Rc<Function>, arguments: &[&Value], call: Symbol, at: Position) -> Self {
+        let mut code = Self::default();
+        code.constants.push(Value::Function(Rc::clone(function)));
+        code.constants.extend(arguments.iter().copied().cloned());
+        code.sites.push(Site { builtin: Builtin::Call, name: call, locals: Box::default() });
+        let count = code.constants.len();
+        code.ops.extend((0..count).map(Op::Constant));
+        code.ops.extend([Op::Dynamic { site: 0, count, tail: false }, Op::Return]);
+        code.positions = vec![at; code.ops.len()];
+        code
+    }
+
+    pub(crate) fn disassemble(&self, kind: &str, names: &Names<'_>, out: &mut String) {
+        out.push_str(kind);
+        if let Some(name) = &self.name {
+            let _ = write!(out, " {}", name.name());
+        }
+        if let Some(&at) = self.positions.last() {
+            let _ = writeln!(out, " {}", located(at, names.sources));
+        }
+        for (index, (&op, at)) in self.ops.iter().zip(&self.positions).enumerate() {
+            let _ = writeln!(out, "{index:>6}  {:<8}  {}", at.to_string(), self.describe(op, names));
+        }
+        for nested in &self.functions {
+            out.push('\n');
+            let kind = if nested.code.name.is_some() { "fn" } else { "lambda" };
+            nested.code.disassemble(kind, names, out);
+        }
+        for member in self.groups.iter().flat_map(|group| group.members.iter()) {
+            out.push('\n');
+            member.disassemble("flet", names, out);
+        }
+    }
+
+    fn describe(&self, op: Op, names: &Names<'_>) -> String {
+        let tail = |tail: bool| if tail { " tail" } else { "" };
+        let access = |access: Access| match access {
+            Access::Cell(cell) => format!("cell {cell}"),
+            Access::Own => "own".to_owned(),
+            Access::Captured(index) => format!("captured {index}"),
+        };
+        match op {
+            Op::Constant(index) => format!("constant {}", self.constants[index]),
+            Op::Get(slot) => format!("get {slot}"),
+            Op::GetCell(slot) => format!("get-cell {slot}"),
+            Op::GetCaptured(index) => format!("get-captured {index}"),
+            Op::GetGlobal(global) => format!("get-global {}", names.globals[global].name()),
+            Op::Set(slot) => format!("set {slot}"),
+            Op::SetCell(slot) => format!("set-cell {slot}"),
+            Op::SetCaptured(index) => format!("set-captured {index}"),
+            Op::SetGlobal(global) => format!("set-global {}", names.globals[global].name()),
+            Op::MakeCell { slot, cell } => format!("make-cell {slot} in {cell}"),
+            Op::Pop => "pop".to_owned(),
+            Op::Jump(target) => format!("jump {target}"),
+            Op::JumpIfFalse(target) => format!("jump-if-false {target}"),
+            Op::Unwind { values, builders } => format!("unwind {values} {builders}"),
+            Op::Closure(function) => format!("closure {function}"),
+            Op::Group { group, cell } => format!("group {group} in {cell}"),
+            Op::DefineVar(global) => format!("define-var {}", names.globals[global].name()),
+            Op::DefineFn { global, .. } => format!("define-fn {}", names.operators[global].name()),
+            Op::DefineMacro { global, .. } => format!("define-macro {}", names.operators[global].name()),
+            Op::Catch { block, target } => format!("catch {} else {target}", self.blocks[block].0.name()),
+            Op::Uncatch => "uncatch".to_owned(),
+            Op::Throw(tag) => format!("throw {}", access(tag)),
+            Op::ListStart => "list-start".to_owned(),
+            Op::ListPush => "list-push".to_owned(),
+            Op::ListSplice => "list-splice".to_owned(),
+            Op::ListEnd => "list-end".to_owned(),
+            Op::Markers(splice) => format!("markers{}", if splice { " splice" } else { "" }),
+            Op::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].1.name()),
+            Op::Global { global, count, tail: is_tail } => {
+                format!("call {} {count}{}", names.operators[global].name(), tail(is_tail))
+            }
+            Op::Local { callee, count, tail: is_tail } => {
+                let (group, member) = self.callees[callee];
+                format!("call-local {} {member} {count}{}", access(group), tail(is_tail))
+            }
+            Op::Dynamic { site, count, tail: is_tail } => {
+                format!("{} {count}{}", self.sites[site].name.name(), tail(is_tail))
+            }
+            Op::Return => "return".to_owned(),
+            Op::Arity { required, more } => format!("arity {required}{}", if more { "+" } else { "" }),
+            Op::Arg(index) => format!("arg {index}"),
+            Op::Rest(from) => format!("rest {from}"),
+            Op::Keys { from, .. } => format!("keys {from}"),
+            Op::Key { keyword, target } => format!("key :{} to {target}", self.symbols[keyword].name()),
+            Op::EnterList => "enter-list".to_owned(),
+            Op::LeaveList => "leave-list".to_owned(),
+            Op::EndArgs => "end-args".to_owned(),
+        }
+    }
+}

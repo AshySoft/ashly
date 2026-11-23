@@ -1,4 +1,6 @@
-use super::{DEPTH_LIMIT, LONG, load};
+use super::{LONG, load};
+
+const NEST: &str = "(fn nest (n x) (if (= n 0) x (nest (- n 1) (list x))))";
 
 #[test]
 fn a_macro_call_runs_the_form_its_macro_returns() {
@@ -61,9 +63,9 @@ fn a_parameter_is_named_once_across_nested_parameter_lists() {
 }
 
 #[test]
-fn a_parameter_list_nested_past_the_depth_limit_is_refused_at_load() {
-    let text = format!("(macro m {}a{} 1)", "(".repeat(DEPTH_LIMIT + 1), ")".repeat(DEPTH_LIMIT + 1));
-    assert_eq!(load(&text), format!("1:{}: recursion deeper than {DEPTH_LIMIT}", DEPTH_LIMIT + 9));
+fn a_parameter_list_a_macro_nests_past_the_readers_limit_is_refused() {
+    let text = format!("{NEST}(macro define () (list 'macro 'm (nest 1001 'a) 1))\n(define)");
+    assert_eq!(load(&text), "2:1: lists nested more than 1000 deep");
 }
 
 #[test]
@@ -100,9 +102,9 @@ fn a_comma_at_splices_only_a_list() {
 }
 
 #[test]
-fn a_template_nested_past_the_depth_limit_is_refused_at_load() {
-    let text = format!("`{}1{}", "(".repeat(DEPTH_LIMIT), ")".repeat(DEPTH_LIMIT));
-    assert_eq!(load(&text), format!("1:{}: recursion deeper than {DEPTH_LIMIT}", DEPTH_LIMIT + 1));
+fn a_template_a_macro_nests_past_the_readers_limit_is_refused() {
+    let text = format!("{NEST}(macro build () (list 'backquote (nest 1001 'a)))\n(build)");
+    assert_eq!(load(&text), "2:1: lists nested more than 1000 deep");
 }
 
 #[test]
@@ -143,6 +145,6 @@ fn a_function_object_in_a_form_a_macro_built_is_refused() {
 }
 
 #[test]
-fn a_macro_expanding_to_its_own_call_stops_at_the_depth_limit() {
-    assert_eq!(load("(macro m () '(m)) (m)"), format!("1:13: recursion deeper than {DEPTH_LIMIT}"));
+fn a_macro_expanding_to_its_own_call_stops_at_the_readers_limit() {
+    assert_eq!(load("(macro m () '(m)) (m)"), "1:19: lists nested more than 1000 deep");
 }

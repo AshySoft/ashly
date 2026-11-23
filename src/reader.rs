@@ -27,7 +27,7 @@ enum Kind {
 }
 
 impl<'a> Reader<'a> {
-    pub(crate) fn new(text: &'a str, source: usize) -> Self {
+    pub(crate) fn new(text: &'a str, source: u32) -> Self {
         Self { text, offset: 0, position: Position::start(source), open: Vec::new() }
     }
 

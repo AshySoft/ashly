@@ -1,5 +1,6 @@
 mod builtins;
 mod calls;
+mod disassembly;
 mod forms;
 mod load;
 mod macros;
@@ -7,6 +8,8 @@ mod memory;
 mod numbers;
 mod printer;
 mod reader;
+mod stop;
+mod tail;
 
 use crate::{Error, Interpreter, Value};
 

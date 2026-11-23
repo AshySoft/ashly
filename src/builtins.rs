@@ -1,13 +1,9 @@
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use crate::Interpreter;
-use crate::analyzer::elements;
-use crate::env::Env;
-use crate::error::{Error, ErrorKind, Position};
-use crate::eval::{Callee, Unwind};
+use crate::error::ErrorKind;
 use crate::printer::{Culprit, culprit};
-use crate::value::{Cons, Symbol, Value};
+use crate::value::{Cons, Symbol, Symbols, Value};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -112,63 +108,35 @@ impl Number {
     }
 }
 
-impl Interpreter {
-    pub(crate) fn builtin(
-        &mut self,
-        builtin: Builtin,
-        name: &Symbol,
-        mut arguments: Vec<Value>,
-        env: &Env,
-        at: Position,
-    ) -> Result<Value, Unwind> {
-        let (callee, arguments) = match (builtin, arguments.as_slice()) {
-            (Builtin::Call, [function, ..]) => (self.callee(function, env, at)?, arguments.split_off(1)),
-            (Builtin::Apply, [function, spread @ .., list]) => {
-                let callee = self.callee(function, env, at)?;
-                let list = elements(list).ok_or_else(|| ErrorKind::NotAList(culprit(list)).at(at))?;
-                (callee, spread.iter().chain(list).cloned().collect())
-            }
-            (Builtin::Gensym, []) => return Ok(Value::Symbol(self.symbols.gensym())),
-            (builtin, arguments) => return Ok(compute(builtin, name, arguments, at)?),
-        };
-        self.deeper(at, |interpreter| interpreter.invoke(callee, arguments, env, at))
-    }
-
-    fn callee(&self, function: &Value, env: &Env, at: Position) -> Result<Callee, Error> {
-        match function {
-            Value::Function(function) => Ok(Callee::Lambda(Rc::clone(&function.lambda), function.env.clone())),
-            Value::Symbol(name) => self.function(name, env, at),
-            _ => Err(ErrorKind::NotAFunction(culprit(function)).at(at)),
-        }
-    }
-}
-
-fn compute(builtin: Builtin, name: &Symbol, arguments: &[Value], at: Position) -> Result<Value, Error> {
+pub(crate) fn compute(
+    builtin: Builtin,
+    name: &Symbol,
+    arguments: &[Value],
+    symbols: &mut Symbols,
+) -> Result<Value, ErrorKind> {
     match (builtin, arguments) {
-        (Builtin::Error, [Value::String(message)]) => Err(ErrorKind::Signaled(message.to_string()).at(at)),
-        (Builtin::Error, [message]) => Err(ErrorKind::NotAString(culprit(message)).at(at)),
+        (Builtin::Error, [Value::String(message)]) => Err(ErrorKind::Signaled(message.to_string())),
+        (Builtin::Error, [message]) => Err(ErrorKind::NotAString(culprit(message))),
         (Builtin::Cons, [car, cdr]) => Ok(Value::cons(car.clone(), cdr.clone(), None)),
-        (Builtin::Car, [list]) => Ok(cell(list, name, at)?.car.clone()),
-        (Builtin::Cdr, [list]) => Ok(cell(list, name, at)?.cdr.clone()),
+        (Builtin::Car, [list]) => Ok(cell(list, name)?.car.clone()),
+        (Builtin::Cdr, [list]) => Ok(cell(list, name)?.cdr.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Equal, [left, right]) => Ok(truth(equal(left, right))),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
+        (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Arithmetic(operator @ (Operator::Add | Operator::Multiply)), _)
-        | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments, at),
-        (Builtin::Compare(test), [_, ..]) => {
-            let numbers = numbers(arguments, at)?;
-            Ok(truth(numbers.array_windows().all(|&[left, right]| test(order(left, right)))))
-        }
+        | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments),
+        (Builtin::Compare(test), [_, ..]) => compare(test, arguments),
         (Builtin::Is(test), [value]) => Ok(truth(test(value))),
-        _ => Err(ErrorKind::ArgumentCount(culprit(name.name())).at(at)),
+        _ => Err(ErrorKind::ArgumentCount(culprit(name.name()))),
     }
 }
 
-fn cell<'a>(value: &'a Value, name: &Symbol, at: Position) -> Result<&'a Cons, Error> {
+fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, ErrorKind> {
     match value {
         Value::Cons(cell) => Ok(cell),
-        Value::Empty => Err(ErrorKind::EmptyList(culprit(name.name())).at(at)),
-        _ => Err(ErrorKind::NotAList(culprit(value)).at(at)),
+        Value::Empty => Err(ErrorKind::EmptyList(culprit(name.name()))),
+        _ => Err(ErrorKind::NotAList(culprit(value))),
     }
 }
 
@@ -205,44 +173,56 @@ fn equal(left: &Value, right: &Value) -> bool {
     true
 }
 
-fn numbers<'a>(arguments: impl IntoIterator<Item = &'a Value>, at: Position) -> Result<Vec<Number>, Error> {
-    arguments
-        .into_iter()
-        .map(|argument| match *argument {
-            Value::Integer(integer) => Ok(Number::Integer(integer)),
-            Value::Float(float) => Ok(Number::Float(float)),
-            _ => Err(ErrorKind::NotANumber(culprit(argument)).at(at)),
-        })
-        .collect()
+fn number(value: &Value) -> Option<Number> {
+    match *value {
+        Value::Integer(integer) => Some(Number::Integer(integer)),
+        Value::Float(float) => Some(Number::Float(float)),
+        _ => None,
+    }
 }
 
-fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value], at: Position) -> Result<Value, Error> {
+fn integer(value: &Value) -> Option<i64> {
+    match *value {
+        Value::Integer(integer) => Some(integer),
+        _ => None,
+    }
+}
+
+fn check_numbers(arguments: &[Value]) -> Result<(), ErrorKind> {
+    match arguments.iter().find(|argument| number(argument).is_none()) {
+        Some(argument) => Err(ErrorKind::NotANumber(culprit(argument))),
+        None => Ok(()),
+    }
+}
+
+fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, ErrorKind> {
+    check_numbers(arguments)?;
     let identity = (arguments.len() < 2).then_some(Value::Integer(operator.identity()));
-    let numbers = numbers(identity.iter().chain(arguments), at)?;
-    let integers: Option<Vec<i64>> = numbers
-        .iter()
-        .map(|number| match *number {
-            Number::Integer(integer) => Some(integer),
-            Number::Float(_) => None,
-        })
-        .collect();
+    let operands = identity.iter().chain(arguments);
     let failed = |by_zero: bool, kind: fn(Culprit) -> ErrorKind| {
-        (if by_zero { ErrorKind::DivisionByZero } else { kind(culprit(name.name())) }).at(at)
+        if by_zero { ErrorKind::DivisionByZero } else { kind(culprit(name.name())) }
     };
-    if let Some(integers) = integers {
-        let (&first, rest) = integers.split_first().expect(OPERAND);
-        let fold = rest.iter().try_fold(first, |left, &right| {
+    if arguments.iter().all(|argument| integer(argument).is_some()) {
+        let mut integers = operands.filter_map(integer);
+        let first = integers.next().expect(OPERAND);
+        let fold = integers.try_fold(first, |left, right| {
             operator.integers(left, right).ok_or_else(|| failed(right == 0, ErrorKind::IntegerOutOfRange))
         });
         return fold.map(Value::Integer);
     }
-    let mut floats = numbers.into_iter().map(Number::float);
+    let mut floats = operands.filter_map(number).map(Number::float);
     let first = floats.next().expect(OPERAND);
     let fold = floats.try_fold(first, |left, right| match operator.floats(left, right) {
         result if result.is_finite() => Ok(if result == 0.0 { 0.0 } else { result }),
         _ => Err(failed(right == 0.0, ErrorKind::FloatOutOfRange)),
     });
     fold.map(Value::Float)
+}
+
+fn compare(test: fn(Ordering) -> bool, arguments: &[Value]) -> Result<Value, ErrorKind> {
+    check_numbers(arguments)?;
+    let mut pairs = arguments.array_windows().filter_map(|[left, right]| number(left).zip(number(right)));
+    Ok(truth(pairs.all(|(left, right)| test(order(left, right)))))
 }
 
 fn order(left: Number, right: Number) -> Ordering {

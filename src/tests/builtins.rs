@@ -44,9 +44,9 @@ fn apply_needs_a_list_last() {
 }
 
 #[test]
-fn a_chain_of_builtin_calls_counts_against_the_depth_limit() {
-    let text = format!("(apply 'call '({}list))", "call ".repeat(DEPTH_LIMIT));
-    assert_eq!(load(&text), format!("1:1: recursion deeper than {DEPTH_LIMIT}"));
+fn a_chain_of_call_and_apply_costs_no_depth() {
+    let text = format!("(apply 'call '({}list 1))", "call ".repeat(DEPTH_LIMIT + 1));
+    assert_eq!(load(&text), "(1)");
 }
 
 #[test]

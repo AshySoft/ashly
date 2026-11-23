@@ -8,9 +8,9 @@ const SHOWN_CROSSINGS: usize = 10;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Position {
-    pub(crate) source: usize,
-    pub line: usize,
-    pub column: usize,
+    pub(crate) source: u32,
+    pub line: u32,
+    pub column: u32,
 }
 
 #[derive(Debug)]
@@ -49,6 +49,7 @@ pub enum ErrorKind {
     NoKeywordValue(Culprit),
     UnknownKeyword(Culprit),
     RecursionTooDeep(usize),
+    Stopped,
     BlockExited(Culprit),
     NotAFunction(Culprit),
     NotAList(Culprit),
@@ -67,8 +68,13 @@ impl ErrorKind {
 }
 
 impl Position {
-    pub(crate) const fn start(source: usize) -> Self {
+    pub(crate) const fn start(source: u32) -> Self {
         Self { source, line: 1, column: 1 }
+    }
+
+    fn source_in(self, sources: &[Arc<str>]) -> Option<&str> {
+        let index = usize::try_from(self.source).ok()?.checked_sub(1)?;
+        sources.get(index).map(AsRef::as_ref)
     }
 }
 
@@ -86,14 +92,14 @@ impl Error {
     }
 
     pub fn source(&self, at: Position) -> Option<&str> {
-        at.source.checked_sub(1).and_then(|index| self.names.get(index)).map(AsRef::as_ref)
+        at.source_in(&self.names)
     }
+}
 
-    fn located(&self, at: Position, f: &mut Formatter<'_>) -> fmt::Result {
-        match self.source(at) {
-            Some(source) => write!(f, "{source}:{at}"),
-            None => write!(f, "{at}"),
-        }
+pub(crate) fn located(at: Position, sources: &[Arc<str>]) -> String {
+    match at.source_in(sources) {
+        Some(source) => format!("{source}:{at}"),
+        None => at.to_string(),
     }
 }
 
@@ -132,6 +138,7 @@ impl Display for ErrorKind {
             Self::NoKeywordValue(keyword) => write!(f, "no value for keyword: {keyword}"),
             Self::UnknownKeyword(keyword) => write!(f, "unknown keyword: {keyword}"),
             Self::RecursionTooDeep(limit) => write!(f, "recursion deeper than {limit}"),
+            Self::Stopped => f.write_str("stopped"),
             Self::BlockExited(name) => write!(f, "block already exited: {name}"),
             Self::NotAFunction(value) => write!(f, "not a function: {value}"),
             Self::NotAList(value) => write!(f, "not a list: {value}"),
@@ -147,11 +154,9 @@ impl Display for ErrorKind {
 
 impl Display for Error {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        self.located(self.position, f)?;
-        write!(f, ": {}", self.kind)?;
+        write!(f, "{}: {}", located(self.position, &self.names), self.kind)?;
         for &at in self.trace.iter().take(SHOWN_CROSSINGS) {
-            f.write_str("\n  called from ")?;
-            self.located(at, f)?;
+            write!(f, "\n  called from {}", located(at, &self.names))?;
         }
         match self.trace.len().checked_sub(SHOWN_CROSSINGS) {
             Some(more @ 1..) => write!(f, "\n  ... and {more} more"),
