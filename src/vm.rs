@@ -191,9 +191,20 @@ impl Machine {
     }
 
     #[inline]
-    fn test(&mut self, test: impl FnOnce(&Value) -> bool) {
+    fn empty(&mut self) -> bool {
         let top = self.stack.last_mut().expect(OPERAND);
-        let result = truth(test(top));
+        let empty = matches!(top, Value::Empty);
+        if !empty && !matches!(top, Value::Cons(_)) {
+            return false;
+        }
+        mem::replace(top, truth(empty)).release();
+        true
+    }
+
+    #[inline]
+    fn not(&mut self) {
+        let top = self.stack.last_mut().expect(OPERAND);
+        let result = truth(matches!(top, Value::False));
         mem::replace(top, result).release();
     }
 
@@ -405,8 +416,12 @@ impl Interpreter {
                         let (cdr, car) = (m.pop(), m.pop());
                         m.stack.push(Value::cons(car, cdr, None));
                     }
-                    Op::Empty => m.test(|value| matches!(value, Value::Empty)),
-                    Op::Not => m.test(|value| matches!(value, Value::False)),
+                    Op::Empty(builtin) => {
+                        if !m.empty() {
+                            self.builtin(builtin, 1)?;
+                        }
+                    }
+                    Op::Not => m.not(),
                     Op::Builtin { builtin, count } => self.builtin(builtin, count)?,
                     Op::Global { global, count, tail } => {
                         let Some(Operator::Function(function)) = &self.operators.values[global] else {

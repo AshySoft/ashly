@@ -280,7 +280,7 @@ pub(crate) fn compute(
         | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments),
         (Builtin::Sign(comparison), [value]) => compare(comparison, &[value.clone(), Value::Integer(0)]),
         (Builtin::Compare(comparison), [_, ..]) => compare(comparison, arguments),
-        (Builtin::Empty, [value]) => Ok(truth(matches!(value, Value::Empty))),
+        (Builtin::Empty, [collection]) => is_empty(collection).map(truth),
         (Builtin::Is(test), [value]) => Ok(truth(test(value))),
         _ => Err(ErrorKind::ArgumentCount(culprit(name.name()))),
     }
@@ -333,6 +333,16 @@ fn length(collection: &Value) -> Result<Value, ErrorKind> {
     };
     let length = length.ok_or_else(|| ErrorKind::NotACollection(culprit(collection)))?;
     Ok(Value::Integer(i64::try_from(length).expect("a length fits in 64 bits")))
+}
+
+fn is_empty(collection: &Value) -> Result<bool, ErrorKind> {
+    match collection {
+        Value::Empty => Ok(true),
+        Value::Cons(_) => Ok(false),
+        Value::Table(table) => Ok(table.length() == 0),
+        Value::String(string) => Ok(string.is_empty()),
+        _ => Err(ErrorKind::NotACollection(culprit(collection))),
+    }
 }
 
 fn of(value: &Value) -> Result<&Table, ErrorKind> {

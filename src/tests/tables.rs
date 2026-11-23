@@ -77,10 +77,7 @@ fn the_lists_pairs_gives_make_the_table_again() {
 
 #[test]
 fn table_predicate_is_true_only_of_a_table() {
-    assert_eq!(
-        load("(list (table? (table)) (table? '(a)) (table? 1) (cons? (table)) (empty? (table)))"),
-        "(true false false false false)"
-    );
+    assert_eq!(load("(list (table? (table)) (table? '(a)) (table? 1) (cons? (table)))"), "(true false false false)");
 }
 
 #[test]

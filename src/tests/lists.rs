@@ -367,3 +367,25 @@ fn nth_takes_an_integer_and_a_list() {
     assert_eq!(load("(nth 0 {:a 1})"), "1:1: not a list: {:a 1}");
     assert_eq!(load("(nth 0)"), "1:1: wrong number of arguments: nth");
 }
+
+#[test]
+fn empty_tells_whether_a_list_a_table_or_a_string_is_empty() {
+    assert_eq!(load("(list (empty? ()) (empty? '(1)) (empty? '(())) (empty? '(1 . 2)))"), "(true false false false)");
+    assert_eq!(
+        load("(list (empty? {}) (empty? {a 1}) (empty? (without {a 1} 'a)) (empty? (table)))"),
+        "(true false true true)"
+    );
+    assert_eq!(load("(list (empty? \"\") (empty? \"a\") (empty? \" \"))"), "(true false false)");
+    assert_eq!(load("(list (map 'empty? (list () {a 1} \"\")) (call 'empty? ()))"), "((true false true) true)");
+}
+
+#[test]
+fn empty_of_anything_else_is_an_error() {
+    for value in ["1", "0", "1.5", "a", ":a", "true", "false"] {
+        let error = format!("not a list, a table or a string: {value}");
+        assert_eq!(load(&format!("(list\n  (empty? '{value}))")), format!("2:3: {error}"));
+        assert_eq!(load(&format!("(map 'empty? '({value}))")), format!("1:1: {error}"));
+    }
+    assert_eq!(load("(empty? (fn () 1))"), "1:1: not a list, a table or a string: #<function>");
+    assert_eq!(load("(fn f (x) (empty? x))\n(f 1)"), "1:11: not a list, a table or a string: 1");
+}

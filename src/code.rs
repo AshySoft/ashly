@@ -64,7 +64,7 @@ pub(crate) enum Op {
     Car(usize),
     Cdr(usize),
     Cons,
-    Empty,
+    Empty(usize),
     Not,
     Builtin { builtin: usize, count: usize },
     Global { global: usize, count: usize, tail: bool },
@@ -233,7 +233,7 @@ impl Code {
             Op::Car(_) => "car".to_owned(),
             Op::Cdr(_) => "cdr".to_owned(),
             Op::Cons => "cons".to_owned(),
-            Op::Empty => "empty?".to_owned(),
+            Op::Empty(_) => "empty?".to_owned(),
             Op::Not => "not".to_owned(),
             Op::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].1.name()),
             Op::Global { global, count, tail: is_tail } => {

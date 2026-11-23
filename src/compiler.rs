@@ -612,7 +612,7 @@ impl<'a> Compiler<'a> {
                     (Builtin::Car, 1) => Op::Car(index),
                     (Builtin::Cdr, 1) => Op::Cdr(index),
                     (Builtin::Cons, 2) => Op::Cons,
-                    (Builtin::Empty, 1) => Op::Empty,
+                    (Builtin::Empty, 1) => Op::Empty(index),
                     (Builtin::Not, 1) => Op::Not,
                     (Builtin::Call | Builtin::Apply | Builtin::Expand, _) => {
                         Op::Dynamic { builtin: index, count, tail }

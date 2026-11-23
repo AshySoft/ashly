@@ -167,7 +167,6 @@ fn each_predicate_is_true_only_of_its_own_kind() {
         ("number?", "(false false false false true true false false false false)"),
         ("string?", "(false false false false false false true false false false)"),
         ("function?", "(false false false false false false false true false false)"),
-        ("empty?", "(false true false false false false false false false false)"),
     ];
     for (predicate, expected) in predicates {
         let calls: Vec<_> = values.iter().map(|value| format!("({predicate} {value})")).collect();
