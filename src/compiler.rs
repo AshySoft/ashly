@@ -215,6 +215,7 @@ impl<'a> Compiler<'a> {
             Kind::Set(pairs) => self.set(pairs, at),
             Kind::Let(bindings, body) => self.bind(bindings, body, tail, at),
             Kind::For(binding, body) => self.walk(binding, body, at),
+            Kind::While(test, body) => self.repeat(test, body, at),
             Kind::Flet(group, lambdas, body) => self.flet(group, lambdas, body, tail, at),
             Kind::Block(block, body) => self.block(block, body, tail, at),
             Kind::Return(block, value) => self.return_from(block, value, at),
@@ -389,6 +390,17 @@ impl<'a> Compiler<'a> {
         self.emit(Op::Jump(next), at);
         self.patch(next);
         self.state().depth = slot + 1;
+    }
+
+    fn repeat(&mut self, test: &Node, body: &[Node], at: Position) {
+        let start = self.state().code.ops.len();
+        self.node(test, false);
+        let end = self.emit(Op::JumpIfFalse(0), at);
+        self.body(body, false);
+        self.emit(Op::Pop, at);
+        self.emit(Op::Jump(start), at);
+        self.patch(end);
+        self.constant(Value::Empty, at);
     }
 
     fn place(&mut self, walked: &Node, at: Position) {

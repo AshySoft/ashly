@@ -12,7 +12,7 @@ use crate::table::Table;
 use crate::value::{Cons, Symbol, Value};
 use crate::{Interpreter, Operator};
 
-pub(crate) const RESERVED: [&str; 15] = [
+pub(crate) const RESERVED: [&str; 16] = [
     "quote",
     "backquote",
     "if",
@@ -24,6 +24,7 @@ pub(crate) const RESERVED: [&str; 15] = [
     "return",
     "case",
     "for",
+    "while",
     "load",
     "fn",
     "var",
@@ -48,6 +49,7 @@ pub(crate) enum Kind {
     Set(Box<[(Variable, Box<Node>)]>),
     Let(Box<[Binding]>, Box<[Node]>),
     For(Box<Binding>, Box<[Node]>),
+    While(Box<Node>, Box<[Node]>),
     Flet(Rc<Group>, Box<[Rc<Lambda>]>, Box<[Node]>),
     Block(Rc<Block>, Box<[Node]>),
     Return(Rc<Block>, Box<Node>),
@@ -410,6 +412,7 @@ impl<'a> Analyzer<'a> {
             "set" => self.set(parts, at),
             "let" => self.bind(parts, at, place),
             "for" => self.walk(parts, at),
+            "while" => self.repeat(parts, at),
             "flet" => self.flet(parts, at),
             "block" => self.block(parts, at),
             "return" => self.return_from(parts, at),
@@ -535,6 +538,15 @@ impl<'a> Analyzer<'a> {
         let body = self.body(body, at, Place::Inner)?;
         self.locals.truncate(outer);
         Ok(Kind::For(binding, body))
+    }
+
+    fn repeat(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[test, ref body @ ..] = parts else { return malformed("while", at) };
+        if body.is_empty() {
+            return malformed("while", at);
+        }
+        let test = self.form(test, at, Place::Inner)?;
+        Ok(Kind::While(test, self.body(body, at, Place::Inner)?))
     }
 
     fn binding(&mut self, binding: &Value, at: Position, form: &'static str) -> Analysis<Binding> {

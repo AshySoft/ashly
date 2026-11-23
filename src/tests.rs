@@ -19,6 +19,7 @@ mod reader;
 mod stop;
 mod tables;
 mod tail;
+mod while_loops;
 mod zip;
 
 use crate::{Error, Interpreter, Value};
