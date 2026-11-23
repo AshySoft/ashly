@@ -160,3 +160,52 @@ fn filter_and_remove_may_be_left_early_and_nest() {
     assert_eq!(load(text), "(early)");
     assert_eq!(load("(filter (fn (l) (empty? (remove 'even? l))) '((2 4) (1 2) ()))"), "((2 4) ())");
 }
+
+#[test]
+fn distinct_gives_the_first_of_each_of_a_lists_elements_in_order() {
+    assert_eq!(load("(distinct '(elf dwarf elf orc dwarf))"), "(elf dwarf orc)");
+    assert_eq!(load("(list (distinct ()) (distinct '(a)) (distinct '(a a a)))"), "(() (a) (a))");
+}
+
+#[test]
+fn distinct_tells_elements_apart_by_equal() {
+    let text = "(distinct '(1 1.0 1 \"a\" \"A\" \"a\" a :a a () false () true 1.0))";
+    assert_eq!(load(text), "(1 1.0 \"a\" \"A\" a :a () false true)");
+    assert_eq!(load("(distinct '((1 2) (3) (1 2) (1 . 2) (1 (2)) (1 . 2)))"), "((1 2) (3) (1 . 2) (1 (2)))");
+    assert_eq!(
+        load("(distinct (list {:a 1 :b 2} {:b 2 :a 1} {:a 1} {:a 1.0} {:a '(1)} {:a '(2)} {:a '(1)}))"),
+        "({:a 1 :b 2} {:a 1} {:a 1.0} {:a (1)} {:a (2)})"
+    );
+    assert_eq!(load("(let ((f (fn () 1)) (g (gensym))) (length (distinct (list f f (fn () 1) g g (gensym)))))"), "4");
+    assert_eq!(load("(distinct '(`(a ,b) `(a ,c) `(a ,b) `(a ,@b)))"), "(`(a ,b) `(a ,c) `(a ,@b))");
+}
+
+#[test]
+fn distinct_leaves_its_list_as_it_was() {
+    assert_eq!(load("(let ((l '(1 1 2))) (list (distinct l) l))"), "((1 2) (1 1 2))");
+}
+
+#[test]
+fn distinct_takes_time_with_the_size_of_its_list() {
+    let build = "(fn build (n make x) (if (= n 0) x (build (- n 1) make (cons (call make n) (cons (call make n) x)))))";
+    for make in ["(fn (n) n)", "(fn (n) (list 'npc n))", "(fn (n) {:kind 'npc :id n})"] {
+        assert_eq!(load(&format!("{build} (length (distinct (build 3000 {make} ())))")), "3000", "{make}");
+    }
+}
+
+#[test]
+fn distinct_compares_elements_nested_past_the_stacks_reach() {
+    let build = "(fn build (n x) (if (= n 0) x (build (- n 1) (list x))))";
+    assert_eq!(
+        load(&format!("{build} (length (distinct (list (build {LONG} 1) (build {LONG} 2) (build {LONG} 1))))")),
+        "2"
+    );
+}
+
+#[test]
+fn distinct_takes_one_proper_list() {
+    assert_eq!(load("(list\n  (distinct 5))"), "2:3: not a list: 5");
+    assert_eq!(load("(distinct '(1 . 2))"), "1:1: not a list: (1 . 2)");
+    assert_eq!(load("(distinct {})"), "1:1: not a list: {}");
+    assert_eq!(load("(distinct () ())"), "1:1: wrong number of arguments: distinct");
+}

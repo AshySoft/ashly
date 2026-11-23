@@ -205,6 +205,31 @@ fn hash(key: &Value) -> Result<u64, ErrorKind> {
     })
 }
 
+pub(crate) fn contents(value: &Value) -> u64 {
+    let mut hashed = 0;
+    let mut pending = vec![value];
+    while let Some(value) = pending.pop() {
+        let part = match value {
+            Value::Cons(cell) => {
+                pending.extend([&cell.cdr, &cell.car]);
+                6
+            }
+            Value::Comma(cell) | Value::CommaAt(cell) => {
+                pending.push(&cell.car);
+                7
+            }
+            Value::Table(table) => table
+                .entries()
+                .into_iter()
+                .fold(8, |sum: u64, entry| sum.wrapping_add(mix(entry.hash, hash(&entry.value).unwrap_or_default()))),
+            Value::Function(function) => Rc::as_ptr(function).addr() as u64,
+            atom => hash(atom).unwrap_or_default(),
+        };
+        hashed = mix(hashed, part);
+    }
+    hashed
+}
+
 fn mix(seed: u64, value: u64) -> u64 {
     let mixed = (seed.rotate_left(29) ^ value).wrapping_add(0x9e37_79b9_7f4a_7c15);
     let mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);

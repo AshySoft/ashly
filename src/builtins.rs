@@ -1,10 +1,11 @@
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::analyzer::elements;
 use crate::error::ErrorKind;
 use crate::printer::{Culprit, culprit};
-use crate::table::{Entry, Table};
+use crate::table::{Entry, Table, contents};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
@@ -20,6 +21,7 @@ pub(crate) enum Builtin {
     Cdr,
     List,
     Append,
+    Distinct,
     Table,
     With,
     Without,
@@ -80,6 +82,7 @@ impl Builtin {
             "cdr" => Self::Cdr,
             "list" => Self::List,
             "append" => Self::Append,
+            "distinct" => Self::Distinct,
             "table" => Self::Table,
             "with" => Self::With,
             "without" => Self::Without,
@@ -206,6 +209,7 @@ pub(crate) fn compute(
         (Builtin::Cdr, [list]) => Ok(cell(list, name)?.cdr.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Append, [lists @ .., last]) if !lists.is_empty() => append(lists, last),
+        (Builtin::Distinct, [list]) => distinct(list),
         (Builtin::Table, parts) => with(Table::default(), parts),
         (Builtin::With, [table, parts @ ..]) => with(Table::clone(of(table)?), parts),
         (Builtin::Without, [table, keys @ ..]) => {
@@ -250,6 +254,20 @@ fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, ErrorKind> {
         Value::Empty => Err(ErrorKind::EmptyList(culprit(name.name()))),
         _ => Err(ErrorKind::NotAList(culprit(value))),
     }
+}
+
+fn distinct(list: &Value) -> Result<Value, ErrorKind> {
+    let elements = elements(list).ok_or_else(|| ErrorKind::NotAList(culprit(list)))?;
+    let mut kept: Vec<Value> = Vec::new();
+    let mut seen: HashMap<u64, Vec<usize>> = HashMap::new();
+    for element in elements {
+        let alike = seen.entry(contents(element)).or_default();
+        if !alike.iter().any(|&index| equal(&kept[index], element)) {
+            alike.push(kept.len());
+            kept.push(element.clone());
+        }
+    }
+    Ok(Value::list(&kept))
 }
 
 fn length(collection: &Value) -> Result<Value, ErrorKind> {
