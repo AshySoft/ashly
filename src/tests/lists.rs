@@ -95,3 +95,68 @@ fn length_of_anything_but_a_proper_list_or_a_table_is_an_error() {
     assert_eq!(load("(length '(1 . 2))"), "1:1: not a list or a table: (1 . 2)");
     assert_eq!(load("(length () ())"), "1:1: wrong number of arguments: length");
 }
+
+#[test]
+fn filter_keeps_the_elements_a_function_holds_for_and_remove_the_others() {
+    let text = "(list (filter 'even? '(1 2 3 4)) (remove 'even? '(1 2 3 4)))";
+    assert_eq!(load(text), "((2 4) (1 3))");
+    assert_eq!(
+        load("(list (filter (fn (x) x) '(1 () false a)) (remove (fn (x) x) '(1 () false a)))"),
+        "((1 () a) (false))"
+    );
+    assert_eq!(
+        load("(list (filter 'even? ()) (remove 'even? ()) (filter 'even? '(1)) (remove 'even? '(2)))"),
+        "(() () () ())"
+    );
+}
+
+#[test]
+fn filter_and_remove_call_their_function_once_on_each_element_in_order() {
+    for name in ["filter", "remove"] {
+        let text = format!("(var seen ()) ({name} (fn (x) (set seen (cons x seen))) '(1 2 3)) seen");
+        assert_eq!(load(&text), "(3 2 1)", "{name}");
+    }
+}
+
+#[test]
+fn filter_and_remove_leave_their_list_as_it_was() {
+    assert_eq!(load("(let ((l '(1 2 3))) (list (filter 'odd? l) (remove 'odd? l) l))"), "((1 3) (2) (1 2 3))");
+}
+
+#[test]
+fn filter_and_remove_walk_a_long_list_without_costing_depth() {
+    let build = "(fn build (n x) (if (= n 0) x (build (- n 1) (cons n x))))";
+    for name in ["filter", "remove"] {
+        let text = format!("{build} (length ({name} 'even? (build {LONG} ())))");
+        assert_eq!(load(&text), (LONG / 2).to_string(), "{name}");
+    }
+}
+
+#[test]
+fn filter_and_remove_take_a_symbol_naming_no_function_of_the_prelude() {
+    for name in ["filter", "remove"] {
+        let text = format!("(fn walk (x) true) (fn flip (x) false) (list ({name} 'walk '(1)) ({name} 'flip '(1)))");
+        assert_eq!(load(&text), if name == "filter" { "((1) ())" } else { "(() (1))" });
+    }
+}
+
+#[test]
+fn an_error_in_filter_and_remove_stands_at_their_call_or_in_the_function() {
+    for name in ["filter", "remove"] {
+        assert_eq!(load(&format!("(list\n  ({name} 'even? 5))")), "2:3: not a list: 5");
+        assert_eq!(load(&format!("({name} 'even? '(2 . 4))")), "1:1: not a list: 4");
+        assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not an integer: a");
+        assert_eq!(load(&format!("({name} (fn (x)\n  (car x)) '(1))")), "2:3: not a list: 1");
+        assert_eq!(load(&format!("({name} 'nothing '(1))")), "1:1: undefined function: nothing");
+        assert_eq!(load(&format!("({name} (fn () 1) '(1))")), "1:1: wrong number of arguments: fn");
+        assert_eq!(load(&format!("({name} 'even?)")), format!("1:1: wrong number of arguments: {name}"));
+    }
+}
+
+#[test]
+fn filter_and_remove_may_be_left_early_and_nest() {
+    let text =
+        "(fn f (l) (list (block found (filter (fn (x) (if (= x 2) (return-from found 'early) true)) l)))) (f '(1 2 3))";
+    assert_eq!(load(text), "(early)");
+    assert_eq!(load("(filter (fn (l) (empty? (remove 'even? l))) '((2 4) (1 2) ()))"), "((2 4) ())");
+}

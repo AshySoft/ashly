@@ -89,3 +89,17 @@
                n
                (walk (cdr list) (if (call f (car list)) (+ n 1) n)))))
     (walk list 0)))
+
+(fn filter (f list)
+  (flet ((flip (list onto)
+           (if (empty? list)
+               onto
+               (flip (cdr list) (cons (car list) onto))))
+         (walk (list kept)
+           (if (empty? list)
+               (flip kept ())
+               (walk (cdr list) (if (call f (car list)) (cons (car list) kept) kept)))))
+    (walk list ())))
+
+(fn remove (f list)
+  (filter (fn (element) (not (call f element))) list))
