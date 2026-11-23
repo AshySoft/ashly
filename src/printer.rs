@@ -1,6 +1,7 @@
 use std::fmt::{self, Display, Formatter, Write};
 
 use crate::reader::{BACKQUOTE, QUOTE};
+use crate::table::Table;
 use crate::value::{Cons, Value};
 
 const CULPRIT_LENGTH: usize = 40;
@@ -50,6 +51,7 @@ impl Display for Value {
                 Self::Integer(integer) => write!(f, "{integer}"),
                 Self::Float(float) if float.get().fract() == 0.0 => write!(f, "{}.0", float.get()),
                 Self::Float(float) => write!(f, "{}", float.get()),
+                Self::Table(table) => f.write_str(entries(table, &mut pending)),
                 Self::String(string) => quoted_string(string, f),
                 Self::Function(function) => match &function.code.name {
                     Some(name) => write!(f, "#<function {}>", name.name()),
@@ -101,6 +103,22 @@ fn list<'a>(cell: &'a Cons, pending: &mut Vec<Piece<'a>>) -> &'static str {
     }
     pending.extend([Piece::Tail(&cell.cdr), Piece::Value(&cell.car)]);
     "("
+}
+
+fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
+    pending.push(Piece::Text("}"));
+    let start = pending.len();
+    for entry in table.entries() {
+        let separator = if pending.len() == start { "" } else { " " };
+        pending.extend([
+            Piece::Text(separator),
+            Piece::Value(&entry.key),
+            Piece::Text(" "),
+            Piece::Value(&entry.value),
+        ]);
+    }
+    pending[start..].reverse();
+    "{"
 }
 
 fn tail<'a>(rest: &'a Value, pending: &mut Vec<Piece<'a>>) -> &'static str {

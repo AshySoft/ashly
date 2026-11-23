@@ -1,0 +1,169 @@
+use std::rc::Rc;
+
+use super::{LONG, interpreter, load};
+use crate::Value;
+
+#[test]
+fn table_holds_values_by_key_in_the_order_added() {
+    assert_eq!(load("(table)"), "{}");
+    assert_eq!(load("(table :b 1 'a (+ 1 1) \"s\" '(x y) 1 ())"), "{:b 1 a 2 \"s\" (x y) 1 ()}");
+}
+
+#[test]
+fn a_key_is_any_atom_matched_by_equal() {
+    let text = "(var t (table 'a 1 :a 2 \"a\" 3 1 4 1.0 5 true 6 false 7 () 8))
+        (list (get t 'a) (get t :a) (get t \"a\") (get t 1) (get t 1.0) (get t true) (get t false) (get t ()))";
+    assert_eq!(load(text), "(1 2 3 4 5 6 7 8)");
+    assert_eq!(
+        load("(let ((g (gensym))) (list (get (table g 1) g) (has? (table g 1) (gensym)) (has? (table g 1) 'g1)))"),
+        "(1 false false)"
+    );
+}
+
+#[test]
+fn a_collection_or_a_function_is_no_key() {
+    for (key, shown) in [("'(a)", "(a)"), ("(cons 1 2)", "(1 . 2)"), ("(table)", "{}"), ("(fn () 1)", "#<function>")] {
+        for call in
+            ["(table {} 1)", "(with (table) {} 1)", "(get (table) {})", "(has? (table) {})", "(without (table) {})"]
+        {
+            assert_eq!(load(&call.replace("{}", key)), format!("1:1: not a key: {shown}"), "{call}");
+        }
+    }
+}
+
+#[test]
+fn with_gives_a_table_with_keys_added_or_replaced_in_place() {
+    let text = "(var t (table :a 1 :b 2)) (list (with t :c 3 :a 4) (with t) t)";
+    assert_eq!(load(text), "({:a 4 :b 2 :c 3} {:a 1 :b 2} {:a 1 :b 2})");
+}
+
+#[test]
+fn a_key_given_twice_takes_its_last_value() {
+    assert_eq!(load("(list (table :a 1 :b 2 :a 3) (with (table) :a 1 :a 2))"), "({:a 3 :b 2} {:a 2})");
+}
+
+#[test]
+fn without_gives_a_table_without_keys() {
+    let text = "(var t (table :a 1 :b 2 :c 3)) (list (without t :a :c) (without t :x) (without t) (with (without t :a) :a 4) t)";
+    assert_eq!(load(text), "({:b 2} {:a 1 :b 2 :c 3} {:a 1 :b 2 :c 3} {:b 2 :c 3 :a 4} {:a 1 :b 2 :c 3})");
+}
+
+#[test]
+fn get_gives_a_value_and_a_missing_key_is_an_error() {
+    assert_eq!(load("(list (get (table :a false) :a) (get (table :a ()) :a))"), "(false ())");
+    assert_eq!(load("(list\n  (get (table :a 1) :b))"), "2:3: no such key: :b");
+    assert_eq!(load("(get (table :a 1) :a 2)"), "1:1: wrong number of arguments: get");
+}
+
+#[test]
+fn has_tells_whether_a_key_is_there() {
+    assert_eq!(load("(let ((t (table :a false))) (list (has? t :a) (has? t :b)))"), "(true false)");
+}
+
+#[test]
+fn pairs_gives_a_list_of_the_keys_and_values_in_order() {
+    assert_eq!(load("(pairs (table :b 1 :a '(2)))"), "((:b . 1) (:a 2))");
+    assert_eq!(
+        load("(list (pairs (table)) (count (fn (pair) (> (cdr pair) 1)) (pairs (table :a 1 :b 2 :c 3))))"),
+        "(() 2)"
+    );
+}
+
+#[test]
+fn table_predicate_is_true_only_of_a_table() {
+    assert_eq!(
+        load("(list (table? (table)) (table? '(a)) (table? 1) (cons? (table)) (empty? (table)))"),
+        "(true false false false false)"
+    );
+}
+
+#[test]
+fn tables_are_equal_with_the_same_keys_and_equal_values_in_any_order() {
+    assert_eq!(load("(equal (table :a 1 :b '(1 2)) (table :b '(1 2) :a 1))"), "true");
+    assert_eq!(
+        load(
+            "(list (equal (table :a 1) (table :a 1.0)) (equal (table :a 1) (table :b 1)) (equal (table) (table :a 1)) (equal (table) ()))"
+        ),
+        "(false false false false)"
+    );
+    assert_eq!(load("(equal (table :a (table :b (list (table)))) (table :a (table :b (list (table)))))"), "true");
+}
+
+#[test]
+fn an_argument_that_is_no_table_is_an_error() {
+    for call in ["(with 5 :a 1)", "(without 5 :a)", "(get 5 :a)", "(has? 5 :a)", "(pairs 5)"] {
+        assert_eq!(load(call), "1:1: not a table: 5");
+    }
+}
+
+#[test]
+fn a_key_without_a_value_is_an_error() {
+    assert_eq!(load("(table :a 1 :b)"), "1:1: no value for key: :b");
+    assert_eq!(load("(with (table) :a)"), "1:1: no value for key: :a");
+}
+
+#[test]
+fn each_table_function_refuses_a_wrong_number_of_arguments() {
+    for call in
+        ["(with)", "(without)", "(get (table))", "(has? (table))", "(has? (table) 1 2)", "(pairs)", "(table? 1 2)"]
+    {
+        let name = call[1..].split([' ', ')']).next().unwrap();
+        assert_eq!(load(call), format!("1:1: wrong number of arguments: {name}"));
+    }
+}
+
+#[test]
+fn a_large_table_finds_every_key() {
+    let text = "(fn fill (n t) (if (= n 0) t (fill (- n 1) (with t n (* n n)))))
+        (fn check (n t) (if (= n 0) true (and (= (get t n) (* n n)) (check (- n 1) t))))
+        (let ((t (fill 2000 (table)))) (list (check 2000 t) (has? t 0) (has? t 2001) (car (pairs t))))";
+    assert_eq!(load(text), "(true false false (2000 . 4000000))");
+}
+
+#[test]
+fn a_long_chain_of_tables_drops_prints_and_compares_without_exhausting_the_stack() {
+    let build = format!("(fn build (n t) (if (= n 0) t (build (- n 1) (table :a (list t))))) (build {LONG} 1)");
+    assert!(load(&build).starts_with("{:a ({:a ({:a "));
+    let text = format!(
+        "(fn build (n t) (if (= n 0) t (build (- n 1) (table :a (list t))))) (equal (build {LONG} 1) (build {LONG} 1))"
+    );
+    assert_eq!(load(&text), "true");
+}
+
+#[test]
+fn a_chain_of_tables_and_closures_drops_without_exhausting_the_stack() {
+    let text = format!(
+        "(fn build (n t) (if (= n 0) t (build (- n 1) (with (table :a 1) :b (fn () t))))) (progn (build {LONG} 1) 1)"
+    );
+    assert_eq!(load(&text), "1");
+}
+
+#[test]
+fn a_cycle_through_a_table_is_freed_when_its_call_returns() {
+    let mut interpreter = interpreter();
+    let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
+    interpreter.load("(let ((kept held) (t 1)) (set t (with (table :a (fn () (list t kept)) :b 2) :c 3)) 1)").unwrap();
+    assert_eq!(Rc::strong_count(&held), 2);
+}
+
+#[test]
+fn a_cycle_through_two_tables_sharing_their_entries_is_freed() {
+    let mut interpreter = interpreter();
+    let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
+    let text = "(let ((kept held) (t 1) (u 1)) (set t (table :a (fn () (list t u kept))) u (with t :b 2)) 1)";
+    interpreter.load(text).unwrap();
+    assert_eq!(Rc::strong_count(&held), 2);
+}
+
+#[test]
+fn a_table_the_host_holds_keeps_what_it_reaches() {
+    let mut interpreter = interpreter();
+    let table = interpreter.load("(let ((t 1)) (set t (table :a (fn () t))))").unwrap();
+    interpreter.load("1").unwrap();
+    assert_eq!(table.to_string(), "{:a #<function>}");
+}
+
+#[test]
+fn a_function_in_a_table_a_macro_builds_into_code_is_refused() {
+    assert_eq!(load("(macro m () (list 'quote (table :a (fn () 1))))\n(m)"), "2:1: function object in code");
+}

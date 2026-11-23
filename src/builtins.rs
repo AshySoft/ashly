@@ -4,6 +4,7 @@ use std::rc::Rc;
 use crate::analyzer::elements;
 use crate::error::ErrorKind;
 use crate::printer::{Culprit, culprit};
+use crate::table::{Entry, Table};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
@@ -19,6 +20,12 @@ pub(crate) enum Builtin {
     Cdr,
     List,
     Append,
+    Table,
+    With,
+    Without,
+    Get,
+    Has,
+    Pairs,
     Equal,
     Not,
     Gensym,
@@ -72,6 +79,12 @@ impl Builtin {
             "cdr" => Self::Cdr,
             "list" => Self::List,
             "append" => Self::Append,
+            "table" => Self::Table,
+            "with" => Self::With,
+            "without" => Self::Without,
+            "get" => Self::Get,
+            "has?" => Self::Has,
+            "pairs" => Self::Pairs,
             "equal" => Self::Equal,
             "not" => Self::Not,
             "gensym" => Self::Gensym,
@@ -99,6 +112,7 @@ impl Builtin {
             "symbol?" => Self::Is(|value| matches!(value, Value::Symbol(_) | Value::Keyword(_))),
             "number?" => Self::Is(|value| matches!(value, Value::Integer(_) | Value::Float(_))),
             "string?" => Self::Is(|value| matches!(value, Value::String(_))),
+            "table?" => Self::Is(|value| matches!(value, Value::Table(_))),
             "function?" => Self::Is(|value| matches!(value, Value::Function(_))),
             "empty?" => Self::Empty,
             _ => return None,
@@ -190,6 +204,20 @@ pub(crate) fn compute(
         (Builtin::Cdr, [list]) => Ok(cell(list, name)?.cdr.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Append, [lists @ .., last]) if !lists.is_empty() => append(lists, last),
+        (Builtin::Table, parts) => with(Table::default(), parts),
+        (Builtin::With, [table, parts @ ..]) => with(Table::clone(of(table)?), parts),
+        (Builtin::Without, [table, keys @ ..]) => {
+            let mut table = Table::clone(of(table)?);
+            keys.iter().try_for_each(|key| table.remove(key))?;
+            with(table, &[])
+        }
+        (Builtin::Get, [table, key]) => of(table)?.get(key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key))),
+        (Builtin::Has, [table, key]) => Ok(truth(of(table)?.get(key)?.is_some())),
+        (Builtin::Pairs, [table]) => {
+            let pair = |entry: &&Entry| Value::cons(entry.key.clone(), entry.value.clone(), None);
+            let pairs: Vec<Value> = of(table)?.entries().iter().map(pair).collect();
+            Ok(Value::list(&pairs))
+        }
         (Builtin::Equal, [left, right]) => Ok(truth(equal(left, right))),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
@@ -221,6 +249,25 @@ fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, ErrorKind> {
     }
 }
 
+fn of(value: &Value) -> Result<&Table, ErrorKind> {
+    match value {
+        Value::Table(table) => Ok(table),
+        _ => Err(ErrorKind::NotATable(culprit(value))),
+    }
+}
+
+fn with(mut table: Table, parts: &[Value]) -> Result<Value, ErrorKind> {
+    let (pairs, rest) = parts.as_chunks();
+    for [key, value] in pairs {
+        table.insert(key, value)?;
+    }
+    if let [key] = rest {
+        return Err(ErrorKind::NoKeyValue(culprit(key)));
+    }
+    table.position = None;
+    Ok(Value::Table(Rc::new(table)))
+}
+
 fn append(lists: &[Value], last: &Value) -> Result<Value, ErrorKind> {
     let proper = |list| elements(list).ok_or_else(|| ErrorKind::NotAList(culprit(list)));
     let lists: Vec<Vec<&Value>> = lists.iter().map(proper).collect::<Result<_, _>>()?;
@@ -244,6 +291,14 @@ fn equal(left: &Value, right: &Value) -> bool {
             (Value::Comma(left), Value::Comma(right)) | (Value::CommaAt(left), Value::CommaAt(right)) => {
                 pending.push((&left.car, &right.car));
                 true
+            }
+            (Value::Table(left), Value::Table(right)) => {
+                let entries = left.entries();
+                let pairs: Option<Vec<_>> =
+                    entries.iter().map(|entry| Some((&entry.value, right.get(&entry.key).ok()??))).collect();
+                let same = left.length() == right.length() && pairs.is_some();
+                pending.extend(pairs.into_iter().flatten());
+                same
             }
             (left, right) => equal_atoms(left, right),
         };

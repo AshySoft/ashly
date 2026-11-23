@@ -5,6 +5,7 @@ use std::{mem, ptr};
 
 use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
+use crate::table::{Entry, Node, Table};
 
 #[derive(Clone)]
 pub enum Value {
@@ -16,6 +17,7 @@ pub enum Value {
     Symbol(Symbol),
     Keyword(Symbol),
     Cons(Rc<Cons>),
+    Table(Rc<Table>),
     String(Rc<String>),
     Function(Rc<Function>),
     Comma(Rc<Cons>),
@@ -47,10 +49,13 @@ pub(crate) struct Symbols {
     made: u64,
 }
 
-enum Owned {
+pub(crate) enum Owned {
     Cons(Cons),
     Function(Function),
     Env(Env),
+    Table(Table),
+    Node(Node),
+    Entry(Entry),
 }
 
 impl Value {
@@ -59,6 +64,10 @@ impl Value {
         if matches!(self, Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_)) {
             mem::forget(self);
         }
+    }
+
+    pub(crate) fn is_key(&self) -> bool {
+        !matches!(self, Self::Cons(_) | Self::Table(_) | Self::Function(_) | Self::Comma(_) | Self::CommaAt(_))
     }
 
     pub(crate) fn cons(car: Value, cdr: Value, position: Option<Position>) -> Value {
@@ -88,6 +97,10 @@ impl Float {
 impl Symbol {
     pub fn name(&self) -> &str {
         &self.0
+    }
+
+    pub(crate) fn address(&self) -> u64 {
+        Rc::as_ptr(&self.0).addr() as u64
     }
 }
 
@@ -146,7 +159,7 @@ impl Drop for Function {
     }
 }
 
-fn dismantle(release: impl FnOnce(&mut Vec<Owned>)) {
+pub(crate) fn dismantle(release: impl FnOnce(&mut Vec<Owned>)) {
     let mut owned = Vec::new();
     release(&mut owned);
     while let Some(mut next) = owned.pop() {
@@ -154,16 +167,20 @@ fn dismantle(release: impl FnOnce(&mut Vec<Owned>)) {
             Owned::Cons(cell) => cell.release(&mut owned),
             Owned::Function(function) => function.release(&mut owned),
             Owned::Env(env) => env.release(&mut owned),
+            Owned::Table(table) => table.release(&mut owned),
+            Owned::Node(node) => node.release(&mut owned),
+            Owned::Entry(entry) => entry.release(&mut owned),
         }
     }
 }
 
-fn unshare(value: &mut Value, owned: &mut Vec<Owned>) {
+pub(crate) fn unshare(value: &mut Value, owned: &mut Vec<Owned>) {
     match mem::replace(value, Value::Empty) {
         Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
             owned.extend(Rc::into_inner(cell).map(Owned::Cons));
         }
         Value::Function(function) => owned.extend(Rc::into_inner(function).map(Owned::Function)),
+        Value::Table(table) => owned.extend(Rc::into_inner(table).map(Owned::Table)),
         _ => {}
     }
 }

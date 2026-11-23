@@ -1,9 +1,10 @@
-use std::collections::hash_map::Entry;
+use std::collections::hash_map::Entry as Seen;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use crate::Interpreter;
 use crate::code::{Cell, Env, Upvalue};
+use crate::table::{Entry, Node as Trie, Slot, Table};
 use crate::value::{Cons, Function, Value};
 
 enum Node {
@@ -11,6 +12,9 @@ enum Node {
     Env(Rc<Env>),
     Function(Rc<Function>),
     Cons(Rc<Cons>),
+    Table(Rc<Table>),
+    Trie(Rc<Trie>),
+    Entry(Rc<Entry>),
 }
 
 impl Node {
@@ -18,6 +22,7 @@ impl Node {
         match value {
             Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => Some(Self::Cons(Rc::clone(cell))),
             Value::Function(function) => Some(Self::Function(Rc::clone(function))),
+            Value::Table(table) => Some(Self::Table(Rc::clone(table))),
             _ => None,
         }
     }
@@ -28,6 +33,9 @@ impl Node {
             Self::Env(env) => Rc::as_ptr(env).cast(),
             Self::Function(function) => Rc::as_ptr(function).cast(),
             Self::Cons(cell) => Rc::as_ptr(cell).cast(),
+            Self::Table(table) => Rc::as_ptr(table).cast(),
+            Self::Trie(trie) => Rc::as_ptr(trie).cast(),
+            Self::Entry(entry) => Rc::as_ptr(entry).cast(),
         }
     }
 
@@ -37,6 +45,9 @@ impl Node {
             Self::Env(env) => Rc::strong_count(env),
             Self::Function(function) => Rc::strong_count(function),
             Self::Cons(cell) => Rc::strong_count(cell),
+            Self::Table(table) => Rc::strong_count(table),
+            Self::Trie(trie) => Rc::strong_count(trie),
+            Self::Entry(entry) => Rc::strong_count(entry),
         }
     }
 
@@ -50,6 +61,12 @@ impl Node {
             })),
             Self::Function(function) => into.extend(function.env.clone().map(Self::Env)),
             Self::Cons(cell) => into.extend(Self::of(&cell.car).into_iter().chain(Self::of(&cell.cdr))),
+            Self::Table(table) => into.extend(table.root.clone().map(Self::Trie)),
+            Self::Trie(trie) => into.extend(trie.slots.iter().map(|slot| match slot {
+                Slot::Entry(entry) => Self::Entry(Rc::clone(entry)),
+                Slot::Node(trie) => Self::Trie(Rc::clone(trie)),
+            })),
+            Self::Entry(entry) => into.extend(Self::of(&entry.value)),
         }
     }
 }
@@ -66,7 +83,7 @@ impl Interpreter {
         let mut pending: Vec<Node> = self.candidates.values().filter_map(Weak::upgrade).map(Node::Cell).collect();
         let mut graph = HashMap::new();
         while let Some(node) = pending.pop() {
-            if let Entry::Vacant(entry) = graph.entry(node.key()) {
+            if let Seen::Vacant(entry) = graph.entry(node.key()) {
                 node.children(&mut pending);
                 entry.insert(node);
             }

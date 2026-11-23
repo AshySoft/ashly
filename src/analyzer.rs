@@ -175,7 +175,7 @@ pub(crate) struct Analyzer<'a> {
     function: usize,
     made: usize,
     depth: usize,
-    trusted: Vec<HashSet<*const Cons>>,
+    trusted: Vec<HashSet<*const ()>>,
 }
 
 impl Shape {
@@ -280,7 +280,9 @@ impl<'a> Analyzer<'a> {
 
     fn place(&self, form: &Value, at: Position) -> Position {
         match form {
-            Value::Cons(cell) if self.trusted.last().is_none_or(|trusted| trusted.contains(&Rc::as_ptr(cell))) => {
+            Value::Cons(cell)
+                if self.trusted.last().is_none_or(|trusted| trusted.contains(&Rc::as_ptr(cell).cast())) =>
+            {
                 cell.position.unwrap_or(at)
             }
             _ => at,
@@ -767,13 +769,18 @@ fn spread(list: &Value) -> (Vec<&Value>, &Value) {
     (elements, rest)
 }
 
-fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*const Cons>) -> bool {
+fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*const ()>) -> bool {
     let mut pending: Vec<&Value> = roots.into_iter().collect();
     while let Some(value) = pending.pop() {
         match value {
             Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
-                if reached.insert(Rc::as_ptr(cell)) {
+                if reached.insert(Rc::as_ptr(cell).cast()) {
                     pending.extend([&cell.car, &cell.cdr]);
+                }
+            }
+            Value::Table(table) => {
+                if reached.insert(Rc::as_ptr(table).cast()) {
+                    pending.extend(table.entries().into_iter().map(|entry| &entry.value));
                 }
             }
             Value::Function(_) => return true,
@@ -796,7 +803,7 @@ fn case_values(values: &Value) -> Option<Box<[Value]>> {
         Value::Cons(_) => elements(values)?,
         _ => vec![values],
     };
-    let atoms = values.iter().all(|value| !matches!(value, Value::Cons(_) | Value::Comma(_) | Value::CommaAt(_)));
+    let atoms = values.iter().all(|value| value.is_key());
     atoms.then(|| values.into_iter().cloned().collect())
 }
 

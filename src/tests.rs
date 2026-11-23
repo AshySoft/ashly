@@ -14,6 +14,7 @@ mod prelude;
 mod printer;
 mod reader;
 mod stop;
+mod tables;
 mod tail;
 
 use crate::{Error, Interpreter, Value};

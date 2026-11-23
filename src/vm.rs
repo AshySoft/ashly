@@ -521,7 +521,8 @@ impl Interpreter {
 
     fn assign(&mut self, cell: &Rc<RefCell<Value>>) {
         let value = self.machine.top().clone();
-        if matches!(value, Value::Cons(_) | Value::Comma(_) | Value::CommaAt(_) | Value::Function(_)) {
+        if matches!(value, Value::Cons(_) | Value::Comma(_) | Value::CommaAt(_) | Value::Function(_) | Value::Table(_))
+        {
             self.remember(cell);
         }
         *cell.borrow_mut() = value;

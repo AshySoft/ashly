@@ -189,8 +189,8 @@ fn a_function_may_not_be_named_after_a_builtin_function() {
 #[test]
 fn fn_in_a_let_closes_over_the_lets_bindings() {
     let mut interpreter = interpreter();
-    interpreter.load("(let ((n 'a)) (fn get () n) (fn put (v) (set n v)))").unwrap();
-    assert_eq!(shown(interpreter.load("(put 'b) (get)")), "b");
+    interpreter.load("(let ((n 'a)) (fn now () n) (fn put (v) (set n v)))").unwrap();
+    assert_eq!(shown(interpreter.load("(put 'b) (now)")), "b");
 }
 
 #[test]

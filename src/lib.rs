@@ -8,6 +8,7 @@ mod files;
 mod globals;
 mod printer;
 mod reader;
+mod table;
 #[cfg(test)]
 mod tests;
 mod value;
@@ -15,6 +16,7 @@ mod vm;
 
 pub use error::{Error, ErrorKind, Position};
 pub use printer::Culprit;
+pub use table::Table;
 pub use value::{Cons, Float, Function, Symbol, Value};
 
 use std::collections::HashMap;
