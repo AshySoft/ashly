@@ -208,3 +208,25 @@ fn even_and_odd_take_one_integer() {
         ("(odd? 1 2)", "1:1: wrong number of arguments: odd?"),
     ]);
 }
+
+#[test]
+fn zero_minus_and_plus_tell_where_a_number_of_either_kind_stands() {
+    for (name, expected) in [
+        ("zero?", "(false false true true false false)"),
+        ("minus?", "(true true false false false false)"),
+        ("plus?", "(false false false false true true)"),
+    ] {
+        let text = format!("(list ({name} -2) ({name} -0.5) ({name} 0) ({name} -0.0) ({name} 0.5) ({name} 2))");
+        assert_eq!(load(&text), expected, "{name}");
+    }
+}
+
+#[test]
+fn zero_minus_and_plus_take_one_number() {
+    each(&[
+        ("(zero? 'a)", "1:1: not a number: a"),
+        ("(minus? ())", "1:1: not a number: ()"),
+        ("(plus?)", "1:1: wrong number of arguments: plus?"),
+        ("(zero? 1 2)", "1:1: wrong number of arguments: zero?"),
+    ]);
+}

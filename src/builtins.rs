@@ -31,6 +31,7 @@ pub(crate) enum Builtin {
     Odd,
     Arithmetic(Operator),
     Compare(Comparison),
+    Sign(Comparison),
     Empty,
     Is(fn(&Value) -> bool),
 }
@@ -86,6 +87,9 @@ impl Builtin {
             "*" => Self::Arithmetic(Operator::Multiply),
             "/" => Self::Arithmetic(Operator::Divide),
             "mod" => Self::Arithmetic(Operator::Modulo),
+            "zero?" => Self::Sign(Comparison::Equal),
+            "minus?" => Self::Sign(Comparison::Less),
+            "plus?" => Self::Sign(Comparison::Greater),
             "=" => Self::Compare(Comparison::Equal),
             "<" => Self::Compare(Comparison::Less),
             ">" => Self::Compare(Comparison::Greater),
@@ -201,6 +205,7 @@ pub(crate) fn compute(
         }
         (Builtin::Arithmetic(operator @ (Operator::Add | Operator::Multiply)), _)
         | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments),
+        (Builtin::Sign(comparison), [value]) => compare(comparison, &[value.clone(), Value::Integer(0)]),
         (Builtin::Compare(comparison), [_, ..]) => compare(comparison, arguments),
         (Builtin::Empty, [value]) => Ok(truth(matches!(value, Value::Empty))),
         (Builtin::Is(test), [value]) => Ok(truth(test(value))),
