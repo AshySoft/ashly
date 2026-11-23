@@ -2,6 +2,7 @@ mod builtins;
 mod calls;
 mod case;
 mod disassembly;
+mod files;
 mod forms;
 mod load;
 mod macros;

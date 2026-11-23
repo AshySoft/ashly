@@ -1,4 +1,5 @@
 use std::fmt::{self, Display, Formatter};
+use std::io;
 use std::sync::Arc;
 
 use crate::printer::Culprit;
@@ -36,6 +37,8 @@ pub enum ErrorKind {
     IntegerOutOfRange(Culprit),
     FloatOutOfRange(Culprit),
     NoForms,
+    CannotLoad(String, io::Error),
+    CircularLoad(String),
     Malformed(&'static str),
     NotAName(Culprit),
     Reserved(Culprit),
@@ -73,7 +76,7 @@ impl Position {
         Self { source, line: 1, column: 1 }
     }
 
-    fn source_in(self, sources: &[Arc<str>]) -> Option<&str> {
+    pub(crate) fn source_in(self, sources: &[Arc<str>]) -> Option<&str> {
         let index = usize::try_from(self.source).ok()?.checked_sub(1)?;
         sources.get(index).map(AsRef::as_ref)
     }
@@ -126,6 +129,8 @@ impl Display for ErrorKind {
             Self::IntegerOutOfRange(token) => write!(f, "integer out of range: {token}"),
             Self::FloatOutOfRange(token) => write!(f, "float out of range: {token}"),
             Self::NoForms => f.write_str("no forms"),
+            Self::CannotLoad(path, error) => write!(f, "cannot load {path}: {error}"),
+            Self::CircularLoad(path) => write!(f, "circular load: {path}"),
             Self::Malformed(form) => write!(f, "malformed {form}"),
             Self::NotAName(value) => write!(f, "not a name: {value}"),
             Self::Reserved(name) => write!(f, "reserved name: {name}"),

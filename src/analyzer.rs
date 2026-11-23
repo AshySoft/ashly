@@ -10,7 +10,7 @@ use crate::reader::DEPTH_LIMIT;
 use crate::value::{Cons, Symbol, Value};
 use crate::{Interpreter, Operator};
 
-const RESERVED: [&str; 14] = [
+const RESERVED: [&str; 15] = [
     "quote",
     "backquote",
     "lambda",
@@ -22,6 +22,7 @@ const RESERVED: [&str; 14] = [
     "block",
     "return-from",
     "case",
+    "load",
     "fn",
     "var",
     "macro",
@@ -166,7 +167,7 @@ pub(crate) struct Analyzer<'a> {
 }
 
 impl<'a> Analyzer<'a> {
-    pub(crate) fn new(interpreter: &'a mut Interpreter) -> Self {
+    pub(crate) fn new(interpreter: &'a mut Interpreter, depth: usize) -> Self {
         Self {
             interpreter,
             locals: Vec::new(),
@@ -174,7 +175,7 @@ impl<'a> Analyzer<'a> {
             functions: Vec::new(),
             function: 0,
             made: 0,
-            depth: 0,
+            depth,
             trusted: Vec::new(),
         }
     }
@@ -187,9 +188,22 @@ impl<'a> Analyzer<'a> {
             self.leave_expansion();
             return Ok(value);
         }
-        if !matches!(&cell.car, Value::Symbol(operator) if operator.name() == "progn") {
-            return self.run(form, at);
+        match &cell.car {
+            Value::Symbol(operator) if operator.name() == "progn" => self.forms(cell, at),
+            Value::Symbol(operator) if operator.name() == "load" => self.load(cell, at),
+            _ => self.run(form, at),
         }
+    }
+
+    fn load(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
+        let Some([Value::String(path)]) = elements(&cell.cdr).as_deref() else { return malformed("load", at) };
+        self.descend(at)?;
+        self.interpreter.load_file(path, at, self.depth)?;
+        self.depth -= 1;
+        Ok(Value::True)
+    }
+
+    fn forms(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
         let Some(forms) = elements(&cell.cdr).filter(|forms| !forms.is_empty()) else {
             return malformed("progn", at);
         };
@@ -682,6 +696,7 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
     let misplaced = match form {
         "fn" => place == Place::Inner,
         "var" | "macro" => place != Place::TopLevel,
+        "load" => true,
         _ => false,
     };
     if misplaced { fail(ErrorKind::Misplaced(form), at) } else { Ok((operator, form)) }
