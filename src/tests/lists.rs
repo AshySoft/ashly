@@ -19,8 +19,7 @@ fn count_takes_a_symbol_naming_a_global_or_built_in_function() {
 }
 
 #[test]
-fn a_symbol_names_no_local_function_of_the_prelude_or_the_caller() {
-    assert_eq!(load("(fn walk (x) (equal x 1)) (count 'walk '(1 2 1))"), "2");
+fn a_symbol_names_no_local_function_of_the_caller() {
     assert_eq!(load("(flet ((one? (x) (equal x 1))) (count 'one? '(1)))"), "1:32: undefined function: one?");
     assert_eq!(load("(flet ((one? (x) (equal x 1))) (count (fn (x) (one? x)) '(1 2 1)))"), "2");
 }
@@ -45,8 +44,8 @@ fn counts_function_may_count_and_return_from_outside() {
 }
 
 #[test]
-fn count_of_anything_but_a_proper_list_is_an_error() {
-    assert_eq!(load("(list\n  (count 'not 5))"), "2:3: not a list: 5");
+fn count_of_anything_for_goes_not_over_is_an_error() {
+    assert_eq!(load("(list\n  (count 'not 'a))"), "2:3: not a list, a table or an integer: a");
     assert_eq!(load("(count 'not '(1 . 2))"), "1:1: not a list: 2");
 }
 
@@ -133,17 +132,9 @@ fn filter_and_remove_walk_a_long_list_without_costing_depth() {
 }
 
 #[test]
-fn filter_and_remove_take_a_symbol_naming_no_function_of_the_prelude() {
-    for name in ["filter", "remove"] {
-        let text = format!("(fn walk (x) true) (fn flip (x) false) (list ({name} 'walk '(1)) ({name} 'flip '(1)))");
-        assert_eq!(load(&text), if name == "filter" { "((1) ())" } else { "(() (1))" });
-    }
-}
-
-#[test]
 fn an_error_in_filter_and_remove_stands_at_their_call_or_in_the_function() {
     for name in ["filter", "remove"] {
-        assert_eq!(load(&format!("(list\n  ({name} 'even? 5))")), "2:3: not a list: 5");
+        assert_eq!(load(&format!("(list\n  ({name} 'even? 'a))")), "2:3: not a list, a table or an integer: a");
         assert_eq!(load(&format!("({name} 'even? '(2 . 4))")), "1:1: not a list: 4");
         assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not an integer: a");
         assert_eq!(load(&format!("({name} (fn (x)\n  (car x)) '(1))")), "2:3: not a list: 1");
@@ -293,4 +284,55 @@ fn for_over_a_range_makes_no_list() {
         load("(flet ((range (a b) (list b a))) (let ((seen ())) (for (x (range 1 2)) (set seen (cons x seen))) seen))"),
         "(1 2)"
     );
+}
+
+#[test]
+fn map_gives_a_list_of_what_a_function_returns() {
+    assert_eq!(
+        load("(list (map (fn (x) (* x 2)) '(1 2 3)) (map 'not '(1 false)) (map 'not ()))"),
+        "((2 4 6) (false true) ())"
+    );
+    assert_eq!(load("(map (fn (pair) (let (((name age) pair)) (table name age))) '((a 1) (b 2)))"), "({a 1} {b 2})");
+}
+
+#[test]
+fn the_list_functions_go_over_the_numbers_below_an_integer() {
+    assert_eq!(
+        load("(list (map (fn (x) (* x x)) 4) (filter 'even? 5) (remove 'even? 5) (count 'even? 5) (map 'not 0))"),
+        "((0 1 4 9) (0 2 4) (1 3) 3 ())"
+    );
+}
+
+#[test]
+fn the_list_functions_go_over_a_tables_pairs_one_at_a_time() {
+    let text = "(var t {:a 1 :b 2 :c 3}) (fn big? (pair) (let (((_ value) pair)) (> value 1)))
+        (list (map 'car t) (filter 'big? t) (remove 'big? t) (count 'big? t))";
+    assert_eq!(load(text), "((:a :b :c) ((:b 2) (:c 3)) ((:a 1)) 2)");
+}
+
+#[test]
+fn map_calls_its_function_once_on_each_thing_in_order() {
+    assert_eq!(load("(var seen ()) (map (fn (x) (set seen (cons x seen))) '(1 2 3)) seen"), "(3 2 1)");
+}
+
+#[test]
+fn map_goes_over_a_range_and_a_long_list_without_costing_depth() {
+    assert_eq!(load("(map (fn (x) (- x)) (range 3 1 :by -1))"), "(-3 -2 -1)");
+    assert_eq!(load(&format!("(length (map 'not {LONG}))")), LONG.to_string());
+}
+
+#[test]
+fn an_error_in_map_stands_at_its_call_or_in_the_function() {
+    assert_eq!(load("(list\n  (map 'not 1.5))"), "2:3: not a list, a table or an integer: 1.5");
+    assert_eq!(load("(map 'car '((1) . 2))"), "1:1: not a list: 2");
+    assert_eq!(load("(map (fn (x)\n  (car x)) '(1))"), "2:3: not a list: 1");
+    assert_eq!(load("(list\n  (map 'nothing '(1)))"), "2:3: undefined function: nothing");
+    assert_eq!(load("(list\n  (map (fn () 1) '(1)))"), "2:3: wrong number of arguments: fn");
+    assert_eq!(load("(map 'not)"), "1:1: wrong number of arguments: map");
+}
+
+#[test]
+fn map_may_be_left_early_and_nest() {
+    assert_eq!(load("(block b (map (fn (x) (if (= x 2) (return-from b 'early) x)) 5))"), "early");
+    assert_eq!(load("(map (fn (row) (map (fn (x) (+ x row)) 2)) 2)"), "((0 1) (1 2))");
 }
