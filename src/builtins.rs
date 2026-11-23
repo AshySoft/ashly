@@ -7,6 +7,7 @@ use crate::error::ErrorKind;
 use crate::printer::{Culprit, culprit};
 use crate::table::{Table, contents};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
+use crate::walk::zip;
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -23,6 +24,7 @@ pub(crate) enum Builtin {
     Append,
     Distinct,
     Range,
+    Zip,
     Table,
     With,
     Without,
@@ -85,6 +87,7 @@ impl Builtin {
             "append" => Self::Append,
             "distinct" => Self::Distinct,
             "range" => Self::Range,
+            "zip" => Self::Zip,
             "table" => Self::Table,
             "with" => Self::With,
             "without" => Self::Without,
@@ -242,6 +245,7 @@ pub(crate) fn compute(
         (Builtin::Append, [lists @ .., last]) if !lists.is_empty() => append(lists, last),
         (Builtin::Distinct, [list]) => distinct(list),
         (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
+        (Builtin::Zip, [_, ..]) => zip(arguments),
         (Builtin::Table, parts) => with(Table::default(), parts),
         (Builtin::With, [table, parts @ ..]) => with(Table::clone(of(table)?), parts),
         (Builtin::Without, [table, keys @ ..]) => {

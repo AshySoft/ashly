@@ -42,6 +42,7 @@ pub(crate) enum Op {
     Walk,
     WalkRange(usize),
     Next { slot: usize, target: usize },
+    NextRow { row: usize, target: usize },
     Drop(usize),
     Unwind { values: usize, builders: usize },
     Closure(usize),
@@ -95,10 +96,18 @@ pub(crate) struct Code {
     pub(crate) keys: Vec<Box<[Symbol]>>,
     pub(crate) cases: Vec<Vec<(Value, usize)>>,
     pub(crate) tables: Vec<Box<[Value]>>,
+    pub(crate) rows: Vec<Row>,
     pub(crate) cells: usize,
     pub(crate) required: usize,
     pub(crate) more: bool,
     pub(crate) direct: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Row {
+    pub(crate) slot: usize,
+    pub(crate) count: usize,
+    pub(crate) spread: bool,
 }
 
 pub(crate) struct Nested {
@@ -203,6 +212,10 @@ impl Code {
             Op::Walk => "walk".to_owned(),
             Op::WalkRange(count) => format!("walk-range {count}"),
             Op::Next { slot, target } => format!("next {slot} else {target}"),
+            Op::NextRow { row, target } => {
+                let Row { slot, count, spread } = self.rows[row];
+                format!("next-row {slot} {count}{} else {target}", if spread { " spread" } else { "" })
+            }
             Op::Drop(values) => format!("drop {values}"),
             Op::Unwind { values, builders } => format!("unwind {values} {builders}"),
             Op::Closure(function) => format!("closure {function}"),

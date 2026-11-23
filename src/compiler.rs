@@ -5,7 +5,7 @@ use crate::analyzer::{
     Binding, Block, Callee, Clause, Group, Kind, Lambda, Local, Node, Parameters, Target, Template, Variable,
 };
 use crate::builtins::Builtin;
-use crate::code::{Access, Code, GroupCode, Nested, Op, Site, Tail};
+use crate::code::{Access, Code, GroupCode, Nested, Op, Row, Site, Tail};
 use crate::error::Position;
 use crate::value::{Symbol, Value};
 
@@ -151,6 +151,7 @@ impl<'a> Compiler<'a> {
             | Op::JumpIfFalse(target)
             | Op::Key { target, .. }
             | Op::Next { target, .. }
+            | Op::NextRow { target, .. }
             | Op::Catch { target, .. } => {
                 *target = here;
             }
@@ -351,27 +352,65 @@ impl<'a> Compiler<'a> {
 
     fn walk(&mut self, Binding { target, value, at: bound }: &Binding, body: &[Node], at: Position) {
         let slot = self.state().depth;
-        match &value.kind {
-            Kind::Call(callee, arguments) if matches!(**callee, Callee::Builtin(Builtin::Range, _)) => {
-                for argument in arguments {
-                    self.node(argument, false);
-                }
-                self.emit(Op::WalkRange(arguments.len()), value.at);
-            }
-            _ => {
-                self.node(value, false);
-                self.emit(Op::Walk, *bound);
-            }
+        let zipped = match &value.kind {
+            Kind::Call(callee, walked) if matches!(**callee, Callee::Builtin(Builtin::Zip, _)) => &**walked,
+            _ => &[],
+        };
+        for walked in zipped {
+            self.place(walked, value.at);
+        }
+        if zipped.is_empty() {
+            self.place(value, *bound);
         }
         let depth = self.state().depth;
-        let next = self.emit(Op::Next { slot, target: 0 }, *bound);
-        self.name(target, *bound, false);
+        let next = match (zipped.len(), names(target)) {
+            (0, _) => {
+                let next = self.emit(Op::Next { slot, target: 0 }, *bound);
+                self.name(target, *bound, false);
+                next
+            }
+            (count, Some(names)) if names.len() == count => {
+                let next = self.next_row(Row { slot, count, spread: true }, *bound);
+                for (index, name) in names.into_iter().enumerate() {
+                    name.slot.set(depth + index);
+                    self.enclose(name, *bound);
+                }
+                next
+            }
+            (count, _) => {
+                let next = self.next_row(Row { slot, count, spread: false }, *bound);
+                self.name(target, *bound, false);
+                next
+            }
+        };
         self.body(body, false);
         let values = self.state().depth - depth;
         self.emit(Op::Drop(values), at);
         self.emit(Op::Jump(next), at);
         self.patch(next);
         self.state().depth = slot + 1;
+    }
+
+    fn place(&mut self, walked: &Node, at: Position) {
+        match &walked.kind {
+            Kind::Call(callee, arguments) if matches!(**callee, Callee::Builtin(Builtin::Range, _)) => {
+                for argument in arguments {
+                    self.node(argument, false);
+                }
+                self.emit(Op::WalkRange(arguments.len()), walked.at);
+            }
+            _ => {
+                self.node(walked, false);
+                self.emit(Op::Walk, at);
+            }
+        }
+    }
+
+    fn next_row(&mut self, row: Row, at: Position) -> usize {
+        let index = push(&mut self.state().code.rows, row);
+        let next = self.emit(Op::NextRow { row: index, target: 0 }, at);
+        self.state().depth += if row.spread { row.count } else { 1 };
+        next
     }
 
     fn declare(&mut self, local: &Local, at: Position) {
@@ -627,6 +666,13 @@ impl<'a> Compiler<'a> {
                 self.emit(Op::Markers(*splice), at);
             }
         }
+    }
+}
+
+fn names(target: &Target) -> Option<Vec<&Rc<Local>>> {
+    match target {
+        Target::List(parameters) if !parameters.open() => parameters.required.iter().map(Target::name).collect(),
+        _ => None,
     }
 }
 

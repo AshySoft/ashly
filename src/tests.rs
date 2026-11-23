@@ -18,6 +18,7 @@ mod reader;
 mod stop;
 mod tables;
 mod tail;
+mod zip;
 
 use crate::{Error, Interpreter, Value};
 

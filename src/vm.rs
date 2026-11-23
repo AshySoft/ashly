@@ -6,11 +6,12 @@ use std::{iter, mem};
 
 use crate::analyzer::elements;
 use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, compute, equal_atoms, truth};
-use crate::code::{Access, Code, Env, Op, Site, Tail, Upvalue};
+use crate::code::{Access, Code, Env, Op, Row, Site, Tail, Upvalue};
 use crate::error::{Error, ErrorKind, Position};
 use crate::printer::culprit;
 use crate::table::Table;
 use crate::value::{Cons, Function, Symbol, Value};
+use crate::walk::{self, PLACE, Place, advance, start};
 use crate::{Interpreter, Operator};
 
 const OPERAND: &str = "the compiler counted the operands";
@@ -160,23 +161,23 @@ impl Machine {
     }
 
     #[inline]
-    fn next(&mut self, slot: usize) -> Result<Option<Value>, ErrorKind> {
-        let Some([rest, next, step, ..]) = self.stack.get_mut(slot..) else { unreachable!("a loop keeps its place") };
-        match (&*rest, &*next, &*step) {
-            (Value::Cons(cell), ..) => {
-                let (car, cdr) = (cell.car.clone(), cell.cdr.clone());
-                *rest = cdr;
-                Ok(Some(car))
-            }
-            (&Value::Integer(last), &Value::Integer(at), &Value::Integer(step))
-                if (step > 0 && at <= last) || (step < 0 && at >= last) =>
-            {
-                *next = at.checked_add(step).map_or(Value::Empty, Value::Integer);
-                Ok(Some(Value::Integer(at)))
-            }
-            (Value::Empty, ..) | (_, _, Value::Integer(_)) => Ok(None),
-            (tail, ..) => Err(ErrorKind::NotAList(culprit(tail))),
+    fn place(&mut self, slot: usize) -> &mut Place {
+        self.stack[slot..].first_chunk_mut().expect("a loop keeps its places")
+    }
+
+    #[inline]
+    fn next_row(&mut self, Row { slot, count, spread }: Row) -> Result<bool, ErrorKind> {
+        let start = self.stack.len();
+        for index in 0..count {
+            let Some(value) = advance(self.place(slot + index * PLACE))? else { return Ok(false) };
+            self.stack.push(value);
         }
+        if !spread {
+            let row = Value::list(&self.stack[start..]);
+            self.cut(start);
+            self.stack.push(row);
+        }
+        Ok(true)
     }
 
     #[inline]
@@ -337,7 +338,7 @@ impl Interpreter {
                         Value::False => pc = target,
                         value => value.release(),
                     },
-                    Op::Next { slot, target } => match m.next(base + slot) {
+                    Op::Next { slot, target } => match advance(m.place(base + slot)) {
                         Ok(Some(value)) => m.stack.push(value),
                         Ok(None) => {
                             m.cut(base + slot);
@@ -346,6 +347,18 @@ impl Interpreter {
                         }
                         Err(kind) => return Err(self.fail(kind)),
                     },
+                    Op::NextRow { row, target } => {
+                        let row = code.rows[row];
+                        match m.next_row(Row { slot: base + row.slot, ..row }) {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                m.cut(base + row.slot);
+                                m.stack.push(Value::Empty);
+                                pc = target;
+                            }
+                            Err(kind) => return Err(self.fail(kind)),
+                        }
+                    }
                     Op::Drop(values) => {
                         let length = m.stack.len() - values;
                         m.cut(length);
@@ -441,13 +454,8 @@ impl Interpreter {
             }
             Op::Walk => {
                 let walked = m.pop();
-                let place = match walked {
-                    Value::Integer(end) => counting(&Range { first: 0, last: end.saturating_sub(1), step: 1 }),
-                    Value::Table(table) => [table.pairs(), Value::Empty, Value::Empty],
-                    Value::Cons(_) | Value::Empty => [walked, Value::Empty, Value::Empty],
-                    _ => return Err(self.fail(ErrorKind::NotWalkable(culprit(&walked)))),
-                };
-                m.stack.extend(place);
+                let place = start(walked).map_err(|kind| self.fail(kind))?;
+                self.machine.stack.extend(place);
             }
             Op::WalkRange(count) => {
                 let start = m.stack.len() - count;
@@ -455,7 +463,7 @@ impl Interpreter {
                     [first, last, options @ ..] => Range::of(first, last, options),
                     _ => Err(ErrorKind::ArgumentCount(culprit("range"))),
                 };
-                let place = range.map_err(|kind| self.fail(kind)).map(|range| counting(&range))?;
+                let place = range.map_err(|kind| self.fail(kind)).map(|range| walk::count(&range))?;
                 let m = &mut self.machine;
                 m.cut(start);
                 m.stack.extend(place);
@@ -723,10 +731,6 @@ impl Interpreter {
             None => Err(self.fail(ErrorKind::UndefinedFunction(culprit(name.name())))),
         }
     }
-}
-
-fn counting(range: &Range) -> [Value; 3] {
-    [range.last, range.first, range.step].map(Value::Integer)
 }
 
 fn accepts(required: usize, more: bool, count: usize) -> bool {

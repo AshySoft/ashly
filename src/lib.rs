@@ -13,6 +13,7 @@ mod table;
 mod tests;
 mod value;
 mod vm;
+mod walk;
 
 pub use error::{Error, ErrorKind, Position};
 pub use printer::Culprit;
