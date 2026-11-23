@@ -20,7 +20,7 @@ pub(crate) enum Builtin {
     Not,
     Gensym,
     Arithmetic(Operator),
-    Compare(fn(Ordering) -> bool),
+    Compare(Comparison),
     Is(fn(&Value) -> bool),
 }
 
@@ -30,6 +30,15 @@ pub(crate) enum Operator {
     Subtract,
     Multiply,
     Divide,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Comparison {
+    Equal,
+    Less,
+    Greater,
+    AtMost,
+    AtLeast,
 }
 
 #[derive(Clone, Copy)]
@@ -55,11 +64,11 @@ impl Builtin {
             "-" => Self::Arithmetic(Operator::Subtract),
             "*" => Self::Arithmetic(Operator::Multiply),
             "/" => Self::Arithmetic(Operator::Divide),
-            "=" => Self::Compare(Ordering::is_eq),
-            "<" => Self::Compare(Ordering::is_lt),
-            ">" => Self::Compare(Ordering::is_gt),
-            "<=" => Self::Compare(Ordering::is_le),
-            ">=" => Self::Compare(Ordering::is_ge),
+            "=" => Self::Compare(Comparison::Equal),
+            "<" => Self::Compare(Comparison::Less),
+            ">" => Self::Compare(Comparison::Greater),
+            "<=" => Self::Compare(Comparison::AtMost),
+            ">=" => Self::Compare(Comparison::AtLeast),
             "cons?" => Self::Is(|value| matches!(value, Value::Cons(_))),
             "symbol?" => Self::Is(|value| matches!(value, Value::Symbol(_) | Value::Keyword(_))),
             "number?" => Self::Is(|value| matches!(value, Value::Integer(_) | Value::Float(_))),
@@ -79,7 +88,7 @@ impl Operator {
         }
     }
 
-    fn integers(self, left: i64, right: i64) -> Option<i64> {
+    pub(crate) fn integers(self, left: i64, right: i64) -> Option<i64> {
         match self {
             Self::Add => left.checked_add(right),
             Self::Subtract => left.checked_sub(right),
@@ -94,6 +103,28 @@ impl Operator {
             Self::Subtract => left - right,
             Self::Multiply => left * right,
             Self::Divide => left / right,
+        }
+    }
+}
+
+impl Comparison {
+    pub(crate) fn integers(self, left: i64, right: i64) -> bool {
+        match self {
+            Self::Equal => left == right,
+            Self::Less => left < right,
+            Self::Greater => left > right,
+            Self::AtMost => left <= right,
+            Self::AtLeast => left >= right,
+        }
+    }
+
+    fn holds(self, order: Ordering) -> bool {
+        match self {
+            Self::Equal => order.is_eq(),
+            Self::Less => order.is_lt(),
+            Self::Greater => order.is_gt(),
+            Self::AtMost => order.is_le(),
+            Self::AtLeast => order.is_ge(),
         }
     }
 }
@@ -126,7 +157,7 @@ pub(crate) fn compute(
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Arithmetic(operator @ (Operator::Add | Operator::Multiply)), _)
         | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments),
-        (Builtin::Compare(test), [_, ..]) => compare(test, arguments),
+        (Builtin::Compare(comparison), [_, ..]) => compare(comparison, arguments),
         (Builtin::Is(test), [value]) => Ok(truth(test(value))),
         _ => Err(ErrorKind::ArgumentCount(culprit(name.name()))),
     }
@@ -140,7 +171,7 @@ fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, ErrorKind> {
     }
 }
 
-fn truth(test: bool) -> Value {
+pub(crate) fn truth(test: bool) -> Value {
     if test { Value::True } else { Value::False }
 }
 
@@ -219,10 +250,10 @@ fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<
     fold.map(Value::Float)
 }
 
-fn compare(test: fn(Ordering) -> bool, arguments: &[Value]) -> Result<Value, ErrorKind> {
+fn compare(comparison: Comparison, arguments: &[Value]) -> Result<Value, ErrorKind> {
     check_numbers(arguments)?;
     let mut pairs = arguments.array_windows().filter_map(|[left, right]| number(left).zip(number(right)));
-    Ok(truth(pairs.all(|(left, right)| test(order(left, right)))))
+    Ok(truth(pairs.all(|(left, right)| comparison.holds(order(left, right)))))
 }
 
 fn order(left: Number, right: Number) -> Ordering {

@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::analyzer::{Block, Callee, Group, Kind, Lambda, Local, Node, Parameters, Target, Template, Variable};
+use crate::builtins::Builtin;
 use crate::code::{Access, Code, GroupCode, Nested, Op, Site};
 use crate::error::Position;
 use crate::value::{Symbol, Value};
@@ -111,6 +112,7 @@ impl<'a> Compiler<'a> {
             | Op::EnterList
             | Op::Throw(_)
             | Op::Return => (0, 1),
+            Op::Arithmetic { .. } | Op::Compare { .. } => (1, 2),
             Op::Unwind { values, .. } => (0, values),
             Op::Builtin { count, .. }
             | Op::Global { count, .. }
@@ -456,8 +458,12 @@ impl<'a> Compiler<'a> {
         let count = arguments.len();
         let op = match callee {
             Callee::Builtin(builtin, name) => {
-                let builtin = push(&mut self.state().code.builtins, (*builtin, name.clone()));
-                Op::Builtin { builtin, count }
+                let index = push(&mut self.state().code.builtins, (*builtin, name.clone()));
+                match (*builtin, count) {
+                    (Builtin::Arithmetic(operator), 2) => Op::Arithmetic { operator, builtin: index },
+                    (Builtin::Compare(comparison), 2) => Op::Compare { comparison, builtin: index },
+                    _ => Op::Builtin { builtin: index, count },
+                }
             }
             Callee::Global(name) => Op::Global { global: self.interpreter.operators.id(name), count, tail },
             Callee::Local(group, member) => {

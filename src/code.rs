@@ -3,7 +3,7 @@ use std::fmt::Write;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::builtins::Builtin;
+use crate::builtins::{Builtin, Comparison, Operator};
 use crate::error::{Position, located};
 use crate::value::{Function, Symbol, Value};
 
@@ -45,6 +45,8 @@ pub(crate) enum Op {
     ListSplice,
     ListEnd,
     Markers(bool),
+    Arithmetic { operator: Operator, builtin: usize },
+    Compare { comparison: Comparison, builtin: usize },
     Builtin { builtin: usize, count: usize },
     Global { global: usize, count: usize, tail: bool },
     Local { callee: usize, count: usize, tail: bool },
@@ -185,6 +187,8 @@ impl Code {
             Op::ListSplice => "list-splice".to_owned(),
             Op::ListEnd => "list-end".to_owned(),
             Op::Markers(splice) => format!("markers{}", if splice { " splice" } else { "" }),
+            Op::Arithmetic { builtin, .. } => format!("arithmetic {}", self.builtins[builtin].1.name()),
+            Op::Compare { builtin, .. } => format!("compare {}", self.builtins[builtin].1.name()),
             Op::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].1.name()),
             Op::Global { global, count, tail: is_tail } => {
                 format!("call {} {count}{}", names.operators[global].name(), tail(is_tail))

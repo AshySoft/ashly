@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
 use crate::analyzer::elements;
-use crate::builtins::{Builtin, compute};
+use crate::builtins::{Builtin, compute, truth};
 use crate::code::{Access, Code, Env, Op, Upvalue};
 use crate::error::{Error, ErrorKind, Position};
 use crate::printer::culprit;
@@ -115,6 +115,18 @@ impl Machine {
 
     fn binding(&mut self) -> &mut Vec<Value> {
         self.arguments.last_mut().expect(BINDING)
+    }
+
+    fn integers(&self) -> Option<(i64, i64)> {
+        match self.stack.last_chunk() {
+            Some(&[Value::Integer(left), Value::Integer(right)]) => Some((left, right)),
+            _ => None,
+        }
+    }
+
+    fn replace_pair(&mut self, value: Value) {
+        self.stack.pop();
+        *self.stack.last_mut().expect(OPERAND) = value;
     }
 
     fn upvalue(&self, access: Access) -> Upvalue {
@@ -318,17 +330,17 @@ impl Interpreter {
                     let operands = m.builders.pop().expect(BUILDING);
                     m.building().extend(operands.into_iter().map(|operand| Value::marker(operand, splice)));
                 }
-                Op::Builtin { builtin, count } => {
-                    let start = m.stack.len() - count;
-                    let (builtin, name) = &frame.code.builtins[builtin];
-                    match compute(*builtin, name, &m.stack[start..], &mut self.symbols) {
-                        Ok(value) => {
-                            m.stack.truncate(start);
-                            m.stack.push(value);
-                        }
-                        Err(kind) => return Err(self.fail(kind)),
+                Op::Arithmetic { operator, builtin } => {
+                    match m.integers().and_then(|(left, right)| operator.integers(left, right)) {
+                        Some(result) => m.replace_pair(Value::Integer(result)),
+                        None => self.builtin(builtin, 2)?,
                     }
                 }
+                Op::Compare { comparison, builtin } => match m.integers() {
+                    Some((left, right)) => m.replace_pair(truth(comparison.integers(left, right))),
+                    None => self.builtin(builtin, 2)?,
+                },
+                Op::Builtin { builtin, count } => self.builtin(builtin, count)?,
                 Op::Global { global, count, tail } => {
                     let Some(Operator::Function(function)) = &self.operators.values[global] else {
                         let name = culprit(self.operators.names[global].name());
@@ -399,6 +411,20 @@ impl Interpreter {
             self.remember(cell);
         }
         *cell.borrow_mut() = value;
+    }
+
+    fn builtin(&mut self, builtin: usize, count: usize) -> Result<(), Error> {
+        let m = &mut self.machine;
+        let start = m.stack.len() - count;
+        let (builtin, name) = &m.frames.last().expect(RUNNING).code.builtins[builtin];
+        match compute(*builtin, name, &m.stack[start..], &mut self.symbols) {
+            Ok(value) => {
+                m.stack.truncate(start);
+                m.stack.push(value);
+                Ok(())
+            }
+            Err(kind) => Err(self.fail(kind)),
+        }
     }
 
     fn enter_target(&mut self, target: Target, count: usize, tail: bool) -> Result<(), Error> {

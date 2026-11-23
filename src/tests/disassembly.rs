@@ -18,7 +18,7 @@ fn each_top_level_form_lists_its_instructions_beside_their_lines_and_columns() {
     let first = "top level a.ash:1:1\n     0  1:1       constant 1\n     1  1:1       define-var a\n     \
         2  1:1       constant a\n     3  1:1       return\n";
     let second = "top level a.ash:2:1\n     0  2:1       get-global a\n     1  3:3       constant 2\n     \
-        2  3:3       builtin - 1\n     3  2:1       builtin + 2\n     4  2:1       return\n";
+        2  3:3       builtin - 1\n     3  2:1       arithmetic +\n     4  2:1       return\n";
     assert_eq!(listings, [first, second]);
 }
 

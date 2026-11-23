@@ -77,3 +77,9 @@ fn comparisons_compare_integers_and_floats_by_value() {
     let text = "(list (= 1 1.0) (< 1 1.5) (> -1 -1.5) (= 9007199254740993 9007199254740992.0) (> 9007199254740993 9007199254740992.0))";
     assert_eq!(load(text), "(true true true false true)");
 }
+
+#[test]
+fn comparisons_of_two_integers_hold_by_their_order() {
+    let text = "(list (= 1 1) (= 1 2) (< 1 2) (< 1 1) (> 2 1) (> 1 1) (<= 1 1) (<= 2 1) (>= 1 1) (>= 1 2))";
+    assert_eq!(load(text), "(true false true false true false true false true false)");
+}
