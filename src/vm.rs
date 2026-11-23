@@ -602,6 +602,9 @@ impl Interpreter {
         let (mut builtin, mut name) = (site.builtin, site.name.clone());
         let start = self.machine.stack.len() - count;
         loop {
+            if matches!(builtin, Builtin::Expand) {
+                return self.expand(&name, start, tail);
+            }
             let spreads = matches!(builtin, Builtin::Apply);
             if self.machine.stack.len() - start < 1 + usize::from(spreads) {
                 return Err(self.fail(ErrorKind::ArgumentCount(culprit(name.name()))));
@@ -616,12 +619,27 @@ impl Interpreter {
                 self.machine.stack.extend(spread.into_iter().cloned());
             }
             match target {
-                Target::Builtin(next @ (Builtin::Call | Builtin::Apply), next_name) => {
+                Target::Builtin(next @ (Builtin::Call | Builtin::Apply | Builtin::Expand), next_name) => {
                     (builtin, name) = (next, next_name);
                 }
                 target => return self.enter_target(target, self.machine.stack.len() - start, tail),
             }
         }
+    }
+
+    fn expand(&mut self, name: &Symbol, start: usize, tail: bool) -> Result<(), Error> {
+        let [form] = &self.machine.stack[start..] else {
+            return Err(self.fail(ErrorKind::ArgumentCount(culprit(name.name()))));
+        };
+        let Value::Cons(cell) = form else { return Ok(()) };
+        let Value::Symbol(operator) = &cell.car else { return Ok(()) };
+        let Some(Operator::Macro(function)) = self.operators.get(operator) else { return Ok(()) };
+        let Some(arguments) = elements(&cell.cdr) else { return Err(self.fail(ErrorKind::Malformed("call"))) };
+        let arguments: Vec<Value> = arguments.into_iter().cloned().collect();
+        let (code, env, count) = (Rc::clone(&function.code), function.env.clone(), arguments.len());
+        self.machine.stack.truncate(start);
+        self.machine.stack.extend(arguments);
+        self.enter(code, env, count, tail)
     }
 
     fn resolve(&self, function: &Value, locals: &[(Symbol, Access, usize)]) -> Result<Target, Error> {

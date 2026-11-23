@@ -359,6 +359,7 @@ impl<'a> Analyzer<'a> {
             Some(builtin @ (Builtin::Call | Builtin::Apply)) => {
                 Callee::Dynamic(builtin, name.clone(), self.functions.as_slice().into())
             }
+            Some(builtin @ Builtin::Expand) => Callee::Dynamic(builtin, name.clone(), Box::default()),
             Some(builtin) => Callee::Builtin(builtin, name.clone()),
             None => Callee::Global(name.clone()),
         }

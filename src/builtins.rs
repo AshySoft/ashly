@@ -12,6 +12,7 @@ const OPERAND: &str = "an identity stands in for a missing operand";
 pub(crate) enum Builtin {
     Call,
     Apply,
+    Expand,
     Error,
     Cons,
     Car,
@@ -60,6 +61,7 @@ impl Builtin {
         Some(match name {
             "call" => Self::Call,
             "apply" => Self::Apply,
+            "expand" => Self::Expand,
             "error" => Self::Error,
             "cons" => Self::Cons,
             "car" => Self::Car,

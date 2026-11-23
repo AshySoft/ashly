@@ -1,4 +1,4 @@
-use super::{LONG, load};
+use super::{DEPTH_LIMIT, LONG, load};
 
 const NEST: &str = "(fn nest (n x) (if (= n 0) x (nest (- n 1) (list x))))";
 
@@ -147,4 +147,60 @@ fn a_function_object_in_a_form_a_macro_built_is_refused() {
 #[test]
 fn a_macro_expanding_to_its_own_call_stops_at_the_readers_limit() {
     assert_eq!(load("(macro m () '(m)) (m)"), "1:19: lists nested more than 1000 deep");
+}
+
+#[test]
+fn expand_gives_what_a_macro_makes_of_a_form() {
+    assert_eq!(load("(expand '(and a b))"), "(if a b false)");
+    assert_eq!(load("(macro m ((a b) &rest c) `(list ,b ,a ,@c)) (expand '(m (1 2) 3 4))"), "(list 2 1 3 4)");
+}
+
+#[test]
+fn expand_expands_once_and_nothing_inside() {
+    assert_eq!(load("(expand '(and a b c))"), "(if a (and b c) false)");
+    assert_eq!(load("(macro m (a) `(and ,a 1)) (expand '(m (and 2 3)))"), "(and (and 2 3) 1)");
+}
+
+#[test]
+fn expand_gives_back_a_form_that_is_not_a_macro_call() {
+    assert_eq!(
+        load("(list (expand 'a) (expand 1) (expand ()) (expand '(if a b c)) (expand '(list a)) (expand '(1 2)))"),
+        "(a 1 () (if a b c) (list a) (1 2))"
+    );
+    assert_eq!(load("(expand '(call 'and))"), "(call 'and)");
+}
+
+#[test]
+fn expand_runs_no_form_it_expands() {
+    assert_eq!(load("(var n 0) (macro m (a) `(progn ,a ,a)) (expand '(m (set n 1))) n"), "0");
+}
+
+#[test]
+fn expand_sees_a_global_macro_a_local_function_hides() {
+    assert_eq!(load("(flet ((and (a) a)) (expand '(and 1 2)))"), "(if 1 2 false)");
+}
+
+#[test]
+fn expand_is_called_through_call_and_apply() {
+    assert_eq!(load("(call 'expand '(and a b))"), "(if a b false)");
+    assert_eq!(load("(apply 'expand '((and a b)))"), "(if a b false)");
+}
+
+#[test]
+fn expand_in_tail_position_costs_no_depth() {
+    let turns = DEPTH_LIMIT * 3;
+    let text = format!("(macro m (n) (if (= n 0) 'done (expand (list 'm (- n 1))))) (expand '(m {turns}))");
+    assert_eq!(load(&text), "done");
+}
+
+#[test]
+fn an_error_while_expanding_names_the_expand() {
+    assert_eq!(load("(list\n  (expand '(and 1)))"), "2:3: wrong number of arguments: and");
+    assert_eq!(load("(expand '(and . 1))"), "1:1: malformed call");
+}
+
+#[test]
+fn expand_takes_one_form() {
+    assert_eq!(load("(expand)"), "1:1: wrong number of arguments: expand");
+    assert_eq!(load("(expand 1 2)"), "1:1: wrong number of arguments: expand");
 }
