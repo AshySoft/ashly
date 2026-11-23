@@ -36,6 +36,10 @@ pub(crate) struct Entry {
 }
 
 impl Table {
+    pub(crate) fn placed(at: Position) -> Self {
+        Self { position: Some(at), ..Self::default() }
+    }
+
     pub(crate) fn length(&self) -> usize {
         self.length
     }

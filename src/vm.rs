@@ -9,6 +9,7 @@ use crate::builtins::{Builtin, Comparison, Operator as Operation, compute, equal
 use crate::code::{Access, Code, Env, Op, Site, Tail, Upvalue};
 use crate::error::{Error, ErrorKind, Position};
 use crate::printer::culprit;
+use crate::table::Table;
 use crate::value::{Cons, Function, Symbol, Value};
 use crate::{Interpreter, Operator};
 
@@ -459,6 +460,16 @@ impl Interpreter {
                 let mut parts = m.builders.pop().expect(BUILDING);
                 let tail = parts.pop().expect("a template's last part gives one value");
                 m.stack.push(parts.into_iter().rfold(tail, |cdr, car| Value::cons(car, cdr, None)));
+            }
+            Op::TableEnd(keys) => {
+                let values = m.builders.pop().expect(BUILDING);
+                let mut table = Table::default();
+                for (key, value) in code.tables[keys].iter().zip(&values) {
+                    if let Err(kind) = table.insert(key, value) {
+                        return Err(self.fail(kind));
+                    }
+                }
+                m.stack.push(Value::Table(Rc::new(table)));
             }
             Op::Markers(splice) => {
                 let operands = m.builders.pop().expect(BUILDING);

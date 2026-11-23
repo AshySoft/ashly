@@ -106,6 +106,7 @@ impl<'a> Compiler<'a> {
             | Op::GetGlobal(_)
             | Op::Closure(_)
             | Op::ListEnd
+            | Op::TableEnd(_)
             | Op::Arg(_)
             | Op::Rest(_) => (1, 0),
             Op::Pop
@@ -128,7 +129,7 @@ impl<'a> Compiler<'a> {
         let state = self.state();
         match op {
             Op::ListStart => state.builders += 1,
-            Op::ListEnd | Op::Markers(_) => state.builders -= 1,
+            Op::ListEnd | Op::TableEnd(_) | Op::Markers(_) => state.builders -= 1,
             Op::Match { .. } => state.windows += 1,
             Op::LeaveList => state.windows -= 1,
             _ => {}
@@ -217,6 +218,14 @@ impl<'a> Compiler<'a> {
                 self.constant(Value::Symbol(name.clone()), at);
             }
             Kind::Call(callee, arguments) => self.call(callee, arguments, tail, at),
+            Kind::Table(keys, values) => {
+                self.emit(Op::ListStart, at);
+                for value in values {
+                    self.node(value, false);
+                    self.emit(Op::ListPush, at);
+                }
+                self.end_table(keys, at);
+            }
             Kind::Template(template) => {
                 self.emit(Op::ListStart, at);
                 self.fill(template, at);
@@ -544,6 +553,11 @@ impl<'a> Compiler<'a> {
         self.emit(op, at);
     }
 
+    fn end_table(&mut self, keys: &[Value], at: Position) {
+        let table = push(&mut self.state().code.tables, keys.into());
+        self.emit(Op::TableEnd(table), at);
+    }
+
     fn fill(&mut self, template: &Template, at: Position) {
         match template {
             Template::Constant(value) => {
@@ -564,6 +578,14 @@ impl<'a> Compiler<'a> {
                     self.fill(part, at);
                 }
                 self.emit(Op::ListEnd, at);
+                self.emit(Op::ListPush, at);
+            }
+            Template::Table(keys, parts) => {
+                self.emit(Op::ListStart, at);
+                for part in parts {
+                    self.fill(part, at);
+                }
+                self.end_table(keys, at);
                 self.emit(Op::ListPush, at);
             }
             Template::Marker(inner, splice) => {

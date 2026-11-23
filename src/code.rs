@@ -52,6 +52,7 @@ pub(crate) enum Op {
     ListPush,
     ListSplice,
     ListEnd,
+    TableEnd(usize),
     Markers(bool),
     Arithmetic { operator: Operator, builtin: usize },
     Compare { comparison: Comparison, builtin: usize },
@@ -89,6 +90,7 @@ pub(crate) struct Code {
     pub(crate) sites: Vec<Site>,
     pub(crate) keys: Vec<Box<[Symbol]>>,
     pub(crate) cases: Vec<Vec<(Value, usize)>>,
+    pub(crate) tables: Vec<Box<[Value]>>,
     pub(crate) cells: usize,
     pub(crate) required: usize,
     pub(crate) more: bool,
@@ -207,6 +209,10 @@ impl Code {
             Op::ListPush => "list-push".to_owned(),
             Op::ListSplice => "list-splice".to_owned(),
             Op::ListEnd => "list-end".to_owned(),
+            Op::TableEnd(table) => {
+                let keys: Vec<String> = self.tables[table].iter().map(ToString::to_string).collect();
+                format!("table-end {}", keys.join(" "))
+            }
             Op::Markers(splice) => format!("markers{}", if splice { " splice" } else { "" }),
             Op::Arithmetic { builtin, .. } => format!("arithmetic {}", self.builtins[builtin].1.name()),
             Op::Compare { builtin, .. } => format!("compare {}", self.builtins[builtin].1.name()),

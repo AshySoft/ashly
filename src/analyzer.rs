@@ -7,6 +7,7 @@ use crate::builtins::Builtin;
 use crate::error::{Error, ErrorKind, Position};
 use crate::printer::{culprit, short_form};
 use crate::reader::DEPTH_LIMIT;
+use crate::table::Table;
 use crate::value::{Cons, Symbol, Value};
 use crate::{Interpreter, Operator};
 
@@ -50,6 +51,7 @@ pub(crate) enum Kind {
     Var(Symbol, Box<Node>),
     Call(Box<Callee>, Box<[Node]>),
     Template(Box<Template>),
+    Table(Box<[Value]>, Box<[Node]>),
 }
 
 pub(crate) enum Callee {
@@ -69,6 +71,7 @@ pub(crate) enum Template {
     Unquote(Box<Node>),
     Splice(Box<Node>),
     List(Box<[Template]>),
+    Table(Box<[Value]>, Box<[Template]>),
     Marker(Box<Template>, bool),
 }
 
@@ -245,12 +248,27 @@ impl<'a> Analyzer<'a> {
     }
 
     fn form(&mut self, form: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
-        let Value::Cons(cell) = form else { return Ok(self.atom(form, at)) };
         let at = self.place(form, at);
+        let cell = match form {
+            Value::Cons(cell) => cell,
+            Value::Table(table) => return self.table(table, at),
+            _ => return Ok(self.atom(form, at)),
+        };
         match self.expand(cell, at)? {
             Some(expansion) => self.expanded(&expansion, at, place),
             None => self.list(cell, at, place),
         }
+    }
+
+    fn table(&mut self, table: &Table, at: Position) -> Analysis<Box<Node>> {
+        self.descend(at)?;
+        let entries = table.entries();
+        let mut values = Vec::with_capacity(entries.len());
+        for entry in &entries {
+            values.push(*self.form(&entry.value, at, Place::Inner)?);
+        }
+        self.depth -= 1;
+        Ok(Box::new(Node { at, kind: table_kind(entries.iter().map(|entry| entry.key.clone()).collect(), values) }))
     }
 
     fn expanded(&mut self, expansion: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
@@ -280,13 +298,14 @@ impl<'a> Analyzer<'a> {
 
     fn place(&self, form: &Value, at: Position) -> Position {
         match form {
-            Value::Cons(cell)
-                if self.trusted.last().is_none_or(|trusted| trusted.contains(&Rc::as_ptr(cell).cast())) =>
-            {
-                cell.position.unwrap_or(at)
-            }
+            Value::Cons(cell) if self.trusts(Rc::as_ptr(cell).cast()) => cell.position.unwrap_or(at),
+            Value::Table(table) if self.trusts(Rc::as_ptr(table).cast()) => table.position.unwrap_or(at),
             _ => at,
         }
+    }
+
+    fn trusts(&self, form: *const ()) -> bool {
+        self.trusted.last().is_none_or(|trusted| trusted.contains(&form))
     }
 
     fn variable(&self, name: &Symbol) -> Variable {
@@ -591,6 +610,7 @@ impl<'a> Analyzer<'a> {
         let at = self.place(template, at);
         let (cell, splice) = match template {
             Value::Cons(cell) => return self.template_list(cell, at, level),
+            Value::Table(table) => return self.template_table(template, table, at, level),
             Value::Comma(cell) => (cell, false),
             Value::CommaAt(cell) => (cell, true),
             _ => return Ok(Template::Constant(template.clone())),
@@ -622,6 +642,20 @@ impl<'a> Analyzer<'a> {
         parts.push(self.template(rest, at, level, false)?);
         self.depth -= 1;
         Ok(Template::List(parts.into()))
+    }
+
+    fn template_table(&mut self, template: &Value, table: &Table, at: Position, level: usize) -> Analysis<Template> {
+        self.descend(at)?;
+        let entries = table.entries();
+        let mut values = Vec::with_capacity(entries.len());
+        for entry in &entries {
+            values.push(self.template(&entry.value, at, level, false)?);
+        }
+        self.depth -= 1;
+        if values.iter().all(|value| matches!(value, Template::Constant(_))) {
+            return Ok(Template::Constant(template.clone()));
+        }
+        Ok(Template::Table(entries.iter().map(|entry| entry.key.clone()).collect(), values.into()))
     }
 
     fn lambda(
@@ -736,6 +770,17 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
         _ => false,
     };
     if misplaced { fail(ErrorKind::Misplaced(form), at) } else { Ok((operator, form)) }
+}
+
+fn table_kind(keys: Vec<Value>, values: Vec<Node>) -> Kind {
+    let mut table = Table::default();
+    for (key, value) in keys.iter().zip(&values) {
+        match &value.kind {
+            Kind::Constant(value) if table.insert(key, value).is_ok() => {}
+            _ => return Kind::Table(keys.into(), values.into()),
+        }
+    }
+    Kind::Constant(Value::Table(Rc::new(table)))
 }
 
 fn first(list: &Value) -> Option<&Value> {

@@ -27,8 +27,10 @@ pub struct Error {
 #[derive(Debug)]
 pub enum ErrorKind {
     UnclosedList,
+    UnclosedTable,
     UnclosedString,
     UnmatchedParen,
+    UnmatchedBrace,
     MissingOperand(&'static str),
     UnknownEscape(char),
     MisplacedDot,
@@ -129,8 +131,10 @@ impl Display for ErrorKind {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnclosedList => f.write_str("unclosed list"),
+            Self::UnclosedTable => f.write_str("unclosed table"),
             Self::UnclosedString => f.write_str("unclosed string"),
             Self::UnmatchedParen => f.write_str("unmatched )"),
+            Self::UnmatchedBrace => f.write_str("unmatched }"),
             Self::MissingOperand(prefix) => write!(f, "nothing after {prefix}"),
             Self::UnknownEscape(escaped) => write!(f, "unknown escape: \\{}", escaped.escape_debug()),
             Self::MisplacedDot => f.write_str("misplaced dot"),
