@@ -59,7 +59,7 @@ fn a_prelude_macro_cannot_be_defined_again() {
 
 #[test]
 fn a_prelude_macro_is_not_a_function() {
-    assert_eq!(load("(call 'and 1 2)"), "1:1: undefined function: core/and");
+    assert_eq!(load("(call 'and 1 2)"), "1:1: undefined function: /core/and");
 }
 
 #[test]
@@ -209,14 +209,14 @@ fn an_error_in_a_macro_the_prelude_expands_lists_no_crossing_into_the_prelude() 
 #[test]
 fn crossings_past_the_prelude_are_listed() {
     let mut interpreter = interpreter();
-    interpreter.load_module("lib", "(macro m (x) (car x))").unwrap();
-    let loaded = interpreter.load_module("main", "1\n(expand-all '(lib/m 1))");
+    interpreter.load_module("/lib", "(macro m (x) (car x))").unwrap();
+    let loaded = interpreter.load_module("/main", "1\n(expand-all '(/lib/m 1))");
     assert_eq!(shown(loaded), "lib.ash:1:14: not a list: 1\n  called from main.ash:2:1");
 }
 
 #[test]
 fn a_hosts_source_named_as_the_prelude_keeps_its_positions() {
-    assert_eq!(shown(interpreter().load_module("prelude", "(car 1)")), "prelude.ash:1:1: not a list: 1");
+    assert_eq!(shown(interpreter().load_module("/prelude", "(car 1)")), "prelude.ash:1:1: not a list: 1");
 }
 
 #[test]

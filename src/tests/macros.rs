@@ -27,7 +27,7 @@ fn a_function_and_a_macro_share_one_name() {
 
 #[test]
 fn call_does_not_resolve_a_macro() {
-    assert_eq!(load("(macro m () 1) (call 'user/m)"), "1:16: undefined function: m");
+    assert_eq!(load("(macro m () 1) (call '/user/m)"), "1:16: undefined function: m");
 }
 
 #[test]

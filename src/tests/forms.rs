@@ -154,9 +154,9 @@ fn a_keyword_is_refused_wherever_a_name_stands() {
 
 #[test]
 fn a_defining_form_gives_back_the_full_name_it_defines() {
-    assert_eq!(load("(fn greet () 'hi)"), "user/greet");
-    assert_eq!(load("(var title 1)"), "user/title");
-    assert_eq!(load("(macro m () 1)"), "user/m");
+    assert_eq!(load("(fn greet () 'hi)"), "/user/greet");
+    assert_eq!(load("(var title 1)"), "/user/title");
+    assert_eq!(load("(macro m () 1)"), "/user/m");
 }
 
 #[test]

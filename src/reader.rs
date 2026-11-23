@@ -220,18 +220,10 @@ impl<'a> Reader<'a> {
             Some(Ok(number)) => return Ok(number),
             Some(Err(kind)) => kind,
             None if token == ":" => ErrorKind::LoneColon,
-            None if token.starts_with('#') && (modules::own(token).is_none() || self.names_a_load()) => {
-                ErrorKind::Unreadable(culprit(token))
-            }
-            None if self.names_a_load() => return Ok(symbol(token, symbols, &Shorts::new())),
-            None => return Ok(symbol(token, symbols, shorts)),
+            None if token.starts_with('#') && modules::own(token).is_none() => ErrorKind::Unreadable(culprit(token)),
+            None => return symbol(token, symbols, shorts).map_err(|kind| kind.at(at)),
         };
         Err(kind.at(at))
-    }
-
-    fn names_a_load(&self) -> bool {
-        let Some(Open { kind: Kind::List { items, .. }, .. }) = self.open.last() else { return false };
-        matches!(items.as_slice(), [Value::Symbol(operator)] if operator.name() == "load")
     }
 }
 
@@ -257,17 +249,23 @@ fn enter(table: &mut Table, key: &mut Option<(Value, Position)>, value: Value, a
     Ok(())
 }
 
-fn symbol(token: &str, symbols: &mut Symbols, shorts: &Shorts) -> Value {
-    let name = token.to_lowercase();
-    let parts = modules::own(&name).map(|plain| (OWN, plain)).or_else(|| modules::split(&name));
-    let full = parts.and_then(|(short, plain)| Some(format!("{}/{plain}", shorts.get(short)?)));
-    let name = full.unwrap_or(name);
-    match (name.as_str(), name.strip_prefix(':')) {
+fn symbol(token: &str, symbols: &mut Symbols, shorts: &Shorts) -> Result<Value, ErrorKind> {
+    let name = whole(token.to_lowercase(), shorts)?;
+    Ok(match (name.as_str(), name.strip_prefix(':')) {
         ("true", _) => Value::True,
         ("false", _) => Value::False,
         (_, Some(keyword)) => Value::Keyword(symbols.intern(keyword)),
         (name, None) => Value::Symbol(symbols.intern(name)),
+    })
+}
+
+fn whole(name: String, shorts: &Shorts) -> Result<String, ErrorKind> {
+    if modules::is_relative(&name) {
+        return modules::resolve(&name, &shorts[OWN]);
     }
+    let parts = modules::own(&name).map(|plain| (OWN, plain)).or_else(|| modules::shortened(&name));
+    let full = parts.and_then(|(short, plain)| Some(format!("{}/{plain}", shorts.get(short)?)));
+    Ok(full.unwrap_or(name))
 }
 
 fn ends_token(next: char) -> bool {

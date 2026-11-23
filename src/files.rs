@@ -27,7 +27,7 @@ impl Module {
     }
 
     fn forget_shorts(&mut self) {
-        self.shorts = HashMap::from([(CORE.to_owned(), CORE.into()), (OWN.to_owned(), Rc::clone(&self.name))]);
+        self.shorts = HashMap::from([("core".to_owned(), CORE.into()), (OWN.to_owned(), Rc::clone(&self.name))]);
     }
 }
 
@@ -54,7 +54,7 @@ impl Interpreter {
 
     pub(crate) fn source(&mut self, module: &str) -> u32 {
         let index = self.modules.iter().position(|known| *known.name == *module).unwrap_or_else(|| {
-            let path = self.root.join(format!("{module}.ash"));
+            let path = self.root.join(format!("{}.ash", module.trim_start_matches('/')));
             self.paths.push(path.to_string_lossy().into());
             self.modules.push(Module::new(module));
             self.modules.len() - 1

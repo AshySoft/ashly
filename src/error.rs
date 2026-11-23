@@ -46,6 +46,8 @@ pub enum ErrorKind {
     CircularLoad(String),
     NotAModule(Culprit),
     AboveRoot(Culprit),
+    NoSlash(Culprit),
+    NotLoaded(Culprit, Culprit),
     ShortNameTaken(Culprit, String),
     Malformed(&'static str),
     NotAName(Culprit),
@@ -160,6 +162,8 @@ impl Display for ErrorKind {
             Self::NotAModule(name) => {
                 write!(f, "module names begin with a letter and hold only a-z, 0-9, - and _: {name}")
             }
+            Self::NoSlash(name) => write!(f, "a module's name begins with /, ./ or ../: {name}"),
+            Self::NotLoaded(short, name) => write!(f, "no module is loaded as {short}: {name}"),
             Self::AboveRoot(name) => write!(f, "above the root: {name}"),
             Self::ShortNameTaken(short, module) => {
                 write!(f, "{short} already stands for {module}, use :as for another name")

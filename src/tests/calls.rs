@@ -97,7 +97,7 @@ fn a_parameter_list_holds_required_then_rest_then_key_parameters() {
         ("(&key a &rest b)", "1:7: not a name: &rest"),
         ("(&rest a . b)", "1:7: malformed parameter list"),
         ("(&key a . b)", "1:7: malformed parameter list"),
-        ("a", "1:1: malformed parameter list"),
+        ("/a", "1:1: malformed parameter list"),
         ("(a . 1)", "1:7: not a name: 1"),
         ("(a . a)", "1:7: named twice: a"),
         ("((a b))", "1:7: not a name: (a b)"),

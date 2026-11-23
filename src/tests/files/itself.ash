@@ -1,1 +1,1 @@
-(load itself)
+(load /itself)

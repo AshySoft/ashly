@@ -2,105 +2,111 @@ use super::load;
 
 #[test]
 fn a_full_name_means_the_definition_of_its_plain_name() {
-    assert_eq!(load("(fn f () 'f) (var v 1) (macro m () ''m) (list (user/f) user/v (user/m))"), "(f 1 m)");
-    assert_eq!(load("(fn user/f () 'f) (var user/v 1) (macro user/m () ''m) (list (f) v (m))"), "(f 1 m)");
-    assert_eq!(load("(var v 1) (set user/v 2) v"), "2");
+    assert_eq!(load("(fn f () 'f) (var v 1) (macro m () ''m) (list (/user/f) /user/v (/user/m))"), "(f 1 m)");
+    assert_eq!(load("(fn /user/f () 'f) (var /user/v 1) (macro /user/m () ''m) (list (f) v (m))"), "(f 1 m)");
+    assert_eq!(load("(var v 1) (set /user/v 2) v"), "2");
 }
 
 #[test]
 fn a_file_defines_names_only_in_its_own_module() {
-    for definition in ["(fn other/f () 1)", "(macro other/f () 1)", "(var other/f 1)"] {
-        assert_eq!(load(definition), "1:1: another module's name: other/f");
+    for definition in ["(fn /other/f () 1)", "(macro /other/f () 1)", "(var /other/f 1)"] {
+        assert_eq!(load(definition), "1:1: another module's name: /other/f");
     }
-    assert_eq!(load("(fn core/map () 1)"), "1:1: another module's name: core/map");
+    assert_eq!(load("(fn core/map () 1)"), "1:1: another module's name: /core/map");
 }
 
 #[test]
 fn a_file_defines_its_own_operator_of_a_core_name_by_its_full_name() {
     let text =
-        "(fn user/equal (x y) 'mine) (list (user/equal 1 1) (equal 1 1) (call 'user/equal 1 1) (call 'equal 1 1))";
+        "(fn /user/equal (x y) 'mine) (list (/user/equal 1 1) (equal 1 1) (call '/user/equal 1 1) (call 'equal 1 1))";
     assert_eq!(load(text), "(mine true mine true)");
-    assert_eq!(load("(fn user/map (x) (list 'mine x)) (list (user/map 1) (map 'list '(1)))"), "((mine 1) ((1)))");
+    assert_eq!(load("(fn /user/map (x) (list 'mine x)) (list (/user/map 1) (map 'list '(1)))"), "((mine 1) ((1)))");
     assert_eq!(
-        load("(macro user/and (a) `(list ,a)) (list (user/and 1) (and 1 2) (expand '(user/and 1)))"),
+        load("(macro /user/and (a) `(list ,a)) (list (/user/and 1) (and 1 2) (expand '(/user/and 1)))"),
         "((1) 2 (list 1))"
     );
     assert_eq!(
-        load("(fn user/zip (a) (list a 'mine)) (let ((seen ())) (for (x (user/zip 1)) (set seen (cons x seen))) seen)"),
+        load(
+            "(fn /user/zip (a) (list a 'mine)) (let ((seen ())) (for (x (/user/zip 1)) (set seen (cons x seen))) seen)"
+        ),
         "(mine 1)"
     );
 }
 
 #[test]
 fn a_file_defines_its_own_operator_of_a_forms_name_by_its_full_name() {
-    let text = "(fn user/if (a b) (list a b)) (macro user/quote (a) `(list ,a)) (list (user/if 1 2) (if true 1 2) (user/quote 3) 'a)";
+    let text = "(fn /user/if (a b) (list a b)) (macro /user/quote (a) `(list ,a)) (list (/user/if 1 2) (if true 1 2) (/user/quote 3) 'a)";
     assert_eq!(load(text), "((1 2) 1 (3) a)");
-    assert_eq!(load("(fn user/fn (a) a) (list (user/fn 1) (call (fn (a) a) 2))"), "(1 2)");
+    assert_eq!(load("(fn /user/fn (a) a) (list (/user/fn 1) (call (fn (a) a) 2))"), "(1 2)");
 }
 
 #[test]
 fn an_operator_of_a_core_name_leaves_the_plain_one_to_core() {
     let text =
-        "(macro same? (a b) `(equal ,a ,b)) (fn user/equal (x y) 'mine) (fn f () (equal 1 1)) (list (same? 1 1) (f))";
+        "(macro same? (a b) `(equal ,a ,b)) (fn /user/equal (x y) 'mine) (fn f () (equal 1 1)) (list (same? 1 1) (f))";
     assert_eq!(load(text), "(true true)");
-    assert_eq!(load("(fn user/equal (x) (return-from equal 'mine) x) (user/equal 1)"), "mine");
+    assert_eq!(load("(fn /user/equal (x) (return-from equal 'mine) x) (/user/equal 1)"), "mine");
 }
 
 #[test]
 fn an_error_names_a_files_own_operator_of_a_core_name_in_full() {
-    assert_eq!(load("(fn user/equal (x) x) (user/equal)"), "1:23: wrong number of arguments: user/equal");
-    assert_eq!(load("(user/map 1)"), "1:1: undefined function: user/map");
-    assert_eq!(load("(call 'user/if)"), "1:1: undefined function: user/if");
+    assert_eq!(load("(fn /user/equal (x) x) (/user/equal)"), "1:24: wrong number of arguments: /user/equal");
+    assert_eq!(load("(/user/map 1)"), "1:1: undefined function: /user/map");
+    assert_eq!(load("(call '/user/if)"), "1:1: undefined function: /user/if");
     assert_eq!(load("(map 'not)"), "1:1: wrong number of arguments: map");
-    assert_eq!(load("user/equal"), "1:1: undefined variable: equal");
+    assert_eq!(load("/user/equal"), "1:1: undefined variable: equal");
 }
 
 #[test]
 fn a_variable_may_have_a_core_operators_name() {
-    assert_eq!(load("(var list 1) (list list user/list)"), "(1 1)");
+    assert_eq!(load("(var list 1) (list list /user/list)"), "(1 1)");
 }
 
 #[test]
-fn a_slash_without_a_modules_name_before_it_and_a_name_after_it_belongs_to_a_plain_name() {
-    assert_eq!(load("(fn a/2 () 'half) (list (a/2) (user/a/2))"), "(half half)");
+fn a_slash_that_parts_no_module_from_a_name_belongs_to_a_plain_name() {
+    assert_eq!(load("(fn a/2 () 'half) (list (a/2) (/user/a/2))"), "(half half)");
     assert_eq!(
         load("(let ((a/2 1) (a/1.5 2) (a/true 3) (a/:b 4) (a/#b 5)) (list a/2 a/1.5 a/true a/:b a/#b))"),
         "(1 2 3 4 5)"
     );
-    assert_eq!(load("(fn /= (a b) (not (= a b))) (list (/= 1 2) (user//= 1 1) (/ 6 2))"), "(true false 3)");
-    assert_eq!(load("(fn user//= (a) a) (/= 1)"), "1");
-    assert_eq!(load("(fn a/ (/b 1/2 ../c) (list /b 1/2 ../c)) (list (a/ 1 2 3) (user/a/ 1 2 3))"), "((1 2 3) (1 2 3))");
+    assert_eq!(load("(fn /= (a b) (not (= a b))) (list (/= 1 2) (/user//= 1 1) (/ 6 2))"), "(true false 3)");
+    assert_eq!(load("(fn /user//= (a) a) (/= 1)"), "1");
+    assert_eq!(
+        load("(fn a/ (/b 1/2 .../c) (list /b 1/2 .../c)) (list (a/ 1 2 3) (/user/a/ 1 2 3))"),
+        "((1 2 3) (1 2 3))"
+    );
+    assert_eq!(load("(fn //x () 1) (fn /b () 2) (fn /c/ () 3) (list (/user///x) (/user//b) (/user//c/))"), "(1 2 3)");
 }
 
 #[test]
 fn nothing_local_takes_a_full_name() {
     let refused = [
-        ("(fn f (a/b) 1)", "a parameter"),
-        ("(fn (&rest a/b) 1)", "a parameter"),
-        ("(fn (&key a/b) 1)", "a parameter"),
-        ("(macro m (a/b) 1)", "a parameter"),
-        ("(macro m ((a/b)) 1)", "a local variable"),
-        ("(let ((a/b 1)) 1)", "a local variable"),
-        ("(let (((a/b) 1)) 1)", "a local variable"),
-        ("(for (a/b 1) 1)", "a local variable"),
-        ("(flet ((a/b () 1)) 1)", "a local function"),
+        ("(fn f (/a/b) 1)", "a parameter"),
+        ("(fn (&rest /a/b) 1)", "a parameter"),
+        ("(fn (&key /a/b) 1)", "a parameter"),
+        ("(macro m (/a/b) 1)", "a parameter"),
+        ("(macro m ((/a/b)) 1)", "a local variable"),
+        ("(let ((/a/b 1)) 1)", "a local variable"),
+        ("(let (((/a/b) 1)) 1)", "a local variable"),
+        ("(for (/a/b 1) 1)", "a local variable"),
+        ("(flet ((/a/b () 1)) 1)", "a local function"),
     ];
     for (text, local) in refused {
-        assert!(load(text).ends_with(&format!(": {local} can't take a full name: a/b")), "{text}");
+        assert!(load(text).ends_with(&format!(": {local} can't take a full name: /a/b")), "{text}");
     }
 }
 
 #[test]
 fn nothing_local_hides_a_full_name() {
-    assert_eq!(load("(fn f () 'global) (flet ((f () 'local)) (list (f) (user/f)))"), "(local global)");
-    assert_eq!(load("(var v 'global) (let ((v 'local)) (list v user/v))"), "(local global)");
-    assert_eq!(load("(macro m () ''global) (flet ((m () 'local)) (list (m) (user/m)))"), "(local global)");
+    assert_eq!(load("(fn f () 'global) (flet ((f () 'local)) (list (f) (/user/f)))"), "(local global)");
+    assert_eq!(load("(var v 'global) (let ((v 'local)) (list v /user/v))"), "(local global)");
+    assert_eq!(load("(macro m () ''global) (flet ((m () 'local)) (list (m) (/user/m)))"), "(local global)");
 }
 
 #[test]
 fn a_functions_block_has_its_plain_name() {
-    assert_eq!(load("(fn user/f () (return-from f 1) 2) (f)"), "1");
-    assert_eq!(load("(fn f () (return-from user/f 1) 2)"), "1:10: no enclosing block: user/f");
+    assert_eq!(load("(fn /user/f () (return-from f 1) 2) (f)"), "1");
+    assert_eq!(load("(fn f () (return-from /user/f 1) 2)"), "1:10: no enclosing block: /user/f");
 }
 
 #[test]
@@ -110,37 +116,58 @@ fn core_operators_go_by_full_names_too() {
         load("(list (call 'core/car '(1)) (apply 'core/map 'not '((1))) (expand '(core/and 1 2)))"),
         "(1 (false) (if 1 2 false))"
     );
-    assert_eq!(load("(core/nothing)"), "1:1: undefined function: core/nothing");
-    assert_eq!(load("(call 'core/nothing)"), "1:1: undefined function: core/nothing");
-    assert_eq!(load("(core/if 1 2 3)"), "1:1: undefined function: core/if");
+    assert_eq!(load("(core/nothing)"), "1:1: undefined function: /core/nothing");
+    assert_eq!(load("(call 'core/nothing)"), "1:1: undefined function: /core/nothing");
+    assert_eq!(load("(core/if 1 2 3)"), "1:1: undefined function: /core/if");
 }
 
 #[test]
 fn a_function_is_called_before_it_is_defined_by_either_name() {
-    assert_eq!(load("(fn g () (list (f) (user/f))) (fn f () 1) (g)"), "(1 1)");
+    assert_eq!(load("(fn g () (list (f) (/user/f))) (fn f () 1) (g)"), "(1 1)");
 }
 
 #[test]
 fn symbols_as_data_belong_to_no_module() {
     assert_eq!(
-        load("(fn elf () 1) (list 'elf 'user/elf (equal 'elf 'user/elf) {elf 1} `(elf ,(elf)))"),
-        "(elf user/elf false {elf 1} (elf 1))"
+        load("(fn elf () 1) (list 'elf '/user/elf (equal 'elf '/user/elf) {elf 1} `(elf ,(elf)))"),
+        "(elf /user/elf false {elf 1} (elf 1))"
     );
 }
 
 #[test]
 fn an_undefined_name_prints_plainly_in_its_own_module_and_in_full_elsewhere() {
     assert_eq!(load("(f)"), "1:1: undefined function: f");
-    assert_eq!(load("(user/f)"), "1:1: undefined function: f");
-    assert_eq!(load("(other/f)"), "1:1: undefined function: other/f");
+    assert_eq!(load("(/user/f)"), "1:1: undefined function: f");
+    assert_eq!(load("(/other/f)"), "1:1: undefined function: /other/f");
     assert_eq!(load("v"), "1:1: undefined variable: v");
-    assert_eq!(load("other/v"), "1:1: undefined variable: other/v");
-    assert_eq!(load("(set other/v 1)"), "1:1: undefined variable: other/v");
+    assert_eq!(load("/other/v"), "1:1: undefined variable: /other/v");
+    assert_eq!(load("(set /other/v 1)"), "1:1: undefined variable: /other/v");
+}
+
+#[test]
+fn a_name_in_code_after_a_short_name_no_module_is_loaded_as_is_refused() {
+    let refused = [
+        ("(list (other/f))", "1:7: no module is loaded as other: other/f"),
+        ("(list other/v)", "1:1: no module is loaded as other: other/v"),
+        ("(fn f () (other/f))", "1:10: no module is loaded as other: other/f"),
+        ("(set other/v 1)", "1:1: no module is loaded as other: other/v"),
+        ("(var km/h 1)", "1:1: no module is loaded as km: km/h"),
+        ("(fn km/h () 1)", "1:1: no module is loaded as km: km/h"),
+        ("(macro km/h () 1)", "1:1: no module is loaded as km: km/h"),
+        ("(let ((km/h 1)) 1)", "1:7: no module is loaded as km: km/h"),
+        ("(flet ((km/h () 1)) 1)", "1:8: no module is loaded as km: km/h"),
+        ("(a/b/c)", "1:1: no module is loaded as a/b: a/b/c"),
+        ("(call 'other/f)", "1:1: no module is loaded as other: other/f"),
+    ];
+    for (text, error) in refused {
+        assert_eq!(load(text), error);
+    }
+    assert_eq!(load("(list 'km/h {n/a 1} (case 'n/a (n/a 2)) (expand '(m/x 1)))"), "(km/h {n/a 1} 2 (m/x 1))");
 }
 
 #[test]
 fn a_function_called_through_the_prelude_prints_plainly_in_its_own_module() {
-    assert_eq!(load("(fn f () 1) (map 'user/f '(1))"), "1:13: wrong number of arguments: f");
+    assert_eq!(load("(fn f () 1) (map '/user/f '(1))"), "1:13: wrong number of arguments: f");
 }
 
 #[test]
@@ -161,6 +188,6 @@ fn a_function_named_by_a_generated_symbol_is_called_by_it() {
 #[test]
 fn expand_finds_a_macro_as_the_text_calling_it_would() {
     let text = "(macro m (x) `(list ,x))
-        (list (expand '(m 1)) (expand '(user/m 1)) (expand-all '(car (m (m 1)))) (map 'expand '((m 1))))";
+        (list (expand '(m 1)) (expand '(/user/m 1)) (expand-all '(car (m (m 1)))) (map 'expand '((m 1))))";
     assert_eq!(load(text), "((list 1) (list 1) (car (list (list 1))) ((list 1)))");
 }

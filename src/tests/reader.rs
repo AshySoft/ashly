@@ -180,8 +180,11 @@ fn a_token_starting_with_a_hash_is_refused() {
 
 #[test]
 fn a_hash_and_a_slash_before_a_plain_name_read_as_a_name_in_the_files_own_module() {
-    assert_eq!(read("#/foo (#/Foo . #/a/2) '#/b {k #/c}"), "user/foo (user/foo . user/a/2) 'user/b {k user/c}");
-    assert_eq!(read("#//= #// #/a/ #/1+ `(#/a ,#/b) :#/a"), "user//= user// user/a/ user/1+ `(user/a ,user/b) :#/a");
+    assert_eq!(read("#/foo (#/Foo . #/a/2) '#/b {k #/c}"), "/user/foo (/user/foo . /user/a/2) '/user/b {k /user/c}");
+    assert_eq!(
+        read("#//= #// #/a/ #/1+ `(#/a ,#/b) :#/a"),
+        "/user//= /user// /user/a/ /user/1+ `(/user/a ,/user/b) :#/a"
+    );
 }
 
 #[test]

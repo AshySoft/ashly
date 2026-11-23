@@ -242,16 +242,17 @@ impl<'a> Analyzer<'a> {
             _ => return malformed("load", at),
         };
         let Value::Symbol(name) = name else { return fail(ErrorKind::NotAModule(culprit(name)), at) };
-        let module = modules::resolve(name.name(), &self.module).map_err(|kind| kind.at(at))?;
-        let short = short.map_or_else(|| modules::last(&module), Symbol::name);
+        let module = name.name();
+        placed(modules::check_module(module), at)?;
+        let short = short.map_or_else(|| modules::last(module), Symbol::name);
         if !modules::is_part(short) {
             return fail(ErrorKind::NotAModule(culprit(short)), at);
         }
-        self.interpreter.claim(self.source, short, &module).map_err(|kind| kind.at(at))?;
+        placed(self.interpreter.claim(self.source, short, module), at)?;
         self.descend(at)?;
-        self.interpreter.load_file(&module, at, self.depth)?;
+        self.interpreter.load_file(module, at, self.depth)?;
         self.depth -= 1;
-        self.interpreter.module_mut(self.source).shorts.insert(short.to_owned(), module.as_str().into());
+        self.interpreter.module_mut(self.source).shorts.insert(short.to_owned(), module.into());
         Ok(Value::True)
     }
 
@@ -280,7 +281,7 @@ impl<'a> Analyzer<'a> {
         let cell = match form {
             Value::Cons(cell) => cell,
             Value::Table(table) => return self.table(table, at),
-            _ => return Ok(self.atom(form, at)),
+            _ => return self.atom(form, at),
         };
         match self.expand(cell, at)? {
             Some(expansion) => self.expanded(&expansion, at, place),
@@ -305,15 +306,15 @@ impl<'a> Analyzer<'a> {
         Ok(node)
     }
 
-    fn atom(&mut self, form: &Value, at: Position) -> Box<Node> {
+    fn atom(&mut self, form: &Value, at: Position) -> Analysis<Box<Node>> {
         let kind = match form {
-            Value::Symbol(name) => match self.variable(name) {
+            Value::Symbol(name) => match self.variable(name, at)? {
                 Variable::Local(local) => Kind::Local(local),
                 Variable::Global(name) => Kind::Global(name),
             },
             _ => Kind::Constant(form.clone()),
         };
-        Box::new(Node { at, kind })
+        Ok(Box::new(Node { at, kind }))
     }
 
     fn descend(&mut self, at: Position) -> Analysis<()> {
@@ -336,16 +337,14 @@ impl<'a> Analyzer<'a> {
         self.trusted.last().is_none_or(|trusted| trusted.contains(&form))
     }
 
-    fn variable(&mut self, name: &Symbol) -> Variable {
-        match self.locals.iter().rev().find(|(bound, _)| bound == name) {
-            Some((_, local)) => {
-                if local.owner != self.function {
-                    local.captured.set(true);
-                }
-                Variable::Local(Rc::clone(local))
+    fn variable(&mut self, name: &Symbol, at: Position) -> Analysis<Variable> {
+        if let Some((_, local)) = self.locals.iter().rev().find(|(bound, _)| bound == name) {
+            if local.owner != self.function {
+                local.captured.set(true);
             }
-            None => Variable::Global(self.interpreter.variable_name(name, &self.module)),
+            return Ok(Variable::Local(Rc::clone(local)));
         }
+        Ok(Variable::Global(placed(self.interpreter.variable_name(name, &self.module), at)?))
     }
 
     fn local(&mut self, name: Symbol) -> Rc<Local> {
@@ -359,7 +358,7 @@ impl<'a> Analyzer<'a> {
         if self.functions.iter().any(|(local, ..)| local == name) {
             return Ok(None);
         }
-        let name = self.interpreter.operator_name(name, &self.module);
+        let name = placed(self.interpreter.operator_name(name, &self.module), at)?;
         let Some(Operator::Macro(function)) = self.interpreter.operators.get(&name) else { return Ok(None) };
         let function = Rc::clone(function);
         self.descend(at)?;
@@ -420,18 +419,18 @@ impl<'a> Analyzer<'a> {
 
     fn call(&mut self, operator: &Symbol, arguments: &[&Value], at: Position) -> Analysis<Kind> {
         let arguments = self.body(arguments, at, Place::Inner)?;
-        Ok(Kind::Call(Box::new(self.callee(operator)), arguments))
+        Ok(Kind::Call(Box::new(self.callee(operator, at)?), arguments))
     }
 
-    fn callee(&mut self, name: &Symbol) -> Callee {
+    fn callee(&mut self, name: &Symbol, at: Position) -> Analysis<Callee> {
         if let Some((_, group, member)) = self.functions.iter().rev().find(|(local, ..)| local == name) {
-            return Callee::Local(Rc::clone(group), *member);
+            return Ok(Callee::Local(Rc::clone(group), *member));
         }
-        let name = self.interpreter.operator_name(name, &self.module);
-        match Builtin::named(name.name()) {
+        let name = placed(self.interpreter.operator_name(name, &self.module), at)?;
+        Ok(match Builtin::named(name.name()) {
             Some(builtin) => Callee::Builtin(builtin, name),
             None => Callee::Global(name),
-        }
+        })
     }
 
     fn body(&mut self, forms: &[&Value], at: Position, place: Place) -> Analysis<Box<[Node]>> {
@@ -494,7 +493,7 @@ impl<'a> Analyzer<'a> {
         let (pairs @ [_, ..], []) = parts.as_chunks() else { return malformed("set", at) };
         let mut assignments = Vec::with_capacity(pairs.len());
         for &[variable, value] in pairs {
-            let variable = self.variable(&name(variable, at)?);
+            let variable = self.variable(&name(variable, at)?, at)?;
             assignments.push((variable, self.form(value, at, Place::Inner)?));
         }
         Ok(Kind::Set(assignments.into()))
@@ -646,7 +645,7 @@ impl<'a> Analyzer<'a> {
         match modules::split(name.name()) {
             Some((module, _)) if *module == *self.module => Ok(name),
             Some(_) => fail(ErrorKind::Foreign(culprit(name.name())), at),
-            None => Ok(self.interpreter.qualify(&name, &self.module)),
+            None => placed(self.interpreter.qualify(&name, &self.module), at),
         }
     }
 
@@ -814,6 +813,10 @@ fn fail<T>(kind: ErrorKind, at: Position) -> Analysis<T> {
     Err(Box::new(kind.at(at)))
 }
 
+fn placed<T>(result: Result<T, ErrorKind>, at: Position) -> Analysis<T> {
+    result.map_err(|kind| Box::new(kind.at(at)))
+}
+
 fn malformed<T>(form: &'static str, at: Position) -> Analysis<T> {
     fail(ErrorKind::Malformed(form), at)
 }
@@ -914,6 +917,9 @@ fn local_name(value: &Value, at: Position, local: &'static str) -> Analysis<Symb
     let name = name(value, at)?;
     if modules::split(name.name()).is_some() {
         return fail(ErrorKind::LocalFullName(local, culprit(name.name())), at);
+    }
+    if let Some((short, _)) = modules::shortened(name.name()) {
+        return fail(ErrorKind::NotLoaded(culprit(short), culprit(name.name())), at);
     }
     Ok(name)
 }

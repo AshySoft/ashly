@@ -9,22 +9,22 @@ use crate::printer::culprit;
 use crate::reader::number;
 use crate::value::Symbol;
 
-pub(crate) const CORE: &str = "core";
-pub(crate) const USER: &str = "user";
+pub(crate) const CORE: &str = "/core";
+pub(crate) const USER: &str = "/user";
 pub(crate) const OWN: &str = "#";
 
 pub(crate) type Shorts = HashMap<String, Rc<str>>;
 
 impl Interpreter {
-    pub(crate) fn variable_name(&mut self, name: &Symbol, module: &str) -> Symbol {
-        if split(name.name()).is_some() { name.clone() } else { self.qualify(name, module) }
+    pub(crate) fn variable_name(&mut self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
+        if split(name.name()).is_some() { Ok(name.clone()) } else { self.qualify(name, module) }
     }
 
-    pub(crate) fn operator_name(&mut self, name: &Symbol, module: &str) -> Symbol {
+    pub(crate) fn operator_name(&mut self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
         match split(name.name()) {
-            Some((CORE, plain)) if self.is_core(plain) => self.symbols.intern(plain),
-            Some(_) => name.clone(),
-            None if self.is_reserved(name.name()) => name.clone(),
+            Some((CORE, plain)) if self.is_core(plain) => Ok(self.symbols.intern(plain)),
+            Some(_) => Ok(name.clone()),
+            None if self.is_reserved(name.name()) => Ok(name.clone()),
             None => self.qualify(name, module),
         }
     }
@@ -38,15 +38,23 @@ impl Interpreter {
         Builtin::named(name).is_some() || self.symbols.find(name).is_some_and(sealed)
     }
 
-    pub(crate) fn qualify(&mut self, name: &Symbol, module: &str) -> Symbol {
-        if module == CORE || !self.symbols.holds(name) {
-            return name.clone();
+    pub(crate) fn qualify(&mut self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
+        if let Some((short, _)) = shortened(name.name()) {
+            return Err(ErrorKind::NotLoaded(culprit(short), culprit(name.name())));
         }
-        self.symbols.intern(&format!("{module}/{}", name.name()))
+        if module == CORE || !self.symbols.holds(name) {
+            return Ok(name.clone());
+        }
+        Ok(self.symbols.intern(&format!("{module}/{}", name.name())))
     }
 }
 
 pub(crate) fn split(name: &str) -> Option<(&str, &str)> {
+    let (module, plain) = shortened(name.strip_prefix('/')?)?;
+    Some((&name[..=module.len()], plain))
+}
+
+pub(crate) fn shortened(name: &str) -> Option<(&str, &str)> {
     let mut splits = name.rmatch_indices('/').map(|(slash, _)| (&name[..slash], &name[slash + 1..]));
     splits.find(|(module, plain)| is_name(plain) && module.split('/').all(is_part))
 }
@@ -57,39 +65,47 @@ pub(crate) fn is_name(name: &str) -> bool {
 
 pub(crate) fn own(name: &str) -> Option<&str> {
     let plain = name.strip_prefix(OWN)?.strip_prefix('/')?;
-    (is_name(plain) && split(plain).is_none()).then_some(plain)
+    (is_name(plain) && split(plain).is_none() && shortened(plain).is_none()).then_some(plain)
 }
 
 pub(crate) fn last(module: &str) -> &str {
     module.rsplit_once('/').map_or(module, |(_, last)| last)
 }
 
+pub(crate) fn is_relative(name: &str) -> bool {
+    name.starts_with("./") || name.starts_with("../")
+}
+
 pub(crate) fn resolve(name: &str, from: &str) -> Result<String, ErrorKind> {
-    let mut parts: Vec<&str> = Vec::new();
+    let mut parts: Vec<&str> = from.split('/').collect();
+    parts.pop();
     let mut steps = name.split('/').peekable();
-    if matches!(steps.peek(), Some(&("." | ".."))) {
-        parts.extend(from.split('/'));
-        parts.pop();
-    }
     while let Some(step) = steps.next_if(|&step| matches!(step, "." | "..")) {
-        if step == ".." && parts.pop().is_none() {
+        if step == ".." {
+            parts.pop();
+        }
+        if parts.is_empty() {
             return Err(ErrorKind::AboveRoot(culprit(name)));
         }
     }
     parts.extend(steps);
     let module = parts.join("/");
-    check_module(&module)?;
-    Ok(module)
+    if is_module(&module) { Ok(module) } else { Err(ErrorKind::NotAModule(culprit(name))) }
 }
 
 pub fn check_module(module: &str) -> Result<(), ErrorKind> {
-    if !module.split('/').all(is_part) {
-        return Err(ErrorKind::NotAModule(culprit(module)));
-    }
-    if matches!(module, USER | CORE | "true" | "false") {
+    if matches!(module, USER | CORE) {
         return Err(ErrorKind::Reserved(culprit(module)));
     }
-    Ok(())
+    if is_module(module) {
+        return Ok(());
+    }
+    let unrooted = module.split('/').all(is_part);
+    Err(if unrooted { ErrorKind::NoSlash(culprit(module)) } else { ErrorKind::NotAModule(culprit(module)) })
+}
+
+fn is_module(name: &str) -> bool {
+    name.strip_prefix('/').is_some_and(|parts| parts.split('/').all(is_part))
 }
 
 pub(crate) fn is_part(part: &str) -> bool {
