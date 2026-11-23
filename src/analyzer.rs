@@ -368,7 +368,10 @@ impl<'a> Analyzer<'a> {
         if let Some(outer) = self.trusted.last() {
             trusted.retain(|cell| outer.contains(cell));
         }
-        let expansion = self.interpreter.call(&function, &arguments, at)?;
+        self.interpreter.expanding = Some(Rc::clone(&self.module));
+        let expansion = self.interpreter.call(&function, &arguments, at);
+        self.interpreter.expanding = None;
+        let expansion = expansion?;
         if reach([&expansion], &mut HashSet::new()) {
             return fail(ErrorKind::FunctionInCode, at);
         }

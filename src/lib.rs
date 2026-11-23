@@ -57,6 +57,7 @@ pub struct Interpreter {
     paths: Vec<Arc<str>>,
     machine: Machine,
     stop: Arc<AtomicBool>,
+    expanding: Option<Rc<str>>,
     disassembly: Option<Disassembly>,
     depth_limit: usize,
 }
@@ -73,6 +74,7 @@ impl Interpreter {
             paths: vec![Arc::default(); 2],
             machine: Machine::default(),
             stop: Arc::default(),
+            expanding: None,
             disassembly: None,
             depth_limit,
         };

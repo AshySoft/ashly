@@ -725,7 +725,8 @@ impl Interpreter {
         let Value::Cons(cell) = form else { return Ok(()) };
         let Value::Symbol(operator) = &cell.car else { return Ok(()) };
         let (cell, operator) = (Rc::clone(cell), operator.clone());
-        let Ok(operator) = self.operator_name(&operator, &self.caller()) else { return Ok(()) };
+        let module = self.expanding.clone().unwrap_or_else(|| self.caller());
+        let Ok(operator) = self.operator_name(&operator, &module) else { return Ok(()) };
         let Some(Operator::Macro(function)) = self.operators.get(&operator) else { return Ok(()) };
         let Some(arguments) = elements(&cell.cdr) else { return Err(self.fail(ErrorKind::Malformed("call"))) };
         let arguments: Vec<Value> = arguments.into_iter().cloned().collect();

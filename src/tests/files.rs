@@ -124,6 +124,28 @@ fn text_without_a_file_keeps_its_short_names_and_definitions() {
 }
 
 #[test]
+fn a_macro_expands_the_forms_it_is_given_as_the_file_holding_its_call_would() {
+    let text = "(load /user1/walk) (macro tag (x) `(list 'main ,x))
+        (list (walk/once (tag 1)) (walk/all (car (tag 1))) (walk/by-helper (tag 1)) (walk/calling (tag 1)) (walk/own))";
+    let expected = "((list 'main 1) (car (list 'main 1)) (list 'main 1) (main 1) (list 'walk 1))";
+    assert_eq!(main(text), expected);
+    assert_eq!(
+        main("(load /user1/walk) (fn tag (x) x) (list (walk/once (tag 1)) (walk/once (#/tag 1)))"),
+        "((tag 1) (/main/tag 1))"
+    );
+}
+
+#[test]
+fn a_function_expands_a_form_as_its_own_file_would_once_no_macro_is_being_expanded() {
+    let text = "(load /user1/walk) (macro tag (x) `(list 'main ,x)) (walk/once (tag 1))
+        (list (walk/helped '(tag 1)) (walk/helped '(#/tag 1)) (expand '(tag 1)))";
+    assert_eq!(main(text), "((list 'walk 1) (list 'main 1) (list 'main 1))");
+    let mut interpreter = rooted();
+    assert!(interpreter.load_module("/main", "(load /user1/walk) (walk/once 1 2)").is_err());
+    assert_eq!(shown(interpreter.load_module("/main", "(load /user1/walk) (walk/helped '(tag 1))")), "(list 'walk 1)");
+}
+
+#[test]
 fn a_file_loaded_again_starts_without_short_names() {
     let mut interpreter = rooted();
     interpreter.load_module("/main", "(load /user1/foo :as f)").unwrap();
