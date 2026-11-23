@@ -1,0 +1,136 @@
+use std::rc::Rc;
+
+use super::{DEPTH_LIMIT, LONG, interpreter, load};
+use crate::Value;
+
+#[test]
+fn for_goes_over_a_lists_elements() {
+    assert_eq!(load("(let ((result 0)) (for (x '(1 2 3)) (set result (+ result x))) result)"), "6");
+    assert_eq!(load("(var seen ()) (for (x '(a (b) c)) (set seen (cons x seen))) seen"), "(c (b) a)");
+}
+
+#[test]
+fn for_goes_over_the_numbers_below_an_integer_from_zero() {
+    assert_eq!(load("(let ((result 0)) (for (x 4) (set result (+ result x))) result)"), "6");
+    assert_eq!(load("(var seen ()) (for (x 3) (set seen (cons x seen))) seen"), "(2 1 0)");
+    assert_eq!(load("(var seen ()) (for (x 0) (set seen 1)) (for (x -2) (set seen 2)) seen"), "()");
+}
+
+#[test]
+fn for_goes_over_a_tables_pairs() {
+    assert_eq!(load("(let ((result 0)) (for ((k v) {1 2 3 4}) (set result (+ result k v))) result)"), "10");
+    assert_eq!(load("(var seen ()) (for (pair {:b 1 :a 2}) (set seen (cons pair seen))) seen"), "((:a 2) (:b 1))");
+}
+
+#[test]
+fn for_returns_the_empty_list() {
+    assert_eq!(load("(list (for (x '(1 2)) x) (for (x ()) x) (for (x 2) x) (for (p {}) p))"), "(() () () ())");
+}
+
+#[test]
+fn fors_target_may_be_any_pattern() {
+    let text = "(var seen ()) (for ((a (b . c) &key (d a)) '((1 (2 . 3)) (4 (5 6) :d 7))) (set seen (cons (list a b c d) seen))) seen";
+    assert_eq!(load(text), "((4 5 (6) 7) (1 2 3 1))");
+    assert_eq!(load("(var n 0) (for (_ 3) (set n (+ n 1))) n"), "3");
+}
+
+#[test]
+fn fors_value_is_evaluated_once_before_its_target_is_bound() {
+    assert_eq!(load("(var n 0) (for (x (progn (set n (+ n 1)) '(1 2 3))) x) n"), "1");
+    assert_eq!(load("(let ((x '(1 2)) (sum 0)) (for (x x) (set sum (+ sum x))) (list x sum))"), "((1 2) 3)");
+}
+
+#[test]
+fn each_turn_binds_afresh() {
+    let text = "(var made ()) (for (x 3) (set made (cons (fn () (set x (+ x 10))) made)))
+        (list (call (car made)) (call (car made)) (call (car (cdr made))))";
+    assert_eq!(load(text), "(12 22 11)");
+    let set = "(var seen ()) (for (x '(1 2)) (set x (+ x 1)) (set seen (cons x seen))) seen";
+    assert_eq!(load(set), "(3 2)");
+}
+
+#[test]
+fn for_sets_the_variables_around_it() {
+    let text = "(fn sum (list) (let ((total 0)) (for (x list) (let ((twice (* x 2))) (set total (+ total twice)))) total)) (sum '(1 2 3))";
+    assert_eq!(load(text), "12");
+    assert_eq!(load("(fn f () (let ((n 0) (add (fn (x) (set n (+ n x))))) (for (x 4) (call add x)) n)) (f)"), "6");
+}
+
+#[test]
+fn fors_nest() {
+    let text = "(var seen ()) (for (x 2) (for (y '(a b)) (set seen (cons (list x y) seen)))) seen";
+    assert_eq!(load(text), "((1 b) (1 a) (0 b) (0 a))");
+}
+
+#[test]
+fn a_for_may_be_left_early() {
+    let find = "(fn find (f list) (progn (for (x list) (if (call f x) (return-from find x) ())) 'none))";
+    assert_eq!(load(&format!("{find} (list (find 'even? '(1 3 4 5 6)) (find 'even? '(1 3)))")), "(4 none)");
+    let block = "(list 1 (block b (for (x 5) (for (y 5) (if (= (+ x y) 3) (return-from b (list x y)) ())))) 2)";
+    assert_eq!(load(block), "(1 (0 3) 2)");
+    assert_eq!(
+        load(
+            "(fn f (list) (block b (for (x list) (call (fn () (if (= x 2) (return-from b 'inner) ()))))) ) (f '(1 2 3))"
+        ),
+        "inner"
+    );
+}
+
+#[test]
+fn a_for_is_a_form_like_any_other() {
+    assert_eq!(load("(list 1 (for (x 2) (list x (for (y 2) y))) (let ((a 2)) (for (x 1) x) a))"), "(1 () 2)");
+    assert_eq!(load("`(a ,(for (x 2) `(b ,x)) c)"), "(a () c)");
+    assert_eq!(load("(fn f (n) (for (x '(1 2)) (if (> n 0) (f (- n 1)) ()))) (f 5)"), "()");
+}
+
+#[test]
+fn a_for_costs_no_depth_and_its_body_calls_as_deep_as_the_limit() {
+    assert_eq!(load(&format!("(var n 0) (for (x {LONG}) (set n (+ n 1))) n")), LONG.to_string());
+    let down = "(fn down (n) (if (= n 1) 1 (+ 1 (down (- n 1)))))";
+    assert_eq!(load(&format!("{down} (var n 0) (for (x 3) (set n (down {DEPTH_LIMIT}))) n")), DEPTH_LIMIT.to_string());
+}
+
+#[test]
+fn for_of_anything_else_is_an_error_at_its_binding() {
+    for value in ["1.5", "\"abc\"", ":a", "true", "(fn () 1)"] {
+        let shown = if value.starts_with('(') { "#<function>" } else { value };
+        assert_eq!(
+            load(&format!("(for\n  (x {value}) x)")),
+            format!("2:3: not a list, a table or an integer: {shown}")
+        );
+    }
+}
+
+#[test]
+fn a_dotted_list_is_an_error_when_its_end_is_reached() {
+    assert_eq!(load("(var n 0) (for (x '(1 2 . 3)) (set n (+ n x)))"), "1:16: not a list: 3");
+    assert_eq!(load("(for (x '(1 . {:a 1})) x)"), "1:6: not a list: {:a 1}");
+    let mut interpreter = interpreter();
+    interpreter.load("(var n 0)").unwrap();
+    assert!(interpreter.load("(for (x '(1 2 . 3)) (set n (+ n x)))").is_err());
+    assert_eq!(interpreter.load("n").unwrap().to_string(), "3");
+}
+
+#[test]
+fn an_element_that_does_not_match_is_an_error_at_the_binding() {
+    assert_eq!(load("(for\n  ((k v) '((1 2) (3)))\n  k)"), "2:3: does not match its pattern: (3)");
+}
+
+#[test]
+fn a_malformed_for_is_refused() {
+    for text in ["(for)", "(for (x 1))", "(for x 1)", "(for (x) 1)", "(for (x 1 2) 1)", "(for () 1)"] {
+        let error = load(text);
+        assert!(error.ends_with(": malformed for"), "{text}: {error}");
+    }
+    assert_eq!(load("(for (1 2) 3)"), "1:6: not a name: 1");
+    assert_eq!(load("(for ((a a) 2) 3)"), "1:7: named twice: a");
+    assert_eq!(load("(fn for (x) x)"), "1:1: reserved name: for");
+}
+
+#[test]
+fn a_for_lets_go_of_the_list_it_has_gone_over() {
+    let mut interpreter = interpreter();
+    let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
+    interpreter.load("(for (x (list held held)) x)").unwrap();
+    assert_eq!(Rc::strong_count(&held), 2);
+}

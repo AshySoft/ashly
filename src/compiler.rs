@@ -108,7 +108,9 @@ impl<'a> Compiler<'a> {
             | Op::ListEnd
             | Op::TableEnd(_)
             | Op::Arg(_)
-            | Op::Rest(_) => (1, 0),
+            | Op::Rest(_)
+            | Op::Walk
+            | Op::Next { .. } => (1, 0),
             Op::Pop
             | Op::JumpIfFalse(_)
             | Op::Case(_)
@@ -119,7 +121,7 @@ impl<'a> Compiler<'a> {
             | Op::Throw(_)
             | Op::Return => (0, 1),
             Op::Arithmetic { .. } | Op::Compare { .. } | Op::Cons => (1, 2),
-            Op::Unwind { values, .. } => (0, values),
+            Op::Drop(values) | Op::Unwind { values, .. } => (0, values),
             Op::Builtin { count, .. }
             | Op::Global { count, .. }
             | Op::Local { count, .. }
@@ -144,7 +146,11 @@ impl<'a> Compiler<'a> {
         let ops = &mut self.state().code.ops;
         let here = ops.len();
         match &mut ops[at] {
-            Op::Jump(target) | Op::JumpIfFalse(target) | Op::Key { target, .. } | Op::Catch { target, .. } => {
+            Op::Jump(target)
+            | Op::JumpIfFalse(target)
+            | Op::Key { target, .. }
+            | Op::Next { target, .. }
+            | Op::Catch { target, .. } => {
                 *target = here;
             }
             _ => unreachable!("only jumps are patched"),
@@ -206,6 +212,7 @@ impl<'a> Compiler<'a> {
             Kind::Progn(body) => self.body(body, tail),
             Kind::Set(pairs) => self.set(pairs, at),
             Kind::Let(bindings, body) => self.bind(bindings, body, tail, at),
+            Kind::For(binding, body) => self.walk(binding, body, at),
             Kind::Flet(group, lambdas, body) => self.flet(group, lambdas, body, tail, at),
             Kind::Block(block, body) => self.block(block, body, tail, at),
             Kind::ReturnFrom(block, value) => self.return_from(block, value, at),
@@ -339,6 +346,21 @@ impl<'a> Compiler<'a> {
             self.emit(Op::Unwind { values, builders: 0 }, at);
         }
         self.state().depth = depth + 1;
+    }
+
+    fn walk(&mut self, Binding { target, value, at: bound }: &Binding, body: &[Node], at: Position) {
+        let slot = self.state().depth;
+        self.node(value, false);
+        self.emit(Op::Walk, *bound);
+        let depth = self.state().depth;
+        let next = self.emit(Op::Next { slot, target: 0 }, *bound);
+        self.name(target, *bound, false);
+        self.body(body, false);
+        let values = self.state().depth - depth;
+        self.emit(Op::Drop(values), at);
+        self.emit(Op::Jump(next), at);
+        self.patch(next);
+        self.state().depth = slot + 1;
     }
 
     fn declare(&mut self, local: &Local, at: Position) {

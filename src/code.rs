@@ -39,6 +39,9 @@ pub(crate) enum Op {
     Jump(usize),
     JumpIfFalse(usize),
     Case(usize),
+    Walk,
+    Next { slot: usize, target: usize },
+    Drop(usize),
     Unwind { values: usize, builders: usize },
     Closure(usize),
     Group { group: usize, cell: usize },
@@ -196,6 +199,9 @@ impl Code {
                     self.cases[table].iter().map(|(value, target)| format!("{value} to {target}")).collect();
                 format!("case {}", targets.join(", "))
             }
+            Op::Walk => "walk".to_owned(),
+            Op::Next { slot, target } => format!("next {slot} else {target}"),
+            Op::Drop(values) => format!("drop {values}"),
             Op::Unwind { values, builders } => format!("unwind {values} {builders}"),
             Op::Closure(function) => format!("closure {function}"),
             Op::Group { group, cell } => format!("group {group} in {cell}"),

@@ -3,6 +3,7 @@ mod calls;
 mod case;
 mod disassembly;
 mod files;
+mod for_loops;
 mod forms;
 mod lists;
 mod literals;

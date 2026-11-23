@@ -112,6 +112,13 @@ fn expand_all_expands_the_defaults_of_a_lets_pattern_and_no_names() {
 }
 
 #[test]
+fn expand_all_expands_a_fors_value_and_body_and_no_names() {
+    let text = "(for ((and &key (or (and 1 2))) (and a b)) (and c d))";
+    assert_eq!(expanded(text), "(for ((and &key (or (if 1 2 false))) (if a b false)) (if c d false))");
+    assert_eq!(expanded("(for (and (and a b)) (and c d))"), "(for (and (if a b false)) (if c d false))");
+}
+
+#[test]
 fn expand_all_expands_bodies_and_key_defaults_and_no_parameters() {
     assert_eq!(
         expanded("(fn (and &key or (c (and a b))) (and c d))"),

@@ -11,7 +11,7 @@ use crate::table::Table;
 use crate::value::{Cons, Symbol, Value};
 use crate::{Interpreter, Operator};
 
-const RESERVED: [&str; 14] = [
+const RESERVED: [&str; 15] = [
     "quote",
     "backquote",
     "if",
@@ -22,6 +22,7 @@ const RESERVED: [&str; 14] = [
     "block",
     "return-from",
     "case",
+    "for",
     "load",
     "fn",
     "var",
@@ -43,6 +44,7 @@ pub(crate) enum Kind {
     Progn(Box<[Node]>),
     Set(Box<[(Variable, Box<Node>)]>),
     Let(Box<[Binding]>, Box<[Node]>),
+    For(Box<Binding>, Box<[Node]>),
     Flet(Rc<Group>, Box<[Rc<Lambda>]>, Box<[Node]>),
     Block(Rc<Block>, Box<[Node]>),
     ReturnFrom(Rc<Block>, Box<Node>),
@@ -378,6 +380,7 @@ impl<'a> Analyzer<'a> {
             "progn" => self.progn(parts, at),
             "set" => self.set(parts, at),
             "let" => self.bind(parts, at, place),
+            "for" => self.walk(parts, at),
             "flet" => self.flet(parts, at),
             "block" => self.block(parts, at),
             "return-from" => self.return_from(parts, at),
@@ -492,13 +495,25 @@ impl<'a> Analyzer<'a> {
         let Some(bindings) = elements(bindings) else { return malformed("let", list) };
         let mut bound = Vec::with_capacity(bindings.len());
         for binding in bindings {
-            bound.push(self.binding(binding, self.place(binding, list))?);
+            bound.push(self.binding(binding, self.place(binding, list), "let")?);
         }
         Ok(bound.into())
     }
 
-    fn binding(&mut self, binding: &Value, at: Position) -> Analysis<Binding> {
-        let Some(&[target, value]) = elements(binding).as_deref() else { return malformed("let", at) };
+    fn walk(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[binding, ref body @ ..] = parts else { return malformed("for", at) };
+        if body.is_empty() {
+            return malformed("for", at);
+        }
+        let outer = self.locals.len();
+        let binding = Box::new(self.binding(binding, self.place(binding, at), "for")?);
+        let body = self.body(body, at, Place::Inner)?;
+        self.locals.truncate(outer);
+        Ok(Kind::For(binding, body))
+    }
+
+    fn binding(&mut self, binding: &Value, at: Position, form: &'static str) -> Analysis<Binding> {
+        let Some(&[target, value]) = elements(binding).as_deref() else { return malformed(form, at) };
         if matches!(target, Value::Cons(_)) {
             let value = self.form(value, at, Place::Inner)?;
             return Ok(Binding { target: self.target(target, at, &mut HashSet::new(), Shape::Pattern)?, value, at });

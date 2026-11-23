@@ -160,6 +160,24 @@ impl Machine {
     }
 
     #[inline]
+    fn next(&mut self, slot: usize) -> Result<Option<Value>, ErrorKind> {
+        let Some([rest, counted, ..]) = self.stack.get_mut(slot..) else { unreachable!("a loop keeps its place") };
+        match (&*rest, &mut *counted) {
+            (Value::Cons(cell), _) => {
+                let (car, cdr) = (cell.car.clone(), cell.cdr.clone());
+                *rest = cdr;
+                Ok(Some(car))
+            }
+            (Value::Integer(limit), Value::Integer(count)) if *count < *limit => {
+                *count += 1;
+                Ok(Some(Value::Integer(*count - 1)))
+            }
+            (Value::Empty, _) | (Value::Integer(_), Value::Integer(_)) => Ok(None),
+            (tail, _) => Err(ErrorKind::NotAList(culprit(tail))),
+        }
+    }
+
+    #[inline]
     fn part(&mut self, part: impl FnOnce(&Cons) -> &Value) -> bool {
         let Some(top) = self.stack.last_mut() else { return false };
         let Value::Cons(cell) = top else { return false };
@@ -317,6 +335,19 @@ impl Interpreter {
                         Value::False => pc = target,
                         value => value.release(),
                     },
+                    Op::Next { slot, target } => match m.next(base + slot) {
+                        Ok(Some(value)) => m.stack.push(value),
+                        Ok(None) => {
+                            m.cut(base + slot);
+                            m.stack.push(Value::Empty);
+                            pc = target;
+                        }
+                        Err(kind) => return Err(self.fail(kind)),
+                    },
+                    Op::Drop(values) => {
+                        let length = m.stack.len() - values;
+                        m.cut(length);
+                    }
                     Op::Arithmetic { operator, builtin } => {
                         if !m.arithmetic(operator) {
                             self.builtin(builtin, 2)?;
@@ -405,6 +436,16 @@ impl Interpreter {
                     return Err(self.fail(ErrorKind::NoCase(culprit(&key))));
                 };
                 m.current.pc = *target;
+            }
+            Op::Walk => {
+                let walked = m.pop();
+                let (rest, counted) = match walked {
+                    Value::Integer(_) => (walked, Value::Integer(0)),
+                    Value::Table(table) => (table.pairs(), Value::Empty),
+                    Value::Cons(_) | Value::Empty => (walked, Value::Empty),
+                    _ => return Err(self.fail(ErrorKind::NotWalkable(culprit(&walked)))),
+                };
+                m.stack.extend([rest, counted]);
             }
             Op::Unwind { values, builders } => {
                 let value = m.pop();
