@@ -107,13 +107,10 @@ fn a_global_function_does_not_see_its_callers_local_functions() {
 }
 
 #[test]
-fn flet_may_not_name_a_special_or_defining_form() {
-    assert_eq!(load("(flet ((if () 1)) 1)"), "1:8: reserved name: if");
-}
-
-#[test]
-fn flet_may_hide_a_builtin_function() {
-    assert_eq!(load("(flet ((car (x) 'mine)) (list (car 1) (call 'car 1)))"), "(mine mine)");
+fn flet_may_not_name_a_special_or_defining_form_or_a_core_operator() {
+    for name in ["if", "fn", "car", "zip", "count", "and"] {
+        assert_eq!(load(&format!("(flet (({name} (x) x)) 1)")), format!("1:8: reserved name: {name}"));
+    }
 }
 
 #[test]
@@ -156,10 +153,10 @@ fn a_keyword_is_refused_wherever_a_name_stands() {
 }
 
 #[test]
-fn fn_and_var_give_back_the_name_they_define() {
-    assert_eq!(load("(fn greet () 'hi)"), "greet");
-    assert_eq!(load("(var title 1)"), "title");
-    assert_eq!(load("(macro m () 1)"), "m");
+fn a_defining_form_gives_back_the_full_name_it_defines() {
+    assert_eq!(load("(fn greet () 'hi)"), "user/greet");
+    assert_eq!(load("(var title 1)"), "user/title");
+    assert_eq!(load("(macro m () 1)"), "user/m");
 }
 
 #[test]

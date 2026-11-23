@@ -69,7 +69,7 @@ pub(crate) enum Op {
     Builtin { builtin: usize, count: usize },
     Global { global: usize, count: usize, tail: bool },
     Local { callee: usize, count: usize, tail: bool },
-    Dynamic { site: usize, count: usize, tail: bool },
+    Dynamic { builtin: usize, count: usize, tail: bool },
     Return,
     Arg(usize),
     Rest(usize),
@@ -92,7 +92,6 @@ pub(crate) struct Code {
     pub(crate) blocks: Vec<(Symbol, usize)>,
     pub(crate) builtins: Vec<(Builtin, Symbol)>,
     pub(crate) callees: Vec<(Access, usize)>,
-    pub(crate) sites: Vec<Site>,
     pub(crate) keys: Vec<Box<[Symbol]>>,
     pub(crate) cases: Vec<Vec<(Value, usize)>>,
     pub(crate) tables: Vec<Box<[Value]>>,
@@ -120,12 +119,6 @@ pub(crate) struct GroupCode {
     pub(crate) captures: Box<[Access]>,
 }
 
-pub(crate) struct Site {
-    pub(crate) builtin: Builtin,
-    pub(crate) name: Symbol,
-    pub(crate) locals: Box<[(Symbol, Access, usize)]>,
-}
-
 #[derive(Default)]
 pub(crate) struct Env {
     pub(crate) members: Option<Rc<[Rc<Code>]>>,
@@ -150,10 +143,10 @@ impl Code {
         let mut code = Self::default();
         code.constants.push(Value::Function(Rc::clone(function)));
         code.constants.extend(arguments.iter().copied().cloned());
-        code.sites.push(Site { builtin: Builtin::Call, name: call, locals: Box::default() });
+        code.builtins.push((Builtin::Call, call));
         let count = code.constants.len();
         code.ops.extend((0..count).map(Op::Constant));
-        code.ops.extend([Op::Dynamic { site: 0, count, tail: false }, Op::Return]);
+        code.ops.extend([Op::Dynamic { builtin: 0, count, tail: false }, Op::Return]);
         code.positions = vec![at; code.ops.len()];
         code
     }
@@ -250,8 +243,8 @@ impl Code {
                 let (group, member) = self.callees[callee];
                 format!("call-local {} {member} {count}{}", access(group), tail(is_tail))
             }
-            Op::Dynamic { site, count, tail: is_tail } => {
-                format!("{} {count}{}", self.sites[site].name.name(), tail(is_tail))
+            Op::Dynamic { builtin, count, tail: is_tail } => {
+                format!("{} {count}{}", self.builtins[builtin].1.name(), tail(is_tail))
             }
             Op::Return => "return".to_owned(),
             Op::Arg(index) => format!("arg {index}"),

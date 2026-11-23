@@ -6,9 +6,10 @@ use std::{iter, mem};
 
 use crate::analyzer::elements;
 use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, compute, equal_atoms, truth};
-use crate::code::{Access, Code, Env, Op, Row, Site, Tail, Upvalue};
+use crate::code::{Access, Code, Env, Op, Row, Tail, Upvalue};
 use crate::error::{Error, ErrorKind, Position};
-use crate::printer::culprit;
+use crate::modules::{self, CORE};
+use crate::printer::{Culprit, culprit};
 use crate::table::Table;
 use crate::value::{Cons, Function, Symbol, Value};
 use crate::walk::{self, PLACE, Place, advance, start};
@@ -283,20 +284,39 @@ impl Interpreter {
     }
 
     fn fail_at(&self, kind: ErrorKind, at: Position) -> Error {
-        let callers = self.machine.waiting.iter().rev();
-        let frames = iter::once(&self.machine.current).chain(callers.clone());
-        let calls = frames.zip(callers).flat_map(|(frame, caller)| [frame.tail_called, Some(caller.at())]);
-        let mut shown = iter::once(Some(at)).chain(calls).flatten().filter(|at| !at.in_prelude());
+        let mut shown = self.shown(at);
         let first = shown.next().unwrap_or(at);
         shown.fold(kind.at(first), Error::called_from)
     }
 
+    fn shown(&self, at: Position) -> impl Iterator<Item = Position> {
+        let callers = self.machine.waiting.iter().rev();
+        let frames = iter::once(&self.machine.current).chain(callers.clone());
+        let calls = frames.zip(callers).flat_map(|(frame, caller)| [frame.tail_called, Some(caller.at())]);
+        iter::once(Some(at)).chain(calls).flatten().filter(|at| !at.in_prelude())
+    }
+
+    fn caller(&self) -> &'static str {
+        let at = self.machine.current.at();
+        Self::module(self.shown(at).next().unwrap_or(at).source)
+    }
+
+    fn named(&self, name: &str) -> Culprit {
+        culprit(modules::plain(name, self.caller()))
+    }
+
+    fn called(&self, name: &str) -> Culprit {
+        let caller = self.caller();
+        let plain = modules::plain(name, caller);
+        culprit(if self.is_reserved(plain) { name } else { plain })
+    }
+
     fn undefined_function(&self, global: usize) -> Error {
-        self.fail(ErrorKind::UndefinedFunction(culprit(self.operators.names[global].name())))
+        self.fail(ErrorKind::UndefinedFunction(self.called(self.operators.names[global].name())))
     }
 
     fn undefined_variable(&self, global: usize) -> Error {
-        self.fail(ErrorKind::UndefinedVariable(culprit(self.globals.names[global].name())))
+        self.fail(ErrorKind::UndefinedVariable(self.named(self.globals.names[global].name())))
     }
 
     fn steps(&mut self) -> Result<Value, Error> {
@@ -505,7 +525,7 @@ impl Interpreter {
             }
             Op::Uncatch => drop(m.catches.pop()),
             Op::Throw(access) => self.throw(access)?,
-            Op::Dynamic { site, count, tail } => self.dispatch(&code.sites[site], count, tail)?,
+            Op::Dynamic { builtin, count, tail } => self.dispatch(&code.builtins[builtin], count, tail)?,
             Op::ListStart => m.builders.push(Vec::new()),
             Op::ListPush => {
                 let value = m.pop();
@@ -647,7 +667,7 @@ impl Interpreter {
 
     fn enter_fully(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
         if !accepts(code.required, code.more, count) {
-            return Err(self.fail(ErrorKind::ArgumentCount(culprit(code.called()))));
+            return Err(self.fail(ErrorKind::ArgumentCount(self.called(code.called()))));
         }
         let (cells, direct) = (code.cells, code.direct);
         let m = &mut self.machine;
@@ -669,8 +689,8 @@ impl Interpreter {
         Ok(())
     }
 
-    fn dispatch(&mut self, site: &Site, count: usize, tail: bool) -> Result<(), Error> {
-        let (mut builtin, mut name) = (site.builtin, site.name.clone());
+    fn dispatch(&mut self, (builtin, name): &(Builtin, Symbol), count: usize, tail: bool) -> Result<(), Error> {
+        let (mut builtin, mut name) = (*builtin, name.clone());
         let start = self.machine.stack.len() - count;
         loop {
             if matches!(builtin, Builtin::Expand) {
@@ -681,7 +701,7 @@ impl Interpreter {
                 return Err(self.fail(ErrorKind::ArgumentCount(culprit(name.name()))));
             }
             let function = self.machine.stack.remove(start);
-            let target = self.resolve(&function, &site.locals)?;
+            let target = self.resolve(&function)?;
             if spreads {
                 let list = self.machine.pop();
                 let Some(spread) = elements(&list) else {
@@ -704,7 +724,9 @@ impl Interpreter {
         };
         let Value::Cons(cell) = form else { return Ok(()) };
         let Value::Symbol(operator) = &cell.car else { return Ok(()) };
-        let Some(Operator::Macro(function)) = self.operators.get(operator) else { return Ok(()) };
+        let (cell, operator) = (Rc::clone(cell), operator.clone());
+        let operator = self.operator_name(&operator, self.caller());
+        let Some(Operator::Macro(function)) = self.operators.get(&operator) else { return Ok(()) };
         let Some(arguments) = elements(&cell.cdr) else { return Err(self.fail(ErrorKind::Malformed("call"))) };
         let arguments: Vec<Value> = arguments.into_iter().cloned().collect();
         let (code, env, count) = (Rc::clone(&function.code), function.env.clone(), arguments.len());
@@ -713,23 +735,28 @@ impl Interpreter {
         self.enter(code, env, count, tail)
     }
 
-    fn resolve(&self, function: &Value, locals: &[(Symbol, Access, usize)]) -> Result<Target, Error> {
+    fn resolve(&mut self, function: &Value) -> Result<Target, Error> {
         let name = match function {
             Value::Function(function) => return Ok(Target::Code(Rc::clone(&function.code), function.env.clone())),
             Value::Symbol(name) => name,
             _ => return Err(self.fail(ErrorKind::NotAFunction(culprit(function)))),
         };
-        if let Some(&(_, group, member)) = locals.iter().rev().find(|(local, ..)| local == name) {
-            let (code, env) = self.machine.member(group, member);
-            return Ok(Target::Code(code, Some(env)));
+        if let Some(target) = self.global(name) {
+            return Ok(target);
         }
+        let core = self.operator_name(name, CORE);
+        self.global(&core).ok_or_else(|| {
+            let own = modules::split(name.name()).is_some() || !self.symbols.holds(name);
+            let name = if own { self.called(name.name()) } else { culprit(format_args!("{CORE}/{}", name.name())) };
+            self.fail(ErrorKind::UndefinedFunction(name))
+        })
+    }
+
+    fn global(&self, name: &Symbol) -> Option<Target> {
         if let Some(Operator::Function(function)) = self.operators.get(name) {
-            return Ok(Target::Code(Rc::clone(&function.code), function.env.clone()));
+            return Some(Target::Code(Rc::clone(&function.code), function.env.clone()));
         }
-        match Builtin::named(name.name()) {
-            Some(builtin) => Ok(Target::Builtin(builtin, name.clone())),
-            None => Err(self.fail(ErrorKind::UndefinedFunction(culprit(name.name())))),
-        }
+        Builtin::named(name.name()).map(|builtin| Target::Builtin(builtin, name.clone()))
     }
 }
 

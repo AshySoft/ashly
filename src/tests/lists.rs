@@ -14,13 +14,13 @@ fn count_calls_its_function_once_on_each_element_in_order() {
 
 #[test]
 fn count_takes_a_symbol_naming_a_global_or_built_in_function() {
-    assert_eq!(load("(fn elf? (x) (equal x 'elf)) (count 'elf? '(elf dwarf elf))"), "2");
+    assert_eq!(load("(fn elf? (x) (equal x 'elf)) (count 'user/elf? '(elf dwarf elf))"), "2");
     assert_eq!(load("(count 'not '(false 1 false))"), "2");
 }
 
 #[test]
 fn a_symbol_names_no_local_function_of_the_caller() {
-    assert_eq!(load("(flet ((one? (x) (equal x 1))) (count 'one? '(1)))"), "1:32: undefined function: one?");
+    assert_eq!(load("(flet ((one? (x) (equal x 1))) (count 'one? '(1)))"), "1:32: undefined function: core/one?");
     assert_eq!(load("(flet ((one? (x) (equal x 1))) (count (fn (x) (one? x)) '(1 2 1)))"), "2");
 }
 
@@ -54,13 +54,13 @@ fn an_error_in_counts_function_stands_where_it_is_and_lists_no_crossing() {
     assert_eq!(load("(count (fn (x)\n  (car x)) '(1))"), "2:3: not a list: 1");
     let mut interpreter = interpreter();
     interpreter.load_named("lib.ash", "(fn f (x) (car x))").unwrap();
-    let loaded = interpreter.load_named("main.ash", "1\n(count 'f '(1))");
+    let loaded = interpreter.load_named("main.ash", "1\n(count 'user/f '(1))");
     assert_eq!(shown(loaded), "lib.ash:1:11: not a list: 1\n  called from main.ash:2:1");
 }
 
 #[test]
 fn a_function_count_cannot_call_is_an_error_at_the_count() {
-    assert_eq!(load("(list\n  (count 'nothing '(1)))"), "2:3: undefined function: nothing");
+    assert_eq!(load("(list\n  (count 'user/nothing '(1)))"), "2:3: undefined function: nothing");
     assert_eq!(load("(list\n  (count 5 '(1)))"), "2:3: not a function: 5");
     assert_eq!(load("(list\n  (count (fn () 1) '(1)))"), "2:3: wrong number of arguments: fn");
     assert_eq!(load("(list\n  (count (fn (&key k) k) '(1)))"), "2:3: not a keyword: 1");
@@ -138,7 +138,7 @@ fn an_error_in_filter_and_remove_stands_at_their_call_or_in_the_function() {
         assert_eq!(load(&format!("({name} 'even? '(2 . 4))")), "1:1: not a list: 4");
         assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not an integer: a");
         assert_eq!(load(&format!("({name} (fn (x)\n  (car x)) '(1))")), "2:3: not a list: 1");
-        assert_eq!(load(&format!("({name} 'nothing '(1))")), "1:1: undefined function: nothing");
+        assert_eq!(load(&format!("({name} 'nothing '(1))")), "1:1: undefined function: core/nothing");
         assert_eq!(load(&format!("({name} (fn () 1) '(1))")), "1:1: wrong number of arguments: fn");
         assert_eq!(load(&format!("({name} 'even?)")), format!("1:1: wrong number of arguments: {name}"));
     }
@@ -280,10 +280,6 @@ fn for_over_a_range_goes_over_what_the_list_holds() {
 #[test]
 fn for_over_a_range_makes_no_list() {
     assert_eq!(load("(block b (for (x (range 0 9223372036854775807)) (if (= x 3) (return-from b x) ())))"), "3");
-    assert_eq!(
-        load("(flet ((range (a b) (list b a))) (let ((seen ())) (for (x (range 1 2)) (set seen (cons x seen))) seen))"),
-        "(1 2)"
-    );
 }
 
 #[test]
@@ -306,7 +302,7 @@ fn the_list_functions_go_over_the_numbers_below_an_integer() {
 #[test]
 fn the_list_functions_go_over_a_tables_pairs_one_at_a_time() {
     let text = "(var t {:a 1 :b 2 :c 3}) (fn big? (pair) (let (((_ value) pair)) (> value 1)))
-        (list (map 'car t) (filter 'big? t) (remove 'big? t) (count 'big? t))";
+        (list (map 'car t) (filter 'user/big? t) (remove 'user/big? t) (count 'user/big? t))";
     assert_eq!(load(text), "((:a :b :c) ((:b 2) (:c 3)) ((:a 1)) 2)");
 }
 
@@ -326,7 +322,7 @@ fn an_error_in_map_stands_at_its_call_or_in_the_function() {
     assert_eq!(load("(list\n  (map 'not 1.5))"), "2:3: not a list, a table or an integer: 1.5");
     assert_eq!(load("(map 'car '((1) . 2))"), "1:1: not a list: 2");
     assert_eq!(load("(map (fn (x)\n  (car x)) '(1))"), "2:3: not a list: 1");
-    assert_eq!(load("(list\n  (map 'nothing '(1)))"), "2:3: undefined function: nothing");
+    assert_eq!(load("(list\n  (map 'nothing '(1)))"), "2:3: undefined function: core/nothing");
     assert_eq!(load("(list\n  (map (fn () 1) '(1)))"), "2:3: wrong number of arguments: fn");
     assert_eq!(load("(map 'not)"), "1:1: wrong number of arguments: map");
 }

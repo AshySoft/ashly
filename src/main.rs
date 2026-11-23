@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn files_and_texts_load_in_the_order_given() {
         assert_eq!(run(&["src/tests/files/late.ash", "-e", "(fn f () 'f)", "-e", "(f)"]), Ok("f".to_owned()));
-        assert_eq!(run(&["-e", "1", "src/tests/files/late.ash"]), Ok("late".to_owned()));
+        assert_eq!(run(&["-e", "1", "src/tests/files/late.ash"]), Ok("user/late".to_owned()));
     }
 
     #[test]

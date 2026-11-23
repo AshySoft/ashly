@@ -195,6 +195,14 @@ impl Symbols {
         interned
     }
 
+    pub(crate) fn find(&self, name: &str) -> Option<&Symbol> {
+        self.interned.get(name)
+    }
+
+    pub(crate) fn holds(&self, symbol: &Symbol) -> bool {
+        self.find(symbol.name()) == Some(symbol)
+    }
+
     pub(crate) fn recount(&mut self) {
         self.made = 0;
     }

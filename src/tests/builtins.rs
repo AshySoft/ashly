@@ -6,14 +6,15 @@ fn call_calls_a_function_object_with_the_arguments_after_it() {
 }
 
 #[test]
-fn call_resolves_a_symbol_to_a_local_function_before_a_global_one() {
-    assert_eq!(load("(fn f () 'global) (flet ((f () 'local)) (call 'f))"), "local");
-    assert_eq!(load("(fn f () 'global) (call 'f)"), "global");
+fn call_and_apply_resolve_a_full_name_to_its_global_function() {
+    assert_eq!(load("(fn f () 'global) (list (call 'user/f) (apply 'user/f ()))"), "(global global)");
+    assert_eq!(load("(fn f () 'global) (flet ((f () 'local)) (call 'user/f))"), "global");
 }
 
 #[test]
-fn call_resolves_a_symbol_only_to_the_local_functions_around_its_form() {
-    assert_eq!(load("(fn g () (call 'f)) (flet ((f () 'local)) (g))"), "1:10: undefined function: f");
+fn call_and_apply_resolve_a_plain_name_only_to_a_core_function() {
+    assert_eq!(load("(fn f () 'global) (call 'f)"), "1:19: undefined function: core/f");
+    assert_eq!(load("(flet ((f () 'local)) (apply 'f ()))"), "1:23: undefined function: core/f");
 }
 
 #[test]
@@ -23,9 +24,12 @@ fn call_resolves_a_symbol_naming_a_builtin_function() {
 
 #[test]
 fn call_and_apply_refuse_a_value_that_names_no_function() {
-    for (function, error) in
-        [("1", "not a function: 1"), (":car", "not a function: :car"), ("'f", "undefined function: f")]
-    {
+    for (function, error) in [
+        ("1", "not a function: 1"),
+        (":car", "not a function: :car"),
+        ("'user/f", "undefined function: f"),
+        ("'other/f", "undefined function: other/f"),
+    ] {
         assert_eq!(load(&format!("(call {function})")), format!("1:1: {error}"));
         assert_eq!(load(&format!("(apply {function} ())")), format!("1:1: {error}"));
     }

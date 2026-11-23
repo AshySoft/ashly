@@ -5,7 +5,7 @@ use crate::analyzer::{
     Binding, Block, Callee, Clause, Group, Kind, Lambda, Local, Node, Parameters, Target, Template, Variable,
 };
 use crate::builtins::Builtin;
-use crate::code::{Access, Code, GroupCode, Nested, Op, Row, Site, Tail};
+use crate::code::{Access, Code, GroupCode, Nested, Op, Row, Tail};
 use crate::error::Position;
 use crate::value::{Symbol, Value};
 
@@ -602,6 +602,9 @@ impl<'a> Compiler<'a> {
                     (Builtin::Cons, 2) => Op::Cons,
                     (Builtin::Empty, 1) => Op::Empty,
                     (Builtin::Not, 1) => Op::Not,
+                    (Builtin::Call | Builtin::Apply | Builtin::Expand, _) => {
+                        Op::Dynamic { builtin: index, count, tail }
+                    }
                     _ => Op::Builtin { builtin: index, count },
                 }
             }
@@ -610,16 +613,6 @@ impl<'a> Compiler<'a> {
                 let group = self.reach(&Entity::Group(Rc::clone(group)));
                 let callee = push(&mut self.state().code.callees, (group, *member));
                 Op::Local { callee, count, tail }
-            }
-            Callee::Dynamic(builtin, name, visible) => {
-                let locals = visible
-                    .iter()
-                    .map(|(local, group, member)| {
-                        (local.clone(), self.reach(&Entity::Group(Rc::clone(group))), *member)
-                    })
-                    .collect();
-                let site = Site { builtin: *builtin, name: name.clone(), locals };
-                Op::Dynamic { site: push(&mut self.state().code.sites, site), count, tail }
             }
         };
         self.emit(op, at);

@@ -58,13 +58,8 @@ fn a_prelude_macro_cannot_be_defined_again() {
 }
 
 #[test]
-fn a_local_function_hides_a_prelude_macro() {
-    assert_eq!(load("(flet ((and (a) (list a))) (and 1))"), "(1)");
-}
-
-#[test]
 fn a_prelude_macro_is_not_a_function() {
-    assert_eq!(load("(call 'and 1 2)"), "1:1: undefined function: and");
+    assert_eq!(load("(call 'and 1 2)"), "1:1: undefined function: core/and");
 }
 
 #[test]

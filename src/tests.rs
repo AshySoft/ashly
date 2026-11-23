@@ -10,6 +10,7 @@ mod literals;
 mod load;
 mod macros;
 mod memory;
+mod modules;
 mod numbers;
 mod patterns;
 mod prelude;

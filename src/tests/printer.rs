@@ -49,7 +49,7 @@ fn a_function_prints_with_its_name_when_it_has_one() {
     interpreter.load("(fn greet () 1)").unwrap();
     let Some(Some(Operator::Function(greet))) = interpreter.operators.values.last() else { panic!("a function") };
     let greet = Value::Function(Rc::clone(greet));
-    assert_eq!(format!("{greet} {}", load("(fn () 1)")), "#<function greet> #<function>");
+    assert_eq!(format!("{greet} {}", load("(fn () 1)")), "#<function user/greet> #<function>");
 }
 
 #[test]

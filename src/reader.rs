@@ -262,7 +262,7 @@ fn ends_token(next: char) -> bool {
     next.is_whitespace() || matches!(next, '(' | ')' | '{' | '}' | '\'' | '`' | ',' | '"' | ';')
 }
 
-fn number(token: &str) -> Option<Result<Value, ErrorKind>> {
+pub(crate) fn number(token: &str) -> Option<Result<Value, ErrorKind>> {
     let unsigned = token.strip_prefix(['+', '-']).unwrap_or(token);
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
     match unsigned.split_once('.') {

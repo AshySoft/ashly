@@ -5,13 +5,14 @@ use std::rc::Rc;
 
 use crate::builtins::Builtin;
 use crate::error::{Error, ErrorKind, Position};
+use crate::modules;
 use crate::printer::{culprit, short_form};
 use crate::reader::DEPTH_LIMIT;
 use crate::table::Table;
 use crate::value::{Cons, Symbol, Value};
 use crate::{Interpreter, Operator};
 
-const RESERVED: [&str; 15] = [
+pub(crate) const RESERVED: [&str; 15] = [
     "quote",
     "backquote",
     "if",
@@ -61,7 +62,6 @@ pub(crate) enum Kind {
 pub(crate) enum Callee {
     Local(Rc<Group>, usize),
     Builtin(Builtin, Symbol),
-    Dynamic(Builtin, Symbol, Box<[Visible]>),
     Global(Symbol),
 }
 
@@ -105,7 +105,7 @@ pub(crate) struct Binding {
     pub(crate) at: Position,
 }
 
-pub(crate) type Visible = (Symbol, Rc<Group>, usize);
+type Visible = (Symbol, Rc<Group>, usize);
 
 pub(crate) struct Lambda {
     pub(crate) name: Option<Symbol>,
@@ -176,6 +176,7 @@ type Definition<'v> = (Symbol, Vec<&'v Value>, Position);
 
 pub(crate) struct Analyzer<'a> {
     interpreter: &'a mut Interpreter,
+    module: &'a str,
     locals: Vec<(Symbol, Rc<Local>)>,
     blocks: Vec<Rc<Block>>,
     functions: Vec<Visible>,
@@ -192,12 +193,20 @@ impl Shape {
             Self::Pattern => "pattern",
         }
     }
+
+    fn local(self) -> &'static str {
+        match self {
+            Self::Plain | Self::Destructuring => "a parameter",
+            Self::Pattern => "a local variable",
+        }
+    }
 }
 
 impl<'a> Analyzer<'a> {
-    pub(crate) fn new(interpreter: &'a mut Interpreter, depth: usize) -> Self {
+    pub(crate) fn new(interpreter: &'a mut Interpreter, module: &'a str, depth: usize) -> Self {
         Self {
             interpreter,
+            module,
             locals: Vec::new(),
             blocks: Vec::new(),
             functions: Vec::new(),
@@ -281,7 +290,7 @@ impl<'a> Analyzer<'a> {
         Ok(node)
     }
 
-    fn atom(&self, form: &Value, at: Position) -> Box<Node> {
+    fn atom(&mut self, form: &Value, at: Position) -> Box<Node> {
         let kind = match form {
             Value::Symbol(name) => match self.variable(name) {
                 Variable::Local(local) => Kind::Local(local),
@@ -312,7 +321,7 @@ impl<'a> Analyzer<'a> {
         self.trusted.last().is_none_or(|trusted| trusted.contains(&form))
     }
 
-    fn variable(&self, name: &Symbol) -> Variable {
+    fn variable(&mut self, name: &Symbol) -> Variable {
         match self.locals.iter().rev().find(|(bound, _)| bound == name) {
             Some((_, local)) => {
                 if local.owner != self.function {
@@ -320,7 +329,7 @@ impl<'a> Analyzer<'a> {
                 }
                 Variable::Local(Rc::clone(local))
             }
-            None => Variable::Global(name.clone()),
+            None => Variable::Global(self.interpreter.variable_name(name, self.module)),
         }
     }
 
@@ -335,7 +344,8 @@ impl<'a> Analyzer<'a> {
         if self.functions.iter().any(|(local, ..)| local == name) {
             return Ok(None);
         }
-        let Some(Operator::Macro(function)) = self.interpreter.operators.get(name) else { return Ok(None) };
+        let name = self.interpreter.operator_name(name, self.module);
+        let Some(Operator::Macro(function)) = self.interpreter.operators.get(&name) else { return Ok(None) };
         let function = Rc::clone(function);
         self.descend(at)?;
         let Some(arguments) = elements(&cell.cdr) else { return malformed("call", at) };
@@ -395,21 +405,17 @@ impl<'a> Analyzer<'a> {
 
     fn call(&mut self, operator: &Symbol, arguments: &[&Value], at: Position) -> Analysis<Kind> {
         let arguments = self.body(arguments, at, Place::Inner)?;
-        Ok(Kind::Call(Box::new(self.callee(operator, at)), arguments))
+        Ok(Kind::Call(Box::new(self.callee(operator)), arguments))
     }
 
-    fn callee(&self, name: &Symbol, at: Position) -> Callee {
+    fn callee(&mut self, name: &Symbol) -> Callee {
         if let Some((_, group, member)) = self.functions.iter().rev().find(|(local, ..)| local == name) {
             return Callee::Local(Rc::clone(group), *member);
         }
+        let name = self.interpreter.operator_name(name, self.module);
         match Builtin::named(name.name()) {
-            Some(builtin @ (Builtin::Call | Builtin::Apply)) => {
-                let visible = if at.in_prelude() { &[] } else { self.functions.as_slice() };
-                Callee::Dynamic(builtin, name.clone(), visible.into())
-            }
-            Some(builtin @ Builtin::Expand) => Callee::Dynamic(builtin, name.clone(), Box::default()),
-            Some(builtin) => Callee::Builtin(builtin, name.clone()),
-            None => Callee::Global(name.clone()),
+            Some(builtin) => Callee::Builtin(builtin, name),
+            None => Callee::Global(name),
         }
     }
 
@@ -520,7 +526,7 @@ impl<'a> Analyzer<'a> {
             let value = self.form(value, at, Place::Inner)?;
             return Ok(Binding { target: self.target(target, at, &mut HashSet::new(), Shape::Pattern)?, value, at });
         }
-        let name = name(target, at)?;
+        let name = local_name(target, at, "a local variable")?;
         let value = self.form(value, at, Place::Inner)?;
         Ok(Binding { target: Target::Name(self.local(name)), value, at })
     }
@@ -562,7 +568,10 @@ impl<'a> Analyzer<'a> {
             let Some(parts) = elements(function).filter(|parts| parts.len() > 2) else {
                 return malformed("flet", at);
             };
-            let name = function_name(parts[0], at, false)?;
+            let name = local_name(parts[0], at, "a local function")?;
+            if self.interpreter.is_reserved(name.name()) {
+                return fail(ErrorKind::Reserved(culprit(name.name())), at);
+            }
             if !names.insert(name.clone()) {
                 return fail(ErrorKind::NamedTwice(culprit(name.name())), at);
             }
@@ -603,23 +612,37 @@ impl<'a> Analyzer<'a> {
     }
 
     fn define(&mut self, parts: &[&Value], at: Position, definer: &'static str) -> Analysis<Kind> {
-        let &[name, parameters, ref body @ ..] = parts else { return malformed(definer, at) };
+        let &[defined, parameters, ref body @ ..] = parts else { return malformed(definer, at) };
         if body.is_empty() {
             return malformed(definer, at);
         }
         let expands = definer == "macro";
-        let name = function_name(name, at, true)?;
-        if self.interpreter.operators.is_sealed(&name) {
+        let name = name(defined, at)?;
+        if self.interpreter.is_reserved(name.name()) {
             return fail(ErrorKind::Reserved(culprit(name.name())), at);
         }
+        let name = self.defined(name, at)?;
         let shape = if expands { Shape::Destructuring } else { Shape::Plain };
         let lambda = self.lambda(Some(name.clone()), None, parameters, body, at, shape)?;
         Ok(if expands { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
     }
 
+    fn defined(&mut self, name: Symbol, at: Position) -> Analysis<Symbol> {
+        match modules::split(name.name()) {
+            Some((module, _)) if module == self.module => Ok(name),
+            Some(_) => fail(ErrorKind::Foreign(culprit(name.name())), at),
+            None => Ok(self.interpreter.qualify(&name, self.module)),
+        }
+    }
+
+    fn plain(&mut self, name: &Symbol) -> Symbol {
+        let plain = modules::plain(name.name(), self.module);
+        if plain == name.name() { name.clone() } else { self.interpreter.symbols.intern(plain) }
+    }
+
     fn var(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[variable, value] = parts else { return malformed("var", at) };
-        let variable = name(variable, at)?;
+        let variable = self.defined(name(variable, at)?, at)?;
         Ok(Kind::Var(variable, self.form(value, at, Place::Inner)?))
     }
 
@@ -688,7 +711,10 @@ impl<'a> Analyzer<'a> {
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
         let (locals, blocks) = (self.locals.len(), self.blocks.len());
         let parameters = self.parameters(parameters, at, &mut HashSet::new(), shape)?;
-        let block = name.clone().map(|name| self.open_block(name));
+        let block = name.as_ref().map(|name| {
+            let plain = self.plain(name);
+            self.open_block(plain)
+        });
         let body = self.body(body, at, Place::Inner)?;
         self.function = outer;
         self.locals.truncate(locals);
@@ -752,18 +778,18 @@ impl<'a> Analyzer<'a> {
             self.depth -= 1;
             return Ok(Target::List(parameters));
         }
-        let name = parameter_name(parameter, at, names)?;
+        let name = parameter_name(parameter, at, names, shape)?;
         Ok(Target::Name(self.local(name)))
     }
 
     fn key(&mut self, key: &Value, at: Position, names: &mut HashSet<Symbol>, shape: Shape) -> Analysis<Key> {
         let Value::Cons(_) = key else {
-            let keyword = parameter_name(key, at, names)?;
+            let keyword = parameter_name(key, at, names, shape)?;
             return Ok(Key { local: self.local(keyword.clone()), keyword, default: None });
         };
         let at = self.place(key, at);
         let Some(&[name, default]) = elements(key).as_deref() else { return malformed(shape.label(), at) };
-        let keyword = parameter_name(name, at, names)?;
+        let keyword = parameter_name(name, at, names, shape)?;
         let default = self.form(default, at, Place::Inner)?;
         Ok(Key { local: self.local(keyword.clone()), keyword, default: Some(default) })
     }
@@ -869,16 +895,16 @@ fn case_values(values: &Value) -> Option<Box<[Value]>> {
     atoms.then(|| values.into_iter().cloned().collect())
 }
 
-fn function_name(value: &Value, at: Position, global: bool) -> Analysis<Symbol> {
+fn local_name(value: &Value, at: Position, local: &'static str) -> Analysis<Symbol> {
     let name = name(value, at)?;
-    if RESERVED.contains(&name.name()) || (global && Builtin::named(name.name()).is_some()) {
-        return fail(ErrorKind::Reserved(culprit(name.name())), at);
+    if modules::split(name.name()).is_some() {
+        return fail(ErrorKind::LocalFullName(local, culprit(name.name())), at);
     }
     Ok(name)
 }
 
-fn parameter_name(value: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Symbol> {
-    let name = name(value, at)?;
+fn parameter_name(value: &Value, at: Position, names: &mut HashSet<Symbol>, shape: Shape) -> Analysis<Symbol> {
+    let name = local_name(value, at, shape.local())?;
     if name.name().starts_with('&') {
         return fail(ErrorKind::NotAName(culprit(name.name())), at);
     }

@@ -6,6 +6,7 @@ mod compiler;
 mod error;
 mod files;
 mod globals;
+mod modules;
 mod printer;
 mod reader;
 mod table;
@@ -124,7 +125,7 @@ impl Interpreter {
         let mut reader = Reader::new(text, source);
         let mut last = None;
         while let Some((at, form)) = reader.form(&mut self.symbols)? {
-            last = Some(Analyzer::new(self, depth).top_level(&form, at).map_err(|error| *error)?);
+            last = Some(Analyzer::new(self, Self::module(source), depth).top_level(&form, at).map_err(|error| *error)?);
         }
         last.ok_or_else(|| ErrorKind::NoForms.at(Position::start(source)))
     }

@@ -67,14 +67,6 @@ fn a_for_over_a_zip_makes_no_list() {
 }
 
 #[test]
-fn a_local_function_named_zip_hides_it_from_for() {
-    assert_eq!(
-        load("(flet ((zip (a b) (list b a))) (let ((seen ())) (for (x (zip 1 2)) (set seen (cons x seen))) seen))"),
-        "(1 2)"
-    );
-}
-
-#[test]
 fn zip_goes_over_long_lists_without_costing_depth() {
     assert_eq!(load(&format!("(length (zip {LONG} {LONG}))")), LONG.to_string());
     assert_eq!(
