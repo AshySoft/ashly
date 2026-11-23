@@ -81,7 +81,7 @@ fn a_parameter_named_twice_is_refused() {
 #[test]
 fn a_parameter_starting_with_an_ampersand_other_than_rest_and_key_is_refused() {
     assert_eq!(load("(fn f (a &optional b) b)"), "1:7: not a name: &optional");
-    assert_eq!(load("(lambda (&body b) b)"), "1:9: not a name: &body");
+    assert_eq!(load("(fn (&body b) b)"), "1:5: not a name: &body");
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn the_wrong_number_of_arguments_error_cuts_a_scripts_function_name_after_40_cha
 #[test]
 fn a_dotted_parameter_lists_tail_takes_the_arguments_left_over() {
     assert_eq!(load("(fn f (a . r) (list a r)) (list (f 1) (f 1 2 3))"), "((1 ()) (1 (2 3)))");
-    assert_eq!(load("(call (lambda (a b . r) r) 1 2 3)"), "(3)");
+    assert_eq!(load("(call (fn (a b . r) r) 1 2 3)"), "(3)");
     assert_eq!(load("(flet ((f (a . r) r)) (f 1 2))"), "(2)");
     assert_eq!(load("(macro m (a . body) `(list ,@body ,a)) (m 1 2 3)"), "(2 3 1)");
     assert_eq!(load("(fn f (a . r) r) (f)"), "1:18: wrong number of arguments: f");

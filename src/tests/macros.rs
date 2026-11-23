@@ -140,8 +140,8 @@ fn a_form_passed_to_a_macro_keeps_its_own_place() {
 
 #[test]
 fn a_function_object_in_a_form_a_macro_built_is_refused() {
-    assert_eq!(load("(macro m () (lambda () 1))\n(m)"), "2:1: function object in code");
-    assert_eq!(load("(macro m () `'(,(lambda () 1)))\n(m)"), "2:1: function object in code");
+    assert_eq!(load("(macro m () (fn () 1))\n(m)"), "2:1: function object in code");
+    assert_eq!(load("(macro m () `'(,(fn () 1)))\n(m)"), "2:1: function object in code");
 }
 
 #[test]

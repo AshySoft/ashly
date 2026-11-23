@@ -10,10 +10,9 @@ use crate::reader::DEPTH_LIMIT;
 use crate::value::{Cons, Symbol, Value};
 use crate::{Interpreter, Operator};
 
-const RESERVED: [&str; 15] = [
+const RESERVED: [&str; 14] = [
     "quote",
     "backquote",
-    "lambda",
     "if",
     "progn",
     "set",
@@ -353,7 +352,6 @@ impl<'a> Analyzer<'a> {
         match form {
             "quote" => quote(parts, at),
             "backquote" => self.backquote(parts, at),
-            "lambda" => self.closure(parts, at),
             "if" => self.branch(parts, at),
             "case" => self.case(parts, at),
             "progn" => self.progn(parts, at),
@@ -362,6 +360,7 @@ impl<'a> Analyzer<'a> {
             "flet" => self.flet(parts, at),
             "block" => self.block(parts, at),
             "return-from" => self.return_from(parts, at),
+            "fn" if unnamed(parts.first().copied()) => self.closure(parts, at),
             "fn" | "macro" => self.define(parts, at, form),
             "var" => self.var(parts, at),
             _ => self.call(operator, parts, at),
@@ -401,9 +400,9 @@ impl<'a> Analyzer<'a> {
     }
 
     fn closure(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
-        let &[parameters, ref body @ ..] = parts else { return malformed("lambda", at) };
+        let &[parameters, ref body @ ..] = parts else { return malformed("fn", at) };
         if body.is_empty() {
-            return malformed("lambda", at);
+            return malformed("fn", at);
         }
         Ok(Kind::Lambda(self.lambda(None, None, parameters, body, at, Shape::Plain)?))
     }
@@ -728,12 +727,23 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
     let Value::Symbol(operator) = &cell.car else { return fail(ErrorKind::NotAName(culprit(&cell.car)), at) };
     let form = RESERVED.into_iter().find(|&reserved| reserved == operator.name()).unwrap_or("call");
     let misplaced = match form {
-        "fn" => place == Place::Inner,
+        "fn" => place == Place::Inner && !unnamed(first(&cell.cdr)),
         "var" | "macro" => place != Place::TopLevel,
         "load" => true,
         _ => false,
     };
     if misplaced { fail(ErrorKind::Misplaced(form), at) } else { Ok((operator, form)) }
+}
+
+fn first(list: &Value) -> Option<&Value> {
+    match list {
+        Value::Cons(cell) => Some(&cell.car),
+        _ => None,
+    }
+}
+
+fn unnamed(first: Option<&Value>) -> bool {
+    matches!(first, Some(Value::Cons(_) | Value::Empty))
 }
 
 fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {

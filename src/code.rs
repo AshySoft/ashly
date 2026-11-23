@@ -144,7 +144,7 @@ impl Code {
     }
 
     pub(crate) fn called(&self) -> &str {
-        self.name.as_ref().map_or("lambda", Symbol::name)
+        self.name.as_ref().map_or("fn", Symbol::name)
     }
 
     pub(crate) fn disassemble(&self, kind: &str, names: &Names<'_>, out: &mut String) {
@@ -160,8 +160,7 @@ impl Code {
         }
         for nested in &self.functions {
             out.push('\n');
-            let kind = if nested.code.name.is_some() { "fn" } else { "lambda" };
-            nested.code.disassemble(kind, names, out);
+            nested.code.disassemble("fn", names, out);
         }
         for member in self.groups.iter().flat_map(|group| group.members.iter()) {
             out.push('\n');

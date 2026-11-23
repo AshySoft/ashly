@@ -39,7 +39,7 @@ fn a_dotted_form_is_refused() {
 
 #[test]
 fn a_list_whose_head_is_not_a_name_is_refused() {
-    assert_eq!(load("((lambda (x) x) 1)"), "1:1: not a name: (lambda (x) x)");
+    assert_eq!(load("((fn (x) x) 1)"), "1:1: not a name: (fn (x) x)");
     assert_eq!(load("(:f 1)"), "1:1: not a name: :f");
 }
 
@@ -48,7 +48,7 @@ fn every_body_needs_a_form() {
     for (form, text) in [("let", "(let ())"), ("flet", "(flet ())"), ("block", "(block b)"), ("fn", "(fn f ())")] {
         assert_eq!(load(text), format!("1:1: malformed {form}"));
     }
-    assert_eq!(load("(lambda ())"), "1:1: malformed lambda");
+    assert_eq!(load("(fn ())"), "1:1: malformed fn");
 }
 
 #[test]
@@ -174,21 +174,8 @@ fn a_function_may_call_one_defined_after_it() {
 
 #[test]
 fn a_function_may_not_be_named_after_a_special_or_defining_form() {
-    let reserved = [
-        "quote",
-        "backquote",
-        "lambda",
-        "if",
-        "progn",
-        "set",
-        "let",
-        "flet",
-        "block",
-        "return-from",
-        "fn",
-        "var",
-        "macro",
-    ];
+    let reserved =
+        ["quote", "backquote", "if", "progn", "set", "let", "flet", "block", "return-from", "fn", "var", "macro"];
     for name in reserved {
         assert_eq!(load(&format!("(fn {name} () 1)")), format!("1:1: reserved name: {name}"));
     }
@@ -235,7 +222,7 @@ fn var_stands_only_at_top_level() {
 #[test]
 fn a_list_where_a_name_belongs_is_cut_after_40_characters_in_its_error() {
     let list = format!("({})", "x ".repeat(30));
-    assert_eq!(load(&format!("(fn {list} () 1)")), format!("1:1: not a name: {}...", &list[..40]));
+    assert_eq!(load(&format!("(macro {list} () 1)")), format!("1:1: not a name: {}...", &list[..40]));
 }
 
 #[test]
@@ -278,4 +265,40 @@ fn an_if_has_an_odd_number_of_parts_of_at_least_three() {
     for parts in ["", " 1", " 1 2", " 1 2 3 4", " 1 2 3 4 5 6"] {
         assert_eq!(load(&format!("(if{parts})")), "1:1: malformed if");
     }
+}
+
+#[test]
+fn fn_without_a_name_makes_a_function_object_wherever_a_form_may_stand() {
+    assert_eq!(
+        load("(list (call (fn (x) (+ x 1)) 2) (call (fn () 5)) (call (fn (a &key (b 2)) (list a b)) 1))"),
+        "(3 5 (1 2))"
+    );
+    assert_eq!(load("(fn (x) x)"), "#<function>");
+}
+
+#[test]
+fn fn_with_a_name_stands_only_at_top_level_or_in_a_let() {
+    assert_eq!(load("(list (fn f () 1))"), "1:7: misplaced fn");
+    assert_eq!(load("(fn f () (fn g () 1))"), "1:10: misplaced fn");
+    assert_eq!(load("(let ((a 1)) (fn f () a)) (f)"), "1");
+}
+
+#[test]
+fn a_fn_without_a_name_needs_a_parameter_list_and_a_form() {
+    for text in ["(fn)", "(fn (x))", "(fn ())", "(fn f)", "(fn f (x))"] {
+        assert_eq!(load(text), "1:1: malformed fn", "{text}");
+    }
+    assert_eq!(load("(fn 1 (x) x)"), "1:1: not a name: 1");
+    assert_eq!(load("(fn \"f\" (x) x)"), "1:1: not a name: \"f\"");
+}
+
+#[test]
+fn an_error_calling_a_function_without_a_name_calls_it_fn() {
+    assert_eq!(load("(call (fn (x) x))"), "1:1: wrong number of arguments: fn");
+}
+
+#[test]
+fn lambda_is_a_name_like_any_other() {
+    assert_eq!(load("(fn lambda (lambda) lambda) (lambda 1)"), "1");
+    assert_eq!(load("(call (lambda (x) x) 1)"), "1:15: undefined function: x");
 }

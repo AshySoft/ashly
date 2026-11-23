@@ -24,9 +24,9 @@ fn each_top_level_form_lists_its_instructions_beside_their_lines_and_columns() {
 
 #[test]
 fn each_function_lists_after_the_form_holding_it() {
-    let listings = disassembled("(fn f (x) (flet ((g () x)) (lambda () (g))))");
+    let listings = disassembled("(fn f (x) (flet ((g () x)) (fn () (g))))");
     let titles: Vec<&str> = listings[0].lines().filter(|line| !line.starts_with(' ') && !line.is_empty()).collect();
-    assert_eq!(titles, ["top level a.ash:1:1", "fn f a.ash:1:1", "lambda a.ash:1:28", "flet g a.ash:1:18"]);
+    assert_eq!(titles, ["top level a.ash:1:1", "fn f a.ash:1:1", "fn a.ash:1:28", "flet g a.ash:1:18"]);
 }
 
 #[test]

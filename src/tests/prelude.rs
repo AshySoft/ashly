@@ -114,8 +114,8 @@ fn expand_all_expands_the_defaults_of_a_lets_pattern_and_no_names() {
 #[test]
 fn expand_all_expands_bodies_and_key_defaults_and_no_parameters() {
     assert_eq!(
-        expanded("(lambda (and &key or (c (and a b))) (and c d))"),
-        "(lambda (and &key or (c (if a b false))) (if c d false))"
+        expanded("(fn (and &key or (c (and a b))) (and c d))"),
+        "(fn (and &key or (c (if a b false))) (if c d false))"
     );
     assert_eq!(expanded("(fn f (a &rest r) (and a r))"), "(fn f (a &rest r) (if a r false))");
     assert_eq!(
@@ -163,8 +163,8 @@ fn expand_all_gives_back_what_holds_no_macro_call() {
 fn expand_all_leaves_a_malformed_form_as_far_as_it_can_be_read() {
     assert_eq!(expanded("(let a (and b c))"), "(let a (if b c false))");
     assert_eq!(
-        expanded("(f (lambda) (fn f) (flet g 1) (case 1 2) (let) (flet (g (h)) 1) . (and a b))"),
-        "(f (lambda) (fn f) (flet g 1) (case 1 2) (let) (flet (g (h)) 1) and a b)"
+        expanded("(f (fn) (fn f) (flet g 1) (case 1 2) (let) (flet (g (h)) 1) . (and a b))"),
+        "(f (fn) (fn f) (flet g 1) (case 1 2) (let) (flet (g (h)) 1) and a b)"
     );
     assert_eq!(expanded("(f (and a b) . c)"), "(f (if a b false) . c)");
 }
@@ -176,7 +176,7 @@ fn expand_all_leaves_a_macro_expanding_to_its_own_call() {
 
 #[test]
 fn expand_all_of_a_form_runs_as_the_form_does() {
-    let form = "(let ((x 1) (f (lambda (a &key (b (or false 2))) (and a b)))) (case (and x 1) (1 (list (call f 1) (or false x)))))";
+    let form = "(let ((x 1) (f (fn (a &key (b (or false 2))) (and a b)))) (case (and x 1) (1 (list (call f 1) (or false x)))))";
     assert_eq!(load(form), "(2 1)");
     assert_eq!(load(&format!("(macro run (form) (expand-all form)) (run {form})")), "(2 1)");
 }

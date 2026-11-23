@@ -2,7 +2,7 @@ use super::{DEPTH_LIMIT, LONG, interpreter, load, shown};
 
 #[test]
 fn call_calls_a_function_object_with_the_arguments_after_it() {
-    assert_eq!(load("(call (lambda (a b) b) 1 2)"), "2");
+    assert_eq!(load("(call (fn (a b) b) 1 2)"), "2");
 }
 
 #[test]
@@ -34,7 +34,7 @@ fn call_and_apply_refuse_a_value_that_names_no_function() {
 #[test]
 fn apply_spreads_its_last_argument_after_the_others() {
     assert_eq!(load("(apply 'list 1 2 '(3 4))"), "(1 2 3 4)");
-    assert_eq!(load("(apply (lambda (&key a) a) '(:a 1))"), "1");
+    assert_eq!(load("(apply (fn (&key a) a) '(:a 1))"), "1");
 }
 
 #[test]
@@ -51,14 +51,14 @@ fn a_chain_of_call_and_apply_costs_no_depth() {
 
 #[test]
 fn return_from_a_block_that_has_exited_is_an_error() {
-    assert_eq!(load("(fn f () (lambda () (return-from f 1))) (call (f))"), "1:21: block already exited: f");
+    assert_eq!(load("(fn f () (fn () (return-from f 1))) (call (f))"), "1:17: block already exited: f");
 }
 
 #[test]
 fn the_exited_block_error_cuts_the_blocks_name_after_40_characters() {
     let name = format!("{}{}", "b".repeat(40), "c".repeat(5));
-    let text = format!("(fn f () (block {name} (lambda () (return-from {name} 1)))) (call (f))");
-    assert_eq!(load(&text), format!("1:74: block already exited: {}...", "b".repeat(40)));
+    let text = format!("(fn f () (block {name} (fn () (return-from {name} 1)))) (call (f))");
+    assert_eq!(load(&text), format!("1:70: block already exited: {}...", "b".repeat(40)));
 }
 
 #[test]
@@ -155,7 +155,7 @@ fn not_is_true_only_of_false() {
 
 #[test]
 fn each_predicate_is_true_only_of_its_own_kind() {
-    let values = ["'(1)", "()", "'a", ":a", "1", "1.5", "\"s\"", "(lambda () 1)", "true", "false"];
+    let values = ["'(1)", "()", "'a", ":a", "1", "1.5", "\"s\"", "(fn () 1)", "true", "false"];
     let predicates = [
         ("cons?", "(true false false false false false false false false false)"),
         ("symbol?", "(false false true true false false false false false false)"),
@@ -207,7 +207,7 @@ fn equal_compares_strings_character_by_character_with_case() {
 
 #[test]
 fn equal_functions_are_equal_only_to_themselves() {
-    assert_eq!(load("(let ((f (lambda () 1))) (list (equal f f) (equal f (lambda () 1))))"), "(true false)");
+    assert_eq!(load("(let ((f (fn () 1))) (list (equal f f) (equal f (fn () 1))))"), "(true false)");
 }
 
 #[test]

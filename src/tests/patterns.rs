@@ -77,7 +77,7 @@ fn a_macros_nested_pattern_may_be_dotted() {
 
 #[test]
 fn a_pattern_binds_variables_closures_capture_and_set_changes() {
-    let text = "(let (((a . b) '(1 . 2))) (let ((f (lambda () (set a (+ a b))))) (call f) (call f) a))";
+    let text = "(let (((a . b) '(1 . 2))) (let ((f (fn () (set a (+ a b))))) (call f) (call f) a))";
     assert_eq!(load(text), "5");
 }
 
@@ -121,8 +121,7 @@ fn a_return_from_a_patterns_default_leaves_the_let() {
 
 #[test]
 fn a_closure_leaving_a_patterns_default_leaves_the_let() {
-    let text =
-        "(fn f (x) (list (block b (let (((a &key (k (call (lambda () (return-from b 'left))))) x)) (list a k)))))
+    let text = "(fn f (x) (list (block b (let (((a &key (k (call (fn () (return-from b 'left))))) x)) (list a k)))))
         (fn g (&key (y (f '(1)))) y) (list (g) (g :y 2))";
     assert_eq!(load(text), "((left) 2)");
 }
@@ -142,9 +141,9 @@ fn a_malformed_pattern_is_refused() {
 }
 
 #[test]
-fn functions_and_lambdas_take_no_patterns() {
+fn functions_take_no_patterns() {
     assert_eq!(load("(fn f ((a b)) a)"), "1:7: not a name: (a b)");
-    assert_eq!(load("(lambda ((a . b)) a)"), "1:9: not a name: (a . b)");
+    assert_eq!(load("(fn ((a . b)) a)"), "1:5: not a name: (a . b)");
 }
 
 #[test]

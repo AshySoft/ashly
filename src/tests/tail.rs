@@ -41,7 +41,7 @@ fn local_functions_ending_in_calls_to_each_other_cost_no_depth() {
 fn call_and_apply_ending_a_function_cost_no_depth() {
     assert_eq!(looped("(fn count (n) (if (= n 0) 'done (call 'count (- n 1))))"), "done");
     assert_eq!(looped("(fn count (n) (if (= n 0) 'done (apply 'count (list (- n 1)))))"), "done");
-    assert_eq!(looped("(fn count (n) (call (lambda (m) (if (= m 0) 'done (count (- m 1)))) n))"), "done");
+    assert_eq!(looped("(fn count (n) (call (fn (m) (if (= m 0) 'done (count (- m 1)))) n))"), "done");
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn a_tail_call_with_rest_and_key_parameters_costs_no_depth() {
 
 #[test]
 fn a_call_is_not_a_tail_call_while_its_block_can_still_be_returned_to() {
-    let text = "(fn f (g) (call g 1)) (fn early () (f (lambda (x) (return-from early (+ x 1))))) (list (early))";
+    let text = "(fn f (g) (call g 1)) (fn early () (f (fn (x) (return-from early (+ x 1))))) (list (early))";
     assert_eq!(load(text), "(2)");
     let local = "(fn f () (flet ((out () (return-from f 'out))) (progn (out) 'in))) (f)";
     assert_eq!(load(local), "out");
@@ -66,7 +66,7 @@ fn a_tail_call_takes_arguments_reading_the_variables_it_replaces() {
 
 #[test]
 fn each_turn_of_a_tail_call_loop_makes_its_own_bindings() {
-    let text = "(fn f (n made) (if (= n 0) made (f (- n 1) (cons (lambda () n) made))))
+    let text = "(fn f (n made) (if (= n 0) made (f (- n 1) (cons (fn () n) made))))
         (let ((made (f 3 ()))) (list (call (car made)) (call (car (cdr made)))))";
     assert_eq!(load(text), "(1 2)");
 }
