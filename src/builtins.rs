@@ -27,6 +27,8 @@ pub(crate) enum Builtin {
     Floor,
     Int,
     Float,
+    Even,
+    Odd,
     Arithmetic(Operator),
     Compare(Comparison),
     Empty,
@@ -39,6 +41,7 @@ pub(crate) enum Operator {
     Subtract,
     Multiply,
     Divide,
+    Modulo,
 }
 
 #[derive(Clone, Copy)]
@@ -75,11 +78,14 @@ impl Builtin {
             "ceiling" => Self::Ceiling,
             "floor" => Self::Floor,
             "int" => Self::Int,
+            "even?" => Self::Even,
+            "odd?" => Self::Odd,
             "float" => Self::Float,
             "+" => Self::Arithmetic(Operator::Add),
             "-" => Self::Arithmetic(Operator::Subtract),
             "*" => Self::Arithmetic(Operator::Multiply),
             "/" => Self::Arithmetic(Operator::Divide),
+            "mod" => Self::Arithmetic(Operator::Modulo),
             "=" => Self::Compare(Comparison::Equal),
             "<" => Self::Compare(Comparison::Less),
             ">" => Self::Compare(Comparison::Greater),
@@ -100,7 +106,7 @@ impl Operator {
     fn identity(self) -> i64 {
         match self {
             Self::Add | Self::Subtract => 0,
-            Self::Multiply | Self::Divide => 1,
+            Self::Multiply | Self::Divide | Self::Modulo => 1,
         }
     }
 
@@ -111,6 +117,11 @@ impl Operator {
             Self::Subtract => left.checked_sub(right),
             Self::Multiply => left.checked_mul(right),
             Self::Divide => left.checked_div(right),
+            Self::Modulo if right == 0 => None,
+            Self::Modulo => Some(match left.wrapping_rem(right) {
+                rest if rest != 0 && (rest < 0) != (right < 0) => rest + right,
+                rest => rest,
+            }),
         }
     }
 
@@ -120,6 +131,10 @@ impl Operator {
             Self::Subtract => left - right,
             Self::Multiply => left * right,
             Self::Divide => left / right,
+            Self::Modulo => match left % right {
+                rest if rest != 0.0 && (rest < 0.0) != (right < 0.0) => rest + right,
+                rest => rest,
+            },
         }
     }
 }
@@ -179,6 +194,11 @@ pub(crate) fn compute(
         (Builtin::Floor, [value]) => of_kind(value, name, Some, f64::floor),
         (Builtin::Int, [value]) => int(value, name),
         (Builtin::Float, [value]) => float(value),
+        (Builtin::Even, [value]) => Ok(truth(parity(value)? == 0)),
+        (Builtin::Odd, [value]) => Ok(truth(parity(value)? != 0)),
+        (Builtin::Arithmetic(Operator::Modulo), [_] | [_, _, _, ..]) => {
+            Err(ErrorKind::ArgumentCount(culprit(name.name())))
+        }
         (Builtin::Arithmetic(operator @ (Operator::Add | Operator::Multiply)), _)
         | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments),
         (Builtin::Compare(comparison), [_, ..]) => compare(comparison, arguments),
@@ -277,6 +297,10 @@ fn of_kind(
         Value::Float(float) => Ok(Value::Float(Float::new(floats(float.get())))),
         _ => Err(ErrorKind::NotANumber(culprit(value))),
     }
+}
+
+fn parity(value: &Value) -> Result<i64, ErrorKind> {
+    integer(value).map(|integer| integer % 2).ok_or_else(|| ErrorKind::NotAnInteger(culprit(value)))
 }
 
 fn int(value: &Value, name: &Symbol) -> Result<Value, ErrorKind> {

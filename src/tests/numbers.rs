@@ -156,3 +156,55 @@ fn int_and_float_take_one_number() {
         ("(float 1 2)", "1:1: wrong number of arguments: float"),
     ]);
 }
+
+#[test]
+fn mod_gives_what_is_left_with_the_sign_of_the_divisor() {
+    each(&[("(mod 7 3)", "1"), ("(mod -7 3)", "2"), ("(mod 7 -3)", "-2"), ("(mod -7 -3)", "-1"), ("(mod -1 5)", "4")]);
+    each(&[("(mod 6 3)", "0"), ("(mod -6 3)", "0"), ("(mod 0 -3)", "0")]);
+}
+
+#[test]
+fn mod_with_a_float_gives_a_float() {
+    each(&[("(mod 5.5 2)", "1.5"), ("(mod -5.5 2)", "0.5"), ("(mod 5 -1.5)", "-1.0"), ("(mod -4 2.0)", "0.0")]);
+}
+
+#[test]
+fn mod_of_the_smallest_integer_stays_in_range() {
+    each(&[
+        ("(mod -9223372036854775808 -1)", "0"),
+        ("(mod -9223372036854775808 9223372036854775807)", "9223372036854775806"),
+    ]);
+}
+
+#[test]
+fn mod_by_zero_is_an_error() {
+    each(&[("(mod 1 0)", "1:1: division by zero"), ("(mod 1 0.0)", "1:1: division by zero")]);
+}
+
+#[test]
+fn mod_takes_two_numbers() {
+    each(&[
+        ("(mod)", "1:1: wrong number of arguments: mod"),
+        ("(mod 1)", "1:1: wrong number of arguments: mod"),
+        ("(mod 7 4 2)", "1:1: wrong number of arguments: mod"),
+        ("(mod 'a 2)", "1:1: not a number: a"),
+        ("(call 'mod 7 4)", "3"),
+        ("(call 'mod 7)", "1:1: wrong number of arguments: mod"),
+    ]);
+}
+
+#[test]
+fn even_and_odd_tell_integers_apart() {
+    each(&[("(list (even? 0) (even? 3) (even? -4) (even? -3))", "(true false true false)")]);
+    each(&[("(list (odd? 0) (odd? 3) (odd? -4) (odd? -3))", "(false true false true)")]);
+}
+
+#[test]
+fn even_and_odd_take_one_integer() {
+    each(&[
+        ("(even? 2.0)", "1:1: not an integer: 2.0"),
+        ("(odd? 'a)", "1:1: not an integer: a"),
+        ("(even?)", "1:1: wrong number of arguments: even?"),
+        ("(odd? 1 2)", "1:1: wrong number of arguments: odd?"),
+    ]);
+}
