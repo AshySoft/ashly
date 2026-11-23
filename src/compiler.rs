@@ -243,20 +243,24 @@ impl<'a> Compiler<'a> {
     }
 
     fn branch(&mut self, parts: &[Node], tail: bool, at: Position) {
-        let [test, then, otherwise] = parts else { unreachable!("an if has three parts") };
-        self.node(test, false);
-        let skip = self.emit(Op::JumpIfFalse(0), at);
+        let (choices, otherwise) = parts.as_chunks();
         let depth = self.state().depth;
-        self.node(then, tail);
-        let done = (!tail).then(|| self.emit(Op::Jump(0), at));
-        if tail {
-            self.emit(Op::Return, at);
+        let mut ends = Vec::with_capacity(choices.len());
+        for [test, then] in choices {
+            self.node(test, false);
+            let skip = self.emit(Op::JumpIfFalse(0), at);
+            self.node(then, tail);
+            if tail {
+                self.emit(Op::Return, at);
+            } else {
+                ends.push(self.emit(Op::Jump(0), at));
+            }
+            self.patch(skip);
+            self.state().depth = depth;
         }
-        self.patch(skip);
-        self.state().depth = depth;
-        self.node(otherwise, tail);
-        if let Some(done) = done {
-            self.patch(done);
+        self.body(otherwise, tail);
+        for end in ends {
+            self.patch(end);
         }
     }
 

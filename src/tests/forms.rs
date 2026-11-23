@@ -1,4 +1,4 @@
-use super::{interpreter, load, shown};
+use super::{DEPTH_LIMIT, interpreter, load, shown};
 
 #[test]
 fn atoms_other_than_symbols_evaluate_to_themselves() {
@@ -242,4 +242,40 @@ fn a_list_where_a_name_belongs_is_cut_after_40_characters_in_its_error() {
 fn an_undefined_name_is_cut_after_40_characters_in_its_error() {
     let name = "a".repeat(200);
     assert_eq!(load(&format!("({name})")), format!("1:1: undefined function: {}...", &name[..40]));
+}
+
+#[test]
+fn if_takes_the_value_after_its_first_test_that_is_not_false() {
+    let text =
+        "(fn f (x) (if (< x 0) 'negative (= x 0) 'zero (< x 10) 'small 'large)) (list (f -1) (f 0) (f 5) (f 50))";
+    assert_eq!(load(text), "(negative zero small large)");
+}
+
+#[test]
+fn if_evaluates_no_test_or_value_past_the_one_it_takes() {
+    let text = "(var n 0) (fn add (x) (set n (+ n x))) (if (progn (add 1) false) (add 10) true (add 100) (add 1000) (add 10000) (add 100000)) n";
+    assert_eq!(load(text), "101");
+}
+
+#[test]
+fn every_value_of_an_if_is_in_tail_position() {
+    let turns = DEPTH_LIMIT * 3;
+    let text =
+        format!("(fn f (n m) (if (= n 0) m (= m 1) (f (- n 1) 2) (= m 2) (f (- n 1) 3) (f (- n 1) 1))) (f {turns} 1)");
+    assert_eq!(load(&text), "1");
+}
+
+#[test]
+fn an_if_with_several_tests_is_a_form_like_any_other() {
+    assert_eq!(
+        load("(let ((a 2)) (list 1 (if (= a 1) 'one (= a 2) (let ((b 3)) (+ a b)) 'none) (if false 1 false 2 a) 4))"),
+        "(1 5 2 4)"
+    );
+}
+
+#[test]
+fn an_if_has_an_odd_number_of_parts_of_at_least_three() {
+    for parts in ["", " 1", " 1 2", " 1 2 3 4", " 1 2 3 4 5 6"] {
+        assert_eq!(load(&format!("(if{parts})")), "1:1: malformed if");
+    }
 }

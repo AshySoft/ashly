@@ -33,11 +33,9 @@
                  (parameters (cdr list)
                              hidden
                              (or keyed? (equal parameter '&key))
-                             (cons (if keyed?
-                                       (rest-of parameter hidden)
-                                       (if (cons? parameter)
-                                           (parameters parameter hidden false ())
-                                           parameter))
+                             (cons (if keyed? (rest-of parameter hidden)
+                                       (cons? parameter) (parameters parameter hidden false ())
+                                       parameter)
                                    made)))
                (flip made list)))
          (pattern-of (binding hidden)

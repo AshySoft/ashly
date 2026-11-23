@@ -409,7 +409,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn branch(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
-        if parts.len() != 3 {
+        if parts.len() < 3 || parts.len().is_multiple_of(2) {
             return malformed("if", at);
         }
         Ok(Kind::If(self.body(parts, at, Place::Inner)?))
