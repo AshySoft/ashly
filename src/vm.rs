@@ -284,12 +284,12 @@ impl Interpreter {
     }
 
     fn fail_at(&self, kind: ErrorKind, at: Position) -> Error {
-        let mut shown = self.shown(at);
+        let mut shown = self.places(at);
         let first = shown.next().unwrap_or(at);
         shown.fold(kind.at(first), Error::called_from)
     }
 
-    fn shown(&self, at: Position) -> impl Iterator<Item = Position> {
+    fn places(&self, at: Position) -> impl Iterator<Item = Position> {
         let callers = self.machine.waiting.iter().rev();
         let frames = iter::once(&self.machine.current).chain(callers.clone());
         let calls = frames.zip(callers).flat_map(|(frame, caller)| [frame.tail_called, Some(caller.at())]);
@@ -298,7 +298,7 @@ impl Interpreter {
 
     fn caller(&self) -> Rc<str> {
         let at = self.machine.current.at();
-        Rc::clone(&self.module(self.shown(at).next().unwrap_or(at).source).name)
+        Rc::clone(&self.module(self.places(at).next().unwrap_or(at).source).name)
     }
 
     fn named(&self, name: &str) -> Culprit {
@@ -306,9 +306,7 @@ impl Interpreter {
     }
 
     fn called(&self, name: &str) -> Culprit {
-        let caller = self.caller();
-        let plain = modules::plain(name, &caller);
-        culprit(if self.is_reserved(plain) { name } else { plain })
+        culprit(self.shown(name, &self.caller()))
     }
 
     fn undefined_function(&self, global: usize) -> Error {

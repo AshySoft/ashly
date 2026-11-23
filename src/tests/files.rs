@@ -146,6 +146,18 @@ fn a_function_expands_a_form_as_its_own_file_would_once_no_macro_is_being_expand
 }
 
 #[test]
+fn a_file_defines_its_names_again_in_the_hosts_next_load() {
+    let mut interpreter = rooted();
+    for _ in 0..2 {
+        let loaded = interpreter.load_module("/main", "(load /user1/foo) (fn f () 1) (fn same () 2) (list (f) (same))");
+        assert_eq!(shown(loaded), "(1 2)");
+    }
+    let twice = interpreter.load_module("/main", "(load /user1/foo) (fn f () 1) (fn f () 2)");
+    assert_eq!(shown(twice), "src/tests/files/main.ash:1:31: defined twice: f");
+    assert_eq!(shown(interpreter.load_module("/main", "(fn f () 3) (f)")), "3");
+}
+
+#[test]
 fn a_file_loaded_again_starts_without_short_names() {
     let mut interpreter = rooted();
     interpreter.load_module("/main", "(load /user1/foo :as f)").unwrap();

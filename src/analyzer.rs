@@ -639,6 +639,10 @@ impl<'a> Analyzer<'a> {
             return fail(ErrorKind::PlainReserved(culprit(name.name())), at);
         }
         let name = self.defined(name, at)?;
+        if !self.interpreter.module_mut(self.source).operators.insert(name.clone()) {
+            let shown = self.interpreter.shown(name.name(), &self.module);
+            return fail(ErrorKind::DefinedTwice(culprit(shown)), at);
+        }
         let shape = if expands { Shape::Destructuring } else { Shape::Plain };
         let lambda = self.lambda(Some(name.clone()), None, parameters, body, at, shape)?;
         Ok(if expands { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
@@ -660,6 +664,9 @@ impl<'a> Analyzer<'a> {
     fn var(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[variable, value] = parts else { return malformed("var", at) };
         let variable = self.defined(name(variable, at)?, at)?;
+        if !self.interpreter.module_mut(self.source).variables.insert(variable.clone()) {
+            return fail(ErrorKind::DefinedTwice(culprit(modules::plain(variable.name(), &self.module))), at);
+        }
         Ok(Kind::Var(variable, self.form(value, at, Place::Inner)?))
     }
 

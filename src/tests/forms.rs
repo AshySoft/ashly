@@ -1,4 +1,4 @@
-use super::{DEPTH_LIMIT, interpreter, load, shown};
+use super::{DEPTH_LIMIT, interpreter, load, loaded_in_turn, shown};
 
 #[test]
 fn atoms_other_than_symbols_evaluate_to_themselves() {
@@ -160,8 +160,27 @@ fn a_defining_form_gives_back_the_full_name_it_defines() {
 }
 
 #[test]
-fn defining_a_function_again_replaces_it() {
-    assert_eq!(load("(fn f () 1) (fn f () 2) (f)"), "2");
+fn defining_a_function_in_a_later_load_replaces_it() {
+    assert_eq!(loaded_in_turn(&["(fn f () 1) (fn g () (f))", "(fn f () 2) (g)"]), "2");
+}
+
+#[test]
+fn defining_one_name_twice_in_one_load_is_an_error() {
+    let refused = [
+        ("(fn f () 1)\n(fn f () 2)", "2:1: defined twice: f"),
+        ("(macro f () 1)\n(macro f () 2)", "2:1: defined twice: f"),
+        ("(fn f () 1)\n(macro f () 2)", "2:1: defined twice: f"),
+        ("(macro f () 1)\n(fn f () 2)", "2:1: defined twice: f"),
+        ("(var f 1)\n(var f 2)", "2:1: defined twice: f"),
+        ("(fn f () 1)\n(let ((a 1)) (fn f () a))", "2:14: defined twice: f"),
+        ("(fn f () 1)\n(fn #/f () 2)", "2:1: defined twice: f"),
+        ("(progn (var v 1) (var #/v 2))", "1:18: defined twice: v"),
+        ("(fn #/equal () 1)\n(fn #/equal () 2)", "2:1: defined twice: /user/equal"),
+    ];
+    for (text, error) in refused {
+        assert_eq!(load(text), error);
+    }
+    assert_eq!(load("(fn f () 'function) (var f 'variable) (list (f) f)"), "(function variable)");
 }
 
 #[test]
@@ -203,7 +222,7 @@ fn fn_stands_at_top_level_or_in_the_body_of_a_let_standing_where_fn_may() {
 
 #[test]
 fn var_assigns_every_time_it_runs() {
-    assert_eq!(load("(var a 1) (var a 2) a"), "2");
+    assert_eq!(loaded_in_turn(&["(var a 1)", "(set a 2)", "(var a 3) a"]), "3");
 }
 
 #[test]

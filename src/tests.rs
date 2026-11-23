@@ -41,6 +41,11 @@ fn load(text: &str) -> String {
     shown(interpreter().load(text))
 }
 
+fn loaded_in_turn(texts: &[&str]) -> String {
+    let mut interpreter = interpreter();
+    shown(texts.iter().try_fold(Value::Empty, |_, text| interpreter.load(text)))
+}
+
 fn shown(result: Result<Value, Error>) -> String {
     result.map_or_else(|error| error.to_string(), |value| value.to_string())
 }

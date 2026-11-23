@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::rc::Rc;
 
@@ -6,10 +6,13 @@ use crate::Interpreter;
 use crate::error::{Error, ErrorKind, Position};
 use crate::modules::{CORE, OWN, Shorts};
 use crate::printer::culprit;
+use crate::value::Symbol;
 
 pub(crate) struct Module {
     pub(crate) name: Rc<str>,
     pub(crate) shorts: Shorts,
+    pub(crate) variables: HashSet<Symbol>,
+    pub(crate) operators: HashSet<Symbol>,
     progress: Option<Progress>,
 }
 
@@ -21,7 +24,13 @@ enum Progress {
 
 impl Module {
     pub(crate) fn new(name: &str) -> Self {
-        let mut module = Self { name: name.into(), shorts: HashMap::new(), progress: None };
+        let mut module = Self {
+            name: name.into(),
+            shorts: HashMap::new(),
+            variables: HashSet::new(),
+            operators: HashSet::new(),
+            progress: None,
+        };
         module.forget_shorts();
         module
     }
@@ -43,6 +52,8 @@ impl Interpreter {
     pub(crate) fn begin(&mut self) {
         for module in &mut self.modules {
             module.progress = None;
+            module.variables.clear();
+            module.operators.clear();
         }
     }
 

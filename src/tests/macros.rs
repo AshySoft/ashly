@@ -1,4 +1,4 @@
-use super::{DEPTH_LIMIT, LONG, load};
+use super::{DEPTH_LIMIT, LONG, load, loaded_in_turn};
 
 const NEST: &str = "(fn nest (n x) (if (= n 0) x (nest (- n 1) (list x))))";
 
@@ -21,8 +21,17 @@ fn a_top_level_macro_calls_expansion_loads_as_top_level_forms() {
 
 #[test]
 fn a_function_and_a_macro_share_one_name() {
-    assert_eq!(load("(fn f () 'function) (macro f () ''macro) (f)"), "macro");
-    assert_eq!(load("(macro f () ''macro) (fn f () 'function) (f)"), "function");
+    assert_eq!(loaded_in_turn(&["(fn f () 'function)", "(macro f () ''macro) (f)"]), "macro");
+    assert_eq!(loaded_in_turn(&["(macro f () ''macro)", "(fn f () 'function) (f)"]), "function");
+}
+
+#[test]
+fn a_macro_never_replaces_a_definition_of_the_file_using_it() {
+    let define = "(macro define () '(fn helper () 'macro))";
+    assert_eq!(load(&format!("{define} (fn helper () 'mine)\n(define)")), "2:1: defined twice: helper");
+    assert_eq!(load(&format!("{define} (define)\n(fn helper () 'mine)")), "2:1: defined twice: helper");
+    let generated = "(macro define (name) (let ((g (gensym))) `(progn (fn ,g () 'macro) (fn ,name () (,g)))))";
+    assert_eq!(load(&format!("{generated} (define a) (define b) (list (a) (b))")), "(macro macro)");
 }
 
 #[test]

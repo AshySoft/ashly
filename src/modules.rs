@@ -33,6 +33,11 @@ impl Interpreter {
         RESERVED.contains(&name) || self.is_core(name)
     }
 
+    pub(crate) fn shown<'n>(&self, operator: &'n str, module: &str) -> &'n str {
+        let plain = plain(operator, module);
+        if self.is_reserved(plain) { operator } else { plain }
+    }
+
     fn is_core(&self, name: &str) -> bool {
         let sealed = |name| self.operators.is_sealed(name);
         Builtin::named(name).is_some() || self.symbols.find(name).is_some_and(sealed)
