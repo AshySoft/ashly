@@ -62,11 +62,17 @@ fn has_tells_whether_a_key_is_there() {
 
 #[test]
 fn pairs_gives_a_list_of_the_keys_and_values_in_order() {
-    assert_eq!(load("(pairs (table :b 1 :a '(2)))"), "((:b . 1) (:a 2))");
+    assert_eq!(load("(pairs (table :b 1 :a '(2)))"), "((:b 1) (:a (2)))");
     assert_eq!(
-        load("(list (pairs (table)) (count (fn (pair) (> (cdr pair) 1)) (pairs (table :a 1 :b 2 :c 3))))"),
+        load("(list (pairs (table)) (count (fn (pair) (> (car (cdr pair)) 1)) (pairs (table :a 1 :b 2 :c 3))))"),
         "(() 2)"
     );
+}
+
+#[test]
+fn the_lists_pairs_gives_make_the_table_again() {
+    assert_eq!(load("(let ((t {:a 1 :b '(2)})) (equal t (apply 'table (apply 'append () (pairs t)))))"), "true");
+    assert_eq!(load("(let ((((k v) . others) (pairs {:a 1 :b 2}))) (list k v others))"), "(:a 1 ((:b 2)))");
 }
 
 #[test]
@@ -117,7 +123,7 @@ fn a_large_table_finds_every_key() {
     let text = "(fn fill (n t) (if (= n 0) t (fill (- n 1) (with t n (* n n)))))
         (fn check (n t) (if (= n 0) true (and (= (get t n) (* n n)) (check (- n 1) t))))
         (let ((t (fill 2000 (table)))) (list (check 2000 t) (has? t 0) (has? t 2001) (car (pairs t))))";
-    assert_eq!(load(text), "(true false false (2000 . 4000000))");
+    assert_eq!(load(text), "(true false false (2000 4000000))");
 }
 
 #[test]

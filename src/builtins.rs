@@ -5,7 +5,7 @@ use std::rc::Rc;
 use crate::analyzer::elements;
 use crate::error::ErrorKind;
 use crate::printer::{Culprit, culprit};
-use crate::table::{Entry, Table, contents};
+use crate::table::{Table, contents};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
@@ -219,11 +219,7 @@ pub(crate) fn compute(
         }
         (Builtin::Get, [table, key]) => of(table)?.get(key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key))),
         (Builtin::Has, [table, key]) => Ok(truth(of(table)?.get(key)?.is_some())),
-        (Builtin::Pairs, [table]) => {
-            let pair = |entry: &&Entry| Value::cons(entry.key.clone(), entry.value.clone(), None);
-            let pairs: Vec<Value> = of(table)?.entries().iter().map(pair).collect();
-            Ok(Value::list(&pairs))
-        }
+        (Builtin::Pairs, [table]) => Ok(of(table)?.pairs()),
         (Builtin::Length, [collection]) => length(collection),
         (Builtin::Equal, [left, right]) => Ok(truth(equal(left, right))),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
