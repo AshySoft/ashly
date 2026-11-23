@@ -45,7 +45,6 @@ fn an_operator_of_a_core_name_leaves_the_plain_one_to_core() {
     let text =
         "(macro same? (a b) `(equal ,a ,b)) (fn /user/equal (x y) 'mine) (fn f () (equal 1 1)) (list (same? 1 1) (f))";
     assert_eq!(load(text), "(true true)");
-    assert_eq!(load("(fn /user/equal (x) (return-from equal 'mine) x) (/user/equal 1)"), "mine");
 }
 
 #[test]
@@ -104,9 +103,20 @@ fn nothing_local_hides_a_full_name() {
 }
 
 #[test]
-fn a_functions_block_has_its_plain_name() {
-    assert_eq!(load("(fn /user/f () (return-from f 1) 2) (f)"), "1");
-    assert_eq!(load("(fn f () (return-from /user/f 1) 2)"), "1:10: no enclosing block: /user/f");
+fn a_functions_block_has_the_name_its_definition_is_written_with() {
+    assert_eq!(load("(fn f () (return-from f 1) 2) (f)"), "1");
+    assert_eq!(load("(fn #/f () (return-from #/f 1) 2) (f)"), "1");
+    assert_eq!(load("(fn #/equal (a) (return-from /user/equal a) 2) (#/equal 1)"), "1");
+    assert_eq!(load("(macro #/m () (return-from #/m 1) 2) (m)"), "1");
+    assert_eq!(load("(fn f () (return-from #/f 1) 2)"), "1:10: no enclosing block: /user/f");
+    assert_eq!(load("(fn #/f () (return-from f 1) 2)"), "1:12: no enclosing block: f");
+}
+
+#[test]
+fn a_macro_returns_from_the_function_it_defines_by_whichever_name_it_is_given() {
+    let text =
+        "(macro early (name) `(fn ,name (x) (return-from ,name (list x)) 2)) (early f) (early #/g) (early #/equal)";
+    assert_eq!(load(&format!("{text} (list (f 1) (g 1) (#/equal 1))")), "((1) (1) (1))");
 }
 
 #[test]

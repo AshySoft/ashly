@@ -565,7 +565,8 @@ impl<'a> Analyzer<'a> {
         let definitions = self.definitions(group, functions, at)?;
         let mut members = Vec::with_capacity(definitions.len());
         for (name, parts, at) in definitions {
-            members.push(self.lambda(Some(name), Some(Rc::clone(group)), parts[1], &parts[2..], at, Shape::Plain)?);
+            let name = Some((name.clone(), name));
+            members.push(self.lambda(name, Some(Rc::clone(group)), parts[1], &parts[2..], at, Shape::Plain)?);
         }
         Ok(members.into())
     }
@@ -634,17 +635,17 @@ impl<'a> Analyzer<'a> {
             return malformed(definer, at);
         }
         let expands = definer == "macro";
-        let name = name(defined, at)?;
-        if self.interpreter.is_reserved(name.name()) {
-            return fail(ErrorKind::PlainReserved(culprit(name.name())), at);
+        let written = name(defined, at)?;
+        if self.interpreter.is_reserved(written.name()) {
+            return fail(ErrorKind::PlainReserved(culprit(written.name())), at);
         }
-        let name = self.defined(name, at)?;
+        let name = self.defined(written.clone(), at)?;
         if !self.interpreter.module_mut(self.source).operators.insert(name.clone()) {
             let shown = self.interpreter.shown(name.name(), &self.module);
             return fail(ErrorKind::DefinedTwice(culprit(shown)), at);
         }
         let shape = if expands { Shape::Destructuring } else { Shape::Plain };
-        let lambda = self.lambda(Some(name.clone()), None, parameters, body, at, shape)?;
+        let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at, shape)?;
         Ok(if expands { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
     }
 
@@ -654,11 +655,6 @@ impl<'a> Analyzer<'a> {
             Some(_) => fail(ErrorKind::Foreign(culprit(name.name())), at),
             None => placed(self.interpreter.qualify(&name, &self.module), at),
         }
-    }
-
-    fn plain(&mut self, name: &Symbol) -> Symbol {
-        let plain = modules::plain(name.name(), &self.module);
-        if plain == name.name() { name.clone() } else { self.interpreter.symbols.intern(plain) }
     }
 
     fn var(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
@@ -724,7 +720,7 @@ impl<'a> Analyzer<'a> {
 
     fn lambda(
         &mut self,
-        name: Option<Symbol>,
+        name: Option<(Symbol, Symbol)>,
         group: Option<Rc<Group>>,
         parameters: &Value,
         body: &[&Value],
@@ -735,10 +731,8 @@ impl<'a> Analyzer<'a> {
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
         let (locals, blocks) = (self.locals.len(), self.blocks.len());
         let parameters = self.parameters(parameters, at, &mut HashSet::new(), shape)?;
-        let block = name.as_ref().map(|name| {
-            let plain = self.plain(name);
-            self.open_block(plain)
-        });
+        let (name, written) = name.unzip();
+        let block = written.map(|written| self.open_block(written));
         let body = self.body(body, at, Place::Inner)?;
         self.function = outer;
         self.locals.truncate(locals);
