@@ -27,8 +27,8 @@ enum Kind {
 }
 
 impl<'a> Reader<'a> {
-    pub(crate) fn new(text: &'a str) -> Self {
-        Self { text, offset: 0, position: Position { line: 1, column: 1 }, open: Vec::new() }
+    pub(crate) fn new(text: &'a str, source: usize) -> Self {
+        Self { text, offset: 0, position: Position::start(source), open: Vec::new() }
     }
 
     pub(crate) fn form(&mut self, symbols: &mut Symbols) -> Result<Option<(Position, Value)>, Error> {
@@ -64,7 +64,8 @@ impl<'a> Reader<'a> {
         let next = self.peek()?;
         self.offset += next.len_utf8();
         if next == '\n' {
-            self.position = Position { line: self.position.line + 1, column: 1 };
+            self.position.line += 1;
+            self.position.column = 1;
         } else {
             self.position.column += 1;
         }

@@ -1,10 +1,14 @@
 use std::fmt::{self, Display, Formatter};
+use std::sync::Arc;
 
 use crate::printer::Culprit;
 use crate::reader::DEPTH_LIMIT;
 
+const SHOWN_CROSSINGS: usize = 10;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Position {
+    pub(crate) source: usize,
     pub line: usize,
     pub column: usize,
 }
@@ -13,6 +17,8 @@ pub struct Position {
 pub struct Error {
     pub kind: ErrorKind,
     pub position: Position,
+    pub trace: Vec<Position>,
+    names: Vec<Arc<str>>,
 }
 
 #[derive(Debug)]
@@ -56,7 +62,38 @@ pub enum ErrorKind {
 
 impl ErrorKind {
     pub(crate) fn at(self, position: Position) -> Error {
-        Error { kind: self, position }
+        Error { kind: self, position, trace: Vec::new(), names: Vec::new() }
+    }
+}
+
+impl Position {
+    pub(crate) const fn start(source: usize) -> Self {
+        Self { source, line: 1, column: 1 }
+    }
+}
+
+impl Error {
+    pub(crate) fn called_from(mut self, at: Position) -> Self {
+        if self.trace.last().unwrap_or(&self.position).source != at.source {
+            self.trace.push(at);
+        }
+        self
+    }
+
+    pub(crate) fn named(mut self, names: &[Arc<str>]) -> Self {
+        names.clone_into(&mut self.names);
+        self
+    }
+
+    pub fn source(&self, at: Position) -> Option<&str> {
+        at.source.checked_sub(1).and_then(|index| self.names.get(index)).map(AsRef::as_ref)
+    }
+
+    fn located(&self, at: Position, f: &mut Formatter<'_>) -> fmt::Result {
+        match self.source(at) {
+            Some(source) => write!(f, "{source}:{at}"),
+            None => write!(f, "{at}"),
+        }
     }
 }
 
@@ -110,7 +147,16 @@ impl Display for ErrorKind {
 
 impl Display for Error {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.position, self.kind)
+        self.located(self.position, f)?;
+        write!(f, ": {}", self.kind)?;
+        for &at in self.trace.iter().take(SHOWN_CROSSINGS) {
+            f.write_str("\n  called from ")?;
+            self.located(at, f)?;
+        }
+        match self.trace.len().checked_sub(SHOWN_CROSSINGS) {
+            Some(more @ 1..) => write!(f, "\n  ... and {more} more"),
+            _ => Ok(()),
+        }
     }
 }
 

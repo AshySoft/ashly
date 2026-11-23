@@ -181,10 +181,14 @@ impl Interpreter {
         };
         let name = lambda.name.as_ref().map_or("lambda", Symbol::name);
         let scope = self.destructure(&lambda.parameters, scope, arguments, name, at)?;
-        match &lambda.name {
+        let value = match &lambda.name {
             Some(name) => self.block(name, &lambda.body, &scope),
             None => self.body(&lambda.body, &scope),
-        }
+        };
+        value.map_err(|unwind| match unwind {
+            Unwind::Error(error) => Unwind::Error(error.called_from(at)),
+            unwind @ Unwind::Return { .. } => unwind,
+        })
     }
 
     fn target(&mut self, target: &Target, scope: Env, value: Value, name: &str, at: Position) -> Result<Env, Unwind> {

@@ -17,11 +17,14 @@ pub use value::{Cons, Function, Symbol, Value};
 use std::collections::HashMap;
 use std::iter;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 use analyzer::{Analyzer, Lambda};
 use env::Frame;
 use reader::Reader;
 use value::Symbols;
+
+const ANONYMOUS: usize = 0;
 
 pub(crate) enum Operator {
     Function(Rc<Function>),
@@ -33,6 +36,7 @@ pub struct Interpreter {
     variables: HashMap<Symbol, Value>,
     operators: HashMap<Symbol, Operator>,
     candidates: HashMap<*const Frame, Weak<Frame>>,
+    sources: Vec<Arc<str>>,
     depth: usize,
     depth_limit: usize,
 }
@@ -44,31 +48,44 @@ impl Interpreter {
             variables: HashMap::new(),
             operators: HashMap::new(),
             candidates: HashMap::new(),
+            sources: Vec::new(),
             depth: 0,
             depth_limit,
         }
     }
 
     pub fn read(&mut self, text: &str) -> Result<Vec<Value>, Error> {
-        let mut reader = Reader::new(text);
+        let mut reader = Reader::new(text, ANONYMOUS);
         let forms = iter::from_fn(|| reader.form(&mut self.symbols).transpose()).map(|form| Ok(form?.1)).collect();
         self.collect_cycles();
         forms
     }
 
     pub fn load(&mut self, text: &str) -> Result<Value, Error> {
-        let loaded = self.load_forms(text);
+        self.load_source(ANONYMOUS, text)
+    }
+
+    pub fn load_named(&mut self, name: &str, text: &str) -> Result<Value, Error> {
+        let index = self.sources.iter().position(|source| **source == *name).unwrap_or_else(|| {
+            self.sources.push(name.into());
+            self.sources.len() - 1
+        });
+        self.load_source(index + 1, text)
+    }
+
+    fn load_source(&mut self, source: usize, text: &str) -> Result<Value, Error> {
+        let loaded = self.load_forms(source, text).map_err(|error| error.named(&self.sources));
         self.collect_cycles();
         loaded
     }
 
-    fn load_forms(&mut self, text: &str) -> Result<Value, Error> {
-        let mut reader = Reader::new(text);
+    fn load_forms(&mut self, source: usize, text: &str) -> Result<Value, Error> {
+        let mut reader = Reader::new(text, source);
         let mut last = None;
         while let Some((at, form)) = reader.form(&mut self.symbols)? {
             last = Some(Analyzer::new(self).top_level(&form, at)?);
         }
-        last.ok_or_else(|| ErrorKind::NoForms.at(Position { line: 1, column: 1 }))
+        last.ok_or_else(|| ErrorKind::NoForms.at(Position::start(source)))
     }
 
     fn descend(&mut self, at: Position) -> Result<(), Error> {
