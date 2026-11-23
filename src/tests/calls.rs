@@ -95,7 +95,11 @@ fn a_parameter_list_holds_required_then_rest_then_key_parameters() {
         ("(&rest)", "1:7: malformed parameter list"),
         ("(&rest a b)", "1:7: malformed parameter list"),
         ("(&key a &rest b)", "1:7: not a name: &rest"),
-        ("(a . b)", "1:7: malformed parameter list"),
+        ("(&rest a . b)", "1:7: malformed parameter list"),
+        ("(&key a . b)", "1:7: malformed parameter list"),
+        ("a", "1:1: malformed parameter list"),
+        ("(a . 1)", "1:7: not a name: 1"),
+        ("(a . a)", "1:7: named twice: a"),
         ("((a b))", "1:7: not a name: (a b)"),
         ("(&key (a))", "1:13: malformed parameter list"),
         ("(&key (a 1 2))", "1:13: malformed parameter list"),
@@ -110,4 +114,13 @@ fn the_wrong_number_of_arguments_error_cuts_a_scripts_function_name_after_40_cha
     let name = "a".repeat(200);
     let text = format!("(fn {name} (x) x) ({name} 1 2)");
     assert_eq!(load(&text), format!("1:213: wrong number of arguments: {}...", &name[..40]));
+}
+
+#[test]
+fn a_dotted_parameter_lists_tail_takes_the_arguments_left_over() {
+    assert_eq!(load("(fn f (a . r) (list a r)) (list (f 1) (f 1 2 3))"), "((1 ()) (1 (2 3)))");
+    assert_eq!(load("(call (lambda (a b . r) r) 1 2 3)"), "(3)");
+    assert_eq!(load("(flet ((f (a . r) r)) (f 1 2))"), "(2)");
+    assert_eq!(load("(macro m (a . body) `(list ,@body ,a)) (m 1 2 3)"), "(2 3 1)");
+    assert_eq!(load("(fn f (a . r) r) (f)"), "1:18: wrong number of arguments: f");
 }

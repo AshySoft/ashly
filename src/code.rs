@@ -17,6 +17,13 @@ pub(crate) enum Access {
 }
 
 #[derive(Clone, Copy)]
+pub(crate) enum Tail {
+    None,
+    Rest,
+    Keys,
+}
+
+#[derive(Clone, Copy)]
 pub(crate) enum Op {
     Constant(usize),
     Get(usize),
@@ -58,12 +65,11 @@ pub(crate) enum Op {
     Local { callee: usize, count: usize, tail: bool },
     Dynamic { site: usize, count: usize, tail: bool },
     Return,
-    Arity { required: usize, more: bool },
     Arg(usize),
     Rest(usize),
-    Keys { from: usize, keys: usize },
+    Keys { from: usize, keys: usize, called: bool },
     Key { keyword: usize, target: usize },
-    EnterList,
+    Match { required: usize, tail: Tail, called: bool },
     LeaveList,
     EndArgs,
 }
@@ -222,12 +228,18 @@ impl Code {
                 format!("{} {count}{}", self.sites[site].name.name(), tail(is_tail))
             }
             Op::Return => "return".to_owned(),
-            Op::Arity { required, more } => format!("arity {required}{}", if more { "+" } else { "" }),
             Op::Arg(index) => format!("arg {index}"),
             Op::Rest(from) => format!("rest {from}"),
             Op::Keys { from, .. } => format!("keys {from}"),
             Op::Key { keyword, target } => format!("key :{} to {target}", self.symbols[keyword].name()),
-            Op::EnterList => "enter-list".to_owned(),
+            Op::Match { required, tail, .. } => {
+                let tail = match tail {
+                    Tail::None => "",
+                    Tail::Rest => " rest",
+                    Tail::Keys => " keys",
+                };
+                format!("match {required}{tail}")
+            }
             Op::LeaveList => "leave-list".to_owned(),
             Op::EndArgs => "end-args".to_owned(),
         }

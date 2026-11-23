@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use crate::analyzer::elements;
 use crate::builtins::{Builtin, Comparison, Operator as Operation, compute, equal_atoms, truth};
-use crate::code::{Access, Code, Env, Op, Site, Upvalue};
+use crate::code::{Access, Code, Env, Op, Site, Tail, Upvalue};
 use crate::error::{Error, ErrorKind, Position};
 use crate::printer::culprit;
 use crate::value::{Cons, Function, Symbol, Value};
@@ -251,10 +251,10 @@ impl Interpreter {
         self.fail_at(kind, self.machine.current.at())
     }
 
-    fn fail_binding(&self, kind: ErrorKind) -> Error {
+    fn fail_binding(&self, kind: ErrorKind, called: bool) -> Error {
         let Machine { current, waiting, .. } = &self.machine;
-        let called = current.tail_called.or_else(|| waiting.last().map(Frame::at));
-        self.fail_at(kind, called.unwrap_or_else(|| current.at()))
+        let call = current.tail_called.or_else(|| waiting.last().map(Frame::at)).filter(|_| called);
+        self.fail_at(kind, call.unwrap_or_else(|| current.at()))
     }
 
     fn fail_at(&self, kind: ErrorKind, at: Position) -> Error {
@@ -470,11 +470,6 @@ impl Interpreter {
     fn bind(&mut self, op: &Op, code: &Code) -> Result<(), Error> {
         let m = &mut self.machine;
         match *op {
-            Op::Arity { required, more } => {
-                if !accepts(required, more, m.binding().len()) {
-                    return Err(self.fail_binding(ErrorKind::ArgumentCount(culprit(code.called()))));
-                }
-            }
             Op::Arg(index) => {
                 let value = mem::replace(&mut m.binding()[index], Value::Empty);
                 m.stack.push(value);
@@ -483,10 +478,10 @@ impl Interpreter {
                 let rest = Value::list(&m.binding()[from..]);
                 m.stack.push(rest);
             }
-            Op::Keys { from, keys } => {
+            Op::Keys { from, keys, called } => {
                 m.binding().drain(..from);
                 if let Err(kind) = check_keywords(m.binding(), &code.keys[keys]) {
-                    return Err(self.fail_binding(kind));
+                    return Err(self.fail_binding(kind, called));
                 }
             }
             Op::Key { keyword, target } => {
@@ -495,12 +490,12 @@ impl Interpreter {
                     m.current.pc = target;
                 }
             }
-            Op::EnterList => {
-                let list = m.pop();
-                let Some(parts) = elements(&list) else {
-                    return Err(self.fail_binding(ErrorKind::NotAList(culprit(&list))));
+            Op::Match { required, tail, called } => {
+                let value = m.pop();
+                let Some(parts) = matched(&value, required, tail) else {
+                    return Err(self.fail_binding(ErrorKind::NoMatch(culprit(&value)), called));
                 };
-                m.arguments.push(parts.into_iter().cloned().collect());
+                m.arguments.push(parts);
             }
             Op::LeaveList | Op::EndArgs => drop(m.arguments.pop()),
             _ => unreachable!("the loop and its other instructions run every other kind"),
@@ -664,6 +659,27 @@ impl Interpreter {
 
 fn accepts(required: usize, more: bool, count: usize) -> bool {
     count == required || (more && count > required)
+}
+
+fn matched(value: &Value, required: usize, tail: Tail) -> Option<Vec<Value>> {
+    let mut parts = Vec::with_capacity(required + 1);
+    let mut rest = value;
+    while parts.len() < required {
+        let Value::Cons(cell) = rest else { return None };
+        parts.push(cell.car.clone());
+        rest = &cell.cdr;
+    }
+    match tail {
+        Tail::None => matches!(rest, Value::Empty).then_some(parts),
+        Tail::Rest => {
+            parts.push(rest.clone());
+            Some(parts)
+        }
+        Tail::Keys => {
+            parts.extend(elements(rest)?.into_iter().cloned());
+            Some(parts)
+        }
+    }
 }
 
 fn passed(arguments: &[Value], keyword: &Symbol) -> Option<Value> {

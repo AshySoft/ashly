@@ -53,8 +53,8 @@ fn a_nested_parameter_list_holds_rest_and_key_parameters_and_may_stand_for_the_r
 
 #[test]
 fn an_argument_that_does_not_fit_its_nested_parameter_list_is_an_error() {
-    assert_eq!(load("(macro m ((a b)) a)\n(m x)"), "2:1: not a list: x");
-    assert_eq!(load("(macro m ((a b)) a)\n(m (x))"), "2:1: wrong number of arguments: m");
+    assert_eq!(load("(macro m ((a b)) a)\n(m x)"), "2:1: does not match its pattern: x");
+    assert_eq!(load("(macro m ((a b)) a)\n(m (x))"), "2:1: does not match its pattern: (x)");
 }
 
 #[test]

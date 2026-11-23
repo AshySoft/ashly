@@ -1,0 +1,154 @@
+use super::{DEPTH_LIMIT, LONG, load};
+
+#[test]
+fn let_takes_a_list_apart() {
+    assert_eq!(load("(let (((a b) '(1 2))) (list b a))"), "(2 1)");
+}
+
+#[test]
+fn patterns_and_names_bind_in_order() {
+    assert_eq!(load("(let ((a 1) ((b c) (list a 2)) (d (+ b c)) ((e) (list d))) (list a b c d e))"), "(1 1 2 3 3)");
+    assert_eq!(load("(let (((a b) '(1 2)) ((b c) (list a b))) (list a b c))"), "(1 1 2)");
+}
+
+#[test]
+fn a_patterns_value_is_evaluated_before_its_names_are_bound() {
+    assert_eq!(load("(let ((a 1) ((a b) (list a a))) (list a b))"), "(1 1)");
+}
+
+#[test]
+fn a_dotted_pattern_binds_whatever_is_left() {
+    assert_eq!(load("(let (((key . value) (cons 1 2))) (list key value))"), "(1 2)");
+    assert_eq!(load("(let (((first . others) '(1 2 3))) (list first others))"), "(1 (2 3))");
+    assert_eq!(load("(let (((a b . tail) '(1 2))) (list a b tail))"), "(1 2 ())");
+    assert_eq!(load("(let (((a b . tail) '(1 2 . 3))) (list a b tail))"), "(1 2 3)");
+}
+
+#[test]
+fn rest_in_a_pattern_binds_as_a_dotted_tail_does() {
+    assert_eq!(load("(let (((a &rest b) (cons 1 2))) (list a b))"), "(1 2)");
+    assert_eq!(load("(let (((&rest all) 5)) all)"), "5");
+}
+
+#[test]
+fn patterns_nest() {
+    let text = "(let ((((a . b) (c (d)) &rest (e . f)) '((1 . 2) (3 (4)) 5 6))) (list a b c d e f))";
+    assert_eq!(load(text), "(1 2 3 4 5 (6))");
+}
+
+#[test]
+fn a_pattern_takes_keyword_arguments() {
+    let text = "(fn f (x) (let (((a &key size (color (list a size))) x)) (list a size color)))
+        (list (f '(1)) (f '(1 :size 2)) (f '(1 :color red :size 3)))";
+    assert_eq!(load(text), "((1 false (1 false)) (1 2 (1 2)) (1 3 red))");
+    assert_eq!(load("(let (((a &rest r &key k) '(1 :k 2))) (list a r k))"), "(1 (:k 2) 2)");
+}
+
+#[test]
+fn a_value_that_does_not_match_is_an_error_naming_it_at_its_binding() {
+    assert_eq!(load("(let ((x 1)\n      ((a b) '(1)))\n  a)"), "2:7: does not match its pattern: (1)");
+    assert_eq!(load("(let (((a b) '(1 2 3))) a)"), "1:7: does not match its pattern: (1 2 3)");
+    assert_eq!(load("(let (((a b) '(1 . 2))) a)"), "1:7: does not match its pattern: (1 . 2)");
+    assert_eq!(load("(let (((a) 5)) a)"), "1:7: does not match its pattern: 5");
+    assert_eq!(load("(let (((a . b) ())) a)"), "1:7: does not match its pattern: ()");
+    assert_eq!(load("(let (((a (b)) '(1 (2 3)))) a)"), "1:7: does not match its pattern: (2 3)");
+    assert_eq!(load("(let (((a &key b) '(1 . 2))) a)"), "1:7: does not match its pattern: (1 . 2)");
+}
+
+#[test]
+fn a_mismatch_in_a_called_function_names_its_own_binding() {
+    let text = "(fn f (x)\n  (let (((a) x)) a))\n(list (f 1))";
+    assert_eq!(load(text), "2:9: does not match its pattern: 1");
+    let key = "(fn f (x &key (y (let (((a) x)) a))) y)\n(f 1)";
+    assert_eq!(load(key), "1:24: does not match its pattern: 1");
+}
+
+#[test]
+fn a_keyword_error_in_a_pattern_names_its_binding() {
+    assert_eq!(load("(let (((a &key b) '(1 :c 2))) a)"), "1:7: unknown keyword: :c");
+    assert_eq!(load("(let (((a &key b) '(1 :b))) a)"), "1:7: no value for keyword: :b");
+}
+
+#[test]
+fn a_macros_nested_pattern_may_be_dotted() {
+    assert_eq!(load("(macro m ((key . value) . body) `(list ',key ',value ,@body)) (m (a . b) 1 2)"), "(a b 1 2)");
+    assert_eq!(load("(macro m ((a b)) a)\n(m (1 2 3))"), "2:1: does not match its pattern: (1 2 3)");
+}
+
+#[test]
+fn a_pattern_binds_variables_closures_capture_and_set_changes() {
+    let text = "(let (((a . b) '(1 . 2))) (let ((f (lambda () (set a (+ a b))))) (call f) (call f) a))";
+    assert_eq!(load(text), "5");
+}
+
+#[test]
+fn a_let_with_patterns_is_a_form_like_any_other() {
+    assert_eq!(load("(list 1 (let (((a b) '(2 3)) (c 4)) (+ a b c)) 5)"), "(1 9 5)");
+    assert_eq!(load("(let (((a) '(1))) (fn f () a)) (f)"), "1");
+    let turns = DEPTH_LIMIT * 3;
+    assert_eq!(
+        load(&format!("(fn f (x) (let (((n . y) x)) (if (= n 0) y (f (cons (- n 1) y))))) (f '({turns} . done))")),
+        "done"
+    );
+}
+
+#[test]
+fn a_pattern_taking_a_list_apart_costs_no_copy_of_its_tail() {
+    let text = format!(
+        "(fn build (n x) (if (= n 0) x (build (- n 1) (cons n x))))
+        (fn sum (x total) (if (empty? x) total (let (((first . others) x)) (sum others (+ total first)))))
+        (sum (build {LONG} ()) 0)"
+    );
+    assert_eq!(load(&text), (LONG * (LONG + 1) / 2).to_string());
+}
+
+#[test]
+fn a_return_from_a_patterns_default_leaves_the_let() {
+    let text = "(fn f (x) (list (block b (let (((a &key (k (return-from b 'left))) x)) (list a k)))))
+        (list (f '(1)) (f '(1 :k 2)))";
+    assert_eq!(load(text), "((left) ((1 2)))");
+    assert_eq!(
+        load(
+            "(fn f (x) (let (((a (b &key (c (return-from f (list a b))))) x)) c)) (list (f '(1 (2))) (f '(1 (2 :c 3))))"
+        ),
+        "((1 2) 3)"
+    );
+    assert_eq!(
+        load("(fn f (x &key y) (let (((&key (c (return-from f (list x y)))) ())) c)) (list (f 1 :y 2))"),
+        "((1 2))"
+    );
+}
+
+#[test]
+fn a_closure_leaving_a_patterns_default_leaves_the_let() {
+    let text =
+        "(fn f (x) (list (block b (let (((a &key (k (call (lambda () (return-from b 'left))))) x)) (list a k)))))
+        (fn g (&key (y (f '(1)))) y) (list (g) (g :y 2))";
+    assert_eq!(load(text), "((left) 2)");
+}
+
+#[test]
+fn a_malformed_pattern_is_refused() {
+    assert_eq!(load("(let ((() 1)) 1)"), "1:7: not a name: ()");
+    assert_eq!(load("(let (((a 1) 1)) 1)"), "1:8: not a name: 1");
+    assert_eq!(load("(let (((a &rest) 1)) 1)"), "1:8: malformed pattern");
+    assert_eq!(load("(let (((&rest a b) 1)) 1)"), "1:8: malformed pattern");
+    assert_eq!(load("(let (((a &rest b . c) 1)) 1)"), "1:8: malformed pattern");
+    assert_eq!(load("(let (((a &key b . c) 1)) 1)"), "1:8: malformed pattern");
+    assert_eq!(load("(let (((&key (a)) 1)) 1)"), "1:14: malformed pattern");
+    assert_eq!(load("(let (((&key ((a) 1)) 1)) 1)"), "1:14: not a name: (a)");
+    assert_eq!(load("(let (((a (b a)) 1)) 1)"), "1:11: named twice: a");
+    assert_eq!(load("(let (((a &optional b) 1)) 1)"), "1:8: not a name: &optional");
+}
+
+#[test]
+fn functions_and_lambdas_take_no_patterns() {
+    assert_eq!(load("(fn f ((a b)) a)"), "1:7: not a name: (a b)");
+    assert_eq!(load("(lambda ((a . b)) a)"), "1:9: not a name: (a . b)");
+}
+
+#[test]
+fn a_pattern_a_macro_nests_past_the_readers_limit_is_refused() {
+    let text = "(fn nest (n x) (if (= n 0) x (nest (- n 1) (list x)))) (macro m () (list 'let (list (list (nest 1001 'a) 1)) 1))\n(m)";
+    assert_eq!(load(text), "2:1: lists nested more than 1000 deep");
+}

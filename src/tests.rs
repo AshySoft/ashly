@@ -8,6 +8,7 @@ mod load;
 mod macros;
 mod memory;
 mod numbers;
+mod patterns;
 mod prelude;
 mod printer;
 mod reader;

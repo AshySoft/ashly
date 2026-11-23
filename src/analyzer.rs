@@ -42,7 +42,7 @@ pub(crate) enum Kind {
     Case(Box<Node>, Box<[Clause]>),
     Progn(Box<[Node]>),
     Set(Box<[(Variable, Box<Node>)]>),
-    Let(Bindings, Box<[Node]>),
+    Let(Box<[Binding]>, Box<[Node]>),
     Flet(Rc<Group>, Box<[Rc<Lambda>]>, Box<[Node]>),
     Block(Rc<Block>, Box<[Node]>),
     ReturnFrom(Rc<Block>, Box<Node>),
@@ -92,7 +92,13 @@ pub(crate) struct Block {
 }
 
 pub(crate) type Clause = (Box<[Value]>, Box<[Node]>);
-pub(crate) type Bindings = Box<[(Rc<Local>, Box<Node>)]>;
+
+pub(crate) struct Binding {
+    pub(crate) target: Target,
+    pub(crate) value: Box<Node>,
+    pub(crate) at: Position,
+}
+
 pub(crate) type Visible = (Symbol, Rc<Group>, usize);
 
 pub(crate) struct Lambda {
@@ -152,6 +158,13 @@ enum Section {
     Keys,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    Plain,
+    Destructuring,
+    Pattern,
+}
+
 type Analysis<T> = Result<T, Box<Error>>;
 type Definition<'v> = (Symbol, Vec<&'v Value>, Position);
 
@@ -164,6 +177,15 @@ pub(crate) struct Analyzer<'a> {
     made: usize,
     depth: usize,
     trusted: Vec<HashSet<*const Cons>>,
+}
+
+impl Shape {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Plain | Self::Destructuring => "parameter list",
+            Self::Pattern => "pattern",
+        }
+    }
 }
 
 impl<'a> Analyzer<'a> {
@@ -383,7 +405,7 @@ impl<'a> Analyzer<'a> {
         if body.is_empty() {
             return malformed("lambda", at);
         }
-        Ok(Kind::Lambda(self.lambda(None, None, parameters, body, at, false)?))
+        Ok(Kind::Lambda(self.lambda(None, None, parameters, body, at, Shape::Plain)?))
     }
 
     fn branch(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
@@ -444,17 +466,25 @@ impl<'a> Analyzer<'a> {
         Ok(Kind::Let(bound, body))
     }
 
-    fn bindings(&mut self, bindings: &Value, at: Position) -> Analysis<Bindings> {
+    fn bindings(&mut self, bindings: &Value, at: Position) -> Analysis<Box<[Binding]>> {
         let list = self.place(bindings, at);
         let Some(bindings) = elements(bindings) else { return malformed("let", list) };
         let mut bound = Vec::with_capacity(bindings.len());
         for binding in bindings {
-            let at = self.place(binding, list);
-            let (variable, value) = binding_parts(binding, at)?;
-            let value = self.form(value, at, Place::Inner)?;
-            bound.push((self.local(variable), value));
+            bound.push(self.binding(binding, self.place(binding, list))?);
         }
         Ok(bound.into())
+    }
+
+    fn binding(&mut self, binding: &Value, at: Position) -> Analysis<Binding> {
+        let Some(&[target, value]) = elements(binding).as_deref() else { return malformed("let", at) };
+        if matches!(target, Value::Cons(_)) {
+            let value = self.form(value, at, Place::Inner)?;
+            return Ok(Binding { target: self.target(target, at, &mut HashSet::new(), Shape::Pattern)?, value, at });
+        }
+        let name = name(target, at)?;
+        let value = self.form(value, at, Place::Inner)?;
+        Ok(Binding { target: Target::Name(self.local(name)), value, at })
     }
 
     fn flet(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
@@ -474,7 +504,7 @@ impl<'a> Analyzer<'a> {
         let definitions = self.definitions(group, functions, at)?;
         let mut members = Vec::with_capacity(definitions.len());
         for (name, parts, at) in definitions {
-            members.push(self.lambda(Some(name), Some(Rc::clone(group)), parts[1], &parts[2..], at, false)?);
+            members.push(self.lambda(Some(name), Some(Rc::clone(group)), parts[1], &parts[2..], at, Shape::Plain)?);
         }
         Ok(members.into())
     }
@@ -544,7 +574,8 @@ impl<'a> Analyzer<'a> {
         if self.interpreter.operators.is_sealed(&name) {
             return fail(ErrorKind::Reserved(culprit(name.name())), at);
         }
-        let lambda = self.lambda(Some(name.clone()), None, parameters, body, at, expands)?;
+        let shape = if expands { Shape::Destructuring } else { Shape::Plain };
+        let lambda = self.lambda(Some(name.clone()), None, parameters, body, at, shape)?;
         Ok(if expands { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
     }
 
@@ -598,12 +629,12 @@ impl<'a> Analyzer<'a> {
         parameters: &Value,
         body: &[&Value],
         at: Position,
-        destructures: bool,
+        shape: Shape,
     ) -> Analysis<Rc<Lambda>> {
         self.made += 1;
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
         let (locals, blocks) = (self.locals.len(), self.blocks.len());
-        let parameters = self.parameters(parameters, at, &mut HashSet::new(), destructures)?;
+        let parameters = self.parameters(parameters, at, &mut HashSet::new(), shape)?;
         let block = name.clone().map(|name| self.open_block(name));
         let body = self.body(body, at, Place::Inner)?;
         self.function = outer;
@@ -617,13 +648,13 @@ impl<'a> Analyzer<'a> {
         parameters: &Value,
         at: Position,
         names: &mut HashSet<Symbol>,
-        destructures: bool,
+        shape: Shape,
     ) -> Analysis<Parameters> {
         let list = self.place(parameters, at);
-        let Some(parameters) = elements(parameters) else { return malformed("parameter list", list) };
+        let (parameters, tail) = spread(parameters);
         let (mut required, mut rest, mut keys) = (Vec::new(), None, Vec::new());
         let mut section = Section::Required;
-        for parameter in parameters {
+        for &parameter in &parameters {
             let marker = match parameter {
                 Value::Symbol(marker) => marker.name(),
                 _ => "",
@@ -632,22 +663,24 @@ impl<'a> Analyzer<'a> {
                 ("&rest", Section::Required) => Section::Rest,
                 ("&key", Section::Required | Section::Rested) => Section::Keys,
                 (_, Section::Required) => {
-                    required.push(self.target(parameter, list, names, destructures)?);
+                    required.push(self.target(parameter, list, names, shape)?);
                     Section::Required
                 }
                 (_, Section::Rest) => {
-                    rest = Some(self.target(parameter, list, names, destructures)?);
+                    rest = Some(self.target(parameter, list, names, shape)?);
                     Section::Rested
                 }
                 (_, Section::Keys) => {
-                    keys.push(self.key(parameter, list, names)?);
+                    keys.push(self.key(parameter, list, names, shape)?);
                     Section::Keys
                 }
-                (_, Section::Rested) => return malformed("parameter list", list),
+                (_, Section::Rested) => return malformed(shape.label(), list),
             };
         }
-        if section == Section::Rest {
-            return malformed("parameter list", list);
+        match (tail, section) {
+            (Value::Empty, Section::Required | Section::Rested | Section::Keys) => {}
+            (_, Section::Required) if !parameters.is_empty() => rest = Some(self.target(tail, list, names, shape)?),
+            _ => return malformed(shape.label(), list),
         }
         let keys = (section == Section::Keys).then(|| keys.into_boxed_slice());
         Ok(Parameters { required: required.into(), rest, keys })
@@ -658,11 +691,11 @@ impl<'a> Analyzer<'a> {
         parameter: &Value,
         at: Position,
         names: &mut HashSet<Symbol>,
-        destructures: bool,
+        shape: Shape,
     ) -> Analysis<Target> {
-        if destructures && matches!(parameter, Value::Cons(_)) {
+        if shape != Shape::Plain && matches!(parameter, Value::Cons(_)) {
             self.descend(at)?;
-            let parameters = Box::new(self.parameters(parameter, at, names, true)?);
+            let parameters = Box::new(self.parameters(parameter, at, names, Shape::Pattern)?);
             self.depth -= 1;
             return Ok(Target::List(parameters));
         }
@@ -670,13 +703,13 @@ impl<'a> Analyzer<'a> {
         Ok(Target::Name(self.local(name)))
     }
 
-    fn key(&mut self, key: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Key> {
+    fn key(&mut self, key: &Value, at: Position, names: &mut HashSet<Symbol>, shape: Shape) -> Analysis<Key> {
         let Value::Cons(_) = key else {
             let keyword = parameter_name(key, at, names)?;
             return Ok(Key { local: self.local(keyword.clone()), keyword, default: None });
         };
         let at = self.place(key, at);
-        let Some(&[name, default]) = elements(key).as_deref() else { return malformed("parameter list", at) };
+        let Some(&[name, default]) = elements(key).as_deref() else { return malformed(shape.label(), at) };
         let keyword = parameter_name(name, at, names)?;
         let default = self.form(default, at, Place::Inner)?;
         Ok(Key { local: self.local(keyword.clone()), keyword, default: Some(default) })
@@ -709,13 +742,18 @@ fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
 }
 
 pub(crate) fn elements(list: &Value) -> Option<Vec<&Value>> {
+    let (elements, tail) = spread(list);
+    matches!(tail, Value::Empty).then_some(elements)
+}
+
+fn spread(list: &Value) -> (Vec<&Value>, &Value) {
     let mut elements = Vec::new();
     let mut rest = list;
     while let Value::Cons(cell) = rest {
         elements.push(&cell.car);
         rest = &cell.cdr;
     }
-    matches!(rest, Value::Empty).then_some(elements)
+    (elements, rest)
 }
 
 fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*const Cons>) -> bool {
@@ -749,11 +787,6 @@ fn case_values(values: &Value) -> Option<Box<[Value]>> {
     };
     let atoms = values.iter().all(|value| !matches!(value, Value::Cons(_) | Value::Comma(_) | Value::CommaAt(_)));
     atoms.then(|| values.into_iter().cloned().collect())
-}
-
-fn binding_parts(binding: &Value, at: Position) -> Analysis<(Symbol, &Value)> {
-    let Some(&[variable, value]) = elements(binding).as_deref() else { return malformed("let", at) };
-    Ok((name(variable, at)?, value))
 }
 
 fn function_name(value: &Value, at: Position, global: bool) -> Analysis<Symbol> {

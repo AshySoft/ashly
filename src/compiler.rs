@@ -2,10 +2,10 @@ use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::analyzer::{
-    Block, Callee, Clause, Group, Kind, Lambda, Local, Node, Parameters, Target, Template, Variable,
+    Binding, Block, Callee, Clause, Group, Kind, Lambda, Local, Node, Parameters, Target, Template, Variable,
 };
 use crate::builtins::Builtin;
-use crate::code::{Access, Code, GroupCode, Nested, Op, Site};
+use crate::code::{Access, Code, GroupCode, Nested, Op, Site, Tail};
 use crate::error::Position;
 use crate::value::{Symbol, Value};
 
@@ -20,6 +20,7 @@ struct Exit {
     block: Rc<Block>,
     depth: usize,
     builders: usize,
+    windows: usize,
     tail: bool,
     jumps: Vec<usize>,
 }
@@ -31,6 +32,7 @@ struct State {
     code: Code,
     depth: usize,
     builders: usize,
+    windows: usize,
     exits: Vec<Exit>,
 }
 
@@ -70,7 +72,7 @@ impl Entity {
 impl State {
     fn new(id: usize, group: Option<Rc<Group>>, captures: usize, name: Option<Symbol>) -> Self {
         let code = Code { name, ..Code::default() };
-        Self { id, group, captures, code, depth: 0, builders: 0, exits: Vec::new() }
+        Self { id, group, captures, code, depth: 0, builders: 0, windows: 0, exits: Vec::new() }
     }
 }
 
@@ -112,7 +114,7 @@ impl<'a> Compiler<'a> {
             | Op::DefineVar(_)
             | Op::ListPush
             | Op::ListSplice
-            | Op::EnterList
+            | Op::Match { .. }
             | Op::Throw(_)
             | Op::Return => (0, 1),
             Op::Arithmetic { .. } | Op::Compare { .. } | Op::Cons => (1, 2),
@@ -127,6 +129,8 @@ impl<'a> Compiler<'a> {
         match op {
             Op::ListStart => state.builders += 1,
             Op::ListEnd | Op::Markers(_) => state.builders -= 1,
+            Op::Match { .. } => state.windows += 1,
+            Op::LeaveList => state.windows -= 1,
             _ => {}
         }
         state.depth = state.depth + pushed - popped;
@@ -310,15 +314,16 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn bind(&mut self, bindings: &[(Rc<Local>, Box<Node>)], body: &[Node], tail: bool, at: Position) {
+    fn bind(&mut self, bindings: &[Binding], body: &[Node], tail: bool, at: Position) {
         let depth = self.state().depth;
-        for (local, value) in bindings {
+        for Binding { target, value, at } in bindings {
             self.node(value, false);
-            self.declare(local, at);
+            self.name(target, *at, false);
         }
+        let values = self.state().depth - depth;
         self.body(body, tail);
-        if !tail && !bindings.is_empty() {
-            self.emit(Op::Unwind { values: bindings.len(), builders: 0 }, at);
+        if !tail && values > 0 {
+            self.emit(Op::Unwind { values, builders: 0 }, at);
         }
         self.state().depth = depth + 1;
     }
@@ -381,24 +386,28 @@ impl<'a> Compiler<'a> {
                 }
             }
             _ => {
-                self.parameters(parameters, at);
+                self.state().windows += 1;
+                self.parameters(parameters, at, true, false);
                 self.emit(Op::EndArgs, at);
+                self.state().windows -= 1;
             }
         }
     }
 
-    fn parameters(&mut self, parameters: &Parameters, at: Position) {
+    fn parameters(&mut self, parameters: &Parameters, at: Position, called: bool, pattern: bool) {
         let Parameters { required, rest, keys } = parameters;
         for (index, target) in required.iter().enumerate() {
-            self.target(Op::Arg(index), target, at);
+            self.target(Op::Arg(index), target, at, called);
         }
         if let Some(rest) = rest {
-            self.target(Op::Rest(required.len()), rest, at);
+            let from = required.len();
+            let op = if pattern && keys.is_none() { Op::Arg(from) } else { Op::Rest(from) };
+            self.target(op, rest, at, called);
         }
         let Some(keys) = keys else { return };
         let keywords = keys.iter().map(|key| key.keyword.clone()).collect();
         let index = push(&mut self.state().code.keys, keywords);
-        self.emit(Op::Keys { from: required.len(), keys: index }, at);
+        self.emit(Op::Keys { from: required.len(), keys: index, called }, at);
         for key in keys {
             let keyword = push(&mut self.state().code.symbols, key.keyword.clone());
             let passed = self.emit(Op::Key { keyword, target: 0 }, at);
@@ -411,14 +420,22 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn target(&mut self, argument: Op, target: &Target, at: Position) {
+    fn target(&mut self, argument: Op, target: &Target, at: Position, called: bool) {
         self.emit(argument, at);
+        self.name(target, at, called);
+    }
+
+    fn name(&mut self, target: &Target, at: Position, called: bool) {
         match target {
             Target::Name(local) => self.declare(local, at),
             Target::List(parameters) => {
-                self.emit(Op::EnterList, at);
-                self.emit(Op::Arity { required: parameters.required.len(), more: parameters.open() }, at);
-                self.parameters(parameters, at);
+                let tail = match (&parameters.keys, &parameters.rest) {
+                    (Some(_), _) => Tail::Keys,
+                    (None, Some(_)) => Tail::Rest,
+                    (None, None) => Tail::None,
+                };
+                self.emit(Op::Match { required: parameters.required.len(), tail, called }, at);
+                self.parameters(parameters, at, called, true);
                 self.emit(Op::LeaveList, at);
             }
         }
@@ -433,8 +450,8 @@ impl<'a> Compiler<'a> {
         });
         let tail = tail && catch.is_none();
         let state = self.state();
-        let (depth, builders) = (state.depth, state.builders);
-        state.exits.push(Exit { block: Rc::clone(block), depth, builders, tail, jumps: Vec::new() });
+        let (depth, builders, windows) = (state.depth, state.builders, state.windows);
+        state.exits.push(Exit { block: Rc::clone(block), depth, builders, windows, tail, jumps: Vec::new() });
         self.body(body, tail);
         let exit = self.state().exits.pop().expect("a block is open");
         for jump in exit.jumps {
@@ -461,7 +478,8 @@ impl<'a> Compiler<'a> {
         let caught = state.exits[exit + 1..].iter().filter(|exit| exit.block.nonlocal.get()).count();
         let values = depth - state.exits[exit].depth;
         let builders = state.builders - state.exits[exit].builders;
-        if state.exits[exit].tail && caught == 0 && builders == 0 {
+        let windows = state.windows - state.exits[exit].windows;
+        if state.exits[exit].tail && caught == 0 && builders == 0 && windows == 0 {
             self.node(value, true);
             self.emit(Op::Return, at);
             self.state().depth = depth + 1;
@@ -471,6 +489,10 @@ impl<'a> Compiler<'a> {
         for _ in 0..caught {
             self.emit(Op::Uncatch, at);
         }
+        for _ in 0..windows {
+            self.emit(Op::LeaveList, at);
+        }
+        self.state().windows += windows;
         if values + builders > 0 {
             self.emit(Op::Unwind { values, builders }, at);
         }
