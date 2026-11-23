@@ -130,6 +130,10 @@ impl Code {
         code
     }
 
+    pub(crate) fn called(&self) -> &str {
+        self.name.as_ref().map_or("lambda", Symbol::name)
+    }
+
     pub(crate) fn disassemble(&self, kind: &str, names: &Names<'_>, out: &mut String) {
         out.push_str(kind);
         if let Some(name) = &self.name {
