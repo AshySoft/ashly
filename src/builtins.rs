@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use crate::error::ErrorKind;
 use crate::printer::{Culprit, culprit};
-use crate::value::{Cons, Symbol, Symbols, Value};
+use crate::value::{Cons, Float, Symbol, Symbols, Value};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -88,6 +88,7 @@ impl Operator {
         }
     }
 
+    #[inline]
     pub(crate) fn integers(self, left: i64, right: i64) -> Option<i64> {
         match self {
             Self::Add => left.checked_add(right),
@@ -108,6 +109,7 @@ impl Operator {
 }
 
 impl Comparison {
+    #[inline]
     pub(crate) fn integers(self, left: i64, right: i64) -> bool {
         match self {
             Self::Equal => left == right,
@@ -171,6 +173,7 @@ fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, ErrorKind> {
     }
 }
 
+#[inline]
 pub(crate) fn truth(test: bool) -> Value {
     if test { Value::True } else { Value::False }
 }
@@ -192,7 +195,7 @@ fn equal(left: &Value, right: &Value) -> bool {
                 left == right
             }
             (Value::Integer(left), Value::Integer(right)) => left == right,
-            (Value::Float(left), Value::Float(right)) => left == right,
+            (Value::Float(left), Value::Float(right)) => left.get() == right.get(),
             (Value::String(left), Value::String(right)) => left == right,
             (Value::Function(left), Value::Function(right)) => Rc::ptr_eq(left, right),
             _ => false,
@@ -207,7 +210,7 @@ fn equal(left: &Value, right: &Value) -> bool {
 fn number(value: &Value) -> Option<Number> {
     match *value {
         Value::Integer(integer) => Some(Number::Integer(integer)),
-        Value::Float(float) => Some(Number::Float(float)),
+        Value::Float(float) => Some(Number::Float(float.get())),
         _ => None,
     }
 }
@@ -247,7 +250,7 @@ fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<
         result if result.is_finite() => Ok(if result == 0.0 { 0.0 } else { result }),
         _ => Err(failed(right == 0.0, ErrorKind::FloatOutOfRange)),
     });
-    fold.map(Value::Float)
+    fold.map(|float| Value::Float(Float::new(float)))
 }
 
 fn compare(comparison: Comparison, arguments: &[Value]) -> Result<Value, ErrorKind> {

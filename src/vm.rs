@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use crate::analyzer::elements;
-use crate::builtins::{Builtin, compute, truth};
+use crate::builtins::{Builtin, Comparison, Operator as Operation, compute, truth};
 use crate::code::{Access, Code, Env, Op, Site, Upvalue};
 use crate::error::{Error, ErrorKind, Position};
 use crate::printer::culprit;
@@ -86,6 +86,7 @@ impl Upvalue {
 }
 
 impl Machine {
+    #[inline]
     fn pop(&mut self) -> Value {
         self.stack.pop().expect(OPERAND)
     }
@@ -111,16 +112,23 @@ impl Machine {
         self.arguments.last_mut().expect(BINDING)
     }
 
-    fn integers(&self) -> Option<(i64, i64)> {
-        match self.stack.last_chunk() {
-            Some(&[Value::Integer(left), Value::Integer(right)]) => Some((left, right)),
-            _ => None,
-        }
+    #[inline]
+    fn arithmetic(&mut self, operator: Operation) -> bool {
+        let Some([Value::Integer(left), Value::Integer(right)]) = self.stack.last_chunk_mut() else { return false };
+        let Some(result) = operator.integers(*left, *right) else { return false };
+        *left = result;
+        mem::forget(self.stack.pop());
+        true
     }
 
-    fn replace_pair(&mut self, value: Value) {
-        self.stack.pop();
-        *self.stack.last_mut().expect(OPERAND) = value;
+    #[inline]
+    fn compare(&mut self, comparison: Comparison) -> bool {
+        let Some([first, Value::Integer(right)]) = self.stack.last_chunk_mut() else { return false };
+        let Value::Integer(left) = *first else { return false };
+        let result = truth(comparison.integers(left, *right));
+        mem::forget(mem::replace(first, result));
+        mem::forget(self.stack.pop());
+        true
     }
 
     fn upvalue(&self, access: Access) -> Upvalue {
@@ -251,15 +259,15 @@ impl Interpreter {
                         }
                     }
                     Op::Arithmetic { operator, builtin } => {
-                        match m.integers().and_then(|(left, right)| operator.integers(left, right)) {
-                            Some(result) => m.replace_pair(Value::Integer(result)),
-                            None => self.builtin(builtin, 2)?,
+                        if !m.arithmetic(operator) {
+                            self.builtin(builtin, 2)?;
                         }
                     }
-                    Op::Compare { comparison, builtin } => match m.integers() {
-                        Some((left, right)) => m.replace_pair(truth(comparison.integers(left, right))),
-                        None => self.builtin(builtin, 2)?,
-                    },
+                    Op::Compare { comparison, builtin } => {
+                        if !m.compare(comparison) {
+                            self.builtin(builtin, 2)?;
+                        }
+                    }
                     Op::Builtin { builtin, count } => self.builtin(builtin, count)?,
                     Op::Global { global, count, tail } => {
                         let Some(Operator::Function(function)) = &self.operators.values[global] else {

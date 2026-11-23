@@ -15,7 +15,7 @@ pub enum Value {
     Keyword(Symbol),
     Cons(Rc<Cons>),
     Integer(i64),
-    Float(f64),
+    Float(Float),
     String(Rc<String>),
     Function(Rc<Function>),
     Comma(Rc<Cons>),
@@ -24,6 +24,9 @@ pub enum Value {
 
 #[derive(Clone)]
 pub struct Symbol(Rc<String>);
+
+#[derive(Clone, Copy)]
+pub struct Float(u64);
 
 const _: () = assert!(size_of::<Value>() == 16);
 
@@ -62,6 +65,16 @@ impl Value {
     pub(crate) fn marker(operand: Value, splice: bool) -> Value {
         let cell = Rc::new(Cons { car: operand, cdr: Value::Empty, position: None });
         if splice { Value::CommaAt(cell) } else { Value::Comma(cell) }
+    }
+}
+
+impl Float {
+    pub fn new(float: f64) -> Self {
+        Self(float.to_bits())
+    }
+
+    pub fn get(self) -> f64 {
+        f64::from_bits(self.0)
     }
 }
 

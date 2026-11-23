@@ -48,8 +48,8 @@ impl Display for Value {
                 Self::Keyword(symbol) => write!(f, ":{}", symbol.name()),
                 Self::Cons(cell) => f.write_str(list(cell, &mut pending)),
                 Self::Integer(integer) => write!(f, "{integer}"),
-                Self::Float(float) if float.fract() == 0.0 => write!(f, "{float}.0"),
-                Self::Float(float) => write!(f, "{float}"),
+                Self::Float(float) if float.get().fract() == 0.0 => write!(f, "{}.0", float.get()),
+                Self::Float(float) => write!(f, "{}", float.get()),
                 Self::String(string) => quoted_string(string, f),
                 Self::Function(function) => match &function.code.name {
                     Some(name) => write!(f, "#<function {}>", name.name()),

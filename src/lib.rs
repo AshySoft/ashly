@@ -14,7 +14,7 @@ mod vm;
 
 pub use error::{Error, ErrorKind, Position};
 pub use printer::Culprit;
-pub use value::{Cons, Function, Symbol, Value};
+pub use value::{Cons, Float, Function, Symbol, Value};
 
 use std::collections::HashMap;
 use std::iter;
