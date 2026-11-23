@@ -81,8 +81,8 @@ fn expand_all_expands_a_form_until_it_is_no_macro_call() {
 fn expand_all_expands_the_forms_inside_a_call_or_a_special_form() {
     assert_eq!(expanded("(f (and a b) (g (and c d)))"), "(f (if a b false) (g (if c d false)))");
     assert_eq!(
-        expanded("(if (and a b) (progn (and c d)) (set x (and e f)))"),
-        "(if (if a b false) (progn (if c d false)) (set x (if e f false)))"
+        expanded("(if (and a b) (begin (and c d)) (set x (and e f)))"),
+        "(if (if a b false) (begin (if c d false)) (set x (if e f false)))"
     );
     assert_eq!(expanded("(block and (return-from and (and a b)))"), "(block and (return-from and (if a b false)))");
 }

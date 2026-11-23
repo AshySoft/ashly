@@ -4,19 +4,19 @@ const NEST: &str = "(fn nest (n x) (if (= n 0) x (nest (- n 1) (list x))))";
 
 #[test]
 fn a_macro_call_runs_the_form_its_macro_returns() {
-    assert_eq!(load("(macro twice (x) `(progn ,x ,x)) (var n 0) (twice (set n (+ n 1))) n"), "2");
+    assert_eq!(load("(macro twice (x) `(begin ,x ,x)) (var n 0) (twice (set n (+ n 1))) n"), "2");
 }
 
 #[test]
 fn macro_stands_only_at_top_level() {
-    assert_eq!(load("(progn (macro m () 1) (m))"), "1");
+    assert_eq!(load("(begin (macro m () 1) (m))"), "1");
     assert_eq!(load("(let () (macro m () 1))"), "1:9: misplaced macro");
     assert_eq!(load("(fn f () (macro m () 1))"), "1:10: misplaced macro");
 }
 
 #[test]
 fn a_top_level_macro_calls_expansion_loads_as_top_level_forms() {
-    assert_eq!(load("(macro m () '(progn (macro n () 1) (var v (n)))) (m) v"), "1");
+    assert_eq!(load("(macro m () '(begin (macro n () 1) (var v (n)))) (m) v"), "1");
 }
 
 #[test]
@@ -30,7 +30,7 @@ fn a_macro_never_replaces_a_definition_of_the_file_using_it() {
     let define = "(macro define () '(fn helper () 'macro))";
     assert_eq!(load(&format!("{define} (fn helper () 'mine)\n(define)")), "2:1: defined twice: helper");
     assert_eq!(load(&format!("{define} (define)\n(fn helper () 'mine)")), "2:1: defined twice: helper");
-    let generated = "(macro define (name) (let ((g (gensym))) `(progn (fn ,g () 'macro) (fn ,name () (,g)))))";
+    let generated = "(macro define (name) (let ((g (gensym))) `(begin (fn ,g () 'macro) (fn ,name () (,g)))))";
     assert_eq!(load(&format!("{generated} (define a) (define b) (list (a) (b))")), "(macro macro)");
 }
 
@@ -142,7 +142,7 @@ fn quoted_text_a_macro_passes_to_another_macro_names_the_outer_call() {
 
 #[test]
 fn a_form_passed_to_a_macro_keeps_its_own_place() {
-    assert_eq!(load("(macro m (x) `(progn ,x))\n(m\n  (car 1))"), "3:3: not a list: 1");
+    assert_eq!(load("(macro m (x) `(begin ,x))\n(m\n  (car 1))"), "3:3: not a list: 1");
     assert_eq!(load("(macro m ((x)) x)\n(m\n  ((car 1)))"), "3:4: not a list: 1");
     assert_eq!(load("(macro inner (x) x) (macro outer (x) `(inner ,x))\n(outer\n  (car 1))"), "3:3: not a list: 1");
 }
@@ -181,7 +181,7 @@ fn expand_gives_back_a_form_that_is_not_a_macro_call() {
 
 #[test]
 fn expand_runs_no_form_it_expands() {
-    assert_eq!(load("(var n 0) (macro m (a) `(progn ,a ,a)) (expand '(m (set n 1))) n"), "0");
+    assert_eq!(load("(var n 0) (macro m (a) `(begin ,a ,a)) (expand '(m (set n 1))) n"), "0");
 }
 
 #[test]

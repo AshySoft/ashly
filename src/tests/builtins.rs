@@ -68,7 +68,7 @@ fn the_exited_block_error_cuts_the_blocks_name_after_40_characters() {
 
 #[test]
 fn a_builtin_functions_error_names_the_form_that_called_it() {
-    assert_eq!(load("(progn\n  (car 1))"), "2:3: not a list: 1");
+    assert_eq!(load("(begin\n  (car 1))"), "2:3: not a list: 1");
     assert_eq!(load("(fn f (x) (call 'car x))\n(f 1)"), "1:11: not a list: 1");
 }
 
@@ -125,7 +125,7 @@ fn each_builtin_function_refuses_a_wrong_number_of_arguments() {
 #[test]
 fn error_stops_the_script_with_its_message() {
     let mut interpreter = interpreter();
-    assert_eq!(shown(interpreter.load("(var a 1)\n(progn (error \"bad elf\") (set a 2))")), "2:8: bad elf");
+    assert_eq!(shown(interpreter.load("(var a 1)\n(begin (error \"bad elf\") (set a 2))")), "2:8: bad elf");
     assert_eq!(shown(interpreter.load("a")), "1");
 }
 

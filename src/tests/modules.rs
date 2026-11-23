@@ -184,14 +184,14 @@ fn a_function_called_through_the_prelude_prints_plainly_in_its_own_module() {
 fn a_global_named_by_a_generated_symbol_is_nobody_elses() {
     let text = "(macro counter (next)
           (let ((n (gensym)))
-            `(progn (var ,n 0) (fn ,next () (set ,n (+ ,n 1))))))
+            `(begin (var ,n 0) (fn ,next () (set ,n (+ ,n 1))))))
         (counter next) (var g1 'mine) (next) (list (next) g1)";
     assert_eq!(load(text), "(2 mine)");
 }
 
 #[test]
 fn a_function_named_by_a_generated_symbol_is_called_by_it() {
-    assert_eq!(load("(macro m () (let ((f (gensym))) `(progn (fn ,f () 1) (list (,f) (call ',f))))) (m)"), "(1 1)");
+    assert_eq!(load("(macro m () (let ((f (gensym))) `(begin (fn ,f () 1) (list (,f) (call ',f))))) (m)"), "(1 1)");
     assert_eq!(load("(call (gensym))"), "1:1: undefined function: g1");
 }
 

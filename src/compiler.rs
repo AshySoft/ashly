@@ -211,7 +211,7 @@ impl<'a> Compiler<'a> {
             }
             Kind::If(parts) => self.branch(parts, tail, at),
             Kind::Case(key, clauses) => self.case(key, clauses, tail, at),
-            Kind::Progn(body) => self.body(body, tail),
+            Kind::Begin(body) => self.body(body, tail),
             Kind::Set(pairs) => self.set(pairs, at),
             Kind::Let(bindings, body) => self.bind(bindings, body, tail, at),
             Kind::For(binding, body) => self.walk(binding, body, at),

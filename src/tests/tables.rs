@@ -139,7 +139,7 @@ fn a_long_chain_of_tables_drops_prints_and_compares_without_exhausting_the_stack
 #[test]
 fn a_chain_of_tables_and_closures_drops_without_exhausting_the_stack() {
     let text = format!(
-        "(fn build (n t) (if (= n 0) t (build (- n 1) (with (table :a 1) :b (fn () t))))) (progn (build {LONG} 1) 1)"
+        "(fn build (n t) (if (= n 0) t (build (- n 1) (with (table :a 1) :b (fn () t))))) (begin (build {LONG} 1) 1)"
     );
     assert_eq!(load(&text), "1");
 }

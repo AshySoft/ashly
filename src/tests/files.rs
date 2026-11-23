@@ -75,10 +75,10 @@ fn a_short_name_never_leaves_its_file() {
 
 #[test]
 fn a_short_name_holds_from_the_next_form_read() {
-    assert_eq!(main("(list 'f/a (progn 'f/a))"), "(f/a f/a)");
-    let text = "(progn (load /user1/foo :as f) (f/same 1 1))";
+    assert_eq!(main("(list 'f/a (begin 'f/a))"), "(f/a f/a)");
+    let text = "(begin (load /user1/foo :as f) (f/same 1 1))";
     assert_eq!(main(text), "main.ash:1:32: no module is loaded as f: f/same");
-    assert_eq!(main("(progn (load /user1/foo :as f) (/user1/foo/same 1 1))"), "true");
+    assert_eq!(main("(begin (load /user1/foo :as f) (/user1/foo/same 1 1))"), "true");
 }
 
 #[test]
@@ -360,7 +360,7 @@ fn the_host_loads_only_text_of_a_modules_name() {
 
 #[test]
 fn load_stands_only_at_top_level() {
-    assert_eq!(main("(var loads 0) (progn (load /util) (/util/util))"), "util");
+    assert_eq!(main("(var loads 0) (begin (load /util) (/util/util))"), "util");
     assert_eq!(load("(fn f () (load /a))"), "1:10: misplaced load");
     assert_eq!(load("(let () (load /a))"), "1:9: misplaced load");
     assert_eq!(load("(list (load /a))"), "1:7: misplaced load");

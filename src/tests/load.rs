@@ -22,16 +22,16 @@ fn a_reader_error_stops_the_load_after_the_forms_before_it_ran() {
 }
 
 #[test]
-fn the_forms_of_a_top_level_progn_load_one_at_a_time() {
+fn the_forms_of_a_top_level_begin_load_one_at_a_time() {
     let mut interpreter = interpreter();
-    assert_eq!(shown(interpreter.load("(progn (var a 1) (if a))")), "1:18: malformed if");
+    assert_eq!(shown(interpreter.load("(begin (var a 1) (if a))")), "1:18: malformed if");
     assert_eq!(shown(interpreter.load("a")), "1");
 }
 
 #[test]
-fn a_progn_needs_a_form() {
-    assert_eq!(load("(progn)"), "1:1: malformed progn");
-    assert_eq!(load("(if true (progn) 1)"), "1:10: malformed progn");
+fn a_begin_needs_a_form() {
+    assert_eq!(load("(begin)"), "1:1: malformed begin");
+    assert_eq!(load("(if true (begin) 1)"), "1:10: malformed begin");
 }
 
 #[test]

@@ -16,7 +16,7 @@ pub(crate) const RESERVED: [&str; 15] = [
     "quote",
     "backquote",
     "if",
-    "progn",
+    "begin",
     "set",
     "let",
     "flet",
@@ -44,7 +44,7 @@ pub(crate) enum Kind {
     Lambda(Rc<Lambda>),
     If(Box<[Node]>),
     Case(Box<Node>, Box<[Clause]>),
-    Progn(Box<[Node]>),
+    Begin(Box<[Node]>),
     Set(Box<[(Variable, Box<Node>)]>),
     Let(Box<[Binding]>, Box<[Node]>),
     For(Box<Binding>, Box<[Node]>),
@@ -228,7 +228,7 @@ impl<'a> Analyzer<'a> {
             return Ok(value);
         }
         match &cell.car {
-            Value::Symbol(operator) if operator.name() == "progn" => self.forms(cell, at),
+            Value::Symbol(operator) if operator.name() == "begin" => self.forms(cell, at),
             Value::Symbol(operator) if operator.name() == "load" => self.load(cell, at),
             _ => self.run(form, at),
         }
@@ -258,7 +258,7 @@ impl<'a> Analyzer<'a> {
 
     fn forms(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
         let Some(forms) = elements(&cell.cdr).filter(|forms| !forms.is_empty()) else {
-            return malformed("progn", at);
+            return malformed("begin", at);
         };
         self.descend(at)?;
         let mut value = Value::Empty;
@@ -406,7 +406,7 @@ impl<'a> Analyzer<'a> {
             "backquote" => self.backquote(parts, at),
             "if" => self.branch(parts, at),
             "case" => self.case(parts, at),
-            "progn" => self.progn(parts, at),
+            "begin" => self.begin(parts, at),
             "set" => self.set(parts, at),
             "let" => self.bind(parts, at, place),
             "for" => self.walk(parts, at),
@@ -485,11 +485,11 @@ impl<'a> Analyzer<'a> {
         Ok((values, self.body(body, at, Place::Inner)?))
     }
 
-    fn progn(&mut self, body: &[&Value], at: Position) -> Analysis<Kind> {
+    fn begin(&mut self, body: &[&Value], at: Position) -> Analysis<Kind> {
         if body.is_empty() {
-            return malformed("progn", at);
+            return malformed("begin", at);
         }
-        Ok(Kind::Progn(self.body(body, at, Place::Inner)?))
+        Ok(Kind::Begin(self.body(body, at, Place::Inner)?))
     }
 
     fn set(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {

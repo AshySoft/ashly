@@ -18,16 +18,16 @@ fn functions_ending_in_calls_to_each_other_cost_no_depth() {
 }
 
 #[test]
-fn a_call_ending_a_let_progn_flet_or_block_costs_no_depth() {
+fn a_call_ending_a_let_begin_flet_or_block_costs_no_depth() {
     assert_eq!(looped("(fn turn (n) (let ((m (- n 1))) (if (= m 0) 'done (turn m))))"), "done");
-    assert_eq!(looped("(fn turn (n) (progn 1 (if (= n 0) 'done (turn (- n 1)))))"), "done");
+    assert_eq!(looped("(fn turn (n) (begin 1 (if (= n 0) 'done (turn (- n 1)))))"), "done");
     assert_eq!(looped("(fn turn (n) (flet ((less () (- n 1))) (if (= n 0) 'done (turn (less)))))"), "done");
     assert_eq!(looped("(fn turn (n) (block b (if (= n 0) (return-from b 'done) (turn (- n 1)))))"), "done");
 }
 
 #[test]
 fn a_call_returned_from_a_functions_block_costs_no_depth() {
-    assert_eq!(looped("(fn turn (n) (progn (if (= n 0) 1 (return-from turn (turn (- n 1)))) 'done))"), "done");
+    assert_eq!(looped("(fn turn (n) (begin (if (= n 0) 1 (return-from turn (turn (- n 1)))) 'done))"), "done");
     assert_eq!(looped("(fn turn (n) (if (= n 0) 'done (list 1 (return-from turn (turn (- n 1))))))"), "done");
 }
 
@@ -54,7 +54,7 @@ fn a_tail_call_with_rest_and_key_parameters_costs_no_depth() {
 fn a_call_is_not_a_tail_call_while_its_block_can_still_be_returned_to() {
     let text = "(fn f (g) (call g 1)) (fn early () (f (fn (x) (return-from early (+ x 1))))) (list (early))";
     assert_eq!(load(text), "(2)");
-    let local = "(fn f () (flet ((out () (return-from f 'out))) (progn (out) 'in))) (f)";
+    let local = "(fn f () (flet ((out () (return-from f 'out))) (begin (out) 'in))) (f)";
     assert_eq!(load(local), "out");
 }
 

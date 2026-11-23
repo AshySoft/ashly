@@ -36,7 +36,7 @@ fn fors_target_may_be_any_pattern() {
 
 #[test]
 fn fors_value_is_evaluated_once_before_its_target_is_bound() {
-    assert_eq!(load("(var n 0) (for (x (progn (set n (+ n 1)) '(1 2 3))) x) n"), "1");
+    assert_eq!(load("(var n 0) (for (x (begin (set n (+ n 1)) '(1 2 3))) x) n"), "1");
     assert_eq!(load("(let ((x '(1 2)) (sum 0)) (for (x x) (set sum (+ sum x))) (list x sum))"), "((1 2) 3)");
 }
 
@@ -64,7 +64,7 @@ fn fors_nest() {
 
 #[test]
 fn a_for_may_be_left_early() {
-    let find = "(fn find (f list) (progn (for (x list) (if (call f x) (return-from find x) ())) 'none))";
+    let find = "(fn find (f list) (begin (for (x list) (if (call f x) (return-from find x) ())) 'none))";
     assert_eq!(load(&format!("{find} (list (find 'even? '(1 3 4 5 6)) (find 'even? '(1 3)))")), "(4 none)");
     let block = "(list 1 (block b (for (x 5) (for (y 5) (if (= (+ x y) 3) (return-from b (list x y)) ())))) 2)";
     assert_eq!(load(block), "(1 (0 3) 2)");

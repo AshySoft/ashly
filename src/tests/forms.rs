@@ -26,8 +26,8 @@ fn if_needs_its_else_branch_and_no_more() {
 }
 
 #[test]
-fn progn_gives_back_its_last_forms_value() {
-    assert_eq!(load("(if true (progn 1 2) 3)"), "2");
+fn begin_gives_back_its_last_forms_value() {
+    assert_eq!(load("(if true (begin 1 2) 3)"), "2");
 }
 
 #[test]
@@ -146,6 +146,12 @@ fn a_key_default_stands_outside_its_functions_block() {
 }
 
 #[test]
+fn progn_is_a_name_like_any_other() {
+    assert_eq!(load("(fn progn (a b) (list a b)) (progn 1 2)"), "(1 2)");
+    assert_eq!(load("(progn 1 2)"), "1:1: undefined function: progn");
+}
+
+#[test]
 fn a_keyword_is_refused_wherever_a_name_stands() {
     for (text, culprit) in [("(fn :f () 1)", ":f"), ("(var :v 1)", ":v"), ("(block :b 1)", ":b")] {
         assert_eq!(load(text), format!("1:1: not a name: {culprit}"));
@@ -174,7 +180,7 @@ fn defining_one_name_twice_in_one_load_is_an_error() {
         ("(var f 1)\n(var f 2)", "2:1: defined twice: f"),
         ("(fn f () 1)\n(let ((a 1)) (fn f () a))", "2:14: defined twice: f"),
         ("(fn f () 1)\n(fn #/f () 2)", "2:1: defined twice: f"),
-        ("(progn (var v 1) (var #/v 2))", "1:18: defined twice: v"),
+        ("(begin (var v 1) (var #/v 2))", "1:18: defined twice: v"),
         ("(fn #/equal () 1)\n(fn #/equal () 2)", "2:1: defined twice: /user/equal"),
     ];
     for (text, error) in refused {
@@ -191,7 +197,7 @@ fn a_function_may_call_one_defined_after_it() {
 #[test]
 fn a_function_may_not_be_named_after_a_special_or_defining_form() {
     let reserved =
-        ["quote", "backquote", "if", "progn", "set", "let", "flet", "block", "return-from", "fn", "var", "macro"];
+        ["quote", "backquote", "if", "begin", "set", "let", "flet", "block", "return-from", "fn", "var", "macro"];
     for name in reserved {
         assert_eq!(
             load(&format!("(fn {name} () 1)")),
@@ -214,9 +220,9 @@ fn fn_in_a_let_closes_over_the_lets_bindings() {
 
 #[test]
 fn fn_stands_at_top_level_or_in_the_body_of_a_let_standing_where_fn_may() {
-    assert_eq!(load("(progn (let () (let () (fn f () 1))) (f))"), "1");
+    assert_eq!(load("(begin (let () (let () (fn f () 1))) (f))"), "1");
     assert_eq!(load("(let ((a (fn f () 1))) a)"), "1:10: misplaced fn");
-    assert_eq!(load("(let () (progn (fn f () 1)))"), "1:16: misplaced fn");
+    assert_eq!(load("(let () (begin (fn f () 1)))"), "1:16: misplaced fn");
     assert_eq!(load("(fn g () (let () (fn f () 1)))"), "1:18: misplaced fn");
 }
 
@@ -233,7 +239,7 @@ fn var_takes_a_name_and_a_value() {
 
 #[test]
 fn var_stands_only_at_top_level() {
-    assert_eq!(load("(progn (var a 1) a)"), "1");
+    assert_eq!(load("(begin (var a 1) a)"), "1");
     assert_eq!(load("(let () (var a 1))"), "1:9: misplaced var");
     assert_eq!(load("(if true (var a 1) 2)"), "1:10: misplaced var");
 }
@@ -259,7 +265,7 @@ fn if_takes_the_value_after_its_first_test_that_is_not_false() {
 
 #[test]
 fn if_evaluates_no_test_or_value_past_the_one_it_takes() {
-    let text = "(var n 0) (fn add (x) (set n (+ n x))) (if (progn (add 1) false) (add 10) true (add 100) (add 1000) (add 10000) (add 100000)) n";
+    let text = "(var n 0) (fn add (x) (set n (+ n x))) (if (begin (add 1) false) (add 10) true (add 100) (add 1000) (add 10000) (add 100000)) n";
     assert_eq!(load(text), "101");
 }
 
