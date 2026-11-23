@@ -151,3 +151,14 @@ fn a_pattern_a_macro_nests_past_the_readers_limit_is_refused() {
     let text = "(fn nest (n x) (if (= n 0) x (nest (- n 1) (list x)))) (macro m () (list 'let (list (list (nest 1001 'a) 1)) 1))\n(m)";
     assert_eq!(load(text), "2:1: lists nested more than 1000 deep");
 }
+
+#[test]
+fn an_underscore_may_be_named_any_number_of_times_and_is_the_last_of_them() {
+    assert_eq!(load("(let (((_ v) '(key value))) v)"), "value");
+    assert_eq!(load("(let (((_ _ v (_ . _)) '(1 2 3 (4 . 5)))) (list v _))"), "(3 5)");
+    assert_eq!(load("(call (fn (_ a _) (list a _)) 1 2 3)"), "(2 3)");
+    assert_eq!(load("(flet ((f (_ _ &rest _) _)) (f 1 2 3))"), "(3)");
+    assert_eq!(load("(macro m ((_ a) _) a) (m (1 2) 3)"), "2");
+    assert_eq!(load("(let ((_ 1) (_ (+ _ 1))) _)"), "2");
+    assert_eq!(load("(let ((((_ a) (b _)) '((1 2) (3 4)))) (call (fn () (list a b _))))"), "(2 3 4)");
+}

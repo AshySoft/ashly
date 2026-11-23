@@ -29,6 +29,8 @@ const RESERVED: [&str; 15] = [
     "macro",
 ];
 
+const IGNORED: &str = "_";
+
 pub(crate) struct Node {
     pub(crate) at: Position,
     pub(crate) kind: Kind,
@@ -880,7 +882,7 @@ fn parameter_name(value: &Value, at: Position, names: &mut HashSet<Symbol>) -> A
     if name.name().starts_with('&') {
         return fail(ErrorKind::NotAName(culprit(name.name())), at);
     }
-    if !names.insert(name.clone()) {
+    if !names.insert(name.clone()) && name.name() != IGNORED {
         return fail(ErrorKind::NamedTwice(culprit(name.name())), at);
     }
     Ok(name)
