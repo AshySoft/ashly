@@ -47,6 +47,11 @@ pub(crate) enum Op {
     Markers(bool),
     Arithmetic { operator: Operator, builtin: usize },
     Compare { comparison: Comparison, builtin: usize },
+    Car(usize),
+    Cdr(usize),
+    Cons,
+    Empty,
+    Not,
     Builtin { builtin: usize, count: usize },
     Global { global: usize, count: usize, tail: bool },
     Local { callee: usize, count: usize, tail: bool },
@@ -193,6 +198,11 @@ impl Code {
             Op::Markers(splice) => format!("markers{}", if splice { " splice" } else { "" }),
             Op::Arithmetic { builtin, .. } => format!("arithmetic {}", self.builtins[builtin].1.name()),
             Op::Compare { builtin, .. } => format!("compare {}", self.builtins[builtin].1.name()),
+            Op::Car(_) => "car".to_owned(),
+            Op::Cdr(_) => "cdr".to_owned(),
+            Op::Cons => "cons".to_owned(),
+            Op::Empty => "empty?".to_owned(),
+            Op::Not => "not".to_owned(),
             Op::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].1.name()),
             Op::Global { global, count, tail: is_tail } => {
                 format!("call {} {count}{}", names.operators[global].name(), tail(is_tail))

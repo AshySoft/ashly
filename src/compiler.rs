@@ -112,7 +112,7 @@ impl<'a> Compiler<'a> {
             | Op::EnterList
             | Op::Throw(_)
             | Op::Return => (0, 1),
-            Op::Arithmetic { .. } | Op::Compare { .. } => (1, 2),
+            Op::Arithmetic { .. } | Op::Compare { .. } | Op::Cons => (1, 2),
             Op::Unwind { values, .. } => (0, values),
             Op::Builtin { count, .. }
             | Op::Global { count, .. }
@@ -462,6 +462,11 @@ impl<'a> Compiler<'a> {
                 match (*builtin, count) {
                     (Builtin::Arithmetic(operator), 2) => Op::Arithmetic { operator, builtin: index },
                     (Builtin::Compare(comparison), 2) => Op::Compare { comparison, builtin: index },
+                    (Builtin::Car, 1) => Op::Car(index),
+                    (Builtin::Cdr, 1) => Op::Cdr(index),
+                    (Builtin::Cons, 2) => Op::Cons,
+                    (Builtin::Empty, 1) => Op::Empty,
+                    (Builtin::Not, 1) => Op::Not,
                     _ => Op::Builtin { builtin: index, count },
                 }
             }

@@ -9,7 +9,7 @@ use crate::builtins::{Builtin, Comparison, Operator as Operation, compute, truth
 use crate::code::{Access, Code, Env, Op, Site, Upvalue};
 use crate::error::{Error, ErrorKind, Position};
 use crate::printer::culprit;
-use crate::value::{Function, Symbol, Value};
+use crate::value::{Cons, Function, Symbol, Value};
 use crate::{Interpreter, Operator};
 
 const OPERAND: &str = "the compiler counted the operands";
@@ -158,6 +158,36 @@ impl Machine {
         true
     }
 
+    #[inline]
+    fn part(&mut self, part: impl FnOnce(&Cons) -> &Value) -> bool {
+        let Some(top) = self.stack.last_mut() else { return false };
+        let Value::Cons(cell) = top else { return false };
+        let value = part(cell).clone();
+        *top = value;
+        true
+    }
+
+    #[inline]
+    fn test(&mut self, test: impl FnOnce(&Value) -> bool) {
+        let top = self.stack.last_mut().expect(OPERAND);
+        let result = truth(test(top));
+        mem::replace(top, result).release();
+    }
+
+    #[inline]
+    fn reuse(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize) {
+        let (to, from) = (self.current.base, self.stack.len() - count);
+        for index in 0..count {
+            self.stack.swap(to + index, from + index);
+        }
+        self.cut(to + count);
+        if self.cells.len() > self.current.cells {
+            self.cells.truncate(self.current.cells);
+        }
+        self.current.tail_called = Some(self.current.at());
+        (self.current.code, self.current.env, self.current.pc) = (code, env, 0);
+    }
+
     fn upvalue(&self, access: Access) -> Upvalue {
         match access {
             Access::Cell(cell) => self.cell(cell).clone(),
@@ -294,6 +324,22 @@ impl Interpreter {
                             self.builtin(builtin, 2)?;
                         }
                     }
+                    Op::Car(builtin) => {
+                        if !m.part(|cell| &cell.car) {
+                            self.builtin(builtin, 1)?;
+                        }
+                    }
+                    Op::Cdr(builtin) => {
+                        if !m.part(|cell| &cell.cdr) {
+                            self.builtin(builtin, 1)?;
+                        }
+                    }
+                    Op::Cons => {
+                        let (cdr, car) = (m.pop(), m.pop());
+                        m.stack.push(Value::cons(car, cdr, None));
+                    }
+                    Op::Empty => m.test(|value| matches!(value, Value::Empty)),
+                    Op::Not => m.test(|value| matches!(value, Value::False)),
                     Op::Builtin { builtin, count } => self.builtin(builtin, count)?,
                     Op::Global { global, count, tail } => {
                         let Some(Operator::Function(function)) = &self.operators.values[global] else {
@@ -508,11 +554,15 @@ impl Interpreter {
     fn enter(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
         let m = &mut self.machine;
         let plain = code.direct && code.cells == 0 && code.required == count;
-        if tail || !plain || m.waiting.len() >= self.depth_limit {
+        if !plain || m.waiting.len() >= self.depth_limit {
             return self.enter_fully(code, env, count, tail);
         }
-        let (base, cells) = (m.stack.len() - count, m.cells.len());
-        m.waiting.push(m.current.suspend(code, env, base, cells));
+        if tail {
+            m.reuse(code, env, count);
+        } else {
+            let (base, cells) = (m.stack.len() - count, m.cells.len());
+            m.waiting.push(m.current.suspend(code, env, base, cells));
+        }
         Ok(())
     }
 
@@ -522,25 +572,20 @@ impl Interpreter {
         }
         let (cells, direct) = (code.cells, code.direct);
         let m = &mut self.machine;
-        let mut base = m.stack.len() - count;
         if tail {
-            let frame = &mut m.current;
-            m.stack.drain(frame.base..base);
-            m.cells.truncate(frame.cells);
-            base = frame.base;
-            frame.tail_called = Some(frame.at());
-            (frame.code, frame.env, frame.pc) = (code, env, 0);
+            m.reuse(code, env, count);
         } else {
             if m.waiting.len() >= self.depth_limit {
                 return Err(self.fail(ErrorKind::RecursionTooDeep(self.depth_limit)));
             }
+            let base = m.stack.len() - count;
             m.waiting.push(m.current.suspend(code, env, base, m.cells.len()));
         }
         if cells > 0 {
             m.cells.resize(m.cells.len() + cells, None);
         }
         if !direct {
-            m.arguments.push(m.stack.split_off(base));
+            m.arguments.push(m.stack.split_off(m.current.base));
         }
         Ok(())
     }

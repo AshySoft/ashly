@@ -21,6 +21,7 @@ pub(crate) enum Builtin {
     Gensym,
     Arithmetic(Operator),
     Compare(Comparison),
+    Empty,
     Is(fn(&Value) -> bool),
 }
 
@@ -74,7 +75,7 @@ impl Builtin {
             "number?" => Self::Is(|value| matches!(value, Value::Integer(_) | Value::Float(_))),
             "string?" => Self::Is(|value| matches!(value, Value::String(_))),
             "function?" => Self::Is(|value| matches!(value, Value::Function(_))),
-            "empty?" => Self::Is(|value| matches!(value, Value::Empty)),
+            "empty?" => Self::Empty,
             _ => return None,
         })
     }
@@ -160,6 +161,7 @@ pub(crate) fn compute(
         (Builtin::Arithmetic(operator @ (Operator::Add | Operator::Multiply)), _)
         | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments),
         (Builtin::Compare(comparison), [_, ..]) => compare(comparison, arguments),
+        (Builtin::Empty, [value]) => Ok(truth(matches!(value, Value::Empty))),
         (Builtin::Is(test), [value]) => Ok(truth(test(value))),
         _ => Err(ErrorKind::ArgumentCount(culprit(name.name()))),
     }
