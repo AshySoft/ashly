@@ -240,7 +240,7 @@ fn number(token: &str) -> Option<Result<Value, ErrorKind>> {
             Some(token.parse().map(Value::Integer).map_err(|_| ErrorKind::IntegerOutOfRange(culprit(token))))
         }
         Some((whole, fraction)) if digits(whole) && digits(fraction) => Some(match token.parse::<f64>() {
-            Ok(float) if float.is_finite() => Ok(Value::Float(Float::new(if float == 0.0 { 0.0 } else { float }))),
+            Ok(float) if float.is_finite() => Ok(Value::Float(Float::new(float))),
             _ => Err(ErrorKind::FloatOutOfRange(culprit(token))),
         }),
         _ => None,

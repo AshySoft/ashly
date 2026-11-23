@@ -83,3 +83,41 @@ fn comparisons_of_two_integers_hold_by_their_order() {
     let text = "(list (= 1 1) (= 1 2) (< 1 2) (< 1 1) (> 2 1) (> 1 1) (<= 1 1) (<= 2 1) (>= 1 1) (>= 1 2))";
     assert_eq!(load(text), "(true false true false true false true false true false)");
 }
+
+#[test]
+fn abs_gives_the_size_of_a_number_of_either_kind() {
+    each(&[("(abs -3)", "3"), ("(abs 3)", "3"), ("(abs -2.5)", "2.5"), ("(abs 0)", "0"), ("(abs 0.0)", "0.0")]);
+}
+
+#[test]
+fn abs_of_the_smallest_integer_is_an_error() {
+    each(&[
+        ("(abs -9223372036854775808)", "1:1: integer out of range: abs"),
+        ("(abs -9223372036854775807)", "9223372036854775807"),
+    ]);
+}
+
+#[test]
+fn floor_rounds_toward_negative_infinity_and_ceiling_toward_positive() {
+    each(&[("(floor 2.7)", "2.0"), ("(floor -2.5)", "-3.0"), ("(ceiling 2.1)", "3.0"), ("(ceiling -2.5)", "-2.0")]);
+}
+
+#[test]
+fn floor_and_ceiling_leave_a_whole_number_as_it_is() {
+    each(&[("(floor 3)", "3"), ("(ceiling -3)", "-3"), ("(floor -4.0)", "-4.0"), ("(ceiling 4.0)", "4.0")]);
+}
+
+#[test]
+fn rounding_up_to_zero_gives_no_negative_zero() {
+    each(&[("(ceiling -0.5)", "0.0"), ("(equal (ceiling -0.5) 0.0)", "true")]);
+}
+
+#[test]
+fn abs_ceiling_and_floor_take_one_number() {
+    each(&[
+        ("(abs 'a)", "1:1: not a number: a"),
+        ("(floor \"1\")", "1:1: not a number: \"1\""),
+        ("(ceiling)", "1:1: wrong number of arguments: ceiling"),
+        ("(floor 7 2)", "1:1: wrong number of arguments: floor"),
+    ]);
+}

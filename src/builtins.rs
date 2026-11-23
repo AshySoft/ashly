@@ -21,6 +21,9 @@ pub(crate) enum Builtin {
     Equal,
     Not,
     Gensym,
+    Abs,
+    Ceiling,
+    Floor,
     Arithmetic(Operator),
     Compare(Comparison),
     Empty,
@@ -64,6 +67,9 @@ impl Builtin {
             "equal" => Self::Equal,
             "not" => Self::Not,
             "gensym" => Self::Gensym,
+            "abs" => Self::Abs,
+            "ceiling" => Self::Ceiling,
+            "floor" => Self::Floor,
             "+" => Self::Arithmetic(Operator::Add),
             "-" => Self::Arithmetic(Operator::Subtract),
             "*" => Self::Arithmetic(Operator::Multiply),
@@ -162,6 +168,9 @@ pub(crate) fn compute(
         (Builtin::Equal, [left, right]) => Ok(truth(equal(left, right))),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
+        (Builtin::Abs, [value]) => of_kind(value, name, i64::checked_abs, f64::abs),
+        (Builtin::Ceiling, [value]) => of_kind(value, name, Some, f64::ceil),
+        (Builtin::Floor, [value]) => of_kind(value, name, Some, f64::floor),
         (Builtin::Arithmetic(operator @ (Operator::Add | Operator::Multiply)), _)
         | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments),
         (Builtin::Compare(comparison), [_, ..]) => compare(comparison, arguments),
@@ -246,6 +255,22 @@ fn check_numbers(arguments: &[Value]) -> Result<(), ErrorKind> {
     }
 }
 
+fn of_kind(
+    value: &Value,
+    name: &Symbol,
+    integers: fn(i64) -> Option<i64>,
+    floats: fn(f64) -> f64,
+) -> Result<Value, ErrorKind> {
+    match *value {
+        Value::Integer(integer) => {
+            let result = integers(integer).ok_or_else(|| ErrorKind::IntegerOutOfRange(culprit(name.name())))?;
+            Ok(Value::Integer(result))
+        }
+        Value::Float(float) => Ok(Value::Float(Float::new(floats(float.get())))),
+        _ => Err(ErrorKind::NotANumber(culprit(value))),
+    }
+}
+
 fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, ErrorKind> {
     check_numbers(arguments)?;
     let identity = (arguments.len() < 2).then_some(Value::Integer(operator.identity()));
@@ -264,7 +289,7 @@ fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<
     let mut floats = operands.filter_map(number).map(Number::float);
     let first = floats.next().expect(OPERAND);
     let fold = floats.try_fold(first, |left, right| match operator.floats(left, right) {
-        result if result.is_finite() => Ok(if result == 0.0 { 0.0 } else { result }),
+        result if result.is_finite() => Ok(result),
         _ => Err(failed(right == 0.0, ErrorKind::FloatOutOfRange)),
     });
     fold.map(|float| Value::Float(Float::new(float)))

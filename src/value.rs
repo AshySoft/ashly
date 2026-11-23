@@ -77,7 +77,7 @@ impl Value {
 
 impl Float {
     pub fn new(float: f64) -> Self {
-        Self(float.to_bits())
+        Self(if float == 0.0 { 0 } else { float.to_bits() })
     }
 
     pub fn get(self) -> f64 {
