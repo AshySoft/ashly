@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use crate::error::{Error, ErrorKind, Position};
 use crate::printer::culprit;
 use crate::value::{Symbol, Symbols, Value};
@@ -174,7 +176,7 @@ impl<'a> Reader<'a> {
         loop {
             let escape = self.position;
             match self.bump() {
-                Some('"') => return Ok(Value::String(string.into())),
+                Some('"') => return Ok(Value::String(Rc::new(string))),
                 Some('\\') => match self.bump() {
                     Some(escaped @ ('"' | '\\')) => string.push(escaped),
                     Some(escaped) => return Err(ErrorKind::UnknownEscape(escaped).at(escape)),

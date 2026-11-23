@@ -97,7 +97,7 @@ fn a_dot_anywhere_but_before_a_lists_last_element_is_refused() {
 #[test]
 fn a_string_reads_its_quote_and_backslash_escapes() {
     let forms = interpreter().read(r#""say \"hi\" \\ now""#).unwrap();
-    assert!(matches!(forms.as_slice(), [Value::String(string)] if &**string == r#"say "hi" \ now"#));
+    assert!(matches!(forms.as_slice(), [Value::String(string)] if string.as_str() == r#"say "hi" \ now"#));
 }
 
 #[test]

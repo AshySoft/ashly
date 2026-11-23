@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::{mem, ptr};
@@ -16,14 +16,16 @@ pub enum Value {
     Cons(Rc<Cons>),
     Integer(i64),
     Float(f64),
-    String(Rc<str>),
+    String(Rc<String>),
     Function(Rc<Function>),
     Comma(Rc<Cons>),
     CommaAt(Rc<Cons>),
 }
 
 #[derive(Clone)]
-pub struct Symbol(Rc<str>);
+pub struct Symbol(Rc<String>);
+
+const _: () = assert!(size_of::<Value>() == 16);
 
 pub struct Cons {
     pub(crate) car: Value,
@@ -38,7 +40,7 @@ pub struct Function {
 
 #[derive(Default)]
 pub(crate) struct Symbols {
-    interned: HashSet<Rc<str>>,
+    interned: HashMap<String, Symbol>,
     made: u64,
 }
 
@@ -149,15 +151,15 @@ fn unshare(value: &mut Value, owned: &mut Vec<Owned>) {
 impl Symbols {
     pub(crate) fn intern(&mut self, name: &str) -> Symbol {
         if let Some(interned) = self.interned.get(name) {
-            return Symbol(Rc::clone(interned));
+            return interned.clone();
         }
-        let interned: Rc<str> = name.into();
-        self.interned.insert(Rc::clone(&interned));
-        Symbol(interned)
+        let interned = Symbol(Rc::new(name.to_owned()));
+        self.interned.insert(name.to_owned(), interned.clone());
+        interned
     }
 
     pub(crate) fn gensym(&mut self) -> Symbol {
         self.made += 1;
-        Symbol(format!("g{}", self.made).into())
+        Symbol(Rc::new(format!("g{}", self.made)))
     }
 }
