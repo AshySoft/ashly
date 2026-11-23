@@ -82,7 +82,7 @@ pub(crate) fn resolve(name: &str, from: &str) -> Result<String, ErrorKind> {
     Ok(module)
 }
 
-pub(crate) fn check_module(module: &str) -> Result<(), ErrorKind> {
+pub fn check_module(module: &str) -> Result<(), ErrorKind> {
     if !module.split('/').all(is_part) {
         return Err(ErrorKind::NotAModule(culprit(module)));
     }

@@ -17,6 +17,7 @@ mod vm;
 mod walk;
 
 pub use error::{Error, ErrorKind, Position};
+pub use modules::check_module;
 pub use printer::Culprit;
 pub use table::Table;
 pub use value::{Cons, Float, Function, Symbol, Value};
