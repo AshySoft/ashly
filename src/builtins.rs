@@ -24,6 +24,8 @@ pub(crate) enum Builtin {
     Abs,
     Ceiling,
     Floor,
+    Int,
+    Float,
     Arithmetic(Operator),
     Compare(Comparison),
     Empty,
@@ -70,6 +72,8 @@ impl Builtin {
             "abs" => Self::Abs,
             "ceiling" => Self::Ceiling,
             "floor" => Self::Floor,
+            "int" => Self::Int,
+            "float" => Self::Float,
             "+" => Self::Arithmetic(Operator::Add),
             "-" => Self::Arithmetic(Operator::Subtract),
             "*" => Self::Arithmetic(Operator::Multiply),
@@ -171,6 +175,8 @@ pub(crate) fn compute(
         (Builtin::Abs, [value]) => of_kind(value, name, i64::checked_abs, f64::abs),
         (Builtin::Ceiling, [value]) => of_kind(value, name, Some, f64::ceil),
         (Builtin::Floor, [value]) => of_kind(value, name, Some, f64::floor),
+        (Builtin::Int, [value]) => int(value, name),
+        (Builtin::Float, [value]) => float(value),
         (Builtin::Arithmetic(operator @ (Operator::Add | Operator::Multiply)), _)
         | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments),
         (Builtin::Compare(comparison), [_, ..]) => compare(comparison, arguments),
@@ -268,6 +274,22 @@ fn of_kind(
         }
         Value::Float(float) => Ok(Value::Float(Float::new(floats(float.get())))),
         _ => Err(ErrorKind::NotANumber(culprit(value))),
+    }
+}
+
+fn int(value: &Value, name: &Symbol) -> Result<Value, ErrorKind> {
+    let integer = match number(value) {
+        Some(Number::Integer(integer)) => Some(integer),
+        Some(Number::Float(float)) => i64::try_from(float as i128).ok(),
+        None => return Err(ErrorKind::NotANumber(culprit(value))),
+    };
+    integer.map(Value::Integer).ok_or_else(|| ErrorKind::IntegerOutOfRange(culprit(name.name())))
+}
+
+fn float(value: &Value) -> Result<Value, ErrorKind> {
+    match number(value) {
+        Some(number) => Ok(Value::Float(Float::new(number.float()))),
+        None => Err(ErrorKind::NotANumber(culprit(value))),
     }
 }
 

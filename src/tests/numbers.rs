@@ -121,3 +121,38 @@ fn abs_ceiling_and_floor_take_one_number() {
         ("(floor 7 2)", "1:1: wrong number of arguments: floor"),
     ]);
 }
+
+#[test]
+fn int_truncates_a_float_toward_zero_to_an_integer() {
+    each(&[("(int 2.7)", "2"), ("(int -2.7)", "-2"), ("(int -0.5)", "0"), ("(int 3.0)", "3")]);
+}
+
+#[test]
+fn float_gives_an_integer_as_the_nearest_float() {
+    each(&[("(float 3)", "3.0"), ("(float -3)", "-3.0"), ("(float 0)", "0.0")]);
+    assert_eq!(load("(float 9007199254740993)"), "9007199254740992.0");
+}
+
+#[test]
+fn int_and_float_return_a_number_already_of_their_kind_as_it_is() {
+    each(&[("(int 9223372036854775807)", "9223372036854775807"), ("(float 1.5)", "1.5")]);
+}
+
+#[test]
+fn int_of_a_float_past_64_bits_is_an_error() {
+    each(&[
+        ("(int 9223372036854775808.0)", "1:1: integer out of range: int"),
+        ("(int -9223372036854775808.0)", "-9223372036854775808"),
+        ("(int -9223372036854777856.0)", "1:1: integer out of range: int"),
+    ]);
+}
+
+#[test]
+fn int_and_float_take_one_number() {
+    each(&[
+        ("(int 'a)", "1:1: not a number: a"),
+        ("(float \"1\")", "1:1: not a number: \"1\""),
+        ("(int)", "1:1: wrong number of arguments: int"),
+        ("(float 1 2)", "1:1: wrong number of arguments: float"),
+    ]);
+}
