@@ -133,3 +133,28 @@ fn an_endless_while_heeds_the_stop_flag() {
     });
     assert!(shown(stopped).ends_with(": stopped"));
 }
+
+#[test]
+fn until_runs_its_forms_until_its_test_gives_anything_but_false() {
+    assert_eq!(load("(var n 0) (list (until (= n 3) (set n (+ n 1))) n)"), "(() 3)");
+    assert_eq!(load("(var n 0) (until n (set n 9)) n"), "0");
+    assert_eq!(load("(var n 0) (until () (set n 9)) n"), "0");
+    assert_eq!(load("(var s ()) (var n 0) (until (= n 3) (set s (cons n s)) (set n (+ n 1))) s"), "(2 1 0)");
+    assert_eq!(load("(list (block b (until false (return b 1))))"), "(1)");
+}
+
+#[test]
+fn an_until_whose_test_is_constantly_false_loops_until_it_is_left() {
+    assert_eq!(load("(let ((n 0)) (block b (until false (set n (+ n 1)) (if (= n 3) (return b n) ()))))"), "3");
+}
+
+#[test]
+fn until_is_a_prelude_macro_taking_a_test_and_a_form_or_more() {
+    assert_eq!(load("(expand '(until a b c))"), "(while (not a) b c)");
+    for text in ["(until)", "(until true)"] {
+        assert_eq!(load(text), "1:1: wrong number of arguments: until");
+    }
+    assert_eq!(load("(list\n  (until (car 1)\n    2))"), "2:10: not a list: 1");
+    assert_eq!(load("(list\n  (until x 1))"), "2:3: undefined variable: x");
+    assert_eq!(load("(fn until (x) x)"), "1:1: reserved name: until, write #/until to define your own");
+}

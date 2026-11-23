@@ -8,6 +8,9 @@
     `(let ((,value ,a))
        (if ,value ,value ,(if (empty? more) b `(or ,b ,@more))))))
 
+(macro until (test form &rest forms)
+  `(while (not ,test) ,form ,@forms))
+
 (fn expand-all (form)
   (flet ((flip (list onto)
            (if (empty? list)
