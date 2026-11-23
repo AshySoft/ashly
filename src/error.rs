@@ -7,7 +7,8 @@ use crate::reader::DEPTH_LIMIT;
 
 const SHOWN_CROSSINGS: usize = 10;
 
-pub(crate) const PRELUDE: u32 = u32::MAX;
+pub(crate) const ANONYMOUS: u32 = 0;
+pub(crate) const PRELUDE: u32 = 1;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Position {
@@ -21,7 +22,7 @@ pub struct Error {
     pub kind: ErrorKind,
     pub position: Position,
     pub trace: Vec<Position>,
-    names: Vec<Arc<str>>,
+    paths: Vec<Arc<str>>,
 }
 
 #[derive(Debug)]
@@ -43,11 +44,15 @@ pub enum ErrorKind {
     NoForms,
     CannotLoad(String, io::Error),
     CircularLoad(String),
+    NotAModule(Culprit),
+    AboveRoot(Culprit),
+    ShortNameTaken(Culprit, String),
     Malformed(&'static str),
     NotAName(Culprit),
     LocalFullName(&'static str, Culprit),
     Foreign(Culprit),
     Reserved(Culprit),
+    PlainReserved(Culprit),
     NamedTwice(Culprit),
     Misplaced(&'static str),
     NoBlock(Culprit),
@@ -83,7 +88,7 @@ pub enum ErrorKind {
 
 impl ErrorKind {
     pub(crate) fn at(self, position: Position) -> Error {
-        Error { kind: self, position, trace: Vec::new(), names: Vec::new() }
+        Error { kind: self, position, trace: Vec::new(), paths: Vec::new() }
     }
 }
 
@@ -96,9 +101,8 @@ impl Position {
         self.source == PRELUDE
     }
 
-    pub(crate) fn source_in(self, sources: &[Arc<str>]) -> Option<&str> {
-        let index = usize::try_from(self.source).ok()?.checked_sub(1)?;
-        sources.get(index).map(AsRef::as_ref)
+    pub(crate) fn path_in(self, paths: &[Arc<str>]) -> Option<&str> {
+        paths.get(self.source as usize).map(AsRef::as_ref).filter(|path| !path.is_empty())
     }
 }
 
@@ -110,19 +114,19 @@ impl Error {
         self
     }
 
-    pub(crate) fn named(mut self, names: &[Arc<str>]) -> Self {
-        names.clone_into(&mut self.names);
+    pub(crate) fn placed(mut self, paths: &[Arc<str>]) -> Self {
+        paths.clone_into(&mut self.paths);
         self
     }
 
-    pub fn source(&self, at: Position) -> Option<&str> {
-        at.source_in(&self.names)
+    pub fn path(&self, at: Position) -> Option<&str> {
+        at.path_in(&self.paths)
     }
 }
 
-pub(crate) fn located(at: Position, sources: &[Arc<str>]) -> String {
-    match at.source_in(sources) {
-        Some(source) => format!("{source}:{at}"),
+pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {
+    match at.path_in(paths) {
+        Some(path) => format!("{path}:{at}"),
         None => at.to_string(),
     }
 }
@@ -153,11 +157,19 @@ impl Display for ErrorKind {
             Self::NoForms => f.write_str("no forms"),
             Self::CannotLoad(path, error) => write!(f, "cannot load {path}: {error}"),
             Self::CircularLoad(path) => write!(f, "circular load: {path}"),
+            Self::NotAModule(name) => {
+                write!(f, "module names begin with a letter and hold only a-z, 0-9, - and _: {name}")
+            }
+            Self::AboveRoot(name) => write!(f, "above the root: {name}"),
+            Self::ShortNameTaken(short, module) => {
+                write!(f, "{short} already stands for {module}, use :as for another name")
+            }
             Self::Malformed(form) => write!(f, "malformed {form}"),
             Self::NotAName(value) => write!(f, "not a name: {value}"),
             Self::LocalFullName(local, name) => write!(f, "{local} can't take a full name: {name}"),
             Self::Foreign(name) => write!(f, "another module's name: {name}"),
             Self::Reserved(name) => write!(f, "reserved name: {name}"),
+            Self::PlainReserved(name) => write!(f, "reserved name: {name}, write #/{name} to define your own"),
             Self::NamedTwice(name) => write!(f, "named twice: {name}"),
             Self::Misplaced(form) => write!(f, "misplaced {form}"),
             Self::NoCase(value) => write!(f, "no case for: {value}"),
@@ -195,9 +207,9 @@ impl Display for ErrorKind {
 
 impl Display for Error {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", located(self.position, &self.names), self.kind)?;
+        write!(f, "{}: {}", located(self.position, &self.paths), self.kind)?;
         for &at in self.trace.iter().take(SHOWN_CROSSINGS) {
-            write!(f, "\n  called from {}", located(at, &self.names))?;
+            write!(f, "\n  called from {}", located(at, &self.paths))?;
         }
         match self.trace.len().checked_sub(SHOWN_CROSSINGS) {
             Some(more @ 1..) => write!(f, "\n  ... and {more} more"),

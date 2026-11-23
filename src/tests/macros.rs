@@ -38,7 +38,7 @@ fn a_local_function_hides_a_global_macro() {
 
 #[test]
 fn a_macro_may_not_be_named_after_a_builtin_function() {
-    assert_eq!(load("(macro car () 1)"), "1:1: reserved name: car");
+    assert_eq!(load("(macro car () 1)"), "1:1: reserved name: car, write #/car to define your own");
 }
 
 #[test]

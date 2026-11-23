@@ -53,8 +53,8 @@ fn an_error_in_a_form_of_and_or_or_names_that_form() {
 
 #[test]
 fn a_prelude_macro_cannot_be_defined_again() {
-    assert_eq!(load("(macro and (a) a)"), "1:1: reserved name: and");
-    assert_eq!(load("(fn or (a) a)"), "1:1: reserved name: or");
+    assert_eq!(load("(macro and (a) a)"), "1:1: reserved name: and, write #/and to define your own");
+    assert_eq!(load("(fn or (a) a)"), "1:1: reserved name: or, write #/or to define your own");
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn a_long_form_expands_without_costing_depth() {
 
 #[test]
 fn a_prelude_function_cannot_be_defined_again() {
-    assert_eq!(load("(fn expand-all (a) a)"), "1:1: reserved name: expand-all");
+    assert_eq!(load("(fn expand-all (a) a)"), "1:1: reserved name: expand-all, write #/expand-all to define your own");
 }
 
 #[test]
@@ -209,14 +209,14 @@ fn an_error_in_a_macro_the_prelude_expands_lists_no_crossing_into_the_prelude() 
 #[test]
 fn crossings_past_the_prelude_are_listed() {
     let mut interpreter = interpreter();
-    interpreter.load_named("lib.ash", "(macro m (x) (car x))").unwrap();
-    let loaded = interpreter.load_named("main.ash", "1\n(expand-all '(m 1))");
+    interpreter.load_module("lib", "(macro m (x) (car x))").unwrap();
+    let loaded = interpreter.load_module("main", "1\n(expand-all '(lib/m 1))");
     assert_eq!(shown(loaded), "lib.ash:1:14: not a list: 1\n  called from main.ash:2:1");
 }
 
 #[test]
 fn a_hosts_source_named_as_the_prelude_keeps_its_positions() {
-    assert_eq!(shown(interpreter().load_named("prelude.ash", "(car 1)")), "prelude.ash:1:1: not a list: 1");
+    assert_eq!(shown(interpreter().load_module("prelude", "(car 1)")), "prelude.ash:1:1: not a list: 1");
 }
 
 #[test]

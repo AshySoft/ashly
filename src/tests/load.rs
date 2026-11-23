@@ -83,25 +83,25 @@ fn a_long_chain_of_closures_lists_and_bindings_drops_without_exhausting_the_stac
 
 fn loaded(sources: &[(&str, &str)]) -> String {
     let mut interpreter = interpreter();
-    shown(sources.iter().try_fold(Value::Empty, |_, (name, text)| interpreter.load_named(name, text)))
+    shown(sources.iter().try_fold(Value::Empty, |_, (name, text)| interpreter.load_module(name, text)))
 }
 
 #[test]
 fn an_error_in_a_named_source_names_it() {
-    assert_eq!(loaded(&[("a.ash", "(car ())")]), "a.ash:1:1: car of ()");
+    assert_eq!(loaded(&[("a", "(car ())")]), "a.ash:1:1: car of ()");
 }
 
 #[test]
 fn an_error_lists_each_crossing_into_another_source_and_none_within_one() {
     let library = "(fn helper (x) (car x))\n(fn count-to (n) (if (= n 0) (helper ()) (count-to (- n 1))))";
     let expected = "lib.ash:1:16: car of ()\n  called from main.ash:2:1";
-    assert_eq!(loaded(&[("lib.ash", library), ("main.ash", "\n(count-to 3)")]), expected);
+    assert_eq!(loaded(&[("lib", library), ("main", "\n(lib/count-to 3)")]), expected);
 }
 
 #[test]
 fn past_ten_crossings_an_error_counts_the_rest() {
-    let a = "(fn down-a (n) (if (= n 0) (car ()) (list (down-b (- n 1)))))";
-    let printed = loaded(&[("a.ash", a), ("b.ash", "(fn down-b (n) (list (down-a n)))"), ("c.ash", "(down-a 14)")]);
+    let a = "(fn down-a (n) (if (= n 0) (car ()) (list (b/down-b (- n 1)))))";
+    let printed = loaded(&[("a", a), ("b", "(fn down-b (n) (list (a/down-a n)))"), ("c", "(a/down-a 14)")]);
     assert_eq!(printed.lines().count(), 12);
     assert_eq!(printed.lines().last(), Some("  ... and 19 more"));
 }
@@ -109,7 +109,7 @@ fn past_ten_crossings_an_error_counts_the_rest() {
 #[test]
 fn a_tail_call_into_another_source_lists_the_call_its_caller_began_with_too() {
     let library = "(fn first (x) (car x))";
-    let sources = [("lib.ash", library), ("use.ash", "(fn use (x)\n  (first x))"), ("main.ash", "(list (use ()))")];
+    let sources = [("lib", library), ("use", "(fn use (x)\n  (lib/first x))"), ("main", "(list (use/use ()))")];
     let expected = "lib.ash:1:15: car of ()\n  called from use.ash:2:3\n  called from main.ash:1:7";
     assert_eq!(loaded(&sources), expected);
 }

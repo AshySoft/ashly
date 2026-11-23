@@ -1,18 +1,21 @@
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use crate::Interpreter;
 use crate::analyzer::RESERVED;
 use crate::builtins::Builtin;
-use crate::error::PRELUDE;
+use crate::error::ErrorKind;
+use crate::printer::culprit;
 use crate::reader::number;
 use crate::value::Symbol;
 
 pub(crate) const CORE: &str = "core";
 pub(crate) const USER: &str = "user";
+pub(crate) const OWN: &str = "#";
+
+pub(crate) type Shorts = HashMap<String, Rc<str>>;
 
 impl Interpreter {
-    pub(crate) fn module(source: u32) -> &'static str {
-        if source == PRELUDE { CORE } else { USER }
-    }
-
     pub(crate) fn variable_name(&mut self, name: &Symbol, module: &str) -> Symbol {
         if split(name.name()).is_some() { name.clone() } else { self.qualify(name, module) }
     }
@@ -52,7 +55,44 @@ pub(crate) fn is_name(name: &str) -> bool {
     !matches!(name, "" | "." | "true" | "false") && !name.starts_with([':', '#']) && number(name).is_none()
 }
 
-fn is_part(part: &str) -> bool {
+pub(crate) fn own(name: &str) -> Option<&str> {
+    let plain = name.strip_prefix(OWN)?.strip_prefix('/')?;
+    (is_name(plain) && split(plain).is_none()).then_some(plain)
+}
+
+pub(crate) fn last(module: &str) -> &str {
+    module.rsplit_once('/').map_or(module, |(_, last)| last)
+}
+
+pub(crate) fn resolve(name: &str, from: &str) -> Result<String, ErrorKind> {
+    let mut parts: Vec<&str> = Vec::new();
+    let mut steps = name.split('/').peekable();
+    if matches!(steps.peek(), Some(&("." | ".."))) {
+        parts.extend(from.split('/'));
+        parts.pop();
+    }
+    while let Some(step) = steps.next_if(|&step| matches!(step, "." | "..")) {
+        if step == ".." && parts.pop().is_none() {
+            return Err(ErrorKind::AboveRoot(culprit(name)));
+        }
+    }
+    parts.extend(steps);
+    let module = parts.join("/");
+    check_module(&module)?;
+    Ok(module)
+}
+
+pub(crate) fn check_module(module: &str) -> Result<(), ErrorKind> {
+    if !module.split('/').all(is_part) {
+        return Err(ErrorKind::NotAModule(culprit(module)));
+    }
+    if matches!(module, USER | CORE | "true" | "false") {
+        return Err(ErrorKind::Reserved(culprit(module)));
+    }
+    Ok(())
+}
+
+pub(crate) fn is_part(part: &str) -> bool {
     part.starts_with(|first: char| first.is_ascii_lowercase())
         && part.chars().all(|next| matches!(next, 'a'..='z' | '0'..='9' | '-' | '_'))
 }

@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use crate::error::{Error, ErrorKind, Position};
+use crate::modules::{self, OWN, Shorts};
 use crate::printer::culprit;
 use crate::table::Table;
 use crate::value::{Float, Symbol, Symbols, Value};
@@ -35,7 +36,7 @@ impl<'a> Reader<'a> {
         Self { text, offset: 0, position: Position::start(source), open: Vec::new() }
     }
 
-    pub(crate) fn form(&mut self, symbols: &mut Symbols) -> Result<Option<(Position, Value)>, Error> {
+    pub(crate) fn form(&mut self, symbols: &mut Symbols, shorts: &Shorts) -> Result<Option<(Position, Value)>, Error> {
         let mut start = None;
         loop {
             self.skip_blank();
@@ -57,7 +58,7 @@ impl<'a> Reader<'a> {
                     continue;
                 }
                 Some('"') => self.string()?,
-                Some(_) => self.token(symbols)?,
+                Some(_) => self.token(symbols, shorts)?,
             };
             if let Some(form) = self.deliver(value, here)? {
                 return Ok(Some((at, form)));
@@ -207,7 +208,7 @@ impl<'a> Reader<'a> {
         Err(ErrorKind::UnclosedString.at(at))
     }
 
-    fn token(&mut self, symbols: &mut Symbols) -> Result<Value, Error> {
+    fn token(&mut self, symbols: &mut Symbols, shorts: &Shorts) -> Result<Value, Error> {
         let at = self.position;
         let start = self.offset;
         while self.peek().is_some_and(|next| !ends_token(next)) {
@@ -219,10 +220,18 @@ impl<'a> Reader<'a> {
             Some(Ok(number)) => return Ok(number),
             Some(Err(kind)) => kind,
             None if token == ":" => ErrorKind::LoneColon,
-            None if token.starts_with('#') => ErrorKind::Unreadable(culprit(token)),
-            None => return Ok(symbol(token, symbols)),
+            None if token.starts_with('#') && (modules::own(token).is_none() || self.names_a_load()) => {
+                ErrorKind::Unreadable(culprit(token))
+            }
+            None if self.names_a_load() => return Ok(symbol(token, symbols, &Shorts::new())),
+            None => return Ok(symbol(token, symbols, shorts)),
         };
         Err(kind.at(at))
+    }
+
+    fn names_a_load(&self) -> bool {
+        let Some(Open { kind: Kind::List { items, .. }, .. }) = self.open.last() else { return false };
+        matches!(items.as_slice(), [Value::Symbol(operator)] if operator.name() == "load")
     }
 }
 
@@ -248,8 +257,11 @@ fn enter(table: &mut Table, key: &mut Option<(Value, Position)>, value: Value, a
     Ok(())
 }
 
-fn symbol(token: &str, symbols: &mut Symbols) -> Value {
+fn symbol(token: &str, symbols: &mut Symbols, shorts: &Shorts) -> Value {
     let name = token.to_lowercase();
+    let parts = modules::own(&name).map(|plain| (OWN, plain)).or_else(|| modules::split(&name));
+    let full = parts.and_then(|(short, plain)| Some(format!("{}/{plain}", shorts.get(short)?)));
+    let name = full.unwrap_or(name);
     match (name.as_str(), name.strip_prefix(':')) {
         ("true", _) => Value::True,
         ("false", _) => Value::False,

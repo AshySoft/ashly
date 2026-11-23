@@ -1,2 +1,2 @@
-(load "util.ash")
-(fn dwarf () (cons 'dwarf (twice (util))))
+(load ./util)
+(fn dwarf () (cons 'dwarf (util/twice (util/util))))

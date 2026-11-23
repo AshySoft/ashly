@@ -1,3 +1,3 @@
 
 
-(load "cycle-a.ash")
+(load cycle-a)

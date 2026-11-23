@@ -27,7 +27,7 @@ const DEPTH_LIMIT: usize = 100;
 const LONG: usize = 20_000;
 
 fn interpreter() -> Interpreter {
-    Interpreter::new(DEPTH_LIMIT)
+    Interpreter::new("", DEPTH_LIMIT)
 }
 
 fn read(text: &str) -> String {

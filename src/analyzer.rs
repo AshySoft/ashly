@@ -176,7 +176,8 @@ type Definition<'v> = (Symbol, Vec<&'v Value>, Position);
 
 pub(crate) struct Analyzer<'a> {
     interpreter: &'a mut Interpreter,
-    module: &'a str,
+    source: u32,
+    module: Rc<str>,
     locals: Vec<(Symbol, Rc<Local>)>,
     blocks: Vec<Rc<Block>>,
     functions: Vec<Visible>,
@@ -203,10 +204,11 @@ impl Shape {
 }
 
 impl<'a> Analyzer<'a> {
-    pub(crate) fn new(interpreter: &'a mut Interpreter, module: &'a str, depth: usize) -> Self {
+    pub(crate) fn new(interpreter: &'a mut Interpreter, source: u32, depth: usize) -> Self {
         Self {
+            module: Rc::clone(&interpreter.module(source).name),
             interpreter,
-            module,
+            source,
             locals: Vec::new(),
             blocks: Vec::new(),
             functions: Vec::new(),
@@ -233,10 +235,23 @@ impl<'a> Analyzer<'a> {
     }
 
     fn load(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
-        let Some([Value::String(path)]) = elements(&cell.cdr).as_deref() else { return malformed("load", at) };
+        let parts = elements(&cell.cdr).unwrap_or_default();
+        let (name, short) = match *parts.as_slice() {
+            [name] => (name, None),
+            [name, Value::Keyword(key), Value::Symbol(short)] if key.name() == "as" => (name, Some(short)),
+            _ => return malformed("load", at),
+        };
+        let Value::Symbol(name) = name else { return fail(ErrorKind::NotAModule(culprit(name)), at) };
+        let module = modules::resolve(name.name(), &self.module).map_err(|kind| kind.at(at))?;
+        let short = short.map_or_else(|| modules::last(&module), Symbol::name);
+        if !modules::is_part(short) {
+            return fail(ErrorKind::NotAModule(culprit(short)), at);
+        }
+        self.interpreter.claim(self.source, short, &module).map_err(|kind| kind.at(at))?;
         self.descend(at)?;
-        self.interpreter.load_file(path, at, self.depth)?;
+        self.interpreter.load_file(&module, at, self.depth)?;
         self.depth -= 1;
+        self.interpreter.module_mut(self.source).shorts.insert(short.to_owned(), module.as_str().into());
         Ok(Value::True)
     }
 
@@ -329,7 +344,7 @@ impl<'a> Analyzer<'a> {
                 }
                 Variable::Local(Rc::clone(local))
             }
-            None => Variable::Global(self.interpreter.variable_name(name, self.module)),
+            None => Variable::Global(self.interpreter.variable_name(name, &self.module)),
         }
     }
 
@@ -344,7 +359,7 @@ impl<'a> Analyzer<'a> {
         if self.functions.iter().any(|(local, ..)| local == name) {
             return Ok(None);
         }
-        let name = self.interpreter.operator_name(name, self.module);
+        let name = self.interpreter.operator_name(name, &self.module);
         let Some(Operator::Macro(function)) = self.interpreter.operators.get(&name) else { return Ok(None) };
         let function = Rc::clone(function);
         self.descend(at)?;
@@ -412,7 +427,7 @@ impl<'a> Analyzer<'a> {
         if let Some((_, group, member)) = self.functions.iter().rev().find(|(local, ..)| local == name) {
             return Callee::Local(Rc::clone(group), *member);
         }
-        let name = self.interpreter.operator_name(name, self.module);
+        let name = self.interpreter.operator_name(name, &self.module);
         match Builtin::named(name.name()) {
             Some(builtin) => Callee::Builtin(builtin, name),
             None => Callee::Global(name),
@@ -619,7 +634,7 @@ impl<'a> Analyzer<'a> {
         let expands = definer == "macro";
         let name = name(defined, at)?;
         if self.interpreter.is_reserved(name.name()) {
-            return fail(ErrorKind::Reserved(culprit(name.name())), at);
+            return fail(ErrorKind::PlainReserved(culprit(name.name())), at);
         }
         let name = self.defined(name, at)?;
         let shape = if expands { Shape::Destructuring } else { Shape::Plain };
@@ -629,14 +644,14 @@ impl<'a> Analyzer<'a> {
 
     fn defined(&mut self, name: Symbol, at: Position) -> Analysis<Symbol> {
         match modules::split(name.name()) {
-            Some((module, _)) if module == self.module => Ok(name),
+            Some((module, _)) if *module == *self.module => Ok(name),
             Some(_) => fail(ErrorKind::Foreign(culprit(name.name())), at),
-            None => Ok(self.interpreter.qualify(&name, self.module)),
+            None => Ok(self.interpreter.qualify(&name, &self.module)),
         }
     }
 
     fn plain(&mut self, name: &Symbol) -> Symbol {
-        let plain = modules::plain(name.name(), self.module);
+        let plain = modules::plain(name.name(), &self.module);
         if plain == name.name() { name.clone() } else { self.interpreter.symbols.intern(plain) }
     }
 

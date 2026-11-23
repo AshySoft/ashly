@@ -1,1 +1,1 @@
-(load "broken.ash")
+(load broken)

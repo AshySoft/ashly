@@ -53,8 +53,8 @@ fn count_of_anything_for_goes_not_over_is_an_error() {
 fn an_error_in_counts_function_stands_where_it_is_and_lists_no_crossing() {
     assert_eq!(load("(count (fn (x)\n  (car x)) '(1))"), "2:3: not a list: 1");
     let mut interpreter = interpreter();
-    interpreter.load_named("lib.ash", "(fn f (x) (car x))").unwrap();
-    let loaded = interpreter.load_named("main.ash", "1\n(count 'user/f '(1))");
+    interpreter.load_module("lib", "(fn f (x) (car x))").unwrap();
+    let loaded = interpreter.load_module("main", "1\n(count 'lib/f '(1))");
     assert_eq!(shown(loaded), "lib.ash:1:11: not a list: 1\n  called from main.ash:2:1");
 }
 

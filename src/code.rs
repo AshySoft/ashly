@@ -135,7 +135,7 @@ pub(crate) enum Upvalue {
 pub(crate) struct Names<'a> {
     pub(crate) globals: &'a [Symbol],
     pub(crate) operators: &'a [Symbol],
-    pub(crate) sources: &'a [Arc<str>],
+    pub(crate) paths: &'a [Arc<str>],
 }
 
 impl Code {
@@ -161,7 +161,7 @@ impl Code {
             let _ = write!(out, " {}", name.name());
         }
         if let Some(&at) = self.positions.last() {
-            let _ = writeln!(out, " {}", located(at, names.sources));
+            let _ = writeln!(out, " {}", located(at, names.paths));
         }
         for (index, (&op, at)) in self.ops.iter().zip(&self.positions).enumerate() {
             let _ = writeln!(out, "{index:>6}  {:<8}  {}", at.to_string(), self.describe(op, names));

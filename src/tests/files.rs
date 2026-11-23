@@ -1,133 +1,311 @@
-use super::{interpreter, load, shown};
+use super::{DEPTH_LIMIT, interpreter, load, shown};
+use crate::Interpreter;
 
-const MAIN: &str = "src/tests/files/main.ash";
+fn rooted() -> Interpreter {
+    Interpreter::new("src/tests/files", DEPTH_LIMIT)
+}
 
 fn main(text: &str) -> String {
-    shown(interpreter().load_named(MAIN, text)).replace("src/tests/files/", "")
+    shown(rooted().load_module("main", text)).replace("src/tests/files/", "")
+}
+
+fn from(module: &str, text: &str) -> String {
+    shown(rooted().load_module(module, text)).replace("src/tests/files/", "")
 }
 
 #[test]
-fn load_runs_a_files_forms_and_returns_true() {
-    assert_eq!(main("(var loads 0) (load \"util.ash\")"), "true");
-    assert_eq!(main("(var loads 0) (load \"util.ash\") (list loads (util))"), "(1 util)");
+fn load_runs_a_modules_forms_and_returns_true() {
+    assert_eq!(main("(var loads 0) (load util)"), "true");
+    assert_eq!(main("(var loads 0) (load util) (list loads (util/util))"), "(1 util)");
 }
 
 #[test]
-fn forms_after_a_load_use_the_files_macros() {
-    assert_eq!(main("(var loads 0) (load \"util.ash\") (twice 'a)"), "(a a)");
+fn forms_after_a_load_use_the_modules_macros() {
+    assert_eq!(main("(var loads 0) (load util) (util/twice 'a)"), "(a a)");
 }
 
 #[test]
-fn a_path_is_relative_to_the_file_holding_the_load() {
-    assert_eq!(main("(var loads 0) (load \"inner/up.ash\") (util)"), "util");
+fn a_module_goes_by_its_last_part_or_the_name_given_after_as() {
+    assert_eq!(main("(load user1/foo) (foo/same 1 1)"), "true");
+    assert_eq!(main("(load user1/foo :as f) (f/same 1 1)"), "true");
+    assert_eq!(main("(load user1/foo :as f) (foo/same 1 1)"), "main.ash:1:24: undefined function: foo/same");
 }
 
 #[test]
-fn a_path_in_text_without_a_name_is_relative_to_the_working_directory() {
-    assert_eq!(load("(var loads 0) (load \"src/tests/files/inner/up.ash\") (util)"), "util");
+fn modules_with_one_last_part_stay_apart() {
+    let text = "(load user1/foo) (load user3/foo :as other) (list (foo/same 1 1) (other/same 1 1) (other/check))";
+    assert_eq!(main(text), "(true false (false true))");
 }
 
 #[test]
-fn a_path_from_the_root_stands_as_it_is() {
-    let path = std::env::current_dir().unwrap().join("src/tests/files/util.ash");
-    assert_eq!(main(&format!("(var loads 0) (load \"{}\") (util)", path.display())), "util");
+fn one_short_name_for_two_modules_is_an_error() {
+    let expected = "main.ash:2:1: foo already stands for user1/foo, use :as for another name";
+    assert_eq!(main("(load user1/foo)\n(load user3/foo)"), expected);
+    assert_eq!(main("(load user1/foo)\n(load late :as foo)"), expected);
+    let core = "main.ash:1:1: core already stands for core, use :as for another name";
+    assert_eq!(main("(load late :as core)"), core);
+    assert_eq!(main("(load user1/core)"), core);
+    assert_eq!(main("(load user1/foo) (load user1/foo) (load user1/foo :as f) (f/same 1 1)"), "true");
 }
 
 #[test]
-fn a_file_two_files_load_loads_once() {
-    let text = "(var loads 0) (load \"elf.ash\") (load \"dwarf.ash\") (list (elf) (dwarf) loads)";
+fn a_file_loads_another_with_its_own_last_part() {
+    assert_eq!(
+        from("mine/foo", "(load user1/foo) (fn same (x y) 'mine) (list (foo/same 1 1) (#/same 1 1))"),
+        "(true mine)"
+    );
+    assert_eq!(from("foo", "(load user1/foo) (fn same (x y) 'mine) (list (foo/same 1 1) (#/same 1 1))"), "(true mine)");
+}
+
+#[test]
+fn a_short_name_is_read_as_its_module_in_code_data_and_templates() {
+    let text = "(load user1/foo :as f) (macro m () `(list 'f/same {f/key ,(f/same 1 1)} f/hits)) (cons 'f/a (m))";
+    assert_eq!(main(text), "(user1/foo/a user1/foo/same {user1/foo/key true} 0)");
+    assert_eq!(main("(load user1/foo :as f) (list :f/same (call 'f/same 1 1))"), "(:f/same true)");
+}
+
+#[test]
+fn a_short_name_never_leaves_its_file() {
+    assert_eq!(main("(load user2/bar) (f/same 1 1)"), "main.ash:1:18: undefined function: f/same");
+    assert_eq!(main("(load user2/bar) (list (bar/same? 1 1) (user1/foo/same 1 2))"), "(true false)");
+}
+
+#[test]
+fn a_short_name_holds_from_the_next_form_read() {
+    assert_eq!(main("(list 'f/a (progn 'f/a))"), "(f/a f/a)");
+    let text = "(progn (load user1/foo :as f) (f/same 1 1))";
+    assert_eq!(main(text), "main.ash:1:31: undefined function: f/same");
+    assert_eq!(main("(progn (load user1/foo :as f) (user1/foo/same 1 1))"), "true");
+}
+
+#[test]
+fn a_hash_stands_for_the_files_own_module() {
+    assert_eq!(from("user1/mine", "(fn f () 1) (list (#/f) (user1/mine/f) '#/f)"), "(1 1 user1/mine/f)");
+    assert_eq!(
+        from("user1/mine", "(fn #/f () 1) (var #/v 2) (set #/v 3) (list (f) v (map '#/g '(1)))"),
+        "user1/mine.ash:1:51: undefined function: g"
+    );
+    assert_eq!(
+        from("user1/mine", "(fn g (x) (list x)) (list (map '#/g 2) (call '#/g 1) `(a ,(#/g 1) #/b))"),
+        "(((0) (1)) (1) (a (1) user1/mine/b))"
+    );
+    assert_eq!(main("(load user1/foo) (load user2/bar) (list '#/a (bar/same? 1 1))"), "(main/a true)");
+}
+
+#[test]
+fn a_file_calls_its_own_operator_of_a_core_name_by_a_hash_and_others_by_a_short_name() {
+    let text = "(load user1/equal :as own) (list (own/equal 3 3) (own/same 3 3) (equal 3 3) (own/both 3 3))";
+    assert_eq!(main(text), "(mine mine true (mine true))");
+    let text =
+        "(load user1/equal :as own) (fn #/equal (x y) 'main) (list (#/equal 1 1) (own/equal 1 1) (own/same 1 1))";
+    assert_eq!(main(text), "(main mine mine)");
+}
+
+#[test]
+fn a_file_does_not_know_itself_by_its_last_part() {
+    assert_eq!(from("user1/mine", "(fn f () 1) (mine/f)"), "user1/mine.ash:1:13: undefined function: mine/f");
+    assert_eq!(from("user1/mine", "(fn mine/f () 1)"), "user1/mine.ash:1:1: another module's name: mine/f");
+}
+
+#[test]
+fn a_macro_means_its_own_modules_names_wherever_it_is_used() {
+    assert_eq!(main("(var hits 'mine) (load user1/foo :as f) (f/hit) (f/hit) (list #/hits f/hits)"), "(mine 2)");
+}
+
+#[test]
+fn text_without_a_file_keeps_its_short_names_and_definitions() {
+    let mut interpreter = rooted();
+    interpreter.load("(load user1/foo :as f) (fn g () (f/same 1 1))").unwrap();
+    assert_eq!(shown(interpreter.load("(list (f/same 1 1) (g) (user/g))")), "(true true true)");
+    assert_eq!(interpreter.read("f/a").unwrap()[0].to_string(), "user1/foo/a");
+}
+
+#[test]
+fn a_file_loaded_again_starts_without_short_names() {
+    let mut interpreter = rooted();
+    interpreter.load_module("main", "(load user1/foo :as f)").unwrap();
+    assert_eq!(shown(interpreter.load_module("main", "'f/a")), "f/a");
+}
+
+#[test]
+fn a_relative_name_is_found_from_the_loading_files_directory() {
+    assert_eq!(from("user1/mine", "(load ./foo) (foo/same 1 1)"), "true");
+    assert_eq!(from("user1/mine", "(load ../user1/foo) (foo/same 1 1)"), "true");
+    assert_eq!(
+        from("user1/deep/mine", "(load ../foo) (load ../../late :as l) (list (foo/same 1 1) 'l/a)"),
+        "(true late/a)"
+    );
+    assert_eq!(from("other/mine", "(load ../inner/up) 'up/a"), "inner/up/a");
+    assert_eq!(shown(rooted().load("(load ./user1/foo) (foo/same 1 1)")), "true");
+}
+
+#[test]
+fn a_relative_name_above_the_root_is_an_error() {
+    assert_eq!(main("(load ../late)"), "main.ash:1:1: above the root: ../late");
+    assert_eq!(from("user1/mine", "(load ../../late)"), "user1/mine.ash:1:1: above the root: ../../late");
+    assert_eq!(load("(load ../late)"), "1:1: above the root: ../late");
+    assert_eq!(load("(load ..)"), "1:1: above the root: ..");
+}
+
+#[test]
+fn a_module_after_load_is_never_a_short_name_or_the_files_own() {
+    assert_eq!(main("(load #/late)"), "main.ash:1:7: unreadable token: #/late");
+    assert_eq!(main("(load user3/foo :as user1) (load user1/foo) (foo/same 1 1)"), "true");
+}
+
+#[test]
+fn a_module_two_files_load_loads_once() {
+    let text = "(var loads 0) (load elf) (load dwarf) (load util) (list (elf/elf) (dwarf/dwarf) loads)";
     assert_eq!(main(text), "((elf util util) (dwarf util util) 1)");
 }
 
 #[test]
-fn a_file_reached_by_two_paths_loads_once() {
-    assert_eq!(main("(var loads 0) (load \"inner/up.ash\") (load \"util.ash\") loads"), "1");
-    assert_eq!(main("(var loads 0) (load \"util.ash\") (load \"inner/../util.ash\")"), "true");
-}
-
-#[test]
-fn a_file_loads_again_in_the_hosts_next_load() {
-    let mut interpreter = interpreter();
-    interpreter.load("(var loads 0)").unwrap();
+fn a_module_loads_again_in_the_hosts_next_load() {
+    let mut interpreter = rooted();
+    interpreter.load_module("main", "(var loads 0)").unwrap();
     for _ in 0..2 {
-        interpreter.load_named(MAIN, "(load \"elf.ash\")").unwrap();
+        interpreter.load_module("main", "(load elf)").unwrap();
     }
-    assert_eq!(shown(interpreter.load("loads")), "2");
+    assert_eq!(shown(interpreter.load("main/loads")), "2");
 }
 
 #[test]
-fn files_that_load_each_other_are_an_error_showing_the_way_there() {
-    let expected =
-        "cycle-b.ash:3:1: circular load: cycle-a.ash\n  called from cycle-a.ash:2:1\n  called from main.ash:1:1";
-    assert_eq!(main("(load \"cycle-a.ash\")"), expected);
+fn modules_that_load_each_other_are_an_error_showing_the_way_there() {
+    let expected = "cycle-b.ash:3:1: circular load: cycle-a\n  called from cycle-a.ash:2:1\n  called from main.ash:1:1";
+    assert_eq!(main("(load cycle-a)"), expected);
 }
 
 #[test]
-fn a_file_that_loads_itself_is_an_error() {
-    assert_eq!(main("(load \"itself.ash\")"), "itself.ash:1:1: circular load: itself.ash\n  called from main.ash:1:1");
+fn a_module_that_loads_itself_is_an_error() {
+    assert_eq!(main("(load itself)"), "itself.ash:1:1: circular load: itself\n  called from main.ash:1:1");
+    assert_eq!(main("(load ./main)"), "main.ash:1:1: circular load: main");
 }
 
 #[test]
-fn a_file_loading_the_hosts_own_is_an_error() {
-    let mut interpreter = interpreter();
-    let loaded = interpreter.load_named("src/tests/files/cycle-a.ash", "(load \"cycle-b.ash\")");
-    let expected = "cycle-b.ash:3:1: circular load: cycle-a.ash\n  called from cycle-a.ash:1:1";
-    assert_eq!(shown(loaded).replace("src/tests/files/", ""), expected);
+fn a_module_loading_the_hosts_own_is_an_error() {
+    let expected = "cycle-b.ash:3:1: circular load: cycle-a\n  called from cycle-a.ash:1:1";
+    assert_eq!(from("cycle-a", "(load cycle-b)"), expected);
 }
 
 #[test]
 fn a_load_after_a_circular_one_starts_afresh() {
-    let mut interpreter = interpreter();
-    assert!(interpreter.load_named(MAIN, "(load \"cycle-a.ash\")").is_err());
-    assert_eq!(shown(interpreter.load_named(MAIN, "(var loads 0) (load \"util.ash\")")), "true");
+    let mut interpreter = rooted();
+    assert!(interpreter.load_module("main", "(load cycle-a)").is_err());
+    assert_eq!(shown(interpreter.load_module("main", "(var loads 0) (load util)")), "true");
 }
 
 #[test]
-fn an_error_in_a_file_lists_the_loads_that_led_to_it() {
+fn an_error_in_a_module_lists_the_loads_that_led_to_it() {
     let expected = "broken.ash:2:3: car of ()\n  called from loads-broken.ash:1:1\n  called from main.ash:2:1";
-    assert_eq!(main("1\n(load \"loads-broken.ash\")"), expected);
+    assert_eq!(main("1\n(load loads-broken)"), expected);
 }
 
 #[test]
-fn a_reader_error_in_a_file_lists_the_load_too() {
-    assert_eq!(main("(load \"unclosed.ash\")"), "unclosed.ash:1:1: unclosed list\n  called from main.ash:1:1");
-    assert_eq!(main("(load \"empty.ash\")"), "empty.ash:1:1: no forms\n  called from main.ash:1:1");
+fn a_reader_error_in_a_module_lists_the_load_too() {
+    assert_eq!(main("(load unclosed)"), "unclosed.ash:1:1: unclosed list\n  called from main.ash:1:1");
+    assert_eq!(main("(load empty)"), "empty.ash:1:1: no forms\n  called from main.ash:1:1");
 }
 
 #[test]
-fn an_error_in_a_function_a_file_defined_lists_only_the_call() {
-    assert_eq!(main("(load \"late.ash\")\n(late)"), "late.ash:1:13: car of ()\n  called from main.ash:2:1");
+fn an_error_in_a_function_a_module_defined_lists_only_the_call() {
+    let expected = "late.ash:1:13: car of ()\n  called from main.ash:2:1";
+    assert_eq!(main("(load late)\n(late/late)"), expected);
+    assert_eq!(
+        main("(load inner/up)\n(up/up)"),
+        expected.replace("main.ash:2:1", "inner/up.ash:2:11\n  called from main.ash:2:1")
+    );
+}
+
+#[test]
+fn an_error_names_the_functions_and_variables_of_other_modules_in_full() {
+    assert_eq!(main("(load late) (late/late 1)"), "main.ash:1:13: wrong number of arguments: late/late");
+    assert_eq!(main("(load late) late/nothing"), "main.ash:1:13: undefined variable: late/nothing");
+    assert_eq!(main("(fn f () 1) (main/f 1)"), "main.ash:1:13: wrong number of arguments: f");
 }
 
 #[test]
 fn a_file_that_cannot_be_read_is_an_error_giving_its_path_and_the_reason() {
     let expected = "1:1: cannot load src/tests/files/missing.ash: No such file or directory (os error 2)";
-    assert_eq!(load("(load \"src/tests/files/missing.ash\")"), expected);
-    assert_eq!(main("1\n(load \"inner\")"), "main.ash:2:1: cannot load inner: Is a directory (os error 21)");
+    assert_eq!(load("(load src/tests/files/missing)"), expected);
+    let long = "a".repeat(60);
+    assert!(main(&format!("(load {long})")).contains(&format!("cannot load {long}.ash: No such")));
+}
+
+#[test]
+fn a_name_that_is_no_modules_is_refused() {
+    let refused = [
+        "1/a",
+        "a/1",
+        "a/1.0",
+        "a.b",
+        "a//b",
+        "a/",
+        "/a",
+        "-a",
+        "1",
+        "1.0",
+        "true",
+        "\"a.ash\"",
+        "'a",
+        "é",
+        "a/b!",
+        "./",
+        "a/../b",
+        "_",
+    ];
+    for name in refused {
+        let error = load(&format!("(load {name})"));
+        assert!(
+            error.starts_with("1:1: module names begin with a letter and hold only a-z, 0-9, - and _: "),
+            "{error}"
+        );
+    }
+    for name in ["user", "core"] {
+        assert_eq!(load(&format!("(load {name})")), format!("1:1: reserved name: {name}"));
+    }
+    assert_eq!(load("(load ./true)"), "1:1: reserved name: true");
+}
+
+#[test]
+fn a_name_after_as_is_one_part_of_a_modules_name() {
+    assert_eq!(load("(load late :as #)"), "1:16: unreadable token: #");
+    for name in ["a/b", "a!", "-"] {
+        let error = load(&format!("(load src/tests/files/late :as {name})"));
+        assert!(error.ends_with(&format!("- and _: {name}")), "{error}");
+    }
+}
+
+#[test]
+fn the_host_loads_only_text_of_a_modules_name() {
+    for name in ["Foo", "a.ash", "1", "", "/a", "./a"] {
+        assert!(interpreter().load_module(name, "1").is_err(), "{name}");
+    }
+    assert_eq!(shown(interpreter().load_module("user", "1")), "1:1: reserved name: user");
+    assert_eq!(shown(interpreter().load_module("a/b_c-1", "(fn f () 1)")), "a/b_c-1/f");
 }
 
 #[test]
 fn load_stands_only_at_top_level() {
-    assert_eq!(main("(var loads 0) (progn (load \"util.ash\") (util))"), "util");
-    assert_eq!(load("(fn f () (load \"a.ash\"))"), "1:10: misplaced load");
-    assert_eq!(load("(let () (load \"a.ash\"))"), "1:9: misplaced load");
-    assert_eq!(load("(list (load \"a.ash\"))"), "1:7: misplaced load");
+    assert_eq!(main("(var loads 0) (progn (load util) (util/util))"), "util");
+    assert_eq!(load("(fn f () (load a))"), "1:10: misplaced load");
+    assert_eq!(load("(let () (load a))"), "1:9: misplaced load");
+    assert_eq!(load("(list (load a))"), "1:7: misplaced load");
 }
 
 #[test]
 fn a_macro_call_at_top_level_may_expand_into_a_load() {
-    assert_eq!(main("(var loads 0) (macro use (name) `(load ,name)) (use \"util.ash\") (util)"), "util");
+    assert_eq!(main("(macro use (name) `(load ,name)) (use late) 'late/a"), "late/a");
+    assert_eq!(main("(macro use (name short) `(load ,name :as ,short)) (use ./user1/foo f) (f/same 1 1)"), "true");
 }
 
 #[test]
-fn load_takes_one_string_written_out() {
-    assert_eq!(load("(load)"), "1:1: malformed load");
-    assert_eq!(load("(load 'a)"), "1:1: malformed load");
-    assert_eq!(load("(var a \"a.ash\") (load a)"), "1:17: malformed load");
-    assert_eq!(load("(load \"a.ash\" \"b.ash\")"), "1:1: malformed load");
+fn load_takes_a_module_and_perhaps_a_short_name_after_as() {
+    for parts in ["", "late 1", "late f", "late :as", "late :as \"f\"", "late :is f", "late :as f g"] {
+        assert_eq!(main(&format!("(load {parts})")), "main.ash:1:1: malformed load", "{parts}");
+    }
 }
 
 #[test]
 fn load_is_a_reserved_name() {
-    assert_eq!(load("(fn load (x) x)"), "1:1: reserved name: load");
+    assert_eq!(load("(fn load (x) x)"), "1:1: reserved name: load, write #/load to define your own");
 }

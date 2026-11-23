@@ -1,1 +1,1 @@
-(load "itself.ash")
+(load itself)

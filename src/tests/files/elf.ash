@@ -1,2 +1,2 @@
-(load "util.ash")
-(fn elf () (cons 'elf (twice (util))))
+(load util)
+(fn elf () (cons 'elf (util/twice (util/util))))

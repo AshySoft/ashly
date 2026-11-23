@@ -174,13 +174,16 @@ fn a_function_may_not_be_named_after_a_special_or_defining_form() {
     let reserved =
         ["quote", "backquote", "if", "progn", "set", "let", "flet", "block", "return-from", "fn", "var", "macro"];
     for name in reserved {
-        assert_eq!(load(&format!("(fn {name} () 1)")), format!("1:1: reserved name: {name}"));
+        assert_eq!(
+            load(&format!("(fn {name} () 1)")),
+            format!("1:1: reserved name: {name}, write #/{name} to define your own")
+        );
     }
 }
 
 #[test]
 fn a_function_may_not_be_named_after_a_builtin_function() {
-    assert_eq!(load("(fn car (x) x)"), "1:1: reserved name: car");
+    assert_eq!(load("(fn car (x) x)"), "1:1: reserved name: car, write #/car to define your own");
 }
 
 #[test]

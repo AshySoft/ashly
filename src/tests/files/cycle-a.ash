@@ -1,2 +1,2 @@
 1
-(load "cycle-b.ash")
+(load cycle-b)

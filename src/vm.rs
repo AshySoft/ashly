@@ -296,18 +296,18 @@ impl Interpreter {
         iter::once(Some(at)).chain(calls).flatten().filter(|at| !at.in_prelude())
     }
 
-    fn caller(&self) -> &'static str {
+    fn caller(&self) -> Rc<str> {
         let at = self.machine.current.at();
-        Self::module(self.shown(at).next().unwrap_or(at).source)
+        Rc::clone(&self.module(self.shown(at).next().unwrap_or(at).source).name)
     }
 
     fn named(&self, name: &str) -> Culprit {
-        culprit(modules::plain(name, self.caller()))
+        culprit(modules::plain(name, &self.caller()))
     }
 
     fn called(&self, name: &str) -> Culprit {
         let caller = self.caller();
-        let plain = modules::plain(name, caller);
+        let plain = modules::plain(name, &caller);
         culprit(if self.is_reserved(plain) { name } else { plain })
     }
 
@@ -725,7 +725,7 @@ impl Interpreter {
         let Value::Cons(cell) = form else { return Ok(()) };
         let Value::Symbol(operator) = &cell.car else { return Ok(()) };
         let (cell, operator) = (Rc::clone(cell), operator.clone());
-        let operator = self.operator_name(&operator, self.caller());
+        let operator = self.operator_name(&operator, &self.caller());
         let Some(Operator::Macro(function)) = self.operators.get(&operator) else { return Ok(()) };
         let Some(arguments) = elements(&cell.cdr) else { return Err(self.fail(ErrorKind::Malformed("call"))) };
         let arguments: Vec<Value> = arguments.into_iter().cloned().collect();

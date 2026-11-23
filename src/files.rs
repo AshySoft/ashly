@@ -1,31 +1,89 @@
-use std::path::Path;
-use std::{fs, io};
+use std::collections::HashMap;
+use std::fs;
+use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::error::{Error, ErrorKind, Position};
+use crate::modules::{CORE, OWN, Shorts};
+use crate::printer::culprit;
 
-pub(crate) enum Progress {
+pub(crate) struct Module {
+    pub(crate) name: Rc<str>,
+    pub(crate) shorts: Shorts,
+    progress: Option<Progress>,
+}
+
+#[derive(Clone, Copy)]
+enum Progress {
     Loading,
     Loaded,
 }
 
+impl Module {
+    pub(crate) fn new(name: &str) -> Self {
+        let mut module = Self { name: name.into(), shorts: HashMap::new(), progress: None };
+        module.forget_shorts();
+        module
+    }
+
+    fn forget_shorts(&mut self) {
+        self.shorts = HashMap::from([(CORE.to_owned(), CORE.into()), (OWN.to_owned(), Rc::clone(&self.name))]);
+    }
+}
+
 impl Interpreter {
-    pub(crate) fn load_file(&mut self, path: &str, at: Position, depth: usize) -> Result<(), Error> {
-        let source = at.source_in(&self.sources).unwrap_or_default();
-        let path = Path::new(source).with_file_name(path);
-        let name = path.to_string_lossy().into_owned();
-        let unreadable = |error: io::Error| ErrorKind::CannotLoad(name.clone(), error).at(at);
-        let file = fs::canonicalize(&path).map_err(unreadable)?;
-        match self.files.get(&file) {
+    pub(crate) fn module(&self, source: u32) -> &Module {
+        &self.modules[source as usize]
+    }
+
+    pub(crate) fn module_mut(&mut self, source: u32) -> &mut Module {
+        &mut self.modules[source as usize]
+    }
+
+    pub(crate) fn begin(&mut self) {
+        for module in &mut self.modules {
+            module.progress = None;
+        }
+    }
+
+    pub(crate) fn open(&mut self, source: u32) {
+        let module = self.module_mut(source);
+        module.forget_shorts();
+        module.progress = Some(Progress::Loading);
+    }
+
+    pub(crate) fn source(&mut self, module: &str) -> u32 {
+        let index = self.modules.iter().position(|known| *known.name == *module).unwrap_or_else(|| {
+            let path = self.root.join(format!("{module}.ash"));
+            self.paths.push(path.to_string_lossy().into());
+            self.modules.push(Module::new(module));
+            self.modules.len() - 1
+        });
+        u32::try_from(index).expect("an interpreter loads fewer than 2^32 modules")
+    }
+
+    pub(crate) fn claim(&self, source: u32, short: &str, module: &str) -> Result<(), ErrorKind> {
+        match self.module(source).shorts.get(short) {
+            Some(taken) if **taken != *module => {
+                Err(ErrorKind::ShortNameTaken(culprit(short), taken.as_ref().to_owned()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) fn load_file(&mut self, module: &str, at: Position, depth: usize) -> Result<(), Error> {
+        let source = self.source(module);
+        match self.module(source).progress {
             Some(Progress::Loaded) => return Ok(()),
-            Some(Progress::Loading) => return Err(ErrorKind::CircularLoad(name).at(at)),
+            Some(Progress::Loading) => return Err(ErrorKind::CircularLoad(module.to_owned()).at(at)),
             None => {}
         }
-        let text = fs::read_to_string(&path).map_err(unreadable)?;
-        self.files.insert(file.clone(), Progress::Loading);
-        let source = self.source(&name);
+        let path = &self.paths[source as usize];
+        let text =
+            fs::read_to_string(&**path).map_err(|error| ErrorKind::CannotLoad(path.to_string(), error).at(at))?;
+        self.open(source);
         self.load_forms(source, &text, depth).map_err(|error| error.called_from(at))?;
-        self.files.insert(file, Progress::Loaded);
+        self.module_mut(source).progress = Some(Progress::Loaded);
         Ok(())
     }
 }

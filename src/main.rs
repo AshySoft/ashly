@@ -19,7 +19,7 @@ fn main() -> ExitCode {
     if disassembles {
         arguments.remove(0);
     }
-    let mut interpreter = Interpreter::new(DEPTH_LIMIT);
+    let mut interpreter = Interpreter::new("", DEPTH_LIMIT);
     if disassembles {
         interpreter.disassemble(|listing| println!("{listing}"));
     }
@@ -53,7 +53,7 @@ fn read(arguments: Vec<String>) -> Result<Vec<Source>, String> {
 fn load(interpreter: &mut Interpreter, sources: &[Source]) -> Result<Value, String> {
     sources.iter().try_fold(Value::Empty, |_, Source { name, text }| {
         let loaded = match name {
-            Some(name) => interpreter.load_named(name, text),
+            Some(name) => interpreter.load_module(name.strip_suffix(".ash").unwrap_or(name), text),
             None => interpreter.load(text),
         };
         loaded.map_err(|error| error.to_string())
@@ -69,17 +69,17 @@ mod tests {
     fn loaded(sources: &[(&str, &str)]) -> Result<String, String> {
         let source = |&(name, text): &(&str, &str)| Source { name: Some(name.to_owned()), text: text.to_owned() };
         let sources: Vec<Source> = sources.iter().map(source).collect();
-        load(&mut Interpreter::new(DEPTH_LIMIT), &sources).map(|last| last.to_string())
+        load(&mut Interpreter::new("", DEPTH_LIMIT), &sources).map(|last| last.to_string())
     }
 
     fn run(arguments: &[&str]) -> Result<String, String> {
         let sources = read(arguments.iter().map(ToString::to_string).collect())?;
-        load(&mut Interpreter::new(DEPTH_LIMIT), &sources).map(|last| last.to_string())
+        load(&mut Interpreter::new("", DEPTH_LIMIT), &sources).map(|last| last.to_string())
     }
 
     #[test]
     fn later_files_see_the_definitions_of_earlier_ones_and_the_last_value_prints() {
-        let sources = [("a.ash", "(fn twice (x) (+ x x))"), ("b.ash", "(twice 21)")];
+        let sources = [("a.ash", "(fn twice (x) (+ x x))"), ("b.ash", "(a/twice 21)")];
         assert_eq!(loaded(&sources), Ok("42".to_owned()));
     }
 
@@ -108,13 +108,16 @@ mod tests {
     #[test]
     fn files_and_texts_load_in_the_order_given() {
         assert_eq!(run(&["src/tests/files/late.ash", "-e", "(fn f () 'f)", "-e", "(f)"]), Ok("f".to_owned()));
-        assert_eq!(run(&["-e", "1", "src/tests/files/late.ash"]), Ok("user/late".to_owned()));
+        assert_eq!(run(&["-e", "1", "src/tests/files/late.ash"]), Ok("src/tests/files/late/late".to_owned()));
     }
 
     #[test]
     fn an_error_in_a_text_has_its_place_and_no_name() {
-        let crossed = "src/tests/files/late.ash:1:13: car of ()\n  called from 1:7";
-        assert_eq!(run(&["src/tests/files/late.ash", "-e", "(list (late))"]), Err(crossed.to_owned()));
+        let crossed = "src/tests/files/late.ash:1:13: car of ()\n  called from 1:35";
+        assert_eq!(
+            run(&["src/tests/files/late.ash", "-e", "(load src/tests/files/late) (list (late/late))"]),
+            Err(crossed.to_owned())
+        );
         assert_eq!(run(&["-e", "(car ())"]), Err("1:1: car of ()".to_owned()));
         assert_eq!(run(&["-e", ""]), Err("1:1: no forms".to_owned()));
     }
