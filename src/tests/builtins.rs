@@ -56,13 +56,13 @@ fn a_chain_of_call_and_apply_costs_no_depth() {
 
 #[test]
 fn return_from_a_block_that_has_exited_is_an_error() {
-    assert_eq!(load("(fn f () (fn () (return-from f 1))) (call (f))"), "1:17: block already exited: f");
+    assert_eq!(load("(fn f () (fn () (return f 1))) (call (f))"), "1:17: block already exited: f");
 }
 
 #[test]
 fn the_exited_block_error_cuts_the_blocks_name_after_40_characters() {
     let name = format!("{}{}", "b".repeat(40), "c".repeat(5));
-    let text = format!("(fn f () (block {name} (fn () (return-from {name} 1)))) (call (f))");
+    let text = format!("(fn f () (block {name} (fn () (return {name} 1)))) (call (f))");
     assert_eq!(load(&text), format!("1:70: block already exited: {}...", "b".repeat(40)));
 }
 

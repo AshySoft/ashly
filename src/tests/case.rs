@@ -61,9 +61,7 @@ fn a_clauses_last_form_is_in_tail_position() {
 #[test]
 fn a_clause_closes_over_its_surroundings_and_returns_from_them() {
     assert_eq!(
-        load(
-            "(fn f (x) (list (case x (a (let ((y x)) (call (fn () y)))) (b (return-from f 2))))) (list (f 'a) (f 'b))"
-        ),
+        load("(fn f (x) (list (case x (a (let ((y x)) (call (fn () y)))) (b (return f 2))))) (list (f 'a) (f 'b))"),
         "((a) 2)"
     );
     assert_eq!(load("(let ((x 1)) (list x (let ((y 2)) (case y (2 (let ((z 3)) (+ x z))))) x))"), "(1 4 1)");

@@ -217,7 +217,7 @@ impl<'a> Compiler<'a> {
             Kind::For(binding, body) => self.walk(binding, body, at),
             Kind::Flet(group, lambdas, body) => self.flet(group, lambdas, body, tail, at),
             Kind::Block(block, body) => self.block(block, body, tail, at),
-            Kind::ReturnFrom(block, value) => self.return_from(block, value, at),
+            Kind::Return(block, value) => self.return_from(block, value, at),
             Kind::Fn(name, lambda) => self.define(name, lambda, at, false),
             Kind::Macro(name, lambda) => self.define(name, lambda, at, true),
             Kind::Var(name, value) => {

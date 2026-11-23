@@ -120,29 +120,31 @@ fn flet_may_not_name_one_function_twice() {
 
 #[test]
 fn return_from_leaves_the_innermost_block_of_its_name() {
-    assert_eq!(load("(block b (block b (return-from b 'inner)) 'outer)"), "outer");
+    assert_eq!(load("(block b (block b (return b 'inner)) 'outer)"), "outer");
 }
 
 #[test]
-fn return_from_reaches_an_enclosing_block_from_a_local_function() {
-    assert_eq!(load("(block b (flet ((g () (return-from b 'out))) (g) 'after))"), "out");
+fn return_reaches_an_enclosing_block_from_a_local_function() {
+    assert_eq!(load("(block b (flet ((g () (return b 'out))) (g) 'after))"), "out");
 }
 
 #[test]
-fn return_from_names_an_enclosing_block_and_a_value() {
-    assert_eq!(load("(return-from b 1)"), "1:1: no enclosing block: b");
-    assert_eq!(load("(block b (return-from b))"), "1:10: malformed return-from");
+fn return_names_an_enclosing_block_and_a_value() {
+    assert_eq!(load("(return b 1)"), "1:1: no enclosing block: b");
+    for text in ["(block b (return b))", "(block b (return))", "(block b (return 1))", "(block b (return b 1 2))"] {
+        assert_eq!(load(text), "1:10: malformed return");
+    }
 }
 
 #[test]
 fn a_function_has_a_block_named_after_it() {
-    assert_eq!(load("(fn f () (return-from f 'early) 'late) (f)"), "early");
-    assert_eq!(load("(flet ((g () (return-from g 'early) 'late)) (g))"), "early");
+    assert_eq!(load("(fn f () (return f 'early) 'late) (f)"), "early");
+    assert_eq!(load("(flet ((g () (return g 'early) 'late)) (g))"), "early");
 }
 
 #[test]
 fn a_key_default_stands_outside_its_functions_block() {
-    assert_eq!(load("(fn f (&key (a (return-from f 1))) a)"), "1:16: no enclosing block: f");
+    assert_eq!(load("(fn f (&key (a (return f 1))) a)"), "1:16: no enclosing block: f");
 }
 
 #[test]
@@ -196,8 +198,7 @@ fn a_function_may_call_one_defined_after_it() {
 
 #[test]
 fn a_function_may_not_be_named_after_a_special_or_defining_form() {
-    let reserved =
-        ["quote", "backquote", "if", "begin", "set", "let", "flet", "block", "return-from", "fn", "var", "macro"];
+    let reserved = ["quote", "backquote", "if", "begin", "set", "let", "flet", "block", "return", "fn", "var", "macro"];
     for name in reserved {
         assert_eq!(
             load(&format!("(fn {name} () 1)")),

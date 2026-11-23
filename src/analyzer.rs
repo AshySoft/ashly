@@ -21,7 +21,7 @@ pub(crate) const RESERVED: [&str; 15] = [
     "let",
     "flet",
     "block",
-    "return-from",
+    "return",
     "case",
     "for",
     "load",
@@ -50,7 +50,7 @@ pub(crate) enum Kind {
     For(Box<Binding>, Box<[Node]>),
     Flet(Rc<Group>, Box<[Rc<Lambda>]>, Box<[Node]>),
     Block(Rc<Block>, Box<[Node]>),
-    ReturnFrom(Rc<Block>, Box<Node>),
+    Return(Rc<Block>, Box<Node>),
     Fn(Symbol, Rc<Lambda>),
     Macro(Symbol, Rc<Lambda>),
     Var(Symbol, Box<Node>),
@@ -412,7 +412,7 @@ impl<'a> Analyzer<'a> {
             "for" => self.walk(parts, at),
             "flet" => self.flet(parts, at),
             "block" => self.block(parts, at),
-            "return-from" => self.return_from(parts, at),
+            "return" => self.return_from(parts, at),
             "fn" if unnamed(parts.first().copied()) => self.closure(parts, at),
             "fn" | "macro" => self.define(parts, at, form),
             "var" => self.var(parts, at),
@@ -618,7 +618,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn return_from(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
-        let &[block, value] = parts else { return malformed("return-from", at) };
+        let &[block, value] = parts else { return malformed("return", at) };
         let name = name(block, at)?;
         let Some(block) = self.blocks.iter().rev().find(|block| block.name == name).map(Rc::clone) else {
             return fail(ErrorKind::NoBlock(culprit(name.name())), at);
@@ -626,7 +626,7 @@ impl<'a> Analyzer<'a> {
         if block.owner != self.function {
             block.nonlocal.set(true);
         }
-        Ok(Kind::ReturnFrom(block, self.form(value, at, Place::Inner)?))
+        Ok(Kind::Return(block, self.form(value, at, Place::Inner)?))
     }
 
     fn define(&mut self, parts: &[&Value], at: Position, definer: &'static str) -> Analysis<Kind> {

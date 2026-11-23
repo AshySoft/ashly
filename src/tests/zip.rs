@@ -53,16 +53,17 @@ fn each_turn_over_a_zip_binds_afresh() {
 
 #[test]
 fn a_for_over_a_zip_may_nest_be_left_and_stand_among_other_forms() {
-    let text = "(list 1 (block b (for ((x y) (zip 5 5)) (for ((v w) (zip 5 '(a b))) (if (= (+ x v) 3) (return-from b (list x y v w)) ())))) 2)";
+    let text = "(list 1 (block b (for ((x y) (zip 5 5)) (for ((v w) (zip 5 '(a b))) (if (= (+ x v) 3) (return b (list x y v w)) ())))) 2)";
     assert_eq!(load(text), "(1 (2 2 1 b) 2)");
     assert_eq!(load("(let ((a 1)) (list (for ((x y) (zip 2 2)) (list x y a)) a))"), "(() 1)");
 }
 
 #[test]
 fn a_for_over_a_zip_makes_no_list() {
-    let text = "(block b (for ((x y) (zip (range 1 9223372036854775807) 9223372036854775807)) (if (= y 3) (return-from b x) ())))";
+    let text =
+        "(block b (for ((x y) (zip (range 1 9223372036854775807) 9223372036854775807)) (if (= y 3) (return b x) ())))";
     assert_eq!(load(text), "4");
-    let row = "(block b (for (row (zip (range 1 9223372036854775807) 9223372036854775807)) (if (= (car row) 4) (return-from b row) ())))";
+    let row = "(block b (for (row (zip (range 1 9223372036854775807) 9223372036854775807)) (if (= (car row) 4) (return b row) ())))";
     assert_eq!(load(row), "(4 3)");
 }
 

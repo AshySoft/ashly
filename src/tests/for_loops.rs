@@ -64,14 +64,12 @@ fn fors_nest() {
 
 #[test]
 fn a_for_may_be_left_early() {
-    let find = "(fn find (f list) (begin (for (x list) (if (call f x) (return-from find x) ())) 'none))";
+    let find = "(fn find (f list) (begin (for (x list) (if (call f x) (return find x) ())) 'none))";
     assert_eq!(load(&format!("{find} (list (find 'even? '(1 3 4 5 6)) (find 'even? '(1 3)))")), "(4 none)");
-    let block = "(list 1 (block b (for (x 5) (for (y 5) (if (= (+ x y) 3) (return-from b (list x y)) ())))) 2)";
+    let block = "(list 1 (block b (for (x 5) (for (y 5) (if (= (+ x y) 3) (return b (list x y)) ())))) 2)";
     assert_eq!(load(block), "(1 (0 3) 2)");
     assert_eq!(
-        load(
-            "(fn f (list) (block b (for (x list) (call (fn () (if (= x 2) (return-from b 'inner) ()))))) ) (f '(1 2 3))"
-        ),
+        load("(fn f (list) (block b (for (x list) (call (fn () (if (= x 2) (return b 'inner) ()))))) ) (f '(1 2 3))"),
         "inner"
     );
 }

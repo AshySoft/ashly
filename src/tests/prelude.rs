@@ -84,7 +84,7 @@ fn expand_all_expands_the_forms_inside_a_call_or_a_special_form() {
         expanded("(if (and a b) (begin (and c d)) (set x (and e f)))"),
         "(if (if a b false) (begin (if c d false)) (set x (if e f false)))"
     );
-    assert_eq!(expanded("(block and (return-from and (and a b)))"), "(block and (return-from and (if a b false)))");
+    assert_eq!(expanded("(block and (return and (and a b)))"), "(block and (return and (if a b false)))");
 }
 
 #[test]

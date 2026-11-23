@@ -103,25 +103,20 @@ fn a_pattern_taking_a_list_apart_costs_no_copy_of_its_tail() {
 }
 
 #[test]
-fn a_return_from_a_patterns_default_leaves_the_let() {
-    let text = "(fn f (x) (list (block b (let (((a &key (k (return-from b 'left))) x)) (list a k)))))
+fn a_return_in_a_patterns_default_leaves_the_let() {
+    let text = "(fn f (x) (list (block b (let (((a &key (k (return b 'left))) x)) (list a k)))))
         (list (f '(1)) (f '(1 :k 2)))";
     assert_eq!(load(text), "((left) ((1 2)))");
     assert_eq!(
-        load(
-            "(fn f (x) (let (((a (b &key (c (return-from f (list a b))))) x)) c)) (list (f '(1 (2))) (f '(1 (2 :c 3))))"
-        ),
+        load("(fn f (x) (let (((a (b &key (c (return f (list a b))))) x)) c)) (list (f '(1 (2))) (f '(1 (2 :c 3))))"),
         "((1 2) 3)"
     );
-    assert_eq!(
-        load("(fn f (x &key y) (let (((&key (c (return-from f (list x y)))) ())) c)) (list (f 1 :y 2))"),
-        "((1 2))"
-    );
+    assert_eq!(load("(fn f (x &key y) (let (((&key (c (return f (list x y)))) ())) c)) (list (f 1 :y 2))"), "((1 2))");
 }
 
 #[test]
 fn a_closure_leaving_a_patterns_default_leaves_the_let() {
-    let text = "(fn f (x) (list (block b (let (((a &key (k (call (fn () (return-from b 'left))))) x)) (list a k)))))
+    let text = "(fn f (x) (list (block b (let (((a &key (k (call (fn () (return b 'left))))) x)) (list a k)))))
         (fn g (&key (y (f '(1)))) y) (list (g) (g :y 2))";
     assert_eq!(load(text), "((left) 2)");
 }

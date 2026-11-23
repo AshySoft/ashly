@@ -36,9 +36,7 @@ fn count_walks_a_long_list_without_costing_depth() {
 fn counts_function_may_count_and_return_from_outside() {
     assert_eq!(load("(count (fn (l) (= (count 'not l) 1)) '((false) (false false) (1 false)))"), "2");
     assert_eq!(
-        load(
-            "(fn f (l) (list (block found (count (fn (x) (if (= x 2) (return-from found x) false)) l)))) (f '(1 2 3))"
-        ),
+        load("(fn f (l) (list (block found (count (fn (x) (if (= x 2) (return found x) false)) l)))) (f '(1 2 3))"),
         "(2)"
     );
 }
@@ -147,7 +145,7 @@ fn an_error_in_filter_and_remove_stands_at_their_call_or_in_the_function() {
 #[test]
 fn filter_and_remove_may_be_left_early_and_nest() {
     let text =
-        "(fn f (l) (list (block found (filter (fn (x) (if (= x 2) (return-from found 'early) true)) l)))) (f '(1 2 3))";
+        "(fn f (l) (list (block found (filter (fn (x) (if (= x 2) (return found 'early) true)) l)))) (f '(1 2 3))";
     assert_eq!(load(text), "(early)");
     assert_eq!(load("(filter (fn (l) (empty? (remove 'even? l))) '((2 4) (1 2) ()))"), "((2 4) ())");
 }
@@ -279,7 +277,7 @@ fn for_over_a_range_goes_over_what_the_list_holds() {
 
 #[test]
 fn for_over_a_range_makes_no_list() {
-    assert_eq!(load("(block b (for (x (range 0 9223372036854775807)) (if (= x 3) (return-from b x) ())))"), "3");
+    assert_eq!(load("(block b (for (x (range 0 9223372036854775807)) (if (= x 3) (return b x) ())))"), "3");
 }
 
 #[test]
@@ -329,7 +327,7 @@ fn an_error_in_map_stands_at_its_call_or_in_the_function() {
 
 #[test]
 fn map_may_be_left_early_and_nest() {
-    assert_eq!(load("(block b (map (fn (x) (if (= x 2) (return-from b 'early) x)) 5))"), "early");
+    assert_eq!(load("(block b (map (fn (x) (if (= x 2) (return b 'early) x)) 5))"), "early");
     assert_eq!(load("(map (fn (row) (map (fn (x) (+ x row)) 2)) 2)"), "((0 1) (1 2))");
 }
 
