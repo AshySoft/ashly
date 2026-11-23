@@ -336,3 +336,31 @@ fn map_may_be_left_early_and_nest() {
     assert_eq!(load("(block b (map (fn (x) (if (= x 2) (return-from b 'early) x)) 5))"), "early");
     assert_eq!(load("(map (fn (row) (map (fn (x) (+ x row)) 2)) 2)"), "((0 1) (1 2))");
 }
+
+#[test]
+fn nth_gives_the_element_at_an_index_counted_from_zero() {
+    assert_eq!(load("(list (nth 0 '(a b c)) (nth 2 '(a b c)) (nth 1 '(a (b) c)))"), "(a c (b))");
+    assert_eq!(load(&format!("(nth {} (range 1 {LONG}))", LONG - 1)), LONG.to_string());
+}
+
+#[test]
+fn an_index_a_list_does_not_reach_is_an_error() {
+    for (call, index) in [("(nth 3 '(a b c))", 3), ("(nth 0 ())", 0), ("(nth -1 '(a b))", -1), ("(nth -1 ())", -1)] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: no such element: {index}"));
+    }
+}
+
+#[test]
+fn nth_of_a_dotted_list_is_an_error_only_at_its_end() {
+    assert_eq!(load("(nth 1 '(a b . c))"), "b");
+    assert_eq!(load("(nth 2 '(a b . c))"), "1:1: not a list: c");
+}
+
+#[test]
+fn nth_takes_an_integer_and_a_list() {
+    assert_eq!(load("(nth 1.0 '(a b))"), "1:1: not an integer: 1.0");
+    assert_eq!(load("(nth '(a b) 1)"), "1:1: not an integer: (a b)");
+    assert_eq!(load("(nth 0 5)"), "1:1: not a list: 5");
+    assert_eq!(load("(nth 0 {:a 1})"), "1:1: not a list: {:a 1}");
+    assert_eq!(load("(nth 0)"), "1:1: wrong number of arguments: nth");
+}

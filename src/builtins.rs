@@ -22,6 +22,7 @@ pub(crate) enum Builtin {
     Cdr,
     List,
     Append,
+    Nth,
     Distinct,
     Identity,
     Range,
@@ -86,6 +87,7 @@ impl Builtin {
             "cdr" => Self::Cdr,
             "list" => Self::List,
             "append" => Self::Append,
+            "nth" => Self::Nth,
             "distinct" => Self::Distinct,
             "identity" => Self::Identity,
             "range" => Self::Range,
@@ -245,6 +247,7 @@ pub(crate) fn compute(
         (Builtin::Cdr, [list]) => Ok(cell(list, name)?.cdr.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Append, [lists @ .., last]) if !lists.is_empty() => append(lists, last),
+        (Builtin::Nth, [index, list]) => nth(index, list),
         (Builtin::Distinct, [list]) => distinct(list),
         (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
         (Builtin::Identity, [value]) => Ok(value.clone()),
@@ -348,6 +351,20 @@ fn with(mut table: Table, parts: &[Value]) -> Result<Value, ErrorKind> {
     }
     table.position = None;
     Ok(Value::Table(Rc::new(table)))
+}
+
+fn nth(index: &Value, list: &Value) -> Result<Value, ErrorKind> {
+    let mut left = integer(index).ok_or_else(|| ErrorKind::NotAnInteger(culprit(index)))?;
+    let mut rest = list;
+    loop {
+        match rest {
+            Value::Cons(cell) if left == 0 => return Ok(cell.car.clone()),
+            Value::Cons(cell) if left > 0 => rest = &cell.cdr,
+            Value::Cons(_) | Value::Empty => return Err(ErrorKind::NoElement(culprit(index))),
+            tail => return Err(ErrorKind::NotAList(culprit(tail))),
+        }
+        left -= 1;
+    }
 }
 
 fn append(lists: &[Value], last: &Value) -> Result<Value, ErrorKind> {
