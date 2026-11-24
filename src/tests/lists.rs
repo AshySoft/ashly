@@ -468,3 +468,28 @@ fn every_tells_whether_its_function_accepts_everything_and_stops_at_one_it_does_
     );
     assert_eq!(load("(let ((n 0)) (list (every? (fn (x) (set n (+ n 1)) (< x 3)) 1000) n))"), "(false 4)");
 }
+
+#[test]
+fn has_tells_whether_a_list_holds_a_value() {
+    assert_eq!(load("(list (has? '(1 2 3) 2) (has? '(1 2 3) 4) (has? () 1))"), "(true false false)");
+    assert_eq!(load("(list (has? '(true false) false) (has? '(a () b) ()) (has? '(a b) ()))"), "(true true false)");
+    assert_eq!(
+        load("(list (has? '(1) 1.0) (has? '(\"a\") \"a\") (has? '((1 2) {a 1}) '(1 2)) (has? '((1 2) {a 1}) {a 1}))"),
+        "(false true true true)"
+    );
+    assert_eq!(load("(let ((f (fn () 1))) (list (has? (list f) f) (has? (list f) (fn () 1))))"), "(true false)");
+    assert_eq!(load(&format!("(has? (range 1 {LONG}) {LONG})")), "true");
+}
+
+#[test]
+fn has_of_a_list_reads_no_further_than_the_first_equal_element() {
+    assert_eq!(load("(has? '(1 2 . 3) 2)"), "true");
+    assert_eq!(load("(has? '(1 2 . 3) 4)"), "1:1: not a list: 3");
+}
+
+#[test]
+fn has_of_anything_but_a_list_or_a_table_is_an_error() {
+    assert_eq!(load("(list\n  (has? 5 1))"), "2:3: not a list or a table: 5");
+    assert_eq!(load("(has? \"abc\" \"a\")"), "1:1: not a list or a table: \"abc\"");
+    assert_eq!(load("(has? {a 1} '(a))"), "1:1: not a key: (a)");
+}

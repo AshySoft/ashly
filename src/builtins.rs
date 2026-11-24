@@ -262,7 +262,7 @@ pub(crate) fn compute(
             with(table, &[])
         }
         (Builtin::Get, [table, key]) => of(table)?.get(key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key))),
-        (Builtin::Has, [table, key]) => Ok(truth(of(table)?.get(key)?.is_some())),
+        (Builtin::Has, [collection, value]) => has(collection, value).map(truth),
         (Builtin::Pairs, [table]) => Ok(of(table)?.pairs()),
         (Builtin::Length, [collection]) => length(collection),
         (Builtin::Equal, [left, right]) => Ok(truth(equal(left, right))),
@@ -379,6 +379,23 @@ fn nth(index: &Value, list: &Value) -> Result<Value, ErrorKind> {
         }
         left -= 1;
     }
+}
+
+fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
+    let mut rest = match collection {
+        Value::Table(table) => return Ok(table.get(value)?.is_some()),
+        Value::Cons(_) | Value::Empty => collection,
+        _ => return Err(ErrorKind::HoldsNothing(culprit(collection))),
+    };
+    let atom = value.is_key();
+    while let Value::Cons(cell) = rest {
+        let same = if atom { equal_atoms(&cell.car, value) } else { equal(&cell.car, value) };
+        if same {
+            return Ok(true);
+        }
+        rest = &cell.cdr;
+    }
+    if matches!(rest, Value::Empty) { Ok(false) } else { Err(ErrorKind::NotAList(culprit(rest))) }
 }
 
 fn append(lists: &[Value], last: &Value) -> Result<Value, ErrorKind> {
