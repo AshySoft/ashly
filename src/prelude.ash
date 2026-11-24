@@ -90,6 +90,9 @@
                form)))
     (walk form ())))
 
+(fn always (value)
+  (fn (_...) value))
+
 (fn listed (value)
   (if (list? value) value (list value)))
 

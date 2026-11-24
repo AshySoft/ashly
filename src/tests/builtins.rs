@@ -270,3 +270,13 @@ fn identity_gives_back_its_one_argument() {
     assert_eq!(load("(identity)"), "1:1: wrong number of arguments: identity");
     assert_eq!(load("(identity 1 2)"), "1:1: wrong number of arguments: identity");
 }
+
+#[test]
+fn always_gives_a_function_that_gives_its_value() {
+    assert_eq!(load("(let ((f (always '(1)))) (list (call f) (call f 2) (call f 2 :k 3)))"), "((1) (1) (1))");
+    assert_eq!(
+        load("(list (map (always 0) '(a b)) (collect (zip '(a b) (always 0))) (find 'zero? (always 0)))"),
+        "((0 0) ((a 0) (b 0)) 0)"
+    );
+    assert_eq!(load("(always)"), "1:1: wrong number of arguments: always");
+}
