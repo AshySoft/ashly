@@ -146,6 +146,19 @@
                  generators))))
       (inner zip things more...)))
 
+(fn partition (n things :even false)
+  (if (fn? things)
+      (let ((n (inner positive n)))
+        (fn (end)
+          (let ((group ()) (left n) (ended false))
+            (until (or ended (= left 0))
+              (let ((thing (call things end)))
+                (if (equal thing end)
+                    (set ended true)
+                    (set group (cons thing group) left (- left 1)))))
+            (if (or (empty? group) (and ended even)) end (reverse group)))))
+      (inner partition n things even)))
+
 (fn join (things :separator "")
   (inner join (if (fn? things) (collect things) things) separator))
 

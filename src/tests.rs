@@ -14,6 +14,7 @@ mod macros;
 mod memory;
 mod modules;
 mod numbers;
+mod partition;
 mod patterns;
 mod prelude;
 mod printer;

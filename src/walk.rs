@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use crate::builtins::Range;
 use crate::error::ErrorKind;
-use crate::mappings::pairs;
+use crate::mappings::{gather, pairs};
 use crate::printer::culprit;
 use crate::value::{Function, Symbol, Value};
 
@@ -69,4 +69,20 @@ pub(crate) fn zip(walked: &[Value]) -> Result<Value, ErrorKind> {
         }
         rows.push(Value::list(&row));
     }
+}
+
+pub(crate) fn partition(count: usize, things: &Value, even: bool) -> Result<Value, ErrorKind> {
+    let mut place = start(things.clone())?;
+    let (mut groups, mut group) = (Vec::new(), Vec::new());
+    while let Some(thing) = advance(&mut place) {
+        group.push(thing);
+        if group.len() == count {
+            groups.push(gather(things, &group)?);
+            group.clear();
+        }
+    }
+    if !even && !group.is_empty() {
+        groups.push(gather(things, &group)?);
+    }
+    Ok(Value::list(&groups))
 }

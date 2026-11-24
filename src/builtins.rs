@@ -9,7 +9,7 @@ use crate::printer::{Culprit, culprit};
 use crate::reader::is_keyword;
 use crate::strings::{join, string};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::walk::zip;
+use crate::walk::{partition, zip};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -33,6 +33,8 @@ pub(crate) enum Builtin {
     Range,
     Zip,
     Gather,
+    Positive,
+    Partition,
     Table,
     With,
     Without,
@@ -100,6 +102,8 @@ impl Builtin {
             "zip" => Self::Zip,
             "join" => Self::Join,
             "gather" => Self::Gather,
+            "positive" => Self::Positive,
+            "partition" => Self::Partition,
             _ => unreachable!("the prelude names no other"),
         }
     }
@@ -303,6 +307,10 @@ pub(crate) fn compute(
         (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
         (Builtin::Identity, [value]) => Ok(value.clone()),
         (Builtin::Zip, [_, ..]) => zip(arguments),
+        (Builtin::Positive, [count]) => positive(count).map(|_| count.clone()),
+        (Builtin::Partition, [count, things, even]) => {
+            partition(positive(count)?, things, !matches!(even, Value::False))
+        }
         (Builtin::Gather, [given, backwards]) => {
             let mut things: Vec<Value> = items(backwards).cloned().collect();
             things.reverse();
@@ -427,6 +435,12 @@ fn reverse(collection: &Value) -> Result<Value, ErrorKind> {
         }
         _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
     }
+}
+
+fn positive(count: &Value) -> Result<usize, ErrorKind> {
+    let positive = integer(count).ok_or_else(|| ErrorKind::NotAnInteger(culprit(count)))?;
+    let positive = usize::try_from(positive).ok().filter(|&positive| positive > 0);
+    positive.ok_or_else(|| ErrorKind::CountBelowOne(culprit(count)))
 }
 
 fn times(options: &[Value], default: usize) -> Result<usize, ErrorKind> {
