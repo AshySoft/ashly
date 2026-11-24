@@ -219,3 +219,42 @@ fn expand_takes_one_form() {
     assert_eq!(load("(expand)"), "1:1: wrong number of arguments: expand");
     assert_eq!(load("(expand 1 2)"), "1:1: wrong number of arguments: expand");
 }
+
+#[test]
+fn with_gensyms_names_fresh_symbols() {
+    let swap = "(macro swap (a b) (with-gensyms (held) `(let ((,held ,a)) (set ,a ,b ,b ,held))))";
+    assert_eq!(load(&format!("{swap} (let ((held 1) (y 2)) (swap held y) (list held y))")), "(2 1)");
+    assert_eq!(load("(with-gensyms (a b) (list (symbol? a) (= a b) (= a a)))"), "(true false true)");
+    assert_eq!(load("(with-gensyms () 1 2)"), "2");
+    assert_eq!(load("(var n 0) (with-gensyms (a) (set n 1) (set n (+ n 1)) n)"), "2");
+}
+
+#[test]
+fn once_only_evaluates_forms_once_and_in_order() {
+    let square = "(macro square (x) (once-only (x) `(* ,x ,x)))";
+    assert_eq!(load(&format!("{square} (let ((n 3)) (list (square (set n (+ n 1))) n))")), "(16 4)");
+    let least = "(macro least (a b) (once-only (a b) `(if (< ,b ,a) ,b ,a)))";
+    let calls = "(var said ()) (fn say (x) (set said (cons x said)) x)";
+    assert_eq!(load(&format!("{least} {calls} (list (least (say 2) (say 1)) said)")), "(1 (1 2))");
+    assert_eq!(
+        load(&format!("{square} (list (square 5) (let ((g1 2)) (square g1)) (square (square 2)))")),
+        "(25 4 16)"
+    );
+}
+
+#[test]
+fn once_only_gives_its_last_form_around_fresh_symbols() {
+    assert_eq!(load("(macro m (x) (once-only (x) (list x) `(list ,x ,x))) (m (+ 1 2))"), "(3 3)");
+    assert_eq!(load("(macro m () (once-only () '(+ 1 2))) (list (expand '(#/m)) (m))"), "((let () (+ 1 2)) 3)");
+    let taken = "(let (((_ ((symbol form)) (_ x y)) (expand '(#/m (f) (g))))) (list form x (= symbol y)))";
+    assert_eq!(load(&format!("(macro m (x y) (once-only (y) `(list ,x ,y))) {taken}")), "((g) (f) true)");
+}
+
+#[test]
+fn names_for_fresh_symbols_are_names() {
+    for name in ["with-gensyms", "once-only"] {
+        assert_eq!(load(&format!("({name} (1) 2)")), "1:1: not a name: 1");
+        assert_eq!(load(&format!("({name} ())")), format!("1:1: wrong number of arguments: {name}"));
+        assert_eq!(load(&format!("({name} a 2)")), "1:1: not a list, a table, a string, an integer or a generator: a");
+    }
+}

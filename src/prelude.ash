@@ -90,6 +90,16 @@
                form)))
     (walk form ())))
 
+(macro with-gensyms (names form more...)
+  `(let ,(map (fn (name) `(,name (gensym))) names) ,form ,@more))
+
+(macro once-only (names form more...)
+  (let ((fresh (map (fn (_) (gensym)) names)))
+    `(with-gensyms ,fresh
+       (list 'let
+             (list ,@(map (fn ((symbol name)) `(list ,symbol ,name)) (zip fresh names)))
+             (let ,(zip names fresh) ,form ,@more)))))
+
 (fn always (value)
   (fn (_...) value))
 
