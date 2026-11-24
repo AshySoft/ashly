@@ -1,4 +1,5 @@
 use std::fmt::Write;
+use std::iter;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
@@ -7,6 +8,8 @@ use crate::error::ErrorKind;
 use crate::printer::culprit;
 use crate::value::Value;
 use crate::walk::{advance, start};
+
+const MOST_DECIMALS: usize = 1074;
 
 const COMBINED_ACCENTS: RangeInclusive<char> = '\u{300}'..='\u{36f}';
 
@@ -34,6 +37,26 @@ pub(crate) fn join(things: &Value, separator: &Value) -> Result<Value, ErrorKind
         first = false;
     }
     Ok(Value::String(Rc::new(joined)))
+}
+
+pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, ErrorKind> {
+    let (digits, held) = match *value {
+        Value::Integer(integer) => (integer.to_string(), 0),
+        Value::Float(float) => {
+            let held = count.min(MOST_DECIMALS);
+            (format!("{:.held$}", float.get()), held)
+        }
+        _ => return Err(ErrorKind::NotANumber(culprit(value))),
+    };
+    let mut text = match digits.strip_prefix('-') {
+        Some(zeros) if !zeros.contains(|digit| matches!(digit, '1'..='9')) => zeros.to_owned(),
+        _ => digits,
+    };
+    if held == 0 && count > 0 {
+        text.push('.');
+    }
+    text.extend(iter::repeat_n('0', count - held));
+    Ok(Value::String(Rc::new(text)))
 }
 
 pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, ErrorKind> {

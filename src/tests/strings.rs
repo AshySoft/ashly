@@ -269,3 +269,43 @@ fn split_takes_a_string_and_a_separator_that_is_not_empty() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
     }
 }
+
+#[test]
+fn decimals_writes_a_number_rounded_to_a_count_of_them() {
+    for (call, text) in [
+        ("3.14159 2", "3.14"),
+        ("3.14159 0", "3"),
+        ("2 2", "2.00"),
+        ("2 0", "2"),
+        ("-7 1", "-7.0"),
+        ("9223372036854775807 3", "9223372036854775807.000"),
+        ("0.125 2", "0.12"),
+        ("0.375 2", "0.38"),
+        ("2.5 0", "2"),
+        ("1.005 2", "1.00"),
+        ("99.995 1", "100.0"),
+        ("-1.25 1", "-1.2"),
+        ("-0.001 2", "0.00"),
+        ("-0.006 2", "-0.01"),
+        ("-0.4 0", "0"),
+        ("0 3", "0.000"),
+        ("0.1 20", "0.10000000000000000555"),
+        ("100000000000000000000.0 1", "100000000000000000000.0"),
+    ] {
+        assert_eq!(load(&format!("(decimals {call})")), format!("\"{text}\""), "{call}");
+    }
+    assert_eq!(load("(list (length (decimals 0.1 70000)) (length (decimals 1 70000)))"), "(70002 70002)");
+}
+
+#[test]
+fn decimals_takes_a_number_and_a_count() {
+    for (call, error) in [
+        ("(decimals 'a 2)", "not a number: a"),
+        ("(decimals \"1\" 2)", "not a number: \"1\""),
+        ("(decimals 1 -1)", "count below 0: -1"),
+        ("(decimals 1 1.5)", "not an integer: 1.5"),
+        ("(decimals 1)", "wrong number of arguments: decimals"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
+    }
+}
