@@ -235,10 +235,12 @@ fn equal_compares_backquote_forms_by_their_contents() {
 }
 
 #[test]
-fn append_joins_two_or_more_lists_in_order() {
+fn append_joins_any_number_of_lists_in_order() {
     assert_eq!(load("(append '(a b) '(c))"), "(a b c)");
     assert_eq!(load("(append '(a) () '(b (c)) () '(d))"), "(a b (c) d)");
-    assert_eq!(load("(append () ())"), "()");
+    assert_eq!(load("(list (append () ()) (append ()) (append))"), "(() () ())");
+    assert_eq!(load("(append '(a b))"), "(a b)");
+    assert_eq!(load("(map (fn (alist) (append alist...)) '(() ((a 1)) ((a 1) (b 2))))"), "(() (a 1) (a 1 b 2))");
 }
 
 #[test]
@@ -247,16 +249,11 @@ fn append_leaves_its_lists_as_they_were() {
 }
 
 #[test]
-fn append_needs_two_arguments() {
-    assert_eq!(load("(append)"), "1:1: wrong number of arguments: append");
-    assert_eq!(load("(append '(1))"), "1:1: wrong number of arguments: append");
-}
-
-#[test]
 fn append_takes_only_proper_lists() {
     assert_eq!(load("(append 1 '(a))"), "1:1: not a list: 1");
     assert_eq!(load("(append '(a) 1)"), "1:1: not a list: 1");
-    assert_eq!(load("(append '(a) 'b '(d))"), "1:1: not a list: b");
+    assert_eq!(load("(append '(a) 'b 'c)"), "1:1: not a list: b");
+    assert_eq!(load("(append 1)"), "1:1: not a list: 1");
 }
 
 #[test]

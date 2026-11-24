@@ -81,7 +81,7 @@ fn pairs_gives_a_list_of_the_keys_and_values_in_order() {
 
 #[test]
 fn the_lists_pairs_gives_make_the_table_again() {
-    assert_eq!(load("(let ((t {:a 1 :b '(2)})) (equal t (table (append () (pairs t)...)...)))"), "true");
+    assert_eq!(load("(let ((t {:a 1 :b '(2)})) (equal t (table (append (pairs t)...)...)))"), "true");
     assert_eq!(load("(let ((((k v) others...) (pairs {:a 1 :b 2}))) (list k v others))"), "(:a 1 ((:b 2)))");
 }
 

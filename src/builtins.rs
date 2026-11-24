@@ -262,7 +262,7 @@ pub(crate) fn compute(
         (Builtin::First, [list]) => Ok(cell(list, name)?.first.clone()),
         (Builtin::Rest, [list]) => Ok(cell(list, name)?.rest.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
-        (Builtin::Append, [lists @ .., last]) if !lists.is_empty() => append(lists, last),
+        (Builtin::Append, lists) => append(lists),
         (Builtin::Nth, [index, list]) => nth(index, list),
         (Builtin::Distinct, [list]) => distinct(list),
         (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
@@ -467,11 +467,13 @@ fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
     }
 }
 
-fn append(lists: &[Value], last: &Value) -> Result<Value, ErrorKind> {
-    let proper = |list| elements(list).ok_or_else(|| ErrorKind::NotAList(culprit(list)));
-    let lists: Vec<Vec<&Value>> = lists.iter().map(proper).collect::<Result<_, _>>()?;
-    proper(last)?;
-    Ok(lists.into_iter().flatten().rfold(last.clone(), |rest, first| Value::cons(first.clone(), rest, None)))
+fn append(lists: &[Value]) -> Result<Value, ErrorKind> {
+    if let Some(other) = lists.iter().find(|list| !list.is_list()) {
+        return Err(ErrorKind::NotAList(culprit(other)));
+    }
+    let Some((last, lists)) = lists.split_last() else { return Ok(Value::Empty) };
+    let elements: Vec<&Value> = lists.iter().flat_map(items).collect();
+    Ok(elements.into_iter().rfold(last.clone(), |rest, first| Value::cons(first.clone(), rest, None)))
 }
 
 #[inline]
