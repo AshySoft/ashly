@@ -1,9 +1,11 @@
 use std::cmp::Ordering;
 use std::f64::consts::PI;
 use std::iter;
+use std::ops::{BitAnd, BitOr, BitXor};
 use std::rc::Rc;
 
 use crate::analyzer::{elements, items};
+use crate::bits;
 use crate::error::ErrorKind;
 use crate::mappings::{Index, each, gather, get, get_each, lookup, only, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
@@ -85,6 +87,14 @@ pub(crate) enum Builtin {
     Real(fn(f64) -> f64, Domain),
     Arctangent,
     Near,
+    BitNot,
+    Bits(i8, fn(i64, i64) -> i64),
+    BitShift,
+    BitCount,
+    BitLength,
+    BitSet,
+    BitField,
+    BitString,
     Gcd,
     Lcm,
     Even,
@@ -166,6 +176,13 @@ impl Builtin {
                 | Self::Power
                 | Self::Extreme(_)
                 | Self::Log
+                | Self::BitNot
+                | Self::Bits(..)
+                | Self::BitShift
+                | Self::BitCount
+                | Self::BitLength
+                | Self::BitSet
+                | Self::BitField
                 | Self::Real(..)
                 | Self::Arctangent
                 | Self::Gcd
@@ -240,6 +257,16 @@ impl Builtin {
             "asinh" => Self::Real(f64::asinh, Domain::Every),
             "acosh" => Self::Real(f64::acosh, Domain::FromOne),
             "atanh" => Self::Real(f64::atanh, Domain::Unit),
+            "bit-not" => Self::BitNot,
+            "bit-and" => Self::Bits(-1, i64::bitand),
+            "bit-or" => Self::Bits(0, i64::bitor),
+            "bit-xor" => Self::Bits(0, i64::bitxor),
+            "bit-shift" => Self::BitShift,
+            "bit-count" => Self::BitCount,
+            "bit-length" => Self::BitLength,
+            "bit-set?" => Self::BitSet,
+            "bit-field" => Self::BitField,
+            "bit-string" => Self::BitString,
             "gcd" => Self::Gcd,
             "lcm" => Self::Lcm,
             "even?" => Self::Even,
@@ -459,6 +486,14 @@ pub(crate) fn compute(
         (Builtin::Real(of, domain), [value]) => real(value, name, of, domain),
         (Builtin::Arctangent, [y, options @ ..]) => arctangent(y, options),
         (Builtin::Near, [x, y, rel, abs]) => near(x, y, rel, abs).map(truth),
+        (Builtin::BitNot, [value]) => bits::complement(value),
+        (Builtin::Bits(first, combined), values) => bits::combine(values, first.into(), combined),
+        (Builtin::BitShift, [value, count]) => bits::shift(value, count),
+        (Builtin::BitCount, [value]) => bits::count(value),
+        (Builtin::BitLength, [value]) => bits::length(value),
+        (Builtin::BitSet, [value, index]) => bits::is_set(value, index).map(truth),
+        (Builtin::BitField, [value, options @ ..]) => bits::field(value, options),
+        (Builtin::BitString, [value, options @ ..]) => bits::string(value, options),
         (Builtin::Gcd, integers) => gcd(integers, name),
         (Builtin::Lcm, integers) => lcm(integers, name),
         (Builtin::Even, [value]) => Ok(truth(parity(value)? == 0)),
@@ -487,18 +522,24 @@ fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, ErrorKind> {
     }
 }
 
-pub(crate) fn option<'a>(options: &'a [Value], name: &str) -> Result<Option<&'a Value>, ErrorKind> {
-    let (pairs, rest) = options.as_chunks();
-    let mut found = None;
+pub(crate) fn option<'a>(given: &'a [Value], name: &str) -> Result<Option<&'a Value>, ErrorKind> {
+    let [value] = options(given, [name])?;
+    Ok(value)
+}
+
+pub(crate) fn options<'a, const N: usize>(
+    given: &'a [Value],
+    names: [&str; N],
+) -> Result<[Option<&'a Value>; N], ErrorKind> {
+    let (pairs, rest) = given.as_chunks();
+    let mut found = [None; N];
     for [keyword, value] in pairs {
-        match keyword {
-            Value::Keyword(known) if known.name() == name => {
-                if found.replace(value).is_some() {
-                    return Err(ErrorKind::GivenTwice(culprit(keyword)));
-                }
-            }
-            Value::Keyword(_) => return Err(ErrorKind::UnknownKeyword(culprit(keyword))),
-            _ => return Err(ErrorKind::NotAKeyword(culprit(keyword))),
+        let Value::Keyword(known) = keyword else { return Err(ErrorKind::NotAKeyword(culprit(keyword))) };
+        let Some(index) = names.iter().position(|name| known.name() == *name) else {
+            return Err(ErrorKind::UnknownKeyword(culprit(keyword)));
+        };
+        if found[index].replace(value).is_some() {
+            return Err(ErrorKind::GivenTwice(culprit(keyword)));
         }
     }
     match rest {
@@ -575,11 +616,11 @@ fn around(length: usize, from: i128, to: Option<i128>) -> impl DoubleEndedIterat
     (from..to).map(move |at| usize::try_from(at.rem_euclid(length)).expect("a position is within the collection"))
 }
 
-fn whole(value: &Value) -> Result<i64, ErrorKind> {
+pub(crate) fn whole(value: &Value) -> Result<i64, ErrorKind> {
     integer(value).ok_or_else(|| ErrorKind::NotAnInteger(culprit(value)))
 }
 
-fn natural(count: &Value) -> Result<usize, ErrorKind> {
+pub(crate) fn natural(count: &Value) -> Result<usize, ErrorKind> {
     usize::try_from(whole(count)?).map_err(|_| ErrorKind::NegativeCount(culprit(count)))
 }
 

@@ -1,3 +1,4 @@
+mod bits;
 mod builtins;
 mod calls;
 mod case;

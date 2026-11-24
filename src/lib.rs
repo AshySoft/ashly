@@ -1,4 +1,5 @@
 mod analyzer;
+mod bits;
 mod builtins;
 mod code;
 mod collector;
