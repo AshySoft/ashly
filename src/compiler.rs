@@ -616,6 +616,7 @@ impl<'a> Compiler<'a> {
                 (Builtin::Empty, 1) => Op::Empty(builtin),
                 (Builtin::Not, 1) => Op::Not,
                 (Builtin::Print, 2) => Op::Print,
+                (Builtin::Sleep, 1) => Op::Sleep,
                 _ => Op::Builtin { builtin, count },
             },
             op => op,

@@ -333,6 +333,9 @@
 (fn print (value :end "\n")
   (inner print value end))
 
+(fn sleep (seconds)
+  (inner sleep seconds))
+
 (fn reduce (f things start)
   (for (thing things)
     (set start (call f start thing)))

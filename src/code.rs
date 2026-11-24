@@ -69,6 +69,7 @@ pub(crate) enum Op {
     Empty(usize),
     Not,
     Print,
+    Sleep,
     Builtin { builtin: usize, count: usize },
     Global { global: usize, count: usize, tail: bool },
     Local { callee: usize, count: usize, tail: bool },
@@ -243,6 +244,7 @@ impl Code {
             Op::Empty(_) => "empty?".to_owned(),
             Op::Not => "not".to_owned(),
             Op::Print => "print".to_owned(),
+            Op::Sleep => "sleep".to_owned(),
             Op::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].1.name()),
             Op::Global { global, count, tail: is_tail } => {
                 format!("call {} {count}{}", names.operators[global].name(), tail(is_tail))
