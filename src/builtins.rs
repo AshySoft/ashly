@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::iter;
 use std::rc::Rc;
 
 use crate::analyzer::{elements, items};
@@ -24,6 +25,7 @@ pub(crate) enum Builtin {
     Nth,
     Last,
     ButLast,
+    Repeat,
     Distinct,
     Identity,
     Range,
@@ -101,6 +103,7 @@ impl Builtin {
             "nth" => Self::Nth,
             "last" => Self::Last,
             "but-last" => Self::ButLast,
+            "repeat" => Self::Repeat,
             "distinct" => Self::Distinct,
             "identity" => Self::Identity,
             "range" => Self::Range,
@@ -279,6 +282,7 @@ pub(crate) fn compute(
         (Builtin::Nth, [index, list]) => nth(index, list),
         (Builtin::Last, [list, options @ ..]) => last(list, options),
         (Builtin::ButLast, [list, options @ ..]) => but_last(list, options),
+        (Builtin::Repeat, [value, options @ ..]) => repeat(value, options),
         (Builtin::Distinct, [list]) => distinct(list),
         (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
         (Builtin::Identity, [value]) => Ok(value.clone()),
@@ -368,14 +372,19 @@ fn but_last(list: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
 }
 
 fn before_last(list: &Value, options: &[Value]) -> Result<usize, ErrorKind> {
-    let last = match option(options, "n")? {
-        None => 1,
-        Some(count) => {
-            let last = integer(count).ok_or_else(|| ErrorKind::NotAnInteger(culprit(count)))?;
-            usize::try_from(last).map_err(|_| ErrorKind::NegativeCount(culprit(count)))?
-        }
-    };
+    let last = times(options, 1)?;
     if list.is_list() { Ok(items(list).count().saturating_sub(last)) } else { Err(ErrorKind::NotAList(culprit(list))) }
+}
+
+fn repeat(value: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
+    let repeated = iter::repeat_n(value, times(options, 0)?);
+    Ok(repeated.fold(Value::Empty, |rest, value| Value::cons(value.clone(), rest, None)))
+}
+
+fn times(options: &[Value], default: usize) -> Result<usize, ErrorKind> {
+    let Some(count) = option(options, "n")? else { return Ok(default) };
+    let times = integer(count).ok_or_else(|| ErrorKind::NotAnInteger(culprit(count)))?;
+    usize::try_from(times).map_err(|_| ErrorKind::NegativeCount(culprit(count)))
 }
 
 fn distinct(list: &Value) -> Result<Value, ErrorKind> {

@@ -517,3 +517,23 @@ fn last_and_but_last_take_a_list_and_a_count() {
         assert_eq!(load(&format!("({function})")), format!("1:1: wrong number of arguments: {function}"));
     }
 }
+
+#[test]
+fn repeat_gives_a_list_of_a_value_over_and_over() {
+    assert_eq!(load("(list (repeat 'a :n 5) (repeat () :n 3) (repeat '(1) :n 1))"), "((a a a a a) (() () ()) ((1)))");
+    assert_eq!(load("(list (repeat ()) (repeat 'a) (repeat 'a :n 0))"), "(() () ())");
+    assert_eq!(load(&format!("(length (repeat 'a :n {LONG}))")), LONG.to_string());
+}
+
+#[test]
+fn repeat_takes_a_value_and_a_count() {
+    for (call, error) in [
+        ("(repeat 'a :n -1)", "count below 0: -1"),
+        ("(repeat 'a :n 2.0)", "not an integer: 2.0"),
+        ("(repeat 'a :n '(1 2))", "not an integer: (1 2)"),
+        ("(repeat 'a 2)", "not a keyword: 2"),
+        ("(repeat)", "wrong number of arguments: repeat"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
+    }
+}
