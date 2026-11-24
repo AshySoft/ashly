@@ -210,6 +210,9 @@
                   (call things end))))))
       (inner slice things from to)))
 
+(fn cycle (collection :from 0 :to false)
+  (inner cycle collection from to))
+
 (fn join (things :separator "")
   (inner join (if (fn? things) (collect things) things) separator))
 

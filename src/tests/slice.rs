@@ -75,3 +75,33 @@ fn slice_takes_things_and_positions() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
     }
 }
+
+#[test]
+fn cycle_goes_around_a_list_or_a_string() {
+    each(&[
+        ("(list (cycle '(a b c d) :from 1) (cycle '(a b c d) :from -1) (cycle '(a b)))", "((b c d a) (d a b c) (a b))"),
+        (
+            "(list (cycle '(a b c) :to 7) (cycle '(a b c d) :from 3 :to 6) (cycle '(a b c d) :from -1 :to 2))",
+            "((a b c a b c a) (d a b) (d a b))",
+        ),
+        ("(list (cycle '(a b c) :from -7 :to -4) (cycle '(a b c) :from 10 :to 12))", "((c a b) (b c))"),
+        ("(list (cycle \"elf\" :from 1) (cycle \"élan\" :from -2 :to 5))", "(\"lfe\" \"anélané\")"),
+        ("(list (cycle '(a b) :from 2 :to 2) (cycle '(a b) :from 2 :to 1) (cycle \"ab\" :to 0))", "(() () \"\")"),
+        ("(list (cycle () :to 9223372036854775807) (cycle \"\" :from 3) (cycle ()))", "(() \"\" ())"),
+        ("(cycle '(a b) :from 9223372036854775807)", "(b a)"),
+        (&format!("(length (cycle '(a b c) :to {LONG}))"), &LONG.to_string()),
+    ]);
+}
+
+#[test]
+fn cycle_takes_a_list_or_a_string_and_positions() {
+    for (call, error) in [
+        ("(cycle {a 1} :to 3)", "not a list or a string: {a 1}"),
+        ("(cycle 5)", "not a list or a string: 5"),
+        ("(cycle '(a) :from 1.5)", "not an integer: 1.5"),
+        ("(cycle '(a) :to 'b)", "not an integer: b"),
+        ("(cycle)", "wrong number of arguments: cycle"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
+    }
+}

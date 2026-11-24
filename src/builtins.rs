@@ -39,6 +39,7 @@ pub(crate) enum Builtin {
     Flatten,
     Natural,
     Slice,
+    Cycle,
     Table,
     With,
     Without,
@@ -112,6 +113,7 @@ impl Builtin {
             "flatten" => Self::Flatten,
             "natural" => Self::Natural,
             "slice" => Self::Slice,
+            "cycle" => Self::Cycle,
             _ => unreachable!("the prelude names no other"),
         }
     }
@@ -317,6 +319,7 @@ pub(crate) fn compute(
         (Builtin::Zip, [_, ..]) => zip(arguments),
         (Builtin::Chain, [things]) => chain(things),
         (Builtin::Flatten, [things]) => flatten(things),
+        (Builtin::Cycle, [collection, from, to]) => cycle(collection, from, to),
         (Builtin::Natural, [count]) => natural(count).map(|_| count.clone()),
         (Builtin::Slice, [things, from, to]) => {
             let to = if matches!(to, Value::False) { usize::MAX } else { natural(to)? };
@@ -460,6 +463,34 @@ fn positive(count: &Value) -> Result<usize, ErrorKind> {
 
 fn times(options: &[Value], default: usize) -> Result<usize, ErrorKind> {
     option(options, "n")?.map_or(Ok(default), natural)
+}
+
+fn cycle(collection: &Value, from: &Value, to: &Value) -> Result<Value, ErrorKind> {
+    let position = |value| integer(value).map(i128::from).ok_or_else(|| ErrorKind::NotAnInteger(culprit(value)));
+    let from = position(from)?;
+    let to = if matches!(to, Value::False) { None } else { Some(position(to)?) };
+    match collection {
+        Value::String(text) => {
+            let characters: Vec<char> = text.chars().collect();
+            let mut cycled = String::new();
+            let around = around(characters.len(), from, to);
+            cycled.try_reserve(around.size_hint().0).map_err(|_| ErrorKind::TooLong)?;
+            cycled.extend(around.map(|at| characters[at]));
+            Ok(Value::String(Rc::new(cycled)))
+        }
+        Value::Cons(_) | Value::Empty => {
+            let elements: Vec<&Value> = items(collection).collect();
+            let around = around(elements.len(), from, to);
+            Ok(around.rev().fold(Value::Empty, |rest, at| Value::cons(elements[at].clone(), rest, None)))
+        }
+        _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
+    }
+}
+
+fn around(length: usize, from: i128, to: Option<i128>) -> impl DoubleEndedIterator<Item = usize> {
+    let length = i128::try_from(length).expect("a collection fits in memory");
+    let to = if length == 0 { from } else { to.unwrap_or(from + length) };
+    (from..to).map(move |at| usize::try_from(at.rem_euclid(length)).expect("a position is within the collection"))
 }
 
 fn natural(count: &Value) -> Result<usize, ErrorKind> {
