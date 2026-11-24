@@ -12,7 +12,7 @@ use crate::modules::{self, CORE};
 use crate::printer::{Culprit, culprit};
 use crate::table::Table;
 use crate::value::{Cons, Function, Symbol, Value};
-use crate::walk::{self, PLACE, Place, advance, generator, start};
+use crate::walk::{self, PLACE, Place, advance, beside, generator, start};
 use crate::{Interpreter, Operator};
 
 const OPERAND: &str = "the compiler counted the operands";
@@ -534,9 +534,10 @@ impl Interpreter {
                     m.current.pc = target;
                 }
             }
-            Op::Walk => {
+            Op::Walk | Op::WalkBeside => {
                 let walked = m.pop();
-                let place = start(walked).map_err(|kind| self.fail(kind))?;
+                let place = if matches!(op, Op::Walk) { start(walked) } else { beside(walked) };
+                let place = place.map_err(|kind| self.fail(kind))?;
                 self.machine.stack.extend(place);
             }
             Op::WalkRange(count) => {

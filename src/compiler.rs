@@ -113,7 +113,7 @@ impl<'a> Compiler<'a> {
             | Op::Arg(_)
             | Op::RestArgs(_)
             | Op::Next { .. } => (1, 0),
-            Op::Walk => (3, 1),
+            Op::Walk | Op::WalkBeside => (3, 1),
             Op::WalkRange(count) => (3, count),
             Op::Pop
             | Op::JumpIfFalse(_)
@@ -358,11 +358,11 @@ impl<'a> Compiler<'a> {
             Kind::Call(callee, walked) if matches!(&**callee, Callee::Global(name) if name.name() == ZIP) => &**walked,
             _ => &[],
         };
-        for walked in zipped {
-            self.place(walked, value.at);
+        for (index, walked) in zipped.iter().enumerate() {
+            self.place(walked, if index == 0 { Op::Walk } else { Op::WalkBeside }, value.at);
         }
         if zipped.is_empty() {
-            self.place(value, *bound);
+            self.place(value, Op::Walk, *bound);
         }
         let depth = self.state().depth;
         let next = match (zipped.len(), names(target)) {
@@ -408,7 +408,7 @@ impl<'a> Compiler<'a> {
         self.constant(Value::Empty, at);
     }
 
-    fn place(&mut self, walked: &Node, at: Position) {
+    fn place(&mut self, walked: &Node, walk: Op, at: Position) {
         match &walked.kind {
             Kind::Call(callee, arguments) if matches!(**callee, Callee::Builtin(Builtin::Range, _)) => {
                 for argument in arguments {
@@ -418,7 +418,7 @@ impl<'a> Compiler<'a> {
             }
             _ => {
                 self.node(walked, false);
-                self.emit(Op::Walk, at);
+                self.emit(walk, at);
             }
         }
     }

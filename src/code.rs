@@ -40,6 +40,7 @@ pub(crate) enum Op {
     JumpIfFalse(usize),
     Case(usize),
     Walk,
+    WalkBeside,
     WalkRange(usize),
     Next { slot: usize, target: usize },
     Ended { slot: usize, target: usize },
@@ -206,6 +207,7 @@ impl Code {
                 format!("case {}", targets.join(", "))
             }
             Op::Walk => "walk".to_owned(),
+            Op::WalkBeside => "walk-beside".to_owned(),
             Op::WalkRange(count) => format!("walk-range {count}"),
             Op::Next { slot, target } => format!("next {slot} else {target}"),
             Op::Ended { slot, target } => format!("ended {slot} then {target}"),

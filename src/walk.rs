@@ -25,6 +25,13 @@ pub(crate) fn start(walked: Value) -> Result<Place, ErrorKind> {
     }
 }
 
+pub(crate) fn beside(walked: Value) -> Result<Place, ErrorKind> {
+    match walked {
+        Value::Cons(_) | Value::Empty | Value::Table(_) | Value::Function(_) => start(walked),
+        _ => Ok([walked, Value::Empty, Value::True]),
+    }
+}
+
 pub(crate) fn count(range: &Range) -> Place {
     [range.last, range.first, range.step].map(Value::Integer)
 }
@@ -50,6 +57,7 @@ pub(crate) fn advance([rest, next, step]: &mut Place) -> Option<Value> {
             *next = at.checked_add(step).map_or(Value::Empty, Value::Integer);
             Some(Value::Integer(at))
         }
+        (repeated, Value::Empty, Value::True) => Some(repeated.clone()),
         (Value::String(text), &Value::Integer(at), Value::Empty) => {
             let rest = &text[usize::try_from(at).expect("a string is gone over from its start")..];
             let character = rest.chars().next()?;
@@ -61,7 +69,9 @@ pub(crate) fn advance([rest, next, step]: &mut Place) -> Option<Value> {
 }
 
 pub(crate) fn zip(walked: &[Value]) -> Result<Value, ErrorKind> {
-    let mut places: Vec<Place> = walked.iter().cloned().map(start).collect::<Result<_, _>>()?;
+    let (first, others) = walked.split_first().expect("a zip has its first");
+    let first = iter::once(start(first.clone()));
+    let mut places: Vec<Place> = first.chain(others.iter().cloned().map(beside)).collect::<Result<_, _>>()?;
     let mut rows = Vec::new();
     loop {
         let mut row = Vec::with_capacity(places.len());

@@ -70,13 +70,22 @@ fn map_filter_and_remove_of_a_generator_are_generators() {
 }
 
 #[test]
-fn zip_of_a_generator_is_a_generator() {
+fn zip_is_a_generator_when_its_first_is_one() {
     each(&[
-        ("(fn? (zip '(a b) (counter 3)))", "true"),
-        ("(collect (zip '(a b) (counter 1000000000)))", "((a 1) (b 2))"),
-        ("(collect (zip (counter 2) {a 1 b 2 c 3} 9))", "((1 (a 1) 0) (2 (b 2) 1))"),
-        ("(collect (zip (counter 2)))", "((1) (2))"),
-        ("(collect (zip (counter 0) '(a)))", "()"),
+        (
+            "(map 'fn? (list (zip (counter 3) '(a)) (zip '(a b) (counter 3)) (zip \"ab\" (counter 3)) (zip {a 1} (counter 3))))",
+            "(true false false false)",
+        ),
+        ("(zip '(a b) (counter 1000000000))", "((a 1) (b 2))"),
+        (
+            "(list (zip '(a b) (always 0)) (zip \"ab\" (counter 9)) (zip 2 (counter 9)))",
+            "(((a 0) (b 0)) ((\"a\" 1) (\"b\" 2)) ((0 1) (1 2)))",
+        ),
+        ("(collect (zip (counter 2) {a 1 b 2 c 3} 9 \"ab\"))", "((1 (a 1) 9 \"ab\") (2 (b 2) 9 \"ab\"))"),
+        (
+            "(list (collect (zip (counter 2))) (collect (zip (counter 0) '(a))) (zip () (counter 1)))",
+            "(((1) (2)) () ())",
+        ),
     ]);
 }
 
@@ -98,6 +107,7 @@ fn for_goes_over_a_zip_of_generators() {
         ("(let ((l ())) (for ((a (b c)) (zip (counter 5) {x 1})) (set l (cons (list a b c) l))) l)", "((1 x 1))"),
         ("(let ((l ())) (for ((a b) (zip (counter 0) (counter 3))) (set l (cons a l))) l)", "()"),
         ("(list 1 (for ((a b) (zip (counter 3) (counter 1))) a) 2)", "(1 () 2)"),
+        ("(let ((l ())) (for ((a b) (zip (counter 2) 'x)) (set l (cons (list a b) l))) l)", "((2 x) (1 x))"),
     ]);
 }
 

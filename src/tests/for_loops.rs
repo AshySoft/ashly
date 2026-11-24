@@ -127,7 +127,7 @@ fn for_goes_over_a_strings_characters() {
     assert_eq!(load("(let ((l ())) (for (c \"élan\") (set l (cons c l))) l)"), "(\"n\" \"a\" \"l\" \"é\")");
     assert_eq!(load("(let ((l ())) (for (c \"\") (set l (cons c l))) l)"), "()");
     assert_eq!(
-        load("(let ((l ())) (for ((c n) (zip \"ab\" 9)) (set l (cons (list c n) l))) l)"),
+        load("(let ((l ())) (for ((c n) (zip \"ab\" (range 0 9))) (set l (cons (list c n) l))) l)"),
         "((\"b\" 1) (\"a\" 0))"
     );
     assert_eq!(load(&format!("(count 'string? (repeat \"ab\" :n {LONG}))")), (2 * LONG).to_string());
@@ -137,7 +137,7 @@ fn for_goes_over_a_strings_characters() {
 fn what_goes_over_things_goes_over_a_string() {
     assert_eq!(
         load("(list (map 'identity \"ab\") (zip \"ab\" \"cde\") (collect \"ab\") (collect (generator \"ab\")))"),
-        "((\"a\" \"b\") ((\"a\" \"c\") (\"b\" \"d\")) (\"a\" \"b\") (\"a\" \"b\"))"
+        "((\"a\" \"b\") ((\"a\" \"cde\") (\"b\" \"cde\")) (\"a\" \"b\") (\"a\" \"b\"))"
     );
     assert_eq!(
         load(

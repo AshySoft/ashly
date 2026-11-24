@@ -140,13 +140,18 @@
 
 (fn zip (things more...)
   (if (or (fn? things) (any? 'fn? more))
-      (let ((generators (map 'generator (cons things more))))
-        (fn (end)
-          (block row
-            (map (fn (next)
-                   (let ((thing (call next end)))
-                     (if (equal thing end) (return row end) thing)))
-                 generators))))
+      (let ((beside (fn (side)
+                      (if (or (list? side) (table? side) (fn? side))
+                          (generator side)
+                          (always side))))
+            (generators (cons (generator things) (map beside more)))
+            (rows (fn (end)
+                    (block row
+                      (map (fn (next)
+                             (let ((thing (call next end)))
+                               (if (equal thing end) (return row end) thing)))
+                           generators)))))
+        (if (fn? things) rows (collect rows)))
       (inner zip things more...)))
 
 (fn partition (things n :even false)

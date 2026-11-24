@@ -400,7 +400,7 @@ fn find_gives_the_first_thing_its_function_accepts_or_false() {
 fn find_goes_over_what_for_does() {
     assert_eq!(load("(list (find (fn (x) (> x 2)) 9) (find (fn (x) (zero? (mod 1001 x))) (range 2 1001)))"), "(3 7)");
     assert_eq!(load("(find (fn (pair) (let (((_ v) pair)) (> v 100))) {elf 75 orc 600})"), "(orc 600)");
-    assert_eq!(load("(find (fn (row) (equal (first row) 'b)) (zip '(a b c) 3))"), "(b 1)");
+    assert_eq!(load("(find (fn (row) (equal (first row) 'b)) (zip '(a b c) (range 0 2)))"), "(b 1)");
 }
 
 #[test]
