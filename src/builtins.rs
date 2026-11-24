@@ -1,12 +1,10 @@
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::analyzer::{elements, items};
 use crate::error::ErrorKind;
-use crate::mappings::{each, lookup, pairs, table, with, without};
+use crate::mappings::{Index, each, lookup, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
-use crate::table::contents;
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::zip;
 
@@ -333,11 +331,9 @@ fn option<'a>(options: &'a [Value], name: &str) -> Result<Option<&'a Value>, Err
 fn distinct(list: &Value) -> Result<Value, ErrorKind> {
     let elements = elements(list).ok_or_else(|| ErrorKind::NotAList(culprit(list)))?;
     let mut kept: Vec<Value> = Vec::new();
-    let mut seen: HashMap<u64, Vec<usize>> = HashMap::new();
+    let mut seen = Index::default();
     for element in elements {
-        let alike = seen.entry(contents(element)).or_default();
-        if !alike.iter().any(|&index| equal(&kept[index], element)) {
-            alike.push(kept.len());
+        if seen.add(element, kept.len(), |at| &kept[at]).is_none() {
             kept.push(element.clone());
         }
     }

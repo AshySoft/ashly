@@ -124,7 +124,7 @@ fn tables_are_equal_with_the_same_keys_and_equal_values_in_any_order() {
 
 #[test]
 fn an_argument_that_is_no_table_is_an_error() {
-    for call in ["(with 5)", "(with 5 {:a 1})", "(with {} 5)", "(with {} {} 5)", "(without 5 :a)"] {
+    for call in ["(with 5)", "(with 5 {:a 1})", "(with {} 5)", "(with {} {} 5)"] {
         assert_eq!(load(call), "1:1: not a table: 5");
     }
 }

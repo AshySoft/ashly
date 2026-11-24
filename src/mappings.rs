@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::iter;
 use std::rc::Rc;
 
@@ -5,17 +6,37 @@ use crate::analyzer::items;
 use crate::builtins::equal_to;
 use crate::error::ErrorKind;
 use crate::printer::culprit;
-use crate::table::Table;
+use crate::table::{Table, contents};
 use crate::value::Value;
 
 type Association<'a> = (&'a Value, &'a Value);
+
+#[derive(Default)]
+pub(crate) struct Index(HashMap<u64, Vec<usize>>);
+
+impl Index {
+    pub(crate) fn add<'a>(&mut self, value: &Value, next: usize, held: impl Fn(usize) -> &'a Value) -> Option<usize> {
+        let same = equal_to(value);
+        let alike = self.0.entry(contents(value)).or_default();
+        let found = alike.iter().copied().find(|&at| same(held(at)));
+        if found.is_none() {
+            alike.push(next);
+        }
+        found
+    }
+
+    fn holds<'a>(&self, value: &Value, held: impl Fn(usize) -> &'a Value) -> bool {
+        let same = equal_to(value);
+        self.0.get(&contents(value)).is_some_and(|alike| alike.iter().any(|&at| same(held(at))))
+    }
+}
 
 pub(crate) fn lookup<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a Value>, ErrorKind> {
     if let Value::Table(table) = mapping {
         return table.get(key);
     }
     let same = equal_to(key);
-    for association in associations(mapping)? {
+    for association in read(mapping)? {
         let (held, value) = association?;
         if same(held) {
             return Ok(Some(value));
@@ -31,19 +52,22 @@ pub(crate) fn pairs(mapping: &Value) -> Result<Value, ErrorKind> {
 pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Result<Value, ErrorKind> {
     let parts: Vec<Value> = match mapping {
         Value::Table(table) => table.entries().into_iter().map(|entry| part((&entry.key, &entry.value))).collect(),
-        _ => associations(mapping)?.map(|held| held.map(part)).collect::<Result<_, _>>()?,
+        _ => read(mapping)?.map(|held| held.map(part)).collect::<Result<_, _>>()?,
     };
     Ok(Value::list(&parts))
 }
 
-fn associations(list: &Value) -> Result<impl Iterator<Item = Result<Association<'_>, ErrorKind>>, ErrorKind> {
-    let paired = match list {
-        Value::Cons(cell) => matches!(cell.first, Value::Cons(_)),
-        Value::Empty => false,
-        _ => return Err(ErrorKind::HoldsNothing(culprit(list))),
-    };
+fn read(list: &Value) -> Result<impl Iterator<Item = Result<Association<'_>, ErrorKind>>, ErrorKind> {
+    if list.is_list() { Ok(associations(list, paired(list))) } else { Err(ErrorKind::HoldsNothing(culprit(list))) }
+}
+
+fn paired(list: &Value) -> bool {
+    matches!(list, Value::Cons(cell) if matches!(cell.first, Value::Cons(_)))
+}
+
+fn associations(list: &Value, paired: bool) -> impl Iterator<Item = Result<Association<'_>, ErrorKind>> {
     let mut parts = items(list);
-    Ok(iter::from_fn(move || {
+    iter::from_fn(move || {
         let held = parts.next()?;
         Some(if paired {
             pair(held)
@@ -52,7 +76,7 @@ fn associations(list: &Value) -> Result<impl Iterator<Item = Result<Association<
         } else {
             Err(ErrorKind::NotAKey(culprit(held)))
         })
-    }))
+    })
 }
 
 fn pair(list: &Value) -> Result<Association<'_>, ErrorKind> {
@@ -84,9 +108,32 @@ pub(crate) fn with(first: &Value, others: &[Value]) -> Result<Value, ErrorKind> 
 }
 
 pub(crate) fn without(mapping: &Value, keys: &[Value]) -> Result<Value, ErrorKind> {
-    let mut table = Table::clone(of(mapping)?);
-    keys.iter().try_for_each(|key| table.remove(key))?;
-    Ok(made(table))
+    if let Value::Table(table) = mapping {
+        let mut table = Table::clone(table);
+        keys.iter().try_for_each(|key| table.remove(key))?;
+        return Ok(made(table));
+    }
+    let mut left_out = Index::default();
+    for (at, key) in keys.iter().enumerate() {
+        left_out.add(key, at, |at| &keys[at]);
+    }
+    let mut kept = Vec::new();
+    for association in read(mapping)? {
+        let (key, value) = association?;
+        if !left_out.holds(key, |at| &keys[at]) {
+            kept.push((key, value));
+        }
+    }
+    Ok(list(&kept, paired(mapping)))
+}
+
+fn list(associations: &[Association<'_>], paired: bool) -> Value {
+    let each = associations.iter().map(|&(key, value)| [key.clone(), value.clone()]);
+    if paired {
+        Value::list(&each.map(|pair| Value::list(&pair)).collect::<Vec<_>>())
+    } else {
+        Value::list(&each.flatten().collect::<Vec<_>>())
+    }
 }
 
 fn made(mut table: Table) -> Value {
