@@ -45,6 +45,11 @@ pub(crate) fn recase(text: &Value, case: fn(&str) -> String) -> Result<Value, Er
     Ok(Value::String(Rc::new(case(text))))
 }
 
+pub(crate) fn cased(text: &Value, one: fn(char) -> bool, other: fn(char) -> bool) -> Result<bool, ErrorKind> {
+    let Value::String(text) = text else { return Err(ErrorKind::NotAString(culprit(text))) };
+    Ok(text.contains(one) && !text.contains(other))
+}
+
 pub(crate) fn titlecase(text: &str) -> String {
     let mut titled = String::with_capacity(text.len());
     let mut inside = false;

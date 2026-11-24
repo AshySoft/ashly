@@ -198,3 +198,31 @@ fn trim_takes_one_string() {
     assert_eq!(load("(trim)"), "1:1: wrong number of arguments: trim");
     assert_eq!(load("(trim \"a\" \"b\")"), "1:1: not a keyword: \"b\"");
 }
+
+#[test]
+fn lowercase_and_uppercase_tell_a_strings_case() {
+    for (text, lower, upper) in [
+        ("e", true, false),
+        ("E", false, true),
+        ("elf-king 3", true, false),
+        ("ÉLAN 3!", false, true),
+        ("élan", true, false),
+        ("Elf", false, false),
+        ("42", false, false),
+        ("", false, false),
+        ("王", false, false),
+    ] {
+        let form = format!("(list (lowercase? \"{text}\") (uppercase? \"{text}\"))");
+        assert_eq!(load(&form), format!("({lower} {upper})"), "{text}");
+    }
+    assert_eq!(load("(filter 'uppercase? \"Elf King\")"), "\"EK\"");
+}
+
+#[test]
+fn lowercase_and_uppercase_take_one_string() {
+    for name in ["lowercase?", "uppercase?"] {
+        assert_eq!(load(&format!("(list\n  ({name} 'elf))")), "2:3: not a string: elf");
+        assert_eq!(load(&format!("({name})")), format!("1:1: wrong number of arguments: {name}"));
+        assert_eq!(load(&format!("({name} \"a\" \"b\")")), format!("1:1: wrong number of arguments: {name}"));
+    }
+}

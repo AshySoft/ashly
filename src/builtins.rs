@@ -10,7 +10,7 @@ use crate::printer::{Culprit, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, real};
 use crate::sort::{extreme, ordered, sort};
-use crate::strings::{join, recase, string, titlecase, trim};
+use crate::strings::{cased, join, recase, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::{chain, drop, flatten, half, mismatch, partition, replace, search, sequence, slice, take, zip};
 
@@ -94,6 +94,7 @@ pub(crate) enum Builtin {
     Empty,
     Is(fn(&Value) -> bool),
     Recase(fn(&str) -> String),
+    Cased(fn(char) -> bool, fn(char) -> bool),
 }
 
 #[derive(Clone, Copy)]
@@ -212,6 +213,8 @@ impl Builtin {
             "upcase" => Self::Recase(str::to_uppercase),
             "downcase" => Self::Recase(str::to_lowercase),
             "titlecase" => Self::Recase(titlecase),
+            "lowercase?" => Self::Cased(char::is_lowercase, char::is_uppercase),
+            "uppercase?" => Self::Cased(char::is_uppercase, char::is_lowercase),
             "abs" => Self::Abs,
             "sign" => Self::Signum,
             "ceiling" => Self::Ceiling,
@@ -402,6 +405,7 @@ pub(crate) fn compute(
         (Builtin::Sort, [things, keys, reverse]) => sort(things, keys, !matches!(reverse, Value::False)),
         (Builtin::Recase(case), [text]) => recase(text, case),
         (Builtin::Trim, [text, start, end]) => trim(text, !matches!(start, Value::False), !matches!(end, Value::False)),
+        (Builtin::Cased(one, other), [text]) => cased(text, one, other).map(truth),
         (Builtin::Half, [things]) => half(things),
         (Builtin::Mismatch, [left, right]) => mismatch(left, right),
         (Builtin::Search, [things, part]) => search(things, part),
