@@ -114,3 +114,28 @@ fn the_first_of_a_zip_is_gone_over_or_an_error_at_the_zip() {
     }
     assert_eq!(load("(zip 'a (generator 2))"), "1:1: not a list, a table, a string, an integer or a generator: a");
 }
+
+#[test]
+fn interleave_gives_the_next_thing_from_each_in_turn() {
+    for (call, shown) in [
+        ("(interleave '(1 2 3) '(4 5 6))", "(1 4 2 5 3 6)"),
+        ("(interleave '(1 2 3) 4)", "(1 4 2 4 3 4)"),
+        ("(interleave '(\"elf\" \"orc\") \", \")", "(\"elf\" \", \" \"orc\" \", \")"),
+        ("(interleave '(a b) '(c d e) '(f g))", "(a c f b d g)"),
+        ("(interleave \"foo\" \"bar\")", "\"fbarobarobar\""),
+        ("(interleave \"foo\" '(1 2 3) '-)", "\"f1-o2-o3-\""),
+        ("(list (interleave \"\" \"bar\") (interleave \"ab\"))", "(\"\" \"ab\")"),
+        ("(interleave '((1) (2)) 'x)", "((1) x (2) x)"),
+        ("(interleave {a 1 b 2} {c 3 d 4})", "{a 1 c 3 b 2 d 4}"),
+        ("(interleave {a 1} 0)", "1:1: not a pair: 0"),
+        ("(interleave 3 'x)", "(0 x 1 x 2 x)"),
+        ("(list (interleave '(1 2)) (interleave () 1))", "((1 2) ())"),
+        ("(interleave '(1 2) (generator 1000000000))", "(1 0 2 1)"),
+        ("(let ((g (interleave (generator 1000000000) 'x))) (list (fn? g) (collect (take g 4))))", "(true (0 x 1 x))"),
+        ("(interleave \"ab\" (generator '(1 2 3)))", "\"a1b2\""),
+        ("(interleave 'ab 1)", "1:1: not a list, a table, a string, an integer or a generator: ab"),
+        ("(interleave)", "1:1: wrong number of arguments: interleave"),
+    ] {
+        assert_eq!(load(call), shown, "{call}");
+    }
+}

@@ -289,6 +289,12 @@
 (fn cycle (collection :from 0 :to false)
   (inner cycle collection from to))
 
+(fn interleave (things more...)
+  (let ((interleaved (chain (zip things more...))))
+    (if (or (table? things) (string? things))
+        (inner gather things (reverse interleaved))
+        interleaved)))
+
 (fn join (things :separator "")
   (inner join (if (fn? things) (collect things) things) separator))
 
