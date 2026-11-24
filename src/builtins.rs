@@ -6,7 +6,7 @@ use crate::analyzer::{elements, items};
 use crate::error::ErrorKind;
 use crate::mappings::{Index, each, gather, get, get_each, lookup, only, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
-use crate::reader::{is_keyword, is_symbol};
+use crate::reader::{self, is_keyword, is_symbol};
 use crate::sort::sort;
 use crate::strings::{join, recase, string, titlecase};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
@@ -63,6 +63,7 @@ pub(crate) enum Builtin {
     Gensym,
     Keyword,
     Symbol,
+    Number,
     String,
     Join,
     Abs,
@@ -167,6 +168,7 @@ impl Builtin {
             "gensym" => Self::Gensym,
             "keyword" => Self::Keyword,
             "symbol" => Self::Symbol,
+            "number" => Self::Number,
             "string" => Self::String,
             "upcase" => Self::Recase(str::to_uppercase),
             "downcase" => Self::Recase(str::to_lowercase),
@@ -377,6 +379,7 @@ pub(crate) fn compute(
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::Symbol, [value]) => symbol(value, symbols),
+        (Builtin::Number, [value]) => read_number(value),
         (Builtin::String, [value]) => Ok(string(value)),
         (Builtin::Join, [things, separator]) => join(things, separator),
         (Builtin::Abs, [value]) => of_kind(value, name, i64::checked_abs, f64::abs),
@@ -576,6 +579,14 @@ fn symbol(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
         return Ok(value.clone());
     }
     Ok(Value::Symbol(symbols.intern(&name(value, is_symbol)?)))
+}
+
+fn read_number(value: &Value) -> Result<Value, ErrorKind> {
+    match value {
+        Value::Integer(_) | Value::Float(_) => Ok(value.clone()),
+        Value::String(text) => Ok(reader::number(text.trim()).and_then(Result::ok).unwrap_or(Value::False)),
+        _ => Err(ErrorKind::NotANumberOrString(culprit(value))),
+    }
 }
 
 fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String, ErrorKind> {

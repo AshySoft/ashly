@@ -427,3 +427,75 @@ fn min_and_max_take_numbers() {
         ]);
     }
 }
+
+#[test]
+fn number_gives_what_a_string_reads_as() {
+    for text in ["42", "-7", "+5", "0", "00012", "1.5", "-0.25", "1.50", "0xff", "0XFF", "0b101", "9223372036854775807"]
+    {
+        assert_eq!(load(&format!("(equal (number \"{text}\") {text})")), "true", "{text}");
+        assert_eq!(load(&format!("(equal (number \" \n{text}\t \") {text})")), "true", "{text}");
+    }
+    each(&[("(list (number 5) (number -1.5) (number \"0xffffffffffffffff\"))", "(5 -1.5 -1)")]);
+}
+
+#[test]
+fn number_of_a_string_that_reads_as_none_is_false() {
+    for text in [
+        "",
+        " ",
+        "elf",
+        "42 elves",
+        "4 2",
+        "- 7",
+        "--7",
+        "1e5",
+        ".5",
+        "5.",
+        "1.5.2",
+        "1,000",
+        "42...",
+        "1/2",
+        "0x",
+        "0xzz",
+        "-0x1",
+        "0b2",
+        "99999999999999999999",
+        "0x10000000000000000",
+        "inf",
+        "NaN",
+        "true",
+        "(42)",
+        "42)",
+        "'42",
+        "42;",
+        "\u{662}",
+        "\u{ff12}",
+        "1_000",
+        "+",
+        "-",
+    ] {
+        assert_eq!(load(&format!("(number \"{text}\")")), "false", "{text}");
+    }
+    assert_eq!(load(&format!("(number \"{}.0\")", "9".repeat(400))), "false");
+}
+
+#[test]
+fn number_takes_a_number_or_a_string() {
+    for value in ["()", "true", "false", "{a 1}", ":42"] {
+        each(&[(&format!("(number {value})"), &format!("1:1: not a number or a string: {value}"))]);
+    }
+    each(&[
+        ("(number)", "1:1: wrong number of arguments: number"),
+        ("(number \"1\" \"2\")", "1:1: wrong number of arguments: number"),
+    ]);
+}
+
+#[test]
+fn number_tells_digits() {
+    each(&[
+        ("(number (take-while 'number \"42 elves\"))", "42"),
+        ("(number (take-while 'number \"elves\"))", "false"),
+        ("(map 'number \"a01 \")", "(false 0 1 false)"),
+        ("(or (number \"elf\") 0)", "0"),
+    ]);
+}
