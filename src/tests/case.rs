@@ -78,14 +78,12 @@ fn a_clause_is_a_list_of_its_values_and_at_least_one_form() {
     assert_eq!(load("(case 1 (1))"), "1:9: malformed case");
     assert_eq!(load("(case 1 ())"), "1:1: malformed case");
     assert_eq!(load("(case 1 1)"), "1:1: malformed case");
-    assert_eq!(load("(case 1 (1 . 2))"), "1:9: malformed case");
 }
 
 #[test]
 fn a_list_of_values_holds_only_atoms() {
     assert_eq!(load("(case 1 (((a b)) 1))"), "1:9: malformed case");
     assert_eq!(load("(case 1 ((a (b)) 1))"), "1:9: malformed case");
-    assert_eq!(load("(case 1 ((a . b) 1))"), "1:9: malformed case");
 }
 
 #[test]

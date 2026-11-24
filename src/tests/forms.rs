@@ -31,10 +31,8 @@ fn begin_gives_back_its_last_forms_value() {
 }
 
 #[test]
-fn a_dotted_form_is_refused() {
-    assert_eq!(load("(if true 1 . 2)"), "1:1: malformed if");
-    assert_eq!(load("(f 1 . 2)"), "1:1: malformed call");
-    assert_eq!(load("(macro m (&rest r) 1) (m 1 . 2)"), "1:23: malformed call");
+fn a_dot_in_a_form_is_refused() {
+    assert_eq!(load("(if true 1 . 2)"), "1:12: unreadable token: .");
 }
 
 #[test]

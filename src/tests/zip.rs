@@ -27,11 +27,11 @@ fn zip_gives_rows_of_one_thing_from_each_ending_with_the_shortest() {
 fn for_takes_a_zips_rows_apart() {
     assert_eq!(load("(let ((sum 0)) (for ((x y) (zip '(1 2 3) '(10 20))) (set sum (+ sum (* x y)))) sum)"), "50");
     assert_eq!(
-        load("(var seen ()) (for ((x (y . z)) (zip 2 '((a . b) (c . d)))) (set seen (cons (list x y z) seen))) seen"),
-        "((1 c d) (0 a b))"
+        load("(var seen ()) (for ((x (y &rest z)) (zip 2 '((a b) (c d)))) (set seen (cons (list x y z) seen))) seen"),
+        "((1 c (d)) (0 a (b)))"
     );
     assert_eq!(
-        load("(var seen ()) (for ((x . rest) (zip 2 '(a b) '(c d))) (set seen (cons (list x rest) seen))) seen"),
+        load("(var seen ()) (for ((x &rest rest) (zip 2 '(a b) '(c d))) (set seen (cons (list x rest) seen))) seen"),
         "((1 (b d)) (0 (a c)))"
     );
     assert_eq!(load("(var seen ()) (for ((_ x _) (zip 9 '(a b) 9)) (set seen (cons x seen))) seen"), "(b a)");
@@ -84,7 +84,7 @@ fn the_list_functions_go_over_a_zip() {
 
 #[test]
 fn zip_of_anything_for_goes_not_over_is_an_error_at_the_zip() {
-    for call in ["(zip)", "(zip '(1) 1.5)", "(zip 'a 2)", "(zip '(1 . 2) 5)"] {
+    for call in ["(zip)", "(zip '(1) 1.5)", "(zip 'a 2)"] {
         let error = match call {
             "(zip)" => "wrong number of arguments: zip",
             "(zip '(1) 1.5)" => "not a list, a table or an integer: 1.5",
@@ -95,5 +95,4 @@ fn zip_of_anything_for_goes_not_over_is_an_error_at_the_zip() {
         let in_for = load(&format!("(for (row\n  {call}) row)"));
         assert!(in_for.ends_with(&format!(": {error}")), "{in_for}");
     }
-    assert_eq!(load("(zip '(1) '(1 . 2))"), "((1 1))");
 }

@@ -100,7 +100,7 @@ fn macros_expand_in_a_whiles_test_and_forms() {
 
 #[test]
 fn a_malformed_while_is_refused() {
-    for text in ["(while)", "(while true)", "(while . true)", "(while true . 1)"] {
+    for text in ["(while)", "(while true)"] {
         assert_eq!(load(text), "1:1: malformed while");
     }
 }

@@ -45,7 +45,6 @@ fn apply_spreads_its_last_argument_after_the_others() {
 #[test]
 fn apply_needs_a_list_last() {
     assert_eq!(load("(apply 'list 1 2)"), "1:1: not a list: 2");
-    assert_eq!(load("(apply 'list '(1 . 2))"), "1:1: not a list: (1 . 2)");
 }
 
 #[test]
@@ -141,7 +140,7 @@ fn error_takes_only_a_string() {
 
 #[test]
 fn cons_car_and_cdr_build_and_take_apart_a_pair() {
-    assert_eq!(load("(cons 1 2)"), "(1 . 2)");
+    assert_eq!(load("(list (cons 1 ()) (cons 1 '(2)) (cons () ()) (cons '(1) '(2)))"), "((1) (1 2) (()) ((1) 2))");
     assert_eq!(load("(car '(1 2))"), "1");
     assert_eq!(load("(cdr '(1 2))"), "(2)");
 }
@@ -164,11 +163,18 @@ fn not_is_true_only_of_false() {
 }
 
 #[test]
-fn list_predicate_is_true_of_a_dotted_list_and_false_of_a_table() {
-    assert_eq!(
-        load("(list (list? '(1 . 2)) (list? {}) (list? '(quote a)) (map 'list? (list () 1)))"),
-        "(true false true (true false))"
-    );
+fn cons_onto_anything_but_a_list_is_an_error() {
+    for value in ["2", "1.5", "a", ":a", "\"s\"", "{a 1}", "true", "false"] {
+        let error = format!("1:1: not a list: {value}");
+        assert_eq!(load(&format!("(cons 1 '{value})")), error);
+        assert_eq!(load(&format!("(call 'cons 1 '{value})")), error);
+    }
+    assert_eq!(load("(fn f (x)\n  (cons 1 x))\n(f 2)"), "2:3: not a list: 2");
+}
+
+#[test]
+fn list_predicate_is_true_of_a_quoted_form_and_false_of_a_table() {
+    assert_eq!(load("(list (list? {}) (list? ''a) (map 'list? (list () 1)))"), "(false true (true false))");
 }
 
 #[test]
@@ -218,8 +224,8 @@ fn equal_symbols_keywords_and_constants_are_equal_only_to_themselves() {
 
 #[test]
 fn equal_compares_lists_element_by_element_through_equal() {
-    assert_eq!(load("(equal '(1 (a \"b\") . c) (cons 1 (cons (list 'a \"b\") 'c)))"), "true");
-    assert_eq!(load("(list (equal '(1) '(1.0)) (equal '(1 2) '(1 . 2)) (equal '(1) '(1 2)))"), "(false false false)");
+    assert_eq!(load("(equal '(1 (a \"b\") c) (cons 1 (cons (list 'a \"b\") '(c))))"), "true");
+    assert_eq!(load("(list (equal '(1) '(1.0)) (equal '(1 2) '(1 (2))) (equal '(1) '(1 2)))"), "(false false false)");
 }
 
 #[test]
@@ -259,7 +265,7 @@ fn append_needs_two_arguments() {
 fn append_takes_only_proper_lists() {
     assert_eq!(load("(append 1 '(a))"), "1:1: not a list: 1");
     assert_eq!(load("(append '(a) 1)"), "1:1: not a list: 1");
-    assert_eq!(load("(append '(a) '(b . c) '(d))"), "1:1: not a list: (b . c)");
+    assert_eq!(load("(append '(a) 'b '(d))"), "1:1: not a list: b");
 }
 
 #[test]

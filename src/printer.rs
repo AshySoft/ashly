@@ -122,17 +122,9 @@ fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
 }
 
 fn tail<'a>(rest: &'a Value, pending: &mut Vec<Piece<'a>>) -> &'static str {
-    match rest {
-        Value::Empty => ")",
-        Value::Cons(next) if short_form(next).is_none() => {
-            pending.extend([Piece::Tail(&next.cdr), Piece::Value(&next.car)]);
-            " "
-        }
-        _ => {
-            pending.extend([Piece::Text(")"), Piece::Value(rest)]);
-            " . "
-        }
-    }
+    let Value::Cons(next) = rest else { return ")" };
+    pending.extend([Piece::Tail(&next.cdr), Piece::Value(&next.car)]);
+    " "
 }
 
 pub(crate) fn short_form(cell: &Cons) -> Option<(&'static str, &Value)> {

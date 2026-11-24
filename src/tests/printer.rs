@@ -29,13 +29,13 @@ fn a_quote_or_backquote_form_prints_short() {
 }
 
 #[test]
-fn a_quote_or_backquote_form_in_a_lists_tail_prints_dotted_and_short() {
-    assert_eq!(read("(a quote x) (a . `(b ,c))"), "(a . 'x) (a . `(b ,c))");
+fn only_a_whole_quote_or_backquote_form_prints_short() {
+    assert_eq!(read("(a quote x) (a backquote x) (a (quote x))"), "(a quote x) (a backquote x) (a 'x)");
 }
 
 #[test]
 fn a_quote_list_of_another_shape_prints_in_full() {
-    assert_eq!(read("(quote) (quote x y) (quote . x)"), "(quote) (quote x y) (quote . x)");
+    assert_eq!(read("(quote) (quote x y)"), "(quote) (quote x y)");
 }
 
 #[test]

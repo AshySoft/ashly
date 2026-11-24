@@ -87,7 +87,7 @@ fn an_unfinished_or_mismatched_table_is_refused() {
         ("{:a 1)", "1:6: unmatched )"),
         ("{:a ')}", "1:5: nothing after '"),
         ("{:a '}", "1:5: nothing after '"),
-        ("{:a . 1}", "1:5: misplaced dot"),
+        ("{:a . 1}", "1:5: unreadable token: ."),
     ];
     for (text, error) in refused {
         assert_eq!(load(text), error, "{text}");
@@ -164,7 +164,7 @@ fn a_table_is_no_function_parameter_or_name() {
 
 #[test]
 fn a_printed_table_reads_back_as_itself() {
-    let text = "{:a (1 . 2) b \"x \\\" y\" 1.5 {c (d 'e)} true () () false}";
+    let text = "{:a (1 2) b \"x \\\" y\" 1.5 {c (d 'e)} true () () false}";
     assert_eq!(read(text), text);
     assert_eq!(load(&format!("(equal '{text} '{})", read(text))), "true");
 }

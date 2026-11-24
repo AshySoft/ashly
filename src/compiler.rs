@@ -121,7 +121,7 @@ impl<'a> Compiler<'a> {
             | Op::Match { .. }
             | Op::Throw(_)
             | Op::Return => (0, 1),
-            Op::Arithmetic { .. } | Op::Compare { .. } | Op::Cons => (1, 2),
+            Op::Arithmetic { .. } | Op::Compare { .. } | Op::Cons(_) => (1, 2),
             Op::Drop(values) | Op::Unwind { values, .. } => (0, values),
             Op::Builtin { count, .. }
             | Op::Global { count, .. }
@@ -236,11 +236,7 @@ impl<'a> Compiler<'a> {
                 }
                 self.end_table(keys, at);
             }
-            Kind::Template(template) => {
-                self.emit(Op::ListStart, at);
-                self.fill(template, at);
-                self.emit(Op::ListEnd, at);
-            }
+            Kind::Template(template) => self.build(template, at),
         }
     }
 
@@ -611,7 +607,7 @@ impl<'a> Compiler<'a> {
                     (Builtin::Compare(comparison), 2) => Op::Compare { comparison, builtin: index },
                     (Builtin::Car, 1) => Op::Car(index),
                     (Builtin::Cdr, 1) => Op::Cdr(index),
-                    (Builtin::Cons, 2) => Op::Cons,
+                    (Builtin::Cons, 2) => Op::Cons(index),
                     (Builtin::Empty, 1) => Op::Empty(index),
                     (Builtin::Not, 1) => Op::Not,
                     (Builtin::Call | Builtin::Apply | Builtin::Expand, _) => {
@@ -637,39 +633,42 @@ impl<'a> Compiler<'a> {
 
     fn fill(&mut self, template: &Template, at: Position) {
         match template {
-            Template::Constant(value) => {
-                self.constant(value.clone(), at);
-                self.emit(Op::ListPush, at);
-            }
-            Template::Unquote(node) => {
-                self.node(node, false);
-                self.emit(Op::ListPush, at);
-            }
             Template::Splice(node) => {
                 self.node(node, false);
                 self.emit(Op::ListSplice, node.at);
-            }
-            Template::List(parts) => {
-                self.emit(Op::ListStart, at);
-                for part in parts {
-                    self.fill(part, at);
-                }
-                self.emit(Op::ListEnd, at);
-                self.emit(Op::ListPush, at);
-            }
-            Template::Table(keys, parts) => {
-                self.emit(Op::ListStart, at);
-                for part in parts {
-                    self.fill(part, at);
-                }
-                self.end_table(keys, at);
-                self.emit(Op::ListPush, at);
             }
             Template::Marker(inner, splice) => {
                 self.emit(Op::ListStart, at);
                 self.fill(inner, at);
                 self.emit(Op::Markers(*splice), at);
             }
+            _ => {
+                self.build(template, at);
+                self.emit(Op::ListPush, at);
+            }
+        }
+    }
+
+    fn build(&mut self, template: &Template, at: Position) {
+        match template {
+            Template::Constant(value) => self.constant(value.clone(), at),
+            Template::Unquote(node) => self.node(node, false),
+            Template::List(parts) => {
+                self.parts(parts, at);
+                self.emit(Op::ListEnd, at);
+            }
+            Template::Table(keys, parts) => {
+                self.parts(parts, at);
+                self.end_table(keys, at);
+            }
+            Template::Splice(_) | Template::Marker(..) => unreachable!("only a list's element is spliced or marked"),
+        }
+    }
+
+    fn parts(&mut self, parts: &[Template], at: Position) {
+        self.emit(Op::ListStart, at);
+        for part in parts {
+            self.fill(part, at);
         }
     }
 }

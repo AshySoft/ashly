@@ -129,7 +129,7 @@ impl Builtin {
             "number?" => Self::Is(|value| matches!(value, Value::Integer(_) | Value::Float(_))),
             "int?" => Self::Is(|value| matches!(value, Value::Integer(_))),
             "float?" => Self::Is(|value| matches!(value, Value::Float(_))),
-            "list?" => Self::Is(|value| matches!(value, Value::Empty | Value::Cons(_))),
+            "list?" => Self::Is(Value::is_list),
             "boolean?" => Self::Is(|value| matches!(value, Value::True | Value::False)),
             "keyword?" => Self::Is(|value| matches!(value, Value::Keyword(_))),
             "string?" => Self::Is(|value| matches!(value, Value::String(_))),
@@ -249,7 +249,8 @@ pub(crate) fn compute(
     match (builtin, arguments) {
         (Builtin::Error, [Value::String(message)]) => Err(ErrorKind::Signaled(message.to_string())),
         (Builtin::Error, [message]) => Err(ErrorKind::NotAString(culprit(message))),
-        (Builtin::Cons, [car, cdr]) => Ok(Value::cons(car.clone(), cdr.clone(), None)),
+        (Builtin::Cons, [car, cdr]) if cdr.is_list() => Ok(Value::cons(car.clone(), cdr.clone(), None)),
+        (Builtin::Cons, [_, cdr]) => Err(ErrorKind::NotAList(culprit(cdr))),
         (Builtin::Car, [list]) => Ok(cell(list, name)?.car.clone()),
         (Builtin::Cdr, [list]) => Ok(cell(list, name)?.cdr.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
@@ -400,7 +401,7 @@ fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
         }
         rest = &cell.cdr;
     }
-    if matches!(rest, Value::Empty) { Ok(false) } else { Err(ErrorKind::NotAList(culprit(rest))) }
+    Ok(false)
 }
 
 fn append(lists: &[Value], last: &Value) -> Result<Value, ErrorKind> {

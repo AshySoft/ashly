@@ -35,7 +35,7 @@ fn hexadecimal_and_binary_digits_read_as_the_integer_of_their_bits() {
     assert_eq!(read("0x7fffffffffffffff 0x8000000000000000"), "9223372036854775807 -9223372036854775808");
     assert_eq!(read("0xffffffffffffffff 0x9E3779B97F4A7C15"), "-1 -7046029254386353131");
     assert_eq!(read(&format!("0b{} 0x{}ff", "1".repeat(64), "0".repeat(40))), "-1 255");
-    assert_eq!(read("(0xa . 0xb) '0b10 {0x1 0x2}"), "(10 . 11) '2 {1 2}");
+    assert_eq!(read("(0xa 0xb) '0b10 {0x1 0x2}"), "(10 11) '2 {1 2}");
 }
 
 #[test]
@@ -107,16 +107,13 @@ fn an_empty_list_reads_whatever_space_it_holds() {
 }
 
 #[test]
-fn a_dotted_tail_ends_a_list() {
-    assert_eq!(read("(a . b) (a b . c) (a . (b c)) (a .())"), "(a . b) (a b . c) (a b c) (a)");
-}
-
-#[test]
-fn a_dot_anywhere_but_before_a_lists_last_element_is_refused() {
-    assert_eq!(read("."), "1:1: misplaced dot");
-    assert_eq!(read("(. a)"), "1:2: misplaced dot");
-    assert_eq!(read("(a . b c)"), "1:4: misplaced dot");
-    assert_eq!(read("(a . )"), "1:4: misplaced dot");
+fn a_dot_by_itself_is_refused() {
+    for (text, column) in
+        [(".", 1), ("(. a)", 2), ("(a . b)", 4), ("(a . )", 4), ("'(a .(b))", 5), ("`(a . ,b)", 5), ("{a . 1}", 4)]
+    {
+        assert_eq!(read(text), format!("1:{column}: unreadable token: ."));
+    }
+    assert_eq!(read("... a.b .5 x."), "... a.b .5 x.");
 }
 
 #[test]
@@ -205,7 +202,7 @@ fn a_token_starting_with_a_hash_is_refused() {
 
 #[test]
 fn a_hash_and_a_slash_before_a_plain_name_read_as_a_name_in_the_files_own_module() {
-    assert_eq!(read("#/foo (#/Foo . #/a/2) '#/b {k #/c}"), "/user/foo (/user/foo . /user/a/2) '/user/b {k /user/c}");
+    assert_eq!(read("#/foo (#/Foo #/a/2) '#/b {k #/c}"), "/user/foo (/user/foo /user/a/2) '/user/b {k /user/c}");
     assert_eq!(
         read("#//= #// #/a/ #/1+ `(#/a ,#/b) :#/a"),
         "/user//= /user// /user/a/ /user/1+ `(/user/a ,/user/b) :#/a"

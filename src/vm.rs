@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::{iter, mem};
 
-use crate::analyzer::elements;
+use crate::analyzer::{elements, items};
 use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, compute, equal_atoms, truth};
 use crate::code::{Access, Code, Env, Op, Row, Tail, Upvalue};
 use crate::error::{Error, ErrorKind, Position};
@@ -167,10 +167,10 @@ impl Machine {
     }
 
     #[inline]
-    fn next_row(&mut self, Row { slot, count, spread }: Row) -> Result<bool, ErrorKind> {
+    fn next_row(&mut self, Row { slot, count, spread }: Row) -> bool {
         let start = self.stack.len();
         for index in 0..count {
-            let Some(value) = advance(self.place(slot + index * PLACE))? else { return Ok(false) };
+            let Some(value) = advance(self.place(slot + index * PLACE)) else { return false };
             self.stack.push(value);
         }
         if !spread {
@@ -178,7 +178,7 @@ impl Machine {
             self.cut(start);
             self.stack.push(row);
         }
-        Ok(true)
+        true
     }
 
     #[inline]
@@ -187,6 +187,16 @@ impl Machine {
         let Value::Cons(cell) = top else { return false };
         let value = part(cell).clone();
         *top = value;
+        true
+    }
+
+    #[inline]
+    fn cons(&mut self) -> bool {
+        if !self.top().is_list() {
+            return false;
+        }
+        let (cdr, car) = (self.pop(), self.pop());
+        self.stack.push(Value::cons(car, cdr, None));
         true
     }
 
@@ -367,25 +377,21 @@ impl Interpreter {
                         Value::False => pc = target,
                         value => value.release(),
                     },
-                    Op::Next { slot, target } => match advance(m.place(base + slot)) {
-                        Ok(Some(value)) => m.stack.push(value),
-                        Ok(None) => {
+                    Op::Next { slot, target } => {
+                        if let Some(value) = advance(m.place(base + slot)) {
+                            m.stack.push(value);
+                        } else {
                             m.cut(base + slot);
                             m.stack.push(Value::Empty);
                             pc = target;
                         }
-                        Err(kind) => return Err(self.fail(kind)),
-                    },
+                    }
                     Op::NextRow { row, target } => {
                         let row = code.rows[row];
-                        match m.next_row(Row { slot: base + row.slot, ..row }) {
-                            Ok(true) => {}
-                            Ok(false) => {
-                                m.cut(base + row.slot);
-                                m.stack.push(Value::Empty);
-                                pc = target;
-                            }
-                            Err(kind) => return Err(self.fail(kind)),
+                        if !m.next_row(Row { slot: base + row.slot, ..row }) {
+                            m.cut(base + row.slot);
+                            m.stack.push(Value::Empty);
+                            pc = target;
                         }
                     }
                     Op::Drop(values) => {
@@ -412,9 +418,10 @@ impl Interpreter {
                             self.builtin(builtin, 1)?;
                         }
                     }
-                    Op::Cons => {
-                        let (cdr, car) = (m.pop(), m.pop());
-                        m.stack.push(Value::cons(car, cdr, None));
+                    Op::Cons(builtin) => {
+                        if !m.cons() {
+                            self.builtin(builtin, 2)?;
+                        }
                     }
                     Op::Empty(builtin) => {
                         if !m.empty() {
@@ -552,9 +559,8 @@ impl Interpreter {
                 m.building().extend(spliced.into_iter().cloned());
             }
             Op::ListEnd => {
-                let mut parts = m.builders.pop().expect(BUILDING);
-                let tail = parts.pop().expect("a template's last part gives one value");
-                m.stack.push(parts.into_iter().rfold(tail, |cdr, car| Value::cons(car, cdr, None)));
+                let parts = m.builders.pop().expect(BUILDING);
+                m.stack.push(parts.into_iter().rfold(Value::Empty, |cdr, car| Value::cons(car, cdr, None)));
             }
             Op::TableEnd(keys) => {
                 let values = m.builders.pop().expect(BUILDING);
@@ -741,8 +747,7 @@ impl Interpreter {
         let module = self.expanding.clone().unwrap_or_else(|| self.caller());
         let Ok(operator) = self.operator_name(&operator, &module) else { return Ok(()) };
         let Some(Operator::Macro(function)) = self.operators.get(&operator) else { return Ok(()) };
-        let Some(arguments) = elements(&cell.cdr) else { return Err(self.fail(ErrorKind::Malformed("call"))) };
-        let arguments: Vec<Value> = arguments.into_iter().cloned().collect();
+        let arguments: Vec<Value> = items(&cell.cdr).cloned().collect();
         let (code, env, count) = (Rc::clone(&function.code), function.env.clone(), arguments.len());
         self.machine.stack.truncate(start);
         self.machine.stack.extend(arguments);
@@ -788,14 +793,15 @@ fn matched(value: &Value, required: usize, tail: Tail) -> Option<Vec<Value>> {
     }
     match tail {
         Tail::None => matches!(rest, Value::Empty).then_some(parts),
-        Tail::Rest => {
+        Tail::Rest if rest.is_list() => {
             parts.push(rest.clone());
             Some(parts)
         }
-        Tail::Keys => {
-            parts.extend(elements(rest)?.into_iter().cloned());
+        Tail::Keys if rest.is_list() => {
+            parts.extend(items(rest).cloned());
             Some(parts)
         }
+        Tail::Rest | Tail::Keys => None,
     }
 }
 

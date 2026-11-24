@@ -66,11 +66,16 @@ impl Value {
         }
     }
 
+    pub(crate) fn is_list(&self) -> bool {
+        matches!(self, Self::Empty | Self::Cons(_))
+    }
+
     pub(crate) fn is_key(&self) -> bool {
         !matches!(self, Self::Cons(_) | Self::Table(_) | Self::Function(_) | Self::Comma(_) | Self::CommaAt(_))
     }
 
     pub(crate) fn cons(car: Value, cdr: Value, position: Option<Position>) -> Value {
+        debug_assert!(cdr.is_list(), "a cons ends in a list");
         Value::Cons(Rc::new(Cons { car, cdr, position }))
     }
 

@@ -44,7 +44,6 @@ fn counts_function_may_count_and_return_from_outside() {
 #[test]
 fn count_of_anything_for_goes_not_over_is_an_error() {
     assert_eq!(load("(list\n  (count 'not 'a))"), "2:3: not a list, a table or an integer: a");
-    assert_eq!(load("(count 'not '(1 . 2))"), "1:1: not a list: 2");
 }
 
 #[test]
@@ -98,7 +97,6 @@ fn length_gives_how_many_characters_a_string_has() {
 fn length_of_anything_but_a_proper_list_or_a_table_is_an_error() {
     assert_eq!(load("(length 5)"), "1:1: not a list, a table or a string: 5");
     assert_eq!(load("(length 'a)"), "1:1: not a list, a table or a string: a");
-    assert_eq!(load("(length '(1 . 2))"), "1:1: not a list, a table or a string: (1 . 2)");
     assert_eq!(load("(length () ())"), "1:1: wrong number of arguments: length");
 }
 
@@ -142,7 +140,6 @@ fn filter_and_remove_walk_a_long_list_without_costing_depth() {
 fn an_error_in_filter_and_remove_stands_at_their_call_or_in_the_function() {
     for name in ["filter", "remove"] {
         assert_eq!(load(&format!("(list\n  ({name} 'even? 'a))")), "2:3: not a list, a table or an integer: a");
-        assert_eq!(load(&format!("({name} 'even? '(2 . 4))")), "1:1: not a list: 4");
         assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not an integer: a");
         assert_eq!(load(&format!("({name} (fn (x)\n  (car x)) '(1))")), "2:3: not a list: 1");
         assert_eq!(load(&format!("({name} 'nothing '(1))")), "1:1: undefined function: /core/nothing");
@@ -169,7 +166,7 @@ fn distinct_gives_the_first_of_each_of_a_lists_elements_in_order() {
 fn distinct_tells_elements_apart_by_equal() {
     let text = "(distinct '(1 1.0 1 \"a\" \"A\" \"a\" a :a a () false () true 1.0))";
     assert_eq!(load(text), "(1 1.0 \"a\" \"A\" a :a () false true)");
-    assert_eq!(load("(distinct '((1 2) (3) (1 2) (1 . 2) (1 (2)) (1 . 2)))"), "((1 2) (3) (1 . 2) (1 (2)))");
+    assert_eq!(load("(distinct '((1 2) (3) (1 2) (1 (2)) (1 (2))))"), "((1 2) (3) (1 (2)))");
     assert_eq!(
         load("(distinct (list {:a 1 :b 2} {:b 2 :a 1} {:a 1} {:a 1.0} {:a '(1)} {:a '(2)} {:a '(1)}))"),
         "({:a 1 :b 2} {:a 1} {:a 1.0} {:a (1)} {:a (2)})"
@@ -203,7 +200,6 @@ fn distinct_compares_elements_nested_past_the_stacks_reach() {
 #[test]
 fn distinct_takes_one_proper_list() {
     assert_eq!(load("(list\n  (distinct 5))"), "2:3: not a list: 5");
-    assert_eq!(load("(distinct '(1 . 2))"), "1:1: not a list: (1 . 2)");
     assert_eq!(load("(distinct {})"), "1:1: not a list: {}");
     assert_eq!(load("(distinct () ())"), "1:1: wrong number of arguments: distinct");
 }
@@ -327,7 +323,6 @@ fn map_goes_over_a_range_and_a_long_list_without_costing_depth() {
 #[test]
 fn an_error_in_map_stands_at_its_call_or_in_the_function() {
     assert_eq!(load("(list\n  (map 'not 1.5))"), "2:3: not a list, a table or an integer: 1.5");
-    assert_eq!(load("(map 'car '((1) . 2))"), "1:1: not a list: 2");
     assert_eq!(load("(map (fn (x)\n  (car x)) '(1))"), "2:3: not a list: 1");
     assert_eq!(load("(list\n  (map 'nothing '(1)))"), "2:3: undefined function: /core/nothing");
     assert_eq!(load("(list\n  (map (fn () 1) '(1)))"), "2:3: wrong number of arguments: fn");
@@ -354,12 +349,6 @@ fn an_index_a_list_does_not_reach_is_an_error() {
 }
 
 #[test]
-fn nth_of_a_dotted_list_is_an_error_only_at_its_end() {
-    assert_eq!(load("(nth 1 '(a b . c))"), "b");
-    assert_eq!(load("(nth 2 '(a b . c))"), "1:1: not a list: c");
-}
-
-#[test]
 fn nth_takes_an_integer_and_a_list() {
     assert_eq!(load("(nth 1.0 '(a b))"), "1:1: not an integer: 1.0");
     assert_eq!(load("(nth '(a b) 1)"), "1:1: not an integer: (a b)");
@@ -370,7 +359,7 @@ fn nth_takes_an_integer_and_a_list() {
 
 #[test]
 fn empty_tells_whether_a_list_a_table_or_a_string_is_empty() {
-    assert_eq!(load("(list (empty? ()) (empty? '(1)) (empty? '(())) (empty? '(1 . 2)))"), "(true false false false)");
+    assert_eq!(load("(list (empty? ()) (empty? '(1)) (empty? '(())) (empty? '(1 2)))"), "(true false false false)");
     assert_eq!(
         load("(list (empty? {}) (empty? {a 1}) (empty? (without {a 1} 'a)) (empty? (table)))"),
         "(true false true true)"
@@ -415,7 +404,6 @@ fn find_goes_over_what_for_does() {
 fn find_stops_at_the_first_it_accepts() {
     assert_eq!(load("(let ((n 0)) (list (find (fn (x) (set n (+ n 1)) (= x 3)) 1000) n))"), "(3 4)");
     assert_eq!(load("(find (fn (x) (= x 3)) 9223372036854775807)"), "3");
-    assert_eq!(load("(find 'even? '(1 2 . 3))"), "2");
 }
 
 #[test]
@@ -430,9 +418,7 @@ fn finds_function_may_find_and_return_from_outside() {
 #[test]
 fn an_error_in_find_any_and_every_stands_at_their_call_or_in_the_function() {
     for name in ["find", "any?", "every?"] {
-        let goes_on = if name == "every?" { "odd?" } else { "even?" };
         assert_eq!(load(&format!("(list\n  ({name} 'even? 'a))")), "2:3: not a list, a table or an integer: a");
-        assert_eq!(load(&format!("({name} '{goes_on} '(1 . 3))")), "1:1: not a list: 3");
         assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not an integer: a");
         assert_eq!(load(&format!("({name} (fn (x)\n  (car x)) '(1))")), "2:3: not a list: 1");
         assert_eq!(load(&format!("({name} 5 '(1))")), "1:1: not a function: 5");
@@ -479,12 +465,6 @@ fn has_tells_whether_a_list_holds_a_value() {
     );
     assert_eq!(load("(let ((f (fn () 1))) (list (has? (list f) f) (has? (list f) (fn () 1))))"), "(true false)");
     assert_eq!(load(&format!("(has? (range 1 {LONG}) {LONG})")), "true");
-}
-
-#[test]
-fn has_of_a_list_reads_no_further_than_the_first_equal_element() {
-    assert_eq!(load("(has? '(1 2 . 3) 2)"), "true");
-    assert_eq!(load("(has? '(1 2 . 3) 4)"), "1:1: not a list: 3");
 }
 
 #[test]

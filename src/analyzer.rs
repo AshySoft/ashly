@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::collections::HashSet;
-use std::mem;
 use std::rc::Rc;
+use std::{iter, mem};
 
 use crate::builtins::Builtin;
 use crate::error::{Error, ErrorKind, Position};
@@ -237,7 +237,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn load(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
-        let parts = elements(&cell.cdr).unwrap_or_default();
+        let parts: Vec<&Value> = items(&cell.cdr).collect();
         let (name, short) = match *parts.as_slice() {
             [name] => (name, None),
             [name, Value::Keyword(key), Value::Symbol(short)] if key.name() == "as" => (name, Some(short)),
@@ -259,12 +259,12 @@ impl<'a> Analyzer<'a> {
     }
 
     fn forms(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
-        let Some(forms) = elements(&cell.cdr).filter(|forms| !forms.is_empty()) else {
+        if !matches!(cell.cdr, Value::Cons(_)) {
             return malformed("begin", at);
-        };
+        }
         self.descend(at)?;
         let mut value = Value::Empty;
-        for form in forms {
+        for form in items(&cell.cdr) {
             value = self.top_level(form, at)?;
         }
         self.depth -= 1;
@@ -364,7 +364,7 @@ impl<'a> Analyzer<'a> {
         let Some(Operator::Macro(function)) = self.interpreter.operators.get(&name) else { return Ok(None) };
         let function = Rc::clone(function);
         self.descend(at)?;
-        let Some(arguments) = elements(&cell.cdr) else { return malformed("call", at) };
+        let arguments: Vec<&Value> = items(&cell.cdr).collect();
         let mut trusted = HashSet::new();
         reach(arguments.iter().copied(), &mut trusted);
         if let Some(outer) = self.trusted.last() {
@@ -389,7 +389,7 @@ impl<'a> Analyzer<'a> {
     fn list(&mut self, cell: &Cons, at: Position, place: Place) -> Analysis<Box<Node>> {
         self.descend(at)?;
         let (operator, form) = operator(cell, at, place)?;
-        let Some(parts) = elements(&cell.cdr) else { return malformed(form, at) };
+        let parts: Vec<&Value> = items(&cell.cdr).collect();
         let kind = self.special(operator, form, &parts, at, place);
         self.depth -= 1;
         kind.map(|kind| Box::new(Node { at, kind }))
@@ -704,14 +704,9 @@ impl<'a> Analyzer<'a> {
         self.descend(at)?;
         let nested = short_form(cell).is_some_and(|(prefix, _)| prefix == "`");
         let mut parts = vec![self.template(&cell.car, at, level, true)?];
-        let mut rest = &cell.cdr;
-        while let Value::Cons(next) = rest
-            && short_form(next).is_none()
-        {
-            parts.push(self.template(&next.car, at, level + usize::from(nested), !nested)?);
-            rest = &next.cdr;
+        for part in items(&cell.cdr) {
+            parts.push(self.template(part, at, level + usize::from(nested), !nested)?);
         }
-        parts.push(self.template(rest, at, level, false)?);
         self.depth -= 1;
         Ok(Template::List(parts.into()))
     }
@@ -760,7 +755,7 @@ impl<'a> Analyzer<'a> {
         shape: Shape,
     ) -> Analysis<Parameters> {
         let list = self.place(parameters, at);
-        let (parameters, tail) = spread(parameters);
+        let Some(parameters) = elements(parameters) else { return malformed(shape.label(), list) };
         let (mut required, mut rest, mut keys) = (Vec::new(), None, Vec::new());
         let mut section = Section::Required;
         for &parameter in &parameters {
@@ -786,10 +781,8 @@ impl<'a> Analyzer<'a> {
                 (_, Section::Rested) => return malformed(shape.label(), list),
             };
         }
-        match (tail, section) {
-            (Value::Empty, Section::Required | Section::Rested | Section::Keys) => {}
-            (_, Section::Required) if !parameters.is_empty() => rest = Some(self.target(tail, list, names, shape)?),
-            _ => return malformed(shape.label(), list),
+        if section == Section::Rest {
+            return malformed(shape.label(), list);
         }
         let keys = (section == Section::Keys).then(|| keys.into_boxed_slice());
         Ok(Parameters { required: required.into(), rest, keys })
@@ -877,18 +870,16 @@ fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
 }
 
 pub(crate) fn elements(list: &Value) -> Option<Vec<&Value>> {
-    let (elements, tail) = spread(list);
-    matches!(tail, Value::Empty).then_some(elements)
+    list.is_list().then(|| items(list).collect())
 }
 
-fn spread(list: &Value) -> (Vec<&Value>, &Value) {
-    let mut elements = Vec::new();
+pub(crate) fn items(list: &Value) -> impl Iterator<Item = &Value> {
     let mut rest = list;
-    while let Value::Cons(cell) = rest {
-        elements.push(&cell.car);
+    iter::from_fn(move || {
+        let Value::Cons(cell) = rest else { return None };
         rest = &cell.cdr;
-    }
-    (elements, rest)
+        Some(&cell.car)
+    })
 }
 
 fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*const ()>) -> bool {

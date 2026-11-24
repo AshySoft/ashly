@@ -22,7 +22,7 @@ fn a_key_is_any_atom_matched_by_equal() {
 
 #[test]
 fn a_collection_or_a_function_is_no_key() {
-    for (key, shown) in [("'(a)", "(a)"), ("(cons 1 2)", "(1 . 2)"), ("(table)", "{}"), ("(fn () 1)", "#<function>")] {
+    for (key, shown) in [("'(a)", "(a)"), ("(table)", "{}"), ("(fn () 1)", "#<function>")] {
         for call in
             ["(table {} 1)", "(with (table) {} 1)", "(get (table) {})", "(has? (table) {})", "(without (table) {})"]
         {
@@ -72,7 +72,7 @@ fn pairs_gives_a_list_of_the_keys_and_values_in_order() {
 #[test]
 fn the_lists_pairs_gives_make_the_table_again() {
     assert_eq!(load("(let ((t {:a 1 :b '(2)})) (equal t (apply 'table (apply 'append () (pairs t)))))"), "true");
-    assert_eq!(load("(let ((((k v) . others) (pairs {:a 1 :b 2}))) (list k v others))"), "(:a 1 ((:b 2)))");
+    assert_eq!(load("(let ((((k v) &rest others) (pairs {:a 1 :b 2}))) (list k v others))"), "(:a 1 ((:b 2)))");
 }
 
 #[test]

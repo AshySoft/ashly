@@ -102,8 +102,8 @@ fn expand_all_expands_let_values_and_bodies_and_no_names() {
 
 #[test]
 fn expand_all_expands_the_defaults_of_a_lets_pattern_and_no_names() {
-    let text = "(let (((and (or . c) &key (d (and 1 2))) (and a b))) (and c d))";
-    assert_eq!(expanded(text), "(let (((and (or . c) &key (d (if 1 2 false))) (if a b false))) (if c d false))");
+    let text = "(let (((and (or &rest c) &key (d (and 1 2))) (and a b))) (and c d))";
+    assert_eq!(expanded(text), "(let (((and (or &rest c) &key (d (if 1 2 false))) (if a b false))) (if c d false))");
 }
 
 #[test]
@@ -165,10 +165,13 @@ fn expand_all_gives_back_what_holds_no_macro_call() {
 fn expand_all_leaves_a_malformed_form_as_far_as_it_can_be_read() {
     assert_eq!(expanded("(let a (and b c))"), "(let a (if b c false))");
     assert_eq!(
-        expanded("(f (fn) (fn f) (flet g 1) (case 1 2) (let) (flet (g (h)) 1) . (and a b))"),
-        "(f (fn) (fn f) (flet g 1) (case 1 2) (let) (flet (g (h)) 1) and a b)"
+        expanded("(f (fn) (fn f) (flet g 1) (case 1 2) (let) (flet (g (h)) 1) (and a b))"),
+        "(f (fn) (fn f) (flet g 1) (case 1 2) (let) (flet (g (h)) 1) (if a b false))"
     );
-    assert_eq!(expanded("(f (and a b) . c)"), "(f (if a b false) . c)");
+    assert_eq!(
+        expanded("(flet ((f () 1)) (flet g (and a b)) (f (and c d)))"),
+        "(flet ((f () 1)) (flet g (if a b false)) (f (if c d false)))"
+    );
 }
 
 #[test]
@@ -198,7 +201,6 @@ fn a_prelude_function_cannot_be_defined_again() {
 fn an_error_in_the_prelude_stands_at_the_call_into_it() {
     assert_eq!(load("(list\n  (expand-all '(f (and 1))))"), "2:3: wrong number of arguments: and");
     assert_eq!(load("(fn f (x) (expand-all x))\n(f '(and 1))"), "1:11: wrong number of arguments: and");
-    assert_eq!(load("(expand-all '(and . 1))"), "1:1: malformed call");
 }
 
 #[test]

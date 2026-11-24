@@ -29,8 +29,8 @@ fn for_returns_the_empty_list() {
 
 #[test]
 fn fors_target_may_be_any_pattern() {
-    let text = "(var seen ()) (for ((a (b . c) &key (d a)) '((1 (2 . 3)) (4 (5 6) :d 7))) (set seen (cons (list a b c d) seen))) seen";
-    assert_eq!(load(text), "((4 5 (6) 7) (1 2 3 1))");
+    let text = "(var seen ()) (for ((a (b &rest c) &key (d a)) '((1 (2 3)) (4 (5 6) :d 7))) (set seen (cons (list a b c d) seen))) seen";
+    assert_eq!(load(text), "((4 5 (6) 7) (1 2 (3) 1))");
     assert_eq!(load("(var n 0) (for (_ 3) (set n (+ n 1))) n"), "3");
 }
 
@@ -97,16 +97,6 @@ fn for_of_anything_else_is_an_error_at_its_binding() {
             format!("2:3: not a list, a table or an integer: {shown}")
         );
     }
-}
-
-#[test]
-fn a_dotted_list_is_an_error_when_its_end_is_reached() {
-    assert_eq!(load("(var n 0) (for (x '(1 2 . 3)) (set n (+ n x)))"), "1:16: not a list: 3");
-    assert_eq!(load("(for (x '(1 . {:a 1})) x)"), "1:6: not a list: {:a 1}");
-    let mut interpreter = interpreter();
-    interpreter.load("(var n 0)").unwrap();
-    assert!(interpreter.load("(for (x '(1 2 . 3)) (set n (+ n x)))").is_err());
-    assert_eq!(interpreter.load("n").unwrap().to_string(), "3");
 }
 
 #[test]
