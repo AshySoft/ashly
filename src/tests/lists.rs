@@ -369,6 +369,12 @@ fn empty_tells_whether_a_list_a_table_or_a_string_is_empty() {
 }
 
 #[test]
+fn a_value_has_a_first_element_when_it_is_a_list_and_not_empty() {
+    let text = "(fn full? (x) (and (list? x) (not (empty? x)))) (map '#/full? (list '(1) '(()) () 1 {a 1} \"s\"))";
+    assert_eq!(load(text), "(true true false false false false)");
+}
+
+#[test]
 fn empty_of_anything_else_is_an_error() {
     for value in ["1", "0", "1.5", "a", ":a", "true", "false"] {
         let error = format!("not a list, a table or a string: {value}");

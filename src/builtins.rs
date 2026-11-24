@@ -124,7 +124,6 @@ impl Builtin {
             ">" => Self::Compare(Comparison::Greater),
             "<=" => Self::Compare(Comparison::AtMost),
             ">=" => Self::Compare(Comparison::AtLeast),
-            "cons?" => Self::Is(|value| matches!(value, Value::Cons(_))),
             "symbol?" => Self::Is(|value| matches!(value, Value::Symbol(_) | Value::Keyword(_))),
             "number?" => Self::Is(|value| matches!(value, Value::Integer(_) | Value::Float(_))),
             "int?" => Self::Is(|value| matches!(value, Value::Integer(_))),

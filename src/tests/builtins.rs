@@ -112,7 +112,6 @@ fn each_builtin_function_refuses_a_wrong_number_of_arguments() {
         "(>)",
         "(<=)",
         "(>=)",
-        "(cons?)",
         "(int?)",
         "(float? 1 2)",
         "(list?)",
@@ -181,7 +180,6 @@ fn list_predicate_is_true_of_a_quoted_form_and_false_of_a_table() {
 fn each_predicate_is_true_only_of_its_own_kind() {
     let values = ["'(1)", "()", "'a", ":a", "1", "1.5", "\"s\"", "(fn () 1)", "true", "false"];
     let predicates = [
-        ("cons?", "(true false false false false false false false false false)"),
         ("symbol?", "(false false true true false false false false false false)"),
         ("number?", "(false false false false true true false false false false)"),
         ("int?", "(false false false false true false false false false false)"),
