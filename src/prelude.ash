@@ -330,6 +330,13 @@
 (fn join (things :separator "")
   (inner join (if (fn? things) (collect things) things) separator))
 
+(fn trim (string :of false :start true :end true)
+  (let ((trimmed (inner trim string (if of false start) (if of false end))))
+    (if of
+        (let ((started (if start (drop-while of trimmed) trimmed)))
+          (if end (reverse (drop-while of (reverse started))) started))
+        trimmed)))
+
 (fn print (value :end "\n")
   (inner print value end))
 

@@ -163,3 +163,38 @@ fn print_takes_one_value_and_an_end_that_is_a_string() {
 fn what_is_printed_goes_nowhere_without_a_host_to_take_it() {
     assert_eq!(load("(list (print 1) (print \"a\" :end \"\"))"), "(1 \"a\")");
 }
+
+#[test]
+fn trim_leaves_out_the_white_space_around_a_string() {
+    assert_eq!(
+        load("(list (trim \" \\n elf  king\t \") (trim \"elf\") (trim \"  \") (trim \"\"))"),
+        "(\"elf  king\" \"elf\" \"\" \"\")"
+    );
+    assert_eq!(load("(trim \"\u{a0}\u{3000}é\u{2003}\")"), "\"é\"");
+    assert_eq!(load("(list (trim \" a \" :end false) (trim \" a \" :start false))"), "(\"a \" \" a\")");
+    assert_eq!(load("(trim \" a \" :start false :end false)"), "\" a \"");
+}
+
+#[test]
+fn trim_leaves_out_what_a_function_tells() {
+    assert_eq!(
+        load("(list (trim \"--elf-king-\" :of (is \"-\")) (trim \"---\" :of (is \"-\")))"),
+        "(\"elf-king\" \"\")"
+    );
+    assert_eq!(load("(list (trim \" 12é7 \" :of 'number) (trim \"12é7\" :of 'number))"), "(\" 12é7 \" \"é\")");
+    assert_eq!(load("(trim \"--a--\" :of (is \"-\") :start false)"), "\"--a\"");
+    assert_eq!(load("(trim \"--a--\" :of (is \"-\") :end false)"), "\"a--\"");
+    assert_eq!(load("(trim \"-a-\" :of (is \"-\") :start false :end false)"), "\"-a-\"");
+    assert_eq!(load("(let ((n 0)) (trim \"xxabxx\" :of (fn (c) (set n (+ n 1)) (equal c \"x\"))) n)"), "6");
+}
+
+#[test]
+fn trim_takes_one_string() {
+    for options in ["", " :of 'number", " :start false", " :of 'number :end false"] {
+        assert_eq!(load(&format!("(list\n  (trim 'elf{options}))")), "2:3: not a string: elf");
+        assert_eq!(load(&format!("(trim '(1 2){options})")), "1:1: not a string: (1 2)");
+    }
+    assert_eq!(load("(trim \"a\" :of 5)"), "1:1: not a function: 5");
+    assert_eq!(load("(trim)"), "1:1: wrong number of arguments: trim");
+    assert_eq!(load("(trim \"a\" \"b\")"), "1:1: not a keyword: \"b\"");
+}

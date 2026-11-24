@@ -33,6 +33,13 @@ pub(crate) fn join(things: &Value, separator: &Value) -> Result<Value, ErrorKind
     Ok(Value::String(Rc::new(joined)))
 }
 
+pub(crate) fn trim(text: &Value, start: bool, end: bool) -> Result<Value, ErrorKind> {
+    let Value::String(text) = text else { return Err(ErrorKind::NotAString(culprit(text))) };
+    let trimmed = if start { text.trim_start() } else { text.as_str() };
+    let trimmed = if end { trimmed.trim_end() } else { trimmed };
+    Ok(Value::String(Rc::new(trimmed.to_owned())))
+}
+
 pub(crate) fn recase(text: &Value, case: fn(&str) -> String) -> Result<Value, ErrorKind> {
     let Value::String(text) = text else { return Err(ErrorKind::NotAString(culprit(text))) };
     Ok(Value::String(Rc::new(case(text))))

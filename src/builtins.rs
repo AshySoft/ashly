@@ -10,7 +10,7 @@ use crate::printer::{Culprit, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, real};
 use crate::sort::sort;
-use crate::strings::{join, recase, string, titlecase};
+use crate::strings::{join, recase, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::{chain, drop, flatten, half, mismatch, partition, search, sequence, slice, take, zip};
 
@@ -69,6 +69,7 @@ pub(crate) enum Builtin {
     Number,
     String,
     Join,
+    Trim,
     Print,
     Sleep,
     Abs,
@@ -125,6 +126,7 @@ impl Builtin {
         match name {
             "zip" => Self::Zip,
             "join" => Self::Join,
+            "trim" => Self::Trim,
             "print" => Self::Print,
             "sleep" => Self::Sleep,
             "gather" => Self::Gather,
@@ -399,6 +401,7 @@ pub(crate) fn compute(
         (Builtin::Drop, [things, count]) => drop(things, whole(count)?),
         (Builtin::Sort, [things, keys, reverse]) => sort(things, keys, !matches!(reverse, Value::False)),
         (Builtin::Recase(case), [text]) => recase(text, case),
+        (Builtin::Trim, [text, start, end]) => trim(text, !matches!(start, Value::False), !matches!(end, Value::False)),
         (Builtin::Half, [things]) => half(things),
         (Builtin::Mismatch, [left, right]) => mismatch(left, right),
         (Builtin::Search, [things, part]) => search(things, part),
