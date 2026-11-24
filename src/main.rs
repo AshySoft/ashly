@@ -1,9 +1,9 @@
 mod interrupt;
 mod repl;
 
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{self, ExitCode};
 use std::{env, fs};
 
 use ashly::{Interpreter, Value, check_module};
@@ -64,10 +64,18 @@ fn converse(program: &Program) -> Result<String, String> {
 
 fn interpreter(program: &Program) -> Interpreter {
     let mut interpreter = Interpreter::new(&program.root, DEPTH_LIMIT);
+    interpreter.print(write_out);
     if program.disassembles {
         interpreter.disassemble(|listing| println!("{listing}"));
     }
     interpreter
+}
+
+fn write_out(text: &str) {
+    let mut output = io::stdout().lock();
+    if output.write_all(text.as_bytes()).and_then(|()| output.flush()).is_err() {
+        process::exit(1);
+    }
 }
 
 fn run(program: &Program) -> Result<String, String> {

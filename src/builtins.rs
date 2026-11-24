@@ -68,6 +68,7 @@ pub(crate) enum Builtin {
     Number,
     String,
     Join,
+    Print,
     Abs,
     Ceiling,
     Floor,
@@ -120,6 +121,7 @@ impl Builtin {
         match name {
             "zip" => Self::Zip,
             "join" => Self::Join,
+            "print" => Self::Print,
             "gather" => Self::Gather,
             "positive" => Self::Positive,
             "partition" => Self::Partition,

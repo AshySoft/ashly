@@ -44,7 +44,7 @@ use reader::Reader;
 use value::Symbols;
 use vm::Machine;
 
-type Disassembly = Box<dyn FnMut(&str)>;
+type Output = Box<dyn FnMut(&str)>;
 
 pub(crate) enum Operator {
     Function(Rc<Function>),
@@ -62,7 +62,8 @@ pub struct Interpreter {
     machine: Machine,
     stop: Arc<AtomicBool>,
     expanding: Option<Rc<str>>,
-    disassembly: Option<Disassembly>,
+    disassembly: Option<Output>,
+    output: Option<Output>,
     depth_limit: usize,
 }
 
@@ -80,6 +81,7 @@ impl Interpreter {
             stop: Arc::default(),
             expanding: None,
             disassembly: None,
+            output: None,
             depth_limit,
         };
         interpreter.load_source(PRELUDE, include_str!("prelude.ash")).expect("the prelude loads");
@@ -94,6 +96,10 @@ impl Interpreter {
 
     pub fn disassemble(&mut self, into: impl FnMut(&str) + 'static) {
         self.disassembly = Some(Box::new(into));
+    }
+
+    pub fn print(&mut self, into: impl FnMut(&str) + 'static) {
+        self.output = Some(Box::new(into));
     }
 
     pub fn read(&mut self, text: &str) -> Result<Vec<Value>, Error> {

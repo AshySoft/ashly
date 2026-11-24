@@ -124,7 +124,7 @@ impl<'a> Compiler<'a> {
             | Op::Match { .. }
             | Op::Throw(_)
             | Op::Return => (0, 1),
-            Op::Arithmetic { .. } | Op::Compare { .. } | Op::Cons(_) => (1, 2),
+            Op::Arithmetic { .. } | Op::Compare { .. } | Op::Cons(_) | Op::Print => (1, 2),
             Op::Drop(values) | Op::Unwind { values, .. } => (0, values),
             Op::Builtin { count, .. }
             | Op::Global { count, .. }
@@ -615,6 +615,7 @@ impl<'a> Compiler<'a> {
                 (Builtin::Cons, 2) => Op::Cons(builtin),
                 (Builtin::Empty, 1) => Op::Empty(builtin),
                 (Builtin::Not, 1) => Op::Not,
+                (Builtin::Print, 2) => Op::Print,
                 _ => Op::Builtin { builtin, count },
             },
             op => op,

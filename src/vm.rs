@@ -10,6 +10,7 @@ use crate::code::{Access, Code, Env, Op, Row, Tail, Upvalue};
 use crate::error::{Error, ErrorKind, Position};
 use crate::modules::{self, CORE};
 use crate::printer::{Culprit, culprit};
+use crate::strings::write_text;
 use crate::table::Table;
 use crate::value::{Cons, Function, Symbol, Value};
 use crate::walk::{self, PLACE, Place, advance, beside, generator, start};
@@ -590,6 +591,16 @@ impl Interpreter {
             Op::Throw(access) => self.throw(access)?,
             Op::Dynamic { builtin, count, tail } => self.dispatch(&code.builtins[builtin], count, tail)?,
             Op::Spread(call) => self.spread(code.calls[call], code)?,
+            Op::Print => {
+                let (end, value) = (m.pop(), m.pop());
+                let Value::String(end) = &end else { return Err(self.fail(ErrorKind::NotAString(culprit(&end)))) };
+                if let Some(output) = &mut self.output {
+                    let mut text = String::new();
+                    write_text(&mut text, &value);
+                    output(&(text + end));
+                }
+                self.machine.stack.push(value);
+            }
             Op::ListStart => m.builders.push(Vec::new()),
             Op::ListPush => {
                 let value = m.pop();

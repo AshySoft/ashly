@@ -317,6 +317,9 @@
 (fn join (things :separator "")
   (inner join (if (fn? things) (collect things) things) separator))
 
+(fn print (value :end "\n")
+  (inner print value end))
+
 (fn reduce (f things start)
   (for (thing things)
     (set start (call f start thing)))

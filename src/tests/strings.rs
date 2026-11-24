@@ -1,4 +1,7 @@
-use super::{LONG, load};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::{LONG, interpreter, load, shown};
 
 #[test]
 fn string_gives_a_symbols_name() {
@@ -113,4 +116,50 @@ fn what_changes_case_takes_one_string() {
         assert_eq!(load(&format!("({name})")), format!("1:1: wrong number of arguments: {name}"));
         assert_eq!(load(&format!("({name} \"a\" \"b\")")), format!("1:1: wrong number of arguments: {name}"));
     }
+}
+
+fn printed(text: &str) -> (String, String) {
+    let mut interpreter = interpreter();
+    let pieces = Rc::new(RefCell::new(Vec::new()));
+    let into = Rc::clone(&pieces);
+    interpreter.print(move |piece| into.borrow_mut().push(piece.to_owned()));
+    let value = shown(interpreter.load(text));
+    (pieces.take().join("|"), value)
+}
+
+fn pair(printed: &str, value: &str) -> (String, String) {
+    (printed.to_owned(), value.to_owned())
+}
+
+#[test]
+fn print_writes_a_value_as_string_gives_it_and_gives_it_back() {
+    assert_eq!(printed("(print \"a \\\"b\\\"\\nc\")"), pair("a \"b\"\nc\n", "\"a \\\"b\\\"\nc\""));
+    assert_eq!(printed("(print '(1 \"a\" :b))"), pair("(1 \"a\" :b)\n", "(1 \"a\" :b)"));
+    assert_eq!(printed("(list (print 'elf) (print :elf))"), pair("elf\n|elf\n", "(elf :elf)"));
+    assert_eq!(printed("(+ 1 (print (* 2 3)))"), pair("6\n", "7"));
+    assert_eq!(printed("(map 'print (list 1.0 false ()))"), pair("1.0\n|false\n|()\n", "(1.0 false ())"));
+}
+
+#[test]
+fn print_ends_with_what_it_is_given() {
+    assert_eq!(printed("(for (n 3) (print n :end \" \"))"), pair("0 |1 |2 ", "()"));
+    assert_eq!(printed("(print \"\" :end \"\")"), pair("", "\"\""));
+}
+
+#[test]
+fn what_is_printed_before_an_error_is_written() {
+    assert_eq!(printed("(list (print 1) (first ()))"), pair("1\n", "1:17: first of ()"));
+}
+
+#[test]
+fn print_takes_one_value_and_an_end_that_is_a_string() {
+    assert_eq!(printed("(list\n  (print 1 :end 2))"), pair("", "2:3: not a string: 2"));
+    assert_eq!(load("(print 1 :end 'a)"), "1:1: not a string: a");
+    assert_eq!(load("(print)"), "1:1: wrong number of arguments: print");
+    assert_eq!(load("(print 1 2)"), "1:1: not a keyword: 2");
+}
+
+#[test]
+fn what_is_printed_goes_nowhere_without_a_host_to_take_it() {
+    assert_eq!(load("(list (print 1) (print \"a\" :end \"\"))"), "(1 \"a\")");
 }
