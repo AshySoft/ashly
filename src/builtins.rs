@@ -10,7 +10,7 @@ use crate::reader::is_keyword;
 use crate::sort::sort;
 use crate::strings::{join, string};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::walk::{chain, drop, flatten, partition, slice, take, zip};
+use crate::walk::{chain, drop, flatten, half, partition, slice, take, zip};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -41,6 +41,7 @@ pub(crate) enum Builtin {
     Whole,
     Take,
     Drop,
+    Half,
     Sort,
     Cycle,
     Table,
@@ -120,6 +121,7 @@ impl Builtin {
             "whole" => Self::Whole,
             "take" => Self::Take,
             "drop" => Self::Drop,
+            "half" => Self::Half,
             "sort" => Self::Sort,
             "cycle" => Self::Cycle,
             _ => unreachable!("the prelude names no other"),
@@ -330,6 +332,7 @@ pub(crate) fn compute(
         (Builtin::Take, [things, count]) => take(things, whole(count)?),
         (Builtin::Drop, [things, count]) => drop(things, whole(count)?),
         (Builtin::Sort, [things, keys, reverse]) => sort(things, keys, !matches!(reverse, Value::False)),
+        (Builtin::Half, [things]) => half(things),
         (Builtin::Natural, [count]) => natural(count).map(|_| count.clone()),
         (Builtin::Slice, [things, from, to]) => {
             let to = if matches!(to, Value::False) { usize::MAX } else { natural(to)? };

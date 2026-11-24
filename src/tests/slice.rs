@@ -289,3 +289,62 @@ fn while_and_until_of_anything_else_is_an_error() {
         assert_eq!(load(&format!("({name} 'even?)")), format!("1:1: wrong number of arguments: {name}"));
     }
 }
+
+#[test]
+fn cut_gives_things_in_two_parts() {
+    each(&[
+        ("(list (cut '(a b c)) (cut '(a b)) (cut '(a)) (cut ()))", "(((a b) (c)) ((a) (b)) ((a) ()) (() ()))"),
+        (
+            "(list (cut \"élan\") (cut \"elfking\" :at 3) (cut \"\"))",
+            "((\"él\" \"an\") (\"elf\" \"king\") (\"\" \"\"))",
+        ),
+        (
+            "(list (cut {a 1 b 2 c 3}) (cut {a 1 b 2} :at 1) (cut 5) (cut {}))",
+            "(({a 1 b 2} {c 3}) ({a 1} {b 2}) ((0 1 2) (3 4)) ({} {}))",
+        ),
+        (
+            "(list (cut '(a b c) :at 0) (cut '(a b c) :at 9) (cut '(a b c) :at -1) (cut '(a b c) :at -9))",
+            "((() (a b c)) ((a b c) ()) ((a b) (c)) (() (a b c)))",
+        ),
+    ]);
+}
+
+#[test]
+fn cut_of_a_generator_is_two_generators() {
+    each(&[
+        (
+            "(list (map 'fn? (cut (generator 5) :at 2)) (map 'collect (cut (generator 5) :at 2)) (map 'collect (cut (generator 5))))",
+            "((true true) ((0 1) (2 3 4)) ((0 1 2) (3 4)))",
+        ),
+        ("(let (((a b) (cut (generator 5) :at 2))) (list (collect b) (collect a) (collect b)))", "((2 3 4) (0 1) ())"),
+        (
+            "(let (((a b) (cut (generator 1000000000) :at 2))) (list (call a 'x) (call b 'x) (call a 'x) (call a 'x) (call b 'x)))",
+            "(0 2 1 x 3)",
+        ),
+        (
+            "(let (((a b) (cut (generator 1) :at 2))) (list (call b 'x) (call a 'x) (call a 'x) (call b 'x)))",
+            "(x 0 x x)",
+        ),
+        (
+            "(list (map 'collect (cut (generator 3) :at 0)) (map 'collect (cut (generator 3) :at -1)) (map 'collect (cut (generator 0))))",
+            "((() (0 1 2)) ((0 1) (2)) (() ()))",
+        ),
+        (
+            "(let ((n 0) ((a b) (cut (map (fn (x) (set n (+ n 1)) x) (generator 5)) :at 2))) (list n (call a 'x) n))",
+            "(0 0 1)",
+        ),
+    ]);
+}
+
+#[test]
+fn cut_takes_things_and_a_position() {
+    for (call, error) in [
+        ("(cut '(a) :at 1.5)", "not an integer: 1.5"),
+        ("(cut (always 0) :at 'a)", "not an integer: a"),
+        ("(cut 'a)", "not a list, a table, a string, an integer or a generator: a"),
+        ("(cut '(a) 1)", "not a keyword: 1"),
+        ("(cut)", "wrong number of arguments: cut"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
+    }
+}

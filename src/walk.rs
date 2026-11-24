@@ -155,6 +155,11 @@ pub(crate) fn drop(things: &Value, count: i64) -> Result<Value, ErrorKind> {
     }
 }
 
+pub(crate) fn half(things: &Value) -> Result<Value, ErrorKind> {
+    let half = length(things)?.div_ceil(2);
+    Ok(Value::Integer(i64::try_from(half).expect("a collection fits in memory")))
+}
+
 fn size(count: i64) -> usize {
     usize::try_from(count.unsigned_abs()).unwrap_or(usize::MAX)
 }
