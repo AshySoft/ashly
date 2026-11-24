@@ -101,6 +101,16 @@ fn a_lone_colon_is_refused() {
 }
 
 #[test]
+fn a_keyword_has_one_colon_before_its_name() {
+    for token in ["::elf", "::", ":::::::elf", "::42", "::a/b"] {
+        assert_eq!(read(&format!("(a {token})")), format!("1:4: unreadable token: {token}"));
+        assert_eq!(read(&format!("{{{token} 1}}")), format!("1:2: unreadable token: {token}"));
+    }
+    assert_eq!(read("::..."), "1:1: unreadable token: ::");
+    assert_eq!(read("(:a:b :a:: a::b a:)"), "(:a:b :a:: a::b a:)");
+}
+
+#[test]
 fn an_empty_list_reads_whatever_space_it_holds() {
     let forms = interpreter().read("() ( )").unwrap();
     assert!(matches!(forms.as_slice(), [Value::Empty, Value::Empty]));

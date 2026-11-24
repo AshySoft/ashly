@@ -198,7 +198,7 @@ impl<'a> Reader<'a> {
             Some(Ok(number)) => return Ok(number),
             Some(Err(kind)) => kind,
             None if token == ":" => ErrorKind::LoneColon,
-            None if token == "." => ErrorKind::Unreadable(culprit(token)),
+            None if token == "." || token.starts_with("::") => ErrorKind::Unreadable(culprit(token)),
             None if token.starts_with('#') && modules::own(token).is_none() => ErrorKind::Unreadable(culprit(token)),
             None => return symbol(token, symbols, shorts).map_err(|kind| kind.at(at)),
         };
