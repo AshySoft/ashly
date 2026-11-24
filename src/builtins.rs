@@ -24,8 +24,6 @@ pub(crate) enum Builtin {
     List,
     Append,
     Nth,
-    Last,
-    ButLast,
     Repeat,
     Reverse,
     Distinct,
@@ -135,8 +133,6 @@ impl Builtin {
             "list" => Self::List,
             "append" => Self::Append,
             "nth" => Self::Nth,
-            "last" => Self::Last,
-            "but-last" => Self::ButLast,
             "repeat" => Self::Repeat,
             "reverse" => Self::Reverse,
             "distinct" => Self::Distinct,
@@ -315,8 +311,6 @@ pub(crate) fn compute(
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Append, lists) => append(lists),
         (Builtin::Nth, [list, index]) => nth(list, index),
-        (Builtin::Last, [list, options @ ..]) => last(list, options),
-        (Builtin::ButLast, [list, options @ ..]) => but_last(list, options),
         (Builtin::Reverse, [collection]) => reverse(collection),
         (Builtin::Repeat, [collection, options @ ..]) => repeat(collection, options),
         (Builtin::Distinct, [list]) => distinct(list),
@@ -413,25 +407,6 @@ fn option<'a>(options: &'a [Value], name: &str) -> Result<Option<&'a Value>, Err
         [other, ..] => Err(ErrorKind::NotAKeyword(culprit(other))),
         [] => Ok(found),
     }
-}
-
-fn last(list: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
-    let mut last = list;
-    for _ in 0..before_last(list, options)? {
-        let Value::Cons(cell) = last else { break };
-        last = &cell.rest;
-    }
-    Ok(last.clone())
-}
-
-fn but_last(list: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
-    let kept: Vec<Value> = items(list).take(before_last(list, options)?).cloned().collect();
-    Ok(Value::list(&kept))
-}
-
-fn before_last(list: &Value, options: &[Value]) -> Result<usize, ErrorKind> {
-    let last = times(options, 1)?;
-    if list.is_list() { Ok(items(list).count().saturating_sub(last)) } else { Err(ErrorKind::NotAList(culprit(list))) }
 }
 
 fn repeat(collection: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
