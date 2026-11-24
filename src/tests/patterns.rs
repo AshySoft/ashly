@@ -23,16 +23,16 @@ fn a_pattern_binds_the_parts_of_a_list() {
 
 #[test]
 fn rest_in_a_pattern_binds_the_list_of_what_is_left() {
-    assert_eq!(load("(let (((a &rest b) '(1 2 3))) (list a b))"), "(1 (2 3))");
-    assert_eq!(load("(let (((a b &rest c) '(1 2))) (list a b c))"), "(1 2 ())");
-    assert_eq!(load("(let (((&rest a) ())) a)"), "()");
+    assert_eq!(load("(let (((a b...) '(1 2 3))) (list a b))"), "(1 (2 3))");
+    assert_eq!(load("(let (((a b c...) '(1 2))) (list a b c))"), "(1 2 ())");
+    assert_eq!(load("(let (((a...) ())) a)"), "()");
 }
 
 #[test]
 fn rest_in_a_pattern_matches_only_a_list() {
     for value in ["5", "'a", "{a 1}", "\"s\""] {
         assert!(
-            load(&format!("(let (((&rest a) {value})) a)")).starts_with("1:7: does not match its pattern: "),
+            load(&format!("(let (((a...) {value})) a)")).starts_with("1:7: does not match its pattern: "),
             "{value}"
         );
         assert!(
@@ -40,7 +40,7 @@ fn rest_in_a_pattern_matches_only_a_list() {
             "{value}"
         );
         assert!(
-            load(&format!("(let (((a &rest b) {value})) a)")).starts_with("1:7: does not match its pattern: "),
+            load(&format!("(let (((a b...) {value})) a)")).starts_with("1:7: does not match its pattern: "),
             "{value}"
         );
     }
@@ -48,7 +48,7 @@ fn rest_in_a_pattern_matches_only_a_list() {
 
 #[test]
 fn patterns_nest() {
-    let text = "(let ((((a b) (c (d)) &rest (e &rest f)) '((1 2) (3 (4)) 5 6))) (list a b c d e f))";
+    let text = "(let ((((a b) (c (d)) e f...) '((1 2) (3 (4)) 5 6))) (list a b c d e f))";
     assert_eq!(load(text), "(1 2 3 4 5 (6))");
 }
 
@@ -57,7 +57,7 @@ fn a_pattern_takes_keyword_arguments() {
     let text = "(fn f (x) (let (((a &key size (color (list a size))) x)) (list a size color)))
         (list (f '(1)) (f '(1 :size 2)) (f '(1 :color red :size 3)))";
     assert_eq!(load(text), "((1 false (1 false)) (1 2 (1 2)) (1 3 red))");
-    assert_eq!(load("(let (((a &rest r &key k) '(1 :k 2))) (list a r k))"), "(1 (:k 2) 2)");
+    assert_eq!(load("(let (((a r... &key k) '(1 :k 2))) (list a r k))"), "(1 (:k 2) 2)");
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn a_value_that_does_not_match_is_an_error_naming_it_at_its_binding() {
     assert_eq!(load("(let (((a b) '(1 2 3))) a)"), "1:7: does not match its pattern: (1 2 3)");
     assert_eq!(load("(let (((a b) '(1))) a)"), "1:7: does not match its pattern: (1)");
     assert_eq!(load("(let (((a) 5)) a)"), "1:7: does not match its pattern: 5");
-    assert_eq!(load("(let (((a &rest b) ())) a)"), "1:7: does not match its pattern: ()");
+    assert_eq!(load("(let (((a b...) ())) a)"), "1:7: does not match its pattern: ()");
     assert_eq!(load("(let (((a (b)) '(1 (2 3)))) a)"), "1:7: does not match its pattern: (2 3)");
     assert_eq!(load("(let (((a &key b) ())) a)"), "1:7: does not match its pattern: ()");
 }
@@ -87,10 +87,7 @@ fn a_keyword_error_in_a_pattern_names_its_binding() {
 
 #[test]
 fn a_macros_nested_pattern_may_take_the_rest() {
-    assert_eq!(
-        load("(macro m ((key &rest value) &rest body) `(list ',key ',value ,@body)) (m (a b) 1 2)"),
-        "(a (b) 1 2)"
-    );
+    assert_eq!(load("(macro m ((key value...) body...) `(list ',key ',value ,@body)) (m (a b) 1 2)"), "(a (b) 1 2)");
     assert_eq!(load("(macro m ((a b)) a)\n(m (1 2 3))"), "2:1: does not match its pattern: (1 2 3)");
 }
 
@@ -107,7 +104,7 @@ fn a_let_with_patterns_is_a_form_like_any_other() {
     let turns = DEPTH_LIMIT * 3;
     assert_eq!(
         load(&format!(
-            "(fn f (x) (let (((n &rest y) x)) (if (= n 0) (first y) (f (cons (- n 1) y))))) (f '({turns} done))"
+            "(fn f (x) (let (((n y...) x)) (if (= n 0) (first y) (f (cons (- n 1) y))))) (f '({turns} done))"
         )),
         "done"
     );
@@ -117,7 +114,7 @@ fn a_let_with_patterns_is_a_form_like_any_other() {
 fn a_pattern_taking_a_list_apart_costs_no_copy_of_its_tail() {
     let text = format!(
         "(fn build (n x) (if (= n 0) x (build (- n 1) (cons n x))))
-        (fn sum (x total) (if (empty? x) total (let (((first &rest others) x)) (sum others (+ total first)))))
+        (fn sum (x total) (if (empty? x) total (let (((first others...) x)) (sum others (+ total first)))))
         (sum (build {LONG} ()) 0)"
     );
     assert_eq!(load(&text), (LONG * (LONG + 1) / 2).to_string());
@@ -146,8 +143,9 @@ fn a_closure_leaving_a_patterns_default_leaves_the_let() {
 fn a_malformed_pattern_is_refused() {
     assert_eq!(load("(let ((() 1)) 1)"), "1:7: not a name: ()");
     assert_eq!(load("(let (((a 1) 1)) 1)"), "1:8: not a name: 1");
-    assert_eq!(load("(let (((a &rest) 1)) 1)"), "1:8: malformed pattern");
-    assert_eq!(load("(let (((&rest a b) 1)) 1)"), "1:8: malformed pattern");
+    assert_eq!(load("(let (((a (b)...) 1)) 1)"), "1:8: malformed pattern");
+    assert_eq!(load("(let (((a &rest b) 1)) 1)"), "1:8: not a name: &rest");
+    assert_eq!(load("(let (((a... b) 1)) 1)"), "1:8: malformed pattern");
     assert_eq!(load("(let (((a . b) 1)) 1)"), "1:11: unreadable token: .");
     assert_eq!(load("(let (((&key (a)) 1)) 1)"), "1:14: malformed pattern");
     assert_eq!(load("(let (((&key ((a) 1)) 1)) 1)"), "1:14: not a name: (a)");
@@ -159,10 +157,10 @@ fn a_malformed_pattern_is_refused() {
 fn functions_take_patterns() {
     assert_eq!(load("(fn area ((w h)) (* w h)) (area '(3 4))"), "12");
     assert_eq!(load("(flet ((f ((a b) c) (list a b c))) (f '(1 2) 3))"), "(1 2 3)");
-    assert_eq!(load("(call (fn ((a (b &rest c)) d) (list a b c d)) '(1 (2 3 4)) 5)"), "(1 2 (3 4) 5)");
+    assert_eq!(load("(call (fn ((a (b c...)) d) (list a b c d)) '(1 (2 3 4)) 5)"), "(1 2 (3 4) 5)");
     assert_eq!(load("(map (fn ((k v)) (list v k)) {a 1 b 2})"), "((1 a) (2 b))");
     assert_eq!(load("(filter (fn ((name age)) (> age 17)) '((bo 20) (al 5)))"), "((bo 20))");
-    assert_eq!(load("(fn f ((a b) &rest c) (list a b c)) (f '(1 2) 3 4)"), "(1 2 (3 4))");
+    assert_eq!(load("(fn f ((a b) c...) (list a b c)) (f '(1 2) 3 4)"), "(1 2 (3 4))");
 }
 
 #[test]
@@ -194,7 +192,7 @@ fn an_underscore_may_be_named_any_number_of_times_and_is_the_last_of_them() {
     assert_eq!(load("(let (((_ v) '(key value))) v)"), "value");
     assert_eq!(load("(let (((_ _ v (_ _)) '(1 2 3 (4 5)))) (list v _))"), "(3 5)");
     assert_eq!(load("(call (fn (_ a _) (list a _)) 1 2 3)"), "(2 3)");
-    assert_eq!(load("(flet ((f (_ _ &rest _) _)) (f 1 2 3))"), "(3)");
+    assert_eq!(load("(flet ((f (_ _ _...) _)) (f 1 2 3))"), "(3)");
     assert_eq!(load("(macro m ((_ a) _) a) (m (1 2) 3)"), "2");
     assert_eq!(load("(let ((_ 1) (_ (+ _ 1))) _)"), "2");
     assert_eq!(load("(let ((((_ a) (b _)) '((1 2) (3 4)))) (call (fn () (list a b _))))"), "(2 3 4)");

@@ -29,6 +29,22 @@ fn a_quote_or_backquote_form_prints_short() {
 }
 
 #[test]
+fn three_dots_print_against_what_they_follow() {
+    for text in [
+        "(a...)",
+        "(a b... c)",
+        "(1... 1.5... :k... \"s\"... (b)... {c 1}... ()... 'x... `(,y...))",
+        "(... a)",
+        "(a... ...)",
+        "(.. ...)",
+        "'...",
+    ] {
+        assert_eq!(read(text), text);
+    }
+    assert_eq!(read("(a ... b)"), "(a... b)");
+}
+
+#[test]
 fn only_a_whole_quote_or_backquote_form_prints_short() {
     assert_eq!(read("(a quote x) (a backquote x) (a (quote x))"), "(a quote x) (a backquote x) (a 'x)");
 }
@@ -54,6 +70,6 @@ fn a_function_prints_with_its_name_when_it_has_one() {
 
 #[test]
 fn a_list_nested_past_the_stacks_reach_prints() {
-    let text = format!("(fn wrap (&rest r) r) (var a 1) {}a", "(set a (wrap a)) ".repeat(LONG));
+    let text = format!("(fn wrap (r...) r) (var a 1) {}a", "(set a (wrap a)) ".repeat(LONG));
     assert_eq!(load(&text), format!("{}1{}", "(".repeat(LONG), ")".repeat(LONG)));
 }

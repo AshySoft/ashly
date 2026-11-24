@@ -102,8 +102,8 @@ fn expand_all_expands_let_values_and_bodies_and_no_names() {
 
 #[test]
 fn expand_all_expands_the_defaults_of_a_lets_pattern_and_no_names() {
-    let text = "(let (((and (or &rest c) &key (d (and 1 2))) (and a b))) (and c d))";
-    assert_eq!(expanded(text), "(let (((and (or &rest c) &key (d (if 1 2 false))) (if a b false))) (if c d false))");
+    let text = "(let (((and (or c...) &key (d (and 1 2))) (and a b))) (and c d))";
+    assert_eq!(expanded(text), "(let (((and (or c...) &key (d (if 1 2 false))) (if a b false))) (if c d false))");
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn expand_all_expands_bodies_and_key_defaults_and_no_parameters() {
         expanded("(fn (and &key or (c (and a b))) (and c d))"),
         "(fn (and &key or (c (if a b false))) (if c d false))"
     );
-    assert_eq!(expanded("(fn f (a &rest r) (and a r))"), "(fn f (a &rest r) (if a r false))");
+    assert_eq!(expanded("(fn f (a r...) (and a r))"), "(fn f (a r...) (if a r false))");
     assert_eq!(
         expanded("(macro m ((and b &key (c (and a b))) d) (and c d))"),
         "(macro m ((and b &key (c (if a b false))) d) (if c d false))"

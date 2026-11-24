@@ -29,7 +29,7 @@ fn for_returns_the_empty_list() {
 
 #[test]
 fn fors_target_may_be_any_pattern() {
-    let text = "(var seen ()) (for ((a (b &rest c) &key (d a)) '((1 (2 3)) (4 (5 6) :d 7))) (set seen (cons (list a b c d) seen))) seen";
+    let text = "(var seen ()) (for ((a (b c...) &key (d a)) '((1 (2 3)) (4 (5 6) :d 7))) (set seen (cons (list a b c d) seen))) seen";
     assert_eq!(load(text), "((4 5 (6) 7) (1 2 (3) 1))");
     assert_eq!(load("(var n 0) (for (_ 3) (set n (+ n 1))) n"), "3");
 }

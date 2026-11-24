@@ -1,14 +1,14 @@
-(macro and (a b &rest more)
+(macro and (a b more...)
   (if (empty? more)
       `(if ,a ,b false)
       `(if ,a (and ,b ,@more) false)))
 
-(macro or (a b &rest more)
+(macro or (a b more...)
   (let ((value (gensym)))
     `(let ((,value ,a))
        (if ,value ,value ,(if (empty? more) b `(or ,b ,@more))))))
 
-(macro until (test form &rest forms)
+(macro until (test form forms...)
   `(while (not ,test) ,form ,@forms))
 
 (fn expand-all (form)
@@ -74,7 +74,7 @@
          (fill (pairs hidden table)
            (if (empty? pairs)
                table
-               (let ((((key form) &rest others) pairs))
+               (let ((((key form) others...) pairs))
                  (fill others hidden (with table key (walk form hidden))))))
          (walk (form hidden)
            (if (table? form)

@@ -27,11 +27,11 @@ fn zip_gives_rows_of_one_thing_from_each_ending_with_the_shortest() {
 fn for_takes_a_zips_rows_apart() {
     assert_eq!(load("(let ((sum 0)) (for ((x y) (zip '(1 2 3) '(10 20))) (set sum (+ sum (* x y)))) sum)"), "50");
     assert_eq!(
-        load("(var seen ()) (for ((x (y &rest z)) (zip 2 '((a b) (c d)))) (set seen (cons (list x y z) seen))) seen"),
+        load("(var seen ()) (for ((x (y z...)) (zip 2 '((a b) (c d)))) (set seen (cons (list x y z) seen))) seen"),
         "((1 c (d)) (0 a (b)))"
     );
     assert_eq!(
-        load("(var seen ()) (for ((x &rest rest) (zip 2 '(a b) '(c d))) (set seen (cons (list x rest) seen))) seen"),
+        load("(var seen ()) (for ((x rest...) (zip 2 '(a b) '(c d))) (set seen (cons (list x rest) seen))) seen"),
         "((1 (b d)) (0 (a c)))"
     );
     assert_eq!(load("(var seen ()) (for ((_ x _) (zip 9 '(a b) 9)) (set seen (cons x seen))) seen"), "(b a)");

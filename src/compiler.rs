@@ -495,7 +495,8 @@ impl<'a> Compiler<'a> {
         if let Some(rest) = rest {
             let from = required.len();
             let op = if pattern && keys.is_none() { Op::Arg(from) } else { Op::RestArgs(from) };
-            self.target(op, rest, at, called);
+            self.emit(op, at);
+            self.declare(rest, at);
         }
         let Some(keys) = keys else { return };
         let keywords = keys.iter().map(|key| key.keyword.clone()).collect();

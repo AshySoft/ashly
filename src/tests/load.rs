@@ -77,7 +77,7 @@ fn a_long_chain_of_bindings_drops_without_exhausting_the_stack() {
 #[test]
 fn a_long_chain_of_closures_lists_and_bindings_drops_without_exhausting_the_stack() {
     let steps = "(set a (step a)) ".repeat(LONG);
-    let text = format!("(fn wrap (&rest r) r) (fn step (x) (let ((y (wrap x))) (fn () y))) (var a 1) {steps}1");
+    let text = format!("(fn wrap (r...) r) (fn step (x) (let ((y (wrap x))) (fn () y))) (var a 1) {steps}1");
     assert_eq!(load(&text), "1");
 }
 

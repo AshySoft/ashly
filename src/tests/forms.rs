@@ -152,6 +152,18 @@ fn progn_is_a_name_like_any_other() {
 }
 
 #[test]
+fn three_dots_name_nothing() {
+    for text in ["...", "(if true 1...)", "(... 1)", "(begin 1...)"] {
+        assert!(load(text).ends_with(": misplaced ..."), "{text}: {}", load(text));
+    }
+    for text in
+        ["(fn ... () 1)", "(var ... 1)", "(let ((... 1)) 1)", "(block ... 1)", "(set ... 1)", "(flet ((... () 1)) 1)"]
+    {
+        assert!(load(text).ends_with(": not a name: ..."), "{text}: {}", load(text));
+    }
+}
+
+#[test]
 fn a_keyword_is_refused_wherever_a_name_stands() {
     for (text, culprit) in [("(fn :f () 1)", ":f"), ("(var :v 1)", ":v"), ("(block :b 1)", ":b")] {
         assert_eq!(load(text), format!("1:1: not a name: {culprit}"));

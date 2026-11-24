@@ -56,8 +56,8 @@ fn a_macro_body_has_a_block_named_after_it() {
 }
 
 #[test]
-fn a_nested_parameter_list_holds_rest_and_key_parameters_and_may_stand_for_the_rest() {
-    assert_eq!(load("(macro m ((a &rest r) &rest (&key k)) `'(,a ,r ,k)) (m (1 2 3) :k 4)"), "(1 (2 3) 4)");
+fn a_nested_parameter_list_holds_rest_parameters_beside_key_parameters() {
+    assert_eq!(load("(macro m ((a r...) &key k) `'(,a ,r ,k)) (m (1 2 3) :k 4)"), "(1 (2 3) 4)");
 }
 
 #[test]
@@ -102,6 +102,15 @@ fn a_macro_can_write_a_macro() {
 fn a_malformed_backquote_is_refused_at_load() {
     assert_eq!(load("(backquote a b)"), "1:1: malformed backquote");
     assert_eq!(load("`,@x"), "1:1: malformed backquote");
+}
+
+#[test]
+fn a_macro_may_generate_a_rest_parameters_name() {
+    let text = "(macro counting (name body...)
+          (let ((args (gensym)))
+            `(fn ,name (,args...) (list (length ,args) ,@body))))
+        (var args 'mine) (counting f args) (f 1 2 3)";
+    assert_eq!(load(text), "(3 mine)");
 }
 
 #[test]
@@ -160,7 +169,7 @@ fn a_macro_expanding_to_its_own_call_stops_at_the_readers_limit() {
 #[test]
 fn expand_gives_what_a_macro_makes_of_a_form() {
     assert_eq!(load("(expand '(and a b))"), "(if a b false)");
-    assert_eq!(load("(macro m ((a b) &rest c) `(list ,b ,a ,@c)) (expand '(m (1 2) 3 4))"), "(list 2 1 3 4)");
+    assert_eq!(load("(macro m ((a b) c...) `(list ,b ,a ,@c)) (expand '(m (1 2) 3 4))"), "(list 2 1 3 4)");
 }
 
 #[test]

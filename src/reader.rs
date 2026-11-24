@@ -9,6 +9,7 @@ use crate::value::{Float, Symbol, Symbols, Value};
 pub(crate) const DEPTH_LIMIT: usize = 1000;
 pub(crate) const QUOTE: &str = "quote";
 pub(crate) const BACKQUOTE: &str = "backquote";
+pub(crate) const DOTS: &str = "...";
 
 pub(crate) struct Reader<'a> {
     text: &'a str,
@@ -177,6 +178,11 @@ impl<'a> Reader<'a> {
         Err(ErrorKind::UnclosedString.at(at))
     }
 
+    fn step_back(&mut self, offset: usize) {
+        self.position.column -= u32::try_from(self.offset - offset).expect("a token's dots are few");
+        self.offset = offset;
+    }
+
     fn token(&mut self, symbols: &mut Symbols, shorts: &Shorts) -> Result<Value, Error> {
         let at = self.position;
         let start = self.offset;
@@ -184,7 +190,8 @@ impl<'a> Reader<'a> {
             self.bump();
         }
         let text = self.text;
-        let token = &text[start..self.offset];
+        let token = undotted(&text[start..self.offset]);
+        self.step_back(start + token.len());
         let kind = match number(token) {
             Some(Ok(number)) => return Ok(number),
             Some(Err(kind)) => kind,
@@ -236,6 +243,16 @@ fn whole(name: String, shorts: &Shorts) -> Result<String, ErrorKind> {
     let parts = modules::own(&name).map(|plain| (OWN, plain)).or_else(|| modules::shortened(&name));
     let full = parts.and_then(|(short, plain)| Some(format!("{}/{plain}", shorts.get(short)?)));
     Ok(full.unwrap_or(name))
+}
+
+fn undotted(token: &str) -> &str {
+    let mut stem = token;
+    while let Some(shorter) = stem.strip_suffix(DOTS)
+        && shorter.contains(|next| next != '.')
+    {
+        stem = shorter;
+    }
+    stem
 }
 
 fn ends_token(next: char) -> bool {

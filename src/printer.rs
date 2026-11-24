@@ -8,7 +8,7 @@ const CULPRIT_LENGTH: usize = 40;
 
 enum Piece<'a> {
     Value(&'a Value),
-    Tail(&'a Value),
+    Tail(&'a Cons),
     Text(&'static str),
 }
 
@@ -32,8 +32,8 @@ impl Display for Value {
         while let Some(piece) = pending.pop() {
             let value = match piece {
                 Piece::Value(value) => value,
-                Piece::Tail(rest) => {
-                    f.write_str(tail(rest, &mut pending))?;
+                Piece::Tail(cell) => {
+                    f.write_str(tail(cell, &mut pending))?;
                     continue;
                 }
                 Piece::Text(text) => {
@@ -101,7 +101,7 @@ fn list<'a>(cell: &'a Cons, pending: &mut Vec<Piece<'a>>) -> &'static str {
         pending.push(Piece::Value(operand));
         return prefix;
     }
-    pending.extend([Piece::Tail(&cell.rest), Piece::Value(&cell.first)]);
+    pending.extend([Piece::Tail(cell), Piece::Value(&cell.first)]);
     "("
 }
 
@@ -121,10 +121,14 @@ fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
     "{"
 }
 
-fn tail<'a>(rest: &'a Value, pending: &mut Vec<Piece<'a>>) -> &'static str {
-    let Value::Cons(next) = rest else { return ")" };
-    pending.extend([Piece::Tail(&next.rest), Piece::Value(&next.first)]);
-    " "
+fn tail<'a>(cell: &'a Cons, pending: &mut Vec<Piece<'a>>) -> &'static str {
+    let Value::Cons(next) = &cell.rest else { return ")" };
+    pending.extend([Piece::Tail(next), Piece::Value(&next.first)]);
+    if next.first.is_dots() && !all_dots(&cell.first) { "" } else { " " }
+}
+
+fn all_dots(value: &Value) -> bool {
+    matches!(value, Value::Symbol(symbol) if symbol.name().chars().all(|next| next == '.'))
 }
 
 pub(crate) fn short_form(cell: &Cons) -> Option<(&'static str, &Value)> {

@@ -46,7 +46,7 @@ fn call_and_apply_ending_a_function_cost_no_depth() {
 
 #[test]
 fn a_tail_call_with_rest_and_key_parameters_costs_no_depth() {
-    let text = "(fn turn (n &rest r &key (m (- n 1))) (if (= n 0) (list m r) (turn m :m (- m 1))))";
+    let text = "(fn turn (n r... &key (m (- n 1))) (if (= n 0) (list m r) (turn m :m (- m 1))))";
     assert_eq!(looped(text), "(-1 (:m -1))");
 }
 
@@ -61,7 +61,7 @@ fn a_call_is_not_a_tail_call_while_its_block_can_still_be_returned_to() {
 #[test]
 fn a_tail_call_takes_arguments_reading_the_variables_it_replaces() {
     assert_eq!(load("(fn f (a b n) (if (= n 0) (list a b) (f b a (- n 1)))) (f 1 2 5)"), "(2 1)");
-    assert_eq!(load("(fn f (a) (g (+ a 1) a (list a))) (fn g (x &rest r) (list x r)) (f 1)"), "(2 (1 (1)))");
+    assert_eq!(load("(fn f (a) (g (+ a 1) a (list a))) (fn g (x r...) (list x r)) (f 1)"), "(2 (1 (1)))");
 }
 
 #[test]

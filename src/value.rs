@@ -5,6 +5,7 @@ use std::{mem, ptr};
 
 use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
+use crate::reader::DOTS;
 use crate::table::{Entry, Node, Table};
 
 #[derive(Clone)]
@@ -68,6 +69,10 @@ impl Value {
 
     pub(crate) fn is_list(&self) -> bool {
         matches!(self, Self::Empty | Self::Cons(_))
+    }
+
+    pub(crate) fn is_dots(&self) -> bool {
+        matches!(self, Self::Symbol(symbol) if symbol.name() == DOTS)
     }
 
     pub(crate) fn is_key(&self) -> bool {

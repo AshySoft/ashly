@@ -7,7 +7,7 @@ use crate::builtins::Builtin;
 use crate::error::{Error, ErrorKind, Position};
 use crate::modules;
 use crate::printer::{culprit, short_form};
-use crate::reader::DEPTH_LIMIT;
+use crate::reader::{DEPTH_LIMIT, DOTS};
 use crate::table::Table;
 use crate::value::{Cons, Symbol, Value};
 use crate::{Interpreter, Operator};
@@ -121,7 +121,7 @@ pub(crate) struct Lambda {
 
 pub(crate) struct Parameters {
     pub(crate) required: Box<[Target]>,
-    pub(crate) rest: Option<Target>,
+    pub(crate) rest: Option<Rc<Local>>,
     pub(crate) keys: Option<Box<[Key]>>,
 }
 
@@ -161,7 +161,6 @@ enum Place {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     Required,
-    Rest,
     Rested,
     Keys,
 }
@@ -309,6 +308,7 @@ impl<'a> Analyzer<'a> {
 
     fn atom(&mut self, form: &Value, at: Position) -> Analysis<Box<Node>> {
         let kind = match form {
+            Value::Symbol(_) if form.is_dots() => return fail(ErrorKind::Misplaced(DOTS), at),
             Value::Symbol(name) => match self.variable(name, at)? {
                 Variable::Local(local) => Kind::Local(local),
                 Variable::Global(name) => Kind::Global(name),
@@ -755,21 +755,23 @@ impl<'a> Analyzer<'a> {
         let Some(parameters) = elements(parameters) else { return malformed(shape.label(), list) };
         let (mut required, mut rest, mut keys) = (Vec::new(), None, Vec::new());
         let mut section = Section::Required;
-        for &parameter in &parameters {
+        let mut left = parameters.iter().copied().peekable();
+        while let Some(parameter) = left.next() {
             let marker = match parameter {
                 Value::Symbol(marker) => marker.name(),
                 _ => "",
             };
+            let is_rest = left.next_if(|next| next.is_dots()).is_some();
             section = match (marker, section) {
-                ("&rest", Section::Required) => Section::Rest,
+                (_, Section::Required) if is_rest => {
+                    rest = Some(self.rest(parameter, list, names, shape)?);
+                    Section::Rested
+                }
+                _ if is_rest => return malformed(shape.label(), list),
                 ("&key", Section::Required | Section::Rested) => Section::Keys,
                 (_, Section::Required) => {
                     required.push(self.target(parameter, list, names, shape)?);
                     Section::Required
-                }
-                (_, Section::Rest) => {
-                    rest = Some(self.target(parameter, list, names, shape)?);
-                    Section::Rested
                 }
                 (_, Section::Keys) => {
                     keys.push(self.key(parameter, list, names, shape)?);
@@ -777,9 +779,6 @@ impl<'a> Analyzer<'a> {
                 }
                 (_, Section::Rested) => return malformed(shape.label(), list),
             };
-        }
-        if section == Section::Rest {
-            return malformed(shape.label(), list);
         }
         let keys = (section == Section::Keys).then(|| keys.into_boxed_slice());
         Ok(Parameters { required: required.into(), rest, keys })
@@ -800,6 +799,18 @@ impl<'a> Analyzer<'a> {
         }
         let name = parameter_name(parameter, at, names, shape)?;
         Ok(Target::Name(self.local(name)))
+    }
+
+    fn rest(
+        &mut self,
+        parameter: &Value,
+        at: Position,
+        names: &mut HashSet<Symbol>,
+        shape: Shape,
+    ) -> Analysis<Rc<Local>> {
+        let Value::Symbol(_) = parameter else { return malformed(shape.label(), at) };
+        let name = parameter_name(parameter, at, names, shape)?;
+        Ok(self.local(name))
     }
 
     fn key(&mut self, key: &Value, at: Position, names: &mut HashSet<Symbol>, shape: Shape) -> Analysis<Key> {
@@ -829,6 +840,9 @@ fn malformed<T>(form: &'static str, at: Position) -> Analysis<T> {
 
 fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'static str)> {
     let Value::Symbol(operator) = &cell.first else { return fail(ErrorKind::NotAName(culprit(&cell.first)), at) };
+    if cell.first.is_dots() {
+        return fail(ErrorKind::Misplaced(DOTS), at);
+    }
     let form = RESERVED.into_iter().find(|&reserved| reserved == operator.name()).unwrap_or("call");
     let misplaced = match form {
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
@@ -902,7 +916,7 @@ fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*
 
 fn name(value: &Value, at: Position) -> Analysis<Symbol> {
     match value {
-        Value::Symbol(name) => Ok(name.clone()),
+        Value::Symbol(name) if !value.is_dots() => Ok(name.clone()),
         _ => fail(ErrorKind::NotAName(culprit(value)), at),
     }
 }

@@ -18,13 +18,13 @@ fn the_arguments_are_evaluated_before_the_function_is_looked_up() {
 
 #[test]
 fn a_rest_parameter_takes_the_arguments_left_over() {
-    assert_eq!(load("(fn f (a &rest r) r) (f 1 2 3)"), "(2 3)");
-    assert_eq!(load("(fn f (a &rest r) r) (f 1)"), "()");
+    assert_eq!(load("(fn f (a r...) r) (f 1 2 3)"), "(2 3)");
+    assert_eq!(load("(fn f (a r...) r) (f 1)"), "()");
 }
 
 #[test]
 fn a_rest_parameter_without_key_parameters_takes_keywords_as_values() {
-    assert_eq!(load("(fn f (&rest r) r) (f :z 1)"), "(:z 1)");
+    assert_eq!(load("(fn f (r...) r) (f :z 1)"), "(:z 1)");
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn a_keyword_passed_twice_takes_its_leftmost_value() {
 
 #[test]
 fn a_rest_parameter_beside_key_parameters_receives_the_keyword_arguments_too() {
-    assert_eq!(load("(fn f (&rest r &key a) r) (f :a 1)"), "(:a 1)");
+    assert_eq!(load("(fn f (r... &key a) r) (f :a 1)"), "(:a 1)");
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn an_empty_key_section_takes_no_keywords() {
 
 #[test]
 fn a_parameter_named_twice_is_refused() {
-    assert_eq!(load("(fn f (a &rest a) 1)"), "1:7: named twice: a");
+    assert_eq!(load("(fn f (a a...) 1)"), "1:7: named twice: a");
     assert_eq!(load("(fn f (a &key (a 1)) 1)"), "1:15: named twice: a");
 }
 
@@ -92,9 +92,14 @@ fn a_keyword_is_refused_as_a_parameter() {
 #[test]
 fn a_parameter_list_holds_required_then_rest_then_key_parameters() {
     let refused = [
-        ("(&rest)", "1:7: malformed parameter list"),
-        ("(&rest a b)", "1:7: malformed parameter list"),
-        ("(&key a &rest b)", "1:7: not a name: &rest"),
+        ("(...)", "1:7: not a name: ..."),
+        ("(... a)", "1:7: not a name: ..."),
+        ("((a b)...)", "1:7: malformed parameter list"),
+        ("(a... ...)", "1:7: malformed parameter list"),
+        ("(a... b...)", "1:7: malformed parameter list"),
+        ("(&rest a)", "1:7: not a name: &rest"),
+        ("(a... b)", "1:7: malformed parameter list"),
+        ("(&key a b...)", "1:7: malformed parameter list"),
         ("/a", "1:1: malformed parameter list"),
         ("(a . b)", "1:10: unreadable token: ."),
         ("(())", "1:7: not a name: ()"),

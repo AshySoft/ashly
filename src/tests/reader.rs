@@ -1,4 +1,4 @@
-use super::{interpreter, read};
+use super::{interpreter, load, read};
 use crate::Value;
 use crate::reader::DEPTH_LIMIT;
 
@@ -104,6 +104,20 @@ fn a_lone_colon_is_refused() {
 fn an_empty_list_reads_whatever_space_it_holds() {
     let forms = interpreter().read("() ( )").unwrap();
     assert!(matches!(forms.as_slice(), [Value::Empty, Value::Empty]));
+}
+
+#[test]
+fn a_token_ending_in_three_dots_reads_as_two() {
+    assert_eq!(load("(equal '(a b...) '(a b ...))"), "true");
+    let text = "(map (fn (x) (equal x '...)) '(a... 1... 1.5... :k... \"s\"... (b)... {c 1}... ...))";
+    assert_eq!(load(text), format!("({}true)", "false true ".repeat(7)));
+    assert_eq!(read("a... .. ... .... (....)"), "a ... .. ... .... (....)");
+    assert_eq!(read(":... "), "1:1: keyword with no name");
+}
+
+#[test]
+fn a_comma_takes_only_what_three_dots_follow() {
+    assert_eq!(load("(let ((x 'y)) `(a ,x... b))"), "(a y... b)");
 }
 
 #[test]
