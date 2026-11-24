@@ -5,6 +5,7 @@ use crate::analyzer::{elements, items};
 use crate::error::ErrorKind;
 use crate::mappings::{Index, each, get, get_each, lookup, only, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
+use crate::reader::is_keyword;
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::zip;
 
@@ -40,6 +41,7 @@ pub(crate) enum Builtin {
     Equal,
     Not,
     Gensym,
+    Keyword,
     Abs,
     Ceiling,
     Floor,
@@ -111,6 +113,7 @@ impl Builtin {
             "equal" => Self::Equal,
             "not" => Self::Not,
             "gensym" => Self::Gensym,
+            "keyword" => Self::Keyword,
             "abs" => Self::Abs,
             "ceiling" => Self::Ceiling,
             "floor" => Self::Floor,
@@ -283,6 +286,7 @@ pub(crate) fn compute(
         (Builtin::Equal, [left, right]) => Ok(truth(equal(left, right))),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
+        (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::Abs, [value]) => of_kind(value, name, i64::checked_abs, f64::abs),
         (Builtin::Ceiling, [value]) => of_kind(value, name, Some, f64::ceil),
         (Builtin::Floor, [value]) => of_kind(value, name, Some, f64::floor),
@@ -387,6 +391,19 @@ fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
         Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
         _ => Err(ErrorKind::HoldsNothing(culprit(collection))),
     }
+}
+
+fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
+    let name = match value {
+        Value::Keyword(_) => return Ok(value.clone()),
+        Value::Symbol(symbol) => symbol.name().to_owned(),
+        Value::String(text) => text.to_lowercase(),
+        _ => return Err(ErrorKind::NotASymbolOrString(culprit(value))),
+    };
+    if !is_keyword(&name) {
+        return Err(ErrorKind::NotAName(culprit(value)));
+    }
+    Ok(Value::Keyword(symbols.intern(&name)))
 }
 
 fn append(lists: &[Value]) -> Result<Value, ErrorKind> {

@@ -257,6 +257,11 @@ fn undotted(token: &str) -> &str {
     stem
 }
 
+pub(crate) fn is_keyword(name: &str) -> bool {
+    let token = format!(":{name}");
+    !matches!(name.chars().next(), None | Some(':')) && undotted(&token) == token && !name.contains(ends_token)
+}
+
 fn ends_token(next: char) -> bool {
     next.is_whitespace() || matches!(next, '(' | ')' | '{' | '}' | '\'' | '`' | ',' | '"' | ';')
 }

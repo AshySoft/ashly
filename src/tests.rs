@@ -19,6 +19,7 @@ mod printer;
 mod reader;
 mod spread;
 mod stop;
+mod symbols;
 mod tables;
 mod tail;
 mod while_loops;
