@@ -75,7 +75,7 @@
            (if (empty? pairs)
                table
                (let ((((key form) others...) pairs))
-                 (fill others hidden (with table key (walk form hidden))))))
+                 (fill others hidden (with table (table key (walk form hidden)))))))
          (walk (form hidden)
            (if (table? form)
                (fill (pairs form) hidden form)

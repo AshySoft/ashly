@@ -50,7 +50,17 @@ impl Table {
     }
 
     pub(crate) fn insert(&mut self, key: &Value, value: &Value) -> Result<(), ErrorKind> {
-        let hash = hash(key)?;
+        self.put(key, value, hash(key)?);
+        Ok(())
+    }
+
+    pub(crate) fn take(&mut self, other: &Self) {
+        for entry in other.entries() {
+            self.put(&entry.key, &entry.value, entry.hash);
+        }
+    }
+
+    fn put(&mut self, key: &Value, value: &Value, hash: u64) {
         let order = self.entry(key, hash).map_or(self.added, |entry| entry.order);
         if order == self.added {
             self.added += 1;
@@ -58,7 +68,6 @@ impl Table {
         }
         let entry = Rc::new(Entry { key: key.clone(), value: value.clone(), hash, order });
         Rc::make_mut(self.root.get_or_insert_default()).insert(entry, 0);
-        Ok(())
     }
 
     pub(crate) fn remove(&mut self, key: &Value) -> Result<(), ErrorKind> {

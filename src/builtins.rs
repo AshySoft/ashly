@@ -268,12 +268,12 @@ pub(crate) fn compute(
         (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
         (Builtin::Identity, [value]) => Ok(value.clone()),
         (Builtin::Zip, [_, ..]) => zip(arguments),
-        (Builtin::Table, parts) => with(Table::default(), parts),
-        (Builtin::With, [table, parts @ ..]) => with(Table::clone(of(table)?), parts),
+        (Builtin::Table, parts) => table(parts),
+        (Builtin::With, [first, others @ ..]) => with(first, others),
         (Builtin::Without, [table, keys @ ..]) => {
             let mut table = Table::clone(of(table)?);
             keys.iter().try_for_each(|key| table.remove(key))?;
-            with(table, &[])
+            Ok(made(table))
         }
         (Builtin::Get, [collection, key]) => {
             lookup(collection, key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key)))
@@ -379,16 +379,29 @@ fn of(value: &Value) -> Result<&Table, ErrorKind> {
     }
 }
 
-fn with(mut table: Table, parts: &[Value]) -> Result<Value, ErrorKind> {
+fn table(parts: &[Value]) -> Result<Value, ErrorKind> {
     let (pairs, rest) = parts.as_chunks();
+    let mut table = Table::default();
     for [key, value] in pairs {
         table.insert(key, value)?;
     }
-    if let [key] = rest {
-        return Err(ErrorKind::NoKeyValue(culprit(key)));
+    match rest {
+        [key] => Err(ErrorKind::NoKeyValue(culprit(key))),
+        _ => Ok(made(table)),
     }
+}
+
+fn with(first: &Value, others: &[Value]) -> Result<Value, ErrorKind> {
+    let mut table = Table::clone(of(first)?);
+    for other in others {
+        table.take(of(other)?);
+    }
+    Ok(made(table))
+}
+
+fn made(mut table: Table) -> Value {
     table.position = None;
-    Ok(Value::Table(Rc::new(table)))
+    Value::Table(Rc::new(table))
 }
 
 fn nth(index: &Value, list: &Value) -> Result<Value, ErrorKind> {

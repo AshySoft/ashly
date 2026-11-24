@@ -97,7 +97,7 @@ fn keys_and_values_list_those_of_a_table_in_its_order() {
     each(&[
         ("(list (keys {a 1 b 2}) (values {a 1 b 2}))", "((a b) (1 2))"),
         ("(list (keys {}) (values {}))", "(() ())"),
-        ("(let ((t (with {a 1 b 2} 'c 3 'a 4))) (list (keys t) (values t)))", "((a b c) (4 2 3))"),
+        ("(let ((t (with {a 1 b 2} {c 3 a 4}))) (list (keys t) (values t)))", "((a b c) (4 2 3))"),
         ("(values {a '(1) b {c 1}})", "((1) {c 1})"),
     ]);
 }

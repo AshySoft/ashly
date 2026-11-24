@@ -78,7 +78,7 @@ fn length_gives_how_many_elements_a_list_has() {
 fn length_gives_how_many_keys_a_table_has() {
     assert_eq!(
         load(
-            "(list (length {}) (length {:a 1 :b 2}) (length (with {:a 1} :a 2 :b 3)) (length (without {:a 1 :b 2} :a :c)))"
+            "(list (length {}) (length {:a 1 :b 2}) (length (with {:a 1} {:a 2 :b 3})) (length (without {:a 1 :b 2} :a :c)))"
         ),
         "(0 2 2 1)"
     );
