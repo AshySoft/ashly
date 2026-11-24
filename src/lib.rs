@@ -15,6 +15,7 @@ mod strings;
 mod table;
 #[cfg(test)]
 mod tests;
+mod trigonometry;
 mod value;
 mod vm;
 mod walk;

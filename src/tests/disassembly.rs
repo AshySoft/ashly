@@ -52,6 +52,8 @@ fn a_call_of_constant_numbers_lists_as_its_value() {
         ("(- (floor 2.7))", "-2.0"),
         ("(log 8 :base 2)", "3.0"),
         ("(min 3 1.5 (max 1 2))", "1.5"),
+        ("(sin (/ pi 2))", "1.0"),
+        ("(atan 2 :x 0)", "1.5707963267948966"),
         ("(gcd 12 18)", "6"),
         ("(lcm 4 6)", "12"),
         ("(mod -7 2)", "1"),

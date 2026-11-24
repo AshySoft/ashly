@@ -10,6 +10,7 @@ use crate::printer::{Culprit, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::sort::sort;
 use crate::strings::{join, recase, string, titlecase};
+use crate::trigonometry::{Domain, arctangent, trigonometric};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::{chain, drop, flatten, half, mismatch, partition, sequence, slice, take, zip};
 
@@ -76,6 +77,8 @@ pub(crate) enum Builtin {
     Power,
     Extreme(Comparison),
     Log,
+    Trigonometric(fn(f64) -> f64, Domain),
+    Arctangent,
     Gcd,
     Lcm,
     Even,
@@ -148,6 +151,8 @@ impl Builtin {
                 | Self::Power
                 | Self::Extreme(_)
                 | Self::Log
+                | Self::Trigonometric(..)
+                | Self::Arctangent
                 | Self::Gcd
                 | Self::Lcm
                 | Self::Even
@@ -205,6 +210,18 @@ impl Builtin {
             "min" => Self::Extreme(Comparison::Less),
             "max" => Self::Extreme(Comparison::Greater),
             "log" => Self::Log,
+            "sin" => Self::Trigonometric(f64::sin, Domain::Every),
+            "cos" => Self::Trigonometric(f64::cos, Domain::Every),
+            "tan" => Self::Trigonometric(f64::tan, Domain::Every),
+            "asin" => Self::Trigonometric(f64::asin, Domain::Unit),
+            "acos" => Self::Trigonometric(f64::acos, Domain::Unit),
+            "atan" => Self::Arctangent,
+            "sinh" => Self::Trigonometric(f64::sinh, Domain::Every),
+            "cosh" => Self::Trigonometric(f64::cosh, Domain::Every),
+            "tanh" => Self::Trigonometric(f64::tanh, Domain::Every),
+            "asinh" => Self::Trigonometric(f64::asinh, Domain::Every),
+            "acosh" => Self::Trigonometric(f64::acosh, Domain::FromOne),
+            "atanh" => Self::Trigonometric(f64::atanh, Domain::Unit),
             "gcd" => Self::Gcd,
             "lcm" => Self::Lcm,
             "even?" => Self::Even,
@@ -330,7 +347,7 @@ impl Comparison {
 
 impl Number {
     #[expect(clippy::cast_precision_loss)]
-    fn float(self) -> f64 {
+    pub(crate) fn float(self) -> f64 {
         match self {
             Self::Integer(integer) => integer as f64,
             Self::Float(float) => float,
@@ -414,6 +431,8 @@ pub(crate) fn compute(
         (Builtin::Power, [base, exponent]) => power(base, exponent, name),
         (Builtin::Extreme(comparison), [first, others @ ..]) => extreme(comparison, first, others),
         (Builtin::Log, [value, options @ ..]) => log(value, options),
+        (Builtin::Trigonometric(of, domain), [value]) => trigonometric(value, name, of, domain),
+        (Builtin::Arctangent, [y, options @ ..]) => arctangent(y, options),
         (Builtin::Gcd, integers) => gcd(integers, name),
         (Builtin::Lcm, integers) => lcm(integers, name),
         (Builtin::Even, [value]) => Ok(truth(parity(value)? == 0)),
@@ -439,7 +458,7 @@ fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, ErrorKind> {
     }
 }
 
-fn option<'a>(options: &'a [Value], name: &str) -> Result<Option<&'a Value>, ErrorKind> {
+pub(crate) fn option<'a>(options: &'a [Value], name: &str) -> Result<Option<&'a Value>, ErrorKind> {
     let (pairs, rest) = options.as_chunks();
     let mut found = None;
     for [keyword, value] in pairs {
