@@ -389,3 +389,51 @@ fn empty_of_anything_else_is_an_error() {
     assert_eq!(load("(empty? (fn () 1))"), "1:1: not a list, a table or a string: #<function>");
     assert_eq!(load("(fn f (x) (empty? x))\n(f 1)"), "1:11: not a list, a table or a string: 1");
 }
+
+#[test]
+fn find_gives_the_first_thing_its_function_accepts_or_false() {
+    assert_eq!(load("(list (find 'even? '(1 3 4 5 6)) (find 'even? '(1 3 5)) (find 'even? ()))"), "(4 false false)");
+    assert_eq!(
+        load("(list (find 'empty? '((1) () (2))) (find 'zero? '(3 0 2)) (find 'not '(1 false)))"),
+        "(() 0 false)"
+    );
+    assert_eq!(
+        load("(fn big? (x) (> x 2)) (list (find '#/big? '(1 2 3 4)) (find (fn (x) (equal x 'b)) '(a b)))"),
+        "(3 b)"
+    );
+    assert_eq!(load("(if (find 'even? '(1 3)) 'yes 'no)"), "no");
+}
+
+#[test]
+fn find_goes_over_what_for_does() {
+    assert_eq!(load("(list (find (fn (x) (> x 2)) 9) (find (fn (x) (zero? (mod 1001 x))) (range 2 1001)))"), "(3 7)");
+    assert_eq!(load("(find (fn (pair) (let (((_ v) pair)) (> v 100))) {elf 75 orc 600})"), "(orc 600)");
+    assert_eq!(load("(find (fn (row) (equal (car row) 'b)) (zip '(a b c) 3))"), "(b 1)");
+}
+
+#[test]
+fn find_stops_at_the_first_it_accepts() {
+    assert_eq!(load("(let ((n 0)) (list (find (fn (x) (set n (+ n 1)) (= x 3)) 1000) n))"), "(3 4)");
+    assert_eq!(load("(find (fn (x) (= x 3)) 9223372036854775807)"), "3");
+    assert_eq!(load("(find 'even? '(1 2 . 3))"), "2");
+}
+
+#[test]
+fn finds_function_may_find_and_return_from_outside() {
+    assert_eq!(load("(find (fn (l) (find 'even? l)) '((1 3) (5 6) (7 8)))"), "(5 6)");
+    assert_eq!(
+        load("(fn f (l) (list (block b (find (fn (x) (if (= x 2) (return b 'out) false)) l)))) (f '(1 2 3))"),
+        "(out)"
+    );
+}
+
+#[test]
+fn an_error_in_find_stands_at_its_call_or_in_the_function() {
+    assert_eq!(load("(list\n  (find 'even? 'a))"), "2:3: not a list, a table or an integer: a");
+    assert_eq!(load("(find 'even? '(1 . 3))"), "1:1: not a list: 3");
+    assert_eq!(load("(find 'even? '(a))"), "1:1: not an integer: a");
+    assert_eq!(load("(find (fn (x)\n  (car x)) '(1))"), "2:3: not a list: 1");
+    assert_eq!(load("(find 5 '(1))"), "1:1: not a function: 5");
+    assert_eq!(load("(find (fn () 1) '(1))"), "1:1: wrong number of arguments: fn");
+    assert_eq!(load("(find 'even?)"), "1:1: wrong number of arguments: find");
+}

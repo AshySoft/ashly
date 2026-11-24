@@ -102,6 +102,11 @@
       (set list (cons value list)))
     list))
 
+(fn find (f things)
+  (for (thing things)
+    (if (call f thing) (return find thing) ()))
+  false)
+
 (fn filter (f things)
   (let ((kept ()) (list ()))
     (for (thing things)

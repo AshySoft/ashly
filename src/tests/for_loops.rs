@@ -64,8 +64,8 @@ fn fors_nest() {
 
 #[test]
 fn a_for_may_be_left_early() {
-    let find = "(fn find (f list) (begin (for (x list) (if (call f x) (return find x) ())) 'none))";
-    assert_eq!(load(&format!("{find} (list (find 'even? '(1 3 4 5 6)) (find 'even? '(1 3)))")), "(4 none)");
+    let find = "(fn first-even (f list) (begin (for (x list) (if (call f x) (return first-even x) ())) 'none))";
+    assert_eq!(load(&format!("{find} (list (first-even 'even? '(1 3 4 5 6)) (first-even 'even? '(1 3)))")), "(4 none)");
     let block = "(list 1 (block b (for (x 5) (for (y 5) (if (= (+ x y) 3) (return b (list x y)) ())))) 2)";
     assert_eq!(load(block), "(1 (0 3) 2)");
     assert_eq!(
