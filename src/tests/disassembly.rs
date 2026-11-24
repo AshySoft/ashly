@@ -14,10 +14,10 @@ fn disassembled(text: &str) -> Vec<String> {
 
 #[test]
 fn each_top_level_form_lists_its_instructions_beside_their_lines_and_columns() {
-    let listings = disassembled("(var a 1)\n(+ a\n  (- 2))");
+    let listings = disassembled("(var a 1)\n(+ a\n  (- a))");
     let first = "top level a.ash:1:1\n     0  1:1       constant 1\n     1  1:1       define-var /a/a\n     \
         2  1:1       constant /a/a\n     3  1:1       return\n";
-    let second = "top level a.ash:2:1\n     0  2:1       get-global /a/a\n     1  3:3       constant 2\n     \
+    let second = "top level a.ash:2:1\n     0  2:1       get-global /a/a\n     1  3:3       get-global /a/a\n     \
         2  3:3       builtin - 1\n     3  2:1       arithmetic +\n     4  2:1       return\n";
     assert_eq!(listings, [first, second]);
 }
@@ -34,4 +34,71 @@ fn a_call_ending_a_function_lists_as_a_tail_call() {
     let listing = disassembled("(fn f (n) (if n (f n) (list (f n))))").remove(0);
     assert!(listing.contains("call /a/f 1 tail\n"), "{listing}");
     assert!(listing.contains("call /a/f 1\n"), "{listing}");
+}
+
+fn body(form: &str) -> Vec<String> {
+    let listing = disassembled(&format!("(fn f (a) {form})")).remove(0);
+    let body = listing.lines().skip_while(|line| !line.starts_with("fn /a/f")).skip(1);
+    body.map(|line| line[18..].to_owned()).collect()
+}
+
+#[test]
+fn a_call_of_constant_numbers_lists_as_its_value() {
+    for (form, value) in [
+        ("(/ pi 2)", "1.5707963267948966"),
+        ("(* 2 core/pi)", "6.283185307179586"),
+        ("(expt 2 (+ 3 5))", "256"),
+        ("(+)", "0"),
+        ("(- (floor 2.7))", "-2.0"),
+        ("(log 8 :base 2)", "3.0"),
+        ("(min 3 1.5 (max 1 2))", "1.5"),
+        ("(gcd 12 18)", "6"),
+        ("(lcm 4 6)", "12"),
+        ("(mod -7 2)", "1"),
+        ("(int (round 2.5))", "2"),
+        ("(float (abs -3))", "3.0"),
+        ("(< 1 pi 4)", "true"),
+        ("(even? (ceiling 3))", "false"),
+        ("(odd? 3)", "true"),
+        ("(zero? (- 2 2))", "true"),
+    ] {
+        assert_eq!(body(form), [&format!("constant {value}"), "return"], "{form}");
+    }
+}
+
+#[test]
+fn a_call_of_constant_numbers_folds_where_it_stands() {
+    assert_eq!(body("(* a (/ pi 2))"), ["get 0", "constant 1.5707963267948966", "arithmetic *", "return"]);
+    assert_eq!(body("(list (+ 1 2))"), ["constant 3", "builtin list 1", "return"]);
+    let macro_call = "(macro m (x) `(* ,x (/ pi 2))) (fn f () (m 4))";
+    assert!(disassembled(macro_call).concat().contains("constant 6.283185307179586\n"));
+}
+
+#[test]
+fn a_call_that_would_be_an_error_is_left_to_run() {
+    for (form, call) in [
+        ("(/ 1 0)", "arithmetic /"),
+        ("(+ 9223372036854775807 1)", "arithmetic +"),
+        ("(+ 1 :a)", "arithmetic +"),
+        ("(abs)", "builtin abs 0"),
+        ("(log 0)", "builtin log 1"),
+        ("(even? 1.5)", "builtin even? 1"),
+    ] {
+        let listed = body(form);
+        assert_eq!(listed[listed.len() - 2..], [call, "return"], "{form}");
+    }
+}
+
+#[test]
+fn a_call_of_anything_but_constant_numbers_is_left_to_run() {
+    for (form, call) in [
+        ("(+ a 1)", "arithmetic +"),
+        ("(let ((pi 1)) (+ pi 1))", "arithmetic +"),
+        ("(list 1 2)", "builtin list 2"),
+        ("(number? 1)", "builtin number? 1"),
+        ("(identity 1)", "builtin identity 1"),
+        ("(not 1)", "not"),
+    ] {
+        assert!(body(form).contains(&call.to_owned()), "{form}: {:?}", body(form));
+    }
 }

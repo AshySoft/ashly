@@ -1,9 +1,27 @@
 use super::load;
+use crate::reader::number;
 
 fn each(cases: &[(&str, &str)]) {
     for (text, expected) in cases {
         assert_eq!(load(text), *expected, "{text}");
+        if !text.contains(['\'', '{', '"']) {
+            assert_eq!(load(&left_to_run(text)), *expected, "{text}");
+        }
     }
+}
+
+fn left_to_run(text: &str) -> String {
+    let parts = text.split_inclusive([' ', '(', ')']);
+    parts
+        .map(|part| {
+            let token = part.trim_end_matches([' ', '(', ')']);
+            if number(token).is_some() {
+                part.replacen(token, &format!("(identity {token})"), 1)
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect()
 }
 
 #[test]

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::{iter, mem};
 
-use crate::builtins::{self, Builtin};
+use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::modules;
 use crate::printer::{culprit, short_form};
@@ -437,7 +437,8 @@ impl<'a> Analyzer<'a> {
         if !arguments.iter().any(|argument| argument.is_dots()) {
             let arguments = self.body(arguments, at, Place::Inner)?;
             let callee = callee.map_or_else(|| self.callee(operator, at), Ok)?;
-            return Ok(Kind::Call(Box::new(callee), arguments));
+            let folded = self.folded(&callee, &arguments).map(Kind::Constant);
+            return Ok(folded.unwrap_or_else(|| Kind::Call(Box::new(callee), arguments)));
         }
         let mut spread = Vec::with_capacity(arguments.len());
         let mut left = arguments.iter().peekable();
@@ -447,6 +448,19 @@ impl<'a> Analyzer<'a> {
         }
         let callee = callee.map_or_else(|| self.callee(operator, at), Ok)?;
         Ok(Kind::Spread(Box::new(callee), spread.into()))
+    }
+
+    fn folded(&mut self, callee: &Callee, arguments: &[Node]) -> Option<Value> {
+        let Callee::Builtin(builtin, name) = callee else { return None };
+        if !builtin.is_numeric() {
+            return None;
+        }
+        let constant = |argument: &Node| match &argument.kind {
+            Kind::Constant(value @ (Value::Integer(_) | Value::Float(_) | Value::Keyword(_))) => Some(value.clone()),
+            _ => None,
+        };
+        let arguments: Vec<Value> = arguments.iter().map(constant).collect::<Option<_>>()?;
+        compute(*builtin, name, &arguments, &mut self.interpreter.symbols).ok()
     }
 
     fn callee(&mut self, name: &Symbol, at: Position) -> Analysis<Callee> {

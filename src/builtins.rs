@@ -136,6 +136,28 @@ impl Builtin {
         }
     }
 
+    pub(crate) fn is_numeric(self) -> bool {
+        matches!(
+            self,
+            Self::Abs
+                | Self::Ceiling
+                | Self::Floor
+                | Self::Round
+                | Self::Int
+                | Self::Float
+                | Self::Power
+                | Self::Extreme(_)
+                | Self::Log
+                | Self::Gcd
+                | Self::Lcm
+                | Self::Even
+                | Self::Odd
+                | Self::Arithmetic(_)
+                | Self::Compare(_)
+                | Self::Sign(_)
+        )
+    }
+
     pub(crate) fn named(name: &str) -> Option<Self> {
         Some(match name {
             "call" => Self::Call,
