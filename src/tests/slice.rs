@@ -1,0 +1,77 @@
+use super::{LONG, load};
+
+fn each(cases: &[(&str, &str)]) {
+    for (form, shown) in cases {
+        assert_eq!(load(form), *shown, "{form}");
+    }
+}
+
+#[test]
+fn slice_gives_the_things_between_two_positions() {
+    each(&[
+        (
+            "(list (slice '(a b c d) :from 1 :to 3) (slice '(a b c d) :from 2) (slice '(a b c d) :to 2) (slice '(a b)))",
+            "((b c) (c d) (a b) (a b))",
+        ),
+        (
+            "(list (slice \"élan\" :from 1 :to 3) (slice \"élan\" :to 1) (slice \"élan\" :from 2))",
+            "(\"la\" \"é\" \"an\")",
+        ),
+        (
+            "(list (slice {a 1 b 2 c 3} :from 1) (slice {a 1 b 2 c 3} :to 1) (slice {a 1} :to 0))",
+            "({b 2 c 3} {a 1} {})",
+        ),
+        ("(list (slice 5 :from 1 :to 3) (slice 5 :from 3) (slice () :to 2))", "((1 2) (3 4) ())"),
+        ("(let ((l '(1 2 3))) (list (slice l :to 1) (slice l :to false) l))", "((1) (1 2 3) (1 2 3))"),
+        (&format!("(length (slice (range 1 {LONG}) :from 1 :to {LONG}))"), &(LONG - 1).to_string()),
+    ]);
+}
+
+#[test]
+fn a_position_past_the_end_is_the_end() {
+    each(&[
+        ("(list (slice '(a b) :to 5) (slice '(a b) :from 5) (slice '(a b) :from 1 :to 9))", "((a b) () (b))"),
+        (
+            "(list (slice \"ab\" :to 5) (slice \"ab\" :from 5) (slice {a 1} :from 5) (slice 2 :from 1 :to 9))",
+            "(\"ab\" \"\" {} (1))",
+        ),
+        (
+            "(list (slice '(a b c) :from 2 :to 1) (slice \"abc\" :from 2 :to 1) (slice '(a) :from 1 :to 1))",
+            "(() \"\" ())",
+        ),
+    ]);
+}
+
+#[test]
+fn slice_of_a_generator_is_a_generator() {
+    each(&[
+        ("(list (fn? (slice (always 0) :to 3)) (collect (slice (always 0) :to 3)))", "(true (0 0 0))"),
+        ("(collect (slice (generator '(a b c d e)) :from 1 :to 4))", "(b c d)"),
+        ("(list (collect (slice (generator 4) :from 2)) (collect (slice (generator 4))))", "((2 3) (0 1 2 3))"),
+        (
+            "(list (collect (slice (generator 2) :to 9)) (collect (slice (generator 2) :from 9)) (collect (slice (generator 4) :from 3 :to 1)))",
+            "((0 1) () ())",
+        ),
+        (
+            "(let ((g (generator 9))) (list (collect (slice g :to 2)) (collect (slice g :from 1 :to 3)) (call g 0)))",
+            "((0 1) (3 4) 5)",
+        ),
+        ("(let ((g (slice (generator 1) :from 3 :to 5))) (list (call g 'x) (call g 'x)))", "(x x)"),
+    ]);
+}
+
+#[test]
+fn slice_takes_things_and_positions() {
+    for (call, error) in [
+        ("(slice '(a) :from -1)", "count below 0: -1"),
+        ("(slice '(a) :to -1)", "count below 0: -1"),
+        ("(slice (always 0) :from -1)", "count below 0: -1"),
+        ("(slice '(a) :to 1.5)", "not an integer: 1.5"),
+        ("(slice (always 0) :to true)", "not an integer: true"),
+        ("(slice 'a)", "not a list, a table, a string, an integer or a generator: a"),
+        ("(slice '(a) 1)", "not a keyword: 1"),
+        ("(slice)", "wrong number of arguments: slice"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
+    }
+}

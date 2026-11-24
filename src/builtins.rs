@@ -9,7 +9,7 @@ use crate::printer::{Culprit, culprit};
 use crate::reader::is_keyword;
 use crate::strings::{join, string};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::walk::{chain, flatten, partition, zip};
+use crate::walk::{chain, flatten, partition, slice, zip};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -37,6 +37,8 @@ pub(crate) enum Builtin {
     Partition,
     Chain,
     Flatten,
+    Natural,
+    Slice,
     Table,
     With,
     Without,
@@ -108,6 +110,8 @@ impl Builtin {
             "partition" => Self::Partition,
             "chain" => Self::Chain,
             "flatten" => Self::Flatten,
+            "natural" => Self::Natural,
+            "slice" => Self::Slice,
             _ => unreachable!("the prelude names no other"),
         }
     }
@@ -313,6 +317,11 @@ pub(crate) fn compute(
         (Builtin::Zip, [_, ..]) => zip(arguments),
         (Builtin::Chain, [things]) => chain(things),
         (Builtin::Flatten, [things]) => flatten(things),
+        (Builtin::Natural, [count]) => natural(count).map(|_| count.clone()),
+        (Builtin::Slice, [things, from, to]) => {
+            let to = if matches!(to, Value::False) { usize::MAX } else { natural(to)? };
+            slice(things, natural(from)?, to)
+        }
         (Builtin::Positive, [count]) => positive(count).map(|_| count.clone()),
         (Builtin::Partition, [count, things, even]) => {
             partition(positive(count)?, things, !matches!(even, Value::False))
@@ -450,9 +459,12 @@ fn positive(count: &Value) -> Result<usize, ErrorKind> {
 }
 
 fn times(options: &[Value], default: usize) -> Result<usize, ErrorKind> {
-    let Some(count) = option(options, "n")? else { return Ok(default) };
-    let times = integer(count).ok_or_else(|| ErrorKind::NotAnInteger(culprit(count)))?;
-    usize::try_from(times).map_err(|_| ErrorKind::NegativeCount(culprit(count)))
+    option(options, "n")?.map_or(Ok(default), natural)
+}
+
+fn natural(count: &Value) -> Result<usize, ErrorKind> {
+    let natural = integer(count).ok_or_else(|| ErrorKind::NotAnInteger(culprit(count)))?;
+    usize::try_from(natural).map_err(|_| ErrorKind::NegativeCount(culprit(count)))
 }
 
 fn distinct(list: &Value) -> Result<Value, ErrorKind> {

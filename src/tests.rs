@@ -21,6 +21,7 @@ mod patterns;
 mod prelude;
 mod printer;
 mod reader;
+mod slice;
 mod spread;
 mod stop;
 mod strings;

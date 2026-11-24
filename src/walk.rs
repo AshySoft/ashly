@@ -1,5 +1,7 @@
+use std::iter;
 use std::rc::Rc;
 
+use crate::analyzer::items;
 use crate::builtins::Range;
 use crate::error::ErrorKind;
 use crate::mappings::{gather, pairs};
@@ -114,4 +116,27 @@ pub(crate) fn flatten(things: &Value) -> Result<Value, ErrorKind> {
         }
     }
     Ok(Value::list(&flat))
+}
+
+pub(crate) fn slice(things: &Value, from: usize, to: usize) -> Result<Value, ErrorKind> {
+    let length = to.saturating_sub(from);
+    match things {
+        Value::Cons(_) | Value::Empty => {
+            let mut rest = things;
+            for _ in 0..from {
+                let Value::Cons(cell) = rest else { break };
+                rest = &cell.rest;
+            }
+            if to == usize::MAX {
+                return Ok(rest.clone());
+            }
+            Ok(Value::list(&items(rest).take(length).cloned().collect::<Vec<_>>()))
+        }
+        Value::String(text) => Ok(Value::String(Rc::new(text.chars().skip(from).take(length).collect()))),
+        _ => {
+            let mut place = start(things.clone())?;
+            let advanced = iter::from_fn(|| advance(&mut place));
+            gather(things, &advanced.skip(from).take(length).collect::<Vec<_>>())
+        }
+    }
 }

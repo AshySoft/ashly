@@ -192,6 +192,24 @@
                   thing)))))
       (inner flatten things)))
 
+(fn slice (things :from 0 :to false)
+  (if (fn? things)
+      (let ((at 0) (from (inner natural from)) (to (if to (inner natural to) false)))
+        (fn (end)
+          (let ((ended false))
+            (until (or ended (= at from))
+              (if (equal (call things end) end)
+                  (set ended true)
+                  (set at (+ at 1))))
+            (if ended
+                end
+                (and to (>= at to))
+                end
+                (begin
+                  (set at (+ at 1) from at)
+                  (call things end))))))
+      (inner slice things from to)))
+
 (fn join (things :separator "")
   (inner join (if (fn? things) (collect things) things) separator))
 
