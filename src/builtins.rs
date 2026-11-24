@@ -99,6 +99,7 @@ pub(crate) enum Operator {
     Multiply,
     Divide,
     Modulo,
+    Remainder,
 }
 
 #[derive(Clone, Copy)]
@@ -234,6 +235,7 @@ impl Builtin {
             "*" => Self::Arithmetic(Operator::Multiply),
             "/" => Self::Arithmetic(Operator::Divide),
             "mod" => Self::Arithmetic(Operator::Modulo),
+            "rem" => Self::Arithmetic(Operator::Remainder),
             "zero?" => Self::Sign(Comparison::Equal),
             "minus?" => Self::Sign(Comparison::Less),
             "plus?" => Self::Sign(Comparison::Greater),
@@ -291,7 +293,7 @@ impl Operator {
     fn identity(self) -> i64 {
         match self {
             Self::Add | Self::Subtract => 0,
-            Self::Multiply | Self::Divide | Self::Modulo => 1,
+            Self::Multiply | Self::Divide | Self::Modulo | Self::Remainder => 1,
         }
     }
 
@@ -302,7 +304,8 @@ impl Operator {
             Self::Subtract => left.checked_sub(right),
             Self::Multiply => left.checked_mul(right),
             Self::Divide => left.checked_div(right),
-            Self::Modulo if right == 0 => None,
+            Self::Modulo | Self::Remainder if right == 0 => None,
+            Self::Remainder => Some(left.wrapping_rem(right)),
             Self::Modulo => Some(match left.wrapping_rem(right) {
                 rest if rest != 0 && (rest < 0) != (right < 0) => rest + right,
                 rest => rest,
@@ -316,6 +319,7 @@ impl Operator {
             Self::Subtract => left - right,
             Self::Multiply => left * right,
             Self::Divide => left / right,
+            Self::Remainder => left % right,
             Self::Modulo => match left % right {
                 rest if rest != 0.0 && (rest < 0.0) != (right < 0.0) => rest + right,
                 rest => rest,
@@ -439,7 +443,7 @@ pub(crate) fn compute(
         (Builtin::Lcm, integers) => lcm(integers, name),
         (Builtin::Even, [value]) => Ok(truth(parity(value)? == 0)),
         (Builtin::Odd, [value]) => Ok(truth(parity(value)? != 0)),
-        (Builtin::Arithmetic(Operator::Modulo), [_] | [_, _, _, ..]) => {
+        (Builtin::Arithmetic(Operator::Modulo | Operator::Remainder), [_] | [_, _, _, ..]) => {
             Err(ErrorKind::ArgumentCount(culprit(name.name())))
         }
         (Builtin::Arithmetic(operator @ (Operator::Add | Operator::Multiply)), _)

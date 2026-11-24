@@ -517,3 +517,24 @@ fn number_tells_digits() {
         ("(or (number \"elf\") 0)", "0"),
     ]);
 }
+
+#[test]
+fn rem_gives_what_a_truncating_division_leaves() {
+    each(&[("(rem 7 3)", "1"), ("(rem -7 3)", "-1"), ("(rem 7 -3)", "1"), ("(rem -7 -3)", "-1"), ("(rem -1 5)", "-1")]);
+    each(&[("(rem 6 3)", "0"), ("(rem -6 3)", "0"), ("(rem 0 -3)", "0"), ("(rem -9223372036854775808 -1)", "0")]);
+    each(&[("(rem 5.5 2)", "1.5"), ("(rem -5.5 2)", "-1.5"), ("(rem 5 -1.5)", "0.5"), ("(rem -4 2.0)", "0.0")]);
+    each(&[("(let ((a -17) (b 5)) (+ (* b (/ a b)) (rem a b)))", "-17")]);
+}
+
+#[test]
+fn rem_takes_two_numbers() {
+    each(&[
+        ("(rem 1 0)", "1:1: division by zero"),
+        ("(rem 1 0.0)", "1:1: division by zero"),
+        ("(rem)", "1:1: wrong number of arguments: rem"),
+        ("(rem 1)", "1:1: wrong number of arguments: rem"),
+        ("(rem 7 4 2)", "1:1: wrong number of arguments: rem"),
+        ("(rem 'a 2)", "1:1: not a number: a"),
+        ("(rem 2 :a)", "1:1: not a number: :a"),
+    ]);
+}
