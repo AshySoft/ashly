@@ -90,10 +90,10 @@ fn a_for_costs_no_depth_and_its_body_calls_as_deep_as_the_limit() {
 
 #[test]
 fn for_of_anything_else_is_an_error_at_its_binding() {
-    for value in ["1.5", "\"abc\"", ":a", "true"] {
+    for value in ["1.5", ":a", "true"] {
         assert_eq!(
             load(&format!("(for\n  (x {value}) x)")),
-            format!("2:3: not a list, a table, an integer or a generator: {value}")
+            format!("2:3: not a list, a table, a string, an integer or a generator: {value}")
         );
     }
 }
@@ -120,4 +120,30 @@ fn a_for_lets_go_of_the_list_it_has_gone_over() {
     let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
     interpreter.load("(for (x (list held held)) x)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
+}
+
+#[test]
+fn for_goes_over_a_strings_characters() {
+    assert_eq!(load("(let ((l ())) (for (c \"élan\") (set l (cons c l))) l)"), "(\"n\" \"a\" \"l\" \"é\")");
+    assert_eq!(load("(let ((l ())) (for (c \"\") (set l (cons c l))) l)"), "()");
+    assert_eq!(
+        load("(let ((l ())) (for ((c n) (zip \"ab\" 9)) (set l (cons (list c n) l))) l)"),
+        "((\"b\" 1) (\"a\" 0))"
+    );
+    assert_eq!(load(&format!("(count 'string? (repeat \"ab\" :n {LONG}))")), (2 * LONG).to_string());
+}
+
+#[test]
+fn what_goes_over_things_goes_over_a_string() {
+    assert_eq!(
+        load("(list (map 'identity \"ab\") (zip \"ab\" \"cde\") (collect \"ab\") (collect (generator \"ab\")))"),
+        "((\"a\" \"b\") ((\"a\" \"c\") (\"b\" \"d\")) (\"a\" \"b\") (\"a\" \"b\"))"
+    );
+    assert_eq!(
+        load(
+            "(let ((b? (fn (c) (equal c \"b\")))) (list (find b? \"abc\") (any? b? \"ac\") (every? b? \"bb\") (count b? \"abb\")))"
+        ),
+        "(\"b\" false true 2)"
+    );
+    assert_eq!(load("(join \"abc\" :separator \"-\")"), "\"a-b-c\"");
 }

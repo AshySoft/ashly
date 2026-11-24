@@ -214,7 +214,7 @@ impl Display for ErrorKind {
             Self::NotAListOrString(value) => write!(f, "not a list or a string: {value}"),
             Self::TooLong => f.write_str("string too long"),
             Self::HoldsNothing(value) => write!(f, "not a list or a table: {value}"),
-            Self::NotWalkable(value) => write!(f, "not a list, a table, an integer or a generator: {value}"),
+            Self::NotWalkable(value) => write!(f, "not a list, a table, a string, an integer or a generator: {value}"),
             Self::NotAKey(value) => write!(f, "not a key: {value}"),
             Self::NotAPair(value) => write!(f, "not a pair: {value}"),
             Self::NoKey(key) => write!(f, "no such key: {key}"),

@@ -109,8 +109,8 @@ fn generator_makes_one_of_anything_for_goes_over() {
         ("(collect (generator {a 1 b 2}))", "((a 1) (b 2))"),
         ("(collect (generator (counter 2)))", "(1 2)"),
         ("(let ((g (generator '(a b)))) (list (call g 0) (call g 0) (call g 0) (call g 0)))", "(a b 0 0)"),
-        ("(list\n  (generator \"ab\"))", "3:3: not a list, a table, an integer or a generator: \"ab\""),
-        ("(generator 1.5)", "2:1: not a list, a table, an integer or a generator: 1.5"),
+        ("(list\n  (generator 'a))", "3:3: not a list, a table, a string, an integer or a generator: a"),
+        ("(generator 1.5)", "2:1: not a list, a table, a string, an integer or a generator: 1.5"),
     ]);
 }
 
@@ -118,7 +118,7 @@ fn generator_makes_one_of_anything_for_goes_over() {
 fn collect_gives_a_list_of_anything_for_goes_over() {
     each(&[
         ("(list (collect '(1 2)) (collect 3) (collect {a 1}) (collect (counter 2)))", "((1 2) (0 1 2) ((a 1)) (1 2))"),
-        ("(list\n  (collect 'a))", "3:3: not a list, a table, an integer or a generator: a"),
+        ("(list\n  (collect 'a))", "3:3: not a list, a table, a string, an integer or a generator: a"),
     ]);
 }
 

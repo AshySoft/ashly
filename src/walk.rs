@@ -17,6 +17,7 @@ pub(crate) fn start(walked: Value) -> Result<Place, ErrorKind> {
         Value::Integer(end) => Ok(count(&Range { first: 0, last: end.saturating_sub(1), step: 1 })),
         Value::Table(_) => Ok([pairs(&walked)?, Value::Empty, Value::Empty]),
         Value::Cons(_) | Value::Empty => Ok([walked, Value::Empty, Value::Empty]),
+        Value::String(_) => Ok([walked, Value::Integer(0), Value::Empty]),
         Value::Function(_) => Ok([walked, Value::Symbol(Symbol::fresh(END)), Value::Empty]),
         _ => Err(ErrorKind::NotWalkable(culprit(&walked))),
     }
@@ -46,6 +47,12 @@ pub(crate) fn advance([rest, next, step]: &mut Place) -> Option<Value> {
         {
             *next = at.checked_add(step).map_or(Value::Empty, Value::Integer);
             Some(Value::Integer(at))
+        }
+        (Value::String(text), &Value::Integer(at), Value::Empty) => {
+            let rest = &text[usize::try_from(at).expect("a string is gone over from its start")..];
+            let character = rest.chars().next()?;
+            *next = Value::Integer(at + i64::try_from(character.len_utf8()).expect("a character is a few bytes"));
+            Some(Value::String(Rc::new(character.into())))
         }
         _ => None,
     }

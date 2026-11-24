@@ -113,8 +113,8 @@
       (let ((n -1))
         (fn (end)
           (if (< (+ n 1) things) (set n (+ n 1)) end)))
-      (table? things)
-      (generator (pairs things))
+      (or (table? things) (string? things))
+      (generator (collect things))
       (for (_ things) ())))
 
 (fn collect (things)

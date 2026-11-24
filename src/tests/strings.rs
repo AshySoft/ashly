@@ -67,8 +67,7 @@ fn join_goes_over_what_for_goes_over() {
 #[test]
 fn join_takes_things_and_a_separator() {
     for (call, error) in [
-        ("(join \"abc\")", "not a list, a table, an integer or a generator: \"abc\""),
-        ("(join 'a)", "not a list, a table, an integer or a generator: a"),
+        ("(join 'a)", "not a list, a table, a string, an integer or a generator: a"),
         ("(join '(1) :separator 5)", "not a string: 5"),
         ("(join '(1) :separator '-)", "not a string: -"),
         ("(join '(1) \"-\")", "not a keyword: \"-\""),

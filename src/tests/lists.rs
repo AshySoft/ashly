@@ -43,7 +43,7 @@ fn counts_function_may_count_and_return_from_outside() {
 
 #[test]
 fn count_of_anything_for_goes_not_over_is_an_error() {
-    assert_eq!(load("(list\n  (count 'not 'a))"), "2:3: not a list, a table, an integer or a generator: a");
+    assert_eq!(load("(list\n  (count 'not 'a))"), "2:3: not a list, a table, a string, an integer or a generator: a");
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn an_error_in_filter_and_remove_stands_at_their_call_or_in_the_function() {
     for name in ["filter", "remove"] {
         assert_eq!(
             load(&format!("(list\n  ({name} 'even? 'a))")),
-            "2:3: not a list, a table, an integer or a generator: a"
+            "2:3: not a list, a table, a string, an integer or a generator: a"
         );
         assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not an integer: a");
         assert_eq!(load(&format!("({name} (fn (x)\n  (first x)) '(1))")), "2:3: not a list: 1");
@@ -319,7 +319,7 @@ fn map_goes_over_a_range_and_a_long_list_without_costing_depth() {
 
 #[test]
 fn an_error_in_map_stands_at_its_call_or_in_the_function() {
-    assert_eq!(load("(list\n  (map 'not 1.5))"), "2:3: not a list, a table, an integer or a generator: 1.5");
+    assert_eq!(load("(list\n  (map 'not 1.5))"), "2:3: not a list, a table, a string, an integer or a generator: 1.5");
     assert_eq!(load("(map (fn (x)\n  (first x)) '(1))"), "2:3: not a list: 1");
     assert_eq!(load("(list\n  (map 'nothing '(1)))"), "2:3: undefined function: /core/nothing");
     assert_eq!(load("(list\n  (map (fn () 1) '(1)))"), "2:3: wrong number of arguments: fn");
@@ -423,7 +423,7 @@ fn an_error_in_find_any_and_every_stands_at_their_call_or_in_the_function() {
     for name in ["find", "any?", "every?"] {
         assert_eq!(
             load(&format!("(list\n  ({name} 'even? 'a))")),
-            "2:3: not a list, a table, an integer or a generator: a"
+            "2:3: not a list, a table, a string, an integer or a generator: a"
         );
         assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not an integer: a");
         assert_eq!(load(&format!("({name} (fn (x)\n  (first x)) '(1))")), "2:3: not a list: 1");
