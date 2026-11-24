@@ -613,3 +613,25 @@ fn separate_gives_what_filter_and_remove_would() {
         "2:3: not a list, a table, a string, an integer or a generator: a"
     );
 }
+
+#[test]
+fn reduce_makes_one_value_of_the_things() {
+    assert_eq!(
+        load("(list (reduce '+ '(1 2 3) 10) (reduce '- '(1 2) 10) (reduce (fn (l x) (cons x l)) '(1 2) ()))"),
+        "(16 7 (2 1))"
+    );
+    assert_eq!(
+        load("(list (reduce '+ () 0) (reduce 'nothing {} 'start) (reduce '+ 4 0) (reduce 'list \"ab\" ()))"),
+        "(0 start 6 ((() \"a\") \"b\"))"
+    );
+    assert_eq!(load("(reduce (fn (t (k v)) (with t (table v k))) {a 1 b 2} {})"), "{1 a 2 b}");
+    assert_eq!(
+        load(
+            "(list (reduce '+ (slice (always 2) :to 3) 0) (block b (reduce (fn (n x) (if (> n 9) (return b n) (+ n x))) (always 3) 0)))"
+        ),
+        "(6 12)"
+    );
+    assert_eq!(load(&format!("(reduce '+ {LONG} 0)")), (LONG * (LONG - 1) / 2).to_string());
+    assert_eq!(load("(list\n  (reduce '+ 'a 0))"), "2:3: not a list, a table, a string, an integer or a generator: a");
+    assert_eq!(load("(reduce '+ '(1))"), "1:1: wrong number of arguments: reduce");
+}

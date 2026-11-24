@@ -216,6 +216,11 @@
 (fn join (things :separator "")
   (inner join (if (fn? things) (collect things) things) separator))
 
+(fn reduce (f things start)
+  (for (thing things)
+    (set start (call f start thing)))
+  start)
+
 (fn find (f things)
   (for (thing things)
     (if (call f thing) (return find thing) ()))
