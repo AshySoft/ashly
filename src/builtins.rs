@@ -8,7 +8,9 @@ use std::slice;
 use crate::analyzer::{elements, items};
 use crate::bits;
 use crate::error::ErrorKind;
-use crate::mappings::{Index, each, gather, get, get_each, lookup, only, pairs, table, with, without};
+use crate::mappings::{
+    Index, each, gather, get, get_each, is_alist, is_plist, lookup, only, pairs, table, with, without,
+};
 use crate::printer::{Culprit, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
@@ -314,6 +316,8 @@ impl Builtin {
             "keyword?" => Self::Is(|value| matches!(value, Value::Keyword(_))),
             "string?" => Self::Is(|value| matches!(value, Value::String(_))),
             "table?" => Self::Is(|value| matches!(value, Value::Table(_))),
+            "alist?" => Self::Is(is_alist),
+            "plist?" => Self::Is(is_plist),
             "fn?" => Self::Is(|value| matches!(value, Value::Function(_))),
             "empty?" => Self::Empty,
             _ => return None,

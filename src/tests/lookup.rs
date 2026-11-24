@@ -266,3 +266,35 @@ fn long_lists_merge_and_lose_keys() {
     assert_eq!(load(&format!("(length (with {numbers} {numbers}))")), LONG.to_string());
     assert_eq!(load(&format!("(without {numbers} (range 2 {LONG})...)")), "((1 1))");
 }
+
+#[test]
+fn alists_and_plists_are_what_mapping_functions_read() {
+    for (value, alist, plist) in [
+        ("()", true, true),
+        ("'((a 1) (b 2))", true, false),
+        ("'(((0 1) wall) ((1 1) floor))", true, false),
+        ("'((a 1) (a 2))", true, false),
+        ("'((a 1) b)", false, false),
+        ("'((a 1) (b))", false, false),
+        ("'((a 1) (b 2 3))", false, false),
+        ("'((a 1) ())", false, false),
+        ("'(:size 3 :color red)", false, true),
+        ("'(tom bob)", false, true),
+        ("'(a (1 2) b {c 1})", false, true),
+        ("'(() 1)", false, true),
+        ("'(a 1 b)", false, false),
+        ("'(a 1 (b) 2)", false, false),
+        ("'(a)", false, false),
+        ("{a 1}", false, false),
+        ("\"ab\"", false, false),
+        ("(fn () 1)", false, false),
+        ("2", false, false),
+        ("'a", false, false),
+    ] {
+        let form = format!("(list (alist? {value}) (plist? {value}))");
+        assert_eq!(load(&form), format!("({alist} {plist})"), "{value}");
+    }
+    assert_eq!(load("(alist? () ())"), "1:1: wrong number of arguments: alist?");
+    assert_eq!(load("(plist?)"), "1:1: wrong number of arguments: plist?");
+    assert_eq!(load(&format!("(plist? (range 1 {LONG}))")), LONG.is_multiple_of(2).to_string());
+}

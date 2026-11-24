@@ -70,6 +70,14 @@ pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Resul
     Ok(Value::list(&parts))
 }
 
+pub(crate) fn is_alist(value: &Value) -> bool {
+    (paired(value) || matches!(value, Value::Empty)) && associations(value, true).all(|held| held.is_ok())
+}
+
+pub(crate) fn is_plist(value: &Value) -> bool {
+    value.is_list() && !paired(value) && associations(value, false).all(|held| held.is_ok())
+}
+
 fn read(list: &Value) -> Result<impl Iterator<Item = Result<Association<'_>, ErrorKind>>, ErrorKind> {
     if list.is_list() { Ok(associations(list, paired(list))) } else { Err(ErrorKind::HoldsNothing(culprit(list))) }
 }
