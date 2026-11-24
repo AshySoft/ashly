@@ -519,19 +519,37 @@ fn last_and_but_last_take_a_list_and_a_count() {
 }
 
 #[test]
-fn repeat_gives_a_list_of_a_value_over_and_over() {
-    assert_eq!(load("(list (repeat 'a :n 5) (repeat () :n 3) (repeat '(1) :n 1))"), "((a a a a a) (() () ()) ((1)))");
-    assert_eq!(load("(list (repeat ()) (repeat 'a) (repeat 'a :n 0))"), "(() () ())");
-    assert_eq!(load(&format!("(length (repeat 'a :n {LONG}))")), LONG.to_string());
+fn repeat_gives_a_lists_elements_over_and_over() {
+    assert_eq!(
+        load("(list (repeat '(a b) :n 2) (repeat '(()) :n 3) (repeat '((1)) :n 1))"),
+        "((a b a b) (() () ()) ((1)))"
+    );
+    assert_eq!(load("(list (repeat '(a)) (repeat '(a) :n 0) (repeat () :n 9223372036854775807))"), "(() () ())");
+    assert_eq!(
+        load("(let ((x \"ab\") (l '(1 2))) (list (repeat (list x) :n 2) (repeat (list l) :n 2)))"),
+        "((\"ab\" \"ab\") ((1 2) (1 2)))"
+    );
+    assert_eq!(load(&format!("(length (repeat '(a b) :n {LONG}))")), (2 * LONG).to_string());
 }
 
 #[test]
-fn repeat_takes_a_value_and_a_count() {
+fn repeat_gives_a_strings_text_over_and_over() {
+    assert_eq!(
+        load("(list (repeat \"-\" :n 5) (repeat \"élan \" :n 2) (repeat \"a\"))"),
+        "(\"-----\" \"élan élan \" \"\")"
+    );
+    assert_eq!(load("(repeat \"\" :n 9223372036854775807)"), "\"\"");
+    assert_eq!(load("(repeat \"ab\" :n 9223372036854775807)"), "1:1: string too long");
+}
+
+#[test]
+fn repeat_takes_a_list_or_a_string_and_a_count() {
     for (call, error) in [
-        ("(repeat 'a :n -1)", "count below 0: -1"),
-        ("(repeat 'a :n 2.0)", "not an integer: 2.0"),
-        ("(repeat 'a :n '(1 2))", "not an integer: (1 2)"),
-        ("(repeat 'a 2)", "not a keyword: 2"),
+        ("(repeat 'a :n 2)", "not a list or a string: a"),
+        ("(repeat {a 1} :n 2)", "not a list or a string: {a 1}"),
+        ("(repeat '(a) :n -1)", "count below 0: -1"),
+        ("(repeat '(a) :n 2.0)", "not an integer: 2.0"),
+        ("(repeat '(a) 2)", "not a keyword: 2"),
         ("(repeat)", "wrong number of arguments: repeat"),
     ] {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));

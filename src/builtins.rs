@@ -282,7 +282,7 @@ pub(crate) fn compute(
         (Builtin::Nth, [index, list]) => nth(index, list),
         (Builtin::Last, [list, options @ ..]) => last(list, options),
         (Builtin::ButLast, [list, options @ ..]) => but_last(list, options),
-        (Builtin::Repeat, [value, options @ ..]) => repeat(value, options),
+        (Builtin::Repeat, [collection, options @ ..]) => repeat(collection, options),
         (Builtin::Distinct, [list]) => distinct(list),
         (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
         (Builtin::Identity, [value]) => Ok(value.clone()),
@@ -376,9 +376,24 @@ fn before_last(list: &Value, options: &[Value]) -> Result<usize, ErrorKind> {
     if list.is_list() { Ok(items(list).count().saturating_sub(last)) } else { Err(ErrorKind::NotAList(culprit(list))) }
 }
 
-fn repeat(value: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
-    let repeated = iter::repeat_n(value, times(options, 0)?);
-    Ok(repeated.fold(Value::Empty, |rest, value| Value::cons(value.clone(), rest, None)))
+fn repeat(collection: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
+    let times = times(options, 0)?;
+    match collection {
+        Value::String(text) => {
+            let mut repeated = String::new();
+            let length = text.len().checked_mul(times).ok_or(ErrorKind::TooLong)?;
+            repeated.try_reserve_exact(length).map_err(|_| ErrorKind::TooLong)?;
+            repeated.extend(iter::repeat_n(text.as_str(), if text.is_empty() { 0 } else { times }));
+            Ok(Value::String(Rc::new(repeated)))
+        }
+        Value::Cons(_) => {
+            let elements: Vec<&Value> = items(collection).collect();
+            let repeated = iter::repeat_n(elements.iter().rev(), times).flatten();
+            Ok(repeated.fold(Value::Empty, |rest, &element| Value::cons(element.clone(), rest, None)))
+        }
+        Value::Empty => Ok(Value::Empty),
+        _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
+    }
 }
 
 fn times(options: &[Value], default: usize) -> Result<usize, ErrorKind> {
