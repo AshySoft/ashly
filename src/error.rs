@@ -33,6 +33,7 @@ pub enum ErrorKind {
     UnmatchedParen,
     UnmatchedBrace,
     MissingOperand(&'static str),
+    EndsAfter(&'static str),
     UnknownEscape(char),
     LoneColon,
     CommaOutsideBackquote,
@@ -94,6 +95,10 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
+    pub fn is_unfinished(&self) -> bool {
+        matches!(self, Self::UnclosedList | Self::UnclosedTable | Self::UnclosedString | Self::EndsAfter(_))
+    }
+
     pub(crate) fn at(self, position: Position) -> Error {
         Error { kind: self, position, trace: Vec::new(), paths: Vec::new() }
     }
@@ -152,7 +157,7 @@ impl Display for ErrorKind {
             Self::UnclosedString => f.write_str("unclosed string"),
             Self::UnmatchedParen => f.write_str("unmatched )"),
             Self::UnmatchedBrace => f.write_str("unmatched }"),
-            Self::MissingOperand(prefix) => write!(f, "nothing after {prefix}"),
+            Self::MissingOperand(prefix) | Self::EndsAfter(prefix) => write!(f, "nothing after {prefix}"),
             Self::UnknownEscape(escaped) => write!(f, "unknown escape: \\{}", escaped.escape_debug()),
             Self::LoneColon => f.write_str("keyword with no name"),
             Self::CommaOutsideBackquote => f.write_str("comma outside a backquote"),

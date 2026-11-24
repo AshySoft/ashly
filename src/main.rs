@@ -1,17 +1,25 @@
+mod interrupt;
+mod repl;
+
+use std::io::{self, IsTerminal};
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, fs};
 
 use ashly::{Interpreter, Value, check_module};
 
+use repl::Console;
+
 const DEPTH_LIMIT: usize = 100_000;
 const DISASSEMBLE: &str = "--disassemble";
+const REPL: &str = "--repl";
 const ROOT: &str = "--root";
 const TEXT: &str = "-e";
-const USAGE: &str = "usage: ashly [--disassemble] [--root <directory>] (<file.ash> | -e <forms>)...";
+const USAGE: &str = "usage: ashly [--disassemble] [--root <directory>] (--repl | <file.ash> | -e <forms>)...";
 
 struct Program {
     disassembles: bool,
+    converses: bool,
     root: PathBuf,
     sources: Vec<Source>,
 }
@@ -25,7 +33,7 @@ fn main() -> ExitCode {
     let shown = env::current_dir()
         .map_err(|error| error.to_string())
         .and_then(|working| read(env::args().skip(1).collect(), &working))
-        .and_then(|program| run(&program));
+        .and_then(|program| if program.converses { converse(&program) } else { run(&program) });
     match shown {
         Ok(shown) => {
             print!("{shown}");
@@ -38,27 +46,49 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(program: &Program) -> Result<String, String> {
+fn converse(program: &Program) -> Result<String, String> {
+    let mut interpreter = interpreter(program);
+    let input = io::stdin().lock();
+    let prompts = input.is_terminal();
+    if prompts {
+        interrupt::sets(interpreter.stop_flag());
+    }
+    if let Err(error) = load(&mut interpreter, &program.sources) {
+        eprintln!("{error}");
+    }
+    let (output, errors) = (io::stdout(), io::stderr());
+    let mut console = Console { input, output, errors, prompts, shows_values: !program.disassembles };
+    console.run(&mut interpreter).map_err(|error| error.to_string())?;
+    Ok(String::new())
+}
+
+fn interpreter(program: &Program) -> Interpreter {
     let mut interpreter = Interpreter::new(&program.root, DEPTH_LIMIT);
     if program.disassembles {
         interpreter.disassemble(|listing| println!("{listing}"));
     }
+    interpreter
+}
+
+fn run(program: &Program) -> Result<String, String> {
+    let mut interpreter = interpreter(program);
     let last = load(&mut interpreter, &program.sources)?;
     Ok(if program.disassembles { String::new() } else { format!("{last}\n") })
 }
 
 fn read(arguments: Vec<String>, working: &Path) -> Result<Program, String> {
-    let (mut disassembles, mut root, mut given) = (false, None, Vec::new());
+    let (mut disassembles, mut converses, mut root, mut given) = (false, false, None, Vec::new());
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             DISASSEMBLE if given.is_empty() => disassembles = true,
+            REPL if given.is_empty() => converses = true,
             ROOT if given.is_empty() => root = Some(PathBuf::from(arguments.next().ok_or(USAGE)?)),
             TEXT => given.push((None, arguments.next().ok_or(USAGE)?)),
             _ => given.push((Some(argument), String::new())),
         }
     }
-    if given.is_empty() {
+    if given.is_empty() && !converses {
         return Err(USAGE.to_owned());
     }
     let first = given.iter().find_map(|(file, _)| file.as_ref());
@@ -74,7 +104,7 @@ fn read(arguments: Vec<String>, working: &Path) -> Result<Program, String> {
             }
         });
     }
-    Ok(Program { disassembles, root, sources })
+    Ok(Program { disassembles, converses, root, sources })
 }
 
 fn root_of(file: &Path, working: &Path) -> PathBuf {
@@ -127,7 +157,8 @@ mod tests {
     fn loaded(sources: &[(&str, &str)]) -> Result<String, String> {
         let source = |&(module, text): &(&str, &str)| Source { module: Some(module.to_owned()), text: text.to_owned() };
         let sources = sources.iter().map(source).collect();
-        run(&Program { disassembles: false, root: PathBuf::new(), sources }).map(|shown| shown.trim_end().to_owned())
+        run(&Program { disassembles: false, converses: false, root: PathBuf::new(), sources })
+            .map(|shown| shown.trim_end().to_owned())
     }
 
     fn ran_in(working: &str, arguments: &[&str]) -> Result<String, String> {
@@ -188,6 +219,18 @@ mod tests {
         for arguments in [&[][..], &["-e", "1", "-e"], &["--root"], &["--root", "a"], &["--disassemble"]] {
             assert_eq!(ran(arguments), Err(USAGE.to_owned()));
         }
+    }
+
+    #[test]
+    fn with_repl_files_may_be_left_out() {
+        let given = |arguments: &[&str]| {
+            let read = read(arguments.iter().map(ToString::to_string).collect(), Path::new(FILES));
+            read.map(|program| (program.converses, program.disassembles, program.sources.len()))
+        };
+        assert_eq!(given(&["--repl"]), Ok((true, false, 0)));
+        assert_eq!(given(&["--disassemble", "--repl", "-e", "1"]), Ok((true, true, 1)));
+        assert_eq!(given(&["-e", "1"]), Ok((false, false, 1)));
+        assert_eq!(given(&["-e", "1", "--repl"]), Err("--repl: not an .ash file".to_owned()));
     }
 
     #[test]

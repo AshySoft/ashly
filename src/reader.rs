@@ -131,7 +131,9 @@ impl<'a> Reader<'a> {
                 Err(ErrorKind::NoKeyValue(culprit(key)).at(at))
             }
             (Some(Open { at, kind: Kind::Table { table, .. }, .. }), '}') => Ok((Value::Table(Rc::new(table)), at)),
-            (Some(open @ Open { kind: Kind::Quote { .. } | Kind::Comma { .. }, .. }), _) => Err(open.unfinished()),
+            (Some(Open { at, kind: Kind::Quote { prefix, .. } | Kind::Comma { prefix }, .. }), _) => {
+                Err(ErrorKind::MissingOperand(prefix).at(at))
+            }
             _ => Err(unmatched.at(here)),
         }
     }
@@ -209,7 +211,7 @@ impl Open {
         let kind = match &self.kind {
             Kind::List(_) => ErrorKind::UnclosedList,
             Kind::Table { .. } => ErrorKind::UnclosedTable,
-            Kind::Quote { prefix, .. } | Kind::Comma { prefix } => ErrorKind::MissingOperand(prefix),
+            Kind::Quote { prefix, .. } | Kind::Comma { prefix } => ErrorKind::EndsAfter(prefix),
         };
         kind.at(self.at)
     }

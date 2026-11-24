@@ -1,0 +1,164 @@
+use std::io::{self, BufRead, Write};
+use std::mem;
+use std::sync::atomic::Ordering;
+
+use ashly::Interpreter;
+
+const PROMPT: &str = "> ";
+const CONTINUED: &str = "  ";
+
+pub(crate) struct Console<I, O, E> {
+    pub(crate) input: I,
+    pub(crate) output: O,
+    pub(crate) errors: E,
+    pub(crate) prompts: bool,
+    pub(crate) shows_values: bool,
+}
+
+impl<I: BufRead, O: Write, E: Write> Console<I, O, E> {
+    pub(crate) fn run(&mut self, interpreter: &mut Interpreter) -> io::Result<()> {
+        let mut entry = String::new();
+        loop {
+            self.prompt(if entry.is_empty() { PROMPT } else { CONTINUED })?;
+            let ended = self.input.read_line(&mut entry)? == 0;
+            if ended {
+                self.prompt("\n")?;
+            }
+            if ended && entry.is_empty() {
+                return Ok(());
+            }
+            match interpreter.read(&entry) {
+                Ok(forms) if forms.is_empty() => entry.clear(),
+                Err(error) if error.kind.is_unfinished() && !ended => {}
+                _ => self.enter(interpreter, &mem::take(&mut entry))?,
+            }
+        }
+    }
+
+    fn prompt(&mut self, prompt: &str) -> io::Result<()> {
+        if self.prompts {
+            write!(self.output, "{prompt}")?;
+        }
+        self.output.flush()
+    }
+
+    fn enter(&mut self, interpreter: &mut Interpreter, entry: &str) -> io::Result<()> {
+        interpreter.stop_flag().store(false, Ordering::Relaxed);
+        match interpreter.load(entry) {
+            Ok(value) if self.shows_values => writeln!(self.output, "{value}"),
+            Ok(_) => Ok(()),
+            Err(error) => writeln!(self.errors, "{error}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::io::{self, Write};
+    use std::rc::Rc;
+    use std::sync::atomic::Ordering;
+
+    use ashly::Interpreter;
+
+    use super::Console;
+
+    #[derive(Clone, Default)]
+    struct Screen(Rc<RefCell<Vec<u8>>>);
+
+    impl Write for Screen {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.borrow_mut().write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn typed_to(interpreter: &mut Interpreter, text: &str, prompts: bool, shows_values: bool) -> String {
+        let screen = Screen::default();
+        let (output, errors) = (screen.clone(), screen.clone());
+        let mut console = Console { input: text.as_bytes(), output, errors, prompts, shows_values };
+        console.run(interpreter).expect("a screen takes every write");
+        String::from_utf8(screen.0.take()).expect("text is written")
+    }
+
+    fn typed(text: &str) -> String {
+        typed_to(
+            &mut Interpreter::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files"), 1000),
+            text,
+            false,
+            true,
+        )
+    }
+
+    #[test]
+    fn each_entry_prints_its_last_value() {
+        assert_eq!(typed("(+ 1 2)\n\"a\" 'b\n(list \"a\")\n"), "3\nb\n(\"a\")\n");
+    }
+
+    #[test]
+    fn an_entry_goes_on_until_its_forms_are_whole() {
+        assert_eq!(typed("(+ 1\n\n   2)\n{a\n1}\n\"a\nb\"\n(list '\na)\n`\na\n"), "3\n{a 1}\n\"a\nb\"\n(a)\na\n");
+        assert_eq!(typed("(var a 1) (list a\n  a)\n"), "(1 1)\n");
+    }
+
+    #[test]
+    fn definitions_and_short_names_last() {
+        assert_eq!(typed("(fn f (x) (+ x 1))\n(var a 4)\n(f a)\n"), "/user/f\n/user/a\n5\n");
+        assert_eq!(typed("(load /user1/foo)\n(foo/same 1 1)\n").lines().last(), Some("true"));
+    }
+
+    #[test]
+    fn a_later_entry_defines_a_name_again() {
+        assert_eq!(typed("(fn f () 1)\n(fn f () 2)\n(f)\n"), "/user/f\n/user/f\n2\n");
+        assert_eq!(typed("(fn f () 1) (fn f () 2)\n"), "1:13: defined twice: f\n");
+    }
+
+    #[test]
+    fn an_error_prints_and_the_next_entry_runs() {
+        assert_eq!(
+            typed("(first ())\n\n(list 1\n (nope))\n(+ 1 2)\n"),
+            "1:1: first of ()\n2:2: undefined function: nope\n3\n"
+        );
+        assert_eq!(typed("(list 1 (list 2 '(3)... (first ())))\n(list 4)\n"), "1:25: first of ()\n(4)\n");
+    }
+
+    #[test]
+    fn an_entry_that_cannot_be_finished_is_an_error_at_once() {
+        assert_eq!(typed("(list ')\n)\n1)\n2\n"), "1:7: nothing after '\n1:1: unmatched )\n1:2: unmatched )\n2\n");
+        assert_eq!(typed("(list .\n1\n"), "1:7: unreadable token: .\n1\n");
+    }
+
+    #[test]
+    fn an_entry_with_no_forms_prints_nothing() {
+        assert_eq!(typed("\n  \n; nothing\n1\n"), "1\n");
+    }
+
+    #[test]
+    fn input_ending_inside_an_entry_is_the_error_of_its_unfinished_form() {
+        assert_eq!(typed("(list 1\n  \"a"), "2:3: unclosed string\n");
+        assert_eq!(typed("(+ 1 2)"), "3\n");
+        assert_eq!(typed(""), "");
+    }
+
+    #[test]
+    fn prompts_tell_a_new_entry_from_a_continued_one() {
+        let mut interpreter = Interpreter::new("", 1000);
+        assert_eq!(typed_to(&mut interpreter, "(+ 1\n2)\n\n", true, true), ">   3\n> > \n");
+        assert_eq!(typed_to(&mut interpreter, "(+ 1\n", true, true), ">   \n1:1: unclosed list\n> \n");
+    }
+
+    #[test]
+    fn values_are_left_out_when_bytecode_stands_in_for_them() {
+        assert_eq!(typed_to(&mut Interpreter::new("", 1000), "1\n(first ())\n", false, false), "1:1: first of ()\n");
+    }
+
+    #[test]
+    fn a_stop_asked_for_at_the_prompt_is_forgotten() {
+        let mut interpreter = Interpreter::new("", 1000);
+        interpreter.stop_flag().store(true, Ordering::Relaxed);
+        assert_eq!(typed_to(&mut interpreter, "(+ 1 2)\n", false, true), "3\n");
+    }
+}
