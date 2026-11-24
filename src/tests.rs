@@ -8,6 +8,7 @@ mod forms;
 mod lists;
 mod literals;
 mod load;
+mod lookup;
 mod macros;
 mod memory;
 mod modules;

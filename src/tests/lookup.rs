@@ -1,0 +1,92 @@
+use super::{LONG, load};
+
+fn each(cases: &[(&str, &str)]) {
+    for (text, shown) in cases {
+        assert_eq!(load(text), *shown, "{text}");
+    }
+}
+
+#[test]
+fn get_finds_a_key_in_a_list_of_keys_and_values_in_turn() {
+    each(&[
+        ("(get '(:size 3 :color red) :color)", "red"),
+        ("(get '(:a (1 2) :b {c 1}) :a)", "(1 2)"),
+        ("(list (get '(\"a\" 1) \"a\") (get '(1 2 1.0 3) 1.0) (get '(false 1) false) (get '(() 1) ()))", "(1 3 1 1)"),
+        ("(fn f (options...) (get options :size)) (f :color 'red :size 3)", "3"),
+    ]);
+}
+
+#[test]
+fn get_finds_a_key_in_a_list_of_pairs() {
+    each(&[
+        ("(get '((elf 1) (dwarf 2)) 'dwarf)", "2"),
+        ("(get '(((0 1) wall) ((1 1) floor)) '(1 1))", "floor"),
+        ("(get '(({a 1} x) (b y)) {a 1})", "x"),
+        ("(get (pairs {elf 1 orc '(2)}) 'elf)", "1"),
+        ("(get (zip '(a b) '(1 2)) 'b)", "2"),
+    ]);
+}
+
+#[test]
+fn the_first_match_counts_and_nothing_after_it_is_read() {
+    each(&[
+        ("(get '((elf 5) (elf 1)) 'elf)", "5"),
+        ("(get '(:a 5 :a 1) :a)", "5"),
+        ("(list (get '((a 1) 5) 'a) (get '(a 1 (b) 2) 'a) (get '(a 1 b) 'a))", "(1 1 1)"),
+    ]);
+}
+
+#[test]
+fn a_key_that_is_not_there_is_an_error() {
+    each(&[
+        ("(get '(:size 3) :color)", "1:1: no such key: :color"),
+        ("(get '(:color :size) :size)", "1:1: no such key: :size"),
+        ("(get '((elf 1)) 1)", "1:1: no such key: 1"),
+        ("(get '((0 1) (2 3)) '(0 1))", "1:1: no such key: (0 1)"),
+        ("(get '(:size 3) '(0 1))", "1:1: no such key: (0 1)"),
+        ("(list\n  (get () 'a))", "2:3: no such key: a"),
+    ]);
+}
+
+#[test]
+fn has_key_tells_whether_get_finds_a_key_in_a_list() {
+    each(&[
+        ("(list (has-key? '(:size 3) :size) (has-key? '(:color :size) :size))", "(true false)"),
+        (
+            "(list (has-key? '((elf 1)) 'elf) (has-key? '((elf 1)) 1) (has-key? '(((0 1) x)) '(0 1)))",
+            "(true false true)",
+        ),
+        ("(list (has-key? () 'a) (has-key? '(:size 3) '(0 1)) (has-key? '(:a false) :a))", "(false false true)"),
+    ]);
+}
+
+#[test]
+fn a_list_that_holds_no_keys_and_values_is_an_error_where_it_is_read() {
+    for function in ["get", "has-key?"] {
+        for (list, error) in [
+            ("((elf 1) 5)", "not a pair: 5"),
+            ("((elf 1) ())", "not a pair: ()"),
+            ("((elf) (orc 1))", "not a pair: (elf)"),
+            ("((elf 1 2))", "not a pair: (elf 1 2)"),
+            ("(:size 3 :color)", "no value for key: :color"),
+            ("(:size 3 (0 1) 4)", "not a key: (0 1)"),
+            ("({a 1} 3)", "not a key: {a 1}"),
+        ] {
+            assert_eq!(load(&format!("({function} '{list} 'x)")), format!("1:1: {error}"));
+        }
+    }
+}
+
+#[test]
+fn anything_but_a_table_or_a_list_holds_no_keys() {
+    for function in ["get", "has-key?"] {
+        assert_eq!(load(&format!("({function} 5 'a)")), "1:1: not a list or a table: 5");
+        assert_eq!(load(&format!("({function} \"ab\" 0)")), "1:1: not a list or a table: \"ab\"");
+    }
+}
+
+#[test]
+fn a_long_list_is_searched_to_its_end() {
+    assert_eq!(load(&format!("(get (zip (range 1 {LONG}) (range 2 {LONG})) (- {LONG} 1))")), LONG.to_string());
+    assert_eq!(load(&format!("(has-key? (range 1 {LONG}) 0)")), "false");
+}

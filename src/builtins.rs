@@ -268,8 +268,10 @@ pub(crate) fn compute(
             keys.iter().try_for_each(|key| table.remove(key))?;
             with(table, &[])
         }
-        (Builtin::Get, [table, key]) => of(table)?.get(key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key))),
-        (Builtin::HasKey, [table, key]) => Ok(truth(of(table)?.get(key)?.is_some())),
+        (Builtin::Get, [collection, key]) => {
+            lookup(collection, key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key)))
+        }
+        (Builtin::HasKey, [collection, key]) => Ok(truth(lookup(collection, key)?.is_some())),
         (Builtin::Has, [collection, value]) => has(collection, value).map(truth),
         (Builtin::Pairs, [table]) => Ok(of(table)?.pairs()),
         (Builtin::Length, [collection]) => length(collection),
@@ -394,9 +396,45 @@ fn nth(index: &Value, list: &Value) -> Result<Value, ErrorKind> {
     }
 }
 
+fn lookup<'a>(collection: &'a Value, key: &Value) -> Result<Option<&'a Value>, ErrorKind> {
+    match collection {
+        Value::Table(table) => table.get(key),
+        Value::Cons(cell) if matches!(cell.first, Value::Cons(_)) => lookup_pairs(collection, key),
+        Value::Cons(_) | Value::Empty => lookup_turns(collection, key),
+        _ => Err(ErrorKind::HoldsNothing(culprit(collection))),
+    }
+}
+
+fn lookup_pairs<'a>(list: &'a Value, key: &Value) -> Result<Option<&'a Value>, ErrorKind> {
+    let same = equal_to(key);
+    for pair in items(list) {
+        let mut parts = items(pair);
+        let (Some(held), Some(value), None) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(ErrorKind::NotAPair(culprit(pair)));
+        };
+        if same(held) {
+            return Ok(Some(value));
+        }
+    }
+    Ok(None)
+}
+
+fn lookup_turns<'a>(list: &'a Value, key: &Value) -> Result<Option<&'a Value>, ErrorKind> {
+    let mut parts = items(list);
+    while let Some(held) = parts.next() {
+        if !held.is_key() {
+            return Err(ErrorKind::NotAKey(culprit(held)));
+        }
+        let value = parts.next().ok_or_else(|| ErrorKind::NoKeyValue(culprit(held)))?;
+        if equal_atoms(held, key) {
+            return Ok(Some(value));
+        }
+    }
+    Ok(None)
+}
+
 fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
-    let atom = value.is_key();
-    let same = |held: &Value| if atom { equal_atoms(held, value) } else { equal(held, value) };
+    let same = equal_to(value);
     match collection {
         Value::Table(table) => Ok(table.entries().into_iter().any(|entry| same(&entry.value))),
         Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
@@ -414,6 +452,11 @@ fn append(lists: &[Value], last: &Value) -> Result<Value, ErrorKind> {
 #[inline]
 pub(crate) fn truth(test: bool) -> Value {
     if test { Value::True } else { Value::False }
+}
+
+fn equal_to(value: &Value) -> impl Fn(&Value) -> bool {
+    let atom = value.is_key();
+    move |other| if atom { equal_atoms(other, value) } else { equal(other, value) }
 }
 
 fn equal(left: &Value, right: &Value) -> bool {
