@@ -1,4 +1,4 @@
-use crate::builtins::Range;
+use crate::builtins::{Range, pairs};
 use crate::error::ErrorKind;
 use crate::printer::culprit;
 use crate::value::Value;
@@ -10,7 +10,7 @@ pub(crate) type Place = [Value; PLACE];
 pub(crate) fn start(walked: Value) -> Result<Place, ErrorKind> {
     match walked {
         Value::Integer(end) => Ok(count(&Range { first: 0, last: end.saturating_sub(1), step: 1 })),
-        Value::Table(table) => Ok([table.pairs(), Value::Empty, Value::Empty]),
+        Value::Table(_) => Ok([pairs(&walked)?, Value::Empty, Value::Empty]),
         Value::Cons(_) | Value::Empty => Ok([walked, Value::Empty, Value::Empty]),
         _ => Err(ErrorKind::NotWalkable(culprit(&walked))),
     }

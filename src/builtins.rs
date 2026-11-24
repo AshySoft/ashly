@@ -280,9 +280,9 @@ pub(crate) fn compute(
         }
         (Builtin::HasKey, [collection, key]) => Ok(truth(lookup(collection, key)?.is_some())),
         (Builtin::Has, [collection, value]) => has(collection, value).map(truth),
-        (Builtin::Pairs, [table]) => Ok(of(table)?.pairs()),
-        (Builtin::Keys, [collection]) => each(collection, |(key, _)| key),
-        (Builtin::Values, [collection]) => each(collection, |(_, value)| value),
+        (Builtin::Pairs, [collection]) => pairs(collection),
+        (Builtin::Keys, [collection]) => each(collection, |(key, _)| key.clone()),
+        (Builtin::Values, [collection]) => each(collection, |(_, value)| value.clone()),
         (Builtin::Length, [collection]) => length(collection),
         (Builtin::Equal, [left, right]) => Ok(truth(equal(left, right))),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
@@ -419,12 +419,14 @@ fn lookup<'a>(collection: &'a Value, key: &Value) -> Result<Option<&'a Value>, E
     Ok(None)
 }
 
-fn each(collection: &Value, part: fn(Association<'_>) -> &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn pairs(collection: &Value) -> Result<Value, ErrorKind> {
+    each(collection, |(key, value)| Value::list(&[key.clone(), value.clone()]))
+}
+
+fn each(collection: &Value, part: fn(Association<'_>) -> Value) -> Result<Value, ErrorKind> {
     let parts: Vec<Value> = match collection {
-        Value::Table(table) => {
-            table.entries().into_iter().map(|entry| part((&entry.key, &entry.value)).clone()).collect()
-        }
-        _ => associations(collection)?.map(|held| held.map(|held| part(held).clone())).collect::<Result<_, _>>()?,
+        Value::Table(table) => table.entries().into_iter().map(|entry| part((&entry.key, &entry.value))).collect(),
+        _ => associations(collection)?.map(|held| held.map(part)).collect::<Result<_, _>>()?,
     };
     Ok(Value::list(&parts))
 }

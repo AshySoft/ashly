@@ -115,8 +115,17 @@ fn keys_and_values_list_those_of_a_list() {
 }
 
 #[test]
-fn keys_and_values_read_the_whole_list() {
-    for function in ["keys", "values"] {
+fn pairs_lists_those_of_a_list() {
+    each(&[
+        ("(list (pairs ()) (pairs '(a 1 b (2))) (pairs '((a 1) (b (2)))))", "(() ((a 1) (b (2))) ((a 1) (b (2))))"),
+        ("(pairs '(a 1 a 2))", "((a 1) (a 2))"),
+        ("(let ((l '(a 1 b 2))) (equal (pairs l) (zip (keys l) (values l))))", "true"),
+    ]);
+}
+
+#[test]
+fn pairs_keys_and_values_read_the_whole_list() {
+    for function in ["pairs", "keys", "values"] {
         for (list, error) in [
             ("((a 1) 5)", "not a pair: 5"),
             ("((a 1) (b))", "not a pair: (b)"),

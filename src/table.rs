@@ -87,12 +87,6 @@ impl Table {
         entries
     }
 
-    pub(crate) fn pairs(&self) -> Value {
-        let pair = |entry: &Entry| Value::list(&[entry.key.clone(), entry.value.clone()]);
-        let pairs: Vec<Value> = self.entries().into_iter().map(pair).collect();
-        Value::list(&pairs)
-    }
-
     fn entry(&self, key: &Value, hash: u64) -> Option<&Entry> {
         let mut node = self.root.as_deref()?;
         let mut shift = 0;
