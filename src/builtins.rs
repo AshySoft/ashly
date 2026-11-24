@@ -10,7 +10,7 @@ use crate::reader::{is_keyword, is_symbol};
 use crate::sort::sort;
 use crate::strings::{join, string};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::walk::{chain, drop, flatten, half, partition, slice, take, zip};
+use crate::walk::{chain, drop, flatten, half, mismatch, partition, sequence, slice, take, zip};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -42,6 +42,8 @@ pub(crate) enum Builtin {
     Take,
     Drop,
     Half,
+    Mismatch,
+    Sequence,
     Sort,
     Cycle,
     Table,
@@ -123,6 +125,8 @@ impl Builtin {
             "take" => Self::Take,
             "drop" => Self::Drop,
             "half" => Self::Half,
+            "mismatch" => Self::Mismatch,
+            "sequence" => Self::Sequence,
             "sort" => Self::Sort,
             "cycle" => Self::Cycle,
             _ => unreachable!("the prelude names no other"),
@@ -335,6 +339,8 @@ pub(crate) fn compute(
         (Builtin::Drop, [things, count]) => drop(things, whole(count)?),
         (Builtin::Sort, [things, keys, reverse]) => sort(things, keys, !matches!(reverse, Value::False)),
         (Builtin::Half, [things]) => half(things),
+        (Builtin::Mismatch, [left, right]) => mismatch(left, right),
+        (Builtin::Sequence, [things]) => sequence(things),
         (Builtin::Natural, [count]) => natural(count).map(|_| count.clone()),
         (Builtin::Slice, [things, from, to]) => {
             let to = if matches!(to, Value::False) { usize::MAX } else { natural(to)? };
@@ -658,7 +664,7 @@ pub(crate) fn equal_to(value: &Value) -> impl Fn(&Value) -> bool {
     move |other| if atom { equal_atoms(other, value) } else { equal(other, value) }
 }
 
-fn equal(left: &Value, right: &Value) -> bool {
+pub(crate) fn equal(left: &Value, right: &Value) -> bool {
     if left.is_key() || right.is_key() {
         return equal_atoms(left, right);
     }

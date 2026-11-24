@@ -246,6 +246,22 @@
                     (set front (rest front) held (- held 1))
                     thing))))))))
 
+(fn mismatch (a b)
+  (if (or (fn? a) (fn? b))
+      (let ((a (generator (inner sequence a)))
+            (b (generator (inner sequence b)))
+            (end (gensym))
+            (at 0))
+        (block found
+          (while true
+            (let ((thing (call a end)))
+              (if (not (equal thing (call b end)))
+                  (return found at)
+                  (equal thing end)
+                  (return found false)
+                  (set at (+ at 1)))))))
+      (inner mismatch a b)))
+
 (fn cut (things :at false)
   (let ((at (if at (inner whole at) false)))
     (if (not (fn? things))

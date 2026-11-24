@@ -348,3 +348,49 @@ fn cut_takes_things_and_a_position() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
     }
 }
+
+#[test]
+fn mismatch_gives_the_first_position_where_things_differ() {
+    each(&[
+        ("(list (mismatch '(a b c) '(a x c)) (mismatch '(a) '(b)) (mismatch '(1 2) '(1 2.0)))", "(1 0 1)"),
+        (
+            "(list (mismatch '(a b) '(a b)) (mismatch () ()) (mismatch \"\" ()) (mismatch 0 -1))",
+            "(false false false false)",
+        ),
+        ("(list (mismatch \"elf\" \"elfking\") (mismatch '(1 2 3) '(1 2)) (mismatch () '(1)))", "(3 2 0)"),
+        ("(list (mismatch \"élan\" \"élfe\") (mismatch \"a\" \"A\") (mismatch '(\"a\" \"b\") \"ab\"))", "(2 0 false)"),
+        ("(list (mismatch 3 '(0 1 2)) (mismatch 3 5) (mismatch '((1 {a 1 b 2}) 3) '((1 {b 2 a 1}) 4)))", "(false 3 1)"),
+        (&format!("(mismatch {LONG} (append (range 0 {LONG}) '(0)))"), &LONG.to_string()),
+    ]);
+}
+
+#[test]
+fn mismatch_reads_a_generator_until_it_differs() {
+    each(&[
+        (
+            "(list (mismatch (generator 9) '(0 1 5)) (mismatch \"ab\" (generator \"ab\")) (mismatch (generator 2) (generator 3)))",
+            "(2 false 2)",
+        ),
+        (
+            "(list (mismatch (generator 0) ()) (mismatch (always 1) '(1 1)) (mismatch '(a a b) (always 'a)))",
+            "(false 2 2)",
+        ),
+        ("(let ((g (generator '(a b c d)))) (list (mismatch g '(a x)) (collect g)))", "(1 (c d))"),
+        ("(mismatch (fn (end) end) (fn (end) end))", "false"),
+    ]);
+}
+
+#[test]
+fn mismatch_takes_two_things_in_order() {
+    for (call, error) in [
+        ("(mismatch {a 1} {a 1})", "not a list, a string, an integer or a generator: {a 1}"),
+        ("(mismatch '(1) {a 1})", "not a list, a string, an integer or a generator: {a 1}"),
+        ("(mismatch (generator 1) {a 1})", "not a list, a string, an integer or a generator: {a 1}"),
+        ("(mismatch 'a (generator 1))", "not a list, a string, an integer or a generator: a"),
+        ("(mismatch 1.5 '(1))", "not a list, a string, an integer or a generator: 1.5"),
+        ("(mismatch '(1))", "wrong number of arguments: mismatch"),
+        ("(mismatch '(1) '(1) '(1))", "wrong number of arguments: mismatch"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
+    }
+}

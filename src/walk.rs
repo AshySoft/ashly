@@ -2,7 +2,7 @@ use std::iter;
 use std::rc::Rc;
 
 use crate::analyzer::items;
-use crate::builtins::Range;
+use crate::builtins::{Range, equal};
 use crate::error::ErrorKind;
 use crate::mappings::{gather, pairs};
 use crate::printer::culprit;
@@ -162,6 +162,25 @@ pub(crate) fn drop(things: &Value, count: i64) -> Result<Value, ErrorKind> {
     match size(count) {
         dropped if count >= 0 => slice(things, dropped, usize::MAX),
         dropped => slice(things, 0, length(things)?.saturating_sub(dropped)),
+    }
+}
+
+pub(crate) fn sequence(things: &Value) -> Result<Value, ErrorKind> {
+    match things {
+        Value::Cons(_) | Value::Empty | Value::String(_) | Value::Integer(_) | Value::Function(_) => Ok(things.clone()),
+        _ => Err(ErrorKind::NotASequence(culprit(things))),
+    }
+}
+
+pub(crate) fn mismatch(left: &Value, right: &Value) -> Result<Value, ErrorKind> {
+    let (mut left, mut right) = (start(sequence(left)?)?, start(sequence(right)?)?);
+    let mut at = 0;
+    loop {
+        match (advance(&mut left), advance(&mut right)) {
+            (None, None) => return Ok(Value::False),
+            (Some(left), Some(right)) if equal(&left, &right) => at += 1,
+            _ => return Ok(Value::Integer(at)),
+        }
     }
 }
 
