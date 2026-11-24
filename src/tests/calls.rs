@@ -71,7 +71,7 @@ fn a_rest_parameter_stands_beside_no_keyword() {
 
 #[test]
 fn a_rest_parameter_takes_any_value_spread_into_its_call() {
-    let text = "(fn f (things...) things) (fn g (n) (list n ':separator n)) (list (apply '#/f (g 1)) (apply '#/f '(:separator)) (f :a 'b :c))";
+    let text = "(fn f (things...) things) (fn g (n) (list n ':separator n)) (list (f (g 1)...) (f '(:separator)...) (f :a 'b :c))";
     assert_eq!(load(text), "((1 :separator 1) (:separator) (:a b :c))");
     let text =
         "(fn build (parts :separator \" \") (list parts separator)) (build '(:a :separator :c) :separator \"-\")";

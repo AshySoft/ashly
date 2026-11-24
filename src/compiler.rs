@@ -107,6 +107,7 @@ impl<'a> Compiler<'a> {
             | Op::Closure(_)
             | Op::ListEnd
             | Op::TableEnd(_)
+            | Op::Spread(_)
             | Op::Arg(_)
             | Op::RestArgs(_)
             | Op::Next { .. } => (1, 0),
@@ -132,7 +133,7 @@ impl<'a> Compiler<'a> {
         let state = self.state();
         match op {
             Op::ListStart => state.builders += 1,
-            Op::ListEnd | Op::TableEnd(_) | Op::Markers(_) => state.builders -= 1,
+            Op::ListEnd | Op::TableEnd(_) | Op::Markers(_) | Op::Spread(_) => state.builders -= 1,
             Op::Match { .. } => state.windows += 1,
             Op::LeaveList => state.windows -= 1,
             _ => {}
@@ -228,6 +229,7 @@ impl<'a> Compiler<'a> {
                 self.constant(Value::Symbol(name.clone()), at);
             }
             Kind::Call(callee, arguments) => self.call(callee, arguments, tail, at),
+            Kind::Spread(callee, arguments) => self.spread(callee, arguments, tail, at),
             Kind::Table(keys, values) => {
                 self.emit(Op::ListStart, at);
                 for value in values {
@@ -597,21 +599,39 @@ impl<'a> Compiler<'a> {
         for argument in arguments {
             self.node(argument, false);
         }
-        let count = arguments.len();
-        let op = match callee {
+        let op = match self.callee(callee, arguments.len(), tail) {
+            Op::Builtin { builtin, count } => match (self.state().code.builtins[builtin].0, count) {
+                (Builtin::Arithmetic(operator), 2) => Op::Arithmetic { operator, builtin },
+                (Builtin::Compare(comparison), 2) => Op::Compare { comparison, builtin },
+                (Builtin::First, 1) => Op::First(builtin),
+                (Builtin::Rest, 1) => Op::Rest(builtin),
+                (Builtin::Cons, 2) => Op::Cons(builtin),
+                (Builtin::Empty, 1) => Op::Empty(builtin),
+                (Builtin::Not, 1) => Op::Not,
+                _ => Op::Builtin { builtin, count },
+            },
+            op => op,
+        };
+        self.emit(op, at);
+    }
+
+    fn spread(&mut self, callee: &Callee, arguments: &[(Node, bool)], tail: bool, at: Position) {
+        self.emit(Op::ListStart, at);
+        for (argument, spread) in arguments {
+            self.node(argument, false);
+            self.emit(if *spread { Op::ListSplice } else { Op::ListPush }, at);
+        }
+        let call = self.callee(callee, arguments.len(), tail);
+        let index = push(&mut self.state().code.calls, call);
+        self.emit(Op::Spread(index), at);
+    }
+
+    fn callee(&mut self, callee: &Callee, count: usize, tail: bool) -> Op {
+        match callee {
             Callee::Builtin(builtin, name) => {
                 let index = push(&mut self.state().code.builtins, (*builtin, name.clone()));
-                match (*builtin, count) {
-                    (Builtin::Arithmetic(operator), 2) => Op::Arithmetic { operator, builtin: index },
-                    (Builtin::Compare(comparison), 2) => Op::Compare { comparison, builtin: index },
-                    (Builtin::First, 1) => Op::First(index),
-                    (Builtin::Rest, 1) => Op::Rest(index),
-                    (Builtin::Cons, 2) => Op::Cons(index),
-                    (Builtin::Empty, 1) => Op::Empty(index),
-                    (Builtin::Not, 1) => Op::Not,
-                    (Builtin::Call | Builtin::Apply | Builtin::Expand, _) => {
-                        Op::Dynamic { builtin: index, count, tail }
-                    }
+                match builtin {
+                    Builtin::Call | Builtin::Apply | Builtin::Expand => Op::Dynamic { builtin: index, count, tail },
                     _ => Op::Builtin { builtin: index, count },
                 }
             }
@@ -621,8 +641,7 @@ impl<'a> Compiler<'a> {
                 let callee = push(&mut self.state().code.callees, (group, *member));
                 Op::Local { callee, count, tail }
             }
-        };
-        self.emit(op, at);
+        }
     }
 
     fn end_table(&mut self, keys: &[Value], at: Position) {

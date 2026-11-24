@@ -57,6 +57,7 @@ pub(crate) enum Kind {
     Macro(Symbol, Rc<Lambda>),
     Var(Symbol, Box<Node>),
     Call(Box<Callee>, Box<[Node]>),
+    Spread(Box<Callee>, Box<[(Node, bool)]>),
     Template(Box<Template>),
     Table(Box<[Value]>, Box<[Node]>),
 }
@@ -416,8 +417,17 @@ impl<'a> Analyzer<'a> {
     }
 
     fn call(&mut self, operator: &Symbol, arguments: &[&Value], at: Position) -> Analysis<Kind> {
-        let arguments = self.body(arguments, at, Place::Inner)?;
-        Ok(Kind::Call(Box::new(self.callee(operator, at)?), arguments))
+        if !arguments.iter().any(|argument| argument.is_dots()) {
+            let arguments = self.body(arguments, at, Place::Inner)?;
+            return Ok(Kind::Call(Box::new(self.callee(operator, at)?), arguments));
+        }
+        let mut spread = Vec::with_capacity(arguments.len());
+        let mut left = arguments.iter().peekable();
+        while let Some(argument) = left.next() {
+            let node = *self.form(argument, at, Place::Inner)?;
+            spread.push((node, left.next_if(|next| next.is_dots()).is_some()));
+        }
+        Ok(Kind::Spread(Box::new(self.callee(operator, at)?), spread.into()))
     }
 
     fn callee(&mut self, name: &Symbol, at: Position) -> Analysis<Callee> {

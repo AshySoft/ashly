@@ -70,6 +70,7 @@ pub(crate) enum Op {
     Global { global: usize, count: usize, tail: bool },
     Local { callee: usize, count: usize, tail: bool },
     Dynamic { builtin: usize, count: usize, tail: bool },
+    Spread(usize),
     Return,
     Arg(usize),
     RestArgs(usize),
@@ -92,6 +93,7 @@ pub(crate) struct Code {
     pub(crate) blocks: Vec<(Symbol, usize)>,
     pub(crate) builtins: Vec<(Builtin, Symbol)>,
     pub(crate) callees: Vec<(Access, usize)>,
+    pub(crate) calls: Vec<Op>,
     pub(crate) keys: Vec<Box<[Symbol]>>,
     pub(crate) cases: Vec<Vec<(Value, usize)>>,
     pub(crate) tables: Vec<Box<[Value]>>,
@@ -246,6 +248,7 @@ impl Code {
             Op::Dynamic { builtin, count, tail: is_tail } => {
                 format!("{} {count}{}", self.builtins[builtin].1.name(), tail(is_tail))
             }
+            Op::Spread(call) => format!("spread {}", self.describe(self.calls[call], names)),
             Op::Return => "return".to_owned(),
             Op::Arg(index) => format!("arg {index}"),
             Op::RestArgs(from) => format!("rest-args {from}"),

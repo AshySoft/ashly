@@ -546,6 +546,7 @@ impl Interpreter {
             Op::Uncatch => drop(m.catches.pop()),
             Op::Throw(access) => self.throw(access)?,
             Op::Dynamic { builtin, count, tail } => self.dispatch(&code.builtins[builtin], count, tail)?,
+            Op::Spread(call) => self.spread(code.calls[call], code)?,
             Op::ListStart => m.builders.push(Vec::new()),
             Op::ListPush => {
                 let value = m.pop();
@@ -706,6 +707,30 @@ impl Interpreter {
             m.arguments.push(m.stack.split_off(m.current.base));
         }
         Ok(())
+    }
+
+    fn spread(&mut self, call: Op, code: &Code) -> Result<(), Error> {
+        let m = &mut self.machine;
+        let arguments = m.builders.pop().expect(BUILDING);
+        let count = arguments.len();
+        m.stack.extend(arguments);
+        match call {
+            Op::Global { global, tail, .. } => {
+                let Some(Operator::Function(function)) = &self.operators.values[global] else {
+                    return Err(self.undefined_function(global));
+                };
+                let (code, env) = (Rc::clone(&function.code), function.env.clone());
+                self.enter(code, env, count, tail)
+            }
+            Op::Local { callee, tail, .. } => {
+                let (group, member) = code.callees[callee];
+                let (code, env) = m.member(group, member);
+                self.enter(code, Some(env), count, tail)
+            }
+            Op::Builtin { builtin, .. } => self.builtin(builtin, count),
+            Op::Dynamic { builtin, tail, .. } => self.dispatch(&code.builtins[builtin], count, tail),
+            _ => unreachable!("only a call spreads its arguments"),
+        }
     }
 
     fn dispatch(&mut self, (builtin, name): &(Builtin, Symbol), count: usize, tail: bool) -> Result<(), Error> {

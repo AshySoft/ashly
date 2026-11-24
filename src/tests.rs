@@ -16,6 +16,7 @@ mod patterns;
 mod prelude;
 mod printer;
 mod reader;
+mod spread;
 mod stop;
 mod tables;
 mod tail;
