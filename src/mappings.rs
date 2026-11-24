@@ -6,6 +6,7 @@ use crate::analyzer::items;
 use crate::builtins::equal_to;
 use crate::error::ErrorKind;
 use crate::printer::culprit;
+use crate::strings::write_text;
 use crate::table::{Table, contents};
 use crate::value::Value;
 
@@ -185,6 +186,27 @@ fn list(associations: &[Association<'_>], paired: bool) -> Value {
     } else {
         Value::list(&each.flatten().collect::<Vec<_>>())
     }
+}
+
+pub(crate) fn gather(given: &Value, things: &[Value]) -> Result<Value, ErrorKind> {
+    Ok(match given {
+        Value::Table(_) => {
+            let mut table = Table::default();
+            for thing in things {
+                let (key, value) = pair(thing)?;
+                table.insert(key, value)?;
+            }
+            made(table)
+        }
+        Value::String(_) => {
+            let mut text = String::new();
+            for thing in things {
+                write_text(&mut text, thing);
+            }
+            Value::String(Rc::new(text))
+        }
+        _ => Value::list(things),
+    })
 }
 
 fn made(mut table: Table) -> Value {

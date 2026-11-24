@@ -174,7 +174,7 @@
       (let ((kept ()))
         (for (thing things)
           (if (call f thing) (set kept (cons thing kept)) kept))
-        (reverse kept))))
+        (inner gather things kept))))
 
 (fn remove (f things)
   (if (fn? things)
@@ -182,4 +182,4 @@
       (let ((kept ()))
         (for (thing things)
           (if (call f thing) kept (set kept (cons thing kept))))
-        (reverse kept))))
+        (inner gather things kept))))

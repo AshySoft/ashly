@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::analyzer::{elements, items};
 use crate::error::ErrorKind;
-use crate::mappings::{Index, each, get, get_each, lookup, only, pairs, table, with, without};
+use crate::mappings::{Index, each, gather, get, get_each, lookup, only, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
 use crate::reader::is_keyword;
 use crate::strings::{join, string};
@@ -32,6 +32,7 @@ pub(crate) enum Builtin {
     Identity,
     Range,
     Zip,
+    Gather,
     Table,
     With,
     Without,
@@ -98,6 +99,7 @@ impl Builtin {
         match name {
             "zip" => Self::Zip,
             "join" => Self::Join,
+            "gather" => Self::Gather,
             _ => unreachable!("the prelude names no other"),
         }
     }
@@ -301,6 +303,11 @@ pub(crate) fn compute(
         (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
         (Builtin::Identity, [value]) => Ok(value.clone()),
         (Builtin::Zip, [_, ..]) => zip(arguments),
+        (Builtin::Gather, [given, backwards]) => {
+            let mut things: Vec<Value> = items(backwards).cloned().collect();
+            things.reverse();
+            gather(given, &things)
+        }
         (Builtin::Table, parts) => table(parts),
         (Builtin::With, [_, ..]) => with(arguments),
         (Builtin::Without, [mapping, keys @ ..]) => without(mapping, keys),

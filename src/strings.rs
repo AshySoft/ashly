@@ -30,7 +30,7 @@ pub(crate) fn join(things: &Value, separator: &Value) -> Result<Value, ErrorKind
     Ok(Value::String(Rc::new(joined)))
 }
 
-fn write_text(text: &mut String, value: &Value) {
+pub(crate) fn write_text(text: &mut String, value: &Value) {
     match value {
         Value::String(string) => text.push_str(string),
         Value::Symbol(symbol) | Value::Keyword(symbol) => text.push_str(symbol.name()),

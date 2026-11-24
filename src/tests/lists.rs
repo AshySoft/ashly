@@ -303,7 +303,7 @@ fn the_list_functions_go_over_the_numbers_below_an_integer() {
 fn the_list_functions_go_over_a_tables_pairs_one_at_a_time() {
     let text = "(var t {:a 1 :b 2 :c 3}) (fn big? (pair) (let (((_ value) pair)) (> value 1)))
         (list (map 'first t) (filter '/user/big? t) (remove '/user/big? t) (count '/user/big? t))";
-    assert_eq!(load(text), "((:a :b :c) ((:b 2) (:c 3)) ((:a 1)) 2)");
+    assert_eq!(load(text), "((:a :b :c) {:b 2 :c 3} {:a 1} 2)");
 }
 
 #[test]
@@ -571,4 +571,29 @@ fn reverse_gives_a_list_or_a_string_from_its_end() {
     assert_eq!(load("(let ((l '(1 2))) (list (reverse l) l))"), "((2 1) (1 2))");
     assert_eq!(load("(list\n  (reverse {a 1}))"), "2:3: not a list or a string: {a 1}");
     assert_eq!(load(&format!("(first (reverse (range 1 {LONG})))")), LONG.to_string());
+}
+
+#[test]
+fn filter_and_remove_give_the_kind_they_were_given() {
+    let big = "(fn big? ((k v)) (> v 1))";
+    assert_eq!(
+        load(&format!("{big} (list (filter '#/big? {{a 1 b 2 c 3}}) (remove '#/big? {{a 1 b 2 c 3}}))")),
+        "({b 2 c 3} {a 1})"
+    );
+    assert_eq!(load(&format!("{big} (list (filter '#/big? {{}}) (filter '#/big? {{a 1}}))")), "({} {})");
+    let vowel = "(fn vowel? (c) (has? '(\"a\" \"é\") c))";
+    assert_eq!(
+        load(&format!(
+            "{vowel} (list (filter '#/vowel? \"élan\") (remove '#/vowel? \"élan\") (filter '#/vowel? \"\"))"
+        )),
+        "(\"éa\" \"ln\" \"\")"
+    );
+    assert_eq!(
+        load("(list (filter 'even? '(1 2)) (filter 'even? 5) (remove 'even? 5) (filter 'even? ()))"),
+        "((2) (0 2 4) (1 3) ())"
+    );
+    assert_eq!(
+        load("(let ((t {a 1 b 2})) (list (equal t (filter 'list? t)) (with (filter 'list? t) {c 3}) t))"),
+        "(true {a 1 b 2 c 3} {a 1 b 2})"
+    );
 }
