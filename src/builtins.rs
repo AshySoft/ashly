@@ -68,6 +68,7 @@ pub(crate) enum Builtin {
     Int,
     Float,
     Power,
+    Extreme(Comparison),
     Log,
     Gcd,
     Lcm,
@@ -164,6 +165,8 @@ impl Builtin {
             "round" => Self::Round,
             "int" => Self::Int,
             "expt" => Self::Power,
+            "min" => Self::Extreme(Comparison::Less),
+            "max" => Self::Extreme(Comparison::Greater),
             "log" => Self::Log,
             "gcd" => Self::Gcd,
             "lcm" => Self::Lcm,
@@ -366,6 +369,7 @@ pub(crate) fn compute(
         (Builtin::Int, [value]) => int(value, name),
         (Builtin::Float, [value]) => float(value),
         (Builtin::Power, [base, exponent]) => power(base, exponent, name),
+        (Builtin::Extreme(comparison), [first, others @ ..]) => extreme(comparison, first, others),
         (Builtin::Log, [value, options @ ..]) => log(value, options),
         (Builtin::Gcd, integers) => gcd(integers, name),
         (Builtin::Lcm, integers) => lcm(integers, name),
@@ -554,6 +558,18 @@ fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
         return Err(ErrorKind::NotAName(culprit(value)));
     }
     Ok(Value::Keyword(symbols.intern(&name)))
+}
+
+fn extreme(comparison: Comparison, first: &Value, others: &[Value]) -> Result<Value, ErrorKind> {
+    let operand = |value| number(value).ok_or_else(|| ErrorKind::NotANumber(culprit(value)));
+    let mut extreme = (first, operand(first)?);
+    for other in others {
+        let number = operand(other)?;
+        if comparison.holds(order(number, extreme.1)) {
+            extreme = (other, number);
+        }
+    }
+    Ok(extreme.0.clone())
 }
 
 fn log(value: &Value, options: &[Value]) -> Result<Value, ErrorKind> {

@@ -403,3 +403,27 @@ fn log_of_what_has_no_logarithm_is_an_error() {
         ("(log)", "1:1: wrong number of arguments: log"),
     ]);
 }
+
+#[test]
+fn min_and_max_give_the_least_and_the_greatest() {
+    each(&[
+        ("(min 3 1 2)", "1"),
+        ("(max 3 1 2)", "3"),
+        ("(min 5)", "5"),
+        ("(max -1.5)", "-1.5"),
+        ("(max '(3 1 2)...)", "3"),
+    ]);
+    each(&[("(min 2 1.5 3)", "1.5"), ("(max 2 1.5 3)", "3"), ("(min 1 1.0)", "1"), ("(max 1.0 1)", "1.0")]);
+    each(&[("(max 9007199254740992.0 9007199254740993)", "9007199254740993")]);
+}
+
+#[test]
+fn min_and_max_take_numbers() {
+    for name in ["min", "max"] {
+        each(&[
+            (&format!("({name} 1 'a)"), "1:1: not a number: a"),
+            (&format!("({name} \"a\")"), "1:1: not a number: \"a\""),
+            (&format!("({name})"), &format!("1:1: wrong number of arguments: {name}")),
+        ]);
+    }
+}
