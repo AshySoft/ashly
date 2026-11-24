@@ -140,3 +140,20 @@ pub(crate) fn slice(things: &Value, from: usize, to: usize) -> Result<Value, Err
         }
     }
 }
+
+pub(crate) fn take(things: &Value, count: i64) -> Result<Value, ErrorKind> {
+    let taken = usize::try_from(count.unsigned_abs()).unwrap_or(usize::MAX);
+    if count >= 0 {
+        return slice(things, 0, taken);
+    }
+    let length = match things {
+        Value::String(text) => text.chars().count(),
+        Value::Table(table) => table.length(),
+        Value::Cons(_) | Value::Empty => items(things).count(),
+        _ => {
+            let mut place = start(things.clone())?;
+            iter::from_fn(|| advance(&mut place)).count()
+        }
+    };
+    slice(things, length.saturating_sub(taken), usize::MAX)
+}

@@ -210,6 +210,16 @@
                   (call things end))))))
       (inner slice things from to)))
 
+(fn take (things n)
+  (if (not (fn? things))
+      (inner take things n)
+      (>= (inner whole n) 0)
+      (slice things :to n)
+      (let ((last false))
+        (fn (end)
+          (if last last (set last (generator (take (collect things) n))))
+          (call last end)))))
+
 (fn cycle (collection :from 0 :to false)
   (inner cycle collection from to))
 

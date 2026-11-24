@@ -105,3 +105,55 @@ fn cycle_takes_a_list_or_a_string_and_positions() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
     }
 }
+
+#[test]
+fn take_gives_the_first_things_or_the_last() {
+    each(&[
+        (
+            "(list (take '(a b c) 2) (take '(a b c) -2) (take '(a b c) 0) (take '(a b c) 9) (take '(a b c) -9))",
+            "((a b) (b c) () (a b c) (a b c))",
+        ),
+        (
+            "(list (take \"élan\" 2) (take \"élan\" -2) (take \"élan\" 9) (take \"\" 2))",
+            "(\"él\" \"an\" \"élan\" \"\")",
+        ),
+        (
+            "(list (take {a 1 b 2 c 3} 2) (take {a 1 b 2 c 3} -1) (take {a 1} 0) (take {a 1} 9))",
+            "({a 1 b 2} {c 3} {} {a 1})",
+        ),
+        ("(list (take 5 2) (take 5 -2) (take -3 -2) (take () 3) (take () -3))", "((0 1) (3 4) () () ())"),
+        (
+            "(let ((l '(1 2 3)) (n -9223372036854775808)) (list (take l n) (take l 9223372036854775807)))",
+            "((1 2 3) (1 2 3))",
+        ),
+    ]);
+}
+
+#[test]
+fn take_of_a_generator_is_a_generator() {
+    each(&[
+        (
+            "(list (fn? (take (always 0) 2)) (collect (take (always 0) 2)) (collect (take (generator 3) 9)))",
+            "(true (0 0) (0 1 2))",
+        ),
+        (
+            "(list (fn? (take (generator 5) -2)) (collect (take (generator 5) -2)) (collect (take (generator 2) -9)))",
+            "(true (3 4) (0 1))",
+        ),
+        ("(let ((g (generator 9)) (first (collect (take g 3)))) (list first (call g 'x)))", "((0 1 2) 3)"),
+        ("(let ((g (take (generator 1) -1))) (list (call g 'x) (call g 'x) (call g 'x)))", "(0 x x)"),
+    ]);
+}
+
+#[test]
+fn take_takes_things_and_a_count() {
+    for (call, error) in [
+        ("(take '(a) 1.5)", "not an integer: 1.5"),
+        ("(take (always 0) 'a)", "not an integer: a"),
+        ("(take 'a 1)", "not a list, a table, a string, an integer or a generator: a"),
+        ("(take 'a -1)", "not a list, a table, a string, an integer or a generator: a"),
+        ("(take '(a))", "wrong number of arguments: take"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
+    }
+}

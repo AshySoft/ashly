@@ -9,7 +9,7 @@ use crate::printer::{Culprit, culprit};
 use crate::reader::is_keyword;
 use crate::strings::{join, string};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::walk::{chain, flatten, partition, slice, zip};
+use crate::walk::{chain, flatten, partition, slice, take, zip};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -39,6 +39,8 @@ pub(crate) enum Builtin {
     Flatten,
     Natural,
     Slice,
+    Whole,
+    Take,
     Cycle,
     Table,
     With,
@@ -113,6 +115,8 @@ impl Builtin {
             "flatten" => Self::Flatten,
             "natural" => Self::Natural,
             "slice" => Self::Slice,
+            "whole" => Self::Whole,
+            "take" => Self::Take,
             "cycle" => Self::Cycle,
             _ => unreachable!("the prelude names no other"),
         }
@@ -320,6 +324,8 @@ pub(crate) fn compute(
         (Builtin::Chain, [things]) => chain(things),
         (Builtin::Flatten, [things]) => flatten(things),
         (Builtin::Cycle, [collection, from, to]) => cycle(collection, from, to),
+        (Builtin::Whole, [value]) => whole(value).map(Value::Integer),
+        (Builtin::Take, [things, count]) => take(things, whole(count)?),
         (Builtin::Natural, [count]) => natural(count).map(|_| count.clone()),
         (Builtin::Slice, [things, from, to]) => {
             let to = if matches!(to, Value::False) { usize::MAX } else { natural(to)? };
@@ -456,8 +462,7 @@ fn reverse(collection: &Value) -> Result<Value, ErrorKind> {
 }
 
 fn positive(count: &Value) -> Result<usize, ErrorKind> {
-    let positive = integer(count).ok_or_else(|| ErrorKind::NotAnInteger(culprit(count)))?;
-    let positive = usize::try_from(positive).ok().filter(|&positive| positive > 0);
+    let positive = usize::try_from(whole(count)?).ok().filter(|&positive| positive > 0);
     positive.ok_or_else(|| ErrorKind::CountBelowOne(culprit(count)))
 }
 
@@ -466,7 +471,7 @@ fn times(options: &[Value], default: usize) -> Result<usize, ErrorKind> {
 }
 
 fn cycle(collection: &Value, from: &Value, to: &Value) -> Result<Value, ErrorKind> {
-    let position = |value| integer(value).map(i128::from).ok_or_else(|| ErrorKind::NotAnInteger(culprit(value)));
+    let position = |value| whole(value).map(i128::from);
     let from = position(from)?;
     let to = if matches!(to, Value::False) { None } else { Some(position(to)?) };
     match collection {
@@ -493,9 +498,12 @@ fn around(length: usize, from: i128, to: Option<i128>) -> impl DoubleEndedIterat
     (from..to).map(move |at| usize::try_from(at.rem_euclid(length)).expect("a position is within the collection"))
 }
 
+fn whole(value: &Value) -> Result<i64, ErrorKind> {
+    integer(value).ok_or_else(|| ErrorKind::NotAnInteger(culprit(value)))
+}
+
 fn natural(count: &Value) -> Result<usize, ErrorKind> {
-    let natural = integer(count).ok_or_else(|| ErrorKind::NotAnInteger(culprit(count)))?;
-    usize::try_from(natural).map_err(|_| ErrorKind::NegativeCount(culprit(count)))
+    usize::try_from(whole(count)?).map_err(|_| ErrorKind::NegativeCount(culprit(count)))
 }
 
 fn distinct(list: &Value) -> Result<Value, ErrorKind> {
