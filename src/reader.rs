@@ -170,6 +170,7 @@ impl<'a> Reader<'a> {
                 Some('"') => return Ok(Value::String(Rc::new(string))),
                 Some('\\') => match self.bump() {
                     Some(escaped @ ('"' | '\\')) => string.push(escaped),
+                    Some('n') => string.push('\n'),
                     Some(escaped) => return Err(ErrorKind::UnknownEscape(escaped).at(escape)),
                     None => break,
                 },

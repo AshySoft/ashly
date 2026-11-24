@@ -14,6 +14,11 @@ fn an_integral_float_prints_with_a_point() {
 }
 
 #[test]
+fn a_string_prints_its_newlines_as_themselves() {
+    assert_eq!(read(r#""a\nb" "\\n""#), "\"a\nb\" \"\\\\n\"");
+}
+
+#[test]
 fn a_string_prints_quoted_with_its_quotes_and_backslashes_escaped() {
     assert_eq!(read(r#""say \"hi\" \\ now""#), r#""say \"hi\" \\ now""#);
 }

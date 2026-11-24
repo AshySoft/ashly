@@ -141,6 +141,12 @@ fn a_dot_by_itself_is_refused() {
 }
 
 #[test]
+fn a_string_reads_a_newline_escaped_or_as_itself() {
+    assert_eq!(load(r#"(list (length "a\nb") (length "a\\nb") (equal "\n" (string "\n")))"#), "(3 4 true)");
+    assert_eq!(load("(list (equal \"a\nb\" \"a\\nb\") (length \"a\nb\"))"), "(true 3)");
+}
+
+#[test]
 fn a_string_reads_its_quote_and_backslash_escapes() {
     let forms = interpreter().read(r#""say \"hi\" \\ now""#).unwrap();
     assert!(matches!(forms.as_slice(), [Value::String(string)] if string.as_str() == r#"say "hi" \ now"#));
@@ -148,7 +154,7 @@ fn a_string_reads_its_quote_and_backslash_escapes() {
 
 #[test]
 fn a_backslash_before_any_other_character_is_refused() {
-    assert_eq!(read(r#""a\nb""#), r"1:3: unknown escape: \n");
+    assert_eq!(read(r#""a\tb""#), r"1:3: unknown escape: \t");
 }
 
 #[test]
