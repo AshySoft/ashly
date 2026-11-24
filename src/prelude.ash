@@ -107,6 +107,11 @@
     (if (call f thing) (return find thing) ()))
   false)
 
+(fn any? (f things)
+  (for (thing things)
+    (if (call f thing) (return any? true) ()))
+  false)
+
 (fn filter (f things)
   (let ((kept ()) (list ()))
     (for (thing things)

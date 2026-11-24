@@ -428,12 +428,29 @@ fn finds_function_may_find_and_return_from_outside() {
 }
 
 #[test]
-fn an_error_in_find_stands_at_its_call_or_in_the_function() {
-    assert_eq!(load("(list\n  (find 'even? 'a))"), "2:3: not a list, a table or an integer: a");
-    assert_eq!(load("(find 'even? '(1 . 3))"), "1:1: not a list: 3");
-    assert_eq!(load("(find 'even? '(a))"), "1:1: not an integer: a");
-    assert_eq!(load("(find (fn (x)\n  (car x)) '(1))"), "2:3: not a list: 1");
-    assert_eq!(load("(find 5 '(1))"), "1:1: not a function: 5");
-    assert_eq!(load("(find (fn () 1) '(1))"), "1:1: wrong number of arguments: fn");
-    assert_eq!(load("(find 'even?)"), "1:1: wrong number of arguments: find");
+fn an_error_in_find_any_and_every_stands_at_their_call_or_in_the_function() {
+    for name in ["find", "any?"] {
+        let goes_on = if name == "every?" { "odd?" } else { "even?" };
+        assert_eq!(load(&format!("(list\n  ({name} 'even? 'a))")), "2:3: not a list, a table or an integer: a");
+        assert_eq!(load(&format!("({name} '{goes_on} '(1 . 3))")), "1:1: not a list: 3");
+        assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not an integer: a");
+        assert_eq!(load(&format!("({name} (fn (x)\n  (car x)) '(1))")), "2:3: not a list: 1");
+        assert_eq!(load(&format!("({name} 5 '(1))")), "1:1: not a function: 5");
+        assert_eq!(load(&format!("({name} (fn () 1) '(1))")), "1:1: wrong number of arguments: fn");
+        assert_eq!(load(&format!("({name} 'even?)")), format!("1:1: wrong number of arguments: {name}"));
+    }
+}
+
+#[test]
+fn any_tells_whether_its_function_accepts_something_and_stops_there() {
+    assert_eq!(load("(list (any? 'even? '(1 2 3)) (any? 'even? '(1 3)) (any? 'even? ()))"), "(true false false)");
+    assert_eq!(
+        load("(list (any? 'not '(1 false)) (any? 'not '(1 ())) (any? (fn (x) 'yes) '(1)))"),
+        "(true false true)"
+    );
+    assert_eq!(
+        load("(list (any? 'zero? 3) (any? 'zero? 0) (any? (fn (pair) (equal (car pair) 'b)) {a 1 b 2}))"),
+        "(true false true)"
+    );
+    assert_eq!(load("(let ((n 0)) (list (any? (fn (x) (set n (+ n 1)) (= x 3)) 1000) n))"), "(true 4)");
 }
