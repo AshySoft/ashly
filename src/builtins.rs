@@ -265,7 +265,7 @@ pub(crate) fn compute(
         (Builtin::Identity, [value]) => Ok(value.clone()),
         (Builtin::Zip, [_, ..]) => zip(arguments),
         (Builtin::Table, parts) => table(parts),
-        (Builtin::With, [first, others @ ..]) => with(first, others),
+        (Builtin::With, [_, ..]) => with(arguments),
         (Builtin::Without, [table, keys @ ..]) => without(table, keys),
         (Builtin::Get, [mapping, key]) => lookup(mapping, key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key))),
         (Builtin::HasKey, [mapping, key]) => Ok(truth(lookup(mapping, key)?.is_some())),

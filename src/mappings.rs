@@ -99,12 +99,44 @@ pub(crate) fn table(parts: &[Value]) -> Result<Value, ErrorKind> {
     }
 }
 
-pub(crate) fn with(first: &Value, others: &[Value]) -> Result<Value, ErrorKind> {
-    let mut table = Table::clone(of(first)?);
-    for other in others {
-        table.take(of(other)?);
+pub(crate) fn with(mappings: &[Value]) -> Result<Value, ErrorKind> {
+    match &mappings[0] {
+        Value::Table(first) => {
+            let mut table = Table::clone(first);
+            for other in &mappings[1..] {
+                table.take(of(other)?);
+            }
+            Ok(made(table))
+        }
+        Value::Cons(_) | Value::Empty => merge(mappings),
+        other => Err(ErrorKind::HoldsNothing(culprit(other))),
     }
-    Ok(made(table))
+}
+
+fn merge(lists: &[Value]) -> Result<Value, ErrorKind> {
+    if let Some(other) = lists.iter().find(|list| !list.is_list()) {
+        return Err(ErrorKind::NotAList(culprit(other)));
+    }
+    let paired = lists.iter().find(|list| !matches!(list, Value::Empty)).is_some_and(paired);
+    let (mut merged, mut turns): (Vec<Association>, Vec<usize>) = (Vec::new(), Vec::new());
+    let mut index = Index::default();
+    for (turn, list) in lists.iter().enumerate() {
+        for association in associations(list, paired) {
+            let (key, value) = association?;
+            match index.add(key, merged.len(), |at| merged[at].0) {
+                None => {
+                    merged.push((key, value));
+                    turns.push(turn);
+                }
+                Some(at) if turns[at] < turn => {
+                    merged[at].1 = value;
+                    turns[at] = turn;
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    Ok(list(&merged, paired))
 }
 
 pub(crate) fn without(mapping: &Value, keys: &[Value]) -> Result<Value, ErrorKind> {

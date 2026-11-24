@@ -165,3 +165,60 @@ fn without_reads_the_whole_list() {
     assert_eq!(load("(without 5 'a)"), "1:1: not a list or a table: 5");
     assert_eq!(load("(without)"), "1:1: wrong number of arguments: without");
 }
+
+#[test]
+fn with_merges_lists_of_one_shape() {
+    each(&[
+        ("(with '(a 1 b 2) '(b 3 c 4))", "(a 1 b 3 c 4)"),
+        ("(with '((a 1) (b 2)) '((b 3) (c 4)))", "((a 1) (b 3) (c 4))"),
+        ("(with '(((0 1) wall)) '(((1 1) floor)) '(((0 1) door)))", "(((0 1) door) ((1 1) floor))"),
+        ("(list (with '(a 1)) (with '((a 1))) (with ()))", "((a 1) ((a 1)) ())"),
+        (
+            "(let ((key 'b)) (list (with '(a 1) (list key 2)) (with '((a 1)) (list (list key 2)))))",
+            "((a 1 b 2) ((a 1) (b 2)))",
+        ),
+        ("(let ((lists '((a 1) (b 2) (a 3)))) (with () lists...))", "(a 3 b 2)"),
+        ("(let ((l '(a 1))) (list (with l '(a 2)) l))", "((a 2) (a 1))"),
+    ]);
+}
+
+#[test]
+fn the_first_list_with_anything_in_it_decides_the_shape() {
+    each(&[
+        ("(list (with () '(a 1)) (with () '((a 1))) (with () ()))", "((a 1) ((a 1)) ())"),
+        ("(list (with '(a 1) ()) (with '((a 1)) () '((b 2))))", "((a 1) ((a 1) (b 2)))"),
+        ("(with () (list '(x 1) '(y 2)))", "((x 1) (y 2))"),
+        ("(with () () '(a 1) '((b 2)))", "1:1: not a key: (b 2)"),
+    ]);
+}
+
+#[test]
+fn with_gives_each_key_of_a_list_once() {
+    each(&[
+        ("(list (with '(a 1 a 2)) (with '(a 1 a 2) '(b 3)))", "((a 1) (a 1 b 3))"),
+        ("(list (with '(a 1) '(a 2 a 3)) (with '((b 0)) '((a 1) (a 2))))", "((a 2) ((b 0) (a 1)))"),
+        ("(fn f (:a 0 :b 0) (list a b)) (f (with '(:a 1 :a 2) '(:b 3))...)", "(1 3)"),
+    ]);
+}
+
+#[test]
+fn a_mapping_of_another_shape_is_an_error() {
+    for (call, error) in [
+        ("(with '(a 1) '((b 2)))", "not a key: (b 2)"),
+        ("(with '((a 1)) '(b 2))", "not a pair: b"),
+        ("(with '(a 1) {b 2})", "not a list: {b 2}"),
+        ("(with () {b 2})", "not a list: {b 2}"),
+        ("(with '(a 1) 5)", "not a list: 5"),
+        ("(with '(a 1 b) '(c 3))", "no value for key: b"),
+        ("(with 5 '(a 1))", "not a list or a table: 5"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
+    }
+}
+
+#[test]
+fn long_lists_merge_and_lose_keys() {
+    let numbers = format!("(zip (range 1 {LONG}) (range 1 {LONG}))");
+    assert_eq!(load(&format!("(length (with {numbers} {numbers}))")), LONG.to_string());
+    assert_eq!(load(&format!("(without {numbers} (range 2 {LONG})...)")), "((1 1))");
+}
