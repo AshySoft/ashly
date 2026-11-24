@@ -1,10 +1,13 @@
 use std::fmt::Write;
+use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 use crate::error::ErrorKind;
 use crate::printer::culprit;
 use crate::value::Value;
 use crate::walk::{advance, start};
+
+const COMBINED_ACCENTS: RangeInclusive<char> = '\u{300}'..='\u{36f}';
 
 pub(crate) fn string(value: &Value) -> Value {
     if let Value::String(_) = value {
@@ -28,6 +31,28 @@ pub(crate) fn join(things: &Value, separator: &Value) -> Result<Value, ErrorKind
         first = false;
     }
     Ok(Value::String(Rc::new(joined)))
+}
+
+pub(crate) fn recase(text: &Value, case: fn(&str) -> String) -> Result<Value, ErrorKind> {
+    let Value::String(text) = text else { return Err(ErrorKind::NotAString(culprit(text))) };
+    Ok(Value::String(Rc::new(case(text))))
+}
+
+pub(crate) fn titlecase(text: &str) -> String {
+    let mut titled = String::with_capacity(text.len());
+    let mut inside = false;
+    for character in text.chars() {
+        let word = character.is_alphanumeric() || COMBINED_ACCENTS.contains(&character);
+        if word && !inside {
+            let mut first = character.to_uppercase();
+            titled.extend(first.next());
+            titled.extend(first.flat_map(char::to_lowercase));
+        } else {
+            titled.push(character);
+        }
+        inside = word || (inside && matches!(character, '\'' | '’'));
+    }
+    titled
 }
 
 pub(crate) fn write_text(text: &mut String, value: &Value) {

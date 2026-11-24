@@ -77,3 +77,40 @@ fn join_takes_things_and_a_separator() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
     }
 }
+
+#[test]
+fn upcase_and_downcase_change_every_letter() {
+    assert_eq!(
+        load("(map 'upcase '(\"Élan vital 3\" \"straße\" \"\" \"ÿ\"))"),
+        "(\"ÉLAN VITAL 3\" \"STRASSE\" \"\" \"Ÿ\")"
+    );
+    assert_eq!(load("(map 'downcase '(\"ÉLAN Vital 3\" \"ΟΔΟΣ\" \"\"))"), "(\"élan vital 3\" \"οδο\u{3c2}\" \"\")");
+}
+
+#[test]
+fn titlecase_capitalizes_each_word() {
+    for (text, titled) in [
+        ("the elf-king's hall", "The Elf-King's Hall"),
+        ("the elf’s  hall", "The Elf’s  Hall"),
+        ("'tis \u{201c}said\u{201d} (so)", "'Tis \u{201c}Said\u{201d} (So)"),
+        ("elves' own 'hall' o'brien", "Elves' Own 'Hall' O'brien"),
+        ("3rd report of McCoy at NASA", "3rd Report Of McCoy At NASA"),
+        ("élan e\u{301}lan \u{fb01}re ßa", "Élan E\u{301}lan Fire Ssa"),
+        ("x_y a.b\tc—d…e", "X_Y A.B\tC—D…E"),
+        ("", ""),
+        ("--", "--"),
+    ] {
+        assert_eq!(load(&format!("(titlecase \"{text}\")")), format!("\"{titled}\""));
+    }
+    assert_eq!(load("(titlecase (downcase \"ELF KING\"))"), "\"Elf King\"");
+}
+
+#[test]
+fn what_changes_case_takes_one_string() {
+    for name in ["upcase", "downcase", "titlecase"] {
+        assert_eq!(load(&format!("(list\n  ({name} 'elf))")), "2:3: not a string: elf");
+        assert_eq!(load(&format!("({name} '(\"a\"))")), "1:1: not a string: (\"a\")");
+        assert_eq!(load(&format!("({name})")), format!("1:1: wrong number of arguments: {name}"));
+        assert_eq!(load(&format!("({name} \"a\" \"b\")")), format!("1:1: wrong number of arguments: {name}"));
+    }
+}

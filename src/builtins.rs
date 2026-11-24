@@ -8,7 +8,7 @@ use crate::mappings::{Index, each, gather, get, get_each, lookup, only, pairs, t
 use crate::printer::{Culprit, culprit};
 use crate::reader::{is_keyword, is_symbol};
 use crate::sort::sort;
-use crate::strings::{join, string};
+use crate::strings::{join, recase, string, titlecase};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::{chain, drop, flatten, half, mismatch, partition, sequence, slice, take, zip};
 
@@ -83,6 +83,7 @@ pub(crate) enum Builtin {
     Sign(Comparison),
     Empty,
     Is(fn(&Value) -> bool),
+    Recase(fn(&str) -> String),
 }
 
 #[derive(Clone, Copy)]
@@ -167,6 +168,9 @@ impl Builtin {
             "keyword" => Self::Keyword,
             "symbol" => Self::Symbol,
             "string" => Self::String,
+            "upcase" => Self::Recase(str::to_uppercase),
+            "downcase" => Self::Recase(str::to_lowercase),
+            "titlecase" => Self::Recase(titlecase),
             "abs" => Self::Abs,
             "ceiling" => Self::Ceiling,
             "floor" => Self::Floor,
@@ -338,6 +342,7 @@ pub(crate) fn compute(
         (Builtin::Take, [things, count]) => take(things, whole(count)?),
         (Builtin::Drop, [things, count]) => drop(things, whole(count)?),
         (Builtin::Sort, [things, keys, reverse]) => sort(things, keys, !matches!(reverse, Value::False)),
+        (Builtin::Recase(case), [text]) => recase(text, case),
         (Builtin::Half, [things]) => half(things),
         (Builtin::Mismatch, [left, right]) => mismatch(left, right),
         (Builtin::Sequence, [things]) => sequence(things),
