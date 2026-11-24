@@ -104,3 +104,56 @@ fn many_things_of_mixed_kinds_are_refused_and_never_a_crash() {
         (&format!("(length (sort (map (fn (n) (mod (* n 7919) 1009)) {LONG})))"), &LONG.to_string()),
     ]);
 }
+
+#[test]
+fn comparisons_go_by_the_order_of_sort() {
+    each(&[
+        (
+            "(list (< \"ant\" \"elf\") (< \"elf\" \"ant\") (< \"elf\" \"elf\") (< \"Orc\" \"ant\"))",
+            "(true false false true)",
+        ),
+        (
+            "(list (<= \"a\" \"e\" \"z\") (<= \"a\" \"E\" \"z\") (>= \"b\" \"b\" \"a\") (> \"b\" \"b\"))",
+            "(true false true false)",
+        ),
+        ("(filter (fn (c) (<= \"a\" c \"z\")) \"Elf-King\")", "\"lfing\""),
+        ("(list (> 'orc 'elf) (< :a :b) (< false true) (>= true false))", "(true true true true)"),
+        (
+            "(list (< '(1 2) '(1 3)) (< '(1) '(1 0)) (< () '(1)) (<= '(1) '(1.0)) (< '(1) '(1.0)))",
+            "(true true true true false)",
+        ),
+        (
+            "(list (< 1 1.5 2) (<= 9007199254740992.0 9007199254740993) (< \"a\") (< 'a) (< '(a)))",
+            "(true true true true true)",
+        ),
+    ]);
+}
+
+#[test]
+fn min_and_max_go_by_the_order_of_sort() {
+    each(&[
+        ("(list (min \"elf\" \"ant\" \"orc\") (max \"elf\" \"ant\" \"orc\") (min \"a\"))", "(\"ant\" \"orc\" \"a\")"),
+        ("(list (max 'elf 'orc) (min :b :a) (max false true) (min '(2) '(1 5) '(1)))", "(orc :a true (1))"),
+        ("(list (max '(1) '(1.0)) (min '(1.0) '(1)))", "((1) (1.0))"),
+    ]);
+}
+
+#[test]
+fn comparisons_of_what_has_no_order_are_errors() {
+    for (call, error) in [
+        ("(< 1 \"a\")", "can't be ordered: \"a\""),
+        ("(> 'a 1)", "can't be ordered: 1"),
+        ("(<= \"b\" \"a\" 'c)", "can't be ordered: c"),
+        ("(>= 1 0 ())", "can't be ordered: ()"),
+        ("(< {a 1} {a 2})", "can't be ordered: {a 1}"),
+        ("(< {a 1})", "can't be ordered: {a 1}"),
+        ("(< '(1 a) '(1 2))", "can't be ordered: a"),
+        ("(< '(2) '(1) '(a))", "can't be ordered: a"),
+        ("(max '(1) '(a))", "can't be ordered: a"),
+        ("(min 1 \"a\")", "can't be ordered: \"a\""),
+        ("(= \"a\" \"a\")", "not a number: \"a\""),
+        ("(<)", "wrong number of arguments: <"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
+    }
+}

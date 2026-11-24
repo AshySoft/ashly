@@ -3,7 +3,7 @@ use std::cmp::Ordering;
 use std::iter;
 
 use crate::analyzer::items;
-use crate::builtins::{number, order};
+use crate::builtins::{Comparison, number, order};
 use crate::error::ErrorKind;
 use crate::mappings::gather;
 use crate::printer::{Culprit, culprit};
@@ -26,11 +26,7 @@ pub(crate) fn sort(things: &Value, keys: &Value, reverse: bool) -> Result<Value,
     let unsorted: Vec<Value> = iter::from_fn(|| advance(&mut place)).collect();
     let keys: Vec<&Value> =
         if matches!(keys, Value::False) { unsorted.iter().collect() } else { items(keys).collect() };
-    let same = keys.first().map(|key| kind(key));
-    let odd = |key: &&&Value| kind(key) == Kind::Unordered || Some(kind(key)) != same;
-    if let Some(odd) = keys.iter().find(odd) {
-        return Err(ErrorKind::Unordered(culprit(*odd)));
-    }
+    check(keys.iter().copied())?;
     let mut order: Vec<usize> = (0..keys.len()).collect();
     let odd = RefCell::new(None);
     order.sort_by(|&left, &right| {
@@ -41,6 +37,48 @@ pub(crate) fn sort(things: &Value, keys: &Value, reverse: bool) -> Result<Value,
         Some(odd) => Err(ErrorKind::Unordered(odd)),
         None => gather(things, &order.into_iter().map(|at| unsorted[at].clone()).collect::<Vec<_>>()),
     }
+}
+
+pub(crate) fn ordered(comparison: Comparison, values: &[Value]) -> Result<bool, ErrorKind> {
+    if let [left, right] = values
+        && let (Some(left), Some(right)) = (number(left), number(right))
+    {
+        return Ok(comparison.holds(order(left, right)));
+    }
+    check(values)?;
+    let mut ordered = true;
+    for [left, right] in values.array_windows() {
+        ordered &= comparison.holds(compared(left, right)?);
+    }
+    Ok(ordered)
+}
+
+pub(crate) fn extreme(comparison: Comparison, values: &[Value]) -> Result<Value, ErrorKind> {
+    check(values)?;
+    let mut extreme = &values[0];
+    for value in &values[1..] {
+        if comparison.holds(compared(value, extreme)?) {
+            extreme = value;
+        }
+    }
+    Ok(extreme.clone())
+}
+
+fn check<'a>(values: impl IntoIterator<Item = &'a Value>) -> Result<(), ErrorKind> {
+    let mut same = None;
+    for value in values {
+        let kind = kind(value);
+        if kind == Kind::Unordered || *same.get_or_insert(kind) != kind {
+            return Err(ErrorKind::Unordered(culprit(value)));
+        }
+    }
+    Ok(())
+}
+
+fn compared(left: &Value, right: &Value) -> Result<Ordering, ErrorKind> {
+    let odd = Odd::default();
+    let order = compare(left, right, &odd);
+    odd.into_inner().map_or(Ok(order), |odd| Err(ErrorKind::Unordered(odd)))
 }
 
 fn kind(value: &Value) -> Kind {

@@ -9,7 +9,7 @@ use crate::mappings::{Index, each, gather, get, get_each, lookup, only, pairs, t
 use crate::printer::{Culprit, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, real};
-use crate::sort::sort;
+use crate::sort::{extreme, ordered, sort};
 use crate::strings::{join, recase, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::{chain, drop, flatten, half, mismatch, partition, search, sequence, slice, take, zip};
@@ -350,7 +350,7 @@ impl Comparison {
         }
     }
 
-    fn holds(self, order: Ordering) -> bool {
+    pub(crate) fn holds(self, order: Ordering) -> bool {
         match self {
             Self::Equal => order.is_eq(),
             Self::Less => order.is_lt(),
@@ -448,7 +448,7 @@ pub(crate) fn compute(
         (Builtin::Int, [value]) => int(value, name),
         (Builtin::Float, [value]) => float(value),
         (Builtin::Power, [base, exponent]) => power(base, exponent, name),
-        (Builtin::Extreme(comparison), [first, others @ ..]) => extreme(comparison, first, others),
+        (Builtin::Extreme(comparison), [_, ..]) => extreme(comparison, arguments),
         (Builtin::Log, [value, options @ ..]) => log(value, options),
         (Builtin::Real(of, domain), [value]) => real(value, name, of, domain),
         (Builtin::Arctangent, [y, options @ ..]) => arctangent(y, options),
@@ -462,7 +462,8 @@ pub(crate) fn compute(
         (Builtin::Arithmetic(operator @ (Operator::Add | Operator::Multiply)), _)
         | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments),
         (Builtin::Sign(comparison), [value]) => compare(comparison, &[value.clone(), Value::Integer(0)]),
-        (Builtin::Compare(comparison), [_, ..]) => compare(comparison, arguments),
+        (Builtin::Compare(Comparison::Equal), [_, ..]) => compare(Comparison::Equal, arguments),
+        (Builtin::Compare(comparison), [_, ..]) => ordered(comparison, arguments).map(truth),
         (Builtin::Empty, [collection]) => is_empty(collection).map(truth),
         (Builtin::Is(test), [value]) => Ok(truth(test(value))),
         _ => Err(ErrorKind::ArgumentCount(culprit(name.name()))),
@@ -661,18 +662,6 @@ fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String, ErrorKind
 
 pub(crate) fn constant(name: &str) -> Option<Value> {
     (name == "pi").then(|| Value::Float(Float::new(PI)))
-}
-
-fn extreme(comparison: Comparison, first: &Value, others: &[Value]) -> Result<Value, ErrorKind> {
-    let operand = |value| number(value).ok_or_else(|| ErrorKind::NotANumber(culprit(value)));
-    let mut extreme = (first, operand(first)?);
-    for other in others {
-        let number = operand(other)?;
-        if comparison.holds(order(number, extreme.1)) {
-            extreme = (other, number);
-        }
-    }
-    Ok(extreme.0.clone())
 }
 
 fn log(value: &Value, options: &[Value]) -> Result<Value, ErrorKind> {

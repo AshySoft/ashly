@@ -81,7 +81,7 @@ fn a_negative_zero_result_becomes_zero() {
 
 #[test]
 fn arithmetic_and_comparisons_take_only_numbers() {
-    each(&[("(+ 1 'a)", "1:1: not a number: a"), ("(< 2 1 \"3\")", "1:1: not a number: \"3\"")]);
+    each(&[("(+ 1 'a)", "1:1: not a number: a"), ("(= 2 1 \"3\")", "1:1: not a number: \"3\"")]);
 }
 
 #[test]
@@ -436,11 +436,11 @@ fn min_and_max_give_the_least_and_the_greatest() {
 }
 
 #[test]
-fn min_and_max_take_numbers() {
+fn min_and_max_take_values_of_one_kind() {
     for name in ["min", "max"] {
         each(&[
-            (&format!("({name} 1 'a)"), "1:1: not a number: a"),
-            (&format!("({name} \"a\")"), "1:1: not a number: \"a\""),
+            (&format!("({name} 1 'a)"), "1:1: can't be ordered: a"),
+            (&format!("({name} {{a 1}})"), "1:1: can't be ordered: {a 1}"),
             (&format!("({name})"), &format!("1:1: wrong number of arguments: {name}")),
         ]);
     }
