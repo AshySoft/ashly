@@ -89,7 +89,7 @@ fn each_builtin_function_refuses_a_wrong_number_of_arguments() {
         "(cons 1)",
         "(first)",
         "(rest 1 2)",
-        "(equal 1)",
+        "(=)",
         "(not)",
         "(gensym 1)",
         "(-)",
@@ -199,39 +199,50 @@ fn gensym_gives_fresh_symbols_counted_per_interpreter() {
 
 #[test]
 fn a_gensym_is_equal_only_to_itself() {
-    assert_eq!(load("(let ((g (gensym))) (list (equal g g) (equal g 'g1) (equal g (gensym))))"), "(true false false)");
+    assert_eq!(load("(let ((g (gensym))) (list (= g g) (= g 'g1) (= g (gensym))))"), "(true false false)");
 }
 
 #[test]
-fn equal_numbers_are_the_same_kind_with_the_same_value() {
-    assert_eq!(load("(list (equal 1 1) (equal 1 1.0) (equal 1.5 1.5) (equal 1 2))"), "(true false true false)");
+fn numbers_are_equal_by_their_exact_value() {
+    assert_eq!(load("(list (= 1 1) (= 1 1.0) (= 1.5 1.5) (= 1 2) (= 1 1.5))"), "(true true true false false)");
+    let big = "(list (= 9007199254740992 9007199254740992.0) (= 9007199254740993 9007199254740992.0) (= 1.0 1 1 1.0))";
+    assert_eq!(load(big), "(true false true)");
 }
 
 #[test]
-fn equal_symbols_keywords_and_constants_are_equal_only_to_themselves() {
-    let text = "(list (equal 'a 'a) (equal 'a :a) (equal :a :a) (equal () false) (equal true true) (equal () ()))";
+fn symbols_keywords_and_constants_are_equal_only_to_themselves() {
+    let text = "(list (= 'a 'a) (= 'a :a) (= :a :a) (= () false) (= true true) (= () ()))";
     assert_eq!(load(text), "(true false true false true true)");
 }
 
 #[test]
-fn equal_compares_lists_element_by_element_through_equal() {
-    assert_eq!(load("(equal '(1 (a \"b\") c) (cons 1 (cons (list 'a \"b\") '(c))))"), "true");
-    assert_eq!(load("(list (equal '(1) '(1.0)) (equal '(1 2) '(1 (2))) (equal '(1) '(1 2)))"), "(false false false)");
+fn lists_are_equal_element_by_element() {
+    assert_eq!(load("(= '(1 (a \"b\") c) (cons 1 (cons (list 'a \"b\") '(c))))"), "true");
+    assert_eq!(load("(list (= '(1) '(1.0)) (= '(1 2) '(1 (2))) (= '(1) '(1 2)))"), "(true false false)");
 }
 
 #[test]
-fn equal_compares_strings_character_by_character_with_case() {
-    assert_eq!(load("(list (equal \"elf\" \"elf\") (equal \"Elf\" \"elf\"))"), "(true false)");
+fn values_of_different_kinds_are_never_equal() {
+    assert_eq!(
+        load("(list (= 1 \"1\") (= 'a \"a\") (= 'a 1) (= {a 1} '(a 1)) (= 'a 'a 'b))"),
+        "(false false false false false)"
+    );
+    assert_eq!(load("(list (= 'a) (= {a 1}) (= 'a 'a 'a) (= \"x\" \"x\" \"x\"))"), "(true true true true)");
 }
 
 #[test]
-fn equal_functions_are_equal_only_to_themselves() {
-    assert_eq!(load("(let ((f (fn () 1))) (list (equal f f) (equal f (fn () 1))))"), "(true false)");
+fn strings_are_equal_character_by_character_with_case() {
+    assert_eq!(load("(list (= \"elf\" \"elf\") (= \"Elf\" \"elf\"))"), "(true false)");
 }
 
 #[test]
-fn equal_compares_backquote_forms_by_their_contents() {
-    assert_eq!(load("(list (equal '`(a ,b ,@c) '`(a ,b ,@c)) (equal '`,a '`,@a))"), "(true false)");
+fn functions_are_equal_only_to_themselves() {
+    assert_eq!(load("(let ((f (fn () 1))) (list (= f f) (= f (fn () 1))))"), "(true false)");
+}
+
+#[test]
+fn backquote_forms_are_equal_by_their_contents() {
+    assert_eq!(load("(list (= '`(a ,b ,@c) '`(a ,b ,@c)) (= '`,a '`,@a))"), "(true false)");
 }
 
 #[test]
@@ -257,10 +268,10 @@ fn append_takes_only_proper_lists() {
 }
 
 #[test]
-fn equal_compares_lists_nested_past_the_stacks_reach() {
+fn lists_nested_past_the_stacks_reach_are_compared() {
     let wrap = |name| format!("{}{name}{}", "(list ".repeat(50), ")".repeat(50));
     let steps = format!("(set a {} b {}) ", wrap("a"), wrap("b")).repeat(LONG / 50);
-    assert_eq!(load(&format!("(var a 1) (var b 1) {steps}(equal a b)")), "true");
+    assert_eq!(load(&format!("(var a 1) (var b 1) {steps}(= a b)")), "true");
 }
 
 #[test]
@@ -277,7 +288,7 @@ fn is_gives_a_test_for_an_equal_value() {
         load("(list (call (is 'a) 'a) (call (is 'a) 'b) (call (is '(1 {a 2})) '(1 {a 2})))"),
         "(true false true)"
     );
-    assert_eq!(load("(list (call (is 1) 1.0) (call (is false) false) (call (is ()) false))"), "(false true false)");
+    assert_eq!(load("(list (call (is 1) 1.5) (call (is false) false) (call (is ()) false))"), "(false true false)");
     assert_eq!(load("(list (remove (is 'b) '(a b c)) (count (is \"a\") \"banana\"))"), "((a c) 3)");
     assert_eq!(load("(list (drop-until (is \" \") \"elf king\") (find (is 4) '(1 4)))"), "(\"king\" 4)");
     assert_eq!(load("(list (fn? (is 1)) (any? (is 'z) '(a b)) (every? (is 1) '(1 1)))"), "(true false true)");

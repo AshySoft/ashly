@@ -13,7 +13,7 @@ fn sort_gives_things_in_order_as_their_kind() {
         ("(list (sort \"élan\") (sort \"\"))", "(\"alné\" \"\")"),
         ("(list (sort {b 2 a 3}) (sort {}) (sort {b 1 a '(x)}))", "({a 3 b 2} {} {a (x) b 1})"),
         ("(let ((l '(2 1))) (list (sort l) l))", "((1 2) (2 1))"),
-        (&format!("(equal (sort (reverse (range 1 {LONG}))) (range 1 {LONG}))"), "true"),
+        (&format!("(= (sort (reverse (range 1 {LONG}))) (range 1 {LONG}))"), "true"),
     ]);
 }
 
@@ -151,7 +151,6 @@ fn comparisons_of_what_has_no_order_are_errors() {
         ("(< '(2) '(1) '(a))", "can't be ordered: a"),
         ("(max '(1) '(a))", "can't be ordered: a"),
         ("(min 1 \"a\")", "can't be ordered: \"a\""),
-        ("(= \"a\" \"a\")", "not a number: \"a\""),
         ("(<)", "wrong number of arguments: <"),
     ] {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");

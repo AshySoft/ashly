@@ -11,7 +11,7 @@ fn get_finds_a_key_in_a_list_of_keys_and_values_in_turn() {
     each(&[
         ("(get '(:size 3 :color red) :color)", "red"),
         ("(get '(:a (1 2) :b {c 1}) :a)", "(1 2)"),
-        ("(list (get '(\"a\" 1) \"a\") (get '(1 2 1.0 3) 1.0) (get '(false 1) false) (get '(() 1) ()))", "(1 3 1 1)"),
+        ("(list (get '(\"a\" 1) \"a\") (get '(1 2 1.5 3) 1.5) (get '(false 1) false) (get '(() 1) ()))", "(1 3 1 1)"),
         ("(fn f (options...) (get options :size)) (f :color 'red :size 3)", "3"),
     ]);
 }
@@ -142,7 +142,7 @@ fn pairs_lists_those_of_a_list() {
     each(&[
         ("(list (pairs ()) (pairs '(a 1 b (2))) (pairs '((a 1) (b (2)))))", "(() ((a 1) (b (2))) ((a 1) (b (2))))"),
         ("(pairs '(a 1 a 2))", "((a 1) (a 2))"),
-        ("(let ((l '(a 1 b 2))) (equal (pairs l) (zip (keys l) (values l))))", "true"),
+        ("(let ((l '(a 1 b 2))) (= (pairs l) (zip (keys l) (values l))))", "true"),
     ]);
 }
 
@@ -173,7 +173,7 @@ fn without_gives_a_list_without_any_entry_of_its_keys() {
             "(list (without '(a 1 a 2) 'x) (without '((a 1) (a 2))) (without '(a 1) '(a)))",
             "((a 1 a 2) ((a 1) (a 2)) (a 1))",
         ),
-        ("(without '(1 a 1.0 b \"1\" c) 1 \"1\")", "(1.0 b)"),
+        ("(without '(1 a 1.5 b \"1\" c) 1.0 \"1\")", "(1.5 b)"),
         ("(let ((l '(a 1 b 2))) (list (without l 'a) l))", "((b 2) (a 1 b 2))"),
     ]);
 }
@@ -191,7 +191,7 @@ fn only_keeps_what_without_would_take_out() {
         ("(only {a 1} '(a))", "1:1: not a key: (a)"),
     ]);
     let split = "(fn joined (m keys...) (with (only m keys...) (without m keys...)))";
-    let joined = "(map (fn (m) (equal (joined m 'a 'c) m)) '({a 1 b 2 c 3} (a 1 c 3 b 2) ((a 1) (c 2) (b 3)) () {}))";
+    let joined = "(map (fn (m) (= (joined m 'a 'c) m)) '({a 1 b 2 c 3} (a 1 c 3 b 2) ((a 1) (c 2) (b 3)) () {}))";
     assert_eq!(load(&format!("{split} {joined}")), "(true true true true true)");
 }
 

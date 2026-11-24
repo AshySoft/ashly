@@ -97,10 +97,9 @@ fn a_hash_stands_for_the_files_own_module() {
 
 #[test]
 fn a_file_calls_its_own_operator_of_a_core_name_by_a_hash_and_others_by_a_short_name() {
-    let text = "(load /user1/equal :as own) (list (own/equal 3 3) (own/same 3 3) (equal 3 3) (own/both 3 3))";
-    assert_eq!(main(text), "(mine mine true (mine true))");
-    let text =
-        "(load /user1/equal :as own) (fn #/equal (x y) 'main) (list (#/equal 1 1) (own/equal 1 1) (own/same 1 1))";
+    let text = "(load /user1/max :as own) (list (own/max 3 3) (own/same 3 3) (max 3 3) (own/both 3 3))";
+    assert_eq!(main(text), "(mine mine 3 (mine 3))");
+    let text = "(load /user1/max :as own) (fn #/max (x y) 'main) (list (#/max 1 1) (own/max 1 1) (own/same 1 1))";
     assert_eq!(main(text), "(main mine mine)");
 }
 

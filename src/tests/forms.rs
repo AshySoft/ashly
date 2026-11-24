@@ -193,7 +193,7 @@ fn defining_one_name_twice_in_one_load_is_an_error() {
         ("(fn f () 1)\n(let ((a 1)) (fn f () a))", "2:14: defined twice: f"),
         ("(fn f () 1)\n(fn #/f () 2)", "2:1: defined twice: f"),
         ("(begin (var v 1) (var #/v 2))", "1:18: defined twice: v"),
-        ("(fn #/equal () 1)\n(fn #/equal () 2)", "2:1: defined twice: /user/equal"),
+        ("(fn #/max () 1)\n(fn #/max () 2)", "2:1: defined twice: /user/max"),
     ];
     for (text, error) in refused {
         assert_eq!(load(text), error);

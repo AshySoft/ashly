@@ -37,7 +37,7 @@ fn an_event_loop_is_an_endless_while_a_block_is_returned_from() {
             (block done
               (while true
                 (if (empty? events) (return done (list 'quiet handled))
-                    (equal (first events) 'quit) (return done (list 'quit handled))
+                    (= (first events) 'quit) (return done (list 'quit handled))
                     (set handled (cons (first events) handled)))
                 (set events (rest events))))))
         (list (run '(a b)) (run '(a quit b)) (run ()))";

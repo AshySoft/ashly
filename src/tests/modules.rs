@@ -17,9 +17,8 @@ fn a_file_defines_names_only_in_its_own_module() {
 
 #[test]
 fn a_file_defines_its_own_operator_of_a_core_name_by_its_full_name() {
-    let text =
-        "(fn /user/equal (x y) 'mine) (list (/user/equal 1 1) (equal 1 1) (call '/user/equal 1 1) (call 'equal 1 1))";
-    assert_eq!(load(text), "(mine true mine true)");
+    let text = "(fn /user/max (x y) 'mine) (list (/user/max 1 1) (max 1 1) (call '/user/max 1 1) (call 'max 1 1))";
+    assert_eq!(load(text), "(mine 1 mine 1)");
     assert_eq!(load("(fn /user/map (x) (list 'mine x)) (list (/user/map 1) (map 'list '(1)))"), "((mine 1) ((1)))");
     assert_eq!(
         load("(macro /user/and (a) `(list ,a)) (list (/user/and 1) (and 1 2) (expand '(/user/and 1)))"),
@@ -42,18 +41,17 @@ fn a_file_defines_its_own_operator_of_a_forms_name_by_its_full_name() {
 
 #[test]
 fn an_operator_of_a_core_name_leaves_the_plain_one_to_core() {
-    let text =
-        "(macro same? (a b) `(equal ,a ,b)) (fn /user/equal (x y) 'mine) (fn f () (equal 1 1)) (list (same? 1 1) (f))";
-    assert_eq!(load(text), "(true true)");
+    let text = "(macro same? (a b) `(max ,a ,b)) (fn /user/max (x y) 'mine) (fn f () (max 1 1)) (list (same? 1 1) (f))";
+    assert_eq!(load(text), "(1 1)");
 }
 
 #[test]
 fn an_error_names_a_files_own_operator_of_a_core_name_in_full() {
-    assert_eq!(load("(fn /user/equal (x) x) (/user/equal)"), "1:24: wrong number of arguments: /user/equal");
+    assert_eq!(load("(fn /user/max (x) x) (/user/max)"), "1:22: wrong number of arguments: /user/max");
     assert_eq!(load("(/user/map 1)"), "1:1: undefined function: /user/map");
     assert_eq!(load("(call '/user/if)"), "1:1: undefined function: /user/if");
     assert_eq!(load("(map 'not)"), "1:1: wrong number of arguments: map");
-    assert_eq!(load("/user/equal"), "1:1: undefined variable: equal");
+    assert_eq!(load("/user/max"), "1:1: undefined variable: max");
 }
 
 #[test]
@@ -106,7 +104,7 @@ fn nothing_local_hides_a_full_name() {
 fn a_functions_block_has_the_name_its_definition_is_written_with() {
     assert_eq!(load("(fn f () (return f 1) 2) (f)"), "1");
     assert_eq!(load("(fn #/f () (return #/f 1) 2) (f)"), "1");
-    assert_eq!(load("(fn #/equal (a) (return /user/equal a) 2) (#/equal 1)"), "1");
+    assert_eq!(load("(fn #/max (a) (return /user/max a) 2) (#/max 1)"), "1");
     assert_eq!(load("(macro #/m () (return #/m 1) 2) (m)"), "1");
     assert_eq!(load("(fn f () (return #/f 1) 2)"), "1:10: no enclosing block: /user/f");
     assert_eq!(load("(fn #/f () (return f 1) 2)"), "1:12: no enclosing block: f");
@@ -114,8 +112,8 @@ fn a_functions_block_has_the_name_its_definition_is_written_with() {
 
 #[test]
 fn a_macro_returns_from_the_function_it_defines_by_whichever_name_it_is_given() {
-    let text = "(macro early (name) `(fn ,name (x) (return ,name (list x)) 2)) (early f) (early #/g) (early #/equal)";
-    assert_eq!(load(&format!("{text} (list (f 1) (g 1) (#/equal 1))")), "((1) (1) (1))");
+    let text = "(macro early (name) `(fn ,name (x) (return ,name (list x)) 2)) (early f) (early #/g) (early #/max)";
+    assert_eq!(load(&format!("{text} (list (f 1) (g 1) (#/max 1))")), "((1) (1) (1))");
 }
 
 #[test]
@@ -138,7 +136,7 @@ fn a_function_is_called_before_it_is_defined_by_either_name() {
 #[test]
 fn symbols_as_data_belong_to_no_module() {
     assert_eq!(
-        load("(fn elf () 1) (list 'elf '/user/elf (equal 'elf '/user/elf) {elf 1} `(elf ,(elf)))"),
+        load("(fn elf () 1) (list 'elf '/user/elf (= 'elf '/user/elf) {elf 1} `(elf ,(elf)))"),
         "(elf /user/elf false {elf 1} (elf 1))"
     );
 }

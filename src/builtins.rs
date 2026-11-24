@@ -61,7 +61,6 @@ pub(crate) enum Builtin {
     Keys,
     Values,
     Length,
-    Equal,
     Not,
     Gensym,
     Keyword,
@@ -202,7 +201,6 @@ impl Builtin {
             "keys" => Self::Keys,
             "values" => Self::Values,
             "length" => Self::Length,
-            "equal" => Self::Equal,
             "not" => Self::Not,
             "gensym" => Self::Gensym,
             "keyword" => Self::Keyword,
@@ -432,7 +430,6 @@ pub(crate) fn compute(
         (Builtin::Keys, [mapping]) => each(mapping, |(key, _)| key.clone()),
         (Builtin::Values, [mapping]) => each(mapping, |(_, value)| value.clone()),
         (Builtin::Length, [collection]) => length(collection),
-        (Builtin::Equal, [left, right]) => Ok(truth(equal(left, right))),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
@@ -462,7 +459,9 @@ pub(crate) fn compute(
         (Builtin::Arithmetic(operator @ (Operator::Add | Operator::Multiply)), _)
         | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments),
         (Builtin::Sign(comparison), [value]) => compare(comparison, &[value.clone(), Value::Integer(0)]),
-        (Builtin::Compare(Comparison::Equal), [_, ..]) => compare(Comparison::Equal, arguments),
+        (Builtin::Compare(Comparison::Equal), [_, ..]) => {
+            Ok(truth(arguments.array_windows().all(|[left, right]| equal(left, right))))
+        }
         (Builtin::Compare(comparison), [_, ..]) => ordered(comparison, arguments).map(truth),
         (Builtin::Empty, [collection]) => is_empty(collection).map(truth),
         (Builtin::Is(test), [value]) => Ok(truth(test(value))),
@@ -774,7 +773,7 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
         (Value::Float(left), Value::Float(right)) => left.get() == right.get(),
         (Value::String(left), Value::String(right)) => left == right,
         (Value::Function(left), Value::Function(right)) => Rc::ptr_eq(left, right),
-        _ => false,
+        _ => number(left).zip(number(right)).is_some_and(|(left, right)| order(left, right).is_eq()),
     }
 }
 

@@ -10,9 +10,9 @@ fn table_holds_values_by_key_in_the_order_added() {
 }
 
 #[test]
-fn a_key_is_any_atom_matched_by_equal() {
-    let text = "(var t (table 'a 1 :a 2 \"a\" 3 1 4 1.0 5 true 6 false 7 () 8))
-        (list (get t 'a) (get t :a) (get t \"a\") (get t 1) (get t 1.0) (get t true) (get t false) (get t ()))";
+fn a_key_is_any_atom_matched_by_equality() {
+    let text = "(var t (table 'a 1 :a 2 \"a\" 3 1 4 1.5 5 true 6 false 7 () 8))
+        (list (get t 'a) (get t :a) (get t \"a\") (get t 1.0) (get t 1.5) (get t true) (get t false) (get t ()))";
     assert_eq!(load(text), "(1 2 3 4 5 6 7 8)");
     assert_eq!(
         load(
@@ -20,6 +20,22 @@ fn a_key_is_any_atom_matched_by_equal() {
         ),
         "(1 false false)"
     );
+}
+
+#[test]
+fn a_whole_float_is_the_key_its_integer_is() {
+    assert_eq!(
+        load("(list (get {1 'a} 1.0) (get {1.0 'a} 1) (has-key? {1 'a} 1.5) (without {1 'a 2 'b} 2.0))"),
+        "(a a false {1 a})"
+    );
+    assert_eq!(load("(list (with {1 'a} {1.0 'b}) (table 1.0 'a 1 'b) (= {1 2.0} {1.0 2}))"), "({1 b} {1.0 b} true)");
+    assert_eq!(load("'{1 a 1.0 b}"), "1:7: named twice: 1.0");
+    let far = "(let ((t (table 9007199254740992 'a 9223372036854775807 'b))) (list (get t 9007199254740992.0)";
+    assert_eq!(
+        load(&format!("{far} (has-key? t 9223372036854775808.0) (has-key? t 1{}.0)))", "0".repeat(60))),
+        "(a false false)"
+    );
+    assert_eq!(load("(list (get '((1 a)) 1.0) (get '(1.0 a) 1) (with '((1 a)) '((1.0 b))))"), "(a a ((1 b)))");
 }
 
 #[test]
@@ -47,7 +63,7 @@ fn with_merges_tables_from_left_to_right() {
         "({x {y 2}} {x 1} {x 1} {x {y 2}})"
     );
     let filled = "(fn fill (from to) (table (append (zip (range from to) (range from to))...)...))";
-    let merged = "(let ((t (with (fill 1 500) (fill 400 900)))) (list (length t) (get t 900) (equal t (fill 1 900))))";
+    let merged = "(let ((t (with (fill 1 500) (fill 400 900)))) (list (length t) (get t 900) (= t (fill 1 900))))";
     assert_eq!(load(&format!("{filled} {merged}")), "(900 900 true)");
 }
 
@@ -101,7 +117,7 @@ fn pairs_gives_a_list_of_the_keys_and_values_in_order() {
 
 #[test]
 fn the_lists_pairs_gives_make_the_table_again() {
-    assert_eq!(load("(let ((t {:a 1 :b '(2)})) (equal t (table (append (pairs t)...)...)))"), "true");
+    assert_eq!(load("(let ((t {:a 1 :b '(2)})) (= t (table (append (pairs t)...)...)))"), "true");
     assert_eq!(load("(let ((((k v) others...) (pairs {:a 1 :b 2}))) (list k v others))"), "(:a 1 ((:b 2)))");
 }
 
@@ -112,14 +128,14 @@ fn table_predicate_is_true_only_of_a_table() {
 
 #[test]
 fn tables_are_equal_with_the_same_keys_and_equal_values_in_any_order() {
-    assert_eq!(load("(equal (table :a 1 :b '(1 2)) (table :b '(1 2) :a 1))"), "true");
+    assert_eq!(load("(= (table :a 1 :b '(1 2)) (table :b '(1 2) :a 1))"), "true");
     assert_eq!(
         load(
-            "(list (equal (table :a 1) (table :a 1.0)) (equal (table :a 1) (table :b 1)) (equal (table) (table :a 1)) (equal (table) ()))"
+            "(list (= (table :a 1) (table :a 1.5)) (= (table :a 1) (table :b 1)) (= (table) (table :a 1)) (= (table) ()))"
         ),
         "(false false false false)"
     );
-    assert_eq!(load("(equal (table :a (table :b (list (table)))) (table :a (table :b (list (table)))))"), "true");
+    assert_eq!(load("(= (table :a (table :b (list (table)))) (table :a (table :b (list (table)))))"), "true");
 }
 
 #[test]
@@ -164,7 +180,7 @@ fn a_long_chain_of_tables_drops_prints_and_compares_without_exhausting_the_stack
     let build = format!("(fn build (n t) (if (= n 0) t (build (- n 1) (table :a (list t))))) (build {LONG} 1)");
     assert!(load(&build).starts_with("{:a ({:a ({:a "));
     let text = format!(
-        "(fn build (n t) (if (= n 0) t (build (- n 1) (table :a (list t))))) (equal (build {LONG} 1) (build {LONG} 1))"
+        "(fn build (n t) (if (= n 0) t (build (- n 1) (table :a (list t))))) (= (build {LONG} 1) (build {LONG} 1))"
     );
     assert_eq!(load(&text), "true");
 }

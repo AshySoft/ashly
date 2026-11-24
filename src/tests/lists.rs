@@ -14,14 +14,14 @@ fn count_calls_its_function_once_on_each_element_in_order() {
 
 #[test]
 fn count_takes_a_symbol_naming_a_global_or_built_in_function() {
-    assert_eq!(load("(fn elf? (x) (equal x 'elf)) (count '/user/elf? '(elf dwarf elf))"), "2");
+    assert_eq!(load("(fn elf? (x) (= x 'elf)) (count '/user/elf? '(elf dwarf elf))"), "2");
     assert_eq!(load("(count 'not '(false 1 false))"), "2");
 }
 
 #[test]
 fn a_symbol_names_no_local_function_of_the_caller() {
-    assert_eq!(load("(flet ((one? (x) (equal x 1))) (count 'one? '(1)))"), "1:32: undefined function: /core/one?");
-    assert_eq!(load("(flet ((one? (x) (equal x 1))) (count (fn (x) (one? x)) '(1 2 1)))"), "2");
+    assert_eq!(load("(flet ((one? (x) (= x 1))) (count 'one? '(1)))"), "1:28: undefined function: /core/one?");
+    assert_eq!(load("(flet ((one? (x) (= x 1))) (count (fn (x) (one? x)) '(1 2 1)))"), "2");
 }
 
 #[test]
@@ -166,13 +166,13 @@ fn distinct_gives_the_first_of_each_of_a_lists_elements_in_order() {
 }
 
 #[test]
-fn distinct_tells_elements_apart_by_equal() {
-    let text = "(distinct '(1 1.0 1 \"a\" \"A\" \"a\" a :a a () false () true 1.0))";
-    assert_eq!(load(text), "(1 1.0 \"a\" \"A\" a :a () false true)");
+fn distinct_tells_elements_apart_by_equality() {
+    let text = "(distinct '(1 1.0 1.5 1 \"a\" \"A\" \"a\" a :a a () false () true 1.0))";
+    assert_eq!(load(text), "(1 1.5 \"a\" \"A\" a :a () false true)");
     assert_eq!(load("(distinct '((1 2) (3) (1 2) (1 (2)) (1 (2))))"), "((1 2) (3) (1 (2)))");
     assert_eq!(
-        load("(distinct (list {:a 1 :b 2} {:b 2 :a 1} {:a 1} {:a 1.0} {:a '(1)} {:a '(2)} {:a '(1)}))"),
-        "({:a 1 :b 2} {:a 1} {:a 1.0} {:a (1)} {:a (2)})"
+        load("(distinct (list {:a 1 :b 2} {:b 2 :a 1} {:a 1} {:a 1.0} {:a '(1)} {:a '(2)} {:a '(1.0)}))"),
+        "({:a 1 :b 2} {:a 1} {:a (1)} {:a (2)})"
     );
     assert_eq!(load("(let ((f (fn () 1)) (g (gensym))) (length (distinct (list f f (fn () 1) g g (gensym)))))"), "4");
     assert_eq!(load("(distinct '(`(a ,b) `(a ,c) `(a ,b) `(a ,@b)))"), "(`(a ,b) `(a ,c) `(a ,@b))");
@@ -265,7 +265,7 @@ fn range_takes_two_integers_and_a_step() {
 fn for_over_a_range_goes_over_what_the_list_holds() {
     for range in ["(range 3 7)", "(range 3 8 :by 2)", "(range 7 3 :by -2)", "(range 7 3)", "(range -1 -1)"] {
         let text = format!(
-            "(fn over (list) (let ((seen ())) (for (x list) (set seen (cons x seen))) seen)) (let ((seen ())) (for (x {range}) (set seen (cons x seen))) (equal seen (over {range})))"
+            "(fn over (list) (let ((seen ())) (for (x list) (set seen (cons x seen))) seen)) (let ((seen ())) (for (x {range}) (set seen (cons x seen))) (= seen (over {range})))"
         );
         assert_eq!(load(&text), "true", "{range}");
     }
@@ -389,10 +389,7 @@ fn find_gives_the_first_thing_its_function_accepts_or_false() {
         load("(list (find 'empty? '((1) () (2))) (find 'zero? '(3 0 2)) (find 'not '(1 false)))"),
         "(() 0 false)"
     );
-    assert_eq!(
-        load("(fn big? (x) (> x 2)) (list (find '#/big? '(1 2 3 4)) (find (fn (x) (equal x 'b)) '(a b)))"),
-        "(3 b)"
-    );
+    assert_eq!(load("(fn big? (x) (> x 2)) (list (find '#/big? '(1 2 3 4)) (find (fn (x) (= x 'b)) '(a b)))"), "(3 b)");
     assert_eq!(load("(if (find 'even? '(1 3)) 'yes 'no)"), "no");
 }
 
@@ -400,7 +397,7 @@ fn find_gives_the_first_thing_its_function_accepts_or_false() {
 fn find_goes_over_what_for_does() {
     assert_eq!(load("(list (find (fn (x) (> x 2)) 9) (find (fn (x) (zero? (mod 1001 x))) (range 2 1001)))"), "(3 7)");
     assert_eq!(load("(find (fn (pair) (let (((_ v) pair)) (> v 100))) {elf 75 orc 600})"), "(orc 600)");
-    assert_eq!(load("(find (fn (row) (equal (first row) 'b)) (zip '(a b c) (range 0 2)))"), "(b 1)");
+    assert_eq!(load("(find (fn (row) (= (first row) 'b)) (zip '(a b c) (range 0 2)))"), "(b 1)");
 }
 
 #[test]
@@ -441,7 +438,7 @@ fn any_tells_whether_its_function_accepts_something_and_stops_there() {
         "(true false true)"
     );
     assert_eq!(
-        load("(list (any? 'zero? 3) (any? 'zero? 0) (any? (fn (pair) (equal (first pair) 'b)) {a 1 b 2}))"),
+        load("(list (any? 'zero? 3) (any? 'zero? 0) (any? (fn (pair) (= (first pair) 'b)) {a 1 b 2}))"),
         "(true false true)"
     );
     assert_eq!(load("(let ((n 0)) (list (any? (fn (x) (set n (+ n 1)) (= x 3)) 1000) n))"), "(true 4)");
@@ -455,7 +452,7 @@ fn every_tells_whether_its_function_accepts_everything_and_stops_at_one_it_does_
         "(true true false)"
     );
     assert_eq!(
-        load("(list (every? 'zero? 1) (every? 'zero? 2) (every? (fn (pair) (equal (first pair) 'b)) {b 2}))"),
+        load("(list (every? 'zero? 1) (every? 'zero? 2) (every? (fn (pair) (= (first pair) 'b)) {b 2}))"),
         "(true false true)"
     );
     assert_eq!(load("(let ((n 0)) (list (every? (fn (x) (set n (+ n 1)) (< x 3)) 1000) n))"), "(false 4)");
@@ -466,8 +463,10 @@ fn has_tells_whether_a_list_holds_a_value() {
     assert_eq!(load("(list (has? '(1 2 3) 2) (has? '(1 2 3) 4) (has? () 1))"), "(true false false)");
     assert_eq!(load("(list (has? '(true false) false) (has? '(a () b) ()) (has? '(a b) ()))"), "(true true false)");
     assert_eq!(
-        load("(list (has? '(1) 1.0) (has? '(\"a\") \"a\") (has? '((1 2) {a 1}) '(1 2)) (has? '((1 2) {a 1}) {a 1}))"),
-        "(false true true true)"
+        load(
+            "(list (has? '(1) 1.5) (has? '(1) 1.0) (has? '(\"a\") \"a\") (has? '((1 2) {a 1}) '(1 2)) (has? '((1 2) {a 1}) {a 1}))"
+        ),
+        "(false true true true true)"
     );
     assert_eq!(load("(let ((f (fn () 1))) (list (has? (list f) f) (has? (list f) (fn () 1))))"), "(true false)");
     assert_eq!(load(&format!("(has? (range 1 {LONG}) {LONG})")), "true");
@@ -554,7 +553,7 @@ fn filter_and_remove_give_the_kind_they_were_given() {
         "((2) (0 2 4) (1 3) ())"
     );
     assert_eq!(
-        load("(let ((t {a 1 b 2})) (list (equal t (filter 'list? t)) (with (filter 'list? t) {c 3}) t))"),
+        load("(let ((t {a 1 b 2})) (list (= t (filter 'list? t)) (with (filter 'list? t) {c 3}) t))"),
         "(true {a 1 b 2 c 3} {a 1 b 2})"
     );
 }
@@ -563,7 +562,7 @@ fn filter_and_remove_give_the_kind_they_were_given() {
 fn separate_gives_what_filter_and_remove_would() {
     for things in ["'(1 2 3 4)", "'()", "5", "{a 1 b 2}", "{}", "\"abc\"", "\"\""] {
         for f in ["(fn (x) (has? '(2 4 (b 2) \"a\" \"c\") x))", "(fn (x) true)", "(fn (x) false)"] {
-            let text = format!("(equal (separate {f} {things}) (list (filter {f} {things}) (remove {f} {things})))");
+            let text = format!("(= (separate {f} {things}) (list (filter {f} {things}) (remove {f} {things})))");
             assert_eq!(load(&text), "true", "{text}");
         }
     }

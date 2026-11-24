@@ -141,7 +141,7 @@ fn what_goes_over_things_goes_over_a_string() {
     );
     assert_eq!(
         load(
-            "(let ((b? (fn (c) (equal c \"b\")))) (list (find b? \"abc\") (any? b? \"ac\") (every? b? \"bb\") (count b? \"abb\")))"
+            "(let ((b? (fn (c) (= c \"b\")))) (list (find b? \"abc\") (any? b? \"ac\") (every? b? \"bb\") (count b? \"abb\")))"
         ),
         "(\"b\" false true 2)"
     );

@@ -61,12 +61,13 @@ impl Table {
     }
 
     fn put(&mut self, key: &Value, value: &Value, hash: u64) {
-        let order = self.entry(key, hash).map_or(self.added, |entry| entry.order);
+        let (key, order) = self.entry(key, hash).map_or((key, self.added), |entry| (&entry.key, entry.order));
+        let key = key.clone();
         if order == self.added {
             self.added += 1;
             self.length += 1;
         }
-        let entry = Rc::new(Entry { key: key.clone(), value: value.clone(), hash, order });
+        let entry = Rc::new(Entry { key, value: value.clone(), hash, order });
         Rc::make_mut(self.root.get_or_insert_default()).insert(entry, 0);
     }
 
@@ -219,12 +220,19 @@ fn hash(key: &Value) -> Result<u64, ErrorKind> {
         Value::False => mix(0, 1),
         Value::True => mix(0, 2),
         Value::Integer(integer) => mix(1, integer.cast_unsigned()),
-        Value::Float(float) => mix(2, float.get().to_bits()),
+        Value::Float(float) => match whole(float.get()) {
+            Some(integer) => mix(1, integer.cast_unsigned()),
+            None => mix(2, float.get().to_bits()),
+        },
         Value::Symbol(symbol) => mix(3, symbol.address()),
         Value::Keyword(symbol) => mix(4, symbol.address()),
         Value::String(string) => string.bytes().fold(mix(5, 0), |hash, byte| mix(hash, u64::from(byte))),
         _ => return Err(ErrorKind::NotAKey(culprit(key))),
     })
+}
+
+fn whole(float: f64) -> Option<i64> {
+    if float.fract() == 0.0 { i64::try_from(float as i128).ok() } else { None }
 }
 
 pub(crate) fn contents(value: &Value) -> u64 {

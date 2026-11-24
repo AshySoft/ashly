@@ -7,9 +7,9 @@ fn case_runs_the_clause_holding_the_keys_value() {
 }
 
 #[test]
-fn a_value_is_any_atom_the_reader_reads_matched_by_equal() {
-    let text = "(fn f (x) (case x (1 'integer) (1.0 'float) (\"s\" 'string) (true 'true) (false 'false) (() 'empty)))
-        (list (f 1) (f 1.0) (f \"s\") (f true) (f false) (f ()))";
+fn a_value_is_any_atom_the_reader_reads_matched_by_equality() {
+    let text = "(fn f (x) (case x (1 'integer) (1.5 'float) (\"s\" 'string) (true 'true) (false 'false) (() 'empty)))
+        (list (f 1.0) (f 1.5) (f \"s\") (f true) (f false) (f ()))";
     assert_eq!(load(text), "(integer float string true false empty)");
 }
 

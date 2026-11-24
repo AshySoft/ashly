@@ -139,7 +139,7 @@ fn generators_wrap_one_another() {
           (let ((part ()) (left n) (x ()))
             (while (> left 0)
               (set x (call next end))
-              (if (equal x end) (set left 0) (set part (cons x part) left (- left 1))))
+              (if (= x end) (set left 0) (set part (cons x part) left (- left 1))))
             (if (empty? part) end part))))";
     assert_eq!(
         counted(&format!("{partitioned} (collect (partitioned 4 (counter 10)))")),

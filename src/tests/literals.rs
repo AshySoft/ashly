@@ -41,7 +41,7 @@ fn tables_nest() {
 
 #[test]
 fn a_literal_equals_the_table_the_function_makes() {
-    assert_eq!(load("(equal {:a 1 b (list 2)} (table 'b '(2) :a 1))"), "true");
+    assert_eq!(load("(= {:a 1 b (list 2)} (table 'b '(2) :a 1))"), "true");
 }
 
 #[test]
@@ -69,7 +69,8 @@ fn a_key_of_a_literal_is_a_bare_atom() {
 fn a_key_named_twice_is_refused_where_it_stands() {
     assert_eq!(load("{:a 1\n :b 2 :a 3}"), "2:7: named twice: :a");
     assert_eq!(load("'{a 1 A 2}"), "1:7: named twice: a");
-    assert_eq!(read("{1 a 1.0 b}"), "{1 a 1.0 b}");
+    assert_eq!(read("{1 a 1.0 b}"), "1:6: named twice: 1.0");
+    assert_eq!(read("{1 a 1.5 b}"), "{1 a 1.5 b}");
 }
 
 #[test]
@@ -167,5 +168,5 @@ fn a_table_is_no_function_parameter_or_name() {
 fn a_printed_table_reads_back_as_itself() {
     let text = "{:a (1 2) b \"x \\\" y\" 1.5 {c (d 'e)} true () () false}";
     assert_eq!(read(text), text);
-    assert_eq!(load(&format!("(equal '{text} '{})", read(text))), "true");
+    assert_eq!(load(&format!("(= '{text} '{})", read(text))), "true");
 }

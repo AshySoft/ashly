@@ -118,8 +118,8 @@ fn an_empty_list_reads_whatever_space_it_holds() {
 
 #[test]
 fn a_token_ending_in_three_dots_reads_as_two() {
-    assert_eq!(load("(equal '(a b...) '(a b ...))"), "true");
-    let text = "(map (fn (x) (equal x '...)) '(a... 1... 1.5... :k... \"s\"... (b)... {c 1}... ...))";
+    assert_eq!(load("(= '(a b...) '(a b ...))"), "true");
+    let text = "(map (fn (x) (= x '...)) '(a... 1... 1.5... :k... \"s\"... (b)... {c 1}... ...))";
     assert_eq!(load(text), format!("({}true)", "false true ".repeat(7)));
     assert_eq!(read("a... .. ... .... (....)"), "a ... .. ... .... (....)");
     assert_eq!(read(":... "), "1:1: keyword with no name");
@@ -142,8 +142,8 @@ fn a_dot_by_itself_is_refused() {
 
 #[test]
 fn a_string_reads_a_newline_escaped_or_as_itself() {
-    assert_eq!(load(r#"(list (length "a\nb") (length "a\\nb") (equal "\n" (string "\n")))"#), "(3 4 true)");
-    assert_eq!(load("(list (equal \"a\nb\" \"a\\nb\") (length \"a\nb\"))"), "(true 3)");
+    assert_eq!(load(r#"(list (length "a\nb") (length "a\\nb") (= "\n" (string "\n")))"#), "(3 4 true)");
+    assert_eq!(load("(list (= \"a\nb\" \"a\\nb\") (length \"a\nb\"))"), "(true 3)");
 }
 
 #[test]

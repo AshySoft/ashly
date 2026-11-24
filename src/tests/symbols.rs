@@ -21,7 +21,7 @@ fn a_keyword_made_of_a_string_is_the_one_the_reader_makes_of_it() {
         "1.5", "0xff", "true", "FALSE", ".", "#", "#/x",
     ] {
         assert_eq!(
-            load(&format!("(list (equal (keyword \"{name}\") :{name}) (keyword? (keyword \"{name}\")))")),
+            load(&format!("(list (= (keyword \"{name}\") :{name}) (keyword? (keyword \"{name}\")))")),
             "(true true)"
         );
     }
@@ -56,7 +56,7 @@ fn keyword_takes_a_symbol_or_a_string() {
 #[test]
 fn symbol_gives_the_symbol_of_a_keywords_name() {
     assert_eq!(load("(map 'symbol '(:x :Elf :+ :1+ :a/b x /user/x))"), "(x elf + 1+ a/b x /user/x)");
-    assert_eq!(load("(let ((g (gensym))) (list (equal (symbol g) g) (equal (symbol (string g)) g)))"), "(true false)");
+    assert_eq!(load("(let ((g (gensym))) (list (= (symbol g) g) (= (symbol (string g)) g)))"), "(true false)");
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn a_symbol_made_of_a_string_is_the_one_the_reader_makes_of_it() {
         "a:b", "a#", "x-1", "élan", "...", "nil", "quote", "-x0",
     ] {
         assert_eq!(
-            load(&format!("(list (equal (symbol \"{name}\") '{name}) (equal (symbol (string '{name})) '{name}))")),
+            load(&format!("(list (= (symbol \"{name}\") '{name}) (= (symbol (string '{name})) '{name}))")),
             "(true true)",
             "{name}"
         );

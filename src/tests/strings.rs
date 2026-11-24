@@ -9,7 +9,7 @@ fn string_gives_a_symbols_name() {
         load("(list (string 'elf) (string 'Elf) (string :elf) (string '#/x) (string '+))"),
         "(\"elf\" \"elf\" \"elf\" \"/user/x\" \"+\")"
     );
-    assert_eq!(load("(map (fn (k) (equal k (keyword (string k)))) '(:elf :42 :true :a/b))"), "(true true true true)");
+    assert_eq!(load("(map (fn (k) (= k (keyword (string k)))) '(:elf :42 :true :a/b))"), "(true true true true)");
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn trim_leaves_out_what_a_function_tells() {
     assert_eq!(load("(trim \"--a--\" :of (is \"-\") :start false)"), "\"--a\"");
     assert_eq!(load("(trim \"--a--\" :of (is \"-\") :end false)"), "\"a--\"");
     assert_eq!(load("(trim \"-a-\" :of (is \"-\") :start false :end false)"), "\"-a-\"");
-    assert_eq!(load("(let ((n 0)) (trim \"xxabxx\" :of (fn (c) (set n (+ n 1)) (equal c \"x\"))) n)"), "6");
+    assert_eq!(load("(let ((n 0)) (trim \"xxabxx\" :of (fn (c) (set n (+ n 1)) (= c \"x\"))) n)"), "6");
 }
 
 #[test]

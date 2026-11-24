@@ -81,7 +81,7 @@ fn a_negative_zero_result_becomes_zero() {
 
 #[test]
 fn arithmetic_and_comparisons_take_only_numbers() {
-    each(&[("(+ 1 'a)", "1:1: not a number: a"), ("(= 2 1 \"3\")", "1:1: not a number: \"3\"")]);
+    each(&[("(+ 1 'a)", "1:1: not a number: a"), ("(- 2 1 \"3\")", "1:1: not a number: \"3\"")]);
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn floor_ceiling_and_round_leave_a_whole_number_as_it_is() {
 
 #[test]
 fn rounding_to_zero_gives_no_negative_zero() {
-    each(&[("(ceiling -0.5)", "0.0"), ("(equal (round -0.4) 0.0)", "true"), ("(equal (ceiling -0.5) 0.0)", "true")]);
+    each(&[("(ceiling -0.5)", "0.0"), ("(= (round -0.4) 0.0)", "true"), ("(= (ceiling -0.5) 0.0)", "true")]);
 }
 
 #[test]
@@ -402,8 +402,8 @@ fn log_takes_a_base() {
         ("(log 1 :base 0.5)", "0.0"),
         ("(log 125 :base 5.0)", "3.0"),
     ]);
-    each(&[("(every? (fn (n) (equal (log (expt 10 n) :base 10) (float n))) 19)", "true")]);
-    each(&[("(every? (fn (n) (equal (log (expt 2 n) :base 2) (float n))) 63)", "true")]);
+    each(&[("(every? (fn (n) (= (log (expt 10 n) :base 10) (float n))) 19)", "true")]);
+    each(&[("(every? (fn (n) (= (log (expt 2 n) :base 2) (float n))) 63)", "true")]);
 }
 
 #[test]
@@ -450,8 +450,8 @@ fn min_and_max_take_values_of_one_kind() {
 fn number_gives_what_a_string_reads_as() {
     for text in ["42", "-7", "+5", "0", "00012", "1.5", "-0.25", "1.50", "0xff", "0XFF", "0b101", "9223372036854775807"]
     {
-        assert_eq!(load(&format!("(equal (number \"{text}\") {text})")), "true", "{text}");
-        assert_eq!(load(&format!("(equal (number \" \n{text}\t \") {text})")), "true", "{text}");
+        assert_eq!(load(&format!("(= (number \"{text}\") {text})")), "true", "{text}");
+        assert_eq!(load(&format!("(= (number \" \n{text}\t \") {text})")), "true", "{text}");
     }
     each(&[("(list (number 5) (number -1.5) (number \"0xffffffffffffffff\"))", "(5 -1.5 -1)")]);
 }

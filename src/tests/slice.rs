@@ -187,9 +187,9 @@ fn take_and_drop_split_things_between_them() {
     for things in ["'(a b c)", "()", "\"abc\"", "{a 1 b 2}", "4"] {
         for count in ["0", "1", "2", "3", "9"] {
             let pieces = format!("(append (collect (take {things} {count})) (collect (drop {things} {count})))");
-            assert_eq!(load(&format!("(equal {pieces} (collect {things}))")), "true", "{pieces}");
+            assert_eq!(load(&format!("(= {pieces} (collect {things}))")), "true", "{pieces}");
             let pieces = format!("(append (collect (drop {things} -{count})) (collect (take {things} -{count})))");
-            assert_eq!(load(&format!("(equal {pieces} (collect {things}))")), "true", "{pieces}");
+            assert_eq!(load(&format!("(= {pieces} (collect {things}))")), "true", "{pieces}");
         }
     }
 }
@@ -224,7 +224,7 @@ fn take_and_drop_while_split_before_the_first_not_accepted() {
             "({a 1} {b 2 c 0})",
         ),
         (
-            "(let ((e? (fn (c) (not (equal c \" \"))))) (list (take-while e? \"elf king\") (drop-while e? \"elf king\")))",
+            "(let ((e? (fn (c) (not (= c \" \"))))) (list (take-while e? \"elf king\") (drop-while e? \"elf king\")))",
             "(\"elf\" \" king\")",
         ),
         ("(list (take-while 'zero? 3) (drop-while 'zero? 3) (take-while 'zero? ()))", "((0) (1 2) ())"),
@@ -244,7 +244,7 @@ fn take_and_drop_until_split_after_the_first_accepted() {
             "({a 1 b 2} {c 0})",
         ),
         (
-            "(let ((s? (fn (c) (equal c \" \")))) (list (take-until s? \"elf king\") (drop-until s? \"elf king\")))",
+            "(let ((s? (fn (c) (= c \" \")))) (list (take-until s? \"elf king\") (drop-until s? \"elf king\")))",
             "(\"elf \" \"king\")",
         ),
     ]);
@@ -352,7 +352,7 @@ fn cut_takes_things_and_a_position() {
 #[test]
 fn mismatch_gives_the_first_position_where_things_differ() {
     each(&[
-        ("(list (mismatch '(a b c) '(a x c)) (mismatch '(a) '(b)) (mismatch '(1 2) '(1 2.0)))", "(1 0 1)"),
+        ("(list (mismatch '(a b c) '(a x c)) (mismatch '(a) '(b)) (mismatch '(1 2) '(1.0 2.5)))", "(1 0 1)"),
         (
             "(list (mismatch '(a b) '(a b)) (mismatch () ()) (mismatch \"\" ()) (mismatch 0 -1))",
             "(false false false false)",
@@ -404,7 +404,7 @@ fn search_gives_the_first_position_of_a_part() {
         ("(list (search \"elf\" \"\") (search () ()) (search () '(1)) (search '(1 2) '(1 2)))", "(0 0 false 0)"),
         ("(list (search \"abc\" '(\"b\" \"c\")) (search 5 '(2 3)) (search '(x 0 1 y) 2))", "(1 2 1)"),
         (
-            "(list (search '(1 2.0) '(2)) (search '({a 1 b 2} 3) '({b 2 a 1})) (search 9223372036854775807 '(3 4)))",
+            "(list (search '(1 2.5) '(2)) (search '({a 1 b 2} 3) '({b 2 a 1})) (search 9223372036854775807 '(3 4.0)))",
             "(false 0 3)",
         ),
         (&format!("(search (range 0 {LONG}) '({LONG}))"), &LONG.to_string()),
