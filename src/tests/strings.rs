@@ -226,3 +226,43 @@ fn lowercase_and_uppercase_take_one_string() {
         assert_eq!(load(&format!("({name} \"a\" \"b\")")), format!("1:1: wrong number of arguments: {name}"));
     }
 }
+
+#[test]
+fn split_gives_the_strings_between_separators() {
+    assert_eq!(load("(split \"the elf king\")"), "(\"the\" \"elf\" \"king\")");
+    assert_eq!(
+        load("(list (split \"a,b,,c\" :separator \",\") (split \",a,\" :separator \",\"))"),
+        "((\"a\" \"b\" \"\" \"c\") (\"\" \"a\" \"\"))"
+    );
+    assert_eq!(
+        load("(list (split \"one\\ntwo\" :separator \"\\n\") (split \"é: ü\" :separator \": \"))"),
+        "((\"one\" \"two\") (\"é\" \"ü\"))"
+    );
+    assert_eq!(
+        load("(list (split \"\") (split \" \") (split \"elf\") (split \"aaa\" :separator \"aa\"))"),
+        "((\"\") (\"\" \"\") (\"elf\") (\"\" \"a\"))"
+    );
+    assert_eq!(load("(remove 'empty? (split \" the  elf \"))"), "(\"the\" \"elf\")");
+}
+
+#[test]
+fn join_gives_back_what_was_split() {
+    for text in ["", " ", "a b", "  a  b ", "elf"] {
+        assert_eq!(load(&format!("(= \"{text}\" (join (split \"{text}\") :separator \" \"))")), "true", "{text}");
+    }
+}
+
+#[test]
+fn split_takes_a_string_and_a_separator_that_is_not_empty() {
+    for (call, error) in [
+        ("(split '(1 2))", "not a string: (1 2)"),
+        ("(split 'elf)", "not a string: elf"),
+        ("(split \"elf\" :separator \"\")", "nothing to split at: \"\""),
+        ("(split \"elf\" :separator 'l)", "not a string: l"),
+        ("(split \"elf\" :at \"l\")", "unknown keyword: :at"),
+        ("(split \"elf\" \"l\")", "not a keyword: \"l\""),
+        ("(split)", "wrong number of arguments: split"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
+    }
+}

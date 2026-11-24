@@ -2,6 +2,7 @@ use std::fmt::Write;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
+use crate::builtins::option;
 use crate::error::ErrorKind;
 use crate::printer::culprit;
 use crate::value::Value;
@@ -31,6 +32,20 @@ pub(crate) fn join(things: &Value, separator: &Value) -> Result<Value, ErrorKind
         first = false;
     }
     Ok(Value::String(Rc::new(joined)))
+}
+
+pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
+    let Value::String(text) = text else { return Err(ErrorKind::NotAString(culprit(text))) };
+    let separator = match option(options, "separator")? {
+        None => " ",
+        Some(Value::String(separator)) if separator.is_empty() => {
+            return Err(ErrorKind::NothingToSplitAt(culprit(Value::String(Rc::clone(separator)))));
+        }
+        Some(Value::String(separator)) => separator.as_str(),
+        Some(other) => return Err(ErrorKind::NotAString(culprit(other))),
+    };
+    let parts = text.split(separator).map(|part| Value::String(Rc::new(part.to_owned())));
+    Ok(Value::list(&parts.collect::<Vec<_>>()))
 }
 
 pub(crate) fn trim(text: &Value, start: bool, end: bool) -> Result<Value, ErrorKind> {
