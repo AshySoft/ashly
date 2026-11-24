@@ -15,7 +15,7 @@ use crate::printer::{Culprit, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
-use crate::strings::{cased, decimals, join, recase, split, string, titlecase, trim};
+use crate::strings::{cased, decimals, join, pad, recase, split, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::{chain, drop, flatten, half, mismatch, partition, replace, search, sequence, slice, take, zip};
 
@@ -75,6 +75,7 @@ pub(crate) enum Builtin {
     String,
     Join,
     Decimals,
+    Pad,
     Split,
     Trim,
     Print,
@@ -243,6 +244,7 @@ impl Builtin {
             "string" => Self::String,
             "split" => Self::Split,
             "decimals" => Self::Decimals,
+            "pad" => Self::Pad,
             "upcase" => Self::Recase(str::to_uppercase),
             "downcase" => Self::Recase(str::to_lowercase),
             "titlecase" => Self::Recase(titlecase),
@@ -461,6 +463,7 @@ pub(crate) fn compute(
         (Builtin::Sort, [things, keys, reverse]) => sort(things, keys, !matches!(reverse, Value::False)),
         (Builtin::Recase(case), [text]) => recase(text, case),
         (Builtin::Decimals, [value, count]) => decimals(value, natural(count)?),
+        (Builtin::Pad, [value, options @ ..]) => pad(value, options),
         (Builtin::Split, [text, options @ ..]) => split(text, options),
         (Builtin::Trim, [text, start, end]) => trim(text, !matches!(start, Value::False), !matches!(end, Value::False)),
         (Builtin::Cased(one, other), [text]) => cased(text, one, other).map(truth),

@@ -3,7 +3,7 @@ use std::iter;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
-use crate::builtins::option;
+use crate::builtins::{natural, option, options};
 use crate::error::ErrorKind;
 use crate::printer::culprit;
 use crate::value::Value;
@@ -57,6 +57,28 @@ pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, ErrorKind> 
     }
     text.extend(iter::repeat_n('0', count - held));
     Ok(Value::String(Rc::new(text)))
+}
+
+pub(crate) fn pad(value: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
+    let [start, end, with] = options(given, ["start", "end", "with"])?;
+    let (start, end) = (start.map_or(Ok(0), natural)?, end.map_or(Ok(0), natural)?);
+    let fill = with.map_or(Ok(' '), character)?;
+    let mut text = String::new();
+    write_text(&mut text, value);
+    let width = text.chars().count();
+    let before = start.saturating_sub(width);
+    let after = end.saturating_sub(width + before);
+    let filled = |count| iter::repeat_n(fill, count);
+    Ok(Value::String(Rc::new(filled(before).chain(text.chars()).chain(filled(after)).collect())))
+}
+
+fn character(value: &Value) -> Result<char, ErrorKind> {
+    let Value::String(text) = value else { return Err(ErrorKind::NotAString(culprit(value))) };
+    let mut characters = text.chars();
+    match (characters.next(), characters.next()) {
+        (Some(character), None) => Ok(character),
+        _ => Err(ErrorKind::NotACharacter(culprit(value))),
+    }
 }
 
 pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, ErrorKind> {

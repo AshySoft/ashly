@@ -309,3 +309,41 @@ fn decimals_takes_a_number_and_a_count() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
     }
 }
+
+#[test]
+fn pad_fills_a_value_up_to_a_width_at_either_side() {
+    for (call, text) in [
+        ("7 :start 3", "  7"),
+        ("\"elf\" :end 6", "elf   "),
+        ("7 :start 3 :end 5", "  7  "),
+        ("7 :end 5 :start 3", "  7  "),
+        ("7 :start 5 :end 3", "    7"),
+        ("7 :start 2 :with \"0\"", "07"),
+        ("\"elf-king\" :end 6", "elf-king"),
+        ("\"elf\"", "elf"),
+        ("\"élf\" :start 4 :with \"é\"", "éélf"),
+        ("'elf :end 5 :with \".\"", "elf.."),
+        ("'(1 \\\"a\\\")", "(1 \\\"a\\\")"),
+        ("\"\" :start 2", "  "),
+        ("1 :start 0 :end 0", "1"),
+    ] {
+        let call = call.replace("\\\"", "\"");
+        assert_eq!(load(&format!("(pad {call})")), format!("\"{text}\""), "{call}");
+    }
+}
+
+#[test]
+fn pad_takes_a_value_widths_and_a_character() {
+    for (call, error) in [
+        ("(pad 1 :start -1)", "count below 0: -1"),
+        ("(pad 1 :end 1.5)", "not an integer: 1.5"),
+        ("(pad 1 :with \"\")", "not a string of one character: \"\""),
+        ("(pad 1 :with \"ab\")", "not a string of one character: \"ab\""),
+        ("(pad 1 :with 0)", "not a string: 0"),
+        ("(pad 1 :left 3)", "unknown keyword: :left"),
+        ("(pad 1 3)", "not a keyword: 3"),
+        ("(pad)", "wrong number of arguments: pad"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
+    }
+}
