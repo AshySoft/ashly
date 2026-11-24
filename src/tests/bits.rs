@@ -139,6 +139,29 @@ fn a_rotation_moves_the_lowest_bits_around() {
 }
 
 #[test]
+fn a_wide_product_is_its_low_and_high_half() {
+    each(&[
+        (
+            "(list (wide* 255 255 :length 8) (wide* 10 20 :length 8) (wide* 257 2 :length 8) (wide* -1 2 :length 8))",
+            "((1 254) (200 0) (2 0) (254 1))",
+        ),
+        (
+            "(list (wide* int-max 4) (wide* -1 -1) (wide* 0 -1) (wide* 3 5) (wide* int-min 2))",
+            "((-4 1) (1 -2) (0 0) (15 0) (0 1))",
+        ),
+        (
+            "(list (wide* 10 (bit-field -1 :from 1) :length 63) (wide* -1 -1 :length 63))",
+            "((9223372036854775798 9) (1 9223372036854775806))",
+        ),
+        (
+            "(list (wide* 3 3 :length 1) (wide* 7 5 :length 3) (wide* uint32-max uint32-max :length 32))",
+            "((1 0) (3 4) (1 4294967294))",
+        ),
+        ("(let (((low high) (wide* 10 7 :length 3))) (list low high))", "(6 1)"),
+    ]);
+}
+
+#[test]
 fn bit_operators_take_integers() {
     for (call, error) in [
         ("(bit-not 1.0)", "not an integer: 1.0"),
@@ -154,6 +177,11 @@ fn bit_operators_take_integers() {
         ("(bit-rotate 1 3 :length 'a)", "not an integer: a"),
         ("(bit-rotate 1)", "wrong number of arguments: bit-rotate"),
         ("(bit-rotate 1 2 8)", "not a keyword: 8"),
+        ("(wide* 1 0.5)", "not an integer: 0.5"),
+        ("(wide* 'a 1)", "not an integer: a"),
+        ("(wide* 1 3 :length 0)", "not from 1 to 64: 0"),
+        ("(wide* 1 3 :size 8)", "unknown keyword: :size"),
+        ("(wide* 1)", "wrong number of arguments: wide*"),
         ("(bit-count ())", "not an integer: ()"),
         ("(bit-length 'a)", "not an integer: a"),
         ("(bit-set? 1 'a)", "not an integer: a"),

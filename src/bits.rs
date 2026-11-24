@@ -30,6 +30,16 @@ pub(crate) fn rotate(value: &Value, count: &Value, given: &[Value]) -> Result<Va
     Ok(Value::Integer((rotated & lowest(length)).cast_signed()))
 }
 
+pub(crate) fn wide(left: &Value, right: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
+    let (left, right) = (whole(left)?.cast_unsigned(), whole(right)?.cast_unsigned());
+    let [length] = options(given, ["length"])?;
+    let length = length.map_or(Ok(64), width)?;
+    let mask = lowest(length);
+    let product = u128::from(left & mask) * u128::from(right & mask);
+    let halves = [product as u64 & mask, (product >> length) as u64];
+    Ok(Value::list(&halves.map(|half| Value::Integer(half.cast_signed()))))
+}
+
 pub(crate) fn count(value: &Value) -> Result<Value, ErrorKind> {
     Ok(Value::Integer(whole(value)?.count_ones().into()))
 }
