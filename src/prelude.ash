@@ -220,6 +220,27 @@
           (if last last (set last (generator (take (collect things) n))))
           (call last end)))))
 
+(fn drop (things n)
+  (if (not (fn? things))
+      (inner drop things n)
+      (>= (inner whole n) 0)
+      (slice things :from n)
+      (let ((front ()) (back ()) (held 0))
+        (fn (end)
+          (let ((ended false))
+            (until (or ended (> (+ held n) 0))
+              (let ((thing (call things end)))
+                (if (equal thing end)
+                    (set ended true)
+                    (set back (cons thing back) held (+ held 1)))))
+            (if ended
+                end
+                (begin
+                  (if (empty? front) (set front (reverse back) back ()) ())
+                  (let ((thing (first front)))
+                    (set front (rest front) held (- held 1))
+                    thing))))))))
+
 (fn cycle (collection :from 0 :to false)
   (inner cycle collection from to))
 

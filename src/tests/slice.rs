@@ -146,8 +146,61 @@ fn take_of_a_generator_is_a_generator() {
 }
 
 #[test]
-fn take_takes_things_and_a_count() {
+fn drop_gives_the_things_after_the_first_or_before_the_last() {
+    each(&[
+        (
+            "(list (drop '(a b c) 1) (drop '(a b c) -1) (drop '(a b c) 0) (drop '(a b c) 9) (drop '(a b c) -9))",
+            "((b c) (a b) (a b c) () ())",
+        ),
+        ("(list (drop \"élan\" 1) (drop \"élan\" -1) (drop \"élan\" 9) (drop \"\" 2))", "(\"lan\" \"éla\" \"\" \"\")"),
+        (
+            "(list (drop {a 1 b 2 c 3} 2) (drop {a 1 b 2 c 3} -1) (drop {a 1} 0) (drop {a 1} 9))",
+            "({c 3} {a 1 b 2} {a 1} {})",
+        ),
+        ("(list (drop 5 2) (drop 5 -2) (drop () 3) (drop () -3))", "((2 3 4) (0 1 2) () ())"),
+        ("(let ((l '(1 2 3)) (n -9223372036854775808)) (list (drop l n) (drop l 9223372036854775807)))", "(() ())"),
+    ]);
+}
+
+#[test]
+fn drop_of_a_generator_is_a_generator() {
+    each(&[
+        (
+            "(list (fn? (drop (generator 5) 2)) (collect (drop (generator 5) 2)) (collect (drop (generator 2) 9)))",
+            "(true (2 3 4) ())",
+        ),
+        (
+            "(list (collect (drop (generator 5) -2)) (collect (drop (generator 5) -1)) (collect (drop (generator 2) -2)))",
+            "((0 1 2) (0 1 2 3) ())",
+        ),
+        (
+            "(list (collect (drop (generator 2) -9)) (collect (drop (generator 2) 0)) (collect (take (drop (always 0) -3) 2)))",
+            "(() (0 1) (0 0))",
+        ),
+        ("(let ((g (drop (generator 2) -1))) (list (call g 'x) (call g 'x) (call g 'x)))", "(0 x x)"),
+        ("(collect (drop (generator 2) -9223372036854775808))", "()"),
+    ]);
+}
+
+#[test]
+fn take_and_drop_split_things_between_them() {
+    for things in ["'(a b c)", "()", "\"abc\"", "{a 1 b 2}", "4"] {
+        for count in ["0", "1", "2", "3", "9"] {
+            let pieces = format!("(append (collect (take {things} {count})) (collect (drop {things} {count})))");
+            assert_eq!(load(&format!("(equal {pieces} (collect {things}))")), "true", "{pieces}");
+            let pieces = format!("(append (collect (drop {things} -{count})) (collect (take {things} -{count})))");
+            assert_eq!(load(&format!("(equal {pieces} (collect {things}))")), "true", "{pieces}");
+        }
+    }
+}
+
+#[test]
+fn take_and_drop_take_things_and_a_count() {
     for (call, error) in [
+        ("(drop '(a) 1.5)", "not an integer: 1.5"),
+        ("(drop (always 0) 'a)", "not an integer: a"),
+        ("(drop 'a 1)", "not a list, a table, a string, an integer or a generator: a"),
+        ("(drop 'a -1)", "not a list, a table, a string, an integer or a generator: a"),
         ("(take '(a) 1.5)", "not an integer: 1.5"),
         ("(take (always 0) 'a)", "not an integer: a"),
         ("(take 'a 1)", "not a list, a table, a string, an integer or a generator: a"),

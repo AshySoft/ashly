@@ -142,11 +142,25 @@ pub(crate) fn slice(things: &Value, from: usize, to: usize) -> Result<Value, Err
 }
 
 pub(crate) fn take(things: &Value, count: i64) -> Result<Value, ErrorKind> {
-    let taken = usize::try_from(count.unsigned_abs()).unwrap_or(usize::MAX);
-    if count >= 0 {
-        return slice(things, 0, taken);
+    match size(count) {
+        taken if count >= 0 => slice(things, 0, taken),
+        taken => slice(things, length(things)?.saturating_sub(taken), usize::MAX),
     }
-    let length = match things {
+}
+
+pub(crate) fn drop(things: &Value, count: i64) -> Result<Value, ErrorKind> {
+    match size(count) {
+        dropped if count >= 0 => slice(things, dropped, usize::MAX),
+        dropped => slice(things, 0, length(things)?.saturating_sub(dropped)),
+    }
+}
+
+fn size(count: i64) -> usize {
+    usize::try_from(count.unsigned_abs()).unwrap_or(usize::MAX)
+}
+
+fn length(things: &Value) -> Result<usize, ErrorKind> {
+    Ok(match things {
         Value::String(text) => text.chars().count(),
         Value::Table(table) => table.length(),
         Value::Cons(_) | Value::Empty => items(things).count(),
@@ -154,6 +168,5 @@ pub(crate) fn take(things: &Value, count: i64) -> Result<Value, ErrorKind> {
             let mut place = start(things.clone())?;
             iter::from_fn(|| advance(&mut place)).count()
         }
-    };
-    slice(things, length.saturating_sub(taken), usize::MAX)
+    })
 }

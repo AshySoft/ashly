@@ -9,7 +9,7 @@ use crate::printer::{Culprit, culprit};
 use crate::reader::is_keyword;
 use crate::strings::{join, string};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::walk::{chain, flatten, partition, slice, take, zip};
+use crate::walk::{chain, drop, flatten, partition, slice, take, zip};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -41,6 +41,7 @@ pub(crate) enum Builtin {
     Slice,
     Whole,
     Take,
+    Drop,
     Cycle,
     Table,
     With,
@@ -117,6 +118,7 @@ impl Builtin {
             "slice" => Self::Slice,
             "whole" => Self::Whole,
             "take" => Self::Take,
+            "drop" => Self::Drop,
             "cycle" => Self::Cycle,
             _ => unreachable!("the prelude names no other"),
         }
@@ -326,6 +328,7 @@ pub(crate) fn compute(
         (Builtin::Cycle, [collection, from, to]) => cycle(collection, from, to),
         (Builtin::Whole, [value]) => whole(value).map(Value::Integer),
         (Builtin::Take, [things, count]) => take(things, whole(count)?),
+        (Builtin::Drop, [things, count]) => drop(things, whole(count)?),
         (Builtin::Natural, [count]) => natural(count).map(|_| count.clone()),
         (Builtin::Slice, [things, from, to]) => {
             let to = if matches!(to, Value::False) { usize::MAX } else { natural(to)? };
