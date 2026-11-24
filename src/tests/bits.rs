@@ -119,6 +119,26 @@ fn an_integer_wraps_to_fewer_bits() {
 }
 
 #[test]
+fn a_rotation_moves_the_lowest_bits_around() {
+    each(&[
+        ("(map (fn (n) (bit-rotate 0b10000001 n :length 8)) '(0 1 -1 8 9 -9))", "(129 3 192 129 3 192)"),
+        (
+            "(list (bit-rotate 1 -1) (bit-rotate int-min 1) (bit-rotate 1 63) (bit-rotate -2 64) (bit-rotate 5 0))",
+            "(-9223372036854775808 1 -9223372036854775808 -2 5)",
+        ),
+        (
+            "(list (bit-rotate -1 3 :length 8) (bit-rotate 0x1ff 4 :length 8) (bit-rotate 5 1 :length 3) (bit-rotate 3 7 :length 1))",
+            "(255 255 3 1)",
+        ),
+        (
+            "(list (bit-rotate 6 int-max :length 4) (bit-rotate 6 int-min :length 4) (int8 (bit-rotate 64 1 :length 8)))",
+            "(3 6 -128)",
+        ),
+        ("(every? (fn (n) (= n (bit-rotate (bit-rotate n 5 :length 12) -5 :length 12))) 4096)", "true"),
+    ]);
+}
+
+#[test]
 fn bit_operators_take_integers() {
     for (call, error) in [
         ("(bit-not 1.0)", "not an integer: 1.0"),
@@ -126,6 +146,14 @@ fn bit_operators_take_integers() {
         ("(bit-or 'a)", "not an integer: a"),
         ("(bit-xor 1 \"1\")", "not an integer: \"1\""),
         ("(bit-shift 1 0.5)", "not an integer: 0.5"),
+        ("(bit-rotate 1 0.5)", "not an integer: 0.5"),
+        ("(bit-rotate 'a 1)", "not an integer: a"),
+        ("(bit-rotate 1 3 :length 0)", "not from 1 to 64: 0"),
+        ("(bit-rotate 1 3 :length 65)", "not from 1 to 64: 65"),
+        ("(bit-rotate 1 3 :length -8)", "not from 1 to 64: -8"),
+        ("(bit-rotate 1 3 :length 'a)", "not an integer: a"),
+        ("(bit-rotate 1)", "wrong number of arguments: bit-rotate"),
+        ("(bit-rotate 1 2 8)", "not a keyword: 8"),
         ("(bit-count ())", "not an integer: ()"),
         ("(bit-length 'a)", "not an integer: a"),
         ("(bit-set? 1 'a)", "not an integer: a"),

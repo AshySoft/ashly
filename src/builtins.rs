@@ -90,6 +90,7 @@ pub(crate) enum Builtin {
     BitNot,
     Bits(i8, fn(i64, i64) -> i64),
     BitShift,
+    BitRotate,
     BitCount,
     BitLength,
     BitSet,
@@ -181,6 +182,7 @@ impl Builtin {
                 | Self::BitNot
                 | Self::Bits(..)
                 | Self::BitShift
+                | Self::BitRotate
                 | Self::BitCount
                 | Self::BitLength
                 | Self::BitSet
@@ -264,6 +266,7 @@ impl Builtin {
             "bit-or" => Self::Bits(0, i64::bitor),
             "bit-xor" => Self::Bits(0, i64::bitxor),
             "bit-shift" => Self::BitShift,
+            "bit-rotate" => Self::BitRotate,
             "bit-count" => Self::BitCount,
             "bit-length" => Self::BitLength,
             "bit-set?" => Self::BitSet,
@@ -498,6 +501,7 @@ pub(crate) fn compute(
         (Builtin::BitNot, [value]) => bits::complement(value),
         (Builtin::Bits(first, combined), values) => bits::combine(values, first.into(), combined),
         (Builtin::BitShift, [value, count]) => bits::shift(value, count),
+        (Builtin::BitRotate, [value, count, options @ ..]) => bits::rotate(value, count, options),
         (Builtin::BitCount, [value]) => bits::count(value),
         (Builtin::BitLength, [value]) => bits::length(value),
         (Builtin::BitSet, [value, index]) => bits::is_set(value, index).map(truth),

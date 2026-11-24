@@ -20,6 +20,16 @@ pub(crate) fn shift(value: &Value, count: &Value) -> Result<Value, ErrorKind> {
     Ok(Value::Integer(if count < 0 { bits.unbounded_shr(by) } else { bits.unbounded_shl(by) }))
 }
 
+pub(crate) fn rotate(value: &Value, count: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
+    let (bits, count) = (whole(value)?.cast_unsigned(), whole(count)?);
+    let [length] = options(given, ["length"])?;
+    let length = length.map_or(Ok(64), width)?;
+    let up = count.rem_euclid(length.into()) as u32;
+    let bits = bits & lowest(length);
+    let rotated = bits.unbounded_shl(up) | bits.unbounded_shr(length - up);
+    Ok(Value::Integer((rotated & lowest(length)).cast_signed()))
+}
+
 pub(crate) fn count(value: &Value) -> Result<Value, ErrorKind> {
     Ok(Value::Integer(whole(value)?.count_ones().into()))
 }
@@ -38,8 +48,7 @@ pub(crate) fn field(value: &Value, given: &[Value]) -> Result<Value, ErrorKind> 
     let [from, to] = options(given, ["from", "to"])?;
     let from = from.map_or(Ok(0), position)?;
     let to = to.map_or(Ok(i64::BITS), position)?;
-    let above = u64::MAX.unbounded_shl(to.saturating_sub(from));
-    Ok(Value::Integer((bits.unbounded_shr(from) & !above).cast_signed()))
+    Ok(Value::Integer((bits.unbounded_shr(from) & lowest(to.saturating_sub(from))).cast_signed()))
 }
 
 pub(crate) fn string(value: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
@@ -47,6 +56,15 @@ pub(crate) fn string(value: &Value, given: &[Value]) -> Result<Value, ErrorKind>
     let [length] = options(given, ["length"])?;
     let zeros = length.map_or(Ok(0), natural)?.saturating_sub(digits.len());
     Ok(Value::String(Rc::new(iter::repeat_n('0', zeros).chain(digits.chars()).collect())))
+}
+
+fn lowest(length: u32) -> u64 {
+    !u64::MAX.unbounded_shl(length)
+}
+
+fn width(value: &Value) -> Result<u32, ErrorKind> {
+    let width = u32::try_from(whole(value)?).ok().filter(|width| (1..=i64::BITS).contains(width));
+    width.ok_or_else(|| ErrorKind::NoWidth(culprit(value)))
 }
 
 fn position(value: &Value) -> Result<u32, ErrorKind> {
