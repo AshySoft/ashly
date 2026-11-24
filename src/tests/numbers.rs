@@ -319,3 +319,43 @@ fn zero_minus_and_plus_take_one_number() {
         ("(zero? 1 2)", "1:1: wrong number of arguments: zero?"),
     ]);
 }
+
+#[test]
+fn gcd_gives_the_greatest_common_divisor() {
+    each(&[
+        ("(gcd 12 18)", "6"),
+        ("(gcd 12 18 4)", "2"),
+        ("(gcd 7 9)", "1"),
+        ("(gcd 12 -18)", "6"),
+        ("(gcd -12)", "12"),
+    ]);
+    each(&[("(gcd)", "0"), ("(gcd 0)", "0"), ("(gcd 0 0)", "0"), ("(gcd 0 5)", "5"), ("(gcd '(12 18)...)", "6")]);
+    each(&[("(gcd -9223372036854775808 6)", "2"), ("(gcd -9223372036854775808)", "1:1: integer out of range: gcd")]);
+}
+
+#[test]
+fn lcm_gives_the_least_common_multiple() {
+    each(&[
+        ("(lcm 4 6)", "12"),
+        ("(lcm 4 6 10)", "60"),
+        ("(lcm 4 -6)", "12"),
+        ("(lcm -4)", "4"),
+        ("(lcm '(4 6)...)", "12"),
+    ]);
+    each(&[("(lcm)", "1"), ("(lcm 0)", "0"), ("(lcm 0 5)", "0"), ("(lcm 9223372036854775807 2 0)", "0")]);
+    each(&[
+        ("(lcm 9223372036854775807 2)", "1:1: integer out of range: lcm"),
+        ("(lcm -9223372036854775808)", "1:1: integer out of range: lcm"),
+        ("(lcm 9223372036854775807 9223372036854775807)", "9223372036854775807"),
+    ]);
+}
+
+#[test]
+fn gcd_and_lcm_take_integers() {
+    for name in ["gcd", "lcm"] {
+        each(&[
+            (&format!("({name} 4 2.0)"), "1:1: not an integer: 2.0"),
+            (&format!("({name} 0 'a)"), "1:1: not an integer: a"),
+        ]);
+    }
+}

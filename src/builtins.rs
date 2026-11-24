@@ -51,6 +51,8 @@ pub(crate) enum Builtin {
     Int,
     Float,
     Power,
+    Gcd,
+    Lcm,
     Even,
     Odd,
     Arithmetic(Operator),
@@ -124,6 +126,8 @@ impl Builtin {
             "round" => Self::Round,
             "int" => Self::Int,
             "expt" => Self::Power,
+            "gcd" => Self::Gcd,
+            "lcm" => Self::Lcm,
             "even?" => Self::Even,
             "odd?" => Self::Odd,
             "float" => Self::Float,
@@ -300,6 +304,8 @@ pub(crate) fn compute(
         (Builtin::Int, [value]) => int(value, name),
         (Builtin::Float, [value]) => float(value),
         (Builtin::Power, [base, exponent]) => power(base, exponent, name),
+        (Builtin::Gcd, integers) => gcd(integers, name),
+        (Builtin::Lcm, integers) => lcm(integers, name),
         (Builtin::Even, [value]) => Ok(truth(parity(value)? == 0)),
         (Builtin::Odd, [value]) => Ok(truth(parity(value)? != 0)),
         (Builtin::Arithmetic(Operator::Modulo), [_] | [_, _, _, ..]) => {
@@ -435,6 +441,35 @@ fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
         return Err(ErrorKind::NotAName(culprit(value)));
     }
     Ok(Value::Keyword(symbols.intern(&name)))
+}
+
+fn gcd(integers: &[Value], name: &Symbol) -> Result<Value, ErrorKind> {
+    size(Some(sizes(integers)?.into_iter().fold(0, common)), name)
+}
+
+fn lcm(integers: &[Value], name: &Symbol) -> Result<Value, ErrorKind> {
+    let sizes = sizes(integers)?;
+    if sizes.contains(&0) {
+        return Ok(Value::Integer(0));
+    }
+    size(sizes.into_iter().try_fold(1u64, |multiple, size| multiple.checked_mul(size / common(multiple, size))), name)
+}
+
+fn common(mut left: u64, mut right: u64) -> u64 {
+    while right != 0 {
+        (left, right) = (right, left % right);
+    }
+    left
+}
+
+fn sizes(integers: &[Value]) -> Result<Vec<u64>, ErrorKind> {
+    let size = |value| integer(value).map(i64::unsigned_abs).ok_or_else(|| ErrorKind::NotAnInteger(culprit(value)));
+    integers.iter().map(size).collect()
+}
+
+fn size(size: Option<u64>, name: &Symbol) -> Result<Value, ErrorKind> {
+    let size = size.and_then(|size| i64::try_from(size).ok());
+    size.map(Value::Integer).ok_or_else(|| ErrorKind::IntegerOutOfRange(culprit(name.name())))
 }
 
 fn append(lists: &[Value]) -> Result<Value, ErrorKind> {
