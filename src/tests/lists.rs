@@ -561,3 +561,14 @@ fn repeat_takes_a_list_or_a_string_and_a_count() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
     }
 }
+
+#[test]
+fn reverse_gives_a_list_or_a_string_from_its_end() {
+    assert_eq!(
+        load("(list (reverse '(1 (2) 3)) (reverse ()) (reverse \"élan\") (reverse \"\"))"),
+        "((3 (2) 1) () \"nalé\" \"\")"
+    );
+    assert_eq!(load("(let ((l '(1 2))) (list (reverse l) l))"), "((2 1) (1 2))");
+    assert_eq!(load("(list\n  (reverse {a 1}))"), "2:3: not a list or a string: {a 1}");
+    assert_eq!(load(&format!("(first (reverse (range 1 {LONG})))")), LONG.to_string());
+}

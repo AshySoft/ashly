@@ -27,6 +27,7 @@ pub(crate) enum Builtin {
     Last,
     ButLast,
     Repeat,
+    Reverse,
     Distinct,
     Identity,
     Range,
@@ -115,6 +116,7 @@ impl Builtin {
             "last" => Self::Last,
             "but-last" => Self::ButLast,
             "repeat" => Self::Repeat,
+            "reverse" => Self::Reverse,
             "distinct" => Self::Distinct,
             "identity" => Self::Identity,
             "range" => Self::Range,
@@ -293,6 +295,7 @@ pub(crate) fn compute(
         (Builtin::Nth, [index, list]) => nth(index, list),
         (Builtin::Last, [list, options @ ..]) => last(list, options),
         (Builtin::ButLast, [list, options @ ..]) => but_last(list, options),
+        (Builtin::Reverse, [collection]) => reverse(collection),
         (Builtin::Repeat, [collection, options @ ..]) => repeat(collection, options),
         (Builtin::Distinct, [list]) => distinct(list),
         (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
@@ -405,6 +408,16 @@ fn repeat(collection: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
             Ok(repeated.fold(Value::Empty, |rest, &element| Value::cons(element.clone(), rest, None)))
         }
         Value::Empty => Ok(Value::Empty),
+        _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
+    }
+}
+
+fn reverse(collection: &Value) -> Result<Value, ErrorKind> {
+    match collection {
+        Value::String(text) => Ok(Value::String(Rc::new(text.chars().rev().collect()))),
+        Value::Cons(_) | Value::Empty => {
+            Ok(items(collection).fold(Value::Empty, |rest, element| Value::cons(element.clone(), rest, None)))
+        }
         _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
     }
 }
