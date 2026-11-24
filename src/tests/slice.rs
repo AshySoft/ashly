@@ -436,3 +436,75 @@ fn search_takes_two_things_in_order() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
     }
 }
+
+#[test]
+fn replace_puts_things_in_every_place_of_a_part() {
+    each(&[
+        (
+            "(list (replace \"elf-king-dom\" \"-\" \" \") (replace \"élf élf\" \"élf\" \"orc\") (replace \"elf\" \"z\" \"-\"))",
+            "(\"elf king dom\" \"orc orc\" \"elf\")",
+        ),
+        (
+            "(list (replace '(a b a) '(a) '(x y)) (replace '(1 2 3 4) '(2 3) ()) (replace '((1) 1) '((1)) '(2)))",
+            "((x y b x y) (1 4) (2 1))",
+        ),
+        (
+            "(list (replace \"aaaaa\" \"aa\" \"b\") (replace '(a a a) '(a a) '(b)) (replace \"aa\" \"a\" \"aa\"))",
+            "(\"bba\" (b a) \"aaaa\")",
+        ),
+        (
+            "(list (replace () '(a) '(b)) (replace \"\" \"a\" \"b\") (replace '(a) '(a b) '(c)) (replace '(a b) '(a b) ()))",
+            "(() \"\" (a) ())",
+        ),
+        (
+            "(list (replace 5 '(2 3) '(x)) (replace '(0 1 x) 2 \"ab\") (replace '(1.0 2) '(1) '(a)))",
+            "((0 1 x 4) (\"a\" \"b\" x) (a 2))",
+        ),
+        ("(list (replace \"a-b\" '(\"-\") '(1 :k)) (replace \"elf\" \"l\" (generator '(x y))))", "(\"a1kb\" \"exyf\")"),
+        ("(let ((l '(a b))) (list (replace l '(b) '(c)) l))", "((a c) (a b))"),
+        (&format!("(length (replace (range 1 {LONG}) '(5 6) '(x)))"), &(LONG - 1).to_string()),
+    ]);
+}
+
+#[test]
+fn replace_of_a_generator_is_a_generator() {
+    each(&[
+        (
+            "(let ((g (replace (generator 1000000000) '(1 2) '(a b c)))) (list (fn? g) (collect (take g 7))))",
+            "(true (0 a b c 3 4 5))",
+        ),
+        (
+            "(list (collect (replace (generator '(1 1 2)) '(1 2) '(x))) (collect (replace (generator \"aaaaa\") \"aa\" \"b\")))",
+            "((1 x) (\"b\" \"b\" \"a\"))",
+        ),
+        (
+            "(list (collect (replace (generator '(1 2 1 2)) '(1 2) ())) (collect (replace (generator ()) '(1) '(2))))",
+            "(() ())",
+        ),
+        (
+            "(let ((n 0) (g (replace (map (fn (x) (set n (+ n 1)) x) (generator 9)) '(7 8) '(x)))) (list n (call g 'e) n))",
+            "(0 0 2)",
+        ),
+        (
+            "(let ((g (replace (generator '(a b)) '(b c) '(x)))) (list (call g 'e) (call g 'e) (call g 'e) (call g 'f)))",
+            "(a b e f)",
+        ),
+    ]);
+}
+
+#[test]
+fn replace_takes_three_things_in_order_and_something_to_replace() {
+    for things in ["'(1)", "(generator 1)"] {
+        for (call, error) in [
+            ("(replace {} {a 1} '(1))", "not a list, a string, an integer or a generator: {a 1}"),
+            ("(replace {} '(1) 'a)", "not a list, a string, an integer or a generator: a"),
+            ("(replace {} () '(1))", "nothing to replace: ()"),
+            ("(replace {} \"\" \"a\")", "nothing to replace: \"\""),
+            ("(replace {} '(1))", "wrong number of arguments: replace"),
+        ] {
+            let call = call.replacen("{}", things, 1);
+            assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
+        }
+    }
+    each(&[("(replace {a 1} '(1) '(2))", "1:1: not a list, a string, an integer or a generator: {a 1}")]);
+}

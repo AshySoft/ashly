@@ -12,7 +12,7 @@ use crate::real::{Domain, arctangent, real};
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{join, recase, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::walk::{chain, drop, flatten, half, mismatch, partition, search, sequence, slice, take, zip};
+use crate::walk::{chain, drop, flatten, half, mismatch, partition, replace, search, sequence, slice, take, zip};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -46,6 +46,7 @@ pub(crate) enum Builtin {
     Half,
     Mismatch,
     Search,
+    Replace,
     Sequence,
     Sort,
     Cycle,
@@ -141,6 +142,7 @@ impl Builtin {
             "half" => Self::Half,
             "mismatch" => Self::Mismatch,
             "search" => Self::Search,
+            "replace" => Self::Replace,
             "sequence" => Self::Sequence,
             "sort" => Self::Sort,
             "cycle" => Self::Cycle,
@@ -403,6 +405,7 @@ pub(crate) fn compute(
         (Builtin::Half, [things]) => half(things),
         (Builtin::Mismatch, [left, right]) => mismatch(left, right),
         (Builtin::Search, [things, part]) => search(things, part),
+        (Builtin::Replace, [things, part, new]) => replace(things, part, new),
         (Builtin::Sequence, [things]) => sequence(things),
         (Builtin::Natural, [count]) => natural(count).map(|_| count.clone()),
         (Builtin::Slice, [things, from, to]) => {

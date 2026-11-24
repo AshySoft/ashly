@@ -190,8 +190,8 @@ pub(crate) fn search(things: &Value, part: &Value) -> Result<Value, ErrorKind> {
         let before = text.find(part.as_str()).map(|end| text[..end].chars().count());
         return Ok(before.map_or(Value::False, position));
     }
-    let (mut place, mut part) = (start(sequence(things)?)?, start(sequence(part)?)?);
-    let part: Vec<Value> = iter::from_fn(|| advance(&mut part)).collect();
+    let mut place = start(sequence(things)?)?;
+    let part = all(part)?;
     let mut found = VecDeque::with_capacity(part.len());
     let mut at = 0;
     while found.len() < part.len() || !found.iter().zip(&part).all(|(thing, other)| equal(thing, other)) {
@@ -203,6 +203,35 @@ pub(crate) fn search(things: &Value, part: &Value) -> Result<Value, ErrorKind> {
         found.push_back(thing);
     }
     Ok(Value::Integer(at))
+}
+
+pub(crate) fn replace(things: &Value, part: &Value, new: &Value) -> Result<Value, ErrorKind> {
+    let nothing = || ErrorKind::NothingToReplace(culprit(part));
+    if let (Value::String(text), Value::String(part), Value::String(new)) = (things, part, new) {
+        let part = Some(part.as_str()).filter(|part| !part.is_empty()).ok_or_else(nothing)?;
+        return Ok(Value::String(Rc::new(text.replace(part, new))));
+    }
+    let (walked, sought, put) = (all(things)?, all(part)?, all(new)?);
+    if sought.is_empty() {
+        return Err(nothing());
+    }
+    let mut replaced = Vec::with_capacity(walked.len());
+    let mut left = walked.as_slice();
+    while let [first, rest @ ..] = left {
+        if left.len() >= sought.len() && left.iter().zip(&sought).all(|(thing, other)| equal(thing, other)) {
+            replaced.extend_from_slice(&put);
+            left = &left[sought.len()..];
+        } else {
+            replaced.push(first.clone());
+            left = rest;
+        }
+    }
+    gather(things, &replaced)
+}
+
+fn all(things: &Value) -> Result<Vec<Value>, ErrorKind> {
+    let mut place = start(sequence(things)?)?;
+    Ok(iter::from_fn(|| advance(&mut place)).collect())
 }
 
 fn position(at: usize) -> Value {
