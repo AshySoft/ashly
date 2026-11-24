@@ -89,4 +89,43 @@ fn anything_but_a_table_or_a_list_holds_no_keys() {
 fn a_long_list_is_searched_to_its_end() {
     assert_eq!(load(&format!("(get (zip (range 1 {LONG}) (range 2 {LONG})) (- {LONG} 1))")), LONG.to_string());
     assert_eq!(load(&format!("(has-key? (range 1 {LONG}) 0)")), "false");
+    assert_eq!(load(&format!("(length (keys (range 1 {LONG})))")), (LONG / 2).to_string());
+}
+
+#[test]
+fn keys_and_values_list_those_of_a_table_in_its_order() {
+    each(&[
+        ("(list (keys {a 1 b 2}) (values {a 1 b 2}))", "((a b) (1 2))"),
+        ("(list (keys {}) (values {}))", "(() ())"),
+        ("(let ((t (with {a 1 b 2} 'c 3 'a 4))) (list (keys t) (values t)))", "((a b c) (4 2 3))"),
+        ("(values {a '(1) b {c 1}})", "((1) {c 1})"),
+    ]);
+}
+
+#[test]
+fn keys_and_values_list_those_of_a_list() {
+    each(&[
+        ("(list (keys ()) (values ()))", "(() ())"),
+        ("(list (keys '(a 1 b 2)) (values '(a 1 b 2)))", "((a b) (1 2))"),
+        ("(list (keys '((a 1) (b 2) (c 3))) (values '((a 1) (b 2) (c 3))))", "((a b c) (1 2 3))"),
+        ("(list (keys '(((0 1) x))) (values '(:a (1 2))))", "(((0 1)) ((1 2)))"),
+        ("(list (keys '(a 1 a 2)) (values '((a 1) (a 2))))", "((a a) (1 2))"),
+        ("(let ((l '(a 1 b 2))) (zip (keys l) (values l)))", "((a 1) (b 2))"),
+    ]);
+}
+
+#[test]
+fn keys_and_values_read_the_whole_list() {
+    for function in ["keys", "values"] {
+        for (list, error) in [
+            ("((a 1) 5)", "not a pair: 5"),
+            ("((a 1) (b))", "not a pair: (b)"),
+            ("(a 1 b)", "no value for key: b"),
+            ("(a 1 (b) 2)", "not a key: (b)"),
+        ] {
+            assert_eq!(load(&format!("(list\n  ({function} '{list}))")), format!("2:3: {error}"));
+        }
+        assert_eq!(load(&format!("({function} 5)")), "1:1: not a list or a table: 5");
+        assert_eq!(load(&format!("({function})")), format!("1:1: wrong number of arguments: {function}"));
+    }
 }

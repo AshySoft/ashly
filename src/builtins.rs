@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::iter;
 use std::rc::Rc;
 
 use crate::analyzer::{elements, items};
@@ -8,6 +9,8 @@ use crate::printer::{Culprit, culprit};
 use crate::table::{Table, contents};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::zip;
+
+type Association<'a> = (&'a Value, &'a Value);
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -33,6 +36,8 @@ pub(crate) enum Builtin {
     HasKey,
     Has,
     Pairs,
+    Keys,
+    Values,
     Length,
     Equal,
     Not,
@@ -100,6 +105,8 @@ impl Builtin {
             "has-key?" => Self::HasKey,
             "has?" => Self::Has,
             "pairs" => Self::Pairs,
+            "keys" => Self::Keys,
+            "values" => Self::Values,
             "length" => Self::Length,
             "equal" => Self::Equal,
             "not" => Self::Not,
@@ -274,6 +281,8 @@ pub(crate) fn compute(
         (Builtin::HasKey, [collection, key]) => Ok(truth(lookup(collection, key)?.is_some())),
         (Builtin::Has, [collection, value]) => has(collection, value).map(truth),
         (Builtin::Pairs, [table]) => Ok(of(table)?.pairs()),
+        (Builtin::Keys, [collection]) => each(collection, |(key, _)| key),
+        (Builtin::Values, [collection]) => each(collection, |(_, value)| value),
         (Builtin::Length, [collection]) => length(collection),
         (Builtin::Equal, [left, right]) => Ok(truth(equal(left, right))),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
@@ -397,21 +406,12 @@ fn nth(index: &Value, list: &Value) -> Result<Value, ErrorKind> {
 }
 
 fn lookup<'a>(collection: &'a Value, key: &Value) -> Result<Option<&'a Value>, ErrorKind> {
-    match collection {
-        Value::Table(table) => table.get(key),
-        Value::Cons(cell) if matches!(cell.first, Value::Cons(_)) => lookup_pairs(collection, key),
-        Value::Cons(_) | Value::Empty => lookup_turns(collection, key),
-        _ => Err(ErrorKind::HoldsNothing(culprit(collection))),
+    if let Value::Table(table) = collection {
+        return table.get(key);
     }
-}
-
-fn lookup_pairs<'a>(list: &'a Value, key: &Value) -> Result<Option<&'a Value>, ErrorKind> {
     let same = equal_to(key);
-    for pair in items(list) {
-        let mut parts = items(pair);
-        let (Some(held), Some(value), None) = (parts.next(), parts.next(), parts.next()) else {
-            return Err(ErrorKind::NotAPair(culprit(pair)));
-        };
+    for association in associations(collection)? {
+        let (held, value) = association?;
         if same(held) {
             return Ok(Some(value));
         }
@@ -419,18 +419,41 @@ fn lookup_pairs<'a>(list: &'a Value, key: &Value) -> Result<Option<&'a Value>, E
     Ok(None)
 }
 
-fn lookup_turns<'a>(list: &'a Value, key: &Value) -> Result<Option<&'a Value>, ErrorKind> {
+fn each(collection: &Value, part: fn(Association<'_>) -> &Value) -> Result<Value, ErrorKind> {
+    let parts: Vec<Value> = match collection {
+        Value::Table(table) => {
+            table.entries().into_iter().map(|entry| part((&entry.key, &entry.value)).clone()).collect()
+        }
+        _ => associations(collection)?.map(|held| held.map(|held| part(held).clone())).collect::<Result<_, _>>()?,
+    };
+    Ok(Value::list(&parts))
+}
+
+fn associations(list: &Value) -> Result<impl Iterator<Item = Result<Association<'_>, ErrorKind>>, ErrorKind> {
+    let paired = match list {
+        Value::Cons(cell) => matches!(cell.first, Value::Cons(_)),
+        Value::Empty => false,
+        _ => return Err(ErrorKind::HoldsNothing(culprit(list))),
+    };
     let mut parts = items(list);
-    while let Some(held) = parts.next() {
-        if !held.is_key() {
-            return Err(ErrorKind::NotAKey(culprit(held)));
-        }
-        let value = parts.next().ok_or_else(|| ErrorKind::NoKeyValue(culprit(held)))?;
-        if equal_atoms(held, key) {
-            return Ok(Some(value));
-        }
+    Ok(iter::from_fn(move || {
+        let held = parts.next()?;
+        Some(if paired {
+            pair(held)
+        } else if held.is_key() {
+            parts.next().map(|value| (held, value)).ok_or_else(|| ErrorKind::NoKeyValue(culprit(held)))
+        } else {
+            Err(ErrorKind::NotAKey(culprit(held)))
+        })
+    }))
+}
+
+fn pair(list: &Value) -> Result<Association<'_>, ErrorKind> {
+    let mut parts = items(list);
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(key), Some(value), None) => Ok((key, value)),
+        _ => Err(ErrorKind::NotAPair(culprit(list))),
     }
-    Ok(None)
 }
 
 fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
