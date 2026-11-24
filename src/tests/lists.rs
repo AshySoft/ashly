@@ -429,7 +429,7 @@ fn finds_function_may_find_and_return_from_outside() {
 
 #[test]
 fn an_error_in_find_any_and_every_stands_at_their_call_or_in_the_function() {
-    for name in ["find", "any?"] {
+    for name in ["find", "any?", "every?"] {
         let goes_on = if name == "every?" { "odd?" } else { "even?" };
         assert_eq!(load(&format!("(list\n  ({name} 'even? 'a))")), "2:3: not a list, a table or an integer: a");
         assert_eq!(load(&format!("({name} '{goes_on} '(1 . 3))")), "1:1: not a list: 3");
@@ -453,4 +453,18 @@ fn any_tells_whether_its_function_accepts_something_and_stops_there() {
         "(true false true)"
     );
     assert_eq!(load("(let ((n 0)) (list (any? (fn (x) (set n (+ n 1)) (= x 3)) 1000) n))"), "(true 4)");
+}
+
+#[test]
+fn every_tells_whether_its_function_accepts_everything_and_stops_at_one_it_does_not() {
+    assert_eq!(load("(list (every? 'even? '(2 4)) (every? 'even? '(2 3)) (every? 'even? ()))"), "(true false true)");
+    assert_eq!(
+        load("(list (every? 'not '(false false)) (every? (fn (x) ()) '(1 2)) (every? 'identity '(1 false)))"),
+        "(true true false)"
+    );
+    assert_eq!(
+        load("(list (every? 'zero? 1) (every? 'zero? 2) (every? (fn (pair) (equal (car pair) 'b)) {b 2}))"),
+        "(true false true)"
+    );
+    assert_eq!(load("(let ((n 0)) (list (every? (fn (x) (set n (+ n 1)) (< x 3)) 1000) n))"), "(false 4)");
 }

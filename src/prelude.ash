@@ -112,6 +112,11 @@
     (if (call f thing) (return any? true) ()))
   false)
 
+(fn every? (f things)
+  (for (thing things)
+    (if (call f thing) () (return every? false)))
+  true)
+
 (fn filter (f things)
   (let ((kept ()) (list ()))
     (for (thing things)
