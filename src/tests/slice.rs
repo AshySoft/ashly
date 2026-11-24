@@ -508,3 +508,45 @@ fn replace_takes_three_things_in_order_and_something_to_replace() {
     }
     each(&[("(replace {a 1} '(1) '(2))", "1:1: not a list, a string, an integer or a generator: {a 1}")]);
 }
+
+#[test]
+fn starts_with_and_ends_with_tell_a_part_at_either_end() {
+    for (things, part, starts, ends) in [
+        ("\"elf-king\"", "\"elf\"", true, false),
+        ("\"elf-king\"", "\"king\"", false, true),
+        ("\"élf\"", "\"élf\"", true, true),
+        ("\"elf\"", "\"elf-king\"", false, false),
+        ("\"elf\"", "\"\"", true, true),
+        ("\"\"", "\"\"", true, true),
+        ("\"\"", "\"a\"", false, false),
+        ("'(1 2 3)", "'(1 2)", true, false),
+        ("'(1 2 3)", "'(2 3.0)", false, true),
+        ("'((1 2) 3)", "'(1 2)", false, false),
+        ("()", "()", true, true),
+        ("5", "2", true, false),
+        ("\"abc\"", "'(\"b\" \"c\")", false, true),
+        ("(generator '(1 2 3))", "'(1 2)", true, false),
+        ("(generator '(1 2 3))", "'(3)", false, true),
+        ("(generator ())", "'(3)", false, false),
+        ("'(1 2 3)", "(generator '(2 3))", false, true),
+        ("(generator 3)", "(generator 3)", true, true),
+    ] {
+        let form = format!("(list (starts-with? {things} {part}) (ends-with? {things} {part}))");
+        assert_eq!(load(&form), format!("({starts} {ends})"), "{form}");
+    }
+    each(&[("(let ((g (generator '(a b c d)))) (list (starts-with? g '(a b)) (collect g)))", "(true (c d))")]);
+}
+
+#[test]
+fn starts_with_and_ends_with_take_two_things_in_order() {
+    for name in ["starts-with?", "ends-with?"] {
+        for (arguments, error) in [
+            ("{a 1} '((a 1))", "not a list, a string, an integer or a generator: {a 1}"),
+            ("'((a 1)) {a 1}", "not a list, a string, an integer or a generator: {a 1}"),
+            ("\"elf\" 'e", "not a list, a string, an integer or a generator: e"),
+        ] {
+            assert_eq!(load(&format!("(list\n  ({name} {arguments}))")), format!("2:3: {error}"));
+        }
+        assert_eq!(load(&format!("({name} \"elf\")")), format!("1:1: wrong number of arguments: {name}"));
+    }
+}

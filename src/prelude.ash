@@ -281,6 +281,14 @@
             (if (any? 'empty? tails) (return search (- at (length part))) ()))
           false))))
 
+(fn starts-with? (things part)
+  (let ((things (inner sequence things)) (part (collect (inner sequence part))))
+    (= (collect (take things (length part))) part)))
+
+(fn ends-with? (things part)
+  (let ((things (inner sequence things)) (part (collect (inner sequence part))))
+    (= (collect (take (if (fn? things) (collect things) things) (- (length part)))) part)))
+
 (fn replace (things part new)
   (let ((part (if (fn? part) (collect part) part))
         (new (if (fn? new) (collect new) new)))
