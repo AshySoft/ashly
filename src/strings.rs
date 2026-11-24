@@ -10,12 +10,14 @@ use crate::walk::{advance, start};
 
 const COMBINED_ACCENTS: RangeInclusive<char> = '\u{300}'..='\u{36f}';
 
-pub(crate) fn string(value: &Value) -> Value {
-    if let Value::String(_) = value {
-        return value.clone();
+pub(crate) fn string(values: &[Value]) -> Value {
+    if let [string @ Value::String(_)] = values {
+        return string.clone();
     }
     let mut text = String::new();
-    write_text(&mut text, value);
+    for value in values {
+        write_text(&mut text, value);
+    }
     Value::String(Rc::new(text))
 }
 

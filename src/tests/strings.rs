@@ -29,9 +29,12 @@ fn string_gives_any_other_value_as_it_prints() {
 }
 
 #[test]
-fn string_takes_one_value() {
-    assert_eq!(load("(string)"), "1:1: wrong number of arguments: string");
-    assert_eq!(load("(string 'a 'b)"), "1:1: wrong number of arguments: string");
+fn string_gives_one_string_of_any_number_of_values() {
+    assert_eq!(
+        load("(list (string) (string \"HP: \" 5 \"/\" 10) (string 'make- :elf 1.5 '(\"a\") \"\"))"),
+        "(\"\" \"HP: 5/10\" \"make-elf1.5(\\\"a\\\")\")"
+    );
+    assert_eq!(load("(list (string '(a b)...) (map 'string '(1 a)))"), "(\"ab\" (\"1\" \"a\"))");
 }
 
 #[test]

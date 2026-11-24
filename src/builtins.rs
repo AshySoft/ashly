@@ -497,7 +497,7 @@ pub(crate) fn compute(
         (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::Symbol, [value]) => symbol(value, symbols),
         (Builtin::Number, [value]) => read_number(value),
-        (Builtin::String, [value]) => Ok(string(value)),
+        (Builtin::String, values) => Ok(string(values)),
         (Builtin::Join, [things, separator]) => join(things, separator),
         (Builtin::Abs, [value]) => of_kind(value, name, i64::checked_abs, f64::abs),
         (Builtin::Ceiling, [value]) => of_kind(value, name, Some, f64::ceil),
