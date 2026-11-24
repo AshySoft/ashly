@@ -51,6 +51,7 @@ pub(crate) enum Builtin {
     Int,
     Float,
     Power,
+    Log,
     Gcd,
     Lcm,
     Even,
@@ -126,6 +127,7 @@ impl Builtin {
             "round" => Self::Round,
             "int" => Self::Int,
             "expt" => Self::Power,
+            "log" => Self::Log,
             "gcd" => Self::Gcd,
             "lcm" => Self::Lcm,
             "even?" => Self::Even,
@@ -304,6 +306,7 @@ pub(crate) fn compute(
         (Builtin::Int, [value]) => int(value, name),
         (Builtin::Float, [value]) => float(value),
         (Builtin::Power, [base, exponent]) => power(base, exponent, name),
+        (Builtin::Log, [value, options @ ..]) => log(value, options),
         (Builtin::Gcd, integers) => gcd(integers, name),
         (Builtin::Lcm, integers) => lcm(integers, name),
         (Builtin::Even, [value]) => Ok(truth(parity(value)? == 0)),
@@ -441,6 +444,28 @@ fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
         return Err(ErrorKind::NotAName(culprit(value)));
     }
     Ok(Value::Keyword(symbols.intern(&name)))
+}
+
+fn log(value: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
+    let operand = |value| number(value).map(Number::float).ok_or_else(|| ErrorKind::NotANumber(culprit(value)));
+    let number = operand(value)?;
+    if number <= 0.0 {
+        return Err(ErrorKind::LogarithmOf(culprit(value)));
+    }
+    let log = match option(options, "base")? {
+        None => number.ln(),
+        Some(value) => match operand(value)? {
+            base if base <= 0.0 || base == 1.0 => {
+                return Err(ErrorKind::LogarithmTo(culprit(value)));
+            }
+            base => {
+                let log = number.ln() / base.ln();
+                let whole = log.round();
+                if base.powf(whole) == number { whole } else { log }
+            }
+        },
+    };
+    Ok(Value::Float(Float::new(log)))
 }
 
 fn gcd(integers: &[Value], name: &Symbol) -> Result<Value, ErrorKind> {
