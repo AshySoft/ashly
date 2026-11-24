@@ -22,6 +22,7 @@ mod prelude;
 mod printer;
 mod reader;
 mod slice;
+mod sort;
 mod spread;
 mod stop;
 mod strings;

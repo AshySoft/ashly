@@ -7,6 +7,7 @@ use crate::error::ErrorKind;
 use crate::mappings::{Index, each, gather, get, get_each, lookup, only, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
 use crate::reader::is_keyword;
+use crate::sort::sort;
 use crate::strings::{join, string};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::{chain, drop, flatten, partition, slice, take, zip};
@@ -40,6 +41,7 @@ pub(crate) enum Builtin {
     Whole,
     Take,
     Drop,
+    Sort,
     Cycle,
     Table,
     With,
@@ -97,7 +99,7 @@ pub(crate) enum Comparison {
 }
 
 #[derive(Clone, Copy)]
-enum Number {
+pub(crate) enum Number {
     Integer(i64),
     Float(f64),
 }
@@ -117,6 +119,7 @@ impl Builtin {
             "whole" => Self::Whole,
             "take" => Self::Take,
             "drop" => Self::Drop,
+            "sort" => Self::Sort,
             "cycle" => Self::Cycle,
             _ => unreachable!("the prelude names no other"),
         }
@@ -323,6 +326,7 @@ pub(crate) fn compute(
         (Builtin::Whole, [value]) => whole(value).map(Value::Integer),
         (Builtin::Take, [things, count]) => take(things, whole(count)?),
         (Builtin::Drop, [things, count]) => drop(things, whole(count)?),
+        (Builtin::Sort, [things, keys, reverse]) => sort(things, keys, !matches!(reverse, Value::False)),
         (Builtin::Natural, [count]) => natural(count).map(|_| count.clone()),
         (Builtin::Slice, [things, from, to]) => {
             let to = if matches!(to, Value::False) { usize::MAX } else { natural(to)? };
@@ -666,7 +670,7 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
     }
 }
 
-fn number(value: &Value) -> Option<Number> {
+pub(crate) fn number(value: &Value) -> Option<Number> {
     match *value {
         Value::Integer(integer) => Some(Number::Integer(integer)),
         Value::Float(float) => Some(Number::Float(float.get())),
@@ -773,7 +777,7 @@ fn compare(comparison: Comparison, arguments: &[Value]) -> Result<Value, ErrorKi
     Ok(truth(pairs.all(|(left, right)| comparison.holds(order(left, right)))))
 }
 
-fn order(left: Number, right: Number) -> Ordering {
+pub(crate) fn order(left: Number, right: Number) -> Ordering {
     match (left, right) {
         (Number::Integer(left), Number::Integer(right)) => left.cmp(&right),
         (Number::Float(left), Number::Float(right)) => left.total_cmp(&right),

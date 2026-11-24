@@ -241,6 +241,14 @@
                     (set front (rest front) held (- held 1))
                     thing))))))))
 
+(fn sort (things :by 'identity :reverse false)
+  (if (fn? things)
+      (let ((sorted false))
+        (fn (end)
+          (if sorted sorted (set sorted (generator (sort (collect things) :by by :reverse reverse))))
+          (call sorted end)))
+      (inner sort things (if (equal by 'identity) false (map by (collect things))) reverse)))
+
 (fn cycle (collection :from 0 :to false)
   (inner cycle collection from to))
 

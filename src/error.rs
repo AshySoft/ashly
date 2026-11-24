@@ -99,6 +99,7 @@ pub enum ErrorKind {
     ZeroStep,
     NegativeCount(Culprit),
     CountBelowOne(Culprit),
+    Unordered(Culprit),
     Signaled(String),
 }
 
@@ -228,6 +229,7 @@ impl Display for ErrorKind {
             Self::NotAString(value) => write!(f, "not a string: {value}"),
             Self::FunctionInCode => f.write_str("function object in code"),
             Self::ZeroStep => f.write_str("step of 0"),
+            Self::Unordered(value) => write!(f, "can't be ordered: {value}"),
             Self::CountBelowOne(count) => write!(f, "count below 1: {count}"),
             Self::NegativeCount(count) => write!(f, "count below 0: {count}"),
             Self::LogarithmOf(number) => write!(f, "logarithm of {number}"),
