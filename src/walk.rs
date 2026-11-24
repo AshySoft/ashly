@@ -86,3 +86,15 @@ pub(crate) fn partition(count: usize, things: &Value, even: bool) -> Result<Valu
     }
     Ok(Value::list(&groups))
 }
+
+pub(crate) fn chain(things: &Value) -> Result<Value, ErrorKind> {
+    let mut place = start(things.clone())?;
+    let mut chained = Vec::new();
+    while let Some(thing) = advance(&mut place) {
+        let mut place = start(thing)?;
+        while let Some(thing) = advance(&mut place) {
+            chained.push(thing);
+        }
+    }
+    Ok(Value::list(&chained))
+}

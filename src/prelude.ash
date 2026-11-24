@@ -159,6 +159,19 @@
             (if (or (empty? group) (and ended even)) end (reverse group)))))
       (inner partition n things even)))
 
+(fn chain (things)
+  (if (or (fn? things) (any? 'fn? things))
+      (let ((outer (generator things)) (current (generator ())) (ended false))
+        (fn (end)
+          (let ((thing (call current end)))
+            (until (or ended (not (equal thing end)))
+              (let ((more (call outer end)))
+                (if (equal more end)
+                    (set ended true)
+                    (set current (generator more) thing (call current end)))))
+            thing)))
+      (inner chain things)))
+
 (fn join (things :separator "")
   (inner join (if (fn? things) (collect things) things) separator))
 

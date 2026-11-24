@@ -1,6 +1,7 @@
 mod builtins;
 mod calls;
 mod case;
+mod chain;
 mod disassembly;
 mod files;
 mod for_loops;
