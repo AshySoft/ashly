@@ -95,6 +95,7 @@ pub(crate) enum Builtin {
     BitSet,
     BitField,
     BitString,
+    Wrap(fn(i64) -> i64),
     Gcd,
     Lcm,
     Even,
@@ -176,6 +177,7 @@ impl Builtin {
                 | Self::Power
                 | Self::Extreme(_)
                 | Self::Log
+                | Self::Wrap(_)
                 | Self::BitNot
                 | Self::Bits(..)
                 | Self::BitShift
@@ -267,6 +269,12 @@ impl Builtin {
             "bit-set?" => Self::BitSet,
             "bit-field" => Self::BitField,
             "bit-string" => Self::BitString,
+            "uint8" => Self::Wrap(|bits| (bits as u8).into()),
+            "uint16" => Self::Wrap(|bits| (bits as u16).into()),
+            "uint32" => Self::Wrap(|bits| (bits as u32).into()),
+            "int8" => Self::Wrap(|bits| (bits as i8).into()),
+            "int16" => Self::Wrap(|bits| (bits as i16).into()),
+            "int32" => Self::Wrap(|bits| (bits as i32).into()),
             "gcd" => Self::Gcd,
             "lcm" => Self::Lcm,
             "even?" => Self::Even,
@@ -486,6 +494,7 @@ pub(crate) fn compute(
         (Builtin::Real(of, domain), [value]) => real(value, name, of, domain),
         (Builtin::Arctangent, [y, options @ ..]) => arctangent(y, options),
         (Builtin::Near, [x, y, rel, abs]) => near(x, y, rel, abs).map(truth),
+        (Builtin::Wrap(wrap), [value]) => Ok(Value::Integer(wrap(whole(value)?))),
         (Builtin::BitNot, [value]) => bits::complement(value),
         (Builtin::Bits(first, combined), values) => bits::combine(values, first.into(), combined),
         (Builtin::BitShift, [value, count]) => bits::shift(value, count),

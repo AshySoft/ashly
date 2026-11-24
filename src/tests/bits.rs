@@ -96,6 +96,29 @@ fn a_string_of_bits_reads_back() {
 }
 
 #[test]
+fn an_integer_wraps_to_fewer_bits() {
+    each(&[
+        ("(list (uint8 300) (uint8 -1) (uint8 255) (uint8 256) (uint8 int-min))", "(44 255 255 0 0)"),
+        ("(list (uint16 65536) (uint16 -2) (uint32 -1) (uint32 int-max))", "(0 65534 4294967295 4294967295)"),
+        ("(list (int8 200) (int8 127) (int8 128) (int8 -129) (int8 int-max))", "(-56 127 -128 127 -1)"),
+        ("(list (int16 65535) (int16 32768) (int32 2147483648) (int32 4294967296))", "(-1 -32768 -2147483648 0)"),
+        ("(every? (fn (n) (= (uint8 n) (bit-and n uint8-max))) (range -600 600))", "true"),
+        ("(every? (fn (n) (= (int8 n) (- (uint8 (+ n (+ int8-max 1))) (+ int8-max 1)))) (range -600 600))", "true"),
+    ]);
+    for name in ["uint8", "uint16", "uint32", "int8", "int16", "int32"] {
+        each(&[
+            (&format!("({name} 1.5)"), "1:1: not an integer: 1.5"),
+            (&format!("({name})"), &format!("1:1: wrong number of arguments: {name}")),
+            (&format!("({name} 1 2)"), &format!("1:1: wrong number of arguments: {name}")),
+            (
+                &format!("(list (= {name}-min ({name} (+ {name}-max 1))) ({name} {name}-max))"),
+                &format!("(true {})", load(&format!("{name}-max"))),
+            ),
+        ]);
+    }
+}
+
+#[test]
 fn bit_operators_take_integers() {
     for (call, error) in [
         ("(bit-not 1.0)", "not an integer: 1.0"),
