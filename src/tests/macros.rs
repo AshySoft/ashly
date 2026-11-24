@@ -198,9 +198,8 @@ fn expand_sees_a_global_macro_a_local_function_hides() {
 }
 
 #[test]
-fn expand_is_called_through_call_and_apply() {
+fn expand_is_called_through_call() {
     assert_eq!(load("(call 'expand '(and a b))"), "(if a b false)");
-    assert_eq!(load("(apply 'expand '((and a b)))"), "(if a b false)");
 }
 
 #[test]

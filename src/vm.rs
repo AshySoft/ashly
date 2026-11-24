@@ -740,21 +740,12 @@ impl Interpreter {
             if matches!(builtin, Builtin::Expand) {
                 return self.expand(&name, start, tail);
             }
-            let spreads = matches!(builtin, Builtin::Apply);
-            if self.machine.stack.len() - start < 1 + usize::from(spreads) {
+            if self.machine.stack.len() == start {
                 return Err(self.fail(ErrorKind::ArgumentCount(culprit(name.name()))));
             }
             let function = self.machine.stack.remove(start);
-            let target = self.resolve(&function)?;
-            if spreads {
-                let list = self.machine.pop();
-                let Some(spread) = elements(&list) else {
-                    return Err(self.fail(ErrorKind::NotAList(culprit(&list))));
-                };
-                self.machine.stack.extend(spread.into_iter().cloned());
-            }
-            match target {
-                Target::Builtin(next @ (Builtin::Call | Builtin::Apply | Builtin::Expand), next_name) => {
+            match self.resolve(&function)? {
+                Target::Builtin(next @ (Builtin::Call | Builtin::Expand), next_name) => {
                     (builtin, name) = (next, next_name);
                 }
                 target => return self.enter_target(target, self.machine.stack.len() - start, tail),

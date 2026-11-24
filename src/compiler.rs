@@ -631,7 +631,7 @@ impl<'a> Compiler<'a> {
             Callee::Builtin(builtin, name) => {
                 let index = push(&mut self.state().code.builtins, (*builtin, name.clone()));
                 match builtin {
-                    Builtin::Call | Builtin::Apply | Builtin::Expand => Op::Dynamic { builtin: index, count, tail },
+                    Builtin::Call | Builtin::Expand => Op::Dynamic { builtin: index, count, tail },
                     _ => Op::Builtin { builtin: index, count },
                 }
             }

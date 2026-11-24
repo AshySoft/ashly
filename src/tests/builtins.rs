@@ -6,15 +6,15 @@ fn call_calls_a_function_object_with_the_arguments_after_it() {
 }
 
 #[test]
-fn call_and_apply_resolve_a_full_name_to_its_global_function() {
-    assert_eq!(load("(fn f () 'global) (list (call '/user/f) (apply '/user/f ()))"), "(global global)");
+fn call_resolves_a_full_name_to_its_global_function() {
+    assert_eq!(load("(fn f () 'global) (call '/user/f)"), "global");
     assert_eq!(load("(fn f () 'global) (flet ((f () 'local)) (call '/user/f))"), "global");
 }
 
 #[test]
-fn call_and_apply_resolve_a_plain_name_only_to_a_core_function() {
+fn call_resolves_a_plain_name_only_to_a_core_function() {
     assert_eq!(load("(fn f () 'global) (call 'f)"), "1:19: undefined function: /core/f");
-    assert_eq!(load("(flet ((f () 'local)) (apply 'f ()))"), "1:23: undefined function: /core/f");
+    assert_eq!(load("(flet ((f () 'local)) (call 'f))"), "1:23: undefined function: /core/f");
 }
 
 #[test]
@@ -23,7 +23,7 @@ fn call_resolves_a_symbol_naming_a_builtin_function() {
 }
 
 #[test]
-fn call_and_apply_refuse_a_value_that_names_no_function() {
+fn call_refuses_a_value_that_names_no_function() {
     for (function, error) in [
         ("1", "not a function: 1"),
         (":first", "not a function: :first"),
@@ -32,24 +32,12 @@ fn call_and_apply_refuse_a_value_that_names_no_function() {
         ("'other/f", "no module is loaded as other: other/f"),
     ] {
         assert_eq!(load(&format!("(call {function})")), format!("1:1: {error}"));
-        assert_eq!(load(&format!("(apply {function} ())")), format!("1:1: {error}"));
     }
 }
 
 #[test]
-fn apply_spreads_its_last_argument_after_the_others() {
-    assert_eq!(load("(apply 'list 1 2 '(3 4))"), "(1 2 3 4)");
-    assert_eq!(load("(apply (fn (:a false) a) '(:a 1))"), "1");
-}
-
-#[test]
-fn apply_needs_a_list_last() {
-    assert_eq!(load("(apply 'list 1 2)"), "1:1: not a list: 2");
-}
-
-#[test]
-fn a_chain_of_call_and_apply_costs_no_depth() {
-    let text = format!("(apply 'call '({}list 1))", "call ".repeat(DEPTH_LIMIT + 1));
+fn a_chain_of_calls_costs_no_depth() {
+    let text = format!("(call '({}list 1)...)", "call ".repeat(DEPTH_LIMIT + 1));
     assert_eq!(load(&text), "(1)");
 }
 
@@ -96,7 +84,6 @@ fn an_error_naming_a_value_shows_each_line_break_as_one_character_written_backsl
 fn each_builtin_function_refuses_a_wrong_number_of_arguments() {
     let calls = [
         "(call)",
-        "(apply 'list)",
         "(error)",
         "(error \"a\" \"b\")",
         "(cons 1)",
@@ -159,6 +146,12 @@ fn list_builds_a_list_of_its_arguments() {
 #[test]
 fn not_is_true_only_of_false() {
     assert_eq!(load("(list (not false) (not ()) (not 0))"), "(true false false)");
+}
+
+#[test]
+fn apply_is_a_name_like_any_other() {
+    assert_eq!(load("(apply 'list '(1))"), "1:1: undefined function: apply");
+    assert_eq!(load("(fn apply (f list) (call f list...)) (apply 'list '(1 2))"), "(1 2)");
 }
 
 #[test]

@@ -14,7 +14,6 @@ const OPERAND: &str = "an identity stands in for a missing operand";
 #[derive(Clone, Copy)]
 pub(crate) enum Builtin {
     Call,
-    Apply,
     Expand,
     Error,
     Cons,
@@ -80,7 +79,6 @@ impl Builtin {
     pub(crate) fn named(name: &str) -> Option<Self> {
         Some(match name {
             "call" => Self::Call,
-            "apply" => Self::Apply,
             "expand" => Self::Expand,
             "error" => Self::Error,
             "cons" => Self::Cons,

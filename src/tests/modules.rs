@@ -122,7 +122,7 @@ fn a_macro_returns_from_the_function_it_defines_by_whichever_name_it_is_given() 
 fn core_operators_go_by_full_names_too() {
     assert_eq!(load("(list (core/+ 1 2) (core/count 'core/not '(false)) (core/and 1 2))"), "(3 1 2)");
     assert_eq!(
-        load("(list (call 'core/first '(1)) (apply 'core/map 'not '((1))) (expand '(core/and 1 2)))"),
+        load("(list (call 'core/first '(1)) (call 'core/map '(not (1))...) (expand '(core/and 1 2)))"),
         "(1 (false) (if 1 2 false))"
     );
     assert_eq!(load("(core/nothing)"), "1:1: undefined function: /core/nothing");

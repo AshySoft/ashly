@@ -78,7 +78,7 @@ fn zip_goes_over_long_lists_without_costing_depth() {
 
 #[test]
 fn the_list_functions_go_over_a_zip() {
-    assert_eq!(load("(map (fn (row) (apply '+ row)) (zip '(1 2 3) '(10 20 30)))"), "(11 22 33)");
+    assert_eq!(load("(map (fn (row) (+ row...)) (zip '(1 2 3) '(10 20 30)))"), "(11 22 33)");
     assert_eq!(load("(count (fn (row) (let (((x y) row)) (= x y))) (zip '(1 2 3) '(1 5 3)))"), "2");
 }
 
