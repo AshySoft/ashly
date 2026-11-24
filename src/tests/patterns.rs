@@ -156,9 +156,31 @@ fn a_malformed_pattern_is_refused() {
 }
 
 #[test]
-fn functions_take_no_patterns() {
-    assert_eq!(load("(fn f ((a b)) a)"), "1:7: not a name: (a b)");
-    assert_eq!(load("(fn ((a b)) a)"), "1:5: not a name: (a b)");
+fn functions_take_patterns() {
+    assert_eq!(load("(fn area ((w h)) (* w h)) (area '(3 4))"), "12");
+    assert_eq!(load("(flet ((f ((a b) c) (list a b c))) (f '(1 2) 3))"), "(1 2 3)");
+    assert_eq!(load("(call (fn ((a (b &rest c)) d) (list a b c d)) '(1 (2 3 4)) 5)"), "(1 2 (3 4) 5)");
+    assert_eq!(load("(map (fn ((k v)) (list v k)) {a 1 b 2})"), "((1 a) (2 b))");
+    assert_eq!(load("(filter (fn ((name age)) (> age 17)) '((bo 20) (al 5)))"), "((bo 20))");
+    assert_eq!(load("(fn f ((a b) &rest c) (list a b c)) (f '(1 2) 3 4)"), "(1 2 (3 4))");
+}
+
+#[test]
+fn an_argument_that_does_not_match_a_functions_pattern_is_an_error_at_the_call() {
+    assert_eq!(load("(fn area ((w h)) (* w h))\n(area 5)"), "2:1: does not match its pattern: 5");
+    assert_eq!(load("(fn area ((w h)) (* w h))\n(list (area '(1 2 3)))"), "2:7: does not match its pattern: (1 2 3)");
+    assert_eq!(load("(fn f ((a)) a) (fn g () (f 1))\n(g)"), "1:25: does not match its pattern: 1");
+    assert_eq!(load("(map (fn ((k v)) k) '(1))"), "1:1: does not match its pattern: 1");
+    assert_eq!(load("(fn f ((a a)) a)"), "1:8: named twice: a");
+    assert_eq!(load("(fn f (a (a)) a)"), "1:10: named twice: a");
+}
+
+#[test]
+fn a_call_in_tail_position_to_a_function_with_a_pattern_costs_no_depth() {
+    assert_eq!(
+        load("(fn turn ((n total)) (if (= n 0) total (turn (list (- n 1) (+ n total))))) (turn '(1000 0))"),
+        "500500"
+    );
 }
 
 #[test]

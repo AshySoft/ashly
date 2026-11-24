@@ -168,8 +168,7 @@ enum Section {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
-    Plain,
-    Destructuring,
+    Parameters,
     Pattern,
 }
 
@@ -192,14 +191,14 @@ pub(crate) struct Analyzer<'a> {
 impl Shape {
     fn label(self) -> &'static str {
         match self {
-            Self::Plain | Self::Destructuring => "parameter list",
+            Self::Parameters => "parameter list",
             Self::Pattern => "pattern",
         }
     }
 
     fn local(self) -> &'static str {
         match self {
-            Self::Plain | Self::Destructuring => "a parameter",
+            Self::Parameters => "a parameter",
             Self::Pattern => "a local variable",
         }
     }
@@ -457,7 +456,7 @@ impl<'a> Analyzer<'a> {
         if body.is_empty() {
             return malformed("fn", at);
         }
-        Ok(Kind::Lambda(self.lambda(None, None, parameters, body, at, Shape::Plain)?))
+        Ok(Kind::Lambda(self.lambda(None, None, parameters, body, at)?))
     }
 
     fn branch(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
@@ -578,7 +577,7 @@ impl<'a> Analyzer<'a> {
         let mut members = Vec::with_capacity(definitions.len());
         for (name, parts, at) in definitions {
             let name = Some((name.clone(), name));
-            members.push(self.lambda(name, Some(Rc::clone(group)), parts[1], &parts[2..], at, Shape::Plain)?);
+            members.push(self.lambda(name, Some(Rc::clone(group)), parts[1], &parts[2..], at)?);
         }
         Ok(members.into())
     }
@@ -656,8 +655,7 @@ impl<'a> Analyzer<'a> {
             let shown = self.interpreter.shown(name.name(), &self.module);
             return fail(ErrorKind::DefinedTwice(culprit(shown)), at);
         }
-        let shape = if expands { Shape::Destructuring } else { Shape::Plain };
-        let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at, shape)?;
+        let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at)?;
         Ok(if expands { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
     }
 
@@ -732,12 +730,11 @@ impl<'a> Analyzer<'a> {
         parameters: &Value,
         body: &[&Value],
         at: Position,
-        shape: Shape,
     ) -> Analysis<Rc<Lambda>> {
         self.made += 1;
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
         let (locals, blocks) = (self.locals.len(), self.blocks.len());
-        let parameters = self.parameters(parameters, at, &mut HashSet::new(), shape)?;
+        let parameters = self.parameters(parameters, at, &mut HashSet::new(), Shape::Parameters)?;
         let (name, written) = name.unzip();
         let block = written.map(|written| self.open_block(written));
         let body = self.body(body, at, Place::Inner)?;
@@ -795,7 +792,7 @@ impl<'a> Analyzer<'a> {
         names: &mut HashSet<Symbol>,
         shape: Shape,
     ) -> Analysis<Target> {
-        if shape != Shape::Plain && matches!(parameter, Value::Cons(_)) {
+        if matches!(parameter, Value::Cons(_)) {
             self.descend(at)?;
             let parameters = Box::new(self.parameters(parameter, at, names, Shape::Pattern)?);
             self.depth -= 1;

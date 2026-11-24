@@ -97,7 +97,7 @@ fn a_parameter_list_holds_required_then_rest_then_key_parameters() {
         ("(&key a &rest b)", "1:7: not a name: &rest"),
         ("/a", "1:1: malformed parameter list"),
         ("(a . b)", "1:10: unreadable token: ."),
-        ("((a b))", "1:7: not a name: (a b)"),
+        ("(())", "1:7: not a name: ()"),
         ("(&key (a))", "1:13: malformed parameter list"),
         ("(&key (a 1 2))", "1:13: malformed parameter list"),
     ];
