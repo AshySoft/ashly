@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::analyzer::elements;
+use crate::analyzer::{elements, items};
 use crate::error::ErrorKind;
 use crate::printer::{Culprit, culprit};
 use crate::table::{Table, contents};
@@ -30,6 +30,7 @@ pub(crate) enum Builtin {
     With,
     Without,
     Get,
+    HasKey,
     Has,
     Pairs,
     Length,
@@ -96,6 +97,7 @@ impl Builtin {
             "with" => Self::With,
             "without" => Self::Without,
             "get" => Self::Get,
+            "has-key?" => Self::HasKey,
             "has?" => Self::Has,
             "pairs" => Self::Pairs,
             "length" => Self::Length,
@@ -267,6 +269,7 @@ pub(crate) fn compute(
             with(table, &[])
         }
         (Builtin::Get, [table, key]) => of(table)?.get(key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key))),
+        (Builtin::HasKey, [table, key]) => Ok(truth(of(table)?.get(key)?.is_some())),
         (Builtin::Has, [collection, value]) => has(collection, value).map(truth),
         (Builtin::Pairs, [table]) => Ok(of(table)?.pairs()),
         (Builtin::Length, [collection]) => length(collection),
@@ -392,20 +395,13 @@ fn nth(index: &Value, list: &Value) -> Result<Value, ErrorKind> {
 }
 
 fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
-    let mut rest = match collection {
-        Value::Table(table) => return Ok(table.get(value)?.is_some()),
-        Value::Cons(_) | Value::Empty => collection,
-        _ => return Err(ErrorKind::HoldsNothing(culprit(collection))),
-    };
     let atom = value.is_key();
-    while let Value::Cons(cell) = rest {
-        let same = if atom { equal_atoms(&cell.first, value) } else { equal(&cell.first, value) };
-        if same {
-            return Ok(true);
-        }
-        rest = &cell.rest;
+    let same = |held: &Value| if atom { equal_atoms(held, value) } else { equal(held, value) };
+    match collection {
+        Value::Table(table) => Ok(table.entries().into_iter().any(|entry| same(&entry.value))),
+        Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
+        _ => Err(ErrorKind::HoldsNothing(culprit(collection))),
     }
-    Ok(false)
 }
 
 fn append(lists: &[Value], last: &Value) -> Result<Value, ErrorKind> {

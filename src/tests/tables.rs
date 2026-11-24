@@ -15,7 +15,9 @@ fn a_key_is_any_atom_matched_by_equal() {
         (list (get t 'a) (get t :a) (get t \"a\") (get t 1) (get t 1.0) (get t true) (get t false) (get t ()))";
     assert_eq!(load(text), "(1 2 3 4 5 6 7 8)");
     assert_eq!(
-        load("(let ((g (gensym))) (list (get (table g 1) g) (has? (table g 1) (gensym)) (has? (table g 1) 'g1)))"),
+        load(
+            "(let ((g (gensym))) (list (get (table g 1) g) (has-key? (table g 1) (gensym)) (has-key? (table g 1) 'g1)))"
+        ),
         "(1 false false)"
     );
 }
@@ -24,7 +26,7 @@ fn a_key_is_any_atom_matched_by_equal() {
 fn a_collection_or_a_function_is_no_key() {
     for (key, shown) in [("'(a)", "(a)"), ("(table)", "{}"), ("(fn () 1)", "#<function>")] {
         for call in
-            ["(table {} 1)", "(with (table) {} 1)", "(get (table) {})", "(has? (table) {})", "(without (table) {})"]
+            ["(table {} 1)", "(with (table) {} 1)", "(get (table) {})", "(has-key? (table) {})", "(without (table) {})"]
         {
             assert_eq!(load(&call.replace("{}", key)), format!("1:1: not a key: {shown}"), "{call}");
         }
@@ -56,8 +58,16 @@ fn get_gives_a_value_and_a_missing_key_is_an_error() {
 }
 
 #[test]
-fn has_tells_whether_a_key_is_there() {
-    assert_eq!(load("(let ((t (table :a false))) (list (has? t :a) (has? t :b)))"), "(true false)");
+fn has_key_tells_whether_a_key_is_there() {
+    assert_eq!(load("(let ((t (table :a false))) (list (has-key? t :a) (has-key? t :b)))"), "(true false)");
+}
+
+#[test]
+fn has_tells_whether_a_table_holds_a_value() {
+    let text = "(let ((t {a 1 b '(1 2) c {d 1}})) (list (has? t 1) (has? t 'a) (has? t 2)))";
+    assert_eq!(load(text), "(true false false)");
+    let text = "(list (has? '{a (1 2)} '(1 2)) (has? '{a {b 1}} {b 1}) (has? '{a b} 'b) (has? {} 1))";
+    assert_eq!(load(text), "(true true true false)");
 }
 
 #[test]
@@ -107,9 +117,16 @@ fn a_key_without_a_value_is_an_error() {
 
 #[test]
 fn each_table_function_refuses_a_wrong_number_of_arguments() {
-    for call in
-        ["(with)", "(without)", "(get (table))", "(has? (table))", "(has? (table) 1 2)", "(pairs)", "(table? 1 2)"]
-    {
+    for call in [
+        "(with)",
+        "(without)",
+        "(get (table))",
+        "(has-key? (table))",
+        "(has-key? (table) 1 2)",
+        "(has? (table))",
+        "(pairs)",
+        "(table? 1 2)",
+    ] {
         let name = call[1..].split([' ', ')']).next().unwrap();
         assert_eq!(load(call), format!("1:1: wrong number of arguments: {name}"));
     }
@@ -119,7 +136,7 @@ fn each_table_function_refuses_a_wrong_number_of_arguments() {
 fn a_large_table_finds_every_key() {
     let text = "(fn fill (n t) (if (= n 0) t (fill (- n 1) (with t n (* n n)))))
         (fn check (n t) (if (= n 0) true (and (= (get t n) (* n n)) (check (- n 1) t))))
-        (let ((t (fill 2000 (table)))) (list (check 2000 t) (has? t 0) (has? t 2001) (first (pairs t))))";
+        (let ((t (fill 2000 (table)))) (list (check 2000 t) (has-key? t 0) (has-key? t 2001) (first (pairs t))))";
     assert_eq!(load(text), "(true false false (2000 4000000))");
 }
 

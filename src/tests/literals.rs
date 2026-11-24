@@ -47,7 +47,7 @@ fn a_literal_equals_the_table_the_function_makes() {
 #[test]
 fn a_table_literal_may_stand_wherever_a_form_may() {
     let text =
-        "(fn f (t :u {:k t}) (if (has? t :x) {:got (get t :x)} u)) (list (f {:x 1}) (f {}) (call (fn () {:z 1})))";
+        "(fn f (t :u {:k t}) (if (has-key? t :x) {:got (get t :x)} u)) (list (f {:x 1}) (f {}) (call (fn () {:z 1})))";
     assert_eq!(load(text), "({:got 1} {:k {}} {:z 1})");
     assert_eq!(load("(fn f (n) (block b {:a (if (= n 0) (return b 'out) n)})) (list (f 0) (f 1))"), "(out {:a 1})");
 }

@@ -471,5 +471,4 @@ fn has_tells_whether_a_list_holds_a_value() {
 fn has_of_anything_but_a_list_or_a_table_is_an_error() {
     assert_eq!(load("(list\n  (has? 5 1))"), "2:3: not a list or a table: 5");
     assert_eq!(load("(has? \"abc\" \"a\")"), "1:1: not a list or a table: \"abc\"");
-    assert_eq!(load("(has? {a 1} '(a))"), "1:1: not a key: (a)");
 }
