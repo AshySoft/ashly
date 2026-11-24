@@ -114,6 +114,11 @@ fn each_builtin_function_refuses_a_wrong_number_of_arguments() {
         "(<=)",
         "(>=)",
         "(cons?)",
+        "(int?)",
+        "(float? 1 2)",
+        "(list?)",
+        "(boolean?)",
+        "(keyword? :a :b)",
         "(empty? 1 2)",
     ];
     for call in calls {
@@ -159,12 +164,25 @@ fn not_is_true_only_of_false() {
 }
 
 #[test]
+fn list_predicate_is_true_of_a_dotted_list_and_false_of_a_table() {
+    assert_eq!(
+        load("(list (list? '(1 . 2)) (list? {}) (list? '(quote a)) (map 'list? (list () 1)))"),
+        "(true false true (true false))"
+    );
+}
+
+#[test]
 fn each_predicate_is_true_only_of_its_own_kind() {
     let values = ["'(1)", "()", "'a", ":a", "1", "1.5", "\"s\"", "(fn () 1)", "true", "false"];
     let predicates = [
         ("cons?", "(true false false false false false false false false false)"),
         ("symbol?", "(false false true true false false false false false false)"),
         ("number?", "(false false false false true true false false false false)"),
+        ("int?", "(false false false false true false false false false false)"),
+        ("float?", "(false false false false false true false false false false)"),
+        ("list?", "(true true false false false false false false false false)"),
+        ("boolean?", "(false false false false false false false false true true)"),
+        ("keyword?", "(false false false true false false false false false false)"),
         ("string?", "(false false false false false false true false false false)"),
         ("function?", "(false false false false false false false true false false)"),
     ];
