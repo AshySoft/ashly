@@ -200,3 +200,42 @@ fn expand_finds_a_macro_as_the_text_calling_it_would() {
         (list (expand '(m 1)) (expand '(/user/m 1)) (expand-all '(first (m (m 1)))) (map 'expand '((m 1))))";
     assert_eq!(load(text), "((list 1) (list 1) (first (list (list 1))) ((list 1)))");
 }
+
+#[test]
+fn pi_is_the_nearest_float() {
+    assert_eq!(
+        load("(list pi core/pi /core/pi (* 2 pi))"),
+        "(3.141592653589793 3.141592653589793 3.141592653589793 6.283185307179586)"
+    );
+    assert_eq!(load("(list 'pi '{pi 1} (keyword 'pi))"), "(pi {pi 1} :pi)");
+    assert_eq!(load("(macro m () '(* 2 pi)) (fn f () pi) (list (m) (f))"), "(6.283185307179586 3.141592653589793)");
+}
+
+#[test]
+fn a_local_named_pi_hides_the_constant_by_its_plain_name() {
+    assert_eq!(load("(let ((pi 3)) (set pi (+ pi 1)) (list pi (> 4 core/pi)))"), "(4 true)");
+    assert_eq!(load("(fn f (pi) pi) (fn g (:pi 1) pi) (list (f 2) (g) (g :pi 5))"), "(2 1 5)");
+    assert_eq!(load("(let ((seen ())) (for (pi 3) (set seen (cons pi seen))) seen)"), "(2 1 0)");
+    assert_eq!(load("(flet ((pi () 4)) (+ (pi) pi))"), "7.141592653589793");
+}
+
+#[test]
+fn the_constant_is_never_set_or_defined_again() {
+    for (form, error) in [
+        ("(set pi 3)", "constant: pi"),
+        ("(set core/pi 3)", "constant: /core/pi"),
+        ("(var pi 3)", "reserved name: pi, write #/pi to define your own"),
+        ("(var core/pi 3)", "another module's name: /core/pi"),
+    ] {
+        assert_eq!(load(form), format!("1:1: {error}"));
+    }
+    assert_eq!(load("(var x 1) (fn f () (set x 2 pi 3))"), "1:20: constant: pi");
+}
+
+#[test]
+fn a_file_has_its_own_pi_by_its_full_name() {
+    assert_eq!(load("(var #/pi 3) (set #/pi (+ #/pi 1)) (list #/pi /user/pi (< pi 4))"), "(4 4 true)");
+    assert_eq!(load("(list #/pi)"), "1:1: undefined variable: /user/pi");
+    assert_eq!(load("(var #/pi 3) (var #/pi 4)"), "1:14: defined twice: /user/pi");
+    assert_eq!(load("(fn pi () 3) (* (pi) 2)"), "6");
+}

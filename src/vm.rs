@@ -348,7 +348,7 @@ impl Interpreter {
     }
 
     fn named(&self, name: &str) -> Culprit {
-        culprit(modules::plain(name, &self.caller()))
+        culprit(modules::shown_variable(name, &self.caller()))
     }
 
     fn called(&self, name: &str) -> Culprit {

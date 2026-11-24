@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::f64::consts::PI;
 use std::iter;
 use std::rc::Rc;
 
@@ -596,6 +597,10 @@ fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String, ErrorKind
         _ => return Err(ErrorKind::NotASymbolOrString(culprit(value))),
     };
     if reads(&name) { Ok(name) } else { Err(ErrorKind::NotAName(culprit(value))) }
+}
+
+pub(crate) fn constant(name: &str) -> Option<Value> {
+    (name == "pi").then(|| Value::Float(Float::new(PI)))
 }
 
 fn extreme(comparison: Comparison, first: &Value, others: &[Value]) -> Result<Value, ErrorKind> {

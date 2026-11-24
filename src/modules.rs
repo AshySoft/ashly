@@ -3,11 +3,11 @@ use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::analyzer::RESERVED;
-use crate::builtins::Builtin;
+use crate::builtins::{self, Builtin};
 use crate::error::ErrorKind;
 use crate::printer::culprit;
 use crate::reader::number;
-use crate::value::Symbol;
+use crate::value::{Symbol, Value};
 
 pub(crate) const CORE: &str = "/core";
 pub(crate) const USER: &str = "/user";
@@ -17,7 +17,13 @@ pub(crate) type Shorts = HashMap<String, Rc<str>>;
 
 impl Interpreter {
     pub(crate) fn variable_name(&mut self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
-        if split(name.name()).is_some() { Ok(name.clone()) } else { self.qualify(name, module) }
+        match split(name.name()) {
+            Some(_) => Ok(name.clone()),
+            None if builtins::constant(name.name()).is_some() => {
+                Ok(self.symbols.intern(&format!("{CORE}/{}", name.name())))
+            }
+            None => self.qualify(name, module),
+        }
     }
 
     pub(crate) fn operator_name(&mut self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
@@ -118,6 +124,15 @@ pub(crate) fn is_part(part: &str) -> bool {
         && part.chars().all(|next| matches!(next, 'a'..='z' | '0'..='9' | '-' | '_'))
 }
 
-pub(crate) fn plain<'n>(name: &'n str, module: &str) -> &'n str {
+pub(crate) fn constant(variable: &Symbol) -> Option<Value> {
+    builtins::constant(variable.name().strip_prefix(CORE)?.strip_prefix('/')?)
+}
+
+pub(crate) fn shown_variable<'n>(variable: &'n str, module: &str) -> &'n str {
+    let plain = plain(variable, module);
+    if builtins::constant(plain).is_some() { variable } else { plain }
+}
+
+fn plain<'n>(name: &'n str, module: &str) -> &'n str {
     name.strip_prefix(module).and_then(|rest| rest.strip_prefix('/')).unwrap_or(name)
 }

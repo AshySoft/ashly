@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::{iter, mem};
 
-use crate::builtins::Builtin;
+use crate::builtins::{self, Builtin};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::modules;
 use crate::printer::{culprit, short_form};
@@ -306,7 +306,7 @@ impl<'a> Analyzer<'a> {
             Value::Symbol(_) if form.is_dots() => return fail(ErrorKind::Misplaced(DOTS), at),
             Value::Symbol(name) => match self.variable(name, at)? {
                 Variable::Local(local) => Kind::Local(local),
-                Variable::Global(name) => Kind::Global(name),
+                Variable::Global(name) => modules::constant(&name).map_or(Kind::Global(name), Kind::Constant),
             },
             _ => Kind::Constant(form.clone()),
         };
@@ -520,7 +520,13 @@ impl<'a> Analyzer<'a> {
         let (pairs @ [_, ..], []) = parts.as_chunks() else { return malformed("set", at) };
         let mut assignments = Vec::with_capacity(pairs.len());
         for &[variable, value] in pairs {
-            let variable = self.variable(&name(variable, at)?, at)?;
+            let name = name(variable, at)?;
+            let variable = self.variable(&name, at)?;
+            if let Variable::Global(full) = &variable
+                && modules::constant(full).is_some()
+            {
+                return fail(ErrorKind::Constant(culprit(name.name())), at);
+            }
             assignments.push((variable, self.form(value, at, Place::Inner)?));
         }
         Ok(Kind::Set(assignments.into()))
@@ -691,9 +697,13 @@ impl<'a> Analyzer<'a> {
 
     fn var(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[variable, value] = parts else { return malformed("var", at) };
-        let variable = self.defined(name(variable, at)?, at)?;
+        let written = name(variable, at)?;
+        if builtins::constant(written.name()).is_some() {
+            return fail(ErrorKind::PlainReserved(culprit(written.name())), at);
+        }
+        let variable = self.defined(written, at)?;
         if !self.interpreter.module_mut(self.source).variables.insert(variable.clone()) {
-            return fail(ErrorKind::DefinedTwice(culprit(modules::plain(variable.name(), &self.module))), at);
+            return fail(ErrorKind::DefinedTwice(culprit(modules::shown_variable(variable.name(), &self.module))), at);
         }
         Ok(Kind::Var(variable, self.form(value, at, Place::Inner)?))
     }
