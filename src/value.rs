@@ -105,6 +105,10 @@ impl Float {
 }
 
 impl Symbol {
+    pub(crate) fn fresh(name: &str) -> Self {
+        Self(Rc::new(name.to_owned()))
+    }
+
     pub fn name(&self) -> &str {
         &self.0
     }

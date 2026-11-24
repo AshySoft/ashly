@@ -1,10 +1,14 @@
+use std::rc::Rc;
+
 use crate::builtins::Range;
 use crate::error::ErrorKind;
 use crate::mappings::pairs;
 use crate::printer::culprit;
-use crate::value::Value;
+use crate::value::{Function, Symbol, Value};
 
 pub(crate) const PLACE: usize = 3;
+
+const END: &str = "end";
 
 pub(crate) type Place = [Value; PLACE];
 
@@ -13,12 +17,20 @@ pub(crate) fn start(walked: Value) -> Result<Place, ErrorKind> {
         Value::Integer(end) => Ok(count(&Range { first: 0, last: end.saturating_sub(1), step: 1 })),
         Value::Table(_) => Ok([pairs(&walked)?, Value::Empty, Value::Empty]),
         Value::Cons(_) | Value::Empty => Ok([walked, Value::Empty, Value::Empty]),
+        Value::Function(_) => Ok([walked, Value::Symbol(Symbol::fresh(END)), Value::Empty]),
         _ => Err(ErrorKind::NotWalkable(culprit(&walked))),
     }
 }
 
 pub(crate) fn count(range: &Range) -> Place {
     [range.last, range.first, range.step].map(Value::Integer)
+}
+
+pub(crate) fn generator([function, end, _]: &Place) -> Option<(&Rc<Function>, &Symbol)> {
+    match (function, end) {
+        (Value::Function(function), Value::Symbol(end)) => Some((function, end)),
+        _ => None,
+    }
 }
 
 #[inline]

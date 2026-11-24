@@ -87,8 +87,8 @@ fn zip_of_anything_for_goes_not_over_is_an_error_at_the_zip() {
     for call in ["(zip)", "(zip '(1) 1.5)", "(zip 'a 2)"] {
         let error = match call {
             "(zip)" => "wrong number of arguments: zip",
-            "(zip '(1) 1.5)" => "not a list, a table or an integer: 1.5",
-            "(zip 'a 2)" => "not a list, a table or an integer: a",
+            "(zip '(1) 1.5)" => "not a list, a table, an integer or a generator: 1.5",
+            "(zip 'a 2)" => "not a list, a table, an integer or a generator: a",
             _ => "not a list: 2",
         };
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));

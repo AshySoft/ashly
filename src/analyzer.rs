@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::{iter, mem};
 
 use crate::builtins::Builtin;
-use crate::error::{Error, ErrorKind, Position};
+use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::modules;
 use crate::printer::{culprit, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS};
@@ -32,6 +32,7 @@ pub(crate) const RESERVED: [&str; 16] = [
 ];
 
 const IGNORED: &str = "_";
+const INNER: &str = "inner";
 
 pub(crate) struct Node {
     pub(crate) at: Position,
@@ -417,9 +418,26 @@ impl<'a> Analyzer<'a> {
     }
 
     fn call(&mut self, operator: &Symbol, arguments: &[&Value], at: Position) -> Analysis<Kind> {
+        if let [Value::Symbol(name), arguments @ ..] = arguments
+            && self.source == PRELUDE
+            && operator.name() == INNER
+        {
+            return self.call_to(Some(Callee::Builtin(Builtin::inner(name.name()), name.clone())), name, arguments, at);
+        }
+        self.call_to(None, operator, arguments, at)
+    }
+
+    fn call_to(
+        &mut self,
+        callee: Option<Callee>,
+        operator: &Symbol,
+        arguments: &[&Value],
+        at: Position,
+    ) -> Analysis<Kind> {
         if !arguments.iter().any(|argument| argument.is_dots()) {
             let arguments = self.body(arguments, at, Place::Inner)?;
-            return Ok(Kind::Call(Box::new(self.callee(operator, at)?), arguments));
+            let callee = callee.map_or_else(|| self.callee(operator, at), Ok)?;
+            return Ok(Kind::Call(Box::new(callee), arguments));
         }
         let mut spread = Vec::with_capacity(arguments.len());
         let mut left = arguments.iter().peekable();
@@ -427,7 +445,8 @@ impl<'a> Analyzer<'a> {
             let node = *self.form(argument, at, Place::Inner)?;
             spread.push((node, left.next_if(|next| next.is_dots()).is_some()));
         }
-        Ok(Kind::Spread(Box::new(self.callee(operator, at)?), spread.into()))
+        let callee = callee.map_or_else(|| self.callee(operator, at), Ok)?;
+        Ok(Kind::Spread(Box::new(callee), spread.into()))
     }
 
     fn callee(&mut self, name: &Symbol, at: Position) -> Analysis<Callee> {

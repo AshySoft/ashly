@@ -1,7 +1,6 @@
 use std::fmt::Write;
 use std::rc::Rc;
 
-use crate::builtins::option;
 use crate::error::ErrorKind;
 use crate::printer::culprit;
 use crate::value::Value;
@@ -16,12 +15,8 @@ pub(crate) fn string(value: &Value) -> Value {
     Value::String(Rc::new(text))
 }
 
-pub(crate) fn join(things: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
-    let separator = match option(options, "separator")? {
-        None => "",
-        Some(Value::String(separator)) => separator.as_str(),
-        Some(other) => return Err(ErrorKind::NotAString(culprit(other))),
-    };
+pub(crate) fn join(things: &Value, separator: &Value) -> Result<Value, ErrorKind> {
+    let Value::String(separator) = separator else { return Err(ErrorKind::NotAString(culprit(separator))) };
     let mut place = start(things.clone())?;
     let mut joined = String::new();
     let mut first = true;

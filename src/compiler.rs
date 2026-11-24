@@ -9,6 +9,8 @@ use crate::code::{Access, Code, GroupCode, Nested, Op, Row, Tail};
 use crate::error::Position;
 use crate::value::{Symbol, Value};
 
+const ZIP: &str = "zip";
+
 #[derive(Clone)]
 enum Entity {
     Local(Rc<Local>),
@@ -152,6 +154,7 @@ impl<'a> Compiler<'a> {
             | Op::JumpIfFalse(target)
             | Op::Key { target, .. }
             | Op::Next { target, .. }
+            | Op::Ended { target, .. }
             | Op::NextRow { target, .. }
             | Op::Catch { target, .. } => {
                 *target = here;
@@ -352,7 +355,7 @@ impl<'a> Compiler<'a> {
     fn walk(&mut self, Binding { target, value, at: bound }: &Binding, body: &[Node], at: Position) {
         let slot = self.state().depth;
         let zipped = match &value.kind {
-            Kind::Call(callee, walked) if matches!(**callee, Callee::Builtin(Builtin::Zip, _)) => &**walked,
+            Kind::Call(callee, walked) if matches!(&**callee, Callee::Global(name) if name.name() == ZIP) => &**walked,
             _ => &[],
         };
         for walked in zipped {
@@ -365,6 +368,7 @@ impl<'a> Compiler<'a> {
         let next = match (zipped.len(), names(target)) {
             (0, _) => {
                 let next = self.emit(Op::Next { slot, target: 0 }, *bound);
+                self.emit(Op::Ended { slot, target: 0 }, *bound);
                 self.name(target, *bound, false);
                 next
             }
@@ -387,6 +391,9 @@ impl<'a> Compiler<'a> {
         self.emit(Op::Drop(values), at);
         self.emit(Op::Jump(next), at);
         self.patch(next);
+        if zipped.is_empty() {
+            self.patch(next + 1);
+        }
         self.state().depth = slot + 1;
     }
 

@@ -42,6 +42,7 @@ pub(crate) enum Op {
     Walk,
     WalkRange(usize),
     Next { slot: usize, target: usize },
+    Ended { slot: usize, target: usize },
     NextRow { row: usize, target: usize },
     Drop(usize),
     Unwind { values: usize, builders: usize },
@@ -207,6 +208,7 @@ impl Code {
             Op::Walk => "walk".to_owned(),
             Op::WalkRange(count) => format!("walk-range {count}"),
             Op::Next { slot, target } => format!("next {slot} else {target}"),
+            Op::Ended { slot, target } => format!("ended {slot} then {target}"),
             Op::NextRow { row, target } => {
                 let Row { slot, count, spread } = self.rows[row];
                 format!("next-row {slot} {count}{} else {target}", if spread { " spread" } else { "" })

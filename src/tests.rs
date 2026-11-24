@@ -5,6 +5,7 @@ mod disassembly;
 mod files;
 mod for_loops;
 mod forms;
+mod generators;
 mod lists;
 mod literals;
 mod load;

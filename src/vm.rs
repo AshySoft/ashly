@@ -12,7 +12,7 @@ use crate::modules::{self, CORE};
 use crate::printer::{Culprit, culprit};
 use crate::table::Table;
 use crate::value::{Cons, Function, Symbol, Value};
-use crate::walk::{self, PLACE, Place, advance, start};
+use crate::walk::{self, PLACE, Place, advance, generator, start};
 use crate::{Interpreter, Operator};
 
 const OPERAND: &str = "the compiler counted the operands";
@@ -107,6 +107,12 @@ impl Upvalue {
     }
 }
 
+enum NextRow {
+    Whole,
+    Asks(usize),
+    Ended,
+}
+
 impl Machine {
     #[inline]
     fn pop(&mut self) -> Value {
@@ -167,18 +173,37 @@ impl Machine {
     }
 
     #[inline]
-    fn next_row(&mut self, Row { slot, count, spread }: Row) -> bool {
-        let start = self.stack.len();
-        for index in 0..count {
-            let Some(value) = advance(self.place(slot + index * PLACE)) else { return false };
-            self.stack.push(value);
+    fn next_row(&mut self, Row { slot, count, spread }: Row) -> NextRow {
+        let start = slot + count * PLACE;
+        let given = self.stack.len() - start;
+        if given > 0 && self.ended(slot + (given - 1) * PLACE) {
+            return NextRow::Ended;
+        }
+        for index in given..count {
+            let place = slot + index * PLACE;
+            match advance(self.place(place)) {
+                Some(value) => self.stack.push(value),
+                None if generator(self.place(place)).is_some() => return NextRow::Asks(place),
+                None => return NextRow::Ended,
+            }
         }
         if !spread {
             let row = Value::list(&self.stack[start..]);
             self.cut(start);
             self.stack.push(row);
         }
-        true
+        NextRow::Whole
+    }
+
+    fn ended(&mut self, place: usize) -> bool {
+        let [value, ..] = self.stack.last_chunk::<1>().expect("a generator gave a value");
+        let value = value.clone();
+        generator(self.place(place)).is_some_and(|(_, end)| matches!(&value, Value::Symbol(symbol) if symbol == end))
+    }
+
+    fn leave(&mut self, place: usize) {
+        self.cut(place);
+        self.stack.push(Value::Empty);
     }
 
     #[inline]
@@ -380,18 +405,28 @@ impl Interpreter {
                     Op::Next { slot, target } => {
                         if let Some(value) = advance(m.place(base + slot)) {
                             m.stack.push(value);
+                            pc += 1;
+                        } else if generator(m.place(base + slot)).is_some() {
+                            self.ask(base + slot)?;
+                            break;
                         } else {
-                            m.cut(base + slot);
-                            m.stack.push(Value::Empty);
+                            m.leave(base + slot);
                             pc = target;
                         }
                     }
                     Op::NextRow { row, target } => {
                         let row = code.rows[row];
-                        if !m.next_row(Row { slot: base + row.slot, ..row }) {
-                            m.cut(base + row.slot);
-                            m.stack.push(Value::Empty);
-                            pc = target;
+                        match m.next_row(Row { slot: base + row.slot, ..row }) {
+                            NextRow::Whole => {}
+                            NextRow::Asks(place) => {
+                                m.current.pc = pc - 1;
+                                self.ask(place)?;
+                                break;
+                            }
+                            NextRow::Ended => {
+                                m.leave(base + row.slot);
+                                pc = target;
+                            }
                         }
                     }
                     Op::Drop(values) => {
@@ -491,6 +526,13 @@ impl Interpreter {
                     return Err(self.fail(ErrorKind::NoCase(culprit(&key))));
                 };
                 m.current.pc = *target;
+            }
+            Op::Ended { slot, target } => {
+                let place = m.current.base + slot;
+                if m.ended(place) {
+                    m.leave(place);
+                    m.current.pc = target;
+                }
             }
             Op::Walk => {
                 let walked = m.pop();
@@ -707,6 +749,14 @@ impl Interpreter {
             m.arguments.push(m.stack.split_off(m.current.base));
         }
         Ok(())
+    }
+
+    fn ask(&mut self, place: usize) -> Result<(), Error> {
+        let m = &mut self.machine;
+        let (function, end) = generator(m.place(place)).expect("only a generator is asked");
+        let (code, env, end) = (Rc::clone(&function.code), function.env.clone(), end.clone());
+        m.stack.push(Value::Symbol(end));
+        self.enter(code, env, 1, false)
     }
 
     fn spread(&mut self, call: Op, code: &Code) -> Result<(), Error> {
