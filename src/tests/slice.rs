@@ -210,3 +210,82 @@ fn take_and_drop_take_things_and_a_count() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
     }
 }
+
+#[test]
+fn take_and_drop_while_split_before_the_first_not_accepted() {
+    each(&[
+        ("(list (take-while 'even? '(2 4 5 6)) (drop-while 'even? '(2 4 5 6)))", "((2 4) (5 6))"),
+        (
+            "(list (take-while 'even? '(2 4)) (drop-while 'even? '(2 4)) (take-while 'even? '(1 2)) (drop-while 'even? '(1 2)))",
+            "((2 4) () () (1 2))",
+        ),
+        (
+            "(list (take-while (fn ((_ v)) (< v 2)) {a 1 b 2 c 0}) (drop-while (fn ((_ v)) (< v 2)) {a 1 b 2 c 0}))",
+            "({a 1} {b 2 c 0})",
+        ),
+        (
+            "(let ((e? (fn (c) (not (equal c \" \"))))) (list (take-while e? \"elf king\") (drop-while e? \"elf king\")))",
+            "(\"elf\" \" king\")",
+        ),
+        ("(list (take-while 'zero? 3) (drop-while 'zero? 3) (take-while 'zero? ()))", "((0) (1 2) ())"),
+    ]);
+}
+
+#[test]
+fn take_and_drop_until_split_after_the_first_accepted() {
+    each(&[
+        ("(list (take-until 'odd? '(2 4 5 6)) (drop-until 'odd? '(2 4 5 6)))", "((2 4 5) (6))"),
+        (
+            "(list (take-until 'odd? '(2 4)) (drop-until 'odd? '(2 4)) (take-until 'odd? '(1 2)) (drop-until 'odd? '(1 2)))",
+            "((2 4) () (1) (2))",
+        ),
+        (
+            "(list (take-until (fn ((_ v)) (> v 1)) {a 1 b 2 c 0}) (drop-until (fn ((_ v)) (> v 1)) {a 1 b 2 c 0}))",
+            "({a 1 b 2} {c 0})",
+        ),
+        (
+            "(let ((s? (fn (c) (equal c \" \")))) (list (take-until s? \"elf king\") (drop-until s? \"elf king\")))",
+            "(\"elf \" \"king\")",
+        ),
+    ]);
+}
+
+#[test]
+fn while_and_until_of_a_generator_are_generators() {
+    each(&[
+        (
+            "(map 'fn? (list (take-while 'even? (always 0)) (drop-while 'even? (always 1)) (take-until 'odd? (always 0)) (drop-until 'odd? (always 1))))",
+            "(true true true true)",
+        ),
+        (
+            "(let ((g '(0 2 3 4))) (list (collect (take-while 'even? (generator g))) (collect (drop-while 'even? (generator g)))))",
+            "((0 2) (3 4))",
+        ),
+        (
+            "(let ((g '(0 2 3 4))) (list (collect (take-until 'odd? (generator g))) (collect (drop-until 'odd? (generator g)))))",
+            "((0 2 3) (4))",
+        ),
+        (
+            "(let ((g '(0 2))) (list (collect (take-while 'even? (generator g))) (collect (drop-while 'even? (generator g))) (collect (take-until 'odd? (generator g))) (collect (drop-until 'odd? (generator g)))))",
+            "((0 2) () (0 2) ())",
+        ),
+        ("(collect (take-until (fn (n) (= n 3)) (generator 1000000000)))", "(0 1 2 3)"),
+        (
+            "(let ((g (generator 9)) (w (take-while (fn (n) (< n 2)) g))) (list (collect w) (call w 'x) (call g 'x)))",
+            "((0 1) x 3)",
+        ),
+        (
+            "(let ((g (drop-while 'even? (generator '(0 1 2))))) (list (call g 'x) (call g 'x) (call g 'x) (call g 'x)))",
+            "(1 2 x x)",
+        ),
+    ]);
+}
+
+#[test]
+fn while_and_until_of_anything_else_is_an_error() {
+    for name in ["take-while", "drop-while", "take-until", "drop-until"] {
+        let error = "not a list, a table, a string, an integer or a generator: a";
+        assert_eq!(load(&format!("(list\n  ({name} 'even? 'a))")), format!("2:3: {error}"));
+        assert_eq!(load(&format!("({name} 'even?)")), format!("1:1: wrong number of arguments: {name}"));
+    }
+}

@@ -287,6 +287,66 @@
           (if (call f thing) kept (set kept (cons thing kept))))
         (inner gather things kept))))
 
+(fn take-while (f things)
+  (if (fn? things)
+      (let ((ended false))
+        (fn (end)
+          (let ((thing (if ended end (call things end))))
+            (if (or (equal thing end) (call f thing))
+                thing
+                (begin (set ended true) end)))))
+      (let ((n 0))
+        (block split
+          (for (thing things)
+            (if (call f thing) (set n (+ n 1)) (return split n))))
+        (take things n))))
+
+(fn drop-while (f things)
+  (if (fn? things)
+      (let ((dropping true))
+        (fn (end)
+          (let ((thing (call things end)))
+            (while (and dropping (not (equal thing end)))
+              (if (call f thing)
+                  (set thing (call things end))
+                  (set dropping false)))
+            thing)))
+      (let ((n 0))
+        (block split
+          (for (thing things)
+            (if (call f thing) (set n (+ n 1)) (return split n))))
+        (drop things n))))
+
+(fn take-until (f things)
+  (if (fn? things)
+      (let ((ended false))
+        (fn (end)
+          (let ((thing (if ended end (call things end))))
+            (if (or (equal thing end) (not (call f thing)))
+                thing
+                (begin (set ended true) thing)))))
+      (let ((n 0))
+        (block split
+          (for (thing things)
+            (set n (+ n 1))
+            (if (call f thing) (return split n) ())))
+        (take things n))))
+
+(fn drop-until (f things)
+  (if (fn? things)
+      (let ((dropping true))
+        (fn (end)
+          (while dropping
+            (let ((thing (call things end)))
+              (if (or (equal thing end) (call f thing)) (set dropping false) ())))
+          (call things end)))
+      (let ((n 0))
+        (block split
+          (for (thing things)
+            (set n (+ n 1))
+            (if (call f thing) (return split n) ())))
+        (drop things n))))
+
 (fn separate (f things)
   (if (fn? things)
       (flet ((side ()
