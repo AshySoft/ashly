@@ -31,6 +31,18 @@ pub(crate) fn arctangent(y: &Value, options: &[Value]) -> Result<Value, ErrorKin
     Ok(Value::Float(Float::new(y.atan2(x))))
 }
 
+pub(crate) fn near(x: &Value, y: &Value, rel: &Value, abs: &Value) -> Result<bool, ErrorKind> {
+    let (x, y, rel, abs) = (float(x)?, float(y)?, tolerance(rel)?, tolerance(abs)?);
+    Ok((x - y).abs() <= abs.max(rel * x.abs().max(y.abs())))
+}
+
+fn tolerance(value: &Value) -> Result<f64, ErrorKind> {
+    match float(value)? {
+        ..0.0 => Err(ErrorKind::BelowZero(culprit(value))),
+        tolerance => Ok(tolerance),
+    }
+}
+
 fn float(value: &Value) -> Result<f64, ErrorKind> {
     number(value).map(Number::float).ok_or_else(|| ErrorKind::NotANumber(culprit(value)))
 }

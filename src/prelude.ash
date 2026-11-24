@@ -96,6 +96,9 @@
 (fn is (value)
   (fn (thing) (= thing value)))
 
+(fn ~= (x y :rel 0.000001 :abs 0.000001)
+  (inner near x y rel abs))
+
 (fn listed (value)
   (if (list? value) value (list value)))
 

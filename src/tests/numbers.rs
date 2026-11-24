@@ -561,3 +561,37 @@ fn sqrt_gives_a_float() {
         ("(sqrt 1 2)", "1:1: wrong number of arguments: sqrt"),
     ]);
 }
+
+#[test]
+fn nearly_equal_numbers_differ_within_a_tolerance() {
+    each(&[
+        ("(~= (+ 0.1 0.2) 0.3)", "true"),
+        ("(~= (sin pi) 0)", "true"),
+        ("(~= 1 1.0001)", "false"),
+        ("(~= 1 1)", "true"),
+    ]);
+    each(&[("(~= 1 1.0001 :rel 0.001)", "true"), ("(~= 100 101 :abs 1)", "true"), ("(~= 100 101 :abs 0.5)", "false")]);
+    each(&[
+        ("(~= 0 0 :rel 0 :abs 0)", "true"),
+        ("(~= 0.1 0.1 :rel 0 :abs 0)", "true"),
+        ("(~= 1 2 :rel 0 :abs 0)", "false"),
+    ]);
+    each(&[("(~= 1000000000 1000000001)", "true"), ("(~= -5 5)", "false"), ("(~= 0.0000001 0)", "true")]);
+    each(&[("(~= -9223372036854775808 9223372036854775807)", "false"), ("(~= 1000000000000.0 1000000000001)", "true")]);
+    let big = format!("1{}.0", "0".repeat(308));
+    each(&[(&format!("(~= {big} -{big})"), "false"), (&format!("(~= {big} {big})"), "true")]);
+}
+
+#[test]
+fn nearly_equal_takes_two_numbers_and_tolerances_not_below_zero() {
+    each(&[
+        ("(~= 1 'a)", "1:1: not a number: a"),
+        ("(~= () 1)", "1:1: not a number: ()"),
+        ("(~= 1 1 :rel 'a)", "1:1: not a number: a"),
+        ("(~= 1 1 :rel -1)", "1:1: below 0: -1"),
+        ("(~= 1 1 :abs -0.5)", "1:1: below 0: -0.5"),
+        ("(~= 1)", "1:1: wrong number of arguments: ~="),
+        ("(~= 1 2 3)", "1:1: not a keyword: 3"),
+        ("(~= 1 2 :far 3)", "1:1: unknown keyword: :far"),
+    ]);
+}

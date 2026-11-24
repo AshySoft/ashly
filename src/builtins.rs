@@ -8,7 +8,7 @@ use crate::error::ErrorKind;
 use crate::mappings::{Index, each, gather, get, get_each, lookup, only, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
-use crate::real::{Domain, arctangent, real};
+use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, join, recase, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
@@ -84,6 +84,7 @@ pub(crate) enum Builtin {
     Log,
     Real(fn(f64) -> f64, Domain),
     Arctangent,
+    Near,
     Gcd,
     Lcm,
     Even,
@@ -130,6 +131,7 @@ impl Builtin {
             "trim" => Self::Trim,
             "print" => Self::Print,
             "sleep" => Self::Sleep,
+            "near" => Self::Near,
             "gather" => Self::Gather,
             "positive" => Self::Positive,
             "partition" => Self::Partition,
@@ -456,6 +458,7 @@ pub(crate) fn compute(
         (Builtin::Log, [value, options @ ..]) => log(value, options),
         (Builtin::Real(of, domain), [value]) => real(value, name, of, domain),
         (Builtin::Arctangent, [y, options @ ..]) => arctangent(y, options),
+        (Builtin::Near, [x, y, rel, abs]) => near(x, y, rel, abs).map(truth),
         (Builtin::Gcd, integers) => gcd(integers, name),
         (Builtin::Lcm, integers) => lcm(integers, name),
         (Builtin::Even, [value]) => Ok(truth(parity(value)? == 0)),
