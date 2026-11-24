@@ -71,6 +71,7 @@ pub(crate) enum Builtin {
     Join,
     Print,
     Abs,
+    Signum,
     Ceiling,
     Floor,
     Round,
@@ -148,6 +149,7 @@ impl Builtin {
         matches!(
             self,
             Self::Abs
+                | Self::Signum
                 | Self::Ceiling
                 | Self::Floor
                 | Self::Round
@@ -207,6 +209,7 @@ impl Builtin {
             "downcase" => Self::Recase(str::to_lowercase),
             "titlecase" => Self::Recase(titlecase),
             "abs" => Self::Abs,
+            "sign" => Self::Signum,
             "ceiling" => Self::Ceiling,
             "floor" => Self::Floor,
             "round" => Self::Round,
@@ -433,6 +436,7 @@ pub(crate) fn compute(
         (Builtin::Join, [things, separator]) => join(things, separator),
         (Builtin::Abs, [value]) => of_kind(value, name, i64::checked_abs, f64::abs),
         (Builtin::Ceiling, [value]) => of_kind(value, name, Some, f64::ceil),
+        (Builtin::Signum, [value]) => of_kind(value, name, |integer| Some(integer.signum()), float_sign),
         (Builtin::Floor, [value]) => of_kind(value, name, Some, f64::floor),
         (Builtin::Round, [value]) => of_kind(value, name, Some, f64::round_ties_even),
         (Builtin::Int, [value]) => int(value, name),
@@ -799,6 +803,10 @@ fn check_numbers(arguments: &[Value]) -> Result<(), ErrorKind> {
         Some(argument) => Err(ErrorKind::NotANumber(culprit(argument))),
         None => Ok(()),
     }
+}
+
+fn float_sign(float: f64) -> f64 {
+    if float == 0.0 { float } else { float.signum() }
 }
 
 fn of_kind(

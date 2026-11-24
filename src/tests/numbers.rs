@@ -538,3 +538,14 @@ fn rem_takes_two_numbers() {
         ("(rem 2 :a)", "1:1: not a number: :a"),
     ]);
 }
+
+#[test]
+fn sign_gives_one_of_three_of_the_same_kind() {
+    each(&[("(sign -7)", "-1"), ("(sign 0)", "0"), ("(sign 42)", "1"), ("(sign -9223372036854775808)", "-1")]);
+    each(&[("(sign -2.5)", "-1.0"), ("(sign 0.0)", "0.0"), ("(sign 0.001)", "1.0"), ("(sign (- 0.0))", "0.0")]);
+    each(&[
+        ("(sign 'a)", "1:1: not a number: a"),
+        ("(sign)", "1:1: wrong number of arguments: sign"),
+        ("(sign 1 2)", "1:1: wrong number of arguments: sign"),
+    ]);
+}
