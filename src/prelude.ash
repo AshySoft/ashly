@@ -90,6 +90,9 @@
                form)))
     (walk form ())))
 
+(fn listed (value)
+  (if (list? value) value (list value)))
+
 (fn count (f things)
   (let ((n 0))
     (for (thing things)

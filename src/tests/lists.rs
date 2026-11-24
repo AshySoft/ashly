@@ -472,3 +472,9 @@ fn has_of_anything_but_a_list_or_a_table_is_an_error() {
     assert_eq!(load("(list\n  (has? 5 1))"), "2:3: not a list or a table: 5");
     assert_eq!(load("(has? \"abc\" \"a\")"), "1:1: not a list or a table: \"abc\"");
 }
+
+#[test]
+fn listed_gives_a_list_back_and_a_list_of_anything_else() {
+    assert_eq!(load("(map 'listed '((5) () ((1)) 5 \"a\" {a 1} false))"), "((5) () ((1)) (5) (\"a\") ({a 1}) (false))");
+    assert_eq!(load("(listed)"), "1:1: wrong number of arguments: listed");
+}
