@@ -492,23 +492,21 @@ impl<'a> Compiler<'a> {
         for (index, target) in required.iter().enumerate() {
             self.target(Op::Arg(index), target, at, called);
         }
+        let from = required.len();
         if let Some(rest) = rest {
-            let from = required.len();
-            let op = if pattern && keys.is_none() { Op::Arg(from) } else { Op::RestArgs(from) };
-            self.emit(op, at);
+            self.emit(if pattern { Op::Arg(from) } else { Op::RestArgs(from) }, at);
             self.declare(rest, at);
         }
-        let Some(keys) = keys else { return };
+        if keys.is_empty() {
+            return;
+        }
         let keywords = keys.iter().map(|key| key.keyword.clone()).collect();
         let index = push(&mut self.state().code.keys, keywords);
-        self.emit(Op::Keys { from: required.len(), keys: index, called }, at);
+        self.emit(Op::Keys { from, keys: index, called }, at);
         for key in keys {
             let keyword = push(&mut self.state().code.symbols, key.keyword.clone());
             let passed = self.emit(Op::Key { keyword, target: 0 }, at);
-            match &key.default {
-                Some(default) => self.node(default, false),
-                None => self.constant(Value::False, at),
-            }
+            self.node(&key.default, false);
             self.patch(passed);
             self.declare(&key.local, at);
         }
@@ -523,10 +521,10 @@ impl<'a> Compiler<'a> {
         match target {
             Target::Name(local) => self.declare(local, at),
             Target::List(parameters) => {
-                let tail = match (&parameters.keys, &parameters.rest) {
-                    (Some(_), _) => Tail::Keys,
-                    (None, Some(_)) => Tail::Rest,
-                    (None, None) => Tail::None,
+                let tail = match (parameters.keys.is_empty(), &parameters.rest) {
+                    (false, _) => Tail::Keys,
+                    (true, Some(_)) => Tail::Rest,
+                    (true, None) => Tail::None,
                 };
                 self.emit(Op::Match { required: parameters.required.len(), tail, called }, at);
                 self.parameters(parameters, at, called, true);

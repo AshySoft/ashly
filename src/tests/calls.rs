@@ -23,38 +23,70 @@ fn a_rest_parameter_takes_the_arguments_left_over() {
 }
 
 #[test]
-fn a_rest_parameter_without_key_parameters_takes_keywords_as_values() {
+fn a_rest_parameter_without_keyword_parameters_takes_keywords_as_values() {
     assert_eq!(load("(fn f (r...) r) (f :z 1)"), "(:z 1)");
 }
 
 #[test]
-fn a_key_parameter_binds_the_value_passed_after_its_keyword() {
-    assert_eq!(load("(fn f (&key a b) b) (f :b 2 :a 1)"), "2");
+fn a_keyword_parameter_binds_the_value_passed_after_its_keyword() {
+    assert_eq!(load("(fn f (:a false :b false) b) (f :b 2 :a 1)"), "2");
 }
 
 #[test]
-fn a_key_parameter_left_out_without_a_default_is_false() {
-    assert_eq!(load("(fn f (&key a) a) (f)"), "false");
+fn a_keyword_parameter_left_out_takes_its_default() {
+    assert_eq!(load("(fn f (:a false) a) (f)"), "false");
 }
 
 #[test]
 fn a_default_sees_every_parameter_to_its_left() {
-    assert_eq!(load("(fn f (a &key (b a) (c b)) c) (f 'x)"), "x");
+    assert_eq!(load("(fn f (a :b a :c b) c) (f 'x)"), "x");
 }
 
 #[test]
 fn a_default_is_evaluated_at_each_call_that_leaves_its_key_out() {
-    assert_eq!(load("(var n 'x) (fn f (&key (k n)) k) (f) (set n 'y) (f)"), "y");
+    assert_eq!(load("(var n 'x) (fn f (:k n) k) (f) (set n 'y) (f)"), "y");
 }
 
 #[test]
-fn a_keyword_passed_twice_takes_its_leftmost_value() {
-    assert_eq!(load("(fn f (&key a) a) (f :a 1 :a 2)"), "1");
+fn a_keyword_given_twice_is_an_error() {
+    assert_eq!(load("(fn f (:a false) a) (f :a 1 :a 2)"), "1:21: given twice: :a");
+    assert_eq!(load("(fn f (b :a 0 :c 0) a)\n(f 1 :a 1 :c 2 :a 1)"), "2:1: given twice: :a");
+    assert_eq!(load("(let (((:a 0) '(:a 1 :a 2))) a)"), "1:7: given twice: :a");
 }
 
 #[test]
-fn a_rest_parameter_beside_key_parameters_receives_the_keyword_arguments_too() {
-    assert_eq!(load("(fn f (r... &key a) r) (f :a 1)"), "(:a 1)");
+fn a_rest_parameter_stands_beside_no_keyword() {
+    let refused = [
+        ("(fn f (a... :b 1) a)", "1:7: a rest and keywords in one parameter list"),
+        ("(fn (a b... :c 1) a)", "1:5: a rest and keywords in one parameter list"),
+        ("(macro m (a... :b 1) a)", "1:10: a rest and keywords in one parameter list"),
+        ("(flet ((f (a... :b 1) a)) 1)", "1:11: a rest and keywords in one parameter list"),
+        ("(let (((a b... :c 1) '(1))) a)", "1:8: a rest and keywords in one pattern"),
+        ("(fn f (:b 1 a...) a)", "1:7: malformed parameter list"),
+    ];
+    for (text, error) in refused {
+        assert_eq!(load(text), error);
+    }
+}
+
+#[test]
+fn a_rest_parameter_takes_any_value_spread_into_its_call() {
+    let text = "(fn f (things...) things) (fn g (n) (list n ':separator n)) (list (apply '#/f (g 1)) (apply '#/f '(:separator)) (f :a 'b :c))";
+    assert_eq!(load(text), "((1 :separator 1) (:separator) (:a b :c))");
+    let text =
+        "(fn build (parts :separator \" \") (list parts separator)) (build '(:a :separator :c) :separator \"-\")";
+    assert_eq!(load(text), "((:a :separator :c) \"-\")");
+}
+
+#[test]
+fn required_parameters_take_keywords_by_position() {
+    let f = "(fn f (a :b :dwarf) (list a b))";
+    assert_eq!(
+        load(&format!("{f} (list (f :elf) (f :elf :b :orc) (f :b :b :orc))")),
+        "((:elf :dwarf) (:elf :orc) (:b :orc))"
+    );
+    assert_eq!(load(&format!("{f}\n(f :elf :orc)")), "2:1: no value for keyword: :orc");
+    assert_eq!(load(&format!("{f}\n(f :elf :c 1)")), "2:1: unknown keyword: :c");
 }
 
 #[test]
@@ -62,35 +94,26 @@ fn keyword_arguments_come_in_pairs_of_a_known_keyword_and_a_value() {
     for (arguments, error) in
         [(":b 1", "unknown keyword: :b"), (":a", "no value for keyword: :a"), ("1 2", "not a keyword: 1")]
     {
-        assert_eq!(load(&format!("(fn f (&key a) a) (f {arguments})")), format!("1:19: {error}"));
+        assert_eq!(load(&format!("(fn f (:a false) a) (f {arguments})")), format!("1:21: {error}"));
     }
-}
-
-#[test]
-fn an_empty_key_section_takes_no_keywords() {
-    assert_eq!(load("(fn f (&key) 1) (f)"), "1");
-    assert_eq!(load("(fn f (&key) 1) (f :a 1)"), "1:17: unknown keyword: :a");
 }
 
 #[test]
 fn a_parameter_named_twice_is_refused() {
     assert_eq!(load("(fn f (a a...) 1)"), "1:7: named twice: a");
-    assert_eq!(load("(fn f (a &key (a 1)) 1)"), "1:15: named twice: a");
+    assert_eq!(load("(fn f (a :a 1) 1)"), "1:7: named twice: a");
 }
 
 #[test]
-fn a_parameter_starting_with_an_ampersand_other_than_rest_and_key_is_refused() {
+fn a_parameter_starting_with_an_ampersand_is_refused() {
     assert_eq!(load("(fn f (a &optional b) b)"), "1:7: not a name: &optional");
     assert_eq!(load("(fn (&body b) b)"), "1:5: not a name: &body");
+    assert_eq!(load("(fn f (a &key b) b)"), "1:7: not a name: &key");
+    assert_eq!(load("(fn f (:&key 1) 1)"), "1:7: not a name: &key");
 }
 
 #[test]
-fn a_keyword_is_refused_as_a_parameter() {
-    assert_eq!(load("(fn f (:a) 1)"), "1:7: not a name: :a");
-}
-
-#[test]
-fn a_parameter_list_holds_required_then_rest_then_key_parameters() {
+fn a_parameter_list_holds_required_then_rest_then_keyword_parameters() {
     let refused = [
         ("(...)", "1:7: not a name: ..."),
         ("(... a)", "1:7: not a name: ..."),
@@ -99,12 +122,16 @@ fn a_parameter_list_holds_required_then_rest_then_key_parameters() {
         ("(a... b...)", "1:7: malformed parameter list"),
         ("(&rest a)", "1:7: not a name: &rest"),
         ("(a... b)", "1:7: malformed parameter list"),
-        ("(&key a b...)", "1:7: malformed parameter list"),
         ("/a", "1:1: malformed parameter list"),
         ("(a . b)", "1:10: unreadable token: ."),
         ("(())", "1:7: not a name: ()"),
-        ("(&key (a))", "1:13: malformed parameter list"),
-        ("(&key (a 1 2))", "1:13: malformed parameter list"),
+        ("(:a)", "1:7: malformed parameter list"),
+        ("(:a 1 2)", "1:7: malformed parameter list"),
+        ("(:a 1 b)", "1:7: malformed parameter list"),
+        ("(:a 1 b...)", "1:7: malformed parameter list"),
+        ("(:a 1...)", "1:7: malformed parameter list"),
+        ("(:1 2)", "1:7: not a name: :1"),
+        ("(:a 1 :a 2)", "1:7: named twice: a"),
     ];
     for (parameters, error) in refused {
         assert_eq!(load(&format!("(fn f {parameters} 1)")), error);

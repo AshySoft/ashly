@@ -813,15 +813,19 @@ fn passed(arguments: &[Value], keyword: &Symbol) -> Option<Value> {
 }
 
 fn check_keywords(extra: &[Value], keys: &[Symbol]) -> Result<(), ErrorKind> {
-    let mut extra = extra.iter();
-    while let Some(argument) = extra.next() {
-        let kind = match (argument, extra.next()) {
-            (Value::Keyword(keyword), Some(_)) if keys.contains(keyword) => continue,
-            (Value::Keyword(_), Some(_)) => ErrorKind::UnknownKeyword,
-            (Value::Keyword(_), None) => ErrorKind::NoKeywordValue,
-            _ => ErrorKind::NotAKeyword,
-        };
-        return Err(kind(culprit(argument)));
+    let (pairs, odd) = extra.as_chunks();
+    for (index, [argument, _]) in pairs.iter().enumerate() {
+        let Value::Keyword(keyword) = argument else { return Err(ErrorKind::NotAKeyword(culprit(argument))) };
+        if !keys.contains(keyword) {
+            return Err(ErrorKind::UnknownKeyword(culprit(argument)));
+        }
+        if passed(pairs[..index].as_flattened(), keyword).is_some() {
+            return Err(ErrorKind::GivenTwice(culprit(argument)));
+        }
     }
-    Ok(())
+    match odd {
+        [keyword @ Value::Keyword(_)] => Err(ErrorKind::NoKeywordValue(culprit(keyword))),
+        [other, ..] => Err(ErrorKind::NotAKeyword(culprit(other))),
+        [] => Ok(()),
+    }
 }

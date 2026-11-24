@@ -102,27 +102,27 @@ fn expand_all_expands_let_values_and_bodies_and_no_names() {
 
 #[test]
 fn expand_all_expands_the_defaults_of_a_lets_pattern_and_no_names() {
-    let text = "(let (((and (or c...) &key (d (and 1 2))) (and a b))) (and c d))";
-    assert_eq!(expanded(text), "(let (((and (or c...) &key (d (if 1 2 false))) (if a b false))) (if c d false))");
+    let text = "(let (((and (or c...) :d (and 1 2)) (and a b))) (and c d))";
+    assert_eq!(expanded(text), "(let (((and (or c...) :d (if 1 2 false)) (if a b false))) (if c d false))");
 }
 
 #[test]
 fn expand_all_expands_a_fors_value_and_body_and_no_names() {
-    let text = "(for ((and &key (or (and 1 2))) (and a b)) (and c d))";
-    assert_eq!(expanded(text), "(for ((and &key (or (if 1 2 false))) (if a b false)) (if c d false))");
+    let text = "(for ((and :or (and 1 2)) (and a b)) (and c d))";
+    assert_eq!(expanded(text), "(for ((and :or (if 1 2 false)) (if a b false)) (if c d false))");
     assert_eq!(expanded("(for (and (and a b)) (and c d))"), "(for (and (if a b false)) (if c d false))");
 }
 
 #[test]
 fn expand_all_expands_bodies_and_key_defaults_and_no_parameters() {
     assert_eq!(
-        expanded("(fn (and &key or (c (and a b))) (and c d))"),
-        "(fn (and &key or (c (if a b false))) (if c d false))"
+        expanded("(fn (and :or false :c (and a b)) (and c d))"),
+        "(fn (and :or false :c (if a b false)) (if c d false))"
     );
     assert_eq!(expanded("(fn f (a r...) (and a r))"), "(fn f (a r...) (if a r false))");
     assert_eq!(
-        expanded("(macro m ((and b &key (c (and a b))) d) (and c d))"),
-        "(macro m ((and b &key (c (if a b false))) d) (if c d false))"
+        expanded("(macro m ((and b :c (and a b)) d) (and c d))"),
+        "(macro m ((and b :c (if a b false)) d) (if c d false))"
     );
 }
 
@@ -136,7 +136,7 @@ fn expand_all_expands_a_cases_key_and_bodies_and_no_values() {
 
 #[test]
 fn expand_all_leaves_calls_of_the_local_functions_inside_the_form() {
-    let text = "(flet ((and (a &key (b (and 1 2))) (and a (if (and c) d e)))) (and (and e f) 2))";
+    let text = "(flet ((and (a :b (and 1 2)) (and a (if (and c) d e)))) (and (and e f) 2))";
     assert_eq!(expanded(text), text);
     let outside = "(f (flet ((and (a) a)) (and 1)) (and 2 3))";
     assert_eq!(expanded(outside), "(f (flet ((and (a) a)) (and 1)) (if 2 3 false))");
@@ -144,8 +144,8 @@ fn expand_all_leaves_calls_of_the_local_functions_inside_the_form() {
 
 #[test]
 fn expand_all_expands_the_macros_inside_a_local_function() {
-    let text = "(flet ((f (a &key (b (and 1 2))) (and a b))) (and (f 1) 2))";
-    assert_eq!(expanded(text), "(flet ((f (a &key (b (if 1 2 false))) (if a b false))) (if (f 1) 2 false))");
+    let text = "(flet ((f (a :b (and 1 2)) (and a b))) (and (f 1) 2))";
+    assert_eq!(expanded(text), "(flet ((f (a :b (if 1 2 false)) (if a b false))) (if (f 1) 2 false))");
 }
 
 #[test]
@@ -181,7 +181,8 @@ fn expand_all_leaves_a_macro_expanding_to_its_own_call() {
 
 #[test]
 fn expand_all_of_a_form_runs_as_the_form_does() {
-    let form = "(let ((x 1) (f (fn (a &key (b (or false 2))) (and a b)))) (case (and x 1) (1 (list (call f 1) (or false x)))))";
+    let form =
+        "(let ((x 1) (f (fn (a :b (or false 2)) (and a b)))) (case (and x 1) (1 (list (call f 1) (or false x)))))";
     assert_eq!(load(form), "(2 1)");
     assert_eq!(load(&format!("(macro run (form) (expand-all form)) (run {form})")), "(2 1)");
 }

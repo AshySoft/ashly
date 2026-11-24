@@ -39,7 +39,7 @@ fn call_and_apply_refuse_a_value_that_names_no_function() {
 #[test]
 fn apply_spreads_its_last_argument_after_the_others() {
     assert_eq!(load("(apply 'list 1 2 '(3 4))"), "(1 2 3 4)");
-    assert_eq!(load("(apply (fn (&key a) a) '(:a 1))"), "1");
+    assert_eq!(load("(apply (fn (:a false) a) '(:a 1))"), "1");
 }
 
 #[test]

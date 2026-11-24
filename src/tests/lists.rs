@@ -60,7 +60,7 @@ fn a_function_count_cannot_call_is_an_error_at_the_count() {
     assert_eq!(load("(list\n  (count '/user/nothing '(1)))"), "2:3: undefined function: nothing");
     assert_eq!(load("(list\n  (count 5 '(1)))"), "2:3: not a function: 5");
     assert_eq!(load("(list\n  (count (fn () 1) '(1)))"), "2:3: wrong number of arguments: fn");
-    assert_eq!(load("(list\n  (count (fn (&key k) k) '(1)))"), "2:3: not a keyword: 1");
+    assert_eq!(load("(list\n  (count (fn (:k false) k) '(1)))"), "2:3: not a keyword: 1");
 }
 
 #[test]
@@ -219,7 +219,8 @@ fn ranges_step_comes_after_by() {
         load("(list (range 7 3 :by -1) (range 7 2 :by -2) (range 3 7 :by -1) (range 3 3 :by -5))"),
         "((7 6 5 4 3) (7 5 3) () (3))"
     );
-    assert_eq!(load("(range 1 5 :by 2 :by 3)"), "(1 3 5)");
+    assert_eq!(load("(range 1 5 :by 2 :by 3)"), "1:1: given twice: :by");
+    assert_eq!(load("(for (x (range 1 5 :by 2 :by 3)) x)"), "1:9: given twice: :by");
 }
 
 #[test]
@@ -259,14 +260,7 @@ fn range_takes_two_integers_and_a_step() {
 
 #[test]
 fn for_over_a_range_goes_over_what_the_list_holds() {
-    for range in [
-        "(range 3 7)",
-        "(range 3 8 :by 2)",
-        "(range 7 3 :by -2)",
-        "(range 7 3)",
-        "(range -1 -1)",
-        "(range 1 5 :by 2 :by 3)",
-    ] {
+    for range in ["(range 3 7)", "(range 3 8 :by 2)", "(range 7 3 :by -2)", "(range 7 3)", "(range -1 -1)"] {
         let text = format!(
             "(fn over (list) (let ((seen ())) (for (x list) (set seen (cons x seen))) seen)) (let ((seen ())) (for (x {range}) (set seen (cons x seen))) (equal seen (over {range})))"
         );

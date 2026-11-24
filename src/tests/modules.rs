@@ -82,7 +82,7 @@ fn nothing_local_takes_a_full_name() {
     let refused = [
         ("(fn f (/a/b) 1)", "a parameter"),
         ("(fn (/a/b...) 1)", "a parameter"),
-        ("(fn (&key /a/b) 1)", "a parameter"),
+        ("(fn (:/a/b false) 1)", "a parameter"),
         ("(macro m (/a/b) 1)", "a parameter"),
         ("(macro m ((/a/b)) 1)", "a local variable"),
         ("(let ((/a/b 1)) 1)", "a local variable"),

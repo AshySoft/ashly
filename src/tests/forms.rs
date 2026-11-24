@@ -142,7 +142,7 @@ fn a_function_has_a_block_named_after_it() {
 
 #[test]
 fn a_key_default_stands_outside_its_functions_block() {
-    assert_eq!(load("(fn f (&key (a (return f 1))) a)"), "1:16: no enclosing block: f");
+    assert_eq!(load("(fn f (:a (return f 1)) a)"), "1:11: no enclosing block: f");
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn an_if_has_an_odd_number_of_parts_of_at_least_three() {
 #[test]
 fn fn_without_a_name_makes_a_function_object_wherever_a_form_may_stand() {
     assert_eq!(
-        load("(list (call (fn (x) (+ x 1)) 2) (call (fn () 5)) (call (fn (a &key (b 2)) (list a b)) 1))"),
+        load("(list (call (fn (x) (+ x 1)) 2) (call (fn () 5)) (call (fn (a :b 2) (list a b)) 1))"),
         "(3 5 (1 2))"
     );
     assert_eq!(load("(fn (x) x)"), "#<function>");

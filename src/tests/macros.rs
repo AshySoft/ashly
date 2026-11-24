@@ -56,8 +56,8 @@ fn a_macro_body_has_a_block_named_after_it() {
 }
 
 #[test]
-fn a_nested_parameter_list_holds_rest_parameters_beside_key_parameters() {
-    assert_eq!(load("(macro m ((a r...) &key k) `'(,a ,r ,k)) (m (1 2 3) :k 4)"), "(1 (2 3) 4)");
+fn a_nested_parameter_list_holds_rest_and_keyword_parameters() {
+    assert_eq!(load("(macro m ((a r...) :k false) `'(,a ,r ,k)) (m (1 2 3) :k 4)"), "(1 (2 3) 4)");
 }
 
 #[test]

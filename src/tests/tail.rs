@@ -45,9 +45,9 @@ fn call_and_apply_ending_a_function_cost_no_depth() {
 }
 
 #[test]
-fn a_tail_call_with_rest_and_key_parameters_costs_no_depth() {
-    let text = "(fn turn (n r... &key (m (- n 1))) (if (= n 0) (list m r) (turn m :m (- m 1))))";
-    assert_eq!(looped(text), "(-1 (:m -1))");
+fn a_tail_call_with_a_rest_or_keyword_parameters_costs_no_depth() {
+    assert_eq!(looped("(fn turn (n r...) (if (= n 0) (list n r) (turn (- n 1) n)))"), "(0 (1))");
+    assert_eq!(looped("(fn turn (n :m (- n 1)) (if (= n 0) m (turn m :m (- m 1))))"), "-1");
 }
 
 #[test]

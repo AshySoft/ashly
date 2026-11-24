@@ -36,7 +36,7 @@ fn rest_in_a_pattern_matches_only_a_list() {
             "{value}"
         );
         assert!(
-            load(&format!("(let (((&key a) {value})) a)")).starts_with("1:7: does not match its pattern: "),
+            load(&format!("(let (((:a false) {value})) a)")).starts_with("1:7: does not match its pattern: "),
             "{value}"
         );
         assert!(
@@ -54,10 +54,9 @@ fn patterns_nest() {
 
 #[test]
 fn a_pattern_takes_keyword_arguments() {
-    let text = "(fn f (x) (let (((a &key size (color (list a size))) x)) (list a size color)))
+    let text = "(fn f (x) (let (((a :size false :color (list a size)) x)) (list a size color)))
         (list (f '(1)) (f '(1 :size 2)) (f '(1 :color red :size 3)))";
     assert_eq!(load(text), "((1 false (1 false)) (1 2 (1 2)) (1 3 red))");
-    assert_eq!(load("(let (((a r... &key k) '(1 :k 2))) (list a r k))"), "(1 (:k 2) 2)");
 }
 
 #[test]
@@ -68,21 +67,21 @@ fn a_value_that_does_not_match_is_an_error_naming_it_at_its_binding() {
     assert_eq!(load("(let (((a) 5)) a)"), "1:7: does not match its pattern: 5");
     assert_eq!(load("(let (((a b...) ())) a)"), "1:7: does not match its pattern: ()");
     assert_eq!(load("(let (((a (b)) '(1 (2 3)))) a)"), "1:7: does not match its pattern: (2 3)");
-    assert_eq!(load("(let (((a &key b) ())) a)"), "1:7: does not match its pattern: ()");
+    assert_eq!(load("(let (((a :b false) ())) a)"), "1:7: does not match its pattern: ()");
 }
 
 #[test]
 fn a_mismatch_in_a_called_function_names_its_own_binding() {
     let text = "(fn f (x)\n  (let (((a) x)) a))\n(list (f 1))";
     assert_eq!(load(text), "2:9: does not match its pattern: 1");
-    let key = "(fn f (x &key (y (let (((a) x)) a))) y)\n(f 1)";
-    assert_eq!(load(key), "1:24: does not match its pattern: 1");
+    let key = "(fn f (x :y (let (((a) x)) a)) y)\n(f 1)";
+    assert_eq!(load(key), "1:19: does not match its pattern: 1");
 }
 
 #[test]
 fn a_keyword_error_in_a_pattern_names_its_binding() {
-    assert_eq!(load("(let (((a &key b) '(1 :c 2))) a)"), "1:7: unknown keyword: :c");
-    assert_eq!(load("(let (((a &key b) '(1 :b))) a)"), "1:7: no value for keyword: :b");
+    assert_eq!(load("(let (((a :b false) '(1 :c 2))) a)"), "1:7: unknown keyword: :c");
+    assert_eq!(load("(let (((a :b false) '(1 :b))) a)"), "1:7: no value for keyword: :b");
 }
 
 #[test]
@@ -122,20 +121,20 @@ fn a_pattern_taking_a_list_apart_costs_no_copy_of_its_tail() {
 
 #[test]
 fn a_return_in_a_patterns_default_leaves_the_let() {
-    let text = "(fn f (x) (list (block b (let (((a &key (k (return b 'left))) x)) (list a k)))))
+    let text = "(fn f (x) (list (block b (let (((a :k (return b 'left)) x)) (list a k)))))
         (list (f '(1)) (f '(1 :k 2)))";
     assert_eq!(load(text), "((left) ((1 2)))");
     assert_eq!(
-        load("(fn f (x) (let (((a (b &key (c (return f (list a b))))) x)) c)) (list (f '(1 (2))) (f '(1 (2 :c 3))))"),
+        load("(fn f (x) (let (((a (b :c (return f (list a b)))) x)) c)) (list (f '(1 (2))) (f '(1 (2 :c 3))))"),
         "((1 2) 3)"
     );
-    assert_eq!(load("(fn f (x &key y) (let (((&key (c (return f (list x y)))) ())) c)) (list (f 1 :y 2))"), "((1 2))");
+    assert_eq!(load("(fn f (x :y false) (let (((:c (return f (list x y))) ())) c)) (list (f 1 :y 2))"), "((1 2))");
 }
 
 #[test]
 fn a_closure_leaving_a_patterns_default_leaves_the_let() {
-    let text = "(fn f (x) (list (block b (let (((a &key (k (call (fn () (return b 'left))))) x)) (list a k)))))
-        (fn g (&key (y (f '(1)))) y) (list (g) (g :y 2))";
+    let text = "(fn f (x) (list (block b (let (((a :k (call (fn () (return b 'left)))) x)) (list a k)))))
+        (fn g (:y (f '(1))) y) (list (g) (g :y 2))";
     assert_eq!(load(text), "((left) 2)");
 }
 
@@ -147,8 +146,8 @@ fn a_malformed_pattern_is_refused() {
     assert_eq!(load("(let (((a &rest b) 1)) 1)"), "1:8: not a name: &rest");
     assert_eq!(load("(let (((a... b) 1)) 1)"), "1:8: malformed pattern");
     assert_eq!(load("(let (((a . b) 1)) 1)"), "1:11: unreadable token: .");
-    assert_eq!(load("(let (((&key (a)) 1)) 1)"), "1:14: malformed pattern");
-    assert_eq!(load("(let (((&key ((a) 1)) 1)) 1)"), "1:14: not a name: (a)");
+    assert_eq!(load("(let (((:a) 1)) 1)"), "1:8: malformed pattern");
+    assert_eq!(load("(let (((:a 1 b) 1)) 1)"), "1:8: malformed pattern");
     assert_eq!(load("(let (((a (b a)) 1)) 1)"), "1:11: named twice: a");
     assert_eq!(load("(let (((a &optional b) 1)) 1)"), "1:8: not a name: &optional");
 }

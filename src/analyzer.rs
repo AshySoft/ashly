@@ -122,7 +122,7 @@ pub(crate) struct Lambda {
 pub(crate) struct Parameters {
     pub(crate) required: Box<[Target]>,
     pub(crate) rest: Option<Rc<Local>>,
-    pub(crate) keys: Option<Box<[Key]>>,
+    pub(crate) keys: Box<[Key]>,
 }
 
 pub(crate) enum Target {
@@ -133,12 +133,12 @@ pub(crate) enum Target {
 pub(crate) struct Key {
     pub(crate) keyword: Symbol,
     pub(crate) local: Rc<Local>,
-    pub(crate) default: Option<Box<Node>>,
+    pub(crate) default: Box<Node>,
 }
 
 impl Parameters {
     pub(crate) fn open(&self) -> bool {
-        self.rest.is_some() || self.keys.is_some()
+        self.rest.is_some() || !self.keys.is_empty()
     }
 }
 
@@ -156,13 +156,6 @@ enum Place {
     TopLevel,
     LetBody,
     Inner,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Section {
-    Required,
-    Rested,
-    Keys,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -754,34 +747,25 @@ impl<'a> Analyzer<'a> {
         let list = self.place(parameters, at);
         let Some(parameters) = elements(parameters) else { return malformed(shape.label(), list) };
         let (mut required, mut rest, mut keys) = (Vec::new(), None, Vec::new());
-        let mut section = Section::Required;
-        let mut left = parameters.iter().copied().peekable();
-        while let Some(parameter) = left.next() {
-            let marker = match parameter {
-                Value::Symbol(marker) => marker.name(),
-                _ => "",
-            };
+        let mut left = parameters.into_iter().peekable();
+        while let Some(parameter) = left.next_if(|next| !matches!(next, Value::Keyword(_))) {
             let is_rest = left.next_if(|next| next.is_dots()).is_some();
-            section = match (marker, section) {
-                (_, Section::Required) if is_rest => {
-                    rest = Some(self.rest(parameter, list, names, shape)?);
-                    Section::Rested
-                }
-                _ if is_rest => return malformed(shape.label(), list),
-                ("&key", Section::Required | Section::Rested) => Section::Keys,
-                (_, Section::Required) => {
-                    required.push(self.target(parameter, list, names, shape)?);
-                    Section::Required
-                }
-                (_, Section::Keys) => {
-                    keys.push(self.key(parameter, list, names, shape)?);
-                    Section::Keys
-                }
-                (_, Section::Rested) => return malformed(shape.label(), list),
-            };
+            match (is_rest, rest.is_some()) {
+                (false, false) => required.push(self.target(parameter, list, names, shape)?),
+                (true, false) => rest = Some(self.rest(parameter, list, names, shape)?),
+                (_, true) => return malformed(shape.label(), list),
+            }
         }
-        let keys = (section == Section::Keys).then(|| keys.into_boxed_slice());
-        Ok(Parameters { required: required.into(), rest, keys })
+        if rest.is_some() && left.peek().is_some() {
+            return fail(ErrorKind::RestAndKeywords(shape.label()), list);
+        }
+        while let Some(keyword) = left.next() {
+            let (Value::Keyword(keyword), Some(default)) = (keyword, left.next()) else {
+                return malformed(shape.label(), list);
+            };
+            keys.push(self.key(keyword, default, list, names, shape)?);
+        }
+        Ok(Parameters { required: required.into(), rest, keys: keys.into() })
     }
 
     fn target(
@@ -813,16 +797,20 @@ impl<'a> Analyzer<'a> {
         Ok(self.local(name))
     }
 
-    fn key(&mut self, key: &Value, at: Position, names: &mut HashSet<Symbol>, shape: Shape) -> Analysis<Key> {
-        let Value::Cons(_) = key else {
-            let keyword = parameter_name(key, at, names, shape)?;
-            return Ok(Key { local: self.local(keyword.clone()), keyword, default: None });
-        };
-        let at = self.place(key, at);
-        let Some(&[name, default]) = elements(key).as_deref() else { return malformed(shape.label(), at) };
-        let keyword = parameter_name(name, at, names, shape)?;
+    fn key(
+        &mut self,
+        keyword: &Symbol,
+        default: &Value,
+        at: Position,
+        names: &mut HashSet<Symbol>,
+        shape: Shape,
+    ) -> Analysis<Key> {
+        if !modules::is_name(keyword.name()) {
+            return fail(ErrorKind::NotAName(culprit(Value::Keyword(keyword.clone()))), at);
+        }
+        let keyword = parameter_name(&Value::Symbol(keyword.clone()), at, names, shape)?;
         let default = self.form(default, at, Place::Inner)?;
-        Ok(Key { local: self.local(keyword.clone()), keyword, default: Some(default) })
+        Ok(Key { local: self.local(keyword.clone()), keyword, default })
     }
 }
 

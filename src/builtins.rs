@@ -307,7 +307,11 @@ fn option<'a>(options: &'a [Value], name: &str) -> Result<Option<&'a Value>, Err
     let mut found = None;
     for [keyword, value] in pairs {
         match keyword {
-            Value::Keyword(keyword) if keyword.name() == name => found = found.or(Some(value)),
+            Value::Keyword(known) if known.name() == name => {
+                if found.replace(value).is_some() {
+                    return Err(ErrorKind::GivenTwice(culprit(keyword)));
+                }
+            }
             Value::Keyword(_) => return Err(ErrorKind::UnknownKeyword(culprit(keyword))),
             _ => return Err(ErrorKind::NotAKeyword(culprit(keyword))),
         }

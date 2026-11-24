@@ -118,5 +118,5 @@ fn a_tail_call_into_another_source_lists_the_call_its_caller_began_with_too() {
 fn a_wrong_number_of_arguments_names_the_call() {
     assert_eq!(load("(fn f (a) a)\n(list\n  (f))"), "3:3: wrong number of arguments: f");
     assert_eq!(load("(fn f (a) a) (fn g ()\n  (f))\n(g)"), "2:3: wrong number of arguments: f");
-    assert_eq!(load("(fn f (&key a) a) (fn g ()\n  (f :b 1))\n(g)"), "2:3: unknown keyword: :b");
+    assert_eq!(load("(fn f (:a false) a) (fn g ()\n  (f :b 1))\n(g)"), "2:3: unknown keyword: :b");
 }
