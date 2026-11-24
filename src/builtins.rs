@@ -134,7 +134,7 @@ impl Builtin {
             "keyword?" => Self::Is(|value| matches!(value, Value::Keyword(_))),
             "string?" => Self::Is(|value| matches!(value, Value::String(_))),
             "table?" => Self::Is(|value| matches!(value, Value::Table(_))),
-            "function?" => Self::Is(|value| matches!(value, Value::Function(_))),
+            "fn?" => Self::Is(|value| matches!(value, Value::Function(_))),
             "empty?" => Self::Empty,
             _ => return None,
         })
