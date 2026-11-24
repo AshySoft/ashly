@@ -67,6 +67,6 @@ fn a_tail_call_takes_arguments_reading_the_variables_it_replaces() {
 #[test]
 fn each_turn_of_a_tail_call_loop_makes_its_own_bindings() {
     let text = "(fn f (n made) (if (= n 0) made (f (- n 1) (cons (fn () n) made))))
-        (let ((made (f 3 ()))) (list (call (car made)) (call (car (cdr made)))))";
+        (let ((made (f 3 ()))) (list (call (first made)) (call (first (rest made)))))";
     assert_eq!(load(text), "(1 2)");
 }

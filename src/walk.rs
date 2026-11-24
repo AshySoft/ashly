@@ -24,9 +24,9 @@ pub(crate) fn count(range: &Range) -> Place {
 pub(crate) fn advance([rest, next, step]: &mut Place) -> Option<Value> {
     match (&*rest, &*next, &*step) {
         (Value::Cons(cell), ..) => {
-            let (car, cdr) = (cell.car.clone(), cell.cdr.clone());
-            *rest = cdr;
-            Some(car)
+            let (first, tail) = (cell.first.clone(), cell.rest.clone());
+            *rest = tail;
+            Some(first)
         }
         (&Value::Integer(last), &Value::Integer(at), &Value::Integer(step))
             if (step > 0 && at <= last) || (step < 0 && at >= last) =>

@@ -106,7 +106,7 @@ fn a_global_function_does_not_see_its_callers_local_functions() {
 
 #[test]
 fn flet_may_not_name_a_special_or_defining_form_or_a_core_operator() {
-    for name in ["if", "fn", "car", "zip", "count", "and"] {
+    for name in ["if", "fn", "first", "zip", "count", "and"] {
         assert_eq!(load(&format!("(flet (({name} (x) x)) 1)")), format!("1:8: reserved name: {name}"));
     }
 }
@@ -207,7 +207,7 @@ fn a_function_may_not_be_named_after_a_special_or_defining_form() {
 
 #[test]
 fn a_function_may_not_be_named_after_a_builtin_function() {
-    assert_eq!(load("(fn car (x) x)"), "1:1: reserved name: car, write #/car to define your own");
+    assert_eq!(load("(fn first (x) x)"), "1:1: reserved name: first, write #/first to define your own");
 }
 
 #[test]

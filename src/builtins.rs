@@ -18,8 +18,8 @@ pub(crate) enum Builtin {
     Expand,
     Error,
     Cons,
-    Car,
-    Cdr,
+    First,
+    Rest,
     List,
     Append,
     Nth,
@@ -84,8 +84,8 @@ impl Builtin {
             "expand" => Self::Expand,
             "error" => Self::Error,
             "cons" => Self::Cons,
-            "car" => Self::Car,
-            "cdr" => Self::Cdr,
+            "first" => Self::First,
+            "rest" => Self::Rest,
             "list" => Self::List,
             "append" => Self::Append,
             "nth" => Self::Nth,
@@ -249,10 +249,10 @@ pub(crate) fn compute(
     match (builtin, arguments) {
         (Builtin::Error, [Value::String(message)]) => Err(ErrorKind::Signaled(message.to_string())),
         (Builtin::Error, [message]) => Err(ErrorKind::NotAString(culprit(message))),
-        (Builtin::Cons, [car, cdr]) if cdr.is_list() => Ok(Value::cons(car.clone(), cdr.clone(), None)),
-        (Builtin::Cons, [_, cdr]) => Err(ErrorKind::NotAList(culprit(cdr))),
-        (Builtin::Car, [list]) => Ok(cell(list, name)?.car.clone()),
-        (Builtin::Cdr, [list]) => Ok(cell(list, name)?.cdr.clone()),
+        (Builtin::Cons, [first, rest]) if rest.is_list() => Ok(Value::cons(first.clone(), rest.clone(), None)),
+        (Builtin::Cons, [_, rest]) => Err(ErrorKind::NotAList(culprit(rest))),
+        (Builtin::First, [list]) => Ok(cell(list, name)?.first.clone()),
+        (Builtin::Rest, [list]) => Ok(cell(list, name)?.rest.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Append, [lists @ .., last]) if !lists.is_empty() => append(lists, last),
         (Builtin::Nth, [index, list]) => nth(index, list),
@@ -378,8 +378,8 @@ fn nth(index: &Value, list: &Value) -> Result<Value, ErrorKind> {
     let mut rest = list;
     loop {
         match rest {
-            Value::Cons(cell) if left == 0 => return Ok(cell.car.clone()),
-            Value::Cons(cell) if left > 0 => rest = &cell.cdr,
+            Value::Cons(cell) if left == 0 => return Ok(cell.first.clone()),
+            Value::Cons(cell) if left > 0 => rest = &cell.rest,
             Value::Cons(_) | Value::Empty => return Err(ErrorKind::NoElement(culprit(index))),
             tail => return Err(ErrorKind::NotAList(culprit(tail))),
         }
@@ -395,11 +395,11 @@ fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
     };
     let atom = value.is_key();
     while let Value::Cons(cell) = rest {
-        let same = if atom { equal_atoms(&cell.car, value) } else { equal(&cell.car, value) };
+        let same = if atom { equal_atoms(&cell.first, value) } else { equal(&cell.first, value) };
         if same {
             return Ok(true);
         }
-        rest = &cell.cdr;
+        rest = &cell.rest;
     }
     Ok(false)
 }
@@ -408,7 +408,7 @@ fn append(lists: &[Value], last: &Value) -> Result<Value, ErrorKind> {
     let proper = |list| elements(list).ok_or_else(|| ErrorKind::NotAList(culprit(list)));
     let lists: Vec<Vec<&Value>> = lists.iter().map(proper).collect::<Result<_, _>>()?;
     proper(last)?;
-    Ok(lists.into_iter().flatten().rfold(last.clone(), |cdr, car| Value::cons(car.clone(), cdr, None)))
+    Ok(lists.into_iter().flatten().rfold(last.clone(), |rest, first| Value::cons(first.clone(), rest, None)))
 }
 
 #[inline]
@@ -421,11 +421,11 @@ fn equal(left: &Value, right: &Value) -> bool {
     while let Some(pair) = pending.pop() {
         let same = match pair {
             (Value::Cons(left), Value::Cons(right)) => {
-                pending.extend([(&left.cdr, &right.cdr), (&left.car, &right.car)]);
+                pending.extend([(&left.rest, &right.rest), (&left.first, &right.first)]);
                 true
             }
             (Value::Comma(left), Value::Comma(right)) | (Value::CommaAt(left), Value::CommaAt(right)) => {
-                pending.push((&left.car, &right.car));
+                pending.push((&left.first, &right.first));
                 true
             }
             (Value::Table(left), Value::Table(right)) => {

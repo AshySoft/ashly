@@ -47,8 +47,8 @@ fn a_form_of_or_sees_no_variable_of_the_macros_own() {
 
 #[test]
 fn an_error_in_a_form_of_and_or_or_names_that_form() {
-    assert_eq!(load("(and 1\n  (car 2))"), "2:3: not a list: 2");
-    assert_eq!(load("(or false\n  (or false (car 2)))"), "2:13: not a list: 2");
+    assert_eq!(load("(and 1\n  (first 2))"), "2:3: not a list: 2");
+    assert_eq!(load("(or false\n  (or false (first 2)))"), "2:13: not a list: 2");
 }
 
 #[test]
@@ -205,20 +205,20 @@ fn an_error_in_the_prelude_stands_at_the_call_into_it() {
 
 #[test]
 fn an_error_in_a_macro_the_prelude_expands_lists_no_crossing_into_the_prelude() {
-    assert_eq!(load("(macro m (x) (car x))\n(expand-all '(list (m 1)))"), "1:14: not a list: 1");
+    assert_eq!(load("(macro m (x) (first x))\n(expand-all '(list (m 1)))"), "1:14: not a list: 1");
 }
 
 #[test]
 fn crossings_past_the_prelude_are_listed() {
     let mut interpreter = interpreter();
-    interpreter.load_module("/lib", "(macro m (x) (car x))").unwrap();
+    interpreter.load_module("/lib", "(macro m (x) (first x))").unwrap();
     let loaded = interpreter.load_module("/main", "1\n(expand-all '(/lib/m 1))");
     assert_eq!(shown(loaded), "lib.ash:1:14: not a list: 1\n  called from main.ash:2:1");
 }
 
 #[test]
 fn a_hosts_source_named_as_the_prelude_keeps_its_positions() {
-    assert_eq!(shown(interpreter().load_module("/prelude", "(car 1)")), "prelude.ash:1:1: not a list: 1");
+    assert_eq!(shown(interpreter().load_module("/prelude", "(first 1)")), "prelude.ash:1:1: not a list: 1");
 }
 
 #[test]

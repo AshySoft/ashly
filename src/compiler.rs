@@ -108,7 +108,7 @@ impl<'a> Compiler<'a> {
             | Op::ListEnd
             | Op::TableEnd(_)
             | Op::Arg(_)
-            | Op::Rest(_)
+            | Op::RestArgs(_)
             | Op::Next { .. } => (1, 0),
             Op::Walk => (3, 1),
             Op::WalkRange(count) => (3, count),
@@ -494,7 +494,7 @@ impl<'a> Compiler<'a> {
         }
         if let Some(rest) = rest {
             let from = required.len();
-            let op = if pattern && keys.is_none() { Op::Arg(from) } else { Op::Rest(from) };
+            let op = if pattern && keys.is_none() { Op::Arg(from) } else { Op::RestArgs(from) };
             self.target(op, rest, at, called);
         }
         let Some(keys) = keys else { return };
@@ -605,8 +605,8 @@ impl<'a> Compiler<'a> {
                 match (*builtin, count) {
                     (Builtin::Arithmetic(operator), 2) => Op::Arithmetic { operator, builtin: index },
                     (Builtin::Compare(comparison), 2) => Op::Compare { comparison, builtin: index },
-                    (Builtin::Car, 1) => Op::Car(index),
-                    (Builtin::Cdr, 1) => Op::Cdr(index),
+                    (Builtin::First, 1) => Op::First(index),
+                    (Builtin::Rest, 1) => Op::Rest(index),
                     (Builtin::Cons, 2) => Op::Cons(index),
                     (Builtin::Empty, 1) => Op::Empty(index),
                     (Builtin::Not, 1) => Op::Not,

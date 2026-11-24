@@ -48,9 +48,9 @@ fn count_of_anything_for_goes_not_over_is_an_error() {
 
 #[test]
 fn an_error_in_counts_function_stands_where_it_is_and_lists_no_crossing() {
-    assert_eq!(load("(count (fn (x)\n  (car x)) '(1))"), "2:3: not a list: 1");
+    assert_eq!(load("(count (fn (x)\n  (first x)) '(1))"), "2:3: not a list: 1");
     let mut interpreter = interpreter();
-    interpreter.load_module("/lib", "(fn f (x) (car x))").unwrap();
+    interpreter.load_module("/lib", "(fn f (x) (first x))").unwrap();
     let loaded = interpreter.load_module("/main", "1\n(count '/lib/f '(1))");
     assert_eq!(shown(loaded), "lib.ash:1:11: not a list: 1\n  called from main.ash:2:1");
 }
@@ -141,7 +141,7 @@ fn an_error_in_filter_and_remove_stands_at_their_call_or_in_the_function() {
     for name in ["filter", "remove"] {
         assert_eq!(load(&format!("(list\n  ({name} 'even? 'a))")), "2:3: not a list, a table or an integer: a");
         assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not an integer: a");
-        assert_eq!(load(&format!("({name} (fn (x)\n  (car x)) '(1))")), "2:3: not a list: 1");
+        assert_eq!(load(&format!("({name} (fn (x)\n  (first x)) '(1))")), "2:3: not a list: 1");
         assert_eq!(load(&format!("({name} 'nothing '(1))")), "1:1: undefined function: /core/nothing");
         assert_eq!(load(&format!("({name} (fn () 1) '(1))")), "1:1: wrong number of arguments: fn");
         assert_eq!(load(&format!("({name} 'even?)")), format!("1:1: wrong number of arguments: {name}"));
@@ -305,7 +305,7 @@ fn the_list_functions_go_over_the_numbers_below_an_integer() {
 #[test]
 fn the_list_functions_go_over_a_tables_pairs_one_at_a_time() {
     let text = "(var t {:a 1 :b 2 :c 3}) (fn big? (pair) (let (((_ value) pair)) (> value 1)))
-        (list (map 'car t) (filter '/user/big? t) (remove '/user/big? t) (count '/user/big? t))";
+        (list (map 'first t) (filter '/user/big? t) (remove '/user/big? t) (count '/user/big? t))";
     assert_eq!(load(text), "((:a :b :c) ((:b 2) (:c 3)) ((:a 1)) 2)");
 }
 
@@ -323,7 +323,7 @@ fn map_goes_over_a_range_and_a_long_list_without_costing_depth() {
 #[test]
 fn an_error_in_map_stands_at_its_call_or_in_the_function() {
     assert_eq!(load("(list\n  (map 'not 1.5))"), "2:3: not a list, a table or an integer: 1.5");
-    assert_eq!(load("(map (fn (x)\n  (car x)) '(1))"), "2:3: not a list: 1");
+    assert_eq!(load("(map (fn (x)\n  (first x)) '(1))"), "2:3: not a list: 1");
     assert_eq!(load("(list\n  (map 'nothing '(1)))"), "2:3: undefined function: /core/nothing");
     assert_eq!(load("(list\n  (map (fn () 1) '(1)))"), "2:3: wrong number of arguments: fn");
     assert_eq!(load("(map 'not)"), "1:1: wrong number of arguments: map");
@@ -397,7 +397,7 @@ fn find_gives_the_first_thing_its_function_accepts_or_false() {
 fn find_goes_over_what_for_does() {
     assert_eq!(load("(list (find (fn (x) (> x 2)) 9) (find (fn (x) (zero? (mod 1001 x))) (range 2 1001)))"), "(3 7)");
     assert_eq!(load("(find (fn (pair) (let (((_ v) pair)) (> v 100))) {elf 75 orc 600})"), "(orc 600)");
-    assert_eq!(load("(find (fn (row) (equal (car row) 'b)) (zip '(a b c) 3))"), "(b 1)");
+    assert_eq!(load("(find (fn (row) (equal (first row) 'b)) (zip '(a b c) 3))"), "(b 1)");
 }
 
 #[test]
@@ -420,7 +420,7 @@ fn an_error_in_find_any_and_every_stands_at_their_call_or_in_the_function() {
     for name in ["find", "any?", "every?"] {
         assert_eq!(load(&format!("(list\n  ({name} 'even? 'a))")), "2:3: not a list, a table or an integer: a");
         assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not an integer: a");
-        assert_eq!(load(&format!("({name} (fn (x)\n  (car x)) '(1))")), "2:3: not a list: 1");
+        assert_eq!(load(&format!("({name} (fn (x)\n  (first x)) '(1))")), "2:3: not a list: 1");
         assert_eq!(load(&format!("({name} 5 '(1))")), "1:1: not a function: 5");
         assert_eq!(load(&format!("({name} (fn () 1) '(1))")), "1:1: wrong number of arguments: fn");
         assert_eq!(load(&format!("({name} 'even?)")), format!("1:1: wrong number of arguments: {name}"));
@@ -435,7 +435,7 @@ fn any_tells_whether_its_function_accepts_something_and_stops_there() {
         "(true false true)"
     );
     assert_eq!(
-        load("(list (any? 'zero? 3) (any? 'zero? 0) (any? (fn (pair) (equal (car pair) 'b)) {a 1 b 2}))"),
+        load("(list (any? 'zero? 3) (any? 'zero? 0) (any? (fn (pair) (equal (first pair) 'b)) {a 1 b 2}))"),
         "(true false true)"
     );
     assert_eq!(load("(let ((n 0)) (list (any? (fn (x) (set n (+ n 1)) (= x 3)) 1000) n))"), "(true 4)");
@@ -449,7 +449,7 @@ fn every_tells_whether_its_function_accepts_everything_and_stops_at_one_it_does_
         "(true true false)"
     );
     assert_eq!(
-        load("(list (every? 'zero? 1) (every? 'zero? 2) (every? (fn (pair) (equal (car pair) 'b)) {b 2}))"),
+        load("(list (every? 'zero? 1) (every? 'zero? 2) (every? (fn (pair) (equal (first pair) 'b)) {b 2}))"),
         "(true false true)"
     );
     assert_eq!(load("(let ((n 0)) (list (every? (fn (x) (set n (+ n 1)) (< x 3)) 1000) n))"), "(false 4)");

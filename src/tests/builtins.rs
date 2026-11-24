@@ -26,7 +26,7 @@ fn call_resolves_a_symbol_naming_a_builtin_function() {
 fn call_and_apply_refuse_a_value_that_names_no_function() {
     for (function, error) in [
         ("1", "not a function: 1"),
-        (":car", "not a function: :car"),
+        (":first", "not a function: :first"),
         ("'/user/f", "undefined function: f"),
         ("'/other/f", "undefined function: /other/f"),
         ("'other/f", "no module is loaded as other: other/f"),
@@ -67,8 +67,8 @@ fn the_exited_block_error_cuts_the_blocks_name_after_40_characters() {
 
 #[test]
 fn a_builtin_functions_error_names_the_form_that_called_it() {
-    assert_eq!(load("(begin\n  (car 1))"), "2:3: not a list: 1");
-    assert_eq!(load("(fn f (x) (call 'car x))\n(f 1)"), "1:11: not a list: 1");
+    assert_eq!(load("(begin\n  (first 1))"), "2:3: not a list: 1");
+    assert_eq!(load("(fn f (x) (call 'first x))\n(f 1)"), "1:11: not a list: 1");
 }
 
 #[test]
@@ -87,9 +87,9 @@ fn an_error_naming_a_value_prints_only_the_part_it_keeps() {
 
 #[test]
 fn an_error_naming_a_value_shows_each_line_break_as_one_character_written_backslash_n() {
-    assert_eq!(load("(car \"one\ntwo\")"), r#"1:1: not a list: "one\ntwo""#);
+    assert_eq!(load("(first \"one\ntwo\")"), r#"1:1: not a list: "one\ntwo""#);
     let x = "x".repeat(38);
-    assert_eq!(load(&format!("(car \"{x}\nmore\")")), format!(r#"1:1: not a list: "{x}\n..."#));
+    assert_eq!(load(&format!("(first \"{x}\nmore\")")), format!(r#"1:1: not a list: "{x}\n..."#));
 }
 
 #[test]
@@ -100,8 +100,8 @@ fn each_builtin_function_refuses_a_wrong_number_of_arguments() {
         "(error)",
         "(error \"a\" \"b\")",
         "(cons 1)",
-        "(car)",
-        "(cdr 1 2)",
+        "(first)",
+        "(rest 1 2)",
         "(equal 1)",
         "(not)",
         "(gensym 1)",
@@ -141,14 +141,14 @@ fn error_takes_only_a_string() {
 #[test]
 fn cons_car_and_cdr_build_and_take_apart_a_pair() {
     assert_eq!(load("(list (cons 1 ()) (cons 1 '(2)) (cons () ()) (cons '(1) '(2)))"), "((1) (1 2) (()) ((1) 2))");
-    assert_eq!(load("(car '(1 2))"), "1");
-    assert_eq!(load("(cdr '(1 2))"), "(2)");
+    assert_eq!(load("(first '(1 2))"), "1");
+    assert_eq!(load("(rest '(1 2))"), "(2)");
 }
 
 #[test]
 fn car_and_cdr_of_the_empty_list_are_errors() {
-    assert_eq!(load("(car ())"), "1:1: car of ()");
-    assert_eq!(load("(cdr ())"), "1:1: cdr of ()");
+    assert_eq!(load("(first ())"), "1:1: first of ()");
+    assert_eq!(load("(rest ())"), "1:1: rest of ()");
 }
 
 #[test]

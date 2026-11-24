@@ -107,7 +107,7 @@ fn a_let_with_patterns_is_a_form_like_any_other() {
     let turns = DEPTH_LIMIT * 3;
     assert_eq!(
         load(&format!(
-            "(fn f (x) (let (((n &rest y) x)) (if (= n 0) (car y) (f (cons (- n 1) y))))) (f '({turns} done))"
+            "(fn f (x) (let (((n &rest y) x)) (if (= n 0) (first y) (f (cons (- n 1) y))))) (f '({turns} done))"
         )),
         "done"
     );

@@ -124,7 +124,7 @@ impl<'a> Reader<'a> {
         let unmatched = if closer == ')' { ErrorKind::UnmatchedParen } else { ErrorKind::UnmatchedBrace };
         match (self.open.pop(), closer) {
             (Some(Open { at, kind: Kind::List(items), .. }), ')') => {
-                Ok((items.into_iter().rfold(Value::Empty, |cdr, car| Value::cons(car, cdr, Some(at))), at))
+                Ok((items.into_iter().rfold(Value::Empty, |rest, first| Value::cons(first, rest, Some(at))), at))
             }
             (Some(Open { kind: Kind::Table { key: Some((key, at)), .. }, .. }), '}') => {
                 Err(ErrorKind::NoKeyValue(culprit(key)).at(at))

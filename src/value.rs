@@ -33,8 +33,8 @@ pub struct Float(u64);
 const _: () = assert!(size_of::<Value>() == 16);
 
 pub struct Cons {
-    pub(crate) car: Value,
-    pub(crate) cdr: Value,
+    pub(crate) first: Value,
+    pub(crate) rest: Value,
     pub(crate) position: Option<Position>,
 }
 
@@ -74,17 +74,17 @@ impl Value {
         !matches!(self, Self::Cons(_) | Self::Table(_) | Self::Function(_) | Self::Comma(_) | Self::CommaAt(_))
     }
 
-    pub(crate) fn cons(car: Value, cdr: Value, position: Option<Position>) -> Value {
-        debug_assert!(cdr.is_list(), "a cons ends in a list");
-        Value::Cons(Rc::new(Cons { car, cdr, position }))
+    pub(crate) fn cons(first: Value, rest: Value, position: Option<Position>) -> Value {
+        debug_assert!(rest.is_list(), "a cons ends in a list");
+        Value::Cons(Rc::new(Cons { first, rest, position }))
     }
 
     pub(crate) fn list(values: &[Value]) -> Value {
-        values.iter().rfold(Value::Empty, |cdr, car| Value::cons(car.clone(), cdr, None))
+        values.iter().rfold(Value::Empty, |rest, first| Value::cons(first.clone(), rest, None))
     }
 
     pub(crate) fn marker(operand: Value, splice: bool) -> Value {
-        let cell = Rc::new(Cons { car: operand, cdr: Value::Empty, position: None });
+        let cell = Rc::new(Cons { first: operand, rest: Value::Empty, position: None });
         if splice { Value::CommaAt(cell) } else { Value::Comma(cell) }
     }
 }
@@ -125,8 +125,8 @@ impl Hash for Symbol {
 
 impl Cons {
     fn release(&mut self, owned: &mut Vec<Owned>) {
-        unshare(&mut self.car, owned);
-        unshare(&mut self.cdr, owned);
+        unshare(&mut self.first, owned);
+        unshare(&mut self.rest, owned);
     }
 }
 

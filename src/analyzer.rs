@@ -229,7 +229,7 @@ impl<'a> Analyzer<'a> {
             self.leave_expansion();
             return Ok(value);
         }
-        match &cell.car {
+        match &cell.first {
             Value::Symbol(operator) if operator.name() == "begin" => self.forms(cell, at),
             Value::Symbol(operator) if operator.name() == "load" => self.load(cell, at),
             _ => self.run(form, at),
@@ -237,7 +237,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn load(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
-        let parts: Vec<&Value> = items(&cell.cdr).collect();
+        let parts: Vec<&Value> = items(&cell.rest).collect();
         let (name, short) = match *parts.as_slice() {
             [name] => (name, None),
             [name, Value::Keyword(key), Value::Symbol(short)] if key.name() == "as" => (name, Some(short)),
@@ -259,12 +259,12 @@ impl<'a> Analyzer<'a> {
     }
 
     fn forms(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
-        if !matches!(cell.cdr, Value::Cons(_)) {
+        if !matches!(cell.rest, Value::Cons(_)) {
             return malformed("begin", at);
         }
         self.descend(at)?;
         let mut value = Value::Empty;
-        for form in items(&cell.cdr) {
+        for form in items(&cell.rest) {
             value = self.top_level(form, at)?;
         }
         self.depth -= 1;
@@ -356,7 +356,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn expand(&mut self, cell: &Cons, at: Position) -> Analysis<Option<Value>> {
-        let Value::Symbol(name) = &cell.car else { return Ok(None) };
+        let Value::Symbol(name) = &cell.first else { return Ok(None) };
         if self.functions.iter().any(|(local, ..)| local == name) {
             return Ok(None);
         }
@@ -364,7 +364,7 @@ impl<'a> Analyzer<'a> {
         let Some(Operator::Macro(function)) = self.interpreter.operators.get(&name) else { return Ok(None) };
         let function = Rc::clone(function);
         self.descend(at)?;
-        let arguments: Vec<&Value> = items(&cell.cdr).collect();
+        let arguments: Vec<&Value> = items(&cell.rest).collect();
         let mut trusted = HashSet::new();
         reach(arguments.iter().copied(), &mut trusted);
         if let Some(outer) = self.trusted.last() {
@@ -389,7 +389,7 @@ impl<'a> Analyzer<'a> {
     fn list(&mut self, cell: &Cons, at: Position, place: Place) -> Analysis<Box<Node>> {
         self.descend(at)?;
         let (operator, form) = operator(cell, at, place)?;
-        let parts: Vec<&Value> = items(&cell.cdr).collect();
+        let parts: Vec<&Value> = items(&cell.rest).collect();
         let kind = self.special(operator, form, &parts, at, place);
         self.depth -= 1;
         kind.map(|kind| Box::new(Node { at, kind }))
@@ -689,22 +689,22 @@ impl<'a> Analyzer<'a> {
         };
         if level > 1 {
             self.descend(at)?;
-            let inner = Box::new(self.template(&cell.car, at, level - 1, element)?);
+            let inner = Box::new(self.template(&cell.first, at, level - 1, element)?);
             self.depth -= 1;
             return Ok(Template::Marker(inner, splice));
         }
         if splice && !element {
             return malformed("backquote", at);
         }
-        let node = self.form(&cell.car, at, Place::Inner)?;
+        let node = self.form(&cell.first, at, Place::Inner)?;
         Ok(if splice { Template::Splice(node) } else { Template::Unquote(node) })
     }
 
     fn template_list(&mut self, cell: &Cons, at: Position, level: usize) -> Analysis<Template> {
         self.descend(at)?;
         let nested = short_form(cell).is_some_and(|(prefix, _)| prefix == "`");
-        let mut parts = vec![self.template(&cell.car, at, level, true)?];
-        for part in items(&cell.cdr) {
+        let mut parts = vec![self.template(&cell.first, at, level, true)?];
+        for part in items(&cell.rest) {
             parts.push(self.template(part, at, level + usize::from(nested), !nested)?);
         }
         self.depth -= 1;
@@ -831,10 +831,10 @@ fn malformed<T>(form: &'static str, at: Position) -> Analysis<T> {
 }
 
 fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'static str)> {
-    let Value::Symbol(operator) = &cell.car else { return fail(ErrorKind::NotAName(culprit(&cell.car)), at) };
+    let Value::Symbol(operator) = &cell.first else { return fail(ErrorKind::NotAName(culprit(&cell.first)), at) };
     let form = RESERVED.into_iter().find(|&reserved| reserved == operator.name()).unwrap_or("call");
     let misplaced = match form {
-        "fn" => place == Place::Inner && !unnamed(first(&cell.cdr)),
+        "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
         "var" | "macro" => place != Place::TopLevel,
         "load" => true,
         _ => false,
@@ -855,7 +855,7 @@ fn table_kind(keys: Vec<Value>, values: Vec<Node>) -> Kind {
 
 fn first(list: &Value) -> Option<&Value> {
     match list {
-        Value::Cons(cell) => Some(&cell.car),
+        Value::Cons(cell) => Some(&cell.first),
         _ => None,
     }
 }
@@ -877,8 +877,8 @@ pub(crate) fn items(list: &Value) -> impl Iterator<Item = &Value> {
     let mut rest = list;
     iter::from_fn(move || {
         let Value::Cons(cell) = rest else { return None };
-        rest = &cell.cdr;
-        Some(&cell.car)
+        rest = &cell.rest;
+        Some(&cell.first)
     })
 }
 
@@ -888,7 +888,7 @@ fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*
         match value {
             Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
                 if reached.insert(Rc::as_ptr(cell).cast()) {
-                    pending.extend([&cell.car, &cell.cdr]);
+                    pending.extend([&cell.first, &cell.rest]);
                 }
             }
             Value::Table(table) => {

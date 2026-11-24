@@ -47,7 +47,7 @@ fn a_local_function_hides_a_global_macro() {
 
 #[test]
 fn a_macro_may_not_be_named_after_a_builtin_function() {
-    assert_eq!(load("(macro car () 1)"), "1:1: reserved name: car, write #/car to define your own");
+    assert_eq!(load("(macro first () 1)"), "1:1: reserved name: first, write #/first to define your own");
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn a_comma_before_a_comma_at_spreads_over_the_spliced_values() {
 
 #[test]
 fn a_macro_can_write_a_macro() {
-    let text = "(macro def-unary (name op) `(macro ,name (x) `(,',op ,x))) (def-unary first car) (first '(1 2))";
+    let text = "(macro def-unary (name op) `(macro ,name (x) `(,',op ,x))) (def-unary start first) (start '(1 2))";
     assert_eq!(load(text), "1");
 }
 
@@ -117,33 +117,33 @@ fn a_template_a_macro_nests_past_the_readers_limit_is_refused() {
 
 #[test]
 fn a_long_template_builds_without_exhausting_the_stack() {
-    assert_eq!(load(&format!("(car `({}))", "a ".repeat(LONG))), "a");
+    assert_eq!(load(&format!("(first `({}))", "a ".repeat(LONG))), "a");
 }
 
 #[test]
 fn a_long_chain_of_commas_drops_without_exhausting_the_stack() {
     let steps = "(set a (wrap a)) ".repeat(LONG);
-    let text = format!("(fn wrap (v) (car (cdr ``,,v))) (var a 1) {steps}1");
+    let text = format!("(fn wrap (v) (first (rest ``,,v))) (var a 1) {steps}1");
     assert_eq!(load(&text), "1");
 }
 
 #[test]
 fn an_error_in_a_form_a_macro_built_names_the_macro_call() {
-    assert_eq!(load("(macro m () `(car 1))\n(m)"), "2:1: not a list: 1");
+    assert_eq!(load("(macro m () `(first 1))\n(m)"), "2:1: not a list: 1");
     assert_eq!(load("(macro m () '(if))\n(m)"), "2:1: malformed if");
     assert_eq!(load("(macro m () '(let ((a)) a))\n(m)"), "2:1: malformed let");
 }
 
 #[test]
 fn quoted_text_a_macro_passes_to_another_macro_names_the_outer_call() {
-    assert_eq!(load("(macro inner (x) x) (macro outer () '(inner (car 1)))\n(outer)"), "2:1: not a list: 1");
+    assert_eq!(load("(macro inner (x) x) (macro outer () '(inner (first 1)))\n(outer)"), "2:1: not a list: 1");
 }
 
 #[test]
 fn a_form_passed_to_a_macro_keeps_its_own_place() {
-    assert_eq!(load("(macro m (x) `(begin ,x))\n(m\n  (car 1))"), "3:3: not a list: 1");
-    assert_eq!(load("(macro m ((x)) x)\n(m\n  ((car 1)))"), "3:4: not a list: 1");
-    assert_eq!(load("(macro inner (x) x) (macro outer (x) `(inner ,x))\n(outer\n  (car 1))"), "3:3: not a list: 1");
+    assert_eq!(load("(macro m (x) `(begin ,x))\n(m\n  (first 1))"), "3:3: not a list: 1");
+    assert_eq!(load("(macro m ((x)) x)\n(m\n  ((first 1)))"), "3:4: not a list: 1");
+    assert_eq!(load("(macro inner (x) x) (macro outer (x) `(inner ,x))\n(outer\n  (first 1))"), "3:3: not a list: 1");
 }
 
 #[test]

@@ -126,8 +126,8 @@ fn text_without_a_file_keeps_its_short_names_and_definitions() {
 #[test]
 fn a_macro_expands_the_forms_it_is_given_as_the_file_holding_its_call_would() {
     let text = "(load /user1/walk) (macro tag (x) `(list 'main ,x))
-        (list (walk/once (tag 1)) (walk/all (car (tag 1))) (walk/by-helper (tag 1)) (walk/calling (tag 1)) (walk/own))";
-    let expected = "((list 'main 1) (car (list 'main 1)) (list 'main 1) (main 1) (list 'walk 1))";
+        (list (walk/once (tag 1)) (walk/all (first (tag 1))) (walk/by-helper (tag 1)) (walk/calling (tag 1)) (walk/own))";
+    let expected = "((list 'main 1) (first (list 'main 1)) (list 'main 1) (main 1) (list 'walk 1))";
     assert_eq!(main(text), expected);
     assert_eq!(
         main("(load /user1/walk) (fn tag (x) x) (list (walk/once (tag 1)) (walk/once (#/tag 1)))"),
@@ -264,7 +264,7 @@ fn a_load_after_a_circular_one_starts_afresh() {
 
 #[test]
 fn an_error_in_a_module_lists_the_loads_that_led_to_it() {
-    let expected = "broken.ash:2:3: car of ()\n  called from loads-broken.ash:1:1\n  called from main.ash:2:1";
+    let expected = "broken.ash:2:3: first of ()\n  called from loads-broken.ash:1:1\n  called from main.ash:2:1";
     assert_eq!(main("1\n(load /loads-broken)"), expected);
 }
 
@@ -276,7 +276,7 @@ fn a_reader_error_in_a_module_lists_the_load_too() {
 
 #[test]
 fn an_error_in_a_function_a_module_defined_lists_only_the_call() {
-    let expected = "late.ash:1:13: car of ()\n  called from main.ash:2:1";
+    let expected = "late.ash:1:13: first of ()\n  called from main.ash:2:1";
     assert_eq!(main("(load /late)\n(late/late)"), expected);
     assert_eq!(
         main("(load /inner/up)\n(up/up)"),

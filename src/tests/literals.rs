@@ -31,7 +31,7 @@ fn a_table_literal_makes_its_table_each_time_it_runs() {
 #[test]
 fn a_quoted_table_is_data() {
     assert_eq!(load("'{:a b :c (d {e f})}"), "{:a b :c (d {e f})}");
-    assert_eq!(load("(get (car '({:a b})) :a)"), "b");
+    assert_eq!(load("(get (first '({:a b})) :a)"), "b");
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn macros_in_a_tables_values_expand() {
 #[test]
 fn a_bare_name_in_a_table_names_the_table() {
     assert_eq!(load("(list\n  {:a 1\n   :b x})"), "2:3: undefined variable: x");
-    assert_eq!(load("{:a\n (car x)}"), "2:2: undefined variable: x");
+    assert_eq!(load("{:a\n (first x)}"), "2:2: undefined variable: x");
     assert_eq!(load("(macro m (t) `(list ,t))\n(m\n {:a x})"), "3:2: undefined variable: x");
     assert_eq!(load("(macro m () '(list {:a x}))\n\n(m)"), "3:1: undefined variable: x");
 }

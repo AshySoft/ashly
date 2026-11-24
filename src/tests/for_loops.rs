@@ -43,7 +43,7 @@ fn fors_value_is_evaluated_once_before_its_target_is_bound() {
 #[test]
 fn each_turn_binds_afresh() {
     let text = "(var made ()) (for (x 3) (set made (cons (fn () (set x (+ x 10))) made)))
-        (list (call (car made)) (call (car made)) (call (car (cdr made))))";
+        (list (call (first made)) (call (first made)) (call (first (rest made))))";
     assert_eq!(load(text), "(12 22 11)");
     let set = "(var seen ()) (for (x '(1 2)) (set x (+ x 1)) (set seen (cons x seen))) seen";
     assert_eq!(load(set), "(3 2)");

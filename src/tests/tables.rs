@@ -64,7 +64,7 @@ fn has_tells_whether_a_key_is_there() {
 fn pairs_gives_a_list_of_the_keys_and_values_in_order() {
     assert_eq!(load("(pairs (table :b 1 :a '(2)))"), "((:b 1) (:a (2)))");
     assert_eq!(
-        load("(list (pairs (table)) (count (fn (pair) (> (car (cdr pair)) 1)) (pairs (table :a 1 :b 2 :c 3))))"),
+        load("(list (pairs (table)) (count (fn (pair) (> (first (rest pair)) 1)) (pairs (table :a 1 :b 2 :c 3))))"),
         "(() 2)"
     );
 }
@@ -119,7 +119,7 @@ fn each_table_function_refuses_a_wrong_number_of_arguments() {
 fn a_large_table_finds_every_key() {
     let text = "(fn fill (n t) (if (= n 0) t (fill (- n 1) (with t n (* n n)))))
         (fn check (n t) (if (= n 0) true (and (= (get t n) (* n n)) (check (- n 1) t))))
-        (let ((t (fill 2000 (table)))) (list (check 2000 t) (has? t 0) (has? t 2001) (car (pairs t))))";
+        (let ((t (fill 2000 (table)))) (list (check 2000 t) (has? t 0) (has? t 2001) (first (pairs t))))";
     assert_eq!(load(text), "(true false false (2000 4000000))");
 }
 

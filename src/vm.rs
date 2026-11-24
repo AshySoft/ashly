@@ -195,8 +195,8 @@ impl Machine {
         if !self.top().is_list() {
             return false;
         }
-        let (cdr, car) = (self.pop(), self.pop());
-        self.stack.push(Value::cons(car, cdr, None));
+        let (rest, first) = (self.pop(), self.pop());
+        self.stack.push(Value::cons(first, rest, None));
         true
     }
 
@@ -408,13 +408,13 @@ impl Interpreter {
                             self.builtin(builtin, 2)?;
                         }
                     }
-                    Op::Car(builtin) => {
-                        if !m.part(|cell| &cell.car) {
+                    Op::First(builtin) => {
+                        if !m.part(|cell| &cell.first) {
                             self.builtin(builtin, 1)?;
                         }
                     }
-                    Op::Cdr(builtin) => {
-                        if !m.part(|cell| &cell.cdr) {
+                    Op::Rest(builtin) => {
+                        if !m.part(|cell| &cell.rest) {
                             self.builtin(builtin, 1)?;
                         }
                     }
@@ -560,7 +560,7 @@ impl Interpreter {
             }
             Op::ListEnd => {
                 let parts = m.builders.pop().expect(BUILDING);
-                m.stack.push(parts.into_iter().rfold(Value::Empty, |cdr, car| Value::cons(car, cdr, None)));
+                m.stack.push(parts.into_iter().rfold(Value::Empty, |rest, first| Value::cons(first, rest, None)));
             }
             Op::TableEnd(keys) => {
                 let values = m.builders.pop().expect(BUILDING);
@@ -588,7 +588,7 @@ impl Interpreter {
                 let value = mem::replace(&mut m.binding()[index], Value::Empty);
                 m.stack.push(value);
             }
-            Op::Rest(from) => {
+            Op::RestArgs(from) => {
                 let rest = Value::list(&m.binding()[from..]);
                 m.stack.push(rest);
             }
@@ -742,12 +742,12 @@ impl Interpreter {
             return Err(self.fail(ErrorKind::ArgumentCount(culprit(name.name()))));
         };
         let Value::Cons(cell) = form else { return Ok(()) };
-        let Value::Symbol(operator) = &cell.car else { return Ok(()) };
+        let Value::Symbol(operator) = &cell.first else { return Ok(()) };
         let (cell, operator) = (Rc::clone(cell), operator.clone());
         let module = self.expanding.clone().unwrap_or_else(|| self.caller());
         let Ok(operator) = self.operator_name(&operator, &module) else { return Ok(()) };
         let Some(Operator::Macro(function)) = self.operators.get(&operator) else { return Ok(()) };
-        let arguments: Vec<Value> = items(&cell.cdr).cloned().collect();
+        let arguments: Vec<Value> = items(&cell.rest).cloned().collect();
         let (code, env, count) = (Rc::clone(&function.code), function.env.clone(), arguments.len());
         self.machine.stack.truncate(start);
         self.machine.stack.extend(arguments);
@@ -788,8 +788,8 @@ fn matched(value: &Value, required: usize, tail: Tail) -> Option<Vec<Value>> {
     let mut rest = value;
     while parts.len() < required {
         let Value::Cons(cell) = rest else { return None };
-        parts.push(cell.car.clone());
-        rest = &cell.cdr;
+        parts.push(cell.first.clone());
+        rest = &cell.rest;
     }
     match tail {
         Tail::None => matches!(rest, Value::Empty).then_some(parts),

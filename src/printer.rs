@@ -58,14 +58,14 @@ impl Display for Value {
                     None => f.write_str("#<function>"),
                 },
                 Self::Comma(operand) => {
-                    pending.push(Piece::Value(&operand.car));
-                    match &operand.car {
+                    pending.push(Piece::Value(&operand.first));
+                    match &operand.first {
                         Self::Symbol(symbol) if symbol.name().starts_with('@') => f.write_str(", "),
                         _ => f.write_char(','),
                     }
                 }
                 Self::CommaAt(operand) => {
-                    pending.push(Piece::Value(&operand.car));
+                    pending.push(Piece::Value(&operand.first));
                     f.write_str(",@")
                 }
             }?;
@@ -101,7 +101,7 @@ fn list<'a>(cell: &'a Cons, pending: &mut Vec<Piece<'a>>) -> &'static str {
         pending.push(Piece::Value(operand));
         return prefix;
     }
-    pending.extend([Piece::Tail(&cell.cdr), Piece::Value(&cell.car)]);
+    pending.extend([Piece::Tail(&cell.rest), Piece::Value(&cell.first)]);
     "("
 }
 
@@ -123,12 +123,12 @@ fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
 
 fn tail<'a>(rest: &'a Value, pending: &mut Vec<Piece<'a>>) -> &'static str {
     let Value::Cons(next) = rest else { return ")" };
-    pending.extend([Piece::Tail(&next.cdr), Piece::Value(&next.car)]);
+    pending.extend([Piece::Tail(&next.rest), Piece::Value(&next.first)]);
     " "
 }
 
 pub(crate) fn short_form(cell: &Cons) -> Option<(&'static str, &Value)> {
-    let (Value::Symbol(operator), Value::Cons(rest)) = (&cell.car, &cell.cdr) else {
+    let (Value::Symbol(operator), Value::Cons(rest)) = (&cell.first, &cell.rest) else {
         return None;
     };
     let prefix = match operator.name() {
@@ -136,7 +136,7 @@ pub(crate) fn short_form(cell: &Cons) -> Option<(&'static str, &Value)> {
         BACKQUOTE => "`",
         _ => return None,
     };
-    matches!(rest.cdr, Value::Empty).then_some((prefix, &rest.car))
+    matches!(rest.rest, Value::Empty).then_some((prefix, &rest.first))
 }
 
 fn quoted_string(string: &str, f: &mut Formatter<'_>) -> fmt::Result {

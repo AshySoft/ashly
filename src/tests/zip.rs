@@ -46,7 +46,7 @@ fn a_pattern_of_another_length_does_not_match_a_zips_rows() {
 #[test]
 fn each_turn_over_a_zip_binds_afresh() {
     let text = "(var made ()) (for ((x y) (zip 2 '(a b))) (set made (cons (fn () (set x (+ x 10)) (list x y)) made)))
-        (list (call (car made)) (call (car made)) (call (car (cdr made))))";
+        (list (call (first made)) (call (first made)) (call (first (rest made))))";
     assert_eq!(load(text), "((11 b) (21 b) (10 a))");
     assert_eq!(load("(let ((sum 0)) (for ((x y) (zip 3 3)) (set x (+ x 1)) (set sum (+ sum x y))) sum)"), "9");
 }
@@ -63,7 +63,7 @@ fn a_for_over_a_zip_makes_no_list() {
     let text =
         "(block b (for ((x y) (zip (range 1 9223372036854775807) 9223372036854775807)) (if (= y 3) (return b x) ())))";
     assert_eq!(load(text), "4");
-    let row = "(block b (for (row (zip (range 1 9223372036854775807) 9223372036854775807)) (if (= (car row) 4) (return b row) ())))";
+    let row = "(block b (for (row (zip (range 1 9223372036854775807) 9223372036854775807)) (if (= (first row) 4) (return b row) ())))";
     assert_eq!(load(row), "(4 3)");
 }
 

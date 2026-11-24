@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn an_error_names_the_file_it_came_from() {
-        assert_eq!(loaded(&[("/a", "1"), ("/b", "\n(car ())")]), Err("b.ash:2:1: car of ()".to_owned()));
+        assert_eq!(loaded(&[("/a", "1"), ("/b", "\n(first ())")]), Err("b.ash:2:1: first of ()".to_owned()));
     }
 
     #[test]
@@ -174,12 +174,12 @@ mod tests {
 
     #[test]
     fn an_error_in_a_text_has_its_place_and_no_name() {
-        let crossed = "src/tests/files/late.ash:1:13: car of ()\n  called from 1:36";
+        let crossed = "src/tests/files/late.ash:1:13: first of ()\n  called from 1:36";
         assert_eq!(
             ran(&["src/tests/files/late.ash", "-e", "(load /src/tests/files/late) (list (late/late))"]),
             Err(crossed.to_owned())
         );
-        assert_eq!(ran(&["-e", "(car ())"]), Err("1:1: car of ()".to_owned()));
+        assert_eq!(ran(&["-e", "(first ())"]), Err("1:1: first of ()".to_owned()));
         assert_eq!(ran(&["-e", ""]), Err("1:1: no forms".to_owned()));
     }
 
@@ -203,7 +203,7 @@ mod tests {
     fn the_root_is_the_first_files_directory_when_it_lies_outside_the_working_directory() {
         assert_eq!(ran_in("/elsewhere", &[&format!("{FILES}/late.ash")]), Ok("/late/late".to_owned()));
         let error = ran_in("/elsewhere", &[&format!("{FILES}/late.ash"), "-e", "(/late/late)"]);
-        assert_eq!(error, Err(format!("{FILES}/late.ash:1:13: car of ()\n  called from 1:1")));
+        assert_eq!(error, Err(format!("{FILES}/late.ash:1:13: first of ()\n  called from 1:1")));
     }
 
     #[test]

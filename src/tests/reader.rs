@@ -8,8 +8,8 @@ fn elements(text: &str) -> Vec<String> {
     let mut elements = Vec::new();
     let mut rest = interpreter().read(text).unwrap().remove(0);
     while let Value::Cons(cell) = rest {
-        elements.push(cell.car.to_string());
-        rest = cell.cdr.clone();
+        elements.push(cell.first.to_string());
+        rest = cell.rest.clone();
     }
     elements
 }

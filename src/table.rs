@@ -217,11 +217,11 @@ pub(crate) fn contents(value: &Value) -> u64 {
     while let Some(value) = pending.pop() {
         let part = match value {
             Value::Cons(cell) => {
-                pending.extend([&cell.cdr, &cell.car]);
+                pending.extend([&cell.rest, &cell.first]);
                 6
             }
             Value::Comma(cell) | Value::CommaAt(cell) => {
-                pending.push(&cell.car);
+                pending.push(&cell.first);
                 7
             }
             Value::Table(table) => table

@@ -60,7 +60,7 @@ impl Node {
                 Upvalue::Tag(_) => None,
             })),
             Self::Function(function) => into.extend(function.env.clone().map(Self::Env)),
-            Self::Cons(cell) => into.extend(Self::of(&cell.car).into_iter().chain(Self::of(&cell.cdr))),
+            Self::Cons(cell) => into.extend(Self::of(&cell.first).into_iter().chain(Self::of(&cell.rest))),
             Self::Table(table) => into.extend(table.root.clone().map(Self::Trie)),
             Self::Trie(trie) => into.extend(trie.slots.iter().map(|slot| match slot {
                 Slot::Entry(entry) => Self::Entry(Rc::clone(entry)),

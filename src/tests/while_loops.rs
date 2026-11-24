@@ -37,9 +37,9 @@ fn an_event_loop_is_an_endless_while_a_block_is_returned_from() {
             (block done
               (while true
                 (if (empty? events) (return done (list 'quiet handled))
-                    (equal (car events) 'quit) (return done (list 'quit handled))
-                    (set handled (cons (car events) handled)))
-                (set events (cdr events))))))
+                    (equal (first events) 'quit) (return done (list 'quit handled))
+                    (set handled (cons (first events) handled)))
+                (set events (rest events))))))
         (list (run '(a b)) (run '(a quit b)) (run ()))";
     assert_eq!(load(text), "((quiet (b a)) (quit (a)) (quiet ()))");
 }
@@ -107,8 +107,8 @@ fn a_malformed_while_is_refused() {
 
 #[test]
 fn an_error_in_a_while_stands_where_it_is() {
-    assert_eq!(load("(list\n  (while (car 1)\n    2))"), "2:10: not a list: 1");
-    assert_eq!(load("(list\n  (while true\n    (car 1)))"), "3:5: not a list: 1");
+    assert_eq!(load("(list\n  (while (first 1)\n    2))"), "2:10: not a list: 1");
+    assert_eq!(load("(list\n  (while true\n    (first 1)))"), "3:5: not a list: 1");
     assert_eq!(load("(list\n  (while x 1))"), "2:3: undefined variable: x");
 }
 
@@ -154,7 +154,7 @@ fn until_is_a_prelude_macro_taking_a_test_and_a_form_or_more() {
     for text in ["(until)", "(until true)"] {
         assert_eq!(load(text), "1:1: wrong number of arguments: until");
     }
-    assert_eq!(load("(list\n  (until (car 1)\n    2))"), "2:10: not a list: 1");
+    assert_eq!(load("(list\n  (until (first 1)\n    2))"), "2:10: not a list: 1");
     assert_eq!(load("(list\n  (until x 1))"), "2:3: undefined variable: x");
     assert_eq!(load("(fn until (x) x)"), "1:1: reserved name: until, write #/until to define your own");
 }
