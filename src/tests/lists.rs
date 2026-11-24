@@ -597,3 +597,19 @@ fn filter_and_remove_give_the_kind_they_were_given() {
         "(true {a 1 b 2 c 3} {a 1 b 2})"
     );
 }
+
+#[test]
+fn separate_gives_what_filter_and_remove_would() {
+    for things in ["'(1 2 3 4)", "'()", "5", "{a 1 b 2}", "{}", "\"abc\"", "\"\""] {
+        for f in ["(fn (x) (has? '(2 4 (b 2) \"a\" \"c\") x))", "(fn (x) true)", "(fn (x) false)"] {
+            let text = format!("(equal (separate {f} {things}) (list (filter {f} {things}) (remove {f} {things})))");
+            assert_eq!(load(&text), "true", "{text}");
+        }
+    }
+    assert_eq!(load("(separate (fn ((_ v)) (> v 1)) {a 1 b 2 c 3})"), "({b 2 c 3} {a 1})");
+    assert_eq!(load("(let ((n 0)) (separate (fn (x) (set n (+ n 1)) false) '(1 2 3)) n)"), "3");
+    assert_eq!(
+        load("(list\n  (separate 'even? 'a))"),
+        "2:3: not a list, a table, a string, an integer or a generator: a"
+    );
+}

@@ -176,3 +176,30 @@ fn a_loop_may_be_left_from_inside_its_generator() {
         ),
     ]);
 }
+
+#[test]
+fn separate_of_a_generator_is_two_generators() {
+    each(&[
+        ("(map 'fn? (separate 'even? (counter 3)))", "(true true)"),
+        (
+            "(let (((evens odds) (separate 'even? (counter 6)))) (list (collect evens) (collect odds)))",
+            "((2 4 6) (1 3 5))",
+        ),
+        (
+            "(let (((evens odds) (separate 'even? (counter 6)))) (list (collect odds) (collect evens) (collect odds)))",
+            "((1 3 5) (2 4 6) ())",
+        ),
+        (
+            "(let (((evens odds) (separate 'even? (counter 1000000000)))) (list (call evens 0) (call odds 0) (call odds 0) (call evens 0)))",
+            "(2 1 3 4)",
+        ),
+        (
+            "(let (((evens odds) (separate 'even? (counter 3)))) (list (call evens ()) (call evens ()) (call odds ()) (call odds ()) (call odds ())))",
+            "(2 () 1 3 ())",
+        ),
+        (
+            "(let ((n 0) (both (separate (fn (x) (set n (+ n 1)) true) (counter 5)))) (list n (call (first both) 0) n (map 'length (map 'collect both)) n))",
+            "(0 1 1 (4 0) 5)",
+        ),
+    ]);
+}
