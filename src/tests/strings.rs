@@ -30,3 +30,51 @@ fn string_takes_one_value() {
     assert_eq!(load("(string)"), "1:1: wrong number of arguments: string");
     assert_eq!(load("(string 'a 'b)"), "1:1: wrong number of arguments: string");
 }
+
+#[test]
+fn join_gives_one_string_of_the_things() {
+    assert_eq!(
+        load("(list (join '(a \"b\" 3 :c)) (join '((1 \"x\") ())) (join ()) (join '(1)))"),
+        r#"("ab3c" "(1 \"x\")()" "" "1")"#
+    );
+    assert_eq!(load("(let ((hp 5)) (join (list \"HP: \" hp \"/\" 10)))"), "\"HP: 5/10\"");
+}
+
+#[test]
+fn join_puts_a_separator_between_the_things() {
+    assert_eq!(
+        load("(list (join '(1 2 3) :separator \"-\") (join '(1) :separator \"-\") (join () :separator \"-\"))"),
+        "(\"1-2-3\" \"1\" \"\")"
+    );
+    assert_eq!(
+        load("(list (join '(\"\" \"\" \"\") :separator \", \") (join '(a b) :separator \"\"))"),
+        "(\", , \" \"ab\")"
+    );
+    assert_eq!(
+        load(&format!("(length (join {LONG} :separator \"\"))")),
+        load(&format!("(length (join (range 0 (- {LONG} 1))))"))
+    );
+}
+
+#[test]
+fn join_goes_over_what_for_goes_over() {
+    assert_eq!(
+        load("(list (join 3 :separator \", \") (join {a 1 b 2} :separator \" \") (join 0))"),
+        "(\"0, 1, 2\" \"(a 1) (b 2)\" \"\")"
+    );
+}
+
+#[test]
+fn join_takes_things_and_a_separator() {
+    for (call, error) in [
+        ("(join \"abc\")", "not a list, a table or an integer: \"abc\""),
+        ("(join 'a)", "not a list, a table or an integer: a"),
+        ("(join '(1) :separator 5)", "not a string: 5"),
+        ("(join '(1) :separator '-)", "not a string: -"),
+        ("(join '(1) \"-\")", "not a keyword: \"-\""),
+        ("(join '(1) :by \"-\")", "unknown keyword: :by"),
+        ("(join)", "wrong number of arguments: join"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
+    }
+}

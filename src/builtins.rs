@@ -7,7 +7,7 @@ use crate::error::ErrorKind;
 use crate::mappings::{Index, each, get, get_each, lookup, only, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
 use crate::reader::is_keyword;
-use crate::strings::string;
+use crate::strings::{join, string};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::zip;
 
@@ -48,6 +48,7 @@ pub(crate) enum Builtin {
     Gensym,
     Keyword,
     String,
+    Join,
     Abs,
     Ceiling,
     Floor,
@@ -127,6 +128,7 @@ impl Builtin {
             "gensym" => Self::Gensym,
             "keyword" => Self::Keyword,
             "string" => Self::String,
+            "join" => Self::Join,
             "abs" => Self::Abs,
             "ceiling" => Self::Ceiling,
             "floor" => Self::Floor,
@@ -307,6 +309,7 @@ pub(crate) fn compute(
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::String, [value]) => Ok(string(value)),
+        (Builtin::Join, [things, options @ ..]) => join(things, options),
         (Builtin::Abs, [value]) => of_kind(value, name, i64::checked_abs, f64::abs),
         (Builtin::Ceiling, [value]) => of_kind(value, name, Some, f64::ceil),
         (Builtin::Floor, [value]) => of_kind(value, name, Some, f64::floor),
@@ -340,7 +343,7 @@ fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, ErrorKind> {
     }
 }
 
-fn option<'a>(options: &'a [Value], name: &str) -> Result<Option<&'a Value>, ErrorKind> {
+pub(crate) fn option<'a>(options: &'a [Value], name: &str) -> Result<Option<&'a Value>, ErrorKind> {
     let (pairs, rest) = options.as_chunks();
     let mut found = None;
     for [keyword, value] in pairs {
