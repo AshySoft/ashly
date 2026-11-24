@@ -1,5 +1,6 @@
-use crate::builtins::{Range, pairs};
+use crate::builtins::Range;
 use crate::error::ErrorKind;
+use crate::mappings::pairs;
 use crate::printer::culprit;
 use crate::value::Value;
 

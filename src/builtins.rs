@@ -1,16 +1,14 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::iter;
 use std::rc::Rc;
 
 use crate::analyzer::{elements, items};
 use crate::error::ErrorKind;
+use crate::mappings::{each, lookup, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
-use crate::table::{Table, contents};
+use crate::table::contents;
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::zip;
-
-type Association<'a> = (&'a Value, &'a Value);
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -270,19 +268,13 @@ pub(crate) fn compute(
         (Builtin::Zip, [_, ..]) => zip(arguments),
         (Builtin::Table, parts) => table(parts),
         (Builtin::With, [first, others @ ..]) => with(first, others),
-        (Builtin::Without, [table, keys @ ..]) => {
-            let mut table = Table::clone(of(table)?);
-            keys.iter().try_for_each(|key| table.remove(key))?;
-            Ok(made(table))
-        }
-        (Builtin::Get, [collection, key]) => {
-            lookup(collection, key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key)))
-        }
-        (Builtin::HasKey, [collection, key]) => Ok(truth(lookup(collection, key)?.is_some())),
+        (Builtin::Without, [table, keys @ ..]) => without(table, keys),
+        (Builtin::Get, [mapping, key]) => lookup(mapping, key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key))),
+        (Builtin::HasKey, [mapping, key]) => Ok(truth(lookup(mapping, key)?.is_some())),
         (Builtin::Has, [collection, value]) => has(collection, value).map(truth),
-        (Builtin::Pairs, [collection]) => pairs(collection),
-        (Builtin::Keys, [collection]) => each(collection, |(key, _)| key.clone()),
-        (Builtin::Values, [collection]) => each(collection, |(_, value)| value.clone()),
+        (Builtin::Pairs, [mapping]) => pairs(mapping),
+        (Builtin::Keys, [mapping]) => each(mapping, |(key, _)| key.clone()),
+        (Builtin::Values, [mapping]) => each(mapping, |(_, value)| value.clone()),
         (Builtin::Length, [collection]) => length(collection),
         (Builtin::Equal, [left, right]) => Ok(truth(equal(left, right))),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
@@ -372,38 +364,6 @@ fn is_empty(collection: &Value) -> Result<bool, ErrorKind> {
     }
 }
 
-fn of(value: &Value) -> Result<&Table, ErrorKind> {
-    match value {
-        Value::Table(table) => Ok(table),
-        _ => Err(ErrorKind::NotATable(culprit(value))),
-    }
-}
-
-fn table(parts: &[Value]) -> Result<Value, ErrorKind> {
-    let (pairs, rest) = parts.as_chunks();
-    let mut table = Table::default();
-    for [key, value] in pairs {
-        table.insert(key, value)?;
-    }
-    match rest {
-        [key] => Err(ErrorKind::NoKeyValue(culprit(key))),
-        _ => Ok(made(table)),
-    }
-}
-
-fn with(first: &Value, others: &[Value]) -> Result<Value, ErrorKind> {
-    let mut table = Table::clone(of(first)?);
-    for other in others {
-        table.take(of(other)?);
-    }
-    Ok(made(table))
-}
-
-fn made(mut table: Table) -> Value {
-    table.position = None;
-    Value::Table(Rc::new(table))
-}
-
 fn nth(index: &Value, list: &Value) -> Result<Value, ErrorKind> {
     let mut left = integer(index).ok_or_else(|| ErrorKind::NotAnInteger(culprit(index)))?;
     let mut rest = list;
@@ -415,59 +375,6 @@ fn nth(index: &Value, list: &Value) -> Result<Value, ErrorKind> {
             tail => return Err(ErrorKind::NotAList(culprit(tail))),
         }
         left -= 1;
-    }
-}
-
-fn lookup<'a>(collection: &'a Value, key: &Value) -> Result<Option<&'a Value>, ErrorKind> {
-    if let Value::Table(table) = collection {
-        return table.get(key);
-    }
-    let same = equal_to(key);
-    for association in associations(collection)? {
-        let (held, value) = association?;
-        if same(held) {
-            return Ok(Some(value));
-        }
-    }
-    Ok(None)
-}
-
-pub(crate) fn pairs(collection: &Value) -> Result<Value, ErrorKind> {
-    each(collection, |(key, value)| Value::list(&[key.clone(), value.clone()]))
-}
-
-fn each(collection: &Value, part: fn(Association<'_>) -> Value) -> Result<Value, ErrorKind> {
-    let parts: Vec<Value> = match collection {
-        Value::Table(table) => table.entries().into_iter().map(|entry| part((&entry.key, &entry.value))).collect(),
-        _ => associations(collection)?.map(|held| held.map(part)).collect::<Result<_, _>>()?,
-    };
-    Ok(Value::list(&parts))
-}
-
-fn associations(list: &Value) -> Result<impl Iterator<Item = Result<Association<'_>, ErrorKind>>, ErrorKind> {
-    let paired = match list {
-        Value::Cons(cell) => matches!(cell.first, Value::Cons(_)),
-        Value::Empty => false,
-        _ => return Err(ErrorKind::HoldsNothing(culprit(list))),
-    };
-    let mut parts = items(list);
-    Ok(iter::from_fn(move || {
-        let held = parts.next()?;
-        Some(if paired {
-            pair(held)
-        } else if held.is_key() {
-            parts.next().map(|value| (held, value)).ok_or_else(|| ErrorKind::NoKeyValue(culprit(held)))
-        } else {
-            Err(ErrorKind::NotAKey(culprit(held)))
-        })
-    }))
-}
-
-fn pair(list: &Value) -> Result<Association<'_>, ErrorKind> {
-    let mut parts = items(list);
-    match (parts.next(), parts.next(), parts.next()) {
-        (Some(key), Some(value), None) => Ok((key, value)),
-        _ => Err(ErrorKind::NotAPair(culprit(list))),
     }
 }
 
@@ -494,7 +401,7 @@ pub(crate) fn truth(test: bool) -> Value {
     if test { Value::True } else { Value::False }
 }
 
-fn equal_to(value: &Value) -> impl Fn(&Value) -> bool {
+pub(crate) fn equal_to(value: &Value) -> impl Fn(&Value) -> bool {
     let atom = value.is_key();
     move |other| if atom { equal_atoms(other, value) } else { equal(other, value) }
 }

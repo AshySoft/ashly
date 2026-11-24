@@ -6,6 +6,7 @@ mod compiler;
 mod error;
 mod files;
 mod globals;
+mod mappings;
 mod modules;
 mod printer;
 mod reader;
