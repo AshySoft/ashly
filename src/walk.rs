@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::iter;
 use std::rc::Rc;
 
@@ -184,9 +185,32 @@ pub(crate) fn mismatch(left: &Value, right: &Value) -> Result<Value, ErrorKind> 
     }
 }
 
+pub(crate) fn search(things: &Value, part: &Value) -> Result<Value, ErrorKind> {
+    if let (Value::String(text), Value::String(part)) = (things, part) {
+        let before = text.find(part.as_str()).map(|end| text[..end].chars().count());
+        return Ok(before.map_or(Value::False, position));
+    }
+    let (mut place, mut part) = (start(sequence(things)?)?, start(sequence(part)?)?);
+    let part: Vec<Value> = iter::from_fn(|| advance(&mut part)).collect();
+    let mut found = VecDeque::with_capacity(part.len());
+    let mut at = 0;
+    while found.len() < part.len() || !found.iter().zip(&part).all(|(thing, other)| equal(thing, other)) {
+        if found.len() == part.len() {
+            found.pop_front();
+            at += 1;
+        }
+        let Some(thing) = advance(&mut place) else { return Ok(Value::False) };
+        found.push_back(thing);
+    }
+    Ok(Value::Integer(at))
+}
+
+fn position(at: usize) -> Value {
+    Value::Integer(i64::try_from(at).expect("a collection fits in memory"))
+}
+
 pub(crate) fn half(things: &Value) -> Result<Value, ErrorKind> {
-    let half = length(things)?.div_ceil(2);
-    Ok(Value::Integer(i64::try_from(half).expect("a collection fits in memory")))
+    length(things).map(|length| position(length.div_ceil(2)))
 }
 
 fn size(count: i64) -> usize {

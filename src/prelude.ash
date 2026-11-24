@@ -265,6 +265,19 @@
                   (set at (+ at 1)))))))
       (inner mismatch a b)))
 
+(fn search (things part)
+  (let ((part (if (fn? part) (collect part) part)))
+    (if (not (fn? things))
+        (inner search things part)
+        (empty? (collect (inner sequence part)))
+        0
+        (let ((part (collect part)) (tails ()) (at 0))
+          (for (thing things)
+            (set at (+ at 1)
+                 tails (map 'rest (filter (fn (tail) (equal (first tail) thing)) (cons part tails))))
+            (if (any? 'empty? tails) (return search (- at (length part))) ()))
+          false))))
+
 (fn cut (things :at false)
   (let ((at (if at (inner whole at) false)))
     (if (not (fn? things))

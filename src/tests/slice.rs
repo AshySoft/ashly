@@ -394,3 +394,45 @@ fn mismatch_takes_two_things_in_order() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
     }
 }
+
+#[test]
+fn search_gives_the_first_position_of_a_part() {
+    each(&[
+        ("(list (search \"elf-king\" \"king\") (search \"elf\" \"orc\") (search \"élf élf\" \"lf\"))", "(4 false 1)"),
+        ("(list (search '(1 2 3 4) '(3 4)) (search '(1 (3 4)) '(3 4)) (search '(1 (3 4)) '((3 4))))", "(2 false 1)"),
+        ("(list (search '(1 1 2) '(1 2)) (search \"aabaabaac\" \"aabaac\") (search '(1 2) '(1 2 3)))", "(1 3 false)"),
+        ("(list (search \"elf\" \"\") (search () ()) (search () '(1)) (search '(1 2) '(1 2)))", "(0 0 false 0)"),
+        ("(list (search \"abc\" '(\"b\" \"c\")) (search 5 '(2 3)) (search '(x 0 1 y) 2))", "(1 2 1)"),
+        (
+            "(list (search '(1 2.0) '(2)) (search '({a 1 b 2} 3) '({b 2 a 1})) (search 9223372036854775807 '(3 4)))",
+            "(false 0 3)",
+        ),
+        (&format!("(search (range 0 {LONG}) '({LONG}))"), &LONG.to_string()),
+    ]);
+}
+
+#[test]
+fn search_reads_a_generator_until_the_parts_end() {
+    each(&[
+        ("(list (search (generator 1000000000) '(3 4)) (search (generator \"elf-king\") \"king\"))", "(3 4)"),
+        ("(list (search (generator '(1 1 2)) '(1 2)) (search (generator \"aabaabaac\") \"aabaac\"))", "(1 3)"),
+        ("(list (search (generator 3) '(3)) (search (generator ()) '(1)) (search (always 1) ()))", "(false false 0)"),
+        ("(let ((g (generator '(a b c d e)))) (list (search g '(b c)) (collect g)))", "(1 (d e))"),
+        ("(list (search '(1 2 3) (generator '(2 3))) (search (generator 5) (generator '(3 4))))", "(1 3)"),
+    ]);
+}
+
+#[test]
+fn search_takes_two_things_in_order() {
+    for (call, error) in [
+        ("(search {a 1} '(1))", "not a list, a string, an integer or a generator: {a 1}"),
+        ("(search '(1) {a 1})", "not a list, a string, an integer or a generator: {a 1}"),
+        ("(search (generator 1) {a 1})", "not a list, a string, an integer or a generator: {a 1}"),
+        ("(search (generator 1) 'a)", "not a list, a string, an integer or a generator: a"),
+        ("(search \"elf\" 'elf)", "not a list, a string, an integer or a generator: elf"),
+        ("(search '(1))", "wrong number of arguments: search"),
+        ("(search '(1) '(1) 2)", "wrong number of arguments: search"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
+    }
+}
