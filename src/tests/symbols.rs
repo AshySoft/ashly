@@ -52,3 +52,94 @@ fn keyword_takes_a_symbol_or_a_string() {
     assert_eq!(load("(keyword)"), "1:1: wrong number of arguments: keyword");
     assert_eq!(load("(keyword 'a 'b)"), "1:1: wrong number of arguments: keyword");
 }
+
+#[test]
+fn symbol_gives_the_symbol_of_a_keywords_name() {
+    assert_eq!(load("(map 'symbol '(:x :Elf :+ :1+ :a/b x /user/x))"), "(x elf + 1+ a/b x /user/x)");
+    assert_eq!(load("(let ((g (gensym))) (list (equal (symbol g) g) (equal (symbol (string g)) g)))"), "(true false)");
+}
+
+#[test]
+fn symbol_gives_the_symbol_of_a_string_in_lower_case() {
+    assert_eq!(load("(map 'symbol '(\"x\" \"Elf-King\" \"A/b\" \"ÉLAN\" \"TRUE?\"))"), "(x elf-king a/b élan true?)");
+}
+
+#[test]
+fn a_symbol_made_of_a_string_is_the_one_the_reader_makes_of_it() {
+    for name in [
+        "elf", "Elf", "+", "-", "a.b", "a..b", "a/b", "/user/x", "/", "//", "/=", "1+", "1/2", "1.", ".5", "&a", "|a|",
+        "a:b", "a#", "x-1", "élan", "...", "nil", "quote", "-x0",
+    ] {
+        assert_eq!(
+            load(&format!("(list (equal (symbol \"{name}\") '{name}) (equal (symbol (string '{name})) '{name}))")),
+            "(true true)",
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_string_that_reads_as_no_symbol_of_its_name_is_an_error() {
+    for text in [
+        "",
+        " ",
+        "a b",
+        " a",
+        "a ",
+        "a\nb",
+        "(a)",
+        "a)",
+        "{a}",
+        "'a",
+        "`a",
+        ",a",
+        "a;b",
+        "a...",
+        "42...",
+        ":",
+        ":a",
+        "::a",
+        "42",
+        "-7",
+        "+7",
+        "1.5",
+        "0xff",
+        "0xzz",
+        "-0b1",
+        "99999999999999999999",
+        "true",
+        "FALSE",
+        ".",
+        "#",
+        "#a",
+        "#/x",
+        "./x",
+        "../x",
+    ] {
+        let shown = text.replace('\n', "\\n");
+        assert_eq!(load(&format!("(list\n  (symbol \"{text}\"))")), format!("2:3: not a name: \"{shown}\""));
+    }
+    assert_eq!(load("(symbol \"a\\\"b\")"), "1:1: not a name: \"a\\\"b\"");
+}
+
+#[test]
+fn a_keyword_whose_name_reads_as_no_symbol_is_an_error() {
+    for keyword in [":42", ":true", ":#/x", ":./x", ":."] {
+        assert_eq!(load(&format!("(symbol {keyword})")), format!("1:1: not a name: {keyword}"));
+    }
+}
+
+#[test]
+fn symbol_takes_a_symbol_or_a_string() {
+    for value in ["5", "()", "true", "false", "{a 1}"] {
+        assert_eq!(load(&format!("(symbol {value})")), format!("1:1: not a symbol or a string: {value}"));
+    }
+    assert_eq!(load("(symbol)"), "1:1: wrong number of arguments: symbol");
+    assert_eq!(load("(symbol 'a 'b)"), "1:1: wrong number of arguments: symbol");
+}
+
+#[test]
+fn a_macro_defines_operators_by_names_it_makes() {
+    let maker = "(macro maker (name) `(fn ,(symbol (join (list 'make- name))) (x) (list ',name x))) (maker elf)";
+    assert_eq!(load(&format!("{maker} (list (make-elf 3) (call (symbol \"/user/make-elf\") 4))")), "((elf 3) (elf 4))");
+}

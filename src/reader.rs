@@ -258,8 +258,16 @@ fn undotted(token: &str) -> &str {
 }
 
 pub(crate) fn is_keyword(name: &str) -> bool {
-    let token = format!(":{name}");
-    !matches!(name.chars().next(), None | Some(':')) && undotted(&token) == token && !name.contains(ends_token)
+    !matches!(name.chars().next(), None | Some(':')) && is_token(&format!(":{name}"))
+}
+
+pub(crate) fn is_symbol(name: &str) -> bool {
+    let other = name.starts_with([':', '#']) || matches!(name, "" | "." | "true" | "false");
+    !other && is_token(name) && number(name).is_none() && !modules::is_relative(name)
+}
+
+fn is_token(text: &str) -> bool {
+    undotted(text) == text && !text.contains(ends_token)
 }
 
 fn ends_token(next: char) -> bool {

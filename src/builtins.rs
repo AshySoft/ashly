@@ -6,7 +6,7 @@ use crate::analyzer::{elements, items};
 use crate::error::ErrorKind;
 use crate::mappings::{Index, each, gather, get, get_each, lookup, only, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
-use crate::reader::is_keyword;
+use crate::reader::{is_keyword, is_symbol};
 use crate::sort::sort;
 use crate::strings::{join, string};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
@@ -60,6 +60,7 @@ pub(crate) enum Builtin {
     Not,
     Gensym,
     Keyword,
+    Symbol,
     String,
     Join,
     Abs,
@@ -160,6 +161,7 @@ impl Builtin {
             "not" => Self::Not,
             "gensym" => Self::Gensym,
             "keyword" => Self::Keyword,
+            "symbol" => Self::Symbol,
             "string" => Self::String,
             "abs" => Self::Abs,
             "ceiling" => Self::Ceiling,
@@ -363,6 +365,7 @@ pub(crate) fn compute(
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
+        (Builtin::Symbol, [value]) => symbol(value, symbols),
         (Builtin::String, [value]) => Ok(string(value)),
         (Builtin::Join, [things, separator]) => join(things, separator),
         (Builtin::Abs, [value]) => of_kind(value, name, i64::checked_abs, f64::abs),
@@ -551,16 +554,26 @@ fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
 }
 
 fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
+    if let Value::Keyword(_) = value {
+        return Ok(value.clone());
+    }
+    Ok(Value::Keyword(symbols.intern(&name(value, is_keyword)?)))
+}
+
+fn symbol(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
+    if let Value::Symbol(_) = value {
+        return Ok(value.clone());
+    }
+    Ok(Value::Symbol(symbols.intern(&name(value, is_symbol)?)))
+}
+
+fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String, ErrorKind> {
     let name = match value {
-        Value::Keyword(_) => return Ok(value.clone()),
-        Value::Symbol(symbol) => symbol.name().to_owned(),
+        Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().to_owned(),
         Value::String(text) => text.to_lowercase(),
         _ => return Err(ErrorKind::NotASymbolOrString(culprit(value))),
     };
-    if !is_keyword(&name) {
-        return Err(ErrorKind::NotAName(culprit(value)));
-    }
-    Ok(Value::Keyword(symbols.intern(&name)))
+    if reads(&name) { Ok(name) } else { Err(ErrorKind::NotAName(culprit(value))) }
 }
 
 fn extreme(comparison: Comparison, first: &Value, others: &[Value]) -> Result<Value, ErrorKind> {
