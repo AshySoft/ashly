@@ -596,3 +596,35 @@ fn reduce_makes_one_value_of_the_things() {
     assert_eq!(load("(list\n  (reduce '+ 'a 0))"), "2:3: not a list, a table, a string, an integer or a generator: a");
     assert_eq!(load("(reduce '+ '(1))"), "1:1: wrong number of arguments: reduce");
 }
+
+#[test]
+fn position_tells_where_the_first_thing_accepted_is() {
+    assert_eq!(
+        load("(list (position 'even? '(1 3 4 6)) (position 'even? '(2)) (position 'even? '(1 3)))"),
+        "(2 0 false)"
+    );
+    assert_eq!(
+        load("(list (position 'even? ()) (position (is false) '(1 false)) (position 'not '(1)))"),
+        "(false 1 false)"
+    );
+    assert_eq!(load("(list (position (is \"-\") \"élf-king\") (position (is 3) 5))"), "(3 3)");
+    assert_eq!(load("(position (fn ((_ value)) (= value 2)) {a 1 b 2})"), "1");
+    assert_eq!(load(&format!("(position (is {LONG}) (range 0 {LONG}))")), LONG.to_string());
+}
+
+#[test]
+fn position_goes_over_a_generator_once_and_no_further() {
+    assert_eq!(load("(let ((g (generator '(1 4 5 6)))) (list (position 'even? g) (collect g)))"), "(1 (5 6))");
+    assert_eq!(load("(position 'even? (generator '(1 3)))"), "false");
+}
+
+#[test]
+fn position_takes_a_function_and_things() {
+    assert_eq!(
+        load("(list\n  (position 'even? 'a))"),
+        "2:3: not a list, a table, a string, an integer or a generator: a"
+    );
+    assert_eq!(load("(position '(1 2) 1)"), "1:1: not a function: (1 2)");
+    assert_eq!(load("(position 'even?)"), "1:1: wrong number of arguments: position");
+    assert_eq!(load("(position 'even? '(1) 2)"), "1:1: wrong number of arguments: position");
+}

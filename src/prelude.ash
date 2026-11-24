@@ -327,6 +327,12 @@
     (if (call f thing) (return find thing) ()))
   false)
 
+(fn position (f things)
+  (let ((at 0))
+    (for (thing things)
+      (if (call f thing) (return position at) (set at (+ at 1)))))
+  false)
+
 (fn any? (f things)
   (for (thing things)
     (if (call f thing) (return any? true) ()))
