@@ -14,6 +14,10 @@ pub(crate) fn combine(values: &[Value], first: i64, combined: fn(i64, i64) -> i6
     values.iter().try_fold(first, |bits, value| Ok(combined(bits, whole(value)?))).map(Value::Integer)
 }
 
+pub(crate) fn subtract(first: &Value, others: &[Value]) -> Result<Value, ErrorKind> {
+    combine(others, whole(first)?, i64::wrapping_sub)
+}
+
 pub(crate) fn shift(value: &Value, count: &Value) -> Result<Value, ErrorKind> {
     let (bits, count) = (whole(value)?, whole(count)?);
     let by = u32::try_from(count.unsigned_abs()).unwrap_or(u32::MAX);

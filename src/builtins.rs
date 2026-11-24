@@ -3,6 +3,7 @@ use std::f64::consts::PI;
 use std::iter;
 use std::ops::{BitAnd, BitOr, BitXor};
 use std::rc::Rc;
+use std::slice;
 
 use crate::analyzer::{elements, items};
 use crate::bits;
@@ -88,7 +89,8 @@ pub(crate) enum Builtin {
     Arctangent,
     Near,
     BitNot,
-    Bits(i8, fn(i64, i64) -> i64),
+    Combine(i8, fn(i64, i64) -> i64),
+    WrapSubtract,
     BitShift,
     BitRotate,
     Wide,
@@ -181,7 +183,8 @@ impl Builtin {
                 | Self::Log
                 | Self::Wrap(_)
                 | Self::BitNot
-                | Self::Bits(..)
+                | Self::Combine(..)
+                | Self::WrapSubtract
                 | Self::BitShift
                 | Self::BitRotate
                 | Self::BitCount
@@ -263,9 +266,12 @@ impl Builtin {
             "acosh" => Self::Real(f64::acosh, Domain::FromOne),
             "atanh" => Self::Real(f64::atanh, Domain::Unit),
             "bit-not" => Self::BitNot,
-            "bit-and" => Self::Bits(-1, i64::bitand),
-            "bit-or" => Self::Bits(0, i64::bitor),
-            "bit-xor" => Self::Bits(0, i64::bitxor),
+            "bit-and" => Self::Combine(-1, i64::bitand),
+            "bit-or" => Self::Combine(0, i64::bitor),
+            "bit-xor" => Self::Combine(0, i64::bitxor),
+            "wrap+" => Self::Combine(0, i64::wrapping_add),
+            "wrap-" => Self::WrapSubtract,
+            "wrap*" => Self::Combine(1, i64::wrapping_mul),
             "bit-shift" => Self::BitShift,
             "bit-rotate" => Self::BitRotate,
             "wide*" => Self::Wide,
@@ -501,7 +507,9 @@ pub(crate) fn compute(
         (Builtin::Near, [x, y, rel, abs]) => near(x, y, rel, abs).map(truth),
         (Builtin::Wrap(wrap), [value]) => Ok(Value::Integer(wrap(whole(value)?))),
         (Builtin::BitNot, [value]) => bits::complement(value),
-        (Builtin::Bits(first, combined), values) => bits::combine(values, first.into(), combined),
+        (Builtin::Combine(first, combined), values) => bits::combine(values, first.into(), combined),
+        (Builtin::WrapSubtract, [value]) => bits::subtract(&Value::Integer(0), slice::from_ref(value)),
+        (Builtin::WrapSubtract, [first, others @ ..]) => bits::subtract(first, others),
         (Builtin::BitShift, [value, count]) => bits::shift(value, count),
         (Builtin::BitRotate, [value, count, options @ ..]) => bits::rotate(value, count, options),
         (Builtin::Wide, [left, right, options @ ..]) => bits::wide(left, right, options),

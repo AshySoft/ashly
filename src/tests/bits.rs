@@ -162,6 +162,27 @@ fn a_wide_product_is_its_low_and_high_half() {
 }
 
 #[test]
+fn arithmetic_wraps_at_64_bits() {
+    each(&[
+        (
+            "(list (wrap+) (wrap+ 5) (wrap+ 1 2 3) (wrap+ int-max 1) (wrap+ int-min int-min))",
+            "(0 5 6 -9223372036854775808 0)",
+        ),
+        (
+            "(list (wrap- 5) (wrap- int-min) (wrap- 10 1 2) (wrap- int-min 1))",
+            "(-5 -9223372036854775808 7 9223372036854775807)",
+        ),
+        (
+            "(list (wrap*) (wrap* 5) (wrap* 3 5 7) (wrap* int-max 2) (wrap* int-min -1))",
+            "(1 5 105 -2 -9223372036854775808)",
+        ),
+        ("(list (uint32 (wrap* uint32-max uint32-max)) (int8 (wrap+ 100 100)) (uint8 (wrap- 3 5)))", "(1 -56 254)"),
+        ("(= (wrap* 0x9e3779b97f4a7c15 12345) (first (wide* 0x9e3779b97f4a7c15 12345)))", "true"),
+        ("(list (reduce 'wrap+ '(1 2 3) 0) (wrap+ int-max int-max 2))", "(6 0)"),
+    ]);
+}
+
+#[test]
 fn bit_operators_take_integers() {
     for (call, error) in [
         ("(bit-not 1.0)", "not an integer: 1.0"),
@@ -177,6 +198,11 @@ fn bit_operators_take_integers() {
         ("(bit-rotate 1 3 :length 'a)", "not an integer: a"),
         ("(bit-rotate 1)", "wrong number of arguments: bit-rotate"),
         ("(bit-rotate 1 2 8)", "not a keyword: 8"),
+        ("(wrap+ 1 0.5)", "not an integer: 0.5"),
+        ("(wrap- 'a)", "not an integer: a"),
+        ("(wrap- 1 'a)", "not an integer: a"),
+        ("(wrap* 'a)", "not an integer: a"),
+        ("(wrap-)", "wrong number of arguments: wrap-"),
         ("(wide* 1 0.5)", "not an integer: 0.5"),
         ("(wide* 'a 1)", "not an integer: a"),
         ("(wide* 1 3 :length 0)", "not from 1 to 64: 0"),
