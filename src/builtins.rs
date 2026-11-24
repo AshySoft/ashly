@@ -68,6 +68,7 @@ pub(crate) enum Builtin {
     Values,
     Length,
     Not,
+    Type,
     Gensym,
     Keyword,
     Symbol,
@@ -238,6 +239,7 @@ impl Builtin {
             "length" => Self::Length,
             "not" => Self::Not,
             "gensym" => Self::Gensym,
+            "type" => Self::Type,
             "keyword" => Self::Keyword,
             "symbol" => Self::Symbol,
             "number" => Self::Number,
@@ -499,6 +501,7 @@ pub(crate) fn compute(
         (Builtin::Values, [mapping]) => each(mapping, |(_, value)| value.clone()),
         (Builtin::Length, [collection]) => length(collection),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
+        (Builtin::Type, [value]) => Ok(Value::Symbol(symbols.intern(type_name(value)))),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::Symbol, [value]) => symbol(value, symbols),
@@ -713,6 +716,21 @@ fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
         Value::Table(table) => Ok(table.entries().into_iter().any(|entry| same(&entry.value))),
         Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
         _ => Err(ErrorKind::HoldsNothing(culprit(collection))),
+    }
+}
+
+fn type_name(value: &Value) -> &'static str {
+    match value {
+        Value::Integer(_) => "int",
+        Value::Float(_) => "float",
+        Value::String(_) => "string",
+        Value::Symbol(_) => "symbol",
+        Value::Keyword(_) => "keyword",
+        Value::False | Value::True => "boolean",
+        Value::Empty | Value::Cons(_) => "list",
+        Value::Table(_) => "table",
+        Value::Function(_) => "fn",
+        Value::Comma(_) | Value::CommaAt(_) => "comma",
     }
 }
 

@@ -305,3 +305,38 @@ fn always_gives_a_function_that_gives_its_value() {
     );
     assert_eq!(load("(always)"), "1:1: wrong number of arguments: always");
 }
+
+#[test]
+fn type_gives_a_symbol_for_a_values_kind() {
+    for (value, kind) in [
+        ("5", "int"),
+        ("2.5", "float"),
+        ("\"a\"", "string"),
+        ("'elf", "symbol"),
+        ("(gensym)", "symbol"),
+        (":elf", "keyword"),
+        ("true", "boolean"),
+        ("false", "boolean"),
+        ("()", "list"),
+        ("'(1)", "list"),
+        ("{a 1}", "table"),
+        ("(fn () 1)", "fn"),
+        ("(always 1)", "fn"),
+        ("(first (nth '`(,a) 1))", "comma"),
+    ] {
+        assert_eq!(load(&format!("(type {value})")), kind, "{value}");
+    }
+    assert_eq!(load("(list (= (type 5) 'int) (map 'type '(1 a \"b\")))"), "(true (int symbol string))");
+    assert_eq!(load("(case (type 2.5) ((int float) 'number) (string 'text))"), "number");
+    assert_eq!(load("(case (type 'elf) (string 'text))"), "1:1: no case for: symbol");
+    assert_eq!(load("(let ((type 3)) (list type (type type)))"), "(3 int)");
+    assert_eq!(load("(type)"), "1:1: wrong number of arguments: type");
+    assert_eq!(load("(type 1 2)"), "1:1: wrong number of arguments: type");
+}
+
+#[test]
+fn each_type_is_what_its_predicate_tells() {
+    let values = "(list 5 2.5 \"a\" :elf true () '(1) {a 1} (fn () 1))";
+    let told = "(every? (fn (v) (call (symbol (string (type v) \"?\")) v))";
+    assert_eq!(load(&format!("{told} {values})")), "true");
+}
