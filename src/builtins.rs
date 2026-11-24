@@ -670,7 +670,25 @@ fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String, ErrorKind
 }
 
 pub(crate) fn constant(name: &str) -> Option<Value> {
-    (name == "pi").then(|| Value::Float(Float::new(PI)))
+    let float = |float| Value::Float(Float::new(float));
+    Some(match name {
+        "pi" => float(PI),
+        "float-min" => float(f64::MIN),
+        "float-max" => float(f64::MAX),
+        "int-min" | "int64-min" => Value::Integer(i64::MIN),
+        "int-max" | "int64-max" => Value::Integer(i64::MAX),
+        "int8-min" => Value::Integer(i8::MIN.into()),
+        "int8-max" => Value::Integer(i8::MAX.into()),
+        "int16-min" => Value::Integer(i16::MIN.into()),
+        "int16-max" => Value::Integer(i16::MAX.into()),
+        "int32-min" => Value::Integer(i32::MIN.into()),
+        "int32-max" => Value::Integer(i32::MAX.into()),
+        "uint8-min" | "uint16-min" | "uint32-min" => Value::Integer(0),
+        "uint8-max" => Value::Integer(u8::MAX.into()),
+        "uint16-max" => Value::Integer(u16::MAX.into()),
+        "uint32-max" => Value::Integer(u32::MAX.into()),
+        _ => return None,
+    })
 }
 
 fn log(value: &Value, options: &[Value]) -> Result<Value, ErrorKind> {

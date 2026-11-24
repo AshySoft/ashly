@@ -237,3 +237,24 @@ fn a_file_has_its_own_pi_by_its_full_name() {
     assert_eq!(load("(var #/pi 3) (var #/pi 4)"), "1:14: defined twice: /user/pi");
     assert_eq!(load("(fn pi () 3) (* (pi) 2)"), "6");
 }
+
+#[test]
+fn core_names_the_least_and_greatest_numbers_of_each_kind() {
+    for (kind, least, greatest) in [
+        ("int", "-9223372036854775808", "9223372036854775807"),
+        ("int8", "-128", "127"),
+        ("int16", "-32768", "32767"),
+        ("int32", "-2147483648", "2147483647"),
+        ("int64", "-9223372036854775808", "9223372036854775807"),
+        ("uint8", "0", "255"),
+        ("uint16", "0", "65535"),
+        ("uint32", "0", "4294967295"),
+    ] {
+        assert_eq!(load(&format!("(list {kind}-min core/{kind}-max)")), format!("({least} {greatest})"));
+        assert_eq!(load(&format!("(set {kind}-max 3)")), format!("1:1: constant: {kind}-max"));
+    }
+    assert_eq!(load("(list (= float-min (- float-max)) (> float-max int-max))"), "(true true)");
+    assert_eq!(load("(* float-max 2)"), "1:1: float out of range: *");
+    assert_eq!(load("(+ int-max 1)"), "1:1: integer out of range: +");
+    assert_eq!(load("uint64-max"), "1:1: undefined variable: uint64-max");
+}
