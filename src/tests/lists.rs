@@ -490,17 +490,30 @@ fn last_gives_a_list_of_the_last_elements() {
 }
 
 #[test]
-fn last_takes_a_list_and_a_count() {
-    for (call, error) in [
-        ("(last 5)", "not a list: 5"),
-        ("(last \"abc\")", "not a list: \"abc\""),
-        ("(last '(1) :n -1)", "count below 0: -1"),
-        ("(last '(1) :n 1.0)", "not an integer: 1.0"),
-        ("(last '(1) 2)", "not a keyword: 2"),
-        ("(last '(1) :m 2)", "unknown keyword: :m"),
-        ("(last '(1) :n 1 :n 2)", "given twice: :n"),
-        ("(last)", "wrong number of arguments: last"),
-    ] {
-        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
+fn but_last_gives_a_list_of_the_elements_before_the_last() {
+    assert_eq!(load("(list (but-last '(1 2 3)) (but-last '(1 2 3) :n 2) (but-last '((1) (2))))"), "((1 2) (1) ((1)))");
+    assert_eq!(
+        load("(list (but-last '(1 2) :n 5) (but-last '(1 2) :n 0) (but-last '(1)) (but-last ()))"),
+        "(() (1 2) () ())"
+    );
+    assert_eq!(load("(let ((l '(1 2 3))) (equal l (append (but-last l :n 2) (last l :n 2))))"), "true");
+    assert_eq!(load(&format!("(length (but-last (range 1 {LONG})))")), (LONG - 1).to_string());
+}
+
+#[test]
+fn last_and_but_last_take_a_list_and_a_count() {
+    for function in ["last", "but-last"] {
+        for (arguments, error) in [
+            ("5", "not a list: 5"),
+            ("\"abc\"", "not a list: \"abc\""),
+            ("'(1) :n -1", "count below 0: -1"),
+            ("'(1) :n 1.0", "not an integer: 1.0"),
+            ("'(1) 2", "not a keyword: 2"),
+            ("'(1) :m 2", "unknown keyword: :m"),
+            ("'(1) :n 1 :n 2", "given twice: :n"),
+        ] {
+            assert_eq!(load(&format!("(list\n  ({function} {arguments}))")), format!("2:3: {error}"));
+        }
+        assert_eq!(load(&format!("({function})")), format!("1:1: wrong number of arguments: {function}"));
     }
 }
