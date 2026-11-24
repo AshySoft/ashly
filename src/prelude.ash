@@ -93,6 +93,9 @@
 (fn always (value)
   (fn (_...) value))
 
+(fn is (value)
+  (fn (thing) (equal thing value)))
+
 (fn listed (value)
   (if (list? value) value (list value)))
 

@@ -272,6 +272,20 @@ fn identity_gives_back_its_one_argument() {
 }
 
 #[test]
+fn is_gives_a_test_for_an_equal_value() {
+    assert_eq!(
+        load("(list (call (is 'a) 'a) (call (is 'a) 'b) (call (is '(1 {a 2})) '(1 {a 2})))"),
+        "(true false true)"
+    );
+    assert_eq!(load("(list (call (is 1) 1.0) (call (is false) false) (call (is ()) false))"), "(false true false)");
+    assert_eq!(load("(list (remove (is 'b) '(a b c)) (count (is \"a\") \"banana\"))"), "((a c) 3)");
+    assert_eq!(load("(list (drop-until (is \" \") \"elf king\") (find (is 4) '(1 4)))"), "(\"king\" 4)");
+    assert_eq!(load("(list (fn? (is 1)) (any? (is 'z) '(a b)) (every? (is 1) '(1 1)))"), "(true false true)");
+    assert_eq!(load("(is)"), "1:1: wrong number of arguments: is");
+    assert_eq!(load("(is 1 2)"), "1:1: wrong number of arguments: is");
+}
+
+#[test]
 fn always_gives_a_function_that_gives_its_value() {
     assert_eq!(load("(let ((f (always '(1)))) (list (call f) (call f 2) (call f 2 :k 3)))"), "((1) (1) (1))");
     assert_eq!(
