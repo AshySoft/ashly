@@ -10,6 +10,7 @@ mod mappings;
 mod modules;
 mod printer;
 mod reader;
+mod strings;
 mod table;
 #[cfg(test)]
 mod tests;

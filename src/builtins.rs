@@ -7,6 +7,7 @@ use crate::error::ErrorKind;
 use crate::mappings::{Index, each, get, get_each, lookup, only, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
 use crate::reader::is_keyword;
+use crate::strings::string;
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::zip;
 
@@ -46,6 +47,7 @@ pub(crate) enum Builtin {
     Not,
     Gensym,
     Keyword,
+    String,
     Abs,
     Ceiling,
     Floor,
@@ -124,6 +126,7 @@ impl Builtin {
             "not" => Self::Not,
             "gensym" => Self::Gensym,
             "keyword" => Self::Keyword,
+            "string" => Self::String,
             "abs" => Self::Abs,
             "ceiling" => Self::Ceiling,
             "floor" => Self::Floor,
@@ -303,6 +306,7 @@ pub(crate) fn compute(
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
+        (Builtin::String, [value]) => Ok(string(value)),
         (Builtin::Abs, [value]) => of_kind(value, name, i64::checked_abs, f64::abs),
         (Builtin::Ceiling, [value]) => of_kind(value, name, Some, f64::ceil),
         (Builtin::Floor, [value]) => of_kind(value, name, Some, f64::floor),

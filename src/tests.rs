@@ -19,6 +19,7 @@ mod printer;
 mod reader;
 mod spread;
 mod stop;
+mod strings;
 mod symbols;
 mod tables;
 mod tail;
