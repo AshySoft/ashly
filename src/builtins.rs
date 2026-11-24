@@ -8,9 +8,9 @@ use crate::error::ErrorKind;
 use crate::mappings::{Index, each, gather, get, get_each, lookup, only, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
+use crate::real::{Domain, arctangent, real};
 use crate::sort::sort;
 use crate::strings::{join, recase, string, titlecase};
-use crate::trigonometry::{Domain, arctangent, trigonometric};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::{chain, drop, flatten, half, mismatch, partition, search, sequence, slice, take, zip};
 
@@ -81,7 +81,7 @@ pub(crate) enum Builtin {
     Power,
     Extreme(Comparison),
     Log,
-    Trigonometric(fn(f64) -> f64, Domain),
+    Real(fn(f64) -> f64, Domain),
     Arctangent,
     Gcd,
     Lcm,
@@ -160,7 +160,7 @@ impl Builtin {
                 | Self::Power
                 | Self::Extreme(_)
                 | Self::Log
-                | Self::Trigonometric(..)
+                | Self::Real(..)
                 | Self::Arctangent
                 | Self::Gcd
                 | Self::Lcm
@@ -220,18 +220,19 @@ impl Builtin {
             "min" => Self::Extreme(Comparison::Less),
             "max" => Self::Extreme(Comparison::Greater),
             "log" => Self::Log,
-            "sin" => Self::Trigonometric(f64::sin, Domain::Every),
-            "cos" => Self::Trigonometric(f64::cos, Domain::Every),
-            "tan" => Self::Trigonometric(f64::tan, Domain::Every),
-            "asin" => Self::Trigonometric(f64::asin, Domain::Unit),
-            "acos" => Self::Trigonometric(f64::acos, Domain::Unit),
+            "sqrt" => Self::Real(f64::sqrt, Domain::FromZero),
+            "sin" => Self::Real(f64::sin, Domain::Every),
+            "cos" => Self::Real(f64::cos, Domain::Every),
+            "tan" => Self::Real(f64::tan, Domain::Every),
+            "asin" => Self::Real(f64::asin, Domain::Unit),
+            "acos" => Self::Real(f64::acos, Domain::Unit),
             "atan" => Self::Arctangent,
-            "sinh" => Self::Trigonometric(f64::sinh, Domain::Every),
-            "cosh" => Self::Trigonometric(f64::cosh, Domain::Every),
-            "tanh" => Self::Trigonometric(f64::tanh, Domain::Every),
-            "asinh" => Self::Trigonometric(f64::asinh, Domain::Every),
-            "acosh" => Self::Trigonometric(f64::acosh, Domain::FromOne),
-            "atanh" => Self::Trigonometric(f64::atanh, Domain::Unit),
+            "sinh" => Self::Real(f64::sinh, Domain::Every),
+            "cosh" => Self::Real(f64::cosh, Domain::Every),
+            "tanh" => Self::Real(f64::tanh, Domain::Every),
+            "asinh" => Self::Real(f64::asinh, Domain::Every),
+            "acosh" => Self::Real(f64::acosh, Domain::FromOne),
+            "atanh" => Self::Real(f64::atanh, Domain::Unit),
             "gcd" => Self::Gcd,
             "lcm" => Self::Lcm,
             "even?" => Self::Even,
@@ -446,7 +447,7 @@ pub(crate) fn compute(
         (Builtin::Power, [base, exponent]) => power(base, exponent, name),
         (Builtin::Extreme(comparison), [first, others @ ..]) => extreme(comparison, first, others),
         (Builtin::Log, [value, options @ ..]) => log(value, options),
-        (Builtin::Trigonometric(of, domain), [value]) => trigonometric(value, name, of, domain),
+        (Builtin::Real(of, domain), [value]) => real(value, name, of, domain),
         (Builtin::Arctangent, [y, options @ ..]) => arctangent(y, options),
         (Builtin::Gcd, integers) => gcd(integers, name),
         (Builtin::Lcm, integers) => lcm(integers, name),

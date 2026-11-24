@@ -549,3 +549,15 @@ fn sign_gives_one_of_three_of_the_same_kind() {
         ("(sign 1 2)", "1:1: wrong number of arguments: sign"),
     ]);
 }
+
+#[test]
+fn sqrt_gives_a_float() {
+    each(&[("(sqrt 16)", "4.0"), ("(sqrt 2)", "1.4142135623730951"), ("(sqrt 0.25)", "0.5"), ("(sqrt 0)", "0.0")]);
+    each(&[
+        ("(sqrt -1)", "1:1: below 0: -1"),
+        ("(sqrt -0.5)", "1:1: below 0: -0.5"),
+        ("(sqrt 'a)", "1:1: not a number: a"),
+        ("(sqrt)", "1:1: wrong number of arguments: sqrt"),
+        ("(sqrt 1 2)", "1:1: wrong number of arguments: sqrt"),
+    ]);
+}

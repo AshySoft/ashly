@@ -10,13 +10,13 @@ mod mappings;
 mod modules;
 mod printer;
 mod reader;
+mod real;
 mod sleep;
 mod sort;
 mod strings;
 mod table;
 #[cfg(test)]
 mod tests;
-mod trigonometry;
 mod value;
 mod vm;
 mod walk;

@@ -8,17 +8,14 @@ pub(crate) enum Domain {
     Every,
     Unit,
     FromOne,
+    FromZero,
 }
 
-pub(crate) fn trigonometric(
-    value: &Value,
-    name: &Symbol,
-    of: fn(f64) -> f64,
-    domain: Domain,
-) -> Result<Value, ErrorKind> {
+pub(crate) fn real(value: &Value, name: &Symbol, of: fn(f64) -> f64, domain: Domain) -> Result<Value, ErrorKind> {
     let number = float(value)?;
     match domain {
         Domain::Unit if number.abs() > 1.0 => return Err(ErrorKind::NotInUnit(culprit(value))),
+        Domain::FromZero if number < 0.0 => return Err(ErrorKind::BelowZero(culprit(value))),
         Domain::FromOne if number < 1.0 => return Err(ErrorKind::BelowOne(culprit(value))),
         _ => {}
     }
