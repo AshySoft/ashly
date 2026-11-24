@@ -149,7 +149,7 @@
                  generators))))
       (inner zip things more...)))
 
-(fn partition (n things :even false)
+(fn partition (things n :even false)
   (if (fn? things)
       (let ((n (inner positive n)))
         (fn (end)
@@ -160,7 +160,7 @@
                     (set ended true)
                     (set group (cons thing group) left (- left 1)))))
             (if (or (empty? group) (and ended even)) end (reverse group)))))
-      (inner partition n things even)))
+      (inner partition things n even)))
 
 (fn chain (things)
   (if (or (fn? things) (any? 'fn? things))

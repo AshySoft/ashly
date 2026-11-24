@@ -56,7 +56,7 @@ fn chain_takes_things_that_hold_things() {
 #[test]
 fn steps_over_generators_compose() {
     each(&[
-        ("(collect (chain (map 'reverse (partition 4 (counter 10)))))", "(4 3 2 1 8 7 6 5 10 9)"),
-        ("(chain (map 'reverse (partition 4 '(1 2 3 4 5 6))))", "(4 3 2 1 6 5)"),
+        ("(collect (chain (map 'reverse (partition (counter 10) 4))))", "(4 3 2 1 8 7 6 5 10 9)"),
+        ("(chain (map 'reverse (partition '(1 2 3 4 5 6) 4)))", "(4 3 2 1 6 5)"),
     ]);
 }

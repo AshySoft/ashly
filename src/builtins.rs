@@ -308,7 +308,7 @@ pub(crate) fn compute(
         (Builtin::Rest, [list]) => Ok(cell(list, name)?.rest.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Append, lists) => append(lists),
-        (Builtin::Nth, [index, list]) => nth(index, list),
+        (Builtin::Nth, [list, index]) => nth(list, index),
         (Builtin::Last, [list, options @ ..]) => last(list, options),
         (Builtin::ButLast, [list, options @ ..]) => but_last(list, options),
         (Builtin::Reverse, [collection]) => reverse(collection),
@@ -326,8 +326,8 @@ pub(crate) fn compute(
             slice(things, natural(from)?, to)
         }
         (Builtin::Positive, [count]) => positive(count).map(|_| count.clone()),
-        (Builtin::Partition, [count, things, even]) => {
-            partition(positive(count)?, things, !matches!(even, Value::False))
+        (Builtin::Partition, [things, count, even]) => {
+            partition(things, positive(count)?, !matches!(even, Value::False))
         }
         (Builtin::Gather, [given, backwards]) => {
             let mut things: Vec<Value> = items(backwards).cloned().collect();
@@ -530,7 +530,7 @@ fn is_empty(collection: &Value) -> Result<bool, ErrorKind> {
     }
 }
 
-fn nth(index: &Value, list: &Value) -> Result<Value, ErrorKind> {
+fn nth(list: &Value, index: &Value) -> Result<Value, ErrorKind> {
     let mut left = integer(index).ok_or_else(|| ErrorKind::NotAnInteger(culprit(index)))?;
     let mut rest = list;
     loop {

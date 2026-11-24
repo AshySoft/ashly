@@ -73,7 +73,7 @@ pub(crate) fn zip(walked: &[Value]) -> Result<Value, ErrorKind> {
     }
 }
 
-pub(crate) fn partition(count: usize, things: &Value, even: bool) -> Result<Value, ErrorKind> {
+pub(crate) fn partition(things: &Value, count: usize, even: bool) -> Result<Value, ErrorKind> {
     let mut place = start(things.clone())?;
     let (mut groups, mut group) = (Vec::new(), Vec::new());
     while let Some(thing) = advance(&mut place) {
