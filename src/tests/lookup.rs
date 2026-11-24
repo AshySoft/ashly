@@ -49,6 +49,29 @@ fn a_key_that_is_not_there_is_an_error() {
 }
 
 #[test]
+fn get_each_gives_the_values_of_keys_in_their_order() {
+    each(&[
+        ("(list (get-each {a 1 b 2 c 3} 'c 'a) (get-each {a 1} 'a 'a) (get-each {a 1}))", "((3 1) (1 1) ())"),
+        ("(list (get-each '(a 1 b 2) 'b 'a) (get-each '((a 1) (b 2)) 'b) (get-each ()))", "((2 1) (2) ())"),
+        ("(get-each '(((0 1) x) (0 y)) 0 '(0 1))", "(y x)"),
+        ("(get-each '(a 1 b 2) '(b a)...)", "(2 1)"),
+        ("(let (((name hp) (get-each {hp 5 name \"Elf\"} 'name 'hp))) (list name hp))", "(\"Elf\" 5)"),
+    ]);
+}
+
+#[test]
+fn a_key_get_each_does_not_find_is_an_error() {
+    each(&[
+        ("(list\n  (get-each {a 1} 'a 'z))", "2:3: no such key: z"),
+        ("(get-each '(a 1) 'z 'a)", "1:1: no such key: z"),
+        ("(get-each {a 1} '(a))", "1:1: not a key: (a)"),
+        ("(get-each '((a 1) 5) 'a 'b)", "1:1: not a pair: 5"),
+        ("(get-each 5)", "1:1: not a list or a table: 5"),
+        ("(get-each)", "1:1: wrong number of arguments: get-each"),
+    ]);
+}
+
+#[test]
 fn has_key_tells_whether_get_finds_a_key_in_a_list() {
     each(&[
         ("(list (has-key? '(:size 3) :size) (has-key? '(:color :size) :size))", "(true false)"),

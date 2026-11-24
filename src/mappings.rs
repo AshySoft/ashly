@@ -45,6 +45,18 @@ pub(crate) fn lookup<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a V
     Ok(None)
 }
 
+pub(crate) fn get(mapping: &Value, key: &Value) -> Result<Value, ErrorKind> {
+    lookup(mapping, key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key)))
+}
+
+pub(crate) fn get_each(mapping: &Value, keys: &[Value]) -> Result<Value, ErrorKind> {
+    if !mapping.is_list() {
+        of(mapping).map_err(|_| ErrorKind::HoldsNothing(culprit(mapping)))?;
+    }
+    let values: Vec<Value> = keys.iter().map(|key| get(mapping, key)).collect::<Result<_, _>>()?;
+    Ok(Value::list(&values))
+}
+
 pub(crate) fn pairs(mapping: &Value) -> Result<Value, ErrorKind> {
     each(mapping, |(key, value)| Value::list(&[key.clone(), value.clone()]))
 }
