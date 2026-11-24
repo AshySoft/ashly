@@ -9,7 +9,7 @@ use crate::printer::{Culprit, culprit};
 use crate::reader::is_keyword;
 use crate::strings::{join, string};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::walk::{chain, partition, zip};
+use crate::walk::{chain, flatten, partition, zip};
 
 const OPERAND: &str = "an identity stands in for a missing operand";
 
@@ -36,6 +36,7 @@ pub(crate) enum Builtin {
     Positive,
     Partition,
     Chain,
+    Flatten,
     Table,
     With,
     Without,
@@ -106,6 +107,7 @@ impl Builtin {
             "positive" => Self::Positive,
             "partition" => Self::Partition,
             "chain" => Self::Chain,
+            "flatten" => Self::Flatten,
             _ => unreachable!("the prelude names no other"),
         }
     }
@@ -310,6 +312,7 @@ pub(crate) fn compute(
         (Builtin::Identity, [value]) => Ok(value.clone()),
         (Builtin::Zip, [_, ..]) => zip(arguments),
         (Builtin::Chain, [things]) => chain(things),
+        (Builtin::Flatten, [things]) => flatten(things),
         (Builtin::Positive, [count]) => positive(count).map(|_| count.clone()),
         (Builtin::Partition, [count, things, even]) => {
             partition(positive(count)?, things, !matches!(even, Value::False))

@@ -4,6 +4,7 @@ mod case;
 mod chain;
 mod disassembly;
 mod files;
+mod flatten;
 mod for_loops;
 mod forms;
 mod generators;

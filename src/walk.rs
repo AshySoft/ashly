@@ -98,3 +98,20 @@ pub(crate) fn chain(things: &Value) -> Result<Value, ErrorKind> {
     }
     Ok(Value::list(&chained))
 }
+
+pub(crate) fn flatten(things: &Value) -> Result<Value, ErrorKind> {
+    let mut place = start(things.clone())?;
+    let mut flat = Vec::new();
+    let mut pending = Vec::new();
+    while let Some(thing) = advance(&mut place) {
+        pending.push(thing);
+        while let Some(value) = pending.pop() {
+            match value {
+                Value::Cons(cell) => pending.extend([cell.rest.clone(), cell.first.clone()]),
+                Value::Empty => {}
+                value => flat.push(value),
+            }
+        }
+    }
+    Ok(Value::list(&flat))
+}

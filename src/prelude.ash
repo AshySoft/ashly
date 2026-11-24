@@ -175,6 +175,23 @@
             thing)))
       (inner chain things)))
 
+(fn flatten (things)
+  (if (fn? things)
+      (let ((waiting ()))
+        (fn (end)
+          (let ((ended false))
+            (until (or ended (not (empty? waiting)))
+              (let ((thing (call things end)))
+                (if (equal thing end)
+                    (set ended true)
+                    (set waiting (inner flatten (list thing))))))
+            (if (empty? waiting)
+                end
+                (let ((thing (first waiting)))
+                  (set waiting (rest waiting))
+                  thing)))))
+      (inner flatten things)))
+
 (fn join (things :separator "")
   (inner join (if (fn? things) (collect things) things) separator))
 
