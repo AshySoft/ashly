@@ -156,14 +156,35 @@ fn without_gives_a_list_without_any_entry_of_its_keys() {
 }
 
 #[test]
-fn without_reads_the_whole_list() {
+fn only_keeps_what_without_would_take_out() {
+    each(&[
+        ("(list (only {a 1 b 2 c 3} 'c 'a) (only {a 1} 'z) (only {a 1}))", "({a 1 c 3} {} {})"),
+        ("(list (only '(a 1 b 2 c 3) 'c 'a) (only '(a 1 b 2 c 3) '(c a)...))", "((a 1 c 3) (a 1 c 3))"),
+        ("(list (only '((a 1) (b 2)) 'b) (only '(((0 1) x) (0 y)) '(0 1)))", "(((b 2)) (((0 1) x)))"),
+        ("(list (only '(a 1 b 2 a 3) 'a) (only '((a 1) (b 2) (a 3)) 'a 'a))", "((a 1 a 3) ((a 1) (a 3)))"),
+        ("(list (only '(a 1) 'z) (only '((a 1))) (only () 'a) (only '(a 1) '(a)))", "(() () () ())"),
+        ("(list (only {a 1 b 2} 'b 'b) (length (only {a 1 b 2} 'b 'b)))", "({b 2} 1)"),
+        ("(with (only {a 1 b 2 c 3} 'c 'a) {b 4})", "{a 1 c 3 b 4}"),
+        ("(only {a 1} '(a))", "1:1: not a key: (a)"),
+    ]);
+    let split = "(fn joined (m keys...) (with (only m keys...) (without m keys...)))";
+    let joined = "(map (fn (m) (equal (joined m 'a 'c) m)) '({a 1 b 2 c 3} (a 1 c 3 b 2) ((a 1) (c 2) (b 3)) () {}))";
+    assert_eq!(load(&format!("{split} {joined}")), "(true true true true true)");
+}
+
+#[test]
+fn without_and_only_read_the_whole_list() {
     for (list, error) in
         [("((a 1) 5)", "not a pair: 5"), ("(a 1 b)", "no value for key: b"), ("(a 1 (b) 2)", "not a key: (b)")]
     {
-        assert_eq!(load(&format!("(list\n  (without '{list} 'a))")), format!("2:3: {error}"));
+        for function in ["without", "only"] {
+            assert_eq!(load(&format!("(list\n  ({function} '{list} 'a))")), format!("2:3: {error}"));
+        }
     }
-    assert_eq!(load("(without 5 'a)"), "1:1: not a list or a table: 5");
-    assert_eq!(load("(without)"), "1:1: wrong number of arguments: without");
+    for function in ["without", "only"] {
+        assert_eq!(load(&format!("({function} 5)")), "1:1: not a list or a table: 5");
+        assert_eq!(load(&format!("({function})")), format!("1:1: wrong number of arguments: {function}"));
+    }
 }
 
 #[test]

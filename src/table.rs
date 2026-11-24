@@ -81,6 +81,19 @@ impl Table {
         Ok(())
     }
 
+    pub(crate) fn only(&self, keys: &[Value]) -> Result<Self, ErrorKind> {
+        let mut entries = Vec::with_capacity(keys.len());
+        for key in keys {
+            entries.extend(self.entry(key, hash(key)?));
+        }
+        entries.sort_unstable_by_key(|entry| entry.order);
+        let mut only = Self::default();
+        for entry in entries {
+            only.put(&entry.key, &entry.value, entry.hash);
+        }
+        Ok(only)
+    }
+
     pub(crate) fn entries(&self) -> Vec<&Entry> {
         let mut entries = Vec::with_capacity(self.length);
         let mut pending: Vec<&Node> = self.root.as_deref().into_iter().collect();

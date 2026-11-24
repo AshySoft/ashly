@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use crate::analyzer::{elements, items};
 use crate::error::ErrorKind;
-use crate::mappings::{Index, each, lookup, pairs, table, with, without};
+use crate::mappings::{Index, each, lookup, only, pairs, table, with, without};
 use crate::printer::{Culprit, culprit};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::zip;
@@ -28,6 +28,7 @@ pub(crate) enum Builtin {
     Table,
     With,
     Without,
+    Only,
     Get,
     HasKey,
     Has,
@@ -97,6 +98,7 @@ impl Builtin {
             "table" => Self::Table,
             "with" => Self::With,
             "without" => Self::Without,
+            "only" => Self::Only,
             "get" => Self::Get,
             "has-key?" => Self::HasKey,
             "has?" => Self::Has,
@@ -266,7 +268,8 @@ pub(crate) fn compute(
         (Builtin::Zip, [_, ..]) => zip(arguments),
         (Builtin::Table, parts) => table(parts),
         (Builtin::With, [_, ..]) => with(arguments),
-        (Builtin::Without, [table, keys @ ..]) => without(table, keys),
+        (Builtin::Without, [mapping, keys @ ..]) => without(mapping, keys),
+        (Builtin::Only, [mapping, keys @ ..]) => only(mapping, keys),
         (Builtin::Get, [mapping, key]) => lookup(mapping, key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key))),
         (Builtin::HasKey, [mapping, key]) => Ok(truth(lookup(mapping, key)?.is_some())),
         (Builtin::Has, [collection, value]) => has(collection, value).map(truth),

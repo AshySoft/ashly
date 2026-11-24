@@ -140,19 +140,26 @@ fn merge(lists: &[Value]) -> Result<Value, ErrorKind> {
 }
 
 pub(crate) fn without(mapping: &Value, keys: &[Value]) -> Result<Value, ErrorKind> {
-    if let Value::Table(table) = mapping {
-        let mut table = Table::clone(table);
-        keys.iter().try_for_each(|key| table.remove(key))?;
-        return Ok(made(table));
-    }
-    let mut left_out = Index::default();
+    let Value::Table(table) = mapping else { return split(mapping, keys, false) };
+    let mut table = Table::clone(table);
+    keys.iter().try_for_each(|key| table.remove(key))?;
+    Ok(made(table))
+}
+
+pub(crate) fn only(mapping: &Value, keys: &[Value]) -> Result<Value, ErrorKind> {
+    let Value::Table(table) = mapping else { return split(mapping, keys, true) };
+    table.only(keys).map(made)
+}
+
+fn split(mapping: &Value, keys: &[Value], keeps: bool) -> Result<Value, ErrorKind> {
+    let mut named = Index::default();
     for (at, key) in keys.iter().enumerate() {
-        left_out.add(key, at, |at| &keys[at]);
+        named.add(key, at, |at| &keys[at]);
     }
     let mut kept = Vec::new();
     for association in read(mapping)? {
         let (key, value) = association?;
-        if !left_out.holds(key, |at| &keys[at]) {
+        if named.holds(key, |at| &keys[at]) == keeps {
             kept.push((key, value));
         }
     }
