@@ -103,22 +103,37 @@ fn floor_rounds_toward_negative_infinity_and_ceiling_toward_positive() {
 }
 
 #[test]
-fn floor_and_ceiling_leave_a_whole_number_as_it_is() {
+fn round_goes_to_the_nearest_whole_number() {
+    each(&[("(round 2.3)", "2.0"), ("(round 2.7)", "3.0"), ("(round -2.7)", "-3.0"), ("(round -2.3)", "-2.0")]);
+    each(&[("(round 0.49999999999999994)", "0.0"), ("(round 2.5000000000000004)", "3.0")]);
+}
+
+#[test]
+fn round_takes_a_half_to_the_even_number() {
+    each(&[("(round 0.5)", "0.0"), ("(round 1.5)", "2.0"), ("(round 2.5)", "2.0"), ("(round 3.5)", "4.0")]);
+    each(&[("(round -0.5)", "0.0"), ("(round -1.5)", "-2.0"), ("(round -2.5)", "-2.0")]);
+}
+
+#[test]
+fn floor_ceiling_and_round_leave_a_whole_number_as_it_is() {
+    each(&[("(round 3)", "3"), ("(round -4.0)", "-4.0"), ("(round 9223372036854775807)", "9223372036854775807")]);
     each(&[("(floor 3)", "3"), ("(ceiling -3)", "-3"), ("(floor -4.0)", "-4.0"), ("(ceiling 4.0)", "4.0")]);
 }
 
 #[test]
-fn rounding_up_to_zero_gives_no_negative_zero() {
-    each(&[("(ceiling -0.5)", "0.0"), ("(equal (ceiling -0.5) 0.0)", "true")]);
+fn rounding_to_zero_gives_no_negative_zero() {
+    each(&[("(ceiling -0.5)", "0.0"), ("(equal (round -0.4) 0.0)", "true"), ("(equal (ceiling -0.5) 0.0)", "true")]);
 }
 
 #[test]
-fn abs_ceiling_and_floor_take_one_number() {
+fn abs_ceiling_floor_and_round_take_one_number() {
     each(&[
         ("(abs 'a)", "1:1: not a number: a"),
         ("(floor \"1\")", "1:1: not a number: \"1\""),
         ("(ceiling)", "1:1: wrong number of arguments: ceiling"),
         ("(floor 7 2)", "1:1: wrong number of arguments: floor"),
+        ("(round \"1\")", "1:1: not a number: \"1\""),
+        ("(round 7 2)", "1:1: wrong number of arguments: round"),
     ]);
 }
 
