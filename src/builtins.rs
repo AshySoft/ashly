@@ -22,6 +22,7 @@ pub(crate) enum Builtin {
     List,
     Append,
     Nth,
+    Last,
     Distinct,
     Identity,
     Range,
@@ -94,6 +95,7 @@ impl Builtin {
             "list" => Self::List,
             "append" => Self::Append,
             "nth" => Self::Nth,
+            "last" => Self::Last,
             "distinct" => Self::Distinct,
             "identity" => Self::Identity,
             "range" => Self::Range,
@@ -267,6 +269,7 @@ pub(crate) fn compute(
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Append, lists) => append(lists),
         (Builtin::Nth, [index, list]) => nth(index, list),
+        (Builtin::Last, [list, options @ ..]) => last(list, options),
         (Builtin::Distinct, [list]) => distinct(list),
         (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
         (Builtin::Identity, [value]) => Ok(value.clone()),
@@ -336,6 +339,25 @@ fn option<'a>(options: &'a [Value], name: &str) -> Result<Option<&'a Value>, Err
         [other, ..] => Err(ErrorKind::NotAKeyword(culprit(other))),
         [] => Ok(found),
     }
+}
+
+fn last(list: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
+    let wanted = match option(options, "n")? {
+        None => 1,
+        Some(count) => {
+            let wanted = integer(count).ok_or_else(|| ErrorKind::NotAnInteger(culprit(count)))?;
+            usize::try_from(wanted).map_err(|_| ErrorKind::NegativeCount(culprit(count)))?
+        }
+    };
+    if !list.is_list() {
+        return Err(ErrorKind::NotAList(culprit(list)));
+    }
+    let mut last = list;
+    for _ in wanted..items(list).count() {
+        let Value::Cons(cell) = last else { break };
+        last = &cell.rest;
+    }
+    Ok(last.clone())
 }
 
 fn distinct(list: &Value) -> Result<Value, ErrorKind> {

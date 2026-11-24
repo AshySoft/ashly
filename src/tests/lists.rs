@@ -478,3 +478,29 @@ fn listed_gives_a_list_back_and_a_list_of_anything_else() {
     assert_eq!(load("(map 'listed '((5) () ((1)) 5 \"a\" {a 1} false))"), "((5) () ((1)) (5) (\"a\") ({a 1}) (false))");
     assert_eq!(load("(listed)"), "1:1: wrong number of arguments: listed");
 }
+
+#[test]
+fn last_gives_a_list_of_the_last_elements() {
+    assert_eq!(
+        load("(list (last '(1 2 3)) (last '(1 2 3) :n 2) (last '(1 2 3) :n 3) (last '((1) (2))))"),
+        "((3) (2 3) (1 2 3) ((2)))"
+    );
+    assert_eq!(load("(list (last '(1 2 3) :n 5) (last '(1 2) :n 0) (last ()) (last () :n 2))"), "((1 2 3) () () ())");
+    assert_eq!(load(&format!("(last (range 1 {LONG}))")), format!("({LONG})"));
+}
+
+#[test]
+fn last_takes_a_list_and_a_count() {
+    for (call, error) in [
+        ("(last 5)", "not a list: 5"),
+        ("(last \"abc\")", "not a list: \"abc\""),
+        ("(last '(1) :n -1)", "count below 0: -1"),
+        ("(last '(1) :n 1.0)", "not an integer: 1.0"),
+        ("(last '(1) 2)", "not a keyword: 2"),
+        ("(last '(1) :m 2)", "unknown keyword: :m"),
+        ("(last '(1) :n 1 :n 2)", "given twice: :n"),
+        ("(last)", "wrong number of arguments: last"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
+    }
+}

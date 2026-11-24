@@ -93,6 +93,7 @@ pub enum ErrorKind {
     NegativePower(Culprit),
     ZeroToZero,
     ZeroStep,
+    NegativeCount(Culprit),
     Signaled(String),
 }
 
@@ -220,6 +221,7 @@ impl Display for ErrorKind {
             Self::NotAString(value) => write!(f, "not a string: {value}"),
             Self::FunctionInCode => f.write_str("function object in code"),
             Self::ZeroStep => f.write_str("step of 0"),
+            Self::NegativeCount(count) => write!(f, "count below 0: {count}"),
             Self::NegativePower(power) => write!(f, "integer to a negative power: {power}"),
             Self::ZeroToZero => f.write_str("zero to the power 0.0"),
             Self::DivisionByZero => f.write_str("division by zero"),
