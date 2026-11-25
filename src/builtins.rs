@@ -15,7 +15,7 @@ use crate::printer::{Culprit, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
-use crate::strings::{cased, decimals, join, pad, recase, split, string, titlecase, trim};
+use crate::strings::{cased, decimals, every, join, pad, recase, split, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::walk::{chain, drop, flatten, half, mismatch, partition, replace, search, sequence, slice, take, zip};
 
@@ -116,7 +116,7 @@ pub(crate) enum Builtin {
     Empty,
     Is(fn(&Value) -> bool),
     Recase(fn(&str) -> String),
-    Cased(fn(char) -> bool, fn(char) -> bool),
+    Text(fn(&str) -> bool),
 }
 
 #[derive(Clone, Copy)]
@@ -250,8 +250,13 @@ impl Builtin {
             "upcase" => Self::Recase(str::to_uppercase),
             "downcase" => Self::Recase(str::to_lowercase),
             "titlecase" => Self::Recase(titlecase),
-            "lowercase?" => Self::Cased(char::is_lowercase, char::is_uppercase),
-            "uppercase?" => Self::Cased(char::is_uppercase, char::is_lowercase),
+            "lowercase?" => Self::Text(|text| cased(text, char::is_lowercase, char::is_uppercase)),
+            "uppercase?" => Self::Text(|text| cased(text, char::is_uppercase, char::is_lowercase)),
+            "whitespace?" => Self::Text(|text| every(text, char::is_whitespace)),
+            "alpha?" => Self::Text(|text| every(text, char::is_alphabetic)),
+            "digit?" => Self::Text(|text| every(text, |character| character.is_ascii_digit())),
+            "alphanumeric?" => Self::Text(|text| every(text, char::is_alphanumeric)),
+            "ascii?" => Self::Text(str::is_ascii),
             "abs" => Self::Abs,
             "sign" => Self::Signum,
             "ceiling" => Self::Ceiling,
@@ -468,7 +473,8 @@ pub(crate) fn compute(
         (Builtin::Pad, [value, options @ ..]) => pad(value, options),
         (Builtin::Split, [text, options @ ..]) => split(text, options),
         (Builtin::Trim, [text, start, end]) => trim(text, !matches!(start, Value::False), !matches!(end, Value::False)),
-        (Builtin::Cased(one, other), [text]) => cased(text, one, other).map(truth),
+        (Builtin::Text(test), [Value::String(text)]) => Ok(truth(test(text))),
+        (Builtin::Text(_), [other]) => Err(ErrorKind::NotAString(culprit(other))),
         (Builtin::Half, [things]) => half(things),
         (Builtin::Mismatch, [left, right]) => mismatch(left, right),
         (Builtin::Search, [things, part]) => search(things, part),

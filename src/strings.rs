@@ -107,9 +107,12 @@ pub(crate) fn recase(text: &Value, case: fn(&str) -> String) -> Result<Value, Er
     Ok(Value::String(Rc::new(case(text))))
 }
 
-pub(crate) fn cased(text: &Value, one: fn(char) -> bool, other: fn(char) -> bool) -> Result<bool, ErrorKind> {
-    let Value::String(text) = text else { return Err(ErrorKind::NotAString(culprit(text))) };
-    Ok(text.contains(one) && !text.contains(other))
+pub(crate) fn cased(text: &str, one: fn(char) -> bool, other: fn(char) -> bool) -> bool {
+    text.contains(one) && !text.contains(other)
+}
+
+pub(crate) fn every(text: &str, test: fn(char) -> bool) -> bool {
+    !text.is_empty() && text.chars().all(test)
 }
 
 pub(crate) fn titlecase(text: &str) -> String {

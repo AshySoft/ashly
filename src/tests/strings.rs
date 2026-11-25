@@ -347,3 +347,34 @@ fn pad_takes_a_value_widths_and_a_character() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
     }
 }
+
+#[test]
+fn a_strings_characters_are_told_by_kind() {
+    for (text, told) in [
+        ("elf", "(true false true false true)"),
+        ("élan", "(true false true false false)"),
+        ("王", "(true false true false false)"),
+        ("42", "(false true true false true)"),
+        ("elf42", "(false false true false true)"),
+        ("\u{662}", "(false false true false false)"),
+        (" \\n\t", "(false false false true true)"),
+        ("\u{3000}", "(false false false true false)"),
+        ("elf-king", "(false false false false true)"),
+        ("e f", "(false false false false true)"),
+        ("", "(false false false false true)"),
+    ] {
+        let tests = "'(alpha? digit? alphanumeric? whitespace? ascii?)";
+        assert_eq!(load(&format!("(map (fn (test) (call test \"{text}\")) {tests})")), told, "{text}");
+    }
+    assert_eq!(load("(list (filter 'alpha? \"a-b 1\") (number (take-while 'digit? \"42 elves\")))"), "(\"ab\" 42)");
+}
+
+#[test]
+fn what_tells_characters_takes_one_string() {
+    for name in ["alpha?", "digit?", "alphanumeric?", "whitespace?", "ascii?"] {
+        assert_eq!(load(&format!("(list\n  ({name} 'elf))")), "2:3: not a string: elf");
+        assert_eq!(load(&format!("({name} 4)")), "1:1: not a string: 4");
+        assert_eq!(load(&format!("({name})")), format!("1:1: wrong number of arguments: {name}"));
+        assert_eq!(load(&format!("({name} \"a\" \"b\")")), format!("1:1: wrong number of arguments: {name}"));
+    }
+}
