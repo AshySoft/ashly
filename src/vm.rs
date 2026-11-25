@@ -36,7 +36,8 @@ pub(crate) struct Machine {
     waiting: Vec<Frame>,
     catches: Vec<Catch>,
     builders: Vec<Vec<Value>>,
-    arguments: Vec<Vec<Value>>,
+    extras: Vec<Value>,
+    windows: Vec<usize>,
 }
 
 #[derive(Default)]
@@ -55,7 +56,7 @@ struct Catch {
     waiting: usize,
     stack: usize,
     builders: usize,
-    arguments: usize,
+    windows: usize,
 }
 
 enum Target {
@@ -167,8 +168,38 @@ impl Machine {
         self.builders.last_mut().expect(BUILDING)
     }
 
-    fn binding(&mut self) -> &mut Vec<Value> {
-        self.arguments.last_mut().expect(BINDING)
+    fn binding(&self) -> &[Value] {
+        &self.extras[*self.windows.last().expect(BINDING)..]
+    }
+
+    fn end_keys(&mut self) {
+        self.extras.truncate(self.windows.pop().expect(BINDING));
+    }
+
+    fn matched(&mut self, value: &Value, required: usize, tail: Tail) -> bool {
+        if let Value::Vector(vector) = value {
+            return self.matched(&Value::list(&vector.values().collect::<Vec<_>>()), required, tail);
+        }
+        let start = self.stack.len();
+        let mut rest = value;
+        while let Value::Cons(cell) = rest
+            && self.stack.len() - start < required
+        {
+            self.stack.push(cell.first.clone());
+            rest = &cell.rest;
+        }
+        let fits = self.stack.len() - start == required
+            && if tail == Tail::None { matches!(rest, Value::Empty) } else { rest.is_list() };
+        match tail {
+            _ if !fits => self.cut(start),
+            Tail::None => {}
+            Tail::Rest => self.stack.push(rest.clone()),
+            Tail::Keys => {
+                self.windows.push(self.extras.len());
+                self.extras.extend(items(rest).cloned());
+            }
+        }
+        fits
     }
 
     #[inline]
@@ -334,7 +365,9 @@ impl Machine {
         }
         self.stack.truncate(catch.stack);
         self.builders.truncate(catch.builders);
-        self.arguments.truncate(catch.arguments);
+        while self.windows.len() > catch.windows {
+            self.end_keys();
+        }
         self.current.pc = catch.target;
         self.cells.truncate(self.current.cells + self.current.code.cells);
     }
@@ -352,7 +385,8 @@ impl Interpreter {
         machine.cells.clear();
         machine.catches.clear();
         machine.builders.clear();
-        machine.arguments.clear();
+        machine.extras.clear();
+        machine.windows.clear();
         result
     }
 
@@ -545,6 +579,15 @@ impl Interpreter {
                         m.stack.push(value);
                         break;
                     }
+                    Op::Match { .. }
+                    | Op::RestArgs(_)
+                    | Op::Extras(_)
+                    | Op::Keys { .. }
+                    | Op::Key { .. }
+                    | Op::EndKeys => {
+                        self.bind(op, &code)?;
+                        pc = self.machine.current.pc;
+                    }
                     _ => {
                         self.other(op, &code)?;
                         break;
@@ -640,7 +683,7 @@ impl Interpreter {
                     waiting: m.waiting.len(),
                     stack: m.stack.len(),
                     builders: m.builders.len(),
-                    arguments: m.arguments.len(),
+                    windows: m.windows.len(),
                 });
             }
             Op::Uncatch => drop(m.catches.pop()),
@@ -732,16 +775,16 @@ impl Interpreter {
     fn bind(&mut self, op: &Op, code: &Code) -> Result<(), Error> {
         let m = &mut self.machine;
         match *op {
-            Op::Arg(index) => {
-                let value = mem::replace(&mut m.binding()[index], Value::Empty);
-                m.stack.push(value);
-            }
             Op::RestArgs(from) => {
-                let rest = Value::list(&m.binding()[from..]);
+                let extras = m.stack.drain(m.current.base + from..);
+                let rest = extras.rfold(Value::Empty, |rest, first| Value::cons(first, rest, None));
                 m.stack.push(rest);
             }
-            Op::Keys { from, keys, called } => {
-                m.binding().drain(..from);
+            Op::Extras(from) => {
+                m.windows.push(m.extras.len());
+                m.extras.extend(m.stack.drain(m.current.base + from..));
+            }
+            Op::Keys { keys, called } => {
                 if let Err(kind) = check_keywords(m.binding(), &code.keys[keys]) {
                     return Err(self.fail_binding(kind, called));
                 }
@@ -773,12 +816,11 @@ impl Interpreter {
             }
             Op::Match { required, tail, called } => {
                 let value = m.pop();
-                let Some(parts) = matched(&value, required, tail) else {
+                if !m.matched(&value, required, tail) {
                     return Err(self.fail_binding(ErrorKind::NoMatch(culprit(&value)), called));
-                };
-                m.arguments.push(parts);
+                }
             }
-            Op::LeaveList | Op::EndArgs => drop(m.arguments.pop()),
+            Op::EndKeys => m.end_keys(),
             _ => unreachable!("the loop and its other instructions run every other kind"),
         }
         Ok(())
@@ -961,7 +1003,7 @@ impl Interpreter {
     #[inline]
     fn enter(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
         let m = &mut self.machine;
-        let plain = code.direct && code.cells == 0 && code.required == count;
+        let plain = code.cells == 0 && code.required == count;
         if !plain || m.waiting.len() >= self.depth_limit {
             return self.enter_fully(code, env, count, tail);
         }
@@ -978,7 +1020,7 @@ impl Interpreter {
         if !accepts(code.required, code.more, count) {
             return Err(self.fail(ErrorKind::ArgumentCount(self.called(code.called()))));
         }
-        let (cells, direct) = (code.cells, code.direct);
+        let cells = code.cells;
         let m = &mut self.machine;
         if tail {
             m.reuse(code, env, count);
@@ -991,9 +1033,6 @@ impl Interpreter {
         }
         if cells > 0 {
             m.cells.resize(m.cells.len() + cells, None);
-        }
-        if !direct {
-            m.arguments.push(m.stack.split_off(m.current.base));
         }
         Ok(())
     }
@@ -1124,31 +1163,6 @@ impl Interpreter {
 
 fn accepts(required: usize, more: bool, count: usize) -> bool {
     count == required || (more && count > required)
-}
-
-fn matched(value: &Value, required: usize, tail: Tail) -> Option<Vec<Value>> {
-    if let Value::Vector(vector) = value {
-        return matched(&Value::list(&vector.values().collect::<Vec<_>>()), required, tail);
-    }
-    let mut parts = Vec::with_capacity(required + 1);
-    let mut rest = value;
-    while parts.len() < required {
-        let Value::Cons(cell) = rest else { return None };
-        parts.push(cell.first.clone());
-        rest = &cell.rest;
-    }
-    match tail {
-        Tail::None => matches!(rest, Value::Empty).then_some(parts),
-        Tail::Rest if rest.is_list() => {
-            parts.push(rest.clone());
-            Some(parts)
-        }
-        Tail::Keys if rest.is_list() => {
-            parts.extend(items(rest).cloned());
-            Some(parts)
-        }
-        Tail::Rest | Tail::Keys => None,
-    }
 }
 
 pub(crate) fn passed(arguments: &[Value], keyword: &Symbol) -> Option<Value> {

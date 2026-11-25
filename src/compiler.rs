@@ -118,7 +118,6 @@ impl<'a> Compiler<'a> {
             | Op::VectorEnd(_)
             | Op::TableEnd(_)
             | Op::Spread(_)
-            | Op::Arg(_)
             | Op::RestArgs(_)
             | Op::Missing(_)
             | Op::Next { .. } => (1, 0),
@@ -130,9 +129,9 @@ impl<'a> Compiler<'a> {
             | Op::DefineVar(_)
             | Op::ListPush
             | Op::ListSplice
-            | Op::Match { .. }
             | Op::Throw(_)
             | Op::Return => (0, 1),
+            Op::Match { required, tail, .. } => (required + usize::from(tail == Tail::Rest), 1),
             Op::Arithmetic { .. } | Op::Compare { .. } | Op::Cons(_) | Op::Print | Op::Path(_) => (1, 2),
             Op::Drop(values) | Op::Unwind { values, .. } => (0, values),
             Op::Builtin { count, .. }
@@ -150,8 +149,8 @@ impl<'a> Compiler<'a> {
             Op::ListEnd | Op::CallEnd(_) | Op::VectorEnd(_) | Op::TableEnd(_) | Op::Markers(_) | Op::Spread(_) => {
                 state.builders -= 1;
             }
-            Op::Match { .. } => state.windows += 1,
-            Op::LeaveList => state.windows -= 1,
+            Op::Match { tail: Tail::Keys, .. } | Op::Extras(_) => state.windows += 1,
+            Op::EndKeys => state.windows -= 1,
             _ => {}
         }
         state.depth = state.depth + pushed - popped;
@@ -571,43 +570,60 @@ impl<'a> Compiler<'a> {
     }
 
     fn arguments(&mut self, parameters: &Parameters, at: Position) {
-        let direct: Option<Vec<&Rc<Local>>> = parameters.required.iter().map(Target::name).collect();
-        let code = &mut self.state().code;
-        (code.required, code.more) = (parameters.required.len(), parameters.open());
-        match direct {
-            Some(locals) if !parameters.open() => {
-                self.state().code.direct = true;
-                for local in locals {
-                    self.state().depth += 1;
-                    self.declare(local, at);
+        let Parameters { required, rest, keys } = parameters;
+        let state = self.state();
+        (state.code.required, state.code.more) = (required.len(), parameters.open());
+        state.depth += required.len();
+        if let Some(rest) = rest {
+            self.emit(Op::RestArgs(required.len()), at);
+            self.declare(rest, at);
+        }
+        if !keys.is_empty() {
+            self.emit(Op::Extras(required.len()), at);
+        }
+        self.placed(required, 0, at, true);
+        self.keys(keys, at, true);
+    }
+
+    fn placed(&mut self, targets: &[Target], from: usize, at: Position, called: bool) {
+        for (slot, target) in (from..).zip(targets) {
+            match target {
+                Target::Name(local) => {
+                    local.slot.set(slot);
+                    self.enclose(local, at);
                 }
-            }
-            _ => {
-                self.state().windows += 1;
-                self.parameters(parameters, at, true, false);
-                self.emit(Op::EndArgs, at);
-                self.state().windows -= 1;
+                Target::List(parameters) => {
+                    self.emit(Op::Take(slot), at);
+                    self.matched(parameters, at, called);
+                }
             }
         }
     }
 
-    fn parameters(&mut self, parameters: &Parameters, at: Position, called: bool, pattern: bool) {
+    fn matched(&mut self, parameters: &Parameters, at: Position, called: bool) {
         let Parameters { required, rest, keys } = parameters;
-        for (index, target) in required.iter().enumerate() {
-            self.target(Op::Arg(index), target, at, called);
-        }
-        let from = required.len();
+        let tail = match (keys.is_empty(), rest) {
+            (false, _) => Tail::Keys,
+            (true, Some(_)) => Tail::Rest,
+            (true, None) => Tail::None,
+        };
+        let from = self.state().depth - 1;
+        self.emit(Op::Match { required: required.len(), tail, called }, at);
         if let Some(rest) = rest {
-            self.emit(if pattern { Op::Arg(from) } else { Op::RestArgs(from) }, at);
             self.declare(rest, at);
         }
+        self.placed(required, from, at, called);
+        self.keys(keys, at, called);
+    }
+
+    fn keys(&mut self, keys: &[Key], at: Position, called: bool) {
         if keys.is_empty() {
             return;
         }
         let parts = |key: &Key| key.parts.iter().flat_map(|parts| parts.names.iter()).cloned().collect::<Vec<_>>();
         let keywords = keys.iter().flat_map(|key| iter::once(key.keyword.clone()).chain(parts(key))).collect();
         let index = push(&mut self.state().code.keys, keywords);
-        self.emit(Op::Keys { from, keys: index, called }, at);
+        self.emit(Op::Keys { keys: index, called }, at);
         for key in keys {
             let Some(Parts { item, names, defaulted, locals }) = &key.parts else {
                 let keyword = push(&mut self.state().code.symbols, key.keyword.clone());
@@ -630,26 +646,13 @@ impl<'a> Compiler<'a> {
                 self.declare(local, at);
             }
         }
-    }
-
-    fn target(&mut self, argument: Op, target: &Target, at: Position, called: bool) {
-        self.emit(argument, at);
-        self.name(target, at, called);
+        self.emit(Op::EndKeys, at);
     }
 
     fn name(&mut self, target: &Target, at: Position, called: bool) {
         match target {
             Target::Name(local) => self.declare(local, at),
-            Target::List(parameters) => {
-                let tail = match (parameters.keys.is_empty(), &parameters.rest) {
-                    (false, _) => Tail::Keys,
-                    (true, Some(_)) => Tail::Rest,
-                    (true, None) => Tail::None,
-                };
-                self.emit(Op::Match { required: parameters.required.len(), tail, called }, at);
-                self.parameters(parameters, at, called, true);
-                self.emit(Op::LeaveList, at);
-            }
+            Target::List(parameters) => self.matched(parameters, at, called),
         }
     }
 
@@ -702,7 +705,7 @@ impl<'a> Compiler<'a> {
             self.emit(Op::Uncatch, at);
         }
         for _ in 0..windows {
-            self.emit(Op::LeaveList, at);
+            self.emit(Op::EndKeys, at);
         }
         self.state().windows += windows;
         if values + builders > 0 {

@@ -18,7 +18,7 @@ pub(crate) enum Access {
     Captured(usize),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Tail {
     None,
     Rest,
@@ -87,16 +87,15 @@ pub(crate) enum Op {
     Dynamic { builtin: usize, count: usize, tail: bool },
     Spread(usize),
     Return,
-    Arg(usize),
     RestArgs(usize),
-    Keys { from: usize, keys: usize, called: bool },
+    Extras(usize),
+    Keys { keys: usize, called: bool },
     Key { keyword: usize, target: usize },
     Missing(usize),
     Whole { whole: usize, target: usize },
     Fill(usize),
     Match { required: usize, tail: Tail, called: bool },
-    LeaveList,
-    EndArgs,
+    EndKeys,
 }
 
 #[derive(Default)]
@@ -126,7 +125,6 @@ pub(crate) struct Code {
     pub(crate) cells: usize,
     pub(crate) required: usize,
     pub(crate) more: bool,
-    pub(crate) direct: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -334,9 +332,9 @@ impl Code {
             }
             Op::Spread(call) => format!("spread {}", self.describe(self.calls[call], names)),
             Op::Return => "return".to_owned(),
-            Op::Arg(index) => format!("arg {index}"),
             Op::RestArgs(from) => format!("rest-args {from}"),
-            Op::Keys { from, .. } => format!("keys {from}"),
+            Op::Extras(from) => format!("extras {from}"),
+            Op::Keys { .. } => "keys".to_owned(),
             Op::Key { keyword, target } => format!("key :{} to {target}", self.symbols[keyword].name()),
             Op::Whole { whole, target } => format!("whole :{} to {target}", self.wholes[whole].name.name()),
             Op::Fill(whole) => format!("fill :{}", self.wholes[whole].name.name()),
@@ -349,8 +347,7 @@ impl Code {
                 };
                 format!("match {required}{tail}")
             }
-            Op::LeaveList => "leave-list".to_owned(),
-            Op::EndArgs => "end-args".to_owned(),
+            Op::EndKeys => "end-keys".to_owned(),
         }
     }
 }
