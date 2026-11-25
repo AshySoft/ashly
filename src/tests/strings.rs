@@ -87,10 +87,10 @@ fn join_takes_things_and_a_separator() {
 #[test]
 fn upcase_and_downcase_change_every_letter() {
     assert_eq!(
-        load("(map 'upcase '(\"Élan vital 3\" \"straße\" \"\" \"ÿ\"))"),
+        load("(map 'up-case '(\"Élan vital 3\" \"straße\" \"\" \"ÿ\"))"),
         "(\"ÉLAN VITAL 3\" \"STRASSE\" \"\" \"Ÿ\")"
     );
-    assert_eq!(load("(map 'downcase '(\"ÉLAN Vital 3\" \"ΟΔΟΣ\" \"\"))"), "(\"élan vital 3\" \"οδο\u{3c2}\" \"\")");
+    assert_eq!(load("(map 'down-case '(\"ÉLAN Vital 3\" \"ΟΔΟΣ\" \"\"))"), "(\"élan vital 3\" \"οδο\u{3c2}\" \"\")");
 }
 
 #[test]
@@ -106,14 +106,14 @@ fn titlecase_capitalizes_each_word() {
         ("", ""),
         ("--", "--"),
     ] {
-        assert_eq!(load(&format!("(titlecase \"{text}\")")), format!("\"{titled}\""));
+        assert_eq!(load(&format!("(title-case \"{text}\")")), format!("\"{titled}\""));
     }
-    assert_eq!(load("(titlecase (downcase \"ELF KING\"))"), "\"Elf King\"");
+    assert_eq!(load("(title-case (down-case \"ELF KING\"))"), "\"Elf King\"");
 }
 
 #[test]
 fn what_changes_case_takes_one_string() {
-    for name in ["upcase", "downcase", "titlecase"] {
+    for name in ["up-case", "down-case", "title-case"] {
         assert_eq!(load(&format!("(list\n  ({name} 'elf))")), "2:3: not a string: elf");
         assert_eq!(load(&format!("({name} '(\"a\"))")), "1:1: not a string: (\"a\")");
         assert_eq!(load(&format!("({name})")), format!("1:1: wrong number of arguments: {name}"));
