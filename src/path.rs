@@ -1,6 +1,6 @@
 use std::borrow::Cow;
-use std::mem;
 use std::rc::Rc;
+use std::{iter, mem};
 
 use crate::error::ErrorKind;
 use crate::mappings::{changed, lookup, put_entry, put_key};
@@ -14,9 +14,9 @@ enum Place<'a> {
     Packed(&'a Item, Cow<'a, [u8]>, usize),
 }
 
-pub(crate) fn along(value: &Value, keys: &[&Value]) -> Result<Value, (usize, ErrorKind)> {
+pub(crate) fn along<'a>(value: &'a Value, keys: impl Iterator<Item = &'a Value>) -> Result<Value, (usize, ErrorKind)> {
     let mut place = Place::Held(value);
-    let mut steps = keys.iter().enumerate();
+    let mut steps = keys.enumerate();
     while let Some((step, key)) = steps.next() {
         let failed = |kind| (step, kind);
         let (made_as, values, bytes, start) = match place {
@@ -57,7 +57,7 @@ pub(crate) fn along(value: &Value, keys: &[&Value]) -> Result<Value, (usize, Err
 }
 
 pub(crate) fn get_along(holder: &Value, keys: &[Value]) -> Result<Value, ErrorKind> {
-    along(holder, &keys.iter().collect::<Vec<_>>()).map_err(|(_, kind)| kind)
+    along(holder, keys.iter()).map_err(|(_, kind)| kind)
 }
 
 pub(crate) fn has_key(holder: &Value, key: &Value) -> Result<bool, ErrorKind> {
@@ -131,7 +131,7 @@ fn put_packed(held: &mut Value, keys: &[Value], value: &Value) -> Option<Result<
 }
 
 fn taken(held: &mut Value, key: &Value) -> Result<Value, ErrorKind> {
-    let inner = along(held, &[key]).map_err(|(_, kind)| kind)?;
+    let inner = along(held, iter::once(key)).map_err(|(_, kind)| kind)?;
     match held {
         Value::Table(table) => changed(table, 0).insert(key.clone(), Value::Empty)?,
         Value::Record(record) => Rc::make_mut(record).clear(key),

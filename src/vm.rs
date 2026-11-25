@@ -756,8 +756,7 @@ impl Interpreter {
             Op::Path(path) => {
                 let (key, base) = (m.pop(), m.pop());
                 let (rest, places) = &code.paths[path];
-                let keys: Vec<&Value> = iter::once(&key).chain(rest).collect();
-                match along(&base, &keys) {
+                match along(&base, iter::once(&key).chain(rest)) {
                     Ok(value) => m.stack.push(value),
                     Err((step, kind)) => return Err(self.fail_at(kind, places[step])),
                 }
