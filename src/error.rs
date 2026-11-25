@@ -2,7 +2,7 @@ use std::fmt::{self, Display, Formatter};
 use std::io;
 use std::sync::Arc;
 
-use crate::printer::Culprit;
+use crate::printer::{Culprit, grouped};
 use crate::reader::DEPTH_LIMIT;
 
 const SHOWN_CROSSINGS: usize = 10;
@@ -198,7 +198,7 @@ impl Display for ErrorKind {
             Self::LoneColon => f.write_str("keyword with no name"),
             Self::CommaOutsideBackquote => f.write_str("comma outside a backquote"),
             Self::Unreadable(token) => write!(f, "unreadable token: {token}"),
-            Self::TooDeep => write!(f, "lists nested more than {DEPTH_LIMIT} deep"),
+            Self::TooDeep => write!(f, "lists nested more than {} deep", grouped(DEPTH_LIMIT)),
             Self::IntegerTooLarge(name) => write!(f, "integer too large: {name}"),
             Self::FloatOutOfRange(token) => write!(f, "float out of range: {token}"),
             Self::NoForms => f.write_str("no forms"),
@@ -238,7 +238,7 @@ impl Display for ErrorKind {
             Self::NoKeywordValue(keyword) => write!(f, "no value for keyword: {keyword}"),
             Self::UnknownKeyword(keyword) => write!(f, "unknown keyword: {keyword}"),
             Self::GivenTwice(keyword) => write!(f, "given twice: {keyword}"),
-            Self::RecursionTooDeep(limit) => write!(f, "recursion deeper than {limit}"),
+            Self::RecursionTooDeep(limit) => write!(f, "recursion deeper than {}", grouped(*limit)),
             Self::Stopped => f.write_str("stopped"),
             Self::BlockExited(name) => write!(f, "block already exited: {name}"),
             Self::NotAFunction(value) => write!(f, "not a function: {value}"),

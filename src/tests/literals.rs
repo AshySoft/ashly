@@ -133,7 +133,7 @@ fn a_table_counts_as_one_level_of_nesting() {
     let nested = |levels: usize| format!("{}1{}", "{:a ".repeat(levels), "}".repeat(levels));
     assert_eq!(read(&nested(DEPTH_LIMIT)), nested(DEPTH_LIMIT));
     assert_eq!(load(&nested(DEPTH_LIMIT)), nested(DEPTH_LIMIT));
-    let deeper = format!("1:{}: lists nested more than {DEPTH_LIMIT} deep", DEPTH_LIMIT * 4 + 1);
+    let deeper = format!("1:{}: lists nested more than 1_000 deep", DEPTH_LIMIT * 4 + 1);
     assert_eq!(read(&nested(DEPTH_LIMIT + 1)), deeper);
 }
 

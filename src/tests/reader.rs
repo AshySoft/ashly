@@ -349,7 +349,7 @@ fn lists_nest_up_to_the_depth_limit() {
 #[test]
 fn nesting_past_the_depth_limit_is_refused_with_a_quote_as_one_level() {
     let text = format!("{}'x{}", "(".repeat(DEPTH_LIMIT), ")".repeat(DEPTH_LIMIT));
-    assert_eq!(read(&text), format!("1:{}: lists nested more than {DEPTH_LIMIT} deep", DEPTH_LIMIT + 1));
+    assert_eq!(read(&text), format!("1:{}: lists nested more than 1_000 deep", DEPTH_LIMIT + 1));
 }
 
 #[test]

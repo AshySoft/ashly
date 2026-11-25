@@ -84,7 +84,7 @@ fn each_type_holds_its_numbers_and_no_others() {
         ("(vector :float '(1 2.5 -0.0 18446744073709551616))", "[1.0 2.5 0.0 18_446_744_073_709_552_000.0]"),
         (
             "(vector :float (list (expt 10 400)))",
-            "1:1: float out of range: 1000000000000000000000000000000000000000...",
+            "1:1: float out of range: 10_000_000_000_000_000_000_000_000_000_0...",
         ),
         ("(list (vector-type []) (vector-type [1]) (vector-type [1.5]))", "(:int64 :int64 :float)"),
     ]);
@@ -336,7 +336,7 @@ fn brackets_match() {
         ("(symbol \"a[b\")", "1:1: not a name: \"a[b\""),
     ]);
     let deep = format!("'{}{}", "[a ".repeat(1001), "]".repeat(1001));
-    assert_eq!(load(&deep), "1:2999: lists nested more than 1000 deep");
+    assert_eq!(load(&deep), "1:2999: lists nested more than 1_000 deep");
 }
 
 #[test]

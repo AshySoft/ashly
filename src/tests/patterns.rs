@@ -183,7 +183,7 @@ fn a_call_in_tail_position_to_a_function_with_a_pattern_costs_no_depth() {
 #[test]
 fn a_pattern_a_macro_nests_past_the_readers_limit_is_refused() {
     let text = "(fn nest (n x) (if (= n 0) x (nest (- n 1) (list x)))) (macro m () (list 'let (list (list (nest 1001 'a) 1)) 1))\n(m)";
-    assert_eq!(load(text), "2:1: lists nested more than 1000 deep");
+    assert_eq!(load(text), "2:1: lists nested more than 1_000 deep");
 }
 
 #[test]

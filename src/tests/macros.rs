@@ -69,7 +69,7 @@ fn a_parameter_is_named_once_across_nested_parameter_lists() {
 #[test]
 fn a_parameter_list_a_macro_nests_past_the_readers_limit_is_refused() {
     let text = format!("{NEST}(macro define () (list 'macro 'm (nest 1001 'a) 1))\n(define)");
-    assert_eq!(load(&text), "2:1: lists nested more than 1000 deep");
+    assert_eq!(load(&text), "2:1: lists nested more than 1_000 deep");
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn a_comma_at_splices_only_a_list() {
 #[test]
 fn a_template_a_macro_nests_past_the_readers_limit_is_refused() {
     let text = format!("{NEST}(macro build () (list 'backquote (nest 1001 'a)))\n(build)");
-    assert_eq!(load(&text), "2:1: lists nested more than 1000 deep");
+    assert_eq!(load(&text), "2:1: lists nested more than 1_000 deep");
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn a_function_object_in_a_form_a_macro_built_is_refused() {
 
 #[test]
 fn a_macro_expanding_to_its_own_call_stops_at_the_readers_limit() {
-    assert_eq!(load("(macro m () '(m)) (m)"), "1:19: lists nested more than 1000 deep");
+    assert_eq!(load("(macro m () '(m)) (m)"), "1:19: lists nested more than 1_000 deep");
 }
 
 #[test]

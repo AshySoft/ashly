@@ -29,7 +29,7 @@ impl Number<'_> {
             Self::Integer(integer) => Ok(integer as f64),
             Self::Big(big) => {
                 let float = big.to_f64().filter(|float| float.is_finite());
-                float.ok_or_else(|| ErrorKind::FloatOutOfRange(culprit(big)))
+                float.ok_or_else(|| ErrorKind::FloatOutOfRange(culprit(Value::Big(Rc::new(big.clone())))))
             }
             Self::Float(float) => Ok(float),
         }

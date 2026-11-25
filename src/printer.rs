@@ -103,6 +103,10 @@ impl Write for Cut {
     }
 }
 
+pub(crate) fn grouped(count: usize) -> Value {
+    Value::Integer(i64::try_from(count).unwrap_or(i64::MAX))
+}
+
 pub(crate) fn culprit(culprit: impl Display) -> Culprit {
     let mut cut = Cut { text: String::new(), room: CULPRIT_LENGTH };
     if write!(cut, "{culprit}").is_err() {

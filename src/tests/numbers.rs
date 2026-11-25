@@ -137,7 +137,6 @@ fn integers_and_floats_compare_exactly_past_64_bits() {
 
 #[test]
 fn an_integer_past_the_greatest_float_is_out_of_range_for_one() {
-    let ten = format!("1{}", "0".repeat(39));
     for form in [
         "(+ 1.0 (expt 10 400))",
         "(/ 1.0 (expt 10 400))",
@@ -147,7 +146,7 @@ fn an_integer_past_the_greatest_float_is_out_of_range_for_one() {
         "(expt 2.0 (expt 10 400))",
         "(~= 1 (expt 10 400))",
     ] {
-        assert_eq!(load(form), format!("1:1: float out of range: {ten}..."), "{form}");
+        assert_eq!(load(form), "1:1: float out of range: 10_000_000_000_000_000_000_000_000_000_0...", "{form}");
     }
     each(&[
         ("(+ 1.0 100000000000000000000)", "100_000_000_000_000_000_000.0"),

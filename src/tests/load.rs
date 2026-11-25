@@ -66,7 +66,7 @@ fn forms_nest_as_deep_as_the_reader_reads() {
 #[test]
 fn forms_a_macro_builds_nested_past_the_readers_limit_are_refused() {
     let text = "(macro wrap (n) (if (= n 0) 1 `(list (wrap ,(- n 1)))))\n(wrap 600)";
-    assert_eq!(load(text), "2:1: lists nested more than 1000 deep");
+    assert_eq!(load(text), "2:1: lists nested more than 1_000 deep");
 }
 
 #[test]
