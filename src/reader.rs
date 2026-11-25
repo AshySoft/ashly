@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use crate::error::{Error, ErrorKind, Position};
 use crate::modules::{self, OWN, Shorts};
+use crate::numbers::read;
 use crate::printer::culprit;
 use crate::table::Table;
 use crate::value::{Float, Symbol, Symbols, Value};
@@ -283,8 +284,7 @@ fn word(token: &str, unsigned: &str, radix: u32) -> Result<Value, ErrorKind> {
     if token != unsigned || digits.is_empty() || !digits.chars().all(|digit| digit.is_digit(radix)) {
         return Err(ErrorKind::Unreadable(culprit(token)));
     }
-    let word = u64::from_str_radix(digits, radix).map_err(|_| ErrorKind::IntegerOutOfRange(culprit(token)))?;
-    Ok(Value::Integer(word.cast_signed()))
+    read(digits, radix).ok_or_else(|| ErrorKind::IntegerTooLarge(culprit(token)))
 }
 
 pub(crate) fn number(token: &str) -> Option<Result<Value, ErrorKind>> {
@@ -297,7 +297,8 @@ pub(crate) fn number(token: &str) -> Option<Result<Value, ErrorKind>> {
     }
     match unsigned.split_once('.') {
         None if digits(unsigned) => {
-            Some(token.parse().map(Value::Integer).map_err(|_| ErrorKind::IntegerOutOfRange(culprit(token))))
+            let integer = token.parse().ok().map(Value::Integer).or_else(|| read(token, 10));
+            Some(integer.ok_or_else(|| ErrorKind::IntegerTooLarge(culprit(token))))
         }
         Some((whole, fraction)) if digits(whole) && digits(fraction) => Some(match token.parse::<f64>() {
             Ok(float) if float.is_finite() => Ok(Value::Float(Float::new(float))),

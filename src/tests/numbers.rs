@@ -59,12 +59,184 @@ fn dividing_by_zero_is_an_error() {
 }
 
 #[test]
-fn an_integer_result_past_64_bits_is_an_error() {
+fn an_integer_result_past_64_bits_is_exact() {
     each(&[
-        ("(+ 9223372036854775807 1)", "1:1: integer out of range: +"),
-        ("(- -9223372036854775808)", "1:1: integer out of range: -"),
-        ("(* 4294967296 4294967296)", "1:1: integer out of range: *"),
-        ("(/ -9223372036854775808 -1)", "1:1: integer out of range: /"),
+        ("(+ 9223372036854775807 1)", "9223372036854775808"),
+        ("(- -9223372036854775808)", "9223372036854775808"),
+        ("(* 4294967296 4294967296)", "18446744073709551616"),
+        ("(/ -9223372036854775808 -1)", "9223372036854775808"),
+        ("(* 1000000000000 1000000000000 1000000000000)", "1000000000000000000000000000000000000"),
+        ("(- (+ 9223372036854775807 10) 10)", "9223372036854775807"),
+        ("(- 18446744073709551616 18446744073709551615)", "1"),
+        ("(/ 18446744073709551616 4294967296)", "4294967296"),
+    ]);
+}
+
+#[test]
+fn division_past_64_bits_rounds_as_below() {
+    each(&[
+        (
+            "(list (/ 100000000000000000007 10) (/ -100000000000000000007 10))",
+            "(10000000000000000000 -10000000000000000000)",
+        ),
+        ("(list (mod 100000000000000000007 10) (mod -100000000000000000007 10))", "(7 3)"),
+        ("(list (mod 100000000000000000007 -10) (rem -100000000000000000007 10))", "(-3 -7)"),
+        ("(list (mod 5 100000000000000000000) (mod -5 100000000000000000000))", "(5 99999999999999999995)"),
+        ("(list (mod 100000000000000000000 10) (rem -100000000000000000000 -10))", "(0 0)"),
+    ]);
+    for operator in ["/", "mod", "rem"] {
+        each(&[(&format!("({operator} 100000000000000000000 0)"), "1:1: division by zero")]);
+    }
+}
+
+#[test]
+fn an_integer_past_a_million_bits_is_an_error() {
+    let most = "(let ((n (expt 2 999999)) (most (+ n (- n 1))))";
+    for (form, expected) in [
+        (format!("{most} (- most most))"), "0"),
+        (format!("{most} (+ most 1))"), "1:49: integer too large: +"),
+        (format!("{most} (- (- most) 1))"), "1:49: integer too large: -"),
+        (format!("{most} (* most 2))"), "1:49: integer too large: *"),
+        (format!("{most} (lcm most n))"), "1:49: integer too large: lcm"),
+        (
+            format!("{most} (list (zero? (lcm most n 0)) (= (bit-and most n) n) (= (abs (- most)) most)))"),
+            "(true true true)",
+        ),
+    ] {
+        assert_eq!(load(&form), expected, "{form}");
+    }
+}
+
+#[test]
+fn integers_and_floats_compare_exactly_past_64_bits() {
+    each(&[
+        ("(= 18446744073709551616 18446744073709551616.0 (expt 2 64))", "true"),
+        (
+            "(list (= 18446744073709551617 18446744073709551616.0) (< 18446744073709551616.0 18446744073709551617))",
+            "(false true)",
+        ),
+        (
+            "(list (< 1 18446744073709551616) (> 1.5 18446744073709551616) (> -1 -18446744073709551616))",
+            "(true false true)",
+        ),
+        (
+            "(list (< -18446744073709551616 -1.5) (<= 18446744073709551616 18446744073709551616) (>= 2 18446744073709551616))",
+            "(true true false)",
+        ),
+        (
+            "(list (< (expt 10 400) float-max) (> (- (expt 10 400)) float-min) (< float-max (expt 10 400)))",
+            "(false false true)",
+        ),
+        (
+            "(list (max 1 18446744073709551616 2.5) (min 1 -18446744073709551616 2.5) (sort '(1 18446744073709551616 -18446744073709551616 2.5)))",
+            "(18446744073709551616 -18446744073709551616 (-18446744073709551616 1 2.5 18446744073709551616))",
+        ),
+        ("(list (zero? (expt 2 70)) (plus? (expt 2 70)) (minus? (- (expt 2 70))))", "(false true true)"),
+    ]);
+}
+
+#[test]
+fn an_integer_past_the_greatest_float_is_out_of_range_for_one() {
+    let ten = format!("1{}", "0".repeat(39));
+    for form in [
+        "(+ 1.0 (expt 10 400))",
+        "(/ 1.0 (expt 10 400))",
+        "(sqrt (expt 10 400))",
+        "(float (expt 10 400))",
+        "(log (expt 10 400))",
+        "(expt 2.0 (expt 10 400))",
+        "(~= 1 (expt 10 400))",
+    ] {
+        assert_eq!(load(form), format!("1:1: float out of range: {ten}..."), "{form}");
+    }
+    each(&[
+        ("(+ 1.0 100000000000000000000)", "100000000000000000000.0"),
+        (
+            "(list (float 9007199254740993000000000000) (float -18446744073709551616) (sqrt 100000000000000000000))",
+            "(9007199254740993000000000000.0 -18446744073709552000.0 10000000000.0)",
+        ),
+        ("(expt 1.5 (expt 10 300))", "1:1: float out of range: expt"),
+    ]);
+}
+
+#[test]
+fn numbers_past_64_bits_are_integers() {
+    each(&[
+        (
+            "(list (type 18446744073709551616) (int? 18446744073709551616) (number? 18446744073709551616) (float? 18446744073709551616))",
+            "(int true true false)",
+        ),
+        (
+            "(list (even? 18446744073709551616) (odd? 18446744073709551617) (even? -18446744073709551617))",
+            "(true true false)",
+        ),
+        (
+            "(list (sign (expt 10 30)) (sign (- (expt 10 30))) (floor (expt 10 30)) (round (- (expt 10 30))))",
+            "(1 -1 1000000000000000000000000000000 -1000000000000000000000000000000)",
+        ),
+        (
+            "(list (decimals (expt 10 30) 2) (string (- (expt 10 30))) (number \"18446744073709551616\"))",
+            "(\"1000000000000000000000000000000.00\" \"-1000000000000000000000000000000\" 18446744073709551616)",
+        ),
+    ]);
+}
+
+#[test]
+fn a_number_past_64_bits_is_a_key_as_its_float_is() {
+    each(&[
+        ("(get '{18446744073709551616 a} 18446744073709551616.0)", "a"),
+        ("(get '{18446744073709551616.0 a} (expt 2 64))", "a"),
+        ("(has-key? '{18446744073709551617 a} 18446744073709551616.0)", "false"),
+        (
+            "(list (distinct (list (expt 3 90) (float (expt 2 90)) (expt 2 90) (expt 3 90))) (case (expt 2 64) (18446744073709551616 'yes)))",
+            "((8727963568087712425891397479476727340041449 1237940039285380300000000000.0) yes)",
+        ),
+        ("(length (distinct (list '(18446744073709551616) '(18446744073709551616.0))))", "1"),
+    ]);
+}
+
+#[test]
+fn going_over_integers_past_64_bits_is_as_below() {
+    each(&[
+        (
+            "(range 9223372036854775806 9223372036854775809)",
+            "(9223372036854775806 9223372036854775807 9223372036854775808 9223372036854775809)",
+        ),
+        (
+            "(range (expt 2 64) (- (expt 2 64) 4) :by -2)",
+            "(18446744073709551616 18446744073709551614 18446744073709551612)",
+        ),
+        ("(range 0 (expt 2 64) :by (expt 2 63))", "(0 9223372036854775808 18446744073709551616)"),
+        ("(range 9223372036854775807 9223372036854775807)", "(9223372036854775807)"),
+        (
+            "(list (range 1 0) (range (expt 2 64) 0) (range 0 (- (expt 2 64))) (range (expt 2 64) (expt 2 64)))",
+            "(() () () (18446744073709551616))",
+        ),
+        (
+            "(let ((seen ())) (for (n (range (expt 2 64) (+ (expt 2 64) 1))) (set seen (cons n seen))) seen)",
+            "(18446744073709551617 18446744073709551616)",
+        ),
+        ("(list (take (expt 2 64) 3) (take (- (expt 2 64)) 3) (find (fn (n) (> n 5)) (expt 2 64)))", "((0 1 2) () 6)"),
+        (
+            "(list (mismatch (expt 2 64) '(0 1 5)) (collect (take (generator (expt 2 64)) 2)) (zip '(1 2) (expt 2 64)))",
+            "(2 (0 1) ((1 18446744073709551616) (2 18446744073709551616)))",
+        ),
+    ]);
+}
+
+#[test]
+fn positions_and_counts_past_64_bits_are_past_every_end() {
+    each(&[
+        (
+            "(list (take '(1 2) (expt 2 64)) (take '(1 2) (- (expt 2 64))) (drop '(1 2) (expt 2 64)) (slice '(1 2) :to (expt 2 64)))",
+            "((1 2) (1 2) () (1 2))",
+        ),
+        ("(nth '(1 2) (expt 2 64))", "1:1: no such element: 18446744073709551616"),
+        (
+            "(list (cycle '(a b c) :from (expt 10 30) :to (+ (expt 10 30) 4)) (cycle '(a b c) :from (- (expt 10 30))))",
+            "((b c a b) (c a b))",
+        ),
+        ("(repeat '(1) :n (- (expt 2 64)))", "1:1: count below 0: -18446744073709551616"),
     ]);
 }
 
@@ -108,10 +280,14 @@ fn abs_gives_the_size_of_a_number_of_either_kind() {
 }
 
 #[test]
-fn abs_of_the_smallest_integer_is_an_error() {
+fn abs_of_the_smallest_integer_of_64_bits_is_past_them() {
     each(&[
-        ("(abs -9223372036854775808)", "1:1: integer out of range: abs"),
+        ("(abs -9223372036854775808)", "9223372036854775808"),
         ("(abs -9223372036854775807)", "9223372036854775807"),
+        (
+            "(list (abs -18446744073709551616) (abs 18446744073709551616))",
+            "(18446744073709551616 18446744073709551616)",
+        ),
     ]);
 }
 
@@ -172,11 +348,15 @@ fn int_and_float_return_a_number_already_of_their_kind_as_it_is() {
 }
 
 #[test]
-fn int_of_a_float_past_64_bits_is_an_error() {
+fn int_of_a_float_is_exact() {
     each(&[
-        ("(int 9223372036854775808.0)", "1:1: integer out of range: int"),
+        ("(int 9223372036854775808.0)", "9223372036854775808"),
         ("(int -9223372036854775808.0)", "-9223372036854775808"),
-        ("(int -9223372036854777856.0)", "1:1: integer out of range: int"),
+        ("(int -9223372036854777856.0)", "-9223372036854777856"),
+        (
+            "(list (int (expt 2.0 100)) (= (int float-max) float-max) (int (expt 2 100)))",
+            "(1267650600228229401496703205376 true 1267650600228229401496703205376)",
+        ),
     ]);
 }
 
@@ -237,13 +417,31 @@ fn expt_of_two_integers_is_exact() {
 }
 
 #[test]
-fn expt_of_two_integers_past_64_bits_is_out_of_range() {
-    for (base, power) in [("2", "63"), ("-2", "64"), ("10", "19"), ("3", "9223372036854775807")] {
-        assert_eq!(load(&format!("(expt {base} {power})")), "1:1: integer out of range: expt");
+fn expt_of_two_integers_past_64_bits_is_exact() {
+    each(&[
+        (
+            "(list (expt 2 63) (expt -2 63) (expt -2 64) (expt 10 19))",
+            "(9223372036854775808 -9223372036854775808 18446744073709551616 10000000000000000000)",
+        ),
+        (
+            "(list (expt 10000000000000000000 2) (expt -10000000000000000000 3))",
+            "(100000000000000000000000000000000000000 -1000000000000000000000000000000000000000000000000000000000)",
+        ),
+        ("(bit-length (expt 2 999999))", "1000000"),
+    ]);
+    for (base, power) in [
+        ("2", "1000000"),
+        ("3", "9223372036854775807"),
+        ("2", "18446744073709551616"),
+        ("18446744073709551616", "15625"),
+    ] {
+        assert_eq!(load(&format!("(expt {base} {power})")), "1:1: integer too large: expt");
     }
-    let huge = "9223372036854775807";
-    let text = format!("(list (expt 1 {huge}) (expt 0 {huge}) (expt -1 {huge}) (expt -1 9223372036854775806))");
-    assert_eq!(load(&text), "(1 0 -1 1)");
+    for huge in ["9223372036854775807", "18446744073709551617"] {
+        let text = format!("(list (expt 1 {huge}) (expt 0 {huge}) (expt -1 {huge}) (expt -1 (- {huge} 1)))");
+        assert_eq!(load(&text), "(1 0 -1 1)");
+    }
+    each(&[("(expt 5 -18446744073709551616)", "1:1: integer to a negative power: -18446744073709551616")]);
 }
 
 #[test]
@@ -347,7 +545,7 @@ fn gcd_gives_the_greatest_common_divisor() {
         ("(gcd -12)", "12"),
     ]);
     each(&[("(gcd)", "0"), ("(gcd 0)", "0"), ("(gcd 0 0)", "0"), ("(gcd 0 5)", "5"), ("(gcd '(12 18)...)", "6")]);
-    each(&[("(gcd -9223372036854775808 6)", "2"), ("(gcd -9223372036854775808)", "1:1: integer out of range: gcd")]);
+    each(&[("(gcd -9223372036854775808 6)", "2"), ("(gcd -9223372036854775808)", "9223372036854775808")]);
 }
 
 #[test]
@@ -361,8 +559,13 @@ fn lcm_gives_the_least_common_multiple() {
     ]);
     each(&[("(lcm)", "1"), ("(lcm 0)", "0"), ("(lcm 0 5)", "0"), ("(lcm 9223372036854775807 2 0)", "0")]);
     each(&[
-        ("(lcm 9223372036854775807 2)", "1:1: integer out of range: lcm"),
-        ("(lcm -9223372036854775808)", "1:1: integer out of range: lcm"),
+        ("(lcm 9223372036854775807 2)", "18446744073709551614"),
+        ("(lcm -9223372036854775808)", "9223372036854775808"),
+        (
+            "(list (gcd (expt 6 40) (expt 10 40)) (gcd 0 (- (expt 2 70))) (gcd (expt 2 70) 24))",
+            "(1099511627776 1180591620717411303424 8)",
+        ),
+        ("(list (= (lcm (expt 2 70) (- (expt 3 50))) (* (expt 2 70) (expt 3 50))) (lcm (expt 2 70) 0))", "(true 0)"),
         ("(lcm 9223372036854775807 9223372036854775807)", "9223372036854775807"),
     ]);
 }
@@ -452,48 +655,20 @@ fn number_gives_what_a_string_reads_as() {
         assert_eq!(load(&format!("(= (number \"{text}\") {text})")), "true", "{text}");
         assert_eq!(load(&format!("(= (number \" \n{text}\t \") {text})")), "true", "{text}");
     }
-    each(&[("(list (number 5) (number -1.5) (number \"0xffffffffffffffff\"))", "(5 -1.5 -1)")]);
+    each(&[("(list (number 5) (number -1.5) (number \"0xffffffffffffffff\"))", "(5 -1.5 18446744073709551615)")]);
 }
 
 #[test]
 fn number_of_a_string_that_reads_as_none_is_false() {
     for text in [
-        "",
-        " ",
-        "elf",
-        "42 elves",
-        "4 2",
-        "- 7",
-        "--7",
-        "1e5",
-        ".5",
-        "5.",
-        "1.5.2",
-        "1,000",
-        "42...",
-        "1/2",
-        "0x",
-        "0xzz",
-        "-0x1",
-        "0b2",
-        "99999999999999999999",
-        "0x10000000000000000",
-        "inf",
-        "NaN",
-        "true",
-        "(42)",
-        "42)",
-        "'42",
-        "42;",
-        "\u{662}",
-        "\u{ff12}",
-        "1_000",
-        "+",
+        "", " ", "elf", "42 elves", "4 2", "- 7", "--7", "1e5", ".5", "5.", "1.5.2", "1,000", "42...", "1/2", "0x",
+        "0xzz", "-0x1", "0b2", "inf", "NaN", "true", "(42)", "42)", "'42", "42;", "\u{662}", "\u{ff12}", "1_000", "+",
         "-",
     ] {
         assert_eq!(load(&format!("(number \"{text}\")")), "false", "{text}");
     }
     assert_eq!(load(&format!("(number \"{}.0\")", "9".repeat(400))), "false");
+    assert_eq!(load(&format!("(number \"{}\")", "9".repeat(302_000))), "false");
 }
 
 #[test]

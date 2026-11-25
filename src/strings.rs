@@ -40,8 +40,9 @@ pub(crate) fn join(things: &Value, separator: &Value) -> Result<Value, ErrorKind
 }
 
 pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, ErrorKind> {
-    let (digits, held) = match *value {
+    let (digits, held) = match value {
         Value::Integer(integer) => (integer.to_string(), 0),
+        Value::Big(integer) => (integer.to_string(), 0),
         Value::Float(float) => {
             let held = count.min(MOST_DECIMALS);
             (format!("{:.held$}", float.get()), held)

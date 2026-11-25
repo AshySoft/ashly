@@ -1,41 +1,107 @@
 use std::iter;
+use std::ops::{BitAnd, BitOr, BitXor, Not};
 use std::rc::Rc;
 
-use crate::builtins::{natural, options, whole};
-use crate::error::ErrorKind;
-use crate::printer::culprit;
-use crate::value::Value;
+use num_bigint::BigInt;
 
-pub(crate) fn complement(value: &Value) -> Result<Value, ErrorKind> {
-    Ok(Value::Integer(!whole(value)?))
+use crate::builtins::{natural, option, options};
+use crate::error::ErrorKind;
+use crate::numbers::{MOST_BITS, big, integer, is_negative, sized, value, whole, within, word};
+use crate::printer::culprit;
+use crate::value::{Symbol, Value};
+
+#[derive(Clone, Copy)]
+pub(crate) enum Logic {
+    And,
+    Or,
+    Xor,
+}
+
+impl Logic {
+    fn apply<T: BitAnd<Output = T> + BitOr<Output = T> + BitXor<Output = T>>(self, left: T, right: T) -> T {
+        match self {
+            Self::And => left & right,
+            Self::Or => left | right,
+            Self::Xor => left ^ right,
+        }
+    }
+}
+
+pub(crate) fn logic(logic: Logic, values: &[Value]) -> Result<Value, ErrorKind> {
+    let first = Value::Integer(if matches!(logic, Logic::And) { -1 } else { 0 });
+    values.iter().try_fold(first, |bits, other| {
+        Ok(match (&bits, integer(other)?) {
+            (&Value::Integer(left), &Value::Integer(right)) => Value::Integer(logic.apply(left, right)),
+            (left, right) => value(logic.apply(big(left).into_owned(), big(right).into_owned())),
+        })
+    })
+}
+
+pub(crate) fn complement(bits: &Value) -> Result<Value, ErrorKind> {
+    Ok(match integer(bits)? {
+        Value::Integer(bits) => Value::Integer(!bits),
+        other => value(!big(other).into_owned()),
+    })
 }
 
 pub(crate) fn combine(values: &[Value], first: i64, combined: fn(i64, i64) -> i64) -> Result<Value, ErrorKind> {
-    values.iter().try_fold(first, |bits, value| Ok(combined(bits, whole(value)?))).map(Value::Integer)
+    values.iter().try_fold(first, |bits, value| Ok(combined(bits, word(value)?))).map(Value::Integer)
 }
 
 pub(crate) fn subtract(first: &Value, others: &[Value]) -> Result<Value, ErrorKind> {
-    combine(others, whole(first)?, i64::wrapping_sub)
+    combine(others, word(first)?, i64::wrapping_sub)
 }
 
-pub(crate) fn shift(value: &Value, count: &Value) -> Result<Value, ErrorKind> {
-    let (bits, count) = (whole(value)?, whole(count)?);
-    let by = u32::try_from(count.unsigned_abs()).unwrap_or(u32::MAX);
-    Ok(Value::Integer(if count < 0 { bits.unbounded_shr(by) } else { bits.unbounded_shl(by) }))
+pub(crate) fn shift(bits: &Value, count: &Value, given: &[Value], name: &Symbol) -> Result<Value, ErrorKind> {
+    let (bits, count) = (integer(bits)?, whole(count)?);
+    let by = count.unsigned_abs();
+    let length = option(given, "length")?.filter(|length| !matches!(length, Value::False));
+    let length = length.map(width).transpose()?;
+    let kept = |word: i64, length| Value::Integer((word.cast_unsigned() & lowest(length)).cast_signed());
+    match (bits, length) {
+        (bits, Some(length)) if count >= 0 => Ok(kept(word(bits)?.unbounded_shl(steps(by)), length)),
+        (bits, Some(length)) => Ok(kept(word(&down(bits, by))?, length)),
+        (bits, None) if count < 0 => Ok(down(bits, by)),
+        (bits, None) => up(bits, by, name),
+    }
 }
 
-pub(crate) fn rotate(value: &Value, count: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
-    let (bits, count) = (whole(value)?.cast_unsigned(), whole(count)?);
+fn down(bits: &Value, by: u64) -> Value {
+    match bits {
+        Value::Integer(bits) => Value::Integer(bits.unbounded_shr(steps(by))),
+        other => value(&*big(other) >> by),
+    }
+}
+
+fn up(bits: &Value, by: u64, name: &Symbol) -> Result<Value, ErrorKind> {
+    if let Value::Integer(small) = *bits {
+        let shifted = small.unbounded_shl(steps(by));
+        if shifted.unbounded_shr(steps(by)) == small {
+            return Ok(Value::Integer(shifted));
+        }
+    }
+    if by > MOST_BITS {
+        return Err(ErrorKind::IntegerTooLarge(culprit(name.name())));
+    }
+    sized(&*big(bits) << by, name.name())
+}
+
+fn steps(by: u64) -> u32 {
+    u32::try_from(by).unwrap_or(u32::MAX)
+}
+
+pub(crate) fn rotate(bits: &Value, count: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
+    let (bits, count) = (word(bits)?.cast_unsigned(), integer(count)?);
     let [length] = options(given, ["length"])?;
     let length = length.map_or(Ok(64), width)?;
-    let up = count.rem_euclid(length.into()) as u32;
+    let up = within(count, length as usize) as u32;
     let bits = bits & lowest(length);
     let rotated = bits.unbounded_shl(up) | bits.unbounded_shr(length - up);
     Ok(Value::Integer((rotated & lowest(length)).cast_signed()))
 }
 
 pub(crate) fn wide(left: &Value, right: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
-    let (left, right) = (whole(left)?.cast_unsigned(), whole(right)?.cast_unsigned());
+    let (left, right) = (word(left)?.cast_unsigned(), word(right)?.cast_unsigned());
     let [length] = options(given, ["length"])?;
     let length = length.map_or(Ok(64), width)?;
     let mask = lowest(length);
@@ -44,32 +110,71 @@ pub(crate) fn wide(left: &Value, right: &Value, given: &[Value]) -> Result<Value
     Ok(Value::list(&halves.map(|half| Value::Integer(half.cast_signed()))))
 }
 
-pub(crate) fn count(value: &Value) -> Result<Value, ErrorKind> {
-    Ok(Value::Integer(whole(value)?.count_ones().into()))
+pub(crate) fn count(bits: &Value) -> Result<Value, ErrorKind> {
+    Ok(Value::Integer(match magnitude(integer(bits)?) {
+        Value::Integer(bits) => bits.count_ones().into(),
+        other => big(&other).iter_u64_digits().map(|digit| i64::from(digit.count_ones())).sum(),
+    }))
 }
 
-pub(crate) fn length(value: &Value) -> Result<Value, ErrorKind> {
-    Ok(Value::Integer((i64::BITS - whole(value)?.leading_zeros()).into()))
+pub(crate) fn length(bits: &Value) -> Result<Value, ErrorKind> {
+    Ok(Value::Integer(match magnitude(integer(bits)?) {
+        Value::Integer(bits) => (i64::BITS - bits.leading_zeros()).into(),
+        other => big(&other).bits().cast_signed(),
+    }))
 }
 
-pub(crate) fn is_set(value: &Value, index: &Value) -> Result<bool, ErrorKind> {
-    let bits = whole(value)?.cast_unsigned();
-    Ok(bits.unbounded_shr(position(index)?) & 1 == 1)
+fn magnitude(integer: &Value) -> Value {
+    match integer {
+        Value::Integer(integer) => Value::Integer(integer ^ (integer >> (i64::BITS - 1))),
+        other if is_negative(other) => value(big(other).into_owned().not()),
+        other => other.clone(),
+    }
 }
 
-pub(crate) fn field(value: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
-    let bits = whole(value)?.cast_unsigned();
+pub(crate) fn is_set(bits: &Value, index: &Value) -> Result<bool, ErrorKind> {
+    let (bits, index) = (integer(bits)?, position(index)?);
+    Ok(match bits {
+        Value::Integer(bits) => bits >> index.min(u64::from(i64::BITS - 1)) & 1 == 1,
+        other => big(other).bit(index),
+    })
+}
+
+pub(crate) fn field(bits: &Value, given: &[Value], name: &Symbol) -> Result<Value, ErrorKind> {
+    let bits = integer(bits)?;
     let [from, to] = options(given, ["from", "to"])?;
     let from = from.map_or(Ok(0), position)?;
-    let to = to.map_or(Ok(i64::BITS), position)?;
-    Ok(Value::Integer((bits.unbounded_shr(from) & lowest(to.saturating_sub(from))).cast_signed()))
+    let length = to.map_or(Ok(u64::from(i64::BITS)), position)?.saturating_sub(from);
+    let moved = down(bits, from);
+    if let Value::Integer(moved) = moved
+        && (moved >= 0 || length < u64::from(i64::BITS))
+    {
+        return Ok(Value::Integer((moved.cast_unsigned() & lowest(steps(length))).cast_signed()));
+    }
+    if is_negative(&moved) && length > MOST_BITS {
+        return Err(ErrorKind::IntegerTooLarge(culprit(name.name())));
+    }
+    let length = length.min(MOST_BITS);
+    let mask = (BigInt::from(1) << length) - 1;
+    Ok(value(&*big(&moved) & mask))
 }
 
-pub(crate) fn string(value: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
-    let digits = format!("{:b}", whole(value)?);
+pub(crate) fn string(bits: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
+    if is_negative(integer(bits)?) {
+        return Err(ErrorKind::BelowZero(culprit(bits)));
+    }
+    let digits = big(bits).to_str_radix(2);
     let [length] = options(given, ["length"])?;
     let zeros = length.map_or(Ok(0), natural)?.saturating_sub(digits.len());
     Ok(Value::String(Rc::new(iter::repeat_n('0', zeros).chain(digits.chars()).collect())))
+}
+
+pub(crate) fn wrapped(value: &Value, wrap: fn(i64) -> Value) -> Result<Value, ErrorKind> {
+    word(value).map(wrap)
+}
+
+pub(crate) fn unsigned(word: i64) -> Value {
+    value(word.cast_unsigned().into())
 }
 
 fn lowest(length: u32) -> u64 {
@@ -81,9 +186,6 @@ fn width(value: &Value) -> Result<u32, ErrorKind> {
     width.ok_or_else(|| ErrorKind::NoWidth(culprit(value)))
 }
 
-fn position(value: &Value) -> Result<u32, ErrorKind> {
-    match whole(value)? {
-        ..0 => Err(ErrorKind::BelowZero(culprit(value))),
-        position => Ok(u32::try_from(position).unwrap_or(u32::MAX)),
-    }
+fn position(value: &Value) -> Result<u64, ErrorKind> {
+    u64::try_from(whole(value)?).map_err(|_| ErrorKind::BelowZero(culprit(value)))
 }

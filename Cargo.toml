@@ -49,3 +49,11 @@ unnecessary_wraps = "warn"
 unreadable_literal = "warn"
 unused_self = "warn"
 wildcard_imports = "warn"
+
+[dependencies]
+num-bigint = "0.5.1"
+num-traits = "0.2.19"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false

@@ -32,16 +32,31 @@ fn a_token_other_than_a_sign_and_digits_reads_as_a_symbol() {
 #[test]
 fn hexadecimal_and_binary_digits_read_as_the_integer_of_their_bits() {
     assert_eq!(read("0xff 0XfF 0x0 0b101 0B11 0b0"), "255 255 0 5 3 0");
-    assert_eq!(read("0x7fffffffffffffff 0x8000000000000000"), "9223372036854775807 -9223372036854775808");
-    assert_eq!(read("0xffffffffffffffff 0x9E3779B97F4A7C15"), "-1 -7046029254386353131");
-    assert_eq!(read(&format!("0b{} 0x{}ff", "1".repeat(64), "0".repeat(40))), "-1 255");
+    assert_eq!(read("0x7fffffffffffffff 0x8000000000000000"), "9223372036854775807 9223372036854775808");
+    assert_eq!(read("0xffffffffffffffff 0x9E3779B97F4A7C15"), "18446744073709551615 11400714819323198485");
+    assert_eq!(read(&format!("0b{} 0x{}ff", "1".repeat(64), "0".repeat(40))), "18446744073709551615 255");
     assert_eq!(read("(0xa 0xb) '0b10 {0x1 0x2}"), "(10 11) '2 {1 2}");
 }
 
 #[test]
-fn hexadecimal_and_binary_digits_past_64_bits_are_out_of_range() {
-    for token in ["0x10000000000000000".to_owned(), format!("0b1{}", "0".repeat(64))] {
-        assert!(read(&token).starts_with("1:1: integer out of range: 0"), "{token}");
+fn integers_read_past_64_bits() {
+    assert_eq!(
+        read("0x10000000000000000 -18446744073709551616 +18446744073709551616 00000000000000000000000000000000000007"),
+        "18446744073709551616 -18446744073709551616 18446744073709551616 7"
+    );
+    assert_eq!(read("(a 9223372036854775808) -9223372036854775808"), "(a 9223372036854775808) -9223372036854775808");
+}
+
+#[test]
+fn an_integer_past_a_million_bits_is_refused() {
+    assert_eq!(read(&format!("(= 0b1{} 0x8{})", "0".repeat(999_999), "0".repeat(249_999))).len(), 602_065);
+    for token in [
+        format!("0b1{}", "0".repeat(1_000_000)),
+        format!("0x1{}", "0".repeat(250_000)),
+        format!("1{}", "0".repeat(301_030)),
+        format!("9{}", "0".repeat(400_000)),
+    ] {
+        assert!(read(&format!("(a {token})")).starts_with("1:4: integer too large: "), "{}", &token[..9]);
     }
 }
 
@@ -52,12 +67,6 @@ fn any_other_token_starting_as_a_hexadecimal_or_binary_integer_is_refused() {
         assert_eq!(read(token), format!("1:1: unreadable token: {token}"));
     }
     assert_eq!(read("x0xff 00xff a0b1 0 0o7 1x2"), "x0xff 00xff a0b1 0 0o7 1x2");
-}
-
-#[test]
-fn an_integer_past_64_bits_is_refused() {
-    assert_eq!(read("-9223372036854775808"), "-9223372036854775808");
-    assert_eq!(read("(a 9223372036854775808)"), "1:4: integer out of range: 9223372036854775808");
 }
 
 #[test]

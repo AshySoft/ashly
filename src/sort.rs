@@ -3,9 +3,10 @@ use std::cmp::Ordering;
 use std::iter;
 
 use crate::analyzer::items;
-use crate::builtins::{Comparison, number, order};
+use crate::builtins::Comparison;
 use crate::error::ErrorKind;
 use crate::mappings::gather;
+use crate::numbers::{number, order};
 use crate::printer::{Culprit, culprit};
 use crate::value::Value;
 use crate::walk::{advance, start};
@@ -84,7 +85,7 @@ fn compared(left: &Value, right: &Value) -> Result<Ordering, ErrorKind> {
 fn kind(value: &Value) -> Kind {
     match value {
         Value::False | Value::True => Kind::Boolean,
-        Value::Integer(_) | Value::Float(_) => Kind::Number,
+        Value::Integer(_) | Value::Big(_) | Value::Float(_) => Kind::Number,
         Value::String(_) => Kind::String,
         Value::Symbol(_) => Kind::Symbol,
         Value::Keyword(_) => Kind::Keyword,

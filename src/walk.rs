@@ -6,6 +6,7 @@ use crate::analyzer::items;
 use crate::builtins::{Range, equal};
 use crate::error::ErrorKind;
 use crate::mappings::{gather, pairs};
+use crate::numbers::{is_integer, is_negative, minus, number, order, plus};
 use crate::printer::culprit;
 use crate::value::{Function, Symbol, Value};
 
@@ -17,7 +18,8 @@ pub(crate) type Place = [Value; PLACE];
 
 pub(crate) fn start(walked: Value) -> Result<Place, ErrorKind> {
     match walked {
-        Value::Integer(end) => Ok(count(&Range { first: 0, last: end.saturating_sub(1), step: 1 })),
+        Value::Integer(end) => Ok([end.saturating_sub(1), 0, 1].map(Value::Integer)),
+        Value::Big(_) => Ok([minus(&walked, &Value::Integer(1)), Value::Integer(0), Value::Integer(1)]),
         Value::Table(_) => Ok([pairs(&walked)?, Value::Empty, Value::Empty]),
         Value::Cons(_) | Value::Empty => Ok([walked, Value::Empty, Value::Empty]),
         Value::String(_) => Ok([walked, Value::Integer(0), Value::Empty]),
@@ -33,8 +35,8 @@ pub(crate) fn beside(walked: Value) -> Result<Place, ErrorKind> {
     }
 }
 
-pub(crate) fn count(range: &Range) -> Place {
-    [range.last, range.first, range.step].map(Value::Integer)
+pub(crate) fn count(range: Range) -> Place {
+    [range.last, range.first, range.step]
 }
 
 pub(crate) fn generator([function, end, _]: &Place) -> Option<(&Rc<Function>, &Symbol)> {
@@ -55,8 +57,13 @@ pub(crate) fn advance([rest, next, step]: &mut Place) -> Option<Value> {
         (&Value::Integer(last), &Value::Integer(at), &Value::Integer(step))
             if (step > 0 && at <= last) || (step < 0 && at >= last) =>
         {
-            *next = at.checked_add(step).map_or(Value::Empty, Value::Integer);
+            *next = at.checked_add(step).map_or_else(|| plus(next, &Value::Integer(step)), Value::Integer);
             Some(Value::Integer(at))
+        }
+        (last, at, by) if [last, at, by].into_iter().all(is_integer) => {
+            let (at, after) = counted(last, at, by)?;
+            *next = after;
+            Some(at)
         }
         (repeated, Value::Empty, Value::True) => Some(repeated.clone()),
         (Value::String(text), &Value::Integer(at), Value::Empty) => {
@@ -67,6 +74,13 @@ pub(crate) fn advance([rest, next, step]: &mut Place) -> Option<Value> {
         }
         _ => None,
     }
+}
+
+#[cold]
+fn counted(last: &Value, at: &Value, by: &Value) -> Option<(Value, Value)> {
+    let order = order(number(at)?, number(last)?);
+    let within = if is_negative(by) { order.is_ge() } else { order.is_le() };
+    within.then(|| (at.clone(), plus(at, by)))
 }
 
 pub(crate) fn zip(walked: &[Value]) -> Result<Value, ErrorKind> {
@@ -168,7 +182,9 @@ pub(crate) fn drop(things: &Value, count: i64) -> Result<Value, ErrorKind> {
 
 pub(crate) fn sequence(things: &Value) -> Result<Value, ErrorKind> {
     match things {
-        Value::Cons(_) | Value::Empty | Value::String(_) | Value::Integer(_) | Value::Function(_) => Ok(things.clone()),
+        Value::Cons(_) | Value::Empty | Value::String(_) | Value::Integer(_) | Value::Big(_) | Value::Function(_) => {
+            Ok(things.clone())
+        }
         _ => Err(ErrorKind::NotASequence(culprit(things))),
     }
 }

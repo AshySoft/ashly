@@ -81,7 +81,7 @@ fn a_call_of_constant_numbers_folds_where_it_stands() {
 fn a_call_that_would_be_an_error_is_left_to_run() {
     for (form, call) in [
         ("(/ 1 0)", "arithmetic /"),
-        ("(+ 9223372036854775807 1)", "arithmetic +"),
+        ("(expt 2 1000000)", "builtin expt 2"),
         ("(+ 1 :a)", "arithmetic +"),
         ("(abs)", "builtin abs 0"),
         ("(log 0)", "builtin log 1"),

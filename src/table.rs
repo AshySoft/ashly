@@ -1,7 +1,10 @@
 use std::rc::Rc;
 
+use num_bigint::Sign;
+
 use crate::builtins::equal_atoms;
 use crate::error::{ErrorKind, Position};
+use crate::numbers::exact;
 use crate::printer::culprit;
 use crate::value::{Owned, Value, dismantle, unshare};
 
@@ -220,6 +223,10 @@ fn hash(key: &Value) -> Result<u64, ErrorKind> {
         Value::False => mix(0, 1),
         Value::True => mix(0, 2),
         Value::Integer(integer) => mix(1, integer.cast_unsigned()),
+        Value::Big(integer) => match exact(integer) {
+            Some(float) => mix(2, float.to_bits()),
+            None => integer.iter_u64_digits().fold(mix(6, u64::from(integer.sign() == Sign::Minus)), mix),
+        },
         Value::Float(float) => match whole(float.get()) {
             Some(integer) => mix(1, integer.cast_unsigned()),
             None => mix(2, float.get().to_bits()),

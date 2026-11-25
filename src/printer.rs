@@ -49,6 +49,7 @@ impl Display for Value {
                 Self::Keyword(symbol) => write!(f, ":{}", symbol.name()),
                 Self::Cons(cell) => f.write_str(list(cell, &mut pending)),
                 Self::Integer(integer) => write!(f, "{integer}"),
+                Self::Big(integer) => write!(f, "{integer}"),
                 Self::Float(float) if float.get().fract() == 0.0 => write!(f, "{}.0", float.get()),
                 Self::Float(float) => write!(f, "{}", float.get()),
                 Self::Table(table) => f.write_str(entries(table, &mut pending)),

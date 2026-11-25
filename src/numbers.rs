@@ -1,0 +1,291 @@
+use std::borrow::Cow;
+use std::cmp::Ordering;
+use std::rc::Rc;
+
+use num_bigint::{BigInt, Sign};
+use num_traits::{FromPrimitive, ToPrimitive};
+
+use crate::builtins::Operator;
+use crate::error::ErrorKind;
+use crate::printer::culprit;
+use crate::value::{Float, Symbol, Value};
+
+pub(crate) const MOST_BITS: u64 = 1_000_000;
+const FLOAT_BITS: u64 = 1024;
+const FLOAT_DIGITS: u64 = 53;
+const INTEGER: &str = "only integers are computed with as such";
+
+#[derive(Clone, Copy)]
+pub(crate) enum Number<'a> {
+    Integer(i64),
+    Big(&'a BigInt),
+    Float(f64),
+}
+
+impl Number<'_> {
+    #[expect(clippy::cast_precision_loss)]
+    pub(crate) fn float(self) -> Result<f64, ErrorKind> {
+        match self {
+            Self::Integer(integer) => Ok(integer as f64),
+            Self::Big(big) => {
+                let float = big.to_f64().filter(|float| float.is_finite());
+                float.ok_or_else(|| ErrorKind::FloatOutOfRange(culprit(big)))
+            }
+            Self::Float(float) => Ok(float),
+        }
+    }
+}
+
+#[inline]
+pub(crate) fn number(value: &Value) -> Option<Number<'_>> {
+    match value {
+        Value::Integer(integer) => Some(Number::Integer(*integer)),
+        Value::Big(big) => Some(Number::Big(big)),
+        Value::Float(float) => Some(Number::Float(float.get())),
+        _ => None,
+    }
+}
+
+pub(crate) fn float(value: &Value) -> Result<f64, ErrorKind> {
+    number(value).ok_or_else(|| ErrorKind::NotANumber(culprit(value)))?.float()
+}
+
+#[inline]
+pub(crate) fn is_integer(value: &Value) -> bool {
+    matches!(value, Value::Integer(_) | Value::Big(_))
+}
+
+pub(crate) fn integer(value: &Value) -> Result<&Value, ErrorKind> {
+    if is_integer(value) { Ok(value) } else { Err(ErrorKind::NotAnInteger(culprit(value))) }
+}
+
+pub(crate) fn whole(value: &Value) -> Result<i64, ErrorKind> {
+    match integer(value)? {
+        Value::Integer(integer) => Ok(*integer),
+        other => Ok(if is_negative(other) { i64::MIN } else { i64::MAX }),
+    }
+}
+
+pub(crate) fn word(value: &Value) -> Result<i64, ErrorKind> {
+    match integer(value)? {
+        Value::Integer(integer) => Ok(*integer),
+        other => {
+            let low = big(other).iter_u64_digits().next().unwrap_or_default().cast_signed();
+            Ok(if is_negative(other) { low.wrapping_neg() } else { low })
+        }
+    }
+}
+
+pub(crate) fn is_negative(integer: &Value) -> bool {
+    match integer {
+        Value::Integer(integer) => *integer < 0,
+        other => big(other).sign() == Sign::Minus,
+    }
+}
+
+pub(crate) fn is_even(value: &Value) -> Result<bool, ErrorKind> {
+    Ok(word(value)? % 2 == 0)
+}
+
+pub(crate) fn big(integer: &Value) -> Cow<'_, BigInt> {
+    match integer {
+        Value::Integer(integer) => Cow::Owned((*integer).into()),
+        Value::Big(big) => Cow::Borrowed(big),
+        _ => unreachable!("{INTEGER}"),
+    }
+}
+
+pub(crate) fn value(integer: BigInt) -> Value {
+    match i64::try_from(integer) {
+        Ok(integer) => Value::Integer(integer),
+        Err(large) => Value::Big(Rc::new(large.into_original())),
+    }
+}
+
+pub(crate) fn sized(integer: BigInt, name: &str) -> Result<Value, ErrorKind> {
+    if integer.bits() > MOST_BITS { Err(ErrorKind::IntegerTooLarge(culprit(name))) } else { Ok(value(integer)) }
+}
+
+pub(crate) fn step(operator: Operator, left: &Value, right: &Value, name: &Symbol) -> Result<Value, ErrorKind> {
+    if let (&Value::Integer(left), &Value::Integer(right)) = (left, right)
+        && let Some(result) = operator.integers(left, right)
+    {
+        return Ok(Value::Integer(result));
+    }
+    let result = combined(operator, left, right).ok_or(ErrorKind::DivisionByZero)?;
+    sized(result, name.name())
+}
+
+pub(crate) fn plus(left: &Value, right: &Value) -> Value {
+    value(&*big(left) + &*big(right))
+}
+
+pub(crate) fn minus(left: &Value, right: &Value) -> Value {
+    value(&*big(left) - &*big(right))
+}
+
+pub(crate) fn within(integer: &Value, length: usize) -> usize {
+    let length = BigInt::from(length);
+    let place = modulo(&big(integer), &length);
+    place.to_usize().expect("a position is below the length")
+}
+
+fn combined(operator: Operator, left: &Value, right: &Value) -> Option<BigInt> {
+    let (left, right) = (&*big(left), &*big(right));
+    Some(match operator {
+        Operator::Add => left + right,
+        Operator::Subtract => left - right,
+        Operator::Multiply => left * right,
+        Operator::Divide => left.checked_div(right)?,
+        Operator::Remainder if right.sign() != Sign::NoSign => left % right,
+        Operator::Modulo if right.sign() != Sign::NoSign => modulo(left, right),
+        Operator::Remainder | Operator::Modulo => return None,
+    })
+}
+
+fn modulo(left: &BigInt, right: &BigInt) -> BigInt {
+    let rest = left % right;
+    if rest.sign() == Sign::NoSign || rest.sign() == right.sign() { rest } else { rest + right }
+}
+
+pub(crate) fn absolute(integer: &Value) -> Value {
+    match integer {
+        Value::Integer(small) if *small != i64::MIN => Value::Integer(small.abs()),
+        other => value(big(other).magnitude().clone().into()),
+    }
+}
+
+pub(crate) fn sign(integer: &Value) -> Value {
+    Value::Integer(match integer {
+        Value::Integer(integer) => integer.signum(),
+        other if is_negative(other) => -1,
+        _ => 1,
+    })
+}
+
+pub(crate) fn gcd(integers: &[Value]) -> Result<Value, ErrorKind> {
+    integers.iter().try_fold(Value::Integer(0), |divisor, value| Ok(common(&divisor, integer(value)?)))
+}
+
+pub(crate) fn lcm(integers: &[Value], name: &Symbol) -> Result<Value, ErrorKind> {
+    for value in integers {
+        integer(value)?;
+    }
+    if integers.iter().any(|integer| matches!(integer, Value::Integer(0))) {
+        return Ok(Value::Integer(0));
+    }
+    integers.iter().try_fold(Value::Integer(1), |multiple, integer| {
+        let divisor = common(&multiple, integer);
+        let part = step(Operator::Divide, integer, &divisor, name)?;
+        Ok(absolute(&step(Operator::Multiply, &multiple, &part, name)?))
+    })
+}
+
+fn common(left: &Value, right: &Value) -> Value {
+    if let (&Value::Integer(left), &Value::Integer(right)) = (left, right) {
+        let (mut left, mut right) = (left.unsigned_abs(), right.unsigned_abs());
+        while right != 0 {
+            (left, right) = (right, left % right);
+        }
+        return value(left.into());
+    }
+    let (mut left, mut right) = (big(left).into_owned(), big(right).into_owned());
+    while right.sign() != Sign::NoSign {
+        let rest = &left % &right;
+        (left, right) = (right, rest);
+    }
+    absolute(&value(left))
+}
+
+pub(crate) fn power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value, ErrorKind> {
+    if let Some(unfit) = [base, exponent].into_iter().find(|value| number(value).is_none()) {
+        return Err(ErrorKind::NotANumber(culprit(unfit)));
+    }
+    if is_integer(base) && is_integer(exponent) {
+        return integer_power(base, exponent, name);
+    }
+    let zero = matches!(exponent, Value::Float(power) if power.get() == 0.0);
+    let (base, exponent) = (float(base)?, float(exponent)?);
+    if zero && base == 0.0 {
+        return Err(ErrorKind::ZeroToZero);
+    }
+    match base.powf(exponent) {
+        result if result.is_finite() => Ok(Value::Float(Float::new(result))),
+        _ if base == 0.0 => Err(ErrorKind::DivisionByZero),
+        _ => Err(ErrorKind::FloatOutOfRange(culprit(name.name()))),
+    }
+}
+
+fn integer_power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value, ErrorKind> {
+    if is_negative(exponent) {
+        return Err(ErrorKind::NegativePower(culprit(exponent)));
+    }
+    if let Value::Integer(base @ -1..=1) = *base {
+        let exponent = if whole(exponent)? == 0 { 0 } else { 1 + u32::from(is_even(exponent)?) };
+        return Ok(Value::Integer(base.pow(exponent)));
+    }
+    let too_large = || ErrorKind::IntegerTooLarge(culprit(name.name()));
+    let exponent = u32::try_from(whole(exponent)?).map_err(|_| too_large())?;
+    if let Value::Integer(base) = base
+        && let Some(result) = base.checked_pow(exponent)
+    {
+        return Ok(Value::Integer(result));
+    }
+    let base = big(base);
+    if (base.bits() - 1) * u64::from(exponent) >= MOST_BITS {
+        return Err(too_large());
+    }
+    sized(base.pow(exponent), name.name())
+}
+
+pub(crate) fn int(value: &Value) -> Result<Value, ErrorKind> {
+    match number(value) {
+        Some(Number::Float(float)) => Ok(truncated(float)),
+        Some(_) => Ok(value.clone()),
+        None => Err(ErrorKind::NotANumber(culprit(value))),
+    }
+}
+
+fn truncated(float: f64) -> Value {
+    match i64::try_from(float as i128) {
+        Ok(integer) => Value::Integer(integer),
+        Err(_) => value(BigInt::from_f64(float).expect("a float is finite")),
+    }
+}
+
+pub(crate) fn exact(integer: &BigInt) -> Option<f64> {
+    let digits = integer.bits() - integer.trailing_zeros().unwrap_or_default();
+    if integer.bits() <= FLOAT_BITS && digits <= FLOAT_DIGITS { integer.to_f64() } else { None }
+}
+
+pub(crate) fn order(left: Number<'_>, right: Number<'_>) -> Ordering {
+    match (left, right) {
+        (Number::Integer(left), Number::Integer(right)) => left.cmp(&right),
+        (Number::Float(left), Number::Float(right)) => left.total_cmp(&right),
+        (Number::Integer(left), Number::Float(right)) => mixed(left, right),
+        (Number::Float(left), Number::Integer(right)) => mixed(right, left).reverse(),
+        (Number::Big(left), Number::Big(right)) => left.cmp(right),
+        (Number::Big(left), Number::Integer(right)) => left.cmp(&right.into()),
+        (Number::Integer(left), Number::Big(right)) => BigInt::from(left).cmp(right),
+        (Number::Big(left), Number::Float(right)) => against(left, right),
+        (Number::Float(left), Number::Big(right)) => against(right, left).reverse(),
+    }
+}
+
+fn mixed(integer: i64, float: f64) -> Ordering {
+    let whole = float.trunc();
+    i128::from(integer).cmp(&(whole as i128)).then(whole.total_cmp(&float))
+}
+
+fn against(integer: &BigInt, float: f64) -> Ordering {
+    integer.cmp(&BigInt::from_f64(float).expect("a float is finite"))
+}
+
+pub(crate) fn read(digits: &str, radix: u32) -> Option<Value> {
+    let significant = digits.trim_start_matches(['-', '+', '0']).len() as u64;
+    if significant.saturating_sub(1) * u64::from(radix.ilog2()) >= MOST_BITS {
+        return None;
+    }
+    let integer = BigInt::parse_bytes(digits.as_bytes(), radix)?;
+    if integer.bits() > MOST_BITS { None } else { Some(value(integer)) }
+}

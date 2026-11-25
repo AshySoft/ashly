@@ -1,5 +1,6 @@
-use crate::builtins::{Number, number, option};
+use crate::builtins::option;
 use crate::error::ErrorKind;
+use crate::numbers::float;
 use crate::printer::culprit;
 use crate::value::{Float, Symbol, Value};
 
@@ -41,8 +42,4 @@ fn tolerance(value: &Value) -> Result<f64, ErrorKind> {
         ..0.0 => Err(ErrorKind::BelowZero(culprit(value))),
         tolerance => Ok(tolerance),
     }
-}
-
-fn float(value: &Value) -> Result<f64, ErrorKind> {
-    number(value).map(Number::float).ok_or_else(|| ErrorKind::NotANumber(culprit(value)))
 }

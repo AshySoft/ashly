@@ -552,7 +552,7 @@ impl Interpreter {
                     [first, last, options @ ..] => Range::of(first, last, options),
                     _ => Err(ErrorKind::ArgumentCount(culprit("range"))),
                 };
-                let place = range.map_err(|kind| self.fail(kind)).map(|range| walk::count(&range))?;
+                let place = range.map_err(|kind| self.fail(kind)).map(walk::count)?;
                 let m = &mut self.machine;
                 m.cut(start);
                 m.stack.extend(place);

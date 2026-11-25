@@ -3,6 +3,8 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::{mem, ptr};
 
+use num_bigint::BigInt;
+
 use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
 use crate::reader::DOTS;
@@ -14,6 +16,7 @@ pub enum Value {
     False,
     True,
     Integer(i64),
+    Big(Rc<BigInt>),
     Float(Float),
     Symbol(Symbol),
     Keyword(Symbol),
