@@ -106,6 +106,15 @@
 (fn is (value)
   (fn (thing) (= thing value)))
 
+(fn once (f)
+  (let ((called false) (value ()))
+    (fn (arguments...)
+      (if called
+          value
+          (begin
+            (set value (call f arguments...) called true)
+            value)))))
+
 (fn ~= (x y :rel 0.000001 :abs 0.000001)
   (inner near x y rel abs))
 

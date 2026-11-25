@@ -340,3 +340,29 @@ fn each_type_is_what_its_predicate_tells() {
     let told = "(every? (fn (v) (call (symbol (string (type v) \"?\")) v))";
     assert_eq!(load(&format!("{told} {values})")), "true");
 }
+
+#[test]
+fn once_calls_its_function_the_first_time_alone() {
+    let counted = "(var n 0) (fn f (x) (set n (+ n 1)) (list x n)) (var g (once '#/f))";
+    assert_eq!(load(&format!("{counted} (list n (call g 'a) (call g 'b) (call g) n)")), "(0 (a 1) (a 1) (a 1) 1)");
+    assert_eq!(load("(let ((g (once (fn () false)))) (list (call g) (call g)))"), "(false false)");
+    assert_eq!(load("(let ((n 0) (g (once (fn () (set n (+ n 1)) false)))) (call g) (call g) n)"), "1");
+    assert_eq!(
+        load("(var n 0) (let ((g (once (fn () (set n (+ n 1)) n))) (h (once g))) (list (call h) (call g) n))"),
+        "(1 1 1)"
+    );
+}
+
+#[test]
+fn a_first_call_that_gives_no_value_is_made_again() {
+    let left = "(block out (set g (once (fn () (set n (+ n 1)) (if (= n 1) (return out 'left) n)))) (call g))";
+    assert_eq!(load(&format!("(let ((n 0) (g ())) (list {left} (call g) (call g)))")), "(left 2 2)");
+}
+
+#[test]
+fn once_takes_one_function() {
+    assert_eq!(load("(call (once 5))"), "1:1: not a function: 5");
+    assert_eq!(load("(call (once (fn (x) x)))"), "1:1: wrong number of arguments: fn");
+    assert_eq!(load("(once)"), "1:1: wrong number of arguments: once");
+    assert_eq!(load("(once 'f 'g)"), "1:1: wrong number of arguments: once");
+}

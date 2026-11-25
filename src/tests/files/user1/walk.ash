@@ -1,5 +1,5 @@
 (macro tag (x) `(list 'walk ,x))
-(macro once (form) `',(expand form))
+(macro single (form) `',(expand form))
 (macro all (form) `',(expand-all form))
 (fn helped (form) (expand form))
 (macro by-helper (form) `',(#/helped form))
