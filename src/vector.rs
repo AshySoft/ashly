@@ -7,7 +7,7 @@ use crate::builtins::equal_atoms;
 use crate::error::ErrorKind;
 use crate::numbers::{float, integer, is_integer, number, whole, word};
 use crate::printer::{culprit, grouped};
-use crate::record::{Record, Type};
+use crate::record::{Record, Type, inlined};
 use crate::value::{Float, Symbols, Value};
 use crate::walk::{advance, start};
 
@@ -178,10 +178,9 @@ impl Item {
     }
 
     pub(crate) fn write<'a>(&self, value: &'a Value) -> Result<Bytes<'a>, ErrorKind> {
-        match (self, value) {
-            (Self::Number(element), _) => Ok(Bytes::Number(element.write(value)?, element.bytes())),
-            (Self::Record(made_as), Value::Record(record)) if record.is_a(made_as) => Ok(Bytes::Record(&record.bytes)),
-            (Self::Record(made_as), _) => Err(ErrorKind::NotA(made_as.shown().to_owned(), culprit(value))),
+        match self {
+            Self::Number(element) => Ok(Bytes::Number(element.write(value)?, element.bytes())),
+            Self::Record(made_as) => Ok(Bytes::Record(&inlined(value, made_as)?.bytes)),
         }
     }
 }
@@ -414,7 +413,7 @@ impl Vector {
             && self.values().zip(other.values()).all(|(left, right)| equal_atoms(&left, &right))
     }
 
-    fn bytes(&self, at: usize) -> Option<Cow<'_, [u8]>> {
+    pub(crate) fn bytes(&self, at: usize) -> Option<Cow<'_, [u8]>> {
         let bytes = self.item.bytes();
         let start = at.checked_mul(bytes)?;
         if start.checked_add(bytes)? > self.leaves * LEAF + self.tail.len() {
@@ -560,7 +559,7 @@ fn position(vector: &Vector, index: &Value) -> Result<Option<usize>, ErrorKind> 
     Ok(usize::try_from(whole(index)?).ok().filter(|&at| at < vector.length()))
 }
 
-fn place(vector: &Vector, index: &Value) -> Result<usize, ErrorKind> {
+pub(crate) fn place(vector: &Vector, index: &Value) -> Result<usize, ErrorKind> {
     position(vector, index)?.ok_or_else(|| ErrorKind::NoElement(culprit(index)))
 }
 

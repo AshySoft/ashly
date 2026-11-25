@@ -11,7 +11,7 @@ use crate::code::{Access, Code, Env, Holder, Op, Row, Tail, Update, Upvalue};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::modules::{self, CORE};
 use crate::printer::{Culprit, culprit};
-use crate::record::Record;
+use crate::record::{Record, along};
 use crate::sleep::{duration, sleep};
 use crate::strings::write_text;
 use crate::table::Table;
@@ -659,6 +659,15 @@ impl Interpreter {
                     }
                 }
                 m.stack.push(Value::Table(Rc::new(table)));
+            }
+            Op::Path(path) => {
+                let (key, base) = (m.pop(), m.pop());
+                let (rest, places) = &code.paths[path];
+                let keys: Vec<&Value> = iter::once(&key).chain(rest).collect();
+                match along(&base, &keys, 0) {
+                    Ok(value) => m.stack.push(value),
+                    Err((step, kind)) => return Err(self.fail_at(kind, places[step])),
+                }
             }
             Op::Record { made_as, count } => {
                 let given = m.stack.drain(m.stack.len() - count..);

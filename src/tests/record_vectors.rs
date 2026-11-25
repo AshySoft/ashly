@@ -18,8 +18,11 @@ fn vector_takes_a_type_of_numbers_and_records_of_it() {
             "(list (vector '#pixel ()) (vector-type v) (type v) (vector? v) (length (vector '#pixel v)))",
             "([pixel] #user/pixel vector true 3)",
         ),
-        ("(vector '#pixel '(1))", "4:1: not a pixel: 1"),
-        ("(record other (r :uint8)) (vector '#pixel (list (px 1) (other :r 1)))", "4:27: not a pixel: #<other r 1>"),
+        ("(vector '#pixel '(1))", "4:1: not of type pixel: 1"),
+        (
+            "(record other (r :uint8)) (vector '#pixel (list (px 1) (other :r 1)))",
+            "4:27: not of type pixel: #<other r 1>",
+        ),
         ("(vector '#other 3)", "4:1: not a vector's type: #user/other"),
         ("(vector 'pixel 3)", "4:1: not a vector's type: pixel"),
         ("(record named n (m :uint8)) (vector '#named 3)", "4:29: not a type of numbers: #user/named"),
@@ -55,10 +58,10 @@ fn a_vector_of_records_is_put_into_and_added_to() {
         ("(map (fn (p) (get p 'r)) (put v 1 (slice v :to 2)))", "(0 0 1)"),
         ("(map (fn (p) (get p 'r)) (append v (px 5) v... (list (px 6))...))", "(0 1 2 5 0 1 2 6)"),
         ("(vector-type (append (vector '#pixel ()) (px 5)))", "#user/pixel"),
-        ("(put v 0 5)", "4:1: not a pixel: 5"),
-        ("(put v 0 [5])", "4:1: not a pixel: 5"),
-        ("(append v 5)", "4:1: not a pixel: 5"),
-        ("(append v [1]...)", "4:1: not a pixel: 1"),
+        ("(put v 0 5)", "4:1: not of type pixel: 5"),
+        ("(put v 0 [5])", "4:1: not of type pixel: 5"),
+        ("(append v 5)", "4:1: not of type pixel: 5"),
+        ("(append v [1]...)", "4:1: not of type pixel: 1"),
         ("(append [1] (px 1))", "4:1: not a number: #<pixel r 1 gb [:uint8 7 0]>"),
     ]);
 }
@@ -126,5 +129,5 @@ fn a_vector_of_records_keeps_its_type_when_another_takes_its_name() {
     ]);
     assert_eq!(loaded, "(14 true)");
     let loaded = loaded_in_turn(&[PIXEL, "(record pixel (r :uint8))", "(append v (pixel :r 1))"]);
-    assert_eq!(loaded, "1:1: not a pixel: #<pixel r 1>");
+    assert_eq!(loaded, "1:1: not of type pixel: #<pixel r 1>");
 }

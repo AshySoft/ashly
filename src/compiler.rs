@@ -3,14 +3,14 @@ use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::analyzer::{
-    Binding, Block, Callee, Clause, Group, Key, Kind, Lambda, Local, Node, Parameters, Parts, Target, Template,
+    Binding, Block, Callee, Clause, Group, Key, Kind, Lambda, Local, Node, Parameters, Parts, Path, Target, Template,
     Variable,
 };
 use crate::builtins::Builtin;
 use crate::code::{Access, Code, GroupCode, Holder, Nested, Op, Row, Tail, Update};
 use crate::error::Position;
 use crate::liveness::{mark_form, mark_function};
-use crate::record::Whole;
+use crate::record::{Type, Whole};
 use crate::value::{Symbol, Value};
 
 const ZIP: &str = "zip";
@@ -133,7 +133,7 @@ impl<'a> Compiler<'a> {
             | Op::Match { .. }
             | Op::Throw(_)
             | Op::Return => (0, 1),
-            Op::Arithmetic { .. } | Op::Compare { .. } | Op::Cons(_) | Op::Print => (1, 2),
+            Op::Arithmetic { .. } | Op::Compare { .. } | Op::Cons(_) | Op::Print | Op::Path(_) => (1, 2),
             Op::Drop(values) | Op::Unwind { values, .. } => (0, values),
             Op::Builtin { count, .. }
             | Op::Global { count, .. }
@@ -254,19 +254,33 @@ impl<'a> Compiler<'a> {
                 }
                 self.end_table(keys, at);
             }
-            Kind::Record(made_as, fields) => {
-                for field in fields {
-                    self.node(field, false);
-                }
-                let made_as = push(&mut self.state().code.types, Rc::clone(made_as));
-                self.emit(Op::Record { made_as, count: fields.len() }, at);
-            }
-            Kind::Missing(keyword) => {
-                let keyword = push(&mut self.state().code.symbols, keyword.clone());
-                self.emit(Op::Missing(keyword), at);
-            }
+            Kind::Record(made_as, fields) => self.record(made_as, fields, at),
+            Kind::Path(path) => self.path(path, at),
+            Kind::Missing(keyword) => self.missing(keyword, at),
             Kind::Template(template) => self.build(template, at),
         }
+    }
+
+    fn record(&mut self, made_as: &Rc<Type>, fields: &[Node], at: Position) {
+        for field in fields {
+            self.node(field, false);
+        }
+        let made_as = push(&mut self.state().code.types, Rc::clone(made_as));
+        self.emit(Op::Record { made_as, count: fields.len() }, at);
+    }
+
+    fn path(&mut self, path: &Path, at: Position) {
+        self.node(&path.base, false);
+        self.node(&path.key, false);
+        let keys = path.rest.iter().map(|(key, _)| key.clone()).collect();
+        let places = iter::once(path.at).chain(path.rest.iter().map(|&(_, at)| at)).collect();
+        let path = push(&mut self.state().code.paths, (keys, places));
+        self.emit(Op::Path(path), at);
+    }
+
+    fn missing(&mut self, keyword: &Symbol, at: Position) {
+        let keyword = push(&mut self.state().code.symbols, keyword.clone());
+        self.emit(Op::Missing(keyword), at);
     }
 
     fn define(&mut self, name: &Symbol, lambda: &Lambda, at: Position, expands: bool) {
@@ -569,7 +583,7 @@ impl<'a> Compiler<'a> {
         let index = push(&mut self.state().code.keys, keywords);
         self.emit(Op::Keys { from, keys: index, called }, at);
         for key in keys {
-            let Some(Parts { element, names, defaulted, locals }) = &key.parts else {
+            let Some(Parts { item, names, defaulted, locals }) = &key.parts else {
                 let keyword = push(&mut self.state().code.symbols, key.keyword.clone());
                 let passed = self.emit(Op::Key { keyword, target: 0 }, at);
                 self.node(&key.default, false);
@@ -578,7 +592,7 @@ impl<'a> Compiler<'a> {
                 continue;
             };
             let (name, parts) = (key.keyword.clone(), names.clone());
-            let whole = Whole { name, element: *element, parts, defaulted: *defaulted };
+            let whole = Whole { name, item: item.clone(), parts, defaulted: *defaulted };
             let whole = push(&mut self.state().code.wholes, whole);
             let given = self.emit(Op::Whole { whole, target: 0 }, at);
             self.node(&key.default, false);

@@ -88,6 +88,7 @@ pub enum ErrorKind {
     NotAVectorType(Culprit),
     NotAType(Culprit),
     NotOfNumbers(Culprit),
+    RecordTooLarge(Culprit),
     NotA(String, Culprit),
     NoRoom(&'static str, Culprit),
     Mixed(Culprit),
@@ -257,8 +258,9 @@ impl Display for ErrorKind {
                 write!(f, "lengths differ: {} and {}", grouped(*first), grouped(*other))
             }
             Self::NotAVector(value) => write!(f, "not a vector: {value}"),
+            Self::RecordTooLarge(name) => write!(f, "record too large: {name}"),
             Self::NotOfNumbers(name) => write!(f, "not a type of numbers: {name}"),
-            Self::NotA(name, value) => write!(f, "not a {name}: {value}"),
+            Self::NotA(name, value) => write!(f, "not of type {name}: {value}"),
             Self::NotAType(value) => write!(f, "not a type: {value}"),
             Self::NotAVectorType(value) => write!(f, "not a vector's type: {value}"),
             Self::NoRoom(element, value) => write!(f, "out of range for {element}: {value}"),

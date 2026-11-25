@@ -11,7 +11,7 @@ use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
 use crate::record::{Field, Held, Type};
 use crate::table::Table;
 use crate::value::{Cons, Symbol, Value};
-use crate::vector::Element;
+use crate::vector::{Element, Item};
 use crate::{Interpreter, Operator};
 
 pub(crate) const RESERVED: [&str; 18] = [
@@ -67,6 +67,14 @@ pub(crate) enum Kind {
     Table(Box<[Value]>, Box<[Node]>),
     Record(Rc<Type>, Box<[Node]>),
     Missing(Symbol),
+    Path(Box<Path>),
+}
+
+pub(crate) struct Path {
+    pub(crate) base: Node,
+    pub(crate) key: Node,
+    pub(crate) at: Position,
+    pub(crate) rest: Vec<(Value, Position)>,
 }
 
 pub(crate) enum Callee {
@@ -147,7 +155,7 @@ pub(crate) struct Key {
 }
 
 pub(crate) struct Parts {
-    pub(crate) element: Element,
+    pub(crate) item: Item,
     pub(crate) names: Box<[Symbol]>,
     pub(crate) defaulted: bool,
     pub(crate) locals: Box<[(Rc<Local>, Node)]>,
@@ -453,7 +461,7 @@ impl<'a> Analyzer<'a> {
             _ => self.special(form, &parts, at, place),
         };
         self.depth -= 1;
-        kind.map(|kind| Box::new(Node { at, kind }))
+        kind.map(|kind| joined(Box::new(Node { at, kind })))
     }
 
     fn special(&mut self, form: &'static str, parts: &[&Value], at: Position, place: Place) -> Analysis<Kind> {
@@ -846,8 +854,8 @@ impl<'a> Analyzer<'a> {
             fields.push(field);
             keys.push(key);
         }
-        let made_as = Rc::new(Type::new(name.clone(), &fields));
-        self.interpreter.symbols.define(&made_as);
+        let made_as = placed(Type::new(name.clone(), &fields), at)?;
+        let made_as = self.interpreter.symbols.define(made_as);
         let read = |key: &Key| Node { at, kind: Kind::Local(Rc::clone(&key.local), Cell::new(false)) };
         let body = [Node { at, kind: Kind::Record(made_as, keys.iter().map(read).collect()) }];
         self.function = outer;
@@ -883,9 +891,9 @@ impl<'a> Analyzer<'a> {
         };
         let local = self.local(name.clone());
         let parts = match &held {
-            Held::Many(element, names) => {
+            Held::Many(item, names) => {
                 let locals = if seen { self.part_locals(&local, names, at) } else { Box::default() };
-                Some(Parts { element: *element, names: names.clone(), defaulted, locals })
+                Some(Parts { item: item.clone(), names: names.clone(), defaulted, locals })
             }
             Held::Value | Held::One(_) => None,
         };
@@ -894,17 +902,28 @@ impl<'a> Analyzer<'a> {
     }
 
     fn held(&mut self, held: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Held> {
-        let Value::Cons(cell) = held else { return Ok(Held::One(placed(field_type(held), at)?)) };
+        let Value::Cons(cell) = held else { return Ok(Held::One(self.field_type(held, at)?)) };
         let at = self.place(held, at);
-        let parts: Vec<&Value> = items(&cell.rest).collect();
-        let Some((element, parts)) =
-            parts.split_first().filter(|(_, parts)| is_vector(&cell.first) && !parts.is_empty())
-        else {
-            return malformed("record", at);
+        let mut parts = items(&cell.rest);
+        let Some(item) = parts.next().filter(|_| is_vector(&cell.first)) else { return malformed("record", at) };
+        let item = self.field_type(item, at)?;
+        let names: Box<[Symbol]> = parts.map(|name| field_name(name, at, names)).collect::<Analysis<_>>()?;
+        if names.is_empty() { malformed("record", at) } else { Ok(Held::Many(item, names)) }
+    }
+
+    fn field_type(&mut self, held: &Value, at: Position) -> Analysis<Item> {
+        let named = match held {
+            Value::Symbol(name) if !held.is_dots() => {
+                Value::Symbol(placed(self.interpreter.operator_name(name, self.source), at)?)
+            }
+            _ => held.clone(),
         };
-        let element = placed(field_type(element), at)?;
-        let names = parts.iter().map(|name| field_name(name, at, names)).collect::<Analysis<_>>()?;
-        Ok(Held::Many(element, names))
+        let found = Item::of(&named, &self.interpreter.symbols).map_err(|kind| match kind {
+            ErrorKind::NotAVectorType(_) => ErrorKind::NotAType(culprit(held)),
+            ErrorKind::NotOfNumbers(_) => ErrorKind::NotOfNumbers(culprit(held)),
+            kind => kind,
+        });
+        placed(found, at)
     }
 
     fn part_locals(&mut self, whole: &Rc<Local>, names: &[Symbol], at: Position) -> Box<[(Rc<Local>, Node)]> {
@@ -1199,14 +1218,45 @@ fn is_default(value: &Value) -> bool {
     matches!(value, Value::Keyword(keyword) if keyword.name() == "default")
 }
 
-fn field_type(held: &Value) -> Result<Element, ErrorKind> {
-    Element::of(held).map_err(|_| ErrorKind::NotAType(culprit(held)))
-}
-
 fn field_name(value: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Symbol> {
     let name = parameter_name(value, at, names, Shape::Field)?;
     if name.name() == IGNORED || !modules::is_name(name.name()) {
         return fail(ErrorKind::NotAName(culprit(name.name())), at);
     }
     Ok(name)
+}
+
+fn joined(mut node: Box<Node>) -> Box<Node> {
+    let at = node.at;
+    let Kind::Call(callee, arguments) = &mut node.kind else { return node };
+    let (Callee::Builtin(Builtin::Get, _), [inner, Node { kind: Kind::Constant(key), .. }]) =
+        (&**callee, &mut **arguments)
+    else {
+        return node;
+    };
+    let key = match key {
+        Value::Symbol(_) | Value::Integer(_) => key.clone(),
+        _ => return node,
+    };
+    let held = mem::replace(&mut inner.kind, Kind::Constant(Value::Empty));
+    match path(held, inner.at) {
+        Ok(mut path) => {
+            path.rest.push((key, at));
+            node.kind = Kind::Path(path);
+        }
+        Err(held) => inner.kind = held,
+    }
+    node
+}
+
+fn path(kind: Kind, at: Position) -> Result<Box<Path>, Kind> {
+    match kind {
+        Kind::Path(path) => Ok(path),
+        Kind::Call(callee, held) if held.len() == 2 && matches!(*callee, Callee::Builtin(Builtin::Get, _)) => {
+            let mut held = held.into_iter();
+            let (base, key) = held.next().zip(held.next()).expect("a get takes two");
+            Ok(Box::new(Path { base, key, at, rest: Vec::new() }))
+        }
+        other => Err(other),
+    }
 }

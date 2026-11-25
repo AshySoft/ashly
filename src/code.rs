@@ -67,6 +67,7 @@ pub(crate) enum Op {
     TableEnd(usize),
     Markers(bool),
     Record { made_as: usize, count: usize },
+    Path(usize),
     Arithmetic { operator: Operator, builtin: usize },
     Compare { comparison: Comparison, builtin: usize },
     First(usize),
@@ -112,6 +113,7 @@ pub(crate) struct Code {
     pub(crate) tables: Vec<Box<[Value]>>,
     pub(crate) types: Vec<Rc<Type>>,
     pub(crate) wholes: Vec<Whole>,
+    pub(crate) paths: Vec<Path>,
     pub(crate) rows: Vec<Row>,
     pub(crate) updates: Vec<Update>,
     pub(crate) cells: usize,
@@ -126,6 +128,8 @@ pub(crate) struct Row {
     pub(crate) count: usize,
     pub(crate) spread: bool,
 }
+
+pub(crate) type Path = (Box<[Value]>, Box<[Position]>);
 
 #[derive(Clone, Copy)]
 pub(crate) struct Update {
@@ -274,6 +278,10 @@ impl Code {
                 format!("table-end {}", keys.join(" "))
             }
             Op::Markers(splice) => format!("markers{}", if splice { " splice" } else { "" }),
+            Op::Path(path) => {
+                let keys: Vec<String> = self.paths[path].0.iter().map(ToString::to_string).collect();
+                format!("path {}", keys.join(" "))
+            }
             Op::Record { made_as, count } => format!("record {} {count}", self.types[made_as].name.name()),
             Op::Arithmetic { builtin, .. } => format!("arithmetic {}", self.builtins[builtin].1.name()),
             Op::Compare { builtin, .. } => format!("compare {}", self.builtins[builtin].1.name()),

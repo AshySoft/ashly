@@ -113,6 +113,10 @@ impl Liveness {
                     self.node(argument, live);
                 }
             }
+            Kind::Path(path) => {
+                self.node(&path.key, live);
+                self.node(&path.base, live);
+            }
             Kind::Template(template) => self.template(template, live),
             Kind::Table(_, values) | Kind::Record(_, values) => self.body(values, live),
         }

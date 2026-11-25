@@ -9,6 +9,7 @@ mod flatten;
 mod for_loops;
 mod forms;
 mod generators;
+mod inlined_records;
 mod lists;
 mod literals;
 mod load;

@@ -238,8 +238,15 @@ impl Symbols {
         self.find(symbol.name()) == Some(symbol)
     }
 
-    pub(crate) fn define(&mut self, made_as: &Rc<Type>) {
-        self.types.insert(made_as.name.clone(), Rc::clone(made_as));
+    pub(crate) fn define(&mut self, made_as: Type) -> Rc<Type> {
+        if let Some(known) = self.types.get(&made_as.name)
+            && **known == made_as
+        {
+            return Rc::clone(known);
+        }
+        let made_as = Rc::new(made_as);
+        self.types.insert(made_as.name.clone(), Rc::clone(&made_as));
+        made_as
     }
 
     pub(crate) fn type_named(&self, name: &Symbol) -> Option<&Rc<Type>> {
