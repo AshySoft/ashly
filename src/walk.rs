@@ -52,23 +52,32 @@ pub(crate) fn generator([function, end, _]: &Place) -> Option<(&Rc<Function>, &S
 
 #[inline]
 pub(crate) fn advance(place: &mut Place) -> Option<Value> {
-    let [rest, next, step] = place;
-    match (&*rest, &*next, &*step) {
-        (Value::Cons(cell), ..) => {
+    match place {
+        [Value::Integer(last), Value::Integer(at), Value::Integer(step)] => {
+            let within = if *step > 0 { *at <= *last } else { *step < 0 && *at >= *last };
+            if !within {
+                return None;
+            }
+            let Some(after) = at.checked_add(*step) else { return advanced(place) };
+            Some(Value::Integer(mem::replace(at, after)))
+        }
+        [rest @ Value::Cons(_), ..] => {
+            let Value::Cons(cell) = &*rest else { return None };
             let (first, tail) = (cell.first.clone(), cell.rest.clone());
             *rest = tail;
             Some(first)
         }
-        (&Value::Integer(last), &Value::Integer(at), &Value::Integer(step))
-            if (step > 0 && at <= last) || (step < 0 && at >= last) =>
-        {
-            let after = at.checked_add(step).map_or_else(|| plus(next, &Value::Integer(step)), Value::Integer);
-            mem::replace(next, after).release();
-            Some(Value::Integer(at))
-        }
+        _ => advanced(place),
+    }
+}
+
+#[inline(never)]
+fn advanced(place: &mut Place) -> Option<Value> {
+    let [rest, next, step] = place;
+    match (&*rest, &*next, &*step) {
         (Value::Vector(vector), &Value::Integer(at), Value::Empty) => {
             let value = vector.get(usize::try_from(at).expect("a vector is gone over from its start"))?;
-            mem::replace(next, Value::Integer(at + 1)).release();
+            *next = Value::Integer(at + 1);
             Some(value)
         }
         (Value::Table(_), ..) => pair(place).map(|(key, value)| Value::list(&[key, value])),
