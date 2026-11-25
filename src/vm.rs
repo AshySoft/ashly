@@ -64,6 +64,11 @@ enum Target {
     Methods(usize),
 }
 
+enum Quick {
+    Code(Rc<Code>, Option<Rc<Env>>),
+    Builtin(Builtin),
+}
+
 impl Frame {
     #[inline]
     fn suspend(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, base: usize, cells: usize) -> Self {
@@ -133,6 +138,15 @@ impl Machine {
         while self.stack.len() > length {
             self.pop().release();
         }
+    }
+
+    #[inline]
+    fn extract(&mut self, at: usize) -> Value {
+        let moved = &mut self.stack[at..];
+        for index in 1..moved.len() {
+            moved.swap(index - 1, index);
+        }
+        self.pop()
     }
 
     #[inline]
@@ -1017,8 +1031,20 @@ impl Interpreter {
     }
 
     fn dispatch(&mut self, (builtin, name): &(Builtin, Symbol), count: usize, tail: bool) -> Result<(), Error> {
-        let (mut builtin, mut name) = (*builtin, name.clone());
         let start = self.machine.stack.len() - count;
+        if matches!(builtin, Builtin::Call)
+            && let Some(quick) = self.quickly(start)
+        {
+            let function = self.machine.extract(start);
+            return match (quick, function) {
+                (Quick::Code(code, env), _) => self.enter(code, env, count - 1, tail),
+                (Quick::Builtin(builtin), Value::Symbol(name)) => {
+                    self.enter_target(Target::Builtin(builtin, name), count - 1, tail)
+                }
+                _ => unreachable!("only a name is of a built-in"),
+            };
+        }
+        let (mut builtin, mut name) = (*builtin, name.clone());
         loop {
             if matches!(builtin, Builtin::Expand) {
                 return self.expand(&name, start, tail);
@@ -1026,14 +1052,27 @@ impl Interpreter {
             if self.machine.stack.len() == start {
                 return Err(self.fail(ErrorKind::ArgumentCount(culprit(name.name()))));
             }
-            let function = self.machine.stack.remove(start);
+            let function = self.machine.extract(start);
             match self.resolve(&function)? {
-                Target::Builtin(next @ (Builtin::Call | Builtin::Expand), next_name) => {
+                Target::Builtin(next, next_name) if next.calls() => {
                     (builtin, name) = (next, next_name);
                 }
                 target => return self.enter_target(target, self.machine.stack.len() - start, tail),
             }
         }
+    }
+
+    fn quickly(&self, start: usize) -> Option<Quick> {
+        let function = match self.machine.stack.get(start)? {
+            Value::Function(function) => function,
+            Value::Symbol(name) => match self.operators.get(name) {
+                Some(Operator::Function(function)) => function,
+                Some(_) => return None,
+                None => return name.builtin().filter(|builtin| !builtin.calls()).map(Quick::Builtin),
+            },
+            _ => return None,
+        };
+        Some(Quick::Code(Rc::clone(&function.code), function.env.clone()))
     }
 
     fn expand(&mut self, name: &Symbol, start: usize, tail: bool) -> Result<(), Error> {

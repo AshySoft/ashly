@@ -236,6 +236,10 @@ impl Builtin {
         )
     }
 
+    pub(crate) fn calls(self) -> bool {
+        matches!(self, Self::Call | Self::Expand)
+    }
+
     pub(crate) fn lanes(self) -> Option<Lanes> {
         Some(match self {
             Self::Float | Self::Log | Self::Real(..) | Self::Arctangent => Lanes::Floats,
