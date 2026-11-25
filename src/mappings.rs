@@ -132,20 +132,23 @@ pub(crate) fn with(mappings: &[Value]) -> Result<Value, ErrorKind> {
 }
 
 pub(crate) fn put_key(table: &mut Rc<Table>, key: &Value, value: &Value) -> Result<(), ErrorKind> {
-    table.get(key)?;
-    changed(table).insert(key.clone(), value.clone())
+    let room = usize::from(table.get(key)?.is_none());
+    changed(table, room).insert(key.clone(), value.clone())
 }
 
 pub(crate) fn take_all(table: &mut Rc<Table>, others: &[Value]) -> Result<(), ErrorKind> {
     let others: Vec<&Table> = others.iter().map(of).collect::<Result<_, _>>()?;
-    let table = changed(table);
+    let table = changed(table, others.iter().map(|other| other.length()).sum());
     for other in others {
         table.take(other);
     }
     Ok(())
 }
 
-fn changed(table: &mut Rc<Table>) -> &mut Table {
+fn changed(table: &mut Rc<Table>, room: usize) -> &mut Table {
+    if Rc::get_mut(table).is_none() {
+        *table = Rc::new(table.copied(room));
+    }
     let table = Rc::make_mut(table);
     table.position = None;
     table

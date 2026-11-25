@@ -1,3 +1,4 @@
+use std::mem;
 use std::rc::Rc;
 
 use num_bigint::Sign;
@@ -66,6 +67,18 @@ impl Table {
         Self { position: None, body }
     }
 
+    pub(crate) fn copied(&self, room: usize) -> Self {
+        let body = match &self.body {
+            Body::Flat(pairs) => {
+                let mut copy = Vec::with_capacity((pairs.len() + room).min(MOST_FLAT));
+                copy.extend_from_slice(pairs);
+                Body::Flat(copy)
+            }
+            Body::Trie(trie) => Body::Trie(trie.clone()),
+        };
+        Self { position: None, body }
+    }
+
     pub(crate) fn length(&self) -> usize {
         match &self.body {
             Body::Flat(pairs) => pairs.len(),
@@ -102,11 +115,7 @@ impl Table {
             if pairs.len() < MOST_FLAT {
                 return pairs.push((key, value));
             }
-            let mut trie = Trie::default();
-            for (key, value) in pairs.drain(..) {
-                trie.put(key, value);
-            }
-            self.body = Body::Trie(trie);
+            self.body = Body::Trie(Trie::of(mem::take(pairs)));
         }
         if let Body::Trie(trie) = &mut self.body {
             trie.put(key, value);
@@ -184,6 +193,16 @@ impl Drop for Table {
 }
 
 impl Trie {
+    fn of(pairs: Vec<(Value, Value)>) -> Self {
+        let mut root = Node { bitmap: 0, slots: Vec::with_capacity(pairs.len() + 1) };
+        let length = pairs.len();
+        for ((key, value), order) in pairs.into_iter().zip(0..) {
+            let hash = hash(&key);
+            root.insert(Rc::new(Entry { key, value, hash, order }), 0);
+        }
+        Self { root: Some(Rc::new(root)), length, added: length as u64 }
+    }
+
     fn put(&mut self, key: Value, value: Value) {
         let hash = hash(&key);
         let (key, order) = match self.entry(&key, hash) {
@@ -328,7 +347,18 @@ fn check(key: &Value) -> Result<(), ErrorKind> {
 }
 
 fn place(pairs: &[(Value, Value)], key: &Value) -> Option<usize> {
-    pairs.iter().position(|(held, _)| equal_atoms(held, key))
+    let mut held = pairs.iter().map(|(held, _)| held);
+    match key {
+        Value::Symbol(key) => held.position(|held| matches!(held, Value::Symbol(held) if held == key)),
+        Value::Keyword(key) => held.position(|held| matches!(held, Value::Keyword(held) if held == key)),
+        Value::String(key) => held.position(|held| matches!(held, Value::String(held) if held == key)),
+        Value::Integer(key) => held.position(|held| match held {
+            Value::Integer(held) => held == key,
+            Value::Float(_) => equal_atoms(held, &Value::Integer(*key)),
+            _ => false,
+        }),
+        _ => held.position(|held| equal_atoms(held, key)),
+    }
 }
 
 fn hash(key: &Value) -> u64 {
