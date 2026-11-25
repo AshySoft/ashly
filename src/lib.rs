@@ -136,7 +136,14 @@ impl Interpreter {
         let mut reader = Reader::new(text, source);
         let mut last = None;
         while let Some((at, form)) = reader.form(&mut self.symbols, &self.modules[source as usize].shorts)? {
-            last = Some(Analyzer::new(self, source, depth).top_level(&form, at).map_err(|error| *error)?);
+            let shadows = self.module(source).shadows.clone();
+            match Analyzer::new(self, source, depth).top_level(&form, at) {
+                Ok(value) => last = Some(value),
+                Err(error) => {
+                    self.module_mut(source).shadows = shadows;
+                    return Err(*error);
+                }
+            }
         }
         last.ok_or_else(|| ErrorKind::NoForms.at(Position::start(source)))
     }

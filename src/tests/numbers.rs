@@ -296,7 +296,6 @@ fn expt_takes_two_numbers() {
         ("(expt 'a 2)", "1:1: not a number: a"),
         ("(expt 2 'a)", "1:1: not a number: a"),
         ("(list (call 'expt 2 3) (map (fn (x) (expt x 2)) 4))", "(8 (0 1 4 9))"),
-        ("(fn expt (a) a)", "1:1: reserved name: expt, write #expt to define your own"),
     ]);
 }
 

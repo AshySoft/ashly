@@ -14,6 +14,8 @@ pub(crate) struct Module {
     pub(crate) shorts: Shorts,
     pub(crate) variables: HashSet<Symbol>,
     pub(crate) operators: HashSet<Symbol>,
+    pub(crate) shadows: HashSet<String>,
+    pub(crate) cores: HashSet<Symbol>,
     progress: Option<Progress>,
 }
 
@@ -30,6 +32,8 @@ impl Module {
             shorts: HashMap::new(),
             variables: HashSet::new(),
             operators: HashSet::new(),
+            shadows: HashSet::new(),
+            cores: HashSet::new(),
             progress: None,
         };
         module.forget_shorts();
@@ -55,12 +59,15 @@ impl Interpreter {
             module.progress = None;
             module.variables.clear();
             module.operators.clear();
+            module.cores.clear();
         }
     }
 
     pub(crate) fn open(&mut self, source: u32) {
         let module = self.module_mut(source);
         module.forget_shorts();
+        module.shadows.clear();
+        module.cores.clear();
         module.progress = Some(Progress::Loading);
     }
 

@@ -28,7 +28,8 @@ impl Interpreter {
         match split(name.name()) {
             Some((CORE, plain)) if self.is_core(plain) => Ok(self.symbols.intern(plain)),
             Some((module, _)) => self.known(name, module),
-            None if self.is_reserved(name.name()) => Ok(name.clone()),
+            None if RESERVED.contains(&name.name()) => Ok(name.clone()),
+            None if self.is_core(name.name()) && !self.module(source).shadows.contains(name.name()) => Ok(name.clone()),
             None => {
                 let module = Rc::clone(&self.module(source).name);
                 self.qualify(name, &module)
@@ -36,16 +37,12 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn is_reserved(&self, name: &str) -> bool {
-        RESERVED.contains(&name) || self.is_core(name)
-    }
-
     pub(crate) fn shown<'n>(&self, operator: &'n str, module: &str) -> &'n str {
         let plain = plain(operator, module);
-        if self.is_reserved(plain) { operator } else { plain }
+        if RESERVED.contains(&plain) || self.is_core(plain) { operator } else { plain }
     }
 
-    fn is_core(&self, name: &str) -> bool {
+    pub(crate) fn is_core(&self, name: &str) -> bool {
         let sealed = |name| self.operators.is_sealed(name);
         Builtin::named(name).is_some() || self.symbols.find(name).is_some_and(sealed)
     }
@@ -93,6 +90,10 @@ fn shortened(name: &str) -> Option<(&str, &str)> {
 
 pub(crate) fn is_name(name: &str) -> bool {
     !matches!(name, "" | "." | "true" | "false") && !name.starts_with([':', '#']) && number(name).is_none()
+}
+
+pub(crate) fn plain_part(name: &str) -> &str {
+    split(name).map_or(name, |(_, plain)| plain)
 }
 
 pub(crate) fn own(name: &str) -> Option<&str> {

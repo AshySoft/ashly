@@ -156,5 +156,4 @@ fn until_is_a_prelude_macro_taking_a_test_and_a_form_or_more() {
     }
     assert_eq!(load("(list\n  (until (first 1)\n    2))"), "2:10: not a list: 1");
     assert_eq!(load("(list\n  (until x 1))"), "2:3: undefined variable: x");
-    assert_eq!(load("(fn until (x) x)"), "1:1: reserved name: until, write #until to define your own");
 }

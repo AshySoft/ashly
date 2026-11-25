@@ -46,11 +46,6 @@ fn a_local_function_hides_a_global_macro() {
 }
 
 #[test]
-fn a_macro_may_not_be_named_after_a_builtin_function() {
-    assert_eq!(load("(macro first () 1)"), "1:1: reserved name: first, write #first to define your own");
-}
-
-#[test]
 fn a_macro_body_has_a_block_named_after_it() {
     assert_eq!(load("(macro m () (return m 1) 2) (m)"), "1");
 }

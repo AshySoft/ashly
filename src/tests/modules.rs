@@ -1,4 +1,4 @@
-use super::load;
+use super::{interpreter, load, loaded_in_turn, shown};
 
 #[test]
 fn a_full_name_means_the_definition_of_its_plain_name() {
@@ -16,20 +16,107 @@ fn a_file_defines_names_only_in_its_own_module() {
 }
 
 #[test]
-fn a_file_defines_its_own_operator_of_a_core_name_by_its_full_name() {
-    let text = "(fn #user/max (x y) 'mine) (list (#user/max 1 1) (max 1 1) (call '#user/max 1 1) (call 'max 1 1))";
-    assert_eq!(load(text), "(mine 1 mine 1)");
-    assert_eq!(load("(fn #user/map (x) (list 'mine x)) (list (#user/map 1) (map 'list '(1)))"), "((mine 1) ((1)))");
+fn a_files_own_operator_comes_before_cores() {
+    for define in ["(fn max (x y) 'mine)", "(fn #max (x y) 'mine)", "(fn #user/max (x y) 'mine)"] {
+        let text = "(list (max 1 1) (#max 1 1) (#user/max 1 1) (#/max 1 1) (call '#max 1 1))";
+        assert_eq!(load(&format!("{define} {text}")), "(mine mine mine 1 mine)");
+    }
+    assert_eq!(load("(fn map (x) (list 'mine x)) (list (map 1) (#/map 'list '(1)))"), "((mine 1) ((1)))");
+    assert_eq!(load("(macro and (a) `(list ,a)) (list (and 1) (#/and 1 2) (expand '(and 1)))"), "((1) 2 (list 1))");
     assert_eq!(
-        load("(macro #user/and (a) `(list ,a)) (list (#user/and 1) (and 1 2) (expand '(#user/and 1)))"),
-        "((1) 2 (list 1))"
+        load("(fn or (a) (list a)) (macro first (a) `(list 'first ,a)) (list (or 1) (first 2))"),
+        "((1) (first 2))"
     );
     assert_eq!(
-        load(
-            "(fn #user/zip (a) (list a 'mine)) (let ((seen ())) (for (x (#user/zip 1)) (set seen (cons x seen))) seen)"
-        ),
+        load("(fn zip (a) (list a 'mine)) (let ((seen ())) (for (x (zip 1)) (set seen (cons x seen))) seen)"),
         "(mine 1)"
     );
+    assert_eq!(load("(fn + (a b) (list a b)) (list (+ 1 2) (#/+ 1 2))"), "((1 2) 3)");
+}
+
+#[test]
+fn a_files_own_operator_may_call_itself_and_cores() {
+    assert_eq!(load("(fn length (l) (if (empty? l) 0 (#/+ 1 (length (rest l))))) (length '(a b c))"), "3");
+    assert_eq!(load("(fn max (a b) (list (#/max a b))) (max 1 2)"), "(2)");
+}
+
+#[test]
+fn a_quoted_plain_name_is_cores() {
+    let text = "(fn first (x) 'mine) (list (call 'first '(1)) (map '#/first '((1))) (map '#first '((1))))";
+    assert_eq!(load(text), "(1 (1) (mine))");
+}
+
+#[test]
+fn a_local_function_comes_before_cores() {
+    assert_eq!(
+        load("(flet ((first (x) 'local)) (list (first '(1)) (#/first '(1)) (call 'first '(1))))"),
+        "(local 1 1)"
+    );
+    assert_eq!(
+        load("(fn first (x) 'mine) (flet ((first (x) 'local)) (list (first '(1)) (#first '(1))))"),
+        "(local mine)"
+    );
+    assert_eq!(load("(flet ((+ (a b) 'local)) (let ((n 1)) (inc n) (list n (+ 1 2))))"), "(2 local)");
+}
+
+#[test]
+fn cores_macros_and_functions_are_untouched_by_a_files_own() {
+    assert_eq!(load("(fn + (a b) 'mine) (let ((n 1)) (inc n) n)"), "2");
+    assert_eq!(load("(fn not (a) 'mine) (let ((n 0)) (until (= n 2) (set n (#/+ n 1))) n)"), "2");
+    assert_eq!(load("(fn reverse (a) 'mine) (map 'list '(1 2))"), "((1) (2))");
+    assert_eq!(load("(fn list (a) 'mine) (macro m (x) (once-only (x) `(cons ,x ()))) (m 1)"), "(1)");
+}
+
+#[test]
+fn a_macro_means_its_files_own_operator() {
+    let text = "(macro same? (a b) `(max ,a ,b)) (fn max (x y) 'mine) (fn f () (max 1 1)) (list (same? 1 1) (f))";
+    assert_eq!(load(text), "(mine mine)");
+    let core = "(macro same? (a b) `(#/max ,a ,b)) (fn max (x y) 'mine) (same? 1 1)";
+    assert_eq!(load(core), "1");
+}
+
+#[test]
+fn an_operator_used_as_cores_is_not_defined_further_down() {
+    let error = |name: &str| format!("2:1: already used as core's: {name}, write #/{name} there");
+    assert_eq!(load("(list (max 1 2))\n(fn max (a b) a)"), error("max"));
+    assert_eq!(load("(fn f () (max 1 2))\n(fn #max (a b) a)"), error("max"));
+    assert_eq!(load("(fn f () (and 1 2))\n(macro and (a) a)"), error("and"));
+    assert_eq!(load("(let ((n 1)) (inc n))\n(fn inc (a) a)"), error("inc"));
+    assert_eq!(load("(macro m () `(max 1 2)) (m)\n(fn max (a b) a)"), error("max"));
+    assert_eq!(load("(list (#/max 1 2))\n(fn max (a b) a) (max 5 1)"), "5");
+    assert_eq!(load("(list 'max (call 'max 1 2) {max 1} '(max 1 2))\n(fn max (a b) a) (max 5 1)"), "5");
+    assert_eq!(load("(let ((n 1)) (inc n))\n(fn + (a b) a) (+ 5 1)"), "5");
+    assert_eq!(load("(expand '(and 1 2))\n(fn and (a b) a) (and 5 1)"), "5");
+}
+
+#[test]
+fn an_entry_may_define_what_an_earlier_one_used_as_cores() {
+    assert_eq!(loaded_in_turn(&["(fn f () (max 1 2))", "(fn max (a b) 'mine)", "(list (f) (max 1 2))"]), "(2 mine)");
+    assert_eq!(loaded_in_turn(&["(fn max (a b) 'mine)", "(fn f () (max 1 2))", "(f)"]), "mine");
+    let mut interpreter = interpreter();
+    assert!(interpreter.load("(fn max (a)").is_err());
+    assert!(interpreter.load("(fn max (a) (return nowhere a))").is_err());
+    assert_eq!(shown(interpreter.load("(max 1 2)")), "2");
+}
+
+#[test]
+fn a_file_loaded_again_has_its_own_names_afresh() {
+    let mut interpreter = interpreter();
+    interpreter.load_module("main", "(fn max (a b) 'mine) (max 1 2)").unwrap();
+    assert_eq!(shown(interpreter.load_module("main", "(max 1 2)")), "2");
+    assert_eq!(
+        shown(interpreter.load_module("main", "(max 1 2) (fn max (a b) 'mine)")),
+        "main.ash:1:11: already used as core's: max, write #/max there"
+    );
+}
+
+#[test]
+fn a_files_own_operator_is_its_own_alone() {
+    let mut interpreter = interpreter();
+    interpreter.load_module("lib", "(fn max (a b) 'lib) (macro m () `(max 1 2))").unwrap();
+    assert_eq!(shown(interpreter.load_module("main", "(list (max 1 2) (#lib/max 1 2) (#lib/m))")), "(2 lib lib)");
+    interpreter.load_module("plain", "(macro m () `(max 1 2))").unwrap();
+    assert_eq!(shown(interpreter.load_module("main", "(fn max (a b) 'main) (list (max 1 2) (#plain/m))")), "(main 2)");
 }
 
 #[test]
@@ -37,12 +124,6 @@ fn a_file_defines_its_own_operator_of_a_forms_name_by_its_full_name() {
     let text = "(fn #user/if (a b) (list a b)) (macro #user/quote (a) `(list ,a)) (list (#user/if 1 2) (if true 1 2) (#user/quote 3) 'a)";
     assert_eq!(load(text), "((1 2) 1 (3) a)");
     assert_eq!(load("(fn #user/fn (a) a) (list (#user/fn 1) (call (fn (a) a) 2))"), "(1 2)");
-}
-
-#[test]
-fn an_operator_of_a_core_name_leaves_the_plain_one_to_core() {
-    let text = "(macro same? (a b) `(max ,a ,b)) (fn #user/max (x y) 'mine) (fn f () (max 1 1)) (list (same? 1 1) (f))";
-    assert_eq!(load(text), "(1 1)");
 }
 
 #[test]

@@ -364,9 +364,10 @@ impl<'a> Analyzer<'a> {
         if self.functions[home.functions..].iter().any(|(local, ..)| local == name) {
             return Ok(None);
         }
-        let name = placed(self.interpreter.operator_name(name, home.source), at)?;
-        let Some(Operator::Macro(function)) = self.interpreter.operators.get(&name) else { return Ok(None) };
+        let resolved = placed(self.interpreter.operator_name(name, home.source), at)?;
+        let Some(Operator::Macro(function)) = self.interpreter.operators.get(&resolved) else { return Ok(None) };
         let function = Rc::clone(function);
+        self.note(name, &resolved, home);
         self.descend(at)?;
         let arguments: Vec<&Value> = items(&cell.rest).collect();
         let mut trusted = HashSet::new();
@@ -504,11 +505,18 @@ impl<'a> Analyzer<'a> {
         if let Some((_, group, member)) = functions.find(|(local, ..)| local == name) {
             return Ok(Callee::Local(Rc::clone(group), *member));
         }
-        let name = placed(self.interpreter.operator_name(name, home.source), at)?;
-        Ok(match Builtin::named(name.name()) {
-            Some(builtin) => Callee::Builtin(builtin, name),
-            None => Callee::Global(name),
+        let resolved = placed(self.interpreter.operator_name(name, home.source), at)?;
+        self.note(name, &resolved, home);
+        Ok(match Builtin::named(resolved.name()) {
+            Some(builtin) => Callee::Builtin(builtin, resolved),
+            None => Callee::Global(resolved),
         })
+    }
+
+    fn note(&mut self, written: &Symbol, resolved: &Symbol, home: Home) {
+        if written == resolved && home.source == self.source {
+            self.interpreter.module_mut(self.source).cores.insert(written.clone());
+        }
     }
 
     fn body(&mut self, forms: &[&Value], at: Position, place: Place) -> Analysis<Box<[Node]>> {
@@ -677,7 +685,7 @@ impl<'a> Analyzer<'a> {
                 return malformed("flet", at);
             };
             let name = local_name(parts[0], at, "a local function")?;
-            if self.interpreter.is_reserved(name.name()) {
+            if RESERVED.contains(&name.name()) {
                 return fail(ErrorKind::Reserved(culprit(name.name())), at);
             }
             if !names.insert(name.clone()) {
@@ -726,16 +734,30 @@ impl<'a> Analyzer<'a> {
         }
         let expands = definer == "macro";
         let written = name(defined, at)?;
-        if self.interpreter.is_reserved(written.name()) {
+        if RESERVED.contains(&written.name()) {
             return fail(ErrorKind::PlainReserved(culprit(written.name())), at);
         }
         let name = self.defined(written.clone(), at)?;
+        self.shadow(&name, at)?;
         if !self.interpreter.module_mut(self.source).operators.insert(name.clone()) {
             let shown = self.interpreter.shown(name.name(), &self.module);
             return fail(ErrorKind::DefinedTwice(culprit(shown)), at);
         }
         let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at)?;
         Ok(if expands { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
+    }
+
+    fn shadow(&mut self, name: &Symbol, at: Position) -> Analysis<()> {
+        let plain = modules::plain_part(name.name());
+        if self.source == PRELUDE || !self.interpreter.is_core(plain) {
+            return Ok(());
+        }
+        let module = self.interpreter.module_mut(self.source);
+        if module.cores.iter().any(|used| used.name() == plain) {
+            return fail(ErrorKind::UsedAsCores(culprit(plain)), at);
+        }
+        module.shadows.insert(plain.to_owned());
+        Ok(())
     }
 
     fn defined(&mut self, name: Symbol, at: Position) -> Analysis<Symbol> {

@@ -52,12 +52,6 @@ fn an_error_in_a_form_of_and_or_or_names_that_form() {
 }
 
 #[test]
-fn a_prelude_macro_cannot_be_defined_again() {
-    assert_eq!(load("(macro and (a) a)"), "1:1: reserved name: and, write #and to define your own");
-    assert_eq!(load("(fn or (a) a)"), "1:1: reserved name: or, write #or to define your own");
-}
-
-#[test]
 fn a_prelude_macro_is_not_a_function() {
     assert_eq!(load("(call 'and 1 2)"), "1:1: undefined function: #/and");
 }
@@ -191,11 +185,6 @@ fn expand_all_of_a_form_runs_as_the_form_does() {
 fn a_long_form_expands_without_costing_depth() {
     let text = "(and a b) ".repeat(DEPTH_LIMIT * 2);
     assert!(expanded(&format!("(f {text})")).ends_with("(if a b false))"));
-}
-
-#[test]
-fn a_prelude_function_cannot_be_defined_again() {
-    assert_eq!(load("(fn expand-all (a) a)"), "1:1: reserved name: expand-all, write #expand-all to define your own");
 }
 
 #[test]
