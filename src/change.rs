@@ -4,9 +4,9 @@ use crate::append::append;
 use crate::builtins::{Builtin, compute, put_nth};
 use crate::error::ErrorKind;
 use crate::lanes::{each, is_numbers};
-use crate::mappings::{put_entry, put_key, take_all};
-use crate::printer::culprit;
-use crate::record::{put_field, put_fields};
+use crate::mappings::take_all;
+use crate::path::{put, put_along};
+use crate::record::put_fields;
 use crate::value::{Symbol, Symbols, Value};
 use crate::vector::put_element;
 
@@ -33,12 +33,10 @@ pub(crate) fn computed(
 
 fn change(builtin: Builtin, arguments: &mut [Value]) -> Option<Result<(), ErrorKind>> {
     Some(match (builtin, arguments) {
-        (Builtin::Put, [Value::Table(table), key, value]) => put_key(table, key, value),
-        (Builtin::Put | Builtin::PutNth, [Value::Vector(vector), index, value]) => put_element(vector, index, value),
+        (Builtin::Put, [holder, key, value]) => put(holder, key, value),
+        (Builtin::Put, [holder, keys @ .., value]) if keys.len() > 1 => put_along(holder, keys, value),
+        (Builtin::PutNth, [Value::Vector(vector), index, value]) => put_element(vector, index, value),
         (Builtin::PutNth, [list, index, value]) => put_nth(list, index, value),
-        (Builtin::Put, [list @ (Value::Cons(_) | Value::Empty), key, value]) => put_entry(list, key, value),
-        (Builtin::Put, [Value::Record(record), field, value]) => put_field(record, field, value),
-        (Builtin::Put, [other, _, _]) => Err(ErrorKind::NotKeyed(culprit(other))),
         (Builtin::With, [Value::Table(table), others @ ..]) => take_all(table, others),
         (Builtin::With, [Value::Record(record), tables @ ..]) => put_fields(record, tables),
         (Builtin::Append, [collection, values @ ..]) => append(collection, values, 0),

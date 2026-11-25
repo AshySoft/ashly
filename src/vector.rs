@@ -7,7 +7,7 @@ use crate::builtins::equal_atoms;
 use crate::error::ErrorKind;
 use crate::numbers::{float, integer, is_integer, number, whole, word};
 use crate::printer::{culprit, grouped};
-use crate::record::{Record, Type, inlined};
+use crate::record::{Record, Type, Written, inlined};
 use crate::value::{Float, Symbols, Value};
 use crate::walk::{advance, start};
 
@@ -378,6 +378,11 @@ impl Vector {
         }
     }
 
+    pub(crate) fn write(&mut self, at: usize, written: &Written) {
+        let start = at * self.item.bytes();
+        written.each(|at, bytes| self.put(start + at, bytes));
+    }
+
     fn put_all(&mut self, at: usize, other: &Self) {
         let mut start = at * self.item.bytes();
         for chunk in other.chunks() {
@@ -555,16 +560,20 @@ pub(crate) fn vector(name: &Value, things: &Value, symbols: &Symbols) -> Result<
     Ok(Value::Vector(Rc::new(vector)))
 }
 
-fn position(vector: &Vector, index: &Value) -> Result<Option<usize>, ErrorKind> {
-    Ok(usize::try_from(whole(index)?).ok().filter(|&at| at < vector.length()))
+fn within(index: &Value, length: usize) -> Result<Option<usize>, ErrorKind> {
+    Ok(usize::try_from(whole(index)?).ok().filter(|&at| at < length))
+}
+
+pub(crate) fn position(index: &Value, length: usize) -> Result<usize, ErrorKind> {
+    within(index, length)?.ok_or_else(|| ErrorKind::NoElement(culprit(index)))
 }
 
 pub(crate) fn place(vector: &Vector, index: &Value) -> Result<usize, ErrorKind> {
-    position(vector, index)?.ok_or_else(|| ErrorKind::NoElement(culprit(index)))
+    position(index, vector.length())
 }
 
 pub(crate) fn has_place(vector: &Vector, index: &Value) -> Result<bool, ErrorKind> {
-    position(vector, index).map(|place| place.is_some())
+    within(index, vector.length()).map(|place| place.is_some())
 }
 
 pub(crate) fn element(vector: &Vector, index: &Value) -> Result<Value, ErrorKind> {

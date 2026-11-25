@@ -90,7 +90,7 @@ fn without_gives_a_table_without_keys() {
 fn get_gives_a_value_and_a_missing_key_is_an_error() {
     assert_eq!(load("(list (get (table :a false) :a) (get (table :a ()) :a))"), "(false ())");
     assert_eq!(load("(list\n  (get (table :a 1) :b))"), "2:3: no such key: :b");
-    assert_eq!(load("(get (table :a 1) :a 2)"), "1:1: wrong number of arguments: get");
+    assert_eq!(load("(get (table :a 1))"), "1:1: wrong number of arguments: get");
 }
 
 #[test]
@@ -152,16 +152,9 @@ fn a_key_without_a_value_is_an_error() {
 
 #[test]
 fn each_table_function_refuses_a_wrong_number_of_arguments() {
-    for call in [
-        "(with)",
-        "(without)",
-        "(get (table))",
-        "(has-key? (table))",
-        "(has-key? (table) 1 2)",
-        "(has? (table))",
-        "(pairs)",
-        "(table? 1 2)",
-    ] {
+    for call in
+        ["(with)", "(without)", "(get (table))", "(has-key? (table))", "(has? (table))", "(pairs)", "(table? 1 2)"]
+    {
         let name = call[1..].split([' ', ')']).next().unwrap();
         assert_eq!(load(call), format!("1:1: wrong number of arguments: {name}"));
     }

@@ -8,20 +8,19 @@ use crate::analyzer::{elements, items};
 use crate::bits::{self, Logic};
 use crate::error::ErrorKind;
 use crate::lanes::{self, rows};
-use crate::mappings::{
-    Index, each, gather, get, get_each, is_alist, is_plist, lookup, only, pairs, table, with, without,
-};
+use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
 use crate::numbers::{
     absolute, float, gcd, int, integer, is_even, is_integer, lcm, minus, number, order, power, sign, step, whole,
     within,
 };
+use crate::path::{get_along, has_along, has_key};
 use crate::printer::culprit;
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, decimals, every, join, pad, recase, split, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::vector::{Element, Item, element, has_place, made, of, vector};
+use crate::vector::{Element, Item, element, made, of, vector};
 use crate::walk::{
     advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, take,
     zip,
@@ -550,15 +549,15 @@ pub(crate) fn compute(
         (Builtin::Get, [Value::Vector(vector), index]) => element(vector, index),
         (Builtin::Get, [Value::Record(record), field]) => record.get(field),
         (Builtin::Get, [mapping, key]) => get(mapping, key),
+        (Builtin::Get, [holder, keys @ ..]) if !keys.is_empty() => get_along(holder, keys),
         (Builtin::GetEach, [Value::Vector(vector), indices @ ..]) => {
             let elements: Vec<Value> = indices.iter().map(|index| element(vector, index)).collect::<Result<_, _>>()?;
             Ok(Value::list(&elements))
         }
         (Builtin::GetEach, [Value::Record(record), fields @ ..]) => record.get_each(fields),
         (Builtin::GetEach, [mapping, keys @ ..]) => get_each(mapping, keys),
-        (Builtin::HasKey, [Value::Vector(vector), index]) => has_place(vector, index).map(truth),
-        (Builtin::HasKey, [Value::Record(record), field]) => Ok(truth(record.has(field))),
-        (Builtin::HasKey, [mapping, key]) => Ok(truth(lookup(mapping, key)?.is_some())),
+        (Builtin::HasKey, [holder, key]) => has_key(holder, key).map(truth),
+        (Builtin::HasKey, [holder, way @ .., last]) => has_along(holder, way, last).map(truth),
         (Builtin::Has, [collection, value]) => has(collection, value).map(truth),
         (Builtin::Pairs, [mapping]) => pairs(mapping),
         (Builtin::Keys, [mapping]) => each(mapping, |(key, _)| key.clone()),

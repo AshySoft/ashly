@@ -476,7 +476,7 @@ impl<'a> Analyzer<'a> {
     fn joined(&self, node: Box<Node>) -> Box<Node> {
         match &node.kind {
             Kind::Call(callee, arguments) => match &**callee {
-                Callee::Builtin(Builtin::Get, _) if arguments.len() == 2 => got(node),
+                Callee::Builtin(Builtin::Get, _) if arguments.len() > 1 => got(node),
                 Callee::Global(name) => match self.interpreter.symbols.constructor(name) {
                     Some(constructor) => constructed(node, &Rc::clone(constructor)),
                     None => node,
@@ -1282,30 +1282,38 @@ fn constructed(mut node: Box<Node>, constructor: &Rc<Constructor>) -> Box<Node> 
 fn got(mut node: Box<Node>) -> Box<Node> {
     let at = node.at;
     let Kind::Call(_, arguments) = &mut node.kind else { return node };
-    let [inner, Node { kind: Kind::Constant(key), .. }] = &mut **arguments else { return node };
-    let key = match key {
-        Value::Symbol(_) | Value::Integer(_) => key.clone(),
-        _ => return node,
+    let Some((inner, keys)) = arguments.split_first_mut() else { return node };
+    let nested = match &inner.kind {
+        Kind::Path(_) => true,
+        Kind::Call(callee, held) => matches!(**callee, Callee::Builtin(Builtin::Get, _)) && held.len() == 2,
+        _ => false,
     };
-    let held = mem::replace(&mut inner.kind, Kind::Constant(Value::Empty));
-    match path(held, inner.at) {
-        Ok(mut path) => {
-            path.rest.push((key, at));
-            node.kind = Kind::Path(path);
-        }
-        Err(held) => inner.kind = held,
+    let Some(rest) = keys[usize::from(!nested)..].iter().map(written_key).collect::<Option<Vec<_>>>() else {
+        return node;
+    };
+    if rest.is_empty() {
+        return node;
     }
+    let mut path = match mem::replace(&mut inner.kind, Kind::Constant(Value::Empty)) {
+        Kind::Path(path) => path,
+        Kind::Call(_, held) if nested => {
+            let mut held = held.into_iter();
+            let (base, key) = held.next().zip(held.next()).expect("a get takes two");
+            Box::new(Path { base, key, at: inner.at, rest: Vec::new() })
+        }
+        kind => {
+            let key = Node { at: keys[0].at, kind: mem::replace(&mut keys[0].kind, Kind::Constant(Value::Empty)) };
+            Box::new(Path { base: Node { at: inner.at, kind }, key, at, rest: Vec::new() })
+        }
+    };
+    path.rest.extend(rest.into_iter().map(|key| (key, at)));
+    node.kind = Kind::Path(path);
     node
 }
 
-fn path(kind: Kind, at: Position) -> Result<Box<Path>, Kind> {
-    match kind {
-        Kind::Path(path) => Ok(path),
-        Kind::Call(callee, held) if held.len() == 2 && matches!(*callee, Callee::Builtin(Builtin::Get, _)) => {
-            let mut held = held.into_iter();
-            let (base, key) = held.next().zip(held.next()).expect("a get takes two");
-            Ok(Box::new(Path { base, key, at, rest: Vec::new() }))
-        }
-        other => Err(other),
+fn written_key(node: &Node) -> Option<Value> {
+    match &node.kind {
+        Kind::Constant(key @ (Value::Symbol(_) | Value::Integer(_))) => Some(key.clone()),
+        _ => None,
     }
 }

@@ -161,7 +161,7 @@ pub(crate) fn take_all(table: &mut Rc<Table>, others: &[Value]) -> Result<(), Er
     Ok(())
 }
 
-fn changed(table: &mut Rc<Table>, room: usize) -> &mut Table {
+pub(crate) fn changed(table: &mut Rc<Table>, room: usize) -> &mut Table {
     if Rc::get_mut(table).is_none() {
         *table = Rc::new(table.copied(room));
     }

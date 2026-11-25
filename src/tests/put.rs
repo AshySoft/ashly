@@ -35,7 +35,7 @@ fn put_gives_a_table_with_a_value_under_a_key() {
         ("(put \"ab\" 0 \"c\")", "1:1: not a list, a vector, a table or a record: \"ab\""),
         ("(put {a 1} 'b)", "1:1: wrong number of arguments: put"),
         ("(put)", "1:1: wrong number of arguments: put"),
-        ("(put {} 1 2 3)", "1:1: wrong number of arguments: put"),
+        ("(put {} 1)", "1:1: wrong number of arguments: put"),
         ("(list (call 'put [1] 0 2) (call 'put '([1] 0 3)...) (put '({} a 1)...))", "([2] [3] {a 1})"),
     ]);
 }
