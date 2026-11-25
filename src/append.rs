@@ -5,10 +5,10 @@ use crate::builtins::cell_of;
 use crate::error::ErrorKind;
 use crate::printer::culprit;
 use crate::value::Value;
-use crate::vector::{Element, Vector, alike};
+use crate::vector::{Bytes, Item, Vector, alike};
 
-enum Part {
-    Number([u8; 8]),
+enum Part<'a> {
+    Number(Bytes<'a>),
     Numbers(Rc<Vector>),
 }
 
@@ -25,27 +25,27 @@ fn is_spread(spread: u32, at: usize) -> bool {
 }
 
 fn append_numbers(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Result<(), ErrorKind> {
-    let element = vector.element();
-    let part = |(at, value)| if is_spread(spread, at) { numbers(value, element) } else { number(value, element) };
+    let item = vector.item().clone();
+    let part = |(at, value)| if is_spread(spread, at) { numbers(value, &item) } else { number(value, &item) };
     let parts: Vec<Part> = values.iter().enumerate().map(part).collect::<Result<_, _>>()?;
     let vector = Rc::make_mut(vector);
     for part in parts {
         match part {
-            Part::Number(bytes) => vector.add(&bytes[..element.bytes()]),
+            Part::Number(bytes) => vector.add(&bytes),
             Part::Numbers(numbers) => vector.append(&numbers),
         }
     }
     Ok(())
 }
 
-fn number(value: &Value, element: Element) -> Result<Part, ErrorKind> {
-    element.write(value).map(Part::Number)
+fn number<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, ErrorKind> {
+    item.write(value).map(Part::Number)
 }
 
-fn numbers(value: &Value, element: Element) -> Result<Part, ErrorKind> {
+fn numbers<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, ErrorKind> {
     Ok(Part::Numbers(match value {
-        Value::Vector(vector) => alike(vector, element)?,
-        Value::Cons(_) | Value::Empty => Rc::new(Vector::of(element, items(value))?),
+        Value::Vector(vector) => alike(vector, item)?,
+        Value::Cons(_) | Value::Empty => Rc::new(Vector::of(item, items(value))?),
         other => return Err(ErrorKind::NotAListOrVector(culprit(other))),
     }))
 }

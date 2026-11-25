@@ -249,7 +249,7 @@ pub(crate) fn gather(given: &Value, things: &[Value]) -> Result<Value, ErrorKind
             }
             Value::String(Rc::new(text))
         }
-        Value::Vector(vector) => Value::Vector(Rc::new(Vector::of(vector.element(), things)?)),
+        Value::Vector(vector) => Value::Vector(Rc::new(Vector::of(vector.item(), things)?)),
         _ => Value::list(things),
     })
 }

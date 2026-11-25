@@ -35,8 +35,10 @@ pub(crate) fn arctangent(y: &Value, options: &[Value]) -> Result<Value, ErrorKin
 pub(crate) fn near(x: &Value, y: &Value, rel: &Value, abs: &Value) -> Result<bool, ErrorKind> {
     let (rel, abs) = (tolerance(rel)?, tolerance(abs)?);
     let near = |x: f64, y: f64| (x - y).abs() <= abs.max(rel * x.abs().max(y.abs()));
-    if let (Value::Vector(x), Value::Vector(y)) = (x, y) {
-        return Ok(x.length() == y.length() && x.floats().into_iter().zip(y.floats()).all(|(x, y)| near(x, y)));
+    if let (Value::Vector(x), Value::Vector(y)) = (x, y)
+        && let (Some(xs), Some(ys)) = (x.floats(), y.floats())
+    {
+        return Ok(xs.len() == ys.len() && xs.into_iter().zip(ys).all(|(x, y)| near(x, y)));
     }
     Ok(near(float(x)?, float(y)?))
 }

@@ -6,7 +6,7 @@ use crate::error::ErrorKind;
 use crate::numbers::{float, number, step, word};
 use crate::printer::culprit;
 use crate::value::{Symbol, Symbols, Value};
-use crate::vector::{Element, Vector, of};
+use crate::vector::{Element, Item, Vector, of};
 
 pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, ErrorKind> {
     if let Some(other) = arguments.iter().find(|argument| !is_lane(argument)) {
@@ -18,7 +18,7 @@ pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value])
     let result = if arguments.iter().any(is_floating) {
         Vector::of_floats(&floats(operator, name, &operands, length)?)
     } else {
-        let element = arguments.iter().find_map(|argument| of(argument).ok()).expect(OPERAND).element();
+        let element = arguments.iter().find_map(held).expect(OPERAND);
         match integers(operator, &operands, length) {
             Some(integers) => Vector::of_integers(element, &integers)?,
             None => exact(operator, name, &operands, length, element)?,
@@ -34,6 +34,9 @@ pub(crate) fn each(
     arguments: &[Value],
     symbols: &mut Symbols,
 ) -> Result<Value, ErrorKind> {
+    if let Some(records) = arguments.iter().find(|value| is_records(value)) {
+        return Err(ErrorKind::NotANumber(culprit(records)));
+    }
     let length = length(arguments)?;
     let element = element(lanes, arguments);
     let mut row = arguments.to_vec();
@@ -43,7 +46,7 @@ pub(crate) fn each(
             return Err(kind);
         }
     }
-    let mut results = Vector::new(element);
+    let mut results = Vector::new(Item::Number(element));
     for at in 0..length {
         for (place, argument) in row.iter_mut().zip(arguments) {
             *place = lane(argument, at);
@@ -73,7 +76,7 @@ fn of_call(kind: &ErrorKind) -> bool {
 }
 
 fn element(lanes: Lanes, arguments: &[Value]) -> Element {
-    let first = arguments.iter().find_map(|argument| of(argument).ok()).expect(OPERAND).element();
+    let first = arguments.iter().find_map(held).expect(OPERAND);
     match lanes {
         Lanes::Floats => Element::Float,
         Lanes::OfKind if arguments.iter().any(is_floating) => Element::Float,
@@ -93,12 +96,24 @@ pub(crate) fn rows(values: &Value) -> Result<Value, ErrorKind> {
 }
 
 fn is_lane(value: &Value) -> bool {
-    matches!(value, Value::Vector(_)) || number(value).is_some()
+    is_numbers(value) || number(value).is_some()
+}
+
+fn held(value: &Value) -> Option<Element> {
+    of(value).ok()?.element()
+}
+
+pub(crate) fn is_numbers(value: &Value) -> bool {
+    held(value).is_some()
+}
+
+fn is_records(value: &Value) -> bool {
+    matches!(value, Value::Vector(vector) if vector.element().is_none())
 }
 
 fn is_floating(value: &Value) -> bool {
     match value {
-        Value::Vector(vector) => vector.element() == Element::Float,
+        Value::Vector(vector) => vector.element() == Some(Element::Float),
         _ => matches!(value, Value::Float(_)),
     }
 }
@@ -126,7 +141,7 @@ fn lane(value: &Value, at: usize) -> Value {
 
 fn floats(operator: Operator, name: &Symbol, operands: &[&Value], length: usize) -> Result<Vec<f64>, ErrorKind> {
     let numbers = |operand: &Value| match operand {
-        Value::Vector(vector) => Ok(vector.floats()),
+        Value::Vector(vector) => Ok(vector.floats().expect(OPERAND)),
         other => float(other).map(|float| vec![float; length]),
     };
     let (first, others) = operands.split_first().expect(OPERAND);
@@ -163,7 +178,7 @@ fn exact(
     element: Element,
 ) -> Result<Vector, ErrorKind> {
     let (first, others) = operands.split_first().expect(OPERAND);
-    let mut results = Vector::new(element);
+    let mut results = Vector::new(Item::Number(element));
     for at in 0..length {
         let mut others = others.iter();
         let result = others.try_fold(lane(first, at), |left, right| step(operator, &left, &lane(right, at), name))?;

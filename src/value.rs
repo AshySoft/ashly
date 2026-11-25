@@ -8,7 +8,7 @@ use num_bigint::BigInt;
 use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
 use crate::reader::DOTS;
-use crate::record::Record;
+use crate::record::{Record, Type};
 use crate::table::{Entry, Node, Table};
 use crate::vector::Vector;
 
@@ -55,6 +55,7 @@ pub struct Function {
 #[derive(Default)]
 pub(crate) struct Symbols {
     interned: HashMap<String, Symbol>,
+    types: HashMap<Symbol, Rc<Type>>,
     made: u64,
 }
 
@@ -235,6 +236,14 @@ impl Symbols {
 
     pub(crate) fn holds(&self, symbol: &Symbol) -> bool {
         self.find(symbol.name()) == Some(symbol)
+    }
+
+    pub(crate) fn define(&mut self, made_as: &Rc<Type>) {
+        self.types.insert(made_as.name.clone(), Rc::clone(made_as));
+    }
+
+    pub(crate) fn type_named(&self, name: &Symbol) -> Option<&Rc<Type>> {
+        self.types.get(name)
     }
 
     pub(crate) fn recount(&mut self) {

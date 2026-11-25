@@ -6,7 +6,7 @@ use crate::mappings;
 use crate::modules;
 use crate::printer::{Culprit, culprit};
 use crate::value::{Owned, Symbol, Value, dismantle, unshare};
-use crate::vector::{Element, Vector, alike, of};
+use crate::vector::{Element, Item, Vector, alike, of};
 use crate::vm::passed;
 
 pub(crate) struct Field {
@@ -92,6 +92,14 @@ impl Type {
         modules::plain_part(self.name.name())
     }
 
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    pub(crate) fn is_of_numbers(&self) -> bool {
+        self.values == 0 && self.bytes > 0
+    }
+
     fn spot(&self, field: &Value) -> Option<Spot> {
         let Value::Symbol(name) = field else { return None };
         self.spots.iter().find(|(field, _)| field == name).map(|&(_, spot)| spot)
@@ -117,7 +125,7 @@ impl Whole {
             Some((part, _)) => Err(ErrorKind::NotGiven(keyword(part))),
             None => {
                 let values: Vec<Value> = given.into_iter().filter_map(|(_, value)| value).collect();
-                Vector::of(self.element, &values).map(|vector| Some(Value::Vector(Rc::new(vector))))
+                Vector::of(&Item::Number(self.element), &values).map(|vector| Some(Value::Vector(Rc::new(vector))))
             }
         }
     }
@@ -129,7 +137,7 @@ impl Whole {
     pub(crate) fn filled(&self, default: &Vector, arguments: &[Value]) -> Result<Value, ErrorKind> {
         let part = |(value, part)| passed(arguments, part).unwrap_or(value);
         let values: Vec<Value> = default.values().zip(&self.parts).map(part).collect();
-        Vector::of(self.element, &values).map(|vector| Value::Vector(Rc::new(vector)))
+        Vector::of(&Item::Number(self.element), &values).map(|vector| Value::Vector(Rc::new(vector)))
     }
 }
 
@@ -156,6 +164,10 @@ impl Record {
         Ok(record)
     }
 
+    pub(crate) fn of_bytes(made_as: &Rc<Type>, bytes: &[u8]) -> Self {
+        Self { made_as: Rc::clone(made_as), values: Box::default(), bytes: bytes[..made_as.bytes].into() }
+    }
+
     fn write(&mut self, written: Written) {
         match written {
             Written::Value(at, value) => self.values[at] = value,
@@ -174,7 +186,7 @@ impl Record {
             Spot::Value(at) => Cow::Borrowed(&self.values[at]),
             Spot::One(element, at) => Cow::Owned(element.read(&self.bytes[at..])),
             Spot::Many(element, at, count) => {
-                let vector = Vector::of_bytes(element, &self.bytes[at..at + count * element.bytes()]);
+                let vector = Vector::of_bytes(&Item::Number(element), &self.bytes[at..at + count * element.bytes()]);
                 Cow::Owned(Value::Vector(Rc::new(vector)))
             }
         }
@@ -198,8 +210,12 @@ impl Record {
         self.made_as.spots[..self.made_as.fields].iter().map(|(field, spot)| (field, self.read(*spot)))
     }
 
+    pub(crate) fn is_a(&self, made_as: &Rc<Type>) -> bool {
+        Rc::ptr_eq(&self.made_as, made_as) || self.made_as == *made_as
+    }
+
     pub(crate) fn is_alike(&self, other: &Self) -> bool {
-        (Rc::ptr_eq(&self.made_as, &other.made_as) || self.made_as == other.made_as) && self.bytes == other.bytes
+        self.is_a(&other.made_as) && self.bytes == other.bytes
     }
 
     pub(crate) fn release(&mut self, owned: &mut Vec<Owned>) {
@@ -224,7 +240,7 @@ fn whole(value: &Value, element: Element, count: usize) -> Result<Rc<Vector>, Er
     if vector.length() != count {
         return Err(ErrorKind::LengthsDiffer(count, vector.length()));
     }
-    alike(vector, element)
+    alike(vector, &Item::Number(element))
 }
 
 pub(crate) fn put_field(record: &mut Rc<Record>, field: &Value, value: &Value) -> Result<(), ErrorKind> {

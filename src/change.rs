@@ -3,7 +3,7 @@ use std::mem;
 use crate::append::append;
 use crate::builtins::{Builtin, compute, put_nth};
 use crate::error::ErrorKind;
-use crate::lanes::each;
+use crate::lanes::{each, is_numbers};
 use crate::mappings::{put_entry, put_key, take_all};
 use crate::printer::culprit;
 use crate::record::{put_field, put_fields};
@@ -25,9 +25,7 @@ pub(crate) fn computed(
     match change(builtin, arguments) {
         Some(changed) => changed.map(|()| mem::replace(&mut arguments[0], Value::Empty)),
         None => compute(builtin, name, arguments, symbols).or_else(|kind| match builtin.lanes() {
-            Some(lanes) if arguments.iter().any(|argument| matches!(argument, Value::Vector(_))) => {
-                each(builtin, lanes, name, arguments, symbols)
-            }
+            Some(lanes) if arguments.iter().any(is_numbers) => each(builtin, lanes, name, arguments, symbols),
             _ => Err(kind),
         }),
     }

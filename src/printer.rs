@@ -6,7 +6,7 @@ use crate::reader::{BACKQUOTE, QUOTE, VECTOR};
 use crate::record::Record;
 use crate::table::Table;
 use crate::value::{Cons, Value};
-use crate::vector::{Element, Vector, literal};
+use crate::vector::{Element, Item, Vector, literal};
 
 const CULPRIT_LENGTH: usize = 40;
 
@@ -168,20 +168,21 @@ fn write_number(number: &Value, f: &mut Formatter<'_>, groups: bool) -> fmt::Res
 
 fn elements(vector: &Vector, f: &mut Formatter<'_>, groups: bool) -> fmt::Result {
     f.write_char('[')?;
-    let element = vector.element();
-    let typed = match element {
-        Element::Int64 => false,
-        Element::Float => vector.length() == 0,
+    let typed = match vector.item() {
+        Item::Number(Element::Int64) => false,
+        Item::Number(Element::Float) => vector.length() == 0,
         _ => true,
     };
-    if typed {
-        write!(f, ":{}", element.name())?;
+    match vector.item() {
+        Item::Number(element) if typed => write!(f, ":{}", element.name())?,
+        Item::Number(_) => {}
+        Item::Record(made_as) => f.write_str(made_as.shown())?,
     }
     for (at, value) in vector.values().enumerate() {
         if typed || at > 0 {
             f.write_char(' ')?;
         }
-        write_number(&value, f, groups)?;
+        value.print(f, groups)?;
     }
     f.write_char(']')
 }

@@ -435,6 +435,9 @@ impl<'a> Analyzer<'a> {
                 }
                 Value::Function(_) => return Err(ErrorKind::FunctionInCode),
                 Value::Record(_) => return Err(ErrorKind::RecordInCode(culprit(value))),
+                Value::Vector(vector) if vector.element().is_none() => {
+                    return Err(ErrorKind::RecordInCode(culprit(value)));
+                }
                 _ => {}
             }
         }
@@ -844,6 +847,7 @@ impl<'a> Analyzer<'a> {
             keys.push(key);
         }
         let made_as = Rc::new(Type::new(name.clone(), &fields));
+        self.interpreter.symbols.define(&made_as);
         let read = |key: &Key| Node { at, kind: Kind::Local(Rc::clone(&key.local), Cell::new(false)) };
         let body = [Node { at, kind: Kind::Record(made_as, keys.iter().map(read).collect()) }];
         self.function = outer;

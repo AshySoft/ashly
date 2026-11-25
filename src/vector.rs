@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+use std::ops::Deref;
 use std::rc::Rc;
 
 use crate::bits::unsigned;
@@ -5,7 +7,8 @@ use crate::builtins::equal_atoms;
 use crate::error::ErrorKind;
 use crate::numbers::{float, integer, is_integer, number, whole, word};
 use crate::printer::{culprit, grouped};
-use crate::value::{Float, Value};
+use crate::record::{Record, Type};
+use crate::value::{Float, Symbols, Value};
 use crate::walk::{advance, start};
 
 const LEAF: usize = 256;
@@ -25,9 +28,20 @@ pub(crate) enum Element {
     Uint64,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum Item {
+    Number(Element),
+    Record(Rc<Type>),
+}
+
+pub(crate) enum Bytes<'a> {
+    Number([u8; 8], usize),
+    Record(&'a [u8]),
+}
+
 #[derive(Clone)]
 pub struct Vector {
-    element: Element,
+    item: Item,
     leaves: usize,
     height: u32,
     root: Option<Node>,
@@ -137,21 +151,67 @@ impl Element {
     }
 }
 
-impl Vector {
-    pub(crate) fn new(element: Element) -> Self {
-        Self { element, leaves: 0, height: 0, root: None, tail: Vec::new() }
+impl Item {
+    pub(crate) fn of(name: &Value, symbols: &Symbols) -> Result<Self, ErrorKind> {
+        match name {
+            Value::Symbol(name) => match symbols.type_named(name) {
+                Some(made_as) if made_as.is_of_numbers() => Ok(Self::Record(Rc::clone(made_as))),
+                Some(_) => Err(ErrorKind::NotOfNumbers(culprit(name.name()))),
+                None => Err(ErrorKind::NotAVectorType(culprit(name.name()))),
+            },
+            _ => Element::of(name).map(Self::Number),
+        }
     }
 
-    pub(crate) fn of<'a>(element: Element, values: impl IntoIterator<Item = &'a Value>) -> Result<Self, ErrorKind> {
-        let mut vector = Self::new(element);
+    pub(crate) fn bytes(&self) -> usize {
+        match self {
+            Self::Number(element) => element.bytes(),
+            Self::Record(made_as) => made_as.bytes(),
+        }
+    }
+
+    pub(crate) fn read(&self, bytes: &[u8]) -> Value {
+        match self {
+            Self::Number(element) => element.read(bytes),
+            Self::Record(made_as) => Value::Record(Rc::new(Record::of_bytes(made_as, bytes))),
+        }
+    }
+
+    pub(crate) fn write<'a>(&self, value: &'a Value) -> Result<Bytes<'a>, ErrorKind> {
+        match (self, value) {
+            (Self::Number(element), _) => Ok(Bytes::Number(element.write(value)?, element.bytes())),
+            (Self::Record(made_as), Value::Record(record)) if record.is_a(made_as) => Ok(Bytes::Record(&record.bytes)),
+            (Self::Record(made_as), _) => Err(ErrorKind::NotA(made_as.shown().to_owned(), culprit(value))),
+        }
+    }
+}
+
+impl Deref for Bytes<'_> {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Number(bytes, length) => &bytes[..*length],
+            Self::Record(bytes) => bytes,
+        }
+    }
+}
+
+impl Vector {
+    pub(crate) fn new(item: Item) -> Self {
+        Self { item, leaves: 0, height: 0, root: None, tail: Vec::new() }
+    }
+
+    pub(crate) fn of<'a>(item: &Item, values: impl IntoIterator<Item = &'a Value>) -> Result<Self, ErrorKind> {
+        let mut vector = Self::new(item.clone());
         for value in values {
             vector.push(value)?;
         }
         Ok(vector)
     }
 
-    pub(crate) fn of_bytes(element: Element, bytes: &[u8]) -> Self {
-        let mut vector = Self::new(element);
+    pub(crate) fn of_bytes(item: &Item, bytes: &[u8]) -> Self {
+        let mut vector = Self::new(item.clone());
         vector.extend(bytes);
         vector
     }
@@ -180,7 +240,7 @@ impl Vector {
                 *place = bytes(*number);
             }
         };
-        let mut vector = Self::new(element);
+        let mut vector = Self::new(Item::Number(element));
         for numbers in leaves.chunks_exact(LEAF / N) {
             let mut leaf = [0; LEAF];
             pack(numbers, &mut leaf);
@@ -192,8 +252,8 @@ impl Vector {
     }
 
     #[expect(clippy::cast_precision_loss)]
-    pub(crate) fn floats(&self) -> Vec<f64> {
-        match self.element {
+    pub(crate) fn floats(&self) -> Option<Vec<f64>> {
+        Some(match self.element()? {
             Element::Float => self.decoded(f64::from_le_bytes),
             Element::Int8 => self.decoded(|bytes| i8::from_le_bytes(bytes).into()),
             Element::Int16 => self.decoded(|bytes| i16::from_le_bytes(bytes).into()),
@@ -203,11 +263,11 @@ impl Vector {
             Element::Uint16 => self.decoded(|bytes| u16::from_le_bytes(bytes).into()),
             Element::Uint32 => self.decoded(|bytes| u32::from_le_bytes(bytes).into()),
             Element::Uint64 => self.decoded(|bytes| u64::from_le_bytes(bytes) as f64),
-        }
+        })
     }
 
     pub(crate) fn integers(&self) -> Option<Vec<i64>> {
-        Some(match self.element {
+        Some(match self.element()? {
             Element::Int8 => self.decoded(|bytes| i8::from_le_bytes(bytes).into()),
             Element::Int16 => self.decoded(|bytes| i16::from_le_bytes(bytes).into()),
             Element::Int32 => self.decoded(|bytes| i32::from_le_bytes(bytes).into()),
@@ -230,32 +290,47 @@ impl Vector {
         numbers
     }
 
-    pub(crate) fn element(&self) -> Element {
-        self.element
+    pub(crate) fn item(&self) -> &Item {
+        &self.item
+    }
+
+    pub(crate) fn element(&self) -> Option<Element> {
+        match self.item {
+            Item::Number(element) => Some(element),
+            Item::Record(_) => None,
+        }
     }
 
     pub(crate) fn length(&self) -> usize {
-        (self.leaves * LEAF + self.tail.len()) / self.element.bytes()
+        (self.leaves * LEAF + self.tail.len()) / self.item.bytes()
     }
 
     pub(crate) fn get(&self, at: usize) -> Option<Value> {
-        self.bytes(at).map(|bytes| self.element.read(bytes))
+        match &self.item {
+            Item::Number(element) => {
+                let bytes = element.bytes();
+                self.within(at.checked_mul(bytes)?, bytes).map(|bytes| element.read(bytes))
+            }
+            Item::Record(_) => self.bytes(at).map(|bytes| self.item.read(&bytes)),
+        }
     }
 
     pub(crate) fn push(&mut self, value: &Value) -> Result<(), ErrorKind> {
-        let bytes = self.element.write(value)?;
-        self.add(&bytes[..self.element.bytes()]);
+        match self.item {
+            Item::Number(element) => self.add(&element.write(value)?[..element.bytes()]),
+            Item::Record(_) => self.add(&self.item.write(value)?),
+        }
         Ok(())
     }
 
     pub(crate) fn sliced(&self, from: usize, to: usize) -> Self {
-        let mut vector = Self::new(self.element);
+        let mut vector = Self::new(self.item.clone());
         vector.take(self, from, to);
         vector
     }
 
     pub(crate) fn repeated(&self, times: usize) -> Self {
-        let mut vector = Self::new(self.element);
+        let mut vector = Self::new(self.item.clone());
         for _ in 0..if self.length() == 0 { 0 } else { times } {
             vector.append(self);
         }
@@ -267,7 +342,7 @@ impl Vector {
     }
 
     fn take(&mut self, other: &Self, from: usize, to: usize) {
-        let size = self.element.bytes();
+        let size = self.item.bytes();
         let (mut at, end) = (from * size, to * size);
         while at < end {
             let (index, place) = (at / LEAF, at % LEAF);
@@ -291,8 +366,7 @@ impl Vector {
         }
     }
 
-    fn put(&mut self, at: usize, mut bytes: &[u8]) {
-        let mut start = at * self.element.bytes();
+    fn put(&mut self, mut start: usize, mut bytes: &[u8]) {
         while !bytes.is_empty() {
             let (index, place) = (start / LEAF, start % LEAF);
             let chunk = match &mut self.root {
@@ -306,37 +380,59 @@ impl Vector {
     }
 
     fn put_all(&mut self, at: usize, other: &Self) {
-        let mut at = at;
+        let mut start = at * self.item.bytes();
         for chunk in other.chunks() {
-            self.put(at, chunk);
-            at += chunk.len() / self.element.bytes();
+            self.put(start, chunk);
+            start += chunk.len();
         }
     }
 
     pub(crate) fn picked(&self, places: impl IntoIterator<Item = usize>) -> Self {
-        let mut vector = Self::new(self.element);
+        let mut vector = Self::new(self.item.clone());
         for bytes in places.into_iter().map_while(|at| self.bytes(at)) {
-            vector.add(bytes);
+            vector.add(&bytes);
         }
         vector
     }
 
     pub(crate) fn values(&self) -> impl Iterator<Item = Value> {
-        let bytes = self.element.bytes();
-        self.chunks().flat_map(move |chunk| chunk.chunks_exact(bytes).map(|bytes| self.element.read(bytes)))
+        let (chunks, records) = match self.item {
+            Item::Number(_) => (self.leaves + 1, 0),
+            Item::Record(_) => (0, self.length()),
+        };
+        let element = self.element().unwrap_or(Element::Int8);
+        let numbers =
+            move |chunk| self.chunk(chunk).chunks_exact(element.bytes()).map(move |bytes| element.read(bytes));
+        (0..chunks).flat_map(numbers).chain((0..records).map_while(|at| self.get(at)))
     }
 
     pub(crate) fn equals(&self, other: &Self) -> bool {
-        if self.element == other.element {
+        if self.item == other.item {
             return self.leaves == other.leaves && self.chunks().eq(other.chunks());
         }
         self.length() == other.length()
             && self.values().zip(other.values()).all(|(left, right)| equal_atoms(&left, &right))
     }
 
-    fn bytes(&self, at: usize) -> Option<&[u8]> {
-        let bytes = self.element.bytes();
+    fn bytes(&self, at: usize) -> Option<Cow<'_, [u8]>> {
+        let bytes = self.item.bytes();
         let start = at.checked_mul(bytes)?;
+        if start.checked_add(bytes)? > self.leaves * LEAF + self.tail.len() {
+            return None;
+        }
+        if let Some(bytes) = self.within(start, bytes) {
+            return Some(Cow::Borrowed(bytes));
+        }
+        let mut held = Vec::with_capacity(bytes);
+        while held.len() < bytes {
+            let next = start + held.len();
+            let chunk = &self.chunk(next / LEAF)[next % LEAF..];
+            held.extend_from_slice(&chunk[..chunk.len().min(bytes - held.len())]);
+        }
+        Some(Cow::Owned(held))
+    }
+
+    fn within(&self, start: usize, bytes: usize) -> Option<&[u8]> {
         let chunk = if start / LEAF > self.leaves { None } else { Some(self.chunk(start / LEAF)) };
         chunk?.get(start % LEAF..start % LEAF + bytes)
     }
@@ -366,6 +462,7 @@ impl Vector {
         self.flush();
         match bytes.as_array::<8>() {
             Some(bytes) => self.tail.extend_from_slice(bytes),
+            None if bytes.len() > LEAF - self.tail.len() => self.extend(bytes),
             None => self.tail.extend_from_slice(bytes),
         }
     }
@@ -434,7 +531,7 @@ pub(crate) fn made(element: &Value, numbers: &[Value]) -> Result<Value, ErrorKin
 fn read(element: Option<Element>, numbers: &[Value]) -> Result<Vector, (usize, ErrorKind)> {
     let floats = matches!(numbers, [Value::Float(_), ..]);
     let of_first = if floats { Element::Float } else { Element::Int64 };
-    let mut vector = Vector::new(element.unwrap_or(of_first));
+    let mut vector = Vector::new(Item::Number(element.unwrap_or(of_first)));
     for (at, value) in numbers.iter().enumerate() {
         if element.is_none() && is_integer(value) == floats {
             return Err((at, ErrorKind::Mixed(culprit(value))));
@@ -444,15 +541,15 @@ fn read(element: Option<Element>, numbers: &[Value]) -> Result<Vector, (usize, E
     Ok(vector)
 }
 
-pub(crate) fn vector(element: &Value, things: &Value) -> Result<Value, ErrorKind> {
-    let element = Element::of(element)?;
+pub(crate) fn vector(name: &Value, things: &Value, symbols: &Symbols) -> Result<Value, ErrorKind> {
+    let item = Item::of(name, symbols)?;
     if let Value::Vector(vector) = things
-        && vector.element == element
+        && vector.item == item
     {
         return Ok(things.clone());
     }
     let mut place = start(things.clone())?;
-    let mut vector = Vector::new(element);
+    let mut vector = Vector::new(item);
     while let Some(thing) = advance(&mut place) {
         vector.push(&thing)?;
     }
@@ -478,13 +575,13 @@ pub(crate) fn element(vector: &Vector, index: &Value) -> Result<Value, ErrorKind
 
 pub(crate) fn put_element(vector: &mut Rc<Vector>, index: &Value, value: &Value) -> Result<(), ErrorKind> {
     if let Value::Vector(other) = value {
-        let other = alike(other, vector.element)?;
+        let other = alike(other, &vector.item)?;
         return put_elements(vector, index, &other);
     }
     let place = place(vector, index)?;
-    let element = vector.element;
-    let bytes = element.write(value)?;
-    Rc::make_mut(vector).put(place, &bytes[..element.bytes()]);
+    let bytes = vector.item.write(value)?;
+    let start = place * vector.item.bytes();
+    Rc::make_mut(vector).put(start, &bytes);
     Ok(())
 }
 
@@ -499,11 +596,11 @@ fn put_elements(vector: &mut Rc<Vector>, index: &Value, other: &Vector) -> Resul
     Ok(())
 }
 
-pub(crate) fn alike(other: &Rc<Vector>, element: Element) -> Result<Rc<Vector>, ErrorKind> {
-    if other.element == element {
+pub(crate) fn alike(other: &Rc<Vector>, item: &Item) -> Result<Rc<Vector>, ErrorKind> {
+    if other.item == *item {
         return Ok(Rc::clone(other));
     }
-    let mut made = Vector::new(element);
+    let mut made = Vector::new(item.clone());
     other.values().try_for_each(|value| made.push(&value))?;
     Ok(Rc::new(made))
 }
@@ -521,12 +618,12 @@ fn first<const N: usize>(bytes: &[u8]) -> [u8; N] {
 
 #[cfg(test)]
 mod tests {
-    use super::{Element, Vector};
+    use super::{Element, Item, Vector};
     use crate::value::Value;
 
     #[test]
     fn a_vector_holds_what_was_added_and_its_copies_keep_what_they_held() {
-        let (mut vector, mut copies) = (Vector::new(Element::Float), Vec::new());
+        let (mut vector, mut copies) = (Vector::new(Item::Number(Element::Float)), Vec::new());
         let at = |at: usize| Value::Integer((at % 251) as i64);
         for length in 0..=40_000 {
             if length % 8000 == 0 {
@@ -537,7 +634,7 @@ mod tests {
         for (length, vector) in copies {
             assert_eq!(vector.length(), length);
             assert!(vector.get(length).is_none());
-            let other = Vector::of(Element::Uint8, &(0..length).map(at).collect::<Vec<_>>()).unwrap();
+            let other = Vector::of(&Item::Number(Element::Uint8), &(0..length).map(at).collect::<Vec<_>>()).unwrap();
             assert!(vector.equals(&other));
         }
     }
@@ -549,7 +646,7 @@ mod tests {
                 let numbers: Vec<i64> = (0..length).map(|at| at % 100).collect();
                 let values: Vec<Value> = numbers.iter().copied().map(Value::Integer).collect();
                 let mut packed = Vector::of_integers(element, &numbers).unwrap();
-                let mut added = Vector::of(element, &values).unwrap();
+                let mut added = Vector::of(&Item::Number(element), &values).unwrap();
                 assert!(packed.equals(&added) && packed.integers().unwrap() == numbers, "{length}");
                 for vector in [&mut packed, &mut added] {
                     vector.push(&Value::Integer(7)).unwrap();

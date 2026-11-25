@@ -21,7 +21,7 @@ use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, decimals, every, join, pad, recase, split, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::vector::{Element, element, has_place, made, of, vector};
+use crate::vector::{Element, Item, element, has_place, made, of, vector};
 use crate::walk::{
     advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, take,
     zip,
@@ -494,11 +494,14 @@ pub(crate) fn compute(
         (Builtin::First, [list]) => Ok(cell(list, name)?.first.clone()),
         (Builtin::Rest, [list]) => Ok(cell(list, name)?.rest.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
-        (Builtin::Vector, [element, things]) => vector(element, things),
+        (Builtin::Vector, [name, things]) => vector(name, things, symbols),
         (Builtin::VectorOf, [element, numbers @ ..]) => made(element, numbers),
         (Builtin::Rows, [values]) => rows(values),
         (Builtin::Literal, [numbers]) => made(&Value::False, &items(numbers).cloned().collect::<Vec<_>>()),
-        (Builtin::VectorType, [value]) => Ok(Value::Keyword(symbols.intern(of(value)?.element().name()))),
+        (Builtin::VectorType, [value]) => Ok(match of(value)?.item() {
+            Item::Number(element) => Value::Keyword(symbols.intern(element.name())),
+            Item::Record(made_as) => Value::Symbol(made_as.name.clone()),
+        }),
         (Builtin::Nth, [list, index]) => nth(list, index),
         (Builtin::Reverse, [collection]) => reverse(collection),
         (Builtin::Repeat, [collection, options @ ..]) => repeat(collection, options),
@@ -983,7 +986,7 @@ fn of_kind(value: &Value, integers: fn(&Value) -> Value, floats: fn(f64) -> f64)
 
 fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, ErrorKind> {
     if let Err(kind) = check_numbers(arguments) {
-        let vectors = arguments.iter().any(|argument| matches!(argument, Value::Vector(_)));
+        let vectors = arguments.iter().any(lanes::is_numbers);
         return if vectors { lanes::arithmetic(operator, name, arguments) } else { Err(kind) };
     }
     let identity = (arguments.len() < 2).then_some(Value::Integer(operator.identity()));
