@@ -22,7 +22,8 @@ use crate::strings::{cased, decimals, every, join, pad, recase, split, string, t
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
 use crate::vector::{element, has_place, made, of, vector};
 use crate::walk::{
-    advance, chain, count, drop, flatten, half, mismatch, partition, replace, search, sequence, slice, take, zip,
+    advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, take,
+    zip,
 };
 
 const OPERAND: &str = "an identity stands in for a missing operand";
@@ -51,6 +52,7 @@ pub(crate) enum Builtin {
     Positive,
     Partition,
     Chain,
+    Opened,
     Flatten,
     Natural,
     Slice,
@@ -163,6 +165,7 @@ impl Builtin {
             "positive" => Self::Positive,
             "partition" => Self::Partition,
             "chain" => Self::Chain,
+            "opened" => Self::Opened,
             "flatten" => Self::Flatten,
             "natural" => Self::Natural,
             "slice" => Self::Slice,
@@ -459,6 +462,7 @@ pub(crate) fn compute(
         (Builtin::Identity, [value]) => Ok(value.clone()),
         (Builtin::Zip, [_, ..]) => zip(arguments),
         (Builtin::Chain, [things]) => chain(things),
+        (Builtin::Opened, [thing]) => opened(thing),
         (Builtin::Flatten, [things]) => flatten(things),
         (Builtin::Cycle, [collection, from, to]) => cycle(collection, from, to),
         (Builtin::Whole, [value]) => integer(value).cloned(),

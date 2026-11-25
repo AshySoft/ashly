@@ -210,7 +210,7 @@
               (let ((more (call outer end)))
                 (if (= more end)
                     (set ended true)
-                    (set current (generator more) thing (call current end)))))
+                    (set current (generator (inner opened more)) thing (call current end)))))
             thing)))
       (inner chain things)))
 

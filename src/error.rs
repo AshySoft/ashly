@@ -96,6 +96,7 @@ pub enum ErrorKind {
     NothingToReplace(Culprit),
     NothingToSplitAt(Culprit),
     NotWalkable(Culprit),
+    NotOpened(Culprit),
     NotAKey(Culprit),
     NotAPair(Culprit),
     NoKey(Culprit),
@@ -258,6 +259,7 @@ impl Display for ErrorKind {
             Self::NotASequence(value) => {
                 write!(f, "not a list, a vector, a string, an integer or a generator: {value}")
             }
+            Self::NotOpened(value) => write!(f, "not a list, a vector, a table, a string or a generator: {value}"),
             Self::NotWalkable(value) => {
                 write!(f, "not a list, a vector, a table, a string, an integer or a generator: {value}")
             }
