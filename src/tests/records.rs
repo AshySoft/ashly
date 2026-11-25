@@ -480,3 +480,35 @@ fn a_call_with_its_keywords_written_out_makes_its_record_at_once() {
         assert_eq!(listing.borrow().contains("  make #user/r :"), makes, "{form}");
     }
 }
+
+#[test]
+fn type_predicate_tells_whether_a_value_is_of_a_type() {
+    each(&[
+        ("(list (type? (point :x 1) '#point) (type? 5 '#point) (type? (point :x 1) 'int))", "(true false false)"),
+        (
+            "(map (fn (x) (type? x (type x))) (list 1 1.5 \"a\" 'a :a true () '(1) {} [1] (fn () 1) (point :x 1)))",
+            "(true true true true true true true true true true true true)",
+        ),
+        (
+            "(list (type? :a 'symbol) (type? :a 'keyword) (type? 1 'float) (type? 100000000000000000000 'int))",
+            "(false true false true)",
+        ),
+        (
+            "(record vector x) (list (type? [1] 'vector) (type? [1] '#vector) (type? (vector :x 1) '#vector) (type? (vector :x 1) 'vector))",
+            "(true false true false)",
+        ),
+        ("(type? (point :x 1) 'point)", "2:1: not a type: point"),
+        ("(type? 5 '#other)", "2:1: not a type: #user/other"),
+        ("(type? 5 'number)", "2:1: not a type: number"),
+        ("(type? 5 'record)", "2:1: not a type: record"),
+        ("(type? 5 :uint8)", "2:1: not a type: :uint8"),
+        ("(type? 5 \"int\")", "2:1: not a type: \"int\""),
+        ("(type? 5)", "2:1: wrong number of arguments: type?"),
+    ]);
+}
+
+#[test]
+fn a_record_is_still_of_its_type_when_another_takes_its_name() {
+    let loaded = loaded_in_turn(&["(record p x) (var p0 (p :x 1))", "(record p y)", "(type? p0 '#p)"]);
+    assert_eq!(loaded, "true");
+}

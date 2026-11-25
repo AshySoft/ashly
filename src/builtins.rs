@@ -85,6 +85,7 @@ pub(crate) enum Builtin {
     Length,
     Not,
     Type,
+    IsType,
     Gensym,
     Keyword,
     Symbol,
@@ -295,6 +296,7 @@ impl Builtin {
             "not" => Self::Not,
             "gensym" => Self::Gensym,
             "type" => Self::Type,
+            "type?" => Self::IsType,
             "keyword" => Self::Keyword,
             "symbol" => Self::Symbol,
             "number" => Self::Number,
@@ -566,6 +568,7 @@ pub(crate) fn compute(
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Type, [Value::Record(record)]) => Ok(Value::Symbol(record.made_as.name.clone())),
         (Builtin::Type, [value]) => Ok(Value::Symbol(symbols.intern(type_name(value)))),
+        (Builtin::IsType, [value, name]) => is_of_type(value, name, symbols).map(truth),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::Symbol, [value]) => symbol(value, symbols),
@@ -811,6 +814,21 @@ fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
         Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
         _ => Err(ErrorKind::HoldsNothing(culprit(collection))),
     }
+}
+
+const TYPES: [&str; 11] =
+    ["int", "float", "string", "symbol", "keyword", "boolean", "list", "table", "vector", "fn", "comma"];
+
+fn is_of_type(value: &Value, name: &Value, symbols: &Symbols) -> Result<bool, ErrorKind> {
+    let Value::Symbol(name) = name else { return Err(ErrorKind::NotAType(culprit(name))) };
+    let same = match value {
+        Value::Record(record) => record.made_as.name == *name,
+        _ => type_name(value) == name.name(),
+    };
+    if same || TYPES.contains(&name.name()) || symbols.type_named(name).is_some() {
+        return Ok(same);
+    }
+    Err(ErrorKind::NotAType(culprit(name.name())))
 }
 
 fn type_name(value: &Value) -> &'static str {
