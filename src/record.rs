@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::mem;
 use std::rc::Rc;
 
 use crate::builtins::equal;
@@ -7,7 +8,7 @@ use crate::mappings;
 use crate::modules;
 use crate::printer::{Culprit, culprit};
 use crate::reader::DEPTH_LIMIT;
-use crate::value::{Owned, Symbol, Value, dismantle, unshare};
+use crate::value::{Pending, Symbol, Value, dismantle, set_aside};
 use crate::vector::{Item, Vector, alike, of, position};
 use crate::vm::passed;
 
@@ -287,16 +288,18 @@ impl Record {
         self.is_a(&other.made_as) && self.bytes == other.bytes
     }
 
-    pub(crate) fn release(&mut self, owned: &mut Vec<Owned>) {
+    pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
         for value in &mut self.values {
-            unshare(value, owned);
+            set_aside(mem::replace(value, Value::Empty), pending);
         }
     }
 }
 
 impl Drop for Record {
     fn drop(&mut self) {
-        dismantle(|owned| self.release(owned));
+        if self.values.iter().any(Value::nests) {
+            dismantle(|pending| self.release(pending));
+        }
     }
 }
 

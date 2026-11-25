@@ -8,7 +8,7 @@ use crate::error::{ErrorKind, Position};
 use crate::hash;
 use crate::numbers::exact;
 use crate::printer::culprit;
-use crate::value::{Owned, Value, dismantle, unshare};
+use crate::value::{Pending, Value, dismantle, set_aside};
 
 const BITS: u32 = 5;
 const DEEPEST: u32 = 60;
@@ -175,21 +175,21 @@ impl Table {
         self.entries().map(|(_, value)| value)
     }
 
-    pub(crate) fn release(&mut self, owned: &mut Vec<Owned>) {
+    pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
         match &mut self.body {
             Body::Flat(pairs) => {
                 for (_, value) in pairs {
-                    unshare(value, owned);
+                    set_aside(mem::replace(value, Value::Empty), pending);
                 }
             }
-            Body::Trie(trie) => owned.extend(trie.root.take().and_then(Rc::into_inner).map(Owned::Node)),
+            Body::Trie(trie) => pending.extend(trie.root.take().map(Pending::Node)),
         }
     }
 }
 
 impl Drop for Table {
     fn drop(&mut self) {
-        dismantle(|owned| self.release(owned));
+        dismantle(|pending| self.release(pending));
     }
 }
 
@@ -317,25 +317,27 @@ impl Node {
         }
     }
 
-    pub(crate) fn release(&mut self, owned: &mut Vec<Owned>) {
+    pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
         for slot in self.slots.drain(..) {
             match slot {
-                Slot::Entry(entry) => owned.extend(Rc::into_inner(entry).map(Owned::Entry)),
-                Slot::Node(node) => owned.extend(Rc::into_inner(node).map(Owned::Node)),
+                Slot::Entry(entry) => pending.push(Pending::Entry(entry)),
+                Slot::Node(node) => pending.push(Pending::Node(node)),
             }
         }
     }
 }
 
 impl Entry {
-    pub(crate) fn release(&mut self, owned: &mut Vec<Owned>) {
-        unshare(&mut self.value, owned);
+    pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
+        set_aside(mem::replace(&mut self.value, Value::Empty), pending);
     }
 }
 
 impl Drop for Entry {
     fn drop(&mut self) {
-        dismantle(|owned| self.release(owned));
+        if self.value.nests() {
+            dismantle(|pending| self.release(pending));
+        }
     }
 }
 

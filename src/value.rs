@@ -64,14 +64,14 @@ pub(crate) struct Symbols {
     made: u64,
 }
 
-pub(crate) enum Owned {
-    Cons(Cons),
-    Function(Function),
-    Env(Env),
-    Table(Table),
-    Record(Record),
-    Node(Node),
-    Entry(Entry),
+pub(crate) enum Pending {
+    Cons(Rc<Cons>),
+    Function(Rc<Function>),
+    Env(Rc<Env>),
+    Table(Rc<Table>),
+    Record(Rc<Record>),
+    Node(Rc<Node>),
+    Entry(Rc<Entry>),
 }
 
 impl Clone for Value {
@@ -114,6 +114,14 @@ impl Value {
         if matches!(self, Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_)) {
             mem::forget(self);
         }
+    }
+
+    #[inline]
+    pub(crate) fn nests(&self) -> bool {
+        matches!(
+            self,
+            Self::Cons(_) | Self::Table(_) | Self::Record(_) | Self::Function(_) | Self::Comma(_) | Self::CommaAt(_)
+        )
     }
 
     pub(crate) fn is_list(&self) -> bool {
@@ -191,28 +199,40 @@ impl Hash for Symbol {
 }
 
 impl Cons {
-    fn release(&mut self, owned: &mut Vec<Owned>) {
-        unshare(&mut self.first, owned);
-        unshare(&mut self.rest, owned);
+    fn release(&mut self, pending: &mut Vec<Pending>) {
+        let (mut first, mut rest) = self.parts();
+        loop {
+            set_aside(first, pending);
+            let Value::Cons(cell) = rest else { return };
+            let Some(mut cell) = Rc::into_inner(cell) else { return };
+            (first, rest) = cell.parts();
+            mem::forget(cell);
+        }
+    }
+
+    fn parts(&mut self) -> (Value, Value) {
+        (mem::replace(&mut self.first, Value::Empty), mem::replace(&mut self.rest, Value::Empty))
     }
 }
 
 impl Function {
-    fn release(&mut self, owned: &mut Vec<Owned>) {
-        owned.extend(self.env.take().and_then(Rc::into_inner).map(Owned::Env));
+    fn release(&mut self, pending: &mut Vec<Pending>) {
+        if let Some(mut env) = self.env.take().and_then(Rc::into_inner) {
+            env.release(pending);
+        }
     }
 }
 
 impl Env {
-    fn release(&mut self, owned: &mut Vec<Owned>) {
+    fn release(&mut self, pending: &mut Vec<Pending>) {
         for upvalue in self.upvalues.drain(..) {
             match upvalue {
                 Upvalue::Cell(cell) => {
                     if let Some(cell) = Rc::into_inner(cell) {
-                        unshare(&mut cell.into_inner(), owned);
+                        set_aside(cell.into_inner(), pending);
                     }
                 }
-                Upvalue::Group(env) => owned.extend(Rc::into_inner(env).map(Owned::Env)),
+                Upvalue::Group(env) => pending.push(Pending::Env(env)),
                 Upvalue::Tag(_) => {}
             }
         }
@@ -220,42 +240,52 @@ impl Env {
 }
 
 impl Drop for Cons {
+    #[inline]
     fn drop(&mut self) {
-        dismantle(|owned| self.release(owned));
+        if self.first.nests() || self.rest.nests() {
+            dismantle(|pending| self.release(pending));
+        }
     }
 }
 
 impl Drop for Function {
+    #[inline]
     fn drop(&mut self) {
-        dismantle(|owned| self.release(owned));
-    }
-}
-
-pub(crate) fn dismantle(release: impl FnOnce(&mut Vec<Owned>)) {
-    let mut owned = Vec::new();
-    release(&mut owned);
-    while let Some(mut next) = owned.pop() {
-        match &mut next {
-            Owned::Cons(cell) => cell.release(&mut owned),
-            Owned::Function(function) => function.release(&mut owned),
-            Owned::Env(env) => env.release(&mut owned),
-            Owned::Table(table) => table.release(&mut owned),
-            Owned::Record(record) => record.release(&mut owned),
-            Owned::Node(node) => node.release(&mut owned),
-            Owned::Entry(entry) => entry.release(&mut owned),
+        if self.env.is_some() {
+            dismantle(|pending| self.release(pending));
         }
     }
 }
 
-pub(crate) fn unshare(value: &mut Value, owned: &mut Vec<Owned>) {
-    match mem::replace(value, Value::Empty) {
-        Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
-            owned.extend(Rc::into_inner(cell).map(Owned::Cons));
+pub(crate) fn dismantle(release: impl FnOnce(&mut Vec<Pending>)) {
+    let mut pending = Vec::new();
+    release(&mut pending);
+    while let Some(next) = pending.pop() {
+        match next {
+            Pending::Cons(cell) => last(cell, |cell| cell.release(&mut pending)),
+            Pending::Function(function) => last(function, |function| function.release(&mut pending)),
+            Pending::Env(env) => last(env, |env| env.release(&mut pending)),
+            Pending::Table(table) => last(table, |table| table.release(&mut pending)),
+            Pending::Record(record) => last(record, |record| record.release(&mut pending)),
+            Pending::Node(node) => last(node, |node| node.release(&mut pending)),
+            Pending::Entry(entry) => last(entry, |entry| entry.release(&mut pending)),
         }
-        Value::Function(function) => owned.extend(Rc::into_inner(function).map(Owned::Function)),
-        Value::Table(table) => owned.extend(Rc::into_inner(table).map(Owned::Table)),
-        Value::Record(record) => owned.extend(Rc::into_inner(record).map(Owned::Record)),
-        _ => {}
+    }
+}
+
+fn last<T>(shared: Rc<T>, release: impl FnOnce(&mut T)) {
+    if let Some(mut owned) = Rc::into_inner(shared) {
+        release(&mut owned);
+    }
+}
+
+pub(crate) fn set_aside(value: Value, pending: &mut Vec<Pending>) {
+    match value {
+        Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => pending.push(Pending::Cons(cell)),
+        Value::Function(function) => pending.push(Pending::Function(function)),
+        Value::Table(table) => pending.push(Pending::Table(table)),
+        Value::Record(record) => pending.push(Pending::Record(record)),
+        flat => flat.release(),
     }
 }
 
