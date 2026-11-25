@@ -151,17 +151,22 @@ fn is_vector_form(cell: &Cons) -> bool {
     is_vector(&cell.first) && literal(&items(&cell.rest).cloned().collect::<Vec<_>>()).is_none()
 }
 
-fn write_number(number: &Value, f: &mut Formatter<'_>, groups: bool) -> fmt::Result {
-    let digits = match number {
-        Value::Integer(integer) => integer.to_string(),
-        Value::Big(integer) => integer.to_string(),
-        Value::Float(float) if float.get().fract() == 0.0 => format!("{}.0", float.get()),
-        Value::Float(float) => float.get().to_string(),
+pub(crate) fn write_digits(number: &Value, out: &mut impl Write) -> fmt::Result {
+    match number {
+        Value::Integer(integer) => write!(out, "{integer}"),
+        Value::Big(integer) => write!(out, "{integer}"),
+        Value::Float(float) if float.get().fract() == 0.0 => write!(out, "{}.0", float.get()),
+        Value::Float(float) => write!(out, "{}", float.get()),
         _ => unreachable!("only numbers are written as such"),
-    };
-    if !groups {
-        return f.write_str(&digits);
     }
+}
+
+fn write_number(number: &Value, f: &mut Formatter<'_>, groups: bool) -> fmt::Result {
+    if !groups {
+        return write_digits(number, f);
+    }
+    let mut digits = String::new();
+    write_digits(number, &mut digits)?;
     let start = usize::from(digits.starts_with('-'));
     let end = digits.find('.').unwrap_or(digits.len());
     for (at, digit) in digits.char_indices() {

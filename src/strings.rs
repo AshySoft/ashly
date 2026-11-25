@@ -5,11 +5,13 @@ use std::rc::Rc;
 
 use crate::builtins::{natural, option, options};
 use crate::error::ErrorKind;
-use crate::printer::{Ungrouped, culprit};
+use crate::printer::{Ungrouped, culprit, write_digits};
 use crate::value::Value;
 use crate::walk::{advance, start};
 
 const MOST_DECIMALS: usize = 1074;
+const ROOM: usize = 8;
+const WRITTEN: &str = "a string takes every write";
 
 const COMBINED_ACCENTS: RangeInclusive<char> = '\u{300}'..='\u{36f}';
 
@@ -17,7 +19,7 @@ pub(crate) fn string(values: &[Value]) -> Value {
     if let [string @ Value::String(_)] = values {
         return string.clone();
     }
-    let mut text = String::new();
+    let mut text = String::with_capacity(values.iter().map(room).sum());
     for value in values {
         write_text(&mut text, value);
     }
@@ -147,6 +149,15 @@ pub(crate) fn write_text(text: &mut String, value: &Value) {
     match value {
         Value::String(string) => text.push_str(string),
         Value::Symbol(symbol) | Value::Keyword(symbol) => text.push_str(symbol.name()),
-        _ => write!(text, "{}", Ungrouped(value)).expect("a string takes every write"),
+        Value::Integer(_) | Value::Big(_) | Value::Float(_) => write_digits(value, text).expect(WRITTEN),
+        _ => write!(text, "{}", Ungrouped(value)).expect(WRITTEN),
+    }
+}
+
+fn room(value: &Value) -> usize {
+    match value {
+        Value::String(string) => string.len(),
+        Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().len(),
+        _ => ROOM,
     }
 }
