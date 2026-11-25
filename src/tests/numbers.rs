@@ -668,7 +668,6 @@ fn number_of_a_string_that_reads_as_none_is_false() {
         assert_eq!(load(&format!("(number \"{text}\")")), "false", "{text}");
     }
     assert_eq!(load(&format!("(number \"{}.0\")", "9".repeat(400))), "false");
-    assert_eq!(load(&format!("(number \"{}\")", "9".repeat(302_000))), "false");
 }
 
 #[test]

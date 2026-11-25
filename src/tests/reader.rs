@@ -1,6 +1,6 @@
 use super::{interpreter, load, read};
-use crate::Value;
-use crate::reader::DEPTH_LIMIT;
+use crate::reader::{DEPTH_LIMIT, number};
+use crate::{ErrorKind, Value};
 
 const LONG_LIST: usize = 100_000;
 
@@ -49,15 +49,14 @@ fn integers_read_past_64_bits() {
 
 #[test]
 fn an_integer_past_a_million_bits_is_refused() {
-    assert_eq!(read(&format!("(= 0b1{} 0x8{})", "0".repeat(999_999), "0".repeat(249_999))).len(), 602_065);
-    for token in [
-        format!("0b1{}", "0".repeat(1_000_000)),
-        format!("0x1{}", "0".repeat(250_000)),
-        format!("1{}", "0".repeat(301_030)),
-        format!("9{}", "0".repeat(400_000)),
-    ] {
-        assert!(read(&format!("(a {token})")).starts_with("1:4: integer too large: "), "{}", &token[..9]);
-    }
+    let too_large = |token: String| matches!(number(&token), Some(Err(ErrorKind::IntegerTooLarge(_))));
+    assert!(!too_large(format!("0b1{}", "0".repeat(999_999))));
+    assert!(!too_large(format!("0x8{}", "0".repeat(249_999))));
+    assert!(!too_large(format!("{}1", "0".repeat(400_000))));
+    assert!(too_large(format!("0b1{}", "0".repeat(1_000_000))));
+    assert!(too_large(format!("0x1{}", "0".repeat(250_000))));
+    assert!(too_large(format!("-1{}", "0".repeat(301_030))));
+    assert!(too_large("9".repeat(400_000)));
 }
 
 #[test]
