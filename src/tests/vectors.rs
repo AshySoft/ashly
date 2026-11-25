@@ -434,3 +434,27 @@ fn arithmetic_of_long_vectors_reaches_every_position() {
         ("(= (* (vector :float 3000) 2) (vector :float (map (fn (n) (* 2.0 n)) 3000)))", "true"),
     ]);
 }
+
+#[test]
+fn broadcast_calls_a_function_at_every_position() {
+    each(&[
+        (
+            "(list (broadcast 'sqrt [1 4 9]) (broadcast 'expt [1 2 3] 2) (broadcast 'expt 2 [1 2 3]))",
+            "([1.0 2.0 3.0] [1 4 9] [2 4 8])",
+        ),
+        ("(broadcast (fn (x y) (if (> x y) x y)) [1 5] [4 2])", "[4 5]"),
+        ("(list (broadcast 'get '((1 10) (2 20)) [2 1]) (broadcast 'max [1 5] [:uint8 4 2] 3))", "([20 10] [4 5])"),
+        ("(list (broadcast 'abs []) (broadcast 'int [1.5 2.5]) (broadcast 'list? [1]))", "1:54: not a number: false"),
+        (
+            "(list (broadcast 'abs []) (broadcast 'int [1.5 2.5]) (broadcast (always 7) [:int8 1 2]))",
+            "([] [1 2] [7 7])",
+        ),
+        ("(let ((seen ())) (broadcast (fn (x) (set seen (cons x seen)) x) [1 2]) seen)", "(2 1)"),
+        ("(broadcast '+ [1 2] [1])", "1:1: lengths differ: 2 and 1"),
+        ("(broadcast 'sqrt 4)", "1:1: not a vector: 4"),
+        ("(broadcast 'sqrt '(4))", "1:1: not a vector: (4)"),
+        ("(broadcast (fn (x) (if (= x 1) 1 0.5)) [1 2])", "1:1: not all of one kind: 0.5"),
+        ("(broadcast 'sqrt)", "1:1: wrong number of arguments: broadcast"),
+        ("(broadcast 'sqrt [1] [2])", "1:1: wrong number of arguments: sqrt"),
+    ]);
+}

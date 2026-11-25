@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::analyzer::items;
 use crate::builtins::{OPERAND, Operator, float_step};
 use crate::error::ErrorKind;
 use crate::numbers::{float, number, step};
@@ -24,6 +25,15 @@ pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value])
         }
     };
     Ok(Value::Vector(Rc::new(result)))
+}
+
+pub(crate) fn rows(values: &Value) -> Result<Value, ErrorKind> {
+    let values: Vec<Value> = items(values).cloned().collect();
+    let rows = (0..length(&values)?).map(|at| {
+        let row: Vec<Value> = values.iter().map(|value| lane(value, at)).collect();
+        Value::list(&row)
+    });
+    Ok(Value::list(&rows.collect::<Vec<_>>()))
 }
 
 fn is_lane(value: &Value) -> bool {

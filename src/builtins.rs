@@ -7,7 +7,7 @@ use std::slice;
 use crate::analyzer::{elements, items};
 use crate::bits::{self, Logic};
 use crate::error::ErrorKind;
-use crate::lanes;
+use crate::lanes::{self, rows};
 use crate::mappings::{
     Index, each, gather, get, get_each, is_alist, is_plist, lookup, only, pairs, table, with, without,
 };
@@ -42,6 +42,8 @@ pub(crate) enum Builtin {
     Vector,
     VectorOf,
     VectorType,
+    Rows,
+    Literal,
     Nth,
     Repeat,
     Reverse,
@@ -157,6 +159,8 @@ impl Builtin {
         match name {
             "zip" => Self::Zip,
             "vector" => Self::Vector,
+            "rows" => Self::Rows,
+            "literal" => Self::Literal,
             "join" => Self::Join,
             "trim" => Self::Trim,
             "print" => Self::Print,
@@ -454,6 +458,8 @@ pub(crate) fn compute(
         (Builtin::Append, lists) => append(lists),
         (Builtin::Vector, [element, things]) => vector(element, things),
         (Builtin::VectorOf, [element, numbers @ ..]) => made(element, numbers),
+        (Builtin::Rows, [values]) => rows(values),
+        (Builtin::Literal, [numbers]) => made(&Value::False, &items(numbers).cloned().collect::<Vec<_>>()),
         (Builtin::VectorType, [value]) => Ok(Value::Keyword(symbols.intern(of(value)?.element().name()))),
         (Builtin::Nth, [list, index]) => nth(list, index),
         (Builtin::Reverse, [collection]) => reverse(collection),

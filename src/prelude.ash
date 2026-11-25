@@ -127,6 +127,12 @@
 (fn vector (type things)
   (inner vector type (if (fn? things) (collect things) things)))
 
+(fn broadcast (f value more...)
+  (let ((made ()))
+    (for (row (inner rows (cons value more)))
+      (set made (cons (call f row...) made)))
+    (inner literal (reverse made))))
+
 (fn listed (value)
   (if (list? value) value (list value)))
 
