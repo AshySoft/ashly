@@ -76,7 +76,7 @@
            (case head
              (quote parts)
              (backquote parts)
-             ((fn macro) (if (symbol? (first parts)) (definition parts hidden) (function parts hidden)))
+             ((fn macro method) (if (symbol? (first parts)) (definition parts hidden) (function parts hidden)))
              (record (if (full? parts)
                          (cons (first parts) (collect (fn (field) (field-of field hidden)) (rest parts) ()))
                          parts))
@@ -100,7 +100,7 @@
                (fill (pairs form) hidden form)
                (and (full? form) (symbol? (first form)))
                (let ((head (first form)) (parts (rest form)))
-                 (if (and (full? parts) (holds? '(quote backquote let for flet case fn macro record) head))
+                 (if (and (full? parts) (holds? '(quote backquote let for flet case fn macro method record) head))
                      (cons head (special head parts hidden))
                      (let ((expanded (if (holds? hidden head) form (expand form))))
                        (if (= expanded form)

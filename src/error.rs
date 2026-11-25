@@ -61,6 +61,11 @@ pub enum ErrorKind {
     UsedAsCores(Culprit),
     Constant(Culprit),
     RestAndKeywords(&'static str),
+    RestInMethod,
+    NoMethods(Culprit),
+    NoMethod(Culprit, String),
+    NeitherCloser(Culprit, String),
+    MethodCount(Culprit, usize),
     NamedTwice(Culprit),
     DefinedTwice(Culprit),
     Misplaced(&'static str),
@@ -235,6 +240,13 @@ impl Display for ErrorKind {
             Self::UsedAsCores(name) => write!(f, "already used as core's: {name}, write #/{name} there"),
             Self::PlainReserved(name) => write!(f, "reserved name: {name}, write #{name} to define your own"),
             Self::RestAndKeywords(form) => write!(f, "a rest and keywords in one {form}"),
+            Self::RestInMethod => f.write_str("a rest parameter in a method"),
+            Self::NoMethods(name) => write!(f, "no methods: {name}"),
+            Self::NoMethod(name, types) => write!(f, "no method: {name} of {types}"),
+            Self::NeitherCloser(name, clash) => write!(f, "{name} of {clash} is closer"),
+            Self::MethodCount(name, count) => {
+                write!(f, "methods of {name} take {count} argument{}", if *count == 1 { "" } else { "s" })
+            }
             Self::NamedTwice(name) => write!(f, "named twice: {name}"),
             Self::DefinedTwice(name) => write!(f, "defined twice: {name}"),
             Self::Misplaced(form) => write!(f, "misplaced {form}"),

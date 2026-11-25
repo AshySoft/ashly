@@ -37,6 +37,7 @@ impl Liveness {
             | Kind::Lambda(_)
             | Kind::Fn(..)
             | Kind::Macro(..)
+            | Kind::Method(_)
             | Kind::Missing(_) => {}
             Kind::Local(local, last) => {
                 let place = Rc::as_ptr(local);

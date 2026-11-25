@@ -862,7 +862,7 @@ fn is_named(value: &Value, name: &Symbol, symbols: &mut Symbols) -> bool {
     symbols.groups.holds(name, &own)
 }
 
-fn type_name(value: &Value) -> &'static str {
+pub(crate) fn type_name(value: &Value) -> &'static str {
     match value {
         Value::Integer(_) | Value::Big(_) => "int",
         Value::Float(_) => "float",

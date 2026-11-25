@@ -223,6 +223,7 @@ fn a_function_may_not_be_named_after_a_special_or_defining_form() {
         "macro",
         "record",
         "type-group",
+        "method",
     ];
     for name in reserved {
         assert_eq!(

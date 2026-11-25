@@ -3,11 +3,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use crate::Interpreter;
 use crate::error::{Error, ErrorKind, Position};
+use crate::methods::Signature;
 use crate::modules::{OWN, Shorts, USER};
 use crate::printer::culprit;
 use crate::value::Symbol;
+use crate::{Interpreter, Operator};
 
 pub(crate) struct Module {
     pub(crate) name: Rc<str>,
@@ -15,6 +16,7 @@ pub(crate) struct Module {
     pub(crate) variables: HashSet<Symbol>,
     pub(crate) operators: HashSet<Symbol>,
     pub(crate) types: HashSet<Symbol>,
+    pub(crate) methods: HashMap<Symbol, Vec<Signature>>,
     pub(crate) shadows: HashSet<String>,
     pub(crate) cores: HashSet<Symbol>,
     progress: Option<Progress>,
@@ -34,6 +36,7 @@ impl Module {
             variables: HashSet::new(),
             operators: HashSet::new(),
             types: HashSet::new(),
+            methods: HashMap::new(),
             shadows: HashSet::new(),
             cores: HashSet::new(),
             progress: None,
@@ -62,6 +65,7 @@ impl Interpreter {
             module.variables.clear();
             module.operators.clear();
             module.types.clear();
+            module.methods.clear();
             module.cores.clear();
         }
     }
@@ -78,6 +82,13 @@ impl Interpreter {
         let module = &self.modules[source as usize];
         if *module.name != *USER {
             self.symbols.groups.keep(&module.name, &module.types);
+            for (name, operator) in self.operators.names.iter().zip(&mut self.operators.values) {
+                if let Some(Operator::Methods(methods)) = operator
+                    && !methods.keep(&module.name, module.methods.get(name).map_or(&[], Vec::as_slice))
+                {
+                    *operator = None;
+                }
+            }
         }
     }
 

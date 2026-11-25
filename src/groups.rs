@@ -9,6 +9,7 @@ type Part = (Rc<str>, Box<[Symbol]>);
 pub(crate) struct Groups {
     parts: HashMap<Symbol, Vec<Part>>,
     held: HashMap<Symbol, HashSet<Symbol>>,
+    pub(crate) version: u64,
 }
 
 impl Groups {
@@ -48,6 +49,7 @@ impl Groups {
     }
 
     fn gather(&mut self) {
+        self.version += 1;
         self.held = self.parts.keys().map(|group| (group.clone(), self.reached([group]))).collect();
     }
 

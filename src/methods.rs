@@ -1,0 +1,257 @@
+use std::cmp::Ordering;
+use std::rc::Rc;
+
+use crate::builtins::{equal, type_name};
+use crate::groups::Groups;
+use crate::value::{Function, Symbol, Symbols, Value};
+
+const MOST_KNOWN: usize = 64;
+
+#[derive(Clone)]
+pub(crate) enum Wanted {
+    Any,
+    Named(Symbol),
+    Equal(Value),
+}
+
+pub(crate) type Signature = Rc<[Wanted]>;
+
+pub(crate) struct Method {
+    pub(crate) wanted: Signature,
+    pub(crate) module: Rc<str>,
+    pub(crate) function: Rc<Function>,
+}
+
+#[derive(Default)]
+pub(crate) struct Methods {
+    count: usize,
+    held: Vec<Method>,
+    known: Vec<(Box<[u64]>, Found)>,
+    version: u64,
+}
+
+enum Found {
+    One(usize),
+    Ordered(Box<[usize]>),
+    Tied(Box<[usize]>),
+}
+
+pub(crate) enum Unfit {
+    Count,
+    None(String),
+    Neither(String),
+}
+
+pub(crate) enum Clash {
+    Count(usize),
+    Twice,
+}
+
+impl Wanted {
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Any, Self::Any) => true,
+            (Self::Named(name), Self::Named(other)) => name == other,
+            (Self::Equal(value), Self::Equal(other)) => equal(value, other),
+            _ => false,
+        }
+    }
+
+    fn may_fit(&self, own: &Symbol, groups: &Groups) -> bool {
+        match self {
+            Self::Any | Self::Equal(_) => true,
+            Self::Named(name) => name == own || groups.holds(name, own),
+        }
+    }
+
+    fn fits(&self, argument: &Value) -> bool {
+        match self {
+            Self::Any | Self::Named(_) => true,
+            Self::Equal(value) => equal(value, argument),
+        }
+    }
+
+    fn closer(&self, other: &Self, own: &Symbol, groups: &Groups) -> Result<Ordering, (Symbol, Symbol)> {
+        let rank = |wanted: &Self| match wanted {
+            Self::Any => 0,
+            Self::Named(name) if name != own => 1,
+            Self::Named(_) => 2,
+            Self::Equal(_) => 3,
+        };
+        match (self, other) {
+            (Self::Named(name), Self::Named(outer)) if name != outer && rank(self) == rank(other) => {
+                if groups.holds(outer, name) {
+                    Ok(Ordering::Greater)
+                } else if groups.holds(name, outer) {
+                    Ok(Ordering::Less)
+                } else {
+                    Err((name.clone(), outer.clone()))
+                }
+            }
+            _ => Ok(rank(self).cmp(&rank(other))),
+        }
+    }
+}
+
+pub(crate) fn alike(wanted: &[Wanted], other: &[Wanted]) -> bool {
+    wanted.len() == other.len() && wanted.iter().zip(other).all(|(wanted, other)| wanted.is(other))
+}
+
+impl Method {
+    fn is_stale(&self, module: &str, loaded: &[Signature]) -> bool {
+        *self.module == *module && !loaded.iter().any(|wanted| alike(wanted, &self.wanted))
+    }
+}
+
+impl Methods {
+    pub(crate) fn add(&mut self, method: Method, loaded: &[Signature]) -> Result<(), Clash> {
+        let count = method.wanted.len();
+        if count != self.count {
+            if self.held.iter().any(|held| !held.is_stale(&method.module, loaded)) {
+                return Err(Clash::Count(self.count));
+            }
+            self.held.clear();
+            self.count = count;
+        }
+        self.known.clear();
+        match self.held.iter_mut().find(|held| alike(&held.wanted, &method.wanted)) {
+            Some(held) if held.module != method.module => return Err(Clash::Twice),
+            Some(held) => *held = method,
+            None => self.held.push(method),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn keep(&mut self, module: &str, loaded: &[Signature]) -> bool {
+        self.held.retain(|held| !held.is_stale(module, loaded));
+        self.known.clear();
+        !self.held.is_empty()
+    }
+
+    pub(crate) fn choose(&mut self, arguments: &[Value], symbols: &mut Symbols) -> Result<&Rc<Function>, Unfit> {
+        let Some(arguments) = arguments.get(..self.count) else { return Err(Unfit::Count) };
+        if self.version != symbols.groups.version {
+            self.version = symbols.groups.version;
+            self.known.clear();
+        }
+        let same = |(kinds, _): &(Box<[u64]>, Found)| {
+            kinds.iter().zip(arguments).all(|(kind, argument)| *kind == kind_of(argument))
+        };
+        let at = match self.known.iter().position(same) {
+            Some(at) => at,
+            None => self.learn(arguments, symbols)?,
+        };
+        let fits = |method: &&usize| {
+            let wanted = self.held[**method].wanted.iter();
+            wanted.zip(arguments).all(|(wanted, argument)| wanted.fits(argument))
+        };
+        let chosen = match &self.known[at].1 {
+            Found::One(method) => *method,
+            Found::Ordered(methods) => match methods.iter().find(fits) {
+                Some(method) => *method,
+                None => return Err(Unfit::None(listed(&types(arguments, symbols)))),
+            },
+            Found::Tied(methods) => {
+                let fitting: Vec<usize> = methods.iter().filter(fits).copied().collect();
+                self.closest(&fitting, &types(arguments, symbols), &symbols.groups)?
+            }
+        };
+        Ok(&self.held[chosen].function)
+    }
+
+    fn learn(&mut self, arguments: &[Value], symbols: &mut Symbols) -> Result<usize, Unfit> {
+        let owns = types(arguments, symbols);
+        let fits =
+            |method: &Method| method.wanted.iter().zip(&owns).all(|(wanted, own)| wanted.may_fit(own, &symbols.groups));
+        let fitting: Vec<usize> = (0..self.held.len()).filter(|&at| fits(&self.held[at])).collect();
+        let by_value = |&at: &usize| self.held[at].wanted.iter().any(|wanted| matches!(wanted, Wanted::Equal(_)));
+        let found = if fitting.iter().any(by_value) {
+            self.ordered(fitting, &owns, &symbols.groups)
+        } else {
+            Found::One(self.closest(&fitting, &owns, &symbols.groups)?)
+        };
+        if self.known.len() == MOST_KNOWN {
+            self.known.clear();
+        }
+        self.known.push((arguments.iter().map(kind_of).collect(), found));
+        Ok(self.known.len() - 1)
+    }
+
+    fn compare(
+        &self,
+        left: usize,
+        right: usize,
+        owns: &[Symbol],
+        groups: &Groups,
+    ) -> Result<Ordering, (Symbol, Symbol)> {
+        let pairs = self.held[left].wanted.iter().zip(&self.held[right].wanted[..]).zip(owns);
+        let mut compared = pairs.map(|((left, right), own)| left.closer(right, own, groups));
+        compared.find(|found| !matches!(found, Ok(Ordering::Equal))).unwrap_or(Ok(Ordering::Equal))
+    }
+
+    fn ordered(&self, mut fitting: Vec<usize>, owns: &[Symbol], groups: &Groups) -> Found {
+        let compare = |left, right| self.compare(left, right, owns, groups);
+        let tied = fitting.iter().any(|&one| fitting.iter().any(|&other| compare(one, other).is_err()));
+        if tied {
+            return Found::Tied(fitting.into());
+        }
+        let mut ordered = Vec::with_capacity(fitting.len());
+        while !fitting.is_empty() {
+            let closest = fitting
+                .iter()
+                .position(|&one| fitting.iter().all(|&other| !matches!(compare(other, one), Ok(Ordering::Greater))));
+            ordered.push(fitting.remove(closest.unwrap_or_default()));
+        }
+        Found::Ordered(ordered.into())
+    }
+
+    fn closest(&self, fitting: &[usize], owns: &[Symbol], groups: &Groups) -> Result<usize, Unfit> {
+        let &[mut best, ref others @ ..] = fitting else { return Err(Unfit::None(listed(owns))) };
+        for &other in others {
+            if matches!(self.compare(other, best, owns, groups), Ok(Ordering::Greater)) {
+                best = other;
+            }
+        }
+        for &other in fitting.iter().filter(|&&other| other != best) {
+            if let Err((name, outer)) = self.compare(best, other, owns, groups) {
+                let clash = format!("{}: neither {} nor {}", listed(owns), name.name(), outer.name());
+                return Err(Unfit::Neither(clash));
+            }
+        }
+        Ok(best)
+    }
+}
+
+fn types(arguments: &[Value], symbols: &mut Symbols) -> Vec<Symbol> {
+    let own = |argument: &Value| match argument {
+        Value::Record(record) => record.made_as.name.clone(),
+        other => symbols.intern(type_name(other)),
+    };
+    arguments.iter().map(own).collect()
+}
+
+fn kind_of(value: &Value) -> u64 {
+    match value {
+        Value::Empty | Value::Cons(_) => 0,
+        Value::False | Value::True => 1,
+        Value::Integer(_) | Value::Big(_) => 2,
+        Value::Float(_) => 3,
+        Value::Symbol(_) => 4,
+        Value::Keyword(_) => 5,
+        Value::Table(_) => 6,
+        Value::Vector(_) => 7,
+        Value::String(_) => 8,
+        Value::Function(_) => 9,
+        Value::Comma(_) | Value::CommaAt(_) => 10,
+        Value::Record(record) => record.made_as.name.address(),
+    }
+}
+
+fn listed(types: &[Symbol]) -> String {
+    let names: Vec<&str> = types.iter().map(Symbol::name).collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [others @ .., last] => format!("{} and {last}", others.join(", ")),
+    }
+}

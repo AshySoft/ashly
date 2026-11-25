@@ -3,8 +3,8 @@ use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::analyzer::{
-    Binding, Block, Callee, Clause, Group, Key, Kind, Lambda, Local, Make, Node, Parameters, Parts, Path, Target,
-    Template, Variable,
+    Binding, Block, Callee, Clause, Group, Key, Kind, Lambda, Local, Make, Method, Node, Parameters, Parts, Path,
+    Target, Template, Variable,
 };
 use crate::builtins::Builtin;
 use crate::code::{self, Access, Code, GroupCode, Holder, Nested, Op, Row, Tail, Update};
@@ -240,6 +240,7 @@ impl<'a> Compiler<'a> {
             Kind::Return(block, value) => self.return_from(block, value, at),
             Kind::Fn(name, lambda) => self.define(name, lambda, at, false),
             Kind::Macro(name, lambda) => self.define(name, lambda, at, true),
+            Kind::Method(method) => self.method(method, at),
             Kind::Var(name, value) => {
                 self.node(value, false);
                 let global = self.interpreter.globals.id(name);
@@ -261,6 +262,16 @@ impl<'a> Compiler<'a> {
             Kind::Missing(keyword) => self.missing(keyword, at),
             Kind::Template(template) => self.build(template, at),
         }
+    }
+
+    fn method(&mut self, method: &Method, at: Position) {
+        let Method { name, wanted, lambda, source } = method;
+        let function = self.nested(lambda);
+        let global = self.interpreter.operators.id(name);
+        let method = code::MethodCode { global, function, wanted: Rc::clone(wanted), source: *source };
+        let method = push(&mut self.state().code.methods, method);
+        self.emit(Op::DefineMethod(method), at);
+        self.constant(Value::Symbol(name.clone()), at);
     }
 
     fn record(&mut self, made_as: &Rc<Type>, fields: &[Node], at: Position) {

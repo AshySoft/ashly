@@ -5,6 +5,7 @@ use std::{iter, mem, ptr};
 
 use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
+use crate::methods::{Signature, Wanted, alike};
 use crate::modules::{self, CORE, USER};
 use crate::printer::{culprit, is_vector, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
@@ -14,7 +15,7 @@ use crate::value::{Cons, Symbol, Value};
 use crate::vector::{Element, Item};
 use crate::{Interpreter, Operator};
 
-pub(crate) const RESERVED: [&str; 19] = [
+pub(crate) const RESERVED: [&str; 20] = [
     "quote",
     "backquote",
     "vector-of",
@@ -34,6 +35,7 @@ pub(crate) const RESERVED: [&str; 19] = [
     "macro",
     "record",
     "type-group",
+    "method",
 ];
 
 const IGNORED: &str = "_";
@@ -61,6 +63,7 @@ pub(crate) enum Kind {
     Return(Rc<Block>, Box<Node>),
     Fn(Symbol, Rc<Lambda>),
     Macro(Symbol, Rc<Lambda>),
+    Method(Box<Method>),
     Var(Symbol, Box<Node>),
     Call(Box<Callee>, Box<[Node]>),
     Spread(Box<Callee>, Box<[(Node, bool)]>),
@@ -70,6 +73,13 @@ pub(crate) enum Kind {
     Missing(Symbol),
     Path(Box<Path>),
     Make(Box<Make>),
+}
+
+pub(crate) struct Method {
+    pub(crate) name: Symbol,
+    pub(crate) wanted: Signature,
+    pub(crate) lambda: Rc<Lambda>,
+    pub(crate) source: u32,
 }
 
 pub(crate) struct Make {
@@ -505,6 +515,7 @@ impl<'a> Analyzer<'a> {
             "return" => self.return_from(parts, at),
             "fn" if unnamed(parts.first().copied()) => self.closure(parts, at),
             "fn" | "macro" => self.define(parts, at, form),
+            "method" => self.method(parts, at),
             "var" => self.var(parts, at),
             "record" => self.record(parts, at),
             "type-group" => self.type_group(parts, at),
@@ -829,6 +840,99 @@ impl<'a> Analyzer<'a> {
             return fail(ErrorKind::DefinedTwice(culprit(shown)), at);
         }
         Ok((name, written))
+    }
+
+    fn method(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[defined, parameters, ref body @ ..] = parts else { return malformed("method", at) };
+        if body.is_empty() {
+            return malformed("method", at);
+        }
+        let (name, written) = self.method_name(defined, at)?;
+        let (wanted, parameters) = self.wanted(parameters, at)?;
+        let methods = self.interpreter.module_mut(self.source).methods.entry(name.clone()).or_default();
+        if methods.iter().any(|method| alike(method, &wanted)) {
+            let shown = self.interpreter.shown(name.name(), &self.module);
+            return fail(ErrorKind::DefinedTwice(culprit(shown)), at);
+        }
+        methods.push(Rc::clone(&wanted));
+        let lambda = self.lambda(Some((name.clone(), written)), None, &parameters, body, at)?;
+        Ok(Kind::Method(Box::new(Method { name, wanted, lambda, source: self.source })))
+    }
+
+    fn method_name(&mut self, defined: &Value, at: Position) -> Analysis<(Symbol, Symbol)> {
+        let written = name(defined, at)?;
+        match modules::split(written.name()) {
+            Some((module, _)) if module == CORE => fail(ErrorKind::Foreign(culprit(written.name())), at),
+            Some((module, _)) if *module != *self.module => {
+                let full = placed(self.interpreter.variable_name(&written, &self.module), at)?;
+                match self.interpreter.operators.get(&full) {
+                    Some(Operator::Methods(_)) => Ok((full, written)),
+                    _ => fail(ErrorKind::NoMethods(culprit(written.name())), at),
+                }
+            }
+            _ => {
+                let full = self.defined(written.clone(), at)?;
+                if self.interpreter.module(self.source).methods.contains_key(&full) {
+                    Ok((full, written))
+                } else {
+                    self.operator(defined, at)
+                }
+            }
+        }
+    }
+
+    fn wanted(&mut self, parameters: &Value, at: Position) -> Analysis<(Signature, Value)> {
+        let list = self.place(parameters, at);
+        let Some(written) = written(parameters) else { return malformed(Shape::Parameters.label(), list) };
+        let keywords = written.iter().position(|part| matches!(part, Value::Keyword(_))).unwrap_or(written.len());
+        let (mut wanted, mut plain) = (Vec::new(), Vec::new());
+        for &parameter in &written[..keywords] {
+            let Value::Cons(cell) = parameter else {
+                wanted.push(Wanted::Any);
+                plain.push(parameter.clone());
+                continue;
+            };
+            if !is_vector(&cell.first) {
+                wanted.push(Wanted::Any);
+                plain.push(parameter.clone());
+                continue;
+            }
+            let at = self.place(parameter, list);
+            let parts: Vec<&Value> = items(&cell.rest).collect();
+            let &[first, ref names @ ..] = parts.as_slice() else { return malformed("method", at) };
+            let want = self.want(first, at)?;
+            if names.is_empty() || names.iter().any(|name| matches!(name, Value::Keyword(_))) {
+                return malformed("method", at);
+            }
+            wanted.extend(names.iter().map(|_| want.clone()));
+            plain.extend(names.iter().copied().cloned());
+        }
+        if plain.iter().any(Value::is_dots) {
+            return fail(ErrorKind::RestInMethod, list);
+        }
+        plain.extend(written[keywords..].iter().copied().cloned());
+        let mut parameters = Value::list(&plain);
+        if let Value::Cons(cell) = &mut parameters {
+            Rc::make_mut(cell).position = Some(list);
+        }
+        Ok((wanted.into(), parameters))
+    }
+
+    fn want(&mut self, want: &Value, at: Position) -> Analysis<Wanted> {
+        let cell = match want {
+            Value::Symbol(name) if !want.is_dots() => return Ok(Wanted::Named(self.type_name(name, at)?)),
+            Value::Cons(cell) if is_called(cell, "is") => cell,
+            _ => return fail(ErrorKind::NotAType(culprit(want)), at),
+        };
+        let parts: Vec<&Value> = items(&cell.rest).collect();
+        match parts.as_slice() {
+            [Value::Cons(quoted)] => match short_form(quoted) {
+                Some(("'", value)) if value.is_key() => Ok(Wanted::Equal(value.clone())),
+                _ => malformed("method", at),
+            },
+            [value] if value.is_key() && !matches!(value, Value::Symbol(_)) => Ok(Wanted::Equal((*value).clone())),
+            _ => malformed("method", at),
+        }
     }
 
     fn shadow(&mut self, name: &Symbol, at: Position) -> Analysis<()> {
@@ -1202,6 +1306,7 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
     let form = RESERVED.into_iter().find(|&reserved| reserved == operator.name()).unwrap_or("call");
     let misplaced = match form {
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
+        "method" => place == Place::Inner,
         "var" | "macro" | "record" | "type-group" => place != Place::TopLevel,
         "load" => true,
         _ => false,
@@ -1370,5 +1475,12 @@ fn written_key(node: &Node) -> Option<Value> {
     match &node.kind {
         Kind::Constant(key @ (Value::Symbol(_) | Value::Integer(_))) => Some(key.clone()),
         _ => None,
+    }
+}
+
+fn is_called(cell: &Cons, operator: &str) -> bool {
+    match &cell.first {
+        Value::Symbol(name) => name.name() == operator || modules::split(name.name()) == Some((CORE, operator)),
+        _ => false,
     }
 }

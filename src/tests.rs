@@ -16,6 +16,7 @@ mod load;
 mod lookup;
 mod macros;
 mod memory;
+mod methods;
 mod modules;
 mod numbers;
 mod partition;

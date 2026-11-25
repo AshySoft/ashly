@@ -14,6 +14,7 @@ mod hash;
 mod lanes;
 mod liveness;
 mod mappings;
+mod methods;
 mod modules;
 mod numbers;
 mod path;
@@ -53,6 +54,7 @@ use compiler::Compiler;
 use error::{ANONYMOUS, PRELUDE};
 use files::Module;
 use globals::Globals;
+use methods::Methods;
 use modules::{CORE, USER};
 use reader::Reader;
 use value::Symbols;
@@ -63,6 +65,7 @@ type Output = Box<dyn FnMut(&str)>;
 pub(crate) enum Operator {
     Function(Rc<Function>),
     Macro(Rc<Function>),
+    Methods(Box<Methods>),
 }
 
 pub struct Interpreter {

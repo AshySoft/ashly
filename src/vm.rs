@@ -7,8 +7,9 @@ use std::{iter, mem};
 use crate::analyzer::items;
 use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, equal_atoms, truth};
 use crate::change::computed;
-use crate::code::{Access, Code, Env, Holder, Make, Op, Row, Tail, Update, Upvalue};
+use crate::code::{Access, Code, Env, Holder, Make, MethodCode, Op, Row, Tail, Update, Upvalue};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
+use crate::methods::{Clash, Method, Unfit};
 use crate::modules::{self, CORE};
 use crate::path::along;
 use crate::printer::{Culprit, culprit};
@@ -59,6 +60,7 @@ struct Catch {
 enum Target {
     Code(Rc<Code>, Option<Rc<Env>>),
     Builtin(Builtin, Symbol),
+    Methods(usize),
 }
 
 impl Frame {
@@ -481,7 +483,8 @@ impl Interpreter {
                     Op::Builtin { builtin, count } => self.builtin(builtin, count)?,
                     Op::Global { global, count, tail } => {
                         let Some(Operator::Function(function)) = &self.operators.values[global] else {
-                            return Err(self.undefined_function(global));
+                            self.enter_method(global, count, tail)?;
+                            break;
                         };
                         let (code, env) = (Rc::clone(&function.code), function.env.clone());
                         self.enter(code, env, count, tail)?;
@@ -588,6 +591,7 @@ impl Interpreter {
             Op::DefineMacro { global, function } => {
                 self.operators.values[global] = Some(Operator::Macro(m.closure(function)));
             }
+            Op::DefineMethod(method) => self.define_method(&code.methods[method])?,
             Op::Catch { block, target } => {
                 let (name, cell) = &code.blocks[block];
                 let tag = Rc::new(name.clone());
@@ -808,27 +812,78 @@ impl Interpreter {
     }
 
     fn make(&mut self, Make { global, plan, keywords }: &Make, count: usize, tail: bool) -> Result<(), Error> {
-        let Some(Operator::Function(function)) = &self.operators.values[*global] else {
-            return Err(self.undefined_function(*global));
-        };
         let m = &mut self.machine;
         let start = m.stack.len() - count;
-        if function.code.constructor.as_ref().is_some_and(|known| Rc::ptr_eq(known, &plan.constructor)) {
+        let is_known = |function: &Function| {
+            function.code.constructor.as_ref().is_some_and(|known| Rc::ptr_eq(known, &plan.constructor))
+        };
+        if matches!(&self.operators.values[*global], Some(Operator::Function(function)) if is_known(function)) {
             let made = plan.made(&m.stack[start..]).map_err(|kind| self.fail(kind))?;
             self.machine.stack.truncate(start);
             self.machine.stack.push(Value::Record(Rc::new(made)));
             return Ok(());
         }
-        let (code, env) = (Rc::clone(&function.code), function.env.clone());
         let values = m.stack.split_off(start);
         let pairs = keywords.iter().cloned().map(Value::Keyword).zip(values);
         m.stack.extend(pairs.flat_map(|(keyword, value)| [keyword, value]));
-        self.enter(code, env, 2 * count, tail)
+        match &self.operators.values[*global] {
+            Some(Operator::Function(function)) => {
+                let (code, env) = (Rc::clone(&function.code), function.env.clone());
+                self.enter(code, env, 2 * count, tail)
+            }
+            _ => self.enter_method(*global, 2 * count, tail),
+        }
+    }
+
+    fn enter_method(&mut self, global: usize, count: usize, tail: bool) -> Result<(), Error> {
+        let Some(Operator::Methods(methods)) = &mut self.operators.values[global] else {
+            return Err(self.undefined_function(global));
+        };
+        let start = self.machine.stack.len() - count;
+        match methods.choose(&self.machine.stack[start..], &mut self.symbols) {
+            Ok(function) => {
+                let (code, env) = (Rc::clone(&function.code), function.env.clone());
+                self.enter(code, env, count, tail)
+            }
+            Err(unfit) => {
+                let name = self.called(self.operators.names[global].name());
+                Err(self.fail(match unfit {
+                    Unfit::Count => ErrorKind::ArgumentCount(name),
+                    Unfit::None(types) => ErrorKind::NoMethod(name, types),
+                    Unfit::Neither(clash) => ErrorKind::NeitherCloser(name, clash),
+                }))
+            }
+        }
+    }
+
+    fn define_method(&mut self, code: &MethodCode) -> Result<(), Error> {
+        let MethodCode { global, function, wanted, source } = code;
+        let function = self.machine.closure(*function);
+        let module = &self.modules[*source as usize];
+        let name = &self.operators.names[*global];
+        let loaded = module.methods.get(name).map_or(&[][..], Vec::as_slice);
+        let method = Method { wanted: Rc::clone(wanted), module: Rc::clone(&module.name), function };
+        let operator = &mut self.operators.values[*global];
+        if !matches!(operator, Some(Operator::Methods(_))) {
+            *operator = Some(Operator::Methods(Box::default()));
+        }
+        let Some(Operator::Methods(methods)) = operator else { unreachable!("methods were made") };
+        match methods.add(method, loaded) {
+            Ok(()) => Ok(()),
+            Err(clash) => {
+                let name = self.called(self.operators.names[*global].name());
+                Err(self.fail(match clash {
+                    Clash::Count(count) => ErrorKind::MethodCount(name, count),
+                    Clash::Twice => ErrorKind::DefinedTwice(name),
+                }))
+            }
+        }
     }
 
     fn enter_target(&mut self, target: Target, count: usize, tail: bool) -> Result<(), Error> {
         match target {
             Target::Code(code, env) => self.enter(code, env, count, tail),
+            Target::Methods(global) => self.enter_method(global, count, tail),
             Target::Builtin(builtin, name) => {
                 let start = self.machine.stack.len() - count;
                 let arguments = &mut self.machine.stack[start..];
@@ -896,7 +951,7 @@ impl Interpreter {
         match call {
             Op::Global { global, tail, .. } => {
                 let Some(Operator::Function(function)) = &self.operators.values[global] else {
-                    return Err(self.undefined_function(global));
+                    return self.enter_method(global, count, tail);
                 };
                 let (code, env) = (Rc::clone(&function.code), function.env.clone());
                 self.enter(code, env, count, tail)
@@ -968,8 +1023,12 @@ impl Interpreter {
     }
 
     fn global(&self, name: &Symbol) -> Option<Target> {
-        if let Some(Operator::Function(function)) = self.operators.get(name) {
-            return Some(Target::Code(Rc::clone(&function.code), function.env.clone()));
+        match self.operators.get(name) {
+            Some(Operator::Function(function)) => {
+                return Some(Target::Code(Rc::clone(&function.code), function.env.clone()));
+            }
+            Some(Operator::Methods(_)) => return self.operators.find(name).map(Target::Methods),
+            _ => {}
         }
         Builtin::named(name.name()).map(|builtin| Target::Builtin(builtin, name.clone()))
     }

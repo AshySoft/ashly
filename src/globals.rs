@@ -29,6 +29,10 @@ impl<T> Globals<T> {
         self.ids.get(name).and_then(|&id| self.values[id].as_ref())
     }
 
+    pub(crate) fn find(&self, name: &Symbol) -> Option<usize> {
+        self.ids.get(name).copied()
+    }
+
     pub(crate) fn seal(&mut self) {
         self.sealed = self.names.len();
     }

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::builtins::{Builtin, Comparison, Operator};
 use crate::error::{Position, located};
+use crate::methods::Signature;
 use crate::record::{Constructor, Plan, Type, Whole};
 use crate::value::{Function, Symbol, Value};
 
@@ -55,6 +56,7 @@ pub(crate) enum Op {
     DefineVar(usize),
     DefineFn { global: usize, function: usize },
     DefineMacro { global: usize, function: usize },
+    DefineMethod(usize),
     Catch { block: usize, target: usize },
     Uncatch,
     Throw(Access),
@@ -116,6 +118,7 @@ pub(crate) struct Code {
     pub(crate) wholes: Vec<Whole>,
     pub(crate) paths: Vec<Path>,
     pub(crate) makes: Vec<Make>,
+    pub(crate) methods: Vec<MethodCode>,
     pub(crate) constructor: Option<Rc<Constructor>>,
     pub(crate) rows: Vec<Row>,
     pub(crate) updates: Vec<Update>,
@@ -130,6 +133,13 @@ pub(crate) struct Row {
     pub(crate) slot: usize,
     pub(crate) count: usize,
     pub(crate) spread: bool,
+}
+
+pub(crate) struct MethodCode {
+    pub(crate) global: usize,
+    pub(crate) function: usize,
+    pub(crate) wanted: Signature,
+    pub(crate) source: u32,
 }
 
 pub(crate) struct Make {
@@ -273,6 +283,9 @@ impl Code {
             Op::DefineVar(global) => format!("define-var {}", names.globals[global].name()),
             Op::DefineFn { global, .. } => format!("define-fn {}", names.operators[global].name()),
             Op::DefineMacro { global, .. } => format!("define-macro {}", names.operators[global].name()),
+            Op::DefineMethod(method) => {
+                format!("define-method {}", names.operators[self.methods[method].global].name())
+            }
             Op::Catch { block, target } => format!("catch {} else {target}", self.blocks[block].0.name()),
             Op::Uncatch => "uncatch".to_owned(),
             Op::Throw(tag) => format!("throw {}", access(tag)),
