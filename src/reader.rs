@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use crate::error::{Error, ErrorKind, Position};
@@ -300,31 +301,48 @@ fn ends_token(next: char) -> bool {
     next.is_whitespace() || matches!(next, '(' | ')' | '{' | '}' | '[' | ']' | '\'' | '`' | ',' | '"' | ';')
 }
 
-fn word(token: &str, unsigned: &str, radix: u32) -> Result<Value, ErrorKind> {
-    let digits = &unsigned[2..];
-    if token != unsigned || digits.is_empty() || !digits.chars().all(|digit| digit.is_digit(radix)) {
-        return Err(ErrorKind::Unreadable(culprit(token)));
-    }
-    read(digits, radix).ok_or_else(|| ErrorKind::IntegerTooLarge(culprit(token)))
+fn word(token: &str, digits: &str, radix: u32, sizes: [usize; 2]) -> Result<Value, ErrorKind> {
+    let digits = grouped(digits, radix, &sizes).ok_or_else(|| ErrorKind::Unreadable(culprit(token)))?;
+    read(&digits, radix).ok_or_else(|| ErrorKind::IntegerTooLarge(culprit(token)))
+}
+
+fn grouped<'a>(text: &'a str, radix: u32, sizes: &[usize]) -> Option<Cow<'a, str>> {
+    let digits = |group: &str| !group.is_empty() && group.chars().all(|digit| digit.is_digit(radix));
+    let Some((before, last)) = text.rsplit_once('_') else { return digits(text).then_some(Cow::Borrowed(text)) };
+    let size = last.len();
+    let (first, others) = before.split_once('_').unwrap_or((before, ""));
+    let mut others = others.split('_').filter(|_| !others.is_empty());
+    let sized = sizes.contains(&size) && first.len() <= size && others.all(|group| group.len() == size);
+    let digits = sized && text.split('_').all(digits);
+    digits.then(|| Cow::Owned(text.replace('_', "")))
 }
 
 pub(crate) fn number(token: &str) -> Option<Result<Value, ErrorKind>> {
-    let unsigned = token.strip_prefix(['+', '-']).unwrap_or(token);
-    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-    match unsigned.as_bytes() {
-        [b'0', b'x' | b'X', ..] => return Some(word(token, unsigned, 16)),
-        [b'0', b'b' | b'B', ..] => return Some(word(token, unsigned, 2)),
-        _ => {}
+    if let Some(digits) = token.strip_prefix("0x") {
+        return Some(word(token, digits, 16, [2, 4]));
     }
-    match unsigned.split_once('.') {
-        None if digits(unsigned) => {
-            let integer = token.parse().ok().map(Value::Integer).or_else(|| read(token, 10));
+    if let Some(digits) = token.strip_prefix("0b") {
+        return Some(word(token, digits, 2, [4, 8]));
+    }
+    let unsigned = token.strip_prefix(['+', '-']).unwrap_or(token);
+    let (whole, fraction) = unsigned.split_once('.').map_or((unsigned, None), |(whole, part)| (whole, Some(part)));
+    let digits = grouped(whole, 10, &[3]).map(|digits| [&token[..token.len() - unsigned.len()], &*digits].concat());
+    match (digits, fraction) {
+        (Some(digits), None) => {
+            let integer = digits.parse().ok().map(Value::Integer).or_else(|| read(&digits, 10));
             Some(integer.ok_or_else(|| ErrorKind::IntegerTooLarge(culprit(token))))
         }
-        Some((whole, fraction)) if digits(whole) && digits(fraction) => Some(match token.parse::<f64>() {
-            Ok(float) if float.is_finite() => Ok(Value::Float(Float::new(float))),
-            _ => Err(ErrorKind::FloatOutOfRange(culprit(token))),
-        }),
-        _ => None,
+        (Some(digits), Some(part)) if !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()) => {
+            Some(match format!("{digits}.{part}").parse::<f64>() {
+                Ok(float) if float.is_finite() => Ok(Value::Float(Float::new(float))),
+                _ => Err(ErrorKind::FloatOutOfRange(culprit(token))),
+            })
+        }
+        _ => is_refused(unsigned).then(|| Err(ErrorKind::Unreadable(culprit(token)))),
     }
+}
+
+fn is_refused(unsigned: &str) -> bool {
+    let based = matches!(unsigned.as_bytes(), [b'0', b'x' | b'X' | b'b' | b'B', ..]);
+    based || (unsigned.starts_with(|first: char| first.is_ascii_digit()) && unsigned.contains('_'))
 }

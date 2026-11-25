@@ -650,8 +650,23 @@ fn min_and_max_take_values_of_one_kind() {
 
 #[test]
 fn number_gives_what_a_string_reads_as() {
-    for text in ["42", "-7", "+5", "0", "00012", "1.5", "-0.25", "1.50", "0xff", "0XFF", "0b101", "9223372036854775807"]
-    {
+    for text in [
+        "42",
+        "-7",
+        "+5",
+        "0",
+        "00012",
+        "1.5",
+        "-0.25",
+        "1.50",
+        "0xff",
+        "0xFF",
+        "0b101",
+        "1_000",
+        "-1_000.5",
+        "0xffff_ffff",
+        "9223372036854775807",
+    ] {
         assert_eq!(load(&format!("(= (number \"{text}\") {text})")), "true", "{text}");
         assert_eq!(load(&format!("(= (number \" \n{text}\t \") {text})")), "true", "{text}");
     }
@@ -662,7 +677,7 @@ fn number_gives_what_a_string_reads_as() {
 fn number_of_a_string_that_reads_as_none_is_false() {
     for text in [
         "", " ", "elf", "42 elves", "4 2", "- 7", "--7", "1e5", ".5", "5.", "1.5.2", "1,000", "42...", "1/2", "0x",
-        "0xzz", "-0x1", "0b2", "inf", "NaN", "true", "(42)", "42)", "'42", "42;", "\u{662}", "\u{ff12}", "1_000", "+",
+        "0xzz", "-0x1", "0b2", "inf", "NaN", "true", "(42)", "42)", "'42", "42;", "\u{662}", "\u{ff12}", "10_00", "+",
         "-",
     ] {
         assert_eq!(load(&format!("(number \"{text}\")")), "false", "{text}");

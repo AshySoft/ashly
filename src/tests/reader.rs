@@ -31,11 +31,66 @@ fn a_token_other_than_a_sign_and_digits_reads_as_a_symbol() {
 
 #[test]
 fn hexadecimal_and_binary_digits_read_as_the_integer_of_their_bits() {
-    assert_eq!(read("0xff 0XfF 0x0 0b101 0B11 0b0"), "255 255 0 5 3 0");
+    assert_eq!(read("0xff 0xfF 0x0 0b101 0b11 0b0"), "255 255 0 5 3 0");
     assert_eq!(read("0x7fffffffffffffff 0x8000000000000000"), "9223372036854775807 9223372036854775808");
     assert_eq!(read("0xffffffffffffffff 0x9E3779B97F4A7C15"), "18446744073709551615 11400714819323198485");
     assert_eq!(read(&format!("0b{} 0x{}ff", "1".repeat(64), "0".repeat(40))), "18446744073709551615 255");
     assert_eq!(read("(0xa 0xb) '0b10 {0x1 0x2}"), "(10 11) '2 {1 2}");
+}
+
+#[test]
+fn digits_are_grouped_by_underscores() {
+    assert_eq!(read("1_000 +1_000 -1_000 12_345 123_456 1_000_000 000_001"), "1000 1000 -1000 12345 123456 1000000 1");
+    assert_eq!(read("1_000.5 -12_345.25 1_000_000.0"), "1000.5 -12345.25 1000000.0");
+    assert_eq!(read("18_446_744_073_709_551_616"), "18446744073709551616");
+    assert_eq!(
+        read("0x89_ab_cd_ef 0x89ab_cdef 0x1_00 0x1_0000 0x123_4567"),
+        "2309737967 2309737967 256 65536 19088743"
+    );
+    assert_eq!(read("0b1111_0000 0b11110000_11001010 0b11_0000 0b1_00000000 0b1_0000_0000"), "240 61642 48 256 256");
+    assert_eq!(read("(list 1_000)'1_000;"), "(list 1000) '1000");
+    assert_eq!(read("0b1111_00001111 0x89_abcd"), "3855 9022413");
+}
+
+#[test]
+fn digits_grouped_any_other_way_are_refused() {
+    for token in [
+        "10_00",
+        "1_000000",
+        "1000_000",
+        "1_0000",
+        "1_00",
+        "1_",
+        "1__000",
+        "1_000_",
+        "0_0",
+        "-10_00",
+        "+1_00",
+        "1_000x",
+        "1_a",
+        "1.000_5",
+        "10_00.5",
+        "1_000.",
+        "1_000.5_0",
+        "1_000.5.5",
+        "0x89_ab_cdef",
+        "0x8_9",
+        "0x89_",
+        "0x_89",
+        "0x89__ab",
+        "0xabc_de",
+        "0x1_000",
+        "0b11_00",
+        "0b1_",
+        "0b_1111",
+        "0b11111_0000",
+        "0b1_000",
+    ] {
+        assert_eq!(read(token), format!("1:1: unreadable token: {token}"));
+        assert_eq!(load(&format!("(number \"{token}\")")), "false", "{token}");
+        assert_eq!(load(&format!("(symbol \"{token}\")")), format!("1:1: not a name: \"{token}\""), "{token}");
+    }
+    assert_eq!(read("_1 a_1 -_1 1-0 x1_000"), "_1 a_1 -_1 1-0 x1_000");
 }
 
 #[test]
@@ -61,8 +116,10 @@ fn an_integer_past_a_million_bits_is_refused() {
 
 #[test]
 fn any_other_token_starting_as_a_hexadecimal_or_binary_integer_is_refused() {
-    for token in ["0x", "0b", "0xfg", "0b2", "0b12", "-0xff", "+0b1", "0xff.0", "0x1_0", "0bar", "0x/a", "0x-1", "0x+1"]
-    {
+    for token in [
+        "0x", "0b", "0xfg", "0b2", "0b12", "-0xff", "+0b1", "0xff.0", "0bar", "0x/a", "0x-1", "0x+1", "0Xa", "0B101",
+        "0X", "-0XFF",
+    ] {
         assert_eq!(read(token), format!("1:1: unreadable token: {token}"));
     }
     assert_eq!(read("x0xff 00xff a0b1 0 0o7 1x2"), "x0xff 00xff a0b1 0 0o7 1x2");
