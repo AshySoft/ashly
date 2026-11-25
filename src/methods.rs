@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use crate::builtins::{equal, type_name};
 use crate::groups::Groups;
+use crate::modules::USER;
 use crate::value::{Function, Symbol, Symbols, Value};
 
 const MOST_KNOWN: usize = 64;
@@ -99,7 +100,7 @@ pub(crate) fn alike(wanted: &[Wanted], other: &[Wanted]) -> bool {
 
 impl Method {
     fn is_stale(&self, module: &str, loaded: &[Signature]) -> bool {
-        *self.module == *module && !loaded.iter().any(|wanted| alike(wanted, &self.wanted))
+        *module != *USER && *self.module == *module && !loaded.iter().any(|wanted| alike(wanted, &self.wanted))
     }
 }
 

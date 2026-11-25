@@ -181,10 +181,9 @@ fn a_method_defined_again_at_the_prompt_takes_the_place_of_the_old() {
     assert_eq!(turn(&["(method f ([orc b]) 3)", "(list (f o) (f g))"]), "(3 2)");
     assert_eq!(turn(&["(f g)", "(method f ([creature b]) 4)", "(list (f o) (f g))"]), "(1 4)");
     assert_eq!(turn(&["(f p)", "(type-group orcs orc plant) (method f ([orcs b]) 5)", "(list (f o) (f p))"]), "(1 5)");
-    assert_eq!(turn(&["(method f (a b) 6)", "(f o g)"]), "6");
-    assert_eq!(turn(&["(method f (a b) 6)", "(f o)"]), "1:1: wrong number of arguments: f");
+    assert_eq!(turn(&["(method f (a b) 6)"]), "1:1: methods of f take 1 argument");
     assert_eq!(turn(&["(fn f (a b c) 7)", "(f 1 2 3)"]), "7");
-    assert_eq!(turn(&["(fn f (a b c) 7)", "(method f (a) 8)", "(f o)"]), "8");
+    assert_eq!(turn(&["(fn f (a b c) 7)", "(method f (a b) 8)", "(f o g)"]), "8");
 }
 
 #[test]
