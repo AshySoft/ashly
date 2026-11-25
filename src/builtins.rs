@@ -828,25 +828,38 @@ pub(crate) const GROUPS: [(&str, &[&str]); 3] = [
 
 fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool, ErrorKind> {
     let Value::Symbol(written) = name else { return Err(ErrorKind::NotAType(culprit(name))) };
-    let name = match modules::split(written.name()) {
-        Some((CORE, plain)) => symbols.intern(plain),
-        _ => written.clone(),
-    };
+    if symbols.names_type(written) {
+        return Ok(is_named(value, written, symbols));
+    }
+    match modules::split(written.name()) {
+        Some((CORE, plain)) => {
+            let plain = symbols.intern(plain);
+            if symbols.names_type(&plain) {
+                return Ok(is_named(value, &plain, symbols));
+            }
+        }
+        _ => {
+            if matches!(value, Value::Record(record) if record.made_as.name == *written) {
+                return Ok(true);
+            }
+        }
+    }
+    Err(ErrorKind::NotAType(culprit(written.name())))
+}
+
+fn is_named(value: &Value, name: &Symbol, symbols: &mut Symbols) -> bool {
     let same = match value {
-        Value::Record(record) => record.made_as.name == name,
+        Value::Record(record) => record.made_as.name == *name,
         _ => type_name(value) == name.name(),
     };
-    if same {
-        return Ok(true);
+    if same || !symbols.groups.has(name) {
+        return same;
     }
-    if symbols.groups.has(&name) {
-        let own = match value {
-            Value::Record(record) => record.made_as.name.clone(),
-            _ => symbols.intern(type_name(value)),
-        };
-        return Ok(symbols.groups.holds(&name, &own));
-    }
-    if symbols.names_type(&name) { Ok(false) } else { Err(ErrorKind::NotAType(culprit(written.name()))) }
+    let own = match value {
+        Value::Record(record) => record.made_as.name.clone(),
+        _ => symbols.intern(type_name(value)),
+    };
+    symbols.groups.holds(name, &own)
 }
 
 fn type_name(value: &Value) -> &'static str {
