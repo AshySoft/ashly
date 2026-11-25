@@ -1,4 +1,3 @@
-use std::iter;
 use std::ops::{BitAnd, BitOr, BitXor, Not};
 use std::rc::Rc;
 
@@ -8,6 +7,7 @@ use crate::builtins::{natural, option, options};
 use crate::error::ErrorKind;
 use crate::numbers::{MOST_BITS, big, integer, is_negative, sized, value, whole, within, word};
 use crate::printer::culprit;
+use crate::strings::filled;
 use crate::value::{Symbol, Value};
 
 #[derive(Clone, Copy)]
@@ -165,8 +165,10 @@ pub(crate) fn string(bits: &Value, given: &[Value]) -> Result<Value, ErrorKind> 
     }
     let digits = big(bits).to_str_radix(2);
     let [length] = options(given, ["length"])?;
-    let zeros = length.map_or(Ok(0), natural)?.saturating_sub(digits.len());
-    Ok(Value::String(Rc::new(iter::repeat_n('0', zeros).chain(digits.chars()).collect())))
+    let mut text = String::new();
+    filled(&mut text, '0', length.map_or(Ok(0), natural)?.saturating_sub(digits.len()))?;
+    text.push_str(&digits);
+    Ok(Value::String(Rc::new(text)))
 }
 
 pub(crate) fn wrapped(value: &Value, wrap: fn(i64) -> Value) -> Result<Value, ErrorKind> {

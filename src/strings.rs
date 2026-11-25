@@ -56,7 +56,7 @@ pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, ErrorKind> 
     if held == 0 && count > 0 {
         text.push('.');
     }
-    text.extend(iter::repeat_n('0', count - held));
+    filled(&mut text, '0', count - held)?;
     Ok(Value::String(Rc::new(text)))
 }
 
@@ -69,8 +69,18 @@ pub(crate) fn pad(value: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
     let width = text.chars().count();
     let before = start.saturating_sub(width);
     let after = end.saturating_sub(width + before);
-    let filled = |count| iter::repeat_n(fill, count);
-    Ok(Value::String(Rc::new(filled(before).chain(text.chars()).chain(filled(after)).collect())))
+    let mut padded = String::new();
+    filled(&mut padded, fill, before)?;
+    padded.push_str(&text);
+    filled(&mut padded, fill, after)?;
+    Ok(Value::String(Rc::new(padded)))
+}
+
+pub(crate) fn filled(text: &mut String, fill: char, count: usize) -> Result<(), ErrorKind> {
+    let length = fill.len_utf8().checked_mul(count).ok_or(ErrorKind::TooLong)?;
+    text.try_reserve(length).map_err(|_| ErrorKind::TooLong)?;
+    text.extend(iter::repeat_n(fill, count));
+    Ok(())
 }
 
 fn character(value: &Value) -> Result<char, ErrorKind> {
