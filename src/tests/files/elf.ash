@@ -1,2 +1,2 @@
-(load /util)
-(fn elf () (cons 'elf (util/twice (util/util))))
+(load util)
+(fn elf () (cons 'elf (#util/twice (#util/util))))

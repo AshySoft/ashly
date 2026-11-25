@@ -46,7 +46,8 @@ pub enum ErrorKind {
     CircularLoad(String),
     NotAModule(Culprit),
     AboveRoot(Culprit),
-    NoSlash(Culprit),
+    NotPlain(Culprit),
+    RootName(Culprit),
     NotLoaded(Culprit, Culprit),
     ShortNameTaken(Culprit, String),
     Malformed(&'static str),
@@ -190,7 +191,8 @@ impl Display for ErrorKind {
             Self::NotAModule(name) => {
                 write!(f, "module names begin with a letter and hold only a-z, 0-9, - and _: {name}")
             }
-            Self::NoSlash(name) => write!(f, "a module's name begins with /, ./ or ../: {name}"),
+            Self::NotPlain(name) => write!(f, "another module's name needs its #: #{name}"),
+            Self::RootName(short) => write!(f, "{short} is a module at the root, use :as for another name"),
             Self::NotLoaded(short, name) => write!(f, "no module is loaded as {short}: {name}"),
             Self::AboveRoot(name) => write!(f, "above the root: {name}"),
             Self::ShortNameTaken(short, module) => {
@@ -202,7 +204,7 @@ impl Display for ErrorKind {
             Self::Foreign(name) => write!(f, "another module's name: {name}"),
             Self::Reserved(name) => write!(f, "reserved name: {name}"),
             Self::Constant(name) => write!(f, "constant: {name}"),
-            Self::PlainReserved(name) => write!(f, "reserved name: {name}, write #/{name} to define your own"),
+            Self::PlainReserved(name) => write!(f, "reserved name: {name}, write #{name} to define your own"),
             Self::RestAndKeywords(form) => write!(f, "a rest and keywords in one {form}"),
             Self::NamedTwice(name) => write!(f, "named twice: {name}"),
             Self::DefinedTwice(name) => write!(f, "defined twice: {name}"),

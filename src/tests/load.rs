@@ -88,20 +88,20 @@ fn loaded(sources: &[(&str, &str)]) -> String {
 
 #[test]
 fn an_error_in_a_named_source_names_it() {
-    assert_eq!(loaded(&[("/a", "(first ())")]), "a.ash:1:1: first of ()");
+    assert_eq!(loaded(&[("a", "(first ())")]), "a.ash:1:1: first of ()");
 }
 
 #[test]
 fn an_error_lists_each_crossing_into_another_source_and_none_within_one() {
     let library = "(fn helper (x) (first x))\n(fn count-to (n) (if (= n 0) (helper ()) (count-to (- n 1))))";
     let expected = "lib.ash:1:16: first of ()\n  called from main.ash:2:1";
-    assert_eq!(loaded(&[("/lib", library), ("/main", "\n(/lib/count-to 3)")]), expected);
+    assert_eq!(loaded(&[("lib", library), ("main", "\n(#lib/count-to 3)")]), expected);
 }
 
 #[test]
 fn past_ten_crossings_an_error_counts_the_rest() {
-    let a = "(fn down-a (n) (if (= n 0) (first ()) (list (/b/down-b (- n 1)))))";
-    let printed = loaded(&[("/a", a), ("/b", "(fn down-b (n) (list (/a/down-a n)))"), ("/c", "(/a/down-a 14)")]);
+    let a = "(fn down-a (n) (if (= n 0) (first ()) (list (#t/b/down-b (- n 1)))))";
+    let printed = loaded(&[("t/a", a), ("t/b", "(fn down-b (n) (list (#t/a/down-a n)))"), ("c", "(#t/a/down-a 14)")]);
     assert_eq!(printed.lines().count(), 12);
     assert_eq!(printed.lines().last(), Some("  ... and 19 more"));
 }
@@ -109,7 +109,7 @@ fn past_ten_crossings_an_error_counts_the_rest() {
 #[test]
 fn a_tail_call_into_another_source_lists_the_call_its_caller_began_with_too() {
     let library = "(fn start (x) (first x))";
-    let sources = [("/lib", library), ("/use", "(fn use (x)\n  (/lib/start x))"), ("/main", "(list (/use/use ()))")];
+    let sources = [("lib", library), ("use", "(fn use (x)\n  (#lib/start x))"), ("main", "(list (#use/use ()))")];
     let expected = "lib.ash:1:15: first of ()\n  called from use.ash:2:3\n  called from main.ash:1:7";
     assert_eq!(loaded(&sources), expected);
 }

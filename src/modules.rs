@@ -9,8 +9,8 @@ use crate::printer::culprit;
 use crate::reader::number;
 use crate::value::{Symbol, Value};
 
-pub(crate) const CORE: &str = "/core";
-pub(crate) const USER: &str = "/user";
+pub(crate) const CORE: &str = "/";
+pub(crate) const USER: &str = "user";
 pub(crate) const OWN: &str = "#";
 
 pub(crate) type Shorts = HashMap<String, Rc<str>>;
@@ -18,10 +18,8 @@ pub(crate) type Shorts = HashMap<String, Rc<str>>;
 impl Interpreter {
     pub(crate) fn variable_name(&mut self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
         match split(name.name()) {
-            Some(_) => Ok(name.clone()),
-            None if builtins::constant(name.name()).is_some() => {
-                Ok(self.symbols.intern(&format!("{CORE}/{}", name.name())))
-            }
+            Some((module, _)) => self.known(name, module),
+            None if builtins::constant(name.name()).is_some() => Ok(self.symbols.intern(&full(CORE, name.name()))),
             None => self.qualify(name, module),
         }
     }
@@ -29,7 +27,7 @@ impl Interpreter {
     pub(crate) fn operator_name(&mut self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
         match split(name.name()) {
             Some((CORE, plain)) if self.is_core(plain) => Ok(self.symbols.intern(plain)),
-            Some(_) => Ok(name.clone()),
+            Some((module, _)) => self.known(name, module),
             None if self.is_reserved(name.name()) => Ok(name.clone()),
             None => self.qualify(name, module),
         }
@@ -50,22 +48,42 @@ impl Interpreter {
     }
 
     pub(crate) fn qualify(&mut self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
-        if let Some((short, _)) = shortened(name.name()) {
-            return Err(ErrorKind::NotLoaded(culprit(short), culprit(name.name())));
+        if shortened(name.name()).is_some() {
+            return Err(ErrorKind::NotPlain(culprit(name.name())));
         }
         if module == CORE || !self.symbols.holds(name) {
             return Ok(name.clone());
         }
-        Ok(self.symbols.intern(&format!("{module}/{}", name.name())))
+        Ok(self.symbols.intern(&full(module, name.name())))
+    }
+
+    pub(crate) fn holds(&self, module: &str) -> bool {
+        self.modules.iter().any(|known| *known.name == *module)
+    }
+
+    fn known(&self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
+        if module.contains('/') || self.holds(module) {
+            return Ok(name.clone());
+        }
+        Err(ErrorKind::NotLoaded(culprit(module), culprit(name.name())))
     }
 }
 
-pub(crate) fn split(name: &str) -> Option<(&str, &str)> {
-    let (module, plain) = shortened(name.strip_prefix('/')?)?;
-    Some((&name[..=module.len()], plain))
+pub(crate) fn full(module: &str, plain: &str) -> String {
+    let slash = if module == CORE { "" } else { "/" };
+    format!("{OWN}{module}{slash}{plain}")
 }
 
-pub(crate) fn shortened(name: &str) -> Option<(&str, &str)> {
+pub(crate) fn split(name: &str) -> Option<(&str, &str)> {
+    let rest = name.strip_prefix(OWN)?;
+    let Some(inner) = rest.strip_prefix(CORE) else { return shortened(rest) };
+    match shortened(inner) {
+        Some((module, plain)) => Some((&rest[..=module.len()], plain)),
+        None => is_name(inner).then_some((CORE, inner)),
+    }
+}
+
+fn shortened(name: &str) -> Option<(&str, &str)> {
     let mut splits = name.rmatch_indices('/').map(|(slash, _)| (&name[..slash], &name[slash + 1..]));
     splits.find(|(module, plain)| is_name(plain) && module.split('/').all(is_part))
 }
@@ -75,8 +93,14 @@ pub(crate) fn is_name(name: &str) -> bool {
 }
 
 pub(crate) fn own(name: &str) -> Option<&str> {
-    let plain = name.strip_prefix(OWN)?.strip_prefix('/')?;
-    (is_name(plain) && split(plain).is_none() && shortened(plain).is_none()).then_some(plain)
+    let plain = name.strip_prefix(OWN)?;
+    let foreign = plain.starts_with(['/', '\\', '|']) && plain != "/";
+    (is_name(plain) && !foreign && !is_relative(plain) && split(name).is_none()).then_some(plain)
+}
+
+pub(crate) fn is_marked(token: &str) -> Option<bool> {
+    let name = token.starts_with(OWN).then(|| token.to_lowercase())?;
+    Some(own(&name).is_some() || split(&name).is_some())
 }
 
 pub(crate) fn last(module: &str) -> &str {
@@ -92,10 +116,7 @@ pub(crate) fn resolve(name: &str, from: &str) -> Result<String, ErrorKind> {
     parts.pop();
     let mut steps = name.split('/').peekable();
     while let Some(step) = steps.next_if(|&step| matches!(step, "." | "..")) {
-        if step == ".." {
-            parts.pop();
-        }
-        if parts.is_empty() {
+        if step == ".." && parts.pop().is_none() {
             return Err(ErrorKind::AboveRoot(culprit(name)));
         }
     }
@@ -105,18 +126,14 @@ pub(crate) fn resolve(name: &str, from: &str) -> Result<String, ErrorKind> {
 }
 
 pub fn check_module(module: &str) -> Result<(), ErrorKind> {
-    if matches!(module, USER | CORE) {
+    if module == USER || module.starts_with('/') {
         return Err(ErrorKind::Reserved(culprit(module)));
     }
-    if is_module(module) {
-        return Ok(());
-    }
-    let unrooted = module.split('/').all(is_part);
-    Err(if unrooted { ErrorKind::NoSlash(culprit(module)) } else { ErrorKind::NotAModule(culprit(module)) })
+    if is_module(module) { Ok(()) } else { Err(ErrorKind::NotAModule(culprit(module))) }
 }
 
 fn is_module(name: &str) -> bool {
-    name.strip_prefix('/').is_some_and(|parts| parts.split('/').all(is_part))
+    name.split('/').all(is_part)
 }
 
 pub(crate) fn is_part(part: &str) -> bool {
@@ -125,7 +142,7 @@ pub(crate) fn is_part(part: &str) -> bool {
 }
 
 pub(crate) fn constant(variable: &Symbol) -> Option<Value> {
-    builtins::constant(variable.name().strip_prefix(CORE)?.strip_prefix('/')?)
+    split(variable.name()).filter(|&(module, _)| module == CORE).and_then(|(_, plain)| builtins::constant(plain))
 }
 
 pub(crate) fn shown_variable<'n>(variable: &'n str, module: &str) -> &'n str {
@@ -134,5 +151,5 @@ pub(crate) fn shown_variable<'n>(variable: &'n str, module: &str) -> &'n str {
 }
 
 fn plain<'n>(name: &'n str, module: &str) -> &'n str {
-    name.strip_prefix(module).and_then(|rest| rest.strip_prefix('/')).unwrap_or(name)
+    split(name).filter(|&(whose, _)| whose == module).map_or(name, |(_, plain)| plain)
 }

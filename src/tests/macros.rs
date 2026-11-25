@@ -36,7 +36,7 @@ fn a_macro_never_replaces_a_definition_of_the_file_using_it() {
 
 #[test]
 fn call_does_not_resolve_a_macro() {
-    assert_eq!(load("(macro m () 1) (call '/user/m)"), "1:16: undefined function: m");
+    assert_eq!(load("(macro m () 1) (call '#user/m)"), "1:16: undefined function: m");
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn a_local_function_hides_a_global_macro() {
 
 #[test]
 fn a_macro_may_not_be_named_after_a_builtin_function() {
-    assert_eq!(load("(macro first () 1)"), "1:1: reserved name: first, write #/first to define your own");
+    assert_eq!(load("(macro first () 1)"), "1:1: reserved name: first, write #first to define your own");
 }
 
 #[test]
@@ -245,8 +245,8 @@ fn once_only_evaluates_forms_once_and_in_order() {
 #[test]
 fn once_only_gives_its_last_form_around_fresh_symbols() {
     assert_eq!(load("(macro m (x) (once-only (x) (list x) `(list ,x ,x))) (m (+ 1 2))"), "(3 3)");
-    assert_eq!(load("(macro m () (once-only () '(+ 1 2))) (list (expand '(#/m)) (m))"), "((let () (+ 1 2)) 3)");
-    let taken = "(let (((_ ((symbol form)) (_ x y)) (expand '(#/m (f) (g))))) (list form x (= symbol y)))";
+    assert_eq!(load("(macro m () (once-only () '(+ 1 2))) (list (expand '(#m)) (m))"), "((let () (+ 1 2)) 3)");
+    let taken = "(let (((_ ((symbol form)) (_ x y)) (expand '(#m (f) (g))))) (list form x (= symbol y)))";
     assert_eq!(load(&format!("(macro m (x y) (once-only (y) `(list ,x ,y))) {taken}")), "((g) (f) true)");
 }
 
@@ -263,7 +263,7 @@ fn names_for_fresh_symbols_are_names() {
 fn inc_and_dec_add_to_a_variable_and_give_its_value() {
     assert_eq!(load("(let ((n 0)) (list (inc n) (inc n) n (dec n) n))"), "(1 2 2 1 1)");
     assert_eq!(load("(let ((n 10)) (list (dec n :by 3) (inc n :by 0.5) (inc n :by (* 2 n))))"), "(7 7.5 22.5)");
-    assert_eq!(load("(var n 1) (fn f () (inc n :by 2)) (list (f) (f) n (inc #/n))"), "(3 5 5 6)");
+    assert_eq!(load("(var n 1) (fn f () (inc n :by 2)) (list (f) (f) n (inc #n))"), "(3 5 5 6)");
     assert_eq!(load("(let ((n 0)) (for (_ 3) (inc n)) n)"), "3");
     assert_eq!(load("(let ((n 1)) (inc n :by (set n 5)) n)"), "6");
 }

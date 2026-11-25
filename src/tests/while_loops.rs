@@ -114,7 +114,7 @@ fn an_error_in_a_while_stands_where_it_is() {
 
 #[test]
 fn while_is_a_reserved_name() {
-    assert_eq!(load("(fn while (x) x)"), "1:1: reserved name: while, write #/while to define your own");
+    assert_eq!(load("(fn while (x) x)"), "1:1: reserved name: while, write #while to define your own");
 }
 
 #[test]
@@ -156,5 +156,5 @@ fn until_is_a_prelude_macro_taking_a_test_and_a_form_or_more() {
     }
     assert_eq!(load("(list\n  (until (first 1)\n    2))"), "2:10: not a list: 1");
     assert_eq!(load("(list\n  (until x 1))"), "2:3: undefined variable: x");
-    assert_eq!(load("(fn until (x) x)"), "1:1: reserved name: until, write #/until to define your own");
+    assert_eq!(load("(fn until (x) x)"), "1:1: reserved name: until, write #until to define your own");
 }

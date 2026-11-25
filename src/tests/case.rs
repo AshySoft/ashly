@@ -100,5 +100,5 @@ fn an_error_in_a_bare_name_names_its_clause() {
 
 #[test]
 fn case_is_a_reserved_name() {
-    assert_eq!(load("(fn case (x) x)"), "1:1: reserved name: case, write #/case to define your own");
+    assert_eq!(load("(fn case (x) x)"), "1:1: reserved name: case, write #case to define your own");
 }

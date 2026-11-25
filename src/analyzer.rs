@@ -977,9 +977,6 @@ fn local_name(value: &Value, at: Position, local: &'static str) -> Analysis<Symb
     if modules::split(name.name()).is_some() {
         return fail(ErrorKind::LocalFullName(local, culprit(name.name())), at);
     }
-    if let Some((short, _)) = modules::shortened(name.name()) {
-        return fail(ErrorKind::NotLoaded(culprit(short), culprit(name.name())), at);
-    }
     Ok(name)
 }
 

@@ -1,2 +1,2 @@
 1
-(load /cycle-b)
+(load cycle-b)

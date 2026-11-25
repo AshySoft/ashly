@@ -200,7 +200,7 @@ impl<'a> Reader<'a> {
             Some(Err(kind)) => kind,
             None if token == ":" => ErrorKind::LoneColon,
             None if token == "." || token.starts_with("::") => ErrorKind::Unreadable(culprit(token)),
-            None if token.starts_with('#') && modules::own(token).is_none() => ErrorKind::Unreadable(culprit(token)),
+            None if modules::is_marked(token) == Some(false) => ErrorKind::Unreadable(culprit(token)),
             None => return symbol(token, symbols, shorts).map_err(|kind| kind.at(at)),
         };
         Err(kind.at(at))
@@ -243,8 +243,8 @@ fn whole(name: String, shorts: &Shorts) -> Result<String, ErrorKind> {
     if modules::is_relative(&name) {
         return modules::resolve(&name, &shorts[OWN]);
     }
-    let parts = modules::own(&name).map(|plain| (OWN, plain)).or_else(|| modules::shortened(&name));
-    let full = parts.and_then(|(short, plain)| Some(format!("{}/{plain}", shorts.get(short)?)));
+    let parts = modules::own(&name).map(|plain| (OWN, plain)).or_else(|| modules::split(&name));
+    let full = parts.and_then(|(short, plain)| Some(modules::full(shorts.get(short)?, plain)));
     Ok(full.unwrap_or(name))
 }
 
@@ -263,7 +263,10 @@ pub(crate) fn is_keyword(name: &str) -> bool {
 }
 
 pub(crate) fn is_symbol(name: &str) -> bool {
-    let other = name.starts_with([':', '#']) || matches!(name, "" | "." | "true" | "false");
+    let other = name.starts_with(':') || matches!(name, "" | "." | "true" | "false");
+    if name.starts_with(OWN) {
+        return is_token(name) && modules::split(name).is_some();
+    }
     !other && is_token(name) && number(name).is_none() && !modules::is_relative(name)
 }
 

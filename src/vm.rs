@@ -851,7 +851,7 @@ impl Interpreter {
         let core = self.operator_name(name, CORE).map_err(|kind| self.fail(kind))?;
         self.global(&core).ok_or_else(|| {
             let own = modules::split(name.name()).is_some() || !self.symbols.holds(name);
-            let name = if own { self.called(name.name()) } else { culprit(format_args!("{CORE}/{}", name.name())) };
+            let name = if own { self.called(name.name()) } else { culprit(modules::full(CORE, name.name())) };
             self.fail(ErrorKind::UndefinedFunction(name))
         })
     }

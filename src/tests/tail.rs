@@ -39,7 +39,7 @@ fn local_functions_ending_in_calls_to_each_other_cost_no_depth() {
 
 #[test]
 fn call_ending_a_function_costs_no_depth() {
-    assert_eq!(looped("(fn turn (n) (if (= n 0) 'done (call '/user/turn (- n 1))))"), "done");
+    assert_eq!(looped("(fn turn (n) (if (= n 0) 'done (call '#user/turn (- n 1))))"), "done");
     assert_eq!(looped("(fn turn (n) (call (fn (m) (if (= m 0) 'done (turn (- m 1)))) n))"), "done");
 }
 

@@ -125,9 +125,8 @@ fn module_of(file: &Path, root: &Path, working: &Path) -> Result<String, String>
     let inside = file.strip_prefix(&root).map_err(|_| format!("outside the root {}", root.display()))?;
     let module = inside.to_string_lossy();
     let module = module.strip_suffix(".ash").ok_or("not an .ash file")?;
-    let module = format!("/{module}");
-    check_module(&module).map_err(|kind| kind.to_string())?;
-    Ok(module)
+    check_module(module).map_err(|kind| kind.to_string())?;
+    Ok(module.to_owned())
 }
 
 fn whole(path: &Path, working: &Path) -> PathBuf {
@@ -180,12 +179,12 @@ mod tests {
 
     #[test]
     fn later_files_see_the_definitions_of_earlier_ones_and_the_last_value_prints() {
-        assert_eq!(loaded(&[("/a", "(fn twice (x) (+ x x))"), ("/b", "(/a/twice 21)")]), Ok("42".to_owned()));
+        assert_eq!(loaded(&[("a", "(fn twice (x) (+ x x))"), ("b", "(#a/twice 21)")]), Ok("42".to_owned()));
     }
 
     #[test]
     fn an_error_names_the_file_it_came_from() {
-        assert_eq!(loaded(&[("/a", "1"), ("/b", "\n(first ())")]), Err("b.ash:2:1: first of ()".to_owned()));
+        assert_eq!(loaded(&[("a", "1"), ("b", "\n(first ())")]), Err("b.ash:2:1: first of ()".to_owned()));
     }
 
     #[test]
@@ -196,7 +195,7 @@ mod tests {
     #[test]
     fn calls_wait_as_deep_as_the_depth_limit() {
         let text = format!("(fn down (n) (if (= n 1) 1 (+ 1 (down (- n 1))))) (down {DEPTH_LIMIT})");
-        assert_eq!(loaded(&[("/a", &text)]), Ok(DEPTH_LIMIT.to_string()));
+        assert_eq!(loaded(&[("a", &text)]), Ok(DEPTH_LIMIT.to_string()));
     }
 
     #[test]
@@ -208,14 +207,14 @@ mod tests {
     #[test]
     fn files_and_texts_load_in_the_order_given() {
         assert_eq!(ran(&["src/tests/files/late.ash", "-e", "(fn f () 'f)", "-e", "(f)"]), Ok("f".to_owned()));
-        assert_eq!(ran(&["-e", "1", "src/tests/files/late.ash"]), Ok("/src/tests/files/late/late".to_owned()));
+        assert_eq!(ran(&["-e", "1", "src/tests/files/late.ash"]), Ok("#src/tests/files/late/late".to_owned()));
     }
 
     #[test]
     fn an_error_in_a_text_has_its_place_and_no_name() {
-        let crossed = "src/tests/files/late.ash:1:13: first of ()\n  called from 1:36";
+        let crossed = "src/tests/files/late.ash:1:13: first of ()\n  called from 1:35";
         assert_eq!(
-            ran(&["src/tests/files/late.ash", "-e", "(load /src/tests/files/late) (list (late/late))"]),
+            ran(&["src/tests/files/late.ash", "-e", "(load src/tests/files/late) (list (#late/late))"]),
             Err(crossed.to_owned())
         );
         assert_eq!(ran(&["-e", "(first ())"]), Err("1:1: first of ()".to_owned()));
@@ -244,23 +243,23 @@ mod tests {
     #[test]
     fn the_root_is_the_working_directory_when_the_first_file_lies_inside_it() {
         for file in ["late.ash", "./late.ash", "inner/../late.ash", &format!("{FILES}/late.ash")] {
-            assert_eq!(module_in(FILES, file), Ok("/late".to_owned()), "{file}");
+            assert_eq!(module_in(FILES, file), Ok("late".to_owned()), "{file}");
         }
-        assert_eq!(module_in(FILES, "inner/up.ash"), Ok("/inner/up".to_owned()));
-        assert_eq!(module_in(&format!("{FILES}/inner/.."), "inner/up.ash"), Ok("/inner/up".to_owned()));
+        assert_eq!(module_in(FILES, "inner/up.ash"), Ok("inner/up".to_owned()));
+        assert_eq!(module_in(&format!("{FILES}/inner/.."), "inner/up.ash"), Ok("inner/up".to_owned()));
     }
 
     #[test]
     fn the_root_is_the_first_files_directory_when_it_lies_outside_the_working_directory() {
-        assert_eq!(ran_in("/elsewhere", &[&format!("{FILES}/late.ash")]), Ok("/late/late".to_owned()));
-        let error = ran_in("/elsewhere", &[&format!("{FILES}/late.ash"), "-e", "(/late/late)"]);
+        assert_eq!(ran_in("/elsewhere", &[&format!("{FILES}/late.ash")]), Ok("#late/late".to_owned()));
+        let error = ran_in("/elsewhere", &[&format!("{FILES}/late.ash"), "-e", "(#late/late)"]);
         assert_eq!(error, Err(format!("{FILES}/late.ash:1:13: first of ()\n  called from 1:1")));
     }
 
     #[test]
     fn root_gives_another_root() {
-        assert_eq!(ran(&["--root", "src/tests", "src/tests/files/late.ash"]), Ok("/files/late/late".to_owned()));
-        assert_eq!(ran(&["--root", FILES, "-e", "(load /user1/foo) (foo/same 1 1)"]), Ok("true".to_owned()));
+        assert_eq!(ran(&["--root", "src/tests", "src/tests/files/late.ash"]), Ok("#files/late/late".to_owned()));
+        assert_eq!(ran(&["--root", FILES, "-e", "(load user1/foo) (#foo/same 1 1)"]), Ok("true".to_owned()));
     }
 
     #[test]
@@ -275,9 +274,9 @@ mod tests {
     fn a_file_that_names_no_module_is_refused() {
         let refused = [
             ("late", "not an .ash file"),
-            ("Late.ash", "module names begin with a letter and hold only a-z, 0-9, - and _: /Late"),
-            ("1.0.ash", "module names begin with a letter and hold only a-z, 0-9, - and _: /1.0"),
-            ("user.ash", "reserved name: /user"),
+            ("Late.ash", "module names begin with a letter and hold only a-z, 0-9, - and _: Late"),
+            ("1.0.ash", "module names begin with a letter and hold only a-z, 0-9, - and _: 1.0"),
+            ("user.ash", "reserved name: user"),
         ];
         for (file, error) in refused {
             assert_eq!(ran(&[file]), Err(format!("{file}: {error}")));

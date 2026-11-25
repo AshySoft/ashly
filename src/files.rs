@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::error::{Error, ErrorKind, Position};
-use crate::modules::{CORE, OWN, Shorts};
+use crate::modules::{OWN, Shorts};
 use crate::printer::culprit;
 use crate::value::Symbol;
 
@@ -36,7 +37,7 @@ impl Module {
     }
 
     fn forget_shorts(&mut self) {
-        self.shorts = HashMap::from([("core".to_owned(), CORE.into()), (OWN.to_owned(), Rc::clone(&self.name))]);
+        self.shorts = HashMap::from([(OWN.to_owned(), Rc::clone(&self.name))]);
     }
 }
 
@@ -65,7 +66,7 @@ impl Interpreter {
 
     pub(crate) fn source(&mut self, module: &str) -> u32 {
         let index = self.modules.iter().position(|known| *known.name == *module).unwrap_or_else(|| {
-            let path = self.root.join(format!("{}.ash", module.trim_start_matches('/')));
+            let path = self.path(module);
             self.paths.push(path.to_string_lossy().into());
             self.modules.push(Module::new(module));
             self.modules.len() - 1
@@ -78,8 +79,17 @@ impl Interpreter {
             Some(taken) if **taken != *module => {
                 Err(ErrorKind::ShortNameTaken(culprit(short), taken.as_ref().to_owned()))
             }
+            _ if short != module && self.is_root(short) => Err(ErrorKind::RootName(culprit(short))),
             _ => Ok(()),
         }
+    }
+
+    fn is_root(&self, short: &str) -> bool {
+        self.holds(short) || self.path(short).exists()
+    }
+
+    fn path(&self, module: &str) -> PathBuf {
+        self.root.join(format!("{module}.ash"))
     }
 
     pub(crate) fn load_file(&mut self, module: &str, at: Position, depth: usize) -> Result<(), Error> {

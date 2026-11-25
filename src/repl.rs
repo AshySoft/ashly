@@ -106,13 +106,13 @@ mod tests {
 
     #[test]
     fn definitions_and_short_names_last() {
-        assert_eq!(typed("(fn f (x) (+ x 1))\n(var a 4)\n(f a)\n"), "/user/f\n/user/a\n5\n");
-        assert_eq!(typed("(load /user1/foo)\n(foo/same 1 1)\n").lines().last(), Some("true"));
+        assert_eq!(typed("(fn f (x) (+ x 1))\n(var a 4)\n(f a)\n"), "#user/f\n#user/a\n5\n");
+        assert_eq!(typed("(load user1/foo)\n(#foo/same 1 1)\n").lines().last(), Some("true"));
     }
 
     #[test]
     fn a_later_entry_defines_a_name_again() {
-        assert_eq!(typed("(fn f () 1)\n(fn f () 2)\n(f)\n"), "/user/f\n/user/f\n2\n");
+        assert_eq!(typed("(fn f () 1)\n(fn f () 2)\n(f)\n"), "#user/f\n#user/f\n2\n");
         assert_eq!(typed("(fn f () 1) (fn f () 2)\n"), "1:13: defined twice: f\n");
     }
 

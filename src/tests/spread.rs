@@ -94,7 +94,7 @@ fn a_call_that_spreads_in_tail_position_costs_no_depth() {
         "(1 2)"
     );
     assert_eq!(
-        load(&format!("(fn turn (n) (if (= n 0) 'done (call '#/turn (list (- n 1))...))) (turn {turns})")),
+        load(&format!("(fn turn (n) (if (= n 0) 'done (call '#turn (list (- n 1))...))) (turn {turns})")),
         "done"
     );
     assert_eq!(

@@ -7,14 +7,14 @@ fn call_calls_a_function_object_with_the_arguments_after_it() {
 
 #[test]
 fn call_resolves_a_full_name_to_its_global_function() {
-    assert_eq!(load("(fn f () 'global) (call '/user/f)"), "global");
-    assert_eq!(load("(fn f () 'global) (flet ((f () 'local)) (call '/user/f))"), "global");
+    assert_eq!(load("(fn f () 'global) (call '#user/f)"), "global");
+    assert_eq!(load("(fn f () 'global) (flet ((f () 'local)) (call '#user/f))"), "global");
 }
 
 #[test]
 fn call_resolves_a_plain_name_only_to_a_core_function() {
-    assert_eq!(load("(fn f () 'global) (call 'f)"), "1:19: undefined function: /core/f");
-    assert_eq!(load("(flet ((f () 'local)) (call 'f))"), "1:23: undefined function: /core/f");
+    assert_eq!(load("(fn f () 'global) (call 'f)"), "1:19: undefined function: #/f");
+    assert_eq!(load("(flet ((f () 'local)) (call 'f))"), "1:23: undefined function: #/f");
 }
 
 #[test]
@@ -27,9 +27,11 @@ fn call_refuses_a_value_that_names_no_function() {
     for (function, error) in [
         ("1", "not a function: 1"),
         (":first", "not a function: :first"),
-        ("'/user/f", "undefined function: f"),
-        ("'/other/f", "undefined function: /other/f"),
-        ("'other/f", "no module is loaded as other: other/f"),
+        ("'#user/f", "undefined function: f"),
+        ("'#lib/other/f", "undefined function: #lib/other/f"),
+        ("'/f", "undefined function: #//f"),
+        ("'#other/f", "no module is loaded as other: #other/f"),
+        ("'other/f", "another module's name needs its #: #other/f"),
     ] {
         assert_eq!(load(&format!("(call {function})")), format!("1:1: {error}"));
     }
@@ -343,7 +345,7 @@ fn each_type_is_what_its_predicate_tells() {
 
 #[test]
 fn once_calls_its_function_the_first_time_alone() {
-    let counted = "(var n 0) (fn f (x) (set n (+ n 1)) (list x n)) (var g (once '#/f))";
+    let counted = "(var n 0) (fn f (x) (set n (+ n 1)) (list x n)) (var g (once '#f))";
     assert_eq!(load(&format!("{counted} (list n (call g 'a) (call g 'b) (call g) n)")), "(0 (a 1) (a 1) (a 1) 1)");
     assert_eq!(load("(let ((g (once (fn () false)))) (list (call g) (call g)))"), "(false false)");
     assert_eq!(load("(let ((n 0) (g (once (fn () (set n (+ n 1)) false)))) (call g) (call g) n)"), "1");

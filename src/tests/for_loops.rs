@@ -111,7 +111,7 @@ fn a_malformed_for_is_refused() {
     }
     assert_eq!(load("(for (1 2) 3)"), "1:6: not a name: 1");
     assert_eq!(load("(for ((a a) 2) 3)"), "1:7: named twice: a");
-    assert_eq!(load("(fn for (x) x)"), "1:1: reserved name: for, write #/for to define your own");
+    assert_eq!(load("(fn for (x) x)"), "1:1: reserved name: for, write #for to define your own");
 }
 
 #[test]

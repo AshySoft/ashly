@@ -223,27 +223,50 @@ fn a_comma_outside_any_backquote_is_refused() {
 }
 
 #[test]
-fn a_token_starting_with_a_hash_is_refused() {
-    assert_eq!(read("(call #'car x)"), "1:7: unreadable token: #");
-    for token in ["#|", "#foo", "##/foo", "#\\a", "#:a", "#+a", "#1", "#./a"] {
-        assert_eq!(read(token), format!("1:1: unreadable token: {token}"));
-    }
-}
-
-#[test]
-fn a_hash_and_a_slash_before_a_plain_name_read_as_a_name_in_the_files_own_module() {
-    assert_eq!(read("#/foo (#/Foo #/a/2) '#/b {k #/c}"), "/user/foo (/user/foo /user/a/2) '/user/b {k /user/c}");
+fn a_hash_before_a_plain_name_reads_as_a_name_in_the_files_own_module() {
+    assert_eq!(read("#foo (#Foo #a/2) '#b {k #c}"), "#user/foo (#user/foo #user/a/2) '#user/b {k #user/c}");
     assert_eq!(
-        read("#//= #// #/a/ #/1+ `(#/a ,#/b) :#/a"),
-        "/user//= /user// /user/a/ /user/1+ `(/user/a ,/user/b) :#/a"
+        read("#= #/ #a/ #1+ #< `(#a ,#b) :#a"),
+        "#user/= #user// #user/a/ #user/1+ #user/< `(#user/a ,#user/b) :#a"
     );
 }
 
 #[test]
-fn a_hash_and_a_slash_before_anything_but_a_plain_name_are_refused() {
-    for token in
-        ["#/", "#/a/b", "#/user/a", "#/1", "#/1.5", "#/99999999999999999999", "#/true", "#/:a", "#/#a", "#/#/a", "#/."]
-    {
+fn a_hash_and_a_slash_before_a_name_read_as_one_of_cores() {
+    assert_eq!(read("#/foo #/Foo '#/b #// #/= #/a/ :#/a"), "#/foo #/foo '#/b #// #/= #/a/ :#/a");
+}
+
+#[test]
+fn a_hash_before_a_module_and_a_name_reads_as_a_full_name() {
+    assert_eq!(read("#foo/a #Foo/A #foo//= #foo// '#a/b/c #foo/a/2"), "#foo/a #foo/a #foo//= #foo// '#a/b/c #foo/a/2");
+}
+
+#[test]
+fn a_plain_name_may_hold_slashes() {
+    assert_eq!(read("/ /= // a/b /a/b n/a 1/2 a/ ..."), "/ /= // a/b /a/b n/a 1/2 a/ ...");
+}
+
+#[test]
+fn a_hash_before_anything_but_a_name_is_refused() {
+    assert_eq!(read("(call #'car x)"), "1:7: unreadable token: #");
+    for token in [
+        "#|",
+        "##foo",
+        "##/foo",
+        "#\\a",
+        "#:a",
+        "#1",
+        "#1.5",
+        "#99999999999999999999",
+        "#true",
+        "#.",
+        "#./a",
+        "#../a",
+        "#/1",
+        "#/:a",
+        "#/#a",
+        "#/.",
+    ] {
         assert_eq!(read(token), format!("1:1: unreadable token: {token}"));
     }
 }

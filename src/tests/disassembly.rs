@@ -8,16 +8,16 @@ fn disassembled(text: &str) -> Vec<String> {
     let listings = Rc::new(RefCell::new(Vec::new()));
     let into = Rc::clone(&listings);
     interpreter.disassemble(move |listing| into.borrow_mut().push(listing.to_owned()));
-    interpreter.load_module("/a", text).unwrap();
+    interpreter.load_module("a", text).unwrap();
     listings.take()
 }
 
 #[test]
 fn each_top_level_form_lists_its_instructions_beside_their_lines_and_columns() {
     let listings = disassembled("(var a 1)\n(+ a\n  (- a))");
-    let first = "top level a.ash:1:1\n     0  1:1       constant 1\n     1  1:1       define-var /a/a\n     \
-        2  1:1       constant /a/a\n     3  1:1       return\n";
-    let second = "top level a.ash:2:1\n     0  2:1       get-global /a/a\n     1  3:3       get-global /a/a\n     \
+    let first = "top level a.ash:1:1\n     0  1:1       constant 1\n     1  1:1       define-var #a/a\n     \
+        2  1:1       constant #a/a\n     3  1:1       return\n";
+    let second = "top level a.ash:2:1\n     0  2:1       get-global #a/a\n     1  3:3       get-global #a/a\n     \
         2  3:3       builtin - 1\n     3  2:1       arithmetic +\n     4  2:1       return\n";
     assert_eq!(listings, [first, second]);
 }
@@ -26,19 +26,19 @@ fn each_top_level_form_lists_its_instructions_beside_their_lines_and_columns() {
 fn each_function_lists_after_the_form_holding_it() {
     let listings = disassembled("(fn f (x) (flet ((g () x)) (fn () (g))))");
     let titles: Vec<&str> = listings[0].lines().filter(|line| !line.starts_with(' ') && !line.is_empty()).collect();
-    assert_eq!(titles, ["top level a.ash:1:1", "fn /a/f a.ash:1:1", "fn a.ash:1:28", "flet g a.ash:1:18"]);
+    assert_eq!(titles, ["top level a.ash:1:1", "fn #a/f a.ash:1:1", "fn a.ash:1:28", "flet g a.ash:1:18"]);
 }
 
 #[test]
 fn a_call_ending_a_function_lists_as_a_tail_call() {
     let listing = disassembled("(fn f (n) (if n (f n) (list (f n))))").remove(0);
-    assert!(listing.contains("call /a/f 1 tail\n"), "{listing}");
-    assert!(listing.contains("call /a/f 1\n"), "{listing}");
+    assert!(listing.contains("call #a/f 1 tail\n"), "{listing}");
+    assert!(listing.contains("call #a/f 1\n"), "{listing}");
 }
 
 fn body(form: &str) -> Vec<String> {
     let listing = disassembled(&format!("(fn f (a) {form})")).remove(0);
-    let body = listing.lines().skip_while(|line| !line.starts_with("fn /a/f")).skip(1);
+    let body = listing.lines().skip_while(|line| !line.starts_with("fn #a/f")).skip(1);
     body.map(|line| line[18..].to_owned()).collect()
 }
 
@@ -46,7 +46,7 @@ fn body(form: &str) -> Vec<String> {
 fn a_call_of_constant_numbers_lists_as_its_value() {
     for (form, value) in [
         ("(/ pi 2)", "1.5707963267948966"),
-        ("(* 2 core/pi)", "6.283185307179586"),
+        ("(* 2 #/pi)", "6.283185307179586"),
         ("(expt 2 (+ 3 5))", "256"),
         ("(+)", "0"),
         ("(- (floor 2.7))", "-2.0"),

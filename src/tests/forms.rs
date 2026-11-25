@@ -172,9 +172,9 @@ fn a_keyword_is_refused_wherever_a_name_stands() {
 
 #[test]
 fn a_defining_form_gives_back_the_full_name_it_defines() {
-    assert_eq!(load("(fn greet () 'hi)"), "/user/greet");
-    assert_eq!(load("(var title 1)"), "/user/title");
-    assert_eq!(load("(macro m () 1)"), "/user/m");
+    assert_eq!(load("(fn greet () 'hi)"), "#user/greet");
+    assert_eq!(load("(var title 1)"), "#user/title");
+    assert_eq!(load("(macro m () 1)"), "#user/m");
 }
 
 #[test]
@@ -191,9 +191,9 @@ fn defining_one_name_twice_in_one_load_is_an_error() {
         ("(macro f () 1)\n(fn f () 2)", "2:1: defined twice: f"),
         ("(var f 1)\n(var f 2)", "2:1: defined twice: f"),
         ("(fn f () 1)\n(let ((a 1)) (fn f () a))", "2:14: defined twice: f"),
-        ("(fn f () 1)\n(fn #/f () 2)", "2:1: defined twice: f"),
-        ("(begin (var v 1) (var #/v 2))", "1:18: defined twice: v"),
-        ("(fn #/max () 1)\n(fn #/max () 2)", "2:1: defined twice: /user/max"),
+        ("(fn f () 1)\n(fn #f () 2)", "2:1: defined twice: f"),
+        ("(begin (var v 1) (var #v 2))", "1:18: defined twice: v"),
+        ("(fn #max () 1)\n(fn #max () 2)", "2:1: defined twice: #user/max"),
     ];
     for (text, error) in refused {
         assert_eq!(load(text), error);
@@ -212,14 +212,14 @@ fn a_function_may_not_be_named_after_a_special_or_defining_form() {
     for name in reserved {
         assert_eq!(
             load(&format!("(fn {name} () 1)")),
-            format!("1:1: reserved name: {name}, write #/{name} to define your own")
+            format!("1:1: reserved name: {name}, write #{name} to define your own")
         );
     }
 }
 
 #[test]
 fn a_function_may_not_be_named_after_a_builtin_function() {
-    assert_eq!(load("(fn first (x) x)"), "1:1: reserved name: first, write #/first to define your own");
+    assert_eq!(load("(fn first (x) x)"), "1:1: reserved name: first, write #first to define your own");
 }
 
 #[test]

@@ -6,8 +6,8 @@ use super::{LONG, interpreter, load, shown};
 #[test]
 fn string_gives_a_symbols_name() {
     assert_eq!(
-        load("(list (string 'elf) (string 'Elf) (string :elf) (string '#/x) (string '+))"),
-        "(\"elf\" \"elf\" \"elf\" \"/user/x\" \"+\")"
+        load("(list (string 'elf) (string 'Elf) (string :elf) (string '#x) (string '+))"),
+        "(\"elf\" \"elf\" \"elf\" \"#user/x\" \"+\")"
     );
     assert_eq!(load("(map (fn (k) (= k (keyword (string k)))) '(:elf :42 :true :a/b))"), "(true true true true)");
 }
