@@ -238,19 +238,61 @@ impl Vector {
         Ok(())
     }
 
-    fn append(&mut self, other: &Self) {
-        let size = self.element.bytes();
-        other.chunks().flat_map(|chunk| chunk.chunks_exact(size)).for_each(|bytes| self.add(bytes));
+    pub(crate) fn sliced(&self, from: usize, to: usize) -> Self {
+        let mut vector = Self::new(self.element);
+        vector.take(self, from, to);
+        vector
     }
 
-    fn put(&mut self, at: usize, bytes: &[u8]) {
-        let start = at * self.element.bytes();
-        let (index, place) = (start / LEAF, start % LEAF);
-        let chunk = match &mut self.root {
-            Some(root) if index < self.leaves => root.chunk(self.height * BITS, index),
-            _ => &mut self.tail[..],
-        };
-        chunk[place..place + bytes.len()].copy_from_slice(bytes);
+    pub(crate) fn repeated(&self, times: usize) -> Self {
+        let mut vector = Self::new(self.element);
+        for _ in 0..if self.length() == 0 { 0 } else { times } {
+            vector.append(self);
+        }
+        vector
+    }
+
+    fn append(&mut self, other: &Self) {
+        self.take(other, 0, other.length());
+    }
+
+    fn take(&mut self, other: &Self, from: usize, to: usize) {
+        let size = self.element.bytes();
+        let (mut at, end) = (from * size, to * size);
+        while at < end {
+            let (index, place) = (at / LEAF, at % LEAF);
+            let next = end.min((index + 1) * LEAF);
+            if place == 0 && next - at == LEAF && next < end && self.tail.len().is_multiple_of(LEAF) {
+                self.flush();
+                self.grow(Node::Leaf(Rc::clone(other.leaf(index).expect("a whole chunk before another is a leaf"))));
+            } else {
+                self.extend(&other.chunk(index)[place..place + next - at]);
+            }
+            at = next;
+        }
+    }
+
+    fn extend(&mut self, mut bytes: &[u8]) {
+        while !bytes.is_empty() {
+            self.flush();
+            let (now, left) = bytes.split_at(bytes.len().min(LEAF - self.tail.len()));
+            self.tail.extend_from_slice(now);
+            bytes = left;
+        }
+    }
+
+    fn put(&mut self, at: usize, mut bytes: &[u8]) {
+        let mut start = at * self.element.bytes();
+        while !bytes.is_empty() {
+            let (index, place) = (start / LEAF, start % LEAF);
+            let chunk = match &mut self.root {
+                Some(root) if index < self.leaves => root.chunk(self.height * BITS, index),
+                _ => &mut self.tail[..],
+            };
+            let (now, left) = bytes.split_at(bytes.len().min(chunk.len() - place));
+            chunk[place..place + now.len()].copy_from_slice(now);
+            (start, bytes) = (start + now.len(), left);
+        }
     }
 
     pub(crate) fn picked(&self, places: impl IntoIterator<Item = usize>) -> Self {
@@ -286,13 +328,14 @@ impl Vector {
     }
 
     fn chunk(&self, index: usize) -> &[u8] {
-        let (Some(mut node), mut shift) = (self.root.as_ref(), self.height * BITS) else { return &self.tail };
-        if index == self.leaves {
-            return &self.tail;
-        }
+        self.leaf(index).map_or(&self.tail, |leaf| &leaf[..])
+    }
+
+    fn leaf(&self, index: usize) -> Option<&Rc<[u8; LEAF]>> {
+        let (mut node, mut shift) = (self.root.as_ref().filter(|_| index < self.leaves)?, self.height * BITS);
         loop {
             match node {
-                Node::Leaf(bytes) => return &bytes[..],
+                Node::Leaf(bytes) => return Some(bytes),
                 Node::Inner(nodes) => {
                     shift -= BITS;
                     node = &nodes[(index >> shift) % BRANCHES];
@@ -302,13 +345,17 @@ impl Vector {
     }
 
     fn add(&mut self, bytes: &[u8]) {
-        if let Ok(full) = <[u8; LEAF]>::try_from(self.tail.as_slice()) {
-            self.tail.clear();
-            self.grow(Node::Leaf(Rc::new(full)));
-        }
+        self.flush();
         match bytes.as_array::<8>() {
             Some(bytes) => self.tail.extend_from_slice(bytes),
             None => self.tail.extend_from_slice(bytes),
+        }
+    }
+
+    fn flush(&mut self) {
+        if let Ok(full) = <[u8; LEAF]>::try_from(self.tail.as_slice()) {
+            self.tail.clear();
+            self.grow(Node::Leaf(Rc::new(full)));
         }
     }
 
@@ -419,18 +466,18 @@ pub(crate) fn put_element(vector: &mut Rc<Vector>, index: &Value, value: &Value)
     Ok(())
 }
 
+fn alike(other: &Rc<Vector>, element: Element) -> Result<Rc<Vector>, ErrorKind> {
+    if other.element == element {
+        return Ok(Rc::clone(other));
+    }
+    let mut made = Vector::new(element);
+    other.values().try_for_each(|value| made.push(&value))?;
+    Ok(Rc::new(made))
+}
+
 pub(crate) fn append_all(vector: &mut Rc<Vector>, others: &[Value]) -> Result<(), ErrorKind> {
     let element = vector.element;
-    let alike = |other| {
-        let other = of(other)?;
-        if other.element == element {
-            return Ok(Rc::clone(other));
-        }
-        let mut made = Vector::new(element);
-        other.values().try_for_each(|value| made.push(&value))?;
-        Ok(Rc::new(made))
-    };
-    let others: Vec<Rc<Vector>> = others.iter().map(alike).collect::<Result<_, _>>()?;
+    let others: Vec<Rc<Vector>> = others.iter().map(|other| alike(of(other)?, element)).collect::<Result<_, _>>()?;
     let vector = Rc::make_mut(vector);
     for other in others {
         vector.append(&other);
@@ -488,5 +535,44 @@ mod tests {
             }
         }
         assert!(Vector::of_integers(Element::Uint8, &[1, 256]).is_err());
+    }
+
+    #[test]
+    fn vectors_sliced_appended_and_put_hold_what_lists_of_their_numbers_would() {
+        let mut random = 1_u64;
+        let mut below = |limit: usize| {
+            random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (random >> 33) as usize % limit
+        };
+        for element in [Element::Uint8, Element::Int32, Element::Int64] {
+            let mut held: Vec<(Vector, Vec<i64>)> = Vec::new();
+            for length in [0, 1, 40, 300, 2000] {
+                let numbers: Vec<i64> = (0..length).map(|at| (at * 7) % 120).collect();
+                held.push((Vector::of_integers(element, &numbers).unwrap(), numbers));
+            }
+            for _ in 0..600 {
+                let (vector, numbers) = held[below(held.len())].clone();
+                let (other, others) = held[below(held.len())].clone();
+                let (mut made, mut model) = (vector.clone(), numbers.clone());
+                let from = if below(2) == 0 { below(numbers.len() + 1) } else { below(numbers.len() / 32 + 1) * 32 };
+                let from = from.min(numbers.len());
+                match below(3) {
+                    0 => {
+                        let to = from + below(numbers.len() - from + 1);
+                        (made, model) = (vector.sliced(from, to), numbers[from..to].to_vec());
+                    }
+                    1 if numbers.len() + others.len() < 5000 => {
+                        made.append(&other);
+                        model.extend(&others);
+                    }
+                    _ => {}
+                }
+                assert_eq!(made.integers().unwrap(), model);
+                assert!(made.equals(&Vector::of_integers(element, &model).unwrap()));
+                assert!(vector.integers().unwrap() == numbers && other.integers().unwrap() == others);
+                let place = below(40);
+                if place < held.len() { held[place] = (made, model) } else { held.push((made, model)) }
+            }
+        }
     }
 }

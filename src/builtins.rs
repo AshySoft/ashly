@@ -626,10 +626,7 @@ fn repeat(collection: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
             Ok(repeated.fold(Value::Empty, |rest, &element| Value::cons(element.clone(), rest, None)))
         }
         Value::Empty => Ok(Value::Empty),
-        Value::Vector(vector) => {
-            let places = iter::repeat_n(0..vector.length(), times).flatten();
-            Ok(Value::Vector(Rc::new(vector.picked(places))))
-        }
+        Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.repeated(times)))),
         _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
     }
 }

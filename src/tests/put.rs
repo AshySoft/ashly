@@ -165,3 +165,17 @@ fn put_over_a_shared_vector_copies_only_the_way_to_its_element() {
     assert_eq!(shown(interpreter.load("(= w (put (put v 39999 -2) 3 -1))")), "true");
     drop(long);
 }
+
+#[test]
+fn a_long_vector_is_sliced_appended_and_repeated_across_leaves() {
+    each(&[
+        (
+            "(let ((v (vector :int64 1000))) (every? (fn (n) (= (append (slice v :to n) (slice v :from n)) v)) (range 0 1000 :by 13)))",
+            "true",
+        ),
+        (
+            "(list (repeat [] :n int64-max) (length (repeat [:uint8 1 2 3] :n 1000)) (slice [1 2] :from 5) (slice [1 2 3] :from 2 :to 1))",
+            "([] 3_000 [] [])",
+        ),
+    ]);
+}

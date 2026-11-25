@@ -172,7 +172,8 @@ pub(crate) fn slice(things: &Value, from: usize, to: usize) -> Result<Value, Err
             Ok(Value::list(&items(rest).take(length).cloned().collect::<Vec<_>>()))
         }
         Value::String(text) => Ok(Value::String(Rc::new(text.chars().skip(from).take(length).collect()))),
-        Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.picked(from..to.min(vector.length()))))),
+        Value::Vector(vector) if from == 0 && to >= vector.length() => Ok(things.clone()),
+        Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.sliced(from, to.min(vector.length()))))),
         _ => {
             let mut place = start(things.clone())?;
             let advanced = iter::from_fn(|| advance(&mut place));
