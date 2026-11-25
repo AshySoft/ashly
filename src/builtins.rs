@@ -21,7 +21,7 @@ use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, decimals, every, join, pad, recase, split, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::vector::{element, has_place, made, of, vector};
+use crate::vector::{Element, element, has_place, made, of, vector};
 use crate::walk::{
     advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, take,
     zip,
@@ -123,7 +123,7 @@ pub(crate) enum Builtin {
     BitSet,
     BitField,
     BitString,
-    Wrap(fn(i64) -> Value),
+    Wrap(Element),
     Gcd,
     Lcm,
     Even,
@@ -135,6 +135,15 @@ pub(crate) enum Builtin {
     Is(fn(&Value) -> bool),
     Recase(fn(&str) -> String),
     Text(fn(&str) -> bool),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Lanes {
+    Floats,
+    Integers,
+    OfKind,
+    Wrapped(Element),
+    Bits,
 }
 
 #[derive(Clone, Copy)]
@@ -226,6 +235,33 @@ impl Builtin {
         )
     }
 
+    pub(crate) fn lanes(self) -> Option<Lanes> {
+        Some(match self {
+            Self::Float | Self::Log | Self::Real(..) | Self::Arctangent => Lanes::Floats,
+            Self::Abs
+            | Self::Signum
+            | Self::Ceiling
+            | Self::Floor
+            | Self::Round
+            | Self::Power
+            | Self::Extreme(_)
+            | Self::Gcd
+            | Self::Lcm => Lanes::OfKind,
+            Self::Int => Lanes::Integers,
+            Self::Wrap(element) => Lanes::Wrapped(element),
+            Self::BitNot
+            | Self::Logic(_)
+            | Self::Combine(..)
+            | Self::WrapSubtract
+            | Self::BitShift
+            | Self::BitRotate
+            | Self::BitCount
+            | Self::BitLength
+            | Self::BitField => Lanes::Bits,
+            _ => return None,
+        })
+    }
+
     pub(crate) fn named(name: &str) -> Option<Self> {
         Some(match name {
             "call" => Self::Call,
@@ -315,14 +351,14 @@ impl Builtin {
             "bit-set?" => Self::BitSet,
             "bit-field" => Self::BitField,
             "bit-string" => Self::BitString,
-            "uint8" => Self::Wrap(|bits| Value::Integer((bits as u8).into())),
-            "uint16" => Self::Wrap(|bits| Value::Integer((bits as u16).into())),
-            "uint32" => Self::Wrap(|bits| Value::Integer((bits as u32).into())),
-            "uint64" => Self::Wrap(bits::unsigned),
-            "int8" => Self::Wrap(|bits| Value::Integer((bits as i8).into())),
-            "int16" => Self::Wrap(|bits| Value::Integer((bits as i16).into())),
-            "int32" => Self::Wrap(|bits| Value::Integer((bits as i32).into())),
-            "int64" => Self::Wrap(Value::Integer),
+            "uint8" => Self::Wrap(Element::Uint8),
+            "uint16" => Self::Wrap(Element::Uint16),
+            "uint32" => Self::Wrap(Element::Uint32),
+            "uint64" => Self::Wrap(Element::Uint64),
+            "int8" => Self::Wrap(Element::Int8),
+            "int16" => Self::Wrap(Element::Int16),
+            "int32" => Self::Wrap(Element::Int32),
+            "int64" => Self::Wrap(Element::Int64),
             "gcd" => Self::Gcd,
             "lcm" => Self::Lcm,
             "even?" => Self::Even,
@@ -543,7 +579,7 @@ pub(crate) fn compute(
         (Builtin::Real(of, domain), [value]) => real(value, name, of, domain),
         (Builtin::Arctangent, [y, options @ ..]) => arctangent(y, options),
         (Builtin::Near, [x, y, rel, abs]) => near(x, y, rel, abs).map(truth),
-        (Builtin::Wrap(wrap), [value]) => bits::wrapped(value, wrap),
+        (Builtin::Wrap(element), [value]) => element.wrapped(value),
         (Builtin::BitNot, [value]) => bits::complement(value),
         (Builtin::Combine(first, combined), values) => bits::combine(values, first.into(), combined),
         (Builtin::Logic(logic), values) => bits::logic(logic, values),

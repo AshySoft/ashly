@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
 use crate::analyzer::items;
-use crate::builtins::{OPERAND, Operator, float_step};
+use crate::builtins::{Builtin, Lanes, OPERAND, Operator, compute, float_step};
 use crate::error::ErrorKind;
-use crate::numbers::{float, number, step};
+use crate::numbers::{float, number, step, word};
 use crate::printer::culprit;
-use crate::value::{Symbol, Value};
+use crate::value::{Symbol, Symbols, Value};
 use crate::vector::{Element, Vector, of};
 
 pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, ErrorKind> {
@@ -25,6 +25,62 @@ pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value])
         }
     };
     Ok(Value::Vector(Rc::new(result)))
+}
+
+pub(crate) fn each(
+    builtin: Builtin,
+    lanes: Lanes,
+    name: &Symbol,
+    arguments: &[Value],
+    symbols: &mut Symbols,
+) -> Result<Value, ErrorKind> {
+    let length = length(arguments)?;
+    let element = element(lanes, arguments);
+    let mut row = arguments.to_vec();
+    if length == 0 {
+        row.iter_mut().filter(|value| matches!(value, Value::Vector(_))).for_each(|value| *value = Value::Integer(1));
+        if let Some(kind) = compute(builtin, name, &row, symbols).err().filter(of_call) {
+            return Err(kind);
+        }
+    }
+    let mut results = Vector::new(element);
+    for at in 0..length {
+        for (place, argument) in row.iter_mut().zip(arguments) {
+            *place = lane(argument, at);
+        }
+        let result = compute(builtin, name, &row, symbols)?;
+        match lanes {
+            Lanes::Bits => results.add(&word(&result)?.to_le_bytes()[..element.bytes()]),
+            _ => results.push(&result)?,
+        }
+    }
+    Ok(Value::Vector(Rc::new(results)))
+}
+
+fn of_call(kind: &ErrorKind) -> bool {
+    use ErrorKind as Kind;
+    matches!(
+        kind,
+        Kind::ArgumentCount(_)
+            | Kind::NotAKeyword(_)
+            | Kind::NoKeywordValue(_)
+            | Kind::UnknownKeyword(_)
+            | Kind::GivenTwice(_)
+            | Kind::NotANumber(_)
+            | Kind::NotAnInteger(_)
+            | Kind::Unordered(_)
+    )
+}
+
+fn element(lanes: Lanes, arguments: &[Value]) -> Element {
+    let first = arguments.iter().find_map(|argument| of(argument).ok()).expect(OPERAND).element();
+    match lanes {
+        Lanes::Floats => Element::Float,
+        Lanes::OfKind if arguments.iter().any(is_floating) => Element::Float,
+        Lanes::Integers if first == Element::Float => Element::Int64,
+        Lanes::Wrapped(element) => element,
+        Lanes::OfKind | Lanes::Integers | Lanes::Bits => first,
+    }
 }
 
 pub(crate) fn rows(values: &Value) -> Result<Value, ErrorKind> {

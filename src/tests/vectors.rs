@@ -165,7 +165,7 @@ fn going_over_a_vector_gives_its_elements() {
             "(list (collect (generator [1 2])) (collect (take (generator [1 2 3]) 2)) (distinct (list [1] [1.0] [:uint8 1])))",
             "((1 2) (1 2) ([1]))",
         ),
-        ("(list (min (collect [3 1 2])...) (max (list [1])...) )", "1:34: can't be ordered: [1]"),
+        ("(list (min (collect [3 1 2])...) (max (list [1])...))", "(1 [1])"),
     ]);
 }
 
@@ -428,7 +428,6 @@ fn arithmetic_of_vectors_takes_numbers_and_vectors_of_one_length() {
         ("(+ [1.0] (expt 10 400))", "1:1: float out of range: 10_000_000_000_000_000_000_000_000_000_0..."),
         ("(mod [1])", "1:1: wrong number of arguments: mod"),
         ("(< [1] [2])", "1:1: can't be ordered: [1]"),
-        ("(abs [-1])", "1:1: not a number: [-1]"),
     ]);
 }
 
@@ -486,5 +485,104 @@ fn vectors_are_near_when_their_numbers_are() {
         ("(~= [1.0] 1.0)", "1:1: not a number: [1.0]"),
         ("(~= 1.0 [1.0])", "1:1: not a number: [1.0]"),
         ("(~= [1.0] [1.0] :abs -1)", "1:1: below 0: -1"),
+    ]);
+}
+
+#[test]
+fn functions_from_numbers_to_a_number_go_position_by_position() {
+    each(&[
+        (
+            "(list (abs [:int8 -3 4]) (sign [-2.5 3.0]) (floor [1.5 -1.5]) (ceiling [1.2]) (round [1.5 2.5]) (abs [1 -2]))",
+            "([:int8 3 4] [-1.0 1.0] [1.0 -2.0] [2.0] [2.0 2.0] [1 2])",
+        ),
+        (
+            "(list (sqrt [1 4 9]) (log [1 8] :base 2) (log 8 :base [2 8]) (sin [0]) (cosh [:float]))",
+            "([1.0 2.0 3.0] [0.0 3.0] [3.0 1.0] [0.0] [:float])",
+        ),
+        (
+            "(list (expt [1 2 3] 2) (expt 2 [1 2 3]) (expt [2.0 3.0] -1) (expt [2 3] [2 3]))",
+            "([1 4 9] [2 4 8] [0.5 0.3333333333333333] [4 27])",
+        ),
+        (
+            "(list (max [1 5] [4 2]) (min [1 5] 3) (max [1 5] 2.5) (max [1 5 2]) (min (max [-5 100 300] 0) 255))",
+            "([4 5] [1 3] [2.5 5.0] [1 5 2] [0 100 255])",
+        ),
+        ("(list (gcd [12 18] 8) (lcm [2 3] [:uint8 3 4]) (gcd [4]))", "([4 2] [6 12] [4])"),
+        (
+            "(list (sqrt []) (abs [:float]) (abs []) (gcd [:uint8]) (broadcast 'abs [-1]))",
+            "([:float] [:float] [] [:uint8] [1])",
+        ),
+        ("(= (sqrt (vector :int32 2000)) (vector :float (map 'sqrt 2000)))", "true"),
+    ]);
+}
+
+#[test]
+fn a_conversion_of_a_vector_gives_one_of_its_type() {
+    each(&[
+        (
+            "(list (float [:uint8 1 2]) (int [1.5 -2.5]) (int [:uint8 7]) (uint8 [300 -1]) (int8 [:uint8 200]) (uint64 [-1]) (int64 [:uint64 18446744073709551615]))",
+            "([1.0 2.0] [1 -2] [:uint8 7] [:uint8 44 255] [:int8 -56] [:uint64 18_446_744_073_709_551_615] [-1])",
+        ),
+        ("(int [1.0 1000000000000000000000.0])", "1:1: out of range for int64: 1_000_000_000_000_000_000_000"),
+        ("(uint8 [1.5])", "1:1: not an integer: 1.5"),
+    ]);
+}
+
+#[test]
+fn bit_operators_keep_as_many_bits_as_a_vectors_type_has() {
+    each(&[
+        (
+            "(list (bit-and [1 255 256] 0xff) (bit-or [:uint8 1 2] 4) (bit-xor [1 2] [3 3]) (bit-not [:uint8 1]) (bit-not [1]))",
+            "([1 255 0] [:uint8 5 6] [2 1] [:uint8 254] [-2])",
+        ),
+        (
+            "(list (wrap+ [:uint8 200] [:uint8 100]) (wrap- [:uint8 1] 2) (wrap* [:int8 100] 2) (wrap+ [9223372036854775807] 1) (wrap- [:uint16 1]))",
+            "([:uint8 44] [:uint8 255] [:int8 -56] [-9_223_372_036_854_775_808] [:uint16 65_535])",
+        ),
+        (
+            "(list (bit-shift [:uint8 200 1] 1) (bit-shift [:int8 -128] -1) (bit-shift [1] [4]) (bit-rotate [:uint8 129] 1 :length 8) (bit-count [255 -1]) (bit-length [:uint8 255]))",
+            "([:uint8 144 2] [:int8 -64] [16] [:uint8 3] [8 0] [:uint8 8])",
+        ),
+        (
+            "(list (bit-field [0xabcd] :from 4 :to 12) (bit-not [:uint64 0]))",
+            "([188] [:uint64 18_446_744_073_709_551_615])",
+        ),
+    ]);
+}
+
+#[test]
+fn what_gives_no_number_does_not_go_into_vectors() {
+    each(&[
+        ("(even? [2])", "1:1: not an integer: [2]"),
+        ("(zero? [0])", "1:1: not a number: [0]"),
+        ("(bit-set? [1] 0)", "1:1: not an integer: [1]"),
+        ("(bit-string [1])", "1:1: not an integer: [1]"),
+        ("(wide* [1] 2)", "1:1: not an integer: [1]"),
+        ("(abs [1] [2])", "1:1: wrong number of arguments: abs"),
+        ("(abs [] [])", "1:1: wrong number of arguments: abs"),
+        ("(expt [1 2] [1])", "1:1: lengths differ: 2 and 1"),
+        ("(expt [1 2] 'a)", "1:1: not a number: a"),
+        ("(sqrt [4 -1])", "1:1: below 0: -1"),
+        ("(abs [:int8 -128])", "1:1: out of range for int8: 128"),
+        ("(max [1] \"a\")", "1:1: can't be ordered: \"a\""),
+        ("(abs '([1]))", "1:1: not a number: ([1])"),
+        ("(decimals [1] 2)", "1:1: not a number: [1]"),
+    ]);
+}
+
+#[test]
+fn a_call_on_empty_vectors_is_checked_as_any_other() {
+    each(&[
+        (
+            "(list (expt [] -1) (log [] :base 1) (log [] :base []) (acosh []) (uint8 []) (int [:float]) (bit-not [:uint8]))",
+            "([] [:float] [:float] [:float] [:uint8] [] [:uint8])",
+        ),
+        ("(expt [] 'a)", "1:1: not a number: a"),
+        ("(gcd [] 1.5)", "1:1: not an integer: 1.5"),
+        ("(max [] \"a\")", "1:1: can't be ordered: \"a\""),
+        ("(atan [] :y 1)", "1:1: unknown keyword: :y"),
+        ("(atan [] :x)", "1:1: no value for keyword: :x"),
+        ("(expt [])", "1:1: wrong number of arguments: expt"),
+        ("(expt [] [1])", "1:1: lengths differ: 0 and 1"),
     ]);
 }

@@ -171,10 +171,6 @@ pub(crate) fn string(bits: &Value, given: &[Value]) -> Result<Value, ErrorKind> 
     Ok(Value::String(Rc::new(text)))
 }
 
-pub(crate) fn wrapped(value: &Value, wrap: fn(i64) -> Value) -> Result<Value, ErrorKind> {
-    word(value).map(wrap)
-}
-
 pub(crate) fn unsigned(word: i64) -> Value {
     value(word.cast_unsigned().into())
 }

@@ -3,7 +3,7 @@ use std::rc::Rc;
 use crate::bits::unsigned;
 use crate::builtins::equal_atoms;
 use crate::error::ErrorKind;
-use crate::numbers::{float, integer, is_integer, number, whole};
+use crate::numbers::{float, integer, is_integer, number, whole, word};
 use crate::printer::{culprit, grouped};
 use crate::value::{Float, Value};
 use crate::walk::{advance, start};
@@ -99,6 +99,10 @@ impl Element {
             Self::Uint32 => Value::Integer(u32::from_le_bytes(first(bytes)).into()),
             Self::Uint64 => unsigned(i64::from_le_bytes(first(bytes))),
         }
+    }
+
+    pub(crate) fn wrapped(self, value: &Value) -> Result<Value, ErrorKind> {
+        word(value).map(|word| self.read(&word.to_le_bytes()))
     }
 
     pub(crate) fn write(self, number: &Value) -> Result<[u8; 8], ErrorKind> {
