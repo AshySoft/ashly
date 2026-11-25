@@ -100,13 +100,13 @@ impl Type {
         self.bytes = at + count * item.bytes();
         (self.align, self.depth) = (self.align.max(align), self.depth.max(depth + 1));
         if self.depth > DEPTH_LIMIT || self.bytes > BYTES_LIMIT {
-            return Err(ErrorKind::RecordTooLarge(culprit(self.shown())));
+            return Err(ErrorKind::RecordTooLarge(culprit(modules::plain_part(self.name.name()))));
         }
         Ok(at)
     }
 
-    pub(crate) fn shown(&self) -> &str {
-        modules::plain_part(self.name.name())
+    pub(crate) fn path(&self) -> &str {
+        self.name.name().trim_start_matches(modules::OWN)
     }
 
     pub(crate) fn bytes(&self) -> usize {
@@ -388,7 +388,7 @@ pub(crate) fn gathered(item: &Item, bytes: &[u8], count: usize) -> Value {
 pub(crate) fn inlined<'a>(value: &'a Value, made_as: &Rc<Type>) -> Result<&'a Rc<Record>, ErrorKind> {
     match value {
         Value::Record(record) if record.is_a(made_as) => Ok(record),
-        _ => Err(ErrorKind::NotA(made_as.shown().to_owned(), culprit(value))),
+        _ => Err(ErrorKind::NotA(made_as.name.name().to_owned(), culprit(value))),
     }
 }
 

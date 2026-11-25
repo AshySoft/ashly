@@ -25,7 +25,7 @@ fn get_with_several_keys_goes_on_from_each_value() {
         ),
         (
             "(list (get bob 'left 'hand 'fingers) (get bob 'arms 1 'hand) (get t 0 0 'm1))",
-            "(1 #<hand fingers 2 grip 0.0> 0)",
+            "(1 #<user/hand fingers 2 grip 0.0> 0)",
         ),
         ("(let ((way '(bob right length))) (list (get t way...) (get t 'bob (rest way)...)))", "(2.0 2.0)"),
         ("(map (fn (side) (get bob side 'length)) '(left right))", "(1.0 2.0)"),
@@ -65,7 +65,7 @@ fn put_with_several_keys_changes_what_they_lead_to() {
         ),
         (
             "(list (get (put bob 'left 'hand 'fingers 4) 'left 'hand) (get bob 'left 'hand 'fingers))",
-            "(#<hand fingers 4 grip 0.0> 1)",
+            "(#<user/hand fingers 4 grip 0.0> 1)",
         ),
         ("(get (put bob 'arms 1 'marks 0 7) 'right 'marks)", "[:int16 7 0]"),
         ("(get (put bob 'arms 1 'm1 7) 'right 'marks)", "[:int16 0 7]"),
@@ -73,7 +73,7 @@ fn put_with_several_keys_changes_what_they_lead_to() {
         ("(get (put bob 'left 'marks [5 6]) 'left 'm1)", "6"),
         (
             "(get (put t 0 0 'hand 'grip 2) 0)",
-            "[arm #<arm length 3.0 hand #<hand fingers 3 grip 2.0> marks [:int16 0 0]>]",
+            "[#user/arm #<length 3.0 hand #<user/hand fingers 3 grip 2.0> marks [:int16 0 0]>]",
         ),
         ("(get (put t 'bob 'name 'x 'hand (hand :fingers 5)) 'bob 'name 'x 'hand 'fingers)", "5"),
         ("(get (put t 'l 'k 'x 2) 'l)", "(k {x 2})"),
@@ -93,7 +93,7 @@ fn an_error_of_put_with_several_keys_leaves_everything_as_it_was() {
         ("(put t 'bob 'left 'hand 'x 3)", "no such key: x"),
         ("(put t 'bob 'left 'hand 'fingers 'x 3)", "not a list, a vector, a table or a record: 1"),
         ("(put t 'bob 'arms 2 'length 3)", "no such element: 2"),
-        ("(put t 'bob 'left 5)", "not of type arm: 5"),
+        ("(put t 'bob 'left 5)", "not of type #user/arm: 5"),
         ("(put t 0 0 'length 'a)", "not a number: a"),
         ("(put t 'l 'k '(b) 'x)", "not a key: (b)"),
     ] {

@@ -47,7 +47,10 @@ impl Display for Ungrouped<'_> {
 
 impl Value {
     fn print(&self, f: &mut Formatter<'_>, groups: bool) -> fmt::Result {
-        let mut pending = vec![Piece::Value(self)];
+        Self::print_all(vec![Piece::Value(self)], f, groups)
+    }
+
+    fn print_all(mut pending: Vec<Piece<'_>>, f: &mut Formatter<'_>, groups: bool) -> fmt::Result {
         while let Some(piece) = pending.pop() {
             let value = match piece {
                 Piece::Value(value) => value,
@@ -74,7 +77,11 @@ impl Value {
                 Self::Integer(_) | Self::Big(_) | Self::Float(_) => write_number(value, f, groups),
                 Self::Table(table) => f.write_str(entries(table, &mut pending)),
                 Self::Vector(vector) => elements(vector, f, groups),
-                Self::Record(record) => f.write_str(fields(record, &mut pending)),
+                Self::Record(record) => {
+                    fields(record, &mut pending);
+                    pending.push(Piece::Text(record.made_as.path()));
+                    f.write_str("#<")
+                }
                 Self::String(string) => quoted_string(string, f),
                 Self::Function(function) => match &function.code.name {
                     Some(name) => write!(f, "#<function {}>", name.name()),
@@ -176,13 +183,22 @@ fn elements(vector: &Vector, f: &mut Formatter<'_>, groups: bool) -> fmt::Result
     match vector.item() {
         Item::Number(element) if typed => write!(f, ":{}", element.name())?,
         Item::Number(_) => {}
-        Item::Record(made_as) => f.write_str(made_as.shown())?,
+        Item::Record(made_as) => f.write_str(made_as.name.name())?,
     }
     for (at, value) in vector.values().enumerate() {
         if typed || at > 0 {
             f.write_char(' ')?;
         }
-        value.print(f, groups)?;
+        match &value {
+            Value::Record(record) => {
+                f.write_str("#<")?;
+                let mut pending = Vec::new();
+                fields(record, &mut pending);
+                pending.pop();
+                Value::print_all(pending, f, groups)?;
+            }
+            number => write_number(number, f, groups)?,
+        }
     }
     f.write_char(']')
 }
@@ -198,7 +214,7 @@ fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
     "{"
 }
 
-fn fields<'a>(record: &'a Record, pending: &mut Vec<Piece<'a>>) -> &'static str {
+fn fields<'a>(record: &'a Record, pending: &mut Vec<Piece<'a>>) {
     pending.push(Piece::Text(">"));
     for (field, value) in record.entries().rev() {
         let value = match value {
@@ -207,8 +223,6 @@ fn fields<'a>(record: &'a Record, pending: &mut Vec<Piece<'a>>) -> &'static str 
         };
         pending.extend([value, Piece::Text(" "), Piece::Text(field.name()), Piece::Text(" ")]);
     }
-    pending.push(Piece::Text(record.made_as.shown()));
-    "#<"
 }
 
 fn tail<'a>(cell: &'a Cons, end: &'static str, pending: &mut Vec<Piece<'a>>) -> &'static str {

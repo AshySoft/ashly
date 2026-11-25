@@ -1,6 +1,6 @@
 use std::mem::offset_of;
 
-use super::{interpreter, load, loaded_in_turn};
+use super::{interpreter, load, loaded_in_turn, shown};
 use crate::Value;
 
 const PERSON: &str = "(record hand (fingers :uint8) (rings :uint8 :default 0) (grip :float))
@@ -19,8 +19,8 @@ fn each(cases: &[(&str, &str)]) {
 #[test]
 fn a_record_holds_records_of_numbers_inline() {
     each(&[
-        ("(get bob 'left)", "#<arm length 1.0 strength 5.0 scars 1 hand #<hand fingers 1 rings 0 grip 1.5>>"),
-        ("(get (get bob 'right) 'hand)", "#<hand fingers 2 rings 0 grip 2.5>"),
+        ("(get bob 'left)", "#<user/arm length 1.0 strength 5.0 scars 1 hand #<user/hand fingers 1 rings 0 grip 1.5>>"),
+        ("(get (get bob 'right) 'hand)", "#<user/hand fingers 2 rings 0 grip 2.5>"),
         (
             "(list (= (get bob 'arms) (vector '#arm (map '#ar '(1 2)))) (= (get (get bob 'arms) 1) (get bob 'right)))",
             "(true true)",
@@ -33,7 +33,7 @@ fn a_record_holds_records_of_numbers_inline() {
         ("(list (= bob (with bob {right (ar 2)})) (= bob (with bob {right (ar 3)})))", "(true false)"),
         (
             "(record mat (m [hand c0 c1] :default (vector '#hand (list (hd 1) (hd 2))))) (get (get (mat :c1 (hd 9)) 'm) 1)",
-            "#<hand fingers 9 rings 0 grip 9.5>",
+            "#<user/hand fingers 9 rings 0 grip 9.5>",
         ),
         ("(record glove (worn hand) (n :default (get worn 'fingers))) (get (glove :worn (hd 4)) 'n)", "4"),
     ]);
@@ -45,14 +45,14 @@ fn an_inlined_record_is_put_whole() {
         ("(get (get (put bob 'left (put (get bob 'left) 'scars 3)) 'left) 'scars)", "3"),
         ("(let ((b (put bob 'left (ar 9)))) (list (get (get b 'left) 'scars) (get (get bob 'left) 'scars)))", "(9 1)"),
         ("(get (get (put bob 'arms (reverse (get bob 'arms))) 'left) 'scars)", "2"),
-        ("(put bob 'left 5)", "7:1: not of type arm: 5"),
-        ("(put bob 'left (hd 1))", "7:1: not of type arm: #<hand fingers 1 rings 0 grip 1.5>"),
-        ("(put bob 'arms (ar 1))", "7:1: not a vector: #<arm length 1.0 strength 5.0 scars 1 ha..."),
+        ("(put bob 'left 5)", "7:1: not of type #user/arm: 5"),
+        ("(put bob 'left (hd 1))", "7:1: not of type #user/arm: #<user/hand fingers 1 rings 0 grip 1.5>"),
+        ("(put bob 'arms (ar 1))", "7:1: not a vector: #<user/arm length 1.0 strength 5.0 scars..."),
         ("(put bob 'arms (vector '#arm (list (ar 1))))", "7:1: lengths differ: 2 and 1"),
-        ("(put bob 'arms [1 2])", "7:1: not of type arm: 1"),
+        ("(put bob 'arms [1 2])", "7:1: not of type #user/arm: 1"),
         ("(person :name 1 :height 1 :left (ar 1))", "7:1: not given: :right"),
-        ("(person :name 1 :height 1 :left (ar 1) :right 2)", "7:1: not of type arm: 2"),
-        ("(arm :length 1 :strength 1 :scars 1 :hand 5)", "7:1: not of type hand: 5"),
+        ("(person :name 1 :height 1 :left (ar 1) :right 2)", "7:1: not of type #user/arm: 2"),
+        ("(arm :length 1 :strength 1 :scars 1 :hand 5)", "7:1: not of type #user/hand: 5"),
     ]);
 }
 
@@ -68,11 +68,11 @@ fn a_type_held_inline_is_one_of_numbers_defined_before() {
         ("(record t (a list))", "7:11: not a type: list"),
         ("(record t (a 5))", "7:11: not a type: 5"),
         ("(record t (a #nope/x))", "7:11: no module is loaded as nope: #nope/x"),
-        ("(record t (a #hand)) (get (t :a (hd 3)) 'a)", "#<hand fingers 3 rings 0 grip 3.5>"),
-        ("(record t (a #user/hand)) (get (t :a (hd 3)) 'a)", "#<hand fingers 3 rings 0 grip 3.5>"),
+        ("(record t (a #hand)) (get (t :a (hd 3)) 'a)", "#<user/hand fingers 3 rings 0 grip 3.5>"),
+        ("(record t (a #user/hand)) (get (t :a (hd 3)) 'a)", "#<user/hand fingers 3 rings 0 grip 3.5>"),
         (
             "(macro two (name kind) `(record ,name (a ,kind) (b [,kind c d]))) (two pair hand) (get (pair :a (hd 1) :c (hd 2) :d (hd 3)) 'd)",
-            "#<hand fingers 3 rings 0 grip 3.5>",
+            "#<user/hand fingers 3 rings 0 grip 3.5>",
         ),
     ]);
 }
@@ -81,7 +81,10 @@ fn a_type_held_inline_is_one_of_numbers_defined_before() {
 fn a_field_keeps_the_type_it_was_defined_with() {
     let turn = |form: &str| loaded_in_turn(&[PERSON, "(record hand (fingers :uint8))", form]);
     assert_eq!(turn("(get (get (get bob 'left) 'hand) 'grip)"), "1.5");
-    assert_eq!(turn("(put (get bob 'left) 'hand (hand :fingers 1))"), "1:1: not of type hand: #<hand fingers 1>");
+    assert_eq!(
+        turn("(put (get bob 'left) 'hand (hand :fingers 1))"),
+        "1:1: not of type #user/hand: #<user/hand fingers 1>"
+    );
 }
 
 fn chain(levels: usize) -> String {
@@ -102,7 +105,7 @@ fn records_held_deep_in_each_other_are_printed_and_compared() {
     let made: Vec<String> = (1..1000).map(|at| format!("(set x (t{at} :a x))")).collect();
     let made = format!("{} (var x (t0 :a 1)) {} (var y x)", chain(1000), made.concat());
     let shown = loaded_in_turn(&[&made, &made.replace("(var y x)", "(list (= x y) (length (string x)))")]);
-    assert_eq!(shown, "(true 9_891)");
+    assert_eq!(shown, "(true 14_891)");
 }
 
 #[test]
@@ -161,7 +164,10 @@ fn gets_within_gets_give_what_each_alone_does() {
     each(&[
         ("(get (get (get bob 'left) 'hand) 'grip)", "1.5"),
         ("(get (get (get (get bob 'arms) 1) 'hand) 'fingers)", "2"),
-        ("(get (get bob 'arms) 1)", "#<arm length 2.0 strength 5.0 scars 2 hand #<hand fingers 2 rings 0 grip 2.5>>"),
+        (
+            "(get (get bob 'arms) 1)",
+            "#<user/arm length 2.0 strength 5.0 scars 2 hand #<user/hand fingers 2 rings 0 grip 2.5>>",
+        ),
         ("(get (get (vector '#hand (map '#hd 3)) 2) 'fingers)", "2"),
         ("(get (get {a '(b {c 5})} 'a) 'b)", "{c 5}"),
         ("(let ((k 'left)) (get (get bob k) 'scars))", "1"),
@@ -174,4 +180,34 @@ fn gets_within_gets_give_what_each_alone_does() {
         ("(get (get bob 'left))", "7:1: wrong number of arguments: get"),
         ("(get (get bob) 'left)", "7:6: wrong number of arguments: get"),
     ]);
+}
+
+#[test]
+fn types_of_one_plain_name_are_told_apart_where_they_are_shown() {
+    let mut interpreter = interpreter();
+    interpreter.load_module("geo/vec2f", "(record vec2 (x :float))").unwrap();
+    interpreter.load_module("geo/vec2i", "(record vec2 (x :int32))").unwrap();
+    interpreter.load("(var f (#geo/vec2f/vec2 :x 1)) (record line (start #geo/vec2i/vec2))").unwrap();
+    let mut shown = |form: &str| shown(interpreter.load(form));
+    assert_eq!(shown("f"), "#<geo/vec2f/vec2 x 1.0>");
+    assert_eq!(shown("(vector '#geo/vec2f/vec2 (list f f))"), "[#geo/vec2f/vec2 #<x 1.0> #<x 1.0>]");
+    assert_eq!(shown("(line :start (#geo/vec2i/vec2 :x 2))"), "#<user/line start #<geo/vec2i/vec2 x 2>>");
+    assert_eq!(shown("(line :start f)"), "1:1: not of type #geo/vec2i/vec2: #<geo/vec2f/vec2 x 1.0>");
+}
+
+#[test]
+fn a_type_may_have_the_name_of_one_of_cores_operators() {
+    let definitions = "(record vector (x :float) (y :float)) (record ray (from vector) (ends [vector a b]))\n";
+    for (form, shown) in [
+        ("(vector :x 1 :y 2)", "#<user/vector x 1.0 y 2.0>"),
+        ("(list (#/vector :uint8 '(1 2)) [1 2 3])", "([:uint8 1 2] [1 2 3])"),
+        ("(list (type (vector :x 1 :y 2)) (type [1 2]))", "(#user/vector vector)"),
+        ("(case (type [1]) (vector 'core) (#vector 'own))", "core"),
+        ("(#/vector '#vector (list (vector :x 1 :y 2)))", "[#user/vector #<x 1.0 y 2.0>]"),
+        ("(get (ray :from (vector :x 1 :y 2) :a (vector :x 3 :y 4) :b (vector :x 5 :y 6)) 'b 'x)", "5.0"),
+        ("(list (vector? (vector :x 1 :y 2)) (vector? [1]) (broadcast (fn (n) (* n 2)) [1 2]))", "(false true [2 4])"),
+    ] {
+        assert_eq!(load(&format!("{definitions}{form}")), shown, "{form}");
+    }
+    assert_eq!(load("(record get x) (list (get :x 1) (#/get (get :x 3) 'x))"), "(#<user/get x 1> 3)");
 }
