@@ -5,7 +5,7 @@ use std::{mem, ptr};
 
 use num_bigint::BigInt;
 
-use crate::builtins::{GROUPS, TYPES};
+use crate::builtins::{Builtin, GROUPS, TYPES};
 use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
 use crate::groups::Groups;
@@ -35,7 +35,12 @@ pub enum Value {
 }
 
 #[derive(Clone)]
-pub struct Symbol(Rc<String>);
+pub struct Symbol(Rc<Name>);
+
+struct Name {
+    text: String,
+    builtin: Option<Builtin>,
+}
 
 #[derive(Clone, Copy)]
 pub struct Float(u64);
@@ -172,11 +177,19 @@ impl Float {
 
 impl Symbol {
     pub(crate) fn fresh(name: &str) -> Self {
-        Self(Rc::new(name.to_owned()))
+        Self::of(name.to_owned())
+    }
+
+    fn of(text: String) -> Self {
+        Self(Rc::new(Name { builtin: Builtin::named(&text), text }))
     }
 
     pub fn name(&self) -> &str {
-        &self.0
+        &self.0.text
+    }
+
+    pub(crate) fn builtin(&self) -> Option<Builtin> {
+        self.0.builtin
     }
 
     pub(crate) fn address(&self) -> u64 {
@@ -294,7 +307,7 @@ impl Symbols {
         if let Some(interned) = self.interned.get(name) {
             return interned.clone();
         }
-        let interned = Symbol(Rc::new(name.to_owned()));
+        let interned = Symbol::fresh(name);
         self.interned.insert(name.to_owned(), interned.clone());
         interned
     }
@@ -366,6 +379,6 @@ impl Symbols {
 
     pub(crate) fn gensym(&mut self) -> Symbol {
         self.made += 1;
-        Symbol(Rc::new(format!("g{}", self.made)))
+        Symbol::of(format!("g{}", self.made))
     }
 }

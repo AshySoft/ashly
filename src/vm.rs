@@ -1033,7 +1033,7 @@ impl Interpreter {
             Some(Operator::Methods(_)) => return self.operators.find(name).map(Target::Methods),
             _ => {}
         }
-        Builtin::named(name.name()).map(|builtin| Target::Builtin(builtin, name.clone()))
+        name.builtin().map(|builtin| Target::Builtin(builtin, name.clone()))
     }
 }
 

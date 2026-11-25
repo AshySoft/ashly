@@ -2,6 +2,13 @@ const SECRETS: [u64; 4] = [0x2d35_8dcc_aa6c_78a5, 0x8bb8_4b93_962e_acc9, 0x4b33_
 const PAIR: usize = 16;
 const LANES: usize = 3;
 
+pub(crate) fn mix(seed: u64, value: u64) -> u64 {
+    let mixed = (seed.rotate_left(29) ^ value).wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    mixed ^ (mixed >> 31)
+}
+
 pub(crate) fn text(bytes: &[u8]) -> u64 {
     let length = bytes.len();
     let mut state = SECRETS[0];

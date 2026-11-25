@@ -5,7 +5,7 @@ use num_bigint::Sign;
 
 use crate::builtins::equal_atoms;
 use crate::error::{ErrorKind, Position};
-use crate::hash;
+use crate::hash::{self, mix};
 use crate::numbers::exact;
 use crate::printer::culprit;
 use crate::value::{Pending, Value, dismantle, set_aside};
@@ -418,13 +418,6 @@ pub(crate) fn contents(value: &Value) -> u64 {
         hashed = mix(hashed, part);
     }
     hashed
-}
-
-fn mix(seed: u64, value: u64) -> u64 {
-    let mixed = (seed.rotate_left(29) ^ value).wrapping_add(0x9e37_79b9_7f4a_7c15);
-    let mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    mixed ^ (mixed >> 31)
 }
 
 #[cfg(test)]
