@@ -72,6 +72,7 @@ pub(crate) enum Op {
     Path(usize),
     Make { make: usize, count: usize, tail: bool },
     Arithmetic { operator: Operator, builtin: usize },
+    Fold { operator: Operator, builtin: usize, count: usize },
     Compare { comparison: Comparison, builtin: usize },
     First(usize),
     Rest(usize),
@@ -311,6 +312,7 @@ impl Code {
             }
             Op::Record { made_as, count } => format!("record {} {count}", self.types[made_as].name.name()),
             Op::Arithmetic { builtin, .. } => format!("arithmetic {}", self.builtins[builtin].1.name()),
+            Op::Fold { builtin, count, .. } => format!("arithmetic {} {count}", self.builtins[builtin].1.name()),
             Op::Compare { builtin, .. } => format!("compare {}", self.builtins[builtin].1.name()),
             Op::First(_) => "first".to_owned(),
             Op::Rest(_) => "rest".to_owned(),

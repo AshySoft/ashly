@@ -428,6 +428,10 @@ impl Operator {
         }
     }
 
+    pub(crate) fn folds(self) -> bool {
+        !matches!(self, Self::Modulo | Self::Remainder)
+    }
+
     #[inline]
     pub(crate) fn integers(self, left: i64, right: i64) -> Option<i64> {
         match self {
@@ -1036,6 +1040,7 @@ fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<
     if arguments.iter().any(lanes::is_numbers) {
         return lanes::arithmetic(operator, name, arguments);
     }
+    check_numbers(arguments)?;
     let identity = (arguments.len() < 2).then_some(Value::Integer(operator.identity()));
     let mut operands = identity.iter().chain(arguments);
     let first = operands.next().expect(OPERAND);
@@ -1044,7 +1049,6 @@ fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<
     }
     let floats: Vec<f64> = operands.map(float).collect::<Result<_, _>>()?;
     let mut floats = floats.into_iter();
-    check_numbers(arguments)?;
     let fold = floats.try_fold(float(first)?, |left, right| float_step(operator, name, left, right));
     fold.map(|float| Value::Float(Float::new(float)))
 }

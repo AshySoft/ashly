@@ -11,7 +11,7 @@ use crate::code::{Access, Code, Env, Holder, Make, MethodCode, Op, Row, Tail, Up
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules::{self, CORE};
-use crate::numbers::exact_float;
+use crate::numbers::{exact_float, folded};
 use crate::path::along;
 use crate::printer::{Culprit, culprit};
 use crate::record::Record;
@@ -477,6 +477,7 @@ impl Interpreter {
                             self.arithmetic(operator, builtin)?;
                         }
                     }
+                    Op::Fold { operator, builtin, count } => self.fold(operator, builtin, count)?,
                     Op::Compare { comparison, builtin } => {
                         if !m.compare(comparison) {
                             self.compare(comparison, builtin)?;
@@ -803,6 +804,16 @@ impl Interpreter {
         let result = self.machine.floats().map(|(left, right)| operator.floats(left, right));
         let Some(result) = result.filter(|result| result.is_finite()) else { return self.builtin(builtin, 2) };
         self.machine.answer(Value::Float(Float::new(result)));
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn fold(&mut self, operator: Operation, builtin: usize, count: usize) -> Result<(), Error> {
+        let m = &mut self.machine;
+        let start = m.stack.len() - count;
+        let Some(result) = folded(operator, &m.stack[start..]) else { return self.builtin(builtin, count) };
+        m.cut(start);
+        m.stack.push(result);
         Ok(())
     }
 

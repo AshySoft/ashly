@@ -117,6 +117,25 @@ pub(crate) fn sized(integer: BigInt, name: &str) -> Result<Value, ErrorKind> {
     if integer.bits() > MOST_BITS { Err(ErrorKind::IntegerTooLarge(culprit(name))) } else { Ok(value(integer)) }
 }
 
+pub(crate) fn folded(operator: Operator, arguments: &[Value]) -> Option<Value> {
+    let identity = (arguments.len() == 1).then(|| Value::Integer(operator.identity()));
+    let mut operands = identity.iter().chain(arguments);
+    let first = operands.next()?;
+    if let Value::Integer(first) = first
+        && arguments.iter().all(|argument| matches!(argument, Value::Integer(_)))
+    {
+        let mut integers = operands.filter_map(|operand| match operand {
+            Value::Integer(integer) => Some(*integer),
+            _ => None,
+        });
+        return integers.try_fold(*first, |left, right| operator.integers(left, right)).map(Value::Integer);
+    }
+    let float = operands.try_fold(exact_float(first)?, |left, right| {
+        Some(operator.floats(left, exact_float(right)?)).filter(|result| result.is_finite())
+    })?;
+    Some(Value::Float(Float::new(float)))
+}
+
 pub(crate) fn step(operator: Operator, left: &Value, right: &Value, name: &Symbol) -> Result<Value, ErrorKind> {
     if let (&Value::Integer(left), &Value::Integer(right)) = (left, right)
         && let Some(result) = operator.integers(left, right)

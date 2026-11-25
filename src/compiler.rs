@@ -136,6 +136,7 @@ impl<'a> Compiler<'a> {
             Op::Arithmetic { .. } | Op::Compare { .. } | Op::Cons(_) | Op::Print | Op::Path(_) => (1, 2),
             Op::Drop(values) | Op::Unwind { values, .. } => (0, values),
             Op::Builtin { count, .. }
+            | Op::Fold { count, .. }
             | Op::Global { count, .. }
             | Op::Local { count, .. }
             | Op::Dynamic { count, .. }
@@ -719,6 +720,7 @@ impl<'a> Compiler<'a> {
         let op = match self.callee(callee, arguments.len(), tail) {
             Op::Builtin { builtin, count } => match (self.state().code.builtins[builtin].0, count) {
                 (Builtin::Arithmetic(operator), 2) => Op::Arithmetic { operator, builtin },
+                (Builtin::Arithmetic(operator), 1 | 3..) if operator.folds() => Op::Fold { operator, builtin, count },
                 (Builtin::Compare(comparison), 2) => Op::Compare { comparison, builtin },
                 (Builtin::First, 1) => Op::First(builtin),
                 (Builtin::Rest, 1) => Op::Rest(builtin),
