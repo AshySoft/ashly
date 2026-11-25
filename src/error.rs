@@ -81,7 +81,7 @@ pub enum ErrorKind {
     BlockExited(Culprit),
     NotAFunction(Culprit),
     NotATable(Culprit),
-    NotATableOrVector(Culprit),
+    Shapeless,
     NotAVector(Culprit),
     LengthsDiffer(usize, usize),
     NotAVectorType(Culprit),
@@ -243,7 +243,7 @@ impl Display for ErrorKind {
             Self::Stopped => f.write_str("stopped"),
             Self::BlockExited(name) => write!(f, "block already exited: {name}"),
             Self::NotAFunction(value) => write!(f, "not a function: {value}"),
-            Self::NotATableOrVector(value) => write!(f, "not a table or a vector: {value}"),
+            Self::Shapeless => f.write_str("neither keys and values in turn nor pairs: ()"),
             Self::NotATable(value) => write!(f, "not a table: {value}"),
             Self::LengthsDiffer(first, other) => {
                 write!(f, "lengths differ: {} and {}", grouped(*first), grouped(*other))

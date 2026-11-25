@@ -131,6 +131,15 @@ pub(crate) fn with(mappings: &[Value]) -> Result<Value, ErrorKind> {
     }
 }
 
+pub(crate) fn put_entry(list: &mut Value, key: &Value, value: &Value) -> Result<(), ErrorKind> {
+    if let Value::Empty = list {
+        return Err(ErrorKind::Shapeless);
+    }
+    let entry = self::list(&[(key, value)], paired(list));
+    *list = merge(&[list.clone(), entry])?;
+    Ok(())
+}
+
 pub(crate) fn put_key(table: &mut Rc<Table>, key: &Value, value: &Value) -> Result<(), ErrorKind> {
     let room = usize::from(table.get(key)?.is_none());
     changed(table, room).insert(key.clone(), value.clone())

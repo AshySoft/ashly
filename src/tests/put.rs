@@ -32,8 +32,7 @@ fn put_gives_a_table_with_a_value_under_a_key() {
         ("(list (put {a 1} 'b 2) (put {a 1 b 2} 'a 3) (put {} 1 ()))", "({a 1 b 2} {a 3 b 2} {1 ()})"),
         ("(let ((t {a 1})) (list (put t 'a 2) (put t 'b 3) t))", "({a 2} {a 1 b 3} {a 1})"),
         ("(put {a 1} '(b) 2)", "1:1: not a key: (b)"),
-        ("(put '(a 1) 'b 2)", "1:1: not a table or a vector: (a 1)"),
-        ("(put \"ab\" 0 \"c\")", "1:1: not a table or a vector: \"ab\""),
+        ("(put \"ab\" 0 \"c\")", "1:1: not a list, a vector or a table: \"ab\""),
         ("(put {a 1} 'b)", "1:1: wrong number of arguments: put"),
         ("(put)", "1:1: wrong number of arguments: put"),
         ("(put {} 1 2 3)", "1:1: wrong number of arguments: put"),
@@ -270,4 +269,31 @@ fn a_cycle_through_a_list_put_into_is_freed_when_its_call_returns() {
     let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
     interpreter.load("(let ((kept held) (l (list 1 2))) (set l (put-nth l 0 (fn () (list l kept)))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
+}
+
+#[test]
+fn put_gives_a_list_of_keys_and_values_with_a_value_under_a_key() {
+    each(&[
+        (
+            "(list (put '(:size 3) :color 'red) (put '(a 1 b 2) 'a 9) (put '(a 1) 'b '(x y)))",
+            "((:size 3 :color red) (a 9 b 2) (a 1 b (x y)))",
+        ),
+        (
+            "(list (put '((a 1) (b 2)) 'b 9) (put '((a 1)) 'c ()) (put '(((0 1) wall)) '(0 1) 'door) (put '((a 1)) '(0 0) 2))",
+            "(((a 1) (b 9)) ((a 1) (c ())) (((0 1) door)) ((a 1) ((0 0) 2)))",
+        ),
+        (
+            "(list (put '(a 1 b 2 a 3) 'a 9) (put '((a 1) (b 2) (a 3)) 'c 4) (with '(a 1 b 2 a 3) '(a 9)))",
+            "((a 9 b 2) ((a 1) (b 2) (c 4)) (a 9 b 2))",
+        ),
+        (
+            "(let ((l '(a 1))) (set l (put l 'b 2)) (list l (get l 'b) (= l (with '(a 1) '(b 2)))))",
+            "((a 1 b 2) 2 true)",
+        ),
+        ("(put () 'a 1)", "1:1: neither keys and values in turn nor pairs: ()"),
+        ("(put '(a 1) '(x) 2)", "1:1: not a key: (x)"),
+        ("(put '(a 1 b) 'c 2)", "1:1: no value for key: b"),
+        ("(put '((a 1) b) 'c 2)", "1:1: not a pair: b"),
+        ("(put '(a 1) 'b)", "1:1: wrong number of arguments: put"),
+    ]);
 }
