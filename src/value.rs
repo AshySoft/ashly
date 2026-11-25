@@ -1,12 +1,15 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::{mem, ptr};
 
 use num_bigint::BigInt;
 
+use crate::builtins::TYPES;
 use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
+use crate::groups::Groups;
+use crate::modules::CORE;
 use crate::reader::DOTS;
 use crate::record::{Constructor, Record, Type};
 use crate::table::{Entry, Node, Table};
@@ -57,6 +60,8 @@ pub(crate) struct Symbols {
     interned: HashMap<String, Symbol>,
     types: HashMap<Symbol, Rc<Type>>,
     constructors: HashMap<Symbol, Rc<Constructor>>,
+    cores: HashSet<Symbol>,
+    pub(crate) groups: Groups,
     made: u64,
 }
 
@@ -239,7 +244,28 @@ impl Symbols {
         self.find(symbol.name()) == Some(symbol)
     }
 
+    pub(crate) fn name_types(&mut self) {
+        self.cores = TYPES.map(|name| self.intern(name)).into();
+        let numbers = ["int", "float"].map(|name| self.intern(name));
+        let group = self.intern("number");
+        self.groups.put(&group, &CORE.into(), &numbers);
+    }
+
+    pub(crate) fn names_type(&self, name: &Symbol) -> bool {
+        self.cores.contains(name) || self.types.contains_key(name) || self.groups.has(name)
+    }
+
+    pub(crate) fn group(&mut self, name: &Symbol, module: &Rc<str>, types: &[Symbol]) -> bool {
+        let put = self.groups.put(name, module, types);
+        if put {
+            self.types.remove(name);
+            self.constructors.remove(name);
+        }
+        put
+    }
+
     pub(crate) fn define(&mut self, made_as: Type) -> Rc<Type> {
+        self.groups.remove(&made_as.name);
         if let Some(known) = self.types.get(&made_as.name)
             && **known == made_as
         {

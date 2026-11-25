@@ -1,0 +1,154 @@
+use super::{interpreter, load, loaded_in_turn, shown};
+use crate::Interpreter;
+
+const TYPES: &str = "(record rgb (px [:uint8 r g b])) (record rgba (px [:uint8 r g b a])) (record gray (v :uint8))
+(type-group pixel rgb rgba) (type-group shade pixel gray)
+(var c (rgb :px [1 2 3])) (var g (gray :v 1))\n";
+
+fn each(cases: &[(&str, &str)]) {
+    for (form, shown) in cases {
+        assert_eq!(load(&format!("{TYPES}{form}")), *shown, "{form}");
+    }
+}
+
+fn load_module(interpreter: &mut Interpreter, module: &str, text: &str) -> String {
+    shown(interpreter.load_module(module, text))
+}
+
+#[test]
+fn a_group_holds_types_and_the_types_of_groups() {
+    each(&[
+        ("(type-group tint gray)", "#user/tint"),
+        (
+            "(map (fn (name) (type? c name)) '(#rgb #pixel #shade #gray number int))",
+            "(true true true false false false)",
+        ),
+        ("(map (fn (name) (type? g name)) '(#gray #pixel #shade))", "(true false true)"),
+        ("(list (type c) (type? 'a '#pixel))", "(#user/rgb false)"),
+        (
+            "(type-group mixed int list rgb) (map (fn (x) (type? x '#mixed)) (list 1 1.5 () c {}))",
+            "(true false true true false)",
+        ),
+        ("(type-group n number #rgb) (map (fn (x) (type? x '#n)) (list 1 1.5 c 'a))", "(true true true false)"),
+        ("(type-group none) (type? c '#none)", "false"),
+        ("(fn pixel () 5) (list (pixel) (type? c '#pixel))", "(5 true)"),
+        (
+            "(macro grouped (name types...) `(type-group ,name ,@types)) (grouped t rgb gray) (list (type? c '#t) (type? g '#t))",
+            "(true true)",
+        ),
+        (
+            "(record int x) (type-group own int) (list (type? 5 '#own) (type? (int :x 1) '#own) (type? 5 'int))",
+            "(false true true)",
+        ),
+        ("(record int x) (type-group core #/int) (list (type? 5 '#core) (type? (int :x 1) '#core))", "(true false)"),
+    ]);
+}
+
+#[test]
+fn a_malformed_group_is_refused() {
+    each(&[
+        ("(type-group)", "4:1: malformed type-group"),
+        ("(type-group 5 rgb)", "4:1: not a name: 5"),
+        ("(type-group b 5)", "4:1: not a name: 5"),
+        ("(type-group b (rgb))", "4:1: not a name: (rgb)"),
+        ("(type-group b nothing)", "4:1: not a type: nothing"),
+        ("(type-group b b)", "4:1: not a type: b"),
+        ("(type-group if rgb)", "4:1: reserved name: if, write #if to define your own"),
+        ("(fn type-group () 1)", "4:1: reserved name: type-group, write #type-group to define your own"),
+        ("(let () (type-group d rgb))", "4:9: misplaced type-group"),
+        ("(type-group pixel gray)", "4:1: defined twice: pixel"),
+        ("(type-group rgb gray)", "4:1: defined twice: rgb"),
+        ("(record pixel x)", "4:1: defined twice: pixel"),
+        ("(type-group #/number rgb)", "4:1: another module's name: #/number"),
+        ("(type-group #other/x rgb)", "4:1: no module is loaded as other: #other/x"),
+        ("(type-group #a/b/x rgb)", "4:1: not a type group: #a/b/x"),
+        ("(record t (a pixel))", "4:11: not a type: pixel"),
+        ("(vector '#pixel ())", "4:1: not a vector's type: #user/pixel"),
+        ("(type? c '#pixels)", "4:1: not a type: #user/pixels"),
+    ]);
+}
+
+#[test]
+fn a_group_defined_again_at_the_prompt_takes_the_place_of_the_old() {
+    let turn = |again: &str, form: &str| loaded_in_turn(&[TYPES, again, form]);
+    assert_eq!(
+        turn("(type-group pixel gray)", "(list (type? c '#pixel) (type? g '#pixel) (type? c '#shade))"),
+        "(false true false)"
+    );
+    assert_eq!(
+        turn("(record pixel x)", "(list (type? (pixel :x 1) '#pixel) (type? c '#pixel) (type? c '#shade))"),
+        "(true false false)"
+    );
+    assert_eq!(
+        turn("(type-group gray rgb)", "(list (type? c '#gray) (type? c '#shade) (type? g '#gray))"),
+        "(true true true)"
+    );
+    let mut interpreter = interpreter();
+    interpreter.load(TYPES).unwrap();
+    assert_eq!(shown(interpreter.load("(type-group pixel shade)")), "1:1: circular type group: pixel");
+    assert_eq!(shown(interpreter.load("(type-group pixel rgb pixel)")), "1:1: circular type group: pixel");
+    assert_eq!(shown(interpreter.load("(list (type? c '#pixel) (type? c '#shade))")), "(true true)");
+}
+
+#[test]
+fn another_modules_group_is_joined() {
+    let mut interpreter = interpreter();
+    load_module(&mut interpreter, "their", "(record rgb x) (type-group pixel rgb) (fn made () (rgb :x 1))");
+    load_module(&mut interpreter, "mine", "(record hsv x) (type-group #their/pixel hsv) (fn made () (hsv :x 1))");
+    load_module(&mut interpreter, "other", "(record hsl x) (type-group #their/pixel hsl) (fn made () (hsl :x 1))");
+    let held = "(map (fn (x) (type? x '#their/pixel)) (list (#their/made) (#mine/made) (#other/made)))";
+    assert_eq!(shown(interpreter.load(held)), "(true true true)");
+    load_module(
+        &mut interpreter,
+        "their",
+        "(record rgb x) (record rgba x) (type-group pixel rgba) (fn made () (rgb :x 1))",
+    );
+    assert_eq!(shown(interpreter.load(held)), "(false true true)");
+    load_module(&mut interpreter, "mine", "(record hsv x) (fn made () (hsv :x 1))");
+    assert_eq!(shown(interpreter.load(held)), "(false false true)");
+    load_module(&mut interpreter, "their", "(fn made () 1)");
+    assert_eq!(shown(interpreter.load(held)), "(false false true)");
+    load_module(&mut interpreter, "other", "(fn made () 1)");
+    assert_eq!(shown(interpreter.load(held)), "1:14: not a type: #their/pixel");
+}
+
+#[test]
+fn a_file_that_stops_on_an_error_keeps_what_it_put_in_groups() {
+    let mut interpreter = interpreter();
+    let text = "(record a x) (type-group g a) (type-group h a)";
+    load_module(&mut interpreter, "m", text);
+    let failed = load_module(&mut interpreter, "m", "(record a x) (type-group g) (first ())");
+    assert_eq!(failed, "m.ash:1:29: first of ()");
+    let held = "(let ((a (#m/a :x 1))) (list (type? a '#m/g) (type? a '#m/h)))";
+    assert_eq!(shown(interpreter.load(held)), "(false true)");
+    load_module(&mut interpreter, "m", "(record a x) (type-group h a)");
+    assert_eq!(shown(interpreter.load("(type? (#m/a :x 1) '#m/h)")), "true");
+    assert_eq!(shown(interpreter.load("(type? (#m/a :x 1) '#m/g)")), "1:1: not a type: #m/g");
+}
+
+#[test]
+fn a_files_own_types_are_those_the_load_has_defined() {
+    let mut interpreter = interpreter();
+    load_module(&mut interpreter, "m", "(record old (x :uint8)) (type-group g old) (record holder (o old))");
+    let grouped = load_module(&mut interpreter, "m", "(record new (x :uint8)) (type-group g old)");
+    assert_eq!(grouped, "m.ash:1:25: not a type: old");
+    let held = load_module(&mut interpreter, "m", "(record new (x :uint8)) (record holder (o old))");
+    assert_eq!(held, "m.ash:1:40: not a type: old");
+    let itself = load_module(&mut interpreter, "m", "(record old (o old))");
+    assert_eq!(itself, "m.ash:1:13: not a type: old");
+    let full = load_module(&mut interpreter, "m", "(type-group g #m/old)");
+    assert_eq!(full, "m.ash:1:1: not a type: #m/old");
+    let early = load_module(&mut interpreter, "m", "(type-group g new) (record new (x :uint8))");
+    assert_eq!(early, "m.ash:1:1: not a type: new");
+}
+
+#[test]
+fn a_type_defined_anew_is_in_its_group_as_before() {
+    let mut interpreter = interpreter();
+    load_module(&mut interpreter, "their", "(type-group pixel)");
+    load_module(&mut interpreter, "mine", "(record p x) (type-group #their/pixel p)");
+    interpreter.load("(var old (#mine/p :x 1))").unwrap();
+    load_module(&mut interpreter, "mine", "(record p y) (type-group #their/pixel p)");
+    let held = "(list (type? old '#their/pixel) (type? (#mine/p :y 1) '#their/pixel))";
+    assert_eq!(shown(interpreter.load(held)), "(true true)");
+}

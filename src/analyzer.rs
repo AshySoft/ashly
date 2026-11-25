@@ -5,7 +5,7 @@ use std::{iter, mem, ptr};
 
 use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
-use crate::modules;
+use crate::modules::{self, CORE, USER};
 use crate::printer::{culprit, is_vector, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
 use crate::record::{Constructor, Field, Held, Plan, Type};
@@ -14,7 +14,7 @@ use crate::value::{Cons, Symbol, Value};
 use crate::vector::{Element, Item};
 use crate::{Interpreter, Operator};
 
-pub(crate) const RESERVED: [&str; 18] = [
+pub(crate) const RESERVED: [&str; 19] = [
     "quote",
     "backquote",
     "vector-of",
@@ -33,6 +33,7 @@ pub(crate) const RESERVED: [&str; 18] = [
     "var",
     "macro",
     "record",
+    "type-group",
 ];
 
 const IGNORED: &str = "_";
@@ -506,6 +507,7 @@ impl<'a> Analyzer<'a> {
             "fn" | "macro" => self.define(parts, at, form),
             "var" => self.var(parts, at),
             "record" => self.record(parts, at),
+            "type-group" => self.type_group(parts, at),
             _ => unreachable!("a form is special or a call"),
         }
     }
@@ -866,6 +868,7 @@ impl<'a> Analyzer<'a> {
     fn record(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[defined, ref written @ ..] = parts else { return malformed("record", at) };
         let (name, _) = self.operator(defined, at)?;
+        self.type_undefined(&name, at)?;
         self.made += 1;
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
         let locals = self.locals.len();
@@ -879,6 +882,7 @@ impl<'a> Analyzer<'a> {
         }
         let made_as = placed(Type::new(name.clone(), &fields), at)?;
         let made_as = self.interpreter.symbols.define(made_as);
+        self.interpreter.module_mut(self.source).types.insert(name.clone());
         let constant = |key: &Key| match &key.default.kind {
             Kind::Constant(value) => Some(value.clone()),
             _ => None,
@@ -901,6 +905,59 @@ impl<'a> Analyzer<'a> {
             body: body.into(),
         };
         Ok(Kind::Fn(name, Rc::new(lambda)))
+    }
+
+    fn type_group(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[defined, ref types @ ..] = parts else { return malformed("type-group", at) };
+        let written = name(defined, at)?;
+        if RESERVED.contains(&written.name()) {
+            return fail(ErrorKind::PlainReserved(culprit(written.name())), at);
+        }
+        let group = match modules::split(written.name()) {
+            Some((module, _)) if module == CORE => return fail(ErrorKind::Foreign(culprit(written.name())), at),
+            Some((module, _)) if *module != *self.module => {
+                let group = placed(self.interpreter.variable_name(&written, &self.module), at)?;
+                if !self.interpreter.symbols.groups.has(&group) {
+                    return fail(ErrorKind::NotAGroup(culprit(written.name())), at);
+                }
+                group
+            }
+            _ => self.defined(written, at)?,
+        };
+        let mut held = Vec::with_capacity(types.len());
+        for written in types {
+            held.push(self.type_name(&name(written, at)?, at)?);
+        }
+        self.type_undefined(&group, at)?;
+        if !self.interpreter.symbols.group(&group, &self.module, &held) {
+            return fail(ErrorKind::CircularGroup(culprit(modules::plain_part(group.name()))), at);
+        }
+        self.interpreter.module_mut(self.source).types.insert(group.clone());
+        Ok(Kind::Constant(Value::Symbol(group)))
+    }
+
+    fn type_undefined(&self, name: &Symbol, at: Position) -> Analysis<()> {
+        if !self.interpreter.module(self.source).types.contains(name) {
+            return Ok(());
+        }
+        fail(ErrorKind::DefinedTwice(culprit(modules::shown_variable(name.name(), &self.module))), at)
+    }
+
+    fn type_name(&mut self, written: &Symbol, at: Position) -> Analysis<Symbol> {
+        let own = placed(self.interpreter.variable_name(written, &self.module), at)?;
+        let plain = match modules::split(written.name()) {
+            Some((CORE, plain)) => Some(self.interpreter.symbols.intern(plain)),
+            Some(_) => None,
+            None => Some(written.clone()),
+        };
+        let here = modules::split(own.name()).is_some_and(|(module, _)| *module == *self.module);
+        let known = if here && *self.module != *USER {
+            self.interpreter.module(self.source).types.contains(&own)
+        } else {
+            self.interpreter.symbols.names_type(&own)
+        };
+        let named = if known { Some(own) } else { plain.filter(|name| self.interpreter.symbols.names_type(name)) };
+        named.map_or_else(|| fail(ErrorKind::NotAType(culprit(written.name())), at), Ok)
     }
 
     fn field(
@@ -950,9 +1007,7 @@ impl<'a> Analyzer<'a> {
 
     fn field_type(&mut self, held: &Value, at: Position) -> Analysis<Item> {
         let named = match held {
-            Value::Symbol(name) if !held.is_dots() => {
-                Value::Symbol(placed(self.interpreter.operator_name(name, self.source), at)?)
-            }
+            Value::Symbol(name) if !held.is_dots() => Value::Symbol(self.type_name(name, at)?),
             _ => held.clone(),
         };
         let found = Item::of(&named, &self.interpreter.symbols).map_err(|kind| match kind {
@@ -1147,7 +1202,7 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
     let form = RESERVED.into_iter().find(|&reserved| reserved == operator.name()).unwrap_or("call");
     let misplaced = match form {
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
-        "var" | "macro" | "record" => place != Place::TopLevel,
+        "var" | "macro" | "record" | "type-group" => place != Place::TopLevel,
         "load" => true,
         _ => false,
     };

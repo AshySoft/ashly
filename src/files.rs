@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::error::{Error, ErrorKind, Position};
-use crate::modules::{OWN, Shorts};
+use crate::modules::{OWN, Shorts, USER};
 use crate::printer::culprit;
 use crate::value::Symbol;
 
@@ -14,6 +14,7 @@ pub(crate) struct Module {
     pub(crate) shorts: Shorts,
     pub(crate) variables: HashSet<Symbol>,
     pub(crate) operators: HashSet<Symbol>,
+    pub(crate) types: HashSet<Symbol>,
     pub(crate) shadows: HashSet<String>,
     pub(crate) cores: HashSet<Symbol>,
     progress: Option<Progress>,
@@ -32,6 +33,7 @@ impl Module {
             shorts: HashMap::new(),
             variables: HashSet::new(),
             operators: HashSet::new(),
+            types: HashSet::new(),
             shadows: HashSet::new(),
             cores: HashSet::new(),
             progress: None,
@@ -59,6 +61,7 @@ impl Interpreter {
             module.progress = None;
             module.variables.clear();
             module.operators.clear();
+            module.types.clear();
             module.cores.clear();
         }
     }
@@ -69,6 +72,13 @@ impl Interpreter {
         module.shadows.clear();
         module.cores.clear();
         module.progress = Some(Progress::Loading);
+    }
+
+    pub(crate) fn forget_parts(&mut self, source: u32) {
+        let module = &self.modules[source as usize];
+        if *module.name != *USER {
+            self.symbols.groups.keep(&module.name, &module.types);
+        }
     }
 
     pub(crate) fn source(&mut self, module: &str) -> u32 {
@@ -111,6 +121,7 @@ impl Interpreter {
             fs::read_to_string(&**path).map_err(|error| ErrorKind::CannotLoad(path.to_string(), error).at(at))?;
         self.open(source);
         self.load_forms(source, &text, depth).map_err(|error| error.called_from(at))?;
+        self.forget_parts(source);
         self.module_mut(source).progress = Some(Progress::Loaded);
         Ok(())
     }

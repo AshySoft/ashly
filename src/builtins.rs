@@ -9,6 +9,7 @@ use crate::bits::{self, Logic};
 use crate::error::ErrorKind;
 use crate::lanes::{self, rows};
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
+use crate::modules::{self, CORE};
 use crate::numbers::{
     absolute, float, gcd, int, integer, is_even, is_integer, lcm, minus, number, order, power, sign, step, whole,
     within,
@@ -816,19 +817,30 @@ fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
     }
 }
 
-const TYPES: [&str; 11] =
+pub(crate) const TYPES: [&str; 11] =
     ["int", "float", "string", "symbol", "keyword", "boolean", "list", "table", "vector", "fn", "comma"];
 
-fn is_of_type(value: &Value, name: &Value, symbols: &Symbols) -> Result<bool, ErrorKind> {
-    let Value::Symbol(name) = name else { return Err(ErrorKind::NotAType(culprit(name))) };
+fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool, ErrorKind> {
+    let Value::Symbol(written) = name else { return Err(ErrorKind::NotAType(culprit(name))) };
+    let name = match modules::split(written.name()) {
+        Some((CORE, plain)) => symbols.intern(plain),
+        _ => written.clone(),
+    };
     let same = match value {
-        Value::Record(record) => record.made_as.name == *name,
+        Value::Record(record) => record.made_as.name == name,
         _ => type_name(value) == name.name(),
     };
-    if same || TYPES.contains(&name.name()) || symbols.type_named(name).is_some() {
-        return Ok(same);
+    if same {
+        return Ok(true);
     }
-    Err(ErrorKind::NotAType(culprit(name.name())))
+    if symbols.groups.has(&name) {
+        let own = match value {
+            Value::Record(record) => record.made_as.name.clone(),
+            _ => symbols.intern(type_name(value)),
+        };
+        return Ok(symbols.groups.holds(&name, &own));
+    }
+    if symbols.names_type(&name) { Ok(false) } else { Err(ErrorKind::NotAType(culprit(written.name()))) }
 }
 
 fn type_name(value: &Value) -> &'static str {

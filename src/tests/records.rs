@@ -499,7 +499,10 @@ fn type_predicate_tells_whether_a_value_is_of_a_type() {
         ),
         ("(type? (point :x 1) 'point)", "2:1: not a type: point"),
         ("(type? 5 '#other)", "2:1: not a type: #user/other"),
-        ("(type? 5 'number)", "2:1: not a type: number"),
+        (
+            "(list (type? 5 'number) (type? 1.5 'number) (type? (point :x 1) 'number) (type? 5 '#/number) (type? 5 '#/int))",
+            "(true true false true true)",
+        ),
         ("(type? 5 'record)", "2:1: not a type: record"),
         ("(type? 5 :uint8)", "2:1: not a type: :uint8"),
         ("(type? 5 \"int\")", "2:1: not a type: \"int\""),

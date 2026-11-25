@@ -9,6 +9,7 @@ mod compiler;
 mod error;
 mod files;
 mod globals;
+mod groups;
 mod lanes;
 mod liveness;
 mod mappings;
@@ -96,6 +97,7 @@ impl Interpreter {
             output: None,
             depth_limit,
         };
+        interpreter.symbols.name_types();
         interpreter.load_source(PRELUDE, include_str!("prelude.ash")).expect("the prelude loads");
         interpreter.operators.seal();
         interpreter.symbols.recount();
@@ -133,7 +135,9 @@ impl Interpreter {
         self.begin();
         let source = self.source(module);
         self.open(source);
-        self.load_source(source, text)
+        let loaded = self.load_source(source, text)?;
+        self.forget_parts(source);
+        Ok(loaded)
     }
 
     fn load_source(&mut self, source: u32, text: &str) -> Result<Value, Error> {

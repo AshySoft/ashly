@@ -37,6 +37,7 @@ mod symbols;
 mod tables;
 mod tail;
 mod trigonometry;
+mod type_groups;
 mod vectors;
 mod while_loops;
 mod zip;

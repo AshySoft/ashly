@@ -208,8 +208,22 @@ fn a_function_may_call_one_defined_after_it() {
 
 #[test]
 fn a_function_may_not_be_named_after_a_special_or_defining_form() {
-    let reserved =
-        ["quote", "backquote", "if", "begin", "set", "let", "flet", "block", "return", "fn", "var", "macro", "record"];
+    let reserved = [
+        "quote",
+        "backquote",
+        "if",
+        "begin",
+        "set",
+        "let",
+        "flet",
+        "block",
+        "return",
+        "fn",
+        "var",
+        "macro",
+        "record",
+        "type-group",
+    ];
     for name in reserved {
         assert_eq!(
             load(&format!("(fn {name} () 1)")),
