@@ -110,7 +110,7 @@ fn a_macro_may_generate_a_rest_parameters_name() {
 
 #[test]
 fn a_comma_at_splices_only_a_list() {
-    assert_eq!(load("(let ((x 1)) `(a ,@x))"), "1:15: not a list: 1");
+    assert_eq!(load("(let ((x 1)) `(a ,@x))"), "1:15: not a list or a vector: 1");
 }
 
 #[test]

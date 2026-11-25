@@ -51,7 +51,7 @@ fn a_function_passes_on_whatever_it_was_given() {
 fn spreading_anything_but_a_list_is_an_error_at_the_call() {
     for value in ["5", "'a", "{a 1}", "\"s\"", "false"] {
         let shown = value.trim_start_matches('\'');
-        assert_eq!(load(&format!("(list\n  (list 1 {value}...))")), format!("2:3: not a list: {shown}"));
+        assert_eq!(load(&format!("(list\n  (list 1 {value}...))")), format!("2:3: not a list or a vector: {shown}"));
     }
 }
 

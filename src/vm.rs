@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::{iter, mem};
 
-use crate::analyzer::{elements, items};
+use crate::analyzer::items;
 use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, equal_atoms, truth};
 use crate::change::computed;
 use crate::code::{Access, Code, Env, Holder, Op, Row, Tail, Update, Upvalue};
@@ -625,11 +625,12 @@ impl Interpreter {
                 m.building().push(value);
             }
             Op::ListSplice => {
-                let list = m.pop();
-                let Some(spliced) = elements(&list) else {
-                    return Err(self.fail(ErrorKind::NotAList(culprit(&list))));
-                };
-                m.building().extend(spliced.into_iter().cloned());
+                let value = m.pop();
+                match &value {
+                    Value::Cons(_) | Value::Empty => m.building().extend(items(&value).cloned()),
+                    Value::Vector(vector) => m.building().extend(vector.values()),
+                    _ => return Err(self.fail(ErrorKind::NotAListOrVector(culprit(&value)))),
+                }
             }
             Op::ListEnd => {
                 let parts = m.builders.pop().expect(BUILDING);

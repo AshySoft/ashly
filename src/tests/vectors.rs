@@ -338,3 +338,21 @@ fn brackets_match() {
     let deep = format!("'{}{}", "[a ".repeat(1001), "]".repeat(1001));
     assert_eq!(load(&deep), "1:2999: lists nested more than 1000 deep");
 }
+
+#[test]
+fn a_vector_spreads_into_a_call_a_literal_and_a_template() {
+    each(&[
+        (
+            "(list (+ [1 2 3]...) (max [1.5 2.5]...) (list 0 [1 2]... '(a)... []...) (call 'list [1 2]...))",
+            "(6 2.5 (0 1 2 a) (1 2))",
+        ),
+        (
+            "(let ((v [1 2])) (list [0 v... 0] [v... v...] [:uint8 v...] [v... [3]...] v))",
+            "([0 1 2 0] [1 2 1 2] [:uint8 1 2] [1 2 3] [1 2])",
+        ),
+        ("(let ((v [1 2])) `(a ,@v [,@v 3] {b ,(first `(,@v))}))", "(a 1 2 [1 2 3] {b 1})"),
+        ("(fn f (a :b 1) (list a b)) (f [5]... :b 2)", "(5 2)"),
+        ("(let ((v [1.5])) [1 v...])", "1:18: not all of one kind: 1.5"),
+        ("(list \"ab\"...)", "1:1: not a list or a vector: \"ab\""),
+    ]);
+}
