@@ -183,7 +183,6 @@ fn nothing_else_goes_into_a_record() {
         ),
         ("(let (((x y) (point :x 1))) x)", "2:7: does not match its pattern: #<point x 1 y 2>"),
         ("(list (point :x 1)...)", "2:1: not a list or a vector: #<point x 1 y 2>"),
-        ("(with (point :x 1) {x 2})", "2:1: not a list or a table: #<point x 1 y 2>"),
         ("(with {x 2} (point :x 1))", "2:1: not a table: #<point x 1 y 2>"),
         ("(without (point :x 1) 'x)", "2:1: not a list or a table: #<point x 1 y 2>"),
         ("(only (point :x 1) 'x)", "2:1: not a list or a table: #<point x 1 y 2>"),
@@ -229,4 +228,26 @@ fn a_cycle_through_a_record_is_freed_when_its_call_returns() {
     let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
     interpreter.load("(record r f g) (let ((kept held) (a 1)) (set a (r :f 1 :g (fn () a))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
+}
+
+#[test]
+fn with_gives_a_record_with_a_tables_values_in_its_fields() {
+    each(&[
+        ("(with (point :x 3) {y 1 x 2})", "#<point x 2 y 1>"),
+        ("(with (point :x 3) {y 1} {y 2 x 5} {})", "#<point x 5 y 2>"),
+        ("(list (with (point :x 3)) (with (point :x 3) {}))", "(#<point x 3 y 6> #<point x 3 y 6>)"),
+        ("(let ((p (point :x 3)) (q (with p {x 1}))) (list p q))", "(#<point x 3 y 6> #<point x 1 y 6>)"),
+        ("(with (point :x 3) {x 1 z 2})", "2:1: no such key: z"),
+        ("(with (point :x 3) {:x 1})", "2:1: no such key: :x"),
+        ("(with (point :x 3) '(x 1))", "2:1: not a table: (x 1)"),
+        ("(with (point :x 3) (point :x 1))", "2:1: not a table: #<point x 1 y 2>"),
+    ]);
+}
+
+#[test]
+fn an_error_of_with_leaves_a_record_as_it_was() {
+    let mut interpreter = interpreter();
+    interpreter.load(&format!("{POINT}(var p (point :x 3))")).unwrap();
+    assert!(interpreter.load("(set p (with p {x 1} {z 2}))").is_err());
+    assert_eq!(interpreter.load("p").unwrap().to_string(), "#<point x 3 y 6>");
 }

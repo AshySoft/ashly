@@ -2,6 +2,7 @@ use std::iter;
 use std::rc::Rc;
 
 use crate::error::ErrorKind;
+use crate::mappings;
 use crate::modules;
 use crate::printer::culprit;
 use crate::value::{Owned, Symbol, Value, dismantle, unshare};
@@ -71,5 +72,19 @@ impl Drop for Record {
 pub(crate) fn put_field(record: &mut Rc<Record>, field: &Value, value: &Value) -> Result<(), ErrorKind> {
     let place = record.made_as.placed(field)?;
     Rc::make_mut(record).values[place] = value.clone();
+    Ok(())
+}
+
+pub(crate) fn put_fields(record: &mut Rc<Record>, tables: &[Value]) -> Result<(), ErrorKind> {
+    let mut put = Vec::new();
+    for table in tables {
+        for (field, value) in mappings::of(table)?.entries() {
+            put.push((record.made_as.placed(field)?, value.clone()));
+        }
+    }
+    let record = Rc::make_mut(record);
+    for (place, value) in put {
+        record.values[place] = value;
+    }
     Ok(())
 }

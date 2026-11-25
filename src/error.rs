@@ -92,7 +92,7 @@ pub enum ErrorKind {
     NotACollection(Culprit),
     HoldsNothing(Culprit),
     NotKeyed(Culprit),
-    HasNoPairs(Culprit),
+    NotAMappingOrRecord(Culprit),
     NotAListOrString(Culprit),
     NotAListOrVector(Culprit),
     TooLong,
@@ -264,7 +264,7 @@ impl Display for ErrorKind {
             Self::TooLong => f.write_str("string too long"),
             Self::HoldsNothing(value) => write!(f, "not a list, a vector or a table: {value}"),
             Self::NotKeyed(value) => write!(f, "not a list, a vector, a table or a record: {value}"),
-            Self::HasNoPairs(value) => write!(f, "not a list, a table or a record: {value}"),
+            Self::NotAMappingOrRecord(value) => write!(f, "not a list, a table or a record: {value}"),
             Self::NothingToSplitAt(value) => write!(f, "nothing to split at: {value}"),
             Self::NothingToReplace(value) => write!(f, "nothing to replace: {value}"),
             Self::NotASequence(value) => {

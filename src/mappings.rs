@@ -76,7 +76,7 @@ pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Resul
             let held = associations(mapping, paired(mapping));
             held.map(|held| held.map(part)).collect::<Result<_, _>>()?
         }
-        other => return Err(ErrorKind::HasNoPairs(culprit(other))),
+        other => return Err(ErrorKind::NotAMappingOrRecord(culprit(other))),
     };
     Ok(Value::list(&parts))
 }
@@ -134,7 +134,7 @@ pub(crate) fn table(parts: &[Value]) -> Result<Value, ErrorKind> {
 pub(crate) fn with(mappings: &[Value]) -> Result<Value, ErrorKind> {
     match &mappings[0] {
         Value::Cons(_) | Value::Empty => merge(mappings),
-        other => Err(ErrorKind::NotAMapping(culprit(other))),
+        other => Err(ErrorKind::NotAMappingOrRecord(culprit(other))),
     }
 }
 
@@ -259,7 +259,7 @@ fn made(mut table: Table) -> Value {
     Value::Table(Rc::new(table))
 }
 
-fn of(value: &Value) -> Result<&Table, ErrorKind> {
+pub(crate) fn of(value: &Value) -> Result<&Table, ErrorKind> {
     match value {
         Value::Table(table) => Ok(table),
         _ => Err(ErrorKind::NotATable(culprit(value))),

@@ -6,7 +6,7 @@ use crate::error::ErrorKind;
 use crate::lanes::each;
 use crate::mappings::{put_entry, put_key, take_all};
 use crate::printer::culprit;
-use crate::record::put_field;
+use crate::record::{put_field, put_fields};
 use crate::value::{Symbol, Symbols, Value};
 use crate::vector::put_element;
 
@@ -42,6 +42,7 @@ fn change(builtin: Builtin, arguments: &mut [Value]) -> Option<Result<(), ErrorK
         (Builtin::Put, [Value::Record(record), field, value]) => put_field(record, field, value),
         (Builtin::Put, [other, _, _]) => Err(ErrorKind::NotKeyed(culprit(other))),
         (Builtin::With, [Value::Table(table), others @ ..]) => take_all(table, others),
+        (Builtin::With, [Value::Record(record), tables @ ..]) => put_fields(record, tables),
         (Builtin::Append, [collection, values @ ..]) => append(collection, values, 0),
         (Builtin::AppendAll(spread), [collection, values @ ..]) => append(collection, values, spread),
         _ => return None,

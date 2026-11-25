@@ -254,7 +254,7 @@ fn a_mapping_of_another_shape_is_an_error() {
         ("(with () {b 2})", "not a list: {b 2}"),
         ("(with '(a 1) 5)", "not a list: 5"),
         ("(with '(a 1 b) '(c 3))", "no value for key: b"),
-        ("(with 5 '(a 1))", "not a list or a table: 5"),
+        ("(with 5 '(a 1))", "not a list, a table or a record: 5"),
     ] {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
     }
