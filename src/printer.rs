@@ -109,14 +109,9 @@ fn list<'a>(cell: &'a Cons, pending: &mut Vec<Piece<'a>>) -> &'static str {
 fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
     pending.push(Piece::Text("}"));
     let start = pending.len();
-    for entry in table.entries() {
+    for (key, value) in table.entries() {
         let separator = if pending.len() == start { "" } else { " " };
-        pending.extend([
-            Piece::Text(separator),
-            Piece::Value(&entry.key),
-            Piece::Text(" "),
-            Piece::Value(&entry.value),
-        ]);
+        pending.extend([Piece::Text(separator), Piece::Value(key), Piece::Text(" "), Piece::Value(value)]);
     }
     pending[start..].reverse();
     "{"

@@ -704,7 +704,7 @@ fn nth(list: &Value, index: &Value) -> Result<Value, ErrorKind> {
 fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
     let same = equal_to(value);
     match collection {
-        Value::Table(table) => Ok(table.entries().into_iter().any(|entry| same(&entry.value))),
+        Value::Table(table) => Ok(table.values().any(same)),
         Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
         _ => Err(ErrorKind::HoldsNothing(culprit(collection))),
     }
@@ -835,9 +835,8 @@ pub(crate) fn equal(left: &Value, right: &Value) -> bool {
                 true
             }
             (Value::Table(left), Value::Table(right)) => {
-                let entries = left.entries();
                 let pairs: Option<Vec<_>> =
-                    entries.iter().map(|entry| Some((&entry.value, right.get(&entry.key).ok()??))).collect();
+                    left.entries().map(|(key, value)| Some((value, right.get(key).ok()??))).collect();
                 let same = left.length() == right.length() && pairs.is_some();
                 pending.extend(pairs.into_iter().flatten());
                 same

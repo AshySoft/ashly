@@ -10,13 +10,31 @@ use crate::value::{Owned, Value, dismantle, unshare};
 
 const BITS: u32 = 5;
 const DEEPEST: u32 = 60;
+const MOST_FLAT: usize = 16;
 
 #[derive(Clone, Default)]
 pub struct Table {
-    pub(crate) root: Option<Rc<Node>>,
     pub(crate) position: Option<Position>,
+    pub(crate) body: Body,
+}
+
+#[derive(Clone)]
+pub(crate) enum Body {
+    Flat(Vec<(Value, Value)>),
+    Trie(Trie),
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Trie {
+    pub(crate) root: Option<Rc<Node>>,
     length: usize,
     added: u64,
+}
+
+impl Default for Body {
+    fn default() -> Self {
+        Self::Flat(Vec::new())
+    }
 }
 
 #[derive(Clone, Default)]
@@ -40,65 +58,157 @@ pub(crate) struct Entry {
 
 impl Table {
     pub(crate) fn placed(at: Position) -> Self {
-        Self { position: Some(at), ..Self::default() }
+        Self { position: Some(at), body: Body::default() }
+    }
+
+    pub(crate) fn sized(length: usize) -> Self {
+        let body = if length > MOST_FLAT { Body::default() } else { Body::Flat(Vec::with_capacity(length)) };
+        Self { position: None, body }
     }
 
     pub(crate) fn length(&self) -> usize {
-        self.length
+        match &self.body {
+            Body::Flat(pairs) => pairs.len(),
+            Body::Trie(trie) => trie.length,
+        }
     }
 
     pub(crate) fn get(&self, key: &Value) -> Result<Option<&Value>, ErrorKind> {
-        let hash = hash(key)?;
-        Ok(self.entry(key, hash).map(|entry| &entry.value))
+        check(key)?;
+        Ok(match &self.body {
+            Body::Flat(pairs) => place(pairs, key).map(|at| &pairs[at].1),
+            Body::Trie(trie) => trie.entry(key, hash(key)).map(|entry| &entry.value),
+        })
     }
 
-    pub(crate) fn insert(&mut self, key: &Value, value: &Value) -> Result<(), ErrorKind> {
-        self.put(key, value, hash(key)?);
+    pub(crate) fn insert(&mut self, key: Value, value: Value) -> Result<(), ErrorKind> {
+        check(&key)?;
+        self.put(key, value);
         Ok(())
     }
 
     pub(crate) fn take(&mut self, other: &Self) {
-        for entry in other.entries() {
-            self.put(&entry.key, &entry.value, entry.hash);
+        for (key, value) in other.entries() {
+            self.put(key.clone(), value.clone());
         }
     }
 
-    fn put(&mut self, key: &Value, value: &Value, hash: u64) {
-        let (key, order) = self.entry(key, hash).map_or((key, self.added), |entry| (&entry.key, entry.order));
-        let key = key.clone();
+    fn put(&mut self, key: Value, value: Value) {
+        if let Body::Flat(pairs) = &mut self.body {
+            if let Some(at) = place(pairs, &key) {
+                pairs[at].1 = value;
+                return;
+            }
+            if pairs.len() < MOST_FLAT {
+                return pairs.push((key, value));
+            }
+            let mut trie = Trie::default();
+            for (key, value) in pairs.drain(..) {
+                trie.put(key, value);
+            }
+            self.body = Body::Trie(trie);
+        }
+        if let Body::Trie(trie) = &mut self.body {
+            trie.put(key, value);
+        }
+    }
+
+    pub(crate) fn remove(&mut self, key: &Value) -> Result<(), ErrorKind> {
+        check(key)?;
+        match &mut self.body {
+            Body::Flat(pairs) => {
+                if let Some(at) = place(pairs, key) {
+                    pairs.remove(at);
+                }
+            }
+            Body::Trie(trie) => trie.remove(key),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn only(&self, keys: &[Value]) -> Result<Self, ErrorKind> {
+        keys.iter().try_for_each(check)?;
+        let mut only = Self::default();
+        match &self.body {
+            Body::Flat(pairs) => {
+                for (key, value) in pairs {
+                    if keys.iter().any(|kept| equal_atoms(kept, key)) {
+                        only.put(key.clone(), value.clone());
+                    }
+                }
+            }
+            Body::Trie(trie) => {
+                let mut entries: Vec<&Entry> = keys.iter().filter_map(|key| trie.entry(key, hash(key))).collect();
+                entries.sort_unstable_by_key(|entry| entry.order);
+                for entry in entries {
+                    only.put(entry.key.clone(), entry.value.clone());
+                }
+            }
+        }
+        Ok(only)
+    }
+
+    pub(crate) fn entries(&self) -> impl DoubleEndedIterator<Item = (&Value, &Value)> {
+        let (pairs, entries) = match &self.body {
+            Body::Flat(pairs) => (pairs.as_slice(), Vec::new()),
+            Body::Trie(trie) => (Default::default(), trie.entries()),
+        };
+        let pairs = pairs.iter().map(|(key, value)| (key, value));
+        pairs.chain(entries.into_iter().map(|entry| (&entry.key, &entry.value)))
+    }
+
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &Value> {
+        self.entries().map(|(key, _)| key)
+    }
+
+    pub(crate) fn values(&self) -> impl Iterator<Item = &Value> {
+        self.entries().map(|(_, value)| value)
+    }
+
+    pub(crate) fn release(&mut self, owned: &mut Vec<Owned>) {
+        match &mut self.body {
+            Body::Flat(pairs) => {
+                for (_, value) in pairs {
+                    unshare(value, owned);
+                }
+            }
+            Body::Trie(trie) => owned.extend(trie.root.take().and_then(Rc::into_inner).map(Owned::Node)),
+        }
+    }
+}
+
+impl Drop for Table {
+    fn drop(&mut self) {
+        dismantle(|owned| self.release(owned));
+    }
+}
+
+impl Trie {
+    fn put(&mut self, key: Value, value: Value) {
+        let hash = hash(&key);
+        let (key, order) = match self.entry(&key, hash) {
+            Some(entry) => (entry.key.clone(), entry.order),
+            None => (key, self.added),
+        };
         if order == self.added {
             self.added += 1;
             self.length += 1;
         }
-        let entry = Rc::new(Entry { key, value: value.clone(), hash, order });
+        let entry = Rc::new(Entry { key, value, hash, order });
         Rc::make_mut(self.root.get_or_insert_default()).insert(entry, 0);
     }
 
-    pub(crate) fn remove(&mut self, key: &Value) -> Result<(), ErrorKind> {
-        let hash = hash(key)?;
+    fn remove(&mut self, key: &Value) {
+        let hash = hash(key);
         if self.entry(key, hash).is_some()
             && let Some(root) = &mut self.root
         {
             Rc::make_mut(root).remove(key, hash, 0);
             self.length -= 1;
         }
-        Ok(())
     }
 
-    pub(crate) fn only(&self, keys: &[Value]) -> Result<Self, ErrorKind> {
-        let mut entries = Vec::with_capacity(keys.len());
-        for key in keys {
-            entries.extend(self.entry(key, hash(key)?));
-        }
-        entries.sort_unstable_by_key(|entry| entry.order);
-        let mut only = Self::default();
-        for entry in entries {
-            only.put(&entry.key, &entry.value, entry.hash);
-        }
-        Ok(only)
-    }
-
-    pub(crate) fn entries(&self) -> Vec<&Entry> {
+    fn entries(&self) -> Vec<&Entry> {
         let mut entries = Vec::with_capacity(self.length);
         let mut pending: Vec<&Node> = self.root.as_deref().into_iter().collect();
         while let Some(node) = pending.pop() {
@@ -123,10 +233,6 @@ impl Table {
             }
             shift += BITS;
         }
-    }
-
-    pub(crate) fn release(&mut self, owned: &mut Vec<Owned>) {
-        owned.extend(self.root.take().and_then(Rc::into_inner).map(Owned::Node));
     }
 }
 
@@ -217,8 +323,16 @@ fn bit(hash: u64, shift: u32) -> u32 {
     1 << ((hash >> shift) & 31)
 }
 
-fn hash(key: &Value) -> Result<u64, ErrorKind> {
-    Ok(match key {
+fn check(key: &Value) -> Result<(), ErrorKind> {
+    if key.is_key() { Ok(()) } else { Err(ErrorKind::NotAKey(culprit(key))) }
+}
+
+fn place(pairs: &[(Value, Value)], key: &Value) -> Option<usize> {
+    pairs.iter().position(|(held, _)| equal_atoms(held, key))
+}
+
+fn hash(key: &Value) -> u64 {
+    match key {
         Value::Empty => mix(0, 0),
         Value::False => mix(0, 1),
         Value::True => mix(0, 2),
@@ -234,8 +348,8 @@ fn hash(key: &Value) -> Result<u64, ErrorKind> {
         Value::Symbol(symbol) => mix(3, symbol.address()),
         Value::Keyword(symbol) => mix(4, symbol.address()),
         Value::String(string) => string.bytes().fold(mix(5, 0), |hash, byte| mix(hash, u64::from(byte))),
-        _ => return Err(ErrorKind::NotAKey(culprit(key))),
-    })
+        _ => 0,
+    }
 }
 
 fn whole(float: f64) -> Option<i64> {
@@ -255,12 +369,12 @@ pub(crate) fn contents(value: &Value) -> u64 {
                 pending.push(&cell.first);
                 7
             }
-            Value::Table(table) => table
-                .entries()
-                .into_iter()
-                .fold(8, |sum: u64, entry| sum.wrapping_add(mix(entry.hash, hash(&entry.value).unwrap_or_default()))),
+            Value::Table(table) => {
+                let entry = |(key, value)| mix(hash(key), hash(value));
+                table.entries().map(entry).fold(8, u64::wrapping_add)
+            }
             Value::Function(function) => Rc::as_ptr(function).addr() as u64,
-            atom => hash(atom).unwrap_or_default(),
+            atom => hash(atom),
         };
         hashed = mix(hashed, part);
     }
@@ -278,28 +392,43 @@ fn mix(seed: u64, value: u64) -> u64 {
 mod tests {
     use std::rc::Rc;
 
-    use super::{Entry, Node, Slot, Table};
+    use super::{Body, Entry, MOST_FLAT, Node, Slot, Table};
     use crate::value::Value;
 
-    const KEYS: u64 = 400;
     const STEPS: usize = 6000;
 
     fn held(table: &Table) -> Vec<(i64, i64)> {
-        let pair = |entry: &&Entry| match (&entry.key, &entry.value) {
-            (Value::Integer(key), Value::Integer(value)) => (*key, *value),
+        let pair = |pair| match pair {
+            (&Value::Integer(key), &Value::Integer(value)) => (key, value),
             _ => panic!("integers"),
         };
-        table.entries().iter().map(pair).collect()
+        table.entries().map(pair).collect()
     }
 
     #[test]
     fn a_table_holds_what_a_list_of_pairs_would_and_its_copies_keep_what_they_held() {
+        follow(400);
+    }
+
+    #[test]
+    fn a_small_table_holds_what_a_list_of_pairs_would() {
+        let table = follow(MOST_FLAT as u64);
+        assert!(matches!(table.body, Body::Flat(_)));
+    }
+
+    #[test]
+    fn a_table_past_its_first_keys_holds_what_a_list_of_pairs_would() {
+        let table = follow(MOST_FLAT as u64 + 8);
+        assert!(matches!(table.body, Body::Trie(_)));
+    }
+
+    fn follow(keys: u64) -> Table {
         let (mut table, mut model) = (Table::default(), Vec::new());
         let mut copies = Vec::new();
         let mut random = 1_u64;
         for step in 0..STEPS {
             random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-            let (key, removes) = ((random >> 33) % KEYS, (random >> 20).is_multiple_of(3));
+            let (key, removes) = ((random >> 33) % keys, (random >> 20).is_multiple_of(3));
             let key = key.cast_signed();
             let value = random.cast_signed();
             let place = model.iter().position(|&(held, _)| held == key);
@@ -313,17 +442,18 @@ mod tests {
             if removes {
                 table.remove(&Value::Integer(key)).unwrap();
             } else {
-                table.insert(&Value::Integer(key), &Value::Integer(value)).unwrap();
+                table.insert(Value::Integer(key), Value::Integer(value)).unwrap();
             }
             assert_eq!(table.length(), model.len());
             if step % 500 == 0 {
                 copies.push((table.clone(), model.clone()));
             }
         }
-        copies.push((table, model));
         for (table, model) in copies {
             assert_eq!(held(&table), model);
         }
+        assert_eq!(held(&table), model);
+        table
     }
 
     #[test]

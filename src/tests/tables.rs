@@ -224,3 +224,24 @@ fn a_table_the_host_holds_keeps_what_it_reaches() {
 fn a_function_in_a_table_a_macro_builds_into_code_is_refused() {
     assert_eq!(load("(macro m () (list 'quote (table :a (fn () 1))))\n(m)"), "2:1: function object in code");
 }
+
+#[test]
+fn a_cycle_through_a_table_of_many_keys_is_freed_when_its_call_returns() {
+    let mut interpreter = interpreter();
+    let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
+    let many = "(table (append (zip (range 1 20) (range 1 20))...)...)";
+    let text = format!("(let ((kept held) (t 1)) (set t (with {many} (table :a (fn () (list t kept))))) 1)");
+    interpreter.load(&text).unwrap();
+    assert_eq!(Rc::strong_count(&held), 2);
+}
+
+#[test]
+fn a_table_grown_past_its_first_keys_is_equal_to_one_that_was_not() {
+    let many = "(with {a 1 b 2} (table (append (zip (range 1 20) (range 1 20))...)...))";
+    assert_eq!(load(&format!("(without {many} (range 1 20)...)")), "{a 1 b 2}");
+    assert_eq!(load(&format!("(= {{b 2 a 1}} (without {many} (range 1 20)...) {{a 1 b 2}})")), "true");
+    assert_eq!(load(&format!("(length (distinct (list {{b 2 a 1}} (without {many} (range 1 20)...))))")), "1");
+    assert_eq!(load(&format!("(only {many} 3 'b 2 'z 3 'a)")), "{a 1 b 2 2 2 3 3}");
+    assert_eq!(load("(only {a 1 b 2 c 3} 'c 'z 'a 'c)"), "{a 1 c 3}");
+    assert_eq!(load("(only {a 1} '(b))"), "1:1: not a key: (b)");
+}

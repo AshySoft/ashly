@@ -221,7 +221,7 @@ impl Open {
 
 fn enter(table: &mut Table, key: &mut Option<(Value, Position)>, value: Value, at: Position) -> Result<(), Error> {
     if let Some((key, at)) = key.take() {
-        return table.insert(&key, &value).map_err(|kind| kind.at(at));
+        return table.insert(key, value).map_err(|kind| kind.at(at));
     }
     if table.get(&value).map_err(|kind| kind.at(at))?.is_some() {
         return Err(ErrorKind::NamedTwice(culprit(value)).at(at));

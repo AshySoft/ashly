@@ -64,7 +64,7 @@ pub(crate) fn pairs(mapping: &Value) -> Result<Value, ErrorKind> {
 
 pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Result<Value, ErrorKind> {
     let parts: Vec<Value> = match mapping {
-        Value::Table(table) => table.entries().into_iter().map(|entry| part((&entry.key, &entry.value))).collect(),
+        Value::Table(table) => table.entries().map(part).collect(),
         _ => read(mapping)?.map(|held| held.map(part)).collect::<Result<_, _>>()?,
     };
     Ok(Value::list(&parts))
@@ -110,9 +110,9 @@ fn pair(list: &Value) -> Result<Association<'_>, ErrorKind> {
 
 pub(crate) fn table(parts: &[Value]) -> Result<Value, ErrorKind> {
     let (pairs, rest) = parts.as_chunks();
-    let mut table = Table::default();
+    let mut table = Table::sized(pairs.len());
     for [key, value] in pairs {
-        table.insert(key, value)?;
+        table.insert(key.clone(), value.clone())?;
     }
     match rest {
         [key] => Err(ErrorKind::NoKeyValue(culprit(key))),
@@ -199,10 +199,10 @@ fn list(associations: &[Association<'_>], paired: bool) -> Value {
 pub(crate) fn gather(given: &Value, things: &[Value]) -> Result<Value, ErrorKind> {
     Ok(match given {
         Value::Table(_) => {
-            let mut table = Table::default();
+            let mut table = Table::sized(things.len());
             for thing in things {
                 let (key, value) = pair(thing)?;
-                table.insert(key, value)?;
+                table.insert(key.clone(), value.clone())?;
             }
             made(table)
         }

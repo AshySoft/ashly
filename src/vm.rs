@@ -636,9 +636,9 @@ impl Interpreter {
             }
             Op::TableEnd(keys) => {
                 let values = m.builders.pop().expect(BUILDING);
-                let mut table = Table::default();
-                for (key, value) in code.tables[keys].iter().zip(&values) {
-                    if let Err(kind) = table.insert(key, value) {
+                let mut table = Table::sized(values.len());
+                for (key, value) in code.tables[keys].iter().zip(values) {
+                    if let Err(kind) = table.insert(key.clone(), value) {
                         return Err(self.fail(kind));
                     }
                 }

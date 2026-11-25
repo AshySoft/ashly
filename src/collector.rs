@@ -4,7 +4,7 @@ use std::rc::{Rc, Weak};
 
 use crate::Interpreter;
 use crate::code::{Cell, Env, Upvalue};
-use crate::table::{Entry, Node as Trie, Slot, Table};
+use crate::table::{Body, Entry, Node as Trie, Slot, Table};
 use crate::value::{Cons, Function, Value};
 
 enum Node {
@@ -61,7 +61,10 @@ impl Node {
             })),
             Self::Function(function) => into.extend(function.env.clone().map(Self::Env)),
             Self::Cons(cell) => into.extend(Self::of(&cell.first).into_iter().chain(Self::of(&cell.rest))),
-            Self::Table(table) => into.extend(table.root.clone().map(Self::Trie)),
+            Self::Table(table) => match &table.body {
+                Body::Flat(pairs) => into.extend(pairs.iter().filter_map(|(_, value)| Self::of(value))),
+                Body::Trie(trie) => into.extend(trie.root.clone().map(Self::Trie)),
+            },
             Self::Trie(trie) => into.extend(trie.slots.iter().map(|slot| match slot {
                 Slot::Entry(entry) => Self::Entry(Rc::clone(entry)),
                 Slot::Node(trie) => Self::Trie(Rc::clone(trie)),

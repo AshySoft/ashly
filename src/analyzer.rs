@@ -295,13 +295,12 @@ impl<'a> Analyzer<'a> {
 
     fn table(&mut self, table: &Table, at: Position) -> Analysis<Box<Node>> {
         self.descend(at)?;
-        let entries = table.entries();
-        let mut values = Vec::with_capacity(entries.len());
-        for entry in &entries {
-            values.push(*self.form(&entry.value, at, Place::Inner)?);
+        let mut values = Vec::with_capacity(table.length());
+        for value in table.values() {
+            values.push(*self.form(value, at, Place::Inner)?);
         }
         self.depth -= 1;
-        Ok(Box::new(Node { at, kind: table_kind(entries.iter().map(|entry| entry.key.clone()).collect(), values) }))
+        Ok(Box::new(Node { at, kind: table_kind(table.keys().cloned().collect(), values) }))
     }
 
     fn expanded(&mut self, expansion: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
@@ -412,7 +411,7 @@ impl<'a> Analyzer<'a> {
                     }
                 }
                 Value::Table(table) if new(Rc::as_ptr(table).cast()) => {
-                    pending.extend(table.entries().into_iter().map(|entry| &entry.value));
+                    pending.extend(table.values());
                 }
                 Value::Function(_) => return None,
                 _ => {}
@@ -822,16 +821,15 @@ impl<'a> Analyzer<'a> {
 
     fn template_table(&mut self, template: &Value, table: &Table, at: Position, level: usize) -> Analysis<Template> {
         self.descend(at)?;
-        let entries = table.entries();
-        let mut values = Vec::with_capacity(entries.len());
-        for entry in &entries {
-            values.push(self.template(&entry.value, at, level, false)?);
+        let mut values = Vec::with_capacity(table.length());
+        for value in table.values() {
+            values.push(self.template(value, at, level, false)?);
         }
         self.depth -= 1;
         if values.iter().all(|value| matches!(value, Template::Constant(_))) {
             return Ok(Template::Constant(template.clone()));
         }
-        Ok(Template::Table(entries.iter().map(|entry| entry.key.clone()).collect(), values.into()))
+        Ok(Template::Table(table.keys().cloned().collect(), values.into()))
     }
 
     fn lambda(
@@ -960,10 +958,10 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
 }
 
 fn table_kind(keys: Vec<Value>, values: Vec<Node>) -> Kind {
-    let mut table = Table::default();
+    let mut table = Table::sized(keys.len());
     for (key, value) in keys.iter().zip(&values) {
         match &value.kind {
-            Kind::Constant(value) if table.insert(key, value).is_ok() => {}
+            Kind::Constant(value) if table.insert(key.clone(), value.clone()).is_ok() => {}
             _ => return Kind::Table(keys.into(), values.into()),
         }
     }
@@ -1009,7 +1007,7 @@ fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*
                 }
             }
             Value::Table(table) if reached.insert(Rc::as_ptr(table).cast()) => {
-                pending.extend(table.entries().into_iter().map(|entry| &entry.value));
+                pending.extend(table.values());
             }
             _ => {}
         }
