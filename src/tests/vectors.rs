@@ -474,3 +474,17 @@ fn distinct_of_a_vector_keeps_the_first_of_equal_numbers() {
         ("(distinct \"aa\")", "1:1: not a list or a vector: \"aa\""),
     ]);
 }
+
+#[test]
+fn vectors_are_near_when_their_numbers_are() {
+    each(&[
+        (
+            "(list (~= [0.1 0.2] [0.1 0.2000001]) (~= [0.1] [0.2]) (~= [1 2] [:float 1 2]) (~= [] []))",
+            "(true false true true)",
+        ),
+        ("(list (~= [1.0 2.0] [1.0]) (~= [1.0] [1.4] :abs 0.5) (~= [1.0] [1.4] :rel 0 :abs 0))", "(false true false)"),
+        ("(~= [1.0] 1.0)", "1:1: not a number: [1.0]"),
+        ("(~= 1.0 [1.0])", "1:1: not a number: [1.0]"),
+        ("(~= [1.0] [1.0] :abs -1)", "1:1: below 0: -1"),
+    ]);
+}
