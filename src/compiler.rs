@@ -1,13 +1,16 @@
+use std::iter;
 use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::analyzer::{
-    Binding, Block, Callee, Clause, Group, Kind, Lambda, Local, Node, Parameters, Target, Template, Variable,
+    Binding, Block, Callee, Clause, Group, Key, Kind, Lambda, Local, Node, Parameters, Parts, Target, Template,
+    Variable,
 };
 use crate::builtins::Builtin;
 use crate::code::{Access, Code, GroupCode, Holder, Nested, Op, Row, Tail, Update};
 use crate::error::Position;
 use crate::liveness::{mark_form, mark_function};
+use crate::record::Whole;
 use crate::value::{Symbol, Value};
 
 const ZIP: &str = "zip";
@@ -162,6 +165,7 @@ impl<'a> Compiler<'a> {
             Op::Jump(target)
             | Op::JumpIfFalse(target)
             | Op::Key { target, .. }
+            | Op::Whole { target, .. }
             | Op::Next { target, .. }
             | Op::Ended { target, .. }
             | Op::NextRow { target, .. }
@@ -560,15 +564,31 @@ impl<'a> Compiler<'a> {
         if keys.is_empty() {
             return;
         }
-        let keywords = keys.iter().map(|key| key.keyword.clone()).collect();
+        let parts = |key: &Key| key.parts.iter().flat_map(|parts| parts.names.iter()).cloned().collect::<Vec<_>>();
+        let keywords = keys.iter().flat_map(|key| iter::once(key.keyword.clone()).chain(parts(key))).collect();
         let index = push(&mut self.state().code.keys, keywords);
         self.emit(Op::Keys { from, keys: index, called }, at);
         for key in keys {
-            let keyword = push(&mut self.state().code.symbols, key.keyword.clone());
-            let passed = self.emit(Op::Key { keyword, target: 0 }, at);
+            let Some(Parts { element, names, defaulted, locals }) = &key.parts else {
+                let keyword = push(&mut self.state().code.symbols, key.keyword.clone());
+                let passed = self.emit(Op::Key { keyword, target: 0 }, at);
+                self.node(&key.default, false);
+                self.patch(passed);
+                self.declare(&key.local, at);
+                continue;
+            };
+            let (name, parts) = (key.keyword.clone(), names.clone());
+            let whole = Whole { name, element: *element, parts, defaulted: *defaulted };
+            let whole = push(&mut self.state().code.wholes, whole);
+            let given = self.emit(Op::Whole { whole, target: 0 }, at);
             self.node(&key.default, false);
-            self.patch(passed);
+            self.emit(Op::Fill(whole), key.default.at);
+            self.patch(given);
             self.declare(&key.local, at);
+            for (local, part) in locals {
+                self.node(part, false);
+                self.declare(local, at);
+            }
         }
     }
 

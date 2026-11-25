@@ -661,9 +661,11 @@ impl Interpreter {
                 m.stack.push(Value::Table(Rc::new(table)));
             }
             Op::Record { made_as, count } => {
-                let values = m.stack.drain(m.stack.len() - count..).collect();
-                let made_as = Rc::clone(&code.types[made_as]);
-                m.stack.push(Value::Record(Rc::new(Record { made_as, values })));
+                let given = m.stack.drain(m.stack.len() - count..);
+                match Record::new(&code.types[made_as], given) {
+                    Ok(record) => m.stack.push(Value::Record(Rc::new(record))),
+                    Err(kind) => return Err(self.fail_binding(kind, true)),
+                }
             }
             Op::Markers(splice) => {
                 let operands = m.builders.pop().expect(BUILDING);
@@ -696,6 +698,21 @@ impl Interpreter {
                     m.stack.push(value);
                     m.current.pc = target;
                 }
+            }
+            Op::Whole { whole, target } => {
+                let given = code.wholes[whole].given(m.binding()).map_err(|kind| self.fail_binding(kind, true))?;
+                if let Some(vector) = given {
+                    self.machine.stack.push(vector);
+                    self.machine.current.pc = target;
+                }
+            }
+            Op::Fill(whole) => {
+                let default = m.pop();
+                let whole = &code.wholes[whole];
+                let default = whole.default(&default).map_err(|kind| self.fail(kind))?;
+                let filled = whole.filled(&default, self.machine.binding());
+                let filled = filled.map_err(|kind| self.fail_binding(kind, true))?;
+                self.machine.stack.push(filled);
             }
             Op::Missing(keyword) => {
                 let keyword = Value::Keyword(code.symbols[keyword].clone());
@@ -957,7 +974,7 @@ fn matched(value: &Value, required: usize, tail: Tail) -> Option<Vec<Value>> {
     }
 }
 
-fn passed(arguments: &[Value], keyword: &Symbol) -> Option<Value> {
+pub(crate) fn passed(arguments: &[Value], keyword: &Symbol) -> Option<Value> {
     arguments.as_chunks().0.iter().find_map(|[key, value]| match key {
         Value::Keyword(key) if key == keyword => Some(value.clone()),
         _ => None,

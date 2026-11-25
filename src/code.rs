@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::builtins::{Builtin, Comparison, Operator};
 use crate::error::{Position, located};
-use crate::record::Type;
+use crate::record::{Type, Whole};
 use crate::value::{Function, Symbol, Value};
 
 pub(crate) type Cell = RefCell<Value>;
@@ -87,6 +87,8 @@ pub(crate) enum Op {
     Keys { from: usize, keys: usize, called: bool },
     Key { keyword: usize, target: usize },
     Missing(usize),
+    Whole { whole: usize, target: usize },
+    Fill(usize),
     Match { required: usize, tail: Tail, called: bool },
     LeaveList,
     EndArgs,
@@ -109,6 +111,7 @@ pub(crate) struct Code {
     pub(crate) cases: Vec<Vec<(Value, usize)>>,
     pub(crate) tables: Vec<Box<[Value]>>,
     pub(crate) types: Vec<Rc<Type>>,
+    pub(crate) wholes: Vec<Whole>,
     pub(crate) rows: Vec<Row>,
     pub(crate) updates: Vec<Update>,
     pub(crate) cells: usize,
@@ -298,6 +301,8 @@ impl Code {
             Op::RestArgs(from) => format!("rest-args {from}"),
             Op::Keys { from, .. } => format!("keys {from}"),
             Op::Key { keyword, target } => format!("key :{} to {target}", self.symbols[keyword].name()),
+            Op::Whole { whole, target } => format!("whole :{} to {target}", self.wholes[whole].name.name()),
+            Op::Fill(whole) => format!("fill :{}", self.wholes[whole].name.name()),
             Op::Missing(keyword) => format!("missing :{}", self.symbols[keyword].name()),
             Op::Match { required, tail, .. } => {
                 let tail = match tail {

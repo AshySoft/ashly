@@ -70,7 +70,7 @@ pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Resul
     let parts: Vec<Value> = match mapping {
         Value::Table(table) => table.entries().map(part).collect(),
         Value::Record(record) => {
-            record.entries().map(|(field, value)| part((&Value::Symbol(field.clone()), value))).collect()
+            record.entries().map(|(field, value)| part((&Value::Symbol(field.clone()), &value))).collect()
         }
         Value::Cons(_) | Value::Empty => {
             let held = associations(mapping, paired(mapping));

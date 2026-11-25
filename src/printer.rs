@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fmt::{self, Display, Formatter, Write};
 
 use crate::analyzer::items;
@@ -11,6 +12,7 @@ const CULPRIT_LENGTH: usize = 40;
 
 enum Piece<'a> {
     Value(&'a Value),
+    Read(Value),
     Tail(&'a Cons, &'static str),
     Text(&'a str),
 }
@@ -49,6 +51,10 @@ impl Value {
         while let Some(piece) = pending.pop() {
             let value = match piece {
                 Piece::Value(value) => value,
+                Piece::Read(value) => {
+                    value.print(f, groups)?;
+                    continue;
+                }
                 Piece::Tail(cell, end) => {
                     f.write_str(tail(cell, end, &mut pending))?;
                     continue;
@@ -194,7 +200,11 @@ fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
 fn fields<'a>(record: &'a Record, pending: &mut Vec<Piece<'a>>) -> &'static str {
     pending.push(Piece::Text(">"));
     for (field, value) in record.entries().rev() {
-        pending.extend([Piece::Value(value), Piece::Text(" "), Piece::Text(field.name()), Piece::Text(" ")]);
+        let value = match value {
+            Cow::Borrowed(value) => Piece::Value(value),
+            Cow::Owned(value) => Piece::Read(value),
+        };
+        pending.extend([value, Piece::Text(" "), Piece::Text(field.name()), Piece::Text(" ")]);
     }
     pending.push(Piece::Text(record.made_as.shown()));
     "#<"

@@ -8,7 +8,7 @@ use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::modules;
 use crate::printer::{culprit, is_vector, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
-use crate::record::Type;
+use crate::record::{Field, Held, Type};
 use crate::table::Table;
 use crate::value::{Cons, Symbol, Value};
 use crate::vector::Element;
@@ -143,6 +143,14 @@ pub(crate) struct Key {
     pub(crate) keyword: Symbol,
     pub(crate) local: Rc<Local>,
     pub(crate) default: Box<Node>,
+    pub(crate) parts: Option<Parts>,
+}
+
+pub(crate) struct Parts {
+    pub(crate) element: Element,
+    pub(crate) names: Box<[Symbol]>,
+    pub(crate) defaulted: bool,
+    pub(crate) locals: Box<[(Rc<Local>, Node)]>,
 }
 
 impl Parameters {
@@ -822,18 +830,20 @@ impl<'a> Analyzer<'a> {
     }
 
     fn record(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
-        let &[defined, ref fields @ ..] = parts else { return malformed("record", at) };
+        let &[defined, ref written @ ..] = parts else { return malformed("record", at) };
         let (name, _) = self.operator(defined, at)?;
         self.made += 1;
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
         let locals = self.locals.len();
+        let last = written.iter().rposition(|field| items(field).any(is_default)).unwrap_or_default();
         let mut names = HashSet::new();
-        let mut keys = Vec::with_capacity(fields.len());
-        for field in fields {
-            keys.push(self.field(field, at, &mut names)?);
+        let (mut fields, mut keys) = (Vec::with_capacity(written.len()), Vec::with_capacity(written.len()));
+        for (index, field) in written.iter().enumerate() {
+            let (field, key) = self.field(field, at, &mut names, index < last)?;
+            fields.push(field);
+            keys.push(key);
         }
-        let made_as =
-            Rc::new(Type { name: name.clone(), fields: keys.iter().map(|key| key.keyword.clone()).collect() });
+        let made_as = Rc::new(Type::new(name.clone(), &fields));
         let read = |key: &Key| Node { at, kind: Kind::Local(Rc::clone(&key.local), Cell::new(false)) };
         let body = [Node { at, kind: Kind::Record(made_as, keys.iter().map(read).collect()) }];
         self.function = outer;
@@ -844,23 +854,65 @@ impl<'a> Analyzer<'a> {
         Ok(Kind::Fn(name, Rc::new(lambda)))
     }
 
-    fn field(&mut self, field: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Key> {
+    fn field(
+        &mut self,
+        field: &Value,
+        at: Position,
+        names: &mut HashSet<Symbol>,
+        seen: bool,
+    ) -> Analysis<(Field, Key)> {
         let at = self.place(field, at);
         let parts = if let Value::Cons(_) = field { written(field).unwrap_or_default() } else { vec![field] };
-        let (name, default) = match *parts.as_slice() {
-            [name] => (name, None),
-            [name, Value::Keyword(key), default] if key.name() == "default" => (name, Some(default)),
+        let (name, held, default) = match *parts.as_slice() {
+            [name] => (name, None, None),
+            [name, held] if !is_default(held) => (name, Some(held), None),
+            [name, default, form] if is_default(default) => (name, None, Some(form)),
+            [name, held, default, form] if is_default(default) => (name, Some(held), Some(form)),
             _ => return malformed("record", at),
         };
-        let name = parameter_name(name, at, names, Shape::Field)?;
-        if name.name() == IGNORED || !modules::is_name(name.name()) {
-            return fail(ErrorKind::NotAName(culprit(name.name())), at);
-        }
+        let name = field_name(name, at, names)?;
+        let held = held.map_or(Ok(Held::Value), |held| self.held(held, at, names))?;
+        let defaulted = default.is_some();
         let default = match default {
             Some(default) => self.form(default, at, Place::Inner)?,
             None => Box::new(Node { at, kind: Kind::Missing(name.clone()) }),
         };
-        Ok(Key { local: self.local(name.clone()), keyword: name, default })
+        let local = self.local(name.clone());
+        let parts = match &held {
+            Held::Many(element, names) => {
+                let locals = if seen { self.part_locals(&local, names, at) } else { Box::default() };
+                Some(Parts { element: *element, names: names.clone(), defaulted, locals })
+            }
+            Held::Value | Held::One(_) => None,
+        };
+        let key = Key { keyword: name.clone(), local, default, parts };
+        Ok((Field { name, held }, key))
+    }
+
+    fn held(&mut self, held: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Held> {
+        let Value::Cons(cell) = held else { return Ok(Held::One(placed(field_type(held), at)?)) };
+        let at = self.place(held, at);
+        let parts: Vec<&Value> = items(&cell.rest).collect();
+        let Some((element, parts)) =
+            parts.split_first().filter(|(_, parts)| is_vector(&cell.first) && !parts.is_empty())
+        else {
+            return malformed("record", at);
+        };
+        let element = placed(field_type(element), at)?;
+        let names = parts.iter().map(|name| field_name(name, at, names)).collect::<Analysis<_>>()?;
+        Ok(Held::Many(element, names))
+    }
+
+    fn part_locals(&mut self, whole: &Rc<Local>, names: &[Symbol], at: Position) -> Box<[(Rc<Local>, Node)]> {
+        let nth = self.interpreter.symbols.intern("nth");
+        let mut locals = Vec::with_capacity(names.len());
+        for (index, name) in names.iter().enumerate() {
+            let index = Kind::Constant(Value::Integer(index.try_into().unwrap_or(i64::MAX)));
+            let read = [Kind::Local(Rc::clone(whole), Cell::new(false)), index].map(|kind| Node { at, kind });
+            let callee = Box::new(Callee::Builtin(Builtin::Nth, nth.clone()));
+            locals.push((self.local(name.clone()), Node { at, kind: Kind::Call(callee, read.into()) }));
+        }
+        locals.into()
     }
 
     fn template(&mut self, template: &Value, at: Position, level: usize, element: bool) -> Analysis<Template> {
@@ -1011,7 +1063,7 @@ impl<'a> Analyzer<'a> {
         }
         let keyword = parameter_name(&Value::Symbol(keyword.clone()), at, names, shape)?;
         let default = self.form(default, at, Place::Inner)?;
-        Ok(Key { local: self.local(keyword.clone()), keyword, default })
+        Ok(Key { local: self.local(keyword.clone()), keyword, default, parts: None })
     }
 }
 
@@ -1135,6 +1187,22 @@ fn parameter_name(value: &Value, at: Position, names: &mut HashSet<Symbol>, shap
     }
     if !names.insert(name.clone()) && name.name() != IGNORED {
         return fail(ErrorKind::NamedTwice(culprit(name.name())), at);
+    }
+    Ok(name)
+}
+
+fn is_default(value: &Value) -> bool {
+    matches!(value, Value::Keyword(keyword) if keyword.name() == "default")
+}
+
+fn field_type(held: &Value) -> Result<Element, ErrorKind> {
+    Element::of(held).map_err(|_| ErrorKind::NotAType(culprit(held)))
+}
+
+fn field_name(value: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Symbol> {
+    let name = parameter_name(value, at, names, Shape::Field)?;
+    if name.name() == IGNORED || !modules::is_name(name.name()) {
+        return fail(ErrorKind::NotAName(culprit(name.name())), at);
     }
     Ok(name)
 }

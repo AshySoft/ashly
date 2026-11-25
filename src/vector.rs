@@ -87,7 +87,7 @@ impl Element {
         }
     }
 
-    fn read(self, bytes: &[u8]) -> Value {
+    pub(crate) fn read(self, bytes: &[u8]) -> Value {
         match self {
             Self::Float => Value::Float(Float::new(f64::from_le_bytes(first(bytes)))),
             Self::Int8 => Value::Integer(i8::from_le_bytes(first(bytes)).into()),
@@ -148,6 +148,12 @@ impl Vector {
             vector.push(value)?;
         }
         Ok(vector)
+    }
+
+    pub(crate) fn of_bytes(element: Element, bytes: &[u8]) -> Self {
+        let mut vector = Self::new(element);
+        vector.extend(bytes);
+        vector
     }
 
     pub(crate) fn of_floats(floats: &[f64]) -> Self {
@@ -335,7 +341,7 @@ impl Vector {
         chunk?.get(start % LEAF..start % LEAF + bytes)
     }
 
-    fn chunks(&self) -> impl Iterator<Item = &[u8]> {
+    pub(crate) fn chunks(&self) -> impl Iterator<Item = &[u8]> {
         (0..=self.leaves).map(|index| self.chunk(index))
     }
 

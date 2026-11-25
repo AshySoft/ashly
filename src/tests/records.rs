@@ -1,3 +1,4 @@
+use std::mem::offset_of;
 use std::rc::Rc;
 
 use super::{LONG, interpreter, load, loaded_in_turn};
@@ -63,6 +64,19 @@ fn a_malformed_definition_is_refused() {
         ("(record a\n  (b 1 2))", "2:3: malformed record"),
         ("(record a (b :default 1 2))", "1:11: malformed record"),
         ("(record a [b])", "1:11: malformed record"),
+        ("(record a (b :default))", "1:11: malformed record"),
+        ("(record a (b :uint8 5))", "1:11: malformed record"),
+        ("(record a (b :uint8 :default))", "1:11: malformed record"),
+        ("(record a (b (:float c)))", "1:14: malformed record"),
+        ("(record a (b :foo))", "1:11: not a type: :foo"),
+        ("(record a (b \"a\"))", "1:11: not a type: \"a\""),
+        ("(record a (b [:foo c]))", "1:14: not a type: :foo"),
+        ("(record a (b [:float]))", "1:11: not a type: [:float]"),
+        ("(record a (b [1 2]))", "1:11: not a type: [1 2]"),
+        ("(record a (b [:float c b]))", "1:14: named twice: b"),
+        ("(record a (b [:float c]) c)", "1:1: named twice: c"),
+        ("(record a (b [:float c...]))", "1:14: not a name: ..."),
+        ("(record a (b [:float _]))", "1:14: not a name: _"),
         ("(record a b b)", "1:1: named twice: b"),
         ("(record a _)", "1:1: not a name: _"),
         ("(record a :b)", "1:1: not a name: :b"),
@@ -250,4 +264,176 @@ fn an_error_of_with_leaves_a_record_as_it_was() {
     interpreter.load(&format!("{POINT}(var p (point :x 3))")).unwrap();
     assert!(interpreter.load("(set p (with p {x 1} {z 2}))").is_err());
     assert_eq!(interpreter.load("p").unwrap().to_string(), "#<point x 3 y 6>");
+}
+
+const BODY: &str = "(record body name (id :uint32) (at [:float x y] :default [0 0]) (rgb [:uint8 r g b]) (mass :float :default (+ x y)))\n";
+
+fn each_body(cases: &[(&str, &str)]) {
+    for (form, shown) in cases {
+        let text = format!("{BODY}(var b0 (body :name 'a :id 1 :rgb [1 2 3]))\n{form}");
+        assert_eq!(load(&text), *shown, "{form}");
+    }
+}
+
+#[test]
+fn a_field_of_a_type_holds_a_number_of_it() {
+    each_body(&[
+        ("b0", "#<body name a id 1 at [0.0 0.0] rgb [:uint8 1 2 3] mass 0.0>"),
+        ("(list (get b0 'id) (get b0 'mass) (get-each b0 'mass 'name))", "(1 0.0 (0.0 a))"),
+        (
+            "(list (get (put b0 'id 7) 'id) (get (put b0 'mass 7) 'mass) (get (with b0 {id 9 mass 2}) 'mass))",
+            "(7 7.0 2.0)",
+        ),
+        ("(body :name 1 :id -2 :rgb [1 2 3])", "3:1: out of range for uint32: -2"),
+        ("(body :name 1 :id 2.5 :rgb [1 2 3])", "3:1: not an integer: 2.5"),
+        ("(body :name 1 :id 'a :rgb [1 2 3])", "3:1: not a number: a"),
+        ("(put b0 'id 4294967296)", "3:1: out of range for uint32: 4_294_967_296"),
+        ("(put b0 'mass 'a)", "3:1: not a number: a"),
+        ("(list (= b0 (put b0 'mass 0)) (= b0 (put b0 'mass 0.5)) (= b0 (put b0 'id 2)))", "(true false false)"),
+        ("(length (distinct (list b0 (put b0 'mass 0) (put b0 'id 2))))", "2"),
+        (
+            "(record other name (id :int32)) (record same name (id :uint32)) (= (other :name 1 :id 1) (same :name 1 :id 1))",
+            "false",
+        ),
+    ]);
+}
+
+#[test]
+fn a_group_of_numbers_is_given_whole_or_by_its_names() {
+    each_body(&[
+        ("(body :name 1 :id 2 :r 1 :g 2 :b 3 :x 5)", "#<body name 1 id 2 at [5.0 0.0] rgb [:uint8 1 2 3] mass 5.0>"),
+        ("(get (body :name 1 :id 2 :rgb [:int16 1 2 3] :at [4 5]) 'rgb)", "[:uint8 1 2 3]"),
+        ("(get (body :name 1 :id 2 :b 1 :g 2 :r 3 :y 4) 'at)", "[0.0 4.0]"),
+        ("(body :name 1 :id 2 :r 1 :g 2)", "3:1: not given: :b"),
+        ("(body :name 1 :id 2)", "3:1: not given: :rgb"),
+        ("(body :name 1 :id 2 :rgb [1 2 3] :g 2)", "3:1: given twice: :g"),
+        ("(body :name 1 :id 2 :rgb [1 2 3] :at [1 2] :x 2)", "3:1: given twice: :x"),
+        ("(body :name 1 :id 2 :rgb [1 2])", "3:1: lengths differ: 3 and 2"),
+        ("(body :name 1 :id 2 :rgb '(1 2 3))", "3:1: not a vector: (1 2 3)"),
+        ("(body :name 1 :id 2 :rgb [1 2 300])", "3:1: out of range for uint8: 300"),
+        ("(list\n  (body :name 1 :id 2 :r 1 :g 2 :b 300))", "4:3: out of range for uint8: 300"),
+        ("(body :name 1 :id 2 :rgb [1 2 3] :x [5 6])", "3:1: not a number: [5 6]"),
+    ]);
+}
+
+#[test]
+fn a_group_is_read_and_put_whole_or_by_its_names() {
+    each_body(&[
+        ("(list (get b0 'rgb) (get b0 'g) (get-each b0 'b 'at 'x))", "([:uint8 1 2 3] 2 (3 [0.0 0.0] 0.0))"),
+        ("(list (has-key? b0 'rgb) (has-key? b0 'g) (has-key? b0 'z))", "(true true false)"),
+        ("(get (put b0 'g 9) 'rgb)", "[:uint8 1 9 3]"),
+        ("(get (put b0 'rgb [7 8 9]) 'b)", "9"),
+        ("(get (with b0 {rgb [7 8 9] g 0}) 'rgb)", "[:uint8 7 0 9]"),
+        ("(list (keys b0) (get (put b0 'x 4) 'mass))", "((name id at rgb mass) 0.0)"),
+        ("(values b0)", "(a 1 [0.0 0.0] [:uint8 1 2 3] 0.0)"),
+        ("(put b0 'rgb [9 9])", "3:1: lengths differ: 3 and 2"),
+        ("(put b0 'rgb 9)", "3:1: not a vector: 9"),
+        ("(put b0 'x [4])", "3:1: not a number: [4]"),
+        ("(put b0 'g 256)", "3:1: out of range for uint8: 256"),
+        ("(record m (m [:float a b c d])) (get (m :m (* (get (m :a 1 :b 0 :c 0 :d 1) 'm) 2)) 'd)", "2.0"),
+    ]);
+}
+
+#[test]
+fn a_default_sees_the_numbers_of_the_groups_before_it() {
+    for (form, shown) in [
+        ("(record a (b [:float c d]) (e :default (+ c d))) (a :c 1 :d 2)", "#<a b [1.0 2.0] e 3.0>"),
+        ("(record a (b [:float c d]) (e :default (+ c d))) (a :b [1 2])", "#<a b [1.0 2.0] e 3.0>"),
+        (
+            "(record a (b [:float c d]) (f :default (fn () (list b d)))) (call (get (a :c 1 :d 2) 'f))",
+            "([1.0 2.0] 2.0)",
+        ),
+        (
+            "(record a (b [:float c d]) (e [:int8 f g] :default (int b))) (a :c 1 :d 2 :g 5)",
+            "#<a b [1.0 2.0] e [:int8 1 5]>",
+        ),
+        ("(record a (b [:float c] :default [1 2])) (a)", "1:11: lengths differ: 1 and 2"),
+        ("(record a (b [:float c] :default 5)) (a)", "1:11: not a vector: 5"),
+        ("(record a (b [:float c] :default [1 2])) (a :c 1)", "#<a b [1.0]>"),
+        ("(record a (b :uint8 :default 300)) (a)", "1:36: out of range for uint8: 300"),
+        (
+            "(let ((n 0)) (fn next () (set n (+ n 1)))) (record a (b [:float c d] :default (vector :int8 (list (next) 0)))) (list (a :c 5) (a :c 5 :d 6) (a :b [7 8]) (a))",
+            "(#<a b [5.0 0.0]> #<a b [5.0 6.0]> #<a b [7.0 8.0]> #<a b [2.0 0.0]>)",
+        ),
+    ] {
+        assert_eq!(load(form), shown, "{form}");
+    }
+}
+
+#[test]
+fn put_writes_over_the_numbers_of_a_record_nothing_else_holds() {
+    let mut interpreter = interpreter();
+    let place = |value: Value| match value {
+        Value::Record(record) => (Rc::as_ptr(&record), record.bytes.as_ptr()),
+        _ => panic!("a record"),
+    };
+    let first = place(interpreter.load(&format!("{BODY}(var b0 (body :name 'a :id 1 :rgb [1 2 3])) b0")).unwrap());
+    let next = place(interpreter.load("(for (i 5) (set b0 (put b0 'id i)) (set b0 (put b0 'at [1 2]))) b0").unwrap());
+    assert_eq!(first, next);
+    let kept = interpreter.load("(var b1 b0) (set b0 (put b0 'g 9)) (list (get b1 'g) (get b0 'g))").unwrap();
+    assert_eq!(kept.to_string(), "(2 9)");
+}
+
+#[test]
+fn an_error_in_one_number_of_with_leaves_the_others_as_they_were() {
+    let mut interpreter = interpreter();
+    interpreter.load(&format!("{BODY}(var b0 (body :name 'a :id 1 :rgb [1 2 3]))")).unwrap();
+    assert!(interpreter.load("(set b0 (with b0 {name b id 2 g 300}))").is_err());
+    assert_eq!(interpreter.load("(values b0)").unwrap().to_string(), "(a 1 [0.0 0.0] [:uint8 1 2 3] 0.0)");
+}
+
+#[repr(C)]
+struct Body {
+    id: u32,
+    at: [f64; 2],
+    rgb: [u8; 3],
+    mass: f64,
+}
+
+#[repr(C)]
+struct Mixed {
+    a: u8,
+    b: u16,
+    c: [u8; 3],
+    d: i32,
+    e: u8,
+}
+
+fn bytes(text: &str) -> Vec<u8> {
+    match interpreter().load(text) {
+        Ok(Value::Record(record)) => record.bytes.to_vec(),
+        _ => panic!("a record"),
+    }
+}
+
+#[test]
+fn the_numbers_of_a_record_lie_as_those_of_a_c_struct() {
+    let held = bytes(&format!("{BODY}(body :name 'a :id 258 :at [1.5 2.5] :rgb [1 2 3] :mass 4)"));
+    assert_eq!(held.len(), size_of::<Body>());
+    assert_eq!(held[offset_of!(Body, id)..][..4], 258_u32.to_le_bytes());
+    assert_eq!(held[offset_of!(Body, at)..][..16], [1.5_f64.to_le_bytes(), 2.5_f64.to_le_bytes()].concat());
+    assert_eq!(held[offset_of!(Body, rgb)..][..3], [1, 2, 3]);
+    assert_eq!(held[offset_of!(Body, mass)..][..8], 4_f64.to_le_bytes());
+}
+
+#[test]
+fn small_numbers_of_a_record_lie_as_those_of_a_c_struct() {
+    let mixed = "(record m (a :uint8) x (b :uint16) (c [:uint8 f g h]) (d :int32) (e :uint8))";
+    let held = bytes(&format!("{mixed} (m :a 1 :x 'x :b 515 :c [4 5 6] :d -2 :e 7)"));
+    assert_eq!(held.len(), size_of::<Mixed>());
+    assert_eq!(held[offset_of!(Mixed, a)], 1);
+    assert_eq!(held[offset_of!(Mixed, b)..][..2], 515_u16.to_le_bytes());
+    assert_eq!(held[offset_of!(Mixed, c)..][..3], [4, 5, 6]);
+    assert_eq!(held[offset_of!(Mixed, d)..][..4], (-2_i32).to_le_bytes());
+    assert_eq!(held[offset_of!(Mixed, e)], 7);
+}
+
+#[test]
+fn a_type_is_also_its_fields_types() {
+    let loaded =
+        loaded_in_turn(&["(record p (x :float)) (var p0 (p :x 1))", "(record p (x :int8))", "(= p0 (p :x 1))"]);
+    assert_eq!(loaded, "false");
+    let loaded =
+        loaded_in_turn(&["(record p (x [:int8 y])) (var p0 (p :y 1))", "(record p (x [:int8 y]))", "(= p0 (p :y 1))"]);
+    assert_eq!(loaded, "true");
 }

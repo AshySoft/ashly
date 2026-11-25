@@ -155,6 +155,10 @@ impl Liveness {
 
     fn parameters(&mut self, parameters: &Parameters, live: &mut Live) {
         for key in parameters.keys.iter().rev() {
+            for (local, part) in key.parts.iter().flat_map(|parts| parts.locals.iter().rev()) {
+                bind(local, live);
+                self.node(part, live);
+            }
             bind(&key.local, live);
             let passed = live.clone();
             self.node(&key.default, live);

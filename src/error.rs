@@ -86,6 +86,7 @@ pub enum ErrorKind {
     NotAVector(Culprit),
     LengthsDiffer(usize, usize),
     NotAVectorType(Culprit),
+    NotAType(Culprit),
     NoRoom(&'static str, Culprit),
     Mixed(Culprit),
     NotAMapping(Culprit),
@@ -254,6 +255,7 @@ impl Display for ErrorKind {
                 write!(f, "lengths differ: {} and {}", grouped(*first), grouped(*other))
             }
             Self::NotAVector(value) => write!(f, "not a vector: {value}"),
+            Self::NotAType(value) => write!(f, "not a type: {value}"),
             Self::NotAVectorType(value) => write!(f, "not a vector's type: {value}"),
             Self::NoRoom(element, value) => write!(f, "out of range for {element}: {value}"),
             Self::Mixed(value) => write!(f, "not all of one kind: {value}"),
