@@ -45,6 +45,28 @@ fn a_group_holds_types_and_the_types_of_groups() {
 }
 
 #[test]
+fn cores_groups_hold_its_types() {
+    let values = "(list 1 1.5 \"a\" 'a true () '(1) {} [1] (fn () 1) c)";
+    for (group, shown) in [("number", "(1 1.5)"), ("sequence", "(() (1) [1])"), ("collection", "(\"a\" () (1) {} [1])")]
+    {
+        each(&[(&format!("(filter (fn (x) (type? x '{group})) {values})"), shown)]);
+        let joined = format!("4:1: another module's name: #/{group}");
+        each(&[(&format!("(type-group #/{group} rgb)"), &joined)]);
+    }
+    each(&[
+        (
+            "(type-group many collection rgb) (map (fn (x) (type? x '#many)) (list [1] {} c 1))",
+            "(true true true false)",
+        ),
+        (
+            "(type-group sequence rgb) (list (type? c '#sequence) (type? c 'sequence) (type? [1] '#sequence))",
+            "(true false false)",
+        ),
+        ("(= (type? {} 'collection) (type? {} '#/collection))", "true"),
+    ]);
+}
+
+#[test]
 fn a_malformed_group_is_refused() {
     each(&[
         ("(type-group)", "4:1: malformed type-group"),

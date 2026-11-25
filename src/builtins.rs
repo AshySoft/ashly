@@ -820,6 +820,12 @@ fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
 pub(crate) const TYPES: [&str; 11] =
     ["int", "float", "string", "symbol", "keyword", "boolean", "list", "table", "vector", "fn", "comma"];
 
+pub(crate) const GROUPS: [(&str, &[&str]); 3] = [
+    ("number", &["int", "float"]),
+    ("sequence", &["list", "vector"]),
+    ("collection", &["sequence", "table", "string"]),
+];
+
 fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool, ErrorKind> {
     let Value::Symbol(written) = name else { return Err(ErrorKind::NotAType(culprit(name))) };
     let name = match modules::split(written.name()) {

@@ -5,7 +5,7 @@ use std::{mem, ptr};
 
 use num_bigint::BigInt;
 
-use crate::builtins::TYPES;
+use crate::builtins::{GROUPS, TYPES};
 use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
 use crate::groups::Groups;
@@ -246,9 +246,11 @@ impl Symbols {
 
     pub(crate) fn name_types(&mut self) {
         self.cores = TYPES.map(|name| self.intern(name)).into();
-        let numbers = ["int", "float"].map(|name| self.intern(name));
-        let group = self.intern("number");
-        self.groups.put(&group, &CORE.into(), &numbers);
+        for (group, types) in GROUPS {
+            let group = self.intern(group);
+            let types: Vec<Symbol> = types.iter().map(|name| self.intern(name)).collect();
+            self.groups.put(&group, &CORE.into(), &types);
+        }
     }
 
     pub(crate) fn names_type(&self, name: &Symbol) -> bool {
