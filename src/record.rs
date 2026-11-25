@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
+use crate::builtins::equal;
 use crate::error::ErrorKind;
 use crate::mappings::{self, lookup};
 use crate::modules;
@@ -170,15 +171,19 @@ impl Spot {
 
 impl Record {
     pub(crate) fn new(made_as: &Rc<Type>, given: impl Iterator<Item = Value>) -> Result<Self, ErrorKind> {
-        let mut record = Self {
-            made_as: Rc::clone(made_as),
-            values: vec![Value::Empty; made_as.values].into(),
-            bytes: vec![0; made_as.bytes].into(),
-        };
+        let mut record = Self::empty(made_as);
         for ((_, spot), value) in made_as.spots.iter().zip(given) {
             record.write(spot.written(&value)?);
         }
         Ok(record)
+    }
+
+    fn empty(made_as: &Rc<Type>) -> Self {
+        Self {
+            made_as: Rc::clone(made_as),
+            values: vec![Value::Empty; made_as.values].into(),
+            bytes: vec![0; made_as.bytes].into(),
+        }
     }
 
     pub(crate) fn of_bytes(made_as: &Rc<Type>, bytes: &[u8]) -> Self {
@@ -250,6 +255,83 @@ impl Drop for Record {
 
 fn keyword(name: &Symbol) -> Culprit {
     culprit(Value::Keyword(name.clone()))
+}
+
+pub(crate) struct Constructor {
+    base: Record,
+    open: Box<[bool]>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Plan {
+    pub(crate) constructor: Rc<Constructor>,
+    writes: Box<[(usize, usize)]>,
+}
+
+impl Constructor {
+    pub(crate) fn new(made_as: &Rc<Type>, defaults: impl Iterator<Item = Option<Value>>) -> Self {
+        let mut base = Record::empty(made_as);
+        let mut open = Vec::with_capacity(made_as.fields);
+        for ((_, spot), default) in made_as.spots[..made_as.fields].iter().zip(defaults) {
+            let written = default.and_then(|default| spot.written(&default).ok());
+            open.push(written.is_none());
+            if let Some(written) = written {
+                base.write(written);
+            }
+        }
+        Self { base, open: open.into() }
+    }
+
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        let (held, others) = (&self.base, &other.base);
+        Rc::ptr_eq(&held.made_as, &others.made_as)
+            && self.open == other.open
+            && held.bytes == others.bytes
+            && held.values.iter().zip(&others.values).all(|(left, right)| identical(left, right))
+    }
+
+    pub(crate) fn plan(self: &Rc<Self>, keywords: &[Symbol]) -> Option<Plan> {
+        let made_as = &self.base.made_as;
+        let given = |name: &Symbol| keywords.iter().position(|keyword| keyword == name);
+        let (mut groups, mut writes) = (Vec::new(), Vec::new());
+        let mut part = made_as.fields;
+        for (field, (name, spot)) in made_as.spots[..made_as.fields].iter().enumerate() {
+            let Spot::Many(_, _, count) = spot else {
+                match given(name) {
+                    Some(argument) => writes.push((argument, field)),
+                    None if self.open[field] => return None,
+                    None => {}
+                }
+                continue;
+            };
+            let parts = part..part + count;
+            part += count;
+            let found = parts.filter_map(|part| Some((given(&made_as.spots[part].0)?, part)));
+            let found: Vec<(usize, usize)> = found.collect();
+            match given(name) {
+                Some(argument) if found.is_empty() => groups.push((argument, field)),
+                None if !self.open[field] || found.len() == *count => groups.extend(found),
+                _ => return None,
+            }
+        }
+        groups.append(&mut writes);
+        (groups.len() == keywords.len()).then(|| Plan { constructor: Rc::clone(self), writes: groups.into() })
+    }
+}
+
+impl Plan {
+    pub(crate) fn made(&self, arguments: &[Value]) -> Result<Record, ErrorKind> {
+        let mut record = self.constructor.base.clone();
+        for &(argument, spot) in &self.writes {
+            let written = record.made_as.spots[spot].1.written(&arguments[argument])?;
+            record.write(written);
+        }
+        Ok(record)
+    }
+}
+
+fn identical(left: &Value, right: &Value) -> bool {
+    equal(left, right) && left.to_string() == right.to_string()
 }
 
 type Read = Result<Value, (usize, ErrorKind)>;

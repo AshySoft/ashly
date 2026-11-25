@@ -8,7 +8,7 @@ use num_bigint::BigInt;
 use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
 use crate::reader::DOTS;
-use crate::record::{Record, Type};
+use crate::record::{Constructor, Record, Type};
 use crate::table::{Entry, Node, Table};
 use crate::vector::Vector;
 
@@ -56,6 +56,7 @@ pub struct Function {
 pub(crate) struct Symbols {
     interned: HashMap<String, Symbol>,
     types: HashMap<Symbol, Rc<Type>>,
+    constructors: HashMap<Symbol, Rc<Constructor>>,
     made: u64,
 }
 
@@ -247,6 +248,21 @@ impl Symbols {
         let made_as = Rc::new(made_as);
         self.types.insert(made_as.name.clone(), Rc::clone(&made_as));
         made_as
+    }
+
+    pub(crate) fn construct(&mut self, name: &Symbol, constructor: Constructor) -> Rc<Constructor> {
+        if let Some(known) = self.constructors.get(name)
+            && known.is(&constructor)
+        {
+            return Rc::clone(known);
+        }
+        let constructor = Rc::new(constructor);
+        self.constructors.insert(name.clone(), Rc::clone(&constructor));
+        constructor
+    }
+
+    pub(crate) fn constructor(&self, name: &Symbol) -> Option<&Rc<Constructor>> {
+        self.constructors.get(name)
     }
 
     pub(crate) fn type_named(&self, name: &Symbol) -> Option<&Rc<Type>> {

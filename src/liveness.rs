@@ -113,6 +113,7 @@ impl Liveness {
                     self.node(argument, live);
                 }
             }
+            Kind::Make(make) => self.body(&make.values, live),
             Kind::Path(path) => {
                 self.node(&path.key, live);
                 self.node(&path.base, live);

@@ -7,7 +7,7 @@ use std::{iter, mem};
 use crate::analyzer::items;
 use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, equal_atoms, truth};
 use crate::change::computed;
-use crate::code::{Access, Code, Env, Holder, Op, Row, Tail, Update, Upvalue};
+use crate::code::{Access, Code, Env, Holder, Make, Op, Row, Tail, Update, Upvalue};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::modules::{self, CORE};
 use crate::printer::{Culprit, culprit};
@@ -660,6 +660,7 @@ impl Interpreter {
                 }
                 m.stack.push(Value::Table(Rc::new(table)));
             }
+            Op::Make { make, count, tail } => self.make(&code.makes[make], count, tail)?,
             Op::Path(path) => {
                 let (key, base) = (m.pop(), m.pop());
                 let (rest, places) = &code.paths[path];
@@ -803,6 +804,25 @@ impl Interpreter {
             }
             Holder::Global(global) => self.globals.values[global] = Some(value),
         }
+    }
+
+    fn make(&mut self, Make { global, plan, keywords }: &Make, count: usize, tail: bool) -> Result<(), Error> {
+        let Some(Operator::Function(function)) = &self.operators.values[*global] else {
+            return Err(self.undefined_function(*global));
+        };
+        let m = &mut self.machine;
+        let start = m.stack.len() - count;
+        if function.code.constructor.as_ref().is_some_and(|known| Rc::ptr_eq(known, &plan.constructor)) {
+            let made = plan.made(&m.stack[start..]).map_err(|kind| self.fail(kind))?;
+            self.machine.stack.truncate(start);
+            self.machine.stack.push(Value::Record(Rc::new(made)));
+            return Ok(());
+        }
+        let (code, env) = (Rc::clone(&function.code), function.env.clone());
+        let values = m.stack.split_off(start);
+        let pairs = keywords.iter().cloned().map(Value::Keyword).zip(values);
+        m.stack.extend(pairs.flat_map(|(keyword, value)| [keyword, value]));
+        self.enter(code, env, 2 * count, tail)
     }
 
     fn enter_target(&mut self, target: Target, count: usize, tail: bool) -> Result<(), Error> {

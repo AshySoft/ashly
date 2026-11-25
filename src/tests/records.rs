@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::mem::offset_of;
 use std::rc::Rc;
 
@@ -436,4 +437,40 @@ fn a_type_is_also_its_fields_types() {
     let loaded =
         loaded_in_turn(&["(record p (x [:int8 y])) (var p0 (p :y 1))", "(record p (x [:int8 y]))", "(= p0 (p :y 1))"]);
     assert_eq!(loaded, "true");
+}
+
+#[test]
+fn a_call_with_its_keywords_written_out_follows_a_definition_loaded_again() {
+    let turn = |again: &str| loaded_in_turn(&["(record r x (y :default 1))", "(fn made () (r :x 5))", again, "(made)"]);
+    assert_eq!(turn("(record r x (y :default 1))"), "#<r x 5 y 1>");
+    assert_eq!(turn("(record r x (y :default 1.0))"), "#<r x 5 y 1.0>");
+    assert_eq!(turn("(record r (y :default 2) x)"), "#<r y 2 x 5>");
+    assert_eq!(turn("(record r (x :uint8))"), "#<r x 5>");
+    assert_eq!(turn("(record r z)"), "1:13: unknown keyword: :x");
+    assert_eq!(turn("(fn r (args...) args)"), "(:x 5)");
+    assert_eq!(turn("(macro r (args...) 1)"), "1:13: undefined function: r");
+}
+
+#[test]
+fn a_call_with_its_keywords_written_out_makes_its_record_at_once() {
+    let text = "(record r x (n :uint8 :default 1) (m [:float a b] :default [0 0]) (d :default (list x)))";
+    for (form, makes) in [
+        ("(r :x 1 :d 2)", true),
+        ("(r :d 1 :b 5 :x 1)", true),
+        ("(r :x 1 :m [1 2] :d 4 :n 5)", true),
+        ("(r :x 1)", false),
+        ("(r :d 1)", false),
+        ("(r :x 1 :d 2 :m [1 2] :a 3)", false),
+        ("(r :x 1 :d 2 :x 3)", false),
+        ("(r :x 1 :d 2 :z 3)", false),
+        ("(r ':x 1 ':d 2)", true),
+    ] {
+        let mut interpreter = interpreter();
+        let listing = Rc::new(RefCell::new(String::new()));
+        let shown = Rc::clone(&listing);
+        interpreter.load(text).unwrap();
+        interpreter.disassemble(move |text| shown.borrow_mut().push_str(text));
+        interpreter.load(form).ok();
+        assert_eq!(listing.borrow().contains("  make #user/r :"), makes, "{form}");
+    }
 }

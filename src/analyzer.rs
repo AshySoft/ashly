@@ -8,7 +8,7 @@ use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::modules;
 use crate::printer::{culprit, is_vector, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
-use crate::record::{Field, Held, Type};
+use crate::record::{Constructor, Field, Held, Plan, Type};
 use crate::table::Table;
 use crate::value::{Cons, Symbol, Value};
 use crate::vector::{Element, Item};
@@ -68,6 +68,14 @@ pub(crate) enum Kind {
     Record(Rc<Type>, Box<[Node]>),
     Missing(Symbol),
     Path(Box<Path>),
+    Make(Box<Make>),
+}
+
+pub(crate) struct Make {
+    pub(crate) name: Symbol,
+    pub(crate) plan: Plan,
+    pub(crate) keywords: Box<[Symbol]>,
+    pub(crate) values: Box<[Node]>,
 }
 
 pub(crate) struct Path {
@@ -131,6 +139,7 @@ pub(crate) struct Lambda {
     pub(crate) id: usize,
     pub(crate) at: Position,
     pub(crate) group: Option<Rc<Group>>,
+    pub(crate) constructor: Option<Rc<Constructor>>,
     pub(crate) parameters: Parameters,
     pub(crate) block: Option<Rc<Block>>,
     pub(crate) body: Box<[Node]>,
@@ -461,7 +470,21 @@ impl<'a> Analyzer<'a> {
             _ => self.special(form, &parts, at, place),
         };
         self.depth -= 1;
-        kind.map(|kind| joined(Box::new(Node { at, kind })))
+        kind.map(|kind| self.joined(Box::new(Node { at, kind })))
+    }
+
+    fn joined(&self, node: Box<Node>) -> Box<Node> {
+        match &node.kind {
+            Kind::Call(callee, arguments) => match &**callee {
+                Callee::Builtin(Builtin::Get, _) if arguments.len() == 2 => got(node),
+                Callee::Global(name) => match self.interpreter.symbols.constructor(name) {
+                    Some(constructor) => constructed(node, &Rc::clone(constructor)),
+                    None => node,
+                },
+                _ => node,
+            },
+            _ => node,
+        }
     }
 
     fn special(&mut self, form: &'static str, parts: &[&Value], at: Position, place: Place) -> Analysis<Kind> {
@@ -856,13 +879,27 @@ impl<'a> Analyzer<'a> {
         }
         let made_as = placed(Type::new(name.clone(), &fields), at)?;
         let made_as = self.interpreter.symbols.define(made_as);
+        let constant = |key: &Key| match &key.default.kind {
+            Kind::Constant(value) => Some(value.clone()),
+            _ => None,
+        };
+        let constructor = Constructor::new(&made_as, keys.iter().map(constant));
+        let constructor = Some(self.interpreter.symbols.construct(&name, constructor));
         let read = |key: &Key| Node { at, kind: Kind::Local(Rc::clone(&key.local), Cell::new(false)) };
         let body = [Node { at, kind: Kind::Record(made_as, keys.iter().map(read).collect()) }];
         self.function = outer;
         self.locals.truncate(locals);
         let parameters = Parameters { required: Box::default(), rest: None, keys: keys.into() };
-        let lambda =
-            Lambda { name: Some(name.clone()), id, at, group: None, parameters, block: None, body: body.into() };
+        let lambda = Lambda {
+            name: Some(name.clone()),
+            id,
+            at,
+            group: None,
+            constructor,
+            parameters,
+            block: None,
+            body: body.into(),
+        };
         Ok(Kind::Fn(name, Rc::new(lambda)))
     }
 
@@ -1010,7 +1047,7 @@ impl<'a> Analyzer<'a> {
         self.function = outer;
         self.locals.truncate(locals);
         self.blocks.truncate(blocks);
-        Ok(Rc::new(Lambda { name, id, at, group, parameters, block, body }))
+        Ok(Rc::new(Lambda { name, id, at, group, constructor: None, parameters, block, body }))
     }
 
     fn parameters(
@@ -1226,14 +1263,26 @@ fn field_name(value: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analy
     Ok(name)
 }
 
-fn joined(mut node: Box<Node>) -> Box<Node> {
-    let at = node.at;
+fn constructed(mut node: Box<Node>, constructor: &Rc<Constructor>) -> Box<Node> {
     let Kind::Call(callee, arguments) = &mut node.kind else { return node };
-    let (Callee::Builtin(Builtin::Get, _), [inner, Node { kind: Kind::Constant(key), .. }]) =
-        (&**callee, &mut **arguments)
-    else {
-        return node;
+    let Callee::Global(name) = &**callee else { return node };
+    let (pairs, []) = arguments.as_chunks() else { return node };
+    let keyword = |[key, _]: &[Node; 2]| match &key.kind {
+        Kind::Constant(Value::Keyword(keyword)) => Some(keyword.clone()),
+        _ => None,
     };
+    let Some(keywords) = pairs.iter().map(keyword).collect::<Option<Box<[Symbol]>>>() else { return node };
+    let Some(plan) = constructor.plan(&keywords) else { return node };
+    let name = name.clone();
+    let values = mem::take(arguments).into_iter().skip(1).step_by(2).collect();
+    node.kind = Kind::Make(Box::new(Make { name, plan, keywords, values }));
+    node
+}
+
+fn got(mut node: Box<Node>) -> Box<Node> {
+    let at = node.at;
+    let Kind::Call(_, arguments) = &mut node.kind else { return node };
+    let [inner, Node { kind: Kind::Constant(key), .. }] = &mut **arguments else { return node };
     let key = match key {
         Value::Symbol(_) | Value::Integer(_) => key.clone(),
         _ => return node,

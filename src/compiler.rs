@@ -3,11 +3,11 @@ use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::analyzer::{
-    Binding, Block, Callee, Clause, Group, Key, Kind, Lambda, Local, Node, Parameters, Parts, Path, Target, Template,
-    Variable,
+    Binding, Block, Callee, Clause, Group, Key, Kind, Lambda, Local, Make, Node, Parameters, Parts, Path, Target,
+    Template, Variable,
 };
 use crate::builtins::Builtin;
-use crate::code::{Access, Code, GroupCode, Holder, Nested, Op, Row, Tail, Update};
+use crate::code::{self, Access, Code, GroupCode, Holder, Nested, Op, Row, Tail, Update};
 use crate::error::Position;
 use crate::liveness::{mark_form, mark_function};
 use crate::record::{Type, Whole};
@@ -139,7 +139,8 @@ impl<'a> Compiler<'a> {
             | Op::Global { count, .. }
             | Op::Local { count, .. }
             | Op::Dynamic { count, .. }
-            | Op::Record { count, .. } => (1, count),
+            | Op::Record { count, .. }
+            | Op::Make { count, .. } => (1, count),
             _ => (0, 0),
         };
         let state = self.state();
@@ -216,6 +217,7 @@ impl<'a> Compiler<'a> {
     fn node(&mut self, node: &Node, tail: bool) {
         let at = node.at;
         match &node.kind {
+            Kind::Make(make) => self.make(make, tail, at),
             Kind::Constant(value) => self.constant(value.clone(), at),
             Kind::Local(local, last) => self.get(local, last.get(), at),
             Kind::Global(name) => {
@@ -276,6 +278,17 @@ impl<'a> Compiler<'a> {
         let places = iter::once(path.at).chain(path.rest.iter().map(|&(_, at)| at)).collect();
         let path = push(&mut self.state().code.paths, (keys, places));
         self.emit(Op::Path(path), at);
+    }
+
+    fn make(&mut self, make: &Make, tail: bool, at: Position) {
+        for value in &make.values {
+            self.node(value, false);
+        }
+        let global = self.interpreter.operators.id(&make.name);
+        let count = make.keywords.len();
+        let made = code::Make { global, plan: make.plan.clone(), keywords: make.keywords.clone() };
+        let make = push(&mut self.state().code.makes, made);
+        self.emit(Op::Make { make, count, tail }, at);
     }
 
     fn missing(&mut self, keyword: &Symbol, at: Position) {
@@ -536,6 +549,7 @@ impl<'a> Compiler<'a> {
     fn function(&mut self, lambda: &Lambda, captures: usize) -> Rc<Code> {
         mark_function(lambda);
         self.open(lambda, captures);
+        self.state().code.constructor.clone_from(&lambda.constructor);
         self.arguments(&lambda.parameters, lambda.at);
         match &lambda.block {
             Some(block) => self.block(block, &lambda.body, true, lambda.at),

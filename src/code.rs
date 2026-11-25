@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::builtins::{Builtin, Comparison, Operator};
 use crate::error::{Position, located};
-use crate::record::{Type, Whole};
+use crate::record::{Constructor, Plan, Type, Whole};
 use crate::value::{Function, Symbol, Value};
 
 pub(crate) type Cell = RefCell<Value>;
@@ -68,6 +68,7 @@ pub(crate) enum Op {
     Markers(bool),
     Record { made_as: usize, count: usize },
     Path(usize),
+    Make { make: usize, count: usize, tail: bool },
     Arithmetic { operator: Operator, builtin: usize },
     Compare { comparison: Comparison, builtin: usize },
     First(usize),
@@ -114,6 +115,8 @@ pub(crate) struct Code {
     pub(crate) types: Vec<Rc<Type>>,
     pub(crate) wholes: Vec<Whole>,
     pub(crate) paths: Vec<Path>,
+    pub(crate) makes: Vec<Make>,
+    pub(crate) constructor: Option<Rc<Constructor>>,
     pub(crate) rows: Vec<Row>,
     pub(crate) updates: Vec<Update>,
     pub(crate) cells: usize,
@@ -127,6 +130,12 @@ pub(crate) struct Row {
     pub(crate) slot: usize,
     pub(crate) count: usize,
     pub(crate) spread: bool,
+}
+
+pub(crate) struct Make {
+    pub(crate) global: usize,
+    pub(crate) plan: Plan,
+    pub(crate) keywords: Box<[Symbol]>,
 }
 
 pub(crate) type Path = (Box<[Value]>, Box<[Position]>);
@@ -278,6 +287,11 @@ impl Code {
                 format!("table-end {}", keys.join(" "))
             }
             Op::Markers(splice) => format!("markers{}", if splice { " splice" } else { "" }),
+            Op::Make { make, tail: is_tail, .. } => {
+                let Make { global, keywords, .. } = &self.makes[make];
+                let keywords: Vec<String> = keywords.iter().map(|keyword| format!(":{}", keyword.name())).collect();
+                format!("make {} {}{}", names.operators[*global].name(), keywords.join(" "), tail(is_tail))
+            }
             Op::Path(path) => {
                 let keys: Vec<String> = self.paths[path].0.iter().map(ToString::to_string).collect();
                 format!("path {}", keys.join(" "))
