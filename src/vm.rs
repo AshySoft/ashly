@@ -7,7 +7,7 @@ use std::{iter, mem};
 use crate::analyzer::{elements, items};
 use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, compute, equal_atoms, truth};
 use crate::code::{Access, Code, Env, Op, Row, Tail, Upvalue};
-use crate::error::{Error, ErrorKind, Position};
+use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::modules::{self, CORE};
 use crate::printer::{Culprit, culprit};
 use crate::sleep::{duration, sleep};
@@ -344,9 +344,13 @@ impl Interpreter {
         iter::once(Some(at)).chain(calls).flatten().filter(|at| !at.in_prelude())
     }
 
-    fn caller(&self) -> Rc<str> {
+    fn calling(&self) -> u32 {
         let at = self.machine.current.at();
-        Rc::clone(&self.module(self.places(at).next().unwrap_or(at).source).name)
+        self.places(at).next().unwrap_or(at).source
+    }
+
+    fn caller(&self) -> Rc<str> {
+        Rc::clone(&self.module(self.calling()).name)
     }
 
     fn named(&self, name: &str) -> Culprit {
@@ -624,6 +628,12 @@ impl Interpreter {
                 let parts = m.builders.pop().expect(BUILDING);
                 m.stack.push(parts.into_iter().rfold(Value::Empty, |rest, first| Value::cons(first, rest, None)));
             }
+            Op::CallEnd(source) => {
+                let mut parts = m.builders.pop().expect(BUILDING).into_iter();
+                let first = parts.next().expect("a call is built with its operator");
+                let rest = parts.rfold(Value::Empty, |rest, first| Value::cons(first, rest, None));
+                m.stack.push(Value::cons(first, rest, Some(Position::start(source))));
+            }
             Op::TableEnd(keys) => {
                 let values = m.builders.pop().expect(BUILDING);
                 let mut table = Table::default();
@@ -829,8 +839,9 @@ impl Interpreter {
         let Value::Cons(cell) = form else { return Ok(()) };
         let Value::Symbol(operator) = &cell.first else { return Ok(()) };
         let (cell, operator) = (Rc::clone(cell), operator.clone());
-        let module = self.expanding.clone().unwrap_or_else(|| self.caller());
-        let Ok(operator) = self.operator_name(&operator, &module) else { return Ok(()) };
+        let written = cell.position.map(|at| at.source);
+        let source = written.or(self.expanding).unwrap_or_else(|| self.calling());
+        let Ok(operator) = self.operator_name(&operator, source) else { return Ok(()) };
         let Some(Operator::Macro(function)) = self.operators.get(&operator) else { return Ok(()) };
         let arguments: Vec<Value> = items(&cell.rest).cloned().collect();
         let (code, env, count) = (Rc::clone(&function.code), function.env.clone(), arguments.len());
@@ -848,7 +859,7 @@ impl Interpreter {
         if let Some(target) = self.global(name) {
             return Ok(target);
         }
-        let core = self.operator_name(name, CORE).map_err(|kind| self.fail(kind))?;
+        let core = self.operator_name(name, PRELUDE).map_err(|kind| self.fail(kind))?;
         self.global(&core).ok_or_else(|| {
             let own = modules::split(name.name()).is_some() || !self.symbols.holds(name);
             let name = if own { self.called(name.name()) } else { culprit(modules::full(CORE, name.name())) };

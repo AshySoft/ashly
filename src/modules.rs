@@ -24,12 +24,15 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn operator_name(&mut self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
+    pub(crate) fn operator_name(&mut self, name: &Symbol, source: u32) -> Result<Symbol, ErrorKind> {
         match split(name.name()) {
             Some((CORE, plain)) if self.is_core(plain) => Ok(self.symbols.intern(plain)),
             Some((module, _)) => self.known(name, module),
             None if self.is_reserved(name.name()) => Ok(name.clone()),
-            None => self.qualify(name, module),
+            None => {
+                let module = Rc::clone(&self.module(source).name);
+                self.qualify(name, &module)
+            }
         }
     }
 

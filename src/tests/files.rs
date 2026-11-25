@@ -116,6 +116,43 @@ fn a_macro_means_its_own_modules_names_wherever_it_is_used() {
     assert_eq!(main("(var hits 'mine) (load user1/foo :as f) (#f/hit) (#f/hit) (list #hits #f/hits)"), "(mine 2)");
 }
 
+fn calls(form: &str) -> String {
+    main(&format!("(load user1/calls :as c) (fn helper (x) (list 'main x)) {form}"))
+}
+
+#[test]
+fn an_operator_a_template_spells_out_is_the_macros_files() {
+    assert_eq!(calls("(list (#c/use 1) (#c/quoted) (#c/calling helper 1))"), "((lib 1) (lib 1) (main 1))");
+    assert_eq!(calls("(#c/nested 1)"), "((lib 1) (wrapped (lib 2)) (lib 3))");
+    assert_eq!(calls("(fn f () (#c/use 2)) (list (f) (helper 1))"), "((lib 2) (main 1))");
+    assert_eq!(calls("(#c/wrap (helper 1))"), "(wrapped (main 1))");
+    assert_eq!(calls("(#c/use (#c/wrap (helper (#c/use 1))))"), "(lib (wrapped (main (lib 1))))");
+}
+
+#[test]
+fn an_operator_a_macro_makes_or_takes_is_its_users() {
+    assert_eq!(calls("(list (#c/built 1) (#c/named))"), "((main 1) (main 3))");
+}
+
+#[test]
+fn a_templates_operator_is_a_local_function_of_the_expansion_alone() {
+    let local = "(flet ((helper (x) (list 'flet x))) (list (#c/use 1) (#c/calling helper 1) (#c/wrap (helper 2))))";
+    assert_eq!(calls(local), "((lib 1) (flet 1) (wrapped (flet 2)))");
+    assert_eq!(calls("(#c/local 1)"), "(local 1)");
+    assert_eq!(calls("(flet ((helper (x) 'flet)) (list (#c/local 1) (helper 1)))"), "((local 1) flet)");
+}
+
+#[test]
+fn a_template_in_a_template_keeps_its_file() {
+    assert_eq!(calls("(#c/maker mine) (list (mine 5) (expand '(mine 5)))"), "((lib 5) (helper 5))");
+}
+
+#[test]
+fn a_templates_variable_is_looked_up_where_the_macro_is_used() {
+    assert_eq!(calls("(var count 2) (#c/counted)"), "(2 1)");
+    assert_eq!(calls("(let ((count 3)) (#c/counted))"), "(3 1)");
+}
+
 #[test]
 fn text_without_a_file_keeps_its_short_names_and_definitions() {
     let mut interpreter = rooted();
@@ -137,13 +174,15 @@ fn a_macro_expands_the_forms_it_is_given_as_the_file_holding_its_call_would() {
 }
 
 #[test]
-fn a_function_expands_a_form_as_its_own_file_would_once_no_macro_is_being_expanded() {
+fn a_function_expands_a_form_as_the_file_it_is_written_in_would() {
     let text = "(load user1/walk) (macro tag (x) `(list 'main ,x)) (#walk/single (tag 1))
         (list (#walk/helped '(tag 1)) (#walk/helped '(#tag 1)) (expand '(tag 1)))";
-    assert_eq!(main(text), "((list 'walk 1) (list 'main 1) (list 'main 1))");
+    assert_eq!(main(text), "((list 'main 1) (list 'main 1) (list 'main 1))");
     let mut interpreter = rooted();
     assert!(interpreter.load_module("main", "(load user1/walk) (#walk/single 1 2)").is_err());
-    assert_eq!(shown(interpreter.load_module("main", "(load user1/walk) (#walk/helped '(tag 1))")), "(list 'walk 1)");
+    assert_eq!(shown(interpreter.load_module("main", "(load user1/walk) (#walk/helped '(tag 1))")), "(tag 1)");
+    let made = "(load user1/walk) (list (#walk/helped (list 'tag 1)) (expand (list 'tag 1)))";
+    assert_eq!(shown(interpreter.load_module("main", made)), "((list 'walk 1) (tag 1))");
 }
 
 #[test]

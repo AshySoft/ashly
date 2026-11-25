@@ -1,7 +1,7 @@
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::{iter, mem};
+use std::{iter, mem, ptr};
 
 use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
@@ -78,7 +78,7 @@ pub(crate) enum Template {
     Constant(Value),
     Unquote(Box<Node>),
     Splice(Box<Node>),
-    List(Box<[Template]>),
+    List(Box<[Template]>, Option<u32>),
     Table(Box<[Value]>, Box<[Template]>),
     Marker(Box<Template>, bool),
 }
@@ -167,7 +167,14 @@ enum Shape {
 }
 
 type Analysis<T> = Result<T, Box<Error>>;
+type Homes = HashMap<*const Cons, Home>;
 type Definition<'v> = (Symbol, Vec<&'v Value>, Position);
+
+#[derive(Clone, Copy)]
+struct Home {
+    source: u32,
+    functions: usize,
+}
 
 pub(crate) struct Analyzer<'a> {
     interpreter: &'a mut Interpreter,
@@ -180,6 +187,7 @@ pub(crate) struct Analyzer<'a> {
     made: usize,
     depth: usize,
     trusted: Vec<HashSet<*const ()>>,
+    homes: Vec<Homes>,
 }
 
 impl Shape {
@@ -211,6 +219,7 @@ impl<'a> Analyzer<'a> {
             made: 0,
             depth,
             trusted: Vec::new(),
+            homes: Vec::new(),
         }
     }
 
@@ -351,10 +360,11 @@ impl<'a> Analyzer<'a> {
 
     fn expand(&mut self, cell: &Cons, at: Position) -> Analysis<Option<Value>> {
         let Value::Symbol(name) = &cell.first else { return Ok(None) };
-        if self.functions.iter().any(|(local, ..)| local == name) {
+        let home = self.home(cell);
+        if self.functions[home.functions..].iter().any(|(local, ..)| local == name) {
             return Ok(None);
         }
-        let name = placed(self.interpreter.operator_name(name, &self.module), at)?;
+        let name = placed(self.interpreter.operator_name(name, home.source), at)?;
         let Some(Operator::Macro(function)) = self.interpreter.operators.get(&name) else { return Ok(None) };
         let function = Rc::clone(function);
         self.descend(at)?;
@@ -364,39 +374,65 @@ impl<'a> Analyzer<'a> {
         if let Some(outer) = self.trusted.last() {
             trusted.retain(|cell| outer.contains(cell));
         }
-        self.interpreter.expanding = Some(Rc::clone(&self.module));
+        self.interpreter.expanding = Some(self.source);
         let expansion = self.interpreter.call(&function, &arguments, at);
         self.interpreter.expanding = None;
         let expansion = expansion?;
-        if reach([&expansion], &mut HashSet::new()) {
-            return fail(ErrorKind::FunctionInCode, at);
-        }
+        let Some(homes) = self.homes_in(&expansion, &trusted) else { return fail(ErrorKind::FunctionInCode, at) };
+        self.homes.push(homes);
         self.trusted.push(trusted);
         Ok(Some(expansion))
     }
 
     fn leave_expansion(&mut self) {
         self.trusted.pop();
+        self.homes.pop();
         self.depth -= 1;
+    }
+
+    fn home(&self, cell: &Cons) -> Home {
+        let written = self.homes.last().and_then(|homes| homes.get(&ptr::from_ref(cell)));
+        written.copied().unwrap_or(Home { source: self.source, functions: 0 })
+    }
+
+    fn homes_in(&self, expansion: &Value, trusted: &HashSet<*const ()>) -> Option<Homes> {
+        let (mut homes, mut seen) = (Homes::new(), HashSet::new());
+        let mut new = |place: *const ()| !trusted.contains(&place) && seen.insert(place);
+        let mut pending = vec![expansion];
+        while let Some(value) = pending.pop() {
+            match value {
+                Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
+                    let place = Rc::as_ptr(cell);
+                    if new(place.cast()) {
+                        pending.extend([&cell.first, &cell.rest]);
+                        let outer = self.homes.last().and_then(|homes| homes.get(&place)).copied();
+                        let here = |at: Position| Home { source: at.source, functions: self.functions.len() };
+                        homes.extend(outer.or_else(|| cell.position.map(here)).map(|home| (place, home)));
+                    }
+                }
+                Value::Table(table) if new(Rc::as_ptr(table).cast()) => {
+                    pending.extend(table.entries().into_iter().map(|entry| &entry.value));
+                }
+                Value::Function(_) => return None,
+                _ => {}
+            }
+        }
+        Some(homes)
     }
 
     fn list(&mut self, cell: &Cons, at: Position, place: Place) -> Analysis<Box<Node>> {
         self.descend(at)?;
         let (operator, form) = operator(cell, at, place)?;
         let parts: Vec<&Value> = items(&cell.rest).collect();
-        let kind = self.special(operator, form, &parts, at, place);
+        let kind = match form {
+            "call" => self.call(operator, self.home(cell), &parts, at),
+            _ => self.special(form, &parts, at, place),
+        };
         self.depth -= 1;
         kind.map(|kind| Box::new(Node { at, kind }))
     }
 
-    fn special(
-        &mut self,
-        operator: &Symbol,
-        form: &'static str,
-        parts: &[&Value],
-        at: Position,
-        place: Place,
-    ) -> Analysis<Kind> {
+    fn special(&mut self, form: &'static str, parts: &[&Value], at: Position, place: Place) -> Analysis<Kind> {
         match form {
             "quote" => quote(parts, at),
             "backquote" => self.backquote(parts, at),
@@ -413,30 +449,30 @@ impl<'a> Analyzer<'a> {
             "fn" if unnamed(parts.first().copied()) => self.closure(parts, at),
             "fn" | "macro" => self.define(parts, at, form),
             "var" => self.var(parts, at),
-            _ => self.call(operator, parts, at),
+            _ => unreachable!("a form is special or a call"),
         }
     }
 
-    fn call(&mut self, operator: &Symbol, arguments: &[&Value], at: Position) -> Analysis<Kind> {
+    fn call(&mut self, operator: &Symbol, home: Home, arguments: &[&Value], at: Position) -> Analysis<Kind> {
         if let [Value::Symbol(name), arguments @ ..] = arguments
             && self.source == PRELUDE
             && operator.name() == INNER
         {
-            return self.call_to(Some(Callee::Builtin(Builtin::inner(name.name()), name.clone())), name, arguments, at);
+            let inner = Callee::Builtin(Builtin::inner(name.name()), name.clone());
+            return self.call_to(|_| Ok(inner), arguments, at);
         }
-        self.call_to(None, operator, arguments, at)
+        self.call_to(|analyzer| analyzer.callee(operator, home, at), arguments, at)
     }
 
     fn call_to(
         &mut self,
-        callee: Option<Callee>,
-        operator: &Symbol,
+        callee: impl FnOnce(&mut Self) -> Analysis<Callee>,
         arguments: &[&Value],
         at: Position,
     ) -> Analysis<Kind> {
         if !arguments.iter().any(|argument| argument.is_dots()) {
             let arguments = self.body(arguments, at, Place::Inner)?;
-            let callee = callee.map_or_else(|| self.callee(operator, at), Ok)?;
+            let callee = callee(self)?;
             let folded = self.folded(&callee, &arguments).map(Kind::Constant);
             return Ok(folded.unwrap_or_else(|| Kind::Call(Box::new(callee), arguments)));
         }
@@ -446,7 +482,7 @@ impl<'a> Analyzer<'a> {
             let node = *self.form(argument, at, Place::Inner)?;
             spread.push((node, left.next_if(|next| next.is_dots()).is_some()));
         }
-        let callee = callee.map_or_else(|| self.callee(operator, at), Ok)?;
+        let callee = callee(self)?;
         Ok(Kind::Spread(Box::new(callee), spread.into()))
     }
 
@@ -463,11 +499,12 @@ impl<'a> Analyzer<'a> {
         compute(*builtin, name, &arguments, &mut self.interpreter.symbols).ok()
     }
 
-    fn callee(&mut self, name: &Symbol, at: Position) -> Analysis<Callee> {
-        if let Some((_, group, member)) = self.functions.iter().rev().find(|(local, ..)| local == name) {
+    fn callee(&mut self, name: &Symbol, home: Home, at: Position) -> Analysis<Callee> {
+        let mut functions = self.functions[home.functions..].iter().rev();
+        if let Some((_, group, member)) = functions.find(|(local, ..)| local == name) {
             return Ok(Callee::Local(Rc::clone(group), *member));
         }
-        let name = placed(self.interpreter.operator_name(name, &self.module), at)?;
+        let name = placed(self.interpreter.operator_name(name, home.source), at)?;
         Ok(match Builtin::named(name.name()) {
             Some(builtin) => Callee::Builtin(builtin, name),
             None => Callee::Global(name),
@@ -752,7 +789,11 @@ impl<'a> Analyzer<'a> {
             parts.push(self.template(part, at, level + usize::from(nested), !nested)?);
         }
         self.depth -= 1;
-        Ok(Template::List(parts.into()))
+        let home = match &cell.first {
+            Value::Symbol(_) if !cell.first.is_dots() => Some(self.home(cell).source),
+            _ => None,
+        };
+        Ok(Template::List(parts.into(), home))
     }
 
     fn template_table(&mut self, template: &Value, table: &Table, at: Position, level: usize) -> Analysis<Template> {
@@ -934,7 +975,7 @@ pub(crate) fn items(list: &Value) -> impl Iterator<Item = &Value> {
     })
 }
 
-fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*const ()>) -> bool {
+fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*const ()>) {
     let mut pending: Vec<&Value> = roots.into_iter().collect();
     while let Some(value) = pending.pop() {
         match value {
@@ -943,16 +984,12 @@ fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*
                     pending.extend([&cell.first, &cell.rest]);
                 }
             }
-            Value::Table(table) => {
-                if reached.insert(Rc::as_ptr(table).cast()) {
-                    pending.extend(table.entries().into_iter().map(|entry| &entry.value));
-                }
+            Value::Table(table) if reached.insert(Rc::as_ptr(table).cast()) => {
+                pending.extend(table.entries().into_iter().map(|entry| &entry.value));
             }
-            Value::Function(_) => return true,
             _ => {}
         }
     }
-    false
 }
 
 fn name(value: &Value, at: Position) -> Analysis<Symbol> {

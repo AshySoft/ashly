@@ -63,7 +63,7 @@ pub struct Interpreter {
     paths: Vec<Arc<str>>,
     machine: Machine,
     stop: Arc<AtomicBool>,
-    expanding: Option<Rc<str>>,
+    expanding: Option<u32>,
     disassembly: Option<Output>,
     output: Option<Output>,
     depth_limit: usize,
