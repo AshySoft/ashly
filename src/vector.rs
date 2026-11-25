@@ -524,12 +524,29 @@ pub(crate) fn literal(parts: &[Value]) -> Option<Result<Vector, (usize, ErrorKin
     })
 }
 
-pub(crate) fn made(element: &Value, numbers: &[Value]) -> Result<Value, ErrorKind> {
-    let element = if matches!(element, Value::False) { None } else { Some(Element::of(element)?) };
-    if let Some(other) = numbers.iter().find(|value| number(value).is_none()) {
-        return Err(ErrorKind::NotANumber(culprit(other)));
+pub(crate) fn made(element: &Value, elements: &[Value]) -> Result<Value, ErrorKind> {
+    let typed = if matches!(element, Value::False) { None } else { Some(Element::of(element)?) };
+    if let (None, [Value::Record(first), ..]) = (typed, elements) {
+        return records(&first.made_as, elements);
     }
-    read(element, numbers).map(|vector| Value::Vector(Rc::new(vector))).map_err(|(_, kind)| kind)
+    if let Some(other) = elements.iter().find(|value| number(value).is_none()) {
+        return Err(match (typed, other) {
+            (None, Value::Record(_)) => ErrorKind::Mixed(culprit(other)),
+            (None, _) if number(&elements[0]).is_none() => ErrorKind::NotANumberOrRecord(culprit(other)),
+            _ => ErrorKind::NotANumber(culprit(other)),
+        });
+    }
+    read(typed, elements).map(|vector| Value::Vector(Rc::new(vector))).map_err(|(_, kind)| kind)
+}
+
+fn records(made_as: &Rc<Type>, records: &[Value]) -> Result<Value, ErrorKind> {
+    if !made_as.is_of_numbers() {
+        return Err(ErrorKind::NotOfNumbers(culprit(made_as.name.name())));
+    }
+    if let Some(other) = records.iter().find(|record| inlined(record, made_as).is_err()) {
+        return Err(ErrorKind::Mixed(culprit(other)));
+    }
+    Vector::of(&Item::Record(Rc::clone(made_as)), records).map(|vector| Value::Vector(Rc::new(vector)))
 }
 
 fn read(element: Option<Element>, numbers: &[Value]) -> Result<Vector, (usize, ErrorKind)> {

@@ -47,7 +47,7 @@ fn a_vector_of_records_is_read_as_a_vector_is() {
             "(true false true false)",
         ),
         ("(broadcast (fn (p) (get p 'g)) v)", "[0 7 14]"),
-        ("(broadcast 'identity v)", "4:1: not a number: #<user/pixel r 0 gb [:uint8 0 0]>"),
+        ("(= (broadcast 'identity v) v)", "true"),
     ]);
 }
 
@@ -130,4 +130,23 @@ fn a_vector_of_records_keeps_its_type_when_another_takes_its_name() {
     assert_eq!(loaded, "(14 true)");
     let loaded = loaded_in_turn(&[PIXEL, "(record pixel (r :uint8))", "(append v (pixel :r 1))"]);
     assert_eq!(loaded, "1:1: not of type #user/pixel: #<user/pixel r 1>");
+}
+
+#[test]
+fn brackets_hold_records_of_one_type_of_numbers() {
+    each(&[
+        ("(= [(px 0) (px 1) (px 2)] v)", "true"),
+        ("[(px 1)]", "[#user/pixel #<r 1 gb [:uint8 7 0]>]"),
+        ("(list (vector-type [v...]) (length [(px 5) v... (list (px 6))...]))", "(#user/pixel 5)"),
+        ("(record team (p [pixel a b] :default [(px 1) (px 2)])) (get (team) 'b 'r)", "2"),
+        ("(record other (r :uint8)) [(px 1) (other :r 1)]", "4:27: not all of one kind: #<user/other r 1>"),
+        ("[(px 1) 5]", "4:1: not all of one kind: 5"),
+        ("[5 (px 1)]", "4:1: not all of one kind: #<user/pixel r 1 gb [:uint8 7 0]>"),
+        ("['#pixel (px 1)]", "4:1: not a number or a record: #user/pixel"),
+        ("['a]", "4:1: not a number or a record: a"),
+        ("[:uint8 (px 1)]", "4:1: not a number: #<user/pixel r 1 gb [:uint8 7 0]>"),
+        ("(record named n) [(named :n 1)]", "4:18: not a type of numbers: #user/named"),
+        ("(broadcast (fn (p) (put p 'r 9)) (slice v :to 1))", "[#user/pixel #<r 9 gb [:uint8 0 0]>]"),
+        ("(broadcast (fn (p) 'a) v)", "4:1: not a number or a record: a"),
+    ]);
 }

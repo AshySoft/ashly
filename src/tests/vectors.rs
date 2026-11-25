@@ -53,16 +53,16 @@ fn an_element_a_literal_has_no_room_for_is_an_error_where_it_stands() {
 #[test]
 fn an_element_a_literal_evaluates_to_is_a_number_of_its_type() {
     each(&[
-        ("(list\n  ['a 1])", "2:3: not a number: a"),
+        ("(list\n  ['a 1])", "2:3: not a number or a record: a"),
         ("(let ((x 'a)) [1 x])", "1:15: not a number: a"),
         ("(let ((x 300)) [:uint8 x])", "1:16: out of range for uint8: 300"),
         ("(let ((x 1)) [x 2.5])", "1:14: not all of one kind: 2.5"),
         ("(let ((x 2.5)) [:int8 x])", "1:16: not an integer: 2.5"),
-        ("(let ((x :uint8)) [x 1])", "1:19: not a number: :uint8"),
+        ("(let ((x :uint8)) [x 1])", "1:19: not a number or a record: :uint8"),
         ("(let ((x 1)) [:int x])", "1:14: not a vector's type: :int"),
         ("(let ((x 1)) [1 x 2 :a])", "1:14: not a number: :a"),
         ("[x]", "1:1: undefined variable: x"),
-        ("[[1] 2]", "1:1: not a number: [1]"),
+        ("[[1] 2]", "1:1: not a number or a record: [1]"),
     ]);
 }
 
@@ -448,7 +448,10 @@ fn broadcast_calls_a_function_at_every_position() {
         ),
         ("(broadcast (fn (x y) (if (> x y) x y)) [1 5] [4 2])", "[4 5]"),
         ("(list (broadcast 'get '((1 10) (2 20)) [2 1]) (broadcast 'max [1 5] [:uint8 4 2] 3))", "([20 10] [4 5])"),
-        ("(list (broadcast 'abs []) (broadcast 'int [1.5 2.5]) (broadcast 'list? [1]))", "1:54: not a number: false"),
+        (
+            "(list (broadcast 'abs []) (broadcast 'int [1.5 2.5]) (broadcast 'list? [1]))",
+            "1:54: not a number or a record: false",
+        ),
         (
             "(list (broadcast 'abs []) (broadcast 'int [1.5 2.5]) (broadcast (always 7) [:int8 1 2]))",
             "([] [1 2] [7 7])",
