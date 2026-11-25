@@ -248,25 +248,52 @@ fn backquote_forms_are_equal_by_their_contents() {
 }
 
 #[test]
-fn append_joins_any_number_of_lists_in_order() {
-    assert_eq!(load("(append '(a b) '(c))"), "(a b c)");
-    assert_eq!(load("(append '(a) () '(b (c)) () '(d))"), "(a b (c) d)");
-    assert_eq!(load("(list (append () ()) (append ()) (append))"), "(() () ())");
-    assert_eq!(load("(append '(a b))"), "(a b)");
-    assert_eq!(load("(map (fn (alist) (append alist...)) '(() ((a 1)) ((a 1) (b 2))))"), "(() (a 1) (a 1 b 2))");
+fn append_adds_elements_at_the_end() {
+    for (form, shown) in [
+        ("(append '(a b) 'c)", "(a b c)"),
+        ("(append '(a) 'b () '(c d) 5)", "(a b () (c d) 5)"),
+        ("(list (append () 1) (append '(a)) (append ()) (append () ()))", "((1) (a) () (()))"),
+        ("(append '(a) '(b c)... 'd ()... [1 2]... '(e)...)", "(a b c d 1 2 e)"),
+        (
+            "(list (append '(a) '(b c)...) (append () '(a)...) (append '(a) ()...) (append () []...))",
+            "((a b c) (a) (a) ())",
+        ),
+        ("(append '(a (b))...)", "1:1: not a list or a vector: a"),
+        ("(append '((a b) c d)...)", "(a b c d)"),
+        (
+            "(list (call 'append '(a) 'b) (call 'append '(a) '(b c)...) (reduce 'append '(1 2 3) ()))",
+            "((a b) (a b c) (1 2 3))",
+        ),
+        ("(fn f (l more...) (append l more...)) (list (f '(a) 'b 'c) (f '(a)))", "((a b c) (a))"),
+        ("(= (append '(1) (range 2 100)... (range 101 200)...) (range 1 200))", "true"),
+        (
+            "(let ((l '(a))) (list (append l 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 l...) (append l l... l...)))",
+            "((a 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 a) (a a a))",
+        ),
+    ] {
+        assert_eq!(load(form), shown, "{form}");
+    }
 }
 
 #[test]
-fn append_leaves_its_lists_as_they_were() {
-    assert_eq!(load("(let ((a '(1)) (b '(2))) (list (append a b) (append b a) a b))"), "((1 2) (2 1) (1) (2))");
+fn append_leaves_the_lists_it_joins_unchanged() {
+    assert_eq!(load("(let ((a '(1)) (b '(2))) (list (append a b...) (append b a...) a b))"), "((1 2) (2 1) (1) (2))");
+    assert_eq!(
+        load("(let ((a (list 1)) (b a)) (set a (append a 2)) (set a (append a 3)) (list a b))"),
+        "((1 2 3) (1))"
+    );
+    assert_eq!(load("(let ((a (list 1)) (b (append '(0) a...))) (set a (append a 2)) (list a b))"), "((1 2) (0 1))");
+    assert_eq!(load("(let ((a (list 1))) (set a (append a a... a)) a)"), "(1 1 (1))");
 }
 
 #[test]
-fn append_takes_only_proper_lists() {
-    assert_eq!(load("(append 1 '(a))"), "1:1: not a list: 1");
-    assert_eq!(load("(append '(a) 1)"), "1:1: not a list: 1");
-    assert_eq!(load("(append '(a) 'b 'c)"), "1:1: not a list: b");
-    assert_eq!(load("(append 1)"), "1:1: not a list: 1");
+fn append_takes_a_list_or_a_vector_and_spreads_lists_and_vectors() {
+    assert_eq!(load("(append 1 'a)"), "1:1: not a list or a vector: 1");
+    assert_eq!(load("(append {a 1} 'b)"), "1:1: not a list or a vector: {a 1}");
+    assert_eq!(load("(append \"ab\" \"c\")"), "1:1: not a list or a vector: \"ab\"");
+    assert_eq!(load("(append '(a) 'b... 'c)"), "1:1: not a list or a vector: b");
+    assert_eq!(load("(append '(a) '(b)... {c 1}... 5...)"), "1:1: not a list or a vector: {c 1}");
+    assert_eq!(load("(append)"), "1:1: wrong number of arguments: append");
 }
 
 #[test]

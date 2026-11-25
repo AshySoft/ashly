@@ -169,6 +169,8 @@ enum Shape {
     Pattern,
 }
 
+const SPREAD_LIMIT: usize = u32::BITS as usize;
+
 type Analysis<T> = Result<T, Box<Error>>;
 type Homes = HashMap<*const Cons, Home>;
 type Definition<'v> = (Symbol, Vec<&'v Value>, Position);
@@ -500,6 +502,13 @@ impl<'a> Analyzer<'a> {
             spread.push((node, left.next_if(|next| next.is_dots()).is_some()));
         }
         let callee = callee(self)?;
+        if let (Callee::Builtin(Builtin::Append, name), [(_, false), others @ ..]) = (&callee, spread.as_slice())
+            && others.len() <= SPREAD_LIMIT
+        {
+            let mask = others.iter().rev().fold(0, |mask, &(_, spreads)| mask << 1 | u32::from(spreads));
+            let whole = Callee::Builtin(Builtin::AppendAll(mask), name.clone());
+            return Ok(Kind::Call(Box::new(whole), spread.into_iter().map(|(argument, _)| argument).collect()));
+        }
         Ok(Kind::Spread(Box::new(callee), spread.into()))
     }
 

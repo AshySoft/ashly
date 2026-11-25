@@ -348,7 +348,7 @@
                        (let ((thing (call things end)))
                          (if (not (= thing end))
                              (begin
-                               (set read (append read (list thing)))
+                               (set read (append read thing))
                                (next end))
                              (empty? read)
                              end

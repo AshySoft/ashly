@@ -13,7 +13,7 @@ fn three_dots_pass_a_lists_elements_as_arguments() {
 #[test]
 fn a_call_to_any_kind_of_function_spreads() {
     assert_eq!(
-        load("(list (+ '(1 2 3)...) (list 1 '(2)...) (first '((1))...) (not '(1)...) (append () '((1) (2))...))"),
+        load("(list (+ '(1 2 3)...) (list 1 '(2)...) (first '((1))...) (not '(1)...) (chain '((1) (2))))"),
         "(6 (1 2) 1 false (1 2))"
     );
     assert_eq!(load("(flet ((f (a b...) (list a b))) (f '(1 2 3)...))"), "(1 (2 3))");

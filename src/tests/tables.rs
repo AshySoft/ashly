@@ -62,7 +62,7 @@ fn with_merges_tables_from_left_to_right() {
         load("(let ((a {x 1}) (b {x {y 2}})) (list (with a b) (with b a) a b))"),
         "({x {y 2}} {x 1} {x 1} {x {y 2}})"
     );
-    let filled = "(fn fill (from to) (table (append (zip (range from to) (range from to))...)...))";
+    let filled = "(fn fill (from to) (table (chain (zip (range from to) (range from to)))...))";
     let merged = "(let ((t (with (fill 1 500) (fill 400 900)))) (list (length t) (get t 900) (= t (fill 1 900))))";
     assert_eq!(load(&format!("{filled} {merged}")), "(900 900 true)");
 }
@@ -117,7 +117,7 @@ fn pairs_gives_a_list_of_the_keys_and_values_in_order() {
 
 #[test]
 fn the_lists_pairs_gives_make_the_table_again() {
-    assert_eq!(load("(let ((t {:a 1 :b '(2)})) (= t (table (append (pairs t)...)...)))"), "true");
+    assert_eq!(load("(let ((t {:a 1 :b '(2)})) (= t (table (chain (pairs t))...)))"), "true");
     assert_eq!(load("(let ((((k v) others...) (pairs {:a 1 :b 2}))) (list k v others))"), "(:a 1 ((:b 2)))");
 }
 
@@ -229,7 +229,7 @@ fn a_function_in_a_table_a_macro_builds_into_code_is_refused() {
 fn a_cycle_through_a_table_of_many_keys_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
     let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
-    let many = "(table (append (zip (range 1 20) (range 1 20))...)...)";
+    let many = "(table (chain (zip (range 1 20) (range 1 20)))...)";
     let text = format!("(let ((kept held) (t 1)) (set t (with {many} (table :a (fn () (list t kept))))) 1)");
     interpreter.load(&text).unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
@@ -237,7 +237,7 @@ fn a_cycle_through_a_table_of_many_keys_is_freed_when_its_call_returns() {
 
 #[test]
 fn a_table_grown_past_its_first_keys_is_equal_to_one_that_was_not() {
-    let many = "(with {a 1 b 2} (table (append (zip (range 1 20) (range 1 20))...)...))";
+    let many = "(with {a 1 b 2} (table (chain (zip (range 1 20) (range 1 20)))...))";
     assert_eq!(load(&format!("(without {many} (range 1 20)...)")), "{a 1 b 2}");
     assert_eq!(load(&format!("(= {{b 2 a 1}} (without {many} (range 1 20)...) {{a 1 b 2}})")), "true");
     assert_eq!(load(&format!("(length (distinct (list {{b 2 a 1}} (without {many} (range 1 20)...))))")), "1");

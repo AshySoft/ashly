@@ -50,10 +50,10 @@ fn what_something_holds_never_changes() {
         ("(fn f () (let ((v [1 2])) (set v (put v 0 9)) v)) (list (f) (f))", "([9 2] [9 2])"),
         ("(fn f () (put [1 2] 0 (+ 1 (get [1 2] 0)))) (list (f) (f))", "([2 2] [2 2])"),
         (
-            "(let ((v [1]) (seen ())) (for (i 3) (set seen (cons v seen)) (set v (append v [i]))) (list v seen))",
+            "(let ((v [1]) (seen ())) (for (i 3) (set seen (cons v seen)) (set v (append v i))) (list v seen))",
             "([1 0 1 2] ([1 0 1] [1 0] [1]))",
         ),
-        ("(let ((v [1 2])) (list (append v v) (set v (append v v)) v))", "([1 2 1 2] [1 2 1 2] [1 2 1 2])"),
+        ("(let ((v [1 2])) (list (append v v...) (set v (append v v...)) v))", "([1 2 1 2] [1 2 1 2] [1 2 1 2])"),
         ("(let ((t {a 1})) (set t (with t t {b 2})) (set t (put t 'c t)) t)", "{a 1 b 2 c {a 1 b 2}}"),
         ("(let ((l (list [1] [2]))) (list (put (first l) 0 9) l))", "([9] ([1] [2]))"),
         ("(let ((v [1 2]) (f (fn () v))) (set v (put v 0 9)) (list (call f) v))", "([9 2] [9 2])"),
@@ -98,7 +98,7 @@ fn accumulating_gives_what_copying_would() {
             "(let ((v (vector :int64 2000))) (for (i 2000) (set v (put v i (* i i)))) (= v (vector :int64 (map (fn (i) (* i i)) 2000))))",
             "true",
         ),
-        ("(let ((v [])) (for (i 2000) (set v (append v [i]))) (= v (vector :int64 2000)))", "true"),
+        ("(let ((v [])) (for (i 2000) (set v (append v i))) (= v (vector :int64 2000)))", "true"),
         (
             "(let ((t {})) (for (i 50) (set t (put t (mod (* i 7) 50) i))) (list (length t) (get t 7) (get t 49)))",
             "(50 1 7)",
@@ -115,9 +115,9 @@ fn accumulating_gives_what_copying_would() {
 #[test]
 fn a_variable_keeps_its_value_when_putting_in_it_is_an_error() {
     assert_eq!(after_an_error(&["(var v [1 2])", "(set v (put v 5 1))", "v"]), "[1 2]");
-    assert_eq!(after_an_error(&["(var v [1 2])", "(set v (append v [3] [2.5]))", "v"]), "[1 2]");
+    assert_eq!(after_an_error(&["(var v [1 2])", "(set v (append v 3 2.5))", "v"]), "[1 2]");
     assert_eq!(after_an_error(&["(var t {a 1})", "(set t (with t {b 2} 5))", "t"]), "{a 1}");
-    assert_eq!(after_an_error(&["(var l '(1))", "(set l (append l 5))", "l"]), "(1)");
+    assert_eq!(after_an_error(&["(var l '(1))", "(set l (append l 2 5...))", "l"]), "(1)");
     let held = "(var f (let ((v [1 2])) (fn (i) (if (= i 9) v (set v (put v i 5))))))";
     assert_eq!(after_an_error(&[held, "(call f 7)", "(call f 9)"]), "[1 2]");
     assert_eq!(loaded_in_turn(&[held, "(call f 1)", "(call f 9)"]), "[1 5]");
@@ -135,7 +135,7 @@ fn a_value_nothing_else_holds_is_written_over() {
     for (value, put) in [
         ("(vector :int64 1000)", "(put v 500 7)"),
         ("(table 'a 1)", "(put v 'a 2)"),
-        ("(vector :int8 9)", "(append v [1])"),
+        ("(vector :int8 9)", "(append v 1)"),
         ("(table 'a 1)", "(with v {b 2})"),
     ] {
         let mut interpreter = interpreter();
@@ -198,11 +198,11 @@ fn put_of_a_long_vector_reaches_across_leaves() {
             "(99 0 1_999 2_100 100)",
         ),
         (
-            "(= (put (vector :uint8 (repeat '(0) :n 1000)) 300 (vector :uint8 (repeat '(9) :n 500))) (append (repeat [:uint8 0] :n 300) (repeat [:uint8 9] :n 500) (repeat [:uint8 0] :n 200)))",
+            "(= (put (vector :uint8 (repeat '(0) :n 1000)) 300 (vector :uint8 (repeat '(9) :n 500))) (append (repeat [:uint8 0] :n 300) (repeat [:uint8 9] :n 500)... (repeat [:uint8 0] :n 200)...))",
             "true",
         ),
         (
-            "(let ((v (vector :int64 1000))) (every? (fn (n) (= (append (slice v :to n) (slice v :from n)) v)) (range 0 1000 :by 13)))",
+            "(let ((v (vector :int64 1000))) (every? (fn (n) (= (append (slice v :to n) (slice v :from n)...) v)) (range 0 1000 :by 13)))",
             "true",
         ),
         (

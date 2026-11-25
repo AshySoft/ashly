@@ -213,13 +213,18 @@ fn what_keeps_the_kind_of_things_gives_a_vector_of_the_same_type() {
 #[test]
 fn append_of_vectors_gives_one_of_the_firsts_type() {
     each(&[
-        ("(append [1 2] [3] [] [4 5])", "[1 2 3 4 5]"),
-        ("(list (append [:uint8 1] [2]) (append [1.5] [2]) (append [:uint8]))", "([:uint8 1 2] [1.5 2.0] [:uint8])"),
-        ("(let ((v [1 2])) (list (append v [3]) (append v [4]) v))", "([1 2 3] [1 2 4] [1 2])"),
-        ("(append [:uint8 1] [300])", "1:1: out of range for uint8: 300"),
-        ("(append [1] [2.5])", "1:1: not an integer: 2.5"),
-        ("(append [1] '(2))", "1:1: not a vector: (2)"),
-        ("(append '(1) [2])", "1:1: not a list: [2]"),
+        ("(append [1 2] [3]... []... 4 [5 6]... '(7)...)", "[1 2 3 4 5 6 7]"),
+        ("(list (append [:uint8 1] [2]...) (append [1.5] 2) (append [:uint8]))", "([:uint8 1 2] [1.5 2.0] [:uint8])"),
+        ("(let ((v [1 2])) (list (append v 3) (append v [4]...) v))", "([1 2 3] [1 2 4] [1 2])"),
+        ("(append [:uint8 1] 300)", "1:1: out of range for uint8: 300"),
+        ("(append [:uint8 1] 2 [300]...)", "1:1: out of range for uint8: 300"),
+        ("(append [1] 2.5)", "1:1: not an integer: 2.5"),
+        ("(append [1] [2.5]...)", "1:1: not an integer: 2.5"),
+        ("(append [1] '(2))", "1:1: not a number: (2)"),
+        ("(append [1] [2])", "1:1: not a number: [2]"),
+        ("(append [1] '(2 a)...)", "1:1: not a number: a"),
+        ("(append [1] 2...)", "1:1: not a list or a vector: 2"),
+        ("(append '(1) [2])", "(1 [2])"),
     ]);
 }
 
@@ -252,7 +257,7 @@ fn a_long_vector_reads_back_every_element() {
         ),
         ("(let ((v (vector :int32 5000)) (at 0)) (for (n v) (if (= n at) (set at (+ at 1)) ())) at)", "5_000"),
         (
-            "(= (vector :int16 (collect 3000)) (vector :float 3000) (append (vector :int16 1500) (vector :int16 (range 1500 2999))))",
+            "(= (vector :int16 (collect 3000)) (vector :float 3000) (append (vector :int16 1500) (vector :int16 (range 1500 2999))...))",
             "true",
         ),
         ("(let ((v (repeat [:uint8 0] :n 70000))) (list (length v) (has? v 1)))", "(70_000 false)"),

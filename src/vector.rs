@@ -78,7 +78,7 @@ impl Element {
         }
     }
 
-    fn bytes(self) -> usize {
+    pub(crate) fn bytes(self) -> usize {
         match self {
             Self::Int8 | Self::Uint8 => 1,
             Self::Int16 | Self::Uint16 => 2,
@@ -101,7 +101,7 @@ impl Element {
         }
     }
 
-    fn write(self, number: &Value) -> Result<[u8; 8], ErrorKind> {
+    pub(crate) fn write(self, number: &Value) -> Result<[u8; 8], ErrorKind> {
         if self == Self::Float {
             return Ok(Float::new(float(number)?).get().to_le_bytes());
         }
@@ -252,7 +252,7 @@ impl Vector {
         vector
     }
 
-    fn append(&mut self, other: &Self) {
+    pub(crate) fn append(&mut self, other: &Self) {
         self.take(other, 0, other.length());
     }
 
@@ -352,7 +352,7 @@ impl Vector {
         }
     }
 
-    fn add(&mut self, bytes: &[u8]) {
+    pub(crate) fn add(&mut self, bytes: &[u8]) {
         self.flush();
         match bytes.as_array::<8>() {
             Some(bytes) => self.tail.extend_from_slice(bytes),
@@ -489,23 +489,13 @@ fn put_elements(vector: &mut Rc<Vector>, index: &Value, other: &Vector) -> Resul
     Ok(())
 }
 
-fn alike(other: &Rc<Vector>, element: Element) -> Result<Rc<Vector>, ErrorKind> {
+pub(crate) fn alike(other: &Rc<Vector>, element: Element) -> Result<Rc<Vector>, ErrorKind> {
     if other.element == element {
         return Ok(Rc::clone(other));
     }
     let mut made = Vector::new(element);
     other.values().try_for_each(|value| made.push(&value))?;
     Ok(Rc::new(made))
-}
-
-pub(crate) fn append_all(vector: &mut Rc<Vector>, others: &[Value]) -> Result<(), ErrorKind> {
-    let element = vector.element;
-    let others: Vec<Rc<Vector>> = others.iter().map(|other| alike(of(other)?, element)).collect::<Result<_, _>>()?;
-    let vector = Rc::make_mut(vector);
-    for other in others {
-        vector.append(&other);
-    }
-    Ok(())
 }
 
 pub(crate) fn of(value: &Value) -> Result<&Rc<Vector>, ErrorKind> {

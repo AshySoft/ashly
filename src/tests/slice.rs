@@ -186,9 +186,9 @@ fn drop_of_a_generator_is_a_generator() {
 fn take_and_drop_split_things_between_them() {
     for things in ["'(a b c)", "()", "\"abc\"", "{a 1 b 2}", "4"] {
         for count in ["0", "1", "2", "3", "9"] {
-            let pieces = format!("(append (collect (take {things} {count})) (collect (drop {things} {count})))");
+            let pieces = format!("(append (collect (take {things} {count})) (collect (drop {things} {count}))...)");
             assert_eq!(load(&format!("(= {pieces} (collect {things}))")), "true", "{pieces}");
-            let pieces = format!("(append (collect (drop {things} -{count})) (collect (take {things} -{count})))");
+            let pieces = format!("(append (collect (drop {things} -{count})) (collect (take {things} -{count}))...)");
             assert_eq!(load(&format!("(= {pieces} (collect {things}))")), "true", "{pieces}");
         }
     }
@@ -360,7 +360,7 @@ fn mismatch_gives_the_first_position_where_things_differ() {
         ("(list (mismatch \"elf\" \"elfking\") (mismatch '(1 2 3) '(1 2)) (mismatch () '(1)))", "(3 2 0)"),
         ("(list (mismatch \"élan\" \"élfe\") (mismatch \"a\" \"A\") (mismatch '(\"a\" \"b\") \"ab\"))", "(2 0 false)"),
         ("(list (mismatch 3 '(0 1 2)) (mismatch 3 5) (mismatch '((1 {a 1 b 2}) 3) '((1 {b 2 a 1}) 4)))", "(false 3 1)"),
-        (&format!("(mismatch {LONG} (append (range 0 {LONG}) '(0)))"), &digits(LONG)),
+        (&format!("(mismatch {LONG} (append (range 0 {LONG}) 0))"), &digits(LONG)),
     ]);
 }
 

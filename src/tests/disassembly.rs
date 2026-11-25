@@ -120,7 +120,7 @@ fn a_variable_is_taken_where_it_is_read_last() {
 fn a_held_variable_is_updated_by_what_makes_its_value_from_it() {
     for (form, op) in [
         ("(fn () (set a (put a 0 1)))", "update captured 0 put\n"),
-        ("(begin (fn () a) (set a (append a a)))", "update cell 0 append\n"),
+        ("(begin (fn () a) (set a (append a a...)))", "update cell 0 append\n"),
         ("(fn () (set a (put (list a) 0 1)))", "set-captured 0\n"),
         ("(begin (var v 1) (fn () (set v (put v 0 2))))", "update #a/v put\n"),
     ] {

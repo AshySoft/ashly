@@ -39,6 +39,7 @@ pub(crate) enum Builtin {
     Rest,
     List,
     Append,
+    AppendAll(u32),
     Vector,
     VectorOf,
     VectorType,
@@ -457,7 +458,6 @@ pub(crate) fn compute(
         (Builtin::First, [list]) => Ok(cell(list, name)?.first.clone()),
         (Builtin::Rest, [list]) => Ok(cell(list, name)?.rest.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
-        (Builtin::Append, lists) => append(lists),
         (Builtin::Vector, [element, things]) => vector(element, things),
         (Builtin::VectorOf, [element, numbers @ ..]) => made(element, numbers),
         (Builtin::Rows, [values]) => rows(values),
@@ -750,7 +750,7 @@ pub(crate) fn put_nth(list: &mut Value, index: &Value, value: &Value) -> Result<
     Ok(())
 }
 
-fn cell_of(list: &mut Value) -> &mut Cons {
+pub(crate) fn cell_of(list: &mut Value) -> &mut Cons {
     let Value::Cons(cell) = list else { unreachable!("an element was found in its cell") };
     let cell = Rc::make_mut(cell);
     cell.position = None;
@@ -856,15 +856,6 @@ fn log(value: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
         },
     };
     Ok(Value::Float(Float::new(log)))
-}
-
-fn append(lists: &[Value]) -> Result<Value, ErrorKind> {
-    if let Some(other) = lists.iter().find(|list| !list.is_list()) {
-        return Err(ErrorKind::NotAList(culprit(other)));
-    }
-    let Some((last, lists)) = lists.split_last() else { return Ok(Value::Empty) };
-    let elements: Vec<&Value> = lists.iter().flat_map(items).collect();
-    Ok(elements.into_iter().rfold(last.clone(), |rest, first| Value::cons(first.clone(), rest, None)))
 }
 
 #[inline]
