@@ -167,8 +167,41 @@ fn put_over_a_shared_vector_copies_only_the_way_to_its_element() {
 }
 
 #[test]
-fn a_long_vector_is_sliced_appended_and_repeated_across_leaves() {
+fn put_of_a_vector_puts_its_numbers_one_after_another() {
     each(&[
+        ("(list (put [1 2 3 4 5] 2 [42 43]) (put [1 2] 0 [3 4]) (put [1 2] 1 [9]))", "([1 2 42 43 5] [3 4] [1 9])"),
+        ("(list (put [1 2] 0 []) (put [1 2] 2 []) (put [] 0 []) (put [1 2] 1 [:float]))", "([1 2] [1 2] [] [1 2])"),
+        (
+            "(list (put [:uint8 1 2 3] 1 [8 9]) (put [1.5 2.5] 0 [1 2]) (put [:int32 1 2] 0 [:uint64 7]))",
+            "([:uint8 1 8 9] [1.0 2.0] [:int32 7 2])",
+        ),
+        (
+            "(let ((v [1 2 3 4 5])) (list (put v 1 (slice v :to 3)) (put v 0 (drop v 2)) (put v 0 v) v))",
+            "([1 1 2 3 5] [3 4 5 4 5] [1 2 3 4 5] [1 2 3 4 5])",
+        ),
+        ("(let ((v [1 2 3 4 5])) (set v (put v 2 (+ (slice v :from 2 :to 5) 100))) v)", "[1 2 103 104 105]"),
+        ("(put [1 2 3 4 5] 4 [42 43])", "1:1: no such element: 5"),
+        ("(put [1 2] 3 [])", "1:1: no such element: 3"),
+        ("(put [1 2] -1 [5])", "1:1: no such element: -1"),
+        ("(put [1 2] 'a [5])", "1:1: not an integer: a"),
+        ("(put [:uint8 1 2] 0 [300])", "1:1: out of range for uint8: 300"),
+        ("(put [1 2] 0 [2.5])", "1:1: not an integer: 2.5"),
+        ("(put [1 2] 0 '(5))", "1:1: not a number: (5)"),
+        ("(put {a 1} 'a [1 2])", "{a [1 2]}"),
+    ]);
+}
+
+#[test]
+fn put_of_a_long_vector_reaches_across_leaves() {
+    each(&[
+        (
+            "(let ((v (vector :int16 3000)) (w (put v 100 (vector :int16 2000)))) (list (get w 99) (get w 100) (get w 2099) (get w 2100) (get v 100)))",
+            "(99 0 1_999 2_100 100)",
+        ),
+        (
+            "(= (put (vector :uint8 (repeat '(0) :n 1000)) 300 (vector :uint8 (repeat '(9) :n 500))) (append (repeat [:uint8 0] :n 300) (repeat [:uint8 9] :n 500) (repeat [:uint8 0] :n 200)))",
+            "true",
+        ),
         (
             "(let ((v (vector :int64 1000))) (every? (fn (n) (= (append (slice v :to n) (slice v :from n)) v)) (range 0 1000 :by 13)))",
             "true",

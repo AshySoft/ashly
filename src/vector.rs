@@ -4,7 +4,7 @@ use crate::bits::unsigned;
 use crate::builtins::equal_atoms;
 use crate::error::ErrorKind;
 use crate::numbers::{float, integer, is_integer, number, whole};
-use crate::printer::culprit;
+use crate::printer::{culprit, grouped};
 use crate::value::{Float, Value};
 use crate::walk::{advance, start};
 
@@ -295,6 +295,14 @@ impl Vector {
         }
     }
 
+    fn put_all(&mut self, at: usize, other: &Self) {
+        let mut at = at;
+        for chunk in other.chunks() {
+            self.put(at, chunk);
+            at += chunk.len() / self.element.bytes();
+        }
+    }
+
     pub(crate) fn picked(&self, places: impl IntoIterator<Item = usize>) -> Self {
         let mut vector = Self::new(self.element);
         for bytes in places.into_iter().map_while(|at| self.bytes(at)) {
@@ -459,10 +467,25 @@ pub(crate) fn element(vector: &Vector, index: &Value) -> Result<Value, ErrorKind
 }
 
 pub(crate) fn put_element(vector: &mut Rc<Vector>, index: &Value, value: &Value) -> Result<(), ErrorKind> {
+    if let Value::Vector(other) = value {
+        let other = alike(other, vector.element)?;
+        return put_elements(vector, index, &other);
+    }
     let place = place(vector, index)?;
     let element = vector.element;
     let bytes = element.write(value)?;
     Rc::make_mut(vector).put(place, &bytes[..element.bytes()]);
+    Ok(())
+}
+
+fn put_elements(vector: &mut Rc<Vector>, index: &Value, other: &Vector) -> Result<(), ErrorKind> {
+    let length = vector.length();
+    let start = usize::try_from(whole(index)?).ok().filter(|&start| start <= length);
+    let start = start.ok_or_else(|| ErrorKind::NoElement(culprit(index)))?;
+    if other.length() > length - start {
+        return Err(ErrorKind::NoElement(culprit(grouped(length))));
+    }
+    Rc::make_mut(vector).put_all(start, other);
     Ok(())
 }
 
@@ -565,7 +588,11 @@ mod tests {
                         made.append(&other);
                         model.extend(&others);
                     }
-                    _ => {}
+                    _ => {
+                        let count = others.len().min(numbers.len() - from);
+                        made.put_all(from, &other.sliced(0, count));
+                        model[from..from + count].copy_from_slice(&others[..count]);
+                    }
                 }
                 assert_eq!(made.integers().unwrap(), model);
                 assert!(made.equals(&Vector::of_integers(element, &model).unwrap()));
