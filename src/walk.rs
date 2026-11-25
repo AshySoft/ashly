@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
-use std::iter;
 use std::rc::Rc;
+use std::{iter, mem};
 
 use crate::analyzer::items;
 use crate::builtins::{Range, equal};
@@ -57,12 +57,13 @@ pub(crate) fn advance([rest, next, step]: &mut Place) -> Option<Value> {
         (&Value::Integer(last), &Value::Integer(at), &Value::Integer(step))
             if (step > 0 && at <= last) || (step < 0 && at >= last) =>
         {
-            *next = at.checked_add(step).map_or_else(|| plus(next, &Value::Integer(step)), Value::Integer);
+            let after = at.checked_add(step).map_or_else(|| plus(next, &Value::Integer(step)), Value::Integer);
+            mem::replace(next, after).release();
             Some(Value::Integer(at))
         }
         (Value::Vector(vector), &Value::Integer(at), Value::Empty) => {
             let value = vector.get(usize::try_from(at).expect("a vector is gone over from its start"))?;
-            *next = Value::Integer(at + 1);
+            mem::replace(next, Value::Integer(at + 1)).release();
             Some(value)
         }
         (last, at, by) if [last, at, by].into_iter().all(is_integer) => {

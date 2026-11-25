@@ -411,7 +411,10 @@ impl Interpreter {
                         Some(value) => m.stack.push(value.clone()),
                         None => return Err(self.undefined_variable(global)),
                     },
-                    Op::Set(slot) => m.stack[base + slot] = m.top().clone(),
+                    Op::Set(slot) => {
+                        let value = m.top().clone();
+                        mem::replace(&mut m.stack[base + slot], value).release();
+                    }
                     Op::Pop => m.pop().release(),
                     Op::Jump(target) => pc = target,
                     Op::JumpIfFalse(target) => match m.pop() {
@@ -571,7 +574,7 @@ impl Interpreter {
             }
             Op::Unwind { values, builders } => {
                 let value = m.pop();
-                m.stack.truncate(m.stack.len() - values);
+                m.cut(m.stack.len() - values);
                 m.stack.push(value);
                 m.builders.truncate(m.builders.len() - builders);
             }
@@ -781,7 +784,7 @@ impl Interpreter {
         let (builtin, name) = &m.current.code.builtins[builtin];
         match computed(*builtin, name, &mut m.stack[start..], &mut self.symbols) {
             Ok(value) => {
-                m.stack.truncate(start);
+                m.cut(start);
                 m.stack.push(value);
                 Ok(())
             }
@@ -819,7 +822,7 @@ impl Interpreter {
         };
         if matches!(&self.operators.values[*global], Some(Operator::Function(function)) if is_known(function)) {
             let made = plan.made(&m.stack[start..]).map_err(|kind| self.fail(kind))?;
-            self.machine.stack.truncate(start);
+            self.machine.cut(start);
             self.machine.stack.push(Value::Record(Rc::new(made)));
             return Ok(());
         }
@@ -888,7 +891,7 @@ impl Interpreter {
                 let start = self.machine.stack.len() - count;
                 let arguments = &mut self.machine.stack[start..];
                 let value = computed(builtin, &name, arguments, &mut self.symbols).map_err(|kind| self.fail(kind))?;
-                self.machine.stack.truncate(start);
+                self.machine.cut(start);
                 self.machine.stack.push(value);
                 Ok(())
             }

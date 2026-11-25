@@ -15,14 +15,13 @@ use crate::record::{Constructor, Record, Type};
 use crate::table::{Entry, Node, Table};
 use crate::vector::Vector;
 
-#[derive(Clone)]
 pub enum Value {
     Empty,
     False,
     True,
     Integer(i64),
-    Big(Rc<BigInt>),
     Float(Float),
+    Big(Rc<BigInt>),
     Symbol(Symbol),
     Keyword(Symbol),
     Cons(Rc<Cons>),
@@ -75,7 +74,41 @@ pub(crate) enum Owned {
     Entry(Entry),
 }
 
+impl Clone for Value {
+    #[inline]
+    fn clone(&self) -> Self {
+        match *self {
+            Self::Empty => Self::Empty,
+            Self::False => Self::False,
+            Self::True => Self::True,
+            Self::Integer(integer) => Self::Integer(integer),
+            Self::Float(float) => Self::Float(float),
+            _ => self.share(),
+        }
+    }
+}
+
 impl Value {
+    #[inline(never)]
+    fn share(&self) -> Self {
+        match self {
+            Self::Big(integer) => Self::Big(Rc::clone(integer)),
+            Self::Symbol(symbol) => Self::Symbol(symbol.clone()),
+            Self::Keyword(symbol) => Self::Keyword(symbol.clone()),
+            Self::Cons(cell) => Self::Cons(Rc::clone(cell)),
+            Self::Table(table) => Self::Table(Rc::clone(table)),
+            Self::Vector(vector) => Self::Vector(Rc::clone(vector)),
+            Self::Record(record) => Self::Record(Rc::clone(record)),
+            Self::String(string) => Self::String(Rc::clone(string)),
+            Self::Function(function) => Self::Function(Rc::clone(function)),
+            Self::Comma(cell) => Self::Comma(Rc::clone(cell)),
+            Self::CommaAt(cell) => Self::CommaAt(Rc::clone(cell)),
+            Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_) => {
+                unreachable!("a plain value is copied")
+            }
+        }
+    }
+
     #[inline]
     pub(crate) fn release(self) {
         if matches!(self, Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_)) {
