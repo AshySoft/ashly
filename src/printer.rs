@@ -30,6 +30,20 @@ impl Display for Culprit {
 
 impl Display for Value {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        self.print(f, true)
+    }
+}
+
+pub(crate) struct Ungrouped<'a>(pub(crate) &'a Value);
+
+impl Display for Ungrouped<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        self.0.print(f, false)
+    }
+}
+
+impl Value {
+    fn print(&self, f: &mut Formatter<'_>, groups: bool) -> fmt::Result {
         let mut pending = vec![Piece::Value(self)];
         while let Some(piece) = pending.pop() {
             let value = match piece {
@@ -50,12 +64,9 @@ impl Display for Value {
                 Self::Symbol(symbol) => f.write_str(symbol.name()),
                 Self::Keyword(symbol) => write!(f, ":{}", symbol.name()),
                 Self::Cons(cell) => f.write_str(list(cell, &mut pending)),
-                Self::Integer(integer) => write!(f, "{integer}"),
-                Self::Big(integer) => write!(f, "{integer}"),
-                Self::Float(float) if float.get().fract() == 0.0 => write!(f, "{}.0", float.get()),
-                Self::Float(float) => write!(f, "{}", float.get()),
+                Self::Integer(_) | Self::Big(_) | Self::Float(_) => write_number(value, f, groups),
                 Self::Table(table) => f.write_str(entries(table, &mut pending)),
-                Self::Vector(vector) => elements(vector, f),
+                Self::Vector(vector) => elements(vector, f, groups),
                 Self::String(string) => quoted_string(string, f),
                 Self::Function(function) => match &function.code.name {
                     Some(name) => write!(f, "#<function {}>", name.name()),
@@ -121,7 +132,29 @@ fn is_vector_form(cell: &Cons) -> bool {
     is_vector(&cell.first) && literal(&items(&cell.rest).cloned().collect::<Vec<_>>()).is_none()
 }
 
-fn elements(vector: &Vector, f: &mut Formatter<'_>) -> fmt::Result {
+fn write_number(number: &Value, f: &mut Formatter<'_>, groups: bool) -> fmt::Result {
+    let digits = match number {
+        Value::Integer(integer) => integer.to_string(),
+        Value::Big(integer) => integer.to_string(),
+        Value::Float(float) if float.get().fract() == 0.0 => format!("{}.0", float.get()),
+        Value::Float(float) => float.get().to_string(),
+        _ => unreachable!("only numbers are written as such"),
+    };
+    if !groups {
+        return f.write_str(&digits);
+    }
+    let start = usize::from(digits.starts_with('-'));
+    let end = digits.find('.').unwrap_or(digits.len());
+    for (at, digit) in digits.char_indices() {
+        if at > start && at < end && (end - at).is_multiple_of(3) {
+            f.write_char('_')?;
+        }
+        f.write_char(digit)?;
+    }
+    Ok(())
+}
+
+fn elements(vector: &Vector, f: &mut Formatter<'_>, groups: bool) -> fmt::Result {
     f.write_char('[')?;
     let element = vector.element();
     let typed = match element {
@@ -136,7 +169,7 @@ fn elements(vector: &Vector, f: &mut Formatter<'_>) -> fmt::Result {
         if typed || at > 0 {
             f.write_char(' ')?;
         }
-        write!(f, "{value}")?;
+        write_number(&value, f, groups)?;
     }
     f.write_char(']')
 }

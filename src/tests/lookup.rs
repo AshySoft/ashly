@@ -1,4 +1,4 @@
-use super::{LONG, load};
+use super::{LONG, digits, load};
 
 fn each(cases: &[(&str, &str)]) {
     for (text, shown) in cases {
@@ -110,9 +110,9 @@ fn anything_but_a_table_or_a_list_holds_no_keys() {
 
 #[test]
 fn a_long_list_is_searched_to_its_end() {
-    assert_eq!(load(&format!("(get (zip (range 1 {LONG}) (range 2 {LONG})) (- {LONG} 1))")), LONG.to_string());
+    assert_eq!(load(&format!("(get (zip (range 1 {LONG}) (range 2 {LONG})) (- {LONG} 1))")), digits(LONG));
     assert_eq!(load(&format!("(has-key? (range 1 {LONG}) 0)")), "false");
-    assert_eq!(load(&format!("(length (keys (range 1 {LONG})))")), (LONG / 2).to_string());
+    assert_eq!(load(&format!("(length (keys (range 1 {LONG})))")), digits(LONG / 2));
 }
 
 #[test]
@@ -263,7 +263,7 @@ fn a_mapping_of_another_shape_is_an_error() {
 #[test]
 fn long_lists_merge_and_lose_keys() {
     let numbers = format!("(zip (range 1 {LONG}) (range 1 {LONG}))");
-    assert_eq!(load(&format!("(length (with {numbers} {numbers}))")), LONG.to_string());
+    assert_eq!(load(&format!("(length (with {numbers} {numbers}))")), digits(LONG));
     assert_eq!(load(&format!("(without {numbers} (range 2 {LONG})...)")), "((1 1))");
 }
 

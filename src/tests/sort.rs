@@ -1,4 +1,4 @@
-use super::{LONG, load};
+use super::{LONG, digits, load};
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -21,7 +21,7 @@ fn sort_gives_things_in_order_as_their_kind() {
 fn each_kind_has_its_order() {
     each(&[
         ("(sort '(2 1.5 -1 2.5 -0.5 2.0))", "(-1 -0.5 1.5 2 2.0 2.5)"),
-        ("(sort '(9007199254740993 9007199254740992.0))", "(9007199254740992.0 9007199254740993)"),
+        ("(sort '(9007199254740993 9007199254740992.0))", "(9_007_199_254_740_992.0 9_007_199_254_740_993)"),
         (
             "(list (sort '(\"elf\" \"Orc\" \"ant\" \"\")) (sort '(orc elf)) (sort '(:b :a)))",
             "((\"\" \"Orc\" \"ant\" \"elf\") (elf orc) (:a :b))",
@@ -101,7 +101,7 @@ fn many_things_of_mixed_kinds_are_refused_and_never_a_crash() {
             &format!("(sort (map (fn (n) (list 1 (if (even? (mod (* n 7919) 13)) n 'a))) {LONG}))"),
             "1:1: can't be ordered: a",
         ),
-        (&format!("(length (sort (map (fn (n) (mod (* n 7919) 1009)) {LONG})))"), &LONG.to_string()),
+        (&format!("(length (sort (map (fn (n) (mod (* n 7919) 1009)) {LONG})))"), &digits(LONG)),
     ]);
 }
 

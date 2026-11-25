@@ -1,4 +1,4 @@
-use super::{LONG, load};
+use super::{LONG, digits, load};
 
 const COUNTER: &str = "(fn counter (last) (let ((n 0)) (fn (end) (if (< n last) (set n (+ n 1)) end))))";
 
@@ -17,7 +17,7 @@ fn partition_gives_lists_of_so_many_things() {
         load("(list (partition \"élans\" 2) (partition \"\" 2) (partition \"abc\" 2 :even true))"),
         "((\"él\" \"an\" \"s\") () (\"ab\"))"
     );
-    assert_eq!(load(&format!("(length (partition {LONG} 3))")), LONG.div_ceil(3).to_string());
+    assert_eq!(load(&format!("(length (partition {LONG} 3))")), digits(LONG.div_ceil(3)));
 }
 
 #[test]

@@ -17,7 +17,7 @@ fn a_literal_is_a_vector_of_its_numbers() {
         ("(list [1] '[1] '([1] a) '{a [1]} {a [1 2]})", "([1] [1] ([1] a) {a [1]} {a [1 2]})"),
         ("(list[1 2][3])", "([1 2] [3])"),
         ("[0xff 0b11 -4]", "[255 3 -4]"),
-        ("[:uint64 18446744073709551615]", "[:uint64 18446744073709551615]"),
+        ("[:uint64 18_446_744_073_709_551_615]", "[:uint64 18_446_744_073_709_551_615]"),
     ]);
 }
 
@@ -44,7 +44,7 @@ fn an_element_a_literal_has_no_room_for_is_an_error_where_it_stands() {
         ("[1.5\n 2]", "2:2: not all of one kind: 2"),
         ("'[:uint8 1 300]", "1:12: out of range for uint8: 300"),
         ("[:int64 1.5]", "1:9: not an integer: 1.5"),
-        ("[18446744073709551615]", "1:2: out of range for int64: 18446744073709551615"),
+        ("[18446744073709551615]", "1:2: out of range for int64: 18_446_744_073_709_551_615"),
         ("[:int 1]", "1:2: not a vector's type: :int"),
         ("[:int]", "1:2: not a vector's type: :int"),
     ]);
@@ -81,7 +81,7 @@ fn each_type_holds_its_numbers_and_no_others() {
         assert_eq!(load("(list (vector-type [:KIND]) (vector-type [:KIND 1]))"), format!("(:{kind} :{kind})"));
     }
     each(&[
-        ("(vector :float '(1 2.5 -0.0 18446744073709551616))", "[1.0 2.5 0.0 18446744073709552000.0]"),
+        ("(vector :float '(1 2.5 -0.0 18446744073709551616))", "[1.0 2.5 0.0 18_446_744_073_709_552_000.0]"),
         (
             "(vector :float (list (expt 10 400)))",
             "1:1: float out of range: 1000000000000000000000000000000000000000...",
@@ -133,7 +133,7 @@ fn a_position_reads_an_element() {
         ("(get [1 2] 2)", "1:1: no such element: 2"),
         ("(nth [1 2] -1)", "1:1: no such element: -1"),
         ("(get-each [1 2] 0 9)", "1:1: no such element: 9"),
-        ("(nth [1 2] (expt 2 64))", "1:1: no such element: 18446744073709551616"),
+        ("(nth [1 2] (expt 2 64))", "1:1: no such element: 18_446_744_073_709_551_616"),
         ("(get [1 2] 'a)", "1:1: not an integer: a"),
         ("(get [1 2] 1.0)", "1:1: not an integer: 1.0"),
         ("(has-key? [1 2] 'a)", "1:1: not an integer: a"),
@@ -248,14 +248,14 @@ fn a_long_vector_reads_back_every_element() {
     each(&[
         (
             "(let ((v (vector :int64 40000))) (list (length v) (get v 0) (get v 31) (get v 32) (get v 1056) (get v 39999)))",
-            "(40000 0 31 32 1056 39999)",
+            "(40_000 0 31 32 1_056 39_999)",
         ),
-        ("(let ((v (vector :int32 5000)) (at 0)) (for (n v) (if (= n at) (set at (+ at 1)) ())) at)", "5000"),
+        ("(let ((v (vector :int32 5000)) (at 0)) (for (n v) (if (= n at) (set at (+ at 1)) ())) at)", "5_000"),
         (
             "(= (vector :int16 (collect 3000)) (vector :float 3000) (append (vector :int16 1500) (vector :int16 (range 1500 2999))))",
             "true",
         ),
-        ("(let ((v (repeat [:uint8 0] :n 70000))) (list (length v) (has? v 1)))", "(70000 false)"),
+        ("(let ((v (repeat [:uint8 0] :n 70000))) (list (length v) (has? v 1)))", "(70_000 false)"),
         (
             "(= (reverse (reverse (vector :float 2000))) (vector :float 2000) (slice (vector :int64 3000) :to 2000))",
             "true",

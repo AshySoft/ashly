@@ -1,4 +1,4 @@
-use super::{LONG, load};
+use super::{LONG, digits, load};
 
 fn both(sequences: &str) -> (String, String) {
     let over = "(let ((seen ()) (list ())) (for (row {}) (set seen (cons row seen))) (for (row seen) (set list (cons row list))) list)";
@@ -80,10 +80,10 @@ fn a_for_over_a_zip_makes_no_list() {
 
 #[test]
 fn zip_goes_over_long_lists_without_costing_depth() {
-    assert_eq!(load(&format!("(length (zip (range 1 {LONG}) {LONG}))")), LONG.to_string());
+    assert_eq!(load(&format!("(length (zip (range 1 {LONG}) {LONG}))")), digits(LONG));
     assert_eq!(
         load(&format!("(let ((n 0)) (for ((x y) (zip (range 0 {LONG}) (range 1 {LONG}))) (set n (+ n (- y x)))) n)")),
-        LONG.to_string()
+        digits(LONG)
     );
 }
 

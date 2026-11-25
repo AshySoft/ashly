@@ -346,13 +346,13 @@ fn a_file_has_its_own_pi_by_its_full_name() {
 fn core_names_the_least_and_greatest_numbers_of_each_kind() {
     for (kind, least, greatest) in [
         ("int8", "-128", "127"),
-        ("int16", "-32768", "32767"),
-        ("int32", "-2147483648", "2147483647"),
-        ("int64", "-9223372036854775808", "9223372036854775807"),
+        ("int16", "-32_768", "32_767"),
+        ("int32", "-2_147_483_648", "2_147_483_647"),
+        ("int64", "-9_223_372_036_854_775_808", "9_223_372_036_854_775_807"),
         ("uint8", "0", "255"),
-        ("uint16", "0", "65535"),
-        ("uint32", "0", "4294967295"),
-        ("uint64", "0", "18446744073709551615"),
+        ("uint16", "0", "65_535"),
+        ("uint32", "0", "4_294_967_295"),
+        ("uint64", "0", "18_446_744_073_709_551_615"),
     ] {
         assert_eq!(load(&format!("(list {kind}-min #/{kind}-max)")), format!("({least} {greatest})"));
         assert_eq!(load(&format!("(set {kind}-max 3)")), format!("1:1: constant: {kind}-max"));

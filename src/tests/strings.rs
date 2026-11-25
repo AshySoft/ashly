@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::{LONG, interpreter, load, shown};
+use super::{LONG, digits, interpreter, load, shown};
 
 #[test]
 fn string_gives_a_symbols_name() {
@@ -25,7 +25,7 @@ fn string_gives_any_other_value_as_it_prints() {
         r#"("(1 \"a\" :b)" "{a \"b\"}" "'x")"#
     );
     assert_eq!(load("(fn f () 1) (string (fn () 1))"), "\"#<function>\"");
-    assert_eq!(load(&format!("(length (string (repeat '(1) :n {LONG})))")), (2 * LONG + 1).to_string());
+    assert_eq!(load(&format!("(length (string (repeat '(1) :n {LONG})))")), digits(2 * LONG + 1));
 }
 
 #[test]
@@ -294,7 +294,7 @@ fn decimals_writes_a_number_rounded_to_a_count_of_them() {
     ] {
         assert_eq!(load(&format!("(decimals {call})")), format!("\"{text}\""), "{call}");
     }
-    assert_eq!(load("(list (length (decimals 0.1 70000)) (length (decimals 1 70000)))"), "(70002 70002)");
+    assert_eq!(load("(list (length (decimals 0.1 70000)) (length (decimals 1 70000)))"), "(70_002 70_002)");
 }
 
 #[test]

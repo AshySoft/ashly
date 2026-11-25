@@ -1,4 +1,4 @@
-use super::{LONG, load};
+use super::{LONG, digits, load};
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -23,7 +23,7 @@ fn slice_gives_the_things_between_two_positions() {
         ),
         ("(list (slice 5 :from 1 :to 3) (slice 5 :from 3) (slice () :to 2))", "((1 2) (3 4) ())"),
         ("(let ((l '(1 2 3))) (list (slice l :to 1) (slice l :to false) l))", "((1) (1 2 3) (1 2 3))"),
-        (&format!("(length (slice (range 1 {LONG}) :from 1 :to {LONG}))"), &(LONG - 1).to_string()),
+        (&format!("(length (slice (range 1 {LONG}) :from 1 :to {LONG}))"), &digits(LONG - 1)),
     ]);
 }
 
@@ -89,7 +89,7 @@ fn cycle_goes_around_a_list_or_a_string() {
         ("(list (cycle '(a b) :from 2 :to 2) (cycle '(a b) :from 2 :to 1) (cycle \"ab\" :to 0))", "(() () \"\")"),
         ("(list (cycle () :to 9223372036854775807) (cycle \"\" :from 3) (cycle ()))", "(() \"\" ())"),
         ("(cycle '(a b) :from 9223372036854775807)", "(b a)"),
-        (&format!("(length (cycle '(a b c) :to {LONG}))"), &LONG.to_string()),
+        (&format!("(length (cycle '(a b c) :to {LONG}))"), &digits(LONG)),
     ]);
 }
 
@@ -360,7 +360,7 @@ fn mismatch_gives_the_first_position_where_things_differ() {
         ("(list (mismatch \"elf\" \"elfking\") (mismatch '(1 2 3) '(1 2)) (mismatch () '(1)))", "(3 2 0)"),
         ("(list (mismatch \"élan\" \"élfe\") (mismatch \"a\" \"A\") (mismatch '(\"a\" \"b\") \"ab\"))", "(2 0 false)"),
         ("(list (mismatch 3 '(0 1 2)) (mismatch 3 5) (mismatch '((1 {a 1 b 2}) 3) '((1 {b 2 a 1}) 4)))", "(false 3 1)"),
-        (&format!("(mismatch {LONG} (append (range 0 {LONG}) '(0)))"), &LONG.to_string()),
+        (&format!("(mismatch {LONG} (append (range 0 {LONG}) '(0)))"), &digits(LONG)),
     ]);
 }
 
@@ -407,7 +407,7 @@ fn search_gives_the_first_position_of_a_part() {
             "(list (search '(1 2.5) '(2)) (search '({a 1 b 2} 3) '({b 2 a 1})) (search 9223372036854775807 '(3 4.0)))",
             "(false 0 3)",
         ),
-        (&format!("(search (range 0 {LONG}) '({LONG}))"), &LONG.to_string()),
+        (&format!("(search (range 0 {LONG}) '({LONG}))"), &digits(LONG)),
     ]);
 }
 
@@ -462,7 +462,7 @@ fn replace_puts_things_in_every_place_of_a_part() {
         ),
         ("(list (replace \"a-b\" '(\"-\") '(1 :k)) (replace \"elf\" \"l\" (generator '(x y))))", "(\"a1kb\" \"exyf\")"),
         ("(let ((l '(a b))) (list (replace l '(b) '(c)) l))", "((a c) (a b))"),
-        (&format!("(length (replace (range 1 {LONG}) '(5 6) '(x)))"), &(LONG - 1).to_string()),
+        (&format!("(length (replace (range 1 {LONG}) '(5 6) '(x)))"), &digits(LONG - 1)),
     ]);
 }
 

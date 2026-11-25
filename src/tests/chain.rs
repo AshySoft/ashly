@@ -1,4 +1,4 @@
-use super::{LONG, load};
+use super::{LONG, digits, load};
 
 const COUNTER: &str = "(fn counter (last) (let ((n 0)) (fn (end) (if (< n last) (set n (+ n 1)) end))))";
 
@@ -16,7 +16,7 @@ fn chain_gives_the_things_in_things() {
         ("(chain '(\"ab\" \"c\"))", "(\"a\" \"b\" \"c\")"),
         ("(list (chain 0) (chain {a 1 b 2}))", "(() (a 1 b 2))"),
         ("(chain (map 'collect '(2 3)))", "(0 1 0 1 2)"),
-        (&format!("(length (chain (repeat '((1 2)) :n {LONG})))"), &(2 * LONG).to_string()),
+        (&format!("(length (chain (repeat '((1 2)) :n {LONG})))"), &digits(2 * LONG)),
     ]);
 }
 
@@ -55,7 +55,7 @@ fn chain_takes_things_that_hold_things() {
         ("(chain [5])", "2:1: not a list, a vector, a table, a string or a generator: 5"),
         (
             "(chain (list (expt 2 64)))",
-            "2:1: not a list, a vector, a table, a string or a generator: 18446744073709551616",
+            "2:1: not a list, a vector, a table, a string or a generator: 18_446_744_073_709_551_616",
         ),
         ("(collect (chain (counter 3)))", "2:1: not a list, a vector, a table, a string or a generator: 1"),
         ("(collect (chain (list (counter 1) 7)))", "2:1: not a list, a vector, a table, a string or a generator: 7"),

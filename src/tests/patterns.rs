@@ -1,4 +1,4 @@
-use super::{DEPTH_LIMIT, LONG, load};
+use super::{DEPTH_LIMIT, LONG, digits, load};
 
 #[test]
 fn let_takes_a_list_apart() {
@@ -116,7 +116,7 @@ fn a_pattern_taking_a_list_apart_costs_no_copy_of_its_tail() {
         (fn sum (x total) (if (empty? x) total (let (((first others...) x)) (sum others (+ total first)))))
         (sum (build {LONG} ()) 0)"
     );
-    assert_eq!(load(&text), (LONG * (LONG + 1) / 2).to_string());
+    assert_eq!(load(&text), digits(LONG * (LONG + 1) / 2));
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn an_argument_that_does_not_match_a_functions_pattern_is_an_error_at_the_call()
 fn a_call_in_tail_position_to_a_function_with_a_pattern_costs_no_depth() {
     assert_eq!(
         load("(fn turn ((n total)) (if (= n 0) total (turn (list (- n 1) (+ n total))))) (turn '(1000 0))"),
-        "500500"
+        "500_500"
     );
 }
 

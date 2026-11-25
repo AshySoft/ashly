@@ -10,7 +10,7 @@ fn true_false_and_the_empty_list_print_as_written() {
 
 #[test]
 fn an_integral_float_prints_with_a_point() {
-    assert_eq!(read("3.0 100000000000000000000.0"), "3.0 100000000000000000000.0");
+    assert_eq!(read("3.0 100_000_000_000_000_000_000.0"), "3.0 100_000_000_000_000_000_000.0");
 }
 
 #[test]
@@ -77,4 +77,42 @@ fn a_function_prints_with_its_name_when_it_has_one() {
 fn a_list_nested_past_the_stacks_reach_prints() {
     let text = format!("(fn wrap (r...) r) (var a 1) {}a", "(set a (wrap a)) ".repeat(LONG));
     assert_eq!(load(&text), format!("{}1{}", "(".repeat(LONG), ")".repeat(LONG)));
+}
+
+#[test]
+fn digits_are_shown_grouped_by_thousands() {
+    for (form, shown) in [
+        (
+            "(list 0 999 -999 1000 -1000 123456 1234567 -12345678)",
+            "(0 999 -999 1_000 -1_000 123_456 1_234_567 -12_345_678)",
+        ),
+        ("(list 999.5 -1000.0 1234.56789 -123456.25)", "(999.5 -1_000.0 1_234.56789 -123_456.25)"),
+        (
+            "(list (expt 10 20) (- (expt 10 21)) (float (expt 10 20)))",
+            "(100_000_000_000_000_000_000 -1_000_000_000_000_000_000_000 100_000_000_000_000_000_000.0)",
+        ),
+        (
+            "(list [1000 2] [:uint16 65535] [1000.5] {1000 2000} '(quote 1000) \"1000\" 'a1000)",
+            "([1_000 2] [:uint16 65_535] [1_000.5] {1_000 2_000} '1_000 \"1000\" a1000)",
+        ),
+        ("(nth () 4096)", "1:1: no such element: 4_096"),
+        ("(let ((n 1234567)) (= n (+ 1 1_234_566)))", "true"),
+    ] {
+        assert_eq!(load(form), shown, "{form}");
+    }
+}
+
+#[test]
+fn digits_are_ungrouped_in_text() {
+    for (form, text) in [
+        ("(string 1_500)", "1500"),
+        ("(string 1000.5 -2000 (expt 10 20))", "1000.5-2000100000000000000000000"),
+        ("(string '(1500 (2000.5) {a 3000} [4000]))", "(1500 (2000.5) {a 3000} [4000])"),
+        ("(join '(1500 (2000)) :separator \" \")", "1500 (2000)"),
+        ("(pad 1500 :start 6)", "  1500"),
+        ("(decimals 1500.25 1)", "1500.2"),
+        ("(bit-string 0xff00)", "1111111100000000"),
+    ] {
+        assert_eq!(load(form), format!("\"{text}\""), "{form}");
+    }
 }

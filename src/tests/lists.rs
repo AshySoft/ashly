@@ -1,4 +1,4 @@
-use super::{LONG, interpreter, load, shown};
+use super::{LONG, digits, interpreter, load, shown};
 
 #[test]
 fn count_gives_how_many_elements_a_function_returns_anything_but_false_for() {
@@ -29,7 +29,7 @@ fn count_walks_a_long_list_without_costing_depth() {
     let text = format!(
         "(fn build (n x) (if (= n 0) x (build (- n 1) (cons n x)))) (count (fn (x) (> x 10)) (build {LONG} ()))"
     );
-    assert_eq!(load(&text), (LONG - 10).to_string());
+    assert_eq!(load(&text), digits(LONG - 10));
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn filter_and_remove_walk_a_long_list_without_costing_depth() {
     let build = "(fn build (n x) (if (= n 0) x (build (- n 1) (cons n x))))";
     for name in ["filter", "remove"] {
         let text = format!("{build} (length ({name} 'even? (build {LONG} ())))");
-        assert_eq!(load(&text), (LONG / 2).to_string(), "{name}");
+        assert_eq!(load(&text), digits(LONG / 2), "{name}");
     }
 }
 
@@ -190,7 +190,7 @@ fn distinct_leaves_its_list_as_it_was() {
 fn distinct_takes_time_with_the_size_of_its_list() {
     let build = "(fn build (n make x) (if (= n 0) x (build (- n 1) make (cons (call make n) (cons (call make n) x)))))";
     for make in ["(fn (n) n)", "(fn (n) (list 'npc n))", "(fn (n) {:kind 'npc :id n})"] {
-        assert_eq!(load(&format!("{build} (length (distinct (build 3000 {make} ())))")), "3000", "{make}");
+        assert_eq!(load(&format!("{build} (length (distinct (build 3000 {make} ())))")), "3_000", "{make}");
     }
 }
 
@@ -233,11 +233,11 @@ fn ranges_step_comes_after_by() {
 fn range_reaches_the_ends_of_the_integers() {
     assert_eq!(
         load("(range 9223372036854775805 9223372036854775807 :by 2)"),
-        "(9223372036854775805 9223372036854775807)"
+        "(9_223_372_036_854_775_805 9_223_372_036_854_775_807)"
     );
     assert_eq!(
         load("(range -9223372036854775808 9223372036854775807 :by 9223372036854775807)"),
-        "(-9223372036854775808 -1 9223372036854775806)"
+        "(-9_223_372_036_854_775_808 -1 9_223_372_036_854_775_806)"
     );
     assert_eq!(load("(var n 0) (for (x (range 9223372036854775806 9223372036854775807)) (set n (+ n 1))) n"), "2");
     assert_eq!(
@@ -317,7 +317,7 @@ fn map_calls_its_function_once_on_each_thing_in_order() {
 #[test]
 fn map_goes_over_a_range_and_a_long_list_without_costing_depth() {
     assert_eq!(load("(map (fn (x) (- x)) (range 3 1 :by -1))"), "(-3 -2 -1)");
-    assert_eq!(load(&format!("(length (map 'not {LONG}))")), LONG.to_string());
+    assert_eq!(load(&format!("(length (map 'not {LONG}))")), digits(LONG));
 }
 
 #[test]
@@ -341,7 +341,7 @@ fn map_may_be_left_early_and_nest() {
 #[test]
 fn nth_gives_the_element_at_an_index_counted_from_zero() {
     assert_eq!(load("(list (nth '(a b c) 0) (nth '(a b c) 2) (nth '(a (b) c) 1))"), "(a c (b))");
-    assert_eq!(load(&format!("(nth (range 1 {LONG}) {})", LONG - 1)), LONG.to_string());
+    assert_eq!(load(&format!("(nth (range 1 {LONG}) {})", LONG - 1)), digits(LONG));
 }
 
 #[test]
@@ -501,7 +501,7 @@ fn repeat_gives_a_lists_elements_over_and_over() {
         load("(let ((x \"ab\") (l '(1 2))) (list (repeat (list x) :n 2) (repeat (list l) :n 2)))"),
         "((\"ab\" \"ab\") ((1 2) (1 2)))"
     );
-    assert_eq!(load(&format!("(length (repeat '(a b) :n {LONG}))")), (2 * LONG).to_string());
+    assert_eq!(load(&format!("(length (repeat '(a b) :n {LONG}))")), digits(2 * LONG));
 }
 
 #[test]
@@ -536,7 +536,7 @@ fn reverse_gives_a_list_or_a_string_from_its_end() {
     );
     assert_eq!(load("(let ((l '(1 2))) (list (reverse l) l))"), "((2 1) (1 2))");
     assert_eq!(load("(list\n  (reverse {a 1}))"), "2:3: not a list, a vector or a string: {a 1}");
-    assert_eq!(load(&format!("(first (reverse (range 1 {LONG})))")), LONG.to_string());
+    assert_eq!(load(&format!("(first (reverse (range 1 {LONG})))")), digits(LONG));
 }
 
 #[test]
@@ -595,7 +595,7 @@ fn reduce_makes_one_value_of_the_things() {
         ),
         "(6 12)"
     );
-    assert_eq!(load(&format!("(reduce '+ {LONG} 0)")), (LONG * (LONG - 1) / 2).to_string());
+    assert_eq!(load(&format!("(reduce '+ {LONG} 0)")), digits(LONG * (LONG - 1) / 2));
     assert_eq!(
         load("(list\n  (reduce '+ 'a 0))"),
         "2:3: not a list, a vector, a table, a string, an integer or a generator: a"
@@ -615,7 +615,7 @@ fn position_tells_where_the_first_thing_accepted_is() {
     );
     assert_eq!(load("(list (position (is \"-\") \"élf-king\") (position (is 3) 5))"), "(3 3)");
     assert_eq!(load("(position (fn ((_ value)) (= value 2)) {a 1 b 2})"), "1");
-    assert_eq!(load(&format!("(position (is {LONG}) (range 0 {LONG}))")), LONG.to_string());
+    assert_eq!(load(&format!("(position (is {LONG}) (range 0 {LONG}))")), digits(LONG));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::{DEPTH_LIMIT, LONG, interpreter, load};
+use super::{DEPTH_LIMIT, LONG, digits, interpreter, load};
 use crate::Value;
 
 #[test]
@@ -83,7 +83,7 @@ fn a_for_is_a_form_like_any_other() {
 
 #[test]
 fn a_for_costs_no_depth_and_its_body_calls_as_deep_as_the_limit() {
-    assert_eq!(load(&format!("(var n 0) (for (x {LONG}) (set n (+ n 1))) n")), LONG.to_string());
+    assert_eq!(load(&format!("(var n 0) (for (x {LONG}) (set n (+ n 1))) n")), digits(LONG));
     let down = "(fn down (n) (if (= n 1) 1 (+ 1 (down (- n 1)))))";
     assert_eq!(load(&format!("{down} (var n 0) (for (x 3) (set n (down {DEPTH_LIMIT}))) n")), DEPTH_LIMIT.to_string());
 }
@@ -130,7 +130,7 @@ fn for_goes_over_a_strings_characters() {
         load("(let ((l ())) (for ((c n) (zip \"ab\" (range 0 9))) (set l (cons (list c n) l))) l)"),
         "((\"b\" 1) (\"a\" 0))"
     );
-    assert_eq!(load(&format!("(count 'string? (repeat \"ab\" :n {LONG}))")), (2 * LONG).to_string());
+    assert_eq!(load(&format!("(count 'string? (repeat \"ab\" :n {LONG}))")), digits(2 * LONG));
 }
 
 #[test]

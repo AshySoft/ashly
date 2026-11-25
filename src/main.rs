@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn calls_wait_as_deep_as_the_depth_limit() {
         let text = format!("(fn down (n) (if (= n 1) 1 (+ 1 (down (- n 1))))) (down {DEPTH_LIMIT})");
-        assert_eq!(loaded(&[("a", &text)]), Ok(DEPTH_LIMIT.to_string()));
+        assert_eq!(loaded(&[("a", &text)]), Ok("100_000".to_owned()));
     }
 
     #[test]

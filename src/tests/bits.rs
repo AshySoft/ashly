@@ -12,11 +12,11 @@ fn bits_are_combined_over_any_number_of_integers() {
         ("(list (bit-not 0) (bit-not -1) (bit-not 5))", "(-1 0 -6)"),
         (
             "(list (bit-and) (bit-and 12) (bit-and 12 10) (bit-and 15 6 3) (bit-and -1 int64-min))",
-            "(-1 12 8 2 -9223372036854775808)",
+            "(-1 12 8 2 -9_223_372_036_854_775_808)",
         ),
         ("(list (bit-or) (bit-or 12) (bit-or 12 10) (bit-or 1 2 4) (bit-or -8 7))", "(0 12 14 7 -1)"),
         ("(list (bit-xor) (bit-xor 12) (bit-xor 12 10) (bit-xor 1 2 3) (bit-xor -1 5))", "(0 12 6 0 -6)"),
-        ("(list (bit-and 0xff00 0x0ff0) (reduce 'bit-or '(1 2 4) 0))", "(3840 7)"),
+        ("(list (bit-and 0xff00 0x0ff0) (reduce 'bit-or '(1 2 4) 0))", "(3_840 7)"),
     ]);
 }
 
@@ -25,18 +25,18 @@ fn a_shift_moves_every_bit_and_keeps_the_sign() {
     each(&[
         (
             "(list (bit-shift 1 4) (bit-shift 5 0) (bit-shift 1 63) (bit-shift 3 63) (bit-shift -1 63))",
-            "(16 5 9223372036854775808 27670116110564327424 -9223372036854775808)",
+            "(16 5 9_223_372_036_854_775_808 27_670_116_110_564_327_424 -9_223_372_036_854_775_808)",
         ),
         (
             "(list (bit-shift 1 64) (bit-shift -1 64) (bit-shift 0 (expt 10 30)) (bit-shift -1 1))",
-            "(18446744073709551616 -18446744073709551616 0 -2)",
+            "(18_446_744_073_709_551_616 -18_446_744_073_709_551_616 0 -2)",
         ),
         ("(list (bit-shift 16 -2) (bit-shift -16 -2) (bit-shift -1 -1) (bit-shift 7 -1))", "(4 -4 -1 3)"),
         ("(list (bit-shift 5 -64) (bit-shift -5 -64) (bit-shift 5 int64-min) (bit-shift -5 int64-min))", "(0 -1 0 -1)"),
         ("(list (bit-shift (expt 2 70) -68) (bit-shift (- (expt 2 70)) -70) (bit-shift (expt 3 50) -100))", "(4 -1 0)"),
         (
             "(list (bit-shift (- (+ (expt 2 70) 1)) -1) (bit-shift (- (expt 10 30)) (- (expt 10 30))))",
-            "(-590295810358705651713 -1)",
+            "(-590_295_810_358_705_651_713 -1)",
         ),
         ("(every? (fn (n) (= (bit-shift (bit-shift -12345 n) (- n)) -12345)) 200)", "true"),
     ]);
@@ -47,7 +47,7 @@ fn a_shift_keeps_only_the_lowest_bits_of_a_length() {
     each(&[
         (
             "(list (bit-shift 1 63 :length 64) (bit-shift 3 63 :length 64) (bit-shift 1 64 :length 64))",
-            "(-9223372036854775808 -9223372036854775808 0)",
+            "(-9_223_372_036_854_775_808 -9_223_372_036_854_775_808 0)",
         ),
         ("(list (bit-shift 0xff 4 :length 8) (bit-shift -1 4 :length 8) (bit-shift -1 0 :length 8))", "(240 240 255)"),
         (
@@ -56,7 +56,7 @@ fn a_shift_keeps_only_the_lowest_bits_of_a_length() {
         ),
         (
             "(list (bit-shift (+ (expt 2 70) 5) 1 :length 64) (bit-shift 7 (expt 10 30) :length 64) (bit-shift 1 64 :length false))",
-            "(10 0 18446744073709551616)",
+            "(10 0 18_446_744_073_709_551_616)",
         ),
     ]);
 }
@@ -64,7 +64,7 @@ fn a_shift_keeps_only_the_lowest_bits_of_a_length() {
 #[test]
 fn a_shift_is_too_large_past_a_million_bits() {
     each(&[
-        ("(bit-length (bit-shift 1 999999))", "1000000"),
+        ("(bit-length (bit-shift 1 999999))", "1_000_000"),
         ("(bit-shift 1 1000000)", "1:1: integer too large: bit-shift"),
         ("(bit-shift -1 (expt 10 30))", "1:1: integer too large: bit-shift"),
     ]);
@@ -115,7 +115,7 @@ fn a_field_is_the_bits_between_two_positions() {
         ),
         (
             "(list (bit-field -5) (bit-field -1 :from 60) (bit-field -1 :from 1) (bit-field -1 :to 64))",
-            "(18446744073709551611 15 9223372036854775807 18446744073709551615)",
+            "(18_446_744_073_709_551_611 15 9_223_372_036_854_775_807 18_446_744_073_709_551_615)",
         ),
         (
             "(list (bit-field -1 :from 64) (bit-field -1 :from 62 :to 64) (bit-field 5 :from 2 :to 2) (bit-field 5 :from 2 :to 0))",
@@ -124,7 +124,7 @@ fn a_field_is_the_bits_between_two_positions() {
         ("(list (bit-field -1 :from int64-max) (bit-field -1 :to 0) (bit-field 5 :to 3 :from 2))", "(0 0 1)"),
         (
             "(list (bit-field -1 :from 100 :to 104) (bit-field -1 :from 60 :to 130) (bit-field 5 :to (expt 10 30)))",
-            "(15 1180591620717411303423 5)",
+            "(15 1_180_591_620_717_411_303_423 5)",
         ),
         (
             "(list (bit-field (expt 10 30) :from 60 :to 70) (= (bit-field (expt 10 30) :to 1000) (expt 10 30)))",
@@ -161,17 +161,17 @@ fn a_string_of_bits_reads_back() {
 fn an_integer_wraps_to_fewer_bits() {
     each(&[
         ("(list (uint8 300) (uint8 -1) (uint8 255) (uint8 256) (uint8 int64-min))", "(44 255 255 0 0)"),
-        ("(list (uint16 65536) (uint16 -2) (uint32 -1) (uint32 int64-max))", "(0 65534 4294967295 4294967295)"),
+        ("(list (uint16 65536) (uint16 -2) (uint32 -1) (uint32 int64-max))", "(0 65_534 4_294_967_295 4_294_967_295)"),
         ("(list (int8 200) (int8 127) (int8 128) (int8 -129) (int8 int64-max))", "(-56 127 -128 127 -1)"),
-        ("(list (int16 65535) (int16 32768) (int32 2147483648) (int32 4294967296))", "(-1 -32768 -2147483648 0)"),
+        ("(list (int16 65535) (int16 32768) (int32 2147483648) (int32 4294967296))", "(-1 -32_768 -2_147_483_648 0)"),
         ("(every? (fn (n) (= (uint8 n) (bit-and n uint8-max))) (range -600 600))", "true"),
         (
             "(list (uint64 -1) (uint64 5) (uint64 int64-min) (int64 uint64-max) (int64 0x9e3779b97f4a7c15))",
-            "(18446744073709551615 5 9223372036854775808 -1 -7046029254386353131)",
+            "(18_446_744_073_709_551_615 5 9_223_372_036_854_775_808 -1 -7_046_029_254_386_353_131)",
         ),
         (
             "(list (uint8 (expt 10 30)) (int64 (- (expt 10 30))) (uint64 (- 3 (expt 2 64))) (int32 (- (expt 2 90) 1)))",
-            "(0 -5076944270305263616 3 -1)",
+            "(0 -5_076_944_270_305_263_616 3 -1)",
         ),
         ("(every? (fn (n) (= (int8 n) (- (uint8 (+ n (+ int8-max 1))) (+ int8-max 1)))) (range -600 600))", "true"),
     ]);
@@ -194,7 +194,7 @@ fn a_rotation_moves_the_lowest_bits_around() {
         ("(map (fn (n) (bit-rotate 0b10000001 n :length 8)) '(0 1 -1 8 9 -9))", "(129 3 192 129 3 192)"),
         (
             "(list (bit-rotate 1 -1) (bit-rotate int64-min 1) (bit-rotate 1 63) (bit-rotate -2 64) (bit-rotate 5 0))",
-            "(-9223372036854775808 1 -9223372036854775808 -2 5)",
+            "(-9_223_372_036_854_775_808 1 -9_223_372_036_854_775_808 -2 5)",
         ),
         (
             "(list (bit-rotate -1 3 :length 8) (bit-rotate 0x1ff 4 :length 8) (bit-rotate 5 1 :length 3) (bit-rotate 3 7 :length 1))",
@@ -221,11 +221,11 @@ fn a_wide_product_is_its_low_and_high_half() {
         ),
         (
             "(list (wide* 10 (bit-field -1 :from 1) :length 63) (wide* -1 -1 :length 63))",
-            "((9223372036854775798 9) (1 9223372036854775806))",
+            "((9_223_372_036_854_775_798 9) (1 9_223_372_036_854_775_806))",
         ),
         (
             "(list (wide* 3 3 :length 1) (wide* 7 5 :length 3) (wide* uint32-max uint32-max :length 32))",
-            "((1 0) (3 4) (1 4294967294))",
+            "((1 0) (3 4) (1 4_294_967_294))",
         ),
         ("(let (((low high) (wide* 10 7 :length 3))) (list low high))", "(6 1)"),
     ]);
@@ -236,15 +236,15 @@ fn arithmetic_wraps_at_64_bits() {
     each(&[
         (
             "(list (wrap+) (wrap+ 5) (wrap+ 1 2 3) (wrap+ int64-max 1) (wrap+ int64-min int64-min))",
-            "(0 5 6 -9223372036854775808 0)",
+            "(0 5 6 -9_223_372_036_854_775_808 0)",
         ),
         (
             "(list (wrap- 5) (wrap- int64-min) (wrap- 10 1 2) (wrap- int64-min 1))",
-            "(-5 -9223372036854775808 7 9223372036854775807)",
+            "(-5 -9_223_372_036_854_775_808 7 9_223_372_036_854_775_807)",
         ),
         (
             "(list (wrap*) (wrap* 5) (wrap* 3 5 7) (wrap* int64-max 2) (wrap* int64-min -1))",
-            "(1 5 105 -2 -9223372036854775808)",
+            "(1 5 105 -2 -9_223_372_036_854_775_808)",
         ),
         ("(list (uint32 (wrap* uint32-max uint32-max)) (int8 (wrap+ 100 100)) (uint8 (wrap- 3 5)))", "(1 -56 254)"),
         ("(= (wrap* 0x9e3779b97f4a7c15 12345) (first (wide* 0x9e3779b97f4a7c15 12345)))", "true"),
@@ -311,20 +311,20 @@ fn bits_past_64_are_combined_as_those_below() {
     each(&[
         (
             "(list (bit-and (expt 2 80) -1) (bit-and (expt 2 80) int64-max) (bit-and (- (expt 2 80)) 0xff))",
-            "(1208925819614629174706176 0 0)",
+            "(1_208_925_819_614_629_174_706_176 0 0)",
         ),
         ("(= (bit-or (expt 2 80) 5) (+ (expt 2 80) 5) (bit-xor (expt 2 80) 5) (bit-or 5 (expt 2 80) 1))", "true"),
         (
             "(list (bit-xor (expt 2 80) (expt 2 80)) (bit-not (bit-not (expt 2 80))) (bit-not (- (expt 2 63))))",
-            "(0 1208925819614629174706176 9223372036854775807)",
+            "(0 1_208_925_819_614_629_174_706_176 9_223_372_036_854_775_807)",
         ),
         (
             "(list (bit-not uint64-max) (bit-and -1 uint64-max) (bit-xor -1 uint64-max))",
-            "(-18446744073709551616 18446744073709551615 -18446744073709551616)",
+            "(-18_446_744_073_709_551_616 18_446_744_073_709_551_615 -18_446_744_073_709_551_616)",
         ),
         (
             "(list (wrap+ uint64-max 1) (wrap* (expt 10 30) 3) (wrap- (expt 2 64) 1) (bit-rotate uint64-max 5))",
-            "(0 -3215911262793760768 -1 -1)",
+            "(0 -3_215_911_262_793_760_768 -1 -1)",
         ),
         (
             "(list (bit-rotate 1 (expt 10 30) :length 7) (bit-rotate 1 (- (expt 10 30)) :length 7) (wide* uint64-max 2))",

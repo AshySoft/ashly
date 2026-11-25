@@ -160,7 +160,7 @@ fn put_over_a_shared_vector_copies_only_the_way_to_its_element() {
         shown(interpreter.load(
             "(var w (put (put v 3 -1) 39999 -2)) (list (get w 3) (get w 39999) (get v 3) (get v 39999) (length w))"
         )),
-        "(-1 -2 3 39999 40000)"
+        "(-1 -2 3 39_999 40_000)"
     );
     assert_eq!(shown(interpreter.load("(= w (put (put v 39999 -2) 3 -1))")), "true");
     drop(long);

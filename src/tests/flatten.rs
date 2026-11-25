@@ -1,4 +1,4 @@
-use super::{LONG, load};
+use super::{LONG, digits, load};
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -14,11 +14,8 @@ fn flatten_opens_every_list_among_the_things() {
             "((1 2 3 4) () () (1 2))",
         ),
         ("(flatten '((((1)) 2) (3 ((4) 5))))", "(1 2 3 4 5)"),
-        (&format!("(length (flatten (repeat '((1) 2) :n {LONG})))"), &(2 * LONG).to_string()),
-        (
-            &format!("(let ((l '(1))) (for (_ {LONG}) (set l (list l 2))) (length (flatten l)))"),
-            &(LONG + 1).to_string(),
-        ),
+        (&format!("(length (flatten (repeat '((1) 2) :n {LONG})))"), &digits(2 * LONG)),
+        (&format!("(let ((l '(1))) (for (_ {LONG}) (set l (list l 2))) (length (flatten l)))"), &digits(LONG + 1)),
     ]);
 }
 

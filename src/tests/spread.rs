@@ -1,4 +1,4 @@
-use super::{DEPTH_LIMIT, LONG, load};
+use super::{DEPTH_LIMIT, LONG, digits, load};
 
 #[test]
 fn three_dots_pass_a_lists_elements_as_arguments() {
@@ -131,8 +131,8 @@ fn for_goes_over_a_spread_zip_or_range() {
 
 #[test]
 fn a_long_list_spreads() {
-    assert_eq!(load(&format!("(length (list (range 1 {LONG})...))")), LONG.to_string());
-    assert_eq!(load(&format!("(fn f (args...) (length args)) (f (range 1 {LONG})... 0)")), (LONG + 1).to_string());
+    assert_eq!(load(&format!("(length (list (range 1 {LONG})...))")), digits(LONG));
+    assert_eq!(load(&format!("(fn f (args...) (length args)) (f (range 1 {LONG})... 0)")), digits(LONG + 1));
 }
 
 #[test]

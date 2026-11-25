@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::builtins::{natural, option, options};
 use crate::error::ErrorKind;
-use crate::printer::culprit;
+use crate::printer::{Ungrouped, culprit};
 use crate::value::Value;
 use crate::walk::{advance, start};
 
@@ -147,6 +147,6 @@ pub(crate) fn write_text(text: &mut String, value: &Value) {
     match value {
         Value::String(string) => text.push_str(string),
         Value::Symbol(symbol) | Value::Keyword(symbol) => text.push_str(symbol.name()),
-        _ => write!(text, "{value}").expect("a string takes every write"),
+        _ => write!(text, "{}", Ungrouped(value)).expect("a string takes every write"),
     }
 }

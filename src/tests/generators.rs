@@ -1,4 +1,4 @@
-use super::{DEPTH_LIMIT, LONG, load};
+use super::{DEPTH_LIMIT, LONG, digits, load};
 
 const COUNTER: &str = "(fn counter (last) (let ((n 0)) (fn (end) (if (< n last) (set n (+ n 1)) end))))";
 
@@ -159,9 +159,9 @@ fn a_generators_errors_stand_where_they_are() {
 
 #[test]
 fn a_long_generator_is_gone_over_in_one_place() {
-    let turns = LONG.to_string();
+    let turns = digits(LONG);
     each(&[
-        (&format!("(count 'even? (counter {LONG}))"), &(LONG / 2).to_string()),
+        (&format!("(count 'even? (counter {LONG}))"), &digits(LONG / 2)),
         (&format!("(length (collect (map 'abs (counter {LONG}))))"), &turns),
         (&format!("(let ((n 0)) (for ((a b) (zip (counter {LONG}) (counter {LONG}))) (set n (+ n 1))) n)"), &turns),
     ]);

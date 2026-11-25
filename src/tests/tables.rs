@@ -172,7 +172,7 @@ fn a_large_table_finds_every_key() {
     let text = "(fn fill (n t) (if (= n 0) t (fill (- n 1) (with t (table n (* n n))))))
         (fn check (n t) (if (= n 0) true (and (= (get t n) (* n n)) (check (- n 1) t))))
         (let ((t (fill 2000 (table)))) (list (check 2000 t) (has-key? t 0) (has-key? t 2001) (first (pairs t))))";
-    assert_eq!(load(text), "(true false false (2000 4000000))");
+    assert_eq!(load(text), "(true false false (2_000 4_000_000))");
 }
 
 #[test]

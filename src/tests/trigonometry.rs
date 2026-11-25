@@ -47,9 +47,9 @@ fn hyperbolic_functions_give_floats() {
         ("(asinh 0)", "0.0"),
         ("(acosh 1)", "0.0"),
         ("(atanh 0)", "0.0"),
-        ("(floor (* 1000 (sinh 1)))", "1175.0"),
+        ("(floor (* 1000 (sinh 1)))", "1_175.0"),
         ("(floor (* 1000 (asinh -1)))", "-882.0"),
-        ("(floor (* 1000 (acosh 2)))", "1316.0"),
+        ("(floor (* 1000 (acosh 2)))", "1_316.0"),
         ("(floor (* 1000 (atanh 0.5)))", "549.0"),
     ]);
 }

@@ -53,6 +53,10 @@ fn read(text: &str) -> String {
     }
 }
 
+fn digits(count: usize) -> String {
+    Value::Integer(count.try_into().unwrap()).to_string()
+}
+
 fn load(text: &str) -> String {
     shown(interpreter().load(text))
 }
