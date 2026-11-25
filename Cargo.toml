@@ -51,6 +51,7 @@ unused_self = "warn"
 wildcard_imports = "warn"
 
 [dependencies]
+mimalloc = { version = "0.1.52", default-features = false }
 num-bigint = "0.5.1"
 num-traits = "0.2.19"
 

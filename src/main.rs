@@ -7,8 +7,12 @@ use std::process::{self, ExitCode};
 use std::{env, fs};
 
 use ashly::{Interpreter, Value, check_module};
+use mimalloc::MiMalloc;
 
 use repl::Console;
+
+#[global_allocator]
+static ALLOCATOR: MiMalloc = MiMalloc;
 
 const DEPTH_LIMIT: usize = 100_000;
 const DISASSEMBLE: &str = "--disassemble";
