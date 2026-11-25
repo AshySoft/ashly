@@ -11,13 +11,14 @@ use crate::code::{Access, Code, Env, Holder, Make, MethodCode, Op, Row, Tail, Up
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules::{self, CORE};
+use crate::numbers::exact_float;
 use crate::path::along;
 use crate::printer::{Culprit, culprit};
 use crate::record::Record;
 use crate::sleep::{duration, sleep};
 use crate::strings::write_text;
 use crate::table::Table;
-use crate::value::{Cons, Function, Symbol, Value};
+use crate::value::{Cons, Float, Function, Symbol, Value};
 use crate::vector::literal;
 use crate::walk::{self, PLACE, Place, advance, beside, generator, start};
 use crate::{Interpreter, Operator};
@@ -173,6 +174,25 @@ impl Machine {
         mem::forget(mem::replace(first, result));
         mem::forget(self.stack.pop());
         true
+    }
+
+    #[inline]
+    fn floats(&self) -> Option<(f64, f64)> {
+        match self.stack.last_chunk()? {
+            [Value::Float(left), Value::Float(right)] => Some((left.get(), right.get())),
+            [left @ Value::Float(_), right] | [left, right @ Value::Float(_)] => {
+                Some((exact_float(left)?, exact_float(right)?))
+            }
+            _ => None,
+        }
+    }
+
+    #[inline]
+    fn answer(&mut self, result: Value) {
+        mem::forget(self.stack.pop());
+        if let Some(first) = self.stack.last_mut() {
+            mem::forget(mem::replace(first, result));
+        }
     }
 
     #[inline]
@@ -454,12 +474,12 @@ impl Interpreter {
                     }
                     Op::Arithmetic { operator, builtin } => {
                         if !m.arithmetic(operator) {
-                            self.builtin(builtin, 2)?;
+                            self.arithmetic(operator, builtin)?;
                         }
                     }
                     Op::Compare { comparison, builtin } => {
                         if !m.compare(comparison) {
-                            self.builtin(builtin, 2)?;
+                            self.compare(comparison, builtin)?;
                         }
                     }
                     Op::First(builtin) => {
@@ -776,6 +796,21 @@ impl Interpreter {
             self.remember(cell);
         }
         *cell.borrow_mut() = value;
+    }
+
+    #[inline(never)]
+    fn arithmetic(&mut self, operator: Operation, builtin: usize) -> Result<(), Error> {
+        let result = self.machine.floats().map(|(left, right)| operator.floats(left, right));
+        let Some(result) = result.filter(|result| result.is_finite()) else { return self.builtin(builtin, 2) };
+        self.machine.answer(Value::Float(Float::new(result)));
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn compare(&mut self, comparison: Comparison, builtin: usize) -> Result<(), Error> {
+        let Some((left, right)) = self.machine.floats() else { return self.builtin(builtin, 2) };
+        self.machine.answer(truth(comparison.holds(left.total_cmp(&right))));
+        Ok(())
     }
 
     fn builtin(&mut self, builtin: usize, count: usize) -> Result<(), Error> {

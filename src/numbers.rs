@@ -13,6 +13,7 @@ use crate::value::{Float, Symbol, Value};
 pub(crate) const MOST_BITS: u64 = 1_000_000;
 const FLOAT_BITS: u64 = 1024;
 const FLOAT_DIGITS: u64 = 53;
+const EXACT: u64 = 1 << FLOAT_DIGITS;
 const INTEGER: &str = "only integers are computed with as such";
 
 #[derive(Clone, Copy)]
@@ -48,6 +49,16 @@ pub(crate) fn number(value: &Value) -> Option<Number<'_>> {
 
 pub(crate) fn float(value: &Value) -> Result<f64, ErrorKind> {
     number(value).ok_or_else(|| ErrorKind::NotANumber(culprit(value)))?.float()
+}
+
+#[inline]
+#[expect(clippy::cast_precision_loss)]
+pub(crate) fn exact_float(value: &Value) -> Option<f64> {
+    match value {
+        Value::Float(float) => Some(float.get()),
+        Value::Integer(integer) if integer.unsigned_abs() <= EXACT => Some(*integer as f64),
+        _ => None,
+    }
 }
 
 #[inline]

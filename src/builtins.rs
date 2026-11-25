@@ -444,7 +444,7 @@ impl Operator {
         }
     }
 
-    fn floats(self, left: f64, right: f64) -> f64 {
+    pub(crate) fn floats(self, left: f64, right: f64) -> f64 {
         match self {
             Self::Add => left + right,
             Self::Subtract => left - right,
