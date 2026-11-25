@@ -1,0 +1,111 @@
+const SECRETS: [u64; 4] = [0x2d35_8dcc_aa6c_78a5, 0x8bb8_4b93_962e_acc9, 0x4b33_a62e_d433_d4a3, 0x4d5a_2da5_1de1_aa47];
+const PAIR: usize = 16;
+const LANES: usize = 3;
+
+pub(crate) fn text(bytes: &[u8]) -> u64 {
+    let length = bytes.len();
+    let mut state = SECRETS[0];
+    let (first, last) = match length {
+        0 => (0, 0),
+        1..4 => (u64::from(bytes[0]) << 8 | u64::from(bytes[length / 2]), bytes[length - 1].into()),
+        4..8 => (half(bytes), half(&bytes[length - 4..])),
+        8..=PAIR => (word(bytes), word(&bytes[length - 8..])),
+        _ => {
+            state = long(bytes);
+            (word(&bytes[length - PAIR..]), word(&bytes[length - 8..]))
+        }
+    };
+    fold(SECRETS[0] ^ length as u64, fold(first ^ SECRETS[1], last ^ state))
+}
+
+fn long(bytes: &[u8]) -> u64 {
+    let mut lanes = [SECRETS[0]; LANES];
+    let mut left = bytes;
+    while left.len() > PAIR * LANES {
+        let (turn, rest) = left.split_at(PAIR * LANES);
+        for (index, (lane, pair)) in lanes.iter_mut().zip(turn.as_chunks::<PAIR>().0).enumerate() {
+            *lane = fold(word(pair) ^ SECRETS[index + 1], word(&pair[8..]) ^ *lane);
+        }
+        left = rest;
+    }
+    let mut state = lanes[0] ^ lanes[1] ^ lanes[2];
+    while left.len() > PAIR {
+        state = fold(word(left) ^ SECRETS[1], word(&left[8..]) ^ state);
+        left = &left[PAIR..];
+    }
+    state
+}
+
+#[expect(clippy::cast_possible_truncation)]
+fn fold(left: u64, right: u64) -> u64 {
+    let full = u128::from(left) * u128::from(right);
+    left ^ full as u64 ^ right ^ (full >> 64) as u64
+}
+
+fn word(bytes: &[u8]) -> u64 {
+    u64::from_le_bytes(*bytes.first_chunk().expect("a word is read where there are 8 bytes"))
+}
+
+fn half(bytes: &[u8]) -> u64 {
+    u32::from_le_bytes(*bytes.first_chunk().expect("half a word is read where there are 4 bytes")).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::{SECRETS, text};
+
+    fn all_differ(keys: impl Iterator<Item = Vec<u8>>) {
+        let keys: HashSet<Vec<u8>> = keys.collect();
+        let hashes: HashSet<u64> = keys.iter().map(|key| text(key)).collect();
+        assert_eq!(hashes.len(), keys.len());
+        let parts: HashSet<u64> = hashes.iter().map(|hash| hash & 0xffff_ffff).collect();
+        assert!(parts.len() + 8 > keys.len());
+    }
+
+    #[test]
+    fn strings_of_one_letter_have_hashes_of_their_own() {
+        all_differ((0..2000).map(|length| vec![b'a'; length]));
+        all_differ((0..2000).map(|length| vec![0; length]));
+    }
+
+    #[test]
+    fn strings_that_differ_in_any_one_byte_have_hashes_of_their_own() {
+        for length in [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33, 48, 49, 64, 96, 97, 144, 145, 300] {
+            let changed = |place: usize| {
+                (0..=255).map(move |byte| {
+                    let mut key = vec![b'a'; length];
+                    key[place] = byte;
+                    key
+                })
+            };
+            all_differ((0..length).flat_map(changed));
+        }
+    }
+
+    #[test]
+    fn strings_of_the_same_parts_in_another_order_have_hashes_of_their_own() {
+        for part in [8, 16, 48] {
+            let of = |digit: u32| vec![b'a' + u8::try_from(digit).unwrap(); part];
+            all_differ((0..4_u32.pow(6)).map(|order| (0..6).flat_map(|at| of(order / 4_u32.pow(at) % 4)).collect()));
+        }
+    }
+
+    #[test]
+    fn no_constant_in_a_string_hides_the_rest() {
+        for secret in SECRETS {
+            for length in [16, 32, 100] {
+                for place in (0..length - 7).step_by(8).filter(|place| (place ^ 8) + 8 <= length) {
+                    let key = |number: u64| {
+                        let mut key = vec![b'a'; length];
+                        key[place..place + 8].copy_from_slice(&secret.to_le_bytes());
+                        key[place ^ 8..(place ^ 8) + 8].copy_from_slice(&number.to_le_bytes());
+                        key
+                    };
+                    all_differ((0..500).map(key));
+                }
+            }
+        }
+    }
+}

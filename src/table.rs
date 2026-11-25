@@ -5,6 +5,7 @@ use num_bigint::Sign;
 
 use crate::builtins::equal_atoms;
 use crate::error::{ErrorKind, Position};
+use crate::hash;
 use crate::numbers::exact;
 use crate::printer::culprit;
 use crate::value::{Owned, Value, dismantle, unshare};
@@ -377,7 +378,7 @@ fn hash(key: &Value) -> u64 {
         },
         Value::Symbol(symbol) => mix(3, symbol.address()),
         Value::Keyword(symbol) => mix(4, symbol.address()),
-        Value::String(string) => string.bytes().fold(mix(5, 0), |hash, byte| mix(hash, u64::from(byte))),
+        Value::String(string) => hash::text(string.as_bytes()),
         _ => 0,
     }
 }

@@ -10,6 +10,7 @@ mod error;
 mod files;
 mod globals;
 mod groups;
+mod hash;
 mod lanes;
 mod liveness;
 mod mappings;
