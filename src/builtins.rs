@@ -1033,9 +1033,8 @@ fn of_kind(value: &Value, integers: fn(&Value) -> Value, floats: fn(f64) -> f64)
 }
 
 fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, ErrorKind> {
-    if let Err(kind) = check_numbers(arguments) {
-        let vectors = arguments.iter().any(lanes::is_numbers);
-        return if vectors { lanes::arithmetic(operator, name, arguments) } else { Err(kind) };
+    if arguments.iter().any(lanes::is_numbers) {
+        return lanes::arithmetic(operator, name, arguments);
     }
     let identity = (arguments.len() < 2).then_some(Value::Integer(operator.identity()));
     let mut operands = identity.iter().chain(arguments);
@@ -1045,6 +1044,7 @@ fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<
     }
     let floats: Vec<f64> = operands.map(float).collect::<Result<_, _>>()?;
     let mut floats = floats.into_iter();
+    check_numbers(arguments)?;
     let fold = floats.try_fold(float(first)?, |left, right| float_step(operator, name, left, right));
     fold.map(|float| Value::Float(Float::new(float)))
 }

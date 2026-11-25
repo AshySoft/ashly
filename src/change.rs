@@ -24,11 +24,16 @@ pub(crate) fn computed(
 ) -> Result<Value, ErrorKind> {
     match change(builtin, arguments) {
         Some(changed) => changed.map(|()| mem::replace(&mut arguments[0], Value::Empty)),
-        None => compute(builtin, name, arguments, symbols).or_else(|kind| match builtin.lanes() {
+        None if arguments.iter().any(is_vector) => match builtin.lanes() {
             Some(lanes) if arguments.iter().any(is_numbers) => each(builtin, lanes, name, arguments, symbols),
-            _ => Err(kind),
-        }),
+            _ => compute(builtin, name, arguments, symbols),
+        },
+        None => compute(builtin, name, arguments, symbols),
     }
+}
+
+fn is_vector(value: &Value) -> bool {
+    matches!(value, Value::Vector(_))
 }
 
 fn change(builtin: Builtin, arguments: &mut [Value]) -> Option<Result<(), ErrorKind>> {

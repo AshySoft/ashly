@@ -6,7 +6,7 @@ use crate::error::ErrorKind;
 use crate::numbers::{float, number, step, word};
 use crate::printer::culprit;
 use crate::value::{Symbol, Symbols, Value};
-use crate::vector::{Element, Item, Vector, of};
+use crate::vector::{Element, Item, Vector};
 
 pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, ErrorKind> {
     if let Some(other) = arguments.iter().find(|argument| !is_lane(argument)) {
@@ -100,7 +100,10 @@ fn is_lane(value: &Value) -> bool {
 }
 
 fn held(value: &Value) -> Option<Element> {
-    of(value).ok()?.element()
+    match value {
+        Value::Vector(vector) => vector.element(),
+        _ => None,
+    }
 }
 
 pub(crate) fn is_numbers(value: &Value) -> bool {
@@ -120,7 +123,8 @@ fn is_floating(value: &Value) -> bool {
 
 fn length(values: &[Value]) -> Result<usize, ErrorKind> {
     let mut length = None;
-    for vector in values.iter().filter_map(|value| of(value).ok()) {
+    for value in values {
+        let Value::Vector(vector) = value else { continue };
         match *length.get_or_insert(vector.length()) {
             length if length != vector.length() => return Err(ErrorKind::LengthsDiffer(length, vector.length())),
             _ => {}
