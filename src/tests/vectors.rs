@@ -463,3 +463,14 @@ fn broadcast_calls_a_function_at_every_position() {
         ("(broadcast 'sqrt [1] [2])", "1:1: wrong number of arguments: sqrt"),
     ]);
 }
+
+#[test]
+fn distinct_of_a_vector_keeps_the_first_of_equal_numbers() {
+    each(&[
+        (
+            "(list (distinct [3 1 3 2 1]) (distinct [:uint8 1 1]) (distinct [1.5 1.5 2.0]) (distinct []))",
+            "([3 1 2] [:uint8 1] [1.5 2.0] [])",
+        ),
+        ("(distinct \"aa\")", "1:1: not a list or a vector: \"aa\""),
+    ]);
+}

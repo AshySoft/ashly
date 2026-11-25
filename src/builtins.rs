@@ -689,16 +689,20 @@ pub(crate) fn natural(count: &Value) -> Result<usize, ErrorKind> {
     usize::try_from(whole(count)?).map_err(|_| ErrorKind::NegativeCount(culprit(count)))
 }
 
-fn distinct(list: &Value) -> Result<Value, ErrorKind> {
-    let elements = elements(list).ok_or_else(|| ErrorKind::NotAList(culprit(list)))?;
+fn distinct(sequence: &Value) -> Result<Value, ErrorKind> {
+    let elements: Vec<Value> = match sequence {
+        Value::Cons(_) | Value::Empty => items(sequence).cloned().collect(),
+        Value::Vector(vector) => vector.values().collect(),
+        _ => return Err(ErrorKind::NotAListOrVector(culprit(sequence))),
+    };
     let mut kept: Vec<Value> = Vec::new();
     let mut seen = Index::default();
     for element in elements {
-        if seen.add(element, kept.len(), |at| &kept[at]).is_none() {
-            kept.push(element.clone());
+        if seen.add(&element, kept.len(), |at| &kept[at]).is_none() {
+            kept.push(element);
         }
     }
-    Ok(Value::list(&kept))
+    gather(sequence, &kept)
 }
 
 fn length(collection: &Value) -> Result<Value, ErrorKind> {

@@ -204,9 +204,9 @@ fn distinct_compares_elements_nested_past_the_stacks_reach() {
 }
 
 #[test]
-fn distinct_takes_one_proper_list() {
-    assert_eq!(load("(list\n  (distinct 5))"), "2:3: not a list: 5");
-    assert_eq!(load("(distinct {})"), "1:1: not a list: {}");
+fn distinct_takes_one_list_or_vector() {
+    assert_eq!(load("(list\n  (distinct 5))"), "2:3: not a list or a vector: 5");
+    assert_eq!(load("(distinct {})"), "1:1: not a list or a vector: {}");
     assert_eq!(load("(distinct () ())"), "1:1: wrong number of arguments: distinct");
 }
 
