@@ -1,14 +1,16 @@
 use std::fmt::{self, Display, Formatter, Write};
 
-use crate::reader::{BACKQUOTE, QUOTE};
+use crate::analyzer::items;
+use crate::reader::{BACKQUOTE, QUOTE, VECTOR};
 use crate::table::Table;
 use crate::value::{Cons, Value};
+use crate::vector::{Element, Vector, literal};
 
 const CULPRIT_LENGTH: usize = 40;
 
 enum Piece<'a> {
     Value(&'a Value),
-    Tail(&'a Cons),
+    Tail(&'a Cons, &'static str),
     Text(&'static str),
 }
 
@@ -32,8 +34,8 @@ impl Display for Value {
         while let Some(piece) = pending.pop() {
             let value = match piece {
                 Piece::Value(value) => value,
-                Piece::Tail(cell) => {
-                    f.write_str(tail(cell, &mut pending))?;
+                Piece::Tail(cell, end) => {
+                    f.write_str(tail(cell, end, &mut pending))?;
                     continue;
                 }
                 Piece::Text(text) => {
@@ -53,6 +55,7 @@ impl Display for Value {
                 Self::Float(float) if float.get().fract() == 0.0 => write!(f, "{}.0", float.get()),
                 Self::Float(float) => write!(f, "{}", float.get()),
                 Self::Table(table) => f.write_str(entries(table, &mut pending)),
+                Self::Vector(vector) => elements(vector, f),
                 Self::String(string) => quoted_string(string, f),
                 Self::Function(function) => match &function.code.name {
                     Some(name) => write!(f, "#<function {}>", name.name()),
@@ -102,8 +105,40 @@ fn list<'a>(cell: &'a Cons, pending: &mut Vec<Piece<'a>>) -> &'static str {
         pending.push(Piece::Value(operand));
         return prefix;
     }
-    pending.extend([Piece::Tail(cell), Piece::Value(&cell.first)]);
-    "("
+    match &cell.rest {
+        Value::Cons(parts) if is_vector_form(cell) => {
+            pending.extend([Piece::Tail(parts, "]"), Piece::Value(&parts.first)]);
+            "["
+        }
+        _ => {
+            pending.extend([Piece::Tail(cell, ")"), Piece::Value(&cell.first)]);
+            "("
+        }
+    }
+}
+
+fn is_vector_form(cell: &Cons) -> bool {
+    is_vector(&cell.first) && literal(&items(&cell.rest).cloned().collect::<Vec<_>>()).is_none()
+}
+
+fn elements(vector: &Vector, f: &mut Formatter<'_>) -> fmt::Result {
+    f.write_char('[')?;
+    let element = vector.element();
+    let typed = match element {
+        Element::Int64 => false,
+        Element::Float => vector.length() == 0,
+        _ => true,
+    };
+    if typed {
+        write!(f, ":{}", element.name())?;
+    }
+    for (at, value) in vector.values().enumerate() {
+        if typed || at > 0 {
+            f.write_char(' ')?;
+        }
+        write!(f, "{value}")?;
+    }
+    f.write_char(']')
 }
 
 fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
@@ -117,14 +152,18 @@ fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
     "{"
 }
 
-fn tail<'a>(cell: &'a Cons, pending: &mut Vec<Piece<'a>>) -> &'static str {
-    let Value::Cons(next) = &cell.rest else { return ")" };
-    pending.extend([Piece::Tail(next), Piece::Value(&next.first)]);
+fn tail<'a>(cell: &'a Cons, end: &'static str, pending: &mut Vec<Piece<'a>>) -> &'static str {
+    let Value::Cons(next) = &cell.rest else { return end };
+    pending.extend([Piece::Tail(next, end), Piece::Value(&next.first)]);
     if next.first.is_dots() && !all_dots(&cell.first) { "" } else { " " }
 }
 
 fn all_dots(value: &Value) -> bool {
     matches!(value, Value::Symbol(symbol) if symbol.name().chars().all(|next| next == '.'))
+}
+
+pub(crate) fn is_vector(first: &Value) -> bool {
+    matches!(first, Value::Symbol(operator) if operator.name() == VECTOR)
 }
 
 pub(crate) fn short_form(cell: &Cons) -> Option<(&'static str, &Value)> {

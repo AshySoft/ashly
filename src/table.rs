@@ -373,6 +373,7 @@ pub(crate) fn contents(value: &Value) -> u64 {
                 let entry = |(key, value)| mix(hash(key), hash(value));
                 table.entries().map(entry).fold(8, u64::wrapping_add)
             }
+            Value::Vector(vector) => vector.values().fold(9, |hashed, value| mix(hashed, hash(&value))),
             Value::Function(function) => Rc::as_ptr(function).addr() as u64,
             atom => hash(atom),
         };

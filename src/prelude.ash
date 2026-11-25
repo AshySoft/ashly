@@ -124,6 +124,9 @@
 (fn ~= (x y :rel 0.000001 :abs 0.000001)
   (inner near x y rel abs))
 
+(fn vector (type things)
+  (inner vector type (if (fn? things) (collect things) things)))
+
 (fn listed (value)
   (if (list? value) value (list value)))
 
@@ -147,7 +150,7 @@
       (let ((n -1))
         (fn (end)
           (if (< (+ n 1) things) (set n (+ n 1)) end)))
-      (or (table? things) (string? things))
+      (or (table? things) (string? things) (vector? things))
       (generator (collect things))
       (for (_ things) ())))
 
@@ -172,7 +175,7 @@
 (fn zip (things more...)
   (if (or (fn? things) (any? 'fn? more))
       (let ((beside (fn (side)
-                      (if (or (list? side) (table? side) (fn? side))
+                      (if (or (list? side) (table? side) (vector? side) (fn? side))
                           (generator side)
                           (always side))))
             (generators (cons (generator things) (map beside more)))
@@ -395,7 +398,7 @@
 
 (fn interleave (things more...)
   (let ((interleaved (chain (zip things more...))))
-    (if (or (table? things) (string? things))
+    (if (or (table? things) (string? things) (vector? things))
         (inner gather things (reverse interleaved))
         interleaved)))
 

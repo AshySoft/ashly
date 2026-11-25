@@ -109,6 +109,7 @@ impl<'a> Compiler<'a> {
             | Op::Closure(_)
             | Op::ListEnd
             | Op::CallEnd(_)
+            | Op::VectorEnd(_)
             | Op::TableEnd(_)
             | Op::Spread(_)
             | Op::Arg(_)
@@ -136,7 +137,9 @@ impl<'a> Compiler<'a> {
         let state = self.state();
         match op {
             Op::ListStart => state.builders += 1,
-            Op::ListEnd | Op::CallEnd(_) | Op::TableEnd(_) | Op::Markers(_) | Op::Spread(_) => state.builders -= 1,
+            Op::ListEnd | Op::CallEnd(_) | Op::VectorEnd(_) | Op::TableEnd(_) | Op::Markers(_) | Op::Spread(_) => {
+                state.builders -= 1;
+            }
             Op::Match { .. } => state.windows += 1,
             Op::LeaveList => state.windows -= 1,
             _ => {}
@@ -684,6 +687,10 @@ impl<'a> Compiler<'a> {
             Template::List(parts, home) => {
                 self.parts(parts, at);
                 self.emit(home.map_or(Op::ListEnd, Op::CallEnd), at);
+            }
+            Template::Vector(parts, home) => {
+                self.parts(parts, at);
+                self.emit(Op::VectorEnd(*home), at);
             }
             Template::Table(keys, parts) => {
                 self.parts(parts, at);

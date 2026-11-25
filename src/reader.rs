@@ -6,11 +6,13 @@ use crate::numbers::read;
 use crate::printer::culprit;
 use crate::table::Table;
 use crate::value::{Float, Symbol, Symbols, Value};
+use crate::vector::literal;
 
 pub(crate) const DEPTH_LIMIT: usize = 1000;
 pub(crate) const QUOTE: &str = "quote";
 pub(crate) const BACKQUOTE: &str = "backquote";
 pub(crate) const DOTS: &str = "...";
+pub(crate) const VECTOR: &str = "vector-of";
 
 pub(crate) struct Reader<'a> {
     text: &'a str,
@@ -29,6 +31,7 @@ struct Open {
 enum Kind {
     List(Vec<Value>),
     Table { table: Table, key: Option<(Value, Position)> },
+    Vector { parts: Vec<Value>, places: Vec<Position>, operator: Symbol },
     Quote { prefix: &'static str, operator: Symbol },
     Comma { prefix: &'static str },
 }
@@ -46,12 +49,12 @@ impl<'a> Reader<'a> {
             let mut here = self.position;
             let value = match self.peek() {
                 None => return self.open.last().map_or(Ok(None), |open| Err(open.unfinished())),
-                Some(closer @ (')' | '}')) => {
+                Some(closer @ (')' | '}' | ']')) => {
                     let value;
                     (value, here) = self.close(closer)?;
                     value
                 }
-                Some(opener @ ('(' | '{' | '\'' | '`' | ',')) => {
+                Some(opener @ ('(' | '{' | '[' | '\'' | '`' | ',')) => {
                     self.nest(opener, symbols)?;
                     continue;
                 }
@@ -98,6 +101,7 @@ impl<'a> Reader<'a> {
         let kind = match opener {
             '(' => Kind::List(Vec::new()),
             '{' => Kind::Table { table: Table::placed(at), key: None },
+            '[' => Kind::Vector { parts: Vec::new(), places: Vec::new(), operator: symbols.intern(VECTOR) },
             '\'' => Kind::Quote { prefix: "'", operator: symbols.intern(QUOTE) },
             '`' => Kind::Quote { prefix: "`", operator: symbols.intern(BACKQUOTE) },
             _ if self.peek() == Some('@') => {
@@ -114,7 +118,7 @@ impl<'a> Reader<'a> {
             Kind::Comma { .. } => (depth, backquotes - 1),
             _ if depth == DEPTH_LIMIT => return Err(ErrorKind::TooDeep.at(at)),
             Kind::Quote { prefix: "`", .. } => (depth + 1, backquotes + 1),
-            Kind::List(_) | Kind::Table { .. } | Kind::Quote { .. } => (depth + 1, backquotes),
+            Kind::List(_) | Kind::Table { .. } | Kind::Vector { .. } | Kind::Quote { .. } => (depth + 1, backquotes),
         };
         self.open.push(Open { at, depth, backquotes, kind });
         Ok(())
@@ -123,11 +127,18 @@ impl<'a> Reader<'a> {
     fn close(&mut self, closer: char) -> Result<(Value, Position), Error> {
         let here = self.position;
         self.bump();
-        let unmatched = if closer == ')' { ErrorKind::UnmatchedParen } else { ErrorKind::UnmatchedBrace };
+        let unmatched = match closer {
+            ')' => ErrorKind::UnmatchedParen,
+            '}' => ErrorKind::UnmatchedBrace,
+            _ => ErrorKind::UnmatchedBracket,
+        };
         match (self.open.pop(), closer) {
-            (Some(Open { at, kind: Kind::List(items), .. }), ')') => {
-                Ok((items.into_iter().rfold(Value::Empty, |rest, first| Value::cons(first, rest, Some(at))), at))
-            }
+            (Some(Open { at, kind: Kind::List(items), .. }), ')') => Ok((list(items, at), at)),
+            (Some(Open { at, kind: Kind::Vector { parts, places, operator }, .. }), ']') => match literal(&parts) {
+                Some(Ok(vector)) => Ok((Value::Vector(Rc::new(vector)), at)),
+                Some(Err((part, kind))) => Err(kind.at(places[part])),
+                None => Ok((Value::cons(Value::Symbol(operator), list(parts, at), Some(at)), at)),
+            },
             (Some(Open { kind: Kind::Table { key: Some((key, at)), .. }, .. }), '}') => {
                 Err(ErrorKind::NoKeyValue(culprit(key)).at(at))
             }
@@ -145,6 +156,11 @@ impl<'a> Reader<'a> {
                 None => return Ok(Some(value)),
                 Some(Open { kind: Kind::List(items), .. }) => {
                     items.push(value);
+                    return Ok(None);
+                }
+                Some(Open { kind: Kind::Vector { parts, places, .. }, .. }) => {
+                    parts.push(value);
+                    places.push(here);
                     return Ok(None);
                 }
                 Some(Open { kind: Kind::Table { table, key }, .. }) => {
@@ -213,10 +229,15 @@ impl Open {
         let kind = match &self.kind {
             Kind::List(_) => ErrorKind::UnclosedList,
             Kind::Table { .. } => ErrorKind::UnclosedTable,
+            Kind::Vector { .. } => ErrorKind::UnclosedVector,
             Kind::Quote { prefix, .. } | Kind::Comma { prefix } => ErrorKind::EndsAfter(prefix),
         };
         kind.at(self.at)
     }
+}
+
+fn list(items: Vec<Value>, at: Position) -> Value {
+    items.into_iter().rfold(Value::Empty, |rest, first| Value::cons(first, rest, Some(at)))
 }
 
 fn enter(table: &mut Table, key: &mut Option<(Value, Position)>, value: Value, at: Position) -> Result<(), Error> {
@@ -276,7 +297,7 @@ fn is_token(text: &str) -> bool {
 }
 
 fn ends_token(next: char) -> bool {
-    next.is_whitespace() || matches!(next, '(' | ')' | '{' | '}' | '\'' | '`' | ',' | '"' | ';')
+    next.is_whitespace() || matches!(next, '(' | ')' | '{' | '}' | '[' | ']' | '\'' | '`' | ',' | '"' | ';')
 }
 
 fn word(token: &str, unsigned: &str, radix: u32) -> Result<Value, ErrorKind> {

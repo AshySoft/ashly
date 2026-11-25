@@ -14,6 +14,7 @@ use crate::sleep::{duration, sleep};
 use crate::strings::write_text;
 use crate::table::Table;
 use crate::value::{Cons, Function, Symbol, Value};
+use crate::vector::literal;
 use crate::walk::{self, PLACE, Place, advance, beside, generator, start};
 use crate::{Interpreter, Operator};
 
@@ -629,10 +630,17 @@ impl Interpreter {
                 m.stack.push(parts.into_iter().rfold(Value::Empty, |rest, first| Value::cons(first, rest, None)));
             }
             Op::CallEnd(source) => {
-                let mut parts = m.builders.pop().expect(BUILDING).into_iter();
-                let first = parts.next().expect("a call is built with its operator");
-                let rest = parts.rfold(Value::Empty, |rest, first| Value::cons(first, rest, None));
-                m.stack.push(Value::cons(first, rest, Some(Position::start(source))));
+                let parts = m.builders.pop().expect(BUILDING);
+                m.stack.push(written(parts, source));
+            }
+            Op::VectorEnd(source) => {
+                let parts = m.builders.pop().expect(BUILDING);
+                let made = match literal(&parts[1..]) {
+                    Some(Ok(vector)) => Value::Vector(Rc::new(vector)),
+                    Some(Err((_, kind))) => return Err(self.fail(kind)),
+                    None => written(parts, source),
+                };
+                m.stack.push(made);
             }
             Op::TableEnd(keys) => {
                 let values = m.builders.pop().expect(BUILDING);
@@ -924,4 +932,11 @@ fn check_keywords(extra: &[Value], keys: &[Symbol]) -> Result<(), ErrorKind> {
         [other, ..] => Err(ErrorKind::NotAKeyword(culprit(other))),
         [] => Ok(()),
     }
+}
+
+fn written(parts: Vec<Value>, source: u32) -> Value {
+    let mut parts = parts.into_iter();
+    let first = parts.next().expect("a form is built with its operator");
+    let rest = parts.rfold(Value::Empty, |rest, first| Value::cons(first, rest, None));
+    Value::cons(first, rest, Some(Position::start(source)))
 }

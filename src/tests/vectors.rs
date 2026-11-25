@@ -1,0 +1,340 @@
+use super::{interpreter, load, shown};
+
+fn each(cases: &[(&str, &str)]) {
+    for (form, shown) in cases {
+        assert_eq!(load(form), *shown, "{form}");
+    }
+}
+
+#[test]
+fn a_literal_is_a_vector_of_its_numbers() {
+    each(&[
+        ("[1 2 3]", "[1 2 3]"),
+        ("[1.5 2.0]", "[1.5 2.0]"),
+        ("[:uint8 1 2 3]", "[:uint8 1 2 3]"),
+        ("[:float 1 2.5]", "[1.0 2.5]"),
+        ("(list [] [:float] [:uint8] [:int64 1] [:int64])", "([] [:float] [:uint8] [1] [])"),
+        ("(list [1] '[1] '([1] a) '{a [1]} {a [1 2]})", "([1] [1] ([1] a) {a [1]} {a [1 2]})"),
+        ("(list[1 2][3])", "([1 2] [3])"),
+        ("[0xff 0b11 -4]", "[255 3 -4]"),
+        ("[:uint64 18446744073709551615]", "[:uint64 18446744073709551615]"),
+    ]);
+}
+
+#[test]
+fn a_literals_elements_are_evaluated() {
+    each(&[
+        ("(let ((x 1)) [x (+ x 1) 3])", "[1 2 3]"),
+        ("(let ((x 1)) [:uint8 x (+ x 1)])", "[:uint8 1 2]"),
+        ("(let ((x 1.5)) [x 2.0])", "[1.5 2.0]"),
+        ("(let ((l '(2 3))) [1 l... 4 l...])", "[1 2 3 4 2 3]"),
+        ("(let ((l ())) (list [l...] [:float l...]))", "([] [:float])"),
+        (
+            "(let ((seen ())) (list [(begin (set seen (cons 1 seen)) 1) (begin (set seen (cons 2 seen)) 2)] seen))",
+            "([1 2] (2 1))",
+        ),
+        ("(list [pi] [:float int8-max])", "([3.141592653589793] [127.0])"),
+    ]);
+}
+
+#[test]
+fn an_element_a_literal_has_no_room_for_is_an_error_where_it_stands() {
+    each(&[
+        ("(list\n  [1 2 3.5])", "2:8: not all of one kind: 3.5"),
+        ("[1.5\n 2]", "2:2: not all of one kind: 2"),
+        ("'[:uint8 1 300]", "1:12: out of range for uint8: 300"),
+        ("[:int64 1.5]", "1:9: not an integer: 1.5"),
+        ("[18446744073709551615]", "1:2: out of range for int64: 18446744073709551615"),
+        ("[:int 1]", "1:2: not a vector's type: :int"),
+        ("[:int]", "1:2: not a vector's type: :int"),
+    ]);
+}
+
+#[test]
+fn an_element_a_literal_evaluates_to_is_a_number_of_its_type() {
+    each(&[
+        ("(list\n  ['a 1])", "2:3: not a number: a"),
+        ("(let ((x 'a)) [1 x])", "1:15: not a number: a"),
+        ("(let ((x 300)) [:uint8 x])", "1:16: out of range for uint8: 300"),
+        ("(let ((x 1)) [x 2.5])", "1:14: not all of one kind: 2.5"),
+        ("(let ((x 2.5)) [:int8 x])", "1:16: not an integer: 2.5"),
+        ("(let ((x :uint8)) [x 1])", "1:19: not a number: :uint8"),
+        ("(let ((x 1)) [:int x])", "1:14: not a vector's type: :int"),
+        ("(let ((x 1)) [1 x 2 :a])", "1:14: not a number: :a"),
+        ("[x]", "1:1: undefined variable: x"),
+        ("[[1] 2]", "1:1: not a number: [1]"),
+    ]);
+}
+
+#[test]
+fn each_type_holds_its_numbers_and_no_others() {
+    let mut interpreter = interpreter();
+    for kind in ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"] {
+        let mut load = |form: &str| shown(interpreter.load(&form.replace("KIND", kind)));
+        let ends = load("(list KIND-min KIND-max)");
+        assert_eq!(load("(collect (vector :KIND (list KIND-min KIND-max)))"), ends);
+        for past in ["(- KIND-min 1)", "(+ KIND-max 1)"] {
+            let refused = format!("1:1: out of range for {kind}: {}", load(past));
+            assert_eq!(load(&format!("(vector :KIND (list {past}))")), refused);
+        }
+        assert_eq!(load("(vector :KIND '(1.0))"), "1:1: not an integer: 1.0");
+        assert_eq!(load("(list (vector-type [:KIND]) (vector-type [:KIND 1]))"), format!("(:{kind} :{kind})"));
+    }
+    each(&[
+        ("(vector :float '(1 2.5 -0.0 18446744073709551616))", "[1.0 2.5 0.0 18446744073709552000.0]"),
+        (
+            "(vector :float (list (expt 10 400)))",
+            "1:1: float out of range: 1000000000000000000000000000000000000000...",
+        ),
+        ("(list (vector-type []) (vector-type [1]) (vector-type [1.5]))", "(:int64 :int64 :float)"),
+    ]);
+}
+
+#[test]
+fn vector_takes_a_type_and_anything_for_goes_over() {
+    each(&[
+        ("(vector :uint8 '(1 2 3))", "[:uint8 1 2 3]"),
+        (
+            "(list (vector :int16 4) (vector :int64 (range 1 3)) (vector :float ()))",
+            "([:int16 0 1 2 3] [1 2 3] [:float])",
+        ),
+        (
+            "(list (vector :uint8 [1 2]) (vector :float [:int8 1 -2]) (vector :int64 [1 2]))",
+            "([:uint8 1 2] [1.0 -2.0] [1 2])",
+        ),
+        ("(vector :uint8 (map '+ (generator '(1 2))))", "[:uint8 1 2]"),
+        ("(vector :uint8 \"ab\")", "1:1: not a number: \"a\""),
+        ("(vector :uint8 '(1 a))", "1:1: not a number: a"),
+        ("(vector :uint8 [1 300])", "1:1: out of range for uint8: 300"),
+        ("(vector :int '(1))", "1:1: not a vector's type: :int"),
+        ("(vector 'uint8 '(1))", "1:1: not a vector's type: uint8"),
+        ("(vector :uint8 'a)", "1:1: not a list, a vector, a table, a string, an integer or a generator: a"),
+        ("(vector '(1 2))", "1:1: wrong number of arguments: vector"),
+        ("(vector-type '(1))", "1:1: not a vector: (1)"),
+        (
+            "(list (vector? [1]) (vector? '(1)) (vector? {a 1}) (type [1]) (list? [1]))",
+            "(true false false vector false)",
+        ),
+    ]);
+}
+
+#[test]
+fn a_position_reads_an_element() {
+    each(&[
+        ("(let ((v [10 20 30])) (list (get v 0) (nth v 2) (get-each v 2 0) (get-each v)))", "(10 30 (30 10) ())"),
+        (
+            "(list (has-key? [1 2] 1) (has-key? [1 2] 2) (has-key? [1 2] -1) (has-key? [] 0))",
+            "(true false false false)",
+        ),
+        (
+            "(list (length [1 2]) (length []) (empty? []) (empty? [1]) (has? [1 2] 2.0) (has? [1 2] 3))",
+            "(2 0 true false true false)",
+        ),
+        ("(get [1 2] 2)", "1:1: no such element: 2"),
+        ("(nth [1 2] -1)", "1:1: no such element: -1"),
+        ("(get-each [1 2] 0 9)", "1:1: no such element: 9"),
+        ("(nth [1 2] (expt 2 64))", "1:1: no such element: 18446744073709551616"),
+        ("(get [1 2] 'a)", "1:1: not an integer: a"),
+        ("(get [1 2] 1.0)", "1:1: not an integer: 1.0"),
+        ("(has-key? [1 2] 'a)", "1:1: not an integer: a"),
+    ]);
+}
+
+#[test]
+fn going_over_a_vector_gives_its_elements() {
+    each(&[
+        ("(let ((sum 0)) (for (n [1 2 3]) (set sum (+ sum n))) sum)", "6"),
+        (
+            "(list (map '- [1 2]) (map 'list [1.5]) (collect [:uint8 1 2]) (reduce '+ [1 2 3] 0))",
+            "((-1 -2) ((1.5)) (1 2) 6)",
+        ),
+        (
+            "(list (count 'even? [1 2 4]) (find 'even? [1 2 4]) (position 'even? [1 2 4]) (any? 'odd? [2]) (every? 'odd? [1]))",
+            "(2 2 1 false true)",
+        ),
+        (
+            "(list (zip [1 2] '(a b)) (zip '(a b) [1 2]) (zip '(a b c) [1 2]))",
+            "(((1 a) (2 b)) ((a 1) (b 2)) ((a 1) (b 2)))",
+        ),
+        ("(let ((seen ())) (for ((a b) (zip [1 2] [3 4])) (set seen (cons (+ a b) seen))) seen)", "(6 4)"),
+        (
+            "(list (join [1 2] :separator \"-\") (flatten (list [1] '([2]))) (chain '([1 2] (3))))",
+            "(\"1-2\" ([1] [2]) (1 2 3))",
+        ),
+        (
+            "(list (collect (generator [1 2])) (collect (take (generator [1 2 3]) 2)) (distinct (list [1] [1.0] [:uint8 1])))",
+            "((1 2) (1 2) ([1]))",
+        ),
+        ("(list (min (collect [3 1 2])...) (max (list [1])...) )", "1:34: can't be ordered: [1]"),
+    ]);
+}
+
+#[test]
+fn what_keeps_the_kind_of_things_gives_a_vector_of_the_same_type() {
+    each(&[
+        (
+            "(list (filter 'even? [:uint8 1 2 3 4]) (remove 'even? [:uint8 1 2 3 4]) (filter 'even? [:uint8 1]))",
+            "([:uint8 2 4] [:uint8 1 3] [:uint8])",
+        ),
+        (
+            "(list (separate 'even? [1 2 3]) (partition [1 2 3] 2) (cut [:int8 1 2 3]))",
+            "(([2] [1 3]) ([1 2] [3]) ([:int8 1 2] [:int8 3]))",
+        ),
+        (
+            "(list (take [1 2 3] 2) (take [1 2 3] -2) (take [1] 9) (drop [1 2 3] 1) (drop [1 2 3] -1) (drop [:int8 1] 2))",
+            "([1 2] [2 3] [1] [2 3] [1 2] [:int8])",
+        ),
+        ("(list (slice [1 2 3 4] :from 1 :to 3) (slice [1 2] :from 5) (slice [1 2] :from 1 :to 0))", "([2 3] [] [])"),
+        (
+            "(list (take-while 'odd? [1 3 4 5]) (drop-while 'odd? [1 3 4 5]) (take-until 'even? [1 2 3]) (drop-until 'even? [1 2 3]))",
+            "([1 3] [4 5] [1 2] [3])",
+        ),
+        (
+            "(list (sort [:uint8 3 1 2]) (sort [3 1 2] :reverse true) (sort [1.5 -2.5] :by 'abs) (reverse [:int8 1 2 3]))",
+            "([:uint8 1 2 3] [3 2 1] [1.5 -2.5] [:int8 3 2 1])",
+        ),
+        (
+            "(list (repeat [:uint8 0] :n 3) (repeat [1 2] :n 2) (repeat [1]) (cycle [1 2 3] :from -1 :to 4))",
+            "([:uint8 0 0 0] [1 2 1 2] [] [3 1 2 3 1])",
+        ),
+        (
+            "(list (replace [:uint8 1 2 1] '(1) [7 8]) (interleave [1 2] [:uint8 3 4]) (interleave '(a) [1]))",
+            "([:uint8 7 8 2 7 8] [1 3 2 4] (a 1))",
+        ),
+        (
+            "(list (search [1 2 3] '(2 3)) (search '(1 2) [2]) (mismatch [1 2] '(1 3)) (starts-with? [1 2] [1]) (ends-with? [1 2] '(2)))",
+            "(1 1 1 true true)",
+        ),
+        ("(replace [:uint8 1] [1] [300])", "1:1: out of range for uint8: 300"),
+        ("(interleave [1] '(a))", "1:1: not a number: a"),
+    ]);
+}
+
+#[test]
+fn append_of_vectors_gives_one_of_the_firsts_type() {
+    each(&[
+        ("(append [1 2] [3] [] [4 5])", "[1 2 3 4 5]"),
+        ("(list (append [:uint8 1] [2]) (append [1.5] [2]) (append [:uint8]))", "([:uint8 1 2] [1.5 2.0] [:uint8])"),
+        ("(let ((v [1 2])) (list (append v [3]) (append v [4]) v))", "([1 2 3] [1 2 4] [1 2])"),
+        ("(append [:uint8 1] [300])", "1:1: out of range for uint8: 300"),
+        ("(append [1] [2.5])", "1:1: not an integer: 2.5"),
+        ("(append [1] '(2))", "1:1: not a vector: (2)"),
+        ("(append '(1) [2])", "1:1: not a list: [2]"),
+    ]);
+}
+
+#[test]
+fn vectors_are_equal_by_their_elements() {
+    each(&[
+        (
+            "(list (= [1 2] [:uint8 1 2] [1.0 2.0]) (= [1 2] [1 3]) (= [1] [1 2]) (= [] [:float]))",
+            "(true false false true)",
+        ),
+        (
+            "(list (= [1 2] '(1 2)) (= [] ()) (= [1] 1) (= '([1]) '([1.0])) (= {a [1]} {a [1.0]}))",
+            "(false false false true true)",
+        ),
+        ("(= [:uint64 18446744073709551615] [18446744073709552000.0])", "false"),
+        ("(list (< [1] [2]))", "1:7: can't be ordered: [1]"),
+        ("(sort '([2] [1]))", "1:1: can't be ordered: [2]"),
+        ("(table [1] 2)", "1:1: not a key: [1]"),
+        ("{[1] 2}", "1:2: not a key: [1]"),
+        ("(distinct '([1 2] [:uint8 1 2] [2 1]))", "([1 2] [2 1])"),
+    ]);
+}
+
+#[test]
+fn a_long_vector_reads_back_every_element() {
+    each(&[
+        (
+            "(let ((v (vector :int64 40000))) (list (length v) (get v 0) (get v 31) (get v 32) (get v 1056) (get v 39999)))",
+            "(40000 0 31 32 1056 39999)",
+        ),
+        ("(let ((v (vector :int32 5000)) (at 0)) (for (n v) (if (= n at) (set at (+ at 1)) ())) at)", "5000"),
+        (
+            "(= (vector :int16 (collect 3000)) (vector :float 3000) (append (vector :int16 1500) (vector :int16 (range 1500 2999))))",
+            "true",
+        ),
+        ("(let ((v (repeat [:uint8 0] :n 70000))) (list (length v) (has? v 1)))", "(70000 false)"),
+        (
+            "(= (reverse (reverse (vector :float 2000))) (vector :float 2000) (slice (vector :int64 3000) :to 2000))",
+            "true",
+        ),
+    ]);
+}
+
+#[test]
+fn a_literal_of_anything_but_numbers_is_a_list_as_data() {
+    each(&[
+        ("'[x 2]", "[x 2]"),
+        (
+            "(list (list? '[x 2]) (first '[x 2]) (length '[:uint8 x]) (= '[x 2] '(vector-of x 2)))",
+            "(true vector-of 3 true)",
+        ),
+        (
+            "(list '(vector-of 1 2) '(vector-of) '(vector-of :uint8 1) '(vector-of :a) '[:a x] '[1 :a] '(a vector-of x))",
+            "((vector-of 1 2) (vector-of) (vector-of :uint8 1) (vector-of :a) [:a x] [1 :a] (a vector-of x))",
+        ),
+        ("'(f [x xs... (g y)] [1])", "(f [x xs... (g y)] [1])"),
+        ("(list (vector-of 1 2) (vector-of :uint8 3) (vector-of))", "([1 2] [:uint8 3] [])"),
+        ("(expand-all '(and [(and a b) 1] c))", "(if [(if a b false) 1] c false)"),
+    ]);
+}
+
+#[test]
+fn a_template_fills_a_literal_in() {
+    each(&[
+        ("(let ((x 3)) `[,x 2])", "[3 2]"),
+        ("(let ((x 3)) `[:uint8 ,x 2])", "[:uint8 3 2]"),
+        ("(let ((l '(1 2))) `(a [,@l 3] [,@l x]))", "(a [1 2 3] [1 2 x])"),
+        ("`[x 2]", "[x 2]"),
+        ("(let ((x 300)) `[:uint8 ,x])", "1:16: out of range for uint8: 300"),
+        (
+            "(macro pair (a b) `[,a ,b]) (let ((x 1)) (list (pair x 2) (pair 3 4) (pair 1.5 2.0)))",
+            "([1 2] [3 4] [1.5 2.0])",
+        ),
+        (
+            "(macro m (x) `(list ,x ,(list? x) ,(vector? x))) (let ((a 1)) (list (m [a 1]) (m [1 2])))",
+            "(([1 1] true false) ([1 2] false true))",
+        ),
+        ("`(a `[,,(+ 1 2) x])", "(a `[,3 x])"),
+    ]);
+}
+
+#[test]
+fn a_literal_is_no_syntax() {
+    for (form, error) in [
+        ("(let [a 1] a)", "1:1: malformed let"),
+        ("(let ([a 1]) a)", "1:1: malformed let"),
+        ("(let (([a b] '(1 2))) a)", "1:1: malformed pattern"),
+        ("(fn [a b] a)", "1:1: malformed parameter list"),
+        ("(fn f ([a b]) a)", "1:1: malformed pattern"),
+        ("(for [x 3] x)", "1:1: malformed for"),
+        ("(for [x] x)", "1:1: malformed for"),
+        ("(flet [f () 1] 1)", "1:1: malformed flet"),
+        ("(case 1 [x 1])", "1:1: malformed case"),
+        ("(case 1 ([1 x] 1))", "1:1: malformed case"),
+        ("(case 1 ([1] 1))", "1:1: malformed case"),
+        ("(fn vector-of (x) x)", "1:1: reserved name: vector-of, write #vector-of to define your own"),
+    ] {
+        let shown = load(form);
+        assert_eq!(shown.split_once(": ").unwrap().1, error.split_once(": ").unwrap().1, "{form}");
+    }
+}
+
+#[test]
+fn brackets_match() {
+    each(&[
+        ("[1 2", "1:1: unclosed vector"),
+        ("(list [1 2)", "1:11: unmatched )"),
+        ("(list 1]", "1:8: unmatched ]"),
+        ("[(+ 1 2]", "1:8: unmatched ]"),
+        ("]", "1:1: unmatched ]"),
+        ("['", "1:2: nothing after '"),
+        ("[1 ']", "1:4: nothing after '"),
+        ("(list 'a[1]'b)", "(a [1] b)"),
+        ("(symbol \"a[b\")", "1:1: not a name: \"a[b\""),
+    ]);
+    let deep = format!("'{}{}", "[a ".repeat(1001), "]".repeat(1001));
+    assert_eq!(load(&deep), "1:2999: lists nested more than 1000 deep");
+}

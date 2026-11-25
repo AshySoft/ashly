@@ -9,6 +9,7 @@ use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
 use crate::reader::DOTS;
 use crate::table::{Entry, Node, Table};
+use crate::vector::Vector;
 
 #[derive(Clone)]
 pub enum Value {
@@ -22,6 +23,7 @@ pub enum Value {
     Keyword(Symbol),
     Cons(Rc<Cons>),
     Table(Rc<Table>),
+    Vector(Rc<Vector>),
     String(Rc<String>),
     Function(Rc<Function>),
     Comma(Rc<Cons>),
@@ -79,7 +81,10 @@ impl Value {
     }
 
     pub(crate) fn is_key(&self) -> bool {
-        !matches!(self, Self::Cons(_) | Self::Table(_) | Self::Function(_) | Self::Comma(_) | Self::CommaAt(_))
+        !matches!(
+            self,
+            Self::Cons(_) | Self::Table(_) | Self::Vector(_) | Self::Function(_) | Self::Comma(_) | Self::CommaAt(_)
+        )
     }
 
     pub(crate) fn cons(first: Value, rest: Value, position: Option<Position>) -> Value {

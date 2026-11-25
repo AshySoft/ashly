@@ -66,7 +66,7 @@ fn a_key_get_each_does_not_find_is_an_error() {
         ("(get-each '(a 1) 'z 'a)", "1:1: no such key: z"),
         ("(get-each {a 1} '(a))", "1:1: not a key: (a)"),
         ("(get-each '((a 1) 5) 'a 'b)", "1:1: not a pair: 5"),
-        ("(get-each 5)", "1:1: not a list or a table: 5"),
+        ("(get-each 5)", "1:1: not a list, a vector or a table: 5"),
         ("(get-each)", "1:1: wrong number of arguments: get-each"),
     ]);
 }
@@ -103,8 +103,8 @@ fn a_list_that_holds_no_keys_and_values_is_an_error_where_it_is_read() {
 #[test]
 fn anything_but_a_table_or_a_list_holds_no_keys() {
     for function in ["get", "has-key?"] {
-        assert_eq!(load(&format!("({function} 5 'a)")), "1:1: not a list or a table: 5");
-        assert_eq!(load(&format!("({function} \"ab\" 0)")), "1:1: not a list or a table: \"ab\"");
+        assert_eq!(load(&format!("({function} 5 'a)")), "1:1: not a list, a vector or a table: 5");
+        assert_eq!(load(&format!("({function} \"ab\" 0)")), "1:1: not a list, a vector or a table: \"ab\"");
     }
 }
 

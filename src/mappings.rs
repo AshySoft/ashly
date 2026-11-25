@@ -9,6 +9,7 @@ use crate::printer::culprit;
 use crate::strings::write_text;
 use crate::table::{Table, contents};
 use crate::value::Value;
+use crate::vector::Vector;
 
 type Association<'a> = (&'a Value, &'a Value);
 
@@ -36,8 +37,11 @@ pub(crate) fn lookup<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a V
     if let Value::Table(table) = mapping {
         return table.get(key);
     }
+    if !mapping.is_list() {
+        return Err(ErrorKind::HoldsNothing(culprit(mapping)));
+    }
     let same = equal_to(key);
-    for association in read(mapping)? {
+    for association in associations(mapping, paired(mapping)) {
         let (held, value) = association?;
         if same(held) {
             return Ok(Some(value));
@@ -79,7 +83,7 @@ pub(crate) fn is_plist(value: &Value) -> bool {
 }
 
 fn read(list: &Value) -> Result<impl Iterator<Item = Result<Association<'_>, ErrorKind>>, ErrorKind> {
-    if list.is_list() { Ok(associations(list, paired(list))) } else { Err(ErrorKind::HoldsNothing(culprit(list))) }
+    if list.is_list() { Ok(associations(list, paired(list))) } else { Err(ErrorKind::NotAMapping(culprit(list))) }
 }
 
 fn paired(list: &Value) -> bool {
@@ -130,7 +134,7 @@ pub(crate) fn with(mappings: &[Value]) -> Result<Value, ErrorKind> {
             Ok(made(table))
         }
         Value::Cons(_) | Value::Empty => merge(mappings),
-        other => Err(ErrorKind::HoldsNothing(culprit(other))),
+        other => Err(ErrorKind::NotAMapping(culprit(other))),
     }
 }
 
@@ -213,6 +217,7 @@ pub(crate) fn gather(given: &Value, things: &[Value]) -> Result<Value, ErrorKind
             }
             Value::String(Rc::new(text))
         }
+        Value::Vector(vector) => Value::Vector(Rc::new(Vector::of(vector.element(), things)?)),
         _ => Value::list(things),
     })
 }

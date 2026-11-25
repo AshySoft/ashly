@@ -6,15 +6,17 @@ use std::{iter, mem, ptr};
 use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::modules;
-use crate::printer::{culprit, short_form};
-use crate::reader::{DEPTH_LIMIT, DOTS};
+use crate::printer::{culprit, is_vector, short_form};
+use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
 use crate::table::Table;
 use crate::value::{Cons, Symbol, Value};
+use crate::vector::Element;
 use crate::{Interpreter, Operator};
 
-pub(crate) const RESERVED: [&str; 16] = [
+pub(crate) const RESERVED: [&str; 17] = [
     "quote",
     "backquote",
+    "vector-of",
     "if",
     "begin",
     "set",
@@ -79,6 +81,7 @@ pub(crate) enum Template {
     Unquote(Box<Node>),
     Splice(Box<Node>),
     List(Box<[Template]>, Option<u32>),
+    Vector(Box<[Template]>, u32),
     Table(Box<[Value]>, Box<[Template]>),
     Marker(Box<Template>, bool),
 }
@@ -436,6 +439,7 @@ impl<'a> Analyzer<'a> {
         match form {
             "quote" => quote(parts, at),
             "backquote" => self.backquote(parts, at),
+            "vector-of" => self.vector(parts, at),
             "if" => self.branch(parts, at),
             "case" => self.case(parts, at),
             "begin" => self.begin(parts, at),
@@ -451,6 +455,19 @@ impl<'a> Analyzer<'a> {
             "var" => self.var(parts, at),
             _ => unreachable!("a form is special or a call"),
         }
+    }
+
+    fn vector(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let (element, numbers) = match parts {
+            [element @ Value::Keyword(_), numbers @ ..] => (*element, numbers),
+            numbers => (&Value::False, numbers),
+        };
+        if let Value::Keyword(_) = element {
+            placed(Element::of(element), at)?;
+        }
+        let made = Callee::Builtin(Builtin::VectorOf, self.interpreter.symbols.intern(VECTOR));
+        let arguments: Vec<&Value> = iter::once(element).chain(numbers.iter().copied()).collect();
+        self.call_to(|_| Ok(made), &arguments, at)
     }
 
     fn call(&mut self, operator: &Symbol, home: Home, arguments: &[&Value], at: Position) -> Analysis<Kind> {
@@ -563,7 +580,7 @@ impl<'a> Analyzer<'a> {
 
     fn clause(&mut self, clause: &Value, at: Position) -> Analysis<Clause> {
         let at = self.place(clause, at);
-        let parts = elements(clause).unwrap_or_default();
+        let parts = written(clause).unwrap_or_default();
         let &[values, ref body @ ..] = parts.as_slice() else { return malformed("case", at) };
         let Some(values) = case_values(values).filter(|_| !body.is_empty()) else { return malformed("case", at) };
         Ok((values, self.body(body, at, Place::Inner)?))
@@ -607,7 +624,7 @@ impl<'a> Analyzer<'a> {
 
     fn bindings(&mut self, bindings: &Value, at: Position) -> Analysis<Box<[Binding]>> {
         let list = self.place(bindings, at);
-        let Some(bindings) = elements(bindings) else { return malformed("let", list) };
+        let Some(bindings) = written(bindings) else { return malformed("let", list) };
         let mut bound = Vec::with_capacity(bindings.len());
         for binding in bindings {
             bound.push(self.binding(binding, self.place(binding, list), "let")?);
@@ -637,7 +654,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn binding(&mut self, binding: &Value, at: Position, form: &'static str) -> Analysis<Binding> {
-        let Some(&[target, value]) = elements(binding).as_deref() else { return malformed(form, at) };
+        let Some(&[target, value]) = written(binding).as_deref() else { return malformed(form, at) };
         if matches!(target, Value::Cons(_)) {
             let value = self.form(value, at, Place::Inner)?;
             return Ok(Binding { target: self.target(target, at, &mut HashSet::new(), Shape::Pattern)?, value, at });
@@ -677,12 +694,12 @@ impl<'a> Analyzer<'a> {
         at: Position,
     ) -> Analysis<Vec<Definition<'v>>> {
         let list = self.place(functions, at);
-        let Some(functions) = elements(functions) else { return malformed("flet", list) };
+        let Some(functions) = written(functions) else { return malformed("flet", list) };
         let mut names = HashSet::new();
         let mut definitions = Vec::with_capacity(functions.len());
         for (member, function) in functions.into_iter().enumerate() {
             let at = self.place(function, list);
-            let Some(parts) = elements(function).filter(|parts| parts.len() > 2) else {
+            let Some(parts) = written(function).filter(|parts| parts.len() > 2) else {
                 return malformed("flet", at);
             };
             let name = local_name(parts[0], at, "a local function")?;
@@ -812,8 +829,12 @@ impl<'a> Analyzer<'a> {
             parts.push(self.template(part, at, level + usize::from(nested), !nested)?);
         }
         self.depth -= 1;
+        let home = self.home(cell).source;
+        if is_vector(&cell.first) {
+            return Ok(Template::Vector(parts.into(), home));
+        }
         let home = match &cell.first {
-            Value::Symbol(_) if !cell.first.is_dots() => Some(self.home(cell).source),
+            Value::Symbol(_) if !cell.first.is_dots() => Some(home),
             _ => None,
         };
         Ok(Template::List(parts.into(), home))
@@ -861,7 +882,7 @@ impl<'a> Analyzer<'a> {
         shape: Shape,
     ) -> Analysis<Parameters> {
         let list = self.place(parameters, at);
-        let Some(parameters) = elements(parameters) else { return malformed(shape.label(), list) };
+        let Some(parameters) = written(parameters) else { return malformed(shape.label(), list) };
         let (mut required, mut rest, mut keys) = (Vec::new(), None, Vec::new());
         let mut left = parameters.into_iter().peekable();
         while let Some(parameter) = left.next_if(|next| !matches!(next, Value::Keyword(_))) {
@@ -984,6 +1005,10 @@ fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
     Ok(Kind::Constant(datum.clone()))
 }
 
+fn written(list: &Value) -> Option<Vec<&Value>> {
+    elements(list).filter(|parts| !parts.first().is_some_and(|first| is_vector(first)))
+}
+
 pub(crate) fn elements(list: &Value) -> Option<Vec<&Value>> {
     list.is_list().then(|| items(list).collect())
 }
@@ -1024,7 +1049,7 @@ fn name(value: &Value, at: Position) -> Analysis<Symbol> {
 fn case_values(values: &Value) -> Option<Box<[Value]>> {
     let values = match values {
         Value::Cons(cell) if short_form(cell).is_some() => return None,
-        Value::Cons(_) => elements(values)?,
+        Value::Cons(_) => written(values)?,
         _ => vec![values],
     };
     let atoms = values.iter().all(|value| value.is_key());

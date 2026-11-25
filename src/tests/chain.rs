@@ -47,9 +47,12 @@ fn an_ended_chain_stays_ended() {
 #[test]
 fn chain_takes_things_that_hold_things() {
     each(&[
-        ("(list\n  (chain '((1) a)))", "3:3: not a list, a table, a string, an integer or a generator: a"),
-        ("(chain 'ab)", "2:1: not a list, a table, a string, an integer or a generator: ab"),
-        ("(collect (chain (generator '((1) a))))", "2:1: not a list, a table, a string, an integer or a generator: a"),
+        ("(list\n  (chain '((1) a)))", "3:3: not a list, a vector, a table, a string, an integer or a generator: a"),
+        ("(chain 'ab)", "2:1: not a list, a vector, a table, a string, an integer or a generator: ab"),
+        (
+            "(collect (chain (generator '((1) a))))",
+            "2:1: not a list, a vector, a table, a string, an integer or a generator: a",
+        ),
     ]);
 }
 

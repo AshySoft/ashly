@@ -28,7 +28,7 @@ fn flatten_opens_only_lists() {
         ("(flatten '(\"ab\" ({a (1)}) false :k))", "(\"ab\" {a (1)} false :k)"),
         ("(list (flatten 3) (flatten {a '(1 2) b ()}) (flatten \"ab\"))", "((0 1 2) (a 1 2 b) (\"a\" \"b\"))"),
         ("(map 'fn? (flatten (list (list (generator '(1))) 2)))", "(true false)"),
-        ("(list\n  (flatten 'a))", "2:3: not a list, a table, a string, an integer or a generator: a"),
+        ("(list\n  (flatten 'a))", "2:3: not a list, a vector, a table, a string, an integer or a generator: a"),
     ]);
 }
 

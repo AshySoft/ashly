@@ -60,6 +60,7 @@ pub(crate) enum Op {
     ListSplice,
     ListEnd,
     CallEnd(u32),
+    VectorEnd(u32),
     TableEnd(usize),
     Markers(bool),
     Arithmetic { operator: Operator, builtin: usize },
@@ -233,6 +234,7 @@ impl Code {
             Op::ListSplice => "list-splice".to_owned(),
             Op::ListEnd => "list-end".to_owned(),
             Op::CallEnd(_) => "call-end".to_owned(),
+            Op::VectorEnd(_) => "vector-end".to_owned(),
             Op::TableEnd(table) => {
                 let keys: Vec<String> = self.tables[table].iter().map(ToString::to_string).collect();
                 format!("table-end {}", keys.join(" "))

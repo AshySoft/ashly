@@ -93,7 +93,7 @@ fn for_of_anything_else_is_an_error_at_its_binding() {
     for value in ["1.5", ":a", "true"] {
         assert_eq!(
             load(&format!("(for\n  (x {value}) x)")),
-            format!("2:3: not a list, a table, a string, an integer or a generator: {value}")
+            format!("2:3: not a list, a vector, a table, a string, an integer or a generator: {value}")
         );
     }
 }

@@ -43,7 +43,10 @@ fn counts_function_may_count_and_return_from_outside() {
 
 #[test]
 fn count_of_anything_for_goes_not_over_is_an_error() {
-    assert_eq!(load("(list\n  (count 'not 'a))"), "2:3: not a list, a table, a string, an integer or a generator: a");
+    assert_eq!(
+        load("(list\n  (count 'not 'a))"),
+        "2:3: not a list, a vector, a table, a string, an integer or a generator: a"
+    );
 }
 
 #[test]
@@ -95,8 +98,8 @@ fn length_gives_how_many_characters_a_string_has() {
 
 #[test]
 fn length_of_anything_but_a_proper_list_or_a_table_is_an_error() {
-    assert_eq!(load("(length 5)"), "1:1: not a list, a table or a string: 5");
-    assert_eq!(load("(length 'a)"), "1:1: not a list, a table or a string: a");
+    assert_eq!(load("(length 5)"), "1:1: not a list, a vector, a table or a string: 5");
+    assert_eq!(load("(length 'a)"), "1:1: not a list, a vector, a table or a string: a");
     assert_eq!(load("(length () ())"), "1:1: wrong number of arguments: length");
 }
 
@@ -141,7 +144,7 @@ fn an_error_in_filter_and_remove_stands_at_their_call_or_in_the_function() {
     for name in ["filter", "remove"] {
         assert_eq!(
             load(&format!("(list\n  ({name} 'even? 'a))")),
-            "2:3: not a list, a table, a string, an integer or a generator: a"
+            "2:3: not a list, a vector, a table, a string, an integer or a generator: a"
         );
         assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not an integer: a");
         assert_eq!(load(&format!("({name} (fn (x)\n  (first x)) '(1))")), "2:3: not a list: 1");
@@ -319,7 +322,10 @@ fn map_goes_over_a_range_and_a_long_list_without_costing_depth() {
 
 #[test]
 fn an_error_in_map_stands_at_its_call_or_in_the_function() {
-    assert_eq!(load("(list\n  (map 'not 1.5))"), "2:3: not a list, a table, a string, an integer or a generator: 1.5");
+    assert_eq!(
+        load("(list\n  (map 'not 1.5))"),
+        "2:3: not a list, a vector, a table, a string, an integer or a generator: 1.5"
+    );
     assert_eq!(load("(map (fn (x)\n  (first x)) '(1))"), "2:3: not a list: 1");
     assert_eq!(load("(list\n  (map 'nothing '(1)))"), "2:3: undefined function: #/nothing");
     assert_eq!(load("(list\n  (map (fn () 1) '(1)))"), "2:3: wrong number of arguments: fn");
@@ -349,8 +355,8 @@ fn an_index_a_list_does_not_reach_is_an_error() {
 fn nth_takes_an_integer_and_a_list() {
     assert_eq!(load("(nth '(a b) 1.0)"), "1:1: not an integer: 1.0");
     assert_eq!(load("(nth 1 '(a b))"), "1:1: not an integer: (a b)");
-    assert_eq!(load("(nth 5 0)"), "1:1: not a list: 5");
-    assert_eq!(load("(nth {:a 1} 0)"), "1:1: not a list: {:a 1}");
+    assert_eq!(load("(nth 5 0)"), "1:1: not a list or a vector: 5");
+    assert_eq!(load("(nth {:a 1} 0)"), "1:1: not a list or a vector: {:a 1}");
     assert_eq!(load("(nth ())"), "1:1: wrong number of arguments: nth");
 }
 
@@ -374,12 +380,12 @@ fn a_value_has_a_first_element_when_it_is_a_list_and_not_empty() {
 #[test]
 fn empty_of_anything_else_is_an_error() {
     for value in ["1", "0", "1.5", "a", ":a", "true", "false"] {
-        let error = format!("not a list, a table or a string: {value}");
+        let error = format!("not a list, a vector, a table or a string: {value}");
         assert_eq!(load(&format!("(list\n  (empty? '{value}))")), format!("2:3: {error}"));
         assert_eq!(load(&format!("(map 'empty? '({value}))")), format!("1:1: {error}"));
     }
-    assert_eq!(load("(empty? (fn () 1))"), "1:1: not a list, a table or a string: #<function>");
-    assert_eq!(load("(fn f (x) (empty? x))\n(f 1)"), "1:11: not a list, a table or a string: 1");
+    assert_eq!(load("(empty? (fn () 1))"), "1:1: not a list, a vector, a table or a string: #<function>");
+    assert_eq!(load("(fn f (x) (empty? x))\n(f 1)"), "1:11: not a list, a vector, a table or a string: 1");
 }
 
 #[test]
@@ -420,7 +426,7 @@ fn an_error_in_find_any_and_every_stands_at_their_call_or_in_the_function() {
     for name in ["find", "any?", "every?"] {
         assert_eq!(
             load(&format!("(list\n  ({name} 'even? 'a))")),
-            "2:3: not a list, a table, a string, an integer or a generator: a"
+            "2:3: not a list, a vector, a table, a string, an integer or a generator: a"
         );
         assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not an integer: a");
         assert_eq!(load(&format!("({name} (fn (x)\n  (first x)) '(1))")), "2:3: not a list: 1");
@@ -474,8 +480,8 @@ fn has_tells_whether_a_list_holds_a_value() {
 
 #[test]
 fn has_of_anything_but_a_list_or_a_table_is_an_error() {
-    assert_eq!(load("(list\n  (has? 5 1))"), "2:3: not a list or a table: 5");
-    assert_eq!(load("(has? \"abc\" \"a\")"), "1:1: not a list or a table: \"abc\"");
+    assert_eq!(load("(list\n  (has? 5 1))"), "2:3: not a list, a vector or a table: 5");
+    assert_eq!(load("(has? \"abc\" \"a\")"), "1:1: not a list, a vector or a table: \"abc\"");
 }
 
 #[test]
@@ -511,8 +517,8 @@ fn repeat_gives_a_strings_text_over_and_over() {
 #[test]
 fn repeat_takes_a_list_or_a_string_and_a_count() {
     for (call, error) in [
-        ("(repeat 'a :n 2)", "not a list or a string: a"),
-        ("(repeat {a 1} :n 2)", "not a list or a string: {a 1}"),
+        ("(repeat 'a :n 2)", "not a list, a vector or a string: a"),
+        ("(repeat {a 1} :n 2)", "not a list, a vector or a string: {a 1}"),
         ("(repeat '(a) :n -1)", "count below 0: -1"),
         ("(repeat '(a) :n 2.0)", "not an integer: 2.0"),
         ("(repeat '(a) 2)", "not a keyword: 2"),
@@ -529,7 +535,7 @@ fn reverse_gives_a_list_or_a_string_from_its_end() {
         "((3 (2) 1) () \"nalé\" \"\")"
     );
     assert_eq!(load("(let ((l '(1 2))) (list (reverse l) l))"), "((2 1) (1 2))");
-    assert_eq!(load("(list\n  (reverse {a 1}))"), "2:3: not a list or a string: {a 1}");
+    assert_eq!(load("(list\n  (reverse {a 1}))"), "2:3: not a list, a vector or a string: {a 1}");
     assert_eq!(load(&format!("(first (reverse (range 1 {LONG})))")), LONG.to_string());
 }
 
@@ -568,7 +574,7 @@ fn separate_gives_what_filter_and_remove_would() {
     assert_eq!(load("(let ((n 0)) (separate (fn (x) (set n (+ n 1)) false) '(1 2 3)) n)"), "3");
     assert_eq!(
         load("(list\n  (separate 'even? 'a))"),
-        "2:3: not a list, a table, a string, an integer or a generator: a"
+        "2:3: not a list, a vector, a table, a string, an integer or a generator: a"
     );
 }
 
@@ -590,7 +596,10 @@ fn reduce_makes_one_value_of_the_things() {
         "(6 12)"
     );
     assert_eq!(load(&format!("(reduce '+ {LONG} 0)")), (LONG * (LONG - 1) / 2).to_string());
-    assert_eq!(load("(list\n  (reduce '+ 'a 0))"), "2:3: not a list, a table, a string, an integer or a generator: a");
+    assert_eq!(
+        load("(list\n  (reduce '+ 'a 0))"),
+        "2:3: not a list, a vector, a table, a string, an integer or a generator: a"
+    );
     assert_eq!(load("(reduce '+ '(1))"), "1:1: wrong number of arguments: reduce");
 }
 
@@ -619,7 +628,7 @@ fn position_goes_over_a_generator_once_and_no_further() {
 fn position_takes_a_function_and_things() {
     assert_eq!(
         load("(list\n  (position 'even? 'a))"),
-        "2:3: not a list, a table, a string, an integer or a generator: a"
+        "2:3: not a list, a vector, a table, a string, an integer or a generator: a"
     );
     assert_eq!(load("(position '(1 2) 1)"), "1:1: not a function: (1 2)");
     assert_eq!(load("(position 'even?)"), "1:1: wrong number of arguments: position");

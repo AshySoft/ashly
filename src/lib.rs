@@ -20,6 +20,7 @@ mod table;
 #[cfg(test)]
 mod tests;
 mod value;
+mod vector;
 mod vm;
 mod walk;
 
@@ -28,6 +29,7 @@ pub use modules::check_module;
 pub use printer::Culprit;
 pub use table::Table;
 pub use value::{Cons, Float, Function, Symbol, Value};
+pub use vector::Vector;
 
 use std::collections::HashMap;
 use std::iter;

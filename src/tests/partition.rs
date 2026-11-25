@@ -51,7 +51,7 @@ fn partition_takes_a_count_and_things() {
         ("(partition (fn (end) end) -1)", "count below 1: -1"),
         ("(partition '(1) 1.5)", "not an integer: 1.5"),
         ("(partition (fn (end) end) 'a)", "not an integer: a"),
-        ("(partition 'a 2)", "not a list, a table, a string, an integer or a generator: a"),
+        ("(partition 'a 2)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(partition '(1) 2 true)", "not a keyword: true"),
         ("(partition 2)", "wrong number of arguments: partition"),
     ] {

@@ -20,6 +20,7 @@ use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, decimals, every, join, pad, recase, split, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
+use crate::vector::{Vector, made, of, vector};
 use crate::walk::{
     advance, chain, count, drop, flatten, half, mismatch, partition, replace, search, sequence, slice, take, zip,
 };
@@ -36,6 +37,9 @@ pub(crate) enum Builtin {
     Rest,
     List,
     Append,
+    Vector,
+    VectorOf,
+    VectorType,
     Nth,
     Repeat,
     Reverse,
@@ -148,6 +152,7 @@ impl Builtin {
     pub(crate) fn inner(name: &str) -> Self {
         match name {
             "zip" => Self::Zip,
+            "vector" => Self::Vector,
             "join" => Self::Join,
             "trim" => Self::Trim,
             "print" => Self::Print,
@@ -220,6 +225,7 @@ impl Builtin {
             "rest" => Self::Rest,
             "list" => Self::List,
             "append" => Self::Append,
+            "vector-type" => Self::VectorType,
             "nth" => Self::Nth,
             "repeat" => Self::Repeat,
             "reverse" => Self::Reverse,
@@ -331,6 +337,7 @@ impl Builtin {
             "boolean?" => Self::Is(|value| matches!(value, Value::True | Value::False)),
             "keyword?" => Self::Is(|value| matches!(value, Value::Keyword(_))),
             "string?" => Self::Is(|value| matches!(value, Value::String(_))),
+            "vector?" => Self::Is(|value| matches!(value, Value::Vector(_))),
             "table?" => Self::Is(|value| matches!(value, Value::Table(_))),
             "alist?" => Self::Is(is_alist),
             "plist?" => Self::Is(is_plist),
@@ -439,6 +446,9 @@ pub(crate) fn compute(
         (Builtin::Rest, [list]) => Ok(cell(list, name)?.rest.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Append, lists) => append(lists),
+        (Builtin::Vector, [element, things]) => vector(element, things),
+        (Builtin::VectorOf, [element, numbers @ ..]) => made(element, numbers),
+        (Builtin::VectorType, [value]) => Ok(Value::Keyword(symbols.intern(of(value)?.element().name()))),
         (Builtin::Nth, [list, index]) => nth(list, index),
         (Builtin::Reverse, [collection]) => reverse(collection),
         (Builtin::Repeat, [collection, options @ ..]) => repeat(collection, options),
@@ -483,8 +493,14 @@ pub(crate) fn compute(
         (Builtin::With, [_, ..]) => with(arguments),
         (Builtin::Without, [mapping, keys @ ..]) => without(mapping, keys),
         (Builtin::Only, [mapping, keys @ ..]) => only(mapping, keys),
+        (Builtin::Get, [Value::Vector(vector), index]) => element(vector, index),
         (Builtin::Get, [mapping, key]) => get(mapping, key),
+        (Builtin::GetEach, [Value::Vector(vector), indices @ ..]) => {
+            let elements: Vec<Value> = indices.iter().map(|index| element(vector, index)).collect::<Result<_, _>>()?;
+            Ok(Value::list(&elements))
+        }
         (Builtin::GetEach, [mapping, keys @ ..]) => get_each(mapping, keys),
+        (Builtin::HasKey, [Value::Vector(vector), index]) => held(vector, index).map(|held| truth(held.is_some())),
         (Builtin::HasKey, [mapping, key]) => Ok(truth(lookup(mapping, key)?.is_some())),
         (Builtin::Has, [collection, value]) => has(collection, value).map(truth),
         (Builtin::Pairs, [mapping]) => pairs(mapping),
@@ -597,6 +613,10 @@ fn repeat(collection: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
             Ok(repeated.fold(Value::Empty, |rest, &element| Value::cons(element.clone(), rest, None)))
         }
         Value::Empty => Ok(Value::Empty),
+        Value::Vector(vector) => {
+            let places = iter::repeat_n(0..vector.length(), times).flatten();
+            Ok(Value::Vector(Rc::new(vector.picked(places))))
+        }
         _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
     }
 }
@@ -607,6 +627,7 @@ fn reverse(collection: &Value) -> Result<Value, ErrorKind> {
         Value::Cons(_) | Value::Empty => {
             Ok(items(collection).fold(Value::Empty, |rest, element| Value::cons(element.clone(), rest, None)))
         }
+        Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.picked((0..vector.length()).rev())))),
         _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
     }
 }
@@ -637,6 +658,7 @@ fn cycle(collection: &Value, from: &Value, to: &Value) -> Result<Value, ErrorKin
             let around = around(elements.len(), from, to);
             Ok(around.rev().fold(Value::Empty, |rest, at| Value::cons(elements[at].clone(), rest, None)))
         }
+        Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.picked(around(vector.length(), from, to))))),
         _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
     }
 }
@@ -670,6 +692,7 @@ fn distinct(list: &Value) -> Result<Value, ErrorKind> {
 fn length(collection: &Value) -> Result<Value, ErrorKind> {
     let length = match collection {
         Value::Table(table) => Some(table.length()),
+        Value::Vector(vector) => Some(vector.length()),
         Value::String(string) => Some(string.chars().count()),
         _ => elements(collection).map(|elements| elements.len()),
     };
@@ -682,12 +705,24 @@ fn is_empty(collection: &Value) -> Result<bool, ErrorKind> {
         Value::Empty => Ok(true),
         Value::Cons(_) => Ok(false),
         Value::Table(table) => Ok(table.length() == 0),
+        Value::Vector(vector) => Ok(vector.length() == 0),
         Value::String(string) => Ok(string.is_empty()),
         _ => Err(ErrorKind::NotACollection(culprit(collection))),
     }
 }
 
+fn held(vector: &Vector, index: &Value) -> Result<Option<Value>, ErrorKind> {
+    Ok(usize::try_from(whole(index)?).ok().and_then(|at| vector.get(at)))
+}
+
+fn element(vector: &Vector, index: &Value) -> Result<Value, ErrorKind> {
+    held(vector, index)?.ok_or_else(|| ErrorKind::NoElement(culprit(index)))
+}
+
 fn nth(list: &Value, index: &Value) -> Result<Value, ErrorKind> {
+    if let Value::Vector(vector) = list {
+        return element(vector, index);
+    }
     let mut left = whole(index)?;
     let mut rest = list;
     loop {
@@ -695,7 +730,7 @@ fn nth(list: &Value, index: &Value) -> Result<Value, ErrorKind> {
             Value::Cons(cell) if left == 0 => return Ok(cell.first.clone()),
             Value::Cons(cell) if left > 0 => rest = &cell.rest,
             Value::Cons(_) | Value::Empty => return Err(ErrorKind::NoElement(culprit(index))),
-            tail => return Err(ErrorKind::NotAList(culprit(tail))),
+            other => return Err(ErrorKind::NotAListOrVector(culprit(other))),
         }
         left -= 1;
     }
@@ -705,6 +740,7 @@ fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
     let same = equal_to(value);
     match collection {
         Value::Table(table) => Ok(table.values().any(same)),
+        Value::Vector(vector) => Ok(vector.values().any(|held| same(&held))),
         Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
         _ => Err(ErrorKind::HoldsNothing(culprit(collection))),
     }
@@ -720,6 +756,7 @@ fn type_name(value: &Value) -> &'static str {
         Value::False | Value::True => "boolean",
         Value::Empty | Value::Cons(_) => "list",
         Value::Table(_) => "table",
+        Value::Vector(_) => "vector",
         Value::Function(_) => "fn",
         Value::Comma(_) | Value::CommaAt(_) => "comma",
     }
@@ -801,6 +838,13 @@ fn log(value: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
 }
 
 fn append(lists: &[Value]) -> Result<Value, ErrorKind> {
+    if let [Value::Vector(first), others @ ..] = lists {
+        let mut appended = Vector::clone(first);
+        for other in others {
+            appended.append(of(other)?)?;
+        }
+        return Ok(Value::Vector(Rc::new(appended)));
+    }
     if let Some(other) = lists.iter().find(|list| !list.is_list()) {
         return Err(ErrorKind::NotAList(culprit(other)));
     }
@@ -841,6 +885,7 @@ pub(crate) fn equal(left: &Value, right: &Value) -> bool {
                 pending.extend(pairs.into_iter().flatten());
                 same
             }
+            (Value::Vector(left), Value::Vector(right)) => left.equals(right),
             (left, right) => equal_atoms(left, right),
         };
         if !same {

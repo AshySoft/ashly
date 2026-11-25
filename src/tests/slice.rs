@@ -68,7 +68,7 @@ fn slice_takes_things_and_positions() {
         ("(slice (always 0) :from -1)", "count below 0: -1"),
         ("(slice '(a) :to 1.5)", "not an integer: 1.5"),
         ("(slice (always 0) :to true)", "not an integer: true"),
-        ("(slice 'a)", "not a list, a table, a string, an integer or a generator: a"),
+        ("(slice 'a)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(slice '(a) 1)", "not a keyword: 1"),
         ("(slice)", "wrong number of arguments: slice"),
     ] {
@@ -96,8 +96,8 @@ fn cycle_goes_around_a_list_or_a_string() {
 #[test]
 fn cycle_takes_a_list_or_a_string_and_positions() {
     for (call, error) in [
-        ("(cycle {a 1} :to 3)", "not a list or a string: {a 1}"),
-        ("(cycle 5)", "not a list or a string: 5"),
+        ("(cycle {a 1} :to 3)", "not a list, a vector or a string: {a 1}"),
+        ("(cycle 5)", "not a list, a vector or a string: 5"),
         ("(cycle '(a) :from 1.5)", "not an integer: 1.5"),
         ("(cycle '(a) :to 'b)", "not an integer: b"),
         ("(cycle)", "wrong number of arguments: cycle"),
@@ -199,12 +199,12 @@ fn take_and_drop_take_things_and_a_count() {
     for (call, error) in [
         ("(drop '(a) 1.5)", "not an integer: 1.5"),
         ("(drop (always 0) 'a)", "not an integer: a"),
-        ("(drop 'a 1)", "not a list, a table, a string, an integer or a generator: a"),
-        ("(drop 'a -1)", "not a list, a table, a string, an integer or a generator: a"),
+        ("(drop 'a 1)", "not a list, a vector, a table, a string, an integer or a generator: a"),
+        ("(drop 'a -1)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(take '(a) 1.5)", "not an integer: 1.5"),
         ("(take (always 0) 'a)", "not an integer: a"),
-        ("(take 'a 1)", "not a list, a table, a string, an integer or a generator: a"),
-        ("(take 'a -1)", "not a list, a table, a string, an integer or a generator: a"),
+        ("(take 'a 1)", "not a list, a vector, a table, a string, an integer or a generator: a"),
+        ("(take 'a -1)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(take '(a))", "wrong number of arguments: take"),
     ] {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
@@ -284,7 +284,7 @@ fn while_and_until_of_a_generator_are_generators() {
 #[test]
 fn while_and_until_of_anything_else_is_an_error() {
     for name in ["take-while", "drop-while", "take-until", "drop-until"] {
-        let error = "not a list, a table, a string, an integer or a generator: a";
+        let error = "not a list, a vector, a table, a string, an integer or a generator: a";
         assert_eq!(load(&format!("(list\n  ({name} 'even? 'a))")), format!("2:3: {error}"));
         assert_eq!(load(&format!("({name} 'even?)")), format!("1:1: wrong number of arguments: {name}"));
     }
@@ -341,7 +341,7 @@ fn cut_takes_things_and_a_position() {
     for (call, error) in [
         ("(cut '(a) :at 1.5)", "not an integer: 1.5"),
         ("(cut (always 0) :at 'a)", "not an integer: a"),
-        ("(cut 'a)", "not a list, a table, a string, an integer or a generator: a"),
+        ("(cut 'a)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(cut '(a) 1)", "not a keyword: 1"),
         ("(cut)", "wrong number of arguments: cut"),
     ] {
@@ -383,11 +383,11 @@ fn mismatch_reads_a_generator_until_it_differs() {
 #[test]
 fn mismatch_takes_two_things_in_order() {
     for (call, error) in [
-        ("(mismatch {a 1} {a 1})", "not a list, a string, an integer or a generator: {a 1}"),
-        ("(mismatch '(1) {a 1})", "not a list, a string, an integer or a generator: {a 1}"),
-        ("(mismatch (generator 1) {a 1})", "not a list, a string, an integer or a generator: {a 1}"),
-        ("(mismatch 'a (generator 1))", "not a list, a string, an integer or a generator: a"),
-        ("(mismatch 1.5 '(1))", "not a list, a string, an integer or a generator: 1.5"),
+        ("(mismatch {a 1} {a 1})", "not a list, a vector, a string, an integer or a generator: {a 1}"),
+        ("(mismatch '(1) {a 1})", "not a list, a vector, a string, an integer or a generator: {a 1}"),
+        ("(mismatch (generator 1) {a 1})", "not a list, a vector, a string, an integer or a generator: {a 1}"),
+        ("(mismatch 'a (generator 1))", "not a list, a vector, a string, an integer or a generator: a"),
+        ("(mismatch 1.5 '(1))", "not a list, a vector, a string, an integer or a generator: 1.5"),
         ("(mismatch '(1))", "wrong number of arguments: mismatch"),
         ("(mismatch '(1) '(1) '(1))", "wrong number of arguments: mismatch"),
     ] {
@@ -425,11 +425,11 @@ fn search_reads_a_generator_until_the_parts_end() {
 #[test]
 fn search_takes_two_things_in_order() {
     for (call, error) in [
-        ("(search {a 1} '(1))", "not a list, a string, an integer or a generator: {a 1}"),
-        ("(search '(1) {a 1})", "not a list, a string, an integer or a generator: {a 1}"),
-        ("(search (generator 1) {a 1})", "not a list, a string, an integer or a generator: {a 1}"),
-        ("(search (generator 1) 'a)", "not a list, a string, an integer or a generator: a"),
-        ("(search \"elf\" 'elf)", "not a list, a string, an integer or a generator: elf"),
+        ("(search {a 1} '(1))", "not a list, a vector, a string, an integer or a generator: {a 1}"),
+        ("(search '(1) {a 1})", "not a list, a vector, a string, an integer or a generator: {a 1}"),
+        ("(search (generator 1) {a 1})", "not a list, a vector, a string, an integer or a generator: {a 1}"),
+        ("(search (generator 1) 'a)", "not a list, a vector, a string, an integer or a generator: a"),
+        ("(search \"elf\" 'elf)", "not a list, a vector, a string, an integer or a generator: elf"),
         ("(search '(1))", "wrong number of arguments: search"),
         ("(search '(1) '(1) 2)", "wrong number of arguments: search"),
     ] {
@@ -496,8 +496,8 @@ fn replace_of_a_generator_is_a_generator() {
 fn replace_takes_three_things_in_order_and_something_to_replace() {
     for things in ["'(1)", "(generator 1)"] {
         for (call, error) in [
-            ("(replace {} {a 1} '(1))", "not a list, a string, an integer or a generator: {a 1}"),
-            ("(replace {} '(1) 'a)", "not a list, a string, an integer or a generator: a"),
+            ("(replace {} {a 1} '(1))", "not a list, a vector, a string, an integer or a generator: {a 1}"),
+            ("(replace {} '(1) 'a)", "not a list, a vector, a string, an integer or a generator: a"),
             ("(replace {} () '(1))", "nothing to replace: ()"),
             ("(replace {} \"\" \"a\")", "nothing to replace: \"\""),
             ("(replace {} '(1))", "wrong number of arguments: replace"),
@@ -506,7 +506,7 @@ fn replace_takes_three_things_in_order_and_something_to_replace() {
             assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
         }
     }
-    each(&[("(replace {a 1} '(1) '(2))", "1:1: not a list, a string, an integer or a generator: {a 1}")]);
+    each(&[("(replace {a 1} '(1) '(2))", "1:1: not a list, a vector, a string, an integer or a generator: {a 1}")]);
 }
 
 #[test]
@@ -541,9 +541,9 @@ fn starts_with_and_ends_with_tell_a_part_at_either_end() {
 fn starts_with_and_ends_with_take_two_things_in_order() {
     for name in ["starts-with?", "ends-with?"] {
         for (arguments, error) in [
-            ("{a 1} '((a 1))", "not a list, a string, an integer or a generator: {a 1}"),
-            ("'((a 1)) {a 1}", "not a list, a string, an integer or a generator: {a 1}"),
-            ("\"elf\" 'e", "not a list, a string, an integer or a generator: e"),
+            ("{a 1} '((a 1))", "not a list, a vector, a string, an integer or a generator: {a 1}"),
+            ("'((a 1)) {a 1}", "not a list, a vector, a string, an integer or a generator: {a 1}"),
+            ("\"elf\" 'e", "not a list, a vector, a string, an integer or a generator: e"),
         ] {
             assert_eq!(load(&format!("(list\n  ({name} {arguments}))")), format!("2:3: {error}"));
         }

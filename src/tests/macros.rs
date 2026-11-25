@@ -250,7 +250,10 @@ fn names_for_fresh_symbols_are_names() {
     for name in ["with-gensyms", "once-only"] {
         assert_eq!(load(&format!("({name} (1) 2)")), "1:1: not a name: 1");
         assert_eq!(load(&format!("({name} ())")), format!("1:1: wrong number of arguments: {name}"));
-        assert_eq!(load(&format!("({name} a 2)")), "1:1: not a list, a table, a string, an integer or a generator: a");
+        assert_eq!(
+            load(&format!("({name} a 2)")),
+            "1:1: not a list, a vector, a table, a string, an integer or a generator: a"
+        );
     }
 }
 

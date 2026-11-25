@@ -22,7 +22,7 @@ pub(crate) fn start(walked: Value) -> Result<Place, ErrorKind> {
         Value::Big(_) => Ok([minus(&walked, &Value::Integer(1)), Value::Integer(0), Value::Integer(1)]),
         Value::Table(_) => Ok([pairs(&walked)?, Value::Empty, Value::Empty]),
         Value::Cons(_) | Value::Empty => Ok([walked, Value::Empty, Value::Empty]),
-        Value::String(_) => Ok([walked, Value::Integer(0), Value::Empty]),
+        Value::String(_) | Value::Vector(_) => Ok([walked, Value::Integer(0), Value::Empty]),
         Value::Function(_) => Ok([walked, Value::Symbol(Symbol::fresh(END)), Value::Empty]),
         _ => Err(ErrorKind::NotWalkable(culprit(&walked))),
     }
@@ -30,7 +30,7 @@ pub(crate) fn start(walked: Value) -> Result<Place, ErrorKind> {
 
 pub(crate) fn beside(walked: Value) -> Result<Place, ErrorKind> {
     match walked {
-        Value::Cons(_) | Value::Empty | Value::Table(_) | Value::Function(_) => start(walked),
+        Value::Cons(_) | Value::Empty | Value::Table(_) | Value::Vector(_) | Value::Function(_) => start(walked),
         _ => Ok([walked, Value::Empty, Value::True]),
     }
 }
@@ -59,6 +59,11 @@ pub(crate) fn advance([rest, next, step]: &mut Place) -> Option<Value> {
         {
             *next = at.checked_add(step).map_or_else(|| plus(next, &Value::Integer(step)), Value::Integer);
             Some(Value::Integer(at))
+        }
+        (Value::Vector(vector), &Value::Integer(at), Value::Empty) => {
+            let value = vector.get(usize::try_from(at).expect("a vector is gone over from its start"))?;
+            *next = Value::Integer(at + 1);
+            Some(value)
         }
         (last, at, by) if [last, at, by].into_iter().all(is_integer) => {
             let (at, after) = counted(last, at, by)?;
@@ -158,6 +163,7 @@ pub(crate) fn slice(things: &Value, from: usize, to: usize) -> Result<Value, Err
             Ok(Value::list(&items(rest).take(length).cloned().collect::<Vec<_>>()))
         }
         Value::String(text) => Ok(Value::String(Rc::new(text.chars().skip(from).take(length).collect()))),
+        Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.picked(from..to.min(vector.length()))))),
         _ => {
             let mut place = start(things.clone())?;
             let advanced = iter::from_fn(|| advance(&mut place));
@@ -182,9 +188,13 @@ pub(crate) fn drop(things: &Value, count: i64) -> Result<Value, ErrorKind> {
 
 pub(crate) fn sequence(things: &Value) -> Result<Value, ErrorKind> {
     match things {
-        Value::Cons(_) | Value::Empty | Value::String(_) | Value::Integer(_) | Value::Big(_) | Value::Function(_) => {
-            Ok(things.clone())
-        }
+        Value::Cons(_)
+        | Value::Empty
+        | Value::String(_)
+        | Value::Vector(_)
+        | Value::Integer(_)
+        | Value::Big(_)
+        | Value::Function(_) => Ok(things.clone()),
         _ => Err(ErrorKind::NotASequence(culprit(things))),
     }
 }
@@ -266,6 +276,7 @@ fn length(things: &Value) -> Result<usize, ErrorKind> {
     Ok(match things {
         Value::String(text) => text.chars().count(),
         Value::Table(table) => table.length(),
+        Value::Vector(vector) => vector.length(),
         Value::Cons(_) | Value::Empty => items(things).count(),
         _ => {
             let mut place = start(things.clone())?;

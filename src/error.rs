@@ -29,9 +29,11 @@ pub struct Error {
 pub enum ErrorKind {
     UnclosedList,
     UnclosedTable,
+    UnclosedVector,
     UnclosedString,
     UnmatchedParen,
     UnmatchedBrace,
+    UnmatchedBracket,
     MissingOperand(&'static str),
     EndsAfter(&'static str),
     UnknownEscape(char),
@@ -79,9 +81,15 @@ pub enum ErrorKind {
     BlockExited(Culprit),
     NotAFunction(Culprit),
     NotATable(Culprit),
+    NotAVector(Culprit),
+    NotAVectorType(Culprit),
+    NoRoom(&'static str, Culprit),
+    Mixed(Culprit),
+    NotAMapping(Culprit),
     NotACollection(Culprit),
     HoldsNothing(Culprit),
     NotAListOrString(Culprit),
+    NotAListOrVector(Culprit),
     TooLong,
     NotASequence(Culprit),
     NothingToReplace(Culprit),
@@ -117,7 +125,10 @@ pub enum ErrorKind {
 
 impl ErrorKind {
     pub fn is_unfinished(&self) -> bool {
-        matches!(self, Self::UnclosedList | Self::UnclosedTable | Self::UnclosedString | Self::EndsAfter(_))
+        matches!(
+            self,
+            Self::UnclosedList | Self::UnclosedTable | Self::UnclosedVector | Self::UnclosedString | Self::EndsAfter(_)
+        )
     }
 
     pub(crate) fn at(self, position: Position) -> Error {
@@ -175,9 +186,11 @@ impl Display for ErrorKind {
         match self {
             Self::UnclosedList => f.write_str("unclosed list"),
             Self::UnclosedTable => f.write_str("unclosed table"),
+            Self::UnclosedVector => f.write_str("unclosed vector"),
             Self::UnclosedString => f.write_str("unclosed string"),
             Self::UnmatchedParen => f.write_str("unmatched )"),
             Self::UnmatchedBrace => f.write_str("unmatched }"),
+            Self::UnmatchedBracket => f.write_str("unmatched ]"),
             Self::MissingOperand(prefix) | Self::EndsAfter(prefix) => write!(f, "nothing after {prefix}"),
             Self::UnknownEscape(escaped) => write!(f, "unknown escape: \\{}", escaped.escape_debug()),
             Self::LoneColon => f.write_str("keyword with no name"),
@@ -228,14 +241,24 @@ impl Display for ErrorKind {
             Self::BlockExited(name) => write!(f, "block already exited: {name}"),
             Self::NotAFunction(value) => write!(f, "not a function: {value}"),
             Self::NotATable(value) => write!(f, "not a table: {value}"),
-            Self::NotACollection(value) => write!(f, "not a list, a table or a string: {value}"),
-            Self::NotAListOrString(value) => write!(f, "not a list or a string: {value}"),
+            Self::NotAVector(value) => write!(f, "not a vector: {value}"),
+            Self::NotAVectorType(value) => write!(f, "not a vector's type: {value}"),
+            Self::NoRoom(element, value) => write!(f, "out of range for {element}: {value}"),
+            Self::Mixed(value) => write!(f, "not all of one kind: {value}"),
+            Self::NotAMapping(value) => write!(f, "not a list or a table: {value}"),
+            Self::NotACollection(value) => write!(f, "not a list, a vector, a table or a string: {value}"),
+            Self::NotAListOrVector(value) => write!(f, "not a list or a vector: {value}"),
+            Self::NotAListOrString(value) => write!(f, "not a list, a vector or a string: {value}"),
             Self::TooLong => f.write_str("string too long"),
-            Self::HoldsNothing(value) => write!(f, "not a list or a table: {value}"),
+            Self::HoldsNothing(value) => write!(f, "not a list, a vector or a table: {value}"),
             Self::NothingToSplitAt(value) => write!(f, "nothing to split at: {value}"),
             Self::NothingToReplace(value) => write!(f, "nothing to replace: {value}"),
-            Self::NotASequence(value) => write!(f, "not a list, a string, an integer or a generator: {value}"),
-            Self::NotWalkable(value) => write!(f, "not a list, a table, a string, an integer or a generator: {value}"),
+            Self::NotASequence(value) => {
+                write!(f, "not a list, a vector, a string, an integer or a generator: {value}")
+            }
+            Self::NotWalkable(value) => {
+                write!(f, "not a list, a vector, a table, a string, an integer or a generator: {value}")
+            }
             Self::NotAKey(value) => write!(f, "not a key: {value}"),
             Self::NotAPair(value) => write!(f, "not a pair: {value}"),
             Self::NoKey(key) => write!(f, "no such key: {key}"),

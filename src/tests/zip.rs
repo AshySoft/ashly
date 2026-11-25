@@ -106,13 +106,16 @@ fn what_is_no_list_table_or_generator_repeats_beside_the_first() {
 fn the_first_of_a_zip_is_gone_over_or_an_error_at_the_zip() {
     for (call, error) in [
         ("(zip)", "wrong number of arguments: zip"),
-        ("(zip 'a '(1 2))", "not a list, a table, a string, an integer or a generator: a"),
-        ("(zip 1.5 '(1 2))", "not a list, a table, a string, an integer or a generator: 1.5"),
+        ("(zip 'a '(1 2))", "not a list, a vector, a table, a string, an integer or a generator: a"),
+        ("(zip 1.5 '(1 2))", "not a list, a vector, a table, a string, an integer or a generator: 1.5"),
     ] {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
         assert_eq!(load(&format!("(for (row\n  {call}) row)")), format!("2:3: {error}"));
     }
-    assert_eq!(load("(zip 'a (generator 2))"), "1:1: not a list, a table, a string, an integer or a generator: a");
+    assert_eq!(
+        load("(zip 'a (generator 2))"),
+        "1:1: not a list, a vector, a table, a string, an integer or a generator: a"
+    );
 }
 
 #[test]
@@ -133,7 +136,7 @@ fn interleave_gives_the_next_thing_from_each_in_turn() {
         ("(interleave '(1 2) (generator 1000000000))", "(1 0 2 1)"),
         ("(let ((g (interleave (generator 1000000000) 'x))) (list (fn? g) (collect (take g 4))))", "(true (0 x 1 x))"),
         ("(interleave \"ab\" (generator '(1 2 3)))", "\"a1b2\""),
-        ("(interleave 'ab 1)", "1:1: not a list, a table, a string, an integer or a generator: ab"),
+        ("(interleave 'ab 1)", "1:1: not a list, a vector, a table, a string, an integer or a generator: ab"),
         ("(interleave)", "1:1: wrong number of arguments: interleave"),
     ] {
         assert_eq!(load(call), shown, "{call}");
