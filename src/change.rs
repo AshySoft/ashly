@@ -1,6 +1,6 @@
 use std::mem;
 
-use crate::builtins::{Builtin, compute};
+use crate::builtins::{Builtin, compute, put_nth};
 use crate::error::ErrorKind;
 use crate::mappings::{put_key, take_all};
 use crate::printer::culprit;
@@ -9,7 +9,7 @@ use crate::vector::{append_all, put_element};
 
 impl Builtin {
     pub(crate) fn changes(self) -> bool {
-        matches!(self, Self::Put | Self::With | Self::Append)
+        matches!(self, Self::Put | Self::PutNth | Self::With | Self::Append)
     }
 }
 
@@ -28,7 +28,8 @@ pub(crate) fn computed(
 fn change(builtin: Builtin, arguments: &mut [Value]) -> Option<Result<(), ErrorKind>> {
     Some(match (builtin, arguments) {
         (Builtin::Put, [Value::Table(table), key, value]) => put_key(table, key, value),
-        (Builtin::Put, [Value::Vector(vector), index, value]) => put_element(vector, index, value),
+        (Builtin::Put | Builtin::PutNth, [Value::Vector(vector), index, value]) => put_element(vector, index, value),
+        (Builtin::PutNth, [list, index, value]) => put_nth(list, index, value),
         (Builtin::Put, [other, _, _]) => Err(ErrorKind::NotATableOrVector(culprit(other))),
         (Builtin::With, [Value::Table(table), others @ ..]) => take_all(table, others),
         (Builtin::Append, [Value::Vector(vector), others @ ..]) => append_all(vector, others),

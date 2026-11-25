@@ -212,3 +212,62 @@ fn put_of_a_long_vector_reaches_across_leaves() {
         ),
     ]);
 }
+
+#[test]
+fn put_nth_gives_a_list_or_a_vector_with_a_value_at_a_position() {
+    each(&[
+        (
+            "(list (put-nth '(a b c) 1 'x) (put-nth '(a b c) 0 '(1 2)) (put-nth '(a b c) 2 ()) (put-nth '(a) 0 [1]))",
+            "((a x c) ((1 2) b c) (a b ()) ([1]))",
+        ),
+        (
+            "(list (put-nth [1 2 3] 1 9) (put-nth [1 2 3] 1 [8 9]) (put-nth [:uint8 1] 0 2))",
+            "([1 9 3] [1 8 9] [:uint8 2])",
+        ),
+        (
+            "(let ((l '(a b c)) (m l)) (list (put-nth l 1 'x) l m (rest (put-nth l 0 'y))))",
+            "((a x c) (a b c) (a b c) (b c))",
+        ),
+        ("(let ((l (list 1 2 3)) (tail (rest l))) (set l (put-nth l 2 9)) (list l tail))", "((1 2 9) (2 3))"),
+        ("(let ((l (list 1 2 3))) (for (i 3) (set l (put-nth l i (* i 10)))) l)", "(0 10 20)"),
+        ("(let ((l (list 1 2))) (set l (put-nth l 0 l)) l)", "((1 2) 2)"),
+        (
+            "(fn f (l n) (if (= n 0) l (f (put-nth l (- n 1) n) (- n 1)))) (let ((l '(a b c))) (list (f l 3) l))",
+            "((1 2 3) (a b c))",
+        ),
+        ("(put-nth '(a b) 2 'x)", "1:1: no such element: 2"),
+        ("(put-nth '(a b) -1 'x)", "1:1: no such element: -1"),
+        ("(put-nth () 0 'x)", "1:1: no such element: 0"),
+        ("(put-nth '(a) (expt 2 64) 'x)", "1:1: no such element: 18_446_744_073_709_551_616"),
+        ("(put-nth '(a) 'b 'x)", "1:1: not an integer: b"),
+        ("(put-nth [1] 1 2)", "1:1: no such element: 1"),
+        ("(put-nth [1] 0 'a)", "1:1: not a number: a"),
+        ("(put-nth {a 1} 0 'x)", "1:1: not a list or a vector: {a 1}"),
+        ("(put-nth \"ab\" 0 \"c\")", "1:1: not a list or a vector: \"ab\""),
+        ("(put-nth '(a) 0)", "1:1: wrong number of arguments: put-nth"),
+        ("(list (call 'put-nth '(a b) 0 'x) (put-nth '((a b) 1 c)...))", "((x b) (a c))"),
+    ]);
+}
+
+#[test]
+fn cells_nothing_else_holds_are_written_over() {
+    let mut interpreter = interpreter();
+    let address = |value: Result<Value, _>| match value {
+        Ok(Value::Cons(cell)) => Rc::as_ptr(&cell).addr(),
+        _ => panic!("a list"),
+    };
+    let before = address(interpreter.load("(var l (list 1 2 3)) l"));
+    assert_eq!(address(interpreter.load("(set l (put-nth l 2 9)) l")), before);
+    let held = interpreter.load("l");
+    assert_ne!(address(interpreter.load("(set l (put-nth l 2 8)) l")), before);
+    assert_eq!(shown(held), "(1 2 9)");
+    assert_eq!(after_an_error(&["(var l (list 1 2))", "(set l (put-nth l 5 1))", "l"]), "(1 2)");
+}
+
+#[test]
+fn a_cycle_through_a_list_put_into_is_freed_when_its_call_returns() {
+    let mut interpreter = interpreter();
+    let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
+    interpreter.load("(let ((kept held) (l (list 1 2))) (set l (put-nth l 0 (fn () (list l kept)))) 1)").unwrap();
+    assert_eq!(Rc::strong_count(&held), 2);
+}

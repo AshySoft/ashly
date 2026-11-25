@@ -38,6 +38,7 @@ pub struct Float(u64);
 
 const _: () = assert!(size_of::<Value>() == 16);
 
+#[derive(Clone)]
 pub struct Cons {
     pub(crate) first: Value,
     pub(crate) rest: Value,

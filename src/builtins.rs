@@ -71,6 +71,7 @@ pub(crate) enum Builtin {
     Cycle,
     Table,
     Put,
+    PutNth,
     With,
     Without,
     Only,
@@ -243,6 +244,7 @@ impl Builtin {
             "range" => Self::Range,
             "table" => Self::Table,
             "put" => Self::Put,
+            "put-nth" => Self::PutNth,
             "with" => Self::With,
             "without" => Self::Without,
             "only" => Self::Only,
@@ -736,6 +738,23 @@ fn nth(list: &Value, index: &Value) -> Result<Value, ErrorKind> {
         }
         left -= 1;
     }
+}
+
+pub(crate) fn put_nth(list: &mut Value, index: &Value, value: &Value) -> Result<(), ErrorKind> {
+    nth(list, index)?;
+    let mut place = list;
+    for _ in 0..whole(index)? {
+        place = &mut cell_of(place).rest;
+    }
+    cell_of(place).first = value.clone();
+    Ok(())
+}
+
+fn cell_of(list: &mut Value) -> &mut Cons {
+    let Value::Cons(cell) = list else { unreachable!("an element was found in its cell") };
+    let cell = Rc::make_mut(cell);
+    cell.position = None;
+    cell
 }
 
 fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
