@@ -5,8 +5,9 @@ use crate::analyzer::{
     Binding, Block, Callee, Clause, Group, Kind, Lambda, Local, Node, Parameters, Target, Template, Variable,
 };
 use crate::builtins::Builtin;
-use crate::code::{Access, Code, GroupCode, Nested, Op, Row, Tail};
+use crate::code::{Access, Code, GroupCode, Holder, Nested, Op, Row, Tail, Update};
 use crate::error::Position;
+use crate::liveness::{mark_form, mark_function};
 use crate::value::{Symbol, Value};
 
 const ZIP: &str = "zip";
@@ -82,6 +83,7 @@ impl<'a> Compiler<'a> {
     pub(crate) fn top_level(interpreter: &'a mut Interpreter, node: &Node) -> Rc<Code> {
         let states = vec![State::new(0, None, 0, None)];
         let mut compiler = Self { interpreter, states, captures: vec![Vec::new()] };
+        mark_form(node);
         compiler.node(node, false);
         compiler.close(node.at)
     }
@@ -103,6 +105,7 @@ impl<'a> Compiler<'a> {
         let (pushed, popped) = match op {
             Op::Constant(_)
             | Op::Get(_)
+            | Op::Take(_)
             | Op::GetCell(_)
             | Op::GetCaptured(_)
             | Op::GetGlobal(_)
@@ -208,7 +211,7 @@ impl<'a> Compiler<'a> {
         let at = node.at;
         match &node.kind {
             Kind::Constant(value) => self.constant(value.clone(), at),
-            Kind::Local(local) => self.get(local, at),
+            Kind::Local(local, last) => self.get(local, last.get(), at),
             Kind::Global(name) => {
                 let global = self.interpreter.globals.id(name);
                 self.emit(Op::GetGlobal(global), at);
@@ -312,12 +315,14 @@ impl<'a> Compiler<'a> {
         self.state().depth = depth + 1;
     }
 
-    fn get(&mut self, local: &Rc<Local>, at: Position) {
+    fn get(&mut self, local: &Rc<Local>, last: bool, at: Position) {
         let op = if local.captured.get() {
             match self.reach(&Entity::Local(Rc::clone(local))) {
                 Access::Captured(index) => Op::GetCaptured(index),
                 _ => Op::GetCell(local.slot.get()),
             }
+        } else if last {
+            Op::Take(local.slot.get())
         } else {
             Op::Get(local.slot.get())
         };
@@ -329,17 +334,45 @@ impl<'a> Compiler<'a> {
             if index > 0 {
                 self.emit(Op::Pop, at);
             }
+            let holder = self.holder(variable);
+            if let Some(holder) = holder
+                && let Kind::Call(callee, arguments) = &value.kind
+                && let Callee::Builtin(builtin, _) = &**callee
+                && builtin.changes()
+                && arguments.first().is_some_and(|first| reads(first, variable))
+            {
+                self.call(callee, arguments, false, value.at);
+                self.update(holder);
+                continue;
+            }
             self.node(value, false);
-            let op = match variable {
-                Variable::Global(name) => Op::SetGlobal(self.interpreter.globals.id(name)),
-                Variable::Local(local) if local.captured.get() => match self.reach(&Entity::Local(Rc::clone(local))) {
-                    Access::Captured(index) => Op::SetCaptured(index),
-                    _ => Op::SetCell(local.slot.get()),
-                },
-                Variable::Local(local) => Op::Set(local.slot.get()),
+            let op = match (holder, variable) {
+                (Some(Holder::Cell(cell)), _) => Op::SetCell(cell),
+                (Some(Holder::Captured(index)), _) => Op::SetCaptured(index),
+                (Some(Holder::Global(global)), _) => Op::SetGlobal(global),
+                (None, Variable::Local(local)) => Op::Set(local.slot.get()),
+                (None, Variable::Global(_)) => unreachable!("a global has its holder"),
             };
             self.emit(op, at);
         }
+    }
+
+    fn holder(&mut self, variable: &Variable) -> Option<Holder> {
+        match variable {
+            Variable::Global(name) => Some(Holder::Global(self.interpreter.globals.id(name))),
+            Variable::Local(local) if local.captured.get() => match self.reach(&Entity::Local(Rc::clone(local))) {
+                Access::Captured(index) => Some(Holder::Captured(index)),
+                _ => Some(Holder::Cell(local.slot.get())),
+            },
+            Variable::Local(_) => None,
+        }
+    }
+
+    fn update(&mut self, holder: Holder) {
+        let code = &mut self.state().code;
+        let Some(Op::Builtin { builtin, count }) = code.ops.pop() else { unreachable!("a builtin was called") };
+        let update = push(&mut code.updates, Update { holder, builtin, count });
+        code.ops.push(Op::Update(update));
     }
 
     fn bind(&mut self, bindings: &[Binding], body: &[Node], tail: bool, at: Position) {
@@ -470,6 +503,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn function(&mut self, lambda: &Lambda, captures: usize) -> Rc<Code> {
+        mark_function(lambda);
         self.open(lambda, captures);
         self.arguments(&lambda.parameters, lambda.at);
         match &lambda.block {
@@ -705,6 +739,14 @@ impl<'a> Compiler<'a> {
         for part in parts {
             self.fill(part, at);
         }
+    }
+}
+
+fn reads(node: &Node, variable: &Variable) -> bool {
+    match (&node.kind, variable) {
+        (Kind::Local(read, _), Variable::Local(set)) => Rc::ptr_eq(read, set),
+        (Kind::Global(read), Variable::Global(set)) => read == set,
+        _ => false,
     }
 }
 

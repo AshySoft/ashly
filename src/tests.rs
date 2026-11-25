@@ -21,6 +21,7 @@ mod partition;
 mod patterns;
 mod prelude;
 mod printer;
+mod put;
 mod reader;
 mod sleep;
 mod slice;

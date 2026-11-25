@@ -43,7 +43,7 @@ pub(crate) struct Node {
 
 pub(crate) enum Kind {
     Constant(Value),
-    Local(Rc<Local>),
+    Local(Rc<Local>, Cell<bool>),
     Global(Symbol),
     Lambda(Rc<Lambda>),
     If(Box<[Node]>),
@@ -316,7 +316,7 @@ impl<'a> Analyzer<'a> {
         let kind = match form {
             Value::Symbol(_) if form.is_dots() => return fail(ErrorKind::Misplaced(DOTS), at),
             Value::Symbol(name) => match self.variable(name, at)? {
-                Variable::Local(local) => Kind::Local(local),
+                Variable::Local(local) => Kind::Local(local, Cell::new(false)),
                 Variable::Global(name) => modules::constant(&name).map_or(Kind::Global(name), Kind::Constant),
             },
             _ => Kind::Constant(form.clone()),

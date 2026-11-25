@@ -5,8 +5,9 @@ use std::sync::atomic::Ordering;
 use std::{iter, mem};
 
 use crate::analyzer::{elements, items};
-use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, compute, equal_atoms, truth};
-use crate::code::{Access, Code, Env, Op, Row, Tail, Upvalue};
+use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, equal_atoms, truth};
+use crate::change::computed;
+use crate::code::{Access, Code, Env, Holder, Op, Row, Tail, Update, Upvalue};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::modules::{self, CORE};
 use crate::printer::{Culprit, culprit};
@@ -394,6 +395,10 @@ impl Interpreter {
                         let value = m.cell(cell).cell().borrow().clone();
                         m.stack.push(value);
                     }
+                    Op::Take(slot) => {
+                        let value = mem::replace(&mut m.stack[base + slot], Value::Empty);
+                        m.stack.push(value);
+                    }
                     Op::GetCaptured(index) => {
                         let value = m.current.captured(index).cell().borrow().clone();
                         m.stack.push(value);
@@ -510,13 +515,14 @@ impl Interpreter {
         let m = &mut self.machine;
         match *op {
             Op::SetCell(cell) => {
-                let cell = Rc::clone(m.cell(cell).cell());
-                self.assign(&cell);
+                let value = m.top().clone();
+                self.hold(Holder::Cell(cell), value);
             }
             Op::SetCaptured(index) => {
-                let cell = Rc::clone(m.current.captured(index).cell());
-                self.assign(&cell);
+                let value = m.top().clone();
+                self.hold(Holder::Captured(index), value);
             }
+            Op::Update(update) => self.update(code.updates[update])?,
             Op::SetGlobal(global) => match &mut self.globals.values[global] {
                 Some(variable) => *variable = m.top().clone(),
                 None => return Err(self.undefined_variable(global)),
@@ -711,8 +717,7 @@ impl Interpreter {
         Ok(())
     }
 
-    fn assign(&mut self, cell: &Rc<RefCell<Value>>) {
-        let value = self.machine.top().clone();
+    fn assign(&mut self, cell: &Rc<RefCell<Value>>, value: Value) {
         if matches!(value, Value::Cons(_) | Value::Comma(_) | Value::CommaAt(_) | Value::Function(_) | Value::Table(_))
         {
             self.remember(cell);
@@ -724,7 +729,7 @@ impl Interpreter {
         let m = &mut self.machine;
         let start = m.stack.len() - count;
         let (builtin, name) = &m.current.code.builtins[builtin];
-        match compute(*builtin, name, &m.stack[start..], &mut self.symbols) {
+        match computed(*builtin, name, &mut m.stack[start..], &mut self.symbols) {
             Ok(value) => {
                 m.stack.truncate(start);
                 m.stack.push(value);
@@ -734,13 +739,35 @@ impl Interpreter {
         }
     }
 
+    fn update(&mut self, Update { holder, builtin, count }: Update) -> Result<(), Error> {
+        let start = self.machine.stack.len() - count;
+        self.hold(holder, Value::Empty);
+        let updated = self.builtin(builtin, count);
+        self.hold(holder, self.machine.stack[start].clone());
+        updated
+    }
+
+    fn hold(&mut self, holder: Holder, value: Value) {
+        match holder {
+            Holder::Cell(cell) => {
+                let cell = Rc::clone(self.machine.cell(cell).cell());
+                self.assign(&cell, value);
+            }
+            Holder::Captured(index) => {
+                let cell = Rc::clone(self.machine.current.captured(index).cell());
+                self.assign(&cell, value);
+            }
+            Holder::Global(global) => self.globals.values[global] = Some(value),
+        }
+    }
+
     fn enter_target(&mut self, target: Target, count: usize, tail: bool) -> Result<(), Error> {
         match target {
             Target::Code(code, env) => self.enter(code, env, count, tail),
             Target::Builtin(builtin, name) => {
                 let start = self.machine.stack.len() - count;
-                let computed = compute(builtin, &name, &self.machine.stack[start..], &mut self.symbols);
-                let value = computed.map_err(|kind| self.fail(kind))?;
+                let arguments = &mut self.machine.stack[start..];
+                let value = computed(builtin, &name, arguments, &mut self.symbols).map_err(|kind| self.fail(kind))?;
                 self.machine.stack.truncate(start);
                 self.machine.stack.push(value);
                 Ok(())

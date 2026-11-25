@@ -71,7 +71,7 @@ fn a_call_of_constant_numbers_lists_as_its_value() {
 
 #[test]
 fn a_call_of_constant_numbers_folds_where_it_stands() {
-    assert_eq!(body("(* a (/ pi 2))"), ["get 0", "constant 1.5707963267948966", "arithmetic *", "return"]);
+    assert_eq!(body("(* a (/ pi 2))"), ["take 0", "constant 1.5707963267948966", "arithmetic *", "return"]);
     assert_eq!(body("(list (+ 1 2))"), ["constant 3", "builtin list 1", "return"]);
     let macro_call = "(macro m (x) `(* ,x (/ pi 2))) (fn f () (m 4))";
     assert!(disassembled(macro_call).concat().contains("constant 6.283185307179586\n"));
@@ -103,5 +103,29 @@ fn a_call_of_anything_but_constant_numbers_is_left_to_run() {
         ("(not 1)", "not"),
     ] {
         assert!(body(form).contains(&call.to_owned()), "{form}: {:?}", body(form));
+    }
+}
+
+#[test]
+fn a_variable_is_taken_where_it_is_read_last() {
+    assert_eq!(body("(list a a)"), ["get 0", "take 0", "builtin list 2", "return"]);
+    let changed = ["take 0", "constant 0", "constant 1", "builtin put 3", "set 0", "pop", "take 0", "return"];
+    assert_eq!(body("(begin (set a (put a 0 1)) a)"), changed);
+    assert!(body("(for (i 3) (list a))").contains(&"get 0".to_owned()));
+    assert!(body("(for (i 3) (set a (list a)))").contains(&"take 0".to_owned()));
+    assert!(body("(while a (list a))").iter().all(|op| op != "take 0"));
+}
+
+#[test]
+fn a_held_variable_is_updated_by_what_makes_its_value_from_it() {
+    for (form, op) in [
+        ("(fn () (set a (put a 0 1)))", "update captured 0 put\n"),
+        ("(begin (fn () a) (set a (append a a)))", "update cell 0 append\n"),
+        ("(fn () (set a (put (list a) 0 1)))", "set-captured 0\n"),
+        ("(begin (var v 1) (fn () (set v (put v 0 2))))", "update #a/v put\n"),
+    ] {
+        let form = if form.contains("var") { form.to_owned() } else { format!("(fn f (a) {form})") };
+        let listing = disassembled(&form).concat();
+        assert!(listing.contains(op), "{listing}");
     }
 }

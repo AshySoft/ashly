@@ -20,7 +20,7 @@ use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, decimals, every, join, pad, recase, split, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::vector::{Vector, made, of, vector};
+use crate::vector::{element, has_place, made, of, vector};
 use crate::walk::{
     advance, chain, count, drop, flatten, half, mismatch, partition, replace, search, sequence, slice, take, zip,
 };
@@ -65,6 +65,7 @@ pub(crate) enum Builtin {
     Sort,
     Cycle,
     Table,
+    Put,
     With,
     Without,
     Only,
@@ -233,6 +234,7 @@ impl Builtin {
             "identity" => Self::Identity,
             "range" => Self::Range,
             "table" => Self::Table,
+            "put" => Self::Put,
             "with" => Self::With,
             "without" => Self::Without,
             "only" => Self::Only,
@@ -500,7 +502,7 @@ pub(crate) fn compute(
             Ok(Value::list(&elements))
         }
         (Builtin::GetEach, [mapping, keys @ ..]) => get_each(mapping, keys),
-        (Builtin::HasKey, [Value::Vector(vector), index]) => held(vector, index).map(|held| truth(held.is_some())),
+        (Builtin::HasKey, [Value::Vector(vector), index]) => has_place(vector, index).map(truth),
         (Builtin::HasKey, [mapping, key]) => Ok(truth(lookup(mapping, key)?.is_some())),
         (Builtin::Has, [collection, value]) => has(collection, value).map(truth),
         (Builtin::Pairs, [mapping]) => pairs(mapping),
@@ -711,14 +713,6 @@ fn is_empty(collection: &Value) -> Result<bool, ErrorKind> {
     }
 }
 
-fn held(vector: &Vector, index: &Value) -> Result<Option<Value>, ErrorKind> {
-    Ok(usize::try_from(whole(index)?).ok().and_then(|at| vector.get(at)))
-}
-
-fn element(vector: &Vector, index: &Value) -> Result<Value, ErrorKind> {
-    held(vector, index)?.ok_or_else(|| ErrorKind::NoElement(culprit(index)))
-}
-
 fn nth(list: &Value, index: &Value) -> Result<Value, ErrorKind> {
     if let Value::Vector(vector) = list {
         return element(vector, index);
@@ -838,13 +832,6 @@ fn log(value: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
 }
 
 fn append(lists: &[Value]) -> Result<Value, ErrorKind> {
-    if let [Value::Vector(first), others @ ..] = lists {
-        let mut appended = Vector::clone(first);
-        for other in others {
-            appended.append(of(other)?)?;
-        }
-        return Ok(Value::Vector(Rc::new(appended)));
-    }
     if let Some(other) = lists.iter().find(|list| !list.is_list()) {
         return Err(ErrorKind::NotAList(culprit(other)));
     }

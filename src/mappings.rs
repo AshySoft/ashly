@@ -126,16 +126,29 @@ pub(crate) fn table(parts: &[Value]) -> Result<Value, ErrorKind> {
 
 pub(crate) fn with(mappings: &[Value]) -> Result<Value, ErrorKind> {
     match &mappings[0] {
-        Value::Table(first) => {
-            let mut table = Table::clone(first);
-            for other in &mappings[1..] {
-                table.take(of(other)?);
-            }
-            Ok(made(table))
-        }
         Value::Cons(_) | Value::Empty => merge(mappings),
         other => Err(ErrorKind::NotAMapping(culprit(other))),
     }
+}
+
+pub(crate) fn put_key(table: &mut Rc<Table>, key: &Value, value: &Value) -> Result<(), ErrorKind> {
+    table.get(key)?;
+    changed(table).insert(key.clone(), value.clone())
+}
+
+pub(crate) fn take_all(table: &mut Rc<Table>, others: &[Value]) -> Result<(), ErrorKind> {
+    let others: Vec<&Table> = others.iter().map(of).collect::<Result<_, _>>()?;
+    let table = changed(table);
+    for other in others {
+        table.take(other);
+    }
+    Ok(())
+}
+
+fn changed(table: &mut Rc<Table>) -> &mut Table {
+    let table = Rc::make_mut(table);
+    table.position = None;
+    table
 }
 
 fn merge(lists: &[Value]) -> Result<Value, ErrorKind> {

@@ -1,12 +1,14 @@
 mod analyzer;
 mod bits;
 mod builtins;
+mod change;
 mod code;
 mod collector;
 mod compiler;
 mod error;
 mod files;
 mod globals;
+mod liveness;
 mod mappings;
 mod modules;
 mod numbers;

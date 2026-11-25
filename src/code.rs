@@ -27,6 +27,7 @@ pub(crate) enum Tail {
 pub(crate) enum Op {
     Constant(usize),
     Get(usize),
+    Take(usize),
     GetCell(usize),
     GetCaptured(usize),
     GetGlobal(usize),
@@ -34,6 +35,7 @@ pub(crate) enum Op {
     SetCell(usize),
     SetCaptured(usize),
     SetGlobal(usize),
+    Update(usize),
     MakeCell { slot: usize, cell: usize },
     Pop,
     Jump(usize),
@@ -104,6 +106,7 @@ pub(crate) struct Code {
     pub(crate) cases: Vec<Vec<(Value, usize)>>,
     pub(crate) tables: Vec<Box<[Value]>>,
     pub(crate) rows: Vec<Row>,
+    pub(crate) updates: Vec<Update>,
     pub(crate) cells: usize,
     pub(crate) required: usize,
     pub(crate) more: bool,
@@ -115,6 +118,20 @@ pub(crate) struct Row {
     pub(crate) slot: usize,
     pub(crate) count: usize,
     pub(crate) spread: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Update {
+    pub(crate) holder: Holder,
+    pub(crate) builtin: usize,
+    pub(crate) count: usize,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Holder {
+    Cell(usize),
+    Captured(usize),
+    Global(usize),
 }
 
 pub(crate) struct Nested {
@@ -194,6 +211,7 @@ impl Code {
         match op {
             Op::Constant(index) => format!("constant {}", self.constants[index]),
             Op::Get(slot) => format!("get {slot}"),
+            Op::Take(slot) => format!("take {slot}"),
             Op::GetCell(slot) => format!("get-cell {slot}"),
             Op::GetCaptured(index) => format!("get-captured {index}"),
             Op::GetGlobal(global) => format!("get-global {}", names.globals[global].name()),
@@ -201,6 +219,15 @@ impl Code {
             Op::SetCell(slot) => format!("set-cell {slot}"),
             Op::SetCaptured(index) => format!("set-captured {index}"),
             Op::SetGlobal(global) => format!("set-global {}", names.globals[global].name()),
+            Op::Update(update) => {
+                let Update { holder, builtin, .. } = self.updates[update];
+                let holder = match holder {
+                    Holder::Cell(cell) => format!("cell {cell}"),
+                    Holder::Captured(index) => format!("captured {index}"),
+                    Holder::Global(global) => names.globals[global].name().to_owned(),
+                };
+                format!("update {holder} {}", self.builtins[builtin].1.name())
+            }
             Op::MakeCell { slot, cell } => format!("make-cell {slot} in {cell}"),
             Op::Pop => "pop".to_owned(),
             Op::Jump(target) => format!("jump {target}"),

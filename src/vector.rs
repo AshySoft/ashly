@@ -3,7 +3,7 @@ use std::rc::Rc;
 use crate::bits::unsigned;
 use crate::builtins::equal_atoms;
 use crate::error::ErrorKind;
-use crate::numbers::{float, integer, is_integer, number};
+use crate::numbers::{float, integer, is_integer, number, whole};
 use crate::printer::culprit;
 use crate::value::{Float, Value};
 use crate::walk::{advance, start};
@@ -163,13 +163,19 @@ impl Vector {
         Ok(())
     }
 
-    pub(crate) fn append(&mut self, other: &Self) -> Result<(), ErrorKind> {
-        if self.element != other.element {
-            return other.values().try_for_each(|value| self.push(&value));
-        }
+    fn append(&mut self, other: &Self) {
         let size = self.element.bytes();
         other.chunks().flat_map(|chunk| chunk.chunks_exact(size)).for_each(|bytes| self.add(bytes));
-        Ok(())
+    }
+
+    fn put(&mut self, at: usize, bytes: &[u8]) {
+        let start = at * self.element.bytes();
+        let (index, place) = (start / LEAF, start % LEAF);
+        let chunk = match &mut self.root {
+            Some(root) if index < self.leaves => root.chunk(self.height * BITS, index),
+            _ => &mut self.tail[..],
+        };
+        chunk[place..place + bytes.len()].copy_from_slice(bytes);
     }
 
     pub(crate) fn picked(&self, places: impl IntoIterator<Item = usize>) -> Self {
@@ -244,6 +250,16 @@ impl Vector {
 }
 
 impl Node {
+    fn chunk(&mut self, shift: u32, index: usize) -> &mut [u8] {
+        match self {
+            Self::Leaf(bytes) => &mut Rc::make_mut(bytes)[..],
+            Self::Inner(nodes) => {
+                let shift = shift - BITS;
+                Rc::make_mut(nodes)[(index >> shift) % BRANCHES].chunk(shift, index)
+            }
+        }
+    }
+
     fn grow(&mut self, leaf: Self, shift: u32, index: usize) {
         let Self::Inner(nodes) = self else { unreachable!("a leaf is whole") };
         let nodes = Rc::make_mut(nodes);
@@ -298,6 +314,50 @@ pub(crate) fn vector(element: &Value, things: &Value) -> Result<Value, ErrorKind
         vector.push(&thing)?;
     }
     Ok(Value::Vector(Rc::new(vector)))
+}
+
+fn position(vector: &Vector, index: &Value) -> Result<Option<usize>, ErrorKind> {
+    Ok(usize::try_from(whole(index)?).ok().filter(|&at| at < vector.length()))
+}
+
+fn place(vector: &Vector, index: &Value) -> Result<usize, ErrorKind> {
+    position(vector, index)?.ok_or_else(|| ErrorKind::NoElement(culprit(index)))
+}
+
+pub(crate) fn has_place(vector: &Vector, index: &Value) -> Result<bool, ErrorKind> {
+    position(vector, index).map(|place| place.is_some())
+}
+
+pub(crate) fn element(vector: &Vector, index: &Value) -> Result<Value, ErrorKind> {
+    let place = place(vector, index)?;
+    Ok(vector.get(place).expect("a place is within its vector"))
+}
+
+pub(crate) fn put_element(vector: &mut Rc<Vector>, index: &Value, value: &Value) -> Result<(), ErrorKind> {
+    let place = place(vector, index)?;
+    let element = vector.element;
+    let bytes = element.write(value)?;
+    Rc::make_mut(vector).put(place, &bytes[..element.bytes()]);
+    Ok(())
+}
+
+pub(crate) fn append_all(vector: &mut Rc<Vector>, others: &[Value]) -> Result<(), ErrorKind> {
+    let element = vector.element;
+    let alike = |other| {
+        let other = of(other)?;
+        if other.element == element {
+            return Ok(Rc::clone(other));
+        }
+        let mut made = Vector::new(element);
+        other.values().try_for_each(|value| made.push(&value))?;
+        Ok(Rc::new(made))
+    };
+    let others: Vec<Rc<Vector>> = others.iter().map(alike).collect::<Result<_, _>>()?;
+    let vector = Rc::make_mut(vector);
+    for other in others {
+        vector.append(&other);
+    }
+    Ok(())
 }
 
 pub(crate) fn of(value: &Value) -> Result<&Rc<Vector>, ErrorKind> {

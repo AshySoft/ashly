@@ -1,0 +1,167 @@
+use std::rc::Rc;
+
+use super::{interpreter, load, loaded_in_turn, shown};
+use crate::Value;
+
+fn each(cases: &[(&str, &str)]) {
+    for (form, shown) in cases {
+        assert_eq!(load(form), *shown, "{form}");
+    }
+}
+
+#[test]
+fn put_gives_a_vector_with_a_number_at_a_position() {
+    each(&[
+        (
+            "(list (put [1 2 3] 0 9) (put [1 2 3] 2 -1) (put [:uint8 1] 0 255) (put [1.5] 0 2))",
+            "([9 2 3] [1 2 -1] [:uint8 255] [2.0])",
+        ),
+        ("(put [1 2] 2 5)", "1:1: no such element: 2"),
+        ("(put [1 2] -1 5)", "1:1: no such element: -1"),
+        ("(put [1 2] 'a 5)", "1:1: not an integer: a"),
+        ("(put [1 2] 0 'a)", "1:1: not a number: a"),
+        ("(put [1 2] 0 2.5)", "1:1: not an integer: 2.5"),
+        ("(put [:uint8 1] 0 300)", "1:1: out of range for uint8: 300"),
+        ("(put [] 0 1)", "1:1: no such element: 0"),
+    ]);
+}
+
+#[test]
+fn put_gives_a_table_with_a_value_under_a_key() {
+    each(&[
+        ("(list (put {a 1} 'b 2) (put {a 1 b 2} 'a 3) (put {} 1 ()))", "({a 1 b 2} {a 3 b 2} {1 ()})"),
+        ("(let ((t {a 1})) (list (put t 'a 2) (put t 'b 3) t))", "({a 2} {a 1 b 3} {a 1})"),
+        ("(put {a 1} '(b) 2)", "1:1: not a key: (b)"),
+        ("(put '(a 1) 'b 2)", "1:1: not a table or a vector: (a 1)"),
+        ("(put \"ab\" 0 \"c\")", "1:1: not a table or a vector: \"ab\""),
+        ("(put {a 1} 'b)", "1:1: wrong number of arguments: put"),
+        ("(put)", "1:1: wrong number of arguments: put"),
+        ("(put {} 1 2 3)", "1:1: wrong number of arguments: put"),
+        ("(list (call 'put [1] 0 2) (call 'put '([1] 0 3)...) (put '({} a 1)...))", "([2] [3] {a 1})"),
+    ]);
+}
+
+#[test]
+fn what_something_holds_never_changes() {
+    each(&[
+        ("(let ((a [1 2 3]) (b a)) (list (put a 0 9) a b))", "([9 2 3] [1 2 3] [1 2 3])"),
+        ("(let ((a [1 2 3]) (b a)) (set a (put a 0 9)) (set a (put a 1 8)) (list a b))", "([9 8 3] [1 2 3])"),
+        ("(let ((a {x 1}) (b a)) (set a (put a 'x 9)) (set a (with a {y 2})) (list a b))", "({x 9 y 2} {x 1})"),
+        ("(fn f (v) (put v 0 9)) (let ((a [1 2])) (list (f a) a))", "([9 2] [1 2])"),
+        ("(fn f () (let ((v [1 2])) (set v (put v 0 9)) v)) (list (f) (f))", "([9 2] [9 2])"),
+        ("(fn f () (put [1 2] 0 (+ 1 (get [1 2] 0)))) (list (f) (f))", "([2 2] [2 2])"),
+        (
+            "(let ((v [1]) (seen ())) (for (i 3) (set seen (cons v seen)) (set v (append v [i]))) (list v seen))",
+            "([1 0 1 2] ([1 0 1] [1 0] [1]))",
+        ),
+        ("(let ((v [1 2])) (list (append v v) (set v (append v v)) v))", "([1 2 1 2] [1 2 1 2] [1 2 1 2])"),
+        ("(let ((t {a 1})) (set t (with t t {b 2})) (set t (put t 'c t)) t)", "{a 1 b 2 c {a 1 b 2}}"),
+        ("(let ((l (list [1] [2]))) (list (put (first l) 0 9) l))", "([9] ([1] [2]))"),
+        ("(let ((v [1 2]) (f (fn () v))) (set v (put v 0 9)) (list (call f) v))", "([9 2] [9 2])"),
+        (
+            "(let ((v [1 2])) (let ((f (let ((w v)) (fn () w)))) (set v (put v 0 9)) (list (call f) v)))",
+            "([1 2] [9 2])",
+        ),
+    ]);
+}
+
+#[test]
+fn what_is_read_again_is_still_there() {
+    each(&[
+        ("(fn f (v) (list (put v 0 (get v 1)) v)) (f [1 2])", "([2 2] [1 2])"),
+        ("(fn f (v) (put v 0 (+ (get v 0) (get v 1)))) (f [1 2])", "[3 2]"),
+        ("(let ((v [1 2])) (block b (set v (call (fn (x f) (call f)) v (fn () (return b 1))))) v)", "[1 2]"),
+        ("(let ((v [1 2])) (block b (set v (put v 0 (return b 1)))) v)", "[1 2]"),
+        ("(let ((v [1 2])) (block b (set v (put v 0 (call (fn () (return b 1)))))) v)", "[1 2]"),
+        ("(let ((v [1 2])) (for (i 2) (block b (set v (put v i (if (= i 0) (return b 1) 7))))) v)", "[1 7]"),
+        ("(let ((v [1 2]) (n 0)) (while (< n 3) (set n (+ n 1)) (if (= n 2) (set v (put v 0 n)) v)) v)", "[2 2]"),
+        (
+            "(let ((v [1 2]) (n 0)) (while (< (get v 0) 4) (set n (get v 0)) (set v (put v 0 (+ n 1)))) (list v n))",
+            "([4 2] 3)",
+        ),
+        ("(let ((v [1 2])) (for (i 2) (for (j v) (set v (put v i (+ j (get v i)))))) v)", "[4 8]"),
+        ("(fn f (v :w (put v 0 9)) (list v w)) (list (f [1]) (f [1] :w 2))", "(([1] [9]) ([1] 2))"),
+        ("(fn f (v (a :b (put a 0 9))) (list v a b)) (f 1 (list [1]))", "(1 [1] [9])"),
+        ("(let ((v [1])) (case 1 (1 (put v 0 2)) (2 v)) v)", "[1]"),
+        ("(let ((v [1])) (if (get v 0) (if false v (put v 0 2)) v))", "[2]"),
+        ("(let ((v [1])) `(,(put v 0 2) ,v ,@(list v)))", "([2] [1] [1])"),
+        ("(let ((v [1])) (list {a (put v 0 2) b v} (list (list v)...)))", "({a [2] b [1]} ([1]))"),
+        ("(let ((v [1])) (flet ((f (w) (put w 0 2))) (list (f v) v (f v))))", "([2] [1] [2])"),
+        ("(let ((v [1])) (begin (set v (put v 0 2) v (put v 0 (+ 1 (get v 0)))) v))", "[3]"),
+        ("(let ((v [1]) (v (put v 0 2)) (w (put v 0 3))) (list v w))", "([2] [3])"),
+    ]);
+}
+
+#[test]
+fn accumulating_gives_what_copying_would() {
+    each(&[
+        (
+            "(let ((v (vector :int64 2000))) (for (i 2000) (set v (put v i (* i i)))) (= v (vector :int64 (map (fn (i) (* i i)) 2000))))",
+            "true",
+        ),
+        ("(let ((v [])) (for (i 2000) (set v (append v [i]))) (= v (vector :int64 2000)))", "true"),
+        (
+            "(let ((t {})) (for (i 50) (set t (put t (mod (* i 7) 50) i))) (list (length t) (get t 7) (get t 49)))",
+            "(50 1 7)",
+        ),
+        (
+            "(fn fill (v n) (if (= n 0) v (fill (put v (- n 1) n) (- n 1)))) (fill (vector :int8 5) 5)",
+            "[:int8 1 2 3 4 5]",
+        ),
+        ("(let ((v (vector :int8 3))) (list (reduce (fn (v i) (put v i 7)) 3 v) v))", "([:int8 7 7 7] [:int8 0 1 2])"),
+        ("(let ((v [0 0])) (map (fn (i) (set v (put v i 5)) v) 2))", "([5 0] [5 5])"),
+    ]);
+}
+
+#[test]
+fn a_variable_keeps_its_value_when_putting_in_it_is_an_error() {
+    assert_eq!(after_an_error(&["(var v [1 2])", "(set v (put v 5 1))", "v"]), "[1 2]");
+    assert_eq!(after_an_error(&["(var v [1 2])", "(set v (append v [3] [2.5]))", "v"]), "[1 2]");
+    assert_eq!(after_an_error(&["(var t {a 1})", "(set t (with t {b 2} 5))", "t"]), "{a 1}");
+    assert_eq!(after_an_error(&["(var l '(1))", "(set l (append l 5))", "l"]), "(1)");
+    let held = "(var f (let ((v [1 2])) (fn (i) (if (= i 9) v (set v (put v i 5))))))";
+    assert_eq!(after_an_error(&[held, "(call f 7)", "(call f 9)"]), "[1 2]");
+    assert_eq!(loaded_in_turn(&[held, "(call f 1)", "(call f 9)"]), "[1 5]");
+}
+
+fn after_an_error(texts: &[&str; 3]) -> String {
+    let mut interpreter = interpreter();
+    assert!(interpreter.load(texts[0]).is_ok());
+    assert!(interpreter.load(texts[1]).is_err());
+    shown(interpreter.load(texts[2]))
+}
+
+#[test]
+fn a_value_nothing_else_holds_is_written_over() {
+    for (value, put) in [
+        ("(vector :int64 1000)", "(put v 500 7)"),
+        ("(table 'a 1)", "(put v 'a 2)"),
+        ("(vector :int8 9)", "(append v [1])"),
+        ("(table 'a 1)", "(with v {b 2})"),
+    ] {
+        let mut interpreter = interpreter();
+        let address = |value: Result<Value, _>| match value {
+            Ok(Value::Vector(vector)) => Rc::as_ptr(&vector).addr(),
+            Ok(Value::Table(table)) => Rc::as_ptr(&table).addr(),
+            _ => panic!("a vector or a table"),
+        };
+        let before = address(interpreter.load(&format!("(var v {value}) v")));
+        assert_eq!(address(interpreter.load(&format!("(set v {put}) v"))), before, "{put}");
+        let held = interpreter.load("v");
+        assert_ne!(address(interpreter.load(&format!("(set v {put}) v"))), address(held), "{put}");
+    }
+}
+
+#[test]
+fn put_over_a_shared_vector_copies_only_the_way_to_its_element() {
+    let mut interpreter = interpreter();
+    let long = interpreter.load("(var v (vector :int32 40000)) v");
+    assert_eq!(
+        shown(interpreter.load(
+            "(var w (put (put v 3 -1) 39999 -2)) (list (get w 3) (get w 39999) (get v 3) (get v 39999) (length w))"
+        )),
+        "(-1 -2 3 39999 40000)"
+    );
+    assert_eq!(shown(interpreter.load("(= w (put (put v 39999 -2) 3 -1))")), "true");
+    drop(long);
+}
