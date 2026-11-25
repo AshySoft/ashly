@@ -11,6 +11,7 @@ use crate::code::{Access, Code, Env, Holder, Op, Row, Tail, Update, Upvalue};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::modules::{self, CORE};
 use crate::printer::{Culprit, culprit};
+use crate::record::Record;
 use crate::sleep::{duration, sleep};
 use crate::strings::write_text;
 use crate::table::Table;
@@ -659,6 +660,11 @@ impl Interpreter {
                 }
                 m.stack.push(Value::Table(Rc::new(table)));
             }
+            Op::Record { made_as, count } => {
+                let values = m.stack.drain(m.stack.len() - count..).collect();
+                let made_as = Rc::clone(&code.types[made_as]);
+                m.stack.push(Value::Record(Rc::new(Record { made_as, values })));
+            }
             Op::Markers(splice) => {
                 let operands = m.builders.pop().expect(BUILDING);
                 m.building().extend(operands.into_iter().map(|operand| Value::marker(operand, splice)));
@@ -691,6 +697,10 @@ impl Interpreter {
                     m.current.pc = target;
                 }
             }
+            Op::Missing(keyword) => {
+                let keyword = Value::Keyword(code.symbols[keyword].clone());
+                return Err(self.fail_binding(ErrorKind::NotGiven(culprit(keyword)), true));
+            }
             Op::Match { required, tail, called } => {
                 let value = m.pop();
                 let Some(parts) = matched(&value, required, tail) else {
@@ -719,8 +729,15 @@ impl Interpreter {
     }
 
     fn assign(&mut self, cell: &Rc<RefCell<Value>>, value: Value) {
-        if matches!(value, Value::Cons(_) | Value::Comma(_) | Value::CommaAt(_) | Value::Function(_) | Value::Table(_))
-        {
+        if matches!(
+            value,
+            Value::Cons(_)
+                | Value::Comma(_)
+                | Value::CommaAt(_)
+                | Value::Function(_)
+                | Value::Table(_)
+                | Value::Record(_)
+        ) {
             self.remember(cell);
         }
         *cell.borrow_mut() = value;

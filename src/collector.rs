@@ -4,6 +4,7 @@ use std::rc::{Rc, Weak};
 
 use crate::Interpreter;
 use crate::code::{Cell, Env, Upvalue};
+use crate::record::Record;
 use crate::table::{Body, Entry, Node as Trie, Slot, Table};
 use crate::value::{Cons, Function, Value};
 
@@ -13,6 +14,7 @@ enum Node {
     Function(Rc<Function>),
     Cons(Rc<Cons>),
     Table(Rc<Table>),
+    Record(Rc<Record>),
     Trie(Rc<Trie>),
     Entry(Rc<Entry>),
 }
@@ -23,6 +25,7 @@ impl Node {
             Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => Some(Self::Cons(Rc::clone(cell))),
             Value::Function(function) => Some(Self::Function(Rc::clone(function))),
             Value::Table(table) => Some(Self::Table(Rc::clone(table))),
+            Value::Record(record) => Some(Self::Record(Rc::clone(record))),
             _ => None,
         }
     }
@@ -34,6 +37,7 @@ impl Node {
             Self::Function(function) => Rc::as_ptr(function).cast(),
             Self::Cons(cell) => Rc::as_ptr(cell).cast(),
             Self::Table(table) => Rc::as_ptr(table).cast(),
+            Self::Record(record) => Rc::as_ptr(record).cast(),
             Self::Trie(trie) => Rc::as_ptr(trie).cast(),
             Self::Entry(entry) => Rc::as_ptr(entry).cast(),
         }
@@ -46,6 +50,7 @@ impl Node {
             Self::Function(function) => Rc::strong_count(function),
             Self::Cons(cell) => Rc::strong_count(cell),
             Self::Table(table) => Rc::strong_count(table),
+            Self::Record(record) => Rc::strong_count(record),
             Self::Trie(trie) => Rc::strong_count(trie),
             Self::Entry(entry) => Rc::strong_count(entry),
         }
@@ -65,6 +70,7 @@ impl Node {
                 Body::Flat(pairs) => into.extend(pairs.iter().filter_map(|(_, value)| Self::of(value))),
                 Body::Trie(trie) => into.extend(trie.root.clone().map(Self::Trie)),
             },
+            Self::Record(record) => into.extend(record.values.iter().filter_map(Self::of)),
             Self::Trie(trie) => into.extend(trie.slots.iter().map(|slot| match slot {
                 Slot::Entry(entry) => Self::Entry(Rc::clone(entry)),
                 Slot::Node(trie) => Self::Trie(Rc::clone(trie)),

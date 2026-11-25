@@ -8,12 +8,13 @@ use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::modules;
 use crate::printer::{culprit, is_vector, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
+use crate::record::Type;
 use crate::table::Table;
 use crate::value::{Cons, Symbol, Value};
 use crate::vector::Element;
 use crate::{Interpreter, Operator};
 
-pub(crate) const RESERVED: [&str; 17] = [
+pub(crate) const RESERVED: [&str; 18] = [
     "quote",
     "backquote",
     "vector-of",
@@ -31,6 +32,7 @@ pub(crate) const RESERVED: [&str; 17] = [
     "fn",
     "var",
     "macro",
+    "record",
 ];
 
 const IGNORED: &str = "_";
@@ -63,6 +65,8 @@ pub(crate) enum Kind {
     Spread(Box<Callee>, Box<[(Node, bool)]>),
     Template(Box<Template>),
     Table(Box<[Value]>, Box<[Node]>),
+    Record(Rc<Type>, Box<[Node]>),
+    Missing(Symbol),
 }
 
 pub(crate) enum Callee {
@@ -167,6 +171,7 @@ enum Place {
 enum Shape {
     Parameters,
     Pattern,
+    Field,
 }
 
 const SPREAD_LIMIT: usize = u32::BITS as usize;
@@ -200,6 +205,7 @@ impl Shape {
         match self {
             Self::Parameters => "parameter list",
             Self::Pattern => "pattern",
+            Self::Field => "record",
         }
     }
 
@@ -207,6 +213,7 @@ impl Shape {
         match self {
             Self::Parameters => "a parameter",
             Self::Pattern => "a local variable",
+            Self::Field => "a field",
         }
     }
 }
@@ -383,7 +390,7 @@ impl<'a> Analyzer<'a> {
         let expansion = self.interpreter.call(&function, &arguments, at);
         self.interpreter.expanding = None;
         let expansion = expansion?;
-        let Some(homes) = self.homes_in(&expansion, &trusted) else { return fail(ErrorKind::FunctionInCode, at) };
+        let homes = placed(self.homes_in(&expansion, &trusted), at)?;
         self.homes.push(homes);
         self.trusted.push(trusted);
         Ok(Some(expansion))
@@ -400,7 +407,7 @@ impl<'a> Analyzer<'a> {
         written.copied().unwrap_or(Home { source: self.source, functions: 0 })
     }
 
-    fn homes_in(&self, expansion: &Value, trusted: &HashSet<*const ()>) -> Option<Homes> {
+    fn homes_in(&self, expansion: &Value, trusted: &HashSet<*const ()>) -> Result<Homes, ErrorKind> {
         let (mut homes, mut seen) = (Homes::new(), HashSet::new());
         let mut new = |place: *const ()| !trusted.contains(&place) && seen.insert(place);
         let mut pending = vec![expansion];
@@ -418,11 +425,12 @@ impl<'a> Analyzer<'a> {
                 Value::Table(table) if new(Rc::as_ptr(table).cast()) => {
                     pending.extend(table.values());
                 }
-                Value::Function(_) => return None,
+                Value::Function(_) => return Err(ErrorKind::FunctionInCode),
+                Value::Record(_) => return Err(ErrorKind::RecordInCode(culprit(value))),
                 _ => {}
             }
         }
-        Some(homes)
+        Ok(homes)
     }
 
     fn list(&mut self, cell: &Cons, at: Position, place: Place) -> Analysis<Box<Node>> {
@@ -455,6 +463,7 @@ impl<'a> Analyzer<'a> {
             "fn" if unnamed(parts.first().copied()) => self.closure(parts, at),
             "fn" | "macro" => self.define(parts, at, form),
             "var" => self.var(parts, at),
+            "record" => self.record(parts, at),
             _ => unreachable!("a form is special or a call"),
         }
     }
@@ -759,7 +768,12 @@ impl<'a> Analyzer<'a> {
         if body.is_empty() {
             return malformed(definer, at);
         }
-        let expands = definer == "macro";
+        let (name, written) = self.operator(defined, at)?;
+        let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at)?;
+        Ok(if definer == "macro" { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
+    }
+
+    fn operator(&mut self, defined: &Value, at: Position) -> Analysis<(Symbol, Symbol)> {
         let written = name(defined, at)?;
         if RESERVED.contains(&written.name()) {
             return fail(ErrorKind::PlainReserved(culprit(written.name())), at);
@@ -770,8 +784,7 @@ impl<'a> Analyzer<'a> {
             let shown = self.interpreter.shown(name.name(), &self.module);
             return fail(ErrorKind::DefinedTwice(culprit(shown)), at);
         }
-        let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at)?;
-        Ok(if expands { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
+        Ok((name, written))
     }
 
     fn shadow(&mut self, name: &Symbol, at: Position) -> Analysis<()> {
@@ -806,6 +819,48 @@ impl<'a> Analyzer<'a> {
             return fail(ErrorKind::DefinedTwice(culprit(modules::shown_variable(variable.name(), &self.module))), at);
         }
         Ok(Kind::Var(variable, self.form(value, at, Place::Inner)?))
+    }
+
+    fn record(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[defined, ref fields @ ..] = parts else { return malformed("record", at) };
+        let (name, _) = self.operator(defined, at)?;
+        self.made += 1;
+        let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
+        let locals = self.locals.len();
+        let mut names = HashSet::new();
+        let mut keys = Vec::with_capacity(fields.len());
+        for field in fields {
+            keys.push(self.field(field, at, &mut names)?);
+        }
+        let made_as =
+            Rc::new(Type { name: name.clone(), fields: keys.iter().map(|key| key.keyword.clone()).collect() });
+        let read = |key: &Key| Node { at, kind: Kind::Local(Rc::clone(&key.local), Cell::new(false)) };
+        let body = [Node { at, kind: Kind::Record(made_as, keys.iter().map(read).collect()) }];
+        self.function = outer;
+        self.locals.truncate(locals);
+        let parameters = Parameters { required: Box::default(), rest: None, keys: keys.into() };
+        let lambda =
+            Lambda { name: Some(name.clone()), id, at, group: None, parameters, block: None, body: body.into() };
+        Ok(Kind::Fn(name, Rc::new(lambda)))
+    }
+
+    fn field(&mut self, field: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Key> {
+        let at = self.place(field, at);
+        let parts = if let Value::Cons(_) = field { written(field).unwrap_or_default() } else { vec![field] };
+        let (name, default) = match *parts.as_slice() {
+            [name] => (name, None),
+            [name, Value::Keyword(key), default] if key.name() == "default" => (name, Some(default)),
+            _ => return malformed("record", at),
+        };
+        let name = parameter_name(name, at, names, Shape::Field)?;
+        if name.name() == IGNORED || !modules::is_name(name.name()) {
+            return fail(ErrorKind::NotAName(culprit(name.name())), at);
+        }
+        let default = match default {
+            Some(default) => self.form(default, at, Place::Inner)?,
+            None => Box::new(Node { at, kind: Kind::Missing(name.clone()) }),
+        };
+        Ok(Key { local: self.local(name.clone()), keyword: name, default })
     }
 
     fn template(&mut self, template: &Value, at: Position, level: usize, element: bool) -> Analysis<Template> {
@@ -980,7 +1035,7 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
     let form = RESERVED.into_iter().find(|&reserved| reserved == operator.name()).unwrap_or("call");
     let misplaced = match form {
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
-        "var" | "macro" => place != Place::TopLevel,
+        "var" | "macro" | "record" => place != Place::TopLevel,
         "load" => true,
         _ => false,
     };

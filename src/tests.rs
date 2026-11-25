@@ -23,6 +23,7 @@ mod prelude;
 mod printer;
 mod put;
 mod reader;
+mod records;
 mod sleep;
 mod slice;
 mod sort;

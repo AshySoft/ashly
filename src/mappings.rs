@@ -38,7 +38,7 @@ pub(crate) fn lookup<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a V
         return table.get(key);
     }
     if !mapping.is_list() {
-        return Err(ErrorKind::HoldsNothing(culprit(mapping)));
+        return Err(ErrorKind::NotKeyed(culprit(mapping)));
     }
     let same = equal_to(key);
     for association in associations(mapping, paired(mapping)) {
@@ -56,7 +56,7 @@ pub(crate) fn get(mapping: &Value, key: &Value) -> Result<Value, ErrorKind> {
 
 pub(crate) fn get_each(mapping: &Value, keys: &[Value]) -> Result<Value, ErrorKind> {
     if !mapping.is_list() {
-        of(mapping).map_err(|_| ErrorKind::HoldsNothing(culprit(mapping)))?;
+        of(mapping).map_err(|_| ErrorKind::NotKeyed(culprit(mapping)))?;
     }
     let values: Vec<Value> = keys.iter().map(|key| get(mapping, key)).collect::<Result<_, _>>()?;
     Ok(Value::list(&values))
@@ -69,7 +69,14 @@ pub(crate) fn pairs(mapping: &Value) -> Result<Value, ErrorKind> {
 pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Result<Value, ErrorKind> {
     let parts: Vec<Value> = match mapping {
         Value::Table(table) => table.entries().map(part).collect(),
-        _ => read(mapping)?.map(|held| held.map(part)).collect::<Result<_, _>>()?,
+        Value::Record(record) => {
+            record.entries().map(|(field, value)| part((&Value::Symbol(field.clone()), value))).collect()
+        }
+        Value::Cons(_) | Value::Empty => {
+            let held = associations(mapping, paired(mapping));
+            held.map(|held| held.map(part)).collect::<Result<_, _>>()?
+        }
+        other => return Err(ErrorKind::HasNoPairs(culprit(other))),
     };
     Ok(Value::list(&parts))
 }

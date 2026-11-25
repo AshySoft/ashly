@@ -545,13 +545,16 @@ pub(crate) fn compute(
         (Builtin::Without, [mapping, keys @ ..]) => without(mapping, keys),
         (Builtin::Only, [mapping, keys @ ..]) => only(mapping, keys),
         (Builtin::Get, [Value::Vector(vector), index]) => element(vector, index),
+        (Builtin::Get, [Value::Record(record), field]) => record.get(field),
         (Builtin::Get, [mapping, key]) => get(mapping, key),
         (Builtin::GetEach, [Value::Vector(vector), indices @ ..]) => {
             let elements: Vec<Value> = indices.iter().map(|index| element(vector, index)).collect::<Result<_, _>>()?;
             Ok(Value::list(&elements))
         }
+        (Builtin::GetEach, [Value::Record(record), fields @ ..]) => record.get_each(fields),
         (Builtin::GetEach, [mapping, keys @ ..]) => get_each(mapping, keys),
         (Builtin::HasKey, [Value::Vector(vector), index]) => has_place(vector, index).map(truth),
+        (Builtin::HasKey, [Value::Record(record), field]) => Ok(truth(record.has(field))),
         (Builtin::HasKey, [mapping, key]) => Ok(truth(lookup(mapping, key)?.is_some())),
         (Builtin::Has, [collection, value]) => has(collection, value).map(truth),
         (Builtin::Pairs, [mapping]) => pairs(mapping),
@@ -559,6 +562,7 @@ pub(crate) fn compute(
         (Builtin::Values, [mapping]) => each(mapping, |(_, value)| value.clone()),
         (Builtin::Length, [collection]) => length(collection),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
+        (Builtin::Type, [Value::Record(record)]) => Ok(Value::Symbol(record.made_as.name.clone())),
         (Builtin::Type, [value]) => Ok(Value::Symbol(symbols.intern(type_name(value)))),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
@@ -818,6 +822,7 @@ fn type_name(value: &Value) -> &'static str {
         Value::Empty | Value::Cons(_) => "list",
         Value::Table(_) => "table",
         Value::Vector(_) => "vector",
+        Value::Record(_) => "record",
         Value::Function(_) => "fn",
         Value::Comma(_) | Value::CommaAt(_) => "comma",
     }
@@ -931,6 +936,10 @@ pub(crate) fn equal(left: &Value, right: &Value) -> bool {
                 same
             }
             (Value::Vector(left), Value::Vector(right)) => left.equals(right),
+            (Value::Record(left), Value::Record(right)) => {
+                pending.extend(iter::zip(&left.values, &right.values).rev());
+                left.is_alike(right)
+            }
             (left, right) => equal_atoms(left, right),
         };
         if !same {

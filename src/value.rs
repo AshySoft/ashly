@@ -8,6 +8,7 @@ use num_bigint::BigInt;
 use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
 use crate::reader::DOTS;
+use crate::record::Record;
 use crate::table::{Entry, Node, Table};
 use crate::vector::Vector;
 
@@ -24,6 +25,7 @@ pub enum Value {
     Cons(Rc<Cons>),
     Table(Rc<Table>),
     Vector(Rc<Vector>),
+    Record(Rc<Record>),
     String(Rc<String>),
     Function(Rc<Function>),
     Comma(Rc<Cons>),
@@ -61,6 +63,7 @@ pub(crate) enum Owned {
     Function(Function),
     Env(Env),
     Table(Table),
+    Record(Record),
     Node(Node),
     Entry(Entry),
 }
@@ -84,7 +87,13 @@ impl Value {
     pub(crate) fn is_key(&self) -> bool {
         !matches!(
             self,
-            Self::Cons(_) | Self::Table(_) | Self::Vector(_) | Self::Function(_) | Self::Comma(_) | Self::CommaAt(_)
+            Self::Cons(_)
+                | Self::Table(_)
+                | Self::Vector(_)
+                | Self::Record(_)
+                | Self::Function(_)
+                | Self::Comma(_)
+                | Self::CommaAt(_)
         )
     }
 
@@ -191,6 +200,7 @@ pub(crate) fn dismantle(release: impl FnOnce(&mut Vec<Owned>)) {
             Owned::Function(function) => function.release(&mut owned),
             Owned::Env(env) => env.release(&mut owned),
             Owned::Table(table) => table.release(&mut owned),
+            Owned::Record(record) => record.release(&mut owned),
             Owned::Node(node) => node.release(&mut owned),
             Owned::Entry(entry) => entry.release(&mut owned),
         }
@@ -204,6 +214,7 @@ pub(crate) fn unshare(value: &mut Value, owned: &mut Vec<Owned>) {
         }
         Value::Function(function) => owned.extend(Rc::into_inner(function).map(Owned::Function)),
         Value::Table(table) => owned.extend(Rc::into_inner(table).map(Owned::Table)),
+        Value::Record(record) => owned.extend(Rc::into_inner(record).map(Owned::Record)),
         _ => {}
     }
 }

@@ -117,6 +117,7 @@ impl<'a> Compiler<'a> {
             | Op::Spread(_)
             | Op::Arg(_)
             | Op::RestArgs(_)
+            | Op::Missing(_)
             | Op::Next { .. } => (1, 0),
             Op::Walk | Op::WalkBeside => (3, 1),
             Op::WalkRange(count) => (3, count),
@@ -134,7 +135,8 @@ impl<'a> Compiler<'a> {
             Op::Builtin { count, .. }
             | Op::Global { count, .. }
             | Op::Local { count, .. }
-            | Op::Dynamic { count, .. } => (1, count),
+            | Op::Dynamic { count, .. }
+            | Op::Record { count, .. } => (1, count),
             _ => (0, 0),
         };
         let state = self.state();
@@ -247,6 +249,17 @@ impl<'a> Compiler<'a> {
                     self.emit(Op::ListPush, at);
                 }
                 self.end_table(keys, at);
+            }
+            Kind::Record(made_as, fields) => {
+                for field in fields {
+                    self.node(field, false);
+                }
+                let made_as = push(&mut self.state().code.types, Rc::clone(made_as));
+                self.emit(Op::Record { made_as, count: fields.len() }, at);
+            }
+            Kind::Missing(keyword) => {
+                let keyword = push(&mut self.state().code.symbols, keyword.clone());
+                self.emit(Op::Missing(keyword), at);
             }
             Kind::Template(template) => self.build(template, at),
         }

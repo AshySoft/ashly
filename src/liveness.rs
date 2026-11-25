@@ -32,7 +32,12 @@ impl Liveness {
 
     fn node(&mut self, node: &Node, live: &mut Live) {
         match &node.kind {
-            Kind::Constant(_) | Kind::Global(_) | Kind::Lambda(_) | Kind::Fn(..) | Kind::Macro(..) => {}
+            Kind::Constant(_)
+            | Kind::Global(_)
+            | Kind::Lambda(_)
+            | Kind::Fn(..)
+            | Kind::Macro(..)
+            | Kind::Missing(_) => {}
             Kind::Local(local, last) => {
                 let place = Rc::as_ptr(local);
                 let read = live.contains(&place);
@@ -109,7 +114,7 @@ impl Liveness {
                 }
             }
             Kind::Template(template) => self.template(template, live),
-            Kind::Table(_, values) => self.body(values, live),
+            Kind::Table(_, values) | Kind::Record(_, values) => self.body(values, live),
         }
     }
 

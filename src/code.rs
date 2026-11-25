@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::builtins::{Builtin, Comparison, Operator};
 use crate::error::{Position, located};
+use crate::record::Type;
 use crate::value::{Function, Symbol, Value};
 
 pub(crate) type Cell = RefCell<Value>;
@@ -65,6 +66,7 @@ pub(crate) enum Op {
     VectorEnd(u32),
     TableEnd(usize),
     Markers(bool),
+    Record { made_as: usize, count: usize },
     Arithmetic { operator: Operator, builtin: usize },
     Compare { comparison: Comparison, builtin: usize },
     First(usize),
@@ -84,6 +86,7 @@ pub(crate) enum Op {
     RestArgs(usize),
     Keys { from: usize, keys: usize, called: bool },
     Key { keyword: usize, target: usize },
+    Missing(usize),
     Match { required: usize, tail: Tail, called: bool },
     LeaveList,
     EndArgs,
@@ -105,6 +108,7 @@ pub(crate) struct Code {
     pub(crate) keys: Vec<Box<[Symbol]>>,
     pub(crate) cases: Vec<Vec<(Value, usize)>>,
     pub(crate) tables: Vec<Box<[Value]>>,
+    pub(crate) types: Vec<Rc<Type>>,
     pub(crate) rows: Vec<Row>,
     pub(crate) updates: Vec<Update>,
     pub(crate) cells: usize,
@@ -267,6 +271,7 @@ impl Code {
                 format!("table-end {}", keys.join(" "))
             }
             Op::Markers(splice) => format!("markers{}", if splice { " splice" } else { "" }),
+            Op::Record { made_as, count } => format!("record {} {count}", self.types[made_as].name.name()),
             Op::Arithmetic { builtin, .. } => format!("arithmetic {}", self.builtins[builtin].1.name()),
             Op::Compare { builtin, .. } => format!("compare {}", self.builtins[builtin].1.name()),
             Op::First(_) => "first".to_owned(),
@@ -293,6 +298,7 @@ impl Code {
             Op::RestArgs(from) => format!("rest-args {from}"),
             Op::Keys { from, .. } => format!("keys {from}"),
             Op::Key { keyword, target } => format!("key :{} to {target}", self.symbols[keyword].name()),
+            Op::Missing(keyword) => format!("missing :{}", self.symbols[keyword].name()),
             Op::Match { required, tail, .. } => {
                 let tail = match tail {
                     Tail::None => "",

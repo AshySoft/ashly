@@ -32,7 +32,7 @@ fn put_gives_a_table_with_a_value_under_a_key() {
         ("(list (put {a 1} 'b 2) (put {a 1 b 2} 'a 3) (put {} 1 ()))", "({a 1 b 2} {a 3 b 2} {1 ()})"),
         ("(let ((t {a 1})) (list (put t 'a 2) (put t 'b 3) t))", "({a 2} {a 1 b 3} {a 1})"),
         ("(put {a 1} '(b) 2)", "1:1: not a key: (b)"),
-        ("(put \"ab\" 0 \"c\")", "1:1: not a list, a vector or a table: \"ab\""),
+        ("(put \"ab\" 0 \"c\")", "1:1: not a list, a vector, a table or a record: \"ab\""),
         ("(put {a 1} 'b)", "1:1: wrong number of arguments: put"),
         ("(put)", "1:1: wrong number of arguments: put"),
         ("(put {} 1 2 3)", "1:1: wrong number of arguments: put"),

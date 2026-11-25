@@ -2,6 +2,7 @@ use std::fmt::{self, Display, Formatter, Write};
 
 use crate::analyzer::items;
 use crate::reader::{BACKQUOTE, QUOTE, VECTOR};
+use crate::record::Record;
 use crate::table::Table;
 use crate::value::{Cons, Value};
 use crate::vector::{Element, Vector, literal};
@@ -11,7 +12,7 @@ const CULPRIT_LENGTH: usize = 40;
 enum Piece<'a> {
     Value(&'a Value),
     Tail(&'a Cons, &'static str),
-    Text(&'static str),
+    Text(&'a str),
 }
 
 struct Cut {
@@ -67,6 +68,7 @@ impl Value {
                 Self::Integer(_) | Self::Big(_) | Self::Float(_) => write_number(value, f, groups),
                 Self::Table(table) => f.write_str(entries(table, &mut pending)),
                 Self::Vector(vector) => elements(vector, f, groups),
+                Self::Record(record) => f.write_str(fields(record, &mut pending)),
                 Self::String(string) => quoted_string(string, f),
                 Self::Function(function) => match &function.code.name {
                     Some(name) => write!(f, "#<function {}>", name.name()),
@@ -187,6 +189,15 @@ fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
     }
     pending[start..].reverse();
     "{"
+}
+
+fn fields<'a>(record: &'a Record, pending: &mut Vec<Piece<'a>>) -> &'static str {
+    pending.push(Piece::Text(">"));
+    for (field, value) in record.entries().rev() {
+        pending.extend([Piece::Value(value), Piece::Text(" "), Piece::Text(field.name()), Piece::Text(" ")]);
+    }
+    pending.push(Piece::Text(record.made_as.shown()));
+    "#<"
 }
 
 fn tail<'a>(cell: &'a Cons, end: &'static str, pending: &mut Vec<Piece<'a>>) -> &'static str {
