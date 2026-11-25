@@ -196,3 +196,23 @@ fn an_underscore_may_be_named_any_number_of_times_and_is_the_last_of_them() {
     assert_eq!(load("(let ((_ 1) (_ (+ _ 1))) _)"), "2");
     assert_eq!(load("(let ((((_ a) (b _)) '((1 2) (3 4)))) (call (fn () (list a b _))))"), "(2 3 4)");
 }
+
+#[test]
+fn a_pattern_takes_a_vector_apart() {
+    for (form, shown) in [
+        ("(let (((x y) [3 4])) (+ x y))", "7"),
+        ("(let (((x rest...) [:uint8 1 2 3])) (list x rest))", "(1 (2 3))"),
+        ("(let (((x (y z)) (list 1 [2 3]))) (list x y z))", "(1 2 3)"),
+        ("(fn f ((x y) c) (list x y c)) (f [1.5 2.5] 3)", "(1.5 2.5 3)"),
+        ("(map (fn ((x y)) (* x y)) '([1 2] [3 4] (5 6)))", "(2 12 30)"),
+        ("(let ((sum 0)) (for ((x y) '([1 2] [3 4])) (set sum (+ sum x y))) sum)", "10"),
+        ("(let ((seen ())) (for (((x y) n) (zip '([1 2]) '(5))) (set seen (list x y n))) seen)", "(1 2 5)"),
+        ("(macro m ((a b)) `(list ,a ,b)) (m [1 2])", "(1 2)"),
+        ("(let (((all...) [])) all)", "()"),
+    ] {
+        assert_eq!(load(form), shown, "{form}");
+    }
+    assert_eq!(load("(let (((x y) [3 4 5])) x)"), "1:7: does not match its pattern: [3 4 5]");
+    assert_eq!(load("(let (((x y) [3])) x)"), "1:7: does not match its pattern: [3]");
+    assert_eq!(load("(let (((x :y 1) [3 4])) x)"), load("(let (((x :y 1) '(3 4))) x)"));
+}

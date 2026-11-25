@@ -916,6 +916,9 @@ fn accepts(required: usize, more: bool, count: usize) -> bool {
 }
 
 fn matched(value: &Value, required: usize, tail: Tail) -> Option<Vec<Value>> {
+    if let Value::Vector(vector) = value {
+        return matched(&Value::list(&vector.values().collect::<Vec<_>>()), required, tail);
+    }
     let mut parts = Vec::with_capacity(required + 1);
     let mut rest = value;
     while parts.len() < required {
