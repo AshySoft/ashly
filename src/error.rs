@@ -83,6 +83,7 @@ pub enum ErrorKind {
     NotATable(Culprit),
     NotATableOrVector(Culprit),
     NotAVector(Culprit),
+    LengthsDiffer(usize, usize),
     NotAVectorType(Culprit),
     NoRoom(&'static str, Culprit),
     Mixed(Culprit),
@@ -244,6 +245,9 @@ impl Display for ErrorKind {
             Self::NotAFunction(value) => write!(f, "not a function: {value}"),
             Self::NotATableOrVector(value) => write!(f, "not a table or a vector: {value}"),
             Self::NotATable(value) => write!(f, "not a table: {value}"),
+            Self::LengthsDiffer(first, other) => {
+                write!(f, "lengths differ: {} and {}", grouped(*first), grouped(*other))
+            }
             Self::NotAVector(value) => write!(f, "not a vector: {value}"),
             Self::NotAVectorType(value) => write!(f, "not a vector's type: {value}"),
             Self::NoRoom(element, value) => write!(f, "out of range for {element}: {value}"),

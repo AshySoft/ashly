@@ -7,6 +7,7 @@ use std::slice;
 use crate::analyzer::{elements, items};
 use crate::bits::{self, Logic};
 use crate::error::ErrorKind;
+use crate::lanes;
 use crate::mappings::{
     Index, each, gather, get, get_each, is_alist, is_plist, lookup, only, pairs, table, with, without,
 };
@@ -26,7 +27,7 @@ use crate::walk::{
     zip,
 };
 
-const OPERAND: &str = "an identity stands in for a missing operand";
+pub(crate) const OPERAND: &str = "an identity stands in for a missing operand";
 
 #[derive(Clone, Copy)]
 pub(crate) enum Builtin {
@@ -375,7 +376,7 @@ impl Range {
 }
 
 impl Operator {
-    fn identity(self) -> i64 {
+    pub(crate) fn identity(self) -> i64 {
         match self {
             Self::Add | Self::Subtract => 0,
             Self::Multiply | Self::Divide | Self::Modulo | Self::Remainder => 1,
@@ -919,7 +920,10 @@ fn of_kind(value: &Value, integers: fn(&Value) -> Value, floats: fn(f64) -> f64)
 }
 
 fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, ErrorKind> {
-    check_numbers(arguments)?;
+    if let Err(kind) = check_numbers(arguments) {
+        let vectors = arguments.iter().any(|argument| matches!(argument, Value::Vector(_)));
+        return if vectors { lanes::arithmetic(operator, name, arguments) } else { Err(kind) };
+    }
     let identity = (arguments.len() < 2).then_some(Value::Integer(operator.identity()));
     let mut operands = identity.iter().chain(arguments);
     let first = operands.next().expect(OPERAND);
@@ -927,12 +931,17 @@ fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<
         return operands.try_fold(first.clone(), |left, right| step(operator, &left, right, name));
     }
     let floats: Vec<f64> = operands.map(float).collect::<Result<_, _>>()?;
-    let fold = floats.into_iter().try_fold(float(first)?, |left, right| match operator.floats(left, right) {
+    let mut floats = floats.into_iter();
+    let fold = floats.try_fold(float(first)?, |left, right| float_step(operator, name, left, right));
+    fold.map(|float| Value::Float(Float::new(float)))
+}
+
+pub(crate) fn float_step(operator: Operator, name: &Symbol, left: f64, right: f64) -> Result<f64, ErrorKind> {
+    match operator.floats(left, right) {
         result if result.is_finite() => Ok(result),
         _ if right == 0.0 => Err(ErrorKind::DivisionByZero),
         _ => Err(ErrorKind::FloatOutOfRange(culprit(name.name()))),
-    });
-    fold.map(|float| Value::Float(Float::new(float)))
+    }
 }
 
 fn compare(comparison: Comparison, arguments: &[Value]) -> Result<Value, ErrorKind> {

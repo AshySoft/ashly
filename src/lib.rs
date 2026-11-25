@@ -8,6 +8,7 @@ mod compiler;
 mod error;
 mod files;
 mod globals;
+mod lanes;
 mod liveness;
 mod mappings;
 mod modules;

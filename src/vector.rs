@@ -113,21 +113,22 @@ impl Element {
 
     fn word(self, integer: &Value) -> Option<i64> {
         match integer {
-            Value::Integer(integer) => {
-                let fits = match self {
-                    Self::Int8 => i8::try_from(*integer).is_ok(),
-                    Self::Int16 => i16::try_from(*integer).is_ok(),
-                    Self::Int32 => i32::try_from(*integer).is_ok(),
-                    Self::Uint8 => u8::try_from(*integer).is_ok(),
-                    Self::Uint16 => u16::try_from(*integer).is_ok(),
-                    Self::Uint32 => u32::try_from(*integer).is_ok(),
-                    Self::Uint64 => *integer >= 0,
-                    Self::Int64 | Self::Float => true,
-                };
-                fits.then_some(*integer)
-            }
+            Value::Integer(integer) => self.holds(*integer).then_some(*integer),
             Value::Big(integer) if self == Self::Uint64 => u64::try_from(&**integer).ok().map(u64::cast_signed),
             _ => None,
+        }
+    }
+
+    fn holds(self, integer: i64) -> bool {
+        match self {
+            Self::Int8 => i8::try_from(integer).is_ok(),
+            Self::Int16 => i16::try_from(integer).is_ok(),
+            Self::Int32 => i32::try_from(integer).is_ok(),
+            Self::Uint8 => u8::try_from(integer).is_ok(),
+            Self::Uint16 => u16::try_from(integer).is_ok(),
+            Self::Uint32 => u32::try_from(integer).is_ok(),
+            Self::Uint64 => integer >= 0,
+            Self::Int64 | Self::Float => true,
         }
     }
 }
@@ -143,6 +144,80 @@ impl Vector {
             vector.push(value)?;
         }
         Ok(vector)
+    }
+
+    pub(crate) fn of_floats(floats: &[f64]) -> Self {
+        Self::packed(Element::Float, floats, |float| Float::new(float).get().to_le_bytes())
+    }
+
+    pub(crate) fn of_integers(element: Element, integers: &[i64]) -> Result<Self, ErrorKind> {
+        if let Some(&integer) = integers.iter().find(|&&integer| !element.holds(integer)) {
+            return Err(ErrorKind::NoRoom(element.name(), culprit(Value::Integer(integer))));
+        }
+        Ok(match element.bytes() {
+            1 => Self::packed::<_, 1>(element, integers, |integer| first(&integer.to_le_bytes())),
+            2 => Self::packed::<_, 2>(element, integers, |integer| first(&integer.to_le_bytes())),
+            4 => Self::packed::<_, 4>(element, integers, |integer| first(&integer.to_le_bytes())),
+            _ => Self::packed(element, integers, i64::to_le_bytes),
+        })
+    }
+
+    fn packed<T: Copy, const N: usize>(element: Element, numbers: &[T], bytes: impl Fn(T) -> [u8; N]) -> Self {
+        let full = numbers.len().saturating_sub(1) / (LEAF / N) * (LEAF / N);
+        let (leaves, tail) = numbers.split_at(full);
+        let pack = |numbers: &[T], into: &mut [u8]| {
+            for (place, number) in into.as_chunks_mut().0.iter_mut().zip(numbers) {
+                *place = bytes(*number);
+            }
+        };
+        let mut vector = Self::new(element);
+        for numbers in leaves.chunks_exact(LEAF / N) {
+            let mut leaf = [0; LEAF];
+            pack(numbers, &mut leaf);
+            vector.grow(Node::Leaf(Rc::new(leaf)));
+        }
+        vector.tail = vec![0; tail.len() * N];
+        pack(tail, &mut vector.tail);
+        vector
+    }
+
+    #[expect(clippy::cast_precision_loss)]
+    pub(crate) fn floats(&self) -> Vec<f64> {
+        match self.element {
+            Element::Float => self.decoded(f64::from_le_bytes),
+            Element::Int8 => self.decoded(|bytes| i8::from_le_bytes(bytes).into()),
+            Element::Int16 => self.decoded(|bytes| i16::from_le_bytes(bytes).into()),
+            Element::Int32 => self.decoded(|bytes| i32::from_le_bytes(bytes).into()),
+            Element::Int64 => self.decoded(|bytes| i64::from_le_bytes(bytes) as f64),
+            Element::Uint8 => self.decoded(|bytes| u8::from_le_bytes(bytes).into()),
+            Element::Uint16 => self.decoded(|bytes| u16::from_le_bytes(bytes).into()),
+            Element::Uint32 => self.decoded(|bytes| u32::from_le_bytes(bytes).into()),
+            Element::Uint64 => self.decoded(|bytes| u64::from_le_bytes(bytes) as f64),
+        }
+    }
+
+    pub(crate) fn integers(&self) -> Option<Vec<i64>> {
+        Some(match self.element {
+            Element::Int8 => self.decoded(|bytes| i8::from_le_bytes(bytes).into()),
+            Element::Int16 => self.decoded(|bytes| i16::from_le_bytes(bytes).into()),
+            Element::Int32 => self.decoded(|bytes| i32::from_le_bytes(bytes).into()),
+            Element::Int64 => self.decoded(i64::from_le_bytes),
+            Element::Uint8 => self.decoded(|bytes| u8::from_le_bytes(bytes).into()),
+            Element::Uint16 => self.decoded(|bytes| u16::from_le_bytes(bytes).into()),
+            Element::Uint32 => self.decoded(|bytes| u32::from_le_bytes(bytes).into()),
+            Element::Uint64 => {
+                Some(self.decoded(i64::from_le_bytes)).filter(|words| words.iter().all(|&word| word >= 0))?
+            }
+            Element::Float => return None,
+        })
+    }
+
+    fn decoded<T, const N: usize>(&self, number: impl Fn([u8; N]) -> T) -> Vec<T> {
+        let mut numbers = Vec::with_capacity(self.length());
+        for chunk in self.chunks() {
+            numbers.extend(chunk.as_chunks().0.iter().map(|&bytes| number(bytes)));
+        }
+        numbers
     }
 
     pub(crate) fn element(&self) -> Element {
@@ -231,7 +306,10 @@ impl Vector {
             self.tail.clear();
             self.grow(Node::Leaf(Rc::new(full)));
         }
-        self.tail.extend_from_slice(bytes);
+        match bytes.as_array::<8>() {
+            Some(bytes) => self.tail.extend_from_slice(bytes),
+            None => self.tail.extend_from_slice(bytes),
+        }
     }
 
     fn grow(&mut self, leaf: Node) {
@@ -392,5 +470,23 @@ mod tests {
             let other = Vector::of(Element::Uint8, &(0..length).map(at).collect::<Vec<_>>()).unwrap();
             assert!(vector.equals(&other));
         }
+    }
+
+    #[test]
+    fn a_vector_packed_at_once_is_the_one_built_by_adding() {
+        for element in [Element::Int8, Element::Uint16, Element::Int32, Element::Int64, Element::Uint64] {
+            for length in [0, 1, 31, 32, 33, 63, 64, 65, 128, 129, 255, 256, 257, 1024, 1025, 3000] {
+                let numbers: Vec<i64> = (0..length).map(|at| at % 100).collect();
+                let values: Vec<Value> = numbers.iter().copied().map(Value::Integer).collect();
+                let mut packed = Vector::of_integers(element, &numbers).unwrap();
+                let mut added = Vector::of(element, &values).unwrap();
+                assert!(packed.equals(&added) && packed.integers().unwrap() == numbers, "{length}");
+                for vector in [&mut packed, &mut added] {
+                    vector.push(&Value::Integer(7)).unwrap();
+                }
+                assert!(packed.equals(&added), "{length}");
+            }
+        }
+        assert!(Vector::of_integers(Element::Uint8, &[1, 256]).is_err());
     }
 }

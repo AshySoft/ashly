@@ -356,3 +356,81 @@ fn a_vector_spreads_into_a_call_a_literal_and_a_template() {
         ("(list \"ab\"...)", "1:1: not a list or a vector: \"ab\""),
     ]);
 }
+
+#[test]
+fn arithmetic_goes_position_by_position() {
+    each(&[
+        (
+            "(list (+ [1 2 3] [4 5 6]) (- [5 7] [1 2]) (* [1 2] [3 4] [5 6]) (/ [7 -7] [2 2]))",
+            "([5 7 9] [4 5] [15 48] [3 -3])",
+        ),
+        ("(list (mod [-1 7] [5 5]) (rem [-1 7] [5 5]) (mod [7 8] 5) (rem 7 [4 5]))", "([4 2] [-1 2] [2 3] [3 2])"),
+        (
+            "(list (* [1 2 3] 2) (* 2 [1 2 3]) (+ 1 [1 2] 10) (- 10 [1 2]) (/ [8 9] 2))",
+            "([2 4 6] [2 4 6] [12 13] [9 8] [4 4])",
+        ),
+        (
+            "(list (+ [1 2]) (- [1 -2]) (* [1.5]) (/ [2.0 4.0]) (- [:uint8 0]))",
+            "([1 2] [-1 2] [1.5] [0.5 0.25] [:uint8 0])",
+        ),
+        (
+            "(list (+ [1.5 2.5] [0.5 0.5]) (* [1 2] 0.5) (+ [:uint8 1] [0.5]) (+ [1] 2 0.5))",
+            "([2.0 3.0] [0.5 1.0] [1.5] [3.5])",
+        ),
+        ("(list (+ [] []) (* [] 2) (+ [] 0.5) (+ [:uint8] [1.0 2.0]...))", "([] [] [:float] [:float])"),
+        (
+            "(list (reduce '+ '([1 2] [3 4] [5 6]) [0 0]) (+ (* [1 2 3] [4 5 6])...) (/ (reduce '+ '([1.0 2.0] [2.0 4.0]) [0.0 0.0]) 2))",
+            "([9 12] 32 [1.5 3.0])",
+        ),
+    ]);
+}
+
+#[test]
+fn arithmetic_of_vectors_gives_the_firsts_type() {
+    each(&[
+        (
+            "(list (+ [:uint8 1] [:int32 2]) (+ [:int32 2] [:uint8 1]) (* 3 [:int16 4]) (+ [:uint8 200] 100 -100))",
+            "([:uint8 3] [:int32 3] [:int16 12] [:uint8 200])",
+        ),
+        (
+            "(list (+ [:uint64 18_446_744_073_709_551_614] 1) (- [:uint64 18_446_744_073_709_551_615] [:uint64 18_446_744_073_709_551_615]))",
+            "([:uint64 18_446_744_073_709_551_615] [:uint64 0])",
+        ),
+        (
+            "(list (+ [1] (expt 2 64) (- (expt 2 64))) (* [:float 2] (expt 2 64)))",
+            "([1] [36_893_488_147_419_103_000.0])",
+        ),
+        ("(+ [:uint8 1 200] [:uint8 100 100])", "1:1: out of range for uint8: 300"),
+        ("(- [:uint8 1] 2)", "1:1: out of range for uint8: -1"),
+        ("(+ [9_223_372_036_854_775_807] 1)", "1:1: out of range for int64: 9_223_372_036_854_775_808"),
+        ("(* [:uint64 18_446_744_073_709_551_615] 2)", "1:1: out of range for uint64: 36_893_488_147_419_103_230"),
+        ("(- [:int8 -128])", "1:1: out of range for int8: 128"),
+    ]);
+}
+
+#[test]
+fn arithmetic_of_vectors_takes_numbers_and_vectors_of_one_length() {
+    each(&[
+        ("(list\n  (+ [1 2] [1 2 3]))", "2:3: lengths differ: 2 and 3"),
+        ("(+ [] 1 [1])", "1:1: lengths differ: 0 and 1"),
+        ("(+ [1] '(2))", "1:1: not a number: (2)"),
+        ("(+ [1] 'a)", "1:1: not a number: a"),
+        ("(+ '(1) [2])", "1:1: not a number: (1)"),
+        ("(/ [1 2] [1 0])", "1:1: division by zero"),
+        ("(/ [1.0 2.0] [1.0 0.0])", "1:1: division by zero"),
+        ("(mod [1 2] 0)", "1:1: division by zero"),
+        ("(* [1.0 float-max] 2)", "1:1: float out of range: *"),
+        ("(+ [1.0] (expt 10 400))", "1:1: float out of range: 10_000_000_000_000_000_000_000_000_000_0..."),
+        ("(mod [1])", "1:1: wrong number of arguments: mod"),
+        ("(< [1] [2])", "1:1: can't be ordered: [1]"),
+        ("(abs [-1])", "1:1: not a number: [-1]"),
+    ]);
+}
+
+#[test]
+fn arithmetic_of_long_vectors_reaches_every_position() {
+    each(&[
+        ("(= (+ (vector :int64 3000) (vector :int32 3000)) (vector :int64 (map (fn (n) (* 2 n)) 3000)))", "true"),
+        ("(= (* (vector :float 3000) 2) (vector :float (map (fn (n) (* 2.0 n)) 3000)))", "true"),
+    ]);
+}
