@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::{iter, mem};
+use std::{array, iter, mem};
 
 use crate::analyzer::items;
 use crate::builtins::{Range, equal};
@@ -15,6 +15,10 @@ pub(crate) const PLACE: usize = 3;
 const END: &str = "end";
 
 pub(crate) type Place = [Value; PLACE];
+
+thread_local! {
+    static ASCII: [Rc<String>; 128] = array::from_fn(|code| Rc::new(char::from_u32(code as u32).into_iter().collect()));
+}
 
 pub(crate) fn start(walked: Value) -> Result<Place, ErrorKind> {
     match walked {
@@ -78,7 +82,7 @@ pub(crate) fn advance(place: &mut Place) -> Option<Value> {
             let rest = &text[usize::try_from(at).expect("a string is gone over from its start")..];
             let character = rest.chars().next()?;
             *next = Value::Integer(at + i64::try_from(character.len_utf8()).expect("a character is a few bytes"));
-            Some(Value::String(Rc::new(character.into())))
+            Some(Value::String(lone(character)))
         }
         _ => None,
     }
@@ -89,6 +93,11 @@ pub(crate) fn pair([table, next, _]: &mut Place) -> Option<(Value, Value)> {
     let (key, value) = table.flat()?.get(usize::try_from(at).expect("a table is gone over from its start"))?;
     *next = Value::Integer(at + 1);
     Some((key.clone(), value.clone()))
+}
+
+fn lone(character: char) -> Rc<String> {
+    let known = ASCII.with(|known| known.get(character as usize).cloned());
+    known.unwrap_or_else(|| Rc::new(character.into()))
 }
 
 #[cold]
