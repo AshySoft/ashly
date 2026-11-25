@@ -20,7 +20,7 @@ use crate::strings::write_text;
 use crate::table::Table;
 use crate::value::{Cons, Float, Function, Symbol, Value};
 use crate::vector::literal;
-use crate::walk::{self, PLACE, Place, advance, beside, generator, start};
+use crate::walk::{self, PLACE, Place, advance, beside, generator, pair, start};
 use crate::{Interpreter, Operator};
 
 const OPERAND: &str = "the compiler counted the operands";
@@ -498,6 +498,12 @@ impl Interpreter {
                             break;
                         } else {
                             m.leave(base + slot);
+                            pc = target;
+                        }
+                    }
+                    Op::NextPair { slot, target } => {
+                        if let Some((key, value)) = pair(m.place(base + slot)) {
+                            m.stack.extend([key, value]);
                             pc = target;
                         }
                     }

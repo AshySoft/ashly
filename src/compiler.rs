@@ -168,6 +168,7 @@ impl<'a> Compiler<'a> {
             | Op::Key { target, .. }
             | Op::Whole { target, .. }
             | Op::Next { target, .. }
+            | Op::NextPair { target, .. }
             | Op::Ended { target, .. }
             | Op::NextRow { target, .. }
             | Op::Catch { target, .. } => {
@@ -456,12 +457,16 @@ impl<'a> Compiler<'a> {
         if zipped.is_empty() {
             self.place(value, Op::Walk, *bound);
         }
-        let depth = self.state().depth;
+        let (depth, start) = (self.state().depth, self.state().code.ops.len());
         let next = match (zipped.len(), names(target)) {
             (0, _) => {
+                let pair = pattern_of_two(target).map(|two| (two, self.emit(Op::NextPair { slot, target: 0 }, *bound)));
                 let next = self.emit(Op::Next { slot, target: 0 }, *bound);
                 self.emit(Op::Ended { slot, target: 0 }, *bound);
-                self.name(target, *bound, false);
+                match pair {
+                    Some((two, pair)) => self.matched(two, *bound, false, Some(pair)),
+                    None => self.name(target, *bound, false),
+                }
                 next
             }
             (count, Some(names)) if names.len() == count => {
@@ -481,7 +486,7 @@ impl<'a> Compiler<'a> {
         self.body(body, false);
         let values = self.state().depth - depth;
         self.emit(Op::Drop(values), at);
-        self.emit(Op::Jump(next), at);
+        self.emit(Op::Jump(start), at);
         self.patch(next);
         if zipped.is_empty() {
             self.patch(next + 1);
@@ -594,13 +599,13 @@ impl<'a> Compiler<'a> {
                 }
                 Target::List(parameters) => {
                     self.emit(Op::Take(slot), at);
-                    self.matched(parameters, at, called);
+                    self.matched(parameters, at, called, None);
                 }
             }
         }
     }
 
-    fn matched(&mut self, parameters: &Parameters, at: Position, called: bool) {
+    fn matched(&mut self, parameters: &Parameters, at: Position, called: bool, pair: Option<usize>) {
         let Parameters { required, rest, keys } = parameters;
         let tail = match (keys.is_empty(), rest) {
             (false, _) => Tail::Keys,
@@ -609,6 +614,9 @@ impl<'a> Compiler<'a> {
         };
         let from = self.state().depth - 1;
         self.emit(Op::Match { required: required.len(), tail, called }, at);
+        if let Some(pair) = pair {
+            self.patch(pair);
+        }
         if let Some(rest) = rest {
             self.declare(rest, at);
         }
@@ -652,7 +660,7 @@ impl<'a> Compiler<'a> {
     fn name(&mut self, target: &Target, at: Position, called: bool) {
         match target {
             Target::Name(local) => self.declare(local, at),
-            Target::List(parameters) => self.matched(parameters, at, called),
+            Target::List(parameters) => self.matched(parameters, at, called, None),
         }
     }
 
@@ -824,6 +832,13 @@ fn reads(node: &Node, variable: &Variable) -> bool {
         (Kind::Local(read, _), Variable::Local(set)) => Rc::ptr_eq(read, set),
         (Kind::Global(read), Variable::Global(set)) => read == set,
         _ => false,
+    }
+}
+
+fn pattern_of_two(target: &Target) -> Option<&Parameters> {
+    match target {
+        Target::List(two) if two.required.len() == 2 && !two.open() => Some(two),
+        _ => None,
     }
 }
 

@@ -80,6 +80,13 @@ impl Table {
         Self { position: None, body }
     }
 
+    pub(crate) fn flat(&self) -> Option<&[(Value, Value)]> {
+        match &self.body {
+            Body::Flat(pairs) => Some(pairs),
+            Body::Trie(_) => None,
+        }
+    }
+
     pub(crate) fn length(&self) -> usize {
         match &self.body {
             Body::Flat(pairs) => pairs.len(),

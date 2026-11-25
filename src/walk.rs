@@ -20,9 +20,9 @@ pub(crate) fn start(walked: Value) -> Result<Place, ErrorKind> {
     match walked {
         Value::Integer(end) => Ok([end.saturating_sub(1), 0, 1].map(Value::Integer)),
         Value::Big(_) => Ok([minus(&walked, &Value::Integer(1)), Value::Integer(0), Value::Integer(1)]),
-        Value::Table(_) => Ok([pairs(&walked)?, Value::Empty, Value::Empty]),
+        Value::Table(ref table) if table.flat().is_none() => Ok([pairs(&walked)?, Value::Empty, Value::Empty]),
         Value::Cons(_) | Value::Empty => Ok([walked, Value::Empty, Value::Empty]),
-        Value::String(_) | Value::Vector(_) => Ok([walked, Value::Integer(0), Value::Empty]),
+        Value::String(_) | Value::Vector(_) | Value::Table(_) => Ok([walked, Value::Integer(0), Value::Empty]),
         Value::Function(_) => Ok([walked, Value::Symbol(Symbol::fresh(END)), Value::Empty]),
         _ => Err(ErrorKind::NotWalkable(culprit(&walked))),
     }
@@ -47,7 +47,8 @@ pub(crate) fn generator([function, end, _]: &Place) -> Option<(&Rc<Function>, &S
 }
 
 #[inline]
-pub(crate) fn advance([rest, next, step]: &mut Place) -> Option<Value> {
+pub(crate) fn advance(place: &mut Place) -> Option<Value> {
+    let [rest, next, step] = place;
     match (&*rest, &*next, &*step) {
         (Value::Cons(cell), ..) => {
             let (first, tail) = (cell.first.clone(), cell.rest.clone());
@@ -66,6 +67,7 @@ pub(crate) fn advance([rest, next, step]: &mut Place) -> Option<Value> {
             mem::replace(next, Value::Integer(at + 1)).release();
             Some(value)
         }
+        (Value::Table(_), ..) => pair(place).map(|(key, value)| Value::list(&[key, value])),
         (last, at, by) if [last, at, by].into_iter().all(is_integer) => {
             let (at, after) = counted(last, at, by)?;
             *next = after;
@@ -80,6 +82,13 @@ pub(crate) fn advance([rest, next, step]: &mut Place) -> Option<Value> {
         }
         _ => None,
     }
+}
+
+pub(crate) fn pair([table, next, _]: &mut Place) -> Option<(Value, Value)> {
+    let (Value::Table(table), &Value::Integer(at)) = (&*table, &*next) else { return None };
+    let (key, value) = table.flat()?.get(usize::try_from(at).expect("a table is gone over from its start"))?;
+    *next = Value::Integer(at + 1);
+    Some((key.clone(), value.clone()))
 }
 
 #[cold]
