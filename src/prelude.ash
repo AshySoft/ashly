@@ -8,6 +8,12 @@
     `(let ((,value ,a))
        (if ,value ,value ,(if (empty? more) b `(or ,b ,@more))))))
 
+(macro inc (name :by 1)
+  `(set ,name (+ ,name ,by)))
+
+(macro dec (name :by 1)
+  `(set ,name (- ,name ,by)))
+
 (macro until (test form forms...)
   `(while (not ,test) ,form ,@forms))
 

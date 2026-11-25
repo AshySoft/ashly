@@ -258,3 +258,26 @@ fn names_for_fresh_symbols_are_names() {
         assert_eq!(load(&format!("({name} a 2)")), "1:1: not a list, a table, a string, an integer or a generator: a");
     }
 }
+
+#[test]
+fn inc_and_dec_add_to_a_variable_and_give_its_value() {
+    assert_eq!(load("(let ((n 0)) (list (inc n) (inc n) n (dec n) n))"), "(1 2 2 1 1)");
+    assert_eq!(load("(let ((n 10)) (list (dec n :by 3) (inc n :by 0.5) (inc n :by (* 2 n))))"), "(7 7.5 22.5)");
+    assert_eq!(load("(var n 1) (fn f () (inc n :by 2)) (list (f) (f) n (inc #/n))"), "(3 5 5 6)");
+    assert_eq!(load("(let ((n 0)) (for (_ 3) (inc n)) n)"), "3");
+    assert_eq!(load("(let ((n 1)) (inc n :by (set n 5)) n)"), "6");
+}
+
+#[test]
+fn inc_and_dec_take_a_variables_name() {
+    for name in ["inc", "dec"] {
+        assert_eq!(load(&format!("({name} 5)")), "1:1: not a name: 5");
+        assert_eq!(load(&format!("({name} (first x))")), "1:1: not a name: (first x)");
+        assert_eq!(load(&format!("({name} n)")), "1:1: undefined variable: n");
+        assert_eq!(load(&format!("(let ((n 'a)) ({name} n))")), "1:15: not a number: a");
+        assert_eq!(load(&format!("({name} pi)")), "1:1: constant: pi");
+        assert_eq!(load(&format!("({name})")), format!("1:1: wrong number of arguments: {name}"));
+        assert_eq!(load(&format!("(let ((n 1)) ({name} n 5))")), "1:14: not a keyword: 5");
+        assert_eq!(load(&format!("(let ((n 1)) ({name} n :by))")), "1:14: no value for keyword: :by");
+    }
+}
