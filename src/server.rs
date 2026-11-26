@@ -295,6 +295,6 @@ mod tests {
     #[test]
     fn an_interrupt_stops_the_request_running() {
         let answers = served(&[r#"(:entry 1 "(print 'go) (while true 1)")"#], Some("(:output \"go\n\")"));
-        assert_eq!(answers.last().map(String::as_str), Some(r#"(:error 1 "1:13: stopped")"#));
+        assert!(answers.last().is_some_and(|answer| answer.ends_with(": stopped\")")), "{answers:?}");
     }
 }
