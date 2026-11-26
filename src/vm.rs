@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::{iter, mem};
 
 use crate::analyzer::items;
-use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, truth};
+use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, same_text, truth};
 use crate::change::computed;
 use crate::code::{Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Slot, Slow, Tail, Update, Upvalue};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
@@ -906,7 +906,10 @@ impl Interpreter {
             return Ok(comparison.holds(left.total_cmp(&right)));
         }
         if matches!(comparison, Comparison::Equal) {
-            let holds = equal(left, right);
+            let holds = match (left, right) {
+                (Value::String(left), Value::String(right)) => same_text(left, right),
+                _ => equal(left, right),
+            };
             self.consume(base, side, &operands);
             return Ok(holds);
         }

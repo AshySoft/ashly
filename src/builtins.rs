@@ -1016,10 +1016,18 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
         (Value::Integer(left), Value::Integer(right)) => left == right,
         (Value::Big(left), Value::Big(right)) => left == right,
         (Value::Float(left), Value::Float(right)) => left.get() == right.get(),
-        (Value::String(left), Value::String(right)) => left == right,
+        (Value::String(left), Value::String(right)) => same_text(left, right),
         (Value::Function(left), Value::Function(right)) => Rc::ptr_eq(left, right),
         _ => number(left).zip(number(right)).is_some_and(|(left, right)| order(left, right).is_eq()),
     }
+}
+
+pub(crate) fn same_text(left: &Rc<String>, right: &Rc<String>) -> bool {
+    Rc::ptr_eq(left, right)
+        || match (left.as_bytes(), right.as_bytes()) {
+            ([left], [right]) => left == right,
+            (left, right) => left == right,
+        }
 }
 
 fn check_numbers(arguments: &[Value]) -> Result<(), ErrorKind> {
