@@ -832,7 +832,8 @@ impl<'a> Analyzer<'a> {
             return malformed(definer, at);
         }
         let (name, written) = self.operator(defined, at)?;
-        self.interpreter.defined_at(&name, Defined::Operator, at);
+        let shape = self.shape(&written, parameters.clone());
+        self.interpreter.defined_at(&name, Defined::Operator, at, shape);
         let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at)?;
         Ok(if definer == "macro" { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
     }
@@ -857,6 +858,7 @@ impl<'a> Analyzer<'a> {
             return malformed("method", at);
         }
         let (name, written) = self.method_name(defined, at)?;
+        let shape = self.shape(&written, parameters.clone());
         let (wanted, parameters) = self.wanted(parameters, at)?;
         let methods = self.interpreter.module_mut(self.source).methods.entry(name.clone()).or_default();
         if methods.iter().any(|method| alike(method, &wanted)) {
@@ -864,7 +866,7 @@ impl<'a> Analyzer<'a> {
             return fail(ErrorKind::DefinedTwice(culprit(shown)), at);
         }
         methods.push(Rc::clone(&wanted));
-        self.interpreter.defined_at(&name, Defined::Method(Rc::clone(&wanted)), at);
+        self.interpreter.defined_at(&name, Defined::Method(Rc::clone(&wanted)), at, shape);
         let lambda = self.lambda(Some((name.clone(), written)), None, &parameters, body, at)?;
         Ok(Kind::Method(Box::new(Method { name, wanted, lambda, source: self.source })))
     }
@@ -976,15 +978,16 @@ impl<'a> Analyzer<'a> {
         if !self.interpreter.module_mut(self.source).variables.insert(variable.clone()) {
             return fail(ErrorKind::DefinedTwice(culprit(modules::shown_variable(variable.name(), &self.module))), at);
         }
-        self.interpreter.defined_at(&variable, Defined::Variable, at);
+        self.interpreter.defined_at(&variable, Defined::Variable, at, None);
         Ok(Kind::Var(variable, self.form(value, at, Place::Inner)?))
     }
 
     fn record(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[defined, ref written @ ..] = parts else { return malformed("record", at) };
-        let (name, _) = self.operator(defined, at)?;
+        let (name, written_name) = self.operator(defined, at)?;
         self.type_undefined(&name, at)?;
-        self.interpreter.defined_at(&name, Defined::Operator, at);
+        let shape = self.record_shape(&written_name, written);
+        self.interpreter.defined_at(&name, Defined::Operator, at, shape);
         self.made += 1;
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
         let locals = self.locals.len();
@@ -1049,8 +1052,25 @@ impl<'a> Analyzer<'a> {
             return fail(ErrorKind::CircularGroup(culprit(modules::plain_part(group.name()))), at);
         }
         self.interpreter.module_mut(self.source).types.insert(group.clone());
-        self.interpreter.defined_at(&group, Defined::Group, at);
+        self.interpreter.defined_at(&group, Defined::Group, at, None);
         Ok(Kind::Constant(Value::Symbol(group)))
+    }
+
+    fn shape(&mut self, written: &Symbol, parameters: Value) -> Option<Value> {
+        let name = self.interpreter.symbols.intern(modules::plain_part(written.name()));
+        parameters.is_list().then(|| Value::cons(Value::Symbol(name), parameters, None))
+    }
+
+    fn record_shape(&mut self, written: &Symbol, fields: &[&Value]) -> Option<Value> {
+        let mut parts = Vec::with_capacity(fields.len() * 2);
+        for &field in fields {
+            let held: Vec<&Value> = if field.is_list() { items(field).collect() } else { vec![field] };
+            let Some(Value::Symbol(name)) = held.first() else { return None };
+            parts.push(Value::Keyword(name.clone()));
+            let default = held.iter().position(|part| is_default(part)).and_then(|at| held.get(at + 1));
+            parts.push(default.map_or_else(|| Value::Symbol(name.clone()), |&form| form.clone()));
+        }
+        self.shape(written, Value::list(&parts))
     }
 
     fn type_undefined(&self, name: &Symbol, at: Position) -> Analysis<()> {

@@ -60,7 +60,7 @@ use compiler::Compiler;
 use error::{ANONYMOUS, PRELUDE, PROMPT, home};
 use files::Module;
 use globals::Globals;
-use host::Defined;
+use host::Definition;
 use methods::Methods;
 use modules::{CORE, OS, RANDOM, USER};
 use printer::culprit;
@@ -95,7 +95,7 @@ pub struct Interpreter {
     urandom: Option<File>,
     prompt: usize,
     entering: bool,
-    definitions: HashMap<Symbol, Vec<(Defined, Position)>>,
+    definitions: HashMap<Symbol, Vec<Definition>>,
 }
 
 impl Interpreter {

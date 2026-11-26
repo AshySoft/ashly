@@ -89,3 +89,34 @@ fn an_expansion_writes_a_templates_operators_as_the_module_would_not_read_them()
     assert_eq!(expanded(&mut interpreter, "user1/calls", "(use 1)"), "(helper 1)");
     assert_eq!(expanded(&mut interpreter, "user", "(same 1)"), "(same 1)");
 }
+
+fn shapes(interpreter: &mut Interpreter, module: &str, name: &str) -> String {
+    match interpreter.signatures(module, name) {
+        Ok(Some(shapes)) => shapes.join(" | "),
+        Ok(None) => "core".to_owned(),
+        Err(kind) => kind.to_string(),
+    }
+}
+
+#[test]
+fn a_signature_is_the_name_and_parameters_as_written() {
+    let mut interpreter = rooted(&[
+        "(fn build (parts :separator \" \") parts)\n(macro twice (form) form)",
+        "(record point x (y :default 0) (z :uint8))",
+        "(method hit ([int a] b) 1)\n(method hit ([string a] b) 2)",
+    ]);
+    assert_eq!(shapes(&mut interpreter, "user", "build"), "(build parts :separator \" \")");
+    assert_eq!(shapes(&mut interpreter, "user", "twice"), "(twice form)");
+    assert_eq!(shapes(&mut interpreter, "user", "point"), "(point :x x :y 0 :z z)");
+    assert_eq!(shapes(&mut interpreter, "user", "hit"), "(hit [int a] b) | (hit [string a] b)");
+}
+
+#[test]
+fn a_signature_is_read_as_the_module_reads_the_name() {
+    let mut interpreter = rooted(&["(load user1/foo)", "(fn list (x) x)"]);
+    assert_eq!(shapes(&mut interpreter, "user", "#foo/same"), "(same x y)");
+    assert_eq!(shapes(&mut interpreter, "user", "list"), "(list x)");
+    assert_eq!(shapes(&mut interpreter, "user", "map"), "core");
+    assert_eq!(shapes(&mut interpreter, "user", "if"), "core");
+    assert_eq!(shapes(&mut interpreter, "user", "nope"), "");
+}

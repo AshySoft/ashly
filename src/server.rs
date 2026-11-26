@@ -85,6 +85,7 @@ fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
             _ => None,
         },
         ("definitions", 4) => text(2).zip(text(3)).map(|(module, name)| defined(interpreter, module, name)),
+        ("signature", 4) => text(2).zip(text(3)).map(|(module, name)| shaped(interpreter, module, name)),
         ("macro-p", 4) => text(2).zip(text(3)).map(|(module, form)| match interpreter.is_macro_call(module, form) {
             Ok(called) => Ok((if called { "t" } else { "()" }).to_owned()),
             Err(kind) => Err(kind.to_string()),
@@ -133,6 +134,13 @@ fn defined(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<St
 fn expanded(interpreter: &mut Interpreter, module: &str, form: &str) -> Result<String, String> {
     interpreter.is_macro_call(module, form).map_err(|kind| kind.to_string())?;
     interpreter.expand_in(module, form).map(|expansion| quoted(&expansion)).map_err(|error| error.to_string())
+}
+
+fn shaped(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<String, String> {
+    match interpreter.signatures(module, name).map_err(|kind| kind.to_string())? {
+        None => Ok(":core".to_owned()),
+        Some(shapes) => Ok(format!("({})", shapes.iter().map(|shape| quoted(shape)).collect::<Vec<_>>().join(" "))),
+    }
 }
 
 fn printed(value: Result<Value, String>) -> Result<String, String> {
@@ -237,13 +245,15 @@ mod tests {
     }
 
     #[test]
-    fn definitions_macro_calls_and_expansions_are_read_as_the_module_reads_them() {
+    fn definitions_signatures_macro_calls_and_expansions_are_read_as_the_module_reads_them() {
         let requests = [
             r#"(:load 1 "user1/foo")"#,
             r#"(:definitions 2 "user1/foo" "same")"#,
             r#"(:macro-p 3 "user1/foo" "(hit)")"#,
             r#"(:expand 4 "user1/foo" "(hit)")"#,
             r#"(:definitions 5 "user9/none" "same")"#,
+            r#"(:signature 6 "user1/foo" "same")"#,
+            r#"(:signature 7 "user1/foo" "map")"#,
         ];
         let answers = served(&requests, None);
         let expected = [
@@ -252,6 +262,8 @@ mod tests {
             "(:ok 3 t)",
             r##"(:ok 4 "(set #user1/foo/hits (+ #user1/foo/hits 1))")"##,
             r#"(:error 5 "not loaded: user9/none")"#,
+            r#"(:ok 6 ("(same x y)"))"#,
+            "(:ok 7 :core)",
         ];
         assert_eq!(answers, expected);
     }

@@ -23,6 +23,12 @@ pub(crate) enum Defined {
     Group,
 }
 
+pub(crate) struct Definition {
+    defined: Defined,
+    at: Position,
+    shape: Option<Value>,
+}
+
 impl Defined {
     fn replaces(&self, held: &Self) -> bool {
         match (self, held) {
@@ -37,10 +43,10 @@ impl Defined {
 }
 
 impl Interpreter {
-    pub(crate) fn defined_at(&mut self, name: &Symbol, defined: Defined, at: Position) {
+    pub(crate) fn defined_at(&mut self, name: &Symbol, defined: Defined, at: Position, shape: Option<Value>) {
         let places = self.definitions.entry(name.clone()).or_default();
-        places.retain(|(held, _)| !defined.replaces(held));
-        places.push((defined, at));
+        places.retain(|held| !defined.replaces(&held.defined));
+        places.push(Definition { defined, at, shape });
     }
 
     pub fn switch_module(&mut self, module: &str) -> Result<(), ErrorKind> {
@@ -72,7 +78,7 @@ impl Interpreter {
         let variable = self.variable_name(&written, module)?;
         let mut origins = Vec::new();
         for (name, operators) in [(&operator, true), (&variable, false)] {
-            for (defined, at) in self.definitions.get(name).into_iter().flatten() {
+            for Definition { defined, at, .. } in self.definitions.get(name).into_iter().flatten() {
                 if matches!(defined, Defined::Operator | Defined::Method(_)) == operators
                     && self.still_defined(name, defined)
                 {
@@ -85,6 +91,18 @@ impl Interpreter {
             origins.push(Origin::Core);
         }
         Ok(origins)
+    }
+
+    pub fn signatures(&mut self, module: &str, name: &str) -> Result<Option<Vec<String>>, ErrorKind> {
+        let source = self.entered(module)?;
+        let Value::Symbol(written) = self.read_one(name, source)? else { return Ok(Some(Vec::new())) };
+        let operator = self.operator_name(&written, source)?;
+        if modules::split(operator.name()).is_none() {
+            return Ok(None);
+        }
+        let held = self.definitions.get(&operator).into_iter().flatten();
+        let live = held.filter(|held| self.still_defined(&operator, &held.defined));
+        Ok(Some(live.filter_map(|held| held.shape.as_ref()).map(ToString::to_string).collect()))
     }
 
     pub fn is_macro_call(&mut self, module: &str, text: &str) -> Result<bool, ErrorKind> {
