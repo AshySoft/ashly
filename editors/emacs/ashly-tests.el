@@ -162,6 +162,25 @@
       (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
       (should (equal shown "(fn name (parameter...) form more...)\n(fn (parameter...) form more...)")))))
 
+(defun ashly-tests-completions (prefix)
+  "What `ashly-completion-at-point' offers for PREFIX at point, with annotations."
+  (pcase-let* ((`(,_ ,_ ,table . ,properties) (ashly-completion-at-point))
+               (annotate (plist-get properties :annotation-function)))
+    (mapcar (lambda (name) (concat (substring-no-properties name) (funcall annotate name)))
+            (let ((found (completion-all-completions prefix table nil (length prefix))))
+              (when found (setcdr (last found) nil))
+              (sort found #'string<)))))
+
+(ert-deftest ashly-completion-offers-core-names-by-flex-without-a-process ()
+  (ashly-tests-with-text "(take-wh \"tw\" #/pi"
+    (let ((ashly--connections nil))
+      (search-forward "take-wh")
+      (should (member "take-while fn" (ashly-tests-completions "tw")))
+      (should (member "#/pi constant" (ashly-tests-completions "#/pi")))
+      (should (member "with-gensyms macro" (ashly-tests-completions "with-g")))
+      (search-forward "tw")
+      (should-not (ashly-completion-at-point)))))
+
 ;;;; With a running ashly
 
 (defvar ashly-tests-root nil)
@@ -278,6 +297,16 @@
         (while (not shown)
           (accept-process-output (ashly--connection-network connection) 0.02))
         (should (equal shown "(double n)"))))))
+
+(ert-deftest ashly-completion-asks-the-process-for-the-names-a-file-writes ()
+  (ashly-tests-running
+    (ashly-tests-visiting "user1/game.ash"
+      (ashly--request connection (list :load "user1/game"))
+      (goto-char (point-max))
+      (insert "(#dice/dou")
+      (should (equal (ashly-tests-completions "#dice/dou") '("#dice/double fn" "#user1/dice/double fn")))
+      (should (member "play fn" (ashly-tests-completions "pla")))
+      (should (member "#user1/dice/twice macro" (ashly-tests-completions "#user1/dice/tw"))))))
 
 (ert-deftest ashly-macrostep-expands-a-call-as-the-file-reads-it ()
   (ashly-tests-running

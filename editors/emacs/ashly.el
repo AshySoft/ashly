@@ -596,6 +596,7 @@ An error the server answers with is a `user-error'."
   (set-syntax-table ashly-mode-syntax-table)
   (add-hook 'xref-backend-functions #'ashly--xref-backend nil t)
   (add-hook 'eldoc-documentation-functions #'ashly-eldoc-function nil t)
+  (add-hook 'completion-at-point-functions #'ashly-completion-at-point nil t)
   (ashly--macrostep-setup)
   (add-hook 'kill-buffer-hook #'ashly--repl-killed nil t)
   (add-hook 'kill-emacs-hook #'ashly--save-histories))
@@ -983,6 +984,54 @@ Those of a name the process knows come from it, and core's from
                        (funcall show (if (and ok (listp value)) value (ashly--core-signatures operator)))))
         t))))
 
+;;;; Completion
+
+(add-to-list 'completion-category-defaults '(ashly-name (styles flex)))
+
+(defun ashly--core-completions ()
+  "Core's names and their kinds, from the package's own lists."
+  (let (names)
+    (pcase-dolist (`(,kind ,written . ,listed)
+                   `(("special" nil ,@ashly-special-forms) ("special" nil ,@ashly-defining-forms)
+                     ("macro" t ,@ashly-core-macros) ("fn" t ,@ashly-core-functions)
+                     ("constant" t ,@ashly-core-constants)))
+      (dolist (name listed)
+        (push (cons name kind) names)
+        (when written
+          (push (cons (concat "#/" name) kind) names))))
+    names))
+
+(defun ashly--completions ()
+  "A table of the names the current buffer's module can write, to their kinds.
+Core's come from the package's lists, and the rest from the process when
+it is idle and the buffer's module is begun in it, a module's own name
+taking the place of core's."
+  (let ((names (make-hash-table :test #'equal))
+        (connection (ashly--find-connection)))
+    (pcase-dolist (`(,name . ,kind) (ashly--core-completions))
+      (puthash name kind names))
+    (when-let* ((connection)
+                ((not (ashly--connection-busy connection)))
+                (module (ignore-errors (ashly--module connection))))
+      (pcase-dolist (`(,name ,kind) (ignore-errors (ashly--request connection (list :completions module))))
+        (puthash name (substring (symbol-name kind) 1) names)))
+    names))
+
+(defun ashly-completion-at-point ()
+  "Complete the name at point from those the buffer's module can write.
+The candidates are of the category `ashly-name', matched by `flex'."
+  (let ((bounds (or (bounds-of-thing-at-point 'symbol) (cons (point) (point))))
+        names)
+    (unless (or (nth 8 (syntax-ppss))
+                (string-prefix-p ":" (buffer-substring-no-properties (car bounds) (cdr bounds))))
+      (let ((known (lambda () (or names (setq names (ashly--completions))))))
+        (list (car bounds) (cdr bounds)
+              (lambda (string predicate action)
+                (if (eq action 'metadata)
+                    '(metadata (category . ashly-name))
+                  (complete-with-action action (hash-table-keys (funcall known)) string predicate)))
+              :annotation-function (lambda (name) (concat " " (gethash name (funcall known) ""))))))))
+
 ;;;; Macro expansion
 
 (defun ashly--macrostep-setup ()
@@ -1046,6 +1095,7 @@ Those of a name the process knows come from it, and core's from
   (setq-local font-lock-defaults '(ashly-font-lock-keywords nil nil))
   (add-hook 'xref-backend-functions #'ashly--xref-backend nil t)
   (add-hook 'eldoc-documentation-functions #'ashly-eldoc-function nil t)
+  (add-hook 'completion-at-point-functions #'ashly-completion-at-point nil t)
   (ashly--macrostep-setup))
 
 ;;;###autoload
