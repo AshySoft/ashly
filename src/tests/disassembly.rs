@@ -120,20 +120,24 @@ fn a_variable_is_taken_where_it_is_read_last() {
 fn a_variable_read_again_later_is_lent_to_a_builtin_that_changes_nothing() {
     let lent = ["take 0 to 1", "constant 1 to 2", "builtin has-key? 2 at 1 lent 0", "clear 1 at 1", "return 0"];
     assert_eq!(body("(begin (has-key? a 1) a)"), lent);
-    let lent =
-        ["get 0 to 1", "take 0 to 2", "builtin get 2 at 1 lent 0", "take 0 to 2", "builtin list 2 at 1", "return 1"];
-    assert_eq!(body("(list (get a a) a)"), lent);
-    assert_eq!(
-        body("(list (get a (length a)) a)")[..4],
-        ["get 0 to 1", "take 0 to 2", "builtin length 1 at 2 lent 0", "builtin get 2 at 1"]
-    );
+    let lent = [
+        "get 0 to 1",
+        "take 0 to 2",
+        "builtin has-key? 2 at 1 lent 0",
+        "take 0 to 2",
+        "builtin list 2 at 1",
+        "return 1",
+    ];
+    assert_eq!(body("(list (has-key? a a) a)"), lent);
+    let later = ["get 0 to 1", "take 0 to 2", "builtin length 1 at 2 lent 0", "builtin has-key? 2 at 1"];
+    assert_eq!(body("(list (has-key? a (length a)) a)")[..4], later);
     assert_eq!(body("(list (append a 1) a)")[..3], ["get 0 to 1", "constant 1 to 2", "builtin append 2 at 1"]);
 }
 
 #[test]
 fn a_branch_that_never_reads_the_holder_of_a_change_waiting_on_it_clears_the_holder() {
     let counted = body("(let ((k 'x)) (put a k (if (has-key? a k) (get a k) 0)))");
-    assert_eq!(counted[9..13], ["builtin get 2 at 4", "jump 13", "clear 1 at 0", "constant 0 to 4"]);
+    assert_eq!(counted[7..11], ["get-at 0 1 to 4", "jump 11", "clear 1 at 0", "constant 0 to 4"]);
     let listed = body("(let ((k 'x)) (list a (if (has-key? a k) (get a k) 0)))");
     assert!(listed.iter().all(|op| !op.starts_with("clear")));
 }
@@ -148,6 +152,12 @@ fn a_variable_is_read_and_set_where_it_stands() {
 fn a_get_of_a_constant_key_reads_its_holder_where_it_stands() {
     assert_eq!(body("(get a 'x)"), ["get-key 0 x to 1", "return 1"]);
     assert_eq!(body("(list (get a :k) a)")[..2], ["get-key 0 :k to 1", "take 0 to 2"]);
+}
+
+#[test]
+fn a_get_of_any_key_reads_its_holder_and_key_where_they_stand() {
+    assert_eq!(body("(list (get a a) a)"), ["get-at 0 0 to 1", "take 0 to 2", "builtin list 2 at 1", "return 1"]);
+    assert_eq!(body("(get (list a) (length a))")[3..], ["builtin length 1 at 2", "get-at 1 2 to 1", "return 1"]);
 }
 
 #[test]

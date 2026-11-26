@@ -303,7 +303,7 @@ impl<'a> Compiler<'a> {
             (builtin, arguments),
             (Builtin::Arithmetic(_) | Builtin::Compare(_) | Builtin::Cons, [_, _])
                 | (Builtin::First | Builtin::Rest | Builtin::Empty | Builtin::Not, [_])
-                | (Builtin::Get, [_, Node { kind: Kind::Constant(_), .. }])
+                | (Builtin::Get, [_, _])
         );
         if !operates || !self.fits(3) {
             return false;
@@ -333,6 +333,13 @@ impl<'a> Compiler<'a> {
                 let key = slot(push(&mut self.state().code.constants, key.clone()));
                 let taken = taken && from != into;
                 (Op::GetKey { into, from, key, taken }, u8::from(taken))
+            }
+            (Builtin::Get, [holder, key]) => {
+                let (from, Right::Slot(key), taken) = self.operands(holder, key) else {
+                    unreachable!("a small key is a constant")
+                };
+                let taken = taken & !(u8::from(from == into) | u8::from(key == into) << 1);
+                (Op::GetAt { into, from, key, taken }, taken)
             }
             (single, [argument]) => {
                 let (from, taken) = self.operand(argument, &[]);

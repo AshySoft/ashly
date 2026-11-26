@@ -21,7 +21,7 @@ use crate::stack::{Stack, Window};
 use crate::strings::write_text;
 use crate::table::Table;
 use crate::value::{Cons, Float, Function, Symbol, Value};
-use crate::vector::literal;
+use crate::vector::{element, literal};
 use crate::walk::{self, PLACE, Place, advance, beside, generator, pair, start};
 use crate::{Interpreter, Operator};
 
@@ -681,12 +681,12 @@ impl Interpreter {
                         }
                     }
                     Op::GetKey { into, from, key, taken } => {
-                        if let Some(value) = got(&frame[usize::from(from)], &constants[usize::from(key)]) {
-                            if taken {
-                                take(frame, from).release();
-                            }
-                            put(frame, into, value);
-                        } else {
+                        if !got_key(frame, into, from, &constants[usize::from(key)], taken) {
+                            slow!(self.operate(op, base, code.sides[pc - 1]));
+                        }
+                    }
+                    Op::GetAt { into, from, key, taken } => {
+                        if !got_at(frame, into, [from, key], taken) {
                             slow!(self.operate(op, base, code.sides[pc - 1]));
                         }
                     }
@@ -826,7 +826,7 @@ impl Interpreter {
                 self.answered(base, side, [from])?;
                 (into, None)
             }
-            Op::Cons { into, first, rest, .. } => {
+            Op::Cons { into, first, rest, .. } | Op::GetAt { into, from: first, key: rest, .. } => {
                 self.answered(base, side, [first, rest])?;
                 (into, None)
             }
@@ -1744,9 +1744,32 @@ fn take(frame: &mut Window, from: Slot) -> Value {
 fn got(holder: &Value, key: &Value) -> Option<Value> {
     match holder {
         Value::Record(record) => record.get(key).ok(),
-        Value::Vector(_) => None,
+        Value::Vector(vector) => element(vector, key).ok(),
         mapping => mappings::get(mapping, key).ok(),
     }
+}
+
+#[inline(always)]
+fn got_key(frame: &mut Window, into: Slot, from: Slot, key: &Value, taken: bool) -> bool {
+    let Some(value) = got(&frame[usize::from(from)], key) else { return false };
+    if taken {
+        take(frame, from).release();
+    }
+    put(frame, into, value);
+    true
+}
+
+#[inline(never)]
+fn got_at(frame: &mut Window, into: Slot, [from, key]: [Slot; 2], taken: u8) -> bool {
+    let Some(value) = got(&frame[usize::from(from)], &frame[usize::from(key)]) else { return false };
+    if taken & 1 != 0 {
+        take(frame, from).release();
+    }
+    if taken & 2 != 0 {
+        take(frame, key).release();
+    }
+    put(frame, into, value);
+    true
 }
 
 #[inline(always)]
