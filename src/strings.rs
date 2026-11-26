@@ -7,7 +7,7 @@ use crate::builtins::{natural, option, options};
 use crate::error::ErrorKind;
 use crate::printer::{Ungrouped, culprit, write_digits};
 use crate::value::Value;
-use crate::walk::{advance, start};
+use crate::walk::{advance, lone, start};
 
 const MOST_DECIMALS: usize = 1074;
 const ROOM: usize = 8;
@@ -104,7 +104,10 @@ pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, ErrorKind>
         Some(Value::String(separator)) => separator.as_str(),
         Some(other) => return Err(ErrorKind::NotAString(culprit(other))),
     };
-    let parts = text.split(separator).map(|part| Value::String(Rc::new(part.to_owned())));
+    let parts = text.split(separator).map(|part| match part.as_bytes() {
+        &[byte] => Value::String(lone(char::from(byte))),
+        _ => Value::String(Rc::new(part.to_owned())),
+    });
     Ok(Value::listed(parts.collect::<Vec<_>>()))
 }
 

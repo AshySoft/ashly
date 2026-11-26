@@ -104,7 +104,8 @@ pub(crate) fn pair([table, next, _]: &mut Place) -> Option<(Value, Value)> {
     Some((key.clone(), value.clone()))
 }
 
-fn lone(character: char) -> Rc<String> {
+#[inline]
+pub(crate) fn lone(character: char) -> Rc<String> {
     let known = ASCII.with(|known| known.get(character as usize).cloned());
     known.unwrap_or_else(|| Rc::new(character.into()))
 }
