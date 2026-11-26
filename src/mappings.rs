@@ -148,6 +148,11 @@ pub(crate) fn put_entry(list: &mut Value, key: &Value, value: &Value) -> Result<
 }
 
 pub(crate) fn put_key(table: &mut Rc<Table>, key: &Value, value: &Value) -> Result<(), ErrorKind> {
+    if let Some(table) = Rc::get_mut(table) {
+        table.insert(key.clone(), value.clone())?;
+        table.position = None;
+        return Ok(());
+    }
     let room = usize::from(table.get(key)?.is_none());
     changed(table, room).insert(key.clone(), value.clone())
 }
