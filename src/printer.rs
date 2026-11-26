@@ -181,8 +181,7 @@ fn write_number(number: &Value, f: &mut Formatter<'_>, groups: bool) -> fmt::Res
 fn elements(vector: &Vector, f: &mut Formatter<'_>, groups: bool) -> fmt::Result {
     f.write_char('[')?;
     let typed = match vector.item() {
-        Item::Number(Element::Int64) => false,
-        Item::Number(Element::Float) => vector.length() == 0,
+        Item::Number(Element::Int64 | Element::Float) => vector.length() == 0,
         _ => true,
     };
     match vector.item() {

@@ -255,7 +255,7 @@ fn append_adds_elements_at_the_end() {
         ("(list (append () 1) (append '(a)) (append ()) (append () ()))", "((1) (a) () (()))"),
         ("(append '(a) '(b c)... 'd ()... [1 2]... '(e)...)", "(a b c d 1 2 e)"),
         (
-            "(list (append '(a) '(b c)...) (append () '(a)...) (append '(a) ()...) (append () []...))",
+            "(list (append '(a) '(b c)...) (append () '(a)...) (append '(a) ()...) (append () [:int64]...))",
             "((a b c) (a) (a) ())",
         ),
         ("(append '(a (b))...)", "1:1: not a list or a vector: a"),

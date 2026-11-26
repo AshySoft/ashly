@@ -22,7 +22,7 @@ fn put_gives_a_vector_with_a_number_at_a_position() {
         ("(put [1 2] 0 'a)", "1:1: not a number: a"),
         ("(put [1 2] 0 2.5)", "1:1: not an integer: 2.5"),
         ("(put [:uint8 1] 0 300)", "1:1: out of range for uint8: 300"),
-        ("(put [] 0 1)", "1:1: no such element: 0"),
+        ("(put [:int64] 0 1)", "1:1: no such element: 0"),
     ]);
 }
 
@@ -105,7 +105,7 @@ fn accumulating_gives_what_copying_would() {
             "(let ((v (vector :int64 2000))) (for (i 2000) (set v (put v i (* i i)))) (= v (vector :int64 (map (fn (i) (* i i)) 2000))))",
             "true",
         ),
-        ("(let ((v [])) (for (i 2000) (set v (append v i))) (= v (vector :int64 2000)))", "true"),
+        ("(let ((v [:int64])) (for (i 2000) (set v (append v i))) (= v (vector :int64 2000)))", "true"),
         (
             "(let ((t {})) (for (i 50) (set t (put t (mod (* i 7) 50) i))) (list (length t) (get t 7) (get t 49)))",
             "(50 1 7)",
@@ -176,7 +176,10 @@ fn put_over_a_shared_vector_copies_only_the_way_to_its_element() {
 fn put_of_a_vector_puts_its_numbers_one_after_another() {
     each(&[
         ("(list (put [1 2 3 4 5] 2 [42 43]) (put [1 2] 0 [3 4]) (put [1 2] 1 [9]))", "([1 2 42 43 5] [3 4] [1 9])"),
-        ("(list (put [1 2] 0 []) (put [1 2] 2 []) (put [] 0 []) (put [1 2] 1 [:float]))", "([1 2] [1 2] [] [1 2])"),
+        (
+            "(list (put [1 2] 0 [:int64]) (put [1 2] 2 [:int64]) (put [:int64] 0 [:int64]) (put [1 2] 1 [:float]))",
+            "([1 2] [1 2] [:int64] [1 2])",
+        ),
         (
             "(list (put [:uint8 1 2 3] 1 [8 9]) (put [1.5 2.5] 0 [1 2]) (put [:int32 1 2] 0 [:uint64 7]))",
             "([:uint8 1 8 9] [1.0 2.0] [:int32 7 2])",
@@ -187,7 +190,7 @@ fn put_of_a_vector_puts_its_numbers_one_after_another() {
         ),
         ("(let ((v [1 2 3 4 5])) (set v (put v 2 (+ (slice v :from 2 :to 5) 100))) v)", "[1 2 103 104 105]"),
         ("(put [1 2 3 4 5] 4 [42 43])", "1:1: no such element: 5"),
-        ("(put [1 2] 3 [])", "1:1: no such element: 3"),
+        ("(put [1 2] 3 [:int64])", "1:1: no such element: 3"),
         ("(put [1 2] -1 [5])", "1:1: no such element: -1"),
         ("(put [1 2] 'a [5])", "1:1: not an integer: a"),
         ("(put [:uint8 1 2] 0 [300])", "1:1: out of range for uint8: 300"),
@@ -213,8 +216,8 @@ fn put_of_a_long_vector_reaches_across_leaves() {
             "true",
         ),
         (
-            "(list (repeat [] :n int64-max) (length (repeat [:uint8 1 2 3] :n 1000)) (slice [1 2] :from 5) (slice [1 2 3] :from 2 :to 1))",
-            "([] 3_000 [] [])",
+            "(list (repeat [:int64] :n int64-max) (length (repeat [:uint8 1 2 3] :n 1000)) (slice [1 2] :from 5) (slice [1 2 3] :from 2 :to 1))",
+            "([:int64] 3_000 [:int64] [:int64])",
         ),
     ]);
 }

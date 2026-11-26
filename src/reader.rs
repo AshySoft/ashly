@@ -143,6 +143,9 @@ impl<'a> Reader<'a> {
         };
         match (self.open.pop(), closer) {
             (Some(Open { at, kind: Kind::List(items), .. }), ')') => Ok((list(items, at), at)),
+            (Some(Open { at, kind: Kind::Vector { parts, .. }, .. }), ']') if parts.is_empty() => {
+                Err(ErrorKind::Untyped(culprit("[]")).at(at))
+            }
             (Some(Open { at, kind: Kind::Vector { parts, places, operator }, .. }), ']') => match literal(&parts) {
                 Some(Ok(vector)) => Ok((Value::Vector(Rc::new(vector)), at)),
                 Some(Err((part, kind))) => Err(kind.at(places[part])),

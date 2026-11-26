@@ -208,7 +208,7 @@ fn a_pattern_takes_a_vector_apart() {
         ("(let ((sum 0)) (for ((x y) '([1 2] [3 4])) (set sum (+ sum x y))) sum)", "10"),
         ("(let ((seen ())) (for (((x y) n) (zip '([1 2]) '(5))) (set seen (list x y n))) seen)", "(1 2 5)"),
         ("(macro m ((a b)) `(list ,a ,b)) (m [1 2])", "(1 2)"),
-        ("(let (((all...) [])) all)", "()"),
+        ("(let (((all...) [:int64])) all)", "()"),
     ] {
         assert_eq!(load(form), shown, "{form}");
     }

@@ -143,7 +143,7 @@ fn a_malformed_method_is_refused() {
         ("(method f ([png x]) 1)", "4:12: not a type: png"),
         ("(method f ([5 x]) 1)", "4:12: not a type: 5"),
         ("(method f ([orc]) 1)", "4:12: malformed method"),
-        ("(method f ([]) 1)", "4:11: not a name: []"),
+        ("(method f ([:int64]) 1)", "4:11: not a name: [:int64]"),
         ("(method f ([orc x] x) 1)", "4:11: named twice: x"),
         ("(method f (x [:int :k 1]) 1)", "4:14: malformed method"),
         ("(method f (:k 1 [:int x]) 1)", "4:11: malformed parameter list"),

@@ -535,8 +535,13 @@ impl<'a> Analyzer<'a> {
 
     fn vector(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let (element, numbers) = match parts {
-            [element @ Value::Keyword(_), numbers @ ..] => (*element, numbers),
-            numbers => (&Value::False, numbers),
+            [element, numbers @ ..] if is_typed(element) => (*element, numbers),
+            numbers if holds_one(numbers) => (&Value::False, numbers),
+            _ => {
+                let written = Value::listed(parts.iter().map(|&part| part.clone()));
+                let written = Value::cons(Value::Symbol(self.interpreter.symbols.intern(VECTOR)), written, None);
+                return fail(ErrorKind::Untyped(culprit(written)), at);
+            }
         };
         if let Value::Keyword(_) = element {
             placed(Element::of(element), at)?;
@@ -1234,6 +1239,10 @@ impl<'a> Analyzer<'a> {
         self.depth -= 1;
         let home = self.home(cell).source;
         if is_vector(&cell.first) {
+            let written: Vec<&Value> = items(&cell.rest).collect();
+            if !written.first().is_some_and(|first| is_typed(first)) && !holds_one(&written) {
+                return fail(ErrorKind::Untyped(culprit(Value::Cons(Rc::new(cell.clone())))), at);
+            }
             return Ok(Template::Vector(parts.into(), home));
         }
         let home = match &cell.first {
@@ -1551,6 +1560,22 @@ fn is_called(cell: &Cons, operator: &str) -> bool {
         Value::Symbol(name) => name.name() == operator || modules::split(name.name()) == Some((CORE, operator)),
         _ => false,
     }
+}
+
+fn is_typed(first: &Value) -> bool {
+    match first {
+        Value::Keyword(_) => true,
+        Value::Cons(cell) => matches!(short_form(cell), Some(("'", Value::Symbol(_)))),
+        _ => false,
+    }
+}
+
+fn holds_one(elements: &[&Value]) -> bool {
+    let spliced = |at: usize| elements.get(at + 1).is_some_and(|next| next.is_dots());
+    elements
+        .iter()
+        .enumerate()
+        .any(|(at, element)| !element.is_dots() && !matches!(element, Value::CommaAt(_)) && !spliced(at))
 }
 
 fn size_of(size: &Value) -> Result<usize, ErrorKind> {

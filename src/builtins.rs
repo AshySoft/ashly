@@ -21,7 +21,7 @@ use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, decimals, every, join, pad, recase, split, string, titlecase, trim};
 use crate::value::{Cons, Float, Symbol, Symbols, Value};
-use crate::vector::{Element, Item, element, made, of, vector};
+use crate::vector::{Element, Item, element, made, of, of_records, vector};
 use crate::walk::{
     advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, take,
     zip,
@@ -510,6 +510,7 @@ pub(crate) fn compute(
         (Builtin::Rest, [list]) => Ok(cell(list, name)?.rest.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Vector, [name, things]) => vector(name, things, symbols),
+        (Builtin::VectorOf, [name @ Value::Symbol(_), records @ ..]) => of_records(name, records, symbols),
         (Builtin::VectorOf, [element, numbers @ ..]) => made(element, numbers),
         (Builtin::Rows, [values]) => rows(values),
         (Builtin::Literal, [numbers]) => made(&Value::False, &items(numbers).cloned().collect::<Vec<_>>()),

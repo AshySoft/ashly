@@ -601,6 +601,14 @@ pub(crate) fn vector(name: &Value, things: &Value, symbols: &Symbols) -> Result<
     Ok(Value::Vector(Rc::new(vector)))
 }
 
+pub(crate) fn of_records(name: &Value, records: &[Value], symbols: &Symbols) -> Result<Value, ErrorKind> {
+    let mut vector = Vector::new(Item::of(name, symbols)?);
+    for record in records {
+        vector.push(record)?;
+    }
+    Ok(Value::Vector(Rc::new(vector)))
+}
+
 fn within(index: &Value, length: usize) -> Result<Option<usize>, ErrorKind> {
     Ok(usize::try_from(whole(index)?).ok().filter(|&at| at < length))
 }
