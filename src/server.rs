@@ -3,7 +3,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
@@ -22,13 +22,15 @@ pub(crate) fn serve(interpreter: &mut Interpreter, socket: &Path, root: &Path) -
 pub(crate) fn serve_on(interpreter: &mut Interpreter, mut stream: UnixStream, root: &Path) -> io::Result<()> {
     let (reading, mut printing) = (stream.try_clone()?, stream.try_clone()?);
     interpreter.print(move |text| drop(send(&mut printing, &format!("(:output {})", quoted(text)))));
-    let stop = interpreter.stop_flag();
+    let (stop, waiting) = (interpreter.stop_flag(), Arc::new(AtomicUsize::new(0)));
     let (requests, received) = mpsc::channel();
-    thread::spawn(move || listen(reading, &stop, &requests));
+    let listening = Arc::clone(&waiting);
+    thread::spawn(move || listen(reading, &stop, &listening, &requests));
     for request in received {
         let module = interpreter.prompt_module().to_owned();
-        interpreter.stop_flag().store(false, Ordering::Relaxed);
         let reply = answer(interpreter, &request, root);
+        interpreter.stop_flag().store(false, Ordering::Relaxed);
+        waiting.fetch_sub(1, Ordering::Relaxed);
         if interpreter.prompt_module() != module {
             send(&mut stream, &format!("(:module {})", quoted(interpreter.prompt_module())))?;
         }
@@ -37,12 +39,15 @@ pub(crate) fn serve_on(interpreter: &mut Interpreter, mut stream: UnixStream, ro
     Ok(())
 }
 
-fn listen(mut stream: UnixStream, stop: &Arc<AtomicBool>, requests: &mpsc::Sender<String>) {
+fn listen(mut stream: UnixStream, stop: &AtomicBool, waiting: &AtomicUsize, requests: &mpsc::Sender<String>) {
     while let Ok(message) = receive(&mut stream) {
-        if message == INTERRUPT {
+        if message != INTERRUPT {
+            waiting.fetch_add(1, Ordering::Relaxed);
+            if requests.send(message).is_err() {
+                return;
+            }
+        } else if waiting.load(Ordering::Relaxed) > 0 {
             stop.store(true, Ordering::Relaxed);
-        } else if requests.send(message).is_err() {
-            return;
         }
     }
 }
@@ -279,6 +284,12 @@ mod tests {
                 "(:error 2 \"malformed request\")"
             ]
         );
+    }
+
+    #[test]
+    fn an_interrupt_with_nothing_waiting_is_dropped() {
+        let answers = served(&["(:interrupt)", r#"(:entry 1 "(+ 1 2)")"#], None);
+        assert_eq!(answers, [r#"(:ok 1 "3")"#]);
     }
 
     #[test]
