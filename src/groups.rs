@@ -14,6 +14,10 @@ pub(crate) struct Groups {
 }
 
 impl Groups {
+    pub(crate) fn names(&self) -> impl Iterator<Item = &Symbol> {
+        self.parts.keys()
+    }
+
     pub(crate) fn has(&self, group: &Symbol) -> bool {
         self.parts.contains_key(group)
     }

@@ -38,6 +38,27 @@ fn a_form_loaded_at_a_place_is_placed_in_its_modules_file() {
 }
 
 #[test]
+fn completions_are_a_modules_own_names_and_every_loaded_modules_by_its_names() {
+    let interpreter = rooted(&["(load user1/foo)", "(in-module user1/foo)", "(load ./calls)", "(record dot)"]);
+    let picked = |module: &str| -> Vec<String> {
+        let names = interpreter.completions(module).unwrap_or_default();
+        let picked =
+            names.iter().filter(|(name, _)| name.ends_with("same") || name.ends_with("ready") || name.ends_with("dot"));
+        picked.map(|(name, kind)| format!("{name} {kind}")).collect()
+    };
+    let foo = ["#calls/ready fn", "#dot record", "#same fn", "#user1/calls/ready fn", "#user1/foo/dot record"];
+    assert_eq!(picked("user1/foo"), [&foo[..], &["#user1/foo/same fn", "dot record", "same fn"]].concat());
+    assert_eq!(
+        picked("user"),
+        ["#foo/dot record", "#foo/same fn", "#user1/calls/ready fn", "#user1/foo/dot record", "#user1/foo/same fn"]
+    );
+    assert_eq!(
+        interpreter.completions("user9/none").map_err(|kind| kind.to_string()).err().as_deref(),
+        Some("not loaded: user9/none")
+    );
+}
+
+#[test]
 fn a_form_loaded_at_a_place_begins_its_module() {
     let mut interpreter = rooted(&[]);
     assert_eq!(shown(interpreter.load_at("scratch", 1, 1, "(load user1/foo) (#foo/same 1 1)")), "true");

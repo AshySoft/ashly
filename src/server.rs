@@ -96,6 +96,7 @@ fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
             Err(kind) => Err(kind.to_string()),
         }),
         ("expand", 4) => text(2).zip(text(3)).map(|(module, form)| expanded(interpreter, module, form)),
+        ("completions", 3) => text(2).map(|module| completed(interpreter, module)),
         _ => None,
     };
     match answered {
@@ -139,6 +140,12 @@ fn defined(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<St
 fn expanded(interpreter: &mut Interpreter, module: &str, form: &str) -> Result<String, String> {
     interpreter.is_macro_call(module, form).map_err(|kind| kind.to_string())?;
     interpreter.expand_in(module, form).map(|expansion| quoted(&expansion)).map_err(|error| error.to_string())
+}
+
+fn completed(interpreter: &Interpreter, module: &str) -> Result<String, String> {
+    let names = interpreter.completions(module).map_err(|kind| kind.to_string())?;
+    let names: Vec<String> = names.iter().map(|(name, kind)| format!("({} :{kind})", quoted(name))).collect();
+    Ok(format!("({})", names.join(" ")))
 }
 
 fn shaped(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<String, String> {
@@ -271,6 +278,16 @@ mod tests {
             "(:ok 7 :core)",
         ];
         assert_eq!(answers, expected);
+    }
+
+    #[test]
+    fn completions_are_the_names_a_module_writes_and_their_kinds() {
+        let answers = served(&[r#"(:load 1 "user1/foo")"#, r#"(:completions 2 "user1/foo")"#], None);
+        let own = r##"("#both" :fn) ("#hit" :macro) ("#hits" :var) ("#same" :fn)"##;
+        let full =
+            r##"("#user1/foo/both" :fn) ("#user1/foo/hit" :macro) ("#user1/foo/hits" :var) ("#user1/foo/same" :fn)"##;
+        let plain = r#"("both" :fn) ("hit" :macro) ("hits" :var) ("same" :fn)"#;
+        assert_eq!(answers[1], format!("(:ok 2 ({own} {full} {plain}))"));
     }
 
     #[test]

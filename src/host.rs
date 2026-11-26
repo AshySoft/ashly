@@ -4,7 +4,7 @@ use std::rc::Rc;
 use crate::builtins::Builtin;
 use crate::error::{ANONYMOUS, Error, ErrorKind, Position, home, is_core};
 use crate::methods::{Signature, alike};
-use crate::modules::{self, USER};
+use crate::modules::{self, CORE, OWN, USER};
 use crate::printer::culprit;
 use crate::reader::Reader;
 use crate::value::{Function, Symbol, Value};
@@ -103,6 +103,38 @@ impl Interpreter {
         let held = self.definitions.get(&operator).into_iter().flatten();
         let live = held.filter(|held| self.still_defined(&operator, &held.defined));
         Ok(Some(live.filter_map(|held| held.shape.as_ref()).map(ToString::to_string).collect()))
+    }
+
+    pub fn completions(&self, module: &str) -> Result<Vec<(String, &'static str)>, ErrorKind> {
+        let here = self.module(self.entered(module)?);
+        let operators = self.operators.names.iter().zip(&self.operators.values).filter_map(|(name, operator)| {
+            let kind = match operator.as_ref()? {
+                Operator::Macro(_) => "macro",
+                Operator::Function(function) if function.code.constructor.is_some() => "record",
+                Operator::Function(_) | Operator::Methods(_) => "fn",
+            };
+            Some((name, kind))
+        });
+        let variables = self.globals.names.iter().zip(&self.globals.values).filter(|(_, value)| value.is_some());
+        let variables = variables.map(|(name, _)| (name, "var"));
+        let groups = self.symbols.groups.names().map(|name| (name, "group"));
+        let mut names = Vec::new();
+        for (name, kind) in operators.chain(variables).chain(groups) {
+            let Some((home, plain)) = modules::split(name.name()).filter(|&(home, _)| home != CORE) else { continue };
+            names.push((name.name().to_owned(), kind));
+            for (short, target) in &here.shorts {
+                if **target == *home {
+                    let written = if short == OWN { format!("{OWN}{plain}") } else { format!("{OWN}{short}/{plain}") };
+                    names.push((written, kind));
+                }
+            }
+            if *here.name == *home {
+                names.push((plain.to_owned(), kind));
+            }
+        }
+        names.sort_unstable();
+        names.dedup_by(|later, earlier| later.0 == earlier.0);
+        Ok(names)
     }
 
     pub fn is_macro_call(&mut self, module: &str, text: &str) -> Result<bool, ErrorKind> {
