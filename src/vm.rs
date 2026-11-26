@@ -10,7 +10,7 @@ use crate::change::computed;
 use crate::code::{
     Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Site, Slot, Slow, Tail, Update, Upvalue,
 };
-use crate::error::{Error, ErrorKind, PRELUDE, Position};
+use crate::error::{Error, ErrorKind, PRELUDE, Position, home};
 use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules::{self, CORE};
@@ -1558,7 +1558,7 @@ impl Interpreter {
         let MethodCode { global, function, wanted, source } = code;
         let function = self.machine.closure(*function);
         self.dispatch += 1;
-        let module = &self.modules[*source as usize];
+        let module = &self.modules[home(*source)];
         let name = &self.operators.names[*global];
         let loaded = module.methods.get(name).map_or(&[][..], Vec::as_slice);
         let method = Method { wanted: Rc::clone(wanted), module: Rc::clone(&module.name), function };

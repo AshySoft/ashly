@@ -11,6 +11,7 @@ pub(crate) const ANONYMOUS: u32 = 0;
 pub(crate) const PRELUDE: u32 = 1;
 pub(crate) const OS: u32 = 2;
 pub(crate) const RANDOM: u32 = 3;
+pub(crate) const PROMPT: u32 = 1 << 31;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Position {
@@ -60,6 +61,7 @@ pub enum ErrorKind {
     LocalFullName(&'static str, Culprit),
     Foreign(Culprit),
     Reserved(Culprit),
+    NotEntered(Culprit),
     NotStandard(Culprit),
     PlainReserved(Culprit),
     UsedAsCores(Culprit),
@@ -191,6 +193,10 @@ impl Error {
     }
 }
 
+pub(crate) const fn home(source: u32) -> usize {
+    (source & !PROMPT) as usize
+}
+
 pub(crate) const fn is_core(source: u32) -> bool {
     matches!(source, PRELUDE | OS | RANDOM)
 }
@@ -245,6 +251,7 @@ impl Display for ErrorKind {
             Self::LocalFullName(local, name) => write!(f, "{local} can't take a full name: {name}"),
             Self::Foreign(name) => write!(f, "another module's name: {name}"),
             Self::Reserved(name) => write!(f, "reserved name: {name}"),
+            Self::NotEntered(name) => write!(f, "not loaded: {name}"),
             Self::NotStandard(name) => write!(f, "no standard module: {name}"),
             Self::Constant(name) => write!(f, "constant: {name}"),
             Self::UsedAsCores(name) => write!(f, "already used as core's: {name}, write #/{name} there"),

@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use crate::error::{Error, ErrorKind, Position};
+use crate::error::{Error, ErrorKind, Position, home};
 use crate::methods::Signature;
 use crate::modules::{self, OWN, Shorts, USER};
 use crate::printer::culprit;
@@ -20,6 +20,7 @@ pub(crate) struct Module {
     pub(crate) methods: HashMap<Symbol, Vec<Signature>>,
     pub(crate) shadows: HashSet<String>,
     pub(crate) cores: HashSet<Symbol>,
+    pub(crate) loaded: bool,
     progress: Option<Progress>,
 }
 
@@ -40,6 +41,7 @@ impl Module {
             methods: HashMap::new(),
             shadows: HashSet::new(),
             cores: HashSet::new(),
+            loaded: false,
             progress: None,
         };
         module.forget_shorts();
@@ -53,11 +55,11 @@ impl Module {
 
 impl Interpreter {
     pub(crate) fn module(&self, source: u32) -> &Module {
-        &self.modules[source as usize]
+        &self.modules[home(source)]
     }
 
     pub(crate) fn module_mut(&mut self, source: u32) -> &mut Module {
-        &mut self.modules[source as usize]
+        &mut self.modules[home(source)]
     }
 
     pub(crate) fn begin(&mut self) {
@@ -76,11 +78,12 @@ impl Interpreter {
         module.forget_shorts();
         module.shadows.clear();
         module.cores.clear();
+        module.loaded = true;
         module.progress = Some(Progress::Loading);
     }
 
     pub(crate) fn forget_parts(&mut self, source: u32) {
-        let module = &self.modules[source as usize];
+        let module = &self.modules[home(source)];
         if *module.name != *USER {
             self.symbols.groups.keep(&module.name, &module.types);
             self.dispatch += 1;

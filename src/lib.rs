@@ -51,14 +51,16 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use analyzer::items;
 use analyzer::{Analyzer, Node};
 use code::{Cell, Code, Names};
 use compiler::Compiler;
-use error::{ANONYMOUS, PRELUDE};
+use error::{ANONYMOUS, PRELUDE, PROMPT, home};
 use files::Module;
 use globals::Globals;
 use methods::Methods;
 use modules::{CORE, OS, RANDOM, USER};
+use printer::culprit;
 use reader::Reader;
 use value::Symbols;
 use vm::Machine;
@@ -88,6 +90,8 @@ pub struct Interpreter {
     depth_limit: usize,
     dispatch: u64,
     urandom: Option<File>,
+    prompt: usize,
+    entering: bool,
 }
 
 impl Interpreter {
@@ -109,7 +113,10 @@ impl Interpreter {
             depth_limit,
             dispatch: 0,
             urandom: None,
+            prompt: 0,
+            entering: false,
         };
+        interpreter.modules[0].loaded = true;
         interpreter.symbols.name_types();
         interpreter.load_source(PRELUDE, include_str!("prelude.ash")).expect("the prelude loads");
         interpreter.operators.seal();
@@ -130,8 +137,8 @@ impl Interpreter {
     }
 
     pub fn read(&mut self, text: &str) -> Result<Vec<Value>, Error> {
-        let mut reader = Reader::new(text, ANONYMOUS);
-        let shorts = &self.modules[ANONYMOUS as usize].shorts;
+        let mut reader = Reader::new(text, self.prompt_source());
+        let shorts = &self.modules[self.prompt].shorts;
         let forms = iter::from_fn(|| reader.form(&mut self.symbols, shorts).transpose());
         let forms = forms.map(|form| Ok(form?.1)).collect();
         self.collect_cycles();
@@ -141,6 +148,23 @@ impl Interpreter {
     pub fn load(&mut self, text: &str) -> Result<Value, Error> {
         self.begin();
         self.load_source(ANONYMOUS, text)
+    }
+
+    pub fn load_entry(&mut self, text: &str) -> Result<Value, Error> {
+        self.begin();
+        self.entering = true;
+        let entered = self.load_source(self.prompt_source(), text);
+        self.entering = false;
+        entered
+    }
+
+    pub fn prompt_module(&self) -> &str {
+        &self.modules[self.prompt].name
+    }
+
+    fn prompt_source(&self) -> u32 {
+        let index = u32::try_from(self.prompt).expect("an interpreter loads fewer than 2^31 modules");
+        if index == ANONYMOUS { ANONYMOUS } else { index | PROMPT }
     }
 
     pub fn load_module(&mut self, module: &str, text: &str) -> Result<Value, Error> {
@@ -159,10 +183,16 @@ impl Interpreter {
         loaded
     }
 
-    fn load_forms(&mut self, source: u32, text: &str, depth: usize) -> Result<Value, Error> {
+    fn load_forms(&mut self, mut source: u32, text: &str, depth: usize) -> Result<Value, Error> {
         let mut reader = Reader::new(text, source);
         let mut last = None;
-        while let Some((at, form)) = reader.form(&mut self.symbols, &self.modules[source as usize].shorts)? {
+        while let Some((at, form)) = reader.form(&mut self.symbols, &self.modules[home(source)].shorts)? {
+            if let Some(module) = (self.entering && depth == 0).then(|| in_module(&form)).flatten() {
+                source = self.switch(module.map_err(|kind| kind.at(at))?, at)?;
+                reader.move_to(source);
+                last = Some(Value::True);
+                continue;
+            }
             let shadows = self.module(source).shadows.clone();
             match Analyzer::new(self, source, depth).top_level(&form, at) {
                 Ok(value) => last = Some(value),
@@ -173,6 +203,17 @@ impl Interpreter {
             }
         }
         last.ok_or_else(|| ErrorKind::NoForms.at(Position::start(source)))
+    }
+
+    fn switch(&mut self, module: &Value, at: Position) -> Result<u32, Error> {
+        let Value::Symbol(name) = module else { return Err(ErrorKind::NotAModule(culprit(module)).at(at)) };
+        let name = name.name();
+        if name.starts_with('/') {
+            return Err(ErrorKind::Reserved(culprit(name)).at(at));
+        }
+        let entered = self.modules.iter().position(|known| *known.name == *name && known.loaded);
+        self.prompt = entered.ok_or_else(|| ErrorKind::NotEntered(culprit(name)).at(at))?;
+        Ok(self.prompt_source())
     }
 
     pub(crate) fn compile(&mut self, node: &Node) -> Rc<Code> {
@@ -193,4 +234,13 @@ impl Drop for Interpreter {
         self.operators.clear();
         self.collect_cycles();
     }
+}
+
+fn in_module(form: &Value) -> Option<Result<&Value, ErrorKind>> {
+    let Value::Cons(cell) = form else { return None };
+    let Value::Symbol(operator) = &cell.first else { return None };
+    (operator.name() == "in-module").then(|| match items(&cell.rest).collect::<Vec<_>>().as_slice() {
+        [module] => Ok(*module),
+        _ => Err(ErrorKind::Malformed("in-module")),
+    })
 }

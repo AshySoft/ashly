@@ -4,6 +4,7 @@ mod calls;
 mod case;
 mod chain;
 mod disassembly;
+mod entries;
 mod files;
 mod flatten;
 mod for_loops;

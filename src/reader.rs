@@ -42,6 +42,10 @@ impl<'a> Reader<'a> {
         Self { text, offset: 0, position: Position::start(source), open: Vec::new() }
     }
 
+    pub(crate) fn move_to(&mut self, source: u32) {
+        self.position.source = source;
+    }
+
     pub(crate) fn form(&mut self, symbols: &mut Symbols, shorts: &Shorts) -> Result<Option<(Position, Value)>, Error> {
         let mut start = None;
         loop {

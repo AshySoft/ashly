@@ -4,9 +4,6 @@ use std::sync::atomic::Ordering;
 
 use ashly::Interpreter;
 
-const PROMPT: &str = "> ";
-const CONTINUED: &str = "  ";
-
 pub(crate) struct Console<I, O, E> {
     pub(crate) input: I,
     pub(crate) output: O,
@@ -19,7 +16,8 @@ impl<I: BufRead, O: Write, E: Write> Console<I, O, E> {
     pub(crate) fn run(&mut self, interpreter: &mut Interpreter) -> io::Result<()> {
         let mut entry = String::new();
         loop {
-            self.prompt(if entry.is_empty() { PROMPT } else { CONTINUED })?;
+            let prompt = format!("{}> ", interpreter.prompt_module());
+            self.prompt(&if entry.is_empty() { prompt } else { " ".repeat(prompt.len()) })?;
             let ended = self.input.read_line(&mut entry)? == 0;
             if ended {
                 self.prompt("\n")?;
@@ -44,7 +42,7 @@ impl<I: BufRead, O: Write, E: Write> Console<I, O, E> {
 
     fn enter(&mut self, interpreter: &mut Interpreter, entry: &str) -> io::Result<()> {
         interpreter.stop_flag().store(false, Ordering::Relaxed);
-        match interpreter.load(entry) {
+        match interpreter.load_entry(entry) {
             Ok(value) if self.shows_values => writeln!(self.output, "{value}"),
             Ok(_) => Ok(()),
             Err(error) => writeln!(self.errors, "{error}"),
@@ -146,8 +144,29 @@ mod tests {
     #[test]
     fn prompts_tell_a_new_entry_from_a_continued_one() {
         let mut interpreter = Interpreter::new("", 1000);
-        assert_eq!(typed_to(&mut interpreter, "(+ 1\n2)\n\n", true, true), ">   3\n> > \n");
-        assert_eq!(typed_to(&mut interpreter, "(+ 1\n", true, true), ">   \n1:1: unclosed list\n> \n");
+        assert_eq!(typed_to(&mut interpreter, "(+ 1\n2)\n\n", true, true), "user>       3\nuser> user> \n");
+        assert_eq!(typed_to(&mut interpreter, "(+ 1\n", true, true), "user>       \n1:1: unclosed list\nuser> \n");
+    }
+
+    #[test]
+    fn the_prompt_names_the_module_entries_are_in() {
+        let mut interpreter = Interpreter::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files"), 1000);
+        let typed = typed_to(&mut interpreter, "(load user1/foo)\n(in-module user1/foo)\n(list\n1)\n", true, true);
+        assert_eq!(typed, "user> true\nuser> true\nuser1/foo>            (1)\nuser1/foo> \n");
+    }
+
+    #[test]
+    fn an_entry_in_a_module_reads_and_defines_as_its_file() {
+        let typed = typed(
+            "(load user1/foo)\n(in-module user1/foo)\n(fn twice (x) (* x 2))\n(list (same 1 1) hits (twice 2))\n",
+        );
+        assert_eq!(typed, "true\ntrue\n#user1/foo/twice\n(true 0 4)\n");
+    }
+
+    #[test]
+    fn in_module_switches_the_forms_after_it_in_its_entry() {
+        let typed = typed("(load user1/foo)\n(in-module user1/foo) (same 1 2) (in-module user)\n(fn same () 1)\n");
+        assert_eq!(typed, "true\ntrue\n#user/same\n");
     }
 
     #[test]

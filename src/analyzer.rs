@@ -15,7 +15,7 @@ use crate::value::{Cons, Symbol, Value};
 use crate::vector::{Element, Item};
 use crate::{Interpreter, Operator};
 
-pub(crate) const RESERVED: [&str; 20] = [
+pub(crate) const RESERVED: [&str; 21] = [
     "quote",
     "backquote",
     "vector-of",
@@ -30,6 +30,7 @@ pub(crate) const RESERVED: [&str; 20] = [
     "for",
     "while",
     "load",
+    "in-module",
     "fn",
     "var",
     "macro",
@@ -1314,7 +1315,7 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
         "method" => place == Place::Inner,
         "var" | "macro" | "record" | "type-group" => place != Place::TopLevel,
-        "load" => true,
+        "load" | "in-module" => true,
         _ => false,
     };
     if misplaced { fail(ErrorKind::Misplaced(form), at) } else { Ok((operator, form)) }
