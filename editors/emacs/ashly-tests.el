@@ -112,6 +112,56 @@
     (should (equal (ashly--take connection) '(:output "é")))
     (should-not (ashly--take connection))))
 
+(defun ashly-tests-call (text)
+  "The call `ashly--call-at-point' finds in TEXT, point at its |."
+  (ashly-tests-with-text (replace-regexp-in-string "|" "" text)
+    (goto-char (1+ (string-search "|" text)))
+    (ashly--call-at-point)))
+
+(ert-deftest ashly-the-call-around-point-is-its-operator-arguments-and-the-one-at-point ()
+  (should (equal (ashly-tests-call "(map f |things)") '("map" ("f" "things") 1)))
+  (should (equal (ashly-tests-call "(map f th|ings)") '("map" ("f" "things") 1)))
+  (should (equal (ashly-tests-call "(map f|)") '("map" ("f") 0)))
+  (should (equal (ashly-tests-call "(get t k |)") '("get" ("t" "k") 2)))
+  (should (equal (ashly-tests-call "(ma|p f)") '("map" ("f") -1)))
+  (should (equal (ashly-tests-call "(map (list 1 |2) xs)") '("list" ("1" "2") 1)))
+  (should-not (ashly-tests-call "[1 |2]"))
+  (should-not (ashly-tests-call "(print \"a |b\")")))
+
+(defun ashly-tests-filled (signature call)
+  "The text of SIGNATURE's parameter CALL fills."
+  (when-let* ((filled (ashly--filled signature call)))
+    (substring signature (car filled) (cdr filled))))
+
+(ert-deftest ashly-an-argument-fills-its-parameter-the-rest-or-a-keyword ()
+  (let ((get "(get holder key more...)")
+        (sort "(sort things :by false :reverse false)"))
+    (should (equal (ashly-tests-filled get '("get" ("t") 0)) "holder"))
+    (should (equal (ashly-tests-filled get '("get" ("t" "a" "b" "c") 3)) "more..."))
+    (should-not (ashly-tests-filled get '("get" () -1)))
+    (should (equal (ashly-tests-filled sort '("sort" ("xs") 0)) "things"))
+    (should (equal (ashly-tests-filled sort '("sort" ("xs" ":by") 1)) ":by false"))
+    (should (equal (ashly-tests-filled sort '("sort" ("xs" ":reverse" "true") 2)) ":reverse false"))
+    (should-not (ashly-tests-filled sort '("sort" ("xs" ":nope" "1") 2)))
+    (should (equal (ashly-tests-filled "(table [key value]...)" '("table" ("a" "1" "b") 2)) "[key value]..."))))
+
+(ert-deftest ashly-a-signature-shows-its-name-and-the-parameter-at-point ()
+  (let ((shown (ashly--signature-text '("(map function things)") '("map" ("f") 0))))
+    (should (equal shown "(map function things)"))
+    (should (equal (get-text-property 1 'face shown) 'font-lock-function-name-face))
+    (should (equal (get-text-property 5 'face shown) 'eldoc-highlight-function-argument))
+    (should-not (get-text-property 14 'face shown))))
+
+(ert-deftest ashly-eldoc-shows-core-signatures-without-a-process ()
+  (ashly-tests-with-text "(fn (x) (map f x))"
+    (let ((ashly--connections nil) shown)
+      (search-forward "map f")
+      (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
+      (should (equal shown "(map function things)"))
+      (goto-char 2)
+      (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
+      (should (equal shown "(fn name (parameter...) form more...)\n(fn (parameter...) form more...)")))))
+
 ;;;; With a running ashly
 
 (defvar ashly-tests-root nil)
@@ -216,6 +266,18 @@
         (should (= (xref-location-line (xref-item-location (car found))) 1)))
       (let ((core (xref-item-location (car (xref-backend-definitions 'ashly "map")))))
         (should (equal (xref-bogus-location-message core) "map is core's"))))))
+
+(ert-deftest ashly-eldoc-asks-the-process-for-a-files-own-signatures ()
+  (ashly-tests-running
+    (ashly-tests-visiting "user1/game.ash"
+      (ashly--request connection (list :load "user1/game"))
+      (goto-char (point-max))
+      (insert "(#dice/double ")
+      (let (shown)
+        (should (ashly-eldoc-function (lambda (text &rest _) (setq shown text))))
+        (while (not shown)
+          (accept-process-output (ashly--connection-network connection) 0.02))
+        (should (equal shown "(double n)"))))))
 
 (ert-deftest ashly-macrostep-expands-a-call-as-the-file-reads-it ()
   (ashly-tests-running

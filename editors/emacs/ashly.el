@@ -60,8 +60,8 @@
 ;;;; Names
 
 (defconst ashly-special-forms
-  '("backquote" "begin" "block" "case" "flet" "for" "if" "in-module" "let" "load" "quote" "return" "set"
-    "vector-of" "while")
+  '("backquote" "begin" "block" "case" "flet" "for" "if" "in-module" "let" "load" "quote" "return"
+    "set" "vector-of" "while")
   "Special forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-defining-forms
@@ -74,22 +74,21 @@
 
 (defconst ashly-core-functions
   '("*" "+" "-" "/" "<" "<=" "=" ">" ">=" "abs" "acos" "acosh" "alist?" "alpha?" "alphanumeric?"
-    "always" "any?" "append" "ascii?" "asin" "asinh" "atan" "atanh" "bit-and" "bit-count"
-    "bit-field" "bit-length" "bit-not" "bit-or" "bit-rotate" "bit-set?" "bit-shift" "bit-string"
-    "bit-xor" "boolean?" "broadcast" "call" "ceiling" "chain" "collect" "cons" "cos" "cosh" "count"
-    "cut" "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until" "drop-while"
-    "empty?" "ends-with?" "error" "even?" "every?" "expand" "expand-all" "expt" "filter" "find"
-    "first" "flatten" "float" "float?" "floor" "fn?" "gcd" "generator" "gensym" "get" "get-each"
-    "has-key?" "has?" "identity" "int" "int16" "int32" "int64" "int8" "int?" "interleave" "is"
-    "join" "keys" "keyword" "keyword?" "lcm" "length" "list" "list?" "listed" "log" "lowercase?"
-    "map" "max" "min" "minus?" "mismatch" "mod" "not" "nth" "number" "number?" "odd?" "once" "only"
-    "pad" "pairs" "partition" "plist?" "plus?" "position" "print" "put" "put-nth" "range" "reduce"
-    "rem" "remove" "repeat" "replace" "rest" "reverse" "round" "search" "separate" "sign" "sin"
-    "sinh" "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "string" "string?" "symbol"
-    "symbol?" "table" "table?" "take" "take-until" "take-while" "tan" "tanh" "title-case" "trim"
-    "type" "type?" "uint16" "uint32" "uint64" "uint8" "up-case" "uppercase?" "values" "vector"
-    "vector-type" "vector?" "whitespace?" "wide*" "with" "without" "wrap*" "wrap+" "wrap-" "zero?"
-    "zip" "~=")
+    "always" "any?" "append" "ascii?" "asin" "asinh" "atan" "atanh" "bit-and" "bit-count" "bit-field"
+    "bit-length" "bit-not" "bit-or" "bit-rotate" "bit-set?" "bit-shift" "bit-string" "bit-xor"
+    "boolean?" "broadcast" "call" "ceiling" "chain" "collect" "cons" "cos" "cosh" "count" "cut"
+    "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until" "drop-while" "empty?"
+    "ends-with?" "error" "even?" "every?" "expand" "expand-all" "expt" "filter" "find" "first"
+    "flatten" "float" "float?" "floor" "fn?" "gcd" "generator" "gensym" "get" "get-each" "has-key?"
+    "has?" "identity" "int" "int16" "int32" "int64" "int8" "int?" "interleave" "is" "join" "keys"
+    "keyword" "keyword?" "lcm" "length" "list" "list?" "listed" "log" "lowercase?" "map" "max" "min"
+    "minus?" "mismatch" "mod" "not" "nth" "number" "number?" "odd?" "once" "only" "pad" "pairs"
+    "partition" "plist?" "plus?" "position" "print" "put" "put-nth" "range" "reduce" "rem" "remove"
+    "repeat" "replace" "rest" "reverse" "round" "search" "separate" "sign" "sin" "sinh" "sleep"
+    "slice" "sort" "split" "sqrt" "starts-with?" "string" "string?" "symbol" "symbol?" "table"
+    "table?" "take" "take-until" "take-while" "tan" "tanh" "title-case" "trim" "type" "type?"
+    "uint16" "uint32" "uint64" "uint8" "up-case" "uppercase?" "values" "vector" "vector-type"
+    "vector?" "whitespace?" "wide*" "with" "without" "wrap*" "wrap+" "wrap-" "zero?" "zip" "~=")
   "Functions of core, kept current by the ashly names check.")
 
 (defconst ashly-core-constants
@@ -97,6 +96,213 @@
     "int8-max" "int8-min" "pi" "uint16-max" "uint16-min" "uint32-max" "uint32-min" "uint64-max"
     "uint64-min" "uint8-max" "uint8-min")
   "Constants of core, kept current by the ashly names check.")
+
+(defconst ashly-core-signatures
+  '(("#os/urandom" "(#os/urandom count)")
+    ("#random/int" "(#random/int limit)")
+    ("*" "(* number...)")
+    ("+" "(+ number...)")
+    ("-" "(- number more...)")
+    ("/" "(/ number more...)")
+    ("<" "(< value more...)")
+    ("<=" "(<= value more...)")
+    ("=" "(= value more...)")
+    (">" "(> value more...)")
+    (">=" "(>= value more...)")
+    ("abs" "(abs number)")
+    ("acos" "(acos number)")
+    ("acosh" "(acosh number)")
+    ("alist?" "(alist? value)")
+    ("alpha?" "(alpha? string)")
+    ("alphanumeric?" "(alphanumeric? string)")
+    ("always" "(always value)")
+    ("and" "(and form form more...)")
+    ("any?" "(any? function things)")
+    ("append" "(append sequence value...)")
+    ("ascii?" "(ascii? string)")
+    ("asin" "(asin number)")
+    ("asinh" "(asinh number)")
+    ("atan" "(atan y :x 1)")
+    ("atanh" "(atanh number)")
+    ("backquote" "(backquote form)")
+    ("begin" "(begin form more...)")
+    ("bit-and" "(bit-and integer...)")
+    ("bit-count" "(bit-count integer)")
+    ("bit-field" "(bit-field integer :from 0 :to 64)")
+    ("bit-length" "(bit-length integer)")
+    ("bit-not" "(bit-not integer)")
+    ("bit-or" "(bit-or integer...)")
+    ("bit-rotate" "(bit-rotate integer count :length 64)")
+    ("bit-set?" "(bit-set? integer position)")
+    ("bit-shift" "(bit-shift integer count :length false)")
+    ("bit-string" "(bit-string integer :length 1)")
+    ("bit-xor" "(bit-xor integer...)")
+    ("block" "(block name form more...)")
+    ("boolean?" "(boolean? value)")
+    ("broadcast" "(broadcast function value more...)")
+    ("call" "(call function argument...)")
+    ("case" "(case key clause more...)")
+    ("ceiling" "(ceiling number)")
+    ("chain" "(chain things)")
+    ("collect" "(collect things)")
+    ("cons" "(cons value list)")
+    ("cos" "(cos angle)")
+    ("cosh" "(cosh number)")
+    ("count" "(count function things)")
+    ("cut" "(cut things :at false)")
+    ("cycle" "(cycle collection :from 0 :to false)")
+    ("dec" "(dec name :by 1)")
+    ("decimals" "(decimals number count)")
+    ("digit?" "(digit? string)")
+    ("distinct" "(distinct sequence)")
+    ("down-case" "(down-case string)")
+    ("drop" "(drop things count)")
+    ("drop-until" "(drop-until function things)")
+    ("drop-while" "(drop-while function things)")
+    ("empty?" "(empty? collection)")
+    ("ends-with?" "(ends-with? things part)")
+    ("error" "(error message)")
+    ("even?" "(even? integer)")
+    ("every?" "(every? function things)")
+    ("expand" "(expand form)")
+    ("expand-all" "(expand-all form)")
+    ("expt" "(expt base power)")
+    ("filter" "(filter function things)")
+    ("find" "(find function things)")
+    ("first" "(first list)")
+    ("flatten" "(flatten things)")
+    ("flet" "(flet ((name (parameter...) form more...)...) form more...)")
+    ("float" "(float number)")
+    ("float?" "(float? value)")
+    ("floor" "(floor number)")
+    ("fn" "(fn name (parameter...) form more...)" "(fn (parameter...) form more...)")
+    ("fn?" "(fn? value)")
+    ("for" "(for (target things) form more...)")
+    ("gcd" "(gcd integer...)")
+    ("generator" "(generator things)")
+    ("gensym" "(gensym)")
+    ("get" "(get holder key more...)")
+    ("get-each" "(get-each holder key...)")
+    ("has-key?" "(has-key? holder key more...)")
+    ("has?" "(has? collection value)")
+    ("identity" "(identity value)")
+    ("if" "(if test value [test value]... else)")
+    ("in-module" "(in-module module)")
+    ("inc" "(inc name :by 1)")
+    ("int" "(int number)")
+    ("int16" "(int16 integer)")
+    ("int32" "(int32 integer)")
+    ("int64" "(int64 integer)")
+    ("int8" "(int8 integer)")
+    ("int?" "(int? value)")
+    ("interleave" "(interleave things more...)")
+    ("is" "(is value)")
+    ("join" "(join things :separator \"\")")
+    ("keys" "(keys holder)")
+    ("keyword" "(keyword name)")
+    ("keyword?" "(keyword? value)")
+    ("lcm" "(lcm integer...)")
+    ("length" "(length collection)")
+    ("let" "(let ((target value)...) form more...)")
+    ("list" "(list value...)")
+    ("list?" "(list? value)")
+    ("listed" "(listed value)")
+    ("load" "(load module)" "(load module :as short)")
+    ("log" "(log number :base 2.718281828459045)")
+    ("lowercase?" "(lowercase? string)")
+    ("macro" "(macro name (parameter...) form more...)")
+    ("map" "(map function things)")
+    ("max" "(max value more...)")
+    ("method" "(method name (parameter...) form more...)")
+    ("min" "(min value more...)")
+    ("minus?" "(minus? number)")
+    ("mismatch" "(mismatch a b)")
+    ("mod" "(mod number divisor)")
+    ("not" "(not value)")
+    ("nth" "(nth sequence index)")
+    ("number" "(number string)")
+    ("number?" "(number? value)")
+    ("odd?" "(odd? integer)")
+    ("once" "(once function)")
+    ("once-only" "(once-only (name...) form more...)")
+    ("only" "(only mapping key...)")
+    ("or" "(or form form more...)")
+    ("pad" "(pad value :start 0 :end 0 :with \" \")")
+    ("pairs" "(pairs holder)")
+    ("partition" "(partition things count :even false)")
+    ("plist?" "(plist? value)")
+    ("plus?" "(plus? number)")
+    ("position" "(position function things)")
+    ("print" "(print value :end \"\\n\")")
+    ("put" "(put holder key more... value)")
+    ("put-nth" "(put-nth sequence index value)")
+    ("quote" "(quote form)")
+    ("range" "(range first last :by 1)")
+    ("record" "(record name field...)")
+    ("reduce" "(reduce function things start)")
+    ("rem" "(rem number divisor)")
+    ("remove" "(remove function things)")
+    ("repeat" "(repeat collection :n 0)")
+    ("replace" "(replace things part new)")
+    ("rest" "(rest list)")
+    ("return" "(return name value)")
+    ("reverse" "(reverse collection)")
+    ("round" "(round number)")
+    ("search" "(search things part)")
+    ("separate" "(separate function things)")
+    ("set" "(set name value [name value]...)")
+    ("sign" "(sign number)")
+    ("sin" "(sin angle)")
+    ("sinh" "(sinh number)")
+    ("sleep" "(sleep seconds)")
+    ("slice" "(slice things :from 0 :to false)")
+    ("sort" "(sort things :by 'identity :reverse false)")
+    ("split" "(split string :separator \" \")")
+    ("sqrt" "(sqrt number)")
+    ("starts-with?" "(starts-with? things part)")
+    ("string" "(string value...)")
+    ("string?" "(string? value)")
+    ("symbol" "(symbol name)")
+    ("symbol?" "(symbol? value)")
+    ("table" "(table [key value]...)")
+    ("table?" "(table? value)")
+    ("take" "(take things count)")
+    ("take-until" "(take-until function things)")
+    ("take-while" "(take-while function things)")
+    ("tan" "(tan angle)")
+    ("tanh" "(tanh number)")
+    ("title-case" "(title-case string)")
+    ("trim" "(trim string :of false :start true :end true)")
+    ("type" "(type value)")
+    ("type-group" "(type-group name type...)")
+    ("type?" "(type? value type)")
+    ("uint16" "(uint16 integer)")
+    ("uint32" "(uint32 integer)")
+    ("uint64" "(uint64 integer)")
+    ("uint8" "(uint8 integer)")
+    ("until" "(until test form more...)")
+    ("up-case" "(up-case string)")
+    ("uppercase?" "(uppercase? string)")
+    ("values" "(values holder)")
+    ("var" "(var name value)")
+    ("vector" "(vector type things)")
+    ("vector-of" "(vector-of element...)")
+    ("vector-type" "(vector-type vector)")
+    ("vector?" "(vector? value)")
+    ("while" "(while test form more...)")
+    ("whitespace?" "(whitespace? string)")
+    ("wide*" "(wide* a b :length 64)")
+    ("with" "(with mapping more...)")
+    ("with-gensyms" "(with-gensyms (name...) form more...)")
+    ("without" "(without mapping key...)")
+    ("wrap*" "(wrap* integer...)")
+    ("wrap+" "(wrap+ integer...)")
+    ("wrap-" "(wrap- integer more...)")
+    ("zero?" "(zero? number)")
+    ("zip" "(zip things more...)")
+    ("~=" "(~= x y :rel 0.000001 :abs 0.000001)"))
+  "Signatures of core's operators by name, as the operators page writes them.
+The ashly names check keeps them current.")
 
 ;;;; Syntax
 
@@ -389,6 +595,7 @@ An error the server answers with is a `user-error'."
   (setq-local parse-sexp-ignore-comments t)
   (set-syntax-table ashly-mode-syntax-table)
   (add-hook 'xref-backend-functions #'ashly--xref-backend nil t)
+  (add-hook 'eldoc-documentation-functions #'ashly-eldoc-function nil t)
   (ashly--macrostep-setup)
   (add-hook 'kill-buffer-hook #'ashly--repl-killed nil t)
   (add-hook 'kill-emacs-hook #'ashly--save-histories))
@@ -670,6 +877,112 @@ It goes after the entry running, or before the prompt when none runs."
                            (_ (xref-make-bogus-location (format "%s is core's" identifier))))))
             places)))
 
+;;;; Signatures
+
+(defun ashly--call-at-point ()
+  "The call around point: its operator, its arguments' texts and the one at point.
+The index is -1 on the operator, or as many as there are past the last."
+  (let* ((input (and (derived-mode-p 'ashly-repl-mode) (ashly--repl-mark)))
+         (state (if (and input (>= (point) input)) (parse-partial-sexp input (point)) (syntax-ppss)))
+         (open (nth 1 state))
+         (here (point)))
+    (when (and open (eq (char-after open) ?\() (not (nth 3 state)) (not (nth 4 state)))
+      (save-excursion
+        (goto-char (1+ open))
+        (forward-comment (buffer-size))
+        (when (looking-at "\\(?:\\sw\\|\\s_\\)+")
+          (let ((operator (match-string-no-properties 0))
+                (index (if (<= here (match-end 0)) -1 nil))
+                arguments)
+            (goto-char (match-end 0))
+            (condition-case nil
+                (while (progn (forward-comment (buffer-size)) (not (or (eobp) (looking-at "\\s)"))))
+                  (let ((start (point)))
+                    (forward-sexp 1)
+                    (when (and (not index) (<= here (point)) (<= start here))
+                      (setq index (length arguments)))
+                    (when (and (not index) (< here start))
+                      (setq index (length arguments)))
+                    (push (buffer-substring-no-properties start (point)) arguments)))
+              (scan-error nil))
+            (list operator (reverse arguments) (or index (length arguments)))))))))
+
+(defun ashly--parameters (signature)
+  "The start and end in SIGNATURE of its name and of each parameter after it."
+  (with-temp-buffer
+    (set-syntax-table ashly-mode-syntax-table)
+    (insert signature)
+    (goto-char 2)
+    (let (parts)
+      (condition-case nil
+          (while (progn (forward-comment (buffer-size)) (not (looking-at "\\s)\\|\\'")))
+            (let ((start (point)))
+              (forward-sexp 1)
+              (when (looking-at "\\.\\.\\.")
+                (goto-char (match-end 0)))
+              (push (cons (1- start) (1- (point))) parts)))
+        (scan-error nil))
+      (nreverse parts))))
+
+(defun ashly--filled (signature call)
+  "Which of SIGNATURE's parameters the argument at point of CALL fills, or nil.
+CALL is what `ashly--call-at-point' gives.  The value is a start and an end."
+  (pcase-let* ((`(,_ ,arguments ,index) call)
+               (parameters (cdr (ashly--parameters signature)))
+               (text (lambda (part) (substring signature (car part) (cdr part))))
+               (keyword-p (lambda (part) (string-prefix-p ":" (funcall text part))))
+               (positional (cl-position-if keyword-p parameters)))
+    (cond
+     ((< index 0) nil)
+     ((and positional (>= index positional))
+      (let* ((pair (- index positional))
+             (keyword (nth (if (cl-evenp pair) index (1- index)) arguments))
+             (at (and keyword (cl-position keyword parameters
+                                            :test (lambda (keyword part) (equal keyword (funcall text part)))))))
+        (when at
+          (cons (car (nth at parameters)) (cdr (or (nth (1+ at) parameters) (nth at parameters)))))))
+     (t
+      (cl-loop for part in (cl-subseq parameters 0 positional)
+               for at from 0
+               when (or (= at index) (and (< at index) (string-suffix-p "..." (funcall text part))))
+               return part)))))
+
+(defun ashly--signature-text (signatures call)
+  "SIGNATURES shown for CALL, each name and the parameter at point highlighted."
+  (when signatures
+    (mapconcat (lambda (signature)
+                 (let ((shown (copy-sequence signature))
+                       (name (car (ashly--parameters signature)))
+                       (filled (ashly--filled signature call)))
+                   (when name
+                     (add-face-text-property (car name) (cdr name) 'font-lock-function-name-face nil shown))
+                   (when filled
+                     (add-face-text-property (car filled) (cdr filled) 'eldoc-highlight-function-argument nil shown))
+                   shown))
+               signatures "\n")))
+
+(defun ashly--core-signatures (operator)
+  "The signatures of core's OPERATOR, written plainly or after #/."
+  (cdr (assoc (if (string-match "\\`#/\\([^/]+\\)\\'" operator) (match-string 1 operator) operator)
+              ashly-core-signatures)))
+
+(defun ashly-eldoc-function (callback &rest _)
+  "Give CALLBACK the signatures of the call around point.
+Those of a name the process knows come from it, and core's from
+`ashly-core-signatures'."
+  (when-let* ((call (ashly--call-at-point)))
+    (let* ((operator (car call))
+           (connection (ashly--find-connection))
+           (module (and connection (ignore-errors (ashly--module connection))))
+           (show (lambda (signatures)
+                   (funcall callback (ashly--signature-text signatures call)))))
+      (if (not module)
+          (funcall show (ashly--core-signatures operator))
+        (ashly--send connection (list :signature module operator)
+                     (lambda (ok value)
+                       (funcall show (if (and ok (listp value)) value (ashly--core-signatures operator)))))
+        t))))
+
 ;;;; Macro expansion
 
 (defun ashly--macrostep-setup ()
@@ -732,6 +1045,7 @@ It goes after the entry running, or before the prompt when none runs."
   (setq-local parse-sexp-ignore-comments t)
   (setq-local font-lock-defaults '(ashly-font-lock-keywords nil nil))
   (add-hook 'xref-backend-functions #'ashly--xref-backend nil t)
+  (add-hook 'eldoc-documentation-functions #'ashly-eldoc-function nil t)
   (ashly--macrostep-setup))
 
 ;;;###autoload
