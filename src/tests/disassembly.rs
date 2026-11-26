@@ -111,9 +111,23 @@ fn a_variable_is_taken_where_it_is_read_last() {
     assert_eq!(body("(list a a)"), ["get 0 to 1", "take 0 to 2", "builtin list 2 at 1", "return 1"]);
     let changed = ["take 0 to 1", "constant 1 to 2", "builtin append 2 at 1", "take 1 to 0", "return 0"];
     assert_eq!(body("(begin (set a (append a 1)) a)"), changed);
-    assert!(body("(for (i 3) (list a))").contains(&"get 0 to 5".to_owned()));
+    assert!(body("(for (i 3) (append a 1))").contains(&"get 0 to 5".to_owned()));
     assert!(body("(for (i 3) (set a (list a)))").contains(&"take 0 to 5".to_owned()));
-    assert!(body("(while a (list a))").iter().all(|op| !op.starts_with("take 0")));
+    assert!(body("(while a (append a 1))").iter().all(|op| !op.starts_with("take 0")));
+}
+
+#[test]
+fn a_variable_read_again_later_is_lent_to_a_builtin_that_changes_nothing() {
+    let lent = ["take 0 to 1", "constant 1 to 2", "builtin has-key? 2 at 1 lent 0", "clear 1 at 1", "return 0"];
+    assert_eq!(body("(begin (has-key? a 1) a)"), lent);
+    let lent =
+        ["get 0 to 1", "take 0 to 2", "builtin get 2 at 1 lent 0", "take 0 to 2", "builtin list 2 at 1", "return 1"];
+    assert_eq!(body("(list (get a a) a)"), lent);
+    assert_eq!(
+        body("(list (get a (length a)) a)")[..4],
+        ["get 0 to 1", "take 0 to 2", "builtin length 1 at 2 lent 0", "builtin get 2 at 1"]
+    );
+    assert_eq!(body("(list (append a 1) a)")[..3], ["get 0 to 1", "constant 1 to 2", "builtin append 2 at 1"]);
 }
 
 #[test]

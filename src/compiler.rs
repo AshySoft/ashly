@@ -151,6 +151,7 @@ impl<'a> Compiler<'a> {
             Slow::Arithmetic { .. } | Slow::Compare { .. } | Slow::Cons(_) | Slow::Print | Slow::Path(_) => (1, 2),
             Slow::Drop(values) | Slow::Unwind { values, .. } => (0, values),
             Slow::Builtin { count, .. }
+            | Slow::Lend { count, .. }
             | Slow::Fold { count, .. }
             | Slow::Global { count, .. }
             | Slow::Local { count, .. }
@@ -1187,9 +1188,6 @@ impl<'a> Compiler<'a> {
     }
 
     fn invoke(&mut self, callee: &Callee, arguments: &[Node], tail: bool, at: Position) {
-        for argument in arguments {
-            self.node(argument, false);
-        }
         let op = match self.callee(callee, arguments.len(), tail) {
             Slow::Builtin { builtin, count } => match (self.state().code.builtins[builtin].0, count) {
                 (Builtin::Arithmetic(operator), 2) => Slow::Arithmetic { operator, builtin },
@@ -1204,6 +1202,23 @@ impl<'a> Compiler<'a> {
                 (Builtin::Sleep, 1) => Slow::Sleep,
                 _ => Slow::Builtin { builtin, count },
             },
+            op => op,
+        };
+        let general = matches!(op, Slow::Builtin { builtin, .. } if !self.state().code.builtins[builtin].0.changes());
+        let mut lent = Vec::new();
+        for (index, argument) in arguments.iter().enumerate() {
+            match lendable(arguments, index) {
+                Some(home) if general => {
+                    lent.push((index, home));
+                    self.emit(Slow::Take(home), argument.at);
+                }
+                _ => self.node(argument, false),
+            }
+        }
+        let op = match op {
+            Slow::Builtin { builtin, count } if !lent.is_empty() => {
+                Slow::Lend { builtin, count, lent: push(&mut self.state().code.lent, lent.into_boxed_slice()) }
+            }
             op => op,
         };
         let depth = self.state().depth;
@@ -1380,6 +1395,9 @@ fn hot(op: Slow, depth: usize) -> Option<(Op, Side)> {
         }
         Slow::Empty(builtin) => (Op::Empty { into: top(1)?, from: top(1)?, taken: false }, side(builtin, 1)?),
         Slow::Not => (Op::Not { into: top(1)?, from: top(1)?, taken: false }, plain),
+        Slow::Lend { builtin, count: given, lent } => {
+            (Op::Lend { count: count(given)?, at: top(given)?, lent: index(lent)? }, side(builtin, given)?)
+        }
         Slow::Builtin { builtin, count: given } => {
             (Op::Builtin { count: count(given)?, at: top(given)?, builtin: index(builtin)? }, side(builtin, given)?)
         }
@@ -1437,4 +1455,15 @@ fn disturbs(node: &Node, local: &Rc<Local>) -> bool {
         }),
         _ => true,
     }
+}
+
+fn lendable(arguments: &[Node], index: usize) -> Option<usize> {
+    let Kind::Local(local, last) = &arguments[index].kind else { return None };
+    let apart = |later: &Node| match &later.kind {
+        Kind::Constant(_) => true,
+        Kind::Local(other, _) => !Rc::ptr_eq(other, local),
+        _ => false,
+    };
+    let lends = !last.get() && !local.captured.get() && arguments[index + 1..].iter().all(apart);
+    lends.then(|| local.slot.get())
 }

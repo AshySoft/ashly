@@ -64,6 +64,7 @@ pub(crate) enum Op {
     Empty { into: Slot, from: Slot, taken: bool },
     Not { into: Slot, from: Slot, taken: bool },
     Builtin { count: u8, at: Slot, builtin: u32 },
+    Lend { count: u8, at: Slot, lent: u32 },
     Call { count: u8, at: Slot, tail: bool },
     Global { count: u8, at: Slot, global: u32 },
     TailGlobal { count: u8, at: Slot, global: u32 },
@@ -89,6 +90,7 @@ pub(crate) enum Slow {
     Far { op: Op, target: usize },
     PutKey { into: Slot, from: Slot, value: Slot, key: usize, taken: u8 },
     Constant(usize),
+    Lend { builtin: usize, count: usize, lent: usize },
     Get(usize),
     Take(usize),
     GetCell(usize),
@@ -189,6 +191,7 @@ pub(crate) struct Code {
     pub(crate) constructor: Option<Rc<Constructor>>,
     pub(crate) rows: Vec<Row>,
     pub(crate) updates: Vec<Update>,
+    pub(crate) lent: Vec<Box<[(usize, usize)]>>,
     pub(crate) cells: usize,
     pub(crate) deepest: usize,
     pub(crate) required: usize,
@@ -346,6 +349,14 @@ impl Code {
             }
             Op::Empty { into, from, .. } => format!("empty? {from} to {into}"),
             Op::Not { into, from, .. } => format!("not {from} to {into}"),
+            Op::Lend { count, at, lent } => {
+                let homes: Vec<String> = self.lent[lent as usize].iter().map(|(_, home)| home.to_string()).collect();
+                format!(
+                    "builtin {} {count} at {at} lent {}",
+                    self.builtins[self.sides[index].builtin as usize].1.name(),
+                    homes.join(" ")
+                )
+            }
             Op::Builtin { count, at, builtin } => {
                 format!("builtin {} {count} at {at}", self.builtins[builtin as usize].1.name())
             }
@@ -476,6 +487,10 @@ impl Code {
             Slow::Print => "print".to_owned(),
             Slow::Sleep => "sleep".to_owned(),
             Slow::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].1.name()),
+            Slow::Lend { builtin, count, lent } => {
+                let homes: Vec<String> = self.lent[lent].iter().map(|(_, home)| home.to_string()).collect();
+                format!("builtin {} {count} lent {}", self.builtins[builtin].1.name(), homes.join(" "))
+            }
             Slow::Global { global, count, tail: is_tail } => {
                 format!("call {} {count}{}", names.operators[global].name(), tail(is_tail))
             }

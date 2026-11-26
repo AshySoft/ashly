@@ -699,6 +699,7 @@ impl Interpreter {
                         let result = truth(!truthy(frame, from, taken));
                         put(frame, into, result);
                     }
+                    Op::Lend { count, at, lent } => slow!(self.lend_at(&code, pc, base, (count, at, lent))),
                     Op::Builtin { count, at, builtin } => slow!({
                         self.machine.stack.top = base + usize::from(at) + usize::from(count);
                         self.builtin(builtin as usize, usize::from(count))
@@ -1091,6 +1092,7 @@ impl Interpreter {
             }
             Slow::Not => m.not(),
             Slow::Builtin { builtin, count } => self.builtin(builtin, count)?,
+            Slow::Lend { builtin, count, lent } => self.lend(builtin, count, &code.lent[lent], base)?,
             Slow::Global { global, count, tail } => return self.call_global(global, count, tail),
             Slow::Local { callee, count, tail } => return self.call_local(code.callees[callee], count, tail),
             Slow::Return => {
@@ -1407,6 +1409,35 @@ impl Interpreter {
         let start = m.stack.len() - count;
         let (builtin, name) = &m.current.code.builtins[builtin];
         match computed(*builtin, name, &mut m.stack[start..], &mut self.symbols) {
+            Ok(value) => {
+                m.cut(start);
+                m.stack.push(value);
+                Ok(())
+            }
+            Err(kind) => Err(self.fail(kind)),
+        }
+    }
+
+    fn lend_at(
+        &mut self,
+        code: &Code,
+        pc: usize,
+        base: usize,
+        (count, at, lent): (u8, Slot, u32),
+    ) -> Result<(), Error> {
+        self.machine.stack.top = base + usize::from(at) + usize::from(count);
+        self.lend(code.sides[pc - 1].builtin as usize, usize::from(count), &code.lent[lent as usize], base)
+    }
+
+    fn lend(&mut self, builtin: usize, count: usize, lent: &[(usize, usize)], base: usize) -> Result<(), Error> {
+        let m = &mut self.machine;
+        let start = m.stack.len() - count;
+        let (builtin, name) = &m.current.code.builtins[builtin];
+        let computed = computed(*builtin, name, &mut m.stack[start..], &mut self.symbols);
+        for &(index, home) in lent {
+            m.stack.slots.swap(start + index, base + home);
+        }
+        match computed {
             Ok(value) => {
                 m.cut(start);
                 m.stack.push(value);
