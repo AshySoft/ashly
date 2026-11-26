@@ -318,13 +318,16 @@ fn grouped<'a>(text: &'a str, radix: u32, sizes: &[usize]) -> Option<Cow<'a, str
 }
 
 pub(crate) fn number(token: &str) -> Option<Result<Value, ErrorKind>> {
+    let unsigned = token.strip_prefix(['+', '-']).unwrap_or(token);
+    if !unsigned.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
     if let Some(digits) = token.strip_prefix("0x") {
         return Some(word(token, digits, 16, [2, 4]));
     }
     if let Some(digits) = token.strip_prefix("0b") {
         return Some(word(token, digits, 2, [4, 8]));
     }
-    let unsigned = token.strip_prefix(['+', '-']).unwrap_or(token);
     let (whole, fraction) = unsigned.split_once('.').map_or((unsigned, None), |(whole, part)| (whole, Some(part)));
     let digits = grouped(whole, 10, &[3]).map(|digits| [&token[..token.len() - unsigned.len()], &*digits].concat());
     match (digits, fraction) {
