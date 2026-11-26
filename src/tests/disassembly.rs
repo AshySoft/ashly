@@ -109,9 +109,8 @@ fn a_call_of_anything_but_constant_numbers_is_left_to_run() {
 #[test]
 fn a_variable_is_taken_where_it_is_read_last() {
     assert_eq!(body("(list a a)"), ["get 0 to 1", "take 0 to 2", "builtin list 2 at 1", "return 1"]);
-    let changed =
-        ["take 0 to 1", "constant 0 to 2", "constant 1 to 3", "builtin put 3 at 1", "take 1 to 0", "return 0"];
-    assert_eq!(body("(begin (set a (put a 0 1)) a)"), changed);
+    let changed = ["take 0 to 1", "constant 1 to 2", "builtin append 2 at 1", "take 1 to 0", "return 0"];
+    assert_eq!(body("(begin (set a (append a 1)) a)"), changed);
     assert!(body("(for (i 3) (list a))").contains(&"get 0 to 5".to_owned()));
     assert!(body("(for (i 3) (set a (list a)))").contains(&"take 0 to 5".to_owned()));
     assert!(body("(while a (list a))").iter().all(|op| !op.starts_with("take 0")));
@@ -127,6 +126,12 @@ fn a_variable_is_read_and_set_where_it_stands() {
 fn a_get_of_a_constant_key_reads_its_holder_where_it_stands() {
     assert_eq!(body("(get a 'x)"), ["get-key 0 x to 1", "return 1"]);
     assert_eq!(body("(list (get a :k) a)")[..2], ["get-key 0 :k to 1", "take 0 to 2"]);
+}
+
+#[test]
+fn a_put_of_a_constant_key_writes_where_its_holder_stands() {
+    assert_eq!(body("(begin (set a (put a 0 1)) a)"), ["constant 1 to 2", "put-key 0 0 2 to 0", "return 0"]);
+    assert_eq!(body("(put a 'x (get a 'y))"), ["get 0 to 1", "get-key 0 y to 2", "put-key 1 x 2 to 1", "return 1"]);
 }
 
 #[test]

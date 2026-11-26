@@ -340,6 +340,29 @@ impl<'a> Compiler<'a> {
         true
     }
 
+    fn put_key(&mut self, callee: &Callee, arguments: &[Node], into: Option<usize>, at: Position) -> bool {
+        let (Callee::Builtin(Builtin::Put, _), [holder, Node { kind: Kind::Constant(key), .. }, value]) =
+            (callee, arguments)
+        else {
+            return false;
+        };
+        if !self.fits(3) {
+            return false;
+        }
+        let depth = self.state().depth;
+        let key = push(&mut self.state().code.constants, key.clone());
+        let (from, holder_taken) = self.operand(holder, slice::from_ref(value));
+        let (value, value_taken) = self.operand(value, &[]);
+        let taken = u8::from(holder_taken) | u8::from(value_taken) << 1;
+        let put = Slow::PutKey { into: slot(into.unwrap_or(depth)), from, value, key, taken };
+        let code = &mut self.state().code;
+        let cold = u32::try_from(code.cold.len()).expect("a function has fewer than 2^32 instructions");
+        code.cold.push((put, None));
+        self.emit_op(Op::Cold(cold), Side::default(), at);
+        self.state().depth = depth + usize::from(into.is_none());
+        true
+    }
+
     fn condition(&mut self, test: &Node, holds: bool, at: Position) -> Vec<usize> {
         if let Some((first, second)) = both(test) {
             let mut jumps = self.condition(first, false, at);
@@ -480,7 +503,8 @@ impl<'a> Compiler<'a> {
         }
         let into = slot(local.slot.get());
         if let Kind::Call(callee, arguments) = &value.kind
-            && self.operation(callee, arguments, Some(local.slot.get()), value.at)
+            && (self.operation(callee, arguments, Some(local.slot.get()), value.at)
+                || self.put_key(callee, arguments, Some(local.slot.get()), value.at))
         {
             return;
         }
@@ -757,7 +781,7 @@ impl<'a> Compiler<'a> {
                 && builtin.changes()
                 && arguments.first().is_some_and(|first| reads(first, variable))
             {
-                self.call(callee, arguments, false, value.at);
+                self.invoke(callee, arguments, false, value.at);
                 self.update(holder);
                 if !keep {
                     self.emit(Slow::Pop, at);
@@ -1157,9 +1181,12 @@ impl<'a> Compiler<'a> {
     }
 
     fn call(&mut self, callee: &Callee, arguments: &[Node], tail: bool, at: Position) {
-        if self.operation(callee, arguments, None, at) {
-            return;
+        if !self.operation(callee, arguments, None, at) && !self.put_key(callee, arguments, None, at) {
+            self.invoke(callee, arguments, tail, at);
         }
+    }
+
+    fn invoke(&mut self, callee: &Callee, arguments: &[Node], tail: bool, at: Position) {
         for argument in arguments {
             self.node(argument, false);
         }

@@ -87,6 +87,7 @@ const _: () = assert!(size_of::<Op>() == 8);
 #[derive(Clone, Copy)]
 pub(crate) enum Slow {
     Far { op: Op, target: usize },
+    PutKey { into: Slot, from: Slot, value: Slot, key: usize, taken: u8 },
     Constant(usize),
     Get(usize),
     Take(usize),
@@ -385,6 +386,9 @@ impl Code {
             Access::Captured(index) => format!("captured {index}"),
         };
         match op {
+            Slow::PutKey { into, from, value, key, .. } => {
+                format!("put-key {from} {} {value} to {into}", self.constants[key])
+            }
             Slow::Far { target, .. } => format!("far {target}"),
             Slow::Constant(index) => format!("constant {}", self.constants[index]),
             Slow::Get(slot) => format!("get {slot}"),

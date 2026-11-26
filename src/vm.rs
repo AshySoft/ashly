@@ -13,7 +13,7 @@ use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules::{self, CORE};
 use crate::numbers::{exact_float, folded, is_integer, step};
-use crate::path::along;
+use crate::path::{self, along};
 use crate::printer::{Culprit, culprit};
 use crate::record::Record;
 use crate::sleep::{duration, sleep};
@@ -791,6 +791,20 @@ impl Interpreter {
         self.enter(code, env, count - 1, tail)
     }
 
+    fn put_key(&mut self, put: Slow, base: usize) -> Result<(), Error> {
+        let Slow::PutKey { into, from, value, key, taken } = put else { unreachable!("only a put puts") };
+        let (slots, value) = (&mut self.machine.stack.slots, base + usize::from(value));
+        let mut holder = carry_at(slots, base + usize::from(from), taken & 1 != 0);
+        let key = &self.machine.current.code.constants[key];
+        let put = path::put(&mut holder, key, &slots[value]);
+        if taken & 2 != 0 {
+            mem::replace(&mut slots[value], Value::Empty).release();
+        }
+        put.map_err(|kind| self.fail(kind))?;
+        mem::replace(&mut self.machine.stack.slots[base + usize::from(into)], holder).release();
+        Ok(())
+    }
+
     #[inline(never)]
     fn operate(&mut self, op: Op, base: usize, side: Side) -> Result<(), Error> {
         let beside = side.top + 1;
@@ -944,6 +958,7 @@ impl Interpreter {
         }
         let m = &mut self.machine;
         match op {
+            Slow::PutKey { .. } => self.put_key(op, base)?,
             Slow::Far { op, target } => {
                 let side = code.sides[m.current.pc - 1];
                 if self.tested(op, base, side)? == matches!(op, Op::When { .. } | Op::WhenWith { .. }) {
@@ -1774,6 +1789,10 @@ fn float_pair(left: &Value, right: &Value) -> Option<(f64, f64)> {
         (Value::Float(_), _) | (_, Value::Float(_)) => Some((exact_float(left)?, exact_float(right)?)),
         _ => None,
     }
+}
+
+fn carry_at(slots: &mut [Value], at: usize, taken: bool) -> Value {
+    if taken { mem::replace(&mut slots[at], Value::Empty) } else { slots[at].clone() }
 }
 
 #[inline]
