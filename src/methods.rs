@@ -27,6 +27,7 @@ pub(crate) struct Method {
 pub(crate) struct Methods {
     count: usize,
     held: Vec<Method>,
+    specialized: Box<[usize]>,
     known: Vec<(Box<[u64]>, Found)>,
     version: u64,
 }
@@ -120,13 +121,20 @@ impl Methods {
             Some(held) => *held = method,
             None => self.held.push(method),
         }
+        self.specialize();
         Ok(())
     }
 
     pub(crate) fn keep(&mut self, module: &str, loaded: &[Signature]) -> bool {
         self.held.retain(|held| !held.is_stale(module, loaded));
         self.known.clear();
+        self.specialize();
         !self.held.is_empty()
+    }
+
+    fn specialize(&mut self) {
+        let specialized = |&at: &usize| self.held.iter().any(|held| !matches!(held.wanted[at], Wanted::Any));
+        self.specialized = (0..self.count).filter(specialized).collect();
     }
 
     pub(crate) fn choose(&mut self, arguments: &[Value], symbols: &mut Symbols) -> Result<&Rc<Function>, Unfit> {
@@ -136,7 +144,7 @@ impl Methods {
             self.known.clear();
         }
         let same = |(kinds, _): &(Box<[u64]>, Found)| {
-            kinds.iter().zip(arguments).all(|(kind, argument)| *kind == kind_of(argument))
+            kinds.iter().zip(&self.specialized).all(|(kind, &at)| *kind == kind_of(&arguments[at]))
         };
         let at = match self.known.iter().position(same) {
             Some(at) => at,
@@ -174,7 +182,7 @@ impl Methods {
         if self.known.len() == MOST_KNOWN {
             self.known.clear();
         }
-        self.known.push((arguments.iter().map(kind_of).collect(), found));
+        self.known.push((self.specialized.iter().map(|&at| kind_of(&arguments[at])).collect(), found));
         Ok(self.known.len() - 1)
     }
 
