@@ -17,7 +17,14 @@ impl Builtin {
     pub(crate) fn changes(self) -> bool {
         matches!(
             self,
-            Self::Put | Self::PutNth | Self::With | Self::Append | Self::AppendAll(_) | Self::Reverse | Self::List
+            Self::Put
+                | Self::PutNth
+                | Self::With
+                | Self::Append
+                | Self::AppendAll(_)
+                | Self::Reverse
+                | Self::List
+                | Self::Gather
         )
     }
 }
@@ -58,6 +65,11 @@ fn change(builtin: Builtin, arguments: &mut [Value]) -> Option<Result<(), ErrorK
         }
         (Builtin::Reverse, [list @ (Value::Cons(_) | Value::Empty)]) => {
             reverse_cells(list);
+            Ok(())
+        }
+        (Builtin::Gather, [given, backwards]) if given.is_list() && backwards.is_list() => {
+            reverse_cells(backwards);
+            mem::swap(given, backwards);
             Ok(())
         }
         _ => return None,
