@@ -9,7 +9,7 @@ use crate::builtins::{Builtin, GROUPS, TYPES};
 use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
 use crate::groups::Groups;
-use crate::modules::CORE;
+use crate::modules::{self, CORE};
 use crate::reader::DOTS;
 use crate::record::{Constructor, Record, Type};
 use crate::table::{Entry, Node, Table};
@@ -335,6 +335,7 @@ impl Symbols {
 
     pub(crate) fn name_types(&mut self) {
         self.cores = TYPES.map(|name| self.intern(name)).into();
+        self.groups.vector = Some(self.intern("vector"));
         for (group, types) in GROUPS {
             let group = self.intern(group);
             let types: Vec<Symbol> = types.iter().map(|name| self.intern(name)).collect();
@@ -343,7 +344,11 @@ impl Symbols {
     }
 
     pub(crate) fn names_type(&self, name: &Symbol) -> bool {
-        self.cores.contains(name) || self.types.contains_key(name) || self.groups.has(name)
+        self.types.contains_key(name) || self.groups.has(name)
+    }
+
+    pub(crate) fn is_core_type(&self, name: &Symbol) -> bool {
+        self.cores.contains(name) || (self.groups.has(name) && modules::split(name.name()).is_none())
     }
 
     pub(crate) fn group(&mut self, name: &Symbol, module: &Rc<str>, types: &[Symbol]) -> bool {

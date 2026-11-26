@@ -46,9 +46,9 @@ fn the_closest_method_is_found_from_left_to_right() {
 #[test]
 fn a_value_is_closer_than_a_type_and_a_type_than_a_group() {
     let f = "(method f ([(is 'png) x]) 'png) (method f ([(is :2d) x]) '2d) (method f ([(is 1) x]) 'one)
-(method f ([(is ()) x]) 'empty) (method f ([(is \"a\") x]) 'text) (method f ([int x]) 'int)
-(method f ([number x]) 'number) (method f ([symbol x]) 'symbol) (method f ([sequence x]) 'sequence)
-(method f ([collection x]) 'collection) (method f (x) 'any)";
+(method f ([(is ()) x]) 'empty) (method f ([(is \"a\") x]) 'text) (method f ([:int x]) 'int)
+(method f ([:number x]) 'number) (method f ([:symbol x]) 'symbol) (method f ([:sequence x]) 'sequence)
+(method f ([:collection x]) 'collection) (method f (x) 'any)";
     each(&[(
         &format!("{f} (map '#f (list 'png :2d 1 1.0 () \"a\" 2 2.5 'jpg '(1) [1] {{}} :3d))"),
         "(png 2d one one empty text int number symbol sequence sequence collection any)",
@@ -68,11 +68,11 @@ fn a_method_takes_what_a_function_takes() {
             "((1 2 9) (1 2 3))",
         ),
         ("(method f () 5) (f)", "5"),
-        ("(method f (_ [int _]) 1) (f 1 2)", "1"),
+        ("(method f (_ [:int _]) 1) (f 1 2)", "1"),
         ("(method f ([orc (a b)]) 1) (f o)", "4:28: does not match its pattern: #<user/orc hp 1>"),
         ("(method f (x) (return f 5)) (f 1)", "5"),
-        ("(let ((n 0)) (method add ([int x]) (set n (+ n x)))) (add 4) (add 5)", "9"),
-        ("(method down ([(is 0) n]) 'end) (method down ([int n]) (down (- n 1))) (down 5000)", "end"),
+        ("(let ((n 0)) (method add ([:int x]) (set n (+ n x)))) (add 4) (add 5)", "9"),
+        ("(method down ([(is 0) n]) 'end) (method down ([:int n]) (down (- n 1))) (down 5000)", "end"),
         ("(method f (x) x) (var l '(3)) (list (call '#f 1) (map '#f '(1 2)) (f l...))", "(1 (1 2) 3)"),
         ("(list (method f (x) 1))", "4:7: misplaced method"),
         (
@@ -110,22 +110,22 @@ fn a_call_no_one_method_is_closest_for_is_an_error() {
         ("(list (f o) (f p))", "(creature green)"),
         ("(f g)", "5:1: f of #user/goblin: neither #user/creature nor #user/green is closer"),
         ("(method f ([goblin a]) 'goblin) (f g)", "goblin"),
-        ("(f 'a)", "5:1: no method: f of symbol"),
+        ("(f 'a)", "5:1: no method: f of :symbol"),
         ("(f)", "5:1: wrong number of arguments: f"),
     ] {
         each(&[(&format!("{groups}\n{call}"), result)]);
     }
     each(&[
-        ("(method f ([int a] b c) 1) (f o g 1.5)", "4:28: no method: f of #user/orc, #user/goblin and float"),
+        ("(method f ([:int a] b c) 1) (f o g 1.5)", "4:29: no method: f of #user/orc, #user/goblin and :float"),
         ("(method f (a b) 1) (f 1)", "4:20: wrong number of arguments: f"),
-        ("(method f ([creature a] [int b]) 1) (method f ([green a] b) 2) (list (f o 1) (f p 1))", "(1 2)"),
+        ("(method f ([creature a] [:int b]) 1) (method f ([green a] b) 2) (list (f o 1) (f p 1))", "(1 2)"),
         (
             "(method f ([(is 0) a] [creature b]) 1) (method f (a [creature b]) 2) (method f (a [green b]) 3) (list (f 0 g) (f 0 p))",
             "(1 3)",
         ),
         (
             "(method f ([(is 0) a] [creature b]) 1) (method f (a [creature b]) 2) (method f (a [green b]) 3) (f 1 g)",
-            "4:97: f of int and #user/goblin: neither #user/creature nor #user/green is closer",
+            "4:97: f of :uint8 and #user/goblin: neither #user/creature nor #user/green is closer",
         ),
     ]);
 }
@@ -145,8 +145,8 @@ fn a_malformed_method_is_refused() {
         ("(method f ([orc]) 1)", "4:12: malformed method"),
         ("(method f ([]) 1)", "4:11: not a name: []"),
         ("(method f ([orc x] x) 1)", "4:11: named twice: x"),
-        ("(method f (x [int :k 1]) 1)", "4:14: malformed method"),
-        ("(method f (:k 1 [int x]) 1)", "4:11: malformed parameter list"),
+        ("(method f (x [:int :k 1]) 1)", "4:14: malformed method"),
+        ("(method f (:k 1 [:int x]) 1)", "4:11: malformed parameter list"),
         ("(method f ([(is png) x]) 1)", "4:12: malformed method"),
         ("(method f ([(is '(1)) x]) 1)", "4:12: malformed method"),
         ("(method f ([(is 1 2) x]) 1)", "4:12: malformed method"),
@@ -163,7 +163,7 @@ fn a_name_has_methods_or_is_a_function_in_one_load() {
         ("(method f (x) 2) (fn f (x) 1)", "4:18: defined twice: f"),
         ("(method f (x) 2) (macro f (x) 1)", "4:18: defined twice: f"),
         ("(method f (x) 1) (method f (y :k 1) 2)", "4:18: defined twice: f"),
-        ("(method f ([int x]) 1) (method f ([#/int x]) 2)", "4:24: defined twice: f"),
+        ("(method f ([:int x]) 1) (method f ([:int y]) 2)", "4:25: defined twice: f"),
         ("(method f ([(is 1) x]) 1) (method f ([(is 1.0) x]) 2)", "4:27: defined twice: f"),
         ("(method f (x) 1) (method f (x y) 2)", "4:18: methods of f take 1 argument"),
         ("(method f (x y) 1) (method f () 2)", "4:20: methods of f take 2 arguments"),
@@ -217,7 +217,7 @@ fn another_modules_function_is_given_methods() {
     assert_eq!(count, "other.ash:1:1: methods of #their/hit take 2 arguments");
     let none = load_module(&mut interpreter, "other", "(method #their/wall-made (x) 'other)");
     assert_eq!(none, "other.ash:1:1: no methods: #their/wall-made");
-    let typed = load_module(&mut interpreter, "other", "(method #their/hit ([#mine/orc a] [int b]) 'other)");
+    let typed = load_module(&mut interpreter, "other", "(method #their/hit ([#mine/orc a] [:int b]) 'other)");
     assert_eq!(typed, "#their/hit");
     assert_eq!(shown(interpreter.load(HITS)), "(any other)");
 }
@@ -227,7 +227,7 @@ fn a_file_loaded_again_has_the_methods_it_defines_then() {
     let mut interpreter = theirs_and_mine();
     load_module(&mut interpreter, "mine", "(record orc) (fn made () (orc)) (method #their/hit ([orc a] b) 'again)");
     assert_eq!(shown(interpreter.load(HITS)), "(any again)");
-    load_module(&mut interpreter, "their", "(method hit ([int a] b) 'int) (method hit (a b) 'other)");
+    load_module(&mut interpreter, "their", "(method hit ([:int a] b) 'int) (method hit (a b) 'other)");
     assert_eq!(shown(interpreter.load(HITS)), "(int again)");
     load_module(&mut interpreter, "their", "(method hit (a b) 'last)");
     assert_eq!(shown(interpreter.load(HITS)), "(last again)");

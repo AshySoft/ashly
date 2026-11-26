@@ -9,7 +9,7 @@ use crate::bits::{self, Logic};
 use crate::error::ErrorKind;
 use crate::lanes::{self, rows};
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
-use crate::modules::{self, CORE};
+use crate::modules;
 use crate::numbers::{
     absolute, float, gcd, int, integer, is_even, is_integer, is_negative, lcm, minus, number, order, power, sign, step,
     whole, within,
@@ -581,8 +581,7 @@ pub(crate) fn compute(
         (Builtin::Values, [mapping]) => each(mapping, |(_, value)| value.clone()),
         (Builtin::Length, [collection]) => length(collection),
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
-        (Builtin::Type, [Value::Record(record)]) => Ok(Value::Symbol(record.made_as.name.clone())),
-        (Builtin::Type, [value]) => Ok(Value::Symbol(symbols.intern(type_name(value)))),
+        (Builtin::Type, [value]) => Ok(type_value(value, symbols)),
         (Builtin::IsType, [value, name]) => is_of_type(value, name, symbols).map(truth),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
@@ -835,54 +834,113 @@ fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
     }
 }
 
-pub(crate) const TYPES: [&str; 11] =
-    ["int", "float", "string", "symbol", "keyword", "boolean", "list", "table", "vector", "fn", "comma"];
+pub(crate) const WIDTHS: [&str; 9] =
+    ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint"];
 
-pub(crate) const GROUPS: [(&str, &[&str]); 3] = [
+pub(crate) const TYPES: [&str; 18] = [
+    "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint", "float", "string", "symbol",
+    "keyword", "boolean", "list", "table", "fn", "comma",
+];
+
+pub(crate) const GROUPS: [(&str, &[&str]); 5] = [
+    ("int", &WIDTHS),
     ("number", &["int", "float"]),
+    ("vector", &[]),
     ("sequence", &["list", "vector"]),
     ("collection", &["sequence", "table", "string"]),
 ];
 
 fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool, ErrorKind> {
-    let Value::Symbol(written) = name else { return Err(ErrorKind::NotAType(culprit(name))) };
-    if symbols.names_type(written) {
-        return Ok(is_named(value, written, symbols));
-    }
-    match modules::split(written.name()) {
-        Some((CORE, plain)) => {
-            let plain = symbols.intern(plain);
-            if symbols.names_type(&plain) {
-                return Ok(is_named(value, &plain, symbols));
-            }
+    let written = match name {
+        Value::Keyword(written) if WIDTHS.contains(&written.name()) => return Ok(fits(value, written.name())),
+        Value::Keyword(written) if symbols.is_core_type(written) => written,
+        Value::Symbol(written) if modules::split(written.name()).is_some() && symbols.names_type(written) => written,
+        Value::Symbol(written) if modules::split(written.name()).is_some() => {
+            return match value {
+                Value::Record(record) if record.made_as.name == *written => Ok(true),
+                _ => Err(ErrorKind::NotAType(culprit(name))),
+            };
         }
-        _ => {
-            if matches!(value, Value::Record(record) if record.made_as.name == *written) {
-                return Ok(true);
-            }
-        }
-    }
-    Err(ErrorKind::NotAType(culprit(written.name())))
+        Value::Cons(_) => &vector_type(name, symbols)?,
+        _ => return Err(ErrorKind::NotAType(culprit(name))),
+    };
+    let own = type_of(value, symbols);
+    Ok(own == *written || symbols.groups.holds(written, &own))
 }
 
-fn is_named(value: &Value, name: &Symbol, symbols: &mut Symbols) -> bool {
-    let same = match value {
-        Value::Record(record) => record.made_as.name == *name,
-        _ => type_name(value) == name.name(),
+fn fits(value: &Value, width: &str) -> bool {
+    let range = |least: i128, most: i128| match value {
+        Value::Integer(integer) => (least..=most).contains(&i128::from(*integer)),
+        Value::Big(big) => i128::try_from(&**big).is_ok_and(|integer| (least..=most).contains(&integer)),
+        _ => false,
     };
-    if same || !symbols.groups.has(name) {
-        return same;
+    match width {
+        "int8" => range(i8::MIN.into(), i8::MAX.into()),
+        "int16" => range(i16::MIN.into(), i16::MAX.into()),
+        "int32" => range(i32::MIN.into(), i32::MAX.into()),
+        "int64" => range(i64::MIN.into(), i64::MAX.into()),
+        "uint8" => range(0, u8::MAX.into()),
+        "uint16" => range(0, u16::MAX.into()),
+        "uint32" => range(0, u32::MAX.into()),
+        "uint64" => range(0, u64::MAX.into()),
+        _ => matches!(value, Value::Big(_)),
     }
-    let own = match value {
-        Value::Record(record) => record.made_as.name.clone(),
-        _ => symbols.intern(type_name(value)),
-    };
-    symbols.groups.holds(name, &own)
 }
 
-pub(crate) fn type_name(value: &Value) -> &'static str {
+pub(crate) fn vector_type(written: &Value, symbols: &mut Symbols) -> Result<Symbol, ErrorKind> {
+    match written.elements().collect::<Vec<_>>().as_slice() {
+        [Value::Symbol(head), element] if head.name() == "vector" => {
+            Ok(symbols.intern(&vector_named(&Item::of(element, symbols).map_err(|_| not_a_type(written))?)))
+        }
+        _ => Err(not_a_type(written)),
+    }
+}
+
+fn not_a_type(written: &Value) -> ErrorKind {
+    ErrorKind::NotAType(culprit(written))
+}
+
+pub(crate) fn vector_named(item: &Item) -> String {
+    match item {
+        Item::Number(element) => format!("(vector :{})", element.name()),
+        Item::Record(made_as) => format!("(vector {})", made_as.name.name()),
+    }
+}
+
+pub(crate) fn type_of(value: &Value, symbols: &mut Symbols) -> Symbol {
     match value {
-        Value::Integer(_) | Value::Big(_) => "int",
+        Value::Record(record) => record.made_as.name.clone(),
+        Value::Vector(vector) => symbols.intern(&vector_named(vector.item())),
+        other => symbols.intern(type_name(other)),
+    }
+}
+
+fn type_value(value: &Value, symbols: &mut Symbols) -> Value {
+    match value {
+        Value::Record(record) => Value::Symbol(record.made_as.name.clone()),
+        Value::Vector(vector) => {
+            let element = match vector.item() {
+                Item::Number(element) => Value::Keyword(symbols.intern(element.name())),
+                Item::Record(made_as) => Value::Symbol(made_as.name.clone()),
+            };
+            Value::list(&[Value::Symbol(symbols.intern("vector")), element])
+        }
+        other => Value::Keyword(symbols.intern(type_name(other))),
+    }
+}
+
+fn type_name(value: &Value) -> &'static str {
+    match value {
+        &Value::Integer(integer) => match integer {
+            0..=0xff => "uint8",
+            0x100..=0xffff => "uint16",
+            0x1_0000..=0xffff_ffff => "uint32",
+            -0x80..0 => "int8",
+            -0x8000..-0x80 => "int16",
+            -0x8000_0000..-0x8000 => "int32",
+            _ => "int64",
+        },
+        Value::Big(_) => "bigint",
         Value::Float(_) => "float",
         Value::String(_) => "string",
         Value::Symbol(_) => "symbol",

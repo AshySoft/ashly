@@ -427,6 +427,7 @@ fn put_number(into: &mut [u8], bytes: [u8; 8], length: usize) {
     }
 }
 
+#[inline(never)]
 pub(crate) fn put_fields(record: &mut Rc<Record>, tables: &[Value]) -> Result<(), ErrorKind> {
     let mut put = Vec::new();
     for table in tables {

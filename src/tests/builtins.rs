@@ -336,38 +336,60 @@ fn always_gives_a_function_that_gives_its_value() {
 }
 
 #[test]
-fn type_gives_a_symbol_for_a_values_kind() {
+fn type_gives_a_keyword_for_a_values_kind() {
     for (value, kind) in [
-        ("5", "int"),
-        ("2.5", "float"),
-        ("\"a\"", "string"),
-        ("'elf", "symbol"),
-        ("(gensym)", "symbol"),
-        (":elf", "keyword"),
-        ("true", "boolean"),
-        ("false", "boolean"),
-        ("()", "list"),
-        ("'(1)", "list"),
-        ("{a 1}", "table"),
-        ("(fn () 1)", "fn"),
-        ("(always 1)", "fn"),
-        ("(first (nth '`(,a) 1))", "comma"),
+        ("2.5", ":float"),
+        ("\"a\"", ":string"),
+        ("'elf", ":symbol"),
+        ("(gensym)", ":symbol"),
+        (":elf", ":keyword"),
+        ("true", ":boolean"),
+        ("false", ":boolean"),
+        ("()", ":list"),
+        ("'(1)", ":list"),
+        ("{a 1}", ":table"),
+        ("[1 2]", "(vector :int64)"),
+        ("[:uint8]", "(vector :uint8)"),
+        ("(fn () 1)", ":fn"),
+        ("(always 1)", ":fn"),
+        ("(first (nth '`(,a) 1))", ":comma"),
     ] {
         assert_eq!(load(&format!("(type {value})")), kind, "{value}");
     }
-    assert_eq!(load("(list (= (type 5) 'int) (map 'type '(1 a \"b\")))"), "(true (int symbol string))");
-    assert_eq!(load("(case (type 2.5) ((int float) 'number) (string 'text))"), "number");
-    assert_eq!(load("(case (type 'elf) (string 'text))"), "1:1: no case for: symbol");
-    assert_eq!(load("(let ((type 3)) (list type (type type)))"), "(3 int)");
+    assert_eq!(load("(list (= (type 5) :uint8) (map 'type '(1 a \"b\")))"), "(true (:uint8 :symbol :string))");
+    assert_eq!(load("(case (type 2.5) ((:int :float) 'number) (:string 'text))"), "number");
+    assert_eq!(load("(case (type 'elf) (:string 'text))"), "1:1: no case for: :symbol");
+    assert_eq!(load("(let ((type 3)) (list type (type type)))"), "(3 :uint8)");
     assert_eq!(load("(type)"), "1:1: wrong number of arguments: type");
     assert_eq!(load("(type 1 2)"), "1:1: wrong number of arguments: type");
 }
 
 #[test]
-fn each_type_is_what_its_predicate_tells() {
-    let values = "(list 5 2.5 \"a\" :elf true () '(1) {a 1} (fn () 1))";
-    let told = "(every? (fn (v) (call (symbol (string (type v) \"?\")) v))";
-    assert_eq!(load(&format!("{told} {values})")), "true");
+fn an_integers_type_is_the_narrowest_width_keeping_its_sign() {
+    for (value, kind) in [
+        ("0", ":uint8"),
+        ("255", ":uint8"),
+        ("256", ":uint16"),
+        ("65_536", ":uint32"),
+        ("4_294_967_296", ":int64"),
+        ("-1", ":int8"),
+        ("-129", ":int16"),
+        ("-32_769", ":int32"),
+        ("-2_147_483_649", ":int64"),
+        ("int64-max", ":int64"),
+        ("uint64-max", ":bigint"),
+        ("(- int64-min 1)", ":bigint"),
+    ] {
+        assert_eq!(load(&format!("(type {value})")), kind, "{value}");
+    }
+}
+
+#[test]
+fn each_predicate_tells_what_type_tells_of_its_type() {
+    let values = "'(5 2.5 \"a\" elf :elf true () (1) {a 1})";
+    let told = "(every? (fn (p) (every? (fn (v) (= (call (symbol (string p \"?\")) v) (type? v (keyword p))))";
+    let names = "'(int float string keyword boolean list table))";
+    assert_eq!(load(&format!("{told} {values})) {names}")), "true");
 }
 
 #[test]

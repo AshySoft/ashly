@@ -113,7 +113,7 @@ fn vector_takes_a_type_and_anything_for_goes_over() {
         ("(vector-type '(1))", "1:1: not a vector: (1)"),
         (
             "(list (vector? [1]) (vector? '(1)) (vector? {a 1}) (type [1]) (list? [1]))",
-            "(true false false vector false)",
+            "(true false false (vector :int64) false)",
         ),
     ]);
 }

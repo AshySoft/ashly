@@ -29,7 +29,7 @@ fn a_record_holds_records_of_numbers_inline() {
             "(list (keys bob) (has-key? bob 'left) (type (get bob 'left)) (vector-type (get bob 'arms)))",
             "((name id arms height) true #user/arm #user/arm)",
         ),
-        ("(map 'type (values bob))", "(string int vector float)"),
+        ("(map 'type (values bob))", "(:string :uint8 (vector #user/arm) :float)"),
         ("(list (= bob (with bob {right (ar 2)})) (= bob (with bob {right (ar 3)})))", "(true false)"),
         (
             "(record mat (m (vector hand c0 c1) :default (vector '#hand (list (hd 1) (hd 2))))) (get (get (mat :c1 (hd 9)) 'm) 1)",
@@ -201,8 +201,8 @@ fn a_type_may_have_the_name_of_one_of_cores_operators() {
     for (form, shown) in [
         ("(vector :x 1 :y 2)", "#<user/vector x 1.0 y 2.0>"),
         ("(list (#/vector :uint8 '(1 2)) [1 2 3])", "([:uint8 1 2] [1 2 3])"),
-        ("(list (type (vector :x 1 :y 2)) (type [1 2]))", "(#user/vector vector)"),
-        ("(case (type [1]) (vector 'core) (#vector 'own))", "core"),
+        ("(list (type (vector :x 1 :y 2)) (type [1 2]))", "(#user/vector (vector :int64))"),
+        ("(case (type (vector :x 1 :y 2)) (vector 'core) (#vector 'own))", "own"),
         ("(#/vector '#vector (list (vector :x 1 :y 2)))", "[#user/vector #<x 1.0 y 2.0>]"),
         ("(get (ray :from (vector :x 1 :y 2) :a (vector :x 3 :y 4) :b (vector :x 5 :y 6)) 'b 'x)", "5.0"),
         ("(list (vector? (vector :x 1 :y 2)) (vector? [1]) (broadcast (fn (n) (* n 2)) [1 2]))", "(false true [2 4])"),

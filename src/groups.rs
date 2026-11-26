@@ -10,6 +10,7 @@ pub(crate) struct Groups {
     parts: HashMap<Symbol, Vec<Part>>,
     held: HashMap<Symbol, HashSet<Symbol>>,
     pub(crate) version: u64,
+    pub(crate) vector: Option<Symbol>,
 }
 
 impl Groups {
@@ -18,7 +19,13 @@ impl Groups {
     }
 
     pub(crate) fn holds(&self, group: &Symbol, name: &Symbol) -> bool {
-        self.held.get(group).is_some_and(|held| held.contains(name))
+        let held = self.held.get(group);
+        held.is_some_and(|held| held.contains(name))
+            || name.name().starts_with("(vector ")
+                && self
+                    .vector
+                    .as_ref()
+                    .is_some_and(|vector| vector == group || held.is_some_and(|held| held.contains(vector)))
     }
 
     pub(crate) fn put(&mut self, group: &Symbol, module: &Rc<str>, types: &[Symbol]) -> bool {

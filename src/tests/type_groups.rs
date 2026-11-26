@@ -21,16 +21,16 @@ fn a_group_holds_types_and_the_types_of_groups() {
     each(&[
         ("(type-group tint gray)", "#user/tint"),
         (
-            "(map (fn (name) (type? c name)) '(#rgb #pixel #shade #gray number int))",
+            "(map (fn (name) (type? c name)) '(#rgb #pixel #shade #gray :number :int))",
             "(true true true false false false)",
         ),
         ("(map (fn (name) (type? g name)) '(#gray #pixel #shade))", "(true false true)"),
         ("(list (type c) (type? 'a '#pixel))", "(#user/rgb false)"),
         (
-            "(type-group mixed int list rgb) (map (fn (x) (type? x '#mixed)) (list 1 1.5 () c {}))",
+            "(type-group mixed :int :list rgb) (map (fn (x) (type? x '#mixed)) (list 1 1.5 () c {}))",
             "(true false true true false)",
         ),
-        ("(type-group n number #rgb) (map (fn (x) (type? x '#n)) (list 1 1.5 c 'a))", "(true true true false)"),
+        ("(type-group n :number #rgb) (map (fn (x) (type? x '#n)) (list 1 1.5 c 'a))", "(true true true false)"),
         ("(type-group none) (type? c '#none)", "false"),
         ("(fn pixel () 5) (list (pixel) (type? c '#pixel))", "(5 true)"),
         (
@@ -38,32 +38,41 @@ fn a_group_holds_types_and_the_types_of_groups() {
             "(true true)",
         ),
         (
-            "(record int x) (type-group own int) (list (type? 5 '#own) (type? (int :x 1) '#own) (type? 5 'int))",
-            "(false true true)",
+            "(record int x) (type-group own int :int) (list (type? 5 '#own) (type? (int :x 1) '#own) (type? 5 '#int))",
+            "(true true false)",
         ),
-        ("(record int x) (type-group core #/int) (list (type? 5 '#core) (type? (int :x 1) '#core))", "(true false)"),
+        (
+            "(type-group v (vector :uint8) (vector #rgb)) (map (fn (x) (type? x '#v)) (list [:uint8] [1] (vector '#rgb ())))",
+            "(true false true)",
+        ),
+        ("(type-group w :uint8)", "4:1: no method or group goes by an integer's size: :uint8, write :int"),
+        ("(type-group w :bigint)", "4:1: no method or group goes by an integer's size: :bigint, write :int"),
     ]);
 }
 
 #[test]
 fn cores_groups_hold_its_types() {
     let values = "(list 1 1.5 \"a\" 'a true () '(1) {} [1] (fn () 1) c)";
-    for (group, shown) in [("number", "(1 1.5)"), ("sequence", "(() (1) [1])"), ("collection", "(\"a\" () (1) {} [1])")]
-    {
-        each(&[(&format!("(filter (fn (x) (type? x '{group})) {values})"), shown)]);
-        let joined = format!("4:1: another module's name: #/{group}");
-        each(&[(&format!("(type-group #/{group} rgb)"), &joined)]);
+    for (group, shown) in [
+        ("int", "(1)"),
+        ("number", "(1 1.5)"),
+        ("vector", "([1])"),
+        ("sequence", "(() (1) [1])"),
+        ("collection", "(\"a\" () (1) {} [1])"),
+    ] {
+        each(&[(&format!("(filter (fn (x) (type? x :{group})) {values})"), shown)]);
+        let joined = format!("4:1: core's group, which no file joins: :{group}");
+        each(&[(&format!("(type-group :{group} rgb)"), &joined)]);
     }
     each(&[
         (
-            "(type-group many collection rgb) (map (fn (x) (type? x '#many)) (list [1] {} c 1))",
+            "(type-group many :collection rgb) (map (fn (x) (type? x '#many)) (list [1] {} c 1))",
             "(true true true false)",
         ),
         (
-            "(type-group sequence rgb) (list (type? c '#sequence) (type? c 'sequence) (type? [1] '#sequence))",
+            "(type-group sequence rgb) (list (type? c '#sequence) (type? c :sequence) (type? [1] '#sequence))",
             "(true false false)",
         ),
-        ("(= (type? {} 'collection) (type? {} '#/collection))", "true"),
     ]);
 }
 
@@ -72,8 +81,8 @@ fn a_malformed_group_is_refused() {
     each(&[
         ("(type-group)", "4:1: malformed type-group"),
         ("(type-group 5 rgb)", "4:1: not a name: 5"),
-        ("(type-group b 5)", "4:1: not a name: 5"),
-        ("(type-group b (rgb))", "4:1: not a name: (rgb)"),
+        ("(type-group b 5)", "4:1: not a type: 5"),
+        ("(type-group b (rgb))", "4:1: not a type: (rgb)"),
         ("(type-group b nothing)", "4:1: not a type: nothing"),
         ("(type-group b b)", "4:1: not a type: b"),
         ("(type-group if rgb)", "4:1: reserved name: if, write #if to define your own"),

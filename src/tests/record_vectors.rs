@@ -16,7 +16,7 @@ fn vector_takes_a_type_of_numbers_and_records_of_it() {
         ("v", "[#user/pixel #<r 0 gb [:uint8 0 0]> #<r 1 gb [:uint8 7 0]> #<r 2 gb [:uint8 14 0]>]"),
         (
             "(list (vector '#pixel ()) (vector-type v) (type v) (vector? v) (length (vector '#pixel v)))",
-            "([#user/pixel] #user/pixel vector true 3)",
+            "([#user/pixel] #user/pixel (vector #user/pixel) true 3)",
         ),
         ("(vector '#pixel '(1))", "4:1: not of type #user/pixel: 1"),
         (

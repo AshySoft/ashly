@@ -86,6 +86,7 @@ pub(crate) fn put(holder: &mut Value, key: &Value, value: &Value) -> Result<(), 
     }
 }
 
+#[inline(never)]
 pub(crate) fn put_along(holder: &mut Value, keys: &[Value], value: &Value) -> Result<(), ErrorKind> {
     let mut held = mem::replace(holder, Value::Empty);
     let mut holders = Vec::new();

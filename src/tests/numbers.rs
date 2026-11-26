@@ -163,7 +163,7 @@ fn numbers_past_64_bits_are_integers() {
     each(&[
         (
             "(list (type 18446744073709551616) (int? 18446744073709551616) (number? 18446744073709551616) (float? 18446744073709551616))",
-            "(int true true false)",
+            "(:bigint true true false)",
         ),
         (
             "(list (even? 18446744073709551616) (odd? 18446744073709551617) (even? -18446744073709551617))",

@@ -1,10 +1,11 @@
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use crate::builtins::{equal, type_name};
+use crate::builtins::{equal, type_of};
 use crate::groups::Groups;
 use crate::modules::USER;
 use crate::value::{Function, Symbol, Symbols, Value};
+use crate::vector::Item;
 
 const MOST_KNOWN: usize = 64;
 pub(crate) const SITE_KINDS: usize = 4;
@@ -264,11 +265,7 @@ impl Methods {
 }
 
 fn types(arguments: &[Value], symbols: &mut Symbols) -> Vec<Symbol> {
-    let own = |argument: &Value| match argument {
-        Value::Record(record) => record.made_as.name.clone(),
-        other => symbols.intern(type_name(other)),
-    };
-    arguments.iter().map(own).collect()
+    arguments.iter().map(|argument| type_of(argument, symbols)).collect()
 }
 
 fn kind_of(value: &Value) -> u64 {
@@ -280,7 +277,10 @@ fn kind_of(value: &Value) -> u64 {
         Value::Symbol(_) => 4,
         Value::Keyword(_) => 5,
         Value::Table(_) => 6,
-        Value::Vector(_) => 7,
+        Value::Vector(vector) => match vector.item() {
+            Item::Number(element) => 16 + *element as u64,
+            Item::Record(made_as) => made_as.name.address() ^ 7,
+        },
         Value::String(_) => 8,
         Value::Function(_) => 9,
         Value::Comma(_) | Value::CommaAt(_) => 10,
@@ -289,10 +289,14 @@ fn kind_of(value: &Value) -> u64 {
 }
 
 fn listed(types: &[Symbol]) -> String {
-    let names: Vec<&str> = types.iter().map(Symbol::name).collect();
+    let shown = |name: &Symbol| match name.name() {
+        written if written.starts_with(['#', '(']) => written.to_owned(),
+        core => format!(":{core}"),
+    };
+    let names: Vec<String> = types.iter().map(shown).collect();
     match names.as_slice() {
         [] => String::new(),
-        [one] => (*one).to_owned(),
+        [one] => one.clone(),
         [others @ .., last] => format!("{} and {last}", others.join(", ")),
     }
 }

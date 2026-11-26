@@ -934,9 +934,8 @@ impl<'a> Analyzer<'a> {
 
     fn want(&mut self, want: &Value, at: Position) -> Analysis<Wanted> {
         let cell = match want {
-            Value::Symbol(name) if !want.is_dots() => return Ok(Wanted::Named(self.type_name(name, at)?)),
             Value::Cons(cell) if is_called(cell, "is") => cell,
-            _ => return fail(ErrorKind::NotAType(culprit(want)), at),
+            _ => return Ok(Wanted::Named(self.held_type(want, at)?)),
         };
         let parts: Vec<&Value> = items(&cell.rest).collect();
         match parts.as_slice() {
@@ -1030,6 +1029,11 @@ impl<'a> Analyzer<'a> {
 
     fn type_group(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[defined, ref types @ ..] = parts else { return malformed("type-group", at) };
+        if let Value::Keyword(core) = defined
+            && self.interpreter.symbols.groups.has(core)
+        {
+            return fail(ErrorKind::CoreGroup(culprit(defined)), at);
+        }
         let written = name(defined, at)?;
         if RESERVED.contains(&written.name()) {
             return fail(ErrorKind::PlainReserved(culprit(written.name())), at);
@@ -1047,7 +1051,7 @@ impl<'a> Analyzer<'a> {
         };
         let mut held = Vec::with_capacity(types.len());
         for written in types {
-            held.push(self.type_name(&name(written, at)?, at)?);
+            held.push(self.held_type(written, at)?);
         }
         self.type_undefined(&group, at)?;
         if !self.interpreter.symbols.group(&group, &self.module, &held) {
@@ -1084,11 +1088,6 @@ impl<'a> Analyzer<'a> {
 
     fn type_name(&mut self, written: &Symbol, at: Position) -> Analysis<Symbol> {
         let own = placed(self.interpreter.variable_name(written, &self.module), at)?;
-        let plain = match modules::split(written.name()) {
-            Some((CORE, plain)) => Some(self.interpreter.symbols.intern(plain)),
-            Some(_) => None,
-            None => Some(written.clone()),
-        };
         let here = modules::split(own.name()).is_some_and(|(module, _)| *module == *self.module);
         let module = self.interpreter.module(self.source);
         let known = if here && module.is_loading() {
@@ -1096,8 +1095,28 @@ impl<'a> Analyzer<'a> {
         } else {
             self.interpreter.symbols.names_type(&own)
         };
-        let named = if known { Some(own) } else { plain.filter(|name| self.interpreter.symbols.names_type(name)) };
-        named.map_or_else(|| fail(ErrorKind::NotAType(culprit(written.name())), at), Ok)
+        if known { Ok(own) } else { fail(ErrorKind::NotAType(culprit(written.name())), at) }
+    }
+
+    fn held_type(&mut self, written: &Value, at: Position) -> Analysis<Symbol> {
+        match written {
+            Value::Keyword(width) if builtins::WIDTHS.contains(&width.name()) => {
+                fail(ErrorKind::ByWidth(culprit(written)), at)
+            }
+            Value::Keyword(core) if self.interpreter.symbols.is_core_type(core) => Ok(core.clone()),
+            Value::Symbol(name) if !written.is_dots() => self.type_name(name, at),
+            Value::Cons(cell) if is_called(cell, "vector") => {
+                let element = match items(&cell.rest).collect::<Vec<_>>().as_slice() {
+                    [Value::Symbol(name)] => Value::Symbol(self.type_name(name, at)?),
+                    [element] => (*element).clone(),
+                    _ => return fail(ErrorKind::NotAType(culprit(written)), at),
+                };
+                let item =
+                    Item::of(&element, &self.interpreter.symbols).map_err(|_| ErrorKind::NotAType(culprit(written)));
+                Ok(self.interpreter.symbols.intern(&builtins::vector_named(&placed(item, at)?)))
+            }
+            _ => fail(ErrorKind::NotAType(culprit(written)), at),
+        }
     }
 
     fn field(

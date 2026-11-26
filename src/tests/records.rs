@@ -184,7 +184,7 @@ fn type_gives_a_records_full_name() {
     each(&[
         ("(type (point :x 1))", "#user/point"),
         ("(= (type (point :x 1)) '#point)", "true"),
-        ("(map (fn (x) (case (type x) (#point 'point) (int 'int))) (list 1 (point :x 1)))", "(int point)"),
+        ("(map (fn (x) (case (type x) (#point 'point) (:uint8 'int))) (list 1 (point :x 1)))", "(int point)"),
         (
             "(list (list? (point :x 1)) (table? (point :x 1)) (fn? (point :x 1)) (alist? (point :x 1)))",
             "(false false false false)",
@@ -513,27 +513,28 @@ fn a_call_with_its_keywords_written_out_makes_its_record_at_once() {
 #[test]
 fn type_predicate_tells_whether_a_value_is_of_a_type() {
     each(&[
-        ("(list (type? (point :x 1) '#point) (type? 5 '#point) (type? (point :x 1) 'int))", "(true false false)"),
+        ("(list (type? (point :x 1) '#point) (type? 5 '#point) (type? (point :x 1) :int))", "(true false false)"),
         (
             "(map (fn (x) (type? x (type x))) (list 1 1.5 \"a\" 'a :a true () '(1) {} [1] (fn () 1) (point :x 1)))",
             "(true true true true true true true true true true true true)",
         ),
         (
-            "(list (type? :a 'symbol) (type? :a 'keyword) (type? 1 'float) (type? 100000000000000000000 'int))",
+            "(list (type? :a :symbol) (type? :a :keyword) (type? 1 :float) (type? 100000000000000000000 :int))",
             "(false true false true)",
         ),
         (
-            "(record vector x) (list (type? [1] 'vector) (type? [1] '#vector) (type? (vector :x 1) '#vector) (type? (vector :x 1) 'vector))",
+            "(record vector x) (list (type? [1] :vector) (type? [1] '#vector) (type? (vector :x 1) '#vector) (type? (vector :x 1) :vector))",
             "(true false true false)",
         ),
         ("(type? (point :x 1) 'point)", "2:1: not a type: point"),
         ("(type? 5 '#other)", "2:1: not a type: #user/other"),
         (
-            "(list (type? 5 'number) (type? 1.5 'number) (type? (point :x 1) 'number) (type? 5 '#/number) (type? 5 '#/int))",
-            "(true true false true true)",
+            "(list (type? 5 :number) (type? 1.5 :number) (type? (point :x 1) :number) (type? 5 :int))",
+            "(true true false true)",
         ),
         ("(type? 5 'record)", "2:1: not a type: record"),
-        ("(type? 5 :uint8)", "2:1: not a type: :uint8"),
+        ("(type? 5 'int)", "2:1: not a type: int"),
+        ("(type? 5 '#/int)", "2:1: not a type: #/int"),
         ("(type? 5 \"int\")", "2:1: not a type: \"int\""),
         ("(type? 5)", "2:1: wrong number of arguments: type?"),
     ]);
