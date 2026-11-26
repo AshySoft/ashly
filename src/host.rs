@@ -1,0 +1,187 @@
+use crate::analyzer::{RESERVED, items};
+use std::rc::Rc;
+
+use crate::builtins::Builtin;
+use crate::error::{ANONYMOUS, Error, ErrorKind, Position, home, is_core};
+use crate::methods::{Signature, alike};
+use crate::modules::{self, USER};
+use crate::printer::culprit;
+use crate::reader::Reader;
+use crate::value::{Function, Symbol, Value};
+use crate::{Interpreter, Operator};
+
+pub enum Origin {
+    File { path: String, line: u32, column: u32 },
+    Prompt { module: String, line: u32, column: u32 },
+    Core,
+}
+
+pub(crate) enum Defined {
+    Variable,
+    Operator,
+    Method(Signature),
+    Group,
+}
+
+impl Defined {
+    fn replaces(&self, held: &Self) -> bool {
+        match (self, held) {
+            (Self::Variable, Self::Variable)
+            | (Self::Group, Self::Group)
+            | (Self::Operator, Self::Operator | Self::Method(_))
+            | (Self::Method(_), Self::Operator) => true,
+            (Self::Method(wanted), Self::Method(held)) => alike(wanted, held),
+            _ => false,
+        }
+    }
+}
+
+impl Interpreter {
+    pub(crate) fn defined_at(&mut self, name: &Symbol, defined: Defined, at: Position) {
+        let places = self.definitions.entry(name.clone()).or_default();
+        places.retain(|(held, _)| !defined.replaces(held));
+        places.push((defined, at));
+    }
+
+    pub fn switch_module(&mut self, module: &str) -> Result<(), ErrorKind> {
+        if module.starts_with('/') {
+            return Err(ErrorKind::Reserved(culprit(module)));
+        }
+        let entered = self.modules.iter().position(|known| *known.name == *module && known.loaded);
+        self.prompt = entered.ok_or_else(|| ErrorKind::NotEntered(culprit(module)))?;
+        Ok(())
+    }
+
+    pub fn load_at(&mut self, module: &str, line: u32, column: u32, text: &str) -> Result<Value, Error> {
+        if module != USER {
+            modules::check_module(module).map_err(|kind| kind.at(Position::start(ANONYMOUS)))?;
+        }
+        self.begin();
+        let source = self.source(module);
+        self.module_mut(source).loaded = true;
+        let reader = Reader::starting(text, Position { source, line, column });
+        let loaded = self.load_read(reader, source, 0).map_err(|error| error.placed(&self.paths));
+        self.collect_cycles();
+        loaded
+    }
+
+    pub fn definitions(&mut self, module: &str, name: &str) -> Result<Vec<Origin>, ErrorKind> {
+        let source = self.entered(module)?;
+        let Value::Symbol(written) = self.read_one(name, source)? else { return Ok(Vec::new()) };
+        let operator = self.operator_name(&written, source)?;
+        let variable = self.variable_name(&written, module)?;
+        let mut origins = Vec::new();
+        for (name, operators) in [(&operator, true), (&variable, false)] {
+            for (defined, at) in self.definitions.get(name).into_iter().flatten() {
+                if matches!(defined, Defined::Operator | Defined::Method(_)) == operators
+                    && self.still_defined(name, defined)
+                {
+                    origins.push(self.origin(*at));
+                }
+            }
+        }
+        let core = Builtin::named(operator.name()).is_some() || modules::constant(&variable).is_some();
+        if origins.is_empty() && core {
+            origins.push(Origin::Core);
+        }
+        Ok(origins)
+    }
+
+    pub fn is_macro_call(&mut self, module: &str, text: &str) -> Result<bool, ErrorKind> {
+        let source = self.entered(module)?;
+        let form = self.read_one(text, source)?;
+        Ok(self.macro_called(&form, source).is_some())
+    }
+
+    pub fn expand_in(&mut self, module: &str, text: &str) -> Result<String, Error> {
+        let start = Position::start(ANONYMOUS);
+        let source = self.entered(module).map_err(|kind| kind.at(start))?;
+        let form = self.read_one(text, source).map_err(|kind| kind.at(start))?;
+        let Some(function) = self.macro_called(&form, source) else { return Ok(form.to_string()) };
+        let arguments: Vec<Value> = items(&form).skip(1).cloned().collect();
+        let arguments: Vec<&Value> = arguments.iter().collect();
+        self.expanding = Some(source);
+        let expansion = self.call(&function, &arguments, start);
+        self.expanding = None;
+        let expansion = self.faithful(&expansion.map_err(|error| error.placed(&self.paths))?, source);
+        self.collect_cycles();
+        Ok(expansion.to_string())
+    }
+
+    fn entered(&self, module: &str) -> Result<u32, ErrorKind> {
+        let found = self.modules.iter().position(|known| *known.name == *module && known.loaded);
+        let found = found.ok_or_else(|| ErrorKind::NotEntered(culprit(module)))?;
+        Ok(u32::try_from(found).expect("an interpreter loads fewer than 2^31 modules"))
+    }
+
+    fn read_one(&mut self, text: &str, source: u32) -> Result<Value, ErrorKind> {
+        let mut reader = Reader::new(text, source);
+        let shorts = &self.modules[home(source)].shorts;
+        let form = reader.form(&mut self.symbols, shorts).map_err(|error| error.kind)?;
+        let rest = reader.form(&mut self.symbols, shorts).map_err(|error| error.kind)?;
+        match (form, rest) {
+            (Some((_, form)), None) => Ok(form),
+            (None, _) => Err(ErrorKind::NoForms),
+            (Some(_), Some((_, more))) => Err(ErrorKind::Unreadable(culprit(&more))),
+        }
+    }
+
+    fn macro_called(&mut self, form: &Value, source: u32) -> Option<Rc<Function>> {
+        let Value::Cons(cell) = form else { return None };
+        let Value::Symbol(operator) = &cell.first else { return None };
+        if RESERVED.contains(&operator.name()) {
+            return None;
+        }
+        let operator = self.operator_name(operator, source).ok()?;
+        match self.operators.get(&operator) {
+            Some(Operator::Macro(function)) => Some(Rc::clone(function)),
+            _ => None,
+        }
+    }
+
+    fn still_defined(&self, name: &Symbol, defined: &Defined) -> bool {
+        match defined {
+            Defined::Variable => self.globals.get(name).is_some(),
+            Defined::Operator => self.operators.get(name).is_some(),
+            Defined::Method(wanted) => {
+                matches!(self.operators.get(name), Some(Operator::Methods(methods)) if methods.holds(wanted))
+            }
+            Defined::Group => self.symbols.groups.has(name),
+        }
+    }
+
+    fn origin(&self, at: Position) -> Origin {
+        let Position { line, column, .. } = at;
+        match at.path_in(&self.paths) {
+            _ if is_core(at.source) => Origin::Core,
+            Some(path) => Origin::File { path: path.to_owned(), line, column },
+            None => Origin::Prompt { module: self.module(at.source).name.to_string(), line, column },
+        }
+    }
+
+    fn faithful(&mut self, form: &Value, target: u32) -> Value {
+        let Value::Cons(cell) = form else { return form.clone() };
+        let mut parts: Vec<Value> = items(form).map(|part| self.faithful(part, target)).collect();
+        if let (Value::Symbol(head), Some(at)) = (&cell.first, cell.position)
+            && home(at.source) != home(target)
+        {
+            parts[0] = self.written_as(head, at.source, target);
+        }
+        Value::list(&parts)
+    }
+
+    fn written_as(&mut self, head: &Symbol, written: u32, target: u32) -> Value {
+        let unchanged = Value::Symbol(head.clone());
+        if RESERVED.contains(&head.name()) {
+            return unchanged;
+        }
+        let (Ok(there), Ok(here)) = (self.operator_name(head, written), self.operator_name(head, target)) else {
+            return unchanged;
+        };
+        match () {
+            () if there == here => unchanged,
+            () if modules::split(there.name()).is_some() => Value::Symbol(there),
+            () => Value::Symbol(self.symbols.intern(&modules::full(modules::CORE, there.name()))),
+        }
+    }
+}

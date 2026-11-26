@@ -1,0 +1,91 @@
+use super::{DEPTH_LIMIT, shown};
+use crate::{Interpreter, Origin};
+
+fn rooted(entries: &[&str]) -> Interpreter {
+    let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
+    for entry in entries {
+        interpreter.load_entry(entry).expect("the entry loads");
+    }
+    interpreter
+}
+
+fn found(interpreter: &mut Interpreter, module: &str, name: &str) -> Vec<String> {
+    let origins = interpreter.definitions(module, name).map_err(|kind| kind.to_string());
+    let shown = |origin: &Origin| match origin {
+        Origin::File { path, line, column } => format!("{path}:{line}:{column}"),
+        Origin::Prompt { module, line, column } => format!("prompt {module} {line}:{column}"),
+        Origin::Core => "core".to_owned(),
+    };
+    origins.map_or_else(|error| vec![error], |origins| origins.iter().map(shown).collect())
+}
+
+#[test]
+fn a_form_loaded_at_a_place_is_placed_in_its_modules_file() {
+    let mut interpreter = rooted(&["(load user1/foo)"]);
+    assert_eq!(
+        shown(interpreter.load_at("user1/foo", 7, 3, "(list (same 1 1)\n  (first ()))")),
+        "src/tests/files/user1/foo.ash:8:3: first of ()"
+    );
+    assert_eq!(shown(interpreter.load_at("user1/foo", 9, 1, "(fn twice (x) (* x 2))")), "#user1/foo/twice");
+    assert_eq!(found(&mut interpreter, "user1/foo", "twice"), ["src/tests/files/user1/foo.ash:9:1"]);
+}
+
+#[test]
+fn a_form_loaded_at_a_place_begins_its_module() {
+    let mut interpreter = rooted(&[]);
+    assert_eq!(shown(interpreter.load_at("scratch", 1, 1, "(load user1/foo) (#foo/same 1 1)")), "true");
+    assert!(interpreter.switch_module("scratch").is_ok());
+    assert_eq!(shown(interpreter.load_entry("(#foo/same 1 2)")), "false");
+}
+
+#[test]
+fn definitions_are_found_as_the_module_reads_the_name() {
+    let mut interpreter = rooted(&["(load user1/foo)", "(fn g () 1)"]);
+    assert_eq!(found(&mut interpreter, "user1/foo", "same"), ["src/tests/files/user1/foo.ash:2:1"]);
+    assert_eq!(found(&mut interpreter, "user1/foo", "hits"), ["src/tests/files/user1/foo.ash:1:1"]);
+    assert_eq!(found(&mut interpreter, "user", "#foo/hit"), ["src/tests/files/user1/foo.ash:4:1"]);
+    assert_eq!(found(&mut interpreter, "user", "g"), ["prompt user 1:1"]);
+    assert_eq!(found(&mut interpreter, "user", "nope"), Vec::<String>::new());
+}
+
+#[test]
+fn a_core_name_is_found_as_core() {
+    let mut interpreter = rooted(&[]);
+    for name in ["map", "first", "pi", "and"] {
+        assert_eq!(found(&mut interpreter, "user", name), ["core"], "{name}");
+    }
+    assert_eq!(found(&mut interpreter, "user1/foo", "same"), ["not loaded: user1/foo"]);
+}
+
+#[test]
+fn every_method_of_a_function_is_a_definition() {
+    let mut interpreter =
+        rooted(&["(method hit ([int x]) 1)\n(method hit ([string x]) 2)", "(method hit ([int x]) 3)"]);
+    assert_eq!(found(&mut interpreter, "user", "hit"), ["prompt user 2:1", "prompt user 1:1"]);
+    interpreter.load_entry("(fn hit (x) x)").expect("the entry loads");
+    assert_eq!(found(&mut interpreter, "user", "hit"), ["prompt user 1:1"]);
+}
+
+#[test]
+fn a_macro_call_is_told_as_the_module_reads_it() {
+    let mut interpreter = rooted(&["(load user1/foo)"]);
+    assert_eq!(interpreter.is_macro_call("user1/foo", "(hit)").ok(), Some(true));
+    assert_eq!(interpreter.is_macro_call("user", "(#foo/hit)").ok(), Some(true));
+    assert_eq!(interpreter.is_macro_call("user", "(and 1 2)").ok(), Some(true));
+    assert_eq!(interpreter.is_macro_call("user", "(hit)").ok(), Some(false));
+    assert_eq!(interpreter.is_macro_call("user", "(if 1 2 3)").ok(), Some(false));
+}
+
+fn expanded(interpreter: &mut Interpreter, module: &str, text: &str) -> String {
+    interpreter.expand_in(module, text).unwrap_or_else(|error| error.to_string())
+}
+
+#[test]
+fn an_expansion_writes_a_templates_operators_as_the_module_would_not_read_them() {
+    let mut interpreter = rooted(&["(load user1/calls)", "(fn list (x) x)"]);
+    assert_eq!(expanded(&mut interpreter, "user", "(and a b)"), "(if a b false)");
+    assert_eq!(expanded(&mut interpreter, "user", "(#calls/use 1)"), "(#user1/calls/helper 1)");
+    assert_eq!(expanded(&mut interpreter, "user", "(#calls/wrap 1)"), "(#/list 'wrapped 1)");
+    assert_eq!(expanded(&mut interpreter, "user1/calls", "(use 1)"), "(helper 1)");
+    assert_eq!(expanded(&mut interpreter, "user", "(same 1)"), "(same 1)");
+}

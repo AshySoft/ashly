@@ -5,6 +5,7 @@ use std::{iter, mem, ptr};
 
 use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, PRELUDE, Position, is_core};
+use crate::host::Defined;
 use crate::methods::{Signature, Wanted, alike};
 use crate::modules::{self, CORE, USER};
 use crate::printer::{culprit, is_vector, short_form};
@@ -831,6 +832,7 @@ impl<'a> Analyzer<'a> {
             return malformed(definer, at);
         }
         let (name, written) = self.operator(defined, at)?;
+        self.interpreter.defined_at(&name, Defined::Operator, at);
         let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at)?;
         Ok(if definer == "macro" { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
     }
@@ -862,6 +864,7 @@ impl<'a> Analyzer<'a> {
             return fail(ErrorKind::DefinedTwice(culprit(shown)), at);
         }
         methods.push(Rc::clone(&wanted));
+        self.interpreter.defined_at(&name, Defined::Method(Rc::clone(&wanted)), at);
         let lambda = self.lambda(Some((name.clone(), written)), None, &parameters, body, at)?;
         Ok(Kind::Method(Box::new(Method { name, wanted, lambda, source: self.source })))
     }
@@ -973,6 +976,7 @@ impl<'a> Analyzer<'a> {
         if !self.interpreter.module_mut(self.source).variables.insert(variable.clone()) {
             return fail(ErrorKind::DefinedTwice(culprit(modules::shown_variable(variable.name(), &self.module))), at);
         }
+        self.interpreter.defined_at(&variable, Defined::Variable, at);
         Ok(Kind::Var(variable, self.form(value, at, Place::Inner)?))
     }
 
@@ -980,6 +984,7 @@ impl<'a> Analyzer<'a> {
         let &[defined, ref written @ ..] = parts else { return malformed("record", at) };
         let (name, _) = self.operator(defined, at)?;
         self.type_undefined(&name, at)?;
+        self.interpreter.defined_at(&name, Defined::Operator, at);
         self.made += 1;
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
         let locals = self.locals.len();
@@ -1044,6 +1049,7 @@ impl<'a> Analyzer<'a> {
             return fail(ErrorKind::CircularGroup(culprit(modules::plain_part(group.name()))), at);
         }
         self.interpreter.module_mut(self.source).types.insert(group.clone());
+        self.interpreter.defined_at(&group, Defined::Group, at);
         Ok(Kind::Constant(Value::Symbol(group)))
     }
 

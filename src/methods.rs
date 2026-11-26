@@ -126,6 +126,10 @@ impl Methods {
         Ok(())
     }
 
+    pub(crate) fn holds(&self, wanted: &[Wanted]) -> bool {
+        self.held.iter().any(|held| alike(&held.wanted, wanted))
+    }
+
     pub(crate) fn keep(&mut self, module: &str, loaded: &[Signature]) -> bool {
         self.held.retain(|held| !held.is_stale(module, loaded));
         self.known.clear();

@@ -11,6 +11,7 @@ mod files;
 mod globals;
 mod groups;
 mod hash;
+mod host;
 mod lanes;
 mod liveness;
 mod mappings;
@@ -36,6 +37,7 @@ mod vm;
 mod walk;
 
 pub use error::{Error, ErrorKind, Position};
+pub use host::Origin;
 pub use modules::check_module;
 pub use printer::Culprit;
 pub use record::Record;
@@ -58,6 +60,7 @@ use compiler::Compiler;
 use error::{ANONYMOUS, PRELUDE, PROMPT, home};
 use files::Module;
 use globals::Globals;
+use host::Defined;
 use methods::Methods;
 use modules::{CORE, OS, RANDOM, USER};
 use printer::culprit;
@@ -92,6 +95,7 @@ pub struct Interpreter {
     urandom: Option<File>,
     prompt: usize,
     entering: bool,
+    definitions: HashMap<Symbol, Vec<(Defined, Position)>>,
 }
 
 impl Interpreter {
@@ -115,6 +119,7 @@ impl Interpreter {
             urandom: None,
             prompt: 0,
             entering: false,
+            definitions: HashMap::new(),
         };
         interpreter.modules[0].loaded = true;
         interpreter.symbols.name_types();
@@ -183,8 +188,11 @@ impl Interpreter {
         loaded
     }
 
-    fn load_forms(&mut self, mut source: u32, text: &str, depth: usize) -> Result<Value, Error> {
-        let mut reader = Reader::new(text, source);
+    fn load_forms(&mut self, source: u32, text: &str, depth: usize) -> Result<Value, Error> {
+        self.load_read(Reader::new(text, source), source, depth)
+    }
+
+    fn load_read(&mut self, mut reader: Reader, mut source: u32, depth: usize) -> Result<Value, Error> {
         let mut last = None;
         while let Some((at, form)) = reader.form(&mut self.symbols, &self.modules[home(source)].shorts)? {
             if let Some(module) = (self.entering && depth == 0).then(|| in_module(&form)).flatten() {
