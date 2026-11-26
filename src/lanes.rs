@@ -1,3 +1,4 @@
+use std::iter;
 use std::rc::Rc;
 
 use crate::analyzer::items;
@@ -5,7 +6,7 @@ use crate::builtins::{Builtin, Lanes, OPERAND, Operator, compute, float_step};
 use crate::error::ErrorKind;
 use crate::numbers::{float, number, step, word};
 use crate::printer::culprit;
-use crate::value::{Symbol, Symbols, Value};
+use crate::value::{Float, Symbol, Symbols, Value};
 use crate::vector::{Element, Item, Vector};
 
 pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, ErrorKind> {
@@ -15,7 +16,11 @@ pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value])
     let length = length(arguments)?;
     let identity = (arguments.len() < 2).then_some(Value::Integer(operator.identity()));
     let operands: Vec<&Value> = identity.iter().chain(arguments).collect();
-    let result = if arguments.iter().any(is_floating) {
+    let floating = arguments.iter().any(is_floating);
+    if let Some(fused) = fused(operator, &operands, length, floating) {
+        return Ok(Value::Vector(Rc::new(fused)));
+    }
+    let result = if floating {
         Vector::of_floats(&floats(operator, name, &operands, length)?)
     } else {
         let element = arguments.iter().find_map(held).expect(OPERAND);
@@ -189,4 +194,206 @@ fn exact(
         results.push(&result)?;
     }
     Ok(results)
+}
+
+type Shape<'a> = (Operator, &'a [&'a Value], usize, Element);
+
+fn fused(operator: Operator, operands: &[&Value], length: usize, floating: bool) -> Option<Vector> {
+    let element = operands.iter().find_map(|operand| held(operand)).expect(OPERAND);
+    let alike = operands.iter().all(|operand| held(operand).is_none_or(|held| held == element));
+    if !alike || floating != (element == Element::Float) {
+        return None;
+    }
+    let shape = (operator, operands, length, element);
+    match element {
+        Element::Float => {
+            let write = |float| Float::new(float).get().to_le_bytes();
+            let step = |operator: Operator, left, right| {
+                let result = operator.floats(left, right);
+                (result, -i64::from(!result.is_finite()))
+            };
+            folded(shape, |value| float(value).ok(), &Kernel { read: f64::from_le_bytes, write, fits: |_| true, step })
+        }
+        Element::Int64 => folded(
+            shape,
+            small,
+            &Kernel { read: i64::from_le_bytes, write: i64::to_le_bytes, fits: |_| true, step: checked },
+        ),
+        Element::Int32 => narrow(shape, |bytes| i32::from_le_bytes(bytes).into(), (i32::MIN.into(), i32::MAX.into())),
+        Element::Int16 => narrow(shape, |bytes| i16::from_le_bytes(bytes).into(), (i16::MIN.into(), i16::MAX.into())),
+        Element::Int8 => narrow(shape, |bytes| i8::from_le_bytes(bytes).into(), (i8::MIN.into(), i8::MAX.into())),
+        Element::Uint32 => narrow(shape, |bytes| u32::from_le_bytes(bytes).into(), (0, u32::MAX.into())),
+        Element::Uint16 => narrow(shape, |bytes| u16::from_le_bytes(bytes).into(), (0, u16::MAX.into())),
+        Element::Uint8 => narrow(shape, |bytes| u8::from_le_bytes(bytes).into(), (0, u8::MAX.into())),
+        Element::Uint64 => None,
+    }
+}
+
+fn small(value: &Value) -> Option<i64> {
+    match value {
+        Value::Integer(integer) => Some(*integer),
+        _ => None,
+    }
+}
+
+fn narrow<const N: usize>(
+    shape: Shape<'_>,
+    read: impl Fn([u8; N]) -> i64 + Copy,
+    (low, high): (i64, i64),
+) -> Option<Vector> {
+    let write = |integer: i64| *integer.to_le_bytes().first_chunk().expect("a narrower number");
+    folded(shape, small, &Kernel { read, write, fits: move |integer| (low..=high).contains(&integer), step: checked })
+}
+
+fn checked(operator: Operator, left: i64, right: i64) -> (i64, i64) {
+    match operator {
+        Operator::Add => {
+            let result = left.wrapping_add(right);
+            (result, (left ^ result) & (right ^ result))
+        }
+        Operator::Subtract => {
+            let result = left.wrapping_sub(right);
+            (result, (left ^ right) & (left ^ result))
+        }
+        Operator::Multiply => {
+            let (result, over) = left.overflowing_mul(right);
+            (result, -i64::from(over))
+        }
+        _ => operator.integers(left, right).map_or((0, -1), |result| (result, 0)),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Source<'a, T> {
+    Lanes(&'a Vector),
+    Scalar(T),
+}
+
+#[derive(Clone, Copy)]
+struct Kernel<R, W, F, S> {
+    read: R,
+    write: W,
+    fits: F,
+    step: S,
+}
+
+fn folded<'a, T: Copy, const N: usize, R, W, F, S>(
+    (operator, operands, length, element): Shape<'a>,
+    scalar: impl Fn(&Value) -> Option<T>,
+    kernel: &Kernel<R, W, F, S>,
+) -> Option<Vector>
+where
+    R: Fn([u8; N]) -> T,
+    W: Fn(T) -> [u8; N],
+    F: Fn(T) -> bool,
+    S: Fn(Operator, T, T) -> (T, i64),
+{
+    let source = |operand: &'a Value| match operand {
+        Value::Vector(vector) => Some(Source::Lanes(vector)),
+        other => scalar(other).map(Source::Scalar),
+    };
+    let shape = (operator, length, element);
+    let [first, second, rest @ ..] = operands else { return None };
+    let mut sum = combined(kernel, shape, (source(first)?, source(second)?))?;
+    for operand in rest {
+        sum = combined(kernel, shape, (Source::Lanes(&sum), source(operand)?))?;
+    }
+    Some(sum)
+}
+
+fn combined<T: Copy, const N: usize, R, W, F, S>(
+    kernel: &Kernel<R, W, F, S>,
+    (operator, length, element): (Operator, usize, Element),
+    sources: (Source<'_, T>, Source<'_, T>),
+) -> Option<Vector>
+where
+    R: Fn([u8; N]) -> T,
+    W: Fn(T) -> [u8; N],
+    F: Fn(T) -> bool,
+    S: Fn(Operator, T, T) -> (T, i64),
+{
+    Vector::of_chunks(element, length, |index, chunk| {
+        by_operator(kernel, operator, chunk.as_chunks_mut().0, sources, index)
+    })
+}
+
+fn by_operator<T: Copy, const N: usize, R, W, F, S>(
+    kernel: &Kernel<R, W, F, S>,
+    operator: Operator,
+    out: &mut [[u8; N]],
+    sources: (Source<'_, T>, Source<'_, T>),
+    index: usize,
+) -> bool
+where
+    R: Fn([u8; N]) -> T,
+    W: Fn(T) -> [u8; N],
+    F: Fn(T) -> bool,
+    S: Fn(Operator, T, T) -> (T, i64),
+{
+    match operator {
+        Operator::Add => kernel.chunk(Operator::Add, out, sources, index),
+        Operator::Subtract => kernel.chunk(Operator::Subtract, out, sources, index),
+        Operator::Multiply => kernel.chunk(Operator::Multiply, out, sources, index),
+        Operator::Divide => kernel.chunk(Operator::Divide, out, sources, index),
+        Operator::Modulo | Operator::Remainder => kernel.chunk(operator, out, sources, index),
+    }
+}
+
+impl<R, W, F, S> Kernel<R, W, F, S> {
+    #[inline(always)]
+    fn chunk<'a, T: Copy, const N: usize>(
+        &'a self,
+        operator: Operator,
+        out: &mut [[u8; N]],
+        sources: (Source<'a, T>, Source<'a, T>),
+        index: usize,
+    ) -> bool
+    where
+        R: Fn([u8; N]) -> T,
+        W: Fn(T) -> [u8; N],
+        F: Fn(T) -> bool,
+        S: Fn(Operator, T, T) -> (T, i64),
+    {
+        let count = out.len();
+        let read = &self.read;
+        let lanes = |vector: &'a Vector| {
+            let lanes = vector.chunk(index).as_chunks().0;
+            (lanes.len() == count).then(|| lanes.iter().map(move |bytes| read(*bytes)))
+        };
+        match sources {
+            (Source::Lanes(left), Source::Lanes(right)) => {
+                lanes(left).zip(lanes(right)).is_some_and(|(lefts, rights)| self.each(operator, out, lefts, rights))
+            }
+            (Source::Lanes(left), Source::Scalar(right)) => {
+                lanes(left).is_some_and(|lefts| self.each(operator, out, lefts, iter::repeat(right)))
+            }
+            (Source::Scalar(left), Source::Lanes(right)) => {
+                lanes(right).is_some_and(|rights| self.each(operator, out, iter::repeat(left), rights))
+            }
+            (Source::Scalar(_), Source::Scalar(_)) => false,
+        }
+    }
+
+    #[inline(always)]
+    fn each<T: Copy, const N: usize>(
+        &self,
+        operator: Operator,
+        out: &mut [[u8; N]],
+        lefts: impl Iterator<Item = T>,
+        rights: impl Iterator<Item = T>,
+    ) -> bool
+    where
+        W: Fn(T) -> [u8; N],
+        F: Fn(T) -> bool,
+        S: Fn(Operator, T, T) -> (T, i64),
+    {
+        let (mut over, mut outside) = (0, false);
+        for ((place, left), right) in out.iter_mut().zip(lefts).zip(rights) {
+            let (result, flag) = (self.step)(operator, left, right);
+            *place = (self.write)(result);
+            over |= flag;
+            outside |= !(self.fits)(result);
+        }
+        over >= 0 && !outside
+    }
 }

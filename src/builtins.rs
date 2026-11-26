@@ -452,6 +452,7 @@ impl Operator {
         }
     }
 
+    #[inline]
     pub(crate) fn floats(self, left: f64, right: f64) -> f64 {
         match self {
             Self::Add => left + right,

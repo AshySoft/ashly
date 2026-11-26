@@ -436,6 +436,8 @@ fn arithmetic_of_long_vectors_reaches_every_position() {
     each(&[
         ("(= (+ (vector :int64 3000) (vector :int32 3000)) (vector :int64 (map (fn (n) (* 2 n)) 3000)))", "true"),
         ("(= (* (vector :float 3000) 2) (vector :float (map (fn (n) (* 2.0 n)) 3000)))", "true"),
+        ("(= (+ (vector :int64 3000) (vector :int64 3000)) (vector :int64 (map (fn (n) (* 2 n)) 3000)))", "true"),
+        ("(+ (vector :uint8 (map (fn (n) (if (= n 2999) 255 0)) 3000)) 1)", "1:1: out of range for uint8: 256"),
     ]);
 }
 

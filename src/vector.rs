@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::iter;
 use std::ops::Deref;
 use std::rc::Rc;
 
@@ -232,22 +233,45 @@ impl Vector {
     }
 
     fn packed<T: Copy, const N: usize>(element: Element, numbers: &[T], bytes: impl Fn(T) -> [u8; N]) -> Self {
-        let full = numbers.len().saturating_sub(1) / (LEAF / N) * (LEAF / N);
-        let (leaves, tail) = numbers.split_at(full);
-        let pack = |numbers: &[T], into: &mut [u8]| {
-            for (place, number) in into.as_chunks_mut().0.iter_mut().zip(numbers) {
+        let packed = Self::of_chunks(element, numbers.len(), |index, chunk| {
+            for (place, number) in chunk.as_chunks_mut().0.iter_mut().zip(&numbers[index * (LEAF / N)..]) {
                 *place = bytes(*number);
             }
-        };
-        let mut vector = Self::new(Item::Number(element));
-        for numbers in leaves.chunks_exact(LEAF / N) {
-            let mut leaf = [0; LEAF];
-            pack(numbers, &mut leaf);
-            vector.grow(Node::Leaf(Rc::new(leaf)));
+            true
+        });
+        packed.expect("numbers always pack")
+    }
+
+    pub(crate) fn of_chunks(
+        element: Element,
+        length: usize,
+        mut fill: impl FnMut(usize, &mut [u8]) -> bool,
+    ) -> Option<Self> {
+        let bytes = length * element.bytes();
+        let leaves = bytes.saturating_sub(1) / LEAF;
+        let mut nodes = Vec::with_capacity(leaves);
+        for index in 0..leaves {
+            let zeros: Rc<[u8]> = iter::repeat_n(0, LEAF).collect();
+            let mut leaf: Rc<[u8; LEAF]> = zeros.try_into().expect("a leaf's worth of bytes");
+            fill(index, Rc::get_mut(&mut leaf).expect("a new leaf is held once")).then_some(())?;
+            nodes.push(Node::Leaf(leaf));
         }
-        vector.tail = vec![0; tail.len() * N];
-        pack(tail, &mut vector.tail);
-        vector
+        let mut tail = vec![0; bytes - leaves * LEAF];
+        fill(leaves, &mut tail).then_some(())?;
+        Some(Self::rooted(Item::Number(element), nodes, tail))
+    }
+
+    fn rooted(item: Item, mut nodes: Vec<Node>, tail: Vec<u8>) -> Self {
+        let (leaves, mut height) = (nodes.len(), 0);
+        while nodes.len() > 1 {
+            let mut below = nodes.into_iter().peekable();
+            nodes = Vec::new();
+            while below.peek().is_some() {
+                nodes.push(Node::Inner(Rc::new(below.by_ref().take(BRANCHES).collect())));
+            }
+            height += 1;
+        }
+        Self { item, leaves, height, root: nodes.pop(), tail }
     }
 
     #[expect(clippy::cast_precision_loss)]
@@ -445,7 +469,7 @@ impl Vector {
         (0..=self.leaves).map(|index| self.chunk(index))
     }
 
-    fn chunk(&self, index: usize) -> &[u8] {
+    pub(crate) fn chunk(&self, index: usize) -> &[u8] {
         self.leaf(index).map_or(&self.tail, |leaf| &leaf[..])
     }
 
