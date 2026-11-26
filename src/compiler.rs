@@ -3,7 +3,7 @@ use std::{iter, mem, slice};
 
 use crate::Interpreter;
 use crate::analyzer::{
-    Binding, Block, Callee, Clause, Group, Key, Kind, Lambda, Local, Make, Method, Node, Parameters, Parts, Path,
+    Binding, Block, Callee, Clause, Dead, Group, Key, Kind, Lambda, Local, Make, Method, Node, Parameters, Parts, Path,
     Target, Template, Variable,
 };
 use crate::builtins::Builtin;
@@ -47,6 +47,7 @@ struct State {
     windows: usize,
     label: usize,
     exits: Vec<Exit>,
+    holders: Vec<Rc<Local>>,
 }
 
 pub(crate) struct Compiler<'a> {
@@ -85,7 +86,18 @@ impl Entity {
 impl State {
     fn new(id: usize, group: Option<Rc<Group>>, captures: usize, name: Option<Symbol>) -> Self {
         let code = Code { name, ..Code::default() };
-        Self { id, group, captures, code, depth: 0, builders: 0, windows: 0, label: 0, exits: Vec::new() }
+        Self {
+            id,
+            group,
+            captures,
+            code,
+            depth: 0,
+            builders: 0,
+            windows: 0,
+            label: 0,
+            exits: Vec::new(),
+            holders: Vec::new(),
+        }
     }
 }
 
@@ -441,7 +453,7 @@ impl<'a> Compiler<'a> {
             Kind::Constant(_) => {}
             Kind::Local(local, _) if !local.captured.get() => {}
             Kind::Begin(body) => self.effects(body),
-            Kind::If(parts) => self.choose(parts, node.at),
+            Kind::If(parts, dead) => self.choose(parts, dead, node.at),
             Kind::Let(bindings, body) => {
                 let depth = self.state().depth;
                 for Binding { target, value, at } in bindings {
@@ -466,13 +478,15 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn choose(&mut self, parts: &[Node], at: Position) {
+    fn choose(&mut self, parts: &[Node], dead: &Dead, at: Position) {
         let (choices, otherwise) = parts.as_chunks();
         let depth = self.state().depth;
         let quiet = otherwise.iter().all(|node| matches!(&node.kind, Kind::Constant(_)));
         let mut ends = Vec::with_capacity(choices.len());
+        let dead = dead.borrow();
         for (index, [test, then]) in choices.iter().enumerate() {
             let skips = self.condition(test, false, at);
+            self.clear(dead.get(index).map(|(then, _)| then), at);
             self.effect(then);
             if !quiet || index + 1 < choices.len() {
                 ends.push(self.emit(Slow::Jump(0), at));
@@ -481,10 +495,22 @@ impl<'a> Compiler<'a> {
                 self.patch(skip);
             }
             self.state().depth = depth;
+            self.clear(dead.get(index).map(|(_, otherwise)| otherwise), at);
         }
         self.effects(otherwise);
         for end in ends {
             self.patch(end);
+        }
+    }
+
+    fn clear(&mut self, dead: Option<&Vec<Rc<Local>>>, at: Position) {
+        let held = |local: &&Rc<Local>| {
+            self.states.last().is_some_and(|state| state.holders.iter().any(|held| Rc::ptr_eq(held, local)))
+        };
+        let mut slots: Vec<usize> = dead.into_iter().flatten().filter(held).map(|local| local.slot.get()).collect();
+        slots.sort_unstable_by(|left, right| right.cmp(left));
+        for from in slots.into_iter().filter_map(|slot| Slot::try_from(slot).ok()) {
+            self.emit_op(Op::Clear { from, count: 1 }, Side::default(), at);
         }
     }
 
@@ -614,7 +640,7 @@ impl<'a> Compiler<'a> {
                 let function = self.nested(lambda);
                 self.emit(Slow::Closure(function), at);
             }
-            Kind::If(parts) => self.branch(parts, tail, at),
+            Kind::If(parts, dead) => self.branch(parts, dead, tail, at),
             Kind::Case(key, clauses) => self.case(key, clauses, tail, at),
             Kind::Begin(body) => self.body(body, tail),
             Kind::Set(pairs) => self.set(pairs, at, true),
@@ -708,12 +734,14 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn branch(&mut self, parts: &[Node], tail: bool, at: Position) {
+    fn branch(&mut self, parts: &[Node], dead: &Dead, tail: bool, at: Position) {
         let (choices, otherwise) = parts.as_chunks();
         let depth = self.state().depth;
         let mut ends = Vec::with_capacity(choices.len());
-        for [test, then] in choices {
+        let dead = dead.borrow();
+        for (index, [test, then]) in choices.iter().enumerate() {
             let skips = self.condition(test, false, at);
+            self.clear(dead.get(index).map(|(then, _)| then), at);
             self.node(then, tail);
             if tail {
                 self.emit(Slow::Return, at);
@@ -724,6 +752,7 @@ impl<'a> Compiler<'a> {
                 self.patch(skip);
             }
             self.state().depth = depth;
+            self.clear(dead.get(index).map(|(_, otherwise)| otherwise), at);
         }
         self.body(otherwise, tail);
         for end in ends {
@@ -1205,6 +1234,7 @@ impl<'a> Compiler<'a> {
             op => op,
         };
         let general = matches!(op, Slow::Builtin { builtin, .. } if !self.state().code.builtins[builtin].0.changes());
+        let holders = self.state().holders.len();
         let mut lent = Vec::new();
         for (index, argument) in arguments.iter().enumerate() {
             match lendable(arguments, index) {
@@ -1214,7 +1244,16 @@ impl<'a> Compiler<'a> {
                 }
                 _ => self.node(argument, false),
             }
+            if index == 0
+                && let Callee::Builtin(builtin, _) = callee
+                && builtin.changes()
+                && let Kind::Local(local, last) = &argument.kind
+                && !last.get()
+            {
+                self.state().holders.push(Rc::clone(local));
+            }
         }
+        self.state().holders.truncate(holders);
         let op = match op {
             Slow::Builtin { builtin, count } if !lent.is_empty() => {
                 Slow::Lend { builtin, count, lent: push(&mut self.state().code.lent, lent.into_boxed_slice()) }
@@ -1416,7 +1455,7 @@ fn hot(op: Slow, depth: usize) -> Option<(Op, Side)> {
 
 fn both(test: &Node) -> Option<(&Node, &Node)> {
     match &test.kind {
-        Kind::If(parts) => match &**parts {
+        Kind::If(parts, _) => match &**parts {
             [first, second, Node { kind: Kind::Constant(Value::False), .. }] => Some((first, second)),
             _ => None,
         },
@@ -1426,7 +1465,7 @@ fn both(test: &Node) -> Option<(&Node, &Node)> {
 
 fn either(test: &Node) -> Option<(&Node, &Node)> {
     let Kind::Let(bindings, body) = &test.kind else { return None };
-    let ([Binding { target: Target::Name(held), value, .. }], [Node { kind: Kind::If(parts), .. }]) =
+    let ([Binding { target: Target::Name(held), value, .. }], [Node { kind: Kind::If(parts, _), .. }]) =
         (&**bindings, &**body)
     else {
         return None;
@@ -1449,7 +1488,9 @@ fn disturbs(node: &Node, local: &Rc<Local>) -> bool {
     match &node.kind {
         Kind::Constant(_) | Kind::Global(_) | Kind::Lambda(_) | Kind::Missing(_) => false,
         Kind::Local(read, last) => last.get() && Rc::ptr_eq(read, local),
-        Kind::Call(_, nodes) | Kind::Begin(nodes) | Kind::If(nodes) => nodes.iter().any(|node| disturbs(node, local)),
+        Kind::Call(_, nodes) | Kind::Begin(nodes) | Kind::If(nodes, _) => {
+            nodes.iter().any(|node| disturbs(node, local))
+        }
         Kind::Set(pairs) => pairs.iter().any(|(variable, value)| {
             matches!(variable, Variable::Local(set) if Rc::ptr_eq(set, local)) || disturbs(value, local)
         }),

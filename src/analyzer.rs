@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::{iter, mem, ptr};
@@ -51,7 +51,7 @@ pub(crate) enum Kind {
     Local(Rc<Local>, Cell<bool>),
     Global(Symbol),
     Lambda(Rc<Lambda>),
-    If(Box<[Node]>),
+    If(Box<[Node]>, Box<Dead>),
     Case(Box<Node>, Box<[Clause]>),
     Begin(Box<[Node]>),
     Set(Box<[(Variable, Box<Node>)]>),
@@ -74,6 +74,8 @@ pub(crate) enum Kind {
     Path(Box<Path>),
     Make(Box<Make>),
 }
+
+pub(crate) type Dead = RefCell<Vec<(Vec<Rc<Local>>, Vec<Rc<Local>>)>>;
 
 pub(crate) struct Method {
     pub(crate) name: Symbol,
@@ -635,7 +637,7 @@ impl<'a> Analyzer<'a> {
         if parts.len() < 3 || parts.len().is_multiple_of(2) {
             return malformed("if", at);
         }
-        Ok(Kind::If(self.body(parts, at, Place::Inner)?))
+        Ok(Kind::If(self.body(parts, at, Place::Inner)?, Box::default()))
     }
 
     fn case(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {

@@ -131,6 +131,14 @@ fn a_variable_read_again_later_is_lent_to_a_builtin_that_changes_nothing() {
 }
 
 #[test]
+fn a_branch_that_never_reads_the_holder_of_a_change_waiting_on_it_clears_the_holder() {
+    let counted = body("(let ((k 'x)) (put a k (if (has-key? a k) (get a k) 0)))");
+    assert_eq!(counted[9..13], ["builtin get 2 at 4", "jump 13", "clear 1 at 0", "constant 0 to 4"]);
+    let listed = body("(let ((k 'x)) (list a (if (has-key? a k) (get a k) 0)))");
+    assert!(listed.iter().all(|op| !op.starts_with("clear")));
+}
+
+#[test]
 fn a_variable_is_read_and_set_where_it_stands() {
     assert_eq!(body("(+ a 1)"), ["arithmetic + 0 with 1 to 1", "return 1"]);
     assert_eq!(body("(begin (set a (+ a 1)) a)"), ["arithmetic + 0 with 1 to 0", "return 0"]);

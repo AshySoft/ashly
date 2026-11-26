@@ -92,6 +92,13 @@ fn what_is_read_again_is_still_there() {
 }
 
 #[test]
+fn a_holder_one_branch_leaves_unread_is_whole_where_another_reads_it() {
+    let counted = "(fn f (t k) (put t k (if (has-key? t k) (+ 1 (get t k)) 0)))";
+    let calls = "(let ((t0 {a 1})) (list (f t0 'a) (f t0 'b) t0 (f {a 5} 'a)))";
+    assert_eq!(load(&format!("{counted} {calls}")), "({a 2} {a 1 b 0} {a 1} {a 6})");
+}
+
+#[test]
 fn accumulating_gives_what_copying_would() {
     each(&[
         (

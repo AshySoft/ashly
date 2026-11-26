@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use crate::analyzer::{Block, Kind, Lambda, Local, Node, Parameters, Target, Template, Variable};
 
-type Live = Vec<*const Local>;
+type Live = Vec<Rc<Local>>;
 
 struct Liveness {
     marks: bool,
@@ -40,24 +40,29 @@ impl Liveness {
             | Kind::Method(_)
             | Kind::Missing(_) => {}
             Kind::Local(local, last) => {
-                let place = Rc::as_ptr(local);
-                let read = live.contains(&place);
+                let read = has(live, local);
                 if self.marks {
-                    last.set(!read && !self.kept.contains(&place) && !local.captured.get());
+                    last.set(!read && !has(&self.kept, local) && !local.captured.get());
                 }
                 if !read {
-                    live.push(place);
+                    live.push(Rc::clone(local));
                 }
             }
-            Kind::If(parts) => {
+            Kind::If(parts, dead) => {
                 let (choices, otherwise) = parts.as_chunks();
                 let after = live.clone();
                 self.body(otherwise, live);
+                let mut found = Vec::with_capacity(choices.len());
                 for [test, then] in choices.iter().rev() {
                     let mut chosen = after.clone();
                     self.node(then, &mut chosen);
+                    found.push((self.dead(live, &chosen), self.dead(&chosen, live)));
                     join(live, chosen);
                     self.node(test, live);
+                }
+                if self.marks {
+                    found.reverse();
+                    *dead.borrow_mut() = found;
                 }
             }
             Kind::Case(key, clauses) => {
@@ -122,6 +127,11 @@ impl Liveness {
             Kind::Template(template) => self.template(template, live),
             Kind::Table(_, values) | Kind::Record(_, values) => self.body(values, live),
         }
+    }
+
+    fn dead(&self, live: &Live, branch: &Live) -> Vec<Rc<Local>> {
+        let dies = |local: &&Rc<Local>| !has(branch, local) && !has(&self.kept, local) && !local.captured.get();
+        live.iter().filter(dies).cloned().collect()
     }
 
     fn body(&mut self, body: &[Node], live: &mut Live) {
@@ -192,14 +202,18 @@ impl Liveness {
     }
 }
 
+fn has(live: &Live, local: &Rc<Local>) -> bool {
+    live.iter().any(|held| Rc::ptr_eq(held, local))
+}
+
 fn bind(local: &Rc<Local>, live: &mut Live) {
-    live.retain(|&place| place != Rc::as_ptr(local));
+    live.retain(|held| !Rc::ptr_eq(held, local));
 }
 
 fn join(live: &mut Live, other: Live) {
-    for place in other {
-        if !live.contains(&place) {
-            live.push(place);
+    for local in other {
+        if !has(live, &local) {
+            live.push(local);
         }
     }
 }
