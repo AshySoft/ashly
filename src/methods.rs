@@ -7,6 +7,7 @@ use crate::modules::USER;
 use crate::value::{Function, Symbol, Symbols, Value};
 
 const MOST_KNOWN: usize = 64;
+pub(crate) const SITE_KINDS: usize = 4;
 
 #[derive(Clone)]
 pub(crate) enum Wanted {
@@ -137,7 +138,26 @@ impl Methods {
         self.specialized = (0..self.count).filter(specialized).collect();
     }
 
-    pub(crate) fn choose(&mut self, arguments: &[Value], symbols: &mut Symbols) -> Result<&Rc<Function>, Unfit> {
+    pub(crate) fn kinds(&self, arguments: &[Value]) -> Option<[u64; SITE_KINDS]> {
+        if self.specialized.len() > SITE_KINDS {
+            return None;
+        }
+        let mut kinds = [0; SITE_KINDS];
+        for (kind, &at) in kinds.iter_mut().zip(&self.specialized) {
+            *kind = kind_of(&arguments[at]);
+        }
+        Some(kinds)
+    }
+
+    pub(crate) fn sits(&self, kinds: &[u64; SITE_KINDS], arguments: &[Value]) -> bool {
+        self.specialized.iter().zip(kinds).all(|(&at, kind)| *kind == kind_of(&arguments[at]))
+    }
+
+    pub(crate) fn choose(
+        &mut self,
+        arguments: &[Value],
+        symbols: &mut Symbols,
+    ) -> Result<(&Rc<Function>, bool), Unfit> {
         let Some(arguments) = arguments.get(..self.count) else { return Err(Unfit::Count) };
         if self.version != symbols.groups.version {
             self.version = symbols.groups.version;
@@ -154,6 +174,7 @@ impl Methods {
             let wanted = self.held[**method].wanted.iter();
             wanted.zip(arguments).all(|(wanted, argument)| wanted.fits(argument))
         };
+        let settled = matches!(self.known[at].1, Found::One(_));
         let chosen = match &self.known[at].1 {
             Found::One(method) => *method,
             Found::Ordered(methods) => match methods.iter().find(fits) {
@@ -165,7 +186,7 @@ impl Methods {
                 self.closest(&fitting, &types(arguments, symbols), &symbols.groups)?
             }
         };
-        Ok(&self.held[chosen].function)
+        Ok((&self.held[chosen].function, settled))
     }
 
     fn learn(&mut self, arguments: &[Value], symbols: &mut Symbols) -> Result<usize, Unfit> {

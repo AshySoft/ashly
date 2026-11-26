@@ -7,7 +7,9 @@ use std::{iter, mem};
 use crate::analyzer::items;
 use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, same_text, truth};
 use crate::change::computed;
-use crate::code::{Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Slot, Slow, Tail, Update, Upvalue};
+use crate::code::{
+    Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Site, Slot, Slow, Tail, Update, Upvalue,
+};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
@@ -765,8 +767,13 @@ impl Interpreter {
 
     #[inline]
     fn call_global(&mut self, global: usize, count: usize, tail: bool) -> Result<(), Error> {
+        self.call_operator(global, count, tail, true)
+    }
+
+    #[inline]
+    fn call_operator(&mut self, global: usize, count: usize, tail: bool, sited: bool) -> Result<(), Error> {
         let Some(Operator::Function(function)) = &self.operators.values[global] else {
-            return self.enter_method(global, count, tail);
+            return self.enter_method(global, count, tail, sited);
         };
         let (code, env) = (Rc::clone(&function.code), function.env.clone());
         self.enter(code, env, count, tail)
@@ -1096,7 +1103,7 @@ impl Interpreter {
             Slow::Not => m.not(),
             Slow::Builtin { builtin, count } => self.builtin(builtin, count)?,
             Slow::Lend { builtin, count, lent } => self.lend(builtin, count, &code.lent[lent], base)?,
-            Slow::Global { global, count, tail } => return self.call_global(global, count, tail),
+            Slow::Global { global, count, tail } => return self.call_operator(global, count, tail, false),
             Slow::Local { callee, count, tail } => return self.call_local(code.callees[callee], count, tail),
             Slow::Return => {
                 let value = m.pop();
@@ -1492,18 +1499,38 @@ impl Interpreter {
                 let (code, env) = (Rc::clone(&function.code), function.env.clone());
                 self.enter(code, env, 2 * count, tail)
             }
-            _ => self.enter_method(*global, 2 * count, tail),
+            _ => self.enter_method(*global, 2 * count, tail, false),
         }
     }
 
-    fn enter_method(&mut self, global: usize, count: usize, tail: bool) -> Result<(), Error> {
+    fn enter_method(&mut self, global: usize, count: usize, tail: bool, sited: bool) -> Result<(), Error> {
         let Some(Operator::Methods(methods)) = &mut self.operators.values[global] else {
             return Err(self.undefined_function(global));
         };
         let start = self.machine.stack.len() - count;
-        match methods.choose(&self.machine.stack[start..], &mut self.symbols) {
-            Ok(function) => {
+        let version = (self.symbols.groups.version, self.dispatch);
+        let current = &self.machine.current;
+        let site = sited.then(|| &current.code.sites[current.code.sides[current.pc - 1].builtin as usize]);
+        if let Some(site) = site {
+            let held = site.borrow();
+            if held.version == version
+                && let Some(function) = &held.function
+                && methods.sits(&held.kinds, &self.machine.stack[start..])
+            {
                 let (code, env) = (Rc::clone(&function.code), function.env.clone());
+                drop(held);
+                return self.enter(code, env, count, tail);
+            }
+        }
+        match methods.choose(&self.machine.stack[start..], &mut self.symbols) {
+            Ok((function, settled)) => {
+                let (code, env) = (Rc::clone(&function.code), function.env.clone());
+                if settled && let Some(site) = site {
+                    let function = Some(Rc::clone(function));
+                    if let Some(kinds) = methods.kinds(&self.machine.stack[start..]) {
+                        *site.borrow_mut() = Site { version, kinds, function };
+                    }
+                }
                 self.enter(code, env, count, tail)
             }
             Err(unfit) => {
@@ -1520,6 +1547,7 @@ impl Interpreter {
     fn define_method(&mut self, code: &MethodCode) -> Result<(), Error> {
         let MethodCode { global, function, wanted, source } = code;
         let function = self.machine.closure(*function);
+        self.dispatch += 1;
         let module = &self.modules[*source as usize];
         let name = &self.operators.names[*global];
         let loaded = module.methods.get(name).map_or(&[][..], Vec::as_slice);
@@ -1544,7 +1572,7 @@ impl Interpreter {
     fn enter_target(&mut self, target: Target, count: usize, tail: bool) -> Result<(), Error> {
         match target {
             Target::Code(code, env) => self.enter(code, env, count, tail),
-            Target::Methods(global) => self.enter_method(global, count, tail),
+            Target::Methods(global) => self.enter_method(global, count, tail, false),
             Target::Builtin(builtin, name) => {
                 let start = self.machine.stack.len() - count;
                 let arguments = &mut self.machine.stack[start..];
@@ -1609,7 +1637,7 @@ impl Interpreter {
         let count = arguments.len();
         m.stack.extend(arguments);
         match call {
-            Slow::Global { global, tail, .. } => self.call_global(global, count, tail),
+            Slow::Global { global, tail, .. } => self.call_operator(global, count, tail, false),
             Slow::Local { callee, tail, .. } => self.call_local(code.callees[callee], count, tail),
             Slow::Builtin { builtin, .. } => self.builtin(builtin, count),
             Slow::Dynamic { builtin, tail, .. } => self.dispatch(&code.builtins[builtin], count, tail),

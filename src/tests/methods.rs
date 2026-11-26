@@ -187,6 +187,17 @@ fn a_method_defined_again_at_the_prompt_takes_the_place_of_the_old() {
 }
 
 #[test]
+fn a_call_in_a_function_runs_the_method_closest_at_each_call() {
+    let turn = |texts: &[&str]| {
+        let before =
+            "(method f ([creature a]) 1) (method f (a) 2) (fn f-o () (f o)) (fn f-p () (f p)) (list (f-o) (f-p))";
+        loaded_in_turn(&[&[TYPES, before], texts].concat())
+    };
+    assert_eq!(turn(&["(method f ([orc a]) 3)", "(list (f-o) (f-p))"]), "(3 2)");
+    assert_eq!(turn(&["(type-group creature plant)", "(list (f-o) (f-p))"]), "(2 1)");
+}
+
+#[test]
 fn a_changed_group_changes_what_fits() {
     let turn = |texts: &[&str]| {
         let before = "(method f ([creature a]) 'creature) (method f (a) 'any) (list (f o) (f p))";

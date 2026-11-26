@@ -82,6 +82,7 @@ impl Interpreter {
         let module = &self.modules[source as usize];
         if *module.name != *USER {
             self.symbols.groups.keep(&module.name, &module.types);
+            self.dispatch += 1;
             for (name, operator) in self.operators.names.iter().zip(&mut self.operators.values) {
                 if let Some(Operator::Methods(methods)) = operator
                     && !methods.keep(&module.name, module.methods.get(name).map_or(&[], Vec::as_slice))

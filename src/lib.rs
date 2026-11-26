@@ -84,6 +84,7 @@ pub struct Interpreter {
     disassembly: Option<Output>,
     output: Option<Output>,
     depth_limit: usize,
+    dispatch: u64,
 }
 
 impl Interpreter {
@@ -103,6 +104,7 @@ impl Interpreter {
             disassembly: None,
             output: None,
             depth_limit,
+            dispatch: 0,
         };
         interpreter.symbols.name_types();
         interpreter.load_source(PRELUDE, include_str!("prelude.ash")).expect("the prelude loads");

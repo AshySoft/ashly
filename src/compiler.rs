@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::{iter, mem, slice};
 
@@ -190,7 +191,12 @@ impl<'a> Compiler<'a> {
         let depth = state.depth;
         state.depth = depth + pushed - popped;
         state.code.deepest = state.code.deepest.max(depth + 1).max(state.depth + 1);
-        if let Some((hot, side)) = hot(op, depth) {
+        if let Some((hot, mut side)) = hot(op, depth) {
+            if let Op::Global { .. } | Op::TailGlobal { .. } = hot {
+                let sites = &mut self.state().code.sites;
+                side.builtin = u32::try_from(sites.len()).expect("a function has fewer than 2^32 calls");
+                sites.push(RefCell::default());
+            }
             if let Op::Clear { from, count } = hot
                 && let Some(Op::Clear { from: before, count: cleared }) = self.state().code.ops.last().copied()
                 && self.state().label != self.state().code.ops.len()

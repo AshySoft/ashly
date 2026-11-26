@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::builtins::{Builtin, Comparison, Operator};
 use crate::error::{Position, located};
-use crate::methods::Signature;
+use crate::methods::{SITE_KINDS, Signature};
 use crate::record::{Constructor, Plan, Type, Whole};
 use crate::value::{Function, Symbol, Value};
 
@@ -167,6 +167,13 @@ pub(crate) enum Slow {
 }
 
 #[derive(Default)]
+pub(crate) struct Site {
+    pub(crate) version: (u64, u64),
+    pub(crate) kinds: [u64; SITE_KINDS],
+    pub(crate) function: Option<Rc<Function>>,
+}
+
+#[derive(Default)]
 pub(crate) struct Code {
     pub(crate) name: Option<Symbol>,
     pub(crate) ops: Vec<Op>,
@@ -193,6 +200,7 @@ pub(crate) struct Code {
     pub(crate) rows: Vec<Row>,
     pub(crate) updates: Vec<Update>,
     pub(crate) lent: Vec<Box<[(usize, usize)]>>,
+    pub(crate) sites: Vec<RefCell<Site>>,
     pub(crate) cells: usize,
     pub(crate) deepest: usize,
     pub(crate) required: usize,
