@@ -107,7 +107,7 @@ pub(crate) fn wide(left: &Value, right: &Value, given: &[Value]) -> Result<Value
     let mask = lowest(length);
     let product = u128::from(left & mask) * u128::from(right & mask);
     let halves = [product as u64 & mask, (product >> length) as u64];
-    Ok(Value::list(&halves.map(|half| Value::Integer(half.cast_signed()))))
+    Ok(Value::listed(halves.map(|half| Value::Integer(half.cast_signed()))))
 }
 
 pub(crate) fn count(bits: &Value) -> Result<Value, ErrorKind> {

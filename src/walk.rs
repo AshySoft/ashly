@@ -80,7 +80,7 @@ fn advanced(place: &mut Place) -> Option<Value> {
             *next = Value::Integer(at + 1);
             Some(value)
         }
-        (Value::Table(_), ..) => pair(place).map(|(key, value)| Value::list(&[key, value])),
+        (Value::Table(_), ..) => pair(place).map(|(key, value)| Value::listed([key, value])),
         (last, at, by) if [last, at, by].into_iter().all(is_integer) => {
             let (at, after) = counted(last, at, by)?;
             *next = after;
@@ -124,10 +124,10 @@ pub(crate) fn zip(walked: &[Value]) -> Result<Value, ErrorKind> {
     loop {
         let mut row = Vec::with_capacity(places.len());
         for place in &mut places {
-            let Some(value) = advance(place) else { return Ok(Value::list(&rows)) };
+            let Some(value) = advance(place) else { return Ok(Value::listed(rows)) };
             row.push(value);
         }
-        rows.push(Value::list(&row));
+        rows.push(Value::listed(row));
     }
 }
 
@@ -144,7 +144,7 @@ pub(crate) fn partition(things: &Value, count: usize, even: bool) -> Result<Valu
     if !even && !group.is_empty() {
         groups.push(gather(things, &group)?);
     }
-    Ok(Value::list(&groups))
+    Ok(Value::listed(groups))
 }
 
 pub(crate) fn opened(thing: &Value) -> Result<Value, ErrorKind> {
@@ -165,7 +165,7 @@ pub(crate) fn chain(things: &Value) -> Result<Value, ErrorKind> {
             chained.push(thing);
         }
     }
-    Ok(Value::list(&chained))
+    Ok(Value::listed(chained))
 }
 
 pub(crate) fn flatten(things: &Value) -> Result<Value, ErrorKind> {
@@ -182,7 +182,7 @@ pub(crate) fn flatten(things: &Value) -> Result<Value, ErrorKind> {
             }
         }
     }
-    Ok(Value::list(&flat))
+    Ok(Value::listed(flat))
 }
 
 pub(crate) fn slice(things: &Value, from: usize, to: usize) -> Result<Value, ErrorKind> {
@@ -197,7 +197,7 @@ pub(crate) fn slice(things: &Value, from: usize, to: usize) -> Result<Value, Err
             if to == usize::MAX {
                 return Ok(rest.clone());
             }
-            Ok(Value::list(&items(rest).take(length).cloned().collect::<Vec<_>>()))
+            Ok(Value::listed(items(rest).take(length).cloned().collect::<Vec<_>>()))
         }
         Value::String(text) => Ok(Value::String(Rc::new(text.chars().skip(from).take(length).collect()))),
         Value::Vector(vector) if from == 0 && to >= vector.length() => Ok(things.clone()),

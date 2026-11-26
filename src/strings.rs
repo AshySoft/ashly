@@ -105,7 +105,7 @@ pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, ErrorKind>
         Some(other) => return Err(ErrorKind::NotAString(culprit(other))),
     };
     let parts = text.split(separator).map(|part| Value::String(Rc::new(part.to_owned())));
-    Ok(Value::list(&parts.collect::<Vec<_>>()))
+    Ok(Value::listed(parts.collect::<Vec<_>>()))
 }
 
 pub(crate) fn trim(text: &Value, start: bool, end: bool) -> Result<Value, ErrorKind> {

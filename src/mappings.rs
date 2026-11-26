@@ -59,11 +59,11 @@ pub(crate) fn get_each(mapping: &Value, keys: &[Value]) -> Result<Value, ErrorKi
         of(mapping).map_err(|_| ErrorKind::NotKeyed(culprit(mapping)))?;
     }
     let values: Vec<Value> = keys.iter().map(|key| get(mapping, key)).collect::<Result<_, _>>()?;
-    Ok(Value::list(&values))
+    Ok(Value::listed(values))
 }
 
 pub(crate) fn pairs(mapping: &Value) -> Result<Value, ErrorKind> {
-    each(mapping, |(key, value)| Value::list(&[key.clone(), value.clone()]))
+    each(mapping, |(key, value)| Value::listed([key.clone(), value.clone()]))
 }
 
 pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Result<Value, ErrorKind> {
@@ -78,7 +78,7 @@ pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Resul
         }
         other => return Err(ErrorKind::NotAMappingOrRecord(culprit(other))),
     };
-    Ok(Value::list(&parts))
+    Ok(Value::listed(parts))
 }
 
 pub(crate) fn is_alist(value: &Value) -> bool {
@@ -226,9 +226,9 @@ fn split(mapping: &Value, keys: &[Value], keeps: bool) -> Result<Value, ErrorKin
 fn list(associations: &[Association<'_>], paired: bool) -> Value {
     let each = associations.iter().map(|&(key, value)| [key.clone(), value.clone()]);
     if paired {
-        Value::list(&each.map(|pair| Value::list(&pair)).collect::<Vec<_>>())
+        Value::listed(each.map(Value::listed).collect::<Vec<_>>())
     } else {
-        Value::list(&each.flatten().collect::<Vec<_>>())
+        Value::listed(each.flatten().collect::<Vec<_>>())
     }
 }
 

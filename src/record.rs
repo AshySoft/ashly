@@ -273,7 +273,7 @@ impl Record {
 
     pub(crate) fn get_each(&self, fields: &[Value]) -> Result<Value, ErrorKind> {
         let values: Vec<Value> = fields.iter().map(|field| self.get(field)).collect::<Result<_, _>>()?;
-        Ok(Value::list(&values))
+        Ok(Value::listed(values))
     }
 
     pub(crate) fn entries(&self) -> impl DoubleEndedIterator<Item = (&Symbol, Cow<'_, Value>)> {

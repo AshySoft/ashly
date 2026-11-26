@@ -97,9 +97,9 @@ pub(crate) fn rows(values: &Value) -> Result<Value, ErrorKind> {
     let values: Vec<Value> = items(values).cloned().collect();
     let rows = (0..length(&values)?).map(|at| {
         let row: Vec<Value> = values.iter().map(|value| lane(value, at)).collect();
-        Value::list(&row)
+        Value::listed(row)
     });
-    Ok(Value::list(&rows.collect::<Vec<_>>()))
+    Ok(Value::listed(rows.collect::<Vec<_>>()))
 }
 
 fn is_lane(value: &Value) -> bool {

@@ -913,7 +913,7 @@ impl<'a> Analyzer<'a> {
             return fail(ErrorKind::RestInMethod, list);
         }
         plain.extend(written[keywords..].iter().copied().cloned());
-        let mut parameters = Value::list(&plain);
+        let mut parameters = Value::listed(plain);
         if let Value::Cons(cell) = &mut parameters {
             Rc::make_mut(cell).position = Some(list);
         }

@@ -161,7 +161,11 @@ impl Value {
     }
 
     pub(crate) fn list(values: &[Value]) -> Value {
-        values.iter().rfold(Value::Empty, |rest, first| Value::cons(first.clone(), rest, None))
+        Self::listed(values.iter().cloned())
+    }
+
+    pub(crate) fn listed(values: impl IntoIterator<IntoIter: DoubleEndedIterator<Item = Value>>) -> Value {
+        values.into_iter().rfold(Value::Empty, |rest, first| Value::cons(first, rest, None))
     }
 
     pub(crate) fn marker(operand: Value, splice: bool) -> Value {

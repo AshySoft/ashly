@@ -138,7 +138,7 @@ fn a_variable_read_again_later_is_lent_to_a_builtin_that_changes_nothing() {
 fn a_branch_that_never_reads_the_holder_of_a_change_waiting_on_it_clears_the_holder() {
     let counted = body("(let ((k 'x)) (put a k (if (has-key? a k) (get a k) 0)))");
     assert_eq!(counted[7..11], ["get-at 0 1 to 4", "jump 11", "clear 1 at 0", "constant 0 to 4"]);
-    let listed = body("(let ((k 'x)) (list a (if (has-key? a k) (get a k) 0)))");
+    let listed = body("(let ((k 'x)) (string a (if (has-key? a k) (get a k) 0)))");
     assert!(listed.iter().all(|op| !op.starts_with("clear")));
 }
 

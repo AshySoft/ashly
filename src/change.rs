@@ -15,7 +15,10 @@ use crate::vector::put_element;
 
 impl Builtin {
     pub(crate) fn changes(self) -> bool {
-        matches!(self, Self::Put | Self::PutNth | Self::With | Self::Append | Self::AppendAll(_) | Self::Reverse)
+        matches!(
+            self,
+            Self::Put | Self::PutNth | Self::With | Self::Append | Self::AppendAll(_) | Self::Reverse | Self::List
+        )
     }
 }
 
@@ -49,6 +52,10 @@ fn change(builtin: Builtin, arguments: &mut [Value]) -> Option<Result<(), ErrorK
         (Builtin::With, [Value::Record(record), tables @ ..]) => put_fields(record, tables),
         (Builtin::Append, [collection, values @ ..]) => append(collection, values, 0),
         (Builtin::AppendAll(spread), [collection, values @ ..]) => append(collection, values, spread),
+        (Builtin::List, elements @ [_, ..]) => {
+            elements[0] = Value::listed(elements.iter_mut().map(|element| mem::replace(element, Value::Empty)));
+            Ok(())
+        }
         (Builtin::Reverse, [list @ (Value::Cons(_) | Value::Empty)]) => {
             reverse_cells(list);
             Ok(())

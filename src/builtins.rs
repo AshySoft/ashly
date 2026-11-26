@@ -420,7 +420,7 @@ impl Range {
 
     fn list(self) -> Value {
         let mut place = count(self);
-        Value::list(&iter::from_fn(|| advance(&mut place)).collect::<Vec<_>>())
+        Value::listed(iter::from_fn(|| advance(&mut place)).collect::<Vec<_>>())
     }
 }
 
@@ -564,7 +564,7 @@ pub(crate) fn compute(
         (Builtin::Get, [holder, keys @ ..]) if !keys.is_empty() => get_along(holder, keys),
         (Builtin::GetEach, [Value::Vector(vector), indices @ ..]) => {
             let elements: Vec<Value> = indices.iter().map(|index| element(vector, index)).collect::<Result<_, _>>()?;
-            Ok(Value::list(&elements))
+            Ok(Value::listed(elements))
         }
         (Builtin::GetEach, [Value::Record(record), fields @ ..]) => record.get_each(fields),
         (Builtin::GetEach, [mapping, keys @ ..]) => get_each(mapping, keys),
