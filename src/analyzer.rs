@@ -7,7 +7,7 @@ use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, PRELUDE, Position, is_core};
 use crate::host::Defined;
 use crate::methods::{Signature, Wanted, alike};
-use crate::modules::{self, CORE, USER};
+use crate::modules::{self, CORE};
 use crate::printer::{culprit, is_vector, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
 use crate::record::{Constructor, Field, Held, Plan, Type};
@@ -1088,8 +1088,9 @@ impl<'a> Analyzer<'a> {
             None => Some(written.clone()),
         };
         let here = modules::split(own.name()).is_some_and(|(module, _)| *module == *self.module);
-        let known = if here && *self.module != *USER {
-            self.interpreter.module(self.source).types.contains(&own)
+        let module = self.interpreter.module(self.source);
+        let known = if here && module.is_loading() {
+            module.types.contains(&own)
         } else {
             self.interpreter.symbols.names_type(&own)
         };

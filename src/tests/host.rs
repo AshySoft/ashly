@@ -20,6 +20,13 @@ fn found(interpreter: &mut Interpreter, module: &str, name: &str) -> Vec<String>
 }
 
 #[test]
+fn a_type_an_earlier_form_defined_is_known_to_a_form_loaded_at_a_place() {
+    let mut interpreter = rooted(&["(load user1/foo)"]);
+    interpreter.load_at("user1/foo", 9, 1, "(record bar)").expect("the record is defined");
+    assert_eq!(shown(interpreter.load_at("user1/foo", 10, 1, "(type-group group bar)")), "#user1/foo/group");
+}
+
+#[test]
 fn a_form_loaded_at_a_place_is_placed_in_its_modules_file() {
     let mut interpreter = rooted(&["(load user1/foo)"]);
     assert_eq!(

@@ -48,6 +48,10 @@ impl Module {
         module
     }
 
+    pub(crate) fn is_loading(&self) -> bool {
+        matches!(self.progress, Some(Progress::Loading))
+    }
+
     fn forget_shorts(&mut self) {
         self.shorts = HashMap::from([(OWN.to_owned(), Rc::clone(&self.name))]);
     }
