@@ -51,6 +51,7 @@ pub(crate) enum Slot {
     Node(Rc<Node>),
 }
 
+#[derive(Clone)]
 pub(crate) struct Entry {
     pub(crate) key: Value,
     pub(crate) value: Value,
@@ -210,23 +211,18 @@ impl Trie {
         let length = pairs.len();
         for ((key, value), order) in pairs.into_iter().zip(0..) {
             let hash = hash(&key);
-            root.insert(Rc::new(Entry { key, value, hash, order }), 0);
+            root.insert(Entry { key, value, hash, order }, 0);
         }
         Self { root: Some(Rc::new(root)), length, added: length as u64 }
     }
 
     fn put(&mut self, key: Value, value: Value) {
         let hash = hash(&key);
-        let (key, order) = match self.entry(&key, hash) {
-            Some(entry) => (entry.key.clone(), entry.order),
-            None => (key, self.added),
-        };
-        if order == self.added {
+        let entry = Entry { key, value, hash, order: self.added };
+        if Rc::make_mut(self.root.get_or_insert_default()).insert(entry, 0) {
             self.added += 1;
             self.length += 1;
         }
-        let entry = Rc::new(Entry { key, value, hash, order });
-        Rc::make_mut(self.root.get_or_insert_default()).insert(entry, 0);
     }
 
     fn remove(&mut self, key: &Value) {
@@ -288,25 +284,30 @@ impl Node {
         if self.bitmap & bit == 0 { Err(index) } else { Ok(index) }
     }
 
-    fn insert(&mut self, entry: Rc<Entry>, shift: u32) {
+    fn insert(&mut self, mut entry: Entry, shift: u32) -> bool {
         let index = match self.place(&entry.key, entry.hash, shift) {
             Ok(index) => index,
             Err(index) => {
                 if shift < DEEPEST {
                     self.bitmap |= bit(entry.hash, shift);
                 }
-                return self.slots.insert(index, Slot::Entry(entry));
+                self.slots.insert(index, Slot::Entry(Rc::new(entry)));
+                return true;
             }
         };
         let slot = &mut self.slots[index];
         match slot {
             Slot::Node(node) => Rc::make_mut(node).insert(entry, shift + BITS),
-            Slot::Entry(old) if equal_atoms(&old.key, &entry.key) => *old = entry,
+            Slot::Entry(old) if equal_atoms(&old.key, &entry.key) => {
+                mem::swap(&mut Rc::make_mut(old).value, &mut entry.value);
+                false
+            }
             Slot::Entry(old) => {
-                let mut node = Self::default();
-                node.insert(Rc::clone(old), shift + BITS);
+                let bitmap = if shift + BITS < DEEPEST { bit(old.hash, shift + BITS) } else { 0 };
+                let mut node = Self { bitmap, slots: vec![Slot::Entry(Rc::clone(old))] };
                 node.insert(entry, shift + BITS);
                 *slot = Slot::Node(Rc::new(node));
+                true
             }
         }
     }
@@ -439,8 +440,6 @@ pub(crate) fn contents(value: &Value) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
-
     use super::{Body, Entry, MOST_FLAT, Node, Slot, Table};
     use crate::value::Value;
 
@@ -507,7 +506,7 @@ mod tests {
 
     #[test]
     fn keys_with_one_hash_are_told_apart() {
-        let entry = |key| Rc::new(Entry { key: Value::Integer(key), value: Value::Empty, hash: 7, order: 0 });
+        let entry = |key| Entry { key: Value::Integer(key), value: Value::Empty, hash: 7, order: 0 };
         let mut node = Node::default();
         for key in [1, 2, 3, 2] {
             node.insert(entry(key), 0);
