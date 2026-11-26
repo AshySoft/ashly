@@ -209,9 +209,16 @@ impl Methods {
             let closest = fitting
                 .iter()
                 .position(|&one| fitting.iter().all(|&other| !matches!(compare(other, one), Ok(Ordering::Greater))));
-            ordered.push(fitting.remove(closest.unwrap_or_default()));
+            let method = fitting.remove(closest.unwrap_or_default());
+            ordered.push(method);
+            if !self.held[method].wanted.iter().any(|wanted| matches!(wanted, Wanted::Equal(_))) {
+                break;
+            }
         }
-        Found::Ordered(ordered.into())
+        match ordered[..] {
+            [one] if !self.held[one].wanted.iter().any(|wanted| matches!(wanted, Wanted::Equal(_))) => Found::One(one),
+            _ => Found::Ordered(ordered.into()),
+        }
     }
 
     fn closest(&self, fitting: &[usize], owns: &[Symbol], groups: &Groups) -> Result<usize, Unfit> {
