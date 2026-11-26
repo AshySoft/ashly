@@ -5,17 +5,18 @@ use std::sync::atomic::Ordering;
 use std::{iter, mem};
 
 use crate::analyzer::items;
-use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, equal_atoms, truth};
+use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, truth};
 use crate::change::computed;
-use crate::code::{Access, Code, Env, Holder, Make, MethodCode, Op, Row, Tail, Update, Upvalue};
+use crate::code::{Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Slot, Slow, Tail, Update, Upvalue};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules::{self, CORE};
-use crate::numbers::{exact_float, folded};
+use crate::numbers::{exact_float, folded, is_integer, step};
 use crate::path::along;
 use crate::printer::{Culprit, culprit};
 use crate::record::Record;
 use crate::sleep::{duration, sleep};
+use crate::stack::{Stack, Window};
 use crate::strings::write_text;
 use crate::table::Table;
 use crate::value::{Cons, Float, Function, Symbol, Value};
@@ -30,7 +31,7 @@ const MADE: &str = "a cell is made before it is used";
 
 #[derive(Default)]
 pub(crate) struct Machine {
-    stack: Vec<Value>,
+    pub(crate) stack: Stack,
     cells: Vec<Option<Upvalue>>,
     current: Frame,
     waiting: Vec<Frame>,
@@ -131,14 +132,12 @@ enum NextRow {
 impl Machine {
     #[inline]
     fn pop(&mut self) -> Value {
-        self.stack.pop().expect(OPERAND)
+        self.stack.pop()
     }
 
     #[inline]
     fn cut(&mut self, length: usize) {
-        while self.stack.len() > length {
-            self.pop().release();
-        }
+        self.stack.truncate(length);
     }
 
     #[inline]
@@ -363,7 +362,7 @@ impl Machine {
         {
             self.current = caller;
         }
-        self.stack.truncate(catch.stack);
+        self.stack.clear_above(catch.stack);
         self.builders.truncate(catch.builders);
         while self.windows.len() > catch.windows {
             self.end_keys();
@@ -376,6 +375,7 @@ impl Machine {
 impl Interpreter {
     pub(crate) fn run(&mut self, code: Rc<Code>) -> Result<Value, Error> {
         self.machine.cells.resize(code.cells, None);
+        self.machine.stack.ensure(0, code.deepest);
         self.machine.current.code = code;
         let result = self.steps();
         let machine = &mut self.machine;
@@ -446,185 +446,658 @@ impl Interpreter {
     fn steps(&mut self) -> Result<Value, Error> {
         let stop = Arc::clone(&self.stop);
         loop {
+            if let Some(value) = self.finished.take() {
+                return Ok(value);
+            }
             let code = Rc::clone(&self.machine.current.code);
-            let (ops, base, mut pc) = (code.ops.as_slice(), self.machine.current.base, self.machine.current.pc);
+            let (ops, constants) = (code.ops.as_slice(), code.constants.as_slice());
+            let (base, mut pc) = (self.machine.current.base, self.machine.current.pc);
+            if stop.load(Ordering::Relaxed) {
+                return Err(self.stopped(pc + 1));
+            }
+            let mut frame = self.machine.stack.window(base);
             loop {
-                let m = &mut self.machine;
-                let op = &ops[pc];
+                let op = ops[pc];
                 pc += 1;
-                m.current.pc = pc;
-                if stop.load(Ordering::Relaxed) {
-                    stop.store(false, Ordering::Relaxed);
-                    return Err(self.fail(ErrorKind::Stopped));
+                macro_rules! slow {
+                    ($call:expr) => {{
+                        self.machine.current.pc = pc;
+                        let answer = $call?;
+                        frame = self.machine.stack.window(base);
+                        answer
+                    }};
                 }
-                match *op {
-                    Op::Constant(index) => m.stack.push(code.constants[index].clone()),
-                    Op::Get(slot) => {
-                        let value = m.stack[base + slot].clone();
-                        m.stack.push(value);
+                match op {
+                    Op::Constant { into, index } => fill(frame, into, constants[index as usize].clone()),
+                    Op::Move { into, from } => fill_from(frame, into, from, false),
+                    Op::Store { into, from } => put_from(frame, into, from, false),
+                    Op::Take { into, from } => fill_from(frame, into, from, true),
+                    Op::Put { into, from } => put_from(frame, into, from, true),
+                    Op::GetCell { into, cell } => {
+                        let at = self.machine.current.cells + cell as usize;
+                        let value = self.machine.cells[at].as_ref().expect(MADE).cell().borrow().clone();
+                        fill(frame, into, value);
                     }
-                    Op::GetCell(cell) => {
-                        let value = m.cell(cell).cell().borrow().clone();
-                        m.stack.push(value);
+                    Op::GetCaptured { into, index } => {
+                        let value = self.machine.current.captured(index as usize).cell().borrow().clone();
+                        fill(frame, into, value);
                     }
-                    Op::Take(slot) => {
-                        let value = mem::replace(&mut m.stack[base + slot], Value::Empty);
-                        m.stack.push(value);
+                    Op::GetGlobal { into, global } => {
+                        let Some(value) = &self.globals.values[global as usize] else {
+                            return Err(self.undefined_at(global, pc));
+                        };
+                        fill(frame, into, value.clone());
                     }
-                    Op::GetCaptured(index) => {
-                        let value = m.current.captured(index).cell().borrow().clone();
-                        m.stack.push(value);
+                    Op::SetCell { from, taken, cell } => {
+                        let value = carry(frame, from, taken);
+                        self.hold(Holder::Cell(cell as usize), value);
+                        frame = self.machine.stack.window(base);
                     }
-                    Op::GetGlobal(global) => match &self.globals.values[global] {
-                        Some(value) => m.stack.push(value.clone()),
-                        None => return Err(self.undefined_variable(global)),
-                    },
-                    Op::Set(slot) => {
-                        let value = m.top().clone();
-                        mem::replace(&mut m.stack[base + slot], value).release();
+                    Op::SetCaptured { from, taken, index } => {
+                        let value = carry(frame, from, taken);
+                        self.hold(Holder::Captured(index as usize), value);
+                        frame = self.machine.stack.window(base);
                     }
-                    Op::Pop => m.pop().release(),
-                    Op::Jump(target) => pc = target,
-                    Op::JumpIfFalse(target) => match m.pop() {
-                        Value::False => pc = target,
-                        value => value.release(),
-                    },
+                    Op::SetGlobal { from, taken, global } => {
+                        let value = carry(frame, from, taken);
+                        let Some(variable) = &mut self.globals.values[global as usize] else {
+                            return Err(self.undefined_at(global, pc));
+                        };
+                        *variable = value;
+                    }
+                    Op::Clear { from, count } => clear(frame, from, count),
+                    Op::Unwind { from, count } => {
+                        let value = take(frame, from + count);
+                        clear(frame, from, count);
+                        fill(frame, from, value);
+                    }
+                    Op::Jump(target) => {
+                        if stop.load(Ordering::Relaxed) {
+                            return Err(self.stopped(pc));
+                        }
+                        pc = target as usize;
+                    }
+                    Op::JumpIfFalse { from, target, taken } => {
+                        if !truthy(frame, from, taken) {
+                            pc = target as usize;
+                        }
+                    }
+                    Op::JumpIfTrue { from, target, taken } => {
+                        if truthy(frame, from, taken) {
+                            pc = target as usize;
+                        }
+                    }
                     Op::Next { slot, target } => {
-                        if let Some(value) = advance(m.place(base + slot)) {
-                            m.stack.push(value);
+                        let at = usize::from(slot);
+                        let place = frame[at..].first_chunk_mut::<PLACE>().expect("a loop keeps its places");
+                        if let Some(value) = advance(place) {
+                            fill(frame, slot + PLACE as Slot, value);
                             pc += 1;
-                        } else if generator(m.place(base + slot)).is_some() {
-                            self.ask(base + slot)?;
+                        } else if generator(place).is_some() {
+                            self.machine.current.pc = pc;
+                            self.machine.stack.top = base + at + PLACE;
+                            self.ask(base + at)?;
                             break;
                         } else {
-                            m.leave(base + slot);
-                            pc = target;
+                            clear(frame, slot, PLACE as Slot);
+                            pc = target as usize;
+                        }
+                    }
+                    Op::Loop { slot, target } => {
+                        let at = usize::from(slot);
+                        let place = frame[at..].first_chunk_mut::<PLACE>().expect("a loop keeps its places");
+                        if let Some(value) = advance(place) {
+                            put(frame, slot + PLACE as Slot, value);
+                            if stop.load(Ordering::Relaxed) {
+                                return Err(self.stopped(pc));
+                            }
+                            pc = target as usize;
+                        } else if generator(place).is_some() {
+                            mem::replace(&mut frame[at + PLACE], Value::Empty).release();
+                            self.machine.current.pc = pc;
+                            self.machine.stack.top = base + at + PLACE;
+                            self.ask(base + at)?;
+                            break;
+                        } else {
+                            clear(frame, slot, PLACE as Slot + 1);
+                            pc += 1;
                         }
                     }
                     Op::NextPair { slot, target } => {
-                        if let Some((key, value)) = pair(m.place(base + slot)) {
-                            m.stack.extend([key, value]);
-                            pc = target;
+                        let at = usize::from(slot);
+                        let place = frame[at..].first_chunk_mut::<PLACE>().expect("a loop keeps its places");
+                        if let Some((key, value)) = pair(place) {
+                            fill(frame, slot + PLACE as Slot, key);
+                            fill(frame, slot + PLACE as Slot + 1, value);
+                            pc = target as usize;
                         }
                     }
-                    Op::NextRow { row, target } => {
-                        let row = code.rows[row];
-                        match m.next_row(Row { slot: base + row.slot, ..row }) {
-                            NextRow::Whole => {}
-                            NextRow::Asks(place) => {
-                                m.current.pc = pc - 1;
-                                self.ask(place)?;
-                                break;
+                    Op::Arithmetic { operator, into, left, right } => {
+                        let (left, right) = (&frame[usize::from(left)], &frame[usize::from(right)]);
+                        if let (Value::Integer(left), Value::Integer(right)) = (left, right)
+                            && let Some(result) = operator.integers(*left, *right)
+                        {
+                            put(frame, into, Value::Integer(result));
+                        } else if let (Value::Float(left), Value::Float(right)) = (left, right)
+                            && let result = operator.floats(left.get(), right.get())
+                            && result.is_finite()
+                        {
+                            put(frame, into, Value::Float(Float::new(result)));
+                        } else {
+                            slow!(self.operate(op, base, code.sides[pc - 1]));
+                        }
+                    }
+                    Op::ArithmeticWith { operator, into, left, with: by } => {
+                        if let Value::Integer(left) = &frame[usize::from(left)]
+                            && let Some(result) = operator.integers(*left, i64::from(by))
+                        {
+                            put(frame, into, Value::Integer(result));
+                        } else {
+                            slow!(self.operate(op, base, code.sides[pc - 1]));
+                        }
+                    }
+                    Op::Fold { operator, count, at } => {
+                        let operands = usize::from(at)..usize::from(at) + usize::from(count);
+                        if let Some(result) = folded(operator, &frame[operands.clone()]) {
+                            for value in &mut frame[operands.start + 1..operands.end] {
+                                mem::replace(value, Value::Empty).release();
                             }
-                            NextRow::Ended => {
-                                m.leave(base + row.slot);
-                                pc = target;
+                            fill(frame, at, result);
+                        } else {
+                            slow!({
+                                self.machine.stack.top = base + operands.end;
+                                self.builtin(code.sides[pc - 1].builtin as usize, usize::from(count))
+                            });
+                        }
+                    }
+                    Op::Compare { comparison, into, left, right } => {
+                        if let (Value::Integer(left), Value::Integer(right)) =
+                            (&frame[usize::from(left)], &frame[usize::from(right)])
+                        {
+                            let result = truth(comparison.integers(*left, *right));
+                            put(frame, into, result);
+                        } else {
+                            slow!(self.operate(op, base, code.sides[pc - 1]));
+                        }
+                    }
+                    Op::CompareWith { comparison, into, left, with } => {
+                        if let Value::Integer(left) = &frame[usize::from(left)] {
+                            let result = truth(comparison.integers(*left, i64::from(with)));
+                            put(frame, into, result);
+                        } else {
+                            slow!(self.operate(op, base, code.sides[pc - 1]));
+                        }
+                    }
+                    Op::Unless { comparison, left, right, target } | Op::When { comparison, left, right, target } => {
+                        let when = matches!(op, Op::When { .. });
+                        let (left, right) = (&frame[usize::from(left)], &frame[usize::from(right)]);
+                        if let (Value::Integer(left), Value::Integer(right)) = (left, right) {
+                            if comparison.integers(*left, *right) == when {
+                                pc = usize::from(target);
+                            }
+                        } else if let (Value::Float(left), Value::Float(right)) = (left, right) {
+                            if comparison.holds(left.get().total_cmp(&right.get())) == when {
+                                pc = usize::from(target);
+                            }
+                        } else {
+                            self.machine.current.pc = pc;
+                            let holds = self.tested(op, base, code.sides[pc - 1])?;
+                            frame = self.machine.stack.window(base);
+                            if holds == when {
+                                pc = usize::from(target);
                             }
                         }
                     }
-                    Op::Drop(values) => {
-                        let length = m.stack.len() - values;
-                        m.cut(length);
-                    }
-                    Op::Arithmetic { operator, builtin } => {
-                        if !m.arithmetic(operator) {
-                            self.arithmetic(operator, builtin)?;
+                    Op::UnlessWith { comparison, left, with, target }
+                    | Op::WhenWith { comparison, left, with, target } => {
+                        let when = matches!(op, Op::WhenWith { .. });
+                        if let Value::Integer(left) = &frame[usize::from(left)] {
+                            if comparison.integers(*left, i64::from(with)) == when {
+                                pc = usize::from(target);
+                            }
+                        } else {
+                            self.machine.current.pc = pc;
+                            let holds = self.tested(op, base, code.sides[pc - 1])?;
+                            frame = self.machine.stack.window(base);
+                            if holds == when {
+                                pc = usize::from(target);
+                            }
                         }
                     }
-                    Op::Fold { operator, builtin, count } => self.fold(operator, builtin, count)?,
-                    Op::Compare { comparison, builtin } => {
-                        if !m.compare(comparison) {
-                            self.compare(comparison, builtin)?;
+                    Op::First { into, from, taken } => {
+                        if !part(frame, into, from, taken, |cell| &cell.first) {
+                            slow!(self.operate(op, base, code.sides[pc - 1]));
                         }
                     }
-                    Op::First(builtin) => {
-                        if !m.part(|cell| &cell.first) {
-                            self.builtin(builtin, 1)?;
+                    Op::Rest { into, from, taken } => {
+                        if !part(frame, into, from, taken, |cell| &cell.rest) {
+                            slow!(self.operate(op, base, code.sides[pc - 1]));
                         }
                     }
-                    Op::Rest(builtin) => {
-                        if !m.part(|cell| &cell.rest) {
-                            self.builtin(builtin, 1)?;
+                    Op::Cons { into, first, rest, taken } => {
+                        if frame[usize::from(rest)].is_list() {
+                            let first = carry(frame, first, taken & 1 != 0);
+                            let rest = carry(frame, rest, taken & 2 != 0);
+                            put(frame, into, Value::cons(first, rest, None));
+                        } else {
+                            slow!(self.operate(op, base, code.sides[pc - 1]));
                         }
                     }
-                    Op::Cons(builtin) => {
-                        if !m.cons() {
-                            self.builtin(builtin, 2)?;
+                    Op::Empty { into, from, taken } => {
+                        if !emptied(frame, into, from, taken) {
+                            slow!(self.operate(op, base, code.sides[pc - 1]));
                         }
                     }
-                    Op::Empty(builtin) => {
-                        if !m.empty() {
-                            self.builtin(builtin, 1)?;
-                        }
+                    Op::Not { into, from, taken } => {
+                        let result = truth(!truthy(frame, from, taken));
+                        put(frame, into, result);
                     }
-                    Op::Not => m.not(),
-                    Op::Builtin { builtin, count } => self.builtin(builtin, count)?,
-                    Op::Global { global, count, tail } => {
-                        let Some(Operator::Function(function)) = &self.operators.values[global] else {
-                            self.enter_method(global, count, tail)?;
-                            break;
-                        };
-                        let (code, env) = (Rc::clone(&function.code), function.env.clone());
-                        self.enter(code, env, count, tail)?;
+                    Op::Builtin { count, at, builtin } => slow!({
+                        self.machine.stack.top = base + usize::from(at) + usize::from(count);
+                        self.builtin(builtin as usize, usize::from(count))
+                    }),
+                    Op::Call { .. } => {
+                        self.machine.current.pc = pc;
+                        self.call_value(op, &code, base)?;
                         break;
                     }
-                    Op::Local { callee, count, tail } => {
-                        let (group, member) = code.callees[callee];
-                        let (code, env) = m.member(group, member);
-                        self.enter(code, Some(env), count, tail)?;
+                    Op::Global { count, at, global } | Op::TailGlobal { count, at, global } => {
+                        self.machine.current.pc = pc;
+                        self.machine.stack.top = base + usize::from(at) + usize::from(count);
+                        self.call_global(global as usize, usize::from(count), matches!(op, Op::TailGlobal { .. }))?;
                         break;
                     }
-                    Op::Return => {
-                        let value = m.pop();
-                        m.cut(base);
+                    Op::Local { count, at, callee } | Op::TailLocal { count, at, callee } => {
+                        self.machine.current.pc = pc;
+                        self.machine.stack.top = base + usize::from(at) + usize::from(count);
+                        let tail = matches!(op, Op::TailLocal { .. });
+                        self.call_local(code.callees[callee as usize], usize::from(count), tail)?;
+                        break;
+                    }
+                    Op::Return { from, count } => {
+                        let value = take(frame, from);
+                        clear(frame, 0, count);
+                        let m = &mut self.machine;
                         if code.cells > 0 {
                             m.cells.truncate(m.current.cells);
                         }
                         let Some(caller) = m.waiting.pop() else { return Ok(value) };
                         m.current.resume(caller);
-                        m.stack.push(value);
+                        mem::forget(mem::replace(&mut m.stack.slots[base], value));
+                        m.stack.top = base + 1;
                         break;
                     }
-                    Op::Match { .. }
-                    | Op::RestArgs(_)
-                    | Op::Extras(_)
-                    | Op::Keys { .. }
-                    | Op::Key { .. }
-                    | Op::EndKeys => {
-                        self.bind(op, &code)?;
-                        pc = self.machine.current.pc;
-                    }
-                    _ => {
-                        self.other(op, &code)?;
-                        break;
+                    Op::Build(built) => slow!(self.build(built as usize, &code, base)),
+                    Op::Bind(bound) => pc = slow!(self.bind(bound as usize, &code, base)),
+                    Op::Cold(cold) => {
+                        self.machine.current.pc = pc;
+                        self.cold(cold as usize, &code, base)?;
+                        let Some(resumed) = self.resumed(&code, base) else { break };
+                        pc = resumed;
+                        if stop.load(Ordering::Relaxed) {
+                            return Err(self.stopped(pc + 1));
+                        }
+                        frame = self.machine.stack.window(base);
                     }
                 }
             }
         }
     }
 
-    fn other(&mut self, op: &Op, code: &Code) -> Result<(), Error> {
+    fn undefined_at(&mut self, global: u32, pc: usize) -> Error {
+        self.machine.current.pc = pc;
+        self.undefined_variable(global as usize)
+    }
+
+    fn resumed(&self, code: &Rc<Code>, base: usize) -> Option<usize> {
+        let current = &self.machine.current;
+        let same = self.finished.is_none() && current.base == base && Rc::ptr_eq(&current.code, code);
+        same.then_some(current.pc)
+    }
+
+    #[inline]
+    fn call_global(&mut self, global: usize, count: usize, tail: bool) -> Result<(), Error> {
+        let Some(Operator::Function(function)) = &self.operators.values[global] else {
+            return self.enter_method(global, count, tail);
+        };
+        let (code, env) = (Rc::clone(&function.code), function.env.clone());
+        self.enter(code, env, count, tail)
+    }
+
+    #[inline]
+    fn call_local(&mut self, (group, member): (Access, usize), count: usize, tail: bool) -> Result<(), Error> {
+        let (code, env) = self.machine.member(group, member);
+        self.enter(code, Some(env), count, tail)
+    }
+
+    #[inline(always)]
+    fn call_value(&mut self, op: Op, code: &Code, base: usize) -> Result<(), Error> {
+        let Op::Call { count, at, tail } = op else { unreachable!("only a call calls a value") };
+        let (start, count) = (base + usize::from(at), usize::from(count));
+        self.machine.stack.top = start + count;
+        let Value::Function(function) = &self.machine.stack.slots[start] else {
+            let builtin = code.sides[self.machine.current.pc - 1].builtin as usize;
+            return self.dispatch(&code.builtins[builtin], count, tail);
+        };
+        let (code, env) = (Rc::clone(&function.code), function.env.clone());
+        drop(self.machine.extract(start));
+        self.enter(code, env, count - 1, tail)
+    }
+
+    #[inline(never)]
+    fn operate(&mut self, op: Op, base: usize, side: Side) -> Result<(), Error> {
+        let beside = side.top + 1;
+        let (into, value) = match op {
+            Op::Arithmetic { operator, into, left, right } => (into, self.reckon(operator, base, side, [left, right])?),
+            Op::ArithmeticWith { operator, into, left, with } => {
+                self.immediate(base, beside, with);
+                (into, self.reckon(operator, base, side, [left, beside])?)
+            }
+            Op::Compare { comparison, into, left, right } => {
+                (into, Some(truth(self.compared(comparison, base, side, [left, right])?)))
+            }
+            Op::CompareWith { comparison, into, left, with } => {
+                self.immediate(base, beside, with);
+                (into, Some(truth(self.compared(comparison, base, side, [left, beside])?)))
+            }
+            Op::First { into, from, .. } | Op::Rest { into, from, .. } | Op::Empty { into, from, .. } => {
+                self.answered(base, side, [from])?;
+                (into, None)
+            }
+            Op::Cons { into, first, rest, .. } => {
+                self.answered(base, side, [first, rest])?;
+                (into, None)
+            }
+            _ => unreachable!("only an operation runs slowly"),
+        };
+        let slots = &mut self.machine.stack.slots;
+        let value = match value {
+            Some(value) => value,
+            None if into == side.top => return Ok(()),
+            None => mem::replace(&mut slots[base + usize::from(side.top)], Value::Empty),
+        };
+        mem::replace(&mut slots[base + usize::from(into)], value).release();
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn tested(&mut self, op: Op, base: usize, side: Side) -> Result<bool, Error> {
+        match op {
+            Op::Unless { comparison, left, right, .. } | Op::When { comparison, left, right, .. } => {
+                self.compared(comparison, base, side, [left, right])
+            }
+            Op::UnlessWith { comparison, left, with, .. } | Op::WhenWith { comparison, left, with, .. } => {
+                let beside = side.top + 1;
+                self.immediate(base, beside, with);
+                self.compared(comparison, base, side, [left, beside])
+            }
+            _ => unreachable!("only a comparison is tested"),
+        }
+    }
+
+    fn immediate(&mut self, base: usize, at: Slot, value: i16) {
+        let slot = &mut self.machine.stack.slots[base + usize::from(at)];
+        mem::replace(slot, Value::Integer(i64::from(value))).release();
+    }
+
+    fn reckon(
+        &mut self,
+        operator: Operation,
+        base: usize,
+        side: Side,
+        operands: [Slot; 2],
+    ) -> Result<Option<Value>, Error> {
+        let slots = &self.machine.stack.slots;
+        let [left, right] = operands.map(|slot| &slots[base + usize::from(slot)]);
+        if let Some((left, right)) = float_pair(left, right)
+            && let result = operator.floats(left, right)
+            && result.is_finite()
+        {
+            return Ok(Some(Value::Float(Float::new(result))));
+        }
+        if is_integer(left) && is_integer(right) {
+            let name = &self.machine.current.code.builtins[side.builtin as usize].1;
+            let value = step(operator, left, right, name).map_err(|kind| self.fail(kind))?;
+            self.consume(base, side, &operands);
+            return Ok(Some(value));
+        }
+        self.answered(base, side, operands)?;
+        Ok(None)
+    }
+
+    fn compared(
+        &mut self,
+        comparison: Comparison,
+        base: usize,
+        side: Side,
+        operands: [Slot; 2],
+    ) -> Result<bool, Error> {
+        let slots = &self.machine.stack.slots;
+        let [left, right] = operands.map(|slot| &slots[base + usize::from(slot)]);
+        if let Some((left, right)) = float_pair(left, right) {
+            return Ok(comparison.holds(left.total_cmp(&right)));
+        }
+        if matches!(comparison, Comparison::Equal) {
+            let holds = equal(left, right);
+            self.consume(base, side, &operands);
+            return Ok(holds);
+        }
+        self.answered(base, side, operands)?;
+        Ok(!matches!(self.machine.pop(), Value::False))
+    }
+
+    fn answered<const N: usize>(&mut self, base: usize, side: Side, operands: [Slot; N]) -> Result<(), Error> {
+        let top = base + usize::from(side.top);
+        self.gather(base, top, &operands, side.taken);
+        self.builtin(side.builtin as usize, N)
+    }
+
+    fn consume(&mut self, base: usize, side: Side, operands: &[Slot]) {
+        for (index, &from) in operands.iter().enumerate() {
+            if from == side.top + index as Slot || side.taken >> index & 1 == 1 {
+                mem::replace(&mut self.machine.stack.slots[base + usize::from(from)], Value::Empty).release();
+            }
+        }
+    }
+
+    #[inline]
+    fn gather(&mut self, base: usize, top: usize, operands: &[Slot], taken: u8) {
+        let stack = &mut self.machine.stack;
+        for (index, &from) in operands.iter().enumerate() {
+            let (from, to) = (base + usize::from(from), top + index);
+            if from != to {
+                let value = if taken >> index & 1 == 1 {
+                    mem::replace(&mut stack.slots[from], Value::Empty)
+                } else {
+                    stack.slots[from].clone()
+                };
+                mem::replace(&mut stack.slots[to], value).release();
+            }
+        }
+        stack.top = top + operands.len();
+    }
+
+    #[cold]
+    fn stopped(&mut self, pc: usize) -> Error {
+        self.stop.store(false, Ordering::Relaxed);
+        self.machine.current.pc = pc;
+        self.fail(ErrorKind::Stopped)
+    }
+
+    fn cold(&mut self, cold: usize, code: &Code, base: usize) -> Result<(), Error> {
+        let (op, top) = code.cold[cold];
+        if let Some(top) = top {
+            self.machine.stack.top = base + top;
+        }
         let m = &mut self.machine;
-        match *op {
-            Op::SetCell(cell) => {
+        match op {
+            Slow::Far { op, target } => {
+                let side = code.sides[m.current.pc - 1];
+                if self.tested(op, base, side)? == matches!(op, Op::When { .. } | Op::WhenWith { .. }) {
+                    self.machine.current.pc = target;
+                }
+            }
+            Slow::Constant(index) => m.stack.push(code.constants[index].clone()),
+            Slow::Get(slot) => {
+                let value = m.stack[base + slot].clone();
+                m.stack.push(value);
+            }
+            Slow::GetCell(cell) => {
+                let value = m.cell(cell).cell().borrow().clone();
+                m.stack.push(value);
+            }
+            Slow::Take(slot) => {
+                let value = mem::replace(&mut m.stack[base + slot], Value::Empty);
+                m.stack.push(value);
+            }
+            Slow::GetCaptured(index) => {
+                let value = m.current.captured(index).cell().borrow().clone();
+                m.stack.push(value);
+            }
+            Slow::GetGlobal(global) => match &self.globals.values[global] {
+                Some(value) => m.stack.push(value.clone()),
+                None => return Err(self.undefined_variable(global)),
+            },
+            Slow::Set(slot) => {
+                let value = m.top().clone();
+                mem::replace(&mut m.stack[base + slot], value).release();
+            }
+            Slow::Pop => m.pop().release(),
+            Slow::Jump(target) => self.machine.current.pc = target,
+            Slow::JumpIfFalse(target) => match m.pop() {
+                Value::False => self.machine.current.pc = target,
+                value => value.release(),
+            },
+            Slow::Next { slot, target } => {
+                if let Some(value) = advance(m.place(base + slot)) {
+                    m.stack.push(value);
+                    self.machine.current.pc += 1;
+                } else if generator(m.place(base + slot)).is_some() {
+                    self.ask(base + slot)?;
+                    return Ok(());
+                } else {
+                    m.leave(base + slot);
+                    self.machine.current.pc = target;
+                }
+            }
+            Slow::Loop { slot, target } => {
+                let var = base + slot + PLACE;
+                mem::replace(&mut m.stack.slots[var], Value::Empty).release();
+                if let Some(value) = advance(m.place(base + slot)) {
+                    m.stack.push(value);
+                    self.machine.current.pc = target;
+                } else if generator(m.place(base + slot)).is_some() {
+                    self.ask(base + slot)?;
+                    return Ok(());
+                } else {
+                    m.leave(base + slot);
+                    self.machine.current.pc += 1;
+                }
+            }
+            Slow::Again { slot, target } => {
+                let place = m.current.base + slot;
+                if m.ended(place) {
+                    m.leave(place);
+                } else {
+                    m.current.pc = target;
+                }
+            }
+            Slow::NextPair { slot, target } => {
+                if let Some((key, value)) = pair(m.place(base + slot)) {
+                    m.stack.extend([key, value]);
+                    self.machine.current.pc = target;
+                }
+            }
+            Slow::NextRow { row, target } | Slow::NextRowAgain { row, target } => {
+                let row = code.rows[row];
+                match m.next_row(Row { slot: base + row.slot, ..row }) {
+                    NextRow::Whole if matches!(op, Slow::NextRow { .. }) => m.current.pc += 1,
+                    NextRow::Whole => {}
+                    NextRow::Asks(place) => {
+                        if matches!(op, Slow::NextRowAgain { .. }) {
+                            m.current.pc -= 1;
+                        }
+                        self.ask(place)?;
+                        return Ok(());
+                    }
+                    NextRow::Ended => {
+                        m.leave(base + row.slot);
+                        m.current.pc = target;
+                    }
+                }
+            }
+            Slow::Drop(values) => {
+                let length = m.stack.len() - values;
+                m.cut(length);
+            }
+            Slow::Arithmetic { operator, builtin } => {
+                if !m.arithmetic(operator) {
+                    self.arithmetic(operator, builtin)?;
+                }
+            }
+            Slow::Fold { operator, builtin, count } => self.fold(operator, builtin, count)?,
+            Slow::Compare { comparison, builtin } => {
+                if !m.compare(comparison) {
+                    self.compare(comparison, builtin)?;
+                }
+            }
+            Slow::First(builtin) => {
+                if !m.part(|cell| &cell.first) {
+                    self.builtin(builtin, 1)?;
+                }
+            }
+            Slow::Rest(builtin) => {
+                if !m.part(|cell| &cell.rest) {
+                    self.builtin(builtin, 1)?;
+                }
+            }
+            Slow::Cons(builtin) => {
+                if !m.cons() {
+                    self.builtin(builtin, 2)?;
+                }
+            }
+            Slow::Empty(builtin) => {
+                if !m.empty() {
+                    self.builtin(builtin, 1)?;
+                }
+            }
+            Slow::Not => m.not(),
+            Slow::Builtin { builtin, count } => self.builtin(builtin, count)?,
+            Slow::Global { global, count, tail } => return self.call_global(global, count, tail),
+            Slow::Local { callee, count, tail } => return self.call_local(code.callees[callee], count, tail),
+            Slow::Return => {
+                let value = m.pop();
+                m.cut(base);
+                if code.cells > 0 {
+                    m.cells.truncate(m.current.cells);
+                }
+                let Some(caller) = m.waiting.pop() else {
+                    self.finished = Some(value);
+                    return Ok(());
+                };
+                m.current.resume(caller);
+                m.stack.push(value);
+                return Ok(());
+            }
+            Slow::SetCell(cell) => {
                 let value = m.top().clone();
                 self.hold(Holder::Cell(cell), value);
             }
-            Op::SetCaptured(index) => {
+            Slow::SetCaptured(index) => {
                 let value = m.top().clone();
                 self.hold(Holder::Captured(index), value);
             }
-            Op::Update(update) => self.update(code.updates[update])?,
-            Op::SetGlobal(global) => match &mut self.globals.values[global] {
+            Slow::Update(update) => self.update(code.updates[update])?,
+            Slow::SetGlobal(global) => match &mut self.globals.values[global] {
                 Some(variable) => *variable = m.top().clone(),
                 None => return Err(self.undefined_variable(global)),
             },
-            Op::MakeCell { slot, cell } => {
+            Slow::MakeCell { slot, cell } => {
                 let slot = m.current.base + slot;
                 let value = mem::replace(&mut m.stack[slot], Value::Empty);
                 m.make(cell, Upvalue::Cell(Rc::new(RefCell::new(value))));
             }
-            Op::Case(table) => {
+            Slow::Case(table) => {
                 let key = m.pop();
                 let mut values = code.cases[table].iter();
                 let Some((_, target)) = values.find(|(value, _)| equal_atoms(value, &key)) else {
@@ -632,20 +1105,20 @@ impl Interpreter {
                 };
                 m.current.pc = *target;
             }
-            Op::Ended { slot, target } => {
+            Slow::Ended { slot, target } => {
                 let place = m.current.base + slot;
                 if m.ended(place) {
                     m.leave(place);
                     m.current.pc = target;
                 }
             }
-            Op::Walk | Op::WalkBeside => {
+            Slow::Walk | Slow::WalkBeside => {
                 let walked = m.pop();
-                let place = if matches!(op, Op::Walk) { start(walked) } else { beside(walked) };
+                let place = if matches!(op, Slow::Walk) { start(walked) } else { beside(walked) };
                 let place = place.map_err(|kind| self.fail(kind))?;
                 self.machine.stack.extend(place);
             }
-            Op::WalkRange(count) => {
+            Slow::WalkRange(count) => {
                 let start = m.stack.len() - count;
                 let range = match &m.stack[start..] {
                     [first, last, options @ ..] => Range::of(first, last, options),
@@ -656,30 +1129,30 @@ impl Interpreter {
                 m.cut(start);
                 m.stack.extend(place);
             }
-            Op::Unwind { values, builders } => {
+            Slow::Unwind { values, builders } => {
                 let value = m.pop();
                 m.cut(m.stack.len() - values);
                 m.stack.push(value);
                 m.builders.truncate(m.builders.len() - builders);
             }
-            Op::Closure(function) => {
+            Slow::Closure(function) => {
                 let function = m.closure(function);
                 m.stack.push(Value::Function(function));
             }
-            Op::Group { group, cell } => {
+            Slow::Group { group, cell } => {
                 let group = &code.groups[group];
                 let env = m.capture(Some(Rc::clone(&group.members)), &group.captures);
                 m.make(cell, Upvalue::Group(env));
             }
-            Op::DefineVar(global) => self.globals.values[global] = Some(m.pop()),
-            Op::DefineFn { global, function } => {
+            Slow::DefineVar(global) => self.globals.values[global] = Some(m.pop()),
+            Slow::DefineFn { global, function } => {
                 self.operators.values[global] = Some(Operator::Function(m.closure(function)));
             }
-            Op::DefineMacro { global, function } => {
+            Slow::DefineMacro { global, function } => {
                 self.operators.values[global] = Some(Operator::Macro(m.closure(function)));
             }
-            Op::DefineMethod(method) => self.define_method(&code.methods[method])?,
-            Op::Catch { block, target } => {
+            Slow::DefineMethod(method) => self.define_method(&code.methods[method])?,
+            Slow::Catch { block, target } => {
                 let (name, cell) = &code.blocks[block];
                 let tag = Rc::new(name.clone());
                 m.make(*cell, Upvalue::Tag(Rc::clone(&tag)));
@@ -692,17 +1165,17 @@ impl Interpreter {
                     windows: m.windows.len(),
                 });
             }
-            Op::Uncatch => drop(m.catches.pop()),
-            Op::Throw(access) => self.throw(access)?,
-            Op::Dynamic { builtin, count, tail } => self.dispatch(&code.builtins[builtin], count, tail)?,
-            Op::Spread(call) => self.spread(code.calls[call], code)?,
-            Op::Sleep => {
+            Slow::Uncatch => drop(m.catches.pop()),
+            Slow::Throw(access) => self.throw(access)?,
+            Slow::Dynamic { builtin, count, tail } => self.dispatch(&code.builtins[builtin], count, tail)?,
+            Slow::Spread(call) => self.spread(code.calls[call], code)?,
+            Slow::Sleep => {
                 let seconds = m.pop();
                 let duration = duration(&seconds).map_err(|kind| self.fail(kind))?;
                 sleep(duration, &self.stop);
                 self.machine.stack.push(Value::Empty);
             }
-            Op::Print => {
+            Slow::Print => {
                 let (end, value) = (m.pop(), m.pop());
                 let Value::String(end) = &end else { return Err(self.fail(ErrorKind::NotAString(culprit(&end)))) };
                 if let Some(output) = &mut self.output {
@@ -712,12 +1185,40 @@ impl Interpreter {
                 }
                 self.machine.stack.push(value);
             }
-            Op::ListStart => m.builders.push(Vec::new()),
-            Op::ListPush => {
+            Slow::Make { make, count, tail } => self.make(&code.makes[make], count, tail)?,
+            Slow::Path(path) => {
+                let (key, base) = (m.pop(), m.pop());
+                let (rest, places) = &code.paths[path];
+                match along(&base, iter::once(&key).chain(rest)) {
+                    Ok(value) => m.stack.push(value),
+                    Err((step, kind)) => return Err(self.fail_at(kind, places[step])),
+                }
+            }
+            Slow::Record { made_as, count } => {
+                let given = m.stack.take_from(m.stack.len() - count);
+                match Record::new(&code.types[made_as], given) {
+                    Ok(record) => m.stack.push(Value::Record(Rc::new(record))),
+                    Err(kind) => return Err(self.fail_binding(kind, true)),
+                }
+            }
+            _ => unreachable!("a list is built and a binding bound in places of their own"),
+        }
+        Ok(())
+    }
+
+    fn build(&mut self, built: usize, code: &Code, base: usize) -> Result<(), Error> {
+        let (op, top) = code.cold[built];
+        if let Some(top) = top {
+            self.machine.stack.top = base + top;
+        }
+        let m = &mut self.machine;
+        match op {
+            Slow::ListStart => m.builders.push(Vec::new()),
+            Slow::ListPush => {
                 let value = m.pop();
                 m.building().push(value);
             }
-            Op::ListSplice => {
+            Slow::ListSplice => {
                 let value = m.pop();
                 match &value {
                     Value::Cons(_) | Value::Empty => m.building().extend(items(&value).cloned()),
@@ -725,15 +1226,15 @@ impl Interpreter {
                     _ => return Err(self.fail(ErrorKind::NotAListOrVector(culprit(&value)))),
                 }
             }
-            Op::ListEnd => {
+            Slow::ListEnd => {
                 let parts = m.builders.pop().expect(BUILDING);
                 m.stack.push(parts.into_iter().rfold(Value::Empty, |rest, first| Value::cons(first, rest, None)));
             }
-            Op::CallEnd(source) => {
+            Slow::CallEnd(source) => {
                 let parts = m.builders.pop().expect(BUILDING);
                 m.stack.push(written(parts, source));
             }
-            Op::VectorEnd(source) => {
+            Slow::VectorEnd(source) => {
                 let parts = m.builders.pop().expect(BUILDING);
                 let made = match literal(&parts[1..]) {
                     Some(Ok(vector)) => Value::Vector(Rc::new(vector)),
@@ -742,7 +1243,7 @@ impl Interpreter {
                 };
                 m.stack.push(made);
             }
-            Op::TableEnd(keys) => {
+            Slow::TableEnd(keys) => {
                 let values = m.builders.pop().expect(BUILDING);
                 let mut table = Table::sized(values.len());
                 for (key, value) in code.tables[keys].iter().zip(values) {
@@ -752,62 +1253,50 @@ impl Interpreter {
                 }
                 m.stack.push(Value::Table(Rc::new(table)));
             }
-            Op::Make { make, count, tail } => self.make(&code.makes[make], count, tail)?,
-            Op::Path(path) => {
-                let (key, base) = (m.pop(), m.pop());
-                let (rest, places) = &code.paths[path];
-                match along(&base, iter::once(&key).chain(rest)) {
-                    Ok(value) => m.stack.push(value),
-                    Err((step, kind)) => return Err(self.fail_at(kind, places[step])),
-                }
-            }
-            Op::Record { made_as, count } => {
-                let given = m.stack.drain(m.stack.len() - count..);
-                match Record::new(&code.types[made_as], given) {
-                    Ok(record) => m.stack.push(Value::Record(Rc::new(record))),
-                    Err(kind) => return Err(self.fail_binding(kind, true)),
-                }
-            }
-            Op::Markers(splice) => {
+            Slow::Markers(splice) => {
                 let operands = m.builders.pop().expect(BUILDING);
                 m.building().extend(operands.into_iter().map(|operand| Value::marker(operand, splice)));
             }
-            _ => self.bind(op, code)?,
+            _ => unreachable!("only a list is built"),
         }
         Ok(())
     }
 
-    fn bind(&mut self, op: &Op, code: &Code) -> Result<(), Error> {
+    fn bind(&mut self, bound: usize, code: &Code, base: usize) -> Result<usize, Error> {
+        let (op, top) = code.cold[bound];
+        if let Some(top) = top {
+            self.machine.stack.top = base + top;
+        }
         let m = &mut self.machine;
-        match *op {
-            Op::RestArgs(from) => {
-                let extras = m.stack.drain(m.current.base + from..);
+        match op {
+            Slow::RestArgs(from) => {
+                let extras = m.stack.take_from(m.current.base + from);
                 let rest = extras.rfold(Value::Empty, |rest, first| Value::cons(first, rest, None));
                 m.stack.push(rest);
             }
-            Op::Extras(from) => {
+            Slow::Extras(from) => {
                 m.windows.push(m.extras.len());
-                m.extras.extend(m.stack.drain(m.current.base + from..));
+                m.stack.move_into(m.current.base + from, &mut m.extras);
             }
-            Op::Keys { keys, called } => {
+            Slow::Keys { keys, called } => {
                 if let Err(kind) = check_keywords(m.binding(), &code.keys[keys]) {
                     return Err(self.fail_binding(kind, called));
                 }
             }
-            Op::Key { keyword, target } => {
+            Slow::Key { keyword, target } => {
                 if let Some(value) = passed(m.binding(), &code.symbols[keyword]) {
                     m.stack.push(value);
                     m.current.pc = target;
                 }
             }
-            Op::Whole { whole, target } => {
+            Slow::Whole { whole, target } => {
                 let given = code.wholes[whole].given(m.binding()).map_err(|kind| self.fail_binding(kind, true))?;
                 if let Some(vector) = given {
                     self.machine.stack.push(vector);
                     self.machine.current.pc = target;
                 }
             }
-            Op::Fill(whole) => {
+            Slow::Fill(whole) => {
                 let default = m.pop();
                 let whole = &code.wholes[whole];
                 let default = whole.default(&default).map_err(|kind| self.fail(kind))?;
@@ -815,20 +1304,20 @@ impl Interpreter {
                 let filled = filled.map_err(|kind| self.fail_binding(kind, true))?;
                 self.machine.stack.push(filled);
             }
-            Op::Missing(keyword) => {
+            Slow::Missing(keyword) => {
                 let keyword = Value::Keyword(code.symbols[keyword].clone());
                 return Err(self.fail_binding(ErrorKind::NotGiven(culprit(keyword)), true));
             }
-            Op::Match { required, tail, called } => {
+            Slow::Match { required, tail, called } => {
                 let value = m.pop();
                 if !m.matched(&value, required, tail) {
                     return Err(self.fail_binding(ErrorKind::NoMatch(culprit(&value)), called));
                 }
             }
-            Op::EndKeys => m.end_keys(),
-            _ => unreachable!("the loop and its other instructions run every other kind"),
+            Slow::EndKeys => m.end_keys(),
+            _ => unreachable!("only a binding is bound"),
         }
-        Ok(())
+        Ok(self.machine.current.pc)
     }
 
     fn throw(&mut self, access: Access) -> Result<(), Error> {
@@ -933,7 +1422,7 @@ impl Interpreter {
             self.machine.stack.push(Value::Record(Rc::new(made)));
             return Ok(());
         }
-        let values = m.stack.split_off(start);
+        let values: Vec<Value> = m.stack.take_from(start).collect();
         let pairs = keywords.iter().cloned().map(Value::Keyword).zip(values);
         m.stack.extend(pairs.flat_map(|(keyword, value)| [keyword, value]));
         match &self.operators.values[*global] {
@@ -1008,6 +1497,8 @@ impl Interpreter {
     #[inline]
     fn enter(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
         let m = &mut self.machine;
+        let start = m.stack.top - count;
+        m.stack.ensure(if tail { m.current.base } else { start }, code.deepest + count);
         let plain = code.cells == 0 && code.required == count;
         if !plain || m.waiting.len() >= self.depth_limit {
             return self.enter_fully(code, env, count, tail);
@@ -1050,26 +1541,16 @@ impl Interpreter {
         self.enter(code, env, 1, false)
     }
 
-    fn spread(&mut self, call: Op, code: &Code) -> Result<(), Error> {
+    fn spread(&mut self, call: Slow, code: &Code) -> Result<(), Error> {
         let m = &mut self.machine;
         let arguments = m.builders.pop().expect(BUILDING);
         let count = arguments.len();
         m.stack.extend(arguments);
         match call {
-            Op::Global { global, tail, .. } => {
-                let Some(Operator::Function(function)) = &self.operators.values[global] else {
-                    return self.enter_method(global, count, tail);
-                };
-                let (code, env) = (Rc::clone(&function.code), function.env.clone());
-                self.enter(code, env, count, tail)
-            }
-            Op::Local { callee, tail, .. } => {
-                let (group, member) = code.callees[callee];
-                let (code, env) = m.member(group, member);
-                self.enter(code, Some(env), count, tail)
-            }
-            Op::Builtin { builtin, .. } => self.builtin(builtin, count),
-            Op::Dynamic { builtin, tail, .. } => self.dispatch(&code.builtins[builtin], count, tail),
+            Slow::Global { global, tail, .. } => self.call_global(global, count, tail),
+            Slow::Local { callee, tail, .. } => self.call_local(code.callees[callee], count, tail),
+            Slow::Builtin { builtin, .. } => self.builtin(builtin, count),
+            Slow::Dynamic { builtin, tail, .. } => self.dispatch(&code.builtins[builtin], count, tail),
             _ => unreachable!("only a call spreads its arguments"),
         }
     }
@@ -1193,6 +1674,89 @@ fn check_keywords(extra: &[Value], keys: &[Symbol]) -> Result<(), ErrorKind> {
         [other, ..] => Err(ErrorKind::NotAKeyword(culprit(other))),
         [] => Ok(()),
     }
+}
+
+#[inline(always)]
+fn take(frame: &mut Window, from: Slot) -> Value {
+    mem::replace(&mut frame[usize::from(from)], Value::Empty)
+}
+
+#[inline(always)]
+fn truthy(frame: &mut Window, from: Slot, taken: bool) -> bool {
+    let value = &frame[usize::from(from)];
+    let truthy = !matches!(value, Value::False);
+    if taken && !value.is_plain() {
+        take(frame, from).release();
+    }
+    truthy
+}
+
+#[inline(always)]
+fn part(frame: &mut Window, into: Slot, from: Slot, taken: bool, part: impl Fn(&Cons) -> &Value) -> bool {
+    let Value::Cons(cell) = &frame[usize::from(from)] else { return false };
+    let value = part(cell).clone();
+    if taken {
+        take(frame, from).release();
+    }
+    put(frame, into, value);
+    true
+}
+
+#[inline(always)]
+fn emptied(frame: &mut Window, into: Slot, from: Slot, taken: bool) -> bool {
+    let result = match &frame[usize::from(from)] {
+        Value::Empty => Value::True,
+        Value::Cons(_) => Value::False,
+        _ => return false,
+    };
+    if taken {
+        take(frame, from).release();
+    }
+    put(frame, into, result);
+    true
+}
+
+#[inline(always)]
+fn fill_from(frame: &mut Window, into: Slot, from: Slot, taken: bool) {
+    let value = carry(frame, from, taken);
+    fill(frame, into, value);
+}
+
+#[inline(always)]
+fn put_from(frame: &mut Window, into: Slot, from: Slot, taken: bool) {
+    let value = carry(frame, from, taken);
+    put(frame, into, value);
+}
+
+#[inline(always)]
+fn clear(frame: &mut Window, from: Slot, count: Slot) {
+    for value in &mut frame[usize::from(from)..usize::from(from) + usize::from(count)] {
+        mem::replace(value, Value::Empty).release();
+    }
+}
+
+#[inline]
+fn put(frame: &mut Window, into: Slot, value: Value) {
+    mem::replace(&mut frame[usize::from(into)], value).release();
+}
+
+#[inline]
+fn float_pair(left: &Value, right: &Value) -> Option<(f64, f64)> {
+    match (left, right) {
+        (Value::Float(left), Value::Float(right)) => Some((left.get(), right.get())),
+        (Value::Float(_), _) | (_, Value::Float(_)) => Some((exact_float(left)?, exact_float(right)?)),
+        _ => None,
+    }
+}
+
+#[inline]
+fn carry(frame: &mut Window, from: Slot, taken: bool) -> Value {
+    if taken { mem::replace(&mut frame[usize::from(from)], Value::Empty) } else { frame[usize::from(from)].clone() }
+}
+
+#[inline]
+fn fill(frame: &mut Window, into: Slot, value: Value) {
+    mem::forget(mem::replace(&mut frame[usize::from(into)], value));
 }
 
 fn written(parts: Vec<Value>, source: u32) -> Value {

@@ -17,6 +17,12 @@ fn the_arguments_are_evaluated_before_the_function_is_looked_up() {
 }
 
 #[test]
+fn an_argument_is_read_before_a_later_argument_sets_its_variable() {
+    assert_eq!(load("(let ((a 1)) (+ a (begin (set a 5) a)))"), "6");
+    assert_eq!(load("(let ((a 1)) (list (< a (begin (set a 0) 2)) a))"), "(true 0)");
+}
+
+#[test]
 fn a_rest_parameter_takes_the_arguments_left_over() {
     assert_eq!(load("(fn f (a r...) r) (f 1 2 3)"), "(2 3)");
     assert_eq!(load("(fn f (a r...) r) (f 1)"), "()");

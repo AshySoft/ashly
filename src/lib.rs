@@ -24,6 +24,7 @@ mod real;
 mod record;
 mod sleep;
 mod sort;
+mod stack;
 mod strings;
 mod table;
 #[cfg(test)]
@@ -77,6 +78,7 @@ pub struct Interpreter {
     modules: Vec<Module>,
     paths: Vec<Arc<str>>,
     machine: Machine,
+    finished: Option<Value>,
     stop: Arc<AtomicBool>,
     expanding: Option<u32>,
     disassembly: Option<Output>,
@@ -95,6 +97,7 @@ impl Interpreter {
             modules: [USER, CORE].map(Module::new).into(),
             paths: vec![Arc::default(); 2],
             machine: Machine::default(),
+            finished: None,
             stop: Arc::default(),
             expanding: None,
             disassembly: None,

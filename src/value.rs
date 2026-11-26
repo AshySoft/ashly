@@ -116,7 +116,7 @@ impl Value {
 
     #[inline]
     pub(crate) fn release(self) {
-        if matches!(self, Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_)) {
+        if self.is_plain() {
             mem::forget(self);
         }
     }
@@ -127,6 +127,11 @@ impl Value {
             self,
             Self::Cons(_) | Self::Table(_) | Self::Record(_) | Self::Function(_) | Self::Comma(_) | Self::CommaAt(_)
         )
+    }
+
+    #[inline]
+    pub(crate) fn is_plain(&self) -> bool {
+        matches!(self, Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_))
     }
 
     pub(crate) fn is_list(&self) -> bool {

@@ -25,8 +25,67 @@ pub(crate) enum Tail {
     Keys,
 }
 
+pub(crate) type Slot = u16;
+
 #[derive(Clone, Copy)]
 pub(crate) enum Op {
+    Constant { into: Slot, index: u32 },
+    Move { into: Slot, from: Slot },
+    Take { into: Slot, from: Slot },
+    Store { into: Slot, from: Slot },
+    Put { into: Slot, from: Slot },
+    GetCell { into: Slot, cell: u32 },
+    GetCaptured { into: Slot, index: u32 },
+    GetGlobal { into: Slot, global: u32 },
+    SetCell { from: Slot, taken: bool, cell: u32 },
+    SetCaptured { from: Slot, taken: bool, index: u32 },
+    SetGlobal { from: Slot, taken: bool, global: u32 },
+    Clear { from: Slot, count: Slot },
+    Unwind { from: Slot, count: Slot },
+    Jump(u32),
+    JumpIfFalse { from: Slot, target: u32, taken: bool },
+    JumpIfTrue { from: Slot, target: u32, taken: bool },
+    Next { slot: Slot, target: u32 },
+    NextPair { slot: Slot, target: u32 },
+    Loop { slot: Slot, target: u32 },
+    Arithmetic { operator: Operator, into: Slot, left: Slot, right: Slot },
+    ArithmeticWith { operator: Operator, into: Slot, left: Slot, with: i16 },
+    Fold { operator: Operator, count: u8, at: Slot },
+    Compare { comparison: Comparison, into: Slot, left: Slot, right: Slot },
+    CompareWith { comparison: Comparison, into: Slot, left: Slot, with: i16 },
+    Unless { comparison: Comparison, left: Slot, right: Slot, target: u16 },
+    UnlessWith { comparison: Comparison, left: Slot, with: i16, target: u16 },
+    When { comparison: Comparison, left: Slot, right: Slot, target: u16 },
+    WhenWith { comparison: Comparison, left: Slot, with: i16, target: u16 },
+    First { into: Slot, from: Slot, taken: bool },
+    Rest { into: Slot, from: Slot, taken: bool },
+    Cons { into: Slot, first: Slot, rest: Slot, taken: u8 },
+    Empty { into: Slot, from: Slot, taken: bool },
+    Not { into: Slot, from: Slot, taken: bool },
+    Builtin { count: u8, at: Slot, builtin: u32 },
+    Call { count: u8, at: Slot, tail: bool },
+    Global { count: u8, at: Slot, global: u32 },
+    TailGlobal { count: u8, at: Slot, global: u32 },
+    Local { count: u8, at: Slot, callee: u32 },
+    TailLocal { count: u8, at: Slot, callee: u32 },
+    Return { from: Slot, count: Slot },
+    Build(u32),
+    Bind(u32),
+    Cold(u32),
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Side {
+    pub(crate) builtin: u32,
+    pub(crate) top: Slot,
+    pub(crate) taken: u8,
+}
+
+const _: () = assert!(size_of::<Op>() == 8);
+
+#[derive(Clone, Copy)]
+pub(crate) enum Slow {
+    Far { op: Op, target: usize },
     Constant(usize),
     Get(usize),
     Take(usize),
@@ -49,7 +108,10 @@ pub(crate) enum Op {
     Next { slot: usize, target: usize },
     NextPair { slot: usize, target: usize },
     Ended { slot: usize, target: usize },
+    Loop { slot: usize, target: usize },
+    Again { slot: usize, target: usize },
     NextRow { row: usize, target: usize },
+    NextRowAgain { row: usize, target: usize },
     Drop(usize),
     Unwind { values: usize, builders: usize },
     Closure(usize),
@@ -103,6 +165,8 @@ pub(crate) enum Op {
 pub(crate) struct Code {
     pub(crate) name: Option<Symbol>,
     pub(crate) ops: Vec<Op>,
+    pub(crate) cold: Vec<(Slow, Option<usize>)>,
+    pub(crate) sides: Vec<Side>,
     pub(crate) positions: Vec<Position>,
     pub(crate) constants: Vec<Value>,
     pub(crate) symbols: Vec<Symbol>,
@@ -111,7 +175,7 @@ pub(crate) struct Code {
     pub(crate) blocks: Vec<(Symbol, usize)>,
     pub(crate) builtins: Vec<(Builtin, Symbol)>,
     pub(crate) callees: Vec<(Access, usize)>,
-    pub(crate) calls: Vec<Op>,
+    pub(crate) calls: Vec<Slow>,
     pub(crate) keys: Vec<Box<[Symbol]>>,
     pub(crate) cases: Vec<Vec<(Value, usize)>>,
     pub(crate) tables: Vec<Box<[Value]>>,
@@ -124,6 +188,7 @@ pub(crate) struct Code {
     pub(crate) rows: Vec<Row>,
     pub(crate) updates: Vec<Update>,
     pub(crate) cells: usize,
+    pub(crate) deepest: usize,
     pub(crate) required: usize,
     pub(crate) more: bool,
 }
@@ -200,9 +265,12 @@ impl Code {
         code.constants.extend(arguments.iter().copied().cloned());
         code.builtins.push((Builtin::Call, call));
         let count = code.constants.len();
-        code.ops.extend((0..count).map(Op::Constant));
-        code.ops.extend([Op::Dynamic { builtin: 0, count, tail: false }, Op::Return]);
-        code.positions = vec![at; code.ops.len()];
+        let place = |index: usize| Slot::try_from(index).expect("a host passes fewer than 2^16 arguments");
+        code.ops.extend((0..count).map(|index| Op::Constant { into: place(index), index: index as u32 }));
+        code.cold.push((Slow::Dynamic { builtin: 0, count, tail: false }, Some(count)));
+        code.ops.extend([Op::Cold(0), Op::Return { from: 0, count: 1 }]);
+        code.sides = vec![Side::default(); code.ops.len()];
+        (code.positions, code.deepest) = (vec![at; code.ops.len()], count + 1);
         code
     }
 
@@ -219,7 +287,7 @@ impl Code {
             let _ = writeln!(out, " {}", located(at, names.paths));
         }
         for (index, (&op, at)) in self.ops.iter().zip(&self.positions).enumerate() {
-            let _ = writeln!(out, "{index:>6}  {:<8}  {}", at.to_string(), self.describe(op, names));
+            let _ = writeln!(out, "{index:>6}  {:<8}  {}", at.to_string(), self.describe(op, index, names));
         }
         for nested in &self.functions {
             out.push('\n');
@@ -231,7 +299,81 @@ impl Code {
         }
     }
 
-    fn describe(&self, op: Op, names: &Names<'_>) -> String {
+    fn describe(&self, op: Op, index: usize, names: &Names<'_>) -> String {
+        let builtin = || self.builtins[self.sides[index].builtin as usize].1.name();
+        match op {
+            Op::Constant { into, index } => format!("constant {} to {into}", self.constants[index as usize]),
+            Op::Move { into, from } | Op::Store { into, from } => format!("get {from} to {into}"),
+            Op::Take { into, from } | Op::Put { into, from } => format!("take {from} to {into}"),
+            Op::GetCell { into, cell } => format!("get-cell {cell} to {into}"),
+            Op::GetCaptured { into, index } => format!("get-captured {index} to {into}"),
+            Op::GetGlobal { into, global } => format!("get-global {} to {into}", names.globals[global as usize].name()),
+            Op::SetCell { from, cell, .. } => format!("set-cell {cell} from {from}"),
+            Op::SetCaptured { from, index, .. } => format!("set-captured {index} from {from}"),
+            Op::SetGlobal { from, global, .. } => {
+                format!("set-global {} from {from}", names.globals[global as usize].name())
+            }
+            Op::Clear { from, count } => format!("clear {count} at {from}"),
+            Op::Unwind { from, count } => format!("unwind {count} at {from}"),
+            Op::Jump(target) => format!("jump {target}"),
+            Op::JumpIfFalse { from, target, .. } => format!("jump-if-false {from} to {target}"),
+            Op::JumpIfTrue { from, target, .. } => format!("jump-if-true {from} to {target}"),
+            Op::Next { slot, target } => format!("next {slot} else {target}"),
+            Op::NextPair { slot, target } => format!("next-pair {slot} to {target}"),
+            Op::Loop { slot, target } => format!("loop {slot} to {target}"),
+            Op::Arithmetic { into, left, right, .. } => format!("arithmetic {} {left} {right} to {into}", builtin()),
+            Op::ArithmeticWith { into, left, with, .. } => {
+                format!("arithmetic {} {left} with {with} to {into}", builtin())
+            }
+            Op::Fold { count, at, .. } => format!("arithmetic {} {count} at {at}", builtin()),
+            Op::Compare { into, left, right, .. } => format!("compare {} {left} {right} to {into}", builtin()),
+            Op::CompareWith { into, left, with, .. } => format!("compare {} {left} with {with} to {into}", builtin()),
+            Op::Unless { left, right, target, .. } => format!("jump-unless {} {left} {right} to {target}", builtin()),
+            Op::When { left, right, target, .. } => format!("jump-when {} {left} {right} to {target}", builtin()),
+            Op::UnlessWith { left, with, target, .. } => {
+                format!("jump-unless {} {left} with {with} to {target}", builtin())
+            }
+            Op::WhenWith { left, with, target, .. } => {
+                format!("jump-when {} {left} with {with} to {target}", builtin())
+            }
+            Op::First { into, from, .. } => format!("first {from} to {into}"),
+            Op::Rest { into, from, .. } => format!("rest {from} to {into}"),
+            Op::Cons { into, first, rest, .. } => format!("cons {first} {rest} to {into}"),
+            Op::Empty { into, from, .. } => format!("empty? {from} to {into}"),
+            Op::Not { into, from, .. } => format!("not {from} to {into}"),
+            Op::Builtin { count, at, builtin } => {
+                format!("builtin {} {count} at {at}", self.builtins[builtin as usize].1.name())
+            }
+            Op::Call { count, at, tail } => format!("{} {count} at {at}{}", builtin(), if tail { " tail" } else { "" }),
+            Op::Global { count, at, global } => {
+                format!("call {} {count} at {at}", names.operators[global as usize].name())
+            }
+            Op::TailGlobal { count, at, global } => {
+                format!("call {} {count} at {at} tail", names.operators[global as usize].name())
+            }
+            Op::Local { count, at, callee } | Op::TailLocal { count, at, callee } => {
+                let (group, member) = self.callees[callee as usize];
+                let group = match group {
+                    Access::Cell(cell) => format!("cell {cell}"),
+                    Access::Own => "own".to_owned(),
+                    Access::Captured(index) => format!("captured {index}"),
+                };
+                let tail = if matches!(op, Op::TailLocal { .. }) { " tail" } else { "" };
+                format!("call-local {group} {member} {count} at {at}{tail}")
+            }
+            Op::Return { from, .. } => format!("return {from}"),
+            Op::Build(cold) | Op::Bind(cold) => self.describe_slow(self.cold[cold as usize].0, names),
+            Op::Cold(cold) => match self.cold[cold as usize].0 {
+                Slow::Far { op, target } => {
+                    let near = self.describe(op, index, names);
+                    format!("{} to {target}", near.rsplit_once(" to ").map_or(near.as_str(), |(test, _)| test))
+                }
+                slow => self.describe_slow(slow, names),
+            },
+        }
+    }
+
+    fn describe_slow(&self, op: Slow, names: &Names<'_>) -> String {
         let tail = |tail: bool| if tail { " tail" } else { "" };
         let access = |access: Access| match access {
             Access::Cell(cell) => format!("cell {cell}"),
@@ -239,17 +381,18 @@ impl Code {
             Access::Captured(index) => format!("captured {index}"),
         };
         match op {
-            Op::Constant(index) => format!("constant {}", self.constants[index]),
-            Op::Get(slot) => format!("get {slot}"),
-            Op::Take(slot) => format!("take {slot}"),
-            Op::GetCell(slot) => format!("get-cell {slot}"),
-            Op::GetCaptured(index) => format!("get-captured {index}"),
-            Op::GetGlobal(global) => format!("get-global {}", names.globals[global].name()),
-            Op::Set(slot) => format!("set {slot}"),
-            Op::SetCell(slot) => format!("set-cell {slot}"),
-            Op::SetCaptured(index) => format!("set-captured {index}"),
-            Op::SetGlobal(global) => format!("set-global {}", names.globals[global].name()),
-            Op::Update(update) => {
+            Slow::Far { target, .. } => format!("far {target}"),
+            Slow::Constant(index) => format!("constant {}", self.constants[index]),
+            Slow::Get(slot) => format!("get {slot}"),
+            Slow::Take(slot) => format!("take {slot}"),
+            Slow::GetCell(slot) => format!("get-cell {slot}"),
+            Slow::GetCaptured(index) => format!("get-captured {index}"),
+            Slow::GetGlobal(global) => format!("get-global {}", names.globals[global].name()),
+            Slow::Set(slot) => format!("set {slot}"),
+            Slow::SetCell(slot) => format!("set-cell {slot}"),
+            Slow::SetCaptured(index) => format!("set-captured {index}"),
+            Slow::SetGlobal(global) => format!("set-global {}", names.globals[global].name()),
+            Slow::Update(update) => {
                 let Update { holder, builtin, .. } = self.updates[update];
                 let holder = match holder {
                     Holder::Cell(cell) => format!("cell {cell}"),
@@ -258,90 +401,93 @@ impl Code {
                 };
                 format!("update {holder} {}", self.builtins[builtin].1.name())
             }
-            Op::MakeCell { slot, cell } => format!("make-cell {slot} in {cell}"),
-            Op::Pop => "pop".to_owned(),
-            Op::Jump(target) => format!("jump {target}"),
-            Op::JumpIfFalse(target) => format!("jump-if-false {target}"),
-            Op::Case(table) => {
+            Slow::MakeCell { slot, cell } => format!("make-cell {slot} in {cell}"),
+            Slow::Pop => "pop".to_owned(),
+            Slow::Jump(target) => format!("jump {target}"),
+            Slow::JumpIfFalse(target) => format!("jump-if-false {target}"),
+            Slow::Case(table) => {
                 let targets: Vec<String> =
                     self.cases[table].iter().map(|(value, target)| format!("{value} to {target}")).collect();
                 format!("case {}", targets.join(", "))
             }
-            Op::Walk => "walk".to_owned(),
-            Op::WalkBeside => "walk-beside".to_owned(),
-            Op::WalkRange(count) => format!("walk-range {count}"),
-            Op::Next { slot, target } => format!("next {slot} else {target}"),
-            Op::NextPair { slot, target } => format!("next-pair {slot} to {target}"),
-            Op::Ended { slot, target } => format!("ended {slot} then {target}"),
-            Op::NextRow { row, target } => {
+            Slow::Walk => "walk".to_owned(),
+            Slow::WalkBeside => "walk-beside".to_owned(),
+            Slow::WalkRange(count) => format!("walk-range {count}"),
+            Slow::Next { slot, target } => format!("next {slot} else {target}"),
+            Slow::NextPair { slot, target } => format!("next-pair {slot} to {target}"),
+            Slow::Ended { slot, target } => format!("ended {slot} then {target}"),
+            Slow::Loop { slot, target } => format!("loop {slot} to {target}"),
+            Slow::Again { slot, target } => format!("again {slot} to {target}"),
+            Slow::NextRowAgain { target, .. } => format!("next-row-again else {target}"),
+            Slow::NextRow { row, target } => {
                 let Row { slot, count, spread } = self.rows[row];
                 format!("next-row {slot} {count}{} else {target}", if spread { " spread" } else { "" })
             }
-            Op::Drop(values) => format!("drop {values}"),
-            Op::Unwind { values, builders } => format!("unwind {values} {builders}"),
-            Op::Closure(function) => format!("closure {function}"),
-            Op::Group { group, cell } => format!("group {group} in {cell}"),
-            Op::DefineVar(global) => format!("define-var {}", names.globals[global].name()),
-            Op::DefineFn { global, .. } => format!("define-fn {}", names.operators[global].name()),
-            Op::DefineMacro { global, .. } => format!("define-macro {}", names.operators[global].name()),
-            Op::DefineMethod(method) => {
+            Slow::Drop(values) => format!("drop {values}"),
+            Slow::Unwind { values, builders } => format!("unwind {values} {builders}"),
+            Slow::Closure(function) => format!("closure {function}"),
+            Slow::Group { group, cell } => format!("group {group} in {cell}"),
+            Slow::DefineVar(global) => format!("define-var {}", names.globals[global].name()),
+            Slow::DefineFn { global, .. } => format!("define-fn {}", names.operators[global].name()),
+            Slow::DefineMacro { global, .. } => format!("define-macro {}", names.operators[global].name()),
+            Slow::DefineMethod(method) => {
                 format!("define-method {}", names.operators[self.methods[method].global].name())
             }
-            Op::Catch { block, target } => format!("catch {} else {target}", self.blocks[block].0.name()),
-            Op::Uncatch => "uncatch".to_owned(),
-            Op::Throw(tag) => format!("throw {}", access(tag)),
-            Op::ListStart => "list-start".to_owned(),
-            Op::ListPush => "list-push".to_owned(),
-            Op::ListSplice => "list-splice".to_owned(),
-            Op::ListEnd => "list-end".to_owned(),
-            Op::CallEnd(_) => "call-end".to_owned(),
-            Op::VectorEnd(_) => "vector-end".to_owned(),
-            Op::TableEnd(table) => {
+            Slow::Catch { block, target } => format!("catch {} else {target}", self.blocks[block].0.name()),
+            Slow::Uncatch => "uncatch".to_owned(),
+            Slow::Throw(tag) => format!("throw {}", access(tag)),
+            Slow::ListStart => "list-start".to_owned(),
+            Slow::ListPush => "list-push".to_owned(),
+            Slow::ListSplice => "list-splice".to_owned(),
+            Slow::ListEnd => "list-end".to_owned(),
+            Slow::CallEnd(_) => "call-end".to_owned(),
+            Slow::VectorEnd(_) => "vector-end".to_owned(),
+            Slow::TableEnd(table) => {
                 let keys: Vec<String> = self.tables[table].iter().map(ToString::to_string).collect();
                 format!("table-end {}", keys.join(" "))
             }
-            Op::Markers(splice) => format!("markers{}", if splice { " splice" } else { "" }),
-            Op::Make { make, tail: is_tail, .. } => {
+            Slow::Markers(splice) => format!("markers{}", if splice { " splice" } else { "" }),
+            Slow::Make { make, tail: is_tail, .. } => {
                 let Make { global, keywords, .. } = &self.makes[make];
                 let keywords: Vec<String> = keywords.iter().map(|keyword| format!(":{}", keyword.name())).collect();
                 format!("make {} {}{}", names.operators[*global].name(), keywords.join(" "), tail(is_tail))
             }
-            Op::Path(path) => {
+            Slow::Path(path) => {
                 let keys: Vec<String> = self.paths[path].0.iter().map(ToString::to_string).collect();
                 format!("path {}", keys.join(" "))
             }
-            Op::Record { made_as, count } => format!("record {} {count}", self.types[made_as].name.name()),
-            Op::Arithmetic { builtin, .. } => format!("arithmetic {}", self.builtins[builtin].1.name()),
-            Op::Fold { builtin, count, .. } => format!("arithmetic {} {count}", self.builtins[builtin].1.name()),
-            Op::Compare { builtin, .. } => format!("compare {}", self.builtins[builtin].1.name()),
-            Op::First(_) => "first".to_owned(),
-            Op::Rest(_) => "rest".to_owned(),
-            Op::Cons(_) => "cons".to_owned(),
-            Op::Empty(_) => "empty?".to_owned(),
-            Op::Not => "not".to_owned(),
-            Op::Print => "print".to_owned(),
-            Op::Sleep => "sleep".to_owned(),
-            Op::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].1.name()),
-            Op::Global { global, count, tail: is_tail } => {
+            Slow::Record { made_as, count } => format!("record {} {count}", self.types[made_as].name.name()),
+            Slow::Arithmetic { builtin, .. } => format!("arithmetic {}", self.builtins[builtin].1.name()),
+            Slow::Fold { builtin, count, .. } => format!("arithmetic {} {count}", self.builtins[builtin].1.name()),
+            Slow::Compare { builtin, .. } => format!("compare {}", self.builtins[builtin].1.name()),
+            Slow::First(_) => "first".to_owned(),
+            Slow::Rest(_) => "rest".to_owned(),
+            Slow::Cons(_) => "cons".to_owned(),
+            Slow::Empty(_) => "empty?".to_owned(),
+            Slow::Not => "not".to_owned(),
+            Slow::Print => "print".to_owned(),
+            Slow::Sleep => "sleep".to_owned(),
+            Slow::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].1.name()),
+            Slow::Global { global, count, tail: is_tail } => {
                 format!("call {} {count}{}", names.operators[global].name(), tail(is_tail))
             }
-            Op::Local { callee, count, tail: is_tail } => {
+            Slow::Local { callee, count, tail: is_tail } => {
                 let (group, member) = self.callees[callee];
                 format!("call-local {} {member} {count}{}", access(group), tail(is_tail))
             }
-            Op::Dynamic { builtin, count, tail: is_tail } => {
+            Slow::Dynamic { builtin, count, tail: is_tail } => {
                 format!("{} {count}{}", self.builtins[builtin].1.name(), tail(is_tail))
             }
-            Op::Spread(call) => format!("spread {}", self.describe(self.calls[call], names)),
-            Op::Return => "return".to_owned(),
-            Op::RestArgs(from) => format!("rest-args {from}"),
-            Op::Extras(from) => format!("extras {from}"),
-            Op::Keys { .. } => "keys".to_owned(),
-            Op::Key { keyword, target } => format!("key :{} to {target}", self.symbols[keyword].name()),
-            Op::Whole { whole, target } => format!("whole :{} to {target}", self.wholes[whole].name.name()),
-            Op::Fill(whole) => format!("fill :{}", self.wholes[whole].name.name()),
-            Op::Missing(keyword) => format!("missing :{}", self.symbols[keyword].name()),
-            Op::Match { required, tail, .. } => {
+            Slow::Spread(call) => format!("spread {}", self.describe_slow(self.calls[call], names)),
+            Slow::Return => "return".to_owned(),
+            Slow::RestArgs(from) => format!("rest-args {from}"),
+            Slow::Extras(from) => format!("extras {from}"),
+            Slow::Keys { .. } => "keys".to_owned(),
+            Slow::Key { keyword, target } => format!("key :{} to {target}", self.symbols[keyword].name()),
+            Slow::Whole { whole, target } => format!("whole :{} to {target}", self.wholes[whole].name.name()),
+            Slow::Fill(whole) => format!("fill :{}", self.wholes[whole].name.name()),
+            Slow::Missing(keyword) => format!("missing :{}", self.symbols[keyword].name()),
+            Slow::Match { required, tail, .. } => {
                 let tail = match tail {
                     Tail::None => "",
                     Tail::Rest => " rest",
@@ -349,7 +495,7 @@ impl Code {
                 };
                 format!("match {required}{tail}")
             }
-            Op::EndKeys => "end-keys".to_owned(),
+            Slow::EndKeys => "end-keys".to_owned(),
         }
     }
 }

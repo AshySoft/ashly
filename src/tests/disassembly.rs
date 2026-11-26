@@ -15,10 +15,10 @@ fn disassembled(text: &str) -> Vec<String> {
 #[test]
 fn each_top_level_form_lists_its_instructions_beside_their_lines_and_columns() {
     let listings = disassembled("(var a 1)\n(+ a\n  (- a))");
-    let first = "top level a.ash:1:1\n     0  1:1       constant 1\n     1  1:1       define-var #a/a\n     \
-        2  1:1       constant #a/a\n     3  1:1       return\n";
-    let second = "top level a.ash:2:1\n     0  2:1       get-global #a/a\n     1  3:3       get-global #a/a\n     \
-        2  3:3       arithmetic - 1\n     3  2:1       arithmetic +\n     4  2:1       return\n";
+    let first = "top level a.ash:1:1\n     0  1:1       constant 1 to 0\n     1  1:1       define-var #a/a\n     \
+        2  1:1       constant #a/a to 0\n     3  1:1       return 0\n";
+    let second = "top level a.ash:2:1\n     0  2:1       get-global #a/a to 0\n     1  3:3       get-global #a/a to 1\n     \
+        2  3:3       arithmetic - 1 at 1\n     3  2:1       arithmetic + 0 1 to 0\n     4  2:1       return 0\n";
     assert_eq!(listings, [first, second]);
 }
 
@@ -32,8 +32,8 @@ fn each_function_lists_after_the_form_holding_it() {
 #[test]
 fn a_call_ending_a_function_lists_as_a_tail_call() {
     let listing = disassembled("(fn f (n) (if n (f n) (list (f n))))").remove(0);
-    assert!(listing.contains("call #a/f 1 tail\n"), "{listing}");
-    assert!(listing.contains("call #a/f 1\n"), "{listing}");
+    assert!(listing.contains("call #a/f 1 at 1 tail\n"), "{listing}");
+    assert!(listing.contains("call #a/f 1 at 1\n"), "{listing}");
 }
 
 fn body(form: &str) -> Vec<String> {
@@ -65,42 +65,42 @@ fn a_call_of_constant_numbers_lists_as_its_value() {
         ("(odd? 3)", "true"),
         ("(zero? (- 2 2))", "true"),
     ] {
-        assert_eq!(body(form), [&format!("constant {value}"), "return"], "{form}");
+        assert_eq!(body(form), [&format!("constant {value} to 1"), "return 1"], "{form}");
     }
 }
 
 #[test]
 fn a_call_of_constant_numbers_folds_where_it_stands() {
-    assert_eq!(body("(* a (/ pi 2))"), ["take 0", "constant 1.5707963267948966", "arithmetic *", "return"]);
-    assert_eq!(body("(list (+ 1 2))"), ["constant 3", "builtin list 1", "return"]);
+    assert_eq!(body("(* a (/ pi 2))"), ["constant 1.5707963267948966 to 2", "arithmetic * 0 2 to 1", "return 1"]);
+    assert_eq!(body("(list (+ 1 2))"), ["constant 3 to 1", "builtin list 1 at 1", "return 1"]);
     let macro_call = "(macro m (x) `(* ,x (/ pi 2))) (fn f () (m 4))";
-    assert!(disassembled(macro_call).concat().contains("constant 6.283185307179586\n"));
+    assert!(disassembled(macro_call).concat().contains("constant 6.283185307179586 to 0\n"));
 }
 
 #[test]
 fn a_call_that_would_be_an_error_is_left_to_run() {
     for (form, call) in [
-        ("(/ 1 0)", "arithmetic /"),
-        ("(expt 2 1000000)", "builtin expt 2"),
-        ("(+ 1 :a)", "arithmetic +"),
-        ("(abs)", "builtin abs 0"),
-        ("(log 0)", "builtin log 1"),
-        ("(even? 1.5)", "builtin even? 1"),
+        ("(/ 1 0)", "arithmetic / 1 with 0 to 1"),
+        ("(expt 2 1000000)", "builtin expt 2 at 1"),
+        ("(+ 1 :a)", "arithmetic + 1 2 to 1"),
+        ("(abs)", "builtin abs 0 at 1"),
+        ("(log 0)", "builtin log 1 at 1"),
+        ("(even? 1.5)", "builtin even? 1 at 1"),
     ] {
         let listed = body(form);
-        assert_eq!(listed[listed.len() - 2..], [call, "return"], "{form}");
+        assert_eq!(listed[listed.len() - 2..], [call, "return 1"], "{form}");
     }
 }
 
 #[test]
 fn a_call_of_anything_but_constant_numbers_is_left_to_run() {
     for (form, call) in [
-        ("(+ a 1)", "arithmetic +"),
-        ("(let ((pi 1)) (+ pi 1))", "arithmetic +"),
-        ("(list 1 2)", "builtin list 2"),
-        ("(number? 1)", "builtin number? 1"),
-        ("(identity 1)", "builtin identity 1"),
-        ("(not 1)", "not"),
+        ("(+ a 1)", "arithmetic + 0 with 1 to 1"),
+        ("(let ((pi 1)) (+ pi 1))", "arithmetic + 1 with 1 to 2"),
+        ("(list 1 2)", "builtin list 2 at 1"),
+        ("(number? 1)", "builtin number? 1 at 1"),
+        ("(identity 1)", "builtin identity 1 at 1"),
+        ("(not 1)", "not 1 to 1"),
     ] {
         assert!(body(form).contains(&call.to_owned()), "{form}: {:?}", body(form));
     }
@@ -108,12 +108,41 @@ fn a_call_of_anything_but_constant_numbers_is_left_to_run() {
 
 #[test]
 fn a_variable_is_taken_where_it_is_read_last() {
-    assert_eq!(body("(list a a)"), ["get 0", "take 0", "builtin list 2", "return"]);
-    let changed = ["take 0", "constant 0", "constant 1", "builtin put 3", "set 0", "pop", "take 0", "return"];
+    assert_eq!(body("(list a a)"), ["get 0 to 1", "take 0 to 2", "builtin list 2 at 1", "return 1"]);
+    let changed =
+        ["take 0 to 1", "constant 0 to 2", "constant 1 to 3", "builtin put 3 at 1", "take 1 to 0", "return 0"];
     assert_eq!(body("(begin (set a (put a 0 1)) a)"), changed);
-    assert!(body("(for (i 3) (list a))").contains(&"get 0".to_owned()));
-    assert!(body("(for (i 3) (set a (list a)))").contains(&"take 0".to_owned()));
-    assert!(body("(while a (list a))").iter().all(|op| op != "take 0"));
+    assert!(body("(for (i 3) (list a))").contains(&"get 0 to 5".to_owned()));
+    assert!(body("(for (i 3) (set a (list a)))").contains(&"take 0 to 5".to_owned()));
+    assert!(body("(while a (list a))").iter().all(|op| !op.starts_with("take 0")));
+}
+
+#[test]
+fn a_variable_is_read_and_set_where_it_stands() {
+    assert_eq!(body("(+ a 1)"), ["arithmetic + 0 with 1 to 1", "return 1"]);
+    assert_eq!(body("(begin (set a (+ a 1)) a)"), ["arithmetic + 0 with 1 to 0", "return 0"]);
+}
+
+#[test]
+fn a_comparison_deciding_a_branch_jumps_by_itself() {
+    let listed =
+        ["jump-unless < 0 with 2 to 2", "return 0", "arithmetic - 0 with 1 to 1", "call #a/f 1 at 1 tail", "return 1"];
+    assert_eq!(body("(if (< a 2) a (f (- a 1)))"), listed);
+}
+
+#[test]
+fn and_or_and_not_deciding_a_branch_jump_straight_to_its_choice() {
+    let tests = ["jump-unless < 0 with 2 to 4", "jump-when = 0 with 3 to 4"];
+    assert_eq!(body("(if (and (< a 2) (not (= a 3))) 1 2)")[..2], tests);
+    let tests = ["jump-when < 0 with 2 to 2", "jump-unless > 0 with 9 to 4"];
+    assert_eq!(body("(if (or (< a 2) (> a 9)) 1 2)")[..2], tests);
+}
+
+#[test]
+fn a_loop_tests_for_its_end_after_each_turn() {
+    let listed =
+        ["constant 3 to 1", "walk", "jump 4", "arithmetic + 0 4 to 0", "loop 1 to 3", "again 1 to 3", "return 1"];
+    assert_eq!(body("(for (i 3) (set a (+ a i)))"), listed);
 }
 
 #[test]
@@ -121,7 +150,7 @@ fn a_held_variable_is_updated_by_what_makes_its_value_from_it() {
     for (form, op) in [
         ("(fn () (set a (put a 0 1)))", "update captured 0 put\n"),
         ("(begin (fn () a) (set a (append a a...)))", "update cell 0 append\n"),
-        ("(fn () (set a (put (list a) 0 1)))", "set-captured 0\n"),
+        ("(fn () (set a (put (list a) 0 1)))", "set-captured 0 from 0\n"),
         ("(begin (var v 1) (fn () (set v (put v 0 2))))", "update #a/v put\n"),
     ] {
         let form = if form.contains("var") { form.to_owned() } else { format!("(fn f (a) {form})") };

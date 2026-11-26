@@ -1,5 +1,5 @@
-use std::iter;
 use std::rc::Rc;
+use std::{iter, mem, slice};
 
 use crate::Interpreter;
 use crate::analyzer::{
@@ -7,13 +7,19 @@ use crate::analyzer::{
     Target, Template, Variable,
 };
 use crate::builtins::Builtin;
-use crate::code::{self, Access, Code, GroupCode, Holder, Nested, Op, Row, Tail, Update};
+use crate::code::{self, Access, Code, GroupCode, Holder, Nested, Op, Row, Side, Slot, Slow, Tail, Update};
 use crate::error::Position;
 use crate::liveness::{mark_form, mark_function};
 use crate::record::{Type, Whole};
 use crate::value::{Symbol, Value};
+use crate::walk::PLACE;
 
 const ZIP: &str = "zip";
+
+enum Right {
+    Slot(Slot),
+    With(i16),
+}
 
 #[derive(Clone)]
 enum Entity {
@@ -39,6 +45,7 @@ struct State {
     depth: usize,
     builders: usize,
     windows: usize,
+    label: usize,
     exits: Vec<Exit>,
 }
 
@@ -78,7 +85,7 @@ impl Entity {
 impl State {
     fn new(id: usize, group: Option<Rc<Group>>, captures: usize, name: Option<Symbol>) -> Self {
         let code = Code { name, ..Code::default() };
-        Self { id, group, captures, code, depth: 0, builders: 0, windows: 0, exits: Vec::new() }
+        Self { id, group, captures, code, depth: 0, builders: 0, windows: 0, label: 0, exits: Vec::new() }
     }
 }
 
@@ -100,80 +107,425 @@ impl<'a> Compiler<'a> {
     }
 
     fn close(&mut self, at: Position) -> Rc<Code> {
-        self.emit(Op::Return, at);
+        self.emit(Slow::Return, at);
         Rc::new(self.states.pop().expect("a function is being compiled").code)
     }
 
-    fn emit(&mut self, op: Op, at: Position) -> usize {
+    fn emit(&mut self, op: Slow, at: Position) -> usize {
+        if matches!(op, Slow::Return)
+            && let Some((from, _)) = self.last_read()
+            && let Ok(count) = Slot::try_from(self.state().depth)
+        {
+            self.unemit();
+            self.state().depth -= 1;
+            return self.emit_op(Op::Return { from, count }, Side::default(), at);
+        }
         let (pushed, popped) = match op {
-            Op::Constant(_)
-            | Op::Get(_)
-            | Op::Take(_)
-            | Op::GetCell(_)
-            | Op::GetCaptured(_)
-            | Op::GetGlobal(_)
-            | Op::Closure(_)
-            | Op::ListEnd
-            | Op::CallEnd(_)
-            | Op::VectorEnd(_)
-            | Op::TableEnd(_)
-            | Op::Spread(_)
-            | Op::RestArgs(_)
-            | Op::Missing(_)
-            | Op::Next { .. } => (1, 0),
-            Op::Walk | Op::WalkBeside => (3, 1),
-            Op::WalkRange(count) => (3, count),
-            Op::Pop
-            | Op::JumpIfFalse(_)
-            | Op::Case(_)
-            | Op::DefineVar(_)
-            | Op::ListPush
-            | Op::ListSplice
-            | Op::Throw(_)
-            | Op::Return => (0, 1),
-            Op::Match { required, tail, .. } => (required + usize::from(tail == Tail::Rest), 1),
-            Op::Arithmetic { .. } | Op::Compare { .. } | Op::Cons(_) | Op::Print | Op::Path(_) => (1, 2),
-            Op::Drop(values) | Op::Unwind { values, .. } => (0, values),
-            Op::Builtin { count, .. }
-            | Op::Fold { count, .. }
-            | Op::Global { count, .. }
-            | Op::Local { count, .. }
-            | Op::Dynamic { count, .. }
-            | Op::Record { count, .. }
-            | Op::Make { count, .. } => (1, count),
+            Slow::Constant(_)
+            | Slow::Get(_)
+            | Slow::Take(_)
+            | Slow::GetCell(_)
+            | Slow::GetCaptured(_)
+            | Slow::GetGlobal(_)
+            | Slow::Closure(_)
+            | Slow::ListEnd
+            | Slow::CallEnd(_)
+            | Slow::VectorEnd(_)
+            | Slow::TableEnd(_)
+            | Slow::Spread(_)
+            | Slow::RestArgs(_)
+            | Slow::Missing(_)
+            | Slow::Next { .. }
+            | Slow::Loop { .. } => (1, 0),
+            Slow::Walk | Slow::WalkBeside => (3, 1),
+            Slow::WalkRange(count) => (3, count),
+            Slow::Pop
+            | Slow::JumpIfFalse(_)
+            | Slow::Case(_)
+            | Slow::DefineVar(_)
+            | Slow::ListPush
+            | Slow::ListSplice
+            | Slow::Throw(_)
+            | Slow::Return => (0, 1),
+            Slow::Match { required, tail, .. } => (required + usize::from(tail == Tail::Rest), 1),
+            Slow::Arithmetic { .. } | Slow::Compare { .. } | Slow::Cons(_) | Slow::Print | Slow::Path(_) => (1, 2),
+            Slow::Drop(values) | Slow::Unwind { values, .. } => (0, values),
+            Slow::Builtin { count, .. }
+            | Slow::Fold { count, .. }
+            | Slow::Global { count, .. }
+            | Slow::Local { count, .. }
+            | Slow::Dynamic { count, .. }
+            | Slow::Record { count, .. }
+            | Slow::Make { count, .. } => (1, count),
             _ => (0, 0),
         };
         let state = self.state();
         match op {
-            Op::ListStart => state.builders += 1,
-            Op::ListEnd | Op::CallEnd(_) | Op::VectorEnd(_) | Op::TableEnd(_) | Op::Markers(_) | Op::Spread(_) => {
+            Slow::ListStart => state.builders += 1,
+            Slow::ListEnd
+            | Slow::CallEnd(_)
+            | Slow::VectorEnd(_)
+            | Slow::TableEnd(_)
+            | Slow::Markers(_)
+            | Slow::Spread(_) => {
                 state.builders -= 1;
             }
-            Op::Match { tail: Tail::Keys, .. } | Op::Extras(_) => state.windows += 1,
-            Op::EndKeys => state.windows -= 1,
+            Slow::Match { tail: Tail::Keys, .. } | Slow::Extras(_) => state.windows += 1,
+            Slow::EndKeys => state.windows -= 1,
             _ => {}
         }
-        state.depth = state.depth + pushed - popped;
-        state.code.ops.push(op);
-        state.code.positions.push(at);
-        state.code.ops.len() - 1
+        let depth = state.depth;
+        state.depth = depth + pushed - popped;
+        state.code.deepest = state.code.deepest.max(depth + 1).max(state.depth + 1);
+        if let Some((hot, side)) = hot(op, depth) {
+            if let Op::Clear { from, count } = hot
+                && let Some(Op::Clear { from: before, count: cleared }) = self.state().code.ops.last().copied()
+                && self.state().label != self.state().code.ops.len()
+                && from + count == before
+            {
+                self.unemit();
+                return self.emit_op(Op::Clear { from, count: count + cleared }, side, at);
+            }
+            return self.emit_op(hot, side, at);
+        }
+        let code = &mut self.state().code;
+        let cold = u32::try_from(code.cold.len()).expect("a function has fewer than 2^32 instructions");
+        let keeps = matches!(op, Slow::RestArgs(_) | Slow::Extras(_) | Slow::NextRowAgain { .. });
+        code.cold.push((op, (!keeps).then_some(depth)));
+        let binds = matches!(
+            op,
+            Slow::RestArgs(_)
+                | Slow::Extras(_)
+                | Slow::Keys { .. }
+                | Slow::Key { .. }
+                | Slow::Whole { .. }
+                | Slow::Fill(_)
+                | Slow::Missing(_)
+                | Slow::Match { .. }
+                | Slow::EndKeys
+        );
+        let builds = matches!(
+            op,
+            Slow::ListStart
+                | Slow::ListPush
+                | Slow::ListSplice
+                | Slow::ListEnd
+                | Slow::CallEnd(_)
+                | Slow::VectorEnd(_)
+                | Slow::TableEnd(_)
+                | Slow::Markers(_)
+        );
+        let op = match (binds, builds) {
+            (true, _) => Op::Bind(cold),
+            (_, true) => Op::Build(cold),
+            _ => Op::Cold(cold),
+        };
+        self.emit_op(op, Side::default(), at)
+    }
+
+    fn emit_op(&mut self, op: Op, side: Side, at: Position) -> usize {
+        let code = &mut self.state().code;
+        code.ops.push(op);
+        code.sides.push(side);
+        code.positions.push(at);
+        code.ops.len() - 1
+    }
+
+    fn unemit(&mut self) {
+        let code = &mut self.state().code;
+        code.ops.pop();
+        code.sides.pop();
+        code.positions.pop();
+    }
+
+    fn last_read(&mut self) -> Option<(Slot, bool)> {
+        let state = self.state();
+        let top = Slot::try_from(state.depth.checked_sub(1)?).ok()?;
+        if state.label == state.code.ops.len() {
+            return None;
+        }
+        match *state.code.ops.last()? {
+            Op::Take { into, from } if into == top => Some((from, true)),
+            Op::Move { into, from } if into == top => Some((from, false)),
+            _ => None,
+        }
+    }
+
+    fn reserve(&mut self) {
+        let state = self.state();
+        state.depth += 1;
+        state.code.deepest = state.code.deepest.max(state.depth + 1);
+    }
+
+    fn fits(&mut self, more: usize) -> bool {
+        self.state().depth + more < usize::from(Slot::MAX)
+    }
+
+    fn operand(&mut self, node: &Node, later: &[Node]) -> (Slot, bool) {
+        if let Kind::Local(local, last) = &node.kind
+            && !local.captured.get()
+            && !later.iter().any(|node| disturbs(node, local))
+        {
+            self.reserve();
+            return (slot(local.slot.get()), last.get());
+        }
+        self.node(node, false);
+        (slot(self.state().depth - 1), true)
+    }
+
+    fn operands(&mut self, left: &Node, right: &Node) -> (Slot, Right, u8) {
+        if let Some(with) = small(right) {
+            let (left, taken) = self.operand(left, &[]);
+            self.reserve();
+            return (left, Right::With(with), u8::from(taken));
+        }
+        let (left, left_taken) = self.operand(left, slice::from_ref(right));
+        let (right, right_taken) = self.operand(right, &[]);
+        (left, Right::Slot(right), u8::from(left_taken) | u8::from(right_taken) << 1)
+    }
+
+    fn operation(&mut self, callee: &Callee, arguments: &[Node], into: Option<usize>, at: Position) -> bool {
+        let Callee::Builtin(builtin, name) = callee else { return false };
+        let operates = matches!(
+            (builtin, arguments.len()),
+            (Builtin::Arithmetic(_) | Builtin::Compare(_) | Builtin::Cons, 2)
+                | (Builtin::First | Builtin::Rest | Builtin::Empty | Builtin::Not, 1)
+        );
+        if !operates || !self.fits(3) {
+            return false;
+        }
+        let depth = self.state().depth;
+        let builtin_index = push(&mut self.state().code.builtins, (*builtin, name.clone()));
+        let top = slot(depth);
+        let into = into.map_or(top, slot);
+        let (op, taken) = match (*builtin, arguments) {
+            (Builtin::Arithmetic(operator), [left, right]) => match self.operands(left, right) {
+                (left, Right::With(with), taken) => (Op::ArithmeticWith { operator, into, left, with }, taken),
+                (left, Right::Slot(right), taken) => (Op::Arithmetic { operator, into, left, right }, taken),
+            },
+            (Builtin::Compare(comparison), [left, right]) => match self.operands(left, right) {
+                (left, Right::With(with), taken) => (Op::CompareWith { comparison, into, left, with }, taken),
+                (left, Right::Slot(right), taken) => (Op::Compare { comparison, into, left, right }, taken),
+            },
+            (Builtin::Cons, [first, rest]) => {
+                let (first, first_taken) = self.operand(first, slice::from_ref(rest));
+                let (rest, rest_taken) = self.operand(rest, &[]);
+                let taken = u8::from(first_taken) | u8::from(rest_taken) << 1;
+                (Op::Cons { into, first, rest, taken }, taken)
+            }
+            (single, [argument]) => {
+                let (from, taken) = self.operand(argument, &[]);
+                let taken = taken && from != into;
+                let op = match single {
+                    Builtin::First => Op::First { into, from, taken },
+                    Builtin::Rest => Op::Rest { into, from, taken },
+                    Builtin::Empty => Op::Empty { into, from, taken },
+                    _ => Op::Not { into, from, taken },
+                };
+                (op, u8::from(taken))
+            }
+            _ => unreachable!("only an operation's builtins are operated"),
+        };
+        let builtin = u32::try_from(builtin_index).expect("a function has fewer than 2^32 builtins");
+        self.emit_op(op, Side { builtin, top, taken }, at);
+        self.state().depth = depth + usize::from(usize::from(into) == depth);
+        true
+    }
+
+    fn condition(&mut self, test: &Node, holds: bool, at: Position) -> Vec<usize> {
+        if let Some((first, second)) = both(test) {
+            let mut jumps = self.condition(first, false, at);
+            if holds {
+                let taken = self.condition(second, true, at);
+                for jump in mem::replace(&mut jumps, taken) {
+                    self.patch(jump);
+                }
+            } else {
+                jumps.extend(self.condition(second, false, at));
+            }
+            return jumps;
+        }
+        if let Some((first, second)) = either(test) {
+            let mut jumps = self.condition(first, true, at);
+            if holds {
+                jumps.extend(self.condition(second, true, at));
+            } else {
+                let taken = self.condition(second, false, at);
+                for jump in mem::replace(&mut jumps, taken) {
+                    self.patch(jump);
+                }
+            }
+            return jumps;
+        }
+        if let Kind::Call(callee, arguments) = &test.kind
+            && let (Callee::Builtin(Builtin::Not, _), [inner]) = (&**callee, &**arguments)
+        {
+            return self.condition(inner, !holds, at);
+        }
+        vec![self.test(test, holds, at)]
+    }
+
+    fn test(&mut self, test: &Node, holds: bool, at: Position) -> usize {
+        let depth = self.state().depth;
+        if let Kind::Call(callee, arguments) = &test.kind
+            && let Callee::Builtin(Builtin::Compare(comparison), name) = &**callee
+            && let [left, right] = &**arguments
+            && self.fits(3)
+        {
+            let comparison = *comparison;
+            let builtin = push(&mut self.state().code.builtins, (Builtin::Compare(comparison), name.clone()));
+            let (op, taken) = match (self.operands(left, right), holds) {
+                ((left, Right::With(with), taken), true) => (Op::WhenWith { comparison, left, with, target: 0 }, taken),
+                ((left, Right::With(with), taken), false) => {
+                    (Op::UnlessWith { comparison, left, with, target: 0 }, taken)
+                }
+                ((left, Right::Slot(right), taken), true) => (Op::When { comparison, left, right, target: 0 }, taken),
+                ((left, Right::Slot(right), taken), false) => {
+                    (Op::Unless { comparison, left, right, target: 0 }, taken)
+                }
+            };
+            let builtin = u32::try_from(builtin).expect("a function has fewer than 2^32 builtins");
+            let jump = self.emit_op(op, Side { builtin, top: slot(depth), taken }, test.at);
+            self.state().depth = depth;
+            return jump;
+        }
+        if !self.fits(1) {
+            self.node(test, false);
+            if holds {
+                self.emit(Slow::Not, at);
+            }
+            return self.emit(Slow::JumpIfFalse(0), at);
+        }
+        let (from, taken) = self.operand(test, &[]);
+        let op =
+            if holds { Op::JumpIfTrue { from, target: 0, taken } } else { Op::JumpIfFalse { from, target: 0, taken } };
+        let jump = self.emit_op(op, Side::default(), at);
+        self.state().depth = depth;
+        jump
+    }
+
+    fn effect(&mut self, node: &Node) {
+        match &node.kind {
+            Kind::Constant(_) => {}
+            Kind::Local(local, _) if !local.captured.get() => {}
+            Kind::Begin(body) => self.effects(body),
+            Kind::If(parts) => self.choose(parts, node.at),
+            Kind::Let(bindings, body) => {
+                let depth = self.state().depth;
+                for Binding { target, value, at } in bindings {
+                    self.node(value, false);
+                    self.name(target, *at, false);
+                }
+                self.effects(body);
+                let values = self.state().depth - depth;
+                if values > 0 {
+                    self.emit(Slow::Drop(values), node.at);
+                }
+            }
+            Kind::Set(pairs) => self.set(pairs, node.at, false),
+            Kind::For(binding, body) => {
+                self.walk(binding, body, node.at);
+                self.state().depth -= 1;
+            }
+            _ => {
+                self.node(node, false);
+                self.emit(Slow::Pop, node.at);
+            }
+        }
+    }
+
+    fn choose(&mut self, parts: &[Node], at: Position) {
+        let (choices, otherwise) = parts.as_chunks();
+        let depth = self.state().depth;
+        let quiet = otherwise.iter().all(|node| matches!(&node.kind, Kind::Constant(_)));
+        let mut ends = Vec::with_capacity(choices.len());
+        for (index, [test, then]) in choices.iter().enumerate() {
+            let skips = self.condition(test, false, at);
+            self.effect(then);
+            if !quiet || index + 1 < choices.len() {
+                ends.push(self.emit(Slow::Jump(0), at));
+            }
+            for skip in skips {
+                self.patch(skip);
+            }
+            self.state().depth = depth;
+        }
+        self.effects(otherwise);
+        for end in ends {
+            self.patch(end);
+        }
+    }
+
+    fn effects(&mut self, body: &[Node]) {
+        for node in body {
+            self.effect(node);
+        }
+    }
+
+    fn assign(&mut self, local: &Local, value: &Node) {
+        let depth = self.state().depth;
+        if !self.fits(3) {
+            self.node(value, false);
+            self.emit(Slow::Set(local.slot.get()), value.at);
+            self.emit(Slow::Pop, value.at);
+            return;
+        }
+        let into = slot(local.slot.get());
+        if let Kind::Call(callee, arguments) = &value.kind
+            && self.operation(callee, arguments, Some(local.slot.get()), value.at)
+        {
+            return;
+        }
+        self.node(value, false);
+        let op = match self.last_read() {
+            Some((from, taken)) => {
+                self.unemit();
+                if taken { Op::Put { into, from } } else { Op::Store { into, from } }
+            }
+            None => Op::Put { into, from: slot(depth) },
+        };
+        self.emit_op(op, Side::default(), value.at);
+        self.state().depth = depth;
     }
 
     fn patch(&mut self, at: usize) {
-        let ops = &mut self.state().code.ops;
-        let here = ops.len();
-        match &mut ops[at] {
-            Op::Jump(target)
-            | Op::JumpIfFalse(target)
-            | Op::Key { target, .. }
-            | Op::Whole { target, .. }
-            | Op::Next { target, .. }
-            | Op::NextPair { target, .. }
-            | Op::Ended { target, .. }
-            | Op::NextRow { target, .. }
-            | Op::Catch { target, .. } => {
-                *target = here;
+        let state = self.state();
+        let here = state.code.ops.len();
+        state.label = here;
+        let code = &mut state.code;
+        let target = u32::try_from(here).expect("a function has fewer than 2^32 instructions");
+        match &mut code.ops[at] {
+            Op::Unless { target: near, .. }
+            | Op::UnlessWith { target: near, .. }
+            | Op::When { target: near, .. }
+            | Op::WhenWith { target: near, .. } => {
+                if let Ok(here) = u16::try_from(here) {
+                    *near = here;
+                } else {
+                    let cold = u32::try_from(code.cold.len()).expect("a function has fewer than 2^32 instructions");
+                    code.cold.push((Slow::Far { op: code.ops[at], target: here }, None));
+                    code.ops[at] = Op::Cold(cold);
+                }
             }
+            Op::Jump(jump)
+            | Op::JumpIfFalse { target: jump, .. }
+            | Op::JumpIfTrue { target: jump, .. }
+            | Op::Next { target: jump, .. }
+            | Op::NextPair { target: jump, .. } => *jump = target,
+            Op::Cold(cold) | Op::Bind(cold) | Op::Build(cold) => match &mut code.cold[*cold as usize].0 {
+                Slow::Far { target, .. }
+                | Slow::Jump(target)
+                | Slow::JumpIfFalse(target)
+                | Slow::Key { target, .. }
+                | Slow::Whole { target, .. }
+                | Slow::Next { target, .. }
+                | Slow::NextPair { target, .. }
+                | Slow::Ended { target, .. }
+                | Slow::NextRow { target, .. }
+                | Slow::NextRowAgain { target, .. }
+                | Slow::Catch { target, .. } => *target = here,
+                _ => unreachable!("only jumps are patched"),
+            },
             _ => unreachable!("only jumps are patched"),
         }
     }
@@ -186,7 +538,7 @@ impl<'a> Compiler<'a> {
 
     fn constant(&mut self, value: Value, at: Position) {
         let index = push(&mut self.state().code.constants, value);
-        self.emit(Op::Constant(index), at);
+        self.emit(Slow::Constant(index), at);
     }
 
     fn access(&mut self, function: usize, entity: &Entity) -> Access {
@@ -223,16 +575,16 @@ impl<'a> Compiler<'a> {
             Kind::Local(local, last) => self.get(local, last.get(), at),
             Kind::Global(name) => {
                 let global = self.interpreter.globals.id(name);
-                self.emit(Op::GetGlobal(global), at);
+                self.emit(Slow::GetGlobal(global), at);
             }
             Kind::Lambda(lambda) => {
                 let function = self.nested(lambda);
-                self.emit(Op::Closure(function), at);
+                self.emit(Slow::Closure(function), at);
             }
             Kind::If(parts) => self.branch(parts, tail, at),
             Kind::Case(key, clauses) => self.case(key, clauses, tail, at),
             Kind::Begin(body) => self.body(body, tail),
-            Kind::Set(pairs) => self.set(pairs, at),
+            Kind::Set(pairs) => self.set(pairs, at, true),
             Kind::Let(bindings, body) => self.bind(bindings, body, tail, at),
             Kind::For(binding, body) => self.walk(binding, body, at),
             Kind::While(test, body) => self.repeat(test, body, at),
@@ -245,16 +597,16 @@ impl<'a> Compiler<'a> {
             Kind::Var(name, value) => {
                 self.node(value, false);
                 let global = self.interpreter.globals.id(name);
-                self.emit(Op::DefineVar(global), at);
+                self.emit(Slow::DefineVar(global), at);
                 self.constant(Value::Symbol(name.clone()), at);
             }
             Kind::Call(callee, arguments) => self.call(callee, arguments, tail, at),
             Kind::Spread(callee, arguments) => self.spread(callee, arguments, tail, at),
             Kind::Table(keys, values) => {
-                self.emit(Op::ListStart, at);
+                self.emit(Slow::ListStart, at);
                 for value in values {
                     self.node(value, false);
-                    self.emit(Op::ListPush, at);
+                    self.emit(Slow::ListPush, at);
                 }
                 self.end_table(keys, at);
             }
@@ -271,7 +623,7 @@ impl<'a> Compiler<'a> {
         let global = self.interpreter.operators.id(name);
         let method = code::MethodCode { global, function, wanted: Rc::clone(wanted), source: *source };
         let method = push(&mut self.state().code.methods, method);
-        self.emit(Op::DefineMethod(method), at);
+        self.emit(Slow::DefineMethod(method), at);
         self.constant(Value::Symbol(name.clone()), at);
     }
 
@@ -280,7 +632,7 @@ impl<'a> Compiler<'a> {
             self.node(field, false);
         }
         let made_as = push(&mut self.state().code.types, Rc::clone(made_as));
-        self.emit(Op::Record { made_as, count: fields.len() }, at);
+        self.emit(Slow::Record { made_as, count: fields.len() }, at);
     }
 
     fn path(&mut self, path: &Path, at: Position) {
@@ -289,7 +641,7 @@ impl<'a> Compiler<'a> {
         let keys = path.rest.iter().map(|(key, _)| key.clone()).collect();
         let places = iter::once(path.at).chain(path.rest.iter().map(|&(_, at)| at)).collect();
         let path = push(&mut self.state().code.paths, (keys, places));
-        self.emit(Op::Path(path), at);
+        self.emit(Slow::Path(path), at);
     }
 
     fn make(&mut self, make: &Make, tail: bool, at: Position) {
@@ -300,28 +652,26 @@ impl<'a> Compiler<'a> {
         let count = make.keywords.len();
         let made = code::Make { global, plan: make.plan.clone(), keywords: make.keywords.clone() };
         let make = push(&mut self.state().code.makes, made);
-        self.emit(Op::Make { make, count, tail }, at);
+        self.emit(Slow::Make { make, count, tail }, at);
     }
 
     fn missing(&mut self, keyword: &Symbol, at: Position) {
         let keyword = push(&mut self.state().code.symbols, keyword.clone());
-        self.emit(Op::Missing(keyword), at);
+        self.emit(Slow::Missing(keyword), at);
     }
 
     fn define(&mut self, name: &Symbol, lambda: &Lambda, at: Position, expands: bool) {
         let function = self.nested(lambda);
         let global = self.interpreter.operators.id(name);
-        let define = if expands { Op::DefineMacro { global, function } } else { Op::DefineFn { global, function } };
+        let define = if expands { Slow::DefineMacro { global, function } } else { Slow::DefineFn { global, function } };
         self.emit(define, at);
         self.constant(Value::Symbol(name.clone()), at);
     }
 
     fn body(&mut self, body: &[Node], tail: bool) {
-        for (index, node) in body.iter().enumerate() {
-            if index > 0 {
-                self.emit(Op::Pop, node.at);
-            }
-            self.node(node, tail && index + 1 == body.len());
+        if let Some((last, before)) = body.split_last() {
+            self.effects(before);
+            self.node(last, tail);
         }
     }
 
@@ -330,15 +680,16 @@ impl<'a> Compiler<'a> {
         let depth = self.state().depth;
         let mut ends = Vec::with_capacity(choices.len());
         for [test, then] in choices {
-            self.node(test, false);
-            let skip = self.emit(Op::JumpIfFalse(0), at);
+            let skips = self.condition(test, false, at);
             self.node(then, tail);
             if tail {
-                self.emit(Op::Return, at);
+                self.emit(Slow::Return, at);
             } else {
-                ends.push(self.emit(Op::Jump(0), at));
+                ends.push(self.emit(Slow::Jump(0), at));
             }
-            self.patch(skip);
+            for skip in skips {
+                self.patch(skip);
+            }
             self.state().depth = depth;
         }
         self.body(otherwise, tail);
@@ -350,19 +701,20 @@ impl<'a> Compiler<'a> {
     fn case(&mut self, key: &Node, clauses: &[Clause], tail: bool, at: Position) {
         self.node(key, false);
         let table = push(&mut self.state().code.cases, Vec::new());
-        self.emit(Op::Case(table), at);
+        self.emit(Slow::Case(table), at);
         let depth = self.state().depth;
         let mut ends = Vec::with_capacity(clauses.len());
         for (values, body) in clauses {
             let code = &mut self.state().code;
             let target = code.ops.len();
             code.cases[table].extend(values.iter().map(|value| (value.clone(), target)));
+            self.state().label = target;
             self.state().depth = depth;
             self.body(body, tail);
             if tail {
-                self.emit(Op::Return, at);
+                self.emit(Slow::Return, at);
             } else {
-                ends.push(self.emit(Op::Jump(0), at));
+                ends.push(self.emit(Slow::Jump(0), at));
             }
         }
         for end in ends {
@@ -374,21 +726,21 @@ impl<'a> Compiler<'a> {
     fn get(&mut self, local: &Rc<Local>, last: bool, at: Position) {
         let op = if local.captured.get() {
             match self.reach(&Entity::Local(Rc::clone(local))) {
-                Access::Captured(index) => Op::GetCaptured(index),
-                _ => Op::GetCell(local.slot.get()),
+                Access::Captured(index) => Slow::GetCaptured(index),
+                _ => Slow::GetCell(local.slot.get()),
             }
         } else if last {
-            Op::Take(local.slot.get())
+            Slow::Take(local.slot.get())
         } else {
-            Op::Get(local.slot.get())
+            Slow::Get(local.slot.get())
         };
         self.emit(op, at);
     }
 
-    fn set(&mut self, pairs: &[(Variable, Box<Node>)], at: Position) {
+    fn set(&mut self, pairs: &[(Variable, Box<Node>)], at: Position, keep: bool) {
         for (index, (variable, value)) in pairs.iter().enumerate() {
-            if index > 0 {
-                self.emit(Op::Pop, at);
+            if keep && index > 0 {
+                self.emit(Slow::Pop, at);
             }
             let holder = self.holder(variable);
             if let Some(holder) = holder
@@ -399,18 +751,54 @@ impl<'a> Compiler<'a> {
             {
                 self.call(callee, arguments, false, value.at);
                 self.update(holder);
+                if !keep {
+                    self.emit(Slow::Pop, at);
+                }
+                continue;
+            }
+            if let (false, None, Variable::Local(local)) = (keep, holder, variable) {
+                self.assign(local, value);
+                continue;
+            }
+            if let (false, Some(holder)) = (keep, holder)
+                && self.fits(1)
+            {
+                self.hold(holder, value);
                 continue;
             }
             self.node(value, false);
             let op = match (holder, variable) {
-                (Some(Holder::Cell(cell)), _) => Op::SetCell(cell),
-                (Some(Holder::Captured(index)), _) => Op::SetCaptured(index),
-                (Some(Holder::Global(global)), _) => Op::SetGlobal(global),
-                (None, Variable::Local(local)) => Op::Set(local.slot.get()),
+                (Some(Holder::Cell(cell)), _) => Slow::SetCell(cell),
+                (Some(Holder::Captured(index)), _) => Slow::SetCaptured(index),
+                (Some(Holder::Global(global)), _) => Slow::SetGlobal(global),
+                (None, Variable::Local(local)) => Slow::Set(local.slot.get()),
                 (None, Variable::Global(_)) => unreachable!("a global has its holder"),
             };
             self.emit(op, at);
+            if !keep {
+                self.emit(Slow::Pop, at);
+            }
         }
+    }
+
+    fn hold(&mut self, holder: Holder, value: &Node) {
+        let depth = self.state().depth;
+        self.node(value, false);
+        let (from, taken) = match self.last_read() {
+            Some(read) => {
+                self.unemit();
+                read
+            }
+            None => (slot(depth), true),
+        };
+        let index = |index: usize| u32::try_from(index).expect("a function has fewer than 2^32 holders");
+        let op = match holder {
+            Holder::Cell(cell) => Op::SetCell { from, taken, cell: index(cell) },
+            Holder::Captured(captured) => Op::SetCaptured { from, taken, index: index(captured) },
+            Holder::Global(global) => Op::SetGlobal { from, taken, global: index(global) },
+        };
+        self.emit_op(op, Side::default(), value.at);
+        self.state().depth = depth;
     }
 
     fn holder(&mut self, variable: &Variable) -> Option<Holder> {
@@ -425,10 +813,22 @@ impl<'a> Compiler<'a> {
     }
 
     fn update(&mut self, holder: Holder) {
+        let depth = self.state().depth;
         let code = &mut self.state().code;
-        let Some(Op::Builtin { builtin, count }) = code.ops.pop() else { unreachable!("a builtin was called") };
+        code.sides.pop();
+        let (builtin, count) = match code.ops.pop() {
+            Some(Op::Builtin { count, builtin, .. }) => (builtin as usize, usize::from(count)),
+            Some(Op::Cold(cold)) => match code.cold[cold as usize].0 {
+                Slow::Builtin { builtin, count } => (builtin, count),
+                _ => unreachable!("a builtin was called"),
+            },
+            _ => unreachable!("a builtin was called"),
+        };
         let update = push(&mut code.updates, Update { holder, builtin, count });
-        code.ops.push(Op::Update(update));
+        let cold = u32::try_from(code.cold.len()).expect("a function has fewer than 2^32 instructions");
+        code.cold.push((Slow::Update(update), Some(depth - 1 + count)));
+        code.ops.push(Op::Cold(cold));
+        code.sides.push(Side::default());
     }
 
     fn bind(&mut self, bindings: &[Binding], body: &[Node], tail: bool, at: Position) {
@@ -439,8 +839,11 @@ impl<'a> Compiler<'a> {
         }
         let values = self.state().depth - depth;
         self.body(body, tail);
-        if !tail && values > 0 {
-            self.emit(Op::Unwind { values, builders: 0 }, at);
+        if tail {
+            return;
+        }
+        if values > 0 {
+            self.emit(Slow::Unwind { values, builders: 0 }, at);
         }
         self.state().depth = depth + 1;
     }
@@ -452,17 +855,35 @@ impl<'a> Compiler<'a> {
             _ => &[],
         };
         for (index, walked) in zipped.iter().enumerate() {
-            self.place(walked, if index == 0 { Op::Walk } else { Op::WalkBeside }, value.at);
+            self.place(walked, if index == 0 { Slow::Walk } else { Slow::WalkBeside }, value.at);
         }
         if zipped.is_empty() {
-            self.place(value, Op::Walk, *bound);
+            self.place(value, Slow::Walk, *bound);
         }
         let (depth, start) = (self.state().depth, self.state().code.ops.len());
+        if let (0, Target::Name(local)) = (zipped.len(), target) {
+            let enter = self.emit(Slow::Jump(0), *bound);
+            let looped = self.state().code.ops.len();
+            self.reserve();
+            self.declare(local, *bound);
+            self.effects(body);
+            let values = self.state().depth - depth - 1;
+            if values > 0 {
+                self.emit(Slow::Drop(values), at);
+            }
+            self.patch(enter);
+            self.state().depth = depth;
+            self.emit(Slow::Loop { slot, target: looped }, *bound);
+            self.emit(Slow::Again { slot, target: looped }, *bound);
+            self.state().depth = slot + 1;
+            return;
+        }
         let next = match (zipped.len(), names(target)) {
             (0, _) => {
-                let pair = pattern_of_two(target).map(|two| (two, self.emit(Op::NextPair { slot, target: 0 }, *bound)));
-                let next = self.emit(Op::Next { slot, target: 0 }, *bound);
-                self.emit(Op::Ended { slot, target: 0 }, *bound);
+                let pair =
+                    pattern_of_two(target).map(|two| (two, self.emit(Slow::NextPair { slot, target: 0 }, *bound)));
+                let next = self.emit(Slow::Next { slot, target: 0 }, *bound);
+                self.emit(Slow::Ended { slot, target: 0 }, *bound);
                 match pair {
                     Some((two, pair)) => self.matched(two, *bound, false, Some(pair)),
                     None => self.name(target, *bound, false),
@@ -483,35 +904,33 @@ impl<'a> Compiler<'a> {
                 next
             }
         };
-        self.body(body, false);
+        self.effects(body);
         let values = self.state().depth - depth;
-        self.emit(Op::Drop(values), at);
-        self.emit(Op::Jump(start), at);
+        self.emit(Slow::Drop(values), at);
+        self.emit(Slow::Jump(start), at);
         self.patch(next);
-        if zipped.is_empty() {
-            self.patch(next + 1);
-        }
+        self.patch(next + 1);
         self.state().depth = slot + 1;
     }
 
     fn repeat(&mut self, test: &Node, body: &[Node], at: Position) {
         let start = self.state().code.ops.len();
-        self.node(test, false);
-        let end = self.emit(Op::JumpIfFalse(0), at);
-        self.body(body, false);
-        self.emit(Op::Pop, at);
-        self.emit(Op::Jump(start), at);
-        self.patch(end);
+        let ends = self.condition(test, false, at);
+        self.effects(body);
+        self.emit(Slow::Jump(start), at);
+        for end in ends {
+            self.patch(end);
+        }
         self.constant(Value::Empty, at);
     }
 
-    fn place(&mut self, walked: &Node, walk: Op, at: Position) {
+    fn place(&mut self, walked: &Node, walk: Slow, at: Position) {
         match &walked.kind {
             Kind::Call(callee, arguments) if matches!(**callee, Callee::Builtin(Builtin::Range, _)) => {
                 for argument in arguments {
                     self.node(argument, false);
                 }
-                self.emit(Op::WalkRange(arguments.len()), walked.at);
+                self.emit(Slow::WalkRange(arguments.len()), walked.at);
             }
             _ => {
                 self.node(walked, false);
@@ -522,7 +941,8 @@ impl<'a> Compiler<'a> {
 
     fn next_row(&mut self, row: Row, at: Position) -> usize {
         let index = push(&mut self.state().code.rows, row);
-        let next = self.emit(Op::NextRow { row: index, target: 0 }, at);
+        let next = self.emit(Slow::NextRow { row: index, target: 0 }, at);
+        self.emit(Slow::NextRowAgain { row: index, target: 0 }, at);
         self.state().depth += if row.spread { row.count } else { 1 };
         next
     }
@@ -537,7 +957,7 @@ impl<'a> Compiler<'a> {
         if local.captured.get() {
             let (slot, cell) = (local.slot.get(), self.cell());
             local.slot.set(cell);
-            self.emit(Op::MakeCell { slot, cell }, at);
+            self.emit(Slow::MakeCell { slot, cell }, at);
         }
     }
 
@@ -551,7 +971,7 @@ impl<'a> Compiler<'a> {
         }
         let captures = self.captured(captures);
         let group = push(&mut self.state().code.groups, GroupCode { members: members.into(), captures });
-        self.emit(Op::Group { group, cell }, at);
+        self.emit(Slow::Group { group, cell }, at);
         self.body(body, tail);
     }
 
@@ -580,11 +1000,11 @@ impl<'a> Compiler<'a> {
         (state.code.required, state.code.more) = (required.len(), parameters.open());
         state.depth += required.len();
         if let Some(rest) = rest {
-            self.emit(Op::RestArgs(required.len()), at);
+            self.emit(Slow::RestArgs(required.len()), at);
             self.declare(rest, at);
         }
         if !keys.is_empty() {
-            self.emit(Op::Extras(required.len()), at);
+            self.emit(Slow::Extras(required.len()), at);
         }
         self.placed(required, 0, at, true);
         self.keys(keys, at, true);
@@ -598,7 +1018,7 @@ impl<'a> Compiler<'a> {
                     self.enclose(local, at);
                 }
                 Target::List(parameters) => {
-                    self.emit(Op::Take(slot), at);
+                    self.emit(Slow::Take(slot), at);
                     self.matched(parameters, at, called, None);
                 }
             }
@@ -613,7 +1033,7 @@ impl<'a> Compiler<'a> {
             (true, None) => Tail::None,
         };
         let from = self.state().depth - 1;
-        self.emit(Op::Match { required: required.len(), tail, called }, at);
+        self.emit(Slow::Match { required: required.len(), tail, called }, at);
         if let Some(pair) = pair {
             self.patch(pair);
         }
@@ -631,11 +1051,11 @@ impl<'a> Compiler<'a> {
         let parts = |key: &Key| key.parts.iter().flat_map(|parts| parts.names.iter()).cloned().collect::<Vec<_>>();
         let keywords = keys.iter().flat_map(|key| iter::once(key.keyword.clone()).chain(parts(key))).collect();
         let index = push(&mut self.state().code.keys, keywords);
-        self.emit(Op::Keys { keys: index, called }, at);
+        self.emit(Slow::Keys { keys: index, called }, at);
         for key in keys {
             let Some(Parts { item, names, defaulted, locals }) = &key.parts else {
                 let keyword = push(&mut self.state().code.symbols, key.keyword.clone());
-                let passed = self.emit(Op::Key { keyword, target: 0 }, at);
+                let passed = self.emit(Slow::Key { keyword, target: 0 }, at);
                 self.node(&key.default, false);
                 self.patch(passed);
                 self.declare(&key.local, at);
@@ -644,9 +1064,9 @@ impl<'a> Compiler<'a> {
             let (name, parts) = (key.keyword.clone(), names.clone());
             let whole = Whole { name, item: item.clone(), parts, defaulted: *defaulted };
             let whole = push(&mut self.state().code.wholes, whole);
-            let given = self.emit(Op::Whole { whole, target: 0 }, at);
+            let given = self.emit(Slow::Whole { whole, target: 0 }, at);
             self.node(&key.default, false);
-            self.emit(Op::Fill(whole), key.default.at);
+            self.emit(Slow::Fill(whole), key.default.at);
             self.patch(given);
             self.declare(&key.local, at);
             for (local, part) in locals {
@@ -654,7 +1074,7 @@ impl<'a> Compiler<'a> {
                 self.declare(local, at);
             }
         }
-        self.emit(Op::EndKeys, at);
+        self.emit(Slow::EndKeys, at);
     }
 
     fn name(&mut self, target: &Target, at: Position, called: bool) {
@@ -669,7 +1089,7 @@ impl<'a> Compiler<'a> {
             let cell = self.cell();
             block.slot.set(cell);
             let block = push(&mut self.state().code.blocks, (block.name.clone(), cell));
-            self.emit(Op::Catch { block, target: 0 }, at)
+            self.emit(Slow::Catch { block, target: 0 }, at)
         });
         let tail = tail && catch.is_none();
         let state = self.state();
@@ -677,11 +1097,15 @@ impl<'a> Compiler<'a> {
         state.exits.push(Exit { block: Rc::clone(block), depth, builders, windows, tail, jumps: Vec::new() });
         self.body(body, tail);
         let exit = self.state().exits.pop().expect("a block is open");
+        let values = self.state().depth - 1 - exit.depth;
+        if !exit.jumps.is_empty() && values > 0 {
+            self.emit(Slow::Unwind { values, builders: 0 }, at);
+        }
         for jump in exit.jumps {
             self.patch(jump);
         }
         if let Some(catch) = catch {
-            self.emit(Op::Uncatch, at);
+            self.emit(Slow::Uncatch, at);
             self.patch(catch);
         }
     }
@@ -691,7 +1115,7 @@ impl<'a> Compiler<'a> {
         if block.owner != self.state().id {
             self.node(value, false);
             let tag = self.reach(&Entity::Block(Rc::clone(block)));
-            self.emit(Op::Throw(tag), at);
+            self.emit(Slow::Throw(tag), at);
             self.state().depth = depth + 1;
             return;
         }
@@ -704,97 +1128,110 @@ impl<'a> Compiler<'a> {
         let windows = state.windows - state.exits[exit].windows;
         if state.exits[exit].tail && caught == 0 && builders == 0 && windows == 0 {
             self.node(value, true);
-            self.emit(Op::Return, at);
+            self.emit(Slow::Return, at);
             self.state().depth = depth + 1;
             return;
         }
         self.node(value, false);
         for _ in 0..caught {
-            self.emit(Op::Uncatch, at);
+            self.emit(Slow::Uncatch, at);
         }
         for _ in 0..windows {
-            self.emit(Op::EndKeys, at);
+            self.emit(Slow::EndKeys, at);
         }
         self.state().windows += windows;
         if values + builders > 0 {
-            self.emit(Op::Unwind { values, builders }, at);
+            self.emit(Slow::Unwind { values, builders }, at);
         }
-        let jump = self.emit(Op::Jump(0), at);
+        let jump = self.emit(Slow::Jump(0), at);
         self.state().exits[exit].jumps.push(jump);
         self.state().depth = depth + 1;
     }
 
     fn call(&mut self, callee: &Callee, arguments: &[Node], tail: bool, at: Position) {
+        if self.operation(callee, arguments, None, at) {
+            return;
+        }
         for argument in arguments {
             self.node(argument, false);
         }
         let op = match self.callee(callee, arguments.len(), tail) {
-            Op::Builtin { builtin, count } => match (self.state().code.builtins[builtin].0, count) {
-                (Builtin::Arithmetic(operator), 2) => Op::Arithmetic { operator, builtin },
-                (Builtin::Arithmetic(operator), 1 | 3..) if operator.folds() => Op::Fold { operator, builtin, count },
-                (Builtin::Compare(comparison), 2) => Op::Compare { comparison, builtin },
-                (Builtin::First, 1) => Op::First(builtin),
-                (Builtin::Rest, 1) => Op::Rest(builtin),
-                (Builtin::Cons, 2) => Op::Cons(builtin),
-                (Builtin::Empty, 1) => Op::Empty(builtin),
-                (Builtin::Not, 1) => Op::Not,
-                (Builtin::Print, 2) => Op::Print,
-                (Builtin::Sleep, 1) => Op::Sleep,
-                _ => Op::Builtin { builtin, count },
+            Slow::Builtin { builtin, count } => match (self.state().code.builtins[builtin].0, count) {
+                (Builtin::Arithmetic(operator), 2) => Slow::Arithmetic { operator, builtin },
+                (Builtin::Arithmetic(operator), 1 | 3..) if operator.folds() => Slow::Fold { operator, builtin, count },
+                (Builtin::Compare(comparison), 2) => Slow::Compare { comparison, builtin },
+                (Builtin::First, 1) => Slow::First(builtin),
+                (Builtin::Rest, 1) => Slow::Rest(builtin),
+                (Builtin::Cons, 2) => Slow::Cons(builtin),
+                (Builtin::Empty, 1) => Slow::Empty(builtin),
+                (Builtin::Not, 1) => Slow::Not,
+                (Builtin::Print, 2) => Slow::Print,
+                (Builtin::Sleep, 1) => Slow::Sleep,
+                _ => Slow::Builtin { builtin, count },
             },
             op => op,
         };
+        let depth = self.state().depth;
+        if let Slow::Dynamic { builtin, count: given @ 1.., tail } = op
+            && matches!(self.state().code.builtins[builtin].0, Builtin::Call)
+            && let (Ok(count), Ok(start), Ok(builtin)) =
+                (u8::try_from(given), Slot::try_from(depth - given), u32::try_from(builtin))
+        {
+            self.emit_op(Op::Call { count, at: start, tail }, Side { builtin, ..Side::default() }, at);
+            self.state().depth = depth - given + 1;
+            return;
+        }
         self.emit(op, at);
     }
 
     fn spread(&mut self, callee: &Callee, arguments: &[(Node, bool)], tail: bool, at: Position) {
-        self.emit(Op::ListStart, at);
+        self.emit(Slow::ListStart, at);
         for (argument, spread) in arguments {
             self.node(argument, false);
-            self.emit(if *spread { Op::ListSplice } else { Op::ListPush }, at);
+            self.emit(if *spread { Slow::ListSplice } else { Slow::ListPush }, at);
         }
         let call = self.callee(callee, arguments.len(), tail);
         let index = push(&mut self.state().code.calls, call);
-        self.emit(Op::Spread(index), at);
+        self.emit(Slow::Spread(index), at);
     }
 
-    fn callee(&mut self, callee: &Callee, count: usize, tail: bool) -> Op {
+    fn callee(&mut self, callee: &Callee, count: usize, tail: bool) -> Slow {
         match callee {
             Callee::Builtin(builtin, name) => {
                 let index = push(&mut self.state().code.builtins, (*builtin, name.clone()));
                 match builtin {
-                    Builtin::Call | Builtin::Expand => Op::Dynamic { builtin: index, count, tail },
-                    _ => Op::Builtin { builtin: index, count },
+                    Builtin::Call | Builtin::Expand => Slow::Dynamic { builtin: index, count, tail },
+                    _ => Slow::Builtin { builtin: index, count },
                 }
             }
-            Callee::Global(name) => Op::Global { global: self.interpreter.operators.id(name), count, tail },
+            Callee::Global(name) => Slow::Global { global: self.interpreter.operators.id(name), count, tail },
             Callee::Local(group, member) => {
                 let group = self.reach(&Entity::Group(Rc::clone(group)));
                 let callee = push(&mut self.state().code.callees, (group, *member));
-                Op::Local { callee, count, tail }
+                Slow::Local { callee, count, tail }
             }
         }
     }
 
     fn end_table(&mut self, keys: &[Value], at: Position) {
         let table = push(&mut self.state().code.tables, keys.into());
-        self.emit(Op::TableEnd(table), at);
+        self.emit(Slow::TableEnd(table), at);
     }
 
     fn fill(&mut self, template: &Template, at: Position) {
         match template {
             Template::Splice(node) => {
                 self.node(node, false);
-                self.emit(Op::ListSplice, node.at);
+                self.emit(Slow::ListSplice, node.at);
             }
             Template::Marker(inner, splice) => {
-                self.emit(Op::ListStart, at);
+                self.emit(Slow::ListStart, at);
                 self.fill(inner, at);
-                self.emit(Op::Markers(*splice), at);
+                self.emit(Slow::Markers(*splice), at);
             }
             _ => {
                 self.build(template, at);
-                self.emit(Op::ListPush, at);
+                self.emit(Slow::ListPush, at);
             }
         }
     }
@@ -805,11 +1242,11 @@ impl<'a> Compiler<'a> {
             Template::Unquote(node) => self.node(node, false),
             Template::List(parts, home) => {
                 self.parts(parts, at);
-                self.emit(home.map_or(Op::ListEnd, Op::CallEnd), at);
+                self.emit(home.map_or(Slow::ListEnd, Slow::CallEnd), at);
             }
             Template::Vector(parts, home) => {
                 self.parts(parts, at);
-                self.emit(Op::VectorEnd(*home), at);
+                self.emit(Slow::VectorEnd(*home), at);
             }
             Template::Table(keys, parts) => {
                 self.parts(parts, at);
@@ -820,7 +1257,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn parts(&mut self, parts: &[Template], at: Position) {
-        self.emit(Op::ListStart, at);
+        self.emit(Slow::ListStart, at);
         for part in parts {
             self.fill(part, at);
         }
@@ -849,7 +1286,120 @@ fn names(target: &Target) -> Option<Vec<&Rc<Local>>> {
     }
 }
 
+fn slot(at: usize) -> Slot {
+    Slot::try_from(at).expect("a register op's slots fit a place")
+}
+
 fn push<T>(items: &mut Vec<T>, item: T) -> usize {
     items.push(item);
     items.len() - 1
+}
+
+fn hot(op: Slow, depth: usize) -> Option<(Op, Side)> {
+    let place = |at: usize| Slot::try_from(at).ok();
+    let index = |at: usize| u32::try_from(at).ok();
+    let count = |count: usize| u8::try_from(count).ok();
+    let top = |back: usize| depth.checked_sub(back).and_then(place);
+    let side = |builtin: usize, back: usize| Some(Side { builtin: index(builtin)?, top: top(back)?, taken: 0 });
+    let plain = Side::default();
+    Some(match op {
+        Slow::Constant(constant) => (Op::Constant { into: place(depth)?, index: index(constant)? }, plain),
+        Slow::Get(slot) => (Op::Move { into: place(depth)?, from: place(slot)? }, plain),
+        Slow::Take(slot) => (Op::Take { into: place(depth)?, from: place(slot)? }, plain),
+        Slow::GetCell(cell) => (Op::GetCell { into: place(depth)?, cell: index(cell)? }, plain),
+        Slow::GetCaptured(captured) => (Op::GetCaptured { into: place(depth)?, index: index(captured)? }, plain),
+        Slow::GetGlobal(global) => (Op::GetGlobal { into: place(depth)?, global: index(global)? }, plain),
+        Slow::Set(slot) => (Op::Store { into: place(slot)?, from: top(1)? }, plain),
+        Slow::SetCell(cell) => (Op::SetCell { from: top(1)?, taken: false, cell: index(cell)? }, plain),
+        Slow::SetCaptured(captured) => {
+            (Op::SetCaptured { from: top(1)?, taken: false, index: index(captured)? }, plain)
+        }
+        Slow::SetGlobal(global) => (Op::SetGlobal { from: top(1)?, taken: false, global: index(global)? }, plain),
+        Slow::Pop => (Op::Clear { from: top(1)?, count: 1 }, plain),
+        Slow::Drop(values) => (Op::Clear { from: top(values)?, count: place(values)? }, plain),
+        Slow::Unwind { values, builders: 0 } => (Op::Unwind { from: top(values + 1)?, count: place(values)? }, plain),
+        Slow::Jump(target) => (Op::Jump(index(target)?), plain),
+        Slow::JumpIfFalse(target) => (Op::JumpIfFalse { from: top(1)?, target: index(target)?, taken: true }, plain),
+        Slow::Next { slot, target } if slot + PLACE == depth => {
+            (Op::Next { slot: place(slot)?, target: index(target)? }, plain)
+        }
+        Slow::NextPair { slot, target } if slot + PLACE == depth => {
+            (Op::NextPair { slot: place(slot)?, target: index(target)? }, plain)
+        }
+        Slow::Loop { slot, target } if slot + PLACE == depth => {
+            (Op::Loop { slot: place(slot)?, target: index(target)? }, plain)
+        }
+        Slow::Arithmetic { operator, builtin } => {
+            (Op::Arithmetic { operator, into: top(2)?, left: top(2)?, right: top(1)? }, side(builtin, 2)?)
+        }
+        Slow::Fold { operator, builtin, count: given } => {
+            (Op::Fold { operator, count: count(given)?, at: top(given)? }, side(builtin, given)?)
+        }
+        Slow::Compare { comparison, builtin } => {
+            (Op::Compare { comparison, into: top(2)?, left: top(2)?, right: top(1)? }, side(builtin, 2)?)
+        }
+        Slow::First(builtin) => (Op::First { into: top(1)?, from: top(1)?, taken: false }, side(builtin, 1)?),
+        Slow::Rest(builtin) => (Op::Rest { into: top(1)?, from: top(1)?, taken: false }, side(builtin, 1)?),
+        Slow::Cons(builtin) => {
+            (Op::Cons { into: top(2)?, first: top(2)?, rest: top(1)?, taken: 0b11 }, side(builtin, 2)?)
+        }
+        Slow::Empty(builtin) => (Op::Empty { into: top(1)?, from: top(1)?, taken: false }, side(builtin, 1)?),
+        Slow::Not => (Op::Not { into: top(1)?, from: top(1)?, taken: false }, plain),
+        Slow::Builtin { builtin, count: given } => {
+            (Op::Builtin { count: count(given)?, at: top(given)?, builtin: index(builtin)? }, side(builtin, given)?)
+        }
+        Slow::Global { global, count: given, tail } => {
+            let (count, at, global) = (count(given)?, top(given)?, index(global)?);
+            (if tail { Op::TailGlobal { count, at, global } } else { Op::Global { count, at, global } }, plain)
+        }
+        Slow::Local { callee, count: given, tail } => {
+            let (count, at, callee) = (count(given)?, top(given)?, index(callee)?);
+            (if tail { Op::TailLocal { count, at, callee } } else { Op::Local { count, at, callee } }, plain)
+        }
+        Slow::Return => (Op::Return { from: top(1)?, count: place(depth)? }, plain),
+        _ => return None,
+    })
+}
+
+fn both(test: &Node) -> Option<(&Node, &Node)> {
+    match &test.kind {
+        Kind::If(parts) => match &**parts {
+            [first, second, Node { kind: Kind::Constant(Value::False), .. }] => Some((first, second)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn either(test: &Node) -> Option<(&Node, &Node)> {
+    let Kind::Let(bindings, body) = &test.kind else { return None };
+    let ([Binding { target: Target::Name(held), value, .. }], [Node { kind: Kind::If(parts), .. }]) =
+        (&**bindings, &**body)
+    else {
+        return None;
+    };
+    let [Node { kind: Kind::Local(tested, _), .. }, Node { kind: Kind::Local(chosen, _), .. }, second] = &**parts
+    else {
+        return None;
+    };
+    (!held.captured.get() && Rc::ptr_eq(held, tested) && Rc::ptr_eq(held, chosen)).then_some((value, second))
+}
+
+fn small(node: &Node) -> Option<i16> {
+    match node.kind {
+        Kind::Constant(Value::Integer(value)) => i16::try_from(value).ok(),
+        _ => None,
+    }
+}
+
+fn disturbs(node: &Node, local: &Rc<Local>) -> bool {
+    match &node.kind {
+        Kind::Constant(_) | Kind::Global(_) | Kind::Lambda(_) | Kind::Missing(_) => false,
+        Kind::Local(read, last) => last.get() && Rc::ptr_eq(read, local),
+        Kind::Call(_, nodes) | Kind::Begin(nodes) | Kind::If(nodes) => nodes.iter().any(|node| disturbs(node, local)),
+        Kind::Set(pairs) => pairs.iter().any(|(variable, value)| {
+            matches!(variable, Variable::Local(set) if Rc::ptr_eq(set, local)) || disturbs(value, local)
+        }),
+        _ => true,
+    }
 }

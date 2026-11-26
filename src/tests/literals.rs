@@ -144,7 +144,7 @@ fn a_constant_table_compiles_to_a_constant() {
     let into = std::rc::Rc::clone(&listing);
     interpreter.disassemble(move |text| into.borrow_mut().push_str(text));
     assert_eq!(shown(interpreter.load("{:a 'b :c {:d 1}}")), "{:a b :c {:d 1}}");
-    assert!(listing.borrow().contains("constant {:a b :c {:d 1}}\n"));
+    assert!(listing.borrow().contains("constant {:a b :c {:d 1}} to 0\n"));
 }
 
 #[test]
