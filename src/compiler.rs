@@ -287,9 +287,10 @@ impl<'a> Compiler<'a> {
     fn operation(&mut self, callee: &Callee, arguments: &[Node], into: Option<usize>, at: Position) -> bool {
         let Callee::Builtin(builtin, name) = callee else { return false };
         let operates = matches!(
-            (builtin, arguments.len()),
-            (Builtin::Arithmetic(_) | Builtin::Compare(_) | Builtin::Cons, 2)
-                | (Builtin::First | Builtin::Rest | Builtin::Empty | Builtin::Not, 1)
+            (builtin, arguments),
+            (Builtin::Arithmetic(_) | Builtin::Compare(_) | Builtin::Cons, [_, _])
+                | (Builtin::First | Builtin::Rest | Builtin::Empty | Builtin::Not, [_])
+                | (Builtin::Get, [_, Node { kind: Kind::Constant(_), .. }])
         );
         if !operates || !self.fits(3) {
             return false;
@@ -312,6 +313,13 @@ impl<'a> Compiler<'a> {
                 let (rest, rest_taken) = self.operand(rest, &[]);
                 let taken = u8::from(first_taken) | u8::from(rest_taken) << 1;
                 (Op::Cons { into, first, rest, taken }, taken)
+            }
+            (Builtin::Get, [holder, Node { kind: Kind::Constant(key), .. }]) => {
+                let (from, taken) = self.operand(holder, &[]);
+                self.reserve();
+                let key = slot(push(&mut self.state().code.constants, key.clone()));
+                let taken = taken && from != into;
+                (Op::GetKey { into, from, key, taken }, u8::from(taken))
             }
             (single, [argument]) => {
                 let (from, taken) = self.operand(argument, &[]);

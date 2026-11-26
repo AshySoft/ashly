@@ -9,6 +9,7 @@ use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, equal, 
 use crate::change::computed;
 use crate::code::{Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Slot, Slow, Tail, Update, Upvalue};
 use crate::error::{Error, ErrorKind, PRELUDE, Position};
+use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules::{self, CORE};
 use crate::numbers::{exact_float, folded, is_integer, step};
@@ -479,8 +480,7 @@ impl Interpreter {
                         fill(frame, into, value);
                     }
                     Op::GetCaptured { into, index } => {
-                        let value = self.machine.current.captured(index as usize).cell().borrow().clone();
-                        fill(frame, into, value);
+                        fill(frame, into, self.machine.current.captured(index as usize).cell().borrow().clone());
                     }
                     Op::GetGlobal { into, global } => {
                         let Some(value) = &self.globals.values[global as usize] else {
@@ -564,9 +564,7 @@ impl Interpreter {
                         }
                     }
                     Op::NextPair { slot, target } => {
-                        let at = usize::from(slot);
-                        let place = frame[at..].first_chunk_mut::<PLACE>().expect("a loop keeps its places");
-                        if let Some((key, value)) = pair(place) {
+                        if let Some((key, value)) = pair(place(frame, slot)) {
                             fill(frame, slot + PLACE as Slot, key);
                             fill(frame, slot + PLACE as Slot + 1, value);
                             pc = target as usize;
@@ -611,9 +609,8 @@ impl Interpreter {
                         }
                     }
                     Op::Compare { comparison, into, left, right } => {
-                        if let (Value::Integer(left), Value::Integer(right)) =
-                            (&frame[usize::from(left)], &frame[usize::from(right)])
-                        {
+                        let (left, right) = (&frame[usize::from(left)], &frame[usize::from(right)]);
+                        if let (Value::Integer(left), Value::Integer(right)) = (left, right) {
                             let result = truth(comparison.integers(*left, *right));
                             put(frame, into, result);
                         } else {
@@ -679,6 +676,16 @@ impl Interpreter {
                             let first = carry(frame, first, taken & 1 != 0);
                             let rest = carry(frame, rest, taken & 2 != 0);
                             put(frame, into, Value::cons(first, rest, None));
+                        } else {
+                            slow!(self.operate(op, base, code.sides[pc - 1]));
+                        }
+                    }
+                    Op::GetKey { into, from, key, taken } => {
+                        if let Some(value) = got(&frame[usize::from(from)], &constants[usize::from(key)]) {
+                            if taken {
+                                take(frame, from).release();
+                            }
+                            put(frame, into, value);
                         } else {
                             slow!(self.operate(op, base, code.sides[pc - 1]));
                         }
@@ -806,6 +813,12 @@ impl Interpreter {
             }
             Op::Cons { into, first, rest, .. } => {
                 self.answered(base, side, [first, rest])?;
+                (into, None)
+            }
+            Op::GetKey { into, from, key, .. } => {
+                let value = self.machine.current.code.constants[usize::from(key)].clone();
+                mem::replace(&mut self.machine.stack.slots[base + usize::from(beside)], value).release();
+                self.answered(base, side, [from, beside])?;
                 (into, None)
             }
             _ => unreachable!("only an operation runs slowly"),
@@ -1679,6 +1692,20 @@ fn check_keywords(extra: &[Value], keys: &[Symbol]) -> Result<(), ErrorKind> {
 #[inline(always)]
 fn take(frame: &mut Window, from: Slot) -> Value {
     mem::replace(&mut frame[usize::from(from)], Value::Empty)
+}
+
+#[inline(never)]
+fn got(holder: &Value, key: &Value) -> Option<Value> {
+    match holder {
+        Value::Record(record) => record.get(key).ok(),
+        Value::Vector(_) => None,
+        mapping => mappings::get(mapping, key).ok(),
+    }
+}
+
+#[inline(always)]
+fn place(frame: &mut Window, slot: Slot) -> &mut Place {
+    frame[usize::from(slot)..].first_chunk_mut().expect("a loop keeps its places")
 }
 
 #[inline(always)]

@@ -124,6 +124,12 @@ fn a_variable_is_read_and_set_where_it_stands() {
 }
 
 #[test]
+fn a_get_of_a_constant_key_reads_its_holder_where_it_stands() {
+    assert_eq!(body("(get a 'x)"), ["get-key 0 x to 1", "return 1"]);
+    assert_eq!(body("(list (get a :k) a)")[..2], ["get-key 0 :k to 1", "take 0 to 2"]);
+}
+
+#[test]
 fn a_comparison_deciding_a_branch_jumps_by_itself() {
     let listed =
         ["jump-unless < 0 with 2 to 2", "return 0", "arithmetic - 0 with 1 to 1", "call #a/f 1 at 1 tail", "return 1"];

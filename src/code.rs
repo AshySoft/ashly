@@ -60,6 +60,7 @@ pub(crate) enum Op {
     First { into: Slot, from: Slot, taken: bool },
     Rest { into: Slot, from: Slot, taken: bool },
     Cons { into: Slot, first: Slot, rest: Slot, taken: u8 },
+    GetKey { into: Slot, from: Slot, key: Slot, taken: bool },
     Empty { into: Slot, from: Slot, taken: bool },
     Not { into: Slot, from: Slot, taken: bool },
     Builtin { count: u8, at: Slot, builtin: u32 },
@@ -339,6 +340,9 @@ impl Code {
             Op::First { into, from, .. } => format!("first {from} to {into}"),
             Op::Rest { into, from, .. } => format!("rest {from} to {into}"),
             Op::Cons { into, first, rest, .. } => format!("cons {first} {rest} to {into}"),
+            Op::GetKey { into, from, key, .. } => {
+                format!("get-key {from} {} to {into}", self.constants[usize::from(key)])
+            }
             Op::Empty { into, from, .. } => format!("empty? {from} to {into}"),
             Op::Not { into, from, .. } => format!("not {from} to {into}"),
             Op::Builtin { count, at, builtin } => {
