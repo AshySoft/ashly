@@ -280,6 +280,9 @@ impl Node {
             let same = |slot: &Slot| matches!(slot, Slot::Entry(entry) if equal_atoms(&entry.key, key));
             return self.slots.iter().position(same).ok_or(self.slots.len());
         }
+        if self.bitmap == u32::MAX {
+            return Ok(((hash >> shift) & 31) as usize);
+        }
         let bit = bit(hash, shift);
         let index = (self.bitmap & (bit - 1)).count_ones() as usize;
         if self.bitmap & bit == 0 { Err(index) } else { Ok(index) }
