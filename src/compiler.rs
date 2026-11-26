@@ -490,19 +490,13 @@ impl<'a> Compiler<'a> {
         let depth = self.state().depth;
         let quiet = otherwise.iter().all(|node| matches!(&node.kind, Kind::Constant(_)));
         let mut ends = Vec::with_capacity(choices.len());
-        let dead = dead.borrow();
         for (index, [test, then]) in choices.iter().enumerate() {
-            let skips = self.condition(test, false, at);
-            self.clear(dead.get(index).map(|(then, _)| then), at);
+            let skips = self.chosen(test, dead, index, at);
             self.effect(then);
             if !quiet || index + 1 < choices.len() {
                 ends.push(self.emit(Slow::Jump(0), at));
             }
-            for skip in skips {
-                self.patch(skip);
-            }
-            self.state().depth = depth;
-            self.clear(dead.get(index).map(|(_, otherwise)| otherwise), at);
+            self.rejoin(skips, depth, dead, index, at);
         }
         self.effects(otherwise);
         for end in ends {
@@ -510,7 +504,31 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn clear(&mut self, dead: Option<&Vec<Rc<Local>>>, at: Position) {
+    fn chosen(&mut self, test: &Node, dead: &Dead, index: usize, at: Position) -> Vec<usize> {
+        let skips = self.condition(test, false, at);
+        self.clear(dead, index, true, at);
+        skips
+    }
+
+    fn leave(&mut self, ends: &mut Vec<usize>, tail: bool, at: Position) {
+        if tail {
+            self.emit(Slow::Return, at);
+        } else {
+            ends.push(self.emit(Slow::Jump(0), at));
+        }
+    }
+
+    fn rejoin(&mut self, skips: Vec<usize>, depth: usize, dead: &Dead, index: usize, at: Position) {
+        for skip in skips {
+            self.patch(skip);
+        }
+        self.state().depth = depth;
+        self.clear(dead, index, false, at);
+    }
+
+    fn clear(&mut self, dead: &Dead, index: usize, then: bool, at: Position) {
+        let dead = dead.borrow();
+        let dead = dead.get(index).map(|(now, otherwise)| if then { now } else { otherwise });
         let held = |local: &&Rc<Local>| {
             self.states.last().is_some_and(|state| state.holders.iter().any(|held| Rc::ptr_eq(held, local)))
         };
@@ -745,21 +763,11 @@ impl<'a> Compiler<'a> {
         let (choices, otherwise) = parts.as_chunks();
         let depth = self.state().depth;
         let mut ends = Vec::with_capacity(choices.len());
-        let dead = dead.borrow();
         for (index, [test, then]) in choices.iter().enumerate() {
-            let skips = self.condition(test, false, at);
-            self.clear(dead.get(index).map(|(then, _)| then), at);
+            let skips = self.chosen(test, dead, index, at);
             self.node(then, tail);
-            if tail {
-                self.emit(Slow::Return, at);
-            } else {
-                ends.push(self.emit(Slow::Jump(0), at));
-            }
-            for skip in skips {
-                self.patch(skip);
-            }
-            self.state().depth = depth;
-            self.clear(dead.get(index).map(|(_, otherwise)| otherwise), at);
+            self.leave(&mut ends, tail, at);
+            self.rejoin(skips, depth, dead, index, at);
         }
         self.body(otherwise, tail);
         for end in ends {
