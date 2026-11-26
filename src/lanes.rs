@@ -1,6 +1,8 @@
 use std::iter;
 use std::rc::Rc;
 
+use multiversion::multiversion;
+
 use crate::analyzer::items;
 use crate::builtins::{Builtin, Lanes, OPERAND, Operator, compute, float_step};
 use crate::error::ErrorKind;
@@ -317,6 +319,7 @@ where
     })
 }
 
+#[multiversion(targets("x86_64+avx+avx2"))]
 fn by_operator<T: Copy, const N: usize, R, W, F, S>(
     kernel: &Kernel<R, W, F, S>,
     operator: Operator,
