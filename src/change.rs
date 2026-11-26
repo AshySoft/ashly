@@ -1,4 +1,7 @@
 use std::mem;
+use std::rc::Rc;
+
+use crate::analyzer::items;
 
 use crate::append::append;
 use crate::builtins::{Builtin, compute, put_nth};
@@ -12,7 +15,7 @@ use crate::vector::put_element;
 
 impl Builtin {
     pub(crate) fn changes(self) -> bool {
-        matches!(self, Self::Put | Self::PutNth | Self::With | Self::Append | Self::AppendAll(_))
+        matches!(self, Self::Put | Self::PutNth | Self::With | Self::Append | Self::AppendAll(_) | Self::Reverse)
     }
 }
 
@@ -46,6 +49,25 @@ fn change(builtin: Builtin, arguments: &mut [Value]) -> Option<Result<(), ErrorK
         (Builtin::With, [Value::Record(record), tables @ ..]) => put_fields(record, tables),
         (Builtin::Append, [collection, values @ ..]) => append(collection, values, 0),
         (Builtin::AppendAll(spread), [collection, values @ ..]) => append(collection, values, spread),
+        (Builtin::Reverse, [list @ (Value::Cons(_) | Value::Empty)]) => {
+            reverse_cells(list);
+            Ok(())
+        }
         _ => return None,
     })
+}
+
+fn reverse_cells(list: &mut Value) {
+    let (mut done, mut rest) = (Value::Empty, mem::replace(list, Value::Empty));
+    while let Value::Cons(mut cell) = rest {
+        let Some(owned) = Rc::get_mut(&mut cell) else {
+            let shared = Value::Cons(cell);
+            done = items(&shared).fold(done, |rest, element| Value::cons(element.clone(), rest, None));
+            break;
+        };
+        owned.position = None;
+        rest = mem::replace(&mut owned.rest, done);
+        done = Value::Cons(cell);
+    }
+    *list = done;
 }

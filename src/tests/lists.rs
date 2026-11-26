@@ -540,6 +540,13 @@ fn reverse_gives_a_list_or_a_string_from_its_end() {
 }
 
 #[test]
+fn a_list_reversed_where_nothing_else_holds_its_cells_keeps_what_others_share() {
+    let shared = "(let ((tail '(3 4)) (l (cons 1 (cons 2 tail)))) (list (reverse l) tail))";
+    assert_eq!(load(shared), "((4 3 2 1) (3 4))");
+    assert_eq!(load("(let ((l (list 1 2 3)) (m (reverse l))) (list m (reverse m)))"), "((3 2 1) (1 2 3))");
+}
+
+#[test]
 fn filter_and_remove_give_the_kind_they_were_given() {
     let big = "(fn big? ((k v)) (> v 1))";
     assert_eq!(
