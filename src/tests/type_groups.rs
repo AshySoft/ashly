@@ -1,7 +1,8 @@
 use super::{interpreter, load, loaded_in_turn, shown};
 use crate::Interpreter;
 
-const TYPES: &str = "(record rgb (px [:uint8 r g b])) (record rgba (px [:uint8 r g b a])) (record gray (v :uint8))
+const TYPES: &str =
+    "(record rgb (px (vector :uint8 r g b))) (record rgba (px (vector :uint8 r g b a))) (record gray (v :uint8))
 (type-group pixel rgb rgba) (type-group shade pixel gray)
 (var c (rgb :px [1 2 3])) (var g (gray :v 1))\n";
 

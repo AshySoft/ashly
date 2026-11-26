@@ -4,8 +4,8 @@ use super::{LONG, interpreter, load};
 use crate::Value;
 
 const BOB: &str = "(record hand (fingers :uint8) (grip :float :default 0))
-(record arm (length :float) (hand hand) (marks [:int16 m0 m1] :default [0 0]))
-(record person name (arms [arm left right]) (kept :default {a (list 1 {b 2})}))
+(record arm (length :float) (hand hand) (marks (vector :int16 m0 m1) :default [0 0]))
+(record person name (arms (vector arm left right)) (kept :default {a (list 1 {b 2})}))
 (fn ar (n) (arm :length n :hand (hand :fingers n)))
 (var bob (person :name {x (ar 9)} :left (ar 1) :right (ar 2)))
 (var t {a {b {c 1}} v [1 2 3] l '(k {x 1} k 5) p '(((1) {y 2})) bob bob 0 (vector '#arm (list (ar 3)))})\n";

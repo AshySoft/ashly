@@ -68,16 +68,20 @@ fn a_malformed_definition_is_refused() {
         ("(record a (b :default))", "1:11: malformed record"),
         ("(record a (b :uint8 5))", "1:11: malformed record"),
         ("(record a (b :uint8 :default))", "1:11: malformed record"),
-        ("(record a (b (:float c)))", "1:14: malformed record"),
+        ("(record a (b (:float c)))", "1:14: not a type: (:float c)"),
+        ("(record a (b [:float c]))", "1:14: not a type: [:float c]"),
         ("(record a (b :foo))", "1:11: not a type: :foo"),
         ("(record a (b \"a\"))", "1:11: not a type: \"a\""),
-        ("(record a (b [:foo c]))", "1:14: not a type: :foo"),
-        ("(record a (b [:float]))", "1:11: not a type: [:float]"),
+        ("(record a (b (vector :foo c)))", "1:14: not a type: :foo"),
+        ("(record a (b (vector :float)))", "1:14: malformed record"),
+        ("(record a (b (vector :float 0)))", "1:14: below 1: 0"),
+        ("(record a (b (vector :float 2 c)))", "1:14: not a name: 2"),
+        ("(record a (b (vector :float c 2)))", "1:14: not a name: 2"),
         ("(record a (b [1 2]))", "1:11: not a type: [1 2]"),
-        ("(record a (b [:float c b]))", "1:14: named twice: b"),
-        ("(record a (b [:float c]) c)", "1:1: named twice: c"),
-        ("(record a (b [:float c...]))", "1:14: not a name: ..."),
-        ("(record a (b [:float _]))", "1:14: not a name: _"),
+        ("(record a (b (vector :float c b)))", "1:14: named twice: b"),
+        ("(record a (b (vector :float c)) c)", "1:1: named twice: c"),
+        ("(record a (b (vector :float c...)))", "1:14: not a name: ..."),
+        ("(record a (b (vector :float _)))", "1:14: not a name: _"),
         ("(record a b b)", "1:1: named twice: b"),
         ("(record a _)", "1:1: not a name: _"),
         ("(record a :b)", "1:1: not a name: :b"),
@@ -270,7 +274,7 @@ fn an_error_of_with_leaves_a_record_as_it_was() {
     assert_eq!(interpreter.load("p").unwrap().to_string(), "#<user/point x 3 y 6>");
 }
 
-const BODY: &str = "(record body name (id :uint32) (at [:float x y] :default [0 0]) (rgb [:uint8 r g b]) (mass :float :default (+ x y)))\n";
+const BODY: &str = "(record body name (id :uint32) (at (vector :float x y) :default [0 0]) (rgb (vector :uint8 r g b)) (mass :float :default (+ x y)))\n";
 
 fn each_body(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -337,29 +341,51 @@ fn a_group_is_read_and_put_whole_or_by_its_names() {
         ("(put b0 'rgb 9)", "3:1: not a vector: 9"),
         ("(put b0 'x [4])", "3:1: not a number: [4]"),
         ("(put b0 'g 256)", "3:1: out of range for uint8: 256"),
-        ("(record m (m [:float a b c d])) (get (m :m (* (get (m :a 1 :b 0 :c 0 :d 1) 'm) 2)) 'd)", "2.0"),
+        ("(record m (m (vector :float a b c d))) (get (m :m (* (get (m :a 1 :b 0 :c 0 :d 1) 'm) 2)) 'd)", "2.0"),
     ]);
+}
+
+#[test]
+fn a_field_of_a_size_holds_that_many_numbers_given_whole() {
+    let palette = "(record palette (colors (vector :uint8 3)) (n :uint8 :default 0))";
+    for (form, shown) in [
+        ("(palette :colors [1 2 3])", "#<user/palette colors [:uint8 1 2 3] n 0>"),
+        ("(get (palette :colors [1 2 3]) 'colors 2)", "3"),
+        ("(get (put (palette :colors [1 2 3]) 'colors 0 9) 'colors)", "[:uint8 9 2 3]"),
+        ("(keys (palette :colors [1 2 3]))", "(colors n)"),
+        ("(palette :colors [1 2])", "2:1: lengths differ: 3 and 2"),
+        ("(palette)", "2:1: not given: :colors"),
+        ("(palette :colors [1 2 3] :c 1)", "2:1: unknown keyword: :c"),
+    ] {
+        assert_eq!(load(&format!("{palette}\n{form}")), shown, "{form}");
+    }
+}
+
+#[test]
+fn a_field_of_a_size_past_a_records_bytes_is_too_large() {
+    assert_eq!(load("(record a (b (vector :uint8 2_000_000)))"), "1:1: record too large: a");
+    assert_eq!(load("(record a (b (vector :uint8 100_000_000_000_000_000_000)))"), "1:1: record too large: a");
 }
 
 #[test]
 fn a_default_sees_the_numbers_of_the_groups_before_it() {
     for (form, shown) in [
-        ("(record a (b [:float c d]) (e :default (+ c d))) (a :c 1 :d 2)", "#<user/a b [1.0 2.0] e 3.0>"),
-        ("(record a (b [:float c d]) (e :default (+ c d))) (a :b [1 2])", "#<user/a b [1.0 2.0] e 3.0>"),
+        ("(record a (b (vector :float c d)) (e :default (+ c d))) (a :c 1 :d 2)", "#<user/a b [1.0 2.0] e 3.0>"),
+        ("(record a (b (vector :float c d)) (e :default (+ c d))) (a :b [1 2])", "#<user/a b [1.0 2.0] e 3.0>"),
         (
-            "(record a (b [:float c d]) (f :default (fn () (list b d)))) (call (get (a :c 1 :d 2) 'f))",
+            "(record a (b (vector :float c d)) (f :default (fn () (list b d)))) (call (get (a :c 1 :d 2) 'f))",
             "([1.0 2.0] 2.0)",
         ),
         (
-            "(record a (b [:float c d]) (e [:int8 f g] :default (int b))) (a :c 1 :d 2 :g 5)",
+            "(record a (b (vector :float c d)) (e (vector :int8 f g) :default (int b))) (a :c 1 :d 2 :g 5)",
             "#<user/a b [1.0 2.0] e [:int8 1 5]>",
         ),
-        ("(record a (b [:float c] :default [1 2])) (a)", "1:11: lengths differ: 1 and 2"),
-        ("(record a (b [:float c] :default 5)) (a)", "1:11: not a vector: 5"),
-        ("(record a (b [:float c] :default [1 2])) (a :c 1)", "#<user/a b [1.0]>"),
+        ("(record a (b (vector :float c) :default [1 2])) (a)", "1:11: lengths differ: 1 and 2"),
+        ("(record a (b (vector :float c) :default 5)) (a)", "1:11: not a vector: 5"),
+        ("(record a (b (vector :float c) :default [1 2])) (a :c 1)", "#<user/a b [1.0]>"),
         ("(record a (b :uint8 :default 300)) (a)", "1:36: out of range for uint8: 300"),
         (
-            "(let ((n 0)) (fn next () (set n (+ n 1)))) (record a (b [:float c d] :default (vector :int8 (list (next) 0)))) (list (a :c 5) (a :c 5 :d 6) (a :b [7 8]) (a))",
+            "(let ((n 0)) (fn next () (set n (+ n 1)))) (record a (b (vector :float c d) :default (vector :int8 (list (next) 0)))) (list (a :c 5) (a :c 5 :d 6) (a :b [7 8]) (a))",
             "(#<user/a b [5.0 0.0]> #<user/a b [5.0 6.0]> #<user/a b [7.0 8.0]> #<user/a b [2.0 0.0]>)",
         ),
     ] {
@@ -425,7 +451,7 @@ fn the_numbers_of_a_record_lie_as_those_of_a_c_struct() {
 
 #[test]
 fn small_numbers_of_a_record_lie_as_those_of_a_c_struct() {
-    let mixed = "(record m (a :uint8) x (b :uint16) (c [:uint8 f g h]) (d :int32) (e :uint8))";
+    let mixed = "(record m (a :uint8) x (b :uint16) (c (vector :uint8 f g h)) (d :int32) (e :uint8))";
     let held = bytes(&format!("{mixed} (m :a 1 :x 'x :b 515 :c [4 5 6] :d -2 :e 7)"));
     assert_eq!(held.len(), size_of::<Mixed>());
     assert_eq!(held[offset_of!(Mixed, a)], 1);
@@ -440,8 +466,11 @@ fn a_type_is_also_its_fields_types() {
     let loaded =
         loaded_in_turn(&["(record p (x :float)) (var p0 (p :x 1))", "(record p (x :int8))", "(= p0 (p :x 1))"]);
     assert_eq!(loaded, "false");
-    let loaded =
-        loaded_in_turn(&["(record p (x [:int8 y])) (var p0 (p :y 1))", "(record p (x [:int8 y]))", "(= p0 (p :y 1))"]);
+    let loaded = loaded_in_turn(&[
+        "(record p (x (vector :int8 y))) (var p0 (p :y 1))",
+        "(record p (x (vector :int8 y)))",
+        "(= p0 (p :y 1))",
+    ]);
     assert_eq!(loaded, "true");
 }
 
@@ -459,7 +488,7 @@ fn a_call_with_its_keywords_written_out_follows_a_definition_loaded_again() {
 
 #[test]
 fn a_call_with_its_keywords_written_out_makes_its_record_at_once() {
-    let text = "(record r x (n :uint8 :default 1) (m [:float a b] :default [0 0]) (d :default (list x)))";
+    let text = "(record r x (n :uint8 :default 1) (m (vector :float a b) :default [0 0]) (d :default (list x)))";
     for (form, makes) in [
         ("(r :x 1 :d 2)", true),
         ("(r :d 1 :b 5 :x 1)", true),

@@ -41,7 +41,7 @@ pub(crate) fn along<'a>(value: &'a Value, keys: impl Iterator<Item = &'a Value>)
         place = match spot {
             Spot::Value(at) => Place::Held(&values[*at]),
             Spot::One(item, at) => Place::Packed(item, bytes, start + at),
-            Spot::Many(item, at, count) => {
+            Spot::Many(item, at, count, _) => {
                 let Some((step, index)) = steps.next() else {
                     return Ok(gathered(item, &bytes[start + at..], *count));
                 };

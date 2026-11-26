@@ -8,6 +8,7 @@ use crate::error::{Error, ErrorKind, PRELUDE, Position, is_core};
 use crate::host::Defined;
 use crate::methods::{Signature, Wanted, alike};
 use crate::modules::{self, CORE};
+use crate::numbers::is_negative;
 use crate::printer::{culprit, is_vector, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
 use crate::record::{Constructor, Field, Held, Plan, Type};
@@ -41,6 +42,7 @@ pub(crate) const RESERVED: [&str; 21] = [
 ];
 
 const IGNORED: &str = "_";
+const VECTOR_TYPE: &str = "vector";
 const INNER: &str = "inner";
 
 pub(crate) struct Node {
@@ -1123,11 +1125,11 @@ impl<'a> Analyzer<'a> {
         };
         let local = self.local(name.clone());
         let parts = match &held {
-            Held::Many(item, names) => {
+            Held::Many(item, _, names) if !names.is_empty() => {
                 let locals = if seen { self.part_locals(&local, names, at) } else { Box::default() };
                 Some(Parts { item: item.clone(), names: names.clone(), defaulted, locals })
             }
-            Held::Value | Held::One(_) => None,
+            Held::Value | Held::One(_) | Held::Many(..) => None,
         };
         let key = Key { keyword: name.clone(), local, default, parts };
         Ok((Field { name, held }, key))
@@ -1136,11 +1138,24 @@ impl<'a> Analyzer<'a> {
     fn held(&mut self, held: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Held> {
         let Value::Cons(cell) = held else { return Ok(Held::One(self.field_type(held, at)?)) };
         let at = self.place(held, at);
+        if !matches!(&cell.first, Value::Symbol(head) if head.name() == VECTOR_TYPE) {
+            return fail(ErrorKind::NotAType(culprit(held)), at);
+        }
         let mut parts = items(&cell.rest);
-        let Some(item) = parts.next().filter(|_| is_vector(&cell.first)) else { return malformed("record", at) };
+        let Some(item) = parts.next() else { return malformed("record", at) };
         let item = self.field_type(item, at)?;
-        let names: Box<[Symbol]> = parts.map(|name| field_name(name, at, names)).collect::<Analysis<_>>()?;
-        if names.is_empty() { malformed("record", at) } else { Ok(Held::Many(item, names)) }
+        let parts: Vec<&Value> = parts.collect();
+        match parts.as_slice() {
+            [] => malformed("record", at),
+            [size @ (Value::Integer(_) | Value::Big(_))] => {
+                Ok(Held::Many(item, placed(size_of(size), at)?, Box::default()))
+            }
+            parts => {
+                let names: Box<[Symbol]> =
+                    parts.iter().map(|name| field_name(name, at, names)).collect::<Analysis<_>>()?;
+                Ok(Held::Many(item, names.len(), names))
+            }
+        }
     }
 
     fn field_type(&mut self, held: &Value, at: Position) -> Analysis<Item> {
@@ -1516,5 +1531,14 @@ fn is_called(cell: &Cons, operator: &str) -> bool {
     match &cell.first {
         Value::Symbol(name) => name.name() == operator || modules::split(name.name()) == Some((CORE, operator)),
         _ => false,
+    }
+}
+
+fn size_of(size: &Value) -> Result<usize, ErrorKind> {
+    match size {
+        Value::Integer(size) if *size < 1 => Err(ErrorKind::BelowOne(culprit(size))),
+        Value::Integer(size) => Ok(usize::try_from(*size).unwrap_or(usize::MAX)),
+        _ if is_negative(size) => Err(ErrorKind::BelowOne(culprit(size))),
+        _ => Ok(usize::MAX),
     }
 }

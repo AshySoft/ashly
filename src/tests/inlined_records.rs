@@ -5,7 +5,7 @@ use crate::Value;
 
 const PERSON: &str = "(record hand (fingers :uint8) (rings :uint8 :default 0) (grip :float))
 (record arm (length :float) (strength :float) (scars :uint8) (hand hand))
-(record person name (id :uint32 :default 1) (arms [arm left right]) (height :float))
+(record person name (id :uint32 :default 1) (arms (vector arm left right)) (height :float))
 (fn hd (n) (hand :fingers n :grip (+ n 0.5)))
 (fn ar (n) (arm :length n :strength 5 :scars n :hand (hd n)))
 (var bob (person :name \"Bob\" :left (ar 1) :right (ar 2) :height 180))\n";
@@ -32,7 +32,7 @@ fn a_record_holds_records_of_numbers_inline() {
         ("(map 'type (values bob))", "(string int vector float)"),
         ("(list (= bob (with bob {right (ar 2)})) (= bob (with bob {right (ar 3)})))", "(true false)"),
         (
-            "(record mat (m [hand c0 c1] :default (vector '#hand (list (hd 1) (hd 2))))) (get (get (mat :c1 (hd 9)) 'm) 1)",
+            "(record mat (m (vector hand c0 c1) :default (vector '#hand (list (hd 1) (hd 2))))) (get (get (mat :c1 (hd 9)) 'm) 1)",
             "#<user/hand fingers 9 rings 0 grip 9.5>",
         ),
         ("(record glove (worn hand) (n :default (get worn 'fingers))) (get (glove :worn (hd 4)) 'n)", "4"),
@@ -61,9 +61,9 @@ fn a_type_held_inline_is_one_of_numbers_defined_before() {
     each(&[
         ("(record t (a person))", "7:11: not a type of numbers: person"),
         ("(record unit) (record t (a unit))", "7:25: not a type of numbers: unit"),
-        ("(record t (a [person b c]))", "7:14: not a type of numbers: person"),
+        ("(record t (a (vector person b c)))", "7:14: not a type of numbers: person"),
         ("(record t (a nothing))", "7:11: not a type: nothing"),
-        ("(record t (a [nothing b]))", "7:14: not a type: nothing"),
+        ("(record t (a (vector nothing b)))", "7:14: not a type: nothing"),
         ("(record t (a t))", "7:11: not a type: t"),
         ("(record t (a list))", "7:11: not a type: list"),
         ("(record t (a 5))", "7:11: not a type: 5"),
@@ -71,7 +71,7 @@ fn a_type_held_inline_is_one_of_numbers_defined_before() {
         ("(record t (a #hand)) (get (t :a (hd 3)) 'a)", "#<user/hand fingers 3 rings 0 grip 3.5>"),
         ("(record t (a #user/hand)) (get (t :a (hd 3)) 'a)", "#<user/hand fingers 3 rings 0 grip 3.5>"),
         (
-            "(macro two (name kind) `(record ,name (a ,kind) (b [,kind c d]))) (two pair hand) (get (pair :a (hd 1) :c (hd 2) :d (hd 3)) 'd)",
+            "(macro two (name kind) `(record ,name (a ,kind) (b (vector ,kind c d)))) (two pair hand) (get (pair :a (hd 1) :c (hd 2) :d (hd 3)) 'd)",
             "#<user/hand fingers 3 rings 0 grip 3.5>",
         ),
     ]);
@@ -96,7 +96,7 @@ fn chain(levels: usize) -> String {
 fn types_held_in_each_other_are_bounded() {
     assert_eq!(load(&format!("{} 1", chain(1000))), "1");
     assert_eq!(load(&chain(1001)), "1:21784: record too large: t1000");
-    let doubled: Vec<String> = (1..22).map(|at| format!("(record t{at} (a [t{} b c]))\n", at - 1)).collect();
+    let doubled: Vec<String> = (1..22).map(|at| format!("(record t{at} (a (vector t{} b c)))\n", at - 1)).collect();
     assert_eq!(load(&format!("(record t0 (a :uint8))\n{}", doubled.concat())), "22:1: record too large: t21");
 }
 
@@ -110,7 +110,7 @@ fn records_held_deep_in_each_other_are_printed_and_compared() {
 
 #[test]
 fn types_held_twice_in_each_other_are_the_same_when_loaded_again() {
-    let pairs: Vec<String> = (1..18).map(|at| format!("(record t{at} (a [t{} b c]))", at - 1)).collect();
+    let pairs: Vec<String> = (1..18).map(|at| format!("(record t{at} (a (vector t{} b c)))", at - 1)).collect();
     let pairs = format!("(record t0 (a :uint8)) {} (fn made () (t1 :b (t0 :a 1) :c (t0 :a 2)))", pairs.concat());
     assert_eq!(loaded_in_turn(&[&pairs, "(var x (made))", &pairs, "(= x (made))"]), "true");
 }
@@ -153,7 +153,7 @@ fn records_lie_in_a_record_as_structs_do_in_a_c_struct() {
 
 #[test]
 fn small_records_lie_in_a_record_as_small_structs_do() {
-    let text = "(record p (a :uint8) (b :uint16)) (record q (c :uint8) (ps [p p0 p1 p2]) (d :uint8))
+    let text = "(record p (a :uint8) (b :uint16)) (record q (c :uint8) (ps (vector p p0 p1 p2)) (d :uint8))
         (fn mp (n) (p :a n :b n)) (q :c 1 :p0 (mp 2) :p1 (mp 3) :p2 (mp 4) :d 5)";
     let Ok(Value::Record(q)) = interpreter().load(text) else { panic!("a record") };
     assert_eq!(*q.bytes, [1, 0, 2, 0, 2, 0, 3, 0, 3, 0, 4, 0, 4, 0, 5, 0]);
@@ -197,7 +197,7 @@ fn types_of_one_plain_name_are_told_apart_where_they_are_shown() {
 
 #[test]
 fn a_type_may_have_the_name_of_one_of_cores_operators() {
-    let definitions = "(record vector (x :float) (y :float)) (record ray (from vector) (ends [vector a b]))\n";
+    let definitions = "(record vector (x :float) (y :float)) (record ray (from vector) (ends (vector vector a b)))\n";
     for (form, shown) in [
         ("(vector :x 1 :y 2)", "#<user/vector x 1.0 y 2.0>"),
         ("(list (#/vector :uint8 '(1 2)) [1 2 3])", "([:uint8 1 2] [1 2 3])"),

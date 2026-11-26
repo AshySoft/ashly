@@ -1,6 +1,6 @@
 use super::{load, loaded_in_turn};
 
-const PIXEL: &str = "(record pixel (r :uint8) (gb [:uint8 g b] :default [0 0]))
+const PIXEL: &str = "(record pixel (r :uint8) (gb (vector :uint8 g b) :default [0 0]))
 (fn px (n) (pixel :r (mod n 256) :g (mod (* 7 n) 256)))
 (var v (vector '#pixel (map '#px 3)))\n";
 
@@ -100,11 +100,11 @@ fn arithmetic_and_order_take_no_vector_of_records() {
 #[test]
 fn a_vector_of_records_of_any_size_holds_what_a_list_would() {
     for (fields, made) in [
-        ("(n :uint8) (m [:uint8 p q])", ":n (mod i 200) :m (vector :uint8 (list (mod i 7) 1))"),
-        ("(n :int32) (m [:int16 p q r s])", ":n i :m (vector :int16 (list i 1 2 (- i)))"),
-        ("(n :uint8) (m [:float p q])", ":n (mod i 200) :m (vector :float (list i 0.5))"),
+        ("(n :uint8) (m (vector :uint8 p q))", ":n (mod i 200) :m (vector :uint8 (list (mod i 7) 1))"),
+        ("(n :int32) (m (vector :int16 p q r s))", ":n i :m (vector :int16 (list i 1 2 (- i)))"),
+        ("(n :uint8) (m (vector :float p q))", ":n (mod i 200) :m (vector :float (list i 0.5))"),
         (
-            "(n :int32) (m [:int64 a b c d e f g h i j k l m0 n0 o p q r s t u v w x y z aa ab ac ad ae af])",
+            "(n :int32) (m (vector :int64 a b c d e f g h i j k l m0 n0 o p q r s t u v w x y z aa ab ac ad ae af))",
             ":n i :m (vector :int64 (repeat (list i) :n 32))",
         ),
     ] {
@@ -138,7 +138,7 @@ fn brackets_hold_records_of_one_type_of_numbers() {
         ("(= [(px 0) (px 1) (px 2)] v)", "true"),
         ("[(px 1)]", "[#user/pixel #<r 1 gb [:uint8 7 0]>]"),
         ("(list (vector-type [v...]) (length [(px 5) v... (list (px 6))...]))", "(#user/pixel 5)"),
-        ("(record team (p [pixel a b] :default [(px 1) (px 2)])) (get (team) 'b 'r)", "2"),
+        ("(record team (p (vector pixel a b) :default [(px 1) (px 2)])) (get (team) 'b 'r)", "2"),
         ("(record other (r :uint8)) [(px 1) (other :r 1)]", "4:27: not all of one kind: #<user/other r 1>"),
         ("[(px 1) 5]", "4:1: not all of one kind: 5"),
         ("[5 (px 1)]", "4:1: not all of one kind: #<user/pixel r 1 gb [:uint8 7 0]>"),

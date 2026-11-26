@@ -22,7 +22,7 @@ pub(crate) struct Field {
 pub(crate) enum Held {
     Value,
     One(Item),
-    Many(Item, Box<[Symbol]>),
+    Many(Item, usize, Box<[Symbol]>),
 }
 
 #[derive(PartialEq, Eq)]
@@ -40,7 +40,7 @@ pub(crate) struct Type {
 pub(crate) enum Spot {
     Value(usize),
     One(Item, usize),
-    Many(Item, usize, usize),
+    Many(Item, usize, usize, usize),
 }
 
 pub(crate) struct Whole {
@@ -76,12 +76,12 @@ impl Type {
                     Spot::Value(made.values - 1)
                 }
                 Held::One(item) => Spot::One(item.clone(), made.place(item, 1)?),
-                Held::Many(item, names) => {
-                    let at = made.place(item, names.len())?;
+                Held::Many(item, count, names) => {
+                    let at = made.place(item, *count)?;
                     for (index, name) in names.iter().enumerate() {
                         parts.push((name.clone(), Spot::One(item.clone(), at + index * item.bytes())));
                     }
-                    Spot::Many(item.clone(), at, names.len())
+                    Spot::Many(item.clone(), at, *count, names.len())
                 }
             };
             whole.push((field.name.clone(), spot));
@@ -98,7 +98,7 @@ impl Type {
             Item::Record(made_as) => (made_as.align, made_as.depth),
         };
         let at = self.bytes.next_multiple_of(align);
-        self.bytes = at + count * item.bytes();
+        self.bytes = count.saturating_mul(item.bytes()).saturating_add(at);
         (self.align, self.depth) = (self.align.max(align), self.depth.max(depth + 1));
         if self.depth > DEPTH_LIMIT || self.bytes > BYTES_LIMIT {
             return Err(ErrorKind::RecordTooLarge(culprit(modules::plain_part(self.name.name()))));
@@ -135,7 +135,7 @@ impl Type {
             left = rest;
             let (item, at) = match made_as.spot(key)? {
                 Spot::Value(_) if !left.is_empty() => return None,
-                Spot::Many(item, at, count) if !left.is_empty() => {
+                Spot::Many(item, at, count, _) if !left.is_empty() => {
                     let at = at + position(&left[0], *count).ok()? * item.bytes();
                     left = &left[1..];
                     if left.is_empty() {
@@ -189,7 +189,7 @@ impl Spot {
         match self {
             Self::Value(at) => Ok(Written::Value(*at, value.clone())),
             Self::One(item, at) => item.written(value, start + at),
-            Self::Many(item, at, count) => Ok(Written::Many(start + at, whole(value, item, *count)?)),
+            Self::Many(item, at, count, _) => Ok(Written::Many(start + at, whole(value, item, *count)?)),
         }
     }
 }
@@ -253,7 +253,7 @@ impl Record {
         match spot {
             Spot::Value(at) => Cow::Borrowed(&self.values[*at]),
             Spot::One(item, at) => Cow::Owned(item.read(&self.bytes[*at..])),
-            Spot::Many(item, at, count) => Cow::Owned(gathered(item, &self.bytes[*at..], *count)),
+            Spot::Many(item, at, count, _) => Cow::Owned(gathered(item, &self.bytes[*at..], *count)),
         }
     }
 
@@ -350,7 +350,7 @@ impl Constructor {
         let (mut groups, mut writes) = (Vec::new(), Vec::new());
         let mut part = made_as.fields;
         for (field, (name, spot)) in made_as.spots[..made_as.fields].iter().enumerate() {
-            let Spot::Many(_, _, count) = spot else {
+            let &Spot::Many(_, _, _, count @ 1..) = spot else {
                 match given(name) {
                     Some(argument) => writes.push((argument, field)),
                     None if self.open[field] => return None,
@@ -364,7 +364,7 @@ impl Constructor {
             let found: Vec<(usize, usize)> = found.collect();
             match given(name) {
                 Some(argument) if found.is_empty() => groups.push((argument, field)),
-                None if !self.open[field] || found.len() == *count => groups.extend(found),
+                None if !self.open[field] || found.len() == count => groups.extend(found),
                 _ => return None,
             }
         }
