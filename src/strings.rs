@@ -149,8 +149,28 @@ pub(crate) fn write_text(text: &mut String, value: &Value) {
     match value {
         Value::String(string) => text.push_str(string),
         Value::Symbol(symbol) | Value::Keyword(symbol) => text.push_str(symbol.name()),
-        Value::Integer(_) | Value::Big(_) | Value::Float(_) => write_digits(value, text).expect(WRITTEN),
+        Value::Integer(integer) => write_integer(text, *integer),
+        Value::Big(_) | Value::Float(_) => write_digits(value, text).expect(WRITTEN),
         _ => write!(text, "{}", Ungrouped(value)).expect(WRITTEN),
+    }
+}
+
+fn write_integer(text: &mut String, integer: i64) {
+    let mut digits = [0; 20];
+    let (mut at, mut rest) = (digits.len(), integer.unsigned_abs());
+    loop {
+        at -= 1;
+        digits[at] = b'0' + u8::try_from(rest % 10).expect("a digit");
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    if integer < 0 {
+        text.push('-');
+    }
+    for &digit in &digits[at..] {
+        text.push(char::from(digit));
     }
 }
 
