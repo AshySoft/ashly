@@ -1,5 +1,6 @@
 mod interrupt;
 mod repl;
+mod server;
 
 use std::io::{self, IsTerminal, Write};
 use std::path::{Component, Path, PathBuf};
@@ -18,12 +19,15 @@ const DEPTH_LIMIT: usize = 100_000;
 const DISASSEMBLE: &str = "--disassemble";
 const REPL: &str = "--repl";
 const ROOT: &str = "--root";
+const SERVER: &str = "--server";
 const TEXT: &str = "-e";
-const USAGE: &str = "usage: ashly [--disassemble] [--root <directory>] (--repl | <file.ash> | -e <forms>)...";
+const USAGE: &str =
+    "usage: ashly [--disassemble] [--root <directory>] (--repl | --server <socket> | <file.ash> | -e <forms>)...";
 
 struct Program {
     disassembles: bool,
     converses: bool,
+    serves: Option<PathBuf>,
     root: PathBuf,
     sources: Vec<Source>,
 }
@@ -37,7 +41,11 @@ fn main() -> ExitCode {
     let shown = env::current_dir()
         .map_err(|error| error.to_string())
         .and_then(|working| read(env::args().skip(1).collect(), &working))
-        .and_then(|program| if program.converses { converse(&program) } else { run(&program) });
+        .and_then(|program| match &program.serves {
+            Some(socket) => serve(&program, socket),
+            None if program.converses => converse(&program),
+            None => run(&program),
+        });
     match shown {
         Ok(shown) => {
             print!("{shown}");
@@ -66,6 +74,15 @@ fn converse(program: &Program) -> Result<String, String> {
     Ok(String::new())
 }
 
+fn serve(program: &Program, socket: &Path) -> Result<String, String> {
+    let mut interpreter = interpreter(program);
+    if let Err(error) = load(&mut interpreter, &program.sources) {
+        eprintln!("{error}");
+    }
+    server::serve(&mut interpreter, socket, &program.root).map_err(|error| format!("{}: {error}", socket.display()))?;
+    Ok(String::new())
+}
+
 fn interpreter(program: &Program) -> Interpreter {
     let mut interpreter = Interpreter::new(&program.root, DEPTH_LIMIT);
     interpreter.print(write_out);
@@ -89,18 +106,19 @@ fn run(program: &Program) -> Result<String, String> {
 }
 
 fn read(arguments: Vec<String>, working: &Path) -> Result<Program, String> {
-    let (mut disassembles, mut converses, mut root, mut given) = (false, false, None, Vec::new());
+    let (mut disassembles, mut converses, mut serves, mut root, mut given) = (false, false, None, None, Vec::new());
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             DISASSEMBLE if given.is_empty() => disassembles = true,
             REPL if given.is_empty() => converses = true,
+            SERVER if given.is_empty() => serves = Some(PathBuf::from(arguments.next().ok_or(USAGE)?)),
             ROOT if given.is_empty() => root = Some(PathBuf::from(arguments.next().ok_or(USAGE)?)),
             TEXT => given.push((None, arguments.next().ok_or(USAGE)?)),
             _ => given.push((Some(argument), String::new())),
         }
     }
-    if given.is_empty() && !converses {
+    if given.is_empty() && !converses && serves.is_none() {
         return Err(USAGE.to_owned());
     }
     let first = given.iter().find_map(|(file, _)| file.as_ref());
@@ -116,7 +134,7 @@ fn read(arguments: Vec<String>, working: &Path) -> Result<Program, String> {
             }
         });
     }
-    Ok(Program { disassembles, converses, root, sources })
+    Ok(Program { disassembles, converses, serves, root, sources })
 }
 
 fn root_of(file: &Path, working: &Path) -> PathBuf {
@@ -168,7 +186,7 @@ mod tests {
     fn loaded(sources: &[(&str, &str)]) -> Result<String, String> {
         let source = |&(module, text): &(&str, &str)| Source { module: Some(module.to_owned()), text: text.to_owned() };
         let sources = sources.iter().map(source).collect();
-        run(&Program { disassembles: false, converses: false, root: PathBuf::new(), sources })
+        run(&Program { disassembles: false, converses: false, serves: None, root: PathBuf::new(), sources })
             .map(|shown| shown.trim_end().to_owned())
     }
 

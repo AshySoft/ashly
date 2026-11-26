@@ -94,6 +94,10 @@ impl Clone for Value {
 }
 
 impl Value {
+    pub fn elements(&self) -> impl Iterator<Item = &Self> {
+        crate::analyzer::items(self)
+    }
+
     #[inline(never)]
     fn share(&self) -> Self {
         match self {
