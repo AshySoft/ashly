@@ -252,7 +252,7 @@
     (with-current-buffer (ashly--connection-buffer connection)
       (ashly-repl-restart)
       (setq connection ashly--repl-connection))
-    (should (string-match-p "; restarted\n" (ashly-tests-enter connection "1")))
+    (should (string-match-p "(var a 1)\n#user/a\n; restarted\nuser> 1\n1\nuser> \\'" (ashly-tests-enter connection "1")))
     (should (string-suffix-p "a\n1:1: undefined variable: a\nuser> " (ashly-tests-enter connection "a")))
     (with-current-buffer (ashly--connection-buffer connection)
       (ashly-repl-clear)

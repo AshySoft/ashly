@@ -375,6 +375,7 @@ An error the server answers with is a `user-error'."
 
 (define-derived-mode ashly-repl-mode comint-mode "ashly REPL"
   "The REPL of a running ashly, its entries going over the connection."
+  (setq-local mode-line-process nil)
   (setq-local comint-use-prompt-regexp nil)
   (setq-local comint-input-sender #'ashly--repl-send)
   (setq-local comint-prompt-read-only t)
@@ -535,7 +536,9 @@ It goes after the entry running, or before the prompt when none runs."
     (when (and connection (memq connection ashly--connections))
       (ashly--close connection))
     (when connection
-      (ashly--repl-note connection "restarted"))
+      (ashly--repl-note connection "restarted")
+      (let ((inhibit-read-only t))
+        (delete-region (ashly--connection-prompt connection) (point-max))))
     (ashly--start root (current-buffer))))
 
 (defun ashly-repl-clear ()
