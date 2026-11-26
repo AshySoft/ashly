@@ -244,6 +244,7 @@ impl Record {
     pub(crate) fn write(&mut self, written: Written) {
         match written {
             Written::Value(at, value) => self.values[at] = value,
+            Written::Number(at, bytes, length) => put_number(&mut self.bytes[at..], bytes, length),
             packed => packed.each(|at, bytes| self.bytes[at..at + bytes.len()].copy_from_slice(bytes)),
         }
     }
@@ -267,8 +268,11 @@ impl Record {
     }
 
     pub(crate) fn get(&self, field: &Value) -> Result<Value, ErrorKind> {
-        let spot = self.made_as.spot(field).ok_or_else(|| ErrorKind::NoKey(culprit(field)))?;
-        Ok(self.read(spot).into_owned())
+        match self.made_as.spot(field) {
+            Some(&Spot::One(Item::Number(element), at)) => Ok(element.read(&self.bytes[at..])),
+            Some(spot) => Ok(self.read(spot).into_owned()),
+            None => Err(ErrorKind::NoKey(culprit(field))),
+        }
     }
 
     pub(crate) fn get_each(&self, fields: &[Value]) -> Result<Value, ErrorKind> {
@@ -404,9 +408,23 @@ fn whole(value: &Value, item: &Item, count: usize) -> Result<Rc<Vector>, ErrorKi
 }
 
 pub(crate) fn put_field(record: &mut Rc<Record>, field: &Value, value: &Value) -> Result<(), ErrorKind> {
+    if let Some(&Spot::One(Item::Number(element), at)) = record.made_as.spot(field) {
+        let bytes = element.write(value)?;
+        put_number(&mut Rc::make_mut(record).bytes[at..], bytes, element.bytes());
+        return Ok(());
+    }
     let written = record.made_as.written(field, value)?;
     Rc::make_mut(record).write(written);
     Ok(())
+}
+
+fn put_number(into: &mut [u8], bytes: [u8; 8], length: usize) {
+    match length {
+        8 => into[..8].copy_from_slice(&bytes),
+        4 => into[..4].copy_from_slice(&bytes[..4]),
+        2 => into[..2].copy_from_slice(&bytes[..2]),
+        _ => into[0] = bytes[0],
+    }
 }
 
 pub(crate) fn put_fields(record: &mut Rc<Record>, tables: &[Value]) -> Result<(), ErrorKind> {
