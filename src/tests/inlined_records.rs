@@ -50,17 +50,15 @@ fn an_inlined_record_is_put_whole() {
         ("(put bob 'arms (ar 1))", "7:1: not a vector: #<user/arm length 1.0 strength 5.0 scars..."),
         ("(put bob 'arms (vector '#arm (list (ar 1))))", "7:1: lengths differ: 2 and 1"),
         ("(put bob 'arms [1 2])", "7:1: not of type #user/arm: 1"),
-        ("(person :name 1 :height 1 :left (ar 1))", "7:1: not given: :right"),
-        ("(person :name 1 :height 1 :left (ar 1) :right 2)", "7:1: not of type #user/arm: 2"),
-        ("(arm :length 1 :strength 1 :scars 1 :hand 5)", "7:1: not of type #user/hand: 5"),
+        ("(get (person :name 1 :height 1 :left (ar 1)) 'right 'hand 'grip)", "0.0"),
+        ("(person :name 1 :height 1 :left (ar 1) :right 2)", "7:1: not of type #user/arm: 2, in field :right"),
+        ("(arm :length 1 :strength 1 :scars 1 :hand 5)", "7:1: not of type #user/hand: 5, in field :hand"),
     ]);
 }
 
 #[test]
 fn a_type_held_inline_is_one_of_numbers_defined_before() {
     each(&[
-        ("(record t (a person))", "7:11: not a type of numbers: person"),
-        ("(record unit) (record t (a unit))", "7:25: not a type of numbers: unit"),
         ("(record t (a (vector person b c)))", "7:14: not a type of numbers: person"),
         ("(record t (a nothing))", "7:11: not a type: nothing"),
         ("(record t (a (vector nothing b)))", "7:14: not a type: nothing"),
@@ -192,7 +190,7 @@ fn types_of_one_plain_name_are_told_apart_where_they_are_shown() {
     assert_eq!(shown("f"), "#<geo/vec2f/vec2 x 1.0>");
     assert_eq!(shown("(vector '#geo/vec2f/vec2 (list f f))"), "[#geo/vec2f/vec2 #<x 1.0> #<x 1.0>]");
     assert_eq!(shown("(line :start (#geo/vec2i/vec2 :x 2))"), "#<user/line start #<geo/vec2i/vec2 x 2>>");
-    assert_eq!(shown("(line :start f)"), "1:1: not of type #geo/vec2i/vec2: #<geo/vec2f/vec2 x 1.0>");
+    assert_eq!(shown("(line :start f)"), "1:1: not of type #geo/vec2i/vec2: #<geo/vec2f/vec2 x 1.0>, in field :start");
 }
 
 #[test]

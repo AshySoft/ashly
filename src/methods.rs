@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use crate::builtins::{equal, type_of};
+use crate::builtins::{equal, shown_type, type_of};
 use crate::groups::Groups;
 use crate::modules::USER;
 use crate::value::{Function, Symbol, Symbols, Value};
@@ -289,11 +289,7 @@ fn kind_of(value: &Value) -> u64 {
 }
 
 fn listed(types: &[Symbol]) -> String {
-    let shown = |name: &Symbol| match name.name() {
-        written if written.starts_with(['#', '(']) => written.to_owned(),
-        core => format!(":{core}"),
-    };
-    let names: Vec<String> = types.iter().map(shown).collect();
+    let names: Vec<String> = types.iter().map(shown_type).collect();
     match names.as_slice() {
         [] => String::new(),
         [one] => one.clone(),

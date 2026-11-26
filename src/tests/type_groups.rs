@@ -94,7 +94,6 @@ fn a_malformed_group_is_refused() {
         ("(type-group #/number rgb)", "4:1: another module's name: #/number"),
         ("(type-group #other/x rgb)", "4:1: no module is loaded as other: #other/x"),
         ("(type-group #a/b/x rgb)", "4:1: not a type group: #a/b/x"),
-        ("(record t (a pixel))", "4:11: not a type: pixel"),
         ("(vector '#pixel ())", "4:1: not a vector's type: #user/pixel"),
         ("(type? c '#pixels)", "4:1: not a type: #user/pixels"),
     ]);

@@ -2,17 +2,17 @@ use std::borrow::Cow;
 use std::mem;
 use std::rc::Rc;
 
-use crate::builtins::equal;
+use crate::builtins::{equal, is_of, shown_type};
 use crate::error::ErrorKind;
 use crate::mappings;
 use crate::modules;
 use crate::printer::{Culprit, culprit};
 use crate::reader::DEPTH_LIMIT;
-use crate::value::{Pending, Symbol, Value, dismantle, set_aside};
+use crate::value::{Pending, Symbol, Symbols, Value, dismantle, set_aside};
 use crate::vector::{Item, Vector, alike, of, position};
 use crate::vm::passed;
 
-const BYTES_LIMIT: usize = 1 << 20;
+pub(crate) const BYTES_LIMIT: usize = 1 << 20;
 
 pub(crate) struct Field {
     pub(crate) name: Symbol,
@@ -20,7 +20,7 @@ pub(crate) struct Field {
 }
 
 pub(crate) enum Held {
-    Value,
+    Value(Option<Symbol>),
     One(Item),
     Many(Item, usize, Box<[Symbol]>),
 }
@@ -38,7 +38,7 @@ pub(crate) struct Type {
 
 #[derive(PartialEq, Eq)]
 pub(crate) enum Spot {
-    Value(usize),
+    Value(usize, Option<Symbol>),
     One(Item, usize),
     Many(Item, usize, usize, usize),
 }
@@ -71,9 +71,9 @@ impl Type {
             Self { name, spots: Box::default(), fields: fields.len(), values: 0, bytes: 0, align: 1, depth: 1 };
         for field in fields {
             let spot = match &field.held {
-                Held::Value => {
+                Held::Value(kind) => {
                     made.values += 1;
-                    Spot::Value(made.values - 1)
+                    Spot::Value(made.values - 1, kind.clone())
                 }
                 Held::One(item) => Spot::One(item.clone(), made.place(item, 1)?),
                 Held::Many(item, count, names) => {
@@ -123,18 +123,33 @@ impl Type {
         self.spots.iter().find(|(field, _)| field == name).map(|(_, spot)| spot)
     }
 
-    fn written(&self, field: &Value, value: &Value) -> Result<Written, ErrorKind> {
-        self.spot(field).ok_or_else(|| ErrorKind::NoKey(culprit(field)))?.written(value, 0)
+    fn written(&self, field: &Value, value: &Value, symbols: &mut Symbols) -> Result<Written, ErrorKind> {
+        self.spot(field).ok_or_else(|| ErrorKind::NoKey(culprit(field)))?.written(value, 0, symbols)
     }
 
-    pub(crate) fn reach(&self, keys: &[Value], value: &Value) -> Option<Result<Written, ErrorKind>> {
+    pub(crate) fn field_written(
+        &self,
+        field: usize,
+        value: &Value,
+        symbols: &mut Symbols,
+    ) -> Result<Written, ErrorKind> {
+        let (name, spot) = &self.spots[field];
+        spot.written(value, 0, symbols).map_err(|kind| in_field(kind, name))
+    }
+
+    pub(crate) fn reach(
+        &self,
+        keys: &[Value],
+        value: &Value,
+        symbols: &mut Symbols,
+    ) -> Option<Result<Written, ErrorKind>> {
         let (mut made_as, mut start) = (self, 0);
         let mut left = keys;
         loop {
             let [key, rest @ ..] = left else { return None };
             left = rest;
             let (item, at) = match made_as.spot(key)? {
-                Spot::Value(_) if !left.is_empty() => return None,
+                Spot::Value(..) if !left.is_empty() => return None,
                 Spot::Many(item, at, count, _) if !left.is_empty() => {
                     let at = at + position(&left[0], *count).ok()? * item.bytes();
                     left = &left[1..];
@@ -145,7 +160,7 @@ impl Type {
                     (item, at)
                 }
                 Spot::One(item, at) if !left.is_empty() => (item, *at),
-                spot => return Some(spot.written(value, start)),
+                spot => return Some(spot.written(value, start, symbols)),
             };
             let Item::Record(inner) = item else { return None };
             (made_as, start) = (inner, start + at);
@@ -157,37 +172,48 @@ impl Whole {
     pub(crate) fn given(&self, arguments: &[Value]) -> Result<Option<Value>, ErrorKind> {
         let mut parts = self.parts.iter().map(|part| (part, passed(arguments, part)));
         if let Some(value) = passed(arguments, &self.name) {
-            return match parts.find(|(_, given)| given.is_some()) {
-                Some((part, _)) => Err(ErrorKind::GivenTwice(keyword(part))),
-                None => whole(&value, &self.item, self.parts.len()).map(|vector| Some(Value::Vector(vector))),
-            };
+            if let Some((part, _)) = parts.find(|(_, given)| given.is_some()) {
+                return Err(ErrorKind::GivenTwice(keyword(part)));
+            }
+            let vector = whole(&value, &self.item, self.parts.len()).map_err(|kind| in_field(kind, &self.name))?;
+            return Ok(Some(Value::Vector(vector)));
         }
         let (given, missing): (Vec<_>, Vec<_>) = parts.partition(|(_, given)| given.is_some());
         match missing.first() {
             Some(_) if given.is_empty() || self.defaulted => Ok(None),
             Some((part, _)) => Err(ErrorKind::NotGiven(keyword(part))),
             None => {
-                let values: Vec<Value> = given.into_iter().filter_map(|(_, value)| value).collect();
-                Vector::of(&self.item, &values).map(|vector| Some(Value::Vector(Rc::new(vector))))
+                let given = given.into_iter().filter_map(|(part, value)| Some((part, value?)));
+                self.of_parts(given.collect()).map(Some)
             }
         }
     }
 
     pub(crate) fn default(&self, value: &Value) -> Result<Rc<Vector>, ErrorKind> {
-        whole(value, &self.item, self.parts.len())
+        whole(value, &self.item, self.parts.len()).map_err(|kind| in_field(kind, &self.name))
     }
 
     pub(crate) fn filled(&self, default: &Vector, arguments: &[Value]) -> Result<Value, ErrorKind> {
-        let part = |(value, part)| passed(arguments, part).unwrap_or(value);
-        let values: Vec<Value> = default.values().zip(&self.parts).map(part).collect();
+        let part = |(value, part)| (part, passed(arguments, part).unwrap_or(value));
+        self.of_parts(default.values().zip(&self.parts).map(part).collect())
+    }
+
+    fn of_parts(&self, parts: Vec<(&Symbol, Value)>) -> Result<Value, ErrorKind> {
+        for (part, value) in &parts {
+            self.item.written(value, 0).map_err(|kind| in_field(kind, part))?;
+        }
+        let values: Vec<Value> = parts.into_iter().map(|(_, value)| value).collect();
         Vector::of(&self.item, &values).map(|vector| Value::Vector(Rc::new(vector)))
     }
 }
 
 impl Spot {
-    fn written(&self, value: &Value, start: usize) -> Result<Written, ErrorKind> {
+    fn written(&self, value: &Value, start: usize, symbols: &mut Symbols) -> Result<Written, ErrorKind> {
         match self {
-            Self::Value(at) => Ok(Written::Value(*at, value.clone())),
+            Self::Value(at, Some(kind)) if !is_of(value, kind, symbols) => {
+                Err(ErrorKind::NotA(shown_type(kind), culprit(value)))
+            }
+            Self::Value(at, _) => Ok(Written::Value(*at, value.clone())),
             Self::One(item, at) => item.written(value, start + at),
             Self::Many(item, at, count, _) => Ok(Written::Many(start + at, whole(value, item, *count)?)),
         }
@@ -221,10 +247,14 @@ impl Written {
 }
 
 impl Record {
-    pub(crate) fn new(made_as: &Rc<Type>, given: impl Iterator<Item = Value>) -> Result<Self, ErrorKind> {
+    pub(crate) fn new(
+        made_as: &Rc<Type>,
+        given: impl Iterator<Item = Value>,
+        symbols: &mut Symbols,
+    ) -> Result<Self, ErrorKind> {
         let mut record = Self::empty(made_as);
-        for ((_, spot), value) in made_as.spots.iter().zip(given) {
-            record.write(spot.written(&value, 0)?);
+        for (field, value) in given.enumerate() {
+            record.write(made_as.field_written(field, &value, symbols)?);
         }
         Ok(record)
     }
@@ -251,14 +281,14 @@ impl Record {
 
     fn read(&self, spot: &Spot) -> Cow<'_, Value> {
         match spot {
-            Spot::Value(at) => Cow::Borrowed(&self.values[*at]),
+            Spot::Value(at, _) => Cow::Borrowed(&self.values[*at]),
             Spot::One(item, at) => Cow::Owned(item.read(&self.bytes[*at..])),
             Spot::Many(item, at, count, _) => Cow::Owned(gathered(item, &self.bytes[*at..], *count)),
         }
     }
 
     pub(crate) fn clear(&mut self, field: &Value) {
-        if let Some(&Spot::Value(at)) = Rc::clone(&self.made_as).spot(field) {
+        if let Some(&Spot::Value(at, _)) = Rc::clone(&self.made_as).spot(field) {
             self.values[at] = Value::Empty;
         }
     }
@@ -311,9 +341,20 @@ fn keyword(name: &Symbol) -> Culprit {
     culprit(Value::Keyword(name.clone()))
 }
 
+fn in_field(kind: ErrorKind, field: &Symbol) -> ErrorKind {
+    ErrorKind::InField(Box::new(kind), keyword(field))
+}
+
+pub(crate) enum Fallback {
+    Required,
+    Computed,
+    Made(Value),
+}
+
 pub(crate) struct Constructor {
     base: Record,
     open: Box<[bool]>,
+    required: bool,
 }
 
 #[derive(Clone)]
@@ -323,23 +364,37 @@ pub(crate) struct Plan {
 }
 
 impl Constructor {
-    pub(crate) fn new(made_as: &Rc<Type>, defaults: impl Iterator<Item = Option<Value>>) -> Self {
+    pub(crate) fn new(
+        made_as: &Rc<Type>,
+        defaults: impl Iterator<Item = Option<Value>>,
+        required: bool,
+        symbols: &mut Symbols,
+    ) -> Self {
         let mut base = Record::empty(made_as);
         let mut open = Vec::with_capacity(made_as.fields);
         for ((_, spot), default) in made_as.spots[..made_as.fields].iter().zip(defaults) {
-            let written = default.and_then(|default| spot.written(&default, 0).ok());
+            let written = default.and_then(|default| spot.written(&default, 0, symbols).ok());
             open.push(written.is_none());
             if let Some(written) = written {
                 base.write(written);
             }
         }
-        Self { base, open: open.into() }
+        Self { base, open: open.into(), required }
+    }
+
+    pub(crate) fn zero(&self) -> Fallback {
+        match (self.required, self.open.contains(&true)) {
+            (true, _) => Fallback::Required,
+            (false, true) => Fallback::Computed,
+            (false, false) => Fallback::Made(Value::Record(Rc::new(self.base.clone()))),
+        }
     }
 
     pub(crate) fn is(&self, other: &Self) -> bool {
         let (held, others) = (&self.base, &other.base);
         Rc::ptr_eq(&held.made_as, &others.made_as)
             && self.open == other.open
+            && self.required == other.required
             && held.bytes == others.bytes
             && held.values.iter().zip(&others.values).all(|(left, right)| identical(left, right))
     }
@@ -374,10 +429,10 @@ impl Constructor {
 }
 
 impl Plan {
-    pub(crate) fn made(&self, arguments: &[Value]) -> Result<Record, ErrorKind> {
+    pub(crate) fn made(&self, arguments: &[Value], symbols: &mut Symbols) -> Result<Record, ErrorKind> {
         let mut record = self.constructor.base.clone();
         for &(argument, spot) in &self.writes {
-            let written = record.made_as.spots[spot].1.written(&arguments[argument], 0)?;
+            let written = record.made_as.field_written(spot, &arguments[argument], symbols)?;
             record.write(written);
         }
         Ok(record)
@@ -407,13 +462,18 @@ fn whole(value: &Value, item: &Item, count: usize) -> Result<Rc<Vector>, ErrorKi
     alike(vector, item)
 }
 
-pub(crate) fn put_field(record: &mut Rc<Record>, field: &Value, value: &Value) -> Result<(), ErrorKind> {
+pub(crate) fn put_field(
+    record: &mut Rc<Record>,
+    field: &Value,
+    value: &Value,
+    symbols: &mut Symbols,
+) -> Result<(), ErrorKind> {
     if let Some(&Spot::One(Item::Number(element), at)) = record.made_as.spot(field) {
         let bytes = element.write(value)?;
         put_number(&mut Rc::make_mut(record).bytes[at..], bytes, element.bytes());
         return Ok(());
     }
-    let written = record.made_as.written(field, value)?;
+    let written = record.made_as.written(field, value, symbols)?;
     Rc::make_mut(record).write(written);
     Ok(())
 }
@@ -428,11 +488,11 @@ fn put_number(into: &mut [u8], bytes: [u8; 8], length: usize) {
 }
 
 #[inline(never)]
-pub(crate) fn put_fields(record: &mut Rc<Record>, tables: &[Value]) -> Result<(), ErrorKind> {
+pub(crate) fn put_fields(record: &mut Rc<Record>, tables: &[Value], symbols: &mut Symbols) -> Result<(), ErrorKind> {
     let mut put = Vec::new();
     for table in tables {
         for (field, value) in mappings::of(table)?.entries() {
-            put.push(record.made_as.written(field, value)?);
+            put.push(record.made_as.written(field, value, symbols)?);
         }
     }
     let record = Rc::make_mut(record);

@@ -11,10 +11,10 @@ use crate::modules::{self, CORE};
 use crate::numbers::is_negative;
 use crate::printer::{culprit, is_vector, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
-use crate::record::{Constructor, Field, Held, Plan, Type};
+use crate::record::{BYTES_LIMIT, Constructor, Fallback, Field, Held, Plan, Type, gathered};
 use crate::table::Table;
 use crate::value::{Cons, Symbol, Value};
-use crate::vector::{Element, Item};
+use crate::vector::{Element, Item, Vector};
 use crate::{Interpreter, Operator};
 
 pub(crate) const RESERVED: [&str; 21] = [
@@ -1000,19 +1000,28 @@ impl<'a> Analyzer<'a> {
         let last = written.iter().rposition(|field| items(field).any(is_default)).unwrap_or_default();
         let mut names = HashSet::new();
         let (mut fields, mut keys) = (Vec::with_capacity(written.len()), Vec::with_capacity(written.len()));
+        let mut places = Vec::with_capacity(written.len());
         for (index, field) in written.iter().enumerate() {
+            places.push(self.place(field, at));
             let (field, key) = self.field(field, at, &mut names, index < last)?;
             fields.push(field);
             keys.push(key);
         }
         let made_as = placed(Type::new(name.clone(), &fields), at)?;
+        for (field, (key, place)) in keys.iter().zip(places).enumerate() {
+            if let Kind::Constant(value) = &key.default.kind {
+                placed(made_as.field_written(field, value, &mut self.interpreter.symbols), place)?;
+            }
+        }
         let made_as = self.interpreter.symbols.define(made_as);
         self.interpreter.module_mut(self.source).types.insert(name.clone());
         let constant = |key: &Key| match &key.default.kind {
             Kind::Constant(value) => Some(value.clone()),
             _ => None,
         };
-        let constructor = Constructor::new(&made_as, keys.iter().map(constant));
+        let required = keys.iter().any(|key| matches!(key.default.kind, Kind::Missing(_)));
+        let constructor =
+            Constructor::new(&made_as, keys.iter().map(constant), required, &mut self.interpreter.symbols);
         let constructor = Some(self.interpreter.symbols.construct(&name, constructor));
         let read = |key: &Key| Node { at, kind: Kind::Local(Rc::clone(&key.local), Cell::new(false)) };
         let body = [Node { at, kind: Kind::Record(made_as, keys.iter().map(read).collect()) }];
@@ -1141,11 +1150,15 @@ impl<'a> Analyzer<'a> {
             _ => return malformed("record", at),
         };
         let name = field_name(name, at, names)?;
-        let held = held.map_or(Ok(Held::Value), |held| self.held(held, at, names))?;
-        let defaulted = default.is_some();
-        let default = match default {
-            Some(default) => self.form(default, at, Place::Inner)?,
-            None => Box::new(Node { at, kind: Kind::Missing(name.clone()) }),
+        let (held, zero) = match held {
+            Some(held) => self.held(held, at, names)?,
+            None => (Held::Value(None), None),
+        };
+        let defaulted = default.is_some() || zero.is_some();
+        let default = match (default, zero) {
+            (Some(default), _) => self.form(default, at, Place::Inner)?,
+            (None, Some(zero)) => zero,
+            (None, None) => Box::new(Node { at, kind: Kind::Missing(name.clone()) }),
         };
         let local = self.local(name.clone());
         let parts = match &held {
@@ -1153,14 +1166,14 @@ impl<'a> Analyzer<'a> {
                 let locals = if seen { self.part_locals(&local, names, at) } else { Box::default() };
                 Some(Parts { item: item.clone(), names: names.clone(), defaulted, locals })
             }
-            Held::Value | Held::One(_) | Held::Many(..) => None,
+            Held::Value(_) | Held::One(_) | Held::Many(..) => None,
         };
         let key = Key { keyword: name.clone(), local, default, parts };
         Ok((Field { name, held }, key))
     }
 
-    fn held(&mut self, held: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Held> {
-        let Value::Cons(cell) = held else { return Ok(Held::One(self.field_type(held, at)?)) };
+    fn held(&mut self, held: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<(Held, Zero)> {
+        let Value::Cons(cell) = held else { return self.held_one(held, at) };
         let at = self.place(held, at);
         if !matches!(&cell.first, Value::Symbol(head) if head.name() == VECTOR_TYPE) {
             return fail(ErrorKind::NotAType(culprit(held)), at);
@@ -1169,17 +1182,91 @@ impl<'a> Analyzer<'a> {
         let Some(item) = parts.next() else { return malformed("record", at) };
         let item = self.field_type(item, at)?;
         let parts: Vec<&Value> = parts.collect();
-        match parts.as_slice() {
-            [] => malformed("record", at),
-            [size @ (Value::Integer(_) | Value::Big(_))] => {
-                Ok(Held::Many(item, placed(size_of(size), at)?, Box::default()))
+        let (count, names) = match parts.as_slice() {
+            [] => {
+                let kind = self.interpreter.symbols.intern(&builtins::vector_named(&item));
+                let zero = Value::Vector(Rc::new(Vector::new(item)));
+                return Ok((Held::Value(Some(kind)), Some(constant(zero, at))));
             }
+            [size @ (Value::Integer(_) | Value::Big(_))] => (placed(size_of(size), at)?, Box::default()),
             parts => {
                 let names: Box<[Symbol]> =
                     parts.iter().map(|name| field_name(name, at, names)).collect::<Analysis<_>>()?;
-                Ok(Held::Many(item, names.len(), names))
+                (names.len(), names)
+            }
+        };
+        let zero = self.zero(&item, Some(count), at)?;
+        Ok((Held::Many(item, count, names), zero))
+    }
+
+    fn held_one(&mut self, held: &Value, at: Position) -> Analysis<(Held, Zero)> {
+        match held {
+            Value::Keyword(big) if big.name() == "bigint" => fail(ErrorKind::BigField(culprit(held)), at),
+            Value::Keyword(core) if Element::of(held).is_err() && self.interpreter.symbols.is_core_type(core) => {
+                let zero = core_zero(core.name()).map(|zero| constant(zero, at));
+                Ok((Held::Value(Some(core.clone())), zero))
+            }
+            Value::Symbol(name) if !held.is_dots() => {
+                let named = self.type_name(name, at)?;
+                match self.interpreter.symbols.type_named(&named).cloned() {
+                    Some(made_as) if made_as.is_of_numbers() => {
+                        let item = Item::Record(made_as);
+                        let zero = self.zero(&item, None, at)?;
+                        Ok((Held::One(item), zero))
+                    }
+                    Some(made_as) => Ok((Held::Value(Some(named)), self.zero(&Item::Record(made_as), None, at)?)),
+                    None => Ok((Held::Value(Some(named)), None)),
+                }
+            }
+            _ => {
+                let item = self.field_type(held, at)?;
+                let zero = self.zero(&item, None, at)?;
+                Ok((Held::One(item), zero))
             }
         }
+    }
+
+    fn zero(&mut self, item: &Item, count: Option<usize>, at: Position) -> Analysis<Zero> {
+        let one = match item {
+            Item::Number(_) => item.read(&[0; 8]),
+            Item::Record(made_as) => {
+                match self.interpreter.symbols.constructor(&made_as.name).map(|made| made.zero()) {
+                    None | Some(Fallback::Required) => return Ok(None),
+                    Some(Fallback::Made(record)) => record,
+                    Some(Fallback::Computed) => return self.made_zero(made_as, count, at).map(Some),
+                }
+            }
+        };
+        let Some(count) = count else { return Ok(Some(constant(one, at))) };
+        if count.saturating_mul(item.bytes()) > BYTES_LIMIT {
+            return Ok(None);
+        }
+        let bytes = match &one {
+            Value::Record(record) => record.bytes.repeat(count),
+            _ => vec![0; count * item.bytes()],
+        };
+        Ok(Some(constant(gathered(item, &bytes, count), at)))
+    }
+
+    fn made_zero(&mut self, made_as: &Rc<Type>, count: Option<usize>, at: Position) -> Analysis<Box<Node>> {
+        let made = Value::list(&[Value::Symbol(made_as.name.clone())]);
+        let form = match count {
+            None => made,
+            Some(count) => {
+                let names = ["quote", "#/list", "#/repeat", "n", "#/vector"];
+                let [quote, list, repeat, n, vector] = names.map(|name| self.interpreter.symbols.intern(name));
+                let quoted = Value::list(&[Value::Symbol(quote), Value::Symbol(made_as.name.clone())]);
+                let count = Value::Integer(i64::try_from(count).unwrap_or(i64::MAX));
+                let repeated = Value::list(&[
+                    Value::Symbol(repeat),
+                    Value::list(&[Value::Symbol(list), made]),
+                    Value::Keyword(n),
+                    count,
+                ]);
+                Value::list(&[Value::Symbol(vector), quoted, repeated])
+            }
+        };
+        self.form(&form, at, Place::Inner)
     }
 
     fn field_type(&mut self, held: &Value, at: Position) -> Analysis<Item> {
@@ -1576,6 +1663,23 @@ fn holds_one(elements: &[&Value]) -> bool {
         .iter()
         .enumerate()
         .any(|(at, element)| !element.is_dots() && !matches!(element, Value::CommaAt(_)) && !spliced(at))
+}
+
+type Zero = Option<Box<Node>>;
+
+fn constant(value: Value, at: Position) -> Box<Node> {
+    Box::new(Node { at, kind: Kind::Constant(value) })
+}
+
+fn core_zero(core: &str) -> Option<Value> {
+    Some(match core {
+        "int" => Value::Integer(0),
+        "string" => Value::String(Rc::default()),
+        "list" => Value::Empty,
+        "table" => Value::Table(Rc::new(Table::sized(0))),
+        "boolean" => Value::False,
+        _ => return None,
+    })
 }
 
 fn size_of(size: &Value) -> Result<usize, ErrorKind> {

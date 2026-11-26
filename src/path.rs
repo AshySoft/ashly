@@ -6,7 +6,7 @@ use crate::error::ErrorKind;
 use crate::mappings::{changed, lookup, put_entry, put_key};
 use crate::printer::culprit;
 use crate::record::{Spot, gathered, put_field};
-use crate::value::Value;
+use crate::value::{Symbols, Value};
 use crate::vector::{Item, has_place, place, position, put_element};
 
 enum Place<'a> {
@@ -39,7 +39,7 @@ pub(crate) fn along<'a>(value: &'a Value, keys: impl Iterator<Item = &'a Value>)
         };
         let spot = made_as.spot(key).ok_or_else(|| failed(ErrorKind::NoKey(culprit(key))))?;
         place = match spot {
-            Spot::Value(at) => Place::Held(&values[*at]),
+            Spot::Value(at, _) => Place::Held(&values[*at]),
             Spot::One(item, at) => Place::Packed(item, bytes, start + at),
             Spot::Many(item, at, count, _) => {
                 let Some((step, index)) = steps.next() else {
@@ -76,27 +76,32 @@ pub(crate) fn has_along(holder: &Value, way: &[Value], last: &Value) -> Result<b
     }
 }
 
-pub(crate) fn put(holder: &mut Value, key: &Value, value: &Value) -> Result<(), ErrorKind> {
+pub(crate) fn put(holder: &mut Value, key: &Value, value: &Value, symbols: &mut Symbols) -> Result<(), ErrorKind> {
     match holder {
         Value::Table(table) => put_key(table, key, value),
         Value::Vector(vector) => put_element(vector, key, value),
-        Value::Record(record) => put_field(record, key, value),
+        Value::Record(record) => put_field(record, key, value, symbols),
         Value::Cons(_) | Value::Empty => put_entry(holder, key, value),
         other => Err(ErrorKind::NotKeyed(culprit(other))),
     }
 }
 
 #[inline(never)]
-pub(crate) fn put_along(holder: &mut Value, keys: &[Value], value: &Value) -> Result<(), ErrorKind> {
+pub(crate) fn put_along(
+    holder: &mut Value,
+    keys: &[Value],
+    value: &Value,
+    symbols: &mut Symbols,
+) -> Result<(), ErrorKind> {
     let mut held = mem::replace(holder, Value::Empty);
     let mut holders = Vec::new();
     let mut left = keys;
     let mut done = loop {
         let [key, rest @ ..] = left else { unreachable!("a put has a key") };
         if rest.is_empty() {
-            break put(&mut held, key, value);
+            break put(&mut held, key, value, symbols);
         }
-        if let Some(put) = put_packed(&mut held, left, value) {
+        if let Some(put) = put_packed(&mut held, left, value, symbols) {
             break put;
         }
         match taken(&mut held, key) {
@@ -107,7 +112,7 @@ pub(crate) fn put_along(holder: &mut Value, keys: &[Value], value: &Value) -> Re
     };
     for (mut outer, key) in holders.into_iter().rev() {
         if done.is_ok() || !outer.is_list() {
-            done = put(&mut outer, key, &held).and(done);
+            done = put(&mut outer, key, &held, symbols).and(done);
         }
         held = outer;
     }
@@ -115,16 +120,16 @@ pub(crate) fn put_along(holder: &mut Value, keys: &[Value], value: &Value) -> Re
     done
 }
 
-fn put_packed(held: &mut Value, keys: &[Value], value: &Value) -> Option<Result<(), ErrorKind>> {
+fn put_packed(held: &mut Value, keys: &[Value], value: &Value, symbols: &mut Symbols) -> Option<Result<(), ErrorKind>> {
     match held {
         Value::Record(record) => {
-            let written = record.made_as.reach(keys, value)?;
+            let written = record.made_as.reach(keys, value, symbols)?;
             Some(written.map(|written| Rc::make_mut(record).write(written)))
         }
         Value::Vector(vector) => {
             let Item::Record(made_as) = vector.item() else { return None };
             let at = self::place(vector, &keys[0]).ok()?;
-            let written = made_as.reach(&keys[1..], value)?;
+            let written = made_as.reach(&keys[1..], value, symbols)?;
             Some(written.map(|written| Rc::make_mut(vector).write(at, &written)))
         }
         _ => None,

@@ -35,7 +35,7 @@ pub(crate) fn computed(
     arguments: &mut [Value],
     symbols: &mut Symbols,
 ) -> Result<Value, ErrorKind> {
-    match change(builtin, arguments) {
+    match change(builtin, arguments, symbols) {
         Some(changed) => changed.map(|()| mem::replace(&mut arguments[0], Value::Empty)),
         None if arguments.iter().any(is_vector) => match builtin.lanes() {
             Some(lanes) if arguments.iter().any(is_numbers) => each(builtin, lanes, name, arguments, symbols),
@@ -49,14 +49,14 @@ fn is_vector(value: &Value) -> bool {
     matches!(value, Value::Vector(_))
 }
 
-fn change(builtin: Builtin, arguments: &mut [Value]) -> Option<Result<(), ErrorKind>> {
+fn change(builtin: Builtin, arguments: &mut [Value], symbols: &mut Symbols) -> Option<Result<(), ErrorKind>> {
     Some(match (builtin, arguments) {
-        (Builtin::Put, [holder, key, value]) => put(holder, key, value),
-        (Builtin::Put, [holder, keys @ .., value]) if keys.len() > 1 => put_along(holder, keys, value),
+        (Builtin::Put, [holder, key, value]) => put(holder, key, value, symbols),
+        (Builtin::Put, [holder, keys @ .., value]) if keys.len() > 1 => put_along(holder, keys, value, symbols),
         (Builtin::PutNth, [Value::Vector(vector), index, value]) => put_element(vector, index, value),
         (Builtin::PutNth, [list, index, value]) => put_nth(list, index, value),
         (Builtin::With, [Value::Table(table), others @ ..]) => take_all(table, others),
-        (Builtin::With, [Value::Record(record), tables @ ..]) => put_fields(record, tables),
+        (Builtin::With, [Value::Record(record), tables @ ..]) => put_fields(record, tables, symbols),
         (Builtin::Append, [collection, values @ ..]) => append(collection, values, 0),
         (Builtin::AppendAll(spread), [collection, values @ ..]) => append(collection, values, spread),
         (Builtin::List, elements @ [_, ..]) => {

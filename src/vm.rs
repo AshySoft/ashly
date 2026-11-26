@@ -805,7 +805,7 @@ impl Interpreter {
         let (slots, value) = (&mut self.machine.stack.slots, base + usize::from(value));
         let mut holder = carry_at(slots, base + usize::from(from), taken & 1 != 0);
         let key = &self.machine.current.code.constants[key];
-        let put = path::put(&mut holder, key, &slots[value]);
+        let put = path::put(&mut holder, key, &slots[value], &mut self.symbols);
         if taken & 2 != 0 {
             mem::replace(&mut slots[value], Value::Empty).release();
         }
@@ -1238,7 +1238,7 @@ impl Interpreter {
             }
             Slow::Record { made_as, count } => {
                 let given = m.stack.take_from(m.stack.len() - count);
-                match Record::new(&code.types[made_as], given) {
+                match Record::new(&code.types[made_as], given, &mut self.symbols) {
                     Ok(record) => m.stack.push(Value::Record(Rc::new(record))),
                     Err(kind) => return Err(self.fail_binding(kind, true)),
                 }
@@ -1496,7 +1496,7 @@ impl Interpreter {
             function.code.constructor.as_ref().is_some_and(|known| Rc::ptr_eq(known, &plan.constructor))
         };
         if matches!(&self.operators.values[*global], Some(Operator::Function(function)) if is_known(function)) {
-            let made = plan.made(&m.stack[start..]).map_err(|kind| self.fail(kind))?;
+            let made = plan.made(&m.stack[start..], &mut self.symbols).map_err(|kind| self.fail(kind))?;
             self.machine.cut(start);
             self.machine.stack.push(Value::Record(Rc::new(made)));
             return Ok(());

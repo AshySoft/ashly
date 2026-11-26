@@ -865,8 +865,19 @@ fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool
         Value::Cons(_) => &vector_type(name, symbols)?,
         _ => return Err(ErrorKind::NotAType(culprit(name))),
     };
+    Ok(is_of(value, written, symbols))
+}
+
+pub(crate) fn is_of(value: &Value, written: &Symbol, symbols: &mut Symbols) -> bool {
     let own = type_of(value, symbols);
-    Ok(own == *written || symbols.groups.holds(written, &own))
+    own == *written || symbols.groups.holds(written, &own)
+}
+
+pub(crate) fn shown_type(name: &Symbol) -> String {
+    match name.name() {
+        written if written.starts_with(['#', '(']) => written.to_owned(),
+        core => format!(":{core}"),
+    }
 }
 
 fn fits(value: &Value, width: &str) -> bool {
