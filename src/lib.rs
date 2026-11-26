@@ -58,7 +58,7 @@ use error::{ANONYMOUS, PRELUDE};
 use files::Module;
 use globals::Globals;
 use methods::Methods;
-use modules::{CORE, OS, USER};
+use modules::{CORE, OS, RANDOM, USER};
 use reader::Reader;
 use value::Symbols;
 use vm::Machine;
@@ -98,8 +98,8 @@ impl Interpreter {
             operators: Globals::new(),
             candidates: HashMap::new(),
             root: root.into(),
-            modules: [USER, CORE, OS].map(Module::new).into(),
-            paths: vec![Arc::default(); 3],
+            modules: [USER, CORE, OS, RANDOM].map(Module::new).into(),
+            paths: vec![Arc::default(); 4],
             machine: Machine::default(),
             finished: None,
             stop: Arc::default(),

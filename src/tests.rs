@@ -26,6 +26,7 @@ mod patterns;
 mod prelude;
 mod printer;
 mod put;
+mod random;
 mod reader;
 mod record_vectors;
 mod records;

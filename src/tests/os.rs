@@ -40,5 +40,7 @@ fn urandom_takes_a_count_up_to_a_million() {
 
 #[test]
 fn the_host_loads_no_standard_module() {
-    assert_eq!(shown(interpreter().load_module("/os", "1")), "1:1: reserved name: /os");
+    for name in ["/os", "/random"] {
+        assert_eq!(shown(interpreter().load_module(name, "1")), format!("1:1: reserved name: {name}"));
+    }
 }

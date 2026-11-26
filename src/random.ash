@@ -1,0 +1,7 @@
+(fn int (limit)
+  (let ((limit (inner unsigned limit))
+        (bits (bit-length limit))
+        (drawn (inner urandom bits)))
+    (while (> drawn limit)
+      (set drawn (inner urandom bits)))
+    drawn))

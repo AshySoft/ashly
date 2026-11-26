@@ -10,6 +10,7 @@ const SHOWN_CROSSINGS: usize = 10;
 pub(crate) const ANONYMOUS: u32 = 0;
 pub(crate) const PRELUDE: u32 = 1;
 pub(crate) const OS: u32 = 2;
+pub(crate) const RANDOM: u32 = 3;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Position {
@@ -191,7 +192,7 @@ impl Error {
 }
 
 pub(crate) const fn is_core(source: u32) -> bool {
-    matches!(source, PRELUDE | OS)
+    matches!(source, PRELUDE | OS | RANDOM)
 }
 
 pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {

@@ -12,6 +12,7 @@ use crate::value::{Symbol, Value};
 pub(crate) const CORE: &str = "/";
 pub(crate) const USER: &str = "user";
 pub(crate) const OS: &str = "/os";
+pub(crate) const RANDOM: &str = "/random";
 pub(crate) const OWN: &str = "#";
 
 pub(crate) type Shorts = HashMap<String, Rc<str>>;
@@ -149,6 +150,7 @@ pub(crate) fn is_part(part: &str) -> bool {
 pub(crate) fn standard(module: &str) -> Option<&'static str> {
     match module {
         OS => Some(include_str!("os.ash")),
+        RANDOM => Some(include_str!("random.ash")),
         _ => None,
     }
 }

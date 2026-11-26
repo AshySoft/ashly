@@ -11,8 +11,8 @@ use crate::lanes::{self, rows};
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
 use crate::modules::{self, CORE};
 use crate::numbers::{
-    absolute, float, gcd, int, integer, is_even, is_integer, lcm, minus, number, order, power, sign, step, whole,
-    within,
+    absolute, float, gcd, int, integer, is_even, is_integer, is_negative, lcm, minus, number, order, power, sign, step,
+    whole, within,
 };
 use crate::path::{get_along, has_along, has_key};
 use crate::printer::culprit;
@@ -100,6 +100,7 @@ pub(crate) enum Builtin {
     Print,
     Sleep,
     Urandom,
+    Unsigned,
     Abs,
     Signum,
     Ceiling,
@@ -179,6 +180,7 @@ impl Builtin {
             "print" => Self::Print,
             "sleep" => Self::Sleep,
             "urandom" => Self::Urandom,
+            "unsigned" => Self::Unsigned,
             "near" => Self::Near,
             "gather" => Self::Gather,
             "positive" => Self::Positive,
@@ -548,6 +550,7 @@ pub(crate) fn compute(
             slice(things, natural(from)?, to)
         }
         (Builtin::Positive, [count]) => positive(count).map(|_| count.clone()),
+        (Builtin::Unsigned, [limit]) => unsigned(limit),
         (Builtin::Partition, [things, count, even]) => {
             partition(things, positive(count)?, !matches!(even, Value::False))
         }
@@ -699,6 +702,10 @@ fn reverse(collection: &Value) -> Result<Value, ErrorKind> {
         Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.picked((0..vector.length()).rev())))),
         _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
     }
+}
+
+fn unsigned(limit: &Value) -> Result<Value, ErrorKind> {
+    if is_negative(integer(limit)?) { Err(ErrorKind::BelowZero(culprit(limit))) } else { Ok(limit.clone()) }
 }
 
 fn positive(count: &Value) -> Result<usize, ErrorKind> {
