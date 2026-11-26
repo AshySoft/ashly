@@ -1,0 +1,738 @@
+;;; ashly.el --- Major mode and REPL client for the ashly language  -*- lexical-binding: t; -*-
+
+;; Author: AshyoAI
+;; Version: 0.1.0
+;; Package-Requires: ((emacs "30.1"))
+;; Keywords: languages, lisp
+;; URL: https://github.com/ashyo-ai/ashly.el
+
+;;; Commentary:
+
+;; `ashly-mode' edits ashly scripts, files ending in .ash.  The command
+;; `ashly' starts the ashly runner for the current project with a server
+;; inside it, connects to it over a Unix socket and opens a REPL, as SLY
+;; does for Common Lisp.  From a script's buffer, `ashly-load-file' loads
+;; the file into that process, `ashly-compile-defun' compiles the top-level
+;; form at point as text of the file's module, `ashly-sync' switches the
+;; REPL to the file's module, xref finds definitions and macrostep expands
+;; macro calls in place.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'comint)
+(require 'lisp-mode)
+(require 'pp)
+(require 'project)
+(require 'pulse)
+(require 'subr-x)
+(require 'xref)
+
+(defvar calculate-lisp-indent-last-sexp)
+(defvar macrostep-sexp-at-point-function)
+(defvar macrostep-environment-at-point-function)
+(defvar macrostep-expand-1-function)
+(defvar macrostep-print-function)
+(defvar macrostep-macro-form-p-function)
+
+;;;; Customization
+
+(defgroup ashly nil
+  "Ashly scripts and the ashly runner."
+  :group 'languages
+  :prefix "ashly-")
+
+(defcustom ashly-program "ashly"
+  "The ashly runner, a file name or a command found on `exec-path'."
+  :type 'string)
+
+(defcustom ashly-repl-history-file (locate-user-emacs-file "ashly-repl-history")
+  "File the REPL's input history is read from and saved to, or nil for none."
+  :type '(choice file (const nil)))
+
+(defcustom ashly-connect-timeout 5
+  "Seconds to wait for a started runner to listen on its socket."
+  :type 'number)
+
+(defface ashly-repl-error-face '((t :inherit error))
+  "Face of an error the REPL shows.")
+
+;;;; Names
+
+(defconst ashly-special-forms
+  '("backquote" "begin" "block" "case" "flet" "for" "if" "in-module" "let" "load" "quote" "return" "set"
+    "vector-of" "while")
+  "Special forms of the language, kept current by the ashly names check.")
+
+(defconst ashly-defining-forms
+  '("fn" "macro" "method" "record" "type-group" "var")
+  "Defining forms of the language, kept current by the ashly names check.")
+
+(defconst ashly-core-macros
+  '("and" "dec" "inc" "once-only" "or" "until" "with-gensyms")
+  "Macros of the prelude, kept current by the ashly names check.")
+
+(defconst ashly-core-functions
+  '("*" "+" "-" "/" "<" "<=" "=" ">" ">=" "abs" "acos" "acosh" "alist?" "alpha?" "alphanumeric?"
+    "always" "any?" "append" "ascii?" "asin" "asinh" "atan" "atanh" "bit-and" "bit-count"
+    "bit-field" "bit-length" "bit-not" "bit-or" "bit-rotate" "bit-set?" "bit-shift" "bit-string"
+    "bit-xor" "boolean?" "broadcast" "call" "ceiling" "chain" "collect" "cons" "cos" "cosh" "count"
+    "cut" "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until" "drop-while"
+    "empty?" "ends-with?" "error" "even?" "every?" "expand" "expand-all" "expt" "filter" "find"
+    "first" "flatten" "float" "float?" "floor" "fn?" "gcd" "generator" "gensym" "get" "get-each"
+    "has-key?" "has?" "identity" "int" "int16" "int32" "int64" "int8" "int?" "interleave" "is"
+    "join" "keys" "keyword" "keyword?" "lcm" "length" "list" "list?" "listed" "log" "lowercase?"
+    "map" "max" "min" "minus?" "mismatch" "mod" "not" "nth" "number" "number?" "odd?" "once" "only"
+    "pad" "pairs" "partition" "plist?" "plus?" "position" "print" "put" "put-nth" "range" "reduce"
+    "rem" "remove" "repeat" "replace" "rest" "reverse" "round" "search" "separate" "sign" "sin"
+    "sinh" "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "string" "string?" "symbol"
+    "symbol?" "table" "table?" "take" "take-until" "take-while" "tan" "tanh" "title-case" "trim"
+    "type" "type?" "uint16" "uint32" "uint64" "uint8" "up-case" "uppercase?" "values" "vector"
+    "vector-type" "vector?" "whitespace?" "wide*" "with" "without" "wrap*" "wrap+" "wrap-" "zero?"
+    "zip" "~=")
+  "Functions of core, kept current by the ashly names check.")
+
+(defconst ashly-core-constants
+  '("float-max" "float-min" "int16-max" "int16-min" "int32-max" "int32-min" "int64-max" "int64-min"
+    "int8-max" "int8-min" "pi" "uint16-max" "uint16-min" "uint32-max" "uint32-min" "uint64-max"
+    "uint64-min" "uint8-max" "uint8-min")
+  "Constants of core, kept current by the ashly names check.")
+
+;;;; Syntax
+
+(defvar ashly-mode-syntax-table
+  (let ((table (make-syntax-table lisp-data-mode-syntax-table)))
+    (modify-syntax-entry ?\[ "(]  " table)
+    (modify-syntax-entry ?\] ")[  " table)
+    (modify-syntax-entry ?\{ "(}  " table)
+    (modify-syntax-entry ?\} "){  " table)
+    (modify-syntax-entry ?# "_   " table)
+    (modify-syntax-entry ?| "_   " table)
+    (modify-syntax-entry ?. "_   " table)
+    table)
+  "Syntax table of `ashly-mode' and the REPL.")
+
+(defconst ashly--name "[^][(){}\"'`,; \t\n]+"
+  "A regular expression matching a name's characters.")
+
+(defvar ashly-font-lock-keywords
+  `((,(concat "(\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+     (1 'font-lock-keyword-face) (2 'font-lock-function-name-face))
+    (,(concat "(\\(var\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+     (1 'font-lock-keyword-face) (2 'font-lock-variable-name-face))
+    (,(concat "(\\(record\\|type-group\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+     (1 'font-lock-keyword-face) (2 'font-lock-type-face))
+    (,(concat "(" (regexp-opt (append ashly-special-forms ashly-defining-forms ashly-core-macros) 'symbols))
+     (1 'font-lock-keyword-face))
+    (,(concat "(" (regexp-opt ashly-core-functions 'symbols))
+     (1 'font-lock-builtin-face))
+    (,(regexp-opt (append ashly-core-constants '("true" "false")) 'symbols)
+     (0 'font-lock-constant-face))
+    ("\\_<:[^][(){}\"'`,; \t\n]+" (0 'font-lock-builtin-face))
+    ("\\_<\\(#\\(?:[^][(){}\"'`,; \t\n/]*/\\)*\\)" (1 'font-lock-preprocessor-face))
+    ("\\_<[-+]?\\(?:0[xX][0-9a-fA-F_]+\\|0b[01_]+\\|[0-9][0-9_]*\\(?:\\.[0-9]+\\)?\\)\\_>"
+     (0 'font-lock-number-face))
+    ("[^ \t\n(]\\(\\.\\.\\.\\)\\_>" (1 'font-lock-keyword-face)))
+  "Highlighting of `ashly-mode'.")
+
+;;;; Indentation
+
+(defconst ashly-indent-specs
+  '(("fn" . defun) ("macro" . defun) ("method" . defun)
+    ("record" . 1) ("type-group" . 1) ("let" . 1) ("flet" . 1) ("for" . 1) ("while" . 1)
+    ("until" . 1) ("block" . 1) ("case" . 1) ("with-gensyms" . 1) ("once-only" . 1) ("begin" . 0))
+  "How forms indent: `defun' as a definition, N to indent N arguments specially.")
+
+(defun ashly--local-function-p (state)
+  "Whether STATE is inside a local function an `flet' binds."
+  (let* ((opens (reverse (nth 9 state)))
+         (bindings (nth 1 opens))
+         (form (nth 2 opens)))
+    (and form
+         (save-excursion
+           (goto-char (1+ form))
+           (and (looking-at "flet\\_>")
+                (progn (forward-sexp 1)
+                       (forward-comment (buffer-size))
+                       (= (point) bindings)))))))
+
+(defun ashly-indent-function (indent-point state)
+  "The `lisp-indent-function' of ashly, at INDENT-POINT with STATE.
+Vectors and tables line up with their first element, an `flet' binding
+indents as a definition, and `ashly-indent-specs' gives the rest."
+  (let ((normal-indent (current-column))
+        (open (nth 1 state)))
+    (cond
+     ((memq (char-after open) '(?\[ ?\{))
+      (goto-char (1+ open))
+      (skip-chars-forward " \t")
+      (current-column))
+     ((ashly--local-function-p state)
+      (lisp-indent-defform state indent-point))
+     (t
+      (goto-char (1+ open))
+      (parse-partial-sexp (point) calculate-lisp-indent-last-sexp 0 t)
+      (if (and (nth 2 state) (not (looking-at "\\sw\\|\\s_")))
+          (progn
+            (unless (> (save-excursion (forward-line 1) (point)) calculate-lisp-indent-last-sexp)
+              (goto-char calculate-lisp-indent-last-sexp)
+              (beginning-of-line)
+              (parse-partial-sexp (point) calculate-lisp-indent-last-sexp 0 t))
+            (backward-prefix-chars)
+            (current-column))
+        (let* ((name (buffer-substring-no-properties (point) (progn (forward-sexp 1) (point))))
+               (method (cdr (assoc name ashly-indent-specs))))
+          (cond ((eq method 'defun) (lisp-indent-defform state indent-point))
+                ((integerp method) (lisp-indent-specform method state indent-point normal-indent)))))))))
+
+;;;; Connections
+
+(cl-defstruct (ashly--connection (:constructor ashly--make-connection) (:copier nil))
+  root process network socket buffer prompt
+  (pending (make-hash-table)) (next 0) (module "user") (inbox "") busy)
+
+(defvar ashly--connections nil
+  "The connections to running ashly processes, one for each project root.")
+
+(defvar ashly--sockets 0
+  "How many sockets this Emacs has named.")
+
+(defvar-local ashly--repl-connection nil
+  "The connection a REPL buffer belongs to.")
+
+(defun ashly--root ()
+  "The directory of the current project, or `default-directory' outside one."
+  (file-name-as-directory
+   (expand-file-name (if-let* ((project (project-current))) (project-root project) default-directory))))
+
+(defun ashly--find-connection ()
+  "The connection of the current REPL, or of the deepest root above the buffer."
+  (if (ashly--connection-p ashly--repl-connection)
+      (car (memq ashly--repl-connection ashly--connections))
+    (let ((here (file-name-as-directory (expand-file-name default-directory)))
+          found)
+      (dolist (connection ashly--connections found)
+        (let ((root (ashly--connection-root connection)))
+          (when (and (string-prefix-p root here)
+                     (or (not found) (> (length root) (length (ashly--connection-root found)))))
+            (setq found connection)))))))
+
+(defun ashly--live-connection ()
+  "The connection the current buffer's commands go to, or an error."
+  (or (ashly--find-connection)
+      (user-error "No ashly runs for %s, start one with `ashly'" (abbreviate-file-name (ashly--root)))))
+
+(defun ashly--socket ()
+  "A fresh socket path in a directory only this user reaches."
+  (expand-file-name (format "ashly-%d-%d.sock" (emacs-pid) (cl-incf ashly--sockets))
+                    (or (getenv "XDG_RUNTIME_DIR") temporary-file-directory)))
+
+(defun ashly--start (root &optional buffer)
+  "Start ashly for ROOT, connect to it and open its REPL, in BUFFER if given."
+  (let* ((name (file-name-nondirectory (directory-file-name root)))
+         (socket (ashly--socket))
+         (output (with-current-buffer (get-buffer-create (format " *ashly process %s*" name))
+                   (erase-buffer)
+                   (current-buffer)))
+         (process (let ((default-directory root))
+                    (make-process :name (format "ashly %s" name) :buffer output :connection-type 'pipe
+                                  :command (list ashly-program "--root" (directory-file-name root)
+                                                 "--server" socket)
+                                  :noquery t :sentinel #'ashly--process-sentinel)))
+         (network (ashly--connect process socket))
+         (connection (ashly--make-connection :root root :process process :network network :socket socket)))
+    (process-put process 'ashly-connection connection)
+    (process-put network 'ashly-connection connection)
+    (push connection ashly--connections)
+    (ashly--repl-open connection (or buffer (get-buffer-create (format "*ashly %s*" name))))
+    connection))
+
+(defun ashly--connect (process socket)
+  "Connect to PROCESS's SOCKET once it listens."
+  (let ((deadline (+ (float-time) ashly-connect-timeout))
+        network)
+    (while (not network)
+      (unless (process-live-p process)
+        (error "Ashly ended: %s" (with-current-buffer (process-buffer process) (string-trim (buffer-string)))))
+      (when (> (float-time) deadline)
+        (delete-process process)
+        (error "Ashly did not listen on %s" socket))
+      (setq network (and (file-exists-p socket)
+                         (ignore-errors
+                           (make-network-process :name "ashly connection" :family 'local :service socket
+                                                 :coding 'binary :noquery t :filter #'ashly--filter
+                                                 :sentinel #'ashly--network-sentinel))))
+      (unless network
+        (accept-process-output process 0.02)))
+    network))
+
+(defun ashly--close (connection &optional reason)
+  "End CONNECTION's process, telling its REPL REASON when given."
+  (setq ashly--connections (delq connection ashly--connections))
+  (let ((process (ashly--connection-process connection))
+        (network (ashly--connection-network connection)))
+    (process-put process 'ashly-connection nil)
+    (process-put network 'ashly-connection nil)
+    (delete-process network)
+    (delete-process process))
+  (when (file-exists-p (ashly--connection-socket connection))
+    (delete-file (ashly--connection-socket connection)))
+  (when-let* ((buffer (ashly--connection-buffer connection))
+              ((buffer-live-p buffer))
+              (reason reason))
+    (ashly--repl-note connection reason)))
+
+(defun ashly--process-sentinel (process event)
+  "Close PROCESS's connection when it ends with EVENT."
+  (when-let* ((connection (process-get process 'ashly-connection))
+              ((not (process-live-p process))))
+    (ashly--close connection (format "ashly %s" (string-trim event)))))
+
+(defun ashly--network-sentinel (network event)
+  "Close NETWORK's connection when it ends with EVENT."
+  (when-let* ((connection (process-get network 'ashly-connection))
+              ((not (process-live-p network))))
+    (ashly--close connection (format "connection %s" (string-trim event)))))
+
+;;;; Messages
+
+(defun ashly--filter (network bytes)
+  "Take BYTES from NETWORK and act on each whole message."
+  (when-let* ((connection (process-get network 'ashly-connection)))
+    (setf (ashly--connection-inbox connection) (concat (ashly--connection-inbox connection) bytes))
+    (let (message)
+      (while (setq message (ashly--take connection))
+        (condition-case problem
+            (ashly--dispatch connection message)
+          (error (message "ashly: %s" (error-message-string problem))))))))
+
+(defun ashly--take (connection)
+  "Take the next whole message from CONNECTION's inbox, or nil."
+  (let ((inbox (ashly--connection-inbox connection)))
+    (when (>= (length inbox) 8)
+      (let ((end (+ 8 (string-to-number (substring inbox 0 8) 16))))
+        (when (>= (length inbox) end)
+          (setf (ashly--connection-inbox connection) (substring inbox end))
+          (car (read-from-string (decode-coding-string (substring inbox 8 end) 'utf-8))))))))
+
+(defun ashly--dispatch (connection message)
+  "Act on MESSAGE from CONNECTION's server."
+  (pcase message
+    (`(:ok ,id ,value) (ashly--answer connection id t value))
+    (`(:error ,id ,text) (ashly--answer connection id nil text))
+    (`(:output ,text) (ashly--repl-insert connection text))
+    (`(:module ,module)
+     (setf (ashly--connection-module connection) module)
+     (ashly--repl-reprompt connection))))
+
+(defun ashly--answer (connection id ok value)
+  "Call the callback waiting on request ID of CONNECTION with OK and VALUE."
+  (let ((pending (ashly--connection-pending connection)))
+    (when-let* ((callback (gethash id pending)))
+      (remhash id pending)
+      (funcall callback ok value))))
+
+(defun ashly--write (connection text)
+  "Send TEXT to CONNECTION's server as one message."
+  (let ((bytes (encode-coding-string text 'utf-8)))
+    (process-send-string (ashly--connection-network connection)
+                         (concat (encode-coding-string (format "%08x" (length bytes)) 'utf-8) bytes))))
+
+(defun ashly--send (connection request &optional callback)
+  "Send REQUEST, a keyword and its arguments, calling CALLBACK with OK and VALUE."
+  (let ((id (cl-incf (ashly--connection-next connection))))
+    (when callback
+      (puthash id callback (ashly--connection-pending connection)))
+    (ashly--write connection (let ((print-escape-newlines nil)
+                                   (print-escape-control-characters nil)
+                                   (print-escape-nonascii nil)
+                                   (print-escape-multibyte nil)
+                                   (print-length nil)
+                                   (print-level nil))
+                               (prin1-to-string (cons (car request) (cons id (cdr request))))))
+    id))
+
+(defun ashly--request (connection request)
+  "Send REQUEST to CONNECTION and wait for its value.
+An error the server answers with is a `user-error'."
+  (let (answer)
+    (ashly--send connection request (lambda (ok value) (setq answer (cons ok value))))
+    (while (not answer)
+      (unless (process-live-p (ashly--connection-network connection))
+        (user-error "Ashly's connection ended"))
+      (accept-process-output (ashly--connection-network connection) 0.05))
+    (if (car answer) (cdr answer) (user-error "%s" (cdr answer)))))
+
+;;;; REPL
+
+(defvar ashly-repl-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "RET") #'ashly-repl-return)
+    (define-key map (kbd "C-c C-c") #'ashly-repl-interrupt)
+    (define-key map (kbd ",") #'ashly-repl-shortcut)
+    map)
+  "Keys of the ashly REPL.")
+
+(define-derived-mode ashly-repl-mode comint-mode "ashly REPL"
+  "The REPL of a running ashly, its entries going over the connection."
+  (setq-local comint-use-prompt-regexp nil)
+  (setq-local comint-input-sender #'ashly--repl-send)
+  (setq-local comint-prompt-read-only t)
+  (setq-local comint-process-echoes nil)
+  (setq-local comint-input-ignoredups t)
+  (setq-local comint-input-ring-separator "####\n")
+  (setq-local comint-input-ring-file-name ashly-repl-history-file)
+  (setq-local indent-line-function #'lisp-indent-line)
+  (setq-local lisp-indent-function #'ashly-indent-function)
+  (setq-local comment-start ";")
+  (setq-local parse-sexp-ignore-comments t)
+  (set-syntax-table ashly-mode-syntax-table)
+  (add-hook 'xref-backend-functions #'ashly--xref-backend nil t)
+  (ashly--macrostep-setup)
+  (add-hook 'kill-buffer-hook #'ashly--repl-killed nil t)
+  (add-hook 'kill-emacs-hook #'ashly--save-histories))
+
+(defun ashly--repl-open (connection buffer)
+  "Make BUFFER CONNECTION's REPL and show its first prompt."
+  (with-current-buffer buffer
+    (unless (derived-mode-p 'ashly-repl-mode)
+      (ashly-repl-mode)
+      (when comint-input-ring-file-name
+        (comint-read-input-ring t)))
+    (setq ashly--repl-connection connection)
+    (let ((pty (or (get-buffer-process buffer) (start-process "ashly repl" buffer nil))))
+      (set-process-query-on-exit-flag pty nil)
+      (set-marker (process-mark pty) (point-max)))
+    (setf (ashly--connection-buffer connection) buffer)
+    (setf (ashly--connection-prompt connection) (copy-marker (point-max)))
+    (ashly--repl-prompt connection)))
+
+(defun ashly--repl-mark ()
+  "The current REPL's process mark, where its input begins."
+  (process-mark (get-buffer-process (current-buffer))))
+
+(defmacro ashly--in-repl (connection &rest body)
+  "Run BODY in CONNECTION's REPL buffer, keeping point at its end when it was."
+  (declare (indent 1))
+  `(when-let* ((buffer (ashly--connection-buffer ,connection))
+               ((buffer-live-p buffer)))
+     (with-current-buffer buffer
+       (let ((at-end (= (point) (point-max)))
+             (inhibit-read-only t))
+         (save-excursion ,@body)
+         (when at-end
+           (goto-char (point-max))
+           (dolist (window (get-buffer-window-list buffer nil t))
+             (set-window-point window (point-max))))))))
+
+(defun ashly--repl-insert (connection text &optional face)
+  "Show TEXT in CONNECTION's REPL with FACE.
+It goes after the entry running, or before the prompt when none runs."
+  (ashly--in-repl connection
+    (let ((text (propertize text 'field 'output 'font-lock-face face 'rear-nonsticky t))
+          (prompt (ashly--connection-prompt connection)))
+      (if (ashly--connection-busy connection)
+          (let ((mark (ashly--repl-mark)))
+            (goto-char mark)
+            (insert text)
+            (set-marker mark (point)))
+        (goto-char prompt)
+        (insert text)
+        (unless (bolp)
+          (insert (propertize "\n" 'field 'output)))
+        (set-marker prompt (point))))))
+
+(defun ashly--repl-prompt (connection)
+  "Show CONNECTION's prompt after what its REPL holds."
+  (ashly--in-repl connection
+    (let ((mark (ashly--repl-mark)))
+      (goto-char mark)
+      (unless (bolp)
+        (insert (propertize "\n" 'field 'output)))
+      (set-marker (ashly--connection-prompt connection) (point))
+      (insert (ashly--prompt-text connection))
+      (set-marker mark (point))))
+  (setf (ashly--connection-busy connection) nil))
+
+(defun ashly--prompt-text (connection)
+  "The prompt of CONNECTION's module."
+  (propertize (format "%s> " (ashly--connection-module connection))
+              'font-lock-face 'comint-highlight-prompt 'field 'output 'read-only t
+              'rear-nonsticky t 'front-sticky '(read-only field)))
+
+(defun ashly--repl-reprompt (connection)
+  "Name CONNECTION's module in the prompt waiting for input."
+  (unless (ashly--connection-busy connection)
+    (ashly--in-repl connection
+      (let ((prompt (ashly--connection-prompt connection))
+            (mark (ashly--repl-mark)))
+        (goto-char prompt)
+        (delete-region prompt mark)
+        (insert (ashly--prompt-text connection))
+        (set-marker mark (point))))))
+
+(defun ashly--repl-note (connection text)
+  "Show TEXT in CONNECTION's REPL as a note of its own."
+  (ashly--repl-insert connection (format "; %s\n" text) 'font-lock-comment-face))
+
+(defun ashly--repl-send (_process input)
+  "Send INPUT to the current REPL's server as an entry."
+  (let ((connection ashly--repl-connection))
+    (unless (and connection (memq connection ashly--connections))
+      (user-error "This REPL's ashly has ended, restart it with `,'"))
+    (setf (ashly--connection-busy connection) t)
+    (ashly--send connection (list :entry (substring-no-properties input))
+                 (lambda (ok value)
+                   (cond ((not ok) (ashly--repl-insert connection (concat value "\n") 'ashly-repl-error-face))
+                         (value (ashly--repl-insert connection (concat value "\n"))))
+                   (ashly--repl-prompt connection)))))
+
+(defun ashly--input-whole-p (start)
+  "Whether the input from START to the end holds whole forms."
+  (let ((state (save-excursion (parse-partial-sexp start (point-max)))))
+    (and (<= (nth 0 state) 0) (not (nth 3 state)))))
+
+(defun ashly-repl-return ()
+  "Send the input as an entry when its forms are whole, else start a new line."
+  (interactive)
+  (let ((mark (ashly--repl-mark)))
+    (cond ((< (point) mark) (comint-send-input))
+          ((and ashly--repl-connection (ashly--connection-busy ashly--repl-connection))
+           (user-error "An entry is still running, interrupt it with C-c C-c"))
+          ((ashly--input-whole-p mark)
+           (goto-char (point-max))
+           (comint-send-input))
+          (t (newline-and-indent)))))
+
+(defun ashly-repl-interrupt ()
+  "Stop what the REPL's ashly is running."
+  (interactive)
+  (ashly--write (ashly--live-connection) "(:interrupt)"))
+
+(defun ashly-repl-shortcut ()
+  "At an empty prompt, choose to quit, restart or clear, else insert a comma."
+  (interactive)
+  (let ((mark (ashly--repl-mark)))
+    (if (and (= (point) mark) (= mark (point-max)))
+        (pcase (completing-read "REPL command: " '("quit" "restart" "clear") nil t)
+          ("quit" (ashly-repl-quit))
+          ("restart" (ashly-repl-restart))
+          ("clear" (ashly-repl-clear)))
+      (self-insert-command 1 ?,))))
+
+(defun ashly-repl-quit ()
+  "End this REPL's ashly and close its buffer."
+  (interactive)
+  (when-let* ((connection ashly--repl-connection))
+    (ashly--close connection))
+  (kill-buffer (current-buffer)))
+
+(defun ashly-repl-restart ()
+  "End this REPL's ashly and start a fresh one in its buffer."
+  (interactive)
+  (let ((connection ashly--repl-connection)
+        (root (if ashly--repl-connection (ashly--connection-root ashly--repl-connection) (ashly--root))))
+    (when (and connection (memq connection ashly--connections))
+      (ashly--close connection))
+    (when connection
+      (ashly--repl-note connection "restarted"))
+    (ashly--start root (current-buffer))))
+
+(defun ashly-repl-clear ()
+  "Empty the REPL buffer up to its prompt."
+  (interactive)
+  (when-let* ((connection ashly--repl-connection))
+    (let ((inhibit-read-only t))
+      (delete-region (point-min) (ashly--connection-prompt connection)))))
+
+(defun ashly--repl-killed ()
+  "Save the REPL's history and end its ashly as its buffer is killed."
+  (when (and comint-input-ring-file-name (> (ring-length comint-input-ring) 0))
+    (comint-write-input-ring))
+  (when (and ashly--repl-connection (memq ashly--repl-connection ashly--connections))
+    (ashly--close ashly--repl-connection)))
+
+(defun ashly--save-histories ()
+  "Save every REPL's history as Emacs ends."
+  (dolist (connection ashly--connections)
+    (when-let* ((buffer (ashly--connection-buffer connection))
+                ((buffer-live-p buffer)))
+      (with-current-buffer buffer
+        (when comint-input-ring-file-name
+          (comint-write-input-ring))))))
+
+;;;; Commands
+
+;;;###autoload
+(defun ashly ()
+  "Start ashly for the current project, or show the REPL of the one running."
+  (interactive)
+  (pop-to-buffer (ashly-repl-buffer)))
+
+(defun ashly-repl-buffer ()
+  "The REPL buffer of the current project's ashly, started when none runs."
+  (let ((connection (or (ashly--find-connection) (ashly--start (ashly--root)))))
+    (ashly--connection-buffer connection)))
+
+(defun ashly--file-module (connection)
+  "The module of the visited file under CONNECTION's root, or a `user-error'."
+  (let* ((file (or buffer-file-name (user-error "This buffer visits no file")))
+         (path (file-relative-name (expand-file-name file) (ashly--connection-root connection)))
+         (module (string-remove-suffix ".ash" path)))
+    (unless (and (string-suffix-p ".ash" path)
+                 (let ((case-fold-search nil))
+                   (string-match-p "\\`[a-z][a-z0-9_-]*\\(?:/[a-z][a-z0-9_-]*\\)*\\'" module))
+                 (not (equal module "user")))
+      (user-error "%s is no module under %s" (abbreviate-file-name file)
+                  (abbreviate-file-name (ashly--connection-root connection))))
+    module))
+
+(defun ashly--module (connection)
+  "The module the current buffer's text is read in for CONNECTION."
+  (if (derived-mode-p 'ashly-repl-mode)
+      (ashly--connection-module connection)
+    (ashly--file-module connection)))
+
+(defun ashly--report (ok value)
+  "Show a request's VALUE in the echo area, as an error unless OK."
+  (if ok
+      (message "%s" (or value ""))
+    (message "%s" (propertize value 'face 'error))))
+
+(defun ashly-load-file ()
+  "Save the visited file when changed and load it into ashly."
+  (interactive)
+  (let* ((connection (ashly--live-connection))
+         (module (ashly--file-module connection)))
+    (when (buffer-modified-p)
+      (save-buffer))
+    (ashly--send connection (list :load module) #'ashly--report)))
+
+(defun ashly--top-level-bounds ()
+  "The start and end of the top-level form at or after point."
+  (save-excursion
+    (let ((outermost (car (nth 9 (syntax-ppss)))))
+      (if outermost
+          (goto-char outermost)
+        (forward-comment (buffer-size))
+        (when (eobp)
+          (user-error "No form at point")))
+      (cons (point) (progn (forward-sexp 1) (point))))))
+
+(defun ashly-compile-defun ()
+  "Compile the top-level form at point as text of the file's module, at its place."
+  (interactive)
+  (let* ((connection (ashly--live-connection))
+         (module (ashly--file-module connection))
+         (bounds (ashly--top-level-bounds))
+         (start (car bounds)))
+    (pulse-momentary-highlight-region start (cdr bounds))
+    (ashly--send connection
+                 (list :compile module (line-number-at-pos start t)
+                       (1+ (- start (save-excursion (goto-char start) (line-beginning-position))))
+                       (buffer-substring-no-properties start (cdr bounds)))
+                 #'ashly--report)))
+
+(defun ashly-sync ()
+  "Switch the REPL to the visited file's module and show it."
+  (interactive)
+  (let* ((connection (ashly--live-connection))
+         (module (ashly--file-module connection)))
+    (ashly--request connection (list :in-module module))
+    (pop-to-buffer (ashly--connection-buffer connection))))
+
+;;;; Definitions
+
+(defun ashly--xref-backend ()
+  "The xref backend of ashly buffers."
+  'ashly)
+
+(cl-defmethod xref-backend-identifier-at-point ((_backend (eql ashly)))
+  (when-let* ((bounds (bounds-of-thing-at-point 'symbol)))
+    (buffer-substring-no-properties (car bounds) (cdr bounds))))
+
+(cl-defmethod xref-backend-identifier-completion-table ((_backend (eql ashly)))
+  nil)
+
+(cl-defmethod xref-backend-definitions ((_backend (eql ashly)) identifier)
+  (let* ((connection (ashly--live-connection))
+         (places (ashly--request connection (list :definitions (ashly--module connection) identifier))))
+    (mapcar (lambda (place)
+              (xref-make identifier
+                         (pcase place
+                           (`(:file ,path ,line ,column) (xref-make-file-location path line (1- column)))
+                           (`(:prompt ,module ,line ,_)
+                            (xref-make-bogus-location
+                             (format "%s was defined at the REPL in %s, line %d of its entry" identifier module line)))
+                           (_ (xref-make-bogus-location (format "%s is core's" identifier))))))
+            places)))
+
+;;;; Macro expansion
+
+(defun ashly--macrostep-setup ()
+  "Make `macrostep' expand through ashly in the current buffer."
+  (setq-local macrostep-sexp-at-point-function #'ashly--macrostep-sexp-at-point)
+  (setq-local macrostep-environment-at-point-function #'ashly--macrostep-environment)
+  (setq-local macrostep-expand-1-function #'ashly--macrostep-expand-1)
+  (setq-local macrostep-print-function #'ashly--macrostep-print)
+  (setq-local macrostep-macro-form-p-function #'ashly--macrostep-macro-form-p))
+
+(defun ashly--macrostep-sexp-at-point (&optional start end)
+  "The text of the form from START to END, or of the one at point."
+  (let ((start (or start (point))))
+    (buffer-substring-no-properties start (or end (scan-sexps start 1)))))
+
+(defun ashly--macrostep-environment ()
+  "The connection and module a form at point is expanded in."
+  (let ((connection (ashly--live-connection)))
+    (cons connection (ashly--module connection))))
+
+(defun ashly--macrostep-macro-form-p (text environment)
+  "Whether TEXT is a macro call in ENVIRONMENT."
+  (ashly--request (car environment) (list :macro-p (cdr environment) text)))
+
+(defun ashly--macrostep-expand-1 (text environment)
+  "The expansion of TEXT once in ENVIRONMENT."
+  (ashly--request (car environment) (list :expand (cdr environment) text)))
+
+(defun ashly--macrostep-print (expansion _environment)
+  "Insert EXPANSION at point, broken into lines that fit `fill-column'."
+  (let ((column (current-column))
+        (width fill-column))
+    (insert (with-temp-buffer
+              (delay-mode-hooks (ashly-mode))
+              (setq-local fill-column width)
+              (setq-local indent-tabs-mode nil)
+              (insert (make-string column ?\s))
+              (insert expansion)
+              (pp-fill (1+ column) (point-max))
+              (buffer-substring (1+ column) (point-max))))))
+
+;;;; Mode
+
+(defvar ashly-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-c C-c") #'ashly-compile-defun)
+    map)
+  "Keys of `ashly-mode'.")
+
+;;;###autoload
+(define-derived-mode ashly-mode prog-mode "Ashly"
+  "Major mode for ashly scripts."
+  :syntax-table ashly-mode-syntax-table
+  (setq-local comment-start ";")
+  (setq-local comment-start-skip ";+ *")
+  (setq-local comment-end "")
+  (setq-local comment-add 1)
+  (setq-local indent-line-function #'lisp-indent-line)
+  (setq-local lisp-indent-function #'ashly-indent-function)
+  (setq-local parse-sexp-ignore-comments t)
+  (setq-local font-lock-defaults '(ashly-font-lock-keywords nil nil))
+  (add-hook 'xref-backend-functions #'ashly--xref-backend nil t)
+  (ashly--macrostep-setup))
+
+;;;###autoload
+(add-to-list 'auto-mode-alist '("\\.ash\\'" . ashly-mode))
+
+(provide 'ashly)
+;;; ashly.el ends here

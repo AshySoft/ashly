@@ -1,0 +1,12 @@
+# ashly.el
+
+Emacs support for ashly, the scripting language of Ashyo.
+
+- `ashly-mode` edits `.ash` files, with highlighting, indentation, and `[]` and `{}` as delimiters for structural editing.
+- `M-x ashly` starts the `ashly` runner for the current project and opens a REPL connected to it. A `,` typed at an empty prompt offers to quit, restart or clear it, and `C-c C-c` there stops what is running.
+- In a script's buffer, `ashly-load-file` loads the file into that process, `ashly-compile-defun` (`C-c C-c`) compiles the top-level form at point as part of the file's module, and `ashly-sync` switches the REPL to the file's module.
+- `xref-find-definitions` finds where a name is defined, in any file the process has loaded, and `macrostep-expand` expands macro calls in place.
+
+The runner has to be on `exec-path`, or named by `ashly-program`. Its root is the project's root, so a file's module is its path from there without `.ash`.
+
+The tests run with `emacs --batch -L . -l ashly-tests.el -f ert-run-tests-batch-and-exit`. Those that talk to a running ashly use the runner `ASHLY_PROGRAM` names, or a debug build of the ashly repository at `~/code/rust/ashyo/ashly`, and are skipped when neither exists.
