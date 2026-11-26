@@ -149,6 +149,7 @@ pub(crate) enum Slow {
     Not,
     Print,
     Sleep,
+    Urandom,
     Builtin { builtin: usize, count: usize },
     Global { global: usize, count: usize, tail: bool },
     Local { callee: usize, count: usize, tail: bool },
@@ -496,6 +497,7 @@ impl Code {
             Slow::Not => "not".to_owned(),
             Slow::Print => "print".to_owned(),
             Slow::Sleep => "sleep".to_owned(),
+            Slow::Urandom => "urandom".to_owned(),
             Slow::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].1.name()),
             Slow::Lend { builtin, count, lent } => {
                 let homes: Vec<String> = self.lent[lent].iter().map(|(_, home)| home.to_string()).collect();

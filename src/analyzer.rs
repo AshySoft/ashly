@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::{iter, mem, ptr};
 
 use crate::builtins::{self, Builtin, compute};
-use crate::error::{Error, ErrorKind, PRELUDE, Position};
+use crate::error::{Error, ErrorKind, PRELUDE, Position, is_core};
 use crate::methods::{Signature, Wanted, alike};
 use crate::modules::{self, CORE, USER};
 use crate::printer::{culprit, is_vector, short_form};
@@ -297,7 +297,11 @@ impl<'a> Analyzer<'a> {
         };
         let Value::Symbol(name) = name else { return fail(ErrorKind::NotAModule(culprit(name)), at) };
         let module = name.name();
-        placed(modules::check_module(module), at)?;
+        match modules::standard(module) {
+            Some(_) => {}
+            None if module.starts_with('/') => return fail(ErrorKind::NotStandard(culprit(module)), at),
+            None => placed(modules::check_module(module), at)?,
+        }
         let short = short.map_or_else(|| modules::last(module), Symbol::name);
         if !modules::is_part(short) {
             return fail(ErrorKind::NotAModule(culprit(short)), at);
@@ -540,7 +544,7 @@ impl<'a> Analyzer<'a> {
 
     fn call(&mut self, operator: &Symbol, home: Home, arguments: &[&Value], at: Position) -> Analysis<Kind> {
         if let [Value::Symbol(name), arguments @ ..] = arguments
-            && self.source == PRELUDE
+            && is_core(self.source)
             && operator.name() == INNER
         {
             let inner = Callee::Builtin(Builtin::inner(name.name()), name.clone());

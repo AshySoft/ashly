@@ -19,6 +19,7 @@ mod memory;
 mod methods;
 mod modules;
 mod numbers;
+mod os;
 mod partition;
 mod paths;
 mod patterns;

@@ -11,6 +11,7 @@ use crate::value::{Symbol, Value};
 
 pub(crate) const CORE: &str = "/";
 pub(crate) const USER: &str = "user";
+pub(crate) const OS: &str = "/os";
 pub(crate) const OWN: &str = "#";
 
 pub(crate) type Shorts = HashMap<String, Rc<str>>;
@@ -143,6 +144,13 @@ fn is_module(name: &str) -> bool {
 pub(crate) fn is_part(part: &str) -> bool {
     part.starts_with(|first: char| first.is_ascii_lowercase())
         && part.chars().all(|next| matches!(next, 'a'..='z' | '0'..='9' | '-' | '_'))
+}
+
+pub(crate) fn standard(module: &str) -> Option<&'static str> {
+    match module {
+        OS => Some(include_str!("os.ash")),
+        _ => None,
+    }
 }
 
 pub(crate) fn constant(variable: &Symbol) -> Option<Value> {

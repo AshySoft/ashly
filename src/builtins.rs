@@ -99,6 +99,7 @@ pub(crate) enum Builtin {
     Trim,
     Print,
     Sleep,
+    Urandom,
     Abs,
     Signum,
     Ceiling,
@@ -177,6 +178,7 @@ impl Builtin {
             "trim" => Self::Trim,
             "print" => Self::Print,
             "sleep" => Self::Sleep,
+            "urandom" => Self::Urandom,
             "near" => Self::Near,
             "gather" => Self::Gather,
             "positive" => Self::Positive,
@@ -196,7 +198,7 @@ impl Builtin {
             "sequence" => Self::Sequence,
             "sort" => Self::Sort,
             "cycle" => Self::Cycle,
-            _ => unreachable!("the prelude names no other"),
+            _ => unreachable!("core names no other"),
         }
     }
 

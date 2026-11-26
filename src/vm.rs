@@ -22,6 +22,7 @@ use crate::sleep::{duration, sleep};
 use crate::stack::{Stack, Window};
 use crate::strings::write_text;
 use crate::table::Table;
+use crate::urandom;
 use crate::value::{Cons, Float, Function, Symbol, Value};
 use crate::vector::{element, literal};
 use crate::walk::{self, PLACE, Place, advance, beside, generator, pair, start};
@@ -329,7 +330,7 @@ impl Machine {
             self.cells.truncate(self.current.cells);
         }
         let at = self.current.at();
-        if !at.in_prelude() {
+        if !at.in_core() {
             self.current.tail_called = Some(at);
         }
         (self.current.code, self.current.env, self.current.pc) = (code, env, 0);
@@ -418,7 +419,7 @@ impl Interpreter {
         let callers = self.machine.waiting.iter().rev();
         let frames = iter::once(&self.machine.current).chain(callers.clone());
         let calls = frames.zip(callers).flat_map(|(frame, caller)| [frame.tail_called, Some(caller.at())]);
-        iter::once(Some(at)).chain(calls).flatten().filter(|at| !at.in_prelude())
+        iter::once(Some(at)).chain(calls).flatten().filter(|at| !at.in_core())
     }
 
     fn calling(&self) -> u32 {
@@ -1215,6 +1216,7 @@ impl Interpreter {
                 sleep(duration, &self.stop);
                 self.machine.stack.push(Value::Empty);
             }
+            Slow::Urandom => self.urandom()?,
             Slow::Print => {
                 let (end, value) = (m.pop(), m.pop());
                 let Value::String(end) = &end else { return Err(self.fail(ErrorKind::NotAString(culprit(&end)))) };
@@ -1387,6 +1389,14 @@ impl Interpreter {
             self.remember(cell);
         }
         *cell.borrow_mut() = value;
+    }
+
+    #[inline(never)]
+    fn urandom(&mut self) -> Result<(), Error> {
+        let count = self.machine.pop();
+        let drawn = urandom::bits(&count, &mut self.urandom).map_err(|kind| self.fail(kind))?;
+        self.machine.stack.push(drawn);
+        Ok(())
     }
 
     #[inline(never)]

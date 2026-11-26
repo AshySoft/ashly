@@ -9,6 +9,7 @@ const SHOWN_CROSSINGS: usize = 10;
 
 pub(crate) const ANONYMOUS: u32 = 0;
 pub(crate) const PRELUDE: u32 = 1;
+pub(crate) const OS: u32 = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Position {
@@ -45,6 +46,7 @@ pub enum ErrorKind {
     FloatOutOfRange(Culprit),
     NoForms,
     CannotLoad(String, io::Error),
+    CannotRead(&'static str, io::Error),
     CircularLoad(String),
     NotAModule(Culprit),
     AboveRoot(Culprit),
@@ -57,6 +59,7 @@ pub enum ErrorKind {
     LocalFullName(&'static str, Culprit),
     Foreign(Culprit),
     Reserved(Culprit),
+    NotStandard(Culprit),
     PlainReserved(Culprit),
     UsedAsCores(Culprit),
     Constant(Culprit),
@@ -160,8 +163,8 @@ impl Position {
         Self { source, line: 1, column: 1 }
     }
 
-    pub(crate) fn in_prelude(self) -> bool {
-        self.source == PRELUDE
+    pub(crate) fn in_core(self) -> bool {
+        is_core(self.source)
     }
 
     pub(crate) fn path_in(self, paths: &[Arc<str>]) -> Option<&str> {
@@ -185,6 +188,10 @@ impl Error {
     pub fn path(&self, at: Position) -> Option<&str> {
         at.path_in(&self.paths)
     }
+}
+
+pub(crate) const fn is_core(source: u32) -> bool {
+    matches!(source, PRELUDE | OS)
 }
 
 pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {
@@ -220,6 +227,7 @@ impl Display for ErrorKind {
             Self::FloatOutOfRange(token) => write!(f, "float out of range: {token}"),
             Self::NoForms => f.write_str("no forms"),
             Self::CannotLoad(path, error) => write!(f, "cannot load {path}: {error}"),
+            Self::CannotRead(path, error) => write!(f, "cannot read {path}: {error}"),
             Self::CircularLoad(path) => write!(f, "circular load: {path}"),
             Self::NotAModule(name) => {
                 write!(f, "module names begin with a letter and hold only a-z, 0-9, - and _: {name}")
@@ -236,6 +244,7 @@ impl Display for ErrorKind {
             Self::LocalFullName(local, name) => write!(f, "{local} can't take a full name: {name}"),
             Self::Foreign(name) => write!(f, "another module's name: {name}"),
             Self::Reserved(name) => write!(f, "reserved name: {name}"),
+            Self::NotStandard(name) => write!(f, "no standard module: {name}"),
             Self::Constant(name) => write!(f, "constant: {name}"),
             Self::UsedAsCores(name) => write!(f, "already used as core's: {name}, write #/{name} there"),
             Self::PlainReserved(name) => write!(f, "reserved name: {name}, write #{name} to define your own"),

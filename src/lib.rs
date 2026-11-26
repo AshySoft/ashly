@@ -29,6 +29,7 @@ mod strings;
 mod table;
 #[cfg(test)]
 mod tests;
+mod urandom;
 mod value;
 mod vector;
 mod vm;
@@ -43,6 +44,7 @@ pub use value::{Cons, Float, Function, Symbol, Value};
 pub use vector::Vector;
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::iter;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
@@ -56,7 +58,7 @@ use error::{ANONYMOUS, PRELUDE};
 use files::Module;
 use globals::Globals;
 use methods::Methods;
-use modules::{CORE, USER};
+use modules::{CORE, OS, USER};
 use reader::Reader;
 use value::Symbols;
 use vm::Machine;
@@ -85,6 +87,7 @@ pub struct Interpreter {
     output: Option<Output>,
     depth_limit: usize,
     dispatch: u64,
+    urandom: Option<File>,
 }
 
 impl Interpreter {
@@ -95,8 +98,8 @@ impl Interpreter {
             operators: Globals::new(),
             candidates: HashMap::new(),
             root: root.into(),
-            modules: [USER, CORE].map(Module::new).into(),
-            paths: vec![Arc::default(); 2],
+            modules: [USER, CORE, OS].map(Module::new).into(),
+            paths: vec![Arc::default(); 3],
             machine: Machine::default(),
             finished: None,
             stop: Arc::default(),
@@ -105,6 +108,7 @@ impl Interpreter {
             output: None,
             depth_limit,
             dispatch: 0,
+            urandom: None,
         };
         interpreter.symbols.name_types();
         interpreter.load_source(PRELUDE, include_str!("prelude.ash")).expect("the prelude loads");

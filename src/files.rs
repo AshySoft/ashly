@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
@@ -5,7 +6,7 @@ use std::rc::Rc;
 
 use crate::error::{Error, ErrorKind, Position};
 use crate::methods::Signature;
-use crate::modules::{OWN, Shorts, USER};
+use crate::modules::{self, OWN, Shorts, USER};
 use crate::printer::culprit;
 use crate::value::Symbol;
 use crate::{Interpreter, Operator};
@@ -129,8 +130,12 @@ impl Interpreter {
             None => {}
         }
         let path = &self.paths[source as usize];
-        let text =
-            fs::read_to_string(&**path).map_err(|error| ErrorKind::CannotLoad(path.to_string(), error).at(at))?;
+        let text = match modules::standard(module) {
+            Some(text) => Cow::Borrowed(text),
+            None => Cow::Owned(
+                fs::read_to_string(&**path).map_err(|error| ErrorKind::CannotLoad(path.to_string(), error).at(at))?,
+            ),
+        };
         self.open(source);
         self.load_forms(source, &text, depth).map_err(|error| error.called_from(at))?;
         self.forget_parts(source);
