@@ -189,7 +189,11 @@ impl Table {
                     set_aside(mem::replace(value, Value::Empty), pending);
                 }
             }
-            Body::Trie(trie) => pending.extend(trie.root.take().map(Pending::Node)),
+            Body::Trie(trie) => {
+                if let Some(mut root) = trie.root.take().and_then(Rc::into_inner) {
+                    root.release(pending);
+                }
+            }
         }
     }
 }
@@ -327,8 +331,11 @@ impl Node {
     pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
         for slot in self.slots.drain(..) {
             match slot {
-                Slot::Entry(entry) => pending.push(Pending::Entry(entry)),
-                Slot::Node(node) => pending.push(Pending::Node(node)),
+                Slot::Entry(entry) if Rc::strong_count(&entry) == 1 && entry.value.nests() => {
+                    pending.push(Pending::Entry(entry));
+                }
+                Slot::Node(node) if Rc::strong_count(&node) == 1 => pending.push(Pending::Node(node)),
+                Slot::Entry(_) | Slot::Node(_) => {}
             }
         }
     }

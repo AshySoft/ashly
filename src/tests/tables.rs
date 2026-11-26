@@ -187,6 +187,13 @@ fn a_chain_of_tables_and_closures_drops_without_exhausting_the_stack() {
 }
 
 #[test]
+fn a_chain_of_tables_of_many_keys_drops_without_exhausting_the_stack() {
+    let many = "(table (chain (zip (range 1 20) (range 1 20)))...)";
+    let build = "(fn build (n t) (if (= n 0) t (build (- n 1) (put m :next t))))";
+    assert_eq!(load(&format!("(var m {many}) {build} (begin (build {LONG} 1) 1)")), "1");
+}
+
+#[test]
 fn a_cycle_through_a_table_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
     let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
