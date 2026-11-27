@@ -185,6 +185,10 @@
           (set made (cons thing made)))
         (reverse made))))
 
+(fn next (generator)
+  (let ((end (inner end generator)))
+    (inner unended (call generator end) end generator)))
+
 (fn map (f things)
   (if (generator? things)
       (generator (fn (end)

@@ -242,3 +242,25 @@ fn collect_with_a_count_asks_a_generator_for_no_more_than_it_keeps() {
         "((1 2 3) 3)",
     )]);
 }
+
+#[test]
+fn next_gives_a_generators_next_thing_until_it_has_none() {
+    each(&[
+        ("(let ((g (counter 2))) (list (next g) (next g)))", "(1 2)"),
+        ("(let ((g (counter 1))) (next g) (next g))", "2:33: no next thing: #<generator>"),
+        ("(next (generator (fn (end) 'end)))", "end"),
+    ]);
+}
+
+#[test]
+fn next_takes_a_generator_alone() {
+    each(&[
+        ("(next '(1 2))", "2:1: not a generator: (1 2)"),
+        ("(next (fn (end) 1))", "2:1: not a generator: #<function>"),
+    ]);
+}
+
+#[test]
+fn next_leaves_the_count_gensym_names_by_alone() {
+    each(&[("(let ((a (gensym)) (x (next (counter 1)))) (list a (gensym)))", "(g1 g2)")]);
+}
