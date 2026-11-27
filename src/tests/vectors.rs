@@ -609,3 +609,14 @@ fn a_call_on_empty_vectors_is_checked_as_any_other() {
         ("(expt [:int64] [1])", "1:1: lengths differ: 0 and 1"),
     ]);
 }
+
+#[test]
+fn vector_with_a_count_holds_what_take_gives() {
+    each(&[
+        ("(vector :uint64 (generator (always 7)) :n 3)", "[:uint64 7 7 7]"),
+        (
+            "(list (vector :uint8 '(1 2 3) :n 2) (vector :int16 4 :n 2) (vector :float [1 2 3] :n -1))",
+            "([:uint8 1 2] [:int16 0 1] [3.0])",
+        ),
+    ]);
+}

@@ -137,8 +137,8 @@
 (fn ~= (x y :rel 0.000001 :abs 0.000001)
   (inner near x y rel abs))
 
-(fn vector (type things)
-  (inner vector type (if (generator? things) (collect things) things)))
+(fn vector (type things :n false)
+  (inner vector type (if n (collect things :n n) (generator? things) (collect things) things)))
 
 (fn broadcast (f value more...)
   (let ((made ()))
@@ -175,8 +175,10 @@
       (generator (collect things))
       (for (_ things) ())))
 
-(fn collect (things)
-  (if (list? things)
+(fn collect (things :n false)
+  (if n
+      (collect (take things n))
+      (list? things)
       things
       (let ((made ()))
         (for (thing things)
