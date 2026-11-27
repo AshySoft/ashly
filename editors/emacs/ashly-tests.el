@@ -162,6 +162,16 @@
       (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
       (should (equal shown "(fn name (parameter...) form more...)\n(fn (parameter...) form more...)")))))
 
+(ert-deftest ashly-eldoc-shows-core-signatures-when-the-process-gives-none ()
+  (ashly-tests-with-text "(map f x)"
+    (let (shown)
+      (cl-letf (((symbol-function 'ashly--find-connection) (lambda () 'connection))
+                ((symbol-function 'ashly--module) (lambda (_) "user"))
+                ((symbol-function 'ashly--send) (lambda (_ _ callback) (funcall callback t nil))))
+        (search-forward "map f")
+        (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
+        (should (equal shown "(map function series)"))))))
+
 (defun ashly-tests-completions (prefix)
   "What `ashly-completion-at-point' offers for PREFIX at point, with annotations."
   (pcase-let* ((`(,_ ,_ ,table . ,properties) (ashly-completion-at-point))

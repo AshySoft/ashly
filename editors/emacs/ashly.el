@@ -975,8 +975,8 @@ CALL is what `ashly--call-at-point' gives.  The value is a start and an end."
 
 (defun ashly-eldoc-function (callback &rest _)
   "Give CALLBACK the signatures of the call around point.
-Those of a name the process knows come from it, and core's from
-`ashly-core-signatures'."
+Those of a name the process knows come from it, and core's, or any
+the process gives none for, from `ashly-core-signatures'."
   (when-let* ((call (ashly--call-at-point)))
     (let* ((operator (car call))
            (connection (ashly--find-connection))
@@ -987,7 +987,7 @@ Those of a name the process knows come from it, and core's from
           (funcall show (ashly--core-signatures operator))
         (ashly--send connection (list :signature module operator)
                      (lambda (ok value)
-                       (funcall show (if (and ok (listp value)) value (ashly--core-signatures operator)))))
+                       (funcall show (if (and ok (consp value)) value (ashly--core-signatures operator)))))
         t))))
 
 ;;;; Completion
