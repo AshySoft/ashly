@@ -124,6 +124,7 @@ pub enum ErrorKind {
     NothingToSplitAt(Culprit),
     NotWalkable(Culprit),
     NotOpened(Culprit),
+    NotOneArgument(Culprit),
     NotAKey(Culprit),
     NotAPair(Culprit),
     NoKey(Culprit),
@@ -324,6 +325,7 @@ impl Display for ErrorKind {
                 write!(f, "not a list, a vector, a string, an integer or a generator: {value}")
             }
             Self::NotOpened(value) => write!(f, "not a list, a vector, a table, a string or a generator: {value}"),
+            Self::NotOneArgument(value) => write!(f, "not a function of one argument: {value}"),
             Self::NotWalkable(value) => {
                 write!(f, "not a list, a vector, a table, a string, an integer or a generator: {value}")
             }

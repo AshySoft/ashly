@@ -1,6 +1,6 @@
 use super::{LONG, digits, load};
 
-const COUNTER: &str = "(fn counter (last) (let ((n 0)) (fn (end) (if (< n last) (set n (+ n 1)) end))))";
+const COUNTER: &str = "(fn counter (last) (let ((n 0)) (generator (fn (end) (if (< n last) (set n (+ n 1)) end)))))";
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -23,7 +23,7 @@ fn chain_gives_the_things_in_things() {
 #[test]
 fn chain_of_a_generator_is_a_generator() {
     each(&[
-        ("(fn? (chain (counter 3)))", "true"),
+        ("(generator? (chain (counter 3)))", "true"),
         ("(collect (chain (map 'collect (counter 4))))", "(0 0 1 0 1 2 0 1 2 3)"),
         ("(collect (chain (map (fn (n) (counter n)) (counter 3))))", "(1 1 2 1 2 3)"),
         ("(collect (chain (generator '(() () (1) () (2 3) ()))))", "(1 2 3)"),
@@ -35,7 +35,7 @@ fn chain_of_a_generator_is_a_generator() {
 #[test]
 fn chain_of_a_list_holding_a_generator_is_a_generator() {
     each(&[
-        ("(let ((g (chain (list '(a) (counter 2) [0])))) (list (fn? g) (collect g)))", "(true (a 1 2 0))"),
+        ("(let ((g (chain (list '(a) (counter 2) [0])))) (list (generator? g) (collect g)))", "(true (a 1 2 0))"),
         ("(find 'even? (chain (list (counter 1) (counter 1000000000))))", "2"),
     ]);
 }

@@ -598,7 +598,7 @@ fn reduce_makes_one_value_of_the_things() {
     assert_eq!(load("(reduce (fn (t (k v)) (with t (table v k))) {a 1 b 2} {})"), "{1 a 2 b}");
     assert_eq!(
         load(
-            "(list (reduce '+ (slice (always 2) :to 3) 0) (block b (reduce (fn (n x) (if (> n 9) (return b n) (+ n x))) (always 3) 0)))"
+            "(list (reduce '+ (slice (generator (always 2)) :to 3) 0) (block b (reduce (fn (n x) (if (> n 9) (return b n) (+ n x))) (generator (always 3)) 0)))"
         ),
         "(6 12)"
     );

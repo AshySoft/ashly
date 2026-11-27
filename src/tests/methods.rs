@@ -61,6 +61,15 @@ fn a_value_is_closer_than_a_type_and_a_type_than_a_group() {
 }
 
 #[test]
+fn a_method_tells_a_generator_from_a_function() {
+    let f = "(method f ([:fn x]) 'fn) (method f ([:generator x]) 'generator) (method f (x) 'any)";
+    each(&[(
+        &format!("{f} (map '#f (list (fn (x) x) (generator 1) 1 (generator 2) (fn (y) y)))"),
+        "(fn generator any generator fn)",
+    )]);
+}
+
+#[test]
 fn a_method_takes_what_a_function_takes() {
     each(&[
         (

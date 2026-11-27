@@ -1,6 +1,6 @@
 use super::{LONG, digits, load};
 
-const COUNTER: &str = "(fn counter (last) (let ((n 0)) (fn (end) (if (< n last) (set n (+ n 1)) end))))";
+const COUNTER: &str = "(fn counter (last) (let ((n 0)) (generator (fn (end) (if (< n last) (set n (+ n 1)) end)))))";
 
 #[test]
 fn partition_gives_lists_of_so_many_things() {
@@ -31,7 +31,7 @@ fn an_even_partition_leaves_out_what_is_left() {
 
 #[test]
 fn partition_of_a_generator_is_a_generator() {
-    assert_eq!(load(&format!("{COUNTER} (fn? (partition (counter 3) 2))")), "true");
+    assert_eq!(load(&format!("{COUNTER} (generator? (partition (counter 3) 2))")), "true");
     assert_eq!(load(&format!("{COUNTER} (collect (partition (counter 10) 4))")), "((1 2 3 4) (5 6 7 8) (9 10))");
     assert_eq!(load(&format!("{COUNTER} (collect (partition (counter 10) 4 :even true))")), "((1 2 3 4) (5 6 7 8))");
     assert_eq!(
@@ -48,9 +48,9 @@ fn partition_of_a_generator_is_a_generator() {
 fn partition_takes_a_count_and_things() {
     for (call, error) in [
         ("(partition '(1) 0)", "count below 1: 0"),
-        ("(partition (fn (end) end) -1)", "count below 1: -1"),
+        ("(partition (generator (fn (end) end)) -1)", "count below 1: -1"),
         ("(partition '(1) 1.5)", "not an integer: 1.5"),
-        ("(partition (fn (end) end) 'a)", "not an integer: a"),
+        ("(partition (generator (fn (end) end)) 'a)", "not an integer: a"),
         ("(partition 'a 2)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(partition '(1) 2 true)", "not a keyword: true"),
         ("(partition 2)", "wrong number of arguments: partition"),

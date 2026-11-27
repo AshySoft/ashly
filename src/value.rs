@@ -57,6 +57,7 @@ pub struct Cons {
 pub struct Function {
     pub(crate) code: Rc<Code>,
     pub(crate) env: Option<Rc<Env>>,
+    pub(crate) generator: bool,
 }
 
 #[derive(Default)]

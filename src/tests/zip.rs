@@ -134,7 +134,10 @@ fn interleave_gives_the_next_thing_from_each_in_turn() {
         ("(interleave 3 'x)", "(0 x 1 x 2 x)"),
         ("(list (interleave '(1 2)) (interleave () 1))", "((1 2) ())"),
         ("(interleave '(1 2) (generator 1000000000))", "(1 0 2 1)"),
-        ("(let ((g (interleave (generator 1000000000) 'x))) (list (fn? g) (collect (take g 4))))", "(true (0 x 1 x))"),
+        (
+            "(let ((g (interleave (generator 1000000000) 'x))) (list (generator? g) (collect (take g 4))))",
+            "(true (0 x 1 x))",
+        ),
         ("(interleave \"ab\" (generator '(1 2 3)))", "\"a1b2\""),
         ("(interleave 'ab 1)", "1:1: not a list, a vector, a table, a string, an integer or a generator: ab"),
         ("(interleave)", "1:1: wrong number of arguments: interleave"),

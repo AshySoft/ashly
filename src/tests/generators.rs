@@ -1,6 +1,6 @@
 use super::{DEPTH_LIMIT, LONG, digits, load};
 
-const COUNTER: &str = "(fn counter (last) (let ((n 0)) (fn (end) (if (< n last) (set n (+ n 1)) end))))";
+const COUNTER: &str = "(fn counter (last) (let ((n 0)) (generator (fn (end) (if (< n last) (set n (+ n 1)) end)))))";
 
 fn counted(form: &str) -> String {
     load(&format!("{COUNTER}\n{form}"))
@@ -36,12 +36,15 @@ fn a_generator_is_asked_only_for_what_is_used() {
 #[test]
 fn nothing_a_generator_gives_is_taken_for_its_end() {
     each(&[
-        ("(let ((n 0)) (collect (fn (end) (if (< n 2) (begin (set n (+ n 1)) 'end) end))))", "(end end)"),
+        ("(let ((n 0)) (collect (generator (fn (end) (if (< n 2) (begin (set n (+ n 1)) 'end) end)))))", "(end end)"),
         (
-            "(let ((n 0) (kept ())) (let ((g (fn (end) (set n (+ n 1)) (if (= n 1) (set kept end) (= n 2) kept end)))) (list (collect g) (length (collect g)))))",
+            "(let ((n 0) (kept ())) (let ((g (generator (fn (end) (set n (+ n 1)) (if (= n 1) (set kept end) (= n 2) kept end))))) (list (collect g) (length (collect g)))))",
             "(() 1)",
         ),
-        ("(let ((n 0)) (collect (fn (end) (set n (+ n 1)) (if (= n 1) () (= n 2) false end))))", "(() false)"),
+        (
+            "(let ((n 0)) (collect (generator (fn (end) (set n (+ n 1)) (if (= n 1) () (= n 2) false end)))))",
+            "(() false)",
+        ),
     ]);
 }
 
@@ -58,7 +61,7 @@ fn what_goes_over_things_goes_over_a_generator() {
 fn map_filter_and_remove_of_a_generator_are_generators() {
     each(&[
         (
-            "(list (fn? (map 'abs (counter 3))) (fn? (filter 'even? (counter 3))) (fn? (remove 'even? (counter 3))))",
+            "(list (generator? (map 'abs (counter 3))) (generator? (filter 'even? (counter 3))) (generator? (remove 'even? (counter 3))))",
             "(true true true)",
         ),
         ("(collect (map (fn (x) (* x x)) (counter 3)))", "(1 4 9)"),
@@ -73,12 +76,12 @@ fn map_filter_and_remove_of_a_generator_are_generators() {
 fn zip_is_a_generator_when_its_first_is_one() {
     each(&[
         (
-            "(map 'fn? (list (zip (counter 3) '(a)) (zip '(a b) (counter 3)) (zip \"ab\" (counter 3)) (zip {a 1} (counter 3))))",
+            "(map 'generator? (list (zip (counter 3) '(a)) (zip '(a b) (counter 3)) (zip \"ab\" (counter 3)) (zip {a 1} (counter 3))))",
             "(true false false false)",
         ),
         ("(zip '(a b) (counter 1000000000))", "((a 1) (b 2))"),
         (
-            "(list (zip '(a b) (always 0)) (zip \"ab\" (counter 9)) (zip 2 (counter 9)))",
+            "(list (zip '(a b) (generator (always 0))) (zip \"ab\" (counter 9)) (zip 2 (counter 9)))",
             "(((a 0) (b 0)) ((\"a\" 1) (\"b\" 2)) ((0 1) (1 2)))",
         ),
         ("(collect (zip (counter 2) {a 1 b 2 c 3} 9 \"ab\"))", "((1 (a 1) 9 \"ab\") (2 (b 2) 9 \"ab\"))"),
@@ -135,12 +138,12 @@ fn collect_gives_a_list_of_anything_for_goes_over() {
 #[test]
 fn generators_wrap_one_another() {
     let partitioned = "(fn partitioned (n next)
-        (fn (end)
+        (generator (fn (end)
           (let ((part ()) (left n) (x ()))
             (while (> left 0)
               (set x (call next end))
               (if (= x end) (set left 0) (set part (cons x part) left (- left 1))))
-            (if (empty? part) end part))))";
+            (if (empty? part) end part)))))";
     assert_eq!(
         counted(&format!("{partitioned} (collect (partitioned 4 (counter 10)))")),
         "((4 3 2 1) (8 7 6 5) (10 9))"
@@ -150,9 +153,13 @@ fn generators_wrap_one_another() {
 #[test]
 fn a_generators_errors_stand_where_they_are() {
     each(&[
-        ("(for (x (fn (end)\n  (first ()))) x)", "3:3: first of ()"),
-        ("(for (x (fn () 1)) x)", "2:6: wrong number of arguments: fn"),
-        ("(for ((a b) (zip 3 (fn (end) (first ())))) a)", "2:30: first of ()"),
+        ("(for (x (generator (fn (end)\n  (first ())))) x)", "3:3: first of ()"),
+        (
+            "(for (x (fn () 1)) x)",
+            "2:6: not a list, a vector, a table, a string, an integer or a generator: #<function>",
+        ),
+        ("(generator (fn () 1))", "2:1: not a function of one argument: #<function>"),
+        ("(for ((a b) (zip 3 (generator (fn (end) (first ()))))) a)", "2:41: first of ()"),
         ("(collect (map (fn (x) (first x)) (counter 1)))", "2:23: not a list: 1"),
     ]);
 }
@@ -170,7 +177,8 @@ fn a_long_generator_is_gone_over_in_one_place() {
 #[test]
 fn a_generator_calls_as_deep_as_the_limit_allows() {
     let down = "(fn down (n) (if (= n 1) 1 (+ 1 (down (- n 1)))))";
-    let first = |deep| counted(&format!("{down} (block b (for (x (fn (end) (down {deep}))) (return b x)))"));
+    let first =
+        |deep| counted(&format!("{down} (block b (for (x (generator (fn (end) (down {deep})))) (return b x)))"));
     assert_eq!(first(DEPTH_LIMIT), DEPTH_LIMIT.to_string());
     assert!(first(DEPTH_LIMIT + 1).ends_with(&format!(": recursion deeper than {DEPTH_LIMIT}")));
 }
@@ -178,8 +186,8 @@ fn a_generator_calls_as_deep_as_the_limit_allows() {
 #[test]
 fn a_loop_may_be_left_from_inside_its_generator() {
     each(&[
-        ("(block out (for (x (fn (end) (return out 'left))) x))", "left"),
-        ("(list 1 (block out (for ((a b) (zip 5 (fn (end) (return out 'left)))) a)) 2)", "(1 left 2)"),
+        ("(block out (for (x (generator (fn (end) (return out 'left)))) x))", "left"),
+        ("(list 1 (block out (for ((a b) (zip 5 (generator (fn (end) (return out 'left))))) a)) 2)", "(1 left 2)"),
         (
             "(fn f () (for (x (counter 3)) (for (y (counter 2)) (if (= x y) (return f (list x y)) ())))) (list (f) (f))",
             "((1 1) (1 1))",
@@ -190,7 +198,7 @@ fn a_loop_may_be_left_from_inside_its_generator() {
 #[test]
 fn separate_of_a_generator_is_two_generators() {
     each(&[
-        ("(map 'fn? (separate 'even? (counter 3)))", "(true true)"),
+        ("(map 'generator? (separate 'even? (counter 3)))", "(true true)"),
         (
             "(let (((evens odds) (separate 'even? (counter 6)))) (list (collect evens) (collect odds)))",
             "((2 4 6) (1 3 5))",

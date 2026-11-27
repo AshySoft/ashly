@@ -282,7 +282,13 @@ fn kind_of(value: &Value) -> u64 {
             Item::Record(made_as) => made_as.name.address() ^ 7,
         },
         Value::String(_) => 8,
-        Value::Function(_) => 9,
+        Value::Function(function) => {
+            if function.generator {
+                11
+            } else {
+                9
+            }
+        }
         Value::Comma(_) | Value::CommaAt(_) => 10,
         Value::Record(record) => record.made_as.name.address(),
     }

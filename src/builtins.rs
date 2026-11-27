@@ -20,7 +20,7 @@ use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, decimals, every, join, pad, recase, split, string, titlecase, trim};
-use crate::value::{Cons, Float, Symbol, Symbols, Value};
+use crate::value::{Cons, Float, Function, Symbol, Symbols, Value};
 use crate::vector::{Element, Item, element, made, of, of_records, vector};
 use crate::walk::{
     advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, take,
@@ -53,6 +53,7 @@ pub(crate) enum Builtin {
     Range,
     Zip,
     Gather,
+    Generator,
     Positive,
     Partition,
     Chain,
@@ -183,6 +184,7 @@ impl Builtin {
             "unsigned" => Self::Unsigned,
             "near" => Self::Near,
             "gather" => Self::Gather,
+            "generator" => Self::Generator,
             "positive" => Self::Positive,
             "partition" => Self::Partition,
             "chain" => Self::Chain,
@@ -400,7 +402,8 @@ impl Builtin {
             "table?" => Self::Is(|value| matches!(value, Value::Table(_))),
             "alist?" => Self::Is(is_alist),
             "plist?" => Self::Is(is_plist),
-            "fn?" => Self::Is(|value| matches!(value, Value::Function(_))),
+            "fn?" => Self::Is(|value| matches!(value, Value::Function(function) if !function.generator)),
+            "generator?" => Self::Is(|value| matches!(value, Value::Function(function) if function.generator)),
             "empty?" => Self::Empty,
             _ => return None,
         })
@@ -555,6 +558,7 @@ pub(crate) fn compute(
         (Builtin::Partition, [things, count, even]) => {
             partition(things, positive(count)?, !matches!(even, Value::False))
         }
+        (Builtin::Generator, [Value::Function(function)]) => generator_of(function),
         (Builtin::Gather, [given, backwards]) => {
             let mut things: Vec<Value> = items(backwards).cloned().collect();
             things.reverse();
@@ -838,9 +842,26 @@ fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
 pub(crate) const WIDTHS: [&str; 9] =
     ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint"];
 
-pub(crate) const TYPES: [&str; 18] = [
-    "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint", "float", "string", "symbol",
-    "keyword", "boolean", "list", "table", "fn", "comma",
+pub(crate) const TYPES: [&str; 19] = [
+    "int8",
+    "int16",
+    "int32",
+    "int64",
+    "uint8",
+    "uint16",
+    "uint32",
+    "uint64",
+    "bigint",
+    "float",
+    "string",
+    "symbol",
+    "keyword",
+    "boolean",
+    "list",
+    "table",
+    "fn",
+    "generator",
+    "comma",
 ];
 
 pub(crate) const GROUPS: [(&str, &[&str]); 5] = [
@@ -941,6 +962,14 @@ fn type_value(value: &Value, symbols: &mut Symbols) -> Value {
     }
 }
 
+fn generator_of(function: &Rc<Function>) -> Result<Value, ErrorKind> {
+    let code = &function.code;
+    if code.required != 1 && !(code.more && code.required == 0) {
+        return Err(ErrorKind::NotOneArgument(culprit(Value::Function(Rc::clone(function)))));
+    }
+    Ok(Value::Function(Rc::new(Function { code: Rc::clone(code), env: function.env.clone(), generator: true })))
+}
+
 fn type_name(value: &Value) -> &'static str {
     match value {
         &Value::Integer(integer) => match integer {
@@ -962,7 +991,13 @@ fn type_name(value: &Value) -> &'static str {
         Value::Table(_) => "table",
         Value::Vector(_) => "vector",
         Value::Record(_) => "record",
-        Value::Function(_) => "fn",
+        Value::Function(function) => {
+            if function.generator {
+                "generator"
+            } else {
+                "fn"
+            }
+        }
         Value::Comma(_) | Value::CommaAt(_) => "comma",
     }
 }

@@ -116,3 +116,8 @@ fn digits_are_ungrouped_in_text() {
         assert_eq!(load(form), format!("\"{text}\""), "{form}");
     }
 }
+
+#[test]
+fn a_generator_prints_as_one_whatever_its_function() {
+    assert_eq!(load("(list (generator (fn (end) end)) (generator '(1)))"), "(#<generator> #<generator>)");
+}

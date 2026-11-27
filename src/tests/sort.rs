@@ -66,7 +66,7 @@ fn equal_things_keep_their_places() {
 fn sort_of_a_generator_is_a_generator() {
     each(&[
         (
-            "(let ((n 0) (g (sort (map (fn (x) (set n (+ n 1)) (- 0 x)) (generator 3))))) (list n (fn? g) (collect g) n (call g 'x)))",
+            "(let ((n 0) (g (sort (map (fn (x) (set n (+ n 1)) (- 0 x)) (generator 3))))) (list n (generator? g) (collect g) n (call g 'x)))",
             "(0 true (-2 -1 0) 3 x)",
         ),
         ("(collect (sort (generator '(\"bb\" \"a\")) :by 'length :reverse true))", "(\"bb\" \"a\")"),

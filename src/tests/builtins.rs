@@ -173,17 +173,18 @@ fn list_predicate_is_true_of_a_quoted_form_and_false_of_a_table() {
 
 #[test]
 fn each_predicate_is_true_only_of_its_own_kind() {
-    let values = ["'(1)", "()", "'a", ":a", "1", "1.5", "\"s\"", "(fn () 1)", "true", "false"];
+    let values = ["'(1)", "()", "'a", ":a", "1", "1.5", "\"s\"", "(fn () 1)", "true", "false", "(generator 1)"];
     let predicates = [
-        ("symbol?", "(false false true true false false false false false false)"),
-        ("number?", "(false false false false true true false false false false)"),
-        ("int?", "(false false false false true false false false false false)"),
-        ("float?", "(false false false false false true false false false false)"),
-        ("list?", "(true true false false false false false false false false)"),
-        ("boolean?", "(false false false false false false false false true true)"),
-        ("keyword?", "(false false false true false false false false false false)"),
-        ("string?", "(false false false false false false true false false false)"),
-        ("fn?", "(false false false false false false false true false false)"),
+        ("symbol?", "(false false true true false false false false false false false)"),
+        ("number?", "(false false false false true true false false false false false)"),
+        ("int?", "(false false false false true false false false false false false)"),
+        ("float?", "(false false false false false true false false false false false)"),
+        ("list?", "(true true false false false false false false false false false)"),
+        ("boolean?", "(false false false false false false false false true true false)"),
+        ("keyword?", "(false false false true false false false false false false false)"),
+        ("string?", "(false false false false false false true false false false false)"),
+        ("fn?", "(false false false false false false false true false false false)"),
+        ("generator?", "(false false false false false false false false false false true)"),
     ];
     for (predicate, expected) in predicates {
         let calls: Vec<_> = values.iter().map(|value| format!("({predicate} {value})")).collect();
@@ -329,7 +330,7 @@ fn is_gives_a_test_for_an_equal_value() {
 fn always_gives_a_function_that_gives_its_value() {
     assert_eq!(load("(let ((f (always '(1)))) (list (call f) (call f 2) (call f 2 :k 3)))"), "((1) (1) (1))");
     assert_eq!(
-        load("(list (map (always 0) '(a b)) (zip '(a b) (always 0)) (find 'zero? (always 0)))"),
+        load("(list (map (always 0) '(a b)) (zip '(a b) (generator (always 0))) (find 'zero? (generator (always 0))))"),
         "((0 0) ((a 0) (b 0)) 0)"
     );
     assert_eq!(load("(always)"), "1:1: wrong number of arguments: always");
@@ -352,6 +353,7 @@ fn type_gives_a_keyword_for_a_values_kind() {
         ("[:uint8]", "(vector :uint8)"),
         ("(fn () 1)", ":fn"),
         ("(always 1)", ":fn"),
+        ("(generator 1)", ":generator"),
         ("(first (nth '`(,a) 1))", ":comma"),
     ] {
         assert_eq!(load(&format!("(type {value})")), kind, "{value}");

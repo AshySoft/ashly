@@ -27,14 +27,17 @@ pub(crate) fn start(walked: Value) -> Result<Place, ErrorKind> {
         Value::Table(ref table) if table.flat().is_none() => Ok([pairs(&walked)?, Value::Empty, Value::Empty]),
         Value::Cons(_) | Value::Empty => Ok([walked, Value::Empty, Value::Empty]),
         Value::String(_) | Value::Vector(_) | Value::Table(_) => Ok([walked, Value::Integer(0), Value::Empty]),
-        Value::Function(_) => Ok([walked, Value::Symbol(Symbol::fresh(END)), Value::Empty]),
+        Value::Function(ref function) if function.generator => {
+            Ok([walked, Value::Symbol(Symbol::fresh(END)), Value::Empty])
+        }
         _ => Err(ErrorKind::NotWalkable(culprit(&walked))),
     }
 }
 
 pub(crate) fn beside(walked: Value) -> Result<Place, ErrorKind> {
     match walked {
-        Value::Cons(_) | Value::Empty | Value::Table(_) | Value::Vector(_) | Value::Function(_) => start(walked),
+        Value::Cons(_) | Value::Empty | Value::Table(_) | Value::Vector(_) => start(walked),
+        Value::Function(ref function) if function.generator => start(walked),
         _ => Ok([walked, Value::Empty, Value::True]),
     }
 }
@@ -150,9 +153,8 @@ pub(crate) fn partition(things: &Value, count: usize, even: bool) -> Result<Valu
 
 pub(crate) fn opened(thing: &Value) -> Result<Value, ErrorKind> {
     match thing {
-        Value::Cons(_) | Value::Empty | Value::Vector(_) | Value::Table(_) | Value::String(_) | Value::Function(_) => {
-            Ok(thing.clone())
-        }
+        Value::Cons(_) | Value::Empty | Value::Vector(_) | Value::Table(_) | Value::String(_) => Ok(thing.clone()),
+        Value::Function(function) if function.generator => Ok(thing.clone()),
         _ => Err(ErrorKind::NotOpened(culprit(thing))),
     }
 }
@@ -227,13 +229,10 @@ pub(crate) fn drop(things: &Value, count: i64) -> Result<Value, ErrorKind> {
 
 pub(crate) fn sequence(things: &Value) -> Result<Value, ErrorKind> {
     match things {
-        Value::Cons(_)
-        | Value::Empty
-        | Value::String(_)
-        | Value::Vector(_)
-        | Value::Integer(_)
-        | Value::Big(_)
-        | Value::Function(_) => Ok(things.clone()),
+        Value::Cons(_) | Value::Empty | Value::String(_) | Value::Vector(_) | Value::Integer(_) | Value::Big(_) => {
+            Ok(things.clone())
+        }
+        Value::Function(function) if function.generator => Ok(things.clone()),
         _ => Err(ErrorKind::NotASequence(culprit(things))),
     }
 }

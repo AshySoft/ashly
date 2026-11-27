@@ -45,7 +45,10 @@ fn a_position_past_the_end_is_the_end() {
 #[test]
 fn slice_of_a_generator_is_a_generator() {
     each(&[
-        ("(list (fn? (slice (always 0) :to 3)) (collect (slice (always 0) :to 3)))", "(true (0 0 0))"),
+        (
+            "(list (generator? (slice (generator (always 0)) :to 3)) (collect (slice (generator (always 0)) :to 3)))",
+            "(true (0 0 0))",
+        ),
         ("(collect (slice (generator '(a b c d e)) :from 1 :to 4))", "(b c d)"),
         ("(list (collect (slice (generator 4) :from 2)) (collect (slice (generator 4))))", "((2 3) (0 1 2 3))"),
         (
@@ -65,9 +68,9 @@ fn slice_takes_things_and_positions() {
     for (call, error) in [
         ("(slice '(a) :from -1)", "count below 0: -1"),
         ("(slice '(a) :to -1)", "count below 0: -1"),
-        ("(slice (always 0) :from -1)", "count below 0: -1"),
+        ("(slice (generator (always 0)) :from -1)", "count below 0: -1"),
         ("(slice '(a) :to 1.5)", "not an integer: 1.5"),
-        ("(slice (always 0) :to true)", "not an integer: true"),
+        ("(slice (generator (always 0)) :to true)", "not an integer: true"),
         ("(slice 'a)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(slice '(a) 1)", "not a keyword: 1"),
         ("(slice)", "wrong number of arguments: slice"),
@@ -133,11 +136,11 @@ fn take_gives_the_first_things_or_the_last() {
 fn take_of_a_generator_is_a_generator() {
     each(&[
         (
-            "(list (fn? (take (always 0) 2)) (collect (take (always 0) 2)) (collect (take (generator 3) 9)))",
+            "(list (generator? (take (generator (always 0)) 2)) (collect (take (generator (always 0)) 2)) (collect (take (generator 3) 9)))",
             "(true (0 0) (0 1 2))",
         ),
         (
-            "(list (fn? (take (generator 5) -2)) (collect (take (generator 5) -2)) (collect (take (generator 2) -9)))",
+            "(list (generator? (take (generator 5) -2)) (collect (take (generator 5) -2)) (collect (take (generator 2) -9)))",
             "(true (3 4) (0 1))",
         ),
         ("(let ((g (generator 9)) (first (collect (take g 3)))) (list first (call g 'x)))", "((0 1 2) 3)"),
@@ -166,7 +169,7 @@ fn drop_gives_the_things_after_the_first_or_before_the_last() {
 fn drop_of_a_generator_is_a_generator() {
     each(&[
         (
-            "(list (fn? (drop (generator 5) 2)) (collect (drop (generator 5) 2)) (collect (drop (generator 2) 9)))",
+            "(list (generator? (drop (generator 5) 2)) (collect (drop (generator 5) 2)) (collect (drop (generator 2) 9)))",
             "(true (2 3 4) ())",
         ),
         (
@@ -174,7 +177,7 @@ fn drop_of_a_generator_is_a_generator() {
             "((0 1 2) (0 1 2 3) ())",
         ),
         (
-            "(list (collect (drop (generator 2) -9)) (collect (drop (generator 2) 0)) (collect (take (drop (always 0) -3) 2)))",
+            "(list (collect (drop (generator 2) -9)) (collect (drop (generator 2) 0)) (collect (take (drop (generator (always 0)) -3) 2)))",
             "(() (0 1) (0 0))",
         ),
         ("(let ((g (drop (generator 2) -1))) (list (call g 'x) (call g 'x) (call g 'x)))", "(0 x x)"),
@@ -198,11 +201,11 @@ fn take_and_drop_split_things_between_them() {
 fn take_and_drop_take_things_and_a_count() {
     for (call, error) in [
         ("(drop '(a) 1.5)", "not an integer: 1.5"),
-        ("(drop (always 0) 'a)", "not an integer: a"),
+        ("(drop (generator (always 0)) 'a)", "not an integer: a"),
         ("(drop 'a 1)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(drop 'a -1)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(take '(a) 1.5)", "not an integer: 1.5"),
-        ("(take (always 0) 'a)", "not an integer: a"),
+        ("(take (generator (always 0)) 'a)", "not an integer: a"),
         ("(take 'a 1)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(take 'a -1)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(take '(a))", "wrong number of arguments: take"),
@@ -254,7 +257,7 @@ fn take_and_drop_until_split_after_the_first_accepted() {
 fn while_and_until_of_a_generator_are_generators() {
     each(&[
         (
-            "(map 'fn? (list (take-while 'even? (always 0)) (drop-while 'even? (always 1)) (take-until 'odd? (always 0)) (drop-until 'odd? (always 1))))",
+            "(map 'generator? (list (take-while 'even? (generator (always 0))) (drop-while 'even? (generator (always 1))) (take-until 'odd? (generator (always 0))) (drop-until 'odd? (generator (always 1)))))",
             "(true true true true)",
         ),
         (
@@ -313,7 +316,7 @@ fn cut_gives_things_in_two_parts() {
 fn cut_of_a_generator_is_two_generators() {
     each(&[
         (
-            "(list (map 'fn? (cut (generator 5) :at 2)) (map 'collect (cut (generator 5) :at 2)) (map 'collect (cut (generator 5))))",
+            "(list (map 'generator? (cut (generator 5) :at 2)) (map 'collect (cut (generator 5) :at 2)) (map 'collect (cut (generator 5))))",
             "((true true) ((0 1) (2 3 4)) ((0 1 2) (3 4)))",
         ),
         ("(let (((a b) (cut (generator 5) :at 2))) (list (collect b) (collect a) (collect b)))", "((2 3 4) (0 1) ())"),
@@ -340,7 +343,7 @@ fn cut_of_a_generator_is_two_generators() {
 fn cut_takes_things_and_a_position() {
     for (call, error) in [
         ("(cut '(a) :at 1.5)", "not an integer: 1.5"),
-        ("(cut (always 0) :at 'a)", "not an integer: a"),
+        ("(cut (generator (always 0)) :at 'a)", "not an integer: a"),
         ("(cut 'a)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(cut '(a) 1)", "not a keyword: 1"),
         ("(cut)", "wrong number of arguments: cut"),
@@ -372,11 +375,11 @@ fn mismatch_reads_a_generator_until_it_differs() {
             "(2 false 2)",
         ),
         (
-            "(list (mismatch (generator 0) ()) (mismatch (always 1) '(1 1)) (mismatch '(a a b) (always 'a)))",
+            "(list (mismatch (generator 0) ()) (mismatch (generator (always 1)) '(1 1)) (mismatch '(a a b) (generator (always 'a))))",
             "(false 2 2)",
         ),
         ("(let ((g (generator '(a b c d)))) (list (mismatch g '(a x)) (collect g)))", "(1 (c d))"),
-        ("(mismatch (fn (end) end) (fn (end) end))", "false"),
+        ("(mismatch (generator (fn (end) end)) (generator (fn (end) end)))", "false"),
     ]);
 }
 
@@ -416,7 +419,10 @@ fn search_reads_a_generator_until_the_parts_end() {
     each(&[
         ("(list (search (generator 1000000000) '(3 4)) (search (generator \"elf-king\") \"king\"))", "(3 4)"),
         ("(list (search (generator '(1 1 2)) '(1 2)) (search (generator \"aabaabaac\") \"aabaac\"))", "(1 3)"),
-        ("(list (search (generator 3) '(3)) (search (generator ()) '(1)) (search (always 1) ()))", "(false false 0)"),
+        (
+            "(list (search (generator 3) '(3)) (search (generator ()) '(1)) (search (generator (always 1)) ()))",
+            "(false false 0)",
+        ),
         ("(let ((g (generator '(a b c d e)))) (list (search g '(b c)) (collect g)))", "(1 (d e))"),
         ("(list (search '(1 2 3) (generator '(2 3))) (search (generator 5) (generator '(3 4))))", "(1 3)"),
     ]);
@@ -470,7 +476,7 @@ fn replace_puts_things_in_every_place_of_a_part() {
 fn replace_of_a_generator_is_a_generator() {
     each(&[
         (
-            "(let ((g (replace (generator 1000000000) '(1 2) '(a b c)))) (list (fn? g) (collect (take g 7))))",
+            "(let ((g (replace (generator 1000000000) '(1 2) '(a b c)))) (list (generator? g) (collect (take g 7))))",
             "(true (0 a b c 3 4 5))",
         ),
         (

@@ -24,7 +24,7 @@ fn flatten_opens_only_lists() {
     each(&[
         ("(flatten '(\"ab\" ({a (1)}) false :k))", "(\"ab\" {a (1)} false :k)"),
         ("(list (flatten 3) (flatten {a '(1 2) b ()}) (flatten \"ab\"))", "((0 1 2) (a 1 2 b) (\"a\" \"b\"))"),
-        ("(map 'fn? (flatten (list (list (generator '(1))) 2)))", "(true false)"),
+        ("(map 'generator? (flatten (list (list (generator '(1))) 2)))", "(true false)"),
         ("(list\n  (flatten 'a))", "2:3: not a list, a vector, a table, a string, an integer or a generator: a"),
     ]);
 }
@@ -33,11 +33,11 @@ fn flatten_opens_only_lists() {
 fn flatten_of_a_generator_is_a_generator() {
     each(&[
         (
-            "(let ((g (flatten (generator '(1 (2 (3)) () (()) 4))))) (list (fn? g) (collect g) (call g 'x)))",
+            "(let ((g (flatten (generator '(1 (2 (3)) () (()) 4))))) (list (generator? g) (collect g) (call g 'x)))",
             "(true (1 2 3 4) x)",
         ),
         ("(list (collect (flatten (generator ()))) (collect (flatten (generator '(()))))) ", "(() ())"),
-        ("(find 'zero? (flatten (always '(1 (0)))))", "0"),
+        ("(find 'zero? (flatten (generator (always '(1 (0))))))", "0"),
         ("(let ((g (flatten (generator '((1 2))))))  (list (call g ()) (call g ()) (call g ())))", "(1 2 ())"),
     ]);
 }

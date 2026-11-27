@@ -83,6 +83,7 @@ impl Value {
                     f.write_str("#<")
                 }
                 Self::String(string) => quoted_string(string, f),
+                Self::Function(function) if function.generator => f.write_str("#<generator>"),
                 Self::Function(function) => match &function.code.name {
                     Some(name) => write!(f, "#<function {}>", name.name()),
                     None => f.write_str("#<function>"),

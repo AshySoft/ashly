@@ -351,7 +351,7 @@ impl Machine {
     fn closure(&self, function: usize) -> Rc<Function> {
         let nested = &self.current.code.functions[function];
         let env = (!nested.captures.is_empty()).then(|| self.capture(None, &nested.captures));
-        Rc::new(Function { code: Rc::clone(&nested.code), env })
+        Rc::new(Function { code: Rc::clone(&nested.code), env, generator: false })
     }
 
     fn member(&self, group: Access, member: usize) -> (Rc<Code>, Rc<Env>) {
