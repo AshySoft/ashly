@@ -80,15 +80,16 @@
     "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until" "drop-while" "empty?"
     "ends-with?" "error" "even?" "every?" "expand" "expand-all" "expt" "filter" "find" "first"
     "flatten" "float" "float?" "floor" "fn?" "gcd" "generator" "generator?" "gensym" "get" "get-each"
-    "has-key?" "has?" "identity" "int" "int16" "int32" "int64" "int8" "int?" "interleave" "is" "join"
-    "keys" "keyword" "keyword?" "lcm" "length" "list" "list?" "listed" "log" "lowercase?" "map" "max"
-    "min" "minus?" "mismatch" "mod" "next" "not" "nth" "number" "number?" "odd?" "once" "only" "pad"
-    "pairs" "partition" "plist?" "plus?" "position" "print" "put" "put-nth" "range" "reduce" "rem"
-    "remove" "repeat" "replace" "rest" "reverse" "round" "search" "separate" "sign" "sin" "sinh"
-    "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "string" "string?" "symbol" "symbol?"
-    "table" "table?" "take" "take-until" "take-while" "tan" "tanh" "title-case" "trim" "type" "type?"
-    "uint16" "uint32" "uint64" "uint8" "up-case" "uppercase?" "values" "vector" "vector-type"
-    "vector?" "whitespace?" "wide*" "with" "without" "wrap*" "wrap+" "wrap-" "zero?" "zip" "~=")
+    "group-types" "has-key?" "has?" "identity" "int" "int16" "int32" "int64" "int8" "int?"
+    "interleave" "is" "join" "keys" "keyword" "keyword?" "lcm" "length" "list" "list?" "listed" "log"
+    "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next" "not" "nth" "number" "number?"
+    "odd?" "once" "only" "pad" "pairs" "partition" "plist?" "plus?" "position" "print" "put"
+    "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace" "rest" "reverse" "round" "search"
+    "separate" "sign" "sin" "sinh" "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "string"
+    "string?" "symbol" "symbol?" "table" "table?" "take" "take-until" "take-while" "tan" "tanh"
+    "title-case" "trim" "type" "type-group?" "type-groups" "type?" "uint16" "uint32" "uint64" "uint8"
+    "up-case" "uppercase?" "values" "vector" "vector-type" "vector?" "whitespace?" "wide*" "with"
+    "without" "wrap*" "wrap+" "wrap-" "zero?" "zip" "~=")
   "Functions of core, kept current by the ashly names check.")
 
 (defconst ashly-core-constants
@@ -184,6 +185,7 @@
     ("gensym" "(gensym)")
     ("get" "(get holder key more...)")
     ("get-each" "(get-each holder key...)")
+    ("group-types" "(group-types group)")
     ("has-key?" "(has-key? holder key more...)")
     ("has?" "(has? collection value)")
     ("identity" "(identity value)")
@@ -277,6 +279,8 @@
     ("trim" "(trim string :of false :start true :end true)")
     ("type" "(type value)")
     ("type-group" "(type-group name type...)")
+    ("type-group?" "(type-group? name)")
+    ("type-groups" "(type-groups type)")
     ("type?" "(type? value type)")
     ("uint16" "(uint16 integer)")
     ("uint32" "(uint32 integer)")
