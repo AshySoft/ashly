@@ -79,14 +79,14 @@
     "boolean?" "broadcast" "call" "ceiling" "chain" "collect" "cons" "cos" "cosh" "count" "cut"
     "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until" "drop-while" "empty?"
     "ends-with?" "error" "even?" "every?" "expand" "expand-all" "expt" "filter" "find" "first"
-    "flatten" "float" "float?" "floor" "fn?" "gcd" "generator" "gensym" "get" "get-each" "has-key?"
-    "has?" "identity" "int" "int16" "int32" "int64" "int8" "int?" "interleave" "is" "join" "keys"
-    "keyword" "keyword?" "lcm" "length" "list" "list?" "listed" "log" "lowercase?" "map" "max" "min"
-    "minus?" "mismatch" "mod" "not" "nth" "number" "number?" "odd?" "once" "only" "pad" "pairs"
-    "partition" "plist?" "plus?" "position" "print" "put" "put-nth" "range" "reduce" "rem" "remove"
-    "repeat" "replace" "rest" "reverse" "round" "search" "separate" "sign" "sin" "sinh" "sleep"
-    "slice" "sort" "split" "sqrt" "starts-with?" "string" "string?" "symbol" "symbol?" "table"
-    "table?" "take" "take-until" "take-while" "tan" "tanh" "title-case" "trim" "type" "type?"
+    "flatten" "float" "float?" "floor" "fn?" "gcd" "generator" "generator?" "gensym" "get" "get-each"
+    "has-key?" "has?" "identity" "int" "int16" "int32" "int64" "int8" "int?" "interleave" "is" "join"
+    "keys" "keyword" "keyword?" "lcm" "length" "list" "list?" "listed" "log" "lowercase?" "map" "max"
+    "min" "minus?" "mismatch" "mod" "next" "not" "nth" "number" "number?" "odd?" "once" "only" "pad"
+    "pairs" "partition" "plist?" "plus?" "position" "print" "put" "put-nth" "range" "reduce" "rem"
+    "remove" "repeat" "replace" "rest" "reverse" "round" "search" "separate" "sign" "sin" "sinh"
+    "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "string" "string?" "symbol" "symbol?"
+    "table" "table?" "take" "take-until" "take-while" "tan" "tanh" "title-case" "trim" "type" "type?"
     "uint16" "uint32" "uint64" "uint8" "up-case" "uppercase?" "values" "vector" "vector-type"
     "vector?" "whitespace?" "wide*" "with" "without" "wrap*" "wrap+" "wrap-" "zero?" "zip" "~=")
   "Functions of core, kept current by the ashly names check.")
@@ -144,7 +144,7 @@
     ("case" "(case key clause more...)")
     ("ceiling" "(ceiling number)")
     ("chain" "(chain things)")
-    ("collect" "(collect things)")
+    ("collect" "(collect things :n false)")
     ("cons" "(cons value list)")
     ("cos" "(cos angle)")
     ("cosh" "(cosh number)")
@@ -180,6 +180,7 @@
     ("for" "(for (target things) form more...)")
     ("gcd" "(gcd integer...)")
     ("generator" "(generator things)")
+    ("generator?" "(generator? value)")
     ("gensym" "(gensym)")
     ("get" "(get holder key more...)")
     ("get-each" "(get-each holder key...)")
@@ -218,6 +219,7 @@
     ("minus?" "(minus? number)")
     ("mismatch" "(mismatch a b)")
     ("mod" "(mod number divisor)")
+    ("next" "(next generator)")
     ("not" "(not value)")
     ("nth" "(nth sequence index)")
     ("number" "(number string)")
@@ -285,7 +287,7 @@
     ("uppercase?" "(uppercase? string)")
     ("values" "(values holder)")
     ("var" "(var name value)")
-    ("vector" "(vector type things)")
+    ("vector" "(vector type things :n false)")
     ("vector-of" "(vector-of element...)")
     ("vector-type" "(vector-type vector)")
     ("vector?" "(vector? value)")
