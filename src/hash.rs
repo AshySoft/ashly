@@ -1,3 +1,5 @@
+use std::hash::{BuildHasherDefault, Hasher};
+
 const SECRETS: [u64; 4] = [0x2d35_8dcc_aa6c_78a5, 0x8bb8_4b93_962e_acc9, 0x4b33_a62e_d433_d4a3, 0x4d5a_2da5_1de1_aa47];
 const PAIR: usize = 16;
 const LANES: usize = 3;
@@ -8,6 +10,25 @@ pub(crate) fn mix(seed: u64, value: u64) -> u64 {
     let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     mixed ^ (mixed >> 31)
 }
+
+#[derive(Default)]
+pub(crate) struct Addresses(u64);
+
+impl Hasher for Addresses {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        self.0 = mix(self.0, text(bytes));
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.0 = mix(self.0, value as u64);
+    }
+}
+
+pub(crate) type ByAddress = BuildHasherDefault<Addresses>;
 
 pub(crate) fn text(bytes: &[u8]) -> u64 {
     let length = bytes.len();

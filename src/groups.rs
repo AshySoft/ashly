@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use crate::hash::ByAddress;
 use crate::value::Symbol;
 
 #[derive(Default)]
@@ -21,8 +22,8 @@ impl Group {
 
 #[derive(Default)]
 pub(crate) struct Groups {
-    entries: HashMap<Symbol, Group>,
-    held: HashMap<Symbol, HashSet<Symbol>>,
+    entries: HashMap<Symbol, Group, ByAddress>,
+    held: HashMap<Symbol, HashSet<Symbol, ByAddress>, ByAddress>,
     pub(crate) version: u64,
     pub(crate) vector: Option<Symbol>,
 }
@@ -106,9 +107,9 @@ impl Groups {
         self.held = self.entries.keys().map(|group| (group.clone(), self.reached([group]))).collect();
     }
 
-    fn reached<'a>(&'a self, names: impl IntoIterator<Item = &'a Symbol>) -> HashSet<Symbol> {
+    fn reached<'a>(&'a self, names: impl IntoIterator<Item = &'a Symbol>) -> HashSet<Symbol, ByAddress> {
         let mut pending: Vec<&Symbol> = names.into_iter().collect();
-        let mut reached = HashSet::new();
+        let mut reached = HashSet::default();
         while let Some(name) = pending.pop() {
             for (held, _) in self.entries.get(name).into_iter().flat_map(|group| &group.members) {
                 if reached.insert(held.clone()) {
