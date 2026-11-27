@@ -7,6 +7,7 @@ Emacs support for ashly, the scripting language of Ashyo.
 - In a script's buffer, `ashly-load-file` loads the file into that process, `ashly-compile-defun` (`C-c C-c`) compiles the top-level form at point as part of the file's module, and `ashly-sync` switches the REPL to the file's module.
 - `xref-find-definitions` finds where a name is defined, in any file the process has loaded, and `macrostep-expand` expands macro calls in place.
 - ElDoc shows the signature of the call around point, with the parameter the argument at point fills highlighted. Core's signatures are built in, and those of the file's own functions, macros, methods and records come from the running process.
+- Completion at point offers the names the buffer's module can write: core's, built in, and the module's own and those of the modules it loaded, from the running process. Names match flexibly, so `tw` finds `take-while`, and company's popup shows each name's kind.
 
 The runner has to be on `exec-path`, or named by `ashly-program`. Its root is the project's root, so a file's module is its path from there without `.ash`.
 
