@@ -247,7 +247,7 @@ fn collect_with_a_count_asks_a_generator_for_no_more_than_it_keeps() {
 fn next_gives_a_generators_next_thing_until_it_has_none() {
     each(&[
         ("(let ((g (counter 2))) (list (next g) (next g)))", "(1 2)"),
-        ("(let ((g (counter 1))) (next g) (next g))", "2:33: no next thing: #<generator>"),
+        ("(let ((g (counter 1))) (next g) (next g))", "2:33: no next thing: #<generator in #user/counter>"),
         ("(next (generator (fn (end) 'end)))", "end"),
     ]);
 }

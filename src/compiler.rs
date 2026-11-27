@@ -8,7 +8,7 @@ use crate::analyzer::{
     Target, Template, Variable,
 };
 use crate::builtins::Builtin;
-use crate::code::{self, Access, Code, GroupCode, Holder, Nested, Op, Row, Side, Slot, Slow, Tail, Update};
+use crate::code::{self, Access, Code, GroupCode, Holder, Nested, Op, Row, Side, Slot, Slow, Tail, Update, Within};
 use crate::error::Position;
 use crate::liveness::{mark_form, mark_function};
 use crate::record::{Type, Whole};
@@ -85,8 +85,8 @@ impl Entity {
 }
 
 impl State {
-    fn new(id: usize, group: Option<Rc<Group>>, captures: usize, name: Option<Symbol>) -> Self {
-        let code = Code { name, ..Code::default() };
+    fn new(id: usize, group: Option<Rc<Group>>, captures: usize, name: Option<Symbol>, within: Option<Within>) -> Self {
+        let code = Code { name, within, ..Code::default() };
         Self {
             id,
             group,
@@ -104,7 +104,7 @@ impl State {
 
 impl<'a> Compiler<'a> {
     pub(crate) fn top_level(interpreter: &'a mut Interpreter, node: &Node) -> Rc<Code> {
-        let states = vec![State::new(0, None, 0, None)];
+        let states = vec![State::new(0, None, 0, None, None)];
         let mut compiler = Self { interpreter, states, captures: vec![Vec::new()] };
         mark_form(node);
         compiler.node(node, false);
@@ -116,7 +116,16 @@ impl<'a> Compiler<'a> {
     }
 
     fn open(&mut self, lambda: &Lambda, captures: usize) {
-        self.states.push(State::new(lambda.id, lambda.group.clone(), captures, lambda.name.clone()));
+        let around = self.state();
+        let within = match (&around.code.name, &around.group) {
+            (Some(name), None) => Some(Within::Global(name.clone())),
+            (Some(name), Some(_)) => match &around.code.within {
+                Some(Within::Global(global)) if !global.name().starts_with('#') => Some(Within::Global(global.clone())),
+                _ => Some(Within::Local(name.clone())),
+            },
+            (None, _) => around.code.within.clone(),
+        };
+        self.states.push(State::new(lambda.id, lambda.group.clone(), captures, lambda.name.clone(), within));
     }
 
     fn close(&mut self, at: Position) -> Rc<Code> {

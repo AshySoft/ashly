@@ -174,9 +174,16 @@ pub(crate) struct Site {
     pub(crate) function: Option<Rc<Function>>,
 }
 
+#[derive(Clone)]
+pub(crate) enum Within {
+    Global(Symbol),
+    Local(Symbol),
+}
+
 #[derive(Default)]
 pub(crate) struct Code {
     pub(crate) name: Option<Symbol>,
+    pub(crate) within: Option<Within>,
     pub(crate) ops: Vec<Op>,
     pub(crate) cold: Vec<(Slow, Option<usize>)>,
     pub(crate) sides: Vec<Side>,

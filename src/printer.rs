@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::fmt::{self, Display, Formatter, Write};
 
 use crate::analyzer::items;
+use crate::code::Within;
 use crate::reader::{BACKQUOTE, QUOTE, VECTOR};
 use crate::record::Record;
 use crate::table::Table;
@@ -83,11 +84,19 @@ impl Value {
                     f.write_str("#<")
                 }
                 Self::String(string) => quoted_string(string, f),
-                Self::Function(function) if function.generator => f.write_str("#<generator>"),
-                Self::Function(function) => match &function.code.name {
-                    Some(name) => write!(f, "#<function {}>", name.name()),
-                    None => f.write_str("#<function>"),
-                },
+                Self::Function(function) => {
+                    let kind = if function.generator { "generator" } else { "function" };
+                    match (&function.code.name, &function.code.within) {
+                        (Some(name), _) => write!(f, "#<{kind} {}>", name.name()),
+                        (None, Some(Within::Global(name))) if !name.name().starts_with('#') => {
+                            write!(f, "#<{kind} in #/{}>", name.name())
+                        }
+                        (None, Some(Within::Global(name) | Within::Local(name))) => {
+                            write!(f, "#<{kind} in {}>", name.name())
+                        }
+                        (None, None) => write!(f, "#<{kind}>"),
+                    }
+                }
                 Self::Comma(operand) => {
                     pending.push(Piece::Value(&operand.first));
                     match &operand.first {
