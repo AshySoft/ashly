@@ -238,3 +238,11 @@ fn a_type_two_modules_put_in_a_group_stays_until_both_take_it_out() {
     load_module(&mut interpreter, "mine", "1");
     assert_eq!(shown(interpreter.load("(group-types '#their/pixel)")), "(#their/hsv)");
 }
+
+#[test]
+fn type_group_tells_a_group_from_a_type_and_from_anything_else() {
+    each(&[(
+        "(map 'type-group? (list :sequence :int :vector '#pixel '#shade :list :uint8 '#rgb '(vector :uint8) 'pixel 5 \"a\"))",
+        "(true true true true true false false false false false false false)",
+    )]);
+}

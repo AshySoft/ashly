@@ -92,6 +92,7 @@ pub(crate) enum Builtin {
     IsType,
     GroupTypes,
     TypeGroups,
+    IsGroup,
     Gensym,
     Keyword,
     Symbol,
@@ -316,6 +317,7 @@ impl Builtin {
             "type?" => Self::IsType,
             "group-types" => Self::GroupTypes,
             "type-groups" => Self::TypeGroups,
+            "type-group?" => Self::IsGroup,
             "keyword" => Self::Keyword,
             "symbol" => Self::Symbol,
             "number" => Self::Number,
@@ -604,6 +606,7 @@ pub(crate) fn compute(
         (Builtin::IsType, [value, name]) => is_of_type(value, name, symbols).map(truth),
         (Builtin::GroupTypes, [group]) => group_types(group, symbols),
         (Builtin::TypeGroups, [name]) => type_groups(name, symbols),
+        (Builtin::IsGroup, [name]) => Ok(truth(is_group(name, symbols))),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::Symbol, [value]) => symbol(value, symbols),
@@ -937,6 +940,14 @@ fn type_groups(name: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> 
     let named = named_type(name, symbols)?;
     let groups = symbols.groups.holding(&named);
     Ok(written_types(groups, symbols))
+}
+
+fn is_group(name: &Value, symbols: &Symbols) -> bool {
+    match name {
+        Value::Keyword(written) => modules::split(written.name()).is_none() && symbols.groups.has(written),
+        Value::Symbol(written) => modules::split(written.name()).is_some() && symbols.groups.has(written),
+        _ => false,
+    }
 }
 
 fn written_types(mut types: Vec<Symbol>, symbols: &mut Symbols) -> Value {
