@@ -90,6 +90,8 @@ pub(crate) enum Builtin {
     Not,
     Type,
     IsType,
+    GroupTypes,
+    TypeGroups,
     Gensym,
     Keyword,
     Symbol,
@@ -312,6 +314,8 @@ impl Builtin {
             "gensym" => Self::Gensym,
             "type" => Self::Type,
             "type?" => Self::IsType,
+            "group-types" => Self::GroupTypes,
+            "type-groups" => Self::TypeGroups,
             "keyword" => Self::Keyword,
             "symbol" => Self::Symbol,
             "number" => Self::Number,
@@ -598,6 +602,8 @@ pub(crate) fn compute(
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Type, [value]) => Ok(type_value(value, symbols)),
         (Builtin::IsType, [value, name]) => is_of_type(value, name, symbols).map(truth),
+        (Builtin::GroupTypes, [group]) => group_types(group, symbols),
+        (Builtin::TypeGroups, [name]) => type_groups(name, symbols),
         (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::Symbol, [value]) => symbol(value, symbols),
@@ -897,6 +903,60 @@ fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool
         _ => return Err(ErrorKind::NotAType(culprit(name))),
     };
     Ok(is_of(value, written, symbols))
+}
+
+fn named_type(name: &Value, symbols: &mut Symbols) -> Result<Symbol, ErrorKind> {
+    match name {
+        Value::Keyword(written) if symbols.is_core_type(written) => Ok(written.clone()),
+        Value::Symbol(written) if modules::split(written.name()).is_some() && symbols.names_type(written) => {
+            Ok(written.clone())
+        }
+        Value::Cons(_) => vector_type(name, symbols),
+        _ => Err(ErrorKind::NotAType(culprit(name))),
+    }
+}
+
+fn group_types(group: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
+    let named = match named_type(group, symbols) {
+        Ok(named) if symbols.groups.has(&named) => named,
+        _ => return Err(ErrorKind::NotAGroup(culprit(group))),
+    };
+    let types = if symbols.groups.vector.as_ref() == Some(&named) {
+        let numbers = WIDTHS.iter().filter(|&&width| width != "bigint").chain(["float"].iter());
+        let mut names: Vec<String> = numbers.map(|number| format!("(vector :{number})")).collect();
+        let records = symbols.record_types().filter(|made_as| made_as.is_of_numbers());
+        names.extend(records.map(|made_as| vector_named(&Item::Record(Rc::clone(made_as)))));
+        names.iter().map(|name| symbols.intern(name)).collect()
+    } else {
+        symbols.groups.types(&named)
+    };
+    Ok(written_types(types, symbols))
+}
+
+fn type_groups(name: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
+    let named = named_type(name, symbols)?;
+    let groups = symbols.groups.holding(&named);
+    Ok(written_types(groups, symbols))
+}
+
+fn written_types(mut types: Vec<Symbol>, symbols: &mut Symbols) -> Value {
+    types.sort_by_cached_key(shown_type);
+    let written: Vec<Value> = types.iter().map(|name| written_type(name, symbols)).collect();
+    Value::list(&written)
+}
+
+fn written_type(name: &Symbol, symbols: &mut Symbols) -> Value {
+    match name.name().strip_prefix("(vector ").and_then(|rest| rest.strip_suffix(')')) {
+        Some(element) => {
+            let element = match element.strip_prefix(':') {
+                Some(number) => Value::Keyword(symbols.intern(number)),
+                None => Value::Symbol(symbols.intern(element)),
+            };
+            Value::list(&[Value::Symbol(symbols.intern("vector")), element])
+        }
+        None if name.name().starts_with('#') => Value::Symbol(name.clone()),
+        None => Value::Keyword(name.clone()),
+    }
 }
 
 pub(crate) fn is_of(value: &Value, written: &Symbol, symbols: &mut Symbols) -> bool {

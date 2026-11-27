@@ -388,6 +388,10 @@ impl Symbols {
         self.constructors.get(name)
     }
 
+    pub(crate) fn record_types(&self) -> impl Iterator<Item = &Rc<Type>> {
+        self.types.values()
+    }
+
     pub(crate) fn type_named(&self, name: &Symbol) -> Option<&Rc<Type>> {
         self.types.get(name)
     }

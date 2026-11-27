@@ -36,6 +36,26 @@ impl Groups {
         self.entries.contains_key(group)
     }
 
+    pub(crate) fn types(&self, group: &Symbol) -> Vec<Symbol> {
+        self.entries
+            .get(group)
+            .into_iter()
+            .flat_map(|group| group.members.iter().map(|(name, _)| name.clone()))
+            .collect()
+    }
+
+    pub(crate) fn holding(&self, name: &Symbol) -> Vec<Symbol> {
+        let holds = |group: &Group| group.members.iter().any(|(held, _)| held == name);
+        let mut groups: Vec<Symbol> =
+            self.entries.iter().filter(|(_, group)| holds(group)).map(|(group, _)| group.clone()).collect();
+        if name.name().starts_with("(vector ")
+            && let Some(vector) = &self.vector
+        {
+            groups.push(vector.clone());
+        }
+        groups
+    }
+
     pub(crate) fn holds(&self, group: &Symbol, name: &Symbol) -> bool {
         let held = self.held.get(group);
         held.is_some_and(|held| held.contains(name))

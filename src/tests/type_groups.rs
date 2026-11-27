@@ -183,3 +183,58 @@ fn a_type_defined_anew_is_in_its_group_as_before() {
     let held = "(list (type? old '#their/pixel) (type? (#mine/p :y 1) '#their/pixel))";
     assert_eq!(shown(interpreter.load(held)), "(true true)");
 }
+
+#[test]
+fn group_types_gives_what_a_group_holds_directly_in_sorted_order() {
+    each(&[
+        ("(list (group-types :sequence) (group-types :collection))", "((:list :vector) (:sequence :string :table))"),
+        ("(list (group-types '#pixel) (group-types '#shade))", "((#user/rgb #user/rgba) (#user/gray #user/pixel))"),
+    ]);
+}
+
+#[test]
+fn group_types_of_vector_gives_the_number_vectors_and_the_records_of_numbers_loaded() {
+    each(&[(
+        "(record named (n :string)) (group-types :vector)",
+        "((vector #user/gray) (vector #user/rgb) (vector #user/rgba) (vector :float) (vector :int16) (vector :int32) \
+         (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))",
+    )]);
+}
+
+#[test]
+fn type_groups_gives_the_groups_holding_a_type_directly_in_sorted_order() {
+    each(&[
+        (
+            "(list (type-groups :list) (type-groups :uint8) (type-groups :sequence) (type-groups :symbol))",
+            "((:sequence) (:int) (:collection) ())",
+        ),
+        (
+            "(type-group bright gray) (list (type-groups '#gray) (type-groups '#rgb) (type-groups '(vector #rgb)))",
+            "((#user/bright #user/shade) (#user/pixel) (:vector))",
+        ),
+    ]);
+}
+
+#[test]
+fn group_types_and_type_groups_refuse_what_is_neither() {
+    each(&[("(group-types :list)", "4:1: not a type group: :list"), ("(type-groups 'orc)", "4:1: not a type: orc")]);
+}
+
+#[test]
+fn a_type_two_modules_put_in_a_group_is_held_once() {
+    let mut interpreter = interpreter();
+    load_module(&mut interpreter, "their", "(record rgb x) (type-group pixel rgb rgb)");
+    load_module(&mut interpreter, "mine", "(type-group #their/pixel #their/rgb)");
+    assert_eq!(shown(interpreter.load("(group-types '#their/pixel)")), "(#their/rgb)");
+}
+
+#[test]
+fn a_type_two_modules_put_in_a_group_stays_until_both_take_it_out() {
+    let mut interpreter = interpreter();
+    load_module(&mut interpreter, "their", "(record rgb x) (record hsv x) (type-group pixel rgb)");
+    load_module(&mut interpreter, "mine", "(type-group #their/pixel #their/rgb)");
+    load_module(&mut interpreter, "their", "(record rgb x) (record hsv x) (type-group pixel hsv)");
+    assert_eq!(shown(interpreter.load("(group-types '#their/pixel)")), "(#their/hsv #their/rgb)");
+    load_module(&mut interpreter, "mine", "1");
+    assert_eq!(shown(interpreter.load("(group-types '#their/pixel)")), "(#their/hsv)");
+}
