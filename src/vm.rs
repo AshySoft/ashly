@@ -10,7 +10,7 @@ use crate::change::computed;
 use crate::code::{
     Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Site, Slot, Slow, Tail, Update, Upvalue,
 };
-use crate::error::{Error, ErrorKind, PRELUDE, Position, home};
+use crate::error::{CORE_SOURCE, Error, ErrorKind, Position, home};
 use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules::{self, CORE};
@@ -1727,7 +1727,7 @@ impl Interpreter {
         if let Some(target) = self.global(name) {
             return Ok(target);
         }
-        let core = self.operator_name(name, PRELUDE).map_err(|kind| self.fail(kind))?;
+        let core = self.operator_name(name, CORE_SOURCE).map_err(|kind| self.fail(kind))?;
         self.global(&core).ok_or_else(|| {
             let own = modules::split(name.name()).is_some() || !self.symbols.holds(name);
             let name = if own { self.called(name.name()) } else { culprit(modules::full(CORE, name.name())) };

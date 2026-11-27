@@ -52,12 +52,12 @@ fn an_error_in_a_form_of_and_or_or_names_that_form() {
 }
 
 #[test]
-fn a_prelude_macro_is_not_a_function() {
+fn a_core_macro_is_not_a_function() {
     assert_eq!(load("(call 'and 1 2)"), "1:1: undefined function: #/and");
 }
 
 #[test]
-fn the_prelude_leaves_the_gensym_count_at_its_start() {
+fn loading_core_leaves_the_gensym_count_at_its_start() {
     assert_eq!(shown(interpreter().load("(gensym)")), "g1");
 }
 
@@ -188,18 +188,18 @@ fn a_long_form_expands_without_costing_depth() {
 }
 
 #[test]
-fn an_error_in_the_prelude_stands_at_the_call_into_it() {
+fn an_error_in_core_stands_at_the_call_into_it() {
     assert_eq!(load("(list\n  (expand-all '(f (and 1))))"), "2:3: wrong number of arguments: and");
     assert_eq!(load("(fn f (x) (expand-all x))\n(f '(and 1))"), "1:11: wrong number of arguments: and");
 }
 
 #[test]
-fn an_error_in_a_macro_the_prelude_expands_lists_no_crossing_into_the_prelude() {
+fn an_error_in_a_macro_core_expands_lists_no_crossing_into_core() {
     assert_eq!(load("(macro m (x) (first x))\n(expand-all '(list (m 1)))"), "1:14: not a list: 1");
 }
 
 #[test]
-fn crossings_past_the_prelude_are_listed() {
+fn crossings_past_core_are_listed() {
     let mut interpreter = interpreter();
     interpreter.load_module("lib", "(macro m (x) (first x))").unwrap();
     let loaded = interpreter.load_module("main", "1\n(expand-all '(#lib/m 1))");
@@ -207,12 +207,12 @@ fn crossings_past_the_prelude_are_listed() {
 }
 
 #[test]
-fn a_hosts_source_named_as_the_prelude_keeps_its_positions() {
-    assert_eq!(shown(interpreter().load_module("prelude", "(first 1)")), "prelude.ash:1:1: not a list: 1");
+fn a_hosts_module_named_core_keeps_its_positions() {
+    assert_eq!(shown(interpreter().load_module("core", "(first 1)")), "core.ash:1:1: not a list: 1");
 }
 
 #[test]
-fn recursion_too_deep_in_the_prelude_stands_at_the_call_into_it() {
+fn recursion_too_deep_in_core_stands_at_the_call_into_it() {
     let nested = "(f ".repeat(DEPTH_LIMIT) + &")".repeat(DEPTH_LIMIT);
     assert_eq!(expanded(&nested), format!("1:1: recursion deeper than {DEPTH_LIMIT}"));
 }

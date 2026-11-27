@@ -57,7 +57,7 @@ use analyzer::items;
 use analyzer::{Analyzer, Node};
 use code::{Cell, Code, Names};
 use compiler::Compiler;
-use error::{ANONYMOUS, PRELUDE, PROMPT, home};
+use error::{ANONYMOUS, CORE_SOURCE, PROMPT, home};
 use files::Module;
 use globals::Globals;
 use host::Definition;
@@ -123,7 +123,7 @@ impl Interpreter {
         };
         interpreter.modules[0].loaded = true;
         interpreter.symbols.name_types();
-        interpreter.load_source(PRELUDE, include_str!("prelude.ash")).expect("the prelude loads");
+        interpreter.load_source(CORE_SOURCE, include_str!("core.ash")).expect("core loads");
         interpreter.operators.seal();
         interpreter.symbols.recount();
         interpreter

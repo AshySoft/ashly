@@ -274,7 +274,7 @@ fn no_global_has_a_plain_name_that_would_be_another_modules() {
 }
 
 #[test]
-fn a_function_called_through_the_prelude_prints_plainly_in_its_own_module() {
+fn a_function_called_through_core_prints_plainly_in_its_own_module() {
     assert_eq!(load("(fn f () 1) (map '#user/f '(1))"), "1:13: wrong number of arguments: f");
 }
 

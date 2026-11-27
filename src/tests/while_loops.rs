@@ -149,7 +149,7 @@ fn an_until_whose_test_is_constantly_false_loops_until_it_is_left() {
 }
 
 #[test]
-fn until_is_a_prelude_macro_taking_a_test_and_a_form_or_more() {
+fn until_is_a_core_macro_taking_a_test_and_a_form_or_more() {
     assert_eq!(load("(expand '(until a b c))"), "(while (not a) b c)");
     for text in ["(until)", "(until true)"] {
         assert_eq!(load(text), "1:1: wrong number of arguments: until");

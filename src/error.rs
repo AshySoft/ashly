@@ -8,7 +8,7 @@ use crate::reader::DEPTH_LIMIT;
 const SHOWN_CROSSINGS: usize = 10;
 
 pub(crate) const ANONYMOUS: u32 = 0;
-pub(crate) const PRELUDE: u32 = 1;
+pub(crate) const CORE_SOURCE: u32 = 1;
 pub(crate) const OS: u32 = 2;
 pub(crate) const RANDOM: u32 = 3;
 pub(crate) const PROMPT: u32 = 1 << 31;
@@ -206,7 +206,7 @@ pub(crate) const fn home(source: u32) -> usize {
 }
 
 pub(crate) const fn is_core(source: u32) -> bool {
-    matches!(source, PRELUDE | OS | RANDOM)
+    matches!(source, CORE_SOURCE | OS | RANDOM)
 }
 
 pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {

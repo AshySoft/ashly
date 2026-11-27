@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::{iter, mem, ptr};
 
 use crate::builtins::{self, Builtin, compute};
-use crate::error::{Error, ErrorKind, PRELUDE, Position, is_core};
+use crate::error::{CORE_SOURCE, Error, ErrorKind, Position, is_core};
 use crate::host::Defined;
 use crate::methods::{Signature, Wanted, alike};
 use crate::modules::{self, CORE};
@@ -955,7 +955,7 @@ impl<'a> Analyzer<'a> {
 
     fn shadow(&mut self, name: &Symbol, at: Position) -> Analysis<()> {
         let plain = modules::plain_part(name.name());
-        if self.source == PRELUDE || !self.interpreter.is_core(plain) {
+        if self.source == CORE_SOURCE || !self.interpreter.is_core(plain) {
             return Ok(());
         }
         let module = self.interpreter.module_mut(self.source);
