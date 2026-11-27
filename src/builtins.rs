@@ -883,12 +883,13 @@ pub(crate) const TYPES: [&str; 19] = [
     "comma",
 ];
 
-pub(crate) const GROUPS: [(&str, &[&str]); 5] = [
+pub(crate) const GROUPS: [(&str, &[&str]); 6] = [
     ("int", &WIDTHS),
     ("number", &["int", "float"]),
     ("vector", &[]),
     ("sequence", &["list", "vector"]),
     ("collection", &["sequence", "table", "string"]),
+    ("series", &["collection", "int", "generator"]),
 ];
 
 fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool, ErrorKind> {
