@@ -70,7 +70,7 @@
 
 (defconst ashly-core-macros
   '("and" "dec" "inc" "once-only" "or" "until" "with-gensyms")
-  "Macros of the prelude, kept current by the ashly names check.")
+  "Macros of core, kept current by the ashly names check.")
 
 (defconst ashly-core-functions
   '("*" "+" "-" "/" "<" "<=" "=" ">" ">=" "abs" "acos" "acosh" "alist?" "alpha?" "alphanumeric?"
