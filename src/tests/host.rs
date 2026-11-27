@@ -1,5 +1,5 @@
 use super::{DEPTH_LIMIT, shown};
-use crate::{Interpreter, Origin};
+use crate::{Interpreter, Origin, core_text};
 
 fn rooted(entries: &[&str]) -> Interpreter {
     let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
@@ -14,7 +14,8 @@ fn found(interpreter: &mut Interpreter, module: &str, name: &str) -> Vec<String>
     let shown = |origin: &Origin| match origin {
         Origin::File { path, line, column } => format!("{path}:{line}:{column}"),
         Origin::Prompt { module, line, column } => format!("prompt {module} {line}:{column}"),
-        Origin::Core => "core".to_owned(),
+        Origin::Core { module, line, column } => format!("core {module} {line}:{column}"),
+        Origin::Rust => "rust".to_owned(),
     };
     origins.map_or_else(|error| vec![error], |origins| origins.iter().map(shown).collect())
 }
@@ -76,13 +77,30 @@ fn definitions_are_found_as_the_module_reads_the_name() {
     assert_eq!(found(&mut interpreter, "user", "nope"), Vec::<String>::new());
 }
 
+fn line_of(module: &str, start: &str) -> usize {
+    let text = core_text(module).expect("the module is core's");
+    text.lines().position(|line| line.starts_with(start)).expect("the definition is in the text") + 1
+}
+
 #[test]
-fn a_core_name_is_found_as_core() {
+fn a_core_name_written_in_rust_is_found_as_rust() {
     let mut interpreter = rooted(&[]);
-    for name in ["map", "first", "pi", "and"] {
-        assert_eq!(found(&mut interpreter, "user", name), ["core"], "{name}");
+    for name in ["first", "pi", "#/first"] {
+        assert_eq!(found(&mut interpreter, "user", name), ["rust"], "{name}");
     }
     assert_eq!(found(&mut interpreter, "user1/foo", "same"), ["not loaded: user1/foo"]);
+}
+
+#[test]
+fn a_core_name_written_in_ashly_is_found_in_its_text() {
+    let mut interpreter = rooted(&["(load /os)"]);
+    let (map, and) = (line_of("/", "(fn map "), line_of("/", "(macro and "));
+    assert_eq!(found(&mut interpreter, "user", "map"), [format!("core / {map}:1")]);
+    assert_eq!(found(&mut interpreter, "/", "and"), [format!("core / {and}:1")]);
+    assert_eq!(
+        found(&mut interpreter, "user", "#os/urandom"),
+        [format!("core /os {}:1", line_of("/os", "(fn urandom "))]
+    );
 }
 
 #[test]

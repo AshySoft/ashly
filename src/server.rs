@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
-use ashly::{Interpreter, Origin, Value, check_module};
+use ashly::{Interpreter, Origin, Value, check_module, core_text};
 
 const INTERRUPT: &str = "(:interrupt)";
 const LENGTH: usize = 8;
@@ -97,6 +97,9 @@ fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
         }),
         ("expand", 4) => text(2).zip(text(3)).map(|(module, form)| expanded(interpreter, module, form)),
         ("completions", 3) => text(2).map(|module| completed(interpreter, module)),
+        ("source", 3) => {
+            text(2).map(|module| core_text(module).map(quoted).ok_or_else(|| format!("no module of core's: {module}")))
+        }
         _ => None,
     };
     match answered {
@@ -131,7 +134,8 @@ fn defined(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<St
         let _ = match origin {
             Origin::File { path, line, column } => write!(list, "(:file {} {line} {column})", quoted(&path)),
             Origin::Prompt { module, line, column } => write!(list, "(:prompt {} {line} {column})", quoted(&module)),
-            Origin::Core => write!(list, "(:core)"),
+            Origin::Core { module, line, column } => write!(list, "(:core {} {line} {column})", quoted(&module)),
+            Origin::Rust => write!(list, "(:core)"),
         };
     }
     Ok(list + ")")
@@ -278,6 +282,16 @@ mod tests {
             "(:ok 7 :core)",
         ];
         assert_eq!(answers, expected);
+    }
+
+    #[test]
+    fn a_name_core_writes_in_ashly_is_found_in_a_text_the_server_gives() {
+        let requests = [r#"(:definitions 1 "user" "always")"#, r#"(:source 2 "/os")"#, r#"(:source 3 "/nope")"#];
+        let answers = served(&requests, None);
+        let line = ashly::core_text("/").and_then(|text| text.lines().position(|line| line.starts_with("(fn always ")));
+        assert_eq!(answers[0], format!("(:ok 1 ((:core \"/\" {} 1)))", line.map_or(0, |line| line + 1)));
+        assert!(answers[1].starts_with("(:ok 2 \"(fn urandom "), "{}", answers[1]);
+        assert_eq!(answers[2], r#"(:error 3 "no module of core's: /nope")"#);
     }
 
     #[test]

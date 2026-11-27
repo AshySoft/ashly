@@ -38,7 +38,7 @@ mod walk;
 
 pub use error::{Error, ErrorKind, Position};
 pub use host::Origin;
-pub use modules::check_module;
+pub use modules::{check_module, core_text};
 pub use printer::Culprit;
 pub use record::Record;
 pub use table::Table;
@@ -123,7 +123,10 @@ impl Interpreter {
         };
         interpreter.modules[0].loaded = true;
         interpreter.symbols.name_types();
-        interpreter.load_source(CORE_SOURCE, include_str!("core.ash")).expect("core loads");
+        interpreter
+            .load_source(CORE_SOURCE, modules::core_text(CORE).expect("core is compiled in"))
+            .expect("core loads");
+        interpreter.modules[home(CORE_SOURCE)].loaded = true;
         interpreter.operators.seal();
         interpreter.symbols.recount();
         interpreter

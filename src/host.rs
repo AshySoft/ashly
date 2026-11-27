@@ -13,7 +13,8 @@ use crate::{Interpreter, Operator};
 pub enum Origin {
     File { path: String, line: u32, column: u32 },
     Prompt { module: String, line: u32, column: u32 },
-    Core,
+    Core { module: String, line: u32, column: u32 },
+    Rust,
 }
 
 pub(crate) enum Defined {
@@ -88,7 +89,7 @@ impl Interpreter {
         }
         let core = Builtin::named(operator.name()).is_some() || modules::constant(&variable).is_some();
         if origins.is_empty() && core {
-            origins.push(Origin::Core);
+            origins.push(Origin::Rust);
         }
         Ok(origins)
     }
@@ -203,7 +204,7 @@ impl Interpreter {
     fn origin(&self, at: Position) -> Origin {
         let Position { line, column, .. } = at;
         match at.path_in(&self.paths) {
-            _ if is_core(at.source) => Origin::Core,
+            _ if is_core(at.source) => Origin::Core { module: self.module(at.source).name.to_string(), line, column },
             Some(path) => Origin::File { path: path.to_owned(), line, column },
             None => Origin::Prompt { module: self.module(at.source).name.to_string(), line, column },
         }

@@ -147,6 +147,10 @@ pub(crate) fn is_part(part: &str) -> bool {
         && part.chars().all(|next| matches!(next, 'a'..='z' | '0'..='9' | '-' | '_'))
 }
 
+pub fn core_text(module: &str) -> Option<&'static str> {
+    if module == CORE { Some(include_str!("core.ash")) } else { standard(module) }
+}
+
 pub(crate) fn standard(module: &str) -> Option<&'static str> {
     match module {
         OS => Some(include_str!("os.ash")),
