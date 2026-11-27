@@ -42,7 +42,7 @@ fn counts_function_may_count_and_return_from_outside() {
 }
 
 #[test]
-fn count_of_anything_for_goes_not_over_is_an_error() {
+fn count_of_what_is_no_series_is_an_error() {
     assert_eq!(
         load("(list\n  (count 'not 'a))"),
         "2:3: not a list, a vector, a table, a string, an integer or a generator: a"
@@ -310,7 +310,7 @@ fn the_list_functions_go_over_a_tables_pairs_one_at_a_time() {
 }
 
 #[test]
-fn map_calls_its_function_once_on_each_thing_in_order() {
+fn map_calls_its_function_once_on_each_item_in_order() {
     assert_eq!(load("(var seen ()) (map (fn (x) (set seen (cons x seen))) '(1 2 3)) seen"), "(3 2 1)");
 }
 
@@ -389,7 +389,7 @@ fn empty_of_anything_else_is_an_error() {
 }
 
 #[test]
-fn find_gives_the_first_thing_its_function_accepts_or_false() {
+fn find_gives_the_first_item_its_function_accepts_or_false() {
     assert_eq!(load("(list (find 'even? '(1 3 4 5 6)) (find 'even? '(1 3 5)) (find 'even? ()))"), "(4 false false)");
     assert_eq!(
         load("(list (find 'empty? '((1) () (2))) (find 'zero? '(3 0 2)) (find 'not '(1 false)))"),
@@ -571,9 +571,9 @@ fn filter_and_remove_give_the_kind_they_were_given() {
 
 #[test]
 fn separate_gives_what_filter_and_remove_would() {
-    for things in ["'(1 2 3 4)", "'()", "5", "{a 1 b 2}", "{}", "\"abc\"", "\"\""] {
+    for series in ["'(1 2 3 4)", "'()", "5", "{a 1 b 2}", "{}", "\"abc\"", "\"\""] {
         for f in ["(fn (x) (has? '(2 4 (b 2) \"a\" \"c\") x))", "(fn (x) true)", "(fn (x) false)"] {
-            let text = format!("(= (separate {f} {things}) (list (filter {f} {things}) (remove {f} {things})))");
+            let text = format!("(= (separate {f} {series}) (list (filter {f} {series}) (remove {f} {series})))");
             assert_eq!(load(&text), "true", "{text}");
         }
     }
@@ -586,7 +586,7 @@ fn separate_gives_what_filter_and_remove_would() {
 }
 
 #[test]
-fn reduce_makes_one_value_of_the_things() {
+fn reduce_makes_one_value_of_the_items() {
     assert_eq!(
         load("(list (reduce '+ '(1 2 3) 10) (reduce '- '(1 2) 10) (reduce (fn (l x) (cons x l)) '(1 2) ()))"),
         "(16 7 (2 1))"
@@ -611,7 +611,7 @@ fn reduce_makes_one_value_of_the_things() {
 }
 
 #[test]
-fn position_tells_where_the_first_thing_accepted_is() {
+fn position_tells_where_the_first_item_accepted_is() {
     assert_eq!(
         load("(list (position 'even? '(1 3 4 6)) (position 'even? '(2)) (position 'even? '(1 3)))"),
         "(2 0 false)"
@@ -632,7 +632,7 @@ fn position_goes_over_a_generator_once_and_no_further() {
 }
 
 #[test]
-fn position_takes_a_function_and_things() {
+fn position_takes_a_function_and_a_series() {
     assert_eq!(
         load("(list\n  (position 'even? 'a))"),
         "2:3: not a list, a vector, a table, a string, an integer or a generator: a"

@@ -103,7 +103,7 @@ fn each_type_holds_its_numbers_and_no_others() {
 }
 
 #[test]
-fn vector_takes_a_type_and_anything_for_goes_over() {
+fn vector_takes_a_type_and_a_series() {
     each(&[
         ("(vector :uint8 '(1 2 3))", "[:uint8 1 2 3]"),
         (
@@ -182,7 +182,7 @@ fn going_over_a_vector_gives_its_elements() {
 }
 
 #[test]
-fn what_keeps_the_kind_of_things_gives_a_vector_of_the_same_type() {
+fn what_keeps_the_kind_of_a_series_gives_a_vector_of_the_same_type() {
     each(&[
         (
             "(list (filter 'even? [:uint8 1 2 3 4]) (remove 'even? [:uint8 1 2 3 4]) (filter 'even? [:uint8 1]))",

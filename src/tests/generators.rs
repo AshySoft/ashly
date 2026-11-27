@@ -49,7 +49,7 @@ fn nothing_a_generator_gives_is_taken_for_its_end() {
 }
 
 #[test]
-fn what_goes_over_things_goes_over_a_generator() {
+fn what_goes_over_a_series_goes_over_a_generator() {
     each(&[
         ("(list (count 'even? (counter 5)) (any? 'even? (counter 3)) (every? 'even? (counter 3)))", "(2 true false)"),
         ("(list (find 'even? (counter 3)) (find 'even? (counter 1)))", "(2 false)"),
@@ -115,7 +115,7 @@ fn for_goes_over_a_zip_of_generators() {
 }
 
 #[test]
-fn generator_makes_one_of_anything_for_goes_over() {
+fn generator_makes_one_of_any_series() {
     each(&[
         ("(list (collect (generator '(1 2))) (collect (generator ())))", "((1 2) ())"),
         ("(list (collect (generator 3)) (collect (generator 0)) (collect (generator -1)))", "((0 1 2) () ())"),
@@ -128,7 +128,7 @@ fn generator_makes_one_of_anything_for_goes_over() {
 }
 
 #[test]
-fn collect_gives_a_list_of_anything_for_goes_over() {
+fn collect_gives_a_list_of_a_series_items() {
     each(&[
         ("(list (collect '(1 2)) (collect 3) (collect {a 1}) (collect (counter 2)))", "((1 2) (0 1 2) ((a 1)) (1 2))"),
         ("(list\n  (collect 'a))", "3:3: not a list, a vector, a table, a string, an integer or a generator: a"),
@@ -244,10 +244,10 @@ fn collect_with_a_count_asks_a_generator_for_no_more_than_it_keeps() {
 }
 
 #[test]
-fn next_gives_a_generators_next_thing_until_it_has_none() {
+fn next_gives_a_generators_next_item_until_it_has_none() {
     each(&[
         ("(let ((g (counter 2))) (list (next g) (next g)))", "(1 2)"),
-        ("(let ((g (counter 1))) (next g) (next g))", "2:33: no next thing: #<generator in #user/counter>"),
+        ("(let ((g (counter 1))) (next g) (next g))", "2:33: no next item: #<generator in #user/counter>"),
         ("(next (generator (fn (end) 'end)))", "end"),
     ]);
 }

@@ -3,7 +3,7 @@ use super::{LONG, digits, load};
 const COUNTER: &str = "(fn counter (last) (let ((n 0)) (generator (fn (end) (if (< n last) (set n (+ n 1)) end)))))";
 
 #[test]
-fn partition_gives_lists_of_so_many_things() {
+fn partition_gives_lists_of_so_many_items() {
     assert_eq!(
         load("(list (partition '(1 2 3 4) 2) (partition '(1 2 3 4 5 6) 4) (partition '(1 2) 9))"),
         "(((1 2) (3 4)) ((1 2 3 4) (5 6)) ((1 2)))"
@@ -45,7 +45,7 @@ fn partition_of_a_generator_is_a_generator() {
 }
 
 #[test]
-fn partition_takes_a_count_and_things() {
+fn partition_takes_a_series_and_a_count() {
     for (call, error) in [
         ("(partition '(1) 0)", "count below 1: 0"),
         ("(partition (generator (fn (end) end)) -1)", "count below 1: -1"),

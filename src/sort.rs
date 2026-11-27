@@ -22,8 +22,8 @@ enum Kind {
     Unordered,
 }
 
-pub(crate) fn sort(things: &Value, keys: &Value, reverse: bool) -> Result<Value, ErrorKind> {
-    let mut place = start(things.clone())?;
+pub(crate) fn sort(series: &Value, keys: &Value, reverse: bool) -> Result<Value, ErrorKind> {
+    let mut place = start(series.clone())?;
     let unsorted: Vec<Value> = iter::from_fn(|| advance(&mut place)).collect();
     let keys: Vec<&Value> =
         if matches!(keys, Value::False) { unsorted.iter().collect() } else { items(keys).collect() };
@@ -36,7 +36,7 @@ pub(crate) fn sort(things: &Value, keys: &Value, reverse: bool) -> Result<Value,
     });
     match odd.into_inner() {
         Some(odd) => Err(ErrorKind::Unordered(odd)),
-        None => gather(things, &order.into_iter().map(|at| unsorted[at].clone()).collect::<Vec<_>>()),
+        None => gather(series, &order.into_iter().map(|at| unsorted[at].clone()).collect::<Vec<_>>()),
     }
 }
 

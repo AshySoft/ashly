@@ -7,7 +7,7 @@ fn each(cases: &[(&str, &str)]) {
 }
 
 #[test]
-fn slice_gives_the_things_between_two_positions() {
+fn slice_gives_the_items_between_two_positions() {
     each(&[
         (
             "(list (slice '(a b c d) :from 1 :to 3) (slice '(a b c d) :from 2) (slice '(a b c d) :to 2) (slice '(a b)))",
@@ -64,7 +64,7 @@ fn slice_of_a_generator_is_a_generator() {
 }
 
 #[test]
-fn slice_takes_things_and_positions() {
+fn slice_takes_a_series_and_positions() {
     for (call, error) in [
         ("(slice '(a) :from -1)", "count below 0: -1"),
         ("(slice '(a) :to -1)", "count below 0: -1"),
@@ -110,7 +110,7 @@ fn cycle_takes_a_list_or_a_string_and_positions() {
 }
 
 #[test]
-fn take_gives_the_first_things_or_the_last() {
+fn take_gives_the_first_items_or_the_last() {
     each(&[
         (
             "(list (take '(a b c) 2) (take '(a b c) -2) (take '(a b c) 0) (take '(a b c) 9) (take '(a b c) -9))",
@@ -149,7 +149,7 @@ fn take_of_a_generator_is_a_generator() {
 }
 
 #[test]
-fn drop_gives_the_things_after_the_first_or_before_the_last() {
+fn drop_gives_the_items_after_the_first_or_before_the_last() {
     each(&[
         (
             "(list (drop '(a b c) 1) (drop '(a b c) -1) (drop '(a b c) 0) (drop '(a b c) 9) (drop '(a b c) -9))",
@@ -186,19 +186,19 @@ fn drop_of_a_generator_is_a_generator() {
 }
 
 #[test]
-fn take_and_drop_split_things_between_them() {
-    for things in ["'(a b c)", "()", "\"abc\"", "{a 1 b 2}", "4"] {
+fn take_and_drop_split_a_series_between_them() {
+    for series in ["'(a b c)", "()", "\"abc\"", "{a 1 b 2}", "4"] {
         for count in ["0", "1", "2", "3", "9"] {
-            let pieces = format!("(append (collect (take {things} {count})) (collect (drop {things} {count}))...)");
-            assert_eq!(load(&format!("(= {pieces} (collect {things}))")), "true", "{pieces}");
-            let pieces = format!("(append (collect (drop {things} -{count})) (collect (take {things} -{count}))...)");
-            assert_eq!(load(&format!("(= {pieces} (collect {things}))")), "true", "{pieces}");
+            let pieces = format!("(append (collect (take {series} {count})) (collect (drop {series} {count}))...)");
+            assert_eq!(load(&format!("(= {pieces} (collect {series}))")), "true", "{pieces}");
+            let pieces = format!("(append (collect (drop {series} -{count})) (collect (take {series} -{count}))...)");
+            assert_eq!(load(&format!("(= {pieces} (collect {series}))")), "true", "{pieces}");
         }
     }
 }
 
 #[test]
-fn take_and_drop_take_things_and_a_count() {
+fn take_and_drop_take_a_series_and_a_count() {
     for (call, error) in [
         ("(drop '(a) 1.5)", "not an integer: 1.5"),
         ("(drop (generator (always 0)) 'a)", "not an integer: a"),
@@ -294,7 +294,7 @@ fn while_and_until_of_anything_else_is_an_error() {
 }
 
 #[test]
-fn cut_gives_things_in_two_parts() {
+fn cut_gives_a_series_in_two_parts() {
     each(&[
         ("(list (cut '(a b c)) (cut '(a b)) (cut '(a)) (cut ()))", "(((a b) (c)) ((a) (b)) ((a) ()) (() ()))"),
         (
@@ -340,7 +340,7 @@ fn cut_of_a_generator_is_two_generators() {
 }
 
 #[test]
-fn cut_takes_things_and_a_position() {
+fn cut_takes_a_series_and_a_position() {
     for (call, error) in [
         ("(cut '(a) :at 1.5)", "not an integer: 1.5"),
         ("(cut (generator (always 0)) :at 'a)", "not an integer: a"),
@@ -353,7 +353,7 @@ fn cut_takes_things_and_a_position() {
 }
 
 #[test]
-fn mismatch_gives_the_first_position_where_things_differ() {
+fn mismatch_gives_the_first_position_where_items_differ() {
     each(&[
         ("(list (mismatch '(a b c) '(a x c)) (mismatch '(a) '(b)) (mismatch '(1 2) '(1.0 2.5)))", "(1 0 1)"),
         (
@@ -384,7 +384,7 @@ fn mismatch_reads_a_generator_until_it_differs() {
 }
 
 #[test]
-fn mismatch_takes_two_things_in_order() {
+fn mismatch_takes_two_series_in_order() {
     for (call, error) in [
         ("(mismatch {a 1} {a 1})", "not a list, a vector, a string, an integer or a generator: {a 1}"),
         ("(mismatch '(1) {a 1})", "not a list, a vector, a string, an integer or a generator: {a 1}"),
@@ -429,7 +429,7 @@ fn search_reads_a_generator_until_the_parts_end() {
 }
 
 #[test]
-fn search_takes_two_things_in_order() {
+fn search_takes_two_series_in_order() {
     for (call, error) in [
         ("(search {a 1} '(1))", "not a list, a vector, a string, an integer or a generator: {a 1}"),
         ("(search '(1) {a 1})", "not a list, a vector, a string, an integer or a generator: {a 1}"),
@@ -444,7 +444,7 @@ fn search_takes_two_things_in_order() {
 }
 
 #[test]
-fn replace_puts_things_in_every_place_of_a_part() {
+fn replace_puts_items_in_every_place_of_a_part() {
     each(&[
         (
             "(list (replace \"elf-king-dom\" \"-\" \" \") (replace \"élf élf\" \"élf\" \"orc\") (replace \"elf\" \"z\" \"-\"))",
@@ -499,8 +499,8 @@ fn replace_of_a_generator_is_a_generator() {
 }
 
 #[test]
-fn replace_takes_three_things_in_order_and_something_to_replace() {
-    for things in ["'(1)", "(generator 1)"] {
+fn replace_takes_three_series_in_order_and_something_to_replace() {
+    for series in ["'(1)", "(generator 1)"] {
         for (call, error) in [
             ("(replace {} {a 1} '(1))", "not a list, a vector, a string, an integer or a generator: {a 1}"),
             ("(replace {} '(1) 'a)", "not a list, a vector, a string, an integer or a generator: a"),
@@ -508,7 +508,7 @@ fn replace_takes_three_things_in_order_and_something_to_replace() {
             ("(replace {} \"\" \"a\")", "nothing to replace: \"\""),
             ("(replace {} '(1))", "wrong number of arguments: replace"),
         ] {
-            let call = call.replacen("{}", things, 1);
+            let call = call.replacen("{}", series, 1);
             assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
         }
     }
@@ -517,7 +517,7 @@ fn replace_takes_three_things_in_order_and_something_to_replace() {
 
 #[test]
 fn starts_with_and_ends_with_tell_a_part_at_either_end() {
-    for (things, part, starts, ends) in [
+    for (series, part, starts, ends) in [
         ("\"elf-king\"", "\"elf\"", true, false),
         ("\"elf-king\"", "\"king\"", false, true),
         ("\"élf\"", "\"élf\"", true, true),
@@ -537,14 +537,14 @@ fn starts_with_and_ends_with_tell_a_part_at_either_end() {
         ("'(1 2 3)", "(generator '(2 3))", false, true),
         ("(generator 3)", "(generator 3)", true, true),
     ] {
-        let form = format!("(list (starts-with? {things} {part}) (ends-with? {things} {part}))");
+        let form = format!("(list (starts-with? {series} {part}) (ends-with? {series} {part}))");
         assert_eq!(load(&form), format!("({starts} {ends})"), "{form}");
     }
     each(&[("(let ((g (generator '(a b c d)))) (list (starts-with? g '(a b)) (collect g)))", "(true (c d))")]);
 }
 
 #[test]
-fn starts_with_and_ends_with_take_two_things_in_order() {
+fn starts_with_and_ends_with_take_two_series_in_order() {
     for name in ["starts-with?", "ends-with?"] {
         for (arguments, error) in [
             ("{a 1} '((a 1))", "not a list, a vector, a string, an integer or a generator: {a 1}"),

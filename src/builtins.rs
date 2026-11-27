@@ -522,7 +522,7 @@ pub(crate) fn compute(
         (Builtin::First, [list]) => Ok(cell(list, name)?.first.clone()),
         (Builtin::Rest, [list]) => Ok(cell(list, name)?.rest.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
-        (Builtin::Vector, [name, things]) => vector(name, things, symbols),
+        (Builtin::Vector, [name, series]) => vector(name, series, symbols),
         (Builtin::VectorOf, [name @ Value::Symbol(_), records @ ..]) => of_records(name, records, symbols),
         (Builtin::VectorOf, [element, numbers @ ..]) => made(element, numbers),
         (Builtin::Rows, [values]) => rows(values),
@@ -538,14 +538,14 @@ pub(crate) fn compute(
         (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
         (Builtin::Identity, [value]) => Ok(value.clone()),
         (Builtin::Zip, [_, ..]) => zip(arguments),
-        (Builtin::Chain, [things]) => chain(things),
-        (Builtin::Opened, [thing]) => opened(thing),
-        (Builtin::Flatten, [things]) => flatten(things),
+        (Builtin::Chain, [series]) => chain(series),
+        (Builtin::Opened, [item]) => opened(item),
+        (Builtin::Flatten, [series]) => flatten(series),
         (Builtin::Cycle, [collection, from, to]) => cycle(collection, from, to),
         (Builtin::Whole, [value]) => integer(value).cloned(),
-        (Builtin::Take, [things, count]) => take(things, whole(count)?),
-        (Builtin::Drop, [things, count]) => drop(things, whole(count)?),
-        (Builtin::Sort, [things, keys, reverse]) => sort(things, keys, !matches!(reverse, Value::False)),
+        (Builtin::Take, [series, count]) => take(series, whole(count)?),
+        (Builtin::Drop, [series, count]) => drop(series, whole(count)?),
+        (Builtin::Sort, [series, keys, reverse]) => sort(series, keys, !matches!(reverse, Value::False)),
         (Builtin::Recase(case), [text]) => recase(text, case),
         (Builtin::Decimals, [value, count]) => decimals(value, natural(count)?),
         (Builtin::Pad, [value, options @ ..]) => pad(value, options),
@@ -553,32 +553,32 @@ pub(crate) fn compute(
         (Builtin::Trim, [text, start, end]) => trim(text, !matches!(start, Value::False), !matches!(end, Value::False)),
         (Builtin::Text(test), [Value::String(text)]) => Ok(truth(test(text))),
         (Builtin::Text(_), [other]) => Err(ErrorKind::NotAString(culprit(other))),
-        (Builtin::Half, [things]) => half(things),
+        (Builtin::Half, [series]) => half(series),
         (Builtin::Mismatch, [left, right]) => mismatch(left, right),
-        (Builtin::Search, [things, part]) => search(things, part),
-        (Builtin::Replace, [things, part, new]) => replace(things, part, new),
-        (Builtin::Sequence, [things]) => sequence(things),
+        (Builtin::Search, [series, part]) => search(series, part),
+        (Builtin::Replace, [series, part, new]) => replace(series, part, new),
+        (Builtin::Sequence, [series]) => sequence(series),
         (Builtin::Natural, [count]) => natural(count).map(|_| count.clone()),
-        (Builtin::Slice, [things, from, to]) => {
+        (Builtin::Slice, [series, from, to]) => {
             let to = if matches!(to, Value::False) { usize::MAX } else { natural(to)? };
-            slice(things, natural(from)?, to)
+            slice(series, natural(from)?, to)
         }
         (Builtin::Positive, [count]) => positive(count).map(|_| count.clone()),
         (Builtin::Unsigned, [limit]) => unsigned(limit),
-        (Builtin::Partition, [things, count, even]) => {
-            partition(things, positive(count)?, !matches!(even, Value::False))
+        (Builtin::Partition, [series, count, even]) => {
+            partition(series, positive(count)?, !matches!(even, Value::False))
         }
         (Builtin::Generator, [Value::Function(function)]) => generator_of(function),
         (Builtin::End, [Value::Function(function)]) if function.generator => Ok(Value::Symbol(Symbol::fresh("end"))),
         (Builtin::End, [other]) => Err(ErrorKind::NotAGenerator(culprit(other))),
-        (Builtin::Unended, [Value::Symbol(thing), Value::Symbol(end), generator]) if thing == end => {
+        (Builtin::Unended, [Value::Symbol(item), Value::Symbol(end), generator]) if item == end => {
             Err(ErrorKind::NoNext(culprit(generator)))
         }
-        (Builtin::Unended, [thing, _, _]) => Ok(thing.clone()),
+        (Builtin::Unended, [item, _, _]) => Ok(item.clone()),
         (Builtin::Gather, [given, backwards]) => {
-            let mut things: Vec<Value> = items(backwards).cloned().collect();
-            things.reverse();
-            gather(given, &things)
+            let mut series: Vec<Value> = items(backwards).cloned().collect();
+            series.reverse();
+            gather(given, &series)
         }
         (Builtin::Table, parts) => table(parts),
         (Builtin::With, [_, ..]) => with(arguments),
@@ -612,7 +612,7 @@ pub(crate) fn compute(
         (Builtin::Symbol, [value]) => symbol(value, symbols),
         (Builtin::Number, [value]) => read_number(value),
         (Builtin::String, values) => Ok(string(values)),
-        (Builtin::Join, [things, separator]) => join(things, separator),
+        (Builtin::Join, [series, separator]) => join(series, separator),
         (Builtin::Abs, [value]) => of_kind(value, absolute, f64::abs),
         (Builtin::Ceiling, [value]) => of_kind(value, Value::clone, f64::ceil),
         (Builtin::Signum, [value]) => of_kind(value, sign, float_sign),

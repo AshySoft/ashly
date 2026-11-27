@@ -9,7 +9,7 @@ fn each(cases: &[(&str, &str)]) {
 }
 
 #[test]
-fn chain_gives_the_things_in_things() {
+fn chain_gives_the_items_in_series() {
     each(&[
         ("(list (chain '((1 2) () (3))) (chain ()) (chain '(())))", "((1 2 3) () ())"),
         ("(chain '((1 (2)) [2 3] {a 1} \"b\"))", "(1 (2) 2 3 (a 1) \"b\")"),
@@ -46,7 +46,7 @@ fn an_ended_chain_stays_ended() {
 }
 
 #[test]
-fn chain_takes_things_that_hold_things() {
+fn chain_takes_a_series_that_holds_series() {
     each(&[
         ("(list\n  (chain '((1) a)))", "3:3: not a list, a vector, a table, a string or a generator: a"),
         ("(chain '((1) 2))", "2:1: not a list, a vector, a table, a string or a generator: 2"),

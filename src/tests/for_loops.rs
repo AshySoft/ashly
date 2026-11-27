@@ -134,7 +134,7 @@ fn for_goes_over_a_strings_characters() {
 }
 
 #[test]
-fn what_goes_over_things_goes_over_a_string() {
+fn what_goes_over_a_series_goes_over_a_string() {
     assert_eq!(
         load("(list (map 'identity \"ab\") (zip \"ab\" \"cde\") (collect \"ab\") (collect (generator \"ab\")))"),
         "((\"a\" \"b\") ((\"a\" \"cde\") (\"b\" \"cde\")) (\"a\" \"b\") (\"a\" \"b\"))"

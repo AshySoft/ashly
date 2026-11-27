@@ -26,16 +26,16 @@ pub(crate) fn string(values: &[Value]) -> Value {
     Value::String(Rc::new(text))
 }
 
-pub(crate) fn join(things: &Value, separator: &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn join(series: &Value, separator: &Value) -> Result<Value, ErrorKind> {
     let Value::String(separator) = separator else { return Err(ErrorKind::NotAString(culprit(separator))) };
-    let mut place = start(things.clone())?;
+    let mut place = start(series.clone())?;
     let mut joined = String::new();
     let mut first = true;
-    while let Some(thing) = advance(&mut place) {
+    while let Some(item) = advance(&mut place) {
         if !first {
             joined.push_str(separator);
         }
-        write_text(&mut joined, &thing);
+        write_text(&mut joined, &item);
         first = false;
     }
     Ok(Value::String(Rc::new(joined)))

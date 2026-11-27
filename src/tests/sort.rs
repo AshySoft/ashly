@@ -7,7 +7,7 @@ fn each(cases: &[(&str, &str)]) {
 }
 
 #[test]
-fn sort_gives_things_in_order_as_their_kind() {
+fn sort_gives_items_in_order_as_their_kind() {
     each(&[
         ("(list (sort '(3 1 2)) (sort ()) (sort '(1)) (sort 3))", "((1 2 3) () (1) (0 1 2))"),
         ("(list (sort \"élan\") (sort \"\"))", "(\"alné\" \"\")"),
@@ -50,7 +50,7 @@ fn by_gives_what_is_ordered() {
 }
 
 #[test]
-fn equal_things_keep_their_places() {
+fn equal_items_keep_their_places() {
     each(&[
         ("(sort '((1 b) (0 c) (1 a) (0 a)) :by 'first)", "((0 c) (0 a) (1 b) (1 a))"),
         ("(sort '((1 b) (0 c) (1 a) (0 a)) :by 'first :reverse true)", "((1 b) (1 a) (0 c) (0 a))"),
@@ -95,7 +95,7 @@ fn what_has_no_order_is_an_error() {
 }
 
 #[test]
-fn many_things_of_mixed_kinds_are_refused_and_never_a_crash() {
+fn many_values_of_mixed_kinds_are_refused_and_never_a_crash() {
     each(&[
         (
             &format!("(sort (map (fn (n) (list 1 (if (even? (mod (* n 7919) 13)) n 'a))) {LONG}))"),

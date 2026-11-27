@@ -7,7 +7,7 @@ fn each(cases: &[(&str, &str)]) {
 }
 
 #[test]
-fn flatten_opens_every_list_among_the_things() {
+fn flatten_opens_every_list_among_the_items() {
     each(&[
         (
             "(list (flatten '(1 (2 (3 ())) 4)) (flatten ()) (flatten '(() (()))) (flatten '(1 2)))",

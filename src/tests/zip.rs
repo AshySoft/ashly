@@ -7,7 +7,7 @@ fn both(sequences: &str) -> (String, String) {
 }
 
 #[test]
-fn zip_gives_rows_of_one_thing_from_each_ending_with_the_shortest() {
+fn zip_gives_rows_of_one_item_from_each_ending_with_the_shortest() {
     for (sequences, rows) in [
         ("'(1 2 3) '(a b)", "((1 a) (2 b))"),
         ("'(a b) '(1 2 3) '(x y z)", "((a 1 x) (b 2 y))"),
@@ -119,7 +119,7 @@ fn the_first_of_a_zip_is_gone_over_or_an_error_at_the_zip() {
 }
 
 #[test]
-fn interleave_gives_the_next_thing_from_each_in_turn() {
+fn interleave_gives_the_next_item_from_each_in_turn() {
     for (call, shown) in [
         ("(interleave '(1 2 3) '(4 5 6))", "(1 4 2 5 3 6)"),
         ("(interleave '(1 2 3) 4)", "(1 4 2 4 3 4)"),

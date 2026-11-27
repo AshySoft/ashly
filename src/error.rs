@@ -329,7 +329,7 @@ impl Display for ErrorKind {
             Self::NotOpened(value) => write!(f, "not a list, a vector, a table, a string or a generator: {value}"),
             Self::NotOneArgument(value) => write!(f, "not a function of one argument: {value}"),
             Self::NotAGenerator(value) => write!(f, "not a generator: {value}"),
-            Self::NoNext(value) => write!(f, "no next thing: {value}"),
+            Self::NoNext(value) => write!(f, "no next item: {value}"),
             Self::NotWalkable(value) => {
                 write!(f, "not a list, a vector, a table, a string, an integer or a generator: {value}")
             }

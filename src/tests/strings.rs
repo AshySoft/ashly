@@ -38,7 +38,7 @@ fn string_gives_one_string_of_any_number_of_values() {
 }
 
 #[test]
-fn join_gives_one_string_of_the_things() {
+fn join_gives_one_string_of_the_items() {
     assert_eq!(
         load("(list (join '(a \"b\" 3 :c)) (join '((1 \"x\") ())) (join ()) (join '(1)))"),
         r#"("ab3c" "(1 \"x\")()" "" "1")"#
@@ -47,7 +47,7 @@ fn join_gives_one_string_of_the_things() {
 }
 
 #[test]
-fn join_puts_a_separator_between_the_things() {
+fn join_puts_a_separator_between_the_items() {
     assert_eq!(
         load("(list (join '(1 2 3) :separator \"-\") (join '(1) :separator \"-\") (join () :separator \"-\"))"),
         "(\"1-2-3\" \"1\" \"\")"
@@ -63,7 +63,7 @@ fn join_puts_a_separator_between_the_things() {
 }
 
 #[test]
-fn join_goes_over_what_for_goes_over() {
+fn join_goes_over_any_series() {
     assert_eq!(
         load("(list (join 3 :separator \", \") (join {a 1 b 2} :separator \" \") (join 0))"),
         "(\"0, 1, 2\" \"(a 1) (b 2)\" \"\")"
@@ -71,7 +71,7 @@ fn join_goes_over_what_for_goes_over() {
 }
 
 #[test]
-fn join_takes_things_and_a_separator() {
+fn join_takes_a_series_and_a_separator() {
     for (call, error) in [
         ("(join 'a)", "not a list, a vector, a table, a string, an integer or a generator: a"),
         ("(join '(1) :separator 5)", "not a string: 5"),

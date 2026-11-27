@@ -586,17 +586,17 @@ fn read(element: Option<Element>, numbers: &[Value]) -> Result<Vector, (usize, E
     Ok(vector)
 }
 
-pub(crate) fn vector(name: &Value, things: &Value, symbols: &Symbols) -> Result<Value, ErrorKind> {
+pub(crate) fn vector(name: &Value, series: &Value, symbols: &Symbols) -> Result<Value, ErrorKind> {
     let item = Item::of(name, symbols)?;
-    if let Value::Vector(vector) = things
+    if let Value::Vector(vector) = series
         && vector.item == item
     {
-        return Ok(things.clone());
+        return Ok(series.clone());
     }
-    let mut place = start(things.clone())?;
+    let mut place = start(series.clone())?;
     let mut vector = Vector::new(item);
-    while let Some(thing) = advance(&mut place) {
-        vector.push(&thing)?;
+    while let Some(item) = advance(&mut place) {
+        vector.push(&item)?;
     }
     Ok(Value::Vector(Rc::new(vector)))
 }

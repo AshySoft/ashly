@@ -237,25 +237,25 @@ fn list(associations: &[Association<'_>], paired: bool) -> Value {
     }
 }
 
-pub(crate) fn gather(given: &Value, things: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn gather(given: &Value, series: &[Value]) -> Result<Value, ErrorKind> {
     Ok(match given {
         Value::Table(_) => {
-            let mut table = Table::sized(things.len());
-            for thing in things {
-                let (key, value) = pair(thing)?;
+            let mut table = Table::sized(series.len());
+            for item in series {
+                let (key, value) = pair(item)?;
                 table.insert(key.clone(), value.clone())?;
             }
             made(table)
         }
         Value::String(_) => {
             let mut text = String::new();
-            for thing in things {
-                write_text(&mut text, thing);
+            for item in series {
+                write_text(&mut text, item);
             }
             Value::String(Rc::new(text))
         }
-        Value::Vector(vector) => Value::Vector(Rc::new(Vector::of(vector.item(), things)?)),
-        _ => Value::list(things),
+        Value::Vector(vector) => Value::Vector(Rc::new(Vector::of(vector.item(), series)?)),
+        _ => Value::list(series),
     })
 }
 
