@@ -3,11 +3,25 @@ use std::rc::Rc;
 
 use crate::value::Symbol;
 
-type Part = (Rc<str>, Box<[Symbol]>);
+#[derive(Default)]
+struct Group {
+    modules: Vec<Rc<str>>,
+    members: Vec<(Symbol, Vec<Rc<str>>)>,
+}
+
+impl Group {
+    fn forget(&mut self, module: &Rc<str>) {
+        self.modules.retain(|from| from != module);
+        for (_, modules) in &mut self.members {
+            modules.retain(|from| from != module);
+        }
+        self.members.retain(|(_, modules)| !modules.is_empty());
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Groups {
-    parts: HashMap<Symbol, Vec<Part>>,
+    entries: HashMap<Symbol, Group>,
     held: HashMap<Symbol, HashSet<Symbol>>,
     pub(crate) version: u64,
     pub(crate) vector: Option<Symbol>,
@@ -15,11 +29,11 @@ pub(crate) struct Groups {
 
 impl Groups {
     pub(crate) fn names(&self) -> impl Iterator<Item = &Symbol> {
-        self.parts.keys()
+        self.entries.keys()
     }
 
     pub(crate) fn has(&self, group: &Symbol) -> bool {
-        self.parts.contains_key(group)
+        self.entries.contains_key(group)
     }
 
     pub(crate) fn holds(&self, group: &Symbol, name: &Symbol) -> bool {
@@ -33,43 +47,53 @@ impl Groups {
     }
 
     pub(crate) fn put(&mut self, group: &Symbol, module: &Rc<str>, types: &[Symbol]) -> bool {
-        let mut others: Vec<Part> = self.parts.get(group).cloned().unwrap_or_default();
-        others.retain(|(from, _)| from != module);
         let circular = |name: &Symbol| name == group || self.reached([name]).contains(group);
         if types.iter().any(circular) {
             return false;
         }
-        others.push((Rc::clone(module), types.into()));
-        self.parts.insert(group.clone(), others);
+        let entry = self.entries.entry(group.clone()).or_default();
+        entry.forget(module);
+        entry.modules.push(Rc::clone(module));
+        for name in types {
+            match entry.members.iter_mut().find(|(held, _)| held == name) {
+                Some((_, modules)) if modules.contains(module) => {}
+                Some((_, modules)) => modules.push(Rc::clone(module)),
+                None => entry.members.push((name.clone(), vec![Rc::clone(module)])),
+            }
+        }
         self.gather();
         true
     }
 
     pub(crate) fn keep(&mut self, module: &Rc<str>, groups: &HashSet<Symbol>) {
-        self.parts.retain(|group, parts| {
-            parts.retain(|(from, _)| from != module || groups.contains(group));
-            !parts.is_empty()
+        self.entries.retain(|name, group| {
+            if !groups.contains(name) {
+                group.forget(module);
+            }
+            !group.modules.is_empty()
         });
         self.gather();
     }
 
     pub(crate) fn remove(&mut self, group: &Symbol) {
-        if self.parts.remove(group).is_some() {
+        if self.entries.remove(group).is_some() {
             self.gather();
         }
     }
 
     fn gather(&mut self) {
         self.version += 1;
-        self.held = self.parts.keys().map(|group| (group.clone(), self.reached([group]))).collect();
+        self.held = self.entries.keys().map(|group| (group.clone(), self.reached([group]))).collect();
     }
 
     fn reached<'a>(&'a self, names: impl IntoIterator<Item = &'a Symbol>) -> HashSet<Symbol> {
         let mut pending: Vec<&Symbol> = names.into_iter().collect();
         let mut reached = HashSet::new();
         while let Some(name) = pending.pop() {
-            for (_, types) in self.parts.get(name).into_iter().flatten() {
-                pending.extend(types.iter().filter(|name| reached.insert((*name).clone())));
+            for (held, _) in self.entries.get(name).into_iter().flat_map(|group| &group.members) {
+                if reached.insert(held.clone()) {
+                    pending.push(held);
+                }
             }
         }
         reached
