@@ -293,8 +293,24 @@
         (should (equal (xref-location-group (xref-item-location (car found)))
                        (expand-file-name "user1/dice.ash" ashly-tests-root)))
         (should (= (xref-location-line (xref-item-location (car found))) 1)))
-      (let ((core (xref-item-location (car (xref-backend-definitions 'ashly "map")))))
-        (should (equal (xref-bogus-location-message core) "map is core's"))))))
+      (let ((rust (xref-item-location (car (xref-backend-definitions 'ashly "first")))))
+        (should (equal (xref-bogus-location-message rust) "first is written in Rust"))))))
+
+(ert-deftest ashly-a-definition-core-writes-in-ashly-opens-its-text ()
+  (ashly-tests-running
+    (ashly-tests-visiting "user1/game.ash"
+      (ashly--request connection (list :load "user1/game"))
+      (let* ((location (xref-item-location (car (xref-backend-definitions 'ashly "map"))))
+             (buffer (xref-buffer-location-buffer location)))
+        (should (equal (buffer-name buffer) "*ashly core.ash*"))
+        (with-current-buffer buffer
+          (goto-char (xref-buffer-location-position location))
+          (should (looking-at-p "(fn map "))
+          (should buffer-read-only)
+          (should (equal (ashly--module connection) "/"))
+          (let ((inner (xref-item-location (car (xref-backend-definitions 'ashly "filter")))))
+            (should (eq (xref-buffer-location-buffer inner) buffer))))
+        (kill-buffer buffer)))))
 
 (ert-deftest ashly-eldoc-asks-the-process-for-a-files-own-signatures ()
   (ashly-tests-running

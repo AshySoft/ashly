@@ -804,11 +804,14 @@ It goes after the entry running, or before the prompt when none runs."
                   (abbreviate-file-name (ashly--connection-root connection))))
     module))
 
+(defvar-local ashly--core-module nil
+  "The module of core's whose text a buffer holds, as \"/\" or \"/os\".")
+
 (defun ashly--module (connection)
   "The module the current buffer's text is read in for CONNECTION."
-  (if (derived-mode-p 'ashly-repl-mode)
-      (ashly--connection-module connection)
-    (ashly--file-module connection)))
+  (cond ((derived-mode-p 'ashly-repl-mode) (ashly--connection-module connection))
+        (ashly--core-module)
+        (t (ashly--file-module connection))))
 
 (defun ashly--report (ok value)
   "Show a request's VALUE in the echo area, as an error unless OK."
@@ -871,6 +874,34 @@ It goes after the entry running, or before the prompt when none runs."
 (cl-defmethod xref-backend-identifier-completion-table ((_backend (eql ashly)))
   nil)
 
+(defun ashly--core-buffer (connection module)
+  "A read-only buffer of core's MODULE, its text as CONNECTION's process has it."
+  (let ((text (ashly--request connection (list :source module)))
+        (buffer (get-buffer-create
+                 (format "*ashly %s.ash*" (if (equal module "/") "core" (substring module 1))))))
+    (with-current-buffer buffer
+      (unless (equal (buffer-string) text)
+        (let ((inhibit-read-only t))
+          (erase-buffer)
+          (insert text))
+        (unless (derived-mode-p 'ashly-mode)
+          (ashly-mode))
+        (setq ashly--core-module module
+              default-directory (ashly--connection-root connection)
+              buffer-read-only t)
+        (set-buffer-modified-p nil)))
+    buffer))
+
+(defun ashly--core-location (connection module line column)
+  "An xref location at LINE and COLUMN of core's MODULE, in its read-only buffer."
+  (let ((buffer (ashly--core-buffer connection module)))
+    (with-current-buffer buffer
+      (save-excursion
+        (goto-char (point-min))
+        (forward-line (1- line))
+        (move-to-column (1- column))
+        (xref-make-buffer-location buffer (point))))))
+
 (cl-defmethod xref-backend-definitions ((_backend (eql ashly)) identifier)
   (let* ((connection (ashly--live-connection))
          (places (ashly--request connection (list :definitions (ashly--module connection) identifier))))
@@ -881,7 +912,8 @@ It goes after the entry running, or before the prompt when none runs."
                            (`(:prompt ,module ,line ,_)
                             (xref-make-bogus-location
                              (format "%s was defined at the REPL in %s, line %d of its entry" identifier module line)))
-                           (_ (xref-make-bogus-location (format "%s is core's" identifier))))))
+                           (`(:core ,module ,line ,column) (ashly--core-location connection module line column))
+                           (_ (xref-make-bogus-location (format "%s is written in Rust" identifier))))))
             places)))
 
 ;;;; Signatures
