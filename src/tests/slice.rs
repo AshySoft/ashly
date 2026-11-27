@@ -186,6 +186,16 @@ fn drop_of_a_generator_is_a_generator() {
 }
 
 #[test]
+fn drop_of_a_generator_asks_its_source_again_after_it_ended() {
+    assert_eq!(
+        load(
+            "(let ((asked 0) (g (drop (generator (fn (end) (set asked (+ asked 1)) (if (= asked 1) end asked))) 1))) (list (call g 'x) (call g 'x) asked))"
+        ),
+        "(x 3 3)"
+    );
+}
+
+#[test]
 fn take_and_drop_split_a_series_between_them() {
     for series in ["'(a b c)", "()", "\"abc\"", "{a 1 b 2}", "4"] {
         for count in ["0", "1", "2", "3", "9"] {
