@@ -894,7 +894,7 @@ pub(crate) const GROUPS: [(&str, &[&str]); 6] = [
 
 fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool, ErrorKind> {
     let written = match name {
-        Value::Keyword(written) if WIDTHS.contains(&written.name()) => return Ok(fits(value, written.name())),
+        Value::Keyword(written) if symbols.is_width(written) => return Ok(fits(value, written.name())),
         Value::Keyword(written) if symbols.is_core_type(written) => written,
         Value::Symbol(written) if modules::split(written.name()).is_some() && symbols.names_type(written) => written,
         Value::Symbol(written) if modules::split(written.name()).is_some() => {
@@ -1025,22 +1025,24 @@ pub(crate) fn vector_named(item: &Item) -> String {
 pub(crate) fn type_of(value: &Value, symbols: &mut Symbols) -> Symbol {
     match value {
         Value::Record(record) => record.made_as.name.clone(),
-        Value::Vector(vector) => symbols.intern(&vector_named(vector.item())),
-        other => symbols.intern(type_name(other)),
+        Value::Vector(vector) => match vector.item() {
+            Item::Number(element) => symbols.vector_of(*element).0.clone(),
+            item @ Item::Record(_) => symbols.intern(&vector_named(item)),
+        },
+        other => symbols.core_type(type_at(other)).clone(),
     }
 }
 
 fn type_value(value: &Value, symbols: &mut Symbols) -> Value {
     match value {
         Value::Record(record) => Value::Symbol(record.made_as.name.clone()),
-        Value::Vector(vector) => {
-            let element = match vector.item() {
-                Item::Number(element) => Value::Keyword(symbols.intern(element.name())),
-                Item::Record(made_as) => Value::Symbol(made_as.name.clone()),
-            };
-            Value::list(&[Value::Symbol(symbols.intern("vector")), element])
-        }
-        other => Value::Keyword(symbols.intern(type_name(other))),
+        Value::Vector(vector) => match vector.item() {
+            Item::Number(element) => symbols.vector_of(*element).1.clone(),
+            Item::Record(made_as) => {
+                Value::list(&[Value::Symbol(symbols.intern("vector")), Value::Symbol(made_as.name.clone())])
+            }
+        },
+        other => Value::Keyword(symbols.core_type(type_at(other)).clone()),
     }
 }
 
@@ -1052,36 +1054,60 @@ fn generator_of(function: &Rc<Function>) -> Result<Value, ErrorKind> {
     Ok(Value::Function(Rc::new(Function { code: Rc::clone(code), env: function.env.clone(), generator: true })))
 }
 
-fn type_name(value: &Value) -> &'static str {
+fn type_at(value: &Value) -> usize {
     match value {
         &Value::Integer(integer) => match integer {
-            0..=0xff => "uint8",
-            0x100..=0xffff => "uint16",
-            0x1_0000..=0xffff_ffff => "uint32",
-            -0x80..0 => "int8",
-            -0x8000..-0x80 => "int16",
-            -0x8000_0000..-0x8000 => "int32",
-            _ => "int64",
+            0..=0xff => const { named("uint8") },
+            0x100..=0xffff => const { named("uint16") },
+            0x1_0000..=0xffff_ffff => const { named("uint32") },
+            -0x80..0 => const { named("int8") },
+            -0x8000..-0x80 => const { named("int16") },
+            -0x8000_0000..-0x8000 => const { named("int32") },
+            _ => const { named("int64") },
         },
-        Value::Big(_) => "bigint",
-        Value::Float(_) => "float",
-        Value::String(_) => "string",
-        Value::Symbol(_) => "symbol",
-        Value::Keyword(_) => "keyword",
-        Value::False | Value::True => "boolean",
-        Value::Empty | Value::Cons(_) => "list",
-        Value::Table(_) => "table",
-        Value::Vector(_) => "vector",
-        Value::Record(_) => "record",
+        Value::Big(_) => const { named("bigint") },
+        Value::Float(_) => const { named("float") },
+        Value::String(_) => const { named("string") },
+        Value::Symbol(_) => const { named("symbol") },
+        Value::Keyword(_) => const { named("keyword") },
+        Value::False | Value::True => const { named("boolean") },
+        Value::Empty | Value::Cons(_) => const { named("list") },
+        Value::Table(_) => const { named("table") },
+        Value::Vector(_) | Value::Record(_) => unreachable!("a vector's and a record's types are their own"),
         Value::Function(function) => {
             if function.generator {
-                "generator"
+                const { named("generator") }
             } else {
-                "fn"
+                const { named("fn") }
             }
         }
-        Value::Comma(_) | Value::CommaAt(_) => "comma",
+        Value::Comma(_) | Value::CommaAt(_) => const { named("comma") },
     }
+}
+
+const fn named(name: &str) -> usize {
+    let mut at = 0;
+    while at < TYPES.len() {
+        if same(TYPES[at].as_bytes(), name.as_bytes()) {
+            return at;
+        }
+        at += 1;
+    }
+    panic!("a core type is named in TYPES")
+}
+
+const fn same(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut at = 0;
+    while at < left.len() {
+        if left[at] != right[at] {
+            return false;
+        }
+        at += 1;
+    }
+    true
 }
 
 fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {

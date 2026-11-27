@@ -16,6 +16,18 @@ const LEAF: usize = 256;
 const BITS: u32 = 5;
 const BRANCHES: usize = 1 << BITS;
 
+pub(crate) const ELEMENTS: [Element; 9] = [
+    Element::Float,
+    Element::Int8,
+    Element::Int16,
+    Element::Int32,
+    Element::Int64,
+    Element::Uint8,
+    Element::Uint16,
+    Element::Uint32,
+    Element::Uint64,
+];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Element {
     Float,

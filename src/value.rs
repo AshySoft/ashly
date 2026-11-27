@@ -1,11 +1,11 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::{mem, ptr};
 
 use num_bigint::BigInt;
 
-use crate::builtins::{Builtin, GROUPS, TYPES};
+use crate::builtins::{Builtin, GROUPS, TYPES, WIDTHS};
 use crate::code::{Code, Env, Upvalue};
 use crate::error::Position;
 use crate::groups::Groups;
@@ -13,7 +13,7 @@ use crate::modules::{self, CORE};
 use crate::reader::DOTS;
 use crate::record::{Constructor, Record, Type};
 use crate::table::{Entry, Node, Table};
-use crate::vector::Vector;
+use crate::vector::{ELEMENTS, Element, Vector};
 
 pub enum Value {
     Empty,
@@ -65,7 +65,8 @@ pub(crate) struct Symbols {
     interned: HashMap<String, Symbol>,
     types: HashMap<Symbol, Rc<Type>>,
     constructors: HashMap<Symbol, Rc<Constructor>>,
-    cores: HashSet<Symbol>,
+    cores: Vec<Symbol>,
+    vectors: Vec<(Symbol, Value)>,
     pub(crate) groups: Groups,
     made: u64,
 }
@@ -336,7 +337,15 @@ impl Symbols {
 
     pub(crate) fn name_types(&mut self) {
         self.cores = TYPES.map(|name| self.intern(name)).into();
-        self.groups.vector = Some(self.intern("vector"));
+        let vector = self.intern("vector");
+        self.vectors = ELEMENTS
+            .map(|element| {
+                let named = self.intern(&format!("(vector :{})", element.name()));
+                let written = [Value::Symbol(vector.clone()), Value::Keyword(self.intern(element.name()))];
+                (named, Value::list(&written))
+            })
+            .into();
+        self.groups.vector = Some(vector);
         for (group, types) in GROUPS {
             let group = self.intern(group);
             let types: Vec<Symbol> = types.iter().map(|name| self.intern(name)).collect();
@@ -350,6 +359,18 @@ impl Symbols {
 
     pub(crate) fn is_core_type(&self, name: &Symbol) -> bool {
         self.cores.contains(name) || (self.groups.has(name) && modules::split(name.name()).is_none())
+    }
+
+    pub(crate) fn core_type(&self, at: usize) -> &Symbol {
+        &self.cores[at]
+    }
+
+    pub(crate) fn is_width(&self, name: &Symbol) -> bool {
+        self.cores[..WIDTHS.len()].contains(name)
+    }
+
+    pub(crate) fn vector_of(&self, element: Element) -> &(Symbol, Value) {
+        &self.vectors[element as usize]
     }
 
     pub(crate) fn group(&mut self, name: &Symbol, module: &Rc<str>, types: &[Symbol]) -> bool {
