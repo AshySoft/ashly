@@ -17,8 +17,8 @@ fn keyword_gives_the_keyword_of_a_string_in_lower_case() {
 #[test]
 fn a_keyword_made_of_a_string_is_the_one_the_reader_makes_of_it() {
     for name in [
-        "elf", "Elf", "+", "a.b", "a..b", "./x", "a/b", "#user/x", "1+", "&a", "|a|", "a:b", "x-1", "élan", "42", "-7",
-        "1.5", "0xff", "true", "FALSE", ".", "#", "#x",
+        "elf", "Elf", "+", "a.b", "a..b", "./x", "a/b", "#user/x", "1+", "&a", "|a|", "x-1", "élan", "42", "-7", "1.5",
+        "0xff", "true", "FALSE", ".", "#", "#x",
     ] {
         assert_eq!(
             load(&format!("(list (= (keyword \"{name}\") :{name}) (keyword? (keyword \"{name}\")))")),
@@ -31,7 +31,7 @@ fn a_keyword_made_of_a_string_is_the_one_the_reader_makes_of_it() {
 fn a_string_no_keyword_can_be_written_with_is_an_error() {
     for text in [
         "", " ", "a b", " a", "a ", "a\nb", "(a)", "a)", "{a}", "'a", "`a", ",a", "a;b", "...", "a...", "42...", ":",
-        ":a", "::a", ":A", ":a b",
+        ":a", "::a", ":A", ":a b", "a:b", "a:",
     ] {
         let shown = text.replace('\n', "\\n");
         assert_eq!(load(&format!("(list\n  (keyword \"{text}\"))")), format!("2:3: not a name: \"{shown}\""));
@@ -68,7 +68,7 @@ fn symbol_gives_the_symbol_of_a_string_in_lower_case() {
 fn a_symbol_made_of_a_string_is_the_one_the_reader_makes_of_it() {
     for name in [
         "elf", "Elf", "+", "-", "a.b", "a..b", "a/b", "#user/x", "/", "//", "/=", "1+", "1/2", "1.", ".5", "&a", "|a|",
-        "a:b", "a#", "x-1", "élan", "...", "nil", "quote", "-x0",
+        "a#", "x-1", "élan", "...", "nil", "quote", "-x0",
     ] {
         assert_eq!(
             load(&format!("(list (= (symbol \"{name}\") '{name}) (= (symbol (string '{name})) '{name}))")),
@@ -99,6 +99,8 @@ fn a_string_that_reads_as_no_symbol_of_its_name_is_an_error() {
         ":",
         ":a",
         "::a",
+        "a:b",
+        "a::b",
         "42",
         "-7",
         "+7",

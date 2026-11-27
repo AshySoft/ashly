@@ -143,10 +143,7 @@ fn a_variable_may_have_a_core_operators_name() {
 #[test]
 fn a_slash_that_parts_no_module_from_a_name_belongs_to_a_plain_name() {
     assert_eq!(load("(fn a/2 () 'half) (list (a/2) (#user/a/2))"), "(half half)");
-    assert_eq!(
-        load("(let ((a/2 1) (a/1.5 2) (a/true 3) (a/:b 4) (a/#b 5)) (list a/2 a/1.5 a/true a/:b a/#b))"),
-        "(1 2 3 4 5)"
-    );
+    assert_eq!(load("(let ((a/2 1) (a/1.5 2) (a/true 3) (a/#b 4)) (list a/2 a/1.5 a/true a/#b))"), "(1 2 3 4)");
     assert_eq!(load("(fn /= (a b) (not (= a b))) (list (/= 1 2) (#user//= 1 1) (/ 6 2))"), "(true false 3)");
     assert_eq!(load("(fn #user//= (a) a) (/= 1)"), "1");
     assert_eq!(

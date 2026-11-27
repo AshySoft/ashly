@@ -228,7 +228,7 @@ impl<'a> Reader<'a> {
             Some(Ok(number)) => return Ok(number),
             Some(Err(kind)) => kind,
             None if token == ":" => ErrorKind::LoneColon,
-            None if token == "." || token.starts_with("::") => ErrorKind::Unreadable(culprit(token)),
+            None if token == "." || has_colon(token) => ErrorKind::Unreadable(culprit(token)),
             None if modules::is_marked(token) == Some(false) => ErrorKind::Unreadable(culprit(token)),
             None => return symbol(token, symbols, shorts).map_err(|kind| kind.at(at)),
         };
@@ -305,7 +305,11 @@ pub(crate) fn is_symbol(name: &str) -> bool {
 }
 
 fn is_token(text: &str) -> bool {
-    undotted(text) == text && !text.contains(ends_token)
+    undotted(text) == text && !text.contains(ends_token) && !has_colon(text)
+}
+
+fn has_colon(token: &str) -> bool {
+    token.chars().skip(1).any(|next| next == ':')
 }
 
 fn ends_token(next: char) -> bool {

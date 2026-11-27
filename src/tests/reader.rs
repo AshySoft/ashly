@@ -170,13 +170,14 @@ fn a_lone_colon_is_refused() {
 }
 
 #[test]
-fn a_keyword_has_one_colon_before_its_name() {
-    for token in ["::elf", "::", ":::::::elf", "::42", "::a/b"] {
+fn no_token_holds_a_colon_but_a_keywords_leading_one() {
+    for token in
+        ["::elf", "::", ":::::::elf", "::42", "::a/b", ":a:b", ":a::", "a::b", "a:", "foo::::::bar", "#a/b:c", "a/:b"]
+    {
         assert_eq!(read(&format!("(a {token})")), format!("1:4: unreadable token: {token}"));
         assert_eq!(read(&format!("{{{token} 1}}")), format!("1:2: unreadable token: {token}"));
     }
     assert_eq!(read("::..."), "1:1: unreadable token: ::");
-    assert_eq!(read("(:a:b :a:: a::b a:)"), "(:a:b :a:: a::b a:)");
 }
 
 #[test]
