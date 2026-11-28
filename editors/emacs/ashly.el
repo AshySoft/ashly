@@ -75,7 +75,7 @@
   "Defining forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-core-macros
-  '("and" "compose" "dec" "inc" "once-only" "or" "partial" "typecase" "until" "with-gensyms")
+  '("and" "compose" "dec" "inc" "once-only" "or" "partial" "time" "typecase" "until" "with-gensyms")
   "Macros of core, kept current by the ashly names check.")
 
 (defconst ashly-core-functions
@@ -285,6 +285,7 @@
     ("take-while" "(take-while function series)")
     ("tan" "(tan angle)")
     ("tanh" "(tanh number)")
+    ("time" "(time form)")
     ("title-case" "(title-case string)")
     ("trim" "(trim string :of false :start true :end true)")
     ("type" "(type value)")
