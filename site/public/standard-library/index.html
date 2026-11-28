@@ -97,6 +97,8 @@
 <dl>
 <dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#urandom"><code>(#os/urandom count)</code></a></dt>
 <dd>An integer of that many random bits</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#time"><code>(#os/time)</code></a></dt>
+<dd>Microseconds since 1970</dd>
 </dl>
 <p>These functions are in the standard library module <code>/os</code>, so a file loads it with <code>(load /os)</code> before calling them.</p>
 <h3 id="urandom"><a class="zola-anchor" href="#urandom" aria-label="Anchor link for: urandom"><code>(#os/urandom count)</code></a></h3>
@@ -104,7 +106,12 @@
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /os)               </span><span style="color: #7D8792;">; true</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#os/</span><span>urandom </span><span style="color: #F6AB6B;">0</span><span>)          </span><span style="color: #7D8792;">; 0</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">&lt;</span><span> (</span><span style="color: #91A0B1;">#os/</span><span>urandom </span><span style="color: #F6AB6B;">8</span><span>) </span><span style="color: #F6AB6B;">256</span><span>)  </span><span style="color: #7D8792;">; true</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#os/</span><span>urandom </span><span style="color: #F6AB6B;">-1</span><span>)         </span><span style="color: #7D8792;">; error: count below 0: -1</span></span></code></pre><h2 id="random"><a class="zola-anchor" href="#random" aria-label="Anchor link for: random">/random</a></h2>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#os/</span><span>urandom </span><span style="color: #F6AB6B;">-1</span><span>)         </span><span style="color: #7D8792;">; error: count below 0: -1</span></span></code></pre><h3 id="time"><a class="zola-anchor" href="#time" aria-label="Anchor link for: time"><code>(#os/time)</code></a></h3>
+<p>Gives the system clock's time as an integer, the microseconds since the start of 1970 in UTC. It follows the clock as it is set, so it can jump when the clock is corrected, and tells when something happened rather than how long it took.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /os)                            </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">int?</span><span> (</span><span style="color: #91A0B1;">#os/</span><span>time))                     </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">&lt;</span><span style="color: #F6AB6B;"> 1_700_000_000_000_000</span><span> (</span><span style="color: #91A0B1;">#os/</span><span>time))  </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#os/</span><span>time </span><span style="color: #F6AB6B;">1</span><span>)                          </span><span style="color: #7D8792;">; error: wrong number of arguments: #/os/time</span></span></code></pre><h2 id="random"><a class="zola-anchor" href="#random" aria-label="Anchor link for: random">/random</a></h2>
 <p><code>/random</code> holds random numbers, drawn from the operating system:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> /random)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>

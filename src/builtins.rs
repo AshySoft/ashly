@@ -3,6 +3,7 @@ use std::f64::consts::PI;
 use std::iter;
 use std::rc::Rc;
 use std::slice;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::analyzer::{elements, items};
 use crate::bits::{self, Logic};
@@ -106,6 +107,7 @@ pub(crate) enum Builtin {
     Written,
     Sleep,
     Urandom,
+    Time,
     Unsigned,
     Abs,
     Signum,
@@ -187,6 +189,7 @@ impl Builtin {
             "written" => Self::Written,
             "sleep" => Self::Sleep,
             "urandom" => Self::Urandom,
+            "time" => Self::Time,
             "unsigned" => Self::Unsigned,
             "near" => Self::Near,
             "gather" => Self::Gather,
@@ -608,6 +611,7 @@ pub(crate) fn compute(
         (Builtin::TypeGroups, [name]) => type_groups(name, symbols),
         (Builtin::IsGroup, [name]) => Ok(truth(is_group(name, symbols))),
         (Builtin::Gensym, given) => gensym(given, symbols),
+        (Builtin::Time, []) => Ok(Value::Integer(time())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::Symbol, [value]) => symbol(value, symbols),
         (Builtin::Number, [value]) => read_number(value),
@@ -1090,6 +1094,14 @@ fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
         return Ok(value.clone());
     }
     Ok(Value::Keyword(symbols.intern(&name(value, is_keyword)?)))
+}
+
+fn time() -> i64 {
+    let micros = |duration: Duration| i64::try_from(duration.as_micros()).unwrap_or(i64::MAX);
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(since) => micros(since),
+        Err(before) => -micros(before.duration()),
+    }
 }
 
 fn gensym(given: &[Value], symbols: &mut Symbols) -> Result<Value, ErrorKind> {

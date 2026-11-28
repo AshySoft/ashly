@@ -18,6 +18,9 @@ true
 [`(#os/urandom count)`](#urandom)
 : An integer of that many random bits
 
+[`(#os/time)`](#time)
+: Microseconds since 1970
+
 These functions are in the standard library module `/os`, so a file loads it with `(load /os)` before calling them.
 
 ### `(#os/urandom count)` {#urandom}
@@ -29,6 +32,17 @@ Takes a count not below 0 and gives an integer made of that many random bits fro
 (#os/urandom 0)          ; 0
 (< (#os/urandom 8) 256)  ; true
 (#os/urandom -1)         ; error: count below 0: -1
+```
+
+### `(#os/time)` {#time}
+
+Gives the system clock's time as an integer, the microseconds since the start of 1970 in UTC. It follows the clock as it is set, so it can jump when the clock is corrected, and tells when something happened rather than how long it took.
+
+```ashly
+(load /os)                            ; true
+(int? (#os/time))                     ; true
+(< 1_700_000_000_000_000 (#os/time))  ; true
+(#os/time 1)                          ; error: wrong number of arguments: #/os/time
 ```
 
 ## /random {#random}

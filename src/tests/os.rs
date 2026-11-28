@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use super::{interpreter, load, loaded_in_turn, shown};
 
 fn os(text: &str) -> String {
@@ -43,4 +45,19 @@ fn the_host_loads_no_standard_module() {
     for name in ["/os", "/random"] {
         assert_eq!(shown(interpreter().load_module(name, "1")), format!("1:1: reserved name: {name}"));
     }
+}
+
+#[test]
+fn time_gives_the_system_clocks_microseconds_since_1970() {
+    let micros = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_micros();
+    let before = micros();
+    let shown = os("(#os/time)");
+    let after = micros();
+    let time: u128 = shown.replace('_', "").parse().unwrap();
+    assert!((before..=after).contains(&time), "{before} {time} {after}");
+}
+
+#[test]
+fn time_takes_nothing() {
+    assert_eq!(os("(#os/time 1)"), "2:1: wrong number of arguments: #/os/time");
 }
