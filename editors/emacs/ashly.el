@@ -69,7 +69,7 @@
   "Defining forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-core-macros
-  '("and" "dec" "inc" "once-only" "or" "until" "with-gensyms")
+  '("and" "dec" "inc" "once-only" "or" "typecase" "until" "with-gensyms")
   "Macros of core, kept current by the ashly names check.")
 
 (defconst ashly-core-functions
@@ -282,6 +282,7 @@
     ("type-group?" "(type-group? name)")
     ("type-groups" "(type-groups type)")
     ("type?" "(type? value type)")
+    ("typecase" "(typecase key clause more...)")
     ("uint16" "(uint16 integer)")
     ("uint32" "(uint32 integer)")
     ("uint64" "(uint64 integer)")
@@ -352,7 +353,8 @@ The ashly names check keeps them current.")
 (defconst ashly-indent-specs
   '(("fn" . defun) ("macro" . defun) ("method" . defun)
     ("record" . 1) ("type-group" . 1) ("let" . 1) ("flet" . 1) ("for" . 1) ("while" . 1)
-    ("until" . 1) ("block" . 1) ("case" . 1) ("with-gensyms" . 1) ("once-only" . 1) ("begin" . 0))
+    ("until" . 1) ("block" . 1) ("case" . 1) ("typecase" . 1) ("with-gensyms" . 1) ("once-only" . 1)
+    ("begin" . 0))
   "How forms indent: `defun' as a definition, N to indent N arguments specially.")
 
 (defun ashly--local-function-p (state)

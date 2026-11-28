@@ -83,6 +83,7 @@
                   "(let ((a 1)\n      (b 2))\n  (+ a b))"
                   "(for (x xs)\n  (print x))"
                   "(case x\n  (a 1)\n  (b 2))"
+                  "(typecase x\n  (:int 1)\n  (:string 2))"
                   "(flet ((helper (x)\n         (+ x 1)))\n  (helper 2))"
                   "(if a\n    1\n    b)"
                   "(list 1\n      2)"))
