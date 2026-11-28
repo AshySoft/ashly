@@ -2929,8 +2929,8 @@ user> (quote (+ 1 2))
 (+ 1 2)
 user> `(a ,(+ 1 2))
 (a 3)
-user> (gensym)
-g1
+user> (gensym :prefix 'value)
+#:value1
 ```
 
 [`(quote form)`](#quote)
@@ -2951,7 +2951,7 @@ g1
 [`,@form`](#backquote)
 : A sequence's elements in a template
 
-[`(gensym)`](#gensym)
+[`(gensym :prefix 'g)`](#gensym)
 : A symbol equal to no other
 
 [`(with-gensyms (name...) form more...)`](#with-gensyms)
@@ -2988,26 +2988,32 @@ Special form. Gives the form as data, except that each `,form` in it is evaluate
 `(a ,@1)                     ; error: not a list or a vector: 1
 ```
 
-### `(gensym)` {#gensym}
+### `(gensym :prefix 'g)` {#gensym}
 
-Gives a fresh symbol, for a macro to name a variable that cannot clash with one of the caller's.
+Gives a fresh symbol, for a macro to name a variable that cannot clash with one of the caller's. It is named after `:prefix`, a symbol or a string, and a count kept for that prefix, and it prints with `#:` before its name. Reading `#:` and a name gives another fresh symbol, so a symbol `gensym` makes is equal to no symbol you write, and never means one of core's functions whatever its name.
 
 ```ashly
+(gensym)                 ; #:g1
+(gensym :prefix 'value)  ; #:value1
+(gensym :prefix 'value)  ; #:value2
+(= (gensym) 'g2)         ; false
 (macro twice (form)
-  (let ((value (gensym)))
+  (let ((value (gensym :prefix 'value)))
     `(let ((,value ,form)) (+ ,value ,value))))
+(expand '(twice (f)))    ; (let ((#:value3 (f))) (+ #:value3 #:value3))
 (let ((value 1)) (twice (+ value 4)))  ; 10
 ```
 
 ### `(with-gensyms (name...) form more...)` {#with-gensyms}
 
-Macro. Binds each name to what [`gensym`](#gensym) gives, around the forms.
+Macro. Binds each name to what [`gensym`](#gensym) gives with the name as its prefix, around the forms, so an expansion names its symbols after the names.
 
 ```ashly
 (macro swap (a b)
   (with-gensyms (held)
     `(let ((,held ,a))
        (set ,a ,b ,b ,held))))
+(expand '(swap x y))                       ; (let ((#:held1 x)) (set x y y #:held1))
 (let ((x 1) (y 2)) (swap x y) (list x y))  ; (2 1)
 ```
 

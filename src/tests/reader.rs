@@ -317,6 +317,28 @@ fn a_plain_name_may_hold_slashes() {
 }
 
 #[test]
+fn a_hash_and_a_colon_before_a_plain_name_read_as_an_uninterned_symbol_of_its_own() {
+    assert_eq!(read("#:Value #:rest... '#:a"), "#:value #:rest ... '#:a");
+    assert_eq!(
+        load("(list (= '#:a 'a) (= '#:a '#:a) (let ((s '#:a)) (= s s)) (string '#:a) (keyword '#:a))"),
+        "(false false true \"a\" :a)"
+    );
+    assert_eq!(load("(let ((#:a 1)) #:a)"), "1:1: undefined variable: #:a");
+}
+
+#[test]
+fn a_hash_and_a_colon_before_anything_but_a_plain_name_are_refused() {
+    for token in ["#:", "#:1", "#:#a", "#:a:b", "#::a", "#:#/a", "#:true"] {
+        assert_eq!(read(token), format!("1:1: unreadable token: {token}"), "{token}");
+    }
+}
+
+#[test]
+fn an_uninterned_quote_prints_as_a_list() {
+    assert_eq!(load("'(#:quote x)"), "(#:quote x)");
+}
+
+#[test]
 fn a_hash_before_anything_but_a_name_is_refused() {
     assert_eq!(read("(call #'car x)"), "1:7: unreadable token: #");
     for token in [
@@ -324,7 +346,6 @@ fn a_hash_before_anything_but_a_name_is_refused() {
         "##foo",
         "##/foo",
         "#\\a",
-        "#:a",
         "#1",
         "#1.5",
         "#99999999999999999999",

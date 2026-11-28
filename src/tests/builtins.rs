@@ -78,7 +78,6 @@ fn each_builtin_function_refuses_a_wrong_number_of_arguments() {
         "(rest 1 2)",
         "(=)",
         "(not)",
-        "(gensym 1)",
         "(-)",
         "(/)",
         "(=)",
@@ -180,9 +179,40 @@ fn each_predicate_is_true_only_of_its_own_kind() {
 #[test]
 fn gensym_gives_fresh_symbols_counted_per_interpreter() {
     let mut interpreter = interpreter();
-    assert_eq!(shown(interpreter.load("(list (gensym) (gensym))")), "(g1 g2)");
-    assert_eq!(shown(interpreter.load("(gensym)")), "g3");
-    assert_eq!(load("(gensym)"), "g1");
+    assert_eq!(shown(interpreter.load("(list (gensym) (gensym))")), "(#:g1 #:g2)");
+    assert_eq!(shown(interpreter.load("(gensym)")), "#:g3");
+    assert_eq!(load("(gensym)"), "#:g1");
+}
+
+#[test]
+fn gensym_names_a_symbol_after_its_prefix_counted_on_its_own() {
+    assert_eq!(
+        load(
+            "(list (gensym :prefix 'value) (gensym :prefix \"Item\") (gensym :prefix :k) (gensym :prefix 'value) (gensym))"
+        ),
+        "(#:value1 #:item1 #:k1 #:value2 #:g1)"
+    );
+}
+
+#[test]
+fn a_prefix_is_a_symbol_or_a_string_that_with_a_count_reads_as_a_plain_name() {
+    assert_eq!(load("(gensym :prefix \"a b\")"), "1:1: not a name: \"a b\"");
+    assert_eq!(load("(gensym :prefix \"\")"), "1:1: not a name: \"\"");
+    assert_eq!(load("(gensym :prefix '-)"), "1:1: not a name: -");
+    assert_eq!(load("(gensym :prefix '#user/a)"), "1:1: not a name: #user/a");
+    assert_eq!(load("(gensym :prefix 1)"), "1:1: not a symbol or a string: 1");
+    assert_eq!(load("(gensym 1)"), "1:1: not a keyword: 1");
+}
+
+#[test]
+fn an_uninterned_symbol_means_only_itself_whatever_its_name() {
+    assert_eq!(
+        load("(for (_ 7) (gensym :prefix 'int)) (call (gensym :prefix 'int) 300)"),
+        "1:35: undefined function: #:int8"
+    );
+    assert_eq!(load("(macro m () (list (gensym :prefix 'if) 1 2 3)) (m)"), "1:48: undefined function: #:if1");
+    assert_eq!(load("(macro v () (gensym :prefix 'pi)) (v)"), "1:35: undefined variable: #:pi1");
+    assert_eq!(load("(list (let ((#:if 1)) 2) (flet ((#:list () 3)) 4))"), "(2 4)");
 }
 
 #[test]
@@ -421,7 +451,7 @@ fn composes_last_function_takes_every_argument() {
 
 #[test]
 fn a_composed_name_is_a_function_as_its_file_reads_it_called_directly() {
-    assert_eq!(load("(expand '(compose not zero?))"), "(fn (g1...) (not (zero? g1...)))");
+    assert_eq!(load("(expand '(compose not zero?))"), "(fn (#:arguments1...) (not (zero? #:arguments1...)))");
     assert_eq!(load("(fn double (x) (* x 2)) (map (compose double abs) '(-3 4))"), "(6 8)");
     assert_eq!(load("(flet ((twice (x) (* x 2))) (map (compose twice abs) '(-3 4)))"), "(6 8)");
     assert_eq!(load("(let ((f 'abs)) (call (compose not f) -1))"), "1:23: undefined function: f");
@@ -429,7 +459,10 @@ fn a_composed_name_is_a_function_as_its_file_reads_it_called_directly() {
 
 #[test]
 fn a_composed_form_is_evaluated_once_in_order_and_called_through_call() {
-    assert_eq!(load("(expand '(compose not (is 3)))"), "(let ((g2 (is 3))) (fn (g1...) (not (call g2 g1...))))");
+    assert_eq!(
+        load("(expand '(compose not (is 3)))"),
+        "(let ((#:function1 (is 3))) (fn (#:arguments1...) (not (call #:function1 #:arguments1...))))"
+    );
     let once = "(let ((made 0)) (let ((f (compose not (begin (set made (+ made 1)) (is 3))))) (list (filter f '(1 3 3)) (filter f '(3)) made)))";
     assert_eq!(load(once), "((1) () 1)");
     let order = "(let ((order ())) (compose (begin (set order (cons 'a order)) 'not) (begin (set order (cons 'b order)) 'zero?)) (reverse order))";

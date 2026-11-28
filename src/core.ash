@@ -4,7 +4,7 @@
       `(if ,a (and ,b ,@more) false)))
 
 (macro or (a b more...)
-  (let ((value (gensym)))
+  (let ((value (gensym :prefix 'value)))
     `(let ((,value ,a))
        (if ,value ,value ,(if (empty? more) b `(or ,b ,@more))))))
 
@@ -126,11 +126,11 @@
     (walk form ())))
 
 (macro with-gensyms (names form more...)
-  `(let ,(map (fn (name) `(,name (gensym))) names) ,form ,@more))
+  `(let ,(map (fn (name) `(,name (gensym :prefix ',name))) names) ,form ,@more))
 
 (macro once-only (names form more...)
-  (let ((fresh (map (fn (_) (gensym)) names)))
-    `(with-gensyms ,fresh
+  (let ((fresh (map (fn (name) (gensym :prefix name)) names)))
+    `(let ,(map (fn ((symbol name)) `(,symbol (gensym :prefix ',name))) (zip fresh names))
        (list 'let
              (list ,@(map (fn ((symbol name)) `(list ,symbol ,name)) (zip fresh names)))
              (let ,(zip names fresh) ,form ,@more)))))
@@ -151,11 +151,11 @@
             value)))))
 
 (macro compose (f more...)
-  (let ((given (gensym)) (held ()))
+  (let ((given (gensym :prefix 'arguments)) (held ()))
     (flet ((called (part arguments)
              (if (symbol? part)
                  `(,part ,@arguments)
-                 (let ((name (gensym)))
+                 (let ((name (gensym :prefix 'function)))
                    (set held (cons (list name part) held))
                    `(call ,name ,@arguments)))))
       (let ((parts (reverse (cons f more))))

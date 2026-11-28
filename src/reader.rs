@@ -14,6 +14,7 @@ pub(crate) const QUOTE: &str = "quote";
 pub(crate) const BACKQUOTE: &str = "backquote";
 pub(crate) const DOTS: &str = "...";
 pub(crate) const VECTOR: &str = "vector-of";
+pub(crate) const UNINTERNED: &str = "#:";
 
 pub(crate) struct Reader<'a> {
     text: &'a str,
@@ -228,6 +229,10 @@ impl<'a> Reader<'a> {
             Some(Ok(number)) => return Ok(number),
             Some(Err(kind)) => kind,
             None if token == ":" => ErrorKind::LoneColon,
+            None if token.starts_with(UNINTERNED) => match uninterned(token) {
+                Some(symbol) => return Ok(symbol),
+                None => ErrorKind::Unreadable(culprit(token)),
+            },
             None if token == "." || has_colon(token) => ErrorKind::Unreadable(culprit(token)),
             None if modules::is_marked(token) == Some(false) => ErrorKind::Unreadable(culprit(token)),
             None => return symbol(token, symbols, shorts).map_err(|kind| kind.at(at)),
@@ -271,6 +276,15 @@ fn symbol(token: &str, symbols: &mut Symbols, shorts: &Shorts) -> Result<Value, 
         (_, Some(keyword)) => Value::Keyword(symbols.intern(keyword)),
         (name, None) => Value::Symbol(symbols.intern(name)),
     })
+}
+
+fn uninterned(token: &str) -> Option<Value> {
+    let name = token.strip_prefix(UNINTERNED)?.to_lowercase();
+    is_plain(&name).then(|| Value::Symbol(Symbol::fresh(&name)))
+}
+
+pub(crate) fn is_plain(name: &str) -> bool {
+    !name.starts_with(OWN) && is_symbol(name)
 }
 
 fn whole(name: String, shorts: &Shorts) -> Result<String, ErrorKind> {

@@ -94,7 +94,7 @@ fn macros_expand_in_a_whiles_test_and_forms() {
     assert_eq!(load("(let ((n 0)) (while (and (< n 9) (or false (< n 4))) (and true (set n (+ n 1)))) n)"), "4");
     assert_eq!(
         load("(expand-all '(while (and a b) (or c d e)))"),
-        "(while (if a b false) (let ((g1 c)) (if g1 g1 (let ((g2 d)) (if g2 g2 e)))))"
+        "(while (if a b false) (let ((#:value1 c)) (if #:value1 #:value1 (let ((#:value2 d)) (if #:value2 #:value2 e)))))"
     );
 }
 

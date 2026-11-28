@@ -253,5 +253,5 @@ fn next_takes_a_generator_alone() {
 
 #[test]
 fn next_leaves_the_count_gensym_names_by_alone() {
-    each(&[("(let ((a (gensym)) (x (next (counter 1)))) (list a (gensym)))", "(g1 g2)")]);
+    each(&[("(let ((a (gensym)) (x (next (counter 1)))) (list a (gensym)))", "(#:g1 #:g2)")]);
 }

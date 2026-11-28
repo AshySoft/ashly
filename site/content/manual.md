@@ -326,7 +326,7 @@ user> (list 'elf-king '1+ '/= 'ok? '<-)
 (elf-king 1+ /= ok? <-)
 ```
 
-A few rules keep the reader unambiguous. A colon may only start a keyword. `#` stands only before a name, to give its module. A name ending in `...` reads as the name followed by `...`, which spreads it in a call. `true` and `false` read as the two booleans, so neither is a symbol:
+A few rules keep the reader unambiguous. A colon may only start a keyword. `#` stands only before a name, to give its module, or before a colon and a name, to make a fresh symbol no other equals, as [`gensym`](@/core-reference.md#gensym) does. A name ending in `...` reads as the name followed by `...`, which spreads it in a call. `true` and `false` read as the two booleans, so neither is a symbol:
 
 ```ashly-repl
 user> 'a:b

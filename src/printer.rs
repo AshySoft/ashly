@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::analyzer::items;
 use crate::code::Within;
-use crate::reader::{BACKQUOTE, QUOTE, VECTOR};
+use crate::reader::{BACKQUOTE, QUOTE, UNINTERNED, VECTOR};
 use crate::record::Record;
 use crate::strings::write_text;
 use crate::table::Table;
@@ -70,7 +70,7 @@ impl Value {
                 Self::Empty => f.write_str("()"),
                 Self::False => f.write_str("false"),
                 Self::True => f.write_str("true"),
-                Self::Symbol(symbol) => f.write_str(symbol.name()),
+                Self::Symbol(symbol) => write_symbol(symbol, f),
                 Self::Keyword(symbol) => write!(f, ":{}", symbol.name()),
                 Self::Cons(cell) => f.write_str(list(cell, &mut pending)),
                 Self::Integer(_) | Self::Big(_) | Self::Float(_) => write_number(value, f, groups),
@@ -183,6 +183,9 @@ impl<T: Named + ?Sized> Named for &mut T {
 
 impl Named for Symbol {
     fn named(&self, out: &mut Out) -> Result<(), Stop> {
+        if !self.is_interned() {
+            out.put(UNINTERNED)?;
+        }
         out.put(self.name())
     }
 }
@@ -570,13 +573,23 @@ fn all_dots(value: &Value) -> bool {
 }
 
 pub(crate) fn is_vector(first: &Value) -> bool {
-    matches!(first, Value::Symbol(operator) if operator.name() == VECTOR)
+    matches!(first, Value::Symbol(operator) if operator.is_interned() && operator.name() == VECTOR)
+}
+
+fn write_symbol(symbol: &Symbol, f: &mut impl Write) -> fmt::Result {
+    if !symbol.is_interned() {
+        f.write_str(UNINTERNED)?;
+    }
+    f.write_str(symbol.name())
 }
 
 pub(crate) fn short_form(cell: &Cons) -> Option<(&'static str, &Value)> {
     let (Value::Symbol(operator), Value::Cons(rest)) = (&cell.first, &cell.rest) else {
         return None;
     };
+    if !operator.is_interned() {
+        return None;
+    }
     let prefix = match operator.name() {
         QUOTE => "'",
         BACKQUOTE => "`",

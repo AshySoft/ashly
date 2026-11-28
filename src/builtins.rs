@@ -607,7 +607,7 @@ pub(crate) fn compute(
         (Builtin::GroupTypes, [group]) => group_types(group, symbols),
         (Builtin::TypeGroups, [name]) => type_groups(name, symbols),
         (Builtin::IsGroup, [name]) => Ok(truth(is_group(name, symbols))),
-        (Builtin::Gensym, []) => Ok(Value::Symbol(symbols.gensym())),
+        (Builtin::Gensym, given) => gensym(given, symbols),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::Symbol, [value]) => symbol(value, symbols),
         (Builtin::Number, [value]) => read_number(value),
@@ -1090,6 +1090,15 @@ fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
         return Ok(value.clone());
     }
     Ok(Value::Keyword(symbols.intern(&name(value, is_keyword)?)))
+}
+
+fn gensym(given: &[Value], symbols: &mut Symbols) -> Result<Value, ErrorKind> {
+    let [prefix] = options(given, ["prefix"])?;
+    let prefix = match prefix {
+        Some(prefix) => name(prefix, |name| reader::is_plain(&format!("{name}1")))?,
+        None => "g".to_owned(),
+    };
+    Ok(Value::Symbol(symbols.gensym(&prefix)))
 }
 
 fn symbol(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {

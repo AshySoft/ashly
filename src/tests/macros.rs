@@ -247,8 +247,9 @@ fn once_only_gives_its_last_form_around_fresh_symbols() {
 
 #[test]
 fn names_for_fresh_symbols_are_names() {
+    assert_eq!(load("(with-gensyms (1) 2)"), "1:1: not a name: 1");
+    assert_eq!(load("(once-only (1) 2)"), "1:1: not a symbol or a string: 1");
     for name in ["with-gensyms", "once-only"] {
-        assert_eq!(load(&format!("({name} (1) 2)")), "1:1: not a name: 1");
         assert_eq!(load(&format!("({name} ())")), format!("1:1: wrong number of arguments: {name}"));
         assert_eq!(
             load(&format!("({name} a 2)")),

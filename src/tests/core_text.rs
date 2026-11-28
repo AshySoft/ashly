@@ -58,7 +58,7 @@ fn a_core_macro_is_not_a_function() {
 
 #[test]
 fn loading_core_leaves_the_gensym_count_at_its_start() {
-    assert_eq!(shown(interpreter().load("(gensym)")), "g1");
+    assert_eq!(shown(interpreter().load("(gensym)")), "#:g1");
 }
 
 fn expanded(form: &str) -> String {
@@ -144,7 +144,7 @@ fn expand_all_expands_the_macros_inside_a_local_function() {
 
 #[test]
 fn expand_all_expands_the_forms_an_expansion_holds() {
-    assert_eq!(expanded("(or a (and b c))"), "(let ((g1 a)) (if g1 g1 (if b c false)))");
+    assert_eq!(expanded("(or a (and b c))"), "(let ((#:value1 a)) (if #:value1 #:value1 (if b c false)))");
 }
 
 #[test]

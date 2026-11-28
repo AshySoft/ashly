@@ -432,20 +432,26 @@ impl Interpreter {
         Rc::clone(&self.module(self.calling()).name)
     }
 
-    fn named(&self, name: &str) -> Culprit {
-        culprit(modules::shown_variable(name, &self.caller()))
+    fn named(&self, name: &Symbol) -> Culprit {
+        if !name.is_interned() {
+            return culprit(name);
+        }
+        culprit(modules::shown_variable(name.name(), &self.caller()))
     }
 
-    fn called(&self, name: &str) -> Culprit {
-        culprit(self.shown(name, &self.caller()))
+    fn called(&self, name: &Symbol) -> Culprit {
+        if !name.is_interned() {
+            return culprit(name);
+        }
+        culprit(self.shown(name.name(), &self.caller()))
     }
 
     fn undefined_function(&self, global: usize) -> Error {
-        self.fail(ErrorKind::UndefinedFunction(self.called(self.operators.names[global].name())))
+        self.fail(ErrorKind::UndefinedFunction(self.called(&self.operators.names[global])))
     }
 
     fn undefined_variable(&self, global: usize) -> Error {
-        self.fail(ErrorKind::UndefinedVariable(self.named(self.globals.names[global].name())))
+        self.fail(ErrorKind::UndefinedVariable(self.named(&self.globals.names[global])))
     }
 
     fn steps(&mut self) -> Result<Value, Error> {
@@ -1553,7 +1559,7 @@ impl Interpreter {
                 self.enter(code, env, count, tail)
             }
             Err(unfit) => {
-                let name = self.called(self.operators.names[global].name());
+                let name = self.called(&self.operators.names[global]);
                 Err(self.fail(match unfit {
                     Unfit::Count => ErrorKind::ArgumentCount(name),
                     Unfit::None(types) => ErrorKind::NoMethod(name, types),
@@ -1579,7 +1585,7 @@ impl Interpreter {
         match methods.add(method, loaded) {
             Ok(()) => Ok(()),
             Err(clash) => {
-                let name = self.called(self.operators.names[*global].name());
+                let name = self.called(&self.operators.names[*global]);
                 Err(self.fail(match clash {
                     Clash::Count(count) => ErrorKind::MethodCount(name, count),
                     Clash::Twice => ErrorKind::DefinedTwice(name),
@@ -1623,7 +1629,8 @@ impl Interpreter {
 
     fn enter_fully(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
         if !accepts(code.required, code.more, count) {
-            return Err(self.fail(ErrorKind::ArgumentCount(self.called(code.called()))));
+            let called = code.name.as_ref().map_or_else(|| culprit(code.called()), |name| self.called(name));
+            return Err(self.fail(ErrorKind::ArgumentCount(called)));
         }
         let cells = code.cells;
         let m = &mut self.machine;
@@ -1739,7 +1746,7 @@ impl Interpreter {
         let core = self.operator_name(name, CORE_SOURCE).map_err(|kind| self.fail(kind))?;
         self.global(&core).ok_or_else(|| {
             let own = modules::split(name.name()).is_some() || !self.symbols.holds(name);
-            let name = if own { self.called(name.name()) } else { culprit(modules::full(CORE, name.name())) };
+            let name = if own { self.called(name) } else { culprit(modules::full(CORE, name.name())) };
             self.fail(ErrorKind::UndefinedFunction(name))
         })
     }

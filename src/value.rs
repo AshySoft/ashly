@@ -40,6 +40,7 @@ pub struct Symbol(Rc<Name>);
 struct Name {
     text: String,
     builtin: Option<Builtin>,
+    interned: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -68,7 +69,7 @@ pub(crate) struct Symbols {
     cores: Vec<Symbol>,
     vectors: Vec<(Symbol, Value)>,
     pub(crate) groups: Groups,
-    made: u64,
+    made: HashMap<String, u64>,
 }
 
 pub(crate) enum Pending {
@@ -192,11 +193,15 @@ impl Float {
 
 impl Symbol {
     pub(crate) fn fresh(name: &str) -> Self {
-        Self::of(name.to_owned())
+        Self(Rc::new(Name { text: name.to_owned(), builtin: None, interned: false }))
     }
 
-    fn of(text: String) -> Self {
-        Self(Rc::new(Name { builtin: Builtin::named(&text), text }))
+    fn interned(text: &str) -> Self {
+        Self(Rc::new(Name { text: text.to_owned(), builtin: Builtin::named(text), interned: true }))
+    }
+
+    pub(crate) fn is_interned(&self) -> bool {
+        self.0.interned
     }
 
     pub fn name(&self) -> &str {
@@ -322,7 +327,7 @@ impl Symbols {
         if let Some(interned) = self.interned.get(name) {
             return interned.clone();
         }
-        let interned = Symbol::fresh(name);
+        let interned = Symbol::interned(name);
         self.interned.insert(name.to_owned(), interned.clone());
         interned
     }
@@ -418,11 +423,12 @@ impl Symbols {
     }
 
     pub(crate) fn recount(&mut self) {
-        self.made = 0;
+        self.made.clear();
     }
 
-    pub(crate) fn gensym(&mut self) -> Symbol {
-        self.made += 1;
-        Symbol::of(format!("g{}", self.made))
+    pub(crate) fn gensym(&mut self, prefix: &str) -> Symbol {
+        let count = self.made.entry(prefix.to_owned()).or_default();
+        *count += 1;
+        Symbol::fresh(&format!("{prefix}{count}"))
     }
 }

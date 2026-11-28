@@ -290,7 +290,7 @@ fn a_global_named_by_a_generated_symbol_is_nobody_elses() {
 #[test]
 fn a_function_named_by_a_generated_symbol_is_called_by_it() {
     assert_eq!(load("(macro m () (let ((f (gensym))) `(begin (fn ,f () 1) (list (,f) (call ',f))))) (m)"), "(1 1)");
-    assert_eq!(load("(call (gensym))"), "1:1: undefined function: g1");
+    assert_eq!(load("(call (gensym))"), "1:1: undefined function: #:g1");
 }
 
 #[test]

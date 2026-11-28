@@ -613,7 +613,7 @@ impl<'a> Analyzer<'a> {
         }
         let resolved = placed(self.interpreter.operator_name(name, home.source), at)?;
         self.note(name, &resolved, home);
-        Ok(match Builtin::named(resolved.name()) {
+        Ok(match resolved.builtin() {
             Some(builtin) => Callee::Builtin(builtin, resolved),
             None => Callee::Global(resolved),
         })
@@ -791,7 +791,7 @@ impl<'a> Analyzer<'a> {
                 return malformed("flet", at);
             };
             let name = local_name(parts[0], at, "a local function")?;
-            if RESERVED.contains(&name.name()) {
+            if name.is_interned() && RESERVED.contains(&name.name()) {
                 return fail(ErrorKind::Reserved(culprit(name.name())), at);
             }
             if !names.insert(name.clone()) {
@@ -847,7 +847,7 @@ impl<'a> Analyzer<'a> {
 
     fn operator(&mut self, defined: &Value, at: Position) -> Analysis<(Symbol, Symbol)> {
         let written = name(defined, at)?;
-        if RESERVED.contains(&written.name()) {
+        if written.is_interned() && RESERVED.contains(&written.name()) {
             return fail(ErrorKind::PlainReserved(culprit(written.name())), at);
         }
         let name = self.defined(written.clone(), at)?;
@@ -977,7 +977,7 @@ impl<'a> Analyzer<'a> {
     fn var(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[variable, value] = parts else { return malformed("var", at) };
         let written = name(variable, at)?;
-        if builtins::constant(written.name()).is_some() {
+        if written.is_interned() && builtins::constant(written.name()).is_some() {
             return fail(ErrorKind::PlainReserved(culprit(written.name())), at);
         }
         let variable = self.defined(written, at)?;
@@ -1467,7 +1467,8 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
     if cell.first.is_dots() {
         return fail(ErrorKind::Misplaced(DOTS), at);
     }
-    let form = RESERVED.into_iter().find(|&reserved| reserved == operator.name()).unwrap_or("call");
+    let form =
+        RESERVED.into_iter().find(|&reserved| operator.is_interned() && reserved == operator.name()).unwrap_or("call");
     let misplaced = match form {
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
         "method" => place == Place::Inner,
