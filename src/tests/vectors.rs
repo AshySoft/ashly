@@ -606,13 +606,10 @@ fn a_call_on_empty_vectors_is_checked_as_any_other() {
 }
 
 #[test]
-fn vector_with_a_count_holds_what_take_gives() {
+fn vector_takes_no_count_and_holds_an_endless_generator_through_take() {
     each(&[
-        ("(vector :uint64 (generator (always 7)) :n 3)", "[:uint64 7 7 7]"),
-        (
-            "(list (vector :uint8 '(1 2 3) :n 2) (vector :int16 4 :n 2) (vector :float [1 2 3] :n -1))",
-            "([:uint8 1 2] [:int16 0 1] [3.0])",
-        ),
+        ("(vector :uint64 (take (generator (always 7)) 3))", "[:uint64 7 7 7]"),
+        ("(vector :uint8 '(1 2) :n 1)", "1:1: wrong number of arguments: vector"),
     ]);
 }
 

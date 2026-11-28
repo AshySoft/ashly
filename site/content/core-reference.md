@@ -2153,8 +2153,8 @@ x
 [`(generator series)`](#generator)
 : A generator of the items
 
-[`(collect series :n false)`](#collect)
-: A list of the items, or of so many
+[`(collect series)`](#collect)
+: A list of the items
 
 [`(next generator)`](#next)
 : Its next item
@@ -2183,15 +2183,14 @@ Makes a generator of any series, or of a function of one argument, which it call
 (generator (fn (a b) a))                    ; error: not a function of one argument: #<function>
 ```
 
-### `(collect series :n false)` {#collect}
+### `(collect series)` {#collect}
 
-Gives a list of a series' items. A list is given back as it is. Given `:n`, it gives a list of what [`take`](#take) gives for that count, and asks a generator for no more, so it can gather from one that never ends.
+Gives a list of a series' items. A list is given back as it is. To gather from a generator that never ends, [`take`](#take) as many items as you want first, since `take` asks a generator for no more.
 
 ```ashly
 (collect (map 'abs (generator '(-1 2 -3))))  ; (1 2 3)
 (collect 3)                                  ; (0 1 2)
-(collect (generator (always 0)) :n 2)        ; (0 0)
-(collect '(a b c) :n -1)                     ; (c)
+(collect (take (generator (always 0)) 2))    ; (0 0)
 ```
 
 ### `(next generator)` {#next}
@@ -2435,8 +2434,8 @@ user> (vector :float '(1 2))
 [`[type element...]`](#vector-literal)
 : A vector of a type, written out
 
-[`(vector type series :n false)`](#vector)
-: A vector of the items, or of so many
+[`(vector type series)`](#vector)
+: A vector of the items
 
 [`(vector-type vector)`](#vector-type)
 : The type of what it holds
@@ -2469,16 +2468,16 @@ Brackets holding only numbers are read as the vector itself. Others are read as 
 (let ((more '(2 3))) [more...])    ; error: no element to take its type from: [more...], write its type first
 ```
 
-### `(vector type series :n false)` {#vector}
+### `(vector type series)` {#vector}
 
-Makes a vector of a [series'](#series) items, such as another vector. Given `:n`, it holds what [`take`](#take) gives for that count, as [`collect`](#collect) does.
+Makes a vector of a [series'](#series) items, such as another vector. A generator that never ends goes through [`take`](#take) first, as it does for [`collect`](#collect).
 
 ```ashly
-(vector :uint8 '(1 2 3))                      ; [:uint8 1 2 3]
-(vector :float [1 2])                         ; [1.0 2.0]
-(vector :int16 4)                             ; [:int16 0 1 2 3]
-(vector :uint64 (generator (always 7)) :n 3)  ; [:uint64 7 7 7]
-(vector :int '(1))                            ; error: not a vector's type: :int
+(vector :uint8 '(1 2 3))                          ; [:uint8 1 2 3]
+(vector :float [1 2])                             ; [1.0 2.0]
+(vector :int16 4)                                 ; [:int16 0 1 2 3]
+(vector :uint64 (take (generator (always 7)) 3))  ; [:uint64 7 7 7]
+(vector :int '(1))                                ; error: not a vector's type: :int
 ```
 
 ### `(vector-type vector)` {#vector-type}

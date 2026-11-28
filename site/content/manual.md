@@ -528,14 +528,14 @@ user> (next numbers)
 1:1: no next item: #<generator in #/generator>
 ```
 
-Given a function of one argument, `generator` calls it for each value. The function gives back its argument when it has nothing more, so a function that never does makes a generator that never ends. `collect` with `:n` takes only as many values as you ask for:
+Given a function of one argument, `generator` calls it for each value. The function gives back its argument when it has nothing more, so a function that never does makes a generator that never ends. `take` asks for only as many values as you want, and `collect` gathers them:
 
 ```ashly-repl
 user> (fn powers-of-two ()
         (let ((n 1))
           (generator (fn (end) (let ((now n)) (set n (* n 2)) now)))))
 #user/powers-of-two
-user> (collect (powers-of-two) :n 5)
+user> (collect (take (powers-of-two) 5))
 (1 2 4 8 16)
 ```
 
@@ -848,14 +848,14 @@ user> (sum-to 1000000)
 500_000_500_000
 ```
 
-Collecting a generator that never ends never finishes. Ask for a number of values with `:n`, or `take` them:
+Collecting a generator that never ends never finishes, so `take` a number of values first:
 
 ```ashly-repl
 user> (fn powers-of-two ()
         (let ((n 1))
           (generator (fn (end) (let ((now n)) (set n (* n 2)) now)))))
 #user/powers-of-two
-user> (collect (powers-of-two) :n 4)
+user> (collect (take (powers-of-two) 4))
 (1 2 4 8)
 ```
 

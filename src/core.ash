@@ -153,8 +153,8 @@
 (fn ~= (x y :rel 0.000001 :abs 0.000001)
   (inner near x y rel abs))
 
-(fn vector (type series :n false)
-  (inner vector type (if n (collect series :n n) (generator? series) (collect series) series)))
+(fn vector (type series)
+  (inner vector type (if (generator? series) (collect series) series)))
 
 (fn broadcast (f value more...)
   (let ((made ()))
@@ -191,10 +191,8 @@
       (generator (collect series))
       (for (_ series) ())))
 
-(fn collect (series :n false)
-  (if n
-      (collect (take series n))
-      (list? series)
+(fn collect (series)
+  (if (list? series)
       series
       (let ((made ()))
         (for (item series)

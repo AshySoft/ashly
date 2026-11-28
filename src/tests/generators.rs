@@ -223,24 +223,15 @@ fn separate_of_a_generator_is_two_generators() {
 }
 
 #[test]
-fn collect_with_a_count_gathers_what_take_gives() {
+fn collect_takes_no_count_and_gathers_from_an_endless_generator_through_take() {
     each(&[
-        ("(collect (generator (always 7)) :n 3)", "(7 7 7)"),
+        ("(collect (take (generator (always 7)) 3))", "(7 7 7)"),
         (
-            "(list (collect '(a b c) :n 2) (collect 5 :n 2) (collect '(a b) :n 9) (collect '(a b) :n 0))",
-            "((a b) (0 1) (a b) ())",
+            "(let ((asked 0)) (list (collect (take (generator (fn (end) (set asked (+ asked 1)) asked)) 3)) asked))",
+            "((1 2 3) 3)",
         ),
-        ("(collect (counter 4) :n -2)", "(3 4)"),
-        ("(collect (counter 3) :n 'a)", "2:1: not an integer: a"),
+        ("(collect '(a b) :n 1)", "2:1: wrong number of arguments: collect"),
     ]);
-}
-
-#[test]
-fn collect_with_a_count_asks_a_generator_for_no_more_than_it_keeps() {
-    each(&[(
-        "(let ((asked 0)) (list (collect (generator (fn (end) (set asked (+ asked 1)) asked)) :n 3) asked))",
-        "((1 2 3) 3)",
-    )]);
 }
 
 #[test]
