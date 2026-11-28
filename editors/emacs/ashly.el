@@ -75,7 +75,7 @@
   "Defining forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-core-macros
-  '("and" "compose" "dec" "inc" "once-only" "or" "typecase" "until" "with-gensyms")
+  '("and" "compose" "dec" "inc" "once-only" "or" "partial" "typecase" "until" "with-gensyms")
   "Macros of core, kept current by the ashly names check.")
 
 (defconst ashly-core-functions
@@ -242,6 +242,7 @@
     ("or" "(or form form more...)")
     ("pad" "(pad value :start 0 :end 0 :with \" \")")
     ("pairs" "(pairs holder)")
+    ("partial" "(partial function argument...)")
     ("partition" "(partition series count :even false)")
     ("plist?" "(plist? value)")
     ("plus?" "(plus? number)")
