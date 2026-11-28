@@ -409,6 +409,9 @@ false
 [`(case key clause more...)`](#case)
 : The clause holding the key's value
 
+[`(typecase key clause more...)`](#typecase)
+: The clause holding the key's type
+
 [`(and form form more...)`](#and)
 : The first false value, or the last value
 
@@ -435,6 +438,21 @@ Special form. Runs the forms of the first clause holding a value equal to the ke
 ```ashly
 (case 'orc (elf 1) ((orc dwarf) 2))  ; 2
 (case 5 (1 'one))                    ; error: no case for: 5
+```
+
+### `(typecase key clause more...)` {#typecase}
+
+Macro. Runs the forms of the first clause holding a type the key is of, as [`type?`](#type?) tells it, and gives the last one's value. Each clause is `(type form more...)` or `((type more...) form more...)`. A type is written as `type?` takes it, without the quote: one of core's types or groups, a vector's type such as `(vector :uint8)`, or a [record](#record) type or [group](#type-group) by its name with `#`, as `#rgb`, which has to be defined above. An integer width tells whether the key fits it. A key no clause holds is an error, and so is a name of neither a type nor a group.
+
+```ashly
+(typecase "elf" ((:symbol :string) 'name) (:number 'number))  ; name
+(typecase 2.5 ((:symbol :string) 'name) (:number 'number))    ; number
+(typecase 300 (:uint8 'byte) (:uint16 'word))                 ; word
+(typecase [:uint8 1] ((vector :uint8) 'bytes))                ; bytes
+(record rgb (r :uint8))                                       ; #user/rgb
+(typecase (rgb :r 5) (#rgb 'color) (:number 'number))         ; color
+(typecase 'elf (:string 'text))                               ; error: no typecase for: elf
+(typecase 1 (rgb 1))                                          ; error: not a type: rgb
 ```
 
 ### `(and form form more...)` {#and}
@@ -1419,7 +1437,7 @@ Of an integer it gives the narrowest width that holds it, keeping its sign: `:ui
 
 ### `(type? value type)` {#type?}
 
-Tells whether the type is the one [`type`](#type) gives of the value, or a [group](#type-group) holding that one. An integer width tells whether an integer fits it, `:uint64` included, and `:bigint` holds the integers past the 64-bit range. A name of neither a type nor a group is an error.
+Tells whether the type is the one [`type`](#type) gives of the value, or a [group](#type-group) holding that one. An integer width tells whether an integer fits it, `:uint64` included, and `:bigint` holds the integers past the 64-bit range. A name of neither a type nor a group is an error. [`typecase`](#typecase) chooses by it.
 
 ```ashly
 (type? 5 :int)                 ; true

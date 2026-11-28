@@ -44,6 +44,7 @@ mod tables;
 mod tail;
 mod trigonometry;
 mod type_groups;
+mod typecase;
 mod vectors;
 mod while_loops;
 mod zip;

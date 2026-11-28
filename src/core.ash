@@ -17,6 +17,22 @@
 (macro until (test form forms...)
   `(while (not ,test) ,form ,@forms))
 
+(macro typecase (key clause clauses...)
+  (let ((value (gensym)))
+    (flet ((test (written)
+             (let ((types (if (and (list? written) (not (empty? written)) (not (= (first written) 'vector)))
+                              written
+                              (list written))))
+               (for (named types)
+                 (type? () named))
+               (if (= (length types) 1)
+                   `(type? ,value ',(first types))
+                   `(or ,@(map (fn (named) `(type? ,value ',named)) types))))))
+      `(let ((,value ,key))
+         (if ,@(chain (map (fn ((types form forms...)) (list (test types) `(begin ,form ,@forms)))
+                           (cons clause clauses)))
+             (error (string "no typecase for: " ,value)))))))
+
 (fn expand-all (form)
   (flet ((full? (value)
            (and (list? value) (not (empty? value))))
