@@ -308,7 +308,7 @@ fn fn_without_a_name_makes_a_function_object_wherever_a_form_may_stand() {
         load("(list (call (fn (x) (+ x 1)) 2) (call (fn () 5)) (call (fn (a :b 2) (list a b)) 1))"),
         "(3 5 (1 2))"
     );
-    assert_eq!(load("(fn (x) x)"), "#<function>");
+    assert_eq!(load("(fn (x) x)"), "#[function]");
 }
 
 #[test]

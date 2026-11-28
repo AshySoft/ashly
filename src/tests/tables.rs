@@ -40,7 +40,7 @@ fn a_whole_float_is_the_key_its_integer_is() {
 
 #[test]
 fn a_collection_or_a_function_is_no_key() {
-    for (key, shown) in [("'(a)", "(a)"), ("(table)", "{}"), ("(fn () 1)", "#<function>")] {
+    for (key, shown) in [("'(a)", "(a)"), ("(table)", "{}"), ("(fn () 1)", "#[function]")] {
         for call in ["(table {} 1)", "(get (table) {})", "(has-key? (table) {})", "(without (table) {})"] {
             assert_eq!(load(&call.replace("{}", key)), format!("1:1: not a key: {shown}"), "{call}");
         }
@@ -217,7 +217,7 @@ fn a_table_the_host_holds_keeps_what_it_reaches() {
     let mut interpreter = interpreter();
     let table = interpreter.load("(let ((t 1)) (set t (table :a (fn () t))))").unwrap();
     interpreter.load("1").unwrap();
-    assert_eq!(table.to_string(), "{:a #<function>}");
+    assert_eq!(table.to_string(), "{:a #[function]}");
 }
 
 #[test]

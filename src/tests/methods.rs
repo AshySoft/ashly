@@ -78,7 +78,7 @@ fn a_method_takes_what_a_function_takes() {
         ),
         ("(method f () 5) (f)", "5"),
         ("(method f (_ [:int _]) 1) (f 1 2)", "1"),
-        ("(method f ([orc (a b)]) 1) (f o)", "4:28: does not match its pattern: #<user/orc hp 1>"),
+        ("(method f ([orc (a b)]) 1) (f o)", "4:28: does not match its pattern: #[user/orc hp 1]"),
         ("(method f (x) (return f 5)) (f 1)", "5"),
         ("(let ((n 0)) (method add ([:int x]) (set n (+ n x)))) (add 4) (add 5)", "9"),
         ("(method down ([(is 0) n]) 'end) (method down ([:int n]) (down (- n 1))) (down 5000)", "end"),
@@ -106,7 +106,7 @@ fn keywords_are_each_methods_own() {
         ("(hit o 5)", "any"),
         ("(hit o g :thorns 5)", "6:1: unknown keyword: :thorns"),
         ("(hit o 5 :speed 1)", "6:1: wrong number of arguments: hit"),
-        ("(hit o g p)", "6:1: not a keyword: #<user/plant>"),
+        ("(hit o g p)", "6:1: not a keyword: #[user/plant]"),
     ] {
         each(&[(&format!("{hit}\n{call}"), result)]);
     }
@@ -178,7 +178,7 @@ fn a_name_has_methods_or_is_a_function_in_one_load() {
         ("(method f (x y) 1) (method f () 2)", "4:20: methods of f take 2 arguments"),
         (
             "(method + (a b) (#/+ a b)) (method + ([orc a b]) (orc :hp (+ (get a 'hp) (get b 'hp)))) (list (+ 1 2) (+ o o))",
-            "(3 #<user/orc hp 2>)",
+            "(3 #[user/orc hp 2])",
         ),
     ]);
 }

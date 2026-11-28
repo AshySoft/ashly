@@ -156,9 +156,9 @@ fn a_generators_errors_stand_where_they_are() {
         ("(for (x (generator (fn (end)\n  (first ())))) x)", "3:3: first of ()"),
         (
             "(for (x (fn () 1)) x)",
-            "2:6: not a list, a vector, a table, a string, an integer or a generator: #<function>",
+            "2:6: not a list, a vector, a table, a string, an integer or a generator: #[function]",
         ),
-        ("(generator (fn () 1))", "2:1: not a function of one argument: #<function>"),
+        ("(generator (fn () 1))", "2:1: not a function of one argument: #[function]"),
         ("(for ((a b) (zip 3 (generator (fn (end) (first ()))))) a)", "2:41: first of ()"),
         ("(collect (map (fn (x) (first x)) (counter 1)))", "2:23: not a list: 1"),
     ]);
@@ -238,7 +238,7 @@ fn collect_takes_no_count_and_gathers_from_an_endless_generator_through_take() {
 fn next_gives_a_generators_next_item_until_it_has_none() {
     each(&[
         ("(let ((g (counter 2))) (list (next g) (next g)))", "(1 2)"),
-        ("(let ((g (counter 1))) (next g) (next g))", "2:33: no next item: #<generator in #user/counter>"),
+        ("(let ((g (counter 1))) (next g) (next g))", "2:33: no next item: #[generator in #user/counter]"),
         ("(next (generator (fn (end) 'end)))", "end"),
     ]);
 }
@@ -247,7 +247,7 @@ fn next_gives_a_generators_next_item_until_it_has_none() {
 fn next_takes_a_generator_alone() {
     each(&[
         ("(next '(1 2))", "2:1: not a generator: (1 2)"),
-        ("(next (fn (end) 1))", "2:1: not a generator: #<function>"),
+        ("(next (fn (end) 1))", "2:1: not a generator: #[function]"),
     ]);
 }
 

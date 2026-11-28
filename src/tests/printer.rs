@@ -70,7 +70,7 @@ fn a_function_prints_with_its_name_when_it_has_one() {
     interpreter.load("(fn greet () 1)").unwrap();
     let Some(Some(Operator::Function(greet))) = interpreter.operators.values.last() else { panic!("a function") };
     let greet = Value::Function(Rc::clone(greet));
-    assert_eq!(format!("{greet} {}", load("(fn () 1)")), "#<function #user/greet> #<function>");
+    assert_eq!(format!("{greet} {}", load("(fn () 1)")), "#[function #user/greet] #[function]");
 }
 
 #[test]
@@ -78,18 +78,20 @@ fn a_function_without_a_name_prints_the_named_function_it_is_written_in() {
     let made = "(fn outer () (fn () (fn (x) x))) (fn local () (flet ((step (x) (fn (y) y))) (step 1)))";
     assert_eq!(
         load(&format!("{made} (list (fn (x) x) (call (outer)) (local) (map 'abs (generator 1)))")),
-        "(#<function> #<function in #user/outer> #<function in step> #<generator in #/map>)"
+        "(#[function] #[function in #user/outer] #[function in step] #[generator in #/map])"
     );
 }
 
 #[test]
 fn a_closure_a_local_function_makes_prints_its_name() {
-    assert_eq!(load("(flet ((foo () (let ((a 42)) (fn () a)))) (foo))"), "#<function in foo>");
+    assert_eq!(load("(flet ((foo () (let ((a 42)) (fn () a)))) (foo))"), "#[function in foo]");
+    let local = "(macro m () (let ((f (gensym :prefix 'f))) `(flet ((,f () (fn () 2))) (,f)))) (m)";
+    assert_eq!(load(local), "#[function in #:f1]");
 }
 
 #[test]
 fn a_generator_core_makes_in_a_local_function_prints_the_core_function() {
-    assert_eq!(load("(separate 'even? (generator 3))"), "(#<generator in #/separate> #<generator in #/separate>)");
+    assert_eq!(load("(separate 'even? (generator 3))"), "(#[generator in #/separate] #[generator in #/separate])");
 }
 
 #[test]
@@ -97,7 +99,7 @@ fn a_generator_prints_as_the_function_it_calls() {
     let made = "(fn counter () (generator (fn (end) end)))";
     assert_eq!(
         load(&format!("{made} (list (generator (fn (end) end)) (counter))")),
-        "(#<generator> #<generator in #user/counter>)"
+        "(#[generator] #[generator in #user/counter])"
     );
 }
 
@@ -148,6 +150,6 @@ fn digits_are_ungrouped_in_text() {
 #[test]
 fn a_generator_core_gives_prints_the_function_called() {
     let forms = "(map 'abs g) (filter 'odd? g) (remove 'odd? g) (take g 1) (take g -1) (drop g 1) (drop g -1) (slice g :to 1) (partition g 2) (chain (list g)) (flatten g) (sort g) (zip g '(a)) (interleave g 'x) (take-while 'odd? g) (drop-while 'odd? g) (take-until 'odd? g) (drop-until 'odd? g) (replace g '(1) '(x)) (generator '(1)) (cut g :at 1)... (separate 'odd? g)...";
-    let expected = "(#<generator in #/map> #<generator in #/filter> #<generator in #/remove> #<generator in #/take> #<generator in #/take> #<generator in #/drop> #<generator in #/drop> #<generator in #/slice> #<generator in #/partition> #<generator in #/chain> #<generator in #/flatten> #<generator in #/sort> #<generator in #/zip> #<generator in #/interleave> #<generator in #/take-while> #<generator in #/drop-while> #<generator in #/take-until> #<generator in #/drop-until> #<generator in #/replace> #<generator in #/generator> #<generator in #/cut> #<generator in #/cut> #<generator in #/separate> #<generator in #/separate>)";
+    let expected = "(#[generator in #/map] #[generator in #/filter] #[generator in #/remove] #[generator in #/take] #[generator in #/take] #[generator in #/drop] #[generator in #/drop] #[generator in #/slice] #[generator in #/partition] #[generator in #/chain] #[generator in #/flatten] #[generator in #/sort] #[generator in #/zip] #[generator in #/interleave] #[generator in #/take-while] #[generator in #/drop-while] #[generator in #/take-until] #[generator in #/drop-until] #[generator in #/replace] #[generator in #/generator] #[generator in #/cut] #[generator in #/cut] #[generator in #/separate] #[generator in #/separate])";
     assert_eq!(load(&format!("(let ((g (generator 3))) (list {forms}))")), expected);
 }

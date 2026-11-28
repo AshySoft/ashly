@@ -81,7 +81,7 @@ fn what_has_no_order_is_an_error() {
         ("(sort '(:a a))", "can't be ordered: a"),
         ("(sort '(1 2 \"a\" 3))", "can't be ordered: \"a\""),
         ("(sort '({a 1}))", "can't be ordered: {a 1}"),
-        ("(sort (list (fn () 1) 2))", "can't be ordered: #<function>"),
+        ("(sort (list (fn () 1) 2))", "can't be ordered: #[function]"),
         ("(sort '((1 a) (1 2)))", "can't be ordered: a"),
         ("(sort '((1 2) (1 a)))", "can't be ordered: a"),
         ("(sort '(1 2) :by (fn (x) {a x}))", "can't be ordered: {a 1}"),

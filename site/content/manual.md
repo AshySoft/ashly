@@ -156,7 +156,7 @@ A [record](@/core-reference.md#record) holds named fields. `record` defines the 
 
 ```ashly-repl
 user> (point :x 1 :y 2)
-#<user/point x 1 y 2>
+#[user/point x 1 y 2]
 user> (get (point :x 1 :y 2) 'x)
 1
 ```
@@ -165,9 +165,9 @@ Functions and generators are values too. Neither can be written back as text, so
 
 ```ashly-repl
 user> (fn (x) x)
-#<function>
+#[function]
 user> (generator 3)
-#<generator in #/generator>
+#[generator in #/generator]
 user> (type (generator 3))
 :generator
 ```
@@ -525,7 +525,7 @@ user> (next numbers)
 user> (collect numbers)
 (2 3 4)
 user> (next numbers)
-1:1: no next item: #<generator in #/generator>
+1:1: no next item: #[generator in #/generator]
 ```
 
 Given a function of one argument, `generator` calls it for each value. The function gives back its argument when it has nothing more, so a function that never does makes a generator that never ends. `take` asks for only as many values as you want, and `collect` gathers them:
@@ -543,7 +543,7 @@ Functions that go over a series, such as `map` and `take`, give a generator when
 
 ```ashly-repl
 user> (take (map (fn (x) (+ x 1)) (powers-of-two)) 3)
-#<generator in #/take>
+#[generator in #/take]
 user> (collect (take (map (fn (x) (+ x 1)) (powers-of-two)) 3))
 (2 3 5)
 ```

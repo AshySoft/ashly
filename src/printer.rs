@@ -79,20 +79,26 @@ impl Value {
                 Self::Record(record) => {
                     fields(record, &mut pending);
                     pending.push(Piece::Text(record.made_as.path()));
-                    f.write_str("#<")
+                    f.write_str("#[")
                 }
                 Self::String(string) => quoted_string(string, f),
                 Self::Function(function) => {
                     let kind = if function.generator { "generator" } else { "function" };
                     match (&function.code.name, &function.code.within) {
-                        (Some(name), _) => write!(f, "#<{kind} {}>", name.name()),
-                        (None, Some(Within::Global(name))) if !name.name().starts_with('#') => {
-                            write!(f, "#<{kind} in #/{}>", name.name())
+                        (Some(name), _) => {
+                            write!(f, "#[{kind} ")?;
+                            write_symbol(name, f)?;
+                            f.write_char(']')
+                        }
+                        (None, Some(Within::Global(name))) if !name.name().starts_with('#') && name.is_interned() => {
+                            write!(f, "#[{kind} in #/{}]", name.name())
                         }
                         (None, Some(Within::Global(name) | Within::Local(name))) => {
-                            write!(f, "#<{kind} in {}>", name.name())
+                            write!(f, "#[{kind} in ")?;
+                            write_symbol(name, f)?;
+                            f.write_char(']')
                         }
-                        (None, None) => write!(f, "#<{kind}>"),
+                        (None, None) => write!(f, "#[{kind}]"),
                     }
                 }
                 Self::Comma(operand) => {
@@ -245,7 +251,7 @@ struct InnerRecord<'a>(&'a Record, bool);
 
 impl Display for InnerRecord<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.write_str("#<")?;
+        f.write_str("#[")?;
         let mut pending = Vec::new();
         fields(self.0, &mut pending);
         pending.pop();
@@ -342,7 +348,7 @@ impl Out {
                 let fits = flat || self.fits(value, after);
                 self.part(value, fits, after)
             }
-            Part::Inner(record) => self.group("#<", &record_fields(record), ">", flat, after),
+            Part::Inner(record) => self.group("#[", &record_fields(record), "]", flat, after),
             Part::Value(value) => match shape(value) {
                 Shape::Atom => self.atom(value),
                 Shape::Prefix(prefix, operand) => {
@@ -419,7 +425,7 @@ fn shape(value: &Value) -> Shape<'_> {
         Value::Record(record) => {
             let mut parts = vec![Part::Text(Cow::Borrowed(record.made_as.path()))];
             parts.extend(record_fields(record));
-            Shape::Group("#<", parts, ">")
+            Shape::Group("#[", parts, "]")
         }
         Value::Comma(operand) => match &operand.first {
             Value::Symbol(symbol) if symbol.name().starts_with('@') => Shape::Prefix(", ", &operand.first),
@@ -528,7 +534,7 @@ fn elements(vector: &Vector, f: &mut Formatter<'_>, groups: bool) -> fmt::Result
         }
         match &value {
             Value::Record(record) => {
-                f.write_str("#<")?;
+                f.write_str("#[")?;
                 let mut pending = Vec::new();
                 fields(record, &mut pending);
                 pending.pop();
@@ -552,7 +558,7 @@ fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
 }
 
 fn fields<'a>(record: &'a Record, pending: &mut Vec<Piece<'a>>) {
-    pending.push(Piece::Text(">"));
+    pending.push(Piece::Text("]"));
     for (field, value) in record.entries().rev() {
         let value = match value {
             Cow::Borrowed(value) => Piece::Value(value),

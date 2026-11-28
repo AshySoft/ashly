@@ -319,14 +319,14 @@ user> (filter (is 'b) '(a b c))
 
 ### `(fn (parameter...) form more...)` {#fn-value}
 
-Special form. Gives a function that remembers the variables around it. It prints with the name of the function it is written in, a [`flet`](#flet)'s local one included, so you can tell where each one came from, and as `#<function>` when it is written in none.
+Special form. Gives a function that remembers the variables around it. It prints with the name of the function it is written in, a [`flet`](#flet)'s local one included, so you can tell where each one came from, and as `#[function]` when it is written in none.
 
 ```ashly
 (map (fn (x) (* x x)) '(1 2 3))               ; (1 4 9)
 (let ((add (fn (x) (+ x 10)))) (call add 5))  ; 15
 (fn adder (n) (fn (x) (+ x n)))               ; #user/adder
-(adder 1)                                     ; #<function in #user/adder>
-(fn (x) x)                                    ; #<function>
+(adder 1)                                     ; #[function in #user/adder]
+(fn (x) x)                                    ; #[function]
 ```
 
 ### `(call function argument...)` {#call}
@@ -2192,7 +2192,7 @@ x
 
 A generator is a value of its own type that gives the next item each time it is called. [`generator`](#generator) makes one from a function of one argument, which gives that argument back when there is no more. A function itself is no generator, and giving one where a series is wanted is an error. [`for`](#for) goes over a generator, and so does every function that goes over a series, each passing it a value of its own as the end.
 
-Nothing runs until an item is asked for, so a generator can go on forever, and it can be gone over once. A generator prints as the [function](#fn-value) it calls does, such as `#<generator in #/map>` for one [`map`](#map) made.
+Nothing runs until an item is asked for, so a generator can go on forever, and it can be gone over once. A generator prints as the [function](#fn-value) it calls does, such as `#[generator in #/map]` for one [`map`](#map) made.
 
 ```ashly
 (fn counter (last)
@@ -2211,7 +2211,7 @@ Makes a generator of any series, or of a function of one argument, which it call
 ```ashly
 (let ((g (generator '(a b))))
   (list (call g 0) (call g 0) (call g 0)))  ; (a b 0)
-(generator (fn (a b) a))                    ; error: not a function of one argument: #<function>
+(generator (fn (a b) a))                    ; error: not a function of one argument: #[function]
 ```
 
 ### `(collect series)` {#collect}
@@ -2231,7 +2231,7 @@ Gives the generator's next item. A generator with no more, and anything that is 
 ```ashly
 (let ((g (generator '(a b))))
   (list (next g) (next g)))  ; (a b)
-(next (generator ()))        ; error: no next item: #<generator in #/generator>
+(next (generator ()))        ; error: no next item: #[generator in #/generator]
 (next '(a b))                ; error: not a generator: (a b)
 ```
 
@@ -2568,9 +2568,9 @@ A record holds named fields. Defining one also defines the function that makes i
 user> (record item name (count :uint8))
 #user/item
 user> (item :name "torch")
-#<user/item name "torch" count 0>
+#[user/item name "torch" count 0]
 user> (put (item :name "torch") 'count 3)
-#<user/item name "torch" count 3>
+#[user/item name "torch" count 3]
 ```
 
 [`(record name field...)`](#record)
@@ -2589,11 +2589,11 @@ The function takes a keyword for each field. The form of a default is evaluated 
   name
   (hp :default 10)
   (most :default hp))                            ; #user/monster
-(monster :name "orc" :hp 25)                     ; #<user/monster name "orc" hp 25 most 25>
+(monster :name "orc" :hp 25)                     ; #[user/monster name "orc" hp 25 most 25]
 (var rat (monster :name "rat" :hp 2))            ; #user/rat
 (get rat 'hp)                                    ; 2
-(put rat 'hp 1)                                  ; #<user/monster name "rat" hp 1 most 2>
-(with rat {hp 5 most 5})                         ; #<user/monster name "rat" hp 5 most 5>
+(put rat 'hp 1)                                  ; #[user/monster name "rat" hp 1 most 2]
+(with rat {hp 5 most 5})                         ; #[user/monster name "rat" hp 5 most 5]
 (get-each rat 'most 'name)                       ; (2 "rat")
 (keys rat)                                       ; (name hp most)
 (type rat)                                       ; #user/monster
@@ -2605,7 +2605,7 @@ The function takes a keyword for each field. The form of a default is evaluated 
 
 Two records are equal when they are of one type and their fields are equal. A type is its full name and its fields, so loading the same definition again changes nothing, and after loading a changed one, the records made before keep the fields they have.
 
-[`get`](#get), [`get-each`](#get-each), [`has-key?`](#has-key?), [`put`](#put), [`with`](#with) and [`pairs`](#pairs) with its kin go into a record, and nothing else does. Its printed form names its type in full, as `#<user/monster ...>` does, and does not read back.
+[`get`](#get), [`get-each`](#get-each), [`has-key?`](#has-key?), [`put`](#put), [`with`](#with) and [`pairs`](#pairs) with its kin go into a record, and nothing else does. Its printed form names its type in full, as `#[user/monster ...]` does, and does not read back.
 
 ### Fields of numbers {#field-types}
 
@@ -2645,12 +2645,12 @@ The records of a type whose fields are all numbers can be held in a [vector](#ve
   (g :uint8)
   (b :uint8))                                                         ; #user/pixel
 (var image (vector '#pixel (map (fn (i) (pixel :r i :g 0 :b 9)) 2)))  ; #user/image
-image                                                                 ; [#user/pixel #<r 0 g 0 b 9> #<r 1 g 0 b 9>]
+image                                                                 ; [#user/pixel #[r 0 g 0 b 9] #[r 1 g 0 b 9]]
 (get image 1 'r)                                                      ; 1
-(put image 0 (pixel :r 5 :g 5 :b 5))                                  ; [#user/pixel #<r 5 g 5 b 5> #<r 1 g 0 b 9>]
+(put image 0 (pixel :r 5 :g 5 :b 5))                                  ; [#user/pixel #[r 5 g 5 b 5] #[r 1 g 0 b 9]]
 (map (fn (p) (get p 'b)) image)                                       ; (9 9)
 (vector-type image)                                                   ; #user/pixel
-[(pixel :r 1 :g 2 :b 3)]                                              ; [#user/pixel #<r 1 g 2 b 3>]
+[(pixel :r 1 :g 2 :b 3)]                                              ; [#user/pixel #[r 1 g 2 b 3]]
 ['#pixel]                                                             ; [#user/pixel]
 (append image 5)                                                      ; error: not of type #user/pixel: 5
 ```
@@ -2671,10 +2671,10 @@ A field whose type is the name of a record type defined before, with numbers alo
   (arms (vector arm left right)))                                    ; #user/person
 (fn arm-of (n) (arm :length n :hand (hand :fingers 5 :grip 2)))      ; #user/arm-of
 (var bob (person :name "Bob" :left (arm-of 70) :right (arm-of 71)))  ; #user/bob
-(get bob 'left)                                                      ; #<user/arm length 70.0 hand #<user/hand fingers 5 grip 2.0>>
+(get bob 'left)                                                      ; #[user/arm length 70.0 hand #[user/hand fingers 5 grip 2.0]]
 (get bob 'right 'hand 'fingers)                                      ; 5
 (get bob 'arms 1 'length)                                            ; 71.0
-(get (put bob 'left 'hand 'fingers 4) 'left)                         ; #<user/arm length 70.0 hand #<user/hand fingers 4 grip 2.0>>
+(get (put bob 'left 'hand 'fingers 4) 'left)                         ; #[user/arm length 70.0 hand #[user/hand fingers 4 grip 2.0]]
 (put bob 'left 5)                                                    ; error: not of type #user/arm: 5
 (get (person :name "Ann") 'left 'hand 'fingers)                      ; 0
 ```
@@ -2694,7 +2694,7 @@ A field left out takes its type's zero: 0 of `:int`, `""` of `:string`, `()` of 
   (bag :list)
   (hp :number :default 10)
   (bytes (vector :uint8)))                ; #user/hero
-(hero)                                    ; #<user/hero name "" level 0 bag () hp 10 bytes [:uint8]>
+(hero)                                    ; #[user/hero name "" level 0 bag () hp 10 bytes [:uint8]]
 (hero :name 'ann)                         ; error: not of type :string: ann, in field :name
 (put (hero) 'level 1.5)                   ; error: not of type :int: 1.5
 (record ghost (hp :number))               ; #user/ghost

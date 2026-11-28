@@ -177,14 +177,14 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">[:uint8 1 2]</span></span></code></pre>
 <p>A <a href="https://ashyo-ai.github.io/ashly/core-reference/#record">record</a> holds named fields. <code>record</code> defines the type and a function of the same name that makes one, taking each field as a keyword argument. You read a field with <code>get</code>:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (point </span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 1</span><span style="color: #ABC4F9;"> :y</span><span style="color: #F6AB6B;"> 2</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#&lt;user/point x 1 y 2&gt;</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#[user/point x 1 y 2]</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">get</span><span> (point </span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 1</span><span style="color: #ABC4F9;"> :y</span><span style="color: #F6AB6B;"> 2</span><span>) &#39;x)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">1</span></span></code></pre>
 <p>Functions and generators are values too. Neither can be written back as text, so they print in angle brackets:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (x) x)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#&lt;function&gt;</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#[function]</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">generator</span><span style="color: #F6AB6B;"> 3</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#&lt;generator in #/generator&gt;</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#[generator in #/generator]</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span> (</span><span style="color: #ABC4F9;">generator</span><span style="color: #F6AB6B;"> 3</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">:generator</span></span></code></pre><h3 id="explicit-conversion"><a class="zola-anchor" href="#explicit-conversion" aria-label="Anchor link for: explicit-conversion">Explicit Conversion</a></h3>
 <p>When you want a value of another type, you ask for it by name. <code>int</code> truncates a float toward zero, and <code>float</code> makes a float of an integer:</p>
@@ -394,7 +394,7 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">collect</span><span> numbers)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(2 3 4)</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">next</span><span> numbers)</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: no next item: #&lt;generator in #/generator&gt;</span></span></code></pre>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: no next item: #[generator in #/generator]</span></span></code></pre>
 <p>Given a function of one argument, <code>generator</code> calls it for each value. The function gives back its argument when it has nothing more, so a function that never does makes a generator that never ends. <code>take</code> asks for only as many values as you want, and <code>collect</code> gathers them:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> powers-of-two</span><span> ()</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">let</span><span> ((n </span><span style="color: #F6AB6B;">1</span><span>))</span></span>
@@ -404,7 +404,7 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">(1 2 4 8 16)</span></span></code></pre>
 <p>Functions that go over a series, such as <code>map</code> and <code>take</code>, give a generator when you give them one. Nothing runs until a value is asked for, so they work on endless generators too:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">take</span><span> (</span><span style="color: #ABC4F9;">map</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (x) (</span><span style="color: #ABC4F9;">+</span><span> x </span><span style="color: #F6AB6B;">1</span><span>)) (powers-of-two)) </span><span style="color: #F6AB6B;">3</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#&lt;generator in #/take&gt;</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#[generator in #/take]</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">collect</span><span> (</span><span style="color: #ABC4F9;">take</span><span> (</span><span style="color: #ABC4F9;">map</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (x) (</span><span style="color: #ABC4F9;">+</span><span> x </span><span style="color: #F6AB6B;">1</span><span>)) (powers-of-two)) </span><span style="color: #F6AB6B;">3</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(2 3 5)</span></span></code></pre><h3 id="macros"><a class="zola-anchor" href="#macros" aria-label="Anchor link for: macros">Macros</a></h3>
 <p>A <a href="https://ashyo-ai.github.io/ashly/core-reference/#macro">macro</a> receives its arguments as code, unevaluated, and returns the code to run in their place. A backquote template builds that code: <code>,</code> puts a value in, and <code>,@</code> splices in the elements of a list:</p>

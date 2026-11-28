@@ -334,6 +334,13 @@ fn a_hash_and_a_colon_before_anything_but_a_plain_name_are_refused() {
 }
 
 #[test]
+fn what_cannot_be_read_back_prints_within_hash_brackets_that_the_reader_refuses() {
+    assert_eq!(load("(record point x) (list (point :x 1) (fn () 1))"), "(#[user/point x 1] #[function])");
+    assert_eq!(read("#[function]"), "1:1: unreadable token: #");
+    assert_eq!(read("(#[user/point x 1])"), "1:2: unreadable token: #");
+}
+
+#[test]
 fn an_uninterned_quote_prints_as_a_list() {
     assert_eq!(load("'(#:quote x)"), "(#:quote x)");
 }

@@ -384,7 +384,7 @@ fn empty_of_anything_else_is_an_error() {
         assert_eq!(load(&format!("(list\n  (empty? '{value}))")), format!("2:3: {error}"));
         assert_eq!(load(&format!("(map 'empty? '({value}))")), format!("1:1: {error}"));
     }
-    assert_eq!(load("(empty? (fn () 1))"), "1:1: not a list, a vector, a table or a string: #<function>");
+    assert_eq!(load("(empty? (fn () 1))"), "1:1: not a list, a vector, a table or a string: #[function]");
     assert_eq!(load("(fn f (x) (empty? x))\n(f 1)"), "1:11: not a list, a vector, a table or a string: 1");
 }
 
