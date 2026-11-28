@@ -75,7 +75,7 @@
   "Defining forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-core-macros
-  '("and" "dec" "inc" "once-only" "or" "typecase" "until" "with-gensyms")
+  '("and" "compose" "dec" "inc" "once-only" "or" "typecase" "until" "with-gensyms")
   "Macros of core, kept current by the ashly names check.")
 
 (defconst ashly-core-functions
@@ -152,6 +152,7 @@
     ("ceiling" "(ceiling number)")
     ("chain" "(chain series)")
     ("collect" "(collect series)")
+    ("compose" "(compose function more...)")
     ("cons" "(cons value list)")
     ("cos" "(cos angle)")
     ("cosh" "(cosh number)")
