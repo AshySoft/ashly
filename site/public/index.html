@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="base" content="https://ashyo-ai.github.io/ashly">
+<title>Ashly Documentation · Ashly</title>
+<meta name="description" content="Ashly is a Lisp for writing scripts by hand. These pages teach the language and list every operator it has.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1 15 8 8 15 1 8z' fill='%2344A5FF'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://ashyo-ai.github.io/ashly/site.css?h=c1fdb395c6bb6533278c">
+<script defer src="https://ashyo-ai.github.io/ashly/js/site.min.js" integrity="sha384-UhRHEXc5F6Txz0r/8wxwgrZ+y2ORDqvWQ3q0JAbxhGltSxoW1mBc9UZg8Bs3URCb"></script>
+<noscript><link rel="stylesheet" href="https://ashyo-ai.github.io/ashly/nojs.css"></noscript>
+</head>
+<body>
+<header class="site-header">
+<a class="brand" href="https://ashyo-ai.github.io/ashly/"><span class="mark" aria-hidden="true">◆</span><span class="name">ashly</span></a>
+<form autocomplete="off" class="js search" name="goSearch" id="search-box">
+<div class="search-group">
+<input id="search-input" type="text" placeholder="Search" title="Search" aria-label="Search">
+<button type="submit" title="Search" class="icon-small search"></button>
+</div>
+<div class="search-results"><div id="search-suggestions"></div></div>
+</form>
+<nav class="site-nav">
+<a href="https://ashyo-ai.github.io/ashly/">Docs</a>
+<a href="https://github.com/ashyo-ai/ashly">GitHub <span aria-hidden="true">↗</span></a>
+</nav>
+</header>
+<div class="page">
+<aside class="sidebar">
+<div class="sidebar-label">Documentation</div>
+<div class="group">
+<a class="page-link" href="https://ashyo-ai.github.io/ashly/" aria-current="page">Ashly Documentation</a>
+<ul>
+<li><a href="https://ashyo-ai.github.io/ashly/#introduction">Introduction</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/#differences">Differences From Other Lisps</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/#advantages">Advantages</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/#links">Links</a></li>
+</ul>
+</div>
+<div class="group">
+<a class="page-link" href="https://ashyo-ai.github.io/ashly/manual/">Manual</a>
+<ul>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#getting-started">Getting Started</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#installation">Installation</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#types">Types</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#symbols">Symbols</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#variables">Variables</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#operators">Operators</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#destructuring">Destructuring</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#methods">Methods</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#modules">Modules</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#language-tips">Language Tips</a></li>
+</ul>
+</div>
+<div class="group">
+<a class="page-link" href="https://ashyo-ai.github.io/ashly/core-reference/">Core Reference</a>
+<ul>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#defining">Defining</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#binding">Variables</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#calling">Functions and Calls</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#choosing">Choosing</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#order">Order and Leaving Early</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#loops">Loops</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#comparing">Comparing</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#numbers">Numbers</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#bits">Bits</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#kinds">Kinds of Value</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#symbols">Symbols</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#strings">Strings</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#lists">Lists</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#series">Going Over a Series</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#generators">Generators</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#mappings">Mappings</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#vectors">Vectors</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#records">Records</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#collections">Any Collection</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#macros">Quoting and Macros</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#errors">Errors</a></li>
+</ul>
+</div>
+<div class="group">
+<a class="page-link" href="https://ashyo-ai.github.io/ashly/standard-library/">Standard Library</a>
+<ul>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">/os</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">/random</a></li>
+</ul>
+</div>
+</aside>
+
+<main id="content">
+<div class="crumb">
+<span class="crumb-section"><span class="num">§ 01</span><span class="grp">Ashly Documentation</span></span>
+<span class="crumb-rule"></span>
+<span class="crumb-links"><a href="https://ashyo-ai.github.io/ashly/manual/">Manual<span aria-hidden="true"> →</span></a>
+</span>
+</div>
+<article class="content">
+<h1>Ashly Documentation</h1>
+<p class="lead">Ashly is a Lisp for writing scripts by hand. These pages teach the language and list every operator it has.</p>
+<h2 id="introduction"><a class="zola-anchor" href="#introduction" aria-label="Anchor link for: introduction">Introduction</a></h2>
+<p>Ashly code is made of lists. The first element of a list names an operator and the rest are its arguments. Here is how adding two numbers looks at the REPL, where <code>user&gt;</code> is the prompt and the line under each entry is what Ashly prints back:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1 2</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">3</span></span></code></pre>
+<p>You define a function with <code>fn</code>. Defining one prints its full name, which starts with the module it belongs to. At the REPL that module is <code>user</code>:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> greet</span><span> (name) (</span><span style="color: #ABC4F9;">string</span><span style="color: #83DC97;"> &quot;Hello, &quot;</span><span> name </span><span style="color: #83DC97;">&quot;!&quot;</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#user/greet</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (greet </span><span style="color: #83DC97;">&quot;elf&quot;</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">&quot;Hello, elf!&quot;</span></span></code></pre>
+<p>Values never change once they are made. A function that looks like it changes a table gives you a new table and leaves the old one as it was:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">var</span><span style="color: #FFBD34;"> stats</span><span> {hp </span><span style="color: #F6AB6B;">10</span><span> mp </span><span style="color: #F6AB6B;">3</span><span>})</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#user/stats</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">put</span><span> stats &#39;hp </span><span style="color: #F6AB6B;">5</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">{hp 5 mp 3}</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> stats   </span><span style="color: #7D8792;">; the table you made is untouched</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">{hp 10 mp 3}</span></span></code></pre>
+<p>The <a href="https://ashyo-ai.github.io/ashly/manual/">Manual</a> walks through the language, from a first REPL session to methods and modules. The <a href="https://ashyo-ai.github.io/ashly/core-reference/">Core Reference</a> lists every operator that is always there, and the <a href="https://ashyo-ai.github.io/ashly/standard-library/">Standard Library</a> lists the modules you load yourself.</p>
+<h2 id="differences"><a class="zola-anchor" href="#differences" aria-label="Anchor link for: differences">Differences From Other Lisps</a></h2>
+<p>If you know Common Lisp, Scheme or Clojure, most of Ashly will look familiar. This section covers the places where it behaves differently, so that habits from those languages don't catch you out.</p>
+<p>Only <code>false</code> is false. The empty list is a true value, and so is 0:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">if</span><span> () &#39;yes &#39;no)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">yes</span></span></code></pre>
+<p>There is no <code>nil</code> standing in for a missing value. Asking for something that isn't there is an error, where Common Lisp would give <code>nil</code>:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">first</span><span> ())</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: first of ()</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">get</span><span> {hp </span><span style="color: #F6AB6B;">10</span><span>} &#39;xp)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: no such key: xp</span></span></code></pre>
+<p>A list ends in <code>()</code> and nothing else, so there are no dotted pairs, and the second argument of <code>cons</code> has to be a list:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">cons</span><span style="color: #F6AB6B;"> 1 2</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: not a list: 2</span></span></code></pre>
+<p>Functions and variables have names of their own, as in Common Lisp. A function held in a variable is called through <code>call</code>:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((double (</span><span style="color: #44A5FF;">fn</span><span> (x) (</span><span style="color: #ABC4F9;">*</span><span> x </span><span style="color: #F6AB6B;">2</span><span>)))) (</span><span style="color: #ABC4F9;">call</span><span> double </span><span style="color: #F6AB6B;">21</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">42</span></span></code></pre>
+<p>There is one equality test, <code>=</code>. It compares numbers by value across integers and floats, and lists, strings and tables by what they hold:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">=</span><span style="color: #F6AB6B;"> 1 1.0</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">=</span><span> &#39;(</span><span style="color: #F6AB6B;">1 2</span><span>) (</span><span style="color: #ABC4F9;">list</span><span style="color: #F6AB6B;"> 1 2.0</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span></code></pre>
+<p>There are no fractions, so dividing two integers truncates. Integers grow as large as they need to:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">/</span><span style="color: #F6AB6B;"> 7 2</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">3</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">expt</span><span style="color: #F6AB6B;"> 2 100</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">1_267_650_600_228_229_401_496_703_205_376</span></span></code></pre>
+<p><code>if</code> takes any number of tests and values in turn, with an else value last, so there is no <code>cond</code>. <code>let</code> binds its names in order, as Common Lisp's <code>let*</code> does, so a later binding sees the earlier ones:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> grade</span><span> (score) (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">&gt;=</span><span> score </span><span style="color: #F6AB6B;">90</span><span>) &#39;a (</span><span style="color: #ABC4F9;">&gt;=</span><span> score </span><span style="color: #F6AB6B;">80</span><span>) &#39;b &#39;c))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#user/grade</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span> (grade </span><span style="color: #F6AB6B;">95</span><span>) (grade </span><span style="color: #F6AB6B;">85</span><span>) (grade </span><span style="color: #F6AB6B;">40</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">(a b c)</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((hp </span><span style="color: #F6AB6B;">10</span><span>) (half (</span><span style="color: #ABC4F9;">/</span><span> hp </span><span style="color: #F6AB6B;">2</span><span>))) half)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">5</span></span></code></pre>
+<p>A rest parameter is written with three dots after its name, and a keyword parameter as a keyword and its default, in place of <code>&amp;rest</code> and <code>&amp;key</code>. The same three dots after an argument spread a list into the call, which is why there is no <code>apply</code>:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> shout</span><span> (words</span><span style="color: #44A5FF;">...</span><span>) (</span><span style="color: #ABC4F9;">join</span><span> (</span><span style="color: #ABC4F9;">map</span><span> &#39;up-case words) </span><span style="color: #ABC4F9;">:separator</span><span style="color: #83DC97;"> &quot; &quot;</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#user/shout</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (shout </span><span style="color: #83DC97;">&quot;an&quot; &quot;orc&quot; &quot;appears&quot;</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">&quot;AN ORC APPEARS&quot;</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> tag</span><span> (name </span><span style="color: #ABC4F9;">:open</span><span style="color: #83DC97;"> &quot;&lt;&quot;</span><span style="color: #ABC4F9;"> :close</span><span style="color: #83DC97;"> &quot;&gt;&quot;</span><span>) (</span><span style="color: #ABC4F9;">string</span><span> open name close))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#user/tag</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (tag </span><span style="color: #83DC97;">&quot;b&quot;</span><span style="color: #ABC4F9;"> :open</span><span style="color: #83DC97;"> &quot;[&quot;</span><span style="color: #ABC4F9;"> :close</span><span style="color: #83DC97;"> &quot;]&quot;</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">&quot;[b]&quot;</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">var</span><span style="color: #FFBD34;"> parts</span><span> &#39;(</span><span style="color: #F6AB6B;">1 2 3</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#user/parts</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">+</span><span> parts</span><span style="color: #44A5FF;">...</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">6</span></span></code></pre>
+<p>A call in tail position is guaranteed to reuse its caller's frame, so a function that calls itself last runs as a loop at any depth. In the <code>ashly</code> command, recursion that isn't in tail position stops with an error once it is 100,000 calls deep:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> count-down</span><span> (n) (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">=</span><span> n </span><span style="color: #F6AB6B;">0</span><span>) &#39;done (count-down (</span><span style="color: #ABC4F9;">-</span><span> n </span><span style="color: #F6AB6B;">1</span><span>))))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#user/count-down</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (count-down </span><span style="color: #F6AB6B;">1000000</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">done</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> sum-to</span><span> (n) (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">=</span><span> n </span><span style="color: #F6AB6B;">0</span><span>) </span><span style="color: #F6AB6B;">0</span><span> (</span><span style="color: #ABC4F9;">+</span><span> n (sum-to (</span><span style="color: #ABC4F9;">-</span><span> n </span><span style="color: #F6AB6B;">1</span><span>)))))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#user/sum-to</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (sum-to </span><span style="color: #F6AB6B;">1000000</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:35: recursion deeper than 100_000</span></span></code></pre>
+<p>Names are case-insensitive, and the reader writes them in lower case:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;Elf</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">elf</span></span></code></pre>
+<p>Lists, strings, tables, vectors and records never change, as in Clojure. Ashly has no lazy sequences, though: a <a href="https://ashyo-ai.github.io/ashly/manual/#generators">generator</a> runs only when it is asked for its next value. A file is a module, and <code>#</code> before a name says which module it belongs to, so there are no packages to declare. A function can have <a href="https://ashyo-ai.github.io/ashly/manual/#methods">methods</a> chosen by the types or values of its arguments, and a method cannot call the next one.</p>
+<h2 id="advantages"><a class="zola-anchor" href="#advantages" aria-label="Anchor link for: advantages">Advantages</a></h2>
+<p>Ashly is made for scripts that a person writes, reads and changes while they run. Several of its properties follow from that.</p>
+<p>A mistake shows up where you made it. A malformed form is refused when the script loads, before anything runs, and every error names the line and column it came from:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">if</span><span style="color: #F6AB6B;"> 1 2</span><span>)   </span><span style="color: #7D8792;">; an if needs its else value</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: malformed if</span></span></code></pre>
+<p>Sharing a value is always safe, since nothing can change it under you. Making a new value from an old one is cheap. A table that differs in one key shares the rest of the old table, and a value that nothing else holds is written over in place.</p>
+<p>Integers never overflow, and the fixed widths of C are there when you work with bits. Vectors hold numbers packed in memory, and arithmetic takes a whole vector at once:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">*</span><span> [</span><span style="color: #F6AB6B;">1 2 3</span><span>] </span><span style="color: #F6AB6B;">2</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">[2 4 6]</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">uint8</span><span style="color: #F6AB6B;"> 300</span><span>)   </span><span style="color: #7D8792;">; the lowest 8 bits of 300</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">44</span></span></code></pre>
+<p>Ashly compiles each form to bytecode for a register machine. The <code>ashly</code> command is one static binary with nothing else to install. The <a rel="external" href="https://github.com/ashyo-ai/ashly.el">Emacs package</a> gives you a REPL beside your files, completion, signatures as you type and a jump to any definition, including the parts of core written in Ashly.</p>
+<h2 id="links"><a class="zola-anchor" href="#links" aria-label="Anchor link for: links">Links</a></h2>
+<ul>
+<li><a rel="external" href="https://github.com/ashyo-ai/ashly">Source code</a> of the interpreter and the <code>ashly</code> command</li>
+<li><a rel="external" href="https://github.com/ashyo-ai/ashly.el">Emacs package</a> for editing Ashly with a running REPL</li>
+<li>The <a href="https://ashyo-ai.github.io/ashly/manual/">Manual</a>, which teaches the language</li>
+<li>The <a href="https://ashyo-ai.github.io/ashly/core-reference/">Core Reference</a>, which lists every operator of core</li>
+<li>The <a href="https://ashyo-ai.github.io/ashly/standard-library/">Standard Library</a>, which lists the modules you load yourself</li>
+</ul>
+
+</article>
+<nav class="pager"><a class="next" href="https://ashyo-ai.github.io/ashly/manual/"><span class="dir">Next</span><span class="t">Manual</span></a>
+</nav>
+</main>
+</div>
+<footer class="site-footer">
+<span>Ashly documentation</span>
+</footer>
+</body>
+</html>

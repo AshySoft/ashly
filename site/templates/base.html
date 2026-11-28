@@ -1,0 +1,64 @@
+{%- set root = get_section(path="_index.md") -%}
+{%- set entries = [root, ...root.pages] -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="base" content="{{ config.base_url | safe }}">
+<title>{% block title %}{% set item = page or section %}{{ item.title }} · {{ config.title }}{% endblock title %}</title>
+<meta name="description" content="{% block description %}{% set item = page or section %}{{ item.description | markdown(inline=true) | striptags | safe }}{% endblock description %}">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1 15 8 8 15 1 8z' fill='%2344A5FF'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="{{ get_url(path='site.css', cachebust=true) | safe }}">
+<script defer src="{{ get_url(path='js/site.min.js') | safe }}" integrity="sha384-{{ get_hash(path='js/site.min.js', sha_type=384, base64=true) | safe }}"></script>
+<noscript><link rel="stylesheet" href="{{ get_url(path='nojs.css') | safe }}"></noscript>
+</head>
+<body>
+<header class="site-header">
+<a class="brand" href="{{ root.permalink | safe }}"><span class="mark" aria-hidden="true">◆</span><span class="name">ashly</span></a>
+<form autocomplete="off" class="js search" name="goSearch" id="search-box">
+<div class="search-group">
+<input id="search-input" type="text" placeholder="Search" title="Search" aria-label="Search">
+<button type="submit" title="Search" class="icon-small search"></button>
+</div>
+<div class="search-results"><div id="search-suggestions"></div></div>
+</form>
+<nav class="site-nav">
+<a href="{{ root.permalink | safe }}">Docs</a>
+<a href="{{ config.extra.repository }}">GitHub <span aria-hidden="true">↗</span></a>
+</nav>
+</header>
+<div class="page">
+{% include "partials/sidebar.html" %}
+<main id="content">
+{%- for entry in entries %}{% if entry.path == current_path %}
+<div class="crumb">
+<span class="crumb-section"><span class="num">§ {% if loop.index < 10 %}0{% endif %}{{ loop.index }}</span><span class="grp">{{ entry.title }}</span></span>
+<span class="crumb-rule"></span>
+<span class="crumb-links">
+{%- if not loop.first %}{% set prev = entries[loop.index0 - 1] %}<a href="{{ prev.permalink | safe }}"><span aria-hidden="true">← </span>{{ prev.title }}</a>{% endif -%}
+{%- if not loop.last %}{% set next = entries[loop.index0 + 1] %}<a href="{{ next.permalink | safe }}">{{ next.title }}<span aria-hidden="true"> →</span></a>{% endif %}
+</span>
+</div>
+{%- endif %}{% endfor %}
+<article class="content">
+{% block content -%}
+{%- set item = page or section -%}
+<h1>{{ item.title }}</h1>
+<p class="lead">{{ item.description | markdown(inline=true) | safe }}</p>
+{{ item.content | safe }}
+{%- endblock content %}
+</article>
+{%- for entry in entries %}{% if entry.path == current_path %}
+<nav class="pager">
+{%- if not loop.first %}{% set prev = entries[loop.index0 - 1] %}<a class="prev" href="{{ prev.permalink | safe }}"><span class="dir">Previous</span><span class="t">{{ prev.title }}</span></a>{% endif -%}
+{%- if not loop.last %}{% set next = entries[loop.index0 + 1] %}<a class="next" href="{{ next.permalink | safe }}"><span class="dir">Next</span><span class="t">{{ next.title }}</span></a>{% endif %}
+</nav>
+{%- endif %}{% endfor %}
+</main>
+</div>
+<footer class="site-footer">
+<span>{{ config.title }} documentation</span>
+</footer>
+</body>
+</html>

@@ -1,0 +1,13 @@
+<aside class="sidebar">
+<div class="sidebar-label">Documentation</div>
+{%- for entry in entries %}
+<div class="group">
+<a class="page-link" href="{{ entry.permalink | safe }}"{% if entry.path == current_path %} aria-current="page"{% endif %}>{{ entry.title }}</a>
+<ul>
+{%- for heading in entry.toc %}{% if heading.level == 2 %}
+<li><a href="{{ heading.permalink | safe }}">{{ heading.title }}</a></li>
+{%- endif %}{% endfor %}
+</ul>
+</div>
+{%- endfor %}
+</aside>

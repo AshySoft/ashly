@@ -1,0 +1,23 @@
+{
+  "name": "ashly",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#090A0F",
+    "editor.foreground": "#F5F5F5"
+  },
+  "tokenColors": [
+    { "scope": ["comment"], "settings": { "foreground": "#7D8792" } },
+    { "scope": ["string", "constant.character.escape"], "settings": { "foreground": "#83DC97" } },
+    { "scope": ["keyword.control", "keyword.operator.spread"], "settings": { "foreground": "#44A5FF" } },
+    { "scope": ["support.function", "constant.other.keyword"], "settings": { "foreground": "#ABC4F9" } },
+    { "scope": ["entity.name.function", "variable.other.definition"], "settings": { "foreground": "#FFBD34" } },
+    { "scope": ["entity.name.type"], "settings": { "foreground": "#CBA1FA" } },
+    { "scope": ["constant.language", "constant.numeric"], "settings": { "foreground": "#F6AB6B" } },
+    { "scope": ["entity.name.namespace"], "settings": { "foreground": "#91A0B1" } },
+    { "scope": ["punctuation.definition.prompt"], "settings": { "foreground": "#C99D4E" } },
+    { "scope": ["meta.output"], "settings": { "foreground": "#C3C8CC" } },
+    { "scope": ["invalid", "message.error"], "settings": { "foreground": "#F75D59" } },
+    { "scope": ["variable.other", "variable.parameter"], "settings": { "foreground": "#ABC4F9" } },
+    { "scope": ["keyword.operator", "keyword.other"], "settings": { "foreground": "#44A5FF" } }
+  ]
+}

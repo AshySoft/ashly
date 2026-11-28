@@ -1,0 +1,90 @@
+{
+  "name": "ashly",
+  "scopeName": "source.ashly",
+  "patterns": [
+    {
+      "match": ";.*$",
+      "name": "comment.line.semicolon.ashly"
+    },
+    {
+      "begin": "\"",
+      "end": "\"",
+      "name": "string.quoted.double.ashly",
+      "patterns": [
+        {
+          "match": "\\\\.",
+          "name": "constant.character.escape.ashly"
+        }
+      ]
+    },
+    {
+      "match": "(\\()(fn|macro|method)\\s+([^\\s()\\[\\]{}\\\"'`,;]+)",
+      "captures": {
+        "2": {
+          "name": "keyword.control.ashly"
+        },
+        "3": {
+          "name": "entity.name.function.ashly"
+        }
+      }
+    },
+    {
+      "match": "(\\()(var)\\s+([^\\s()\\[\\]{}\\\"'`,;]+)",
+      "captures": {
+        "2": {
+          "name": "keyword.control.ashly"
+        },
+        "3": {
+          "name": "variable.other.definition.ashly"
+        }
+      }
+    },
+    {
+      "match": "(\\()(record|type-group)\\s+([^\\s()\\[\\]{}\\\"'`,;]+)",
+      "captures": {
+        "2": {
+          "name": "keyword.control.ashly"
+        },
+        "3": {
+          "name": "entity.name.type.ashly"
+        }
+      }
+    },
+    {
+      "match": "(\\()(with\\-gensyms|type\\-group|backquote|in\\-module|once\\-only|vector\\-of|method|record|return|begin|block|macro|quote|until|while|case|flet|load|and|dec|for|inc|let|set|var|fn|if|or)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+      "captures": {
+        "2": {
+          "name": "keyword.control.ashly"
+        }
+      }
+    },
+    {
+      "match": "(\\()(alphanumeric\\?|starts\\-with\\?|group\\-types|type\\-group\\?|type\\-groups|vector\\-type|whitespace\\?|bit\\-length|bit\\-rotate|bit\\-string|drop\\-until|drop\\-while|ends\\-with\\?|expand\\-all|generator\\?|interleave|lowercase\\?|take\\-until|take\\-while|title\\-case|uppercase\\?|bit\\-count|bit\\-field|bit\\-shift|broadcast|down\\-case|generator|partition|bit\\-set\\?|boolean\\?|decimals|distinct|get\\-each|has\\-key\\?|identity|keyword\\?|mismatch|position|separate|bit\\-and|bit\\-not|bit\\-xor|ceiling|collect|flatten|keyword|number\\?|put\\-nth|replace|reverse|string\\?|symbol\\?|up\\-case|vector\\?|without|alist\\?|alpha\\?|always|append|ascii\\?|bit\\-or|digit\\?|empty\\?|every\\?|expand|filter|float\\?|gensym|length|listed|minus\\?|number|plist\\?|reduce|remove|repeat|search|string|symbol|table\\?|uint16|uint32|uint64|values|vector|acosh|asinh|atanh|chain|count|cycle|error|even\\?|first|float|floor|int16|int32|int64|list\\?|pairs|plus\\?|print|range|round|sleep|slice|split|table|type\\?|uint8|wide\\*|wrap\\*|wrap\\+|wrap\\-|zero\\?|acos|any\\?|asin|atan|call|cons|cosh|drop|expt|find|has\\?|int8|int\\?|join|keys|list|next|odd\\?|once|only|rest|sign|sinh|sort|sqrt|take|tanh|trim|type|with|abs|cos|cut|fn\\?|gcd|get|int|lcm|log|map|max|min|mod|not|nth|pad|put|rem|sin|tan|zip|<=|>=|is|\\~=|\\*|\\+|\\-|/|<|=|>)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+      "captures": {
+        "2": {
+          "name": "support.function.ashly"
+        }
+      }
+    },
+    {
+      "match": "(?<![^\\s()\\[\\]{}'`,@])(uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|float\\-max|float\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|false|true|pi)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+      "name": "constant.language.ashly"
+    },
+    {
+      "match": "(?<![^\\s()\\[\\]{}'`,@]):[^\\s()\\[\\]{}\\\"'`,;]+",
+      "name": "constant.other.keyword.ashly"
+    },
+    {
+      "match": "(?<![^\\s()\\[\\]{}'`,@])#(?:[^\\s()\\[\\]{}\\\"'`,;/]*/)*",
+      "name": "entity.name.namespace.ashly"
+    },
+    {
+      "match": "(?<![^\\s()\\[\\]{}'`,@])[-+]?(?:0[xX][0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*(?:\\.[0-9]+)?)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+      "name": "constant.numeric.ashly"
+    },
+    {
+      "match": "(?<=[^\\s(])\\.\\.\\.(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+      "name": "keyword.operator.spread.ashly"
+    }
+  ]
+}

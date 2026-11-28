@@ -1,0 +1,873 @@
++++
+title = "Manual"
+description = "This manual teaches Ashly by example, from your first REPL session to methods and modules. Every session on this page is real, so you can type it in and get the same output."
+weight = 1
++++
+
+## Getting Started {#getting-started}
+
+You run Ashly with the `ashly` command. If you don't have it yet, [Installation](#installation) below builds it. The quickest way to try something is `-e`, which runs the text after it and prints the value of its last form:
+
+```ashly-repl
+$ ashly -e '(+ 1 2)'
+3
+```
+
+Scripts live in files ending in `.ash`. Running one loads its forms from top to bottom and prints the value of the last one. Anything the script [`print`](@/core-reference.md#print)s appears as it runs:
+
+```ashly,name=hello.ash
+(print "Hello from a file")
+(+ 40 2)
+```
+
+```ashly-repl
+$ ashly hello.ash
+Hello from a file
+42
+```
+
+Most of the time you'll work at the REPL, which `--repl` starts. It shows a prompt, runs each entry you type and prints its value:
+
+```ashly-repl
+$ ashly --repl
+user> (+ 1 2)
+3
+user> (fn area (w h)
+        (* w h))
+#user/area
+user> (area 3 4)
+12
+user> (area 3)   ; one argument short
+1:1: wrong number of arguments: area
+```
+
+An entry ends when its forms are whole, so you can spread one over several lines, as `area` is above. The REPL indents each continued line to show that it is still reading. An error prints its line and column within the entry, and the session goes on. Ctrl-C stops an entry that is running, and Ctrl-D at an empty prompt leaves. The REPL has no line editing of its own, and running it under `rlwrap` gives you history and cursor keys:
+
+```ashly-repl
+$ rlwrap ashly --repl
+```
+
+## Installation {#installation}
+
+You build Ashly from its source. It builds for Linux on x86_64, as one static binary that needs nothing else at run time. To build it you need these:
+
+- Rust and Cargo, with the `x86_64-unknown-linux-musl` target. With rustup, add it by running `rustup target add x86_64-unknown-linux-musl`. Arch Linux packages it as `rust-musl`.
+- The `musl-gcc` compiler wrapper, which comes in the `musl` package on Arch Linux and in `musl-tools` on Debian and Ubuntu.
+
+Then clone the repository and build it. The binary ends up under `target/x86_64-unknown-linux-musl/release`, and you can copy it to any directory on your `PATH`:
+
+```ashly-repl
+$ git clone https://github.com/ashyo-ai/ashly
+$ cd ashly
+$ cargo build --release
+$ cp target/x86_64-unknown-linux-musl/release/ashly ~/.local/bin/
+$ ashly -e '(+ 1 2)'
+3
+```
+
+If you use Emacs, the [Emacs package](https://github.com/ashyo-ai/ashly.el) lives in a repository of its own. Point its `ashly-program` setting at the binary you just built.
+
+## Types {#types}
+
+Every value has a type, and [`type`](@/core-reference.md#type) tells you which. Core's types are keywords, which start with a colon. A type you define yourself goes by its full name:
+
+```ashly-repl
+user> (type 1.5)
+:float
+user> (type "elf")
+:string
+user> (type '(1 2))
+:list
+user> (record point x y)
+#user/point
+user> (type (point :x 1 :y 2))
+#user/point
+```
+
+The sections below go through the types, how one value becomes another, and the groups that let you talk about several types at once.
+
+### Primitive Types {#primitive-types}
+
+Integers can be any size. `type` gives the narrowest width that holds one, so the type it reports grows with the number. Past 64 bits it is a `:bigint`:
+
+```ashly-repl
+user> (type 42)
+:uint8
+user> (type -1000)
+:int16
+user> (type (expt 2 64))
+:bigint
+```
+
+You can write an integer with `_` between its thousands, in hexadecimal after `0x` or in binary after `0b`. Ashly prints integers with their thousands grouped, so long numbers stay readable:
+
+```ashly-repl
+user> 1_000_000
+1_000_000
+user> 0xff
+255
+user> 0b1010
+10
+```
+
+Floats are 64 bits, and you write one with a decimal point. A float is always finite, so a calculation that would give infinity is an error:
+
+```ashly-repl
+user> (/ 1 3.0)
+0.3333333333333333
+```
+
+Strings are written in double quotes. Symbols are names used as values, and keywords are symbols that start with a colon and stand for themselves. `true` and `false` are the two booleans, and only `false` is false when you test a value:
+
+```ashly-repl
+user> (type 'elf)
+:symbol
+user> (type :elf)
+:keyword
+user> (type true)
+:boolean
+user> (type ())
+:list
+```
+
+### Composite Types {#composite-types}
+
+Composite values hold other values. A list holds any values in order. A table holds values by key, and you write it with braces. Its keys stand bare and its values are evaluated:
+
+```ashly-repl
+user> (list 1 "two" 'three)
+(1 "two" three)
+user> {hp 10 name "Elf"}
+{hp 10 name "Elf"}
+user> (get {hp 10 name "Elf"} 'name)
+"Elf"
+```
+
+A [vector](@/core-reference.md#vectors) holds numbers of one type, packed in memory. A literal takes its type from its numbers, or from a type keyword you put first:
+
+```ashly-repl
+user> [1 2 3]
+[1 2 3]
+user> [:uint8 1 2]
+[:uint8 1 2]
+```
+
+A [record](@/core-reference.md#record) holds named fields. `record` defines the type and a function of the same name that makes one, taking each field as a keyword argument. You read a field with `get`:
+
+```ashly-repl
+user> (point :x 1 :y 2)
+#<user/point x 1 y 2>
+user> (get (point :x 1 :y 2) 'x)
+1
+```
+
+Functions and generators are values too. Neither can be written back as text, so they print in angle brackets:
+
+```ashly-repl
+user> (fn (x) x)
+#<function>
+user> (generator 3)
+#<generator in #/generator>
+user> (type (generator 3))
+:generator
+```
+
+### Explicit Conversion {#explicit-conversion}
+
+When you want a value of another type, you ask for it by name. `int` truncates a float toward zero, and `float` makes a float of an integer:
+
+```ashly-repl
+user> (int 2.7)
+2
+user> (float 2)
+2.0
+```
+
+`string` writes any values as one string. `number` reads a number from a string, and gives `false` when the string holds none:
+
+```ashly-repl
+user> (string 42 " orcs")
+"42 orcs"
+user> (number "42")
+42
+user> (number "elf")
+false
+```
+
+`symbol` and `keyword` turn names into each other, and a string into either:
+
+```ashly-repl
+user> (symbol "Elf")
+elf
+user> (keyword 'hp)
+:hp
+```
+
+The integer widths, from `uint8` to `int64`, keep an integer's lowest bits and read them as a number of that width:
+
+```ashly-repl
+user> (uint8 300)
+44
+user> (int8 200)
+-56
+```
+
+### Implicit Conversion {#implicit-conversion}
+
+Ashly changes a value's type by itself in only a few places. Arithmetic with a float in it gives a float, while arithmetic on integers alone stays exact. Dividing two integers truncates toward zero:
+
+```ashly-repl
+user> (+ 1 2.5)
+3.5
+user> (/ 7 2)
+3
+user> (/ 7 2.0)
+3.5
+```
+
+An integer that outgrows 64 bits becomes a bigint without you asking:
+
+```ashly-repl
+user> (* 4294967296 4294967296)
+18_446_744_073_709_551_616
+user> (type (* 4294967296 4294967296))
+:bigint
+```
+
+Integers and floats compare by value, so 1 and 1.0 are equal, and they are the same key in a table:
+
+```ashly-repl
+user> (= 1 1.0)
+true
+user> (get {1 "one"} 1.0)
+"one"
+```
+
+An integer you add to a vector of floats becomes a float. A vector literal won't mix the two, though, since it can't tell which type you meant:
+
+```ashly-repl
+user> (append [1.5] 2)
+[1.5 2.0]
+user> [1.5 2]
+1:6: not all of one kind: 2
+```
+
+### Type Groups {#type-groups}
+
+A type group names several types at once. [`type?`](@/core-reference.md#type?) takes a group as it takes a type, and tells whether a value's type is in it:
+
+```ashly-repl
+user> (type? 5 :int)
+true
+user> (type? 5 :number)
+true
+user> (type? 5.0 :int)
+false
+user> (type? "abc" :collection)
+true
+user> (group-types :number)
+(:float :int)
+```
+
+Core's groups are `:int`, `:number`, `:vector`, `:sequence`, `:collection` and `:series`. You make your own with [`type-group`](@/core-reference.md#type-group), and use it wherever a type goes, in `type?` and in a [method](#methods)'s parameters:
+
+```ashly-repl
+user> (record circle r)
+#user/circle
+user> (record square side)
+#user/square
+user> (type-group shape circle square)
+#user/shape
+user> (type? (circle :r 1) '#shape)
+true
+user> (type? (point :x 0 :y 0) '#shape)
+false
+user> (group-types '#shape)
+(#user/circle #user/square)
+```
+
+The quoted `'#shape` names your own group, as the [Modules](#modules) section explains. Written plainly, `'shape` names no type at all:
+
+```ashly-repl
+user> (type? (circle :r 1) 'shape)
+1:1: not a type: shape
+```
+
+## Symbols {#symbols}
+
+A symbol is a name, and also a value you can pass around and compare. Quoting one with `'` gives you the symbol itself rather than what it names. The reader writes symbols in lower case, so case never makes two symbols different:
+
+```ashly-repl
+user> 'elf
+elf
+user> (symbol? 'elf)
+true
+user> (= 'elf 'Elf)
+true
+```
+
+A keyword starts with a colon and evaluates to itself, so you never quote one. Keywords are symbols too, and they name keyword arguments and core's types:
+
+```ashly-repl
+user> :hp
+:hp
+user> (symbol? :hp)
+true
+```
+
+`#` before a name says which module it belongs to. At the REPL your own names belong to `user`, so `'#greet` reads as `#user/greet`.
+
+### Allowed Names {#allowed-names}
+
+Any token that doesn't read as a number reads as a symbol, so names can hold characters many languages reserve for operators:
+
+```ashly-repl
+user> (list 'elf-king '1+ '/= 'ok? '<-)
+(elf-king 1+ /= ok? <-)
+```
+
+A few rules keep the reader unambiguous. A colon may only start a keyword. `#` stands only before a name, to give its module. A name ending in `...` reads as the name followed by `...`, which spreads it in a call. `true` and `false` read as the two booleans, so neither is a symbol:
+
+```ashly-repl
+user> 'a:b
+1:2: unreadable token: a:b
+user> (symbol? 'true)
+false
+user> (symbol "a b")
+1:1: not a name: "a b"
+```
+
+## Variables {#variables}
+
+[`var`](@/core-reference.md#var) defines a global variable, and `set` gives a variable a new value:
+
+```ashly-repl
+user> (var gold 100)
+#user/gold
+user> (set gold (+ gold 50))
+150
+user> gold
+150
+```
+
+`let` makes local variables for the forms inside it. Each binding sees the ones before it, and none of them outlives the `let`:
+
+```ashly-repl
+user> (let ((price 30) (left (- gold price))) left)
+120
+user> gold
+150
+```
+
+`inc` and `dec` add to a variable and subtract from it, by 1 unless you give `:by`:
+
+```ashly-repl
+user> (inc gold :by 10)
+160
+```
+
+A few of core's variables are constants, and `set` refuses them:
+
+```ashly-repl
+user> pi
+3.141592653589793
+user> int8-max
+127
+user> (set pi 3)
+1:1: constant: pi
+```
+
+A function made inside a `let` keeps its variables alive, and each call it makes sees what the last one set. Here each counter keeps a count of its own:
+
+```ashly-repl
+user> (fn make-counter ()
+        (let ((n 0))
+          (fn () (inc n))))
+#user/make-counter
+user> (var tick (make-counter))
+#user/tick
+user> (call tick)
+1
+user> (call tick)
+2
+```
+
+## Operators {#operators}
+
+Every form in Ashly is a list whose first element names an operator. Most operators are functions, whose arguments are evaluated before the call. Special forms and macros decide for themselves which of their parts to evaluate, and when:
+
+```ashly-repl
+user> (+ 1 (* 2 3))   ; a function evaluates every argument
+7
+user> (if true 'yes (error "never"))   ; if evaluates one branch
+yes
+```
+
+The sections below cover each kind. The [Core Reference](@/core-reference.md) lists every operator with its signature.
+
+### Special Forms {#special-forms}
+
+Special forms are the language's own building blocks. `if` takes a test, a value, more tests and values, and an else value last:
+
+```ashly-repl
+user> (var gold 160)
+#user/gold
+user> (if (> gold 100) 'rich 'poor)
+rich
+```
+
+`case` picks a clause by a value, and a value no clause holds is an error:
+
+```ashly-repl
+user> (case 'orc (elf "pointy ears") ((orc goblin) "green skin"))
+"green skin"
+user> (case 'troll (elf "pointy ears"))
+1:1: no case for: troll
+```
+
+`for` goes over a list, a vector, a table, a string, the numbers up to an integer or a generator. `while` loops while its test holds. Both give `()`, so you keep what you want in a variable:
+
+```ashly-repl
+user> (let ((total 0)) (for (x '(1 2 3)) (set total (+ total x))) total)
+6
+user> (let ((n 1)) (while (< n 100) (set n (* n 2))) n)
+128
+```
+
+`block` names a place that `return` leaves with a value, from however deep inside it:
+
+```ashly-repl
+user> (block search (for (x '(3 8 12 5)) (if (> x 10) (return search x) ())) false)
+12
+```
+
+`begin` runs forms in order and gives the last one's value. `flet` defines local functions, which can call each other:
+
+```ashly-repl
+user> (begin (print "first") (print "second") 'done)
+first
+second
+done
+user> (flet ((even-n? (n) (if (= n 0) true (odd-n? (- n 1))))
+             (odd-n? (n) (if (= n 0) false (even-n? (- n 1)))))
+        (even-n? 10))
+true
+```
+
+### Functions {#functions}
+
+[`fn`](@/core-reference.md#fn) with a name defines a global function. Its parameters take the arguments by position, and a call with the wrong number of them is an error:
+
+```ashly-repl
+user> (fn hit (hp damage) (- hp damage))
+#user/hit
+user> (hit 10 3)
+7
+```
+
+A keyword parameter has a default, used when the call leaves it out. A call passes one as the keyword and its value, and a keyword the function doesn't take is an error:
+
+```ashly-repl
+user> (fn heal (hp :by 5 :max 20) (min (+ hp by) max))
+#user/heal
+user> (heal 10)
+15
+user> (heal 18)
+20
+user> (heal 10 :by 2)
+12
+user> (heal 10 :power 2)
+1:1: unknown keyword: :power
+```
+
+A rest parameter, written with three dots after its name, takes every argument left over as a list:
+
+```ashly-repl
+user> (fn total (first-score scores...) (+ first-score scores...))
+#user/total
+user> (total 1 2 3)
+6
+```
+
+`fn` without a name makes a function on the spot. You hand it to another function, or call it with `call`. To hand over a named function, quote its name. Core's functions go by their plain names, and yours by `#` and the name:
+
+```ashly-repl
+user> (map (fn (x) (* x x)) '(1 2 3))
+(1 4 9)
+user> (filter 'even? '(1 2 3 4))
+(2 4)
+user> (fn double (n) (* n 2))
+#user/double
+user> (map '#double '(1 2 3))
+(2 4 6)
+```
+
+A function's body is a block of its name, so `return` can leave it early:
+
+```ashly-repl
+user> (fn first-big (xs) (for (x xs) (if (> x 10) (return first-big x) ())) false)
+#user/first-big
+user> (first-big '(4 15 30))
+15
+```
+
+### Generators {#generators}
+
+A generator gives one value at a time, when it is asked for the next. [`generator`](@/core-reference.md#generator) makes one from a series, `next` asks it for a value, and `collect` gathers the rest into a list. Once a generator has given everything, it is used up:
+
+```ashly-repl
+user> (var numbers (generator 5))
+#user/numbers
+user> (next numbers)
+0
+user> (next numbers)
+1
+user> (collect numbers)
+(2 3 4)
+user> (next numbers)
+1:1: no next item: #<generator in #/generator>
+```
+
+Given a function of one argument, `generator` calls it for each value. The function gives back its argument when it has nothing more, so a function that never does makes a generator that never ends. `collect` with `:n` takes only as many values as you ask for:
+
+```ashly-repl
+user> (fn powers-of-two ()
+        (let ((n 1))
+          (generator (fn (end) (let ((now n)) (set n (* n 2)) now)))))
+#user/powers-of-two
+user> (collect (powers-of-two) :n 5)
+(1 2 4 8 16)
+```
+
+Functions that go over a series, such as `map` and `take`, give a generator when you give them one. Nothing runs until a value is asked for, so they work on endless generators too:
+
+```ashly-repl
+user> (take (map (fn (x) (+ x 1)) (powers-of-two)) 3)
+#<generator in #/take>
+user> (collect (take (map (fn (x) (+ x 1)) (powers-of-two)) 3))
+(2 3 5)
+```
+
+### Macros {#macros}
+
+A [macro](@/core-reference.md#macro) receives its arguments as code, unevaluated, and returns the code to run in their place. A backquote template builds that code: `,` puts a value in, and `,@` splices in the elements of a list:
+
+```ashly-repl
+user> (macro unless (test body...)
+        `(if ,test false (begin ,@body)))
+#user/unless
+user> (unless false 'ran)
+ran
+user> (unless true 'ran)
+false
+```
+
+`expand` shows you what a macro call becomes, which is the quickest way to check a macro:
+
+```ashly-repl
+user> (expand '(unless done (print "go") 1))
+(if done false (begin (print "go") 1))
+```
+
+A macro that binds a variable of its own should name it with a fresh symbol, so it never captures one of yours. `with-gensyms` makes those symbols for you:
+
+```ashly-repl
+user> (macro swap (a b)
+        (with-gensyms (temp)
+          `(let ((,temp ,a)) (set ,a ,b ,b ,temp))))
+#user/swap
+user> (var x 1)
+#user/x
+user> (var y 2)
+#user/y
+user> (swap x y)
+1
+user> (list x y)
+(2 1)
+```
+
+## Destructuring {#destructuring}
+
+Wherever a variable is bound, by `let`, `for` or a function's parameters, you can write a pattern in place of the name. The pattern takes the value apart and binds each piece:
+
+```ashly-repl
+user> (let (((name hp) '("orc" 12))) (string name " has " hp " hp"))
+"orc has 12 hp"
+```
+
+### Collection Destructuring {#collection-destructuring}
+
+A pattern is written like a parameter list, so a rest name collects what's left, and `_` skips a piece you don't need. A pattern matches a vector as it matches a list:
+
+```ashly-repl
+user> (let (((head tail...) '(1 2 3))) (list head tail))
+(1 (2 3))
+user> (let (((_ second _...) '(a b c d))) second)
+b
+user> (let (((x y) [10 20])) (+ x y))
+30
+```
+
+A pattern without a rest name needs exactly as many elements as it has names. A value that doesn't match is an error:
+
+```ashly-repl
+user> (let (((a b) '(1 2 3))) a)
+1:7: does not match its pattern: (1 2 3)
+```
+
+A pattern can take keywords with defaults too, read from the list as a call's keyword arguments are:
+
+```ashly-repl
+user> (let (((name :hp 1) '("rat"))) (list name hp))
+("rat" 1)
+user> (let (((name :hp 1) '("troll" :hp 40))) (list name hp))
+("troll" 40)
+```
+
+Going over a table gives you each entry as a `(key value)` list, which a pattern takes apart. The same pattern works as a parameter of a function you hand to `map`, or of one you define:
+
+```ashly-repl
+user> (for ((key value) {hp 10 mp 3}) (print (string key "=" value)))
+hp=10
+mp=3
+()
+user> (map (fn ((key value)) value) {hp 10 mp 3})
+(10 3)
+user> (fn distance ((x1 y1) (x2 y2)) (+ (abs (- x2 x1)) (abs (- y2 y1))))
+#user/distance
+user> (distance '(0 0) '(3 4))
+7
+```
+
+### Sequence Spreading {#sequence-spreading}
+
+Three dots after an argument spread the elements of a list or a vector into the call, each as an argument of its own. You can spread anywhere among the arguments, and more than once:
+
+```ashly-repl
+user> (var scores '(3 9 4))
+#user/scores
+user> (max scores...)
+9
+user> (list 0 scores... 10)
+(0 3 9 4 10)
+user> (max [1 7 2]...)
+7
+```
+
+To call a function held as a value with arguments in a list, spread them into `call`:
+
+```ashly-repl
+user> (call '#distance (list '(0 0) '(1 1))...)
+2
+```
+
+A backquote template spreads with `,@` instead:
+
+```ashly-repl
+user> `(scores ,@scores)
+(scores 3 9 4)
+```
+
+## Methods {#methods}
+
+A function can have several methods, each written for the arguments it fits. A call runs the method closest to its arguments. Here one `area` function handles two kinds of shape:
+
+```ashly-repl
+user> (record circle r)
+#user/circle
+user> (record square side)
+#user/square
+user> (method area ([circle c]) (* pi (get c 'r) (get c 'r)))
+#user/area
+user> (method area ([square s]) (* (get s 'side) (get s 'side)))
+#user/area
+user> (area (square :side 3))
+9
+user> (area (circle :r 1))
+3.141592653589793
+```
+
+### Defining Methods {#defining-methods}
+
+[`method`](@/core-reference.md#method) defines one method. Its parameters are written as a function's are, and a parameter in brackets says what its argument has to be: a type, a group or a value. A parameter outside brackets takes anything. Every method of a function takes the same number of positional arguments, and a call that no method fits is an error naming the types it was given:
+
+```ashly-repl
+user> (area 5)
+1:1: no method: area of :uint8
+```
+
+Defining a method again with the same brackets replaces it, so you can change one method at the REPL and keep the others.
+
+### Type Matching {#type-matching}
+
+When several methods fit, the closer one runs. A type is closer than a group that holds it, and any bracket is closer than a parameter without one:
+
+```ashly-repl
+user> (method describe ([:int n]) "an integer")
+#user/describe
+user> (method describe ([:number n]) "a number")
+#user/describe
+user> (method describe (x) "something else")
+#user/describe
+user> (list (describe 3) (describe 2.5) (describe "elf"))
+("an integer" "a number" "something else")
+```
+
+The arguments are compared from left to right, and the first one on which two methods differ decides. Here both methods fit, and the first argument picks:
+
+```ashly-repl
+user> (method mix ([:int a] b) 'int-first)
+#user/mix
+user> (method mix (a [:int b]) 'int-second)
+#user/mix
+user> (mix 1 2)
+int-first
+```
+
+Integer widths such as `:uint8` are refused in brackets, since an integer changes width as it grows. Use `:int`, `:number` or a group of your own.
+
+### Value Matching {#value-matching}
+
+`(is value)` in brackets fits an argument equal to that value, and a value is closer than any type. That lets you write the special case of a function as a method of its own:
+
+```ashly-repl
+user> (method factorial ([(is 0) n]) 1)
+#user/factorial
+user> (method factorial (n) (* n (factorial (- n 1))))
+#user/factorial
+user> (factorial 10)
+3_628_800
+```
+
+A symbol in `is` is quoted, as it is anywhere else you mean the symbol itself:
+
+```ashly-repl
+user> (method greet ([(is 'boss) who]) "Welcome back.")
+#user/greet
+user> (method greet (who) (string "Hello, " who "."))
+#user/greet
+user> (list (greet 'boss) (greet "guard"))
+("Welcome back." "Hello, guard.")
+```
+
+## Modules {#modules}
+
+Every file is a module, named by its path from the project's root without `.ash`. Here are two files. `game.ash` loads the module beside it with `./`:
+
+```ashly,name=tools/text.ash
+(var greeting "hello")
+(fn shout (text) (up-case text))
+```
+
+```ashly,name=game.ash
+(load ./tools/text)
+(fn intro () (#text/shout #text/greeting))
+```
+
+`load` runs a module and gives the file that loads it a short name for it, its last part. You reach another module's names with `#`, the short name, a slash and the name. `:as` picks a short name of your own:
+
+```ashly-repl
+user> (load tools/text)
+true
+user> (#text/shout "hi")
+"HI"
+user> #text/greeting
+"hello"
+user> (load tools/text :as t)
+true
+user> (#t/shout "hey")
+"HEY"
+```
+
+A module's names are always written with it, from outside the module. That keeps two modules' names apart however they are called:
+
+```ashly-repl
+user> (load game)
+true
+user> (#game/intro)
+"HELLO"
+user> (#game/missing)
+1:1: undefined function: #game/missing
+```
+
+Inside a file, a plain name means a local variable, then the file's own definition, then core's, and `#/` always means core's. Modules whose names start with a slash are the [standard library](@/standard-library.md), which a file loads the same way:
+
+```ashly-repl
+user> (load /random)
+true
+user> (type (#random/int 6))
+:uint8
+```
+
+## Language Tips {#language-tips}
+
+A few habits make Ashly easier to work with. The first section covers working at the REPL while a program grows, and the second covers code that runs slower than it looks.
+
+### REPL Development {#repl-development}
+
+Every definition can be replaced while your program runs. Defining a function again at the REPL replaces it everywhere it is called, so you can fix one function and try it at once. `in-module` moves the REPL into a module you have loaded, where its names are plain and new definitions are its own. The prompt shows which module you're in:
+
+```ashly,name=tools/text.ash
+(var greeting "hello")
+(fn shout (text) (up-case text))
+```
+
+```ashly,name=game.ash
+(load ./tools/text)
+(fn intro () (#text/shout #text/greeting))
+```
+
+```ashly-repl
+user> (load game)
+true
+user> (in-module game)
+true
+game> (intro)
+"HELLO"
+game> (fn intro () (#text/shout "changed"))
+#game/intro
+game> (in-module user)
+true
+user> (#game/intro)
+"CHANGED"
+```
+
+Loading a file again at the REPL runs it afresh, and since `var` sets its variable every time it runs, a reload starts the file's variables over. The [Emacs package](https://github.com/ashyo-ai/ashly.el) does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.
+
+### Performance Traps {#performance-traps}
+
+Each of these looks cheap and isn't, and each has a cheap way around it.
+
+Recursion that isn't in tail position uses a level of depth for every call, and the `ashly` command stops it at 100,000 levels. Carry the result in a parameter, so the call is the last thing the function does and runs as a loop:
+
+```ashly-repl
+user> (fn sum-to (n :total 0)
+        (if (= n 0) total (sum-to (- n 1) :total (+ total n))))
+#user/sum-to
+user> (sum-to 1000000)
+500_000_500_000
+```
+
+Collecting a generator that never ends never finishes. Ask for a number of values with `:n`, or `take` them:
+
+```ashly-repl
+user> (fn powers-of-two ()
+        (let ((n 1))
+          (generator (fn (end) (let ((now n)) (set n (* n 2)) now)))))
+#user/powers-of-two
+user> (collect (powers-of-two) :n 4)
+(1 2 4 8)
+```
+
+A list is reached from its front, so `length`, `nth` and `append` go through the elements before the place they need. When you reach elements by position, use a vector. When you build a list in a loop, put each element on the front with `cons` and reverse the list once at the end:
+
+```ashly-repl
+user> (let ((squares ()))
+        (for (n 5) (set squares (cons (* n n) squares)))
+        (reverse squares))
+(0 1 4 9 16)
+```
+
+`range` and `zip` written as the value of a `for` count and pair their items without making a list. Anywhere else they build the whole list first, so give a generator to code that only needs one item at a time.
+
+A function such as `put` or `append` writes over its first argument in place when nothing else holds that value. Setting a variable to the result of changing its own value keeps it that way. Keeping a second reference to the old value makes every change copy it instead.

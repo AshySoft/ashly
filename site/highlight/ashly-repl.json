@@ -1,0 +1,20 @@
+{
+  "name": "ashly-repl",
+  "scopeName": "source.ashly-repl",
+  "patterns": [
+    {
+      "begin": "^(\\$)( )",
+      "beginCaptures": { "1": { "name": "punctuation.definition.prompt.ashly-repl" } },
+      "end": "$",
+      "patterns": [{ "include": "source.shell" }]
+    },
+    {
+      "begin": "^([a-z0-9/_-]+>)( )",
+      "beginCaptures": { "1": { "name": "punctuation.definition.prompt.ashly-repl" } },
+      "end": "^(?=\\S)",
+      "patterns": [{ "include": "source.ashly" }]
+    },
+    { "match": "^(?:\\S+?:)?\\d+:\\d+: .*$", "name": "invalid.illegal.error.ashly-repl" },
+    { "match": "^.+$", "name": "meta.output.ashly-repl" }
+  ]
+}

@@ -1,0 +1,3001 @@
++++
+title = "Core Reference"
+description = "Core holds the operators every module has without loading anything. Each section opens with a short tour of its operators, then a table of their signatures, each linking to its full entry."
+weight = 2
++++
+
+### How to read the entries {#reading}
+
+- **Signatures** are written as calls. `name...` stands for any number of arguments, none included, and `more...` for any number more of what stands before it. `[key value]...` stands for any number of such pairs, none included, and the brackets are left out of the call. Only a [vector](#vector-literal) is written with brackets of its own. A keyword such as `:by 1` may be left out, and is shown with the value it then has.
+- **Every entry is a function** unless it says macro, special form or defining form. Only a function can be passed to another, as in `(map 'first lists)`.
+- **A series** is whatever [`for`](#for) goes over, and its **items** are what `for` gives each turn: a list's elements, a vector's, the numbers from 0 up to an integer, a table's `(key value)` lists, a string's characters, or what a [generator](#generators) gives.
+- **A sequence** is a list or a vector.
+- **A mapping** is a table, or a list of keys and values. The [Mappings](#mappings) section shows the shapes.
+- **A holder** is whatever holds values by key: a mapping, a vector, whose positions are its keys, or a [record](#records). An entry that takes only some of these says so.
+- **A collection** is a list, a vector, a table or a string. An entry that takes only some of these says so.
+- **Only `false` is false.** A test holds for every other value, `()` and 0 included.
+- **Examples** show what a form gives after a semicolon. Where the form is an error, its message follows `error:`, without the line and column it prints with.
+
+## Defining {#defining}
+
+Defining forms give a global name to a function, a variable, a macro, a method, a type of record or a type group. They stand at a script's top level, and each gives back the full name it defined:
+
+```ashly-repl
+user> (var limit 3)
+#user/limit
+user> (fn twice (x) (* x 2))
+#user/twice
+user> (twice limit)
+6
+```
+
+[`(fn name (parameter...) form more...)`](#fn)
+: Defines a function
+
+[`(method name (parameter...) form more...)`](#method)
+: Defines what a function does for some types
+
+[`(var name value)`](#var)
+: Defines a variable
+
+[`(macro name (parameter...) form more...)`](#macro)
+: Defines a macro
+
+[`(load module)`](#load)
+: Loads a file as a module
+
+[`(load module :as short)`](#load)
+: Loads a file under another short name
+
+[`(in-module module)`](#in-module)
+: Switches the REPL to a module
+
+These stand at the top of a script. A definition gives its full name, which is the module's name and the plain one, as in `#user/twice`. Text given with `-e` or typed at a prompt is the module `user`.
+
+### `(fn name (parameter...) form more...)` {#fn}
+
+Defining form. Defines a function for every script to call. A call runs the forms in order and gives the last one's value. `(return name value)` leaves the function early.
+
+It also stands in the body of a `let` at the top of a script, where it closes over the variables bound there. Defining a name again in a later load replaces the old definition, and defining it twice in one load is an error. A file may define a name that core has too, such as `map`, which then means its own. [Names](#names) says how to reach core's. Only the name of a special or defining form is refused.
+
+```ashly
+(fn twice (x) (+ x x))           ; #user/twice
+(twice 21)                       ; 42
+(let ((n 0))
+  (fn next () (set n (+ n 1))))  ; #user/next
+(next)                           ; 1
+(fn if (x) x)                    ; error: reserved name: if, write #if to define your own
+```
+
+### Parameters {#parameters}
+
+`fn`, `flet` and `macro` all take the same parameter lists.
+
+| Written | Takes |
+|---|---|
+| `(a b)` | Two arguments. |
+| `(a others...)` | One or more, those after the first as the list `others`. |
+| `(a :size 10)` | One, and after it `:size` with a value. Left out, `size` is 10. |
+| `((a b) c)` | Two, the first a list or a vector of two, taken apart. |
+
+```ashly
+(fn show (a others...) (list a others))
+(show 1 2 3)                   ; (1 (2 3))
+(fn build (parts :separator " ") (list parts separator))
+(build '(1 2))                 ; ((1 2) " ")
+(build '(1 2) :separator "-")  ; ((1 2) "-")
+(build '(1 2) :color 1)        ; error: unknown keyword: :color
+(fn swap ((a b)) (list b a))
+(swap '(1 2))                  ; (2 1)
+(swap [3 4])                   ; (4 3)
+(swap '(1 2 3))                ; error: does not match its pattern: (1 2 3)
+```
+
+A default is evaluated at each call that leaves its keyword out, and sees the parameters before it. A rest parameter and keyword parameters never stand in one list. A list in place of a name is a pattern. It is written as a parameter list is and matches a list or a vector as the parameters match a call's arguments. A rest in it is a list. `_` is a name for what you do not need, and may be used any number of times.
+
+### `(method name (parameter...) form more...)` {#method}
+
+Defining form, standing where [`fn`](#fn) may. Defines one method of a function, which may have many. A call runs the one that fits its arguments most closely. A parameter takes any argument, unless it stands in brackets.
+
+| Written | Takes |
+|---|---|
+| `a` | Anything. |
+| `[orc a]` | A value of that type, or of that [group](#type-group) of types. |
+| `[:string a]` | A value of one of core's [types](#type) or groups, such as `:int` or `:sequence`. |
+| `[(vector :uint8) a]` | A vector of that type, whatever its length. |
+| `[orc a b]` | Two arguments, each of that type or group. |
+| `[(is 0) a]` | A value equal to that one, which is a number, a string, a quoted symbol or another atom. |
+
+```ashly
+(record orc)                                      ; #user/orc
+(record elf)                                      ; #user/elf
+(type-group creature orc elf)                     ; #user/creature
+(method meet ([orc a] [creature b]) "grunts")     ; #user/meet
+(method meet ([orc a b]) "shouts")                ; #user/meet
+(method meet ([creature a] [(is 0) b]) "leaves")  ; #user/meet
+(meet (orc) (elf))                                ; "grunts"
+(meet (orc) (orc))                                ; "shouts"
+(meet (elf) 0)                                    ; "leaves"
+(meet (elf) (orc))                                ; error: no method: meet of #user/elf and #user/orc
+```
+
+Arguments count from left to right, so a method closer on the first is run whatever the others are. A value is closer than a type, a type than a group, a group than one it is in, and any of these than a parameter that takes anything. Two groups that hold the argument's type, neither of them in the other, are an error at the call, which a method for the type itself settles.
+
+A number is chosen by `:int`, `:float` or `:number`. An integer's width, such as `:uint8`, and `:bigint` are refused in brackets, since an integer that grows past one would run another method, or none. A vector's type never changes, so a method may be chosen by one.
+
+```ashly
+(method size ([:int n]) 'whole)                 ; #user/size
+(method size ([(vector :uint8) n]) 'bytes)      ; #user/size
+(list (size 300) (size [:uint8 1 2]))           ; (whole bytes)
+(method size ([:uint8 n]) 'small)               ; error: no method or group goes by an integer's size: :uint8, write :int
+```
+
+The types have to be defined above. All methods of a function take the same number of arguments, and none takes a rest parameter. Keywords are each method's own and have no part in the choice.
+
+```ashly
+(method hit (a [:int b] :speed 1) (list a speed))       ; #user/hit
+(method hit (a [:string b] :thorns 2) (list a thorns))  ; #user/hit
+(hit 'x 5 :speed 3)                                     ; (x 3)
+(hit 'x "rose")                                         ; (x 2)
+(hit 'x "rose" :speed 3)                                ; error: unknown keyword: :speed
+```
+
+Another file's function is given a method by writing its name with `#`, as in `(method #their/hit ([orc a] b) a)`, if it already has methods. Core's functions have none, but a file may define methods of its own under such a name. What a file defines is replaced when it is loaded again. A name has methods or is defined with [`fn`](#fn), and both in one load is an error. In a later load a `fn` replaces all the methods, which is also how a name at the prompt gets methods with another number of arguments.
+
+```ashly
+(method + (a b) (#/+ a b))                    ; #user/+
+(method + ([:string a b]) (join (list a b)))  ; #user/+
+(+ 1 2)                                       ; 3
+(+ "half" "ling")                             ; "halfling"
+```
+
+### `(var name value)` {#var}
+
+Defining form, at the top of a script only. It assigns every time it runs, so loading a script again resets its variables.
+
+```ashly
+(var gold 10)  ; #user/gold
+(+ gold 5)     ; 15
+```
+
+### `(macro name (parameter...) form more...)` {#macro}
+
+Defining form, at the top of a script only. A call to the macro binds its parameters to the forms written in the call, unevaluated, and runs the form it gives in place of the call. A macro is defined before its first use. See [quoting and macros](#macros) for the templates it is usually written with.
+
+An operator written out in a [template](#backquote) means what it means in the macro's file, wherever the macro is used. A variable means what it does where the macro is used, so one of the macro's own file is written with `#`.
+
+```ashly
+(macro unless (test form other)
+  `(if ,test ,other ,form))
+(unless false 1 2)  ; 1
+```
+
+### `(load module)`<br>`(load module :as short)` {#load}
+
+Special form, at the top of a script only. Loads a module's file and gives `true`. `user1/dice` is the file `user1/dice.ash` below the root, `./dice` one beside the file it is written in and `../dice` one a directory up, with more `../` for further up. The loading file then calls the module by its last part, or by the name after `:as`.
+
+A module loads once in a run, however many files ask for it. At the prompt each entry is a run of its own, so loading a file again there runs it afresh.
+
+A name starting with a slash names a module of the standard library, which comes with Ashly rather than from a file. `(load /random)` loads [the one for random numbers](@/standard-library.md#random), and the file then calls its functions as `#random/int`.
+
+```ashly,name=user1/dice.ash
+(fn double (n) (* n 2))
+```
+
+```ashly
+(load user1/dice)        ; true
+(#dice/double 4)         ; 8
+(load user1/dice :as d)  ; true
+(#d/double 5)            ; 10
+```
+
+### `(in-module module)` {#in-module}
+
+Special form, typed at the REPL only. Switches the REPL to a module the run has loaded, and gives `true`. Entries after it, and the forms after it in its own entry, are read and run as that module's file is, so its own names need no `#`, the short names of the modules it loads work, and a definition is the module's. The prompt names the module. `(in-module user)` switches back.
+
+```ashly-repl
+user> (load user1/dice)
+true
+user> (in-module user1/dice)
+true
+user1/dice> (double 4)
+8
+```
+
+### Names {#names}
+
+A plain name means a local variable or function, then one of the file's own, then one of core's, which are the operators on this page. A `#` before a name says whose it is. `#/map` is core's, `#map` the file's own, `#dice/map` that of the module loaded as `dice`, and `#user1/dice/map` its full name. [Quoted](#quote) names are read the same way, and a plain one given to [`call`](#call) or [`map`](#map) is core's.
+
+Files are read from top to bottom, so a name the file has used as core's cannot be defined below that.
+
+```ashly
+(fn reverse (x)
+  (if (int? x) (- x) (#/reverse x)))
+(reverse 5)                     ; -5
+(reverse '(1 2))                ; (2 1)
+```
+
+## Variables {#binding}
+
+These bind and change variables. `let` makes local ones, `set` gives a variable a new value, and `inc` and `dec` count one up or down:
+
+```ashly-repl
+user> (let ((x 1)) (set x (+ x 1)) x)
+2
+```
+
+[`(let ((target value)...) form more...)`](#let)
+: Binds variables around its forms
+
+[`(set name value [name value]...)`](#set)
+: Assigns variables
+
+[`(inc name :by 1)`](#inc)
+: Adds to a variable
+
+[`(dec name :by 1)`](#inc)
+: Takes from a variable
+
+[`(flet ((name (parameter...) form more...)...) form more...)`](#flet)
+: Defines local functions
+
+### `(let ((target value)...) form more...)` {#let}
+
+Special form. Binds in order, each value seeing the targets before it, then runs the forms and gives the last one's value. A target is a name or a [pattern](#parameters).
+
+```ashly
+(let ((a 1) (b (+ a 1))) (list a b))                    ; (1 2)
+(let (((a b others...) '(1 2 3 4))) (list a b others))  ; (1 2 (3 4))
+(let (((a :size 0) '(1 :size 5))) (list a size))        ; (1 5)
+(let (((a b) '(1))) a)                                  ; error: does not match its pattern: (1)
+```
+
+### `(set name value [name value]...)` {#set}
+
+Special form. Assigns names and values in turn and gives the last value. The variables have to exist already.
+
+```ashly
+(let ((a 1) (b 2))
+  (set a 5 b (+ a 1)))  ; 6
+(set nothing 1)         ; error: undefined variable: nothing
+```
+
+### `(inc name :by 1)`<br>`(dec name :by 1)` {#inc}
+
+Macros. Set a variable to its value plus or minus `:by`, and give that.
+
+```ashly
+(let ((n 0)) (inc n) (inc n) n)  ; 2
+(let ((n 10)) (dec n :by 3))     ; 7
+(inc 5)                          ; error: not a name: 5
+```
+
+### `(flet ((name (parameter...) form more...)...) form more...)` {#flet}
+
+Special form. Defines functions for its forms alone and gives the last form's value. They can call each other and themselves, and are called only by name, so one that has to be passed along is written as [`fn`](#fn-value).
+
+```ashly
+(flet ((down (n) (if (= n 0) 'done (down (- n 1))))
+       (start () (down 3)))
+  (start))  ; done
+```
+
+## Functions and Calls {#calling}
+
+Functions are values. You hand them to other functions, call them through `call`, and make small ones with `always` and `is`:
+
+```ashly-repl
+user> (call 'max 3 9)
+9
+user> (map (always 0) '(a b))
+(0 0)
+user> (filter (is 'b) '(a b c))
+(b)
+```
+
+[`(fn (parameter...) form more...)`](#fn-value)
+: A function
+
+[`(call function argument...)`](#call)
+: What the function gives for the arguments
+
+[`sequence...`](#spread)
+: In a call, a sequence's elements as arguments
+
+[`(identity value)`](#identity)
+: Its argument
+
+[`(always value)`](#always)
+: A function that always gives the value
+
+[`(is value)`](#is)
+: A function that tells whether a value is equal to it
+
+[`(once function)`](#once)
+: A function that calls it the first time alone
+
+### `(fn (parameter...) form more...)` {#fn-value}
+
+Special form. Gives a function that remembers the variables around it. It prints with the name of the function it is written in, a [`flet`](#flet)'s local one included, so you can tell where each one came from, and as `#<function>` when it is written in none.
+
+```ashly
+(map (fn (x) (* x x)) '(1 2 3))               ; (1 4 9)
+(let ((add (fn (x) (+ x 10)))) (call add 5))  ; 15
+(fn adder (n) (fn (x) (+ x n)))               ; #user/adder
+(adder 1)                                     ; #<function in #user/adder>
+(fn (x) x)                                    ; #<function>
+```
+
+### `(call function argument...)` {#call}
+
+Calls a function held in a variable, or one named by a symbol: a core function by its plain name and any other with `#`, so yours is `'#twice`.
+
+```ashly
+(call 'first '(1 2))  ; 1
+(fn twice (x) (+ x x))
+(call '#twice 4)      ; 8
+(call 'twice 4)       ; error: undefined function: #/twice
+```
+
+### `sequence...` in a call {#spread}
+
+The dots are written in the call itself. An argument followed by `...` has to be a sequence, and the call is the one with its elements written out. Any number of arguments can be spread. Only a function's call and the literal of a [vector](#vector-literal) spread: any other special form refuses the `...`, and a macro is given it as it stands.
+
+```ashly
+(list 1 '(2 3)... 4)            ; (1 2 3 4)
+(+ '(1 2 3)...)                 ; 6
+(max [1 2 3]...)                ; 3
+(call 'list '(1 2)... '(3)...)  ; (1 2 3)
+(fn wrap (arguments...) (list arguments...))
+(wrap 1 2)                      ; (1 2)
+(list 5...)                     ; error: not a list or a vector: 5
+```
+
+### `(identity value)` {#identity}
+
+Gives its argument back.
+
+```ashly
+(filter 'identity '(1 false 2))  ; (1 2)
+```
+
+### `(always value)` {#always}
+
+Gives a function that takes any arguments and gives the value. Given to [`generator`](#generator), it makes a generator of the value that never ends.
+
+```ashly
+(map (always 0) '(a b c))              ; (0 0 0)
+(zip '(a b) (generator (always 0)))    ; ((a 0) (b 0))
+```
+
+### `(is value)` {#is}
+
+Gives a function that takes one argument and tells whether it is equal to the value.
+
+```ashly
+(remove (is 'b) '(a b c))         ; (a c)
+(count (is "a") "banana")         ; 3
+(drop-until (is " ") "elf king")  ; "king"
+```
+
+### `(once function)` {#once}
+
+Gives a function that calls the one given the first time it is called, and gives that same value every time after, whatever its arguments.
+
+```ashly
+(var rolls 0)
+(var roll (once (fn (sides) (set rolls (+ rolls 1)) sides)))
+(call roll 6)   ; 6
+(call roll 20)  ; 6
+rolls           ; 1
+```
+
+## Choosing {#choosing}
+
+These choose what runs. `and` and `or` give back the value that decided them, and only `false` counts as false:
+
+```ashly-repl
+user> (and 1 2)
+2
+user> (or false 'found)
+found
+user> (not ())
+false
+```
+
+[`(if test value [test value]... else)`](#if)
+: The value of the first test that holds
+
+[`(case key clause more...)`](#case)
+: The clause holding the key's value
+
+[`(and form form more...)`](#and)
+: The first false value, or the last value
+
+[`(or form form more...)`](#or)
+: The first value that is not false
+
+[`(not value)`](#not)
+: Whether the value is false
+
+### `(if test value [test value]... else)` {#if}
+
+Special form. Evaluates the tests in order and gives the value after the first that holds, or the last value when none does. The else is required.
+
+```ashly
+(if (< 1 2) 'yes 'no)     ; yes
+(if false 1 (= 1 1) 2 3)  ; 2
+(if 1 2)                  ; error: malformed if
+```
+
+### `(case key clause more...)` {#case}
+
+Special form. Runs the forms of the first clause holding a value equal to the key and gives the last one's value. Each clause is `(value form more...)` or `((value more...) form more...)`, and one `case` may have both kinds. Values are written bare and never evaluated: symbols, keywords, numbers, strings, `true`, `false` or `()`. A key no clause holds is an error.
+
+```ashly
+(case 'orc (elf 1) ((orc dwarf) 2))  ; 2
+(case 5 (1 'one))                    ; error: no case for: 5
+```
+
+### `(and form form more...)` {#and}
+
+Macro. Evaluates its forms in order, stops at the first that gives `false`, and otherwise gives the last one's value.
+
+```ashly
+(and 1 2)        ; 2
+(and 1 false 3)  ; false
+```
+
+### `(or form form more...)` {#or}
+
+Macro. Evaluates its forms in order, stops at the first that gives anything but `false` and gives it, and otherwise gives `false`.
+
+```ashly
+(or false 2)      ; 2
+(or false false)  ; false
+```
+
+### `(not value)` {#not}
+
+Gives `true` for `false` and `false` for everything else.
+
+```ashly
+(not false)  ; true
+(not ())     ; false
+```
+
+## Order and Leaving Early {#order}
+
+These run forms in order and leave early. `return` leaves the `block` it names with a value:
+
+```ashly-repl
+user> (block outer (for (x '(1 2 3)) (if (= x 2) (return outer 'found) ())) 'missing)
+found
+```
+
+[`(begin form more...)`](#begin)
+: The last form's value
+
+[`(block name form more...)`](#block)
+: The last form's value, or a value returned
+
+[`(return name value)`](#return)
+: Leaves a block or function
+
+[`(sleep seconds)`](#sleep)
+: Waits
+
+### `(begin form more...)` {#begin}
+
+Special form. Runs its forms in order. At the top of a script its forms are at the top too, so it can hold definitions.
+
+```ashly
+(begin 1 2)  ; 2
+```
+
+### `(block name form more...)` {#block}
+
+Special form. Runs its forms in order. [`return`](#return) with its name leaves it with a value.
+
+```ashly
+(block search
+  (for (n 10) (if (> (* n n) 30) (return search n) ()))
+  'none)  ; 6
+```
+
+### `(return name value)` {#return}
+
+Special form. Leaves the block or function of that name, which gives the value. The name is that of a `block` around it, or of the `fn`, `flet` function or `macro` it stands in.
+
+```ashly
+(fn positive (x)
+  (if (< x 0) (return positive 0) ())
+  x)
+(positive -5)       ; 0
+(return nowhere 1)  ; error: no enclosing block: nowhere
+```
+
+### `(sleep seconds)` {#sleep}
+
+Waits for a number of seconds, an integer or a float, and gives `()`.
+
+```ashly
+(sleep 0.25)                                ; ()
+(for (n 3) (print n :end " ") (sleep 0.1))  ; prints 0 1 2
+(sleep -1)                                  ; error: below 0: -1
+```
+
+## Loops {#loops}
+
+Loops run their forms over a series or while a test holds, and give `()`. Keep what you need in a variable:
+
+```ashly-repl
+user> (let ((n 0)) (for (x 4) (inc n :by x)) n)
+6
+user> (let ((n 10)) (until (< n 3) (dec n :by 3)) n)
+1
+```
+
+[`(for (target series) form more...)`](#for)
+: Runs its forms for each item
+
+[`(while test form more...)`](#while)
+: Runs its forms as long as the test holds
+
+[`(until test form more...)`](#until)
+: Runs its forms until the test holds
+
+Loops give `()`. Their forms run where they are written, so they can `set` the variables around them and leave with `return`.
+
+### `(for (target series) form more...)` {#for}
+
+Special form. Goes over a list's elements, a vector's, the numbers from 0 up to an integer, a table's `(key value)` lists, a string's characters, or what a [generator](#generators) gives, with the target bound to each in turn. The target is a name or a [pattern](#parameters). A `range` or `zip` written as the value is walked without making its list.
+
+```ashly
+(let ((sum 0))
+  (for (n '(1 2 3)) (set sum (+ sum n)))
+  sum)           ; 6
+(let ((seen ()))
+  (for (n 3) (set seen (cons n seen)))
+  seen)          ; (2 1 0)
+(let ((sum 0))
+  (for ((_ value) {elf 1 orc 2}) (set sum (+ sum value)))
+  sum)           ; 3
+(for (x 1.5) x)  ; error: not a list, a vector, a table, a string, an integer or a generator: 1.5
+```
+
+### `(while test form more...)` {#while}
+
+Special form. Evaluates the test before each turn and stops when it gives `false`.
+
+```ashly
+(let ((n 1))
+  (while (< n 100) (set n (* n 2)))
+  n)  ; 128
+```
+
+### `(until test form more...)` {#until}
+
+Macro. Evaluates the test before each turn and stops when it gives anything but `false`.
+
+```ashly
+(let ((n 1))
+  (until (> n 100) (set n (* n 2)))
+  n)  ; 128
+```
+
+## Comparing {#comparing}
+
+`=` compares any values by what they hold, and the ordering tests take any number of arguments. Floats rarely come out exact, and `~=` allows for that:
+
+```ashly-repl
+user> (< 1 2 3)
+true
+user> (= "Elf" "elf")
+false
+user> (= (+ 0.1 0.2) 0.3)
+false
+user> (~= (+ 0.1 0.2) 0.3)
+true
+```
+
+[`(= value more...)`](#=)
+: Whether all are equal
+
+[`(~= x y :rel 0.000001 :abs 0.000001)`](#~=)
+: Whether two numbers or vectors are nearly equal
+
+[`(< value more...)`](#less)
+: Whether each is less than the next
+
+[`(> value more...)`](#less)
+: Whether each is greater than the next
+
+[`(<= value more...)`](#less)
+: Whether each is at most the next
+
+[`(>= value more...)`](#less)
+: Whether each is at least the next
+
+### `(= value more...)` {#=}
+
+Compares values of any kind, different kinds never being equal. Lists are equal when their elements are, as vectors are whatever their types, tables when they hold the same keys with equal values, in any order, and [records](#record) of one type when their fields are. Numbers compare by value, integers with floats included, strings compare with case, and a function is equal only to itself.
+
+```ashly
+(= 1 1.0)                ; true
+(= 1 1 2)                ; false
+(= '(1 (2)) '(1 (2)))    ; true
+(= {a 1 b 2} {b 2 a 1})  ; true
+(= [1 2] [:uint8 1 2])   ; true
+(= [1 2] '(1 2))         ; false
+(= "Elf" "elf")          ; false
+(= 1 'a)                 ; false
+```
+
+### `(~= x y :rel 0.000001 :abs 0.000001)` {#~=}
+
+Tells whether two numbers are no further apart than `:abs`, or than `:rel` times the one further from 0. Of two vectors of one length it tells whether that is so at every position, and vectors of different lengths give `false`.
+
+```ashly
+(= (+ 0.1 0.2) 0.3)       ; false
+(~= (+ 0.1 0.2) 0.3)      ; true
+(~= (sin pi) 0)           ; true
+(~= 1 1.0001)             ; false
+(~= 1 1.0001 :rel 0.001)  ; true
+(~= [(+ 0.1 0.2)] [0.3])  ; true
+```
+
+### `(< value more...)`<br>`(> value more...)`<br>`(<= value more...)`<br>`(>= value more...)` {#less}
+
+Compare each value with the one after it, by the order [`sort`](#sort) gives. The values have to be of one kind.
+
+```ashly
+(< 1 2 3)          ; true
+(< 1 3 2)          ; false
+(< "ant" "elf")    ; true
+(<= "a" "e" "z")   ; true
+(> '(1 3) '(1 2))  ; true
+(< 1 "a")          ; error: can't be ordered: "a"
+```
+
+## Numbers {#numbers}
+
+Arithmetic takes integers and floats, and gives a float when any argument is one. Most of the functions here that give a number also take vectors, as the [Vectors](#vectors) section shows:
+
+```ashly-repl
+user> (mod -1 5)
+4
+user> (round 2.5)
+2.0
+user> (sqrt 16)
+4.0
+user> (max 3 1.5 7)
+7
+```
+
+[`(+ number...)`](#+)
+: The sum
+
+[`(- number more...)`](#-)
+: The first less the others, or one negated
+
+[`(* number...)`](#*)
+: The product
+
+[`(/ number more...)`](#/)
+: The first divided by the others, or 1 divided by one
+
+[`(mod number divisor)`](#mod)
+: What a division leaves, rounded down
+
+[`(rem number divisor)`](#mod)
+: What a division leaves, rounded toward zero
+
+[`(expt base power)`](#expt)
+: The base raised to the power
+
+[`(sqrt number)`](#sqrt)
+: The square root
+
+[`pi`](#pi)
+: The number 3.141592653589793
+
+[`int8-min`](#limits) [`int8-max`](#limits)
+: \-128 and 127
+
+[`int16-min`](#limits) [`int16-max`](#limits)
+: \-32_768 and 32_767
+
+[`int32-min`](#limits) [`int32-max`](#limits)
+: \-2_147_483_648 and 2_147_483_647
+
+[`int64-min`](#limits) [`int64-max`](#limits)
+: \-9_223_372_036_854_775_808 and 9_223_372_036_854_775_807
+
+[`uint8-min`](#limits) [`uint8-max`](#limits)
+: 0 and 255
+
+[`uint16-min`](#limits) [`uint16-max`](#limits)
+: 0 and 65_535
+
+[`uint32-min`](#limits) [`uint32-max`](#limits)
+: 0 and 4_294_967_295
+
+[`uint64-min`](#limits) [`uint64-max`](#limits)
+: 0 and 18_446_744_073_709_551_615
+
+[`float-min`](#limits) [`float-max`](#limits)
+: A float's least and greatest
+
+[`(log number :base 2.718281828459045)`](#log)
+: The logarithm, natural by default
+
+[`(sin angle)`](#sin)
+: The sine
+
+[`(cos angle)`](#sin)
+: The cosine
+
+[`(tan angle)`](#sin)
+: The tangent
+
+[`(asin number)`](#asin)
+: The angle with that sine
+
+[`(acos number)`](#asin)
+: The angle with that cosine
+
+[`(atan y :x 1)`](#atan)
+: The angle with that tangent, or of a point
+
+[`(sinh number)`](#sinh)
+: The hyperbolic sine
+
+[`(cosh number)`](#sinh)
+: The hyperbolic cosine
+
+[`(tanh number)`](#sinh)
+: The hyperbolic tangent
+
+[`(asinh number)`](#sinh)
+: The number with that hyperbolic sine
+
+[`(acosh number)`](#sinh)
+: The number with that hyperbolic cosine
+
+[`(atanh number)`](#sinh)
+: The number with that hyperbolic tangent
+
+[`(gcd integer...)`](#gcd)
+: The greatest common divisor
+
+[`(lcm integer...)`](#gcd)
+: The least common multiple
+
+[`(min value more...)`](#min)
+: The least of them
+
+[`(max value more...)`](#min)
+: The greatest of them
+
+[`(abs number)`](#abs)
+: The number without its sign
+
+[`(sign number)`](#sign)
+: \-1, 0 or 1
+
+[`(floor number)`](#floor)
+: The whole number at or below
+
+[`(ceiling number)`](#floor)
+: The whole number at or above
+
+[`(round number)`](#floor)
+: The nearest whole number
+
+[`(number string)`](#number)
+: The number it reads as, or `false`
+
+[`(int number)`](#int)
+: The number as an integer
+
+[`(float number)`](#float)
+: The number as a float
+
+[`(zero? number)`](#zero?)
+: Whether it is 0
+
+[`(minus? number)`](#zero?)
+: Whether it is below 0
+
+[`(plus? number)`](#zero?)
+: Whether it is above 0
+
+[`(even? integer)`](#even?)
+: Whether it is even
+
+[`(odd? integer)`](#even?)
+: Whether it is odd
+
+A number is an integer, such as `42`, `0xff` or `0b101`, or a 64-bit float, such as `1.5`. Digits may be grouped: by thousands, as in `1_000_000` and `1_000.5`, hexadecimal ones by 2 or 4, as in `0x89_ab` and `0x89ab_cdef`, and binary ones by 4 or 8, as in `0b1111_0000`. The first group may be shorter, and a number grouped any other way is refused. A number is shown with its digits grouped by thousands. An integer mixed with a float becomes a float, and a float that would be infinite is an error. Integers are exact at any size up to a million bits, about 300,000 digits. Those of up to 64 bits are the quickest.
+
+The functions here that give numbers take [vectors](#vector-numbers) in place of numbers, as those of [bits](#bits) do.
+
+### `(+ number...)` {#+}
+
+Adds. With no numbers it gives 0.
+
+```ashly
+(+ 1 2 3)  ; 6
+(+ 1 0.5)  ; 1.5
+(+)        ; 0
+```
+
+### `(- number more...)` {#-}
+
+Subtracts the others from the first. One number alone is negated.
+
+```ashly
+(- 10 3 2)  ; 5
+(- 3)       ; -3
+```
+
+### `(* number...)` {#*}
+
+Multiplies. With no numbers it gives 1.
+
+```ashly
+(* 2 3 4)  ; 24
+(*)        ; 1
+```
+
+### `(/ number more...)` {#/}
+
+Divides the first by the others in turn. One number alone divides 1. Integers divide toward zero, unless any number in the call is a float.
+
+```ashly
+(/ 7 2)    ; 3
+(/ 7 2.0)  ; 3.5
+(/ 2.0)    ; 0.5
+(/ 1 0)    ; error: division by zero
+```
+
+### `(mod number divisor)`<br>`(rem number divisor)` {#mod}
+
+Give what is left after dividing. What `mod` gives has the divisor's sign. What `rem` gives has the number's, and is what [`/`](#/) leaves out when it divides integers.
+
+```ashly
+(mod 7 3)     ; 1
+(mod -1 5)    ; 4
+(mod 5.5 2)   ; 1.5
+(rem 7 3)     ; 1
+(rem -1 5)    ; -1
+(rem -5.5 2)  ; -1.5
+```
+
+### `(expt base power)` {#expt}
+
+Two integers give an exact integer, and a power below 0 between them is an error. A float on either side gives a float.
+
+```ashly
+(expt 2 10)    ; 1_024
+(expt 2.0 -3)  ; 0.125
+(expt 2 0.5)   ; 1.4142135623730951
+(expt 2 -1)    ; error: integer to a negative power: -1
+```
+
+### `(sqrt number)` {#sqrt}
+
+Gives a float. A number below 0 is an error.
+
+```ashly
+(sqrt 16)  ; 4.0
+(sqrt 2)   ; 1.4142135623730951
+(sqrt -1)  ; error: below 0: -1
+```
+
+### `pi` {#pi}
+
+A constant variable. [`set`](#set) cannot change it, though a local variable may be named `pi`.
+
+```ashly
+(* 2 pi)           ; 6.283185307179586
+(let ((pi 3)) pi)  ; 3
+(set pi 3)         ; error: constant: pi
+```
+
+### `int8-min` `int8-max`<br>`int16-min` `int16-max`<br>`int32-min` `int32-max`<br>`int64-min` `int64-max`<br>`uint8-min` `uint8-max`<br>`uint16-min` `uint16-max`<br>`uint32-min` `uint32-max`<br>`uint64-min` `uint64-max`<br>`float-min` `float-max` {#limits}
+
+Constant variables holding the least and the greatest number of a kind.
+
+```ashly
+int8-min                     ; -128
+int8-max                     ; 127
+int16-min                    ; -32_768
+int16-max                    ; 32_767
+int32-min                    ; -2_147_483_648
+int32-max                    ; 2_147_483_647
+int64-min                    ; -9_223_372_036_854_775_808
+int64-max                    ; 9_223_372_036_854_775_807
+uint8-min                    ; 0
+uint8-max                    ; 255
+uint16-min                   ; 0
+uint16-max                   ; 65_535
+uint32-min                   ; 0
+uint32-max                   ; 4_294_967_295
+uint64-min                   ; 0
+uint64-max                   ; 18_446_744_073_709_551_615
+(= float-min (- float-max))  ; true
+```
+
+### `(log number :base 2.718281828459045)` {#log}
+
+Gives a float. The number has to be above 0, and so does the base, which cannot be 1. Without a base it is the natural logarithm.
+
+```ashly
+(log 1)              ; 0.0
+(log 8 :base 2)      ; 3.0
+(log 1000 :base 10)  ; 3.0
+(log 0)              ; error: logarithm of 0
+(log 8 :base 1)      ; error: logarithm to base 1
+```
+
+### `(sin angle)`<br>`(cos angle)`<br>`(tan angle)` {#sin}
+
+Take an angle in radians and give a float.
+
+```ashly
+(sin (/ pi 2))           ; 1.0
+(cos 0)                  ; 1.0
+(tan (/ pi 4))           ; 0.9999999999999999
+(sin (* 30 (/ pi 180)))  ; 0.49999999999999994
+```
+
+### `(asin number)`<br>`(acos number)` {#asin}
+
+Take a number from -1 to 1 and give an angle in radians.
+
+```ashly
+(asin 1)   ; 1.5707963267948966
+(acos -1)  ; 3.141592653589793
+(acos 2)   ; error: not between -1 and 1: 2
+```
+
+### `(atan y :x 1)` {#atan}
+
+Gives an angle in radians: the one of the point `:x`, `y` as seen from 0, 0. When `:x` is left out, that is the angle with the tangent `y`.
+
+```ashly
+(atan 1)         ; 0.7853981633974483
+(atan 2 :x 0)    ; 1.5707963267948966
+(atan 0 :x -1)   ; 3.141592653589793
+(atan -1 :x -1)  ; -2.356194490192345
+```
+
+### `(sinh number)`<br>`(cosh number)`<br>`(tanh number)`<br>`(asinh number)`<br>`(acosh number)`<br>`(atanh number)` {#sinh}
+
+The hyperbolic functions and their inverses. `acosh` takes a number of 1 or above, and `atanh` one between -1 and 1.
+
+```ashly
+(cosh 0)     ; 1.0
+(tanh 1)     ; 0.7615941559557649
+(asinh 0)    ; 0.0
+(acosh 0.5)  ; error: below 1: 0.5
+```
+
+### `(gcd integer...)`<br>`(lcm integer...)` {#gcd}
+
+Give the greatest integer that divides all of them, and the least that all of them divide. Neither is ever below 0. With no integers, `gcd` gives 0 and `lcm` gives 1.
+
+```ashly
+(gcd 12 18)    ; 6
+(gcd 12 18 4)  ; 2
+(lcm 4 6)      ; 12
+(lcm 4 -6)     ; 12
+(gcd 4 2.0)    ; error: not an integer: 2.0
+```
+
+### `(min value more...)`<br>`(max value more...)` {#min}
+
+Give one of the values as it is, by the order [`sort`](#sort) gives.
+
+```ashly
+(min 3 1 2)        ; 1
+(max 3 1.5 2)      ; 3
+(max '(3 1 2)...)  ; 3
+(min "elf" "ant")  ; "ant"
+```
+
+### `(abs number)` {#abs}
+
+Gives a number of the same kind.
+
+```ashly
+(abs -3)    ; 3
+(abs -3.5)  ; 3.5
+```
+
+### `(sign number)` {#sign}
+
+Gives -1, 0 or 1 for a number below, at or above zero, as the kind of number it was given.
+
+```ashly
+(sign -7)   ; -1
+(sign 0)    ; 0
+(sign 2.5)  ; 1.0
+```
+
+### `(floor number)`<br>`(ceiling number)`<br>`(round number)` {#floor}
+
+Give a number of the same kind, and leave an integer as it is. `round` takes a half to the even number. Use [`int`](#int) on the result for an integer.
+
+```ashly
+(floor 2.7)                     ; 2.0
+(ceiling 2.1)                   ; 3.0
+(round 2.7)                     ; 3.0
+(list (round 2.5) (round 3.5))  ; (2.0 4.0)
+(int (round 2.7))               ; 3
+```
+
+### `(number string)` {#number}
+
+Gives the number a string reads as, with any spaces around it, or `false` when it reads as anything else. A number is given back as it is.
+
+```ashly
+(number "42")                             ; 42
+(number " -1.5 ")                         ; -1.5
+(number "0xff")                           ; 255
+(number "42 elves")                       ; false
+(or (number "elf") 0)                     ; 0
+(number (take-while 'number "42 elves"))  ; 42
+(number 'elf)                             ; error: not a number or a string: elf
+```
+
+### `(int number)` {#int}
+
+Cuts a float toward zero.
+
+```ashly
+(int 2.7)            ; 2
+(int -2.7)           ; -2
+(int (expt 2.0 70))  ; 1_180_591_620_717_411_303_424
+```
+
+### `(float number)` {#float}
+
+Gives the nearest float to an integer.
+
+```ashly
+(float 3)  ; 3.0
+```
+
+### `(zero? number)`<br>`(minus? number)`<br>`(plus? number)` {#zero?}
+
+Tell where a number of either kind stands.
+
+```ashly
+(zero? 0.0)  ; true
+(minus? -2)  ; true
+(plus? 0)    ; false
+```
+
+### `(even? integer)`<br>`(odd? integer)` {#even?}
+
+Take integers only.
+
+```ashly
+(even? 4)    ; true
+(odd? 4)     ; false
+(even? 2.0)  ; error: not an integer: 2.0
+```
+
+## Bits {#bits}
+
+These work on the bits of integers, a negative one's as two's complement. The width functions keep an integer's lowest bits:
+
+```ashly-repl
+user> (bit-and 0b1100 0b1010)
+8
+user> (bit-shift 1 4)
+16
+user> (bit-string 10)
+"1010"
+```
+
+[`(bit-and integer...)`](#bit-and)
+: The bits that all have
+
+[`(bit-or integer...)`](#bit-and)
+: The bits that any has
+
+[`(bit-xor integer...)`](#bit-and)
+: The bits that an odd number of them has
+
+[`(bit-not integer)`](#bit-not)
+: The bits it lacks
+
+[`(bit-shift integer count :length false)`](#bit-shift)
+: Its bits moved up, or down
+
+[`(bit-rotate integer count :length 64)`](#bit-rotate)
+: Its lowest bits moved around
+
+[`(wrap+ integer...)`](#wrap+)
+: The sum, wrapped
+
+[`(wrap- integer more...)`](#wrap+)
+: The first less the others, or one negated, wrapped
+
+[`(wrap* integer...)`](#wrap+)
+: The product, wrapped
+
+[`(wide* a b :length 64)`](#wide*)
+: The low and the high half of a product
+
+[`(bit-set? integer position)`](#bit-set?)
+: Whether it has the bit
+
+[`(bit-field integer :from 0 :to 64)`](#bit-field)
+: Its bits between two positions
+
+[`(bit-count integer)`](#bit-count)
+: How many bits it has
+
+[`(bit-length integer)`](#bit-length)
+: The position after its highest bit
+
+[`(bit-string integer :length 1)`](#bit-string)
+: Its bits as text
+
+[`(uint8 integer)`](#uint8)
+: Its lowest 8 bits
+
+[`(uint16 integer)`](#uint8)
+: Its lowest 16 bits
+
+[`(uint32 integer)`](#uint8)
+: Its lowest 32 bits
+
+[`(uint64 integer)`](#uint8)
+: Its lowest 64 bits
+
+[`(int8 integer)`](#uint8)
+: Its lowest 8 bits, the highest of them the sign
+
+[`(int16 integer)`](#uint8)
+: Its lowest 16 bits, the highest of them the sign
+
+[`(int32 integer)`](#uint8)
+: Its lowest 32 bits, the highest of them the sign
+
+[`(int64 integer)`](#uint8)
+: Its lowest 64 bits, the highest of them the sign
+
+An integer's bits are at positions from 0 up. A negative one is in two's complement, with 1s going on without end, so -1 has every bit. These take integers alone, or [vectors](#vector-numbers) of them.
+
+The operators that work with a fixed number of bits take the lowest ones. Those that give 64 bits by default give them as a number with a sign, so -1 is all 64, and [`uint64`](#uint8) gives the number they are without one.
+
+### `(bit-and integer...)`<br>`(bit-or integer...)`<br>`(bit-xor integer...)` {#bit-and}
+
+Combine the bits of any number of integers. With none, `bit-and` gives -1 and the others 0.
+
+```ashly
+(bit-and 12 10)  ; 8
+(bit-or 12 10)   ; 14
+(bit-xor 12 10)  ; 6
+```
+
+### `(bit-not integer)` {#bit-not}
+
+Gives 1 for each bit that is 0, and 0 for each that is 1.
+
+```ashly
+(bit-not 0)               ; -1
+(bit-and 15 (bit-not 4))  ; 11
+```
+
+### `(bit-shift integer count :length false)` {#bit-shift}
+
+Moves the bits up by the count, or down when it is below 0, keeping the sign. Given a `:length` from 1 to 64, it keeps only that many of the lowest bits.
+
+```ashly
+(bit-shift 1 4)               ; 16
+(bit-shift -16 -2)            ; -4
+(bit-shift 1 64)              ; 18_446_744_073_709_551_616
+(bit-shift 1 64 :length 64)   ; 0
+(bit-shift 0xff 4 :length 8)  ; 240
+```
+
+### `(bit-rotate integer count :length 64)` {#bit-rotate}
+
+Moves the lowest bits, as many as `:length` says, up by the count, or down when it is below 0. Those that leave at one end come back at the other, and the bits above are 0.
+
+```ashly
+(bit-rotate 0b10000001 1 :length 8)   ; 3
+(bit-rotate 0b10000001 -1 :length 8)  ; 192
+(bit-rotate 1 3 :length 0)            ; error: not from 1 to 64: 0
+```
+
+### `(wrap+ integer...)`<br>`(wrap- integer more...)`<br>`(wrap* integer...)` {#wrap+}
+
+Add, subtract and multiply as [`+`](#+), [`-`](#-) and [`*`](#*) do, but a result past [`int64`](#limits)'s limits starts over from the other end. For fewer bits, put [`uint8`](#uint8) or its kin around them.
+
+```ashly
+(wrap+ int64-max 1)                     ; -9_223_372_036_854_775_808
+(wrap* 3 5 7)                           ; 105
+(uint32 (wrap* uint32-max uint32-max))  ; 1
+(int8 (wrap+ 100 100))                  ; -56
+```
+
+### `(wide* a b :length 64)` {#wide*}
+
+Multiplies the lowest bits of two integers, as many as `:length` says, as numbers that are never negative. Gives a list of the product's low half, which has as many bits, and its high half.
+
+```ashly
+(wide* 255 255 :length 8)                         ; (1 254)
+(wide* int64-max 4)                               ; (-4 1)
+(let (((low high) (wide* 10 7 :length 3))) high)  ; 1
+```
+
+### `(bit-set? integer position)` {#bit-set?}
+
+Tells whether the bit at the position is 1.
+
+```ashly
+(bit-set? 5 2)  ; true
+(bit-set? 5 1)  ; false
+```
+
+### `(bit-field integer :from 0 :to 64)` {#bit-field}
+
+Gives the bits from one position up to another, moved down to 0, as a number that is never negative. The second position is not included.
+
+```ashly
+(bit-field 0xabcd :from 4 :to 12)  ; 188
+(bit-field -1 :from 60)            ; 15
+(bit-field -1)                     ; 18_446_744_073_709_551_615
+```
+
+### `(bit-count integer)` {#bit-count}
+
+Gives how many of the bits are 1, or how many are 0 when the integer is negative.
+
+```ashly
+(bit-count 255)          ; 8
+(bit-count -1)           ; 0
+(bit-count (uint64 -1))  ; 64
+```
+
+### `(bit-length integer)` {#bit-length}
+
+Gives how many bits it takes to write the integer, its sign left out.
+
+```ashly
+(bit-length 255)           ; 8
+(bit-length -256)          ; 8
+(bit-length (expt 10 30))  ; 100
+```
+
+### `(bit-string integer :length 1)` {#bit-string}
+
+Gives the bits as text, from the highest that is 1. `:length` fills it up with 0s in front. A negative integer is an error, its bits having no end.
+
+```ashly
+(bit-string 10)            ; "1010"
+(bit-string 10 :length 8)  ; "00001010"
+(bit-string (uint8 -2))    ; "11111110"
+(bit-string -2)            ; error: below 0: -2
+```
+
+### `(uint8 integer)`<br>`(uint16 integer)`<br>`(uint32 integer)`<br>`(uint64 integer)`<br>`(int8 integer)`<br>`(int16 integer)`<br>`(int32 integer)`<br>`(int64 integer)` {#uint8}
+
+Give the integer's lowest bits as a number of that many, so one past the [limits](#limits) starts over from the other end.
+
+```ashly
+(uint8 300)                 ; 44
+(uint8 -1)                  ; 255
+(int8 200)                  ; -56
+(uint64 -1)                 ; 18_446_744_073_709_551_615
+(int64 0xffffffffffffffff)  ; -1
+```
+
+## Kinds of Value {#kinds}
+
+These tell what kind of value you have. `type` names a value's type, and `type?` tests for a type or a group:
+
+```ashly-repl
+user> (type "elf")
+:string
+user> (type? 3 :int)
+true
+user> (list? ())
+true
+```
+
+[`(type value)`](#type)
+: Its type
+
+[`(type? value type)`](#type?)
+: Whether it is of the type, or of a group
+
+[`(type-group name type...)`](#type-group)
+: Puts types in a group
+
+[`(group-types group)`](#group-types)
+: The types a group holds
+
+[`(type-groups type)`](#type-groups)
+: The groups that hold a type
+
+[`(type-group? name)`](#type-group?)
+: Whether it is a group
+
+[`(symbol? value)`](#kinds)
+: Whether it is a symbol or a keyword
+
+[`(keyword? value)`](#kinds)
+: Whether it is a keyword
+
+[`(number? value)`](#kinds)
+: Whether it is an integer or a float
+
+[`(int? value)`](#kinds)
+: Whether it is an integer
+
+[`(float? value)`](#kinds)
+: Whether it is a float
+
+[`(string? value)`](#kinds)
+: Whether it is a string
+
+[`(boolean? value)`](#kinds)
+: Whether it is `true` or `false`
+
+[`(list? value)`](#kinds)
+: Whether it is a list, `()` included
+
+[`(table? value)`](#kinds)
+: Whether it is a table
+
+[`(vector? value)`](#kinds)
+: Whether it is a vector
+
+[`(alist? value)`](#kinds)
+: Whether it is a list of `(key value)` lists
+
+[`(plist? value)`](#kinds)
+: Whether it is a list of keys and values in turn
+
+[`(fn? value)`](#kinds)
+: Whether it is a function
+
+[`(generator? value)`](#kinds)
+: Whether it is a generator
+
+Each takes one value and tells whether it is of a kind.
+
+| Call | True of |
+|---|---|
+| `(symbol? value)` | A symbol or a keyword |
+| `(keyword? value)` | A keyword |
+| `(number? value)` | An integer or a float |
+| `(int? value)` | An integer |
+| `(float? value)` | A float |
+| `(string? value)` | A string |
+| `(boolean? value)` | `true` or `false` |
+| `(list? value)` | A list, `()` included |
+| `(table? value)` | A table |
+| `(vector? value)` | A vector |
+| `(alist? value)` | A list of `(key value)` lists, or `()` |
+| `(plist? value)` | A list of keys and values in turn, such as `(a 1 b 2)`, or `()` |
+| `(fn? value)` | A function |
+| `(generator? value)` | A [generator](#generators) |
+
+```ashly
+(symbol? 'elf)               ; true
+(symbol? :elf)               ; true
+(int? 1.0)                   ; false
+(list? ())                   ; true
+(fn? (fn (x) x))             ; true
+(fn? (generator '(1)))       ; false
+(generator? (generator 3))   ; true
+```
+
+### `(type value)` {#type}
+
+Gives `:float`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:generator`, for [`case`](#case) to choose by. Of a [record](#record) it gives the full name of its type. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
+
+Of an integer it gives the narrowest width that holds it, keeping its sign: `:uint8`, `:uint16` or `:uint32` when it is 0 or more, `:int8`, `:int16` or `:int32` when it is below 0, `:int64` for the rest of the 64-bit range, and `:bigint` past it. It never gives `:uint64`, which is a width for vectors and record fields alone. To ask whether a value is an integer of any size, use [`type?`](#type?) with `:int`.
+
+```ashly
+(type 42)                                                  ; :uint8
+(type -1000)                                               ; :int16
+(type (expt 2 63))                                         ; :bigint
+(type ())                                                  ; :list
+(type [:uint8 1 2])                                        ; (vector :uint8)
+(case (type 2.5) ((:float :uint8) 'number) (:string 'text))  ; number
+(case (type 'elf) (:string 'text))                         ; error: no case for: :symbol
+```
+
+### `(type? value type)` {#type?}
+
+Tells whether the type is the one [`type`](#type) gives of the value, or a [group](#type-group) holding that one. An integer width tells whether an integer fits it, `:uint64` included, and `:bigint` holds the integers past the 64-bit range. A name of neither a type nor a group is an error.
+
+```ashly
+(type? 5 :int)                 ; true
+(type? 5 :int8)                ; true
+(type? 300 :uint8)             ; false
+(type? (expt 2 63) :uint64)    ; true
+(type? () :table)              ; false
+(type? :a :symbol)             ; false
+(type? [1 2] '(vector :int64)) ; true
+(record rgb (r :uint8))        ; #user/rgb
+(type? (rgb :r 5) '#rgb)       ; true
+(type? (rgb :r 5) 'rgb)        ; error: not a type: rgb
+```
+
+### `(type-group name type...)` {#type-group}
+
+Defining form, at the top of a script only. Puts types in a group, whose name [`type?`](#type?) and [`method`](#method) take as they take a type's. A type may be a record's, one of core's, a vector's or another group, and may be in any number of groups. It has to be defined above. An integer width and `:bigint` are refused, as they are in a [method's](#method) brackets.
+
+Core's own groups are `:int`, of every integer width and `:bigint`, `:number`, of `:int` and `:float`, `:vector`, of every vector's type, `:sequence`, of `:list` and `:vector`, `:collection`, of `:sequence`, `:table` and `:string`, and `:series`, of `:collection`, `:int` and `:generator`, every type [`for`](#for) goes over.
+
+```ashly
+(record rgb (r :uint8))          ; #user/rgb
+(record gray (v :uint8))         ; #user/gray
+(type-group pixel rgb gray)      ; #user/pixel
+(type-group drawn pixel :string)  ; #user/drawn
+(type? (gray :v 5) '#pixel)       ; true
+(type? (gray :v 5) '#drawn)       ; true
+(type? 2.5 :number)               ; true
+(type? [1] :sequence)             ; true
+(type? (generator 3) :series)     ; true
+(type (gray :v 5))                ; #user/gray
+(type-group cold ice)             ; error: not a type: ice
+(type-group :number gray)         ; error: core's group, which no file joins: :number
+```
+
+### `(group-types group)` {#group-types}
+
+Gives a list of the types and groups put in a group directly, sorted by how they print. The group is written as [`type?`](#type?) takes it, and anything that is no group is an error. `:vector`, which holds every vector's type, gives the vectors of the number types and of each [record type of numbers](#record-vectors) loaded.
+
+```ashly
+(group-types :sequence)      ; (:list :vector)
+(group-types :collection)    ; (:sequence :string :table)
+(record rgb (r :uint8))      ; #user/rgb
+(record gray (v :uint8))     ; #user/gray
+(type-group pixel rgb gray)  ; #user/pixel
+(group-types '#pixel)        ; (#user/gray #user/rgb)
+(group-types :vector)        ; ((vector #user/gray) (vector #user/rgb) (vector :float) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))
+(group-types :list)          ; error: not a type group: :list
+```
+
+### `(type-groups type)` {#type-groups}
+
+Gives a list of the groups that hold a type or a group directly, sorted by how they print, and `()` for one in no group. Anything that is no type or group is an error.
+
+```ashly
+(type-groups :list)             ; (:sequence)
+(type-groups :uint8)            ; (:int)
+(type-groups '(vector :uint8))  ; (:vector)
+(type-groups :symbol)           ; ()
+(type-groups 'list)             ; error: not a type: list
+```
+
+### `(type-group? name)` {#type-group?}
+
+Tells whether a name, written as [`type?`](#type?) takes one, is a group, core's or your own. It is false of a type and of anything else. Since [`group-types`](#group-types) refuses what is no group, a walk through groups asks this first.
+
+```ashly
+(type-group? :sequence)  ; true
+(type-group? :list)      ; false
+(record rgb (r :uint8))  ; #user/rgb
+(type-group pixel rgb)   ; #user/pixel
+(type-group? '#pixel)    ; true
+(fn leaves (name)
+  (if (type-group? name)
+      (chain (map '#leaves (group-types name)))
+      (list name)))      ; #user/leaves
+(leaves :sequence)       ; (:list (vector #user/rgb) (vector :float) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))
+```
+
+Another file's group is joined by writing its name with `#`, so `(type-group #their/pixel gray)` puts your type where their functions look. Core's groups are not joined, since a function written for them would meet types it was never written for. What a file puts in groups is replaced when it is loaded again.
+
+## Symbols {#symbols}
+
+These make symbols and keywords from names, so a macro can make the names of what it defines:
+
+```ashly-repl
+user> (symbol "Elf-King")
+elf-king
+user> (keyword "hp")
+:hp
+```
+
+[`(symbol name)`](#symbol)
+: The symbol of a string's or a keyword's name
+
+[`(keyword name)`](#keyword)
+: The keyword of a symbol's or a string's name
+
+A symbol is a name used as data, such as `elf` in `'elf`, and is read in lower case. A keyword, such as `:elf`, is a symbol that needs no quote.
+
+### `(symbol name)` {#symbol}
+
+Takes a string or a keyword. A string is put in lower case, and is an error when it would read as anything but that symbol. A symbol is given back as it is. With [`join`](#join) a macro makes names for what it defines.
+
+```ashly
+(symbol "Elf-King")           ; elf-king
+(symbol :elf)                 ; elf
+(symbol (join '(make- elf)))  ; make-elf
+(symbol "42")                 ; error: not a name: "42"
+
+(macro maker (name)
+  `(fn ,(symbol (join (list 'make- name))) (age) (list ',name age)))
+(maker elf)
+(make-elf 300)  ; (elf 300)
+```
+
+### `(keyword name)` {#keyword}
+
+Takes a symbol or a string. A keyword is given back as it is, and any other symbol gives the keyword of its name. A string is put in lower case, and is an error when no keyword has that name.
+
+```ashly
+(keyword 'elf)        ; :elf
+(keyword "Elf-King")  ; :elf-king
+(keyword :elf)        ; :elf
+(keyword "42")        ; :42
+(keyword "elf king")  ; error: not a name: "elf king"
+(keyword ":elf")      ; error: not a name: ":elf"
+(keyword 42)          ; error: not a symbol or a string: 42
+```
+
+## Strings {#strings}
+
+A string never changes, so the functions here that make one give a new string. `string` writes any values as one:
+
+```ashly-repl
+user> (string "hp: " 10)
+"hp: 10"
+user> (split "a b c")
+("a" "b" "c")
+user> (join '("a" "b") :separator ", ")
+"a, b"
+user> (up-case "elf")
+"ELF"
+```
+
+[`(string value...)`](#string)
+: The values as one string
+
+[`(decimals number count)`](#decimals)
+: The number to that many decimals, as a string
+
+[`(pad value :start 0 :end 0 :with " ")`](#pad)
+: The value as a string of a width
+
+[`(join series :separator "")`](#join)
+: One string of the items
+
+[`(split string :separator " ")`](#split)
+: The strings between the separators
+
+[`(up-case string)`](#up-case)
+: It in upper case
+
+[`(down-case string)`](#up-case)
+: It in lower case
+
+[`(title-case string)`](#title-case)
+: It with each word capitalized
+
+[`(lowercase? string)`](#lowercase?)
+: Whether its letters are all in lower case
+
+[`(uppercase? string)`](#lowercase?)
+: Whether its letters are all in upper case
+
+[`(alpha? string)`](#alpha?)
+: Whether it is all letters
+
+[`(digit? string)`](#alpha?)
+: Whether it is all digits
+
+[`(alphanumeric? string)`](#alpha?)
+: Whether it is all letters and digits
+
+[`(whitespace? string)`](#alpha?)
+: Whether it is all white space
+
+[`(ascii? string)`](#alpha?)
+: Whether it is all ASCII
+
+[`(trim string :of false :start true :end true)`](#trim)
+: It without the white space around it
+
+[`(print value :end "\n")`](#print)
+: Writes it and gives it
+
+A string is text in double quotes, with `\"` for a quote, `\\` for a backslash and `\n` for a newline, which may also be written as itself.
+
+### `(string value...)` {#string}
+
+Gives one string of the values, each in turn. A string stands as it is, a symbol or a keyword as its name, and any other value as it is shown, but for the digits of numbers, which are never grouped in a string.
+
+```ashly
+(string 'elf)             ; "elf"
+(string "HP: " 5 "/" 10)  ; "HP: 5/10"
+(string 1_500)            ; "1500"
+(string '(1 "a"))         ; "(1 \"a\")"
+```
+
+### `(decimals number count)` {#decimals}
+
+Gives a string of the number rounded to that many decimals.
+
+```ashly
+(decimals 3.14159 2)  ; "3.14"
+(decimals 2 2)        ; "2.00"
+(decimals 2.71 0)     ; "3"
+```
+
+### `(pad value :start 0 :end 0 :with " ")` {#pad}
+
+Gives what [`string`](#string) does, filled up at the start to the first width and then at the end to the second. One that is wider already stays as it is. `:with` is the character to fill with.
+
+```ashly
+(pad 7 :start 3)            ; "  7"
+(pad "elf" :end 6)          ; "elf   "
+(pad 7 :start 2 :with "0")  ; "07"
+(pad "elf-king" :end 6)     ; "elf-king"
+```
+
+### `(join series :separator "")` {#join}
+
+Takes a [series](#series), and gives one string of each item as [`string`](#string) gives it, with the separator between them.
+
+```ashly
+(join '(1 2 3) :separator "-")  ; "1-2-3"
+(join (list "HP: " 5 "/" 10))   ; "HP: 5/10"
+(join 3 :separator ", ")        ; "0, 1, 2"
+(join '(1) :separator 5)        ; error: not a string: 5
+```
+
+### `(split string :separator " ")` {#split}
+
+Gives a list of the strings between the separators, empty ones included, so [`join`](#join) undoes it.
+
+```ashly
+(split "the elf king")                 ; ("the" "elf" "king")
+(split "a,b,,c" :separator ",")        ; ("a" "b" "" "c")
+(remove 'empty? (split " the  elf "))  ; ("the" "elf")
+(split "elf" :separator "")            ; error: nothing to split at: ""
+```
+
+### `(up-case string)`<br>`(down-case string)` {#up-case}
+
+Give the string in upper case and in lower case.
+
+```ashly
+(up-case "Élan")    ; "ÉLAN"
+(down-case "Élan")  ; "élan"
+(up-case 'elf)      ; error: not a string: elf
+```
+
+### `(title-case string)` {#title-case}
+
+Gives the string with the first letter of each word in upper case. The other letters stay as they are.
+
+```ashly
+(title-case "the elf-king's hall")   ; "The Elf-King's Hall"
+(title-case "McCoy at NASA")         ; "McCoy At NASA"
+(title-case (down-case "ELF KING"))  ; "Elf King"
+```
+
+### `(lowercase? string)`<br>`(uppercase? string)` {#lowercase?}
+
+Tell whether the string has a letter of that case and none of the other.
+
+```ashly
+(lowercase? "elf-king 3")  ; true
+(lowercase? "Elf")         ; false
+(uppercase? "E")           ; true
+(uppercase? "42")          ; false
+```
+
+### `(alpha? string)`<br>`(digit? string)`<br>`(alphanumeric? string)`<br>`(whitespace? string)`<br>`(ascii? string)` {#alpha?}
+
+Tell whether every character is of a kind. Of an empty string only `ascii?` is true.
+
+```ashly
+(alpha? "élan")                           ; true
+(alpha? "elf-king")                       ; false
+(digit? "42")                             ; true
+(alphanumeric? "elf42")                   ; true
+(whitespace? " \n")                       ; true
+(ascii? "élan")                           ; false
+(number (take-while 'digit? "42 elves"))  ; 42
+```
+
+### `(trim string :of false :start true :end true)` {#trim}
+
+Gives the string without the white space at its start and end. `:of` is a function that tells which characters to leave out instead. Give `:start` or `:end` as `false` to keep that side as it is.
+
+```ashly
+(trim "  elf king  ")              ; "elf king"
+(trim "  elf  " :end false)        ; "elf  "
+(trim "--elf-king-" :of (is "-"))  ; "elf-king"
+(trim 'elf)                        ; error: not a string: elf
+```
+
+### `(print value :end "\n")` {#print}
+
+Writes a value as [`string`](#string) gives it, then the string `:end`. It gives the value back, so it can stand around any part of an expression to show what that gives.
+
+```ashly
+(print (join (list "HP: " 5)))  ; prints HP: 5
+(print '(1 "a"))                ; prints (1 "a")
+(+ 1 (print (* 2 3)))           ; prints 6, gives 7
+(for (n 3) (print n :end " "))  ; prints 0 1 2
+(print 5 :end 1)                ; error: not a string: 1
+```
+
+## Lists {#lists}
+
+A list is `()`, or a first element and the list of the rest. These build lists and take them apart:
+
+```ashly-repl
+user> (cons 1 '(2 3))
+(1 2 3)
+user> (first '(1 2 3))
+1
+user> (rest '(1 2 3))
+(2 3)
+user> (range 1 5)
+(1 2 3 4 5)
+```
+
+[`(cons value list)`](#cons)
+: The list with a value in front
+
+[`(first list)`](#first)
+: Its first element
+
+[`(rest list)`](#first)
+: The list without its first element
+
+[`(list value...)`](#list)
+: A list of the values
+
+[`(listed value)`](#listed)
+: The value if it is a list, or a list of it
+
+[`(append sequence value...)`](#append)
+: The sequence with elements at its end
+
+[`(nth sequence index)`](#nth)
+: The element at an index
+
+[`(put-nth sequence index value)`](#put-nth)
+: The sequence with the element at an index replaced
+
+[`(range first last :by 1)`](#range)
+: The integers from one to another
+
+[`(zip series more...)`](#zip)
+: Rows of one item from each
+
+[`(interleave series more...)`](#interleave)
+: One item from each in turn
+
+[`(distinct sequence)`](#distinct)
+: The sequence without repeats
+
+A list never changes once made. A function that adds to one or leaves something out gives another list.
+
+### `(cons value list)` {#cons}
+
+Puts a value in front of a list.
+
+```ashly
+(cons 1 '(2 3))  ; (1 2 3)
+(cons 1 2)       ; error: not a list: 2
+```
+
+### `(first list)`<br>`(rest list)` {#first}
+
+Take a list apart. Both are errors for `()`.
+
+```ashly
+(first '(1 2 3))  ; 1
+(rest '(1 2 3))   ; (2 3)
+(rest '(1))       ; ()
+(first ())        ; error: first of ()
+```
+
+### `(list value...)` {#list}
+
+Makes a list of its arguments.
+
+```ashly
+(list 1 (+ 1 1) 'a)  ; (1 2 a)
+(list)               ; ()
+```
+
+### `(listed value)` {#listed}
+
+Gives a list back as it is, and a list of any other value.
+
+```ashly
+(listed 5)     ; (5)
+(listed '(5))  ; (5)
+(listed ())    ; ()
+```
+
+### `(append sequence value...)` {#append}
+
+Adds each value as one element at the end of a list, or as a number at the end of a vector, which keeps its type. The elements of another are added by [spreading](#spread) it, and a list of lists is joined by [`chain`](#chain).
+
+```ashly
+(append '(a b) 'c)          ; (a b c)
+(append '(a) '(b c))        ; (a (b c))
+(append '(a) '(b c)... 'd)  ; (a b c d)
+(append [:uint8 1 2] 3)     ; [:uint8 1 2 3]
+(append [1] [2 3]...)       ; [1 2 3]
+(append [1] [2 3])          ; error: not a number: [2 3]
+(append {a 1} 'b)           ; error: not a list or a vector: {a 1}
+```
+
+### `(nth sequence index)` {#nth}
+
+Counts from 0. An index the sequence does not reach is an error. Of a vector it gives what [`get`](#get) does.
+
+```ashly
+(nth '(a b c) 1)  ; b
+(nth [5 6] 1)     ; 6
+(nth '(a) 3)      ; error: no such element: 3
+```
+
+### `(put-nth sequence index value)` {#put-nth}
+
+Gives the sequence with the value in the place of the element [`nth`](#nth) finds. Of a list it copies the elements before that one and shares those after it, and of a vector it gives what [`put`](#put) does.
+
+```ashly
+(put-nth '(a b c) 1 'x)  ; (a x c)
+(put-nth [1 2 3] 1 9)    ; [1 9 3]
+(put-nth '(a) 1 'x)      ; error: no such element: 1
+```
+
+### `(range first last :by 1)` {#range}
+
+Gives a list of the integers from the first to the last, both included, `:by` apart. A negative step counts down, and a range that leads away from its last is `()`.
+
+```ashly
+(range 1 5)         ; (1 2 3 4 5)
+(range 3 8 :by 2)   ; (3 5 7)
+(range 5 1 :by -2)  ; (5 3 1)
+(range 5 1)         ; ()
+```
+
+### `(zip series more...)` {#zip}
+
+Goes over the first as [`for`](#for) would, with the others beside it. A list, a vector, a table or a [generator](#generators) among those is gone over too, and anything else repeats, strings and numbers included. Gives a list of rows, as many as the shortest has items, or a generator of them when the first is one.
+
+```ashly
+(zip '(a b) '(1 2 3))       ; ((a 1) (b 2))
+(zip '((a 1) (b 2))...)     ; ((a b) (1 2))
+(zip '(a b) 0)              ; ((a 0) (b 0))
+(zip "elf" "!")             ; (("e" "!") ("l" "!") ("f" "!"))
+(zip '(a b) (generator 9))  ; ((a 0) (b 1))
+```
+
+### `(interleave series more...)` {#interleave}
+
+Takes what [`zip`](#zip) does and gives the next from each in turn, all in one of the kind of the first. An integer gives a list.
+
+```ashly
+(interleave '(1 2 3) '(4 5 6))    ; (1 4 2 5 3 6)
+(interleave '("elf" "orc") ", ")  ; ("elf" ", " "orc" ", ")
+(interleave "foo" "bar")          ; "fbarobarobar"
+(interleave {a 1 b 2} {c 3 d 4})  ; {a 1 c 3 b 2 d 4}
+```
+
+### `(distinct sequence)` {#distinct}
+
+Keeps the first of the elements equal to each other, in their order.
+
+```ashly
+(distinct '(1 2 1 (3) (3)))  ; (1 2 (3))
+(distinct [:uint8 3 1 3])    ; [:uint8 3 1]
+```
+
+## Going Over a Series {#series}
+
+These take a function, then a series, and call the function on each item, so they work on every kind of series alike:
+
+```ashly-repl
+user> (map (fn (x) (* x 10)) '(1 2 3))
+(10 20 30)
+user> (reduce '+ '(1 2 3) 0)
+6
+user> (find 'even? '(1 3 4 5))
+4
+user> (count 'odd? 10)
+5
+```
+
+[`(map function series)`](#map)
+: A list of what the function gives
+
+[`(reduce function series start)`](#reduce)
+: One value made of the items
+
+[`(filter function series)`](#filter)
+: The items the function accepts
+
+[`(remove function series)`](#filter)
+: The items the function does not accept
+
+[`(count function series)`](#count)
+: How many the function accepts
+
+[`(find function series)`](#find)
+: The first item the function accepts
+
+[`(position function series)`](#position)
+: Where the first item the function accepts is
+
+[`(any? function series)`](#any?)
+: Whether the function accepts any
+
+[`(every? function series)`](#any?)
+: Whether the function accepts all
+
+[`(take-while function series)`](#take-while)
+: The items before the first not accepted
+
+[`(drop-while function series)`](#take-while)
+: The items from the first not accepted on
+
+[`(take-until function series)`](#take-while)
+: The items up to and with the first accepted
+
+[`(drop-until function series)`](#take-while)
+: The items after the first accepted
+
+[`(separate function series)`](#separate)
+: The items the function accepts, and the others
+
+[`(partition series count :even false)`](#partition)
+: Groups of so many of the items
+
+[`(chain series)`](#chain)
+: The items of the series it holds
+
+[`(flatten series)`](#flatten)
+: The items, with every list among them opened
+
+These take a function of one argument and then a series. They call the function on each item in order. Given a [generator](#generators), `map`, `filter` and `remove` give another, and call the function only as its items are asked for.
+
+### `(map function series)` {#map}
+
+Gives a list of the function's values.
+
+```ashly
+(map 'abs '(-1 2 -3))                   ; (1 2 3)
+(map (fn (n) (* n n)) 4)                ; (0 1 4 9)
+(map (fn ((_ value)) value) {a 1 b 2})  ; (1 2)
+```
+
+### `(reduce function series start)` {#reduce}
+
+Calls the function, which takes two arguments, with the start and the first item, then with what it gave and the next item, to the end. Gives the last result, or the start when there are no items.
+
+```ashly
+(reduce '+ '(1 2 3) 0)                     ; 6
+(reduce '+ () 0)                           ; 0
+(reduce (fn (made x) (cons x made)) 3 ())  ; (2 1 0)
+```
+
+### `(filter function series)`<br>`(remove function series)` {#filter}
+
+Give the items the function gives anything but `false` for, or the others, as the kind of series given: a table of a table and a string of a string.
+
+```ashly
+(filter 'even? '(1 2 3 4))                       ; (2 4)
+(remove 'even? '(1 2 3 4))                       ; (1 3)
+(filter (fn ((_ value)) (> value 1)) {a 1 b 2})  ; {b 2}
+(remove (fn (c) (= c "l")) "elf")                ; "ef"
+```
+
+### `(count function series)` {#count}
+
+Counts the items the function gives anything but `false` for.
+
+```ashly
+(count 'even? '(1 2 3 4))  ; 2
+```
+
+### `(find function series)` {#find}
+
+Stops at the first and gives it, or gives `false` when there is none.
+
+```ashly
+(find 'even? '(1 2 3 4))                       ; 2
+(find 'even? '(1 3))                           ; false
+(find (fn ((_ value)) (> value 1)) {a 1 b 2})  ; (b 2)
+```
+
+### `(position function series)` {#position}
+
+Stops at the first item the function accepts and gives how many come before it, or gives `false` when there is none. [`is`](#is) makes a function that accepts one value.
+
+```ashly
+(position 'even? '(1 3 4 6))    ; 2
+(position 'even? '(1 3))        ; false
+(position (is "-") "elf-king")  ; 3
+```
+
+### `(any? function series)`<br>`(every? function series)` {#any?}
+
+Stop as soon as they know. Of nothing, `any?` is `false` and `every?` is `true`.
+
+```ashly
+(any? 'even? '(1 2 3))    ; true
+(every? 'even? '(1 2 3))  ; false
+(every? 'even? ())        ; true
+```
+
+### `(take-while function series)`<br>`(drop-while function series)`<br>`(take-until function series)`<br>`(drop-until function series)` {#take-while}
+
+Split the series in two, and give the part before or the part after, as the kind of series given. `while` splits before the first item the function does not accept, and `until` after the first it does.
+
+```ashly
+(take-while 'even? '(2 4 5 6))              ; (2 4)
+(drop-while 'even? '(2 4 5 6))              ; (5 6)
+(take-until 'odd? '(2 4 5 6))               ; (2 4 5)
+(drop-until 'odd? '(2 4 5 6))               ; (6)
+(take-until (fn (c) (= c " ")) "elf king")  ; "elf "
+```
+
+### `(separate function series)` {#separate}
+
+Gives a list of two: what [`filter`](#filter) would give, and what `remove` would. The function is called once on each item.
+
+```ashly
+(separate 'even? '(1 2 3 4))                       ; ((2 4) (1 3))
+(separate (fn ((_ value)) (> value 1)) {a 1 b 2})  ; ({b 2} {a 1})
+```
+
+### `(partition series count :even false)` {#partition}
+
+Gives a list of groups of so many items each, in order: tables of a table, strings of a string, vectors of a vector and lists of anything else. The last holds what is left over, unless `:even` is anything but `false`. Of a [generator](#generators) it gives a generator of groups.
+
+```ashly
+(partition '(1 2 3 4 5 6) 4)             ; ((1 2 3 4) (5 6))
+(partition '(1 2 3 4 5 6) 4 :even true)  ; ((1 2 3 4))
+(partition {a 1 b 2 c 3} 2)              ; ({a 1 b 2} {c 3})
+(partition "abcde" 2)                    ; ("ab" "cd" "e")
+(partition '(1 2) 0)                     ; error: count below 1: 0
+```
+
+### `(chain series)` {#chain}
+
+Goes over each of the items in turn, and gives a list of all that is in them. An integer among them is an error. Of a [generator](#generators), or of a list that holds one, it gives a generator.
+
+```ashly
+(chain '((1 2) () (3 (4))))             ; (1 2 3 (4))
+(chain '("ab" [1 2]))                   ; ("a" "b" 1 2)
+(chain {a 1 b 2})                       ; (a 1 b 2)
+(chain (map 'reverse (partition 6 4)))  ; (3 2 1 0 5 4)
+(chain '((1 2) 3))                      ; error: not a list, a vector, a table, a string or a generator: 3
+```
+
+### `(flatten series)` {#flatten}
+
+Gives a list of the items with each list among them, however deep, opened into its elements. Only lists are opened. Of a [generator](#generators) it gives a generator.
+
+```ashly
+(flatten '(1 (2 (3 ())) 4))   ; (1 2 3 4)
+(flatten '("ab" ({a (1)})))   ; ("ab" {a (1)})
+```
+
+## Generators {#generators}
+
+A generator gives its items one at a time, as they are asked for. These make one and read from it:
+
+```ashly-repl
+user> (collect (generator "abc"))
+("a" "b" "c")
+user> (next (generator '(x y)))
+x
+```
+
+[`(generator series)`](#generator)
+: A generator of the items
+
+[`(collect series :n false)`](#collect)
+: A list of the items, or of so many
+
+[`(next generator)`](#next)
+: Its next item
+
+A generator is a value of its own type that gives the next item each time it is called. [`generator`](#generator) makes one from a function of one argument, which gives that argument back when there is no more. A function itself is no generator, and giving one where a series is wanted is an error. [`for`](#for) goes over a generator, and so does every function that goes over a series, each passing it a value of its own as the end.
+
+Nothing runs until an item is asked for, so a generator can go on forever, and it can be gone over once. A generator prints as the [function](#fn-value) it calls does, such as `#<generator in #/map>` for one [`map`](#map) made.
+
+```ashly
+(fn counter (last)
+  (let ((n 0))
+    (generator (fn (end) (if (< n last) (set n (+ n 1)) end)))))
+(let ((g (counter 2)))
+  (list (call g 'done) (call g 'done) (call g 'done)))           ; (1 2 done)
+(join (counter 3) :separator "-")                                ; "1-2-3"
+(find 'even? (counter 1000000))                                  ; 2
+```
+
+### `(generator series)` {#generator}
+
+Makes a generator of any series, or of a function of one argument, which it calls for each item. A generator is given back as it is.
+
+```ashly
+(let ((g (generator '(a b))))
+  (list (call g 0) (call g 0) (call g 0)))  ; (a b 0)
+(generator (fn (a b) a))                    ; error: not a function of one argument: #<function>
+```
+
+### `(collect series :n false)` {#collect}
+
+Gives a list of a series' items. A list is given back as it is. Given `:n`, it gives a list of what [`take`](#take) gives for that count, and asks a generator for no more, so it can gather from one that never ends.
+
+```ashly
+(collect (map 'abs (generator '(-1 2 -3))))  ; (1 2 3)
+(collect 3)                                  ; (0 1 2)
+(collect (generator (always 0)) :n 2)        ; (0 0)
+(collect '(a b c) :n -1)                     ; (c)
+```
+
+### `(next generator)` {#next}
+
+Gives the generator's next item. A generator with no more, and anything that is no generator, are errors. A list has no place to remember how far it was read, so make a generator of it first.
+
+```ashly
+(let ((g (generator '(a b))))
+  (list (next g) (next g)))  ; (a b)
+(next (generator ()))        ; error: no next item: #<generator in #/generator>
+(next '(a b))                ; error: not a generator: (a b)
+```
+
+## Mappings {#mappings}
+
+A table holds values by key, and so does a list of keys and values. These read and build both, and give a new mapping where they seem to change one:
+
+```ashly-repl
+user> (var stats {hp 10 mp 3})
+#user/stats
+user> (get stats 'hp)
+10
+user> (put stats 'hp 5)
+{hp 5 mp 3}
+user> (keys stats)
+(hp mp)
+user> (get '(:size 3 :color red) :color)
+red
+```
+
+[`{[key value]...}`](#literal)
+: A table, written out
+
+[`(table [key value]...)`](#table)
+: A table of keys and values
+
+[`(put holder key more... value)`](#put)
+: The holder with the value at a key, or further in
+
+[`(with mapping more...)`](#with)
+: The first mapping with the others' keys added or replaced
+
+[`(without mapping key...)`](#without)
+: The mapping without keys
+
+[`(only mapping key...)`](#only)
+: The mapping with those keys alone
+
+[`(get holder key more...)`](#get)
+: The value at a key, or further in by more keys
+
+[`(get-each holder key...)`](#get-each)
+: A list of the values at keys
+
+[`(has-key? holder key more...)`](#has-key?)
+: Whether `get` would find the last key
+
+[`(pairs holder)`](#pairs)
+: A list of its (key value) lists
+
+[`(keys holder)`](#pairs)
+: A list of its keys
+
+[`(values holder)`](#pairs)
+: A list of its values
+
+A table holds values by key, in the order its keys were added, and finds one as fast in a large table as in a small one. A key is a symbol, keyword, number, string, `true`, `false` or `()`, and a value is anything. A table never changes once made. One of up to 16 keys is kept as a plain array, so small tables are quick to make and go over.
+
+Some functions also read a list as a mapping. These are the three shapes a mapping has:
+
+| Mapping | Written | Its keys |
+|---|---|---|
+| Table | `{a 1 b 2}` | Those above. |
+| List of keys and values in turn | `(a 1 b 2)` | Those above. |
+| List of pairs | `((a 1) (b 2))` | Anything, lists included. |
+
+A list whose first element is a list is a list of pairs, and any other holds keys and values in turn. In a list, the first entry of a key is the one found.
+
+### `{[key value]...}` {#literal}
+
+Keys are written bare and never evaluated. Values are evaluated in order. A key named twice is refused.
+
+```ashly
+{elf 1 orc (+ 1 1)}  ; {elf 1 orc 2}
+{}                   ; {}
+```
+
+### `(table [key value]...)` {#table}
+
+Takes keys and values in turn. A key given twice takes its last value.
+
+```ashly
+(table 'elf 1 'orc 2)              ; {elf 1 orc 2}
+(table '(a 1 b 2)...)              ; {a 1 b 2}
+(table (chain '((a 1) (b 2)))...)  ; {a 1 b 2}
+(table 'a 1 'b)                    ; error: no value for key: b
+```
+
+### `(put holder key more... value)` {#put}
+
+Takes what [`get`](#get) does and gives it with the value under the key, which takes the place it had or else the last. It is what [`with`](#with) gives for a mapping of that key alone, so a list keeps each key once. `()` is an error, as a list of no shape.
+
+A record's keys are its fields' names, and no others. A vector's positions are its keys, and its values are numbers. A vector put into one has its numbers go one after another from the position on, so with [`slice`](#slice) it copies any part of one into another. The positions have to be there, and [`append`](#append) adds to the end.
+
+The value is the last argument. With more than one key, it is put in what the keys before the last lead to, which have to be there, and the whole is given with that changed.
+
+What is given stays as it was. When nothing else holds a table, a vector or a record, its place is used for the new one, so a loop that sets a variable to one made from its own value copies nothing. It holds for what is changed further in too. `put-nth`, `append` and `with` do the same.
+
+```ashly
+(put {a 1 b 2} 'a 9)                       ; {a 9 b 2}
+(put '(:size 3) :color 'red)               ; (:size 3 :color red)
+(put '((a 1) (b 2)) 'b 9)                  ; ((a 1) (b 9))
+(put {a {b 1}} 'a 'b 9)                    ; {a {b 9}}
+(put {a {b [1 2]}} '(a b)... 0 9)          ; {a {b [9 2]}}
+(put [1 2 3] 0 9)                          ; [9 2 3]
+(put [1 2 3 4 5] 2 [42 43])                ; [1 2 42 43 5]
+(put [0 0 0] 1 (slice [5 6 7 8] :from 2))  ; [0 7 8]
+(let ((v [1 2])) (list (put v 0 9) v))     ; ([9 2] [1 2])
+(put [1 2] 2 9)                            ; error: no such element: 2
+(put [:uint8 1] 0 300)                     ; error: out of range for uint8: 300
+(put {a 1} 'z 'b 9)                        ; error: no such key: z
+```
+
+### `(with mapping more...)` {#with}
+
+Merges mappings of one shape and gives one of that shape. Keys are added or replaced, one mapping after another, so the last to hold a key gives its value. A replaced key keeps its place, and the result holds each key once.
+
+Of a [record](#record) and tables it gives the record with the tables' values in the fields their keys name.
+
+An empty list is of either list shape, so the first list with anything in it decides. To add one computed key, use [`put`](#put).
+
+```ashly
+(with {a 1 b 2} {c 3 a 4})   ; {a 4 b 2 c 3}
+(with '(a 1) '(b 2) '(a 3))  ; (a 3 b 2)
+(with '((a 1)) '((b 2)))     ; ((a 1) (b 2))
+(with () '((a 1)))           ; ((a 1))
+(with {} '({a 1} {b 2})...)  ; {a 1 b 2}
+(with {a 1} '(b 2))          ; error: not a table: (b 2)
+(with '(a 1) '((b 2)))       ; error: not a key: (b 2)
+```
+
+### `(without mapping key...)` {#without}
+
+Gives the mapping without any entry of the keys, in the same shape. A key that is not there is no error.
+
+```ashly
+(without {a 1 b 2 c 3} 'a 'c)       ; {b 2}
+(without '(a 1 b 2 a 3) 'a)         ; (b 2)
+(without '((a 1) (b 2)) '(a c)...)  ; ((b 2))
+```
+
+### `(only mapping key...)` {#only}
+
+Gives the mapping with every entry of those keys and no other, in the same shape and order. It keeps what [`without`](#without) takes out. A key that is not there is no error.
+
+```ashly
+(only {a 1 b 2 c 3} 'c 'a)       ; {a 1 c 3}
+(only '(a 1 b 2 a 3) 'a)         ; (a 1 a 3)
+(only '((a 1) (b 2)) '(b z)...)  ; ((b 2))
+```
+
+### `(get holder key more...)` {#get}
+
+Takes a mapping, a vector or a record. A key that is not there is an error. Ask [`has-key?`](#has-key?) first when it may not be. A vector's positions, counted from 0, are its keys here, as they are to [`get-each`](#get-each) and `has-key?`, and a [record's](#record) are its fields' names.
+
+With more than one key, each goes on from the value the one before it gave.
+
+```ashly
+(get {a 1 b 2} 'b)                          ; 2
+(get '(:size 3 :color red) :color)          ; red
+(get '(((0 1) wall) ((1 1) floor)) '(1 1))  ; floor
+(get [10 20 30] 1)                          ; 20
+(get {a {b [10 20 30]}} 'a 'b 2)            ; 30
+(get {a {b 1}} '(a b)...)                   ; 1
+(get {a 1} 'z)                              ; error: no such key: z
+```
+
+### `(get-each holder key...)` {#get-each}
+
+Looks up each key as [`get`](#get) does and gives a list of the values, in the order of the keys. A key that is not there is an error. With [`let`](#let) it takes a mapping or a record apart.
+
+```ashly
+(get-each {a 1 b 2 c 3} 'c 'a)  ; (3 1)
+(let (((name hp) (get-each {hp 5 name "Elf"} 'name 'hp)))
+  (list name hp))               ; ("Elf" 5)
+(get-each {a 1} 'a 'z)          ; error: no such key: z
+```
+
+### `(has-key? holder key more...)` {#has-key?}
+
+Is `true` when `get` would find the last key, and `false` too when one before it is missing.
+
+```ashly
+(has-key? {a 1} 'a)               ; true
+(has-key? '(:color :size) :size)  ; false
+(has-key? {a {b 1}} 'a 'b)        ; true
+(has-key? {a {b 1}} 'z 'b)        ; false
+```
+
+### `(pairs holder)`<br>`(keys holder)`<br>`(values holder)` {#pairs}
+
+Take a mapping or a record and give one element for each entry, in order. A list is read to its end, so one that is no mapping is an error.
+
+```ashly
+(pairs {a 1 b 2})      ; ((a 1) (b 2))
+(pairs '(a 1 b 2))     ; ((a 1) (b 2))
+(keys '((a 1) (b 2)))  ; (a b)
+(values {a 1 b 2})     ; (1 2)
+(keys '(a 1 b))        ; error: no value for key: b
+```
+
+### From one mapping to another {#conversions}
+
+| From | To a table | To a list of pairs | To keys and values in turn |
+|---|---|---|---|
+| Table |  | `(pairs x)` | `(chain (pairs x))` |
+| List of pairs | `(table (chain x)...)` |  | `(chain x)` |
+| Keys and values in turn | `(table x...)` | `(pairs x)` |  |
+
+## Vectors {#vectors}
+
+A vector holds numbers of one type, packed in memory. Arithmetic takes whole vectors, and a vector keeps its type:
+
+```ashly-repl
+user> (var v [:uint8 1 2 3])
+#user/v
+user> (* v 2)
+[:uint8 2 4 6]
+user> (nth v 1)
+2
+user> (vector :float '(1 2))
+[1.0 2.0]
+```
+
+[`(vector-of element...)`](#vector-literal)
+: A vector of the numbers or records
+
+[`[element...]`](#vector-literal)
+: A vector, written out
+
+[`[type element...]`](#vector-literal)
+: A vector of a type, written out
+
+[`(vector type series :n false)`](#vector)
+: A vector of the items, or of so many
+
+[`(vector-type vector)`](#vector-type)
+: The type of what it holds
+
+[`(broadcast function value more...)`](#broadcast)
+: What the function gives at every position
+
+A vector holds numbers of one type and nothing else, each in as many bytes as the type has, or [records](#record-vectors) of one type. Reading one is as quick at the end as at the start, and [`put`](#put) and [`append`](#append) make a new one that shares what stays the same. It never changes once made.
+
+The types are `:int8`, `:int16`, `:int32`, `:int64`, `:uint8`, `:uint16`, `:uint32`, `:uint64` and `:float`. A number past a type's [limits](#limits) is an error, and [`uint8`](#uint8) and its kin wrap one beforehand. An integer put among floats becomes one, and a float put among integers is an error.
+
+What gives the same kind as it is given, such as [`filter`](#filter), [`slice`](#slice) or [`sort`](#sort), gives a vector of the same type. [`map`](#map) gives a list.
+
+### `(vector-of element...)`<br>`[element...]`<br>`[type element...]` {#vector-literal}
+
+Special form. The elements are evaluated in order, and one followed by [`...`](#spread) is a sequence that spreads. Without a type, floats make a vector of `:float`, integers one of `:int64` and [records](#record-vectors) one of their type. A type standing first is a keyword such as `:uint8`, or the quoted name of a record type, as [`vector`](#vector) takes it.
+
+A literal without a type needs an element that does not spread, so it always has one to take its type from. `[]` and `[more...]` are errors before anything runs, and are written with their type, as `[:int64]` or `[:float more...]`. An empty vector prints with its type.
+
+Brackets holding only numbers are read as the vector itself. Others are read as a list, which a macro can take apart, as `'[x 2]` is `(vector-of x 2)`.
+
+```ashly
+[1 2 3]                            ; [1 2 3]
+[:uint8 1 2]                       ; [:uint8 1 2]
+(let ((x 1.5)) [x (* x 2) 0.0])    ; [1.5 3.0 0.0]
+(let ((more '(2 3))) [1 more...])  ; [1 2 3]
+(let ((more ())) [:float more...]) ; [:float]
+[1 2.5]                            ; error: not all of one kind: 2.5
+[]                                 ; error: no element to take its type from: [], write its type first
+(let ((more '(2 3))) [more...])    ; error: no element to take its type from: [more...], write its type first
+```
+
+### `(vector type series :n false)` {#vector}
+
+Makes a vector of a [series'](#series) items, such as another vector. Given `:n`, it holds what [`take`](#take) gives for that count, as [`collect`](#collect) does.
+
+```ashly
+(vector :uint8 '(1 2 3))                      ; [:uint8 1 2 3]
+(vector :float [1 2])                         ; [1.0 2.0]
+(vector :int16 4)                             ; [:int16 0 1 2 3]
+(vector :uint64 (generator (always 7)) :n 3)  ; [:uint64 7 7 7]
+(vector :int '(1))                            ; error: not a vector's type: :int
+```
+
+### `(vector-type vector)` {#vector-type}
+
+Gives the type of what it holds, as the keyword it is written with or the full name of a [record's](#record-vectors). [`type`](#type) gives the vector's own type.
+
+```ashly
+(vector-type [1 2])       ; :int64
+(vector-type [:uint8 1])  ; :uint8
+```
+
+### Vectors in place of numbers {#vector-numbers}
+
+Any function of core that gives a number from numbers, such as [`+`](#+), [`sqrt`](#sqrt), [`max`](#min) or [`bit-and`](#bit-and), takes vectors of one length and gives a vector of what it gives at each position. Whatever stands beside a vector stands at every position, the value of a keyword included. Those that tell `true` or `false`, such as [`<`](#less) and [`even?`](#even?), take no vectors.
+
+```ashly
+(+ [1 2 3] [4 5 6])               ; [5 7 9]
+(* [1 2 3] 2)                     ; [2 4 6]
+(sqrt [1 4 9])                    ; [1.0 2.0 3.0]
+(min (max [-5 100 300] 0) 255)    ; [0 100 255]
+(log [1 8] :base 2)               ; [0.0 3.0]
+(reduce '+ '([1 2] [3 4]) [0 0])  ; [4 6]
+(+ (* [1 2 3] [4 5 6])...)        ; 32
+(max [1 5 2]...)                  ; 5
+(+ [1 2] [1 2 3])                 ; error: lengths differ: 2 and 3
+```
+
+The result is of `:float` when the function gives floats alone, as `sqrt` does, or when there is a float or a vector of them among what it takes. Otherwise it has the first vector's type. [`int`](#int) of floats gives `:int64`, and [`float`](#float), [`uint8`](#uint8) and its kin give the type they are named for.
+
+A number past the type's limits is an error, except that the functions of [bits](#bits) keep only as many bits as the type has.
+
+```ashly
+(* [1 2 3] 0.5)                    ; [0.5 1.0 1.5]
+(int [1.5 -2.5])                   ; [1 -2]
+(uint8 [1 300])                    ; [:uint8 1 44]
+(+ [:uint8 200] [:uint8 100])      ; error: out of range for uint8: 300
+(wrap+ [:uint8 200] [:uint8 100])  ; [:uint8 44]
+(bit-not [:uint8 1])               ; [:uint8 254]
+```
+
+### `(broadcast function value more...)` {#broadcast}
+
+Calls a function of your own once for each position of the vectors among the values, with what they hold there, and gives a vector of what it gives. Any other value is passed as it is each time. One value at least has to be a vector, and vectors have to be of one length. The result has the type a [literal](#vector-literal) of the numbers would have, and an empty one is of `:int64`.
+
+```ashly
+(broadcast (fn (x) (if (> x 0) 1 0)) [-2 5])                   ; [0 1]
+(broadcast (fn (x y) (sqrt (+ (* x x) (* y y)))) [3 6] [4 8])  ; [5.0 10.0]
+(broadcast (fn (x least) (if (< x least) least x)) [1 5] 3)    ; [3 5]
+(broadcast 'abs 4)                                             ; error: not a vector: 4
+```
+
+## Records {#records}
+
+A record holds named fields. Defining one also defines the function that makes it, and a typed field left out takes its type's zero:
+
+```ashly-repl
+user> (record item name (count :uint8))
+#user/item
+user> (item :name "torch")
+#<user/item name "torch" count 0>
+user> (put (item :name "torch") 'count 3)
+#<user/item name "torch" count 3>
+```
+
+[`(record name field...)`](#record)
+: Defines a type of value and a function making it
+
+A record is a value of a type of your own, with a value for each of the type's fields. It is neither a table nor a collection: it has the fields its type names and no others, and they lie one after another in memory. A record never changes once made.
+
+### `(record name field...)` {#record}
+
+Defining form, at the top of a script only. Defines a type and one function of its name, which makes a record of it. A field is a name, or a list of a name, a [type](#field-types) or none, and `:default` with a form or neither.
+
+The function takes a keyword for each field. The form of a default is evaluated at each call that leaves its field out, and sees the fields before it. A field with a type and no default takes its type's zero, as [fields of numbers](#field-types) and [fields of other types](#held-types) show, and a field with neither has to be given.
+
+```ashly
+(record monster
+  name
+  (hp :default 10)
+  (most :default hp))                            ; #user/monster
+(monster :name "orc" :hp 25)                     ; #<user/monster name "orc" hp 25 most 25>
+(var rat (monster :name "rat" :hp 2))            ; #user/rat
+(get rat 'hp)                                    ; 2
+(put rat 'hp 1)                                  ; #<user/monster name "rat" hp 1 most 2>
+(with rat {hp 5 most 5})                         ; #<user/monster name "rat" hp 5 most 5>
+(get-each rat 'most 'name)                       ; (2 "rat")
+(keys rat)                                       ; (name hp most)
+(type rat)                                       ; #user/monster
+(case (type rat) (:float 'number) (#monster 'foe))  ; foe
+(monster :hp 3)                                  ; error: not given: :name
+(monster :name "bat" :mp 3)                      ; error: unknown keyword: :mp
+(put rat 'mp 3)                                  ; error: no such key: mp
+```
+
+Two records are equal when they are of one type and their fields are equal. A type is its full name and its fields, so loading the same definition again changes nothing, and after loading a changed one, the records made before keep the fields they have.
+
+[`get`](#get), [`get-each`](#get-each), [`has-key?`](#has-key?), [`put`](#put), [`with`](#with) and [`pairs`](#pairs) with its kin go into a record, and nothing else does. Its printed form names its type in full, as `#<user/monster ...>` does, and does not read back.
+
+### Fields of numbers {#field-types}
+
+A field with the type of a [vector](#vectors) holds a number of it, in as many bytes as the type has. A field typed `(vector type size)` holds that many numbers of the type, one after another, and `(vector type name...)` holds as many as there are names. Such a group is one field, whose value is a vector. With names, each of them is another name for one number in it.
+
+```ashly
+(record body
+  name
+  (id :uint32)
+  (at (vector :float x y) :default [0 0])
+  (rgb (vector :uint8 r g b))
+  (palette (vector :uint8 4)))                           ; #user/body
+(var sun (body :name "Sun" :id 1 :rgb [255 200 0]))      ; #user/sun
+(get sun 'rgb)                                           ; [:uint8 255 200 0]
+(get sun 'g)                                             ; 200
+(get (put sun 'g 180) 'rgb)                              ; [:uint8 255 180 0]
+(get (put sun 'at (+ (get sun 'at) 1.5)) 'y)             ; 1.5
+(get (body :name "Moon" :id 2 :r 9 :g 9 :b 9 :y 4) 'at)  ; [0.0 4.0]
+(get sun 'palette 3)                                     ; 0
+(keys sun)                                               ; (name id at rgb palette)
+(put sun 'id -1)                                         ; error: out of range for uint32: -1
+(get (body :name "Moon" :id 2 :r 9) 'rgb)                ; [:uint8 9 0 0]
+(put sun 'rgb [1 2])                                     ; error: lengths differ: 3 and 2
+```
+
+The function takes a group whole, as a vector, or by its names, and both are an error. A group's default is a vector of all its numbers and is used for each name left out, and a field of numbers left out without one is 0. `pairs`, `keys` and `values` have the group and not its names. A size below 1 and a size beside names are refused, and `(vector type)` with neither is a [held](#held-types) vector of any length.
+
+The numbers of a record are one block of bytes, laid out as C lays out a struct of the same fields, and its other values are beside it.
+
+### Vectors of records {#record-vectors}
+
+The records of a type whose fields are all numbers can be held in a [vector](#vectors), as their bytes one after another. [Brackets](#vector-literal) around some make one, and brackets and [`vector`](#vector) take the type's quoted name in place of a keyword. Such a vector works as one of numbers does, apart from arithmetic, and whatever reads it gets records.
+
+```ashly
+(record pixel
+  (r :uint8)
+  (g :uint8)
+  (b :uint8))                                                         ; #user/pixel
+(var image (vector '#pixel (map (fn (i) (pixel :r i :g 0 :b 9)) 2)))  ; #user/image
+image                                                                 ; [#user/pixel #<r 0 g 0 b 9> #<r 1 g 0 b 9>]
+(get image 1 'r)                                                      ; 1
+(put image 0 (pixel :r 5 :g 5 :b 5))                                  ; [#user/pixel #<r 5 g 5 b 5> #<r 1 g 0 b 9>]
+(map (fn (p) (get p 'b)) image)                                       ; (9 9)
+(vector-type image)                                                   ; #user/pixel
+[(pixel :r 1 :g 2 :b 3)]                                              ; [#user/pixel #<r 1 g 2 b 3>]
+['#pixel]                                                             ; [#user/pixel]
+(append image 5)                                                      ; error: not of type #user/pixel: 5
+```
+
+### Records in records {#record-fields}
+
+A field whose type is the name of a record type defined before, with numbers alone, holds one record of it, and `(vector type size)` or `(vector type name...)` holds several. Their bytes lie among the record's own, with nothing in between, so reading one gives a copy of it. Left out, such a field takes the record its type's defaults make. A field with no type holds any record as it holds any value, and one typed by a record type that is not all numbers holds that type's records, as a [held](#held-types) field.
+
+```ashly
+(record hand
+  (fingers :uint8)
+  (grip :float))                                                     ; #user/hand
+(record arm
+  (length :float)
+  (hand hand))                                                       ; #user/arm
+(record person
+  name
+  (arms (vector arm left right)))                                    ; #user/person
+(fn arm-of (n) (arm :length n :hand (hand :fingers 5 :grip 2)))      ; #user/arm-of
+(var bob (person :name "Bob" :left (arm-of 70) :right (arm-of 71)))  ; #user/bob
+(get bob 'left)                                                      ; #<user/arm length 70.0 hand #<user/hand fingers 5 grip 2.0>>
+(get bob 'right 'hand 'fingers)                                      ; 5
+(get bob 'arms 1 'length)                                            ; 71.0
+(get (put bob 'left 'hand 'fingers 4) 'left)                         ; #<user/arm length 70.0 hand #<user/hand fingers 4 grip 2.0>>
+(put bob 'left 5)                                                    ; error: not of type #user/arm: 5
+(get (person :name "Ann") 'left 'hand 'fingers)                      ; 0
+```
+
+More keys read or write one number in its place, with no record made on the way.
+
+### Fields of other types {#held-types}
+
+A field may have any type a [method's](#method) brackets take: one of core's [types](#type) such as `:string`, one of core's groups such as `:int` or `:number`, a vector's type `(vector type)` of any length, a record type whose fields are not all numbers, or a [group](#type-group) of your own. Such a field holds its value as a field without a type does, and refuses a value [`type?`](#type?) refuses for its type, where the record is made and by [`put`](#put) and [`with`](#with). `:bigint` is refused as a field's type, since `:int` holds any integer.
+
+A field left out takes its type's zero: 0 of `:int`, `""` of `:string`, `()` of `:list`, `{}` of `:table`, `false` of `:boolean`, an empty vector of `(vector type)`, and the record a record type's defaults make. `:symbol`, `:keyword`, `:fn`, `:generator`, every group but `:int`, and a record type with a field that has to be given have no zero, so a field of one has to be given.
+
+```ashly
+(record hero
+  (name :string)
+  (level :int)
+  (bag :list)
+  (hp :number :default 10)
+  (bytes (vector :uint8)))                ; #user/hero
+(hero)                                    ; #<user/hero name "" level 0 bag () hp 10 bytes [:uint8]>
+(hero :name 'ann)                         ; error: not of type :string: ann, in field :name
+(put (hero) 'level 1.5)                   ; error: not of type :int: 1.5
+(record ghost (hp :number))               ; #user/ghost
+(ghost)                                   ; error: not given: :hp
+(record broken (n :uint8 :default 300))   ; error: out of range for uint8: 300, in field :n
+```
+
+A default that is a value, as `300` or `(+ 1 2)`, is checked when the record is defined. One that runs, as `(+ x y)`, is checked each time it does, and a value a field refuses where a record is made names the field.
+
+## Any Collection {#collections}
+
+These take a list, a vector, a table or a string. Those that give a collection give back the kind they were given:
+
+```ashly-repl
+user> (length "elf")
+3
+user> (reverse '(1 2 3))
+(3 2 1)
+user> (sort '(3 1 2))
+(1 2 3)
+user> (take "dwarf" 3)
+"dwa"
+```
+
+[`(length collection)`](#length)
+: How many it holds
+
+[`(empty? collection)`](#empty?)
+: Whether it holds nothing
+
+[`(repeat collection :n 0)`](#repeat)
+: Its contents, over and over
+
+[`(reverse collection)`](#reverse)
+: Its contents from the end to the start
+
+[`(sort series :by 'identity :reverse false)`](#sort)
+: The items in order
+
+[`(take series count)`](#take)
+: The first items, or the last
+
+[`(drop series count)`](#drop)
+: The items without the first, or without the last
+
+[`(search series part)`](#search)
+: The first position where the part is
+
+[`(starts-with? series part)`](#starts-with?)
+: Whether the part is at the start
+
+[`(ends-with? series part)`](#starts-with?)
+: Whether the part is at the end
+
+[`(replace series part new)`](#replace)
+: The items with the part replaced everywhere
+
+[`(mismatch a b)`](#mismatch)
+: The first position where they differ
+
+[`(cut series :at false)`](#cut)
+: The items in two parts
+
+[`(slice series :from 0 :to false)`](#slice)
+: The items between two positions
+
+[`(cycle collection :from 0 :to false)`](#cycle)
+: Its contents, going around
+
+[`(has? collection value)`](#has?)
+: Whether it holds a value
+
+### `(length collection)` {#length}
+
+Counts a list's or a vector's elements, a table's keys or a string's characters.
+
+```ashly
+(length '(a b c))  ; 3
+(length {a 1})     ; 1
+(length "elf")     ; 3
+(length 5)         ; error: not a list, a vector, a table or a string: 5
+```
+
+### `(empty? collection)` {#empty?}
+
+Takes a list, a vector, a table or a string.
+
+```ashly
+(empty? ())     ; true
+(empty? {a 1})  ; false
+(empty? "")     ; true
+```
+
+### `(repeat collection :n 0)` {#repeat}
+
+Takes a list, a vector or a string and gives one of the same kind, holding its contents `:n` times. To repeat a single value, make a list of it.
+
+```ashly
+(repeat '(a b) :n 2)          ; (a b a b)
+(repeat "-" :n 5)             ; "-----"
+(repeat [:uint8 0] :n 4)      ; [:uint8 0 0 0 0]
+(repeat (list (+ 1 1)) :n 3)  ; (2 2 2)
+(repeat '(a))                 ; ()
+(repeat 'a :n 5)              ; error: not a list, a vector or a string: a
+```
+
+### `(reverse collection)` {#reverse}
+
+Takes a list, a vector or a string.
+
+```ashly
+(reverse '(1 2 3))  ; (3 2 1)
+(reverse "elf")     ; "fle"
+```
+
+### `(sort series :by 'identity :reverse false)` {#sort}
+
+Takes a [series](#series) and gives the same kind, in order. What is ordered is what the function `:by` gives for each item, and it is called once on each. Equal items keep their places.
+
+Numbers go by value, strings by character, symbols and keywords by name, `false` before `true`, and lists by their first elements that differ. Values of different kinds have no order, and tables, vectors, records and functions have none at all.
+
+```ashly
+(sort '(3 1 2))                              ; (1 2 3)
+(sort '(3 1 2) :reverse true)                ; (3 2 1)
+(sort '("bb" "a" "cc") :by 'length)          ; ("a" "bb" "cc")
+(sort {b 2 a 3})                             ; {a 3 b 2}
+(sort {a 3 b 2} :by (fn ((_ value)) value))  ; {b 2 a 3}
+(sort '((1 b) (1 a) (0 c)))                  ; ((0 c) (1 a) (1 b))
+(sort '(1 a))                                ; error: can't be ordered: a
+```
+
+### `(take series count)` {#take}
+
+Takes a [series](#series) and gives the same kind, holding its first so many items, or its last when the count is below 0. When there are no more than that, it holds them all.
+
+```ashly
+(take '(a b c) 2)                          ; (a b)
+(take '(a b c) -2)                         ; (b c)
+(take "elf" 9)                             ; "elf"
+(take {a 1 b 2} 1)                         ; {a 1}
+(collect (take (generator (always 0)) 2))  ; (0 0)
+```
+
+### `(drop series count)` {#drop}
+
+Gives what [`take`](#take) with the same count leaves, as the same kind.
+
+```ashly
+(drop '(a b c) 1)                 ; (b c)
+(drop '(a b c) -1)                ; (a b)
+(drop "elf" 9)                    ; ""
+(drop {a 1 b 2} 1)                ; {b 2}
+(collect (drop (generator 4) 2))  ; (2 3)
+```
+
+### `(search series part)` {#search}
+
+Takes two of a list, a vector, a string, an integer or a [generator](#generators), and gives the first position in the series where those of the part follow one another, or `false` when there is none. For the position of one item, use [`position`](#position).
+
+```ashly
+(search "elf-king" "king")     ; 4
+(search "elf-king" "orc")      ; false
+(search '(1 2 3 4) '(3 4))     ; 2
+(search (generator 9) '(3 4))  ; 3
+```
+
+### `(starts-with? series part)`<br>`(ends-with? series part)` {#starts-with?}
+
+Take two of a list, a vector, a string, an integer or a [generator](#generators).
+
+```ashly
+(starts-with? "elf-king" "elf")  ; true
+(ends-with? "elf-king" "elf")    ; false
+(ends-with? '(1 2 3) '(2 3))     ; true
+```
+
+### `(replace series part new)` {#replace}
+
+Takes three of a list, a vector, a string, an integer or a [generator](#generators). Gives the first with the items of `new` in every place where [`search`](#search) finds the part, as the same kind.
+
+```ashly
+(replace "elf-king-dom" "-" " ")  ; "elf king dom"
+(replace '(a b a) '(a) '(x y))    ; (x y b x y)
+(replace "elf" "" "-")            ; error: nothing to replace: ""
+```
+
+### `(mismatch a b)` {#mismatch}
+
+Takes two of a list, a vector, a string, an integer or a [generator](#generators), and gives the first position where their items aren't [equal](#=), or `false` when there is none.
+
+```ashly
+(mismatch '(a b c) '(a x c))       ; 1
+(mismatch "elf" "elfking")         ; 3
+(mismatch '(a b) '(a b))           ; false
+(mismatch (generator 9) '(0 1 5))  ; 2
+```
+
+### `(cut series :at false)` {#cut}
+
+Gives a list of two of the same kind: the items before the position `:at` and those from there on. A position below 0 counts from the end, and `false` is half way, with the odd item in the first part.
+
+```ashly
+(cut '(a b c))                            ; ((a b) (c))
+(cut "elfking" :at 3)                     ; ("elf" "king")
+(cut {a 1 b 2 c 3} :at -1)                ; ({a 1 b 2} {c 3})
+(map 'collect (cut (generator 5) :at 2))  ; ((0 1) (2 3 4))
+```
+
+### `(slice series :from 0 :to false)` {#slice}
+
+Takes a [series](#series) and gives the same kind, holding the items from `:from` up to `:to`, which is left out. Positions count from 0, and one past the end is the end. `false` for `:to` is the end too. A slice of a vector shares what it can with it.
+
+```ashly
+(slice '(a b c d) :from 1 :to 3)                ; (b c)
+(slice "elfking" :to 3)                         ; "elf"
+(slice {a 1 b 2 c 3} :from 1)                   ; {b 2 c 3}
+(collect (slice (generator (always 0)) :to 3))  ; (0 0 0)
+(slice '(a b) :from -1)                         ; error: count below 0: -1
+```
+
+### `(cycle collection :from 0 :to false)` {#cycle}
+
+Takes a list, a vector or a string and gives the same kind, going around it from `:from` up to `:to`. Positions go around in both directions, so -1 is the last. `false` for `:to` goes once around.
+
+```ashly
+(cycle '(a b c d) :from 1)         ; (b c d a)
+(cycle '(a b c) :to 7)             ; (a b c a b c a)
+(cycle '(a b c d) :from -1 :to 2)  ; (d a b)
+(cycle "elf" :from 1)              ; "lfe"
+```
+
+### `(has? collection value)` {#has?}
+
+Looks for a value equal to the one given among a list's or a vector's elements or a table's values. For a table's key, ask [`has-key?`](#has-key?).
+
+```ashly
+(has? '(1 2 3) 2)  ; true
+(has? {a 1} 1)     ; true
+(has? {a 1} 'a)    ; false
+```
+
+## Quoting and Macros {#macros}
+
+Quoting gives you code as data, and a backquote template fills values into it. Macros are built from these:
+
+```ashly-repl
+user> (quote (+ 1 2))
+(+ 1 2)
+user> `(a ,(+ 1 2))
+(a 3)
+user> (gensym)
+g1
+```
+
+[`(quote form)`](#quote)
+: The form itself, as data
+
+[`'form`](#quote)
+: The same, for short
+
+[`(backquote form)`](#backquote)
+: A template, as data
+
+[`` `form ``](#backquote)
+: The same, for short
+
+[`,form`](#backquote)
+: A value in a template
+
+[`,@form`](#backquote)
+: A sequence's elements in a template
+
+[`(gensym)`](#gensym)
+: A symbol equal to no other
+
+[`(with-gensyms (name...) form more...)`](#with-gensyms)
+: The last form's value, with fresh symbols named
+
+[`(once-only (name...) form more...)`](#once-only)
+: A form that evaluates those named once
+
+[`(expand form)`](#expand)
+: What a macro makes of a form
+
+[`(expand-all form)`](#expand)
+: The form with every macro call in it expanded
+
+Code is made of lists and symbols, so a [`macro`](#macro) builds it as it would any list.
+
+### `(quote form)`<br>`'form` {#quote}
+
+Special form. Gives the form without evaluating it.
+
+```ashly
+'(a (b 1))        ; (a (b 1))
+(quote elf)       ; elf
+(first '(+ 1 2))  ; +
+```
+
+### `(backquote form)`<br>`` `form ``<br>`,form`<br>`,@form` {#backquote}
+
+Special form. Gives the form as data, except that each `,form` in it is evaluated and each `,@form` is evaluated to a sequence whose elements stand in its place.
+
+```ashly
+`(1 ,(+ 1 1) ,@'(3 4))       ; (1 2 3 4)
+(let ((x 'elf)) `{name ,x})  ; {name elf}
+`(a ,@1)                     ; error: not a list or a vector: 1
+```
+
+### `(gensym)` {#gensym}
+
+Gives a fresh symbol, for a macro to name a variable that cannot clash with one of the caller's.
+
+```ashly
+(macro twice (form)
+  (let ((value (gensym)))
+    `(let ((,value ,form)) (+ ,value ,value))))
+(let ((value 1)) (twice (+ value 4)))  ; 10
+```
+
+### `(with-gensyms (name...) form more...)` {#with-gensyms}
+
+Macro. Binds each name to what [`gensym`](#gensym) gives, around the forms.
+
+```ashly
+(macro swap (a b)
+  (with-gensyms (held)
+    `(let ((,held ,a))
+       (set ,a ,b ,b ,held))))
+(let ((x 1) (y 2)) (swap x y) (list x y))  ; (2 1)
+```
+
+### `(once-only (name...) form more...)` {#once-only}
+
+Macro. Stands around a template in a macro, and makes the forms held by the names evaluate once, in the order of the names, however often the template uses them.
+
+```ashly
+(macro square (x)
+  (once-only (x)
+    `(* ,x ,x)))
+(square (print 3))  ; prints 3, gives 9
+```
+
+### `(expand form)`<br>`(expand-all form)` {#expand}
+
+Take a form as data. `expand` does one step, and gives back a form that is no macro call as it is. `expand-all` goes on until no macro call is left, inside the form as well.
+
+```ashly
+(expand '(and a b c))      ; (if a (and b c) false)
+(expand-all '(and a b c))  ; (if a (if b c false) false)
+(expand '(+ 1 2))          ; (+ 1 2)
+```
+
+## Errors {#errors}
+
+`error` stops the script with your message, placed at the form that raised it:
+
+```ashly-repl
+user> (error "too many orcs")
+1:1: too many orcs
+```
+
+[`(error message)`](#error)
+: Stops the script
+
+### `(error message)` {#error}
+
+Takes one string and stops with it as the message.
+
+```ashly
+(error "no gold left")  ; error: no gold left
+(error 'gold)           ; error: not a string: gold
+```

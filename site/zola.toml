@@ -1,0 +1,28 @@
+base_url = "https://ashyo-ai.github.io/ashly"
+title = "Ashly"
+description = "A Lisp scripting language"
+default_language = "en"
+compile_sass = true
+minify_html = false
+build_search_index = true
+output_dir = "public"
+skip_content_templating = ["**/*.md"]
+
+[search]
+include_description = true
+index_format = "elasticlunr_json"
+
+[markdown]
+insert_anchor_links = "heading"
+definition_list = true
+smart_punctuation = false
+
+[markdown.highlighting]
+error_on_missing_language = true
+data_attr_position = "pre"
+theme = "ashly"
+extra_grammars = ["highlight/ashly.json", "highlight/ashly-repl.json"]
+extra_themes = ["highlight/ashly-theme.json"]
+
+[extra]
+repository = "https://github.com/ashyo-ai/ashly"
