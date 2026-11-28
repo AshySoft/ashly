@@ -190,7 +190,7 @@
     ("gcd" "(gcd integer...)")
     ("generator" "(generator series)")
     ("generator?" "(generator? value)")
-    ("gensym" "(gensym)")
+    ("gensym" "(gensym :prefix 'g)")
     ("get" "(get holder key more...)")
     ("get-each" "(get-each holder key...)")
     ("group-types" "(group-types group)")
