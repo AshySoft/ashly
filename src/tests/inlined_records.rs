@@ -47,7 +47,10 @@ fn an_inlined_record_is_put_whole() {
         ("(get (get (put bob 'arms (reverse (get bob 'arms))) 'left) 'scars)", "2"),
         ("(put bob 'left 5)", "7:1: not of type #user/arm: 5"),
         ("(put bob 'left (hd 1))", "7:1: not of type #user/arm: #<user/hand fingers 1 rings 0 grip 1.5>"),
-        ("(put bob 'arms (ar 1))", "7:1: not a vector: #<user/arm length 1.0 strength 5.0 scars..."),
+        (
+            "(put bob 'arms (ar 1))",
+            "7:1: not a vector: #<user/arm length 1.0 strength 5.0 scars 1 hand #<user/hand fingers 1 rings 0 grip 1.5>>",
+        ),
         ("(put bob 'arms (vector '#arm (list (ar 1))))", "7:1: lengths differ: 2 and 1"),
         ("(put bob 'arms [1 2])", "7:1: not of type #user/arm: 1"),
         ("(get (person :name 1 :height 1 :left (ar 1)) 'right 'hand 'grip)", "0.0"),

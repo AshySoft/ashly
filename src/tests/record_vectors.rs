@@ -85,15 +85,24 @@ fn what_keeps_the_kind_of_a_vector_of_records_gives_one() {
 #[test]
 fn arithmetic_and_order_take_no_vector_of_records() {
     each(&[
-        ("(+ v 1)", "4:1: not a number: [#user/pixel #<r 0 gb [:uint8 0 0]> #<r ..."),
-        ("(+ [1 2 3] v)", "4:1: not a number: [#user/pixel #<r 0 gb [:uint8 0 0]> #<r ..."),
+        (
+            "(+ v 1)",
+            "4:1: not a number: [#user/pixel #<r 0 gb [:uint8 0 0]> #<r 1 gb [:uint8 7 0]> #<r 2 gb [:uint8 14 0]>]",
+        ),
+        (
+            "(+ [1 2 3] v)",
+            "4:1: not a number: [#user/pixel #<r 0 gb [:uint8 0 0]> #<r 1 gb [:uint8 7 0]> #<r 2 gb [:uint8 14 0]>]",
+        ),
         ("(abs (slice v :to 0))", "4:1: not a number: [#user/pixel]"),
         ("(gcd [1 2 3] (slice v :to 0))", "4:1: not a number: [#user/pixel]"),
         ("(max (slice v :to 0) 1)", "4:1: can't be ordered: [#user/pixel]"),
         ("(~= (slice v :to 0) (slice v :to 0))", "4:1: not a number: [#user/pixel]"),
         ("(sort v)", "4:1: can't be ordered: #<user/pixel r 0 gb [:uint8 0 0]>"),
         ("(macro m () (list 'quote (slice v :to 0))) (m)", "4:44: record in code: [#user/pixel]"),
-        ("(table v 1)", "4:1: not a key: [#user/pixel #<r 0 gb [:uint8 0 0]> #<r ..."),
+        (
+            "(table v 1)",
+            "4:1: not a key: [#user/pixel #<r 0 gb [:uint8 0 0]> #<r 1 gb [:uint8 7 0]> #<r 2 gb [:uint8 14 0]>]",
+        ),
     ]);
 }
 

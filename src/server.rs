@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
-use ashly::{Interpreter, Origin, Value, check_module, core_text};
+use ashly::{Interpreter, Origin, Shown, Value, check_module, core_text};
 
 const INTERRUPT: &str = "(:interrupt)";
 const LENGTH: usize = 8;
@@ -160,7 +160,7 @@ fn shaped(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<Str
 }
 
 fn printed(value: Result<Value, String>) -> Result<String, String> {
-    value.map(|value| quoted(&value.to_string()))
+    value.map(|value| quoted(&Shown(&value).to_string()))
 }
 
 fn quoted(text: &str) -> String {

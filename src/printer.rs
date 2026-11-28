@@ -1,15 +1,14 @@
 use std::borrow::Cow;
 use std::fmt::{self, Display, Formatter, Write};
+use std::rc::Rc;
 
 use crate::analyzer::items;
 use crate::code::Within;
 use crate::reader::{BACKQUOTE, QUOTE, VECTOR};
 use crate::record::Record;
 use crate::table::Table;
-use crate::value::{Cons, Value};
+use crate::value::{Cons, Symbol, Value};
 use crate::vector::{Element, Item, Vector, literal};
-
-const CULPRIT_LENGTH: usize = 40;
 
 enum Piece<'a> {
     Value(&'a Value),
@@ -18,10 +17,8 @@ enum Piece<'a> {
     Text(&'a str),
 }
 
-struct Cut {
-    text: String,
-    room: usize,
-}
+const WIDTH: usize = 100;
+const QUOTA: usize = 10_000;
 
 #[derive(Debug)]
 pub struct Culprit(String);
@@ -114,30 +111,311 @@ impl Value {
     }
 }
 
-impl Write for Cut {
+pub(crate) fn grouped(count: usize) -> Value {
+    Value::Integer(i64::try_from(count).unwrap_or(i64::MAX))
+}
+
+pub(crate) fn culprit(culprit: impl Named) -> Culprit {
+    let mut out = Out::new(false);
+    let _ = culprit.named(&mut out);
+    Culprit(out.text)
+}
+
+pub struct Shown<'a>(pub &'a Value);
+
+impl Display for Shown<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(&Out::new(true).whole(&Part::Value(Cow::Borrowed(self.0))))
+    }
+}
+
+pub(crate) trait Named {
+    fn named(&self, out: &mut Out) -> Result<(), Stop>;
+}
+
+impl Named for Value {
+    fn named(&self, out: &mut Out) -> Result<(), Stop> {
+        out.part(&Part::Value(Cow::Borrowed(self)), true, 0)
+    }
+}
+
+impl<T: Named + ?Sized> Named for &T {
+    fn named(&self, out: &mut Out) -> Result<(), Stop> {
+        (**self).named(out)
+    }
+}
+
+impl<T: Named + ?Sized> Named for &mut T {
+    fn named(&self, out: &mut Out) -> Result<(), Stop> {
+        (**self).named(out)
+    }
+}
+
+impl Named for Symbol {
+    fn named(&self, out: &mut Out) -> Result<(), Stop> {
+        out.put(self.name())
+    }
+}
+
+macro_rules! named_by_text {
+    ($($kind:ty),*) => {
+        $(impl Named for $kind {
+            fn named(&self, out: &mut Out) -> Result<(), Stop> {
+                out.put(&self.to_string())
+            }
+        })*
+    };
+}
+
+named_by_text!(str, String, i64, usize, u32);
+
+pub(crate) struct Stop;
+
+pub(crate) struct Out {
+    text: String,
+    lines: bool,
+    column: usize,
+    left: usize,
+    closers: Vec<&'static str>,
+    closing: usize,
+}
+
+enum Part<'a> {
+    Value(Cow<'a, Value>),
+    Text(Cow<'a, str>),
+    Pair(Box<Part<'a>>, Box<Part<'a>>),
+    Inner(Rc<Record>),
+}
+
+enum Shape<'a> {
+    Atom,
+    Prefix(&'static str, &'a Value),
+    Group(&'static str, Vec<Part<'a>>, &'static str),
+}
+
+struct Room(usize);
+
+impl Write for Room {
     fn write_str(&mut self, printed: &str) -> fmt::Result {
         for next in printed.chars() {
-            self.room = self.room.checked_sub(1).ok_or(fmt::Error)?;
-            if next == '\n' {
-                self.text.push_str("\\n");
-            } else {
-                self.text.push(next);
+            if next == '\n' || self.0 == 0 {
+                return Err(fmt::Error);
             }
+            self.0 -= 1;
         }
         Ok(())
     }
 }
 
-pub(crate) fn grouped(count: usize) -> Value {
-    Value::Integer(i64::try_from(count).unwrap_or(i64::MAX))
+struct InnerRecord<'a>(&'a Record);
+
+impl Display for InnerRecord<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str("#<")?;
+        let mut pending = Vec::new();
+        fields(self.0, &mut pending);
+        pending.pop();
+        Value::print_all(pending, f, true)
+    }
 }
 
-pub(crate) fn culprit(culprit: impl Display) -> Culprit {
-    let mut cut = Cut { text: String::new(), room: CULPRIT_LENGTH };
-    if write!(cut, "{culprit}").is_err() {
-        cut.text.push_str("...");
+impl Part<'_> {
+    fn flat(&self, out: &mut impl Write) -> fmt::Result {
+        match self {
+            Part::Value(value) => write!(out, "{value}"),
+            Part::Text(text) => out.write_str(text),
+            Part::Pair(key, value) => {
+                key.flat(out)?;
+                out.write_char(' ')?;
+                value.flat(out)
+            }
+            Part::Inner(record) => write!(out, "{}", InnerRecord(record)),
+        }
     }
-    Culprit(cut.text)
+}
+
+impl Out {
+    fn new(lines: bool) -> Self {
+        Self { text: String::new(), lines, column: 0, left: QUOTA, closers: Vec::new(), closing: 0 }
+    }
+
+    fn whole(mut self, part: &Part<'_>) -> String {
+        let fits = self.fits(part, 0);
+        let _ = self.part(part, fits, 0);
+        self.text
+    }
+
+    fn put(&mut self, text: &str) -> Result<(), Stop> {
+        for next in text.chars() {
+            if self.left < self.closing + "...".len() + 2 {
+                self.text.push_str("...");
+                self.text.extend(self.closers.iter().rev().copied());
+                return Err(Stop);
+            }
+            self.left -= 1;
+            match next {
+                '\n' if self.lines => {
+                    self.text.push(next);
+                    self.column = 0;
+                }
+                '\n' => {
+                    self.text.push_str("\\n");
+                    self.column += 2;
+                }
+                _ => {
+                    self.text.push(next);
+                    self.column += 1;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn open(&mut self, closer: &'static str) {
+        self.closers.push(closer);
+        self.closing += closer.len();
+    }
+
+    fn close(&mut self) -> Result<(), Stop> {
+        let closer = *self.closers.last().expect("a closer for what is open");
+        self.put(closer)?;
+        self.closers.pop();
+        self.closing -= closer.len();
+        Ok(())
+    }
+
+    fn fits(&self, part: &Part<'_>, after: usize) -> bool {
+        !self.lines || WIDTH.checked_sub(self.column + after).is_some_and(|room| part.flat(&mut Room(room)).is_ok())
+    }
+
+    fn part(&mut self, part: &Part<'_>, flat: bool, after: usize) -> Result<(), Stop> {
+        match part {
+            Part::Text(text) => self.put(text),
+            Part::Pair(key, value) => {
+                self.part(key, true, 0)?;
+                self.put(" ")?;
+                let fits = flat || self.fits(value, after);
+                self.part(value, fits, after)
+            }
+            Part::Inner(record) => self.group("#<", &record_fields(record), ">", flat, after),
+            Part::Value(value) => match shape(value) {
+                Shape::Atom => self.atom(value),
+                Shape::Prefix(prefix, operand) => {
+                    self.put(prefix)?;
+                    self.part(&Part::Value(Cow::Borrowed(operand)), flat, after)
+                }
+                Shape::Group(open, parts, close) => self.group(open, &parts, close, flat, after),
+            },
+        }
+    }
+
+    fn group(
+        &mut self,
+        open: &str,
+        parts: &[Part<'_>],
+        close: &'static str,
+        flat: bool,
+        after: usize,
+    ) -> Result<(), Stop> {
+        self.put(open)?;
+        self.open(close);
+        let indent = self.column;
+        let mut alone = false;
+        for (at, part) in parts.iter().enumerate() {
+            let after = if at + 1 == parts.len() { after + close.len() } else { 0 };
+            if at > 0 {
+                let separator = if attaches(&parts[at - 1], part) { "" } else { " " };
+                if flat {
+                    self.put(separator)?;
+                } else if !alone && self.fits(part, after + separator.len()) {
+                    self.put(separator)?;
+                    self.part(part, true, after)?;
+                    continue;
+                } else {
+                    self.put("\n")?;
+                    self.put(&" ".repeat(indent))?;
+                }
+            }
+            let fits = flat || self.fits(part, after);
+            self.part(part, fits, after)?;
+            alone = !fits;
+        }
+        self.close()
+    }
+
+    fn atom(&mut self, value: &Value) -> Result<(), Stop> {
+        let text = value.to_string();
+        match text.strip_prefix('"').and_then(|inside| inside.strip_suffix('"')) {
+            Some(inside) if matches!(value, Value::String(_)) => {
+                self.put("\"")?;
+                self.open("\"");
+                self.put(inside)?;
+                self.close()
+            }
+            _ => self.put(&text),
+        }
+    }
+}
+
+fn shape(value: &Value) -> Shape<'_> {
+    match value {
+        Value::Cons(cell) => match short_form(cell) {
+            Some((prefix, operand)) => Shape::Prefix(prefix, operand),
+            None if is_vector_form(cell) => Shape::Group("[", each(&cell.rest), "]"),
+            None => Shape::Group("(", each(value), ")"),
+        },
+        Value::Table(table) => {
+            let entries = table
+                .entries()
+                .map(|(key, value)| pair(Part::Value(Cow::Borrowed(key)), Part::Value(Cow::Borrowed(value))));
+            Shape::Group("{", entries.collect(), "}")
+        }
+        Value::Vector(vector) => Shape::Group("[", vector_parts(vector), "]"),
+        Value::Record(record) => {
+            let mut parts = vec![Part::Text(Cow::Borrowed(record.made_as.path()))];
+            parts.extend(record_fields(record));
+            Shape::Group("#<", parts, ">")
+        }
+        Value::Comma(operand) => match &operand.first {
+            Value::Symbol(symbol) if symbol.name().starts_with('@') => Shape::Prefix(", ", &operand.first),
+            _ => Shape::Prefix(",", &operand.first),
+        },
+        Value::CommaAt(operand) => Shape::Prefix(",@", &operand.first),
+        _ => Shape::Atom,
+    }
+}
+
+fn record_fields(record: &Record) -> Vec<Part<'_>> {
+    record.entries().map(|(name, value)| pair(Part::Text(Cow::Borrowed(name.name())), Part::Value(value))).collect()
+}
+
+fn pair<'a>(key: Part<'a>, value: Part<'a>) -> Part<'a> {
+    Part::Pair(Box::new(key), Box::new(value))
+}
+
+fn each(list: &Value) -> Vec<Part<'_>> {
+    items(list).map(|part| Part::Value(Cow::Borrowed(part))).collect()
+}
+
+fn vector_parts(vector: &Vector) -> Vec<Part<'_>> {
+    let typed = match vector.item() {
+        Item::Number(Element::Int64 | Element::Float) => vector.length() == 0,
+        _ => true,
+    };
+    let mut parts = match vector.item() {
+        Item::Number(element) if typed => vec![Part::Text(Cow::Owned(format!(":{}", element.name())))],
+        Item::Number(_) => Vec::new(),
+        Item::Record(made_as) => vec![Part::Text(Cow::Borrowed(made_as.name.name()))],
+    };
+    parts.extend(vector.values().map(|value| match value {
+        Value::Record(record) => Part::Inner(record),
+        number => Part::Value(Cow::Owned(number)),
+    }));
+    parts
+}
+
+fn attaches(before: &Part<'_>, part: &Part<'_>) -> bool {
+    matches!(part, Part::Value(value) if value.is_dots()) && !matches!(before, Part::Value(value) if all_dots(value))
 }
 
 fn list<'a>(cell: &'a Cons, pending: &mut Vec<Piece<'a>>) -> &'static str {

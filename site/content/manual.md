@@ -41,7 +41,7 @@ user> (area 3)   ; one argument short
 1:1: wrong number of arguments: area
 ```
 
-An entry ends when its forms are whole, so you can spread one over several lines, as `area` is above. The REPL indents each continued line to show that it is still reading. An error prints its line and column within the entry, and the session goes on. Ctrl-C stops an entry that is running, and Ctrl-D at an empty prompt leaves. The REPL has no line editing of its own, and running it under `rlwrap` gives you history and cursor keys:
+An entry ends when its forms are whole, so you can spread one over several lines, as `area` is above. The REPL indents each continued line to show that it is still reading. An error prints its line and column within the entry, and the session goes on. A value too wide for 100 columns is broken over lines, each further line starting below the first element of its list, and one longer than 10,000 characters is shown up to there, ending in `...` with its parentheses and quotes closed. Ctrl-C stops an entry that is running, and Ctrl-D at an empty prompt leaves. The REPL has no line editing of its own, and running it under `rlwrap` gives you history and cursor keys:
 
 ```ashly-repl
 $ rlwrap ashly --repl

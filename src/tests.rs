@@ -34,6 +34,7 @@ mod random;
 mod reader;
 mod record_vectors;
 mod records;
+mod shown;
 mod sleep;
 mod slice;
 mod sort;

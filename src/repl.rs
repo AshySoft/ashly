@@ -2,7 +2,7 @@ use std::io::{self, BufRead, Write};
 use std::mem;
 use std::sync::atomic::Ordering;
 
-use ashly::Interpreter;
+use ashly::{Interpreter, Shown};
 
 pub(crate) struct Console<I, O, E> {
     pub(crate) input: I,
@@ -43,7 +43,7 @@ impl<I: BufRead, O: Write, E: Write> Console<I, O, E> {
     fn enter(&mut self, interpreter: &mut Interpreter, entry: &str) -> io::Result<()> {
         interpreter.stop_flag().store(false, Ordering::Relaxed);
         match interpreter.load_entry(entry) {
-            Ok(value) if self.shows_values => writeln!(self.output, "{value}"),
+            Ok(value) if self.shows_values => writeln!(self.output, "{}", Shown(&value)),
             Ok(_) => Ok(()),
             Err(error) => writeln!(self.errors, "{error}"),
         }

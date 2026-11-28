@@ -39,7 +39,7 @@ mod walk;
 pub use error::{Error, ErrorKind, Position};
 pub use host::Origin;
 pub use modules::{check_module, core_text};
-pub use printer::Culprit;
+pub use printer::{Culprit, Shown};
 pub use record::Record;
 pub use table::Table;
 pub use value::{Cons, Float, Function, Symbol, Value};

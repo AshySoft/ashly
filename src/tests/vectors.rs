@@ -94,10 +94,6 @@ fn each_type_holds_its_numbers_and_no_others() {
     }
     each(&[
         ("(vector :float '(1 2.5 -0.0 18446744073709551616))", "[1.0 2.5 0.0 18_446_744_073_709_552_000.0]"),
-        (
-            "(vector :float (list (expt 10 400)))",
-            "1:1: float out of range: 10_000_000_000_000_000_000_000_000_000_0...",
-        ),
         ("(list (vector-type [:int64]) (vector-type [1]) (vector-type [1.5]))", "(:int64 :int64 :float)"),
     ]);
 }
@@ -443,7 +439,6 @@ fn arithmetic_of_vectors_takes_numbers_and_vectors_of_one_length() {
         ("(/ [1.0 2.0] [1.0 0.0])", "1:1: division by zero"),
         ("(mod [1 2] 0)", "1:1: division by zero"),
         ("(* [1.0 float-max] 2)", "1:1: float out of range: *"),
-        ("(+ [1.0] (expt 10 400))", "1:1: float out of range: 10_000_000_000_000_000_000_000_000_000_0..."),
         ("(mod [1])", "1:1: wrong number of arguments: mod"),
         ("(< [1] [2])", "1:1: can't be ordered: [1]"),
     ]);
@@ -619,4 +614,11 @@ fn vector_with_a_count_holds_what_take_gives() {
             "([:uint8 1 2] [:int16 0 1] [3.0])",
         ),
     ]);
+}
+
+#[test]
+fn an_integer_past_the_greatest_float_is_out_of_range_in_a_vector_too() {
+    let refused = format!("1:1: float out of range: 10{}", "_000".repeat(133));
+    assert_eq!(load("(vector :float (list (expt 10 400)))"), refused);
+    assert_eq!(load("(+ [1.0] (expt 10 400))"), refused);
 }

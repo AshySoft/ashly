@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::{env, fs};
 
-use ashly::{Interpreter, Value, check_module};
+use ashly::{Interpreter, Shown, Value, check_module};
 use mimalloc::MiMalloc;
 
 use repl::Console;
@@ -102,7 +102,7 @@ fn write_out(text: &str) {
 fn run(program: &Program) -> Result<String, String> {
     let mut interpreter = interpreter(program);
     let last = load(&mut interpreter, &program.sources)?;
-    Ok(if program.disassembles { String::new() } else { format!("{last}\n") })
+    Ok(if program.disassembles { String::new() } else { format!("{}\n", Shown(&last)) })
 }
 
 fn read(arguments: Vec<String>, working: &Path) -> Result<Program, String> {

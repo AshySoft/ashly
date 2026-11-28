@@ -267,18 +267,6 @@ fn var_stands_only_at_top_level() {
 }
 
 #[test]
-fn a_list_where_a_name_belongs_is_cut_after_40_characters_in_its_error() {
-    let list = format!("({})", "x ".repeat(30));
-    assert_eq!(load(&format!("(macro {list} () 1)")), format!("1:1: not a name: {}...", &list[..40]));
-}
-
-#[test]
-fn an_undefined_name_is_cut_after_40_characters_in_its_error() {
-    let name = "a".repeat(200);
-    assert_eq!(load(&format!("({name})")), format!("1:1: undefined function: {}...", &name[..40]));
-}
-
-#[test]
 fn if_takes_the_value_after_its_first_test_that_is_not_false() {
     let text =
         "(fn f (x) (if (< x 0) 'negative (= x 0) 'zero (< x 10) 'small 'large)) (list (f -1) (f 0) (f 5) (f 50))";

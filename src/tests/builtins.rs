@@ -49,37 +49,22 @@ fn return_from_a_block_that_has_exited_is_an_error() {
 }
 
 #[test]
-fn the_exited_block_error_cuts_the_blocks_name_after_40_characters() {
-    let name = format!("{}{}", "b".repeat(40), "c".repeat(5));
-    let text = format!("(fn f () (block {name} (fn () (return {name} 1)))) (call (f))");
-    assert_eq!(load(&text), format!("1:70: block already exited: {}...", "b".repeat(40)));
-}
-
-#[test]
 fn a_builtin_functions_error_names_the_form_that_called_it() {
     assert_eq!(load("(begin\n  (first 1))"), "2:3: not a list: 1");
     assert_eq!(load("(fn f (x) (call 'first x))\n(f 1)"), "1:11: not a list: 1");
 }
 
 #[test]
-fn an_error_naming_a_value_cuts_it_after_40_characters() {
-    let whole = "(aaaaaaaaaa bbbbbbbbbb cccccccccc ddddd)";
+fn an_error_naming_a_value_or_a_name_prints_it_whole() {
+    let whole = format!("({})", "elf ".repeat(100).trim_end());
     assert_eq!(load(&format!("(+ '{whole})")), format!("1:1: not a number: {whole}"));
-    let cut = "1:1: not a number: (aaaaaaaaaa bbbbbbbbbb cccccccccc dddddd...";
-    assert_eq!(load("(+ '(aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd))"), cut);
-}
-
-#[test]
-fn an_error_naming_a_value_prints_only_the_part_it_keeps() {
-    let text = format!("(var a 1) {}(+ a)", "(set a (list a a)) ".repeat(60));
-    assert_eq!(load(&text), format!("1:{}: not a number: {}...", text.len() - 4, "(".repeat(40)));
+    let name = "a".repeat(200);
+    assert_eq!(load(&format!("({name})")), format!("1:1: undefined function: {name}"));
 }
 
 #[test]
 fn an_error_naming_a_value_shows_each_line_break_as_one_character_written_backslash_n() {
     assert_eq!(load("(first \"one\ntwo\")"), r#"1:1: not a list: "one\ntwo""#);
-    let x = "x".repeat(38);
-    assert_eq!(load(&format!("(first \"{x}\nmore\")")), format!(r#"1:1: not a list: "{x}\n..."#));
 }
 
 #[test]

@@ -143,10 +143,3 @@ fn a_parameter_list_holds_required_then_rest_then_keyword_parameters() {
         assert_eq!(load(&format!("(fn f {parameters} 1)")), error);
     }
 }
-
-#[test]
-fn the_wrong_number_of_arguments_error_cuts_a_scripts_function_name_after_40_characters() {
-    let name = "a".repeat(200);
-    let text = format!("(fn {name} (x) x) ({name} 1 2)");
-    assert_eq!(load(&text), format!("1:213: wrong number of arguments: {}...", &name[..40]));
-}
