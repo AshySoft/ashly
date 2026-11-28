@@ -53,6 +53,8 @@ fn only_the_matching_clause_runs() {
 fn a_key_no_clause_holds_is_an_error_naming_it() {
     assert_eq!(load("(list\n  (typecase 'dwarf (:string 1)))"), "2:3: no typecase for: dwarf");
     assert_eq!(load("(typecase 300 (:uint8 1))"), "1:1: no typecase for: 300");
+    assert_eq!(load("(typecase \"elf\" (:int 1))"), "1:1: no typecase for: \"elf\"");
+    assert_eq!(load("(typecase :elf (:int 1))"), "1:1: no typecase for: :elf");
 }
 
 #[test]

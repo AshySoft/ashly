@@ -31,7 +31,7 @@
       `(let ((,value ,key))
          (if ,@(chain (map (fn ((types form forms...)) (list (test types) `(begin ,form ,@forms)))
                            (cons clause clauses)))
-             (error (string "no typecase for: " ,value)))))))
+             (error (format "no typecase for: %s" ,value)))))))
 
 (fn expand-all (form)
   (flet ((full? (value)
