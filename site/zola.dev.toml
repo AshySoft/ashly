@@ -4,13 +4,9 @@ description = "A Lisp scripting language"
 default_language = "en"
 compile_sass = true
 minify_html = false
-build_search_index = true
+build_search_index = false
 output_dir = "serve"
 skip_content_templating = ["**/*.md"]
-
-[search]
-include_description = true
-index_format = "elasticlunr_json"
 
 [markdown]
 insert_anchor_links = "heading"
