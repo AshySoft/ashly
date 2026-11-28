@@ -140,7 +140,7 @@ impl Interpreter {
             None => {}
         }
         let path = &self.paths[source as usize];
-        let text = match modules::standard(module) {
+        let text = match modules::core_text(module) {
             Some(text) => Cow::Borrowed(text),
             None => Cow::Owned(
                 fs::read_to_string(&**path).map_err(|error| ErrorKind::CannotLoad(path.to_string(), error).at(at))?,

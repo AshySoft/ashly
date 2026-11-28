@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Standard Library · Ashly</title>
-<meta name="description" content="The standard library is a set of modules you load yourself. Their names start with a slash, and a module you load as /random is reached as #random/ and a name, as any module is. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry.">
+<meta name="description" content="The standard library is a set of modules you load yourself, and one the REPL loads for you. Their names start with a slash, and a module you load as /random is reached as #random/ and a name, as any module is. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1 15 8 8 15 1 8z' fill='%2344A5FF'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://ashyo-ai.github.io/ashly/site.css?h=0d92acb01e99c8bff4db">
 </head>
@@ -74,6 +74,7 @@
 <ul>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">/os</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">/random</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#repl">/repl</a></li>
 </ul>
 </div>
 </aside>
@@ -87,7 +88,7 @@
 </div>
 <article class="content">
 <h1>Standard Library</h1>
-<p class="lead">The standard library is a set of modules you load yourself. Their names start with a slash, and a module you load as <code>/random</code> is reached as <code>#random/</code> and a name, as any module is. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry.</p>
+<p class="lead">The standard library is a set of modules you load yourself, and one the REPL loads for you. Their names start with a slash, and a module you load as <code>/random</code> is reached as <code>#random/</code> and a name, as any module is. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry.</p>
 <h2 id="os"><a class="zola-anchor" href="#os" aria-label="Anchor link for: os">/os</a></h2>
 <p><code>/os</code> holds what the operating system gives. Load it before you call it:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> /os)</span></span>
@@ -128,7 +129,31 @@
 <span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#random/</span><span>int </span><span style="color: #F6AB6B;">0</span><span>)             </span><span style="color: #7D8792;">; 0</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">&lt;=</span><span style="color: #F6AB6B;"> 0</span><span> (</span><span style="color: #91A0B1;">#random/</span><span>int </span><span style="color: #F6AB6B;">6</span><span>) </span><span style="color: #F6AB6B;">6</span><span>)    </span><span style="color: #7D8792;">; true</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#random/</span><span>int </span><span style="color: #F6AB6B;">-1</span><span>)            </span><span style="color: #7D8792;">; error: below 0: -1</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#random/</span><span>int </span><span style="color: #F6AB6B;">6.0</span><span>)           </span><span style="color: #7D8792;">; error: not an integer: 6.0</span></span></code></pre>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#random/</span><span>int </span><span style="color: #F6AB6B;">6.0</span><span>)           </span><span style="color: #7D8792;">; error: not an integer: 6.0</span></span></code></pre><h2 id="repl"><a class="zola-anchor" href="#repl" aria-label="Anchor link for: repl">/repl</a></h2>
+<p><code>/repl</code> holds what you use only at a REPL. Every REPL loads it for you, whether you run <code>ashly --repl</code> or use the Emacs package, and what you type at the prompt calls its names plainly. A file can't load it, so a file means the same thing inside a REPL as outside one. With this file in your project:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="user1/dice.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> double</span><span> (n) (</span><span style="color: #ABC4F9;">*</span><span> n </span><span style="color: #F6AB6B;">2</span><span>))</span></span></code></pre>
+<p>you can move the REPL into its module and back:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> user1/dice)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">in-module</span><span> user1/dice)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user1/dice&gt;</span><span> (</span><span style="color: #44A5FF;">in-module</span><span> user)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span></code></pre>
+<dl>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#in-module"><code>(in-module module)</code></a></dt>
+<dd>Switches the REPL to a module</dd>
+</dl>
+<p>A name you define at the prompt comes before one of <code>/repl</code>'s, so defining your own <code>in-module</code> there hides this one.</p>
+<h3 id="in-module"><a class="zola-anchor" href="#in-module" aria-label="Anchor link for: in-module"><code>(in-module module)</code></a></h3>
+<p>Macro. Switches the REPL to a module the run has loaded, and gives <code>true</code>. The module's name is written as it is, without a quote. Entries after it, and the forms after the one calling it in the same entry, are read and run as that module's file is, so its own names need no <code>#</code>, the short names of the modules it loads work, and a definition is the module's. The prompt names the module, and <code>(in-module user)</code> switches back.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> user1/dice)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">in-module</span><span> user1/dice)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user1/dice&gt;</span><span> (double </span><span style="color: #F6AB6B;">4</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">8</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user1/dice&gt;</span><span> (</span><span style="color: #44A5FF;">in-module</span><span> /os)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: reserved name: /os</span></span></code></pre>
 </article>
 <nav class="pager"><a class="prev" href="https://ashyo-ai.github.io/ashly/core-reference/"><span class="dir">Previous</span><span class="t">Core Reference</span></a>
 </nav>

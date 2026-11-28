@@ -4,7 +4,7 @@ use std::rc::Rc;
 use crate::builtins::Builtin;
 use crate::error::{ANONYMOUS, Error, ErrorKind, Position, home, is_core};
 use crate::methods::{Signature, alike};
-use crate::modules::{self, CORE, OWN, USER};
+use crate::modules::{self, CORE, OWN, REPL, USER};
 use crate::printer::culprit;
 use crate::reader::Reader;
 use crate::value::{Function, Symbol, Value};
@@ -121,7 +121,10 @@ impl Interpreter {
         let groups = self.symbols.groups.names().map(|name| (name, "group"));
         let mut names = Vec::new();
         for (name, kind) in operators.chain(variables).chain(groups) {
-            let Some((home, plain)) = modules::split(name.name()).filter(|&(home, _)| home != CORE) else { continue };
+            let Some((home, plain)) = modules::split(name.name()).filter(|&(home, _)| home != CORE && home != REPL)
+            else {
+                continue;
+            };
             names.push((name.name().to_owned(), kind));
             for (short, target) in &here.shorts {
                 if **target == *home {

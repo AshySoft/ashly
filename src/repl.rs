@@ -82,13 +82,14 @@ mod tests {
         String::from_utf8(screen.0.take()).expect("text is written")
     }
 
+    fn repl() -> Interpreter {
+        let mut interpreter = Interpreter::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files"), 1000);
+        interpreter.load_repl();
+        interpreter
+    }
+
     fn typed(text: &str) -> String {
-        typed_to(
-            &mut Interpreter::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files"), 1000),
-            text,
-            false,
-            true,
-        )
+        typed_to(&mut repl(), text, false, true)
     }
 
     #[test]
@@ -150,8 +151,7 @@ mod tests {
 
     #[test]
     fn the_prompt_names_the_module_entries_are_in() {
-        let mut interpreter = Interpreter::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files"), 1000);
-        let typed = typed_to(&mut interpreter, "(load user1/foo)\n(in-module user1/foo)\n(list\n1)\n", true, true);
+        let typed = typed_to(&mut repl(), "(load user1/foo)\n(in-module user1/foo)\n(list\n1)\n", true, true);
         assert_eq!(typed, "user> true\nuser> true\nuser1/foo>            (1)\nuser1/foo> \n");
     }
 

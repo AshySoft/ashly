@@ -60,6 +60,7 @@ fn main() -> ExitCode {
 
 fn converse(program: &Program) -> Result<String, String> {
     let mut interpreter = interpreter(program, io::stdout().is_terminal());
+    interpreter.load_repl();
     let input = io::stdin().lock();
     let prompts = input.is_terminal();
     if prompts {
@@ -76,6 +77,7 @@ fn converse(program: &Program) -> Result<String, String> {
 
 fn serve(program: &Program, socket: &Path) -> Result<String, String> {
     let mut interpreter = interpreter(program, true);
+    interpreter.load_repl();
     if let Err(error) = load(&mut interpreter, &program.sources) {
         eprintln!("{error}");
     }

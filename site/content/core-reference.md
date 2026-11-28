@@ -47,9 +47,6 @@ user> (twice limit)
 [`(load module :as short)`](#load)
 : Loads a file under another short name
 
-[`(in-module module)`](#in-module)
-: Switches the REPL to a module
-
 These stand at the top of a script. A definition gives its full name, which is the module's name and the plain one, as in `#user/twice`. Text given with `-e` or typed at a prompt is the module `user`.
 
 ### `(fn name (parameter...) form more...)` {#fn}
@@ -187,19 +184,6 @@ A name starting with a slash names a module of the standard library, which comes
 (#dice/double 4)         ; 8
 (load user1/dice :as d)  ; true
 (#d/double 5)            ; 10
-```
-
-### `(in-module module)` {#in-module}
-
-Special form, typed at the REPL only. Switches the REPL to a module the run has loaded, and gives `true`. Entries after it, and the forms after it in its own entry, are read and run as that module's file is, so its own names need no `#`, the short names of the modules it loads work, and a definition is the module's. The prompt names the module. `(in-module user)` switches back.
-
-```ashly-repl
-user> (load user1/dice)
-true
-user> (in-module user1/dice)
-true
-user1/dice> (double 4)
-8
 ```
 
 ### Names {#names}

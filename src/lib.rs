@@ -53,7 +53,6 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use analyzer::items;
 use analyzer::{Analyzer, Node};
 use code::{Cell, Code, Names};
 use compiler::Compiler;
@@ -62,8 +61,8 @@ use files::Module;
 use globals::Globals;
 use host::Definition;
 use methods::Methods;
-use modules::{CORE, OS, RANDOM, USER};
-use printer::{QUOTA, culprit};
+use modules::{CORE, OS, RANDOM, REPL, USER};
+use printer::QUOTA;
 use reader::Reader;
 use value::Symbols;
 use vm::Machine;
@@ -114,8 +113,8 @@ impl Interpreter {
             operators: Globals::new(),
             candidates: HashMap::new(),
             root: root.into(),
-            modules: [USER, CORE, OS, RANDOM].map(Module::new).into(),
-            paths: vec![Arc::default(); 4],
+            modules: [USER, CORE, OS, RANDOM, REPL].map(Module::new).into(),
+            paths: vec![Arc::default(); 5],
             machine: Machine::default(),
             finished: None,
             stop: Arc::default(),
@@ -181,13 +180,19 @@ impl Interpreter {
         entered
     }
 
+    pub fn load_repl(&mut self) {
+        if !self.module(error::REPL).loaded {
+            self.begin();
+            self.load_file(REPL, Position::start(error::REPL), 0).expect("the REPL module loads");
+        }
+    }
+
     pub fn prompt_module(&self) -> &str {
         &self.modules[self.prompt].name
     }
 
     fn prompt_source(&self) -> u32 {
-        let index = u32::try_from(self.prompt).expect("an interpreter loads fewer than 2^31 modules");
-        if index == ANONYMOUS { ANONYMOUS } else { index | PROMPT }
+        u32::try_from(self.prompt).expect("an interpreter loads fewer than 2^31 modules") | PROMPT
     }
 
     pub fn load_module(&mut self, module: &str, text: &str) -> Result<Value, Error> {
@@ -213,12 +218,6 @@ impl Interpreter {
     fn load_read(&mut self, mut reader: Reader, mut source: u32, depth: usize) -> Result<Value, Error> {
         let mut last = None;
         while let Some((at, form)) = reader.form(&mut self.symbols, &self.modules[home(source)].shorts)? {
-            if let Some(module) = (self.entering && depth == 0).then(|| in_module(&form)).flatten() {
-                source = self.switch(module.map_err(|kind| kind.at(at))?, at)?;
-                reader.move_to(source);
-                last = Some(Value::True);
-                continue;
-            }
             let shadows = self.module(source).shadows.clone();
             match Analyzer::new(self, source, depth).top_level(&form, at) {
                 Ok(value) => last = Some(value),
@@ -227,19 +226,12 @@ impl Interpreter {
                     return Err(*error);
                 }
             }
+            if self.entering && depth == 0 && source != self.prompt_source() {
+                source = self.prompt_source();
+                reader.move_to(source);
+            }
         }
         last.ok_or_else(|| ErrorKind::NoForms.at(Position::start(source)))
-    }
-
-    fn switch(&mut self, module: &Value, at: Position) -> Result<u32, Error> {
-        let Value::Symbol(name) = module else { return Err(ErrorKind::NotAModule(culprit(module)).at(at)) };
-        let name = name.name();
-        if name.starts_with('/') {
-            return Err(ErrorKind::Reserved(culprit(name)).at(at));
-        }
-        let entered = self.modules.iter().position(|known| *known.name == *name && known.loaded);
-        self.prompt = entered.ok_or_else(|| ErrorKind::NotEntered(culprit(name)).at(at))?;
-        Ok(self.prompt_source())
     }
 
     pub(crate) fn compile(&mut self, node: &Node) -> Rc<Code> {
@@ -260,13 +252,4 @@ impl Drop for Interpreter {
         self.operators.clear();
         self.collect_cycles();
     }
-}
-
-fn in_module(form: &Value) -> Option<Result<&Value, ErrorKind>> {
-    let Value::Cons(cell) = form else { return None };
-    let Value::Symbol(operator) = &cell.first else { return None };
-    (operator.name() == "in-module").then(|| match items(&cell.rest).collect::<Vec<_>>().as_slice() {
-        [module] => Ok(*module),
-        _ => Err(ErrorKind::Malformed("in-module")),
-    })
 }

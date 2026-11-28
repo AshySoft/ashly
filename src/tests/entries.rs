@@ -3,6 +3,7 @@ use crate::Interpreter;
 
 fn entered(entries: &[&str]) -> String {
     let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
+    interpreter.load_repl();
     let last = entries.iter().map(|entry| shown(interpreter.load_entry(entry))).last();
     last.unwrap_or_default().replace("src/tests/files/", "")
 }
@@ -19,7 +20,7 @@ fn in_module_takes_a_module_the_interpreter_has_loaded() {
     assert_eq!(entered(&["(in-module user1/foo)"]), "1:1: not loaded: user1/foo");
     assert_eq!(entered(&["(load user1/foo)", "(in-module user)", "(same 1 1)"]), "1:1: undefined function: same");
     assert_eq!(entered(&["(load /os)", "(in-module /os)"]), "1:1: reserved name: /os");
-    assert_eq!(entered(&["(in-module)"]), "1:1: malformed in-module");
+    assert_eq!(entered(&["(in-module)"]), "1:1: wrong number of arguments: #/repl/in-module");
     assert_eq!(
         entered(&["(in-module \"user\")"]),
         "1:1: module names begin with a letter and hold only a-z, 0-9, - and _: \"user\""
@@ -27,11 +28,31 @@ fn in_module_takes_a_module_the_interpreter_has_loaded() {
 }
 
 #[test]
-fn in_module_stands_only_as_a_form_of_an_entry() {
-    assert_eq!(load("(in-module user)"), "1:1: misplaced in-module");
-    assert_eq!(entered(&["(begin (in-module user))"]), "1:8: misplaced in-module");
-    assert_eq!(entered(&["(fn f () (in-module user))"]), "1:10: misplaced in-module");
-    assert_eq!(entered(&["(load user3/enters)"]), "user3/enters.ash:1:1: misplaced in-module\n  called from 1:1");
+fn in_module_switches_once_the_top_level_form_calling_it_has_run() {
+    assert_eq!(
+        entered(&["(load user1/foo)", "(begin (in-module user1/foo) (same 1 1))"]),
+        "1:30: undefined function: same"
+    );
+    assert_eq!(entered(&["(load user1/foo)", "(begin (in-module user1/foo) 1) (same 1 1)"]), "true");
+    assert_eq!(entered(&["(load user1/foo)", "(fn f () (in-module user1/foo))", "(f) (same 1 1)"]), "true");
+}
+
+#[test]
+fn an_entry_sees_the_repls_names_after_its_modules_own() {
+    assert_eq!(entered(&["(fn in-module (x) x)", "(in-module 5)"]), "5");
+    assert_eq!(entered(&["(load user1/foo)", "(macro go (m) `(in-module ,m))", "(go user1/foo) (same 1 1)"]), "true");
+}
+
+#[test]
+fn nothing_but_an_entry_sees_the_repls_names() {
+    let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
+    interpreter.load_repl();
+    assert_eq!(shown(interpreter.load("(in-module 'user)")), "1:1: undefined function: in-module");
+    assert_eq!(shown(interpreter.load("(#/repl/in-module user)")), "1:1: misplaced in-module");
+    assert_eq!(shown(interpreter.load_module("mine", "(macro go () '(in-module 'user))")), "#mine/go");
+    assert_eq!(shown(interpreter.load_entry("(#mine/go)")), "1:1: undefined function: #mine/in-module");
+    assert_eq!(entered(&["(load user3/enters)"]), "user3/enters.ash:1:1: undefined variable: user\n  called from 1:1");
+    assert_eq!(load("(load /repl)"), "1:1: no standard module: /repl");
 }
 
 #[test]

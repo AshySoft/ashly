@@ -210,6 +210,7 @@ mod tests {
             answers
         });
         let mut interpreter = Interpreter::new("src/tests/files", 1000);
+        interpreter.load_repl();
         serve_on(&mut interpreter, server, Path::new("src/tests/files")).expect("the client talks");
         drop(interpreter);
         talking.join().expect("the client ends")

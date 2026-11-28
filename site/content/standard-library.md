@@ -1,6 +1,6 @@
 +++
 title = "Standard Library"
-description = "The standard library is a set of modules you load yourself. Their names start with a slash, and a module you load as `/random` is reached as `#random/` and a name, as any module is. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry."
+description = "The standard library is a set of modules you load yourself, and one the REPL loads for you. Their names start with a slash, and a module you load as `/random` is reached as `#random/` and a name, as any module is. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry."
 weight = 3
 +++
 
@@ -71,4 +71,43 @@ Takes an integer not below 0 and gives a random integer from 0 up to and includi
 (<= 0 (#random/int 6) 6)    ; true
 (#random/int -1)            ; error: below 0: -1
 (#random/int 6.0)           ; error: not an integer: 6.0
+```
+
+## /repl {#repl}
+
+`/repl` holds what you use only at a REPL. Every REPL loads it for you, whether you run `ashly --repl` or use the Emacs package, and what you type at the prompt calls its names plainly. A file can't load it, so a file means the same thing inside a REPL as outside one. With this file in your project:
+
+```ashly,name=user1/dice.ash
+(fn double (n) (* n 2))
+```
+
+you can move the REPL into its module and back:
+
+```ashly-repl
+user> (load user1/dice)
+true
+user> (in-module user1/dice)
+true
+user1/dice> (in-module user)
+true
+```
+
+[`(in-module module)`](#in-module)
+: Switches the REPL to a module
+
+A name you define at the prompt comes before one of `/repl`'s, so defining your own `in-module` there hides this one.
+
+### `(in-module module)` {#in-module}
+
+Macro. Switches the REPL to a module the run has loaded, and gives `true`. The module's name is written as it is, without a quote. Entries after it, and the forms after the one calling it in the same entry, are read and run as that module's file is, so its own names need no `#`, the short names of the modules it loads work, and a definition is the module's. The prompt names the module, and `(in-module user)` switches back.
+
+```ashly-repl
+user> (load user1/dice)
+true
+user> (in-module user1/dice)
+true
+user1/dice> (double 4)
+8
+user1/dice> (in-module /os)
+1:1: reserved name: /os
 ```

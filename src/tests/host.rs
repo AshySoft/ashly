@@ -3,6 +3,7 @@ use crate::{Interpreter, Origin, core_text};
 
 fn rooted(entries: &[&str]) -> Interpreter {
     let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
+    interpreter.load_repl();
     for entry in entries {
         interpreter.load_entry(entry).expect("the entry loads");
     }

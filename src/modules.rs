@@ -4,7 +4,7 @@ use std::rc::Rc;
 use crate::Interpreter;
 use crate::analyzer::RESERVED;
 use crate::builtins::{self, Builtin};
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, PROMPT};
 use crate::printer::culprit;
 use crate::reader::number;
 use crate::value::{Symbol, Value};
@@ -13,6 +13,7 @@ pub(crate) const CORE: &str = "/";
 pub(crate) const USER: &str = "user";
 pub(crate) const OS: &str = "/os";
 pub(crate) const RANDOM: &str = "/random";
+pub(crate) const REPL: &str = "/repl";
 pub(crate) const OWN: &str = "#";
 
 pub(crate) type Shorts = HashMap<String, Rc<str>>;
@@ -29,6 +30,9 @@ impl Interpreter {
     }
 
     pub(crate) fn operator_name(&mut self, name: &Symbol, source: u32) -> Result<Symbol, ErrorKind> {
+        if let Some(repl) = self.repl_name(name, source, true) {
+            return Ok(repl);
+        }
         match split(name.name()) {
             Some((CORE, plain)) if self.is_core(plain) => Ok(self.symbols.intern(plain)),
             Some((module, _)) => self.known(name, module),
@@ -40,6 +44,24 @@ impl Interpreter {
                 self.qualify(name, &module)
             }
         }
+    }
+
+    pub(crate) fn repl_name(&self, name: &Symbol, source: u32, operator: bool) -> Option<Symbol> {
+        if source & PROMPT == 0 || !name.is_interned() || split(name.name()).is_some() {
+            return None;
+        }
+        let repl = self.symbols.find(&full(REPL, name.name()))?;
+        let module = self.module(source);
+        let held = |name: &Symbol| {
+            if operator { self.operators.get(name).is_some() } else { self.globals.get(name).is_some() }
+        };
+        let defined = |own: &Symbol| {
+            held(own) || if operator { module.operators.contains(own) } else { module.variables.contains(own) }
+        };
+        if self.symbols.find(&full(&module.name, name.name())).is_some_and(defined) {
+            return None;
+        }
+        held(repl).then(|| repl.clone())
     }
 
     pub(crate) fn shown<'n>(&self, operator: &'n str, module: &str) -> &'n str {
@@ -151,7 +173,11 @@ pub(crate) fn is_part(part: &str) -> bool {
 }
 
 pub fn core_text(module: &str) -> Option<&'static str> {
-    if module == CORE { Some(include_str!("core.ash")) } else { standard(module) }
+    match module {
+        CORE => Some(include_str!("core.ash")),
+        REPL => Some(include_str!("repl.ash")),
+        _ => standard(module),
+    }
 }
 
 pub(crate) fn standard(module: &str) -> Option<&'static str> {

@@ -17,7 +17,7 @@ use crate::value::{Cons, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 use crate::{Interpreter, Operator};
 
-pub(crate) const RESERVED: [&str; 21] = [
+pub(crate) const RESERVED: [&str; 20] = [
     "quote",
     "backquote",
     "vector-of",
@@ -32,7 +32,6 @@ pub(crate) const RESERVED: [&str; 21] = [
     "for",
     "while",
     "load",
-    "in-module",
     "fn",
     "var",
     "macro",
@@ -405,6 +404,9 @@ impl<'a> Analyzer<'a> {
                 local.captured.set(true);
             }
             return Ok(Variable::Local(Rc::clone(local)));
+        }
+        if let Some(repl) = self.interpreter.repl_name(name, self.source, false) {
+            return Ok(Variable::Global(repl));
         }
         Ok(Variable::Global(placed(self.interpreter.variable_name(name, &self.module), at)?))
     }
@@ -1473,7 +1475,7 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
         "method" => place == Place::Inner,
         "var" | "macro" | "record" | "type-group" => place != Place::TopLevel,
-        "load" | "in-module" => true,
+        "load" => true,
         _ => false,
     };
     if misplaced { fail(ErrorKind::Misplaced(form), at) } else { Ok((operator, form)) }

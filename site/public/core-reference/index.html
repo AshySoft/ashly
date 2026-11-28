@@ -74,6 +74,7 @@
 <ul>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">/os</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">/random</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#repl">/repl</a></li>
 </ul>
 </div>
 </aside>
@@ -121,8 +122,6 @@
 <dd>Loads a file as a module</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#load"><code>(load module :as short)</code></a></dt>
 <dd>Loads a file under another short name</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#in-module"><code>(in-module module)</code></a></dt>
-<dd>Switches the REPL to a module</dd>
 </dl>
 <p>These stand at the top of a script. A definition gives its full name, which is the module's name and the plain one, as in <code>#user/twice</code>. Text given with <code>-e</code> or typed at a prompt is the module <code>user</code>.</p>
 <h3 id="fn"><a class="zola-anchor" href="#fn" aria-label="Anchor link for: fn"><code>(fn name (parameter...) form more...)</code></a></h3>
@@ -203,14 +202,7 @@
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="user1/dice.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> double</span><span> (n) (</span><span style="color: #ABC4F9;">*</span><span> n </span><span style="color: #F6AB6B;">2</span><span>))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> user1/dice)        </span><span style="color: #7D8792;">; true</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#dice/</span><span>double </span><span style="color: #F6AB6B;">4</span><span>)         </span><span style="color: #7D8792;">; 8</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> user1/dice </span><span style="color: #ABC4F9;">:as</span><span> d)  </span><span style="color: #7D8792;">; true</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#d/</span><span>double </span><span style="color: #F6AB6B;">5</span><span>)            </span><span style="color: #7D8792;">; 10</span></span></code></pre><h3 id="in-module"><a class="zola-anchor" href="#in-module" aria-label="Anchor link for: in-module"><code>(in-module module)</code></a></h3>
-<p>Special form, typed at the REPL only. Switches the REPL to a module the run has loaded, and gives <code>true</code>. Entries after it, and the forms after it in its own entry, are read and run as that module's file is, so its own names need no <code>#</code>, the short names of the modules it loads work, and a definition is the module's. The prompt names the module. <code>(in-module user)</code> switches back.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> user1/dice)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">in-module</span><span> user1/dice)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user1/dice&gt;</span><span> (double </span><span style="color: #F6AB6B;">4</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">8</span></span></code></pre><h3 id="names"><a class="zola-anchor" href="#names" aria-label="Anchor link for: names">Names</a></h3>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#d/</span><span>double </span><span style="color: #F6AB6B;">5</span><span>)            </span><span style="color: #7D8792;">; 10</span></span></code></pre><h3 id="names"><a class="zola-anchor" href="#names" aria-label="Anchor link for: names">Names</a></h3>
 <p>A plain name means a local variable or function, then one of the file's own, then one of core's, which are the operators on this page. A <code>#</code> before a name says whose it is. <code>#/map</code> is core's, <code>#map</code> the file's own, <code>#dice/map</code> that of the module loaded as <code>dice</code>, and <code>#user1/dice/map</code> its full name. <a href="https://ashyo-ai.github.io/ashly/core-reference/#quote">Quoted</a> names are read the same way, and a plain one given to <a href="https://ashyo-ai.github.io/ashly/core-reference/#call"><code>call</code></a> or <a href="https://ashyo-ai.github.io/ashly/core-reference/#map"><code>map</code></a> is core's.</p>
 <p>Files are read from top to bottom, so a name the file has used as core's cannot be defined below that.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> reverse</span><span> (x)</span></span>

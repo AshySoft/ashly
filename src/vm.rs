@@ -1224,6 +1224,7 @@ impl Interpreter {
                 self.machine.stack.push(Value::Empty);
             }
             Slow::Urandom => self.urandom()?,
+            Slow::InModule => self.in_module()?,
             Slow::Print => {
                 let (end, value) = (m.pop(), m.pop());
                 let Value::String(end) = &end else { return Err(self.fail(ErrorKind::NotAString(culprit(&end)))) };
@@ -1407,6 +1408,17 @@ impl Interpreter {
     }
 
     #[inline(never)]
+    fn in_module(&mut self) -> Result<(), Error> {
+        let module = self.machine.pop();
+        if !self.entering {
+            return Err(self.fail(ErrorKind::Misplaced("in-module")));
+        }
+        let Value::Symbol(name) = &module else { return Err(self.fail(ErrorKind::NotAModule(culprit(&module)))) };
+        self.switch_module(name.name()).map_err(|kind| self.fail(kind))?;
+        self.machine.stack.push(Value::True);
+        Ok(())
+    }
+
     fn urandom(&mut self) -> Result<(), Error> {
         let count = self.machine.pop();
         let drawn = urandom::bits(&count, &mut self.urandom).map_err(|kind| self.fail(kind))?;

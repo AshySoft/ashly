@@ -1260,6 +1260,7 @@ impl<'a> Compiler<'a> {
                 (Builtin::Print, 2) => Slow::Print,
                 (Builtin::Sleep, 1) => Slow::Sleep,
                 (Builtin::Urandom, 1) => Slow::Urandom,
+                (Builtin::InModule, 1) => Slow::InModule,
                 _ => Slow::Builtin { builtin, count },
             },
             op => op,
