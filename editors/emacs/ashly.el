@@ -79,8 +79,8 @@
     "boolean?" "broadcast" "call" "ceiling" "chain" "collect" "cons" "cos" "cosh" "count" "cut"
     "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until" "drop-while" "empty?"
     "ends-with?" "error" "even?" "every?" "expand" "expand-all" "expt" "filter" "find" "first"
-    "flatten" "float" "float?" "floor" "fn?" "gcd" "generator" "generator?" "gensym" "get" "get-each"
-    "group-types" "has-key?" "has?" "identity" "int" "int16" "int32" "int64" "int8" "int?"
+    "flatten" "float" "float?" "floor" "fn?" "format" "gcd" "generator" "generator?" "gensym" "get"
+    "get-each" "group-types" "has-key?" "has?" "identity" "int" "int16" "int32" "int64" "int8" "int?"
     "interleave" "is" "join" "keys" "keyword" "keyword?" "lcm" "length" "list" "list?" "listed" "log"
     "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next" "not" "nth" "number" "number?"
     "odd?" "once" "only" "pad" "pairs" "partition" "plist?" "plus?" "position" "print" "put"
@@ -179,6 +179,7 @@
     ("fn" "(fn name (parameter...) form more...)" "(fn (parameter...) form more...)")
     ("fn?" "(fn? value)")
     ("for" "(for (target series) form more...)")
+    ("format" "(format template value...)")
     ("gcd" "(gcd integer...)")
     ("generator" "(generator series)")
     ("generator?" "(generator? value)")
