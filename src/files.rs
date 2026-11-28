@@ -7,9 +7,9 @@ use std::rc::Rc;
 use crate::error::{Error, ErrorKind, Position, home};
 use crate::methods::Signature;
 use crate::modules::{self, OWN, Shorts, USER};
-use crate::printer::culprit;
+use crate::printer::{QUOTA, culprit};
 use crate::value::Symbol;
-use crate::{Interpreter, Operator};
+use crate::{Interpreter, Operator, Printing};
 
 pub(crate) struct Module {
     pub(crate) name: Rc<str>,
@@ -67,6 +67,9 @@ impl Interpreter {
     }
 
     pub(crate) fn begin(&mut self) {
+        if !matches!(self.printing, Printing::Whole) {
+            self.printing = Printing::Shown(QUOTA);
+        }
         for module in &mut self.modules {
             module.progress = None;
             module.variables.clear();

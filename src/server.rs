@@ -21,7 +21,7 @@ pub(crate) fn serve(interpreter: &mut Interpreter, socket: &Path, root: &Path) -
 
 pub(crate) fn serve_on(interpreter: &mut Interpreter, mut stream: UnixStream, root: &Path) -> io::Result<()> {
     let (reading, mut printing) = (stream.try_clone()?, stream.try_clone()?);
-    interpreter.print(move |text| drop(send(&mut printing, &format!("(:output {})", quoted(text)))));
+    interpreter.print_on_screen(move |text| drop(send(&mut printing, &format!("(:output {})", quoted(text)))));
     let (stop, waiting) = (interpreter.stop_flag(), Arc::new(AtomicUsize::new(0)));
     let (requests, received) = mpsc::channel();
     let listening = Arc::clone(&waiting);
@@ -232,6 +232,18 @@ mod tests {
             None,
         );
         assert_eq!(answers, [r#"(:ok 1 "(1 \"a\\\\b\")")"#, "(:ok 2 ())", r#"(:error 3 "1:1: first of ()")"#]);
+    }
+
+    #[test]
+    fn what_an_entry_prints_is_shown_up_to_ten_thousand_characters() {
+        let answers = served(&[r#"(:entry 1 "(print (range 0 3000))")"#, r#"(:entry 2 "(print 'y)")"#], None);
+        let shown: String = answers.iter().filter(|answer| answer.starts_with("(:output")).cloned().collect();
+        assert!(shown.starts_with("(:output \"(0 1 2 3"), "{}", &shown[..40]);
+        assert!(shown.ends_with("...)\n\")(:output \"y\n\")"), "{}", &shown[shown.len() - 80..]);
+        let first = answers.iter().take_while(|answer| answer.starts_with("(:output"));
+        let printed: String = first.map(|answer| &answer["(:output \"".len()..answer.len() - 2]).collect();
+        assert!(printed.len() <= 10_001);
+        assert!(printed.contains("\n 36 37") && printed.ends_with("...)\n"));
     }
 
     #[test]

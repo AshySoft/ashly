@@ -1,5 +1,6 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
 
 use super::{LONG, digits, interpreter, load, shown};
 
@@ -160,6 +161,60 @@ fn print_takes_one_value_and_an_end_that_is_a_string() {
     assert_eq!(load("(print 1 :end 'a)"), "1:1: not a string: a");
     assert_eq!(load("(print)"), "1:1: wrong number of arguments: print");
     assert_eq!(load("(print 1 2)"), "1:1: not a keyword: 2");
+}
+
+fn on_screen(texts: &[&str]) -> String {
+    let mut interpreter = interpreter();
+    let pieces = Rc::new(RefCell::new(String::new()));
+    let into = Rc::clone(&pieces);
+    interpreter.print_on_screen(move |piece| into.borrow_mut().push_str(piece));
+    for text in texts {
+        drop(interpreter.load(text));
+    }
+    pieces.take()
+}
+
+#[test]
+fn print_on_a_screen_lays_a_value_out_as_a_result_is_shown() {
+    let text = on_screen(&["(print (list (range 0 40) 1000 \"a\" :b))"]);
+    assert!(text.starts_with("((0 1 2"), "{text}");
+    assert!(text.contains("\n  36 37 38 39 40)\n 1000 \"a\" :b)\n"), "{text}");
+    assert_eq!(on_screen(&["(print \"a \\\"b\\\"\") (print :k) (print 1000)"]), "a \"b\"\nk\n1000\n");
+}
+
+#[test]
+fn what_one_load_prints_on_a_screen_stops_at_ten_thousand_characters() {
+    let text = on_screen(&["(print (range 0 3000)) (print 'after)"]);
+    assert!(text.ends_with("...)\n"), "{}", &text[text.len() - 80..]);
+    assert!(!text.contains("after"));
+    let strings = on_screen(&[&format!("(print \"{}\") (print \"{}\")", "x".repeat(6_000), "y".repeat(6_000))]);
+    assert!(strings.ends_with("y...\n"));
+    assert!(strings.chars().count() <= 10_001);
+    let again = on_screen(&["(print (range 0 3000))", "(print 'next)"]);
+    assert!(again.ends_with("...)\nnext\n"), "{}", &again[again.len() - 80..]);
+}
+
+#[test]
+fn print_hands_its_text_over_in_pieces_as_it_writes_it() {
+    let (pieces, _) = printed("(print (range 0 20000) :end \"\")");
+    assert!(pieces.contains('|'));
+    assert_eq!(pieces.replace('|', ""), load("(string (range 0 20000))").trim_matches('"'));
+}
+
+#[test]
+fn a_stop_ends_a_print_that_would_never_finish() {
+    let mut interpreter = interpreter();
+    let flag = interpreter.stop_flag();
+    let count = Rc::new(Cell::new(0));
+    let counting = Rc::clone(&count);
+    interpreter.print(move |_| {
+        counting.set(counting.get() + 1);
+        flag.store(true, Ordering::Relaxed);
+    });
+    let stopped = interpreter.load("(let ((a 0)) (for (_ 80) (set a (list a a))) (print a))");
+    assert!(shown(stopped).ends_with(": stopped"));
+    assert_eq!(count.get(), 1);
+    assert!(!interpreter.stop_flag().load(Ordering::Relaxed));
 }
 
 #[test]

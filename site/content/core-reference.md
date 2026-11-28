@@ -1769,7 +1769,7 @@ Gives the string without the white space at its start and end. `:of` is a functi
 
 ### `(print value :end "\n")` {#print}
 
-Writes a value as [`string`](#string) gives it, then the string `:end`. It gives the value back, so it can stand around any part of an expression to show what that gives.
+Writes a value as [`string`](#string) gives it, then the string `:end`. It gives the value back, so it can stand around any part of an expression to show what that gives. On a screen, a printed list is broken over lines as a result is, and the REPL shows up to 10,000 characters of what one entry prints. When the runner's output goes to a file or another program, all of it is written, so `ashly corpus.ash > corpus.txt` keeps everything a script prints.
 
 ```ashly
 (print (join (list "HP: " 5)))  ; prints HP: 5

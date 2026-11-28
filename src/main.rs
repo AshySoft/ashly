@@ -59,7 +59,7 @@ fn main() -> ExitCode {
 }
 
 fn converse(program: &Program) -> Result<String, String> {
-    let mut interpreter = interpreter(program);
+    let mut interpreter = interpreter(program, io::stdout().is_terminal());
     let input = io::stdin().lock();
     let prompts = input.is_terminal();
     if prompts {
@@ -75,7 +75,7 @@ fn converse(program: &Program) -> Result<String, String> {
 }
 
 fn serve(program: &Program, socket: &Path) -> Result<String, String> {
-    let mut interpreter = interpreter(program);
+    let mut interpreter = interpreter(program, true);
     if let Err(error) = load(&mut interpreter, &program.sources) {
         eprintln!("{error}");
     }
@@ -83,9 +83,13 @@ fn serve(program: &Program, socket: &Path) -> Result<String, String> {
     Ok(String::new())
 }
 
-fn interpreter(program: &Program) -> Interpreter {
+fn interpreter(program: &Program, screen: bool) -> Interpreter {
     let mut interpreter = Interpreter::new(&program.root, DEPTH_LIMIT);
-    interpreter.print(write_out);
+    if screen {
+        interpreter.print_on_screen(write_out);
+    } else {
+        interpreter.print(write_out);
+    }
     if program.disassembles {
         interpreter.disassemble(|listing| println!("{listing}"));
     }
@@ -100,7 +104,7 @@ fn write_out(text: &str) {
 }
 
 fn run(program: &Program) -> Result<String, String> {
-    let mut interpreter = interpreter(program);
+    let mut interpreter = interpreter(program, io::stdout().is_terminal());
     let last = load(&mut interpreter, &program.sources)?;
     Ok(if program.disassembles { String::new() } else { format!("{}\n", Shown(&last)) })
 }

@@ -1,7 +1,8 @@
-use std::fmt::Write;
+use std::fmt::{self, Write};
 use std::iter;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::builtins::{natural, option, options};
 use crate::error::ErrorKind;
@@ -12,6 +13,7 @@ use crate::walk::{advance, lone, start};
 const MOST_DECIMALS: usize = 1074;
 const ROOM: usize = 8;
 const WRITTEN: &str = "a string takes every write";
+const PIECE: usize = 8192;
 
 const COMBINED_ACCENTS: RangeInclusive<char> = '\u{300}'..='\u{36f}';
 
@@ -150,11 +152,43 @@ pub(crate) fn titlecase(text: &str) -> String {
 
 pub(crate) fn write_text(text: &mut String, value: &Value) {
     match value {
-        Value::String(string) => text.push_str(string),
-        Value::Symbol(symbol) | Value::Keyword(symbol) => text.push_str(symbol.name()),
         Value::Integer(integer) => write_integer(text, *integer),
-        Value::Big(_) | Value::Float(_) => write_digits(value, text).expect(WRITTEN),
-        _ => write!(text, "{}", Ungrouped(value)).expect(WRITTEN),
+        _ => text_into(text, value).expect(WRITTEN),
+    }
+}
+
+pub(crate) fn text_into(out: &mut impl Write, value: &Value) -> fmt::Result {
+    match value {
+        Value::String(string) => out.write_str(string),
+        Value::Symbol(symbol) | Value::Keyword(symbol) => out.write_str(symbol.name()),
+        Value::Integer(_) | Value::Big(_) | Value::Float(_) => write_digits(value, out),
+        _ => write!(out, "{}", Ungrouped(value)),
+    }
+}
+
+pub(crate) struct Pieces<'a> {
+    pub(crate) text: String,
+    pub(crate) output: &'a mut dyn FnMut(&str),
+    pub(crate) stop: &'a AtomicBool,
+}
+
+impl Pieces<'_> {
+    pub(crate) fn send(&mut self) {
+        if !self.text.is_empty() {
+            (self.output)(&self.text);
+            self.text.clear();
+        }
+    }
+}
+
+impl Write for Pieces<'_> {
+    fn write_str(&mut self, piece: &str) -> fmt::Result {
+        self.text.push_str(piece);
+        if self.text.len() < PIECE {
+            return Ok(());
+        }
+        self.send();
+        if self.stop.load(Ordering::Relaxed) { Err(fmt::Error) } else { Ok(()) }
     }
 }
 

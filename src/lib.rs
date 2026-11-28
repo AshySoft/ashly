@@ -63,12 +63,19 @@ use globals::Globals;
 use host::Definition;
 use methods::Methods;
 use modules::{CORE, OS, RANDOM, USER};
-use printer::culprit;
+use printer::{QUOTA, culprit};
 use reader::Reader;
 use value::Symbols;
 use vm::Machine;
 
 type Output = Box<dyn FnMut(&str)>;
+
+#[derive(Clone, Copy)]
+enum Printing {
+    Whole,
+    Shown(usize),
+    Cut,
+}
 
 pub(crate) enum Operator {
     Function(Rc<Function>),
@@ -90,6 +97,7 @@ pub struct Interpreter {
     expanding: Option<u32>,
     disassembly: Option<Output>,
     output: Option<Output>,
+    printing: Printing,
     depth_limit: usize,
     dispatch: u64,
     urandom: Option<File>,
@@ -114,6 +122,7 @@ impl Interpreter {
             expanding: None,
             disassembly: None,
             output: None,
+            printing: Printing::Whole,
             depth_limit,
             dispatch: 0,
             urandom: None,
@@ -142,6 +151,12 @@ impl Interpreter {
 
     pub fn print(&mut self, into: impl FnMut(&str) + 'static) {
         self.output = Some(Box::new(into));
+        self.printing = Printing::Whole;
+    }
+
+    pub fn print_on_screen(&mut self, into: impl FnMut(&str) + 'static) {
+        self.output = Some(Box::new(into));
+        self.printing = Printing::Shown(QUOTA);
     }
 
     pub fn read(&mut self, text: &str) -> Result<Vec<Value>, Error> {

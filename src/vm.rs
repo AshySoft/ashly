@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::fmt::Write as _;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -16,17 +17,17 @@ use crate::methods::{Clash, Method, Unfit};
 use crate::modules::{self, CORE};
 use crate::numbers::{exact_float, folded, is_integer, step};
 use crate::path::{self, along};
-use crate::printer::{Culprit, culprit};
+use crate::printer::{Culprit, culprit, shown_print};
 use crate::record::Record;
 use crate::sleep::{duration, sleep};
 use crate::stack::{Stack, Window};
-use crate::strings::write_text;
+use crate::strings::{Pieces, text_into};
 use crate::table::Table;
 use crate::urandom;
 use crate::value::{Cons, Float, Function, Symbol, Value};
 use crate::vector::{element, literal};
 use crate::walk::{self, PLACE, Place, advance, beside, generator, pair, start};
-use crate::{Interpreter, Operator};
+use crate::{Interpreter, Operator, Printing};
 
 const OPERAND: &str = "the compiler counted the operands";
 const BUILDING: &str = "a template is being filled";
@@ -1220,10 +1221,18 @@ impl Interpreter {
             Slow::Print => {
                 let (end, value) = (m.pop(), m.pop());
                 let Value::String(end) = &end else { return Err(self.fail(ErrorKind::NotAString(culprit(&end)))) };
-                if let Some(output) = &mut self.output {
-                    let mut text = String::new();
-                    write_text(&mut text, &value);
-                    output(&(text + end));
+                if let (Some(output), Printing::Shown(left)) = (&mut self.output, self.printing) {
+                    let (shown, rest) = shown_print(&value, end, left);
+                    output(&shown);
+                    self.printing = rest.map_or(Printing::Cut, Printing::Shown);
+                } else if let (Some(output), Printing::Whole) = (&mut self.output, self.printing) {
+                    let mut pieces = Pieces { text: String::new(), output: &mut **output, stop: &self.stop };
+                    let printed = text_into(&mut pieces, &value).and_then(|()| pieces.write_str(end));
+                    pieces.send();
+                    if printed.is_err() {
+                        self.stop.store(false, Ordering::Relaxed);
+                        return Err(self.fail(ErrorKind::Stopped));
+                    }
                 }
                 self.machine.stack.push(value);
             }

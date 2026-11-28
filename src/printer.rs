@@ -6,6 +6,7 @@ use crate::analyzer::items;
 use crate::code::Within;
 use crate::reader::{BACKQUOTE, QUOTE, VECTOR};
 use crate::record::Record;
+use crate::strings::write_text;
 use crate::table::Table;
 use crate::value::{Cons, Symbol, Value};
 use crate::vector::{Element, Item, Vector, literal};
@@ -18,7 +19,7 @@ enum Piece<'a> {
 }
 
 const WIDTH: usize = 100;
-const QUOTA: usize = 10_000;
+pub(crate) const QUOTA: usize = 10_000;
 
 #[derive(Debug)]
 pub struct Culprit(String);
@@ -121,6 +122,35 @@ pub(crate) fn culprit(culprit: impl Named) -> Culprit {
     Culprit(out.text)
 }
 
+pub(crate) fn shown_print(value: &Value, end: &str, left: usize) -> (String, Option<usize>) {
+    let mut out = Out { left, groups: false, ..Out::new(true) };
+    let whole = Part::Value(Cow::Borrowed(value));
+    let shown = match value {
+        Value::Cons(_)
+        | Value::Table(_)
+        | Value::Vector(_)
+        | Value::Record(_)
+        | Value::Comma(_)
+        | Value::CommaAt(_) => {
+            let fits = out.fits(&whole, 0);
+            out.part(&whole, fits, 0)
+        }
+        _ => {
+            let mut text = String::new();
+            write_text(&mut text, value);
+            out.put(&text)
+        }
+    }
+    .and_then(|()| out.put(end));
+    if shown.is_ok() {
+        return (out.text, Some(out.left));
+    }
+    if !out.text.ends_with('\n') {
+        out.text.push('\n');
+    }
+    (out.text, None)
+}
+
 pub struct Shown<'a>(pub &'a Value);
 
 impl Display for Shown<'_> {
@@ -178,6 +208,7 @@ pub(crate) struct Out {
     left: usize,
     closers: Vec<&'static str>,
     closing: usize,
+    groups: bool,
 }
 
 enum Part<'a> {
@@ -207,7 +238,7 @@ impl Write for Room {
     }
 }
 
-struct InnerRecord<'a>(&'a Record);
+struct InnerRecord<'a>(&'a Record, bool);
 
 impl Display for InnerRecord<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
@@ -215,28 +246,36 @@ impl Display for InnerRecord<'_> {
         let mut pending = Vec::new();
         fields(self.0, &mut pending);
         pending.pop();
-        Value::print_all(pending, f, true)
+        Value::print_all(pending, f, self.1)
+    }
+}
+
+struct Printed<'a>(&'a Value, bool);
+
+impl Display for Printed<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        self.0.print(f, self.1)
     }
 }
 
 impl Part<'_> {
-    fn flat(&self, out: &mut impl Write) -> fmt::Result {
+    fn flat(&self, out: &mut impl Write, groups: bool) -> fmt::Result {
         match self {
-            Part::Value(value) => write!(out, "{value}"),
+            Part::Value(value) => write!(out, "{}", Printed(value, groups)),
             Part::Text(text) => out.write_str(text),
             Part::Pair(key, value) => {
-                key.flat(out)?;
+                key.flat(out, groups)?;
                 out.write_char(' ')?;
-                value.flat(out)
+                value.flat(out, groups)
             }
-            Part::Inner(record) => write!(out, "{}", InnerRecord(record)),
+            Part::Inner(record) => write!(out, "{}", InnerRecord(record, groups)),
         }
     }
 }
 
 impl Out {
     fn new(lines: bool) -> Self {
-        Self { text: String::new(), lines, column: 0, left: QUOTA, closers: Vec::new(), closing: 0 }
+        Self { text: String::new(), lines, column: 0, left: QUOTA, closers: Vec::new(), closing: 0, groups: true }
     }
 
     fn whole(mut self, part: &Part<'_>) -> String {
@@ -285,7 +324,10 @@ impl Out {
     }
 
     fn fits(&self, part: &Part<'_>, after: usize) -> bool {
-        !self.lines || WIDTH.checked_sub(self.column + after).is_some_and(|room| part.flat(&mut Room(room)).is_ok())
+        !self.lines
+            || WIDTH
+                .checked_sub(self.column + after)
+                .is_some_and(|room| part.flat(&mut Room(room), self.groups).is_ok())
     }
 
     fn part(&mut self, part: &Part<'_>, flat: bool, after: usize) -> Result<(), Stop> {
@@ -344,7 +386,7 @@ impl Out {
     }
 
     fn atom(&mut self, value: &Value) -> Result<(), Stop> {
-        let text = value.to_string();
+        let text = Printed(value, self.groups).to_string();
         match text.strip_prefix('"').and_then(|inside| inside.strip_suffix('"')) {
             Some(inside) if matches!(value, Value::String(_)) => {
                 self.put("\"")?;
