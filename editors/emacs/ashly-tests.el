@@ -408,6 +408,15 @@
       (ashly-repl-clear)
       (should (equal (buffer-substring-no-properties (point-min) (point-max)) "user> ")))))
 
+(ert-deftest ashly-an-answer-the-repl-cannot-show-leaves-it-ready ()
+  (ashly-tests-running
+    (cl-letf (((symbol-function 'ashly--send) (lambda (_ _ callback) (funcall callback t "3"))))
+      (should (string-suffix-p "1\nashly.el: An answer it cannot show: \"3\"\nuser> " (ashly-tests-enter connection "1"))))
+    (cl-letf (((symbol-function 'ashly--send) (lambda (_ _ callback) (funcall callback t '(5 0)))))
+      (should (string-suffix-p "2\nashly.el: Wrong type argument: stringp, 5\nuser> " (ashly-tests-enter connection "2"))))
+    (should-not (ashly--connection-busy connection))
+    (should (string-suffix-p "(+ 1 2)\n3\nuser> " (ashly-tests-enter connection "(+ 1 2)")))))
+
 (defun ashly-tests-hints ()
   "The numbers the REPL's hints show, each with its face, from the first."
   (let ((shown (seq-filter (lambda (overlay) (overlay-get overlay 'before-string)) ashly--repl-hints)))

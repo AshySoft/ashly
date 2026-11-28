@@ -738,12 +738,18 @@ It goes after the entry running, or before the prompt when none runs."
     (setf (ashly--connection-busy connection) t)
     (ashly--send connection (list :entry (substring-no-properties input))
                  (lambda (ok value)
-                   (pcase value
-                     ((guard (not ok))
-                      (ashly--repl-insert connection (concat value "\n") 'ashly-repl-error-face))
-                     (`(,shown ,number)
-                      (ashly--repl-insert connection (concat (propertize shown 'ashly-history number) "\n"))))
-                   (ashly--repl-prompt connection)))))
+                   (unwind-protect
+                       (condition-case failure
+                           (pcase value
+                             ((guard (not ok))
+                              (ashly--repl-insert connection (concat value "\n") 'ashly-repl-error-face))
+                             (`(,shown ,number)
+                              (ashly--repl-insert connection (concat (propertize shown 'ashly-history number) "\n")))
+                             ('nil nil)
+                             (_ (error "An answer it cannot show: %S" value)))
+                         (error (ashly--repl-insert connection (format "ashly.el: %s\n" (error-message-string failure))
+                                                    'ashly-repl-error-face)))
+                     (ashly--repl-prompt connection))))))
 
 (defvar-local ashly--repl-hints nil
   "The overlays showing the REPL's values' numbers while a `##' is typed.")
