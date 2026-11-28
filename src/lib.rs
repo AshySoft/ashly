@@ -61,7 +61,7 @@ use files::Module;
 use globals::Globals;
 use host::Definition;
 use methods::Methods;
-use modules::{CORE, OS, RANDOM, REPL, USER};
+use modules::{CORE, OS, RANDOM, RECENT, REPL, USER};
 use printer::QUOTA;
 use reader::Reader;
 use value::Symbols;
@@ -177,6 +177,9 @@ impl Interpreter {
         self.entering = true;
         let entered = self.load_source(self.prompt_source(), text);
         self.entering = false;
+        if let Ok(value) = &entered {
+            self.keep_recent(value.clone());
+        }
         entered
     }
 
@@ -185,6 +188,18 @@ impl Interpreter {
             self.begin();
             self.load_file(REPL, Position::start(error::REPL), 0).expect("the REPL module loads");
         }
+    }
+
+    fn keep_recent(&mut self, value: Value) {
+        if !self.module(error::REPL).loaded {
+            return;
+        }
+        let [first, second, third] =
+            RECENT.map(|name| self.globals.id(&self.symbols.intern(&modules::full(REPL, name))));
+        let values = &mut self.globals.values;
+        values[third] = values[second].take();
+        values[second] = values[first].take();
+        values[first] = Some(value);
     }
 
     pub fn prompt_module(&self) -> &str {

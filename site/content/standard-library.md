@@ -95,6 +95,9 @@ true
 [`(in-module module)`](#in-module)
 : Switches the REPL to a module
 
+[`#1`, `#2` and `#3`](#recent)
+: The values of the last three entries
+
 A name you define at the prompt comes before one of `/repl`'s, so defining your own `in-module` there hides this one.
 
 ### `(in-module module)` {#in-module}
@@ -110,4 +113,19 @@ user1/dice> (double 4)
 8
 user1/dice> (in-module /os)
 1:1: reserved name: /os
+```
+
+### `#1`, `#2` and `#3` {#recent}
+
+The values of the last three entries, `#1` the latest. Each entry that gives a value pushes the others along, and one that ends in an error leaves them as they were. They hold `()` until there are entries to remember, and they only read at the prompt, so a file that holds `#1` fails to load. Nothing you name can hide them, because they're full names of variables in `/repl`.
+
+```ashly-repl
+user> (+ 1 2)
+3
+user> (* #1 10)
+30
+user> (first ())
+1:1: first of ()
+user> (list #1 #2)
+(30 3)
 ```

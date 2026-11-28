@@ -70,3 +70,28 @@ fn a_type_an_earlier_entry_defined_is_known_in_the_module_the_prompt_is_in() {
     assert_eq!(after("(method f ([bar b]) 1) (f (bar :x 1))"), "1");
     assert_eq!(after("(record held (b bar)) (type (held :b (bar :x 1)))"), "#user1/foo/held");
 }
+
+#[test]
+fn the_last_three_entries_values_are_hash_one_to_three() {
+    assert_eq!(entered(&["#1", "(+ 1 2)", "(* #1 10)", "(list #1 #2 #3)"]), "(30 3 ())");
+    assert_eq!(entered(&["1", "2", "(first ())", "(list #1 #2)"]), "(2 1)");
+    assert_eq!(entered(&["(load user1/foo)", "5", "(in-module user1/foo)", "#2"]), "5");
+}
+
+#[test]
+fn nothing_hides_the_last_values() {
+    assert_eq!(entered(&["(var value1 9)", "7", "(list value1 #1)"]), "(9 7)");
+    assert_eq!(entered(&["(let ((#1 5)) 1)"]), "1:7: a local variable can't take a full name: #/repl/value1");
+}
+
+#[test]
+fn hash_and_a_digit_reads_only_at_the_prompt_and_only_to_three() {
+    for token in ["#0", "#4", "#01", "#10"] {
+        assert_eq!(entered(&[token]), format!("1:1: unreadable token: {token}"));
+    }
+    let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
+    interpreter.load_repl();
+    assert_eq!(shown(interpreter.load("#1")), "1:1: unreadable token: #1");
+    assert_eq!(shown(interpreter.load_module("mine", "#2")), "src/tests/files/mine.ash:1:1: unreadable token: #2");
+    assert_eq!(entered(&["(fn #1+ (x) (+ x 1))", "(#1+ 2)"]), "3");
+}

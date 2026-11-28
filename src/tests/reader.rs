@@ -353,7 +353,7 @@ fn a_hash_before_anything_but_a_name_is_refused() {
         "##foo",
         "##/foo",
         "#\\a",
-        "#1",
+        "#4",
         "#1.5",
         "#99999999999999999999",
         "#true",

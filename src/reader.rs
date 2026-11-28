@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use crate::error::{Error, ErrorKind, Position};
-use crate::modules::{self, OWN, Shorts};
+use crate::error::{Error, ErrorKind, PROMPT, Position};
+use crate::modules::{self, OWN, RECENT, REPL, Shorts};
 use crate::numbers::read;
 use crate::printer::culprit;
 use crate::table::Table;
@@ -234,6 +234,9 @@ impl<'a> Reader<'a> {
                 None => ErrorKind::Unreadable(culprit(token)),
             },
             None if token == "." || has_colon(token) => ErrorKind::Unreadable(culprit(token)),
+            None if let Some(recent) = recent(token, at.source) => {
+                return Ok(Value::Symbol(symbols.intern(&modules::full(REPL, recent))));
+            }
             None if modules::is_marked(token) == Some(false) => ErrorKind::Unreadable(culprit(token)),
             None => return symbol(token, symbols, shorts).map_err(|kind| kind.at(at)),
         };
@@ -276,6 +279,11 @@ fn symbol(token: &str, symbols: &mut Symbols, shorts: &Shorts) -> Result<Value, 
         (_, Some(keyword)) => Value::Keyword(symbols.intern(keyword)),
         (name, None) => Value::Symbol(symbols.intern(name)),
     })
+}
+
+fn recent(token: &str, source: u32) -> Option<&'static str> {
+    let nth = token.strip_prefix(OWN)?.parse::<usize>().ok()?;
+    RECENT.get(nth.checked_sub(1)?).copied().filter(|_| source & PROMPT != 0 && token.len() == 2)
 }
 
 fn uninterned(token: &str) -> Option<Value> {

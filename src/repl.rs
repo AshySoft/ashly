@@ -98,6 +98,11 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_reads_the_last_values() {
+        assert_eq!(typed("(+ 1 2)\n(* #1 2)\n(list #1\n #2)\n"), "3\n6\n(6 3)\n");
+    }
+
+    #[test]
     fn an_entry_goes_on_until_its_forms_are_whole() {
         assert_eq!(typed("(+ 1\n\n   2)\n{a\n1}\n\"a\nb\"\n(list '\na)\n`\na\n"), "3\n{a 1}\n\"a\nb\"\n(a)\na\n");
         assert_eq!(typed("(var a 1) (list a\n  a)\n"), "(1 1)\n");

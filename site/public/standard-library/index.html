@@ -142,6 +142,8 @@
 <dl>
 <dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#in-module"><code>(in-module module)</code></a></dt>
 <dd>Switches the REPL to a module</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#recent"><code>#1</code>, <code>#2</code> and <code>#3</code></a></dt>
+<dd>The values of the last three entries</dd>
 </dl>
 <p>A name you define at the prompt comes before one of <code>/repl</code>'s, so defining your own <code>in-module</code> there hides this one.</p>
 <h3 id="in-module"><a class="zola-anchor" href="#in-module" aria-label="Anchor link for: in-module"><code>(in-module module)</code></a></h3>
@@ -153,7 +155,16 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user1/dice&gt;</span><span> (double </span><span style="color: #F6AB6B;">4</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">8</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user1/dice&gt;</span><span> (</span><span style="color: #44A5FF;">in-module</span><span> /os)</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: reserved name: /os</span></span></code></pre>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: reserved name: /os</span></span></code></pre><h3 id="recent"><a class="zola-anchor" href="#recent" aria-label="Anchor link for: recent"><code>#1</code>, <code>#2</code> and <code>#3</code></a></h3>
+<p>The values of the last three entries, <code>#1</code> the latest. Each entry that gives a value pushes the others along, and one that ends in an error leaves them as they were. They hold <code>()</code> until there are entries to remember, and they only read at the prompt, so a file that holds <code>#1</code> fails to load. Nothing you name can hide them, because they're full names of variables in <code>/repl</code>.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1 2</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">3</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">*</span><span style="color: #91A0B1;"> #</span><span>1 </span><span style="color: #F6AB6B;">10</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">30</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">first</span><span> ())</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: first of ()</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span style="color: #91A0B1;"> #</span><span>1 </span><span style="color: #91A0B1;">#</span><span>2)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">(30 3)</span></span></code></pre>
 </article>
 <nav class="pager"><a class="prev" href="https://ashyo-ai.github.io/ashly/core-reference/"><span class="dir">Previous</span><span class="t">Core Reference</span></a>
 </nav>
