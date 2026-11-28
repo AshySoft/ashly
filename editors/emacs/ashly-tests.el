@@ -261,6 +261,13 @@
     (should (string-suffix-p "(first ())\n1:1: first of ()\nuser> " (ashly-tests-enter connection "(first ())")))
     (should (string-suffix-p "(print 'hi)\nhi\nhi\nuser> " (ashly-tests-enter connection "(print 'hi)")))))
 
+(ert-deftest ashly-the-repl-remembers-the-last-values ()
+  (ashly-tests-running
+    (ashly-tests-enter connection "(+ 1 2)")
+    (ashly-tests-enter connection "(first ())")
+    (should (string-suffix-p "(* #1 10)\n30\nuser> " (ashly-tests-enter connection "(* #1 10)")))
+    (should (string-suffix-p "(list #1 #2)\n(30 3)\nuser> " (ashly-tests-enter connection "(list #1 #2)")))))
+
 (ert-deftest ashly-printed-text-is-no-code ()
   (ashly-tests-running
     (should (string-suffix-p "(print \"(a \\\"b\")\n(a \"b\n\"(a \\\"b\"\nuser> "
