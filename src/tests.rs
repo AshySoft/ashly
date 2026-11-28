@@ -10,6 +10,7 @@ mod field_types;
 mod files;
 mod flatten;
 mod for_loops;
+mod format;
 mod forms;
 mod generators;
 mod host;

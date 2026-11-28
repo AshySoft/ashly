@@ -15,7 +15,7 @@ use crate::numbers::{
     whole, within,
 };
 use crate::path::{get_along, has_along, has_key};
-use crate::printer::culprit;
+use crate::printer::{Ungrouped, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
@@ -104,6 +104,7 @@ pub(crate) enum Builtin {
     Split,
     Trim,
     Print,
+    Written,
     Sleep,
     Urandom,
     Unsigned,
@@ -184,6 +185,7 @@ impl Builtin {
             "join" => Self::Join,
             "trim" => Self::Trim,
             "print" => Self::Print,
+            "written" => Self::Written,
             "sleep" => Self::Sleep,
             "urandom" => Self::Urandom,
             "unsigned" => Self::Unsigned,
@@ -604,6 +606,7 @@ pub(crate) fn compute(
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Type, [value]) => Ok(type_value(value, symbols)),
         (Builtin::IsType, [value, name]) => is_of_type(value, name, symbols).map(truth),
+        (Builtin::Written, [value]) => Ok(Value::String(Rc::new(Ungrouped(value).to_string()))),
         (Builtin::GroupTypes, [group]) => group_types(group, symbols),
         (Builtin::TypeGroups, [name]) => type_groups(name, symbols),
         (Builtin::IsGroup, [name]) => Ok(truth(is_group(name, symbols))),

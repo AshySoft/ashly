@@ -1586,6 +1586,9 @@ user> (up-case "elf")
 [`(string value...)`](#string)
 : The values as one string
 
+[`(format template value...)`](#format)
+: The values written into the template
+
 [`(decimals number count)`](#decimals)
 : The number to that many decimals, as a string
 
@@ -1645,6 +1648,24 @@ Gives one string of the values, each in turn. A string stands as it is, a symbol
 (string "HP: " 5 "/" 10)  ; "HP: 5/10"
 (string 1_500)            ; "1500"
 (string '(1 "a"))         ; "(1 \"a\")"
+```
+
+### `(format template value...)` {#format}
+
+Gives the template with each directive in it replaced by the next value, written as the directive says. `%s` writes any value whole and on one line, as the REPL shows it but with its digits ungrouped, so a string keeps its quotes and a keyword its colon. `%d` writes an integer, and `%f` a number as a float, with the decimals the REPL shows, or with as many as a `.` and a count say, rounded as [`decimals`](#decimals) rounds them. `%x` and `%b` write an integer in hexadecimal and in binary, after a `-` when it is below 0. `%%` writes `%` and `%n` a newline. To write the string out, give it to [`print`](#print).
+
+A width after the `%` fills with spaces at the start, or with zeros after the sign when it starts with `0`. A `,` after the `%` groups the digits of `%d` and `%f` by thousands. A directive without a value, a value left over and a value of the wrong kind are errors.
+
+```ashly
+(format "%s" "hi")            ; "\"hi\""
+(format "%s" :keyword)        ; ":keyword"
+(format "%05d" -42)           ; "-0042"
+(format "%.2f" 3.14159)       ; "3.14"
+(format "%,.2f" 1234567.891)  ; "1,234,567.89"
+(format "%x" 255)             ; "ff"
+(format "%b" 15)              ; "1111"
+(format "%d%%" 50)            ; "50%"
+(format "%d and %d" 1)        ; error: no value for: %d
 ```
 
 ### `(decimals number count)` {#decimals}
