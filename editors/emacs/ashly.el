@@ -57,6 +57,12 @@
 (defface ashly-repl-error-face '((t :inherit error))
   "Face of an error the REPL shows.")
 
+(defface ashly-repl-output-face
+  '((((class color) (background dark)) :foreground "VioletRed1")
+    (((class color) (background light)) :foreground "steel blue")
+    (t :inherit font-lock-string-face))
+  "Face of the text a script prints in the REPL, as SLY's REPL shows it.")
+
 ;;;; Names
 
 (defconst ashly-special-forms
@@ -535,7 +541,7 @@ indents as a definition, and `ashly-indent-specs' gives the rest."
   (pcase message
     (`(:ok ,id ,value) (ashly--answer connection id t value))
     (`(:error ,id ,text) (ashly--answer connection id nil text))
-    (`(:output ,text) (ashly--repl-insert connection text))
+    (`(:output ,text) (ashly--repl-insert connection (ashly--outside-code text) 'ashly-repl-output-face))
     (`(:module ,module)
      (setf (ashly--connection-module connection) module)
      (ashly--repl-reprompt connection))))
@@ -602,6 +608,7 @@ An error the server answers with is a `user-error'."
   (setq-local lisp-indent-function #'ashly-indent-function)
   (setq-local comment-start ";")
   (setq-local parse-sexp-ignore-comments t)
+  (setq-local parse-sexp-lookup-properties t)
   (set-syntax-table ashly-mode-syntax-table)
   (add-hook 'xref-backend-functions #'ashly--xref-backend nil t)
   (add-hook 'eldoc-documentation-functions #'ashly-eldoc-function nil t)
@@ -659,6 +666,16 @@ It goes after the entry running, or before the prompt when none runs."
         (unless (bolp)
           (insert (propertize "\n" 'field 'output)))
         (set-marker prompt (point))))))
+
+(defun ashly--outside-code (text)
+  "TEXT marked as a comment, so that nothing in it is read as code."
+  (let ((text (copy-sequence text))
+        (end (length text)))
+    (if (< end 2)
+        (put-text-property 0 end 'syntax-table (string-to-syntax ".") text)
+      (put-text-property 0 1 'syntax-table (string-to-syntax "!") text)
+      (put-text-property (1- end) end 'syntax-table (string-to-syntax "!") text))
+    text))
 
 (defun ashly--repl-prompt (connection)
   "Show CONNECTION's prompt after what its REPL holds."

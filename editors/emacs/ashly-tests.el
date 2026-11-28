@@ -252,6 +252,21 @@
     (should (string-suffix-p "(first ())\n1:1: first of ()\nuser> " (ashly-tests-enter connection "(first ())")))
     (should (string-suffix-p "(print 'hi)\nhi\nhi\nuser> " (ashly-tests-enter connection "(print 'hi)")))))
 
+(ert-deftest ashly-printed-text-is-no-code ()
+  (ashly-tests-running
+    (should (string-suffix-p "(print \"(a \\\"b\")\n(a \"b\n\"(a \\\"b\"\nuser> "
+                             (ashly-tests-enter connection "(print \"(a \\\"b\")")))
+    (with-current-buffer (ashly--connection-buffer connection)
+      (goto-char (point-max))
+      (search-backward "(a \"b")
+      (should (eq (get-text-property (point) 'font-lock-face) 'ashly-repl-output-face))
+      (forward-char 3)
+      (should (nth 4 (syntax-ppss)))
+      (should-not (nth 3 (syntax-ppss)))
+      (goto-char (point-max))
+      (should (= (car (syntax-ppss)) 0))
+      (should-not (nth 4 (syntax-ppss))))))
+
 (ert-deftest ashly-return-in-an-unfinished-entry-starts-a-line ()
   (ashly-tests-running
     (with-current-buffer (ashly--connection-buffer connection)
