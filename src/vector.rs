@@ -364,14 +364,6 @@ impl Vector {
         vector
     }
 
-    pub(crate) fn repeated(&self, times: usize) -> Self {
-        let mut vector = Self::new(self.item.clone());
-        for _ in 0..if self.length() == 0 { 0 } else { times } {
-            vector.append(self);
-        }
-        vector
-    }
-
     pub(crate) fn append(&mut self, other: &Self) {
         self.take(other, 0, other.length());
     }

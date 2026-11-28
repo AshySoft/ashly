@@ -26,7 +26,7 @@ fn string_gives_any_other_value_as_it_prints() {
         r#"("(1 \"a\" :b)" "{a \"b\"}" "'x")"#
     );
     assert_eq!(load("(fn f () 1) (string (fn () 1))"), "\"#<function>\"");
-    assert_eq!(load(&format!("(length (string (repeat '(1) :n {LONG})))")), digits(2 * LONG + 1));
+    assert_eq!(load(&format!("(length (string (repeat 1 :n {LONG})))")), digits(2 * LONG + 1));
 }
 
 #[test]
@@ -443,7 +443,6 @@ fn text_too_long_to_hold_is_an_error() {
         "(pad 1 :end int64-max)",
         "(pad 1 :end int64-max :with \"\u{e9}\")",
         "(bit-string 1 :length int64-max)",
-        "(repeat \"ab\" :n int64-max)",
         "(cycle \"ab\" :to int64-max)",
     ] {
         assert_eq!(load(form), "1:1: string too long", "{form}");

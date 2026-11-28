@@ -208,7 +208,7 @@ fn put_of_a_long_vector_reaches_across_leaves() {
             "(99 0 1_999 2_100 100)",
         ),
         (
-            "(= (put (vector :uint8 (repeat '(0) :n 1000)) 300 (vector :uint8 (repeat '(9) :n 500))) (append (repeat [:uint8 0] :n 300) (repeat [:uint8 9] :n 500)... (repeat [:uint8 0] :n 200)...))",
+            "(= (put (vector :uint8 (repeat 0 :n 1000)) 300 (vector :uint8 (repeat 9 :n 500))) (append (cycle [:uint8 0] :to 300) (cycle [:uint8 9] :to 500)... (cycle [:uint8 0] :to 200)...))",
             "true",
         ),
         (
@@ -216,7 +216,7 @@ fn put_of_a_long_vector_reaches_across_leaves() {
             "true",
         ),
         (
-            "(list (repeat [:int64] :n int64-max) (length (repeat [:uint8 1 2 3] :n 1000)) (slice [1 2] :from 5) (slice [1 2 3] :from 2 :to 1))",
+            "(list (cycle [:int64] :to int64-max) (length (cycle [:uint8 1 2 3] :to 3000)) (slice [1 2] :from 5) (slice [1 2 3] :from 2 :to 1))",
             "([:int64] 3_000 [:int64] [:int64])",
         ),
     ]);

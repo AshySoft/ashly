@@ -140,7 +140,7 @@ fn put_with_several_keys_writes_over_what_nothing_else_holds() {
 
 fn goes_deep(made: &str) {
     let text = format!(
-        "(var d {{x 1}}) (for (i {LONG}) (set d {made})) (var way (repeat '(x) :n {LONG}))
+        "(var d {{x 1}}) (for (i {LONG}) (set d {made})) (var way (repeat 'x :n {LONG}))
         (var e (put d way... 'x 2))
         (list (get d way... 'x) (get e way... 'x) (has-key? e way... 'y) (= d (put e way... 'x 1)))"
     );

@@ -77,7 +77,6 @@ fn what_keeps_the_kind_of_a_vector_of_records_gives_one() {
     shown("(filter (fn (p) (= (get p 'r) 1)) v)", "(1)");
     shown("(sort v :by (fn (p) (- (get p 'r))))", "(2 1 0)");
     shown("(distinct (append v v...))", "(0 1 2)");
-    shown("(repeat v :n 2)", "(0 1 2 0 1 2)");
     shown("(first (partition v 2))", "(0 1)");
     shown("(cycle v :from 1)", "(1 2 0)");
 }
@@ -114,7 +113,7 @@ fn a_vector_of_records_of_any_size_holds_what_a_list_would() {
         ("(n :uint8) (m (vector :float p q))", ":n (mod i 200) :m (vector :float (list i 0.5))"),
         (
             "(n :int32) (m (vector :int64 a b c d e f g h i j k l m0 n0 o p q r s t u v w x y z aa ab ac ad ae af))",
-            ":n i :m (vector :int64 (repeat (list i) :n 32))",
+            ":n i :m (vector :int64 (repeat i :n 32))",
         ),
     ] {
         let text = format!(

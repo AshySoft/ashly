@@ -447,6 +447,12 @@
                      (call sorted end))))
       (inner sort series (if (= by 'identity) false (map by (collect series))) reverse)))
 
+(fn repeat (value :n 0)
+  (let ((made ()))
+    (for (_ (inner natural n))
+      (set made (cons value made)))
+    made))
+
 (fn cycle (collection :from 0 :to false)
   (inner cycle collection from to))
 

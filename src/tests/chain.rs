@@ -16,7 +16,7 @@ fn chain_gives_the_items_in_series() {
         ("(chain '(\"ab\" \"c\"))", "(\"a\" \"b\" \"c\")"),
         ("(list (chain 0) (chain {a 1 b 2}))", "(() (a 1 b 2))"),
         ("(chain (map 'collect '(2 3)))", "(0 1 0 1 2)"),
-        (&format!("(length (chain (repeat '((1 2)) :n {LONG})))"), &digits(2 * LONG)),
+        (&format!("(length (chain (repeat '(1 2) :n {LONG})))"), &digits(2 * LONG)),
     ]);
 }
 

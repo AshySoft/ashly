@@ -46,7 +46,6 @@ pub(crate) enum Builtin {
     Rows,
     Literal,
     Nth,
-    Repeat,
     Reverse,
     Distinct,
     Identity,
@@ -294,7 +293,6 @@ impl Builtin {
             "append" => Self::Append,
             "vector-type" => Self::VectorType,
             "nth" => Self::Nth,
-            "repeat" => Self::Repeat,
             "reverse" => Self::Reverse,
             "distinct" => Self::Distinct,
             "identity" => Self::Identity,
@@ -535,7 +533,6 @@ pub(crate) fn compute(
         }),
         (Builtin::Nth, [list, index]) => nth(list, index),
         (Builtin::Reverse, [collection]) => reverse(collection),
-        (Builtin::Repeat, [collection, options @ ..]) => repeat(collection, options),
         (Builtin::Distinct, [list]) => distinct(list),
         (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
         (Builtin::Identity, [value]) => Ok(value.clone()),
@@ -698,27 +695,6 @@ pub(crate) fn options<'a, const N: usize>(
     }
 }
 
-fn repeat(collection: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
-    let times = times(options, 0)?;
-    match collection {
-        Value::String(text) => {
-            let mut repeated = String::new();
-            let length = text.len().checked_mul(times).ok_or(ErrorKind::TooLong)?;
-            repeated.try_reserve_exact(length).map_err(|_| ErrorKind::TooLong)?;
-            repeated.extend(iter::repeat_n(text.as_str(), if text.is_empty() { 0 } else { times }));
-            Ok(Value::String(Rc::new(repeated)))
-        }
-        Value::Cons(_) => {
-            let elements: Vec<&Value> = items(collection).collect();
-            let repeated = iter::repeat_n(elements.iter().rev(), times).flatten();
-            Ok(repeated.fold(Value::Empty, |rest, &element| Value::cons(element.clone(), rest, None)))
-        }
-        Value::Empty => Ok(Value::Empty),
-        Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.repeated(times)))),
-        _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
-    }
-}
-
 fn reverse(collection: &Value) -> Result<Value, ErrorKind> {
     match collection {
         Value::String(text) => Ok(Value::String(Rc::new(text.chars().rev().collect()))),
@@ -737,10 +713,6 @@ fn unsigned(limit: &Value) -> Result<Value, ErrorKind> {
 fn positive(count: &Value) -> Result<usize, ErrorKind> {
     let positive = usize::try_from(whole(count)?).ok().filter(|&positive| positive > 0);
     positive.ok_or_else(|| ErrorKind::CountBelowOne(culprit(count)))
-}
-
-fn times(options: &[Value], default: usize) -> Result<usize, ErrorKind> {
-    option(options, "n")?.map_or(Ok(default), natural)
 }
 
 fn cycle(collection: &Value, from: &Value, to: &Value) -> Result<Value, ErrorKind> {

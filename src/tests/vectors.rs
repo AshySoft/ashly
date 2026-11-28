@@ -205,7 +205,7 @@ fn what_keeps_the_kind_of_a_series_gives_a_vector_of_the_same_type() {
             "([:uint8 1 2 3] [3 2 1] [1.5 -2.5] [:int8 3 2 1])",
         ),
         (
-            "(list (repeat [:uint8 0] :n 3) (repeat [1 2] :n 2) (repeat [1]) (cycle [1 2 3] :from -1 :to 4))",
+            "(list (cycle [:uint8 0] :to 3) (cycle [1 2] :to 4) (cycle [1] :to 0) (cycle [1 2 3] :from -1 :to 4))",
             "([:uint8 0 0 0] [1 2 1 2] [:int64] [3 1 2 3 1])",
         ),
         (
@@ -271,7 +271,7 @@ fn a_long_vector_reads_back_every_element() {
             "(= (vector :int16 (collect 3000)) (vector :float 3000) (append (vector :int16 1500) (vector :int16 (range 1500 2999))...))",
             "true",
         ),
-        ("(let ((v (repeat [:uint8 0] :n 70000))) (list (length v) (has? v 1)))", "(70_000 false)"),
+        ("(let ((v (cycle [:uint8 0] :to 70000))) (list (length v) (has? v 1)))", "(70_000 false)"),
         (
             "(= (reverse (reverse (vector :float 2000))) (vector :float 2000) (slice (vector :int64 3000) :to 2000))",
             "true",

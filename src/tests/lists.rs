@@ -491,34 +491,20 @@ fn listed_gives_a_list_back_and_a_list_of_anything_else() {
 }
 
 #[test]
-fn repeat_gives_a_lists_elements_over_and_over() {
+fn repeat_gives_a_list_of_copies_of_what_it_is_given() {
     assert_eq!(
-        load("(list (repeat '(a b) :n 2) (repeat '(()) :n 3) (repeat '((1)) :n 1))"),
-        "((a b a b) (() () ()) ((1)))"
+        load(
+            "(list (repeat 0 :n 3) (repeat '(a b) :n 2) (repeat \"ab\" :n 2) (repeat [:uint8 1] :n 2) (repeat {a 1} :n 1))"
+        ),
+        "((0 0 0) ((a b) (a b)) (\"ab\" \"ab\") ([:uint8 1] [:uint8 1]) ({a 1}))"
     );
-    assert_eq!(load("(list (repeat '(a)) (repeat '(a) :n 0) (repeat () :n 9223372036854775807))"), "(() () ())");
-    assert_eq!(
-        load("(let ((x \"ab\") (l '(1 2))) (list (repeat (list x) :n 2) (repeat (list l) :n 2)))"),
-        "((\"ab\" \"ab\") ((1 2) (1 2)))"
-    );
-    assert_eq!(load(&format!("(length (repeat '(a b) :n {LONG}))")), digits(2 * LONG));
+    assert_eq!(load("(list (repeat 'a) (repeat 'a :n 0) (vector :uint8 (repeat 0 :n 4)))"), "(() () [:uint8 0 0 0 0])");
+    assert_eq!(load(&format!("(length (repeat 'a :n {LONG}))")), digits(LONG));
 }
 
 #[test]
-fn repeat_gives_a_strings_text_over_and_over() {
-    assert_eq!(
-        load("(list (repeat \"-\" :n 5) (repeat \"élan \" :n 2) (repeat \"a\"))"),
-        "(\"-----\" \"élan élan \" \"\")"
-    );
-    assert_eq!(load("(repeat \"\" :n 9223372036854775807)"), "\"\"");
-    assert_eq!(load("(repeat \"ab\" :n 9223372036854775807)"), "1:1: string too long");
-}
-
-#[test]
-fn repeat_takes_a_list_or_a_string_and_a_count() {
+fn repeat_takes_a_value_and_a_count() {
     for (call, error) in [
-        ("(repeat 'a :n 2)", "not a list, a vector or a string: a"),
-        ("(repeat {a 1} :n 2)", "not a list, a vector or a string: {a 1}"),
         ("(repeat '(a) :n -1)", "count below 0: -1"),
         ("(repeat '(a) :n 2.0)", "not an integer: 2.0"),
         ("(repeat '(a) 2)", "not a keyword: 2"),

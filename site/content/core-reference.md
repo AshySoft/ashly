@@ -1821,6 +1821,9 @@ user> (range 1 5)
 [`(range first last :by 1)`](#range)
 : The integers from one to another
 
+[`(repeat value :n 0)`](#repeat)
+: A list of copies of the value
+
 [`(zip series more...)`](#zip)
 : Rows of one item from each
 
@@ -1914,6 +1917,19 @@ Gives a list of the integers from the first to the last, both included, `:by` ap
 (range 3 8 :by 2)   ; (3 5 7)
 (range 5 1 :by -2)  ; (5 3 1)
 (range 5 1)         ; ()
+```
+
+### `(repeat value :n 0)` {#repeat}
+
+Gives a list of `:n` copies of the value, whatever it is. To make a vector of them, give the list to [`vector`](#vector). To go around a list, a vector or a string's contents, use [`cycle`](#cycle).
+
+```ashly
+(repeat 0 :n 3)                   ; (0 0 0)
+(repeat '(a b) :n 2)              ; ((a b) (a b))
+(vector :uint8 (repeat 0 :n 4))   ; [:uint8 0 0 0 0]
+(cycle "-" :to 5)                 ; "-----"
+(repeat 'a)                       ; ()
+(repeat 'a :n -1)                 ; error: count below 0: -1
 ```
 
 ### `(zip series more...)` {#zip}
@@ -2694,9 +2710,6 @@ user> (take "dwarf" 3)
 [`(empty? collection)`](#empty?)
 : Whether it holds nothing
 
-[`(repeat collection :n 0)`](#repeat)
-: Its contents, over and over
-
 [`(reverse collection)`](#reverse)
 : Its contents from the end to the start
 
@@ -2755,19 +2768,6 @@ Takes a list, a vector, a table or a string.
 (empty? ())     ; true
 (empty? {a 1})  ; false
 (empty? "")     ; true
-```
-
-### `(repeat collection :n 0)` {#repeat}
-
-Takes a list, a vector or a string and gives one of the same kind, holding its contents `:n` times. To repeat a single value, make a list of it.
-
-```ashly
-(repeat '(a b) :n 2)          ; (a b a b)
-(repeat "-" :n 5)             ; "-----"
-(repeat [:uint8 0] :n 4)      ; [:uint8 0 0 0 0]
-(repeat (list (+ 1 1)) :n 3)  ; (2 2 2)
-(repeat '(a))                 ; ()
-(repeat 'a :n 5)              ; error: not a list, a vector or a string: a
 ```
 
 ### `(reverse collection)` {#reverse}
