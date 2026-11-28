@@ -307,7 +307,7 @@
     ("zero?" "(zero? number)")
     ("zip" "(zip series more...)")
     ("~=" "(~= x y :rel 0.000001 :abs 0.000001)"))
-  "Signatures of core's operators by name, as the operators page writes them.
+  "Signatures of core's operators by name, as the Core Reference writes them.
 The ashly names check keeps them current.")
 
 ;;;; Syntax
