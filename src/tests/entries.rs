@@ -95,3 +95,52 @@ fn hash_and_a_digit_reads_only_at_the_prompt_and_only_to_three() {
     assert_eq!(shown(interpreter.load_module("mine", "#2")), "src/tests/files/mine.ash:1:1: unreadable token: #2");
     assert_eq!(entered(&["(fn #1+ (x) (+ x 1))", "(#1+ 2)"]), "3");
 }
+
+fn kept(entries: &[&str]) -> (String, usize) {
+    let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
+    interpreter.load_repl();
+    interpreter.keep_history();
+    let last = entries.iter().map(|entry| shown(interpreter.load_entry(entry))).last();
+    (last.unwrap_or_default(), interpreter.history_len())
+}
+
+#[test]
+fn a_host_keeping_a_history_numbers_each_entrys_value_from_zero() {
+    assert_eq!(kept(&["(+ 1 2)", "(first ())", "'a", "(list ##0 ##1 (history 0))"]), ("(3 a 3)".to_owned(), 3));
+    assert_eq!(kept(&["'(##0 ##12)"]), ("((#/repl/history 0) (#/repl/history 12))".to_owned(), 1));
+    assert_eq!(kept(&["(history 1)"]), ("1:1: not in the history: 1".to_owned(), 0));
+    assert_eq!(kept(&["1", "##1"]), ("1:1: not in the history: 1".to_owned(), 1));
+    assert_eq!(kept(&["(history 'a)"]).0, "1:1: not an integer: a");
+    assert_eq!(
+        kept(&["(history 99_999_999_999_999_999_999)"]).0,
+        "1:1: not in the history: 99_999_999_999_999_999_999"
+    );
+}
+
+#[test]
+fn hash_hash_and_digits_read_only_at_the_prompt_of_a_host_keeping_a_history() {
+    assert_eq!(entered(&["1", "##0"]), "1:1: unreadable token: ##0");
+    for token in ["##", "##01", "##-1", "##1.5", "##a", "##99999999999999999999"] {
+        assert_eq!(kept(&[token]).0, format!("1:1: unreadable token: {token}"));
+    }
+    let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
+    interpreter.load_repl();
+    interpreter.keep_history();
+    interpreter.load_entry("1").expect("the entry loads");
+    assert_eq!(shown(interpreter.load("##0")), "1:1: unreadable token: ##0");
+}
+
+#[test]
+fn clearing_the_history_numbers_from_zero_again_and_forgets_the_last_values() {
+    let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
+    interpreter.load_repl();
+    interpreter.keep_history();
+    for entry in ["1", "2"] {
+        interpreter.load_entry(entry).expect("the entry loads");
+    }
+    interpreter.clear_history();
+    assert_eq!(interpreter.history_len(), 0);
+    assert_eq!(shown(interpreter.load_entry("(list #1 #2 #3)")), "(() () ())");
+    assert_eq!(shown(interpreter.load_entry("(list ##0 ##1)")), "1:11: not in the history: 1");
+    assert_eq!(shown(interpreter.load_entry("##0")), "(() () ())");
+}

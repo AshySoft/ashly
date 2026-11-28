@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use crate::error::{Error, ErrorKind, PROMPT, Position};
-use crate::modules::{self, OWN, RECENT, REPL, Shorts};
+use crate::modules::{self, HISTORY, OWN, RECENT, REPL, Shorts};
 use crate::numbers::read;
 use crate::printer::culprit;
 use crate::table::Table;
@@ -21,6 +21,7 @@ pub(crate) struct Reader<'a> {
     offset: usize,
     position: Position,
     open: Vec<Open>,
+    history: bool,
 }
 
 struct Open {
@@ -40,11 +41,17 @@ enum Kind {
 
 impl<'a> Reader<'a> {
     pub(crate) fn new(text: &'a str, source: u32) -> Self {
-        Self { text, offset: 0, position: Position::start(source), open: Vec::new() }
+        Self::starting(text, Position::start(source))
     }
 
     pub(crate) fn starting(text: &'a str, position: Position) -> Self {
-        Self { text, offset: 0, position, open: Vec::new() }
+        Self { text, offset: 0, position, open: Vec::new(), history: false }
+    }
+
+    #[must_use]
+    pub(crate) fn keeping_history(mut self, history: bool) -> Self {
+        self.history = history;
+        self
     }
 
     pub(crate) fn move_to(&mut self, source: u32) {
@@ -237,6 +244,10 @@ impl<'a> Reader<'a> {
             None if let Some(recent) = recent(token, at.source) => {
                 return Ok(Value::Symbol(symbols.intern(&modules::full(REPL, recent))));
             }
+            None if let Some(number) = numbered(token).filter(|_| self.history && at.source & PROMPT != 0) => {
+                let history = Value::Symbol(symbols.intern(&modules::full(REPL, HISTORY)));
+                return Ok(list(vec![history, Value::Integer(number)], at));
+            }
             None if modules::is_marked(token) == Some(false) => ErrorKind::Unreadable(culprit(token)),
             None => return symbol(token, symbols, shorts).map_err(|kind| kind.at(at)),
         };
@@ -284,6 +295,12 @@ fn symbol(token: &str, symbols: &mut Symbols, shorts: &Shorts) -> Result<Value, 
 fn recent(token: &str, source: u32) -> Option<&'static str> {
     let nth = token.strip_prefix(OWN)?.parse::<usize>().ok()?;
     RECENT.get(nth.checked_sub(1)?).copied().filter(|_| source & PROMPT != 0 && token.len() == 2)
+}
+
+fn numbered(token: &str) -> Option<i64> {
+    let digits = token.strip_prefix("##")?;
+    let canonical = digits.bytes().all(|digit| digit.is_ascii_digit()) && (digits == "0" || !digits.starts_with('0'));
+    canonical.then(|| digits.parse().ok()).flatten()
 }
 
 fn uninterned(token: &str) -> Option<Value> {

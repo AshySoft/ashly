@@ -102,6 +102,7 @@ pub struct Interpreter {
     urandom: Option<File>,
     prompt: usize,
     entering: bool,
+    history: Option<Vec<Value>>,
     definitions: HashMap<Symbol, Vec<Definition>>,
 }
 
@@ -127,6 +128,7 @@ impl Interpreter {
             urandom: None,
             prompt: 0,
             entering: false,
+            history: None,
             definitions: HashMap::new(),
         };
         interpreter.modules[0].loaded = true;
@@ -159,7 +161,7 @@ impl Interpreter {
     }
 
     pub fn read(&mut self, text: &str) -> Result<Vec<Value>, Error> {
-        let mut reader = Reader::new(text, self.prompt_source());
+        let mut reader = Reader::new(text, self.prompt_source()).keeping_history(self.history.is_some());
         let shorts = &self.modules[self.prompt].shorts;
         let forms = iter::from_fn(|| reader.form(&mut self.symbols, shorts).transpose());
         let forms = forms.map(|form| Ok(form?.1)).collect();
@@ -178,7 +180,7 @@ impl Interpreter {
         let entered = self.load_source(self.prompt_source(), text);
         self.entering = false;
         if let Ok(value) = &entered {
-            self.keep_recent(value.clone());
+            self.remember_entry(value);
         }
         entered
     }
@@ -190,16 +192,44 @@ impl Interpreter {
         }
     }
 
-    fn keep_recent(&mut self, value: Value) {
-        if !self.module(error::REPL).loaded {
-            return;
+    pub fn keep_history(&mut self) {
+        self.history.get_or_insert_with(Vec::new);
+    }
+
+    pub fn history_len(&self) -> usize {
+        self.history.as_ref().map_or(0, Vec::len)
+    }
+
+    pub fn clear_history(&mut self) {
+        if let Some(history) = &mut self.history {
+            history.clear();
         }
-        let [first, second, third] =
-            RECENT.map(|name| self.globals.id(&self.symbols.intern(&modules::full(REPL, name))));
-        let values = &mut self.globals.values;
-        values[third] = values[second].take();
-        values[second] = values[first].take();
-        values[first] = Some(value);
+        for id in self.recent() {
+            self.globals.values[id] = Some(Value::Empty);
+        }
+    }
+
+    pub(crate) fn historic(&self, number: usize) -> Option<&Value> {
+        self.history.as_ref()?.get(number)
+    }
+
+    fn remember_entry(&mut self, value: &Value) {
+        if let Some(history) = &mut self.history {
+            history.push(value.clone());
+        }
+        if let [first, second, third] = self.recent()[..] {
+            let values = &mut self.globals.values;
+            values[third] = values[second].take();
+            values[second] = values[first].take();
+            values[first] = Some(value.clone());
+        }
+    }
+
+    fn recent(&mut self) -> Vec<usize> {
+        if !self.module(error::REPL).loaded {
+            return Vec::new();
+        }
+        RECENT.iter().map(|name| self.globals.id(&self.symbols.intern(&modules::full(REPL, name)))).collect()
     }
 
     pub fn prompt_module(&self) -> &str {
@@ -227,7 +257,7 @@ impl Interpreter {
     }
 
     fn load_forms(&mut self, source: u32, text: &str, depth: usize) -> Result<Value, Error> {
-        self.load_read(Reader::new(text, source), source, depth)
+        self.load_read(Reader::new(text, source).keeping_history(self.history.is_some()), source, depth)
     }
 
     fn load_read(&mut self, mut reader: Reader, mut source: u32, depth: usize) -> Result<Value, Error> {

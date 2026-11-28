@@ -15,6 +15,7 @@ pub(crate) const OS: &str = "/os";
 pub(crate) const RANDOM: &str = "/random";
 pub(crate) const REPL: &str = "/repl";
 pub(crate) const RECENT: [&str; 3] = ["value1", "value2", "value3"];
+pub(crate) const HISTORY: &str = "history";
 pub(crate) const OWN: &str = "#";
 
 pub(crate) type Shorts = HashMap<String, Rc<str>>;

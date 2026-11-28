@@ -1225,6 +1225,7 @@ impl Interpreter {
             }
             Slow::Urandom => self.urandom()?,
             Slow::InModule => self.in_module()?,
+            Slow::History => self.history_value()?,
             Slow::Print => {
                 let (end, value) = (m.pop(), m.pop());
                 let Value::String(end) = &end else { return Err(self.fail(ErrorKind::NotAString(culprit(&end)))) };
@@ -1416,6 +1417,18 @@ impl Interpreter {
         let Value::Symbol(name) = &module else { return Err(self.fail(ErrorKind::NotAModule(culprit(&module)))) };
         self.switch_module(name.name()).map_err(|kind| self.fail(kind))?;
         self.machine.stack.push(Value::True);
+        Ok(())
+    }
+
+    fn history_value(&mut self) -> Result<(), Error> {
+        let number = self.machine.pop();
+        let found = match &number {
+            Value::Integer(number) => usize::try_from(*number).ok().and_then(|number| self.historic(number)),
+            Value::Big(_) => None,
+            _ => return Err(self.fail(ErrorKind::NotAnInteger(culprit(&number)))),
+        };
+        let value = found.cloned().ok_or_else(|| self.fail(ErrorKind::NotInHistory(culprit(&number))))?;
+        self.machine.stack.push(value);
         Ok(())
     }
 

@@ -98,6 +98,9 @@ true
 [`#1`, `#2` and `#3`](#recent)
 : The values of the last three entries
 
+[`(history number)`](#history)
+: A value the REPL showed, by its number
+
 A name you define at the prompt comes before one of `/repl`'s, so defining your own `in-module` there hides this one.
 
 ### `(in-module module)` {#in-module}
@@ -128,4 +131,17 @@ user> (first ())
 1:1: first of ()
 user> (list #1 #2)
 (30 3)
+```
+
+### `(history number)` {#history}
+
+Gives a value the REPL showed earlier, by its number. Only the Emacs package's REPL keeps this history. Each entry there that gives a value adds it, numbered from 0, and you can write `##3` for `(history 3)`. When you type `##`, every value in the REPL buffer shows its number, and the number your digits complete changes color. Clearing the REPL from its `,` menu empties the history, so numbering starts again at 0, and sets `#1`, `#2` and `#3` back to `()`. In `ashly --repl`, which keeps no history, every number is an error and `##3` can't be read.
+
+```
+user> (+ 1 2)
+3
+user> (* ##0 10)
+30
+user> (history 7)
+1:1: not in the history: 7
 ```

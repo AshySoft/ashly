@@ -144,6 +144,8 @@
 <dd>Switches the REPL to a module</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#recent"><code>#1</code>, <code>#2</code> and <code>#3</code></a></dt>
 <dd>The values of the last three entries</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#history"><code>(history number)</code></a></dt>
+<dd>A value the REPL showed, by its number</dd>
 </dl>
 <p>A name you define at the prompt comes before one of <code>/repl</code>'s, so defining your own <code>in-module</code> there hides this one.</p>
 <h3 id="in-module"><a class="zola-anchor" href="#in-module" aria-label="Anchor link for: in-module"><code>(in-module module)</code></a></h3>
@@ -164,7 +166,14 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">first</span><span> ())</span></span>
 <span class="giallo-l"><span style="color: #F75D59;">1:1: first of ()</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span style="color: #91A0B1;"> #</span><span>1 </span><span style="color: #91A0B1;">#</span><span>2)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">(30 3)</span></span></code></pre>
+<span class="giallo-l"><span style="color: #C3C8CC;">(30 3)</span></span></code></pre><h3 id="history"><a class="zola-anchor" href="#history" aria-label="Anchor link for: history"><code>(history number)</code></a></h3>
+<p>Gives a value the REPL showed earlier, by its number. Only the Emacs package's REPL keeps this history. Each entry there that gives a value adds it, numbered from 0, and you can write <code>##3</code> for <code>(history 3)</code>. When you type <code>##</code>, every value in the REPL buffer shows its number, and the number your digits complete changes color. Clearing the REPL from its <code>,</code> menu empties the history, so numbering starts again at 0, and sets <code>#1</code>, <code>#2</code> and <code>#3</code> back to <code>()</code>. In <code>ashly --repl</code>, which keeps no history, every number is an error and <code>##3</code> can't be read.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="plain"><code ><span class="giallo-l"><span>user&gt; (+ 1 2)</span></span>
+<span class="giallo-l"><span>3</span></span>
+<span class="giallo-l"><span>user&gt; (* ##0 10)</span></span>
+<span class="giallo-l"><span>30</span></span>
+<span class="giallo-l"><span>user&gt; (history 7)</span></span>
+<span class="giallo-l"><span>1:1: not in the history: 7</span></span></code></pre>
 </article>
 <nav class="pager"><a class="prev" href="https://ashyo-ai.github.io/ashly/core-reference/"><span class="dir">Previous</span><span class="t">Core Reference</span></a>
 </nav>

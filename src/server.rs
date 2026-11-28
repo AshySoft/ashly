@@ -20,6 +20,7 @@ pub(crate) fn serve(interpreter: &mut Interpreter, socket: &Path, root: &Path) -
 }
 
 pub(crate) fn serve_on(interpreter: &mut Interpreter, mut stream: UnixStream, root: &Path) -> io::Result<()> {
+    interpreter.keep_history();
     let (reading, mut printing) = (stream.try_clone()?, stream.try_clone()?);
     interpreter.print_on_screen(move |text| drop(send(&mut printing, &format!("(:output {})", quoted(text)))));
     let (stop, waiting) = (interpreter.stop_flag(), Arc::new(AtomicUsize::new(0)));
@@ -81,6 +82,10 @@ fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
     };
     let answered = match (kind.name(), parts.len()) {
         ("entry", 3) => text(2).map(|entry| entered(interpreter, entry)),
+        ("clear", 2) => {
+            interpreter.clear_history();
+            Some(Ok("()".to_owned()))
+        }
         ("in-module", 3) => text(2).map(|module| switched(interpreter, module)),
         ("load", 3) => text(2).map(|module| loaded(interpreter, module, root)),
         ("compile", 6) => match (text(2), number(3), number(4), text(5)) {
@@ -112,7 +117,10 @@ fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
 fn entered(interpreter: &mut Interpreter, entry: &str) -> Result<String, String> {
     match interpreter.read(entry) {
         Ok(forms) if forms.is_empty() => Ok("()".to_owned()),
-        _ => printed(interpreter.load_entry(entry).map_err(|error| error.to_string())),
+        _ => {
+            let value = printed(interpreter.load_entry(entry).map_err(|error| error.to_string()))?;
+            Ok(format!("({value} {})", interpreter.history_len() - 1))
+        }
     }
 }
 
@@ -232,7 +240,29 @@ mod tests {
             &[r#"(:entry 1 "(list 1 \"a\\\\b\")")"#, r#"(:entry 2 " ; none")"#, r#"(:entry 3 "(first ())")"#],
             None,
         );
-        assert_eq!(answers, [r#"(:ok 1 "(1 \"a\\\\b\")")"#, "(:ok 2 ())", r#"(:error 3 "1:1: first of ()")"#]);
+        assert_eq!(answers, [r#"(:ok 1 ("(1 \"a\\\\b\")" 0))"#, "(:ok 2 ())", r#"(:error 3 "1:1: first of ()")"#]);
+    }
+
+    #[test]
+    fn an_entrys_value_is_numbered_in_the_history_which_a_clear_starts_over() {
+        let requests = [
+            r#"(:entry 1 "(+ 1 2)")"#,
+            r#"(:entry 2 "(list ##0 #1)")"#,
+            "(:clear 3)",
+            r#"(:entry 4 "(list #1 ##0)")"#,
+            r###"(:entry 5 "##0")"###,
+        ];
+        let answers = served(&requests, None);
+        assert_eq!(
+            answers,
+            [
+                r#"(:ok 1 ("3" 0))"#,
+                r#"(:ok 2 ("(3 3)" 1))"#,
+                "(:ok 3 ())",
+                r#"(:error 4 "1:10: not in the history: 0")"#,
+                r#"(:error 5 "1:1: not in the history: 0")"#
+            ]
+        );
     }
 
     #[test]
@@ -249,7 +279,7 @@ mod tests {
 
     #[test]
     fn printed_text_is_sent_as_it_is_printed() {
-        assert_eq!(served(&[r#"(:entry 1 "(print 'hi)")"#], None), ["(:output \"hi\n\")", "(:ok 1 \"hi\")"]);
+        assert_eq!(served(&[r#"(:entry 1 "(print 'hi)")"#], None), ["(:output \"hi\n\")", r#"(:ok 1 ("hi" 0))"#]);
     }
 
     #[test]
@@ -262,7 +292,7 @@ mod tests {
                 r##"(:ok 1 "#user1/foo/hit")"##,
                 r#"(:module "user1/foo")"#,
                 r#"(:ok 2 "user1/foo")"#,
-                r#"(:ok 3 "true")"#
+                r#"(:ok 3 ("true" 0))"#
             ]
         );
     }
@@ -333,7 +363,7 @@ mod tests {
     #[test]
     fn an_interrupt_with_nothing_waiting_is_dropped() {
         let answers = served(&["(:interrupt)", r#"(:entry 1 "(+ 1 2)")"#], None);
-        assert_eq!(answers, [r#"(:ok 1 "3")"#]);
+        assert_eq!(answers, [r#"(:ok 1 ("3" 0))"#]);
     }
 
     #[test]
