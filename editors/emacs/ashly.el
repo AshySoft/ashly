@@ -253,7 +253,7 @@
     ("reduce" "(reduce function series start)")
     ("rem" "(rem number divisor)")
     ("remove" "(remove function series)")
-    ("repeat" "(repeat collection :n 0)")
+    ("repeat" "(repeat value :n 0)")
     ("replace" "(replace series part new)")
     ("rest" "(rest list)")
     ("return" "(return name value)")
