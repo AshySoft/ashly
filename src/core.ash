@@ -150,6 +150,22 @@
             (set value (call f arguments...) called true)
             value)))))
 
+(macro compose (f more...)
+  (let ((given (gensym)) (held ()))
+    (flet ((called (part arguments)
+             (if (symbol? part)
+                 `(,part ,@arguments)
+                 (let ((name (gensym)))
+                   (set held (cons (list name part) held))
+                   `(call ,name ,@arguments)))))
+      (let ((parts (reverse (cons f more))))
+        (let ((body (reduce (fn (inner part) (called part (list inner)))
+                            (rest parts)
+                            (called (first parts) (list given '...)))))
+          (if (empty? held)
+              `(fn (,given ...) ,body)
+              `(let ,held (fn (,given ...) ,body))))))))
+
 (fn ~= (x y :rel 0.000001 :abs 0.000001)
   (inner near x y rel abs))
 

@@ -404,3 +404,45 @@ fn once_takes_one_function() {
     assert_eq!(load("(once)"), "1:1: wrong number of arguments: once");
     assert_eq!(load("(once 'f 'g)"), "1:1: wrong number of arguments: once");
 }
+
+#[test]
+fn compose_calls_its_functions_from_right_to_left() {
+    assert_eq!(load("(filter (compose not zero?) [0 1 0 2 0 3])"), "[1 2 3]");
+    assert_eq!(load("(list (call (compose - +) 1 2) (call (compose list abs) -4))"), "(-3 (4))");
+}
+
+#[test]
+fn composes_last_function_takes_every_argument() {
+    assert_eq!(
+        load("(list (call (compose not =) 1 2) (call (compose not =) 1 1.0) (call (compose list +)))"),
+        "(true false (0))"
+    );
+}
+
+#[test]
+fn a_composed_name_is_a_function_as_its_file_reads_it_called_directly() {
+    assert_eq!(load("(expand '(compose not zero?))"), "(fn (g1...) (not (zero? g1...)))");
+    assert_eq!(load("(fn double (x) (* x 2)) (map (compose double abs) '(-3 4))"), "(6 8)");
+    assert_eq!(load("(flet ((twice (x) (* x 2))) (map (compose twice abs) '(-3 4)))"), "(6 8)");
+    assert_eq!(load("(let ((f 'abs)) (call (compose not f) -1))"), "1:23: undefined function: f");
+}
+
+#[test]
+fn a_composed_form_is_evaluated_once_in_order_and_called_through_call() {
+    assert_eq!(load("(expand '(compose not (is 3)))"), "(let ((g2 (is 3))) (fn (g1...) (not (call g2 g1...))))");
+    let once = "(let ((made 0)) (let ((f (compose not (begin (set made (+ made 1)) (is 3))))) (list (filter f '(1 3 3)) (filter f '(3)) made)))";
+    assert_eq!(load(once), "((1) () 1)");
+    let order = "(let ((order ())) (compose (begin (set order (cons 'a order)) 'not) (begin (set order (cons 'b order)) 'zero?)) (reverse order))";
+    assert_eq!(load(order), "(a b)");
+    assert_eq!(load("(filter (compose 'not 'zero?) [0 1])"), "[1]");
+}
+
+#[test]
+fn compose_calls_cores_call_whatever_the_file_defines() {
+    assert_eq!(load("(fn call (x...) 'mine) (map (compose not (is 3)) '(1 3))"), "(true false)");
+}
+
+#[test]
+fn compose_takes_one_function_or_more() {
+    assert_eq!(load("(compose)"), "1:1: wrong number of arguments: compose");
+}

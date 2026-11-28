@@ -314,6 +314,9 @@ user> (filter (is 'b) '(a b c))
 [`(once function)`](#once)
 : A function that calls it the first time alone
 
+[`(compose function more...)`](#compose)
+: A function calling them from right to left
+
 ### `(fn (parameter...) form more...)` {#fn-value}
 
 Special form. Gives a function that remembers the variables around it. It prints with the name of the function it is written in, a [`flet`](#flet)'s local one included, so you can tell where each one came from, and as `#<function>` when it is written in none.
@@ -388,6 +391,18 @@ Gives a function that calls the one given the first time it is called, and gives
 (call roll 6)   ; 6
 (call roll 20)  ; 6
 rolls           ; 1
+```
+
+### `(compose function more...)` {#compose}
+
+Macro. Gives a function that calls the functions from right to left, each on what the one after it gave, the last on all the arguments the function is given. A function's name is written without a quote and means what it means where `compose` stands, a local function included. Any other form is evaluated once, when the function is made, and what it gives is called with [`call`](#call).
+
+```ashly
+(filter (compose not zero?) [0 1 0 2 0 3])  ; [1 2 3]
+(call (compose not =) 1 2)                  ; true
+(call (compose - +) 1 2)                    ; -3
+(map (compose not (is 3)) '(1 3))           ; (true false)
+(compose)                                   ; error: wrong number of arguments: compose
 ```
 
 ## Choosing {#choosing}
