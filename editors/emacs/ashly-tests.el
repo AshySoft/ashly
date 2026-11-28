@@ -14,7 +14,7 @@
 
 (defvar ashly-tests-program
   (or (getenv "ASHLY_PROGRAM")
-      (expand-file-name "~/code/rust/ashyo/ashly/target/x86_64-unknown-linux-musl/debug/ashly")))
+      (expand-file-name "~/code/rust/ashly/target/x86_64-unknown-linux-musl/debug/ashly")))
 
 (defmacro ashly-tests-with-text (text &rest body)
   "Run BODY in an `ashly-mode' buffer holding TEXT, point at its start."

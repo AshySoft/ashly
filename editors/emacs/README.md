@@ -11,4 +11,4 @@ Emacs support for ashly, the scripting language of Ashyo.
 
 The runner has to be on `exec-path`, or named by `ashly-program`. Its root is the project's root, so a file's module is its path from there without `.ash`.
 
-The tests run with `emacs --batch -L . -l ashly-tests.el -f ert-run-tests-batch-and-exit`. Those that talk to a running ashly use the runner `ASHLY_PROGRAM` names, or a debug build of the ashly repository at `~/code/rust/ashyo/ashly`, and are skipped when neither exists.
+The tests run with `emacs --batch -L . -l ashly-tests.el -f ert-run-tests-batch-and-exit`. Those that talk to a running ashly use the runner `ASHLY_PROGRAM` names, or a debug build of the ashly repository at `~/code/rust/ashly`, and are skipped when neither exists.
