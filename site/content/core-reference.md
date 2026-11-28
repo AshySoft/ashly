@@ -537,6 +537,9 @@ found
 [`(sleep seconds)`](#sleep)
 : Waits
 
+[`(time form)`](#time)
+: The seconds the form took and its value
+
 ### `(begin form more...)` {#begin}
 
 Special form. Runs its forms in order. At the top of a script its forms are at the top too, so it can hold definitions.
@@ -575,6 +578,17 @@ Waits for a number of seconds, an integer or a float, and gives `()`.
 (sleep 0.25)                                ; ()
 (for (n 3) (print n :end " ") (sleep 0.1))  ; prints 0 1 2
 (sleep -1)                                  ; error: below 0: -1
+```
+
+### `(time form)` {#time}
+
+Macro. Runs the form and gives a table of `:seconds`, the time it took as a float, and `:value`, the value it gave, so `(time (sleep 0.25))` gives something like `{:seconds 0.250068066 :value ()}`. It prints nothing, so a script can read the time as a number. It uses a clock that never jumps when the system clock is set, and it times only running the form, since reading and expanding it come first.
+
+```ashly
+(keys (time (+ 1 2)))                       ; (:seconds :value)
+(get (time (+ 1 2)) :value)                 ; 3
+(<= 0.1 (get (time (sleep 0.1)) :seconds))  ; true
+(time)                                      ; error: wrong number of arguments: time
 ```
 
 ## Loops {#loops}

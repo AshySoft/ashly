@@ -3,7 +3,8 @@ use std::f64::consts::PI;
 use std::iter;
 use std::rc::Rc;
 use std::slice;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::analyzer::{elements, items};
 use crate::bits::{self, Logic};
@@ -108,6 +109,7 @@ pub(crate) enum Builtin {
     Sleep,
     Urandom,
     Time,
+    Clock,
     Unsigned,
     Abs,
     Signum,
@@ -190,6 +192,7 @@ impl Builtin {
             "sleep" => Self::Sleep,
             "urandom" => Self::Urandom,
             "time" => Self::Time,
+            "clock" => Self::Clock,
             "unsigned" => Self::Unsigned,
             "near" => Self::Near,
             "gather" => Self::Gather,
@@ -612,6 +615,7 @@ pub(crate) fn compute(
         (Builtin::IsGroup, [name]) => Ok(truth(is_group(name, symbols))),
         (Builtin::Gensym, given) => gensym(given, symbols),
         (Builtin::Time, []) => Ok(Value::Integer(time())),
+        (Builtin::Clock, []) => Ok(Value::Integer(clock())),
         (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::Symbol, [value]) => symbol(value, symbols),
         (Builtin::Number, [value]) => read_number(value),
@@ -1094,6 +1098,11 @@ fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
         return Ok(value.clone());
     }
     Ok(Value::Keyword(symbols.intern(&name(value, is_keyword)?)))
+}
+
+fn clock() -> i64 {
+    static ORIGIN: OnceLock<Instant> = OnceLock::new();
+    i64::try_from(ORIGIN.get_or_init(Instant::now).elapsed().as_nanos()).unwrap_or(i64::MAX)
 }
 
 fn time() -> i64 {

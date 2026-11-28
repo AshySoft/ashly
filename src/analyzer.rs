@@ -553,7 +553,7 @@ impl<'a> Analyzer<'a> {
 
     fn call(&mut self, operator: &Symbol, home: Home, arguments: &[&Value], at: Position) -> Analysis<Kind> {
         if let [Value::Symbol(name), arguments @ ..] = arguments
-            && is_core(self.source)
+            && is_core(home.source)
             && operator.name() == INNER
         {
             let inner = Callee::Builtin(Builtin::inner(name.name()), name.clone());

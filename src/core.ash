@@ -597,6 +597,12 @@
 (fn sleep (seconds)
   (inner sleep seconds))
 
+(macro time (form)
+  (with-gensyms (start value)
+    `(let ((,start (inner clock)))
+       (let ((,value ,form))
+         {:seconds (/ (- (inner clock) ,start) 1_000_000_000.0) :value ,value}))))
+
 (fn reduce (f series start)
   (for (item series)
     (set start (call f start item)))

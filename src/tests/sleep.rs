@@ -41,3 +41,28 @@ fn sleep_takes_seconds_not_below_zero() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
     }
 }
+
+#[test]
+fn time_gives_a_table_of_the_seconds_its_form_took_and_the_value_it_gave() {
+    assert_eq!(load("(keys (time (+ 1 2)))"), "(:seconds :value)");
+    let start = Instant::now();
+    let timed = load("(let ((timed (time (sleep 0.015)))) (list (get timed :value) (get timed :seconds)))");
+    let elapsed = start.elapsed().as_secs_f64();
+    let seconds: f64 = timed.strip_prefix("(() ").and_then(|rest| rest.strip_suffix(')')).unwrap().parse().unwrap();
+    assert!((0.015..=elapsed).contains(&seconds), "{timed} {elapsed}");
+}
+
+#[test]
+fn time_runs_its_form_once_and_lets_its_error_pass() {
+    assert_eq!(load("(var n 0) (list (get (time (inc n)) :value) n)"), "(1 1)");
+    assert_eq!(load("(list\n  (time (error \"boom\")))"), "2:9: boom");
+    assert_eq!(load("(time)"), "1:1: wrong number of arguments: time");
+    assert_eq!(load("(time 1 2)"), "1:1: wrong number of arguments: time");
+}
+
+#[test]
+fn times_clock_is_reached_by_its_expansion_alone() {
+    assert_eq!(load("(fn inner (x...) 'mine) (get (time 5) :value)"), "5");
+    assert_eq!(load("(inner 'clock)"), "1:1: undefined function: inner");
+    assert_eq!(load("(macro m () '(inner clock)) (m)"), "1:29: undefined variable: clock");
+}
