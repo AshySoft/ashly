@@ -317,6 +317,9 @@ user> (filter (is 'b) '(a b c))
 [`(compose function more...)`](#compose)
 : A function calling them from right to left
 
+[`(partial function argument...)`](#partial)
+: A function calling it with those arguments first
+
 ### `(fn (parameter...) form more...)` {#fn-value}
 
 Special form. Gives a function that remembers the variables around it. It prints with the name of the function it is written in, a [`flet`](#flet)'s local one included, so you can tell where each one came from, and as `#[function]` when it is written in none.
@@ -403,6 +406,22 @@ Macro. Gives a function that calls the functions from right to left, each on wha
 (call (compose - +) 1 2)                    ; -3
 (map (compose not (is 3)) '(1 3))           ; (true false)
 (compose)                                   ; error: wrong number of arguments: compose
+```
+
+### `(partial function argument...)` {#partial}
+
+Macro. Gives a function that calls the function with the arguments given here, followed by the ones it is called with. The function is written as [`compose`](#compose) takes one. An argument that is a number, a string, a keyword, `true`, `false`, `()` or a quoted form stands in the call as written. Any other argument is evaluated once, when the function is made, so a variable's value at that moment is the one used.
+
+```ashly
+(call (partial * 3) 4)                   ; 12
+(map (partial * 3) '(1 2))               ; (3 6)
+(call (partial - 10) 3)                  ; 7
+(map (partial map 'abs) '((-1 2) (-3)))  ; ((1 2) (3))
+(let ((n 2))
+  (let ((triple (partial * n)))
+    (set n 5)
+    (call triple 3)))                    ; 6
+(partial)                                ; error: wrong number of arguments: partial
 ```
 
 ## Choosing {#choosing}

@@ -476,6 +476,47 @@ fn compose_calls_cores_call_whatever_the_file_defines() {
 }
 
 #[test]
+fn partial_calls_its_function_with_its_arguments_before_those_it_is_given() {
+    assert_eq!(
+        load(
+            "(list (call (partial * 3) 4) (map (partial * 3) '(1 2)) (call (partial - 10) 3) (call (partial abs) -3))"
+        ),
+        "(12 (3 6) 7 3)"
+    );
+    assert_eq!(load("(map (partial map 'abs) '((-1 2) (-3)))"), "((1 2) (3))");
+}
+
+#[test]
+fn partials_constants_stand_in_its_call_as_written() {
+    assert_eq!(load("(expand '(partial * 3))"), "(fn (#:arguments1...) (* 3 #:arguments1...))");
+    assert_eq!(
+        load("(expand '(partial list 'a \"s\" :k true () 1.5))"),
+        "(fn (#:arguments1...) (list 'a \"s\" :k true () 1.5 #:arguments1...))"
+    );
+}
+
+#[test]
+fn partials_other_forms_are_evaluated_once_in_order_when_it_is_made() {
+    assert_eq!(load("(let ((n 2)) (let ((f (partial * n))) (set n 5) (call f 3)))"), "6");
+    let order = "(let ((order ())) (partial (begin (set order (cons 'a order)) '+) (begin (set order (cons 'b order)) 1) (begin (set order (cons 'c order)) 2)) (reverse order))";
+    assert_eq!(load(order), "(a b c)");
+    let once =
+        "(let ((made 0)) (let ((f (partial + (begin (set made (+ made 1)) 1)))) (list (call f 1) (call f 2) made)))";
+    assert_eq!(load(once), "(2 3 1)");
+    assert_eq!(
+        load("(list (call (partial (compose not =) 3) 3) (call (partial (compose not =) 3) 4))"),
+        "(false true)"
+    );
+}
+
+#[test]
+fn partials_function_is_named_as_its_file_reads_it_or_called_through_cores_call() {
+    assert_eq!(load("(flet ((twice (x y) (* x y 2))) (call (partial twice 3) 4))"), "24");
+    assert_eq!(load("(fn call (x...) 'mine) (map (partial (is 3)) '(3 4))"), "(true false)");
+    assert_eq!(load("(partial)"), "1:1: wrong number of arguments: partial");
+}
+
+#[test]
 fn compose_takes_one_function_or_more() {
     assert_eq!(load("(compose)"), "1:1: wrong number of arguments: compose");
 }

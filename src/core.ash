@@ -166,6 +166,22 @@
               `(fn (,given ...) ,body)
               `(let ,held (fn (,given ...) ,body))))))))
 
+(macro partial (f fixed...)
+  (let ((given (gensym :prefix 'arguments)) (held ()))
+    (flet ((once (form prefix)
+             (let ((name (gensym :prefix prefix)))
+               (set held (cons (list name form) held))
+               name))
+           (constant? (form)
+             (or (number? form) (string? form) (keyword? form) (boolean? form) (= form ())
+                 (and (list? form) (= (first form) 'quote)))))
+      (let ((function (if (and (symbol? f) (not (keyword? f))) false (once f 'function)))
+            (kept (map (fn (form) (if (constant? form) form (once form 'argument))) fixed)))
+        (let ((body (if function `(call ,function ,@kept ,given ...) `(,f ,@kept ,given ...))))
+          (if (empty? held)
+              `(fn (,given ...) ,body)
+              `(let ,(reverse held) (fn (,given ...) ,body))))))))
+
 (fn ~= (x y :rel 0.000001 :abs 0.000001)
   (inner near x y rel abs))
 
