@@ -192,6 +192,15 @@
       (search-forward "tw")
       (should-not (ashly-completion-at-point)))))
 
+(ert-deftest ashly-completion-offers-the-repls-names-in-its-buffer-alone ()
+  (let ((ashly--connections nil))
+    (ashly-tests-with-text "(in-mod"
+      (should-not (member "in-module macro" (ashly-tests-completions "in-mod"))))
+    (with-temp-buffer
+      (ashly-repl-mode)
+      (insert "(in-mod")
+      (should (member "in-module macro" (ashly-tests-completions "in-mod"))))))
+
 ;;;; With a running ashly
 
 (defvar ashly-tests-root nil)

@@ -66,8 +66,8 @@
 ;;;; Names
 
 (defconst ashly-special-forms
-  '("backquote" "begin" "block" "case" "flet" "for" "if" "in-module" "let" "load" "quote" "return"
-    "set" "vector-of" "while")
+  '("backquote" "begin" "block" "case" "flet" "for" "if" "let" "load" "quote" "return" "set"
+    "vector-of" "while")
   "Special forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-defining-forms
@@ -103,6 +103,14 @@
     "int8-max" "int8-min" "pi" "uint16-max" "uint16-min" "uint32-max" "uint32-min" "uint64-max"
     "uint64-min" "uint8-max" "uint8-min")
   "Constants of core, kept current by the ashly names check.")
+
+(defconst ashly-repl-macros
+  '("in-module")
+  "Macros of the REPL's module /repl, kept current by the ashly names check.")
+
+(defconst ashly-repl-functions
+  '()
+  "Functions of the REPL's module /repl, kept current by the ashly names check.")
 
 (defconst ashly-core-signatures
   '(("#os/time" "(#os/time)")
@@ -1051,12 +1059,15 @@ the process gives none for, from `ashly-core-signatures'."
 (add-to-list 'completion-category-defaults '(ashly-name (styles flex)))
 
 (defun ashly--core-completions ()
-  "Core's names and their kinds, from the package's own lists."
-  (let (names)
+  "Core's names and their kinds, from the package's own lists.
+In the REPL's buffer the names of the module /repl join them."
+  (let ((repl (derived-mode-p 'ashly-repl-mode))
+        names)
     (pcase-dolist (`(,kind ,written . ,listed)
                    `(("special" nil ,@ashly-special-forms) ("special" nil ,@ashly-defining-forms)
                      ("macro" t ,@ashly-core-macros) ("fn" t ,@ashly-core-functions)
-                     ("constant" t ,@ashly-core-constants)))
+                     ("constant" t ,@ashly-core-constants)
+                     ("macro" nil ,@(and repl ashly-repl-macros)) ("fn" nil ,@(and repl ashly-repl-functions))))
       (dolist (name listed)
         (push (cons name kind) names)
         (when written
