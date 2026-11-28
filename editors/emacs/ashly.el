@@ -105,7 +105,8 @@
   "Constants of core, kept current by the ashly names check.")
 
 (defconst ashly-core-signatures
-  '(("#os/urandom" "(#os/urandom count)")
+  '(("#os/time" "(#os/time)")
+    ("#os/urandom" "(#os/urandom count)")
     ("#random/int" "(#random/int limit)")
     ("*" "(* number...)")
     ("+" "(+ number...)")
