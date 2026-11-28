@@ -57,6 +57,12 @@
 (defface ashly-repl-error-face '((t :inherit error))
   "Face of an error the REPL shows.")
 
+(defface ashly-repl-hint-face '((t :inherit highlight))
+  "Face of a value's number shown while a `##' is typed in the REPL.")
+
+(defface ashly-repl-hint-match-face '((t :inherit match))
+  "Face of the number a typed `##' completes, and of the `##' itself.")
+
 (defface ashly-repl-output-face
   '((((class color) (background dark)) :foreground "VioletRed1")
     (((class color) (background light)) :foreground "steel blue")
@@ -109,7 +115,7 @@
   "Macros of the REPL's module /repl, kept current by the ashly names check.")
 
 (defconst ashly-repl-functions
-  '()
+  '("history")
   "Functions of the REPL's module /repl, kept current by the ashly names check.")
 
 (defconst ashly-core-signatures
@@ -205,6 +211,7 @@
     ("group-types" "(group-types group)")
     ("has-key?" "(has-key? holder key more...)")
     ("has?" "(has? collection value)")
+    ("history" "(history number)")
     ("identity" "(identity value)")
     ("if" "(if test value [test value]... else)")
     ("in-module" "(in-module module)")
@@ -625,6 +632,7 @@ An error the server answers with is a `user-error'."
   (add-hook 'xref-backend-functions #'ashly--xref-backend nil t)
   (add-hook 'eldoc-documentation-functions #'ashly-eldoc-function nil t)
   (add-hook 'completion-at-point-functions #'ashly-completion-at-point nil t)
+  (add-hook 'post-command-hook #'ashly--repl-hint nil t)
   (ashly--macrostep-setup)
   (add-hook 'kill-buffer-hook #'ashly--repl-killed nil t)
   (add-hook 'kill-emacs-hook #'ashly--save-histories))
@@ -730,9 +738,59 @@ It goes after the entry running, or before the prompt when none runs."
     (setf (ashly--connection-busy connection) t)
     (ashly--send connection (list :entry (substring-no-properties input))
                  (lambda (ok value)
-                   (cond ((not ok) (ashly--repl-insert connection (concat value "\n") 'ashly-repl-error-face))
-                         (value (ashly--repl-insert connection (concat value "\n"))))
+                   (pcase value
+                     ((guard (not ok))
+                      (ashly--repl-insert connection (concat value "\n") 'ashly-repl-error-face))
+                     (`(,shown ,number)
+                      (ashly--repl-insert connection (concat (propertize shown 'ashly-history number) "\n"))))
                    (ashly--repl-prompt connection)))))
+
+(defvar-local ashly--repl-hints nil
+  "The overlays showing the REPL's values' numbers while a `##' is typed.")
+
+(defun ashly--repl-reference ()
+  "The start, end and digits of the `##' around point in the REPL's input."
+  (when-let* ((process (get-buffer-process (current-buffer)))
+              (mark (process-mark process))
+              ((>= (point) mark)))
+    (let* ((start (save-excursion (skip-chars-backward "#0-9" mark) (point)))
+           (end (save-excursion (skip-chars-forward "#0-9") (point)))
+           (text (buffer-substring-no-properties start end)))
+      (save-match-data
+        (when (and (string-match "\\`##\\([0-9]*\\)\\'" text)
+                   (not (memq (char-syntax (or (char-before start) ?\s)) '(?w ?_))))
+          (list start end (match-string 1 text)))))))
+
+(defun ashly--repl-values ()
+  "The values the REPL shows, each as its start, end and number."
+  (let ((at (point-min))
+        values)
+    (while (setq at (text-property-not-all at (point-max) 'ashly-history nil))
+      (let ((end (next-single-property-change at 'ashly-history nil (point-max))))
+        (push (list at end (get-text-property at 'ashly-history)) values)
+        (setq at end)))
+    (nreverse values)))
+
+(defun ashly--repl-hint ()
+  "Show each value's number while point is in a `##' typed in the REPL's input.
+The number the digits complete, and the `##' itself, take the match face."
+  (mapc #'delete-overlay ashly--repl-hints)
+  (setq ashly--repl-hints nil)
+  (pcase (ashly--repl-reference)
+    (`(,start ,end ,digits)
+     (let ((wanted (and (string-match-p "\\`\\(0\\|[1-9][0-9]*\\)\\'" digits) (string-to-number digits)))
+           matched)
+       (pcase-dolist (`(,from ,_ ,number) (ashly--repl-values))
+         (let ((overlay (make-overlay from from))
+               (face (if (eql number wanted) 'ashly-repl-hint-match-face 'ashly-repl-hint-face)))
+           (when (eql number wanted)
+             (setq matched t))
+           (overlay-put overlay 'before-string (concat (propertize (number-to-string number) 'face face) " "))
+           (push overlay ashly--repl-hints)))
+       (unless (string-empty-p digits)
+         (let ((overlay (make-overlay start end)))
+           (overlay-put overlay 'face (if matched 'ashly-repl-hint-match-face 'font-lock-warning-face))
+           (push overlay ashly--repl-hints)))))))
 
 (defun ashly--input-whole-p (start)
   "Whether the input from START to the end holds whole forms."
@@ -784,15 +842,18 @@ It goes after the entry running, or before the prompt when none runs."
     (when connection
       (ashly--repl-note connection "restarted")
       (let ((inhibit-read-only t))
-        (delete-region (ashly--connection-prompt connection) (point-max))))
+        (delete-region (ashly--connection-prompt connection) (point-max))
+        (remove-text-properties (point-min) (point-max) '(ashly-history nil))))
     (ashly--start root (current-buffer))))
 
 (defun ashly-repl-clear ()
-  "Empty the REPL buffer up to its prompt."
+  "Empty the REPL buffer up to its prompt, and the process's history of values."
   (interactive)
   (when-let* ((connection ashly--repl-connection))
     (let ((inhibit-read-only t))
-      (delete-region (point-min) (ashly--connection-prompt connection)))))
+      (delete-region (point-min) (ashly--connection-prompt connection)))
+    (when (memq connection ashly--connections)
+      (ashly--send connection (list :clear) #'ignore))))
 
 (defun ashly--repl-killed ()
   "Save the REPL's history and end its ashly as its buffer is killed."
