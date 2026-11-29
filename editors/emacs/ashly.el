@@ -173,7 +173,7 @@
     ("cosh" "(cosh number)")
     ("count" "(count function series)")
     ("cut" "(cut series :at false)")
-    ("cycle" "(cycle collection :from 0 :to false)")
+    ("cycle" "(cycle series)")
     ("dec" "(dec name :by 1)")
     ("decimals" "(decimals number count)")
     ("digit?" "(digit? string)")
