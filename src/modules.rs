@@ -176,16 +176,16 @@ pub(crate) fn is_part(part: &str) -> bool {
 
 pub fn core_text(module: &str) -> Option<&'static str> {
     match module {
-        CORE => Some(include_str!("core.ash")),
-        REPL => Some(include_str!("repl.ash")),
+        CORE => Some(include_str!("ash/core.ash")),
+        REPL => Some(include_str!("ash/internal/repl.ash")),
         _ => standard(module),
     }
 }
 
 pub(crate) fn standard(module: &str) -> Option<&'static str> {
     match module {
-        OS => Some(include_str!("os.ash")),
-        RANDOM => Some(include_str!("random.ash")),
+        OS => Some(include_str!("ash/os.ash")),
+        RANDOM => Some(include_str!("ash/random.ash")),
         _ => None,
     }
 }
