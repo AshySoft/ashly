@@ -130,7 +130,7 @@ fn for_goes_over_a_strings_characters() {
         load("(let ((l ())) (for ((c n) (zip \"ab\" (range 0 9))) (set l (cons (list c n) l))) l)"),
         "((\"b\" 1) (\"a\" 0))"
     );
-    assert_eq!(load(&format!("(count 'string? (cycle \"ab\" :to {}))", 2 * LONG)), digits(2 * LONG));
+    assert_eq!(load(&format!("(count 'string? (join (take (cycle \"ab\") {})))", 2 * LONG)), digits(2 * LONG));
 }
 
 #[test]

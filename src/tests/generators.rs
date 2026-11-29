@@ -255,3 +255,48 @@ fn next_takes_a_generator_alone() {
 fn next_leaves_the_count_gensym_names_by_alone() {
     each(&[("(let ((a (gensym)) (x (next (counter 1)))) (list a (gensym)))", "(#:g1 #:g2)")]);
 }
+
+#[test]
+fn cycle_gives_an_endless_generator_of_a_series_items() {
+    each(&[
+        ("(list (generator? (cycle '(a))) (collect (take (cycle '(a b c)) 7)))", "(true (a b c a b c a))"),
+        ("(collect (take (drop (cycle '(a b c d)) 1) 4))", "(b c d a)"),
+        (
+            "(list (join (take (cycle \"élan\") 6)) (vector :uint8 (take (cycle [:uint8 1 2]) 3)))",
+            "(\"élanél\" [:uint8 1 2 1])",
+        ),
+        (
+            "(list (collect (take (cycle {a 1 b 2}) 3)) (collect (take (cycle 3) 7)))",
+            "(((a 1) (b 2) (a 1)) (0 1 2 0 1 2 0))",
+        ),
+        (&format!("(length (collect (take (cycle '(a b c)) {LONG})))"), &digits(LONG)),
+    ]);
+}
+
+#[test]
+fn cycle_asks_a_generator_until_it_ends_and_goes_around_what_it_gave() {
+    let asked = "(let ((asked 0))
+  (let ((g (cycle (generator (fn (end) (set asked (+ asked 1)) (if (> asked 2) end asked))))))
+    (list (collect (take g 5)) asked)))";
+    assert_eq!(load(asked), "((1 2 1 2 1) 3)");
+}
+
+#[test]
+fn cycle_of_an_empty_series_has_ended() {
+    assert_eq!(
+        load("(map 'collect (list (cycle ()) (cycle \"\") (cycle 0) (cycle [:uint8]) (cycle (generator 0))))"),
+        "(() () () () ())"
+    );
+}
+
+#[test]
+fn cycle_takes_one_series() {
+    for (call, error) in [
+        ("(cycle 'a)", "not a list, a vector, a table, a string, an integer or a generator: a"),
+        ("(cycle 1.5)", "not a list, a vector, a table, a string, an integer or a generator: 1.5"),
+        ("(cycle)", "wrong number of arguments: cycle"),
+        ("(cycle '(a) :to 3)", "wrong number of arguments: cycle"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
+    }
+}

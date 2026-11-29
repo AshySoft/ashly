@@ -231,10 +231,6 @@ fn positions_and_counts_past_64_bits_are_past_every_end() {
             "((1 2) (1 2) () (1 2))",
         ),
         ("(nth '(1 2) (expt 2 64))", "1:1: no such element: 18_446_744_073_709_551_616"),
-        (
-            "(list (cycle '(a b c) :from (expt 10 30) :to (+ (expt 10 30) 4)) (cycle '(a b c) :from (- (expt 10 30))))",
-            "((b c a b) (c a b))",
-        ),
         ("(repeat 1 :n (- (expt 2 64)))", "1:1: count below 0: -18_446_744_073_709_551_616"),
     ]);
 }

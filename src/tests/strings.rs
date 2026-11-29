@@ -443,7 +443,6 @@ fn text_too_long_to_hold_is_an_error() {
         "(pad 1 :end int64-max)",
         "(pad 1 :end int64-max :with \"\u{e9}\")",
         "(bit-string 1 :length int64-max)",
-        "(cycle \"ab\" :to int64-max)",
     ] {
         assert_eq!(load(form), "1:1: string too long", "{form}");
     }

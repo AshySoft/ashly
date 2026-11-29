@@ -1953,13 +1953,13 @@ Gives a list of the integers from the first to the last, both included, `:by` ap
 
 ### `(repeat value :n 0)` {#repeat}
 
-Gives a list of `:n` copies of the value, whatever it is. To make a vector of them, give the list to [`vector`](#vector). To go around a list, a vector or a string's contents, use [`cycle`](#cycle).
+Gives a list of `:n` copies of the value, whatever it is. To make a vector of them, give the list to [`vector`](#vector). To go around a series' items, use [`cycle`](#cycle).
 
 ```ashly
 (repeat 0 :n 3)                   ; (0 0 0)
 (repeat '(a b) :n 2)              ; ((a b) (a b))
 (vector :uint8 (repeat 0 :n 4))   ; [:uint8 0 0 0 0]
-(cycle "-" :to 5)                 ; "-----"
+(join (take (cycle "-") 5))       ; "-----"
 (repeat 'a)                       ; ()
 (repeat 'a :n -1)                 ; error: count below 0: -1
 ```
@@ -2207,6 +2207,9 @@ x
 [`(next generator)`](#next)
 : Its next item
 
+[`(cycle series)`](#cycle)
+: Its items again and again, without end
+
 A generator is a value of its own type that gives the next item each time it is called. [`generator`](#generator) makes one from a function of one argument, which gives that argument back when there is no more. A function itself is no generator, and giving one where a series is wanted is an error. [`for`](#for) goes over a generator, and so does every function that goes over a series, each passing it a value of its own as the end.
 
 Nothing runs until an item is asked for, so a generator can go on forever, and it can be gone over once. A generator prints as the [function](#fn-value) it calls does, such as `#[generator in #/map]` for one [`map`](#map) made.
@@ -2250,6 +2253,19 @@ Gives the generator's next item. A generator with no more, and anything that is 
   (list (next g) (next g)))  ; (a b)
 (next (generator ()))        ; error: no next item: #[generator in #/generator]
 (next '(a b))                ; error: not a generator: (a b)
+```
+
+### `(cycle series)` {#cycle}
+
+Gives a generator that goes around the items of a series without end, starting over from the first each time they run out. Use [`drop`](#drop) to choose where it starts and [`take`](#take) to choose how many items you keep. A table's items are its `(key value)` lists, and an integer counts up to itself again. A generator given to `cycle` is asked for its items until it ends, and `cycle` keeps them to go around again. An empty series gives a generator that has already ended.
+
+```ashly
+(collect (take (cycle '(a b c)) 7))             ; (a b c a b c a)
+(collect (take (drop (cycle '(a b c d)) 1) 4))  ; (b c d a)
+(join (take (cycle "ab") 5))                    ; "ababa"
+(collect (take (cycle 2) 5))                    ; (0 1 0 1 0)
+(collect (cycle ()))                            ; ()
+(cycle 'a)                                      ; error: not a list, a vector, a table, a string, an integer or a generator: a
 ```
 
 ## Mappings {#mappings}
@@ -2775,9 +2791,6 @@ user> (take "dwarf" 3)
 [`(slice series :from 0 :to false)`](#slice)
 : The items between two positions
 
-[`(cycle collection :from 0 :to false)`](#cycle)
-: Its contents, going around
-
 [`(has? collection value)`](#has?)
 : Whether it holds a value
 
@@ -2914,17 +2927,6 @@ Takes a [series](#series) and gives the same kind, holding the items from `:from
 (slice {a 1 b 2 c 3} :from 1)                   ; {b 2 c 3}
 (collect (slice (generator (always 0)) :to 3))  ; (0 0 0)
 (slice '(a b) :from -1)                         ; error: count below 0: -1
-```
-
-### `(cycle collection :from 0 :to false)` {#cycle}
-
-Takes a list, a vector or a string and gives the same kind, going around it from `:from` up to `:to`. Positions go around in both directions, so -1 is the last. `false` for `:to` goes once around.
-
-```ashly
-(cycle '(a b c d) :from 1)         ; (b c d a)
-(cycle '(a b c) :to 7)             ; (a b c a b c a)
-(cycle '(a b c d) :from -1 :to 2)  ; (d a b)
-(cycle "elf" :from 1)              ; "lfe"
 ```
 
 ### `(has? collection value)` {#has?}

@@ -485,8 +485,26 @@
       (set made (cons value made)))
     made))
 
-(fn cycle (collection :from 0 :to false)
-  (inner cycle collection from to))
+(fn cycle (series)
+  (let ((source (generator series)) (seen ()) (around ()) (left ()))
+    (generator (fn (end)
+                 (if (empty? around)
+                     (let ((item (call source end)))
+                       (if (= item end)
+                           (if (empty? seen)
+                               end
+                               (begin
+                                 (set around (reverse seen))
+                                 (set left (rest around))
+                                 (first around)))
+                           (begin
+                             (set seen (cons item seen))
+                             item)))
+                     (begin
+                       (if (empty? left) (set left around) ())
+                       (let ((item (first left)))
+                         (set left (rest left))
+                         item)))))))
 
 (fn interleave (series more...)
   (let ((rows (zip series more...)))

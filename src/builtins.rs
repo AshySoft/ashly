@@ -13,8 +13,7 @@ use crate::lanes::{self, rows};
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
 use crate::modules;
 use crate::numbers::{
-    absolute, float, gcd, int, integer, is_even, is_integer, is_negative, lcm, minus, number, order, power, sign, step,
-    whole, within,
+    absolute, float, gcd, int, integer, is_even, is_integer, is_negative, lcm, number, order, power, sign, step, whole,
 };
 use crate::path::{get_along, has_along, has_key};
 use crate::printer::{Ungrouped, culprit};
@@ -73,7 +72,6 @@ pub(crate) enum Builtin {
     Replace,
     Sequence,
     Sort,
-    Cycle,
     Table,
     Put,
     PutNth,
@@ -219,7 +217,6 @@ impl Builtin {
             "replace" => Self::Replace,
             "sequence" => Self::Sequence,
             "sort" => Self::Sort,
-            "cycle" => Self::Cycle,
             _ => unreachable!("core names no other"),
         }
     }
@@ -550,7 +547,6 @@ pub(crate) fn compute(
         (Builtin::Chain, [series]) => chain(series),
         (Builtin::Opened, [item]) => opened(item),
         (Builtin::Flatten, [series]) => flatten(series),
-        (Builtin::Cycle, [collection, from, to]) => cycle(collection, from, to),
         (Builtin::Whole, [value]) => integer(value).cloned(),
         (Builtin::Take, [series, count]) => take(series, whole(count)?),
         (Builtin::Drop, [series, count]) => drop(series, whole(count)?),
@@ -725,38 +721,6 @@ fn unsigned(limit: &Value) -> Result<Value, ErrorKind> {
 fn positive(count: &Value) -> Result<usize, ErrorKind> {
     let positive = usize::try_from(whole(count)?).ok().filter(|&positive| positive > 0);
     positive.ok_or_else(|| ErrorKind::CountBelowOne(culprit(count)))
-}
-
-fn cycle(collection: &Value, from: &Value, to: &Value) -> Result<Value, ErrorKind> {
-    let from = integer(from)?;
-    let to = if matches!(to, Value::False) { None } else { Some(integer(to)?) };
-    match collection {
-        Value::String(text) => {
-            let characters: Vec<char> = text.chars().collect();
-            let mut cycled = String::new();
-            let around = around(characters.len(), from, to);
-            cycled.try_reserve(around.size_hint().0).map_err(|_| ErrorKind::TooLong)?;
-            cycled.extend(around.map(|at| characters[at]));
-            Ok(Value::String(Rc::new(cycled)))
-        }
-        Value::Cons(_) | Value::Empty => {
-            let elements: Vec<&Value> = items(collection).collect();
-            let around = around(elements.len(), from, to);
-            Ok(around.rev().fold(Value::Empty, |rest, at| Value::cons(elements[at].clone(), rest, None)))
-        }
-        Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.picked(around(vector.length(), from, to))))),
-        _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
-    }
-}
-
-fn around(length: usize, from: &Value, to: Option<&Value>) -> impl DoubleEndedIterator<Item = usize> {
-    let count = match to {
-        _ if length == 0 => 0,
-        None => length,
-        Some(to) => whole(&minus(to, from)).map_or(0, |count| usize::try_from(count).unwrap_or(0)),
-    };
-    let start = if length == 0 { 0 } else { within(from, length) };
-    (0..count).map(move |at| (start + at) % length)
 }
 
 pub(crate) fn natural(count: &Value) -> Result<usize, ErrorKind> {

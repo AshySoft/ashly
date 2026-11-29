@@ -14,7 +14,7 @@ fn flatten_opens_every_list_among_the_items() {
             "((1 2 3 4) () () (1 2))",
         ),
         ("(flatten '((((1)) 2) (3 ((4) 5))))", "(1 2 3 4 5)"),
-        (&format!("(length (flatten (cycle '((1) 2) :to {})))", 2 * LONG), &digits(2 * LONG)),
+        (&format!("(length (flatten (collect (take (cycle '((1) 2)) {}))))", 2 * LONG), &digits(2 * LONG)),
         (&format!("(let ((l '(1))) (for (_ {LONG}) (set l (list l 2))) (length (flatten l)))"), &digits(LONG + 1)),
     ]);
 }

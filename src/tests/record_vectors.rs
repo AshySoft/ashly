@@ -78,7 +78,6 @@ fn what_keeps_the_kind_of_a_vector_of_records_gives_one() {
     shown("(sort v :by (fn (p) (- (get p 'r))))", "(2 1 0)");
     shown("(distinct (append v v...))", "(0 1 2)");
     shown("(first (partition v 2))", "(0 1)");
-    shown("(cycle v :from 1)", "(1 2 0)");
 }
 
 #[test]
