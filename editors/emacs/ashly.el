@@ -193,7 +193,7 @@
     ("drop-while" "(drop-while function series)")
     ("empty?" "(empty? collection)")
     ("ends-with?" "(ends-with? series part)")
-    ("error" "(error message)")
+    ("error" "(error message :kind :error)")
     ("even?" "(even? integer)")
     ("every?" "(every? function series)")
     ("expand" "(expand form)")
