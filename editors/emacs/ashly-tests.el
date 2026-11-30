@@ -173,6 +173,21 @@
         (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
         (should (equal shown "(map function series)"))))))
 
+(ert-deftest ashly-eldoc-shows-a-standard-modules-signatures-by-any-of-its-names ()
+  (ashly-tests-with-text "(#/bits/and 1 2) (#b/and 1 2)"
+    (let (shown)
+      (let ((ashly--connections nil))
+        (search-forward "and 1")
+        (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
+        (should (equal shown "(#bits/and integer...)")))
+      (cl-letf (((symbol-function 'ashly--find-connection) (lambda () 'connection))
+                ((symbol-function 'ashly--module) (lambda (_) "user"))
+                ((symbol-function 'ashly--send) (lambda (_ _ callback) (funcall callback t '(:core "#/bits/and")))))
+        (setq shown nil)
+        (search-forward "#b/and 1")
+        (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
+        (should (equal shown "(#bits/and integer...)"))))))
+
 (defun ashly-tests-completions (prefix)
   "What `ashly-completion-at-point' offers for PREFIX at point, with annotations."
   (pcase-let* ((`(,_ ,_ ,table . ,properties) (ashly-completion-at-point))

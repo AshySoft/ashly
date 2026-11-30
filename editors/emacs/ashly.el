@@ -1099,14 +1099,19 @@ CALL is what `ashly--call-at-point' gives.  The value is a start and an end."
                signatures "\n")))
 
 (defun ashly--core-signatures (operator)
-  "The signatures of core's OPERATOR, written plainly or after #/."
-  (cdr (assoc (if (string-match "\\`#/\\([^/]+\\)\\'" operator) (match-string 1 operator) operator)
+  "The signatures of core's OPERATOR, written plainly or after #/.
+A name of a standard module's is found by its full name too, as
+#/bits/and for #bits/and."
+  (cdr (assoc (cond ((string-match "\\`#/\\([^/]+\\)\\'" operator) (match-string 1 operator))
+                    ((string-match "\\`#/\\([^/]+/[^/]+\\)\\'" operator) (concat "#" (match-string 1 operator)))
+                    (t operator))
               ashly-core-signatures)))
 
 (defun ashly-eldoc-function (callback &rest _)
   "Give CALLBACK the signatures of the call around point.
-Those of a name the process knows come from it, and core's, or any
-the process gives none for, from `ashly-core-signatures'."
+Those of a name the process knows come from it, and core's, those of
+a standard module the process names, or any the process gives none
+for, from `ashly-core-signatures'."
   (when-let* ((call (ashly--call-at-point)))
     (let* ((operator (car call))
            (connection (ashly--find-connection))
@@ -1117,7 +1122,11 @@ the process gives none for, from `ashly-core-signatures'."
           (funcall show (ashly--core-signatures operator))
         (ashly--send connection (list :signature module operator)
                      (lambda (ok value)
-                       (funcall show (if (and ok (consp value)) value (ashly--core-signatures operator)))))
+                       (funcall show (pcase value
+                                       ((guard (not ok)) (ashly--core-signatures operator))
+                                       (`(:core ,name) (ashly--core-signatures name))
+                                       ((pred consp) value)
+                                       (_ (ashly--core-signatures operator))))))
         t))))
 
 ;;;; Completion
