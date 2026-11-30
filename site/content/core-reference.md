@@ -2489,10 +2489,10 @@ user> (vector :float '(1 2))
 [1.0 2.0]
 ```
 
-[`(vector-of element...)`](#vector-literal)
+[`(vector-of element more...)`](#vector-literal)
 : A vector of the numbers or records
 
-[`[element...]`](#vector-literal)
+[`[element more...]`](#vector-literal)
 : A vector, written out
 
 [`[type element...]`](#vector-literal)
@@ -2513,7 +2513,7 @@ The types are `:int8`, `:int16`, `:int32`, `:int64`, `:uint8`, `:uint16`, `:uint
 
 What gives the same kind as it is given, such as [`filter`](#filter), [`slice`](#slice) or [`sort`](#sort), gives a vector of the same type. [`map`](#map) gives a list.
 
-### `(vector-of element...)`<br>`[element...]`<br>`[type element...]` {#vector-literal}
+### `(vector-of element more...)`<br>`[element more...]`<br>`[type element...]` {#vector-literal}
 
 Special form. The elements are evaluated in order, and one followed by [`...`](#spread) is a sequence that spreads. Without a type, floats make a vector of `:float`, integers one of `:int64` and [records](#record-vectors) one of their type. A type standing first is a keyword such as `:uint8`, or the quoted name of a record type, as [`vector`](#vector) takes it.
 

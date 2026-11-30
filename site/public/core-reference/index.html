@@ -1478,9 +1478,9 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">vector :float</span><span> &#39;(</span><span style="color: #F6AB6B;">1 2</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">[1.0 2.0]</span></span></code></pre>
 <dl>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-literal"><code>(vector-of element...)</code></a></dt>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-literal"><code>(vector-of element more...)</code></a></dt>
 <dd>A vector of the numbers or records</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-literal"><code>[element...]</code></a></dt>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-literal"><code>[element more...]</code></a></dt>
 <dd>A vector, written out</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-literal"><code>[type element...]</code></a></dt>
 <dd>A vector of a type, written out</dd>
@@ -1494,7 +1494,7 @@
 <p>A vector holds numbers of one type and nothing else, each in as many bytes as the type has, or <a href="https://ashyo-ai.github.io/ashly/core-reference/#record-vectors">records</a> of one type. Reading one is as quick at the end as at the start, and <a href="https://ashyo-ai.github.io/ashly/core-reference/#put"><code>put</code></a> and <a href="https://ashyo-ai.github.io/ashly/core-reference/#append"><code>append</code></a> make a new one that shares what stays the same. It never changes once made.</p>
 <p>The types are <code>:int8</code>, <code>:int16</code>, <code>:int32</code>, <code>:int64</code>, <code>:uint8</code>, <code>:uint16</code>, <code>:uint32</code>, <code>:uint64</code> and <code>:float</code>. A number past a type's <a href="https://ashyo-ai.github.io/ashly/core-reference/#limits">limits</a> is an error, and <a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>uint8</code></a> and its kin wrap one beforehand. An integer put among floats becomes one, and a float put among integers is an error.</p>
 <p>What gives the same kind as it is given, such as <a href="https://ashyo-ai.github.io/ashly/core-reference/#filter"><code>filter</code></a>, <a href="https://ashyo-ai.github.io/ashly/core-reference/#slice"><code>slice</code></a> or <a href="https://ashyo-ai.github.io/ashly/core-reference/#sort"><code>sort</code></a>, gives a vector of the same type. <a href="https://ashyo-ai.github.io/ashly/core-reference/#map"><code>map</code></a> gives a list.</p>
-<h3 id="vector-literal"><a class="zola-anchor" href="#vector-literal" aria-label="Anchor link for: vector-literal"><code>(vector-of element...)</code><br><code>[element...]</code><br><code>[type element...]</code></a></h3>
+<h3 id="vector-literal"><a class="zola-anchor" href="#vector-literal" aria-label="Anchor link for: vector-literal"><code>(vector-of element more...)</code><br><code>[element more...]</code><br><code>[type element...]</code></a></h3>
 <p>Special form. The elements are evaluated in order, and one followed by <a href="https://ashyo-ai.github.io/ashly/core-reference/#spread"><code>...</code></a> is a sequence that spreads. Without a type, floats make a vector of <code>:float</code>, integers one of <code>:int64</code> and <a href="https://ashyo-ai.github.io/ashly/core-reference/#record-vectors">records</a> one of their type. A type standing first is a keyword such as <code>:uint8</code>, or the quoted name of a record type, as <a href="https://ashyo-ai.github.io/ashly/core-reference/#vector"><code>vector</code></a> takes it.</p>
 <p>A literal without a type needs an element that does not spread, so it always has one to take its type from. <code>[]</code> and <code>[more...]</code> are errors before anything runs, and are written with their type, as <code>[:int64]</code> or <code>[:float more...]</code>. An empty vector prints with its type.</p>
 <p>Brackets holding only numbers are read as the vector itself. Others are read as a list, which a macro can take apart, as <code>'[x 2]</code> is <code>(vector-of x 2)</code>.</p>
