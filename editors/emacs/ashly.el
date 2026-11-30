@@ -85,23 +85,22 @@
   "Macros of core, kept current by the ashly names check.")
 
 (defconst ashly-core-functions
-  '("*" "+" "-" "/" "<" "<=" "=" ">" ">=" "abs" "acos" "acosh" "alist?" "alpha?" "alphanumeric?"
-    "always" "any?" "append" "ascii?" "asin" "asinh" "atan" "atanh" "bit-and" "bit-count" "bit-field"
-    "bit-length" "bit-not" "bit-or" "bit-rotate" "bit-set?" "bit-shift" "bit-string" "bit-xor"
-    "boolean?" "broadcast" "call" "ceiling" "chain" "collect" "cons" "cos" "cosh" "count" "cut"
-    "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until" "drop-while" "empty?"
-    "ends-with?" "error" "even?" "every?" "expand" "expand-all" "expt" "filter" "find" "first"
-    "flatten" "float" "float?" "floor" "fn?" "format" "gcd" "generator" "generator?" "gensym" "get"
-    "get-each" "group-types" "has-key?" "has?" "identity" "int" "int16" "int32" "int64" "int8" "int?"
-    "interleave" "is" "join" "keys" "keyword" "keyword?" "lcm" "length" "list" "list?" "listed" "log"
-    "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next" "not" "nth" "number" "number?"
-    "odd?" "once" "only" "pad" "pairs" "partition" "plist?" "plus?" "position" "print" "put"
-    "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace" "rest" "reverse" "round" "search"
-    "separate" "sign" "sin" "sinh" "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "string"
-    "string?" "symbol" "symbol?" "table" "table?" "take" "take-until" "take-while" "tan" "tanh"
-    "title-case" "trim" "type" "type-group?" "type-groups" "type?" "uint16" "uint32" "uint64" "uint8"
-    "up-case" "uppercase?" "values" "vector" "vector-type" "vector?" "whitespace?" "wide*" "with"
-    "without" "wrap*" "wrap+" "wrap-" "zero?" "zip" "~=")
+  '("*" "+" "-" "/" "<" "<=" "=" ">" ">=" "abs" "alist?" "alpha?" "alphanumeric?" "always" "any?"
+    "append" "ascii?" "bit-and" "bit-count" "bit-field" "bit-length" "bit-not" "bit-or" "bit-rotate"
+    "bit-set?" "bit-shift" "bit-string" "bit-xor" "boolean?" "broadcast" "call" "ceiling" "chain"
+    "collect" "cons" "count" "cut" "cycle" "decimals" "digit?" "distinct" "down-case" "drop"
+    "drop-until" "drop-while" "empty?" "ends-with?" "error" "even?" "every?" "expand" "expand-all"
+    "expt" "filter" "find" "first" "flatten" "float" "float?" "floor" "fn?" "format" "gcd"
+    "generator" "generator?" "gensym" "get" "get-each" "group-types" "has-key?" "has?" "identity"
+    "int" "int16" "int32" "int64" "int8" "int?" "interleave" "is" "join" "keys" "keyword" "keyword?"
+    "lcm" "length" "list" "list?" "listed" "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod"
+    "next" "not" "nth" "number" "number?" "odd?" "once" "only" "pad" "pairs" "partition" "plist?"
+    "plus?" "position" "print" "put" "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace"
+    "rest" "reverse" "round" "search" "separate" "sign" "sleep" "slice" "sort" "split" "sqrt"
+    "starts-with?" "string" "string?" "symbol" "symbol?" "table" "table?" "take" "take-until"
+    "take-while" "title-case" "trim" "type" "type-group?" "type-groups" "type?" "uint16" "uint32"
+    "uint64" "uint8" "up-case" "uppercase?" "values" "vector" "vector-type" "vector?" "whitespace?"
+    "wide*" "with" "without" "wrap*" "wrap+" "wrap-" "zero?" "zip" "~=")
   "Functions of core, kept current by the ashly names check.")
 
 (defconst ashly-core-constants
@@ -119,7 +118,20 @@
   "Functions of the REPL's module /repl, kept current by the ashly names check.")
 
 (defconst ashly-core-signatures
-  '(("#os/time" "(#os/time)")
+  '(("#math/acos" "(#math/acos number)")
+    ("#math/acosh" "(#math/acosh number)")
+    ("#math/asin" "(#math/asin number)")
+    ("#math/asinh" "(#math/asinh number)")
+    ("#math/atan" "(#math/atan y :x 1)")
+    ("#math/atanh" "(#math/atanh number)")
+    ("#math/cos" "(#math/cos angle)")
+    ("#math/cosh" "(#math/cosh number)")
+    ("#math/log" "(#math/log number :base 2.718281828459045)")
+    ("#math/sin" "(#math/sin angle)")
+    ("#math/sinh" "(#math/sinh number)")
+    ("#math/tan" "(#math/tan angle)")
+    ("#math/tanh" "(#math/tanh number)")
+    ("#os/time" "(#os/time)")
     ("#os/urandom" "(#os/urandom count)")
     ("#random/int" "(#random/int limit)")
     ("*" "(* number...)")
@@ -132,8 +144,6 @@
     (">" "(> value more...)")
     (">=" "(>= value more...)")
     ("abs" "(abs number)")
-    ("acos" "(acos number)")
-    ("acosh" "(acosh number)")
     ("alist?" "(alist? value)")
     ("alpha?" "(alpha? string)")
     ("alphanumeric?" "(alphanumeric? string)")
@@ -142,10 +152,6 @@
     ("any?" "(any? function series)")
     ("append" "(append sequence value...)")
     ("ascii?" "(ascii? string)")
-    ("asin" "(asin number)")
-    ("asinh" "(asinh number)")
-    ("atan" "(atan y :x 1)")
-    ("atanh" "(atanh number)")
     ("backquote" "(backquote form)")
     ("begin" "(begin form more...)")
     ("bit-and" "(bit-and integer...)")
@@ -169,8 +175,6 @@
     ("collect" "(collect series)")
     ("compose" "(compose function more...)")
     ("cons" "(cons value list)")
-    ("cos" "(cos angle)")
-    ("cosh" "(cosh number)")
     ("count" "(count function series)")
     ("cut" "(cut series :at false)")
     ("cycle" "(cycle series)")
@@ -235,7 +239,6 @@
     ("list?" "(list? value)")
     ("listed" "(listed value)")
     ("load" "(load module)" "(load module :as short)")
-    ("log" "(log number :base 2.718281828459045)")
     ("lowercase?" "(lowercase? string)")
     ("macro" "(macro name (parameter...) form more...)")
     ("map" "(map function series)")
@@ -281,8 +284,6 @@
     ("separate" "(separate function series)")
     ("set" "(set name value [name value]...)")
     ("sign" "(sign number)")
-    ("sin" "(sin angle)")
-    ("sinh" "(sinh number)")
     ("sleep" "(sleep seconds)")
     ("slice" "(slice series :from 0 :to false)")
     ("sort" "(sort series :by 'identity :reverse false)")
@@ -298,8 +299,6 @@
     ("take" "(take series count)")
     ("take-until" "(take-until function series)")
     ("take-while" "(take-while function series)")
-    ("tan" "(tan angle)")
-    ("tanh" "(tanh number)")
     ("time" "(time form)")
     ("title-case" "(title-case string)")
     ("trim" "(trim string :of false :start true :end true)")
