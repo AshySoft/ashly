@@ -1,4 +1,4 @@
-use super::load;
+use super::{interpreter, load, shown};
 
 fn random(text: &str) -> String {
     load(&format!("(load /random)\n{text}"))
@@ -8,6 +8,40 @@ fn random(text: &str) -> String {
 fn random_is_loaded_by_a_file_that_asks_for_it() {
     assert_eq!(load("(#random/int 0)"), "1:1: no module is loaded as random: #random/int");
     assert_eq!(random("(list (#random/int 0) (#/random/int 0) (int 1.5))"), "(0 0 1)");
+}
+
+#[test]
+fn a_standard_modules_names_are_reached_only_in_a_file_that_loads_it() {
+    assert_eq!(load("(#/random/int 0)"), "1:1: /random is not loaded here: #/random/int");
+    assert_eq!(load("(fn f () #/random/x)"), "1:1: /random is not loaded here: #/random/x");
+    assert_eq!(load("(list '#/random/int)"), "(#/random/int)");
+    let mut interpreter = interpreter();
+    interpreter.load_module("lib/dice", "(load /random :as r)").unwrap();
+    assert_eq!(
+        shown(interpreter.load_module("lib/game", "(#/random/int 0)")),
+        "lib/game.ash:1:1: /random is not loaded here: #/random/int"
+    );
+    assert_eq!(shown(interpreter.load("(#/random/int 0)")), "1:1: /random is not loaded here: #/random/int");
+}
+
+#[test]
+fn a_template_reaches_a_standard_module_by_the_macros_file() {
+    let mut interpreter = interpreter();
+    interpreter.load_module("lib/dice", "(load /random) (macro roll () `(#random/int 0))").unwrap();
+    assert_eq!(shown(interpreter.load("(#lib/dice/roll)")), "0");
+    interpreter.load_module("lib/coin", "(macro flip () '(#/random/int 1))").unwrap();
+    assert_eq!(
+        shown(interpreter.load("(load /random)\n(#lib/coin/flip)")),
+        "2:1: /random is not loaded here: #/random/int"
+    );
+}
+
+#[test]
+fn call_reaches_a_standard_module_once_any_file_has_loaded_it() {
+    let mut interpreter = interpreter();
+    assert_eq!(shown(interpreter.load("(call '#/random/int 0)")), "1:1: undefined function: #/random/int");
+    interpreter.load_module("lib/dice", "(load /random)").unwrap();
+    assert_eq!(shown(interpreter.load("(call '#/random/int 0)")), "0");
 }
 
 #[test]

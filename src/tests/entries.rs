@@ -48,7 +48,9 @@ fn nothing_but_an_entry_sees_the_repls_names() {
     let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
     interpreter.load_repl();
     assert_eq!(shown(interpreter.load("(in-module 'user)")), "1:1: undefined function: in-module");
-    assert_eq!(shown(interpreter.load("(#/repl/in-module user)")), "1:1: misplaced in-module");
+    assert_eq!(shown(interpreter.load("(#/repl/in-module user)")), "1:1: /repl is not loaded here: #/repl/in-module");
+    assert_eq!(shown(interpreter.load_entry("(macro go () '(in-module user))")), "#user/go");
+    assert_eq!(shown(interpreter.load("(go)")), "1:1: misplaced in-module");
     assert_eq!(shown(interpreter.load_module("mine", "(macro go () '(in-module 'user))")), "#mine/go");
     assert_eq!(shown(interpreter.load_entry("(#mine/go)")), "1:1: undefined function: #mine/in-module");
     assert_eq!(entered(&["(load user3/enters)"]), "user3/enters.ash:1:1: undefined variable: user\n  called from 1:1");

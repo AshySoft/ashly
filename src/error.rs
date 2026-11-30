@@ -56,6 +56,7 @@ pub enum ErrorKind {
     NotPlain(Culprit),
     RootName(Culprit),
     NotLoaded(Culprit, Culprit),
+    Unloaded(Culprit, Culprit),
     ShortNameTaken(Culprit, String),
     Malformed(&'static str),
     NotAName(Culprit),
@@ -252,6 +253,7 @@ impl Display for ErrorKind {
             Self::NotPlain(name) => write!(f, "another module's name needs its #: #{name}"),
             Self::RootName(short) => write!(f, "{short} is a module at the root, use :as for another name"),
             Self::NotLoaded(short, name) => write!(f, "no module is loaded as {short}: {name}"),
+            Self::Unloaded(module, name) => write!(f, "{module} is not loaded here: {name}"),
             Self::AboveRoot(name) => write!(f, "above the root: {name}"),
             Self::ShortNameTaken(short, module) => {
                 write!(f, "{short} already stands for {module}, use :as for another name")

@@ -230,6 +230,7 @@ struct Home {
 pub(crate) struct Analyzer<'a> {
     interpreter: &'a mut Interpreter,
     source: u32,
+    written: u32,
     module: Rc<str>,
     locals: Vec<(Symbol, Rc<Local>)>,
     blocks: Vec<Rc<Block>>,
@@ -265,6 +266,7 @@ impl<'a> Analyzer<'a> {
             module: Rc::clone(&interpreter.module(source).name),
             interpreter,
             source,
+            written: source,
             locals: Vec::new(),
             blocks: Vec::new(),
             functions: Vec::new(),
@@ -408,7 +410,7 @@ impl<'a> Analyzer<'a> {
         if let Some(repl) = self.interpreter.repl_name(name, self.source, false) {
             return Ok(Variable::Global(repl));
         }
-        Ok(Variable::Global(placed(self.interpreter.variable_name(name, &self.module), at)?))
+        Ok(Variable::Global(self.variable_name(name, at)?))
     }
 
     fn local(&mut self, name: Symbol) -> Rc<Local> {
@@ -423,7 +425,7 @@ impl<'a> Analyzer<'a> {
         if self.functions[home.functions..].iter().any(|(local, ..)| local == name) {
             return Ok(None);
         }
-        let resolved = placed(self.interpreter.operator_name(name, home.source), at)?;
+        let resolved = self.operator_name(name, home.source, at)?;
         let Some(Operator::Macro(function)) = self.interpreter.operators.get(&resolved) else { return Ok(None) };
         let function = Rc::clone(function);
         self.note(name, &resolved, home);
@@ -488,10 +490,13 @@ impl<'a> Analyzer<'a> {
         self.descend(at)?;
         let (operator, form) = operator(cell, at, place)?;
         let parts: Vec<&Value> = items(&cell.rest).collect();
+        let home = self.home(cell);
+        let outer = mem::replace(&mut self.written, home.source);
         let kind = match form {
-            "call" => self.call(operator, self.home(cell), &parts, at),
+            "call" => self.call(operator, home, &parts, at),
             _ => self.special(form, &parts, at, place),
         };
+        self.written = outer;
         self.depth -= 1;
         kind.map(|kind| self.joined(Box::new(Node { at, kind })))
     }
@@ -613,12 +618,22 @@ impl<'a> Analyzer<'a> {
         if let Some((_, group, member)) = functions.find(|(local, ..)| local == name) {
             return Ok(Callee::Local(Rc::clone(group), *member));
         }
-        let resolved = placed(self.interpreter.operator_name(name, home.source), at)?;
+        let resolved = self.operator_name(name, home.source, at)?;
         self.note(name, &resolved, home);
         Ok(match resolved.builtin() {
             Some(builtin) => Callee::Builtin(builtin, resolved),
             None => Callee::Global(resolved),
         })
+    }
+
+    fn operator_name(&mut self, name: &Symbol, source: u32, at: Position) -> Analysis<Symbol> {
+        placed(self.interpreter.reaches(name, source), at)?;
+        placed(self.interpreter.operator_name(name, source), at)
+    }
+
+    fn variable_name(&mut self, name: &Symbol, at: Position) -> Analysis<Symbol> {
+        placed(self.interpreter.reaches(name, self.written), at)?;
+        placed(self.interpreter.variable_name(name, &self.module), at)
     }
 
     fn note(&mut self, written: &Symbol, resolved: &Symbol, home: Home) {
@@ -885,7 +900,7 @@ impl<'a> Analyzer<'a> {
         match modules::split(written.name()) {
             Some((module, _)) if module == CORE => fail(ErrorKind::Foreign(culprit(written.name())), at),
             Some((module, _)) if *module != *self.module => {
-                let full = placed(self.interpreter.variable_name(&written, &self.module), at)?;
+                let full = self.variable_name(&written, at)?;
                 match self.interpreter.operators.get(&full) {
                     Some(Operator::Methods(_)) => Ok((full, written)),
                     _ => fail(ErrorKind::NoMethods(culprit(written.name())), at),
@@ -1057,7 +1072,7 @@ impl<'a> Analyzer<'a> {
         let group = match modules::split(written.name()) {
             Some((module, _)) if module == CORE => return fail(ErrorKind::Foreign(culprit(written.name())), at),
             Some((module, _)) if *module != *self.module => {
-                let group = placed(self.interpreter.variable_name(&written, &self.module), at)?;
+                let group = self.variable_name(&written, at)?;
                 if !self.interpreter.symbols.groups.has(&group) {
                     return fail(ErrorKind::NotAGroup(culprit(written.name())), at);
                 }
@@ -1103,7 +1118,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn type_name(&mut self, written: &Symbol, at: Position) -> Analysis<Symbol> {
-        let own = placed(self.interpreter.variable_name(written, &self.module), at)?;
+        let own = self.variable_name(written, at)?;
         let here = modules::split(own.name()).is_some_and(|(module, _)| *module == *self.module);
         let module = self.interpreter.module(self.source);
         let known = if here && module.is_loading() {

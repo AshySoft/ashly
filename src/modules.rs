@@ -86,6 +86,17 @@ impl Interpreter {
         Ok(self.symbols.intern(&full(module, name.name())))
     }
 
+    pub(crate) fn reaches(&self, name: &Symbol, source: u32) -> Result<(), ErrorKind> {
+        let Some((module, _)) = split(name.name()) else { return Ok(()) };
+        if module == CORE || !module.starts_with('/') || (module == REPL && source & PROMPT != 0) {
+            return Ok(());
+        }
+        if self.module(source).shorts.values().any(|loaded| **loaded == *module) {
+            return Ok(());
+        }
+        Err(ErrorKind::Unloaded(culprit(module), culprit(name.name())))
+    }
+
     pub(crate) fn holds(&self, module: &str) -> bool {
         self.modules.iter().any(|known| *known.name == *module)
     }

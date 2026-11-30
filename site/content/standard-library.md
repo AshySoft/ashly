@@ -1,6 +1,6 @@
 +++
 title = "Standard Library"
-description = "The standard library is a set of modules you load yourself, and one the REPL loads for you. Their names start with a slash, and a module you load as `/random` is reached as `#random/` and a name, as any module is. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry."
+description = "The standard library is a set of modules you load yourself in each file that uses them, and one the REPL loads for you. Their names start with a slash, and a module you load as `/random` is reached as `#random/` and a name, as any module is. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry."
 weight = 3
 +++
 
