@@ -86,21 +86,19 @@
 
 (defconst ashly-core-functions
   '("*" "+" "-" "/" "<" "<=" "=" ">" ">=" "abs" "alist?" "alpha?" "alphanumeric?" "always" "any?"
-    "append" "ascii?" "bit-and" "bit-count" "bit-field" "bit-length" "bit-not" "bit-or" "bit-rotate"
-    "bit-set?" "bit-shift" "bit-string" "bit-xor" "boolean?" "broadcast" "call" "ceiling" "chain"
-    "collect" "cons" "count" "cut" "cycle" "decimals" "digit?" "distinct" "down-case" "drop"
-    "drop-until" "drop-while" "empty?" "ends-with?" "error" "even?" "every?" "expand" "expand-all"
-    "expt" "filter" "find" "first" "flatten" "float" "float?" "floor" "fn?" "format" "gcd"
-    "generator" "generator?" "gensym" "get" "get-each" "group-types" "has-key?" "has?" "identity"
-    "int" "int16" "int32" "int64" "int8" "int?" "interleave" "is" "join" "keys" "keyword" "keyword?"
-    "lcm" "length" "list" "list?" "listed" "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod"
-    "next" "not" "nth" "number" "number?" "odd?" "once" "only" "pad" "pairs" "partition" "plist?"
-    "plus?" "position" "print" "put" "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace"
-    "rest" "reverse" "round" "search" "separate" "sign" "sleep" "slice" "sort" "split" "sqrt"
-    "starts-with?" "string" "string?" "symbol" "symbol?" "table" "table?" "take" "take-until"
-    "take-while" "title-case" "trim" "type" "type-group?" "type-groups" "type?" "uint16" "uint32"
-    "uint64" "uint8" "up-case" "uppercase?" "values" "vector" "vector-type" "vector?" "whitespace?"
-    "wide*" "with" "without" "wrap*" "wrap+" "wrap-" "zero?" "zip" "~=")
+    "append" "ascii?" "boolean?" "broadcast" "call" "ceiling" "chain" "collect" "cons" "count" "cut"
+    "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until" "drop-while" "empty?"
+    "ends-with?" "error" "even?" "every?" "expand" "expand-all" "expt" "filter" "find" "first"
+    "flatten" "float" "float?" "floor" "fn?" "format" "gcd" "generator" "generator?" "gensym" "get"
+    "get-each" "group-types" "has-key?" "has?" "identity" "int" "int16" "int32" "int64" "int8" "int?"
+    "interleave" "is" "join" "keys" "keyword" "keyword?" "lcm" "length" "list" "list?" "listed"
+    "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next" "not" "nth" "number" "number?"
+    "odd?" "once" "only" "pad" "pairs" "partition" "plist?" "plus?" "position" "print" "put"
+    "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace" "rest" "reverse" "round" "search"
+    "separate" "sign" "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "string" "string?"
+    "symbol" "symbol?" "table" "table?" "take" "take-until" "take-while" "title-case" "trim" "type"
+    "type-group?" "type-groups" "type?" "uint16" "uint32" "uint64" "uint8" "up-case" "uppercase?"
+    "values" "vector" "vector-type" "vector?" "whitespace?" "with" "without" "zero?" "zip" "~=")
   "Functions of core, kept current by the ashly names check.")
 
 (defconst ashly-core-constants
@@ -118,7 +116,24 @@
   "Functions of the REPL's module /repl, kept current by the ashly names check.")
 
 (defconst ashly-core-signatures
-  '(("#math/acos" "(#math/acos number)")
+  '(("#bits/*" "(#bits/* integer...)")
+    ("#bits/+" "(#bits/+ integer...)")
+    ("#bits/-" "(#bits/- integer more...)")
+    ("#bits/<<" "(#bits/<< integer count :length false)")
+    ("#bits/>>" "(#bits/>> integer count :length false)")
+    ("#bits/and" "(#bits/and integer...)")
+    ("#bits/count" "(#bits/count integer)")
+    ("#bits/field" "(#bits/field integer :from 0 :to 64)")
+    ("#bits/length" "(#bits/length integer)")
+    ("#bits/not" "(#bits/not integer)")
+    ("#bits/or" "(#bits/or integer...)")
+    ("#bits/rotate-left" "(#bits/rotate-left integer count :length 64)")
+    ("#bits/rotate-right" "(#bits/rotate-right integer count :length 64)")
+    ("#bits/set?" "(#bits/set? integer position)")
+    ("#bits/string" "(#bits/string integer :length 1)")
+    ("#bits/wide*" "(#bits/wide* a b :length 64)")
+    ("#bits/xor" "(#bits/xor integer...)")
+    ("#math/acos" "(#math/acos number)")
     ("#math/acosh" "(#math/acosh number)")
     ("#math/asin" "(#math/asin number)")
     ("#math/asinh" "(#math/asinh number)")
@@ -154,17 +169,6 @@
     ("ascii?" "(ascii? string)")
     ("backquote" "(backquote form)")
     ("begin" "(begin form more...)")
-    ("bit-and" "(bit-and integer...)")
-    ("bit-count" "(bit-count integer)")
-    ("bit-field" "(bit-field integer :from 0 :to 64)")
-    ("bit-length" "(bit-length integer)")
-    ("bit-not" "(bit-not integer)")
-    ("bit-or" "(bit-or integer...)")
-    ("bit-rotate" "(bit-rotate integer count :length 64)")
-    ("bit-set?" "(bit-set? integer position)")
-    ("bit-shift" "(bit-shift integer count :length false)")
-    ("bit-string" "(bit-string integer :length 1)")
-    ("bit-xor" "(bit-xor integer...)")
     ("block" "(block name form more...)")
     ("boolean?" "(boolean? value)")
     ("broadcast" "(broadcast function value more...)")
@@ -323,13 +327,9 @@
     ("vector?" "(vector? value)")
     ("while" "(while test form more...)")
     ("whitespace?" "(whitespace? string)")
-    ("wide*" "(wide* a b :length 64)")
     ("with" "(with mapping more...)")
     ("with-gensyms" "(with-gensyms (name...) form more...)")
     ("without" "(without mapping key...)")
-    ("wrap*" "(wrap* integer...)")
-    ("wrap+" "(wrap+ integer...)")
-    ("wrap-" "(wrap- integer more...)")
     ("zero?" "(zero? number)")
     ("zip" "(zip series more...)")
     ("~=" "(~= x y :rel 0.000001 :abs 0.000001)"))
