@@ -1,5 +1,5 @@
 use super::{DEPTH_LIMIT, shown};
-use crate::{Interpreter, Origin, core_text};
+use crate::{Interpreter, Origin, Signatures, core_text};
 
 fn rooted(entries: &[&str]) -> Interpreter {
     let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
@@ -150,8 +150,9 @@ fn an_expansion_writes_a_templates_operators_as_the_module_would_not_read_them()
 
 fn shapes(interpreter: &mut Interpreter, module: &str, name: &str) -> String {
     match interpreter.signatures(module, name) {
-        Ok(Some(shapes)) => shapes.join(" | "),
-        Ok(None) => "core".to_owned(),
+        Ok(Signatures::Defined(shapes)) => shapes.join(" | "),
+        Ok(Signatures::Core) => "core".to_owned(),
+        Ok(Signatures::Standard(name)) => format!("core {name}"),
         Err(kind) => kind.to_string(),
     }
 }
@@ -171,8 +172,11 @@ fn a_signature_is_the_name_and_parameters_as_written() {
 
 #[test]
 fn a_signature_is_read_as_the_module_reads_the_name() {
-    let mut interpreter = rooted(&["(load user1/foo)", "(fn list (x) x)"]);
+    let mut interpreter = rooted(&["(load user1/foo)", "(fn list (x) x)", "(load /bits :as b) (load /math)"]);
     assert_eq!(shapes(&mut interpreter, "user", "#foo/same"), "(same x y)");
+    assert_eq!(shapes(&mut interpreter, "user", "#b/and"), "core #/bits/and");
+    assert_eq!(shapes(&mut interpreter, "user", "#/math/sin"), "core #/math/sin");
+    assert_eq!(shapes(&mut interpreter, "user", "#/os/urandom"), "");
     assert_eq!(shapes(&mut interpreter, "user", "list"), "(list x)");
     assert_eq!(shapes(&mut interpreter, "user", "map"), "core");
     assert_eq!(shapes(&mut interpreter, "user", "if"), "core");

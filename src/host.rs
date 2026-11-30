@@ -17,6 +17,12 @@ pub enum Origin {
     Rust,
 }
 
+pub enum Signatures {
+    Core,
+    Standard(String),
+    Defined(Vec<String>),
+}
+
 pub(crate) enum Defined {
     Variable,
     Operator,
@@ -94,16 +100,19 @@ impl Interpreter {
         Ok(origins)
     }
 
-    pub fn signatures(&mut self, module: &str, name: &str) -> Result<Option<Vec<String>>, ErrorKind> {
+    pub fn signatures(&mut self, module: &str, name: &str) -> Result<Signatures, ErrorKind> {
         let source = self.entered(module)?;
-        let Value::Symbol(written) = self.read_one(name, source)? else { return Ok(Some(Vec::new())) };
+        let Value::Symbol(written) = self.read_one(name, source)? else { return Ok(Signatures::Defined(Vec::new())) };
         let operator = self.operator_name(&written, source)?;
         if modules::split(operator.name()).is_none() {
-            return Ok(None);
+            return Ok(Signatures::Core);
+        }
+        if operator.builtin().is_some() {
+            return Ok(Signatures::Standard(operator.name().to_owned()));
         }
         let held = self.definitions.get(&operator).into_iter().flatten();
         let live = held.filter(|held| self.still_defined(&operator, &held.defined));
-        Ok(Some(live.filter_map(|held| held.shape.as_ref()).map(ToString::to_string).collect()))
+        Ok(Signatures::Defined(live.filter_map(|held| held.shape.as_ref()).map(ToString::to_string).collect()))
     }
 
     pub fn completions(&self, module: &str) -> Result<Vec<(String, &'static str)>, ErrorKind> {

@@ -37,7 +37,7 @@ mod vm;
 mod walk;
 
 pub use error::{Error, ErrorKind, Position};
-pub use host::Origin;
+pub use host::{Origin, Signatures};
 pub use modules::{check_module, core_text};
 pub use printer::{Culprit, Shown};
 pub use record::Record;

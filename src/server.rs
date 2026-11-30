@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
-use ashly::{Interpreter, Origin, Shown, Value, check_module, core_text};
+use ashly::{Interpreter, Origin, Shown, Signatures, Value, check_module, core_text};
 
 const INTERRUPT: &str = "(:interrupt)";
 const LENGTH: usize = 8;
@@ -162,8 +162,11 @@ fn completed(interpreter: &Interpreter, module: &str) -> Result<String, String> 
 
 fn shaped(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<String, String> {
     match interpreter.signatures(module, name).map_err(|kind| kind.to_string())? {
-        None => Ok(":core".to_owned()),
-        Some(shapes) => Ok(format!("({})", shapes.iter().map(|shape| quoted(shape)).collect::<Vec<_>>().join(" "))),
+        Signatures::Core => Ok(":core".to_owned()),
+        Signatures::Standard(name) => Ok(format!("(:core {})", quoted(&name))),
+        Signatures::Defined(shapes) => {
+            Ok(format!("({})", shapes.iter().map(|shape| quoted(shape)).collect::<Vec<_>>().join(" ")))
+        }
     }
 }
 
@@ -313,6 +316,8 @@ mod tests {
             r#"(:definitions 5 "user9/none" "same")"#,
             r#"(:signature 6 "user1/foo" "same")"#,
             r#"(:signature 7 "user1/foo" "map")"#,
+            r#"(:compile 8 "user" 1 1 "(load /bits :as b)")"#,
+            r##"(:signature 9 "user" "#b/and")"##,
         ];
         let answers = served(&requests, None);
         let expected = [
@@ -323,6 +328,8 @@ mod tests {
             r#"(:error 5 "not loaded: user9/none")"#,
             r#"(:ok 6 ("(same x y)"))"#,
             "(:ok 7 :core)",
+            r#"(:ok 8 "true")"#,
+            r##"(:ok 9 (:core "#/bits/and"))"##,
         ];
         assert_eq!(answers, expected);
     }
