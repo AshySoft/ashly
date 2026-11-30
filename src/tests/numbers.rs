@@ -476,8 +476,8 @@ fn expt_of_zero_to_a_float_zero_is_an_error() {
 #[test]
 fn expt_giving_no_finite_float_is_an_error() {
     each(&[
-        ("(expt -8.0 0.5)", "1:1: float out of range: expt"),
-        ("(expt -8 0.333)", "1:1: float out of range: expt"),
+        ("(expt -8.0 0.5)", "1:1: no real result: expt"),
+        ("(expt -8 0.333)", "1:1: no real result: expt"),
         ("(expt 10.0 400)", "1:1: float out of range: expt"),
         ("(expt 0.0 -1)", "1:1: division by zero"),
         ("(expt 0 -0.5)", "1:1: division by zero"),

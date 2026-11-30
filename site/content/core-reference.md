@@ -913,13 +913,14 @@ Give what is left after dividing. What `mod` gives has the divisor's sign. What 
 
 ### `(expt base power)` {#expt}
 
-Two integers give an exact integer, and a power below 0 between them is an error. A float on either side gives a float.
+Two integers give an exact integer, and a power below 0 between them is an error. A float on either side gives a float, and a negative base to a fractional power is an error, since the result is no real number.
 
 ```ashly
 (expt 2 10)    ; 1_024
 (expt 2.0 -3)  ; 0.125
 (expt 2 0.5)   ; 1.4142135623730951
 (expt 2 -1)    ; error: integer to a negative power: -1
+(expt -8 0.5)  ; error: no real result: expt
 ```
 
 ### `(sqrt number)` {#sqrt}

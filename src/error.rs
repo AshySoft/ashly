@@ -218,6 +218,7 @@ pub(crate) enum Fault {
     BelowZero(Culprit),
     RootOfNegative(Culprit),
     AcoshBelowOne(Culprit),
+    NoRealResult(Culprit),
     NoWidth(Culprit),
     LogarithmTo(Culprit),
     ZeroToZero,
@@ -364,6 +365,7 @@ impl Fault {
             | Self::NotInUnit(_)
             | Self::AcoshBelowOne(_)
             | Self::RootOfNegative(_)
+            | Self::NoRealResult(_)
             | Self::ZeroToZero
             | Self::IntegerTooLarge(_)
             | Self::FloatOutOfRange(_) => ErrorKind::Arithmetic,
@@ -582,6 +584,7 @@ impl Display for Fault {
             Self::BelowOne(number) | Self::AcoshBelowOne(number) => write!(f, "below 1: {number}"),
             Self::LogarithmOf(number) => write!(f, "logarithm of {number}"),
             Self::LogarithmTo(base) => write!(f, "logarithm to base {base}"),
+            Self::NoRealResult(name) => write!(f, "no real result: {name}"),
             Self::NegativePower(power) => write!(f, "integer to a negative power: {power}"),
             Self::ZeroToZero => f.write_str("zero to the power 0.0"),
             Self::DivisionByZero => f.write_str("division by zero"),

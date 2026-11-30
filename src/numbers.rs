@@ -241,6 +241,7 @@ pub(crate) fn power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Val
     }
     match base.powf(exponent) {
         result if result.is_finite() => Ok(Value::Float(Float::new(result))),
+        result if result.is_nan() => Err(Fault::NoRealResult(culprit(name.name()))),
         _ if base == 0.0 => Err(Fault::DivisionByZero),
         _ => Err(Fault::FloatOutOfRange(culprit(name.name()))),
     }
