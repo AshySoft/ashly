@@ -1086,7 +1086,7 @@ impl<'a> Compiler<'a> {
     fn arguments(&mut self, parameters: &Parameters, at: Position) {
         let Parameters { required, rest, keys } = parameters;
         let state = self.state();
-        (state.code.required, state.code.more) = (required.len(), parameters.open());
+        (state.code.required, state.code.more, state.code.rest) = (required.len(), parameters.open(), rest.is_some());
         state.depth += required.len();
         if let Some(rest) = rest {
             self.emit(Slow::RestArgs(required.len()), at);

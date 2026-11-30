@@ -1,4 +1,5 @@
 use super::{DEPTH_LIMIT, LONG, interpreter, load, shown};
+use crate::builtins::{BITS, CORE, MATH};
 
 #[test]
 fn call_calls_a_function_object_with_the_arguments_after_it() {
@@ -527,4 +528,25 @@ fn compose_takes_one_function_or_more() {
 fn a_keyword_given_compose_or_partial_as_a_function_is_refused_at_load() {
     assert_eq!(load("(list\n  (compose not :zero))"), "2:3: not a name: :zero");
     assert_eq!(load("(list\n  (partial :max 3))"), "2:3: not a name: :max");
+}
+
+const REFUSALS: [&str; 4] = ["wrong number of arguments", "not a keyword", "no value for keyword", "unknown keyword"];
+
+#[test]
+fn every_named_built_in_refuses_exactly_the_positional_counts_outside_its_arity() {
+    let mut interpreter = interpreter();
+    interpreter.load("(load /bits) (load /math)").unwrap();
+    let core = CORE.iter().map(|&(name, builtin)| (name.to_owned(), builtin));
+    let bits = BITS.iter().map(|&(name, builtin)| (format!("#bits/{name}"), builtin));
+    let math = MATH.iter().map(|&(name, builtin)| (format!("#math/{name}"), builtin));
+    for (name, builtin) in core.chain(bits).chain(math) {
+        let (least, most) = builtin.arity().unwrap_or_else(|| panic!("{name} has no arity"));
+        for count in 0..=5 {
+            let refused = [" 1", " \"s\""].iter().any(|given| {
+                let called = interpreter.load(&format!("(call '{name}{})", given.repeat(count)));
+                called.is_err_and(|error| REFUSALS.iter().any(|refusal| error.message().starts_with(refusal)))
+            });
+            assert_eq!(refused, count < least || most.is_some_and(|most| count > most), "{name} of {count}");
+        }
+    }
 }

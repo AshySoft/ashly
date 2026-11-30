@@ -108,3 +108,38 @@ fn try_takes_a_form_and_a_handler() {
     assert_eq!(load("(try 1)"), "1:1: malformed try");
     assert_eq!(load("(try 1 'list 2)"), "1:1: malformed try");
 }
+
+#[test]
+fn a_handler_that_cannot_take_two_arguments_is_refused_before_the_form_runs() {
+    let refused = [
+        ("(fn (e) e)", "#[function]"),
+        ("(fn (e k extra) e)", "#[function]"),
+        ("(fn (e :x 1) e)", "#[function]"),
+        ("(generator (fn (end) end))", "#[generator]"),
+        ("'first", "first"),
+        ("'expand", "expand"),
+        ("'split", "split"),
+        ("'error", "error"),
+        ("'gensym", "gensym"),
+    ];
+    for (handler, named) in refused {
+        let refusal = format!("1:1: not a function of two arguments: {named}");
+        assert_eq!(load(&format!("(try (first 1) {handler})")), refusal, "{handler}");
+    }
+    assert_eq!(load("(fn h (e) e) (try (first 1) '#h)"), "1:14: not a function of two arguments: h");
+    assert_eq!(load("(method m (e) e) (try (first 1) '#m)"), "1:18: not a function of two arguments: m");
+    assert_eq!(load("(try (try 1 (fn (e) e)) (fn (e k) k))"), ":value");
+}
+
+#[test]
+fn a_handler_takes_two_arguments_by_its_rest_parameter_or_a_built_ins_counts() {
+    assert_eq!(load("(try (first 1) (fn (e rest...) rest))"), "(:type)");
+    assert_eq!(load("(try (first 1) (fn (e k :x 1) k))"), ":type");
+    assert_eq!(load("(try (first 1) 'has-key?)"), "false");
+}
+
+#[test]
+fn a_handler_naming_no_function_is_refused_before_the_form_runs() {
+    assert_eq!(load("(try (first 1) 'nope)"), "1:1: undefined function: #/nope");
+    assert_eq!(load("(try (first 1) 3)"), "1:1: not of type :fn, :generator or :symbol: 3");
+}

@@ -108,6 +108,10 @@ impl Method {
 }
 
 impl Methods {
+    pub(crate) fn count(&self) -> usize {
+        self.count
+    }
+
     pub(crate) fn add(&mut self, method: Method, loaded: &[Signature]) -> Result<(), Clash> {
         let count = method.wanted.len();
         if count != self.count {

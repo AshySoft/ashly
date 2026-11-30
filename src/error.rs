@@ -193,6 +193,7 @@ pub(crate) enum Fault {
     NotWalkable(Culprit),
     NotOpened(Culprit),
     NotOneArgument(Culprit),
+    NotTwoArguments(Culprit),
     NotAGenerator(Culprit),
     NoNext(Culprit),
     NotAKey(Culprit),
@@ -349,6 +350,7 @@ impl Fault {
             | Self::NothingToReplace(_)
             | Self::NothingToSplitAt(_)
             | Self::NotOneArgument(_)
+            | Self::NotTwoArguments(_)
             | Self::NotACharacter(_)
             | Self::Unnameable(_)
             | Self::BelowZero(_)
@@ -557,6 +559,7 @@ impl Display for Fault {
             Self::NotASequence(value) => write!(f, "not of type :sequence, :string, :int or :generator: {value}"),
             Self::NotOpened(value) => write!(f, "not of type :collection or :generator: {value}"),
             Self::NotOneArgument(value) => write!(f, "not a function of one argument: {value}"),
+            Self::NotTwoArguments(value) => write!(f, "not a function of two arguments: {value}"),
             Self::NotAGenerator(value) => write!(f, "not of type :generator: {value}"),
             Self::NoNext(value) => write!(f, "no next item: {value}"),
             Self::NotWalkable(value) => write!(f, "not of type :series: {value}"),

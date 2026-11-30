@@ -1219,7 +1219,7 @@ impl Interpreter {
                 m.make(*cell, Upvalue::Tag(Rc::clone(&tag)));
                 m.open(Some(tag), target);
             }
-            Slow::Try(target) => m.open(None, target),
+            Slow::Try(target) => self.open_try(target)?,
             Slow::Uncatch => drop(m.catches.pop()),
             Slow::Throw(access) => self.throw(access)?,
             Slow::Dynamic { builtin, count, tail } => self.dispatch(&code.builtins[builtin], count, tail)?,
@@ -1399,6 +1399,29 @@ impl Interpreter {
         m.catches.truncate(index);
         m.unwind(&catch);
         m.stack.push(value);
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn open_try(&mut self, target: usize) -> Result<(), Error> {
+        let handler = self.machine.top().clone();
+        let takes = match self.resolve(&handler)? {
+            Target::Code(code, _) => code.required == 2 || code.required < 2 && code.rest,
+            Target::Methods(global) => {
+                matches!(&self.operators.values[global], Some(Operator::Methods(methods)) if methods.count() == 2)
+            }
+            Target::Builtin(builtin, _) => {
+                builtin.arity().is_none_or(|(least, most)| least <= 2 && most.is_none_or(|most| most >= 2))
+            }
+        };
+        if !takes {
+            let named = match &handler {
+                Value::Symbol(name) => self.called(name),
+                function => culprit(function),
+            };
+            return Err(self.fail(Fault::NotTwoArguments(named)));
+        }
+        self.machine.open(None, target);
         Ok(())
     }
 

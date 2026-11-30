@@ -294,6 +294,91 @@ impl Builtin {
         })
     }
 
+    pub(crate) fn arity(self) -> Option<(usize, Option<usize>)> {
+        Some(match self {
+            Self::Arithmetic(Operator::Modulo | Operator::Remainder)
+            | Self::Cons
+            | Self::Nth
+            | Self::Has
+            | Self::IsType
+            | Self::Decimals
+            | Self::Power
+            | Self::BitSet
+            | Self::Range
+            | Self::Shift(_)
+            | Self::Rotate(_)
+            | Self::Wide => (2, Some(2)),
+            Self::List
+            | Self::Table
+            | Self::String
+            | Self::Gcd
+            | Self::Lcm
+            | Self::Arithmetic(Operator::Add | Operator::Multiply)
+            | Self::Logic(_)
+            | Self::Combine(..) => (0, None),
+            Self::Gensym => (0, Some(0)),
+            Self::Call
+            | Self::Append
+            | Self::With
+            | Self::Without
+            | Self::Only
+            | Self::GetEach
+            | Self::Extreme(_)
+            | Self::Arithmetic(_)
+            | Self::Compare(_)
+            | Self::WrapSubtract => (1, None),
+            Self::Get | Self::HasKey => (2, None),
+            Self::Put => (3, None),
+            Self::Expand
+            | Self::Error
+            | Self::Split
+            | Self::Pad
+            | Self::Log
+            | Self::Arctangent
+            | Self::BitField
+            | Self::BitString
+            | Self::First
+            | Self::Rest
+            | Self::VectorType
+            | Self::Reverse
+            | Self::Distinct
+            | Self::Identity
+            | Self::Pairs
+            | Self::Keys
+            | Self::Values
+            | Self::Length
+            | Self::Not
+            | Self::Type
+            | Self::GroupTypes
+            | Self::TypeGroups
+            | Self::IsGroup
+            | Self::Keyword
+            | Self::Symbol
+            | Self::Number
+            | Self::Recase(_)
+            | Self::Text(_)
+            | Self::Abs
+            | Self::Signum
+            | Self::Ceiling
+            | Self::Floor
+            | Self::Round
+            | Self::Int
+            | Self::Float
+            | Self::Real(..)
+            | Self::Wrap(_)
+            | Self::Even
+            | Self::Odd
+            | Self::Sign(_)
+            | Self::Is(_)
+            | Self::Empty
+            | Self::BitNot
+            | Self::BitCount
+            | Self::BitLength => (1, Some(1)),
+            Self::PutNth => (3, Some(3)),
+            _ => return None,
+        })
+    }
+
     pub(crate) fn standard(name: &str) -> Option<(Self, usize)> {
         let (module, plain) = modules::split(name)?;
         let standard = STANDARD.iter().find(|standard| standard.module == module)?;

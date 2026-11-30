@@ -2850,7 +2850,7 @@ Takes a string and raises an error with it as the message, which stops the scrip
 
 ### `(try form handler)` {#try}
 
-Special form. Runs the form and gives its value. When the form raises an error, `try` calls the handler with the error and its kind and gives what the handler gives. The error is a table of `:kind`, `:message` and `:place`, the place being the file, line and column the error prints with. The handler is a function of two arguments, or a function's name quoted as [`call`](#call) takes it, as `'#on-error` for a file's own. It is evaluated before the form runs, and an error raised while evaluating it or while it runs goes past its own `try`.
+Special form. Runs the form and gives its value. When the form raises an error, `try` calls the handler with the error and its kind and gives what the handler gives. The error is a table of `:kind`, `:message` and `:place`, the place being the file, line and column the error prints with. The handler is a function of two arguments, or a function's name quoted as [`call`](#call) takes it, as `'#on-error` for a file's own. It is evaluated before the form runs, and an error raised while evaluating it or while it runs goes past its own `try`. A handler takes two arguments when it requires two, or fewer and has a rest parameter, since a keyword parameter would read the kind as an option's name. One that cannot is an error before the form runs, whether it is your own function or core's.
 
 A stop is never caught, and neither is an error refused as the script loads. An error from a generator made inside the form and asked after it is not caught either. The form is not in tail position, so a call ending it costs depth, while the handler's call ending a function costs none.
 
@@ -2860,4 +2860,6 @@ A stop is never caught, and neither is an error refused as the script loads. An 
 (try (/ 1 0) (fn (e k) (get e :message)))  ; "division by zero"
 (try (first 3) 'list)                      ; ({:kind :type :message "not of type :list: 3" :place "1:6"} :type)
 (try 1 (first 3))                          ; error: not of type :list: 3
+(try (first 3) 'first)                     ; error: not a function of two arguments: first
+(try (first 3) (fn (e :x 1) e))            ; error: not a function of two arguments: #[function]
 ```
