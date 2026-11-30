@@ -9,7 +9,7 @@ use crate::host::Defined;
 use crate::methods::{Signature, Wanted, alike};
 use crate::modules::{self, CORE};
 use crate::numbers::is_negative;
-use crate::printer::{culprit, is_vector, short_form};
+use crate::printer::{Culprit, culprit, is_vector, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
 use crate::record::{BYTES_LIMIT, Constructor, Fallback, Field, Held, Plan, Type, gathered};
 use crate::table::Table;
@@ -33,7 +33,7 @@ pub(crate) const RESERVED: [&str; 20] = [
     "while",
     "load",
     "fn",
-    "var",
+    "const",
     "macro",
     "record",
     "type-group",
@@ -52,12 +52,11 @@ pub(crate) struct Node {
 pub(crate) enum Kind {
     Constant(Value),
     Local(Rc<Local>, Cell<bool>),
-    Global(Symbol),
     Lambda(Rc<Lambda>),
     If(Box<[Node]>, Box<Dead>),
     Case(Box<Node>, Box<[Clause]>),
     Begin(Box<[Node]>),
-    Set(Box<[(Variable, Box<Node>)]>),
+    Set(Box<[(Rc<Local>, Box<Node>)]>),
     Let(Box<[Binding]>, Box<[Node]>),
     For(Box<Binding>, Box<[Node]>),
     While(Box<Node>, Box<[Node]>),
@@ -67,7 +66,7 @@ pub(crate) enum Kind {
     Fn(Symbol, Rc<Lambda>),
     Macro(Symbol, Rc<Lambda>),
     Method(Box<Method>),
-    Var(Symbol, Box<Node>),
+    Const(Symbol, Box<Node>),
     Call(Box<Callee>, Box<[Node]>),
     Spread(Box<Callee>, Box<[(Node, bool)]>),
     Template(Box<Template>),
@@ -107,7 +106,7 @@ pub(crate) enum Callee {
     Global(Symbol),
 }
 
-pub(crate) enum Variable {
+enum Variable {
     Local(Rc<Local>),
     Global(Symbol),
 }
@@ -375,7 +374,10 @@ impl<'a> Analyzer<'a> {
             Value::Symbol(_) if form.is_dots() => return fail(ErrorKind::Misplaced(DOTS), at),
             Value::Symbol(name) => match self.variable(name, at)? {
                 Variable::Local(local) => Kind::Local(local, Cell::new(false)),
-                Variable::Global(name) => modules::constant(&name).map_or(Kind::Global(name), Kind::Constant),
+                Variable::Global(name) => match self.interpreter.constant(&name) {
+                    Some(value) => Kind::Constant(value),
+                    None => return fail(ErrorKind::UndefinedVariable(self.named(&name)), at),
+                },
             },
             _ => Kind::Constant(form.clone()),
         };
@@ -535,7 +537,7 @@ impl<'a> Analyzer<'a> {
             "fn" if unnamed(parts.first().copied()) => self.closure(parts, at),
             "fn" | "macro" => self.define(parts, at, form),
             "method" => self.method(parts, at),
-            "var" => self.var(parts, at),
+            "const" => self.constant(parts, at),
             "record" => self.record(parts, at),
             "type-group" => self.type_group(parts, at),
             _ => unreachable!("a form is special or a call"),
@@ -704,14 +706,18 @@ impl<'a> Analyzer<'a> {
         let (pairs @ [_, ..], []) = parts.as_chunks() else { return malformed("set", at) };
         let mut assignments = Vec::with_capacity(pairs.len());
         for &[variable, value] in pairs {
-            let name = name(variable, at)?;
-            let variable = self.variable(&name, at)?;
-            if let Variable::Global(full) = &variable
-                && modules::constant(full).is_some()
-            {
-                return fail(ErrorKind::Constant(culprit(name.name())), at);
-            }
-            assignments.push((variable, self.form(value, at, Place::Inner)?));
+            let written = name(variable, at)?;
+            let local = match self.variable(&written, at)? {
+                Variable::Local(local) => local,
+                Variable::Global(full) if modules::constant(&full).is_some() => {
+                    return fail(ErrorKind::Constant(culprit(written.name())), at);
+                }
+                Variable::Global(full) if self.interpreter.constant(&full).is_some() => {
+                    return fail(ErrorKind::Constant(self.named(&full)), at);
+                }
+                Variable::Global(full) => return fail(ErrorKind::UndefinedVariable(self.named(&full)), at),
+            };
+            assignments.push((local, self.form(value, at, Place::Inner)?));
         }
         Ok(Kind::Set(assignments.into()))
     }
@@ -993,18 +999,26 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn var(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
-        let &[variable, value] = parts else { return malformed("var", at) };
-        let written = name(variable, at)?;
-        if written.is_interned() && builtins::constant(written.name()).is_some() {
+    fn constant(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[constant, value] = parts else { return malformed("const", at) };
+        let written = name(constant, at)?;
+        let plain = written.is_interned()
+            && (RESERVED.contains(&written.name()) || builtins::constant(written.name()).is_some());
+        if plain {
             return fail(ErrorKind::PlainReserved(culprit(written.name())), at);
         }
-        let variable = self.defined(written, at)?;
-        if !self.interpreter.module_mut(self.source).variables.insert(variable.clone()) {
-            return fail(ErrorKind::DefinedTwice(culprit(modules::shown_variable(variable.name(), &self.module))), at);
+        let constant = self.defined(written, at)?;
+        if self.interpreter.module(self.source).constants.contains(&constant) {
+            return fail(ErrorKind::DefinedTwice(culprit(modules::shown_variable(constant.name(), &self.module))), at);
         }
-        self.interpreter.defined_at(&variable, Defined::Variable, at, None);
-        Ok(Kind::Var(variable, self.form(value, at, Place::Inner)?))
+        let value = self.form(value, at, Place::Inner)?;
+        self.interpreter.module_mut(self.source).constants.insert(constant.clone());
+        self.interpreter.defined_at(&constant, Defined::Constant, at, None);
+        Ok(Kind::Const(constant, value))
+    }
+
+    fn named(&self, name: &Symbol) -> Culprit {
+        if name.is_interned() { culprit(modules::shown_variable(name.name(), &self.module)) } else { culprit(name) }
     }
 
     fn record(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
@@ -1491,7 +1505,7 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
     let misplaced = match form {
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
         "method" => place == Place::Inner,
-        "var" | "macro" | "record" | "type-group" => place != Place::TopLevel,
+        "const" | "macro" | "record" | "type-group" => place != Place::TopLevel,
         "load" => true,
         _ => false,
     };

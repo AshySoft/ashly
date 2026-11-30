@@ -5,7 +5,7 @@ use std::{iter, mem, slice};
 use crate::Interpreter;
 use crate::analyzer::{
     Binding, Block, Callee, Clause, Dead, Group, Key, Kind, Lambda, Local, Make, Method, Node, Parameters, Parts, Path,
-    Target, Template, Variable,
+    Target, Template,
 };
 use crate::builtins::Builtin;
 use crate::code::{self, Access, Code, GroupCode, Holder, Nested, Op, Row, Side, Slot, Slow, Tail, Update, Within};
@@ -148,7 +148,6 @@ impl<'a> Compiler<'a> {
             | Slow::Take(_)
             | Slow::GetCell(_)
             | Slow::GetCaptured(_)
-            | Slow::GetGlobal(_)
             | Slow::Closure(_)
             | Slow::ListEnd
             | Slow::CallEnd(_)
@@ -164,7 +163,7 @@ impl<'a> Compiler<'a> {
             Slow::Pop
             | Slow::JumpIfFalse(_)
             | Slow::Case(_)
-            | Slow::DefineVar(_)
+            | Slow::DefineConst(_)
             | Slow::ListPush
             | Slow::ListSplice
             | Slow::Throw(_)
@@ -672,10 +671,6 @@ impl<'a> Compiler<'a> {
             Kind::Make(make) => self.make(make, tail, at),
             Kind::Constant(value) => self.constant(value.clone(), at),
             Kind::Local(local, last) => self.get(local, last.get(), at),
-            Kind::Global(name) => {
-                let global = self.interpreter.globals.id(name);
-                self.emit(Slow::GetGlobal(global), at);
-            }
             Kind::Lambda(lambda) => {
                 let function = self.nested(lambda);
                 self.emit(Slow::Closure(function), at);
@@ -693,10 +688,10 @@ impl<'a> Compiler<'a> {
             Kind::Fn(name, lambda) => self.define(name, lambda, at, false),
             Kind::Macro(name, lambda) => self.define(name, lambda, at, true),
             Kind::Method(method) => self.method(method, at),
-            Kind::Var(name, value) => {
+            Kind::Const(name, value) => {
                 self.node(value, false);
                 let global = self.interpreter.globals.id(name);
-                self.emit(Slow::DefineVar(global), at);
+                self.emit(Slow::DefineConst(global), at);
                 self.constant(Value::Symbol(name.clone()), at);
             }
             Kind::Call(callee, arguments) => self.call(callee, arguments, tail, at),
@@ -829,17 +824,17 @@ impl<'a> Compiler<'a> {
         self.emit(op, at);
     }
 
-    fn set(&mut self, pairs: &[(Variable, Box<Node>)], at: Position, keep: bool) {
-        for (index, (variable, value)) in pairs.iter().enumerate() {
+    fn set(&mut self, pairs: &[(Rc<Local>, Box<Node>)], at: Position, keep: bool) {
+        for (index, (local, value)) in pairs.iter().enumerate() {
             if keep && index > 0 {
                 self.emit(Slow::Pop, at);
             }
-            let holder = self.holder(variable);
+            let holder = self.holder(local);
             if let Some(holder) = holder
                 && let Kind::Call(callee, arguments) = &value.kind
                 && let Callee::Builtin(builtin, _) = &**callee
                 && builtin.changes()
-                && arguments.first().is_some_and(|first| reads(first, variable))
+                && arguments.first().is_some_and(|first| reads(first, local))
             {
                 self.invoke(callee, arguments, false, value.at);
                 self.update(holder);
@@ -848,7 +843,7 @@ impl<'a> Compiler<'a> {
                 }
                 continue;
             }
-            if let (false, None, Variable::Local(local)) = (keep, holder, variable) {
+            if let (false, None) = (keep, holder) {
                 self.assign(local, value);
                 continue;
             }
@@ -859,12 +854,10 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             self.node(value, false);
-            let op = match (holder, variable) {
-                (Some(Holder::Cell(cell)), _) => Slow::SetCell(cell),
-                (Some(Holder::Captured(index)), _) => Slow::SetCaptured(index),
-                (Some(Holder::Global(global)), _) => Slow::SetGlobal(global),
-                (None, Variable::Local(local)) => Slow::Set(local.slot.get()),
-                (None, Variable::Global(_)) => unreachable!("a global has its holder"),
+            let op = match holder {
+                Some(Holder::Cell(cell)) => Slow::SetCell(cell),
+                Some(Holder::Captured(index)) => Slow::SetCaptured(index),
+                None => Slow::Set(local.slot.get()),
             };
             self.emit(op, at);
             if !keep {
@@ -887,20 +880,18 @@ impl<'a> Compiler<'a> {
         let op = match holder {
             Holder::Cell(cell) => Op::SetCell { from, taken, cell: index(cell) },
             Holder::Captured(captured) => Op::SetCaptured { from, taken, index: index(captured) },
-            Holder::Global(global) => Op::SetGlobal { from, taken, global: index(global) },
         };
         self.emit_op(op, Side::default(), value.at);
         self.state().depth = depth;
     }
 
-    fn holder(&mut self, variable: &Variable) -> Option<Holder> {
-        match variable {
-            Variable::Global(name) => Some(Holder::Global(self.interpreter.globals.id(name))),
-            Variable::Local(local) if local.captured.get() => match self.reach(&Entity::Local(Rc::clone(local))) {
-                Access::Captured(index) => Some(Holder::Captured(index)),
-                _ => Some(Holder::Cell(local.slot.get())),
-            },
-            Variable::Local(_) => None,
+    fn holder(&mut self, local: &Rc<Local>) -> Option<Holder> {
+        if !local.captured.get() {
+            return None;
+        }
+        match self.reach(&Entity::Local(Rc::clone(local))) {
+            Access::Captured(index) => Some(Holder::Captured(index)),
+            _ => Some(Holder::Cell(local.slot.get())),
         }
     }
 
@@ -1386,12 +1377,8 @@ impl<'a> Compiler<'a> {
     }
 }
 
-fn reads(node: &Node, variable: &Variable) -> bool {
-    match (&node.kind, variable) {
-        (Kind::Local(read, _), Variable::Local(set)) => Rc::ptr_eq(read, set),
-        (Kind::Global(read), Variable::Global(set)) => read == set,
-        _ => false,
-    }
+fn reads(node: &Node, set: &Rc<Local>) -> bool {
+    matches!(&node.kind, Kind::Local(read, _) if Rc::ptr_eq(read, set))
 }
 
 fn pattern_of_two(target: &Target) -> Option<&Parameters> {
@@ -1430,13 +1417,11 @@ fn hot(op: Slow, depth: usize) -> Option<(Op, Side)> {
         Slow::Take(slot) => (Op::Take { into: place(depth)?, from: place(slot)? }, plain),
         Slow::GetCell(cell) => (Op::GetCell { into: place(depth)?, cell: index(cell)? }, plain),
         Slow::GetCaptured(captured) => (Op::GetCaptured { into: place(depth)?, index: index(captured)? }, plain),
-        Slow::GetGlobal(global) => (Op::GetGlobal { into: place(depth)?, global: index(global)? }, plain),
         Slow::Set(slot) => (Op::Store { into: place(slot)?, from: top(1)? }, plain),
         Slow::SetCell(cell) => (Op::SetCell { from: top(1)?, taken: false, cell: index(cell)? }, plain),
         Slow::SetCaptured(captured) => {
             (Op::SetCaptured { from: top(1)?, taken: false, index: index(captured)? }, plain)
         }
-        Slow::SetGlobal(global) => (Op::SetGlobal { from: top(1)?, taken: false, global: index(global)? }, plain),
         Slow::Pop => (Op::Clear { from: top(1)?, count: 1 }, plain),
         Slow::Drop(values) => (Op::Clear { from: top(values)?, count: place(values)? }, plain),
         Slow::Unwind { values, builders: 0 } => (Op::Unwind { from: top(values + 1)?, count: place(values)? }, plain),
@@ -1519,14 +1504,12 @@ fn small(node: &Node) -> Option<i16> {
 
 fn disturbs(node: &Node, local: &Rc<Local>) -> bool {
     match &node.kind {
-        Kind::Constant(_) | Kind::Global(_) | Kind::Lambda(_) | Kind::Missing(_) => false,
+        Kind::Constant(_) | Kind::Lambda(_) | Kind::Missing(_) => false,
         Kind::Local(read, last) => last.get() && Rc::ptr_eq(read, local),
         Kind::Call(_, nodes) | Kind::Begin(nodes) | Kind::If(nodes, _) => {
             nodes.iter().any(|node| disturbs(node, local))
         }
-        Kind::Set(pairs) => pairs.iter().any(|(variable, value)| {
-            matches!(variable, Variable::Local(set) if Rc::ptr_eq(set, local)) || disturbs(value, local)
-        }),
+        Kind::Set(pairs) => pairs.iter().any(|(set, value)| Rc::ptr_eq(set, local) || disturbs(value, local)),
         _ => true,
     }
 }

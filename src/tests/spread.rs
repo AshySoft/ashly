@@ -115,8 +115,8 @@ fn a_spread_call_may_be_left_while_its_arguments_are_gathered() {
 
 #[test]
 fn spread_calls_nest_and_run_in_order() {
-    let text = "(var seen ()) (fn note (x) (set seen (cons x seen)) x)
-        (list (list (note 1) (list (note 2) (list (note 3))...)... (note 4)) seen)";
+    let text = "(let ((seen ())) (flet ((note (x) (set seen (cons x seen)) x))
+        (list (list (note 1) (list (note 2) (list (note 3))...)... (note 4)) seen)))";
     assert_eq!(load(text), "((1 2 3 4) (4 3 2 1))");
 }
 

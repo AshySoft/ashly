@@ -24,7 +24,7 @@ pub enum Signatures {
 }
 
 pub(crate) enum Defined {
-    Variable,
+    Constant,
     Operator,
     Method(Signature),
     Group,
@@ -39,7 +39,7 @@ pub(crate) struct Definition {
 impl Defined {
     fn replaces(&self, held: &Self) -> bool {
         match (self, held) {
-            (Self::Variable, Self::Variable)
+            (Self::Constant, Self::Constant)
             | (Self::Group, Self::Group)
             | (Self::Operator, Self::Operator | Self::Method(_))
             | (Self::Method(_), Self::Operator) => true,
@@ -125,10 +125,10 @@ impl Interpreter {
             };
             Some((name, kind))
         });
-        let variables = self.globals.names.iter().zip(&self.globals.values).filter(|(_, value)| value.is_some());
-        let variables = variables.map(|(name, _)| (name, "var"));
+        let constants = self.globals.names.iter().zip(&self.globals.values).filter(|(_, value)| value.is_some());
+        let constants = constants.map(|(name, _)| (name, "constant"));
         let groups = self.symbols.groups.names().map(|name| (name, "group"));
-        let defined = operators.chain(variables).chain(groups).map(|(name, kind)| (name.name().to_owned(), kind));
+        let defined = operators.chain(constants).chain(groups).map(|(name, kind)| (name.name().to_owned(), kind));
         let loaded = builtins::STANDARD.iter().filter(|standard| self.modules[standard.home].loaded);
         let built_ins = loaded.flat_map(|standard| {
             let functions = standard.names.iter().map(|(plain, _)| (plain, "fn"));
@@ -210,7 +210,7 @@ impl Interpreter {
 
     fn still_defined(&self, name: &Symbol, defined: &Defined) -> bool {
         match defined {
-            Defined::Variable => self.globals.get(name).is_some(),
+            Defined::Constant => self.globals.get(name).is_some(),
             Defined::Operator => self.operators.get(name).is_some(),
             Defined::Method(wanted) => {
                 matches!(self.operators.get(name), Some(Operator::Methods(methods)) if methods.holds(wanted))

@@ -18,10 +18,10 @@ weight = 2
 
 ## Defining {#defining}
 
-Defining forms give a global name to a function, a variable, a macro, a method, a type of record or a type group. They stand at a script's top level, and each gives back the full name it defined:
+Defining forms give a global name to a function, a constant, a macro, a method, a type of record or a type group. They stand at a script's top level, and each gives back the full name it defined:
 
 ```ashly-repl
-user> (var limit 3)
+user> (const limit 3)
 #user/limit
 user> (fn twice (x) (* x 2))
 #user/twice
@@ -35,8 +35,8 @@ user> (twice limit)
 [`(method name (parameter...) form more...)`](#method)
 : Defines what a function does for some types
 
-[`(var name value)`](#var)
-: Defines a variable
+[`(const name value)`](#const)
+: Defines a constant
 
 [`(macro name (parameter...) form more...)`](#macro)
 : Defines a macro
@@ -146,20 +146,23 @@ Another file's function is given a method by writing its name with `#`, as in `(
 (+ "half" "ling")                             ; "halfling"
 ```
 
-### `(var name value)` {#var}
+### `(const name value)` {#const}
 
-Defining form, at the top of a script only. It assigns every time it runs, so loading a script again resets its variables.
+Defining form, at the top of a script only. Gives a name to a value for good. Code written below it uses the value in place of the name, so nothing can set it, and a sum of constants is worked out once, when the code is read. Code that reads a constant has to stand below its definition.
+
+Loading a file again defines its constants again, and code read from then on uses the new values. Code another file loaded earlier keeps the old value until that file is loaded again, as it keeps a macro's old expansion. A value that changes lives in a variable that functions close over, as `next` does in the [`fn`](#fn) examples.
 
 ```ashly
-(var gold 10)  ; #user/gold
-(+ gold 5)     ; 15
+(const gold 10)  ; #user/gold
+(+ gold 5)       ; 15
+(set gold 20)    ; error: constant: gold
 ```
 
 ### `(macro name (parameter...) form more...)` {#macro}
 
 Defining form, at the top of a script only. A call to the macro binds its parameters to the forms written in the call, unevaluated, and runs the form it gives in place of the call. A macro is defined before its first use. See [quoting and macros](#macros) for the templates it is usually written with.
 
-An operator written out in a [template](#backquote) means what it means in the macro's file, wherever the macro is used. A variable means what it does where the macro is used, so one of the macro's own file is written with `#`.
+An operator written out in a [template](#backquote) means what it means in the macro's file, wherever the macro is used. A constant means what it does where the macro is used, so one of the macro's own file is written with `#`.
 
 ```ashly
 (macro unless (test form other)
@@ -201,7 +204,7 @@ Files are read from top to bottom, so a name the file has used as core's cannot 
 
 ## Variables {#binding}
 
-These bind and change variables. `let` makes local ones, `set` gives a variable a new value, and `inc` and `dec` count one up or down:
+These bind and change variables. `let` makes them, `set` gives one a new value, and `inc` and `dec` count one up or down:
 
 ```ashly-repl
 user> (let ((x 1)) (set x (+ x 1)) x)
@@ -236,12 +239,13 @@ Special form. Binds in order, each value seeing the targets before it, then runs
 
 ### `(set name value [name value]...)` {#set}
 
-Special form. Assigns names and values in turn and gives the last value. The variables have to exist already.
+Special form. Assigns names and values in turn and gives the last value. Each name is a variable that a `let`, a `for` or a function's parameters made, so a [constant](#const) is refused.
 
 ```ashly
 (let ((a 1) (b 2))
   (set a 5 b (+ a 1)))  ; 6
 (set nothing 1)         ; error: undefined variable: nothing
+(set float-max 1)       ; error: constant: float-max
 ```
 
 ### `(inc name :by 1)`<br>`(dec name :by 1)` {#inc}
@@ -373,11 +377,13 @@ Gives a function that takes one argument and tells whether it is equal to the va
 Gives a function that calls the one given the first time it is called, and gives that same value every time after, whatever its arguments.
 
 ```ashly
-(var rolls 0)
-(var roll (once (fn (sides) (set rolls (+ rolls 1)) sides)))
-(call roll 6)   ; 6
-(call roll 20)  ; 6
-rolls           ; 1
+(let ((rolls 0))
+  (fn roll (sides) (inc rolls) sides)
+  (fn rolls () rolls))
+(const first-roll (once '#roll))
+(call first-roll 6)   ; 6
+(call first-roll 20)  ; 6
+(rolls)               ; 1
 ```
 
 ### `(compose function more...)` {#compose}
@@ -928,7 +934,7 @@ Gives a float. A number below 0 is an error.
 
 ### `int8-min` `int8-max`<br>`int16-min` `int16-max`<br>`int32-min` `int32-max`<br>`int64-min` `int64-max`<br>`uint8-min` `uint8-max`<br>`uint16-min` `uint16-max`<br>`uint32-min` `uint32-max`<br>`uint64-min` `uint64-max`<br>`float-min` `float-max` {#limits}
 
-Constant variables holding the least and the greatest number of a kind.
+Constants holding the least and the greatest number of a kind.
 
 ```ashly
 int8-min                     ; -128
@@ -1992,7 +1998,7 @@ Gives a generator that goes around the items of a series without end, starting o
 A table holds values by key, and so does a list of keys and values. These read and build both, and give a new mapping where they seem to change one:
 
 ```ashly-repl
-user> (var stats {hp 10 mp 3})
+user> (const stats {hp 10 mp 3})
 #user/stats
 user> (get stats 'hp)
 10
@@ -2198,7 +2204,7 @@ Take a mapping or a record and give one element for each entry, in order. A list
 A vector holds numbers of one type, packed in memory. Arithmetic takes whole vectors, and a vector keeps its type:
 
 ```ashly-repl
-user> (var v [:uint8 1 2 3])
+user> (const v [:uint8 1 2 3])
 #user/v
 user> (* v 2)
 [:uint8 2 4 6]
@@ -2341,7 +2347,7 @@ The function takes a keyword for each field. The form of a default is evaluated 
   (hp :default 10)
   (most :default hp))                            ; #user/monster
 (monster :name "orc" :hp 25)                     ; #[user/monster name "orc" hp 25 most 25]
-(var rat (monster :name "rat" :hp 2))            ; #user/rat
+(const rat (monster :name "rat" :hp 2))          ; #user/rat
 (get rat 'hp)                                    ; 2
 (put rat 'hp 1)                                  ; #[user/monster name "rat" hp 1 most 2]
 (with rat {hp 5 most 5})                         ; #[user/monster name "rat" hp 5 most 5]
@@ -2369,7 +2375,7 @@ A field with the type of a [vector](#vectors) holds a number of it, in as many b
   (at (vector :float x y) :default [0 0])
   (rgb (vector :uint8 r g b))
   (palette (vector :uint8 4)))                           ; #user/body
-(var sun (body :name "Sun" :id 1 :rgb [255 200 0]))      ; #user/sun
+(const sun (body :name "Sun" :id 1 :rgb [255 200 0]))    ; #user/sun
 (get sun 'rgb)                                           ; [:uint8 255 200 0]
 (get sun 'g)                                             ; 200
 (get (put sun 'g 180) 'rgb)                              ; [:uint8 255 180 0]
@@ -2394,16 +2400,16 @@ The records of a type whose fields are all numbers can be held in a [vector](#ve
 (record pixel
   (r :uint8)
   (g :uint8)
-  (b :uint8))                                                         ; #user/pixel
-(var image (vector '#pixel (map (fn (i) (pixel :r i :g 0 :b 9)) 2)))  ; #user/image
-image                                                                 ; [#user/pixel #[r 0 g 0 b 9] #[r 1 g 0 b 9]]
-(get image 1 'r)                                                      ; 1
-(put image 0 (pixel :r 5 :g 5 :b 5))                                  ; [#user/pixel #[r 5 g 5 b 5] #[r 1 g 0 b 9]]
-(map (fn (p) (get p 'b)) image)                                       ; (9 9)
-(vector-type image)                                                   ; #user/pixel
-[(pixel :r 1 :g 2 :b 3)]                                              ; [#user/pixel #[r 1 g 2 b 3]]
-['#pixel]                                                             ; [#user/pixel]
-(append image 5)                                                      ; error: not of type #user/pixel: 5
+  (b :uint8))                                                           ; #user/pixel
+(const image (vector '#pixel (map (fn (i) (pixel :r i :g 0 :b 9)) 2)))  ; #user/image
+image                                                                   ; [#user/pixel #[r 0 g 0 b 9] #[r 1 g 0 b 9]]
+(get image 1 'r)                                                        ; 1
+(put image 0 (pixel :r 5 :g 5 :b 5))                                    ; [#user/pixel #[r 5 g 5 b 5] #[r 1 g 0 b 9]]
+(map (fn (p) (get p 'b)) image)                                         ; (9 9)
+(vector-type image)                                                     ; #user/pixel
+[(pixel :r 1 :g 2 :b 3)]                                                ; [#user/pixel #[r 1 g 2 b 3]]
+['#pixel]                                                               ; [#user/pixel]
+(append image 5)                                                        ; error: not of type #user/pixel: 5
 ```
 
 ### Records in records {#record-fields}
@@ -2413,21 +2419,21 @@ A field whose type is the name of a record type defined before, with numbers alo
 ```ashly
 (record hand
   (fingers :uint8)
-  (grip :float))                                                     ; #user/hand
+  (grip :float))                                                       ; #user/hand
 (record arm
   (length :float)
-  (hand hand))                                                       ; #user/arm
+  (hand hand))                                                         ; #user/arm
 (record person
   name
-  (arms (vector arm left right)))                                    ; #user/person
-(fn arm-of (n) (arm :length n :hand (hand :fingers 5 :grip 2)))      ; #user/arm-of
-(var bob (person :name "Bob" :left (arm-of 70) :right (arm-of 71)))  ; #user/bob
-(get bob 'left)                                                      ; #[user/arm length 70.0 hand #[user/hand fingers 5 grip 2.0]]
-(get bob 'right 'hand 'fingers)                                      ; 5
-(get bob 'arms 1 'length)                                            ; 71.0
-(get (put bob 'left 'hand 'fingers 4) 'left)                         ; #[user/arm length 70.0 hand #[user/hand fingers 4 grip 2.0]]
-(put bob 'left 5)                                                    ; error: not of type #user/arm: 5
-(get (person :name "Ann") 'left 'hand 'fingers)                      ; 0
+  (arms (vector arm left right)))                                      ; #user/person
+(fn arm-of (n) (arm :length n :hand (hand :fingers 5 :grip 2)))        ; #user/arm-of
+(const bob (person :name "Bob" :left (arm-of 70) :right (arm-of 71)))  ; #user/bob
+(get bob 'left)                                                        ; #[user/arm length 70.0 hand #[user/hand fingers 5 grip 2.0]]
+(get bob 'right 'hand 'fingers)                                        ; 5
+(get bob 'arms 1 'length)                                              ; 71.0
+(get (put bob 'left 'hand 'fingers 4) 'left)                           ; #[user/arm length 70.0 hand #[user/hand fingers 4 grip 2.0]]
+(put bob 'left 5)                                                      ; error: not of type #user/arm: 5
+(get (person :name "Ann") 'left 'hand 'fingers)                        ; 0
 ```
 
 More keys read or write one number in its place, with no record made on the way.

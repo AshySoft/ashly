@@ -324,7 +324,7 @@ mod tests {
             r##"(:ok 1 "#user1/foo/hit")"##,
             r#"(:ok 2 ((:file "src/tests/files/user1/foo.ash" 2 1)))"#,
             "(:ok 3 t)",
-            r##"(:ok 4 "(set #user1/foo/hits (+ #user1/foo/hits 1))")"##,
+            r##"(:ok 4 "(+ #user1/foo/hits 1)")"##,
             r#"(:error 5 "not loaded: user9/none")"#,
             r#"(:ok 6 ("(same x y)"))"#,
             "(:ok 7 :core)",
@@ -347,10 +347,9 @@ mod tests {
     #[test]
     fn completions_are_the_names_a_module_writes_and_their_kinds() {
         let answers = served(&[r#"(:load 1 "user1/foo")"#, r#"(:completions 2 "user1/foo")"#], None);
-        let own = r##"("#both" :fn) ("#hit" :macro) ("#hits" :var) ("#same" :fn)"##;
-        let full =
-            r##"("#user1/foo/both" :fn) ("#user1/foo/hit" :macro) ("#user1/foo/hits" :var) ("#user1/foo/same" :fn)"##;
-        let plain = r#"("both" :fn) ("hit" :macro) ("hits" :var) ("same" :fn)"#;
+        let own = r##"("#both" :fn) ("#hit" :macro) ("#hits" :constant) ("#same" :fn)"##;
+        let full = r##"("#user1/foo/both" :fn) ("#user1/foo/hit" :macro) ("#user1/foo/hits" :constant) ("#user1/foo/same" :fn)"##;
+        let plain = r#"("both" :fn) ("hit" :macro) ("hits" :constant) ("same" :fn)"#;
         assert_eq!(answers[1], format!("(:ok 2 ({own} {full} {plain}))"));
     }
 

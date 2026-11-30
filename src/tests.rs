@@ -3,6 +3,7 @@ mod builtins;
 mod calls;
 mod case;
 mod chain;
+mod constants;
 mod core_text;
 mod disassembly;
 mod entries;

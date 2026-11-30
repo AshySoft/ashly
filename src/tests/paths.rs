@@ -7,12 +7,12 @@ const BOB: &str = "(record hand (fingers :uint8) (grip :float :default 0))
 (record arm (length :float) (hand hand) (marks (vector :int16 m0 m1) :default [0 0]))
 (record person name (arms (vector arm left right)) (kept :default {a (list 1 {b 2})}))
 (fn ar (n) (arm :length n :hand (hand :fingers n)))
-(var bob (person :name {x (ar 9)} :left (ar 1) :right (ar 2)))
-(var t {a {b {c 1}} v [1 2 3] l '(k {x 1} k 5) p '(((1) {y 2})) bob bob 0 (vector '#arm (list (ar 3)))})\n";
+(const bob (person :name {x (ar 9)} :left (ar 1) :right (ar 2)))\n";
+const TABLE: &str = "{a {b {c 1}} v [1 2 3] l '(k {x 1} k 5) p '(((1) {y 2})) bob bob 0 (vector '#arm (list (ar 3)))}";
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
-        assert_eq!(load(&format!("{BOB}{form}")), *shown, "{form}");
+        assert_eq!(load(&format!("{BOB}(const t {TABLE})\n{form}")), *shown, "{form}");
     }
 }
 
@@ -98,11 +98,11 @@ fn an_error_of_put_with_several_keys_leaves_everything_as_it_was() {
         ("(put t 'l 'k '(b) 'x)", "not a key: (b)"),
     ] {
         let mut interpreter = interpreter();
-        interpreter.load(BOB).unwrap();
-        let before = interpreter.load("t").unwrap().to_string();
-        let shown = interpreter.load(&format!("(set t {form})")).map_err(|error| error.to_string());
-        assert_eq!(shown.err(), Some(format!("1:8: {error}")), "{form}");
-        assert_eq!(interpreter.load("t").unwrap().to_string(), before, "{form}");
+        interpreter.load(&format!("{BOB}(let ((t {TABLE}))\n(fn change () (set t {form}))\n(fn held () t))")).unwrap();
+        let before = interpreter.load("(held)").unwrap().to_string();
+        let shown = interpreter.load("(change)").map_err(|error| error.to_string());
+        assert_eq!(shown.err(), Some(format!("7:22: {error}")), "{form}");
+        assert_eq!(interpreter.load("(held)").unwrap().to_string(), before, "{form}");
     }
     each(&[
         ("(put '(a {x 1} b) 'a 'x 2)", "7:1: no value for key: b"),
@@ -123,25 +123,25 @@ fn address(value: &Value) -> *const () {
 fn put_with_several_keys_writes_over_what_nothing_else_holds() {
     let mut interpreter = interpreter();
     interpreter.load(BOB).unwrap();
-    interpreter
-        .load("(var w (table 'in (table 'x 1) 'r (person :name (table 'y 1) :left (ar 1) :right (ar 2))))")
-        .unwrap();
+    let w = "(table 'in (table 'x 1) 'r (person :name (table 'y 1) :left (ar 1) :right (ar 2)))";
+    let change = "(set w (put w 'in 'x i)) (set w (put w 'r 'name 'y i)) (set w (put w 'r 'left 'm0 i))";
+    interpreter.load(&format!("(let ((w {w})) (fn change (i) {change}) (fn held () w))")).unwrap();
     let mut places = |form: &str| {
         interpreter.load(form).unwrap();
-        ["w", "(get w 'in)", "(get w 'r)", "(get w 'r 'name)"].map(|form| address(&interpreter.load(form).unwrap()))
+        ["(held)", "(get (held) 'in)", "(get (held) 'r)", "(get (held) 'r 'name)"]
+            .map(|form| address(&interpreter.load(form).unwrap()))
     };
     let first = places("1");
-    let next =
-        places("(for (i 9) (set w (put w 'in 'x i)) (set w (put w 'r 'name 'y i)) (set w (put w 'r 'left 'm0 i)))");
+    let next = places("(for (i 9) (change i))");
     assert_eq!(first, next);
-    let kept = interpreter.load("(var k (get w 'in)) (set w (put w 'in 'x 42)) (list k (get w 'in))").unwrap();
+    let kept = interpreter.load("(const k (get (held) 'in)) (change 42) (list k (get (held) 'in))").unwrap();
     assert_eq!(kept.to_string(), "({x 8} {x 42})");
 }
 
 fn goes_deep(made: &str) {
     let text = format!(
-        "(var d {{x 1}}) (for (i {LONG}) (set d {made})) (var way (repeat 'x :n {LONG}))
-        (var e (put d way... 'x 2))
+        "(const d (let ((d {{x 1}})) (for (i {LONG}) (set d {made})) d)) (const way (repeat 'x :n {LONG}))
+        (const e (put d way... 'x 2))
         (list (get d way... 'x) (get e way... 'x) (has-key? e way... 'y) (= d (put e way... 'x 1)))"
     );
     assert_eq!(load(&text), "(1 2 false true)");

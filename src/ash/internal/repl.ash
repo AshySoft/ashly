@@ -1,6 +1,6 @@
-(var value1 ())
-(var value2 ())
-(var value3 ())
+(const value1 ())
+(const value2 ())
+(const value3 ())
 
 (fn history (number)
   (inner history number))

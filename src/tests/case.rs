@@ -26,12 +26,12 @@ fn values_are_not_evaluated() {
 
 #[test]
 fn the_key_is_evaluated_once() {
-    assert_eq!(load("(var n 0) (case (set n (+ n 1)) (2 'two) (3 'three) (1 'one)) n"), "1");
+    assert_eq!(load("(let ((n 0)) (case (set n (+ n 1)) (2 'two) (3 'three) (1 'one)) n)"), "1");
 }
 
 #[test]
 fn only_the_matching_clause_runs() {
-    assert_eq!(load("(var n 0) (case 'b (a (set n 1)) (b (set n (+ n 2))) (c (set n 9))) n"), "2");
+    assert_eq!(load("(let ((n 0)) (case 'b (a (set n 1)) (b (set n (+ n 2))) (c (set n 9))) n)"), "2");
 }
 
 #[test]

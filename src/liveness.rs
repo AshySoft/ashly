@@ -1,7 +1,7 @@
 use std::mem;
 use std::rc::Rc;
 
-use crate::analyzer::{Block, Kind, Lambda, Local, Node, Parameters, Target, Template, Variable};
+use crate::analyzer::{Block, Kind, Lambda, Local, Node, Parameters, Target, Template};
 
 type Live = Vec<Rc<Local>>;
 
@@ -33,7 +33,6 @@ impl Liveness {
     fn node(&mut self, node: &Node, live: &mut Live) {
         match &node.kind {
             Kind::Constant(_)
-            | Kind::Global(_)
             | Kind::Lambda(_)
             | Kind::Fn(..)
             | Kind::Macro(..)
@@ -75,10 +74,8 @@ impl Liveness {
                 self.node(key, live);
             }
             Kind::Set(pairs) => {
-                for (variable, value) in pairs.iter().rev() {
-                    if let Variable::Local(local) = variable {
-                        bind(local, live);
-                    }
+                for (local, value) in pairs.iter().rev() {
+                    bind(local, live);
                     self.node(value, live);
                 }
             }
@@ -112,7 +109,7 @@ impl Liveness {
                 *live = target.map(|(_, after)| after.clone()).unwrap_or_default();
                 self.node(value, live);
             }
-            Kind::Var(_, value) => self.node(value, live),
+            Kind::Const(_, value) => self.node(value, live),
             Kind::Call(_, arguments) => self.body(arguments, live),
             Kind::Spread(_, arguments) => {
                 for (argument, _) in arguments.iter().rev() {

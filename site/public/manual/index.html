@@ -35,7 +35,7 @@
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#installation">Installation</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#types">Types</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#symbols">Symbols</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/manual/#variables">Variables</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#variables">Constants and Variables</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#operators">Operators</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#destructuring">Destructuring</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#methods">Methods</a></li>
@@ -283,40 +283,41 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">symbol?</span><span> &#39;</span><span style="color: #F6AB6B;">true</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">false</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">symbol</span><span style="color: #83DC97;"> &quot;a b&quot;</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: not a name: &quot;a b&quot;</span></span></code></pre><h2 id="variables"><a class="zola-anchor" href="#variables" aria-label="Anchor link for: variables">Variables</a></h2>
-<p><a href="https://ashyo-ai.github.io/ashly/core-reference/#var"><code>var</code></a> defines a global variable, and <code>set</code> gives a variable a new value:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">var</span><span style="color: #FFBD34;"> gold</span><span style="color: #F6AB6B;"> 100</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: not a name: &quot;a b&quot;</span></span></code></pre><h2 id="variables"><a class="zola-anchor" href="#variables" aria-label="Anchor link for: variables">Constants and Variables</a></h2>
+<p><a href="https://ashyo-ai.github.io/ashly/core-reference/#const"><code>const</code></a> gives a name to a value for the whole file. Code written below it uses the value in place of the name, and <code>set</code> refuses to change it:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span> gold </span><span style="color: #F6AB6B;">100</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/gold</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">set</span><span> gold (</span><span style="color: #ABC4F9;">+</span><span> gold </span><span style="color: #F6AB6B;">50</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">+</span><span> gold </span><span style="color: #F6AB6B;">50</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">150</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> gold</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">150</span></span></code></pre>
-<p><code>let</code> makes local variables for the forms inside it. Each binding sees the ones before it, and none of them outlives the <code>let</code>:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((price </span><span style="color: #F6AB6B;">30</span><span>) (left (</span><span style="color: #ABC4F9;">-</span><span> gold price))) left)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">120</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> gold</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">150</span></span></code></pre>
-<p><code>inc</code> and <code>dec</code> add to a variable and subtract from it, by 1 unless you give <code>:by</code>:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">inc</span><span> gold </span><span style="color: #ABC4F9;">:by</span><span style="color: #F6AB6B;"> 10</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">160</span></span></code></pre>
-<p>A few of core's variables are constants, and <code>set</code> refuses them:</p>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">set</span><span> gold </span><span style="color: #F6AB6B;">150</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: constant: gold</span></span></code></pre>
+<p>Core has constants of its own, such as the limits of each kind of number:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span style="color: #F6AB6B;"> int8-max</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">127</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span style="color: #F6AB6B;"> uint8-max</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">255</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">set</span><span style="color: #F6AB6B;"> int8-max 3</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #F75D59;">1:1: constant: int8-max</span></span></code></pre>
-<p>A function made inside a <code>let</code> keeps its variables alive, and each call it makes sees what the last one set. Here each counter keeps a count of its own:</p>
+<p><code>let</code> makes variables for the forms inside it. Each binding sees the ones before it, and none of them outlives the <code>let</code>. <code>set</code> gives a variable a new value, and <code>inc</code> and <code>dec</code> add to it and subtract from it, by 1 unless you give <code>:by</code>:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((price </span><span style="color: #F6AB6B;">30</span><span>) (left (</span><span style="color: #ABC4F9;">-</span><span> gold price))) left)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">70</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((left gold)) (</span><span style="color: #44A5FF;">set</span><span> left (</span><span style="color: #ABC4F9;">-</span><span> left </span><span style="color: #F6AB6B;">30</span><span>)) (</span><span style="color: #44A5FF;">inc</span><span> left </span><span style="color: #ABC4F9;">:by</span><span style="color: #F6AB6B;"> 10</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">80</span></span></code></pre>
+<p>A value that changes over time lives in a variable that functions close over. A function made inside a <code>let</code> keeps its variables alive, and each call sees what the last one set. Here each counter keeps a count of its own:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> make-counter</span><span> ()</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">let</span><span> ((n </span><span style="color: #F6AB6B;">0</span><span>))</span></span>
 <span class="giallo-l"><span>          (</span><span style="color: #44A5FF;">fn</span><span> () (</span><span style="color: #44A5FF;">inc</span><span> n))))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/make-counter</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">var</span><span style="color: #FFBD34;"> tick</span><span> (make-counter))</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span> tick (make-counter))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/tick</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">call</span><span> tick)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">1</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">call</span><span> tick)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">2</span></span></code></pre><h2 id="operators"><a class="zola-anchor" href="#operators" aria-label="Anchor link for: operators">Operators</a></h2>
+<span class="giallo-l"><span style="color: #C3C8CC;">2</span></span></code></pre>
+<p>A named function defined inside a <code>let</code> at the top of a file closes over it the same way, so only the functions written there can change the value:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((last-id </span><span style="color: #F6AB6B;">0</span><span>))</span></span>
+<span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> next-id</span><span> () (</span><span style="color: #44A5FF;">inc</span><span> last-id)))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#user/next-id</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span> (next-id) (next-id))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">(1 2)</span></span></code></pre><h2 id="operators"><a class="zola-anchor" href="#operators" aria-label="Anchor link for: operators">Operators</a></h2>
 <p>Every form in Ashly is a list whose first element names an operator. Most operators are functions, whose arguments are evaluated before the call. Special forms and macros decide for themselves which of their parts to evaluate, and when:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1</span><span> (</span><span style="color: #ABC4F9;">*</span><span style="color: #F6AB6B;"> 2 3</span><span>))   </span><span style="color: #7D8792;">; a function evaluates every argument</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">7</span></span>
@@ -325,7 +326,7 @@
 <p>The sections below cover each kind. The <a href="https://ashyo-ai.github.io/ashly/core-reference/">Core Reference</a> lists every operator with its signature.</p>
 <h3 id="special-forms"><a class="zola-anchor" href="#special-forms" aria-label="Anchor link for: special-forms">Special Forms</a></h3>
 <p>Special forms are the language's own building blocks. <code>if</code> takes a test, a value, more tests and values, and an else value last:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">var</span><span style="color: #FFBD34;"> gold</span><span style="color: #F6AB6B;"> 160</span><span>)</span></span>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span> gold </span><span style="color: #F6AB6B;">160</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/gold</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">&gt;</span><span> gold </span><span style="color: #F6AB6B;">100</span><span>) &#39;rich &#39;poor)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">rich</span></span></code></pre>
@@ -387,7 +388,7 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (first-big &#39;(</span><span style="color: #F6AB6B;">4 15 30</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">15</span></span></code></pre><h3 id="generators"><a class="zola-anchor" href="#generators" aria-label="Anchor link for: generators">Generators</a></h3>
 <p>A generator gives one value at a time, when it is asked for the next. <a href="https://ashyo-ai.github.io/ashly/core-reference/#generator"><code>generator</code></a> makes one from a series, <code>next</code> asks it for a value, and <code>collect</code> gathers the rest into a list. Once a generator has given everything, it is used up:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">var</span><span style="color: #FFBD34;"> numbers</span><span> (</span><span style="color: #ABC4F9;">generator</span><span style="color: #F6AB6B;"> 5</span><span>))</span></span>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span> numbers (</span><span style="color: #ABC4F9;">generator</span><span style="color: #F6AB6B;"> 5</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/numbers</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">next</span><span> numbers)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">0</span></span>
@@ -425,13 +426,9 @@
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">with-gensyms</span><span> (temp)</span></span>
 <span class="giallo-l"><span>          `(</span><span style="color: #44A5FF;">let</span><span> ((,temp ,a)) (</span><span style="color: #44A5FF;">set</span><span> ,a ,b ,b ,temp))))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/swap</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">var</span><span style="color: #FFBD34;"> x</span><span style="color: #F6AB6B;"> 1</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/x</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">var</span><span style="color: #FFBD34;"> y</span><span style="color: #F6AB6B;"> 2</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/y</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (swap x y)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">1</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span> x y)</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((x </span><span style="color: #F6AB6B;">1</span><span>) (y </span><span style="color: #F6AB6B;">2</span><span>))</span></span>
+<span class="giallo-l"><span>        (swap x y)</span></span>
+<span class="giallo-l"><span>        (</span><span style="color: #ABC4F9;">list</span><span> x y))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(2 1)</span></span></code></pre><h2 id="destructuring"><a class="zola-anchor" href="#destructuring" aria-label="Anchor link for: destructuring">Destructuring</a></h2>
 <p>Wherever a variable is bound, by <code>let</code>, <code>for</code> or a function's parameters, you can write a pattern in place of the name. The pattern takes the value apart and binds each piece:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> (((name hp) &#39;(</span><span style="color: #83DC97;">&quot;orc&quot;</span><span style="color: #F6AB6B;"> 12</span><span>))) (</span><span style="color: #ABC4F9;">string</span><span> name </span><span style="color: #83DC97;">&quot; has &quot;</span><span> hp </span><span style="color: #83DC97;">&quot; hp&quot;</span><span>))</span></span>
@@ -463,7 +460,7 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (distance &#39;(</span><span style="color: #F6AB6B;">0 0</span><span>) &#39;(</span><span style="color: #F6AB6B;">3 4</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">7</span></span></code></pre><h3 id="sequence-spreading"><a class="zola-anchor" href="#sequence-spreading" aria-label="Anchor link for: sequence-spreading">Sequence Spreading</a></h3>
 <p>Three dots after an argument spread the elements of a list or a vector into the call, each as an argument of its own. You can spread anywhere among the arguments, and more than once:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">var</span><span style="color: #FFBD34;"> scores</span><span> &#39;(</span><span style="color: #F6AB6B;">3 9 4</span><span>))</span></span>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span> scores &#39;(</span><span style="color: #F6AB6B;">3 9 4</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/scores</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">max</span><span> scores</span><span style="color: #44A5FF;">...</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">9</span></span>
@@ -530,7 +527,7 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span> (greet &#39;boss) (greet </span><span style="color: #83DC97;">&quot;guard&quot;</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(&quot;Welcome back.&quot; &quot;Hello, guard.&quot;)</span></span></code></pre><h2 id="modules"><a class="zola-anchor" href="#modules" aria-label="Anchor link for: modules">Modules</a></h2>
 <p>Every file is a module, named by its path from the project's root without <code>.ash</code>. Here are two files. <code>game.ash</code> loads the module beside it with <code>./</code>:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="tools/text.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">var</span><span style="color: #FFBD34;"> greeting</span><span style="color: #83DC97;"> &quot;hello&quot;</span><span>)</span></span>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="tools/text.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">const</span><span> greeting </span><span style="color: #83DC97;">&quot;hello&quot;</span><span>)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> shout</span><span> (text) (</span><span style="color: #ABC4F9;">up-case</span><span> text))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="game.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> ./tools/text)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #91A0B1;">#text/</span><span>greeting))</span></span></code></pre>
 <p><code>load</code> runs a module and gives the file that loads it a short name for it, its last part. You reach another module's names with <code>#</code>, the short name, a slash and the name. <code>:as</code> picks a short name of your own:</p>
@@ -559,7 +556,7 @@
 <p>A few habits make Ashly easier to work with. The first section covers working at the REPL while a program grows, and the second covers code that runs slower than it looks.</p>
 <h3 id="repl-development"><a class="zola-anchor" href="#repl-development" aria-label="Anchor link for: repl-development">REPL Development</a></h3>
 <p>Every definition can be replaced while your program runs. Defining a function again at the REPL replaces it everywhere it is called, so you can fix one function and try it at once. <code>in-module</code> moves the REPL into a module you have loaded, where its names are plain and new definitions are its own. The prompt shows which module you're in:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="tools/text.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">var</span><span style="color: #FFBD34;"> greeting</span><span style="color: #83DC97;"> &quot;hello&quot;</span><span>)</span></span>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="tools/text.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">const</span><span> greeting </span><span style="color: #83DC97;">&quot;hello&quot;</span><span>)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> shout</span><span> (text) (</span><span style="color: #ABC4F9;">up-case</span><span> text))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="game.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> ./tools/text)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #91A0B1;">#text/</span><span>greeting))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> game)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
@@ -573,7 +570,7 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#game/</span><span>intro)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;CHANGED&quot;</span></span></code></pre>
-<p>Loading a file again at the REPL runs it afresh, and since <code>var</code> sets its variable every time it runs, a reload starts the file's variables over. The <a rel="external" href="https://github.com/ashyo-ai/ashly.el">Emacs package</a> does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.</p>
+<p>Loading a file again at the REPL runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The <a rel="external" href="https://github.com/ashyo-ai/ashly.el">Emacs package</a> does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.</p>
 <h3 id="performance-traps"><a class="zola-anchor" href="#performance-traps" aria-label="Anchor link for: performance-traps">Performance Traps</a></h3>
 <p>Each of these looks cheap and isn't, and each has a cheap way around it.</p>
 <p>Recursion that isn't in tail position uses a level of depth for every call, and the <code>ashly</code> command stops it at 100,000 levels. Carry the result in a parameter, so the call is the last thing the function does and runs as a loop:</p>

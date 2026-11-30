@@ -4,7 +4,7 @@ use super::interpreter;
 use crate::{Function, Interpreter, Value};
 
 fn held(interpreter: &mut Interpreter) -> Rc<Function> {
-    let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
     held
 }
 
@@ -40,7 +40,17 @@ fn a_cycle_the_host_holds_survives_each_call_until_the_host_lets_it_go() {
 fn dropping_the_interpreter_frees_the_cycles_its_globals_held() {
     let mut interpreter = interpreter();
     let held = held(&mut interpreter);
-    interpreter.load("(var cycle (let ((kept held) (f 1)) (set f (fn () f))))").unwrap();
+    interpreter.load("(const cycle (let ((kept held) (f 1)) (set f (fn () f))))").unwrap();
+    drop(interpreter);
+    assert_eq!(Rc::strong_count(&held), 1);
+}
+
+#[test]
+fn dropping_the_interpreter_frees_a_cycle_through_a_constant_put_in_place() {
+    let mut interpreter = interpreter();
+    let held = held(&mut interpreter);
+    interpreter.load("(const keep (let ((kept (list held))) (fn (f) (set kept (cons f kept)) 1)))").unwrap();
+    interpreter.load("(call keep (fn () (call keep 1)))").unwrap();
     drop(interpreter);
     assert_eq!(Rc::strong_count(&held), 1);
 }

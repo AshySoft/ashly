@@ -121,13 +121,18 @@ fn accumulating_gives_what_copying_would() {
 
 #[test]
 fn a_variable_keeps_its_value_when_putting_in_it_is_an_error() {
-    assert_eq!(after_an_error(&["(var v [1 2])", "(set v (put v 5 1))", "v"]), "[1 2]");
-    assert_eq!(after_an_error(&["(var v [1 2])", "(set v (append v 3 2.5))", "v"]), "[1 2]");
-    assert_eq!(after_an_error(&["(var t {a 1})", "(set t (with t {b 2} 5))", "t"]), "{a 1}");
-    assert_eq!(after_an_error(&["(var l '(1))", "(set l (append l 2 5...))", "l"]), "(1)");
-    let held = "(var f (let ((v [1 2])) (fn (i) (if (= i 9) v (set v (put v i 5))))))";
+    assert_eq!(kept_after_an_error("[1 2]", "(put v 5 1)"), "[1 2]");
+    assert_eq!(kept_after_an_error("[1 2]", "(append v 3 2.5)"), "[1 2]");
+    assert_eq!(kept_after_an_error("{a 1}", "(with v {b 2} 5)"), "{a 1}");
+    assert_eq!(kept_after_an_error("'(1)", "(append v 2 5...)"), "(1)");
+    let held = "(const f (let ((v [1 2])) (fn (i) (if (= i 9) v (set v (put v i 5))))))";
     assert_eq!(after_an_error(&[held, "(call f 7)", "(call f 9)"]), "[1 2]");
     assert_eq!(loaded_in_turn(&[held, "(call f 1)", "(call f 9)"]), "[1 5]");
+}
+
+fn kept_after_an_error(value: &str, change: &str) -> String {
+    let held = format!("(let ((v {value})) (fn change () (set v {change})) (fn held () v))");
+    after_an_error(&[&held, "(change)", "(held)"])
 }
 
 fn after_an_error(texts: &[&str; 3]) -> String {
@@ -151,20 +156,22 @@ fn a_value_nothing_else_holds_is_written_over() {
             Ok(Value::Table(table)) => Rc::as_ptr(&table).addr(),
             _ => panic!("a vector or a table"),
         };
-        let before = address(interpreter.load(&format!("(var v {value}) v")));
-        assert_eq!(address(interpreter.load(&format!("(set v {put}) v"))), before, "{put}");
-        let held = interpreter.load("v");
-        assert_ne!(address(interpreter.load(&format!("(set v {put}) v"))), address(held), "{put}");
+        let before = address(
+            interpreter.load(&format!("(let ((v {value})) (fn change () (set v {put})) (fn held () v)) (held)")),
+        );
+        assert_eq!(address(interpreter.load("(change)")), before, "{put}");
+        let held = interpreter.load("(held)");
+        assert_ne!(address(interpreter.load("(change)")), address(held), "{put}");
     }
 }
 
 #[test]
 fn put_over_a_shared_vector_copies_only_the_way_to_its_element() {
     let mut interpreter = interpreter();
-    let long = interpreter.load("(var v (vector :int32 40000)) v");
+    let long = interpreter.load("(const v (vector :int32 40000)) v");
     assert_eq!(
         shown(interpreter.load(
-            "(var w (put (put v 3 -1) 39999 -2)) (list (get w 3) (get w 39999) (get v 3) (get v 39999) (length w))"
+            "(const w (put (put v 3 -1) 39999 -2)) (list (get w 3) (get w 39999) (get v 3) (get v 39999) (length w))"
         )),
         "(-1 -2 3 39_999 40_000)"
     );
@@ -265,18 +272,20 @@ fn cells_nothing_else_holds_are_written_over() {
         Ok(Value::Cons(cell)) => Rc::as_ptr(&cell).addr(),
         _ => panic!("a list"),
     };
-    let before = address(interpreter.load("(var l (list 1 2 3)) l"));
-    assert_eq!(address(interpreter.load("(set l (put-nth l 2 9)) l")), before);
-    let held = interpreter.load("l");
-    assert_ne!(address(interpreter.load("(set l (put-nth l 2 8)) l")), before);
+    let before = address(
+        interpreter.load("(let ((l (list 1 2 3))) (fn change (n) (set l (put-nth l 2 n))) (fn held () l)) (held)"),
+    );
+    assert_eq!(address(interpreter.load("(change 9)")), before);
+    let held = interpreter.load("(held)");
+    assert_ne!(address(interpreter.load("(change 8)")), before);
     assert_eq!(shown(held), "(1 2 9)");
-    assert_eq!(after_an_error(&["(var l (list 1 2))", "(set l (put-nth l 5 1))", "l"]), "(1 2)");
+    assert_eq!(kept_after_an_error("(list 1 2)", "(put-nth v 5 1)"), "(1 2)");
 }
 
 #[test]
 fn a_cycle_through_a_list_put_into_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
     interpreter.load("(let ((kept held) (l (list 1 2))) (set l (put-nth l 0 (fn () (list l kept)))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }

@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use crate::Interpreter;
-use crate::code::{Cell, Env, Upvalue};
+use crate::code::{Cell, Code, Env, Upvalue};
 use crate::record::Record;
 use crate::table::{Body, Entry, Node as Trie, Slot, Table};
 use crate::value::{Cons, Function, Value};
@@ -12,6 +12,8 @@ enum Node {
     Cell(Rc<Cell>),
     Env(Rc<Env>),
     Function(Rc<Function>),
+    Code(Rc<Code>),
+    Members(Rc<[Rc<Code>]>),
     Cons(Rc<Cons>),
     Table(Rc<Table>),
     Record(Rc<Record>),
@@ -35,6 +37,8 @@ impl Node {
             Self::Cell(cell) => Rc::as_ptr(cell).cast(),
             Self::Env(env) => Rc::as_ptr(env).cast(),
             Self::Function(function) => Rc::as_ptr(function).cast(),
+            Self::Code(code) => Rc::as_ptr(code).cast(),
+            Self::Members(members) => Rc::as_ptr(members).cast(),
             Self::Cons(cell) => Rc::as_ptr(cell).cast(),
             Self::Table(table) => Rc::as_ptr(table).cast(),
             Self::Record(record) => Rc::as_ptr(record).cast(),
@@ -48,6 +52,8 @@ impl Node {
             Self::Cell(cell) => Rc::strong_count(cell),
             Self::Env(env) => Rc::strong_count(env),
             Self::Function(function) => Rc::strong_count(function),
+            Self::Code(code) => Rc::strong_count(code),
+            Self::Members(members) => Rc::strong_count(members),
             Self::Cons(cell) => Rc::strong_count(cell),
             Self::Table(table) => Rc::strong_count(table),
             Self::Record(record) => Rc::strong_count(record),
@@ -59,12 +65,24 @@ impl Node {
     fn children(&self, into: &mut Vec<Self>) {
         match self {
             Self::Cell(cell) => into.extend(Self::of(&cell.borrow())),
-            Self::Env(env) => into.extend(env.upvalues.iter().filter_map(|upvalue| match upvalue {
-                Upvalue::Cell(cell) => Some(Self::Cell(Rc::clone(cell))),
-                Upvalue::Group(env) => Some(Self::Env(Rc::clone(env))),
-                Upvalue::Tag(_) => None,
-            })),
-            Self::Function(function) => into.extend(function.env.clone().map(Self::Env)),
+            Self::Env(env) => {
+                into.extend(env.upvalues.iter().filter_map(|upvalue| match upvalue {
+                    Upvalue::Cell(cell) => Some(Self::Cell(Rc::clone(cell))),
+                    Upvalue::Group(env) => Some(Self::Env(Rc::clone(env))),
+                    Upvalue::Tag(_) => None,
+                }));
+                into.extend(env.members.clone().map(Self::Members));
+            }
+            Self::Function(function) => {
+                into.extend(function.env.clone().map(Self::Env));
+                into.push(Self::Code(Rc::clone(&function.code)));
+            }
+            Self::Code(code) => {
+                into.extend(code.constants.iter().filter_map(Self::of));
+                into.extend(code.functions.iter().map(|nested| Self::Code(Rc::clone(&nested.code))));
+                into.extend(code.groups.iter().map(|group| Self::Members(Rc::clone(&group.members))));
+            }
+            Self::Members(members) => into.extend(members.iter().cloned().map(Self::Code)),
             Self::Cons(cell) => into.extend(Self::of(&cell.first).into_iter().chain(Self::of(&cell.rest))),
             Self::Table(table) => match &table.body {
                 Body::Flat(pairs) => into.extend(pairs.iter().filter_map(|(_, value)| Self::of(value))),

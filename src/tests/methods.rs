@@ -3,7 +3,7 @@ use crate::Interpreter;
 
 const TYPES: &str = "(record orc (hp :default 1)) (record goblin) (record plant)
 (type-group creature orc goblin) (type-group green goblin plant) (type-group living creature plant)
-(var o (orc)) (var g (goblin)) (var p (plant))\n";
+(const o (orc)) (const g (goblin)) (const p (plant))\n";
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -82,7 +82,7 @@ fn a_method_takes_what_a_function_takes() {
         ("(method f (x) (return f 5)) (f 1)", "5"),
         ("(let ((n 0)) (method add ([:int x]) (set n (+ n x)))) (add 4) (add 5)", "9"),
         ("(method down ([(is 0) n]) 'end) (method down ([:int n]) (down (- n 1))) (down 5000)", "end"),
-        ("(method f (x) x) (var l '(3)) (list (call '#f 1) (map '#f '(1 2)) (f l...))", "(1 (1 2) 3)"),
+        ("(method f (x) x) (const l '(3)) (list (call '#f 1) (map '#f '(1 2)) (f l...))", "(1 (1 2) 3)"),
         ("(list (method f (x) 1))", "4:7: misplaced method"),
         (
             "(macro m (name type) `(method ,name ([,type x]) ',type)) (m f orc) (m f goblin) (list (f o) (f g))",

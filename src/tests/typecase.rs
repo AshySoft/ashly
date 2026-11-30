@@ -41,12 +41,15 @@ fn a_name_of_neither_a_type_nor_a_group_is_refused_at_load() {
 
 #[test]
 fn the_key_is_evaluated_once() {
-    assert_eq!(load("(var n 0) (typecase (set n (+ n 1)) (:string 'text) (:int n))"), "1");
+    assert_eq!(load("(let ((n 0)) (typecase (set n (+ n 1)) (:string 'text) (:int n)))"), "1");
 }
 
 #[test]
 fn only_the_matching_clause_runs() {
-    assert_eq!(load("(var n 0) (typecase 'b (:int (set n 1)) (:symbol (set n (+ n 2))) (:symbol (set n 9))) n"), "2");
+    assert_eq!(
+        load("(let ((n 0)) (typecase 'b (:int (set n 1)) (:symbol (set n (+ n 2))) (:symbol (set n 9))) n)"),
+        "2"
+    );
 }
 
 #[test]

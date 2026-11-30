@@ -1,4 +1,4 @@
-(var count 1)
+(const count 1)
 (fn helper (x) (list 'lib x))
 (fn ready () true)
 (macro use (x) `(helper ,x))

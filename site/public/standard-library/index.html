@@ -35,7 +35,7 @@
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#installation">Installation</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#types">Types</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#symbols">Symbols</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/manual/#variables">Variables</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#variables">Constants and Variables</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#operators">Operators</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#destructuring">Destructuring</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#methods">Methods</a></li>
@@ -266,7 +266,7 @@
 <span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>tanh </span><span style="color: #F6AB6B;">1</span><span>)     </span><span style="color: #7D8792;">; 0.7615941559557649</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>asinh </span><span style="color: #F6AB6B;">0</span><span>)    </span><span style="color: #7D8792;">; 0.0</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>acosh </span><span style="color: #F6AB6B;">0.5</span><span>)  </span><span style="color: #7D8792;">; error: below 1: 0.5</span></span></code></pre><h3 id="pi"><a class="zola-anchor" href="#pi" aria-label="Anchor link for: pi"><code>#math/pi</code></a></h3>
-<p>A constant variable, the float nearest to pi. <a href="https://ashyo-ai.github.io/ashly/core-reference/#set"><code>set</code></a> cannot change it.</p>
+<p>A constant, the float nearest to pi. <a href="https://ashyo-ai.github.io/ashly/core-reference/#set"><code>set</code></a> cannot change it.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /math)      </span><span style="color: #7D8792;">; true</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">*</span><span style="color: #F6AB6B;"> 2</span><span style="color: #91A0B1;"> #math/</span><span>pi)    </span><span style="color: #7D8792;">; 6.283185307179586</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">set</span><span style="color: #91A0B1;"> #math/</span><span>pi </span><span style="color: #F6AB6B;">3</span><span>)  </span><span style="color: #7D8792;">; error: constant: #/math/pi</span></span></code></pre><h2 id="os"><a class="zola-anchor" href="#os" aria-label="Anchor link for: os">/os</a></h2>
@@ -338,7 +338,7 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">8</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user1/dice&gt;</span><span> (</span><span style="color: #44A5FF;">in-module</span><span> /os)</span></span>
 <span class="giallo-l"><span style="color: #F75D59;">1:1: reserved name: /os</span></span></code></pre><h3 id="recent"><a class="zola-anchor" href="#recent" aria-label="Anchor link for: recent"><code>#1</code>, <code>#2</code> and <code>#3</code></a></h3>
-<p>The values of the last three entries, <code>#1</code> the latest. Each entry that gives a value pushes the others along, and one that ends in an error leaves them as they were. They hold <code>()</code> until there are entries to remember, and they only read at the prompt, so a file that holds <code>#1</code> fails to load. Nothing you name can hide them, because they're full names of variables in <code>/repl</code>.</p>
+<p>The values of the last three entries, <code>#1</code> the latest. Each entry that gives a value pushes the others along, and one that ends in an error leaves them as they were. They hold <code>()</code> until there are entries to remember, and they only read at the prompt, so a file that holds <code>#1</code> fails to load. Nothing you name can hide them, because they're full names of constants in <code>/repl</code>. An entry reads them as they are when it is typed, so a function defined at the prompt that reads <code>#1</code> keeps the value <code>#1</code> held then.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1 2</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">3</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">*</span><span style="color: #91A0B1;"> #</span><span>1 </span><span style="color: #F6AB6B;">10</span><span>)</span></span>

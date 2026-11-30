@@ -337,59 +337,60 @@ user> (symbol "a b")
 1:1: not a name: "a b"
 ```
 
-## Variables {#variables}
+## Constants and Variables {#variables}
 
-[`var`](@/core-reference.md#var) defines a global variable, and `set` gives a variable a new value:
+[`const`](@/core-reference.md#const) gives a name to a value for the whole file. Code written below it uses the value in place of the name, and `set` refuses to change it:
 
 ```ashly-repl
-user> (var gold 100)
+user> (const gold 100)
 #user/gold
-user> (set gold (+ gold 50))
+user> (+ gold 50)
 150
-user> gold
-150
+user> (set gold 150)
+1:1: constant: gold
 ```
 
-`let` makes local variables for the forms inside it. Each binding sees the ones before it, and none of them outlives the `let`:
-
-```ashly-repl
-user> (let ((price 30) (left (- gold price))) left)
-120
-user> gold
-150
-```
-
-`inc` and `dec` add to a variable and subtract from it, by 1 unless you give `:by`:
-
-```ashly-repl
-user> (inc gold :by 10)
-160
-```
-
-A few of core's variables are constants, and `set` refuses them:
+Core has constants of its own, such as the limits of each kind of number:
 
 ```ashly-repl
 user> int8-max
 127
-user> uint8-max
-255
 user> (set int8-max 3)
 1:1: constant: int8-max
 ```
 
-A function made inside a `let` keeps its variables alive, and each call it makes sees what the last one set. Here each counter keeps a count of its own:
+`let` makes variables for the forms inside it. Each binding sees the ones before it, and none of them outlives the `let`. `set` gives a variable a new value, and `inc` and `dec` add to it and subtract from it, by 1 unless you give `:by`:
+
+```ashly-repl
+user> (let ((price 30) (left (- gold price))) left)
+70
+user> (let ((left gold)) (set left (- left 30)) (inc left :by 10))
+80
+```
+
+A value that changes over time lives in a variable that functions close over. A function made inside a `let` keeps its variables alive, and each call sees what the last one set. Here each counter keeps a count of its own:
 
 ```ashly-repl
 user> (fn make-counter ()
         (let ((n 0))
           (fn () (inc n))))
 #user/make-counter
-user> (var tick (make-counter))
+user> (const tick (make-counter))
 #user/tick
 user> (call tick)
 1
 user> (call tick)
 2
+```
+
+A named function defined inside a `let` at the top of a file closes over it the same way, so only the functions written there can change the value:
+
+```ashly-repl
+user> (let ((last-id 0))
+        (fn next-id () (inc last-id)))
+#user/next-id
+user> (list (next-id) (next-id))
+(1 2)
 ```
 
 ## Operators {#operators}
@@ -410,7 +411,7 @@ The sections below cover each kind. The [Core Reference](@/core-reference.md) li
 Special forms are the language's own building blocks. `if` takes a test, a value, more tests and values, and an else value last:
 
 ```ashly-repl
-user> (var gold 160)
+user> (const gold 160)
 #user/gold
 user> (if (> gold 100) 'rich 'poor)
 rich
@@ -516,7 +517,7 @@ user> (first-big '(4 15 30))
 A generator gives one value at a time, when it is asked for the next. [`generator`](@/core-reference.md#generator) makes one from a series, `next` asks it for a value, and `collect` gathers the rest into a list. Once a generator has given everything, it is used up:
 
 ```ashly-repl
-user> (var numbers (generator 5))
+user> (const numbers (generator 5))
 #user/numbers
 user> (next numbers)
 0
@@ -576,13 +577,9 @@ user> (macro swap (a b)
         (with-gensyms (temp)
           `(let ((,temp ,a)) (set ,a ,b ,b ,temp))))
 #user/swap
-user> (var x 1)
-#user/x
-user> (var y 2)
-#user/y
-user> (swap x y)
-1
-user> (list x y)
+user> (let ((x 1) (y 2))
+        (swap x y)
+        (list x y))
 (2 1)
 ```
 
@@ -644,7 +641,7 @@ user> (distance '(0 0) '(3 4))
 Three dots after an argument spread the elements of a list or a vector into the call, each as an argument of its own. You can spread anywhere among the arguments, and more than once:
 
 ```ashly-repl
-user> (var scores '(3 9 4))
+user> (const scores '(3 9 4))
 #user/scores
 user> (max scores...)
 9
@@ -757,7 +754,7 @@ user> (list (greet 'boss) (greet "guard"))
 Every file is a module, named by its path from the project's root without `.ash`. Here are two files. `game.ash` loads the module beside it with `./`:
 
 ```ashly,name=tools/text.ash
-(var greeting "hello")
+(const greeting "hello")
 (fn shout (text) (up-case text))
 ```
 
@@ -810,7 +807,7 @@ A few habits make Ashly easier to work with. The first section covers working at
 Every definition can be replaced while your program runs. Defining a function again at the REPL replaces it everywhere it is called, so you can fix one function and try it at once. `in-module` moves the REPL into a module you have loaded, where its names are plain and new definitions are its own. The prompt shows which module you're in:
 
 ```ashly,name=tools/text.ash
-(var greeting "hello")
+(const greeting "hello")
 (fn shout (text) (up-case text))
 ```
 
@@ -834,7 +831,7 @@ user> (#game/intro)
 "CHANGED"
 ```
 
-Loading a file again at the REPL runs it afresh, and since `var` sets its variable every time it runs, a reload starts the file's variables over. The [Emacs package](https://github.com/ashyo-ai/ashly.el) does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.
+Loading a file again at the REPL runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The [Emacs package](https://github.com/ashyo-ai/ashly.el) does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.
 
 ### Performance Traps {#performance-traps}
 

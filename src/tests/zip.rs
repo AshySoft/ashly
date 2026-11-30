@@ -33,17 +33,17 @@ fn for_takes_a_zips_rows_apart() {
     assert_eq!(load("(let ((sum 0)) (for ((x y) (zip '(1 2 3) '(10 20))) (set sum (+ sum (* x y)))) sum)"), "50");
     assert_eq!(
         load(
-            "(var seen ()) (for ((x (y z...)) (zip (range 0 1) '((a b) (c d)))) (set seen (cons (list x y z) seen))) seen"
+            "(let ((seen ())) (for ((x (y z...)) (zip (range 0 1) '((a b) (c d)))) (set seen (cons (list x y z) seen))) seen)"
         ),
         "((1 c (d)) (0 a (b)))"
     );
     assert_eq!(
         load(
-            "(var seen ()) (for ((x rest...) (zip (range 0 1) '(a b) '(c d))) (set seen (cons (list x rest) seen))) seen"
+            "(let ((seen ())) (for ((x rest...) (zip (range 0 1) '(a b) '(c d))) (set seen (cons (list x rest) seen))) seen)"
         ),
         "((1 (b d)) (0 (a c)))"
     );
-    assert_eq!(load("(var seen ()) (for ((_ x _) (zip 9 '(a b) 9)) (set seen (cons x seen))) seen"), "(b a)");
+    assert_eq!(load("(let ((seen ())) (for ((_ x _) (zip 9 '(a b) 9)) (set seen (cons x seen))) seen)"), "(b a)");
 }
 
 #[test]
@@ -54,8 +54,8 @@ fn a_pattern_of_another_length_does_not_match_a_zips_rows() {
 
 #[test]
 fn each_turn_over_a_zip_binds_afresh() {
-    let text = "(var made ()) (for ((x y) (zip (range 0 1) '(a b))) (set made (cons (fn () (set x (+ x 10)) (list x y)) made)))
-        (list (call (first made)) (call (first made)) (call (first (rest made))))";
+    let text = "(let ((made ())) (for ((x y) (zip (range 0 1) '(a b))) (set made (cons (fn () (set x (+ x 10)) (list x y)) made)))
+        (list (call (first made)) (call (first made)) (call (first (rest made)))))";
     assert_eq!(load(text), "((11 b) (21 b) (10 a))");
     assert_eq!(
         load("(let ((sum 0)) (for ((x y) (zip (range 0 2) (range 0 2))) (set x (+ x 1)) (set sum (+ sum x y))) sum)"),

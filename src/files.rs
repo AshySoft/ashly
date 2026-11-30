@@ -14,7 +14,7 @@ use crate::{Interpreter, Operator, Printing};
 pub(crate) struct Module {
     pub(crate) name: Rc<str>,
     pub(crate) shorts: Shorts,
-    pub(crate) variables: HashSet<Symbol>,
+    pub(crate) constants: HashSet<Symbol>,
     pub(crate) operators: HashSet<Symbol>,
     pub(crate) types: HashSet<Symbol>,
     pub(crate) methods: HashMap<Symbol, Vec<Signature>>,
@@ -35,7 +35,7 @@ impl Module {
         let mut module = Self {
             name: name.into(),
             shorts: HashMap::new(),
-            variables: HashSet::new(),
+            constants: HashSet::new(),
             operators: HashSet::new(),
             types: HashSet::new(),
             methods: HashMap::new(),
@@ -72,7 +72,7 @@ impl Interpreter {
         }
         for module in &mut self.modules {
             module.progress = None;
-            module.variables.clear();
+            module.constants.clear();
             module.operators.clear();
             module.types.clear();
             module.methods.clear();

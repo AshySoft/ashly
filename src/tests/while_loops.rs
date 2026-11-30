@@ -3,10 +3,10 @@ use super::{LONG, interpreter, load, shown};
 #[test]
 fn while_runs_its_forms_until_its_test_gives_false() {
     assert_eq!(
-        load("(var seen ()) (var n 3) (while (> n 0) (set seen (cons n seen)) (set n (- n 1))) seen"),
+        load("(let ((seen ()) (n 3)) (while (> n 0) (set seen (cons n seen)) (set n (- n 1))) seen)"),
         "(1 2 3)"
     );
-    assert_eq!(load("(var n 0) (while (begin (set n (+ n 1)) (< n 5)) ()) n"), "5");
+    assert_eq!(load("(let ((n 0)) (while (begin (set n (+ n 1)) (< n 5)) ()) n)"), "5");
 }
 
 #[test]
@@ -27,7 +27,7 @@ fn a_constant_test_loops_until_the_loop_is_left() {
             format!("(let ((n 0)) (list (block b (while {test} (set n (+ n 1)) (if (= n 3) (return b n) ()))) n))");
         assert_eq!(load(&text), "(3 3)", "{test}");
     }
-    assert_eq!(load("(var n 0) (list (while false (set n 1)) n)"), "(() 0)");
+    assert_eq!(load("(let ((n 0)) (list (while false (set n 1)) n))"), "(() 0)");
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn while_is_a_reserved_name() {
 #[test]
 fn a_definition_does_not_stand_in_a_while() {
     assert_eq!(load("(while false (fn f () 1))"), "1:14: misplaced fn");
-    assert_eq!(load("(while false (var v 1))"), "1:14: misplaced var");
+    assert_eq!(load("(while false (const v 1))"), "1:14: misplaced const");
 }
 
 #[test]
@@ -136,10 +136,10 @@ fn an_endless_while_heeds_the_stop_flag() {
 
 #[test]
 fn until_runs_its_forms_until_its_test_gives_anything_but_false() {
-    assert_eq!(load("(var n 0) (list (until (= n 3) (set n (+ n 1))) n)"), "(() 3)");
-    assert_eq!(load("(var n 0) (until n (set n 9)) n"), "0");
-    assert_eq!(load("(var n 0) (until () (set n 9)) n"), "0");
-    assert_eq!(load("(var s ()) (var n 0) (until (= n 3) (set s (cons n s)) (set n (+ n 1))) s"), "(2 1 0)");
+    assert_eq!(load("(let ((n 0)) (list (until (= n 3) (set n (+ n 1))) n))"), "(() 3)");
+    assert_eq!(load("(let ((n 0)) (until n (set n 9)) n)"), "0");
+    assert_eq!(load("(let ((n 0)) (until () (set n 9)) n)"), "0");
+    assert_eq!(load("(let ((s ()) (n 0)) (until (= n 3) (set s (cons n s)) (set n (+ n 1))) s)"), "(2 1 0)");
     assert_eq!(load("(list (block b (until false (return b 1))))"), "(1)");
 }
 

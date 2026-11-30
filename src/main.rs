@@ -229,7 +229,7 @@ mod tests {
     #[test]
     fn the_text_after_e_loads_in_place_of_a_file() {
         assert_eq!(ran(&["-e", "(+ 1 2)"]), Ok("3".to_owned()));
-        assert_eq!(ran(&["-e", "(var a 1) (+ a 1)"]), Ok("2".to_owned()));
+        assert_eq!(ran(&["-e", "(const a 1) (+ a 1)"]), Ok("2".to_owned()));
     }
 
     #[test]

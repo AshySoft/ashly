@@ -123,7 +123,7 @@ fn put_gives_a_record_with_a_value_in_a_field() {
         ("(put (point :x 3) 'y \"a\")", "#[user/point x 3 y \"a\"]"),
         ("(let ((p (point :x 3)) (q (put p 'x 1))) (list p q))", "(#[user/point x 3 y 6] #[user/point x 1 y 6])"),
         (
-            "(var p (point :x 3)) (var q p) (set p (put p 'x 1)) (list p q)",
+            "(let ((p (point :x 3)) (q p)) (set p (put p 'x 1)) (list p q))",
             "(#[user/point x 1 y 6] #[user/point x 3 y 6])",
         ),
         ("(let ((p (point :x 3))) (set p (put p 'x p)) p)", "#[user/point x #[user/point x 3 y 6] y 6]"),
@@ -139,8 +139,9 @@ fn put_writes_over_a_record_nothing_else_holds() {
         Value::Record(record) => Rc::as_ptr(&record),
         _ => panic!("a record"),
     };
-    let first = place(interpreter.load("(record point x y) (var p (point :x 1 :y 2)) p").unwrap());
-    let next = place(interpreter.load("(for (i 5) (set p (put p 'x i))) p").unwrap());
+    let held = "(let ((p (point :x 1 :y 2))) (fn change (i) (set p (put p 'x i))) (fn held () p))";
+    let first = place(interpreter.load(&format!("(record point x y) {held} (held)")).unwrap());
+    let next = place(interpreter.load("(for (i 5) (change i)) (held)").unwrap());
     assert_eq!(first, next);
 }
 
@@ -168,7 +169,7 @@ fn records_are_equal_when_their_types_and_fields_are() {
 #[test]
 fn a_type_is_its_name_and_its_fields() {
     let twice =
-        |second: &str, form: &str| loaded_in_turn(&["(record point x y) (var p (point :x 1 :y 2))", second, form]);
+        |second: &str, form: &str| loaded_in_turn(&["(record point x y) (const p (point :x 1 :y 2))", second, form]);
     assert_eq!(twice("(record point x (y :default 2))", "(= p (point :x 1))"), "true");
     assert_eq!(twice("(record point y x)", "(= p (point :x 1 :y 2))"), "false");
     assert_eq!(
@@ -246,7 +247,7 @@ fn records_held_deep_in_each_other_are_compared_printed_and_freed() {
 #[test]
 fn a_cycle_through_a_record_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
     interpreter.load("(record r f g) (let ((kept held) (a 1)) (set a (r :f 1 :g (fn () a))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }
@@ -268,7 +269,7 @@ fn with_gives_a_record_with_a_tables_values_in_its_fields() {
 #[test]
 fn an_error_of_with_leaves_a_record_as_it_was() {
     let mut interpreter = interpreter();
-    interpreter.load(&format!("{POINT}(var p (point :x 3))")).unwrap();
+    interpreter.load(&format!("{POINT}(const p (point :x 3))")).unwrap();
     assert!(interpreter.load("(set p (with p {x 1} {z 2}))").is_err());
     assert_eq!(interpreter.load("p").unwrap().to_string(), "#[user/point x 3 y 6]");
 }
@@ -277,7 +278,7 @@ const BODY: &str = "(record body name (id :uint32) (at (vector :float x y) :defa
 
 fn each_body(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
-        let text = format!("{BODY}(var b0 (body :name 'a :id 1 :rgb [1 2 3]))\n{form}");
+        let text = format!("{BODY}(const b0 (body :name 'a :id 1 :rgb [1 2 3]))\n{form}");
         assert_eq!(load(&text), *shown, "{form}");
     }
 }
@@ -399,17 +400,20 @@ fn put_writes_over_the_numbers_of_a_record_nothing_else_holds() {
         Value::Record(record) => (Rc::as_ptr(&record), record.bytes.as_ptr()),
         _ => panic!("a record"),
     };
-    let first = place(interpreter.load(&format!("{BODY}(var b0 (body :name 'a :id 1 :rgb [1 2 3])) b0")).unwrap());
-    let next = place(interpreter.load("(for (i 5) (set b0 (put b0 'id i)) (set b0 (put b0 'at [1 2]))) b0").unwrap());
+    let changes =
+        "(fn change (i) (set b0 (put b0 'id i)) (set b0 (put b0 'at [1 2]))) (fn put-g (g) (set b0 (put b0 'g g)))";
+    let held = format!("(let ((b0 (body :name 'a :id 1 :rgb [1 2 3]))) {changes} (fn held () b0))");
+    let first = place(interpreter.load(&format!("{BODY}{held} (held)")).unwrap());
+    let next = place(interpreter.load("(for (i 5) (change i)) (held)").unwrap());
     assert_eq!(first, next);
-    let kept = interpreter.load("(var b1 b0) (set b0 (put b0 'g 9)) (list (get b1 'g) (get b0 'g))").unwrap();
+    let kept = interpreter.load("(const b1 (held)) (put-g 9) (list (get b1 'g) (get (held) 'g))").unwrap();
     assert_eq!(kept.to_string(), "(2 9)");
 }
 
 #[test]
 fn an_error_in_one_number_of_with_leaves_the_others_as_they_were() {
     let mut interpreter = interpreter();
-    interpreter.load(&format!("{BODY}(var b0 (body :name 'a :id 1 :rgb [1 2 3]))")).unwrap();
+    interpreter.load(&format!("{BODY}(const b0 (body :name 'a :id 1 :rgb [1 2 3]))")).unwrap();
     assert!(interpreter.load("(set b0 (with b0 {name b id 2 g 300}))").is_err());
     assert_eq!(interpreter.load("(values b0)").unwrap().to_string(), "(a 1 [0.0 0.0] [:uint8 1 2 3] 0.0)");
 }
@@ -463,10 +467,10 @@ fn small_numbers_of_a_record_lie_as_those_of_a_c_struct() {
 #[test]
 fn a_type_is_also_its_fields_types() {
     let loaded =
-        loaded_in_turn(&["(record p (x :float)) (var p0 (p :x 1))", "(record p (x :int8))", "(= p0 (p :x 1))"]);
+        loaded_in_turn(&["(record p (x :float)) (const p0 (p :x 1))", "(record p (x :int8))", "(= p0 (p :x 1))"]);
     assert_eq!(loaded, "false");
     let loaded = loaded_in_turn(&[
-        "(record p (x (vector :int8 y))) (var p0 (p :y 1))",
+        "(record p (x (vector :int8 y))) (const p0 (p :y 1))",
         "(record p (x (vector :int8 y)))",
         "(= p0 (p :y 1))",
     ]);
@@ -541,6 +545,6 @@ fn type_predicate_tells_whether_a_value_is_of_a_type() {
 
 #[test]
 fn a_record_is_still_of_its_type_when_another_takes_its_name() {
-    let loaded = loaded_in_turn(&["(record p x) (var p0 (p :x 1))", "(record p y)", "(type? p0 '#p)"]);
+    let loaded = loaded_in_turn(&["(record p x) (const p0 (p :x 1))", "(record p y)", "(type? p0 '#p)"]);
     assert_eq!(loaded, "true");
 }

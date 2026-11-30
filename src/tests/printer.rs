@@ -105,7 +105,7 @@ fn a_generator_prints_as_the_function_it_calls() {
 
 #[test]
 fn a_list_nested_past_the_stacks_reach_prints() {
-    let text = format!("(fn wrap (r...) r) (var a 1) {}a", "(set a (wrap a)) ".repeat(LONG));
+    let text = format!("(fn wrap (r...) r) (let ((a 1)) {}a)", "(set a (wrap a)) ".repeat(LONG));
     assert_eq!(load(&text), format!("{}1{}", "(".repeat(LONG), ")".repeat(LONG)));
 }
 

@@ -33,9 +33,9 @@ fn pi_is_a_constant_of_math() {
         "(6.283185307179586 3.141592653589793)"
     );
     assert_eq!(math("(set #math/pi 3)"), "1:1: constant: #/math/pi");
-    assert_eq!(math("(var #math/pi 3)"), "1:1: another module's name: #/math/pi");
+    assert_eq!(math("(const #math/pi 3)"), "1:1: another module's name: #/math/pi");
     assert_eq!(load("(list #/math/pi)"), "1:1: /math is not loaded here: #/math/pi");
-    assert_eq!(load("(var pi 3) (list pi #pi)"), "(3 3)");
+    assert_eq!(load("(const pi 3) (list pi #pi)"), "(3 3)");
 }
 
 #[test]

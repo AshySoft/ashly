@@ -50,7 +50,7 @@ fn a_default_sees_every_parameter_to_its_left() {
 
 #[test]
 fn a_default_is_evaluated_at_each_call_that_leaves_its_key_out() {
-    assert_eq!(load("(var n 'x) (fn f (:k n) k) (f) (set n 'y) (f)"), "y");
+    assert_eq!(load("(let ((n 'x)) (fn f (:k n) k) (f) (set n 'y) (f))"), "y");
 }
 
 #[test]

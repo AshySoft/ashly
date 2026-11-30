@@ -16,6 +16,11 @@ fn an_entry_is_text_of_the_module_the_prompt_is_in() {
 }
 
 #[test]
+fn a_function_reading_a_last_value_keeps_the_one_it_was_compiled_with() {
+    assert_eq!(entered(&["(+ 1 2)", "(fn f () value1)", "10", "(list (f) value1 #1)"]), "(3 10 10)");
+}
+
+#[test]
 fn in_module_takes_a_module_the_interpreter_has_loaded() {
     assert_eq!(entered(&["(in-module user1/foo)"]), "1:1: not loaded: user1/foo");
     assert_eq!(entered(&["(load user1/foo)", "(in-module user)", "(same 1 1)"]), "1:1: undefined function: same");
@@ -82,7 +87,7 @@ fn the_last_three_entries_values_are_hash_one_to_three() {
 
 #[test]
 fn nothing_hides_the_last_values() {
-    assert_eq!(entered(&["(var value1 9)", "7", "(list value1 #1)"]), "(9 7)");
+    assert_eq!(entered(&["(const value1 9)", "7", "(list value1 #1)"]), "(9 7)");
     assert_eq!(entered(&["(let ((#1 5)) 1)"]), "1:7: a local variable can't take a full name: #/repl/value1");
 }
 

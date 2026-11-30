@@ -101,7 +101,7 @@ fn each_builtin_function_refuses_a_wrong_number_of_arguments() {
 #[test]
 fn error_stops_the_script_with_its_message() {
     let mut interpreter = interpreter();
-    assert_eq!(shown(interpreter.load("(var a 1)\n(begin (error \"bad elf\") (set a 2))")), "2:8: bad elf");
+    assert_eq!(shown(interpreter.load("(const a 1)\n(begin (error \"bad elf\") (set a 2))")), "2:8: bad elf");
     assert_eq!(shown(interpreter.load("a")), "1");
 }
 
@@ -316,7 +316,7 @@ fn append_takes_a_list_or_a_vector_and_spreads_lists_and_vectors() {
 fn lists_nested_past_the_stacks_reach_are_compared() {
     let wrap = |name| format!("{}{name}{}", "(list ".repeat(50), ")".repeat(50));
     let steps = format!("(set a {} b {}) ", wrap("a"), wrap("b")).repeat(LONG / 50);
-    assert_eq!(load(&format!("(var a 1) (var b 1) {steps}(= a b)")), "true");
+    assert_eq!(load(&format!("(let ((a 1) (b 1)) {steps}(= a b))")), "true");
 }
 
 #[test]
@@ -411,12 +411,15 @@ fn each_predicate_tells_what_type_tells_of_its_type() {
 
 #[test]
 fn once_calls_its_function_the_first_time_alone() {
-    let counted = "(var n 0) (fn f (x) (set n (+ n 1)) (list x n)) (var g (once '#f))";
-    assert_eq!(load(&format!("{counted} (list n (call g 'a) (call g 'b) (call g) n)")), "(0 (a 1) (a 1) (a 1) 1)");
+    let counted = "(let ((n 0)) (fn f (x) (set n (+ n 1)) (list x n)) (fn calls () n)) (const g (once '#f))";
+    assert_eq!(
+        load(&format!("{counted} (list (calls) (call g 'a) (call g 'b) (call g) (calls))")),
+        "(0 (a 1) (a 1) (a 1) 1)"
+    );
     assert_eq!(load("(let ((g (once (fn () false)))) (list (call g) (call g)))"), "(false false)");
     assert_eq!(load("(let ((n 0) (g (once (fn () (set n (+ n 1)) false)))) (call g) (call g) n)"), "1");
     assert_eq!(
-        load("(var n 0) (let ((g (once (fn () (set n (+ n 1)) n))) (h (once g))) (list (call h) (call g) n))"),
+        load("(let ((n 0) (g (once (fn () (set n (+ n 1)) n))) (h (once g))) (list (call h) (call g) n))"),
         "(1 1 1)"
     );
 }

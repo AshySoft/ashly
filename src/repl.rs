@@ -105,12 +105,12 @@ mod tests {
     #[test]
     fn an_entry_goes_on_until_its_forms_are_whole() {
         assert_eq!(typed("(+ 1\n\n   2)\n{a\n1}\n\"a\nb\"\n(list '\na)\n`\na\n"), "3\n{a 1}\n\"a\nb\"\n(a)\na\n");
-        assert_eq!(typed("(var a 1) (list a\n  a)\n"), "(1 1)\n");
+        assert_eq!(typed("(const a 1) (list a\n  a)\n"), "(1 1)\n");
     }
 
     #[test]
     fn definitions_and_short_names_last() {
-        assert_eq!(typed("(fn f (x) (+ x 1))\n(var a 4)\n(f a)\n"), "#user/f\n#user/a\n5\n");
+        assert_eq!(typed("(fn f (x) (+ x 1))\n(const a 4)\n(f a)\n"), "#user/f\n#user/a\n5\n");
         assert_eq!(typed("(load user1/foo)\n(#foo/same 1 1)\n").lines().last(), Some("true"));
     }
 

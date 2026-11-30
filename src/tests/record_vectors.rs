@@ -2,7 +2,7 @@ use super::{load, loaded_in_turn};
 
 const PIXEL: &str = "(record pixel (r :uint8) (gb (vector :uint8 g b) :default [0 0]))
 (fn px (n) (pixel :r (mod n 256) :g (mod (* 7 n) 256)))
-(var v (vector '#pixel (map '#px 3)))\n";
+(const v (vector '#pixel (map '#px 3)))\n";
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -117,11 +117,10 @@ fn a_vector_of_records_of_any_size_holds_what_a_list_would() {
     ] {
         let text = format!(
             "(record t {fields}) (fn made (i) (t {made}))
-            (var l (map '#made 300)) (var v (vector '#t l))
-            (var w (append (slice v :from 5) v... (made 7)))
-            (var m (append (slice l :from 5) l... (made 7)))
-            (set w (put w 100 (slice v :to 40)) m (append (slice m :to 100) (slice l :to 40)... (slice m :from 140)...))
-            (list (= (collect v) l) (= (collect w) m) (= w (vector '#t m)) (= (collect (reverse w)) (reverse m)) (= (nth w 101) (nth m 101)))"
+            (const l (map '#made 300)) (const v (vector '#t l))
+            (let ((w (append (slice v :from 5) v... (made 7))) (m (append (slice l :from 5) l... (made 7))))
+              (set w (put w 100 (slice v :to 40)) m (append (slice m :to 100) (slice l :to 40)... (slice m :from 140)...))
+              (list (= (collect v) l) (= (collect w) m) (= w (vector '#t m)) (= (collect (reverse w)) (reverse m)) (= (nth w 101) (nth m 101))))"
         );
         assert_eq!(load(&text), "(true true true true true)", "{fields}");
     }

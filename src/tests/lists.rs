@@ -9,7 +9,7 @@ fn count_gives_how_many_elements_a_function_returns_anything_but_false_for() {
 
 #[test]
 fn count_calls_its_function_once_on_each_element_in_order() {
-    assert_eq!(load("(var seen ()) (count (fn (x) (set seen (cons x seen))) '(1 2 3)) seen"), "(3 2 1)");
+    assert_eq!(load("(let ((seen ())) (count (fn (x) (set seen (cons x seen))) '(1 2 3)) seen)"), "(3 2 1)");
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn filter_keeps_the_elements_a_function_holds_for_and_remove_the_others() {
 #[test]
 fn filter_and_remove_call_their_function_once_on_each_element_in_order() {
     for name in ["filter", "remove"] {
-        let text = format!("(var seen ()) ({name} (fn (x) (set seen (cons x seen))) '(1 2 3)) seen");
+        let text = format!("(let ((seen ())) ({name} (fn (x) (set seen (cons x seen))) '(1 2 3)) seen)");
         assert_eq!(load(&text), "(3 2 1)", "{name}");
     }
 }
@@ -239,9 +239,9 @@ fn range_reaches_the_ends_of_the_integers() {
         load("(range -9223372036854775808 9223372036854775807 :by 9223372036854775807)"),
         "(-9_223_372_036_854_775_808 -1 9_223_372_036_854_775_806)"
     );
-    assert_eq!(load("(var n 0) (for (x (range 9223372036854775806 9223372036854775807)) (set n (+ n 1))) n"), "2");
+    assert_eq!(load("(let ((n 0)) (for (x (range 9223372036854775806 9223372036854775807)) (set n (+ n 1))) n)"), "2");
     assert_eq!(
-        load("(var n 0) (for (x (range -9223372036854775807 -9223372036854775808 :by -1)) (set n (+ n 1))) n"),
+        load("(let ((n 0)) (for (x (range -9223372036854775807 -9223372036854775808 :by -1)) (set n (+ n 1))) n)"),
         "2"
     );
 }
@@ -304,14 +304,14 @@ fn the_list_functions_go_over_the_numbers_below_an_integer() {
 
 #[test]
 fn the_list_functions_go_over_a_tables_pairs_one_at_a_time() {
-    let text = "(var t {:a 1 :b 2 :c 3}) (fn big? (pair) (let (((_ value) pair)) (> value 1)))
+    let text = "(const t {:a 1 :b 2 :c 3}) (fn big? (pair) (let (((_ value) pair)) (> value 1)))
         (list (map 'first t) (filter '#user/big? t) (remove '#user/big? t) (count '#user/big? t))";
     assert_eq!(load(text), "((:a :b :c) {:b 2 :c 3} {:a 1} 2)");
 }
 
 #[test]
 fn map_calls_its_function_once_on_each_item_in_order() {
-    assert_eq!(load("(var seen ()) (map (fn (x) (set seen (cons x seen))) '(1 2 3)) seen"), "(3 2 1)");
+    assert_eq!(load("(let ((seen ())) (map (fn (x) (set seen (cons x seen))) '(1 2 3)) seen)"), "(3 2 1)");
 }
 
 #[test]

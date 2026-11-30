@@ -14,11 +14,12 @@ fn disassembled(text: &str) -> Vec<String> {
 
 #[test]
 fn each_top_level_form_lists_its_instructions_beside_their_lines_and_columns() {
-    let listings = disassembled("(var a 1)\n(+ a\n  (- a))");
-    let first = "top level a.ash:1:1\n     0  1:1       constant 1 to 0\n     1  1:1       define-var #a/a\n     \
+    let listings = disassembled("(const a '(1))\n(cons (first a)\n  (rest a))");
+    let first = "top level a.ash:1:1\n     0  1:10      constant (1) to 0\n     1  1:1       define-const #a/a\n     \
         2  1:1       constant #a/a to 0\n     3  1:1       return 0\n";
-    let second = "top level a.ash:2:1\n     0  2:1       get-global #a/a to 0\n     1  3:3       get-global #a/a to 1\n     \
-        2  3:3       arithmetic - 1 at 1\n     3  2:1       arithmetic + 0 1 to 0\n     4  2:1       return 0\n";
+    let second = "top level a.ash:2:1\n     0  2:7       constant (1) to 0\n     1  2:7       first 0 to 0\n     \
+        2  3:3       constant (1) to 1\n     3  3:3       rest 1 to 1\n     4  2:1       cons 0 1 to 0\n     \
+        5  2:1       return 0\n";
     assert_eq!(listings, [first, second]);
 }
 
@@ -75,6 +76,13 @@ fn a_call_of_constant_numbers_folds_where_it_stands() {
     assert_eq!(body("(list (+ 1 2))"), ["constant 3 to 1", "builtin list 1 at 1", "return 1"]);
     let macro_call = "(load /math) (macro m (x) `(* ,x (/ #math/pi 2))) (fn f () (m 4))";
     assert!(disassembled(macro_call).concat().contains("constant 6.283185307179586 to 0\n"));
+}
+
+#[test]
+fn a_constant_is_put_in_place_and_folds_as_a_literal_does() {
+    let listing = disassembled("(const k 3) (const l '(1)) (fn f (a) (list l (* a (+ k 1))))").concat();
+    assert!(listing.contains("constant (1) to 1\n"), "{listing}");
+    assert!(listing.contains("arithmetic * 0 with 4 to 2\n"), "{listing}");
 }
 
 #[test]
@@ -195,10 +203,8 @@ fn a_held_variable_is_updated_by_what_makes_its_value_from_it() {
         ("(fn () (set a (put a 0 1)))", "update captured 0 put\n"),
         ("(begin (fn () a) (set a (append a a...)))", "update cell 0 append\n"),
         ("(fn () (set a (put (list a) 0 1)))", "set-captured 0 from 0\n"),
-        ("(begin (var v 1) (fn () (set v (put v 0 2))))", "update #a/v put\n"),
     ] {
-        let form = if form.contains("var") { form.to_owned() } else { format!("(fn f (a) {form})") };
-        let listing = disassembled(&form).concat();
+        let listing = disassembled(&format!("(fn f (a) {form})")).concat();
         assert!(listing.contains(op), "{listing}");
     }
 }

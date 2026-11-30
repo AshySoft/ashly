@@ -4,7 +4,7 @@ const NEST: &str = "(fn nest (n x) (if (= n 0) x (nest (- n 1) (list x))))";
 
 #[test]
 fn a_macro_call_runs_the_form_its_macro_returns() {
-    assert_eq!(load("(macro twice (x) `(begin ,x ,x)) (var n 0) (twice (set n (+ n 1))) n"), "2");
+    assert_eq!(load("(macro twice (x) `(begin ,x ,x)) (let ((n 0)) (twice (set n (+ n 1))) n)"), "2");
 }
 
 #[test]
@@ -16,7 +16,7 @@ fn macro_stands_only_at_top_level() {
 
 #[test]
 fn a_top_level_macro_calls_expansion_loads_as_top_level_forms() {
-    assert_eq!(load("(macro m () '(begin (macro n () 1) (var v (n)))) (m) v"), "1");
+    assert_eq!(load("(macro m () '(begin (macro n () 1) (const v (n)))) (m) v"), "1");
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn a_macro_may_generate_a_rest_parameters_name() {
     let text = "(macro counting (name body...)
           (let ((args (gensym)))
             `(fn ,name (,args...) (list (length ,args) ,@body))))
-        (var args 'mine) (counting f args) (f 1 2 3)";
+        (const args 'mine) (counting f args) (f 1 2 3)";
     assert_eq!(load(text), "(3 mine)");
 }
 
@@ -127,7 +127,7 @@ fn a_long_template_builds_without_exhausting_the_stack() {
 #[test]
 fn a_long_chain_of_commas_drops_without_exhausting_the_stack() {
     let steps = "(set a (wrap a)) ".repeat(LONG);
-    let text = format!("(fn wrap (v) (first (rest ``,,v))) (var a 1) {steps}1");
+    let text = format!("(fn wrap (v) (first (rest ``,,v))) (let ((a 1)) {steps}1)");
     assert_eq!(load(&text), "1");
 }
 
@@ -184,7 +184,7 @@ fn expand_gives_back_a_form_that_is_not_a_macro_call() {
 
 #[test]
 fn expand_runs_no_form_it_expands() {
-    assert_eq!(load("(var n 0) (macro m (a) `(begin ,a ,a)) (expand '(m (set n 1))) n"), "0");
+    assert_eq!(load("(macro m (a) `(begin ,a ,a)) (let ((n 0)) (expand '(m (set n 1))) n)"), "0");
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn with_gensyms_names_fresh_symbols() {
     assert_eq!(load(&format!("{swap} (let ((held 1) (y 2)) (swap held y) (list held y))")), "(2 1)");
     assert_eq!(load("(with-gensyms (a b) (list (symbol? a) (= a b) (= a a)))"), "(true false true)");
     assert_eq!(load("(with-gensyms () 1 2)"), "2");
-    assert_eq!(load("(var n 0) (with-gensyms (a) (set n 1) (set n (+ n 1)) n)"), "2");
+    assert_eq!(load("(let ((n 0)) (with-gensyms (a) (set n 1) (set n (+ n 1)) n))"), "2");
 }
 
 #[test]
@@ -229,8 +229,8 @@ fn once_only_evaluates_forms_once_and_in_order() {
     let square = "(macro square (x) (once-only (x) `(* ,x ,x)))";
     assert_eq!(load(&format!("{square} (let ((n 3)) (list (square (set n (+ n 1))) n))")), "(16 4)");
     let least = "(macro least (a b) (once-only (a b) `(if (< ,b ,a) ,b ,a)))";
-    let calls = "(var said ()) (fn say (x) (set said (cons x said)) x)";
-    assert_eq!(load(&format!("{least} {calls} (list (least (say 2) (say 1)) said)")), "(1 (1 2))");
+    let calls = "(let ((said ())) (fn say (x) (set said (cons x said)) x) (fn said () said))";
+    assert_eq!(load(&format!("{least} {calls} (list (least (say 2) (say 1)) (said))")), "(1 (1 2))");
     assert_eq!(
         load(&format!("{square} (list (square 5) (let ((g1 2)) (square g1)) (square (square 2)))")),
         "(25 4 16)"
@@ -262,7 +262,7 @@ fn names_for_fresh_symbols_are_names() {
 fn inc_and_dec_add_to_a_variable_and_give_its_value() {
     assert_eq!(load("(let ((n 0)) (list (inc n) (inc n) n (dec n) n))"), "(1 2 2 1 1)");
     assert_eq!(load("(let ((n 10)) (list (dec n :by 3) (inc n :by 0.5) (inc n :by (* 2 n))))"), "(7 7.5 22.5)");
-    assert_eq!(load("(var n 1) (fn f () (inc n :by 2)) (list (f) (f) n (inc #n))"), "(3 5 5 6)");
+    assert_eq!(load("(let ((n 1)) (fn f () (inc n :by 2)) (list (f) (f) n))"), "(3 5 5)");
     assert_eq!(load("(let ((n 0)) (for (_ 3) (inc n)) n)"), "3");
     assert_eq!(load("(let ((n 1)) (inc n :by (set n 5)) n)"), "6");
 }
@@ -275,6 +275,7 @@ fn inc_and_dec_take_a_variables_name() {
         assert_eq!(load(&format!("({name} n)")), "1:1: undefined variable: n");
         assert_eq!(load(&format!("(let ((n 'a)) ({name} n))")), "1:15: not a number: a");
         assert_eq!(load(&format!("({name} float-max)")), "1:1: constant: float-max");
+        assert_eq!(load(&format!("(const n 1) ({name} n)")), "1:13: constant: n");
         assert_eq!(load(&format!("({name})")), format!("1:1: wrong number of arguments: {name}"));
         assert_eq!(load(&format!("(let ((n 1)) ({name} n 5))")), "1:14: not a keyword: 5");
         assert_eq!(load(&format!("(let ((n 1)) ({name} n :by))")), "1:14: no value for keyword: :by");

@@ -2,14 +2,14 @@ use super::{interpreter, load, loaded_in_turn, shown};
 
 #[test]
 fn a_full_name_means_the_definition_of_its_plain_name() {
-    assert_eq!(load("(fn f () 'f) (var v 1) (macro m () ''m) (list (#user/f) #user/v (#user/m))"), "(f 1 m)");
-    assert_eq!(load("(fn #user/f () 'f) (var #user/v 1) (macro #user/m () ''m) (list (f) v (m))"), "(f 1 m)");
-    assert_eq!(load("(var v 1) (set #user/v 2) v"), "2");
+    assert_eq!(load("(fn f () 'f) (const v 1) (macro m () ''m) (list (#user/f) #user/v (#user/m))"), "(f 1 m)");
+    assert_eq!(load("(fn #user/f () 'f) (const #user/v 1) (macro #user/m () ''m) (list (f) v (m))"), "(f 1 m)");
+    assert_eq!(load("(const v 1) (set #user/v 2) v"), "1:13: constant: v");
 }
 
 #[test]
 fn a_file_defines_names_only_in_its_own_module() {
-    for definition in ["(fn #other/f () 1)", "(macro #other/f () 1)", "(var #other/f 1)"] {
+    for definition in ["(fn #other/f () 1)", "(macro #other/f () 1)", "(const #other/f 1)"] {
         assert_eq!(load(definition), "1:1: another module's name: #other/f");
     }
     assert_eq!(load("(fn #/map () 1)"), "1:1: another module's name: #/map");
@@ -136,8 +136,8 @@ fn an_error_names_a_files_own_operator_of_a_core_name_in_full() {
 }
 
 #[test]
-fn a_variable_may_have_a_core_operators_name() {
-    assert_eq!(load("(var list 1) (list list #user/list)"), "(1 1)");
+fn a_constant_may_have_a_core_operators_name() {
+    assert_eq!(load("(const list 1) (list list #user/list)"), "(1 1)");
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn nothing_local_takes_a_full_name() {
 #[test]
 fn nothing_local_hides_a_full_name() {
     assert_eq!(load("(fn f () 'global) (flet ((f () 'local)) (list (f) (#user/f)))"), "(local global)");
-    assert_eq!(load("(var v 'global) (let ((v 'local)) (list v #user/v))"), "(local global)");
+    assert_eq!(load("(const v 'global) (let ((v 'local)) (list v #user/v))"), "(local global)");
     assert_eq!(load("(macro m () ''global) (flet ((m () 'local)) (list (m) (#user/m)))"), "(local global)");
 }
 
@@ -259,7 +259,7 @@ fn no_global_has_a_plain_name_that_would_be_another_modules() {
         ("(list (other/f))", "1:7: another module's name needs its #: #other/f"),
         ("(list other/v)", "1:1: another module's name needs its #: #other/v"),
         ("(set other/v 1)", "1:1: another module's name needs its #: #other/v"),
-        ("(var km/h 1)", "1:1: another module's name needs its #: #km/h"),
+        ("(const km/h 1)", "1:1: another module's name needs its #: #km/h"),
         ("(fn km/h () 1)", "1:1: another module's name needs its #: #km/h"),
         ("(macro km/h () 1)", "1:1: another module's name needs its #: #km/h"),
         ("(a/b/c)", "1:1: another module's name needs its #: #a/b/c"),
@@ -280,11 +280,11 @@ fn a_function_called_through_core_prints_plainly_in_its_own_module() {
 
 #[test]
 fn a_global_named_by_a_generated_symbol_is_nobody_elses() {
-    let text = "(macro counter (next)
-          (let ((n (gensym)))
-            `(begin (var ,n 0) (fn ,next () (set ,n (+ ,n 1))))))
-        (counter next) (var g1 'mine) (next) (list (next) g1)";
-    assert_eq!(load(text), "(2 mine)");
+    let text = "(macro holder (name)
+          (let ((v (gensym)))
+            `(begin (const ,v 'generated) (fn ,name () ,v))))
+        (holder held) (const g1 'mine) (list (held) g1)";
+    assert_eq!(load(text), "(generated mine)");
 }
 
 #[test]
@@ -327,20 +327,21 @@ fn a_constant_is_never_set_or_defined_again() {
     for (form, error) in [
         ("(set float-max 3)", "constant: float-max"),
         ("(set #/float-max 3)", "constant: #/float-max"),
-        ("(var float-max 3)", "reserved name: float-max, write #float-max to define your own"),
-        ("(var #/float-max 3)", "another module's name: #/float-max"),
+        ("(const float-max 3)", "reserved name: float-max, write #float-max to define your own"),
+        ("(const #/float-max 3)", "another module's name: #/float-max"),
     ] {
         assert_eq!(load(form), format!("1:1: {error}"));
     }
-    assert_eq!(load("(var x 1) (fn f () (set x 2 float-max 3))"), "1:20: constant: float-max");
+    assert_eq!(load("(fn f (x) (set x 2 float-max 3))"), "1:11: constant: float-max");
 }
 
 #[test]
-fn a_file_has_its_own_variable_named_as_a_constant_by_its_full_name() {
-    let own = "(var #float-max 3) (set #float-max (+ #float-max 1))";
+fn a_file_has_its_own_constant_named_as_a_core_one_by_its_full_name() {
+    let own = "(const #float-max 4)";
     assert_eq!(load(&format!("{own} (list #float-max #user/float-max (= float-max (- float-min)))")), "(4 4 true)");
+    assert_eq!(load(&format!("{own} (set #float-max 5)")), "1:22: constant: #user/float-max");
     assert_eq!(load("(list #float-max)"), "1:1: undefined variable: #user/float-max");
-    assert_eq!(load("(var #float-max 3) (var #float-max 4)"), "1:20: defined twice: #user/float-max");
+    assert_eq!(load("(const #float-max 3) (const #float-max 4)"), "1:22: defined twice: #user/float-max");
     assert_eq!(load("(fn float-max () 3) (* (float-max) 2)"), "6");
 }
 

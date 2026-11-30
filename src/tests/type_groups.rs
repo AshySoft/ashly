@@ -4,7 +4,7 @@ use crate::Interpreter;
 const TYPES: &str =
     "(record rgb (px (vector :uint8 r g b))) (record rgba (px (vector :uint8 r g b a))) (record gray (v :uint8))
 (type-group pixel rgb rgba) (type-group shade pixel gray)
-(var c (rgb :px [1 2 3])) (var g (gray :v 1))\n";
+(const c (rgb :px [1 2 3])) (const g (gray :v 1))\n";
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -178,7 +178,7 @@ fn a_type_defined_anew_is_in_its_group_as_before() {
     let mut interpreter = interpreter();
     load_module(&mut interpreter, "their", "(type-group pixel)");
     load_module(&mut interpreter, "mine", "(record p x) (type-group #their/pixel p)");
-    interpreter.load("(var old (#mine/p :x 1))").unwrap();
+    interpreter.load("(const old (#mine/p :x 1))").unwrap();
     load_module(&mut interpreter, "mine", "(record p y) (type-group #their/pixel p)");
     let held = "(list (type? old '#their/pixel) (type? (#mine/p :y 1) '#their/pixel))";
     assert_eq!(shown(interpreter.load(held)), "(true true)");

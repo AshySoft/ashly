@@ -8,7 +8,7 @@ const PERSON: &str = "(record hand (fingers :uint8) (rings :uint8 :default 0) (g
 (record person name (id :uint32 :default 1) (arms (vector arm left right)) (height :float))
 (fn hd (n) (hand :fingers n :grip (+ n 0.5)))
 (fn ar (n) (arm :length n :strength 5 :scars n :hand (hd n)))
-(var bob (person :name \"Bob\" :left (ar 1) :right (ar 2) :height 180))\n";
+(const bob (person :name \"Bob\" :left (ar 1) :right (ar 2) :height 180))\n";
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -104,8 +104,8 @@ fn types_held_in_each_other_are_bounded() {
 #[test]
 fn records_held_deep_in_each_other_are_printed_and_compared() {
     let made: Vec<String> = (1..1000).map(|at| format!("(set x (t{at} :a x))")).collect();
-    let made = format!("{} (var x (t0 :a 1)) {} (var y x)", chain(1000), made.concat());
-    let shown = loaded_in_turn(&[&made, &made.replace("(var y x)", "(list (= x y) (length (string x)))")]);
+    let made = format!("{} (const x (let ((x (t0 :a 1))) {} x)) (const y x)", chain(1000), made.concat());
+    let shown = loaded_in_turn(&[&made, &made.replace("(const y x)", "(list (= x y) (length (string x)))")]);
     assert_eq!(shown, "(true 14_891)");
 }
 
@@ -113,7 +113,7 @@ fn records_held_deep_in_each_other_are_printed_and_compared() {
 fn types_held_twice_in_each_other_are_the_same_when_loaded_again() {
     let pairs: Vec<String> = (1..18).map(|at| format!("(record t{at} (a (vector t{} b c)))", at - 1)).collect();
     let pairs = format!("(record t0 (a :uint8)) {} (fn made () (t1 :b (t0 :a 1) :c (t0 :a 2)))", pairs.concat());
-    assert_eq!(loaded_in_turn(&[&pairs, "(var x (made))", &pairs, "(= x (made))"]), "true");
+    assert_eq!(loaded_in_turn(&[&pairs, "(const x (made))", &pairs, "(= x (made))"]), "true");
 }
 
 #[repr(C)]
@@ -188,7 +188,7 @@ fn types_of_one_plain_name_are_told_apart_where_they_are_shown() {
     let mut interpreter = interpreter();
     interpreter.load_module("geo/vec2f", "(record vec2 (x :float))").unwrap();
     interpreter.load_module("geo/vec2i", "(record vec2 (x :int32))").unwrap();
-    interpreter.load("(var f (#geo/vec2f/vec2 :x 1)) (record line (start #geo/vec2i/vec2))").unwrap();
+    interpreter.load("(const f (#geo/vec2f/vec2 :x 1)) (record line (start #geo/vec2i/vec2))").unwrap();
     let mut shown = |form: &str| shown(interpreter.load(form));
     assert_eq!(shown("f"), "#[geo/vec2f/vec2 x 1.0]");
     assert_eq!(shown("(vector '#geo/vec2f/vec2 (list f f))"), "[#geo/vec2f/vec2 #[x 1.0] #[x 1.0]]");

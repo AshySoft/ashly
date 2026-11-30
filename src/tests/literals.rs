@@ -20,7 +20,7 @@ fn a_comment_may_stand_in_a_table() {
 #[test]
 fn a_table_literal_evaluates_its_values_in_order_and_no_key() {
     assert_eq!(load("(let ((a 1) (b 2)) {a a b (+ a b) :c 'a})"), "{a 1 b 3 :c a}");
-    assert_eq!(load("(var seen ()) (fn f (x) (set seen (cons x seen)) x) {:b (f 1) :a (f 2)} seen"), "(2 1)");
+    assert_eq!(load("(let ((seen ())) (fn f (x) (set seen (cons x seen)) x) {:b (f 1) :a (f 2)} seen)"), "(2 1)");
 }
 
 #[test]

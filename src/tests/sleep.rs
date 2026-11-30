@@ -54,7 +54,7 @@ fn time_gives_a_table_of_the_seconds_its_form_took_and_the_value_it_gave() {
 
 #[test]
 fn time_runs_its_form_once_and_lets_its_error_pass() {
-    assert_eq!(load("(var n 0) (list (get (time (inc n)) :value) n)"), "(1 1)");
+    assert_eq!(load("(let ((n 0)) (list (get (time (inc n)) :value) n))"), "(1 1)");
     assert_eq!(load("(list\n  (time (error \"boom\")))"), "2:9: boom");
     assert_eq!(load("(time)"), "1:1: wrong number of arguments: time");
     assert_eq!(load("(time 1 2)"), "1:1: wrong number of arguments: time");

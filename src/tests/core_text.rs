@@ -18,12 +18,12 @@ fn or_returns_its_first_value_that_is_not_false() {
 
 #[test]
 fn and_stops_at_the_first_false_form() {
-    assert_eq!(load("(var n 0) (and (set n (+ n 1)) false (set n 9)) n"), "1");
+    assert_eq!(load("(let ((n 0)) (and (set n (+ n 1)) false (set n 9)) n)"), "1");
 }
 
 #[test]
 fn or_stops_at_the_first_form_that_is_not_false_and_evaluates_it_once() {
-    assert_eq!(load("(var n 0) (or false (set n (+ n 1)) (set n 9)) n"), "1");
+    assert_eq!(load("(let ((n 0)) (or false (set n (+ n 1)) (set n 9)) n)"), "1");
 }
 
 #[test]

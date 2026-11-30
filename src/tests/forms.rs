@@ -51,15 +51,13 @@ fn every_body_needs_a_form() {
 
 #[test]
 fn set_assigns_pairs_in_order_and_gives_back_the_last_value() {
-    let mut interpreter = interpreter();
-    assert_eq!(shown(interpreter.load("(var a 1) (var b 2) (set a 'x b a)")), "x");
-    assert_eq!(shown(interpreter.load("b")), "x");
+    assert_eq!(load("(let ((a 1) (b 2)) (list (set a 'x b a) a b))"), "(x x x)");
 }
 
 #[test]
 fn set_takes_name_and_value_pairs() {
     assert_eq!(load("(set)"), "1:1: malformed set");
-    assert_eq!(load("(var a 1) (set a 2 a)"), "1:11: malformed set");
+    assert_eq!(load("(let ((a 1)) (set a 2 a))"), "1:14: malformed set");
     assert_eq!(load("(set :a 1)"), "1:1: not a name: :a");
 }
 
@@ -70,9 +68,7 @@ fn set_assigns_only_a_binding_that_exists() {
 
 #[test]
 fn set_assigns_the_innermost_binding_of_its_name() {
-    let mut interpreter = interpreter();
-    assert_eq!(shown(interpreter.load("(var a 1) (let ((a 2)) (set a 3) a)")), "3");
-    assert_eq!(shown(interpreter.load("a")), "1");
+    assert_eq!(load("(let ((a 1)) (list (let ((a 2)) (set a 3) a) a))"), "(3 1)");
 }
 
 #[test]
@@ -157,7 +153,7 @@ fn three_dots_name_nothing() {
         assert!(load(text).ends_with(": misplaced ..."), "{text}: {}", load(text));
     }
     for text in
-        ["(fn ... () 1)", "(var ... 1)", "(let ((... 1)) 1)", "(block ... 1)", "(set ... 1)", "(flet ((... () 1)) 1)"]
+        ["(fn ... () 1)", "(const ... 1)", "(let ((... 1)) 1)", "(block ... 1)", "(set ... 1)", "(flet ((... () 1)) 1)"]
     {
         assert!(load(text).ends_with(": not a name: ..."), "{text}: {}", load(text));
     }
@@ -165,7 +161,7 @@ fn three_dots_name_nothing() {
 
 #[test]
 fn a_keyword_is_refused_wherever_a_name_stands() {
-    for (text, culprit) in [("(fn :f () 1)", ":f"), ("(var :v 1)", ":v"), ("(block :b 1)", ":b")] {
+    for (text, culprit) in [("(fn :f () 1)", ":f"), ("(const :v 1)", ":v"), ("(block :b 1)", ":b")] {
         assert_eq!(load(text), format!("1:1: not a name: {culprit}"));
     }
 }
@@ -173,7 +169,7 @@ fn a_keyword_is_refused_wherever_a_name_stands() {
 #[test]
 fn a_defining_form_gives_back_the_full_name_it_defines() {
     assert_eq!(load("(fn greet () 'hi)"), "#user/greet");
-    assert_eq!(load("(var title 1)"), "#user/title");
+    assert_eq!(load("(const title 1)"), "#user/title");
     assert_eq!(load("(macro m () 1)"), "#user/m");
 }
 
@@ -189,16 +185,16 @@ fn defining_one_name_twice_in_one_load_is_an_error() {
         ("(macro f () 1)\n(macro f () 2)", "2:1: defined twice: f"),
         ("(fn f () 1)\n(macro f () 2)", "2:1: defined twice: f"),
         ("(macro f () 1)\n(fn f () 2)", "2:1: defined twice: f"),
-        ("(var f 1)\n(var f 2)", "2:1: defined twice: f"),
+        ("(const f 1)\n(const f 2)", "2:1: defined twice: f"),
         ("(fn f () 1)\n(let ((a 1)) (fn f () a))", "2:14: defined twice: f"),
         ("(fn f () 1)\n(fn #f () 2)", "2:1: defined twice: f"),
-        ("(begin (var v 1) (var #v 2))", "1:18: defined twice: v"),
+        ("(begin (const v 1) (const #v 2))", "1:20: defined twice: v"),
         ("(fn #max () 1)\n(fn #max () 2)", "2:1: defined twice: #user/max"),
     ];
     for (text, error) in refused {
         assert_eq!(load(text), error);
     }
-    assert_eq!(load("(fn f () 'function) (var f 'variable) (list (f) f)"), "(function variable)");
+    assert_eq!(load("(fn f () 'function) (const f 'variable) (list (f) f)"), "(function variable)");
 }
 
 #[test]
@@ -219,7 +215,7 @@ fn a_function_may_not_be_named_after_a_special_or_defining_form() {
         "block",
         "return",
         "fn",
-        "var",
+        "const",
         "macro",
         "record",
         "type-group",
@@ -249,21 +245,21 @@ fn fn_stands_at_top_level_or_in_the_body_of_a_let_standing_where_fn_may() {
 }
 
 #[test]
-fn var_assigns_every_time_it_runs() {
-    assert_eq!(loaded_in_turn(&["(var a 1)", "(set a 2)", "(var a 3) a"]), "3");
+fn a_later_load_defines_a_constant_afresh_for_the_code_compiled_after_it() {
+    assert_eq!(loaded_in_turn(&["(const a 1)", "(fn f () a)", "(const a 3)", "(list (f) a)"]), "(1 3)");
 }
 
 #[test]
-fn var_takes_a_name_and_a_value() {
-    assert_eq!(load("(var a)"), "1:1: malformed var");
-    assert_eq!(load("(var a 1 2)"), "1:1: malformed var");
+fn const_takes_a_name_and_a_value() {
+    assert_eq!(load("(const a)"), "1:1: malformed const");
+    assert_eq!(load("(const a 1 2)"), "1:1: malformed const");
 }
 
 #[test]
-fn var_stands_only_at_top_level() {
-    assert_eq!(load("(begin (var a 1) a)"), "1");
-    assert_eq!(load("(let () (var a 1))"), "1:9: misplaced var");
-    assert_eq!(load("(if true (var a 1) 2)"), "1:10: misplaced var");
+fn const_stands_only_at_top_level() {
+    assert_eq!(load("(begin (const a 1) a)"), "1");
+    assert_eq!(load("(let () (const a 1))"), "1:9: misplaced const");
+    assert_eq!(load("(if true (const a 1) 2)"), "1:10: misplaced const");
 }
 
 #[test]
@@ -275,7 +271,7 @@ fn if_takes_the_value_after_its_first_test_that_is_not_false() {
 
 #[test]
 fn if_evaluates_no_test_or_value_past_the_one_it_takes() {
-    let text = "(var n 0) (fn add (x) (set n (+ n x))) (if (begin (add 1) false) (add 10) true (add 100) (add 1000) (add 10000) (add 100000)) n";
+    let text = "(let ((n 0)) (fn add (x) (set n (+ n x))) (if (begin (add 1) false) (add 10) true (add 100) (add 1000) (add 10000) (add 100000)) n)";
     assert_eq!(load(text), "101");
 }
 
@@ -335,5 +331,5 @@ fn an_error_calling_a_function_without_a_name_calls_it_fn() {
 #[test]
 fn lambda_is_a_name_like_any_other() {
     assert_eq!(load("(fn lambda (lambda) lambda) (lambda 1)"), "1");
-    assert_eq!(load("(call (lambda (x) x) 1)"), "1:15: undefined function: x");
+    assert_eq!(load("(call (lambda (x) 1) 1)"), "1:15: undefined function: x");
 }

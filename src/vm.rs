@@ -432,13 +432,6 @@ impl Interpreter {
         Rc::clone(&self.module(self.calling()).name)
     }
 
-    fn named(&self, name: &Symbol) -> Culprit {
-        if !name.is_interned() {
-            return culprit(name);
-        }
-        culprit(modules::shown_variable(name.name(), &self.caller()))
-    }
-
     fn called(&self, name: &Symbol) -> Culprit {
         if !name.is_interned() {
             return culprit(name);
@@ -448,10 +441,6 @@ impl Interpreter {
 
     fn undefined_function(&self, global: usize) -> Error {
         self.fail(ErrorKind::UndefinedFunction(self.called(&self.operators.names[global])))
-    }
-
-    fn undefined_variable(&self, global: usize) -> Error {
-        self.fail(ErrorKind::UndefinedVariable(self.named(&self.globals.names[global])))
     }
 
     fn steps(&mut self) -> Result<Value, Error> {
@@ -492,12 +481,6 @@ impl Interpreter {
                     Op::GetCaptured { into, index } => {
                         fill(frame, into, self.machine.current.captured(index as usize).cell().borrow().clone());
                     }
-                    Op::GetGlobal { into, global } => {
-                        let Some(value) = &self.globals.values[global as usize] else {
-                            return Err(self.undefined_at(global, pc));
-                        };
-                        fill(frame, into, value.clone());
-                    }
                     Op::SetCell { from, taken, cell } => {
                         let value = carry(frame, from, taken);
                         self.hold(Holder::Cell(cell as usize), value);
@@ -507,13 +490,6 @@ impl Interpreter {
                         let value = carry(frame, from, taken);
                         self.hold(Holder::Captured(index as usize), value);
                         frame = self.machine.stack.window(base);
-                    }
-                    Op::SetGlobal { from, taken, global } => {
-                        let value = carry(frame, from, taken);
-                        let Some(variable) = &mut self.globals.values[global as usize] else {
-                            return Err(self.undefined_at(global, pc));
-                        };
-                        *variable = value;
                     }
                     Op::Clear { from, count } => clear(frame, from, count),
                     Op::Unwind { from, count } => {
@@ -762,11 +738,6 @@ impl Interpreter {
         }
     }
 
-    fn undefined_at(&mut self, global: u32, pc: usize) -> Error {
-        self.machine.current.pc = pc;
-        self.undefined_variable(global as usize)
-    }
-
     fn resumed(&self, code: &Rc<Code>, base: usize) -> Option<usize> {
         let current = &self.machine.current;
         let same = self.finished.is_none() && current.base == base && Rc::ptr_eq(&current.code, code);
@@ -1001,10 +972,6 @@ impl Interpreter {
                 let value = m.current.captured(index).cell().borrow().clone();
                 m.stack.push(value);
             }
-            Slow::GetGlobal(global) => match &self.globals.values[global] {
-                Some(value) => m.stack.push(value.clone()),
-                None => return Err(self.undefined_variable(global)),
-            },
             Slow::Set(slot) => {
                 let value = m.top().clone();
                 mem::replace(&mut m.stack[base + slot], value).release();
@@ -1136,10 +1103,6 @@ impl Interpreter {
                 self.hold(Holder::Captured(index), value);
             }
             Slow::Update(update) => self.update(code.updates[update])?,
-            Slow::SetGlobal(global) => match &mut self.globals.values[global] {
-                Some(variable) => *variable = m.top().clone(),
-                None => return Err(self.undefined_variable(global)),
-            },
             Slow::MakeCell { slot, cell } => {
                 let slot = m.current.base + slot;
                 let value = mem::replace(&mut m.stack[slot], Value::Empty);
@@ -1192,7 +1155,7 @@ impl Interpreter {
                 let env = m.capture(Some(Rc::clone(&group.members)), &group.captures);
                 m.make(cell, Upvalue::Group(env));
             }
-            Slow::DefineVar(global) => self.globals.values[global] = Some(m.pop()),
+            Slow::DefineConst(global) => self.globals.values[global] = Some(m.pop()),
             Slow::DefineFn { global, function } => {
                 self.operators.values[global] = Some(Operator::Function(m.closure(function)));
             }
@@ -1525,7 +1488,6 @@ impl Interpreter {
                 let cell = Rc::clone(self.machine.current.captured(index).cell());
                 self.assign(&cell, value);
             }
-            Holder::Global(global) => self.globals.values[global] = Some(value),
         }
     }
 

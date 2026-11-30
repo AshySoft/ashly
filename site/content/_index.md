@@ -25,7 +25,7 @@ user> (greet "elf")
 Values never change once they are made. A function that looks like it changes a table gives you a new table and leaves the old one as it was:
 
 ```ashly-repl
-user> (var stats {hp 10 mp 3})
+user> (const stats {hp 10 mp 3})
 #user/stats
 user> (put stats 'hp 5)
 {hp 5 mp 3}
@@ -60,6 +60,20 @@ A list ends in `()` and nothing else, so there are no dotted pairs, and the seco
 ```ashly-repl
 user> (cons 1 2)
 1:1: not a list: 2
+```
+
+A file's top-level values are constants, defined with `const`, and there is no `defvar` or `defparameter`. Code uses a constant's value in place of its name, and `set` refuses one. A value that changes lives in a variable that the functions using it close over:
+
+```ashly-repl
+user> (const limit 3)
+#user/limit
+user> (set limit 4)
+1:1: constant: limit
+user> (let ((count 0))
+        (fn hit () (inc count)))
+#user/hit
+user> (list (hit) (hit))
+(1 2)
 ```
 
 Functions and variables have names of their own, as in Common Lisp. A function held in a variable is called through `call`:
@@ -109,7 +123,7 @@ user> (fn tag (name :open "<" :close ">") (string open name close))
 #user/tag
 user> (tag "b" :open "[" :close "]")
 "[b]"
-user> (var parts '(1 2 3))
+user> (const parts '(1 2 3))
 #user/parts
 user> (+ parts...)
 6

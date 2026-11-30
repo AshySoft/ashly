@@ -60,12 +60,26 @@ impl Interpreter {
             if operator { self.operators.get(name).is_some() } else { self.globals.get(name).is_some() }
         };
         let defined = |own: &Symbol| {
-            held(own) || if operator { module.operators.contains(own) } else { module.variables.contains(own) }
+            held(own) || if operator { module.operators.contains(own) } else { module.constants.contains(own) }
         };
         if self.symbols.find(&full(&module.name, name.name())).is_some_and(defined) {
             return None;
         }
         held(repl).then(|| repl.clone())
+    }
+
+    pub(crate) fn constant(&self, name: &Symbol) -> Option<Value> {
+        if let Some(value) = constant(name) {
+            return Some(value);
+        }
+        if let Some((module, _)) = split(name.name())
+            && let Some(module) = self.modules.iter().find(|known| *known.name == *module)
+            && module.is_loading()
+            && !module.constants.contains(name)
+        {
+            return None;
+        }
+        self.globals.get(name).cloned()
     }
 
     pub(crate) fn shown<'n>(&self, operator: &'n str, module: &str) -> &'n str {

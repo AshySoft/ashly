@@ -9,7 +9,7 @@ fn a_script_with_no_forms_is_refused() {
 #[test]
 fn a_load_stopped_by_an_error_keeps_what_the_forms_before_it_defined() {
     let mut interpreter = interpreter();
-    assert_eq!(shown(interpreter.load("(var a 1) (var b c) (var d 2)")), "1:11: undefined variable: c");
+    assert_eq!(shown(interpreter.load("(const a 1) (const b c) (const d 2)")), "1:13: undefined variable: c");
     assert_eq!(shown(interpreter.load("a")), "1");
     assert_eq!(shown(interpreter.load("d")), "1:1: undefined variable: d");
 }
@@ -17,14 +17,14 @@ fn a_load_stopped_by_an_error_keeps_what_the_forms_before_it_defined() {
 #[test]
 fn a_reader_error_stops_the_load_after_the_forms_before_it_ran() {
     let mut interpreter = interpreter();
-    assert_eq!(shown(interpreter.load("(var a 1)\n(var b")), "2:1: unclosed list");
+    assert_eq!(shown(interpreter.load("(const a 1)\n(const b")), "2:1: unclosed list");
     assert_eq!(shown(interpreter.load("a")), "1");
 }
 
 #[test]
 fn the_forms_of_a_top_level_begin_load_one_at_a_time() {
     let mut interpreter = interpreter();
-    assert_eq!(shown(interpreter.load("(begin (var a 1) (if a))")), "1:18: malformed if");
+    assert_eq!(shown(interpreter.load("(begin (const a 1) (if a))")), "1:20: malformed if");
     assert_eq!(shown(interpreter.load("a")), "1");
 }
 
@@ -77,7 +77,7 @@ fn a_long_chain_of_bindings_drops_without_exhausting_the_stack() {
 #[test]
 fn a_long_chain_of_closures_lists_and_bindings_drops_without_exhausting_the_stack() {
     let steps = "(set a (step a)) ".repeat(LONG);
-    let text = format!("(fn wrap (r...) r) (fn step (x) (let ((y (wrap x))) (fn () y))) (var a 1) {steps}1");
+    let text = format!("(fn wrap (r...) r) (fn step (x) (let ((y (wrap x))) (fn () y))) (let ((a 1)) {steps}1)");
     assert_eq!(load(&text), "1");
 }
 

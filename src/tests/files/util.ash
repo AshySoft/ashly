@@ -1,3 +1,3 @@
-(set #main/loads (+ #main/loads 1))
+(#main/loaded)
 (fn util () 'util)
 (macro twice (form) `(list ,form ,form))

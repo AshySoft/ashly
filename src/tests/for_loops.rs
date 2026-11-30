@@ -6,20 +6,20 @@ use crate::Value;
 #[test]
 fn for_goes_over_a_lists_elements() {
     assert_eq!(load("(let ((result 0)) (for (x '(1 2 3)) (set result (+ result x))) result)"), "6");
-    assert_eq!(load("(var seen ()) (for (x '(a (b) c)) (set seen (cons x seen))) seen"), "(c (b) a)");
+    assert_eq!(load("(let ((seen ())) (for (x '(a (b) c)) (set seen (cons x seen))) seen)"), "(c (b) a)");
 }
 
 #[test]
 fn for_goes_over_the_numbers_below_an_integer_from_zero() {
     assert_eq!(load("(let ((result 0)) (for (x 4) (set result (+ result x))) result)"), "6");
-    assert_eq!(load("(var seen ()) (for (x 3) (set seen (cons x seen))) seen"), "(2 1 0)");
-    assert_eq!(load("(var seen ()) (for (x 0) (set seen 1)) (for (x -2) (set seen 2)) seen"), "()");
+    assert_eq!(load("(let ((seen ())) (for (x 3) (set seen (cons x seen))) seen)"), "(2 1 0)");
+    assert_eq!(load("(let ((seen ())) (for (x 0) (set seen 1)) (for (x -2) (set seen 2)) seen)"), "()");
 }
 
 #[test]
 fn for_goes_over_a_tables_pairs() {
     assert_eq!(load("(let ((result 0)) (for ((k v) {1 2 3 4}) (set result (+ result k v))) result)"), "10");
-    assert_eq!(load("(var seen ()) (for (pair {:b 1 :a 2}) (set seen (cons pair seen))) seen"), "((:a 2) (:b 1))");
+    assert_eq!(load("(let ((seen ())) (for (pair {:b 1 :a 2}) (set seen (cons pair seen))) seen)"), "((:a 2) (:b 1))");
 }
 
 #[test]
@@ -29,23 +29,23 @@ fn for_returns_the_empty_list() {
 
 #[test]
 fn fors_target_may_be_any_pattern() {
-    let text = "(var seen ()) (for ((a (b c...) :d a) '((1 (2 3)) (4 (5 6) :d 7))) (set seen (cons (list a b c d) seen))) seen";
+    let text = "(let ((seen ())) (for ((a (b c...) :d a) '((1 (2 3)) (4 (5 6) :d 7))) (set seen (cons (list a b c d) seen))) seen)";
     assert_eq!(load(text), "((4 5 (6) 7) (1 2 (3) 1))");
-    assert_eq!(load("(var n 0) (for (_ 3) (set n (+ n 1))) n"), "3");
+    assert_eq!(load("(let ((n 0)) (for (_ 3) (set n (+ n 1))) n)"), "3");
 }
 
 #[test]
 fn fors_value_is_evaluated_once_before_its_target_is_bound() {
-    assert_eq!(load("(var n 0) (for (x (begin (set n (+ n 1)) '(1 2 3))) x) n"), "1");
+    assert_eq!(load("(let ((n 0)) (for (x (begin (set n (+ n 1)) '(1 2 3))) x) n)"), "1");
     assert_eq!(load("(let ((x '(1 2)) (sum 0)) (for (x x) (set sum (+ sum x))) (list x sum))"), "((1 2) 3)");
 }
 
 #[test]
 fn each_turn_binds_afresh() {
-    let text = "(var made ()) (for (x 3) (set made (cons (fn () (set x (+ x 10))) made)))
-        (list (call (first made)) (call (first made)) (call (first (rest made))))";
+    let text = "(let ((made ())) (for (x 3) (set made (cons (fn () (set x (+ x 10))) made)))
+        (list (call (first made)) (call (first made)) (call (first (rest made)))))";
     assert_eq!(load(text), "(12 22 11)");
-    let set = "(var seen ()) (for (x '(1 2)) (set x (+ x 1)) (set seen (cons x seen))) seen";
+    let set = "(let ((seen ())) (for (x '(1 2)) (set x (+ x 1)) (set seen (cons x seen))) seen)";
     assert_eq!(load(set), "(3 2)");
 }
 
@@ -58,7 +58,7 @@ fn for_sets_the_variables_around_it() {
 
 #[test]
 fn fors_nest() {
-    let text = "(var seen ()) (for (x 2) (for (y '(a b)) (set seen (cons (list x y) seen)))) seen";
+    let text = "(let ((seen ())) (for (x 2) (for (y '(a b)) (set seen (cons (list x y) seen)))) seen)";
     assert_eq!(load(text), "((1 b) (1 a) (0 b) (0 a))");
 }
 
@@ -83,9 +83,12 @@ fn a_for_is_a_form_like_any_other() {
 
 #[test]
 fn a_for_costs_no_depth_and_its_body_calls_as_deep_as_the_limit() {
-    assert_eq!(load(&format!("(var n 0) (for (x {LONG}) (set n (+ n 1))) n")), digits(LONG));
+    assert_eq!(load(&format!("(let ((n 0)) (for (x {LONG}) (set n (+ n 1))) n)")), digits(LONG));
     let down = "(fn down (n) (if (= n 1) 1 (+ 1 (down (- n 1)))))";
-    assert_eq!(load(&format!("{down} (var n 0) (for (x 3) (set n (down {DEPTH_LIMIT}))) n")), DEPTH_LIMIT.to_string());
+    assert_eq!(
+        load(&format!("{down} (let ((n 0)) (for (x 3) (set n (down {DEPTH_LIMIT}))) n)")),
+        DEPTH_LIMIT.to_string()
+    );
 }
 
 #[test]
@@ -117,7 +120,7 @@ fn a_malformed_for_is_refused() {
 #[test]
 fn a_for_lets_go_of_the_list_it_has_gone_over() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
     interpreter.load("(for (x (list held held)) x)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }

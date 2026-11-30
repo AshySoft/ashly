@@ -317,7 +317,7 @@ The hyperbolic functions and their inverses. `#math/acosh` takes a number of 1 o
 
 ### `#math/pi` {#pi}
 
-A constant variable, the float nearest to pi. [`set`](@/core-reference.md#set) cannot change it.
+A constant, the float nearest to pi. [`set`](@/core-reference.md#set) cannot change it.
 
 ```ashly
 (load /math)      ; true
@@ -441,7 +441,7 @@ user1/dice> (in-module /os)
 
 ### `#1`, `#2` and `#3` {#recent}
 
-The values of the last three entries, `#1` the latest. Each entry that gives a value pushes the others along, and one that ends in an error leaves them as they were. They hold `()` until there are entries to remember, and they only read at the prompt, so a file that holds `#1` fails to load. Nothing you name can hide them, because they're full names of variables in `/repl`.
+The values of the last three entries, `#1` the latest. Each entry that gives a value pushes the others along, and one that ends in an error leaves them as they were. They hold `()` until there are entries to remember, and they only read at the prompt, so a file that holds `#1` fails to load. Nothing you name can hide them, because they're full names of constants in `/repl`. An entry reads them as they are when it is typed, so a function defined at the prompt that reads `#1` keeps the value `#1` held then.
 
 ```ashly-repl
 user> (+ 1 2)

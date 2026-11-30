@@ -36,10 +36,8 @@ pub(crate) enum Op {
     Put { into: Slot, from: Slot },
     GetCell { into: Slot, cell: u32 },
     GetCaptured { into: Slot, index: u32 },
-    GetGlobal { into: Slot, global: u32 },
     SetCell { from: Slot, taken: bool, cell: u32 },
     SetCaptured { from: Slot, taken: bool, index: u32 },
-    SetGlobal { from: Slot, taken: bool, global: u32 },
     Clear { from: Slot, count: Slot },
     Unwind { from: Slot, count: Slot },
     Jump(u32),
@@ -96,11 +94,9 @@ pub(crate) enum Slow {
     Take(usize),
     GetCell(usize),
     GetCaptured(usize),
-    GetGlobal(usize),
     Set(usize),
     SetCell(usize),
     SetCaptured(usize),
-    SetGlobal(usize),
     Update(usize),
     MakeCell { slot: usize, cell: usize },
     Pop,
@@ -121,7 +117,7 @@ pub(crate) enum Slow {
     Unwind { values: usize, builders: usize },
     Closure(usize),
     Group { group: usize, cell: usize },
-    DefineVar(usize),
+    DefineConst(usize),
     DefineFn { global: usize, function: usize },
     DefineMacro { global: usize, function: usize },
     DefineMethod(usize),
@@ -250,7 +246,6 @@ pub(crate) struct Update {
 pub(crate) enum Holder {
     Cell(usize),
     Captured(usize),
-    Global(usize),
 }
 
 pub(crate) struct Nested {
@@ -331,12 +326,8 @@ impl Code {
             Op::Take { into, from } | Op::Put { into, from } => format!("take {from} to {into}"),
             Op::GetCell { into, cell } => format!("get-cell {cell} to {into}"),
             Op::GetCaptured { into, index } => format!("get-captured {index} to {into}"),
-            Op::GetGlobal { into, global } => format!("get-global {} to {into}", names.globals[global as usize].name()),
             Op::SetCell { from, cell, .. } => format!("set-cell {cell} from {from}"),
             Op::SetCaptured { from, index, .. } => format!("set-captured {index} from {from}"),
-            Op::SetGlobal { from, global, .. } => {
-                format!("set-global {} from {from}", names.globals[global as usize].name())
-            }
             Op::Clear { from, count } => format!("clear {count} at {from}"),
             Op::Unwind { from, count } => format!("unwind {count} at {from}"),
             Op::Jump(target) => format!("jump {target}"),
@@ -426,17 +417,14 @@ impl Code {
             Slow::Take(slot) => format!("take {slot}"),
             Slow::GetCell(slot) => format!("get-cell {slot}"),
             Slow::GetCaptured(index) => format!("get-captured {index}"),
-            Slow::GetGlobal(global) => format!("get-global {}", names.globals[global].name()),
             Slow::Set(slot) => format!("set {slot}"),
             Slow::SetCell(slot) => format!("set-cell {slot}"),
             Slow::SetCaptured(index) => format!("set-captured {index}"),
-            Slow::SetGlobal(global) => format!("set-global {}", names.globals[global].name()),
             Slow::Update(update) => {
                 let Update { holder, builtin, .. } = self.updates[update];
                 let holder = match holder {
                     Holder::Cell(cell) => format!("cell {cell}"),
                     Holder::Captured(index) => format!("captured {index}"),
-                    Holder::Global(global) => names.globals[global].name().to_owned(),
                 };
                 format!("update {holder} {}", self.builtins[builtin].1.name())
             }
@@ -466,7 +454,7 @@ impl Code {
             Slow::Unwind { values, builders } => format!("unwind {values} {builders}"),
             Slow::Closure(function) => format!("closure {function}"),
             Slow::Group { group, cell } => format!("group {group} in {cell}"),
-            Slow::DefineVar(global) => format!("define-var {}", names.globals[global].name()),
+            Slow::DefineConst(global) => format!("define-const {}", names.globals[global].name()),
             Slow::DefineFn { global, .. } => format!("define-fn {}", names.operators[global].name()),
             Slow::DefineMacro { global, .. } => format!("define-macro {}", names.operators[global].name()),
             Slow::DefineMethod(method) => {

@@ -11,7 +11,7 @@ fn table_holds_values_by_key_in_the_order_added() {
 
 #[test]
 fn a_key_is_any_atom_matched_by_equality() {
-    let text = "(var t (table 'a 1 :a 2 \"a\" 3 1 4 1.5 5 true 6 false 7 () 8))
+    let text = "(const t (table 'a 1 :a 2 \"a\" 3 1 4 1.5 5 true 6 false 7 () 8))
         (list (get t 'a) (get t :a) (get t \"a\") (get t 1.0) (get t 1.5) (get t true) (get t false) (get t ()))";
     assert_eq!(load(text), "(1 2 3 4 5 6 7 8)");
     assert_eq!(
@@ -49,7 +49,7 @@ fn a_collection_or_a_function_is_no_key() {
 
 #[test]
 fn with_gives_a_table_with_the_keys_of_others_added_or_replaced_in_place() {
-    let text = "(var t (table :a 1 :b 2)) (list (with t {:c 3 :a 4}) (with t) t)";
+    let text = "(const t (table :a 1 :b 2)) (list (with t {:c 3 :a 4}) (with t) t)";
     assert_eq!(load(text), "({:a 4 :b 2 :c 3} {:a 1 :b 2} {:a 1 :b 2})");
 }
 
@@ -82,7 +82,7 @@ fn a_key_given_twice_takes_its_last_value() {
 
 #[test]
 fn without_gives_a_table_without_keys() {
-    let text = "(var t (table :a 1 :b 2 :c 3)) (list (without t :a :c) (without t :x) (without t) (with (without t :a) {:a 4}) t)";
+    let text = "(const t (table :a 1 :b 2 :c 3)) (list (without t :a :c) (without t :x) (without t) (with (without t :a) {:a 4}) t)";
     assert_eq!(load(text), "({:b 2} {:a 1 :b 2 :c 3} {:a 1 :b 2 :c 3} {:b 2 :c 3 :a 4} {:a 1 :b 2 :c 3})");
 }
 
@@ -190,13 +190,13 @@ fn a_chain_of_tables_and_closures_drops_without_exhausting_the_stack() {
 fn a_chain_of_tables_of_many_keys_drops_without_exhausting_the_stack() {
     let many = "(table (chain (zip (range 1 20) (range 1 20)))...)";
     let build = "(fn build (n t) (if (= n 0) t (build (- n 1) (put m :next t))))";
-    assert_eq!(load(&format!("(var m {many}) {build} (begin (build {LONG} 1) 1)")), "1");
+    assert_eq!(load(&format!("(const m {many}) {build} (begin (build {LONG} 1) 1)")), "1");
 }
 
 #[test]
 fn a_cycle_through_a_table_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
     interpreter
         .load("(let ((kept held) (t 1)) (set t (with (table :a (fn () (list t kept)) :b 2) {:c 3})) 1)")
         .unwrap();
@@ -206,7 +206,7 @@ fn a_cycle_through_a_table_is_freed_when_its_call_returns() {
 #[test]
 fn a_cycle_through_two_tables_sharing_their_entries_is_freed() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
     let text = "(let ((kept held) (t 1) (u 1)) (set t (table :a (fn () (list t u kept))) u (with t {:b 2})) 1)";
     interpreter.load(text).unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
@@ -228,7 +228,7 @@ fn a_function_in_a_table_a_macro_builds_into_code_is_refused() {
 #[test]
 fn a_cycle_through_a_table_of_many_keys_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(var held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
     let many = "(table (chain (zip (range 1 20) (range 1 20)))...)";
     let text = format!("(let ((kept held) (t 1)) (set t (with {many} (table :a (fn () (list t kept))))) 1)");
     interpreter.load(&text).unwrap();

@@ -5,6 +5,8 @@ fn rooted() -> Interpreter {
     Interpreter::new("src/tests/files", DEPTH_LIMIT)
 }
 
+const COUNTED: &str = "(let ((n 0)) (fn loaded () (set n (+ n 1))) (fn loads () n))";
+
 fn main(text: &str) -> String {
     shown(rooted().load_module("main", text)).replace("src/tests/files/", "")
 }
@@ -15,13 +17,13 @@ fn from(module: &str, text: &str) -> String {
 
 #[test]
 fn load_runs_a_modules_forms_and_returns_true() {
-    assert_eq!(main("(var loads 0) (load util)"), "true");
-    assert_eq!(main("(var loads 0) (load util) (list loads (#util/util))"), "(1 util)");
+    assert_eq!(main(&format!("{COUNTED} (load util)")), "true");
+    assert_eq!(main(&format!("{COUNTED} (load util) (list (loads) (#util/util))")), "(1 util)");
 }
 
 #[test]
 fn forms_after_a_load_use_the_modules_macros() {
-    assert_eq!(main("(var loads 0) (load util) (#util/twice 'a)"), "(a a)");
+    assert_eq!(main(&format!("{COUNTED} (load util) (#util/twice 'a)")), "(a a)");
 }
 
 #[test]
@@ -84,8 +86,8 @@ fn a_short_name_holds_from_the_next_form_read() {
 fn a_hash_stands_for_the_files_own_module() {
     assert_eq!(from("user1/mine", "(fn f () 1) (list (#f) (#user1/mine/f) '#f)"), "(1 1 #user1/mine/f)");
     assert_eq!(
-        from("user1/mine", "(fn #f () 1) (var #v 2) (set #v 3) (list (f) v (map '#g '(1)))"),
-        "user1/mine.ash:1:48: undefined function: g"
+        from("user1/mine", "(fn #f () 1) (const #v 2) (list (f) v (map '#g '(1)))"),
+        "user1/mine.ash:1:39: undefined function: g"
     );
     assert_eq!(
         from("user1/mine", "(fn g (x) (list x)) (list (map '#g 2) (call '#g 1) `(a ,(#g 1) #b))"),
@@ -113,7 +115,7 @@ fn a_file_does_not_know_itself_by_its_last_part() {
 
 #[test]
 fn a_macro_means_its_own_modules_names_wherever_it_is_used() {
-    assert_eq!(main("(var hits 'mine) (load user1/foo :as f) (#f/hit) (#f/hit) (list #hits #f/hits)"), "(mine 2)");
+    assert_eq!(main("(const hits 'mine) (load user1/foo :as f) (list #hits (#f/hit))"), "(mine 1)");
 }
 
 fn calls(form: &str) -> String {
@@ -149,7 +151,7 @@ fn a_template_in_a_template_keeps_its_file() {
 
 #[test]
 fn a_templates_variable_is_looked_up_where_the_macro_is_used() {
-    assert_eq!(calls("(var count 2) (#c/counted)"), "(2 1)");
+    assert_eq!(calls("(const count 2) (#c/counted)"), "(2 1)");
     assert_eq!(calls("(let ((count 3)) (#c/counted))"), "(3 1)");
 }
 
@@ -267,18 +269,18 @@ fn a_name_of_a_module_at_the_root_is_no_short_name_of_another() {
 
 #[test]
 fn a_module_two_files_load_loads_once() {
-    let text = "(var loads 0) (load elf) (load dwarf) (load util) (list (#elf/elf) (#dwarf/dwarf) loads)";
-    assert_eq!(main(text), "((elf util util) (dwarf util util) 1)");
+    let text = format!("{COUNTED} (load elf) (load dwarf) (load util) (list (#elf/elf) (#dwarf/dwarf) (loads))");
+    assert_eq!(main(&text), "((elf util util) (dwarf util util) 1)");
 }
 
 #[test]
 fn a_module_loads_again_in_the_hosts_next_load() {
     let mut interpreter = rooted();
-    interpreter.load_module("main", "(var loads 0)").unwrap();
+    interpreter.load_module("main", COUNTED).unwrap();
     for _ in 0..2 {
         interpreter.load_module("main", "(load elf)").unwrap();
     }
-    assert_eq!(shown(interpreter.load("#main/loads")), "2");
+    assert_eq!(shown(interpreter.load("(#main/loads)")), "2");
 }
 
 #[test]
@@ -303,7 +305,7 @@ fn a_module_loading_the_hosts_own_is_an_error() {
 fn a_load_after_a_circular_one_starts_afresh() {
     let mut interpreter = rooted();
     assert!(interpreter.load_module("main", "(load cycle-a)").is_err());
-    assert_eq!(shown(interpreter.load_module("main", "(var loads 0) (load util)")), "true");
+    assert_eq!(shown(interpreter.load_module("main", &format!("{COUNTED} (load util)"))), "true");
 }
 
 #[test]
@@ -377,7 +379,7 @@ fn a_modules_name_after_load_is_no_name_with_its_module() {
 #[test]
 fn a_list_headed_load_that_loads_nothing_reads_as_any_other() {
     assert_eq!(main("(load user1/foo)\n(let ((load #foo/hits)) load)"), "0");
-    assert_eq!(main("(load user1/foo)\n(var v 2) (let ((load #v)) (list load '(load foo/a)))"), "(2 (load foo/a))");
+    assert_eq!(main("(load user1/foo)\n(const v 2) (let ((load #v)) (list load '(load foo/a)))"), "(2 (load foo/a))");
 }
 
 #[test]
@@ -401,7 +403,7 @@ fn the_host_loads_only_text_of_a_modules_name() {
 
 #[test]
 fn load_stands_only_at_top_level() {
-    assert_eq!(main("(var loads 0) (begin (load util) (#util/util))"), "util");
+    assert_eq!(main(&format!("{COUNTED} (begin (load util) (#util/util))")), "util");
     assert_eq!(load("(fn f () (load a))"), "1:10: misplaced load");
     assert_eq!(load("(let () (load a))"), "1:9: misplaced load");
     assert_eq!(load("(list (load a))"), "1:7: misplaced load");
