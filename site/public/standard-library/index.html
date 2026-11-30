@@ -72,6 +72,7 @@
 <div class="group">
 <a class="page-link" href="https://ashyo-ai.github.io/ashly/standard-library/" aria-current="page">Standard Library</a>
 <ul>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#math">/math</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">/os</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">/random</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#repl">/repl</a></li>
@@ -89,7 +90,74 @@
 <article class="content">
 <h1>Standard Library</h1>
 <p class="lead">The standard library is a set of modules you load yourself in each file that uses them, and one the REPL loads for you. Their names start with a slash, and a module you load as <code>/random</code> is reached as <code>#random/</code> and a name, as any module is. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry.</p>
-<h2 id="os"><a class="zola-anchor" href="#os" aria-label="Anchor link for: os">/os</a></h2>
+<h2 id="math"><a class="zola-anchor" href="#math" aria-label="Anchor link for: math">/math</a></h2>
+<p><code>/math</code> holds the trigonometric and hyperbolic functions and logarithms. They are core's own functions under names that read well after the module's short name, so calling one costs no more than calling core's <code>sqrt</code>:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> /math)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#math/</span><span>sin (</span><span style="color: #ABC4F9;">/</span><span style="color: #F6AB6B;"> pi 2</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">1.0</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#math/</span><span>log </span><span style="color: #F6AB6B;">8</span><span style="color: #ABC4F9;"> :base</span><span style="color: #F6AB6B;"> 2</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">3.0</span></span></code></pre>
+<dl>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#log"><code>(#math/log number :base 2.718281828459045)</code></a></dt>
+<dd>The logarithm, natural by default</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#sin"><code>(#math/sin angle)</code></a></dt>
+<dd>The sine</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#sin"><code>(#math/cos angle)</code></a></dt>
+<dd>The cosine</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#sin"><code>(#math/tan angle)</code></a></dt>
+<dd>The tangent</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#asin"><code>(#math/asin number)</code></a></dt>
+<dd>The angle with that sine</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#asin"><code>(#math/acos number)</code></a></dt>
+<dd>The angle with that cosine</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#atan"><code>(#math/atan y :x 1)</code></a></dt>
+<dd>The angle with that tangent, or of a point</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#sinh"><code>(#math/sinh number)</code></a></dt>
+<dd>The hyperbolic sine</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#sinh"><code>(#math/cosh number)</code></a></dt>
+<dd>The hyperbolic cosine</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#sinh"><code>(#math/tanh number)</code></a></dt>
+<dd>The hyperbolic tangent</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#sinh"><code>(#math/asinh number)</code></a></dt>
+<dd>The number with that hyperbolic sine</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#sinh"><code>(#math/acosh number)</code></a></dt>
+<dd>The number with that hyperbolic cosine</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#sinh"><code>(#math/atanh number)</code></a></dt>
+<dd>The number with that hyperbolic tangent</dd>
+</dl>
+<p>These functions are in the standard library module <code>/math</code>, so a file loads it with <code>(load /math)</code> before calling them. Each takes <a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-numbers">vectors</a> in place of numbers, as core's arithmetic does.</p>
+<h3 id="log"><a class="zola-anchor" href="#log" aria-label="Anchor link for: log"><code>(#math/log number :base 2.718281828459045)</code></a></h3>
+<p>Gives a float. The number has to be above 0, and so does the base, which cannot be 1. Without a base it is the natural logarithm.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /math)               </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>log </span><span style="color: #F6AB6B;">1</span><span>)              </span><span style="color: #7D8792;">; 0.0</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>log </span><span style="color: #F6AB6B;">8</span><span style="color: #ABC4F9;"> :base</span><span style="color: #F6AB6B;"> 2</span><span>)      </span><span style="color: #7D8792;">; 3.0</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>log </span><span style="color: #F6AB6B;">1000</span><span style="color: #ABC4F9;"> :base</span><span style="color: #F6AB6B;"> 10</span><span>)  </span><span style="color: #7D8792;">; 3.0</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>log </span><span style="color: #F6AB6B;">0</span><span>)              </span><span style="color: #7D8792;">; error: logarithm of 0</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>log </span><span style="color: #F6AB6B;">8</span><span style="color: #ABC4F9;"> :base</span><span style="color: #F6AB6B;"> 1</span><span>)      </span><span style="color: #7D8792;">; error: logarithm to base 1</span></span></code></pre><h3 id="sin"><a class="zola-anchor" href="#sin" aria-label="Anchor link for: sin"><code>(#math/sin angle)</code><br><code>(#math/cos angle)</code><br><code>(#math/tan angle)</code></a></h3>
+<p>Take an angle in radians and give a float.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /math)                   </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>sin (</span><span style="color: #ABC4F9;">/</span><span style="color: #F6AB6B;"> pi 2</span><span>))           </span><span style="color: #7D8792;">; 1.0</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>cos </span><span style="color: #F6AB6B;">0</span><span>)                  </span><span style="color: #7D8792;">; 1.0</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>tan (</span><span style="color: #ABC4F9;">/</span><span style="color: #F6AB6B;"> pi 4</span><span>))           </span><span style="color: #7D8792;">; 0.9999999999999999</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>sin (</span><span style="color: #ABC4F9;">*</span><span style="color: #F6AB6B;"> 30</span><span> (</span><span style="color: #ABC4F9;">/</span><span style="color: #F6AB6B;"> pi 180</span><span>)))  </span><span style="color: #7D8792;">; 0.49999999999999994</span></span></code></pre><h3 id="asin"><a class="zola-anchor" href="#asin" aria-label="Anchor link for: asin"><code>(#math/asin number)</code><br><code>(#math/acos number)</code></a></h3>
+<p>Take a number from -1 to 1 and give an angle in radians.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /math)     </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>asin </span><span style="color: #F6AB6B;">1</span><span>)   </span><span style="color: #7D8792;">; 1.5707963267948966</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>acos </span><span style="color: #F6AB6B;">-1</span><span>)  </span><span style="color: #7D8792;">; 3.141592653589793</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>acos </span><span style="color: #F6AB6B;">2</span><span>)   </span><span style="color: #7D8792;">; error: not between -1 and 1: 2</span></span></code></pre><h3 id="atan"><a class="zola-anchor" href="#atan" aria-label="Anchor link for: atan"><code>(#math/atan y :x 1)</code></a></h3>
+<p>Gives an angle in radians: the one of the point <code>:x</code>, <code>y</code> as seen from 0, 0. When <code>:x</code> is left out, that is the angle with the tangent <code>y</code>.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /math)           </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>atan </span><span style="color: #F6AB6B;">1</span><span>)         </span><span style="color: #7D8792;">; 0.7853981633974483</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>atan </span><span style="color: #F6AB6B;">2</span><span style="color: #ABC4F9;"> :x</span><span style="color: #F6AB6B;"> 0</span><span>)    </span><span style="color: #7D8792;">; 1.5707963267948966</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>atan </span><span style="color: #F6AB6B;">0</span><span style="color: #ABC4F9;"> :x</span><span style="color: #F6AB6B;"> -1</span><span>)   </span><span style="color: #7D8792;">; 3.141592653589793</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>atan </span><span style="color: #F6AB6B;">-1</span><span style="color: #ABC4F9;"> :x</span><span style="color: #F6AB6B;"> -1</span><span>)  </span><span style="color: #7D8792;">; -2.356194490192345</span></span></code></pre><h3 id="sinh"><a class="zola-anchor" href="#sinh" aria-label="Anchor link for: sinh"><code>(#math/sinh number)</code><br><code>(#math/cosh number)</code><br><code>(#math/tanh number)</code><br><code>(#math/asinh number)</code><br><code>(#math/acosh number)</code><br><code>(#math/atanh number)</code></a></h3>
+<p>The hyperbolic functions and their inverses. <code>#math/acosh</code> takes a number of 1 or above, and <code>#math/atanh</code> one between -1 and 1.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /math)       </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>cosh </span><span style="color: #F6AB6B;">0</span><span>)     </span><span style="color: #7D8792;">; 1.0</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>tanh </span><span style="color: #F6AB6B;">1</span><span>)     </span><span style="color: #7D8792;">; 0.7615941559557649</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>asinh </span><span style="color: #F6AB6B;">0</span><span>)    </span><span style="color: #7D8792;">; 0.0</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#math/</span><span>acosh </span><span style="color: #F6AB6B;">0.5</span><span>)  </span><span style="color: #7D8792;">; error: below 1: 0.5</span></span></code></pre><h2 id="os"><a class="zola-anchor" href="#os" aria-label="Anchor link for: os">/os</a></h2>
 <p><code>/os</code> holds what the operating system gives. Load it before you call it:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> /os)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>

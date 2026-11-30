@@ -61,7 +61,7 @@ use files::Module;
 use globals::Globals;
 use host::Definition;
 use methods::Methods;
-use modules::{CORE, OS, RANDOM, RECENT, REPL, USER};
+use modules::{BITS, CORE, MATH, OS, RANDOM, RECENT, REPL, USER};
 use printer::QUOTA;
 use reader::Reader;
 use value::Symbols;
@@ -114,8 +114,8 @@ impl Interpreter {
             operators: Globals::new(),
             candidates: HashMap::new(),
             root: root.into(),
-            modules: [USER, CORE, OS, RANDOM, REPL].map(Module::new).into(),
-            paths: vec![Arc::default(); 5],
+            modules: [USER, CORE, OS, RANDOM, REPL, BITS, MATH].map(Module::new).into(),
+            paths: vec![Arc::default(); 7],
             machine: Machine::default(),
             finished: None,
             stop: Arc::default(),

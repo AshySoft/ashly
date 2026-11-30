@@ -1,8 +1,8 @@
-use super::{interpreter, load, shown};
+use super::{interpreter, load, loaded_in_turn, shown};
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
-        assert_eq!(load(form), *shown, "{form}");
+        assert_eq!(loaded_in_turn(&["(load /math)", form]), *shown, "{form}");
     }
 }
 
@@ -510,7 +510,7 @@ fn functions_from_numbers_to_a_number_go_position_by_position() {
             "([:int8 3 4] [-1.0 1.0] [1.0 -2.0] [2.0] [2.0 2.0] [1 2])",
         ),
         (
-            "(list (sqrt [1 4 9]) (log [1 8] :base 2) (log 8 :base [2 8]) (sin [0]) (cosh [:float]))",
+            "(list (sqrt [1 4 9]) (#math/log [1 8] :base 2) (#math/log 8 :base [2 8]) (#math/sin [0]) (#math/cosh [:float]))",
             "([1.0 2.0 3.0] [0.0 3.0] [3.0 1.0] [0.0] [:float])",
         ),
         (
@@ -588,14 +588,14 @@ fn what_gives_no_number_does_not_go_into_vectors() {
 fn a_call_on_empty_vectors_is_checked_as_any_other() {
     each(&[
         (
-            "(list (expt [:int64] -1) (log [:int64] :base 1) (log [:int64] :base [:int64]) (acosh [:int64]) (uint8 [:int64]) (int [:float]) (bit-not [:uint8]))",
+            "(list (expt [:int64] -1) (#math/log [:int64] :base 1) (#math/log [:int64] :base [:int64]) (#math/acosh [:int64]) (uint8 [:int64]) (int [:float]) (bit-not [:uint8]))",
             "([:int64] [:float] [:float] [:float] [:uint8] [:int64] [:uint8])",
         ),
         ("(expt [:int64] 'a)", "1:1: not a number: a"),
         ("(gcd [:int64] 1.5)", "1:1: not an integer: 1.5"),
         ("(max [:int64] \"a\")", "1:1: can't be ordered: \"a\""),
-        ("(atan [:int64] :y 1)", "1:1: unknown keyword: :y"),
-        ("(atan [:int64] :x)", "1:1: no value for keyword: :x"),
+        ("(#math/atan [:int64] :y 1)", "1:1: unknown keyword: :y"),
+        ("(#math/atan [:int64] :x)", "1:1: no value for keyword: :x"),
         ("(expt [:int64])", "1:1: wrong number of arguments: expt"),
         ("(expt [:int64] [1])", "1:1: lengths differ: 0 and 1"),
     ]);

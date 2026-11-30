@@ -61,6 +61,15 @@ fn completions_are_a_modules_own_names_and_every_loaded_modules_by_its_names() {
 }
 
 #[test]
+fn completions_hold_a_loaded_standard_modules_built_ins_by_its_names() {
+    let interpreter = rooted(&["(load /math :as m)"]);
+    let names = interpreter.completions("user").unwrap_or_default();
+    let sines = names.iter().filter(|(name, _)| name.ends_with("/sin")).map(|(name, kind)| format!("{name} {kind}"));
+    assert_eq!(sines.collect::<Vec<_>>(), ["#/math/sin fn", "#m/sin fn"]);
+    assert!(rooted(&[]).completions("user").unwrap_or_default().iter().all(|(name, _)| !name.ends_with("/sin")));
+}
+
+#[test]
 fn a_form_loaded_at_a_place_begins_its_module() {
     let mut interpreter = rooted(&[]);
     assert_eq!(shown(interpreter.load_at("scratch", 1, 1, "(load user1/foo) (#foo/same 1 1)")), "true");
@@ -90,6 +99,8 @@ fn a_core_name_written_in_rust_is_found_as_rust() {
         assert_eq!(found(&mut interpreter, "user", name), ["rust"], "{name}");
     }
     assert_eq!(found(&mut interpreter, "user1/foo", "same"), ["not loaded: user1/foo"]);
+    interpreter.load_entry("(load /math)").expect("the entry loads");
+    assert_eq!(found(&mut interpreter, "user", "#math/sin"), ["rust"]);
 }
 
 #[test]

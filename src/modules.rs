@@ -13,6 +13,8 @@ pub(crate) const CORE: &str = "/";
 pub(crate) const USER: &str = "user";
 pub(crate) const OS: &str = "/os";
 pub(crate) const RANDOM: &str = "/random";
+pub(crate) const BITS: &str = "/bits";
+pub(crate) const MATH: &str = "/math";
 pub(crate) const REPL: &str = "/repl";
 pub(crate) const RECENT: [&str; 3] = ["value1", "value2", "value3"];
 pub(crate) const HISTORY: &str = "history";
@@ -95,6 +97,11 @@ impl Interpreter {
             return Ok(());
         }
         Err(ErrorKind::Unloaded(culprit(module), culprit(name.name())))
+    }
+
+    pub(crate) fn built_in(&self, name: &Symbol) -> Option<Builtin> {
+        let builtin = name.builtin()?;
+        (name.standard() == 0 || self.modules[name.standard()].loaded).then_some(builtin)
     }
 
     pub(crate) fn holds(&self, module: &str) -> bool {
@@ -189,16 +196,18 @@ pub fn core_text(module: &str) -> Option<&'static str> {
     match module {
         CORE => Some(include_str!("ash/core.ash")),
         REPL => Some(include_str!("ash/internal/repl.ash")),
-        _ => standard(module),
-    }
-}
-
-pub(crate) fn standard(module: &str) -> Option<&'static str> {
-    match module {
         OS => Some(include_str!("ash/os.ash")),
         RANDOM => Some(include_str!("ash/random.ash")),
         _ => None,
     }
+}
+
+pub(crate) fn is_standard(module: &str) -> bool {
+    matches!(module, OS | RANDOM) || is_built_in(module)
+}
+
+pub(crate) fn is_built_in(module: &str) -> bool {
+    builtins::STANDARD.iter().any(|standard| standard.module == module)
 }
 
 pub(crate) fn constant(variable: &Symbol) -> Option<Value> {

@@ -139,6 +139,12 @@ impl Interpreter {
             Some(Progress::Loading) => return Err(ErrorKind::CircularLoad(module.to_owned()).at(at)),
             None => {}
         }
+        if modules::is_built_in(module) {
+            let module = self.module_mut(source);
+            module.loaded = true;
+            module.progress = Some(Progress::Loaded);
+            return Ok(());
+        }
         let path = &self.paths[source as usize];
         let text = match modules::core_text(module) {
             Some(text) => Cow::Borrowed(text),

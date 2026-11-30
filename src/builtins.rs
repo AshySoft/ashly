@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::analyzer::{elements, items};
 use crate::bits::{self, Logic};
-use crate::error::ErrorKind;
+use crate::error::{self, ErrorKind, home};
 use crate::lanes::{self, rows};
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
 use crate::modules;
@@ -288,6 +288,12 @@ impl Builtin {
         })
     }
 
+    pub(crate) fn standard(name: &str) -> Option<(Self, usize)> {
+        let (module, plain) = modules::split(name)?;
+        let standard = STANDARD.iter().find(|standard| standard.module == module)?;
+        standard.names.iter().find(|(named, _)| *named == plain).map(|&(_, builtin)| (builtin, standard.home))
+    }
+
     pub(crate) fn named(name: &str) -> Option<Self> {
         Some(match name {
             "call" => Self::Call,
@@ -351,20 +357,7 @@ impl Builtin {
             "expt" => Self::Power,
             "min" => Self::Extreme(Comparison::Less),
             "max" => Self::Extreme(Comparison::Greater),
-            "log" => Self::Log,
             "sqrt" => Self::Real(f64::sqrt, Domain::FromZero),
-            "sin" => Self::Real(f64::sin, Domain::Every),
-            "cos" => Self::Real(f64::cos, Domain::Every),
-            "tan" => Self::Real(f64::tan, Domain::Every),
-            "asin" => Self::Real(f64::asin, Domain::Unit),
-            "acos" => Self::Real(f64::acos, Domain::Unit),
-            "atan" => Self::Arctangent,
-            "sinh" => Self::Real(f64::sinh, Domain::Every),
-            "cosh" => Self::Real(f64::cosh, Domain::Every),
-            "tanh" => Self::Real(f64::tanh, Domain::Every),
-            "asinh" => Self::Real(f64::asinh, Domain::Every),
-            "acosh" => Self::Real(f64::acosh, Domain::FromOne),
-            "atanh" => Self::Real(f64::atanh, Domain::Unit),
             "bit-not" => Self::BitNot,
             "bit-and" => Self::Logic(Logic::And),
             "bit-or" => Self::Logic(Logic::Or),
@@ -426,6 +419,30 @@ impl Builtin {
         })
     }
 }
+
+pub(crate) const MATH: [(&str, Builtin); 13] = [
+    ("sin", Builtin::Real(f64::sin, Domain::Every)),
+    ("cos", Builtin::Real(f64::cos, Domain::Every)),
+    ("tan", Builtin::Real(f64::tan, Domain::Every)),
+    ("asin", Builtin::Real(f64::asin, Domain::Unit)),
+    ("acos", Builtin::Real(f64::acos, Domain::Unit)),
+    ("atan", Builtin::Arctangent),
+    ("sinh", Builtin::Real(f64::sinh, Domain::Every)),
+    ("cosh", Builtin::Real(f64::cosh, Domain::Every)),
+    ("tanh", Builtin::Real(f64::tanh, Domain::Every)),
+    ("asinh", Builtin::Real(f64::asinh, Domain::Every)),
+    ("acosh", Builtin::Real(f64::acosh, Domain::FromOne)),
+    ("atanh", Builtin::Real(f64::atanh, Domain::Unit)),
+    ("log", Builtin::Log),
+];
+
+pub(crate) struct Standard {
+    pub(crate) module: &'static str,
+    pub(crate) home: usize,
+    pub(crate) names: &'static [(&'static str, Builtin)],
+}
+
+pub(crate) const STANDARD: [Standard; 1] = [Standard { module: modules::MATH, home: home(error::MATH), names: &MATH }];
 
 pub(crate) struct Range {
     pub(crate) first: Value,

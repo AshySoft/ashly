@@ -1734,7 +1734,7 @@ impl Interpreter {
             Value::Symbol(name) => match self.operators.get(name) {
                 Some(Operator::Function(function)) => function,
                 Some(_) => return None,
-                None => return name.builtin().filter(|builtin| !builtin.calls()).map(Quick::Builtin),
+                None => return self.built_in(name).filter(|builtin| !builtin.calls()).map(Quick::Builtin),
             },
             _ => return None,
         };
@@ -1784,7 +1784,7 @@ impl Interpreter {
             Some(Operator::Methods(_)) => return self.operators.find(name).map(Target::Methods),
             _ => {}
         }
-        name.builtin().map(|builtin| Target::Builtin(builtin, name.clone()))
+        self.built_in(name).map(|builtin| Target::Builtin(builtin, name.clone()))
     }
 }
 

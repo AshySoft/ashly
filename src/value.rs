@@ -40,6 +40,7 @@ pub struct Symbol(Rc<Name>);
 struct Name {
     text: String,
     builtin: Option<Builtin>,
+    standard: usize,
     interned: bool,
 }
 
@@ -193,11 +194,15 @@ impl Float {
 
 impl Symbol {
     pub(crate) fn fresh(name: &str) -> Self {
-        Self(Rc::new(Name { text: name.to_owned(), builtin: None, interned: false }))
+        Self(Rc::new(Name { text: name.to_owned(), builtin: None, standard: 0, interned: false }))
     }
 
     fn interned(text: &str) -> Self {
-        Self(Rc::new(Name { text: text.to_owned(), builtin: Builtin::named(text), interned: true }))
+        let (builtin, standard) = match Builtin::named(text) {
+            Some(builtin) => (Some(builtin), 0),
+            None => Builtin::standard(text).map_or((None, 0), |(builtin, standard)| (Some(builtin), standard)),
+        };
+        Self(Rc::new(Name { text: text.to_owned(), builtin, standard, interned: true }))
     }
 
     pub(crate) fn is_interned(&self) -> bool {
@@ -210,6 +215,10 @@ impl Symbol {
 
     pub(crate) fn builtin(&self) -> Option<Builtin> {
         self.0.builtin
+    }
+
+    pub(crate) fn standard(&self) -> usize {
+        self.0.standard
     }
 
     pub(crate) fn address(&self) -> u64 {

@@ -4,6 +4,120 @@ description = "The standard library is a set of modules you load yourself in eac
 weight = 3
 +++
 
+## /math {#math}
+
+`/math` holds the trigonometric and hyperbolic functions and logarithms. They are core's own functions under names that read well after the module's short name, so calling one costs no more than calling core's `sqrt`:
+
+```ashly-repl
+user> (load /math)
+true
+user> (#math/sin (/ pi 2))
+1.0
+user> (#math/log 8 :base 2)
+3.0
+```
+
+[`(#math/log number :base 2.718281828459045)`](#log)
+: The logarithm, natural by default
+
+[`(#math/sin angle)`](#sin)
+: The sine
+
+[`(#math/cos angle)`](#sin)
+: The cosine
+
+[`(#math/tan angle)`](#sin)
+: The tangent
+
+[`(#math/asin number)`](#asin)
+: The angle with that sine
+
+[`(#math/acos number)`](#asin)
+: The angle with that cosine
+
+[`(#math/atan y :x 1)`](#atan)
+: The angle with that tangent, or of a point
+
+[`(#math/sinh number)`](#sinh)
+: The hyperbolic sine
+
+[`(#math/cosh number)`](#sinh)
+: The hyperbolic cosine
+
+[`(#math/tanh number)`](#sinh)
+: The hyperbolic tangent
+
+[`(#math/asinh number)`](#sinh)
+: The number with that hyperbolic sine
+
+[`(#math/acosh number)`](#sinh)
+: The number with that hyperbolic cosine
+
+[`(#math/atanh number)`](#sinh)
+: The number with that hyperbolic tangent
+
+These functions are in the standard library module `/math`, so a file loads it with `(load /math)` before calling them. Each takes [vectors](@/core-reference.md#vector-numbers) in place of numbers, as core's arithmetic does.
+
+### `(#math/log number :base 2.718281828459045)` {#log}
+
+Gives a float. The number has to be above 0, and so does the base, which cannot be 1. Without a base it is the natural logarithm.
+
+```ashly
+(load /math)               ; true
+(#math/log 1)              ; 0.0
+(#math/log 8 :base 2)      ; 3.0
+(#math/log 1000 :base 10)  ; 3.0
+(#math/log 0)              ; error: logarithm of 0
+(#math/log 8 :base 1)      ; error: logarithm to base 1
+```
+
+### `(#math/sin angle)`<br>`(#math/cos angle)`<br>`(#math/tan angle)` {#sin}
+
+Take an angle in radians and give a float.
+
+```ashly
+(load /math)                   ; true
+(#math/sin (/ pi 2))           ; 1.0
+(#math/cos 0)                  ; 1.0
+(#math/tan (/ pi 4))           ; 0.9999999999999999
+(#math/sin (* 30 (/ pi 180)))  ; 0.49999999999999994
+```
+
+### `(#math/asin number)`<br>`(#math/acos number)` {#asin}
+
+Take a number from -1 to 1 and give an angle in radians.
+
+```ashly
+(load /math)     ; true
+(#math/asin 1)   ; 1.5707963267948966
+(#math/acos -1)  ; 3.141592653589793
+(#math/acos 2)   ; error: not between -1 and 1: 2
+```
+
+### `(#math/atan y :x 1)` {#atan}
+
+Gives an angle in radians: the one of the point `:x`, `y` as seen from 0, 0. When `:x` is left out, that is the angle with the tangent `y`.
+
+```ashly
+(load /math)           ; true
+(#math/atan 1)         ; 0.7853981633974483
+(#math/atan 2 :x 0)    ; 1.5707963267948966
+(#math/atan 0 :x -1)   ; 3.141592653589793
+(#math/atan -1 :x -1)  ; -2.356194490192345
+```
+
+### `(#math/sinh number)`<br>`(#math/cosh number)`<br>`(#math/tanh number)`<br>`(#math/asinh number)`<br>`(#math/acosh number)`<br>`(#math/atanh number)` {#sinh}
+
+The hyperbolic functions and their inverses. `#math/acosh` takes a number of 1 or above, and `#math/atanh` one between -1 and 1.
+
+```ashly
+(load /math)       ; true
+(#math/cosh 0)     ; 1.0
+(#math/tanh 1)     ; 0.7615941559557649
+(#math/asinh 0)    ; 0.0
+(#math/acosh 0.5)  ; error: below 1: 0.5
+```
+
 ## /os {#os}
 
 `/os` holds what the operating system gives. Load it before you call it:

@@ -357,7 +357,7 @@ fn a_name_that_is_no_modules_is_refused() {
         assert!(error.starts_with("1:7: "), "{error}");
     }
     assert_eq!(load("(load user)"), "1:1: reserved name: user");
-    for name in ["/", "/math", "//a", "/os/a"] {
+    for name in ["/", "/geometry", "//a", "/os/a"] {
         assert_eq!(load(&format!("(load {name})")), format!("1:1: no standard module: {name}"));
     }
 }

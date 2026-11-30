@@ -1,0 +1,160 @@
+use super::numbers::left_to_run;
+use super::{interpreter, load, loaded_in_turn, shown};
+
+fn math(text: &str) -> String {
+    loaded_in_turn(&["(load /math)", text])
+}
+
+fn each(cases: &[(&str, &str)]) {
+    for (text, expected) in cases {
+        assert_eq!(math(text), *expected, "{text}");
+        if !text.contains(['\'', '{', '"']) {
+            assert_eq!(math(&left_to_run(text)), *expected, "{text}");
+        }
+    }
+}
+
+#[test]
+fn math_is_loaded_by_a_file_that_asks_for_it() {
+    assert_eq!(load("(sin 0)"), "1:1: undefined function: sin");
+    assert_eq!(load("(#math/sin 0)"), "1:1: no module is loaded as math: #math/sin");
+    assert_eq!(load("(load /math :as m) (list (#m/sin 0) (#/math/cos 0))"), "(0.0 1.0)");
+    assert_eq!(load("(fn log (x) x) (log 2)"), "2");
+}
+
+#[test]
+fn call_reaches_math_once_any_file_has_loaded_it() {
+    let mut interpreter = interpreter();
+    assert_eq!(shown(interpreter.load("(call '#/math/sin 0)")), "1:1: undefined function: #/math/sin");
+    interpreter.load_module("lib/angles", "(load /math)").unwrap();
+    assert_eq!(shown(interpreter.load("(list (call '#/math/sin 0) (map '#/math/cos '(0)))")), "(0.0 (1.0))");
+}
+
+#[test]
+fn sines_and_cosines_take_radians_and_give_floats() {
+    each(&[
+        ("(#math/sin 0)", "0.0"),
+        ("(#math/sin (/ pi 2))", "1.0"),
+        ("(#math/sin -0.5)", "-0.479425538604203"),
+        ("(#math/cos 0)", "1.0"),
+        ("(#math/cos pi)", "-1.0"),
+        ("(#math/tan 0.0)", "0.0"),
+        ("(#math/tan (/ pi 4))", "0.9999999999999999"),
+        ("(#math/asin 1)", "1.5707963267948966"),
+        ("(#math/asin -1.0)", "-1.5707963267948966"),
+        ("(#math/acos -1)", "3.141592653589793"),
+        ("(#math/acos 1)", "0.0"),
+    ]);
+}
+
+#[test]
+fn atan_gives_the_angle_of_a_tangent_or_a_point() {
+    each(&[
+        ("(#math/atan 0)", "0.0"),
+        ("(#math/atan 1)", "0.7853981633974483"),
+        ("(#math/atan 1 :x 1)", "0.7853981633974483"),
+        ("(#math/atan 1 :x -1)", "2.356194490192345"),
+        ("(#math/atan -1 :x -1)", "-2.356194490192345"),
+        ("(#math/atan 2.0 :x 0)", "1.5707963267948966"),
+        ("(#math/atan 0 :x -1)", "3.141592653589793"),
+        ("(#math/atan 0 :x 0)", "0.0"),
+        ("(#math/atan 0 :x 3)", "0.0"),
+    ]);
+}
+
+#[test]
+fn hyperbolic_functions_give_floats() {
+    each(&[
+        ("(#math/sinh 0)", "0.0"),
+        ("(#math/cosh 0)", "1.0"),
+        ("(#math/tanh 1)", "0.7615941559557649"),
+        ("(#math/asinh 0)", "0.0"),
+        ("(#math/acosh 1)", "0.0"),
+        ("(#math/atanh 0)", "0.0"),
+        ("(floor (* 1000 (#math/sinh 1)))", "1_175.0"),
+        ("(floor (* 1000 (#math/asinh -1)))", "-882.0"),
+        ("(floor (* 1000 (#math/acosh 2)))", "1_316.0"),
+        ("(floor (* 1000 (#math/atanh 0.5)))", "549.0"),
+    ]);
+}
+
+#[test]
+fn a_number_without_an_angle_or_a_finite_result_is_an_error() {
+    for (call, error) in [
+        ("(#math/asin 1.5)", "not between -1 and 1: 1.5"),
+        ("(#math/acos 2)", "not between -1 and 1: 2"),
+        ("(#math/acos -2)", "not between -1 and 1: -2"),
+        ("(#math/atanh 1.5)", "not between -1 and 1: 1.5"),
+        ("(#math/atanh 1)", "float out of range: #/math/atanh"),
+        ("(#math/atanh -1)", "float out of range: #/math/atanh"),
+        ("(#math/acosh 0.5)", "below 1: 0.5"),
+        ("(#math/acosh -3)", "below 1: -3"),
+        ("(#math/sinh 1000)", "float out of range: #/math/sinh"),
+        ("(#math/cosh -1000)", "float out of range: #/math/cosh"),
+    ] {
+        assert_eq!(math(&format!("(list\n  {call})")), format!("2:3: {error}"));
+    }
+}
+
+#[test]
+fn trigonometric_functions_take_one_number() {
+    for name in ["sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh"] {
+        assert_eq!(math(&format!("(#math/{name} 'a)")), "1:1: not a number: a");
+        assert_eq!(math(&format!("(#math/{name} \"1\")")), "1:1: not a number: \"1\"");
+        assert_eq!(math(&format!("(#math/{name})")), format!("1:1: wrong number of arguments: #/math/{name}"));
+    }
+    assert_eq!(math("(#math/sin 1 2)"), "1:1: wrong number of arguments: #/math/sin");
+    assert_eq!(math("(#math/atan 1 2)"), "1:1: not a keyword: 2");
+    assert_eq!(math("(#math/atan 1 :x)"), "1:1: no value for keyword: :x");
+    assert_eq!(math("(#math/atan 1 :y 2)"), "1:1: unknown keyword: :y");
+    assert_eq!(math("(#math/atan 1 :x 'a)"), "1:1: not a number: a");
+}
+
+#[test]
+fn log_gives_the_natural_logarithm() {
+    each(&[
+        ("(#math/log 1)", "0.0"),
+        ("(#math/log 10)", "2.302585092994046"),
+        ("(#math/log 2.718281828459045)", "1.0"),
+        ("(#math/log 0.5)", "-0.6931471805599453"),
+    ]);
+}
+
+#[test]
+fn log_takes_a_base() {
+    each(&[
+        ("(#math/log 8 :base 2)", "3.0"),
+        ("(#math/log 1000 :base 10)", "3.0"),
+        ("(#math/log 243 :base 3)", "5.0"),
+        ("(#math/log 0.25 :base 2)", "-2.0"),
+    ]);
+    each(&[
+        ("(#math/log 8 :base 0.5)", "-3.0"),
+        ("(#math/log 2 :base 4)", "0.5"),
+        ("(#math/log 1 :base 0.5)", "0.0"),
+        ("(#math/log 125 :base 5.0)", "3.0"),
+    ]);
+    each(&[("(every? (fn (n) (= (#math/log (expt 10 n) :base 10) (float n))) 19)", "true")]);
+    each(&[("(every? (fn (n) (= (#math/log (expt 2 n) :base 2) (float n))) 63)", "true")]);
+}
+
+#[test]
+fn log_of_what_has_no_logarithm_is_an_error() {
+    each(&[
+        ("(#math/log 0)", "1:1: logarithm of 0"),
+        ("(#math/log -1.5)", "1:1: logarithm of -1.5"),
+        ("(#math/log 8 :base 1)", "1:1: logarithm to base 1"),
+        ("(#math/log 8 :base 1.0)", "1:1: logarithm to base 1.0"),
+        ("(#math/log 8 :base 0)", "1:1: logarithm to base 0"),
+        ("(#math/log 8 :base -2)", "1:1: logarithm to base -2"),
+        ("(#math/log 'a)", "1:1: not a number: a"),
+        ("(#math/log 8 :base 'a)", "1:1: not a number: a"),
+        ("(#math/log 8 2)", "1:1: not a keyword: 2"),
+        ("(#math/log)", "1:1: wrong number of arguments: #/math/log"),
+    ]);
+}
+
+#[test]
+fn log_of_an_integer_past_the_greatest_float_is_out_of_range() {
+    assert_eq!(math("(#math/log (expt 10 400))"), format!("1:1: float out of range: 10{}", "_000".repeat(133)));
+}

@@ -10,7 +10,7 @@ fn each(cases: &[(&str, &str)]) {
     }
 }
 
-fn left_to_run(text: &str) -> String {
+pub(super) fn left_to_run(text: &str) -> String {
     let parts = text.split_inclusive([' ', '(', ')']);
     parts
         .map(|part| {
@@ -142,7 +142,6 @@ fn an_integer_past_the_greatest_float_is_out_of_range_for_one() {
         "(/ 1.0 (expt 10 400))",
         "(sqrt (expt 10 400))",
         "(float (expt 10 400))",
-        "(log (expt 10 400))",
         "(expt 2.0 (expt 10 400))",
         "(~= 1 (expt 10 400))",
     ] {
@@ -579,50 +578,6 @@ fn gcd_and_lcm_take_integers() {
 }
 
 #[test]
-fn log_gives_the_natural_logarithm() {
-    each(&[
-        ("(log 1)", "0.0"),
-        ("(log 10)", "2.302585092994046"),
-        ("(log 2.718281828459045)", "1.0"),
-        ("(log 0.5)", "-0.6931471805599453"),
-    ]);
-}
-
-#[test]
-fn log_takes_a_base() {
-    each(&[
-        ("(log 8 :base 2)", "3.0"),
-        ("(log 1000 :base 10)", "3.0"),
-        ("(log 243 :base 3)", "5.0"),
-        ("(log 0.25 :base 2)", "-2.0"),
-    ]);
-    each(&[
-        ("(log 8 :base 0.5)", "-3.0"),
-        ("(log 2 :base 4)", "0.5"),
-        ("(log 1 :base 0.5)", "0.0"),
-        ("(log 125 :base 5.0)", "3.0"),
-    ]);
-    each(&[("(every? (fn (n) (= (log (expt 10 n) :base 10) (float n))) 19)", "true")]);
-    each(&[("(every? (fn (n) (= (log (expt 2 n) :base 2) (float n))) 63)", "true")]);
-}
-
-#[test]
-fn log_of_what_has_no_logarithm_is_an_error() {
-    each(&[
-        ("(log 0)", "1:1: logarithm of 0"),
-        ("(log -1.5)", "1:1: logarithm of -1.5"),
-        ("(log 8 :base 1)", "1:1: logarithm to base 1"),
-        ("(log 8 :base 1.0)", "1:1: logarithm to base 1.0"),
-        ("(log 8 :base 0)", "1:1: logarithm to base 0"),
-        ("(log 8 :base -2)", "1:1: logarithm to base -2"),
-        ("(log 'a)", "1:1: not a number: a"),
-        ("(log 8 :base 'a)", "1:1: not a number: a"),
-        ("(log 8 2)", "1:1: not a keyword: 2"),
-        ("(log)", "1:1: wrong number of arguments: log"),
-    ]);
-}
-
-#[test]
 fn min_and_max_give_the_least_and_the_greatest() {
     each(&[
         ("(min 3 1 2)", "1"),
@@ -753,7 +708,7 @@ fn sqrt_gives_a_float() {
 fn nearly_equal_numbers_differ_within_a_tolerance() {
     each(&[
         ("(~= (+ 0.1 0.2) 0.3)", "true"),
-        ("(~= (sin pi) 0)", "true"),
+        ("(~= (- (* 3 0.1) 0.3) 0)", "true"),
         ("(~= 1 1.0001)", "false"),
         ("(~= 1 1)", "true"),
     ]);

@@ -302,10 +302,12 @@ impl<'a> Analyzer<'a> {
         };
         let Value::Symbol(name) = name else { return fail(ErrorKind::NotAModule(culprit(name)), at) };
         let module = name.name();
-        match modules::standard(module) {
-            Some(_) => {}
-            None if module.starts_with('/') => return fail(ErrorKind::NotStandard(culprit(module)), at),
-            None => placed(modules::check_module(module), at)?,
+        if module.starts_with('/') {
+            if !modules::is_standard(module) {
+                return fail(ErrorKind::NotStandard(culprit(module)), at);
+            }
+        } else {
+            placed(modules::check_module(module), at)?;
         }
         let short = short.map_or_else(|| modules::last(module), Symbol::name);
         if !modules::is_part(short) {

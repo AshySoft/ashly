@@ -689,7 +689,7 @@ Tells whether two numbers are no further apart than `:abs`, or than `:rel` times
 ```ashly
 (= (+ 0.1 0.2) 0.3)       ; false
 (~= (+ 0.1 0.2) 0.3)      ; true
-(~= (sin pi) 0)           ; true
+(~= (- (* 3 0.1) 0.3) 0)  ; true
 (~= 1 1.0001)             ; false
 (~= 1 1.0001 :rel 0.001)  ; true
 (~= [(+ 0.1 0.2)] [0.3])  ; true
@@ -776,45 +776,6 @@ user> (max 3 1.5 7)
 
 [`float-min`](#limits) [`float-max`](#limits)
 : A float's least and greatest
-
-[`(log number :base 2.718281828459045)`](#log)
-: The logarithm, natural by default
-
-[`(sin angle)`](#sin)
-: The sine
-
-[`(cos angle)`](#sin)
-: The cosine
-
-[`(tan angle)`](#sin)
-: The tangent
-
-[`(asin number)`](#asin)
-: The angle with that sine
-
-[`(acos number)`](#asin)
-: The angle with that cosine
-
-[`(atan y :x 1)`](#atan)
-: The angle with that tangent, or of a point
-
-[`(sinh number)`](#sinh)
-: The hyperbolic sine
-
-[`(cosh number)`](#sinh)
-: The hyperbolic cosine
-
-[`(tanh number)`](#sinh)
-: The hyperbolic tangent
-
-[`(asinh number)`](#sinh)
-: The number with that hyperbolic sine
-
-[`(acosh number)`](#sinh)
-: The number with that hyperbolic cosine
-
-[`(atanh number)`](#sinh)
-: The number with that hyperbolic tangent
 
 [`(gcd integer...)`](#gcd)
 : The greatest common divisor
@@ -976,61 +937,6 @@ uint32-max                   ; 4_294_967_295
 uint64-min                   ; 0
 uint64-max                   ; 18_446_744_073_709_551_615
 (= float-min (- float-max))  ; true
-```
-
-### `(log number :base 2.718281828459045)` {#log}
-
-Gives a float. The number has to be above 0, and so does the base, which cannot be 1. Without a base it is the natural logarithm.
-
-```ashly
-(log 1)              ; 0.0
-(log 8 :base 2)      ; 3.0
-(log 1000 :base 10)  ; 3.0
-(log 0)              ; error: logarithm of 0
-(log 8 :base 1)      ; error: logarithm to base 1
-```
-
-### `(sin angle)`<br>`(cos angle)`<br>`(tan angle)` {#sin}
-
-Take an angle in radians and give a float.
-
-```ashly
-(sin (/ pi 2))           ; 1.0
-(cos 0)                  ; 1.0
-(tan (/ pi 4))           ; 0.9999999999999999
-(sin (* 30 (/ pi 180)))  ; 0.49999999999999994
-```
-
-### `(asin number)`<br>`(acos number)` {#asin}
-
-Take a number from -1 to 1 and give an angle in radians.
-
-```ashly
-(asin 1)   ; 1.5707963267948966
-(acos -1)  ; 3.141592653589793
-(acos 2)   ; error: not between -1 and 1: 2
-```
-
-### `(atan y :x 1)` {#atan}
-
-Gives an angle in radians: the one of the point `:x`, `y` as seen from 0, 0. When `:x` is left out, that is the angle with the tangent `y`.
-
-```ashly
-(atan 1)         ; 0.7853981633974483
-(atan 2 :x 0)    ; 1.5707963267948966
-(atan 0 :x -1)   ; 3.141592653589793
-(atan -1 :x -1)  ; -2.356194490192345
-```
-
-### `(sinh number)`<br>`(cosh number)`<br>`(tanh number)`<br>`(asinh number)`<br>`(acosh number)`<br>`(atanh number)` {#sinh}
-
-The hyperbolic functions and their inverses. `acosh` takes a number of 1 or above, and `atanh` one between -1 and 1.
-
-```ashly
-(cosh 0)     ; 1.0
-(tanh 1)     ; 0.7615941559557649
-(asinh 0)    ; 0.0
-(acosh 0.5)  ; error: below 1: 0.5
 ```
 
 ### `(gcd integer...)`<br>`(lcm integer...)` {#gcd}
@@ -2562,7 +2468,7 @@ Any function of core that gives a number from numbers, such as [`+`](#+), [`sqrt
 (* [1 2 3] 2)                     ; [2 4 6]
 (sqrt [1 4 9])                    ; [1.0 2.0 3.0]
 (min (max [-5 100 300] 0) 255)    ; [0 100 255]
-(log [1 8] :base 2)               ; [0.0 3.0]
+(abs [-1 2 -3])                   ; [1 2 3]
 (reduce '+ '([1 2] [3 4]) [0 0])  ; [4 6]
 (+ (* [1 2 3] [4 5 6])...)        ; 32
 (max [1 5 2]...)                  ; 5

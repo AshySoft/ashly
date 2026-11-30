@@ -1,7 +1,7 @@
 use crate::analyzer::{RESERVED, items};
 use std::rc::Rc;
 
-use crate::builtins::Builtin;
+use crate::builtins;
 use crate::error::{ANONYMOUS, Error, ErrorKind, Position, home, is_core};
 use crate::methods::{Signature, alike};
 use crate::modules::{self, CORE, OWN, REPL, USER};
@@ -87,7 +87,7 @@ impl Interpreter {
                 }
             }
         }
-        let core = Builtin::named(operator.name()).is_some() || modules::constant(&variable).is_some();
+        let core = operator.builtin().is_some() || modules::constant(&variable).is_some();
         if origins.is_empty() && core {
             origins.push(Origin::Rust);
         }
@@ -119,13 +119,16 @@ impl Interpreter {
         let variables = self.globals.names.iter().zip(&self.globals.values).filter(|(_, value)| value.is_some());
         let variables = variables.map(|(name, _)| (name, "var"));
         let groups = self.symbols.groups.names().map(|name| (name, "group"));
+        let defined = operators.chain(variables).chain(groups).map(|(name, kind)| (name.name().to_owned(), kind));
+        let loaded = builtins::STANDARD.iter().filter(|standard| self.modules[standard.home].loaded);
+        let built_ins = loaded
+            .flat_map(|standard| standard.names.iter().map(|(plain, _)| (modules::full(standard.module, plain), "fn")));
         let mut names = Vec::new();
-        for (name, kind) in operators.chain(variables).chain(groups) {
-            let Some((home, plain)) = modules::split(name.name()).filter(|&(home, _)| home != CORE && home != REPL)
-            else {
+        for (name, kind) in defined.chain(built_ins) {
+            let Some((home, plain)) = modules::split(&name).filter(|&(home, _)| home != CORE && home != REPL) else {
                 continue;
             };
-            names.push((name.name().to_owned(), kind));
+            names.push((name.clone(), kind));
             for (short, target) in &here.shorts {
                 if **target == *home {
                     let written = if short == OWN { format!("{OWN}{plain}") } else { format!("{OWN}{short}/{plain}") };

@@ -72,6 +72,7 @@
 <div class="group">
 <a class="page-link" href="https://ashyo-ai.github.io/ashly/standard-library/">Standard Library</a>
 <ul>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#math">/math</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">/os</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">/random</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#repl">/repl</a></li>
@@ -474,7 +475,7 @@
 <p>Tells whether two numbers are no further apart than <code>:abs</code>, or than <code>:rel</code> times the one further from 0. Of two vectors of one length it tells whether that is so at every position, and vectors of different lengths give <code>false</code>.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">=</span><span> (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 0.1 0.2</span><span>) </span><span style="color: #F6AB6B;">0.3</span><span>)       </span><span style="color: #7D8792;">; false</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">~=</span><span> (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 0.1 0.2</span><span>) </span><span style="color: #F6AB6B;">0.3</span><span>)      </span><span style="color: #7D8792;">; true</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">~=</span><span> (</span><span style="color: #ABC4F9;">sin</span><span style="color: #F6AB6B;"> pi</span><span>) </span><span style="color: #F6AB6B;">0</span><span>)           </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">~=</span><span> (</span><span style="color: #ABC4F9;">-</span><span> (</span><span style="color: #ABC4F9;">*</span><span style="color: #F6AB6B;"> 3 0.1</span><span>) </span><span style="color: #F6AB6B;">0.3</span><span>) </span><span style="color: #F6AB6B;">0</span><span>)  </span><span style="color: #7D8792;">; true</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">~=</span><span style="color: #F6AB6B;"> 1 1.0001</span><span>)             </span><span style="color: #7D8792;">; false</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">~=</span><span style="color: #F6AB6B;"> 1 1.0001</span><span style="color: #ABC4F9;"> :rel</span><span style="color: #F6AB6B;"> 0.001</span><span>)  </span><span style="color: #7D8792;">; true</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">~=</span><span> [(</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 0.1 0.2</span><span>)] [</span><span style="color: #F6AB6B;">0.3</span><span>])  </span><span style="color: #7D8792;">; true</span></span></code></pre><h3 id="less"><a class="zola-anchor" href="#less" aria-label="Anchor link for: less"><code>(&lt; value more...)</code><br><code>(&gt; value more...)</code><br><code>(&lt;= value more...)</code><br><code>(&gt;= value more...)</code></a></h3>
@@ -531,32 +532,6 @@
 <dd>0 and 18_446_744_073_709_551_615</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#limits"><code>float-min</code></a> <a href="https://ashyo-ai.github.io/ashly/core-reference/#limits"><code>float-max</code></a></dt>
 <dd>A float's least and greatest</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#log"><code>(log number :base 2.718281828459045)</code></a></dt>
-<dd>The logarithm, natural by default</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#sin"><code>(sin angle)</code></a></dt>
-<dd>The sine</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#sin"><code>(cos angle)</code></a></dt>
-<dd>The cosine</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#sin"><code>(tan angle)</code></a></dt>
-<dd>The tangent</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#asin"><code>(asin number)</code></a></dt>
-<dd>The angle with that sine</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#asin"><code>(acos number)</code></a></dt>
-<dd>The angle with that cosine</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#atan"><code>(atan y :x 1)</code></a></dt>
-<dd>The angle with that tangent, or of a point</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#sinh"><code>(sinh number)</code></a></dt>
-<dd>The hyperbolic sine</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#sinh"><code>(cosh number)</code></a></dt>
-<dd>The hyperbolic cosine</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#sinh"><code>(tanh number)</code></a></dt>
-<dd>The hyperbolic tangent</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#sinh"><code>(asinh number)</code></a></dt>
-<dd>The number with that hyperbolic sine</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#sinh"><code>(acosh number)</code></a></dt>
-<dd>The number with that hyperbolic cosine</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#sinh"><code>(atanh number)</code></a></dt>
-<dd>The number with that hyperbolic tangent</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#gcd"><code>(gcd integer...)</code></a></dt>
 <dd>The greatest common divisor</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#gcd"><code>(lcm integer...)</code></a></dt>
@@ -647,32 +622,7 @@
 <span class="giallo-l"><span style="color: #F6AB6B;">uint32-max</span><span style="color: #7D8792;">                   ; 4_294_967_295</span></span>
 <span class="giallo-l"><span style="color: #F6AB6B;">uint64-min</span><span style="color: #7D8792;">                   ; 0</span></span>
 <span class="giallo-l"><span style="color: #F6AB6B;">uint64-max</span><span style="color: #7D8792;">                   ; 18_446_744_073_709_551_615</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">=</span><span style="color: #F6AB6B;"> float-min</span><span> (</span><span style="color: #ABC4F9;">-</span><span style="color: #F6AB6B;"> float-max</span><span>))  </span><span style="color: #7D8792;">; true</span></span></code></pre><h3 id="log"><a class="zola-anchor" href="#log" aria-label="Anchor link for: log"><code>(log number :base 2.718281828459045)</code></a></h3>
-<p>Gives a float. The number has to be above 0, and so does the base, which cannot be 1. Without a base it is the natural logarithm.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">log</span><span style="color: #F6AB6B;"> 1</span><span>)              </span><span style="color: #7D8792;">; 0.0</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">log</span><span style="color: #F6AB6B;"> 8</span><span style="color: #ABC4F9;"> :base</span><span style="color: #F6AB6B;"> 2</span><span>)      </span><span style="color: #7D8792;">; 3.0</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">log</span><span style="color: #F6AB6B;"> 1000</span><span style="color: #ABC4F9;"> :base</span><span style="color: #F6AB6B;"> 10</span><span>)  </span><span style="color: #7D8792;">; 3.0</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">log</span><span style="color: #F6AB6B;"> 0</span><span>)              </span><span style="color: #7D8792;">; error: logarithm of 0</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">log</span><span style="color: #F6AB6B;"> 8</span><span style="color: #ABC4F9;"> :base</span><span style="color: #F6AB6B;"> 1</span><span>)      </span><span style="color: #7D8792;">; error: logarithm to base 1</span></span></code></pre><h3 id="sin"><a class="zola-anchor" href="#sin" aria-label="Anchor link for: sin"><code>(sin angle)</code><br><code>(cos angle)</code><br><code>(tan angle)</code></a></h3>
-<p>Take an angle in radians and give a float.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">sin</span><span> (</span><span style="color: #ABC4F9;">/</span><span style="color: #F6AB6B;"> pi 2</span><span>))           </span><span style="color: #7D8792;">; 1.0</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">cos</span><span style="color: #F6AB6B;"> 0</span><span>)                  </span><span style="color: #7D8792;">; 1.0</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">tan</span><span> (</span><span style="color: #ABC4F9;">/</span><span style="color: #F6AB6B;"> pi 4</span><span>))           </span><span style="color: #7D8792;">; 0.9999999999999999</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">sin</span><span> (</span><span style="color: #ABC4F9;">*</span><span style="color: #F6AB6B;"> 30</span><span> (</span><span style="color: #ABC4F9;">/</span><span style="color: #F6AB6B;"> pi 180</span><span>)))  </span><span style="color: #7D8792;">; 0.49999999999999994</span></span></code></pre><h3 id="asin"><a class="zola-anchor" href="#asin" aria-label="Anchor link for: asin"><code>(asin number)</code><br><code>(acos number)</code></a></h3>
-<p>Take a number from -1 to 1 and give an angle in radians.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">asin</span><span style="color: #F6AB6B;"> 1</span><span>)   </span><span style="color: #7D8792;">; 1.5707963267948966</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">acos</span><span style="color: #F6AB6B;"> -1</span><span>)  </span><span style="color: #7D8792;">; 3.141592653589793</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">acos</span><span style="color: #F6AB6B;"> 2</span><span>)   </span><span style="color: #7D8792;">; error: not between -1 and 1: 2</span></span></code></pre><h3 id="atan"><a class="zola-anchor" href="#atan" aria-label="Anchor link for: atan"><code>(atan y :x 1)</code></a></h3>
-<p>Gives an angle in radians: the one of the point <code>:x</code>, <code>y</code> as seen from 0, 0. When <code>:x</code> is left out, that is the angle with the tangent <code>y</code>.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">atan</span><span style="color: #F6AB6B;"> 1</span><span>)         </span><span style="color: #7D8792;">; 0.7853981633974483</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">atan</span><span style="color: #F6AB6B;"> 2</span><span style="color: #ABC4F9;"> :x</span><span style="color: #F6AB6B;"> 0</span><span>)    </span><span style="color: #7D8792;">; 1.5707963267948966</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">atan</span><span style="color: #F6AB6B;"> 0</span><span style="color: #ABC4F9;"> :x</span><span style="color: #F6AB6B;"> -1</span><span>)   </span><span style="color: #7D8792;">; 3.141592653589793</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">atan</span><span style="color: #F6AB6B;"> -1</span><span style="color: #ABC4F9;"> :x</span><span style="color: #F6AB6B;"> -1</span><span>)  </span><span style="color: #7D8792;">; -2.356194490192345</span></span></code></pre><h3 id="sinh"><a class="zola-anchor" href="#sinh" aria-label="Anchor link for: sinh"><code>(sinh number)</code><br><code>(cosh number)</code><br><code>(tanh number)</code><br><code>(asinh number)</code><br><code>(acosh number)</code><br><code>(atanh number)</code></a></h3>
-<p>The hyperbolic functions and their inverses. <code>acosh</code> takes a number of 1 or above, and <code>atanh</code> one between -1 and 1.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">cosh</span><span style="color: #F6AB6B;"> 0</span><span>)     </span><span style="color: #7D8792;">; 1.0</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">tanh</span><span style="color: #F6AB6B;"> 1</span><span>)     </span><span style="color: #7D8792;">; 0.7615941559557649</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">asinh</span><span style="color: #F6AB6B;"> 0</span><span>)    </span><span style="color: #7D8792;">; 0.0</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">acosh</span><span style="color: #F6AB6B;"> 0.5</span><span>)  </span><span style="color: #7D8792;">; error: below 1: 0.5</span></span></code></pre><h3 id="gcd"><a class="zola-anchor" href="#gcd" aria-label="Anchor link for: gcd"><code>(gcd integer...)</code><br><code>(lcm integer...)</code></a></h3>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">=</span><span style="color: #F6AB6B;"> float-min</span><span> (</span><span style="color: #ABC4F9;">-</span><span style="color: #F6AB6B;"> float-max</span><span>))  </span><span style="color: #7D8792;">; true</span></span></code></pre><h3 id="gcd"><a class="zola-anchor" href="#gcd" aria-label="Anchor link for: gcd"><code>(gcd integer...)</code><br><code>(lcm integer...)</code></a></h3>
 <p>Give the greatest integer that divides all of them, and the least that all of them divide. Neither is ever below 0. With no integers, <code>gcd</code> gives 0 and <code>lcm</code> gives 1.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">gcd</span><span style="color: #F6AB6B;"> 12 18</span><span>)    </span><span style="color: #7D8792;">; 6</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">gcd</span><span style="color: #F6AB6B;"> 12 18 4</span><span>)  </span><span style="color: #7D8792;">; 2</span></span>
@@ -1520,7 +1470,7 @@
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">*</span><span> [</span><span style="color: #F6AB6B;">1 2 3</span><span>] </span><span style="color: #F6AB6B;">2</span><span>)                     </span><span style="color: #7D8792;">; [2 4 6]</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">sqrt</span><span> [</span><span style="color: #F6AB6B;">1 4 9</span><span>])                    </span><span style="color: #7D8792;">; [1.0 2.0 3.0]</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">min</span><span> (</span><span style="color: #ABC4F9;">max</span><span> [</span><span style="color: #F6AB6B;">-5 100 300</span><span>] </span><span style="color: #F6AB6B;">0</span><span>) </span><span style="color: #F6AB6B;">255</span><span>)    </span><span style="color: #7D8792;">; [0 100 255]</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">log</span><span> [</span><span style="color: #F6AB6B;">1 8</span><span>] </span><span style="color: #ABC4F9;">:base</span><span style="color: #F6AB6B;"> 2</span><span>)               </span><span style="color: #7D8792;">; [0.0 3.0]</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">abs</span><span> [</span><span style="color: #F6AB6B;">-1 2 -3</span><span>])                   </span><span style="color: #7D8792;">; [1 2 3]</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">reduce</span><span> &#39;+ &#39;([</span><span style="color: #F6AB6B;">1 2</span><span>] [</span><span style="color: #F6AB6B;">3 4</span><span>]) [</span><span style="color: #F6AB6B;">0 0</span><span>])  </span><span style="color: #7D8792;">; [4 6]</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">+</span><span> (</span><span style="color: #ABC4F9;">*</span><span> [</span><span style="color: #F6AB6B;">1 2 3</span><span>] [</span><span style="color: #F6AB6B;">4 5 6</span><span>])</span><span style="color: #44A5FF;">...</span><span>)        </span><span style="color: #7D8792;">; 32</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">max</span><span> [</span><span style="color: #F6AB6B;">1 5 2</span><span>]</span><span style="color: #44A5FF;">...</span><span>)                  </span><span style="color: #7D8792;">; 5</span></span>
