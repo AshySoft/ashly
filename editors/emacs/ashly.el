@@ -77,7 +77,7 @@
   "Special forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-defining-forms
-  '("fn" "macro" "method" "record" "type-group" "var")
+  '("const" "fn" "macro" "method" "record" "type-group")
   "Defining forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-core-macros
@@ -179,6 +179,7 @@
     ("collect" "(collect series)")
     ("compose" "(compose function more...)")
     ("cons" "(cons value list)")
+    ("const" "(const name value)")
     ("count" "(count function series)")
     ("cut" "(cut series :at false)")
     ("cycle" "(cycle series)")
@@ -320,7 +321,6 @@
     ("up-case" "(up-case string)")
     ("uppercase?" "(uppercase? string)")
     ("values" "(values holder)")
-    ("var" "(var name value)")
     ("vector" "(vector type series)")
     ("vector-of" "(vector-of element more...)")
     ("vector-type" "(vector-type vector)")
@@ -353,11 +353,11 @@ The ashly names check keeps them current.")
 (defconst ashly--name "[^][(){}\"'`,; \t\n]+"
   "A regular expression matching a name's characters.")
 
-(defvar ashly-font-lock-keywords
+(defconst ashly-font-lock-keywords
   `((,(concat "(\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
      (1 'font-lock-keyword-face) (2 'font-lock-function-name-face))
-    (,(concat "(\\(var\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
-     (1 'font-lock-keyword-face) (2 'font-lock-variable-name-face))
+    (,(concat "(\\(const\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+     (1 'font-lock-keyword-face) (2 'font-lock-constant-face))
     (,(concat "(\\(record\\|type-group\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
      (1 'font-lock-keyword-face) (2 'font-lock-type-face))
     (,(concat "(" (regexp-opt (append ashly-special-forms ashly-defining-forms ashly-core-macros) 'symbols))

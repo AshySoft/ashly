@@ -64,7 +64,7 @@
     (should (eq (ashly-tests-face-at text "; note") 'font-lock-comment-delimiter-face))))
 
 (ert-deftest ashly-highlights-what-a-definition-names ()
-  (should (eq (ashly-tests-face-at "(var hits 0)" "hits") 'font-lock-variable-name-face))
+  (should (eq (ashly-tests-face-at "(const hits 0)" "hits") 'font-lock-constant-face))
   (should (eq (ashly-tests-face-at "(record point x)" "point") 'font-lock-type-face))
   (should (eq (ashly-tests-face-at "(fn (x) x)" "fn") 'font-lock-keyword-face))
   (should-not (ashly-tests-face-at "(fn (x) x)" "x")))
@@ -412,12 +412,12 @@
 
 (ert-deftest ashly-the-repl-restarts-and-clears ()
   (ashly-tests-running
-    (ashly-tests-enter connection "(var a 1)")
+    (ashly-tests-enter connection "(const a 1)")
     (with-current-buffer (ashly--connection-buffer connection)
       (ashly-repl-restart)
       (should-not (text-property-not-all (point-min) (point-max) 'ashly-history nil))
       (setq connection ashly--repl-connection))
-    (should (string-match-p "(var a 1)\n#user/a\n; restarted\nuser> 1\n1\nuser> \\'" (ashly-tests-enter connection "1")))
+    (should (string-match-p "(const a 1)\n#user/a\n; restarted\nuser> 1\n1\nuser> \\'" (ashly-tests-enter connection "1")))
     (should (string-suffix-p "a\n1:1: undefined variable: a\nuser> " (ashly-tests-enter connection "a")))
     (with-current-buffer (ashly--connection-buffer connection)
       (ashly-repl-clear)
