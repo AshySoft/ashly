@@ -319,7 +319,7 @@
     ("values" "(values holder)")
     ("var" "(var name value)")
     ("vector" "(vector type series)")
-    ("vector-of" "(vector-of element...)")
+    ("vector-of" "(vector-of element more...)")
     ("vector-type" "(vector-type vector)")
     ("vector?" "(vector? value)")
     ("while" "(while test form more...)")
