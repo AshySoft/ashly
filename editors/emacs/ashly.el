@@ -72,7 +72,7 @@
 ;;;; Names
 
 (defconst ashly-special-forms
-  '("backquote" "begin" "block" "case" "flet" "for" "if" "let" "load" "quote" "return" "set"
+  '("backquote" "begin" "block" "case" "flet" "for" "if" "let" "load" "quote" "return" "set" "try"
     "vector-of" "while")
   "Special forms of the language, kept current by the ashly names check.")
 
@@ -307,6 +307,7 @@
     ("time" "(time form)")
     ("title-case" "(title-case string)")
     ("trim" "(trim string :of false :start true :end true)")
+    ("try" "(try form handler)")
     ("type" "(type value)")
     ("type-group" "(type-group name type...)")
     ("type-group?" "(type-group? name)")
