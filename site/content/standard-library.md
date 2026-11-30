@@ -391,7 +391,7 @@ Takes an integer not below 0 and gives a random integer from 0 up to and includi
 (#random/int 0)             ; 0
 (<= 0 (#random/int 6) 6)    ; true
 (#random/int -1)            ; error: below 0: -1
-(#random/int 6.0)           ; error: not an integer: 6.0
+(#random/int 6.0)           ; error: not of type :int: 6.0
 ```
 
 ## /repl {#repl}

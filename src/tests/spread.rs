@@ -51,7 +51,7 @@ fn a_function_passes_on_whatever_it_was_given() {
 fn spreading_anything_but_a_list_is_an_error_at_the_call() {
     for value in ["5", "'a", "{a 1}", "\"s\"", "false"] {
         let shown = value.trim_start_matches('\'');
-        assert_eq!(load(&format!("(list\n  (list 1 {value}...))")), format!("2:3: not a list or a vector: {shown}"));
+        assert_eq!(load(&format!("(list\n  (list 1 {value}...))")), format!("2:3: not of type :sequence: {shown}"));
     }
 }
 
@@ -137,6 +137,6 @@ fn a_long_list_spreads() {
 
 #[test]
 fn an_error_in_a_function_called_with_a_spread_list_stands_where_it_is() {
-    assert_eq!(load("(fn f (x)\n  (first x))\n(f '(5)...)"), "2:3: not a list: 5");
+    assert_eq!(load("(fn f (x)\n  (first x))\n(f '(5)...)"), "2:3: not of type :list: 5");
     assert_eq!(load("(nope '(1)...)"), "1:1: undefined function: nope");
 }

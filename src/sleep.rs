@@ -2,17 +2,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::error::ErrorKind;
+use crate::error::Fault;
 use crate::numbers::float;
 use crate::printer::culprit;
 use crate::value::Value;
 
 const STEP: Duration = Duration::from_millis(10);
 
-pub(crate) fn duration(seconds: &Value) -> Result<Duration, ErrorKind> {
+pub(crate) fn duration(seconds: &Value) -> Result<Duration, Fault> {
     let number = float(seconds)?;
     if number < 0.0 {
-        return Err(ErrorKind::BelowZero(culprit(seconds)));
+        return Err(Fault::BelowZero(culprit(seconds)));
     }
     Ok(Duration::try_from_secs_f64(number).unwrap_or(Duration::MAX))
 }

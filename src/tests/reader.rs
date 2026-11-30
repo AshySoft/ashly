@@ -1,6 +1,7 @@
 use super::{interpreter, load, read};
+use crate::Value;
+use crate::error::Fault;
 use crate::reader::{DEPTH_LIMIT, number};
-use crate::{ErrorKind, Value};
 
 const LONG_LIST: usize = 100_000;
 
@@ -108,7 +109,7 @@ fn integers_read_past_64_bits() {
 
 #[test]
 fn an_integer_past_a_million_bits_is_refused() {
-    let too_large = |token: String| matches!(number(&token), Some(Err(ErrorKind::IntegerTooLarge(_))));
+    let too_large = |token: String| matches!(number(&token), Some(Err(Fault::IntegerTooLarge(_))));
     assert!(!too_large(format!("0b1{}", "0".repeat(999_999))));
     assert!(!too_large(format!("0x8{}", "0".repeat(249_999))));
     assert!(!too_large(format!("{}1", "0".repeat(400_000))));

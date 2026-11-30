@@ -47,7 +47,10 @@ fn three_dots_name_no_keyword() {
 #[test]
 fn keyword_takes_a_symbol_or_a_string() {
     for value in ["5", "()", "true", "false", "{a 1}"] {
-        assert_eq!(load(&format!("(keyword {value})")), format!("1:1: not a symbol or a string: {value}"));
+        assert_eq!(
+            load(&format!("(keyword {value})")),
+            format!("1:1: not of type :symbol, :keyword or :string: {value}")
+        );
     }
     assert_eq!(load("(keyword)"), "1:1: wrong number of arguments: keyword");
     assert_eq!(load("(keyword 'a 'b)"), "1:1: wrong number of arguments: keyword");
@@ -134,7 +137,10 @@ fn a_keyword_whose_name_reads_as_no_symbol_is_an_error() {
 #[test]
 fn symbol_takes_a_symbol_or_a_string() {
     for value in ["5", "()", "true", "false", "{a 1}"] {
-        assert_eq!(load(&format!("(symbol {value})")), format!("1:1: not a symbol or a string: {value}"));
+        assert_eq!(
+            load(&format!("(symbol {value})")),
+            format!("1:1: not of type :symbol, :keyword or :string: {value}")
+        );
     }
     assert_eq!(load("(symbol)"), "1:1: wrong number of arguments: symbol");
     assert_eq!(load("(symbol 'a 'b)"), "1:1: wrong number of arguments: symbol");

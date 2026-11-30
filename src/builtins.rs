@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::analyzer::{elements, items};
 use crate::bits::{self, Direction, Logic};
-use crate::error::{self, ErrorKind, home};
+use crate::error::{self, ErrorKind, Fault, home};
 use crate::lanes::{self, rows};
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
 use crate::modules;
@@ -35,6 +35,7 @@ pub(crate) enum Builtin {
     Call,
     Expand,
     Error,
+    Malformed,
     Cons,
     First,
     Rest,
@@ -189,6 +190,7 @@ impl Builtin {
             "trim" => Self::Trim,
             "print" => Self::Print,
             "written" => Self::Written,
+            "malformed" => Self::Malformed,
             "sleep" => Self::Sleep,
             "urandom" => Self::Urandom,
             "in-module" => Self::InModule,
@@ -464,10 +466,10 @@ pub(crate) struct Range {
 }
 
 impl Range {
-    pub(crate) fn of(first: &Value, last: &Value, options: &[Value]) -> Result<Self, ErrorKind> {
+    pub(crate) fn of(first: &Value, last: &Value, options: &[Value]) -> Result<Self, Fault> {
         let step = option(options, "by")?.map_or(Ok(&Value::Integer(1)), integer)?;
         if let Value::Integer(0) = step {
-            return Err(ErrorKind::ZeroStep);
+            return Err(Fault::ZeroStep);
         }
         Ok(Self { first: integer(first)?.clone(), last: integer(last)?.clone(), step: step.clone() })
     }
@@ -550,12 +552,12 @@ pub(crate) fn compute(
     name: &Symbol,
     arguments: &[Value],
     symbols: &mut Symbols,
-) -> Result<Value, ErrorKind> {
+) -> Result<Value, Fault> {
     match (builtin, arguments) {
-        (Builtin::Error, [Value::String(message)]) => Err(ErrorKind::Signaled(message.to_string())),
-        (Builtin::Error, [message]) => Err(ErrorKind::NotAString(culprit(message))),
+        (Builtin::Error, [message, options @ ..]) => Err(signaled(message, options)?),
+        (Builtin::Malformed, [Value::Symbol(name)]) => Err(Fault::Malformed(culprit(name.name()))),
         (Builtin::Cons, [first, rest]) if rest.is_list() => Ok(Value::cons(first.clone(), rest.clone(), None)),
-        (Builtin::Cons, [_, rest]) => Err(ErrorKind::NotAList(culprit(rest))),
+        (Builtin::Cons, [_, rest]) => Err(Fault::NotAList(culprit(rest))),
         (Builtin::First, [list]) => Ok(cell(list, name)?.first.clone()),
         (Builtin::Rest, [list]) => Ok(cell(list, name)?.rest.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
@@ -587,7 +589,7 @@ pub(crate) fn compute(
         (Builtin::Split, [text, options @ ..]) => split(text, options),
         (Builtin::Trim, [text, start, end]) => trim(text, !matches!(start, Value::False), !matches!(end, Value::False)),
         (Builtin::Text(test), [Value::String(text)]) => Ok(truth(test(text))),
-        (Builtin::Text(_), [other]) => Err(ErrorKind::NotAString(culprit(other))),
+        (Builtin::Text(_), [other]) => Err(Fault::NotAString(culprit(other))),
         (Builtin::Half, [series]) => half(series),
         (Builtin::Mismatch, [left, right]) => mismatch(left, right),
         (Builtin::Search, [series, part]) => search(series, part),
@@ -605,9 +607,9 @@ pub(crate) fn compute(
         }
         (Builtin::Generator, [Value::Function(function)]) => generator_of(function),
         (Builtin::End, [Value::Function(function)]) if function.generator => Ok(Value::Symbol(Symbol::fresh("end"))),
-        (Builtin::End, [other]) => Err(ErrorKind::NotAGenerator(culprit(other))),
+        (Builtin::End, [other]) => Err(Fault::NotAGenerator(culprit(other))),
         (Builtin::Unended, [Value::Symbol(item), Value::Symbol(end), generator]) if item == end => {
-            Err(ErrorKind::NoNext(culprit(generator)))
+            Err(Fault::NoNext(culprit(generator)))
         }
         (Builtin::Unended, [item, _, _]) => Ok(item.clone()),
         (Builtin::Gather, [given, backwards]) => {
@@ -685,7 +687,7 @@ pub(crate) fn compute(
         (Builtin::Even, [value]) => is_even(value).map(truth),
         (Builtin::Odd, [value]) => is_even(value).map(|even| truth(!even)),
         (Builtin::Arithmetic(Operator::Modulo | Operator::Remainder), [_] | [_, _, _, ..]) => {
-            Err(ErrorKind::ArgumentCount(culprit(name.name())))
+            Err(Fault::ArgumentCount(culprit(name.name())))
         }
         (Builtin::Arithmetic(operator @ (Operator::Add | Operator::Multiply)), _)
         | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments),
@@ -696,19 +698,31 @@ pub(crate) fn compute(
         (Builtin::Compare(comparison), [_, ..]) => ordered(comparison, arguments).map(truth),
         (Builtin::Empty, [collection]) => is_empty(collection).map(truth),
         (Builtin::Is(test), [value]) => Ok(truth(test(value))),
-        _ => Err(ErrorKind::ArgumentCount(culprit(name.name()))),
+        _ => Err(Fault::ArgumentCount(culprit(name.name()))),
     }
 }
 
-fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, ErrorKind> {
+fn signaled(message: &Value, options: &[Value]) -> Result<Fault, Fault> {
+    let Value::String(message) = message else { return Err(Fault::NotAString(culprit(message))) };
+    let kind = match option(options, "kind")? {
+        None => ErrorKind::Error,
+        Some(given) => {
+            let named = if let Value::Keyword(name) = given { ErrorKind::raised(name.name()) } else { None };
+            named.ok_or_else(|| Fault::NotAKind(culprit(given)))?
+        }
+    };
+    Ok(Fault::Signaled(kind, message.to_string()))
+}
+
+fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, Fault> {
     match value {
         Value::Cons(cell) => Ok(cell),
-        Value::Empty => Err(ErrorKind::EmptyList(culprit(name.name()))),
-        _ => Err(ErrorKind::NotAList(culprit(value))),
+        Value::Empty => Err(Fault::EmptyList(culprit(name.name()))),
+        _ => Err(Fault::NotAList(culprit(value))),
     }
 }
 
-pub(crate) fn option<'a>(given: &'a [Value], name: &str) -> Result<Option<&'a Value>, ErrorKind> {
+pub(crate) fn option<'a>(given: &'a [Value], name: &str) -> Result<Option<&'a Value>, Fault> {
     let [value] = options(given, [name])?;
     Ok(value)
 }
@@ -716,54 +730,54 @@ pub(crate) fn option<'a>(given: &'a [Value], name: &str) -> Result<Option<&'a Va
 pub(crate) fn options<'a, const N: usize>(
     given: &'a [Value],
     names: [&str; N],
-) -> Result<[Option<&'a Value>; N], ErrorKind> {
+) -> Result<[Option<&'a Value>; N], Fault> {
     let (pairs, rest) = given.as_chunks();
     let mut found = [None; N];
     for [keyword, value] in pairs {
-        let Value::Keyword(known) = keyword else { return Err(ErrorKind::NotAKeyword(culprit(keyword))) };
+        let Value::Keyword(known) = keyword else { return Err(Fault::NotAKeyword(culprit(keyword))) };
         let Some(index) = names.iter().position(|name| known.name() == *name) else {
-            return Err(ErrorKind::UnknownKeyword(culprit(keyword)));
+            return Err(Fault::UnknownKeyword(culprit(keyword)));
         };
         if found[index].replace(value).is_some() {
-            return Err(ErrorKind::GivenTwice(culprit(keyword)));
+            return Err(Fault::GivenTwice(culprit(keyword)));
         }
     }
     match rest {
-        [keyword @ Value::Keyword(_)] => Err(ErrorKind::NoKeywordValue(culprit(keyword))),
-        [other, ..] => Err(ErrorKind::NotAKeyword(culprit(other))),
+        [keyword @ Value::Keyword(_)] => Err(Fault::NoKeywordValue(culprit(keyword))),
+        [other, ..] => Err(Fault::NotAKeyword(culprit(other))),
         [] => Ok(found),
     }
 }
 
-fn reverse(collection: &Value) -> Result<Value, ErrorKind> {
+fn reverse(collection: &Value) -> Result<Value, Fault> {
     match collection {
         Value::String(text) => Ok(Value::String(Rc::new(text.chars().rev().collect()))),
         Value::Cons(_) | Value::Empty => {
             Ok(items(collection).fold(Value::Empty, |rest, element| Value::cons(element.clone(), rest, None)))
         }
         Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.picked((0..vector.length()).rev())))),
-        _ => Err(ErrorKind::NotAListOrString(culprit(collection))),
+        _ => Err(Fault::NotAListOrString(culprit(collection))),
     }
 }
 
-fn unsigned(limit: &Value) -> Result<Value, ErrorKind> {
-    if is_negative(integer(limit)?) { Err(ErrorKind::BelowZero(culprit(limit))) } else { Ok(limit.clone()) }
+fn unsigned(limit: &Value) -> Result<Value, Fault> {
+    if is_negative(integer(limit)?) { Err(Fault::BelowZero(culprit(limit))) } else { Ok(limit.clone()) }
 }
 
-fn positive(count: &Value) -> Result<usize, ErrorKind> {
+fn positive(count: &Value) -> Result<usize, Fault> {
     let positive = usize::try_from(whole(count)?).ok().filter(|&positive| positive > 0);
-    positive.ok_or_else(|| ErrorKind::CountBelowOne(culprit(count)))
+    positive.ok_or_else(|| Fault::CountBelowOne(culprit(count)))
 }
 
-pub(crate) fn natural(count: &Value) -> Result<usize, ErrorKind> {
-    usize::try_from(whole(count)?).map_err(|_| ErrorKind::NegativeCount(culprit(count)))
+pub(crate) fn natural(count: &Value) -> Result<usize, Fault> {
+    usize::try_from(whole(count)?).map_err(|_| Fault::NegativeCount(culprit(count)))
 }
 
-fn distinct(sequence: &Value) -> Result<Value, ErrorKind> {
+fn distinct(sequence: &Value) -> Result<Value, Fault> {
     let elements: Vec<Value> = match sequence {
         Value::Cons(_) | Value::Empty => items(sequence).cloned().collect(),
         Value::Vector(vector) => vector.values().collect(),
-        _ => return Err(ErrorKind::NotAListOrVector(culprit(sequence))),
+        _ => return Err(Fault::NotAListOrVector(culprit(sequence))),
     };
     let mut kept: Vec<Value> = Vec::new();
     let mut seen = Index::default();
@@ -775,29 +789,29 @@ fn distinct(sequence: &Value) -> Result<Value, ErrorKind> {
     gather(sequence, &kept)
 }
 
-fn length(collection: &Value) -> Result<Value, ErrorKind> {
+fn length(collection: &Value) -> Result<Value, Fault> {
     let length = match collection {
         Value::Table(table) => Some(table.length()),
         Value::Vector(vector) => Some(vector.length()),
         Value::String(string) => Some(string.chars().count()),
         _ => elements(collection).map(|elements| elements.len()),
     };
-    let length = length.ok_or_else(|| ErrorKind::NotACollection(culprit(collection)))?;
+    let length = length.ok_or_else(|| Fault::NotACollection(culprit(collection)))?;
     Ok(Value::Integer(i64::try_from(length).expect("a length fits in 64 bits")))
 }
 
-fn is_empty(collection: &Value) -> Result<bool, ErrorKind> {
+fn is_empty(collection: &Value) -> Result<bool, Fault> {
     match collection {
         Value::Empty => Ok(true),
         Value::Cons(_) => Ok(false),
         Value::Table(table) => Ok(table.length() == 0),
         Value::Vector(vector) => Ok(vector.length() == 0),
         Value::String(string) => Ok(string.is_empty()),
-        _ => Err(ErrorKind::NotACollection(culprit(collection))),
+        _ => Err(Fault::NotACollection(culprit(collection))),
     }
 }
 
-fn nth(list: &Value, index: &Value) -> Result<Value, ErrorKind> {
+fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
     if let Value::Vector(vector) = list {
         return element(vector, index);
     }
@@ -807,14 +821,14 @@ fn nth(list: &Value, index: &Value) -> Result<Value, ErrorKind> {
         match rest {
             Value::Cons(cell) if left == 0 => return Ok(cell.first.clone()),
             Value::Cons(cell) if left > 0 => rest = &cell.rest,
-            Value::Cons(_) | Value::Empty => return Err(ErrorKind::NoElement(culprit(index))),
-            other => return Err(ErrorKind::NotAListOrVector(culprit(other))),
+            Value::Cons(_) | Value::Empty => return Err(Fault::NoElement(culprit(index))),
+            other => return Err(Fault::NotAListOrVector(culprit(other))),
         }
         left -= 1;
     }
 }
 
-pub(crate) fn put_nth(list: &mut Value, index: &Value, value: &Value) -> Result<(), ErrorKind> {
+pub(crate) fn put_nth(list: &mut Value, index: &Value, value: &Value) -> Result<(), Fault> {
     nth(list, index)?;
     let mut place = list;
     for _ in 0..whole(index)? {
@@ -831,13 +845,13 @@ pub(crate) fn cell_of(list: &mut Value) -> &mut Cons {
     cell
 }
 
-fn has(collection: &Value, value: &Value) -> Result<bool, ErrorKind> {
+fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
     let same = equal_to(value);
     match collection {
         Value::Table(table) => Ok(table.values().any(same)),
         Value::Vector(vector) => Ok(vector.values().any(|held| same(&held))),
         Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
-        _ => Err(ErrorKind::HoldsNothing(culprit(collection))),
+        _ => Err(Fault::HoldsNothing(culprit(collection))),
     }
 }
 
@@ -875,7 +889,7 @@ pub(crate) const GROUPS: [(&str, &[&str]); 6] = [
     ("series", &["collection", "int", "generator"]),
 ];
 
-fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool, ErrorKind> {
+fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool, Fault> {
     let written = match name {
         Value::Keyword(written) if symbols.is_width(written) => return Ok(fits(value, written.name())),
         Value::Keyword(written) if symbols.is_core_type(written) => written,
@@ -883,30 +897,30 @@ fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool
         Value::Symbol(written) if modules::split(written.name()).is_some() => {
             return match value {
                 Value::Record(record) if record.made_as.name == *written => Ok(true),
-                _ => Err(ErrorKind::NotAType(culprit(name))),
+                _ => Err(Fault::NotAType(culprit(name))),
             };
         }
         Value::Cons(_) => &vector_type(name, symbols)?,
-        _ => return Err(ErrorKind::NotAType(culprit(name))),
+        _ => return Err(Fault::NotAType(culprit(name))),
     };
     Ok(is_of(value, written, symbols))
 }
 
-fn named_type(name: &Value, symbols: &mut Symbols) -> Result<Symbol, ErrorKind> {
+fn named_type(name: &Value, symbols: &mut Symbols) -> Result<Symbol, Fault> {
     match name {
         Value::Keyword(written) if symbols.is_core_type(written) => Ok(written.clone()),
         Value::Symbol(written) if modules::split(written.name()).is_some() && symbols.names_type(written) => {
             Ok(written.clone())
         }
         Value::Cons(_) => vector_type(name, symbols),
-        _ => Err(ErrorKind::NotAType(culprit(name))),
+        _ => Err(Fault::NotAType(culprit(name))),
     }
 }
 
-fn group_types(group: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
+fn group_types(group: &Value, symbols: &mut Symbols) -> Result<Value, Fault> {
     let named = match named_type(group, symbols) {
         Ok(named) if symbols.groups.has(&named) => named,
-        _ => return Err(ErrorKind::NotAGroup(culprit(group))),
+        _ => return Err(Fault::NotAGroup(culprit(group))),
     };
     let types = if symbols.groups.vector.as_ref() == Some(&named) {
         let numbers = WIDTHS.iter().filter(|&&width| width != "bigint").chain(["float"].iter());
@@ -920,7 +934,7 @@ fn group_types(group: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind>
     Ok(written_types(types, symbols))
 }
 
-fn type_groups(name: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
+fn type_groups(name: &Value, symbols: &mut Symbols) -> Result<Value, Fault> {
     let named = named_type(name, symbols)?;
     let groups = symbols.groups.holding(&named);
     Ok(written_types(groups, symbols))
@@ -985,7 +999,7 @@ fn fits(value: &Value, width: &str) -> bool {
     }
 }
 
-pub(crate) fn vector_type(written: &Value, symbols: &mut Symbols) -> Result<Symbol, ErrorKind> {
+pub(crate) fn vector_type(written: &Value, symbols: &mut Symbols) -> Result<Symbol, Fault> {
     match written.elements().collect::<Vec<_>>().as_slice() {
         [Value::Symbol(head), element] if head.name() == "vector" => {
             Ok(symbols.intern(&vector_named(&Item::of(element, symbols).map_err(|_| not_a_type(written))?)))
@@ -994,8 +1008,8 @@ pub(crate) fn vector_type(written: &Value, symbols: &mut Symbols) -> Result<Symb
     }
 }
 
-fn not_a_type(written: &Value) -> ErrorKind {
-    ErrorKind::NotAType(culprit(written))
+fn not_a_type(written: &Value) -> Fault {
+    Fault::NotAType(culprit(written))
 }
 
 pub(crate) fn vector_named(item: &Item) -> String {
@@ -1029,10 +1043,10 @@ fn type_value(value: &Value, symbols: &mut Symbols) -> Value {
     }
 }
 
-fn generator_of(function: &Rc<Function>) -> Result<Value, ErrorKind> {
+fn generator_of(function: &Rc<Function>) -> Result<Value, Fault> {
     let code = &function.code;
     if code.required != 1 && !(code.more && code.required == 0) {
-        return Err(ErrorKind::NotOneArgument(culprit(Value::Function(Rc::clone(function)))));
+        return Err(Fault::NotOneArgument(culprit(Value::Function(Rc::clone(function)))));
     }
     Ok(Value::Function(Rc::new(Function { code: Rc::clone(code), env: function.env.clone(), generator: true })))
 }
@@ -1093,7 +1107,7 @@ const fn same(left: &[u8], right: &[u8]) -> bool {
     true
 }
 
-fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
+fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, Fault> {
     if let Value::Keyword(_) = value {
         return Ok(value.clone());
     }
@@ -1113,7 +1127,7 @@ fn time() -> i64 {
     }
 }
 
-fn gensym(given: &[Value], symbols: &mut Symbols) -> Result<Value, ErrorKind> {
+fn gensym(given: &[Value], symbols: &mut Symbols) -> Result<Value, Fault> {
     let [prefix] = options(given, ["prefix"])?;
     let prefix = match prefix {
         Some(prefix) => name(prefix, |name| reader::is_plain(&format!("{name}1")))?,
@@ -1122,28 +1136,28 @@ fn gensym(given: &[Value], symbols: &mut Symbols) -> Result<Value, ErrorKind> {
     Ok(Value::Symbol(symbols.gensym(&prefix)))
 }
 
-fn symbol(value: &Value, symbols: &mut Symbols) -> Result<Value, ErrorKind> {
+fn symbol(value: &Value, symbols: &mut Symbols) -> Result<Value, Fault> {
     if let Value::Symbol(_) = value {
         return Ok(value.clone());
     }
     Ok(Value::Symbol(symbols.intern(&name(value, is_symbol)?)))
 }
 
-fn read_number(value: &Value) -> Result<Value, ErrorKind> {
+fn read_number(value: &Value) -> Result<Value, Fault> {
     match value {
         Value::Integer(_) | Value::Big(_) | Value::Float(_) => Ok(value.clone()),
         Value::String(text) => Ok(reader::number(text.trim()).and_then(Result::ok).unwrap_or(Value::False)),
-        _ => Err(ErrorKind::NotANumberOrString(culprit(value))),
+        _ => Err(Fault::NotANumberOrString(culprit(value))),
     }
 }
 
-fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String, ErrorKind> {
+fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String, Fault> {
     let name = match value {
         Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().to_owned(),
         Value::String(text) => text.to_lowercase(),
-        _ => return Err(ErrorKind::NotASymbolOrString(culprit(value))),
+        _ => return Err(Fault::NotASymbolOrString(culprit(value))),
     };
-    if reads(&name) { Ok(name) } else { Err(ErrorKind::NotAName(culprit(value))) }
+    if reads(&name) { Ok(name) } else { Err(Fault::Unnameable(culprit(value))) }
 }
 
 pub(crate) fn standard_constant(module: &str, name: &str) -> Option<Value> {
@@ -1173,16 +1187,16 @@ pub(crate) fn constant(name: &str) -> Option<Value> {
     })
 }
 
-fn log(value: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
+fn log(value: &Value, options: &[Value]) -> Result<Value, Fault> {
     let number = float(value)?;
     if number <= 0.0 {
-        return Err(ErrorKind::LogarithmOf(culprit(value)));
+        return Err(Fault::LogarithmOf(culprit(value)));
     }
     let log = match option(options, "base")? {
         None => number.ln(),
         Some(value) => match float(value)? {
             base if base <= 0.0 || base == 1.0 => {
-                return Err(ErrorKind::LogarithmTo(culprit(value)));
+                return Err(Fault::LogarithmTo(culprit(value)));
             }
             base => {
                 let log = number.ln() / base.ln();
@@ -1261,9 +1275,9 @@ pub(crate) fn same_text(left: &Rc<String>, right: &Rc<String>) -> bool {
         }
 }
 
-fn check_numbers(arguments: &[Value]) -> Result<(), ErrorKind> {
+fn check_numbers(arguments: &[Value]) -> Result<(), Fault> {
     match arguments.iter().find(|argument| number(argument).is_none()) {
-        Some(argument) => Err(ErrorKind::NotANumber(culprit(argument))),
+        Some(argument) => Err(Fault::NotANumber(culprit(argument))),
         None => Ok(()),
     }
 }
@@ -1272,15 +1286,15 @@ fn float_sign(float: f64) -> f64 {
     if float == 0.0 { float } else { float.signum() }
 }
 
-fn of_kind(value: &Value, integers: fn(&Value) -> Value, floats: fn(f64) -> f64) -> Result<Value, ErrorKind> {
+fn of_kind(value: &Value, integers: fn(&Value) -> Value, floats: fn(f64) -> f64) -> Result<Value, Fault> {
     match value {
         Value::Integer(_) | Value::Big(_) => Ok(integers(value)),
         Value::Float(float) => Ok(Value::Float(Float::new(floats(float.get())))),
-        _ => Err(ErrorKind::NotANumber(culprit(value))),
+        _ => Err(Fault::NotANumber(culprit(value))),
     }
 }
 
-fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, ErrorKind> {
+fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, Fault> {
     if arguments.iter().any(lanes::is_numbers) {
         return lanes::arithmetic(operator, name, arguments);
     }
@@ -1297,15 +1311,15 @@ fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<
     fold.map(|float| Value::Float(Float::new(float)))
 }
 
-pub(crate) fn float_step(operator: Operator, name: &Symbol, left: f64, right: f64) -> Result<f64, ErrorKind> {
+pub(crate) fn float_step(operator: Operator, name: &Symbol, left: f64, right: f64) -> Result<f64, Fault> {
     match operator.floats(left, right) {
         result if result.is_finite() => Ok(result),
-        _ if right == 0.0 => Err(ErrorKind::DivisionByZero),
-        _ => Err(ErrorKind::FloatOutOfRange(culprit(name.name()))),
+        _ if right == 0.0 => Err(Fault::DivisionByZero),
+        _ => Err(Fault::FloatOutOfRange(culprit(name.name()))),
     }
 }
 
-fn compare(comparison: Comparison, arguments: &[Value]) -> Result<Value, ErrorKind> {
+fn compare(comparison: Comparison, arguments: &[Value]) -> Result<Value, Fault> {
     check_numbers(arguments)?;
     let mut pairs = arguments.array_windows().filter_map(|[left, right]| number(left).zip(number(right)));
     Ok(truth(pairs.all(|(left, right)| comparison.holds(order(left, right)))))

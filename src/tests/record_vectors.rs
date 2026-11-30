@@ -27,7 +27,7 @@ fn vector_takes_a_type_of_numbers_and_records_of_it() {
         ("(vector 'pixel 3)", "4:1: not a vector's type: pixel"),
         ("(record named n (m :uint8)) (vector '#named 3)", "4:29: not a type of numbers: #user/named"),
         ("(record unit) (vector '#unit (list (unit)))", "4:15: not a type of numbers: #user/unit"),
-        ("(vector-type '(1))", "4:1: not a vector: (1)"),
+        ("(vector-type '(1))", "4:1: not of type :vector: (1)"),
     ]);
 }
 
@@ -62,7 +62,7 @@ fn a_vector_of_records_is_put_into_and_added_to() {
         ("(put v 0 [5])", "4:1: not of type #user/pixel: 5"),
         ("(append v 5)", "4:1: not of type #user/pixel: 5"),
         ("(append v [1]...)", "4:1: not of type #user/pixel: 1"),
-        ("(append [1] (px 1))", "4:1: not a number: #[user/pixel r 1 gb [:uint8 7 0]]"),
+        ("(append [1] (px 1))", "4:1: not of type :number: #[user/pixel r 1 gb [:uint8 7 0]]"),
     ]);
 }
 
@@ -85,16 +85,16 @@ fn arithmetic_and_order_take_no_vector_of_records() {
     each(&[
         (
             "(+ v 1)",
-            "4:1: not a number: [#user/pixel #[r 0 gb [:uint8 0 0]] #[r 1 gb [:uint8 7 0]] #[r 2 gb [:uint8 14 0]]]",
+            "4:1: not of type :number: [#user/pixel #[r 0 gb [:uint8 0 0]] #[r 1 gb [:uint8 7 0]] #[r 2 gb [:uint8 14 0]]]",
         ),
         (
             "(+ [1 2 3] v)",
-            "4:1: not a number: [#user/pixel #[r 0 gb [:uint8 0 0]] #[r 1 gb [:uint8 7 0]] #[r 2 gb [:uint8 14 0]]]",
+            "4:1: not of type :number: [#user/pixel #[r 0 gb [:uint8 0 0]] #[r 1 gb [:uint8 7 0]] #[r 2 gb [:uint8 14 0]]]",
         ),
-        ("(abs (slice v :to 0))", "4:1: not a number: [#user/pixel]"),
-        ("(gcd [1 2 3] (slice v :to 0))", "4:1: not a number: [#user/pixel]"),
+        ("(abs (slice v :to 0))", "4:1: not of type :number: [#user/pixel]"),
+        ("(gcd [1 2 3] (slice v :to 0))", "4:1: not of type :number: [#user/pixel]"),
         ("(max (slice v :to 0) 1)", "4:1: can't be ordered: [#user/pixel]"),
-        ("(~= (slice v :to 0) (slice v :to 0))", "4:1: not a number: [#user/pixel]"),
+        ("(~= (slice v :to 0) (slice v :to 0))", "4:1: not of type :number: [#user/pixel]"),
         ("(sort v)", "4:1: can't be ordered: #[user/pixel r 0 gb [:uint8 0 0]]"),
         ("(macro m () (list 'quote (slice v :to 0))) (m)", "4:44: record in code: [#user/pixel]"),
         (
@@ -161,9 +161,9 @@ fn brackets_hold_records_of_one_type_of_numbers() {
         ("(record other (r :uint8)) [(px 1) (other :r 1)]", "4:27: not all of one kind: #[user/other r 1]"),
         ("[(px 1) 5]", "4:1: not all of one kind: 5"),
         ("[5 (px 1)]", "4:1: not all of one kind: #[user/pixel r 1 gb [:uint8 7 0]]"),
-        ("[:uint8 (px 1)]", "4:1: not a number: #[user/pixel r 1 gb [:uint8 7 0]]"),
+        ("[:uint8 (px 1)]", "4:1: not of type :number: #[user/pixel r 1 gb [:uint8 7 0]]"),
         ("(record named n) [(named :n 1)]", "4:18: not a type of numbers: #user/named"),
         ("(broadcast (fn (p) (put p 'r 9)) (slice v :to 1))", "[#user/pixel #[r 9 gb [:uint8 0 0]]]"),
-        ("(broadcast (fn (p) 'a) v)", "4:1: not a number or a record: a"),
+        ("(broadcast (fn (p) 'a) v)", "4:1: not of type :number or a record: a"),
     ]);
 }

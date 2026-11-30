@@ -32,9 +32,11 @@ fn urandom_gives_an_integer_of_that_many_bits() {
 
 #[test]
 fn urandom_takes_a_count_up_to_a_million() {
-    for (count, error) in
-        [("-1", "count below 0: -1"), ("1.5", "not an integer: 1.5"), ("1_000_001", "integer too large: #/os/urandom")]
-    {
+    for (count, error) in [
+        ("-1", "count below 0: -1"),
+        ("1.5", "not of type :int: 1.5"),
+        ("1_000_001", "integer too large: #/os/urandom"),
+    ] {
         assert_eq!(os(&format!("(#os/urandom {count})")), format!("2:1: {error}"));
     }
     assert_eq!(os("(load /bits) (<= (#bits/length (#os/urandom 1_000_000)) 1_000_000)"), "true");

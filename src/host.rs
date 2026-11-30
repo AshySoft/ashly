@@ -2,7 +2,7 @@ use crate::analyzer::{RESERVED, items};
 use std::rc::Rc;
 
 use crate::builtins;
-use crate::error::{ANONYMOUS, Error, ErrorKind, Position, home, is_core};
+use crate::error::{ANONYMOUS, Error, Fault, Position, home, is_core};
 use crate::methods::{Signature, alike};
 use crate::modules::{self, CORE, OWN, REPL, USER};
 use crate::printer::culprit;
@@ -56,18 +56,22 @@ impl Interpreter {
         places.push(Definition { defined, at, shape });
     }
 
-    pub fn switch_module(&mut self, module: &str) -> Result<(), ErrorKind> {
+    pub fn switch_module(&mut self, module: &str) -> Result<(), Error> {
+        self.switch_to(module).map_err(unplaced)
+    }
+
+    pub(crate) fn switch_to(&mut self, module: &str) -> Result<(), Fault> {
         if module.starts_with('/') {
-            return Err(ErrorKind::Reserved(culprit(module)));
+            return Err(Fault::ReservedModule(culprit(module)));
         }
         let entered = self.modules.iter().position(|known| *known.name == *module && known.loaded);
-        self.prompt = entered.ok_or_else(|| ErrorKind::NotEntered(culprit(module)))?;
+        self.prompt = entered.ok_or_else(|| Fault::NotEntered(culprit(module)))?;
         Ok(())
     }
 
     pub fn load_at(&mut self, module: &str, line: u32, column: u32, text: &str) -> Result<Value, Error> {
         if module != USER {
-            modules::check_module(module).map_err(|kind| kind.at(Position::start(ANONYMOUS)))?;
+            modules::check_module(module)?;
         }
         self.begin();
         let source = self.source(module);
@@ -78,11 +82,11 @@ impl Interpreter {
         loaded
     }
 
-    pub fn definitions(&mut self, module: &str, name: &str) -> Result<Vec<Origin>, ErrorKind> {
+    pub fn definitions(&mut self, module: &str, name: &str) -> Result<Vec<Origin>, Error> {
         let source = self.entered(module)?;
         let Value::Symbol(written) = self.read_one(name, source)? else { return Ok(Vec::new()) };
-        let operator = self.operator_name(&written, source)?;
-        let variable = self.variable_name(&written, module)?;
+        let operator = self.operator_name(&written, source).map_err(unplaced)?;
+        let variable = self.variable_name(&written, module).map_err(unplaced)?;
         let mut origins = Vec::new();
         for (name, operators) in [(&operator, true), (&variable, false)] {
             for Definition { defined, at, .. } in self.definitions.get(name).into_iter().flatten() {
@@ -100,10 +104,10 @@ impl Interpreter {
         Ok(origins)
     }
 
-    pub fn signatures(&mut self, module: &str, name: &str) -> Result<Signatures, ErrorKind> {
+    pub fn signatures(&mut self, module: &str, name: &str) -> Result<Signatures, Error> {
         let source = self.entered(module)?;
         let Value::Symbol(written) = self.read_one(name, source)? else { return Ok(Signatures::Defined(Vec::new())) };
-        let operator = self.operator_name(&written, source)?;
+        let operator = self.operator_name(&written, source).map_err(unplaced)?;
         if modules::split(operator.name()).is_none() {
             return Ok(Signatures::Core);
         }
@@ -115,7 +119,7 @@ impl Interpreter {
         Ok(Signatures::Defined(live.filter_map(|held| held.shape.as_ref()).map(ToString::to_string).collect()))
     }
 
-    pub fn completions(&self, module: &str) -> Result<Vec<(String, &'static str)>, ErrorKind> {
+    pub fn completions(&self, module: &str) -> Result<Vec<(String, &'static str)>, Error> {
         let here = self.module(self.entered(module)?);
         let operators = self.operators.names.iter().zip(&self.operators.values).filter_map(|(name, operator)| {
             let kind = match operator.as_ref()? {
@@ -156,7 +160,7 @@ impl Interpreter {
         Ok(names)
     }
 
-    pub fn is_macro_call(&mut self, module: &str, text: &str) -> Result<bool, ErrorKind> {
+    pub fn is_macro_call(&mut self, module: &str, text: &str) -> Result<bool, Error> {
         let source = self.entered(module)?;
         let form = self.read_one(text, source)?;
         Ok(self.macro_called(&form, source).is_some())
@@ -164,8 +168,8 @@ impl Interpreter {
 
     pub fn expand_in(&mut self, module: &str, text: &str) -> Result<String, Error> {
         let start = Position::start(ANONYMOUS);
-        let source = self.entered(module).map_err(|kind| kind.at(start))?;
-        let form = self.read_one(text, source).map_err(|kind| kind.at(start))?;
+        let source = self.entered(module)?;
+        let form = self.read_one(text, source)?;
         let Some(function) = self.macro_called(&form, source) else { return Ok(form.to_string()) };
         let arguments: Vec<Value> = items(&form).skip(1).cloned().collect();
         let arguments: Vec<&Value> = arguments.iter().collect();
@@ -177,21 +181,21 @@ impl Interpreter {
         Ok(expansion.to_string())
     }
 
-    fn entered(&self, module: &str) -> Result<u32, ErrorKind> {
+    fn entered(&self, module: &str) -> Result<u32, Error> {
         let found = self.modules.iter().position(|known| *known.name == *module && known.loaded);
-        let found = found.ok_or_else(|| ErrorKind::NotEntered(culprit(module)))?;
+        let found = found.ok_or_else(|| unplaced(Fault::NotEntered(culprit(module))))?;
         Ok(u32::try_from(found).expect("an interpreter loads fewer than 2^31 modules"))
     }
 
-    fn read_one(&mut self, text: &str, source: u32) -> Result<Value, ErrorKind> {
+    fn read_one(&mut self, text: &str, source: u32) -> Result<Value, Error> {
         let mut reader = Reader::new(text, source);
         let shorts = &self.modules[home(source)].shorts;
-        let form = reader.form(&mut self.symbols, shorts).map_err(|error| error.kind)?;
-        let rest = reader.form(&mut self.symbols, shorts).map_err(|error| error.kind)?;
+        let form = reader.form(&mut self.symbols, shorts)?;
+        let rest = reader.form(&mut self.symbols, shorts)?;
         match (form, rest) {
             (Some((_, form)), None) => Ok(form),
-            (None, _) => Err(ErrorKind::NoForms),
-            (Some(_), Some((_, more))) => Err(ErrorKind::Unreadable(culprit(&more))),
+            (None, _) => Err(unplaced(Fault::NoForms)),
+            (Some(_), Some((at, more))) => Err(Fault::Unreadable(culprit(&more)).read_at(at)),
         }
     }
 
@@ -253,4 +257,8 @@ impl Interpreter {
             () => Value::Symbol(self.symbols.intern(&modules::full(modules::CORE, there.name()))),
         }
     }
+}
+
+fn unplaced(fault: Fault) -> Error {
+    fault.at(Position::start(ANONYMOUS))
 }

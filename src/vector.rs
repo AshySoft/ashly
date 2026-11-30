@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::bits::unsigned;
 use crate::builtins::equal_atoms;
-use crate::error::ErrorKind;
+use crate::error::Fault;
 use crate::numbers::{float, integer, is_integer, number, whole, word};
 use crate::printer::{culprit, grouped};
 use crate::record::{Record, Type, Written, inlined};
@@ -83,12 +83,12 @@ impl Element {
         })
     }
 
-    pub(crate) fn of(keyword: &Value) -> Result<Self, ErrorKind> {
+    pub(crate) fn of(keyword: &Value) -> Result<Self, Fault> {
         let named = match keyword {
             Value::Keyword(keyword) => Self::named(keyword.name()),
             _ => None,
         };
-        named.ok_or_else(|| ErrorKind::NotAVectorType(culprit(keyword)))
+        named.ok_or_else(|| Fault::NotAVectorType(culprit(keyword)))
     }
 
     pub(crate) fn name(self) -> &'static str {
@@ -128,17 +128,17 @@ impl Element {
         }
     }
 
-    pub(crate) fn wrapped(self, value: &Value) -> Result<Value, ErrorKind> {
+    pub(crate) fn wrapped(self, value: &Value) -> Result<Value, Fault> {
         word(value).map(|word| self.read(&word.to_le_bytes()))
     }
 
-    pub(crate) fn write(self, number: &Value) -> Result<[u8; 8], ErrorKind> {
+    pub(crate) fn write(self, number: &Value) -> Result<[u8; 8], Fault> {
         if self == Self::Float {
             return Ok(Float::new(float(number)?).get().to_le_bytes());
         }
         float(number)?;
         let word = self.word(integer(number)?);
-        let word = word.ok_or_else(|| ErrorKind::NoRoom(self.name(), culprit(number)))?;
+        let word = word.ok_or_else(|| Fault::NoRoom(self.name(), culprit(number)))?;
         Ok(word.to_le_bytes())
     }
 
@@ -165,12 +165,12 @@ impl Element {
 }
 
 impl Item {
-    pub(crate) fn of(name: &Value, symbols: &Symbols) -> Result<Self, ErrorKind> {
+    pub(crate) fn of(name: &Value, symbols: &Symbols) -> Result<Self, Fault> {
         match name {
             Value::Symbol(name) => match symbols.type_named(name) {
                 Some(made_as) if made_as.is_of_numbers() => Ok(Self::Record(Rc::clone(made_as))),
-                Some(_) => Err(ErrorKind::NotOfNumbers(culprit(name.name()))),
-                None => Err(ErrorKind::NotAVectorType(culprit(name.name()))),
+                Some(_) => Err(Fault::NotOfNumbers(culprit(name.name()))),
+                None => Err(Fault::NotAVectorType(culprit(name.name()))),
             },
             _ => Element::of(name).map(Self::Number),
         }
@@ -190,7 +190,7 @@ impl Item {
         }
     }
 
-    pub(crate) fn write<'a>(&self, value: &'a Value) -> Result<Bytes<'a>, ErrorKind> {
+    pub(crate) fn write<'a>(&self, value: &'a Value) -> Result<Bytes<'a>, Fault> {
         match self {
             Self::Number(element) => Ok(Bytes::Number(element.write(value)?, element.bytes())),
             Self::Record(made_as) => Ok(Bytes::Record(&inlined(value, made_as)?.bytes)),
@@ -214,7 +214,7 @@ impl Vector {
         Self { item, leaves: 0, height: 0, root: None, tail: Vec::new() }
     }
 
-    pub(crate) fn of<'a>(item: &Item, values: impl IntoIterator<Item = &'a Value>) -> Result<Self, ErrorKind> {
+    pub(crate) fn of<'a>(item: &Item, values: impl IntoIterator<Item = &'a Value>) -> Result<Self, Fault> {
         let mut vector = Self::new(item.clone());
         for value in values {
             vector.push(value)?;
@@ -232,9 +232,9 @@ impl Vector {
         Self::packed(Element::Float, floats, |float| Float::new(float).get().to_le_bytes())
     }
 
-    pub(crate) fn of_integers(element: Element, integers: &[i64]) -> Result<Self, ErrorKind> {
+    pub(crate) fn of_integers(element: Element, integers: &[i64]) -> Result<Self, Fault> {
         if let Some(&integer) = integers.iter().find(|&&integer| !element.holds(integer)) {
-            return Err(ErrorKind::NoRoom(element.name(), culprit(Value::Integer(integer))));
+            return Err(Fault::NoRoom(element.name(), culprit(Value::Integer(integer))));
         }
         Ok(match element.bytes() {
             1 => Self::packed::<_, 1>(element, integers, |integer| first(&integer.to_le_bytes())),
@@ -350,7 +350,7 @@ impl Vector {
         }
     }
 
-    pub(crate) fn push(&mut self, value: &Value) -> Result<(), ErrorKind> {
+    pub(crate) fn push(&mut self, value: &Value) -> Result<(), Fault> {
         match self.item {
             Item::Number(element) => self.add(&element.write(value)?[..element.bytes()]),
             Item::Record(_) => self.add(&self.item.write(value)?),
@@ -543,7 +543,7 @@ impl Node {
     }
 }
 
-pub(crate) fn literal(parts: &[Value]) -> Option<Result<Vector, (usize, ErrorKind)>> {
+pub(crate) fn literal(parts: &[Value]) -> Option<Result<Vector, (usize, Fault)>> {
     let typed = usize::from(matches!(parts, [Value::Keyword(_), ..]));
     let (element, numbers) = parts.split_at(typed);
     numbers.iter().all(|part| number(part).is_some()).then(|| {
@@ -552,45 +552,45 @@ pub(crate) fn literal(parts: &[Value]) -> Option<Result<Vector, (usize, ErrorKin
     })
 }
 
-pub(crate) fn made(element: &Value, elements: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn made(element: &Value, elements: &[Value]) -> Result<Value, Fault> {
     let typed = if matches!(element, Value::False) { None } else { Some(Element::of(element)?) };
     if let (None, [Value::Record(first), ..]) = (typed, elements) {
         return records(&first.made_as, elements);
     }
     if let Some(other) = elements.iter().find(|value| number(value).is_none()) {
         return Err(match (typed, other) {
-            (None, Value::Record(_)) => ErrorKind::Mixed(culprit(other)),
-            (None, _) if number(&elements[0]).is_none() => ErrorKind::NotANumberOrRecord(culprit(other)),
-            _ => ErrorKind::NotANumber(culprit(other)),
+            (None, Value::Record(_)) => Fault::Mixed(culprit(other)),
+            (None, _) if number(&elements[0]).is_none() => Fault::NotANumberOrRecord(culprit(other)),
+            _ => Fault::NotANumber(culprit(other)),
         });
     }
     read(typed, elements).map(|vector| Value::Vector(Rc::new(vector))).map_err(|(_, kind)| kind)
 }
 
-fn records(made_as: &Rc<Type>, records: &[Value]) -> Result<Value, ErrorKind> {
+fn records(made_as: &Rc<Type>, records: &[Value]) -> Result<Value, Fault> {
     if !made_as.is_of_numbers() {
-        return Err(ErrorKind::NotOfNumbers(culprit(made_as.name.name())));
+        return Err(Fault::NotOfNumbers(culprit(made_as.name.name())));
     }
     if let Some(other) = records.iter().find(|record| inlined(record, made_as).is_err()) {
-        return Err(ErrorKind::Mixed(culprit(other)));
+        return Err(Fault::Mixed(culprit(other)));
     }
     Vector::of(&Item::Record(Rc::clone(made_as)), records).map(|vector| Value::Vector(Rc::new(vector)))
 }
 
-fn read(element: Option<Element>, numbers: &[Value]) -> Result<Vector, (usize, ErrorKind)> {
+fn read(element: Option<Element>, numbers: &[Value]) -> Result<Vector, (usize, Fault)> {
     let floats = matches!(numbers, [Value::Float(_), ..]);
     let of_first = if floats { Element::Float } else { Element::Int64 };
     let mut vector = Vector::new(Item::Number(element.unwrap_or(of_first)));
     for (at, value) in numbers.iter().enumerate() {
         if element.is_none() && is_integer(value) == floats {
-            return Err((at, ErrorKind::Mixed(culprit(value))));
+            return Err((at, Fault::Mixed(culprit(value))));
         }
         vector.push(value).map_err(|kind| (at, kind))?;
     }
     Ok(vector)
 }
 
-pub(crate) fn vector(name: &Value, series: &Value, symbols: &Symbols) -> Result<Value, ErrorKind> {
+pub(crate) fn vector(name: &Value, series: &Value, symbols: &Symbols) -> Result<Value, Fault> {
     let item = Item::of(name, symbols)?;
     if let Value::Vector(vector) = series
         && vector.item == item
@@ -605,7 +605,7 @@ pub(crate) fn vector(name: &Value, series: &Value, symbols: &Symbols) -> Result<
     Ok(Value::Vector(Rc::new(vector)))
 }
 
-pub(crate) fn of_records(name: &Value, records: &[Value], symbols: &Symbols) -> Result<Value, ErrorKind> {
+pub(crate) fn of_records(name: &Value, records: &[Value], symbols: &Symbols) -> Result<Value, Fault> {
     let mut vector = Vector::new(Item::of(name, symbols)?);
     for record in records {
         vector.push(record)?;
@@ -613,28 +613,28 @@ pub(crate) fn of_records(name: &Value, records: &[Value], symbols: &Symbols) -> 
     Ok(Value::Vector(Rc::new(vector)))
 }
 
-fn within(index: &Value, length: usize) -> Result<Option<usize>, ErrorKind> {
+fn within(index: &Value, length: usize) -> Result<Option<usize>, Fault> {
     Ok(usize::try_from(whole(index)?).ok().filter(|&at| at < length))
 }
 
-pub(crate) fn position(index: &Value, length: usize) -> Result<usize, ErrorKind> {
-    within(index, length)?.ok_or_else(|| ErrorKind::NoElement(culprit(index)))
+pub(crate) fn position(index: &Value, length: usize) -> Result<usize, Fault> {
+    within(index, length)?.ok_or_else(|| Fault::NoElement(culprit(index)))
 }
 
-pub(crate) fn place(vector: &Vector, index: &Value) -> Result<usize, ErrorKind> {
+pub(crate) fn place(vector: &Vector, index: &Value) -> Result<usize, Fault> {
     position(index, vector.length())
 }
 
-pub(crate) fn has_place(vector: &Vector, index: &Value) -> Result<bool, ErrorKind> {
+pub(crate) fn has_place(vector: &Vector, index: &Value) -> Result<bool, Fault> {
     within(index, vector.length()).map(|place| place.is_some())
 }
 
-pub(crate) fn element(vector: &Vector, index: &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn element(vector: &Vector, index: &Value) -> Result<Value, Fault> {
     let place = place(vector, index)?;
     Ok(vector.get(place).expect("a place is within its vector"))
 }
 
-pub(crate) fn put_element(vector: &mut Rc<Vector>, index: &Value, value: &Value) -> Result<(), ErrorKind> {
+pub(crate) fn put_element(vector: &mut Rc<Vector>, index: &Value, value: &Value) -> Result<(), Fault> {
     if let Value::Vector(other) = value {
         let other = alike(other, &vector.item)?;
         return put_elements(vector, index, &other);
@@ -646,18 +646,18 @@ pub(crate) fn put_element(vector: &mut Rc<Vector>, index: &Value, value: &Value)
     Ok(())
 }
 
-fn put_elements(vector: &mut Rc<Vector>, index: &Value, other: &Vector) -> Result<(), ErrorKind> {
+fn put_elements(vector: &mut Rc<Vector>, index: &Value, other: &Vector) -> Result<(), Fault> {
     let length = vector.length();
     let start = usize::try_from(whole(index)?).ok().filter(|&start| start <= length);
-    let start = start.ok_or_else(|| ErrorKind::NoElement(culprit(index)))?;
+    let start = start.ok_or_else(|| Fault::NoElement(culprit(index)))?;
     if other.length() > length - start {
-        return Err(ErrorKind::NoElement(culprit(grouped(length))));
+        return Err(Fault::NoElement(culprit(grouped(length))));
     }
     Rc::make_mut(vector).put_all(start, other);
     Ok(())
 }
 
-pub(crate) fn alike(other: &Rc<Vector>, item: &Item) -> Result<Rc<Vector>, ErrorKind> {
+pub(crate) fn alike(other: &Rc<Vector>, item: &Item) -> Result<Rc<Vector>, Fault> {
     if other.item == *item {
         return Ok(Rc::clone(other));
     }
@@ -666,10 +666,10 @@ pub(crate) fn alike(other: &Rc<Vector>, item: &Item) -> Result<Rc<Vector>, Error
     Ok(Rc::new(made))
 }
 
-pub(crate) fn of(value: &Value) -> Result<&Rc<Vector>, ErrorKind> {
+pub(crate) fn of(value: &Value) -> Result<&Rc<Vector>, Fault> {
     match value {
         Value::Vector(vector) => Ok(vector),
-        _ => Err(ErrorKind::NotAVector(culprit(value))),
+        _ => Err(Fault::NotAVector(culprit(value))),
     }
 }
 

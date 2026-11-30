@@ -98,7 +98,7 @@ fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
         ("signature", 4) => text(2).zip(text(3)).map(|(module, name)| shaped(interpreter, module, name)),
         ("macro-p", 4) => text(2).zip(text(3)).map(|(module, form)| match interpreter.is_macro_call(module, form) {
             Ok(called) => Ok((if called { "t" } else { "()" }).to_owned()),
-            Err(kind) => Err(kind.to_string()),
+            Err(error) => Err(error.message()),
         }),
         ("expand", 4) => text(2).zip(text(3)).map(|(module, form)| expanded(interpreter, module, form)),
         ("completions", 3) => text(2).map(|module| completed(interpreter, module)),
@@ -125,18 +125,18 @@ fn entered(interpreter: &mut Interpreter, entry: &str) -> Result<String, String>
 }
 
 fn switched(interpreter: &mut Interpreter, module: &str) -> Result<String, String> {
-    interpreter.switch_module(module).map(|()| quoted(module)).map_err(|kind| kind.to_string())
+    interpreter.switch_module(module).map(|()| quoted(module)).map_err(|error| error.message())
 }
 
 fn loaded(interpreter: &mut Interpreter, module: &str, root: &Path) -> Result<String, String> {
-    check_module(module).map_err(|kind| kind.to_string())?;
+    check_module(module).map_err(|error| error.message())?;
     let path = root.join(format!("{module}.ash"));
     let text = fs::read_to_string(&path).map_err(|error| format!("cannot load {}: {error}", path.display()))?;
     printed(interpreter.load_module(module, &text).map_err(|error| error.to_string()))
 }
 
 fn defined(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<String, String> {
-    let origins = interpreter.definitions(module, name).map_err(|kind| kind.to_string())?;
+    let origins = interpreter.definitions(module, name).map_err(|error| error.message())?;
     let mut list = String::from("(");
     for origin in origins {
         let _ = match origin {
@@ -150,18 +150,18 @@ fn defined(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<St
 }
 
 fn expanded(interpreter: &mut Interpreter, module: &str, form: &str) -> Result<String, String> {
-    interpreter.is_macro_call(module, form).map_err(|kind| kind.to_string())?;
+    interpreter.is_macro_call(module, form).map_err(|error| error.message())?;
     interpreter.expand_in(module, form).map(|expansion| quoted(&expansion)).map_err(|error| error.to_string())
 }
 
 fn completed(interpreter: &Interpreter, module: &str) -> Result<String, String> {
-    let names = interpreter.completions(module).map_err(|kind| kind.to_string())?;
+    let names = interpreter.completions(module).map_err(|error| error.message())?;
     let names: Vec<String> = names.iter().map(|(name, kind)| format!("({} :{kind})", quoted(name))).collect();
     Ok(format!("({})", names.join(" ")))
 }
 
 fn shaped(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<String, String> {
-    match interpreter.signatures(module, name).map_err(|kind| kind.to_string())? {
+    match interpreter.signatures(module, name).map_err(|error| error.message())? {
         Signatures::Core => Ok(":core".to_owned()),
         Signatures::Standard(name) => Ok(format!("(:core {})", quoted(&name))),
         Signatures::Defined(shapes) => {

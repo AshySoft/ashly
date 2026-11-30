@@ -5,15 +5,15 @@ use multiversion::multiversion;
 
 use crate::analyzer::items;
 use crate::builtins::{Builtin, Lanes, OPERAND, Operator, compute, float_step};
-use crate::error::ErrorKind;
+use crate::error::Fault;
 use crate::numbers::{float, number, step, word};
 use crate::printer::culprit;
 use crate::value::{Float, Symbol, Symbols, Value};
 use crate::vector::{Element, Item, Vector};
 
-pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, Fault> {
     if let Some(other) = arguments.iter().find(|argument| !is_lane(argument)) {
-        return Err(ErrorKind::NotANumber(culprit(other)));
+        return Err(Fault::NotANumber(culprit(other)));
     }
     let length = length(arguments)?;
     let identity = (arguments.len() < 2).then_some(Value::Integer(operator.identity()));
@@ -40,9 +40,9 @@ pub(crate) fn each(
     name: &Symbol,
     arguments: &[Value],
     symbols: &mut Symbols,
-) -> Result<Value, ErrorKind> {
+) -> Result<Value, Fault> {
     if let Some(records) = arguments.iter().find(|value| is_records(value)) {
-        return Err(ErrorKind::NotANumber(culprit(records)));
+        return Err(Fault::NotANumber(culprit(records)));
     }
     let length = length(arguments)?;
     let element = element(lanes, arguments);
@@ -67,8 +67,8 @@ pub(crate) fn each(
     Ok(Value::Vector(Rc::new(results)))
 }
 
-fn of_call(kind: &ErrorKind) -> bool {
-    use ErrorKind as Kind;
+fn of_call(kind: &Fault) -> bool {
+    use Fault as Kind;
     matches!(
         kind,
         Kind::ArgumentCount(_)
@@ -93,7 +93,7 @@ fn element(lanes: Lanes, arguments: &[Value]) -> Element {
     }
 }
 
-pub(crate) fn rows(values: &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn rows(values: &Value) -> Result<Value, Fault> {
     let values: Vec<Value> = items(values).cloned().collect();
     let rows = (0..length(&values)?).map(|at| {
         let row: Vec<Value> = values.iter().map(|value| lane(value, at)).collect();
@@ -128,17 +128,17 @@ fn is_floating(value: &Value) -> bool {
     }
 }
 
-fn length(values: &[Value]) -> Result<usize, ErrorKind> {
+fn length(values: &[Value]) -> Result<usize, Fault> {
     let mut length = None;
     for value in values {
         let Value::Vector(vector) = value else { continue };
         match *length.get_or_insert(vector.length()) {
-            length if length != vector.length() => return Err(ErrorKind::LengthsDiffer(length, vector.length())),
+            length if length != vector.length() => return Err(Fault::LengthsDiffer(length, vector.length())),
             _ => {}
         }
     }
     match (length, values) {
-        (None, [first, ..]) => Err(ErrorKind::NotAVector(culprit(first))),
+        (None, [first, ..]) => Err(Fault::NotAVector(culprit(first))),
         (length, _) => Ok(length.unwrap_or_default()),
     }
 }
@@ -150,7 +150,7 @@ fn lane(value: &Value, at: usize) -> Value {
     }
 }
 
-fn floats(operator: Operator, name: &Symbol, operands: &[&Value], length: usize) -> Result<Vec<f64>, ErrorKind> {
+fn floats(operator: Operator, name: &Symbol, operands: &[&Value], length: usize) -> Result<Vec<f64>, Fault> {
     let numbers = |operand: &Value| match operand {
         Value::Vector(vector) => Ok(vector.floats().expect(OPERAND)),
         other => float(other).map(|float| vec![float; length]),
@@ -187,7 +187,7 @@ fn exact(
     operands: &[&Value],
     length: usize,
     element: Element,
-) -> Result<Vector, ErrorKind> {
+) -> Result<Vector, Fault> {
     let (first, others) = operands.split_first().expect(OPERAND);
     let mut results = Vector::new(Item::Number(element));
     for at in 0..length {

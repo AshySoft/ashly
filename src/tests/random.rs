@@ -63,8 +63,8 @@ fn int_takes_an_integer_not_below_zero() {
     for (limit, error) in [
         ("-1", "below 0: -1"),
         ("-100_000_000_000_000_000_000", "below 0: -100_000_000_000_000_000_000"),
-        ("1.5", "not an integer: 1.5"),
-        ("[6]", "not an integer: [6]"),
+        ("1.5", "not of type :int: 1.5"),
+        ("[6]", "not of type :int: [6]"),
         ("", "wrong number of arguments: #/random/int"),
     ] {
         assert_eq!(random(&format!("(#random/int {limit})")), format!("2:1: {error}"));

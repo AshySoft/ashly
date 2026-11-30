@@ -70,7 +70,7 @@ fn with_merges_tables_from_left_to_right() {
 #[test]
 fn with_merges_a_table_with_nothing_but_tables() {
     for (other, shown) in [("'a", "a"), ("'(a 1)", "(a 1)"), ("'((a 1))", "((a 1))"), ("()", "()")] {
-        assert_eq!(load(&format!("(with {{a 1}} {other})")), format!("1:1: not a table: {shown}"));
+        assert_eq!(load(&format!("(with {{a 1}} {other})")), format!("1:1: not of type :table: {shown}"));
     }
     assert_eq!(load("(with)"), "1:1: wrong number of arguments: with");
 }
@@ -141,7 +141,7 @@ fn tables_are_equal_with_the_same_keys_and_equal_values_in_any_order() {
 #[test]
 fn an_argument_that_is_no_table_is_an_error() {
     for call in ["(with {} 5)", "(with {} {} 5)"] {
-        assert_eq!(load(call), "1:1: not a table: 5");
+        assert_eq!(load(call), "1:1: not of type :table: 5");
     }
 }
 

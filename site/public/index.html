@@ -119,7 +119,7 @@
 <span class="giallo-l"><span style="color: #F75D59;">1:1: no such key: xp</span></span></code></pre>
 <p>A list ends in <code>()</code> and nothing else, so there are no dotted pairs, and the second argument of <code>cons</code> has to be a list:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">cons</span><span style="color: #F6AB6B;"> 1 2</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: not a list: 2</span></span></code></pre>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: not of type :list: 2</span></span></code></pre>
 <p>A file's top-level values are constants, defined with <code>const</code>, and there is no <code>defvar</code> or <code>defparameter</code>. Code uses a constant's value in place of its name, and <code>set</code> refuses one. A value that changes lives in a variable that the functions using it close over:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span> limit </span><span style="color: #F6AB6B;">3</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/limit</span></span>

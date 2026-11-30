@@ -94,10 +94,7 @@ fn a_for_costs_no_depth_and_its_body_calls_as_deep_as_the_limit() {
 #[test]
 fn for_of_anything_else_is_an_error_at_its_binding() {
     for value in ["1.5", ":a", "true"] {
-        assert_eq!(
-            load(&format!("(for\n  (x {value}) x)")),
-            format!("2:3: not a list, a vector, a table, a string, an integer or a generator: {value}")
-        );
+        assert_eq!(load(&format!("(for\n  (x {value}) x)")), format!("2:3: not of type :series: {value}"));
     }
 }
 

@@ -66,7 +66,7 @@ fn a_key_get_each_does_not_find_is_an_error() {
         ("(get-each '(a 1) 'z 'a)", "1:1: no such key: z"),
         ("(get-each {a 1} '(a))", "1:1: not a key: (a)"),
         ("(get-each '((a 1) 5) 'a 'b)", "1:1: not a pair: 5"),
-        ("(get-each 5)", "1:1: not a list, a vector, a table or a record: 5"),
+        ("(get-each 5)", "1:1: not of type :sequence, :table or a record: 5"),
         ("(get-each)", "1:1: wrong number of arguments: get-each"),
     ]);
 }
@@ -103,8 +103,8 @@ fn a_list_that_holds_no_keys_and_values_is_an_error_where_it_is_read() {
 #[test]
 fn anything_but_a_table_or_a_list_holds_no_keys() {
     for function in ["get", "has-key?"] {
-        assert_eq!(load(&format!("({function} 5 'a)")), "1:1: not a list, a vector, a table or a record: 5");
-        assert_eq!(load(&format!("({function} \"ab\" 0)")), "1:1: not a list, a vector, a table or a record: \"ab\"");
+        assert_eq!(load(&format!("({function} 5 'a)")), "1:1: not of type :sequence, :table or a record: 5");
+        assert_eq!(load(&format!("({function} \"ab\" 0)")), "1:1: not of type :sequence, :table or a record: \"ab\"");
     }
 }
 
@@ -157,7 +157,7 @@ fn pairs_keys_and_values_read_the_whole_list() {
         ] {
             assert_eq!(load(&format!("(list\n  ({function} '{list}))")), format!("2:3: {error}"));
         }
-        assert_eq!(load(&format!("({function} 5)")), "1:1: not a list, a table or a record: 5");
+        assert_eq!(load(&format!("({function} 5)")), "1:1: not of type :list, :table or a record: 5");
         assert_eq!(load(&format!("({function})")), format!("1:1: wrong number of arguments: {function}"));
     }
 }
@@ -205,7 +205,7 @@ fn without_and_only_read_the_whole_list() {
         }
     }
     for function in ["without", "only"] {
-        assert_eq!(load(&format!("({function} 5)")), "1:1: not a list or a table: 5");
+        assert_eq!(load(&format!("({function} 5)")), "1:1: not of type :list or :table: 5");
         assert_eq!(load(&format!("({function})")), format!("1:1: wrong number of arguments: {function}"));
     }
 }
@@ -250,11 +250,11 @@ fn a_mapping_of_another_shape_is_an_error() {
     for (call, error) in [
         ("(with '(a 1) '((b 2)))", "not a key: (b 2)"),
         ("(with '((a 1)) '(b 2))", "not a pair: b"),
-        ("(with '(a 1) {b 2})", "not a list: {b 2}"),
-        ("(with () {b 2})", "not a list: {b 2}"),
-        ("(with '(a 1) 5)", "not a list: 5"),
+        ("(with '(a 1) {b 2})", "not of type :list: {b 2}"),
+        ("(with () {b 2})", "not of type :list: {b 2}"),
+        ("(with '(a 1) 5)", "not of type :list: 5"),
         ("(with '(a 1 b) '(c 3))", "no value for key: b"),
-        ("(with 5 '(a 1))", "not a list, a table or a record: 5"),
+        ("(with 5 '(a 1))", "not of type :list, :table or a record: 5"),
     ] {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
     }

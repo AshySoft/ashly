@@ -249,7 +249,7 @@ fn a_negative_zero_result_becomes_zero() {
 
 #[test]
 fn arithmetic_and_comparisons_take_only_numbers() {
-    each(&[("(+ 1 'a)", "1:1: not a number: a"), ("(- 2 1 \"3\")", "1:1: not a number: \"3\"")]);
+    each(&[("(+ 1 'a)", "1:1: not of type :number: a"), ("(- 2 1 \"3\")", "1:1: not of type :number: \"3\"")]);
 }
 
 #[test]
@@ -318,11 +318,11 @@ fn rounding_to_zero_gives_no_negative_zero() {
 #[test]
 fn abs_ceiling_floor_and_round_take_one_number() {
     each(&[
-        ("(abs 'a)", "1:1: not a number: a"),
-        ("(floor \"1\")", "1:1: not a number: \"1\""),
+        ("(abs 'a)", "1:1: not of type :number: a"),
+        ("(floor \"1\")", "1:1: not of type :number: \"1\""),
         ("(ceiling)", "1:1: wrong number of arguments: ceiling"),
         ("(floor 7 2)", "1:1: wrong number of arguments: floor"),
-        ("(round \"1\")", "1:1: not a number: \"1\""),
+        ("(round \"1\")", "1:1: not of type :number: \"1\""),
         ("(round 7 2)", "1:1: wrong number of arguments: round"),
     ]);
 }
@@ -359,8 +359,8 @@ fn int_of_a_float_is_exact() {
 #[test]
 fn int_and_float_take_one_number() {
     each(&[
-        ("(int 'a)", "1:1: not a number: a"),
-        ("(float \"1\")", "1:1: not a number: \"1\""),
+        ("(int 'a)", "1:1: not of type :number: a"),
+        ("(float \"1\")", "1:1: not of type :number: \"1\""),
         ("(int)", "1:1: wrong number of arguments: int"),
         ("(float 1 2)", "1:1: wrong number of arguments: float"),
     ]);
@@ -396,7 +396,7 @@ fn mod_takes_two_numbers() {
         ("(mod)", "1:1: wrong number of arguments: mod"),
         ("(mod 1)", "1:1: wrong number of arguments: mod"),
         ("(mod 7 4 2)", "1:1: wrong number of arguments: mod"),
-        ("(mod 'a 2)", "1:1: not a number: a"),
+        ("(mod 'a 2)", "1:1: not of type :number: a"),
         ("(call 'mod 7 4)", "3"),
         ("(call 'mod 7)", "1:1: wrong number of arguments: mod"),
     ]);
@@ -490,8 +490,8 @@ fn expt_takes_two_numbers() {
         ("(expt)", "1:1: wrong number of arguments: expt"),
         ("(expt 2)", "1:1: wrong number of arguments: expt"),
         ("(expt 2 3 4)", "1:1: wrong number of arguments: expt"),
-        ("(expt 'a 2)", "1:1: not a number: a"),
-        ("(expt 2 'a)", "1:1: not a number: a"),
+        ("(expt 'a 2)", "1:1: not of type :number: a"),
+        ("(expt 2 'a)", "1:1: not of type :number: a"),
         ("(list (call 'expt 2 3) (map (fn (x) (expt x 2)) 4))", "(8 (0 1 4 9))"),
     ]);
 }
@@ -505,8 +505,8 @@ fn even_and_odd_tell_integers_apart() {
 #[test]
 fn even_and_odd_take_one_integer() {
     each(&[
-        ("(even? 2.0)", "1:1: not an integer: 2.0"),
-        ("(odd? 'a)", "1:1: not an integer: a"),
+        ("(even? 2.0)", "1:1: not of type :int: 2.0"),
+        ("(odd? 'a)", "1:1: not of type :int: a"),
         ("(even?)", "1:1: wrong number of arguments: even?"),
         ("(odd? 1 2)", "1:1: wrong number of arguments: odd?"),
     ]);
@@ -527,8 +527,8 @@ fn zero_minus_and_plus_tell_where_a_number_of_either_kind_stands() {
 #[test]
 fn zero_minus_and_plus_take_one_number() {
     each(&[
-        ("(zero? 'a)", "1:1: not a number: a"),
-        ("(minus? ())", "1:1: not a number: ()"),
+        ("(zero? 'a)", "1:1: not of type :number: a"),
+        ("(minus? ())", "1:1: not of type :number: ()"),
         ("(plus?)", "1:1: wrong number of arguments: plus?"),
         ("(zero? 1 2)", "1:1: wrong number of arguments: zero?"),
     ]);
@@ -573,8 +573,8 @@ fn lcm_gives_the_least_common_multiple() {
 fn gcd_and_lcm_take_integers() {
     for name in ["gcd", "lcm"] {
         each(&[
-            (&format!("({name} 4 2.0)"), "1:1: not an integer: 2.0"),
-            (&format!("({name} 0 'a)"), "1:1: not an integer: a"),
+            (&format!("({name} 4 2.0)"), "1:1: not of type :int: 2.0"),
+            (&format!("({name} 0 'a)"), "1:1: not of type :int: a"),
         ]);
     }
 }
@@ -644,7 +644,7 @@ fn number_of_a_string_that_reads_as_none_is_false() {
 #[test]
 fn number_takes_a_number_or_a_string() {
     for value in ["()", "true", "false", "{a 1}", ":42"] {
-        each(&[(&format!("(number {value})"), &format!("1:1: not a number or a string: {value}"))]);
+        each(&[(&format!("(number {value})"), &format!("1:1: not of type :number or :string: {value}"))]);
     }
     each(&[
         ("(number)", "1:1: wrong number of arguments: number"),
@@ -678,8 +678,8 @@ fn rem_takes_two_numbers() {
         ("(rem)", "1:1: wrong number of arguments: rem"),
         ("(rem 1)", "1:1: wrong number of arguments: rem"),
         ("(rem 7 4 2)", "1:1: wrong number of arguments: rem"),
-        ("(rem 'a 2)", "1:1: not a number: a"),
-        ("(rem 2 :a)", "1:1: not a number: :a"),
+        ("(rem 'a 2)", "1:1: not of type :number: a"),
+        ("(rem 2 :a)", "1:1: not of type :number: :a"),
     ]);
 }
 
@@ -688,7 +688,7 @@ fn sign_gives_one_of_three_of_the_same_kind() {
     each(&[("(sign -7)", "-1"), ("(sign 0)", "0"), ("(sign 42)", "1"), ("(sign -9223372036854775808)", "-1")]);
     each(&[("(sign -2.5)", "-1.0"), ("(sign 0.0)", "0.0"), ("(sign 0.001)", "1.0"), ("(sign (- 0.0))", "0.0")]);
     each(&[
-        ("(sign 'a)", "1:1: not a number: a"),
+        ("(sign 'a)", "1:1: not of type :number: a"),
         ("(sign)", "1:1: wrong number of arguments: sign"),
         ("(sign 1 2)", "1:1: wrong number of arguments: sign"),
     ]);
@@ -700,7 +700,7 @@ fn sqrt_gives_a_float() {
     each(&[
         ("(sqrt -1)", "1:1: below 0: -1"),
         ("(sqrt -0.5)", "1:1: below 0: -0.5"),
-        ("(sqrt 'a)", "1:1: not a number: a"),
+        ("(sqrt 'a)", "1:1: not of type :number: a"),
         ("(sqrt)", "1:1: wrong number of arguments: sqrt"),
         ("(sqrt 1 2)", "1:1: wrong number of arguments: sqrt"),
     ]);
@@ -729,9 +729,9 @@ fn nearly_equal_numbers_differ_within_a_tolerance() {
 #[test]
 fn nearly_equal_takes_two_numbers_and_tolerances_not_below_zero() {
     each(&[
-        ("(~= 1 'a)", "1:1: not a number: a"),
-        ("(~= () 1)", "1:1: not a number: ()"),
-        ("(~= 1 1 :rel 'a)", "1:1: not a number: a"),
+        ("(~= 1 'a)", "1:1: not of type :number: a"),
+        ("(~= () 1)", "1:1: not of type :number: ()"),
+        ("(~= 1 1 :rel 'a)", "1:1: not of type :number: a"),
         ("(~= 1 1 :rel -1)", "1:1: below 0: -1"),
         ("(~= 1 1 :abs -0.5)", "1:1: below 0: -0.5"),
         ("(~= 1)", "1:1: wrong number of arguments: ~="),
@@ -760,7 +760,7 @@ fn an_integer_wraps_to_fewer_bits() {
     ]);
     for name in ["uint8", "uint16", "uint32", "uint64", "int8", "int16", "int32", "int64"] {
         each(&[
-            (&format!("({name} 1.5)"), "1:1: not an integer: 1.5"),
+            (&format!("({name} 1.5)"), "1:1: not of type :int: 1.5"),
             (&format!("({name})"), &format!("1:1: wrong number of arguments: {name}")),
             (&format!("({name} 1 2)"), &format!("1:1: wrong number of arguments: {name}")),
             (

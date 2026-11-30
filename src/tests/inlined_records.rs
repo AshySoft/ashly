@@ -49,7 +49,7 @@ fn an_inlined_record_is_put_whole() {
         ("(put bob 'left (hd 1))", "7:1: not of type #user/arm: #[user/hand fingers 1 rings 0 grip 1.5]"),
         (
             "(put bob 'arms (ar 1))",
-            "7:1: not a vector: #[user/arm length 1.0 strength 5.0 scars 1 hand #[user/hand fingers 1 rings 0 grip 1.5]]",
+            "7:1: not of type :vector: #[user/arm length 1.0 strength 5.0 scars 1 hand #[user/hand fingers 1 rings 0 grip 1.5]]",
         ),
         ("(put bob 'arms (vector '#arm (list (ar 1))))", "7:1: lengths differ: 2 and 1"),
         ("(put bob 'arms [1 2])", "7:1: not of type #user/arm: 1"),
@@ -176,8 +176,8 @@ fn gets_within_gets_give_what_each_alone_does() {
         ("(get\n(get bob 'left)\n'x)", "7:1: no such key: x"),
         ("(get\n(get\n(get bob 'lefty) 'hand)\n'x)", "9:1: no such key: lefty"),
         ("(get\n(get\n(get bob 'arms) 2)\n'hand)", "8:1: no such element: 2"),
-        ("(get\n(get bob 'id)\n'x)", "7:1: not a list, a vector, a table or a record: 1"),
-        ("(get\n(get bob 'name)\n'x)", "7:1: not a list, a vector, a table or a record: \"Bob\""),
+        ("(get\n(get bob 'id)\n'x)", "7:1: not of type :sequence, :table or a record: 1"),
+        ("(get\n(get bob 'name)\n'x)", "7:1: not of type :sequence, :table or a record: \"Bob\""),
         ("(get (get bob 'left))", "7:1: wrong number of arguments: get"),
         ("(get (get bob) 'left)", "7:6: wrong number of arguments: get"),
     ]);

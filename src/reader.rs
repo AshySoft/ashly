@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use crate::error::{Error, ErrorKind, PROMPT, Position};
+use crate::error::{Error, Fault, PROMPT, Position};
 use crate::modules::{self, HISTORY, OWN, RECENT, REPL, Shorts};
 use crate::numbers::read;
 use crate::printer::culprit;
@@ -130,10 +130,10 @@ impl<'a> Reader<'a> {
         let (depth, backquotes) = self.open.last().map_or((0, 0), |open| (open.depth, open.backquotes));
         let (depth, backquotes) = match &kind {
             Kind::Comma { .. } if backquotes == 0 => {
-                return Err(ErrorKind::CommaOutsideBackquote.at(at));
+                return Err(Fault::CommaOutsideBackquote.read_at(at));
             }
             Kind::Comma { .. } => (depth, backquotes - 1),
-            _ if depth == DEPTH_LIMIT => return Err(ErrorKind::TooDeep.at(at)),
+            _ if depth == DEPTH_LIMIT => return Err(Fault::TooDeep.read_at(at)),
             Kind::Quote { prefix: "`", .. } => (depth + 1, backquotes + 1),
             Kind::List(_) | Kind::Table { .. } | Kind::Vector { .. } | Kind::Quote { .. } => (depth + 1, backquotes),
         };
@@ -145,28 +145,28 @@ impl<'a> Reader<'a> {
         let here = self.position;
         self.bump();
         let unmatched = match closer {
-            ')' => ErrorKind::UnmatchedParen,
-            '}' => ErrorKind::UnmatchedBrace,
-            _ => ErrorKind::UnmatchedBracket,
+            ')' => Fault::UnmatchedParen,
+            '}' => Fault::UnmatchedBrace,
+            _ => Fault::UnmatchedBracket,
         };
         match (self.open.pop(), closer) {
             (Some(Open { at, kind: Kind::List(items), .. }), ')') => Ok((list(items, at), at)),
             (Some(Open { at, kind: Kind::Vector { parts, .. }, .. }), ']') if parts.is_empty() => {
-                Err(ErrorKind::Untyped(culprit("[]")).at(at))
+                Err(Fault::Untyped(culprit("[]")).read_at(at))
             }
             (Some(Open { at, kind: Kind::Vector { parts, places, operator }, .. }), ']') => match literal(&parts) {
                 Some(Ok(vector)) => Ok((Value::Vector(Rc::new(vector)), at)),
-                Some(Err((part, kind))) => Err(kind.at(places[part])),
+                Some(Err((part, kind))) => Err(kind.read_at(places[part])),
                 None => Ok((Value::cons(Value::Symbol(operator), list(parts, at), Some(at)), at)),
             },
             (Some(Open { kind: Kind::Table { key: Some((key, at)), .. }, .. }), '}') => {
-                Err(ErrorKind::NoKeyValue(culprit(key)).at(at))
+                Err(Fault::NoKeyValue(culprit(key)).read_at(at))
             }
             (Some(Open { at, kind: Kind::Table { table, .. }, .. }), '}') => Ok((Value::Table(Rc::new(table)), at)),
             (Some(Open { at, kind: Kind::Quote { prefix, .. } | Kind::Comma { prefix }, .. }), _) => {
-                Err(ErrorKind::MissingOperand(prefix).at(at))
+                Err(Fault::MissingOperand(prefix).read_at(at))
             }
-            _ => Err(unmatched.at(here)),
+            _ => Err(unmatched.read_at(here)),
         }
     }
 
@@ -208,14 +208,14 @@ impl<'a> Reader<'a> {
                 Some('\\') => match self.bump() {
                     Some(escaped @ ('"' | '\\')) => string.push(escaped),
                     Some('n') => string.push('\n'),
-                    Some(escaped) => return Err(ErrorKind::UnknownEscape(escaped).at(escape)),
+                    Some(escaped) => return Err(Fault::UnknownEscape(escaped).read_at(escape)),
                     None => break,
                 },
                 Some(next) => string.push(next),
                 None => break,
             }
         }
-        Err(ErrorKind::UnclosedString.at(at))
+        Err(Fault::UnclosedString.read_at(at))
     }
 
     fn step_back(&mut self, offset: usize) {
@@ -235,12 +235,12 @@ impl<'a> Reader<'a> {
         let kind = match number(token) {
             Some(Ok(number)) => return Ok(number),
             Some(Err(kind)) => kind,
-            None if token == ":" => ErrorKind::LoneColon,
+            None if token == ":" => Fault::LoneColon,
             None if token.starts_with(UNINTERNED) => match uninterned(token) {
                 Some(symbol) => return Ok(symbol),
-                None => ErrorKind::Unreadable(culprit(token)),
+                None => Fault::Unreadable(culprit(token)),
             },
-            None if token == "." || has_colon(token) => ErrorKind::Unreadable(culprit(token)),
+            None if token == "." || has_colon(token) => Fault::Unreadable(culprit(token)),
             None if let Some(recent) = recent(token, at.source) => {
                 return Ok(Value::Symbol(symbols.intern(&modules::full(REPL, recent))));
             }
@@ -248,22 +248,22 @@ impl<'a> Reader<'a> {
                 let history = Value::Symbol(symbols.intern(&modules::full(REPL, HISTORY)));
                 return Ok(list(vec![history, Value::Integer(number)], at));
             }
-            None if modules::is_marked(token) == Some(false) => ErrorKind::Unreadable(culprit(token)),
+            None if modules::is_marked(token) == Some(false) => Fault::Unreadable(culprit(token)),
             None => return symbol(token, symbols, shorts).map_err(|kind| kind.at(at)),
         };
-        Err(kind.at(at))
+        Err(kind.read_at(at))
     }
 }
 
 impl Open {
     fn unfinished(&self) -> Error {
         let kind = match &self.kind {
-            Kind::List(_) => ErrorKind::UnclosedList,
-            Kind::Table { .. } => ErrorKind::UnclosedTable,
-            Kind::Vector { .. } => ErrorKind::UnclosedVector,
-            Kind::Quote { prefix, .. } | Kind::Comma { prefix } => ErrorKind::EndsAfter(prefix),
+            Kind::List(_) => Fault::UnclosedList,
+            Kind::Table { .. } => Fault::UnclosedTable,
+            Kind::Vector { .. } => Fault::UnclosedVector,
+            Kind::Quote { prefix, .. } | Kind::Comma { prefix } => Fault::EndsAfter(prefix),
         };
-        kind.at(self.at)
+        kind.read_at(self.at)
     }
 }
 
@@ -273,16 +273,16 @@ fn list(items: Vec<Value>, at: Position) -> Value {
 
 fn enter(table: &mut Table, key: &mut Option<(Value, Position)>, value: Value, at: Position) -> Result<(), Error> {
     if let Some((key, at)) = key.take() {
-        return table.insert(key, value).map_err(|kind| kind.at(at));
+        return table.insert(key, value).map_err(|kind| kind.read_at(at));
     }
-    if table.get(&value).map_err(|kind| kind.at(at))?.is_some() {
-        return Err(ErrorKind::NamedTwice(culprit(value)).at(at));
+    if table.get(&value).map_err(|kind| kind.read_at(at))?.is_some() {
+        return Err(Fault::NamedTwice(culprit(value)).read_at(at));
     }
     *key = Some((value, at));
     Ok(())
 }
 
-fn symbol(token: &str, symbols: &mut Symbols, shorts: &Shorts) -> Result<Value, ErrorKind> {
+fn symbol(token: &str, symbols: &mut Symbols, shorts: &Shorts) -> Result<Value, Fault> {
     let name = whole(token.to_lowercase(), shorts)?;
     Ok(match (name.as_str(), name.strip_prefix(':')) {
         ("true", _) => Value::True,
@@ -312,7 +312,7 @@ pub(crate) fn is_plain(name: &str) -> bool {
     !name.starts_with(OWN) && is_symbol(name)
 }
 
-fn whole(name: String, shorts: &Shorts) -> Result<String, ErrorKind> {
+fn whole(name: String, shorts: &Shorts) -> Result<String, Fault> {
     if modules::is_relative(&name) {
         return modules::resolve(&name, &shorts[OWN]);
     }
@@ -355,9 +355,9 @@ fn ends_token(next: char) -> bool {
     next.is_whitespace() || matches!(next, '(' | ')' | '{' | '}' | '[' | ']' | '\'' | '`' | ',' | '"' | ';')
 }
 
-fn word(token: &str, digits: &str, radix: u32, sizes: [usize; 2]) -> Result<Value, ErrorKind> {
-    let digits = grouped(digits, radix, &sizes).ok_or_else(|| ErrorKind::Unreadable(culprit(token)))?;
-    read(&digits, radix).ok_or_else(|| ErrorKind::IntegerTooLarge(culprit(token)))
+fn word(token: &str, digits: &str, radix: u32, sizes: [usize; 2]) -> Result<Value, Fault> {
+    let digits = grouped(digits, radix, &sizes).ok_or_else(|| Fault::Unreadable(culprit(token)))?;
+    read(&digits, radix).ok_or_else(|| Fault::IntegerTooLarge(culprit(token)))
 }
 
 fn grouped<'a>(text: &'a str, radix: u32, sizes: &[usize]) -> Option<Cow<'a, str>> {
@@ -371,7 +371,7 @@ fn grouped<'a>(text: &'a str, radix: u32, sizes: &[usize]) -> Option<Cow<'a, str
     digits.then(|| Cow::Owned(text.replace('_', "")))
 }
 
-pub(crate) fn number(token: &str) -> Option<Result<Value, ErrorKind>> {
+pub(crate) fn number(token: &str) -> Option<Result<Value, Fault>> {
     let unsigned = token.strip_prefix(['+', '-']).unwrap_or(token);
     if !unsigned.as_bytes().first().is_some_and(u8::is_ascii_digit) {
         return None;
@@ -387,15 +387,15 @@ pub(crate) fn number(token: &str) -> Option<Result<Value, ErrorKind>> {
     match (digits, fraction) {
         (Some(digits), None) => {
             let integer = digits.parse().ok().map(Value::Integer).or_else(|| read(&digits, 10));
-            Some(integer.ok_or_else(|| ErrorKind::IntegerTooLarge(culprit(token))))
+            Some(integer.ok_or_else(|| Fault::IntegerTooLarge(culprit(token))))
         }
         (Some(digits), Some(part)) if !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()) => {
             Some(match format!("{digits}.{part}").parse::<f64>() {
                 Ok(float) if float.is_finite() => Ok(Value::Float(Float::new(float))),
-                _ => Err(ErrorKind::FloatOutOfRange(culprit(token))),
+                _ => Err(Fault::FloatOutOfRange(culprit(token))),
             })
         }
-        _ => is_refused(unsigned).then(|| Err(ErrorKind::Unreadable(culprit(token)))),
+        _ => is_refused(unsigned).then(|| Err(Fault::Unreadable(culprit(token)))),
     }
 }
 

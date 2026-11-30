@@ -211,6 +211,7 @@ pub(crate) struct Code {
     pub(crate) deepest: usize,
     pub(crate) required: usize,
     pub(crate) more: bool,
+    pub(crate) core_macro: bool,
 }
 
 #[derive(Clone, Copy)]

@@ -115,15 +115,15 @@ fn a_number_without_an_angle_or_a_finite_result_is_an_error() {
 #[test]
 fn trigonometric_functions_take_one_number() {
     for name in ["sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh"] {
-        assert_eq!(math(&format!("(#math/{name} 'a)")), "1:1: not a number: a");
-        assert_eq!(math(&format!("(#math/{name} \"1\")")), "1:1: not a number: \"1\"");
+        assert_eq!(math(&format!("(#math/{name} 'a)")), "1:1: not of type :number: a");
+        assert_eq!(math(&format!("(#math/{name} \"1\")")), "1:1: not of type :number: \"1\"");
         assert_eq!(math(&format!("(#math/{name})")), format!("1:1: wrong number of arguments: #/math/{name}"));
     }
     assert_eq!(math("(#math/sin 1 2)"), "1:1: wrong number of arguments: #/math/sin");
     assert_eq!(math("(#math/atan 1 2)"), "1:1: not a keyword: 2");
     assert_eq!(math("(#math/atan 1 :x)"), "1:1: no value for keyword: :x");
     assert_eq!(math("(#math/atan 1 :y 2)"), "1:1: unknown keyword: :y");
-    assert_eq!(math("(#math/atan 1 :x 'a)"), "1:1: not a number: a");
+    assert_eq!(math("(#math/atan 1 :x 'a)"), "1:1: not of type :number: a");
 }
 
 #[test]
@@ -163,8 +163,8 @@ fn log_of_what_has_no_logarithm_is_an_error() {
         ("(#math/log 8 :base 1.0)", "1:1: logarithm to base 1.0"),
         ("(#math/log 8 :base 0)", "1:1: logarithm to base 0"),
         ("(#math/log 8 :base -2)", "1:1: logarithm to base -2"),
-        ("(#math/log 'a)", "1:1: not a number: a"),
-        ("(#math/log 8 :base 'a)", "1:1: not a number: a"),
+        ("(#math/log 'a)", "1:1: not of type :number: a"),
+        ("(#math/log 8 :base 'a)", "1:1: not of type :number: a"),
         ("(#math/log 8 2)", "1:1: not a keyword: 2"),
         ("(#math/log)", "1:1: wrong number of arguments: #/math/log"),
     ]);

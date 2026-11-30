@@ -122,8 +122,8 @@ fn generator_makes_one_of_any_series() {
         ("(collect (generator {a 1 b 2}))", "((a 1) (b 2))"),
         ("(collect (generator (counter 2)))", "(1 2)"),
         ("(let ((g (generator '(a b)))) (list (call g 0) (call g 0) (call g 0) (call g 0)))", "(a b 0 0)"),
-        ("(list\n  (generator 'a))", "3:3: not a list, a vector, a table, a string, an integer or a generator: a"),
-        ("(generator 1.5)", "2:1: not a list, a vector, a table, a string, an integer or a generator: 1.5"),
+        ("(list\n  (generator 'a))", "3:3: not of type :series: a"),
+        ("(generator 1.5)", "2:1: not of type :series: 1.5"),
     ]);
 }
 
@@ -131,7 +131,7 @@ fn generator_makes_one_of_any_series() {
 fn collect_gives_a_list_of_a_series_items() {
     each(&[
         ("(list (collect '(1 2)) (collect 3) (collect {a 1}) (collect (counter 2)))", "((1 2) (0 1 2) ((a 1)) (1 2))"),
-        ("(list\n  (collect 'a))", "3:3: not a list, a vector, a table, a string, an integer or a generator: a"),
+        ("(list\n  (collect 'a))", "3:3: not of type :series: a"),
     ]);
 }
 
@@ -154,13 +154,10 @@ fn generators_wrap_one_another() {
 fn a_generators_errors_stand_where_they_are() {
     each(&[
         ("(for (x (generator (fn (end)\n  (first ())))) x)", "3:3: first of ()"),
-        (
-            "(for (x (fn () 1)) x)",
-            "2:6: not a list, a vector, a table, a string, an integer or a generator: #[function]",
-        ),
+        ("(for (x (fn () 1)) x)", "2:6: not of type :series: #[function]"),
         ("(generator (fn () 1))", "2:1: not a function of one argument: #[function]"),
         ("(for ((a b) (zip 3 (generator (fn (end) (first ()))))) a)", "2:41: first of ()"),
-        ("(collect (map (fn (x) (first x)) (counter 1)))", "2:23: not a list: 1"),
+        ("(collect (map (fn (x) (first x)) (counter 1)))", "2:23: not of type :list: 1"),
     ]);
 }
 
@@ -246,8 +243,8 @@ fn next_gives_a_generators_next_item_until_it_has_none() {
 #[test]
 fn next_takes_a_generator_alone() {
     each(&[
-        ("(next '(1 2))", "2:1: not a generator: (1 2)"),
-        ("(next (fn (end) 1))", "2:1: not a generator: #[function]"),
+        ("(next '(1 2))", "2:1: not of type :generator: (1 2)"),
+        ("(next (fn (end) 1))", "2:1: not of type :generator: #[function]"),
     ]);
 }
 
@@ -292,8 +289,8 @@ fn cycle_of_an_empty_series_has_ended() {
 #[test]
 fn cycle_takes_one_series() {
     for (call, error) in [
-        ("(cycle 'a)", "not a list, a vector, a table, a string, an integer or a generator: a"),
-        ("(cycle 1.5)", "not a list, a vector, a table, a string, an integer or a generator: 1.5"),
+        ("(cycle 'a)", "not of type :series: a"),
+        ("(cycle 1.5)", "not of type :series: 1.5"),
         ("(cycle)", "wrong number of arguments: cycle"),
         ("(cycle '(a) :to 3)", "wrong number of arguments: cycle"),
     ] {

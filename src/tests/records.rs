@@ -29,7 +29,7 @@ fn a_record_is_made_by_keywords() {
         ("(point :x 1 :x 2)", "2:1: given twice: :x"),
         ("(point :x)", "2:1: no value for keyword: :x"),
         ("(point 1 2)", "2:1: not a keyword: 1"),
-        ("(point :x 'a)", "1:29: not a number: a"),
+        ("(point :x 'a)", "1:29: not of type :number: a"),
     ]);
 }
 
@@ -195,25 +195,19 @@ fn type_gives_a_records_full_name() {
 #[test]
 fn nothing_else_goes_into_a_record() {
     each(&[
-        (
-            "(for (x (point :x 1)) x)",
-            "2:6: not a list, a vector, a table, a string, an integer or a generator: #[user/point x 1 y 2]",
-        ),
-        (
-            "(map 'identity (point :x 1))",
-            "2:1: not a list, a vector, a table, a string, an integer or a generator: #[user/point x 1 y 2]",
-        ),
+        ("(for (x (point :x 1)) x)", "2:6: not of type :series: #[user/point x 1 y 2]"),
+        ("(map 'identity (point :x 1))", "2:1: not of type :series: #[user/point x 1 y 2]"),
         ("(let (((x y) (point :x 1))) x)", "2:7: does not match its pattern: #[user/point x 1 y 2]"),
-        ("(list (point :x 1)...)", "2:1: not a list or a vector: #[user/point x 1 y 2]"),
-        ("(with {x 2} (point :x 1))", "2:1: not a table: #[user/point x 1 y 2]"),
-        ("(without (point :x 1) 'x)", "2:1: not a list or a table: #[user/point x 1 y 2]"),
-        ("(only (point :x 1) 'x)", "2:1: not a list or a table: #[user/point x 1 y 2]"),
-        ("(has? (point :x 1) 1)", "2:1: not a list, a vector or a table: #[user/point x 1 y 2]"),
-        ("(length (point :x 1))", "2:1: not a list, a vector, a table or a string: #[user/point x 1 y 2]"),
-        ("(empty? (point :x 1))", "2:1: not a list, a vector, a table or a string: #[user/point x 1 y 2]"),
+        ("(list (point :x 1)...)", "2:1: not of type :sequence: #[user/point x 1 y 2]"),
+        ("(with {x 2} (point :x 1))", "2:1: not of type :table: #[user/point x 1 y 2]"),
+        ("(without (point :x 1) 'x)", "2:1: not of type :list or :table: #[user/point x 1 y 2]"),
+        ("(only (point :x 1) 'x)", "2:1: not of type :list or :table: #[user/point x 1 y 2]"),
+        ("(has? (point :x 1) 1)", "2:1: not of type :sequence or :table: #[user/point x 1 y 2]"),
+        ("(length (point :x 1))", "2:1: not of type :collection: #[user/point x 1 y 2]"),
+        ("(empty? (point :x 1))", "2:1: not of type :collection: #[user/point x 1 y 2]"),
         ("(table (point :x 1) 2)", "2:1: not a key: #[user/point x 1 y 2]"),
         ("(sort (list (point :x 1) (point :x 2)))", "2:1: can't be ordered: #[user/point x 1 y 2]"),
-        ("(+ (point :x 1) 1)", "2:1: not a number: #[user/point x 1 y 2]"),
+        ("(+ (point :x 1) 1)", "2:1: not of type :number: #[user/point x 1 y 2]"),
     ]);
 }
 
@@ -261,8 +255,8 @@ fn with_gives_a_record_with_a_tables_values_in_its_fields() {
         ("(let ((p (point :x 3)) (q (with p {x 1}))) (list p q))", "(#[user/point x 3 y 6] #[user/point x 1 y 6])"),
         ("(with (point :x 3) {x 1 z 2})", "2:1: no such key: z"),
         ("(with (point :x 3) {:x 1})", "2:1: no such key: :x"),
-        ("(with (point :x 3) '(x 1))", "2:1: not a table: (x 1)"),
-        ("(with (point :x 3) (point :x 1))", "2:1: not a table: #[user/point x 1 y 2]"),
+        ("(with (point :x 3) '(x 1))", "2:1: not of type :table: (x 1)"),
+        ("(with (point :x 3) (point :x 1))", "2:1: not of type :table: #[user/point x 1 y 2]"),
     ]);
 }
 
@@ -293,10 +287,10 @@ fn a_field_of_a_type_holds_a_number_of_it() {
             "(7 7.0 2.0)",
         ),
         ("(body :name 1 :id -2 :rgb [1 2 3])", "3:1: out of range for uint32: -2, in field :id"),
-        ("(body :name 1 :id 2.5 :rgb [1 2 3])", "3:1: not an integer: 2.5, in field :id"),
-        ("(body :name 1 :id 'a :rgb [1 2 3])", "3:1: not a number: a, in field :id"),
+        ("(body :name 1 :id 2.5 :rgb [1 2 3])", "3:1: not of type :int: 2.5, in field :id"),
+        ("(body :name 1 :id 'a :rgb [1 2 3])", "3:1: not of type :number: a, in field :id"),
         ("(put b0 'id 4294967296)", "3:1: out of range for uint32: 4_294_967_296"),
-        ("(put b0 'mass 'a)", "3:1: not a number: a"),
+        ("(put b0 'mass 'a)", "3:1: not of type :number: a"),
         ("(list (= b0 (put b0 'mass 0)) (= b0 (put b0 'mass 0.5)) (= b0 (put b0 'id 2)))", "(true false false)"),
         ("(length (distinct (list b0 (put b0 'mass 0) (put b0 'id 2))))", "2"),
         (
@@ -320,10 +314,10 @@ fn a_group_of_numbers_is_given_whole_or_by_its_names() {
         ("(body :name 1 :id 2 :rgb [1 2 3] :g 2)", "3:1: given twice: :g"),
         ("(body :name 1 :id 2 :rgb [1 2 3] :at [1 2] :x 2)", "3:1: given twice: :x"),
         ("(body :name 1 :id 2 :rgb [1 2])", "3:1: lengths differ: 3 and 2, in field :rgb"),
-        ("(body :name 1 :id 2 :rgb '(1 2 3))", "3:1: not a vector: (1 2 3), in field :rgb"),
+        ("(body :name 1 :id 2 :rgb '(1 2 3))", "3:1: not of type :vector: (1 2 3), in field :rgb"),
         ("(body :name 1 :id 2 :rgb [1 2 300])", "3:1: out of range for uint8: 300, in field :rgb"),
         ("(list\n  (body :name 1 :id 2 :r 1 :g 2 :b 300))", "4:3: out of range for uint8: 300, in field :b"),
-        ("(body :name 1 :id 2 :rgb [1 2 3] :x [5 6])", "3:1: not a number: [5 6], in field :x"),
+        ("(body :name 1 :id 2 :rgb [1 2 3] :x [5 6])", "3:1: not of type :number: [5 6], in field :x"),
     ]);
 }
 
@@ -338,8 +332,8 @@ fn a_group_is_read_and_put_whole_or_by_its_names() {
         ("(list (keys b0) (get (put b0 'x 4) 'mass))", "((name id at rgb mass) 0.0)"),
         ("(values b0)", "(a 1 [0.0 0.0] [:uint8 1 2 3] 0.0)"),
         ("(put b0 'rgb [9 9])", "3:1: lengths differ: 3 and 2"),
-        ("(put b0 'rgb 9)", "3:1: not a vector: 9"),
-        ("(put b0 'x [4])", "3:1: not a number: [4]"),
+        ("(put b0 'rgb 9)", "3:1: not of type :vector: 9"),
+        ("(put b0 'x [4])", "3:1: not of type :number: [4]"),
         ("(put b0 'g 256)", "3:1: out of range for uint8: 256"),
         ("(record m (m (vector :float a b c d))) (get (m :m (* (get (m :a 1 :b 0 :c 0 :d 1) 'm) 2)) 'd)", "2.0"),
     ]);
@@ -381,7 +375,7 @@ fn a_default_sees_the_numbers_of_the_groups_before_it() {
             "#[user/a b [1.0 2.0] e [:int8 1 5]]",
         ),
         ("(record a (b (vector :float c) :default [1 2])) (a)", "1:11: lengths differ: 1 and 2, in field :b"),
-        ("(record a (b (vector :float c) :default 5)) (a)", "1:11: not a vector: 5, in field :b"),
+        ("(record a (b (vector :float c) :default 5)) (a)", "1:11: not of type :vector: 5, in field :b"),
         ("(record a (b (vector :float c) :default [1 2])) (a :c 1)", "1:11: lengths differ: 1 and 2, in field :b"),
         ("(record a (b :uint8 :default 300)) (a)", "1:11: out of range for uint8: 300, in field :b"),
         (

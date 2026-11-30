@@ -4,7 +4,7 @@ use std::{array, iter, mem};
 
 use crate::analyzer::items;
 use crate::builtins::{Range, equal};
-use crate::error::ErrorKind;
+use crate::error::Fault;
 use crate::mappings::{gather, pairs};
 use crate::numbers::{is_integer, is_negative, minus, number, order, plus};
 use crate::printer::culprit;
@@ -20,7 +20,7 @@ thread_local! {
     static ASCII: [Rc<String>; 128] = array::from_fn(|code| Rc::new(char::from_u32(code as u32).into_iter().collect()));
 }
 
-pub(crate) fn start(walked: Value) -> Result<Place, ErrorKind> {
+pub(crate) fn start(walked: Value) -> Result<Place, Fault> {
     match walked {
         Value::Integer(end) => Ok([end.saturating_sub(1), 0, 1].map(Value::Integer)),
         Value::Big(_) => Ok([minus(&walked, &Value::Integer(1)), Value::Integer(0), Value::Integer(1)]),
@@ -30,11 +30,11 @@ pub(crate) fn start(walked: Value) -> Result<Place, ErrorKind> {
         Value::Function(ref function) if function.generator => {
             Ok([walked, Value::Symbol(Symbol::fresh(END)), Value::Empty])
         }
-        _ => Err(ErrorKind::NotWalkable(culprit(&walked))),
+        _ => Err(Fault::NotWalkable(culprit(&walked))),
     }
 }
 
-pub(crate) fn beside(walked: Value) -> Result<Place, ErrorKind> {
+pub(crate) fn beside(walked: Value) -> Result<Place, Fault> {
     match walked {
         Value::Cons(_) | Value::Empty | Value::Table(_) | Value::Vector(_) => start(walked),
         Value::Function(ref function) if function.generator => start(walked),
@@ -120,7 +120,7 @@ fn counted(last: &Value, at: &Value, by: &Value) -> Option<(Value, Value)> {
     within.then(|| (at.clone(), plus(at, by)))
 }
 
-pub(crate) fn zip(walked: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn zip(walked: &[Value]) -> Result<Value, Fault> {
     let (first, others) = walked.split_first().expect("a zip has its first");
     let first = iter::once(start(first.clone()));
     let mut places: Vec<Place> = first.chain(others.iter().cloned().map(beside)).collect::<Result<_, _>>()?;
@@ -135,7 +135,7 @@ pub(crate) fn zip(walked: &[Value]) -> Result<Value, ErrorKind> {
     }
 }
 
-pub(crate) fn partition(series: &Value, count: usize, even: bool) -> Result<Value, ErrorKind> {
+pub(crate) fn partition(series: &Value, count: usize, even: bool) -> Result<Value, Fault> {
     let mut place = start(series.clone())?;
     let (mut groups, mut group) = (Vec::new(), Vec::new());
     while let Some(item) = advance(&mut place) {
@@ -151,15 +151,15 @@ pub(crate) fn partition(series: &Value, count: usize, even: bool) -> Result<Valu
     Ok(Value::listed(groups))
 }
 
-pub(crate) fn opened(item: &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn opened(item: &Value) -> Result<Value, Fault> {
     match item {
         Value::Cons(_) | Value::Empty | Value::Vector(_) | Value::Table(_) | Value::String(_) => Ok(item.clone()),
         Value::Function(function) if function.generator => Ok(item.clone()),
-        _ => Err(ErrorKind::NotOpened(culprit(item))),
+        _ => Err(Fault::NotOpened(culprit(item))),
     }
 }
 
-pub(crate) fn chain(series: &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn chain(series: &Value) -> Result<Value, Fault> {
     let mut place = start(series.clone())?;
     let mut chained = Vec::new();
     while let Some(item) = advance(&mut place) {
@@ -171,7 +171,7 @@ pub(crate) fn chain(series: &Value) -> Result<Value, ErrorKind> {
     Ok(Value::listed(chained))
 }
 
-pub(crate) fn flatten(series: &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn flatten(series: &Value) -> Result<Value, Fault> {
     let mut place = start(series.clone())?;
     let mut flat = Vec::new();
     let mut pending = Vec::new();
@@ -188,7 +188,7 @@ pub(crate) fn flatten(series: &Value) -> Result<Value, ErrorKind> {
     Ok(Value::listed(flat))
 }
 
-pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, ErrorKind> {
+pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Fault> {
     let length = to.saturating_sub(from);
     match series {
         Value::Cons(_) | Value::Empty => {
@@ -213,31 +213,31 @@ pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Err
     }
 }
 
-pub(crate) fn take(series: &Value, count: i64) -> Result<Value, ErrorKind> {
+pub(crate) fn take(series: &Value, count: i64) -> Result<Value, Fault> {
     match size(count) {
         taken if count >= 0 => slice(series, 0, taken),
         taken => slice(series, length(series)?.saturating_sub(taken), usize::MAX),
     }
 }
 
-pub(crate) fn drop(series: &Value, count: i64) -> Result<Value, ErrorKind> {
+pub(crate) fn drop(series: &Value, count: i64) -> Result<Value, Fault> {
     match size(count) {
         dropped if count >= 0 => slice(series, dropped, usize::MAX),
         dropped => slice(series, 0, length(series)?.saturating_sub(dropped)),
     }
 }
 
-pub(crate) fn sequence(series: &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn sequence(series: &Value) -> Result<Value, Fault> {
     match series {
         Value::Cons(_) | Value::Empty | Value::String(_) | Value::Vector(_) | Value::Integer(_) | Value::Big(_) => {
             Ok(series.clone())
         }
         Value::Function(function) if function.generator => Ok(series.clone()),
-        _ => Err(ErrorKind::NotASequence(culprit(series))),
+        _ => Err(Fault::NotASequence(culprit(series))),
     }
 }
 
-pub(crate) fn mismatch(left: &Value, right: &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn mismatch(left: &Value, right: &Value) -> Result<Value, Fault> {
     let (mut left, mut right) = (start(sequence(left)?)?, start(sequence(right)?)?);
     let mut at = 0;
     loop {
@@ -249,7 +249,7 @@ pub(crate) fn mismatch(left: &Value, right: &Value) -> Result<Value, ErrorKind> 
     }
 }
 
-pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, Fault> {
     if let (Value::String(text), Value::String(part)) = (series, part) {
         let before = text.find(part.as_str()).map(|end| text[..end].chars().count());
         return Ok(before.map_or(Value::False, position));
@@ -269,8 +269,8 @@ pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, ErrorKind> {
     Ok(Value::Integer(at))
 }
 
-pub(crate) fn replace(series: &Value, part: &Value, new: &Value) -> Result<Value, ErrorKind> {
-    let nothing = || ErrorKind::NothingToReplace(culprit(part));
+pub(crate) fn replace(series: &Value, part: &Value, new: &Value) -> Result<Value, Fault> {
+    let nothing = || Fault::NothingToReplace(culprit(part));
     if let (Value::String(text), Value::String(part), Value::String(new)) = (series, part, new) {
         let part = Some(part.as_str()).filter(|part| !part.is_empty()).ok_or_else(nothing)?;
         return Ok(Value::String(Rc::new(text.replace(part, new))));
@@ -293,7 +293,7 @@ pub(crate) fn replace(series: &Value, part: &Value, new: &Value) -> Result<Value
     gather(series, &replaced)
 }
 
-fn all(series: &Value) -> Result<Vec<Value>, ErrorKind> {
+fn all(series: &Value) -> Result<Vec<Value>, Fault> {
     let mut place = start(sequence(series)?)?;
     Ok(iter::from_fn(|| advance(&mut place)).collect())
 }
@@ -302,7 +302,7 @@ fn position(at: usize) -> Value {
     Value::Integer(i64::try_from(at).expect("a collection fits in memory"))
 }
 
-pub(crate) fn half(series: &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn half(series: &Value) -> Result<Value, Fault> {
     length(series).map(|length| position(length.div_ceil(2)))
 }
 
@@ -310,7 +310,7 @@ fn size(count: i64) -> usize {
     usize::try_from(count.unsigned_abs()).unwrap_or(usize::MAX)
 }
 
-fn length(series: &Value) -> Result<usize, ErrorKind> {
+fn length(series: &Value) -> Result<usize, Fault> {
     Ok(match series {
         Value::String(text) => text.chars().count(),
         Value::Table(table) => table.length(),

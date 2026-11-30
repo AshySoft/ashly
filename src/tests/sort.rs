@@ -86,7 +86,7 @@ fn what_has_no_order_is_an_error() {
         ("(sort '((1 2) (1 a)))", "can't be ordered: a"),
         ("(sort '(1 2) :by (fn (x) {a x}))", "can't be ordered: {a 1}"),
         ("(sort {a 1 :b 2})", "can't be ordered: :b"),
-        ("(sort 'a)", "not a list, a vector, a table, a string, an integer or a generator: a"),
+        ("(sort 'a)", "not of type :series: a"),
         ("(sort '(1) 2)", "not a keyword: 2"),
         ("(sort)", "wrong number of arguments: sort"),
     ] {

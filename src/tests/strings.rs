@@ -74,9 +74,9 @@ fn join_goes_over_any_series() {
 #[test]
 fn join_takes_a_series_and_a_separator() {
     for (call, error) in [
-        ("(join 'a)", "not a list, a vector, a table, a string, an integer or a generator: a"),
-        ("(join '(1) :separator 5)", "not a string: 5"),
-        ("(join '(1) :separator '-)", "not a string: -"),
+        ("(join 'a)", "not of type :series: a"),
+        ("(join '(1) :separator 5)", "not of type :string: 5"),
+        ("(join '(1) :separator '-)", "not of type :string: -"),
         ("(join '(1) \"-\")", "not a keyword: \"-\""),
         ("(join '(1) :by \"-\")", "unknown keyword: :by"),
         ("(join)", "wrong number of arguments: join"),
@@ -115,8 +115,8 @@ fn titlecase_capitalizes_each_word() {
 #[test]
 fn what_changes_case_takes_one_string() {
     for name in ["up-case", "down-case", "title-case"] {
-        assert_eq!(load(&format!("(list\n  ({name} 'elf))")), "2:3: not a string: elf");
-        assert_eq!(load(&format!("({name} '(\"a\"))")), "1:1: not a string: (\"a\")");
+        assert_eq!(load(&format!("(list\n  ({name} 'elf))")), "2:3: not of type :string: elf");
+        assert_eq!(load(&format!("({name} '(\"a\"))")), "1:1: not of type :string: (\"a\")");
         assert_eq!(load(&format!("({name})")), format!("1:1: wrong number of arguments: {name}"));
         assert_eq!(load(&format!("({name} \"a\" \"b\")")), format!("1:1: wrong number of arguments: {name}"));
     }
@@ -157,8 +157,8 @@ fn what_is_printed_before_an_error_is_written() {
 
 #[test]
 fn print_takes_one_value_and_an_end_that_is_a_string() {
-    assert_eq!(printed("(list\n  (print 1 :end 2))"), pair("", "2:3: not a string: 2"));
-    assert_eq!(load("(print 1 :end 'a)"), "1:1: not a string: a");
+    assert_eq!(printed("(list\n  (print 1 :end 2))"), pair("", "2:3: not of type :string: 2"));
+    assert_eq!(load("(print 1 :end 'a)"), "1:1: not of type :string: a");
     assert_eq!(load("(print)"), "1:1: wrong number of arguments: print");
     assert_eq!(load("(print 1 2)"), "1:1: not a keyword: 2");
 }
@@ -249,10 +249,10 @@ fn trim_leaves_out_what_a_function_tells() {
 #[test]
 fn trim_takes_one_string() {
     for options in ["", " :of 'number", " :start false", " :of 'number :end false"] {
-        assert_eq!(load(&format!("(list\n  (trim 'elf{options}))")), "2:3: not a string: elf");
-        assert_eq!(load(&format!("(trim '(1 2){options})")), "1:1: not a string: (1 2)");
+        assert_eq!(load(&format!("(list\n  (trim 'elf{options}))")), "2:3: not of type :string: elf");
+        assert_eq!(load(&format!("(trim '(1 2){options})")), "1:1: not of type :string: (1 2)");
     }
-    assert_eq!(load("(trim \"a\" :of 5)"), "1:1: not a function: 5");
+    assert_eq!(load("(trim \"a\" :of 5)"), "1:1: not of type :fn, :generator or :symbol: 5");
     assert_eq!(load("(trim)"), "1:1: wrong number of arguments: trim");
     assert_eq!(load("(trim \"a\" \"b\")"), "1:1: not a keyword: \"b\"");
 }
@@ -279,7 +279,7 @@ fn lowercase_and_uppercase_tell_a_strings_case() {
 #[test]
 fn lowercase_and_uppercase_take_one_string() {
     for name in ["lowercase?", "uppercase?"] {
-        assert_eq!(load(&format!("(list\n  ({name} 'elf))")), "2:3: not a string: elf");
+        assert_eq!(load(&format!("(list\n  ({name} 'elf))")), "2:3: not of type :string: elf");
         assert_eq!(load(&format!("({name})")), format!("1:1: wrong number of arguments: {name}"));
         assert_eq!(load(&format!("({name} \"a\" \"b\")")), format!("1:1: wrong number of arguments: {name}"));
     }
@@ -313,10 +313,10 @@ fn join_gives_back_what_was_split() {
 #[test]
 fn split_takes_a_string_and_a_separator_that_is_not_empty() {
     for (call, error) in [
-        ("(split '(1 2))", "not a string: (1 2)"),
-        ("(split 'elf)", "not a string: elf"),
+        ("(split '(1 2))", "not of type :string: (1 2)"),
+        ("(split 'elf)", "not of type :string: elf"),
         ("(split \"elf\" :separator \"\")", "nothing to split at: \"\""),
-        ("(split \"elf\" :separator 'l)", "not a string: l"),
+        ("(split \"elf\" :separator 'l)", "not of type :string: l"),
         ("(split \"elf\" :at \"l\")", "unknown keyword: :at"),
         ("(split \"elf\" \"l\")", "not a keyword: \"l\""),
         ("(split)", "wrong number of arguments: split"),
@@ -355,10 +355,10 @@ fn decimals_writes_a_number_rounded_to_a_count_of_them() {
 #[test]
 fn decimals_takes_a_number_and_a_count() {
     for (call, error) in [
-        ("(decimals 'a 2)", "not a number: a"),
-        ("(decimals \"1\" 2)", "not a number: \"1\""),
+        ("(decimals 'a 2)", "not of type :number: a"),
+        ("(decimals \"1\" 2)", "not of type :number: \"1\""),
         ("(decimals 1 -1)", "count below 0: -1"),
-        ("(decimals 1 1.5)", "not an integer: 1.5"),
+        ("(decimals 1 1.5)", "not of type :int: 1.5"),
         ("(decimals 1)", "wrong number of arguments: decimals"),
     ] {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
@@ -391,10 +391,10 @@ fn pad_fills_a_value_up_to_a_width_at_either_side() {
 fn pad_takes_a_value_widths_and_a_character() {
     for (call, error) in [
         ("(pad 1 :start -1)", "count below 0: -1"),
-        ("(pad 1 :end 1.5)", "not an integer: 1.5"),
+        ("(pad 1 :end 1.5)", "not of type :int: 1.5"),
         ("(pad 1 :with \"\")", "not a string of one character: \"\""),
         ("(pad 1 :with \"ab\")", "not a string of one character: \"ab\""),
-        ("(pad 1 :with 0)", "not a string: 0"),
+        ("(pad 1 :with 0)", "not of type :string: 0"),
         ("(pad 1 :left 3)", "unknown keyword: :left"),
         ("(pad 1 3)", "not a keyword: 3"),
         ("(pad)", "wrong number of arguments: pad"),
@@ -427,8 +427,8 @@ fn a_strings_characters_are_told_by_kind() {
 #[test]
 fn what_tells_characters_takes_one_string() {
     for name in ["alpha?", "digit?", "alphanumeric?", "whitespace?", "ascii?"] {
-        assert_eq!(load(&format!("(list\n  ({name} 'elf))")), "2:3: not a string: elf");
-        assert_eq!(load(&format!("({name} 4)")), "1:1: not a string: 4");
+        assert_eq!(load(&format!("(list\n  ({name} 'elf))")), "2:3: not of type :string: elf");
+        assert_eq!(load(&format!("({name} 4)")), "1:1: not of type :string: 4");
         assert_eq!(load(&format!("({name})")), format!("1:1: wrong number of arguments: {name}"));
         assert_eq!(load(&format!("({name} \"a\" \"b\")")), format!("1:1: wrong number of arguments: {name}"));
     }

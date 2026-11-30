@@ -25,8 +25,8 @@ fn call_resolves_a_symbol_naming_a_builtin_function() {
 #[test]
 fn call_refuses_a_value_that_names_no_function() {
     for (function, error) in [
-        ("1", "not a function: 1"),
-        (":first", "not a function: :first"),
+        ("1", "not of type :fn, :generator or :symbol: 1"),
+        (":first", "not of type :fn, :generator or :symbol: :first"),
         ("'#user/f", "undefined function: f"),
         ("'#lib/other/f", "undefined function: #lib/other/f"),
         ("'/f", "undefined function: #//f"),
@@ -50,21 +50,21 @@ fn return_from_a_block_that_has_exited_is_an_error() {
 
 #[test]
 fn a_builtin_functions_error_names_the_form_that_called_it() {
-    assert_eq!(load("(begin\n  (first 1))"), "2:3: not a list: 1");
-    assert_eq!(load("(fn f (x) (call 'first x))\n(f 1)"), "1:11: not a list: 1");
+    assert_eq!(load("(begin\n  (first 1))"), "2:3: not of type :list: 1");
+    assert_eq!(load("(fn f (x) (call 'first x))\n(f 1)"), "1:11: not of type :list: 1");
 }
 
 #[test]
 fn an_error_naming_a_value_or_a_name_prints_it_whole() {
     let whole = format!("({})", "elf ".repeat(100).trim_end());
-    assert_eq!(load(&format!("(+ '{whole})")), format!("1:1: not a number: {whole}"));
+    assert_eq!(load(&format!("(+ '{whole})")), format!("1:1: not of type :number: {whole}"));
     let name = "a".repeat(200);
     assert_eq!(load(&format!("({name})")), format!("1:1: undefined function: {name}"));
 }
 
 #[test]
 fn an_error_naming_a_value_shows_each_line_break_as_one_character_written_backslash_n() {
-    assert_eq!(load("(first \"one\ntwo\")"), r#"1:1: not a list: "one\ntwo""#);
+    assert_eq!(load("(first \"one\ntwo\")"), r#"1:1: not of type :list: "one\ntwo""#);
 }
 
 #[test]
@@ -72,7 +72,6 @@ fn each_builtin_function_refuses_a_wrong_number_of_arguments() {
     let calls = [
         "(call)",
         "(error)",
-        "(error \"a\" \"b\")",
         "(cons 1)",
         "(first)",
         "(rest 1 2)",
@@ -107,7 +106,7 @@ fn error_stops_the_script_with_its_message() {
 
 #[test]
 fn error_takes_only_a_string() {
-    assert_eq!(load("(error 'oops)"), "1:1: not a string: oops");
+    assert_eq!(load("(error 'oops)"), "1:1: not of type :string: oops");
 }
 
 #[test]
@@ -143,11 +142,11 @@ fn apply_is_a_name_like_any_other() {
 #[test]
 fn cons_onto_anything_but_a_list_is_an_error() {
     for value in ["2", "1.5", "a", ":a", "\"s\"", "{a 1}", "true", "false"] {
-        let error = format!("1:1: not a list: {value}");
+        let error = format!("1:1: not of type :list: {value}");
         assert_eq!(load(&format!("(cons 1 '{value})")), error);
         assert_eq!(load(&format!("(call 'cons 1 '{value})")), error);
     }
-    assert_eq!(load("(fn f (x)\n  (cons 1 x))\n(f 2)"), "2:3: not a list: 2");
+    assert_eq!(load("(fn f (x)\n  (cons 1 x))\n(f 2)"), "2:3: not of type :list: 2");
 }
 
 #[test]
@@ -200,7 +199,7 @@ fn a_prefix_is_a_symbol_or_a_string_that_with_a_count_reads_as_a_plain_name() {
     assert_eq!(load("(gensym :prefix \"\")"), "1:1: not a name: \"\"");
     assert_eq!(load("(gensym :prefix '-)"), "1:1: not a name: -");
     assert_eq!(load("(gensym :prefix '#user/a)"), "1:1: not a name: #user/a");
-    assert_eq!(load("(gensym :prefix 1)"), "1:1: not a symbol or a string: 1");
+    assert_eq!(load("(gensym :prefix 1)"), "1:1: not of type :symbol, :keyword or :string: 1");
     assert_eq!(load("(gensym 1)"), "1:1: not a keyword: 1");
 }
 
@@ -274,7 +273,7 @@ fn append_adds_elements_at_the_end() {
             "(list (append '(a) '(b c)...) (append () '(a)...) (append '(a) ()...) (append () [:int64]...))",
             "((a b c) (a) (a) ())",
         ),
-        ("(append '(a (b))...)", "1:1: not a list or a vector: a"),
+        ("(append '(a (b))...)", "1:1: not of type :sequence: a"),
         ("(append '((a b) c d)...)", "(a b c d)"),
         (
             "(list (call 'append '(a) 'b) (call 'append '(a) '(b c)...) (reduce 'append '(1 2 3) ()))",
@@ -304,11 +303,11 @@ fn append_leaves_the_lists_it_joins_unchanged() {
 
 #[test]
 fn append_takes_a_list_or_a_vector_and_spreads_lists_and_vectors() {
-    assert_eq!(load("(append 1 'a)"), "1:1: not a list or a vector: 1");
-    assert_eq!(load("(append {a 1} 'b)"), "1:1: not a list or a vector: {a 1}");
-    assert_eq!(load("(append \"ab\" \"c\")"), "1:1: not a list or a vector: \"ab\"");
-    assert_eq!(load("(append '(a) 'b... 'c)"), "1:1: not a list or a vector: b");
-    assert_eq!(load("(append '(a) '(b)... {c 1}... 5...)"), "1:1: not a list or a vector: {c 1}");
+    assert_eq!(load("(append 1 'a)"), "1:1: not of type :sequence: 1");
+    assert_eq!(load("(append {a 1} 'b)"), "1:1: not of type :sequence: {a 1}");
+    assert_eq!(load("(append \"ab\" \"c\")"), "1:1: not of type :sequence: \"ab\"");
+    assert_eq!(load("(append '(a) 'b... 'c)"), "1:1: not of type :sequence: b");
+    assert_eq!(load("(append '(a) '(b)... {c 1}... 5...)"), "1:1: not of type :sequence: {c 1}");
     assert_eq!(load("(append)"), "1:1: wrong number of arguments: append");
 }
 
@@ -432,7 +431,7 @@ fn a_first_call_that_gives_no_value_is_made_again() {
 
 #[test]
 fn once_takes_one_function() {
-    assert_eq!(load("(call (once 5))"), "1:1: not a function: 5");
+    assert_eq!(load("(call (once 5))"), "1:1: not of type :fn, :generator or :symbol: 5");
     assert_eq!(load("(call (once (fn (x) x)))"), "1:1: wrong number of arguments: fn");
     assert_eq!(load("(once)"), "1:1: wrong number of arguments: once");
     assert_eq!(load("(once 'f 'g)"), "1:1: wrong number of arguments: once");
@@ -516,10 +515,10 @@ fn partials_other_forms_are_evaluated_once_in_order_when_it_is_made() {
 fn partials_function_is_named_as_its_file_reads_it_or_called_through_cores_call() {
     assert_eq!(load("(flet ((twice (x y) (* x y 2))) (call (partial twice 3) 4))"), "24");
     assert_eq!(load("(fn call (x...) 'mine) (map (partial (is 3)) '(3 4))"), "(true false)");
-    assert_eq!(load("(partial)"), "1:1: wrong number of arguments: partial");
+    assert_eq!(load("(partial)"), "1:1: malformed partial");
 }
 
 #[test]
 fn compose_takes_one_function_or_more() {
-    assert_eq!(load("(compose)"), "1:1: wrong number of arguments: compose");
+    assert_eq!(load("(compose)"), "1:1: malformed compose");
 }

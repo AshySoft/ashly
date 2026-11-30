@@ -4,7 +4,7 @@ use std::iter;
 
 use crate::analyzer::items;
 use crate::builtins::Comparison;
-use crate::error::ErrorKind;
+use crate::error::Fault;
 use crate::mappings::gather;
 use crate::numbers::{number, order};
 use crate::printer::{Culprit, culprit};
@@ -22,7 +22,7 @@ enum Kind {
     Unordered,
 }
 
-pub(crate) fn sort(series: &Value, keys: &Value, reverse: bool) -> Result<Value, ErrorKind> {
+pub(crate) fn sort(series: &Value, keys: &Value, reverse: bool) -> Result<Value, Fault> {
     let mut place = start(series.clone())?;
     let unsorted: Vec<Value> = iter::from_fn(|| advance(&mut place)).collect();
     let keys: Vec<&Value> =
@@ -35,12 +35,12 @@ pub(crate) fn sort(series: &Value, keys: &Value, reverse: bool) -> Result<Value,
         compare(keys[left], keys[right], &odd)
     });
     match odd.into_inner() {
-        Some(odd) => Err(ErrorKind::Unordered(odd)),
+        Some(odd) => Err(Fault::Unordered(odd)),
         None => gather(series, &order.into_iter().map(|at| unsorted[at].clone()).collect::<Vec<_>>()),
     }
 }
 
-pub(crate) fn ordered(comparison: Comparison, values: &[Value]) -> Result<bool, ErrorKind> {
+pub(crate) fn ordered(comparison: Comparison, values: &[Value]) -> Result<bool, Fault> {
     if let [left, right] = values
         && let (Some(left), Some(right)) = (number(left), number(right))
     {
@@ -54,7 +54,7 @@ pub(crate) fn ordered(comparison: Comparison, values: &[Value]) -> Result<bool, 
     Ok(ordered)
 }
 
-pub(crate) fn extreme(comparison: Comparison, values: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn extreme(comparison: Comparison, values: &[Value]) -> Result<Value, Fault> {
     check(values)?;
     let mut extreme = &values[0];
     for value in &values[1..] {
@@ -65,21 +65,21 @@ pub(crate) fn extreme(comparison: Comparison, values: &[Value]) -> Result<Value,
     Ok(extreme.clone())
 }
 
-fn check<'a>(values: impl IntoIterator<Item = &'a Value>) -> Result<(), ErrorKind> {
+fn check<'a>(values: impl IntoIterator<Item = &'a Value>) -> Result<(), Fault> {
     let mut same = None;
     for value in values {
         let kind = kind(value);
         if kind == Kind::Unordered || *same.get_or_insert(kind) != kind {
-            return Err(ErrorKind::Unordered(culprit(value)));
+            return Err(Fault::Unordered(culprit(value)));
         }
     }
     Ok(())
 }
 
-fn compared(left: &Value, right: &Value) -> Result<Ordering, ErrorKind> {
+fn compared(left: &Value, right: &Value) -> Result<Ordering, Fault> {
     let odd = Odd::default();
     let order = compare(left, right, &odd);
-    odd.into_inner().map_or(Ok(order), |odd| Err(ErrorKind::Unordered(odd)))
+    odd.into_inner().map_or(Ok(order), |odd| Err(Fault::Unordered(odd)))
 }
 
 fn kind(value: &Value) -> Kind {

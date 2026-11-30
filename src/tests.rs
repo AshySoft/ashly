@@ -16,6 +16,7 @@ mod forms;
 mod generators;
 mod host;
 mod inlined_records;
+mod kinds;
 mod lists;
 mod literals;
 mod load;

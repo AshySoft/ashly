@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::analyzer::items;
 use crate::builtins::equal_to;
-use crate::error::ErrorKind;
+use crate::error::Fault;
 use crate::printer::culprit;
 use crate::strings::write_text;
 use crate::table::{Table, contents};
@@ -33,12 +33,12 @@ impl Index {
     }
 }
 
-pub(crate) fn lookup<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a Value>, ErrorKind> {
+pub(crate) fn lookup<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a Value>, Fault> {
     if let Value::Table(table) = mapping {
         return table.get(key);
     }
     if !mapping.is_list() {
-        return Err(ErrorKind::NotKeyed(culprit(mapping)));
+        return Err(Fault::NotKeyed(culprit(mapping)));
     }
     let same = equal_to(key);
     for association in associations(mapping, paired(mapping)) {
@@ -50,23 +50,23 @@ pub(crate) fn lookup<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a V
     Ok(None)
 }
 
-pub(crate) fn get(mapping: &Value, key: &Value) -> Result<Value, ErrorKind> {
-    lookup(mapping, key)?.cloned().ok_or_else(|| ErrorKind::NoKey(culprit(key)))
+pub(crate) fn get(mapping: &Value, key: &Value) -> Result<Value, Fault> {
+    lookup(mapping, key)?.cloned().ok_or_else(|| Fault::NoKey(culprit(key)))
 }
 
-pub(crate) fn get_each(mapping: &Value, keys: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn get_each(mapping: &Value, keys: &[Value]) -> Result<Value, Fault> {
     if !mapping.is_list() {
-        of(mapping).map_err(|_| ErrorKind::NotKeyed(culprit(mapping)))?;
+        of(mapping).map_err(|_| Fault::NotKeyed(culprit(mapping)))?;
     }
     let values: Vec<Value> = keys.iter().map(|key| get(mapping, key)).collect::<Result<_, _>>()?;
     Ok(Value::listed(values))
 }
 
-pub(crate) fn pairs(mapping: &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn pairs(mapping: &Value) -> Result<Value, Fault> {
     each(mapping, |(key, value)| Value::listed([key.clone(), value.clone()]))
 }
 
-pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Result<Value, ErrorKind> {
+pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Result<Value, Fault> {
     let parts: Vec<Value> = match mapping {
         Value::Table(table) => table.entries().map(part).collect(),
         Value::Record(record) => {
@@ -76,7 +76,7 @@ pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Resul
             let held = associations(mapping, paired(mapping));
             held.map(|held| held.map(part)).collect::<Result<_, _>>()?
         }
-        other => return Err(ErrorKind::NotAMappingOrRecord(culprit(other))),
+        other => return Err(Fault::NotAMappingOrRecord(culprit(other))),
     };
     Ok(Value::listed(parts))
 }
@@ -89,65 +89,65 @@ pub(crate) fn is_plist(value: &Value) -> bool {
     value.is_list() && !paired(value) && associations(value, false).all(|held| held.is_ok())
 }
 
-fn read(list: &Value) -> Result<impl Iterator<Item = Result<Association<'_>, ErrorKind>>, ErrorKind> {
-    if list.is_list() { Ok(associations(list, paired(list))) } else { Err(ErrorKind::NotAMapping(culprit(list))) }
+fn read(list: &Value) -> Result<impl Iterator<Item = Result<Association<'_>, Fault>>, Fault> {
+    if list.is_list() { Ok(associations(list, paired(list))) } else { Err(Fault::NotAMapping(culprit(list))) }
 }
 
 fn paired(list: &Value) -> bool {
     matches!(list, Value::Cons(cell) if matches!(cell.first, Value::Cons(_)))
 }
 
-fn associations(list: &Value, paired: bool) -> impl Iterator<Item = Result<Association<'_>, ErrorKind>> {
+fn associations(list: &Value, paired: bool) -> impl Iterator<Item = Result<Association<'_>, Fault>> {
     let mut parts = items(list);
     iter::from_fn(move || {
         let held = parts.next()?;
         Some(if paired {
             pair(held)
         } else if held.is_key() {
-            parts.next().map(|value| (held, value)).ok_or_else(|| ErrorKind::NoKeyValue(culprit(held)))
+            parts.next().map(|value| (held, value)).ok_or_else(|| Fault::NoKeyValue(culprit(held)))
         } else {
-            Err(ErrorKind::NotAKey(culprit(held)))
+            Err(Fault::NotAKey(culprit(held)))
         })
     })
 }
 
-fn pair(list: &Value) -> Result<Association<'_>, ErrorKind> {
+fn pair(list: &Value) -> Result<Association<'_>, Fault> {
     let mut parts = items(list);
     match (parts.next(), parts.next(), parts.next()) {
         (Some(key), Some(value), None) => Ok((key, value)),
-        _ => Err(ErrorKind::NotAPair(culprit(list))),
+        _ => Err(Fault::NotAPair(culprit(list))),
     }
 }
 
-pub(crate) fn table(parts: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn table(parts: &[Value]) -> Result<Value, Fault> {
     let (pairs, rest) = parts.as_chunks();
     let mut table = Table::sized(pairs.len());
     for [key, value] in pairs {
         table.insert(key.clone(), value.clone())?;
     }
     match rest {
-        [key] => Err(ErrorKind::NoKeyValue(culprit(key))),
+        [key] => Err(Fault::UnpairedKey(culprit(key))),
         _ => Ok(made(table)),
     }
 }
 
-pub(crate) fn with(mappings: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn with(mappings: &[Value]) -> Result<Value, Fault> {
     match &mappings[0] {
         Value::Cons(_) | Value::Empty => merge(mappings),
-        other => Err(ErrorKind::NotAMappingOrRecord(culprit(other))),
+        other => Err(Fault::NotAMappingOrRecord(culprit(other))),
     }
 }
 
-pub(crate) fn put_entry(list: &mut Value, key: &Value, value: &Value) -> Result<(), ErrorKind> {
+pub(crate) fn put_entry(list: &mut Value, key: &Value, value: &Value) -> Result<(), Fault> {
     if let Value::Empty = list {
-        return Err(ErrorKind::Shapeless);
+        return Err(Fault::Shapeless);
     }
     let entry = self::list(&[(key, value)], paired(list));
     *list = merge(&[list.clone(), entry])?;
     Ok(())
 }
 
-pub(crate) fn put_key(table: &mut Rc<Table>, key: &Value, value: &Value) -> Result<(), ErrorKind> {
+pub(crate) fn put_key(table: &mut Rc<Table>, key: &Value, value: &Value) -> Result<(), Fault> {
     if let Some(table) = Rc::get_mut(table) {
         table.insert(key.clone(), value.clone())?;
         table.position = None;
@@ -157,7 +157,7 @@ pub(crate) fn put_key(table: &mut Rc<Table>, key: &Value, value: &Value) -> Resu
     changed(table, room).insert(key.clone(), value.clone())
 }
 
-pub(crate) fn take_all(table: &mut Rc<Table>, others: &[Value]) -> Result<(), ErrorKind> {
+pub(crate) fn take_all(table: &mut Rc<Table>, others: &[Value]) -> Result<(), Fault> {
     let others: Vec<&Table> = others.iter().map(of).collect::<Result<_, _>>()?;
     let table = changed(table, others.iter().map(|other| other.length()).sum());
     for other in others {
@@ -175,9 +175,9 @@ pub(crate) fn changed(table: &mut Rc<Table>, room: usize) -> &mut Table {
     table
 }
 
-fn merge(lists: &[Value]) -> Result<Value, ErrorKind> {
+fn merge(lists: &[Value]) -> Result<Value, Fault> {
     if let Some(other) = lists.iter().find(|list| !list.is_list()) {
-        return Err(ErrorKind::NotAList(culprit(other)));
+        return Err(Fault::NotAList(culprit(other)));
     }
     let paired = lists.iter().find(|list| !matches!(list, Value::Empty)).is_some_and(paired);
     let (mut merged, mut turns): (Vec<Association>, Vec<usize>) = (Vec::new(), Vec::new());
@@ -201,19 +201,19 @@ fn merge(lists: &[Value]) -> Result<Value, ErrorKind> {
     Ok(list(&merged, paired))
 }
 
-pub(crate) fn without(mapping: &Value, keys: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn without(mapping: &Value, keys: &[Value]) -> Result<Value, Fault> {
     let Value::Table(table) = mapping else { return split(mapping, keys, false) };
     let mut table = Table::clone(table);
     keys.iter().try_for_each(|key| table.remove(key))?;
     Ok(made(table))
 }
 
-pub(crate) fn only(mapping: &Value, keys: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn only(mapping: &Value, keys: &[Value]) -> Result<Value, Fault> {
     let Value::Table(table) = mapping else { return split(mapping, keys, true) };
     table.only(keys).map(made)
 }
 
-fn split(mapping: &Value, keys: &[Value], keeps: bool) -> Result<Value, ErrorKind> {
+fn split(mapping: &Value, keys: &[Value], keeps: bool) -> Result<Value, Fault> {
     let mut named = Index::default();
     for (at, key) in keys.iter().enumerate() {
         named.add(key, at, |at| &keys[at]);
@@ -237,7 +237,7 @@ fn list(associations: &[Association<'_>], paired: bool) -> Value {
     }
 }
 
-pub(crate) fn gather(given: &Value, series: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn gather(given: &Value, series: &[Value]) -> Result<Value, Fault> {
     Ok(match given {
         Value::Table(_) => {
             let mut table = Table::sized(series.len());
@@ -264,9 +264,9 @@ fn made(mut table: Table) -> Value {
     Value::Table(Rc::new(table))
 }
 
-pub(crate) fn of(value: &Value) -> Result<&Table, ErrorKind> {
+pub(crate) fn of(value: &Value) -> Result<&Table, Fault> {
     match value {
         Value::Table(table) => Ok(table),
-        _ => Err(ErrorKind::NotATable(culprit(value))),
+        _ => Err(Fault::NotATable(culprit(value))),
     }
 }

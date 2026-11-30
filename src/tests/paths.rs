@@ -32,10 +32,10 @@ fn get_with_several_keys_goes_on_from_each_value() {
         ("(get (get bob 'left) 'hand 'fingers)", "1"),
         ("(get (get bob 'arms 0) 'hand 'fingers)", "1"),
         ("(get t 'a 'z 'c)", "7:1: no such key: z"),
-        ("(get t 'a 'b 'c 'd)", "7:1: not a list, a vector, a table or a record: 1"),
+        ("(get t 'a 'b 'c 'd)", "7:1: not of type :sequence, :table or a record: 1"),
         ("(get t 'v 3)", "7:1: no such element: 3"),
         ("(get bob 'arms 2 'hand)", "7:1: no such element: 2"),
-        ("(get bob 'arms 'x)", "7:1: not an integer: x"),
+        ("(get bob 'arms 'x)", "7:1: not of type :int: x"),
         ("(get t ()...)", "7:1: wrong number of arguments: get"),
     ]);
 }
@@ -51,7 +51,7 @@ fn has_key_with_several_keys_tells_whether_get_would_find_the_last() {
             "(list (has-key? bob 'left 'hand 'grip) (has-key? bob 'left 'hand 'x) (has-key? bob 'arms 1) (has-key? bob 'arms 2 'hand))",
             "(true false true false)",
         ),
-        ("(has-key? t 'a 'b 'c 'd)", "7:1: not a list, a vector, a table or a record: 1"),
+        ("(has-key? t 'a 'b 'c 'd)", "7:1: not of type :sequence, :table or a record: 1"),
         ("(has-key? t)", "7:1: wrong number of arguments: has-key?"),
     ]);
 }
@@ -86,15 +86,15 @@ fn put_with_several_keys_changes_what_they_lead_to() {
 fn an_error_of_put_with_several_keys_leaves_everything_as_it_was() {
     for (form, error) in [
         ("(put t 'a 'z 'c 1)", "no such key: z"),
-        ("(put t 'a 'b 'c 'd 1)", "not a list, a vector, a table or a record: 1"),
+        ("(put t 'a 'b 'c 'd 1)", "not of type :sequence, :table or a record: 1"),
         ("(put t 'v 3 1)", "no such element: 3"),
-        ("(put t 'v 0 'a)", "not a number: a"),
+        ("(put t 'v 0 'a)", "not of type :number: a"),
         ("(put t 'bob 'left 'hand 'fingers 300)", "out of range for uint8: 300"),
         ("(put t 'bob 'left 'hand 'x 3)", "no such key: x"),
-        ("(put t 'bob 'left 'hand 'fingers 'x 3)", "not a list, a vector, a table or a record: 1"),
+        ("(put t 'bob 'left 'hand 'fingers 'x 3)", "not of type :sequence, :table or a record: 1"),
         ("(put t 'bob 'arms 2 'length 3)", "no such element: 2"),
         ("(put t 'bob 'left 5)", "not of type #user/arm: 5"),
-        ("(put t 0 0 'length 'a)", "not a number: a"),
+        ("(put t 0 0 'length 'a)", "not of type :number: a"),
         ("(put t 'l 'k '(b) 'x)", "not a key: (b)"),
     ] {
         let mut interpreter = interpreter();

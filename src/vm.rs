@@ -11,7 +11,7 @@ use crate::change::computed;
 use crate::code::{
     Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Site, Slot, Slow, Tail, Update, Upvalue,
 };
-use crate::error::{CORE_SOURCE, Error, ErrorKind, Position, home};
+use crate::error::{CORE_SOURCE, Error, ErrorKind, Fault, Position, home};
 use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules::{self, CORE};
@@ -400,17 +400,25 @@ impl Interpreter {
         self.run(Rc::new(Code::calling(function, arguments, name, at)))
     }
 
-    fn fail(&self, kind: ErrorKind) -> Error {
+    fn fail(&self, kind: Fault) -> Error {
         self.fail_at(kind, self.machine.current.at())
     }
 
-    fn fail_binding(&self, kind: ErrorKind, called: bool) -> Error {
+    fn fail_binding(&self, kind: Fault, called: bool) -> Error {
         let Machine { current, waiting, .. } = &self.machine;
         let call = current.tail_called.or_else(|| waiting.last().map(Frame::at)).filter(|_| called);
+        let kind = if called { self.unfit(&current.code, kind) } else { kind };
         self.fail_at(kind, call.unwrap_or_else(|| current.at()))
     }
 
-    fn fail_at(&self, kind: ErrorKind, at: Position) -> Error {
+    fn unfit(&self, code: &Code, kind: Fault) -> Fault {
+        match &code.name {
+            Some(name) if code.core_macro => Fault::Malformed(self.called(name)),
+            _ => kind,
+        }
+    }
+
+    fn fail_at(&self, kind: Fault, at: Position) -> Error {
         let mut shown = self.places(at);
         let first = shown.next().unwrap_or(at);
         shown.fold(kind.at(first), Error::called_from)
@@ -440,7 +448,7 @@ impl Interpreter {
     }
 
     fn undefined_function(&self, global: usize) -> Error {
-        self.fail(ErrorKind::UndefinedFunction(self.called(&self.operators.names[global])))
+        self.fail(Fault::UndefinedFunction(self.called(&self.operators.names[global])))
     }
 
     fn steps(&mut self) -> Result<Value, Error> {
@@ -938,7 +946,7 @@ impl Interpreter {
     fn stopped(&mut self, pc: usize) -> Error {
         self.stop.store(false, Ordering::Relaxed);
         self.machine.current.pc = pc;
-        self.fail(ErrorKind::Stopped)
+        self.fail(Fault::Stopped)
     }
 
     fn cold(&mut self, cold: usize, code: &Code, base: usize) -> Result<(), Error> {
@@ -1112,7 +1120,7 @@ impl Interpreter {
                 let key = m.pop();
                 let mut values = code.cases[table].iter();
                 let Some((_, target)) = values.find(|(value, _)| equal_atoms(value, &key)) else {
-                    return Err(self.fail(ErrorKind::NoCase(culprit(&key))));
+                    return Err(self.fail(Fault::NoCase(culprit(&key))));
                 };
                 m.current.pc = *target;
             }
@@ -1133,7 +1141,7 @@ impl Interpreter {
                 let start = m.stack.len() - count;
                 let range = match &m.stack[start..] {
                     [first, last, options @ ..] => Range::of(first, last, options),
-                    _ => Err(ErrorKind::ArgumentCount(culprit("range"))),
+                    _ => Err(Fault::ArgumentCount(culprit("range"))),
                 };
                 let place = range.map_err(|kind| self.fail(kind)).map(walk::count)?;
                 let m = &mut self.machine;
@@ -1191,7 +1199,7 @@ impl Interpreter {
             Slow::History => self.history_value()?,
             Slow::Print => {
                 let (end, value) = (m.pop(), m.pop());
-                let Value::String(end) = &end else { return Err(self.fail(ErrorKind::NotAString(culprit(&end)))) };
+                let Value::String(end) = &end else { return Err(self.fail(Fault::NotAString(culprit(&end)))) };
                 if let (Some(output), Printing::Shown(left)) = (&mut self.output, self.printing) {
                     let (shown, rest) = shown_print(&value, end, left);
                     output(&shown);
@@ -1202,7 +1210,7 @@ impl Interpreter {
                     pieces.send();
                     if printed.is_err() {
                         self.stop.store(false, Ordering::Relaxed);
-                        return Err(self.fail(ErrorKind::Stopped));
+                        return Err(self.fail(Fault::Stopped));
                     }
                 }
                 self.machine.stack.push(value);
@@ -1245,7 +1253,7 @@ impl Interpreter {
                 match &value {
                     Value::Cons(_) | Value::Empty => m.building().extend(items(&value).cloned()),
                     Value::Vector(vector) => m.building().extend(vector.values()),
-                    _ => return Err(self.fail(ErrorKind::NotAListOrVector(culprit(&value)))),
+                    _ => return Err(self.fail(Fault::NotAListOrVector(culprit(&value)))),
                 }
             }
             Slow::ListEnd => {
@@ -1328,12 +1336,12 @@ impl Interpreter {
             }
             Slow::Missing(keyword) => {
                 let keyword = Value::Keyword(code.symbols[keyword].clone());
-                return Err(self.fail_binding(ErrorKind::NotGiven(culprit(keyword)), true));
+                return Err(self.fail_binding(Fault::NotGiven(culprit(keyword)), true));
             }
             Slow::Match { required, tail, called } => {
                 let value = m.pop();
                 if !m.matched(&value, required, tail) {
-                    return Err(self.fail_binding(ErrorKind::NoMatch(culprit(&value)), called));
+                    return Err(self.fail_binding(Fault::NoMatch(culprit(&value)), called));
                 }
             }
             Slow::EndKeys => m.end_keys(),
@@ -1347,7 +1355,7 @@ impl Interpreter {
         let value = m.pop();
         let tag = Rc::clone(m.upvalue(access).tag());
         let Some(index) = m.catches.iter().rposition(|catch| Rc::ptr_eq(&catch.tag, &tag)) else {
-            return Err(self.fail(ErrorKind::BlockExited(culprit(tag.name()))));
+            return Err(self.fail(Fault::BlockExited(culprit(tag.name()))));
         };
         let catch = m.catches.swap_remove(index);
         m.catches.truncate(index);
@@ -1375,10 +1383,10 @@ impl Interpreter {
     fn in_module(&mut self) -> Result<(), Error> {
         let module = self.machine.pop();
         if !self.entering {
-            return Err(self.fail(ErrorKind::Misplaced("in-module")));
+            return Err(self.fail(Fault::Misplaced("in-module")));
         }
-        let Value::Symbol(name) = &module else { return Err(self.fail(ErrorKind::NotAModule(culprit(&module)))) };
-        self.switch_module(name.name()).map_err(|kind| self.fail(kind))?;
+        let Value::Symbol(name) = &module else { return Err(self.fail(Fault::NotAModule(culprit(&module)))) };
+        self.switch_to(name.name()).map_err(|kind| self.fail(kind))?;
         self.machine.stack.push(Value::True);
         Ok(())
     }
@@ -1388,9 +1396,9 @@ impl Interpreter {
         let found = match &number {
             Value::Integer(number) => usize::try_from(*number).ok().and_then(|number| self.historic(number)),
             Value::Big(_) => None,
-            _ => return Err(self.fail(ErrorKind::NotAnInteger(culprit(&number)))),
+            _ => return Err(self.fail(Fault::NotAnInteger(culprit(&number)))),
         };
-        let value = found.cloned().ok_or_else(|| self.fail(ErrorKind::NotInHistory(culprit(&number))))?;
+        let value = found.cloned().ok_or_else(|| self.fail(Fault::NotInHistory(culprit(&number))))?;
         self.machine.stack.push(value);
         Ok(())
     }
@@ -1548,9 +1556,9 @@ impl Interpreter {
             Err(unfit) => {
                 let name = self.called(&self.operators.names[global]);
                 Err(self.fail(match unfit {
-                    Unfit::Count => ErrorKind::ArgumentCount(name),
-                    Unfit::None(types) => ErrorKind::NoMethod(name, types),
-                    Unfit::Neither(clash) => ErrorKind::NeitherCloser(name, clash),
+                    Unfit::Count => Fault::ArgumentCount(name),
+                    Unfit::None(types) => Fault::NoMethod(name, types),
+                    Unfit::Neither(clash) => Fault::NeitherCloser(name, clash),
                 }))
             }
         }
@@ -1574,8 +1582,8 @@ impl Interpreter {
             Err(clash) => {
                 let name = self.called(&self.operators.names[*global]);
                 Err(self.fail(match clash {
-                    Clash::Count(count) => ErrorKind::MethodCount(name, count),
-                    Clash::Twice => ErrorKind::DefinedTwice(name),
+                    Clash::Count(count) => Fault::MethodCount(name, count),
+                    Clash::Twice => Fault::DefinedTwice(name),
                 }))
             }
         }
@@ -1617,7 +1625,7 @@ impl Interpreter {
     fn enter_fully(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
         if !accepts(code.required, code.more, count) {
             let called = code.name.as_ref().map_or_else(|| culprit(code.called()), |name| self.called(name));
-            return Err(self.fail(ErrorKind::ArgumentCount(called)));
+            return Err(self.fail(self.unfit(&code, Fault::ArgumentCount(called))));
         }
         let cells = code.cells;
         let m = &mut self.machine;
@@ -1625,7 +1633,7 @@ impl Interpreter {
             m.reuse(code, env, count);
         } else {
             if m.waiting.len() >= self.depth_limit {
-                return Err(self.fail(ErrorKind::RecursionTooDeep(self.depth_limit)));
+                return Err(self.fail(Fault::RecursionTooDeep(self.depth_limit)));
             }
             let base = m.stack.len() - count;
             m.waiting.push(m.current.suspend(code, env, base, m.cells.len()));
@@ -1678,7 +1686,7 @@ impl Interpreter {
                 return self.expand(&name, start, tail);
             }
             if self.machine.stack.len() == start {
-                return Err(self.fail(ErrorKind::ArgumentCount(culprit(name.name()))));
+                return Err(self.fail(Fault::ArgumentCount(culprit(name.name()))));
             }
             let function = self.machine.extract(start);
             match self.resolve(&function)? {
@@ -1705,7 +1713,7 @@ impl Interpreter {
 
     fn expand(&mut self, name: &Symbol, start: usize, tail: bool) -> Result<(), Error> {
         let [form] = &self.machine.stack[start..] else {
-            return Err(self.fail(ErrorKind::ArgumentCount(culprit(name.name()))));
+            return Err(self.fail(Fault::ArgumentCount(culprit(name.name()))));
         };
         let Value::Cons(cell) = form else { return Ok(()) };
         let Value::Symbol(operator) = &cell.first else { return Ok(()) };
@@ -1725,16 +1733,17 @@ impl Interpreter {
         let name = match function {
             Value::Function(function) => return Ok(Target::Code(Rc::clone(&function.code), function.env.clone())),
             Value::Symbol(name) => name,
-            _ => return Err(self.fail(ErrorKind::NotAFunction(culprit(function)))),
+            _ => return Err(self.fail(Fault::NotAFunction(culprit(function)))),
         };
         if let Some(target) = self.global(name) {
             return Ok(target);
         }
-        let core = self.operator_name(name, CORE_SOURCE).map_err(|kind| self.fail(kind))?;
+        let core =
+            self.operator_name(name, CORE_SOURCE).map_err(|kind| self.fail(kind).with_kind(ErrorKind::Undefined))?;
         self.global(&core).ok_or_else(|| {
             let own = modules::split(name.name()).is_some() || !self.symbols.holds(name);
             let name = if own { self.called(name) } else { culprit(modules::full(CORE, name.name())) };
-            self.fail(ErrorKind::UndefinedFunction(name))
+            self.fail(Fault::UndefinedFunction(name))
         })
     }
 
@@ -1761,20 +1770,20 @@ pub(crate) fn passed(arguments: &[Value], keyword: &Symbol) -> Option<Value> {
     })
 }
 
-fn check_keywords(extra: &[Value], keys: &[Symbol]) -> Result<(), ErrorKind> {
+fn check_keywords(extra: &[Value], keys: &[Symbol]) -> Result<(), Fault> {
     let (pairs, odd) = extra.as_chunks();
     for (index, [argument, _]) in pairs.iter().enumerate() {
-        let Value::Keyword(keyword) = argument else { return Err(ErrorKind::NotAKeyword(culprit(argument))) };
+        let Value::Keyword(keyword) = argument else { return Err(Fault::NotAKeyword(culprit(argument))) };
         if !keys.contains(keyword) {
-            return Err(ErrorKind::UnknownKeyword(culprit(argument)));
+            return Err(Fault::UnknownKeyword(culprit(argument)));
         }
         if passed(pairs[..index].as_flattened(), keyword).is_some() {
-            return Err(ErrorKind::GivenTwice(culprit(argument)));
+            return Err(Fault::GivenTwice(culprit(argument)));
         }
     }
     match odd {
-        [keyword @ Value::Keyword(_)] => Err(ErrorKind::NoKeywordValue(culprit(keyword))),
-        [other, ..] => Err(ErrorKind::NotAKeyword(culprit(other))),
+        [keyword @ Value::Keyword(_)] => Err(Fault::NoKeywordValue(culprit(keyword))),
+        [other, ..] => Err(Fault::NotAKeyword(culprit(other))),
         [] => Ok(()),
     }
 }

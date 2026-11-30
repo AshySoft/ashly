@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use crate::error::{Error, ErrorKind, Position, home};
+use crate::error::{Error, Fault, Position, home};
 use crate::methods::Signature;
 use crate::modules::{self, OWN, Shorts, USER};
 use crate::printer::{QUOTA, culprit};
@@ -114,12 +114,10 @@ impl Interpreter {
         u32::try_from(index).expect("an interpreter loads fewer than 2^32 modules")
     }
 
-    pub(crate) fn claim(&self, source: u32, short: &str, module: &str) -> Result<(), ErrorKind> {
+    pub(crate) fn claim(&self, source: u32, short: &str, module: &str) -> Result<(), Fault> {
         match self.module(source).shorts.get(short) {
-            Some(taken) if **taken != *module => {
-                Err(ErrorKind::ShortNameTaken(culprit(short), taken.as_ref().to_owned()))
-            }
-            _ if short != module && self.is_root(short) => Err(ErrorKind::RootName(culprit(short))),
+            Some(taken) if **taken != *module => Err(Fault::ShortNameTaken(culprit(short), taken.as_ref().to_owned())),
+            _ if short != module && self.is_root(short) => Err(Fault::RootName(culprit(short))),
             _ => Ok(()),
         }
     }
@@ -136,7 +134,7 @@ impl Interpreter {
         let source = self.source(module);
         match self.module(source).progress {
             Some(Progress::Loaded) => return Ok(()),
-            Some(Progress::Loading) => return Err(ErrorKind::CircularLoad(module.to_owned()).at(at)),
+            Some(Progress::Loading) => return Err(Fault::CircularLoad(module.to_owned()).at(at)),
             None => {}
         }
         if modules::is_built_in(module) {
@@ -149,7 +147,7 @@ impl Interpreter {
         let text = match modules::core_text(module) {
             Some(text) => Cow::Borrowed(text),
             None => Cow::Owned(
-                fs::read_to_string(&**path).map_err(|error| ErrorKind::CannotLoad(path.to_string(), error).at(at))?,
+                fs::read_to_string(&**path).map_err(|error| Fault::CannotLoad(path.to_string(), error).at(at))?,
             ),
         };
         self.open(source);

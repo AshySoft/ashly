@@ -85,9 +85,9 @@ fn a_comma_groups_the_integral_digits_of_d_and_f_in_threes() {
 #[test]
 fn a_directive_and_its_value_must_agree() {
     each(&[
-        ("(format \"%d\" 1.5)", "1:1: not an integer: 1.5"),
-        ("(format \"%x\" \"ff\")", "1:1: not an integer: \"ff\""),
-        ("(format \"%f\" 'a)", "1:1: not a number: a"),
+        ("(format \"%d\" 1.5)", "1:1: not of type :int: 1.5"),
+        ("(format \"%x\" \"ff\")", "1:1: not of type :int: \"ff\""),
+        ("(format \"%f\" 'a)", "1:1: not of type :number: a"),
     ]);
 }
 
@@ -118,5 +118,5 @@ fn a_percent_before_anything_but_a_directive_is_an_error() {
 
 #[test]
 fn the_template_is_a_string() {
-    assert_eq!(load("(format 'x)"), "1:1: not a string: x");
+    assert_eq!(load("(format 'x)"), "1:1: not of type :string: x");
 }

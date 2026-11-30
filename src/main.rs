@@ -153,7 +153,7 @@ fn module_of(file: &Path, root: &Path, working: &Path) -> Result<String, String>
     let inside = file.strip_prefix(&root).map_err(|_| format!("outside the root {}", root.display()))?;
     let module = inside.to_string_lossy();
     let module = module.strip_suffix(".ash").ok_or("not an .ash file")?;
-    check_module(module).map_err(|kind| kind.to_string())?;
+    check_module(module).map_err(|error| error.message())?;
     Ok(module.to_owned())
 }
 

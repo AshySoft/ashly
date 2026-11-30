@@ -756,6 +756,10 @@ impl<'a> Compiler<'a> {
 
     fn define(&mut self, name: &Symbol, lambda: &Lambda, at: Position, expands: bool) {
         let function = self.nested(lambda);
+        if expands && at.in_core() {
+            let code = &mut self.state().code.functions[function].code;
+            Rc::get_mut(code).expect("a function just compiled is held once").core_macro = true;
+        }
         let global = self.interpreter.operators.id(name);
         let define = if expands { Slow::DefineMacro { global, function } } else { Slow::DefineFn { global, function } };
         self.emit(define, at);

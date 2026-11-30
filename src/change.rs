@@ -5,7 +5,7 @@ use crate::analyzer::items;
 
 use crate::append::append;
 use crate::builtins::{Builtin, compute, put_nth};
-use crate::error::ErrorKind;
+use crate::error::Fault;
 use crate::lanes::{each, is_numbers};
 use crate::mappings::take_all;
 use crate::path::{put, put_along};
@@ -34,7 +34,7 @@ pub(crate) fn computed(
     name: &Symbol,
     arguments: &mut [Value],
     symbols: &mut Symbols,
-) -> Result<Value, ErrorKind> {
+) -> Result<Value, Fault> {
     match change(builtin, arguments, symbols) {
         Some(changed) => changed.map(|()| mem::replace(&mut arguments[0], Value::Empty)),
         None if arguments.iter().any(is_vector) => match builtin.lanes() {
@@ -49,7 +49,7 @@ fn is_vector(value: &Value) -> bool {
     matches!(value, Value::Vector(_))
 }
 
-fn change(builtin: Builtin, arguments: &mut [Value], symbols: &mut Symbols) -> Option<Result<(), ErrorKind>> {
+fn change(builtin: Builtin, arguments: &mut [Value], symbols: &mut Symbols) -> Option<Result<(), Fault>> {
     Some(match (builtin, arguments) {
         (Builtin::Put, [holder, key, value]) => put(holder, key, value, symbols),
         (Builtin::Put, [holder, keys @ .., value]) if keys.len() > 1 => put_along(holder, keys, value, symbols),

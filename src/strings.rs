@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::builtins::{natural, option, options};
-use crate::error::ErrorKind;
+use crate::error::Fault;
 use crate::printer::{Ungrouped, culprit, write_digits};
 use crate::value::Value;
 use crate::walk::{advance, lone, start};
@@ -28,8 +28,8 @@ pub(crate) fn string(values: &[Value]) -> Value {
     Value::String(Rc::new(text))
 }
 
-pub(crate) fn join(series: &Value, separator: &Value) -> Result<Value, ErrorKind> {
-    let Value::String(separator) = separator else { return Err(ErrorKind::NotAString(culprit(separator))) };
+pub(crate) fn join(series: &Value, separator: &Value) -> Result<Value, Fault> {
+    let Value::String(separator) = separator else { return Err(Fault::NotAString(culprit(separator))) };
     let mut place = start(series.clone())?;
     let mut joined = String::new();
     let mut first = true;
@@ -43,7 +43,7 @@ pub(crate) fn join(series: &Value, separator: &Value) -> Result<Value, ErrorKind
     Ok(Value::String(Rc::new(joined)))
 }
 
-pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, ErrorKind> {
+pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, Fault> {
     let (digits, held) = match value {
         Value::Integer(integer) => (integer.to_string(), 0),
         Value::Big(integer) => (integer.to_string(), 0),
@@ -51,7 +51,7 @@ pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, ErrorKind> 
             let held = count.min(MOST_DECIMALS);
             (format!("{:.held$}", float.get()), held)
         }
-        _ => return Err(ErrorKind::NotANumber(culprit(value))),
+        _ => return Err(Fault::NotANumber(culprit(value))),
     };
     let mut text = match digits.strip_prefix('-') {
         Some(zeros) if !zeros.contains(|digit| matches!(digit, '1'..='9')) => zeros.to_owned(),
@@ -64,7 +64,7 @@ pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, ErrorKind> 
     Ok(Value::String(Rc::new(text)))
 }
 
-pub(crate) fn pad(value: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn pad(value: &Value, given: &[Value]) -> Result<Value, Fault> {
     let [start, end, with] = options(given, ["start", "end", "with"])?;
     let (start, end) = (start.map_or(Ok(0), natural)?, end.map_or(Ok(0), natural)?);
     let fill = with.map_or(Ok(' '), character)?;
@@ -80,31 +80,31 @@ pub(crate) fn pad(value: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
     Ok(Value::String(Rc::new(padded)))
 }
 
-pub(crate) fn filled(text: &mut String, fill: char, count: usize) -> Result<(), ErrorKind> {
-    let length = fill.len_utf8().checked_mul(count).ok_or(ErrorKind::TooLong)?;
-    text.try_reserve(length).map_err(|_| ErrorKind::TooLong)?;
+pub(crate) fn filled(text: &mut String, fill: char, count: usize) -> Result<(), Fault> {
+    let length = fill.len_utf8().checked_mul(count).ok_or(Fault::TooLong)?;
+    text.try_reserve(length).map_err(|_| Fault::TooLong)?;
     text.extend(iter::repeat_n(fill, count));
     Ok(())
 }
 
-fn character(value: &Value) -> Result<char, ErrorKind> {
-    let Value::String(text) = value else { return Err(ErrorKind::NotAString(culprit(value))) };
+fn character(value: &Value) -> Result<char, Fault> {
+    let Value::String(text) = value else { return Err(Fault::NotAString(culprit(value))) };
     let mut characters = text.chars();
     match (characters.next(), characters.next()) {
         (Some(character), None) => Ok(character),
-        _ => Err(ErrorKind::NotACharacter(culprit(value))),
+        _ => Err(Fault::NotACharacter(culprit(value))),
     }
 }
 
-pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, ErrorKind> {
-    let Value::String(text) = text else { return Err(ErrorKind::NotAString(culprit(text))) };
+pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, Fault> {
+    let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
     let separator = match option(options, "separator")? {
         None => " ",
         Some(Value::String(separator)) if separator.is_empty() => {
-            return Err(ErrorKind::NothingToSplitAt(culprit(Value::String(Rc::clone(separator)))));
+            return Err(Fault::NothingToSplitAt(culprit(Value::String(Rc::clone(separator)))));
         }
         Some(Value::String(separator)) => separator.as_str(),
-        Some(other) => return Err(ErrorKind::NotAString(culprit(other))),
+        Some(other) => return Err(Fault::NotAString(culprit(other))),
     };
     let parts = text.split(separator).map(|part| match part.as_bytes() {
         &[byte] => Value::String(lone(char::from(byte))),
@@ -113,15 +113,15 @@ pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, ErrorKind>
     Ok(Value::listed(parts.collect::<Vec<_>>()))
 }
 
-pub(crate) fn trim(text: &Value, start: bool, end: bool) -> Result<Value, ErrorKind> {
-    let Value::String(text) = text else { return Err(ErrorKind::NotAString(culprit(text))) };
+pub(crate) fn trim(text: &Value, start: bool, end: bool) -> Result<Value, Fault> {
+    let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
     let trimmed = if start { text.trim_start() } else { text.as_str() };
     let trimmed = if end { trimmed.trim_end() } else { trimmed };
     Ok(Value::String(Rc::new(trimmed.to_owned())))
 }
 
-pub(crate) fn recase(text: &Value, case: fn(&str) -> String) -> Result<Value, ErrorKind> {
-    let Value::String(text) = text else { return Err(ErrorKind::NotAString(culprit(text))) };
+pub(crate) fn recase(text: &Value, case: fn(&str) -> String) -> Result<Value, Fault> {
+    let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
     Ok(Value::String(Rc::new(case(text))))
 }
 

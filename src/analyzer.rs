@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::{iter, mem, ptr};
 
 use crate::builtins::{self, Builtin, compute};
-use crate::error::{CORE_SOURCE, Error, ErrorKind, Position, is_core};
+use crate::error::{CORE_SOURCE, Error, ErrorKind, Fault, Position, is_core};
 use crate::host::Defined;
 use crate::methods::{Signature, Wanted, alike};
 use crate::modules::{self, CORE};
@@ -299,18 +299,18 @@ impl<'a> Analyzer<'a> {
             [name, Value::Keyword(key), Value::Symbol(short)] if key.name() == "as" => (name, Some(short)),
             _ => return malformed("load", at),
         };
-        let Value::Symbol(name) = name else { return fail(ErrorKind::NotAModule(culprit(name)), at) };
+        let Value::Symbol(name) = name else { return fail(Fault::NotAModule(culprit(name)), at) };
         let module = name.name();
         if module.starts_with('/') {
             if !modules::is_standard(module) {
-                return fail(ErrorKind::NotStandard(culprit(module)), at);
+                return fail(Fault::NotStandard(culprit(module)), at);
             }
         } else {
-            placed(modules::check_module(module), at)?;
+            placed(modules::module_named(module), at)?;
         }
         let short = short.map_or_else(|| modules::last(module), Symbol::name);
         if !modules::is_part(short) {
-            return fail(ErrorKind::NotAModule(culprit(short)), at);
+            return fail(Fault::NotAModule(culprit(short)), at);
         }
         placed(self.interpreter.claim(self.source, short, module), at)?;
         self.descend(at)?;
@@ -371,12 +371,12 @@ impl<'a> Analyzer<'a> {
 
     fn atom(&mut self, form: &Value, at: Position) -> Analysis<Box<Node>> {
         let kind = match form {
-            Value::Symbol(_) if form.is_dots() => return fail(ErrorKind::Misplaced(DOTS), at),
+            Value::Symbol(_) if form.is_dots() => return fail(Fault::Misplaced(DOTS), at),
             Value::Symbol(name) => match self.variable(name, at)? {
                 Variable::Local(local) => Kind::Local(local, Cell::new(false)),
                 Variable::Global(name) => match self.interpreter.constant(&name) {
                     Some(value) => Kind::Constant(value),
-                    None => return fail(ErrorKind::UndefinedVariable(self.named(&name)), at),
+                    None => return fail(Fault::UndefinedVariable(self.named(&name)), at),
                 },
             },
             _ => Kind::Constant(form.clone()),
@@ -386,7 +386,7 @@ impl<'a> Analyzer<'a> {
 
     fn descend(&mut self, at: Position) -> Analysis<()> {
         if self.depth == DEPTH_LIMIT {
-            return fail(ErrorKind::TooDeep, at);
+            return fail(Fault::TooDeep, at);
         }
         self.depth += 1;
         Ok(())
@@ -461,7 +461,7 @@ impl<'a> Analyzer<'a> {
         written.copied().unwrap_or(Home { source: self.source, functions: 0 })
     }
 
-    fn homes_in(&self, expansion: &Value, trusted: &HashSet<*const ()>) -> Result<Homes, ErrorKind> {
+    fn homes_in(&self, expansion: &Value, trusted: &HashSet<*const ()>) -> Result<Homes, Fault> {
         let (mut homes, mut seen) = (Homes::new(), HashSet::new());
         let mut new = |place: *const ()| !trusted.contains(&place) && seen.insert(place);
         let mut pending = vec![expansion];
@@ -479,10 +479,10 @@ impl<'a> Analyzer<'a> {
                 Value::Table(table) if new(Rc::as_ptr(table).cast()) => {
                     pending.extend(table.values());
                 }
-                Value::Function(_) => return Err(ErrorKind::FunctionInCode),
-                Value::Record(_) => return Err(ErrorKind::RecordInCode(culprit(value))),
+                Value::Function(_) => return Err(Fault::FunctionInCode),
+                Value::Record(_) => return Err(Fault::RecordInCode(culprit(value))),
                 Value::Vector(vector) if vector.element().is_none() => {
-                    return Err(ErrorKind::RecordInCode(culprit(value)));
+                    return Err(Fault::RecordInCode(culprit(value)));
                 }
                 _ => {}
             }
@@ -551,7 +551,7 @@ impl<'a> Analyzer<'a> {
             _ => {
                 let written = Value::listed(parts.iter().map(|&part| part.clone()));
                 let written = Value::cons(Value::Symbol(self.interpreter.symbols.intern(VECTOR)), written, None);
-                return fail(ErrorKind::Untyped(culprit(written)), at);
+                return fail(Fault::Untyped(culprit(written)), at);
             }
         };
         if let Value::Keyword(_) = element {
@@ -710,12 +710,12 @@ impl<'a> Analyzer<'a> {
             let local = match self.variable(&written, at)? {
                 Variable::Local(local) => local,
                 Variable::Global(full) if modules::constant(&full).is_some() => {
-                    return fail(ErrorKind::Constant(culprit(written.name())), at);
+                    return fail(Fault::Constant(culprit(written.name())), at);
                 }
                 Variable::Global(full) if self.interpreter.constant(&full).is_some() => {
-                    return fail(ErrorKind::Constant(self.named(&full)), at);
+                    return fail(Fault::Constant(self.named(&full)), at);
                 }
-                Variable::Global(full) => return fail(ErrorKind::UndefinedVariable(self.named(&full)), at),
+                Variable::Global(full) => return fail(Fault::UndefinedVariable(self.named(&full)), at),
             };
             assignments.push((local, self.form(value, at, Place::Inner)?));
         }
@@ -817,10 +817,10 @@ impl<'a> Analyzer<'a> {
             };
             let name = local_name(parts[0], at, "a local function")?;
             if name.is_interned() && RESERVED.contains(&name.name()) {
-                return fail(ErrorKind::Reserved(culprit(name.name())), at);
+                return fail(Fault::Reserved(culprit(name.name())), at);
             }
             if !names.insert(name.clone()) {
-                return fail(ErrorKind::NamedTwice(culprit(name.name())), at);
+                return fail(Fault::NamedTwice(culprit(name.name())), at);
             }
             self.functions.push((name.clone(), Rc::clone(group), member));
             definitions.push((name, parts, at));
@@ -850,7 +850,7 @@ impl<'a> Analyzer<'a> {
         let &[block, value] = parts else { return malformed("return", at) };
         let name = name(block, at)?;
         let Some(block) = self.blocks.iter().rev().find(|block| block.name == name).map(Rc::clone) else {
-            return fail(ErrorKind::NoBlock(culprit(name.name())), at);
+            return fail(Fault::NoBlock(culprit(name.name())), at);
         };
         if block.owner != self.function {
             block.nonlocal.set(true);
@@ -873,13 +873,13 @@ impl<'a> Analyzer<'a> {
     fn operator(&mut self, defined: &Value, at: Position) -> Analysis<(Symbol, Symbol)> {
         let written = name(defined, at)?;
         if written.is_interned() && RESERVED.contains(&written.name()) {
-            return fail(ErrorKind::PlainReserved(culprit(written.name())), at);
+            return fail(Fault::PlainReserved(culprit(written.name())), at);
         }
         let name = self.defined(written.clone(), at)?;
         self.shadow(&name, at)?;
         if !self.interpreter.module_mut(self.source).operators.insert(name.clone()) {
             let shown = self.interpreter.shown(name.name(), &self.module);
-            return fail(ErrorKind::DefinedTwice(culprit(shown)), at);
+            return fail(Fault::DefinedTwice(culprit(shown)), at);
         }
         Ok((name, written))
     }
@@ -895,7 +895,7 @@ impl<'a> Analyzer<'a> {
         let methods = self.interpreter.module_mut(self.source).methods.entry(name.clone()).or_default();
         if methods.iter().any(|method| alike(method, &wanted)) {
             let shown = self.interpreter.shown(name.name(), &self.module);
-            return fail(ErrorKind::DefinedTwice(culprit(shown)), at);
+            return fail(Fault::DefinedTwice(culprit(shown)), at);
         }
         methods.push(Rc::clone(&wanted));
         self.interpreter.defined_at(&name, Defined::Method(Rc::clone(&wanted)), at, shape);
@@ -906,12 +906,12 @@ impl<'a> Analyzer<'a> {
     fn method_name(&mut self, defined: &Value, at: Position) -> Analysis<(Symbol, Symbol)> {
         let written = name(defined, at)?;
         match modules::split(written.name()) {
-            Some((module, _)) if module == CORE => fail(ErrorKind::Foreign(culprit(written.name())), at),
+            Some((module, _)) if module == CORE => fail(Fault::Foreign(culprit(written.name())), at),
             Some((module, _)) if *module != *self.module => {
                 let full = self.variable_name(&written, at)?;
                 match self.interpreter.operators.get(&full) {
                     Some(Operator::Methods(_)) => Ok((full, written)),
-                    _ => fail(ErrorKind::NoMethods(culprit(written.name())), at),
+                    _ => fail(Fault::NoMethods(culprit(written.name())), at),
                 }
             }
             _ => {
@@ -952,7 +952,7 @@ impl<'a> Analyzer<'a> {
             plain.extend(names.iter().copied().cloned());
         }
         if plain.iter().any(Value::is_dots) {
-            return fail(ErrorKind::RestInMethod, list);
+            return fail(Fault::RestInMethod, list);
         }
         plain.extend(written[keywords..].iter().copied().cloned());
         let mut parameters = Value::listed(plain);
@@ -985,7 +985,7 @@ impl<'a> Analyzer<'a> {
         }
         let module = self.interpreter.module_mut(self.source);
         if module.cores.iter().any(|used| used.name() == plain) {
-            return fail(ErrorKind::UsedAsCores(culprit(plain)), at);
+            return fail(Fault::UsedAsCores(culprit(plain)), at);
         }
         module.shadows.insert(plain.to_owned());
         Ok(())
@@ -994,7 +994,7 @@ impl<'a> Analyzer<'a> {
     fn defined(&mut self, name: Symbol, at: Position) -> Analysis<Symbol> {
         match modules::split(name.name()) {
             Some((module, _)) if *module == *self.module => Ok(name),
-            Some(_) => fail(ErrorKind::Foreign(culprit(name.name())), at),
+            Some(_) => fail(Fault::Foreign(culprit(name.name())), at),
             None => placed(self.interpreter.qualify(&name, &self.module), at),
         }
     }
@@ -1005,11 +1005,11 @@ impl<'a> Analyzer<'a> {
         let plain = written.is_interned()
             && (RESERVED.contains(&written.name()) || builtins::constant(written.name()).is_some());
         if plain {
-            return fail(ErrorKind::PlainReserved(culprit(written.name())), at);
+            return fail(Fault::PlainReserved(culprit(written.name())), at);
         }
         let constant = self.defined(written, at)?;
         if self.interpreter.module(self.source).constants.contains(&constant) {
-            return fail(ErrorKind::DefinedTwice(culprit(modules::shown_variable(constant.name(), &self.module))), at);
+            return fail(Fault::DefinedTwice(culprit(modules::shown_variable(constant.name(), &self.module))), at);
         }
         let value = self.form(value, at, Place::Inner)?;
         self.interpreter.module_mut(self.source).constants.insert(constant.clone());
@@ -1040,10 +1040,10 @@ impl<'a> Analyzer<'a> {
             fields.push(field);
             keys.push(key);
         }
-        let made_as = placed(Type::new(name.clone(), &fields), at)?;
+        let made_as = refusing(Type::new(name.clone(), &fields), at)?;
         for (field, (key, place)) in keys.iter().zip(places).enumerate() {
             if let Kind::Constant(value) = &key.default.kind {
-                placed(made_as.field_written(field, value, &mut self.interpreter.symbols), place)?;
+                refusing(made_as.field_written(field, value, &mut self.interpreter.symbols), place)?;
             }
         }
         let made_as = self.interpreter.symbols.define(made_as);
@@ -1079,18 +1079,18 @@ impl<'a> Analyzer<'a> {
         if let Value::Keyword(core) = defined
             && self.interpreter.symbols.groups.has(core)
         {
-            return fail(ErrorKind::CoreGroup(culprit(defined)), at);
+            return fail(Fault::CoreGroup(culprit(defined)), at);
         }
         let written = name(defined, at)?;
         if RESERVED.contains(&written.name()) {
-            return fail(ErrorKind::PlainReserved(culprit(written.name())), at);
+            return fail(Fault::PlainReserved(culprit(written.name())), at);
         }
         let group = match modules::split(written.name()) {
-            Some((module, _)) if module == CORE => return fail(ErrorKind::Foreign(culprit(written.name())), at),
+            Some((module, _)) if module == CORE => return fail(Fault::Foreign(culprit(written.name())), at),
             Some((module, _)) if *module != *self.module => {
                 let group = self.variable_name(&written, at)?;
                 if !self.interpreter.symbols.groups.has(&group) {
-                    return fail(ErrorKind::NotAGroup(culprit(written.name())), at);
+                    return refuse(Fault::NotAGroup(culprit(written.name())), at);
                 }
                 group
             }
@@ -1102,7 +1102,7 @@ impl<'a> Analyzer<'a> {
         }
         self.type_undefined(&group, at)?;
         if !self.interpreter.symbols.group(&group, &self.module, &held) {
-            return fail(ErrorKind::CircularGroup(culprit(modules::plain_part(group.name()))), at);
+            return fail(Fault::CircularGroup(culprit(modules::plain_part(group.name()))), at);
         }
         self.interpreter.module_mut(self.source).types.insert(group.clone());
         self.interpreter.defined_at(&group, Defined::Group, at, None);
@@ -1130,7 +1130,7 @@ impl<'a> Analyzer<'a> {
         if !self.interpreter.module(self.source).types.contains(name) {
             return Ok(());
         }
-        fail(ErrorKind::DefinedTwice(culprit(modules::shown_variable(name.name(), &self.module))), at)
+        fail(Fault::DefinedTwice(culprit(modules::shown_variable(name.name(), &self.module))), at)
     }
 
     fn type_name(&mut self, written: &Symbol, at: Position) -> Analysis<Symbol> {
@@ -1142,13 +1142,13 @@ impl<'a> Analyzer<'a> {
         } else {
             self.interpreter.symbols.names_type(&own)
         };
-        if known { Ok(own) } else { fail(ErrorKind::NotAType(culprit(written.name())), at) }
+        if known { Ok(own) } else { refuse(Fault::NotAType(culprit(written.name())), at) }
     }
 
     fn held_type(&mut self, written: &Value, at: Position) -> Analysis<Symbol> {
         match written {
             Value::Keyword(width) if builtins::WIDTHS.contains(&width.name()) => {
-                fail(ErrorKind::ByWidth(culprit(written)), at)
+                fail(Fault::ByWidth(culprit(written)), at)
             }
             Value::Keyword(core) if self.interpreter.symbols.is_core_type(core) => Ok(core.clone()),
             Value::Symbol(name) if !written.is_dots() => self.type_name(name, at),
@@ -1156,13 +1156,12 @@ impl<'a> Analyzer<'a> {
                 let element = match items(&cell.rest).collect::<Vec<_>>().as_slice() {
                     [Value::Symbol(name)] => Value::Symbol(self.type_name(name, at)?),
                     [element] => (*element).clone(),
-                    _ => return fail(ErrorKind::NotAType(culprit(written)), at),
+                    _ => return refuse(Fault::NotAType(culprit(written)), at),
                 };
-                let item =
-                    Item::of(&element, &self.interpreter.symbols).map_err(|_| ErrorKind::NotAType(culprit(written)));
-                Ok(self.interpreter.symbols.intern(&builtins::vector_named(&placed(item, at)?)))
+                let item = Item::of(&element, &self.interpreter.symbols).map_err(|_| Fault::NotAType(culprit(written)));
+                Ok(self.interpreter.symbols.intern(&builtins::vector_named(&refusing(item, at)?)))
             }
-            _ => fail(ErrorKind::NotAType(culprit(written)), at),
+            _ => refuse(Fault::NotAType(culprit(written)), at),
         }
     }
 
@@ -1209,7 +1208,7 @@ impl<'a> Analyzer<'a> {
         let Value::Cons(cell) = held else { return self.held_one(held, at) };
         let at = self.place(held, at);
         if !matches!(&cell.first, Value::Symbol(head) if head.name() == VECTOR_TYPE) {
-            return fail(ErrorKind::NotAType(culprit(held)), at);
+            return refuse(Fault::NotAType(culprit(held)), at);
         }
         let mut parts = items(&cell.rest);
         let Some(item) = parts.next() else { return malformed("record", at) };
@@ -1221,7 +1220,7 @@ impl<'a> Analyzer<'a> {
                 let zero = Value::Vector(Rc::new(Vector::new(item)));
                 return Ok((Held::Value(Some(kind)), Some(constant(zero, at))));
             }
-            [size @ (Value::Integer(_) | Value::Big(_))] => (placed(size_of(size), at)?, Box::default()),
+            [size @ (Value::Integer(_) | Value::Big(_))] => (refusing(size_of(size), at)?, Box::default()),
             parts => {
                 let names: Box<[Symbol]> =
                     parts.iter().map(|name| field_name(name, at, names)).collect::<Analysis<_>>()?;
@@ -1234,7 +1233,7 @@ impl<'a> Analyzer<'a> {
 
     fn held_one(&mut self, held: &Value, at: Position) -> Analysis<(Held, Zero)> {
         match held {
-            Value::Keyword(big) if big.name() == "bigint" => fail(ErrorKind::BigField(culprit(held)), at),
+            Value::Keyword(big) if big.name() == "bigint" => fail(Fault::BigField(culprit(held)), at),
             Value::Keyword(core) if Element::of(held).is_err() && self.interpreter.symbols.is_core_type(core) => {
                 let zero = core_zero(core.name()).map(|zero| constant(zero, at));
                 Ok((Held::Value(Some(core.clone())), zero))
@@ -1308,11 +1307,11 @@ impl<'a> Analyzer<'a> {
             _ => held.clone(),
         };
         let found = Item::of(&named, &self.interpreter.symbols).map_err(|kind| match kind {
-            ErrorKind::NotAVectorType(_) => ErrorKind::NotAType(culprit(held)),
-            ErrorKind::NotOfNumbers(_) => ErrorKind::NotOfNumbers(culprit(held)),
+            Fault::NotAVectorType(_) => Fault::NotAType(culprit(held)),
+            Fault::NotOfNumbers(_) => Fault::NotOfNumbers(culprit(held)),
             kind => kind,
         });
-        placed(found, at)
+        refusing(found, at)
     }
 
     fn part_locals(&mut self, whole: &Rc<Local>, names: &[Symbol], at: Position) -> Box<[(Rc<Local>, Node)]> {
@@ -1361,7 +1360,7 @@ impl<'a> Analyzer<'a> {
         if is_vector(&cell.first) {
             let written: Vec<&Value> = items(&cell.rest).collect();
             if !written.first().is_some_and(|first| is_typed(first)) && !holds_one(&written) {
-                return fail(ErrorKind::Untyped(culprit(Value::Cons(Rc::new(cell.clone())))), at);
+                return fail(Fault::Untyped(culprit(Value::Cons(Rc::new(cell.clone())))), at);
             }
             return Ok(Template::Vector(parts.into(), home));
         }
@@ -1426,7 +1425,7 @@ impl<'a> Analyzer<'a> {
             }
         }
         if rest.is_some() && left.peek().is_some() {
-            return fail(ErrorKind::RestAndKeywords(shape.label()), list);
+            return fail(Fault::RestAndKeywords(shape.label()), list);
         }
         while let Some(keyword) = left.next() {
             let (Value::Keyword(keyword), Some(default)) = (keyword, left.next()) else {
@@ -1475,7 +1474,7 @@ impl<'a> Analyzer<'a> {
         shape: Shape,
     ) -> Analysis<Key> {
         if !modules::is_name(keyword.name()) {
-            return fail(ErrorKind::NotAName(culprit(Value::Keyword(keyword.clone()))), at);
+            return fail(Fault::NotAName(culprit(Value::Keyword(keyword.clone()))), at);
         }
         let keyword = parameter_name(&Value::Symbol(keyword.clone()), at, names, shape)?;
         let default = self.form(default, at, Place::Inner)?;
@@ -1483,22 +1482,30 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-fn fail<T>(kind: ErrorKind, at: Position) -> Analysis<T> {
+fn fail<T>(kind: Fault, at: Position) -> Analysis<T> {
     Err(Box::new(kind.at(at)))
 }
 
-fn placed<T>(result: Result<T, ErrorKind>, at: Position) -> Analysis<T> {
+fn placed<T>(result: Result<T, Fault>, at: Position) -> Analysis<T> {
     result.map_err(|kind| Box::new(kind.at(at)))
 }
 
+fn refuse<T>(fault: Fault, at: Position) -> Analysis<T> {
+    refusing(Err(fault), at)
+}
+
+fn refusing<T>(result: Result<T, Fault>, at: Position) -> Analysis<T> {
+    result.map_err(|fault| Box::new(fault.at(at).with_kind(ErrorKind::Definition)))
+}
+
 fn malformed<T>(form: &'static str, at: Position) -> Analysis<T> {
-    fail(ErrorKind::Malformed(form), at)
+    fail(Fault::Malformed(culprit(form)), at)
 }
 
 fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'static str)> {
-    let Value::Symbol(operator) = &cell.first else { return fail(ErrorKind::NotAName(culprit(&cell.first)), at) };
+    let Value::Symbol(operator) = &cell.first else { return fail(Fault::NotAName(culprit(&cell.first)), at) };
     if cell.first.is_dots() {
-        return fail(ErrorKind::Misplaced(DOTS), at);
+        return fail(Fault::Misplaced(DOTS), at);
     }
     let form =
         RESERVED.into_iter().find(|&reserved| operator.is_interned() && reserved == operator.name()).unwrap_or("call");
@@ -1509,7 +1516,7 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
         "load" => true,
         _ => false,
     };
-    if misplaced { fail(ErrorKind::Misplaced(form), at) } else { Ok((operator, form)) }
+    if misplaced { fail(Fault::Misplaced(form), at) } else { Ok((operator, form)) }
 }
 
 fn table_kind(keys: Vec<Value>, values: Vec<Node>) -> Kind {
@@ -1576,7 +1583,7 @@ fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*
 fn name(value: &Value, at: Position) -> Analysis<Symbol> {
     match value {
         Value::Symbol(name) if !value.is_dots() => Ok(name.clone()),
-        _ => fail(ErrorKind::NotAName(culprit(value)), at),
+        _ => fail(Fault::NotAName(culprit(value)), at),
     }
 }
 
@@ -1593,7 +1600,7 @@ fn case_values(values: &Value) -> Option<Box<[Value]>> {
 fn local_name(value: &Value, at: Position, local: &'static str) -> Analysis<Symbol> {
     let name = name(value, at)?;
     if modules::split(name.name()).is_some() {
-        return fail(ErrorKind::LocalFullName(local, culprit(name.name())), at);
+        return fail(Fault::LocalFullName(local, culprit(name.name())), at);
     }
     Ok(name)
 }
@@ -1601,10 +1608,10 @@ fn local_name(value: &Value, at: Position, local: &'static str) -> Analysis<Symb
 fn parameter_name(value: &Value, at: Position, names: &mut HashSet<Symbol>, shape: Shape) -> Analysis<Symbol> {
     let name = local_name(value, at, shape.local())?;
     if name.name().starts_with('&') {
-        return fail(ErrorKind::NotAName(culprit(name.name())), at);
+        return fail(Fault::NotAName(culprit(name.name())), at);
     }
     if !names.insert(name.clone()) && name.name() != IGNORED {
-        return fail(ErrorKind::NamedTwice(culprit(name.name())), at);
+        return fail(Fault::NamedTwice(culprit(name.name())), at);
     }
     Ok(name)
 }
@@ -1616,7 +1623,7 @@ fn is_default(value: &Value) -> bool {
 fn field_name(value: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Symbol> {
     let name = parameter_name(value, at, names, Shape::Field)?;
     if name.name() == IGNORED || !modules::is_name(name.name()) {
-        return fail(ErrorKind::NotAName(culprit(name.name())), at);
+        return fail(Fault::NotAName(culprit(name.name())), at);
     }
     Ok(name)
 }
@@ -1716,11 +1723,11 @@ fn core_zero(core: &str) -> Option<Value> {
     })
 }
 
-fn size_of(size: &Value) -> Result<usize, ErrorKind> {
+fn size_of(size: &Value) -> Result<usize, Fault> {
     match size {
-        Value::Integer(size) if *size < 1 => Err(ErrorKind::BelowOne(culprit(size))),
+        Value::Integer(size) if *size < 1 => Err(Fault::BelowOne(culprit(size))),
         Value::Integer(size) => Ok(usize::try_from(*size).unwrap_or(usize::MAX)),
-        _ if is_negative(size) => Err(ErrorKind::BelowOne(culprit(size))),
+        _ if is_negative(size) => Err(Fault::BelowOne(culprit(size))),
         _ => Ok(usize::MAX),
     }
 }

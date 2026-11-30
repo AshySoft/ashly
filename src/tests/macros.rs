@@ -110,7 +110,7 @@ fn a_macro_may_generate_a_rest_parameters_name() {
 
 #[test]
 fn a_comma_at_splices_only_a_list() {
-    assert_eq!(load("(let ((x 1)) `(a ,@x))"), "1:15: not a list or a vector: 1");
+    assert_eq!(load("(let ((x 1)) `(a ,@x))"), "1:15: not of type :sequence: 1");
 }
 
 #[test]
@@ -133,21 +133,24 @@ fn a_long_chain_of_commas_drops_without_exhausting_the_stack() {
 
 #[test]
 fn an_error_in_a_form_a_macro_built_names_the_macro_call() {
-    assert_eq!(load("(macro m () `(first 1))\n(m)"), "2:1: not a list: 1");
+    assert_eq!(load("(macro m () `(first 1))\n(m)"), "2:1: not of type :list: 1");
     assert_eq!(load("(macro m () '(if))\n(m)"), "2:1: malformed if");
     assert_eq!(load("(macro m () '(let ((a)) a))\n(m)"), "2:1: malformed let");
 }
 
 #[test]
 fn quoted_text_a_macro_passes_to_another_macro_names_the_outer_call() {
-    assert_eq!(load("(macro inner (x) x) (macro outer () '(inner (first 1)))\n(outer)"), "2:1: not a list: 1");
+    assert_eq!(load("(macro inner (x) x) (macro outer () '(inner (first 1)))\n(outer)"), "2:1: not of type :list: 1");
 }
 
 #[test]
 fn a_form_passed_to_a_macro_keeps_its_own_place() {
-    assert_eq!(load("(macro m (x) `(begin ,x))\n(m\n  (first 1))"), "3:3: not a list: 1");
-    assert_eq!(load("(macro m ((x)) x)\n(m\n  ((first 1)))"), "3:4: not a list: 1");
-    assert_eq!(load("(macro inner (x) x) (macro outer (x) `(inner ,x))\n(outer\n  (first 1))"), "3:3: not a list: 1");
+    assert_eq!(load("(macro m (x) `(begin ,x))\n(m\n  (first 1))"), "3:3: not of type :list: 1");
+    assert_eq!(load("(macro m ((x)) x)\n(m\n  ((first 1)))"), "3:4: not of type :list: 1");
+    assert_eq!(
+        load("(macro inner (x) x) (macro outer (x) `(inner ,x))\n(outer\n  (first 1))"),
+        "3:3: not of type :list: 1"
+    );
 }
 
 #[test]
@@ -206,7 +209,7 @@ fn expand_in_tail_position_costs_no_depth() {
 
 #[test]
 fn an_error_while_expanding_names_the_expand() {
-    assert_eq!(load("(list\n  (expand '(and 1)))"), "2:3: wrong number of arguments: and");
+    assert_eq!(load("(list\n  (expand '(and 1)))"), "2:3: malformed and");
 }
 
 #[test]
@@ -248,13 +251,10 @@ fn once_only_gives_its_last_form_around_fresh_symbols() {
 #[test]
 fn names_for_fresh_symbols_are_names() {
     assert_eq!(load("(with-gensyms (1) 2)"), "1:1: not a name: 1");
-    assert_eq!(load("(once-only (1) 2)"), "1:1: not a symbol or a string: 1");
+    assert_eq!(load("(once-only (1) 2)"), "1:1: not of type :symbol, :keyword or :string: 1");
     for name in ["with-gensyms", "once-only"] {
-        assert_eq!(load(&format!("({name} ())")), format!("1:1: wrong number of arguments: {name}"));
-        assert_eq!(
-            load(&format!("({name} a 2)")),
-            "1:1: not a list, a vector, a table, a string, an integer or a generator: a"
-        );
+        assert_eq!(load(&format!("({name} ())")), format!("1:1: malformed {name}"));
+        assert_eq!(load(&format!("({name} a 2)")), format!("1:1: malformed {name}"));
     }
 }
 
@@ -273,11 +273,12 @@ fn inc_and_dec_take_a_variables_name() {
         assert_eq!(load(&format!("({name} 5)")), "1:1: not a name: 5");
         assert_eq!(load(&format!("({name} (first x))")), "1:1: not a name: (first x)");
         assert_eq!(load(&format!("({name} n)")), "1:1: undefined variable: n");
-        assert_eq!(load(&format!("(let ((n 'a)) ({name} n))")), "1:15: not a number: a");
+        assert_eq!(load(&format!("(let ((n 'a)) ({name} n))")), "1:15: not of type :number: a");
         assert_eq!(load(&format!("({name} float-max)")), "1:1: constant: float-max");
         assert_eq!(load(&format!("(const n 1) ({name} n)")), "1:13: constant: n");
-        assert_eq!(load(&format!("({name})")), format!("1:1: wrong number of arguments: {name}"));
-        assert_eq!(load(&format!("(let ((n 1)) ({name} n 5))")), "1:14: not a keyword: 5");
-        assert_eq!(load(&format!("(let ((n 1)) ({name} n :by))")), "1:14: no value for keyword: :by");
+        assert_eq!(load(&format!("({name})")), format!("1:1: malformed {name}"));
+        assert_eq!(load(&format!("(let ((n 1)) ({name} n 5))")), format!("1:14: malformed {name}"));
+        assert_eq!(load(&format!("(let ((n 1)) ({name} n :by))")), format!("1:14: malformed {name}"));
+        assert_eq!(load(&format!("(let ((n 1)) ({name} n :to 1))")), format!("1:14: malformed {name}"));
     }
 }

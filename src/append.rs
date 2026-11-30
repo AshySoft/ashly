@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use crate::analyzer::items;
 use crate::builtins::cell_of;
-use crate::error::ErrorKind;
+use crate::error::Fault;
 use crate::printer::culprit;
 use crate::value::Value;
 use crate::vector::{Bytes, Item, Vector, alike};
@@ -12,11 +12,11 @@ enum Part<'a> {
     Numbers(Rc<Vector>),
 }
 
-pub(crate) fn append(collection: &mut Value, values: &[Value], spread: u32) -> Result<(), ErrorKind> {
+pub(crate) fn append(collection: &mut Value, values: &[Value], spread: u32) -> Result<(), Fault> {
     match collection {
         Value::Vector(vector) => append_numbers(vector, values, spread),
         Value::Cons(_) | Value::Empty => append_elements(collection, values, spread),
-        other => Err(ErrorKind::NotAListOrVector(culprit(other))),
+        other => Err(Fault::NotAListOrVector(culprit(other))),
     }
 }
 
@@ -24,7 +24,7 @@ fn is_spread(spread: u32, at: usize) -> bool {
     u32::try_from(at).is_ok_and(|at| spread.unbounded_shr(at) & 1 == 1)
 }
 
-fn append_numbers(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Result<(), ErrorKind> {
+fn append_numbers(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Result<(), Fault> {
     let item = vector.item().clone();
     let part = |(at, value)| if is_spread(spread, at) { numbers(value, &item) } else { number(value, &item) };
     let parts: Vec<Part> = values.iter().enumerate().map(part).collect::<Result<_, _>>()?;
@@ -38,23 +38,23 @@ fn append_numbers(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Res
     Ok(())
 }
 
-fn number<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, ErrorKind> {
+fn number<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, Fault> {
     item.write(value).map(Part::Number)
 }
 
-fn numbers<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, ErrorKind> {
+fn numbers<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, Fault> {
     Ok(Part::Numbers(match value {
         Value::Vector(vector) => alike(vector, item)?,
         Value::Cons(_) | Value::Empty => Rc::new(Vector::of(item, items(value))?),
-        other => return Err(ErrorKind::NotAListOrVector(culprit(other))),
+        other => return Err(Fault::NotAListOrVector(culprit(other))),
     }))
 }
 
-fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<(), ErrorKind> {
+fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<(), Fault> {
     let opens = |value: &Value| matches!(value, Value::Cons(_) | Value::Empty | Value::Vector(_));
     let odd = values.iter().enumerate().find(|&(at, value)| is_spread(spread, at) && !opens(value));
     if let Some((_, odd)) = odd {
-        return Err(ErrorKind::NotAListOrVector(culprit(odd)));
+        return Err(Fault::NotAListOrVector(culprit(odd)));
     }
     let mut added = Value::Empty;
     for (at, value) in values.iter().enumerate().rev() {

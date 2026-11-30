@@ -25,14 +25,76 @@ pub struct Position {
 
 #[derive(Debug)]
 pub struct Error {
-    pub kind: ErrorKind,
+    fault: Fault,
+    kind: ErrorKind,
     pub position: Position,
     pub trace: Vec<Position>,
     paths: Vec<Arc<str>>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorKind {
+    Error,
+    Type,
+    Value,
+    Arguments,
+    Undefined,
+    Missing,
+    Arithmetic,
+    Pattern,
+    NoCase,
+    NoMethod,
+    Depth,
+    Exited,
+    Definition,
+    System,
+    Stopped,
+    Form,
+    Module,
+    Read,
+}
+
+const KINDS: [(ErrorKind, &str); 18] = [
+    (ErrorKind::Error, "error"),
+    (ErrorKind::Type, "type"),
+    (ErrorKind::Value, "value"),
+    (ErrorKind::Arguments, "arguments"),
+    (ErrorKind::Undefined, "undefined"),
+    (ErrorKind::Missing, "missing"),
+    (ErrorKind::Arithmetic, "arithmetic"),
+    (ErrorKind::Pattern, "pattern"),
+    (ErrorKind::NoCase, "no-case"),
+    (ErrorKind::NoMethod, "no-method"),
+    (ErrorKind::Depth, "depth"),
+    (ErrorKind::Exited, "exited"),
+    (ErrorKind::Definition, "definition"),
+    (ErrorKind::System, "system"),
+    (ErrorKind::Stopped, "stopped"),
+    (ErrorKind::Form, "form"),
+    (ErrorKind::Module, "module"),
+    (ErrorKind::Read, "read"),
+];
+
+impl ErrorKind {
+    pub fn name(self) -> &'static str {
+        KINDS.iter().find(|&&(kind, _)| kind == self).map(|&(_, name)| name).expect("every kind is named")
+    }
+
+    pub(crate) fn raised(name: &str) -> Option<Self> {
+        let kind = KINDS.iter().find(|&&(_, named)| named == name).map(|&(kind, _)| kind)?;
+        kind.is_raised().then_some(kind)
+    }
+
+    fn is_raised(self) -> bool {
+        !matches!(
+            self,
+            Self::Depth | Self::Exited | Self::Definition | Self::Stopped | Self::Form | Self::Module | Self::Read
+        )
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum Fault {
     UnclosedList,
     UnclosedTable,
     UnclosedVector,
@@ -60,11 +122,13 @@ pub enum ErrorKind {
     NotLoaded(Culprit, Culprit),
     Unloaded(Culprit, Culprit),
     ShortNameTaken(Culprit, String),
-    Malformed(&'static str),
+    Malformed(Culprit),
     NotAName(Culprit),
+    Unnameable(Culprit),
     LocalFullName(&'static str, Culprit),
     Foreign(Culprit),
     Reserved(Culprit),
+    ReservedModule(Culprit),
     NotEntered(Culprit),
     NotStandard(Culprit),
     PlainReserved(Culprit),
@@ -111,7 +175,7 @@ pub enum ErrorKind {
     NotOfNumbers(Culprit),
     RecordTooLarge(Culprit),
     NotA(String, Culprit),
-    InField(Box<ErrorKind>, Culprit),
+    InField(Box<Fault>, Culprit),
     BigField(Culprit),
     NoRoom(&'static str, Culprit),
     Mixed(Culprit),
@@ -136,6 +200,7 @@ pub enum ErrorKind {
     NoKey(Culprit),
     NoElement(Culprit),
     NoKeyValue(Culprit),
+    UnpairedKey(Culprit),
     NotAList(Culprit),
     EmptyList(Culprit),
     NotANumber(Culprit),
@@ -151,6 +216,8 @@ pub enum ErrorKind {
     NotInUnit(Culprit),
     BelowOne(Culprit),
     BelowZero(Culprit),
+    RootOfNegative(Culprit),
+    AcoshBelowOne(Culprit),
     NoWidth(Culprit),
     LogarithmTo(Culprit),
     ZeroToZero,
@@ -158,11 +225,12 @@ pub enum ErrorKind {
     NegativeCount(Culprit),
     CountBelowOne(Culprit),
     Unordered(Culprit),
-    Signaled(String),
+    NotAKind(Culprit),
+    Signaled(ErrorKind, String),
 }
 
-impl ErrorKind {
-    pub fn is_unfinished(&self) -> bool {
+impl Fault {
+    fn is_unfinished(&self) -> bool {
         matches!(
             self,
             Self::UnclosedList | Self::UnclosedTable | Self::UnclosedVector | Self::UnclosedString | Self::EndsAfter(_)
@@ -170,7 +238,145 @@ impl ErrorKind {
     }
 
     pub(crate) fn at(self, position: Position) -> Error {
-        Error { kind: self, position, trace: Vec::new(), paths: Vec::new() }
+        let kind = self.kind();
+        Error { fault: self, kind, position, trace: Vec::new(), paths: Vec::new() }
+    }
+
+    pub(crate) fn read_at(self, position: Position) -> Error {
+        self.at(position).with_kind(ErrorKind::Read)
+    }
+
+    fn kind(&self) -> ErrorKind {
+        match self {
+            Self::UnclosedList
+            | Self::UnclosedTable
+            | Self::UnclosedVector
+            | Self::UnclosedString
+            | Self::UnmatchedParen
+            | Self::UnmatchedBrace
+            | Self::UnmatchedBracket
+            | Self::MissingOperand(_)
+            | Self::EndsAfter(_)
+            | Self::UnknownEscape(_)
+            | Self::LoneColon
+            | Self::CommaOutsideBackquote
+            | Self::Unreadable(_)
+            | Self::NoForms => ErrorKind::Read,
+            Self::CannotLoad(..)
+            | Self::CircularLoad(_)
+            | Self::NotAModule(_)
+            | Self::AboveRoot(_)
+            | Self::NotPlain(_)
+            | Self::RootName(_)
+            | Self::NotLoaded(..)
+            | Self::Unloaded(..)
+            | Self::ShortNameTaken(..)
+            | Self::ReservedModule(_)
+            | Self::NotEntered(_)
+            | Self::NotStandard(_) => ErrorKind::Module,
+            Self::TooDeep
+            | Self::Malformed(_)
+            | Self::NotAName(_)
+            | Self::LocalFullName(..)
+            | Self::Constant(_)
+            | Self::RestAndKeywords(_)
+            | Self::RestInMethod
+            | Self::NamedTwice(_)
+            | Self::Misplaced(_)
+            | Self::NoBlock(_)
+            | Self::FunctionInCode
+            | Self::RecordInCode(_)
+            | Self::Untyped(_) => ErrorKind::Form,
+            Self::Foreign(_)
+            | Self::Reserved(_)
+            | Self::PlainReserved(_)
+            | Self::UsedAsCores(_)
+            | Self::NoMethods(_)
+            | Self::MethodCount(..)
+            | Self::DefinedTwice(_)
+            | Self::RecordTooLarge(_)
+            | Self::BigField(_)
+            | Self::ByWidth(_)
+            | Self::CoreGroup(_)
+            | Self::CircularGroup(_)
+            | Self::BelowOne(_) => ErrorKind::Definition,
+            Self::UndefinedVariable(_) | Self::UndefinedFunction(_) => ErrorKind::Undefined,
+            Self::ArgumentCount(_)
+            | Self::NotAKeyword(_)
+            | Self::NoKeywordValue(_)
+            | Self::NotGiven(_)
+            | Self::UnknownKeyword(_)
+            | Self::GivenTwice(_)
+            | Self::UnpairedKey(_) => ErrorKind::Arguments,
+            Self::NoKey(_) | Self::NoElement(_) | Self::NoNext(_) | Self::NotInHistory(_) | Self::EmptyList(_) => {
+                ErrorKind::Missing
+            }
+            Self::NotAFunction(_)
+            | Self::NotATable(_)
+            | Self::NotAVector(_)
+            | Self::NotA(..)
+            | Self::NotAMapping(_)
+            | Self::NotACollection(_)
+            | Self::HoldsNothing(_)
+            | Self::NotKeyed(_)
+            | Self::NotAMappingOrRecord(_)
+            | Self::NotAListOrString(_)
+            | Self::NotAListOrVector(_)
+            | Self::NotASequence(_)
+            | Self::NotOpened(_)
+            | Self::NotWalkable(_)
+            | Self::NotAGenerator(_)
+            | Self::NotAList(_)
+            | Self::NotANumber(_)
+            | Self::NotAnInteger(_)
+            | Self::NotAString(_)
+            | Self::NotASymbolOrString(_)
+            | Self::NotANumberOrString(_)
+            | Self::NotANumberOrRecord(_) => ErrorKind::Type,
+            Self::NoKeyValue(_)
+            | Self::NotAKey(_)
+            | Self::NotAPair(_)
+            | Self::Shapeless
+            | Self::LengthsDiffer(..)
+            | Self::NotAVectorType(_)
+            | Self::NotAType(_)
+            | Self::NotAGroup(_)
+            | Self::NotOfNumbers(_)
+            | Self::NoRoom(..)
+            | Self::Mixed(_)
+            | Self::TooLong
+            | Self::NothingToReplace(_)
+            | Self::NothingToSplitAt(_)
+            | Self::NotOneArgument(_)
+            | Self::NotACharacter(_)
+            | Self::Unnameable(_)
+            | Self::BelowZero(_)
+            | Self::NoWidth(_)
+            | Self::ZeroStep
+            | Self::NegativeCount(_)
+            | Self::CountBelowOne(_)
+            | Self::Unordered(_)
+            | Self::NotAKind(_) => ErrorKind::Value,
+            Self::DivisionByZero
+            | Self::NegativePower(_)
+            | Self::LogarithmOf(_)
+            | Self::LogarithmTo(_)
+            | Self::NotInUnit(_)
+            | Self::AcoshBelowOne(_)
+            | Self::RootOfNegative(_)
+            | Self::ZeroToZero
+            | Self::IntegerTooLarge(_)
+            | Self::FloatOutOfRange(_) => ErrorKind::Arithmetic,
+            Self::NoMatch(_) => ErrorKind::Pattern,
+            Self::NoCase(_) => ErrorKind::NoCase,
+            Self::NoMethod(..) | Self::NeitherCloser(..) => ErrorKind::NoMethod,
+            Self::RecursionTooDeep(_) => ErrorKind::Depth,
+            Self::BlockExited(_) => ErrorKind::Exited,
+            Self::CannotRead(..) => ErrorKind::System,
+            Self::Stopped => ErrorKind::Stopped,
+            Self::InField(fault, _) => fault.kind(),
+            Self::Signaled(kind, _) => *kind,
+        }
     }
 }
 
@@ -189,6 +395,23 @@ impl Position {
 }
 
 impl Error {
+    pub fn kind(&self) -> ErrorKind {
+        self.kind
+    }
+
+    pub fn message(&self) -> String {
+        self.fault.to_string()
+    }
+
+    pub fn is_unfinished(&self) -> bool {
+        self.fault.is_unfinished()
+    }
+
+    pub(crate) fn with_kind(mut self, kind: ErrorKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
     pub(crate) fn called_from(mut self, at: Position) -> Self {
         if self.trace.last().unwrap_or(&self.position).source != at.source {
             self.trace.push(at);
@@ -227,7 +450,7 @@ impl Display for Position {
     }
 }
 
-impl Display for ErrorKind {
+impl Display for Fault {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnclosedList => f.write_str("unclosed list"),
@@ -261,10 +484,10 @@ impl Display for ErrorKind {
                 write!(f, "{short} already stands for {module}, use :as for another name")
             }
             Self::Malformed(form) => write!(f, "malformed {form}"),
-            Self::NotAName(value) => write!(f, "not a name: {value}"),
+            Self::NotAName(value) | Self::Unnameable(value) => write!(f, "not a name: {value}"),
             Self::LocalFullName(local, name) => write!(f, "{local} can't take a full name: {name}"),
             Self::Foreign(name) => write!(f, "another module's name: {name}"),
-            Self::Reserved(name) => write!(f, "reserved name: {name}"),
+            Self::Reserved(name) | Self::ReservedModule(name) => write!(f, "reserved name: {name}"),
             Self::NotEntered(name) => write!(f, "not loaded: {name}"),
             Self::NotStandard(name) => write!(f, "no standard module: {name}"),
             Self::Constant(name) => write!(f, "constant: {name}"),
@@ -288,9 +511,9 @@ impl Display for ErrorKind {
             Self::UndefinedFunction(name) => write!(f, "undefined function: {name}"),
             Self::ArgumentCount(name) => write!(f, "wrong number of arguments: {name}"),
             Self::NotAKeyword(value) => write!(f, "not a keyword: {value}"),
-            Self::NotANumberOrRecord(value) => write!(f, "not a number or a record: {value}"),
-            Self::NotANumberOrString(value) => write!(f, "not a number or a string: {value}"),
-            Self::NotASymbolOrString(value) => write!(f, "not a symbol or a string: {value}"),
+            Self::NotANumberOrRecord(value) => write!(f, "not of type :number or a record: {value}"),
+            Self::NotANumberOrString(value) => write!(f, "not of type :number or :string: {value}"),
+            Self::NotASymbolOrString(value) => write!(f, "not of type :symbol, :keyword or :string: {value}"),
             Self::NoKeywordValue(keyword) => write!(f, "no value for keyword: {keyword}"),
             Self::NotGiven(keyword) => write!(f, "not given: {keyword}"),
             Self::UnknownKeyword(keyword) => write!(f, "unknown keyword: {keyword}"),
@@ -298,13 +521,13 @@ impl Display for ErrorKind {
             Self::RecursionTooDeep(limit) => write!(f, "recursion deeper than {}", grouped(*limit)),
             Self::Stopped => f.write_str("stopped"),
             Self::BlockExited(name) => write!(f, "block already exited: {name}"),
-            Self::NotAFunction(value) => write!(f, "not a function: {value}"),
+            Self::NotAFunction(value) => write!(f, "not of type :fn, :generator or :symbol: {value}"),
             Self::Shapeless => f.write_str("neither keys and values in turn nor pairs: ()"),
-            Self::NotATable(value) => write!(f, "not a table: {value}"),
+            Self::NotATable(value) => write!(f, "not of type :table: {value}"),
             Self::LengthsDiffer(first, other) => {
                 write!(f, "lengths differ: {} and {}", grouped(*first), grouped(*other))
             }
-            Self::NotAVector(value) => write!(f, "not a vector: {value}"),
+            Self::NotAVector(value) => write!(f, "not of type :vector: {value}"),
             Self::RecordTooLarge(name) => write!(f, "record too large: {name}"),
             Self::NotOfNumbers(name) => write!(f, "not a type of numbers: {name}"),
             Self::NotA(name, value) => write!(f, "not of type {name}: {value}"),
@@ -319,38 +542,34 @@ impl Display for ErrorKind {
             Self::Untyped(vector) => write!(f, "no element to take its type from: {vector}, write its type first"),
             Self::NoRoom(element, value) => write!(f, "out of range for {element}: {value}"),
             Self::Mixed(value) => write!(f, "not all of one kind: {value}"),
-            Self::NotAMapping(value) => write!(f, "not a list or a table: {value}"),
-            Self::NotACollection(value) => write!(f, "not a list, a vector, a table or a string: {value}"),
-            Self::NotAListOrVector(value) => write!(f, "not a list or a vector: {value}"),
-            Self::NotAListOrString(value) => write!(f, "not a list, a vector or a string: {value}"),
+            Self::NotAMapping(value) => write!(f, "not of type :list or :table: {value}"),
+            Self::NotACollection(value) => write!(f, "not of type :collection: {value}"),
+            Self::NotAListOrVector(value) => write!(f, "not of type :sequence: {value}"),
+            Self::NotAListOrString(value) => write!(f, "not of type :sequence or :string: {value}"),
             Self::TooLong => f.write_str("string too long"),
-            Self::HoldsNothing(value) => write!(f, "not a list, a vector or a table: {value}"),
-            Self::NotKeyed(value) => write!(f, "not a list, a vector, a table or a record: {value}"),
-            Self::NotAMappingOrRecord(value) => write!(f, "not a list, a table or a record: {value}"),
+            Self::HoldsNothing(value) => write!(f, "not of type :sequence or :table: {value}"),
+            Self::NotKeyed(value) => write!(f, "not of type :sequence, :table or a record: {value}"),
+            Self::NotAMappingOrRecord(value) => write!(f, "not of type :list, :table or a record: {value}"),
             Self::NothingToSplitAt(value) => write!(f, "nothing to split at: {value}"),
             Self::NothingToReplace(value) => write!(f, "nothing to replace: {value}"),
-            Self::NotASequence(value) => {
-                write!(f, "not a list, a vector, a string, an integer or a generator: {value}")
-            }
-            Self::NotOpened(value) => write!(f, "not a list, a vector, a table, a string or a generator: {value}"),
+            Self::NotASequence(value) => write!(f, "not of type :sequence, :string, :int or :generator: {value}"),
+            Self::NotOpened(value) => write!(f, "not of type :collection or :generator: {value}"),
             Self::NotOneArgument(value) => write!(f, "not a function of one argument: {value}"),
-            Self::NotAGenerator(value) => write!(f, "not a generator: {value}"),
+            Self::NotAGenerator(value) => write!(f, "not of type :generator: {value}"),
             Self::NoNext(value) => write!(f, "no next item: {value}"),
-            Self::NotWalkable(value) => {
-                write!(f, "not a list, a vector, a table, a string, an integer or a generator: {value}")
-            }
+            Self::NotWalkable(value) => write!(f, "not of type :series: {value}"),
             Self::NotAKey(value) => write!(f, "not a key: {value}"),
             Self::NotAPair(value) => write!(f, "not a pair: {value}"),
             Self::NoKey(key) => write!(f, "no such key: {key}"),
             Self::NoElement(index) => write!(f, "no such element: {index}"),
-            Self::NoKeyValue(key) => write!(f, "no value for key: {key}"),
-            Self::NotAList(value) => write!(f, "not a list: {value}"),
+            Self::NoKeyValue(key) | Self::UnpairedKey(key) => write!(f, "no value for key: {key}"),
+            Self::NotAList(value) => write!(f, "not of type :list: {value}"),
             Self::EmptyList(name) => write!(f, "{name} of ()"),
-            Self::NotANumber(value) => write!(f, "not a number: {value}"),
-            Self::NotAnInteger(value) => write!(f, "not an integer: {value}"),
+            Self::NotANumber(value) => write!(f, "not of type :number: {value}"),
+            Self::NotAnInteger(value) => write!(f, "not of type :int: {value}"),
             Self::NotInHistory(value) => write!(f, "not in the history: {value}"),
             Self::NotACharacter(value) => write!(f, "not a string of one character: {value}"),
-            Self::NotAString(value) => write!(f, "not a string: {value}"),
+            Self::NotAString(value) => write!(f, "not of type :string: {value}"),
             Self::FunctionInCode => f.write_str("function object in code"),
             Self::RecordInCode(record) => write!(f, "record in code: {record}"),
             Self::ZeroStep => f.write_str("step of 0"),
@@ -359,21 +578,22 @@ impl Display for ErrorKind {
             Self::NegativeCount(count) => write!(f, "count below 0: {count}"),
             Self::NotInUnit(number) => write!(f, "not between -1 and 1: {number}"),
             Self::NoWidth(width) => write!(f, "not from 1 to 64: {width}"),
-            Self::BelowZero(number) => write!(f, "below 0: {number}"),
-            Self::BelowOne(number) => write!(f, "below 1: {number}"),
+            Self::BelowZero(number) | Self::RootOfNegative(number) => write!(f, "below 0: {number}"),
+            Self::BelowOne(number) | Self::AcoshBelowOne(number) => write!(f, "below 1: {number}"),
             Self::LogarithmOf(number) => write!(f, "logarithm of {number}"),
             Self::LogarithmTo(base) => write!(f, "logarithm to base {base}"),
             Self::NegativePower(power) => write!(f, "integer to a negative power: {power}"),
             Self::ZeroToZero => f.write_str("zero to the power 0.0"),
             Self::DivisionByZero => f.write_str("division by zero"),
-            Self::Signaled(message) => f.write_str(message),
+            Self::NotAKind(value) => write!(f, "not a kind a script raises: {value}"),
+            Self::Signaled(_, message) => f.write_str(message),
         }
     }
 }
 
 impl Display for Error {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", located(self.position, &self.paths), self.kind)?;
+        write!(f, "{}: {}", located(self.position, &self.paths), self.fault)?;
         for &at in self.trace.iter().take(SHOWN_CROSSINGS) {
             write!(f, "\n  called from {}", located(at, &self.paths))?;
         }

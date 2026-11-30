@@ -11,7 +11,7 @@ fn rooted(entries: &[&str]) -> Interpreter {
 }
 
 fn found(interpreter: &mut Interpreter, module: &str, name: &str) -> Vec<String> {
-    let origins = interpreter.definitions(module, name).map_err(|kind| kind.to_string());
+    let origins = interpreter.definitions(module, name).map_err(|error| error.message());
     let shown = |origin: &Origin| match origin {
         Origin::File { path, line, column } => format!("{path}:{line}:{column}"),
         Origin::Prompt { module, line, column } => format!("prompt {module} {line}:{column}"),
@@ -55,7 +55,7 @@ fn completions_are_a_modules_own_names_and_every_loaded_modules_by_its_names() {
         ["#foo/dot record", "#foo/same fn", "#user1/calls/ready fn", "#user1/foo/dot record", "#user1/foo/same fn"]
     );
     assert_eq!(
-        interpreter.completions("user9/none").map_err(|kind| kind.to_string()).err().as_deref(),
+        interpreter.completions("user9/none").map_err(|error| error.message()).err().as_deref(),
         Some("not loaded: user9/none")
     );
 }
@@ -155,7 +155,7 @@ fn shapes(interpreter: &mut Interpreter, module: &str, name: &str) -> String {
         Ok(Signatures::Defined(shapes)) => shapes.join(" | "),
         Ok(Signatures::Core) => "core".to_owned(),
         Ok(Signatures::Standard(name)) => format!("core {name}"),
-        Err(kind) => kind.to_string(),
+        Err(error) => error.message(),
     }
 }
 

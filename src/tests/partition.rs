@@ -49,9 +49,9 @@ fn partition_takes_a_series_and_a_count() {
     for (call, error) in [
         ("(partition '(1) 0)", "count below 1: 0"),
         ("(partition (generator (fn (end) end)) -1)", "count below 1: -1"),
-        ("(partition '(1) 1.5)", "not an integer: 1.5"),
-        ("(partition (generator (fn (end) end)) 'a)", "not an integer: a"),
-        ("(partition 'a 2)", "not a list, a vector, a table, a string, an integer or a generator: a"),
+        ("(partition '(1) 1.5)", "not of type :int: 1.5"),
+        ("(partition (generator (fn (end) end)) 'a)", "not of type :int: a"),
+        ("(partition 'a 2)", "not of type :series: a"),
         ("(partition '(1) 2 true)", "not a keyword: true"),
         ("(partition 2)", "wrong number of arguments: partition"),
     ] {

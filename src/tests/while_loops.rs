@@ -107,8 +107,8 @@ fn a_malformed_while_is_refused() {
 
 #[test]
 fn an_error_in_a_while_stands_where_it_is() {
-    assert_eq!(load("(list\n  (while (first 1)\n    2))"), "2:10: not a list: 1");
-    assert_eq!(load("(list\n  (while true\n    (first 1)))"), "3:5: not a list: 1");
+    assert_eq!(load("(list\n  (while (first 1)\n    2))"), "2:10: not of type :list: 1");
+    assert_eq!(load("(list\n  (while true\n    (first 1)))"), "3:5: not of type :list: 1");
     assert_eq!(load("(list\n  (while x 1))"), "2:3: undefined variable: x");
 }
 
@@ -152,8 +152,8 @@ fn an_until_whose_test_is_constantly_false_loops_until_it_is_left() {
 fn until_is_a_core_macro_taking_a_test_and_a_form_or_more() {
     assert_eq!(load("(expand '(until a b c))"), "(while (not a) b c)");
     for text in ["(until)", "(until true)"] {
-        assert_eq!(load(text), "1:1: wrong number of arguments: until");
+        assert_eq!(load(text), "1:1: malformed until");
     }
-    assert_eq!(load("(list\n  (until (first 1)\n    2))"), "2:10: not a list: 1");
+    assert_eq!(load("(list\n  (until (first 1)\n    2))"), "2:10: not of type :list: 1");
     assert_eq!(load("(list\n  (until x 1))"), "2:3: undefined variable: x");
 }

@@ -28,9 +28,9 @@ fn or_stops_at_the_first_form_that_is_not_false_and_evaluates_it_once() {
 
 #[test]
 fn and_and_or_take_at_least_two_forms() {
-    assert_eq!(load("(and)"), "1:1: wrong number of arguments: and");
-    assert_eq!(load("(list\n  (and 1))"), "2:3: wrong number of arguments: and");
-    assert_eq!(load("(or 1)"), "1:1: wrong number of arguments: or");
+    assert_eq!(load("(and)"), "1:1: malformed and");
+    assert_eq!(load("(list\n  (and 1))"), "2:3: malformed and");
+    assert_eq!(load("(or 1)"), "1:1: malformed or");
 }
 
 #[test]
@@ -47,8 +47,8 @@ fn a_form_of_or_sees_no_variable_of_the_macros_own() {
 
 #[test]
 fn an_error_in_a_form_of_and_or_or_names_that_form() {
-    assert_eq!(load("(and 1\n  (first 2))"), "2:3: not a list: 2");
-    assert_eq!(load("(or false\n  (or false (first 2)))"), "2:13: not a list: 2");
+    assert_eq!(load("(and 1\n  (first 2))"), "2:3: not of type :list: 2");
+    assert_eq!(load("(or false\n  (or false (first 2)))"), "2:13: not of type :list: 2");
 }
 
 #[test]
@@ -189,13 +189,13 @@ fn a_long_form_expands_without_costing_depth() {
 
 #[test]
 fn an_error_in_core_stands_at_the_call_into_it() {
-    assert_eq!(load("(list\n  (expand-all '(f (and 1))))"), "2:3: wrong number of arguments: and");
-    assert_eq!(load("(fn f (x) (expand-all x))\n(f '(and 1))"), "1:11: wrong number of arguments: and");
+    assert_eq!(load("(list\n  (expand-all '(f (and 1))))"), "2:3: malformed and");
+    assert_eq!(load("(fn f (x) (expand-all x))\n(f '(and 1))"), "1:11: malformed and");
 }
 
 #[test]
 fn an_error_in_a_macro_core_expands_lists_no_crossing_into_core() {
-    assert_eq!(load("(macro m (x) (first x))\n(expand-all '(list (m 1)))"), "1:14: not a list: 1");
+    assert_eq!(load("(macro m (x) (first x))\n(expand-all '(list (m 1)))"), "1:14: not of type :list: 1");
 }
 
 #[test]
@@ -203,12 +203,12 @@ fn crossings_past_core_are_listed() {
     let mut interpreter = interpreter();
     interpreter.load_module("lib", "(macro m (x) (first x))").unwrap();
     let loaded = interpreter.load_module("main", "1\n(expand-all '(#lib/m 1))");
-    assert_eq!(shown(loaded), "lib.ash:1:14: not a list: 1\n  called from main.ash:2:1");
+    assert_eq!(shown(loaded), "lib.ash:1:14: not of type :list: 1\n  called from main.ash:2:1");
 }
 
 #[test]
 fn a_hosts_module_named_core_keeps_its_positions() {
-    assert_eq!(shown(interpreter().load_module("core", "(first 1)")), "core.ash:1:1: not a list: 1");
+    assert_eq!(shown(interpreter().load_module("core", "(first 1)")), "core.ash:1:1: not of type :list: 1");
 }
 
 #[test]

@@ -39,7 +39,7 @@ mod walk;
 pub use error::{Error, ErrorKind, Position};
 pub use host::{Origin, Signatures};
 pub use modules::{check_module, core_text};
-pub use printer::{Culprit, Shown};
+pub use printer::Shown;
 pub use record::Record;
 pub use table::Table;
 pub use value::{Cons, Float, Function, Symbol, Value};
@@ -56,7 +56,7 @@ use std::sync::atomic::AtomicBool;
 use analyzer::{Analyzer, Node};
 use code::{Cell, Code, Names};
 use compiler::Compiler;
-use error::{ANONYMOUS, CORE_SOURCE, PROMPT, home};
+use error::{ANONYMOUS, CORE_SOURCE, Fault, PROMPT, home};
 use files::Module;
 use globals::Globals;
 use host::Definition;
@@ -241,7 +241,7 @@ impl Interpreter {
     }
 
     pub fn load_module(&mut self, module: &str, text: &str) -> Result<Value, Error> {
-        modules::check_module(module).map_err(|kind| kind.at(Position::start(ANONYMOUS)))?;
+        modules::check_module(module)?;
         self.begin();
         let source = self.source(module);
         self.open(source);
@@ -276,7 +276,7 @@ impl Interpreter {
                 reader.move_to(source);
             }
         }
-        last.ok_or_else(|| ErrorKind::NoForms.at(Position::start(source)))
+        last.ok_or_else(|| Fault::NoForms.at(Position::start(source)))
     }
 
     pub(crate) fn compile(&mut self, node: &Node) -> Rc<Code> {

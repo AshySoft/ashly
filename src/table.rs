@@ -4,7 +4,7 @@ use std::rc::Rc;
 use num_bigint::Sign;
 
 use crate::builtins::equal_atoms;
-use crate::error::{ErrorKind, Position};
+use crate::error::{Fault, Position};
 use crate::hash::{self, mix};
 use crate::numbers::exact;
 use crate::printer::culprit;
@@ -95,7 +95,7 @@ impl Table {
         }
     }
 
-    pub(crate) fn get(&self, key: &Value) -> Result<Option<&Value>, ErrorKind> {
+    pub(crate) fn get(&self, key: &Value) -> Result<Option<&Value>, Fault> {
         check(key)?;
         Ok(match &self.body {
             Body::Flat(pairs) => place(pairs, key).map(|at| &pairs[at].1),
@@ -103,7 +103,7 @@ impl Table {
         })
     }
 
-    pub(crate) fn insert(&mut self, key: Value, value: Value) -> Result<(), ErrorKind> {
+    pub(crate) fn insert(&mut self, key: Value, value: Value) -> Result<(), Fault> {
         check(&key)?;
         self.put(key, value);
         Ok(())
@@ -131,7 +131,7 @@ impl Table {
         }
     }
 
-    pub(crate) fn remove(&mut self, key: &Value) -> Result<(), ErrorKind> {
+    pub(crate) fn remove(&mut self, key: &Value) -> Result<(), Fault> {
         check(key)?;
         match &mut self.body {
             Body::Flat(pairs) => {
@@ -144,7 +144,7 @@ impl Table {
         Ok(())
     }
 
-    pub(crate) fn only(&self, keys: &[Value]) -> Result<Self, ErrorKind> {
+    pub(crate) fn only(&self, keys: &[Value]) -> Result<Self, Fault> {
         keys.iter().try_for_each(check)?;
         let mut only = Self::default();
         match &self.body {
@@ -363,8 +363,8 @@ fn bit(hash: u64, shift: u32) -> u32 {
     1 << ((hash >> shift) & 31)
 }
 
-fn check(key: &Value) -> Result<(), ErrorKind> {
-    if key.is_key() { Ok(()) } else { Err(ErrorKind::NotAKey(culprit(key))) }
+fn check(key: &Value) -> Result<(), Fault> {
+    if key.is_key() { Ok(()) } else { Err(Fault::NotAKey(culprit(key))) }
 }
 
 fn place(pairs: &[(Value, Value)], key: &Value) -> Option<usize> {

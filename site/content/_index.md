@@ -59,7 +59,7 @@ A list ends in `()` and nothing else, so there are no dotted pairs, and the seco
 
 ```ashly-repl
 user> (cons 1 2)
-1:1: not a list: 2
+1:1: not of type :list: 2
 ```
 
 A file's top-level values are constants, defined with `const`, and there is no `defvar` or `defparameter`. Code uses a constant's value in place of its name, and `set` refuses one. A value that changes lives in a variable that the functions using it close over:

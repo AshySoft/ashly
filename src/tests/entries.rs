@@ -25,7 +25,7 @@ fn in_module_takes_a_module_the_interpreter_has_loaded() {
     assert_eq!(entered(&["(in-module user1/foo)"]), "1:1: not loaded: user1/foo");
     assert_eq!(entered(&["(load user1/foo)", "(in-module user)", "(same 1 1)"]), "1:1: undefined function: same");
     assert_eq!(entered(&["(load /os)", "(in-module /os)"]), "1:1: reserved name: /os");
-    assert_eq!(entered(&["(in-module)"]), "1:1: wrong number of arguments: #/repl/in-module");
+    assert_eq!(entered(&["(in-module)"]), "1:1: malformed #/repl/in-module");
     assert_eq!(
         entered(&["(in-module \"user\")"]),
         "1:1: module names begin with a letter and hold only a-z, 0-9, - and _: \"user\""
@@ -117,7 +117,7 @@ fn a_host_keeping_a_history_numbers_each_entrys_value_from_zero() {
     assert_eq!(kept(&["'(##0 ##12)"]), ("((#/repl/history 0) (#/repl/history 12))".to_owned(), 1));
     assert_eq!(kept(&["(history 1)"]), ("1:1: not in the history: 1".to_owned(), 0));
     assert_eq!(kept(&["1", "##1"]), ("1:1: not in the history: 1".to_owned(), 1));
-    assert_eq!(kept(&["(history 'a)"]).0, "1:1: not an integer: a");
+    assert_eq!(kept(&["(history 'a)"]).0, "1:1: not of type :int: a");
     assert_eq!(
         kept(&["(history 99_999_999_999_999_999_999)"]).0,
         "1:1: not in the history: 99_999_999_999_999_999_999"

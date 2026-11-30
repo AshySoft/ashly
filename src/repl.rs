@@ -27,7 +27,7 @@ impl<I: BufRead, O: Write, E: Write> Console<I, O, E> {
             }
             match interpreter.read(&entry) {
                 Ok(forms) if forms.is_empty() => entry.clear(),
-                Err(error) if error.kind.is_unfinished() && !ended => {}
+                Err(error) if error.is_unfinished() && !ended => {}
                 _ => self.enter(interpreter, &mem::take(&mut entry))?,
             }
         }

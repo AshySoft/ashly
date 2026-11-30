@@ -48,19 +48,16 @@ fn an_ended_chain_stays_ended() {
 #[test]
 fn chain_takes_a_series_that_holds_series() {
     each(&[
-        ("(list\n  (chain '((1) a)))", "3:3: not a list, a vector, a table, a string or a generator: a"),
-        ("(chain '((1) 2))", "2:1: not a list, a vector, a table, a string or a generator: 2"),
-        ("(chain (range 1 4))", "2:1: not a list, a vector, a table, a string or a generator: 1"),
-        ("(chain 3)", "2:1: not a list, a vector, a table, a string or a generator: 0"),
-        ("(chain [5])", "2:1: not a list, a vector, a table, a string or a generator: 5"),
-        (
-            "(chain (list (expt 2 64)))",
-            "2:1: not a list, a vector, a table, a string or a generator: 18_446_744_073_709_551_616",
-        ),
-        ("(collect (chain (counter 3)))", "2:1: not a list, a vector, a table, a string or a generator: 1"),
-        ("(collect (chain (list (counter 1) 7)))", "2:1: not a list, a vector, a table, a string or a generator: 7"),
-        ("(chain 'ab)", "2:1: not a list, a vector, a table, a string, an integer or a generator: ab"),
-        ("(collect (chain (generator '((1) a))))", "2:1: not a list, a vector, a table, a string or a generator: a"),
+        ("(list\n  (chain '((1) a)))", "3:3: not of type :collection or :generator: a"),
+        ("(chain '((1) 2))", "2:1: not of type :collection or :generator: 2"),
+        ("(chain (range 1 4))", "2:1: not of type :collection or :generator: 1"),
+        ("(chain 3)", "2:1: not of type :collection or :generator: 0"),
+        ("(chain [5])", "2:1: not of type :collection or :generator: 5"),
+        ("(chain (list (expt 2 64)))", "2:1: not of type :collection or :generator: 18_446_744_073_709_551_616"),
+        ("(collect (chain (counter 3)))", "2:1: not of type :collection or :generator: 1"),
+        ("(collect (chain (list (counter 1) 7)))", "2:1: not of type :collection or :generator: 7"),
+        ("(chain 'ab)", "2:1: not of type :series: ab"),
+        ("(collect (chain (generator '((1) a))))", "2:1: not of type :collection or :generator: a"),
     ]);
 }
 

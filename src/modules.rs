@@ -4,7 +4,7 @@ use std::rc::Rc;
 use crate::Interpreter;
 use crate::analyzer::RESERVED;
 use crate::builtins::{self, Builtin};
-use crate::error::{ErrorKind, PROMPT};
+use crate::error::{ANONYMOUS, Error, Fault, PROMPT, Position};
 use crate::printer::culprit;
 use crate::reader::number;
 use crate::value::{Symbol, Value};
@@ -23,7 +23,7 @@ pub(crate) const OWN: &str = "#";
 pub(crate) type Shorts = HashMap<String, Rc<str>>;
 
 impl Interpreter {
-    pub(crate) fn variable_name(&mut self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
+    pub(crate) fn variable_name(&mut self, name: &Symbol, module: &str) -> Result<Symbol, Fault> {
         match split(name.name()) {
             Some((module, _)) => self.known(name, module),
             None if name.is_interned() && builtins::constant(name.name()).is_some() => {
@@ -33,7 +33,7 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn operator_name(&mut self, name: &Symbol, source: u32) -> Result<Symbol, ErrorKind> {
+    pub(crate) fn operator_name(&mut self, name: &Symbol, source: u32) -> Result<Symbol, Fault> {
         if let Some(repl) = self.repl_name(name, source, true) {
             return Ok(repl);
         }
@@ -92,9 +92,9 @@ impl Interpreter {
         Builtin::named(name).is_some() || self.symbols.find(name).is_some_and(sealed)
     }
 
-    pub(crate) fn qualify(&mut self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
+    pub(crate) fn qualify(&mut self, name: &Symbol, module: &str) -> Result<Symbol, Fault> {
         if shortened(name.name()).is_some() {
-            return Err(ErrorKind::NotPlain(culprit(name.name())));
+            return Err(Fault::NotPlain(culprit(name.name())));
         }
         if module == CORE || !self.symbols.holds(name) {
             return Ok(name.clone());
@@ -102,7 +102,7 @@ impl Interpreter {
         Ok(self.symbols.intern(&full(module, name.name())))
     }
 
-    pub(crate) fn reaches(&self, name: &Symbol, source: u32) -> Result<(), ErrorKind> {
+    pub(crate) fn reaches(&self, name: &Symbol, source: u32) -> Result<(), Fault> {
         let Some((module, _)) = split(name.name()) else { return Ok(()) };
         if module == CORE || !module.starts_with('/') || (module == REPL && source & PROMPT != 0) {
             return Ok(());
@@ -110,7 +110,7 @@ impl Interpreter {
         if self.module(source).shorts.values().any(|loaded| **loaded == *module) {
             return Ok(());
         }
-        Err(ErrorKind::Unloaded(culprit(module), culprit(name.name())))
+        Err(Fault::Unloaded(culprit(module), culprit(name.name())))
     }
 
     pub(crate) fn built_in(&self, name: &Symbol) -> Option<Builtin> {
@@ -122,11 +122,11 @@ impl Interpreter {
         self.modules.iter().any(|known| *known.name == *module)
     }
 
-    fn known(&self, name: &Symbol, module: &str) -> Result<Symbol, ErrorKind> {
+    fn known(&self, name: &Symbol, module: &str) -> Result<Symbol, Fault> {
         if module.contains('/') || self.holds(module) {
             return Ok(name.clone());
         }
-        Err(ErrorKind::NotLoaded(culprit(module), culprit(name.name())))
+        Err(Fault::NotLoaded(culprit(module), culprit(name.name())))
     }
 }
 
@@ -176,25 +176,29 @@ pub(crate) fn is_relative(name: &str) -> bool {
     name.starts_with("./") || name.starts_with("../")
 }
 
-pub(crate) fn resolve(name: &str, from: &str) -> Result<String, ErrorKind> {
+pub(crate) fn resolve(name: &str, from: &str) -> Result<String, Fault> {
     let mut parts: Vec<&str> = from.split('/').collect();
     parts.pop();
     let mut steps = name.split('/').peekable();
     while let Some(step) = steps.next_if(|&step| matches!(step, "." | "..")) {
         if step == ".." && parts.pop().is_none() {
-            return Err(ErrorKind::AboveRoot(culprit(name)));
+            return Err(Fault::AboveRoot(culprit(name)));
         }
     }
     parts.extend(steps);
     let module = parts.join("/");
-    if is_module(&module) { Ok(module) } else { Err(ErrorKind::NotAModule(culprit(name))) }
+    if is_module(&module) { Ok(module) } else { Err(Fault::NotAModule(culprit(name))) }
 }
 
-pub fn check_module(module: &str) -> Result<(), ErrorKind> {
+pub fn check_module(module: &str) -> Result<(), Error> {
+    module_named(module).map_err(|fault| fault.at(Position::start(ANONYMOUS)))
+}
+
+pub(crate) fn module_named(module: &str) -> Result<(), Fault> {
     if module == USER || module.starts_with('/') {
-        return Err(ErrorKind::Reserved(culprit(module)));
+        return Err(Fault::ReservedModule(culprit(module)));
     }
-    if is_module(module) { Ok(()) } else { Err(ErrorKind::NotAModule(culprit(module))) }
+    if is_module(module) { Ok(()) } else { Err(Fault::NotAModule(culprit(module))) }
 }
 
 fn is_module(name: &str) -> bool {

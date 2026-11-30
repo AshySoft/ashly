@@ -342,7 +342,7 @@ The dots are written in the call itself. An argument followed by `...` has to be
 (call 'list '(1 2)... '(3)...)  ; (1 2 3)
 (fn wrap (arguments...) (list arguments...))
 (wrap 1 2)                      ; (1 2)
-(list 5...)                     ; error: not a list or a vector: 5
+(list 5...)                     ; error: not of type :sequence: 5
 ```
 
 ### `(identity value)` {#identity}
@@ -395,7 +395,7 @@ Macro. Gives a function that calls the functions from right to left, each on wha
 (call (compose not =) 1 2)                  ; true
 (call (compose - +) 1 2)                    ; -3
 (map (compose not (is 3)) '(1 3))           ; (true false)
-(compose)                                   ; error: wrong number of arguments: compose
+(compose)                                   ; error: malformed compose
 ```
 
 ### `(partial function argument...)` {#partial}
@@ -411,7 +411,7 @@ Macro. Gives a function that calls the function with the arguments given here, f
   (let ((triple (partial * n)))
     (set n 5)
     (call triple 3)))                    ; 6
-(partial)                                ; error: wrong number of arguments: partial
+(partial)                                ; error: malformed partial
 ```
 
 ## Choosing {#choosing}
@@ -578,7 +578,7 @@ Macro. Runs the form and gives a table of `:seconds`, the time it took as a floa
 (keys (time (+ 1 2)))                       ; (:seconds :value)
 (get (time (+ 1 2)) :value)                 ; 3
 (<= 0.1 (get (time (sleep 0.1)) :seconds))  ; true
-(time)                                      ; error: wrong number of arguments: time
+(time)                                      ; error: malformed time
 ```
 
 ## Loops {#loops}
@@ -617,7 +617,7 @@ Special form. Goes over a list's elements, a vector's, the numbers from 0 up to 
 (let ((sum 0))
   (for ((_ value) {elf 1 orc 2}) (set sum (+ sum value)))
   sum)           ; 3
-(for (x 1.5) x)  ; error: not a list, a vector, a table, a string, an integer or a generator: 1.5
+(for (x 1.5) x)  ; error: not of type :series: 1.5
 ```
 
 ### `(while test form more...)` {#while}
@@ -977,7 +977,7 @@ Give the greatest integer that divides all of them, and the least that all of th
 (gcd 12 18 4)  ; 2
 (lcm 4 6)      ; 12
 (lcm 4 -6)     ; 12
-(gcd 4 2.0)    ; error: not an integer: 2.0
+(gcd 4 2.0)    ; error: not of type :int: 2.0
 ```
 
 ### `(min value more...)`<br>`(max value more...)` {#min}
@@ -1033,7 +1033,7 @@ Gives the number a string reads as, with any spaces around it, or `false` when i
 (number "42 elves")                       ; false
 (or (number "elf") 0)                     ; 0
 (number (take-while 'number "42 elves"))  ; 42
-(number 'elf)                             ; error: not a number or a string: elf
+(number 'elf)                             ; error: not of type :number or :string: elf
 ```
 
 ### `(int number)` {#int}
@@ -1071,7 +1071,7 @@ Take integers only.
 ```ashly
 (even? 4)    ; true
 (odd? 4)     ; false
-(even? 2.0)  ; error: not an integer: 2.0
+(even? 2.0)  ; error: not of type :int: 2.0
 ```
 
 ## Kinds of Value {#kinds}
@@ -1322,7 +1322,7 @@ Takes a symbol or a string. A keyword is given back as it is, and any other symb
 (keyword "42")        ; :42
 (keyword "elf king")  ; error: not a name: "elf king"
 (keyword ":elf")      ; error: not a name: ":elf"
-(keyword 42)          ; error: not a symbol or a string: 42
+(keyword 42)          ; error: not of type :symbol, :keyword or :string: 42
 ```
 
 ## Strings {#strings}
@@ -1454,7 +1454,7 @@ Takes a [series](#series), and gives one string of each item as [`string`](#stri
 (join '(1 2 3) :separator "-")  ; "1-2-3"
 (join (list "HP: " 5 "/" 10))   ; "HP: 5/10"
 (join 3 :separator ", ")        ; "0, 1, 2"
-(join '(1) :separator 5)        ; error: not a string: 5
+(join '(1) :separator 5)        ; error: not of type :string: 5
 ```
 
 ### `(split string :separator " ")` {#split}
@@ -1475,7 +1475,7 @@ Give the string in upper case and in lower case.
 ```ashly
 (up-case "Élan")    ; "ÉLAN"
 (down-case "Élan")  ; "élan"
-(up-case 'elf)      ; error: not a string: elf
+(up-case 'elf)      ; error: not of type :string: elf
 ```
 
 ### `(title-case string)` {#title-case}
@@ -1521,7 +1521,7 @@ Gives the string without the white space at its start and end. `:of` is a functi
 (trim "  elf king  ")              ; "elf king"
 (trim "  elf  " :end false)        ; "elf  "
 (trim "--elf-king-" :of (is "-"))  ; "elf-king"
-(trim 'elf)                        ; error: not a string: elf
+(trim 'elf)                        ; error: not of type :string: elf
 ```
 
 ### `(print value :end "\n")` {#print}
@@ -1533,7 +1533,7 @@ Writes a value as [`string`](#string) gives it, then the string `:end`. It gives
 (print '(1 "a"))                ; prints (1 "a")
 (+ 1 (print (* 2 3)))           ; prints 6, gives 7
 (for (n 3) (print n :end " "))  ; prints 0 1 2
-(print 5 :end 1)                ; error: not a string: 1
+(print 5 :end 1)                ; error: not of type :string: 1
 ```
 
 ## Lists {#lists}
@@ -1598,7 +1598,7 @@ Puts a value in front of a list.
 
 ```ashly
 (cons 1 '(2 3))  ; (1 2 3)
-(cons 1 2)       ; error: not a list: 2
+(cons 1 2)       ; error: not of type :list: 2
 ```
 
 ### `(first list)`<br>`(rest list)` {#first}
@@ -1641,8 +1641,8 @@ Adds each value as one element at the end of a list, or as a number at the end o
 (append '(a) '(b c)... 'd)  ; (a b c d)
 (append [:uint8 1 2] 3)     ; [:uint8 1 2 3]
 (append [1] [2 3]...)       ; [1 2 3]
-(append [1] [2 3])          ; error: not a number: [2 3]
-(append {a 1} 'b)           ; error: not a list or a vector: {a 1}
+(append [1] [2 3])          ; error: not of type :number: [2 3]
+(append {a 1} 'b)           ; error: not of type :sequence: {a 1}
 ```
 
 ### `(nth sequence index)` {#nth}
@@ -1900,7 +1900,7 @@ Goes over each of the items in turn, and gives a list of all that is in them. An
 (chain '("ab" [1 2]))                   ; ("a" "b" 1 2)
 (chain {a 1 b 2})                       ; (a 1 b 2)
 (chain (map 'reverse (partition 6 4)))  ; (3 2 1 0 5 4)
-(chain '((1 2) 3))                      ; error: not a list, a vector, a table, a string or a generator: 3
+(chain '((1 2) 3))                      ; error: not of type :collection or :generator: 3
 ```
 
 ### `(flatten series)` {#flatten}
@@ -1977,7 +1977,7 @@ Gives the generator's next item. A generator with no more, and anything that is 
 (let ((g (generator '(a b))))
   (list (next g) (next g)))  ; (a b)
 (next (generator ()))        ; error: no next item: #[generator in #/generator]
-(next '(a b))                ; error: not a generator: (a b)
+(next '(a b))                ; error: not of type :generator: (a b)
 ```
 
 ### `(cycle series)` {#cycle}
@@ -1990,7 +1990,7 @@ Gives a generator that goes around the items of a series without end, starting o
 (join (take (cycle "ab") 5))                    ; "ababa"
 (collect (take (cycle 2) 5))                    ; (0 1 0 1 0)
 (collect (cycle ()))                            ; ()
-(cycle 'a)                                      ; error: not a list, a vector, a table, a string, an integer or a generator: a
+(cycle 'a)                                      ; error: not of type :series: a
 ```
 
 ## Mappings {#mappings}
@@ -2117,7 +2117,7 @@ An empty list is of either list shape, so the first list with anything in it dec
 (with '((a 1)) '((b 2)))     ; ((a 1) (b 2))
 (with () '((a 1)))           ; ((a 1))
 (with {} '({a 1} {b 2})...)  ; {a 1 b 2}
-(with {a 1} '(b 2))          ; error: not a table: (b 2)
+(with {a 1} '(b 2))          ; error: not of type :table: (b 2)
 (with '(a 1) '((b 2)))       ; error: not a key: (b 2)
 ```
 
@@ -2314,7 +2314,7 @@ Calls a function of your own once for each position of the vectors among the val
 (broadcast (fn (x) (if (> x 0) 1 0)) [-2 5])                   ; [0 1]
 (broadcast (fn (x y) (sqrt (+ (* x x) (* y y)))) [3 6] [4 8])  ; [5.0 10.0]
 (broadcast (fn (x least) (if (< x least) least x)) [1 5] 3)    ; [3 5]
-(broadcast 'abs 4)                                             ; error: not a vector: 4
+(broadcast 'abs 4)                                             ; error: not of type :vector: 4
 ```
 
 ## Records {#records}
@@ -2526,7 +2526,7 @@ Counts a list's or a vector's elements, a table's keys or a string's characters.
 (length '(a b c))  ; 3
 (length {a 1})     ; 1
 (length "elf")     ; 3
-(length 5)         ; error: not a list, a vector, a table or a string: 5
+(length 5)         ; error: not of type :collection: 5
 ```
 
 ### `(empty? collection)` {#empty?}
@@ -2728,7 +2728,7 @@ Special form. Gives the form as data, except that each `,form` in it is evaluate
 ```ashly
 `(1 ,(+ 1 1) ,@'(3 4))       ; (1 2 3 4)
 (let ((x 'elf)) `{name ,x})  ; {name elf}
-`(a ,@1)                     ; error: not a list or a vector: 1
+`(a ,@1)                     ; error: not of type :sequence: 1
 ```
 
 ### `(gensym :prefix 'g)` {#gensym}
@@ -2788,16 +2788,43 @@ Take a form as data. `expand` does one step, and gives back a form that is no ma
 ```ashly-repl
 user> (error "too many orcs")
 1:1: too many orcs
+user> (first 3)
+1:1: not of type :list: 3
 ```
 
-[`(error message)`](#error)
+Every error has a kind, a keyword that sorts it with the errors like it, and a message of one line that says what went wrong. A type error names what it wanted as [`type?`](#type?) takes it, a type or one of core's [groups](#type-group), so `(first 3)` wanted a `:list`. The kinds are fixed, and a program embedding Ashly sees the same kind for an error as a script does.
+
+| Kind | Raised when |
+|---|---|
+| `:error` | `error` is called without `:kind` |
+| `:type` | a value is of a type the operation does not take |
+| `:value` | a value of the right type is one the operation does not take, such as a count below 0 or an empty separator |
+| `:arguments` | a call's arguments do not fit: too many or too few, or a keyword unknown, given twice or without a value |
+| `:undefined` | a function or variable has no definition |
+| `:missing` | a key, element or next item is not there, or `first` or `rest` is given `()` |
+| `:arithmetic` | a calculation has no number for its result, such as a division by zero |
+| `:pattern` | a value does not match its pattern |
+| `:no-case` | no clause of a `case` or `typecase` holds the key |
+| `:no-method` | no method fits a call |
+| `:depth` | calls nest past the depth limit |
+| `:exited` | `return` names a block already left |
+| `:definition` | a definition is refused, such as a name defined twice in one load |
+| `:system` | the operating system refuses a read |
+| `:stopped` | the script is stopped from outside |
+| `:form` | code is malformed or misplaced |
+| `:module` | a module cannot be named, found or loaded |
+| `:read` | the reader refuses text |
+
+[`(error message :kind :error)`](#error)
 : Stops the script
 
-### `(error message)` {#error}
+### `(error message :kind :error)` {#error}
 
-Takes one string and stops with it as the message.
+Takes a string and stops with it as the message. `:kind` gives the error its kind, so your own checks read as core's do. A script may give `:error`, `:type`, `:value`, `:arguments`, `:undefined`, `:missing`, `:arithmetic`, `:pattern`, `:no-case`, `:no-method` and `:system`. The other kinds happen only when the interpreter does what they name, and giving one is an error.
 
 ```ashly
-(error "no gold left")  ; error: no gold left
-(error 'gold)           ; error: not a string: gold
+(error "no gold left")                 ; error: no gold left
+(error "no gold left" :kind :missing)  ; error: no gold left
+(error 'gold)                          ; error: not of type :string: gold
+(error "no gold left" :kind :read)     ; error: not a kind a script raises: :read
 ```

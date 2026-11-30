@@ -55,7 +55,7 @@ fn an_element_a_literal_has_no_room_for_is_an_error_where_it_stands() {
         ("(list\n  [1 2 3.5])", "2:8: not all of one kind: 3.5"),
         ("[1.5\n 2]", "2:2: not all of one kind: 2"),
         ("'[:uint8 1 300]", "1:12: out of range for uint8: 300"),
-        ("[:int64 1.5]", "1:9: not an integer: 1.5"),
+        ("[:int64 1.5]", "1:9: not of type :int: 1.5"),
         ("[18446744073709551615]", "1:2: out of range for int64: 18_446_744_073_709_551_615"),
         ("[:int 1]", "1:2: not a vector's type: :int"),
         ("[:int]", "1:2: not a vector's type: :int"),
@@ -65,16 +65,16 @@ fn an_element_a_literal_has_no_room_for_is_an_error_where_it_stands() {
 #[test]
 fn an_element_a_literal_evaluates_to_is_a_number_of_its_type() {
     each(&[
-        ("(list\n  [(first '(a)) 1])", "2:3: not a number or a record: a"),
-        ("(let ((x 'a)) [1 x])", "1:15: not a number: a"),
+        ("(list\n  [(first '(a)) 1])", "2:3: not of type :number or a record: a"),
+        ("(let ((x 'a)) [1 x])", "1:15: not of type :number: a"),
         ("(let ((x 300)) [:uint8 x])", "1:16: out of range for uint8: 300"),
         ("(let ((x 1)) [x 2.5])", "1:14: not all of one kind: 2.5"),
-        ("(let ((x 2.5)) [:int8 x])", "1:16: not an integer: 2.5"),
-        ("(let ((x :uint8)) [x 1])", "1:19: not a number or a record: :uint8"),
+        ("(let ((x 2.5)) [:int8 x])", "1:16: not of type :int: 2.5"),
+        ("(let ((x :uint8)) [x 1])", "1:19: not of type :number or a record: :uint8"),
         ("(let ((x 1)) [:int x])", "1:14: not a vector's type: :int"),
-        ("(let ((x 1)) [1 x 2 :a])", "1:14: not a number: :a"),
+        ("(let ((x 1)) [1 x 2 :a])", "1:14: not of type :number: :a"),
         ("[x]", "1:1: undefined variable: x"),
-        ("[[1] 2]", "1:1: not a number or a record: [1]"),
+        ("[[1] 2]", "1:1: not of type :number or a record: [1]"),
     ]);
 }
 
@@ -89,7 +89,7 @@ fn each_type_holds_its_numbers_and_no_others() {
             let refused = format!("1:1: out of range for {kind}: {}", load(past));
             assert_eq!(load(&format!("(vector :KIND (list {past}))")), refused);
         }
-        assert_eq!(load("(vector :KIND '(1.0))"), "1:1: not an integer: 1.0");
+        assert_eq!(load("(vector :KIND '(1.0))"), "1:1: not of type :int: 1.0");
         assert_eq!(load("(list (vector-type [:KIND]) (vector-type [:KIND 1]))"), format!("(:{kind} :{kind})"));
     }
     each(&[
@@ -111,14 +111,14 @@ fn vector_takes_a_type_and_a_series() {
             "([:uint8 1 2] [1.0 -2.0] [1 2])",
         ),
         ("(vector :uint8 (map '+ (generator '(1 2))))", "[:uint8 1 2]"),
-        ("(vector :uint8 \"ab\")", "1:1: not a number: \"a\""),
-        ("(vector :uint8 '(1 a))", "1:1: not a number: a"),
+        ("(vector :uint8 \"ab\")", "1:1: not of type :number: \"a\""),
+        ("(vector :uint8 '(1 a))", "1:1: not of type :number: a"),
         ("(vector :uint8 [1 300])", "1:1: out of range for uint8: 300"),
         ("(vector :int '(1))", "1:1: not a vector's type: :int"),
         ("(vector 'uint8 '(1))", "1:1: not a vector's type: uint8"),
-        ("(vector :uint8 'a)", "1:1: not a list, a vector, a table, a string, an integer or a generator: a"),
+        ("(vector :uint8 'a)", "1:1: not of type :series: a"),
         ("(vector '(1 2))", "1:1: wrong number of arguments: vector"),
-        ("(vector-type '(1))", "1:1: not a vector: (1)"),
+        ("(vector-type '(1))", "1:1: not of type :vector: (1)"),
         (
             "(list (vector? [1]) (vector? '(1)) (vector? {a 1}) (type [1]) (list? [1]))",
             "(true false false (vector :int64) false)",
@@ -142,9 +142,9 @@ fn a_position_reads_an_element() {
         ("(nth [1 2] -1)", "1:1: no such element: -1"),
         ("(get-each [1 2] 0 9)", "1:1: no such element: 9"),
         ("(nth [1 2] (expt 2 64))", "1:1: no such element: 18_446_744_073_709_551_616"),
-        ("(get [1 2] 'a)", "1:1: not an integer: a"),
-        ("(get [1 2] 1.0)", "1:1: not an integer: 1.0"),
-        ("(has-key? [1 2] 'a)", "1:1: not an integer: a"),
+        ("(get [1 2] 'a)", "1:1: not of type :int: a"),
+        ("(get [1 2] 1.0)", "1:1: not of type :int: 1.0"),
+        ("(has-key? [1 2] 'a)", "1:1: not of type :int: a"),
     ]);
 }
 
@@ -213,7 +213,7 @@ fn what_keeps_the_kind_of_a_series_gives_a_vector_of_the_same_type() {
             "(1 1 1 true true)",
         ),
         ("(replace [:uint8 1] [1] [300])", "1:1: out of range for uint8: 300"),
-        ("(interleave [1] '(a))", "1:1: not a number: a"),
+        ("(interleave [1] '(a))", "1:1: not of type :number: a"),
     ]);
 }
 
@@ -225,12 +225,12 @@ fn append_of_vectors_gives_one_of_the_firsts_type() {
         ("(let ((v [1 2])) (list (append v 3) (append v [4]...) v))", "([1 2 3] [1 2 4] [1 2])"),
         ("(append [:uint8 1] 300)", "1:1: out of range for uint8: 300"),
         ("(append [:uint8 1] 2 [300]...)", "1:1: out of range for uint8: 300"),
-        ("(append [1] 2.5)", "1:1: not an integer: 2.5"),
-        ("(append [1] [2.5]...)", "1:1: not an integer: 2.5"),
-        ("(append [1] '(2))", "1:1: not a number: (2)"),
-        ("(append [1] [2])", "1:1: not a number: [2]"),
-        ("(append [1] '(2 a)...)", "1:1: not a number: a"),
-        ("(append [1] 2...)", "1:1: not a list or a vector: 2"),
+        ("(append [1] 2.5)", "1:1: not of type :int: 2.5"),
+        ("(append [1] [2.5]...)", "1:1: not of type :int: 2.5"),
+        ("(append [1] '(2))", "1:1: not of type :number: (2)"),
+        ("(append [1] [2])", "1:1: not of type :number: [2]"),
+        ("(append [1] '(2 a)...)", "1:1: not of type :number: a"),
+        ("(append [1] 2...)", "1:1: not of type :sequence: 2"),
         ("(append '(1) [2])", "(1 [2])"),
     ]);
 }
@@ -365,7 +365,7 @@ fn a_vector_spreads_into_a_call_a_literal_and_a_template() {
         ("(let ((v [1 2])) `(a ,@v [,@v 3] {b ,(first `(,@v))}))", "(a 1 2 [1 2 3] {b 1})"),
         ("(fn f (a :b 1) (list a b)) (f [5]... :b 2)", "(5 2)"),
         ("(let ((v [1.5])) [1 v...])", "1:18: not all of one kind: 1.5"),
-        ("(list \"ab\"...)", "1:1: not a list or a vector: \"ab\""),
+        ("(list \"ab\"...)", "1:1: not of type :sequence: \"ab\""),
     ]);
 }
 
@@ -428,9 +428,9 @@ fn arithmetic_of_vectors_takes_numbers_and_vectors_of_one_length() {
     each(&[
         ("(list\n  (+ [1 2] [1 2 3]))", "2:3: lengths differ: 2 and 3"),
         ("(+ [:int64] 1 [1])", "1:1: lengths differ: 0 and 1"),
-        ("(+ [1] '(2))", "1:1: not a number: (2)"),
-        ("(+ [1] 'a)", "1:1: not a number: a"),
-        ("(+ '(1) [2])", "1:1: not a number: (1)"),
+        ("(+ [1] '(2))", "1:1: not of type :number: (2)"),
+        ("(+ [1] 'a)", "1:1: not of type :number: a"),
+        ("(+ '(1) [2])", "1:1: not of type :number: (1)"),
         ("(/ [1 2] [1 0])", "1:1: division by zero"),
         ("(/ [1.0 2.0] [1.0 0.0])", "1:1: division by zero"),
         ("(mod [1 2] 0)", "1:1: division by zero"),
@@ -461,7 +461,7 @@ fn broadcast_calls_a_function_at_every_position() {
         ("(list (broadcast 'get '((1 10) (2 20)) [2 1]) (broadcast 'max [1 5] [:uint8 4 2] 3))", "([20 10] [4 5])"),
         (
             "(list (broadcast 'abs [:int64]) (broadcast 'int [1.5 2.5]) (broadcast 'list? [1]))",
-            "1:60: not a number or a record: false",
+            "1:60: not of type :number or a record: false",
         ),
         (
             "(list (broadcast 'abs [:int64]) (broadcast 'int [1.5 2.5]) (broadcast (always 7) [:int8 1 2]))",
@@ -469,8 +469,8 @@ fn broadcast_calls_a_function_at_every_position() {
         ),
         ("(let ((seen ())) (broadcast (fn (x) (set seen (cons x seen)) x) [1 2]) seen)", "(2 1)"),
         ("(broadcast '+ [1 2] [1])", "1:1: lengths differ: 2 and 1"),
-        ("(broadcast 'sqrt 4)", "1:1: not a vector: 4"),
-        ("(broadcast 'sqrt '(4))", "1:1: not a vector: (4)"),
+        ("(broadcast 'sqrt 4)", "1:1: not of type :vector: 4"),
+        ("(broadcast 'sqrt '(4))", "1:1: not of type :vector: (4)"),
         ("(broadcast (fn (x) (if (= x 1) 1 0.5)) [1 2])", "1:1: not all of one kind: 0.5"),
         ("(broadcast 'sqrt)", "1:1: wrong number of arguments: broadcast"),
         ("(broadcast 'sqrt [1] [2])", "1:1: wrong number of arguments: sqrt"),
@@ -484,7 +484,7 @@ fn distinct_of_a_vector_keeps_the_first_of_equal_numbers() {
             "(list (distinct [3 1 3 2 1]) (distinct [:uint8 1 1]) (distinct [1.5 1.5 2.0]) (distinct [:int64]))",
             "([3 1 2] [:uint8 1] [1.5 2.0] [:int64])",
         ),
-        ("(distinct \"aa\")", "1:1: not a list or a vector: \"aa\""),
+        ("(distinct \"aa\")", "1:1: not of type :sequence: \"aa\""),
     ]);
 }
 
@@ -496,8 +496,8 @@ fn vectors_are_near_when_their_numbers_are() {
             "(true false true true)",
         ),
         ("(list (~= [1.0 2.0] [1.0]) (~= [1.0] [1.4] :abs 0.5) (~= [1.0] [1.4] :rel 0 :abs 0))", "(false true false)"),
-        ("(~= [1.0] 1.0)", "1:1: not a number: [1.0]"),
-        ("(~= 1.0 [1.0])", "1:1: not a number: [1.0]"),
+        ("(~= [1.0] 1.0)", "1:1: not of type :number: [1.0]"),
+        ("(~= 1.0 [1.0])", "1:1: not of type :number: [1.0]"),
         ("(~= [1.0] [1.0] :abs -1)", "1:1: below 0: -1"),
     ]);
 }
@@ -538,7 +538,7 @@ fn a_conversion_of_a_vector_gives_one_of_its_type() {
             "([1.0 2.0] [1 -2] [:uint8 7] [:uint8 44 255] [:int8 -56] [:uint64 18_446_744_073_709_551_615] [-1])",
         ),
         ("(int [1.0 1000000000000000000000.0])", "1:1: out of range for int64: 1_000_000_000_000_000_000_000"),
-        ("(uint8 [1.5])", "1:1: not an integer: 1.5"),
+        ("(uint8 [1.5])", "1:1: not of type :int: 1.5"),
     ]);
 }
 
@@ -567,20 +567,20 @@ fn bit_operators_keep_as_many_bits_as_a_vectors_type_has() {
 #[test]
 fn what_gives_no_number_does_not_go_into_vectors() {
     each(&[
-        ("(even? [2])", "1:1: not an integer: [2]"),
-        ("(zero? [0])", "1:1: not a number: [0]"),
-        ("(#bits/set? [1] 0)", "1:1: not an integer: [1]"),
-        ("(#bits/string [1])", "1:1: not an integer: [1]"),
-        ("(#bits/wide* [1] 2)", "1:1: not an integer: [1]"),
+        ("(even? [2])", "1:1: not of type :int: [2]"),
+        ("(zero? [0])", "1:1: not of type :number: [0]"),
+        ("(#bits/set? [1] 0)", "1:1: not of type :int: [1]"),
+        ("(#bits/string [1])", "1:1: not of type :int: [1]"),
+        ("(#bits/wide* [1] 2)", "1:1: not of type :int: [1]"),
         ("(abs [1] [2])", "1:1: wrong number of arguments: abs"),
         ("(abs [:int64] [:int64])", "1:1: wrong number of arguments: abs"),
         ("(expt [1 2] [1])", "1:1: lengths differ: 2 and 1"),
-        ("(expt [1 2] 'a)", "1:1: not a number: a"),
+        ("(expt [1 2] 'a)", "1:1: not of type :number: a"),
         ("(sqrt [4 -1])", "1:1: below 0: -1"),
         ("(abs [:int8 -128])", "1:1: out of range for int8: 128"),
         ("(max [1] \"a\")", "1:1: can't be ordered: \"a\""),
-        ("(abs '([1]))", "1:1: not a number: ([1])"),
-        ("(decimals [1] 2)", "1:1: not a number: [1]"),
+        ("(abs '([1]))", "1:1: not of type :number: ([1])"),
+        ("(decimals [1] 2)", "1:1: not of type :number: [1]"),
     ]);
 }
 
@@ -591,8 +591,8 @@ fn a_call_on_empty_vectors_is_checked_as_any_other() {
             "(list (expt [:int64] -1) (#math/log [:int64] :base 1) (#math/log [:int64] :base [:int64]) (#math/acosh [:int64]) (uint8 [:int64]) (int [:float]) (#bits/not [:uint8]))",
             "([:int64] [:float] [:float] [:float] [:uint8] [:int64] [:uint8])",
         ),
-        ("(expt [:int64] 'a)", "1:1: not a number: a"),
-        ("(gcd [:int64] 1.5)", "1:1: not an integer: 1.5"),
+        ("(expt [:int64] 'a)", "1:1: not of type :number: a"),
+        ("(gcd [:int64] 1.5)", "1:1: not of type :int: 1.5"),
         ("(max [:int64] \"a\")", "1:1: can't be ordered: \"a\""),
         ("(#math/atan [:int64] :y 1)", "1:1: unknown keyword: :y"),
         ("(#math/atan [:int64] :x)", "1:1: no value for keyword: :x"),

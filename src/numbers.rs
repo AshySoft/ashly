@@ -6,7 +6,7 @@ use num_bigint::{BigInt, Sign};
 use num_traits::{FromPrimitive, ToPrimitive};
 
 use crate::builtins::Operator;
-use crate::error::ErrorKind;
+use crate::error::Fault;
 use crate::printer::culprit;
 use crate::value::{Float, Symbol, Value};
 
@@ -25,12 +25,12 @@ pub(crate) enum Number<'a> {
 
 impl Number<'_> {
     #[expect(clippy::cast_precision_loss)]
-    pub(crate) fn float(self) -> Result<f64, ErrorKind> {
+    pub(crate) fn float(self) -> Result<f64, Fault> {
         match self {
             Self::Integer(integer) => Ok(integer as f64),
             Self::Big(big) => {
                 let float = big.to_f64().filter(|float| float.is_finite());
-                float.ok_or_else(|| ErrorKind::FloatOutOfRange(culprit(Value::Big(Rc::new(big.clone())))))
+                float.ok_or_else(|| Fault::FloatOutOfRange(culprit(Value::Big(Rc::new(big.clone())))))
             }
             Self::Float(float) => Ok(float),
         }
@@ -47,8 +47,8 @@ pub(crate) fn number(value: &Value) -> Option<Number<'_>> {
     }
 }
 
-pub(crate) fn float(value: &Value) -> Result<f64, ErrorKind> {
-    number(value).ok_or_else(|| ErrorKind::NotANumber(culprit(value)))?.float()
+pub(crate) fn float(value: &Value) -> Result<f64, Fault> {
+    number(value).ok_or_else(|| Fault::NotANumber(culprit(value)))?.float()
 }
 
 #[inline]
@@ -66,18 +66,18 @@ pub(crate) fn is_integer(value: &Value) -> bool {
     matches!(value, Value::Integer(_) | Value::Big(_))
 }
 
-pub(crate) fn integer(value: &Value) -> Result<&Value, ErrorKind> {
-    if is_integer(value) { Ok(value) } else { Err(ErrorKind::NotAnInteger(culprit(value))) }
+pub(crate) fn integer(value: &Value) -> Result<&Value, Fault> {
+    if is_integer(value) { Ok(value) } else { Err(Fault::NotAnInteger(culprit(value))) }
 }
 
-pub(crate) fn whole(value: &Value) -> Result<i64, ErrorKind> {
+pub(crate) fn whole(value: &Value) -> Result<i64, Fault> {
     match integer(value)? {
         Value::Integer(integer) => Ok(*integer),
         other => Ok(if is_negative(other) { i64::MIN } else { i64::MAX }),
     }
 }
 
-pub(crate) fn word(value: &Value) -> Result<i64, ErrorKind> {
+pub(crate) fn word(value: &Value) -> Result<i64, Fault> {
     match integer(value)? {
         Value::Integer(integer) => Ok(*integer),
         other => {
@@ -94,7 +94,7 @@ pub(crate) fn is_negative(integer: &Value) -> bool {
     }
 }
 
-pub(crate) fn is_even(value: &Value) -> Result<bool, ErrorKind> {
+pub(crate) fn is_even(value: &Value) -> Result<bool, Fault> {
     Ok(word(value)? % 2 == 0)
 }
 
@@ -113,8 +113,8 @@ pub(crate) fn value(integer: BigInt) -> Value {
     }
 }
 
-pub(crate) fn sized(integer: BigInt, name: &str) -> Result<Value, ErrorKind> {
-    if integer.bits() > MOST_BITS { Err(ErrorKind::IntegerTooLarge(culprit(name))) } else { Ok(value(integer)) }
+pub(crate) fn sized(integer: BigInt, name: &str) -> Result<Value, Fault> {
+    if integer.bits() > MOST_BITS { Err(Fault::IntegerTooLarge(culprit(name))) } else { Ok(value(integer)) }
 }
 
 pub(crate) fn folded(operator: Operator, arguments: &[Value]) -> Option<Value> {
@@ -136,13 +136,13 @@ pub(crate) fn folded(operator: Operator, arguments: &[Value]) -> Option<Value> {
     Some(Value::Float(Float::new(float)))
 }
 
-pub(crate) fn step(operator: Operator, left: &Value, right: &Value, name: &Symbol) -> Result<Value, ErrorKind> {
+pub(crate) fn step(operator: Operator, left: &Value, right: &Value, name: &Symbol) -> Result<Value, Fault> {
     if let (&Value::Integer(left), &Value::Integer(right)) = (left, right)
         && let Some(result) = operator.integers(left, right)
     {
         return Ok(Value::Integer(result));
     }
-    let result = combined(operator, left, right).ok_or(ErrorKind::DivisionByZero)?;
+    let result = combined(operator, left, right).ok_or(Fault::DivisionByZero)?;
     sized(result, name.name())
 }
 
@@ -193,11 +193,11 @@ pub(crate) fn sign(integer: &Value) -> Value {
     })
 }
 
-pub(crate) fn gcd(integers: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn gcd(integers: &[Value]) -> Result<Value, Fault> {
     integers.iter().try_fold(Value::Integer(0), |divisor, value| Ok(common(&divisor, integer(value)?)))
 }
 
-pub(crate) fn lcm(integers: &[Value], name: &Symbol) -> Result<Value, ErrorKind> {
+pub(crate) fn lcm(integers: &[Value], name: &Symbol) -> Result<Value, Fault> {
     for value in integers {
         integer(value)?;
     }
@@ -227,9 +227,9 @@ fn common(left: &Value, right: &Value) -> Value {
     absolute(&value(left))
 }
 
-pub(crate) fn power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value, ErrorKind> {
+pub(crate) fn power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value, Fault> {
     if let Some(unfit) = [base, exponent].into_iter().find(|value| number(value).is_none()) {
-        return Err(ErrorKind::NotANumber(culprit(unfit)));
+        return Err(Fault::NotANumber(culprit(unfit)));
     }
     if is_integer(base) && is_integer(exponent) {
         return integer_power(base, exponent, name);
@@ -237,24 +237,24 @@ pub(crate) fn power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Val
     let zero = matches!(exponent, Value::Float(power) if power.get() == 0.0);
     let (base, exponent) = (float(base)?, float(exponent)?);
     if zero && base == 0.0 {
-        return Err(ErrorKind::ZeroToZero);
+        return Err(Fault::ZeroToZero);
     }
     match base.powf(exponent) {
         result if result.is_finite() => Ok(Value::Float(Float::new(result))),
-        _ if base == 0.0 => Err(ErrorKind::DivisionByZero),
-        _ => Err(ErrorKind::FloatOutOfRange(culprit(name.name()))),
+        _ if base == 0.0 => Err(Fault::DivisionByZero),
+        _ => Err(Fault::FloatOutOfRange(culprit(name.name()))),
     }
 }
 
-fn integer_power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value, ErrorKind> {
+fn integer_power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value, Fault> {
     if is_negative(exponent) {
-        return Err(ErrorKind::NegativePower(culprit(exponent)));
+        return Err(Fault::NegativePower(culprit(exponent)));
     }
     if let Value::Integer(base @ -1..=1) = *base {
         let exponent = if whole(exponent)? == 0 { 0 } else { 1 + u32::from(is_even(exponent)?) };
         return Ok(Value::Integer(base.pow(exponent)));
     }
-    let too_large = || ErrorKind::IntegerTooLarge(culprit(name.name()));
+    let too_large = || Fault::IntegerTooLarge(culprit(name.name()));
     let exponent = u32::try_from(whole(exponent)?).map_err(|_| too_large())?;
     if let Value::Integer(base) = base
         && let Some(result) = base.checked_pow(exponent)
@@ -268,11 +268,11 @@ fn integer_power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value,
     sized(base.pow(exponent), name.name())
 }
 
-pub(crate) fn int(value: &Value) -> Result<Value, ErrorKind> {
+pub(crate) fn int(value: &Value) -> Result<Value, Fault> {
     match number(value) {
         Some(Number::Float(float)) => Ok(truncated(float)),
         Some(_) => Ok(value.clone()),
-        None => Err(ErrorKind::NotANumber(culprit(value))),
+        None => Err(Fault::NotANumber(culprit(value))),
     }
 }
 

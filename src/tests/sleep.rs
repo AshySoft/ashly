@@ -34,7 +34,7 @@ fn sleep_takes_seconds_not_below_zero() {
     for (call, error) in [
         ("(sleep -1)", "below 0: -1"),
         ("(sleep -0.5)", "below 0: -0.5"),
-        ("(sleep 'a)", "not a number: a"),
+        ("(sleep 'a)", "not of type :number: a"),
         ("(sleep)", "wrong number of arguments: sleep"),
         ("(sleep 1 2)", "wrong number of arguments: sleep"),
     ] {
@@ -56,8 +56,8 @@ fn time_gives_a_table_of_the_seconds_its_form_took_and_the_value_it_gave() {
 fn time_runs_its_form_once_and_lets_its_error_pass() {
     assert_eq!(load("(let ((n 0)) (list (get (time (inc n)) :value) n))"), "(1 1)");
     assert_eq!(load("(list\n  (time (error \"boom\")))"), "2:9: boom");
-    assert_eq!(load("(time)"), "1:1: wrong number of arguments: time");
-    assert_eq!(load("(time 1 2)"), "1:1: wrong number of arguments: time");
+    assert_eq!(load("(time)"), "1:1: malformed time");
+    assert_eq!(load("(time 1 2)"), "1:1: malformed time");
 }
 
 #[test]
