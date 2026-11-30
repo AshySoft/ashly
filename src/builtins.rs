@@ -449,11 +449,12 @@ pub(crate) struct Standard {
     pub(crate) module: &'static str,
     pub(crate) home: usize,
     pub(crate) names: &'static [(&'static str, Builtin)],
+    pub(crate) constants: &'static [(&'static str, f64)],
 }
 
 pub(crate) const STANDARD: [Standard; 2] = [
-    Standard { module: modules::BITS, home: home(error::BITS), names: &BITS },
-    Standard { module: modules::MATH, home: home(error::MATH), names: &MATH },
+    Standard { module: modules::BITS, home: home(error::BITS), names: &BITS, constants: &[] },
+    Standard { module: modules::MATH, home: home(error::MATH), names: &MATH, constants: &[("pi", PI)] },
 ];
 
 pub(crate) struct Range {
@@ -1145,10 +1146,14 @@ fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String, ErrorKind
     if reads(&name) { Ok(name) } else { Err(ErrorKind::NotAName(culprit(value))) }
 }
 
+pub(crate) fn standard_constant(module: &str, name: &str) -> Option<Value> {
+    let standard = STANDARD.iter().find(|standard| standard.module == module)?;
+    standard.constants.iter().find(|&&(named, _)| named == name).map(|&(_, value)| Value::Float(Float::new(value)))
+}
+
 pub(crate) fn constant(name: &str) -> Option<Value> {
     let float = |float| Value::Float(Float::new(float));
     Some(match name {
-        "pi" => float(PI),
         "float-min" => float(f64::MIN),
         "float-max" => float(f64::MAX),
         "int64-min" => Value::Integer(i64::MIN),

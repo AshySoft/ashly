@@ -67,7 +67,7 @@
       }
     },
     {
-      "match": "(?<![^\\s()\\[\\]{}'`,@])(uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|float\\-max|float\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|false|true|pi)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+      "match": "(?<![^\\s()\\[\\]{}'`,@])(uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|float\\-max|float\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|false|true)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
       "name": "constant.language.ashly"
     },
     {

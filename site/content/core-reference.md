@@ -747,9 +747,6 @@ user> (max 3 1.5 7)
 [`(sqrt number)`](#sqrt)
 : The square root
 
-[`pi`](#pi)
-: The number 3.141592653589793
-
 [`int8-min`](#limits) [`int8-max`](#limits)
 : \-128 and 127
 
@@ -927,16 +924,6 @@ Gives a float. A number below 0 is an error.
 (sqrt 16)  ; 4.0
 (sqrt 2)   ; 1.4142135623730951
 (sqrt -1)  ; error: below 0: -1
-```
-
-### `pi` {#pi}
-
-A constant variable. [`set`](#set) cannot change it, though a local variable may be named `pi`.
-
-```ashly
-(* 2 pi)           ; 6.283185307179586
-(let ((pi 3)) pi)  ; 3
-(set pi 3)         ; error: constant: pi
 ```
 
 ### `int8-min` `int8-max`<br>`int16-min` `int16-max`<br>`int32-min` `int32-max`<br>`int64-min` `int64-max`<br>`uint8-min` `uint8-max`<br>`uint16-min` `uint16-max`<br>`uint32-min` `uint32-max`<br>`uint64-min` `uint64-max`<br>`float-min` `float-max` {#limits}

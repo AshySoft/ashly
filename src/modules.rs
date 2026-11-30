@@ -211,7 +211,10 @@ pub(crate) fn is_built_in(module: &str) -> bool {
 }
 
 pub(crate) fn constant(variable: &Symbol) -> Option<Value> {
-    split(variable.name()).filter(|&(module, _)| module == CORE).and_then(|(_, plain)| builtins::constant(plain))
+    match split(variable.name())? {
+        (CORE, plain) => builtins::constant(plain),
+        (module, plain) => builtins::standard_constant(module, plain),
+    }
 }
 
 pub(crate) fn shown_variable<'n>(variable: &'n str, module: &str) -> &'n str {

@@ -23,6 +23,22 @@ fn math_is_loaded_by_a_file_that_asks_for_it() {
 }
 
 #[test]
+fn pi_is_a_constant_of_math() {
+    assert_eq!(
+        math("(list #math/pi #/math/pi (* 2 #math/pi) '#math/pi)"),
+        "(3.141592653589793 3.141592653589793 6.283185307179586 #/math/pi)"
+    );
+    assert_eq!(
+        math("(macro m () '(* 2 #math/pi)) (fn f () #math/pi) (list (m) (f))"),
+        "(6.283185307179586 3.141592653589793)"
+    );
+    assert_eq!(math("(set #math/pi 3)"), "1:1: constant: #/math/pi");
+    assert_eq!(math("(var #math/pi 3)"), "1:1: another module's name: #/math/pi");
+    assert_eq!(load("(list #/math/pi)"), "1:1: /math is not loaded here: #/math/pi");
+    assert_eq!(load("(var pi 3) (list pi #pi)"), "(3 3)");
+}
+
+#[test]
 fn call_reaches_math_once_any_file_has_loaded_it() {
     let mut interpreter = interpreter();
     assert_eq!(shown(interpreter.load("(call '#/math/sin 0)")), "1:1: undefined function: #/math/sin");
@@ -34,12 +50,12 @@ fn call_reaches_math_once_any_file_has_loaded_it() {
 fn sines_and_cosines_take_radians_and_give_floats() {
     each(&[
         ("(#math/sin 0)", "0.0"),
-        ("(#math/sin (/ pi 2))", "1.0"),
+        ("(#math/sin (/ #math/pi 2))", "1.0"),
         ("(#math/sin -0.5)", "-0.479425538604203"),
         ("(#math/cos 0)", "1.0"),
-        ("(#math/cos pi)", "-1.0"),
+        ("(#math/cos #math/pi)", "-1.0"),
         ("(#math/tan 0.0)", "0.0"),
-        ("(#math/tan (/ pi 4))", "0.9999999999999999"),
+        ("(#math/tan (/ #math/pi 4))", "0.9999999999999999"),
         ("(#math/asin 1)", "1.5707963267948966"),
         ("(#math/asin -1.0)", "-1.5707963267948966"),
         ("(#math/acos -1)", "3.141592653589793"),

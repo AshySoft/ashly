@@ -200,12 +200,12 @@ Gives the bits as text, from the highest that is 1. `:length` fills it up with 0
 
 ## /math {#math}
 
-`/math` holds the trigonometric and hyperbolic functions and logarithms. They are core's own functions under names that read well after the module's short name, so calling one costs no more than calling core's `sqrt`:
+`/math` holds the trigonometric and hyperbolic functions, logarithms and `pi`. Its functions are core's own under names that read well after the module's short name, so calling one costs no more than calling core's `sqrt`:
 
 ```ashly-repl
 user> (load /math)
 true
-user> (#math/sin (/ pi 2))
+user> (#math/sin (/ #math/pi 2))
 1.0
 user> (#math/log 8 :base 2)
 3.0
@@ -250,7 +250,10 @@ user> (#math/log 8 :base 2)
 [`(#math/atanh number)`](#sinh)
 : The number with that hyperbolic tangent
 
-These functions are in the standard library module `/math`, so a file loads it with `(load /math)` before calling them. Each takes [vectors](@/core-reference.md#vector-numbers) in place of numbers, as core's arithmetic does.
+[`#math/pi`](#pi)
+: The number 3.141592653589793
+
+These are in the standard library module `/math`, so a file loads it with `(load /math)` before using them. Each takes [vectors](@/core-reference.md#vector-numbers) in place of numbers, as core's arithmetic does.
 
 ### `(#math/log number :base 2.718281828459045)` {#log}
 
@@ -270,11 +273,11 @@ Gives a float. The number has to be above 0, and so does the base, which cannot 
 Take an angle in radians and give a float.
 
 ```ashly
-(load /math)                   ; true
-(#math/sin (/ pi 2))           ; 1.0
-(#math/cos 0)                  ; 1.0
-(#math/tan (/ pi 4))           ; 0.9999999999999999
-(#math/sin (* 30 (/ pi 180)))  ; 0.49999999999999994
+(load /math)                         ; true
+(#math/sin (/ #math/pi 2))           ; 1.0
+(#math/cos 0)                        ; 1.0
+(#math/tan (/ #math/pi 4))           ; 0.9999999999999999
+(#math/sin (* 30 (/ #math/pi 180)))  ; 0.49999999999999994
 ```
 
 ### `(#math/asin number)`<br>`(#math/acos number)` {#asin}
@@ -310,6 +313,16 @@ The hyperbolic functions and their inverses. `#math/acosh` takes a number of 1 o
 (#math/tanh 1)     ; 0.7615941559557649
 (#math/asinh 0)    ; 0.0
 (#math/acosh 0.5)  ; error: below 1: 0.5
+```
+
+### `#math/pi` {#pi}
+
+A constant variable, the float nearest to pi. [`set`](@/core-reference.md#set) cannot change it.
+
+```ashly
+(load /math)      ; true
+(* 2 #math/pi)    ; 6.283185307179586
+(set #math/pi 3)  ; error: constant: #/math/pi
 ```
 
 ## /os {#os}

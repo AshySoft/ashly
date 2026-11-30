@@ -45,7 +45,7 @@ fn a_literals_elements_are_evaluated() {
             "(let ((seen ())) (list [(begin (set seen (cons 1 seen)) 1) (begin (set seen (cons 2 seen)) 2)] seen))",
             "([1 2] (2 1))",
         ),
-        ("(list [pi] [:float int8-max])", "([3.141592653589793] [127.0])"),
+        ("(list [uint8-max] [:float int8-max])", "([255] [127.0])"),
     ]);
 }
 

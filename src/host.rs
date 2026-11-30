@@ -130,8 +130,11 @@ impl Interpreter {
         let groups = self.symbols.groups.names().map(|name| (name, "group"));
         let defined = operators.chain(variables).chain(groups).map(|(name, kind)| (name.name().to_owned(), kind));
         let loaded = builtins::STANDARD.iter().filter(|standard| self.modules[standard.home].loaded);
-        let built_ins = loaded
-            .flat_map(|standard| standard.names.iter().map(|(plain, _)| (modules::full(standard.module, plain), "fn")));
+        let built_ins = loaded.flat_map(|standard| {
+            let functions = standard.names.iter().map(|(plain, _)| (plain, "fn"));
+            let constants = standard.constants.iter().map(|(plain, _)| (plain, "constant"));
+            functions.chain(constants).map(|(plain, kind)| (modules::full(standard.module, plain), kind))
+        });
         let mut names = Vec::new();
         for (name, kind) in defined.chain(built_ins) {
             let Some((home, plain)) = modules::split(&name).filter(|&(home, _)| home != CORE && home != REPL) else {

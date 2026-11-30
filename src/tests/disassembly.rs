@@ -45,14 +45,14 @@ fn body(form: &str) -> Vec<String> {
 #[test]
 fn a_call_of_constant_numbers_lists_as_its_value() {
     for (form, value) in [
-        ("(/ pi 2)", "1.5707963267948966"),
-        ("(* 2 #/pi)", "6.283185307179586"),
+        ("(/ #math/pi 2)", "1.5707963267948966"),
+        ("(* 2 #/int8-max)", "254"),
         ("(expt 2 (+ 3 5))", "256"),
         ("(+)", "0"),
         ("(- (floor 2.7))", "-2.0"),
         ("(#math/log 8 :base 2)", "3.0"),
         ("(min 3 1.5 (max 1 2))", "1.5"),
-        ("(#math/sin (/ pi 2))", "1.0"),
+        ("(#math/sin (/ #math/pi 2))", "1.0"),
         ("(#math/atan 2 :x 0)", "1.5707963267948966"),
         ("(#bits/or (#bits/<< 1 4) (#bits/field 0xabcd :from 12))", "26"),
         ("(gcd 12 18)", "6"),
@@ -60,7 +60,7 @@ fn a_call_of_constant_numbers_lists_as_its_value() {
         ("(mod -7 2)", "1"),
         ("(int (round 2.5))", "2"),
         ("(float (abs -3))", "3.0"),
-        ("(< 1 pi 4)", "true"),
+        ("(< 1 #math/pi 4)", "true"),
         ("(even? (ceiling 3))", "false"),
         ("(odd? 3)", "true"),
         ("(zero? (- 2 2))", "true"),
@@ -71,9 +71,9 @@ fn a_call_of_constant_numbers_lists_as_its_value() {
 
 #[test]
 fn a_call_of_constant_numbers_folds_where_it_stands() {
-    assert_eq!(body("(* a (/ pi 2))"), ["constant 1.5707963267948966 to 2", "arithmetic * 0 2 to 1", "return 1"]);
+    assert_eq!(body("(* a (/ #math/pi 2))"), ["constant 1.5707963267948966 to 2", "arithmetic * 0 2 to 1", "return 1"]);
     assert_eq!(body("(list (+ 1 2))"), ["constant 3 to 1", "builtin list 1 at 1", "return 1"]);
-    let macro_call = "(macro m (x) `(* ,x (/ pi 2))) (fn f () (m 4))";
+    let macro_call = "(load /math) (macro m (x) `(* ,x (/ #math/pi 2))) (fn f () (m 4))";
     assert!(disassembled(macro_call).concat().contains("constant 6.283185307179586 to 0\n"));
 }
 
@@ -97,7 +97,7 @@ fn a_call_that_would_be_an_error_is_left_to_run() {
 fn a_call_of_anything_but_constant_numbers_is_left_to_run() {
     for (form, call) in [
         ("(+ a 1)", "arithmetic + 0 with 1 to 1"),
-        ("(let ((pi 1)) (+ pi 1))", "arithmetic + 1 with 1 to 2"),
+        ("(let ((float-max 1)) (+ float-max 1))", "arithmetic + 1 with 1 to 2"),
         ("(list 1 2)", "builtin list 2 at 1"),
         ("(number? 1)", "builtin number? 1 at 1"),
         ("(identity 1)", "builtin identity 1 at 1"),

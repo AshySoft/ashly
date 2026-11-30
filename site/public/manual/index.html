@@ -300,12 +300,12 @@
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">inc</span><span> gold </span><span style="color: #ABC4F9;">:by</span><span style="color: #F6AB6B;"> 10</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">160</span></span></code></pre>
 <p>A few of core's variables are constants, and <code>set</code> refuses them:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span style="color: #F6AB6B;"> pi</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">3.141592653589793</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span style="color: #F6AB6B;"> int8-max</span></span>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span style="color: #F6AB6B;"> int8-max</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">127</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">set</span><span style="color: #F6AB6B;"> pi 3</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: constant: pi</span></span></code></pre>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span style="color: #F6AB6B;"> uint8-max</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">255</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">set</span><span style="color: #F6AB6B;"> int8-max 3</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: constant: int8-max</span></span></code></pre>
 <p>A function made inside a <code>let</code> keeps its variables alive, and each call it makes sees what the last one set. Here each counter keeps a count of its own:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> make-counter</span><span> ()</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">let</span><span> ((n </span><span style="color: #F6AB6B;">0</span><span>))</span></span>
@@ -482,7 +482,9 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/circle</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">record</span><span style="color: #CBA1FA;"> square</span><span> side)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/square</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> area</span><span> ([circle c]) (</span><span style="color: #ABC4F9;">*</span><span style="color: #F6AB6B;"> pi</span><span> (</span><span style="color: #ABC4F9;">get</span><span> c &#39;r) (</span><span style="color: #ABC4F9;">get</span><span> c &#39;r)))</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> /math)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> area</span><span> ([circle c]) (</span><span style="color: #ABC4F9;">*</span><span style="color: #91A0B1;"> #math/</span><span>pi (</span><span style="color: #ABC4F9;">get</span><span> c &#39;r) (</span><span style="color: #ABC4F9;">get</span><span> c &#39;r)))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/area</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> area</span><span> ([square s]) (</span><span style="color: #ABC4F9;">*</span><span> (</span><span style="color: #ABC4F9;">get</span><span> s &#39;side) (</span><span style="color: #ABC4F9;">get</span><span> s &#39;side)))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/area</span></span>

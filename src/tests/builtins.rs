@@ -211,7 +211,7 @@ fn an_uninterned_symbol_means_only_itself_whatever_its_name() {
         "1:35: undefined function: #:int8"
     );
     assert_eq!(load("(macro m () (list (gensym :prefix 'if) 1 2 3)) (m)"), "1:48: undefined function: #:if1");
-    assert_eq!(load("(macro v () (gensym :prefix 'pi)) (v)"), "1:35: undefined variable: #:pi1");
+    assert_eq!(load("(macro v () (gensym :prefix 'float-max)) (v)"), "1:42: undefined variable: #:float-max1");
     assert_eq!(load("(list (let ((#:if 1)) 2) (flet ((#:list () 3)) 4))"), "(2 4)");
 }
 

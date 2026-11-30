@@ -369,12 +369,12 @@ user> (inc gold :by 10)
 A few of core's variables are constants, and `set` refuses them:
 
 ```ashly-repl
-user> pi
-3.141592653589793
 user> int8-max
 127
-user> (set pi 3)
-1:1: constant: pi
+user> uint8-max
+255
+user> (set int8-max 3)
+1:1: constant: int8-max
 ```
 
 A function made inside a `let` keeps its variables alive, and each call it makes sees what the last one set. Here each counter keeps a count of its own:
@@ -677,7 +677,9 @@ user> (record circle r)
 #user/circle
 user> (record square side)
 #user/square
-user> (method area ([circle c]) (* pi (get c 'r) (get c 'r)))
+user> (load /math)
+true
+user> (method area ([circle c]) (* #math/pi (get c 'r) (get c 'r)))
 #user/area
 user> (method area ([square s]) (* (get s 'side) (get s 'side)))
 #user/area

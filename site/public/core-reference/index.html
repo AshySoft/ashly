@@ -512,8 +512,6 @@
 <dd>The base raised to the power</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#sqrt"><code>(sqrt number)</code></a></dt>
 <dd>The square root</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#pi"><code>pi</code></a></dt>
-<dd>The number 3.141592653589793</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#limits"><code>int8-min</code></a> <a href="https://ashyo-ai.github.io/ashly/core-reference/#limits"><code>int8-max</code></a></dt>
 <dd>-128 and 127</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#limits"><code>int16-min</code></a> <a href="https://ashyo-ai.github.io/ashly/core-reference/#limits"><code>int16-max</code></a></dt>
@@ -616,11 +614,7 @@
 <p>Gives a float. A number below 0 is an error.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">sqrt</span><span style="color: #F6AB6B;"> 16</span><span>)  </span><span style="color: #7D8792;">; 4.0</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">sqrt</span><span style="color: #F6AB6B;"> 2</span><span>)   </span><span style="color: #7D8792;">; 1.4142135623730951</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">sqrt</span><span style="color: #F6AB6B;"> -1</span><span>)  </span><span style="color: #7D8792;">; error: below 0: -1</span></span></code></pre><h3 id="pi"><a class="zola-anchor" href="#pi" aria-label="Anchor link for: pi"><code>pi</code></a></h3>
-<p>A constant variable. <a href="https://ashyo-ai.github.io/ashly/core-reference/#set"><code>set</code></a> cannot change it, though a local variable may be named <code>pi</code>.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">*</span><span style="color: #F6AB6B;"> 2 pi</span><span>)           </span><span style="color: #7D8792;">; 6.283185307179586</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">let</span><span> ((</span><span style="color: #F6AB6B;">pi 3</span><span>)) </span><span style="color: #F6AB6B;">pi</span><span>)  </span><span style="color: #7D8792;">; 3</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">set</span><span style="color: #F6AB6B;"> pi 3</span><span>)         </span><span style="color: #7D8792;">; error: constant: pi</span></span></code></pre><h3 id="limits"><a class="zola-anchor" href="#limits" aria-label="Anchor link for: limits"><code>int8-min</code> <code>int8-max</code><br><code>int16-min</code> <code>int16-max</code><br><code>int32-min</code> <code>int32-max</code><br><code>int64-min</code> <code>int64-max</code><br><code>uint8-min</code> <code>uint8-max</code><br><code>uint16-min</code> <code>uint16-max</code><br><code>uint32-min</code> <code>uint32-max</code><br><code>uint64-min</code> <code>uint64-max</code><br><code>float-min</code> <code>float-max</code></a></h3>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">sqrt</span><span style="color: #F6AB6B;"> -1</span><span>)  </span><span style="color: #7D8792;">; error: below 0: -1</span></span></code></pre><h3 id="limits"><a class="zola-anchor" href="#limits" aria-label="Anchor link for: limits"><code>int8-min</code> <code>int8-max</code><br><code>int16-min</code> <code>int16-max</code><br><code>int32-min</code> <code>int32-max</code><br><code>int64-min</code> <code>int64-max</code><br><code>uint8-min</code> <code>uint8-max</code><br><code>uint16-min</code> <code>uint16-max</code><br><code>uint32-min</code> <code>uint32-max</code><br><code>uint64-min</code> <code>uint64-max</code><br><code>float-min</code> <code>float-max</code></a></h3>
 <p>Constant variables holding the least and the greatest number of a kind.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span style="color: #F6AB6B;">int8-min</span><span style="color: #7D8792;">                     ; -128</span></span>
 <span class="giallo-l"><span style="color: #F6AB6B;">int8-max</span><span style="color: #7D8792;">                     ; 127</span></span>

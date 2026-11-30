@@ -301,42 +301,47 @@ fn expand_finds_a_macro_as_the_text_calling_it_would() {
 }
 
 #[test]
-fn pi_is_the_nearest_float() {
+fn a_constant_is_core_by_its_plain_name_and_with_its_hash() {
+    assert_eq!(load("(= float-max #/float-max (- float-min))"), "true");
+    assert_eq!(load("(list 'float-max '{float-max 1} (keyword 'float-max))"), "(float-max {float-max 1} :float-max)");
+    assert_eq!(load("(macro m () '(- float-max)) (fn f () float-max) (= (m) (- (f)) float-min)"), "true");
+}
+
+#[test]
+fn a_local_named_as_a_constant_hides_it_by_its_plain_name() {
+    let held = "(= #/float-max (- float-min))";
     assert_eq!(
-        load("(list pi #/pi #/pi (* 2 pi))"),
-        "(3.141592653589793 3.141592653589793 3.141592653589793 6.283185307179586)"
+        load(&format!("(let ((float-max 3)) (set float-max (+ float-max 1)) (list float-max {held}))")),
+        "(4 true)"
     );
-    assert_eq!(load("(list 'pi '{pi 1} (keyword 'pi))"), "(pi {pi 1} :pi)");
-    assert_eq!(load("(macro m () '(* 2 pi)) (fn f () pi) (list (m) (f))"), "(6.283185307179586 3.141592653589793)");
+    assert_eq!(
+        load("(fn f (float-max) float-max) (fn g (:float-max 1) float-max) (list (f 2) (g) (g :float-max 5))"),
+        "(2 1 5)"
+    );
+    assert_eq!(load("(let ((seen ())) (for (float-max 3) (set seen (cons float-max seen))) seen)"), "(2 1 0)");
+    assert_eq!(load(&format!("(flet ((float-max () 4)) (list (float-max) {held}))")), "(4 true)");
 }
 
 #[test]
-fn a_local_named_pi_hides_the_constant_by_its_plain_name() {
-    assert_eq!(load("(let ((pi 3)) (set pi (+ pi 1)) (list pi (> 4 #/pi)))"), "(4 true)");
-    assert_eq!(load("(fn f (pi) pi) (fn g (:pi 1) pi) (list (f 2) (g) (g :pi 5))"), "(2 1 5)");
-    assert_eq!(load("(let ((seen ())) (for (pi 3) (set seen (cons pi seen))) seen)"), "(2 1 0)");
-    assert_eq!(load("(flet ((pi () 4)) (+ (pi) pi))"), "7.141592653589793");
-}
-
-#[test]
-fn the_constant_is_never_set_or_defined_again() {
+fn a_constant_is_never_set_or_defined_again() {
     for (form, error) in [
-        ("(set pi 3)", "constant: pi"),
-        ("(set #/pi 3)", "constant: #/pi"),
-        ("(var pi 3)", "reserved name: pi, write #pi to define your own"),
-        ("(var #/pi 3)", "another module's name: #/pi"),
+        ("(set float-max 3)", "constant: float-max"),
+        ("(set #/float-max 3)", "constant: #/float-max"),
+        ("(var float-max 3)", "reserved name: float-max, write #float-max to define your own"),
+        ("(var #/float-max 3)", "another module's name: #/float-max"),
     ] {
         assert_eq!(load(form), format!("1:1: {error}"));
     }
-    assert_eq!(load("(var x 1) (fn f () (set x 2 pi 3))"), "1:20: constant: pi");
+    assert_eq!(load("(var x 1) (fn f () (set x 2 float-max 3))"), "1:20: constant: float-max");
 }
 
 #[test]
-fn a_file_has_its_own_pi_by_its_full_name() {
-    assert_eq!(load("(var #pi 3) (set #pi (+ #pi 1)) (list #pi #user/pi (< pi 4))"), "(4 4 true)");
-    assert_eq!(load("(list #pi)"), "1:1: undefined variable: #user/pi");
-    assert_eq!(load("(var #pi 3) (var #pi 4)"), "1:13: defined twice: #user/pi");
-    assert_eq!(load("(fn pi () 3) (* (pi) 2)"), "6");
+fn a_file_has_its_own_variable_named_as_a_constant_by_its_full_name() {
+    let own = "(var #float-max 3) (set #float-max (+ #float-max 1))";
+    assert_eq!(load(&format!("{own} (list #float-max #user/float-max (= float-max (- float-min)))")), "(4 4 true)");
+    assert_eq!(load("(list #float-max)"), "1:1: undefined variable: #user/float-max");
+    assert_eq!(load("(var #float-max 3) (var #float-max 4)"), "1:20: defined twice: #user/float-max");
+    assert_eq!(load("(fn float-max () 3) (* (float-max) 2)"), "6");
 }
 
 #[test]

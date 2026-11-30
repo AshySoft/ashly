@@ -66,6 +66,7 @@ fn completions_hold_a_loaded_standard_modules_built_ins_by_its_names() {
     let names = interpreter.completions("user").unwrap_or_default();
     let sines = names.iter().filter(|(name, _)| name.ends_with("/sin")).map(|(name, kind)| format!("{name} {kind}"));
     assert_eq!(sines.collect::<Vec<_>>(), ["#/math/sin fn", "#m/sin fn"]);
+    assert!(names.contains(&("#m/pi".to_owned(), "constant")));
     assert!(rooted(&[]).completions("user").unwrap_or_default().iter().all(|(name, _)| !name.ends_with("/sin")));
 }
 
@@ -95,12 +96,13 @@ fn line_of(module: &str, start: &str) -> usize {
 #[test]
 fn a_core_name_written_in_rust_is_found_as_rust() {
     let mut interpreter = rooted(&[]);
-    for name in ["first", "pi", "#/first"] {
+    for name in ["first", "float-max", "#/first"] {
         assert_eq!(found(&mut interpreter, "user", name), ["rust"], "{name}");
     }
     assert_eq!(found(&mut interpreter, "user1/foo", "same"), ["not loaded: user1/foo"]);
     interpreter.load_entry("(load /math)").expect("the entry loads");
     assert_eq!(found(&mut interpreter, "user", "#math/sin"), ["rust"]);
+    assert_eq!(found(&mut interpreter, "user", "#math/pi"), ["rust"]);
 }
 
 #[test]
