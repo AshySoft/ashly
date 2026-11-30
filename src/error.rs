@@ -12,6 +12,7 @@ pub(crate) const CORE_SOURCE: u32 = 1;
 pub(crate) const OS: u32 = 2;
 pub(crate) const RANDOM: u32 = 3;
 pub(crate) const REPL: u32 = 4;
+pub(crate) const BITS: u32 = 5;
 pub(crate) const MATH: u32 = 6;
 pub(crate) const PROMPT: u32 = 1 << 31;
 

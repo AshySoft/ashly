@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::analyzer::{elements, items};
-use crate::bits::{self, Logic};
+use crate::bits::{self, Direction, Logic};
 use crate::error::{self, ErrorKind, home};
 use crate::lanes::{self, rows};
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
@@ -128,8 +128,8 @@ pub(crate) enum Builtin {
     Combine(i8, fn(i64, i64) -> i64),
     Logic(Logic),
     WrapSubtract,
-    BitShift,
-    BitRotate,
+    Shift(Direction),
+    Rotate(Direction),
     Wide,
     BitCount,
     BitLength,
@@ -217,6 +217,10 @@ impl Builtin {
             "replace" => Self::Replace,
             "sequence" => Self::Sequence,
             "sort" => Self::Sort,
+            "bits-and" => Self::Logic(Logic::And),
+            "bits->>" => Self::Shift(Direction::Right),
+            "bits-string" => Self::BitString,
+            "bits-length" => Self::BitLength,
             _ => unreachable!("core names no other"),
         }
     }
@@ -239,8 +243,8 @@ impl Builtin {
                 | Self::Combine(..)
                 | Self::Logic(_)
                 | Self::WrapSubtract
-                | Self::BitShift
-                | Self::BitRotate
+                | Self::Shift(_)
+                | Self::Rotate(_)
                 | Self::BitCount
                 | Self::BitLength
                 | Self::BitSet
@@ -279,8 +283,8 @@ impl Builtin {
             | Self::Logic(_)
             | Self::Combine(..)
             | Self::WrapSubtract
-            | Self::BitShift
-            | Self::BitRotate
+            | Self::Shift(_)
+            | Self::Rotate(_)
             | Self::BitCount
             | Self::BitLength
             | Self::BitField => Lanes::Bits,
@@ -358,21 +362,6 @@ impl Builtin {
             "min" => Self::Extreme(Comparison::Less),
             "max" => Self::Extreme(Comparison::Greater),
             "sqrt" => Self::Real(f64::sqrt, Domain::FromZero),
-            "bit-not" => Self::BitNot,
-            "bit-and" => Self::Logic(Logic::And),
-            "bit-or" => Self::Logic(Logic::Or),
-            "bit-xor" => Self::Logic(Logic::Xor),
-            "wrap+" => Self::Combine(0, i64::wrapping_add),
-            "wrap-" => Self::WrapSubtract,
-            "wrap*" => Self::Combine(1, i64::wrapping_mul),
-            "bit-shift" => Self::BitShift,
-            "bit-rotate" => Self::BitRotate,
-            "wide*" => Self::Wide,
-            "bit-count" => Self::BitCount,
-            "bit-length" => Self::BitLength,
-            "bit-set?" => Self::BitSet,
-            "bit-field" => Self::BitField,
-            "bit-string" => Self::BitString,
             "uint8" => Self::Wrap(Element::Uint8),
             "uint16" => Self::Wrap(Element::Uint16),
             "uint32" => Self::Wrap(Element::Uint32),
@@ -420,6 +409,26 @@ impl Builtin {
     }
 }
 
+pub(crate) const BITS: [(&str, Builtin); 17] = [
+    ("and", Builtin::Logic(Logic::And)),
+    ("or", Builtin::Logic(Logic::Or)),
+    ("xor", Builtin::Logic(Logic::Xor)),
+    ("not", Builtin::BitNot),
+    ("<<", Builtin::Shift(Direction::Left)),
+    (">>", Builtin::Shift(Direction::Right)),
+    ("rotate-left", Builtin::Rotate(Direction::Left)),
+    ("rotate-right", Builtin::Rotate(Direction::Right)),
+    ("count", Builtin::BitCount),
+    ("length", Builtin::BitLength),
+    ("set?", Builtin::BitSet),
+    ("field", Builtin::BitField),
+    ("string", Builtin::BitString),
+    ("+", Builtin::Combine(0, i64::wrapping_add)),
+    ("-", Builtin::WrapSubtract),
+    ("*", Builtin::Combine(1, i64::wrapping_mul)),
+    ("wide*", Builtin::Wide),
+];
+
 pub(crate) const MATH: [(&str, Builtin); 13] = [
     ("sin", Builtin::Real(f64::sin, Domain::Every)),
     ("cos", Builtin::Real(f64::cos, Domain::Every)),
@@ -442,7 +451,10 @@ pub(crate) struct Standard {
     pub(crate) names: &'static [(&'static str, Builtin)],
 }
 
-pub(crate) const STANDARD: [Standard; 1] = [Standard { module: modules::MATH, home: home(error::MATH), names: &MATH }];
+pub(crate) const STANDARD: [Standard; 2] = [
+    Standard { module: modules::BITS, home: home(error::BITS), names: &BITS },
+    Standard { module: modules::MATH, home: home(error::MATH), names: &MATH },
+];
 
 pub(crate) struct Range {
     pub(crate) first: Value,
@@ -657,8 +669,10 @@ pub(crate) fn compute(
         (Builtin::Logic(logic), values) => bits::logic(logic, values),
         (Builtin::WrapSubtract, [value]) => bits::subtract(&Value::Integer(0), slice::from_ref(value)),
         (Builtin::WrapSubtract, [first, others @ ..]) => bits::subtract(first, others),
-        (Builtin::BitShift, [value, count, options @ ..]) => bits::shift(value, count, options, name),
-        (Builtin::BitRotate, [value, count, options @ ..]) => bits::rotate(value, count, options),
+        (Builtin::Shift(direction), [value, count, options @ ..]) => {
+            bits::shift(value, count, options, name, direction)
+        }
+        (Builtin::Rotate(direction), [value, count, options @ ..]) => bits::rotate(value, count, options, direction),
         (Builtin::Wide, [left, right, options @ ..]) => bits::wide(left, right, options),
         (Builtin::BitCount, [value]) => bits::count(value),
         (Builtin::BitLength, [value]) => bits::length(value),

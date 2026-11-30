@@ -99,7 +99,9 @@ fn an_integer_past_a_million_bits_is_an_error() {
         (format!("{most} (* most 2))"), "1:49: integer too large: *"),
         (format!("{most} (lcm most n))"), "1:49: integer too large: lcm"),
         (
-            format!("{most} (list (zero? (lcm most n 0)) (= (bit-and most n) n) (= (abs (- most)) most)))"),
+            format!(
+                "(load /bits) {most} (list (zero? (lcm most n 0)) (= (#bits/and most n) n) (= (abs (- most)) most)))"
+            ),
             "(true true true)",
         ),
     ] {
@@ -424,7 +426,7 @@ fn expt_of_two_integers_past_64_bits_is_exact() {
             "(list (expt 10000000000000000000 2) (expt -10000000000000000000 3))",
             "(100_000_000_000_000_000_000_000_000_000_000_000_000 -1_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000)",
         ),
-        ("(bit-length (expt 2 999999))", "1_000_000"),
+        ("(load /bits) (#bits/length (expt 2 999999))", "1_000_000"),
     ]);
     for (base, power) in [
         ("2", "1_000_000"),
@@ -736,4 +738,35 @@ fn nearly_equal_takes_two_numbers_and_tolerances_not_below_zero() {
         ("(~= 1 2 3)", "1:1: not a keyword: 3"),
         ("(~= 1 2 :far 3)", "1:1: unknown keyword: :far"),
     ]);
+}
+
+#[test]
+fn an_integer_wraps_to_fewer_bits() {
+    each(&[
+        ("(list (uint8 300) (uint8 -1) (uint8 255) (uint8 256) (uint8 int64-min))", "(44 255 255 0 0)"),
+        ("(list (uint16 65536) (uint16 -2) (uint32 -1) (uint32 int64-max))", "(0 65_534 4_294_967_295 4_294_967_295)"),
+        ("(list (int8 200) (int8 127) (int8 128) (int8 -129) (int8 int64-max))", "(-56 127 -128 127 -1)"),
+        ("(list (int16 65535) (int16 32768) (int32 2147483648) (int32 4294967296))", "(-1 -32_768 -2_147_483_648 0)"),
+        ("(every? (fn (n) (= (uint8 n) (mod n 256))) (range -600 600))", "true"),
+        (
+            "(list (uint64 -1) (uint64 5) (uint64 int64-min) (int64 uint64-max) (int64 0x9e3779b97f4a7c15))",
+            "(18_446_744_073_709_551_615 5 9_223_372_036_854_775_808 -1 -7_046_029_254_386_353_131)",
+        ),
+        (
+            "(list (uint8 (expt 10 30)) (int64 (- (expt 10 30))) (uint64 (- 3 (expt 2 64))) (int32 (- (expt 2 90) 1)))",
+            "(0 -5_076_944_270_305_263_616 3 -1)",
+        ),
+        ("(every? (fn (n) (= (int8 n) (- (uint8 (+ n (+ int8-max 1))) (+ int8-max 1)))) (range -600 600))", "true"),
+    ]);
+    for name in ["uint8", "uint16", "uint32", "uint64", "int8", "int16", "int32", "int64"] {
+        each(&[
+            (&format!("({name} 1.5)"), "1:1: not an integer: 1.5"),
+            (&format!("({name})"), &format!("1:1: wrong number of arguments: {name}")),
+            (&format!("({name} 1 2)"), &format!("1:1: wrong number of arguments: {name}")),
+            (
+                &format!("(list (= {name}-min ({name} (+ {name}-max 1))) ({name} {name}-max))"),
+                &format!("(true {})", load(&format!("{name}-max"))),
+            ),
+        ]);
+    }
 }

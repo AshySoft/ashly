@@ -11,6 +11,12 @@ use crate::strings::filled;
 use crate::value::{Symbol, Value};
 
 #[derive(Clone, Copy)]
+pub(crate) enum Direction {
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy)]
 pub(crate) enum Logic {
     And,
     Or,
@@ -52,17 +58,22 @@ pub(crate) fn subtract(first: &Value, others: &[Value]) -> Result<Value, ErrorKi
     combine(others, word(first)?, i64::wrapping_sub)
 }
 
-pub(crate) fn shift(bits: &Value, count: &Value, given: &[Value], name: &Symbol) -> Result<Value, ErrorKind> {
-    let (bits, count) = (integer(bits)?, whole(count)?);
-    let by = count.unsigned_abs();
+pub(crate) fn shift(
+    bits: &Value,
+    count: &Value,
+    given: &[Value],
+    name: &Symbol,
+    direction: Direction,
+) -> Result<Value, ErrorKind> {
+    let (bits, by) = (integer(bits)?, position(count)?);
     let length = option(given, "length")?.filter(|length| !matches!(length, Value::False));
     let length = length.map(width).transpose()?;
     let kept = |word: i64, length| Value::Integer((word.cast_unsigned() & lowest(length)).cast_signed());
-    match (bits, length) {
-        (bits, Some(length)) if count >= 0 => Ok(kept(word(bits)?.unbounded_shl(steps(by)), length)),
-        (bits, Some(length)) => Ok(kept(word(&down(bits, by))?, length)),
-        (bits, None) if count < 0 => Ok(down(bits, by)),
-        (bits, None) => up(bits, by, name),
+    match (direction, length) {
+        (Direction::Left, Some(length)) => Ok(kept(word(bits)?.unbounded_shl(steps(by)), length)),
+        (Direction::Right, Some(length)) => Ok(kept(word(&down(bits, by))?, length)),
+        (Direction::Right, None) => Ok(down(bits, by)),
+        (Direction::Left, None) => up(bits, by, name),
     }
 }
 
@@ -90,11 +101,18 @@ fn steps(by: u64) -> u32 {
     u32::try_from(by).unwrap_or(u32::MAX)
 }
 
-pub(crate) fn rotate(bits: &Value, count: &Value, given: &[Value]) -> Result<Value, ErrorKind> {
+pub(crate) fn rotate(bits: &Value, count: &Value, given: &[Value], direction: Direction) -> Result<Value, ErrorKind> {
     let (bits, count) = (word(bits)?.cast_unsigned(), integer(count)?);
+    if is_negative(count) {
+        return Err(ErrorKind::BelowZero(culprit(count)));
+    }
     let [length] = options(given, ["length"])?;
     let length = length.map_or(Ok(64), width)?;
-    let up = within(count, length as usize) as u32;
+    let by = within(count, length as usize) as u32;
+    let up = match direction {
+        Direction::Left => by,
+        Direction::Right => (length - by) % length,
+    };
     let bits = bits & lowest(length);
     let rotated = bits.unbounded_shl(up) | bits.unbounded_shr(length - up);
     Ok(Value::Integer((rotated & lowest(length)).cast_signed()))

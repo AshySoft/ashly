@@ -54,7 +54,6 @@
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#loops">Loops</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#comparing">Comparing</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#numbers">Numbers</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#bits">Bits</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#kinds">Kinds of Value</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#symbols">Symbols</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#strings">Strings</a></li>
@@ -72,6 +71,7 @@
 <div class="group">
 <a class="page-link" href="https://ashyo-ai.github.io/ashly/standard-library/" aria-current="page">Standard Library</a>
 <ul>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits">/bits</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#math">/math</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">/os</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">/random</a></li>
@@ -90,7 +90,113 @@
 <article class="content">
 <h1>Standard Library</h1>
 <p class="lead">The standard library is a set of modules you load yourself in each file that uses them, and one the REPL loads for you. Their names start with a slash, and a module you load as <code>/random</code> is reached as <code>#random/</code> and a name, as any module is. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry.</p>
-<h2 id="math"><a class="zola-anchor" href="#math" aria-label="Anchor link for: math">/math</a></h2>
+<h2 id="bits"><a class="zola-anchor" href="#bits" aria-label="Anchor link for: bits">/bits</a></h2>
+<p><code>/bits</code> works on the bits of integers, a negative one's as two's complement. Its functions are core's own under names that read well after the module's short name, so calling one costs no more than calling core's <code>+</code>:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> /bits)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#bits/</span><span>and </span><span style="color: #F6AB6B;">0b1100 0b1010</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">8</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#bits/</span><span>&lt;&lt; </span><span style="color: #F6AB6B;">1 4</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">16</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#bits/</span><span>string </span><span style="color: #F6AB6B;">10</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">&quot;1010&quot;</span></span></code></pre>
+<dl>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-and"><code>(#bits/and integer...)</code></a></dt>
+<dd>The bits that all have</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-and"><code>(#bits/or integer...)</code></a></dt>
+<dd>The bits that any has</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-and"><code>(#bits/xor integer...)</code></a></dt>
+<dd>The bits that an odd number of them has</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-not"><code>(#bits/not integer)</code></a></dt>
+<dd>The bits it lacks</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-shift"><code>(#bits/&lt;&lt; integer count :length false)</code></a></dt>
+<dd>Its bits moved up</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-shift"><code>(#bits/&gt;&gt; integer count :length false)</code></a></dt>
+<dd>Its bits moved down</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-rotate-left"><code>(#bits/rotate-left integer count :length 64)</code></a></dt>
+<dd>Its lowest bits moved up and around</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-rotate-left"><code>(#bits/rotate-right integer count :length 64)</code></a></dt>
+<dd>Its lowest bits moved down and around</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-+"><code>(#bits/+ integer...)</code></a></dt>
+<dd>The sum, wrapped</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-+"><code>(#bits/- integer more...)</code></a></dt>
+<dd>The first less the others, or one negated, wrapped</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-+"><code>(#bits/* integer...)</code></a></dt>
+<dd>The product, wrapped</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-wide*"><code>(#bits/wide* a b :length 64)</code></a></dt>
+<dd>The low and the high half of a product</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-set?"><code>(#bits/set? integer position)</code></a></dt>
+<dd>Whether it has the bit</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-field"><code>(#bits/field integer :from 0 :to 64)</code></a></dt>
+<dd>Its bits between two positions</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-count"><code>(#bits/count integer)</code></a></dt>
+<dd>How many bits it has</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-length"><code>(#bits/length integer)</code></a></dt>
+<dd>The position after its highest bit</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-string"><code>(#bits/string integer :length 1)</code></a></dt>
+<dd>Its bits as text</dd>
+</dl>
+<p>These functions are in the standard library module <code>/bits</code>, so a file loads it with <code>(load /bits)</code> before calling them. An integer's bits are at positions from 0 up. A negative one is in two's complement, with 1s going on without end, so -1 has every bit. These take integers alone, or <a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-numbers">vectors</a> of them, of which they keep as many bits as the vector's type holds.</p>
+<p>The functions that work with a fixed number of bits take the lowest ones. Those that give 64 bits by default give them as a number with a sign, so -1 is all 64, and <a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>uint64</code></a> gives the number they are without one.</p>
+<h3 id="bits-and"><a class="zola-anchor" href="#bits-and" aria-label="Anchor link for: bits-and"><code>(#bits/and integer...)</code><br><code>(#bits/or integer...)</code><br><code>(#bits/xor integer...)</code></a></h3>
+<p>Combine the bits of any number of integers. With none, <code>#bits/and</code> gives -1 and the others 0.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /bits)       </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>and </span><span style="color: #F6AB6B;">12 10</span><span>)  </span><span style="color: #7D8792;">; 8</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>or </span><span style="color: #F6AB6B;">12 10</span><span>)   </span><span style="color: #7D8792;">; 14</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>xor </span><span style="color: #F6AB6B;">12 10</span><span>)  </span><span style="color: #7D8792;">; 6</span></span></code></pre><h3 id="bits-not"><a class="zola-anchor" href="#bits-not" aria-label="Anchor link for: bits-not"><code>(#bits/not integer)</code></a></h3>
+<p>Gives 1 for each bit that is 0, and 0 for each that is 1.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /bits)                  </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>not </span><span style="color: #F6AB6B;">0</span><span>)                 </span><span style="color: #7D8792;">; -1</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>and </span><span style="color: #F6AB6B;">15</span><span> (</span><span style="color: #91A0B1;">#bits/</span><span>not </span><span style="color: #F6AB6B;">4</span><span>))  </span><span style="color: #7D8792;">; 11</span></span></code></pre><h3 id="bits-shift"><a class="zola-anchor" href="#bits-shift" aria-label="Anchor link for: bits-shift"><code>(#bits/&lt;&lt; integer count :length false)</code><br><code>(#bits/&gt;&gt; integer count :length false)</code></a></h3>
+<p><code>#bits/&lt;&lt;</code> moves the bits up by the count, and <code>#bits/&gt;&gt;</code> moves them down by it, keeping the sign. A count below 0 is an error, so each goes one way. Given a <code>:length</code> from 1 to 64, they keep only that many of the lowest bits.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /bits)                 </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>&lt;&lt; </span><span style="color: #F6AB6B;">1 4</span><span>)               </span><span style="color: #7D8792;">; 16</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>&gt;&gt; </span><span style="color: #F6AB6B;">-16 2</span><span>)             </span><span style="color: #7D8792;">; -4</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>&lt;&lt; </span><span style="color: #F6AB6B;">1 64</span><span>)              </span><span style="color: #7D8792;">; 18_446_744_073_709_551_616</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>&lt;&lt; </span><span style="color: #F6AB6B;">1 64</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 64</span><span>)   </span><span style="color: #7D8792;">; 0</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>&lt;&lt; </span><span style="color: #F6AB6B;">0xff 4</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 8</span><span>)  </span><span style="color: #7D8792;">; 240</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>&gt;&gt; </span><span style="color: #F6AB6B;">16 -2</span><span>)             </span><span style="color: #7D8792;">; error: below 0: -2</span></span></code></pre><h3 id="bits-rotate-left"><a class="zola-anchor" href="#bits-rotate-left" aria-label="Anchor link for: bits-rotate-left"><code>(#bits/rotate-left integer count :length 64)</code><br><code>(#bits/rotate-right integer count :length 64)</code></a></h3>
+<p>Move the lowest bits, as many as <code>:length</code> says, up or down by the count. Those that leave at one end come back at the other, and the bits above are 0. A count below 0 is an error.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /bits)                                 </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>rotate-left </span><span style="color: #F6AB6B;">0b10000001 1</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 8</span><span>)   </span><span style="color: #7D8792;">; 3</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>rotate-right </span><span style="color: #F6AB6B;">0b10000001 1</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 8</span><span>)  </span><span style="color: #7D8792;">; 192</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>rotate-left </span><span style="color: #F6AB6B;">1 3</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 0</span><span>)            </span><span style="color: #7D8792;">; error: not from 1 to 64: 0</span></span></code></pre><h3 id="bits-+"><a class="zola-anchor" href="#bits-+" aria-label="Anchor link for: bits-+"><code>(#bits/+ integer...)</code><br><code>(#bits/- integer more...)</code><br><code>(#bits/* integer...)</code></a></h3>
+<p>Add, subtract and multiply as <a href="https://ashyo-ai.github.io/ashly/core-reference/#+"><code>+</code></a>, <a href="https://ashyo-ai.github.io/ashly/core-reference/#-"><code>-</code></a> and <a href="https://ashyo-ai.github.io/ashly/core-reference/#*"><code>*</code></a> do, but a result past <a href="https://ashyo-ai.github.io/ashly/core-reference/#limits"><code>int64</code></a>'s limits starts over from the other end. For fewer bits, put <a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>uint8</code></a> or its kin around them.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /bits)                              </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>+ </span><span style="color: #F6AB6B;">int64-max 1</span><span>)                     </span><span style="color: #7D8792;">; -9_223_372_036_854_775_808</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>* </span><span style="color: #F6AB6B;">3 5 7</span><span>)                           </span><span style="color: #7D8792;">; 105</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">uint32</span><span> (</span><span style="color: #91A0B1;">#bits/</span><span>* </span><span style="color: #F6AB6B;">uint32-max uint32-max</span><span>))  </span><span style="color: #7D8792;">; 1</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">int8</span><span> (</span><span style="color: #91A0B1;">#bits/</span><span>+ </span><span style="color: #F6AB6B;">100 100</span><span>))                  </span><span style="color: #7D8792;">; -56</span></span></code></pre><h3 id="bits-wide*"><a class="zola-anchor" href="#bits-wide*" aria-label="Anchor link for: bits-wide*"><code>(#bits/wide* a b :length 64)</code></a></h3>
+<p>Multiplies the lowest bits of two integers, as many as <code>:length</code> says, as numbers that are never negative. Gives a list of the product's low half, which has as many bits, and its high half.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /bits)                                            </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>wide* </span><span style="color: #F6AB6B;">255 255</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 8</span><span>)                         </span><span style="color: #7D8792;">; (1 254)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>wide* </span><span style="color: #F6AB6B;">int64-max 4</span><span>)                               </span><span style="color: #7D8792;">; (-4 1)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">let</span><span> (((low high) (</span><span style="color: #91A0B1;">#bits/</span><span>wide* </span><span style="color: #F6AB6B;">10 7</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 3</span><span>))) high)  </span><span style="color: #7D8792;">; 1</span></span></code></pre><h3 id="bits-set?"><a class="zola-anchor" href="#bits-set?" aria-label="Anchor link for: bits-set?"><code>(#bits/set? integer position)</code></a></h3>
+<p>Tells whether the bit at the position is 1.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /bits)      </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>set? </span><span style="color: #F6AB6B;">5 2</span><span>)  </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>set? </span><span style="color: #F6AB6B;">5 1</span><span>)  </span><span style="color: #7D8792;">; false</span></span></code></pre><h3 id="bits-field"><a class="zola-anchor" href="#bits-field" aria-label="Anchor link for: bits-field"><code>(#bits/field integer :from 0 :to 64)</code></a></h3>
+<p>Gives the bits from one position up to another, moved down to 0, as a number that is never negative. The second position is not included.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /bits)                         </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>field </span><span style="color: #F6AB6B;">0xabcd</span><span style="color: #ABC4F9;"> :from</span><span style="color: #F6AB6B;"> 4</span><span style="color: #ABC4F9;"> :to</span><span style="color: #F6AB6B;"> 12</span><span>)  </span><span style="color: #7D8792;">; 188</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>field </span><span style="color: #F6AB6B;">-1</span><span style="color: #ABC4F9;"> :from</span><span style="color: #F6AB6B;"> 60</span><span>)            </span><span style="color: #7D8792;">; 15</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>field </span><span style="color: #F6AB6B;">-1</span><span>)                     </span><span style="color: #7D8792;">; 18_446_744_073_709_551_615</span></span></code></pre><h3 id="bits-count"><a class="zola-anchor" href="#bits-count" aria-label="Anchor link for: bits-count"><code>(#bits/count integer)</code></a></h3>
+<p>Gives how many of the bits are 1, or how many are 0 when the integer is negative.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /bits)               </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>count </span><span style="color: #F6AB6B;">255</span><span>)          </span><span style="color: #7D8792;">; 8</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>count </span><span style="color: #F6AB6B;">-1</span><span>)           </span><span style="color: #7D8792;">; 0</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>count (</span><span style="color: #ABC4F9;">uint64</span><span style="color: #F6AB6B;"> -1</span><span>))  </span><span style="color: #7D8792;">; 64</span></span></code></pre><h3 id="bits-length"><a class="zola-anchor" href="#bits-length" aria-label="Anchor link for: bits-length"><code>(#bits/length integer)</code></a></h3>
+<p>Gives how many bits it takes to write the integer, its sign left out.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /bits)                 </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>length </span><span style="color: #F6AB6B;">255</span><span>)           </span><span style="color: #7D8792;">; 8</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>length </span><span style="color: #F6AB6B;">-256</span><span>)          </span><span style="color: #7D8792;">; 8</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>length (</span><span style="color: #ABC4F9;">expt</span><span style="color: #F6AB6B;"> 10 30</span><span>))  </span><span style="color: #7D8792;">; 100</span></span></code></pre><h3 id="bits-string"><a class="zola-anchor" href="#bits-string" aria-label="Anchor link for: bits-string"><code>(#bits/string integer :length 1)</code></a></h3>
+<p>Gives the bits as text, from the highest that is 1. <code>:length</code> fills it up with 0s in front. A negative integer is an error, its bits having no end.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /bits)                 </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>string </span><span style="color: #F6AB6B;">10</span><span>)            </span><span style="color: #7D8792;">; &quot;1010&quot;</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>string </span><span style="color: #F6AB6B;">10</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 8</span><span>)  </span><span style="color: #7D8792;">; &quot;00001010&quot;</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>string (</span><span style="color: #ABC4F9;">uint8</span><span style="color: #F6AB6B;"> -2</span><span>))    </span><span style="color: #7D8792;">; &quot;11111110&quot;</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#bits/</span><span>string </span><span style="color: #F6AB6B;">-2</span><span>)            </span><span style="color: #7D8792;">; error: below 0: -2</span></span></code></pre><h2 id="math"><a class="zola-anchor" href="#math" aria-label="Anchor link for: math">/math</a></h2>
 <p><code>/math</code> holds the trigonometric and hyperbolic functions and logarithms. They are core's own functions under names that read well after the module's short name, so calling one costs no more than calling core's <code>sqrt</code>:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> /math)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>

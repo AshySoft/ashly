@@ -777,6 +777,30 @@ user> (max 3 1.5 7)
 [`float-min`](#limits) [`float-max`](#limits)
 : A float's least and greatest
 
+[`(uint8 integer)`](#uint8)
+: Its lowest 8 bits
+
+[`(uint16 integer)`](#uint8)
+: Its lowest 16 bits
+
+[`(uint32 integer)`](#uint8)
+: Its lowest 32 bits
+
+[`(uint64 integer)`](#uint8)
+: Its lowest 64 bits
+
+[`(int8 integer)`](#uint8)
+: Its lowest 8 bits, the highest of them the sign
+
+[`(int16 integer)`](#uint8)
+: Its lowest 16 bits, the highest of them the sign
+
+[`(int32 integer)`](#uint8)
+: Its lowest 32 bits, the highest of them the sign
+
+[`(int64 integer)`](#uint8)
+: Its lowest 64 bits, the highest of them the sign
+
 [`(gcd integer...)`](#gcd)
 : The greatest common divisor
 
@@ -830,7 +854,7 @@ user> (max 3 1.5 7)
 
 A number is an integer, such as `42`, `0xff` or `0b101`, or a 64-bit float, such as `1.5`. Digits may be grouped: by thousands, as in `1_000_000` and `1_000.5`, hexadecimal ones by 2 or 4, as in `0x89_ab` and `0x89ab_cdef`, and binary ones by 4 or 8, as in `0b1111_0000`. The first group may be shorter, and a number grouped any other way is refused. A number is shown with its digits grouped by thousands. An integer mixed with a float becomes a float, and a float that would be infinite is an error. Integers are exact at any size up to a million bits, about 300,000 digits. Those of up to 64 bits are the quickest.
 
-The functions here that give numbers take [vectors](#vector-numbers) in place of numbers, as those of [bits](#bits) do.
+The functions here that give numbers take [vectors](#vector-numbers) in place of numbers.
 
 ### `(+ number...)` {#+}
 
@@ -939,6 +963,18 @@ uint64-max                   ; 18_446_744_073_709_551_615
 (= float-min (- float-max))  ; true
 ```
 
+### `(uint8 integer)`<br>`(uint16 integer)`<br>`(uint32 integer)`<br>`(uint64 integer)`<br>`(int8 integer)`<br>`(int16 integer)`<br>`(int32 integer)`<br>`(int64 integer)` {#uint8}
+
+Give the integer's lowest bits as a number of that many, so one past the [limits](#limits) starts over from the other end.
+
+```ashly
+(uint8 300)                 ; 44
+(uint8 -1)                  ; 255
+(int8 200)                  ; -56
+(uint64 -1)                 ; 18_446_744_073_709_551_615
+(int64 0xffffffffffffffff)  ; -1
+```
+
 ### `(gcd integer...)`<br>`(lcm integer...)` {#gcd}
 
 Give the greatest integer that divides all of them, and the least that all of them divide. Neither is ever below 0. With no integers, `gcd` gives 0 and `lcm` gives 1.
@@ -1043,216 +1079,6 @@ Take integers only.
 (even? 4)    ; true
 (odd? 4)     ; false
 (even? 2.0)  ; error: not an integer: 2.0
-```
-
-## Bits {#bits}
-
-These work on the bits of integers, a negative one's as two's complement. The width functions keep an integer's lowest bits:
-
-```ashly-repl
-user> (bit-and 0b1100 0b1010)
-8
-user> (bit-shift 1 4)
-16
-user> (bit-string 10)
-"1010"
-```
-
-[`(bit-and integer...)`](#bit-and)
-: The bits that all have
-
-[`(bit-or integer...)`](#bit-and)
-: The bits that any has
-
-[`(bit-xor integer...)`](#bit-and)
-: The bits that an odd number of them has
-
-[`(bit-not integer)`](#bit-not)
-: The bits it lacks
-
-[`(bit-shift integer count :length false)`](#bit-shift)
-: Its bits moved up, or down
-
-[`(bit-rotate integer count :length 64)`](#bit-rotate)
-: Its lowest bits moved around
-
-[`(wrap+ integer...)`](#wrap+)
-: The sum, wrapped
-
-[`(wrap- integer more...)`](#wrap+)
-: The first less the others, or one negated, wrapped
-
-[`(wrap* integer...)`](#wrap+)
-: The product, wrapped
-
-[`(wide* a b :length 64)`](#wide*)
-: The low and the high half of a product
-
-[`(bit-set? integer position)`](#bit-set?)
-: Whether it has the bit
-
-[`(bit-field integer :from 0 :to 64)`](#bit-field)
-: Its bits between two positions
-
-[`(bit-count integer)`](#bit-count)
-: How many bits it has
-
-[`(bit-length integer)`](#bit-length)
-: The position after its highest bit
-
-[`(bit-string integer :length 1)`](#bit-string)
-: Its bits as text
-
-[`(uint8 integer)`](#uint8)
-: Its lowest 8 bits
-
-[`(uint16 integer)`](#uint8)
-: Its lowest 16 bits
-
-[`(uint32 integer)`](#uint8)
-: Its lowest 32 bits
-
-[`(uint64 integer)`](#uint8)
-: Its lowest 64 bits
-
-[`(int8 integer)`](#uint8)
-: Its lowest 8 bits, the highest of them the sign
-
-[`(int16 integer)`](#uint8)
-: Its lowest 16 bits, the highest of them the sign
-
-[`(int32 integer)`](#uint8)
-: Its lowest 32 bits, the highest of them the sign
-
-[`(int64 integer)`](#uint8)
-: Its lowest 64 bits, the highest of them the sign
-
-An integer's bits are at positions from 0 up. A negative one is in two's complement, with 1s going on without end, so -1 has every bit. These take integers alone, or [vectors](#vector-numbers) of them.
-
-The operators that work with a fixed number of bits take the lowest ones. Those that give 64 bits by default give them as a number with a sign, so -1 is all 64, and [`uint64`](#uint8) gives the number they are without one.
-
-### `(bit-and integer...)`<br>`(bit-or integer...)`<br>`(bit-xor integer...)` {#bit-and}
-
-Combine the bits of any number of integers. With none, `bit-and` gives -1 and the others 0.
-
-```ashly
-(bit-and 12 10)  ; 8
-(bit-or 12 10)   ; 14
-(bit-xor 12 10)  ; 6
-```
-
-### `(bit-not integer)` {#bit-not}
-
-Gives 1 for each bit that is 0, and 0 for each that is 1.
-
-```ashly
-(bit-not 0)               ; -1
-(bit-and 15 (bit-not 4))  ; 11
-```
-
-### `(bit-shift integer count :length false)` {#bit-shift}
-
-Moves the bits up by the count, or down when it is below 0, keeping the sign. Given a `:length` from 1 to 64, it keeps only that many of the lowest bits.
-
-```ashly
-(bit-shift 1 4)               ; 16
-(bit-shift -16 -2)            ; -4
-(bit-shift 1 64)              ; 18_446_744_073_709_551_616
-(bit-shift 1 64 :length 64)   ; 0
-(bit-shift 0xff 4 :length 8)  ; 240
-```
-
-### `(bit-rotate integer count :length 64)` {#bit-rotate}
-
-Moves the lowest bits, as many as `:length` says, up by the count, or down when it is below 0. Those that leave at one end come back at the other, and the bits above are 0.
-
-```ashly
-(bit-rotate 0b10000001 1 :length 8)   ; 3
-(bit-rotate 0b10000001 -1 :length 8)  ; 192
-(bit-rotate 1 3 :length 0)            ; error: not from 1 to 64: 0
-```
-
-### `(wrap+ integer...)`<br>`(wrap- integer more...)`<br>`(wrap* integer...)` {#wrap+}
-
-Add, subtract and multiply as [`+`](#+), [`-`](#-) and [`*`](#*) do, but a result past [`int64`](#limits)'s limits starts over from the other end. For fewer bits, put [`uint8`](#uint8) or its kin around them.
-
-```ashly
-(wrap+ int64-max 1)                     ; -9_223_372_036_854_775_808
-(wrap* 3 5 7)                           ; 105
-(uint32 (wrap* uint32-max uint32-max))  ; 1
-(int8 (wrap+ 100 100))                  ; -56
-```
-
-### `(wide* a b :length 64)` {#wide*}
-
-Multiplies the lowest bits of two integers, as many as `:length` says, as numbers that are never negative. Gives a list of the product's low half, which has as many bits, and its high half.
-
-```ashly
-(wide* 255 255 :length 8)                         ; (1 254)
-(wide* int64-max 4)                               ; (-4 1)
-(let (((low high) (wide* 10 7 :length 3))) high)  ; 1
-```
-
-### `(bit-set? integer position)` {#bit-set?}
-
-Tells whether the bit at the position is 1.
-
-```ashly
-(bit-set? 5 2)  ; true
-(bit-set? 5 1)  ; false
-```
-
-### `(bit-field integer :from 0 :to 64)` {#bit-field}
-
-Gives the bits from one position up to another, moved down to 0, as a number that is never negative. The second position is not included.
-
-```ashly
-(bit-field 0xabcd :from 4 :to 12)  ; 188
-(bit-field -1 :from 60)            ; 15
-(bit-field -1)                     ; 18_446_744_073_709_551_615
-```
-
-### `(bit-count integer)` {#bit-count}
-
-Gives how many of the bits are 1, or how many are 0 when the integer is negative.
-
-```ashly
-(bit-count 255)          ; 8
-(bit-count -1)           ; 0
-(bit-count (uint64 -1))  ; 64
-```
-
-### `(bit-length integer)` {#bit-length}
-
-Gives how many bits it takes to write the integer, its sign left out.
-
-```ashly
-(bit-length 255)           ; 8
-(bit-length -256)          ; 8
-(bit-length (expt 10 30))  ; 100
-```
-
-### `(bit-string integer :length 1)` {#bit-string}
-
-Gives the bits as text, from the highest that is 1. `:length` fills it up with 0s in front. A negative integer is an error, its bits having no end.
-
-```ashly
-(bit-string 10)            ; "1010"
-(bit-string 10 :length 8)  ; "00001010"
-(bit-string (uint8 -2))    ; "11111110"
-(bit-string -2)            ; error: below 0: -2
-```
-
-### `(uint8 integer)`<br>`(uint16 integer)`<br>`(uint32 integer)`<br>`(uint64 integer)`<br>`(int8 integer)`<br>`(int16 integer)`<br>`(int32 integer)`<br>`(int64 integer)` {#uint8}
-
-Give the integer's lowest bits as a number of that many, so one past the [limits](#limits) starts over from the other end.
-
-```ashly
-(uint8 300)                 ; 44
-(uint8 -1)                  ; 255
-(int8 200)                  ; -56
-(uint64 -1)                 ; 18_446_744_073_709_551_615
-(int64 0xffffffffffffffff)  ; -1
 ```
 
 ## Kinds of Value {#kinds}
@@ -2461,7 +2287,7 @@ Gives the type of what it holds, as the keyword it is written with or the full n
 
 ### Vectors in place of numbers {#vector-numbers}
 
-Any function of core that gives a number from numbers, such as [`+`](#+), [`sqrt`](#sqrt), [`max`](#min) or [`bit-and`](#bit-and), takes vectors of one length and gives a vector of what it gives at each position. Whatever stands beside a vector stands at every position, the value of a keyword included. Those that tell `true` or `false`, such as [`<`](#less) and [`even?`](#even?), take no vectors.
+Any function of core that gives a number from numbers, such as [`+`](#+), [`sqrt`](#sqrt) or [`max`](#min), takes vectors of one length and gives a vector of what it gives at each position. Whatever stands beside a vector stands at every position, the value of a keyword included. Those that tell `true` or `false`, such as [`<`](#less) and [`even?`](#even?), take no vectors. The functions of [`/bits`](@/standard-library.md#bits) and [`/math`](@/standard-library.md#math) that give a number take them too.
 
 ```ashly
 (+ [1 2 3] [4 5 6])               ; [5 7 9]
@@ -2477,15 +2303,14 @@ Any function of core that gives a number from numbers, such as [`+`](#+), [`sqrt
 
 The result is of `:float` when the function gives floats alone, as `sqrt` does, or when there is a float or a vector of them among what it takes. Otherwise it has the first vector's type. [`int`](#int) of floats gives `:int64`, and [`float`](#float), [`uint8`](#uint8) and its kin give the type they are named for.
 
-A number past the type's limits is an error, except that the functions of [bits](#bits) keep only as many bits as the type has.
+A number past the type's limits is an error, except that the functions of [`/bits`](@/standard-library.md#bits) keep only as many bits as the type has.
 
 ```ashly
 (* [1 2 3] 0.5)                    ; [0.5 1.0 1.5]
 (int [1.5 -2.5])                   ; [1 -2]
 (uint8 [1 300])                    ; [:uint8 1 44]
 (+ [:uint8 200] [:uint8 100])      ; error: out of range for uint8: 300
-(wrap+ [:uint8 200] [:uint8 100])  ; [:uint8 44]
-(bit-not [:uint8 1])               ; [:uint8 254]
+(uint8 [-1 256])                   ; [:uint8 255 0]
 ```
 
 ### `(broadcast function value more...)` {#broadcast}

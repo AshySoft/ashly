@@ -37,7 +37,7 @@ fn urandom_takes_a_count_up_to_a_million() {
     {
         assert_eq!(os(&format!("(#os/urandom {count})")), format!("2:1: {error}"));
     }
-    assert_eq!(os("(<= (bit-length (#os/urandom 1_000_000)) 1_000_000)"), "true");
+    assert_eq!(os("(load /bits) (<= (#bits/length (#os/urandom 1_000_000)) 1_000_000)"), "true");
 }
 
 #[test]

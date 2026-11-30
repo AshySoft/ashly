@@ -4,6 +4,200 @@ description = "The standard library is a set of modules you load yourself in eac
 weight = 3
 +++
 
+## /bits {#bits}
+
+`/bits` works on the bits of integers, a negative one's as two's complement. Its functions are core's own under names that read well after the module's short name, so calling one costs no more than calling core's `+`:
+
+```ashly-repl
+user> (load /bits)
+true
+user> (#bits/and 0b1100 0b1010)
+8
+user> (#bits/<< 1 4)
+16
+user> (#bits/string 10)
+"1010"
+```
+
+[`(#bits/and integer...)`](#bits-and)
+: The bits that all have
+
+[`(#bits/or integer...)`](#bits-and)
+: The bits that any has
+
+[`(#bits/xor integer...)`](#bits-and)
+: The bits that an odd number of them has
+
+[`(#bits/not integer)`](#bits-not)
+: The bits it lacks
+
+[`(#bits/<< integer count :length false)`](#bits-shift)
+: Its bits moved up
+
+[`(#bits/>> integer count :length false)`](#bits-shift)
+: Its bits moved down
+
+[`(#bits/rotate-left integer count :length 64)`](#bits-rotate-left)
+: Its lowest bits moved up and around
+
+[`(#bits/rotate-right integer count :length 64)`](#bits-rotate-left)
+: Its lowest bits moved down and around
+
+[`(#bits/+ integer...)`](#bits-+)
+: The sum, wrapped
+
+[`(#bits/- integer more...)`](#bits-+)
+: The first less the others, or one negated, wrapped
+
+[`(#bits/* integer...)`](#bits-+)
+: The product, wrapped
+
+[`(#bits/wide* a b :length 64)`](#bits-wide*)
+: The low and the high half of a product
+
+[`(#bits/set? integer position)`](#bits-set?)
+: Whether it has the bit
+
+[`(#bits/field integer :from 0 :to 64)`](#bits-field)
+: Its bits between two positions
+
+[`(#bits/count integer)`](#bits-count)
+: How many bits it has
+
+[`(#bits/length integer)`](#bits-length)
+: The position after its highest bit
+
+[`(#bits/string integer :length 1)`](#bits-string)
+: Its bits as text
+
+These functions are in the standard library module `/bits`, so a file loads it with `(load /bits)` before calling them. An integer's bits are at positions from 0 up. A negative one is in two's complement, with 1s going on without end, so -1 has every bit. These take integers alone, or [vectors](@/core-reference.md#vector-numbers) of them, of which they keep as many bits as the vector's type holds.
+
+The functions that work with a fixed number of bits take the lowest ones. Those that give 64 bits by default give them as a number with a sign, so -1 is all 64, and [`uint64`](@/core-reference.md#uint8) gives the number they are without one.
+
+### `(#bits/and integer...)`<br>`(#bits/or integer...)`<br>`(#bits/xor integer...)` {#bits-and}
+
+Combine the bits of any number of integers. With none, `#bits/and` gives -1 and the others 0.
+
+```ashly
+(load /bits)       ; true
+(#bits/and 12 10)  ; 8
+(#bits/or 12 10)   ; 14
+(#bits/xor 12 10)  ; 6
+```
+
+### `(#bits/not integer)` {#bits-not}
+
+Gives 1 for each bit that is 0, and 0 for each that is 1.
+
+```ashly
+(load /bits)                  ; true
+(#bits/not 0)                 ; -1
+(#bits/and 15 (#bits/not 4))  ; 11
+```
+
+### `(#bits/<< integer count :length false)`<br>`(#bits/>> integer count :length false)` {#bits-shift}
+
+`#bits/<<` moves the bits up by the count, and `#bits/>>` moves them down by it, keeping the sign. A count below 0 is an error, so each goes one way. Given a `:length` from 1 to 64, they keep only that many of the lowest bits.
+
+```ashly
+(load /bits)                 ; true
+(#bits/<< 1 4)               ; 16
+(#bits/>> -16 2)             ; -4
+(#bits/<< 1 64)              ; 18_446_744_073_709_551_616
+(#bits/<< 1 64 :length 64)   ; 0
+(#bits/<< 0xff 4 :length 8)  ; 240
+(#bits/>> 16 -2)             ; error: below 0: -2
+```
+
+### `(#bits/rotate-left integer count :length 64)`<br>`(#bits/rotate-right integer count :length 64)` {#bits-rotate-left}
+
+Move the lowest bits, as many as `:length` says, up or down by the count. Those that leave at one end come back at the other, and the bits above are 0. A count below 0 is an error.
+
+```ashly
+(load /bits)                                 ; true
+(#bits/rotate-left 0b10000001 1 :length 8)   ; 3
+(#bits/rotate-right 0b10000001 1 :length 8)  ; 192
+(#bits/rotate-left 1 3 :length 0)            ; error: not from 1 to 64: 0
+```
+
+### `(#bits/+ integer...)`<br>`(#bits/- integer more...)`<br>`(#bits/* integer...)` {#bits-+}
+
+Add, subtract and multiply as [`+`](@/core-reference.md#+), [`-`](@/core-reference.md#-) and [`*`](@/core-reference.md#*) do, but a result past [`int64`](@/core-reference.md#limits)'s limits starts over from the other end. For fewer bits, put [`uint8`](@/core-reference.md#uint8) or its kin around them.
+
+```ashly
+(load /bits)                              ; true
+(#bits/+ int64-max 1)                     ; -9_223_372_036_854_775_808
+(#bits/* 3 5 7)                           ; 105
+(uint32 (#bits/* uint32-max uint32-max))  ; 1
+(int8 (#bits/+ 100 100))                  ; -56
+```
+
+### `(#bits/wide* a b :length 64)` {#bits-wide*}
+
+Multiplies the lowest bits of two integers, as many as `:length` says, as numbers that are never negative. Gives a list of the product's low half, which has as many bits, and its high half.
+
+```ashly
+(load /bits)                                            ; true
+(#bits/wide* 255 255 :length 8)                         ; (1 254)
+(#bits/wide* int64-max 4)                               ; (-4 1)
+(let (((low high) (#bits/wide* 10 7 :length 3))) high)  ; 1
+```
+
+### `(#bits/set? integer position)` {#bits-set?}
+
+Tells whether the bit at the position is 1.
+
+```ashly
+(load /bits)      ; true
+(#bits/set? 5 2)  ; true
+(#bits/set? 5 1)  ; false
+```
+
+### `(#bits/field integer :from 0 :to 64)` {#bits-field}
+
+Gives the bits from one position up to another, moved down to 0, as a number that is never negative. The second position is not included.
+
+```ashly
+(load /bits)                         ; true
+(#bits/field 0xabcd :from 4 :to 12)  ; 188
+(#bits/field -1 :from 60)            ; 15
+(#bits/field -1)                     ; 18_446_744_073_709_551_615
+```
+
+### `(#bits/count integer)` {#bits-count}
+
+Gives how many of the bits are 1, or how many are 0 when the integer is negative.
+
+```ashly
+(load /bits)               ; true
+(#bits/count 255)          ; 8
+(#bits/count -1)           ; 0
+(#bits/count (uint64 -1))  ; 64
+```
+
+### `(#bits/length integer)` {#bits-length}
+
+Gives how many bits it takes to write the integer, its sign left out.
+
+```ashly
+(load /bits)                 ; true
+(#bits/length 255)           ; 8
+(#bits/length -256)          ; 8
+(#bits/length (expt 10 30))  ; 100
+```
+
+### `(#bits/string integer :length 1)` {#bits-string}
+
+Gives the bits as text, from the highest that is 1. `:length` fills it up with 0s in front. A negative integer is an error, its bits having no end.
+
+```ashly
+(load /bits)                 ; true
+(#bits/string 10)            ; "1010"
+(#bits/string 10 :length 8)  ; "00001010"
+(#bits/string (uint8 -2))    ; "11111110"
+(#bits/string -2)            ; error: below 0: -2
+```
+
 ## /math {#math}
 
 `/math` holds the trigonometric and hyperbolic functions and logarithms. They are core's own functions under names that read well after the module's short name, so calling one costs no more than calling core's `sqrt`:

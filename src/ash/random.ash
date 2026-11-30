@@ -1,6 +1,6 @@
 (fn int (limit)
   (let ((limit (inner unsigned limit))
-        (bits (bit-length limit))
+        (bits (inner bits-length limit))
         (drawn (inner urandom bits)))
     (while (> drawn limit)
       (set drawn (inner urandom bits)))

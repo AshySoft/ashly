@@ -2,7 +2,7 @@ use super::{interpreter, load, loaded_in_turn, shown};
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
-        assert_eq!(loaded_in_turn(&["(load /math)", form]), *shown, "{form}");
+        assert_eq!(loaded_in_turn(&["(load /math) (load /bits)", form]), *shown, "{form}");
     }
 }
 
@@ -546,19 +546,19 @@ fn a_conversion_of_a_vector_gives_one_of_its_type() {
 fn bit_operators_keep_as_many_bits_as_a_vectors_type_has() {
     each(&[
         (
-            "(list (bit-and [1 255 256] 0xff) (bit-or [:uint8 1 2] 4) (bit-xor [1 2] [3 3]) (bit-not [:uint8 1]) (bit-not [1]))",
+            "(list (#bits/and [1 255 256] 0xff) (#bits/or [:uint8 1 2] 4) (#bits/xor [1 2] [3 3]) (#bits/not [:uint8 1]) (#bits/not [1]))",
             "([1 255 0] [:uint8 5 6] [2 1] [:uint8 254] [-2])",
         ),
         (
-            "(list (wrap+ [:uint8 200] [:uint8 100]) (wrap- [:uint8 1] 2) (wrap* [:int8 100] 2) (wrap+ [9223372036854775807] 1) (wrap- [:uint16 1]))",
+            "(list (#bits/+ [:uint8 200] [:uint8 100]) (#bits/- [:uint8 1] 2) (#bits/* [:int8 100] 2) (#bits/+ [9223372036854775807] 1) (#bits/- [:uint16 1]))",
             "([:uint8 44] [:uint8 255] [:int8 -56] [-9_223_372_036_854_775_808] [:uint16 65_535])",
         ),
         (
-            "(list (bit-shift [:uint8 200 1] 1) (bit-shift [:int8 -128] -1) (bit-shift [1] [4]) (bit-rotate [:uint8 129] 1 :length 8) (bit-count [255 -1]) (bit-length [:uint8 255]))",
+            "(list (#bits/<< [:uint8 200 1] 1) (#bits/>> [:int8 -128] 1) (#bits/<< [1] [4]) (#bits/rotate-left [:uint8 129] 1 :length 8) (#bits/count [255 -1]) (#bits/length [:uint8 255]))",
             "([:uint8 144 2] [:int8 -64] [16] [:uint8 3] [8 0] [:uint8 8])",
         ),
         (
-            "(list (bit-field [0xabcd] :from 4 :to 12) (bit-not [:uint64 0]))",
+            "(list (#bits/field [0xabcd] :from 4 :to 12) (#bits/not [:uint64 0]))",
             "([188] [:uint64 18_446_744_073_709_551_615])",
         ),
     ]);
@@ -569,9 +569,9 @@ fn what_gives_no_number_does_not_go_into_vectors() {
     each(&[
         ("(even? [2])", "1:1: not an integer: [2]"),
         ("(zero? [0])", "1:1: not a number: [0]"),
-        ("(bit-set? [1] 0)", "1:1: not an integer: [1]"),
-        ("(bit-string [1])", "1:1: not an integer: [1]"),
-        ("(wide* [1] 2)", "1:1: not an integer: [1]"),
+        ("(#bits/set? [1] 0)", "1:1: not an integer: [1]"),
+        ("(#bits/string [1])", "1:1: not an integer: [1]"),
+        ("(#bits/wide* [1] 2)", "1:1: not an integer: [1]"),
         ("(abs [1] [2])", "1:1: wrong number of arguments: abs"),
         ("(abs [:int64] [:int64])", "1:1: wrong number of arguments: abs"),
         ("(expt [1 2] [1])", "1:1: lengths differ: 2 and 1"),
@@ -588,7 +588,7 @@ fn what_gives_no_number_does_not_go_into_vectors() {
 fn a_call_on_empty_vectors_is_checked_as_any_other() {
     each(&[
         (
-            "(list (expt [:int64] -1) (#math/log [:int64] :base 1) (#math/log [:int64] :base [:int64]) (#math/acosh [:int64]) (uint8 [:int64]) (int [:float]) (bit-not [:uint8]))",
+            "(list (expt [:int64] -1) (#math/log [:int64] :base 1) (#math/log [:int64] :base [:int64]) (#math/acosh [:int64]) (uint8 [:int64]) (int [:float]) (#bits/not [:uint8]))",
             "([:int64] [:float] [:float] [:float] [:uint8] [:int64] [:uint8])",
         ),
         ("(expt [:int64] 'a)", "1:1: not a number: a"),

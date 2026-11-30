@@ -54,7 +54,6 @@
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#loops">Loops</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#comparing">Comparing</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#numbers">Numbers</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#bits">Bits</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#kinds">Kinds of Value</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#symbols">Symbols</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#strings">Strings</a></li>
@@ -72,6 +71,7 @@
 <div class="group">
 <a class="page-link" href="https://ashyo-ai.github.io/ashly/standard-library/">Standard Library</a>
 <ul>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits">/bits</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#math">/math</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">/os</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">/random</a></li>
@@ -532,6 +532,22 @@
 <dd>0 and 18_446_744_073_709_551_615</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#limits"><code>float-min</code></a> <a href="https://ashyo-ai.github.io/ashly/core-reference/#limits"><code>float-max</code></a></dt>
 <dd>A float's least and greatest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(uint8 integer)</code></a></dt>
+<dd>Its lowest 8 bits</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(uint16 integer)</code></a></dt>
+<dd>Its lowest 16 bits</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(uint32 integer)</code></a></dt>
+<dd>Its lowest 32 bits</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(uint64 integer)</code></a></dt>
+<dd>Its lowest 64 bits</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(int8 integer)</code></a></dt>
+<dd>Its lowest 8 bits, the highest of them the sign</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(int16 integer)</code></a></dt>
+<dd>Its lowest 16 bits, the highest of them the sign</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(int32 integer)</code></a></dt>
+<dd>Its lowest 32 bits, the highest of them the sign</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(int64 integer)</code></a></dt>
+<dd>Its lowest 64 bits, the highest of them the sign</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#gcd"><code>(gcd integer...)</code></a></dt>
 <dd>The greatest common divisor</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#gcd"><code>(lcm integer...)</code></a></dt>
@@ -568,7 +584,7 @@
 <dd>Whether it is odd</dd>
 </dl>
 <p>A number is an integer, such as <code>42</code>, <code>0xff</code> or <code>0b101</code>, or a 64-bit float, such as <code>1.5</code>. Digits may be grouped: by thousands, as in <code>1_000_000</code> and <code>1_000.5</code>, hexadecimal ones by 2 or 4, as in <code>0x89_ab</code> and <code>0x89ab_cdef</code>, and binary ones by 4 or 8, as in <code>0b1111_0000</code>. The first group may be shorter, and a number grouped any other way is refused. A number is shown with its digits grouped by thousands. An integer mixed with a float becomes a float, and a float that would be infinite is an error. Integers are exact at any size up to a million bits, about 300,000 digits. Those of up to 64 bits are the quickest.</p>
-<p>The functions here that give numbers take <a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-numbers">vectors</a> in place of numbers, as those of <a href="https://ashyo-ai.github.io/ashly/core-reference/#bits">bits</a> do.</p>
+<p>The functions here that give numbers take <a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-numbers">vectors</a> in place of numbers.</p>
 <h3 id="+"><a class="zola-anchor" href="#+" aria-label="Anchor link for: +"><code>(+ number...)</code></a></h3>
 <p>Adds. With no numbers it gives 0.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1 2 3</span><span>)  </span><span style="color: #7D8792;">; 6</span></span>
@@ -622,7 +638,13 @@
 <span class="giallo-l"><span style="color: #F6AB6B;">uint32-max</span><span style="color: #7D8792;">                   ; 4_294_967_295</span></span>
 <span class="giallo-l"><span style="color: #F6AB6B;">uint64-min</span><span style="color: #7D8792;">                   ; 0</span></span>
 <span class="giallo-l"><span style="color: #F6AB6B;">uint64-max</span><span style="color: #7D8792;">                   ; 18_446_744_073_709_551_615</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">=</span><span style="color: #F6AB6B;"> float-min</span><span> (</span><span style="color: #ABC4F9;">-</span><span style="color: #F6AB6B;"> float-max</span><span>))  </span><span style="color: #7D8792;">; true</span></span></code></pre><h3 id="gcd"><a class="zola-anchor" href="#gcd" aria-label="Anchor link for: gcd"><code>(gcd integer...)</code><br><code>(lcm integer...)</code></a></h3>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">=</span><span style="color: #F6AB6B;"> float-min</span><span> (</span><span style="color: #ABC4F9;">-</span><span style="color: #F6AB6B;"> float-max</span><span>))  </span><span style="color: #7D8792;">; true</span></span></code></pre><h3 id="uint8"><a class="zola-anchor" href="#uint8" aria-label="Anchor link for: uint8"><code>(uint8 integer)</code><br><code>(uint16 integer)</code><br><code>(uint32 integer)</code><br><code>(uint64 integer)</code><br><code>(int8 integer)</code><br><code>(int16 integer)</code><br><code>(int32 integer)</code><br><code>(int64 integer)</code></a></h3>
+<p>Give the integer's lowest bits as a number of that many, so one past the <a href="https://ashyo-ai.github.io/ashly/core-reference/#limits">limits</a> starts over from the other end.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">uint8</span><span style="color: #F6AB6B;"> 300</span><span>)                 </span><span style="color: #7D8792;">; 44</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">uint8</span><span style="color: #F6AB6B;"> -1</span><span>)                  </span><span style="color: #7D8792;">; 255</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">int8</span><span style="color: #F6AB6B;"> 200</span><span>)                  </span><span style="color: #7D8792;">; -56</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">uint64</span><span style="color: #F6AB6B;"> -1</span><span>)                 </span><span style="color: #7D8792;">; 18_446_744_073_709_551_615</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">int64</span><span style="color: #F6AB6B;"> 0xffffffffffffffff</span><span>)  </span><span style="color: #7D8792;">; -1</span></span></code></pre><h3 id="gcd"><a class="zola-anchor" href="#gcd" aria-label="Anchor link for: gcd"><code>(gcd integer...)</code><br><code>(lcm integer...)</code></a></h3>
 <p>Give the greatest integer that divides all of them, and the least that all of them divide. Neither is ever below 0. With no integers, <code>gcd</code> gives 0 and <code>lcm</code> gives 1.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">gcd</span><span style="color: #F6AB6B;"> 12 18</span><span>)    </span><span style="color: #7D8792;">; 6</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">gcd</span><span style="color: #F6AB6B;"> 12 18 4</span><span>)  </span><span style="color: #7D8792;">; 2</span></span>
@@ -668,117 +690,7 @@
 <p>Take integers only.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">even?</span><span style="color: #F6AB6B;"> 4</span><span>)    </span><span style="color: #7D8792;">; true</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">odd?</span><span style="color: #F6AB6B;"> 4</span><span>)     </span><span style="color: #7D8792;">; false</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">even?</span><span style="color: #F6AB6B;"> 2.0</span><span>)  </span><span style="color: #7D8792;">; error: not an integer: 2.0</span></span></code></pre><h2 id="bits"><a class="zola-anchor" href="#bits" aria-label="Anchor link for: bits">Bits</a></h2>
-<p>These work on the bits of integers, a negative one's as two's complement. The width functions keep an integer's lowest bits:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">bit-and</span><span style="color: #F6AB6B;"> 0b1100 0b1010</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">8</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">bit-shift</span><span style="color: #F6AB6B;"> 1 4</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">16</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">bit-string</span><span style="color: #F6AB6B;"> 10</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">&quot;1010&quot;</span></span></code></pre>
-<dl>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#bit-and"><code>(bit-and integer...)</code></a></dt>
-<dd>The bits that all have</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#bit-and"><code>(bit-or integer...)</code></a></dt>
-<dd>The bits that any has</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#bit-and"><code>(bit-xor integer...)</code></a></dt>
-<dd>The bits that an odd number of them has</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#bit-not"><code>(bit-not integer)</code></a></dt>
-<dd>The bits it lacks</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#bit-shift"><code>(bit-shift integer count :length false)</code></a></dt>
-<dd>Its bits moved up, or down</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#bit-rotate"><code>(bit-rotate integer count :length 64)</code></a></dt>
-<dd>Its lowest bits moved around</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#wrap+"><code>(wrap+ integer...)</code></a></dt>
-<dd>The sum, wrapped</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#wrap+"><code>(wrap- integer more...)</code></a></dt>
-<dd>The first less the others, or one negated, wrapped</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#wrap+"><code>(wrap* integer...)</code></a></dt>
-<dd>The product, wrapped</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#wide*"><code>(wide* a b :length 64)</code></a></dt>
-<dd>The low and the high half of a product</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#bit-set?"><code>(bit-set? integer position)</code></a></dt>
-<dd>Whether it has the bit</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#bit-field"><code>(bit-field integer :from 0 :to 64)</code></a></dt>
-<dd>Its bits between two positions</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#bit-count"><code>(bit-count integer)</code></a></dt>
-<dd>How many bits it has</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#bit-length"><code>(bit-length integer)</code></a></dt>
-<dd>The position after its highest bit</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#bit-string"><code>(bit-string integer :length 1)</code></a></dt>
-<dd>Its bits as text</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(uint8 integer)</code></a></dt>
-<dd>Its lowest 8 bits</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(uint16 integer)</code></a></dt>
-<dd>Its lowest 16 bits</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(uint32 integer)</code></a></dt>
-<dd>Its lowest 32 bits</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(uint64 integer)</code></a></dt>
-<dd>Its lowest 64 bits</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(int8 integer)</code></a></dt>
-<dd>Its lowest 8 bits, the highest of them the sign</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(int16 integer)</code></a></dt>
-<dd>Its lowest 16 bits, the highest of them the sign</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(int32 integer)</code></a></dt>
-<dd>Its lowest 32 bits, the highest of them the sign</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>(int64 integer)</code></a></dt>
-<dd>Its lowest 64 bits, the highest of them the sign</dd>
-</dl>
-<p>An integer's bits are at positions from 0 up. A negative one is in two's complement, with 1s going on without end, so -1 has every bit. These take integers alone, or <a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-numbers">vectors</a> of them.</p>
-<p>The operators that work with a fixed number of bits take the lowest ones. Those that give 64 bits by default give them as a number with a sign, so -1 is all 64, and <a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>uint64</code></a> gives the number they are without one.</p>
-<h3 id="bit-and"><a class="zola-anchor" href="#bit-and" aria-label="Anchor link for: bit-and"><code>(bit-and integer...)</code><br><code>(bit-or integer...)</code><br><code>(bit-xor integer...)</code></a></h3>
-<p>Combine the bits of any number of integers. With none, <code>bit-and</code> gives -1 and the others 0.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-and</span><span style="color: #F6AB6B;"> 12 10</span><span>)  </span><span style="color: #7D8792;">; 8</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-or</span><span style="color: #F6AB6B;"> 12 10</span><span>)   </span><span style="color: #7D8792;">; 14</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-xor</span><span style="color: #F6AB6B;"> 12 10</span><span>)  </span><span style="color: #7D8792;">; 6</span></span></code></pre><h3 id="bit-not"><a class="zola-anchor" href="#bit-not" aria-label="Anchor link for: bit-not"><code>(bit-not integer)</code></a></h3>
-<p>Gives 1 for each bit that is 0, and 0 for each that is 1.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-not</span><span style="color: #F6AB6B;"> 0</span><span>)               </span><span style="color: #7D8792;">; -1</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-and</span><span style="color: #F6AB6B;"> 15</span><span> (</span><span style="color: #ABC4F9;">bit-not</span><span style="color: #F6AB6B;"> 4</span><span>))  </span><span style="color: #7D8792;">; 11</span></span></code></pre><h3 id="bit-shift"><a class="zola-anchor" href="#bit-shift" aria-label="Anchor link for: bit-shift"><code>(bit-shift integer count :length false)</code></a></h3>
-<p>Moves the bits up by the count, or down when it is below 0, keeping the sign. Given a <code>:length</code> from 1 to 64, it keeps only that many of the lowest bits.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-shift</span><span style="color: #F6AB6B;"> 1 4</span><span>)               </span><span style="color: #7D8792;">; 16</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-shift</span><span style="color: #F6AB6B;"> -16 -2</span><span>)            </span><span style="color: #7D8792;">; -4</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-shift</span><span style="color: #F6AB6B;"> 1 64</span><span>)              </span><span style="color: #7D8792;">; 18_446_744_073_709_551_616</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-shift</span><span style="color: #F6AB6B;"> 1 64</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 64</span><span>)   </span><span style="color: #7D8792;">; 0</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-shift</span><span style="color: #F6AB6B;"> 0xff 4</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 8</span><span>)  </span><span style="color: #7D8792;">; 240</span></span></code></pre><h3 id="bit-rotate"><a class="zola-anchor" href="#bit-rotate" aria-label="Anchor link for: bit-rotate"><code>(bit-rotate integer count :length 64)</code></a></h3>
-<p>Moves the lowest bits, as many as <code>:length</code> says, up by the count, or down when it is below 0. Those that leave at one end come back at the other, and the bits above are 0.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-rotate</span><span style="color: #F6AB6B;"> 0b10000001 1</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 8</span><span>)   </span><span style="color: #7D8792;">; 3</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-rotate</span><span style="color: #F6AB6B;"> 0b10000001 -1</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 8</span><span>)  </span><span style="color: #7D8792;">; 192</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-rotate</span><span style="color: #F6AB6B;"> 1 3</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 0</span><span>)            </span><span style="color: #7D8792;">; error: not from 1 to 64: 0</span></span></code></pre><h3 id="wrap+"><a class="zola-anchor" href="#wrap+" aria-label="Anchor link for: wrap+"><code>(wrap+ integer...)</code><br><code>(wrap- integer more...)</code><br><code>(wrap* integer...)</code></a></h3>
-<p>Add, subtract and multiply as <a href="https://ashyo-ai.github.io/ashly/core-reference/#+"><code>+</code></a>, <a href="https://ashyo-ai.github.io/ashly/core-reference/#-"><code>-</code></a> and <a href="https://ashyo-ai.github.io/ashly/core-reference/#*"><code>*</code></a> do, but a result past <a href="https://ashyo-ai.github.io/ashly/core-reference/#limits"><code>int64</code></a>'s limits starts over from the other end. For fewer bits, put <a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>uint8</code></a> or its kin around them.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">wrap+</span><span style="color: #F6AB6B;"> int64-max 1</span><span>)                     </span><span style="color: #7D8792;">; -9_223_372_036_854_775_808</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">wrap*</span><span style="color: #F6AB6B;"> 3 5 7</span><span>)                           </span><span style="color: #7D8792;">; 105</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">uint32</span><span> (</span><span style="color: #ABC4F9;">wrap*</span><span style="color: #F6AB6B;"> uint32-max uint32-max</span><span>))  </span><span style="color: #7D8792;">; 1</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">int8</span><span> (</span><span style="color: #ABC4F9;">wrap+</span><span style="color: #F6AB6B;"> 100 100</span><span>))                  </span><span style="color: #7D8792;">; -56</span></span></code></pre><h3 id="wide*"><a class="zola-anchor" href="#wide*" aria-label="Anchor link for: wide*"><code>(wide* a b :length 64)</code></a></h3>
-<p>Multiplies the lowest bits of two integers, as many as <code>:length</code> says, as numbers that are never negative. Gives a list of the product's low half, which has as many bits, and its high half.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">wide*</span><span style="color: #F6AB6B;"> 255 255</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 8</span><span>)                         </span><span style="color: #7D8792;">; (1 254)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">wide*</span><span style="color: #F6AB6B;"> int64-max 4</span><span>)                               </span><span style="color: #7D8792;">; (-4 1)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">let</span><span> (((low high) (</span><span style="color: #ABC4F9;">wide*</span><span style="color: #F6AB6B;"> 10 7</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 3</span><span>))) high)  </span><span style="color: #7D8792;">; 1</span></span></code></pre><h3 id="bit-set?"><a class="zola-anchor" href="#bit-set?" aria-label="Anchor link for: bit-set?"><code>(bit-set? integer position)</code></a></h3>
-<p>Tells whether the bit at the position is 1.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-set?</span><span style="color: #F6AB6B;"> 5 2</span><span>)  </span><span style="color: #7D8792;">; true</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-set?</span><span style="color: #F6AB6B;"> 5 1</span><span>)  </span><span style="color: #7D8792;">; false</span></span></code></pre><h3 id="bit-field"><a class="zola-anchor" href="#bit-field" aria-label="Anchor link for: bit-field"><code>(bit-field integer :from 0 :to 64)</code></a></h3>
-<p>Gives the bits from one position up to another, moved down to 0, as a number that is never negative. The second position is not included.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-field</span><span style="color: #F6AB6B;"> 0xabcd</span><span style="color: #ABC4F9;"> :from</span><span style="color: #F6AB6B;"> 4</span><span style="color: #ABC4F9;"> :to</span><span style="color: #F6AB6B;"> 12</span><span>)  </span><span style="color: #7D8792;">; 188</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-field</span><span style="color: #F6AB6B;"> -1</span><span style="color: #ABC4F9;"> :from</span><span style="color: #F6AB6B;"> 60</span><span>)            </span><span style="color: #7D8792;">; 15</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-field</span><span style="color: #F6AB6B;"> -1</span><span>)                     </span><span style="color: #7D8792;">; 18_446_744_073_709_551_615</span></span></code></pre><h3 id="bit-count"><a class="zola-anchor" href="#bit-count" aria-label="Anchor link for: bit-count"><code>(bit-count integer)</code></a></h3>
-<p>Gives how many of the bits are 1, or how many are 0 when the integer is negative.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-count</span><span style="color: #F6AB6B;"> 255</span><span>)          </span><span style="color: #7D8792;">; 8</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-count</span><span style="color: #F6AB6B;"> -1</span><span>)           </span><span style="color: #7D8792;">; 0</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-count</span><span> (</span><span style="color: #ABC4F9;">uint64</span><span style="color: #F6AB6B;"> -1</span><span>))  </span><span style="color: #7D8792;">; 64</span></span></code></pre><h3 id="bit-length"><a class="zola-anchor" href="#bit-length" aria-label="Anchor link for: bit-length"><code>(bit-length integer)</code></a></h3>
-<p>Gives how many bits it takes to write the integer, its sign left out.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-length</span><span style="color: #F6AB6B;"> 255</span><span>)           </span><span style="color: #7D8792;">; 8</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-length</span><span style="color: #F6AB6B;"> -256</span><span>)          </span><span style="color: #7D8792;">; 8</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-length</span><span> (</span><span style="color: #ABC4F9;">expt</span><span style="color: #F6AB6B;"> 10 30</span><span>))  </span><span style="color: #7D8792;">; 100</span></span></code></pre><h3 id="bit-string"><a class="zola-anchor" href="#bit-string" aria-label="Anchor link for: bit-string"><code>(bit-string integer :length 1)</code></a></h3>
-<p>Gives the bits as text, from the highest that is 1. <code>:length</code> fills it up with 0s in front. A negative integer is an error, its bits having no end.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-string</span><span style="color: #F6AB6B;"> 10</span><span>)            </span><span style="color: #7D8792;">; &quot;1010&quot;</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-string</span><span style="color: #F6AB6B;"> 10</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 8</span><span>)  </span><span style="color: #7D8792;">; &quot;00001010&quot;</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-string</span><span> (</span><span style="color: #ABC4F9;">uint8</span><span style="color: #F6AB6B;"> -2</span><span>))    </span><span style="color: #7D8792;">; &quot;11111110&quot;</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-string</span><span style="color: #F6AB6B;"> -2</span><span>)            </span><span style="color: #7D8792;">; error: below 0: -2</span></span></code></pre><h3 id="uint8"><a class="zola-anchor" href="#uint8" aria-label="Anchor link for: uint8"><code>(uint8 integer)</code><br><code>(uint16 integer)</code><br><code>(uint32 integer)</code><br><code>(uint64 integer)</code><br><code>(int8 integer)</code><br><code>(int16 integer)</code><br><code>(int32 integer)</code><br><code>(int64 integer)</code></a></h3>
-<p>Give the integer's lowest bits as a number of that many, so one past the <a href="https://ashyo-ai.github.io/ashly/core-reference/#limits">limits</a> starts over from the other end.</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">uint8</span><span style="color: #F6AB6B;"> 300</span><span>)                 </span><span style="color: #7D8792;">; 44</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">uint8</span><span style="color: #F6AB6B;"> -1</span><span>)                  </span><span style="color: #7D8792;">; 255</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">int8</span><span style="color: #F6AB6B;"> 200</span><span>)                  </span><span style="color: #7D8792;">; -56</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">uint64</span><span style="color: #F6AB6B;"> -1</span><span>)                 </span><span style="color: #7D8792;">; 18_446_744_073_709_551_615</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">int64</span><span style="color: #F6AB6B;"> 0xffffffffffffffff</span><span>)  </span><span style="color: #7D8792;">; -1</span></span></code></pre><h2 id="kinds"><a class="zola-anchor" href="#kinds" aria-label="Anchor link for: kinds">Kinds of Value</a></h2>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">even?</span><span style="color: #F6AB6B;"> 2.0</span><span>)  </span><span style="color: #7D8792;">; error: not an integer: 2.0</span></span></code></pre><h2 id="kinds"><a class="zola-anchor" href="#kinds" aria-label="Anchor link for: kinds">Kinds of Value</a></h2>
 <p>These tell what kind of value you have. <code>type</code> names a value's type, and <code>type?</code> tests for a type or a group:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span style="color: #83DC97;"> &quot;elf&quot;</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">:string</span></span>
@@ -1465,7 +1377,7 @@
 <p>Gives the type of what it holds, as the keyword it is written with or the full name of a <a href="https://ashyo-ai.github.io/ashly/core-reference/#record-vectors">record's</a>. <a href="https://ashyo-ai.github.io/ashly/core-reference/#type"><code>type</code></a> gives the vector's own type.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">vector-type</span><span> [</span><span style="color: #F6AB6B;">1 2</span><span>])       </span><span style="color: #7D8792;">; :int64</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">vector-type</span><span> [</span><span style="color: #ABC4F9;">:uint8</span><span style="color: #F6AB6B;"> 1</span><span>])  </span><span style="color: #7D8792;">; :uint8</span></span></code></pre><h3 id="vector-numbers"><a class="zola-anchor" href="#vector-numbers" aria-label="Anchor link for: vector-numbers">Vectors in place of numbers</a></h3>
-<p>Any function of core that gives a number from numbers, such as <a href="https://ashyo-ai.github.io/ashly/core-reference/#+"><code>+</code></a>, <a href="https://ashyo-ai.github.io/ashly/core-reference/#sqrt"><code>sqrt</code></a>, <a href="https://ashyo-ai.github.io/ashly/core-reference/#min"><code>max</code></a> or <a href="https://ashyo-ai.github.io/ashly/core-reference/#bit-and"><code>bit-and</code></a>, takes vectors of one length and gives a vector of what it gives at each position. Whatever stands beside a vector stands at every position, the value of a keyword included. Those that tell <code>true</code> or <code>false</code>, such as <a href="https://ashyo-ai.github.io/ashly/core-reference/#less"><code>&lt;</code></a> and <a href="https://ashyo-ai.github.io/ashly/core-reference/#even?"><code>even?</code></a>, take no vectors.</p>
+<p>Any function of core that gives a number from numbers, such as <a href="https://ashyo-ai.github.io/ashly/core-reference/#+"><code>+</code></a>, <a href="https://ashyo-ai.github.io/ashly/core-reference/#sqrt"><code>sqrt</code></a> or <a href="https://ashyo-ai.github.io/ashly/core-reference/#min"><code>max</code></a>, takes vectors of one length and gives a vector of what it gives at each position. Whatever stands beside a vector stands at every position, the value of a keyword included. Those that tell <code>true</code> or <code>false</code>, such as <a href="https://ashyo-ai.github.io/ashly/core-reference/#less"><code>&lt;</code></a> and <a href="https://ashyo-ai.github.io/ashly/core-reference/#even?"><code>even?</code></a>, take no vectors. The functions of <a href="https://ashyo-ai.github.io/ashly/standard-library/#bits"><code>/bits</code></a> and <a href="https://ashyo-ai.github.io/ashly/standard-library/#math"><code>/math</code></a> that give a number take them too.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">+</span><span> [</span><span style="color: #F6AB6B;">1 2 3</span><span>] [</span><span style="color: #F6AB6B;">4 5 6</span><span>])               </span><span style="color: #7D8792;">; [5 7 9]</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">*</span><span> [</span><span style="color: #F6AB6B;">1 2 3</span><span>] </span><span style="color: #F6AB6B;">2</span><span>)                     </span><span style="color: #7D8792;">; [2 4 6]</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">sqrt</span><span> [</span><span style="color: #F6AB6B;">1 4 9</span><span>])                    </span><span style="color: #7D8792;">; [1.0 2.0 3.0]</span></span>
@@ -1476,13 +1388,12 @@
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">max</span><span> [</span><span style="color: #F6AB6B;">1 5 2</span><span>]</span><span style="color: #44A5FF;">...</span><span>)                  </span><span style="color: #7D8792;">; 5</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">+</span><span> [</span><span style="color: #F6AB6B;">1 2</span><span>] [</span><span style="color: #F6AB6B;">1 2 3</span><span>])                 </span><span style="color: #7D8792;">; error: lengths differ: 2 and 3</span></span></code></pre>
 <p>The result is of <code>:float</code> when the function gives floats alone, as <code>sqrt</code> does, or when there is a float or a vector of them among what it takes. Otherwise it has the first vector's type. <a href="https://ashyo-ai.github.io/ashly/core-reference/#int"><code>int</code></a> of floats gives <code>:int64</code>, and <a href="https://ashyo-ai.github.io/ashly/core-reference/#float"><code>float</code></a>, <a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>uint8</code></a> and its kin give the type they are named for.</p>
-<p>A number past the type's limits is an error, except that the functions of <a href="https://ashyo-ai.github.io/ashly/core-reference/#bits">bits</a> keep only as many bits as the type has.</p>
+<p>A number past the type's limits is an error, except that the functions of <a href="https://ashyo-ai.github.io/ashly/standard-library/#bits"><code>/bits</code></a> keep only as many bits as the type has.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">*</span><span> [</span><span style="color: #F6AB6B;">1 2 3</span><span>] </span><span style="color: #F6AB6B;">0.5</span><span>)                    </span><span style="color: #7D8792;">; [0.5 1.0 1.5]</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">int</span><span> [</span><span style="color: #F6AB6B;">1.5 -2.5</span><span>])                   </span><span style="color: #7D8792;">; [1 -2]</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">uint8</span><span> [</span><span style="color: #F6AB6B;">1 300</span><span>])                    </span><span style="color: #7D8792;">; [:uint8 1 44]</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">+</span><span> [</span><span style="color: #ABC4F9;">:uint8</span><span style="color: #F6AB6B;"> 200</span><span>] [</span><span style="color: #ABC4F9;">:uint8</span><span style="color: #F6AB6B;"> 100</span><span>])      </span><span style="color: #7D8792;">; error: out of range for uint8: 300</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">wrap+</span><span> [</span><span style="color: #ABC4F9;">:uint8</span><span style="color: #F6AB6B;"> 200</span><span>] [</span><span style="color: #ABC4F9;">:uint8</span><span style="color: #F6AB6B;"> 100</span><span>])  </span><span style="color: #7D8792;">; [:uint8 44]</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">bit-not</span><span> [</span><span style="color: #ABC4F9;">:uint8</span><span style="color: #F6AB6B;"> 1</span><span>])               </span><span style="color: #7D8792;">; [:uint8 254]</span></span></code></pre><h3 id="broadcast"><a class="zola-anchor" href="#broadcast" aria-label="Anchor link for: broadcast"><code>(broadcast function value more...)</code></a></h3>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">uint8</span><span> [</span><span style="color: #F6AB6B;">-1 256</span><span>])                   </span><span style="color: #7D8792;">; [:uint8 255 0]</span></span></code></pre><h3 id="broadcast"><a class="zola-anchor" href="#broadcast" aria-label="Anchor link for: broadcast"><code>(broadcast function value more...)</code></a></h3>
 <p>Calls a function of your own once for each position of the vectors among the values, with what they hold there, and gives a vector of what it gives. Any other value is passed as it is each time. One value at least has to be a vector, and vectors have to be of one length. The result has the type a <a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-literal">literal</a> of the numbers would have, and an empty one is of <code>:int64</code>.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">broadcast</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (x) (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">&gt;</span><span> x </span><span style="color: #F6AB6B;">0</span><span>) </span><span style="color: #F6AB6B;">1 0</span><span>)) [</span><span style="color: #F6AB6B;">-2 5</span><span>])                   </span><span style="color: #7D8792;">; [0 1]</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">broadcast</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (x y) (</span><span style="color: #ABC4F9;">sqrt</span><span> (</span><span style="color: #ABC4F9;">+</span><span> (</span><span style="color: #ABC4F9;">*</span><span> x x) (</span><span style="color: #ABC4F9;">*</span><span> y y)))) [</span><span style="color: #F6AB6B;">3 6</span><span>] [</span><span style="color: #F6AB6B;">4 8</span><span>])  </span><span style="color: #7D8792;">; [5.0 10.0]</span></span>

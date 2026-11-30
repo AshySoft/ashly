@@ -37,7 +37,7 @@ fn a_call_ending_a_function_lists_as_a_tail_call() {
 }
 
 fn body(form: &str) -> Vec<String> {
-    let listing = disassembled(&format!("(load /math) (fn f (a) {form})")).remove(0);
+    let listing = disassembled(&format!("(load /math) (load /bits) (fn f (a) {form})")).remove(0);
     let body = listing.lines().skip_while(|line| !line.starts_with("fn #a/f")).skip(1);
     body.map(|line| line[18..].to_owned()).collect()
 }
@@ -54,7 +54,7 @@ fn a_call_of_constant_numbers_lists_as_its_value() {
         ("(min 3 1.5 (max 1 2))", "1.5"),
         ("(#math/sin (/ pi 2))", "1.0"),
         ("(#math/atan 2 :x 0)", "1.5707963267948966"),
-        ("(bit-or (bit-shift 1 4) (bit-field 0xabcd :from 12))", "26"),
+        ("(#bits/or (#bits/<< 1 4) (#bits/field 0xabcd :from 12))", "26"),
         ("(gcd 12 18)", "6"),
         ("(lcm 4 6)", "12"),
         ("(mod -7 2)", "1"),
@@ -85,6 +85,7 @@ fn a_call_that_would_be_an_error_is_left_to_run() {
         ("(+ 1 :a)", "arithmetic + 1 2 to 1"),
         ("(abs)", "builtin abs 0 at 1"),
         ("(#math/log 0)", "builtin #/math/log 1 at 1"),
+        ("(#bits/>> 1 -1)", "builtin #/bits/>> 2 at 1"),
         ("(even? 1.5)", "builtin even? 1 at 1"),
     ] {
         let listed = body(form);
