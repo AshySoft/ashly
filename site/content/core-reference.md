@@ -388,7 +388,7 @@ Gives a function that calls the one given the first time it is called, and gives
 
 ### `(compose function more...)` {#compose}
 
-Macro. Gives a function that calls the functions from right to left, each on what the one after it gave, the last on all the arguments the function is given. A function's name is written without a quote and means what it means where `compose` stands, a local function included. Any other form is evaluated once, when the function is made, and what it gives is called with [`call`](#call).
+Macro. Gives a function that calls the functions from right to left, each on what the one after it gave, the last on all the arguments the function is given. A function's name is written without a quote and means what it means where `compose` stands, a local function included, and a keyword there is refused as it is at the head of a call. Any other form is evaluated once, when the function is made, and what it gives is called with [`call`](#call).
 
 ```ashly
 (filter (compose not zero?) [0 1 0 2 0 3])  ; [1 2 3]
@@ -396,6 +396,7 @@ Macro. Gives a function that calls the functions from right to left, each on wha
 (call (compose - +) 1 2)                    ; -3
 (map (compose not (is 3)) '(1 3))           ; (true false)
 (compose)                                   ; error: malformed compose
+(compose not :zero)                         ; error: not a name: :zero
 ```
 
 ### `(partial function argument...)` {#partial}
@@ -412,6 +413,7 @@ Macro. Gives a function that calls the function with the arguments given here, f
     (set n 5)
     (call triple 3)))                    ; 6
 (partial)                                ; error: malformed partial
+(partial :max 3)                         ; error: not a name: :max
 ```
 
 ## Choosing {#choosing}

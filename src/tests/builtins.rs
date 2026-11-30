@@ -522,3 +522,9 @@ fn partials_function_is_named_as_its_file_reads_it_or_called_through_cores_call(
 fn compose_takes_one_function_or_more() {
     assert_eq!(load("(compose)"), "1:1: malformed compose");
 }
+
+#[test]
+fn a_keyword_given_compose_or_partial_as_a_function_is_refused_at_load() {
+    assert_eq!(load("(list\n  (compose not :zero))"), "2:3: not a name: :zero");
+    assert_eq!(load("(list\n  (partial :max 3))"), "2:3: not a name: :max");
+}

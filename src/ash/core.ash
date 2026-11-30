@@ -177,7 +177,7 @@
            (constant? (form)
              (or (number? form) (string? form) (keyword? form) (boolean? form) (= form ())
                  (and (list? form) (= (first form) 'quote)))))
-      (let ((function (if (and (symbol? f) (not (keyword? f))) false (once f 'function)))
+      (let ((function (if (symbol? f) false (once f 'function)))
             (kept (map (fn (form) (if (constant? form) form (once form 'argument))) fixed)))
         (let ((body (if function `(call ,function ,@kept ,given ...) `(,f ,@kept ,given ...))))
           (if (empty? held)
