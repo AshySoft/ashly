@@ -26,6 +26,11 @@ fn a_call_ending_a_let_begin_flet_or_block_costs_no_depth() {
 }
 
 #[test]
+fn a_try_handler_called_at_the_end_of_a_function_costs_no_depth() {
+    assert_eq!(looped("(fn turn (n) (if (= n 0) 'done (try (first n) (fn (e k) (turn (- n 1))))))"), "done");
+}
+
+#[test]
 fn a_call_returned_from_a_functions_block_costs_no_depth() {
     assert_eq!(looped("(fn turn (n) (begin (if (= n 0) 1 (return turn (turn (- n 1)))) 'done))"), "done");
     assert_eq!(looped("(fn turn (n) (if (= n 0) 'done (list 1 (return turn (turn (- n 1))))))"), "done");

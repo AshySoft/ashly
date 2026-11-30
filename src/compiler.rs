@@ -30,7 +30,7 @@ enum Entity {
 }
 
 struct Exit {
-    block: Rc<Block>,
+    block: Option<Rc<Block>>,
     depth: usize,
     builders: usize,
     windows: usize,
@@ -621,7 +621,8 @@ impl<'a> Compiler<'a> {
                 | Slow::Ended { target, .. }
                 | Slow::NextRow { target, .. }
                 | Slow::NextRowAgain { target, .. }
-                | Slow::Catch { target, .. } => *target = here,
+                | Slow::Catch { target, .. }
+                | Slow::Try(target) => *target = here,
                 _ => unreachable!("only jumps are patched"),
             },
             _ => unreachable!("only jumps are patched"),
@@ -685,6 +686,7 @@ impl<'a> Compiler<'a> {
             Kind::Flet(group, lambdas, body) => self.flet(group, lambdas, body, tail, at),
             Kind::Block(block, body) => self.block(block, body, tail, at),
             Kind::Return(block, value) => self.return_from(block, value, at),
+            Kind::Try(form, handler) => self.attempt(form, handler, tail, at),
             Kind::Fn(name, lambda) => self.define(name, lambda, at, false),
             Kind::Macro(name, lambda) => self.define(name, lambda, at, true),
             Kind::Method(method) => self.method(method, at),
@@ -1181,7 +1183,7 @@ impl<'a> Compiler<'a> {
         let tail = tail && catch.is_none();
         let state = self.state();
         let (depth, builders, windows) = (state.depth, state.builders, state.windows);
-        state.exits.push(Exit { block: Rc::clone(block), depth, builders, windows, tail, jumps: Vec::new() });
+        state.exits.push(Exit { block: Some(Rc::clone(block)), depth, builders, windows, tail, jumps: Vec::new() });
         self.body(body, tail);
         let exit = self.state().exits.pop().expect("a block is open");
         let values = self.state().depth - 1 - exit.depth;
@@ -1207,9 +1209,11 @@ impl<'a> Compiler<'a> {
             return;
         }
         let state = self.state();
-        let exit = state.exits.iter().rposition(|exit| Rc::ptr_eq(&exit.block, block));
+        let exit = state.exits.iter().rposition(|exit| exit.block.as_ref().is_some_and(|open| Rc::ptr_eq(open, block)));
         let exit = exit.expect("a block's own function returns from inside it");
-        let caught = state.exits[exit + 1..].iter().filter(|exit| exit.block.nonlocal.get()).count();
+        let caught =
+            state.exits[exit + 1..].iter().filter(|exit| exit.block.as_ref().is_none_or(|open| open.nonlocal.get()));
+        let caught = caught.count();
         let values = depth - state.exits[exit].depth;
         let builders = state.builders - state.exits[exit].builders;
         let windows = state.windows - state.exits[exit].windows;
@@ -1233,6 +1237,31 @@ impl<'a> Compiler<'a> {
         let jump = self.emit(Slow::Jump(0), at);
         self.state().exits[exit].jumps.push(jump);
         self.state().depth = depth + 1;
+    }
+
+    fn attempt(&mut self, form: &Node, handler: &Node, tail: bool, at: Position) {
+        let depth = self.state().depth;
+        self.node(handler, false);
+        let catch = self.emit(Slow::Try(0), at);
+        let state = self.state();
+        let (builders, windows) = (state.builders, state.windows);
+        state.exits.push(Exit { block: None, depth: depth + 1, builders, windows, tail: false, jumps: Vec::new() });
+        self.node(form, false);
+        self.state().exits.pop();
+        self.emit(Slow::Uncatch, at);
+        let mut ends = Vec::new();
+        if !tail {
+            self.emit(Slow::Unwind { values: 1, builders: 0 }, at);
+        }
+        self.leave(&mut ends, tail, at);
+        self.patch(catch);
+        self.state().depth = depth + 3;
+        let name = self.interpreter.symbols.intern("call");
+        let builtin = push(&mut self.state().code.builtins, (Builtin::Call, name));
+        self.emit_call(Slow::Dynamic { builtin, count: 3, tail }, at);
+        for end in ends {
+            self.patch(end);
+        }
     }
 
     fn call(&mut self, callee: &Callee, arguments: &[Node], tail: bool, at: Position) {
@@ -1288,6 +1317,10 @@ impl<'a> Compiler<'a> {
             }
             op => op,
         };
+        self.emit_call(op, at);
+    }
+
+    fn emit_call(&mut self, op: Slow, at: Position) {
         let depth = self.state().depth;
         if let Slow::Dynamic { builtin, count: given @ 1.., tail } = op
             && matches!(self.state().code.builtins[builtin].0, Builtin::Call)

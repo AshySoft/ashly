@@ -73,8 +73,8 @@ impl Stack {
         (self.top, self.extent) = (0, 0);
     }
 
-    pub(crate) fn clear_above(&mut self, from: usize) {
-        let extent = self.extent.max(self.top).min(self.slots.len());
+    pub(crate) fn clear_above(&mut self, from: usize, used: usize) {
+        let extent = self.extent.max(self.top).min(self.slots.len()).min(used.max(self.top));
         for value in self.slots.get_mut(from..extent).into_iter().flatten() {
             mem::replace(value, Value::Empty).release();
         }

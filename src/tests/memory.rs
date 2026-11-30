@@ -62,3 +62,12 @@ fn a_cycle_through_a_comma_is_freed_when_its_call_returns() {
     interpreter.load("(let ((kept held) (b 1)) (set b `(x `(y ,,(fn () b)))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }
+
+#[test]
+fn what_the_calls_an_error_leaves_held_is_freed_when_a_try_catches_it() {
+    let mut interpreter = interpreter();
+    let held = held(&mut interpreter);
+    let deep = "(fn deep (n x) (if (= n 0) (first 1) (list x (deep (- n 1) x))))";
+    interpreter.load(&format!("{deep} (for (i 50) (try (deep 20 held) (fn (e k) i)))")).unwrap();
+    assert_eq!(Rc::strong_count(&held), 2);
+}

@@ -17,7 +17,7 @@ use crate::value::{Cons, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 use crate::{Interpreter, Operator};
 
-pub(crate) const RESERVED: [&str; 20] = [
+pub(crate) const RESERVED: [&str; 21] = [
     "quote",
     "backquote",
     "vector-of",
@@ -28,6 +28,7 @@ pub(crate) const RESERVED: [&str; 20] = [
     "flet",
     "block",
     "return",
+    "try",
     "case",
     "for",
     "while",
@@ -63,6 +64,7 @@ pub(crate) enum Kind {
     Flet(Rc<Group>, Box<[Rc<Lambda>]>, Box<[Node]>),
     Block(Rc<Block>, Box<[Node]>),
     Return(Rc<Block>, Box<Node>),
+    Try(Box<Node>, Box<Node>),
     Fn(Symbol, Rc<Lambda>),
     Macro(Symbol, Rc<Lambda>),
     Method(Box<Method>),
@@ -534,6 +536,7 @@ impl<'a> Analyzer<'a> {
             "flet" => self.flet(parts, at),
             "block" => self.block(parts, at),
             "return" => self.return_from(parts, at),
+            "try" => self.attempt(parts, at),
             "fn" if unnamed(parts.first().copied()) => self.closure(parts, at),
             "fn" | "macro" => self.define(parts, at, form),
             "method" => self.method(parts, at),
@@ -856,6 +859,12 @@ impl<'a> Analyzer<'a> {
             block.nonlocal.set(true);
         }
         Ok(Kind::Return(block, self.form(value, at, Place::Inner)?))
+    }
+
+    fn attempt(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[form, handler] = parts else { return malformed("try", at) };
+        let form = self.form(form, at, Place::Inner)?;
+        Ok(Kind::Try(form, self.form(handler, at, Place::Inner)?))
     }
 
     fn define(&mut self, parts: &[&Value], at: Position, definer: &'static str) -> Analysis<Kind> {

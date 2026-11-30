@@ -11,7 +11,7 @@ use crate::change::computed;
 use crate::code::{
     Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Site, Slot, Slow, Tail, Update, Upvalue,
 };
-use crate::error::{CORE_SOURCE, Error, ErrorKind, Fault, Position, home};
+use crate::error::{CORE_SOURCE, Error, ErrorKind, Fault, Position, home, located};
 use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules::{self, CORE};
@@ -57,7 +57,7 @@ struct Frame {
 }
 
 struct Catch {
-    tag: Rc<Symbol>,
+    tag: Option<Rc<Symbol>>,
     target: usize,
     waiting: usize,
     stack: usize,
@@ -361,13 +361,22 @@ impl Machine {
         (Rc::clone(&members[member]), env)
     }
 
+    #[inline(never)]
+    fn open(&mut self, tag: Option<Rc<Symbol>>, target: usize) {
+        let (waiting, stack, builders, windows) =
+            (self.waiting.len(), self.stack.len(), self.builders.len(), self.windows.len());
+        self.catches.push(Catch { tag, target, waiting, stack, builders, windows });
+    }
+
     fn unwind(&mut self, catch: &Catch) {
+        let mut used = self.current.base + self.current.code.deepest;
         while self.waiting.len() > catch.waiting
             && let Some(caller) = self.waiting.pop()
         {
             self.current = caller;
+            used = used.max(self.current.base + self.current.code.deepest);
         }
-        self.stack.clear_above(catch.stack);
+        self.stack.clear_above(catch.stack, used);
         self.builders.truncate(catch.builders);
         while self.windows.len() > catch.windows {
             self.end_keys();
@@ -382,7 +391,7 @@ impl Interpreter {
         self.machine.cells.resize(code.cells, None);
         self.machine.stack.ensure(0, code.deepest);
         self.machine.current.code = code;
-        let result = self.steps();
+        let result = self.attempts();
         let machine = &mut self.machine;
         machine.current = Frame::default();
         machine.waiting.clear();
@@ -393,6 +402,36 @@ impl Interpreter {
         machine.extras.clear();
         machine.windows.clear();
         result
+    }
+
+    fn attempts(&mut self) -> Result<Value, Error> {
+        loop {
+            let error = match self.steps() {
+                Ok(value) => return Ok(value),
+                Err(error) => error,
+            };
+            match self.machine.catches.iter().rposition(|catch| catch.tag.is_none()) {
+                Some(open) if error.kind() != ErrorKind::Stopped => self.caught(open, &error),
+                _ => return Err(error),
+            }
+        }
+    }
+
+    #[cold]
+    fn caught(&mut self, open: usize, error: &Error) {
+        let m = &mut self.machine;
+        m.catches.truncate(open + 1);
+        let catch = m.catches.pop().expect("a try is open");
+        m.unwind(&catch);
+        let kind = Value::Keyword(self.symbols.intern(error.kind().name()));
+        let message = Value::String(Rc::new(error.message()));
+        let place = Value::String(Rc::new(located(error.position, &self.paths)));
+        let mut table = Table::sized(3);
+        for (key, value) in [("kind", kind.clone()), ("message", message), ("place", place)] {
+            let key = Value::Keyword(self.symbols.intern(key));
+            table.insert(key, value).expect("a keyword is a key");
+        }
+        self.machine.stack.extend([Value::Table(Rc::new(table)), kind]);
     }
 
     pub(crate) fn call(&mut self, function: &Rc<Function>, arguments: &[&Value], at: Position) -> Result<Value, Error> {
@@ -420,8 +459,11 @@ impl Interpreter {
 
     fn fail_at(&self, kind: Fault, at: Position) -> Error {
         let mut shown = self.places(at);
-        let first = shown.next().unwrap_or(at);
-        shown.fold(kind.at(first), Error::called_from)
+        let error = kind.at(shown.next().unwrap_or(at));
+        if error.kind() != ErrorKind::Stopped && self.machine.catches.iter().rev().any(|catch| catch.tag.is_none()) {
+            return error;
+        }
+        shown.fold(error, Error::called_from)
     }
 
     fn places(&self, at: Position) -> impl Iterator<Item = Position> {
@@ -1175,15 +1217,9 @@ impl Interpreter {
                 let (name, cell) = &code.blocks[block];
                 let tag = Rc::new(name.clone());
                 m.make(*cell, Upvalue::Tag(Rc::clone(&tag)));
-                m.catches.push(Catch {
-                    tag,
-                    target,
-                    waiting: m.waiting.len(),
-                    stack: m.stack.len(),
-                    builders: m.builders.len(),
-                    windows: m.windows.len(),
-                });
+                m.open(Some(tag), target);
             }
+            Slow::Try(target) => m.open(None, target),
             Slow::Uncatch => drop(m.catches.pop()),
             Slow::Throw(access) => self.throw(access)?,
             Slow::Dynamic { builtin, count, tail } => self.dispatch(&code.builtins[builtin], count, tail)?,
@@ -1354,7 +1390,9 @@ impl Interpreter {
         let m = &mut self.machine;
         let value = m.pop();
         let tag = Rc::clone(m.upvalue(access).tag());
-        let Some(index) = m.catches.iter().rposition(|catch| Rc::ptr_eq(&catch.tag, &tag)) else {
+        let Some(index) =
+            m.catches.iter().rposition(|catch| catch.tag.as_ref().is_some_and(|open| Rc::ptr_eq(open, &tag)))
+        else {
             return Err(self.fail(Fault::BlockExited(culprit(tag.name()))));
         };
         let catch = m.catches.swap_remove(index);

@@ -442,6 +442,15 @@ user> (block search (for (x '(3 8 12 5)) (if (> x 10) (return search x) ())) fal
 12
 ```
 
+`try` runs a form, and when the form raises an error, it calls a handler with the error and its kind in place of stopping. The error is a table, and [Errors](@/core-reference.md#errors) lists the kinds:
+
+```ashly-repl
+user> (try (first 3) (fn (e k) k))
+:type
+user> (let ((total 0)) (for (x '(1 "2" 3)) (set total (try (+ total x) (fn (e k) total)))) total)
+4
+```
+
 `begin` runs forms in order and gives the last one's value. `flet` defines local functions, which can call each other:
 
 ```ashly-repl

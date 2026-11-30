@@ -1,0 +1,110 @@
+use std::sync::atomic::Ordering;
+use std::thread;
+
+use super::{DEPTH_LIMIT, interpreter, load, shown};
+
+const BOTH: &str = "(fn (e k) (list e k))";
+
+#[test]
+fn try_gives_the_forms_value_when_it_raises_nothing() {
+    assert_eq!(load(&format!("(try (+ 1 2) {BOTH})")), "3");
+}
+
+#[test]
+fn the_handler_gets_the_error_as_a_table_and_its_kind_and_try_gives_what_it_gives() {
+    let caught = r#"({:kind :type :message "not of type :list: 3" :place "1:6"} :type)"#;
+    assert_eq!(load(&format!("(try (first 3) {BOTH})")), caught);
+    let raised = r#"({:kind :missing :message "no elf" :place "1:6"} :missing)"#;
+    assert_eq!(load(&format!("(try (error \"no elf\" :kind :missing) {BOTH})")), raised);
+}
+
+#[test]
+fn the_place_names_the_file_and_stands_at_the_call_into_core() {
+    let text = "(fn f (e k) (get e :place))\n(try (map 'first '(1)) '#f)";
+    assert_eq!(shown(interpreter().load_module("lib/a", text)), "\"lib/a.ash:2:6\"");
+}
+
+#[test]
+fn the_handler_may_be_a_global_function_named_whose_methods_choose_by_kind() {
+    let methods = "(method on-error (e [(is :value) kind]) 'value) (method on-error (e kind) 'other)";
+    let tries = "(list (try (partition '(1 2) 0) '#on-error) (try (first 3) '#on-error))";
+    assert_eq!(load(&format!("{methods} {tries}")), "(value other)");
+    assert_eq!(load("(try (first 3) 'list)"), r#"({:kind :type :message "not of type :list: 3" :place "1:6"} :type)"#);
+}
+
+#[test]
+fn the_handler_is_evaluated_before_the_form_runs() {
+    let text = "(let ((log ())) (try (set log (cons 'form log)) (begin (set log (cons 'handler log)) 'list)) log)";
+    assert_eq!(load(text), "(form handler)");
+}
+
+#[test]
+fn an_error_evaluating_or_running_the_handler_goes_past_its_own_try() {
+    assert_eq!(load("(try 1 (first 3))"), "1:8: not of type :list: 3");
+    assert_eq!(load("(try (first 1) (fn (e k) (error \"again\")))"), "1:26: again");
+    let nested = "(try (try (first 1) (fn (e k) (error \"again\"))) (fn (e k) (get e :message)))";
+    assert_eq!(load(nested), "\"again\"");
+}
+
+#[test]
+fn the_depth_limit_is_caught_with_the_stack_unwound_back_to_the_try() {
+    let deep = "(fn deep () (+ 1 (deep)))";
+    assert_eq!(load(&format!("{deep} (list (try (deep) (fn (e k) k)) (try (deep) (fn (e k) k)))")), "(:depth :depth)");
+}
+
+#[test]
+fn the_form_is_not_in_tail_position_so_a_tail_call_in_it_costs_depth() {
+    let down = "(fn down (n) (if (= n 0) 'done (try (down (- n 1)) (fn (e k) k))))";
+    assert_eq!(load(&format!("{down} (down {})", DEPTH_LIMIT * 3)), ":depth");
+}
+
+#[test]
+fn a_stop_is_never_caught() {
+    let mut interpreter = interpreter();
+    let flag = interpreter.stop_flag();
+    let stopped = thread::scope(|scope| {
+        scope.spawn(move || flag.store(true, Ordering::Relaxed));
+        interpreter.load("(while true (try (first 1) (fn (e k) k)))")
+    });
+    assert!(shown(stopped).ends_with(": stopped"));
+}
+
+#[test]
+fn an_error_refused_at_load_is_never_caught() {
+    assert_eq!(load(&format!("(try (if 1 2) {BOTH})")), "1:6: malformed if");
+}
+
+#[test]
+fn a_generator_made_inside_the_form_and_asked_outside_it_is_not_caught() {
+    let failing = "(generator (fn (end) (error \"late\")))";
+    assert_eq!(load(&format!("(next (try {failing} (fn (e k) k)))")), "1:33: late");
+    assert_eq!(load(&format!("(try (next {failing}) (fn (e k) (get e :message)))")), "\"late\"");
+}
+
+#[test]
+fn a_return_from_the_form_to_a_block_outside_leaves_the_try() {
+    assert_eq!(
+        load("(fn f () (block b (try (return b 1) (fn (e k) 'caught))) (first 3)) (f)"),
+        "1:58: not of type :list: 3"
+    );
+    let closed = "(fn f () (block b (try (call (fn () (return b 1))) (fn (e k) 'caught))) (first 3)) (f)";
+    assert_eq!(load(closed), "1:73: not of type :list: 3");
+}
+
+#[test]
+fn locals_the_form_would_change_keep_their_values_after_an_error() {
+    assert_eq!(load("(let ((xs (list 1 2))) (try (set xs (list xs (first 3))) (fn (e k) 0)) xs)"), "(1 2)");
+    assert_eq!(load("(let ((xs (list 1 2))) (length xs) (try (begin (first 3) (set xs 5)) (fn (e k) 0)) xs)"), "(1 2)");
+}
+
+#[test]
+fn lists_being_built_and_keywords_being_bound_are_left_with_the_form() {
+    assert_eq!(load("`(a ,(try `(b ,(first 3)) (fn (e k) k)) c)"), "(a :type c)");
+    assert_eq!(load("(fn f (:x (first 3)) x) (list (try (f) (fn (e k) k)) (f :x 1))"), "(:type 1)");
+}
+
+#[test]
+fn try_takes_a_form_and_a_handler() {
+    assert_eq!(load("(try 1)"), "1:1: malformed try");
+    assert_eq!(load("(try 1 'list 2)"), "1:1: malformed try");
+}

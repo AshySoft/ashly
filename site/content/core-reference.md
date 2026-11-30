@@ -2818,16 +2818,46 @@ Every error has a kind, a keyword that sorts it with the errors like it, and a m
 | `:module` | a module cannot be named, found or loaded |
 | `:read` | the reader refuses text |
 
+`try` catches an error so the script goes on. It runs a form, and when the form raises an error, it calls a handler with the error and its kind and gives what the handler gives. The error is a table of its `:kind`, `:message` and `:place`. A handler whose methods choose by kind treats each kind its own way:
+
+```ashly-repl
+user> (method on-error (e [(is :arithmetic) kind]) 0)
+#user/on-error
+user> (method on-error (e kind) (get e :message))
+#user/on-error
+user> (try (/ 1 0) '#on-error)
+0
+user> (try (first 3) '#on-error)
+"not of type :list: 3"
+```
+
 [`(error message :kind :error)`](#error)
-: Stops the script
+: Raises an error
+
+[`(try form handler)`](#try)
+: The form's value, or the handler's when the form raises an error
 
 ### `(error message :kind :error)` {#error}
 
-Takes a string and stops with it as the message. `:kind` gives the error its kind, so your own checks read as core's do. A script may give `:error`, `:type`, `:value`, `:arguments`, `:undefined`, `:missing`, `:arithmetic`, `:pattern`, `:no-case`, `:no-method` and `:system`. The other kinds happen only when the interpreter does what they name, and giving one is an error.
+Takes a string and raises an error with it as the message, which stops the script unless a [`try`](#try) catches it. `:kind` gives the error its kind, so your own checks read as core's do. A script may give `:error`, `:type`, `:value`, `:arguments`, `:undefined`, `:missing`, `:arithmetic`, `:pattern`, `:no-case`, `:no-method` and `:system`. The other kinds happen only when the interpreter does what they name, and giving one is an error.
 
 ```ashly
 (error "no gold left")                 ; error: no gold left
 (error "no gold left" :kind :missing)  ; error: no gold left
 (error 'gold)                          ; error: not of type :string: gold
 (error "no gold left" :kind :read)     ; error: not a kind a script raises: :read
+```
+
+### `(try form handler)` {#try}
+
+Special form. Runs the form and gives its value. When the form raises an error, `try` calls the handler with the error and its kind and gives what the handler gives. The error is a table of `:kind`, `:message` and `:place`, the place being the file, line and column the error prints with. The handler is a function of two arguments, or a function's name quoted as [`call`](#call) takes it, as `'#on-error` for a file's own. It is evaluated before the form runs, and an error raised while evaluating it or while it runs goes past its own `try`.
+
+A stop is never caught, and neither is an error refused as the script loads. An error from a generator made inside the form and asked after it is not caught either. The form is not in tail position, so a call ending it costs depth, while the handler's call ending a function costs none.
+
+```ashly
+(try (+ 1 2) (fn (e k) k))                 ; 3
+(try (first 3) (fn (e k) k))               ; :type
+(try (/ 1 0) (fn (e k) (get e :message)))  ; "division by zero"
+(try (first 3) 'list)                      ; ({:kind :type :message "not of type :list: 3" :place "1:6"} :type)
+(try 1 (first 3))                          ; error: not of type :list: 3
 ```

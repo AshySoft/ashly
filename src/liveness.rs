@@ -109,6 +109,14 @@ impl Liveness {
                 *live = target.map(|(_, after)| after.clone()).unwrap_or_default();
                 self.node(value, live);
             }
+            Kind::Try(form, handler) => {
+                let (after, kept) = (live.clone(), self.kept.len());
+                self.kept.extend_from_slice(live);
+                self.node(form, live);
+                self.kept.truncate(kept);
+                join(live, after);
+                self.node(handler, live);
+            }
             Kind::Const(_, value) => self.node(value, live),
             Kind::Call(_, arguments) => self.body(arguments, live),
             Kind::Spread(_, arguments) => {

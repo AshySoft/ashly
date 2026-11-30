@@ -122,6 +122,7 @@ pub(crate) enum Slow {
     DefineMacro { global: usize, function: usize },
     DefineMethod(usize),
     Catch { block: usize, target: usize },
+    Try(usize),
     Uncatch,
     Throw(Access),
     ListStart,
@@ -462,6 +463,7 @@ impl Code {
                 format!("define-method {}", names.operators[self.methods[method].global].name())
             }
             Slow::Catch { block, target } => format!("catch {} else {target}", self.blocks[block].0.name()),
+            Slow::Try(target) => format!("try else {target}"),
             Slow::Uncatch => "uncatch".to_owned(),
             Slow::Throw(tag) => format!("throw {}", access(tag)),
             Slow::ListStart => "list-start".to_owned(),

@@ -2,6 +2,7 @@ mod bits;
 mod builtins;
 mod calls;
 mod case;
+mod catching;
 mod chain;
 mod constants;
 mod core_text;
