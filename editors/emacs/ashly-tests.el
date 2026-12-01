@@ -89,6 +89,16 @@
     (provide 'highlight-numbers)
     (should (eq (gethash 'ashly-mode highlight-numbers-modelist) ashly--number))))
 
+(ert-deftest ashly-highlights-cores-names-written-with-its-prefix ()
+  (should (eq (ashly-tests-face-at "(#/int64 x)" "int64") 'font-lock-builtin-face))
+  (should (eq (ashly-tests-face-at "(#/int64 x)" "#/") 'font-lock-preprocessor-face))
+  (should (eq (ashly-tests-face-at "(#/with-gensyms (a) a)" "with-gensyms") 'font-lock-keyword-face))
+  (should (eq (ashly-tests-face-at "(list #/float64-max)" "float64-max") 'font-lock-constant-face))
+  (should-not (ashly-tests-face-at "(#/if a b c)" "if"))
+  (should-not (ashly-tests-face-at "(#/fn f (x) x)" "fn"))
+  (should-not (ashly-tests-face-at "#/true" "true"))
+  (should-not (ashly-tests-face-at "(#user/int64 x)" "int64")))
+
 (ert-deftest ashly-highlights-what-a-definition-names ()
   (should (eq (ashly-tests-face-at "(const hits 0)" "hits") 'font-lock-constant-face))
   (should (eq (ashly-tests-face-at "(record point x)" "point") 'font-lock-type-face))
