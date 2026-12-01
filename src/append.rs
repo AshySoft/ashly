@@ -26,6 +26,13 @@ fn is_spread(spread: u32, at: usize) -> bool {
 }
 
 fn append_numbers(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Result<(), Fault> {
+    if let [value] = values
+        && !is_spread(spread, 0)
+    {
+        let bytes = vector.item().write(value)?;
+        Rc::make_mut(vector).add(&bytes);
+        return Ok(());
+    }
     let item = vector.item().clone();
     let part = |(at, value)| if is_spread(spread, at) { numbers(value, &item) } else { number(value, &item) };
     let parts: Vec<Part> = values.iter().enumerate().map(part).collect::<Result<_, _>>()?;
