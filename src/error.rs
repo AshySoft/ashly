@@ -121,7 +121,7 @@ pub(crate) enum Fault {
     AboveRoot(Culprit),
     NotPlain(Culprit),
     RootName(Culprit),
-    NotLoaded(Culprit, Culprit),
+    NoModule(Culprit, Culprit),
     Unloaded(Culprit, Culprit),
     ShortNameTaken(Culprit, String),
     Malformed(Culprit),
@@ -276,7 +276,7 @@ impl Fault {
             | Self::AboveRoot(_)
             | Self::NotPlain(_)
             | Self::RootName(_)
-            | Self::NotLoaded(..)
+            | Self::NoModule(..)
             | Self::Unloaded(..)
             | Self::ShortNameTaken(..)
             | Self::ReservedModule(_)
@@ -498,7 +498,7 @@ impl Display for Fault {
             }
             Self::NotPlain(name) => write!(f, "another module's name needs its #: #{name}"),
             Self::RootName(short) => write!(f, "{short} is a module at the root, use :as for another name"),
-            Self::NotLoaded(short, name) => write!(f, "no module is loaded as {short}: {name}"),
+            Self::NoModule(module, name) => write!(f, "no module {module}: {name}"),
             Self::Unloaded(module, name) => write!(f, "{module} is not loaded here: {name}"),
             Self::AboveRoot(name) => write!(f, "above the root: {name}"),
             Self::ShortNameTaken(short, module) => {

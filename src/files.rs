@@ -128,7 +128,7 @@ impl Interpreter {
         self.holds(short) || self.path(short).exists()
     }
 
-    fn path(&self, module: &str) -> PathBuf {
+    pub(crate) fn path(&self, module: &str) -> PathBuf {
         self.root.join(format!("{module}.ash"))
     }
 

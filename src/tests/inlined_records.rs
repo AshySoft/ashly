@@ -68,7 +68,7 @@ fn a_type_held_inline_is_one_of_numbers_defined_before() {
         ("(record t (a t))", "7:11: not a type: t"),
         ("(record t (a list))", "7:11: not a type: list"),
         ("(record t (a 5))", "7:11: not a type: 5"),
-        ("(record t (a #nope/x))", "7:11: no module is loaded as nope: #nope/x"),
+        ("(record t (a #nope/x))", "7:11: no module nope: #nope/x"),
         ("(record t (a #hand)) (get (t :a (hd 3)) 'a)", "#[user/hand fingers 3 rings 0 grip 3.5]"),
         ("(record t (a #user/hand)) (get (t :a (hd 3)) 'a)", "#[user/hand fingers 3 rings 0 grip 3.5]"),
         (

@@ -186,7 +186,7 @@ fn a_call_takes_any_number_of_arguments() {
 #[test]
 fn a_host_function_is_reached_once_a_file_loads_its_module() {
     let mut interpreter = hosting();
-    assert_eq!(shown(interpreter.load(r#"(#host/generate "hi")"#)), "1:1: no module is loaded as host: #host/generate");
+    assert_eq!(shown(interpreter.load(r#"(#host/generate "hi")"#)), "1:1: no module host: #host/generate");
     assert_eq!(shown(interpreter.load(r#"(call '#/host/generate "hi")"#)), "1:1: undefined function: #/host/generate");
     assert_eq!(shown(interpreter.load(r#"(load /host) (#host/generate "hi")"#)), r#""re: hi""#);
     assert_eq!(shown(interpreter.load(r#"(load /host :as h) (#h/generate "yo")"#)), r#""re: yo""#);

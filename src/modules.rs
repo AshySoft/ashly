@@ -125,10 +125,10 @@ impl Interpreter {
     }
 
     fn known(&self, name: &Symbol, module: &str) -> Result<Symbol, Fault> {
-        if module.contains('/') || self.holds(module) {
+        if self.holds(module) || (!module.starts_with('/') && self.path(module).is_file()) {
             return Ok(name.clone());
         }
-        Err(Fault::NotLoaded(culprit(module), culprit(name.name())))
+        Err(Fault::NoModule(culprit(module), culprit(name.name())))
     }
 }
 

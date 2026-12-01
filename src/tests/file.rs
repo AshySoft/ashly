@@ -28,7 +28,7 @@ fn file(text: &str) -> String {
 #[test]
 fn file_is_loaded_by_a_file_that_asks_for_it() {
     let long = format!("{}/long.bin", made("loaded"));
-    assert_eq!(load(&format!("(#file/size {long:?})")), "1:1: no module is loaded as file: #file/size");
+    assert_eq!(load(&format!("(#file/size {long:?})")), "1:1: no module file: #file/size");
     assert_eq!(file(&format!("(list (#file/size {long:?}) (#/file/size {long:?}))")), "(20_000 20_000)");
     assert_eq!(file("(#file/size)"), "2:1: wrong number of arguments: #/file/size");
 }

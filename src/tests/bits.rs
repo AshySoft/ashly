@@ -13,7 +13,7 @@ fn each(cases: &[(&str, &str)]) {
 #[test]
 fn bits_is_loaded_by_a_file_that_asks_for_it() {
     assert_eq!(load("(bit-and 1 1)"), "1:1: undefined function: bit-and");
-    assert_eq!(load("(#bits/and 3 5)"), "1:1: no module is loaded as bits: #bits/and");
+    assert_eq!(load("(#bits/and 3 5)"), "1:1: no module bits: #bits/and");
     assert_eq!(load("(load /bits :as b) (list (#b/and 3 5) (#/bits/<< 1 2) (reduce '#b/+ '(1 2) 0))"), "(1 4 3)");
     assert_eq!(load("(load /bits) (list (and true 2) (length '(1)) (#bits/length 4))"), "(2 1 3)");
 }

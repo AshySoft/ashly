@@ -30,7 +30,17 @@ fn forms_after_a_load_use_the_modules_macros() {
 fn a_module_goes_by_its_last_part_or_the_name_given_after_as() {
     assert_eq!(main("(load user1/foo) (#foo/same 1 1)"), "true");
     assert_eq!(main("(load user1/foo :as f) (#f/same 1 1)"), "true");
-    assert_eq!(main("(load user1/foo :as f) (#foo/same 1 1)"), "main.ash:1:24: no module is loaded as foo: #foo/same");
+    assert_eq!(main("(load user1/foo :as f) (#foo/same 1 1)"), "main.ash:1:24: no module foo: #foo/same");
+}
+
+#[test]
+fn a_full_name_is_refused_at_load_only_when_its_module_is_neither_loaded_nor_a_file() {
+    assert_eq!(main("(fn f () (#user1/zz/x))"), "main.ash:1:10: no module user1/zz: #user1/zz/x");
+    assert_eq!(main("(fn f () #user1/zz/x)"), "main.ash:1:1: no module user1/zz: #user1/zz/x");
+    assert_eq!(main("(fn f () (#nope/x))"), "main.ash:1:10: no module nope: #nope/x");
+    assert_eq!(main("(fn f () (#user1/foo/same 1 1)) (load user1/foo) (f)"), "true");
+    assert_eq!(main(&format!("{COUNTED} (fn f () (#util/util)) (load util) (f)")), "util");
+    assert_eq!(main("(fn f () (#user1/foo/same 1 1)) (f)"), "main.ash:1:10: undefined function: #user1/foo/same");
 }
 
 #[test]
@@ -70,7 +80,7 @@ fn a_short_name_is_read_as_its_module_in_code_data_and_templates() {
 
 #[test]
 fn a_short_name_never_leaves_its_file() {
-    assert_eq!(main("(load user2/bar) (#f/same 1 1)"), "main.ash:1:18: no module is loaded as f: #f/same");
+    assert_eq!(main("(load user2/bar) (#f/same 1 1)"), "main.ash:1:18: no module f: #f/same");
     assert_eq!(main("(load user2/bar) (list (#bar/same? 1 1) (#user1/foo/same 1 2))"), "(true false)");
 }
 
@@ -78,7 +88,7 @@ fn a_short_name_never_leaves_its_file() {
 fn a_short_name_holds_from_the_next_form_read() {
     assert_eq!(main("(list '#f/a (begin '#f/a))"), "(#f/a #f/a)");
     let text = "(begin (load user1/foo :as f) (#f/same 1 1))";
-    assert_eq!(main(text), "main.ash:1:31: no module is loaded as f: #f/same");
+    assert_eq!(main(text), "main.ash:1:31: no module f: #f/same");
     assert_eq!(main("(begin (load user1/foo :as f) (#user1/foo/same 1 1))"), "true");
 }
 
@@ -106,10 +116,7 @@ fn a_file_calls_its_own_operator_of_a_core_name_by_a_hash_and_others_by_a_short_
 
 #[test]
 fn a_file_does_not_know_itself_by_its_last_part() {
-    assert_eq!(
-        from("user1/mine", "(fn f () 1) (#mine/f)"),
-        "user1/mine.ash:1:13: no module is loaded as mine: #mine/f"
-    );
+    assert_eq!(from("user1/mine", "(fn f () 1) (#mine/f)"), "user1/mine.ash:1:13: no module mine: #mine/f");
     assert_eq!(from("user1/mine", "(fn #mine/f () 1)"), "user1/mine.ash:1:1: another module's name: #mine/f");
 }
 

@@ -11,7 +11,7 @@ fn os(text: &str) -> String {
 #[test]
 fn os_is_loaded_by_a_file_that_asks_for_it() {
     assert_eq!(load("(urandom 8)"), "1:1: undefined function: urandom");
-    assert_eq!(load("(#os/urandom 8)"), "1:1: no module is loaded as os: #os/urandom");
+    assert_eq!(load("(#os/urandom 8)"), "1:1: no module os: #os/urandom");
     assert_eq!(os("(list (#os/urandom 0) (#/os/urandom 0))"), "(0 0)");
     assert_eq!(load("(load /os :as host) (#host/urandom 0)"), "0");
     assert_eq!(loaded_in_turn(&["(load /os)", "(#/os/urandom 0)"]), "0");

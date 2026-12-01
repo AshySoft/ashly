@@ -29,9 +29,9 @@ fn call_refuses_a_value_that_names_no_function() {
         ("1", "not of type :fn, :generator or :symbol: 1"),
         (":first", "not of type :fn, :generator or :symbol: :first"),
         ("'#user/f", "undefined function: f"),
-        ("'#lib/other/f", "undefined function: #lib/other/f"),
+        ("'#lib/other/f", "no module lib/other: #lib/other/f"),
         ("'/f", "undefined function: #//f"),
-        ("'#other/f", "no module is loaded as other: #other/f"),
+        ("'#other/f", "no module other: #other/f"),
         ("'other/f", "another module's name needs its #: #other/f"),
     ] {
         assert_eq!(load(&format!("(call {function})")), format!("1:1: {error}"));

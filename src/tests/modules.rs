@@ -232,20 +232,26 @@ fn symbols_as_data_belong_to_no_module() {
 fn an_undefined_name_prints_plainly_in_its_own_module_and_in_full_elsewhere() {
     assert_eq!(load("(f)"), "1:1: undefined function: f");
     assert_eq!(load("(#user/f)"), "1:1: undefined function: f");
-    assert_eq!(load("(#other/lib/f)"), "1:1: undefined function: #other/lib/f");
     assert_eq!(load("v"), "1:1: undefined variable: v");
-    assert_eq!(load("#other/lib/v"), "1:1: undefined variable: #other/lib/v");
-    assert_eq!(load("(set #other/lib/v 1)"), "1:1: undefined variable: #other/lib/v");
+    let mut interpreter = interpreter();
+    interpreter.load_module("other/lib", "(fn g () 1)").expect("the module loads");
+    for (text, printed) in [
+        ("(#other/lib/f)", "undefined function: #other/lib/f"),
+        ("#other/lib/v", "undefined variable: #other/lib/v"),
+        ("(set #other/lib/v 1)", "undefined variable: #other/lib/v"),
+    ] {
+        assert_eq!(shown(interpreter.load(text)), format!("1:1: {printed}"));
+    }
 }
 
 #[test]
 fn a_name_of_a_module_not_loaded_is_refused_in_code() {
     let refused = [
-        ("(list (#other/f))", "1:7: no module is loaded as other: #other/f"),
-        ("(list #other/v)", "1:1: no module is loaded as other: #other/v"),
-        ("(fn f () (#other/f))", "1:10: no module is loaded as other: #other/f"),
-        ("(set #other/v 1)", "1:1: no module is loaded as other: #other/v"),
-        ("(call '#other/f)", "1:1: no module is loaded as other: #other/f"),
+        ("(list (#other/f))", "1:7: no module other: #other/f"),
+        ("(list #other/v)", "1:1: no module other: #other/v"),
+        ("(fn f () (#other/f))", "1:10: no module other: #other/f"),
+        ("(set #other/v 1)", "1:1: no module other: #other/v"),
+        ("(call '#other/f)", "1:1: no module other: #other/f"),
     ];
     for (text, error) in refused {
         assert_eq!(load(text), error);

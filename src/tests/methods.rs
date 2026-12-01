@@ -160,8 +160,8 @@ fn a_malformed_method_is_refused() {
         ("(method f ([(is '(1)) x]) 1)", "4:12: malformed method"),
         ("(method f ([(is 1 2) x]) 1)", "4:12: malformed method"),
         ("(method #/map (x) 2)", "4:1: another module's name: #/map"),
-        ("(method #their/hit (x) 2)", "4:1: no module is loaded as their: #their/hit"),
-        ("(method #a/b/hit (x) 2)", "4:1: no methods: #a/b/hit"),
+        ("(method #their/hit (x) 2)", "4:1: no module their: #their/hit"),
+        ("(method #a/b/hit (x) 2)", "4:1: no module a/b: #a/b/hit"),
     ]);
 }
 

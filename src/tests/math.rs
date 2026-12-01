@@ -17,7 +17,7 @@ fn each(cases: &[(&str, &str)]) {
 #[test]
 fn math_is_loaded_by_a_file_that_asks_for_it() {
     assert_eq!(load("(sin 0)"), "1:1: undefined function: sin");
-    assert_eq!(load("(#math/sin 0)"), "1:1: no module is loaded as math: #math/sin");
+    assert_eq!(load("(#math/sin 0)"), "1:1: no module math: #math/sin");
     assert_eq!(load("(load /math :as m) (list (#m/sin 0) (#/math/cos 0))"), "(0.0 1.0)");
     assert_eq!(load("(fn log (x) x) (log 2)"), "2");
 }

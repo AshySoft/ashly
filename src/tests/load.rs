@@ -100,7 +100,7 @@ fn an_error_lists_each_crossing_into_another_source_and_none_within_one() {
 
 #[test]
 fn past_ten_crossings_an_error_counts_the_rest() {
-    let a = "(fn down-a (n) (if (= n 0) (first ()) (list (#t/b/down-b (- n 1)))))";
+    let a = "(fn down-a (n) (if (= n 0) (first ()) (list (call '#t/b/down-b (- n 1)))))";
     let printed = loaded(&[("t/a", a), ("t/b", "(fn down-b (n) (list (#t/a/down-a n)))"), ("c", "(#t/a/down-a 14)")]);
     assert_eq!(printed.lines().count(), 12);
     assert_eq!(printed.lines().last(), Some("  ... and 19 more"));
