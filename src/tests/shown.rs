@@ -45,8 +45,8 @@ fn a_tables_key_and_value_and_a_records_field_and_value_stand_together() {
     assert!(table.lines().count() > 1);
     assert!(table.lines().all(|line| line.trim_start_matches([' ', '{']).split(' ').count() % 2 == 0), "{table}");
     let record = shown("(record point x y) (point :x (range 0 40) :y 2)");
-    assert!(record.starts_with("#[user/point\n  x (0 1 2"), "{record}");
-    assert!(record.ends_with("\n  y 2]"), "{record}");
+    assert!(record.starts_with("#[user/point\n  :x (0 1 2"), "{record}");
+    assert!(record.ends_with("\n  :y 2]"), "{record}");
 }
 
 #[test]

@@ -168,12 +168,12 @@ user> [:uint8 1 2]
 [:uint8 1 2]
 ```
 
-A [record](@/core-reference.md#record) holds named fields. `record` defines the type and a function of the same name that makes one, taking each field as a keyword argument. You read a field with `get`:
+A [record](@/core-reference.md#record) holds named fields. `record` defines the type and a function of the same name that makes one, taking each field as a keyword argument. You read a field with `get` and the same keyword:
 
 ```ashly-repl
 user> (point :x 1 :y 2)
-#[user/point x 1 y 2]
-user> (get (point :x 1 :y 2) 'x)
+#[user/point :x 1 :y 2]
+user> (get (point :x 1 :y 2) :x)
 1
 ```
 
@@ -705,9 +705,9 @@ user> (record square side)
 #user/square
 user> (load /math)
 true
-user> (method area ([circle c]) (* #math/pi (get c 'r) (get c 'r)))
+user> (method area ([circle c]) (* #math/pi (get c :r) (get c :r)))
 #user/area
-user> (method area ([square s]) (* (get s 'side) (get s 'side)))
+user> (method area ([square s]) (* (get s :side) (get s :side)))
 #user/area
 user> (area (square :side 3))
 9

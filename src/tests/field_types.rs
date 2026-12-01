@@ -12,9 +12,9 @@ fn a_typed_field_left_out_takes_its_types_zero() {
     let vectors = "(v (vector :uint8)) (w (vector :uint8 3)) (n (vector :int8 n0 n1))";
     assert_eq!(
         load(&format!("(record p {fields} {vectors}) (p)")),
-        "#[user/p x 0 f 0.0 i 0 s \"\" l () t {} b false v [:uint8] w [:uint8 0 0 0] n [:int8 0 0]]"
+        "#[user/p :x 0 :f 0.0 :i 0 :s \"\" :l () :t {} :b false :v [:uint8] :w [:uint8 0 0 0] :n [:int8 0 0]]"
     );
-    assert_eq!(load("(record p (n (vector :int8 n0 n1))) (p :n1 5)"), "#[user/p n [:int8 0 5]]");
+    assert_eq!(load("(record p (n (vector :int8 n0 n1))) (p :n1 5)"), "#[user/p :n [:int8 0 5]]");
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn a_field_of_a_type_without_a_zero_is_required() {
 fn a_held_field_refuses_a_value_its_type_refuses() {
     each(&[
         ("(record p (s :string)) (list (p :s \"a\") (p :s 5))", "1:41: not of type :string: 5, in field :s"),
-        ("(record p (s :string)) (list (put (p) 's \"a\") (with (p) {s 5}))", "1:47: not of type :string: 5"),
+        ("(record p (s :string)) (list (put (p) :s \"a\") (with (p) {:s 5}))", "1:47: not of type :string: 5"),
         ("(record p (i :int)) (list (p :i (expt 2 70)) (p :i 1.5))", "1:46: not of type :int: 1.5, in field :i"),
         (
             "(record p (g :generator)) (list (p :g (generator 1)) (p :g (fn (x) x)))",
@@ -51,7 +51,7 @@ fn a_field_takes_a_record_type_not_of_numbers_and_a_group() {
     each(&[
         (
             &format!("{types} (record p (o orc)) (list (p) (p :o (orc :hp 5)))"),
-            "(#[user/p o #[user/orc hp 1]] #[user/p o #[user/orc hp 5]])",
+            "(#[user/p :o #[user/orc :hp 1]] #[user/p :o #[user/orc :hp 5]])",
         ),
         (
             &format!("{types} (record p (c creature)) (list (p :c (elf)) (p :c 5))"),
@@ -66,11 +66,11 @@ fn a_field_of_a_record_type_takes_the_record_its_defaults_make() {
     each(&[
         (
             "(record q (y :uint8)) (record p (a q) (b (vector q 2))) (p)",
-            "#[user/p a #[user/q y 0] b [#user/q #[y 0] #[y 0]]]",
+            "#[user/p :a #[user/q :y 0] :b [#user/q #[:y 0] #[:y 0]]]",
         ),
         (
             &format!("{next} (record q (y :uint8 :default (next))) (record p (a q)) (list (p) (p))"),
-            "(#[user/p a #[user/q y 1]] #[user/p a #[user/q y 2]])",
+            "(#[user/p :a #[user/q :y 1]] #[user/p :a #[user/q :y 2]])",
         ),
     ]);
 }

@@ -472,7 +472,7 @@ fn shape(value: &Value) -> Shape<'_> {
 }
 
 fn record_fields(record: &Record) -> Vec<Part<'_>> {
-    record.entries().map(|(name, value)| pair(Part::Text(Cow::Borrowed(name.name())), Part::Value(value))).collect()
+    record.entries().map(|(name, value)| pair(Part::Text(Cow::Owned(format!(":{}", name.name()))), Part::Value(value))).collect()
 }
 
 fn pair<'a>(key: Part<'a>, value: Part<'a>) -> Part<'a> {
@@ -599,7 +599,7 @@ fn fields<'a>(record: &'a Record, pending: &mut Vec<Piece<'a>>) {
             Cow::Borrowed(value) => Piece::Value(value),
             Cow::Owned(value) => Piece::Read(value),
         };
-        pending.extend([value, Piece::Text(" "), Piece::Text(field.name()), Piece::Text(" ")]);
+        pending.extend([value, Piece::Text(" "), Piece::Text(field.name()), Piece::Text(":"), Piece::Text(" ")]);
     }
 }
 

@@ -119,7 +119,7 @@ impl Type {
     }
 
     pub(crate) fn spot(&self, field: &Value) -> Option<&Spot> {
-        let Value::Symbol(name) = field else { return None };
+        let Value::Keyword(name) = field else { return None };
         self.spots.iter().find(|(field, _)| field == name).map(|(_, spot)| spot)
     }
 

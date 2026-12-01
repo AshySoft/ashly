@@ -2117,7 +2117,7 @@ Takes keys and values in turn. A key given twice takes its last value.
 
 Takes what [`get`](#get) does and gives it with the value under the key, which takes the place it had or else the last. It is what [`with`](#with) gives for a mapping of that key alone, so a list keeps each key once. `()` is an error, as a list of no shape.
 
-A record's keys are its fields' names, and no others. A vector's positions are its keys, and its values are numbers. A vector put into one has its numbers go one after another from the position on, so with [`slice`](#slice) it copies any part of one into another. The positions have to be there, and [`append`](#append) adds to the end.
+A record's keys are its fields' names as keywords, such as `:hp`, and no others. A vector's positions are its keys, and its values are numbers. A vector put into one has its numbers go one after another from the position on, so with [`slice`](#slice) it copies any part of one into another. The positions have to be there, and [`append`](#append) adds to the end.
 
 The value is the last argument. With more than one key, it is put in what the keys before the last lead to, which have to be there, and the whole is given with that changed.
 
@@ -2178,7 +2178,7 @@ Gives the mapping with every entry of those keys and no other, in the same shape
 
 ### `(get holder key more...)` {#get}
 
-Takes a mapping, a vector or a record. A key that is not there is an error. Ask [`has-key?`](#has-key?) first when it may not be. A vector's positions, counted from 0, are its keys here, as they are to [`get-each`](#get-each) and `has-key?`, and a [record's](#record) are its fields' names.
+Takes a mapping, a vector or a record. A key that is not there is an error. Ask [`has-key?`](#has-key?) first when it may not be. A vector's positions, counted from 0, are its keys here, as they are to [`get-each`](#get-each) and `has-key?`, and a [record's](#record) are its fields' names as keywords.
 
 With more than one key, each goes on from the value the one before it gave.
 
@@ -2376,9 +2376,9 @@ A record holds named fields. Defining one also defines the function that makes i
 user> (record item name (count :uint8))
 #user/item
 user> (item :name "torch")
-#[user/item name "torch" count 0]
-user> (put (item :name "torch") 'count 3)
-#[user/item name "torch" count 3]
+#[user/item :name "torch" :count 0]
+user> (put (item :name "torch") :count 3)
+#[user/item :name "torch" :count 3]
 ```
 
 [`(record name field...)`](#record)
@@ -2397,13 +2397,13 @@ The function takes a keyword for each field. The form of a default is evaluated 
   name
   (hp :default 10)
   (most :default hp))                            ; #user/monster
-(monster :name "orc" :hp 25)                     ; #[user/monster name "orc" hp 25 most 25]
+(monster :name "orc" :hp 25)                     ; #[user/monster :name "orc" :hp 25 :most 25]
 (const rat (monster :name "rat" :hp 2))          ; #user/rat
-(get rat 'hp)                                    ; 2
-(put rat 'hp 1)                                  ; #[user/monster name "rat" hp 1 most 2]
-(with rat {hp 5 most 5})                         ; #[user/monster name "rat" hp 5 most 5]
-(get-each rat 'most 'name)                       ; (2 "rat")
-(keys rat)                                       ; (name hp most)
+(get rat :hp)                                    ; 2
+(put rat :hp 1)                                  ; #[user/monster :name "rat" :hp 1 :most 2]
+(with rat {:hp 5 :most 5})                       ; #[user/monster :name "rat" :hp 5 :most 5]
+(get-each rat :most :name)                       ; (2 "rat")
+(keys rat)                                       ; (:name :hp :most)
 (type rat)                                       ; #user/monster
 (case (type rat) (:float 'number) (#monster 'foe))  ; foe
 (monster :hp 3)                                  ; error: not given: :name
@@ -2413,7 +2413,7 @@ The function takes a keyword for each field. The form of a default is evaluated 
 
 Two records are equal when they are of one type and their fields are equal. A type is its full name and its fields, so loading the same definition again changes nothing, and after loading a changed one, the records made before keep the fields they have.
 
-[`get`](#get), [`get-each`](#get-each), [`has-key?`](#has-key?), [`put`](#put), [`with`](#with) and [`pairs`](#pairs) with its kin go into a record, and nothing else does. Its printed form names its type in full, as `#[user/monster ...]` does, and does not read back.
+[`get`](#get), [`get-each`](#get-each), [`has-key?`](#has-key?), [`put`](#put), [`with`](#with) and [`pairs`](#pairs) with its kin go into a record, naming each field by the keyword the making function takes, and nothing else does. Its printed form names its type in full, as `#[user/monster ...]` does, and does not read back.
 
 ### Fields of numbers {#field-types}
 
@@ -2427,16 +2427,16 @@ A field with the type of a [vector](#vectors) holds a number of it, in as many b
   (rgb (vector :uint8 r g b))
   (palette (vector :uint8 4)))                           ; #user/body
 (const sun (body :name "Sun" :id 1 :rgb [255 200 0]))    ; #user/sun
-(get sun 'rgb)                                           ; [:uint8 255 200 0]
-(get sun 'g)                                             ; 200
-(get (put sun 'g 180) 'rgb)                              ; [:uint8 255 180 0]
-(get (put sun 'at (+ (get sun 'at) 1.5)) 'y)             ; 1.5
-(get (body :name "Moon" :id 2 :r 9 :g 9 :b 9 :y 4) 'at)  ; [0.0 4.0]
-(get sun 'palette 3)                                     ; 0
-(keys sun)                                               ; (name id at rgb palette)
-(put sun 'id -1)                                         ; error: out of range for uint32: -1
-(get (body :name "Moon" :id 2 :r 9) 'rgb)                ; [:uint8 9 0 0]
-(put sun 'rgb [1 2])                                     ; error: lengths differ: 3 and 2
+(get sun :rgb)                                           ; [:uint8 255 200 0]
+(get sun :g)                                             ; 200
+(get (put sun :g 180) :rgb)                              ; [:uint8 255 180 0]
+(get (put sun :at (+ (get sun :at) 1.5)) :y)             ; 1.5
+(get (body :name "Moon" :id 2 :r 9 :g 9 :b 9 :y 4) :at)  ; [0.0 4.0]
+(get sun :palette 3)                                     ; 0
+(keys sun)                                               ; (:name :id :at :rgb :palette)
+(put sun :id -1)                                         ; error: out of range for uint32: -1
+(get (body :name "Moon" :id 2 :r 9) :rgb)                ; [:uint8 9 0 0]
+(put sun :rgb [1 2])                                     ; error: lengths differ: 3 and 2
 ```
 
 The function takes a group whole, as a vector, or by its names, and both are an error. A group's default is a vector of all its numbers and is used for each name left out, and a field of numbers left out without one is 0. `pairs`, `keys` and `values` have the group and not its names. A size below 1 and a size beside names are refused, and `(vector type)` with neither is a [held](#held-types) vector of any length.
@@ -2453,14 +2453,14 @@ The records of a type whose fields are all numbers can be held in a [vector](#ve
   (g :uint8)
   (b :uint8))                                                           ; #user/pixel
 (const image (vector '#pixel (map (fn (i) (pixel :r i :g 0 :b 9)) 2)))  ; #user/image
-image                                                                   ; [#user/pixel #[r 0 g 0 b 9] #[r 1 g 0 b 9]]
-(get image 1 'r)                                                        ; 1
-(put image 0 (pixel :r 5 :g 5 :b 5))                                    ; [#user/pixel #[r 5 g 5 b 5] #[r 1 g 0 b 9]]
-(map (fn (p) (get p 'b)) image)                                         ; (9 9)
+image                                                                   ; [#user/pixel #[:r 0 :g 0 :b 9] #[:r 1 :g 0 :b 9]]
+(get image 1 :r)                                                        ; 1
+(put image 0 (pixel :r 5 :g 5 :b 5))                                    ; [#user/pixel #[:r 5 :g 5 :b 5] #[:r 1 :g 0 :b 9]]
+(map (fn (p) (get p :b)) image)                                         ; (9 9)
 (vector-type image)                                                     ; #user/pixel
-[(pixel :r 1 :g 2 :b 3)]                                                ; [#user/pixel #[r 1 g 2 b 3]]
+[(pixel :r 1 :g 2 :b 3)]                                                ; [#user/pixel #[:r 1 :g 2 :b 3]]
 ['#pixel]                                                               ; [#user/pixel]
-(fill '#pixel 2 :with (pixel :r 0 :g 0 :b 0))                           ; [#user/pixel #[r 0 g 0 b 0] #[r 0 g 0 b 0]]
+(fill '#pixel 2 :with (pixel :r 0 :g 0 :b 0))                           ; [#user/pixel #[:r 0 :g 0 :b 0] #[:r 0 :g 0 :b 0]]
 (append image 5)                                                        ; error: not of type #user/pixel: 5
 ```
 
@@ -2480,12 +2480,12 @@ A field whose type is the name of a record type defined before, with numbers alo
   (arms (vector arm left right)))                                      ; #user/person
 (fn arm-of (n) (arm :length n :hand (hand :fingers 5 :grip 2)))        ; #user/arm-of
 (const bob (person :name "Bob" :left (arm-of 70) :right (arm-of 71)))  ; #user/bob
-(get bob 'left)                                                        ; #[user/arm length 70.0 hand #[user/hand fingers 5 grip 2.0]]
-(get bob 'right 'hand 'fingers)                                        ; 5
-(get bob 'arms 1 'length)                                              ; 71.0
-(get (put bob 'left 'hand 'fingers 4) 'left)                           ; #[user/arm length 70.0 hand #[user/hand fingers 4 grip 2.0]]
-(put bob 'left 5)                                                      ; error: not of type #user/arm: 5
-(get (person :name "Ann") 'left 'hand 'fingers)                        ; 0
+(get bob :left)                                                        ; #[user/arm :length 70.0 :hand #[user/hand :fingers 5 :grip 2.0]]
+(get bob :right :hand :fingers)                                        ; 5
+(get bob :arms 1 :length)                                              ; 71.0
+(get (put bob :left :hand :fingers 4) :left)                           ; #[user/arm :length 70.0 :hand #[user/hand :fingers 4 :grip 2.0]]
+(put bob :left 5)                                                      ; error: not of type #user/arm: 5
+(get (person :name "Ann") :left :hand :fingers)                        ; 0
 ```
 
 More keys read or write one number in its place, with no record made on the way.
@@ -2503,9 +2503,9 @@ A field left out takes its type's zero: 0 of `:int`, `""` of `:string`, `()` of 
   (bag :list)
   (hp :number :default 10)
   (bytes (vector :uint8)))                ; #user/hero
-(hero)                                    ; #[user/hero name "" level 0 bag () hp 10 bytes [:uint8]]
+(hero)                                    ; #[user/hero :name "" :level 0 :bag () :hp 10 :bytes [:uint8]]
 (hero :name 'ann)                         ; error: not of type :string: ann, in field :name
-(put (hero) 'level 1.5)                   ; error: not of type :int: 1.5
+(put (hero) :level 1.5)                   ; error: not of type :int: 1.5
 (record ghost (hp :number))               ; #user/ghost
 (ghost)                                   ; error: not given: :hp
 (record broken (n :uint8 :default 300))   ; error: out of range for uint8: 300, in field :n
