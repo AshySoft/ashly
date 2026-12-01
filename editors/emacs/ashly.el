@@ -438,7 +438,7 @@ indents as a definition, and `ashly-indent-specs' gives the rest."
 
 (cl-defstruct (ashly--connection (:constructor ashly--make-connection) (:copier nil))
   root process network socket buffer prompt
-  (pending (make-hash-table)) (next 0) (module "user") (inbox "") busy)
+  (pending (make-hash-table)) (next 0) (module "user") (inbox "") busy (running 0))
 
 (defvar ashly--connections nil
   "The connections to running ashly processes, one for each project root.")
@@ -927,6 +927,15 @@ The number the digits complete, and the `##' itself, take the match face."
       (message "%s" (or value ""))
     (message "%s" (propertize value 'face 'error))))
 
+(defun ashly--run (connection request)
+  "Send REQUEST, which runs code, to CONNECTION and report its value.
+Until the answer comes, completion asks the process for nothing."
+  (cl-incf (ashly--connection-running connection))
+  (ashly--send connection request
+               (lambda (ok value)
+                 (cl-decf (ashly--connection-running connection))
+                 (ashly--report ok value))))
+
 (defun ashly-load-file ()
   "Save the visited file when changed and load it into ashly."
   (interactive)
@@ -934,7 +943,7 @@ The number the digits complete, and the `##' itself, take the match face."
          (module (ashly--file-module connection)))
     (when (buffer-modified-p)
       (save-buffer))
-    (ashly--send connection (list :load module) #'ashly--report)))
+    (ashly--run connection (list :load module))))
 
 (defun ashly--top-level-bounds ()
   "The start and end of the top-level form at or after point."
@@ -955,11 +964,10 @@ The number the digits complete, and the `##' itself, take the match face."
          (bounds (ashly--top-level-bounds))
          (start (car bounds)))
     (pulse-momentary-highlight-region start (cdr bounds))
-    (ashly--send connection
-                 (list :compile module (line-number-at-pos start t)
-                       (1+ (- start (save-excursion (goto-char start) (line-beginning-position))))
-                       (buffer-substring-no-properties start (cdr bounds)))
-                 #'ashly--report)))
+    (ashly--run connection
+                (list :compile module (line-number-at-pos start t)
+                      (1+ (- start (save-excursion (goto-char start) (line-beginning-position))))
+                      (buffer-substring-no-properties start (cdr bounds))))))
 
 (defun ashly-sync ()
   "Switch the REPL to the visited file's module and show it."
@@ -1163,13 +1171,15 @@ In the REPL's buffer the names of the module /repl join them."
   "A table of the names the current buffer's module can write, to their kinds.
 Core's come from the package's lists, and the rest from the process when
 it is idle and the buffer's module is begun in it, a module's own name
-taking the place of core's."
+taking the place of core's.  The process is busy while a REPL entry, a
+file load or a form compiled at its place runs."
   (let ((names (make-hash-table :test #'equal))
         (connection (ashly--find-connection)))
     (pcase-dolist (`(,name . ,kind) (ashly--core-completions))
       (puthash name kind names))
     (when-let* ((connection)
                 ((not (ashly--connection-busy connection)))
+                ((zerop (ashly--connection-running connection)))
                 (module (ignore-errors (ashly--module connection))))
       (pcase-dolist (`(,name ,kind) (ignore-errors (ashly--request connection (list :completions module))))
         (puthash name (substring (symbol-name kind) 1) names)))

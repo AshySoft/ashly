@@ -381,6 +381,30 @@
       (should (member "play fn" (ashly-tests-completions "pla")))
       (should (member "#user1/dice/twice macro" (ashly-tests-completions "#user1/dice/tw"))))))
 
+(ert-deftest ashly-completion-offers-core-names-alone-while-a-load-or-compile-runs ()
+  (ashly-tests-running
+    (with-temp-file (expand-file-name "user1/slow.ash" ashly-tests-root)
+      (insert "(fn slow-play () 1)\n(sleep 0.3)\n"))
+    (ashly-tests-visiting "user1/slow.ash"
+      (let ((settled (lambda ()
+                       (let ((deadline (+ (float-time) 5)))
+                         (while (and (> (ashly--connection-running connection) 0) (< (float-time) deadline))
+                           (accept-process-output (ashly--connection-network connection) 0.02))))))
+        (ashly-load-file)
+        (goto-char (point-max))
+        (should (member "take-while fn" (ashly-tests-completions "tw")))
+        (should-not (member "slow-play fn" (ashly-tests-completions "slow-p")))
+        (should (= (ashly--connection-running connection) 1))
+        (funcall settled)
+        (should (member "slow-play fn" (ashly-tests-completions "slow-p")))
+        (search-backward "(sleep")
+        (ashly-compile-defun)
+        (goto-char (point-max))
+        (should-not (member "slow-play fn" (ashly-tests-completions "slow-p")))
+        (should (= (ashly--connection-running connection) 1))
+        (funcall settled)
+        (should (member "slow-play fn" (ashly-tests-completions "slow-p")))))))
+
 (ert-deftest ashly-macrostep-expands-a-call-as-the-file-reads-it ()
   (ashly-tests-running
     (ashly-tests-visiting "user1/game.ash"
