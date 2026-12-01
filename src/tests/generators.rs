@@ -156,6 +156,8 @@ fn a_generators_errors_stand_where_they_are() {
         ("(for (x (generator (fn (end)\n  (first ())))) x)", "3:3: first of ()"),
         ("(for (x (fn () 1)) x)", "2:6: not of type :series: #[function]"),
         ("(generator (fn () 1))", "2:1: not a function of one argument: #[function]"),
+        ("(collect (take (cycle (fn (e) 1)) 3))", "2:16: not of type :series: #[function]"),
+        ("(zip (fn (e) 1) (counter 2))", "2:1: not of type :series: #[function]"),
         ("(for ((a b) (zip 3 (generator (fn (end) (first ()))))) a)", "2:41: first of ()"),
         ("(collect (map (fn (x) (first x)) (counter 1)))", "2:23: not of type :list: 1"),
     ]);

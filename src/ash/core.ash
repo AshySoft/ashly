@@ -253,7 +253,7 @@
                       (if (or (list? side) (table? side) (vector? side) (generator? side))
                           (generator side)
                           (always side))))
-            (generators (cons (generator series) (map beside more)))
+            (generators (cons (if (fn? series) (for (_ series) ()) (generator series)) (map beside more)))
             (rows (generator (fn (end)
                                (block row
                                  (map (fn (next)
@@ -488,7 +488,7 @@
     made))
 
 (fn cycle (series)
-  (let ((source (generator series)) (seen ()) (around ()) (left ()))
+  (let ((source (if (fn? series) (for (_ series) ()) (generator series))) (seen ()) (around ()) (left ()))
     (generator (fn (end)
                  (if (empty? around)
                      (let ((item (call source end)))
