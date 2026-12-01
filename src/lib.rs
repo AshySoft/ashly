@@ -64,6 +64,7 @@ use compiler::Compiler;
 use error::{ANONYMOUS, CORE_SOURCE, Fault, PROMPT, home};
 use files::Module;
 use globals::Globals;
+use hash::ByAddress;
 use host::Definition;
 use methods::Methods;
 use modules::{BITS, CORE, FILE, MATH, OS, RANDOM, RECENT, REPL, USER};
@@ -92,7 +93,7 @@ pub struct Interpreter {
     symbols: Symbols,
     globals: Globals<Value>,
     operators: Globals<Operator>,
-    candidates: HashMap<*const Cell, Weak<Cell>>,
+    candidates: HashMap<*const Cell, Weak<Cell>, ByAddress>,
     root: PathBuf,
     modules: Vec<Module>,
     paths: Vec<Arc<str>>,
@@ -121,7 +122,7 @@ impl Interpreter {
             symbols: Symbols::default(),
             globals: Globals::new(),
             operators: Globals::new(),
-            candidates: HashMap::new(),
+            candidates: HashMap::default(),
             root: root.into(),
             modules: [USER, CORE, OS, RANDOM, REPL, BITS, MATH, FILE].map(Module::new).into(),
             paths: vec![Arc::default(); 8],
