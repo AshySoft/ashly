@@ -48,10 +48,30 @@ fn a_function_passes_on_whatever_it_was_given() {
 }
 
 #[test]
-fn spreading_anything_but_a_list_is_an_error_at_the_call() {
-    for value in ["5", "'a", "{a 1}", "\"s\"", "false"] {
+fn spreading_anything_but_a_list_a_vector_or_a_table_is_an_error_at_the_call() {
+    for value in ["5", "'a", "\"s\"", "false"] {
         let shown = value.trim_start_matches('\'');
-        assert_eq!(load(&format!("(list\n  (list 1 {value}...))")), format!("2:3: not of type :sequence: {shown}"));
+        let refused = format!("2:3: not of type :sequence or :table: {shown}");
+        assert_eq!(load(&format!("(list\n  (list 1 {value}...))")), refused);
+    }
+    assert_eq!(load("(record p) (list (p)...)"), "1:12: not of type :sequence or :table: #[user/p]");
+}
+
+#[test]
+fn a_table_spreads_into_a_call_as_its_keys_and_values() {
+    for (form, shown) in [
+        ("(list {:a 1 :b 2}... 3)", "(:a 1 :b 2 3)"),
+        ("(list 0 {}... 9)", "(0 9)"),
+        ("(let ((t {:b 1 :a 2})) (list (put t :c 3)...))", "(:b 1 :a 2 :c 3)"),
+        ("(record px (r :uint8) (g :uint8)) (px {:g 2 :r 1}...)", "#[user/px :r 1 :g 2]"),
+        ("(fn build (parts :separator \" \") (list parts separator)) (build '(1 2) {:separator \"-\"}...)", "((1 2) \"-\")"),
+        ("(call 'list {:a 1}...)", "(:a 1)"),
+        ("(list (append '(0) {:a 1}...) (append [1] {2 3}...))", "((0 :a 1) [1 2 3])"),
+        ("(record px (r :uint8)) (px {:r 1 :z 2}...)", "1:24: unknown keyword: :z"),
+        ("[1 {2 3}...]", "1:1: not of type :sequence: {2 3}"),
+        ("`(1 ,@{2 3})", "1:7: not of type :sequence: {2 3}"),
+    ] {
+        assert_eq!(load(form), shown, "{form}");
     }
 }
 

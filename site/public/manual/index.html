@@ -489,6 +489,13 @@
 <p>To call a function held as a value with arguments in a list, spread them into <code>call</code>:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">call</span><span> &#39;</span><span style="color: #91A0B1;">#</span><span>distance (</span><span style="color: #ABC4F9;">list</span><span> &#39;(</span><span style="color: #F6AB6B;">0 0</span><span>) &#39;(</span><span style="color: #F6AB6B;">1 1</span><span>))</span><span style="color: #44A5FF;">...</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">2</span></span></code></pre>
+<p>A table spreads too, as its keys and values in order. Spread into a call, a table of keywords gives its keyword arguments, so a table can make a record:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">record</span><span style="color: #CBA1FA;"> point</span><span> x y)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#user/point</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span> where {</span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 3</span><span style="color: #ABC4F9;"> :y</span><span style="color: #F6AB6B;"> 4</span><span>})</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#user/where</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (point where</span><span style="color: #44A5FF;">...</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#[user/point :x 3 :y 4]</span></span></code></pre>
 <p>A backquote template spreads with <code>,@</code> instead:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> `(scores ,@scores)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(scores 3 9 4)</span></span></code></pre><h2 id="methods"><a class="zola-anchor" href="#methods" aria-label="Anchor link for: methods">Methods</a></h2>

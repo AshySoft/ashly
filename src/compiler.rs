@@ -166,6 +166,7 @@ impl<'a> Compiler<'a> {
             | Slow::DefineConst(_)
             | Slow::ListPush
             | Slow::ListSplice
+            | Slow::CallSplice
             | Slow::Throw(_)
             | Slow::Return => (0, 1),
             Slow::Match { required, tail, .. } => (required + usize::from(tail == Tail::Rest), 1),
@@ -236,6 +237,7 @@ impl<'a> Compiler<'a> {
             Slow::ListStart
                 | Slow::ListPush
                 | Slow::ListSplice
+                | Slow::CallSplice
                 | Slow::ListEnd
                 | Slow::CallEnd(_)
                 | Slow::VectorEnd(_)
@@ -1341,10 +1343,11 @@ impl<'a> Compiler<'a> {
     }
 
     fn spread(&mut self, callee: &Callee, arguments: &[(Node, bool)], tail: bool, at: Position) {
+        let splice = if matches!(callee, Callee::Builtin(Builtin::VectorOf, _)) { Slow::ListSplice } else { Slow::CallSplice };
         self.emit(Slow::ListStart, at);
         for (argument, spread) in arguments {
             self.node(argument, false);
-            self.emit(if *spread { Slow::ListSplice } else { Slow::ListPush }, at);
+            self.emit(if *spread { splice } else { Slow::ListPush }, at);
         }
         let call = self.callee(callee, arguments.len(), tail);
         let index = push(&mut self.state().code.calls, call);

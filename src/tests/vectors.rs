@@ -245,7 +245,7 @@ fn append_of_vectors_gives_one_of_the_firsts_type() {
         ("(append [1] '(2))", "1:1: not of type :number: (2)"),
         ("(append [1] [2])", "1:1: not of type :number: [2]"),
         ("(append [1] '(2 a)...)", "1:1: not of type :number: a"),
-        ("(append [1] 2...)", "1:1: not of type :sequence: 2"),
+        ("(append [1] 2...)", "1:1: not of type :sequence or :table: 2"),
         ("(append '(1) [2])", "(1 [2])"),
     ]);
 }
@@ -378,7 +378,7 @@ fn a_vector_spreads_into_a_call_a_literal_and_a_template() {
         ("(let ((v [1 2])) `(a ,@v [,@v 3] {b ,(first `(,@v))}))", "(a 1 2 [1 2 3] {b 1})"),
         ("(fn f (a :b 1) (list a b)) (f [5]... :b 2)", "(5 2)"),
         ("(let ((v [1.5])) [1 v...])", "1:18: not all of one kind: 1.5"),
-        ("(list \"ab\"...)", "1:1: not of type :sequence: \"ab\""),
+        ("(list \"ab\"...)", "1:1: not of type :sequence or :table: \"ab\""),
     ]);
 }
 

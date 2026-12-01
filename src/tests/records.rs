@@ -198,7 +198,7 @@ fn nothing_else_goes_into_a_record() {
         ("(for (x (point :x 1)) x)", "2:6: not of type :series: #[user/point :x 1 :y 2]"),
         ("(map 'identity (point :x 1))", "2:1: not of type :series: #[user/point :x 1 :y 2]"),
         ("(let (((x y) (point :x 1))) x)", "2:7: does not match its pattern: #[user/point :x 1 :y 2]"),
-        ("(list (point :x 1)...)", "2:1: not of type :sequence: #[user/point :x 1 :y 2]"),
+        ("(list (point :x 1)...)", "2:1: not of type :sequence or :table: #[user/point :x 1 :y 2]"),
         ("(with {:x 2} (point :x 1))", "2:1: not of type :table: #[user/point :x 1 :y 2]"),
         ("(without (point :x 1) :x)", "2:1: not of type :list or :table: #[user/point :x 1 :y 2]"),
         ("(only (point :x 1) :x)", "2:1: not of type :list or :table: #[user/point :x 1 :y 2]"),

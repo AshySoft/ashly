@@ -438,6 +438,10 @@ pub(crate) fn contents(value: &Value) -> u64 {
     hashed
 }
 
+pub(crate) fn flattened(table: &Table) -> Vec<Value> {
+    table.entries().flat_map(|(key, value)| [key.clone(), value.clone()]).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Body, Entry, MOST_FLAT, Node, Slot, Table};

@@ -22,7 +22,7 @@ use crate::record::Record;
 use crate::sleep::{duration, sleep};
 use crate::stack::{Stack, Window};
 use crate::strings::{Pieces, text_into};
-use crate::table::Table;
+use crate::table::{Table, flattened};
 use crate::urandom;
 use crate::value::{Cons, Float, Function, Symbol, Value};
 use crate::vector::{element, literal};
@@ -1306,6 +1306,15 @@ impl Interpreter {
                     Value::Cons(_) | Value::Empty => m.building().extend(items(&value).cloned()),
                     Value::Vector(vector) => m.building().extend(vector.values()),
                     _ => return Err(self.fail(Fault::NotAListOrVector(culprit(&value)))),
+                }
+            }
+            Slow::CallSplice => {
+                let value = m.pop();
+                match &value {
+                    Value::Cons(_) | Value::Empty => m.building().extend(items(&value).cloned()),
+                    Value::Vector(vector) => m.building().extend(vector.values()),
+                    Value::Table(table) => m.building().extend(flattened(table)),
+                    _ => return Err(self.fail(Fault::HoldsNothing(culprit(&value)))),
                 }
             }
             Slow::ListEnd => {

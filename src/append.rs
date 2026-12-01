@@ -5,6 +5,7 @@ use crate::builtins::cell_of;
 use crate::error::Fault;
 use crate::printer::culprit;
 use crate::value::Value;
+use crate::table::flattened;
 use crate::vector::{Bytes, Item, Vector, alike};
 
 enum Part<'a> {
@@ -46,21 +47,23 @@ fn numbers<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, Fault> {
     Ok(Part::Numbers(match value {
         Value::Vector(vector) => alike(vector, item)?,
         Value::Cons(_) | Value::Empty => Rc::new(Vector::of(item, items(value))?),
-        other => return Err(Fault::NotAListOrVector(culprit(other))),
+        Value::Table(table) => Rc::new(Vector::of(item, &flattened(table))?),
+        other => return Err(Fault::HoldsNothing(culprit(other))),
     }))
 }
 
 fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<(), Fault> {
-    let opens = |value: &Value| matches!(value, Value::Cons(_) | Value::Empty | Value::Vector(_));
+    let opens = |value: &Value| matches!(value, Value::Cons(_) | Value::Empty | Value::Vector(_) | Value::Table(_));
     let odd = values.iter().enumerate().find(|&(at, value)| is_spread(spread, at) && !opens(value));
     if let Some((_, odd)) = odd {
-        return Err(Fault::NotAListOrVector(culprit(odd)));
+        return Err(Fault::HoldsNothing(culprit(odd)));
     }
     let mut added = Value::Empty;
     for (at, value) in values.iter().enumerate().rev() {
         added = match value {
             _ if !is_spread(spread, at) => Value::cons(value.clone(), added, None),
             Value::Vector(vector) => onto(vector.values().collect(), added),
+            Value::Table(table) => onto(flattened(table), added),
             list if matches!(added, Value::Empty) => list.clone(),
             list => onto(items(list).cloned().collect(), added),
         };

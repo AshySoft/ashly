@@ -687,6 +687,17 @@ user> (call '#distance (list '(0 0) '(1 1))...)
 2
 ```
 
+A table spreads too, as its keys and values in order. Spread into a call, a table of keywords gives its keyword arguments, so a table can make a record:
+
+```ashly-repl
+user> (record point x y)
+#user/point
+user> (const where {:x 3 :y 4})
+#user/where
+user> (point where...)
+#[user/point :x 3 :y 4]
+```
+
 A backquote template spreads with `,@` instead:
 
 ```ashly-repl

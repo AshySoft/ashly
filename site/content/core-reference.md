@@ -296,8 +296,8 @@ user> (filter (is 'b) '(a b c))
 [`(call function argument...)`](#call)
 : What the function gives for the arguments
 
-[`sequence...`](#spread)
-: In a call, a sequence's elements as arguments
+[`value...`](#spread)
+: In a call, a sequence's elements or a table's keys and values as arguments
 
 [`(identity value)`](#identity)
 : Its argument
@@ -340,18 +340,21 @@ Calls a function held in a variable, or one named by a symbol: a core function b
 (call 'twice 4)       ; error: undefined function: #/twice
 ```
 
-### `sequence...` in a call {#spread}
+### `value...` in a call {#spread}
 
-The dots are written in the call itself. An argument followed by `...` has to be a sequence, and the call is the one with its elements written out. Any number of arguments can be spread. Only a function's call and the literal of a [vector](#vector-literal) spread: any other special form refuses the `...`, and a macro is given it as it stands.
+The dots are written in the call itself. An argument followed by `...` has to be a sequence or a table, and the call is the one with its elements written out, or a table's keys and values in its order. Any number of arguments can be spread, and a table of keywords spread into a call gives its keyword arguments. A [vector's](#vector-literal) literal and `,@` take sequences alone. Only a function's call and the literal of a [vector](#vector-literal) spread: any other special form refuses the `...`, and a macro is given it as it stands.
 
 ```ashly
-(list 1 '(2 3)... 4)            ; (1 2 3 4)
-(+ '(1 2 3)...)                 ; 6
-(max [1 2 3]...)                ; 3
-(call 'list '(1 2)... '(3)...)  ; (1 2 3)
+(list 1 '(2 3)... 4)                ; (1 2 3 4)
+(+ '(1 2 3)...)                     ; 6
+(max [1 2 3]...)                    ; 3
+(call 'list '(1 2)... '(3)...)      ; (1 2 3)
 (fn wrap (arguments...) (list arguments...))
-(wrap 1 2)                      ; (1 2)
-(list 5...)                     ; error: not of type :sequence: 5
+(wrap 1 2)                          ; (1 2)
+(list {:a 1 :b 2}...)               ; (:a 1 :b 2)
+(fn build (parts :separator " ") (list parts separator))
+(build '(1 2) {:separator "-"}...)  ; ((1 2) "-")
+(list 5...)                         ; error: not of type :sequence or :table: 5
 ```
 
 ### `(identity value)` {#identity}
