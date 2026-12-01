@@ -20,16 +20,16 @@ fn s_writes_any_value_as_the_printer_does() {
 }
 
 #[test]
-fn d_writes_an_integer_and_f_a_number_as_a_float() {
+fn d_writes_an_integer_and_f_a_float() {
     each(&[
         ("(format \"%d\" 1000000)", "\"1000000\""),
         ("(format \"%d\" (expt 2 70))", "\"1180591620717411303424\""),
         ("(format \"%f\" 3.14159)", "\"3.14159\""),
-        ("(format \"%f\" 3)", "\"3.0\""),
+        ("(format \"%f\" 3.0)", "\"3.0\""),
         ("(format \"%.2f\" 3.14159)", "\"3.14\""),
         ("(format \"%.2f\" 2.675)", "\"2.67\""),
         ("(format \"%.0f\" 2.5)", "\"2\""),
-        ("(format \"%.2f\" 3)", "\"3.00\""),
+        ("(format \"%.2f\" 3.0)", "\"3.00\""),
     ]);
 }
 
@@ -87,7 +87,9 @@ fn a_directive_and_its_value_must_agree() {
     each(&[
         ("(format \"%d\" 1.5)", "1:1: not of type :int: 1.5"),
         ("(format \"%x\" \"ff\")", "1:1: not of type :int: \"ff\""),
-        ("(format \"%f\" 'a)", "1:1: not of type :number: a"),
+        ("(format \"%f\" 'a)", "1:1: not of type :float: a"),
+        ("(format \"%f\" 3)", "1:1: not of type :float: 3"),
+        ("(format \"%.2f\" (expt 2 70))", "1:1: not of type :float: 1180591620717411303424"),
     ]);
 }
 

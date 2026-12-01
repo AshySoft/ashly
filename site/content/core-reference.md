@@ -1412,7 +1412,7 @@ Gives one string of the values, each in turn. A string stands as it is, a symbol
 
 ### `(format template value...)` {#format}
 
-Gives the template with each directive in it replaced by the next value, written as the directive says. `%s` writes any value whole and on one line, as the REPL shows it but with its digits ungrouped, so a string keeps its quotes and a keyword its colon. `%d` writes an integer, and `%f` a number as a float, with the decimals the REPL shows, or with as many as a `.` and a count say, rounded as [`decimals`](#decimals) rounds them. `%x` and `%b` write an integer in hexadecimal and in binary, after a `-` when it is below 0. `%%` writes `%` and `%n` a newline. To write the string out, give it to [`print`](#print).
+Gives the template with each directive in it replaced by the next value, written as the directive says. `%s` writes any value whole and on one line, as the REPL shows it but with its digits ungrouped, so a string keeps its quotes and a keyword its colon. `%d` writes an integer, and `%f` a float, with the decimals the REPL shows, or with as many as a `.` and a count say, rounded as [`decimals`](#decimals) rounds them. Neither takes a number of the other kind, so an integer goes to `%f` through [`float`](#float). `%x` and `%b` write an integer in hexadecimal and in binary, after a `-` when it is below 0. `%%` writes `%` and `%n` a newline. To write the string out, give it to [`print`](#print).
 
 A width after the `%` fills with spaces at the start, or with zeros after the sign when it starts with `0`. A `,` after the `%` groups the digits of `%d` and `%f` by thousands. A directive without a value, a value left over and a value of the wrong kind are errors.
 
@@ -1426,6 +1426,7 @@ A width after the `%` fills with spaces at the start, or with zeros after the si
 (format "%b" 15)              ; "1111"
 (format "%d%%" 50)            ; "50%"
 (format "%d and %d" 1)        ; error: no value for: %d
+(format "%.2f" 3)             ; error: not of type :float: 3
 ```
 
 ### `(decimals number count)` {#decimals}
