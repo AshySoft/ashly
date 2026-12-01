@@ -222,7 +222,7 @@
     ("for" "(for (target series) form more...)")
     ("format" "(format template value...)")
     ("gcd" "(gcd integer...)")
-    ("generator" "(generator series)")
+    ("generator" "(generator source)")
     ("generator?" "(generator? value)")
     ("gensym" "(gensym :prefix 'g)")
     ("get" "(get holder key more...)")
