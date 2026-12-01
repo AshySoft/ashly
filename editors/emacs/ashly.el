@@ -196,7 +196,7 @@
     ("dec" "(dec name :by 1)")
     ("decimals" "(decimals number count)")
     ("digit?" "(digit? string)")
-    ("distinct" "(distinct sequence)")
+    ("distinct" "(distinct series)")
     ("down-case" "(down-case string)")
     ("drop" "(drop series count)")
     ("drop-until" "(drop-until function series)")
