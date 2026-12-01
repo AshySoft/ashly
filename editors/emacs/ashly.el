@@ -473,9 +473,10 @@ A name written with `#/' always does.  A plain one does unless the buffer
 defines it or a `flet' around the call binds it."
   (let ((own (ashly--own-names)) (found nil))
     (while (and (not found) (re-search-forward regexp limit t))
-      (setq found (or (match-beginning 1)
-                      (not (or (member (match-string 2) own)
-                               (ashly--flet-binds-p (match-string 2) (match-beginning 0)))))))
+      (setq found (and (ashly--evaluated-p (match-beginning 0))
+                       (or (match-beginning 1)
+                           (not (or (member (match-string 2) own)
+                                    (ashly--flet-binds-p (match-string 2) (match-beginning 0))))))))
     found))
 
 (defun ashly--match-core-macro (limit)
@@ -486,21 +487,189 @@ defines it or a `flet' around the call binds it."
   "Find the next call of core's function before LIMIT."
   (ashly--match-core-call ashly--core-function-call limit))
 
+(defun ashly--elements (open limit &optional most)
+  "The start and end of each element of the list at OPEN before LIMIT.
+With MOST, at most that many."
+  (save-excursion
+    (goto-char (1+ open))
+    (let ((elements nil))
+      (while (progn (forward-comment (buffer-size))
+                    (and (< (point) limit)
+                         (not (eobp))
+                         (not (memq (char-after) '(?\) ?\] ?\})))
+                         (or (null most) (< (length elements) most))))
+        (let ((start (point)))
+          (forward-sexp)
+          (push (cons start (point)) elements)))
+      (nreverse elements))))
+
+(defun ashly--index (elements position)
+  "The index of the element of ELEMENTS holding POSITION, nil past them."
+  (seq-position elements position (lambda (element position)
+                                    (and (<= (car element) position) (< position (cdr element))))))
+
+(defun ashly--keyword-before-p (elements index &optional keyword)
+  "Whether the element of ELEMENTS before INDEX is a keyword.
+With KEYWORD, whether it is that one."
+  (let ((before (and index (> index 0) (nth (1- index) elements))))
+    (and before
+         (let ((text (buffer-substring-no-properties (car before) (cdr before))))
+           (if keyword (equal text keyword) (string-prefix-p ":" text))))))
+
+(defun ashly--child-context (context open child)
+  "The context of the form at CHILD in the list at OPEN, whose own is CONTEXT."
+  (let ((bracket (/= (char-after open) ?\()))
+    (pcase context
+      ('data 'data)
+      (`(template . ,_) context)
+      ('code
+       (if bracket
+           'code
+         (let* ((elements (ashly--elements open (1+ child) 4))
+                (index (ashly--index elements child))
+                (head (car elements))
+                (name (and head (buffer-substring-no-properties (car head) (cdr head)))))
+           (pcase name
+             ("quote" (if (eql index 0) 'code 'data))
+             ("backquote" (if (eql index 0) 'code '(template . 1)))
+             ("let" (if (eql index 1) 'bindings 'code))
+             ("for" (if (eql index 1) 'binding 'code))
+             ("flet" (if (eql index 1) 'functions 'code))
+             ("fn" (let ((params (if (and (nth 1 elements) (eq (char-after (car (nth 1 elements))) ?\()) 1 2)))
+                     (cond ((eql index params) 'params) ((eql index 1) 'data) (t 'code))))
+             ((or "macro" "method") (cond ((eql index 2) 'params) ((eql index 1) 'data) (t 'code)))
+             ((or "case" "typecase") (if (memql index '(0 1)) 'code 'clause))
+             ("record" (cond ((eql index 0) 'code) ((eql index 1) 'data) (t 'field)))
+             ("type-group" (if (eql index 0) 'code 'data))
+             ((or "with-gensyms" "once-only" "const" "block" "return") (if (eql index 1) 'data 'code))
+             (_ 'code)))))
+      ('bindings 'binding)
+      ('functions 'function)
+      ((or 'binding 'clause 'function)
+       (let ((index (ashly--index (ashly--elements open (1+ child) 3) child)))
+         (pcase context
+           ('binding (if (eql index 0) 'params 'code))
+           ('clause (if (eql index 0) 'data 'code))
+           (_ (pcase index (0 'data) (1 'params) (_ 'code))))))
+      ('params
+       (let ((elements (ashly--elements open (1+ child))))
+         (if (and (not bracket) (ashly--keyword-before-p elements (ashly--index elements child)))
+             'code
+           'params)))
+      ('field
+       (let ((elements (ashly--elements open (1+ child))))
+         (if (ashly--keyword-before-p elements (ashly--index elements child) ":default") 'code 'data)))
+      (_ 'code))))
+
+(defun ashly--prefixed (context position)
+  "CONTEXT as a quote, backquote or comma before POSITION changes it.
+A backquote makes a template, `(template . N)' N backquotes deep, and a
+comma takes one away, back to `code' at none."
+  (let ((before (char-before position)))
+    (cond ((eq context 'data) 'data)
+          ((eq before ?') (if (consp context) context 'data))
+          ((eq before ?`) (cons 'template (if (consp context) (1+ (cdr context)) 1)))
+          ((or (eq before ?,) (and (eq before ?@) (eq (char-before (1- position)) ?,)))
+           (cond ((not (consp context)) context)
+                 ((> (cdr context) 1) (cons 'template (1- (cdr context))))
+                 (t 'code)))
+          (t context))))
+
+(defvar-local ashly--contexts nil
+  "The context of each list `ashly--context' has asked about, by its start.")
+
+(defvar-local ashly--contexts-tick nil
+  "The `buffer-chars-modified-tick' at which `ashly--contexts' holds.")
+
+(defun ashly--list-context (open)
+  "The context of the list at OPEN, kept until the buffer changes."
+  (unless (eql ashly--contexts-tick (buffer-chars-modified-tick))
+    (setq ashly--contexts (make-hash-table)
+          ashly--contexts-tick (buffer-chars-modified-tick)))
+  (or (gethash open ashly--contexts)
+      (puthash open (ashly--form-context open) ashly--contexts)))
+
+(defun ashly--form-context (position)
+  "The context of the form at POSITION, found from the list around it."
+  (let ((parent (nth 1 (save-excursion (syntax-ppss position)))))
+    (ashly--prefixed (if parent
+                         (ashly--child-context (ashly--list-context parent) parent position)
+                       'code)
+                     position)))
+
+(defun ashly--context (position)
+  "Where the form at POSITION stands: `code' where it is evaluated, `data'
+where it is quoted, a `case' value or a definition's name, a template
+inside a backquote, and otherwise the part of a binding it is: `params',
+`binding', `bindings', `function', `functions', `clause' or `field'."
+  (save-excursion
+    (save-match-data
+      (condition-case nil
+          (if (eq (char-after position) ?\()
+              (ashly--list-context position)
+            (ashly--form-context position))
+        (scan-error 'code)))))
+
+(defun ashly--evaluated-p (position)
+  "Whether the form at POSITION is evaluated."
+  (eq (ashly--context position) 'code))
+
+(defun ashly--match-evaluated (regexp limit)
+  "Find the next match of REGEXP before LIMIT that is evaluated."
+  (let ((found nil))
+    (while (and (not found) (re-search-forward regexp limit t))
+      (setq found (ashly--evaluated-p (match-beginning 0))))
+    found))
+
+(defconst ashly--definition-form
+  (concat "(\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  "A regular expression matching a function's definition and its name.")
+
+(defconst ashly--constant-form
+  (concat "(\\(const\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  "A regular expression matching a constant's definition and its name.")
+
+(defconst ashly--type-form
+  (concat "(\\(record\\|type-group\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  "A regular expression matching a type's definition and its name.")
+
+(defconst ashly--special-form
+  (concat "(" (regexp-opt (append ashly-special-forms ashly-defining-forms) 'symbols))
+  "A regular expression matching a special or defining form.")
+
+(defconst ashly--core-constant
+  (concat "\\_<\\(?:#/\\)?\\(" (regexp-opt ashly-core-constants) "\\)\\_>")
+  "A regular expression matching a core constant's name, its `#/' allowed.")
+
+(defun ashly--match-definition-form (limit)
+  "Find the next evaluated function definition before LIMIT."
+  (ashly--match-evaluated ashly--definition-form limit))
+
+(defun ashly--match-constant-form (limit)
+  "Find the next evaluated constant definition before LIMIT."
+  (ashly--match-evaluated ashly--constant-form limit))
+
+(defun ashly--match-type-form (limit)
+  "Find the next evaluated type definition before LIMIT."
+  (ashly--match-evaluated ashly--type-form limit))
+
+(defun ashly--match-special-form (limit)
+  "Find the next evaluated special or defining form before LIMIT."
+  (ashly--match-evaluated ashly--special-form limit))
+
+(defun ashly--match-core-constant (limit)
+  "Find the next core constant read as a value before LIMIT."
+  (ashly--match-evaluated ashly--core-constant limit))
+
 (defconst ashly-font-lock-keywords
-  `((,(concat "(\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
-     (1 'font-lock-keyword-face) (2 'font-lock-function-name-face))
-    (,(concat "(\\(const\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
-     (1 'font-lock-keyword-face) (2 'font-lock-constant-face))
-    (,(concat "(\\(record\\|type-group\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
-     (1 'font-lock-keyword-face) (2 'font-lock-type-face))
-    (,(concat "(" (regexp-opt (append ashly-special-forms ashly-defining-forms) 'symbols))
-     (1 'font-lock-keyword-face))
+  `((ashly--match-definition-form (1 'font-lock-keyword-face) (2 'font-lock-function-name-face))
+    (ashly--match-constant-form (1 'font-lock-keyword-face) (2 'font-lock-constant-face))
+    (ashly--match-type-form (1 'font-lock-keyword-face) (2 'font-lock-type-face))
+    (ashly--match-special-form (1 'font-lock-keyword-face))
     (ashly--match-core-macro (2 'font-lock-keyword-face))
     (ashly--match-core-function (2 'font-lock-builtin-face))
-    (,(regexp-opt (append ashly-core-constants '("true" "false")) 'symbols)
-     (0 'font-lock-constant-face))
-    (,(concat "\\_<#/\\(" (regexp-opt ashly-core-constants) "\\)\\_>")
-     (1 'font-lock-constant-face))
+    (ashly--match-core-constant (1 'font-lock-constant-face))
+    (,(regexp-opt '("true" "false") 'symbols) (0 'font-lock-constant-face))
     ("\\_<:[^][(){}\"'`,; \t\n]+" (0 'font-lock-builtin-face))
     ("\\_<\\(#\\(?:[^][(){}\"'`,; \t\n/]*/\\)*\\)" (1 'font-lock-preprocessor-face))
     (,ashly--number (0 'font-lock-number-face))
