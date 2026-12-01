@@ -694,15 +694,17 @@ Compares values of any kind, different kinds never being equal. Lists are equal 
 
 ### `(~= x y :rel 0.000001 :abs 0.000001)` {#~=}
 
-Tells whether two numbers are no further apart than `:abs`, or than `:rel` times the one further from 0. Of two vectors of one length it tells whether that is so at every position, and vectors of different lengths give `false`.
+Tells whether two numbers are no further apart than `:abs`, or than `:rel` times the one further from 0. Of two vectors of one length it tells whether that is so at every position, and vectors of different lengths give `false`. It works in floats, and exactly when a number is too large for a float, so a large integer is compared by its value and never refused.
 
 ```ashly
-(= (+ 0.1 0.2) 0.3)       ; false
-(~= (+ 0.1 0.2) 0.3)      ; true
-(~= (- (* 3 0.1) 0.3) 0)  ; true
-(~= 1 1.0001)             ; false
-(~= 1 1.0001 :rel 0.001)  ; true
-(~= [(+ 0.1 0.2)] [0.3])  ; true
+(= (+ 0.1 0.2) 0.3)                      ; false
+(~= (+ 0.1 0.2) 0.3)                     ; true
+(~= (- (* 3 0.1) 0.3) 0)                 ; true
+(~= 1 1.0001)                            ; false
+(~= 1 1.0001 :rel 0.001)                 ; true
+(~= [(+ 0.1 0.2)] [0.3])                 ; true
+(~= (expt 2 2000) (+ (expt 2 2000) 1))   ; true
+(~= 1 (expt 2 2000))                     ; false
 ```
 
 ### `(< value more...)`<br>`(> value more...)`<br>`(<= value more...)`<br>`(>= value more...)` {#less}

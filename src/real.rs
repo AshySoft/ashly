@@ -1,8 +1,15 @@
+use std::cmp::Ordering;
+
+use num_bigint::BigInt;
+use num_traits::{Float as _, Signed as _};
+
 use crate::builtins::option;
 use crate::error::Fault;
-use crate::numbers::float;
+use crate::numbers::{Number, float, number, order};
 use crate::printer::culprit;
 use crate::value::{Float, Symbol, Value};
+
+const SCALE: usize = 1075;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Domain {
@@ -33,19 +40,56 @@ pub(crate) fn arctangent(y: &Value, options: &[Value]) -> Result<Value, Fault> {
 }
 
 pub(crate) fn near(x: &Value, y: &Value, rel: &Value, abs: &Value) -> Result<bool, Fault> {
-    let (rel, abs) = (tolerance(rel)?, tolerance(abs)?);
-    let near = |x: f64, y: f64| (x - y).abs() <= abs.max(rel * x.abs().max(y.abs()));
+    tolerance(rel)?;
+    tolerance(abs)?;
     if let (Value::Vector(x), Value::Vector(y)) = (x, y)
         && let (Some(xs), Some(ys)) = (x.floats(), y.floats())
     {
-        return Ok(xs.len() == ys.len() && xs.into_iter().zip(ys).all(|(x, y)| near(x, y)));
+        if xs.len() != ys.len() {
+            return Ok(false);
+        }
+        if let (Ok(rel), Ok(abs)) = (float(rel), float(abs)) {
+            return Ok(xs.into_iter().zip(ys).all(|(x, y)| close(x, y, rel, abs)));
+        }
+        let float = |float| Value::Float(Float::new(float));
+        return xs
+            .into_iter()
+            .zip(ys)
+            .try_fold(true, |near, (x, y)| Ok(near && exactly_near(&float(x), &float(y), rel, abs)?));
     }
-    Ok(near(float(x)?, float(y)?))
+    match (float(x), float(y), float(rel), float(abs)) {
+        (Ok(x), Ok(y), Ok(rel), Ok(abs)) => Ok(close(x, y, rel, abs)),
+        _ => exactly_near(x, y, rel, abs),
+    }
 }
 
-fn tolerance(value: &Value) -> Result<f64, Fault> {
-    match float(value)? {
-        ..0.0 => Err(Fault::BelowZero(culprit(value))),
-        tolerance => Ok(tolerance),
+fn close(x: f64, y: f64, rel: f64, abs: f64) -> bool {
+    (x - y).abs() <= abs.max(rel * x.abs().max(y.abs()))
+}
+
+fn exactly_near(x: &Value, y: &Value, rel: &Value, abs: &Value) -> Result<bool, Fault> {
+    let (x, y, rel, abs) = (scaled(x)?, scaled(y)?, scaled(rel)?, scaled(abs)?);
+    let apart = (&x - &y).abs() << SCALE;
+    Ok(apart <= (abs << SCALE).max(rel * x.abs().max(y.abs())))
+}
+
+fn scaled(value: &Value) -> Result<BigInt, Fault> {
+    match number(value).ok_or_else(|| Fault::NotANumber(culprit(value)))? {
+        Number::Integer(integer) => Ok(BigInt::from(integer) << SCALE),
+        Number::Big(integer) => Ok(integer << SCALE),
+        Number::Float(float) => {
+            let (mantissa, exponent, sign) = float.integer_decode();
+            let magnitude = BigInt::from(mantissa)
+                << usize::try_from(i32::from(exponent) + 1075).expect("a float's exponent is above -1075");
+            Ok(if sign < 0 { -magnitude } else { magnitude })
+        }
+    }
+}
+
+fn tolerance(value: &Value) -> Result<(), Fault> {
+    let tolerance = number(value).ok_or_else(|| Fault::NotANumber(culprit(value)))?;
+    match order(tolerance, Number::Integer(0)) {
+        Ordering::Less => Err(Fault::BelowZero(culprit(value))),
+        _ => Ok(()),
     }
 }

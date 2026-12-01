@@ -145,7 +145,6 @@ fn an_integer_past_the_greatest_float_is_out_of_range_for_one() {
         "(sqrt (expt 10 400))",
         "(float (expt 10 400))",
         "(expt 2.0 (expt 10 400))",
-        "(~= 1 (expt 10 400))",
     ] {
         assert_eq!(load(form), format!("1:1: float out of range: 10{}", "_000".repeat(133)), "{form}");
     }
@@ -724,6 +723,33 @@ fn nearly_equal_numbers_differ_within_a_tolerance() {
     each(&[("(~= -9223372036854775808 9223372036854775807)", "false"), ("(~= 1000000000000.0 1000000000001)", "true")]);
     let big = format!("1{}.0", "0".repeat(308));
     each(&[(&format!("(~= {big} -{big})"), "false"), (&format!("(~= {big} {big})"), "true")]);
+}
+
+#[test]
+fn nearly_equal_compares_exactly_when_a_number_is_past_the_greatest_float() {
+    each(&[
+        ("(~= (expt 2 2000) (expt 2 2000))", "true"),
+        ("(~= (expt 2 2000) (+ (expt 2 2000) 1))", "true"),
+        ("(~= (expt 2 2000) (+ (expt 2 2000) 1) :rel 0 :abs 0)", "false"),
+        ("(~= (expt 2 2000) (+ (expt 2 2000) 1) :rel 0 :abs 1)", "true"),
+        ("(~= (expt 2 2000) (+ (expt 2 2000) 1) :rel 0 :abs 0.5)", "false"),
+        ("(~= (- (expt 2 2000)) (expt 2 2000))", "false"),
+        ("(~= 1 (expt 10 400))", "false"),
+        ("(~= float-max (expt 10 400))", "false"),
+        ("(~= (expt 10 400) (+ (expt 10 400) (expt 10 395)))", "false"),
+        ("(~= (expt 10 400) (+ (expt 10 400) (expt 10 393)))", "true"),
+        ("(~= 0.1 0.1000001 :rel 0 :abs (expt 10 400))", "true"),
+        ("(~= 0 0 :rel (expt 10 400) :abs 0)", "true"),
+        ("(~= (expt 10 400) (+ (expt 10 400) 1) :rel 0 :abs (expt 0.5 1074))", "false"),
+        ("(~= (expt 10 400) (expt 10 400) :rel 0 :abs (expt 0.5 1074))", "true"),
+        ("(~= 1.5 -2.25 :rel (expt 10 400) :abs 0)", "true"),
+        ("(~= 0.0000001 0 :rel (expt 10 400) :abs 0)", "true"),
+        ("(~= 0.000001 0.000002 :rel 0 :abs (expt 10 400))", "true"),
+        ("(~= [1.0 2.0] [1.5 2.0] :abs (expt 10 400))", "true"),
+        ("(~= [1.0 2.0] [1.5 2.0] :rel 0 :abs (expt 2 2000))", "true"),
+        ("(~= [1.0 2.0] [1.0 2.0 3.0] :abs (expt 10 400))", "false"),
+        ("(~= 1 1 :rel (- (expt 10 400)))", &format!("1:1: below 0: -10{}", "_000".repeat(133))),
+    ]);
 }
 
 #[test]
