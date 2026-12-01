@@ -70,6 +70,15 @@
     (t :inherit font-lock-string-face))
   "Face of the text a script prints in the REPL, as SLY's REPL shows it.")
 
+(defface ashly-core-function-face '((t :inherit font-lock-builtin-face))
+  "Face of a call's name when it calls one of core's functions.")
+
+(defface ashly-definition-face '((t :inherit font-lock-function-name-face))
+  "Face of the name `fn', `macro' or `method' defines.")
+
+(defface ashly-module-face '((t :inherit font-lock-preprocessor-face))
+  "Face of a name's `#module/' prefix, `#/' included.")
+
 ;;;; Names
 
 (defconst ashly-special-forms
@@ -662,16 +671,16 @@ inside a backquote, and otherwise the part of a binding it is: `params',
   (ashly--match-evaluated ashly--core-constant limit))
 
 (defconst ashly-font-lock-keywords
-  `((ashly--match-definition-form (1 'font-lock-keyword-face) (2 'font-lock-function-name-face))
+  `((ashly--match-definition-form (1 'font-lock-keyword-face) (2 'ashly-definition-face))
     (ashly--match-constant-form (1 'font-lock-keyword-face) (2 'font-lock-constant-face))
     (ashly--match-type-form (1 'font-lock-keyword-face) (2 'font-lock-type-face))
     (ashly--match-special-form (1 'font-lock-keyword-face))
     (ashly--match-core-macro (2 'font-lock-keyword-face))
-    (ashly--match-core-function (2 'font-lock-builtin-face))
+    (ashly--match-core-function (2 'ashly-core-function-face))
     (ashly--match-core-constant (1 'font-lock-constant-face))
     (,(regexp-opt '("true" "false") 'symbols) (0 'font-lock-constant-face))
     ("\\_<:[^][(){}\"'`,; \t\n]+" (0 'font-lock-builtin-face))
-    ("\\_<\\(#\\(?:[^][(){}\"'`,; \t\n/]*/\\)*\\)" (1 'font-lock-preprocessor-face))
+    ("\\_<\\(#\\(?:[^][(){}\"'`,; \t\n/]*/\\)*\\)" (1 'ashly-module-face))
     (,ashly--number (0 'font-lock-number-face))
     ("[^ \t\n(]\\(\\.\\.\\.\\)\\_>" (1 'font-lock-keyword-face)))
   "Highlighting of `ashly-mode'.")
