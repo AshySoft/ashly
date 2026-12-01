@@ -319,7 +319,8 @@ impl<'a> Compiler<'a> {
                 | (Builtin::First | Builtin::Rest | Builtin::Empty | Builtin::Not, [_])
                 | (Builtin::Get, [_, _])
         );
-        if !operates || !self.fits(3) {
+        let keyed = matches!((builtin, arguments), (Builtin::Get, [_, Node { kind: Kind::Constant(_), .. }]));
+        if !operates || !self.fits(3) || keyed && self.state().code.constants.len() >= usize::from(Slot::MAX) {
             return false;
         }
         let depth = self.state().depth;

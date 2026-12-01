@@ -245,3 +245,10 @@ fn a_table_grown_past_its_first_keys_is_equal_to_one_that_was_not() {
     assert_eq!(load("(only {a 1 b 2 c 3} 'c 'z 'a 'c)"), "{a 1 c 3}");
     assert_eq!(load("(only {a 1} '(b))"), "1:1: not a key: (b)");
 }
+
+#[test]
+fn a_function_holding_65_536_constants_or_more_reads_and_puts_keys() {
+    let many = r#"(macro many () `(list ,@(map (fn (i) (string "s" i)) (range 1 70000))))"#;
+    let reads = "(fn f (t v) (many) (list (get t :a) (get v 0) (get v 2) (put t :a 3)))";
+    assert_eq!(load(&format!("{many} {reads} (f {{:a 1}} [5 6 7])")), "(1 5 7 {:a 3})");
+}
