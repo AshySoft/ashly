@@ -186,7 +186,7 @@
     ("chain" "(chain series)")
     ("character" "(character code-point)")
     ("code" "(code string)")
-    ("collect" "(collect series)")
+    ("collect" "(collect series :as ())")
     ("compose" "(compose function more...)")
     ("cons" "(cons value list)")
     ("const" "(const name value)")
