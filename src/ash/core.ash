@@ -238,13 +238,28 @@
       (generator (collect source))
       (for (_ source) ())))
 
-(fn collect (series)
-  (if (list? series)
-      series
-      (let ((made ()))
-        (for (item series)
-          (set made (cons item made)))
-        (reverse made))))
+(fn collect (series :as ())
+  (let ((made (inner into as)))
+    (if (list? made)
+        (if (list? series)
+            series
+            (begin
+              (for (item series)
+                (set made (cons item made)))
+              (reverse made)))
+        (vector? made)
+        (if (and (vector? series) (= (vector-type series) (vector-type made)))
+            series
+            (begin
+              (for (item series)
+                (set made (append made item)))
+              made))
+        (if (table? series)
+            series
+            (begin
+              (for ((key value) series)
+                (set made (put made key value)))
+              made)))))
 
 (fn next (generator)
   (let ((end (inner end generator)))

@@ -191,6 +191,7 @@ pub(crate) enum Fault {
     NotAListOrVector(Culprit),
     TooLong,
     VectorTooLong,
+    NotEmpty(Culprit),
     NotASequence(Culprit),
     NothingToReplace(Culprit),
     NothingToSplitAt(Culprit),
@@ -360,6 +361,7 @@ impl Fault {
             | Self::Mixed(_)
             | Self::TooLong
             | Self::VectorTooLong
+            | Self::NotEmpty(_)
             | Self::NothingToReplace(_)
             | Self::NothingToSplitAt(_)
             | Self::NotOneArgument(_)
@@ -572,6 +574,7 @@ impl Display for Fault {
             Self::NotAListOrString(value) => write!(f, "not of type :sequence or :string: {value}"),
             Self::TooLong => f.write_str("string too long"),
             Self::VectorTooLong => f.write_str("vector too long"),
+            Self::NotEmpty(value) => write!(f, "not empty: {value}"),
             Self::HoldsNothing(value) => write!(f, "not of type :sequence or :table: {value}"),
             Self::NotKeyed(value) => write!(f, "not of type :sequence, :table or a record: {value}"),
             Self::NotAMappingOrRecord(value) => write!(f, "not of type :list, :table or a record: {value}"),

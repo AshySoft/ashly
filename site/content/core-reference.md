@@ -1980,8 +1980,8 @@ x
 [`(generator source)`](#generator)
 : A generator calling a function, or of a series' items
 
-[`(collect series)`](#collect)
-: A list of the items
+[`(collect series :as ())`](#collect)
+: A list, a vector or a table of the items
 
 [`(next generator)`](#next)
 : Its next item
@@ -2015,14 +2015,17 @@ Makes a generator from a function of one argument, or from a [series](#series), 
 (generator (fn (a b) a))                                              ; error: not a function of one argument: #[function]
 ```
 
-### `(collect series)` {#collect}
+### `(collect series :as ())` {#collect}
 
-Gives a list of a series' items. A list is given back as it is. To gather from a generator that never ends, [`take`](#take) as many items as you want first, since `take` asks a generator for no more.
+Gives a list of a series' items, or a [vector](#vectors) or a [table](#mappings) of them when `:as` is an empty one. A vector takes the type of the one given, as `[:uint8]` or `['#pixel]` for [records](#record-vectors), and its items go in as [`append`](#append) adds them. A table takes `(key value)` lists, as going over a table gives them, and a later key's value replaces an earlier one's. A series already of that kind is given back as it is. To gather from a generator that never ends, [`take`](#take) as many items as you want first, since `take` asks a generator for no more.
 
 ```ashly
-(collect (map 'abs (generator '(-1 2 -3))))  ; (1 2 3)
-(collect 3)                                  ; (0 1 2)
-(collect (take (generator (always 0)) 2))    ; (0 0)
+(collect (map 'abs (generator '(-1 2 -3))))      ; (1 2 3)
+(collect 3)                                      ; (0 1 2)
+(collect (take (generator (always 0)) 2))        ; (0 0)
+(collect (take (repeat 0) 4) :as [:uint8])       ; [:uint8 0 0 0 0]
+(collect (zip '(a b a) '(1 2 3)) :as {})         ; {a 3 b 2}
+(collect '(1 2) :as [1 2])                       ; error: not empty: [1 2]
 ```
 
 ### `(next generator)` {#next}

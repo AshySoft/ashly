@@ -136,6 +136,29 @@ fn collect_gives_a_list_of_a_series_items() {
 }
 
 #[test]
+fn collect_makes_a_vector_or_a_table_as_its_as_says() {
+    each(&[
+        ("(list (collect (counter 3) :as ()) (collect (counter 3) :as [:uint8]) (collect 3 :as [:float]))", "((1 2 3) [:uint8 1 2 3] [0.0 1.0 2.0])"),
+        ("(collect (zip '(a b a) (counter 3)) :as {})", "{a 3 b 2}"),
+        ("(let ((v [:uint8 1 2]) (t {a 1})) (list (collect v :as [:uint8]) (collect v :as [:int64]) (collect t :as {})))", "([:uint8 1 2] [1 2] {a 1})"),
+        ("(record px (r :uint8)) (collect (list (px :r 1) (px :r 2)) :as ['#px])", "[#user/px #[:r 1] #[:r 2]]"),
+        ("(length (collect (take (generator (always 0)) 20000) :as [:uint8]))", "20_000"),
+    ]);
+}
+
+#[test]
+fn collect_refuses_an_as_that_is_not_empty_or_of_another_kind() {
+    each(&[
+        ("(collect '(1 2) :as [1 2])", "2:1: not empty: [1 2]"),
+        ("(collect '(1 2) :as '(0))", "2:1: not empty: (0)"),
+        ("(collect '(1 2) :as {a 1})", "2:1: not empty: {a 1}"),
+        ("(collect '(1 2) :as \"\")", "2:1: not of type :sequence or :table: \"\""),
+        ("(collect '(1 300) :as [:uint8])", "2:1: out of range for uint8: 300"),
+        ("(collect '((a 1) b) :as {})", "2:1: does not match its pattern: b"),
+    ]);
+}
+
+#[test]
 fn generators_wrap_one_another() {
     let partitioned = "(fn partitioned (n next)
         (generator (fn (end)
@@ -229,7 +252,7 @@ fn collect_takes_no_count_and_gathers_from_an_endless_generator_through_take() {
             "(let ((asked 0)) (list (collect (take (generator (fn (end) (set asked (+ asked 1)) asked)) 3)) asked))",
             "((1 2 3) 3)",
         ),
-        ("(collect '(a b) :n 1)", "2:1: wrong number of arguments: collect"),
+        ("(collect '(a b) :n 1)", "2:1: unknown keyword: :n"),
     ]);
 }
 

@@ -45,6 +45,7 @@ pub(crate) enum Builtin {
     AppendAll(u32),
     Vector,
     Fill,
+    Into,
     VectorOf,
     VectorType,
     Rows,
@@ -191,6 +192,7 @@ impl Builtin {
             "zip" => Self::Zip,
             "vector" => Self::Vector,
             "fill" => Self::Fill,
+            "into" => Self::Into,
             "rows" => Self::Rows,
             "literal" => Self::Literal,
             "join" => Self::Join,
@@ -672,6 +674,7 @@ pub(crate) fn compute(
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Vector, [name, series]) => vector(name, series, symbols),
         (Builtin::Fill, [name, count, value]) => filled(name, count, value, symbols),
+        (Builtin::Into, [into]) => empty_into(into),
         (Builtin::VectorOf, [name @ Value::Symbol(_), records @ ..]) => of_records(name, records, symbols),
         (Builtin::VectorOf, [element, numbers @ ..]) => made(element, numbers),
         (Builtin::Rows, [values]) => rows(values),
@@ -879,6 +882,17 @@ fn unsigned(limit: &Value) -> Result<Value, Fault> {
 fn positive(count: &Value) -> Result<usize, Fault> {
     let positive = usize::try_from(whole(count)?).ok().filter(|&positive| positive > 0);
     positive.ok_or_else(|| Fault::CountBelowOne(culprit(count)))
+}
+
+fn empty_into(into: &Value) -> Result<Value, Fault> {
+    let empty = match into {
+        Value::Empty => true,
+        Value::Cons(_) => false,
+        Value::Vector(vector) => vector.length() == 0,
+        Value::Table(table) => table.length() == 0,
+        other => return Err(Fault::HoldsNothing(culprit(other))),
+    };
+    if empty { Ok(into.clone()) } else { Err(Fault::NotEmpty(culprit(into))) }
 }
 
 pub(crate) fn natural(count: &Value) -> Result<usize, Fault> {
