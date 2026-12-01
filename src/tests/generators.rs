@@ -1,4 +1,7 @@
-use super::{DEPTH_LIMIT, LONG, digits, load};
+use std::rc::Rc;
+
+use super::{DEPTH_LIMIT, LONG, digits, interpreter, load};
+use crate::Value;
 
 const COUNTER: &str = "(fn counter (last) (let ((n 0)) (generator (fn (end) (if (< n last) (set n (+ n 1)) end)))))";
 
@@ -156,6 +159,34 @@ fn collect_refuses_an_as_that_is_not_empty_or_of_another_kind() {
         ("(collect '(1 300) :as [:uint8])", "2:1: out of range for uint8: 300"),
         ("(collect '((a 1) b) :as {})", "2:1: does not match its pattern: b"),
     ]);
+}
+
+#[test]
+fn a_generator_of_a_series_steps_through_it_and_every_reader_shares_its_place() {
+    each(&[
+        (
+            "(list (collect (generator \"h\u{e9}llo\")) (collect (generator {a 1 b 2})) (collect (generator 3)) (collect (generator ())))",
+            "((\"h\" \"\u{e9}\" \"l\" \"l\" \"o\") ((a 1) (b 2)) (0 1 2) ())",
+        ),
+        (
+            "(let ((g (generator [:uint8 1 2 3 4 5]))) (list (next g) (call g 'end) (collect (take g 1)) (let ((seen ())) (for (x g) (set seen (cons x seen))) seen) (call g 'end)))",
+            "(1 2 (3) (5 4) end)",
+        ),
+        ("(let ((g (generator '(1 2 3)))) (list (collect (zip '(a b) g)) (next g)))", "(((a 1) (b 2)) 3)"),
+        ("(let ((g (generator (expt 2 70)))) (list (next g) (next g)))", "(0 1)"),
+        ("(let ((g (generator '(1)))) (list g (next g)))", "(#[generator in #/generator] 1)"),
+        ("(call (generator '(1 2)))", "2:1: wrong number of arguments: fn"),
+        ("(let ((g (generator '(1 2)))) (call g 1 2))", "2:31: wrong number of arguments: fn"),
+        ("(length (collect (generator (collect 30000))))", "30_000"),
+    ]);
+}
+
+#[test]
+fn a_cycle_through_a_generator_of_a_series_is_freed_when_its_call_returns() {
+    let mut interpreter = interpreter();
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
+    interpreter.load("(let ((kept held) (a 1)) (set a (generator (list (fn () a) kept))) 1)").unwrap();
+    assert_eq!(Rc::strong_count(&held), 2);
 }
 
 #[test]

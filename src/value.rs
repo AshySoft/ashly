@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -15,6 +15,7 @@ use crate::reader::DOTS;
 use crate::record::{Constructor, Record, Type};
 use crate::table::{Entry, Node, Table};
 use crate::vector::{ELEMENTS, Element, Vector};
+use crate::walk::Place;
 
 pub enum Value {
     Empty,
@@ -61,6 +62,7 @@ pub struct Function {
     pub(crate) code: Rc<Code>,
     pub(crate) env: Option<Rc<Env>>,
     pub(crate) generator: bool,
+    pub(crate) walk: Option<RefCell<Place>>,
 }
 
 #[derive(Default)]

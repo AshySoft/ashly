@@ -223,20 +223,7 @@
       source
       (fn? source)
       (inner generator source)
-      (list? source)
-      (generator (fn (end)
-                   (if (empty? source)
-                       end
-                       (let ((item (first source)))
-                         (set source (rest source))
-                         item))))
-      (int? source)
-      (let ((n -1))
-        (generator (fn (end)
-                     (if (< (+ n 1) source) (set n (+ n 1)) end))))
-      (or (table? source) (string? source) (vector? source))
-      (generator (collect source))
-      (for (_ source) ())))
+      (inner walker source (fn (end) (inner malformed 'generator)))))
 
 (fn distinct (series)
   (if (generator? series)

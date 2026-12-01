@@ -76,6 +76,9 @@ impl Node {
             Self::Function(function) => {
                 into.extend(function.env.clone().map(Self::Env));
                 into.push(Self::Code(Rc::clone(&function.code)));
+                if let Some(walk) = &function.walk {
+                    into.extend(walk.borrow().iter().filter_map(Self::of));
+                }
             }
             Self::Code(code) => {
                 into.extend(code.constants.iter().filter_map(Self::of));

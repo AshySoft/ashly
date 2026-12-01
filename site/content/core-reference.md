@@ -2012,7 +2012,7 @@ A chain of series functions begun with a generator gives a generator at each ste
 
 ### `(generator source)` {#generator}
 
-Makes a generator from a function of one argument, or from a [series](#series), giving its items one at a time. The function is called for each item with a value standing for the end, and gives the next item, or that value once there are no more. A generator is given back as it is.
+Makes a generator from a function of one argument, or from a [series](#series), giving its items one at a time without making a list of them. The function is called for each item with a value standing for the end, and gives the next item, or that value once there are no more. A generator is given back as it is.
 
 ```ashly
 (let ((n 0))

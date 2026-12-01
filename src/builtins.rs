@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::f64::consts::PI;
 use std::iter;
@@ -25,8 +26,8 @@ use crate::strings::{cased, character, code, decimals, every, join, pad, recase,
 use crate::value::{Cons, Float, Function, Symbol, Symbols, Value};
 use crate::vector::{Element, Item, element, filled, made, of, of_records, vector};
 use crate::walk::{
-    advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, take,
-    zip,
+    advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, start,
+    take, zip,
 };
 
 pub(crate) const OPERAND: &str = "an identity stands in for a missing operand";
@@ -47,6 +48,7 @@ pub(crate) enum Builtin {
     Fill,
     Into,
     Keyable,
+    Walker,
     VectorOf,
     VectorType,
     Rows,
@@ -196,6 +198,7 @@ impl Builtin {
             "into" => Self::Into,
             "distinct" => Self::Distinct,
             "key?" => Self::Keyable,
+            "walker" => Self::Walker,
             "rows" => Self::Rows,
             "literal" => Self::Literal,
             "join" => Self::Join,
@@ -678,6 +681,7 @@ pub(crate) fn compute(
         (Builtin::Fill, [name, count, value]) => filled(name, count, value, symbols),
         (Builtin::Into, [into]) => empty_into(into),
         (Builtin::Keyable, [value]) => Ok(truth(value.is_key())),
+        (Builtin::Walker, [series, fallback]) => walker(series, fallback),
         (Builtin::VectorOf, [name @ Value::Symbol(_), records @ ..]) => of_records(name, records, symbols),
         (Builtin::VectorOf, [element, numbers @ ..]) => made(element, numbers),
         (Builtin::Rows, [values]) => rows(values),
@@ -1177,7 +1181,13 @@ fn generator_of(function: &Rc<Function>) -> Result<Value, Fault> {
     if code.required != 1 && !(code.more && code.required == 0) {
         return Err(Fault::NotOneArgument(culprit(Value::Function(Rc::clone(function)))));
     }
-    Ok(Value::Function(Rc::new(Function { code: Rc::clone(code), env: function.env.clone(), generator: true })))
+    Ok(Value::Function(Rc::new(Function { code: Rc::clone(code), env: function.env.clone(), generator: true, walk: None })))
+}
+
+fn walker(series: &Value, fallback: &Value) -> Result<Value, Fault> {
+    let Value::Function(fallback) = fallback else { unreachable!("core gives a walker its fallback function") };
+    let walk = Some(RefCell::new(start(series.clone())?));
+    Ok(Value::Function(Rc::new(Function { code: Rc::clone(&fallback.code), env: None, generator: true, walk })))
 }
 
 fn type_at(value: &Value) -> usize {

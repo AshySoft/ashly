@@ -74,6 +74,7 @@ enum Target {
 enum Quick {
     Code(Rc<Code>, Option<Rc<Env>>),
     Builtin(Builtin),
+    Walk(Rc<Function>),
 }
 
 impl Frame {
@@ -191,6 +192,13 @@ impl Machine {
             }
         }
         fits
+    }
+
+    fn walked(&mut self, function: &Function) {
+        let walk = function.walk.as_ref().expect("only a walker walks");
+        let end = self.pop();
+        let item = advance(&mut walk.borrow_mut());
+        self.stack.push(item.unwrap_or(end));
     }
 
     fn matched_table(&mut self, value: &Value, keys: &[Value]) -> bool {
@@ -379,7 +387,7 @@ impl Machine {
     fn closure(&self, function: usize) -> Rc<Function> {
         let nested = &self.current.code.functions[function];
         let env = (!nested.captures.is_empty()).then(|| self.capture(None, &nested.captures));
-        Rc::new(Function { code: Rc::clone(&nested.code), env, generator: false })
+        Rc::new(Function { code: Rc::clone(&nested.code), env, generator: false, walk: None })
     }
 
     fn member(&self, group: Access, member: usize) -> (Rc<Code>, Rc<Env>) {
@@ -856,6 +864,12 @@ impl Interpreter {
             let builtin = code.sides[self.machine.current.pc - 1].builtin as usize;
             return self.dispatch(&code.builtins[builtin], count, tail);
         };
+        if function.walk.is_some() && count == 2 {
+            let function = Rc::clone(function);
+            drop(self.machine.extract(start));
+            self.machine.walked(&function);
+            return Ok(());
+        }
         let (code, env) = (Rc::clone(&function.code), function.env.clone());
         drop(self.machine.extract(start));
         self.enter(code, env, count - 1, tail)
@@ -1760,9 +1774,13 @@ impl Interpreter {
     fn ask(&mut self, place: usize) -> Result<(), Error> {
         let m = &mut self.machine;
         let (function, end) = generator(m.place(place)).expect("only a generator is asked");
-        let (code, env, end) = (Rc::clone(&function.code), function.env.clone(), end.clone());
+        let (function, end) = (Rc::clone(function), end.clone());
         m.stack.push(Value::Symbol(end));
-        self.enter(code, env, 1, false)
+        if function.walk.is_some() {
+            m.walked(&function);
+            return Ok(());
+        }
+        self.enter(Rc::clone(&function.code), function.env.clone(), 1, false)
     }
 
     fn spread(&mut self, call: Slow, code: &Code) -> Result<(), Error> {
@@ -1787,6 +1805,11 @@ impl Interpreter {
             let function = self.machine.extract(start);
             return match (quick, function) {
                 (Quick::Code(code, env), _) => self.enter(code, env, count - 1, tail),
+                (Quick::Walk(function), _) if count == 2 => {
+                    self.machine.walked(&function);
+                    Ok(())
+                }
+                (Quick::Walk(function), _) => self.enter(Rc::clone(&function.code), None, count - 1, tail),
                 (Quick::Builtin(builtin), Value::Symbol(name)) => {
                     self.enter_target(Target::Builtin(builtin, name), count - 1, tail)
                 }
@@ -1821,6 +1844,9 @@ impl Interpreter {
             },
             _ => return None,
         };
+        if function.walk.is_some() {
+            return Some(Quick::Walk(Rc::clone(function)));
+        }
         Some(Quick::Code(Rc::clone(&function.code), function.env.clone()))
     }
 
