@@ -1,3 +1,5 @@
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{interpreter, load, loaded_in_turn, shown};
@@ -62,4 +64,17 @@ fn time_gives_the_system_clocks_microseconds_since_1970() {
 #[test]
 fn time_takes_nothing() {
     assert_eq!(os("(#os/time 1)"), "2:1: wrong number of arguments: #/os/time");
+}
+
+#[test]
+fn arguments_are_the_words_the_host_passed_each_not_utf8_as_its_bytes() {
+    assert_eq!(os("(#os/arguments)"), "()");
+    assert_eq!(os("(#os/arguments 1)"), "2:1: wrong number of arguments: #/os/arguments");
+    let mut interpreter = interpreter();
+    interpreter.pass_arguments([
+        OsString::from("~/music"),
+        OsString::from("two words"),
+        OsString::from_vec(vec![0x42, 0xff]),
+    ]);
+    assert_eq!(shown(interpreter.load("(load /os) (#os/arguments)")), r#"("~/music" "two words" [:uint8 66 255])"#);
 }

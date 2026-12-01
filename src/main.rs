@@ -2,6 +2,7 @@ mod interrupt;
 mod repl;
 mod server;
 
+use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{self, ExitCode};
@@ -17,12 +18,12 @@ static ALLOCATOR: MiMalloc = MiMalloc;
 
 const DEPTH_LIMIT: usize = 100_000;
 const DISASSEMBLE: &str = "--disassemble";
+const PASSED: &str = "--";
 const REPL: &str = "--repl";
 const ROOT: &str = "--root";
 const SERVER: &str = "--server";
 const TEXT: &str = "-e";
-const USAGE: &str =
-    "usage: ashly [--disassemble] [--root <directory>] (--repl | --server <socket> | <file.ash> | -e <forms>)...";
+const USAGE: &str = "usage: ashly [--disassemble] [--root <directory>] (--repl | --server <socket> | <file.ash> | -e <forms>)... [-- <argument>...]";
 
 struct Program {
     disassembles: bool,
@@ -30,6 +31,7 @@ struct Program {
     serves: Option<PathBuf>,
     root: PathBuf,
     sources: Vec<Source>,
+    arguments: Vec<OsString>,
 }
 
 struct Source {
@@ -40,7 +42,7 @@ struct Source {
 fn main() -> ExitCode {
     let shown = env::current_dir()
         .map_err(|error| error.to_string())
-        .and_then(|working| read(env::args().skip(1).collect(), &working))
+        .and_then(|working| read(env::args_os().skip(1).collect(), &working))
         .and_then(|program| match &program.serves {
             Some(socket) => serve(&program, socket),
             None if program.converses => converse(&program),
@@ -87,6 +89,7 @@ fn serve(program: &Program, socket: &Path) -> Result<String, String> {
 
 fn interpreter(program: &Program, screen: bool) -> Interpreter {
     let mut interpreter = Interpreter::new(&program.root, DEPTH_LIMIT);
+    interpreter.pass_arguments(program.arguments.iter().cloned());
     if screen {
         interpreter.print_on_screen(write_out);
     } else {
@@ -111,17 +114,23 @@ fn run(program: &Program) -> Result<String, String> {
     Ok(if program.disassembles { String::new() } else { format!("{}\n", Shown(&last)) })
 }
 
-fn read(arguments: Vec<String>, working: &Path) -> Result<Program, String> {
+fn read(words: Vec<OsString>, working: &Path) -> Result<Program, String> {
     let (mut disassembles, mut converses, mut serves, mut root, mut given) = (false, false, None, None, Vec::new());
-    let mut arguments = arguments.into_iter();
-    while let Some(argument) = arguments.next() {
-        match argument.as_str() {
+    let mut words = words.into_iter();
+    let mut next = || words.next().map(text).transpose();
+    let mut arguments = Vec::new();
+    while let Some(word) = next()? {
+        match word.as_str() {
+            PASSED => {
+                arguments.extend(words);
+                break;
+            }
             DISASSEMBLE if given.is_empty() => disassembles = true,
             REPL if given.is_empty() => converses = true,
-            SERVER if given.is_empty() => serves = Some(PathBuf::from(arguments.next().ok_or(USAGE)?)),
-            ROOT if given.is_empty() => root = Some(PathBuf::from(arguments.next().ok_or(USAGE)?)),
-            TEXT => given.push((None, arguments.next().ok_or(USAGE)?)),
-            _ => given.push((Some(argument), String::new())),
+            SERVER if given.is_empty() => serves = Some(PathBuf::from(next()?.ok_or(USAGE)?)),
+            ROOT if given.is_empty() => root = Some(PathBuf::from(next()?.ok_or(USAGE)?)),
+            TEXT => given.push((None, next()?.ok_or(USAGE)?)),
+            _ => given.push((Some(word), String::new())),
         }
     }
     if given.is_empty() && !converses && serves.is_none() {
@@ -140,7 +149,11 @@ fn read(arguments: Vec<String>, working: &Path) -> Result<Program, String> {
             }
         });
     }
-    Ok(Program { disassembles, converses, serves, root, sources })
+    Ok(Program { disassembles, converses, serves, root, sources, arguments })
+}
+
+fn text(word: OsString) -> Result<String, String> {
+    word.into_string().map_err(|word| format!("{}: not valid UTF-8", word.to_string_lossy()))
 }
 
 fn root_of(file: &Path, working: &Path) -> PathBuf {
@@ -183,6 +196,8 @@ fn load(interpreter: &mut Interpreter, sources: &[Source]) -> Result<Value, Stri
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
     use std::path::{Path, PathBuf};
 
     use super::{DEPTH_LIMIT, Program, Source, USAGE, read, run};
@@ -192,12 +207,13 @@ mod tests {
     fn loaded(sources: &[(&str, &str)]) -> Result<String, String> {
         let source = |&(module, text): &(&str, &str)| Source { module: Some(module.to_owned()), text: text.to_owned() };
         let sources = sources.iter().map(source).collect();
-        run(&Program { disassembles: false, converses: false, serves: None, root: PathBuf::new(), sources })
+        let arguments = Vec::new();
+        run(&Program { disassembles: false, converses: false, serves: None, root: PathBuf::new(), sources, arguments })
             .map(|shown| shown.trim_end().to_owned())
     }
 
     fn ran_in(working: &str, arguments: &[&str]) -> Result<String, String> {
-        let program = read(arguments.iter().map(ToString::to_string).collect(), Path::new(working))?;
+        let program = read(arguments.iter().map(OsString::from).collect(), Path::new(working))?;
         run(&program).map(|shown| shown.trim_end().to_owned())
     }
 
@@ -257,9 +273,33 @@ mod tests {
     }
 
     #[test]
+    fn the_words_after_two_dashes_are_the_scripts_arguments_and_load_nothing() {
+        let arguments = |words: &[&str]| ran(&[&["-e", "(load /os) (#os/arguments)"], words].concat());
+        assert_eq!(arguments(&[]), Ok("()".to_owned()));
+        assert_eq!(arguments(&["--"]), Ok("()".to_owned()));
+        assert_eq!(
+            arguments(&["--", "a.ash", "two words", "--", "-e"]),
+            Ok(r#"("a.ash" "two words" "--" "-e")"#.to_owned())
+        );
+        assert_eq!(ran(&["--", "-e", "1"]), Err(USAGE.to_owned()));
+    }
+
+    #[test]
+    fn an_argument_that_is_not_utf8_is_its_bytes_and_any_other_word_is_refused() {
+        let word = || OsString::from_vec(b"Bj\xf6rk".to_vec());
+        let words = |before: Vec<OsString>| {
+            let given = [OsString::from("-e"), OsString::from("(load /os) (#os/arguments)")];
+            read([&given[..], &before].concat(), Path::new(FILES)).map(|program| run(&program))
+        };
+        assert_eq!(words(vec![OsString::from("--"), word()]), Ok(Ok("([:uint8 66 106 246 114 107])\n".to_owned())));
+        assert_eq!(words(vec![word()]).err(), Some("Bj\u{fffd}rk: not valid UTF-8".to_owned()));
+        assert_eq!(words(vec![OsString::from("-e"), word()]).err(), Some("Bj\u{fffd}rk: not valid UTF-8".to_owned()));
+    }
+
+    #[test]
     fn with_repl_files_may_be_left_out() {
         let given = |arguments: &[&str]| {
-            let read = read(arguments.iter().map(ToString::to_string).collect(), Path::new(FILES));
+            let read = read(arguments.iter().map(OsString::from).collect(), Path::new(FILES));
             read.map(|program| (program.converses, program.disassembles, program.sources.len()))
         };
         assert_eq!(given(&["--repl"]), Ok((true, false, 0)));

@@ -15,6 +15,7 @@ use crate::modules;
 use crate::numbers::{
     absolute, float, gcd, int, integer, is_even, is_integer, is_negative, lcm, number, order, power, sign, step, whole,
 };
+use crate::outside::Read;
 use crate::path::{get_along, has_along, has_key};
 use crate::printer::{Ungrouped, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
@@ -107,6 +108,7 @@ pub(crate) enum Builtin {
     Written,
     Sleep,
     Urandom,
+    Outside(Read),
     Character,
     Code,
     InModule,
@@ -195,6 +197,7 @@ impl Builtin {
             "malformed" => Self::Malformed,
             "sleep" => Self::Sleep,
             "urandom" => Self::Urandom,
+            "arguments" => Self::Outside(Read::Arguments),
             "in-module" => Self::InModule,
             "history" => Self::History,
             "time" => Self::Time,
@@ -318,7 +321,7 @@ impl Builtin {
             | Self::Arithmetic(Operator::Add | Operator::Multiply)
             | Self::Logic(_)
             | Self::Combine(..) => (0, None),
-            Self::Gensym => (0, Some(0)),
+            Self::Gensym | Self::Outside(Read::Arguments) => (0, Some(0)),
             Self::Call
             | Self::Append
             | Self::With

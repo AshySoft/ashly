@@ -18,6 +18,7 @@ mod mappings;
 mod methods;
 mod modules;
 mod numbers;
+mod outside;
 mod path;
 mod printer;
 mod reader;
@@ -46,6 +47,7 @@ pub use value::{Cons, Float, Function, Symbol, Value};
 pub use vector::Vector;
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs::File;
 use std::iter;
 use std::path::PathBuf;
@@ -62,6 +64,7 @@ use globals::Globals;
 use host::Definition;
 use methods::Methods;
 use modules::{BITS, CORE, MATH, OS, RANDOM, RECENT, REPL, USER};
+use outside::Outside;
 use printer::QUOTA;
 use reader::Reader;
 use value::Symbols;
@@ -100,6 +103,7 @@ pub struct Interpreter {
     depth_limit: usize,
     dispatch: u64,
     urandom: Option<File>,
+    outside: Outside,
     prompt: usize,
     entering: bool,
     history: Option<Vec<Value>>,
@@ -126,6 +130,7 @@ impl Interpreter {
             depth_limit,
             dispatch: 0,
             urandom: None,
+            outside: Outside::default(),
             prompt: 0,
             entering: false,
             history: None,
@@ -144,6 +149,10 @@ impl Interpreter {
 
     pub fn stop_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.stop)
+    }
+
+    pub fn pass_arguments(&mut self, arguments: impl IntoIterator<Item = OsString>) {
+        self.outside.pass(arguments);
     }
 
     pub fn disassemble(&mut self, into: impl FnMut(&str) + 'static) {

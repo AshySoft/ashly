@@ -8,6 +8,7 @@ use crate::builtins::{Builtin, compute, put_nth};
 use crate::error::Fault;
 use crate::lanes::{each, is_numbers};
 use crate::mappings::take_all;
+use crate::outside::Outside;
 use crate::path::{put, put_along};
 use crate::record::put_fields;
 use crate::value::{Symbol, Symbols, Value};
@@ -34,7 +35,11 @@ pub(crate) fn computed(
     name: &Symbol,
     arguments: &mut [Value],
     symbols: &mut Symbols,
+    outside: &mut Outside,
 ) -> Result<Value, Fault> {
+    if let Builtin::Outside(read) = builtin {
+        return outside.compute(read, name, arguments);
+    }
     match change(builtin, arguments, symbols) {
         Some(changed) => changed.map(|()| mem::replace(&mut arguments[0], Value::Empty)),
         None if arguments.iter().any(is_vector) => match builtin.lanes() {

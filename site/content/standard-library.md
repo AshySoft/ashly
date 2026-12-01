@@ -336,6 +336,9 @@ user> (<= 0 (#os/urandom 8) 255)
 true
 ```
 
+[`(#os/arguments)`](#arguments)
+: The words after `--` on the command line
+
 [`(#os/urandom count)`](#urandom)
 : An integer of that many random bits
 
@@ -343,6 +346,16 @@ true
 : Microseconds since 1970
 
 These functions are in the standard library module `/os`, so a file loads it with `(load /os)` before calling them.
+
+### `(#os/arguments)` {#arguments}
+
+Gives the words after `--` on the `ashly` command line as a list of strings, and `()` when there is no `--`. `ashly` loads none of them, so `ashly scan.ash -- ~/music` runs `scan.ash` and gives it one word, the directory your shell expanded `~/music` to. A word that isn't valid UTF-8 comes as a `:uint8` vector of its bytes. [Getting Started](@/manual.md#getting-started) shows a script using them.
+
+```ashly
+(load /os)               ; true
+(#os/arguments)          ; ()
+(#os/arguments "elf")    ; error: wrong number of arguments: #/os/arguments
+```
 
 ### `(#os/urandom count)` {#urandom}
 

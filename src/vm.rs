@@ -1500,7 +1500,7 @@ impl Interpreter {
         let m = &mut self.machine;
         let start = m.stack.len() - count;
         let (builtin, name) = &m.current.code.builtins[builtin];
-        match computed(*builtin, name, &mut m.stack[start..], &mut self.symbols) {
+        match computed(*builtin, name, &mut m.stack[start..], &mut self.symbols, &mut self.outside) {
             Ok(value) => {
                 m.cut(start);
                 m.stack.push(value);
@@ -1525,7 +1525,7 @@ impl Interpreter {
         let m = &mut self.machine;
         let start = m.stack.len() - count;
         let (builtin, name) = &m.current.code.builtins[builtin];
-        let computed = computed(*builtin, name, &mut m.stack[start..], &mut self.symbols);
+        let computed = computed(*builtin, name, &mut m.stack[start..], &mut self.symbols, &mut self.outside);
         for &(index, home) in lent {
             m.stack.slots.swap(start + index, base + home);
         }
@@ -1657,7 +1657,9 @@ impl Interpreter {
             Target::Builtin(builtin, name) => {
                 let start = self.machine.stack.len() - count;
                 let arguments = &mut self.machine.stack[start..];
-                let value = computed(builtin, &name, arguments, &mut self.symbols).map_err(|kind| self.fail(kind))?;
+                let outside = &mut self.outside;
+                let computed = computed(builtin, &name, arguments, &mut self.symbols, outside);
+                let value = computed.map_err(|kind| self.fail(kind))?;
                 self.machine.cut(start);
                 self.machine.stack.push(value);
                 Ok(())

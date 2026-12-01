@@ -99,6 +99,14 @@
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 40 2</span><span>)</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly hello.ash</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">Hello from a file</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">42</span></span></code></pre>
+<p>Words after <code>--</code> on the command line go to the script, which <a href="https://ashyo-ai.github.io/ashly/standard-library/#arguments"><code>#os/arguments</code></a> gives as a list of strings:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="greet.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /os)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">for</span><span> (name (</span><span style="color: #91A0B1;">#os/</span><span>arguments))</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #ABC4F9;">print</span><span> (</span><span style="color: #ABC4F9;">string</span><span style="color: #83DC97;"> &quot;Hail, &quot;</span><span> name)))</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">length</span><span> (</span><span style="color: #91A0B1;">#os/</span><span>arguments))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly greet.ash -- elf </span><span style="color: #83DC97;">&quot;elf king&quot;</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">Hail, elf</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">Hail, elf king</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">2</span></span></code></pre>
 <p>Most of the time you'll work at the REPL, which <code>--repl</code> starts. It shows a prompt, runs each entry you type and prints its value:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly --repl</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1 2</span><span>)</span></span>

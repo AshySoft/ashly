@@ -26,6 +26,22 @@ Hello from a file
 42
 ```
 
+Words after `--` on the command line go to the script, which [`#os/arguments`](@/standard-library.md#arguments) gives as a list of strings:
+
+```ashly,name=greet.ash
+(load /os)
+(for (name (#os/arguments))
+  (print (string "Hail, " name)))
+(length (#os/arguments))
+```
+
+```ashly-repl
+$ ashly greet.ash -- elf "elf king"
+Hail, elf
+Hail, elf king
+2
+```
+
 Most of the time you'll work at the REPL, which `--repl` starts. It shows a prompt, runs each entry you type and prints its value:
 
 ```ashly-repl
