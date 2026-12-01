@@ -1,11 +1,12 @@
 use std::cmp::Ordering;
+use std::iter;
 
 use num_bigint::BigInt;
 use num_traits::{Float as _, Signed as _};
 
 use crate::builtins::option;
 use crate::error::Fault;
-use crate::numbers::{Number, float, number, order};
+use crate::numbers::{Number, float, number, order, precision, widest};
 use crate::printer::culprit;
 use crate::value::{Float, Symbol, Value};
 
@@ -21,22 +22,24 @@ pub(crate) enum Domain {
 
 pub(crate) fn real(value: &Value, name: &Symbol, of: fn(f64) -> f64, domain: Domain) -> Result<Value, Fault> {
     let number = float(value)?;
+    let kind = precision(value).floating();
     match domain {
         Domain::Unit if number.abs() > 1.0 => return Err(Fault::NotInUnit(culprit(value))),
         Domain::FromZero if number < 0.0 => return Err(Fault::RootOfNegative(culprit(value))),
         Domain::FromOne if number < 1.0 => return Err(Fault::AcoshBelowOne(culprit(value))),
         _ => {}
     }
-    match of(number) {
-        result if result.is_finite() => Ok(Value::Float(Float::new(result))),
+    match kind.round(of(number)) {
+        result if result.is_finite() => Ok(kind.value(result)),
         _ => Err(Fault::FloatOutOfRange(culprit(name.name()))),
     }
 }
 
 pub(crate) fn arctangent(y: &Value, options: &[Value]) -> Result<Value, Fault> {
-    let y = float(y)?;
-    let x = option(options, "x")?.map_or(Ok(1.0), float)?;
-    Ok(Value::Float(Float::new(y.atan2(x))))
+    let x = option(options, "x")?;
+    let kind = widest(iter::once(y).chain(x)).floating();
+    let (y, x) = (kind.of(y)?, x.map_or(Ok(1.0), |x| kind.of(x))?);
+    Ok(kind.value(kind.round(y.atan2(x))))
 }
 
 pub(crate) fn near(x: &Value, y: &Value, rel: &Value, abs: &Value) -> Result<bool, Fault> {
@@ -77,6 +80,7 @@ fn scaled(value: &Value) -> Result<BigInt, Fault> {
     match number(value).ok_or_else(|| Fault::NotANumber(culprit(value)))? {
         Number::Integer(integer) => Ok(BigInt::from(integer) << SCALE),
         Number::Big(integer) => Ok(integer << SCALE),
+        Number::Float32(float) => scaled(&Value::Float(Float::new(float.into()))),
         Number::Float(float) => {
             let (mantissa, exponent, sign) = float.integer_decode();
             let magnitude = BigInt::from(mantissa)

@@ -85,7 +85,7 @@ fn compared(left: &Value, right: &Value) -> Result<Ordering, Fault> {
 fn kind(value: &Value) -> Kind {
     match value {
         Value::False | Value::True => Kind::Boolean,
-        Value::Integer(_) | Value::Big(_) | Value::Float(_) => Kind::Number,
+        Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => Kind::Number,
         Value::String(_) => Kind::String,
         Value::Symbol(_) => Kind::Symbol,
         Value::Keyword(_) => Kind::Keyword,

@@ -8,7 +8,7 @@ use crate::reader::{BACKQUOTE, QUOTE, UNINTERNED, VECTOR};
 use crate::record::Record;
 use crate::strings::write_text;
 use crate::table::Table;
-use crate::value::{Cons, Float, Function, Symbol, Value};
+use crate::value::{Cons, Float, Float32, Function, Symbol, Value};
 use crate::vector::{Element, Item, Vector, literal};
 
 enum Piece<'a> {
@@ -51,6 +51,12 @@ impl Debug for Symbol {
 impl Debug for Float {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write_number(&Value::Float(*self), f, true)
+    }
+}
+
+impl Debug for Float32 {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write_number(&Value::Float32(*self), f, true)
     }
 }
 
@@ -125,7 +131,7 @@ impl Value {
                 Self::Symbol(symbol) => write_symbol(symbol, f),
                 Self::Keyword(symbol) => write!(f, ":{}", symbol.name()),
                 Self::Cons(cell) => f.write_str(list(cell, &mut pending)),
-                Self::Integer(_) | Self::Big(_) | Self::Float(_) => write_number(value, f, groups),
+                Self::Integer(_) | Self::Big(_) | Self::Float(_) | Self::Float32(_) => write_number(value, f, groups),
                 Self::Table(table) => f.write_str(entries(table, &mut pending)),
                 Self::Vector(vector) => elements(vector, f, groups),
                 Self::Record(record) => {
@@ -488,7 +494,7 @@ fn each(list: &Value) -> Vec<Part<'_>> {
 
 fn vector_parts(vector: &Vector) -> Vec<Part<'_>> {
     let typed = match vector.item() {
-        Item::Number(Element::Int64 | Element::Float) => vector.length() == 0,
+        Item::Number(Element::Int64 | Element::Float | Element::Float32) => vector.length() == 0,
         _ => true,
     };
     let mut parts = match vector.item() {
@@ -534,6 +540,8 @@ pub(crate) fn write_digits(number: &Value, out: &mut impl Write) -> fmt::Result 
         Value::Big(integer) => write!(out, "{integer}"),
         Value::Float(float) if float.get().fract() == 0.0 => write!(out, "{}.0", float.get()),
         Value::Float(float) => write!(out, "{}", float.get()),
+        Value::Float32(float) if float.get().fract() == 0.0 => write!(out, "{}.0", float.get()),
+        Value::Float32(float) => write!(out, "{}", float.get()),
         _ => unreachable!("only numbers are written as such"),
     }
 }
@@ -552,13 +560,16 @@ fn write_number(number: &Value, f: &mut Formatter<'_>, groups: bool) -> fmt::Res
         }
         f.write_char(digit)?;
     }
+    if let Value::Float32(_) = number {
+        f.write_char('f')?;
+    }
     Ok(())
 }
 
 fn elements(vector: &Vector, f: &mut Formatter<'_>, groups: bool) -> fmt::Result {
     f.write_char('[')?;
     let typed = match vector.item() {
-        Item::Number(Element::Int64 | Element::Float) => vector.length() == 0,
+        Item::Number(Element::Int64 | Element::Float | Element::Float32) => vector.length() == 0,
         _ => true,
     };
     match vector.item() {

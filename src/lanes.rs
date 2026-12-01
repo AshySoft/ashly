@@ -6,9 +6,9 @@ use multiversion::multiversion;
 use crate::analyzer::items;
 use crate::builtins::{Builtin, Lanes, OPERAND, Operator, compute, float_step};
 use crate::error::Fault;
-use crate::numbers::{float, number, step, word};
+use crate::numbers::{Precision, float, number, precision, single, step, word};
 use crate::printer::culprit;
-use crate::value::{Float, Symbol, Symbols, Value};
+use crate::value::{Float, Float32, Symbol, Symbols, Value};
 use crate::vector::{Element, Item, Vector};
 
 pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, Fault> {
@@ -18,12 +18,14 @@ pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value])
     let length = length(arguments)?;
     let identity = (arguments.len() < 2).then_some(Value::Integer(operator.identity()));
     let operands: Vec<&Value> = identity.iter().chain(arguments).collect();
-    let floating = arguments.iter().any(is_floating);
-    if let Some(fused) = fused(operator, &operands, length, floating) {
+    let kind = widest(arguments);
+    if let Some(fused) = fused(operator, &operands, length, kind) {
         return Ok(Value::Vector(Rc::new(fused)));
     }
-    let result = if floating {
-        Vector::of_floats(&floats(operator, name, &operands, length)?)
+    let result = if kind == Precision::Single {
+        Vector::of_singles(&floats(operator, name, kind, &operands, length)?)
+    } else if kind == Precision::Double {
+        Vector::of_floats(&floats(operator, name, kind, &operands, length)?)
     } else {
         let element = arguments.iter().find_map(held).expect(OPERAND);
         match integers(operator, &operands, length) {
@@ -84,10 +86,14 @@ fn of_call(kind: &Fault) -> bool {
 
 fn element(lanes: Lanes, arguments: &[Value]) -> Element {
     let first = arguments.iter().find_map(held).expect(OPERAND);
+    let floating = || match widest(arguments).floating() {
+        Precision::Single => Element::Float32,
+        Precision::Exact | Precision::Double => Element::Float,
+    };
     match lanes {
-        Lanes::Floats => Element::Float,
-        Lanes::OfKind if arguments.iter().any(is_floating) => Element::Float,
-        Lanes::Integers if first == Element::Float => Element::Int64,
+        Lanes::Floats => floating(),
+        Lanes::OfKind if widest(arguments) != Precision::Exact => floating(),
+        Lanes::Integers if matches!(first, Element::Float | Element::Float32) => Element::Int64,
         Lanes::Wrapped(element) => element,
         Lanes::OfKind | Lanes::Integers | Lanes::Bits => first,
     }
@@ -121,11 +127,12 @@ fn is_records(value: &Value) -> bool {
     matches!(value, Value::Vector(vector) if vector.element().is_none())
 }
 
-fn is_floating(value: &Value) -> bool {
-    match value {
-        Value::Vector(vector) => vector.element() == Some(Element::Float),
-        _ => matches!(value, Value::Float(_)),
-    }
+fn widest(values: &[Value]) -> Precision {
+    let of = |value: &Value| match held(value) {
+        Some(element) => element.precision(),
+        None => precision(value),
+    };
+    values.iter().map(of).max().unwrap_or(Precision::Exact)
 }
 
 fn length(values: &[Value]) -> Result<usize, Fault> {
@@ -150,16 +157,25 @@ fn lane(value: &Value, at: usize) -> Value {
     }
 }
 
-fn floats(operator: Operator, name: &Symbol, operands: &[&Value], length: usize) -> Result<Vec<f64>, Fault> {
+fn floats(
+    operator: Operator,
+    name: &Symbol,
+    kind: Precision,
+    operands: &[&Value],
+    length: usize,
+) -> Result<Vec<f64>, Fault> {
     let numbers = |operand: &Value| match operand {
+        Value::Vector(vector) if kind == Precision::Single => {
+            Ok(vector.singles().expect(OPERAND).into_iter().map(f64::from).collect())
+        }
         Value::Vector(vector) => Ok(vector.floats().expect(OPERAND)),
-        other => float(other).map(|float| vec![float; length]),
+        other => kind.of(other).map(|float| vec![float; length]),
     };
     let (first, others) = operands.split_first().expect(OPERAND);
     let mut results = numbers(first)?;
     for operand in others {
         for (left, right) in results.iter_mut().zip(numbers(operand)?) {
-            *left = float_step(operator, name, *left, right)?;
+            *left = float_step(operator, name, kind, *left, right)?;
         }
     }
     Ok(results)
@@ -200,10 +216,10 @@ fn exact(
 
 type Shape<'a> = (Operator, &'a [&'a Value], usize, Element);
 
-fn fused(operator: Operator, operands: &[&Value], length: usize, floating: bool) -> Option<Vector> {
+fn fused(operator: Operator, operands: &[&Value], length: usize, kind: Precision) -> Option<Vector> {
     let element = operands.iter().find_map(|operand| held(operand)).expect(OPERAND);
     let alike = operands.iter().all(|operand| held(operand).is_none_or(|held| held == element));
-    if !alike || floating != (element == Element::Float) {
+    if !alike || kind != element.precision() {
         return None;
     }
     let shape = (operator, operands, length, element);
@@ -215,6 +231,15 @@ fn fused(operator: Operator, operands: &[&Value], length: usize, floating: bool)
                 (result, -i64::from(!result.is_finite()))
             };
             folded(shape, |value| float(value).ok(), &Kernel { read: f64::from_le_bytes, write, fits: |_| true, step })
+        }
+        Element::Float32 => {
+            let write = |float| Float32::new(float).get().to_le_bytes();
+            let step = |operator: Operator, left: f32, right: f32| {
+                let result = Precision::Single.round(operator.floats(left.into(), right.into()));
+                (narrowed(result), -i64::from(!result.is_finite()))
+            };
+            let read = f32::from_le_bytes;
+            folded(shape, |value| single(value).ok(), &Kernel { read, write, fits: |_| true, step })
         }
         Element::Int64 => folded(
             shape,
@@ -229,6 +254,11 @@ fn fused(operator: Operator, operands: &[&Value], length: usize, floating: bool)
         Element::Uint8 => narrow(shape, |bytes| u8::from_le_bytes(bytes).into(), (0, u8::MAX.into())),
         Element::Uint64 => None,
     }
+}
+
+#[expect(clippy::cast_possible_truncation)]
+fn narrowed(float: f64) -> f32 {
+    float as f32
 }
 
 fn small(value: &Value) -> Option<i64> {

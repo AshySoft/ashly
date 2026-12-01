@@ -14,7 +14,8 @@ use crate::lanes::{self, rows};
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
 use crate::modules;
 use crate::numbers::{
-    absolute, float, gcd, int, integer, is_even, is_integer, is_negative, lcm, number, order, power, sign, step, whole,
+    Precision, absolute, float, gcd, int, integer, is_even, is_integer, is_negative, lcm, number, order, power, sign,
+    single, step, whole, widest,
 };
 use crate::outside::Read;
 use crate::path::{get_along, has_along, has_key};
@@ -23,7 +24,7 @@ use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, character, code, decimals, every, join, pad, recase, split, string, titlecase, trim};
-use crate::value::{Cons, Float, Function, Symbol, Symbols, Value};
+use crate::value::{Cons, Float, Float32, Function, Symbol, Symbols, Value};
 use crate::vector::{Element, Item, element, filled, made, of, of_records, vector};
 use crate::walk::{
     advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, start,
@@ -111,6 +112,7 @@ pub(crate) enum Builtin {
     Trim,
     Print,
     Written,
+    Culprit,
     Sleep,
     Urandom,
     Outside(Read),
@@ -128,6 +130,7 @@ pub(crate) enum Builtin {
     Round,
     Int,
     Float,
+    Float32,
     Power,
     Extreme(Comparison),
     Log,
@@ -205,6 +208,7 @@ impl Builtin {
             "trim" => Self::Trim,
             "print" => Self::Print,
             "written" => Self::Written,
+            "culprit" => Self::Culprit,
             "malformed" => Self::Malformed,
             "sleep" => Self::Sleep,
             "urandom" => Self::Urandom,
@@ -253,6 +257,7 @@ impl Builtin {
                 | Self::Round
                 | Self::Int
                 | Self::Float
+                | Self::Float32
                 | Self::Power
                 | Self::Extreme(_)
                 | Self::Log
@@ -285,7 +290,9 @@ impl Builtin {
 
     pub(crate) fn lanes(self) -> Option<Lanes> {
         Some(match self {
-            Self::Float | Self::Log | Self::Real(..) | Self::Arctangent => Lanes::Floats,
+            Self::Float => Lanes::Wrapped(Element::Float),
+            Self::Float32 => Lanes::Wrapped(Element::Float32),
+            Self::Log | Self::Real(..) | Self::Arctangent => Lanes::Floats,
             Self::Abs
             | Self::Signum
             | Self::Ceiling
@@ -381,6 +388,7 @@ impl Builtin {
             | Self::Round
             | Self::Int
             | Self::Float
+            | Self::Float32
             | Self::Real(..)
             | Self::Wrap(_)
             | Self::Even
@@ -410,7 +418,7 @@ impl Builtin {
     }
 }
 
-pub(crate) const CORE: [(&str, Builtin); 107] = [
+pub(crate) const CORE: [(&str, Builtin); 108] = [
     ("call", Builtin::Call),
     ("expand", Builtin::Expand),
     ("error", Builtin::Error),
@@ -487,6 +495,7 @@ pub(crate) const CORE: [(&str, Builtin); 107] = [
     ("even?", Builtin::Even),
     ("odd?", Builtin::Odd),
     ("float64", Builtin::Float),
+    ("float32", Builtin::Float32),
     ("+", Builtin::Arithmetic(Operator::Add)),
     ("-", Builtin::Arithmetic(Operator::Subtract)),
     ("*", Builtin::Arithmetic(Operator::Multiply)),
@@ -504,7 +513,7 @@ pub(crate) const CORE: [(&str, Builtin); 107] = [
     ("symbol?", Builtin::Is(|value| matches!(value, Value::Symbol(_) | Value::Keyword(_)))),
     ("number?", Builtin::Is(|value| number(value).is_some())),
     ("int?", Builtin::Is(is_integer)),
-    ("float?", Builtin::Is(|value| matches!(value, Value::Float(_)))),
+    ("float?", Builtin::Is(|value| matches!(value, Value::Float(_) | Value::Float32(_)))),
     ("list?", Builtin::Is(Value::is_list)),
     ("boolean?", Builtin::Is(|value| matches!(value, Value::True | Value::False))),
     ("true?", Builtin::Is(|value| matches!(value, Value::True))),
@@ -766,6 +775,7 @@ pub(crate) fn compute(
         (Builtin::Type, [value]) => Ok(type_value(value, symbols)),
         (Builtin::IsType, [value, name]) => is_of_type(value, name, symbols).map(truth),
         (Builtin::Written, [value]) => Ok(Value::String(Rc::new(Ungrouped(value).to_string()))),
+        (Builtin::Culprit, [value]) => Ok(Value::String(Rc::new(culprit(value).to_string()))),
         (Builtin::GroupTypes, [group]) => group_types(group, symbols),
         (Builtin::TypeGroups, [name]) => type_groups(name, symbols),
         (Builtin::IsGroup, [name]) => Ok(truth(is_group(name, symbols))),
@@ -784,6 +794,7 @@ pub(crate) fn compute(
         (Builtin::Round, [value]) => of_kind(value, Value::clone, f64::round_ties_even),
         (Builtin::Int, [value]) => int(value),
         (Builtin::Float, [value]) => float(value).map(|float| Value::Float(Float::new(float))),
+        (Builtin::Float32, [value]) => single(value).map(|float| Value::Float32(Float32::new(float))),
         (Builtin::Power, [base, exponent]) => power(base, exponent, name),
         (Builtin::Extreme(comparison), [_, ..]) => extreme(comparison, arguments),
         (Builtin::Log, [value, options @ ..]) => log(value, options),
@@ -993,7 +1004,7 @@ fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
 pub(crate) const WIDTHS: [&str; 9] =
     ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint"];
 
-pub(crate) const TYPES: [&str; 19] = [
+pub(crate) const TYPES: [&str; 20] = [
     "int8",
     "int16",
     "int32",
@@ -1003,6 +1014,7 @@ pub(crate) const TYPES: [&str; 19] = [
     "uint32",
     "uint64",
     "bigint",
+    "float32",
     "float64",
     "string",
     "symbol",
@@ -1017,7 +1029,7 @@ pub(crate) const TYPES: [&str; 19] = [
 
 pub(crate) const GROUPS: [(&str, &[&str]); 7] = [
     ("int", &WIDTHS),
-    ("float", &["float64"]),
+    ("float", &["float32", "float64"]),
     ("number", &["int", "float"]),
     ("vector", &[]),
     ("sequence", &["list", "vector"]),
@@ -1059,7 +1071,7 @@ fn group_types(group: &Value, symbols: &mut Symbols) -> Result<Value, Fault> {
         _ => return Err(Fault::NotAGroup(culprit(group))),
     };
     let types = if symbols.groups.vector.as_ref() == Some(&named) {
-        let numbers = WIDTHS.iter().filter(|&&width| width != "bigint").chain(["float64"].iter());
+        let numbers = WIDTHS.iter().filter(|&&width| width != "bigint").chain(["float32", "float64"].iter());
         let mut names: Vec<String> = numbers.map(|number| format!("(vector :{number})")).collect();
         let records = symbols.record_types().filter(|made_as| made_as.is_of_numbers());
         names.extend(records.map(|made_as| vector_named(&Item::Record(Rc::clone(made_as)))));
@@ -1211,6 +1223,7 @@ fn type_at(value: &Value) -> usize {
         },
         Value::Big(_) => const { named("bigint") },
         Value::Float(_) => const { named("float64") },
+        Value::Float32(_) => const { named("float32") },
         Value::String(_) => const { named("string") },
         Value::Symbol(_) => const { named("symbol") },
         Value::Keyword(_) => const { named("keyword") },
@@ -1292,7 +1305,7 @@ pub(crate) fn symbol(value: &Value, symbols: &mut Symbols) -> Result<Value, Faul
 
 fn read_number(value: &Value) -> Result<Value, Fault> {
     match value {
-        Value::Integer(_) | Value::Big(_) | Value::Float(_) => Ok(value.clone()),
+        Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => Ok(value.clone()),
         Value::String(text) => Ok(reader::number(text.trim()).and_then(Result::ok).unwrap_or(Value::False)),
         _ => Err(Fault::NotANumberOrString(culprit(value))),
     }
@@ -1317,6 +1330,8 @@ pub(crate) fn constant(name: &str) -> Option<Value> {
     Some(match name {
         "float64-min" => float(f64::MIN),
         "float64-max" => float(f64::MAX),
+        "float32-min" => Value::Float32(Float32::new(f32::MIN)),
+        "float32-max" => Value::Float32(Float32::new(f32::MAX)),
         "int64-min" => Value::Integer(i64::MIN),
         "int64-max" => Value::Integer(i64::MAX),
         "int8-min" => Value::Integer(i8::MIN.into()),
@@ -1335,13 +1350,15 @@ pub(crate) fn constant(name: &str) -> Option<Value> {
 }
 
 fn log(value: &Value, options: &[Value]) -> Result<Value, Fault> {
-    let number = float(value)?;
-    if number <= 0.0 {
+    if float(value)? <= 0.0 {
         return Err(Fault::LogarithmOf(culprit(value)));
     }
-    let log = match option(options, "base")? {
+    let base = option(options, "base")?;
+    let kind = widest(iter::once(value).chain(base)).floating();
+    let number = kind.of(value)?;
+    let log = match base {
         None => number.ln(),
-        Some(value) => match float(value)? {
+        Some(value) => match kind.of(value)? {
             base if base <= 0.0 || base == 1.0 => {
                 return Err(Fault::LogarithmTo(culprit(value)));
             }
@@ -1352,7 +1369,7 @@ fn log(value: &Value, options: &[Value]) -> Result<Value, Fault> {
             }
         },
     };
-    Ok(Value::Float(Float::new(log)))
+    Ok(kind.value(kind.round(log)))
 }
 
 #[inline]
@@ -1437,6 +1454,7 @@ fn of_kind(value: &Value, integers: fn(&Value) -> Value, floats: fn(f64) -> f64)
     match value {
         Value::Integer(_) | Value::Big(_) => Ok(integers(value)),
         Value::Float(float) => Ok(Value::Float(Float::new(floats(float.get())))),
+        Value::Float32(float) => Ok(Precision::Single.value(floats(float.get().into()))),
         _ => Err(Fault::NotANumber(culprit(value))),
     }
 }
@@ -1452,14 +1470,21 @@ fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<
     if arguments.iter().all(is_integer) {
         return operands.try_fold(first.clone(), |left, right| step(operator, &left, right, name));
     }
-    let floats: Vec<f64> = operands.map(float).collect::<Result<_, _>>()?;
+    let kind = widest(arguments);
+    let floats: Vec<f64> = operands.map(|operand| kind.of(operand)).collect::<Result<_, _>>()?;
     let mut floats = floats.into_iter();
-    let fold = floats.try_fold(float(first)?, |left, right| float_step(operator, name, left, right));
-    fold.map(|float| Value::Float(Float::new(float)))
+    let fold = floats.try_fold(kind.of(first)?, |left, right| float_step(operator, name, kind, left, right));
+    fold.map(|float| kind.value(float))
 }
 
-pub(crate) fn float_step(operator: Operator, name: &Symbol, left: f64, right: f64) -> Result<f64, Fault> {
-    match operator.floats(left, right) {
+pub(crate) fn float_step(
+    operator: Operator,
+    name: &Symbol,
+    kind: Precision,
+    left: f64,
+    right: f64,
+) -> Result<f64, Fault> {
+    match kind.round(operator.floats(left, right)) {
         result if result.is_finite() => Ok(result),
         _ if right == 0.0 => Err(Fault::DivisionByZero),
         _ => Err(Fault::FloatOutOfRange(culprit(name.name()))),

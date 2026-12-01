@@ -12,7 +12,7 @@ use crate::printer::culprit;
 use crate::reader;
 use crate::record::Record;
 use crate::table::Table;
-use crate::value::{Float, Symbol, Value};
+use crate::value::{Float, Float32, Symbol, Value};
 use crate::{Interpreter, analyzer};
 
 const HOST_CALL: Position = Position::start(CORE_SOURCE);
@@ -162,6 +162,10 @@ impl Value {
         if let Value::Float(float) = self { Some(float.get()) } else { None }
     }
 
+    pub fn as_float32(&self) -> Option<f32> {
+        if let Value::Float32(float) = self { Some(float.get()) } else { None }
+    }
+
     pub fn elements(&self) -> Option<Vec<Value>> {
         match self {
             Value::Empty | Value::Cons(_) => Some(analyzer::items(self).cloned().collect()),
@@ -201,6 +205,18 @@ impl TryFrom<f64> for Value {
     fn try_from(float: f64) -> Result<Self, Error> {
         if float.is_finite() {
             Ok(Value::Float(Float::new(float)))
+        } else {
+            Err(unplaced(Fault::FloatOutOfRange(culprit(&*float.to_string()))))
+        }
+    }
+}
+
+impl TryFrom<f32> for Value {
+    type Error = Error;
+
+    fn try_from(float: f32) -> Result<Self, Error> {
+        if float.is_finite() {
+            Ok(Value::Float32(Float32::new(float)))
         } else {
             Err(unplaced(Fault::FloatOutOfRange(culprit(&*float.to_string()))))
         }

@@ -45,7 +45,7 @@ pub use modules::{check_module, core_text};
 pub use printer::Shown;
 pub use record::Record;
 pub use table::Table;
-pub use value::{Cons, Float, Function, Symbol, Value};
+pub use value::{Cons, Float, Float32, Function, Symbol, Value};
 pub use vector::Vector;
 
 use std::collections::HashMap;

@@ -8,7 +8,7 @@ use num_traits::{FromPrimitive, ToPrimitive};
 use crate::builtins::Operator;
 use crate::error::Fault;
 use crate::printer::culprit;
-use crate::value::{Float, Symbol, Value};
+use crate::value::{Float, Float32, Symbol, Value};
 
 pub(crate) const MOST_BITS: u64 = 1_000_000;
 const FLOAT_BITS: u64 = 1024;
@@ -21,6 +21,55 @@ pub(crate) enum Number<'a> {
     Integer(i64),
     Big(&'a BigInt),
     Float(f64),
+    Float32(f32),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Precision {
+    Exact,
+    Single,
+    Double,
+}
+
+impl Precision {
+    pub(crate) fn of(self, value: &Value) -> Result<f64, Fault> {
+        match self {
+            Self::Single => single(value).map(f64::from),
+            Self::Exact | Self::Double => float(value),
+        }
+    }
+
+    #[expect(clippy::cast_possible_truncation)]
+    pub(crate) fn round(self, float: f64) -> f64 {
+        match self {
+            Self::Single => f64::from(float as f32),
+            Self::Exact | Self::Double => float,
+        }
+    }
+
+    #[expect(clippy::cast_possible_truncation)]
+    pub(crate) fn value(self, float: f64) -> Value {
+        match self {
+            Self::Single => Value::Float32(Float32::new(float as f32)),
+            Self::Exact | Self::Double => Value::Float(Float::new(float)),
+        }
+    }
+
+    pub(crate) fn floating(self) -> Self {
+        if self == Self::Exact { Self::Double } else { self }
+    }
+}
+
+pub(crate) fn precision(value: &Value) -> Precision {
+    match value {
+        Value::Float(_) => Precision::Double,
+        Value::Float32(_) => Precision::Single,
+        _ => Precision::Exact,
+    }
+}
+
+pub(crate) fn widest<'a>(values: impl IntoIterator<Item = &'a Value>) -> Precision {
+    values.into_iter().map(precision).max().unwrap_or(Precision::Exact)
 }
 
 impl Number<'_> {
@@ -33,6 +82,29 @@ impl Number<'_> {
                 float.ok_or_else(|| Fault::FloatOutOfRange(culprit(Value::Big(Rc::new(big.clone())))))
             }
             Self::Float(float) => Ok(float),
+            Self::Float32(float) => Ok(float.into()),
+        }
+    }
+
+    #[expect(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    pub(crate) fn single(self) -> Result<f32, Fault> {
+        let out = |value: Value| Fault::FloatOutOfRange(culprit(value));
+        match self {
+            Self::Integer(integer) => Ok(integer as f32),
+            Self::Big(big) => {
+                big.to_f32().filter(|float| float.is_finite()).ok_or_else(|| out(Value::Big(Rc::new(big.clone()))))
+            }
+            Self::Float(float) => Some(float as f32)
+                .filter(|single| single.is_finite())
+                .ok_or_else(|| out(Value::Float(Float::new(float)))),
+            Self::Float32(float) => Ok(float),
+        }
+    }
+
+    fn widened(self) -> Self {
+        match self {
+            Self::Float32(float) => Self::Float(float.into()),
+            other => other,
         }
     }
 }
@@ -43,12 +115,17 @@ pub(crate) fn number(value: &Value) -> Option<Number<'_>> {
         Value::Integer(integer) => Some(Number::Integer(*integer)),
         Value::Big(big) => Some(Number::Big(big)),
         Value::Float(float) => Some(Number::Float(float.get())),
+        Value::Float32(float) => Some(Number::Float32(float.get())),
         _ => None,
     }
 }
 
 pub(crate) fn float(value: &Value) -> Result<f64, Fault> {
     number(value).ok_or_else(|| Fault::NotANumber(culprit(value)))?.float()
+}
+
+pub(crate) fn single(value: &Value) -> Result<f32, Fault> {
+    number(value).ok_or_else(|| Fault::NotANumber(culprit(value)))?.single()
 }
 
 #[inline]
@@ -130,10 +207,46 @@ pub(crate) fn folded(operator: Operator, arguments: &[Value]) -> Option<Value> {
         });
         return integers.try_fold(*first, |left, right| operator.integers(left, right)).map(Value::Integer);
     }
-    let float = operands.try_fold(exact_float(first)?, |left, right| {
-        Some(operator.floats(left, exact_float(right)?)).filter(|result| result.is_finite())
+    let kind = if arguments.iter().any(|argument| matches!(argument, Value::Float(_))) {
+        Precision::Double
+    } else {
+        Precision::Single
+    };
+    let float = operands.try_fold(operand(first, kind)?, |left, right| {
+        Some(kind.round(operator.floats(left, operand(right, kind)?))).filter(|result| result.is_finite())
     })?;
-    Some(Value::Float(Float::new(float)))
+    Some(kind.value(float))
+}
+
+#[inline]
+pub(crate) fn widened(value: &Value) -> Option<f64> {
+    exact_float(value).or_else(|| match value {
+        Value::Float32(float) => Some(float.get().into()),
+        _ => None,
+    })
+}
+
+#[inline]
+#[expect(clippy::cast_precision_loss)]
+fn operand(value: &Value, kind: Precision) -> Option<f64> {
+    match (value, kind) {
+        (Value::Integer(integer), Precision::Single) => Some(f64::from(*integer as f32)),
+        (Value::Float(_), Precision::Single) => None,
+        _ => widened(value),
+    }
+}
+
+#[inline]
+pub(crate) fn reckoned(left: &Value, right: &Value) -> Option<(f64, f64, Precision)> {
+    match (left, right) {
+        (Value::Float(left), Value::Float(right)) => Some((left.get(), right.get(), Precision::Double)),
+        (Value::Float(left), right) => Some((left.get(), widened(right)?, Precision::Double)),
+        (left, Value::Float(right)) => Some((widened(left)?, right.get(), Precision::Double)),
+        (Value::Float32(_), _) | (_, Value::Float32(_)) => {
+            Some((operand(left, Precision::Single)?, operand(right, Precision::Single)?, Precision::Single))
+        }
+        _ => None,
+    }
 }
 
 pub(crate) fn step(operator: Operator, left: &Value, right: &Value, name: &Symbol) -> Result<Value, Fault> {
@@ -234,13 +347,14 @@ pub(crate) fn power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Val
     if is_integer(base) && is_integer(exponent) {
         return integer_power(base, exponent, name);
     }
-    let zero = matches!(exponent, Value::Float(power) if power.get() == 0.0);
-    let (base, exponent) = (float(base)?, float(exponent)?);
+    let zero = number(exponent).is_some_and(|power| matches!(power, Number::Float(0.0) | Number::Float32(0.0)));
+    let kind = widest([base, exponent]);
+    let (base, exponent) = (kind.of(base)?, kind.of(exponent)?);
     if zero && base == 0.0 {
         return Err(Fault::ZeroToZero);
     }
-    match base.powf(exponent) {
-        result if result.is_finite() => Ok(Value::Float(Float::new(result))),
+    match kind.round(base.powf(exponent)) {
+        result if result.is_finite() => Ok(kind.value(result)),
         result if result.is_nan() => Err(Fault::NoRealResult(culprit(name.name()))),
         _ if base == 0.0 => Err(Fault::DivisionByZero),
         _ => Err(Fault::FloatOutOfRange(culprit(name.name()))),
@@ -272,6 +386,7 @@ fn integer_power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value,
 pub(crate) fn int(value: &Value) -> Result<Value, Fault> {
     match number(value) {
         Some(Number::Float(float)) => Ok(truncated(float)),
+        Some(Number::Float32(float)) => Ok(truncated(float.into())),
         Some(_) => Ok(value.clone()),
         None => Err(Fault::NotANumber(culprit(value))),
     }
@@ -290,7 +405,7 @@ pub(crate) fn exact(integer: &BigInt) -> Option<f64> {
 }
 
 pub(crate) fn order(left: Number<'_>, right: Number<'_>) -> Ordering {
-    match (left, right) {
+    match (left.widened(), right.widened()) {
         (Number::Integer(left), Number::Integer(right)) => left.cmp(&right),
         (Number::Float(left), Number::Float(right)) => left.total_cmp(&right),
         (Number::Integer(left), Number::Float(right)) => mixed(left, right),
@@ -300,6 +415,7 @@ pub(crate) fn order(left: Number<'_>, right: Number<'_>) -> Ordering {
         (Number::Integer(left), Number::Big(right)) => BigInt::from(left).cmp(right),
         (Number::Big(left), Number::Float(right)) => against(left, right),
         (Number::Float(left), Number::Big(right)) => against(right, left).reverse(),
+        (Number::Float32(_), _) | (_, Number::Float32(_)) => unreachable!("a float32 is widened before it is ordered"),
     }
 }
 

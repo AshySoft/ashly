@@ -618,9 +618,9 @@ impl<'a> Analyzer<'a> {
             return None;
         }
         let constant = |argument: &Node| match &argument.kind {
-            Kind::Constant(value @ (Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Keyword(_))) => {
-                Some(value.clone())
-            }
+            Kind::Constant(
+                value @ (Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) | Value::Keyword(_)),
+            ) => Some(value.clone()),
             _ => None,
         };
         let arguments: Vec<Value> = arguments.iter().map(constant).collect::<Option<_>>()?;

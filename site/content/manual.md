@@ -133,6 +133,15 @@ user> (/ 1 3.0)
 0.3333333333333333
 ```
 
+A 32-bit float, written with an `f` after its digits, takes half the room in a vector. Arithmetic on 32-bit floats rounds as 32-bit arithmetic does, and a 64-bit float among the numbers makes the result 64-bit:
+
+```ashly-repl
+user> (/ 1 3.0f)
+0.33333334f
+user> (+ 0.5f 0.25)
+0.75
+```
+
 Strings are written in double quotes. Symbols are names used as values, and keywords are symbols that start with a colon and stand for themselves. `true` and `false` are the two booleans, and only `false` is false when you test a value:
 
 ```ashly-repl

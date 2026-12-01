@@ -23,6 +23,7 @@ pub enum Value {
     True,
     Integer(i64),
     Float(Float),
+    Float32(Float32),
     Big(Rc<BigInt>),
     Symbol(Symbol),
     Keyword(Symbol),
@@ -48,6 +49,9 @@ struct Name {
 
 #[derive(Clone, Copy)]
 pub struct Float(u64);
+
+#[derive(Clone, Copy)]
+pub struct Float32(u32);
 
 const _: () = assert!(size_of::<Value>() == 16);
 
@@ -95,6 +99,7 @@ impl Clone for Value {
             Self::True => Self::True,
             Self::Integer(integer) => Self::Integer(integer),
             Self::Float(float) => Self::Float(float),
+            Self::Float32(float) => Self::Float32(float),
             _ => self.share(),
         }
     }
@@ -115,7 +120,7 @@ impl Value {
             Self::Function(function) => Self::Function(Rc::clone(function)),
             Self::Comma(cell) => Self::Comma(Rc::clone(cell)),
             Self::CommaAt(cell) => Self::CommaAt(Rc::clone(cell)),
-            Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_) => {
+            Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_) | Self::Float32(_) => {
                 unreachable!("a plain value is copied")
             }
         }
@@ -138,7 +143,7 @@ impl Value {
 
     #[inline]
     pub(crate) fn is_plain(&self) -> bool {
-        matches!(self, Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_))
+        matches!(self, Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_) | Self::Float32(_))
     }
 
     pub(crate) fn is_list(&self) -> bool {
@@ -188,6 +193,16 @@ impl Float {
 
     pub fn get(self) -> f64 {
         f64::from_bits(self.0)
+    }
+}
+
+impl Float32 {
+    pub fn new(float: f32) -> Self {
+        Self(if float == 0.0 { 0 } else { float.to_bits() })
+    }
+
+    pub fn get(self) -> f32 {
+        f32::from_bits(self.0)
     }
 }
 

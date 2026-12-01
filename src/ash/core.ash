@@ -558,7 +558,7 @@
   (inner join (if (generator? series) (collect series) series) separator))
 
 (fn format (template given...)
-  (if (string? template) () (error (string "not of type :string: " (inner written template)) :kind :type))
+  (if (string? template) () (error (string "not of type :string: " (inner culprit template)) :kind :type))
   (let ((left (map 'identity template)) (seen "") (written ()))
     (flet ((ahead? (characters)
              (and (not (empty? left)) (has? characters (first left))))
@@ -611,7 +611,7 @@
                                   (= letter "f")
                                   (if (float? value)
                                       (signed (if places (decimals value (number places)) (string value)))
-                                      (error (string "not of type :float: " (inner written value)) :kind :type))
+                                      (error (string "not of type :float: " (inner culprit value)) :kind :type))
                                   (int? value)
                                   (list (if (minus? value) "-" "")
                                         (if (= letter "d")
@@ -619,7 +619,7 @@
                                             (= letter "x")
                                             (hexadecimal (abs value))
                                             (inner bits-string (abs value))))
-                                  (error (string "not of type :int: " (inner written value)) :kind :type))))
+                                  (error (string "not of type :int: " (inner culprit value)) :kind :type))))
                          (let ((body (if group
                                          (let ((parts (split body :separator ".")))
                                            (join (cons (grouped (first parts)) (rest parts)) :separator "."))
@@ -630,7 +630,7 @@
         (set written (cons (if (= (first left) "%") (begin (taken) (directive)) (taken)) written)))
       (if (empty? given)
           (join (reverse written))
-          (error (string "no directive for: " (inner written (first given))) :kind :arguments)))))
+          (error (string "no directive for: " (inner culprit (first given))) :kind :arguments)))))
 
 (fn trim (string :of false :start true :end true)
   (let ((trimmed (inner trim string (if of false start) (if of false end))))

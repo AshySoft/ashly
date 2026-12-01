@@ -89,7 +89,10 @@ fn a_directive_and_its_value_must_agree() {
         ("(format \"%x\" \"ff\")", "1:1: not of type :int: \"ff\""),
         ("(format \"%f\" 'a)", "1:1: not of type :float: a"),
         ("(format \"%f\" 3)", "1:1: not of type :float: 3"),
-        ("(format \"%.2f\" (expt 2 70))", "1:1: not of type :float: 1180591620717411303424"),
+        ("(format \"%.2f\" (expt 2 70))", "1:1: not of type :float: 1_180_591_620_717_411_303_424"),
+        ("(format \"%d\" 1.5f)", "1:1: not of type :int: 1.5f"),
+        ("(format \"%d\" 1000000.5)", "1:1: not of type :int: 1_000_000.5"),
+        ("(format 1.5f)", "1:1: not of type :string: 1.5f"),
     ]);
 }
 
@@ -98,6 +101,7 @@ fn every_directive_takes_one_value_and_every_value_one_directive() {
     each(&[
         ("(format \"%d %d\" 1)", "1:1: no value for: %d"),
         ("(format \"%d\" 1 2)", "1:1: no directive for: 2"),
+        ("(format \"%d\" 1 2.5f)", "1:1: no directive for: 2.5f"),
         ("(format \"plain\" \"left\")", "1:1: no directive for: \"left\""),
         ("(format \"\")", "\"\""),
     ]);

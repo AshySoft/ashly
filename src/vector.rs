@@ -6,18 +6,19 @@ use std::rc::Rc;
 use crate::bits::unsigned;
 use crate::builtins::{equal_atoms, natural};
 use crate::error::Fault;
-use crate::numbers::{float, integer, is_integer, number, whole, word};
+use crate::numbers::{Precision, float, integer, number, precision, single, whole, word};
 use crate::printer::{culprit, grouped};
 use crate::record::{Record, Type, Written, inlined};
-use crate::value::{Float, Symbols, Value};
+use crate::value::{Float, Float32, Symbols, Value};
 use crate::walk::{advance, start};
 
 const LEAF: usize = 8192;
 const BITS: u32 = 5;
 const BRANCHES: usize = 1 << BITS;
 
-pub(crate) const ELEMENTS: [Element; 9] = [
+pub(crate) const ELEMENTS: [Element; 10] = [
     Element::Float,
+    Element::Float32,
     Element::Int8,
     Element::Int16,
     Element::Int32,
@@ -31,6 +32,7 @@ pub(crate) const ELEMENTS: [Element; 9] = [
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Element {
     Float,
+    Float32,
     Int8,
     Int16,
     Int32,
@@ -71,6 +73,7 @@ impl Element {
     pub(crate) fn named(name: &str) -> Option<Self> {
         Some(match name {
             "float64" => Self::Float,
+            "float32" => Self::Float32,
             "int8" => Self::Int8,
             "int16" => Self::Int16,
             "int32" => Self::Int32,
@@ -94,6 +97,7 @@ impl Element {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Float => "float64",
+            Self::Float32 => "float32",
             Self::Int8 => "int8",
             Self::Int16 => "int16",
             Self::Int32 => "int32",
@@ -105,11 +109,19 @@ impl Element {
         }
     }
 
+    pub(crate) fn precision(self) -> Precision {
+        match self {
+            Self::Float => Precision::Double,
+            Self::Float32 => Precision::Single,
+            _ => Precision::Exact,
+        }
+    }
+
     pub(crate) fn bytes(self) -> usize {
         match self {
             Self::Int8 | Self::Uint8 => 1,
             Self::Int16 | Self::Uint16 => 2,
-            Self::Int32 | Self::Uint32 => 4,
+            Self::Int32 | Self::Uint32 | Self::Float32 => 4,
             Self::Int64 | Self::Uint64 | Self::Float => 8,
         }
     }
@@ -117,6 +129,7 @@ impl Element {
     pub(crate) fn read(self, bytes: &[u8]) -> Value {
         match self {
             Self::Float => Value::Float(Float::new(f64::from_le_bytes(first(bytes)))),
+            Self::Float32 => Value::Float32(Float32::new(f32::from_le_bytes(first(bytes)))),
             Self::Int8 => Value::Integer(i8::from_le_bytes(first(bytes)).into()),
             Self::Int16 => Value::Integer(i16::from_le_bytes(first(bytes)).into()),
             Self::Int32 => Value::Integer(i32::from_le_bytes(first(bytes)).into()),
@@ -135,6 +148,14 @@ impl Element {
     pub(crate) fn write(self, number: &Value) -> Result<[u8; 8], Fault> {
         if self == Self::Float {
             return Ok(Float::new(float(number)?).get().to_le_bytes());
+        }
+        if self == Self::Float32 {
+            if let Value::Float(_) = number {
+                return Err(Fault::NotA(":float32".to_owned(), culprit(number)));
+            }
+            let mut bytes = [0; 8];
+            bytes[..4].copy_from_slice(&Float32::new(single(number)?).get().to_le_bytes());
+            return Ok(bytes);
         }
         float(number)?;
         let word = self.word(integer(number)?);
@@ -159,7 +180,7 @@ impl Element {
             Self::Uint16 => u16::try_from(integer).is_ok(),
             Self::Uint32 => u32::try_from(integer).is_ok(),
             Self::Uint64 => integer >= 0,
-            Self::Int64 | Self::Float => true,
+            Self::Int64 | Self::Float | Self::Float32 => true,
         }
     }
 }
@@ -230,6 +251,11 @@ impl Vector {
 
     pub(crate) fn of_floats(floats: &[f64]) -> Self {
         Self::packed(Element::Float, floats, |float| Float::new(float).get().to_le_bytes())
+    }
+
+    #[expect(clippy::cast_possible_truncation)]
+    pub(crate) fn of_singles(floats: &[f64]) -> Self {
+        Self::packed(Element::Float32, floats, |float| Float32::new(float as f32).get().to_le_bytes())
     }
 
     pub(crate) fn of_integers(element: Element, integers: &[i64]) -> Result<Self, Fault> {
@@ -317,6 +343,7 @@ impl Vector {
     pub(crate) fn floats(&self) -> Option<Vec<f64>> {
         Some(match self.element()? {
             Element::Float => self.decoded(f64::from_le_bytes),
+            Element::Float32 => self.decoded(|bytes| f32::from_le_bytes(bytes).into()),
             Element::Int8 => self.decoded(|bytes| i8::from_le_bytes(bytes).into()),
             Element::Int16 => self.decoded(|bytes| i16::from_le_bytes(bytes).into()),
             Element::Int32 => self.decoded(|bytes| i32::from_le_bytes(bytes).into()),
@@ -340,7 +367,23 @@ impl Vector {
             Element::Uint64 => {
                 Some(self.decoded(i64::from_le_bytes)).filter(|words| words.iter().all(|&word| word >= 0))?
             }
+            Element::Float | Element::Float32 => return None,
+        })
+    }
+
+    #[expect(clippy::cast_precision_loss)]
+    pub(crate) fn singles(&self) -> Option<Vec<f32>> {
+        Some(match self.element()? {
             Element::Float => return None,
+            Element::Float32 => self.decoded(f32::from_le_bytes),
+            Element::Int8 => self.decoded(|bytes| i8::from_le_bytes(bytes).into()),
+            Element::Int16 => self.decoded(|bytes| i16::from_le_bytes(bytes).into()),
+            Element::Int32 => self.decoded(|bytes| i32::from_le_bytes(bytes) as f32),
+            Element::Int64 => self.decoded(|bytes| i64::from_le_bytes(bytes) as f32),
+            Element::Uint8 => self.decoded(|bytes| u8::from_le_bytes(bytes).into()),
+            Element::Uint16 => self.decoded(|bytes| u16::from_le_bytes(bytes).into()),
+            Element::Uint32 => self.decoded(|bytes| u32::from_le_bytes(bytes) as f32),
+            Element::Uint64 => self.decoded(|bytes| u64::from_le_bytes(bytes) as f32),
         })
     }
 
@@ -617,11 +660,19 @@ fn records(made_as: &Rc<Type>, records: &[Value]) -> Result<Value, Fault> {
 }
 
 fn read(element: Option<Element>, numbers: &[Value]) -> Result<Vector, (usize, Fault)> {
-    let floats = matches!(numbers, [Value::Float(_), ..]);
-    let of_first = if floats { Element::Float } else { Element::Int64 };
+    let kind = numbers.first().map_or(Precision::Exact, precision);
+    let of_first = match kind {
+        Precision::Double => Element::Float,
+        Precision::Single => Element::Float32,
+        Precision::Exact => Element::Int64,
+    };
     let mut vector = Vector::new(Item::Number(element.unwrap_or(of_first)));
     for (at, value) in numbers.iter().enumerate() {
-        if element.is_none() && is_integer(value) == floats {
+        let mixed = match number(value) {
+            Some(_) => precision(value) != kind,
+            None => kind == Precision::Exact,
+        };
+        if element.is_none() && mixed {
             return Err((at, Fault::Mixed(culprit(value))));
         }
         vector.push(value).map_err(|kind| (at, kind))?;

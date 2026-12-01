@@ -34,6 +34,7 @@ fn values_made_from_rusts_own_types_are_the_languages() {
     assert_eq!(format!("{:?}", Value::list(&made)), r#"(true -7 "hi" "yo")"#);
     assert_eq!(made.into_iter().rev().collect::<Value>().to_string(), r#"("yo" "hi" -7 true)"#);
     assert_eq!(Value::try_from(0.5).map(|float| float.to_string()).ok().as_deref(), Some("0.5"));
+    assert_eq!(Value::try_from(0.5_f32).map(|float| float.to_string()).ok().as_deref(), Some("0.5f"));
     let typed = interpreter.call("type", &[Value::from(false)]);
     assert_eq!(shown(typed), ":boolean");
 }
@@ -41,6 +42,10 @@ fn values_made_from_rusts_own_types_are_the_languages() {
 #[test]
 fn a_float_that_is_not_finite_is_refused() {
     for float in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let error = Value::try_from(float).unwrap_err();
+        assert_eq!((error.kind(), error.message()), (ErrorKind::Arithmetic, format!("float out of range: {float}")));
+    }
+    for float in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         let error = Value::try_from(float).unwrap_err();
         assert_eq!((error.kind(), error.message()), (ErrorKind::Arithmetic, format!("float out of range: {float}")));
     }
@@ -75,9 +80,20 @@ fn a_table_is_made_from_pairs_as_table_takes_its_arguments() {
 #[test]
 fn a_host_reads_a_values_string_integer_or_float() {
     let mut interpreter = interpreter();
-    let values = interpreter.load(r#"(list "elf" 42 (expt 2 64) 1.5)"#).unwrap().elements().unwrap();
+    let values = interpreter.load(r#"(list "elf" 42 (expt 2 64) 1.5 2.5f)"#).unwrap().elements().unwrap();
     let read: Vec<_> = values.iter().map(|value| (value.as_str(), value.as_integer(), value.as_float())).collect();
-    assert_eq!(read, [(Some("elf"), None, None), (None, Some(42), None), (None, None, None), (None, None, Some(1.5))]);
+    assert_eq!(
+        read,
+        [
+            (Some("elf"), None, None),
+            (None, Some(42), None),
+            (None, None, None),
+            (None, None, Some(1.5)),
+            (None, None, None)
+        ]
+    );
+    let singles: Vec<_> = values.iter().map(Value::as_float32).collect();
+    assert_eq!(singles, [None, None, None, None, Some(2.5)]);
 }
 
 #[test]

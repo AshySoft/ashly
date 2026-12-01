@@ -815,7 +815,7 @@ user> (max 3 1.5 7)
 [`uint64-min`](#limits) [`uint64-max`](#limits)
 : 0 and 18_446_744_073_709_551_615
 
-[`float64-min`](#limits) [`float64-max`](#limits)
+[`float64-min`](#limits) [`float64-max`](#limits) [`float32-min`](#limits) [`float32-max`](#limits)
 : A float's least and greatest
 
 [`(uint8 integer)`](#uint8)
@@ -878,6 +878,9 @@ user> (max 3 1.5 7)
 [`(float64 number)`](#float64)
 : The number as a float
 
+[`(float32 number)`](#float64)
+: The number as a 32-bit float
+
 [`(zero? number)`](#zero?)
 : Whether it is 0
 
@@ -893,7 +896,7 @@ user> (max 3 1.5 7)
 [`(odd? integer)`](#even?)
 : Whether it is odd
 
-A number is an integer, such as `42`, `0xff` or `0b101`, or a 64-bit float, such as `1.5`. Digits may be grouped: by thousands, as in `1_000_000` and `1_000.5`, hexadecimal ones by 2 or 4, as in `0x89_ab` and `0x89ab_cdef`, and binary ones by 4 or 8, as in `0b1111_0000`. The first group may be shorter, and a number grouped any other way is refused. A number is shown with its digits grouped by thousands. An integer mixed with a float becomes a float, and a float that would be infinite is an error. Integers are exact at any size up to a million bits, about 300,000 digits. Those of up to 64 bits are the quickest.
+A number is an integer, such as `42`, `0xff` or `0b101`, or a float. A float is a 64-bit `:float64`, such as `1.5`, or a 32-bit `:float32`, written with an `f` after its digits, such as `1.5f`. Digits may be grouped: by thousands, as in `1_000_000` and `1_000.5`, hexadecimal ones by 2 or 4, as in `0x89_ab` and `0x89ab_cdef`, and binary ones by 4 or 8, as in `0b1111_0000`. The first group may be shorter, and a number grouped any other way is refused. A number is shown with its digits grouped by thousands. An integer mixed with a float becomes a float, and a `:float32` mixed with a `:float64` becomes a `:float64`. Arithmetic on `:float32` numbers rounds each step as 32-bit arithmetic does, and a `:float64` put into a `:float32` vector or record field is an error. A float that would be infinite is an error. Integers are exact at any size up to a million bits, about 300,000 digits. Those of up to 64 bits are the quickest.
 
 The functions here that give numbers take [vectors](#vector-numbers) in place of numbers.
 
@@ -902,9 +905,11 @@ The functions here that give numbers take [vectors](#vector-numbers) in place of
 Adds. With no numbers it gives 0.
 
 ```ashly
-(+ 1 2 3)  ; 6
-(+ 1 0.5)  ; 1.5
-(+)        ; 0
+(+ 1 2 3)     ; 6
+(+ 1 0.5)     ; 1.5
+(+ 1 0.5f)    ; 1.5f
+(+ 0.5f 0.5)  ; 1.0
+(+)           ; 0
 ```
 
 ### `(- number more...)` {#-}
@@ -951,7 +956,7 @@ Give what is left after dividing. What `mod` gives has the divisor's sign. What 
 
 ### `(expt base power)` {#expt}
 
-Two integers give an exact integer, and a power below 0 between them is an error. A float on either side gives a float, and a negative base to a fractional power is an error, since the result is no real number.
+Two integers give an exact integer, and a power below 0 between them is an error. A float on either side gives a float, a `:float32` when no `:float64` is there, and a negative base to a fractional power is an error, since the result is no real number.
 
 ```ashly
 (expt 2 10)    ; 1_024
@@ -963,15 +968,16 @@ Two integers give an exact integer, and a power below 0 between them is an error
 
 ### `(sqrt number)` {#sqrt}
 
-Gives a float. A number below 0 is an error.
+Gives a float, a `:float32` of a `:float32`. A number below 0 is an error.
 
 ```ashly
-(sqrt 16)  ; 4.0
-(sqrt 2)   ; 1.4142135623730951
-(sqrt -1)  ; error: below 0: -1
+(sqrt 16)    ; 4.0
+(sqrt 2)     ; 1.4142135623730951
+(sqrt 2.0f)  ; 1.4142135f
+(sqrt -1)    ; error: below 0: -1
 ```
 
-### `int8-min` `int8-max`<br>`int16-min` `int16-max`<br>`int32-min` `int32-max`<br>`int64-min` `int64-max`<br>`uint8-min` `uint8-max`<br>`uint16-min` `uint16-max`<br>`uint32-min` `uint32-max`<br>`uint64-min` `uint64-max`<br>`float64-min` `float64-max` {#limits}
+### `int8-min` `int8-max`<br>`int16-min` `int16-max`<br>`int32-min` `int32-max`<br>`int64-min` `int64-max`<br>`uint8-min` `uint8-max`<br>`uint16-min` `uint16-max`<br>`uint32-min` `uint32-max`<br>`uint64-min` `uint64-max`<br>`float64-min` `float64-max`<br>`float32-min` `float32-max` {#limits}
 
 Constants holding the least and the greatest number of a kind.
 
@@ -993,6 +999,8 @@ uint32-max                       ; 4_294_967_295
 uint64-min                       ; 0
 uint64-max                       ; 18_446_744_073_709_551_615
 (= float64-min (- float64-max))  ; true
+float32-max                      ; 340_282_350_000_000_000_000_000_000_000_000_000_000.0f
+(= float32-min (- float32-max))  ; true
 ```
 
 ### `(uint8 integer)`<br>`(uint16 integer)`<br>`(uint32 integer)`<br>`(uint64 integer)`<br>`(int8 integer)`<br>`(int16 integer)`<br>`(int32 integer)`<br>`(int64 integer)` {#uint8}
@@ -1085,12 +1093,16 @@ Cuts a float toward zero.
 (int (expt 2.0 70))  ; 1_180_591_620_717_411_303_424
 ```
 
-### `(float64 number)` {#float64}
+### `(float64 number)`<br>`(float32 number)` {#float64}
 
-Gives the nearest float to an integer.
+Gives the nearest `:float64` or `:float32` to a number. A number past the kind's [limits](#limits) is an error.
 
 ```ashly
-(float64 3)  ; 3.0
+(float64 3)             ; 3.0
+(float32 3)             ; 3.0f
+(float32 0.1)           ; 0.1f
+(float64 0.1f)          ; 0.10000000149011612
+(float32 (expt 10 39))  ; error: float out of range: 1_000_000_000_000_000_000_000_000_000_000_000_000_000
 ```
 
 ### `(zero? number)`<br>`(minus? number)`<br>`(plus? number)` {#zero?}
@@ -1217,7 +1229,7 @@ Each takes one value and tells whether it is of a kind.
 
 ### `(type value)` {#type}
 
-Gives `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:generator`, for [`case`](#case) to choose by. Of a [record](#record) it gives the full name of its type. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
+Gives `:float32`, `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:generator`, for [`case`](#case) to choose by. Of a [record](#record) it gives the full name of its type. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
 
 Of an integer it gives the narrowest width that holds it, keeping its sign: `:uint8`, `:uint16` or `:uint32` when it is 0 or more, `:int8`, `:int16` or `:int32` when it is below 0, `:int64` for the rest of the 64-bit range, and `:bigint` past it. It never gives `:uint64`, which is a width for vectors and record fields alone. To ask whether a value is an integer of any size, use [`type?`](#type?) with `:int`.
 
@@ -1226,6 +1238,7 @@ Of an integer it gives the narrowest width that holds it, keeping its sign: `:ui
 (type -1000)                                               ; :int16
 (type (expt 2 63))                                         ; :bigint
 (type ())                                                  ; :list
+(type 1.5f)                                                ; :float32
 (type [:uint8 1 2])                                        ; (vector :uint8)
 (case (type 2.5) ((:float64 :uint8) 'number) (:string 'text))  ; number
 (case (type 'elf) (:string 'text))                         ; error: no case for: :symbol
@@ -1252,7 +1265,7 @@ Tells whether the type is the one [`type`](#type) gives of the value, or a [grou
 
 Defining form, at the top of a script only. Puts types in a group, whose name [`type?`](#type?) and [`method`](#method) take as they take a type's. A type may be a record's, one of core's, a vector's or another group, and may be in any number of groups. It has to be defined above. An integer width and `:bigint` are refused, as they are in a [method's](#method) brackets.
 
-Core's own groups are `:int`, of every integer width and `:bigint`, `:float`, of `:float64`, `:number`, of `:int` and `:float`, `:vector`, of every vector's type, `:sequence`, of `:list` and `:vector`, `:collection`, of `:sequence`, `:table` and `:string`, and `:series`, of `:collection`, `:int` and `:generator`, every type [`for`](#for) goes over.
+Core's own groups are `:int`, of every integer width and `:bigint`, `:float`, of `:float32` and `:float64`, `:number`, of `:int` and `:float`, `:vector`, of every vector's type, `:sequence`, of `:list` and `:vector`, `:collection`, of `:sequence`, `:table` and `:string`, and `:series`, of `:collection`, `:int` and `:generator`, every type [`for`](#for) goes over.
 
 ```ashly
 (record rgb (r :uint8))          ; #user/rgb
@@ -1280,7 +1293,7 @@ Gives a list of the types and groups put in a group directly, sorted by how they
 (record gray (v :uint8))     ; #user/gray
 (type-group pixel rgb gray)  ; #user/pixel
 (group-types '#pixel)        ; (#user/gray #user/rgb)
-(group-types :vector)        ; ((vector #user/gray) (vector #user/rgb) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))
+(group-types :vector)        ; ((vector #user/gray) (vector #user/rgb) (vector :float32) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))
 (group-types :list)          ; error: not a type group: :list
 ```
 
@@ -1310,7 +1323,7 @@ Tells whether a name, written as [`type?`](#type?) takes one, is a group, core's
   (if (type-group? name)
       (chain (map '#leaves (group-types name)))
       (list name)))      ; #user/leaves
-(leaves :sequence)       ; (:list (vector #user/rgb) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))
+(leaves :sequence)       ; (:list (vector #user/rgb) (vector :float32) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))
 ```
 
 Another file's group is joined by writing its name with `#`, so `(type-group #their/pixel gray)` puts your type where their functions look. Core's groups are not joined, since a function written for them would meet types it was never written for. What a file puts in groups is replaced when it is loaded again.
@@ -1443,18 +1456,19 @@ A string is text in double quotes, with `\"` for a quote, `\\` for a backslash a
 
 ### `(string value...)` {#string}
 
-Gives one string of the values, each in turn. A string stands as it is, a symbol or a keyword as its name, and any other value as it is shown, but for the digits of numbers, which are never grouped in a string.
+Gives one string of the values, each in turn. A string stands as it is, a symbol or a keyword as its name, and any other value as it is shown, but for numbers, whose digits are never grouped in a string and whose `:float32` floats have no `f`.
 
 ```ashly
 (string 'elf)             ; "elf"
 (string "HP: " 5 "/" 10)  ; "HP: 5/10"
 (string 1_500)            ; "1500"
+(string 0.5f)             ; "0.5"
 (string '(1 "a"))         ; "(1 \"a\")"
 ```
 
 ### `(format template value...)` {#format}
 
-Gives the template with each directive in it replaced by the next value, written as the directive says. `%s` writes any value whole and on one line, as the REPL shows it but with its digits ungrouped, so a string keeps its quotes and a keyword its colon. `%d` writes an integer, and `%f` a float, with the decimals the REPL shows, or with as many as a `.` and a count say, rounded as [`decimals`](#decimals) rounds them. Neither takes a number of the other kind, so an integer goes to `%f` through [`float64`](#float64). `%x` and `%b` write an integer in hexadecimal and in binary, after a `-` when it is below 0. `%%` writes `%` and `%n` a newline. To write the string out, give it to [`print`](#print).
+Gives the template with each directive in it replaced by the next value, written as the directive says. `%s` writes any value whole and on one line, as the REPL shows it but with its digits ungrouped and a `:float32` without its `f`, so a string keeps its quotes and a keyword its colon. `%d` writes an integer, and `%f` a float, with the decimals the REPL shows, or with as many as a `.` and a count say, rounded as [`decimals`](#decimals) rounds them. Neither takes a number of the other kind, so an integer goes to `%f` through [`float64`](#float64). `%x` and `%b` write an integer in hexadecimal and in binary, after a `-` when it is below 0. `%%` writes `%` and `%n` a newline. To write the string out, give it to [`print`](#print).
 
 A width after the `%` fills with spaces at the start, or with zeros after the sign when it starts with `0`. A `,` after the `%` groups the digits of `%d` and `%f` by thousands. A directive without a value, a value left over and a value of the wrong kind are errors.
 
@@ -2321,13 +2335,13 @@ user> (vector :float64 '(1 2))
 
 A vector holds numbers of one type and nothing else, each in as many bytes as the type has, or [records](#record-vectors) of one type. Reading one is as quick at the end as at the start, and [`put`](#put) and [`append`](#append) make a new one that shares what stays the same. It never changes once made.
 
-The types are `:int8`, `:int16`, `:int32`, `:int64`, `:uint8`, `:uint16`, `:uint32`, `:uint64` and `:float64`. A number past a type's [limits](#limits) is an error, and [`uint8`](#uint8) and its kin wrap one beforehand. An integer put among floats becomes one, and a float put among integers is an error.
+The types are `:int8`, `:int16`, `:int32`, `:int64`, `:uint8`, `:uint16`, `:uint32`, `:uint64`, `:float32` and `:float64`. A number past a type's [limits](#limits) is an error, and [`uint8`](#uint8) and its kin wrap one beforehand. An integer put among floats becomes the nearest float of their type, and a `:float32` put among `:float64` floats becomes one. A `:float64` put among `:float32` floats is an error, as is a float put among integers.
 
 What gives the same kind as it is given, such as [`filter`](#filter), [`slice`](#slice) or [`sort`](#sort), gives a vector of the same type. [`map`](#map) gives a list.
 
 ### `(vector-of element more...)`<br>`[element more...]`<br>`[type element...]` {#vector-literal}
 
-Special form. The elements are evaluated in order, and one followed by [`...`](#spread) is a sequence that spreads. Without a type, floats make a vector of `:float64`, integers one of `:int64` and [records](#record-vectors) one of their type. A type standing first is a keyword such as `:uint8`, or the quoted name of a record type, as [`vector`](#vector) takes it.
+Special form. The elements are evaluated in order, and one followed by [`...`](#spread) is a sequence that spreads. Without a type, `:float64` floats make a vector of `:float64`, `:float32` ones one of `:float32`, integers one of `:int64` and [records](#record-vectors) one of their type. A type standing first is a keyword such as `:uint8`, or the quoted name of a record type, as [`vector`](#vector) takes it.
 
 A literal without a type needs an element that does not spread, so it always has one to take its type from. `[]` and `[more...]` are errors before anything runs, and are written with their type, as `[:int64]` or `[:float64 more...]`. An empty vector prints with its type.
 
@@ -2394,7 +2408,7 @@ Any function of core that gives a number from numbers, such as [`+`](#+), [`sqrt
 (+ [1 2] [1 2 3])                 ; error: lengths differ: 2 and 3
 ```
 
-The result is of `:float64` when the function gives floats alone, as `sqrt` does, or when there is a float or a vector of them among what it takes. Otherwise it has the first vector's type. [`int`](#int) of floats gives `:int64`, and [`float64`](#float64), [`uint8`](#uint8) and its kin give the type they are named for.
+The result holds floats when the function gives floats alone, as `sqrt` does, or when there is a float or a vector of them among what it takes. It is of `:float64` when a `:float64` number or vector is among them, and of `:float32` otherwise. Any other result has the first vector's type. [`int`](#int) of floats gives `:int64`, and [`float64`](#float64), [`float32`](#float64), [`uint8`](#uint8) and its kin give the type they are named for.
 
 A number past the type's limits is an error, except that the functions of [`/bits`](@/standard-library.md#bits) keep only as many bits as the type has.
 

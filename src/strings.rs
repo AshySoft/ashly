@@ -62,6 +62,10 @@ pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, Fault> {
             let held = count.min(MOST_DECIMALS);
             (format!("{:.held$}", float.get()), held)
         }
+        Value::Float32(float) => {
+            let held = count.min(MOST_DECIMALS);
+            (format!("{:.held$}", f64::from(float.get())), held)
+        }
         _ => return Err(Fault::NotANumber(culprit(value))),
     };
     let mut text = match digits.strip_prefix('-') {
@@ -172,7 +176,7 @@ pub(crate) fn text_into(out: &mut impl Write, value: &Value) -> fmt::Result {
     match value {
         Value::String(string) => out.write_str(string),
         Value::Symbol(symbol) | Value::Keyword(symbol) => out.write_str(symbol.name()),
-        Value::Integer(_) | Value::Big(_) | Value::Float(_) => write_digits(value, out),
+        Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => write_digits(value, out),
         _ => write!(out, "{}", Ungrouped(value)),
     }
 }

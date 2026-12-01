@@ -127,6 +127,39 @@ fn trigonometric_functions_take_one_number() {
 }
 
 #[test]
+fn math_gives_a_float32_of_float32s_and_a_float64_otherwise() {
+    each(&[
+        (
+            "(list (#math/sin 1.0f) (#math/sin 1) (#math/sin [:float32 0 1]))",
+            "(0.84147096f 0.8414709848078965 [0.0f 0.84147096f])",
+        ),
+        (
+            "(list (#math/log 8.0f :base 2) (#math/log 8.0f :base 2.0) (#math/atan 1.0f :x 2) (#math/atan 1.0f :x 2.0))",
+            "(3.0f 3.0 0.4636476f 0.4636476090008061)",
+        ),
+    ]);
+    assert_eq!(math("(list (* 2.0f #math/pi) (#math/cosh 100.0f))"), "1:25: float out of range: #/math/cosh");
+}
+
+#[test]
+fn an_integer_beside_a_float32_becomes_the_nearest_float32_first() {
+    each(&[
+        (
+            "(list (#math/atan 1.0f :x 305322234) (#math/log 295981921377 :base 2.0f))",
+            "(0.000000003275228f 38.106716f)",
+        ),
+        (
+            "(#math/log (expt 10 39) :base 2.0f)",
+            "1:1: float out of range: 1_000_000_000_000_000_000_000_000_000_000_000_000_000",
+        ),
+        (
+            "(#math/atan 1.0f :x (expt 10 39))",
+            "1:1: float out of range: 1_000_000_000_000_000_000_000_000_000_000_000_000_000",
+        ),
+    ]);
+}
+
+#[test]
 fn log_gives_the_natural_logarithm() {
     each(&[
         ("(#math/log 1)", "0.0"),

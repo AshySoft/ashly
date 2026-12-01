@@ -6,7 +6,7 @@ use crate::modules::{self, HISTORY, OWN, RECENT, REPL, Shorts};
 use crate::numbers::read;
 use crate::printer::culprit;
 use crate::table::Table;
-use crate::value::{Float, Symbol, Symbols, Value};
+use crate::value::{Float, Float32, Symbol, Symbols, Value};
 use crate::vector::literal;
 
 pub(crate) const DEPTH_LIMIT: usize = 1000;
@@ -382,18 +382,29 @@ pub(crate) fn number(token: &str) -> Option<Result<Value, Fault>> {
     if let Some(digits) = token.strip_prefix("0b") {
         return Some(word(token, digits, 2, [4, 8]));
     }
+    let sign = &token[..token.len() - unsigned.len()];
+    let (unsigned, single) = match unsigned.strip_suffix('f') {
+        Some(rest) if rest.contains('.') => (rest, true),
+        _ => (unsigned, false),
+    };
     let (whole, fraction) = unsigned.split_once('.').map_or((unsigned, None), |(whole, part)| (whole, Some(part)));
-    let digits = grouped(whole, 10, &[3]).map(|digits| [&token[..token.len() - unsigned.len()], &*digits].concat());
+    let digits = grouped(whole, 10, &[3]).map(|digits| [sign, &*digits].concat());
     match (digits, fraction) {
         (Some(digits), None) => {
             let integer = digits.parse().ok().map(Value::Integer).or_else(|| read(&digits, 10));
             Some(integer.ok_or_else(|| Fault::IntegerTooLarge(culprit(token))))
         }
         (Some(digits), Some(part)) if !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()) => {
-            Some(match format!("{digits}.{part}").parse::<f64>() {
-                Ok(float) if float.is_finite() => Ok(Value::Float(Float::new(float))),
-                _ => Err(Fault::FloatOutOfRange(culprit(token))),
-            })
+            let text = format!("{digits}.{part}");
+            let float = if single {
+                text.parse::<f32>()
+                    .ok()
+                    .filter(|float| float.is_finite())
+                    .map(|float| Value::Float32(Float32::new(float)))
+            } else {
+                text.parse::<f64>().ok().filter(|float| float.is_finite()).map(|float| Value::Float(Float::new(float)))
+            };
+            Some(float.ok_or_else(|| Fault::FloatOutOfRange(culprit(token))))
         }
         _ => is_refused(unsigned).then(|| Err(Fault::Unreadable(culprit(token)))),
     }

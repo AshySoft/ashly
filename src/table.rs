@@ -375,7 +375,7 @@ fn place(pairs: &[(Value, Value)], key: &Value) -> Option<usize> {
         Value::String(key) => held.position(|held| matches!(held, Value::String(held) if held == key)),
         Value::Integer(key) => held.position(|held| match held {
             Value::Integer(held) => held == key,
-            Value::Float(_) => equal_atoms(held, &Value::Integer(*key)),
+            Value::Float(_) | Value::Float32(_) => equal_atoms(held, &Value::Integer(*key)),
             _ => false,
         }),
         _ => held.position(|held| equal_atoms(held, key)),
@@ -392,14 +392,19 @@ fn hash(key: &Value) -> u64 {
             Some(float) => mix(2, float.to_bits()),
             None => integer.iter_u64_digits().fold(mix(6, u64::from(integer.sign() == Sign::Minus)), mix),
         },
-        Value::Float(float) => match whole(float.get()) {
-            Some(integer) => mix(1, integer.cast_unsigned()),
-            None => mix(2, float.get().to_bits()),
-        },
+        Value::Float(float) => hashed(float.get()),
+        Value::Float32(float) => hashed(float.get().into()),
         Value::Symbol(symbol) => mix(3, symbol.address()),
         Value::Keyword(symbol) => mix(4, symbol.address()),
         Value::String(string) => hash::text(string.as_bytes()),
         _ => 0,
+    }
+}
+
+fn hashed(float: f64) -> u64 {
+    match whole(float) {
+        Some(integer) => mix(1, integer.cast_unsigned()),
+        None => mix(2, float.to_bits()),
     }
 }
 

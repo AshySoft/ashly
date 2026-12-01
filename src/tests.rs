@@ -13,6 +13,7 @@ mod field_types;
 mod file;
 mod files;
 mod flatten;
+mod float32;
 mod for_loops;
 mod format;
 mod forms;

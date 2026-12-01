@@ -15,7 +15,7 @@ use crate::error::{CORE_SOURCE, Error, ErrorKind, Fault, Position, home, located
 use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules::{self, CORE};
-use crate::numbers::{exact_float, folded, is_integer, step};
+use crate::numbers::{Precision, folded, is_integer, reckoned, step, widened};
 use crate::path::{self, along};
 use crate::printer::{Culprit, culprit, shown_print};
 use crate::record::Record;
@@ -262,13 +262,14 @@ impl Machine {
 
     #[inline]
     fn floats(&self) -> Option<(f64, f64)> {
-        match self.stack.last_chunk()? {
-            [Value::Float(left), Value::Float(right)] => Some((left.get(), right.get())),
-            [left @ Value::Float(_), right] | [left, right @ Value::Float(_)] => {
-                Some((exact_float(left)?, exact_float(right)?))
-            }
-            _ => None,
-        }
+        let [left, right] = self.stack.last_chunk()?;
+        float_pair(left, right)
+    }
+
+    #[inline]
+    fn reckoned(&self) -> Option<(f64, f64, Precision)> {
+        let [left, right] = self.stack.last_chunk()?;
+        reckoned(left, right)
     }
 
     #[inline]
@@ -658,6 +659,12 @@ impl Interpreter {
                             && result.is_finite()
                         {
                             put(frame, into, Value::Float(Float::new(result)));
+                        } else if let (Value::Float32(left), Value::Float32(right)) = (left, right)
+                            && let result =
+                                Precision::Single.round(operator.floats(left.get().into(), right.get().into()))
+                            && result.is_finite()
+                        {
+                            put(frame, into, Precision::Single.value(result));
                         } else {
                             slow!(self.operate(op, base, code.sides[pc - 1]));
                         }
@@ -960,11 +967,11 @@ impl Interpreter {
     ) -> Result<Option<Value>, Error> {
         let slots = &self.machine.stack.slots;
         let [left, right] = operands.map(|slot| &slots[base + usize::from(slot)]);
-        if let Some((left, right)) = float_pair(left, right)
-            && let result = operator.floats(left, right)
+        if let Some((left, right, kind)) = reckoned(left, right)
+            && let result = kind.round(operator.floats(left, right))
             && result.is_finite()
         {
-            return Ok(Some(Value::Float(Float::new(result))));
+            return Ok(Some(kind.value(result)));
         }
         if is_integer(left) && is_integer(right) {
             let name = &self.machine.current.code.builtins[side.builtin as usize].1;
@@ -1538,9 +1545,12 @@ impl Interpreter {
 
     #[inline(never)]
     fn arithmetic(&mut self, operator: Operation, builtin: usize) -> Result<(), Error> {
-        let result = self.machine.floats().map(|(left, right)| operator.floats(left, right));
-        let Some(result) = result.filter(|result| result.is_finite()) else { return self.builtin(builtin, 2) };
-        self.machine.answer(Value::Float(Float::new(result)));
+        let result =
+            self.machine.reckoned().map(|(left, right, kind)| (kind.round(operator.floats(left, right)), kind));
+        let Some((result, kind)) = result.filter(|(result, _)| result.is_finite()) else {
+            return self.builtin(builtin, 2);
+        };
+        self.machine.answer(kind.value(result));
         Ok(())
     }
 
@@ -2033,7 +2043,9 @@ fn put(frame: &mut Window, into: Slot, value: Value) {
 fn float_pair(left: &Value, right: &Value) -> Option<(f64, f64)> {
     match (left, right) {
         (Value::Float(left), Value::Float(right)) => Some((left.get(), right.get())),
-        (Value::Float(_), _) | (_, Value::Float(_)) => Some((exact_float(left)?, exact_float(right)?)),
+        (Value::Float(_) | Value::Float32(_), _) | (_, Value::Float(_) | Value::Float32(_)) => {
+            Some((widened(left)?, widened(right)?))
+        }
         _ => None,
     }
 }

@@ -278,6 +278,7 @@ fn kind_of(value: &Value) -> u64 {
         Value::False | Value::True => 1,
         Value::Integer(_) | Value::Big(_) => 2,
         Value::Float(_) => 3,
+        Value::Float32(_) => 12,
         Value::Symbol(_) => 4,
         Value::Keyword(_) => 5,
         Value::Table(_) => 6,
