@@ -34,6 +34,7 @@
 (defvar macrostep-expand-1-function)
 (defvar macrostep-print-function)
 (defvar macrostep-macro-form-p-function)
+(defvar highlight-numbers-modelist)
 
 ;;;; Customization
 
@@ -369,6 +370,20 @@ The ashly names check keeps them current.")
 (defconst ashly--name "[^][(){}\"'`,; \t\n]+"
   "A regular expression matching a name's characters.")
 
+(defconst ashly--number
+  (rx symbol-start
+      (or (seq (? (any "-+"))
+               (or (+ (any "0-9")) (seq (** 1 3 (any "0-9")) (+ "_" (= 3 (any "0-9")))))
+               (? "." (+ (any "0-9")) (? "f")))
+          (seq "0x" (or (+ (any "0-9a-fA-F"))
+                        (seq (** 1 2 (any "0-9a-fA-F")) (+ "_" (= 2 (any "0-9a-fA-F"))))
+                        (seq (** 1 4 (any "0-9a-fA-F")) (+ "_" (= 4 (any "0-9a-fA-F"))))))
+          (seq "0b" (or (+ (any "01"))
+                        (seq (** 1 4 (any "01")) (+ "_" (= 4 (any "01"))))
+                        (seq (** 1 8 (any "01")) (+ "_" (= 8 (any "01")))))))
+      symbol-end)
+  "A regular expression matching a number as the reader reads one.")
+
 (defconst ashly-font-lock-keywords
   `((,(concat "(\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
      (1 'font-lock-keyword-face) (2 'font-lock-function-name-face))
@@ -384,10 +399,12 @@ The ashly names check keeps them current.")
      (0 'font-lock-constant-face))
     ("\\_<:[^][(){}\"'`,; \t\n]+" (0 'font-lock-builtin-face))
     ("\\_<\\(#\\(?:[^][(){}\"'`,; \t\n/]*/\\)*\\)" (1 'font-lock-preprocessor-face))
-    ("\\_<[-+]?\\(?:0[xX][0-9a-fA-F_]+\\|0b[01_]+\\|[0-9][0-9_]*\\(?:\\.[0-9]+f?\\)?\\)\\_>"
-     (0 'font-lock-number-face))
+    (,ashly--number (0 'font-lock-number-face))
     ("[^ \t\n(]\\(\\.\\.\\.\\)\\_>" (1 'font-lock-keyword-face)))
   "Highlighting of `ashly-mode'.")
+
+(with-eval-after-load 'highlight-numbers
+  (puthash 'ashly-mode ashly--number highlight-numbers-modelist))
 
 ;;;; Indentation
 

@@ -12,6 +12,8 @@
 (require 'ert)
 (require 'ashly)
 
+(defvar highlight-numbers-modelist)
+
 (defvar ashly-tests-program
   (or (getenv "ASHLY_PROGRAM")
       (expand-file-name "~/code/rust/ashly/target/x86_64-unknown-linux-musl/debug/ashly")))
@@ -63,6 +65,29 @@
     (should (eq (ashly-tests-face-at text "f rest") 'font-lock-number-face))
     (should (eq (ashly-tests-face-at text "...") 'font-lock-keyword-face))
     (should (eq (ashly-tests-face-at text "; note") 'font-lock-comment-delimiter-face))))
+
+(defun ashly-tests-number-faces (token)
+  "The faces of TOKEN's characters standing alone, quoted, in a list and quoted in a list."
+  (let ((text (format "%s '%s (%s) '(%s)" token token token token)))
+    (ashly-tests-with-text text
+      (font-lock-ensure)
+      (let ((faces nil))
+        (while (search-forward token nil t)
+          (dotimes (i (length token))
+            (push (get-text-property (+ (match-beginning 0) i) 'face) faces)))
+        (delete-dups faces)))))
+
+(ert-deftest ashly-highlights-numbers-as-the-reader-reads-them ()
+  (dolist (number '("7" "-1.5" "+5" "1_000" "1_000.5f" "0x89_abcd" "0x8_9a_bc" "0xFF" "0b11_0000" "0b1_0110"))
+    (should (equal (ashly-tests-number-faces number) '(font-lock-number-face))))
+  (dolist (other '("1foo" "1_" "1__2" "10_00" "0.000_1" "0Xff" "-0xff" "0x89a_bc" "0b12" "1.5ff" "1.f" "1e5"))
+    (should (equal (ashly-tests-number-faces other) '(nil)))))
+
+(ert-deftest ashly-tells-highlight-numbers-what-a-number-is ()
+  (let ((features features))
+    (setq highlight-numbers-modelist (make-hash-table :test 'eq))
+    (provide 'highlight-numbers)
+    (should (eq (gethash 'ashly-mode highlight-numbers-modelist) ashly--number))))
 
 (ert-deftest ashly-highlights-what-a-definition-names ()
   (should (eq (ashly-tests-face-at "(const hits 0)" "hits") 'font-lock-constant-face))
