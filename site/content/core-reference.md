@@ -1965,8 +1965,8 @@ user> (next (generator '(x y)))
 x
 ```
 
-[`(generator series)`](#generator)
-: A generator of the items
+[`(generator source)`](#generator)
+: A generator calling a function, or of a series' items
 
 [`(collect series)`](#collect)
 : A list of the items
@@ -1991,14 +1991,16 @@ Nothing runs until an item is asked for, so a generator can go on forever, and i
 (find 'even? (counter 1000000))                                  ; 2
 ```
 
-### `(generator series)` {#generator}
+### `(generator source)` {#generator}
 
-Makes a generator of any series, or of a function of one argument, which it calls for each item. A generator is given back as it is.
+Makes a generator from a function of one argument, or from a [series](#series), giving its items one at a time. The function is called for each item with a value standing for the end, and gives the next item, or that value once there are no more. A generator is given back as it is.
 
 ```ashly
+(let ((n 0))
+  (collect (generator (fn (end) (if (< n 3) (set n (+ n 1)) end)))))  ; (1 2 3)
 (let ((g (generator '(a b))))
-  (list (call g 0) (call g 0) (call g 0)))  ; (a b 0)
-(generator (fn (a b) a))                    ; error: not a function of one argument: #[function]
+  (list (call g 0) (call g 0) (call g 0)))                            ; (a b 0)
+(generator (fn (a b) a))                                              ; error: not a function of one argument: #[function]
 ```
 
 ### `(collect series)` {#collect}
