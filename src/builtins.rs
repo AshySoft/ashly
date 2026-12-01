@@ -1108,7 +1108,7 @@ fn fits(value: &Value, width: &str) -> bool {
 }
 
 pub(crate) fn vector_type(written: &Value, symbols: &mut Symbols) -> Result<Symbol, Fault> {
-    match written.elements().collect::<Vec<_>>().as_slice() {
+    match items(written).collect::<Vec<_>>().as_slice() {
         [Value::Symbol(head), element] if head.name() == "vector" => {
             Ok(symbols.intern(&vector_named(&Item::of(element, symbols).map_err(|_| not_a_type(written))?)))
         }
@@ -1215,7 +1215,7 @@ const fn same(left: &[u8], right: &[u8]) -> bool {
     true
 }
 
-fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, Fault> {
+pub(crate) fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, Fault> {
     if let Value::Keyword(_) = value {
         return Ok(value.clone());
     }
@@ -1244,7 +1244,7 @@ fn gensym(given: &[Value], symbols: &mut Symbols) -> Result<Value, Fault> {
     Ok(Value::Symbol(symbols.gensym(&prefix)))
 }
 
-fn symbol(value: &Value, symbols: &mut Symbols) -> Result<Value, Fault> {
+pub(crate) fn symbol(value: &Value, symbols: &mut Symbols) -> Result<Value, Fault> {
     if let Value::Symbol(_) = value {
         return Ok(value.clone());
     }

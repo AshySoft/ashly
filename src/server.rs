@@ -68,8 +68,8 @@ fn send(stream: &mut UnixStream, message: &str) -> io::Result<()> {
 
 fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
     let read = interpreter.read(request).unwrap_or_default();
-    let parts: Vec<&Value> = read.first().map(Value::elements).into_iter().flatten().collect();
-    let (Some(Value::Keyword(kind)), Some(&&Value::Integer(id))) = (parts.first(), parts.get(1)) else {
+    let parts = read.first().and_then(Value::elements).unwrap_or_default();
+    let (Some(Value::Keyword(kind)), Some(&Value::Integer(id))) = (parts.first(), parts.get(1)) else {
         return "(:error -1 \"malformed request\")".to_owned();
     };
     let text = |at: usize| match parts.get(at) {
@@ -77,7 +77,7 @@ fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
         _ => None,
     };
     let number = |at: usize| match parts.get(at) {
-        Some(&&Value::Integer(number)) => u32::try_from(number).ok(),
+        Some(&Value::Integer(number)) => u32::try_from(number).ok(),
         _ => None,
     };
     let answered = match (kind.name(), parts.len()) {

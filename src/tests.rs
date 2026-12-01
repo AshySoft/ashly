@@ -7,6 +7,7 @@ mod chain;
 mod constants;
 mod core_text;
 mod disassembly;
+mod embedding;
 mod entries;
 mod field_types;
 mod file;

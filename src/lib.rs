@@ -6,6 +6,7 @@ mod change;
 mod code;
 mod collector;
 mod compiler;
+mod embedding;
 mod error;
 mod files;
 mod globals;
@@ -48,6 +49,7 @@ pub use vector::Vector;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::fmt::{self, Debug, Formatter};
 use std::fs::File;
 use std::iter;
 use std::path::PathBuf;
@@ -302,6 +304,14 @@ impl Interpreter {
             disassembly(&listing);
         }
         code
+    }
+}
+
+impl Debug for Interpreter {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let loaded: Vec<&str> =
+            self.modules.iter().filter(|module| module.loaded).map(|module| &*module.name).collect();
+        f.debug_struct("Interpreter").field("root", &self.root).field("modules", &loaded).finish_non_exhaustive()
     }
 }
 

@@ -10,6 +10,7 @@ use crate::reader::Reader;
 use crate::value::{Function, Symbol, Value};
 use crate::{Interpreter, Operator};
 
+#[derive(Debug)]
 pub enum Origin {
     File { path: String, line: u32, column: u32 },
     Prompt { module: String, line: u32, column: u32 },
@@ -17,6 +18,7 @@ pub enum Origin {
     Rust,
 }
 
+#[derive(Debug)]
 pub enum Signatures {
     Core,
     Standard(String),

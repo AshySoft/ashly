@@ -98,10 +98,6 @@ impl Clone for Value {
 }
 
 impl Value {
-    pub fn elements(&self) -> impl Iterator<Item = &Self> {
-        crate::analyzer::items(self)
-    }
-
     #[inline(never)]
     fn share(&self) -> Self {
         match self {
@@ -168,7 +164,7 @@ impl Value {
         Value::Cons(Rc::new(Cons { first, rest, position }))
     }
 
-    pub(crate) fn list(values: &[Value]) -> Value {
+    pub fn list(values: &[Value]) -> Value {
         Self::listed(values.iter().cloned())
     }
 

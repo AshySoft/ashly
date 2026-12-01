@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::fmt::{self, Display, Formatter, Write};
+use std::fmt::{self, Debug, Display, Formatter, Write};
 use std::rc::Rc;
 
 use crate::analyzer::items;
@@ -8,7 +8,7 @@ use crate::reader::{BACKQUOTE, QUOTE, UNINTERNED, VECTOR};
 use crate::record::Record;
 use crate::strings::write_text;
 use crate::table::Table;
-use crate::value::{Cons, Symbol, Value};
+use crate::value::{Cons, Float, Function, Symbol, Value};
 use crate::vector::{Element, Item, Vector, literal};
 
 enum Piece<'a> {
@@ -33,6 +33,58 @@ impl Display for Culprit {
 impl Display for Value {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         self.print(f, true)
+    }
+}
+
+impl Debug for Value {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        self.print(f, true)
+    }
+}
+
+impl Debug for Symbol {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write_symbol(self, f)
+    }
+}
+
+impl Debug for Float {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write_number(&Value::Float(*self), f, true)
+    }
+}
+
+impl Debug for Cons {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let mut pending = Vec::new();
+        f.write_str(list(self, &mut pending))?;
+        Value::print_all(pending, f, true)
+    }
+}
+
+impl Debug for Function {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write_function(self, f)
+    }
+}
+
+fn write_function(function: &Function, f: &mut Formatter<'_>) -> fmt::Result {
+    let kind = if function.generator { "generator" } else { "function" };
+    match (&function.code.name, &function.code.within) {
+        (Some(name), _) => {
+            write!(f, "#[{kind} ")?;
+            write_symbol(name, f)?;
+            f.write_char(']')
+        }
+        (None, Some(Within::Global(name))) if !name.name().starts_with('#') && name.is_interned() => {
+            write!(f, "#[{kind} in #/{}]", name.name())
+        }
+        (None, Some(Within::Global(name) | Within::Local(name))) => {
+            write!(f, "#[{kind} in ")?;
+            write_symbol(name, f)?;
+            f.write_char(']')
+        }
+        (None, None) => write!(f, "#[{kind}]"),
     }
 }
 
@@ -82,25 +134,7 @@ impl Value {
                     f.write_str("#[")
                 }
                 Self::String(string) => quoted_string(string, f),
-                Self::Function(function) => {
-                    let kind = if function.generator { "generator" } else { "function" };
-                    match (&function.code.name, &function.code.within) {
-                        (Some(name), _) => {
-                            write!(f, "#[{kind} ")?;
-                            write_symbol(name, f)?;
-                            f.write_char(']')
-                        }
-                        (None, Some(Within::Global(name))) if !name.name().starts_with('#') && name.is_interned() => {
-                            write!(f, "#[{kind} in #/{}]", name.name())
-                        }
-                        (None, Some(Within::Global(name) | Within::Local(name))) => {
-                            write!(f, "#[{kind} in ")?;
-                            write_symbol(name, f)?;
-                            f.write_char(']')
-                        }
-                        (None, None) => write!(f, "#[{kind}]"),
-                    }
-                }
+                Self::Function(function) => write_function(function, f),
                 Self::Comma(operand) => {
                     pending.push(Piece::Value(&operand.first));
                     match &operand.first {
@@ -157,6 +191,7 @@ pub(crate) fn shown_print(value: &Value, end: &str, left: usize) -> (String, Opt
     (out.text, None)
 }
 
+#[derive(Debug)]
 pub struct Shown<'a>(pub &'a Value);
 
 impl Display for Shown<'_> {
