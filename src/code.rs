@@ -281,16 +281,16 @@ pub(crate) struct Names<'a> {
 }
 
 impl Code {
-    pub(crate) fn calling(function: &Rc<Function>, arguments: &[&Value], call: Symbol, at: Position) -> Self {
+    pub(crate) fn calling(values: Vec<Value>, call: Symbol, at: Position) -> Self {
         let mut code = Self::default();
-        code.constants.push(Value::Function(Rc::clone(function)));
-        code.constants.extend(arguments.iter().copied().cloned());
+        let count = values.len();
+        code.constants = values;
         code.builtins.push((Builtin::Call, call));
-        let count = code.constants.len();
-        let place = |index: usize| Slot::try_from(index).expect("a host passes fewer than 2^16 arguments");
-        code.ops.extend((0..count).map(|index| Op::Constant { into: place(index), index: index as u32 }));
-        code.cold.push((Slow::Dynamic { builtin: 0, count, tail: false }, Some(count)));
-        code.ops.extend([Op::Cold(0), Op::Return { from: 0, count: 1 }]);
+        code.cold.extend((0..count).map(|index| (Slow::Constant(index), (index == 0).then_some(0))));
+        code.cold.push((Slow::Dynamic { builtin: 0, count, tail: false }, None));
+        let cold = |index: usize| Op::Cold(u32::try_from(index).expect("a call has fewer than 2^32 arguments"));
+        code.ops.extend((0..=count).map(cold));
+        code.ops.push(Op::Return { from: 0, count: 1 });
         code.sides = vec![Side::default(); code.ops.len()];
         (code.positions, code.deepest) = (vec![at; code.ops.len()], count + 1);
         code

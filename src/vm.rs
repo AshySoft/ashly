@@ -434,9 +434,15 @@ impl Interpreter {
         self.machine.stack.extend([Value::Table(Rc::new(table)), kind]);
     }
 
-    pub(crate) fn call(&mut self, function: &Rc<Function>, arguments: &[&Value], at: Position) -> Result<Value, Error> {
+    pub(crate) fn expand_with(
+        &mut self,
+        function: &Rc<Function>,
+        arguments: &[&Value],
+        at: Position,
+    ) -> Result<Value, Error> {
+        let values = iter::once(Value::Function(Rc::clone(function))).chain(arguments.iter().copied().cloned());
         let name = self.symbols.intern("call");
-        self.run(Rc::new(Code::calling(function, arguments, name, at)))
+        self.run(Rc::new(Code::calling(values.collect(), name, at)))
     }
 
     fn fail(&self, kind: Fault) -> Error {

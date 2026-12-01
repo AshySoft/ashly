@@ -443,7 +443,7 @@ impl<'a> Analyzer<'a> {
             trusted.retain(|cell| outer.contains(cell));
         }
         self.interpreter.expanding = Some(self.source);
-        let expansion = self.interpreter.call(&function, &arguments, at);
+        let expansion = self.interpreter.expand_with(&function, &arguments, at);
         self.interpreter.expanding = None;
         let expansion = expansion?;
         let homes = placed(self.homes_in(&expansion, &trusted), at)?;

@@ -282,3 +282,9 @@ fn inc_and_dec_take_a_variables_name() {
         assert_eq!(load(&format!("(let ((n 1)) ({name} n :to 1))")), format!("1:14: malformed {name}"));
     }
 }
+
+#[test]
+fn a_macro_takes_any_number_of_arguments() {
+    let big = "(macro big () (cons 'm (map (fn (i) 1) (range 1 70000))))";
+    assert_eq!(load(&format!("(macro m (xs...) (length xs)) {big} (big)")), "70_000");
+}

@@ -174,7 +174,7 @@ impl Interpreter {
         let arguments: Vec<Value> = items(&form).skip(1).cloned().collect();
         let arguments: Vec<&Value> = arguments.iter().collect();
         self.expanding = Some(source);
-        let expansion = self.call(&function, &arguments, start);
+        let expansion = self.expand_with(&function, &arguments, start);
         self.expanding = None;
         let expansion = self.faithful(&expansion.map_err(|error| error.placed(&self.paths))?, source);
         self.returned();
