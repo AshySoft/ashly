@@ -46,6 +46,7 @@ pub(crate) enum Builtin {
     Vector,
     Fill,
     Into,
+    Keyable,
     VectorOf,
     VectorType,
     Rows,
@@ -193,6 +194,8 @@ impl Builtin {
             "vector" => Self::Vector,
             "fill" => Self::Fill,
             "into" => Self::Into,
+            "distinct" => Self::Distinct,
+            "key?" => Self::Keyable,
             "rows" => Self::Rows,
             "literal" => Self::Literal,
             "join" => Self::Join,
@@ -404,7 +407,7 @@ impl Builtin {
     }
 }
 
-pub(crate) const CORE: [(&str, Builtin); 106] = [
+pub(crate) const CORE: [(&str, Builtin); 105] = [
     ("call", Builtin::Call),
     ("expand", Builtin::Expand),
     ("error", Builtin::Error),
@@ -416,7 +419,6 @@ pub(crate) const CORE: [(&str, Builtin); 106] = [
     ("vector-type", Builtin::VectorType),
     ("nth", Builtin::Nth),
     ("reverse", Builtin::Reverse),
-    ("distinct", Builtin::Distinct),
     ("identity", Builtin::Identity),
     ("range", Builtin::Range),
     ("table", Builtin::Table),
@@ -675,6 +677,7 @@ pub(crate) fn compute(
         (Builtin::Vector, [name, series]) => vector(name, series, symbols),
         (Builtin::Fill, [name, count, value]) => filled(name, count, value, symbols),
         (Builtin::Into, [into]) => empty_into(into),
+        (Builtin::Keyable, [value]) => Ok(truth(value.is_key())),
         (Builtin::VectorOf, [name @ Value::Symbol(_), records @ ..]) => of_records(name, records, symbols),
         (Builtin::VectorOf, [element, numbers @ ..]) => made(element, numbers),
         (Builtin::Rows, [values]) => rows(values),

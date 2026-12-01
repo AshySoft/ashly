@@ -1633,8 +1633,8 @@ user> (range 1 5)
 [`(interleave series more...)`](#interleave)
 : One item from each in turn
 
-[`(distinct sequence)`](#distinct)
-: The sequence without repeats
+[`(distinct series)`](#distinct)
+: The list, vector or generator without repeats
 
 A list never changes once made. A function that adds to one or leaves something out gives another list.
 
@@ -1766,13 +1766,14 @@ Takes what [`zip`](#zip) does and gives the next from each in turn, all in one o
 (interleave {a 1 b 2} {c 3 d 4})  ; {a 1 c 3 b 2 d 4}
 ```
 
-### `(distinct sequence)` {#distinct}
+### `(distinct series)` {#distinct}
 
-Keeps the first of the elements equal to each other, in their order.
+Keeps the first of the items equal to each other, in their order, of a list, a vector or a [generator](#generators). Of a generator it gives a generator, which asks for items until it finds one not given before, so it never asks for more than it needs.
 
 ```ashly
-(distinct '(1 2 1 (3) (3)))  ; (1 2 (3))
-(distinct [:uint8 3 1 3])    ; [:uint8 3 1]
+(distinct '(1 2 1 (3) (3)))                           ; (1 2 (3))
+(distinct [:uint8 3 1 3])                             ; [:uint8 3 1]
+(collect (take (distinct (cycle '(a b a c))) 3))      ; (a b c)
 ```
 
 ## Going Over a Series {#series}
@@ -2001,6 +2002,12 @@ Nothing runs until an item is asked for, so a generator can go on forever, and i
   (list (call g 'done) (call g 'done) (call g 'done)))           ; (1 2 done)
 (join (counter 3) :separator "-")                                ; "1-2-3"
 (find 'even? (counter 1000000))                                  ; 2
+```
+
+A chain of series functions begun with a generator gives a generator at each step, so no list is made between the steps. [`collect`](#collect) at its end makes the list, vector or table you ask for. Each item then goes through every step as it is asked for, which saves the memory of the lists between steps but takes longer than going over lists.
+
+```ashly
+(collect (map (fn (x) (* x x)) (filter 'odd? (generator 10))) :as [:int64])  ; [1 9 25 49 81]
 ```
 
 ### `(generator source)` {#generator}

@@ -181,6 +181,21 @@ fn distinct_leaves_its_list_as_it_was() {
 }
 
 #[test]
+fn distinct_of_a_generator_gives_a_generator_of_the_items_not_given_before() {
+    for (form, shown) in [
+        ("(distinct (generator '(1 2)))", "#[generator in #/distinct]"),
+        ("(collect (distinct (generator '(1 2 1.0 3 2 a a \"s\" \"S\" \"s\"))))", "(1 2 3 a \"s\" \"S\")"),
+        ("(collect (distinct (generator (list '(1) '(1) {a 1} {a 1.0} [1] [1.0] () () true true))))", "((1) {a 1} [1] () true)"),
+        ("(collect (take (distinct (cycle '(1 2 3))) 3))", "(1 2 3)"),
+        ("(let ((asked 0)) (list (next (distinct (produce (begin (set asked (+ asked 1)) 7)))) asked))", "(7 1)"),
+        ("(collect (distinct (map (fn (x) (mod x 1000)) (generator 30000))) :as [:int64])", &format!("[{}]", (0..1000).map(digits).collect::<Vec<_>>().join(" "))),
+        ("(distinct \"aab\")", "1:1: not of type :sequence: \"aab\""),
+    ] {
+        assert_eq!(load(form), shown, "{form}");
+    }
+}
+
+#[test]
 fn distinct_takes_time_with_the_size_of_its_list() {
     let build = "(fn build (n make x) (if (= n 0) x (build (- n 1) make (cons (call make n) (cons (call make n) x)))))";
     for make in ["(fn (n) n)", "(fn (n) (list 'npc n))", "(fn (n) {:kind 'npc :id n})"] {

@@ -238,6 +238,22 @@
       (generator (collect source))
       (for (_ source) ())))
 
+(fn distinct (series)
+  (if (generator? series)
+      (let ((keyed {}) (others ()))
+        (generator (fn (end)
+                     (block found
+                       (while true
+                         (let ((item (call series end)))
+                           (if (= item end) (return found end)
+                               (inner key? item)
+                               (if (has-key? keyed item)
+                                   ()
+                                   (begin (set keyed (put keyed item true)) (return found item)))
+                               (has? others item) ()
+                               (begin (set others (cons item others)) (return found item)))))))))
+      (inner distinct series)))
+
 (fn collect (series :as ())
   (let ((made (inner into as)))
     (if (list? made)
