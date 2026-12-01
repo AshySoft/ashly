@@ -441,6 +441,10 @@ impl Error {
     pub fn path(&self, at: Position) -> Option<&str> {
         at.path_in(&self.paths)
     }
+
+    pub fn place(&self) -> String {
+        located(self.position, &self.paths)
+    }
 }
 
 pub(crate) const fn home(source: u32) -> usize {

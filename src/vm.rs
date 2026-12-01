@@ -748,7 +748,7 @@ impl Interpreter {
                     }),
                     Op::Call { .. } => {
                         self.machine.current.pc = pc;
-                        self.call_value(op, &code, base)?;
+                        self.call_held(op, &code, base)?;
                         break;
                     }
                     Op::Global { count, at, global } | Op::TailGlobal { count, at, global } => {
@@ -821,7 +821,7 @@ impl Interpreter {
     }
 
     #[inline(always)]
-    fn call_value(&mut self, op: Op, code: &Code, base: usize) -> Result<(), Error> {
+    fn call_held(&mut self, op: Op, code: &Code, base: usize) -> Result<(), Error> {
         let Op::Call { count, at, tail } = op else { unreachable!("only a call calls a value") };
         let (start, count) = (base + usize::from(at), usize::from(count));
         self.machine.stack.top = start + count;

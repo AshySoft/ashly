@@ -1,12 +1,15 @@
 use std::rc::Rc;
 
 use crate::builtins;
-use crate::error::{ANONYMOUS, Error, Fault, Position};
+use crate::code::Code;
+use crate::error::{ANONYMOUS, CORE_SOURCE, Error, Fault, Position};
 use crate::printer::culprit;
 use crate::record::Record;
 use crate::table::Table;
 use crate::value::{Float, Value};
 use crate::{Interpreter, analyzer};
+
+const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
 impl Interpreter {
     pub fn symbol(&mut self, name: &str) -> Result<Value, Error> {
@@ -15,6 +18,20 @@ impl Interpreter {
 
     pub fn keyword(&mut self, name: &str) -> Result<Value, Error> {
         builtins::keyword(&Value::from(name), &mut self.symbols).map_err(unplaced)
+    }
+
+    pub fn call(&mut self, name: &str, arguments: &[Value]) -> Result<Value, Error> {
+        let name = Value::Symbol(self.symbols.intern(name));
+        self.call_value(&name, arguments)
+    }
+
+    pub fn call_value(&mut self, function: &Value, arguments: &[Value]) -> Result<Value, Error> {
+        self.begin();
+        let values = [function].into_iter().chain(arguments).cloned().collect();
+        let code = Code::calling(values, self.symbols.intern("call"), HOST_CALL);
+        let called = self.run(Rc::new(code)).map_err(|error| error.placed(&self.paths));
+        self.returned();
+        called
     }
 }
 
