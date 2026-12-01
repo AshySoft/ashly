@@ -1,15 +1,60 @@
+use std::ops::{Bound, RangeBounds};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::builtins;
+use crate::builtins::{self, Builtin};
 use crate::code::Code;
-use crate::error::{ANONYMOUS, CORE_SOURCE, Error, Fault, Position};
+use crate::error::{ANONYMOUS, CORE_SOURCE, Error, ErrorKind, Fault, Position};
+use crate::files::Module;
+use crate::modules::{self, BITS, CORE, FILE, MATH, OS, OWN, RANDOM, REPL};
 use crate::printer::culprit;
+use crate::reader;
 use crate::record::Record;
 use crate::table::Table;
-use crate::value::{Float, Value};
+use crate::value::{Float, Symbol, Value};
 use crate::{Interpreter, analyzer};
 
 const HOST_CALL: Position = Position::start(CORE_SOURCE);
+
+pub type Raised = (ErrorKind, String);
+
+type HostFunction = Box<dyn FnMut(&[Value]) -> Result<Value, Raised>>;
+
+struct Hosted {
+    counts: (Bound<usize>, Bound<usize>),
+    function: HostFunction,
+}
+
+pub(crate) struct Hosts {
+    functions: Vec<Hosted>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Hosts {
+    pub(crate) fn new(stop: Arc<AtomicBool>) -> Self {
+        Self { functions: Vec::new(), stop }
+    }
+
+    pub(crate) fn takes(&self, index: u32, count: usize) -> bool {
+        self.functions[index as usize].counts.contains(&count)
+    }
+
+    pub(crate) fn call(&mut self, index: u32, name: &Symbol, arguments: &[Value]) -> Result<Value, Fault> {
+        if !self.takes(index, arguments.len()) {
+            return Err(Fault::ArgumentCount(culprit(name.name())));
+        }
+        let given = (self.functions[index as usize].function)(arguments);
+        if self.stop.swap(false, Ordering::Relaxed) {
+            return Err(Fault::Stopped);
+        }
+        match given {
+            Ok(value) => Ok(value),
+            Err((kind, message)) if kind.is_raised() => Err(Fault::Signaled(kind, message)),
+            Err((kind, _)) => Err(Fault::NotAKind(culprit(&*format!(":{}", kind.name())))),
+        }
+    }
+}
 
 impl Interpreter {
     pub fn symbol(&mut self, name: &str) -> Result<Value, Error> {
@@ -32,6 +77,56 @@ impl Interpreter {
         let called = self.run(Rc::new(code)).map_err(|error| error.placed(&self.paths));
         self.returned();
         called
+    }
+
+    pub fn give(
+        &mut self,
+        module: &str,
+        name: &str,
+        arguments: impl RangeBounds<usize>,
+        function: impl FnMut(&[Value]) -> Result<Value, Raised> + 'static,
+    ) -> Result<(), Error> {
+        let home = self.host_module(module).map_err(unplaced)?;
+        if name.to_lowercase() != name || !reader::is_symbol(name) || modules::own(&format!("{OWN}{name}")).is_none() {
+            return Err(unplaced(Fault::Unnameable(culprit(name))));
+        }
+        let counts = (arguments.start_bound().cloned(), arguments.end_bound().cloned());
+        let hosted = Hosted { counts, function: Box::new(function) };
+        let symbol = self.symbols.intern(&modules::full(module, name));
+        let hosts = &mut self.outside.hosts.functions;
+        if let Some(Builtin::Hosted(index)) = symbol.builtin() {
+            hosts[index as usize] = hosted;
+        } else {
+            let index = u32::try_from(hosts.len()).expect("a host gives fewer than 2^32 functions");
+            hosts.push(hosted);
+            symbol.host(Builtin::Hosted(index), home);
+        }
+        Ok(())
+    }
+
+    fn host_module(&mut self, module: &str) -> Result<usize, Fault> {
+        if matches!(module, CORE | OS | RANDOM | BITS | MATH | FILE | REPL) {
+            return Err(Fault::ReservedModule(culprit(module)));
+        }
+        let Some(rest) = module.strip_prefix('/') else { return Err(Fault::Unslashed(culprit(module))) };
+        if !rest.split('/').all(modules::is_part) {
+            return Err(Fault::NotAModule(culprit(module)));
+        }
+        if let Some(home) = self.modules.iter().position(|known| *known.name == *module) {
+            return Ok(home);
+        }
+        let mut hosted = Module::new(module);
+        hosted.hosted = true;
+        self.modules.push(hosted);
+        self.paths.push(Arc::default());
+        Ok(self.modules.len() - 1)
+    }
+
+    pub(crate) fn is_loadable(&self, module: &str) -> bool {
+        if self.modules.iter().any(|known| *known.name == *module && known.hosted) {
+            return true;
+        }
+        modules::is_standard(module)
     }
 }
 

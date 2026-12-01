@@ -2,3 +2,5 @@ avoid-breaking-exported-api = false
 too-many-lines-threshold = 305
 too-many-arguments-threshold = 7
 cognitive-complexity-threshold = 62
+
+ignore-interior-mutability = ["ashly::value::Symbol"]

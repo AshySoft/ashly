@@ -7,8 +7,11 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use crate::builtins::truth;
+use crate::embedding::Hosts;
 use crate::error::Fault;
 use crate::numbers::whole;
 use crate::printer::culprit;
@@ -27,13 +30,17 @@ pub(crate) enum Read {
     Directory,
 }
 
-#[derive(Default)]
 pub(crate) struct Outside {
     arguments: Vec<Value>,
     kept: Option<(PathBuf, File)>,
+    pub(crate) hosts: Hosts,
 }
 
 impl Outside {
+    pub(crate) fn new(stop: Arc<AtomicBool>) -> Self {
+        Self { arguments: Vec::new(), kept: None, hosts: Hosts::new(stop) }
+    }
+
     pub(crate) fn pass(&mut self, arguments: impl IntoIterator<Item = OsString>) {
         self.arguments = arguments.into_iter().map(OsString::into_vec).map(|bytes| named(&bytes)).collect();
     }

@@ -38,8 +38,10 @@ pub(crate) fn computed(
     symbols: &mut Symbols,
     outside: &mut Outside,
 ) -> Result<Value, Fault> {
-    if let Builtin::Outside(read) = builtin {
-        return outside.compute(read, name, arguments);
+    match builtin {
+        Builtin::Outside(read) => return outside.compute(read, name, arguments),
+        Builtin::Hosted(index) => return outside.hosts.call(index, name, arguments),
+        _ => {}
     }
     match change(builtin, arguments, symbols) {
         Some(changed) => changed.map(|()| mem::replace(&mut arguments[0], Value::Empty)),

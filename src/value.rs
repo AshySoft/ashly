@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -39,8 +40,8 @@ pub struct Symbol(Rc<Name>);
 
 struct Name {
     text: String,
-    builtin: Option<Builtin>,
-    standard: usize,
+    builtin: Cell<Option<Builtin>>,
+    standard: Cell<usize>,
     interned: bool,
 }
 
@@ -190,7 +191,7 @@ impl Float {
 
 impl Symbol {
     pub(crate) fn fresh(name: &str) -> Self {
-        Self(Rc::new(Name { text: name.to_owned(), builtin: None, standard: 0, interned: false }))
+        Self(Rc::new(Name { text: name.to_owned(), builtin: Cell::new(None), standard: Cell::new(0), interned: false }))
     }
 
     fn interned(text: &str) -> Self {
@@ -198,7 +199,12 @@ impl Symbol {
             Some(builtin) => (Some(builtin), 0),
             None => Builtin::standard(text).map_or((None, 0), |(builtin, standard)| (Some(builtin), standard)),
         };
-        Self(Rc::new(Name { text: text.to_owned(), builtin, standard, interned: true }))
+        Self(Rc::new(Name {
+            text: text.to_owned(),
+            builtin: Cell::new(builtin),
+            standard: Cell::new(standard),
+            interned: true,
+        }))
     }
 
     pub(crate) fn is_interned(&self) -> bool {
@@ -210,11 +216,16 @@ impl Symbol {
     }
 
     pub(crate) fn builtin(&self) -> Option<Builtin> {
-        self.0.builtin
+        self.0.builtin.get()
     }
 
     pub(crate) fn standard(&self) -> usize {
-        self.0.standard
+        self.0.standard.get()
+    }
+
+    pub(crate) fn host(&self, builtin: Builtin, standard: usize) {
+        self.0.builtin.set(Some(builtin));
+        self.0.standard.set(standard);
     }
 
     pub(crate) fn address(&self) -> u64 {

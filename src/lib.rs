@@ -38,6 +38,7 @@ mod vector;
 mod vm;
 mod walk;
 
+pub use embedding::Raised;
 pub use error::{Error, ErrorKind, Position};
 pub use host::{Origin, Signatures};
 pub use modules::{check_module, core_text};
@@ -114,6 +115,7 @@ pub struct Interpreter {
 
 impl Interpreter {
     pub fn new(root: impl Into<PathBuf>, depth_limit: usize) -> Self {
+        let stop: Arc<AtomicBool> = Arc::default();
         let mut interpreter = Self {
             symbols: Symbols::default(),
             globals: Globals::new(),
@@ -124,7 +126,7 @@ impl Interpreter {
             paths: vec![Arc::default(); 8],
             machine: Machine::default(),
             finished: None,
-            stop: Arc::default(),
+            stop: Arc::clone(&stop),
             expanding: None,
             disassembly: None,
             output: None,
@@ -132,7 +134,7 @@ impl Interpreter {
             depth_limit,
             dispatch: 0,
             urandom: None,
-            outside: Outside::default(),
+            outside: Outside::new(stop),
             prompt: 0,
             entering: false,
             history: None,

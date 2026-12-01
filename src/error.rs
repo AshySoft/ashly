@@ -86,7 +86,7 @@ impl ErrorKind {
         kind.is_raised().then_some(kind)
     }
 
-    fn is_raised(self) -> bool {
+    pub(crate) fn is_raised(self) -> bool {
         !matches!(
             self,
             Self::Depth | Self::Exited | Self::Definition | Self::Stopped | Self::Form | Self::Module | Self::Read
@@ -133,6 +133,7 @@ pub(crate) enum Fault {
     ReservedModule(Culprit),
     NotEntered(Culprit),
     NotStandard(Culprit),
+    Unslashed(Culprit),
     PlainReserved(Culprit),
     UsedAsCores(Culprit),
     Constant(Culprit),
@@ -280,7 +281,8 @@ impl Fault {
             | Self::ShortNameTaken(..)
             | Self::ReservedModule(_)
             | Self::NotEntered(_)
-            | Self::NotStandard(_) => ErrorKind::Module,
+            | Self::NotStandard(_)
+            | Self::Unslashed(_) => ErrorKind::Module,
             Self::TooDeep
             | Self::Malformed(_)
             | Self::NotAName(_)
@@ -509,6 +511,7 @@ impl Display for Fault {
             Self::Reserved(name) | Self::ReservedModule(name) => write!(f, "reserved name: {name}"),
             Self::NotEntered(name) => write!(f, "not loaded: {name}"),
             Self::NotStandard(name) => write!(f, "no standard module: {name}"),
+            Self::Unslashed(name) => write!(f, "a host's module starts with a slash: {name}"),
             Self::Constant(name) => write!(f, "constant: {name}"),
             Self::UsedAsCores(name) => write!(f, "already used as core's: {name}, write #/{name} there"),
             Self::PlainReserved(name) => write!(f, "reserved name: {name}, write #{name} to define your own"),

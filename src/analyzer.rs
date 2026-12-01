@@ -304,7 +304,7 @@ impl<'a> Analyzer<'a> {
         let Value::Symbol(name) = name else { return fail(Fault::NotAModule(culprit(name)), at) };
         let module = name.name();
         if module.starts_with('/') {
-            if !modules::is_standard(module) {
+            if !self.interpreter.is_loadable(module) {
                 return fail(Fault::NotStandard(culprit(module)), at);
             }
         } else {

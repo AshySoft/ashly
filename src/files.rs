@@ -21,6 +21,7 @@ pub(crate) struct Module {
     pub(crate) shadows: HashSet<String>,
     pub(crate) cores: HashSet<Symbol>,
     pub(crate) loaded: bool,
+    pub(crate) hosted: bool,
     progress: Option<Progress>,
 }
 
@@ -42,6 +43,7 @@ impl Module {
             shadows: HashSet::new(),
             cores: HashSet::new(),
             loaded: false,
+            hosted: false,
             progress: None,
         };
         module.forget_shorts();
@@ -137,7 +139,7 @@ impl Interpreter {
             Some(Progress::Loading) => return Err(Fault::CircularLoad(module.to_owned()).at(at)),
             None => {}
         }
-        if modules::is_built_in(module) {
+        if modules::is_built_in(module) || self.module(source).hosted {
             let module = self.module_mut(source);
             module.loaded = true;
             module.progress = Some(Progress::Loaded);

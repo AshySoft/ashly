@@ -1416,6 +1416,7 @@ impl Interpreter {
             Target::Methods(global) => {
                 matches!(&self.operators.values[global], Some(Operator::Methods(methods)) if methods.count() == 2)
             }
+            Target::Builtin(Builtin::Hosted(index), _) => self.outside.hosts.takes(index, 2),
             Target::Builtin(builtin, _) => {
                 builtin.arity().is_none_or(|(least, most)| least <= 2 && most.is_none_or(|most| most >= 2))
             }

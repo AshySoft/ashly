@@ -153,6 +153,7 @@ pub(crate) enum Builtin {
     Is(fn(&Value) -> bool),
     Recase(fn(&str) -> String),
     Text(fn(&str) -> bool),
+    Hosted(u32),
 }
 
 #[derive(Clone, Copy)]
