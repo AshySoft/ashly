@@ -90,7 +90,7 @@
     "append" "ascii?" "boolean?" "broadcast" "call" "ceiling" "chain" "character" "code" "collect"
     "cons" "count" "cut" "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until"
     "drop-while" "empty?" "ends-with?" "error" "even?" "every?" "expand" "expand-all" "expt" "false?"
-    "fill" "filter" "find" "first" "flatten" "float" "float?" "floor" "fn?" "format" "gcd"
+    "fill" "filter" "find" "first" "flatten" "float64" "float?" "floor" "fn?" "format" "gcd"
     "generator" "generator?" "gensym" "get" "get-each" "group-types" "has-key?" "has?" "identity"
     "int" "int16" "int32" "int64" "int8" "int?" "interleave" "is" "join" "keys" "keyword" "keyword?"
     "lcm" "length" "list" "list?" "listed" "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod"
@@ -104,9 +104,9 @@
   "Functions of core, kept current by the ashly names check.")
 
 (defconst ashly-core-constants
-  '("float-max" "float-min" "int16-max" "int16-min" "int32-max" "int32-min" "int64-max" "int64-min"
-    "int8-max" "int8-min" "uint16-max" "uint16-min" "uint32-max" "uint32-min" "uint64-max"
-    "uint64-min" "uint8-max" "uint8-min")
+  '("float64-max" "float64-min" "int16-max" "int16-min" "int32-max" "int32-min" "int64-max"
+    "int64-min" "int8-max" "int8-min" "uint16-max" "uint16-min" "uint32-max" "uint32-min"
+    "uint64-max" "uint64-min" "uint8-max" "uint8-min")
   "Constants of core, kept current by the ashly names check.")
 
 (defconst ashly-repl-macros
@@ -216,7 +216,7 @@
     ("first" "(first list)")
     ("flatten" "(flatten series)")
     ("flet" "(flet ((name (parameter...) form more...)...) form more...)")
-    ("float" "(float number)")
+    ("float64" "(float64 number)")
     ("float?" "(float? value)")
     ("floor" "(floor number)")
     ("fn" "(fn name (parameter...) form more...)" "(fn (parameter...) form more...)")

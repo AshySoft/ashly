@@ -51,12 +51,12 @@
     (should (equal (buffer-substring 4 (point)) "{a (b)}"))))
 
 (ert-deftest ashly-highlights-forms-names-and-literals ()
-  (let ((text "(fn twice (x) (map 'first [1 2]) :size float-max true #foo/bar 1_000 rest...) ; note"))
+  (let ((text "(fn twice (x) (map 'first [1 2]) :size float64-max true #foo/bar 1_000 rest...) ; note"))
     (should (eq (ashly-tests-face-at text "fn") 'font-lock-keyword-face))
     (should (eq (ashly-tests-face-at text "twice") 'font-lock-function-name-face))
     (should (eq (ashly-tests-face-at text "map") 'font-lock-builtin-face))
     (should (eq (ashly-tests-face-at text ":size") 'font-lock-builtin-face))
-    (should (eq (ashly-tests-face-at text "float-max") 'font-lock-constant-face))
+    (should (eq (ashly-tests-face-at text "float64-max") 'font-lock-constant-face))
     (should (eq (ashly-tests-face-at text "true") 'font-lock-constant-face))
     (should (eq (ashly-tests-face-at text "#foo/") 'font-lock-preprocessor-face))
     (should (eq (ashly-tests-face-at text "1_000") 'font-lock-number-face))
@@ -198,11 +198,11 @@
               (sort found #'string<)))))
 
 (ert-deftest ashly-completion-offers-core-names-by-flex-without-a-process ()
-  (ashly-tests-with-text "(take-wh \"tw\" #/float-max"
+  (ashly-tests-with-text "(take-wh \"tw\" #/float64-max"
     (let ((ashly--connections nil))
       (search-forward "take-wh")
       (should (member "take-while fn" (ashly-tests-completions "tw")))
-      (should (member "#/float-max constant" (ashly-tests-completions "#/float-m")))
+      (should (member "#/float64-max constant" (ashly-tests-completions "#/float64-m")))
       (should (member "with-gensyms macro" (ashly-tests-completions "with-g")))
       (search-forward "tw")
       (should-not (ashly-completion-at-point)))))
