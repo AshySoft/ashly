@@ -1624,6 +1624,9 @@ user> (range 1 5)
 [`(repeat value :n 0)`](#repeat)
 : A list of copies of the value
 
+[`(produce form :n 0)`](#produce)
+: A list of the form's values, evaluated again each time
+
 [`(zip series more...)`](#zip)
 : Rows of one item from each
 
@@ -1721,7 +1724,7 @@ Gives a list of the integers from the first to the last, both included, `:by` ap
 
 ### `(repeat value :n 0)` {#repeat}
 
-Gives a list of `:n` copies of the value, whatever it is. For a vector of copies, use [`fill`](#fill). To go around a series' items, use [`cycle`](#cycle).
+Gives a list of `:n` copies of the value, whatever it is. For a vector of copies, use [`fill`](#fill). To evaluate a form again for each item, use [`produce`](#produce). To go around a series' items, use [`cycle`](#cycle).
 
 ```ashly
 (repeat 0 :n 3)               ; (0 0 0)
@@ -1729,6 +1732,18 @@ Gives a list of `:n` copies of the value, whatever it is. For a vector of copies
 (join (take (cycle "-") 5))   ; "-----"
 (repeat 'a)                   ; ()
 (repeat 'a :n -1)             ; error: count below 0: -1
+```
+
+### `(produce form :n 0)` {#produce}
+
+Macro. Evaluates the form `:n` times, one after another, and gives a list of its values. `:n` is evaluated once, before the form. The form runs where the call stands, as a loop's forms do, so it reaches the variables and [blocks](#block) around it.
+
+```ashly
+(produce 'a :n 3)                                         ; (a a a)
+(let ((n 0)) (produce (set n (+ n 1)) :n 4))              ; (1 2 3 4)
+(let ((g (generator '(x y z)))) (produce (next g) :n 2))  ; (x y)
+(produce 'a)                                              ; ()
+(produce 'a :n -1)                                        ; error: count below 0: -1
 ```
 
 ### `(zip series more...)` {#zip}

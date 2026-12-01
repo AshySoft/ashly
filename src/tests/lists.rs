@@ -503,6 +503,34 @@ fn repeat_takes_a_value_and_a_count() {
 }
 
 #[test]
+fn produce_evaluates_a_form_a_count_of_times_and_gives_its_values() {
+    for (form, shown) in [
+        ("(list (produce 1 :n 3) (produce 1) (produce 1 :n 0))", "((1 1 1) () ())"),
+        ("(let ((n 0)) (produce (set n (+ n 1)) :n 4))", "(1 2 3 4)"),
+        ("(let ((calls 0)) (list (produce 'x :n (begin (set calls (+ calls 1)) 2)) calls))", "((x x) 1)"),
+        ("(let ((g (generator '(a b c)))) (produce (next g) :n 2))", "(a b)"),
+        ("(fn f () (produce (return f 7) :n 3)) (f)", "7"),
+        ("(let ((made 5)) (produce made :n 2))", "(5 5)"),
+        ("(fn reverse (x) 'mine) (produce 1 :n 2)", "(1 1)"),
+    ] {
+        assert_eq!(load(form), shown, "{form}");
+    }
+    assert_eq!(load(&format!("(length (produce 'a :n {LONG}))")), digits(LONG));
+}
+
+#[test]
+fn produce_takes_a_form_and_a_count() {
+    for (call, error) in [
+        ("(produce 1 :n -1)", "count below 0: -1"),
+        ("(produce 1 :n 2.0)", "not of type :int: 2.0"),
+        ("(produce 1 2)", "malformed produce"),
+        ("(produce)", "malformed produce"),
+    ] {
+        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
+    }
+}
+
+#[test]
 fn reverse_gives_a_list_or_a_string_from_its_end() {
     assert_eq!(
         load("(list (reverse '(1 (2) 3)) (reverse ()) (reverse \"élan\") (reverse \"\"))"),

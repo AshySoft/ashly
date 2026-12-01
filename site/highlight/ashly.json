@@ -51,7 +51,7 @@
       }
     },
     {
-      "match": "(\\()(with\\-gensyms|type\\-group|backquote|in\\-module|once\\-only|vector\\-of|typecase|compose|partial|method|record|return|begin|block|const|macro|quote|until|while|case|flet|load|time|and|dec|for|inc|let|set|try|fn|if|or)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+      "match": "(\\()(with\\-gensyms|type\\-group|backquote|in\\-module|once\\-only|vector\\-of|typecase|compose|partial|produce|method|record|return|begin|block|const|macro|quote|until|while|case|flet|load|time|and|dec|for|inc|let|set|try|fn|if|or)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
       "captures": {
         "2": {
           "name": "keyword.control.ashly"

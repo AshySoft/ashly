@@ -630,6 +630,13 @@
 (fn sleep (seconds)
   (inner sleep seconds))
 
+(macro produce (form :n 0)
+  (with-gensyms (made turn)
+    `(let ((,made ()))
+       (for (,turn (inner natural ,n))
+         (set ,made (cons ,form ,made)))
+       (reverse ,made))))
+
 (macro time (form)
   (with-gensyms (start value)
     `(let ((,start (inner clock)))
