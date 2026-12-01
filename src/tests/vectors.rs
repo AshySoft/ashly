@@ -259,12 +259,12 @@ fn vectors_are_equal_by_their_elements() {
 fn a_long_vector_reads_back_every_element() {
     each(&[
         (
-            "(let ((v (vector :int64 40000))) (list (length v) (get v 0) (get v 31) (get v 32) (get v 1056) (get v 39999)))",
-            "(40_000 0 31 32 1_056 39_999)",
+            "(let ((v (vector :int64 40000))) (list (length v) (get v 0) (get v 1023) (get v 1024) (get v 33792) (get v 39999)))",
+            "(40_000 0 1_023 1_024 33_792 39_999)",
         ),
         ("(let ((v (vector :int32 5000)) (at 0)) (for (n v) (if (= n at) (set at (+ at 1)) ())) at)", "5_000"),
         (
-            "(= (vector :int16 (collect 3000)) (vector :float 3000) (append (vector :int16 1500) (vector :int16 (range 1500 2999))...))",
+            "(= (vector :int16 (collect 15000)) (vector :float 15000) (append (vector :int16 7500) (vector :int16 (range 7500 14999))...))",
             "true",
         ),
         ("(let ((v (vector :uint8 (repeat 0 :n 70000)))) (list (length v) (has? v 1)))", "(70_000 false)"),
@@ -446,7 +446,7 @@ fn arithmetic_of_long_vectors_reaches_every_position() {
         ("(= (+ (vector :int64 3000) (vector :int32 3000)) (vector :int64 (map (fn (n) (* 2 n)) 3000)))", "true"),
         ("(= (* (vector :float 3000) 2) (vector :float (map (fn (n) (* 2.0 n)) 3000)))", "true"),
         ("(= (+ (vector :int64 3000) (vector :int64 3000)) (vector :int64 (map (fn (n) (* 2 n)) 3000)))", "true"),
-        ("(+ (vector :uint8 (map (fn (n) (if (= n 2999) 255 0)) 3000)) 1)", "1:1: out of range for uint8: 256"),
+        ("(+ (vector :uint8 (map (fn (n) (if (= n 29999) 255 0)) 30000)) 1)", "1:1: out of range for uint8: 256"),
     ]);
 }
 

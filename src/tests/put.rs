@@ -145,7 +145,7 @@ fn after_an_error(texts: &[&str; 3]) -> String {
 #[test]
 fn a_value_nothing_else_holds_is_written_over() {
     for (value, put) in [
-        ("(vector :int64 1000)", "(put v 500 7)"),
+        ("(vector :int64 3000)", "(put v 500 7)"),
         ("(table 'a 1)", "(put v 'a 2)"),
         ("(vector :int8 9)", "(append v 1)"),
         ("(table 'a 1)", "(with v {b 2})"),
@@ -211,15 +211,15 @@ fn put_of_a_vector_puts_its_numbers_one_after_another() {
 fn put_of_a_long_vector_reaches_across_leaves() {
     each(&[
         (
-            "(let ((v (vector :int16 3000)) (w (put v 100 (vector :int16 2000)))) (list (get w 99) (get w 100) (get w 2099) (get w 2100) (get v 100)))",
-            "(99 0 1_999 2_100 100)",
+            "(let ((v (vector :int16 30000)) (w (put v 1000 (vector :int16 20000)))) (list (get w 999) (get w 1000) (get w 20999) (get w 21000) (get v 1000)))",
+            "(999 0 19_999 21_000 1_000)",
         ),
         (
-            "(= (put (vector :uint8 (repeat 0 :n 1000)) 300 (vector :uint8 (repeat 9 :n 500))) (append (vector :uint8 (repeat 0 :n 300)) (repeat 9 :n 500)... (repeat 0 :n 200)...))",
+            "(= (put (vector :uint8 (repeat 0 :n 30000)) 9000 (vector :uint8 (repeat 9 :n 15000))) (append (vector :uint8 (repeat 0 :n 9000)) (repeat 9 :n 15000)... (repeat 0 :n 6000)...))",
             "true",
         ),
         (
-            "(let ((v (vector :int64 1000))) (every? (fn (n) (= (append (slice v :to n) (slice v :from n)...) v)) (range 0 1000 :by 13)))",
+            "(let ((v (vector :int64 3000))) (every? (fn (n) (= (append (slice v :to n) (slice v :from n)...) v)) (range 0 3000 :by 16)))",
             "true",
         ),
         (

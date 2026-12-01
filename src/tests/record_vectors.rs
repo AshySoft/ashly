@@ -117,7 +117,7 @@ fn a_vector_of_records_of_any_size_holds_what_a_list_would() {
     ] {
         let text = format!(
             "(record t {fields}) (fn made (i) (t {made}))
-            (const l (map '#made 300)) (const v (vector '#t l))
+            (const l (map '#made 3000)) (const v (vector '#t l))
             (let ((w (append (slice v :from 5) v... (made 7))) (m (append (slice l :from 5) l... (made 7))))
               (set w (put w 100 (slice v :to 40)) m (append (slice m :to 100) (slice l :to 40)... (slice m :from 140)...))
               (list (= (collect v) l) (= (collect w) m) (= w (vector '#t m)) (= (collect (reverse w)) (reverse m)) (= (nth w 101) (nth m 101))))"

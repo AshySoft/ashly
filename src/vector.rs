@@ -12,7 +12,7 @@ use crate::record::{Record, Type, Written, inlined};
 use crate::value::{Float, Symbols, Value};
 use crate::walk::{advance, start};
 
-const LEAF: usize = 256;
+const LEAF: usize = 8192;
 const BITS: u32 = 5;
 const BRANCHES: usize = 1 << BITS;
 
@@ -679,7 +679,7 @@ fn first<const N: usize>(bytes: &[u8]) -> [u8; N] {
 
 #[cfg(test)]
 mod tests {
-    use super::{Element, Item, Vector};
+    use super::{Element, Item, LEAF, Vector};
     use crate::value::Value;
 
     #[test]
@@ -703,8 +703,9 @@ mod tests {
     #[test]
     fn a_vector_packed_at_once_is_the_one_built_by_adding() {
         for element in [Element::Int8, Element::Uint16, Element::Int32, Element::Int64, Element::Uint64] {
-            for length in [0, 1, 31, 32, 33, 63, 64, 65, 128, 129, 255, 256, 257, 1024, 1025, 3000] {
-                let numbers: Vec<i64> = (0..length).map(|at| at % 100).collect();
+            let per = LEAF / element.bytes();
+            for length in [0, 1, per - 1, per, per + 1, 2 * per, 2 * per + 1, 32 * per, 32 * per + 1, 33 * per + 1] {
+                let numbers: Vec<i64> = (0..length as i64).map(|at| at % 100).collect();
                 let values: Vec<Value> = numbers.iter().copied().map(Value::Integer).collect();
                 let mut packed = Vector::of_integers(element, &numbers).unwrap();
                 let mut added = Vector::of(&Item::Number(element), &values).unwrap();
@@ -726,23 +727,24 @@ mod tests {
             (random >> 33) as usize % limit
         };
         for element in [Element::Uint8, Element::Int32, Element::Int64] {
+            let per = LEAF / element.bytes();
             let mut held: Vec<(Vector, Vec<i64>)> = Vec::new();
-            for length in [0, 1, 40, 300, 2000] {
-                let numbers: Vec<i64> = (0..length).map(|at| (at * 7) % 120).collect();
+            for length in [0, 1, per / 4 + 1, 2 * per, 3 * per + 7] {
+                let numbers: Vec<i64> = (0..length as i64).map(|at| (at * 7) % 120).collect();
                 held.push((Vector::of_integers(element, &numbers).unwrap(), numbers));
             }
             for _ in 0..600 {
                 let (vector, numbers) = held[below(held.len())].clone();
                 let (other, others) = held[below(held.len())].clone();
                 let (mut made, mut model) = (vector.clone(), numbers.clone());
-                let from = if below(2) == 0 { below(numbers.len() + 1) } else { below(numbers.len() / 32 + 1) * 32 };
+                let from = if below(2) == 0 { below(numbers.len() + 1) } else { below(numbers.len() / per + 1) * per };
                 let from = from.min(numbers.len());
                 match below(3) {
                     0 => {
                         let to = from + below(numbers.len() - from + 1);
                         (made, model) = (vector.sliced(from, to), numbers[from..to].to_vec());
                     }
-                    1 if numbers.len() + others.len() < 5000 => {
+                    1 if numbers.len() + others.len() < 8 * per => {
                         made.append(&other);
                         model.extend(&others);
                     }
