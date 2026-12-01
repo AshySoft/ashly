@@ -1555,7 +1555,7 @@ The candidates are of the category `ashly-name', matched by `flex'."
   "Keys of `ashly-mode'.")
 
 ;;;###autoload
-(define-derived-mode ashly-mode prog-mode "Ashly"
+(define-derived-mode ashly-mode lisp-data-mode "Ashly"
   "Major mode for ashly scripts."
   :syntax-table ashly-mode-syntax-table
   (setq-local comment-start ";")
