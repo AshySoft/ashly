@@ -184,7 +184,7 @@ fn put_of_a_vector_puts_its_numbers_one_after_another() {
     each(&[
         ("(list (put [1 2 3 4 5] 2 [42 43]) (put [1 2] 0 [3 4]) (put [1 2] 1 [9]))", "([1 2 42 43 5] [3 4] [1 9])"),
         (
-            "(list (put [1 2] 0 [:int64]) (put [1 2] 2 [:int64]) (put [:int64] 0 [:int64]) (put [1 2] 1 [:float]))",
+            "(list (put [1 2] 0 [:int64]) (put [1 2] 2 [:int64]) (put [:int64] 0 [:int64]) (put [1 2] 1 [:float64]))",
             "([1 2] [1 2] [:int64] [1 2])",
         ),
         (

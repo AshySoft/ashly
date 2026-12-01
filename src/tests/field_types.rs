@@ -8,11 +8,11 @@ fn each(cases: &[(&str, &str)]) {
 
 #[test]
 fn a_typed_field_left_out_takes_its_types_zero() {
-    let fields = "(x :uint8) (f :float) (i :int) (s :string) (l :list) (t :table) (b :boolean)";
+    let fields = "(x :uint8) (f :float64) (g :float) (i :int) (s :string) (l :list) (t :table) (b :boolean)";
     let vectors = "(v (vector :uint8)) (w (vector :uint8 3)) (n (vector :int8 n0 n1))";
     assert_eq!(
         load(&format!("(record p {fields} {vectors}) (p)")),
-        "#[user/p :x 0 :f 0.0 :i 0 :s \"\" :l () :t {} :b false :v [:uint8] :w [:uint8 0 0 0] :n [:int8 0 0]]"
+        "#[user/p :x 0 :f 0.0 :g 0.0 :i 0 :s \"\" :l () :t {} :b false :v [:uint8] :w [:uint8 0 0 0] :n [:int8 0 0]]"
     );
     assert_eq!(load("(record p (n (vector :int8 n0 n1))) (p :n1 5)"), "#[user/p :n [:int8 0 5]]");
 }
@@ -34,6 +34,7 @@ fn a_held_field_refuses_a_value_its_type_refuses() {
         ("(record p (s :string)) (list (p :s \"a\") (p :s 5))", "1:41: not of type :string: 5, in field :s"),
         ("(record p (s :string)) (list (put (p) :s \"a\") (with (p) {:s 5}))", "1:47: not of type :string: 5"),
         ("(record p (i :int)) (list (p :i (expt 2 70)) (p :i 1.5))", "1:46: not of type :int: 1.5, in field :i"),
+        ("(record p (f :float)) (list (p :f 2.5) (p :f 1))", "1:40: not of type :float: 1, in field :f"),
         (
             "(record p (g :generator)) (list (p :g (generator 1)) (p :g (fn (x) x)))",
             "1:54: not of type :generator: #[function], in field :g",

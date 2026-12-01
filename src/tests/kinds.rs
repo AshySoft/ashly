@@ -97,7 +97,7 @@ fn the_readers_refusals_are_read_errors() {
     for text in ["[1 2.0]", "[:uint8 300]", &past, "{a 1 a 2}", "{(1) 2}", "[]"] {
         assert_eq!(kind(text), "read", "{text}");
     }
-    assert_eq!(kind("(* float-max (identity 2))"), "arithmetic");
+    assert_eq!(kind("(* float64-max (identity 2))"), "arithmetic");
 }
 
 #[test]

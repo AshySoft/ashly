@@ -60,7 +60,7 @@ fn a_call_of_constant_numbers_lists_as_its_value() {
         ("(lcm 4 6)", "12"),
         ("(mod -7 2)", "1"),
         ("(int (round 2.5))", "2"),
-        ("(float (abs -3))", "3.0"),
+        ("(float64 (abs -3))", "3.0"),
         ("(< 1 #math/pi 4)", "true"),
         ("(even? (ceiling 3))", "false"),
         ("(odd? 3)", "true"),
@@ -105,7 +105,7 @@ fn a_call_that_would_be_an_error_is_left_to_run() {
 fn a_call_of_anything_but_constant_numbers_is_left_to_run() {
     for (form, call) in [
         ("(+ a 1)", "arithmetic + 0 with 1 to 1"),
-        ("(let ((float-max 1)) (+ float-max 1))", "arithmetic + 1 with 1 to 2"),
+        ("(let ((float64-max 1)) (+ float64-max 1))", "arithmetic + 1 with 1 to 2"),
         ("(list 1 2)", "builtin list 2 at 1"),
         ("(number? 1)", "builtin number? 1 at 1"),
         ("(identity 1)", "builtin identity 1 at 1"),

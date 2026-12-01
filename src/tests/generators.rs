@@ -142,7 +142,7 @@ fn collect_gives_a_list_of_a_series_items() {
 fn collect_makes_a_vector_or_a_table_as_its_as_says() {
     each(&[
         (
-            "(list (collect (counter 3) :as ()) (collect (counter 3) :as [:uint8]) (collect 3 :as [:float]))",
+            "(list (collect (counter 3) :as ()) (collect (counter 3) :as [:uint8]) (collect 3 :as [:float64]))",
             "((1 2 3) [:uint8 1 2 3] [0.0 1.0 2.0])",
         ),
         ("(collect (zip '(a b a) (counter 3)) :as {})", "{a 3 b 2}"),

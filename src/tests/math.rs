@@ -150,8 +150,8 @@ fn log_takes_a_base() {
         ("(#math/log 1 :base 0.5)", "0.0"),
         ("(#math/log 125 :base 5.0)", "3.0"),
     ]);
-    each(&[("(every? (fn (n) (= (#math/log (expt 10 n) :base 10) (float n))) 19)", "true")]);
-    each(&[("(every? (fn (n) (= (#math/log (expt 2 n) :base 2) (float n))) 63)", "true")]);
+    each(&[("(every? (fn (n) (= (#math/log (expt 10 n) :base 10) (float64 n))) 19)", "true")]);
+    each(&[("(every? (fn (n) (= (#math/log (expt 2 n) :base 2) (float64 n))) 63)", "true")]);
 }
 
 #[test]

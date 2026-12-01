@@ -258,7 +258,7 @@ Special form. Assigns names and values in turn and gives the last value. Each na
 (let ((a 1) (b 2))
   (set a 5 b (+ a 1)))  ; 6
 (set nothing 1)         ; error: undefined variable: nothing
-(set float-max 1)       ; error: constant: float-max
+(set float64-max 1)     ; error: constant: float64-max
 ```
 
 ### `(inc name :by 1)`<br>`(dec name :by 1)` {#inc}
@@ -815,7 +815,7 @@ user> (max 3 1.5 7)
 [`uint64-min`](#limits) [`uint64-max`](#limits)
 : 0 and 18_446_744_073_709_551_615
 
-[`float-min`](#limits) [`float-max`](#limits)
+[`float64-min`](#limits) [`float64-max`](#limits)
 : A float's least and greatest
 
 [`(uint8 integer)`](#uint8)
@@ -875,7 +875,7 @@ user> (max 3 1.5 7)
 [`(int number)`](#int)
 : The number as an integer
 
-[`(float number)`](#float)
+[`(float64 number)`](#float64)
 : The number as a float
 
 [`(zero? number)`](#zero?)
@@ -971,28 +971,28 @@ Gives a float. A number below 0 is an error.
 (sqrt -1)  ; error: below 0: -1
 ```
 
-### `int8-min` `int8-max`<br>`int16-min` `int16-max`<br>`int32-min` `int32-max`<br>`int64-min` `int64-max`<br>`uint8-min` `uint8-max`<br>`uint16-min` `uint16-max`<br>`uint32-min` `uint32-max`<br>`uint64-min` `uint64-max`<br>`float-min` `float-max` {#limits}
+### `int8-min` `int8-max`<br>`int16-min` `int16-max`<br>`int32-min` `int32-max`<br>`int64-min` `int64-max`<br>`uint8-min` `uint8-max`<br>`uint16-min` `uint16-max`<br>`uint32-min` `uint32-max`<br>`uint64-min` `uint64-max`<br>`float64-min` `float64-max` {#limits}
 
 Constants holding the least and the greatest number of a kind.
 
 ```ashly
-int8-min                     ; -128
-int8-max                     ; 127
-int16-min                    ; -32_768
-int16-max                    ; 32_767
-int32-min                    ; -2_147_483_648
-int32-max                    ; 2_147_483_647
-int64-min                    ; -9_223_372_036_854_775_808
-int64-max                    ; 9_223_372_036_854_775_807
-uint8-min                    ; 0
-uint8-max                    ; 255
-uint16-min                   ; 0
-uint16-max                   ; 65_535
-uint32-min                   ; 0
-uint32-max                   ; 4_294_967_295
-uint64-min                   ; 0
-uint64-max                   ; 18_446_744_073_709_551_615
-(= float-min (- float-max))  ; true
+int8-min                         ; -128
+int8-max                         ; 127
+int16-min                        ; -32_768
+int16-max                        ; 32_767
+int32-min                        ; -2_147_483_648
+int32-max                        ; 2_147_483_647
+int64-min                        ; -9_223_372_036_854_775_808
+int64-max                        ; 9_223_372_036_854_775_807
+uint8-min                        ; 0
+uint8-max                        ; 255
+uint16-min                       ; 0
+uint16-max                       ; 65_535
+uint32-min                       ; 0
+uint32-max                       ; 4_294_967_295
+uint64-min                       ; 0
+uint64-max                       ; 18_446_744_073_709_551_615
+(= float64-min (- float64-max))  ; true
 ```
 
 ### `(uint8 integer)`<br>`(uint16 integer)`<br>`(uint32 integer)`<br>`(uint64 integer)`<br>`(int8 integer)`<br>`(int16 integer)`<br>`(int32 integer)`<br>`(int64 integer)` {#uint8}
@@ -1085,12 +1085,12 @@ Cuts a float toward zero.
 (int (expt 2.0 70))  ; 1_180_591_620_717_411_303_424
 ```
 
-### `(float number)` {#float}
+### `(float64 number)` {#float64}
 
 Gives the nearest float to an integer.
 
 ```ashly
-(float 3)  ; 3.0
+(float64 3)  ; 3.0
 ```
 
 ### `(zero? number)`<br>`(minus? number)`<br>`(plus? number)` {#zero?}
@@ -1217,7 +1217,7 @@ Each takes one value and tells whether it is of a kind.
 
 ### `(type value)` {#type}
 
-Gives `:float`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:generator`, for [`case`](#case) to choose by. Of a [record](#record) it gives the full name of its type. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
+Gives `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:generator`, for [`case`](#case) to choose by. Of a [record](#record) it gives the full name of its type. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
 
 Of an integer it gives the narrowest width that holds it, keeping its sign: `:uint8`, `:uint16` or `:uint32` when it is 0 or more, `:int8`, `:int16` or `:int32` when it is below 0, `:int64` for the rest of the 64-bit range, and `:bigint` past it. It never gives `:uint64`, which is a width for vectors and record fields alone. To ask whether a value is an integer of any size, use [`type?`](#type?) with `:int`.
 
@@ -1227,7 +1227,7 @@ Of an integer it gives the narrowest width that holds it, keeping its sign: `:ui
 (type (expt 2 63))                                         ; :bigint
 (type ())                                                  ; :list
 (type [:uint8 1 2])                                        ; (vector :uint8)
-(case (type 2.5) ((:float :uint8) 'number) (:string 'text))  ; number
+(case (type 2.5) ((:float64 :uint8) 'number) (:string 'text))  ; number
 (case (type 'elf) (:string 'text))                         ; error: no case for: :symbol
 ```
 
@@ -1252,7 +1252,7 @@ Tells whether the type is the one [`type`](#type) gives of the value, or a [grou
 
 Defining form, at the top of a script only. Puts types in a group, whose name [`type?`](#type?) and [`method`](#method) take as they take a type's. A type may be a record's, one of core's, a vector's or another group, and may be in any number of groups. It has to be defined above. An integer width and `:bigint` are refused, as they are in a [method's](#method) brackets.
 
-Core's own groups are `:int`, of every integer width and `:bigint`, `:number`, of `:int` and `:float`, `:vector`, of every vector's type, `:sequence`, of `:list` and `:vector`, `:collection`, of `:sequence`, `:table` and `:string`, and `:series`, of `:collection`, `:int` and `:generator`, every type [`for`](#for) goes over.
+Core's own groups are `:int`, of every integer width and `:bigint`, `:float`, of `:float64`, `:number`, of `:int` and `:float`, `:vector`, of every vector's type, `:sequence`, of `:list` and `:vector`, `:collection`, of `:sequence`, `:table` and `:string`, and `:series`, of `:collection`, `:int` and `:generator`, every type [`for`](#for) goes over.
 
 ```ashly
 (record rgb (r :uint8))          ; #user/rgb
@@ -1280,7 +1280,7 @@ Gives a list of the types and groups put in a group directly, sorted by how they
 (record gray (v :uint8))     ; #user/gray
 (type-group pixel rgb gray)  ; #user/pixel
 (group-types '#pixel)        ; (#user/gray #user/rgb)
-(group-types :vector)        ; ((vector #user/gray) (vector #user/rgb) (vector :float) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))
+(group-types :vector)        ; ((vector #user/gray) (vector #user/rgb) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))
 (group-types :list)          ; error: not a type group: :list
 ```
 
@@ -1310,7 +1310,7 @@ Tells whether a name, written as [`type?`](#type?) takes one, is a group, core's
   (if (type-group? name)
       (chain (map '#leaves (group-types name)))
       (list name)))      ; #user/leaves
-(leaves :sequence)       ; (:list (vector #user/rgb) (vector :float) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))
+(leaves :sequence)       ; (:list (vector #user/rgb) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))
 ```
 
 Another file's group is joined by writing its name with `#`, so `(type-group #their/pixel gray)` puts your type where their functions look. Core's groups are not joined, since a function written for them would meet types it was never written for. What a file puts in groups is replaced when it is loaded again.
@@ -1454,7 +1454,7 @@ Gives one string of the values, each in turn. A string stands as it is, a symbol
 
 ### `(format template value...)` {#format}
 
-Gives the template with each directive in it replaced by the next value, written as the directive says. `%s` writes any value whole and on one line, as the REPL shows it but with its digits ungrouped, so a string keeps its quotes and a keyword its colon. `%d` writes an integer, and `%f` a float, with the decimals the REPL shows, or with as many as a `.` and a count say, rounded as [`decimals`](#decimals) rounds them. Neither takes a number of the other kind, so an integer goes to `%f` through [`float`](#float). `%x` and `%b` write an integer in hexadecimal and in binary, after a `-` when it is below 0. `%%` writes `%` and `%n` a newline. To write the string out, give it to [`print`](#print).
+Gives the template with each directive in it replaced by the next value, written as the directive says. `%s` writes any value whole and on one line, as the REPL shows it but with its digits ungrouped, so a string keeps its quotes and a keyword its colon. `%d` writes an integer, and `%f` a float, with the decimals the REPL shows, or with as many as a `.` and a count say, rounded as [`decimals`](#decimals) rounds them. Neither takes a number of the other kind, so an integer goes to `%f` through [`float64`](#float64). `%x` and `%b` write an integer in hexadecimal and in binary, after a `-` when it is below 0. `%%` writes `%` and `%n` a newline. To write the string out, give it to [`print`](#print).
 
 A width after the `%` fills with spaces at the start, or with zeros after the sign when it starts with `0`. A `,` after the `%` groups the digits of `%d` and `%f` by thousands. A directive without a value, a value left over and a value of the wrong kind are errors.
 
@@ -2294,7 +2294,7 @@ user> (* v 2)
 [:uint8 2 4 6]
 user> (nth v 1)
 2
-user> (vector :float '(1 2))
+user> (vector :float64 '(1 2))
 [1.0 2.0]
 ```
 
@@ -2321,27 +2321,27 @@ user> (vector :float '(1 2))
 
 A vector holds numbers of one type and nothing else, each in as many bytes as the type has, or [records](#record-vectors) of one type. Reading one is as quick at the end as at the start, and [`put`](#put) and [`append`](#append) make a new one that shares what stays the same. It never changes once made.
 
-The types are `:int8`, `:int16`, `:int32`, `:int64`, `:uint8`, `:uint16`, `:uint32`, `:uint64` and `:float`. A number past a type's [limits](#limits) is an error, and [`uint8`](#uint8) and its kin wrap one beforehand. An integer put among floats becomes one, and a float put among integers is an error.
+The types are `:int8`, `:int16`, `:int32`, `:int64`, `:uint8`, `:uint16`, `:uint32`, `:uint64` and `:float64`. A number past a type's [limits](#limits) is an error, and [`uint8`](#uint8) and its kin wrap one beforehand. An integer put among floats becomes one, and a float put among integers is an error.
 
 What gives the same kind as it is given, such as [`filter`](#filter), [`slice`](#slice) or [`sort`](#sort), gives a vector of the same type. [`map`](#map) gives a list.
 
 ### `(vector-of element more...)`<br>`[element more...]`<br>`[type element...]` {#vector-literal}
 
-Special form. The elements are evaluated in order, and one followed by [`...`](#spread) is a sequence that spreads. Without a type, floats make a vector of `:float`, integers one of `:int64` and [records](#record-vectors) one of their type. A type standing first is a keyword such as `:uint8`, or the quoted name of a record type, as [`vector`](#vector) takes it.
+Special form. The elements are evaluated in order, and one followed by [`...`](#spread) is a sequence that spreads. Without a type, floats make a vector of `:float64`, integers one of `:int64` and [records](#record-vectors) one of their type. A type standing first is a keyword such as `:uint8`, or the quoted name of a record type, as [`vector`](#vector) takes it.
 
-A literal without a type needs an element that does not spread, so it always has one to take its type from. `[]` and `[more...]` are errors before anything runs, and are written with their type, as `[:int64]` or `[:float more...]`. An empty vector prints with its type.
+A literal without a type needs an element that does not spread, so it always has one to take its type from. `[]` and `[more...]` are errors before anything runs, and are written with their type, as `[:int64]` or `[:float64 more...]`. An empty vector prints with its type.
 
 Brackets holding only numbers are read as the vector itself. Others are read as a list, which a macro can take apart, as `'[x 2]` is `(vector-of x 2)`.
 
 ```ashly
-[1 2 3]                            ; [1 2 3]
-[:uint8 1 2]                       ; [:uint8 1 2]
-(let ((x 1.5)) [x (* x 2) 0.0])    ; [1.5 3.0 0.0]
-(let ((more '(2 3))) [1 more...])  ; [1 2 3]
-(let ((more ())) [:float more...]) ; [:float]
-[1 2.5]                            ; error: not all of one kind: 2.5
-[]                                 ; error: no element to take its type from: [], write its type first
-(let ((more '(2 3))) [more...])    ; error: no element to take its type from: [more...], write its type first
+[1 2 3]                              ; [1 2 3]
+[:uint8 1 2]                         ; [:uint8 1 2]
+(let ((x 1.5)) [x (* x 2) 0.0])      ; [1.5 3.0 0.0]
+(let ((more '(2 3))) [1 more...])    ; [1 2 3]
+(let ((more ())) [:float64 more...]) ; [:float64]
+[1 2.5]                              ; error: not all of one kind: 2.5
+[]                                   ; error: no element to take its type from: [], write its type first
+(let ((more '(2 3))) [more...])      ; error: no element to take its type from: [more...], write its type first
 ```
 
 ### `(vector type series)` {#vector}
@@ -2350,7 +2350,7 @@ Makes a vector of a [series'](#series) items, such as another vector. A generato
 
 ```ashly
 (vector :uint8 '(1 2 3))                          ; [:uint8 1 2 3]
-(vector :float [1 2])                             ; [1.0 2.0]
+(vector :float64 [1 2])                           ; [1.0 2.0]
 (vector :int16 4)                                 ; [:int16 0 1 2 3]
 (vector :uint64 (take (generator (always 7)) 3))  ; [:uint64 7 7 7]
 (vector :int '(1))                                ; error: not a vector's type: :int
@@ -2363,7 +2363,7 @@ Makes a vector of the type, `n` long, with `:with` at every position. The type i
 ```ashly
 (fill :uint64 4)                    ; [:uint64 0 0 0 0]
 (fill :uint32 2 :with 0xff000000)   ; [:uint32 4_278_190_080 4_278_190_080]
-(fill :float 3 :with 1)             ; [1.0 1.0 1.0]
+(fill :float64 3 :with 1)           ; [1.0 1.0 1.0]
 (fill :int8 0)                      ; [:int8]
 (fill :uint8 2 :with 300)           ; error: out of range for uint8: 300
 (fill :uint8 -1)                    ; error: count below 0: -1
@@ -2394,7 +2394,7 @@ Any function of core that gives a number from numbers, such as [`+`](#+), [`sqrt
 (+ [1 2] [1 2 3])                 ; error: lengths differ: 2 and 3
 ```
 
-The result is of `:float` when the function gives floats alone, as `sqrt` does, or when there is a float or a vector of them among what it takes. Otherwise it has the first vector's type. [`int`](#int) of floats gives `:int64`, and [`float`](#float), [`uint8`](#uint8) and its kin give the type they are named for.
+The result is of `:float64` when the function gives floats alone, as `sqrt` does, or when there is a float or a vector of them among what it takes. Otherwise it has the first vector's type. [`int`](#int) of floats gives `:int64`, and [`float64`](#float64), [`uint8`](#uint8) and its kin give the type they are named for.
 
 A number past the type's limits is an error, except that the functions of [`/bits`](@/standard-library.md#bits) keep only as many bits as the type has.
 
@@ -2454,7 +2454,7 @@ The function takes a keyword for each field. The form of a default is evaluated 
 (get-each rat :most :name)                       ; (2 "rat")
 (keys rat)                                       ; (:name :hp :most)
 (type rat)                                       ; #user/monster
-(case (type rat) (:float 'number) (#monster 'foe))  ; foe
+(case (type rat) (:float64 'number) (#monster 'foe))  ; foe
 (monster :hp 3)                                  ; error: not given: :name
 (monster :name "bat" :mp 3)                      ; error: unknown keyword: :mp
 (put rat 'mp 3)                                  ; error: no such key: mp
@@ -2472,7 +2472,7 @@ A field with the type of a [vector](#vectors) holds a number of it, in as many b
 (record body
   name
   (id :uint32)
-  (at (vector :float x y) :default [0 0])
+  (at (vector :float64 x y) :default [0 0])
   (rgb (vector :uint8 r g b))
   (palette (vector :uint8 4)))                           ; #user/body
 (const sun (body :name "Sun" :id 1 :rgb [255 200 0]))    ; #user/sun
@@ -2520,9 +2520,9 @@ A field whose type is the name of a record type defined before, with numbers alo
 ```ashly
 (record hand
   (fingers :uint8)
-  (grip :float))                                                       ; #user/hand
+  (grip :float64))                                                     ; #user/hand
 (record arm
-  (length :float)
+  (length :float64)
   (hand hand))                                                         ; #user/arm
 (record person
   name

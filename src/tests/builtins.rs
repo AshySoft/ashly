@@ -229,7 +229,7 @@ fn an_uninterned_symbol_means_only_itself_whatever_its_name() {
         "1:35: undefined function: #:int8"
     );
     assert_eq!(load("(macro m () (list (gensym :prefix 'if) 1 2 3)) (m)"), "1:48: undefined function: #:if1");
-    assert_eq!(load("(macro v () (gensym :prefix 'float-max)) (v)"), "1:42: undefined variable: #:float-max1");
+    assert_eq!(load("(macro v () (gensym :prefix 'float64-max)) (v)"), "1:44: undefined variable: #:float64-max1");
     assert_eq!(load("(list (let ((#:if 1)) 2) (flet ((#:list () 3)) 4))"), "(2 4)");
 }
 
@@ -372,7 +372,7 @@ fn always_gives_a_function_that_gives_its_value() {
 #[test]
 fn type_gives_a_keyword_for_a_values_kind() {
     for (value, kind) in [
-        ("2.5", ":float"),
+        ("2.5", ":float64"),
         ("\"a\"", ":string"),
         ("'elf", ":symbol"),
         ("(gensym)", ":symbol"),
@@ -392,7 +392,7 @@ fn type_gives_a_keyword_for_a_values_kind() {
         assert_eq!(load(&format!("(type {value})")), kind, "{value}");
     }
     assert_eq!(load("(list (= (type 5) :uint8) (map 'type '(1 a \"b\")))"), "(true (:uint8 :symbol :string))");
-    assert_eq!(load("(case (type 2.5) ((:int :float) 'number) (:string 'text))"), "number");
+    assert_eq!(load("(case (type 2.5) ((:int :float64) 'number) (:string 'text))"), "number");
     assert_eq!(load("(case (type 'elf) (:string 'text))"), "1:1: no case for: :symbol");
     assert_eq!(load("(let ((type 3)) (list type (type type)))"), "(3 :uint8)");
     assert_eq!(load("(type)"), "1:1: wrong number of arguments: type");

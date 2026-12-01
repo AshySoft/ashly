@@ -118,7 +118,7 @@ fn a_vector_of_records_of_any_size_holds_what_a_list_would() {
     for (fields, made) in [
         ("(n :uint8) (m (vector :uint8 p q))", ":n (mod i 200) :m (vector :uint8 (list (mod i 7) 1))"),
         ("(n :int32) (m (vector :int16 p q r s))", ":n i :m (vector :int16 (list i 1 2 (- i)))"),
-        ("(n :uint8) (m (vector :float p q))", ":n (mod i 200) :m (vector :float (list i 0.5))"),
+        ("(n :uint8) (m (vector :float64 p q))", ":n (mod i 200) :m (vector :float64 (list i 0.5))"),
         (
             "(n :int32) (m (vector :int64 a b c d e f g h i j k l m0 n0 o p q r s t u v w x y z aa ab ac ad ae af))",
             ":n i :m (fill :int64 32 :with i)",

@@ -118,7 +118,7 @@
         ((_ after-silence) (number-at byte after-samples))
         (rate (sample-rate (#bits/>> (call byte after-silence) 5)))
         (channels (+ (#bits/>> (call byte (+ after-silence 1)) 4) 1))
-        ((duration bit-rate) (timing (float samples) rate size)))
+        ((duration bit-rate) (timing (float64 samples) rate size)))
     {:sample-rate rate
      :channels channels
      :duration duration

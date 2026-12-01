@@ -3,9 +3,9 @@ use std::mem::offset_of;
 use super::{interpreter, load, loaded_in_turn, shown};
 use crate::Value;
 
-const PERSON: &str = "(record hand (fingers :uint8) (rings :uint8 :default 0) (grip :float))
-(record arm (length :float) (strength :float) (scars :uint8) (hand hand))
-(record person name (id :uint32 :default 1) (arms (vector arm left right)) (height :float))
+const PERSON: &str = "(record hand (fingers :uint8) (rings :uint8 :default 0) (grip :float64))
+(record arm (length :float64) (strength :float64) (scars :uint8) (hand hand))
+(record person name (id :uint32 :default 1) (arms (vector arm left right)) (height :float64))
 (fn hd (n) (hand :fingers n :grip (+ n 0.5)))
 (fn ar (n) (arm :length n :strength 5 :scars n :hand (hd n)))
 (const bob (person :name \"Bob\" :left (ar 1) :right (ar 2) :height 180))\n";
@@ -32,7 +32,7 @@ fn a_record_holds_records_of_numbers_inline() {
             "(list (keys bob) (has-key? bob :left) (type (get bob :left)) (vector-type (get bob :arms)))",
             "((:name :id :arms :height) true #user/arm #user/arm)",
         ),
-        ("(map 'type (values bob))", "(:string :uint8 (vector #user/arm) :float)"),
+        ("(map 'type (values bob))", "(:string :uint8 (vector #user/arm) :float64)"),
         ("(list (= bob (with bob {:right (ar 2)})) (= bob (with bob {:right (ar 3)})))", "(true false)"),
         (
             "(record mat (m (vector hand c0 c1) :default (vector '#hand (list (hd 1) (hd 2))))) (get (get (mat :c1 (hd 9)) :m) 1)",
@@ -189,7 +189,7 @@ fn gets_within_gets_give_what_each_alone_does() {
 #[test]
 fn types_of_one_plain_name_are_told_apart_where_they_are_shown() {
     let mut interpreter = interpreter();
-    interpreter.load_module("geo/vec2f", "(record vec2 (x :float))").unwrap();
+    interpreter.load_module("geo/vec2f", "(record vec2 (x :float64))").unwrap();
     interpreter.load_module("geo/vec2i", "(record vec2 (x :int32))").unwrap();
     interpreter.load("(const f (#geo/vec2f/vec2 :x 1)) (record line (start #geo/vec2i/vec2))").unwrap();
     let mut shown = |form: &str| shown(interpreter.load(form));
@@ -201,7 +201,8 @@ fn types_of_one_plain_name_are_told_apart_where_they_are_shown() {
 
 #[test]
 fn a_type_may_have_the_name_of_one_of_cores_operators() {
-    let definitions = "(record vector (x :float) (y :float)) (record ray (from vector) (ends (vector vector a b)))\n";
+    let definitions =
+        "(record vector (x :float64) (y :float64)) (record ray (from vector) (ends (vector vector a b)))\n";
     for (form, shown) in [
         ("(vector :x 1 :y 2)", "#[user/vector :x 1.0 :y 2.0]"),
         ("(list (#/vector :uint8 '(1 2)) [1 2 3])", "([:uint8 1 2] [1 2 3])"),

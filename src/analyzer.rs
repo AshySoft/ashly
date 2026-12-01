@@ -13,7 +13,7 @@ use crate::printer::{Culprit, culprit, is_vector, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
 use crate::record::{BYTES_LIMIT, Constructor, Fallback, Field, Held, Plan, Type, gathered};
 use crate::table::Table;
-use crate::value::{Cons, Symbol, Value};
+use crate::value::{Cons, Float, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 use crate::{Interpreter, Operator};
 
@@ -1762,6 +1762,7 @@ fn constant(value: Value, at: Position) -> Box<Node> {
 fn core_zero(core: &str) -> Option<Value> {
     Some(match core {
         "int" => Value::Integer(0),
+        "float" => Value::Float(Float::new(0.0)),
         "string" => Value::String(Rc::default()),
         "list" => Value::Empty,
         "table" => Value::Table(Rc::new(Table::sized(0))),

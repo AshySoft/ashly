@@ -70,7 +70,7 @@ enum Node {
 impl Element {
     pub(crate) fn named(name: &str) -> Option<Self> {
         Some(match name {
-            "float" => Self::Float,
+            "float64" => Self::Float,
             "int8" => Self::Int8,
             "int16" => Self::Int16,
             "int32" => Self::Int32,
@@ -93,7 +93,7 @@ impl Element {
 
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Self::Float => "float",
+            Self::Float => "float64",
             Self::Int8 => "int8",
             Self::Int16 => "int16",
             Self::Int32 => "int32",

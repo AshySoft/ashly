@@ -308,47 +308,55 @@ fn expand_finds_a_macro_as_the_text_calling_it_would() {
 
 #[test]
 fn a_constant_is_core_by_its_plain_name_and_with_its_hash() {
-    assert_eq!(load("(= float-max #/float-max (- float-min))"), "true");
-    assert_eq!(load("(list 'float-max '{float-max 1} (keyword 'float-max))"), "(float-max {float-max 1} :float-max)");
-    assert_eq!(load("(macro m () '(- float-max)) (fn f () float-max) (= (m) (- (f)) float-min)"), "true");
+    assert_eq!(load("(= float64-max #/float64-max (- float64-min))"), "true");
+    assert_eq!(
+        load("(list 'float64-max '{float64-max 1} (keyword 'float64-max))"),
+        "(float64-max {float64-max 1} :float64-max)"
+    );
+    assert_eq!(load("(macro m () '(- float64-max)) (fn f () float64-max) (= (m) (- (f)) float64-min)"), "true");
 }
 
 #[test]
 fn a_local_named_as_a_constant_hides_it_by_its_plain_name() {
-    let held = "(= #/float-max (- float-min))";
+    let held = "(= #/float64-max (- float64-min))";
     assert_eq!(
-        load(&format!("(let ((float-max 3)) (set float-max (+ float-max 1)) (list float-max {held}))")),
+        load(&format!("(let ((float64-max 3)) (set float64-max (+ float64-max 1)) (list float64-max {held}))")),
         "(4 true)"
     );
     assert_eq!(
-        load("(fn f (float-max) float-max) (fn g (:float-max 1) float-max) (list (f 2) (g) (g :float-max 5))"),
+        load(
+            "(fn f (float64-max) float64-max) (fn g (:float64-max 1) float64-max) (list (f 2) (g) (g :float64-max 5))"
+        ),
         "(2 1 5)"
     );
-    assert_eq!(load("(let ((seen ())) (for (float-max 3) (set seen (cons float-max seen))) seen)"), "(2 1 0)");
-    assert_eq!(load(&format!("(flet ((float-max () 4)) (list (float-max) {held}))")), "(4 true)");
+    assert_eq!(load("(let ((seen ())) (for (float64-max 3) (set seen (cons float64-max seen))) seen)"), "(2 1 0)");
+    assert_eq!(load(&format!("(flet ((float64-max () 4)) (list (float64-max) {held}))")), "(4 true)");
 }
 
 #[test]
 fn a_constant_is_never_set_or_defined_again() {
     for (form, error) in [
-        ("(set float-max 3)", "constant: float-max"),
-        ("(set #/float-max 3)", "constant: #/float-max"),
-        ("(const float-max 3)", "reserved name: float-max, write #float-max to define your own"),
-        ("(const #/float-max 3)", "another module's name: #/float-max"),
+        ("(set float64-max 3)", "constant: float64-max"),
+        ("(set #/float64-max 3)", "constant: #/float64-max"),
+        ("(const float64-max 3)", "reserved name: float64-max, write #float64-max to define your own"),
+        ("(const #/float64-max 3)", "another module's name: #/float64-max"),
     ] {
         assert_eq!(load(form), format!("1:1: {error}"));
     }
-    assert_eq!(load("(fn f (x) (set x 2 float-max 3))"), "1:11: constant: float-max");
+    assert_eq!(load("(fn f (x) (set x 2 float64-max 3))"), "1:11: constant: float64-max");
 }
 
 #[test]
 fn a_file_has_its_own_constant_named_as_a_core_one_by_its_full_name() {
-    let own = "(const #float-max 4)";
-    assert_eq!(load(&format!("{own} (list #float-max #user/float-max (= float-max (- float-min)))")), "(4 4 true)");
-    assert_eq!(load(&format!("{own} (set #float-max 5)")), "1:22: constant: #user/float-max");
-    assert_eq!(load("(list #float-max)"), "1:1: undefined variable: #user/float-max");
-    assert_eq!(load("(const #float-max 3) (const #float-max 4)"), "1:22: defined twice: #user/float-max");
-    assert_eq!(load("(fn float-max () 3) (* (float-max) 2)"), "6");
+    let own = "(const #float64-max 4)";
+    assert_eq!(
+        load(&format!("{own} (list #float64-max #user/float64-max (= float64-max (- float64-min)))")),
+        "(4 4 true)"
+    );
+    assert_eq!(load(&format!("{own} (set #float64-max 5)")), "1:24: constant: #user/float64-max");
+    assert_eq!(load("(list #float64-max)"), "1:1: undefined variable: #user/float64-max");
+    assert_eq!(load("(const #float64-max 3) (const #float64-max 4)"), "1:24: defined twice: #user/float64-max");
+    assert_eq!(load("(fn float64-max () 3) (* (float64-max) 2)"), "6");
 }
 
 #[test]
@@ -366,7 +374,7 @@ fn core_names_the_least_and_greatest_numbers_of_each_kind() {
         assert_eq!(load(&format!("(list {kind}-min #/{kind}-max)")), format!("({least} {greatest})"));
         assert_eq!(load(&format!("(set {kind}-max 3)")), format!("1:1: constant: {kind}-max"));
     }
-    assert_eq!(load("(list (= float-min (- float-max)) (> float-max uint64-max))"), "(true true)");
-    assert_eq!(load("(* float-max 2)"), "1:1: float out of range: *");
+    assert_eq!(load("(list (= float64-min (- float64-max)) (> float64-max uint64-max))"), "(true true)");
+    assert_eq!(load("(* float64-max 2)"), "1:1: float out of range: *");
     assert_eq!(load("int-max"), "1:1: undefined variable: int-max");
 }

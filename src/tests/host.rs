@@ -96,7 +96,7 @@ fn line_of(module: &str, start: &str) -> usize {
 #[test]
 fn a_core_name_written_in_rust_is_found_as_rust() {
     let mut interpreter = rooted(&[]);
-    for name in ["first", "float-max", "#/first"] {
+    for name in ["first", "float64-max", "#/first"] {
         assert_eq!(found(&mut interpreter, "user", name), ["rust"], "{name}");
     }
     assert_eq!(found(&mut interpreter, "user1/foo", "same"), ["not loaded: user1/foo"]);

@@ -12,8 +12,8 @@ fn a_literal_is_a_vector_of_its_numbers() {
         ("[1 2 3]", "[1 2 3]"),
         ("[1.5 2.0]", "[1.5 2.0]"),
         ("[:uint8 1 2 3]", "[:uint8 1 2 3]"),
-        ("[:float 1 2.5]", "[1.0 2.5]"),
-        ("(list [:int64] [:float] [:uint8] [:int64 1] [:int64])", "([:int64] [:float] [:uint8] [1] [:int64])"),
+        ("[:float64 1 2.5]", "[1.0 2.5]"),
+        ("(list [:int64] [:float64] [:uint8] [:int64 1] [:int64])", "([:int64] [:float64] [:uint8] [1] [:int64])"),
         ("(list [1] '[1] '([1] a) '{a [1]} {a [1 2]})", "([1] [1] ([1] a) {a [1]} {a [1 2]})"),
         ("(list[1 2][3])", "([1 2] [3])"),
         ("[0xff 0b11 -4]", "[255 3 -4]"),
@@ -29,7 +29,7 @@ fn a_literal_without_its_type_holds_an_element_that_is_not_spliced() {
         ("(let ((xs '(1))) [xs...])", &format!("1:18: {}", refused("[xs...]"))),
         ("(macro m (xs...) `[,@xs]) (m 1)", &format!("1:19: {}", refused("[,@xs]"))),
         ("(vector-of)", &format!("1:1: {}", refused("(vector-of)"))),
-        ("(let ((xs ())) (list [:uint8 xs...] [1 xs...] [:float]))", "([:uint8] [1] [:float])"),
+        ("(let ((xs ())) (list [:uint8 xs...] [1 xs...] [:float64]))", "([:uint8] [1] [:float64])"),
     ]);
 }
 
@@ -40,12 +40,12 @@ fn a_literals_elements_are_evaluated() {
         ("(let ((x 1)) [:uint8 x (+ x 1)])", "[:uint8 1 2]"),
         ("(let ((x 1.5)) [x 2.0])", "[1.5 2.0]"),
         ("(let ((l '(2 3))) [1 l... 4 l...])", "[1 2 3 4 2 3]"),
-        ("(let ((l ())) (list [:int64 l...] [:float l...]))", "([:int64] [:float])"),
+        ("(let ((l ())) (list [:int64 l...] [:float64 l...]))", "([:int64] [:float64])"),
         (
             "(let ((seen ())) (list [(begin (set seen (cons 1 seen)) 1) (begin (set seen (cons 2 seen)) 2)] seen))",
             "([1 2] (2 1))",
         ),
-        ("(list [uint8-max] [:float int8-max])", "([255] [127.0])"),
+        ("(list [uint8-max] [:float64 int8-max])", "([255] [127.0])"),
     ]);
 }
 
@@ -58,6 +58,7 @@ fn an_element_a_literal_has_no_room_for_is_an_error_where_it_stands() {
         ("[:int64 1.5]", "1:9: not of type :int: 1.5"),
         ("[18446744073709551615]", "1:2: out of range for int64: 18_446_744_073_709_551_615"),
         ("[:int 1]", "1:2: not a vector's type: :int"),
+        ("[:float 1.5]", "1:2: not a vector's type: :float"),
         ("[:int]", "1:2: not a vector's type: :int"),
     ]);
 }
@@ -93,8 +94,8 @@ fn each_type_holds_its_numbers_and_no_others() {
         assert_eq!(load("(list (vector-type [:KIND]) (vector-type [:KIND 1]))"), format!("(:{kind} :{kind})"));
     }
     each(&[
-        ("(vector :float '(1 2.5 -0.0 18446744073709551616))", "[1.0 2.5 0.0 18_446_744_073_709_552_000.0]"),
-        ("(list (vector-type [:int64]) (vector-type [1]) (vector-type [1.5]))", "(:int64 :int64 :float)"),
+        ("(vector :float64 '(1 2.5 -0.0 18446744073709551616))", "[1.0 2.5 0.0 18_446_744_073_709_552_000.0]"),
+        ("(list (vector-type [:int64]) (vector-type [1]) (vector-type [1.5]))", "(:int64 :int64 :float64)"),
     ]);
 }
 
@@ -103,11 +104,11 @@ fn vector_takes_a_type_and_a_series() {
     each(&[
         ("(vector :uint8 '(1 2 3))", "[:uint8 1 2 3]"),
         (
-            "(list (vector :int16 4) (vector :int64 (range 1 3)) (vector :float ()))",
-            "([:int16 0 1 2 3] [1 2 3] [:float])",
+            "(list (vector :int16 4) (vector :int64 (range 1 3)) (vector :float64 ()))",
+            "([:int16 0 1 2 3] [1 2 3] [:float64])",
         ),
         (
-            "(list (vector :uint8 [1 2]) (vector :float [:int8 1 -2]) (vector :int64 [1 2]))",
+            "(list (vector :uint8 [1 2]) (vector :float64 [:int8 1 -2]) (vector :int64 [1 2]))",
             "([:uint8 1 2] [1.0 -2.0] [1 2])",
         ),
         ("(vector :uint8 (map '+ (generator '(1 2))))", "[:uint8 1 2]"),
@@ -115,6 +116,7 @@ fn vector_takes_a_type_and_a_series() {
         ("(vector :uint8 '(1 a))", "1:1: not of type :number: a"),
         ("(vector :uint8 [1 300])", "1:1: out of range for uint8: 300"),
         ("(vector :int '(1))", "1:1: not a vector's type: :int"),
+        ("(vector :float '(1.5))", "1:1: not a vector's type: :float"),
         ("(vector 'uint8 '(1))", "1:1: not a vector's type: uint8"),
         ("(vector :uint8 'a)", "1:1: not of type :series: a"),
         ("(vector '(1 2))", "1:1: wrong number of arguments: vector"),
@@ -131,7 +133,7 @@ fn fill_makes_a_vector_of_one_value_at_every_position() {
     each(&[
         ("(fill :uint64 4)", "[:uint64 0 0 0 0]"),
         ("(fill :uint32 2 :with 0xff000000)", "[:uint32 4_278_190_080 4_278_190_080]"),
-        ("(list (fill :float 2 :with 1) (fill :int8 0))", "([1.0 1.0] [:int8])"),
+        ("(list (fill :float64 2 :with 1) (fill :int8 0))", "([1.0 1.0] [:int8])"),
         (
             "(let ((v (fill :int16 20000 :with -3))) (list (length v) (= v (vector :int16 (take (repeat -3) 20000)))))",
             "(20_000 true)",
@@ -140,6 +142,7 @@ fn fill_makes_a_vector_of_one_value_at_every_position() {
         ("(fill :uint8 2 :with 300)", "1:1: out of range for uint8: 300"),
         ("(fill :uint8 2 :with 1.5)", "1:1: not of type :int: 1.5"),
         ("(fill :int 2)", "1:1: not a vector's type: :int"),
+        ("(fill :float 2)", "1:1: not a vector's type: :float"),
         ("(fill :uint8 (expt 10 30))", "1:1: vector too long"),
     ]);
 }
@@ -257,7 +260,7 @@ fn append_of_vectors_gives_one_of_the_firsts_type() {
 fn vectors_are_equal_by_their_elements() {
     each(&[
         (
-            "(list (= [1 2] [:uint8 1 2] [1.0 2.0]) (= [1 2] [1 3]) (= [1] [1 2]) (= [:int64] [:float]))",
+            "(list (= [1 2] [:uint8 1 2] [1.0 2.0]) (= [1 2] [1 3]) (= [1] [1 2]) (= [:int64] [:float64]))",
             "(true false false true)",
         ),
         (
@@ -282,12 +285,12 @@ fn a_long_vector_reads_back_every_element() {
         ),
         ("(let ((v (vector :int32 5000)) (at 0)) (for (n v) (if (= n at) (set at (+ at 1)) ())) at)", "5_000"),
         (
-            "(= (vector :int16 (collect 15000)) (vector :float 15000) (append (vector :int16 7500) (vector :int16 (range 7500 14999))...))",
+            "(= (vector :int16 (collect 15000)) (vector :float64 15000) (append (vector :int16 7500) (vector :int16 (range 7500 14999))...))",
             "true",
         ),
         ("(let ((v (vector :uint8 (take (repeat 0) 70000)))) (list (length v) (has? v 1)))", "(70_000 false)"),
         (
-            "(= (reverse (reverse (vector :float 2000))) (vector :float 2000) (slice (vector :int64 3000) :to 2000))",
+            "(= (reverse (reverse (vector :float64 2000))) (vector :float64 2000) (slice (vector :int64 3000) :to 2000))",
             "true",
         ),
     ]);
@@ -407,7 +410,7 @@ fn arithmetic_goes_position_by_position() {
         ),
         (
             "(list (+ [:int64] [:int64]) (* [:int64] 2) (+ [:int64] 0.5) (+ [:uint8] [1.0 2.0]...))",
-            "([:int64] [:int64] [:float] [:float])",
+            "([:int64] [:int64] [:float64] [:float64])",
         ),
         (
             "(list (reduce '+ '([1 2] [3 4] [5 6]) [0 0]) (+ (* [1 2 3] [4 5 6])...) (/ (reduce '+ '([1.0 2.0] [2.0 4.0]) [0.0 0.0]) 2))",
@@ -428,7 +431,7 @@ fn arithmetic_of_vectors_gives_the_firsts_type() {
             "([:uint64 18_446_744_073_709_551_615] [:uint64 0])",
         ),
         (
-            "(list (+ [1] (expt 2 64) (- (expt 2 64))) (* [:float 2] (expt 2 64)))",
+            "(list (+ [1] (expt 2 64) (- (expt 2 64))) (* [:float64 2] (expt 2 64)))",
             "([1] [36_893_488_147_419_103_000.0])",
         ),
         ("(+ [:uint8 1 200] [:uint8 100 100])", "1:1: out of range for uint8: 300"),
@@ -450,7 +453,7 @@ fn arithmetic_of_vectors_takes_numbers_and_vectors_of_one_length() {
         ("(/ [1 2] [1 0])", "1:1: division by zero"),
         ("(/ [1.0 2.0] [1.0 0.0])", "1:1: division by zero"),
         ("(mod [1 2] 0)", "1:1: division by zero"),
-        ("(* [1.0 float-max] 2)", "1:1: float out of range: *"),
+        ("(* [1.0 float64-max] 2)", "1:1: float out of range: *"),
         ("(mod [1])", "1:1: wrong number of arguments: mod"),
         ("(< [1] [2])", "1:1: can't be ordered: [1]"),
     ]);
@@ -460,7 +463,7 @@ fn arithmetic_of_vectors_takes_numbers_and_vectors_of_one_length() {
 fn arithmetic_of_long_vectors_reaches_every_position() {
     each(&[
         ("(= (+ (vector :int64 3000) (vector :int32 3000)) (vector :int64 (map (fn (n) (* 2 n)) 3000)))", "true"),
-        ("(= (* (vector :float 3000) 2) (vector :float (map (fn (n) (* 2.0 n)) 3000)))", "true"),
+        ("(= (* (vector :float64 3000) 2) (vector :float64 (map (fn (n) (* 2.0 n)) 3000)))", "true"),
         ("(= (+ (vector :int64 3000) (vector :int64 3000)) (vector :int64 (map (fn (n) (* 2 n)) 3000)))", "true"),
         ("(+ (vector :uint8 (map (fn (n) (if (= n 29999) 255 0)) 30000)) 1)", "1:1: out of range for uint8: 256"),
     ]);
@@ -508,7 +511,7 @@ fn distinct_of_a_vector_keeps_the_first_of_equal_numbers() {
 fn vectors_are_near_when_their_numbers_are() {
     each(&[
         (
-            "(list (~= [0.1 0.2] [0.1 0.2000001]) (~= [0.1] [0.2]) (~= [1 2] [:float 1 2]) (~= [:int64] [:int64]))",
+            "(list (~= [0.1 0.2] [0.1 0.2000001]) (~= [0.1] [0.2]) (~= [1 2] [:float64 1 2]) (~= [:int64] [:int64]))",
             "(true false true true)",
         ),
         ("(list (~= [1.0 2.0] [1.0]) (~= [1.0] [1.4] :abs 0.5) (~= [1.0] [1.4] :rel 0 :abs 0))", "(false true false)"),
@@ -526,8 +529,8 @@ fn functions_from_numbers_to_a_number_go_position_by_position() {
             "([:int8 3 4] [-1.0 1.0] [1.0 -2.0] [2.0] [2.0 2.0] [1 2])",
         ),
         (
-            "(list (sqrt [1 4 9]) (#math/log [1 8] :base 2) (#math/log 8 :base [2 8]) (#math/sin [0]) (#math/cosh [:float]))",
-            "([1.0 2.0 3.0] [0.0 3.0] [3.0 1.0] [0.0] [:float])",
+            "(list (sqrt [1 4 9]) (#math/log [1 8] :base 2) (#math/log 8 :base [2 8]) (#math/sin [0]) (#math/cosh [:float64]))",
+            "([1.0 2.0 3.0] [0.0 3.0] [3.0 1.0] [0.0] [:float64])",
         ),
         (
             "(list (expt [1 2 3] 2) (expt 2 [1 2 3]) (expt [2.0 3.0] -1) (expt [2 3] [2 3]))",
@@ -539,10 +542,10 @@ fn functions_from_numbers_to_a_number_go_position_by_position() {
         ),
         ("(list (gcd [12 18] 8) (lcm [2 3] [:uint8 3 4]) (gcd [4]))", "([4 2] [6 12] [4])"),
         (
-            "(list (sqrt [:int64]) (abs [:float]) (abs [:int64]) (gcd [:uint8]) (broadcast 'abs [-1]))",
-            "([:float] [:float] [:int64] [:uint8] [1])",
+            "(list (sqrt [:int64]) (abs [:float64]) (abs [:int64]) (gcd [:uint8]) (broadcast 'abs [-1]))",
+            "([:float64] [:float64] [:int64] [:uint8] [1])",
         ),
-        ("(= (sqrt (vector :int32 2000)) (vector :float (map 'sqrt 2000)))", "true"),
+        ("(= (sqrt (vector :int32 2000)) (vector :float64 (map 'sqrt 2000)))", "true"),
     ]);
 }
 
@@ -550,7 +553,7 @@ fn functions_from_numbers_to_a_number_go_position_by_position() {
 fn a_conversion_of_a_vector_gives_one_of_its_type() {
     each(&[
         (
-            "(list (float [:uint8 1 2]) (int [1.5 -2.5]) (int [:uint8 7]) (uint8 [300 -1]) (int8 [:uint8 200]) (uint64 [-1]) (int64 [:uint64 18446744073709551615]))",
+            "(list (float64 [:uint8 1 2]) (int [1.5 -2.5]) (int [:uint8 7]) (uint8 [300 -1]) (int8 [:uint8 200]) (uint64 [-1]) (int64 [:uint64 18446744073709551615]))",
             "([1.0 2.0] [1 -2] [:uint8 7] [:uint8 44 255] [:int8 -56] [:uint64 18_446_744_073_709_551_615] [-1])",
         ),
         ("(int [1.0 1000000000000000000000.0])", "1:1: out of range for int64: 1_000_000_000_000_000_000_000"),
@@ -604,8 +607,8 @@ fn what_gives_no_number_does_not_go_into_vectors() {
 fn a_call_on_empty_vectors_is_checked_as_any_other() {
     each(&[
         (
-            "(list (expt [:int64] -1) (#math/log [:int64] :base 1) (#math/log [:int64] :base [:int64]) (#math/acosh [:int64]) (uint8 [:int64]) (int [:float]) (#bits/not [:uint8]))",
-            "([:int64] [:float] [:float] [:float] [:uint8] [:int64] [:uint8])",
+            "(list (expt [:int64] -1) (#math/log [:int64] :base 1) (#math/log [:int64] :base [:int64]) (#math/acosh [:int64]) (uint8 [:int64]) (int [:float64]) (#bits/not [:uint8]))",
+            "([:int64] [:float64] [:float64] [:float64] [:uint8] [:int64] [:uint8])",
         ),
         ("(expt [:int64] 'a)", "1:1: not of type :number: a"),
         ("(gcd [:int64] 1.5)", "1:1: not of type :int: 1.5"),
@@ -628,6 +631,6 @@ fn vector_takes_no_count_and_holds_an_endless_generator_through_take() {
 #[test]
 fn an_integer_past_the_greatest_float_is_out_of_range_in_a_vector_too() {
     let refused = format!("1:1: float out of range: 10{}", "_000".repeat(133));
-    assert_eq!(load("(vector :float (list (expt 10 400)))"), refused);
+    assert_eq!(load("(vector :float64 (list (expt 10 400)))"), refused);
     assert_eq!(load("(+ [1.0] (expt 10 400))"), refused);
 }

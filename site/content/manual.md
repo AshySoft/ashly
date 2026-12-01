@@ -89,7 +89,7 @@ Every value has a type, and [`type`](@/core-reference.md#type) tells you which. 
 
 ```ashly-repl
 user> (type 1.5)
-:float
+:float64
 user> (type "elf")
 :string
 user> (type '(1 2))
@@ -190,12 +190,12 @@ user> (type (generator 3))
 
 ### Explicit Conversion {#explicit-conversion}
 
-When you want a value of another type, you ask for it by name. `int` truncates a float toward zero, and `float` makes a float of an integer:
+When you want a value of another type, you ask for it by name. `int` truncates a float toward zero, and `float64` makes a float of an integer:
 
 ```ashly-repl
 user> (int 2.7)
 2
-user> (float 2)
+user> (float64 2)
 2.0
 ```
 
@@ -285,7 +285,7 @@ user> (group-types :number)
 (:float :int)
 ```
 
-Core's groups are `:int`, `:number`, `:vector`, `:sequence`, `:collection` and `:series`. You make your own with [`type-group`](@/core-reference.md#type-group), and use it wherever a type goes, in `type?` and in a [method](#methods)'s parameters:
+Core's groups are `:int`, `:float`, `:number`, `:vector`, `:sequence`, `:collection` and `:series`. You make your own with [`type-group`](@/core-reference.md#type-group), and use it wherever a type goes, in `type?` and in a [method](#methods)'s parameters:
 
 ```ashly-repl
 user> (record circle r)

@@ -196,9 +196,23 @@ fn group_types_gives_what_a_group_holds_directly_in_sorted_order() {
 fn group_types_of_vector_gives_the_number_vectors_and_the_records_of_numbers_loaded() {
     each(&[(
         "(record named (n :string)) (group-types :vector)",
-        "((vector #user/gray) (vector #user/rgb) (vector #user/rgba) (vector :float) (vector :int16) (vector :int32) \
+        "((vector #user/gray) (vector #user/rgb) (vector #user/rgba) (vector :float64) (vector :int16) (vector :int32) \
          (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))",
     )]);
+}
+
+#[test]
+fn the_float_group_holds_the_64_bit_float() {
+    each(&[
+        (
+            "(list (type? 1.5 :float) (type? 1 :float) (float? 1.5) (group-types :float) (type-groups :float64) (type-groups :float))",
+            "(true false true (:float64) (:float) (:number))",
+        ),
+        (
+            "(method g ([:float x]) 'any) (method g ([:float64 x]) 'wide) (method h ([:float x]) 'any) (list (g 1.5) (h 1.5))",
+            "(wide any)",
+        ),
+    ]);
 }
 
 #[test]

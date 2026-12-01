@@ -486,7 +486,7 @@ pub(crate) const CORE: [(&str, Builtin); 107] = [
     ("lcm", Builtin::Lcm),
     ("even?", Builtin::Even),
     ("odd?", Builtin::Odd),
-    ("float", Builtin::Float),
+    ("float64", Builtin::Float),
     ("+", Builtin::Arithmetic(Operator::Add)),
     ("-", Builtin::Arithmetic(Operator::Subtract)),
     ("*", Builtin::Arithmetic(Operator::Multiply)),
@@ -1003,7 +1003,7 @@ pub(crate) const TYPES: [&str; 19] = [
     "uint32",
     "uint64",
     "bigint",
-    "float",
+    "float64",
     "string",
     "symbol",
     "keyword",
@@ -1015,8 +1015,9 @@ pub(crate) const TYPES: [&str; 19] = [
     "comma",
 ];
 
-pub(crate) const GROUPS: [(&str, &[&str]); 6] = [
+pub(crate) const GROUPS: [(&str, &[&str]); 7] = [
     ("int", &WIDTHS),
+    ("float", &["float64"]),
     ("number", &["int", "float"]),
     ("vector", &[]),
     ("sequence", &["list", "vector"]),
@@ -1058,7 +1059,7 @@ fn group_types(group: &Value, symbols: &mut Symbols) -> Result<Value, Fault> {
         _ => return Err(Fault::NotAGroup(culprit(group))),
     };
     let types = if symbols.groups.vector.as_ref() == Some(&named) {
-        let numbers = WIDTHS.iter().filter(|&&width| width != "bigint").chain(["float"].iter());
+        let numbers = WIDTHS.iter().filter(|&&width| width != "bigint").chain(["float64"].iter());
         let mut names: Vec<String> = numbers.map(|number| format!("(vector :{number})")).collect();
         let records = symbols.record_types().filter(|made_as| made_as.is_of_numbers());
         names.extend(records.map(|made_as| vector_named(&Item::Record(Rc::clone(made_as)))));
@@ -1209,7 +1210,7 @@ fn type_at(value: &Value) -> usize {
             _ => const { named("int64") },
         },
         Value::Big(_) => const { named("bigint") },
-        Value::Float(_) => const { named("float") },
+        Value::Float(_) => const { named("float64") },
         Value::String(_) => const { named("string") },
         Value::Symbol(_) => const { named("symbol") },
         Value::Keyword(_) => const { named("keyword") },
@@ -1314,8 +1315,8 @@ pub(crate) fn standard_constant(module: &str, name: &str) -> Option<Value> {
 pub(crate) fn constant(name: &str) -> Option<Value> {
     let float = |float| Value::Float(Float::new(float));
     Some(match name {
-        "float-min" => float(f64::MIN),
-        "float-max" => float(f64::MAX),
+        "float64-min" => float(f64::MIN),
+        "float64-max" => float(f64::MAX),
         "int64-min" => Value::Integer(i64::MIN),
         "int64-max" => Value::Integer(i64::MAX),
         "int8-min" => Value::Integer(i8::MIN.into()),

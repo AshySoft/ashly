@@ -274,7 +274,7 @@ fn inc_and_dec_take_a_variables_name() {
         assert_eq!(load(&format!("({name} (first x))")), "1:1: not a name: (first x)");
         assert_eq!(load(&format!("({name} n)")), "1:1: undefined variable: n");
         assert_eq!(load(&format!("(let ((n 'a)) ({name} n))")), "1:15: not of type :number: a");
-        assert_eq!(load(&format!("({name} float-max)")), "1:1: constant: float-max");
+        assert_eq!(load(&format!("({name} float64-max)")), "1:1: constant: float64-max");
         assert_eq!(load(&format!("(const n 1) ({name} n)")), "1:13: constant: n");
         assert_eq!(load(&format!("({name})")), format!("1:1: malformed {name}"));
         assert_eq!(load(&format!("(let ((n 1)) ({name} n 5))")), format!("1:14: malformed {name}"));

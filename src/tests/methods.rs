@@ -130,7 +130,7 @@ fn a_call_no_one_method_is_closest_for_is_an_error() {
         each(&[(&format!("{groups}\n{call}"), result)]);
     }
     each(&[
-        ("(method f ([:int a] b c) 1) (f o g 1.5)", "4:29: no method: f of #user/orc, #user/goblin and :float"),
+        ("(method f ([:int a] b c) 1) (f o g 1.5)", "4:29: no method: f of #user/orc, #user/goblin and :float64"),
         ("(method f (a b) 1) (f 1)", "4:20: wrong number of arguments: f"),
         ("(method f ([creature a] [:int b]) 1) (method f ([green a] b) 2) (list (f o 1) (f p 1))", "(1 2)"),
         (

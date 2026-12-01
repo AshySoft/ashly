@@ -126,7 +126,7 @@ fn integers_and_floats_compare_exactly_past_64_bits() {
             "(true true false)",
         ),
         (
-            "(list (< (expt 10 400) float-max) (> (- (expt 10 400)) float-min) (< float-max (expt 10 400)))",
+            "(list (< (expt 10 400) float64-max) (> (- (expt 10 400)) float64-min) (< float64-max (expt 10 400)))",
             "(false false true)",
         ),
         (
@@ -143,7 +143,7 @@ fn an_integer_past_the_greatest_float_is_out_of_range_for_one() {
         "(+ 1.0 (expt 10 400))",
         "(/ 1.0 (expt 10 400))",
         "(sqrt (expt 10 400))",
-        "(float (expt 10 400))",
+        "(float64 (expt 10 400))",
         "(expt 2.0 (expt 10 400))",
     ] {
         assert_eq!(load(form), format!("1:1: float out of range: 10{}", "_000".repeat(133)), "{form}");
@@ -151,7 +151,7 @@ fn an_integer_past_the_greatest_float_is_out_of_range_for_one() {
     each(&[
         ("(+ 1.0 100000000000000000000)", "100_000_000_000_000_000_000.0"),
         (
-            "(list (float 9007199254740993000000000000) (float -18446744073709551616) (sqrt 100000000000000000000))",
+            "(list (float64 9007199254740993000000000000) (float64 -18446744073709551616) (sqrt 100000000000000000000))",
             "(9_007_199_254_740_993_000_000_000_000.0 -18_446_744_073_709_552_000.0 10_000_000_000.0)",
         ),
         ("(expt 1.5 (expt 10 300))", "1:1: float out of range: expt"),
@@ -187,7 +187,7 @@ fn a_number_past_64_bits_is_a_key_as_its_float_is() {
         ("(get '{18446744073709551616.0 a} (expt 2 64))", "a"),
         ("(has-key? '{18446744073709551617 a} 18446744073709551616.0)", "false"),
         (
-            "(list (distinct (list (expt 3 90) (float (expt 2 90)) (expt 2 90) (expt 3 90))) (case (expt 2 64) (18446744073709551616 'yes)))",
+            "(list (distinct (list (expt 3 90) (float64 (expt 2 90)) (expt 2 90) (expt 3 90))) (case (expt 2 64) (18446744073709551616 'yes)))",
             "((8_727_963_568_087_712_425_891_397_479_476_727_340_041_449 1_237_940_039_285_380_300_000_000_000.0) yes)",
         ),
         ("(length (distinct (list '(18446744073709551616) '(18446744073709551616.0))))", "1"),
@@ -333,13 +333,13 @@ fn int_truncates_a_float_toward_zero_to_an_integer() {
 
 #[test]
 fn float_gives_an_integer_as_the_nearest_float() {
-    each(&[("(float 3)", "3.0"), ("(float -3)", "-3.0"), ("(float 0)", "0.0")]);
-    assert_eq!(load("(float 9007199254740993)"), "9_007_199_254_740_992.0");
+    each(&[("(float64 3)", "3.0"), ("(float64 -3)", "-3.0"), ("(float64 0)", "0.0")]);
+    assert_eq!(load("(float64 9007199254740993)"), "9_007_199_254_740_992.0");
 }
 
 #[test]
 fn int_and_float_return_a_number_already_of_their_kind_as_it_is() {
-    each(&[("(int 9223372036854775807)", "9_223_372_036_854_775_807"), ("(float 1.5)", "1.5")]);
+    each(&[("(int 9223372036854775807)", "9_223_372_036_854_775_807"), ("(float64 1.5)", "1.5")]);
 }
 
 #[test]
@@ -349,7 +349,7 @@ fn int_of_a_float_is_exact() {
         ("(int -9223372036854775808.0)", "-9_223_372_036_854_775_808"),
         ("(int -9223372036854777856.0)", "-9_223_372_036_854_777_856"),
         (
-            "(list (int (expt 2.0 100)) (= (int float-max) float-max) (int (expt 2 100)))",
+            "(list (int (expt 2.0 100)) (= (int float64-max) float64-max) (int (expt 2 100)))",
             "(1_267_650_600_228_229_401_496_703_205_376 true 1_267_650_600_228_229_401_496_703_205_376)",
         ),
     ]);
@@ -359,9 +359,9 @@ fn int_of_a_float_is_exact() {
 fn int_and_float_take_one_number() {
     each(&[
         ("(int 'a)", "1:1: not of type :number: a"),
-        ("(float \"1\")", "1:1: not of type :number: \"1\""),
+        ("(float64 \"1\")", "1:1: not of type :number: \"1\""),
         ("(int)", "1:1: wrong number of arguments: int"),
-        ("(float 1 2)", "1:1: wrong number of arguments: float"),
+        ("(float64 1 2)", "1:1: wrong number of arguments: float64"),
     ]);
 }
 
@@ -735,7 +735,7 @@ fn nearly_equal_compares_exactly_when_a_number_is_past_the_greatest_float() {
         ("(~= (expt 2 2000) (+ (expt 2 2000) 1) :rel 0 :abs 0.5)", "false"),
         ("(~= (- (expt 2 2000)) (expt 2 2000))", "false"),
         ("(~= 1 (expt 10 400))", "false"),
-        ("(~= float-max (expt 10 400))", "false"),
+        ("(~= float64-max (expt 10 400))", "false"),
         ("(~= (expt 10 400) (+ (expt 10 400) (expt 10 395)))", "false"),
         ("(~= (expt 10 400) (+ (expt 10 400) (expt 10 393)))", "true"),
         ("(~= 0.1 0.1000001 :rel 0 :abs (expt 10 400))", "true"),
