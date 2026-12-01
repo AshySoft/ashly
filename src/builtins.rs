@@ -20,7 +20,7 @@ use crate::printer::{Ungrouped, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
-use crate::strings::{cased, decimals, every, join, pad, recase, split, string, titlecase, trim};
+use crate::strings::{cased, character, code, decimals, every, join, pad, recase, split, string, titlecase, trim};
 use crate::value::{Cons, Float, Function, Symbol, Symbols, Value};
 use crate::vector::{Element, Item, element, made, of, of_records, vector};
 use crate::walk::{
@@ -107,6 +107,8 @@ pub(crate) enum Builtin {
     Written,
     Sleep,
     Urandom,
+    Character,
+    Code,
     InModule,
     History,
     Time,
@@ -373,7 +375,9 @@ impl Builtin {
             | Self::Empty
             | Self::BitNot
             | Self::BitCount
-            | Self::BitLength => (1, Some(1)),
+            | Self::BitLength
+            | Self::Character
+            | Self::Code => (1, Some(1)),
             Self::PutNth => (3, Some(3)),
             _ => return None,
         })
@@ -390,7 +394,7 @@ impl Builtin {
     }
 }
 
-pub(crate) const CORE: [(&str, Builtin); 104] = [
+pub(crate) const CORE: [(&str, Builtin); 106] = [
     ("call", Builtin::Call),
     ("expand", Builtin::Expand),
     ("error", Builtin::Error),
@@ -443,6 +447,8 @@ pub(crate) const CORE: [(&str, Builtin); 104] = [
     ("digit?", Builtin::Text(|text| every(text, |character| character.is_ascii_digit()))),
     ("alphanumeric?", Builtin::Text(|text| every(text, char::is_alphanumeric))),
     ("ascii?", Builtin::Text(str::is_ascii)),
+    ("character", Builtin::Character),
+    ("code", Builtin::Code),
     ("abs", Builtin::Abs),
     ("sign", Builtin::Signum),
     ("ceiling", Builtin::Ceiling),
@@ -676,6 +682,8 @@ pub(crate) fn compute(
         (Builtin::Trim, [text, start, end]) => trim(text, !matches!(start, Value::False), !matches!(end, Value::False)),
         (Builtin::Text(test), [Value::String(text)]) => Ok(truth(test(text))),
         (Builtin::Text(_), [other]) => Err(Fault::NotAString(culprit(other))),
+        (Builtin::Character, [point]) => character(point),
+        (Builtin::Code, [text]) => code(text),
         (Builtin::Half, [series]) => half(series),
         (Builtin::Mismatch, [left, right]) => mismatch(left, right),
         (Builtin::Search, [series, part]) => search(series, part),

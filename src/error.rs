@@ -209,6 +209,7 @@ pub(crate) enum Fault {
     NotInHistory(Culprit),
     NotAString(Culprit),
     NotACharacter(Culprit),
+    NotACodePoint(Culprit),
     FunctionInCode,
     RecordInCode(Culprit),
     DivisionByZero,
@@ -352,6 +353,7 @@ impl Fault {
             | Self::NotOneArgument(_)
             | Self::NotTwoArguments(_)
             | Self::NotACharacter(_)
+            | Self::NotACodePoint(_)
             | Self::Unnameable(_)
             | Self::BelowZero(_)
             | Self::NoWidth(_)
@@ -574,6 +576,7 @@ impl Display for Fault {
             Self::NotAnInteger(value) => write!(f, "not of type :int: {value}"),
             Self::NotInHistory(value) => write!(f, "not in the history: {value}"),
             Self::NotACharacter(value) => write!(f, "not a string of one character: {value}"),
+            Self::NotACodePoint(value) => write!(f, "not a code point: {value}"),
             Self::NotAString(value) => write!(f, "not of type :string: {value}"),
             Self::FunctionInCode => f.write_str("function object in code"),
             Self::RecordInCode(record) => write!(f, "record in code: {record}"),

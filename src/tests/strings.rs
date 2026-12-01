@@ -446,3 +446,32 @@ fn text_too_long_to_hold_is_an_error() {
         assert_eq!(load(form), "1:1: string too long", "{form}");
     }
 }
+
+#[test]
+fn character_and_code_turn_a_code_point_into_its_character_and_back() {
+    assert_eq!(load("(list (character 233) (character 65) (code \"é\") (code \"\\n\"))"), r#"("é" "A" 233 10)"#);
+    let points = "'(0 65 233 0xd7ff 0xe000 0xffff 0x10000 0x10ffff)";
+    assert_eq!(load(&format!("(every? (fn (c) (= c (code (character c)))) {points})")), "true");
+    assert_eq!(load("(map 'code (map 'character '(0x1f409 0x301)))"), "(128_009 769)");
+}
+
+#[test]
+fn character_takes_a_code_point_and_code_a_string_of_one_character() {
+    for (call, error) in [
+        ("(character -1)", "not a code point: -1"),
+        ("(character 0x110000)", "not a code point: 1_114_112"),
+        ("(character 0xd800)", "not a code point: 55_296"),
+        ("(character 0xdfff)", "not a code point: 57_343"),
+        ("(character (expt 2 70))", "not a code point: 1_180_591_620_717_411_303_424"),
+        ("(character 65.0)", "not of type :int: 65.0"),
+        ("(character \"A\")", "not of type :int: \"A\""),
+        ("(code \"\")", "not a string of one character: \"\""),
+        ("(code \"ab\")", "not a string of one character: \"ab\""),
+        ("(code \"e\u{301}\")", "not a string of one character: \"e\u{301}\""),
+        ("(code 'a)", "not of type :string: a"),
+        ("(code 97)", "not of type :string: 97"),
+    ] {
+        assert_eq!(load(call), format!("1:1: {error}"), "{call}");
+    }
+    assert_eq!(load("(list (try (character -1) (fn (e k) k)) (try (code \"ab\") (fn (e k) k)))"), "(:value :value)");
+}

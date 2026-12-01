@@ -1391,6 +1391,12 @@ user> (up-case "elf")
 [`(ascii? string)`](#alpha?)
 : Whether it is all ASCII
 
+[`(character code-point)`](#character)
+: The character of a code point
+
+[`(code string)`](#character)
+: The code point of a character
+
 [`(trim string :of false :start true :end true)`](#trim)
 : It without the white space around it
 
@@ -1515,6 +1521,21 @@ Tell whether every character is of a kind. Of an empty string only `ascii?` is t
 (whitespace? " \n")                       ; true
 (ascii? "élan")                           ; false
 (number (take-while 'digit? "42 elves"))  ; 42
+```
+
+### `(character code-point)`<br>`(code string)` {#character}
+
+`character` gives the string of the one character a Unicode code point stands for, and `code` gives the code point of a string of one character, so each undoes the other. A code point is an integer from 0 to `0x10FFFF`, leaving out the surrogates from `0xD800` to `0xDFFF`. An accent written as a mark of its own after its letter is a character of its own, so `code` refuses the two together.
+
+These are how a script reads text from bytes. A Latin-1 byte is its own code point, and the bytes of UTF-8 combine into one with [`/bits`](@/standard-library.md#bits).
+
+```ashly
+(character 233)                       ; "é"
+(code "é")                            ; 233
+(map 'code "Elf")                     ; (69 108 102)
+(join (map 'character [69 108 102]))  ; "Elf"
+(character 0xd800)                    ; error: not a code point: 55_296
+(code "elf")                          ; error: not a string of one character: "elf"
 ```
 
 ### `(trim string :of false :start true :end true)` {#trim}

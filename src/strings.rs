@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::builtins::{natural, option, options};
 use crate::error::Fault;
+use crate::numbers::whole;
 use crate::printer::{Ungrouped, culprit, write_digits};
 use crate::value::Value;
 use crate::walk::{advance, lone, start};
@@ -16,6 +17,16 @@ const WRITTEN: &str = "a string takes every write";
 const PIECE: usize = 8192;
 
 const COMBINED_ACCENTS: RangeInclusive<char> = '\u{300}'..='\u{36f}';
+
+pub(crate) fn character(point: &Value) -> Result<Value, Fault> {
+    let found = u32::try_from(whole(point)?).ok().and_then(char::from_u32);
+    let found = found.ok_or_else(|| Fault::NotACodePoint(culprit(point)))?;
+    Ok(Value::String(Rc::new(found.into())))
+}
+
+pub(crate) fn code(text: &Value) -> Result<Value, Fault> {
+    Ok(Value::Integer(u32::from(sole(text)?).into()))
+}
 
 pub(crate) fn string(values: &[Value]) -> Value {
     if let [string @ Value::String(_)] = values {
@@ -67,7 +78,7 @@ pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, Fault> {
 pub(crate) fn pad(value: &Value, given: &[Value]) -> Result<Value, Fault> {
     let [start, end, with] = options(given, ["start", "end", "with"])?;
     let (start, end) = (start.map_or(Ok(0), natural)?, end.map_or(Ok(0), natural)?);
-    let fill = with.map_or(Ok(' '), character)?;
+    let fill = with.map_or(Ok(' '), sole)?;
     let mut text = String::new();
     write_text(&mut text, value);
     let width = text.chars().count();
@@ -87,7 +98,7 @@ pub(crate) fn filled(text: &mut String, fill: char, count: usize) -> Result<(), 
     Ok(())
 }
 
-fn character(value: &Value) -> Result<char, Fault> {
+fn sole(value: &Value) -> Result<char, Fault> {
     let Value::String(text) = value else { return Err(Fault::NotAString(culprit(value))) };
     let mut characters = text.chars();
     match (characters.next(), characters.next()) {
