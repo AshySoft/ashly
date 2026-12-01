@@ -72,6 +72,7 @@
 <a class="page-link" href="https://ashyo-ai.github.io/ashly/standard-library/">Standard Library</a>
 <ul>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits">/bits</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#file">/file</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#math">/math</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">/os</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">/random</a></li>
@@ -970,7 +971,7 @@
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">ascii?</span><span style="color: #83DC97;"> &quot;élan&quot;</span><span>)                           </span><span style="color: #7D8792;">; false</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">number</span><span> (</span><span style="color: #ABC4F9;">take-while</span><span> &#39;digit? </span><span style="color: #83DC97;">&quot;42 elves&quot;</span><span>))  </span><span style="color: #7D8792;">; 42</span></span></code></pre><h3 id="character"><a class="zola-anchor" href="#character" aria-label="Anchor link for: character"><code>(character code-point)</code><br><code>(code string)</code></a></h3>
 <p><code>character</code> gives the string of the one character a Unicode code point stands for, and <code>code</code> gives the code point of a string of one character, so each undoes the other. A code point is an integer from 0 to <code>0x10FFFF</code>, leaving out the surrogates from <code>0xD800</code> to <code>0xDFFF</code>. An accent written as a mark of its own after its letter is a character of its own, so <code>code</code> refuses the two together.</p>
-<p>These are how a script reads text from bytes. A Latin-1 byte is its own code point, and the bytes of UTF-8 combine into one with <a href="https://ashyo-ai.github.io/ashly/standard-library/#bits"><code>/bits</code></a>.</p>
+<p>These are how a script reads text from bytes, as <a href="https://ashyo-ai.github.io/ashly/standard-library/#file"><code>/file</code></a> gives them. A Latin-1 byte is its own code point, and the bytes of UTF-8 combine into one with <a href="https://ashyo-ai.github.io/ashly/standard-library/#bits"><code>/bits</code></a>.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">character</span><span style="color: #F6AB6B;"> 233</span><span>)                       </span><span style="color: #7D8792;">; &quot;é&quot;</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">code</span><span style="color: #83DC97;"> &quot;é&quot;</span><span>)                            </span><span style="color: #7D8792;">; 233</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">map</span><span> &#39;code </span><span style="color: #83DC97;">&quot;Elf&quot;</span><span>)                     </span><span style="color: #7D8792;">; (69 108 102)</span></span>

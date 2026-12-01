@@ -14,6 +14,7 @@ pub(crate) const RANDOM: u32 = 3;
 pub(crate) const REPL: u32 = 4;
 pub(crate) const BITS: u32 = 5;
 pub(crate) const MATH: u32 = 6;
+pub(crate) const FILE: u32 = 7;
 pub(crate) const PROMPT: u32 = 1 << 31;
 
 #[derive(Clone, Copy, Debug)]
@@ -113,7 +114,8 @@ pub(crate) enum Fault {
     FloatOutOfRange(Culprit),
     NoForms,
     CannotLoad(String, io::Error),
-    CannotRead(&'static str, io::Error),
+    CannotRead(String, io::Error),
+    CannotList(String, io::Error),
     CircularLoad(String),
     NotAModule(Culprit),
     AboveRoot(Culprit),
@@ -200,6 +202,7 @@ pub(crate) enum Fault {
     NotAPair(Culprit),
     NoKey(Culprit),
     NoElement(Culprit),
+    NoByte(String, Culprit),
     NoKeyValue(Culprit),
     UnpairedKey(Culprit),
     NotAList(Culprit),
@@ -208,6 +211,7 @@ pub(crate) enum Fault {
     NotAnInteger(Culprit),
     NotInHistory(Culprit),
     NotAString(Culprit),
+    NotAPath(Culprit),
     NotACharacter(Culprit),
     NotACodePoint(Culprit),
     FunctionInCode,
@@ -311,9 +315,12 @@ impl Fault {
             | Self::UnknownKeyword(_)
             | Self::GivenTwice(_)
             | Self::UnpairedKey(_) => ErrorKind::Arguments,
-            Self::NoKey(_) | Self::NoElement(_) | Self::NoNext(_) | Self::NotInHistory(_) | Self::EmptyList(_) => {
-                ErrorKind::Missing
-            }
+            Self::NoKey(_)
+            | Self::NoElement(_)
+            | Self::NoByte(..)
+            | Self::NoNext(_)
+            | Self::NotInHistory(_)
+            | Self::EmptyList(_) => ErrorKind::Missing,
             Self::NotAFunction(_)
             | Self::NotATable(_)
             | Self::NotAVector(_)
@@ -333,6 +340,7 @@ impl Fault {
             | Self::NotANumber(_)
             | Self::NotAnInteger(_)
             | Self::NotAString(_)
+            | Self::NotAPath(_)
             | Self::NotASymbolOrString(_)
             | Self::NotANumberOrString(_)
             | Self::NotANumberOrRecord(_) => ErrorKind::Type,
@@ -378,7 +386,7 @@ impl Fault {
             Self::NoMethod(..) | Self::NeitherCloser(..) => ErrorKind::NoMethod,
             Self::RecursionTooDeep(_) => ErrorKind::Depth,
             Self::BlockExited(_) => ErrorKind::Exited,
-            Self::CannotRead(..) => ErrorKind::System,
+            Self::CannotRead(..) | Self::CannotList(..) => ErrorKind::System,
             Self::Stopped => ErrorKind::Stopped,
             Self::InField(fault, _) => fault.kind(),
             Self::Signaled(kind, _) => *kind,
@@ -477,6 +485,7 @@ impl Display for Fault {
             Self::NoForms => f.write_str("no forms"),
             Self::CannotLoad(path, error) => write!(f, "cannot load {path}: {error}"),
             Self::CannotRead(path, error) => write!(f, "cannot read {path}: {error}"),
+            Self::CannotList(path, error) => write!(f, "cannot list {path}: {error}"),
             Self::CircularLoad(path) => write!(f, "circular load: {path}"),
             Self::NotAModule(name) => {
                 write!(f, "module names begin with a letter and hold only a-z, 0-9, - and _: {name}")
@@ -569,6 +578,7 @@ impl Display for Fault {
             Self::NotAPair(value) => write!(f, "not a pair: {value}"),
             Self::NoKey(key) => write!(f, "no such key: {key}"),
             Self::NoElement(index) => write!(f, "no such element: {index}"),
+            Self::NoByte(path, at) => write!(f, "no such byte in {path}: {at}"),
             Self::NoKeyValue(key) | Self::UnpairedKey(key) => write!(f, "no value for key: {key}"),
             Self::NotAList(value) => write!(f, "not of type :list: {value}"),
             Self::EmptyList(name) => write!(f, "{name} of ()"),
@@ -578,6 +588,7 @@ impl Display for Fault {
             Self::NotACharacter(value) => write!(f, "not a string of one character: {value}"),
             Self::NotACodePoint(value) => write!(f, "not a code point: {value}"),
             Self::NotAString(value) => write!(f, "not of type :string: {value}"),
+            Self::NotAPath(value) => write!(f, "not of type :string or (vector :uint8): {value}"),
             Self::FunctionInCode => f.write_str("function object in code"),
             Self::RecordInCode(record) => write!(f, "record in code: {record}"),
             Self::ZeroStep => f.write_str("step of 0"),

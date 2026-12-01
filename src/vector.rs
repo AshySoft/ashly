@@ -263,14 +263,26 @@ impl Vector {
         let leaves = bytes.saturating_sub(1) / LEAF;
         let mut nodes = Vec::with_capacity(leaves);
         for index in 0..leaves {
-            let zeros: Rc<[u8]> = iter::repeat_n(0, LEAF).collect();
-            let mut leaf: Rc<[u8; LEAF]> = zeros.try_into().expect("a leaf's worth of bytes");
+            let mut leaf = zeros();
             fill(index, Rc::get_mut(&mut leaf).expect("a new leaf is held once")).then_some(())?;
             nodes.push(Node::Leaf(leaf));
         }
         let mut tail = vec![0; bytes - leaves * LEAF];
         fill(leaves, &mut tail).then_some(())?;
         Some(Self::rooted(Item::Number(element), nodes, tail))
+    }
+
+    pub(crate) fn zeroed(element: Element, length: usize) -> Self {
+        Self::of_chunks(element, length, |_, _| true).expect("zeros always fill")
+    }
+
+    pub(crate) fn leaves_mut(&mut self) -> Vec<&mut [u8]> {
+        let mut leaves = Vec::with_capacity(self.leaves + 1);
+        if let Some(root) = &mut self.root {
+            root.leaves_mut(&mut leaves);
+        }
+        leaves.push(&mut self.tail[..]);
+        leaves
     }
 
     fn rooted(item: Item, mut nodes: Vec<Node>, tail: Vec<u8>) -> Self {
@@ -522,6 +534,18 @@ impl Vector {
 }
 
 impl Node {
+    fn leaves_mut<'a>(&'a mut self, leaves: &mut Vec<&'a mut [u8]>) {
+        match self {
+            Self::Leaf(bytes) => {
+                if Rc::get_mut(bytes).is_none() {
+                    *bytes = zeros();
+                }
+                leaves.push(&mut Rc::get_mut(bytes).expect("a leaf no other vector holds")[..]);
+            }
+            Self::Inner(nodes) => Rc::make_mut(nodes).iter_mut().for_each(|node| node.leaves_mut(leaves)),
+        }
+    }
+
     fn chunk(&mut self, shift: u32, index: usize) -> &mut [u8] {
         match self {
             Self::Leaf(bytes) => &mut Rc::make_mut(bytes)[..],
@@ -671,6 +695,11 @@ pub(crate) fn of(value: &Value) -> Result<&Rc<Vector>, Fault> {
         Value::Vector(vector) => Ok(vector),
         _ => Err(Fault::NotAVector(culprit(value))),
     }
+}
+
+fn zeros() -> Rc<[u8; LEAF]> {
+    let zeros: Rc<[u8]> = iter::repeat_n(0, LEAF).collect();
+    zeros.try_into().expect("a leaf's worth of bytes")
 }
 
 fn first<const N: usize>(bytes: &[u8]) -> [u8; N] {

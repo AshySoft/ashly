@@ -198,6 +198,110 @@ Gives the bits as text, from the highest that is 1. `:length` fills it up with 0
 (#bits/string -2)            ; error: below 0: -2
 ```
 
+## /file {#file}
+
+`/file` reads files and lists directories. A path is a string, and a relative one starts from the directory you run `ashly` in. With this file there, in a directory `songs`:
+
+```text,name=songs/elf.txt
+Elf
+```
+
+you can read its bytes one at a time or many at once:
+
+```ashly-repl
+user> (load /file)
+true
+user> (#file/list "songs")
+("songs/elf.txt")
+user> (#file/size "songs/elf.txt")
+3
+user> (#file/byte "songs/elf.txt" 0)
+69
+user> (#file/read (vector :uint8 (repeat 0 :n 3)) "songs/elf.txt" 0)
+[:uint8 69 108 102]
+user> (join (map 'character #1))
+"Elf"
+```
+
+[`(#file/read buffer path position)`](#file-read)
+: Fills the buffer with the file's bytes
+
+[`(#file/byte path position)`](#file-byte)
+: The file's byte at a position
+
+[`(#file/size path)`](#file-size)
+: How many bytes the file holds
+
+[`(#file/list path)`](#file-list)
+: The paths of a directory's entries
+
+[`(#file/directory? path)`](#file-directory?)
+: Whether the path is a directory
+
+These functions are in the standard library module `/file`, so a file loads it with `(load /file)` before calling them. They give the bytes of a file, and what those bytes mean is up to your script: [`character`](@/core-reference.md#character) turns a byte of Latin-1 text into its character, and [`/bits`](#bits) combines bytes into larger numbers.
+
+A position counts bytes from 0, and reading before the start or past the end of a file is an error of kind `:missing`. A path that can't be read, or a directory given where a file is wanted, is an error of kind `:system` that names the path and the reason the system gives. `~` is a shell's shorthand that the system doesn't expand, so a path holding it names a directory called `~`.
+
+A name that isn't valid UTF-8 can't be a string, so [`#file/list`](#file-list) and [`#os/arguments`](#arguments) give such a name as a `:uint8` vector of its bytes, and every function here takes a path written that way too.
+
+### `(#file/read buffer path position)` {#file-read}
+
+Fills the buffer, a `:uint8` [vector](@/core-reference.md#vectors), with the file's bytes from the position on, as many as the buffer holds, and gives it back. When nothing else holds the buffer, as when a variable is set to a read of itself, the bytes go over the buffer's own memory, so a loop reading a large file in pieces makes no new vector after its first. When something else holds it, that stays as it was and the read gives a new vector. A buffer reaching past the file's end is an error, so read the last piece into a shorter buffer, sized with [`#file/size`](#file-size).
+
+```ashly
+(load /file)                                                   ; true
+(#file/read (vector :uint8 (repeat 0 :n 2)) "songs/elf.txt" 1)  ; [:uint8 108 102]
+(#file/read (vector :uint8 (repeat 0 :n 2)) "songs/elf.txt" 2)  ; error: no such byte in songs/elf.txt: 3
+(#file/read [1 2] "songs/elf.txt" 0)                           ; error: not of type (vector :uint8): [1 2]
+```
+
+### `(#file/byte path position)` {#file-byte}
+
+Gives the file's byte at the position, an integer from 0 to 255, and makes no vector, so it suits formats read a few bytes at a time. A function of yours that reads a number from bytes can take the function that gives them, so it works over a file and over a vector alike.
+
+```ashly
+(load /file)                                            ; true
+(#file/byte "songs/elf.txt" 2)                          ; 102
+(fn word (byte at)
+  (+ (call byte at) (* 256 (call byte (+ at 1)))))      ; #user/word
+(word (partial '#file/byte "songs/elf.txt") 0)          ; 27_717
+(word (partial 'get [:uint8 69 108]) 0)                 ; 27_717
+(#file/byte "songs/elf.txt" 3)                          ; error: no such byte in songs/elf.txt: 3
+```
+
+### `(#file/size path)` {#file-size}
+
+Gives how many bytes the file holds. A directory isn't a file, so it is an error.
+
+```ashly
+(load /file)                     ; true
+(#file/size "songs/elf.txt")     ; 3
+(#file/size "songs")             ; error: cannot read songs: Is a directory (os error 21)
+(#file/size "songs/king.txt")    ; error: cannot read songs/king.txt: No such file or directory (os error 2)
+```
+
+### `(#file/list path)` {#file-list}
+
+Gives a list of the paths of the directory's entries, each the directory's path joined to the entry's name, so each can go straight to another function here. The list holds every name but `.` and `..`, hidden ones included, sorted by the bytes of their names, which for names that are valid UTF-8 is the order of their characters.
+
+```ashly
+(load /file)                               ; true
+(#file/list "songs")                       ; ("songs/elf.txt")
+(map '#file/size (#file/list "songs"))     ; (3)
+(#file/list "songs/elf.txt")               ; error: cannot list songs/elf.txt: Not a directory (os error 20)
+```
+
+### `(#file/directory? path)` {#file-directory?}
+
+Tells whether the path is a directory, following a symbolic link to what it names. A path that names nothing, or that the system won't let you reach, isn't one.
+
+```ashly
+(load /file)                          ; true
+(#file/directory? "songs")            ; true
+(#file/directory? "songs/elf.txt")    ; false
+(#file/directory? "songs/king.txt")   ; false
+```
+
 ## /math {#math}
 
 `/math` holds the trigonometric and hyperbolic functions, logarithms and `pi`. Its functions are core's own under names that read well after the module's short name, so calling one costs no more than calling core's `sqrt`:
@@ -349,7 +453,7 @@ These functions are in the standard library module `/os`, so a file loads it wit
 
 ### `(#os/arguments)` {#arguments}
 
-Gives the words after `--` on the `ashly` command line as a list of strings, and `()` when there is no `--`. `ashly` loads none of them, so `ashly scan.ash -- ~/music` runs `scan.ash` and gives it one word, the directory your shell expanded `~/music` to. A word that isn't valid UTF-8 comes as a `:uint8` vector of its bytes. [Getting Started](@/manual.md#getting-started) shows a script using them.
+Gives the words after `--` on the `ashly` command line as a list of strings, and `()` when there is no `--`. `ashly` loads none of them, so `ashly scan.ash -- ~/music` runs `scan.ash` and gives it one word, the directory your shell expanded `~/music` to. A word that isn't valid UTF-8 comes as a `:uint8` vector of its bytes, which [`/file`](#file)'s functions take as a path. [Getting Started](@/manual.md#getting-started) shows a script using them.
 
 ```ashly
 (load /os)               ; true

@@ -8,7 +8,7 @@ use crate::builtins::{Builtin, compute, put_nth};
 use crate::error::Fault;
 use crate::lanes::{each, is_numbers};
 use crate::mappings::take_all;
-use crate::outside::Outside;
+use crate::outside::{Outside, Read};
 use crate::path::{put, put_along};
 use crate::record::put_fields;
 use crate::value::{Symbol, Symbols, Value};
@@ -26,6 +26,7 @@ impl Builtin {
                 | Self::Reverse
                 | Self::List
                 | Self::Gather
+                | Self::Outside(Read::Fill)
         )
     }
 }

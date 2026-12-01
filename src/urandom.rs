@@ -35,10 +35,10 @@ fn read(device: &mut Option<File>, bytes: &mut [u8]) -> Result<(), Fault> {
     }
     let file = match device {
         Some(file) => file,
-        None => device.insert(File::open(DEVICE).map_err(|error| Fault::CannotRead(DEVICE, error))?),
+        None => device.insert(File::open(DEVICE).map_err(|error| Fault::CannotRead(DEVICE.to_owned(), error))?),
     };
     file.read_exact(bytes).map_err(|error| {
         *device = None;
-        Fault::CannotRead(DEVICE, error)
+        Fault::CannotRead(DEVICE.to_owned(), error)
     })
 }

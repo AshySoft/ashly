@@ -1,20 +1,36 @@
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
+use std::borrow::Cow;
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File};
+use std::io::{self, IoSliceMut, Read as _, Seek, SeekFrom};
+use std::mem;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::FileExt;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use crate::builtins::truth;
 use crate::error::Fault;
+use crate::numbers::whole;
 use crate::printer::culprit;
 use crate::value::{Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 
+const EISDIR: i32 = 21;
+
 #[derive(Clone, Copy)]
 pub(crate) enum Read {
     Arguments,
+    Fill,
+    Byte,
+    Size,
+    List,
+    Directory,
 }
 
 #[derive(Default)]
 pub(crate) struct Outside {
     arguments: Vec<Value>,
+    kept: Option<(PathBuf, File)>,
 }
 
 impl Outside {
@@ -22,11 +38,119 @@ impl Outside {
         self.arguments = arguments.into_iter().map(OsString::into_vec).map(|bytes| named(&bytes)).collect();
     }
 
+    pub(crate) fn close(&mut self) {
+        self.kept = None;
+    }
+
     pub(crate) fn compute(&mut self, read: Read, name: &Symbol, arguments: &mut [Value]) -> Result<Value, Fault> {
         match (read, arguments) {
             (Read::Arguments, []) => Ok(Value::list(&self.arguments)),
+            (Read::Fill, [buffer, path, at]) => {
+                self.fill(buffer, path, at)?;
+                Ok(mem::replace(buffer, Value::Empty))
+            }
+            (Read::Byte, [path, at]) => self.byte(path, at),
+            (Read::Size, [path]) => {
+                let path = path_of(path)?;
+                self.size(&path).map(|size| Value::Integer(size.cast_signed()))
+            }
+            (Read::List, [path]) => list(&path_of(path)?),
+            (Read::Directory, [path]) => Ok(truth(path_of(path)?.is_dir())),
             _ => Err(Fault::ArgumentCount(culprit(name.name()))),
         }
+    }
+
+    fn fill(&mut self, buffer: &mut Value, path: &Value, at: &Value) -> Result<(), Fault> {
+        let Value::Vector(vector) = buffer else { return Err(not_a_buffer(buffer)) };
+        if vector.element() != Some(Element::Uint8) {
+            return Err(not_a_buffer(buffer));
+        }
+        let (path, position) = (path_of(path)?, whole(at)?);
+        let size = self.size(&path)?;
+        let Some(start) = u64::try_from(position).ok().filter(|&start| start <= size) else {
+            return Err(past_end(&path, at.clone()));
+        };
+        let end = Value::Integer(size.cast_signed());
+        if vector.length() as u64 > size - start {
+            return Err(past_end(&path, end));
+        }
+        let file = &self.kept.as_ref().expect("a sized file is kept").1;
+        let read = if let Some(vector) = Rc::get_mut(vector) {
+            read_into(file, vector.leaves_mut(), start)
+        } else {
+            let mut fresh = Vector::zeroed(Element::Uint8, vector.length());
+            read_into(file, fresh.leaves_mut(), start).map(|()| *vector = Rc::new(fresh))
+        };
+        read.map_err(|error| match error {
+            Some(error) => Fault::CannotRead(shown(&path), error),
+            None => past_end(&path, end),
+        })
+    }
+
+    fn byte(&mut self, path: &Value, at: &Value) -> Result<Value, Fault> {
+        let (path, position) = (path_of(path)?, whole(at)?);
+        let file = self.open(&path)?;
+        let Some(start) = u64::try_from(position).ok().filter(|&start| start < i64::MAX.cast_unsigned()) else {
+            return Err(past_end(&path, at.clone()));
+        };
+        let mut byte = [0];
+        match file.read_at(&mut byte, start) {
+            Ok(1) => Ok(Value::Integer(byte[0].into())),
+            Ok(_) => Err(past_end(&path, at.clone())),
+            Err(error) => Err(Fault::CannotRead(shown(&path), error)),
+        }
+    }
+
+    fn size(&mut self, path: &Path) -> Result<u64, Fault> {
+        let metadata = self.open(path)?.metadata().map_err(|error| Fault::CannotRead(shown(path), error))?;
+        if metadata.is_dir() {
+            return Err(Fault::CannotRead(shown(path), io::Error::from_raw_os_error(EISDIR)));
+        }
+        Ok(metadata.len())
+    }
+
+    fn open(&mut self, path: &Path) -> Result<&File, Fault> {
+        if self.kept.as_ref().is_none_or(|(kept, _)| kept != path) {
+            let file = File::open(path).map_err(|error| Fault::CannotRead(shown(path), error))?;
+            self.kept = Some((path.to_owned(), file));
+        }
+        Ok(&self.kept.as_ref().expect("a file was kept").1)
+    }
+}
+
+fn read_into(mut file: &File, mut leaves: Vec<&mut [u8]>, start: u64) -> Result<(), Option<io::Error>> {
+    leaves.retain(|leaf| !leaf.is_empty());
+    let mut slices: Vec<IoSliceMut> = leaves.iter_mut().map(|leaf| IoSliceMut::new(leaf)).collect();
+    let mut left = &mut slices[..];
+    file.seek(SeekFrom::Start(start)).map_err(Some)?;
+    while !left.is_empty() {
+        match file.read_vectored(left) {
+            Ok(0) => return Err(None),
+            Ok(read) => IoSliceMut::advance_slices(&mut left, read),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(Some(error)),
+        }
+    }
+    Ok(())
+}
+
+fn list(path: &Path) -> Result<Value, Fault> {
+    let cannot = |error| Fault::CannotList(shown(path), error);
+    let mut names = Vec::new();
+    for entry in fs::read_dir(path).map_err(cannot)? {
+        names.push(entry.map_err(cannot)?.file_name());
+    }
+    names.sort_unstable_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
+    Ok(Value::listed(names.into_iter().map(|name| named(path.join(name).as_os_str().as_bytes()))))
+}
+
+fn path_of(path: &Value) -> Result<Cow<'_, Path>, Fault> {
+    match path {
+        Value::String(text) => Ok(Cow::Borrowed(Path::new(text.as_str()))),
+        Value::Vector(bytes) if bytes.element() == Some(Element::Uint8) => {
+            Ok(Cow::Owned(PathBuf::from(OsStr::from_bytes(&bytes.chunks().flatten().copied().collect::<Vec<_>>()))))
+        }
+        _ => Err(Fault::NotAPath(culprit(path))),
     }
 }
 
@@ -35,4 +159,16 @@ fn named(bytes: &[u8]) -> Value {
         Ok(text) => Value::String(Rc::new(text.to_owned())),
         Err(_) => Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), bytes))),
     }
+}
+
+fn shown(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+fn not_a_buffer(buffer: &Value) -> Fault {
+    Fault::NotA("(vector :uint8)".to_owned(), culprit(buffer))
+}
+
+fn past_end(path: &Path, first: Value) -> Fault {
+    Fault::NoByte(shown(path), culprit(first))
 }

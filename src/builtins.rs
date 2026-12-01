@@ -312,7 +312,8 @@ impl Builtin {
             | Self::Range
             | Self::Shift(_)
             | Self::Rotate(_)
-            | Self::Wide => (2, Some(2)),
+            | Self::Wide
+            | Self::Outside(Read::Byte) => (2, Some(2)),
             Self::List
             | Self::Table
             | Self::String
@@ -380,8 +381,9 @@ impl Builtin {
             | Self::BitCount
             | Self::BitLength
             | Self::Character
-            | Self::Code => (1, Some(1)),
-            Self::PutNth => (3, Some(3)),
+            | Self::Code
+            | Self::Outside(Read::Size | Read::List | Read::Directory) => (1, Some(1)),
+            Self::PutNth | Self::Outside(Read::Fill) => (3, Some(3)),
             _ => return None,
         })
     }
@@ -526,6 +528,14 @@ pub(crate) const BITS: [(&str, Builtin); 17] = [
     ("wide*", Builtin::Wide),
 ];
 
+pub(crate) const FILE: [(&str, Builtin); 5] = [
+    ("read", Builtin::Outside(Read::Fill)),
+    ("byte", Builtin::Outside(Read::Byte)),
+    ("size", Builtin::Outside(Read::Size)),
+    ("list", Builtin::Outside(Read::List)),
+    ("directory?", Builtin::Outside(Read::Directory)),
+];
+
 pub(crate) const MATH: [(&str, Builtin); 13] = [
     ("sin", Builtin::Real(f64::sin, Domain::Every)),
     ("cos", Builtin::Real(f64::cos, Domain::Every)),
@@ -549,8 +559,9 @@ pub(crate) struct Standard {
     pub(crate) constants: &'static [(&'static str, f64)],
 }
 
-pub(crate) const STANDARD: [Standard; 2] = [
+pub(crate) const STANDARD: [Standard; 3] = [
     Standard { module: modules::BITS, home: home(error::BITS), names: &BITS, constants: &[] },
+    Standard { module: modules::FILE, home: home(error::FILE), names: &FILE, constants: &[] },
     Standard { module: modules::MATH, home: home(error::MATH), names: &MATH, constants: &[("pi", PI)] },
 ];
 

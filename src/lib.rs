@@ -63,7 +63,7 @@ use files::Module;
 use globals::Globals;
 use host::Definition;
 use methods::Methods;
-use modules::{BITS, CORE, MATH, OS, RANDOM, RECENT, REPL, USER};
+use modules::{BITS, CORE, FILE, MATH, OS, RANDOM, RECENT, REPL, USER};
 use outside::Outside;
 use printer::QUOTA;
 use reader::Reader;
@@ -118,8 +118,8 @@ impl Interpreter {
             operators: Globals::new(),
             candidates: HashMap::new(),
             root: root.into(),
-            modules: [USER, CORE, OS, RANDOM, REPL, BITS, MATH].map(Module::new).into(),
-            paths: vec![Arc::default(); 7],
+            modules: [USER, CORE, OS, RANDOM, REPL, BITS, MATH, FILE].map(Module::new).into(),
+            paths: vec![Arc::default(); 8],
             machine: Machine::default(),
             finished: None,
             stop: Arc::default(),
@@ -261,8 +261,13 @@ impl Interpreter {
 
     fn load_source(&mut self, source: u32, text: &str) -> Result<Value, Error> {
         let loaded = self.load_forms(source, text, 0).map_err(|error| error.placed(&self.paths));
-        self.collect_cycles();
+        self.returned();
         loaded
+    }
+
+    pub(crate) fn returned(&mut self) {
+        self.outside.close();
+        self.collect_cycles();
     }
 
     fn load_forms(&mut self, source: u32, text: &str, depth: usize) -> Result<Value, Error> {

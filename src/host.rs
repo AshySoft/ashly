@@ -78,7 +78,7 @@ impl Interpreter {
         self.module_mut(source).loaded = true;
         let reader = Reader::starting(text, Position { source, line, column });
         let loaded = self.load_read(reader, source, 0).map_err(|error| error.placed(&self.paths));
-        self.collect_cycles();
+        self.returned();
         loaded
     }
 
@@ -177,7 +177,7 @@ impl Interpreter {
         let expansion = self.call(&function, &arguments, start);
         self.expanding = None;
         let expansion = self.faithful(&expansion.map_err(|error| error.placed(&self.paths))?, source);
-        self.collect_cycles();
+        self.returned();
         Ok(expansion.to_string())
     }
 

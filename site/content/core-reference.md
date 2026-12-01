@@ -1527,7 +1527,7 @@ Tell whether every character is of a kind. Of an empty string only `ascii?` is t
 
 `character` gives the string of the one character a Unicode code point stands for, and `code` gives the code point of a string of one character, so each undoes the other. A code point is an integer from 0 to `0x10FFFF`, leaving out the surrogates from `0xD800` to `0xDFFF`. An accent written as a mark of its own after its letter is a character of its own, so `code` refuses the two together.
 
-These are how a script reads text from bytes. A Latin-1 byte is its own code point, and the bytes of UTF-8 combine into one with [`/bits`](@/standard-library.md#bits).
+These are how a script reads text from bytes, as [`/file`](@/standard-library.md#file) gives them. A Latin-1 byte is its own code point, and the bytes of UTF-8 combine into one with [`/bits`](@/standard-library.md#bits).
 
 ```ashly
 (character 233)                       ; "é"

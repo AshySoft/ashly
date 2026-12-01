@@ -9,6 +9,7 @@ mod core_text;
 mod disassembly;
 mod entries;
 mod field_types;
+mod file;
 mod files;
 mod flatten;
 mod for_loops;
