@@ -135,6 +135,24 @@ fn not_is_true_only_of_false() {
 }
 
 #[test]
+fn true_and_false_predicates_are_true_of_those_booleans_alone() {
+    assert_eq!(
+        load(
+            "(list (true? true) (true? 1) (true? ()) (true? false) (false? false) (false? ()) (false? 0) (false? true))"
+        ),
+        "(true false false false true false false false)"
+    );
+    assert_eq!(
+        load(
+            "(let ((flags (list true 1 true false ()))) (list (count 'true? flags) (count 'false? flags) (count 'not flags)))"
+        ),
+        "(2 1 1)"
+    );
+    assert_eq!(load("(true?)"), "1:1: wrong number of arguments: true?");
+    assert_eq!(load("(false? 1 2)"), "1:1: wrong number of arguments: false?");
+}
+
+#[test]
 fn apply_is_a_name_like_any_other() {
     assert_eq!(load("(apply 'list '(1))"), "1:1: undefined function: apply");
     assert_eq!(load("(fn apply (f list) (call f list...)) (apply 'list '(1 2))"), "(1 2)");

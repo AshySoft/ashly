@@ -364,6 +364,10 @@
 <dd>The first value that is not false</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#not"><code>(not value)</code></a></dt>
 <dd>Whether the value is false</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#true?"><code>(true? value)</code></a></dt>
+<dd>Whether the value is <code>true</code> itself</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#true?"><code>(false? value)</code></a></dt>
+<dd>Whether the value is <code>false</code> itself</dd>
 </dl>
 <h3 id="if"><a class="zola-anchor" href="#if" aria-label="Anchor link for: if"><code>(if test value [test value]... else)</code></a></h3>
 <p>Special form. Evaluates the tests in order and gives the value after the first that holds, or the last value when none does. The else is required.</p>
@@ -390,7 +394,13 @@
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">or</span><span style="color: #F6AB6B;"> false false</span><span>)  </span><span style="color: #7D8792;">; false</span></span></code></pre><h3 id="not"><a class="zola-anchor" href="#not" aria-label="Anchor link for: not"><code>(not value)</code></a></h3>
 <p>Gives <code>true</code> for <code>false</code> and <code>false</code> for everything else.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">not</span><span style="color: #F6AB6B;"> false</span><span>)  </span><span style="color: #7D8792;">; true</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">not</span><span> ())     </span><span style="color: #7D8792;">; false</span></span></code></pre><h2 id="order"><a class="zola-anchor" href="#order" aria-label="Anchor link for: order">Order and Leaving Early</a></h2>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">not</span><span> ())     </span><span style="color: #7D8792;">; false</span></span></code></pre><h3 id="true?"><a class="zola-anchor" href="#true?" aria-label="Anchor link for: true?"><code>(true? value)</code><br><code>(false? value)</code></a></h3>
+<p><code>true?</code> gives <code>true</code> for <code>true</code> alone, and <code>false?</code> gives <code>true</code> for <code>false</code> alone. Every other value, <code>()</code> and <code>0</code> included, gives <code>false</code> to both. <code>false?</code> gives what <a href="https://ashyo-ai.github.io/ashly/core-reference/#not"><code>not</code></a> gives, and reads as its pair beside <code>true?</code>.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">true?</span><span style="color: #F6AB6B;"> true</span><span>)                              </span><span style="color: #7D8792;">; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">true?</span><span style="color: #F6AB6B;"> 1</span><span>)                                 </span><span style="color: #7D8792;">; false</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">false?</span><span> ())                               </span><span style="color: #7D8792;">; false</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">count</span><span> &#39;true? (</span><span style="color: #ABC4F9;">list</span><span style="color: #F6AB6B;"> true 1 true false</span><span>))   </span><span style="color: #7D8792;">; 2</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">count</span><span> &#39;false? (</span><span style="color: #ABC4F9;">list</span><span style="color: #F6AB6B;"> true 1 true false</span><span>))  </span><span style="color: #7D8792;">; 1</span></span></code></pre><h2 id="order"><a class="zola-anchor" href="#order" aria-label="Anchor link for: order">Order and Leaving Early</a></h2>
 <p>These run forms in order and leave early. <code>return</code> leaves the <code>block</code> it names with a value:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">block</span><span> outer (</span><span style="color: #44A5FF;">for</span><span> (x &#39;(</span><span style="color: #F6AB6B;">1 2 3</span><span>)) (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">=</span><span> x </span><span style="color: #F6AB6B;">2</span><span>) (</span><span style="color: #44A5FF;">return</span><span> outer &#39;found) ())) &#39;missing)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">found</span></span></code></pre>

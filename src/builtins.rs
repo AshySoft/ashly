@@ -410,7 +410,7 @@ impl Builtin {
     }
 }
 
-pub(crate) const CORE: [(&str, Builtin); 105] = [
+pub(crate) const CORE: [(&str, Builtin); 107] = [
     ("call", Builtin::Call),
     ("expand", Builtin::Expand),
     ("error", Builtin::Error),
@@ -507,6 +507,8 @@ pub(crate) const CORE: [(&str, Builtin); 105] = [
     ("float?", Builtin::Is(|value| matches!(value, Value::Float(_)))),
     ("list?", Builtin::Is(Value::is_list)),
     ("boolean?", Builtin::Is(|value| matches!(value, Value::True | Value::False))),
+    ("true?", Builtin::Is(|value| matches!(value, Value::True))),
+    ("false?", Builtin::Is(|value| matches!(value, Value::False))),
     ("keyword?", Builtin::Is(|value| matches!(value, Value::Keyword(_)))),
     ("string?", Builtin::Is(|value| matches!(value, Value::String(_)))),
     ("vector?", Builtin::Is(|value| matches!(value, Value::Vector(_)))),

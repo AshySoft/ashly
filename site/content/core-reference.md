@@ -463,6 +463,12 @@ false
 [`(not value)`](#not)
 : Whether the value is false
 
+[`(true? value)`](#true?)
+: Whether the value is `true` itself
+
+[`(false? value)`](#true?)
+: Whether the value is `false` itself
+
 ### `(if test value [test value]... else)` {#if}
 
 Special form. Evaluates the tests in order and gives the value after the first that holds, or the last value when none does. The else is required.
@@ -522,6 +528,18 @@ Gives `true` for `false` and `false` for everything else.
 ```ashly
 (not false)  ; true
 (not ())     ; false
+```
+
+### `(true? value)`<br>`(false? value)` {#true?}
+
+`true?` gives `true` for `true` alone, and `false?` gives `true` for `false` alone. Every other value, `()` and `0` included, gives `false` to both. `false?` gives what [`not`](#not) gives, and reads as its pair beside `true?`.
+
+```ashly
+(true? true)                              ; true
+(true? 1)                                 ; false
+(false? ())                               ; false
+(count 'true? (list true 1 true false))   ; 2
+(count 'false? (list true 1 true false))  ; 1
 ```
 
 ## Order and Leaving Early {#order}
