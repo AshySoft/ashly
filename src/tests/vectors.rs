@@ -333,9 +333,7 @@ fn a_literal_is_no_syntax() {
     for (form, error) in [
         ("(let [a 1] a)", "1:1: malformed let"),
         ("(let ([a 1]) a)", "1:1: malformed let"),
-        ("(let (([a b] '(1 2))) a)", "1:1: malformed pattern"),
         ("(fn [a b] a)", "1:1: malformed parameter list"),
-        ("(fn f ([a b]) a)", "1:1: malformed pattern"),
         ("(for [x 3] x)", "1:1: malformed for"),
         ("(for [x] x)", "1:1: malformed for"),
         ("(flet [f () 1] 1)", "1:1: malformed flet"),

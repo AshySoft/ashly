@@ -162,7 +162,7 @@ pub(crate) enum Slow {
     Missing(usize),
     Whole { whole: usize, target: usize },
     Fill(usize),
-    Match { required: usize, tail: Tail, called: bool },
+    Match { required: usize, tail: Tail, called: bool, vector: bool },
     EndKeys,
 }
 
@@ -525,13 +525,13 @@ impl Code {
             Slow::Whole { whole, target } => format!("whole :{} to {target}", self.wholes[whole].name.name()),
             Slow::Fill(whole) => format!("fill :{}", self.wholes[whole].name.name()),
             Slow::Missing(keyword) => format!("missing :{}", self.symbols[keyword].name()),
-            Slow::Match { required, tail, .. } => {
+            Slow::Match { required, tail, vector, .. } => {
                 let tail = match tail {
                     Tail::None => "",
                     Tail::Rest => " rest",
                     Tail::Keys => " keys",
                 };
-                format!("match {required}{tail}")
+                format!("match{} {required}{tail}", if vector { "-vector" } else { "" })
             }
             Slow::EndKeys => "end-keys".to_owned(),
         }

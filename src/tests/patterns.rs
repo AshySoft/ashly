@@ -198,21 +198,51 @@ fn an_underscore_may_be_named_any_number_of_times_and_is_the_last_of_them() {
 }
 
 #[test]
-fn a_pattern_takes_a_vector_apart() {
+fn a_pattern_in_brackets_takes_a_vector_apart() {
     for (form, shown) in [
-        ("(let (((x y) [3 4])) (+ x y))", "7"),
-        ("(let (((x rest...) [:uint8 1 2 3])) (list x rest))", "(1 (2 3))"),
-        ("(let (((x (y z)) (list 1 [2 3]))) (list x y z))", "(1 2 3)"),
-        ("(fn f ((x y) c) (list x y c)) (f [1.5 2.5] 3)", "(1.5 2.5 3)"),
-        ("(map (fn ((x y)) (* x y)) '([1 2] [3 4] (5 6)))", "(2 12 30)"),
-        ("(let ((sum 0)) (for ((x y) '([1 2] [3 4])) (set sum (+ sum x y))) sum)", "10"),
-        ("(let ((seen ())) (for (((x y) n) (zip '([1 2]) '(5))) (set seen (list x y n))) seen)", "(1 2 5)"),
-        ("(macro m ((a b)) `(list ,a ,b)) (m [1 2])", "(1 2)"),
-        ("(let (((all...) [:int64])) all)", "()"),
+        ("(let (([x y] [3 4])) (+ x y))", "7"),
+        ("(let (([x rest...] [:uint8 1 2 3])) (list x rest))", "(1 [:uint8 2 3])"),
+        ("(let (((x [y z]) (list 1 [2 3]))) (list x y z))", "(1 2 3)"),
+        ("(fn f ([x y] c) (list x y c)) (f [1.5 2.5] 3)", "(1.5 2.5 3)"),
+        ("(map (fn ([x y]) (* x y)) '([1 2] [3 4]))", "(2 12)"),
+        ("(let ((sum 0)) (for ([x y] '([1 2] [3 4])) (set sum (+ sum x y))) sum)", "10"),
+        ("(let ((seen ())) (for (([x y] n) (zip '([1 2]) '(5))) (set seen (list x y n))) seen)", "(1 2 5)"),
+        ("(macro m ([a b]) `(list ,a ,b)) (m [1 2])", "(1 2)"),
+        ("(let (([all...] [:int64])) all)", "[:int64]"),
+        ("(let (((vector-of x y) [3 4])) y)", "4"),
+        ("(let (([x more...] (fill :int32 20000 :with 5))) (list x (length more) (vector-type more)))", "(5 19_999 :int32)"),
     ] {
         assert_eq!(load(form), shown, "{form}");
     }
-    assert_eq!(load("(let (((x y) [3 4 5])) x)"), "1:7: does not match its pattern: [3 4 5]");
-    assert_eq!(load("(let (((x y) [3])) x)"), "1:7: does not match its pattern: [3]");
-    assert_eq!(load("(let (((x :y 1) [3 4])) x)"), load("(let (((x :y 1) '(3 4))) x)"));
+    for (form, value) in [
+        ("(let (([x y] [3 4 5])) x)", "[3 4 5]"),
+        ("(let (([x y] [3])) x)", "[3]"),
+        ("(let (([x y more...] [3])) x)", "[3]"),
+        ("(let (([x y] '(3 4))) x)", "(3 4)"),
+    ] {
+        assert_eq!(load(form), format!("1:7: does not match its pattern: {value}"), "{form}");
+    }
+    assert_eq!(load("(for ([k v] {:a 1}) k)"), "1:6: does not match its pattern: (:a 1)");
+    assert_eq!(load("(for ([x y] (zip '(1) '(2))) x)"), "1:6: does not match its pattern: (1 2)");
+}
+
+#[test]
+fn a_pattern_in_parentheses_refuses_a_vector() {
+    assert_eq!(load("(let (((x y) [3 4])) x)"), "1:7: does not match its pattern: [3 4]");
+    assert_eq!(load("(let (((all...) [:int64])) all)"), "1:7: does not match its pattern: [:int64]");
+    assert_eq!(load("(fn f ((x y)) x)\n(f [1 2])"), "2:1: does not match its pattern: [1 2]");
+    assert_eq!(load("(macro m ((a b)) a) (m [1 2])"), "1:21: does not match its pattern: [1 2]");
+}
+
+#[test]
+fn a_pattern_in_brackets_holds_names_and_a_rest_alone() {
+    for form in [
+        "(let (([x (y z)] [1 2])) x)",
+        "(let (([x [y z]] [1 2])) x)",
+        "(let (([x :y 1] [1 2])) x)",
+        "(let (([:uint8 x] [1 2])) x)",
+        "(let (([x 1] [1 2])) x)",
+    ] {
+        assert_eq!(load(form), "1:7: malformed pattern", "{form}");
+    }
 }

@@ -975,7 +975,7 @@ impl<'a> Compiler<'a> {
                 let next = self.emit(Slow::Next { slot, target: 0 }, *bound);
                 self.emit(Slow::Ended { slot, target: 0 }, *bound);
                 match pair {
-                    Some((two, pair)) => self.matched(two, *bound, false, Some(pair)),
+                    Some((two, pair)) => self.matched(two, *bound, false, Some(pair), false),
                     None => self.name(target, *bound, false),
                 }
                 next
@@ -1109,13 +1109,17 @@ impl<'a> Compiler<'a> {
                 }
                 Target::List(parameters) => {
                     self.emit(Slow::Take(slot), at);
-                    self.matched(parameters, at, called, None);
+                    self.matched(parameters, at, called, None, false);
+                }
+                Target::Vector(parameters) => {
+                    self.emit(Slow::Take(slot), at);
+                    self.matched(parameters, at, called, None, true);
                 }
             }
         }
     }
 
-    fn matched(&mut self, parameters: &Parameters, at: Position, called: bool, pair: Option<usize>) {
+    fn matched(&mut self, parameters: &Parameters, at: Position, called: bool, pair: Option<usize>, vector: bool) {
         let Parameters { required, rest, keys } = parameters;
         let tail = match (keys.is_empty(), rest) {
             (false, _) => Tail::Keys,
@@ -1123,7 +1127,7 @@ impl<'a> Compiler<'a> {
             (true, None) => Tail::None,
         };
         let from = self.state().depth - 1;
-        self.emit(Slow::Match { required: required.len(), tail, called }, at);
+        self.emit(Slow::Match { required: required.len(), tail, called, vector }, at);
         if let Some(pair) = pair {
             self.patch(pair);
         }
@@ -1170,7 +1174,8 @@ impl<'a> Compiler<'a> {
     fn name(&mut self, target: &Target, at: Position, called: bool) {
         match target {
             Target::Name(local) => self.declare(local, at),
-            Target::List(parameters) => self.matched(parameters, at, called, None),
+            Target::List(parameters) => self.matched(parameters, at, called, None, false),
+            Target::Vector(parameters) => self.matched(parameters, at, called, None, true),
         }
     }
 

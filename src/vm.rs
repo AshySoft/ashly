@@ -180,10 +180,20 @@ impl Machine {
         self.extras.truncate(self.windows.pop().expect(BINDING));
     }
 
-    fn matched(&mut self, value: &Value, required: usize, tail: Tail) -> bool {
-        if let Value::Vector(vector) = value {
-            return self.matched(&Value::list(&vector.values().collect::<Vec<_>>()), required, tail);
+    fn matched_vector(&mut self, value: &Value, required: usize, tail: Tail) -> bool {
+        let Value::Vector(vector) = value else { return false };
+        let length = vector.length();
+        let fits = if tail == Tail::None { length == required } else { length >= required };
+        if fits {
+            self.stack.extend(vector.values().take(required));
+            if tail == Tail::Rest {
+                self.stack.push(Value::Vector(Rc::new(vector.sliced(required, length))));
+            }
         }
+        fits
+    }
+
+    fn matched(&mut self, value: &Value, required: usize, tail: Tail) -> bool {
         let start = self.stack.len();
         let mut rest = value;
         while let Value::Cons(cell) = rest
@@ -1380,9 +1390,10 @@ impl Interpreter {
                 let keyword = Value::Keyword(code.symbols[keyword].clone());
                 return Err(self.fail_binding(Fault::NotGiven(culprit(keyword)), true));
             }
-            Slow::Match { required, tail, called } => {
+            Slow::Match { required, tail, called, vector } => {
                 let value = m.pop();
-                if !m.matched(&value, required, tail) {
+                let fits = if vector { m.matched_vector(&value, required, tail) } else { m.matched(&value, required, tail) };
+                if !fits {
                     return Err(self.fail_binding(Fault::NoMatch(culprit(&value)), called));
                 }
             }

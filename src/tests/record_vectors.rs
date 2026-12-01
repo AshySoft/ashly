@@ -47,7 +47,7 @@ fn a_vector_of_records_is_read_as_a_vector_is() {
         ("(nth v 3)", "4:1: no such element: 3"),
         ("(let ((sum 0)) (for (p v) (set sum (+ sum (get p 'g)))) sum)", "21"),
         (
-            "(list (map (fn (p) (get p 'r)) v) (= (collect v) (map '#px 3)) (let (((a b c) v)) (get c 'r)))",
+            "(list (map (fn (p) (get p 'r)) v) (= (collect v) (map '#px 3)) (let (([a b c] v)) (get c 'r)))",
             "((0 1 2) true 2)",
         ),
         ("(list (position (is (px 2)) v) (has? v (px 1)) (has? v 1) (length (list v...)))", "(2 true false 3)"),

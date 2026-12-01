@@ -171,6 +171,7 @@ pub(crate) struct Parameters {
 pub(crate) enum Target {
     Name(Rc<Local>),
     List(Box<Parameters>),
+    Vector(Box<Parameters>),
 }
 
 pub(crate) struct Key {
@@ -197,7 +198,7 @@ impl Target {
     pub(crate) fn name(&self) -> Option<&Rc<Local>> {
         match self {
             Self::Name(local) => Some(local),
-            Self::List(_) => None,
+            Self::List(_) | Self::Vector(_) => None,
         }
     }
 }
@@ -1452,7 +1453,10 @@ impl<'a> Analyzer<'a> {
         names: &mut HashSet<Symbol>,
         shape: Shape,
     ) -> Analysis<Target> {
-        if matches!(parameter, Value::Cons(_)) {
+        if let Value::Cons(cell) = parameter {
+            if is_vector(&cell.first) {
+                return self.vector_pattern(&cell.rest, at, names);
+            }
             self.descend(at)?;
             let parameters = Box::new(self.parameters(parameter, at, names, Shape::Pattern)?);
             self.depth -= 1;
@@ -1460,6 +1464,17 @@ impl<'a> Analyzer<'a> {
         }
         let name = parameter_name(parameter, at, names, shape)?;
         Ok(Target::Name(self.local(name)))
+    }
+
+    fn vector_pattern(&mut self, parts: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Target> {
+        if !items(parts).all(|part| matches!(part, Value::Symbol(_))) {
+            return malformed(Shape::Pattern.label(), at);
+        }
+        let parameters = self.parameters(parts, at, names, Shape::Pattern)?;
+        if parameters.required.is_empty() && parameters.rest.is_none() {
+            return malformed(Shape::Pattern.label(), at);
+        }
+        Ok(Target::Vector(Box::new(parameters)))
     }
 
     fn rest(

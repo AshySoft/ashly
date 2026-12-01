@@ -170,7 +170,7 @@ impl Liveness {
     fn target(&mut self, target: &Target, live: &mut Live) {
         match target {
             Target::Name(local) => bind(local, live),
-            Target::List(parameters) => self.parameters(parameters, live),
+            Target::List(parameters) | Target::Vector(parameters) => self.parameters(parameters, live),
         }
     }
 

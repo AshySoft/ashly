@@ -619,22 +619,26 @@ user> (let (((name hp) '("orc" 12))) (string name " has " hp " hp"))
 
 ### Collection Destructuring {#collection-destructuring}
 
-A pattern is written like a parameter list, so a rest name collects what's left, and `_` skips a piece you don't need. A pattern matches a vector as it matches a list:
+A pattern is written like a parameter list, so a rest name collects what's left, and `_` skips a piece you don't need. A pattern in parentheses takes a list apart, and one in brackets takes a vector apart, its rest staying a vector:
 
 ```ashly-repl
 user> (let (((head tail...) '(1 2 3))) (list head tail))
 (1 (2 3))
 user> (let (((_ second _...) '(a b c d))) second)
 b
-user> (let (((x y) [10 20])) (+ x y))
+user> (let (([x y] [10 20])) (+ x y))
 30
+user> (let (([x more...] [:uint8 1 2 3])) more)
+[:uint8 2 3]
 ```
 
-A pattern without a rest name needs exactly as many elements as it has names. A value that doesn't match is an error:
+A pattern without a rest name needs exactly as many elements as it has names. A value that doesn't match is an error, and so is a vector given to a pattern in parentheses:
 
 ```ashly-repl
 user> (let (((a b) '(1 2 3))) a)
 1:7: does not match its pattern: (1 2 3)
+user> (let (((a b) [1 2])) a)
+1:7: does not match its pattern: [1 2]
 ```
 
 A pattern can take keywords with defaults too, read from the list as a call's keyword arguments are:
