@@ -61,7 +61,7 @@ fn a_shift_right_moves_every_bit_down_and_keeps_the_sign() {
 }
 
 #[test]
-fn a_shift_keeps_only_the_lowest_bits_of_a_length() {
+fn a_length_makes_a_shift_one_of_a_word_of_that_many_bits() {
     each(&[
         (
             "(list (#bits/<< 1 63 :length 64) (#bits/<< 3 63 :length 64) (#bits/<< 1 64 :length 64))",
@@ -70,8 +70,14 @@ fn a_shift_keeps_only_the_lowest_bits_of_a_length() {
         ("(list (#bits/<< 0xff 4 :length 8) (#bits/<< -1 4 :length 8) (#bits/<< -1 0 :length 8))", "(240 240 255)"),
         (
             "(list (#bits/>> -16 2 :length 64) (#bits/>> -16 2 :length 8) (#bits/>> (expt 2 70) 68 :length 8))",
-            "(-4 252 4)",
+            "(4_611_686_018_427_387_900 60 0)",
         ),
+        (
+            "(list (#bits/>> -1 0 :length 64) (#bits/>> -1 1 :length 64) (#bits/>> -1 63 :length 64) (#bits/>> -1 64 :length 64))",
+            "(-1 9_223_372_036_854_775_807 1 0)",
+        ),
+        ("(list (#bits/>> 18446744073709551615 60 :length 64) (#bits/>> (+ (expt 2 70) 0xf0) 4 :length 8))", "(15 15)"),
+        ("(list (#bits/>> [:int8 -16 16] 2 :length 8) (#bits/>> -16 2))", "([:int8 60 4] -4)"),
         (
             "(list (#bits/<< (+ (expt 2 70) 5) 1 :length 64) (#bits/<< 7 (expt 10 30) :length 64) (#bits/<< 1 64 :length false))",
             "(10 0 18_446_744_073_709_551_616)",

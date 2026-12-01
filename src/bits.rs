@@ -71,7 +71,10 @@ pub(crate) fn shift(
     let kept = |word: i64, length| Value::Integer((word.cast_unsigned() & lowest(length)).cast_signed());
     match (direction, length) {
         (Direction::Left, Some(length)) => Ok(kept(word(bits)?.unbounded_shl(steps(by)), length)),
-        (Direction::Right, Some(length)) => Ok(kept(word(&down(bits, by))?, length)),
+        (Direction::Right, Some(length)) => {
+            let unsigned = word(bits)?.cast_unsigned() & lowest(length);
+            Ok(Value::Integer(unsigned.unbounded_shr(steps(by)).cast_signed()))
+        }
         (Direction::Right, None) => Ok(down(bits, by)),
         (Direction::Left, None) => up(bits, by, name),
     }

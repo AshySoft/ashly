@@ -6,7 +6,7 @@ weight = 3
 
 ## /bits {#bits}
 
-`/bits` works on the bits of integers, a negative one's as two's complement. Its functions are core's own under names that read well after the module's short name, so calling one costs no more than calling core's `+`:
+`/bits` works on the bits of integers, a negative one's as two's complement, and on the 64-bit [words](#bits-words) that hashing and random number generators use. Its functions are core's own under names that read well after the module's short name, so calling one costs no more than calling core's `+`:
 
 ```ashly-repl
 user> (load /bits)
@@ -74,6 +74,31 @@ These functions are in the standard library module `/bits`, so a file loads it w
 
 The functions that work with a fixed number of bits take the lowest ones. Those that give 64 bits by default give them as a number with a sign, so -1 is all 64, and [`uint64`](@/core-reference.md#uint8) gives the number they are without one.
 
+### Words {#bits-words}
+
+A word is an integer's lowest 64 bits. [`#bits/+`](#bits-+), `#bits/-` and `#bits/*`, the [rotations](#bits-rotate-left), and the [shifts](#bits-shift) given `:length 64` give a word as an integer from `int64-min` to `int64-max`. A word is then never a big integer, so a loop over words stays quick. Code written for C's `uint64_t` carries over this way:
+
+- Put [`int64`](@/core-reference.md#uint8) around a number past `int64-max` that comes in, such as a seed, and [`uint64`](@/core-reference.md#uint8) around a word that goes out.
+- Write `x >> n` as `(#bits/>> x n :length 64)`, which shifts 0s in, and `x << n` as `(#bits/<< x n :length 64)`.
+- `#bits/+`, `#bits/-` and `#bits/*` take a constant such as `0x9e3779b97f4a7c15` as it is written. [`#bits/and`](#bits-and), `#bits/or` and `#bits/xor` take integers with all their bits, so a constant past `int64-max` goes through `int64` before it meets a word below 0.
+
+This is splitmix64, a generator of 64-bit random numbers:
+
+```ashly
+(load /bits)                                     ; true
+(fn splitmix (seed)
+  (let ((state (int64 seed)))
+    (generator
+     (fn (_)
+       (let ((x (set state (#bits/+ state 0x9e3779b97f4a7c15)))
+             (x (#bits/* (#bits/xor x (#bits/>> x 30 :length 64)) 0xbf58476d1ce4e5b9))
+             (x (#bits/* (#bits/xor x (#bits/>> x 27 :length 64)) 0x94d049bb133111eb)))
+         (uint64 (#bits/xor x (#bits/>> x 31 :length 64))))))))
+(collect (take (splitmix 1) 2))                  ; (10_451_216_379_200_822_465 13_757_245_211_066_428_519)
+(#bits/xor -1 0x9e3779b97f4a7c15)                ; -11_400_714_819_323_198_486
+(#bits/xor -1 (int64 0x9e3779b97f4a7c15))        ; 7_046_029_254_386_353_130
+```
+
 ### `(#bits/and integer...)`<br>`(#bits/or integer...)`<br>`(#bits/xor integer...)` {#bits-and}
 
 Combine the bits of any number of integers. With none, `#bits/and` gives -1 and the others 0.
@@ -97,7 +122,7 @@ Gives 1 for each bit that is 0, and 0 for each that is 1.
 
 ### `(#bits/<< integer count :length false)`<br>`(#bits/>> integer count :length false)` {#bits-shift}
 
-`#bits/<<` moves the bits up by the count, and `#bits/>>` moves them down by it, keeping the sign. A count below 0 is an error, so each goes one way. Given a `:length` from 1 to 64, they keep only that many of the lowest bits.
+`#bits/<<` moves the bits up by the count, and `#bits/>>` moves them down by it, keeping the sign. A count below 0 is an error, so each goes one way. Given a `:length` from 1 to 64, both shift a [word](#bits-words) of that many bits: `#bits/<<` keeps only that many of the lowest bits, and `#bits/>>` takes that many of the lowest bits without a sign and shifts 0s in.
 
 ```ashly
 (load /bits)                 ; true
@@ -106,6 +131,8 @@ Gives 1 for each bit that is 0, and 0 for each that is 1.
 (#bits/<< 1 64)              ; 18_446_744_073_709_551_616
 (#bits/<< 1 64 :length 64)   ; 0
 (#bits/<< 0xff 4 :length 8)  ; 240
+(#bits/>> -16 2 :length 8)   ; 60
+(#bits/>> -1 60 :length 64)  ; 15
 (#bits/>> 16 -2)             ; error: below 0: -2
 ```
 
