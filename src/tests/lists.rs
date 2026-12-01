@@ -185,10 +185,16 @@ fn distinct_of_a_generator_gives_a_generator_of_the_items_not_given_before() {
     for (form, shown) in [
         ("(distinct (generator '(1 2)))", "#[generator in #/distinct]"),
         ("(collect (distinct (generator '(1 2 1.0 3 2 a a \"s\" \"S\" \"s\"))))", "(1 2 3 a \"s\" \"S\")"),
-        ("(collect (distinct (generator (list '(1) '(1) {a 1} {a 1.0} [1] [1.0] () () true true))))", "((1) {a 1} [1] () true)"),
+        (
+            "(collect (distinct (generator (list '(1) '(1) {a 1} {a 1.0} [1] [1.0] () () true true))))",
+            "((1) {a 1} [1] () true)",
+        ),
         ("(collect (take (distinct (cycle '(1 2 3))) 3))", "(1 2 3)"),
         ("(let ((asked 0)) (list (next (distinct (produce (begin (set asked (+ asked 1)) 7)))) asked))", "(7 1)"),
-        ("(collect (distinct (map (fn (x) (mod x 1000)) (generator 30000))) :as [:int64])", &format!("[{}]", (0..1000).map(digits).collect::<Vec<_>>().join(" "))),
+        (
+            "(collect (distinct (map (fn (x) (mod x 1000)) (generator 30000))) :as [:int64])",
+            &format!("[{}]", (0..1000).map(digits).collect::<Vec<_>>().join(" ")),
+        ),
         ("(distinct \"aab\")", "1:1: not of type :sequence: \"aab\""),
     ] {
         assert_eq!(load(form), shown, "{form}");
@@ -501,9 +507,14 @@ fn repeat_gives_a_generator_of_its_value_without_end() {
         ),
         "((0 0 0) ((a b) (a b)) ({a 1}) ())"
     );
-    assert_eq!(load("(list (repeat 'a) (collect (zip '(x y) (repeat 0))) (vector :uint8 (take (repeat 7) 2)))"), "(#[generator in #/repeat] ((x 0) (y 0)) [:uint8 7 7])");
+    assert_eq!(
+        load("(list (repeat 'a) (collect (zip '(x y) (repeat 0))) (vector :uint8 (take (repeat 7) 2)))"),
+        "(#[generator in #/repeat] ((x 0) (y 0)) [:uint8 7 7])"
+    );
     assert_eq!(load(&format!("(length (collect (take (repeat 'a) {LONG})))")), digits(LONG));
-    for (call, error) in [("(repeat 'a :n 2)", "wrong number of arguments: repeat"), ("(repeat)", "wrong number of arguments: repeat")] {
+    for (call, error) in
+        [("(repeat 'a :n 2)", "wrong number of arguments: repeat"), ("(repeat)", "wrong number of arguments: repeat")]
+    {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
     }
 }

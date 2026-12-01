@@ -19,7 +19,10 @@ fn each(cases: &[(&str, &str)]) {
 #[test]
 fn a_record_holds_records_of_numbers_inline() {
     each(&[
-        ("(get bob :left)", "#[user/arm :length 1.0 :strength 5.0 :scars 1 :hand #[user/hand :fingers 1 :rings 0 :grip 1.5]]"),
+        (
+            "(get bob :left)",
+            "#[user/arm :length 1.0 :strength 5.0 :scars 1 :hand #[user/hand :fingers 1 :rings 0 :grip 1.5]]",
+        ),
         ("(get (get bob :right) :hand)", "#[user/hand :fingers 2 :rings 0 :grip 2.5]"),
         (
             "(list (= (get bob :arms) (vector '#arm (map '#ar '(1 2)))) (= (get (get bob :arms) 1) (get bob :right)))",

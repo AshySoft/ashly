@@ -219,7 +219,10 @@ fn a_pattern_in_brackets_takes_a_vector_apart() {
         ("(macro m ([a b]) `(list ,a ,b)) (m [1 2])", "(1 2)"),
         ("(let (([all...] [:int64])) all)", "[:int64]"),
         ("(let (((vector-of x y) [3 4])) y)", "4"),
-        ("(let (([x more...] (fill :int32 20000 :with 5))) (list x (length more) (vector-type more)))", "(5 19_999 :int32)"),
+        (
+            "(let (([x more...] (fill :int32 20000 :with 5))) (list x (length more) (vector-type more)))",
+            "(5 19_999 :int32)",
+        ),
     ] {
         assert_eq!(load(form), shown, "{form}");
     }
@@ -267,7 +270,10 @@ fn a_pattern_in_braces_takes_a_table_apart_by_key() {
             "(1 2 9 a (b c))",
         ),
         ("(fn f ({:x x} {:y y}) (+ x y)) (f {:x 1} {:y 2})", "3"),
-        ("(let ((seen ())) (for ((k {:hp hp}) {orc {:hp 3} elf {:hp 4}}) (set seen (cons (list k hp) seen))) seen)", "((elf 4) (orc 3))"),
+        (
+            "(let ((seen ())) (for ((k {:hp hp}) {orc {:hp 3} elf {:hp 4}}) (set seen (cons (list k hp) seen))) seen)",
+            "((elf 4) (orc 3))",
+        ),
         ("(macro m ({:a a}) a) (m {:a 7})", "7"),
         ("(let (({:a _ :b _} {:a 1 :b 2})) _)", "2"),
     ] {

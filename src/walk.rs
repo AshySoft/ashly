@@ -90,7 +90,9 @@ fn advanced(place: &mut Place) -> Option<Value> {
             Some(at)
         }
         (repeated, Value::Empty, Value::True) => Some(repeated.clone()),
-        (Value::Function(function), Value::Symbol(_), Value::Empty) => advance(&mut function.walk.as_ref()?.borrow_mut()),
+        (Value::Function(function), Value::Symbol(_), Value::Empty) => {
+            advance(&mut function.walk.as_ref()?.borrow_mut())
+        }
         (Value::String(text), &Value::Integer(at), Value::Empty) => {
             let rest = &text[usize::try_from(at).expect("a string is gone over from its start")..];
             let character = rest.chars().next()?;

@@ -1357,7 +1357,8 @@ impl<'a> Compiler<'a> {
     }
 
     fn spread(&mut self, callee: &Callee, arguments: &[(Node, bool)], tail: bool, at: Position) {
-        let splice = if matches!(callee, Callee::Builtin(Builtin::VectorOf, _)) { Slow::ListSplice } else { Slow::CallSplice };
+        let splice =
+            if matches!(callee, Callee::Builtin(Builtin::VectorOf, _)) { Slow::ListSplice } else { Slow::CallSplice };
         self.emit(Slow::ListStart, at);
         for (argument, spread) in arguments {
             self.node(argument, false);

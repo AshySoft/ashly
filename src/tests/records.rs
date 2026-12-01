@@ -106,7 +106,10 @@ fn a_pattern_in_braces_takes_a_record_apart_by_its_fields() {
     for (form, shown) in [
         ("(let (({:hp h :name n} (orc :hp 5))) (list h n))", "(5 \"orc\")"),
         ("(let (({:x x :y y} (orc :at [1 2]))) (list x y))", "(1.0 2.0)"),
-        ("(let (({:mp m} (orc))) m)", "1:79: does not match its pattern: #[user/orc :hp 0 :name \"orc\" :at [0.0 0.0]]"),
+        (
+            "(let (({:mp m} (orc))) m)",
+            "1:79: does not match its pattern: #[user/orc :hp 0 :name \"orc\" :at [0.0 0.0]]",
+        ),
     ] {
         assert_eq!(load(&format!("{orc} {form}")), shown, "{form}");
     }
@@ -264,7 +267,10 @@ fn with_gives_a_record_with_a_tables_values_in_its_fields() {
         ("(with (point :x 3) {:y 1 :x 2})", "#[user/point :x 2 :y 1]"),
         ("(with (point :x 3) {:y 1} {:y 2 :x 5} {})", "#[user/point :x 5 :y 2]"),
         ("(list (with (point :x 3)) (with (point :x 3) {}))", "(#[user/point :x 3 :y 6] #[user/point :x 3 :y 6])"),
-        ("(let ((p (point :x 3)) (q (with p {:x 1}))) (list p q))", "(#[user/point :x 3 :y 6] #[user/point :x 1 :y 6])"),
+        (
+            "(let ((p (point :x 3)) (q (with p {:x 1}))) (list p q))",
+            "(#[user/point :x 3 :y 6] #[user/point :x 1 :y 6])",
+        ),
         ("(with (point :x 3) {:x 1 :z 2})", "2:1: no such key: :z"),
         ("(with (point :x 3) {x 1})", "2:1: no such key: x"),
         ("(with (point :x 3) '(x 1))", "2:1: not of type :table: (x 1)"),

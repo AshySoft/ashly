@@ -472,7 +472,10 @@ fn shape(value: &Value) -> Shape<'_> {
 }
 
 fn record_fields(record: &Record) -> Vec<Part<'_>> {
-    record.entries().map(|(name, value)| pair(Part::Text(Cow::Owned(format!(":{}", name.name()))), Part::Value(value))).collect()
+    record
+        .entries()
+        .map(|(name, value)| pair(Part::Text(Cow::Owned(format!(":{}", name.name()))), Part::Value(value)))
+        .collect()
 }
 
 fn pair<'a>(key: Part<'a>, value: Part<'a>) -> Part<'a> {

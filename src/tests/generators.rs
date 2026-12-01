@@ -141,9 +141,15 @@ fn collect_gives_a_list_of_a_series_items() {
 #[test]
 fn collect_makes_a_vector_or_a_table_as_its_as_says() {
     each(&[
-        ("(list (collect (counter 3) :as ()) (collect (counter 3) :as [:uint8]) (collect 3 :as [:float]))", "((1 2 3) [:uint8 1 2 3] [0.0 1.0 2.0])"),
+        (
+            "(list (collect (counter 3) :as ()) (collect (counter 3) :as [:uint8]) (collect 3 :as [:float]))",
+            "((1 2 3) [:uint8 1 2 3] [0.0 1.0 2.0])",
+        ),
         ("(collect (zip '(a b a) (counter 3)) :as {})", "{a 3 b 2}"),
-        ("(let ((v [:uint8 1 2]) (t {a 1})) (list (collect v :as [:uint8]) (collect v :as [:int64]) (collect t :as {})))", "([:uint8 1 2] [1 2] {a 1})"),
+        (
+            "(let ((v [:uint8 1 2]) (t {a 1})) (list (collect v :as [:uint8]) (collect v :as [:int64]) (collect t :as {})))",
+            "([:uint8 1 2] [1 2] {a 1})",
+        ),
         ("(record px (r :uint8)) (collect (list (px :r 1) (px :r 2)) :as ['#px])", "[#user/px #[:r 1] #[:r 2]]"),
         ("(length (collect (take (generator (always 0)) 20000) :as [:uint8]))", "20_000"),
     ]);

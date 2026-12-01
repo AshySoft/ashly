@@ -4,8 +4,8 @@ use crate::analyzer::items;
 use crate::builtins::cell_of;
 use crate::error::Fault;
 use crate::printer::culprit;
-use crate::value::Value;
 use crate::table::flattened;
+use crate::value::Value;
 use crate::vector::{Bytes, Item, Vector, alike};
 
 enum Part<'a> {

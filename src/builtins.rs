@@ -1181,7 +1181,12 @@ fn generator_of(function: &Rc<Function>) -> Result<Value, Fault> {
     if code.required != 1 && !(code.more && code.required == 0) {
         return Err(Fault::NotOneArgument(culprit(Value::Function(Rc::clone(function)))));
     }
-    Ok(Value::Function(Rc::new(Function { code: Rc::clone(code), env: function.env.clone(), generator: true, walk: None })))
+    Ok(Value::Function(Rc::new(Function {
+        code: Rc::clone(code),
+        env: function.env.clone(),
+        generator: true,
+        walk: None,
+    })))
 }
 
 fn walker(series: &Value, fallback: &Value) -> Result<Value, Fault> {

@@ -132,7 +132,10 @@ fn fill_makes_a_vector_of_one_value_at_every_position() {
         ("(fill :uint64 4)", "[:uint64 0 0 0 0]"),
         ("(fill :uint32 2 :with 0xff000000)", "[:uint32 4_278_190_080 4_278_190_080]"),
         ("(list (fill :float 2 :with 1) (fill :int8 0))", "([1.0 1.0] [:int8])"),
-        ("(let ((v (fill :int16 20000 :with -3))) (list (length v) (= v (vector :int16 (take (repeat -3) 20000)))))", "(20_000 true)"),
+        (
+            "(let ((v (fill :int16 20000 :with -3))) (list (length v) (= v (vector :int16 (take (repeat -3) 20000)))))",
+            "(20_000 true)",
+        ),
         ("(fill :uint8 -1)", "1:1: count below 0: -1"),
         ("(fill :uint8 2 :with 300)", "1:1: out of range for uint8: 300"),
         ("(fill :uint8 2 :with 1.5)", "1:1: not of type :int: 1.5"),

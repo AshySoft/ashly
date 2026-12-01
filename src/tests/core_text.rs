@@ -99,7 +99,10 @@ fn expand_all_expands_the_defaults_of_a_lets_pattern_and_no_names() {
     let text = "(let (((and (or c...) :d (and 1 2)) (and a b))) (and c d))";
     assert_eq!(expanded(text), "(let (((and (or c...) :d (if 1 2 false)) (if a b false))) (if c d false))");
     let text = "(let (({:b (and :d (and 1 2)) :a {:c (or e :f (and 3 4))} :v [and or]} t)) 1)";
-    assert_eq!(expanded(text), "(let (({:b (and :d (if 1 2 false)) :a {:c (or e :f (if 3 4 false))} :v [and or]} t)) 1)");
+    assert_eq!(
+        expanded(text),
+        "(let (({:b (and :d (if 1 2 false)) :a {:c (or e :f (if 3 4 false))} :v [and or]} t)) 1)"
+    );
     assert_eq!(expanded("(fn f ({:a (and :d (and 1 2))}) 1)"), "(fn f ({:a (and :d (if 1 2 false))}) 1)");
 }
 

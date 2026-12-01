@@ -1438,7 +1438,8 @@ impl Interpreter {
             }
             Slow::Match { required, tail, called, vector } => {
                 let value = m.pop();
-                let fits = if vector { m.matched_vector(&value, required, tail) } else { m.matched(&value, required, tail) };
+                let fits =
+                    if vector { m.matched_vector(&value, required, tail) } else { m.matched(&value, required, tail) };
                 if !fits {
                     return Err(self.fail_binding(Fault::NoMatch(culprit(&value)), called));
                 }
