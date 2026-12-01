@@ -384,6 +384,108 @@ The ashly names check keeps them current.")
       symbol-end)
   "A regular expression matching a number as the reader reads one.")
 
+(defconst ashly--definition
+  (concat "(\\(?:fn\\|macro\\|method\\|record\\)[ \t\n]+#?\\(?:[^][(){}\"'`,; \t\n/]*/\\)?\\("
+          ashly--name "\\)")
+  "A regular expression matching a definition, its name in group 1.")
+
+(defconst ashly--core-macro-call
+  (concat "(\\(#/\\)?\\(" (regexp-opt ashly-core-macros) "\\)\\_>")
+  "A regular expression matching a call of core's macro, any `#/' in group 1.")
+
+(defconst ashly--core-function-call
+  (concat "(\\(#/\\)?\\(" (regexp-opt ashly-core-functions) "\\)\\_>")
+  "A regular expression matching a call of core's function, any `#/' in group 1.")
+
+(defvar-local ashly--own-names nil
+  "The names the buffer's `fn', `macro', `method' and `record' forms define.")
+
+(defvar-local ashly--flet-scopes nil
+  "Each `flet' in the buffer as its start, its end and the names it binds.")
+
+(defvar-local ashly--own-names-tick nil
+  "The `buffer-chars-modified-tick' at which `ashly--own-names' was found.")
+
+(defun ashly--own-names ()
+  "The names the buffer defines, which its plain names mean in place of core's."
+  (unless (eql ashly--own-names-tick (buffer-chars-modified-tick))
+    (let ((names nil) (scopes nil))
+      (save-excursion
+        (save-match-data
+          (goto-char (point-min))
+          (while (re-search-forward ashly--definition nil t)
+            (unless (save-excursion (nth 8 (syntax-ppss (match-beginning 0))))
+              (push (match-string-no-properties 1) names)))
+          (goto-char (point-min))
+          (while (re-search-forward "(flet\\_>" nil t)
+            (let ((open (match-beginning 0)))
+              (unless (save-excursion (nth 8 (syntax-ppss open)))
+                (let ((bound (ashly--flet-names open))
+                      (close (or (ignore-errors (scan-sexps open 1)) (point-max))))
+                  (when bound
+                    (push (list open close bound) scopes))))))))
+      (setq names (sort (delete-dups names) #'string<))
+      (when (and ashly--own-names-tick
+                 (not (and (equal names ashly--own-names)
+                           (equal (mapcar #'caddr scopes) (mapcar #'caddr ashly--flet-scopes)))))
+        (run-at-time 0 nil #'ashly--refontify (current-buffer)))
+      (setq ashly--own-names names
+            ashly--flet-scopes scopes
+            ashly--own-names-tick (buffer-chars-modified-tick))))
+  ashly--own-names)
+
+(defun ashly--refontify (buffer)
+  "Highlight BUFFER again, its own names having changed."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (font-lock-flush))))
+
+(defun ashly--flet-names (open)
+  "The names the `flet' form at OPEN binds."
+  (condition-case nil
+      (save-excursion
+        (goto-char open)
+        (down-list)
+        (forward-sexp)
+        (skip-chars-forward " \t\n")
+        (when (eq (char-after) ?\()
+          (let ((end (1- (scan-sexps (point) 1))) (names nil))
+            (down-list)
+            (while (progn (forward-comment (buffer-size)) (< (point) end))
+              (when (eq (char-after) ?\()
+                (save-excursion
+                  (down-list)
+                  (when (looking-at ashly--name)
+                    (push (match-string-no-properties 0) names))))
+              (forward-sexp))
+            names)))
+    (scan-error nil)))
+
+(defun ashly--flet-binds-p (name position)
+  "Whether a `flet' around POSITION binds NAME."
+  (seq-some (lambda (scope)
+              (and (< (car scope) position (cadr scope)) (member name (caddr scope))))
+            ashly--flet-scopes))
+
+(defun ashly--match-core-call (regexp limit)
+  "Find the next call before LIMIT that REGEXP matches and that reaches core.
+A name written with `#/' always does.  A plain one does unless the buffer
+defines it or a `flet' around the call binds it."
+  (let ((own (ashly--own-names)) (found nil))
+    (while (and (not found) (re-search-forward regexp limit t))
+      (setq found (or (match-beginning 1)
+                      (not (or (member (match-string 2) own)
+                               (ashly--flet-binds-p (match-string 2) (match-beginning 0)))))))
+    found))
+
+(defun ashly--match-core-macro (limit)
+  "Find the next call of core's macro before LIMIT."
+  (ashly--match-core-call ashly--core-macro-call limit))
+
+(defun ashly--match-core-function (limit)
+  "Find the next call of core's function before LIMIT."
+  (ashly--match-core-call ashly--core-function-call limit))
+
 (defconst ashly-font-lock-keywords
   `((,(concat "(\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
      (1 'font-lock-keyword-face) (2 'font-lock-function-name-face))
@@ -393,10 +495,8 @@ The ashly names check keeps them current.")
      (1 'font-lock-keyword-face) (2 'font-lock-type-face))
     (,(concat "(" (regexp-opt (append ashly-special-forms ashly-defining-forms) 'symbols))
      (1 'font-lock-keyword-face))
-    (,(concat "(\\(?:#/\\)?\\(" (regexp-opt ashly-core-macros) "\\)\\_>")
-     (1 'font-lock-keyword-face))
-    (,(concat "(\\(?:#/\\)?\\(" (regexp-opt ashly-core-functions) "\\)\\_>")
-     (1 'font-lock-builtin-face))
+    (ashly--match-core-macro (2 'font-lock-keyword-face))
+    (ashly--match-core-function (2 'font-lock-builtin-face))
     (,(regexp-opt (append ashly-core-constants '("true" "false")) 'symbols)
      (0 'font-lock-constant-face))
     (,(concat "\\_<#/\\(" (regexp-opt ashly-core-constants) "\\)\\_>")

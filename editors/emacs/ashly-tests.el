@@ -99,6 +99,44 @@
   (should-not (ashly-tests-face-at "#/true" "true"))
   (should-not (ashly-tests-face-at "(#user/int64 x)" "int64")))
 
+(defun ashly-tests-faces-of (text word)
+  "The faces of each WORD in TEXT, fontified as `ashly-mode' does."
+  (ashly-tests-with-text text
+    (font-lock-ensure)
+    (let ((faces nil))
+      (while (search-forward word nil t)
+        (push (get-text-property (match-beginning 0) 'face) faces))
+      (nreverse faces))))
+
+(ert-deftest ashly-highlights-a-name-the-file-defines-as-its-own ()
+  (should (equal (ashly-tests-faces-of "(fn int64 (x) (#/int64 x))\n(int64 2)" "int64")
+                 '(font-lock-function-name-face font-lock-builtin-face nil)))
+  (should (equal (ashly-tests-faces-of "(int64 2) (fn #int64 (x) x)" "int64") '(nil font-lock-function-name-face)))
+  (should (equal (ashly-tests-faces-of "(macro and (a b) a) (and 1 2) (#/and 1 2)" "and")
+                 '(font-lock-function-name-face nil font-lock-keyword-face)))
+  (should (equal (ashly-tests-faces-of "(method + ([:string a] b) a) (+ \"a\" 1) (#/+ 1 2)" "+")
+                 '(font-lock-function-name-face nil font-lock-builtin-face)))
+  (should (equal (ashly-tests-faces-of "(record vector x) (vector :x 1)" "vector") '(font-lock-type-face nil)))
+  (should (equal (ashly-tests-faces-of "\"(fn int64 () 1)\" ; (fn int64 () 1)\n(int64 2)" "int64 2")
+                 '(font-lock-builtin-face))))
+
+(ert-deftest ashly-highlights-a-name-flet-binds-as-its-own-inside-it ()
+  (should (equal (ashly-tests-faces-of "(flet ((int64 (x) x) (g () (int64 1))) (int64 2)) (int64 3)" "int64")
+                 '(nil nil nil font-lock-builtin-face)))
+  (should (equal (ashly-tests-faces-of "(flet (; note\n (map (f) f)) (map 1)) (map 2)" "map")
+                 '(nil nil font-lock-builtin-face))))
+
+(ert-deftest ashly-highlights-again-when-the-files-definitions-change ()
+  (ashly-tests-with-text "(int64 1)\n"
+    (font-lock-ensure)
+    (should (eq (get-text-property 2 'face) 'font-lock-builtin-face))
+    (goto-char (point-max))
+    (insert "(fn int64 (x) x)\n")
+    (font-lock-ensure (line-beginning-position 0) (point-max))
+    (accept-process-output nil 0.05)
+    (font-lock-ensure)
+    (should-not (get-text-property 2 'face))))
+
 (ert-deftest ashly-highlights-what-a-definition-names ()
   (should (eq (ashly-tests-face-at "(const hits 0)" "hits") 'font-lock-constant-face))
   (should (eq (ashly-tests-face-at "(record point x)" "point") 'font-lock-type-face))
