@@ -178,6 +178,8 @@ A module loads once in a run, however many files ask for it. At the prompt each 
 
 A name starting with a slash names a module of the standard library, which comes with Ashly rather than from a file. `(load /random)` loads [the one for random numbers](@/standard-library.md#random), and the file then calls its functions as `#random/int`. Each file loads the standard modules it uses, since a file that names `#/random/int` without loading `/random` fails to load, even when another file has loaded it.
 
+A program embedding Ashly can give its scripts modules of its own, named with a slash and loaded the same way. It can also leave out modules of the standard library, and loading one it left out is an error.
+
 ```ashly,name=user1/dice.ash
 (fn double (n) (* n 2))
 ```

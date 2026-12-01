@@ -453,7 +453,7 @@ These functions are in the standard library module `/os`, so a file loads it wit
 
 ### `(#os/arguments)` {#arguments}
 
-Gives the words after `--` on the `ashly` command line as a list of strings, and `()` when there is no `--`. `ashly` loads none of them, so `ashly scan.ash -- ~/music` runs `scan.ash` and gives it one word, the directory your shell expanded `~/music` to. A word that isn't valid UTF-8 comes as a `:uint8` vector of its bytes, which [`/file`](#file)'s functions take as a path. [Getting Started](@/manual.md#getting-started) shows a script using them.
+Gives the words after `--` on the `ashly` command line as a list of strings, and `()` when there is no `--`. A program embedding Ashly chooses the words itself, and gives `()` unless it passes some. `ashly` loads none of them, so `ashly scan.ash -- ~/music` runs `scan.ash` and gives it one word, the directory your shell expanded `~/music` to. A word that isn't valid UTF-8 comes as a `:uint8` vector of its bytes, which [`/file`](#file)'s functions take as a path. [Getting Started](@/manual.md#getting-started) shows a script using them.
 
 ```ashly
 (load /os)               ; true

@@ -107,6 +107,7 @@ pub struct Interpreter {
     dispatch: u64,
     urandom: Option<File>,
     outside: Outside,
+    allowed: Option<Vec<&'static str>>,
     prompt: usize,
     entering: bool,
     history: Option<Vec<Value>>,
@@ -135,6 +136,7 @@ impl Interpreter {
             dispatch: 0,
             urandom: None,
             outside: Outside::new(stop),
+            allowed: None,
             prompt: 0,
             entering: false,
             history: None,
@@ -155,8 +157,8 @@ impl Interpreter {
         Arc::clone(&self.stop)
     }
 
-    pub fn pass_arguments(&mut self, arguments: impl IntoIterator<Item = OsString>) {
-        self.outside.pass(arguments);
+    pub fn pass_arguments(&mut self, arguments: impl IntoIterator<Item: Into<OsString>>) {
+        self.outside.pass(arguments.into_iter().map(Into::into));
     }
 
     pub fn disassemble(&mut self, into: impl FnMut(&str) + 'static) {

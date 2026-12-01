@@ -263,6 +263,28 @@ fn a_stop_seen_as_a_host_function_returns_ends_the_script_at_its_call() {
 }
 
 #[test]
+fn a_host_lists_the_standard_modules_its_scripts_may_load() {
+    let mut interpreter = hosting();
+    interpreter.allow_modules(&["/math", "/file"]).unwrap();
+    assert_eq!(shown(interpreter.load("(load /math) (load /file) (load /host)")), "true");
+    assert_eq!(shown(interpreter.load("(load /os)")), "1:1: no standard module: /os");
+    assert_eq!(failed(interpreter.load("(load /random)")).0, ErrorKind::Module);
+    for listed in ["/host", "/repl", "/nope", "math"] {
+        assert_eq!(refused(interpreter.allow_modules(&[listed])), format!("module no standard module: {listed}"));
+    }
+    interpreter.allow_modules(&[]).unwrap();
+    assert_eq!(shown(interpreter.load("(load /math)")), "1:1: no standard module: /math");
+}
+
+#[test]
+fn a_host_passes_a_script_its_arguments_as_strings() {
+    let mut interpreter = Interpreter::new("", DEPTH_LIMIT);
+    assert_eq!(shown(interpreter.load("(load /os) (#os/arguments)")), "()");
+    interpreter.pass_arguments(["elf", "dwarf"]);
+    assert_eq!(shown(interpreter.load("(load /os) (#os/arguments)")), r#"("elf" "dwarf")"#);
+}
+
+#[test]
 fn public_types_print_for_debugging_as_the_printer_writes_them() {
     let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
     let values = interpreter.load("(load late) (load /math) (list 'x 1.5 ''(a b) (fn () 1) (generator '(1)))").unwrap();

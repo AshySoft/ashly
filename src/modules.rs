@@ -17,6 +17,7 @@ pub(crate) const BITS: &str = "/bits";
 pub(crate) const MATH: &str = "/math";
 pub(crate) const FILE: &str = "/file";
 pub(crate) const REPL: &str = "/repl";
+pub(crate) const LIBRARY: [&str; 5] = [OS, RANDOM, BITS, MATH, FILE];
 pub(crate) const RECENT: [&str; 3] = ["value1", "value2", "value3"];
 pub(crate) const HISTORY: &str = "history";
 pub(crate) const OWN: &str = "#";
@@ -219,10 +220,6 @@ pub fn core_text(module: &str) -> Option<&'static str> {
         RANDOM => Some(include_str!("ash/random.ash")),
         _ => None,
     }
-}
-
-pub(crate) fn is_standard(module: &str) -> bool {
-    matches!(module, OS | RANDOM) || is_built_in(module)
 }
 
 pub(crate) fn is_built_in(module: &str) -> bool {

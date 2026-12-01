@@ -7,7 +7,7 @@ use crate::builtins::{self, Builtin};
 use crate::code::Code;
 use crate::error::{ANONYMOUS, CORE_SOURCE, Error, ErrorKind, Fault, Position};
 use crate::files::Module;
-use crate::modules::{self, BITS, CORE, FILE, MATH, OS, OWN, RANDOM, REPL};
+use crate::modules::{self, BITS, CORE, FILE, LIBRARY, MATH, OS, OWN, RANDOM, REPL};
 use crate::printer::culprit;
 use crate::reader;
 use crate::record::Record;
@@ -122,11 +122,21 @@ impl Interpreter {
         Ok(self.modules.len() - 1)
     }
 
+    pub fn allow_modules(&mut self, modules: &[&str]) -> Result<(), Error> {
+        let mut allowed = Vec::with_capacity(modules.len());
+        for module in modules {
+            let standard = LIBRARY.iter().find(|standard| *standard == module);
+            allowed.push(*standard.ok_or_else(|| unplaced(Fault::NotStandard(culprit(*module))))?);
+        }
+        self.allowed = Some(allowed);
+        Ok(())
+    }
+
     pub(crate) fn is_loadable(&self, module: &str) -> bool {
         if self.modules.iter().any(|known| *known.name == *module && known.hosted) {
             return true;
         }
-        modules::is_standard(module)
+        LIBRARY.contains(&module) && self.allowed.as_ref().is_none_or(|allowed| allowed.contains(&module))
     }
 }
 
