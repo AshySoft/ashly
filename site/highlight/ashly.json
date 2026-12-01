@@ -51,7 +51,7 @@
       }
     },
     {
-      "match": "(\\()(with\\-gensyms|type\\-group|backquote|in\\-module|once\\-only|vector\\-of|typecase|compose|partial|produce|method|record|return|begin|block|const|macro|quote|until|while|case|flet|load|time|and|dec|for|inc|let|set|try|fn|if|or)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+      "match": "(\\()(type\\-group|backquote|in\\-module|vector\\-of|method|record|return|begin|block|const|macro|quote|while|case|flet|load|for|let|set|try|fn|if)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
       "captures": {
         "2": {
           "name": "keyword.control.ashly"
@@ -59,9 +59,23 @@
       }
     },
     {
-      "match": "(\\()(alphanumeric\\?|starts\\-with\\?|group\\-types|type\\-group\\?|type\\-groups|vector\\-type|whitespace\\?|drop\\-until|drop\\-while|ends\\-with\\?|expand\\-all|generator\\?|interleave|lowercase\\?|take\\-until|take\\-while|title\\-case|uppercase\\?|broadcast|character|down\\-case|generator|partition|boolean\\?|decimals|distinct|get\\-each|has\\-key\\?|identity|keyword\\?|mismatch|position|separate|ceiling|collect|flatten|float32|float64|keyword|number\\?|put\\-nth|replace|reverse|string\\?|symbol\\?|up\\-case|vector\\?|without|alist\\?|alpha\\?|always|append|ascii\\?|digit\\?|empty\\?|every\\?|expand|false\\?|filter|float\\?|format|gensym|length|listed|minus\\?|number|plist\\?|reduce|remove|repeat|search|string|symbol|table\\?|uint16|uint32|uint64|values|vector|chain|count|cycle|error|even\\?|first|floor|int16|int32|int64|list\\?|pairs|plus\\?|print|range|round|sleep|slice|split|table|true\\?|type\\?|uint8|zero\\?|any\\?|call|code|cons|drop|expt|fill|find|has\\?|int8|int\\?|join|keys|list|next|odd\\?|once|only|rest|sign|sort|sqrt|take|trim|type|with|abs|cut|fn\\?|gcd|get|int|lcm|map|max|min|mod|not|nth|pad|put|rem|zip|<=|>=|is|\\~=|\\*|\\+|\\-|/|<|=|>)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+      "match": "(\\()(#/)?(with\\-gensyms|once\\-only|typecase|compose|partial|produce|until|time|and|dec|inc|or)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
       "captures": {
         "2": {
+          "name": "entity.name.namespace.ashly"
+        },
+        "3": {
+          "name": "keyword.control.ashly"
+        }
+      }
+    },
+    {
+      "match": "(\\()(#/)?(alphanumeric\\?|starts\\-with\\?|group\\-types|type\\-group\\?|type\\-groups|vector\\-type|whitespace\\?|drop\\-until|drop\\-while|ends\\-with\\?|expand\\-all|generator\\?|interleave|lowercase\\?|take\\-until|take\\-while|title\\-case|uppercase\\?|broadcast|character|down\\-case|generator|partition|boolean\\?|decimals|distinct|get\\-each|has\\-key\\?|identity|keyword\\?|mismatch|position|separate|ceiling|collect|flatten|float32|float64|keyword|number\\?|put\\-nth|replace|reverse|string\\?|symbol\\?|up\\-case|vector\\?|without|alist\\?|alpha\\?|always|append|ascii\\?|digit\\?|empty\\?|every\\?|expand|false\\?|filter|float\\?|format|gensym|length|listed|minus\\?|number|plist\\?|reduce|remove|repeat|search|string|symbol|table\\?|uint16|uint32|uint64|values|vector|chain|count|cycle|error|even\\?|first|floor|int16|int32|int64|list\\?|pairs|plus\\?|print|range|round|sleep|slice|split|table|true\\?|type\\?|uint8|zero\\?|any\\?|call|code|cons|drop|expt|fill|find|has\\?|int8|int\\?|join|keys|list|next|odd\\?|once|only|rest|sign|sort|sqrt|take|trim|type|with|abs|cut|fn\\?|gcd|get|int|lcm|map|max|min|mod|not|nth|pad|put|rem|zip|<=|>=|is|\\~=|\\*|\\+|\\-|/|<|=|>)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+      "captures": {
+        "2": {
+          "name": "entity.name.namespace.ashly"
+        },
+        "3": {
           "name": "support.function.ashly"
         }
       }
@@ -69,6 +83,17 @@
     {
       "match": "(?<![^\\s()\\[\\]{}'`,@])(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|false|true)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
       "name": "constant.language.ashly"
+    },
+    {
+      "match": "(?<![^\\s()\\[\\]{}'`,@])(#/)(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+      "captures": {
+        "1": {
+          "name": "entity.name.namespace.ashly"
+        },
+        "2": {
+          "name": "constant.language.ashly"
+        }
+      }
     },
     {
       "match": "(?<![^\\s()\\[\\]{}'`,@]):[^\\s()\\[\\]{}\\\"'`,;]+",
