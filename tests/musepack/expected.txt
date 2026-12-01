@@ -1,0 +1,8 @@
+files/bad-magic.mpc: not a Musepack file
+{:file "files/more/Caf�.mpc" :sample-rate 48000 :channels 2 :duration 240.0 :bit-rate 0.02 :track-gain 0.85 :track-peak 0.18 :album-gain 0.85 :album-peak 0.18 :profile "Xtreme" :tags {}}
+{:file "files/stray-byte.mpc" :sample-rate 32000 :channels 2 :duration 15.52 :bit-rate 0.14 :track-gain 0.0 :track-peak 1.0 :album-gain -0.01 :album-peak 0.0 :profile "below Telephone" :tags {"TITLE" ("Caf� au lait") "ALBUM" ("Ends in a lead byte �")}}
+{:file "files/sv7.mpc" :sample-rate 44100 :channels 2 :duration 52.24 :bit-rate 0.11 :track-gain -3.12 :track-peak 0.46 :album-gain 1.57 :album-peak 0.69 :profile "BrainDead" :tags {"TITLE" ("Café of the Elf King") "ARTIST" ("The Elves") "GENRE" ("Ambient" "Electronic") "COMPOSER" ("First" "Second") "GROUPING" ("")}}
+{:file "files/sv8-no-gain.MPC" :sample-rate 37800 :channels 2 :duration 26.46 :bit-rate 0.09 :profile "above BrainDead" :tags {}}
+{:file "files/sv8.mpc" :sample-rate 48000 :channels 1 :duration 3.01 :bit-rate 1.34 :track-gain 2.32 :track-peak 0.46 :album-gain 0.0 :album-peak 0.0 :profile "Standard" :tags {"Title" ("Ünder the Hill") "Related" ("https://example.com/elves") "Artist" ("One" "Two" "")}}
+files/truncated.mpc: no such byte in files/truncated.mpc: 10
+7
