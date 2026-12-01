@@ -35,7 +35,7 @@ fn vector_takes_a_type_of_numbers_and_records_of_it() {
 fn fill_takes_a_record_type_and_a_record_of_it() {
     each(&[
         ("(fill '#pixel 2 :with (px 1))", "[#user/pixel #[:r 1 :gb [:uint8 7 0]] #[:r 1 :gb [:uint8 7 0]]]"),
-        ("(= (fill '#pixel 5000 :with (px 3)) (vector '#pixel (repeat (px 3) :n 5000)))", "true"),
+        ("(= (fill '#pixel 5000 :with (px 3)) (vector '#pixel (take (repeat (px 3)) 5000)))", "true"),
         ("(fill '#pixel 1)", "4:1: not of type #user/pixel: 0"),
     ]);
 }
@@ -121,7 +121,7 @@ fn a_vector_of_records_of_any_size_holds_what_a_list_would() {
         ("(n :uint8) (m (vector :float p q))", ":n (mod i 200) :m (vector :float (list i 0.5))"),
         (
             "(n :int32) (m (vector :int64 a b c d e f g h i j k l m0 n0 o p q r s t u v w x y z aa ab ac ad ae af))",
-            ":n i :m (vector :int64 (repeat i :n 32))",
+            ":n i :m (fill :int64 32 :with i)",
         ),
     ] {
         let text = format!(

@@ -479,54 +479,36 @@ fn listed_gives_a_list_back_and_a_list_of_anything_else() {
 }
 
 #[test]
-fn repeat_gives_a_list_of_copies_of_what_it_is_given() {
+fn repeat_gives_a_generator_of_its_value_without_end() {
     assert_eq!(
         load(
-            "(list (repeat 0 :n 3) (repeat '(a b) :n 2) (repeat \"ab\" :n 2) (repeat [:uint8 1] :n 2) (repeat {a 1} :n 1))"
+            "(list (collect (take (repeat 0) 3)) (collect (take (repeat '(a b)) 2)) (collect (take (repeat {a 1}) 1)) (collect (take (repeat 'a) 0)))"
         ),
-        "((0 0 0) ((a b) (a b)) (\"ab\" \"ab\") ([:uint8 1] [:uint8 1]) ({a 1}))"
+        "((0 0 0) ((a b) (a b)) ({a 1}) ())"
     );
-    assert_eq!(load("(list (repeat 'a) (repeat 'a :n 0) (vector :uint8 (repeat 0 :n 4)))"), "(() () [:uint8 0 0 0 0])");
-    assert_eq!(load(&format!("(length (repeat 'a :n {LONG}))")), digits(LONG));
-}
-
-#[test]
-fn repeat_takes_a_value_and_a_count() {
-    for (call, error) in [
-        ("(repeat '(a) :n -1)", "count below 0: -1"),
-        ("(repeat '(a) :n 2.0)", "not of type :int: 2.0"),
-        ("(repeat '(a) 2)", "not a keyword: 2"),
-        ("(repeat)", "wrong number of arguments: repeat"),
-    ] {
+    assert_eq!(load("(list (repeat 'a) (collect (zip '(x y) (repeat 0))) (vector :uint8 (take (repeat 7) 2)))"), "(#[generator in #/repeat] ((x 0) (y 0)) [:uint8 7 7])");
+    assert_eq!(load(&format!("(length (collect (take (repeat 'a) {LONG})))")), digits(LONG));
+    for (call, error) in [("(repeat 'a :n 2)", "wrong number of arguments: repeat"), ("(repeat)", "wrong number of arguments: repeat")] {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
     }
 }
 
 #[test]
-fn produce_evaluates_a_form_a_count_of_times_and_gives_its_values() {
+fn produce_gives_a_generator_evaluating_its_form_for_each_item() {
     for (form, shown) in [
-        ("(list (produce 1 :n 3) (produce 1) (produce 1 :n 0))", "((1 1 1) () ())"),
-        ("(let ((n 0)) (produce (set n (+ n 1)) :n 4))", "(1 2 3 4)"),
-        ("(let ((calls 0)) (list (produce 'x :n (begin (set calls (+ calls 1)) 2)) calls))", "((x x) 1)"),
-        ("(let ((g (generator '(a b c)))) (produce (next g) :n 2))", "(a b)"),
-        ("(fn f () (produce (return f 7) :n 3)) (f)", "7"),
-        ("(let ((made 5)) (produce made :n 2))", "(5 5)"),
-        ("(fn reverse (x) 'mine) (produce 1 :n 2)", "(1 1)"),
+        ("(collect (take (produce 1) 3))", "(1 1 1)"),
+        ("(let ((n 0)) (collect (take (produce (set n (+ n 1))) 4)))", "(1 2 3 4)"),
+        ("(let ((n 0) (g (produce (set n (+ n 1))))) (list n (next g) n))", "(0 1 1)"),
+        ("(let ((g (generator '(a b c)))) (collect (take (produce (next g)) 2)))", "(a b)"),
+        ("(let (((a b) (collect (take (produce 5) 2)))) (+ a b))", "10"),
+        ("(fn f () (call (produce (return f 7)) 0)) (f)", "7"),
+        ("(let ((end 9)) (collect (take (produce end) 2)))", "(9 9)"),
+        ("(fn reverse (x) 'mine) (collect (take (produce 1) 2))", "(1 1)"),
     ] {
         assert_eq!(load(form), shown, "{form}");
     }
-    assert_eq!(load(&format!("(length (produce 'a :n {LONG}))")), digits(LONG));
-}
-
-#[test]
-fn produce_takes_a_form_and_a_count() {
-    for (call, error) in [
-        ("(produce 1 :n -1)", "count below 0: -1"),
-        ("(produce 1 :n 2.0)", "not of type :int: 2.0"),
-        ("(produce 1 2)", "malformed produce"),
-        ("(produce)", "malformed produce"),
-    ] {
-        assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
+    for call in ["(produce 1 :n 2)", "(produce)", "(produce 1 2)"] {
+        assert_eq!(load(&format!("(list\n  {call})")), "2:3: malformed produce", "{call}");
     }
 }
 

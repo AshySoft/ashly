@@ -494,11 +494,8 @@
                      (call sorted end))))
       (inner sort series (if (= by 'identity) false (map by (collect series))) reverse)))
 
-(fn repeat (value :n 0)
-  (let ((made ()))
-    (for (_ (inner natural n))
-      (set made (cons value made)))
-    made))
+(fn repeat (value)
+  (generator (fn (end) value)))
 
 (fn cycle (series)
   (let ((source (if (fn? series) (for (_ series) ()) (generator series))) (seen ()) (around ()) (left ()))
@@ -630,12 +627,9 @@
 (fn sleep (seconds)
   (inner sleep seconds))
 
-(macro produce (form :n 0)
-  (with-gensyms (made turn)
-    `(let ((,made ()))
-       (for (,turn (inner natural ,n))
-         (set ,made (cons ,form ,made)))
-       (reverse ,made))))
+(macro produce (form)
+  (with-gensyms (end)
+    `(generator (fn (,end) ,form))))
 
 (macro time (form)
   (with-gensyms (start value)

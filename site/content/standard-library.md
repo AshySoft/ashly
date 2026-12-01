@@ -244,7 +244,7 @@ user> (#file/size "songs/elf.txt")
 3
 user> (#file/byte "songs/elf.txt" 0)
 69
-user> (#file/read (vector :uint8 (repeat 0 :n 3)) "songs/elf.txt" 0)
+user> (#file/read (fill :uint8 3) "songs/elf.txt" 0)
 [:uint8 69 108 102]
 user> (join (map 'character #1))
 "Elf"
@@ -276,10 +276,10 @@ A name that isn't valid UTF-8 can't be a string, so [`#file/list`](#file-list) a
 Fills the buffer, a `:uint8` [vector](@/core-reference.md#vectors), with the file's bytes from the position on, as many as the buffer holds, and gives it back. When nothing else holds the buffer, as when a variable is set to a read of itself, the bytes go over the buffer's own memory, so a loop reading a large file in pieces makes no new vector after its first. When something else holds it, that stays as it was and the read gives a new vector. A buffer reaching past the file's end is an error, so read the last piece into a shorter buffer, sized with [`#file/size`](#file-size).
 
 ```ashly
-(load /file)                                                   ; true
-(#file/read (vector :uint8 (repeat 0 :n 2)) "songs/elf.txt" 1)  ; [:uint8 108 102]
-(#file/read (vector :uint8 (repeat 0 :n 2)) "songs/elf.txt" 2)  ; error: no such byte in songs/elf.txt: 3
-(#file/read [1 2] "songs/elf.txt" 0)                           ; error: not of type (vector :uint8): [1 2]
+(load /file)                                    ; true
+(#file/read (fill :uint8 2) "songs/elf.txt" 1)  ; [:uint8 108 102]
+(#file/read (fill :uint8 2) "songs/elf.txt" 2)  ; error: no such byte in songs/elf.txt: 3
+(#file/read [1 2] "songs/elf.txt" 0)            ; error: not of type (vector :uint8): [1 2]
 ```
 
 ### `(#file/byte path position)` {#file-byte}

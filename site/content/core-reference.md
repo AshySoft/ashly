@@ -1621,11 +1621,11 @@ user> (range 1 5)
 [`(range first last :by 1)`](#range)
 : The integers from one to another
 
-[`(repeat value :n 0)`](#repeat)
-: A list of copies of the value
+[`(repeat value)`](#repeat)
+: The value again and again, without end
 
-[`(produce form :n 0)`](#produce)
-: A list of the form's values, evaluated again each time
+[`(produce form)`](#produce)
+: The form's value, evaluated again for each item, without end
 
 [`(zip series more...)`](#zip)
 : Rows of one item from each
@@ -1722,28 +1722,25 @@ Gives a list of the integers from the first to the last, both included, `:by` ap
 (range 5 1)         ; ()
 ```
 
-### `(repeat value :n 0)` {#repeat}
+### `(repeat value)` {#repeat}
 
-Gives a list of `:n` copies of the value, whatever it is. For a vector of copies, use [`fill`](#fill). To evaluate a form again for each item, use [`produce`](#produce). To go around a series' items, use [`cycle`](#cycle).
+Gives a [generator](#generators) of the value, whatever it is, again and again without end. [`take`](#take) gives as many as you want, and [`collect`](#collect) makes them a list. For a vector of copies, use [`fill`](#fill). To evaluate a form again for each item, use [`produce`](#produce). To go around a series' items, use [`cycle`](#cycle).
 
 ```ashly
-(repeat 0 :n 3)               ; (0 0 0)
-(repeat '(a b) :n 2)          ; ((a b) (a b))
-(join (take (cycle "-") 5))   ; "-----"
-(repeat 'a)                   ; ()
-(repeat 'a :n -1)             ; error: count below 0: -1
+(collect (take (repeat 0) 3))       ; (0 0 0)
+(collect (take (repeat '(a b)) 2))  ; ((a b) (a b))
+(collect (zip '(x y) (repeat 0)))   ; ((x 0) (y 0))
+(join (take (cycle "-") 5))         ; "-----"
 ```
 
-### `(produce form :n 0)` {#produce}
+### `(produce form)` {#produce}
 
-Macro. Evaluates the form `:n` times, one after another, and gives a list of its values. `:n` is evaluated once, before the form. The form runs where the call stands, as a loop's forms do, so it reaches the variables and [blocks](#block) around it.
+Macro. Gives a [generator](#generators) without end that evaluates the form for each item asked of it, and gives its value. [`take`](#take) gives as many as you want, and [`collect`](#collect) makes them a list. The form runs inside the generator when an item is asked for, so it sets the variables around it, and a [`return`](#block) in it leaves only a block still running then.
 
 ```ashly
-(produce 'a :n 3)                                         ; (a a a)
-(let ((n 0)) (produce (set n (+ n 1)) :n 4))              ; (1 2 3 4)
-(let ((g (generator '(x y z)))) (produce (next g) :n 2))  ; (x y)
-(produce 'a)                                              ; ()
-(produce 'a :n -1)                                        ; error: count below 0: -1
+(let ((n 0)) (collect (take (produce (set n (+ n 1))) 4)))              ; (1 2 3 4)
+(let ((g (generator '(x y z)))) (collect (take (produce (next g)) 2)))  ; (x y)
+(let (((a b) (collect (take (produce 5) 2)))) (+ a b))                  ; 10
 ```
 
 ### `(zip series more...)` {#zip}

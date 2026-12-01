@@ -215,7 +215,7 @@ fn put_of_a_long_vector_reaches_across_leaves() {
             "(999 0 19_999 21_000 1_000)",
         ),
         (
-            "(= (put (vector :uint8 (repeat 0 :n 30000)) 9000 (vector :uint8 (repeat 9 :n 15000))) (append (vector :uint8 (repeat 0 :n 9000)) (repeat 9 :n 15000)... (repeat 0 :n 6000)...))",
+            "(= (put (fill :uint8 30000) 9000 (fill :uint8 15000 :with 9)) (append (fill :uint8 9000) (collect (take (repeat 9) 15000))... (collect (take (repeat 0) 6000))...))",
             "true",
         ),
         (

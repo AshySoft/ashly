@@ -37,7 +37,7 @@ fn file_is_loaded_by_a_file_that_asks_for_it() {
 fn read_fills_a_buffer_with_the_files_bytes_from_a_position() {
     let long = format!("{}/long.bin", made("read"));
     for (length, at) in [(0, 0), (1, 0), (5, 3), (8192, 0), (8193, 1), (16_384, 100), (LENGTH - 7, 7), (0, LENGTH)] {
-        let read = format!("(#file/read (vector :uint8 (repeat 0 :n {length})) {long:?} {at})");
+        let read = format!("(#file/read (fill :uint8 {length}) {long:?} {at})");
         let wanted = format!("(vector :uint8 (map (fn (i) (mod (+ i {at}) 251)) {length}))");
         assert_eq!(file(&format!("(= {read} {wanted})")), "true", "{length} {at}");
     }
@@ -52,7 +52,7 @@ fn byte_gives_the_byte_at_a_position() {
 #[test]
 fn reading_below_zero_or_past_the_end_is_missing() {
     let long = format!("{}/long.bin", made("past"));
-    let buffer = |length: usize| format!("(vector :uint8 (repeat 0 :n {length}))");
+    let buffer = |length: usize| format!("(fill :uint8 {length})");
     for (read, at) in [
         (format!("(#file/read {} {long:?} 19999)", buffer(2)), "20_000"),
         (format!("(#file/read {} {long:?} 20001)", buffer(0)), "20_001"),
@@ -159,15 +159,15 @@ fn a_buffer_nothing_else_holds_is_written_over_and_a_held_one_is_left_alone() {
         _ => panic!("a vector"),
     };
     let text = format!(
-        "(load /file) (let ((v (vector :uint8 (repeat 0 :n 9000)))) (fn change () (set v (#file/read v {long:?} 3))) (fn held () v)) (held)"
+        "(load /file) (let ((v (fill :uint8 9000))) (fn change () (set v (#file/read v {long:?} 3))) (fn held () v)) (held)"
     );
     let before = address(interpreter.load(&text));
     assert_eq!(address(interpreter.load("(change)")), before);
     let held = interpreter.load("(held)");
     assert_ne!(address(interpreter.load("(change)")), address(held));
-    let shared = format!("(let ((a (vector :uint8 (repeat 0 :n 3))) (b a)) (list (#file/read a {long:?} 1) b))");
+    let shared = format!("(let ((a (fill :uint8 3)) (b a)) (list (#file/read a {long:?} 1) b))");
     assert_eq!(file(&shared), "([:uint8 1 2 3] [:uint8 0 0 0])");
-    let zeros = "(vector :uint8 (repeat 0 :n 20000))";
+    let zeros = "(fill :uint8 20000)";
     let pattern = "(vector :uint8 (map (fn (i) (mod i 251)) 16384))";
     let sliced =
         format!("(let ((a {zeros})) (list (= (#file/read (slice a :to 16384) {long:?} 0) {pattern}) (= a {zeros})))");
@@ -179,7 +179,7 @@ fn a_variable_keeps_its_buffer_when_reading_is_an_error() {
     let long = format!("{}/long.bin", made("kept"));
     let mut interpreter = interpreter();
     let text = format!(
-        "(load /file) (let ((v (vector :uint8 (repeat 7 :n 3)))) (fn change () (set v (#file/read v {long:?} 19999))) (fn held () v))"
+        "(load /file) (let ((v (fill :uint8 3 :with 7))) (fn change () (set v (#file/read v {long:?} 19999))) (fn held () v))"
     );
     assert!(interpreter.load(&text).is_ok());
     assert!(interpreter.load("(change)").is_err());

@@ -164,7 +164,7 @@
         (error "not a Musepack file"))))
 
 (fn bytes (path at count)
-  (#file/read (vector :uint8 (repeat 0 :n count)) path at))
+  (#file/read (fill :uint8 count) path at))
 
 (fn zero-after (byte at)
   (if (= (call byte at) 0) at (zero-after byte (+ at 1))))

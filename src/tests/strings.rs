@@ -26,7 +26,7 @@ fn string_gives_any_other_value_as_it_prints() {
         r#"("(1 \"a\" :b)" "{a \"b\"}" "'x")"#
     );
     assert_eq!(load("(fn f () 1) (string (fn () 1))"), "\"#[function]\"");
-    assert_eq!(load(&format!("(length (string (repeat 1 :n {LONG})))")), digits(2 * LONG + 1));
+    assert_eq!(load(&format!("(length (string (collect (take (repeat 1) {LONG}))))")), digits(2 * LONG + 1));
 }
 
 #[test]

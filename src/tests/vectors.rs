@@ -132,7 +132,7 @@ fn fill_makes_a_vector_of_one_value_at_every_position() {
         ("(fill :uint64 4)", "[:uint64 0 0 0 0]"),
         ("(fill :uint32 2 :with 0xff000000)", "[:uint32 4_278_190_080 4_278_190_080]"),
         ("(list (fill :float 2 :with 1) (fill :int8 0))", "([1.0 1.0] [:int8])"),
-        ("(let ((v (fill :int16 20000 :with -3))) (list (length v) (= v (vector :int16 (repeat -3 :n 20000)))))", "(20_000 true)"),
+        ("(let ((v (fill :int16 20000 :with -3))) (list (length v) (= v (vector :int16 (take (repeat -3) 20000)))))", "(20_000 true)"),
         ("(fill :uint8 -1)", "1:1: count below 0: -1"),
         ("(fill :uint8 2 :with 300)", "1:1: out of range for uint8: 300"),
         ("(fill :uint8 2 :with 1.5)", "1:1: not of type :int: 1.5"),
@@ -282,7 +282,7 @@ fn a_long_vector_reads_back_every_element() {
             "(= (vector :int16 (collect 15000)) (vector :float 15000) (append (vector :int16 7500) (vector :int16 (range 7500 14999))...))",
             "true",
         ),
-        ("(let ((v (vector :uint8 (repeat 0 :n 70000)))) (list (length v) (has? v 1)))", "(70_000 false)"),
+        ("(let ((v (vector :uint8 (take (repeat 0) 70000)))) (list (length v) (has? v 1)))", "(70_000 false)"),
         (
             "(= (reverse (reverse (vector :float 2000))) (vector :float 2000) (slice (vector :int64 3000) :to 2000))",
             "true",
