@@ -86,19 +86,20 @@
 
 (defconst ashly-core-functions
   '("*" "+" "-" "/" "<" "<=" "=" ">" ">=" "abs" "alist?" "alpha?" "alphanumeric?" "always" "any?"
-    "append" "ascii?" "boolean?" "broadcast" "call" "ceiling" "chain" "collect" "cons" "count" "cut"
-    "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until" "drop-while" "empty?"
-    "ends-with?" "error" "even?" "every?" "expand" "expand-all" "expt" "filter" "find" "first"
-    "flatten" "float" "float?" "floor" "fn?" "format" "gcd" "generator" "generator?" "gensym" "get"
-    "get-each" "group-types" "has-key?" "has?" "identity" "int" "int16" "int32" "int64" "int8" "int?"
-    "interleave" "is" "join" "keys" "keyword" "keyword?" "lcm" "length" "list" "list?" "listed"
-    "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next" "not" "nth" "number" "number?"
-    "odd?" "once" "only" "pad" "pairs" "partition" "plist?" "plus?" "position" "print" "put"
-    "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace" "rest" "reverse" "round" "search"
-    "separate" "sign" "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "string" "string?"
-    "symbol" "symbol?" "table" "table?" "take" "take-until" "take-while" "title-case" "trim" "type"
-    "type-group?" "type-groups" "type?" "uint16" "uint32" "uint64" "uint8" "up-case" "uppercase?"
-    "values" "vector" "vector-type" "vector?" "whitespace?" "with" "without" "zero?" "zip" "~=")
+    "append" "ascii?" "boolean?" "broadcast" "call" "ceiling" "chain" "character" "code" "collect"
+    "cons" "count" "cut" "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until"
+    "drop-while" "empty?" "ends-with?" "error" "even?" "every?" "expand" "expand-all" "expt" "filter"
+    "find" "first" "flatten" "float" "float?" "floor" "fn?" "format" "gcd" "generator" "generator?"
+    "gensym" "get" "get-each" "group-types" "has-key?" "has?" "identity" "int" "int16" "int32"
+    "int64" "int8" "int?" "interleave" "is" "join" "keys" "keyword" "keyword?" "lcm" "length" "list"
+    "list?" "listed" "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next" "not" "nth"
+    "number" "number?" "odd?" "once" "only" "pad" "pairs" "partition" "plist?" "plus?" "position"
+    "print" "put" "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace" "rest" "reverse"
+    "round" "search" "separate" "sign" "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "string"
+    "string?" "symbol" "symbol?" "table" "table?" "take" "take-until" "take-while" "title-case"
+    "trim" "type" "type-group?" "type-groups" "type?" "uint16" "uint32" "uint64" "uint8" "up-case"
+    "uppercase?" "values" "vector" "vector-type" "vector?" "whitespace?" "with" "without" "zero?"
+    "zip" "~=")
   "Functions of core, kept current by the ashly names check.")
 
 (defconst ashly-core-constants
@@ -133,6 +134,11 @@
     ("#bits/string" "(#bits/string integer :length 1)")
     ("#bits/wide*" "(#bits/wide* a b :length 64)")
     ("#bits/xor" "(#bits/xor integer...)")
+    ("#file/byte" "(#file/byte path position)")
+    ("#file/directory?" "(#file/directory? path)")
+    ("#file/list" "(#file/list path)")
+    ("#file/read" "(#file/read buffer path position)")
+    ("#file/size" "(#file/size path)")
     ("#math/acos" "(#math/acos number)")
     ("#math/acosh" "(#math/acosh number)")
     ("#math/asin" "(#math/asin number)")
@@ -146,6 +152,7 @@
     ("#math/sinh" "(#math/sinh number)")
     ("#math/tan" "(#math/tan angle)")
     ("#math/tanh" "(#math/tanh number)")
+    ("#os/arguments" "(#os/arguments)")
     ("#os/time" "(#os/time)")
     ("#os/urandom" "(#os/urandom count)")
     ("#random/int" "(#random/int limit)")
@@ -176,6 +183,8 @@
     ("case" "(case key clause more...)")
     ("ceiling" "(ceiling number)")
     ("chain" "(chain series)")
+    ("character" "(character code-point)")
+    ("code" "(code string)")
     ("collect" "(collect series)")
     ("compose" "(compose function more...)")
     ("cons" "(cons value list)")
