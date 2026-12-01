@@ -81,7 +81,8 @@
   "Defining forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-core-macros
-  '("and" "compose" "dec" "inc" "once-only" "or" "partial" "time" "typecase" "until" "with-gensyms")
+  '("and" "compose" "dec" "inc" "once-only" "or" "partial" "produce" "time" "typecase" "until"
+    "with-gensyms")
   "Macros of core, kept current by the ashly names check.")
 
 (defconst ashly-core-functions
@@ -281,6 +282,7 @@
     ("plus?" "(plus? number)")
     ("position" "(position function series)")
     ("print" "(print value :end \"\\n\")")
+    ("produce" "(produce form :n 0)")
     ("put" "(put holder key more... value)")
     ("put-nth" "(put-nth sequence index value)")
     ("quote" "(quote form)")
