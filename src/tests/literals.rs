@@ -157,10 +157,8 @@ fn expand_all_expands_the_values_of_a_table() {
 }
 
 #[test]
-fn a_table_is_no_function_parameter_or_name() {
+fn a_table_is_no_function_or_clause() {
     assert_eq!(load("({:a 1} 2)"), "1:1: not a name: {:a 1}");
-    assert_eq!(load("(fn f ({a b}) 1)"), "1:7: not a name: {a b}");
-    assert_eq!(load("(let (({a b} 1)) 1)"), "1:7: not a name: {a b}");
     assert_eq!(load("(case 1 ({} 1))"), "1:9: malformed case");
 }
 

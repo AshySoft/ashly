@@ -171,6 +171,7 @@ impl Liveness {
         match target {
             Target::Name(local) => bind(local, live),
             Target::List(parameters) | Target::Vector(parameters) => self.parameters(parameters, live),
+            Target::Table(keyed) => keyed.targets.iter().rev().for_each(|target| self.target(target, live)),
         }
     }
 

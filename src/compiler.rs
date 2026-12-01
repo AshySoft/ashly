@@ -170,6 +170,7 @@ impl<'a> Compiler<'a> {
             | Slow::Throw(_)
             | Slow::Return => (0, 1),
             Slow::Match { required, tail, .. } => (required + usize::from(tail == Tail::Rest), 1),
+            Slow::MatchTable { count, .. } => (count, 1),
             Slow::Arithmetic { .. } | Slow::Compare { .. } | Slow::Cons(_) | Slow::Print | Slow::Path(_) => (1, 2),
             Slow::Drop(values) | Slow::Unwind { values, .. } => (0, values),
             Slow::Builtin { count, .. }
@@ -230,6 +231,7 @@ impl<'a> Compiler<'a> {
                 | Slow::Fill(_)
                 | Slow::Missing(_)
                 | Slow::Match { .. }
+                | Slow::MatchTable { .. }
                 | Slow::EndKeys
         );
         let builds = matches!(
@@ -1117,6 +1119,10 @@ impl<'a> Compiler<'a> {
                     self.emit(Slow::Take(slot), at);
                     self.matched(parameters, at, called, None, true);
                 }
+                Target::Table(keyed) => {
+                    self.emit(Slow::Take(slot), at);
+                    self.matched_table(&keyed.keys, &keyed.targets, at, called);
+                }
             }
         }
     }
@@ -1138,6 +1144,13 @@ impl<'a> Compiler<'a> {
         }
         self.placed(required, from, at, called);
         self.keys(keys, at, called);
+    }
+
+    fn matched_table(&mut self, keys: &[Value], targets: &[Target], at: Position, called: bool) {
+        let from = self.state().depth - 1;
+        let keys = push(&mut self.state().code.tables, keys.into());
+        self.emit(Slow::MatchTable { keys, count: targets.len(), called }, at);
+        self.placed(targets, from, at, called);
     }
 
     fn keys(&mut self, keys: &[Key], at: Position, called: bool) {
@@ -1178,6 +1191,7 @@ impl<'a> Compiler<'a> {
             Target::Name(local) => self.declare(local, at),
             Target::List(parameters) => self.matched(parameters, at, called, None, false),
             Target::Vector(parameters) => self.matched(parameters, at, called, None, true),
+            Target::Table(keyed) => self.matched_table(&keyed.keys, &keyed.targets, at, called),
         }
     }
 

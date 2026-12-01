@@ -187,6 +187,15 @@ fn a_pattern_a_macro_nests_past_the_readers_limit_is_refused() {
 }
 
 #[test]
+fn a_pattern_in_braces_a_macro_nests_past_the_readers_limit_is_refused() {
+    let nest = "(fn nest (n x) (if (= n 0) x (nest (- n 1) (table :k x))))";
+    let text = format!("{nest} (macro m () (list 'let (list (list (nest 1001 'a) 1)) 1))\n(m)");
+    assert_eq!(load(&text), "2:1: lists nested more than 1_000 deep");
+    let text = format!("{nest} (macro m () (list 'let (list (list (nest 990 'a) (nest 990 1))) 'a))\n(m)");
+    assert_eq!(load(&text), "1");
+}
+
+#[test]
 fn an_underscore_may_be_named_any_number_of_times_and_is_the_last_of_them() {
     assert_eq!(load("(let (((_ v) '(key value))) v)"), "value");
     assert_eq!(load("(let (((_ _ v (_ _)) '(1 2 3 (4 5)))) (list v _))"), "(3 5)");
@@ -245,4 +254,34 @@ fn a_pattern_in_brackets_holds_names_and_a_rest_alone() {
     ] {
         assert_eq!(load(form), "1:7: malformed pattern", "{form}");
     }
+}
+
+#[test]
+fn a_pattern_in_braces_takes_a_table_apart_by_key() {
+    for (form, shown) in [
+        ("(let (({:a a :c c} {:a 1 :b 2 :c 3})) (list a c))", "(1 3)"),
+        ("(let (({:c c :a a} {:a 1 :c 3})) (list a c))", "(1 3)"),
+        ("(let (({name n \"k\" v 2 w} {name \"elf\" \"k\" 1 2 3})) (list n v w))", "(\"elf\" 1 3)"),
+        (
+            "(let (({:pos [x y] :stats {:hp hp} :tags (t more...)} {:pos [1 2] :stats {:hp 9} :tags '(a b c)})) (list x y hp t more))",
+            "(1 2 9 a (b c))",
+        ),
+        ("(fn f ({:x x} {:y y}) (+ x y)) (f {:x 1} {:y 2})", "3"),
+        ("(let ((seen ())) (for ((k {:hp hp}) {orc {:hp 3} elf {:hp 4}}) (set seen (cons (list k hp) seen))) seen)", "((elf 4) (orc 3))"),
+        ("(macro m ({:a a}) a) (m {:a 7})", "7"),
+        ("(let (({:a _ :b _} {:a 1 :b 2})) _)", "2"),
+    ] {
+        assert_eq!(load(form), shown, "{form}");
+    }
+    for (form, value) in [("{:a a :d d} {:a 1}", "{:a 1}"), ("{:a a} '(:a 1)", "(:a 1)"), ("{:a a} 5", "5")] {
+        assert_eq!(load(&format!("(let (({form})) a)")), format!("1:7: does not match its pattern: {value}"), "{form}");
+    }
+    assert_eq!(load("(fn f ({:a a}) a)\n(f {:b 1})"), "2:1: does not match its pattern: {:b 1}");
+}
+
+#[test]
+fn a_pattern_in_braces_holds_a_name_or_a_pattern_under_each_key() {
+    assert_eq!(load("(let (({} {:a 1})) 1)"), "1:7: malformed pattern");
+    assert_eq!(load("(let (({:a 1} {:a 1})) 1)"), "1:7: not a name: 1");
+    assert_eq!(load("(let (({:a a :b a} {:a 1 :b 2})) a)"), "1:7: named twice: a");
 }

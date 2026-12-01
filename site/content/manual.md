@@ -650,6 +650,17 @@ user> (let (((name :hp 1) '("troll" :hp 40))) (list name hp))
 ("troll" 40)
 ```
 
+A pattern in braces is written like a table and takes a table or a record apart by key. Keys it doesn't name are ignored, and a key it names that is missing is an error:
+
+```ashly-repl
+user> (let (({:name name :hp hp} {:name "orc" :hp 12 :mp 0})) (list name hp))
+("orc" 12)
+user> (let (({:pos [x y]} {:pos [3 4]})) (+ x y))
+7
+user> (let (({:mp mp} {:hp 12})) mp)
+1:7: does not match its pattern: {:hp 12}
+```
+
 Going over a table gives you each entry as a `(key value)` list, which a pattern takes apart. The same pattern works as a parameter of a function you hand to `map`, or of one you define:
 
 ```ashly-repl

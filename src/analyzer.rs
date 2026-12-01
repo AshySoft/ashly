@@ -172,6 +172,12 @@ pub(crate) enum Target {
     Name(Rc<Local>),
     List(Box<Parameters>),
     Vector(Box<Parameters>),
+    Table(Box<Keyed>),
+}
+
+pub(crate) struct Keyed {
+    pub(crate) keys: Box<[Value]>,
+    pub(crate) targets: Box<[Target]>,
 }
 
 pub(crate) struct Key {
@@ -198,7 +204,7 @@ impl Target {
     pub(crate) fn name(&self) -> Option<&Rc<Local>> {
         match self {
             Self::Name(local) => Some(local),
-            Self::List(_) | Self::Vector(_) => None,
+            Self::List(_) | Self::Vector(_) | Self::Table(_) => None,
         }
     }
 }
@@ -772,7 +778,7 @@ impl<'a> Analyzer<'a> {
 
     fn binding(&mut self, binding: &Value, at: Position, form: &'static str) -> Analysis<Binding> {
         let Some(&[target, value]) = written(binding).as_deref() else { return malformed(form, at) };
-        if matches!(target, Value::Cons(_)) {
+        if matches!(target, Value::Cons(_) | Value::Table(_)) {
             let value = self.form(value, at, Place::Inner)?;
             return Ok(Binding { target: self.target(target, at, &mut HashSet::new(), Shape::Pattern)?, value, at });
         }
@@ -1453,6 +1459,9 @@ impl<'a> Analyzer<'a> {
         names: &mut HashSet<Symbol>,
         shape: Shape,
     ) -> Analysis<Target> {
+        if let Value::Table(table) = parameter {
+            return self.table_pattern(table, at, names);
+        }
         if let Value::Cons(cell) = parameter {
             if is_vector(&cell.first) {
                 return self.vector_pattern(&cell.rest, at, names);
@@ -1464,6 +1473,20 @@ impl<'a> Analyzer<'a> {
         }
         let name = parameter_name(parameter, at, names, shape)?;
         Ok(Target::Name(self.local(name)))
+    }
+
+    fn table_pattern(&mut self, table: &Table, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Target> {
+        if table.length() == 0 {
+            return malformed(Shape::Pattern.label(), at);
+        }
+        self.descend(at)?;
+        let (mut keys, mut targets) = (Vec::with_capacity(table.length()), Vec::with_capacity(table.length()));
+        for (key, value) in table.entries() {
+            keys.push(key.clone());
+            targets.push(self.target(value, at, names, Shape::Pattern)?);
+        }
+        self.depth -= 1;
+        Ok(Target::Table(Box::new(Keyed { keys: keys.into(), targets: targets.into() })))
     }
 
     fn vector_pattern(&mut self, parts: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Target> {

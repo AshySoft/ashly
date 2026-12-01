@@ -193,6 +193,23 @@ impl Machine {
         fits
     }
 
+    fn matched_table(&mut self, value: &Value, keys: &[Value]) -> bool {
+        let start = self.stack.len();
+        for key in keys {
+            let found = match value {
+                Value::Table(table) => table.get(key).ok().flatten().cloned(),
+                Value::Record(record) => record.get(key).ok(),
+                _ => None,
+            };
+            let Some(found) = found else {
+                self.cut(start);
+                return false;
+            };
+            self.stack.push(found);
+        }
+        true
+    }
+
     fn matched(&mut self, value: &Value, required: usize, tail: Tail) -> bool {
         let start = self.stack.len();
         let mut rest = value;
@@ -1398,6 +1415,12 @@ impl Interpreter {
             Slow::Missing(keyword) => {
                 let keyword = Value::Keyword(code.symbols[keyword].clone());
                 return Err(self.fail_binding(Fault::NotGiven(culprit(keyword)), true));
+            }
+            Slow::MatchTable { keys, called, .. } => {
+                let value = m.pop();
+                if !m.matched_table(&value, &code.tables[keys]) {
+                    return Err(self.fail_binding(Fault::NoMatch(culprit(&value)), called));
+                }
             }
             Slow::Match { required, tail, called, vector } => {
                 let value = m.pop();

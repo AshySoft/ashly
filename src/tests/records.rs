@@ -101,6 +101,18 @@ fn a_malformed_definition_is_refused() {
 }
 
 #[test]
+fn a_pattern_in_braces_takes_a_record_apart_by_its_fields() {
+    let orc = "(record orc (hp :uint8) (name :default \"orc\") (at (vector :float x y)))";
+    for (form, shown) in [
+        ("(let (({:hp h :name n} (orc :hp 5))) (list h n))", "(5 \"orc\")"),
+        ("(let (({:x x :y y} (orc :at [1 2]))) (list x y))", "(1.0 2.0)"),
+        ("(let (({:mp m} (orc))) m)", "1:79: does not match its pattern: #[user/orc :hp 0 :name \"orc\" :at [0.0 0.0]]"),
+    ] {
+        assert_eq!(load(&format!("{orc} {form}")), shown, "{form}");
+    }
+}
+
+#[test]
 fn a_record_is_read_by_its_fields_names() {
     each(&[
         ("(get (point :x 3) :y)", "6"),

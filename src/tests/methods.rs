@@ -80,6 +80,8 @@ fn a_method_takes_what_a_function_takes() {
         ("(method f (_ [:int _]) 1) (f 1 2)", "1"),
         ("(method f ([orc (a b)]) 1) (f o)", "4:28: does not match its pattern: #[user/orc :hp 1]"),
         ("(method f ([:vector [w h]]) (* w h)) (list (f [3 4]) (f [:uint8 5 6]))", "(12 30)"),
+        ("(method f ([orc {:hp hp}]) hp) (f (orc :hp 7))", "7"),
+        ("(method f ({:hp hp}) hp) (list (f o) (f {:hp 2}))", "(1 2)"),
         ("(method f ([:vector [w h]]) 1) (f '(3 4))", "4:32: no method: f of :list"),
         ("(method f ([:vector [w h]]) 1) (f [3])", "4:32: does not match its pattern: [3]"),
         ("(method f (x) (return f 5)) (f 1)", "5"),

@@ -164,6 +164,7 @@ pub(crate) enum Slow {
     Whole { whole: usize, target: usize },
     Fill(usize),
     Match { required: usize, tail: Tail, called: bool, vector: bool },
+    MatchTable { keys: usize, count: usize, called: bool },
     EndKeys,
 }
 
@@ -535,6 +536,7 @@ impl Code {
                 };
                 format!("match{} {required}{tail}", if vector { "-vector" } else { "" })
             }
+            Slow::MatchTable { count, .. } => format!("match-table {count}"),
             Slow::EndKeys => "end-keys".to_owned(),
         }
     }

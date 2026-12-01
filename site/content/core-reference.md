@@ -75,6 +75,7 @@ It also stands in the body of a `let` at the top of a script, where it closes ov
 | `(a :size 10)` | One, and after it `:size` with a value. Left out, `size` is 10. |
 | `((a b) c)` | Two, the first a list of two, taken apart. |
 | `([a b] c)` | Two, the first a vector of two, taken apart. |
+| `({:a a} c)` | Two, the first a table or a record with the key `:a`, taken apart. |
 
 ```ashly
 (fn show (a others...) (list a others))
@@ -91,9 +92,12 @@ It also stands in the body of a `let` at the top of a script, where it closes ov
 (flip [3 4])                   ; [4 3]
 (fn tail ([_ more...]) more)
 (tail [:uint8 1 2 3])          ; [:uint8 2 3]
+(fn named ({:name n}) n)
+(named {:name "elf" :hp 3})    ; "elf"
+(named {:hp 3})                ; error: does not match its pattern: {:hp 3}
 ```
 
-A default is evaluated at each call that leaves its keyword out, and sees the parameters before it. A rest parameter and keyword parameters never stand in one list. A list in place of a name is a pattern. It is written as a parameter list is and matches a list as the parameters match a call's arguments. A rest in it is a list. A pattern in brackets matches a vector instead, and holds only names and a rest, which is a vector of the same type. Neither matches the other's kind. `_` is a name for what you do not need, and may be used any number of times.
+A default is evaluated at each call that leaves its keyword out, and sees the parameters before it. A rest parameter and keyword parameters never stand in one list. A list in place of a name is a pattern. It is written as a parameter list is and matches a list as the parameters match a call's arguments. A rest in it is a list. A pattern in brackets matches a vector instead, and holds only names and a rest, which is a vector of the same type. Neither matches the other's kind. A pattern in braces is written as a table is, with a name or a pattern under each key, and takes a table or a [record](#records) apart by key. It ignores other keys, and a key it names that is missing is an error. `_` is a name for what you do not need, and may be used any number of times.
 
 ### `(method name (parameter...) form more...)` {#method}
 
@@ -123,7 +127,7 @@ Defining form, standing where [`fn`](#fn) may. Defines one method of a function,
 
 Arguments count from left to right, so a method closer on the first is run whatever the others are. A value is closer than a type, a type than a group, a group than one it is in, and any of these than a parameter that takes anything. Two groups that hold the argument's type, neither of them in the other, are an error at the call, which a method for the type itself settles.
 
-A number is chosen by `:int`, `:float` or `:number`. An integer's width, such as `:uint8`, and `:bigint` are refused in brackets, since an integer that grows past one would run another method, or none. A vector's type never changes, so a method may be chosen by one. Brackets in a method's parameters hold a type, so a vector's [pattern](#parameters) stands inside them after one, as `[:vector [w h]]`.
+A number is chosen by `:int`, `:float` or `:number`. An integer's width, such as `:uint8`, and `:bigint` are refused in brackets, since an integer that grows past one would run another method, or none. A vector's type never changes, so a method may be chosen by one. Brackets in a method's parameters hold a type, so a vector's [pattern](#parameters) stands inside them after one, as `[:vector [w h]]`. A pattern in braces stands alone or after a type, as `[orc {:hp hp}]`.
 
 ```ashly
 (method size ([:int n]) 'whole)                 ; #user/size
