@@ -3,10 +3,15 @@
   "scopeName": "source.ashly",
   "patterns": [
     {
+      "include": "#code"
+    }
+  ],
+  "repository": {
+    "comment": {
       "match": ";.*$",
       "name": "comment.line.semicolon.ashly"
     },
-    {
+    "string": {
       "begin": "\"",
       "end": "\"",
       "name": "string.quoted.double.ashly",
@@ -17,75 +22,32 @@
         }
       ]
     },
-    {
-      "match": "(\\()(fn|macro|method)\\s+([^\\s()\\[\\]{}\\\"'`,;]+)",
-      "captures": {
-        "2": {
-          "name": "keyword.control.ashly"
+    "atoms": {
+      "patterns": [
+        {
+          "match": "(?<![^\\s()\\[\\]{}'`,@])(true|false)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "name": "constant.language.ashly"
         },
-        "3": {
-          "name": "entity.name.function.ashly"
-        }
-      }
-    },
-    {
-      "match": "(\\()(var)\\s+([^\\s()\\[\\]{}\\\"'`,;]+)",
-      "captures": {
-        "2": {
-          "name": "keyword.control.ashly"
+        {
+          "match": "(?<![^\\s()\\[\\]{}'`,@]):[^\\s()\\[\\]{}\\\"'`,;]+",
+          "name": "constant.other.keyword.ashly"
         },
-        "3": {
-          "name": "variable.other.definition.ashly"
-        }
-      }
-    },
-    {
-      "match": "(\\()(record|type-group)\\s+([^\\s()\\[\\]{}\\\"'`,;]+)",
-      "captures": {
-        "2": {
-          "name": "keyword.control.ashly"
-        },
-        "3": {
-          "name": "entity.name.type.ashly"
-        }
-      }
-    },
-    {
-      "match": "(\\()(type\\-group|backquote|in\\-module|vector\\-of|method|record|return|begin|block|const|macro|quote|while|case|flet|load|for|let|set|try|fn|if)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
-      "captures": {
-        "2": {
-          "name": "keyword.control.ashly"
-        }
-      }
-    },
-    {
-      "match": "(\\()(#/)?(with\\-gensyms|once\\-only|typecase|compose|partial|produce|until|time|and|dec|inc|or)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
-      "captures": {
-        "2": {
+        {
+          "match": "(?<![^\\s()\\[\\]{}'`,@])#(?:[^\\s()\\[\\]{}\\\"'`,;/]*/)*",
           "name": "entity.name.namespace.ashly"
         },
-        "3": {
-          "name": "keyword.control.ashly"
-        }
-      }
-    },
-    {
-      "match": "(\\()(#/)?(alphanumeric\\?|starts\\-with\\?|group\\-types|type\\-group\\?|type\\-groups|vector\\-type|whitespace\\?|drop\\-until|drop\\-while|ends\\-with\\?|expand\\-all|generator\\?|interleave|lowercase\\?|take\\-until|take\\-while|title\\-case|uppercase\\?|broadcast|character|down\\-case|generator|partition|boolean\\?|decimals|distinct|get\\-each|has\\-key\\?|identity|keyword\\?|mismatch|position|separate|ceiling|collect|flatten|float32|float64|keyword|number\\?|put\\-nth|replace|reverse|string\\?|symbol\\?|up\\-case|vector\\?|without|alist\\?|alpha\\?|always|append|ascii\\?|digit\\?|empty\\?|every\\?|expand|false\\?|filter|float\\?|format|gensym|length|listed|minus\\?|number|plist\\?|reduce|remove|repeat|search|string|symbol|table\\?|uint16|uint32|uint64|values|vector|chain|count|cycle|error|even\\?|first|floor|int16|int32|int64|list\\?|pairs|plus\\?|print|range|round|sleep|slice|split|table|true\\?|type\\?|uint8|zero\\?|any\\?|call|code|cons|drop|expt|fill|find|has\\?|int8|int\\?|join|keys|list|next|odd\\?|once|only|rest|sign|sort|sqrt|take|trim|type|with|abs|cut|fn\\?|gcd|get|int|lcm|map|max|min|mod|not|nth|pad|put|rem|zip|<=|>=|is|\\~=|\\*|\\+|\\-|/|<|=|>)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
-      "captures": {
-        "2": {
-          "name": "entity.name.namespace.ashly"
+        {
+          "match": "(?<![^\\s()\\[\\]{}'`,@])(?:[-+]?(?:[0-9]+|[0-9]{1,3}(?:_[0-9]{3})+)(?:\\.[0-9]+f?)?|0x(?:[0-9a-fA-F]+|[0-9a-fA-F]{1,2}(?:_[0-9a-fA-F]{2})+|[0-9a-fA-F]{1,4}(?:_[0-9a-fA-F]{4})+)|0b(?:[01]+|[01]{1,4}(?:_[01]{4})+|[01]{1,8}(?:_[01]{8})+))(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "name": "constant.numeric.ashly"
         },
-        "3": {
-          "name": "support.function.ashly"
+        {
+          "match": "(?<=[^\\s(])\\.\\.\\.(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "name": "keyword.operator.spread.ashly"
         }
-      }
+      ]
     },
-    {
-      "match": "(?<![^\\s()\\[\\]{}'`,@])(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|false|true)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
-      "name": "constant.language.ashly"
-    },
-    {
-      "match": "(?<![^\\s()\\[\\]{}'`,@])(#/)(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+    "constant": {
+      "match": "(?<![^\\s()\\[\\]{}'`,@])(#/)?(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
       "captures": {
         "1": {
           "name": "entity.name.namespace.ashly"
@@ -95,21 +57,1039 @@
         }
       }
     },
-    {
-      "match": "(?<![^\\s()\\[\\]{}'`,@]):[^\\s()\\[\\]{}\\\"'`,;]+",
-      "name": "constant.other.keyword.ashly"
+    "quoted": {
+      "patterns": [
+        {
+          "match": "['`](?:#/)?(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
+        },
+        {
+          "begin": "'\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        },
+        {
+          "begin": "'\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        },
+        {
+          "begin": "'\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        },
+        {
+          "begin": "`\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#template"
+            }
+          ]
+        },
+        {
+          "begin": "`\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#template"
+            }
+          ]
+        },
+        {
+          "begin": "`\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#template"
+            }
+          ]
+        }
+      ]
     },
-    {
-      "match": "(?<![^\\s()\\[\\]{}'`,@])#(?:[^\\s()\\[\\]{}\\\"'`,;/]*/)*",
-      "name": "entity.name.namespace.ashly"
+    "data": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#atoms"
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        }
+      ]
     },
-    {
-      "match": "(?<![^\\s()\\[\\]{}'`,@])(?:[-+]?(?:[0-9]+|[0-9]{1,3}(?:_[0-9]{3})+)(?:\\.[0-9]+f?)?|0x(?:[0-9a-fA-F]+|[0-9a-fA-F]{1,2}(?:_[0-9a-fA-F]{2})+|[0-9a-fA-F]{1,4}(?:_[0-9a-fA-F]{4})+)|0b(?:[01]+|[01]{1,4}(?:_[01]{4})+|[01]{1,8}(?:_[01]{8})+))(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
-      "name": "constant.numeric.ashly"
+    "template": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "begin": ",@?(\\()(?:\\s*(?:(#/)?(with\\-gensyms|once\\-only|typecase|compose|partial|produce|until|time|and|dec|inc|or)|(type\\-group|backquote|in\\-module|vector\\-of|method|record|return|begin|block|const|macro|quote|while|case|flet|load|for|let|set|try|fn|if)|(#/)?(alphanumeric\\?|starts\\-with\\?|group\\-types|type\\-group\\?|type\\-groups|vector\\-type|whitespace\\?|drop\\-until|drop\\-while|ends\\-with\\?|expand\\-all|generator\\?|interleave|lowercase\\?|take\\-until|take\\-while|title\\-case|uppercase\\?|broadcast|character|down\\-case|generator|partition|boolean\\?|decimals|distinct|get\\-each|has\\-key\\?|identity|keyword\\?|mismatch|position|separate|ceiling|collect|flatten|float32|float64|keyword|number\\?|put\\-nth|replace|reverse|string\\?|symbol\\?|up\\-case|vector\\?|without|alist\\?|alpha\\?|always|append|ascii\\?|digit\\?|empty\\?|every\\?|expand|false\\?|filter|float\\?|format|gensym|length|listed|minus\\?|number|plist\\?|reduce|remove|repeat|search|string|symbol|table\\?|uint16|uint32|uint64|values|vector|chain|count|cycle|error|even\\?|first|floor|int16|int32|int64|list\\?|pairs|plus\\?|print|range|round|sleep|slice|split|table|true\\?|type\\?|uint8|zero\\?|any\\?|call|code|cons|drop|expt|fill|find|has\\?|int8|int\\?|join|keys|list|next|odd\\?|once|only|rest|sign|sort|sqrt|take|trim|type|with|abs|cut|fn\\?|gcd|get|int|lcm|map|max|min|mod|not|nth|pad|put|rem|zip|<=|>=|is|\\~=|\\*|\\+|\\-|/|<|=|>))(?=[\\s()\\[\\]{}\\\"'`,;]|$))?",
+          "beginCaptures": {
+            "2": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "3": {
+              "name": "keyword.control.ashly"
+            },
+            "4": {
+              "name": "keyword.control.ashly"
+            },
+            "5": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "6": {
+              "name": "support.function.ashly"
+            },
+            "1": {
+              "name": "punctuation.section.list.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "match": ",@?(#/)?(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "captures": {
+            "1": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "2": {
+              "name": "constant.language.ashly"
+            }
+          }
+        },
+        {
+          "begin": "`\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#template-2"
+            }
+          ]
+        },
+        {
+          "begin": "`\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#template-2"
+            }
+          ]
+        },
+        {
+          "begin": "`\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#template-2"
+            }
+          ]
+        },
+        {
+          "include": "#atoms"
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#template"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#template"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#template"
+            }
+          ]
+        }
+      ]
     },
-    {
-      "match": "(?<=[^\\s(])\\.\\.\\.(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
-      "name": "keyword.operator.spread.ashly"
+    "template-2": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "begin": ",@?\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#template"
+            }
+          ]
+        },
+        {
+          "begin": ",@?\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#template"
+            }
+          ]
+        },
+        {
+          "begin": ",@?\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#template"
+            }
+          ]
+        },
+        {
+          "include": "#atoms"
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#template-2"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#template-2"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#template-2"
+            }
+          ]
+        }
+      ]
+    },
+    "params": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "begin": "(?<=\\s|\\()(:[^\\s()\\[\\]{}\\\"'`,;]+)\\s+(\\()(?:\\s*(?:(#/)?(with\\-gensyms|once\\-only|typecase|compose|partial|produce|until|time|and|dec|inc|or)|(type\\-group|backquote|in\\-module|vector\\-of|method|record|return|begin|block|const|macro|quote|while|case|flet|load|for|let|set|try|fn|if)|(#/)?(alphanumeric\\?|starts\\-with\\?|group\\-types|type\\-group\\?|type\\-groups|vector\\-type|whitespace\\?|drop\\-until|drop\\-while|ends\\-with\\?|expand\\-all|generator\\?|interleave|lowercase\\?|take\\-until|take\\-while|title\\-case|uppercase\\?|broadcast|character|down\\-case|generator|partition|boolean\\?|decimals|distinct|get\\-each|has\\-key\\?|identity|keyword\\?|mismatch|position|separate|ceiling|collect|flatten|float32|float64|keyword|number\\?|put\\-nth|replace|reverse|string\\?|symbol\\?|up\\-case|vector\\?|without|alist\\?|alpha\\?|always|append|ascii\\?|digit\\?|empty\\?|every\\?|expand|false\\?|filter|float\\?|format|gensym|length|listed|minus\\?|number|plist\\?|reduce|remove|repeat|search|string|symbol|table\\?|uint16|uint32|uint64|values|vector|chain|count|cycle|error|even\\?|first|floor|int16|int32|int64|list\\?|pairs|plus\\?|print|range|round|sleep|slice|split|table|true\\?|type\\?|uint8|zero\\?|any\\?|call|code|cons|drop|expt|fill|find|has\\?|int8|int\\?|join|keys|list|next|odd\\?|once|only|rest|sign|sort|sqrt|take|trim|type|with|abs|cut|fn\\?|gcd|get|int|lcm|map|max|min|mod|not|nth|pad|put|rem|zip|<=|>=|is|\\~=|\\*|\\+|\\-|/|<|=|>))(?=[\\s()\\[\\]{}\\\"'`,;]|$))?",
+          "beginCaptures": {
+            "1": {
+              "name": "constant.other.keyword.ashly"
+            },
+            "2": {
+              "name": "punctuation.section.list.ashly"
+            },
+            "3": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "4": {
+              "name": "keyword.control.ashly"
+            },
+            "5": {
+              "name": "keyword.control.ashly"
+            },
+            "6": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "7": {
+              "name": "support.function.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "match": "(:[^\\s()\\[\\]{}\\\"'`,;]+)\\s+(#/)?(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "captures": {
+            "1": {
+              "name": "constant.other.keyword.ashly"
+            },
+            "2": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "3": {
+              "name": "constant.language.ashly"
+            }
+          }
+        },
+        {
+          "include": "#atoms"
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#params"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#pattern"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#pattern"
+            }
+          ]
+        }
+      ]
+    },
+    "pattern": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#atoms"
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#params"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#pattern"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#pattern"
+            }
+          ]
+        }
+      ]
+    },
+    "binding": {
+      "patterns": [
+        {
+          "begin": "\\G\\s*(\\()",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#params"
+            }
+          ]
+        },
+        {
+          "begin": "\\G\\s*(\\[)",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#pattern"
+            }
+          ]
+        },
+        {
+          "begin": "\\G\\s*(\\{)",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#pattern"
+            }
+          ]
+        },
+        {
+          "match": "\\G\\s*(#/)?(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "captures": {
+            "1": {
+              "name": "entity.name.namespace.ashly"
+            }
+          }
+        },
+        {
+          "include": "#code"
+        }
+      ]
+    },
+    "bindings": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#binding"
+            }
+          ]
+        }
+      ]
+    },
+    "function": {
+      "patterns": [
+        {
+          "begin": "\\G\\s*([^\\s()\\[\\]{}\\\"'`,;]+)\\s*(\\()",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#params"
+            }
+          ]
+        },
+        {
+          "match": "\\G\\s*(#/)?(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "captures": {
+            "1": {
+              "name": "entity.name.namespace.ashly"
+            }
+          }
+        },
+        {
+          "include": "#code"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#function"
+            }
+          ]
+        }
+      ]
+    },
+    "clause": {
+      "patterns": [
+        {
+          "begin": "\\G\\s*(\\()",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        },
+        {
+          "begin": "\\G\\s*(\\[)",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        },
+        {
+          "begin": "\\G\\s*(\\{)",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        },
+        {
+          "match": "\\G\\s*(#/)?(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "captures": {
+            "1": {
+              "name": "entity.name.namespace.ashly"
+            }
+          }
+        },
+        {
+          "include": "#code"
+        }
+      ]
+    },
+    "field": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "begin": "(:default)\\s+(\\()(?:\\s*(?:(#/)?(with\\-gensyms|once\\-only|typecase|compose|partial|produce|until|time|and|dec|inc|or)|(type\\-group|backquote|in\\-module|vector\\-of|method|record|return|begin|block|const|macro|quote|while|case|flet|load|for|let|set|try|fn|if)|(#/)?(alphanumeric\\?|starts\\-with\\?|group\\-types|type\\-group\\?|type\\-groups|vector\\-type|whitespace\\?|drop\\-until|drop\\-while|ends\\-with\\?|expand\\-all|generator\\?|interleave|lowercase\\?|take\\-until|take\\-while|title\\-case|uppercase\\?|broadcast|character|down\\-case|generator|partition|boolean\\?|decimals|distinct|get\\-each|has\\-key\\?|identity|keyword\\?|mismatch|position|separate|ceiling|collect|flatten|float32|float64|keyword|number\\?|put\\-nth|replace|reverse|string\\?|symbol\\?|up\\-case|vector\\?|without|alist\\?|alpha\\?|always|append|ascii\\?|digit\\?|empty\\?|every\\?|expand|false\\?|filter|float\\?|format|gensym|length|listed|minus\\?|number|plist\\?|reduce|remove|repeat|search|string|symbol|table\\?|uint16|uint32|uint64|values|vector|chain|count|cycle|error|even\\?|first|floor|int16|int32|int64|list\\?|pairs|plus\\?|print|range|round|sleep|slice|split|table|true\\?|type\\?|uint8|zero\\?|any\\?|call|code|cons|drop|expt|fill|find|has\\?|int8|int\\?|join|keys|list|next|odd\\?|once|only|rest|sign|sort|sqrt|take|trim|type|with|abs|cut|fn\\?|gcd|get|int|lcm|map|max|min|mod|not|nth|pad|put|rem|zip|<=|>=|is|\\~=|\\*|\\+|\\-|/|<|=|>))(?=[\\s()\\[\\]{}\\\"'`,;]|$))?",
+          "beginCaptures": {
+            "1": {
+              "name": "constant.other.keyword.ashly"
+            },
+            "2": {
+              "name": "punctuation.section.list.ashly"
+            },
+            "3": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "4": {
+              "name": "keyword.control.ashly"
+            },
+            "5": {
+              "name": "keyword.control.ashly"
+            },
+            "6": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "7": {
+              "name": "support.function.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "match": "(:default)\\s+(#/)?(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "captures": {
+            "1": {
+              "name": "constant.other.keyword.ashly"
+            },
+            "2": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "3": {
+              "name": "constant.language.ashly"
+            }
+          }
+        },
+        {
+          "include": "#atoms"
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        }
+      ]
+    },
+    "code": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#quoted"
+        },
+        {
+          "begin": "(\\()\\s*(quote)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "beginCaptures": {
+            "2": {
+              "name": "keyword.control.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#data"
+            }
+          ]
+        },
+        {
+          "begin": "(\\()\\s*(backquote)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "beginCaptures": {
+            "2": {
+              "name": "keyword.control.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#template"
+            }
+          ]
+        },
+        {
+          "begin": "(\\()\\s*(let)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "beginCaptures": {
+            "2": {
+              "name": "keyword.control.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "begin": "\\G\\s*(\\()",
+              "end": "\\)",
+              "patterns": [
+                {
+                  "include": "#bindings"
+                }
+              ]
+            },
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "begin": "(\\()\\s*(for)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "beginCaptures": {
+            "2": {
+              "name": "keyword.control.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "begin": "\\G\\s*(\\()",
+              "end": "\\)",
+              "patterns": [
+                {
+                  "include": "#binding"
+                }
+              ]
+            },
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "begin": "(\\()\\s*(flet)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "beginCaptures": {
+            "2": {
+              "name": "keyword.control.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "begin": "\\G\\s*(\\()",
+              "end": "\\)",
+              "patterns": [
+                {
+                  "include": "#functions"
+                }
+              ]
+            },
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "begin": "(\\()\\s*(with-gensyms|once-only)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "beginCaptures": {
+            "2": {
+              "name": "keyword.control.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "begin": "\\G\\s*(\\()",
+              "end": "\\)",
+              "patterns": [
+                {
+                  "include": "#data"
+                }
+              ]
+            },
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "begin": "(\\()\\s*(fn)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "beginCaptures": {
+            "2": {
+              "name": "keyword.control.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "begin": "\\G\\s*([^\\s()\\[\\]{}\\\"'`,;]+)?\\s*(\\()",
+              "beginCaptures": {
+                "1": {
+                  "name": "entity.name.function.ashly"
+                }
+              },
+              "end": "\\)",
+              "patterns": [
+                {
+                  "include": "#params"
+                }
+              ]
+            },
+            {
+              "match": "\\G\\s*([^\\s()\\[\\]{}\\\"'`,;]+)",
+              "captures": {
+                "1": {
+                  "name": "entity.name.function.ashly"
+                }
+              }
+            },
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "begin": "(\\()\\s*(macro|method)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "beginCaptures": {
+            "2": {
+              "name": "keyword.control.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "begin": "\\G\\s*([^\\s()\\[\\]{}\\\"'`,;]+)\\s*(\\()",
+              "beginCaptures": {
+                "1": {
+                  "name": "entity.name.function.ashly"
+                }
+              },
+              "end": "\\)",
+              "patterns": [
+                {
+                  "include": "#params"
+                }
+              ]
+            },
+            {
+              "match": "\\G\\s*([^\\s()\\[\\]{}\\\"'`,;]+)",
+              "captures": {
+                "1": {
+                  "name": "entity.name.function.ashly"
+                }
+              }
+            },
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "begin": "(\\()\\s*(const)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "beginCaptures": {
+            "2": {
+              "name": "keyword.control.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "match": "\\G\\s*([^\\s()\\[\\]{}\\\"'`,;]+)",
+              "captures": {
+                "1": {
+                  "name": "constant.language.ashly"
+                }
+              }
+            },
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "begin": "(\\()\\s*(record)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "beginCaptures": {
+            "2": {
+              "name": "keyword.control.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "match": "\\G\\s*([^\\s()\\[\\]{}\\\"'`,;]+)",
+              "captures": {
+                "1": {
+                  "name": "entity.name.type.ashly"
+                }
+              }
+            },
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#atoms"
+            },
+            {
+              "begin": "\\(",
+              "end": "\\)",
+              "patterns": [
+                {
+                  "include": "#field"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "begin": "(\\()\\s*(type-group)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "beginCaptures": {
+            "2": {
+              "name": "keyword.control.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "match": "\\G\\s*([^\\s()\\[\\]{}\\\"'`,;]+)",
+              "captures": {
+                "1": {
+                  "name": "entity.name.type.ashly"
+                }
+              }
+            },
+            {
+              "include": "#data"
+            }
+          ]
+        },
+        {
+          "begin": "(\\()\\s*(case|typecase)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "beginCaptures": {
+            "2": {
+              "name": "keyword.control.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "begin": "\\G\\s*(\\()",
+              "end": "\\)",
+              "patterns": [
+                {
+                  "include": "#code-list-body"
+                }
+              ]
+            },
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#string"
+            },
+            {
+              "include": "#quoted"
+            },
+            {
+              "include": "#constant"
+            },
+            {
+              "include": "#atoms"
+            },
+            {
+              "begin": "\\(",
+              "end": "\\)",
+              "patterns": [
+                {
+                  "include": "#clause"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "begin": "(\\()(?:\\s*(?:(#/)?(with\\-gensyms|once\\-only|typecase|compose|partial|produce|until|time|and|dec|inc|or)|(type\\-group|backquote|in\\-module|vector\\-of|method|record|return|begin|block|const|macro|quote|while|case|flet|load|for|let|set|try|fn|if)|(#/)?(alphanumeric\\?|starts\\-with\\?|group\\-types|type\\-group\\?|type\\-groups|vector\\-type|whitespace\\?|drop\\-until|drop\\-while|ends\\-with\\?|expand\\-all|generator\\?|interleave|lowercase\\?|take\\-until|take\\-while|title\\-case|uppercase\\?|broadcast|character|down\\-case|generator|partition|boolean\\?|decimals|distinct|get\\-each|has\\-key\\?|identity|keyword\\?|mismatch|position|separate|ceiling|collect|flatten|float32|float64|keyword|number\\?|put\\-nth|replace|reverse|string\\?|symbol\\?|up\\-case|vector\\?|without|alist\\?|alpha\\?|always|append|ascii\\?|digit\\?|empty\\?|every\\?|expand|false\\?|filter|float\\?|format|gensym|length|listed|minus\\?|number|plist\\?|reduce|remove|repeat|search|string|symbol|table\\?|uint16|uint32|uint64|values|vector|chain|count|cycle|error|even\\?|first|floor|int16|int32|int64|list\\?|pairs|plus\\?|print|range|round|sleep|slice|split|table|true\\?|type\\?|uint8|zero\\?|any\\?|call|code|cons|drop|expt|fill|find|has\\?|int8|int\\?|join|keys|list|next|odd\\?|once|only|rest|sign|sort|sqrt|take|trim|type|with|abs|cut|fn\\?|gcd|get|int|lcm|map|max|min|mod|not|nth|pad|put|rem|zip|<=|>=|is|\\~=|\\*|\\+|\\-|/|<|=|>))(?=[\\s()\\[\\]{}\\\"'`,;]|$))?",
+          "beginCaptures": {
+            "2": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "3": {
+              "name": "keyword.control.ashly"
+            },
+            "4": {
+              "name": "keyword.control.ashly"
+            },
+            "5": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "6": {
+              "name": "support.function.ashly"
+            },
+            "1": {
+              "name": "punctuation.section.list.ashly"
+            }
+          },
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "include": "#constant"
+        },
+        {
+          "include": "#atoms"
+        }
+      ]
+    },
+    "code-list-body": {
+      "patterns": [
+        {
+          "match": "\\G\\s*(?:(#/)?(with\\-gensyms|once\\-only|typecase|compose|partial|produce|until|time|and|dec|inc|or)|(type\\-group|backquote|in\\-module|vector\\-of|method|record|return|begin|block|const|macro|quote|while|case|flet|load|for|let|set|try|fn|if)|(#/)?(alphanumeric\\?|starts\\-with\\?|group\\-types|type\\-group\\?|type\\-groups|vector\\-type|whitespace\\?|drop\\-until|drop\\-while|ends\\-with\\?|expand\\-all|generator\\?|interleave|lowercase\\?|take\\-until|take\\-while|title\\-case|uppercase\\?|broadcast|character|down\\-case|generator|partition|boolean\\?|decimals|distinct|get\\-each|has\\-key\\?|identity|keyword\\?|mismatch|position|separate|ceiling|collect|flatten|float32|float64|keyword|number\\?|put\\-nth|replace|reverse|string\\?|symbol\\?|up\\-case|vector\\?|without|alist\\?|alpha\\?|always|append|ascii\\?|digit\\?|empty\\?|every\\?|expand|false\\?|filter|float\\?|format|gensym|length|listed|minus\\?|number|plist\\?|reduce|remove|repeat|search|string|symbol|table\\?|uint16|uint32|uint64|values|vector|chain|count|cycle|error|even\\?|first|floor|int16|int32|int64|list\\?|pairs|plus\\?|print|range|round|sleep|slice|split|table|true\\?|type\\?|uint8|zero\\?|any\\?|call|code|cons|drop|expt|fill|find|has\\?|int8|int\\?|join|keys|list|next|odd\\?|once|only|rest|sign|sort|sqrt|take|trim|type|with|abs|cut|fn\\?|gcd|get|int|lcm|map|max|min|mod|not|nth|pad|put|rem|zip|<=|>=|is|\\~=|\\*|\\+|\\-|/|<|=|>))(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "captures": {
+            "1": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "2": {
+              "name": "keyword.control.ashly"
+            },
+            "3": {
+              "name": "keyword.control.ashly"
+            },
+            "4": {
+              "name": "entity.name.namespace.ashly"
+            },
+            "5": {
+              "name": "support.function.ashly"
+            }
+          }
+        },
+        {
+          "include": "#code"
+        }
+      ]
     }
-  ]
+  }
 }
