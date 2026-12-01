@@ -23,7 +23,7 @@ use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, character, code, decimals, every, join, pad, recase, split, string, titlecase, trim};
 use crate::value::{Cons, Float, Function, Symbol, Symbols, Value};
-use crate::vector::{Element, Item, element, made, of, of_records, vector};
+use crate::vector::{Element, Item, element, filled, made, of, of_records, vector};
 use crate::walk::{
     advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, take,
     zip,
@@ -44,6 +44,7 @@ pub(crate) enum Builtin {
     Append,
     AppendAll(u32),
     Vector,
+    Fill,
     VectorOf,
     VectorType,
     Rows,
@@ -189,6 +190,7 @@ impl Builtin {
         match name {
             "zip" => Self::Zip,
             "vector" => Self::Vector,
+            "fill" => Self::Fill,
             "rows" => Self::Rows,
             "literal" => Self::Literal,
             "join" => Self::Join,
@@ -669,6 +671,7 @@ pub(crate) fn compute(
         (Builtin::Rest, [list]) => Ok(cell(list, name)?.rest.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
         (Builtin::Vector, [name, series]) => vector(name, series, symbols),
+        (Builtin::Fill, [name, count, value]) => filled(name, count, value, symbols),
         (Builtin::VectorOf, [name @ Value::Symbol(_), records @ ..]) => of_records(name, records, symbols),
         (Builtin::VectorOf, [element, numbers @ ..]) => made(element, numbers),
         (Builtin::Rows, [values]) => rows(values),

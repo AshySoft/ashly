@@ -1707,15 +1707,14 @@ Gives a list of the integers from the first to the last, both included, `:by` ap
 
 ### `(repeat value :n 0)` {#repeat}
 
-Gives a list of `:n` copies of the value, whatever it is. To make a vector of them, give the list to [`vector`](#vector). To go around a series' items, use [`cycle`](#cycle).
+Gives a list of `:n` copies of the value, whatever it is. For a vector of copies, use [`fill`](#fill). To go around a series' items, use [`cycle`](#cycle).
 
 ```ashly
-(repeat 0 :n 3)                   ; (0 0 0)
-(repeat '(a b) :n 2)              ; ((a b) (a b))
-(vector :uint8 (repeat 0 :n 4))   ; [:uint8 0 0 0 0]
-(join (take (cycle "-") 5))       ; "-----"
-(repeat 'a)                       ; ()
-(repeat 'a :n -1)                 ; error: count below 0: -1
+(repeat 0 :n 3)               ; (0 0 0)
+(repeat '(a b) :n 2)          ; ((a b) (a b))
+(join (take (cycle "-") 5))   ; "-----"
+(repeat 'a)                   ; ()
+(repeat 'a :n -1)             ; error: count below 0: -1
 ```
 
 ### `(zip series more...)` {#zip}
@@ -2255,6 +2254,9 @@ user> (vector :float '(1 2))
 [`(vector type series)`](#vector)
 : A vector of the items
 
+[`(fill type n :with 0)`](#fill)
+: A vector of one value at every position
+
 [`(vector-type vector)`](#vector-type)
 : The type of what it holds
 
@@ -2296,6 +2298,19 @@ Makes a vector of a [series'](#series) items, such as another vector. A generato
 (vector :int16 4)                                 ; [:int16 0 1 2 3]
 (vector :uint64 (take (generator (always 7)) 3))  ; [:uint64 7 7 7]
 (vector :int '(1))                                ; error: not a vector's type: :int
+```
+
+### `(fill type n :with 0)` {#fill}
+
+Makes a vector of the type, `n` long, with `:with` at every position. The type is written as [`vector`](#vector) takes it, so the quoted name of a [record type](#record-vectors) makes a vector of its records, and `:with` is then one of them.
+
+```ashly
+(fill :uint64 4)                    ; [:uint64 0 0 0 0]
+(fill :uint32 2 :with 0xff000000)   ; [:uint32 4_278_190_080 4_278_190_080]
+(fill :float 3 :with 1)             ; [1.0 1.0 1.0]
+(fill :int8 0)                      ; [:int8]
+(fill :uint8 2 :with 300)           ; error: out of range for uint8: 300
+(fill :uint8 -1)                    ; error: count below 0: -1
 ```
 
 ### `(vector-type vector)` {#vector-type}
@@ -2423,7 +2438,7 @@ The numbers of a record are one block of bytes, laid out as C lays out a struct 
 
 ### Vectors of records {#record-vectors}
 
-The records of a type whose fields are all numbers can be held in a [vector](#vectors), as their bytes one after another. [Brackets](#vector-literal) around some make one, and brackets and [`vector`](#vector) take the type's quoted name in place of a keyword. Such a vector works as one of numbers does, apart from arithmetic, and whatever reads it gets records.
+The records of a type whose fields are all numbers can be held in a [vector](#vectors), as their bytes one after another. [Brackets](#vector-literal) around some make one, and brackets, [`vector`](#vector) and [`fill`](#fill) take the type's quoted name in place of a keyword. Such a vector works as one of numbers does, apart from arithmetic, and whatever reads it gets records.
 
 ```ashly
 (record pixel
@@ -2438,6 +2453,7 @@ image                                                                   ; [#user
 (vector-type image)                                                     ; #user/pixel
 [(pixel :r 1 :g 2 :b 3)]                                                ; [#user/pixel #[r 1 g 2 b 3]]
 ['#pixel]                                                               ; [#user/pixel]
+(fill '#pixel 2 :with (pixel :r 0 :g 0 :b 0))                           ; [#user/pixel #[r 0 g 0 b 0] #[r 0 g 0 b 0]]
 (append image 5)                                                        ; error: not of type #user/pixel: 5
 ```
 

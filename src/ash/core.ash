@@ -190,6 +190,9 @@
 (fn vector (type series)
   (inner vector type (if (generator? series) (collect series) series)))
 
+(fn fill (type n :with 0)
+  (inner fill type n with))
+
 (fn broadcast (f value more...)
   (let ((made ()))
     (for (row (inner rows (cons value more)))

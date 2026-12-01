@@ -4,7 +4,7 @@ use std::ops::Deref;
 use std::rc::Rc;
 
 use crate::bits::unsigned;
-use crate::builtins::equal_atoms;
+use crate::builtins::{equal_atoms, natural};
 use crate::error::Fault;
 use crate::numbers::{float, integer, is_integer, number, whole, word};
 use crate::printer::{culprit, grouped};
@@ -270,6 +270,21 @@ impl Vector {
         let mut tail = vec![0; bytes - leaves * LEAF];
         fill(leaves, &mut tail).then_some(())?;
         Some(Self::rooted(Item::Number(element), nodes, tail))
+    }
+
+    pub(crate) fn repeated(item: Item, bytes: &[u8], count: usize) -> Option<Self> {
+        let total = bytes.len().checked_mul(count)?;
+        let leaves = total.saturating_sub(1) / LEAF;
+        let mut nodes = Vec::new();
+        nodes.try_reserve_exact(leaves).ok()?;
+        let pattern: Vec<u8> = bytes.iter().copied().cycle().take(LEAF + bytes.len()).collect();
+        let at = |index: usize| index * LEAF % bytes.len();
+        for index in 0..leaves {
+            let leaf: Rc<[u8]> = Rc::from(&pattern[at(index)..at(index) + LEAF]);
+            nodes.push(Node::Leaf(leaf.try_into().expect("a leaf's worth of bytes")));
+        }
+        let tail = pattern[at(leaves)..at(leaves) + total - leaves * LEAF].to_vec();
+        Some(Self::rooted(item, nodes, tail))
     }
 
     pub(crate) fn zeroed(element: Element, length: usize) -> Self {
@@ -626,6 +641,14 @@ pub(crate) fn vector(name: &Value, series: &Value, symbols: &Symbols) -> Result<
     while let Some(item) = advance(&mut place) {
         vector.push(&item)?;
     }
+    Ok(Value::Vector(Rc::new(vector)))
+}
+
+pub(crate) fn filled(name: &Value, count: &Value, value: &Value, symbols: &Symbols) -> Result<Value, Fault> {
+    let item = Item::of(name, symbols)?;
+    let count = natural(count)?;
+    let bytes = item.write(value)?;
+    let vector = Vector::repeated(item, &bytes, count).ok_or(Fault::VectorTooLong)?;
     Ok(Value::Vector(Rc::new(vector)))
 }
 

@@ -32,6 +32,15 @@ fn vector_takes_a_type_of_numbers_and_records_of_it() {
 }
 
 #[test]
+fn fill_takes_a_record_type_and_a_record_of_it() {
+    each(&[
+        ("(fill '#pixel 2 :with (px 1))", "[#user/pixel #[r 1 gb [:uint8 7 0]] #[r 1 gb [:uint8 7 0]]]"),
+        ("(= (fill '#pixel 5000 :with (px 3)) (vector '#pixel (repeat (px 3) :n 5000)))", "true"),
+        ("(fill '#pixel 1)", "4:1: not of type #user/pixel: 0"),
+    ]);
+}
+
+#[test]
 fn a_vector_of_records_is_read_as_a_vector_is() {
     each(&[
         ("(list (get (nth v 2) 'g) (get (get v 1) 'r) (has-key? v 2) (has-key? v 3))", "(14 1 true false)"),
