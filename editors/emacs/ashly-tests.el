@@ -51,7 +51,7 @@
     (should (equal (buffer-substring 4 (point)) "{a (b)}"))))
 
 (ert-deftest ashly-highlights-forms-names-and-literals ()
-  (let ((text "(fn twice (x) (map 'first [1 2]) :size float64-max true #foo/bar 1_000 rest...) ; note"))
+  (let ((text "(fn twice (x) (map 'first [1 2]) :size float64-max true #foo/bar 1_000 0.5f rest...) ; note"))
     (should (eq (ashly-tests-face-at text "fn") 'font-lock-keyword-face))
     (should (eq (ashly-tests-face-at text "twice") 'font-lock-function-name-face))
     (should (eq (ashly-tests-face-at text "map") 'font-lock-builtin-face))
@@ -60,6 +60,7 @@
     (should (eq (ashly-tests-face-at text "true") 'font-lock-constant-face))
     (should (eq (ashly-tests-face-at text "#foo/") 'font-lock-preprocessor-face))
     (should (eq (ashly-tests-face-at text "1_000") 'font-lock-number-face))
+    (should (eq (ashly-tests-face-at text "f rest") 'font-lock-number-face))
     (should (eq (ashly-tests-face-at text "...") 'font-lock-keyword-face))
     (should (eq (ashly-tests-face-at text "; note") 'font-lock-comment-delimiter-face))))
 
