@@ -5,7 +5,7 @@ use std::os::unix::fs::symlink;
 use std::rc::Rc;
 
 use super::{interpreter, load, shown};
-use crate::Value;
+use crate::{HostValue, Value};
 
 const LENGTH: usize = 20_000;
 
@@ -154,7 +154,7 @@ fn directory_tells_whether_a_path_is_a_directory() {
 fn a_buffer_nothing_else_holds_is_written_over_and_a_held_one_is_left_alone() {
     let long = format!("{}/long.bin", made("place"));
     let mut interpreter = interpreter();
-    let address = |value: Result<Value, _>| match value {
+    let address = |value: Result<HostValue, _>| match value.map(HostValue::into_value) {
         Ok(Value::Vector(vector)) => Rc::as_ptr(&vector).addr(),
         _ => panic!("a vector"),
     };

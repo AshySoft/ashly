@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::{DEPTH_LIMIT, LONG, digits, interpreter, load};
-use crate::Value;
+use crate::{HostValue, Value};
 
 #[test]
 fn for_goes_over_a_lists_elements() {
@@ -116,7 +116,9 @@ fn a_malformed_for_is_refused() {
 #[test]
 fn a_for_lets_go_of_the_list_it_has_gone_over() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held").map(HostValue::into_value) else {
+        panic!("a function")
+    };
     interpreter.load("(for (x (list held held)) x)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }

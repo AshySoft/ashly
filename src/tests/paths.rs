@@ -129,7 +129,7 @@ fn put_with_several_keys_writes_over_what_nothing_else_holds() {
     let mut places = |form: &str| {
         interpreter.load(form).unwrap();
         ["(held)", "(get (held) 'in)", "(get (held) 'r)", "(get (held) 'r :name)"]
-            .map(|form| address(&interpreter.load(form).unwrap()))
+            .map(|form| address(interpreter.load(form).unwrap().value()))
     };
     let first = places("1");
     let next = places("(for (i 9) (change i))");

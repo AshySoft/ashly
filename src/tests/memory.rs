@@ -1,10 +1,12 @@
 use std::rc::Rc;
 
 use super::interpreter;
-use crate::{Function, Interpreter, Value};
+use crate::{Function, HostValue, Interpreter, Value};
 
 fn held(interpreter: &mut Interpreter) -> Rc<Function> {
-    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held").map(HostValue::into_value) else {
+        panic!("a function")
+    };
     held
 }
 
@@ -27,7 +29,10 @@ fn a_cycle_through_two_closures_is_freed_when_its_call_returns() {
 #[test]
 fn a_cycle_the_host_holds_survives_each_call_until_the_host_lets_it_go() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(cycle)) = interpreter.load("(let ((f 1)) (set f (fn () f)))") else { panic!("a function") };
+    let Ok(Value::Function(cycle)) = interpreter.load("(let ((f 1)) (set f (fn () f)))").map(HostValue::into_value)
+    else {
+        panic!("a function")
+    };
     interpreter.load("1").unwrap();
     assert_eq!(Rc::strong_count(&cycle), 2);
     let freed = Rc::downgrade(&cycle);

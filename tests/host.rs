@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 
-use ashly::{Error, ErrorKind, Interpreter, Value};
+use ashly::{Arguments, Error, ErrorKind, HostValue, Interpreter};
 
 const CHAT: &str = r#"
 (load /host)
@@ -20,28 +20,31 @@ const CHAT: &str = r#"
 
 fn host() -> Interpreter {
     let mut interpreter = Interpreter::new(env!("CARGO_MANIFEST_DIR"), 10_000);
-    let generate = |arguments: &[Value]| match arguments[0].as_str() {
-        Some(prompt) => Ok(Value::from(format!("You said {prompt}."))),
-        None => Err((ErrorKind::Type, format!("not a prompt: {}", arguments[0]))),
+    let generate = |arguments: &Arguments<'_>| {
+        let prompt = arguments.get(0).expect("generate takes one argument");
+        match prompt.as_str() {
+            Some(text) => Ok(HostValue::from(format!("You said {text}."))),
+            None => Err((ErrorKind::Type, format!("not a prompt: {prompt}"))),
+        }
     };
     interpreter.give("/host", "generate", 1..=1, generate).expect("the host gives generate");
     interpreter.load_module("chat", CHAT).expect("the chat module loads");
     interpreter
 }
 
-fn message(interpreter: &mut Interpreter, text: impl Into<Value>) -> Value {
+fn message(interpreter: &mut Interpreter, text: impl Into<HostValue>) -> HostValue {
     let role = interpreter.keyword("role").expect("role is a keyword");
     let text_key = interpreter.keyword("text").expect("text is a keyword");
-    Value::table([(role, Value::from("user")), (text_key, text.into())]).expect("the message is a table")
+    HostValue::table([(role, HostValue::from("user")), (text_key, text.into())]).expect("the message is a table")
 }
 
-fn field<'a>(interpreter: &mut Interpreter, table: &'a Value, name: &str) -> &'a Value {
+fn field(interpreter: &mut Interpreter, table: &HostValue, name: &str) -> HostValue {
     let key = interpreter.keyword(name).expect("the field's name is a keyword");
-    let Value::Table(table) = table else { panic!("not a table: {table}") };
-    table.lookup(&key).unwrap_or_else(|| panic!("no field {name}"))
+    let found = table.lookup(&key).expect("the key is the table's interpreter's");
+    found.unwrap_or_else(|| panic!("no field {name} in {table}"))
 }
 
-fn failed(called: Result<Value, Error>) -> (ErrorKind, String) {
+fn failed(called: Result<HostValue, Error>) -> (ErrorKind, String) {
     let error = called.expect_err("the call fails");
     (error.kind(), error.message())
 }

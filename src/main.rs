@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::{env, fs};
 
-use ashly::{Interpreter, Shown, Value, check_module};
+use ashly::{HostValue, Interpreter, Shown, check_module};
 use mimalloc::MiMalloc;
 
 use repl::Console;
@@ -184,8 +184,9 @@ fn whole(path: &Path, working: &Path) -> PathBuf {
     whole
 }
 
-fn load(interpreter: &mut Interpreter, sources: &[Source]) -> Result<Value, String> {
-    sources.iter().try_fold(Value::Empty, |_, Source { module, text }| {
+fn load(interpreter: &mut Interpreter, sources: &[Source]) -> Result<HostValue, String> {
+    let nothing = HostValue::list([]).map_err(|error| error.to_string())?;
+    sources.iter().try_fold(nothing, |_, Source { module, text }| {
         let loaded = match module {
             Some(module) => interpreter.load_module(module, text),
             None => interpreter.load(text),

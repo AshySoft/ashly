@@ -58,7 +58,7 @@ mod vectors;
 mod while_loops;
 mod zip;
 
-use crate::{Error, Interpreter, Value};
+use crate::{Error, HostValue, Interpreter, Value};
 
 const DEPTH_LIMIT: usize = 100;
 const LONG: usize = 20_000;
@@ -84,9 +84,9 @@ fn load(text: &str) -> String {
 
 fn loaded_in_turn(texts: &[&str]) -> String {
     let mut interpreter = interpreter();
-    shown(texts.iter().try_fold(Value::Empty, |_, text| interpreter.load(text)))
+    shown(texts.iter().try_fold(HostValue::neutral(Value::Empty), |_, text| interpreter.load(text)))
 }
 
-fn shown(result: Result<Value, Error>) -> String {
+fn shown(result: Result<HostValue, Error>) -> String {
     result.map_or_else(|error| error.to_string(), |value| value.to_string())
 }

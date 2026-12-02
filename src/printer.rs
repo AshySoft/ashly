@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use crate::analyzer::items;
 use crate::code::Within;
+use crate::embedding::HostValue;
 use crate::reader::{BACKQUOTE, QUOTE, UNINTERNED, VECTOR};
 use crate::record::Record;
 use crate::strings::write_text;
@@ -198,11 +199,11 @@ pub(crate) fn shown_print(value: &Value, end: &str, left: usize) -> (String, Opt
 }
 
 #[derive(Debug)]
-pub struct Shown<'a>(pub &'a Value);
+pub struct Shown<'a>(pub &'a HostValue);
 
 impl Display for Shown<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.write_str(&Out::new(true).whole(&Part::Value(Cow::Borrowed(self.0))))
+        f.write_str(&Out::new(true).whole(&Part::Value(Cow::Borrowed(self.0.value()))))
     }
 }
 

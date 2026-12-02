@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
-use ashly::{Interpreter, Origin, Shown, Signatures, Value, check_module, core_text};
+use ashly::{HostValue, Interpreter, Origin, Shown, Signatures, check_module, core_text};
 
 const INTERRUPT: &str = "(:interrupt)";
 const LENGTH: usize = 8;
@@ -68,19 +68,16 @@ fn send(stream: &mut UnixStream, message: &str) -> io::Result<()> {
 
 fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
     let read = interpreter.read(request).unwrap_or_default();
-    let parts = read.first().and_then(Value::elements).unwrap_or_default();
-    let (Some(Value::Keyword(kind)), Some(&Value::Integer(id))) = (parts.first(), parts.get(1)) else {
+    let parts = read.first().and_then(HostValue::elements).unwrap_or_default();
+    let (Some(kind), Some(id)) =
+        (parts.first().and_then(HostValue::as_keyword), parts.get(1).and_then(HostValue::as_integer))
+    else {
         return "(:error -1 \"malformed request\")".to_owned();
     };
-    let text = |at: usize| match parts.get(at) {
-        Some(Value::String(text)) => Some(text.as_str()),
-        _ => None,
-    };
-    let number = |at: usize| match parts.get(at) {
-        Some(&Value::Integer(number)) => u32::try_from(number).ok(),
-        _ => None,
-    };
-    let answered = match (kind.name(), parts.len()) {
+    let text = |at: usize| parts.get(at).and_then(HostValue::as_str);
+    let number =
+        |at: usize| parts.get(at).and_then(HostValue::as_integer).and_then(|number| u32::try_from(number).ok());
+    let answered = match (kind, parts.len()) {
         ("entry", 3) => text(2).map(|entry| entered(interpreter, entry)),
         ("clear", 2) => {
             interpreter.clear_history();
@@ -170,7 +167,7 @@ fn shaped(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<Str
     }
 }
 
-fn printed(value: Result<Value, String>) -> Result<String, String> {
+fn printed(value: Result<HostValue, String>) -> Result<String, String> {
     value.map(|value| quoted(&Shown(&value).to_string()))
 }
 

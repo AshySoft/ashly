@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::{LONG, interpreter, load};
-use crate::Value;
+use crate::{HostValue, Value};
 
 #[test]
 fn table_holds_values_by_key_in_the_order_added() {
@@ -206,7 +206,9 @@ fn a_chain_of_tables_of_many_keys_drops_without_exhausting_the_stack() {
 #[test]
 fn a_cycle_through_a_table_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held").map(HostValue::into_value) else {
+        panic!("a function")
+    };
     interpreter
         .load("(let ((kept held) (t 1)) (set t (with (table :a (fn () (list t kept)) :b 2) {:c 3})) 1)")
         .unwrap();
@@ -216,7 +218,9 @@ fn a_cycle_through_a_table_is_freed_when_its_call_returns() {
 #[test]
 fn a_cycle_through_two_tables_sharing_their_entries_is_freed() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held").map(HostValue::into_value) else {
+        panic!("a function")
+    };
     let text = "(let ((kept held) (t 1) (u 1)) (set t (table :a (fn () (list t u kept))) u (with t {:b 2})) 1)";
     interpreter.load(text).unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
@@ -238,7 +242,9 @@ fn a_function_in_a_table_a_macro_builds_into_code_is_refused() {
 #[test]
 fn a_cycle_through_a_table_of_many_keys_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held").map(HostValue::into_value) else {
+        panic!("a function")
+    };
     let many = "(table (chain (zip (range 1 20) (range 1 20)))...)";
     let text = format!("(let ((kept held) (t 1)) (set t (with {many} (table :a (fn () (list t kept))))) 1)");
     interpreter.load(&text).unwrap();

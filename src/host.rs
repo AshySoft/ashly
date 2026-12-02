@@ -2,6 +2,7 @@ use crate::analyzer::items;
 use std::rc::Rc;
 
 use crate::builtins;
+use crate::embedding::HostValue;
 use crate::error::{ANONYMOUS, Error, Fault, Position, home, is_core};
 use crate::files::Module;
 use crate::methods::{Signature, alike};
@@ -73,7 +74,7 @@ impl Interpreter {
         Ok(())
     }
 
-    pub fn load_at(&mut self, module: &str, line: u32, column: u32, text: &str) -> Result<Value, Error> {
+    pub fn load_at(&mut self, module: &str, line: u32, column: u32, text: &str) -> Result<HostValue, Error> {
         if module != USER {
             modules::check_module(module)?;
         }
@@ -83,7 +84,7 @@ impl Interpreter {
         let reader = Reader::starting(text, Position { source, line, column });
         let loaded = self.load_read(reader, source, 0).map_err(|error| error.placed(&self.paths));
         self.returned();
-        loaded
+        loaded.map(|value| self.given(value))
     }
 
     pub fn definitions(&mut self, module: &str, name: &str) -> Result<Vec<Origin>, Error> {

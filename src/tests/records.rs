@@ -3,7 +3,7 @@ use std::mem::offset_of;
 use std::rc::Rc;
 
 use super::{LONG, interpreter, load, loaded_in_turn};
-use crate::Value;
+use crate::{HostValue, Value};
 
 const POINT: &str = "(record point x (y :default (* 2 x)))\n";
 
@@ -188,8 +188,8 @@ fn put_writes_over_a_record_nothing_else_holds() {
         _ => panic!("a record"),
     };
     let held = "(let ((p (point :x 1 :y 2))) (fn change (i) (set p (put p :x i))) (fn held () p))";
-    let first = place(interpreter.load(&format!("(record point x y) {held} (held)")).unwrap());
-    let next = place(interpreter.load("(for (i 5) (change i)) (held)").unwrap());
+    let first = place(interpreter.load(&format!("(record point x y) {held} (held)")).unwrap().into_value());
+    let next = place(interpreter.load("(for (i 5) (change i)) (held)").unwrap().into_value());
     assert_eq!(first, next);
 }
 
@@ -289,7 +289,9 @@ fn records_held_deep_in_each_other_are_compared_printed_and_freed() {
 #[test]
 fn a_cycle_through_a_record_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held").map(HostValue::into_value) else {
+        panic!("a function")
+    };
     interpreter.load("(record r f g) (let ((kept held) (a 1)) (set a (r :f 1 :g (fn () a))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }
@@ -448,8 +450,8 @@ fn put_writes_over_the_numbers_of_a_record_nothing_else_holds() {
     let changes =
         "(fn change (i) (set b0 (put b0 :id i)) (set b0 (put b0 :at [1 2]))) (fn put-g (g) (set b0 (put b0 :g g)))";
     let held = format!("(let ((b0 (body :name 'a :id 1 :rgb [1 2 3]))) {changes} (fn held () b0))");
-    let first = place(interpreter.load(&format!("{BODY}{held} (held)")).unwrap());
-    let next = place(interpreter.load("(for (i 5) (change i)) (held)").unwrap());
+    let first = place(interpreter.load(&format!("{BODY}{held} (held)")).unwrap().into_value());
+    let next = place(interpreter.load("(for (i 5) (change i)) (held)").unwrap().into_value());
     assert_eq!(first, next);
     let kept = interpreter.load("(const b1 (held)) (put-g 9) (list (get b1 :g) (get (held) :g))").unwrap();
     assert_eq!(kept.to_string(), "(2 9)");
@@ -481,7 +483,7 @@ struct Mixed {
 }
 
 fn bytes(text: &str) -> Vec<u8> {
-    match interpreter().load(text) {
+    match interpreter().load(text).map(HostValue::into_value) {
         Ok(Value::Record(record)) => record.bytes.to_vec(),
         _ => panic!("a record"),
     }

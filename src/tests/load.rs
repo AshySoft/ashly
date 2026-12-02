@@ -1,5 +1,5 @@
 use super::{DEPTH_LIMIT, LONG, interpreter, load, shown};
-use crate::{Value, reader};
+use crate::{HostValue, Value, reader};
 
 #[test]
 fn a_script_with_no_forms_is_refused() {
@@ -83,7 +83,11 @@ fn a_long_chain_of_closures_lists_and_bindings_drops_without_exhausting_the_stac
 
 fn loaded(sources: &[(&str, &str)]) -> String {
     let mut interpreter = interpreter();
-    shown(sources.iter().try_fold(Value::Empty, |_, (name, text)| interpreter.load_module(name, text)))
+    shown(
+        sources
+            .iter()
+            .try_fold(HostValue::neutral(Value::Empty), |_, (name, text)| interpreter.load_module(name, text)),
+    )
 }
 
 #[test]

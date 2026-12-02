@@ -1,5 +1,5 @@
 use super::{interpreter, shown};
-use crate::{ErrorKind, Interpreter, Signatures, Value};
+use crate::{ErrorKind, HostValue, Interpreter, Signatures};
 
 const DICE: &str = "(export roll public twice limit die shapes)
 (const limit 20)
@@ -164,8 +164,8 @@ fn the_prompt_inside_a_module_writes_as_that_module() {
 #[test]
 fn a_host_reaches_exported_names_alone() {
     let mut interpreter = dice();
-    assert_eq!(shown(interpreter.call("#lib/dice/roll", &[Value::from(1)])), "2");
-    let error = interpreter.call("#lib/dice/helper", &[Value::from(1)]).unwrap_err();
+    assert_eq!(shown(interpreter.call("#lib/dice/roll", &[HostValue::from(1)])), "2");
+    let error = interpreter.call("#lib/dice/helper", &[HostValue::from(1)]).unwrap_err();
     assert_eq!((error.kind(), error.message()), (ErrorKind::Undefined, "private: #lib/dice/helper".to_owned()));
 }
 

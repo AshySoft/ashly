@@ -38,15 +38,11 @@ mod vector;
 mod vm;
 mod walk;
 
-pub use embedding::Raised;
+pub use embedding::{Arguments, HostValue, Raised};
 pub use error::{Error, ErrorKind, Position};
 pub use host::{Origin, Signatures};
 pub use modules::{check_module, core_text};
 pub use printer::Shown;
-pub use record::Record;
-pub use table::Table;
-pub use value::{Cons, Float, Float32, Function, Symbol, Value};
-pub use vector::Vector;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -71,7 +67,7 @@ use modules::{BITS, CORE, FILE, MATH, OS, RANDOM, RECENT, REPL, USER};
 use outside::Outside;
 use printer::QUOTA;
 use reader::Reader;
-use value::Symbols;
+use value::{Function, Symbol, Symbols, Value};
 use vm::Machine;
 
 type Output = Box<dyn FnMut(&str)>;
@@ -115,11 +111,13 @@ pub struct Interpreter {
     definitions: HashMap<Symbol, Vec<Definition>>,
     deferred: Vec<(Symbol, Position)>,
     end: Symbol,
+    id: u64,
 }
 
 impl Interpreter {
     pub fn new(root: impl Into<PathBuf>, depth_limit: usize) -> Self {
         let stop: Arc<AtomicBool> = Arc::default();
+        let id = embedding::interpreter_id();
         let mut interpreter = Self {
             symbols: Symbols::default(),
             globals: Globals::new(),
@@ -138,7 +136,7 @@ impl Interpreter {
             depth_limit,
             dispatch: 0,
             urandom: None,
-            outside: Outside::new(stop),
+            outside: Outside::new(stop, id),
             allowed: None,
             prompt: 0,
             entering: false,
@@ -146,6 +144,7 @@ impl Interpreter {
             definitions: HashMap::new(),
             deferred: Vec::new(),
             end: Symbol::fresh("end"),
+            id,
         };
         interpreter.modules[0].loaded = true;
         interpreter.symbols.name_types();
@@ -180,21 +179,21 @@ impl Interpreter {
         self.printing = Printing::Shown(QUOTA);
     }
 
-    pub fn read(&mut self, text: &str) -> Result<Vec<Value>, Error> {
+    pub fn read(&mut self, text: &str) -> Result<Vec<HostValue>, Error> {
         let mut reader = Reader::new(text, self.prompt_source()).keeping_history(self.history.is_some());
         let shorts = &self.modules[self.prompt].shorts;
         let forms = iter::from_fn(|| reader.form(&mut self.symbols, shorts).transpose());
-        let forms = forms.map(|form| Ok(form?.1)).collect();
+        let forms: Result<Vec<Value>, Error> = forms.map(|form| Ok(form?.1)).collect();
         self.collect_cycles();
-        forms
+        Ok(forms?.into_iter().map(|form| self.given(form)).collect())
     }
 
-    pub fn load(&mut self, text: &str) -> Result<Value, Error> {
+    pub fn load(&mut self, text: &str) -> Result<HostValue, Error> {
         self.begin();
-        self.load_source(ANONYMOUS, text)
+        self.load_source(ANONYMOUS, text).map(|value| self.given(value))
     }
 
-    pub fn load_entry(&mut self, text: &str) -> Result<Value, Error> {
+    pub fn load_entry(&mut self, text: &str) -> Result<HostValue, Error> {
         self.begin();
         self.entering = true;
         let entered = self.load_source(self.prompt_source(), text);
@@ -202,7 +201,7 @@ impl Interpreter {
         if let Ok(value) = &entered {
             self.remember_entry(value);
         }
-        entered
+        entered.map(|value| self.given(value))
     }
 
     pub fn load_repl(&mut self) {
@@ -260,7 +259,7 @@ impl Interpreter {
         u32::try_from(self.prompt).expect("an interpreter loads fewer than 2^31 modules") | PROMPT
     }
 
-    pub fn load_module(&mut self, module: &str, text: &str) -> Result<Value, Error> {
+    pub fn load_module(&mut self, module: &str, text: &str) -> Result<HostValue, Error> {
         modules::check_module(module)?;
         self.begin();
         let source = self.source(module);
@@ -268,7 +267,7 @@ impl Interpreter {
         let loaded = self.load_source(source, text)?;
         self.forget_parts(source);
         self.finished(source).map_err(|error| error.placed(&self.paths))?;
-        Ok(loaded)
+        Ok(self.given(loaded))
     }
 
     fn load_source(&mut self, source: u32, text: &str) -> Result<Value, Error> {

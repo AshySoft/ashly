@@ -37,8 +37,8 @@ pub(crate) struct Outside {
 }
 
 impl Outside {
-    pub(crate) fn new(stop: Arc<AtomicBool>) -> Self {
-        Self { arguments: Vec::new(), kept: None, hosts: Hosts::new(stop) }
+    pub(crate) fn new(stop: Arc<AtomicBool>, owner: u64) -> Self {
+        Self { arguments: Vec::new(), kept: None, hosts: Hosts::new(stop, owner) }
     }
 
     pub(crate) fn pass(&mut self, arguments: impl IntoIterator<Item = OsString>) {

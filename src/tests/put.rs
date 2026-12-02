@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::{interpreter, load, loaded_in_turn, shown};
-use crate::Value;
+use crate::{HostValue, Value};
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -151,7 +151,7 @@ fn a_value_nothing_else_holds_is_written_over() {
         ("(table 'a 1)", "(with v {b 2})"),
     ] {
         let mut interpreter = interpreter();
-        let address = |value: Result<Value, _>| match value {
+        let address = |value: Result<HostValue, _>| match value.map(HostValue::into_value) {
             Ok(Value::Vector(vector)) => Rc::as_ptr(&vector).addr(),
             Ok(Value::Table(table)) => Rc::as_ptr(&table).addr(),
             _ => panic!("a vector or a table"),
@@ -268,7 +268,7 @@ fn put_nth_gives_a_list_or_a_vector_with_a_value_at_a_position() {
 #[test]
 fn cells_nothing_else_holds_are_written_over() {
     let mut interpreter = interpreter();
-    let address = |value: Result<Value, _>| match value {
+    let address = |value: Result<HostValue, _>| match value.map(HostValue::into_value) {
         Ok(Value::Cons(cell)) => Rc::as_ptr(&cell).addr(),
         _ => panic!("a list"),
     };
@@ -285,7 +285,9 @@ fn cells_nothing_else_holds_are_written_over() {
 #[test]
 fn a_cycle_through_a_list_put_into_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held").map(HostValue::into_value) else {
+        panic!("a function")
+    };
     interpreter.load("(let ((kept held) (l (list 1 2))) (set l (put-nth l 0 (fn () (list l kept)))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }

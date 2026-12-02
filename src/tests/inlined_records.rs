@@ -1,7 +1,7 @@
 use std::mem::offset_of;
 
 use super::{interpreter, load, loaded_in_turn, shown};
-use crate::Value;
+use crate::{HostValue, Value};
 
 const PERSON: &str = "(record hand (fingers :uint8) (rings :uint8 :default 0) (grip :float64))
 (record arm (length :float64) (strength :float64) (scars :uint8) (hand hand))
@@ -143,7 +143,9 @@ struct Person {
 
 #[test]
 fn records_lie_in_a_record_as_structs_do_in_a_c_struct() {
-    let Ok(Value::Record(bob)) = interpreter().load(&format!("{PERSON}bob")) else { panic!("a record") };
+    let Ok(Value::Record(bob)) = interpreter().load(&format!("{PERSON}bob")).map(HostValue::into_value) else {
+        panic!("a record")
+    };
     let float = |at: usize| f64::from_le_bytes(*bob.bytes[at..].first_chunk().unwrap());
     let right = offset_of!(Person, arms) + size_of::<Arm>();
     assert_eq!(bob.bytes.len(), size_of::<Person>());
@@ -159,7 +161,7 @@ fn records_lie_in_a_record_as_structs_do_in_a_c_struct() {
 fn small_records_lie_in_a_record_as_small_structs_do() {
     let text = "(record p (a :uint8) (b :uint16)) (record q (c :uint8) (ps (vector p p0 p1 p2)) (d :uint8))
         (fn mp (n) (p :a n :b n)) (q :c 1 :p0 (mp 2) :p1 (mp 3) :p2 (mp 4) :d 5)";
-    let Ok(Value::Record(q)) = interpreter().load(text) else { panic!("a record") };
+    let Ok(Value::Record(q)) = interpreter().load(text).map(HostValue::into_value) else { panic!("a record") };
     assert_eq!(*q.bytes, [1, 0, 2, 0, 2, 0, 3, 0, 3, 0, 4, 0, 4, 0, 5, 0]);
 }
 

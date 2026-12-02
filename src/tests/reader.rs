@@ -1,13 +1,13 @@
 use super::{interpreter, load, read};
-use crate::Value;
 use crate::error::Fault;
 use crate::reader::{DEPTH_LIMIT, number};
+use crate::{HostValue, Value};
 
 const LONG_LIST: usize = 100_000;
 
 fn elements(text: &str) -> Vec<String> {
     let mut elements = Vec::new();
-    let mut rest = interpreter().read(text).unwrap().remove(0);
+    let mut rest = interpreter().read(text).unwrap().remove(0).into_value();
     while let Value::Cons(cell) = rest {
         elements.push(cell.first.to_string());
         rest = cell.rest.clone();
@@ -148,20 +148,20 @@ fn symbols_read_downcased() {
 
 #[test]
 fn names_differing_in_case_read_as_one_symbol() {
-    let forms = interpreter().read("elf Elf").unwrap();
+    let forms = interpreter().read("elf Elf").unwrap().into_iter().map(HostValue::into_value).collect::<Vec<_>>();
     let [Value::Symbol(lower), Value::Symbol(mixed)] = forms.as_slice() else { panic!("two symbols") };
     assert!(lower == mixed);
 }
 
 #[test]
 fn true_and_false_read_as_values_rather_than_symbols() {
-    let forms = interpreter().read("TRUE false").unwrap();
+    let forms = interpreter().read("TRUE false").unwrap().into_iter().map(HostValue::into_value).collect::<Vec<_>>();
     assert!(matches!(forms.as_slice(), [Value::True, Value::False]));
 }
 
 #[test]
 fn a_token_starting_with_a_colon_reads_as_a_downcased_keyword() {
-    let forms = interpreter().read(":Title").unwrap();
+    let forms = interpreter().read(":Title").unwrap().into_iter().map(HostValue::into_value).collect::<Vec<_>>();
     assert!(matches!(forms.as_slice(), [Value::Keyword(name)] if name.name() == "title"));
 }
 
@@ -183,7 +183,7 @@ fn no_token_holds_a_colon_but_a_keywords_leading_one() {
 
 #[test]
 fn an_empty_list_reads_whatever_space_it_holds() {
-    let forms = interpreter().read("() ( )").unwrap();
+    let forms = interpreter().read("() ( )").unwrap().into_iter().map(HostValue::into_value).collect::<Vec<_>>();
     assert!(matches!(forms.as_slice(), [Value::Empty, Value::Empty]));
 }
 
@@ -219,7 +219,12 @@ fn a_string_reads_a_newline_escaped_or_as_itself() {
 
 #[test]
 fn a_string_reads_its_quote_and_backslash_escapes() {
-    let forms = interpreter().read(r#""say \"hi\" \\ now""#).unwrap();
+    let forms = interpreter()
+        .read(r#""say \"hi\" \\ now""#)
+        .unwrap()
+        .into_iter()
+        .map(HostValue::into_value)
+        .collect::<Vec<_>>();
     assert!(matches!(forms.as_slice(), [Value::String(string)] if string.as_str() == r#"say "hi" \ now"#));
 }
 

@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::{DEPTH_LIMIT, LONG, digits, interpreter, load};
-use crate::Value;
+use crate::{HostValue, Value};
 
 const COUNTER: &str = "(fn counter (last) (let ((n 0)) (stream (fn (end) (if (< n last) (set n (+ n 1)) end)))))";
 
@@ -187,7 +187,9 @@ fn a_stream_of_a_series_steps_through_it_and_every_reader_shares_its_place() {
 #[test]
 fn a_cycle_through_a_stream_of_a_series_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
-    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
+    let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held").map(HostValue::into_value) else {
+        panic!("a function")
+    };
     interpreter.load("(let ((kept held) (a 1)) (set a (stream (list (fn () a) kept))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }

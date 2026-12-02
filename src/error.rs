@@ -238,6 +238,7 @@ pub(crate) enum Fault {
     CountBelowOne(Culprit),
     Unordered(Culprit),
     NotAKind(Culprit),
+    OtherInterpreter(Culprit),
     Signaled(ErrorKind, String),
 }
 
@@ -378,7 +379,8 @@ impl Fault {
             | Self::NegativeCount(_)
             | Self::CountBelowOne(_)
             | Self::Unordered(_)
-            | Self::NotAKind(_) => ErrorKind::Value,
+            | Self::NotAKind(_)
+            | Self::OtherInterpreter(_) => ErrorKind::Value,
             Self::DivisionByZero
             | Self::NegativePower(_)
             | Self::LogarithmOf(_)
@@ -625,6 +627,7 @@ impl Display for Fault {
             Self::ZeroToZero => f.write_str("zero to the power 0.0"),
             Self::DivisionByZero => f.write_str("division by zero"),
             Self::NotAKind(value) => write!(f, "not a kind a script raises: {value}"),
+            Self::OtherInterpreter(value) => write!(f, "made by another interpreter: {value}"),
             Self::Signaled(_, message) => f.write_str(message),
         }
     }
