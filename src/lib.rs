@@ -286,8 +286,12 @@ impl Interpreter {
     }
 
     fn load_read(&mut self, mut reader: Reader, mut source: u32, depth: usize) -> Result<Value, Error> {
+        self.modules[home(source)].shorts.unread();
         let mut last = None;
-        while let Some((at, form)) = reader.form(&mut self.symbols, &self.modules[home(source)].shorts)? {
+        while let Some((at, form)) = {
+            self.modules[home(source)].shorts.next_form();
+            reader.form(&mut self.symbols, &self.modules[home(source)].shorts)?
+        } {
             self.check_written(&form, at, source)?;
             let shadows = self.module(source).shadows.clone();
             match Analyzer::new(self, source, depth).top_level(&form, at) {

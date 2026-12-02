@@ -208,9 +208,9 @@ fn a_call_takes_any_number_of_arguments() {
 #[test]
 fn a_host_function_is_reached_once_a_file_loads_its_module() {
     let mut interpreter = hosting();
-    assert_eq!(shown(interpreter.load(r#"(#host/generate "hi")"#)), "1:1: no module host: #host/generate");
+    assert_eq!(shown(interpreter.load(r#"(#/host/generate "hi")"#)), "1:1: /host is not loaded here: #/host/generate");
     assert_eq!(shown(interpreter.load(r#"(call '#/host/generate "hi")"#)), "1:1: undefined function: #/host/generate");
-    assert_eq!(shown(interpreter.load(r#"(load /host) (#host/generate "hi")"#)), r#""re: hi""#);
+    assert_eq!(shown(interpreter.load(r#"(load /host) (#/host/generate "hi")"#)), r#""re: hi""#);
     assert_eq!(shown(interpreter.load(r#"(load /host :as h) (#h/generate "yo")"#)), r#""re: yo""#);
     assert_eq!(shown(interpreter.load(r#"(call '#/host/generate "hi")"#)), r#""re: hi""#);
 }
@@ -219,7 +219,7 @@ fn a_host_function_is_reached_once_a_file_loads_its_module() {
 fn a_wrong_count_for_a_host_function_is_wrong_number_of_arguments_at_the_call() {
     let mut interpreter = hosting();
     assert_eq!(
-        shown(interpreter.load("(load /host)\n(#host/generate)")),
+        shown(interpreter.load("(load /host)\n(#/host/generate)")),
         "2:1: wrong number of arguments: #/host/generate"
     );
     interpreter
@@ -228,8 +228,8 @@ fn a_wrong_count_for_a_host_function_is_wrong_number_of_arguments_at_the_call() 
     interpreter
         .give("/host", "none", 0..0, |_| HostValue::list([]).map_err(|_| (ErrorKind::Value, String::new())))
         .unwrap();
-    assert_eq!(shown(interpreter.load("(load /host) (list (#host/any) (#host/any 1 :a 2))")), "(0 3)");
-    assert_eq!(shown(interpreter.load("(load /host) (#host/none)")), "1:14: wrong number of arguments: #/host/none");
+    assert_eq!(shown(interpreter.load("(load /host) (list (#/host/any) (#/host/any 1 :a 2))")), "(0 3)");
+    assert_eq!(shown(interpreter.load("(load /host) (#/host/none)")), "1:14: wrong number of arguments: #/host/none");
 }
 
 #[test]
@@ -246,9 +246,9 @@ fn a_host_function_fails_with_a_kind_a_script_may_give_at_the_call() {
     let mut interpreter = interpreter();
     interpreter.give("/host", "fail", 1..=1, |_| Err((ErrorKind::Missing, "no reply".to_owned()))).unwrap();
     interpreter.give("/host", "stop", 0..=0, |_| Err((ErrorKind::Stopped, "no".to_owned()))).unwrap();
-    let caught = "(load /host) (try (#host/fail 1) (fn (e kind) (list kind (get e :message) (get e :place))))";
+    let caught = "(load /host) (try (#/host/fail 1) (fn (e kind) (list kind (get e :message) (get e :place))))";
     assert_eq!(shown(interpreter.load(caught)), r#"(:missing "no reply" "1:19")"#);
-    let error = interpreter.load("(load /host)\n(#host/stop)").unwrap_err();
+    let error = interpreter.load("(load /host)\n(#/host/stop)").unwrap_err();
     assert_eq!((error.kind(), error.message()), (ErrorKind::Value, "not a kind a script raises: :stopped".to_owned()));
 }
 
@@ -270,7 +270,7 @@ fn a_host_module_is_named_with_a_slash_and_is_none_of_ashlys_own() {
 #[test]
 fn a_host_function_given_again_replaces_it_for_code_compiled_before() {
     let mut interpreter = hosting();
-    interpreter.load_module("chat", "(load /host) (fn reply () (#host/generate \"hi\")) (export reply)").unwrap();
+    interpreter.load_module("chat", "(load /host) (fn reply () (#/host/generate \"hi\")) (export reply)").unwrap();
     interpreter.give("/host", "generate", 1..=1, |_| Ok(HostValue::from("again"))).unwrap();
     assert_eq!(shown(interpreter.call("#chat/reply", &[])), r#""again""#);
 }
@@ -285,7 +285,7 @@ fn a_stop_seen_as_a_host_function_returns_ends_the_script_at_its_call() {
             Ok(HostValue::from(true))
         })
         .unwrap();
-    let stopped = interpreter.load("(load /host)\n(try (#host/wait) (fn (e kind) kind))");
+    let stopped = interpreter.load("(load /host)\n(try (#/host/wait) (fn (e kind) kind))");
     assert_eq!((failed(stopped).0, interpreter.stop_flag().load(Ordering::Relaxed)), (ErrorKind::Stopped, false));
 }
 
@@ -306,9 +306,9 @@ fn a_host_lists_the_standard_modules_its_scripts_may_load() {
 #[test]
 fn a_host_passes_a_script_its_arguments_as_strings() {
     let mut interpreter = Interpreter::new("", DEPTH_LIMIT);
-    assert_eq!(shown(interpreter.load("(load /os) (#os/arguments)")), "()");
+    assert_eq!(shown(interpreter.load("(load /os) (#/os/arguments)")), "()");
     interpreter.pass_arguments(["elf", "dwarf"]);
-    assert_eq!(shown(interpreter.load("(load /os) (#os/arguments)")), r#"("elf" "dwarf")"#);
+    assert_eq!(shown(interpreter.load("(load /os) (#/os/arguments)")), r#"("elf" "dwarf")"#);
 }
 
 #[test]
@@ -390,8 +390,8 @@ fn a_host_functions_result_of_another_interpreter_is_refused_at_the_scripts_call
     let key = a.keyword("k").unwrap();
     b.give("/host", "foreign", 0..=0, move |_| Ok(key.clone())).unwrap();
     b.give("/host", "echo", 1..=1, |arguments| Ok(arguments.get(0).expect("an argument"))).unwrap();
-    assert_eq!(shown(b.load("(load /host)\n(#host/foreign)")), "2:1: made by another interpreter: :k");
-    let caught = "(load /host) (try (#host/foreign) (fn (e kind) kind))";
+    assert_eq!(shown(b.load("(load /host)\n(#/host/foreign)")), "2:1: made by another interpreter: :k");
+    let caught = "(load /host) (try (#/host/foreign) (fn (e kind) kind))";
     assert_eq!(shown(b.load(caught)), ":value");
-    assert_eq!(shown(b.load("(load /host) (#host/echo (list :mine 'too))")), "(:mine too)");
+    assert_eq!(shown(b.load("(load /host) (#/host/echo (list :mine 'too))")), "(:mine too)");
 }

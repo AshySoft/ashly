@@ -7,7 +7,7 @@ use crate::builtins::{self, Builtin, compute};
 use crate::error::{CORE_SOURCE, Error, ErrorKind, Fault, Position, is_core};
 use crate::host::Defined;
 use crate::methods::{Signature, Wanted, alike};
-use crate::modules::{self, CORE};
+use crate::modules::{self, CORE, Claim};
 use crate::numbers::is_negative;
 use crate::printer::{Culprit, culprit, is_vector, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
@@ -339,15 +339,23 @@ impl<'a> Analyzer<'a> {
         } else {
             placed(modules::module_named(module), at)?;
         }
-        let short = short.map_or_else(|| modules::last(module), Symbol::name);
-        if !modules::is_part(short) {
-            return fail(Fault::NotAModule(culprit(short)), at);
+        let nickname = short.map(Symbol::name);
+        if let Some(nickname) = nickname
+            && !modules::is_part(nickname)
+        {
+            return fail(Fault::NotAModule(culprit(nickname)), at);
         }
-        placed(self.interpreter.claim(self.source, short, module), at)?;
+        let shorts = &self.interpreter.module(self.source).shorts;
+        let claim = nickname.map(|nickname| shorts.claim(nickname, module)).transpose();
+        let claim = placed(claim, at)?;
         self.descend(at)?;
         self.interpreter.load_file(module, at, self.depth)?;
         self.depth -= 1;
-        self.interpreter.module_mut(self.source).shorts.insert(short.to_owned(), module.into());
+        let shorts = &mut self.interpreter.module_mut(self.source).shorts;
+        shorts.loads(module);
+        if let (Some(nickname), Some(Claim::Give)) = (nickname, claim) {
+            shorts.give(nickname, module);
+        }
         Ok(Value::True)
     }
 

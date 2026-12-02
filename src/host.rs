@@ -157,7 +157,7 @@ impl Interpreter {
                 continue;
             }
             names.push((name.clone(), kind));
-            for (short, target) in &here.shorts {
+            for (short, target) in here.shorts.iter() {
                 if **target == *home {
                     let written = if short == OWN { format!("{OWN}{plain}") } else { format!("{OWN}{short}/{plain}") };
                     names.push((written, kind));

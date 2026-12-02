@@ -109,9 +109,9 @@ mod tests {
     }
 
     #[test]
-    fn definitions_and_short_names_last() {
+    fn definitions_and_nicknames_last() {
         assert_eq!(typed("(fn f (x) (+ x 1))\n(const a 4)\n(f a)\n"), "#user/f\n#user/a\n5\n");
-        assert_eq!(typed("(load user1/foo)\n(#foo/same 1 1)\n").lines().last(), Some("true"));
+        assert_eq!(typed("(load user1/foo :as foo)\n(#foo/same 1 1)\n").lines().last(), Some("true"));
     }
 
     #[test]

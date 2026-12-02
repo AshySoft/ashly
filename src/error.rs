@@ -120,10 +120,10 @@ pub(crate) enum Fault {
     NotAModule(Culprit),
     AboveRoot(Culprit),
     NotPlain(Culprit),
-    RootName(Culprit),
     NoModule(Culprit, Culprit),
     Unloaded(Culprit, Culprit),
-    ShortNameTaken(Culprit, String),
+    NicknameTaken(Culprit, String),
+    NicknameRead(Culprit),
     Malformed(Culprit),
     NotAName(Culprit),
     Unnameable(Culprit),
@@ -280,10 +280,10 @@ impl Fault {
             | Self::NotAModule(_)
             | Self::AboveRoot(_)
             | Self::NotPlain(_)
-            | Self::RootName(_)
             | Self::NoModule(..)
             | Self::Unloaded(..)
-            | Self::ShortNameTaken(..)
+            | Self::NicknameTaken(..)
+            | Self::NicknameRead(_)
             | Self::ReservedModule(_)
             | Self::NotEntered(_)
             | Self::NotStandard(_)
@@ -506,12 +506,14 @@ impl Display for Fault {
                 write!(f, "module names begin with a letter and hold only a-z, 0-9, - and _: {name}")
             }
             Self::NotPlain(name) => write!(f, "another module's name needs its #: #{name}"),
-            Self::RootName(short) => write!(f, "{short} is a module at the root, use :as for another name"),
             Self::NoModule(module, name) => write!(f, "no module {module}: {name}"),
             Self::Unloaded(module, name) => write!(f, "{module} is not loaded here: {name}"),
             Self::AboveRoot(name) => write!(f, "above the root: {name}"),
-            Self::ShortNameTaken(short, module) => {
-                write!(f, "{short} already stands for {module}, use :as for another name")
+            Self::NicknameTaken(nickname, module) => {
+                write!(f, "{nickname} already stands for {module}, choose another nickname")
+            }
+            Self::NicknameRead(nickname) => {
+                write!(f, "{nickname} already names module {nickname} above, choose another nickname")
             }
             Self::Malformed(form) => write!(f, "malformed {form}"),
             Self::NotAName(value) | Self::Unnameable(value) => write!(f, "not a name: {value}"),

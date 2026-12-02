@@ -1,3 +1,5 @@
+(export urandom time arguments)
+
 (fn urandom (count)
   (inner urandom count))
 

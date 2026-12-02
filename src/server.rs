@@ -337,7 +337,7 @@ mod tests {
         let answers = served(&requests, None);
         let line = ashly::core_text("/").and_then(|text| text.lines().position(|line| line.starts_with("(fn always ")));
         assert_eq!(answers[0], format!("(:ok 1 ((:core \"/\" {} 1)))", line.map_or(0, |line| line + 1)));
-        assert!(answers[1].starts_with("(:ok 2 \"(fn urandom "), "{}", answers[1]);
+        assert!(answers[1].starts_with("(:ok 2 \"(export urandom time arguments)"), "{}", answers[1]);
         assert_eq!(answers[2], r#"(:error 3 "no module of core's: /nope")"#);
     }
 

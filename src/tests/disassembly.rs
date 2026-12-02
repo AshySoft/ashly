@@ -46,22 +46,22 @@ fn body(form: &str) -> Vec<String> {
 #[test]
 fn a_call_of_constant_numbers_lists_as_its_value() {
     for (form, value) in [
-        ("(/ #math/pi 2)", "1.5707963267948966"),
+        ("(/ #/math/pi 2)", "1.5707963267948966"),
         ("(* 2 #/int8-max)", "254"),
         ("(pow 2 (+ 3 5))", "256"),
         ("(+)", "0"),
         ("(- (floor 2.7))", "-2.0"),
-        ("(#math/log 8 :base 2)", "3.0"),
+        ("(#/math/log 8 :base 2)", "3.0"),
         ("(min 3 1.5 (max 1 2))", "1.5"),
-        ("(#math/sin (/ #math/pi 2))", "1.0"),
-        ("(#math/atan 2 :x 0)", "1.5707963267948966"),
-        ("(#bits/or (#bits/<< 1 4) (#bits/field 0xabcd :from 12))", "26"),
+        ("(#/math/sin (/ #/math/pi 2))", "1.0"),
+        ("(#/math/atan 2 :x 0)", "1.5707963267948966"),
+        ("(#/bits/or (#/bits/<< 1 4) (#/bits/field 0xabcd :from 12))", "26"),
         ("(gcd 12 18)", "6"),
         ("(lcm 4 6)", "12"),
         ("(mod -7 2)", "1"),
         ("(int (round 2.5))", "2"),
         ("(float64 (abs -3))", "3.0"),
-        ("(< 1 #math/pi 4)", "true"),
+        ("(< 1 #/math/pi 4)", "true"),
         ("(even? (ceiling 3))", "false"),
         ("(odd? 3)", "true"),
         ("(zero? (- 2 2))", "true"),
@@ -72,9 +72,12 @@ fn a_call_of_constant_numbers_lists_as_its_value() {
 
 #[test]
 fn a_call_of_constant_numbers_folds_where_it_stands() {
-    assert_eq!(body("(* a (/ #math/pi 2))"), ["constant 1.5707963267948966 to 2", "arithmetic * 0 2 to 1", "return 1"]);
+    assert_eq!(
+        body("(* a (/ #/math/pi 2))"),
+        ["constant 1.5707963267948966 to 2", "arithmetic * 0 2 to 1", "return 1"]
+    );
     assert_eq!(body("(list (+ 1 2))"), ["constant 3 to 1", "builtin list 1 at 1", "return 1"]);
-    let macro_call = "(load /math) (macro m (x) `(* ,x (/ #math/pi 2))) (fn f () (m 4))";
+    let macro_call = "(load /math) (macro m (x) `(* ,x (/ #/math/pi 2))) (fn f () (m 4))";
     assert!(disassembled(macro_call).concat().contains("constant 6.283185307179586 to 0\n"));
 }
 
@@ -92,8 +95,8 @@ fn a_call_that_would_be_an_error_is_left_to_run() {
         ("(pow 2 1000000)", "builtin pow 2 at 1"),
         ("(+ 1 :a)", "arithmetic + 1 2 to 1"),
         ("(abs)", "builtin abs 0 at 1"),
-        ("(#math/log 0)", "builtin #/math/log 1 at 1"),
-        ("(#bits/>> 1 -1)", "builtin #/bits/>> 2 at 1"),
+        ("(#/math/log 0)", "builtin #/math/log 1 at 1"),
+        ("(#/bits/>> 1 -1)", "builtin #/bits/>> 2 at 1"),
         ("(even? 1.5)", "builtin even? 1 at 1"),
     ] {
         let listed = body(form);

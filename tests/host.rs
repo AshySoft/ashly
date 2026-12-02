@@ -12,7 +12,7 @@ const CHAT: &str = r#"
   (let ((text (get message :text)))
     (if (= text "")
         (error "an empty message" :kind :value)
-        {:role "assistant" :text (#host/generate text) :seen (length text)})))
+        {:role "assistant" :text (#/host/generate text) :seen (length text)})))
 
 (fn wait-forever ()
   (while true ()))

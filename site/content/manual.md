@@ -26,13 +26,13 @@ Hello from a file
 42
 ```
 
-Words after `--` on the command line go to the script, which [`#os/arguments`](@/standard-library.md#arguments) gives as a list of strings:
+Words after `--` on the command line go to the script, which [`#/os/arguments`](@/standard-library.md#arguments) gives as a list of strings:
 
 ```ashly,name=greet.ash
 (load /os)
-(for (name (#os/arguments))
+(for (name (#/os/arguments))
   (print (string "Hail, " name)))
-(length (#os/arguments))
+(length (#/os/arguments))
 ```
 
 ```ashly-repl
@@ -736,7 +736,7 @@ user> (record square side)
 #user/square
 user> (load /math)
 true
-user> (method area ([circle c]) (* #math/pi (get c :r) (get c :r)))
+user> (method area ([circle c]) (* #/math/pi (get c :r) (get c :r)))
 #user/area
 user> (method area ([square s]) (* (get s :side) (get s :side)))
 #user/area
@@ -822,18 +822,18 @@ Every file is a module, named by its path from the project's root without `.ash`
 
 ```ashly,name=game.ash
 (export intro)
-(load ./tools/text)
+(load ./tools/text :as text)
 (fn intro () (#text/shout #text/greeting))
 ```
 
-`load` runs a module and gives the file that loads it a short name for it, its last part. You reach another module's names with `#`, the short name, a slash and the name. `:as` picks a short name of your own:
+You reach another module's names with `#`, its whole name, a slash and the name, as `#tools/text/shout`. `:as` gives a module a nickname that keeps those names short, in the file that loads it and nowhere else:
 
 ```ashly-repl
 user> (load tools/text)
 true
-user> (#text/shout "hi")
+user> (#tools/text/shout "hi")
 "HI"
-user> #text/greeting
+user> #tools/text/greeting
 "hello"
 user> (load tools/text :as t)
 true
@@ -855,9 +855,9 @@ user> (#game/missing)
 A module offers only the names its [`export`](@/core-reference.md#export) lists. Every other name it defines is its own, and naming one from another module is an error, in code or quoted:
 
 ```ashly-repl
-user> (#text/whisper "HI")
+user> (#tools/text/whisper "HI")
 1:1: private: #tools/text/whisper
-user> '#text/whisper
+user> '#tools/text/whisper
 1:1: private: #tools/text/whisper
 ```
 
@@ -866,8 +866,8 @@ Inside a file, a plain name means a local variable, then the file's own definiti
 ```ashly-repl
 user> (load /random)
 true
-user> (type (#random/int 6))
-:uint8
+user> (type (#/random/rng))
+#/random/rng
 ```
 
 ## Language Tips {#language-tips}
@@ -886,7 +886,7 @@ Every definition can be replaced while your program runs. Defining a function ag
 
 ```ashly,name=game.ash
 (export intro)
-(load ./tools/text)
+(load ./tools/text :as text)
 (fn intro () (#text/shout #text/greeting))
 ```
 

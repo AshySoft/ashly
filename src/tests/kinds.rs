@@ -88,7 +88,7 @@ fn a_type_a_definition_cannot_name_is_a_definition_error() {
         assert_eq!(kind(text), "definition", "{text}");
     }
     assert_eq!(kind("(type? 1 'elf)"), "value");
-    assert_eq!(kind("(load /math) (#math/acosh 0)"), "arithmetic");
+    assert_eq!(kind("(load /math) (#/math/acosh 0)"), "arithmetic");
 }
 
 #[test]

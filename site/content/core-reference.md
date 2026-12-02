@@ -44,8 +44,8 @@ user> (twice limit)
 [`(load module)`](#load)
 : Loads a file as a module
 
-[`(load module :as short)`](#load)
-: Loads a file under another short name
+[`(load module :as nickname)`](#load)
+: Loads a file and gives it a nickname in this file
 
 [`(export name...)`](#export)
 : Lets other modules reach some of a module's names
@@ -183,13 +183,13 @@ An operator written out in a [template](#backquote) means what it means in the m
 (unless false 1 2)  ; 1
 ```
 
-### `(load module)`<br>`(load module :as short)` {#load}
+### `(load module)`<br>`(load module :as nickname)` {#load}
 
-Special form, at the top of a script only. Loads a module's file and gives `true`. `user1/dice` is the file `user1/dice.ash` below the root, `./dice` one beside the file it is written in and `../dice` one a directory up, with more `../` for further up. The loading file then calls the module by its last part, or by the name after `:as`.
+Special form, at the top of a script only. Loads a module's file and gives `true`. `user1/dice` is the file `user1/dice.ash` below the root, `./dice` one beside the file it is written in and `../dice` one a directory up, with more `../` for further up. The loading file then reaches the module's names by its whole name, as `#user1/dice/double`, or by the nickname after `:as`, which holds in that file alone.
 
 A module loads once in a run, however many files ask for it. At the prompt each entry is a run of its own, so loading a file again there runs it afresh.
 
-A name starting with a slash names a module of the standard library, which comes with Ashly rather than from a file. `(load /random)` loads [the one for random numbers](@/standard-library.md#random), and the file then calls its functions as `#random/int`. Each file loads the standard modules it uses, since a file that names `#/random/int` without loading `/random` fails to load, even when another file has loaded it.
+A name starting with a slash names a module of the standard library, which comes with Ashly rather than from a file. `(load /random)` loads [the one for random numbers](@/standard-library.md#random), and the file then calls its functions as `#/random/rng`. A name starting with a slash is always the standard library's and any other a file's below the root, so `#/os/time` and `#os/time` are never the same module. Each file loads the standard modules it uses, since a file that names `#/random/rng` without loading `/random` fails to load, even when another file has loaded it.
 
 A program embedding Ashly can give its scripts modules of its own, named with a slash and loaded the same way. It can also leave out modules of the standard library, and loading one it left out is an error.
 
@@ -200,7 +200,7 @@ A program embedding Ashly can give its scripts modules of its own, named with a 
 
 ```ashly
 (load user1/dice)        ; true
-(#dice/double 4)         ; 8
+(#user1/dice/double 4)   ; 8
 (load user1/dice :as d)  ; true
 (#d/double 5)            ; 10
 ```
@@ -221,11 +221,11 @@ A file's exports are those of its last load to finish, so loading it again with 
 ```
 
 ```ashly
-(load user1/coins)  ; true
-(#coins/flip 3)     ; tails
-#coins/sides        ; (heads tails)
-(#coins/weight)     ; error: private: #user1/coins/weight
-'#coins/weight      ; error: private: #user1/coins/weight
+(load user1/coins :as coins)  ; true
+(#coins/flip 3)               ; tails
+#coins/sides                  ; (heads tails)
+(#coins/weight)               ; error: private: #user1/coins/weight
+'#coins/weight                ; error: private: #user1/coins/weight
 ```
 
 ### Names {#names}

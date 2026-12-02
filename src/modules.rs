@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::Interpreter;
@@ -22,7 +23,68 @@ pub(crate) const RECENT: [&str; 3] = ["value1", "value2", "value3"];
 pub(crate) const HISTORY: &str = "history";
 pub(crate) const OWN: &str = "#";
 
-pub(crate) type Shorts = HashMap<String, Rc<str>>;
+#[derive(Default)]
+pub(crate) struct Shorts {
+    names: HashMap<String, Rc<str>>,
+    loaded: HashSet<Rc<str>>,
+    reading: RefCell<HashSet<String>>,
+    read: RefCell<HashSet<String>>,
+}
+
+pub(crate) enum Claim {
+    Give,
+    Keep,
+}
+
+impl Shorts {
+    pub(crate) fn of(own: &Rc<str>) -> Self {
+        Self { names: HashMap::from([(OWN.to_owned(), Rc::clone(own))]), ..Self::default() }
+    }
+
+    pub(crate) fn get(&self, short: &str) -> Option<&Rc<str>> {
+        self.names.get(short)
+    }
+
+    pub(crate) fn read(&self, prefix: &str) -> Option<&Rc<str>> {
+        self.reading.borrow_mut().insert(prefix.to_owned());
+        self.names.get(prefix)
+    }
+
+    pub(crate) fn next_form(&self) {
+        let reading = std::mem::take(&mut *self.reading.borrow_mut());
+        self.read.borrow_mut().extend(reading);
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &Rc<str>)> {
+        self.names.iter()
+    }
+
+    pub(crate) fn has_loaded(&self, module: &str) -> bool {
+        self.loaded.contains(module)
+    }
+
+    pub(crate) fn unread(&self) {
+        self.reading.borrow_mut().clear();
+        self.read.borrow_mut().clear();
+    }
+
+    pub(crate) fn claim(&self, nickname: &str, module: &str) -> Result<Claim, Fault> {
+        match self.names.get(nickname) {
+            Some(taken) if **taken == *module => Ok(Claim::Keep),
+            Some(taken) => Err(Fault::NicknameTaken(culprit(nickname), taken.as_ref().to_owned())),
+            None if self.read.borrow().contains(nickname) => Err(Fault::NicknameRead(culprit(nickname))),
+            None => Ok(Claim::Give),
+        }
+    }
+
+    pub(crate) fn loads(&mut self, module: &str) {
+        self.loaded.insert(module.into());
+    }
+
+    pub(crate) fn give(&mut self, nickname: &str, module: &str) {
+        self.names.insert(nickname.to_owned(), module.into());
+    }
+}
 
 impl Interpreter {
     pub(crate) fn variable_name(&mut self, name: &Symbol, module: &str) -> Result<Symbol, Fault> {
@@ -111,7 +173,7 @@ impl Interpreter {
         if module == CORE || !module.starts_with('/') || (module == REPL && source & PROMPT != 0) {
             return Ok(());
         }
-        if self.module(source).shorts.values().any(|loaded| **loaded == *module) {
+        if self.module(source).shorts.has_loaded(module) {
             return Ok(());
         }
         Err(Fault::Unloaded(culprit(module), culprit(name.name())))
@@ -119,7 +181,7 @@ impl Interpreter {
 
     pub(crate) fn exposes(&self, name: &Symbol, source: u32) -> Result<bool, Fault> {
         let Some((module, _)) = split(name.name()) else { return Ok(true) };
-        if module == CORE || module.starts_with('/') || *self.module(source).name == *module {
+        if module == CORE || *self.module(source).name == *module {
             return Ok(true);
         }
         let Some(target) = self.modules.iter().find(|known| *known.name == *module) else { return Ok(false) };
@@ -139,7 +201,7 @@ impl Interpreter {
 
     pub(crate) fn exposes_now(&self, name: &Symbol, source: u32) -> Result<(), Fault> {
         let Some((module, _)) = split(name.name()) else { return Ok(()) };
-        if module == CORE || module.starts_with('/') || *self.module(source).name == *module {
+        if module == CORE || *self.module(source).name == *module {
             return Ok(());
         }
         match self.modules.iter().find(|known| *known.name == *module) {
@@ -255,10 +317,6 @@ pub(crate) fn own(name: &str) -> Option<&str> {
 pub(crate) fn is_marked(token: &str) -> Option<bool> {
     let name = token.starts_with(OWN).then(|| token.to_lowercase())?;
     Some(own(&name).is_some() || split(&name).is_some())
-}
-
-pub(crate) fn last(module: &str) -> &str {
-    module.rsplit_once('/').map_or(module, |(_, last)| last)
 }
 
 pub(crate) fn is_relative(name: &str) -> bool {

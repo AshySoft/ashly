@@ -202,3 +202,22 @@ fn completion_offers_another_modules_exported_names_alone() {
     let own = interpreter.completions("lib/dice").unwrap();
     assert!(own.iter().any(|(name, _)| name == "helper"));
 }
+
+#[test]
+fn cores_text_exports_every_operator_it_defines() {
+    let interpreter = interpreter();
+    let core = interpreter.modules.iter().find(|known| &*known.name == "/").expect("core is a module");
+    assert!(!core.operators.is_empty());
+    for name in &core.operators {
+        assert!(core.exports.contains(name), "core defines {} without exporting it", name.name());
+    }
+}
+
+#[test]
+fn a_standard_modules_text_keeps_what_it_does_not_export() {
+    assert_eq!(
+        shown(interpreter().load("(load /random) (#/random/make-state 1)")),
+        "1:16: private: #/random/make-state"
+    );
+    assert_eq!(shown(interpreter().load("(load /os) (int? (#/os/time))")), "true");
+}

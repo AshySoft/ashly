@@ -314,10 +314,10 @@ pub(crate) fn is_plain(name: &str) -> bool {
 
 fn whole(name: String, shorts: &Shorts) -> Result<String, Fault> {
     if modules::is_relative(&name) {
-        return modules::resolve(&name, &shorts[OWN]);
+        return modules::resolve(&name, shorts.get(OWN).expect("a module knows its own name"));
     }
     let parts = modules::own(&name).map(|plain| (OWN, plain)).or_else(|| modules::split(&name));
-    let full = parts.and_then(|(short, plain)| Some(modules::full(shorts.get(short)?, plain)));
+    let full = parts.and_then(|(short, plain)| Some(modules::full(shorts.read(short)?, plain)));
     Ok(full.unwrap_or(name))
 }
 

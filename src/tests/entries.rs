@@ -12,7 +12,10 @@ fn entered(entries: &[&str]) -> String {
 fn an_entry_is_text_of_the_module_the_prompt_is_in() {
     assert_eq!(entered(&["(load user1/foo)", "(in-module user1/foo)", "(list (same 1 1) hits #hits)"]), "(true 0 0)");
     assert_eq!(entered(&["(load user1/foo)", "(in-module user1/foo)", "(fn twice (x) (* x 2))"]), "#user1/foo/twice");
-    assert_eq!(entered(&["(load user1/foo)", "(in-module user1/foo)", "(load ./calls) (#calls/ready)"]), "true");
+    assert_eq!(
+        entered(&["(load user1/foo)", "(in-module user1/foo)", "(load ./calls :as calls) (#calls/ready)"]),
+        "true"
+    );
 }
 
 #[test]

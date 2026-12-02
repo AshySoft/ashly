@@ -1,3 +1,9 @@
+(export and or inc dec until typecase expand-all with-gensyms once-only always is once compose
+       partial ~= vector fill broadcast listed count stream distinct collect next map zip partition
+       chain flatten slice take drop mismatch search starts-with? ends-with? replace cut sort repeat
+       cycle interleave join format trim print sleep produce time reduce find position any? every?
+       filter remove take-while drop-while take-until drop-until separate)
+
 (macro and (a b more...)
   (if (empty? more)
       `(if ,a ,b false)

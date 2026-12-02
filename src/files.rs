@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use crate::error::{Error, Fault, Position, home};
 use crate::methods::Signature;
-use crate::modules::{self, OWN, Shorts, USER};
-use crate::printer::{QUOTA, culprit};
+use crate::modules::{self, Shorts, USER};
+use crate::printer::QUOTA;
 use crate::value::Symbol;
 use crate::{Interpreter, Operator, Printing};
 
@@ -38,7 +38,7 @@ impl Module {
     pub(crate) fn new(name: &str) -> Self {
         let mut module = Self {
             name: name.into(),
-            shorts: HashMap::new(),
+            shorts: Shorts::default(),
             constants: HashSet::new(),
             operators: HashSet::new(),
             types: HashSet::new(),
@@ -61,7 +61,7 @@ impl Module {
     }
 
     fn forget_shorts(&mut self) {
-        self.shorts = HashMap::from([(OWN.to_owned(), Rc::clone(&self.name))]);
+        self.shorts = Shorts::of(&self.name);
     }
 }
 
@@ -124,18 +124,6 @@ impl Interpreter {
             self.modules.len() - 1
         });
         u32::try_from(index).expect("an interpreter loads fewer than 2^32 modules")
-    }
-
-    pub(crate) fn claim(&self, source: u32, short: &str, module: &str) -> Result<(), Fault> {
-        match self.module(source).shorts.get(short) {
-            Some(taken) if **taken != *module => Err(Fault::ShortNameTaken(culprit(short), taken.as_ref().to_owned())),
-            _ if short != module && self.is_root(short) => Err(Fault::RootName(culprit(short))),
-            _ => Ok(()),
-        }
-    }
-
-    fn is_root(&self, short: &str) -> bool {
-        self.holds(short) || self.path(short).exists()
     }
 
     pub(crate) fn path(&self, module: &str) -> PathBuf {

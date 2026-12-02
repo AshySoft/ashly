@@ -28,16 +28,16 @@ fn file(text: &str) -> String {
 #[test]
 fn file_is_loaded_by_a_file_that_asks_for_it() {
     let long = format!("{}/long.bin", made("loaded"));
-    assert_eq!(load(&format!("(#file/size {long:?})")), "1:1: no module file: #file/size");
-    assert_eq!(file(&format!("(list (#file/size {long:?}) (#/file/size {long:?}))")), "(20_000 20_000)");
-    assert_eq!(file("(#file/size)"), "2:1: wrong number of arguments: #/file/size");
+    assert_eq!(load(&format!("(#/file/size {long:?})")), "1:1: /file is not loaded here: #/file/size");
+    assert_eq!(file(&format!("(list (#/file/size {long:?}) (#/file/size {long:?}))")), "(20_000 20_000)");
+    assert_eq!(file("(#/file/size)"), "2:1: wrong number of arguments: #/file/size");
 }
 
 #[test]
 fn read_fills_a_buffer_with_the_files_bytes_from_a_position() {
     let long = format!("{}/long.bin", made("read"));
     for (length, at) in [(0, 0), (1, 0), (5, 3), (8192, 0), (8193, 1), (16_384, 100), (LENGTH - 7, 7), (0, LENGTH)] {
-        let read = format!("(#file/read (fill :uint8 {length}) {long:?} {at})");
+        let read = format!("(#/file/read (fill :uint8 {length}) {long:?} {at})");
         let wanted = format!("(vector :uint8 (map (fn (i) (mod (+ i {at}) 251)) {length}))");
         assert_eq!(file(&format!("(= {read} {wanted})")), "true", "{length} {at}");
     }
@@ -46,7 +46,7 @@ fn read_fills_a_buffer_with_the_files_bytes_from_a_position() {
 #[test]
 fn byte_gives_the_byte_at_a_position() {
     let long = format!("{}/long.bin", made("byte"));
-    assert_eq!(file(&format!("(map (fn (at) (#file/byte {long:?} at)) '(0 1 250 251 19999))")), "(0 1 250 0 170)");
+    assert_eq!(file(&format!("(map (fn (at) (#/file/byte {long:?} at)) '(0 1 250 251 19999))")), "(0 1 250 0 170)");
 }
 
 #[test]
@@ -54,14 +54,14 @@ fn reading_below_zero_or_past_the_end_is_missing() {
     let long = format!("{}/long.bin", made("past"));
     let buffer = |length: usize| format!("(fill :uint8 {length})");
     for (read, at) in [
-        (format!("(#file/read {} {long:?} 19999)", buffer(2)), "20_000"),
-        (format!("(#file/read {} {long:?} 20001)", buffer(0)), "20_001"),
-        (format!("(#file/read {} {long:?} -1)", buffer(1)), "-1"),
-        (format!("(#file/byte {long:?} 20000)"), "20_000"),
-        (format!("(#file/byte {long:?} -1)"), "-1"),
-        (format!("(#file/byte {long:?} (pow 2 70))"), "1_180_591_620_717_411_303_424"),
-        (format!("(#file/byte {long:?} int64-max)"), "9_223_372_036_854_775_807"),
-        (format!("(#file/read {} {long:?} (pow 2 70))", buffer(0)), "1_180_591_620_717_411_303_424"),
+        (format!("(#/file/read {} {long:?} 19999)", buffer(2)), "20_000"),
+        (format!("(#/file/read {} {long:?} 20001)", buffer(0)), "20_001"),
+        (format!("(#/file/read {} {long:?} -1)", buffer(1)), "-1"),
+        (format!("(#/file/byte {long:?} 20000)"), "20_000"),
+        (format!("(#/file/byte {long:?} -1)"), "-1"),
+        (format!("(#/file/byte {long:?} (pow 2 70))"), "1_180_591_620_717_411_303_424"),
+        (format!("(#/file/byte {long:?} int64-max)"), "9_223_372_036_854_775_807"),
+        (format!("(#/file/read {} {long:?} (pow 2 70))", buffer(0)), "1_180_591_620_717_411_303_424"),
     ] {
         assert_eq!(file(&read), format!("2:1: no such byte in {long}: {at}"), "{read}");
         assert_eq!(file(&format!("(try {read} (fn (e kind) kind))")), ":missing", "{read}");
@@ -72,12 +72,12 @@ fn reading_below_zero_or_past_the_end_is_missing() {
 fn a_buffer_is_a_uint8_vector_and_a_path_a_string_or_bytes() {
     let long = format!("{}/long.bin", made("types"));
     for (read, error) in [
-        (format!("(#file/read [1 2] {long:?} 0)"), "not of type (vector :uint8): [1 2]"),
-        (format!("(#file/read \"ab\" {long:?} 0)"), "not of type (vector :uint8): \"ab\""),
-        ("(#file/size 3)".to_owned(), "not of type :string or (vector :uint8): 3"),
-        ("(#file/list [:int8 97])".to_owned(), "not of type :string or (vector :uint8): [:int8 97]"),
-        ("(#file/directory? 'a)".to_owned(), "not of type :string or (vector :uint8): a"),
-        (format!("(#file/byte {long:?} 1.5)"), "not of type :int: 1.5"),
+        (format!("(#/file/read [1 2] {long:?} 0)"), "not of type (vector :uint8): [1 2]"),
+        (format!("(#/file/read \"ab\" {long:?} 0)"), "not of type (vector :uint8): \"ab\""),
+        ("(#/file/size 3)".to_owned(), "not of type :string or (vector :uint8): 3"),
+        ("(#/file/list [:int8 97])".to_owned(), "not of type :string or (vector :uint8): [:int8 97]"),
+        ("(#/file/directory? 'a)".to_owned(), "not of type :string or (vector :uint8): a"),
+        (format!("(#/file/byte {long:?} 1.5)"), "not of type :int: 1.5"),
     ] {
         assert_eq!(file(&read), format!("2:1: {error}"), "{read}");
     }
@@ -88,17 +88,17 @@ fn a_path_that_cannot_be_read_or_listed_is_a_system_error() {
     let directory = made("system");
     for (read, error) in [
         (
-            "(#file/size \"no-such-file\")".to_owned(),
+            "(#/file/size \"no-such-file\")".to_owned(),
             "cannot read no-such-file: No such file or directory (os error 2)",
         ),
-        (format!("(#file/size {directory:?})"), &format!("cannot read {directory}: Is a directory (os error 21)")),
-        (format!("(#file/byte {directory:?} 0)"), &format!("cannot read {directory}: Is a directory (os error 21)")),
+        (format!("(#/file/size {directory:?})"), &format!("cannot read {directory}: Is a directory (os error 21)")),
+        (format!("(#/file/byte {directory:?} 0)"), &format!("cannot read {directory}: Is a directory (os error 21)")),
         (
-            format!("(#file/read [:uint8 0] {directory:?} 0)"),
+            format!("(#/file/read [:uint8 0] {directory:?} 0)"),
             &format!("cannot read {directory}: Is a directory (os error 21)"),
         ),
         (
-            format!("(#file/list \"{directory}/long.bin\")"),
+            format!("(#/file/list \"{directory}/long.bin\")"),
             &format!("cannot list {directory}/long.bin: Not a directory (os error 20)"),
         ),
     ] {
@@ -111,7 +111,7 @@ fn a_path_that_cannot_be_read_or_listed_is_a_system_error() {
 fn size_gives_a_files_size_in_bytes() {
     let directory = made("size");
     assert_eq!(
-        file(&format!("(map '#file/size '(\"{directory}/long.bin\" \"{directory}/music/a.txt\"))")),
+        file(&format!("(map '#/file/size '(\"{directory}/long.bin\" \"{directory}/music/a.txt\"))")),
         "(20_000 0)"
     );
 }
@@ -120,19 +120,19 @@ fn size_gives_a_files_size_in_bytes() {
 fn list_gives_a_directorys_entries_joined_to_its_path_and_sorted_by_their_bytes() {
     let directory = made("list");
     let names = ["a.txt", "b.mpc", "inner", "linked"].map(|name| format!("\"{directory}/music/{name}\""));
-    let listed = format!("(rest (#file/list \"{directory}/music\"))");
+    let listed = format!("(rest (#/file/list \"{directory}/music\"))");
     assert_eq!(file(&listed), format!("({})", names.join(" ")));
-    assert_eq!(file(&format!("(= {listed} (rest (#file/list \"{directory}/music/\")))")), "true");
-    assert_eq!(file(&format!("(#file/list \"{directory}/music/inner\")")), "()");
+    assert_eq!(file(&format!("(= {listed} (rest (#/file/list \"{directory}/music/\")))")), "true");
+    assert_eq!(file(&format!("(#/file/list \"{directory}/music/inner\")")), "()");
 }
 
 #[test]
 fn a_name_that_is_not_utf8_is_its_bytes_and_reaches_its_file() {
     let directory = made("bytes");
-    let first = format!("(first (#file/list \"{directory}/music\"))");
+    let first = format!("(first (#/file/list \"{directory}/music\"))");
     assert_eq!(file(&format!("(join (map 'character {first}))")), format!("\"{directory}/music/Björk\""));
     assert_eq!(
-        file(&format!("(list (#file/size {first}) (#file/byte {first} 0) (#file/directory? {first}))")),
+        file(&format!("(list (#/file/size {first}) (#/file/byte {first} 0) (#/file/directory? {first}))")),
         "(1 120 false)"
     );
     let shown_bytes = file(&first);
@@ -146,7 +146,7 @@ fn a_name_that_is_not_utf8_is_its_bytes_and_reaches_its_file() {
 fn directory_tells_whether_a_path_is_a_directory() {
     let directory = made("directory");
     let paths = ["music", "music/linked", "long.bin", "no-such-file", "long.bin/below"];
-    let tested = paths.map(|path| format!("(#file/directory? \"{directory}/{path}\")")).join(" ");
+    let tested = paths.map(|path| format!("(#/file/directory? \"{directory}/{path}\")")).join(" ");
     assert_eq!(file(&format!("(list {tested})")), "(true true false false false)");
 }
 
@@ -159,18 +159,18 @@ fn a_buffer_nothing_else_holds_is_written_over_and_a_held_one_is_left_alone() {
         _ => panic!("a vector"),
     };
     let text = format!(
-        "(load /file) (let ((v (fill :uint8 9000))) (fn change () (set v (#file/read v {long:?} 3))) (fn held () v)) (held)"
+        "(load /file) (let ((v (fill :uint8 9000))) (fn change () (set v (#/file/read v {long:?} 3))) (fn held () v)) (held)"
     );
     let before = address(interpreter.load(&text));
     assert_eq!(address(interpreter.load("(change)")), before);
     let held = interpreter.load("(held)");
     assert_ne!(address(interpreter.load("(change)")), address(held));
-    let shared = format!("(let ((a (fill :uint8 3)) (b a)) (list (#file/read a {long:?} 1) b))");
+    let shared = format!("(let ((a (fill :uint8 3)) (b a)) (list (#/file/read a {long:?} 1) b))");
     assert_eq!(file(&shared), "([:uint8 1 2 3] [:uint8 0 0 0])");
     let zeros = "(fill :uint8 20000)";
     let pattern = "(vector :uint8 (map (fn (i) (mod i 251)) 16384))";
     let sliced =
-        format!("(let ((a {zeros})) (list (= (#file/read (slice a :to 16384) {long:?} 0) {pattern}) (= a {zeros})))");
+        format!("(let ((a {zeros})) (list (= (#/file/read (slice a :to 16384) {long:?} 0) {pattern}) (= a {zeros})))");
     assert_eq!(file(&sliced), "(true true)");
 }
 
@@ -179,7 +179,7 @@ fn a_variable_keeps_its_buffer_when_reading_is_an_error() {
     let long = format!("{}/long.bin", made("kept"));
     let mut interpreter = interpreter();
     let text = format!(
-        "(load /file) (let ((v (fill :uint8 3 :with 7))) (fn change () (set v (#file/read v {long:?} 19999))) (fn held () v))"
+        "(load /file) (let ((v (fill :uint8 3 :with 7))) (fn change () (set v (#/file/read v {long:?} 19999))) (fn held () v))"
     );
     assert!(interpreter.load(&text).is_ok());
     assert!(interpreter.load("(change)").is_err());
@@ -190,7 +190,7 @@ fn a_variable_keeps_its_buffer_when_reading_is_an_error() {
 fn the_file_kept_open_is_closed_when_the_hosts_call_returns() {
     let directory = made("closed");
     let mut interpreter = interpreter();
-    let byte = format!("(load /file) (#file/byte \"{directory}/kept\" 0)");
+    let byte = format!("(load /file) (#/file/byte \"{directory}/kept\" 0)");
     fs::write(format!("{directory}/kept"), [1]).unwrap();
     assert_eq!(shown(interpreter.load(&byte)), "1");
     fs::write(format!("{directory}/other"), [2]).unwrap();

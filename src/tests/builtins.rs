@@ -555,8 +555,8 @@ fn every_named_built_in_refuses_exactly_the_positional_counts_outside_its_arity(
     let mut interpreter = interpreter();
     interpreter.load("(load /bits) (load /math)").unwrap();
     let core = CORE.iter().map(|&(name, builtin)| (name.to_owned(), builtin));
-    let bits = BITS.iter().map(|&(name, builtin)| (format!("#bits/{name}"), builtin));
-    let math = MATH.iter().map(|&(name, builtin)| (format!("#math/{name}"), builtin));
+    let bits = BITS.iter().map(|&(name, builtin)| (format!("#/bits/{name}"), builtin));
+    let math = MATH.iter().map(|&(name, builtin)| (format!("#/math/{name}"), builtin));
     for (name, builtin) in core.chain(bits).chain(math) {
         let (least, most) = builtin.arity().unwrap_or_else(|| panic!("{name} has no arity"));
         for count in 0..=5 {
