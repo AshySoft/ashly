@@ -394,7 +394,7 @@ The ashly names check keeps them current.")
   "A regular expression matching a number as the reader reads one.")
 
 (defconst ashly--definition
-  (concat "(\\(?:fn\\|macro\\|method\\|record\\)[ \t\n]+#?\\(?:[^][(){}\"'`,; \t\n/]*/\\)?\\("
+  (concat "(\\(?:#/\\)?\\(?:fn\\|macro\\|method\\|record\\)[ \t\n]+#?\\(?:[^][(){}\"'`,; \t\n/]*/\\)?\\("
           ashly--name "\\)")
   "A regular expression matching a definition, its name in group 1.")
 
@@ -426,7 +426,7 @@ The ashly names check keeps them current.")
             (unless (save-excursion (nth 8 (syntax-ppss (match-beginning 0))))
               (push (match-string-no-properties 1) names)))
           (goto-char (point-min))
-          (while (re-search-forward "(flet\\_>" nil t)
+          (while (re-search-forward "(\\(?:#/\\)?flet\\_>" nil t)
             (let ((open (match-beginning 0)))
               (unless (save-excursion (nth 8 (syntax-ppss open)))
                 (let ((bound (ashly--flet-names open))
@@ -525,6 +525,14 @@ With KEYWORD, whether it is that one."
          (let ((text (buffer-substring-no-properties (car before) (cdr before))))
            (if keyword (equal text keyword) (string-prefix-p ":" text))))))
 
+(defun ashly--form-name (head open)
+  "HEAD as the special form it names in the list at OPEN, else nil.
+Written with `#/' it always names one, and plainly unless the file defines
+it or an `flet' around OPEN binds it."
+  (cond ((string-prefix-p "#/" head) (substring head 2))
+        ((or (member head (ashly--own-names)) (ashly--flet-binds-p head open)) nil)
+        (t head)))
+
 (defun ashly--child-context (context open child)
   "The context of the form at CHILD in the list at OPEN, whose own is CONTEXT."
   (let ((bracket (/= (char-after open) ?\()))
@@ -537,7 +545,8 @@ With KEYWORD, whether it is that one."
          (let* ((elements (ashly--elements open (1+ child) 4))
                 (index (ashly--index elements child))
                 (head (car elements))
-                (name (and head (buffer-substring-no-properties (car head) (cdr head)))))
+                (name (and head (ashly--form-name (buffer-substring-no-properties (car head) (cdr head))
+                                                  open))))
            (pcase name
              ("quote" (if (eql index 0) 'code 'data))
              ("backquote" (if (eql index 0) 'code '(template 1 . code)))
@@ -648,20 +657,20 @@ the part of a binding it is: `params', `binding', `bindings', `function',
     found))
 
 (defconst ashly--definition-form
-  (concat "(\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  (concat "(\\(#/\\)?\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
   "A regular expression matching a function's definition and its name.")
 
 (defconst ashly--constant-form
-  (concat "(\\(const\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  (concat "(\\(#/\\)?\\(const\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
   "A regular expression matching a constant's definition and its name.")
 
 (defconst ashly--type-form
-  (concat "(\\(record\\|type-group\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  (concat "(\\(#/\\)?\\(record\\|type-group\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
   "A regular expression matching a type's definition and its name.")
 
 (defconst ashly--special-form
-  (concat "(" (regexp-opt (append ashly-special-forms ashly-defining-forms) 'symbols))
-  "A regular expression matching a special or defining form.")
+  (concat "(\\(#/\\)?\\(" (regexp-opt (append ashly-special-forms ashly-defining-forms)) "\\)\\_>")
+  "A regular expression matching a special or defining form, any `#/' in group 1.")
 
 (defconst ashly--core-constant
   (concat "\\_<\\(?:#/\\)?\\(" (regexp-opt ashly-core-constants) "\\)\\_>")
@@ -669,29 +678,29 @@ the part of a binding it is: `params', `binding', `bindings', `function',
 
 (defun ashly--match-definition-form (limit)
   "Find the next evaluated function definition before LIMIT."
-  (ashly--match-evaluated ashly--definition-form limit))
+  (ashly--match-core-call ashly--definition-form limit))
 
 (defun ashly--match-constant-form (limit)
   "Find the next evaluated constant definition before LIMIT."
-  (ashly--match-evaluated ashly--constant-form limit))
+  (ashly--match-core-call ashly--constant-form limit))
 
 (defun ashly--match-type-form (limit)
   "Find the next evaluated type definition before LIMIT."
-  (ashly--match-evaluated ashly--type-form limit))
+  (ashly--match-core-call ashly--type-form limit))
 
 (defun ashly--match-special-form (limit)
   "Find the next evaluated special or defining form before LIMIT."
-  (ashly--match-evaluated ashly--special-form limit))
+  (ashly--match-core-call ashly--special-form limit))
 
 (defun ashly--match-core-constant (limit)
   "Find the next core constant read as a value before LIMIT."
   (ashly--match-evaluated ashly--core-constant limit))
 
 (defconst ashly-font-lock-keywords
-  `((ashly--match-definition-form (1 'font-lock-keyword-face) (2 'ashly-definition-face))
-    (ashly--match-constant-form (1 'font-lock-keyword-face) (2 'font-lock-constant-face))
-    (ashly--match-type-form (1 'font-lock-keyword-face) (2 'font-lock-type-face))
-    (ashly--match-special-form (1 'font-lock-keyword-face))
+  `((ashly--match-definition-form (2 'font-lock-keyword-face) (3 'ashly-definition-face))
+    (ashly--match-constant-form (2 'font-lock-keyword-face) (3 'font-lock-constant-face))
+    (ashly--match-type-form (2 'font-lock-keyword-face) (3 'font-lock-type-face))
+    (ashly--match-special-form (2 'font-lock-keyword-face))
     (ashly--match-core-macro (2 'font-lock-keyword-face))
     (ashly--match-core-function (2 'ashly-core-function-face))
     (ashly--match-core-constant (1 'font-lock-constant-face))
@@ -752,7 +761,7 @@ indents as a definition, and `ashly-indent-specs' gives the rest."
             (backward-prefix-chars)
             (current-column))
         (let* ((name (buffer-substring-no-properties (point) (progn (forward-sexp 1) (point))))
-               (method (cdr (assoc name ashly-indent-specs))))
+               (method (cdr (assoc (string-remove-prefix "#/" name) ashly-indent-specs))))
           (cond ((eq method 'defun) (lisp-indent-defform state indent-point))
                 ((integerp method) (lisp-indent-specform method state indent-point normal-indent)))))))))
 

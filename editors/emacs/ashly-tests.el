@@ -94,8 +94,9 @@
   (should (eq (ashly-tests-face-at "(#/int64 x)" "#/") 'ashly-module-face))
   (should (eq (ashly-tests-face-at "(#/with-gensyms (a) a)" "with-gensyms") 'font-lock-keyword-face))
   (should (eq (ashly-tests-face-at "(list #/float64-max)" "float64-max") 'font-lock-constant-face))
-  (should-not (ashly-tests-face-at "(#/if a b c)" "if"))
-  (should-not (ashly-tests-face-at "(#/fn f (x) x)" "fn"))
+  (should (eq (ashly-tests-face-at "(#/if a b c)" "if") 'font-lock-keyword-face))
+  (should (eq (ashly-tests-face-at "(#/fn f (x) x)" "fn") 'font-lock-keyword-face))
+  (should (eq (ashly-tests-face-at "(#/fn twice (x) x)" "twice") 'ashly-definition-face))
   (should-not (ashly-tests-face-at "#/true" "true"))
   (should-not (ashly-tests-face-at "(#user/int64 x)" "int64")))
 
@@ -136,6 +137,16 @@
     (accept-process-output nil 0.05)
     (font-lock-ensure)
     (should-not (get-text-property 2 'face))))
+
+(ert-deftest ashly-highlights-a-forms-name-the-file-defines-as-the-files-own ()
+  (should (equal (ashly-tests-faces-of "(fn if (a) a) (if 1) (#/if a b c)" "if")
+                 '(ashly-definition-face nil font-lock-keyword-face)))
+  (should (equal (ashly-tests-faces-of "(#/fn fn (x) x) (fn 1)" "fn")
+                 '(font-lock-keyword-face ashly-definition-face nil)))
+  (should (equal (ashly-tests-faces-of "(flet ((let (x) x)) (let (list 1))) (let ((a 1)) (list a))" "list")
+                 '(ashly-core-function-face ashly-core-function-face)))
+  (should (equal (ashly-tests-faces-of "(flet ((let (x) x)) (let 1)) (let ((a 1)) a)" "let")
+                 '(font-lock-keyword-face nil nil font-lock-keyword-face))))
 
 (ert-deftest ashly-highlights-no-call-where-a-list-binds-names ()
   (should (equal (ashly-tests-faces-of "(fn f (list) (list list))" "list") '(nil ashly-core-function-face nil)))
@@ -198,6 +209,7 @@
                   "(method hit ([orc a])\n  1)"
                   "(record point\n  x\n  (y :default 0))"
                   "(let ((a 1)\n      (b 2))\n  (+ a b))"
+                  "(#/let ((a 1)\n        (b 2))\n  (+ a b))"
                   "(for (x xs)\n  (print x))"
                   "(case x\n  (a 1)\n  (b 2))"
                   "(typecase x\n  (:int 1)\n  (:string 2))"
