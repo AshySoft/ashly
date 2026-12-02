@@ -431,7 +431,7 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">(2 3 5)</span></span></code></pre><h3 id="macros"><a class="zola-anchor" href="#macros" aria-label="Anchor link for: macros">Macros</a></h3>
 <p>A <a href="https://ashyo-ai.github.io/ashly/core-reference/#macro">macro</a> receives its arguments as code, unevaluated, and returns the code to run in their place. A backquote template builds that code: <code>,</code> puts a value in, and <code>,@</code> splices in the elements of a list:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">macro</span><span style="color: #FFBD34;"> unless</span><span> (test body</span><span style="color: #44A5FF;">...</span><span>)</span></span>
-<span class="giallo-l"><span>        `(if ,test </span><span style="color: #F6AB6B;">false</span><span> (begin ,@body)))</span></span>
+<span class="giallo-l"><span>        `(</span><span style="color: #44A5FF;">if</span><span> ,test </span><span style="color: #F6AB6B;">false</span><span> (</span><span style="color: #44A5FF;">begin</span><span> ,@body)))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/unless</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (unless </span><span style="color: #F6AB6B;">false</span><span> &#39;ran)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">ran</span></span>
@@ -443,7 +443,7 @@
 <p>A macro that binds a variable of its own should name it with a fresh symbol, so it never captures one of yours. <code>with-gensyms</code> makes those symbols for you:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">macro</span><span style="color: #FFBD34;"> swap</span><span> (a b)</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">with-gensyms</span><span> (temp)</span></span>
-<span class="giallo-l"><span>          `(let ((,temp ,a)) (set ,a ,b ,b ,temp))))</span></span>
+<span class="giallo-l"><span>          `(</span><span style="color: #44A5FF;">let</span><span> ((,temp ,a)) (</span><span style="color: #44A5FF;">set</span><span> ,a ,b ,b ,temp))))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/swap</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((x </span><span style="color: #F6AB6B;">1</span><span>) (y </span><span style="color: #F6AB6B;">2</span><span>))</span></span>
 <span class="giallo-l"><span>        (swap x y)</span></span>

@@ -209,7 +209,7 @@
 <p>Defining form, at the top of a script only. A call to the macro binds its parameters to the forms written in the call, unevaluated, and runs the form it gives in place of the call. A macro is defined before its first use. See <a href="https://ashyo-ai.github.io/ashly/core-reference/#macros">quoting and macros</a> for the templates it is usually written with.</p>
 <p>An operator written out in a <a href="https://ashyo-ai.github.io/ashly/core-reference/#backquote">template</a> means what it means in the macro's file, wherever the macro is used. A constant means what it does where the macro is used, so one of the macro's own file is written with <code>#</code>.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">macro</span><span style="color: #FFBD34;"> unless</span><span> (test form other)</span></span>
-<span class="giallo-l"><span>  `(if ,test ,other ,form))</span></span>
+<span class="giallo-l"><span>  `(</span><span style="color: #44A5FF;">if</span><span> ,test ,other ,form))</span></span>
 <span class="giallo-l"><span>(unless </span><span style="color: #F6AB6B;">false 1 2</span><span>)</span><span style="color: #7D8792;">  ; 1</span></span></code></pre><h3 id="load"><a class="zola-anchor" href="#load" aria-label="Anchor link for: load"><code>(load module)</code><br><code>(load module :as short)</code></a></h3>
 <p>Special form, at the top of a script only. Loads a module's file and gives <code>true</code>. <code>user1/dice</code> is the file <code>user1/dice.ash</code> below the root, <code>./dice</code> one beside the file it is written in and <code>../dice</code> one a directory up, with more <code>../</code> for further up. The loading file then calls the module by its last part, or by the name after <code>:as</code>.</p>
 <p>A module loads once in a run, however many files ask for it. At the prompt each entry is a run of its own, so loading a file again there runs it afresh.</p>
@@ -888,7 +888,7 @@
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">symbol</span><span style="color: #83DC97;"> &quot;42&quot;</span><span>)</span><span style="color: #7D8792;">                 ; error: not a name: &quot;42&quot;</span></span>
 <span class="giallo-l"></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">macro</span><span style="color: #FFBD34;"> maker</span><span> (name)</span></span>
-<span class="giallo-l"><span>  `(fn ,(</span><span style="color: #ABC4F9;">symbol</span><span> (</span><span style="color: #ABC4F9;">join</span><span> (</span><span style="color: #ABC4F9;">list</span><span> &#39;make- name))) (age) (list &#39;,name age)))</span></span>
+<span class="giallo-l"><span>  `(</span><span style="color: #44A5FF;">fn</span><span> ,(</span><span style="color: #ABC4F9;">symbol</span><span> (</span><span style="color: #ABC4F9;">join</span><span> (</span><span style="color: #ABC4F9;">list</span><span> &#39;make- name))) (age) (</span><span style="color: #ABC4F9;">list</span><span> &#39;,name age)))</span></span>
 <span class="giallo-l"><span>(maker elf)</span></span>
 <span class="giallo-l"><span>(make-elf </span><span style="color: #F6AB6B;">300</span><span>)</span><span style="color: #7D8792;">  ; (elf 300)</span></span></code></pre><h3 id="keyword"><a class="zola-anchor" href="#keyword" aria-label="Anchor link for: keyword"><code>(keyword name)</code></a></h3>
 <p>Takes a symbol or a string. A keyword is given back as it is, and any other symbol gives the keyword of its name. A string is put in lower case, and is an error when no keyword has that name.</p>
@@ -1736,20 +1736,20 @@
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">=</span><span> (</span><span style="color: #ABC4F9;">gensym</span><span>) &#39;g2)</span><span style="color: #7D8792;">         ; false</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">macro</span><span style="color: #FFBD34;"> twice</span><span> (form)</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">let</span><span> ((value (</span><span style="color: #ABC4F9;">gensym :prefix</span><span> &#39;value)))</span></span>
-<span class="giallo-l"><span>    `(let ((,value ,form)) (+ ,value ,value))))</span></span>
+<span class="giallo-l"><span>    `(</span><span style="color: #44A5FF;">let</span><span> ((,value ,form)) (</span><span style="color: #ABC4F9;">+</span><span> ,value ,value))))</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">expand</span><span> &#39;(twice (f)))</span><span style="color: #7D8792;">    ; (let ((#:value3 (f))) (+ #:value3 #:value3))</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">let</span><span> ((value </span><span style="color: #F6AB6B;">1</span><span>)) (twice (</span><span style="color: #ABC4F9;">+</span><span> value </span><span style="color: #F6AB6B;">4</span><span>)))</span><span style="color: #7D8792;">  ; 10</span></span></code></pre><h3 id="with-gensyms"><a class="zola-anchor" href="#with-gensyms" aria-label="Anchor link for: with-gensyms"><code>(with-gensyms (name...) form more...)</code></a></h3>
 <p>Macro. Binds each name to what <a href="https://ashyo-ai.github.io/ashly/core-reference/#gensym"><code>gensym</code></a> gives with the name as its prefix, around the forms, so an expansion names its symbols after the names.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">macro</span><span style="color: #FFBD34;"> swap</span><span> (a b)</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">with-gensyms</span><span> (held)</span></span>
-<span class="giallo-l"><span>    `(let ((,held ,a))</span></span>
-<span class="giallo-l"><span>       (set ,a ,b ,b ,held))))</span></span>
+<span class="giallo-l"><span>    `(</span><span style="color: #44A5FF;">let</span><span> ((,held ,a))</span></span>
+<span class="giallo-l"><span>       (</span><span style="color: #44A5FF;">set</span><span> ,a ,b ,b ,held))))</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">expand</span><span> &#39;(swap x y))</span><span style="color: #7D8792;">                       ; (let ((#:held1 x)) (set x y y #:held1))</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">let</span><span> ((x </span><span style="color: #F6AB6B;">1</span><span>) (y </span><span style="color: #F6AB6B;">2</span><span>)) (swap x y) (</span><span style="color: #ABC4F9;">list</span><span> x y))</span><span style="color: #7D8792;">  ; (2 1)</span></span></code></pre><h3 id="once-only"><a class="zola-anchor" href="#once-only" aria-label="Anchor link for: once-only"><code>(once-only (name...) form more...)</code></a></h3>
 <p>Macro. Stands around a template in a macro, and makes the forms held by the names evaluate once, in the order of the names, however often the template uses them.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">macro</span><span style="color: #FFBD34;"> square</span><span> (x)</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">once-only</span><span> (x)</span></span>
-<span class="giallo-l"><span>    `(* ,x ,x)))</span></span>
+<span class="giallo-l"><span>    `(</span><span style="color: #ABC4F9;">*</span><span> ,x ,x)))</span></span>
 <span class="giallo-l"><span>(square (</span><span style="color: #ABC4F9;">print</span><span style="color: #F6AB6B;"> 3</span><span>))</span><span style="color: #7D8792;">  ; prints 3, gives 9</span></span></code></pre><h3 id="expand"><a class="zola-anchor" href="#expand" aria-label="Anchor link for: expand"><code>(expand form)</code><br><code>(expand-all form)</code></a></h3>
 <p>Take a form as data. <code>expand</code> does one step, and gives back a form that is no macro call as it is. <code>expand-all</code> goes on until no macro call is left, inside the form as well.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">expand</span><span> &#39;(and a b c))</span><span style="color: #7D8792;">      ; (if a (and b c) false)</span></span>
