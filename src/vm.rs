@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::fmt::Write as _;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::{iter, mem};
@@ -1687,8 +1687,8 @@ impl Interpreter {
         if let Some(site) = site {
             let held = site.borrow();
             if held.version == version
-                && let Some(function) = &held.function
                 && methods.sits(&held.kinds, &self.machine.stack[start..])
+                && let Some(function) = held.function.as_ref().and_then(Weak::upgrade)
             {
                 let (code, env) = (Rc::clone(&function.code), function.env.clone());
                 drop(held);
@@ -1699,7 +1699,7 @@ impl Interpreter {
             Ok((function, settled)) => {
                 let (code, env) = (Rc::clone(&function.code), function.env.clone());
                 if settled && let Some(site) = site {
-                    let function = Some(Rc::clone(function));
+                    let function = Some(Rc::downgrade(function));
                     if let Some(kinds) = methods.kinds(&self.machine.stack[start..]) {
                         *site.borrow_mut() = Site { version, kinds, function };
                     }

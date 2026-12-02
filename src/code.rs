@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::fmt::Write;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use crate::builtins::{Builtin, Comparison, Operator};
@@ -174,7 +174,7 @@ pub(crate) enum Slow {
 pub(crate) struct Site {
     pub(crate) version: (u64, u64),
     pub(crate) kinds: [u64; SITE_KINDS],
-    pub(crate) function: Option<Rc<Function>>,
+    pub(crate) function: Option<Weak<Function>>,
 }
 
 #[derive(Clone)]
