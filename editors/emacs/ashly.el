@@ -101,16 +101,16 @@
     "cons" "count" "cut" "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until"
     "drop-while" "empty?" "ends-with?" "error" "even?" "every?" "expand" "expand-all" "false?" "fill"
     "filter" "find" "first" "flatten" "float32" "float64" "float?" "floor" "fn?" "format" "gcd"
-    "generator" "generator?" "gensym" "get" "get-each" "group-types" "has-key?" "has?" "identity"
-    "int" "int16" "int32" "int64" "int8" "int?" "interleave" "is" "join" "keys" "keyword" "keyword?"
-    "lcm" "length" "list" "list?" "listed" "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod"
-    "next" "not" "nth" "number" "number?" "odd?" "once" "only" "pad" "pairs" "partition" "plist?"
-    "plus?" "position" "pow" "print" "put" "put-nth" "range" "reduce" "rem" "remove" "repeat"
-    "replace" "rest" "reverse" "round" "search" "separate" "sign" "sleep" "slice" "sort" "split"
-    "sqrt" "starts-with?" "string" "string?" "symbol" "symbol?" "table" "table?" "take" "take-until"
-    "take-while" "title-case" "trim" "true?" "type" "type-group?" "type-groups" "type?" "uint16"
-    "uint32" "uint64" "uint8" "up-case" "uppercase?" "values" "vector" "vector-type" "vector?"
-    "whitespace?" "with" "without" "zero?" "zip" "~=")
+    "gensym" "get" "get-each" "group-types" "has-key?" "has?" "identity" "int" "int16" "int32"
+    "int64" "int8" "int?" "interleave" "is" "join" "keys" "keyword" "keyword?" "lcm" "length" "list"
+    "list?" "listed" "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next" "not" "nth"
+    "number" "number?" "odd?" "once" "only" "pad" "pairs" "partition" "plist?" "plus?" "position"
+    "pow" "print" "put" "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace" "rest" "reverse"
+    "round" "search" "separate" "sign" "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "stream"
+    "stream?" "string" "string?" "symbol" "symbol?" "table" "table?" "take" "take-until" "take-while"
+    "title-case" "trim" "true?" "type" "type-group?" "type-groups" "type?" "uint16" "uint32" "uint64"
+    "uint8" "up-case" "uppercase?" "values" "vector" "vector-type" "vector?" "whitespace?" "with"
+    "without" "zero?" "zip" "~=")
   "Functions of core, kept current by the ashly names check.")
 
 (defconst ashly-core-constants
@@ -234,8 +234,6 @@
     ("for" "(for (target series) form more...)")
     ("format" "(format template value...)")
     ("gcd" "(gcd integer...)")
-    ("generator" "(generator source)")
-    ("generator?" "(generator? value)")
     ("gensym" "(gensym :prefix 'g)")
     ("get" "(get holder key more...)")
     ("get-each" "(get-each holder key...)")
@@ -275,7 +273,7 @@
     ("minus?" "(minus? number)")
     ("mismatch" "(mismatch a b)")
     ("mod" "(mod number divisor)")
-    ("next" "(next generator)")
+    ("next" "(next stream)")
     ("not" "(not value)")
     ("nth" "(nth sequence index)")
     ("number" "(number string)")
@@ -319,6 +317,8 @@
     ("split" "(split string :separator \" \")")
     ("sqrt" "(sqrt number)")
     ("starts-with?" "(starts-with? series part)")
+    ("stream" "(stream source)")
+    ("stream?" "(stream? value)")
     ("string" "(string value...)")
     ("string?" "(string? value)")
     ("symbol" "(symbol name)")
