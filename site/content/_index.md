@@ -149,7 +149,7 @@ user> 'Elf
 elf
 ```
 
-Lists, strings, tables, vectors and records never change, as in Clojure. Ashly has no lazy sequences, though: a [generator](@/manual.md#generators) runs only when it is asked for its next value. A file is a module, and `#` before a name says which module it belongs to, so there are no packages to declare. A function can have [methods](@/manual.md#methods) chosen by the types or values of its arguments, and a method cannot call the next one.
+Lists, strings, tables, vectors and records never change, as in Clojure. Ashly has no lazy sequences, though: a [stream](@/manual.md#streams) runs only when it is asked for its next value. A file is a module, and `#` before a name says which module it belongs to, so there are no packages to declare. A function can have [methods](@/manual.md#methods) chosen by the types or values of its arguments, and a method cannot call the next one.
 
 ## Advantages {#advantages}
 

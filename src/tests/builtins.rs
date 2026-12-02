@@ -26,8 +26,8 @@ fn call_resolves_a_symbol_naming_a_builtin_function() {
 #[test]
 fn call_refuses_a_value_that_names_no_function() {
     for (function, error) in [
-        ("1", "not of type :fn, :generator or :symbol: 1"),
-        (":first", "not of type :fn, :generator or :symbol: :first"),
+        ("1", "not of type :fn, :stream or :symbol: 1"),
+        (":first", "not of type :fn, :stream or :symbol: :first"),
         ("'#user/f", "undefined function: f"),
         ("'#lib/other/f", "no module lib/other: #lib/other/f"),
         ("'/f", "undefined function: #//f"),
@@ -175,7 +175,7 @@ fn list_predicate_is_true_of_a_quoted_form_and_false_of_a_table() {
 
 #[test]
 fn each_predicate_is_true_only_of_its_own_kind() {
-    let values = ["'(1)", "()", "'a", ":a", "1", "1.5", "\"s\"", "(fn () 1)", "true", "false", "(generator 1)"];
+    let values = ["'(1)", "()", "'a", ":a", "1", "1.5", "\"s\"", "(fn () 1)", "true", "false", "(stream 1)"];
     let predicates = [
         ("symbol?", "(false false true true false false false false false false false)"),
         ("number?", "(false false false false true true false false false false false)"),
@@ -186,7 +186,7 @@ fn each_predicate_is_true_only_of_its_own_kind() {
         ("keyword?", "(false false false true false false false false false false false)"),
         ("string?", "(false false false false false false true false false false false)"),
         ("fn?", "(false false false false false false false true false false false)"),
-        ("generator?", "(false false false false false false false false false false true)"),
+        ("stream?", "(false false false false false false false false false false true)"),
     ];
     for (predicate, expected) in predicates {
         let calls: Vec<_> = values.iter().map(|value| format!("({predicate} {value})")).collect();
@@ -363,7 +363,7 @@ fn is_gives_a_test_for_an_equal_value() {
 fn always_gives_a_function_that_gives_its_value() {
     assert_eq!(load("(let ((f (always '(1)))) (list (call f) (call f 2) (call f 2 :k 3)))"), "((1) (1) (1))");
     assert_eq!(
-        load("(list (map (always 0) '(a b)) (zip '(a b) (generator (always 0))) (find 'zero? (generator (always 0))))"),
+        load("(list (map (always 0) '(a b)) (zip '(a b) (stream (always 0))) (find 'zero? (stream (always 0))))"),
         "((0 0) ((a 0) (b 0)) 0)"
     );
     assert_eq!(load("(always)"), "1:1: wrong number of arguments: always");
@@ -386,7 +386,7 @@ fn type_gives_a_keyword_for_a_values_kind() {
         ("[:uint8]", "(vector :uint8)"),
         ("(fn () 1)", ":fn"),
         ("(always 1)", ":fn"),
-        ("(generator 1)", ":generator"),
+        ("(stream 1)", ":stream"),
         ("(first (nth '`(,a) 1))", ":comma"),
     ] {
         assert_eq!(load(&format!("(type {value})")), kind, "{value}");
@@ -450,7 +450,7 @@ fn a_first_call_that_gives_no_value_is_made_again() {
 
 #[test]
 fn once_takes_one_function() {
-    assert_eq!(load("(call (once 5))"), "1:1: not of type :fn, :generator or :symbol: 5");
+    assert_eq!(load("(call (once 5))"), "1:1: not of type :fn, :stream or :symbol: 5");
     assert_eq!(load("(call (once (fn (x) x)))"), "1:1: wrong number of arguments: fn");
     assert_eq!(load("(once)"), "1:1: wrong number of arguments: once");
     assert_eq!(load("(once 'f 'g)"), "1:1: wrong number of arguments: once");

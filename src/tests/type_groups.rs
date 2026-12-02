@@ -262,23 +262,23 @@ fn type_group_tells_a_group_from_a_type_and_from_anything_else() {
 #[test]
 fn series_holds_every_type_for_goes_over() {
     each(&[(
-        "(map (fn (x) (type? x :series)) (list '(1) [1] {} \"s\" 5 (pow 2 70) (generator 1) 1.5 'a (fn (x) x) g true))",
+        "(map (fn (x) (type? x :series)) (list '(1) [1] {} \"s\" 5 (pow 2 70) (stream 1) 1.5 'a (fn (x) x) g true))",
         "(true true true true true true true false false false false false)",
     )]);
 }
 
 #[test]
-fn series_is_core_and_holds_collections_integers_and_generators() {
+fn series_is_core_and_holds_collections_integers_and_streams() {
     each(&[(
-        "(list (group-types :series) (type-groups :int) (type-groups :generator) (type-groups :collection))",
-        "((:collection :generator :int) (:number :series) (:series) (:series))",
+        "(list (group-types :series) (type-groups :int) (type-groups :stream) (type-groups :collection))",
+        "((:collection :int :stream) (:number :series) (:series) (:series))",
     )]);
 }
 
 #[test]
 fn a_method_on_series_takes_what_for_goes_over() {
     each(&[(
-        "(method f ([:series s]) 'series) (method f (x) 'other) (map '#f (list '(1) 5 (generator 1) 1.5 \"s\"))",
+        "(method f ([:series s]) 'series) (method f (x) 'other) (map '#f (list '(1) 5 (stream 1) 1.5 \"s\"))",
         "(series series series other series)",
     )]);
 }

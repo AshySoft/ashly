@@ -63,13 +63,13 @@ fn equal_items_keep_their_places() {
 }
 
 #[test]
-fn sort_of_a_generator_is_a_generator() {
+fn sort_of_a_stream_is_a_stream() {
     each(&[
         (
-            "(let ((n 0) (g (sort (map (fn (x) (set n (+ n 1)) (- 0 x)) (generator 3))))) (list n (generator? g) (collect g) n (call g 'x)))",
+            "(let ((n 0) (g (sort (map (fn (x) (set n (+ n 1)) (- 0 x)) (stream 3))))) (list n (stream? g) (collect g) n (call g 'x)))",
             "(0 true (-2 -1 0) 3 x)",
         ),
-        ("(collect (sort (generator '(\"bb\" \"a\")) :by 'length :reverse true))", "(\"bb\" \"a\")"),
+        ("(collect (sort (stream '(\"bb\" \"a\")) :by 'length :reverse true))", "(\"bb\" \"a\")"),
     ]);
 }
 

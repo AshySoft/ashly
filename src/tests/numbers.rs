@@ -217,7 +217,7 @@ fn going_over_integers_past_64_bits_is_as_below() {
         ),
         ("(list (take (pow 2 64) 3) (take (- (pow 2 64)) 3) (find (fn (n) (> n 5)) (pow 2 64)))", "((0 1 2) () 6)"),
         (
-            "(list (mismatch (pow 2 64) '(0 1 5)) (collect (take (generator (pow 2 64)) 2)) (zip '(1 2) (pow 2 64)))",
+            "(list (mismatch (pow 2 64) '(0 1 5)) (collect (take (stream (pow 2 64)) 2)) (zip '(1 2) (pow 2 64)))",
             "(2 (0 1) ((1 18_446_744_073_709_551_616) (2 18_446_744_073_709_551_616)))",
         ),
     ]);

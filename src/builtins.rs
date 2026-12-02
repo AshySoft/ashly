@@ -219,7 +219,7 @@ impl Builtin {
             "unsigned" => Self::Unsigned,
             "near" => Self::Near,
             "gather" => Self::Gather,
-            "generator" => Self::Generator,
+            "stream" => Self::Generator,
             "next" => Self::Next,
             "positive" => Self::Positive,
             "partition" => Self::Partition,
@@ -523,7 +523,7 @@ pub(crate) const CORE: [(&str, Builtin); 108] = [
     ("alist?", Builtin::Is(is_alist)),
     ("plist?", Builtin::Is(is_plist)),
     ("fn?", Builtin::Is(|value| matches!(value, Value::Function(function) if !function.generator))),
-    ("generator?", Builtin::Is(|value| matches!(value, Value::Function(function) if function.generator))),
+    ("stream?", Builtin::Is(|value| matches!(value, Value::Function(function) if function.generator))),
     ("empty?", Builtin::Empty),
 ];
 
@@ -997,26 +997,8 @@ pub(crate) const WIDTHS: [&str; 9] =
     ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint"];
 
 pub(crate) const TYPES: [&str; 20] = [
-    "int8",
-    "int16",
-    "int32",
-    "int64",
-    "uint8",
-    "uint16",
-    "uint32",
-    "uint64",
-    "bigint",
-    "float32",
-    "float64",
-    "string",
-    "symbol",
-    "keyword",
-    "boolean",
-    "list",
-    "table",
-    "fn",
-    "generator",
-    "comma",
+    "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint", "float32", "float64", "string",
+    "symbol", "keyword", "boolean", "list", "table", "fn", "stream", "comma",
 ];
 
 pub(crate) const GROUPS: [(&str, &[&str]); 7] = [
@@ -1026,7 +1008,7 @@ pub(crate) const GROUPS: [(&str, &[&str]); 7] = [
     ("vector", &[]),
     ("sequence", &["list", "vector"]),
     ("collection", &["sequence", "table", "string"]),
-    ("series", &["collection", "int", "generator"]),
+    ("series", &["collection", "int", "stream"]),
 ];
 
 fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool, Fault> {
@@ -1225,7 +1207,7 @@ fn type_at(value: &Value) -> usize {
         Value::Vector(_) | Value::Record(_) => unreachable!("a vector's and a record's types are their own"),
         Value::Function(function) => {
             if function.generator {
-                const { named("generator") }
+                const { named("stream") }
             } else {
                 const { named("fn") }
             }

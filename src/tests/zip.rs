@@ -94,7 +94,7 @@ fn the_list_functions_go_over_a_zip() {
 }
 
 #[test]
-fn what_is_no_list_table_or_generator_repeats_beside_the_first() {
+fn what_is_no_list_table_or_stream_repeats_beside_the_first() {
     for value in ["4", "1.5", "\"ab\"", "'a", ":k", "true", "false"] {
         let shown = value.trim_start_matches('\'');
         let rows = format!("((x {shown}) (y {shown}))");
@@ -112,7 +112,7 @@ fn the_first_of_a_zip_is_gone_over_or_an_error_at_the_zip() {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"));
         assert_eq!(load(&format!("(for (row\n  {call}) row)")), format!("2:3: {error}"));
     }
-    assert_eq!(load("(zip 'a (generator 2))"), "1:1: not of type :series: a");
+    assert_eq!(load("(zip 'a (stream 2))"), "1:1: not of type :series: a");
 }
 
 #[test]
@@ -130,12 +130,9 @@ fn interleave_gives_the_next_item_from_each_in_turn() {
         ("(interleave {a 1} 0)", "1:1: not a pair: 0"),
         ("(interleave 3 'x)", "(0 x 1 x 2 x)"),
         ("(list (interleave '(1 2)) (interleave () 1))", "((1 2) ())"),
-        ("(interleave '(1 2) (generator 1000000000))", "(1 0 2 1)"),
-        (
-            "(let ((g (interleave (generator 1000000000) 'x))) (list (generator? g) (collect (take g 4))))",
-            "(true (0 x 1 x))",
-        ),
-        ("(interleave \"ab\" (generator '(1 2 3)))", "\"a1b2\""),
+        ("(interleave '(1 2) (stream 1000000000))", "(1 0 2 1)"),
+        ("(let ((g (interleave (stream 1000000000) 'x))) (list (stream? g) (collect (take g 4))))", "(true (0 x 1 x))"),
+        ("(interleave \"ab\" (stream '(1 2 3)))", "\"a1b2\""),
         ("(interleave 'ab 1)", "1:1: not of type :series: ab"),
         ("(interleave)", "1:1: wrong number of arguments: interleave"),
     ] {

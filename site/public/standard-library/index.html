@@ -59,7 +59,7 @@
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#strings">Strings</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#lists">Lists</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#series">Going Over a Series</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#generators">Generators</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#streams">Streams</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#mappings">Mappings</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#vectors">Vectors</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#records">Records</a></li>
@@ -146,11 +146,11 @@
 <li>Write <code>x &gt;&gt; n</code> as <code>(#bits/&gt;&gt; x n :length 64)</code>, which shifts 0s in, and <code>x &lt;&lt; n</code> as <code>(#bits/&lt;&lt; x n :length 64)</code>.</li>
 <li><code>#bits/+</code>, <code>#bits/-</code> and <code>#bits/*</code> take a constant such as <code>0x9e3779b97f4a7c15</code> as it is written. <a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-and"><code>#bits/and</code></a>, <code>#bits/or</code> and <code>#bits/xor</code> take integers with all their bits, so a constant past <code>int64-max</code> goes through <code>int64</code> before it meets a word below 0.</li>
 </ul>
-<p>This is splitmix64, a generator of 64-bit random numbers:</p>
+<p>This is splitmix64, a stream of 64-bit random numbers:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /bits)</span><span style="color: #7D8792;">                                     ; true</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> splitmix</span><span> (seed)</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">let</span><span> ((state (</span><span style="color: #ABC4F9;">int64</span><span> seed)))</span></span>
-<span class="giallo-l"><span>    (</span><span style="color: #ABC4F9;">generator</span></span>
+<span class="giallo-l"><span>    (</span><span style="color: #ABC4F9;">stream</span></span>
 <span class="giallo-l"><span>     (</span><span style="color: #44A5FF;">fn</span><span> (_)</span></span>
 <span class="giallo-l"><span>       (</span><span style="color: #44A5FF;">let</span><span> ((x (</span><span style="color: #44A5FF;">set</span><span> state (</span><span style="color: #91A0B1;">#bits/</span><span>+ state </span><span style="color: #F6AB6B;">0x9e3779b97f4a7c15</span><span>)))</span></span>
 <span class="giallo-l"><span>             (x (</span><span style="color: #91A0B1;">#bits/</span><span>* (</span><span style="color: #91A0B1;">#bits/</span><span>xor x (</span><span style="color: #91A0B1;">#bits/</span><span>&gt;&gt; x </span><span style="color: #F6AB6B;">30</span><span style="color: #ABC4F9;"> :length</span><span style="color: #F6AB6B;"> 64</span><span>))</span><span style="color: #F6AB6B;"> 0xbf58476d1ce4e5b9</span><span>))</span></span>

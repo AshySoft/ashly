@@ -8,7 +8,7 @@ weight = 2
 
 - **Signatures** are written as calls. `name...` stands for any number of arguments, none included, and `more...` for any number more of what stands before it. `[key value]...` stands for any number of such pairs, none included, and the brackets are left out of the call. Only a [vector](#vector-literal) is written with brackets of its own. A keyword such as `:by 1` may be left out, and is shown with the value it then has.
 - **Every entry is a function** unless it says macro, special form or defining form. Only a function can be passed to another, as in `(map 'first lists)`.
-- **A series** is whatever [`for`](#for) goes over, and its **items** are what `for` gives each turn: a list's elements, a vector's, the numbers from 0 up to an integer, a table's `(key value)` lists, a string's characters, or what a [generator](#generators) gives.
+- **A series** is whatever [`for`](#for) goes over, and its **items** are what `for` gives each turn: a list's elements, a vector's, the numbers from 0 up to an integer, a table's `(key value)` lists, a string's characters, or what a [stream](#streams) gives.
 - **A sequence** is a list or a vector.
 - **A mapping** is a table, or a list of keys and values. The [Mappings](#mappings) section shows the shapes.
 - **A holder** is whatever holds values by key: a mapping, a vector, whose positions are its keys, or a [record](#records). An entry that takes only some of these says so.
@@ -378,11 +378,11 @@ Gives its argument back.
 
 ### `(always value)` {#always}
 
-Gives a function that takes any arguments and gives the value. Given to [`generator`](#generator), it makes a generator of the value that never ends.
+Gives a function that takes any arguments and gives the value. Given to [`stream`](#stream), it makes a stream of the value that never ends.
 
 ```ashly
 (map (always 0) '(a b c))              ; (0 0 0)
-(zip '(a b) (generator (always 0)))    ; ((a 0) (b 0))
+(zip '(a b) (stream (always 0)))       ; ((a 0) (b 0))
 ```
 
 ### `(is value)` {#is}
@@ -648,7 +648,7 @@ Loops give `()`. Their forms run where they are written, so they can `set` the v
 
 ### `(for (target series) form more...)` {#for}
 
-Special form. Goes over a list's elements, a vector's, the numbers from 0 up to an integer, a table's `(key value)` lists, a string's characters, or what a [generator](#generators) gives, with the target bound to each in turn. The target is a name or a [pattern](#parameters). A `range` or `zip` written as the value is walked without making its list.
+Special form. Goes over a list's elements, a vector's, the numbers from 0 up to an integer, a table's `(key value)` lists, a string's characters, or what a [stream](#streams) gives, with the target bound to each in turn. The target is a name or a [pattern](#parameters). A `range` or `zip` written as the value is walked without making its list.
 
 ```ashly
 (let ((sum 0))
@@ -1202,8 +1202,8 @@ true
 [`(fn? value)`](#kinds)
 : Whether it is a function
 
-[`(generator? value)`](#kinds)
-: Whether it is a generator
+[`(stream? value)`](#kinds)
+: Whether it is a stream
 
 Each takes one value and tells whether it is of a kind.
 
@@ -1222,7 +1222,7 @@ Each takes one value and tells whether it is of a kind.
 | `(alist? value)` | A list of `(key value)` lists, or `()` |
 | `(plist? value)` | A list of keys and values in turn, such as `(a 1 b 2)`, or `()` |
 | `(fn? value)` | A function |
-| `(generator? value)` | A [generator](#generators) |
+| `(stream? value)` | A [stream](#streams) |
 
 ```ashly
 (symbol? 'elf)               ; true
@@ -1230,13 +1230,13 @@ Each takes one value and tells whether it is of a kind.
 (int? 1.0)                   ; false
 (list? ())                   ; true
 (fn? (fn (x) x))             ; true
-(fn? (generator '(1)))       ; false
-(generator? (generator 3))   ; true
+(fn? (stream '(1)))          ; false
+(stream? (stream 3))         ; true
 ```
 
 ### `(type value)` {#type}
 
-Gives `:float32`, `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:generator`, for [`case`](#case) to choose by. Of a [record](#record) it gives the full name of its type. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
+Gives `:float32`, `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:stream`, for [`case`](#case) to choose by. Of a [record](#record) it gives the full name of its type. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
 
 Of an integer it gives the narrowest width that holds it, keeping its sign: `:uint8`, `:uint16` or `:uint32` when it is 0 or more, `:int8`, `:int16` or `:int32` when it is below 0, `:int64` for the rest of the 64-bit range, and `:bigint` past it. It never gives `:uint64`, which is a width for vectors and record fields alone. To ask whether a value is an integer of any size, use [`type?`](#type?) with `:int`.
 
@@ -1272,7 +1272,7 @@ Tells whether the type is the one [`type`](#type) gives of the value, or a [grou
 
 Defining form, at the top of a script only. Puts types in a group, whose name [`type?`](#type?) and [`method`](#method) take as they take a type's. A type may be a record's, one of core's, a vector's or another group, and may be in any number of groups. It has to be defined above. An integer width and `:bigint` are refused, as they are in a [method's](#method) brackets.
 
-Core's own groups are `:int`, of every integer width and `:bigint`, `:float`, of `:float32` and `:float64`, `:number`, of `:int` and `:float`, `:vector`, of every vector's type, `:sequence`, of `:list` and `:vector`, `:collection`, of `:sequence`, `:table` and `:string`, and `:series`, of `:collection`, `:int` and `:generator`, every type [`for`](#for) goes over.
+Core's own groups are `:int`, of every integer width and `:bigint`, `:float`, of `:float32` and `:float64`, `:number`, of `:int` and `:float`, `:vector`, of every vector's type, `:sequence`, of `:list` and `:vector`, `:collection`, of `:sequence`, `:table` and `:string`, and `:series`, of `:collection`, `:int` and `:stream`, every type [`for`](#for) goes over.
 
 ```ashly
 (record rgb (r :uint8))          ; #user/rgb
@@ -1283,7 +1283,7 @@ Core's own groups are `:int`, of every integer width and `:bigint`, `:float`, of
 (type? (gray :v 5) '#drawn)       ; true
 (type? 2.5 :number)               ; true
 (type? [1] :sequence)             ; true
-(type? (generator 3) :series)     ; true
+(type? (stream 3) :series)        ; true
 (type (gray :v 5))                ; #user/gray
 (type-group cold ice)             ; error: not a type: ice
 (type-group :number gray)         ; error: core's group, which no file joins: :number
@@ -1673,7 +1673,7 @@ user> (range 1 5)
 : One item from each in turn
 
 [`(distinct series)`](#distinct)
-: The list, vector or generator without repeats
+: The list, vector or stream without repeats
 
 A list never changes once made. A function that adds to one or leaves something out gives another list.
 
@@ -1763,7 +1763,7 @@ Gives a list of the integers from the first to the last, both included, `:by` ap
 
 ### `(repeat value)` {#repeat}
 
-Gives a [generator](#generators) of the value, whatever it is, again and again without end. [`take`](#take) gives as many as you want, and [`collect`](#collect) makes them a list. For a vector of copies, use [`fill`](#fill). To evaluate a form again for each item, use [`produce`](#produce). To go around a series' items, use [`cycle`](#cycle).
+Gives a [stream](#streams) of the value, whatever it is, again and again without end. [`take`](#take) gives as many as you want, and [`collect`](#collect) makes them a list. For a vector of copies, use [`fill`](#fill). To evaluate a form again for each item, use [`produce`](#produce). To go around a series' items, use [`cycle`](#cycle).
 
 ```ashly
 (collect (take (repeat 0) 3))       ; (0 0 0)
@@ -1774,24 +1774,24 @@ Gives a [generator](#generators) of the value, whatever it is, again and again w
 
 ### `(produce form)` {#produce}
 
-Macro. Gives a [generator](#generators) without end that evaluates the form for each item asked of it, and gives its value. [`take`](#take) gives as many as you want, and [`collect`](#collect) makes them a list. The form runs inside the generator when an item is asked for, so it sets the variables around it, and a [`return`](#block) in it leaves only a block still running then.
+Macro. Gives a [stream](#streams) without end that evaluates the form for each item asked of it, and gives its value. [`take`](#take) gives as many as you want, and [`collect`](#collect) makes them a list. The form runs inside the stream when an item is asked for, so it sets the variables around it, and a [`return`](#block) in it leaves only a block still running then.
 
 ```ashly
-(let ((n 0)) (collect (take (produce (set n (+ n 1))) 4)))              ; (1 2 3 4)
-(let ((g (generator '(x y z)))) (collect (take (produce (next g)) 2)))  ; (x y)
-(let (((a b) (collect (take (produce 5) 2)))) (+ a b))                  ; 10
+(let ((n 0)) (collect (take (produce (set n (+ n 1))) 4)))           ; (1 2 3 4)
+(let ((g (stream '(x y z)))) (collect (take (produce (next g)) 2)))  ; (x y)
+(let (((a b) (collect (take (produce 5) 2)))) (+ a b))               ; 10
 ```
 
 ### `(zip series more...)` {#zip}
 
-Goes over the first as [`for`](#for) would, with the others beside it. A list, a vector, a table or a [generator](#generators) among those is gone over too, and anything else repeats, strings and numbers included. Gives a list of rows, as many as the shortest has items, or a generator of them when the first is one.
+Goes over the first as [`for`](#for) would, with the others beside it. A list, a vector, a table or a [stream](#streams) among those is gone over too, and anything else repeats, strings and numbers included. Gives a list of rows, as many as the shortest has items, or a stream of them when the first is one.
 
 ```ashly
-(zip '(a b) '(1 2 3))       ; ((a 1) (b 2))
-(zip '((a 1) (b 2))...)     ; ((a b) (1 2))
-(zip '(a b) 0)              ; ((a 0) (b 0))
-(zip "elf" "!")             ; (("e" "!") ("l" "!") ("f" "!"))
-(zip '(a b) (generator 9))  ; ((a 0) (b 1))
+(zip '(a b) '(1 2 3))    ; ((a 1) (b 2))
+(zip '((a 1) (b 2))...)  ; ((a b) (1 2))
+(zip '(a b) 0)           ; ((a 0) (b 0))
+(zip "elf" "!")          ; (("e" "!") ("l" "!") ("f" "!"))
+(zip '(a b) (stream 9))  ; ((a 0) (b 1))
 ```
 
 ### `(interleave series more...)` {#interleave}
@@ -1807,7 +1807,7 @@ Takes what [`zip`](#zip) does and gives the next from each in turn, all in one o
 
 ### `(distinct series)` {#distinct}
 
-Keeps the first of the items equal to each other, in their order, of a list, a vector or a [generator](#generators). Of a generator it gives a generator, which asks for items until it finds one not given before, so it never asks for more than it needs.
+Keeps the first of the items equal to each other, in their order, of a list, a vector or a [stream](#streams). Of a stream it gives a stream, which asks for items until it finds one not given before, so it never asks for more than it needs.
 
 ```ashly
 (distinct '(1 2 1 (3) (3)))                           ; (1 2 (3))
@@ -1881,7 +1881,7 @@ user> (count 'odd? 10)
 [`(flatten series)`](#flatten)
 : The items, with every list among them opened
 
-These take a function of one argument and then a series. They call the function on each item in order. Given a [generator](#generators), `map`, `filter` and `remove` give another, and call the function only as its items are asked for.
+These take a function of one argument and then a series. They call the function on each item in order. Given a [stream](#streams), `map`, `filter` and `remove` give another, and call the function only as its items are asked for.
 
 ### `(map function series)` {#map}
 
@@ -1975,7 +1975,7 @@ Gives a list of two: what [`filter`](#filter) would give, and what `remove` woul
 
 ### `(partition series count :even false)` {#partition}
 
-Gives a list of groups of so many items each, in order: tables of a table, strings of a string, vectors of a vector and lists of anything else. The last holds what is left over, unless `:even` is anything but `false`. Of a [generator](#generators) it gives a generator of groups.
+Gives a list of groups of so many items each, in order: tables of a table, strings of a string, vectors of a vector and lists of anything else. The last holds what is left over, unless `:even` is anything but `false`. Of a [stream](#streams) it gives a stream of groups.
 
 ```ashly
 (partition '(1 2 3 4 5 6) 4)             ; ((1 2 3 4) (5 6))
@@ -1987,107 +1987,107 @@ Gives a list of groups of so many items each, in order: tables of a table, strin
 
 ### `(chain series)` {#chain}
 
-Goes over each of the items in turn, and gives a list of all that is in them. An integer among them is an error. Of a [generator](#generators), or of a list that holds one, it gives a generator.
+Goes over each of the items in turn, and gives a list of all that is in them. An integer among them is an error. Of a [stream](#streams), or of a list that holds one, it gives a stream.
 
 ```ashly
 (chain '((1 2) () (3 (4))))             ; (1 2 3 (4))
 (chain '("ab" [1 2]))                   ; ("a" "b" 1 2)
 (chain {a 1 b 2})                       ; (a 1 b 2)
 (chain (map 'reverse (partition 6 4)))  ; (3 2 1 0 5 4)
-(chain '((1 2) 3))                      ; error: not of type :collection or :generator: 3
+(chain '((1 2) 3))                      ; error: not of type :collection or :stream: 3
 ```
 
 ### `(flatten series)` {#flatten}
 
-Gives a list of the items with each list among them, however deep, opened into its elements. Only lists are opened. Of a [generator](#generators) it gives a generator.
+Gives a list of the items with each list among them, however deep, opened into its elements. Only lists are opened. Of a [stream](#streams) it gives a stream.
 
 ```ashly
 (flatten '(1 (2 (3 ())) 4))   ; (1 2 3 4)
 (flatten '("ab" ({a (1)})))   ; ("ab" {a (1)})
 ```
 
-## Generators {#generators}
+## Streams {#streams}
 
-A generator gives its items one at a time, as they are asked for. These make one and read from it:
+A stream gives its items one at a time, as they are asked for. These make one and read from it:
 
 ```ashly-repl
-user> (collect (generator "abc"))
+user> (collect (stream "abc"))
 ("a" "b" "c")
-user> (next (generator '(x y)))
+user> (next (stream '(x y)))
 x
 ```
 
-[`(generator source)`](#generator)
-: A generator calling a function, or of a series' items
+[`(stream source)`](#stream)
+: A stream calling a function, or of a series' items
 
 [`(collect series :as ())`](#collect)
 : A list, a vector or a table of the items
 
-[`(next generator)`](#next)
+[`(next stream)`](#next)
 : Its next item
 
 [`(cycle series)`](#cycle)
 : Its items again and again, without end
 
-A generator is a value of its own type that gives the next item each time it is called. [`generator`](#generator) makes one from a function of one argument, which gives that argument back when there is no more. A function itself is no generator, and giving one where a series is wanted is an error. [`for`](#for) goes over a generator, and so does every function that goes over a series, each passing it a value of its own as the end.
+A stream is a value of its own type that gives the next item each time it is called. [`stream`](#stream) makes one from a function of one argument, which gives that argument back when there is no more. A function itself is no stream, and giving one where a series is wanted is an error. [`for`](#for) goes over a stream, and so does every function that goes over a series, each passing it a value of its own as the end.
 
-Nothing runs until an item is asked for, so a generator can go on forever, and it can be gone over once. A generator prints as the [function](#fn-value) it calls does, such as `#[generator in #/map]` for one [`map`](#map) made.
+Nothing runs until an item is asked for, so a stream can go on forever, and it can be gone over once. A stream prints as the [function](#fn-value) it calls does, such as `#[stream in #/map]` for one [`map`](#map) made.
 
 ```ashly
 (fn counter (last)
   (let ((n 0))
-    (generator (fn (end) (if (< n last) (set n (+ n 1)) end)))))
+    (stream (fn (end) (if (< n last) (set n (+ n 1)) end)))))
 (let ((g (counter 2)))
   (list (call g 'done) (call g 'done) (call g 'done)))           ; (1 2 done)
 (join (counter 3) :separator "-")                                ; "1-2-3"
 (find 'even? (counter 1000000))                                  ; 2
 ```
 
-A chain of series functions begun with a generator gives a generator at each step, so no list is made between the steps. [`collect`](#collect) at its end makes the list, vector or table you ask for. Each item then goes through every step as it is asked for, which saves the memory of the lists between steps but takes longer than going over lists.
+A chain of series functions begun with a stream gives a stream at each step, so no list is made between the steps. [`collect`](#collect) at its end makes the list, vector or table you ask for. Each item then goes through every step as it is asked for, which saves the memory of the lists between steps but takes longer than going over lists.
 
 ```ashly
-(collect (map (fn (x) (* x x)) (filter 'odd? (generator 10))) :as [:int64])  ; [1 9 25 49 81]
+(collect (map (fn (x) (* x x)) (filter 'odd? (stream 10))) :as [:int64])  ; [1 9 25 49 81]
 ```
 
-### `(generator source)` {#generator}
+### `(stream source)` {#stream}
 
-Makes a generator from a function of one argument, or from a [series](#series), giving its items one at a time without making a list of them. The function is called for each item with a value standing for the end, and gives the next item, or that value once there are no more. A generator is given back as it is.
+Makes a stream from a function of one argument, or from a [series](#series), giving its items one at a time without making a list of them. The function is called for each item with a value standing for the end, and gives the next item, or that value once there are no more. A stream is given back as it is.
 
 ```ashly
 (let ((n 0))
-  (collect (generator (fn (end) (if (< n 3) (set n (+ n 1)) end)))))  ; (1 2 3)
-(let ((g (generator '(a b))))
-  (list (call g 0) (call g 0) (call g 0)))                            ; (a b 0)
-(generator (fn (a b) a))                                              ; error: not a function of one argument: #[function]
+  (collect (stream (fn (end) (if (< n 3) (set n (+ n 1)) end)))))  ; (1 2 3)
+(let ((g (stream '(a b))))
+  (list (call g 0) (call g 0) (call g 0)))                         ; (a b 0)
+(stream (fn (a b) a))                                              ; error: not a function of one argument: #[function]
 ```
 
 ### `(collect series :as ())` {#collect}
 
-Gives a list of a series' items, or a [vector](#vectors) or a [table](#mappings) of them when `:as` is an empty one. A vector takes the type of the one given, as `[:uint8]` or `['#pixel]` for [records](#record-vectors), and its items go in as [`append`](#append) adds them. A table takes `(key value)` lists, as going over a table gives them, and a later key's value replaces an earlier one's. A series already of that kind is given back as it is. To gather from a generator that never ends, [`take`](#take) as many items as you want first, since `take` asks a generator for no more.
+Gives a list of a series' items, or a [vector](#vectors) or a [table](#mappings) of them when `:as` is an empty one. A vector takes the type of the one given, as `[:uint8]` or `['#pixel]` for [records](#record-vectors), and its items go in as [`append`](#append) adds them. A table takes `(key value)` lists, as going over a table gives them, and a later key's value replaces an earlier one's. A series already of that kind is given back as it is. To gather from a stream that never ends, [`take`](#take) as many items as you want first, since `take` asks a stream for no more.
 
 ```ashly
-(collect (map 'abs (generator '(-1 2 -3))))      ; (1 2 3)
+(collect (map 'abs (stream '(-1 2 -3))))         ; (1 2 3)
 (collect 3)                                      ; (0 1 2)
-(collect (take (generator (always 0)) 2))        ; (0 0)
+(collect (take (stream (always 0)) 2))           ; (0 0)
 (collect (take (repeat 0) 4) :as [:uint8])       ; [:uint8 0 0 0 0]
 (collect (zip '(a b a) '(1 2 3)) :as {})         ; {a 3 b 2}
 (collect '(1 2) :as [1 2])                       ; error: not empty: [1 2]
 ```
 
-### `(next generator)` {#next}
+### `(next stream)` {#next}
 
-Gives the generator's next item. A generator with no more, and anything that is no generator, are errors. A list has no place to remember how far it was read, so make a generator of it first.
+Gives the stream's next item. A stream with no more, and anything that is no stream, are errors. A list has no place to remember how far it was read, so make a stream of it first.
 
 ```ashly
-(let ((g (generator '(a b))))
+(let ((g (stream '(a b))))
   (list (next g) (next g)))  ; (a b)
-(next (generator ()))        ; error: no next item: #[generator in #/generator]
-(next '(a b))                ; error: not of type :generator: (a b)
+(next (stream ()))           ; error: no next item: #[stream in #/stream]
+(next '(a b))                ; error: not of type :stream: (a b)
 ```
 
 ### `(cycle series)` {#cycle}
 
-Gives a generator that goes around the items of a series without end, starting over from the first each time they run out. Use [`drop`](#drop) to choose where it starts and [`take`](#take) to choose how many items you keep. A table's items are its `(key value)` lists, and an integer counts up to itself again. A generator given to `cycle` is asked for its items until it ends, and `cycle` keeps them to go around again. An empty series gives a generator that has already ended.
+Gives a stream that goes around the items of a series without end, starting over from the first each time they run out. Use [`drop`](#drop) to choose where it starts and [`take`](#take) to choose how many items you keep. A table's items are its `(key value)` lists, and an integer counts up to itself again. A stream given to `cycle` is asked for its items until it ends, and `cycle` keeps them to go around again. An empty series gives a stream that has already ended.
 
 ```ashly
 (collect (take (cycle '(a b c)) 7))             ; (a b c a b c a)
@@ -2367,14 +2367,14 @@ Brackets holding only numbers are read as the vector itself. Others are read as 
 
 ### `(vector type series)` {#vector}
 
-Makes a vector of a [series'](#series) items, such as another vector. A generator that never ends goes through [`take`](#take) first, as it does for [`collect`](#collect).
+Makes a vector of a [series'](#series) items, such as another vector. A stream that never ends goes through [`take`](#take) first, as it does for [`collect`](#collect).
 
 ```ashly
-(vector :uint8 '(1 2 3))                          ; [:uint8 1 2 3]
-(vector :float64 [1 2])                           ; [1.0 2.0]
-(vector :int16 4)                                 ; [:int16 0 1 2 3]
-(vector :uint64 (take (generator (always 7)) 3))  ; [:uint64 7 7 7]
-(vector :int '(1))                                ; error: not a vector's type: :int
+(vector :uint8 '(1 2 3))                       ; [:uint8 1 2 3]
+(vector :float64 [1 2])                        ; [1.0 2.0]
+(vector :int16 4)                              ; [:int16 0 1 2 3]
+(vector :uint64 (take (stream (always 7)) 3))  ; [:uint64 7 7 7]
+(vector :int '(1))                             ; error: not a vector's type: :int
 ```
 
 ### `(fill type n :with 0)` {#fill}
@@ -2564,7 +2564,7 @@ More keys read or write one number in its place, with no record made on the way.
 
 A field may have any type a [method's](#method) brackets take: one of core's [types](#type) such as `:string`, one of core's groups such as `:int` or `:number`, a vector's type `(vector type)` of any length, a record type whose fields are not all numbers, or a [group](#type-group) of your own. Such a field holds its value as a field without a type does, and refuses a value [`type?`](#type?) refuses for its type, where the record is made and by [`put`](#put) and [`with`](#with). `:bigint` is refused as a field's type, since `:int` holds any integer.
 
-A field left out takes its type's zero: 0 of `:int`, `""` of `:string`, `()` of `:list`, `{}` of `:table`, `false` of `:boolean`, an empty vector of `(vector type)`, and the record a record type's defaults make. `:symbol`, `:keyword`, `:fn`, `:generator`, every group but `:int`, and a record type with a field that has to be given have no zero, so a field of one has to be given.
+A field left out takes its type's zero: 0 of `:int`, `""` of `:string`, `()` of `:list`, `{}` of `:table`, `false` of `:boolean`, an empty vector of `(vector type)`, and the record a record type's defaults make. `:symbol`, `:keyword`, `:fn`, `:stream`, every group but `:int`, and a record type with a field that has to be given have no zero, so a field of one has to be given.
 
 ```ashly
 (record hero
@@ -2691,11 +2691,11 @@ Numbers go by value, strings by character, symbols and keywords by name, `false`
 Takes a [series](#series) and gives the same kind, holding its first so many items, or its last when the count is below 0. When there are no more than that, it holds them all.
 
 ```ashly
-(take '(a b c) 2)                          ; (a b)
-(take '(a b c) -2)                         ; (b c)
-(take "elf" 9)                             ; "elf"
-(take {a 1 b 2} 1)                         ; {a 1}
-(collect (take (generator (always 0)) 2))  ; (0 0)
+(take '(a b c) 2)                       ; (a b)
+(take '(a b c) -2)                      ; (b c)
+(take "elf" 9)                          ; "elf"
+(take {a 1 b 2} 1)                      ; {a 1}
+(collect (take (stream (always 0)) 2))  ; (0 0)
 ```
 
 ### `(drop series count)` {#drop}
@@ -2703,27 +2703,27 @@ Takes a [series](#series) and gives the same kind, holding its first so many ite
 Gives what [`take`](#take) with the same count leaves, as the same kind.
 
 ```ashly
-(drop '(a b c) 1)                 ; (b c)
-(drop '(a b c) -1)                ; (a b)
-(drop "elf" 9)                    ; ""
-(drop {a 1 b 2} 1)                ; {b 2}
-(collect (drop (generator 4) 2))  ; (2 3)
+(drop '(a b c) 1)              ; (b c)
+(drop '(a b c) -1)             ; (a b)
+(drop "elf" 9)                 ; ""
+(drop {a 1 b 2} 1)             ; {b 2}
+(collect (drop (stream 4) 2))  ; (2 3)
 ```
 
 ### `(search series part)` {#search}
 
-Takes two of a list, a vector, a string, an integer or a [generator](#generators), and gives the first position in the series where those of the part follow one another, or `false` when there is none. For the position of one item, use [`position`](#position).
+Takes two of a list, a vector, a string, an integer or a [stream](#streams), and gives the first position in the series where those of the part follow one another, or `false` when there is none. For the position of one item, use [`position`](#position).
 
 ```ashly
-(search "elf-king" "king")     ; 4
-(search "elf-king" "orc")      ; false
-(search '(1 2 3 4) '(3 4))     ; 2
-(search (generator 9) '(3 4))  ; 3
+(search "elf-king" "king")  ; 4
+(search "elf-king" "orc")   ; false
+(search '(1 2 3 4) '(3 4))  ; 2
+(search (stream 9) '(3 4))  ; 3
 ```
 
 ### `(starts-with? series part)`<br>`(ends-with? series part)` {#starts-with?}
 
-Take two of a list, a vector, a string, an integer or a [generator](#generators).
+Take two of a list, a vector, a string, an integer or a [stream](#streams).
 
 ```ashly
 (starts-with? "elf-king" "elf")  ; true
@@ -2733,7 +2733,7 @@ Take two of a list, a vector, a string, an integer or a [generator](#generators)
 
 ### `(replace series part new)` {#replace}
 
-Takes three of a list, a vector, a string, an integer or a [generator](#generators). Gives the first with the items of `new` in every place where [`search`](#search) finds the part, as the same kind.
+Takes three of a list, a vector, a string, an integer or a [stream](#streams). Gives the first with the items of `new` in every place where [`search`](#search) finds the part, as the same kind.
 
 ```ashly
 (replace "elf-king-dom" "-" " ")  ; "elf king dom"
@@ -2743,13 +2743,13 @@ Takes three of a list, a vector, a string, an integer or a [generator](#generato
 
 ### `(mismatch a b)` {#mismatch}
 
-Takes two of a list, a vector, a string, an integer or a [generator](#generators), and gives the first position where their items aren't [equal](#=), or `false` when there is none.
+Takes two of a list, a vector, a string, an integer or a [stream](#streams), and gives the first position where their items aren't [equal](#=), or `false` when there is none.
 
 ```ashly
-(mismatch '(a b c) '(a x c))       ; 1
-(mismatch "elf" "elfking")         ; 3
-(mismatch '(a b) '(a b))           ; false
-(mismatch (generator 9) '(0 1 5))  ; 2
+(mismatch '(a b c) '(a x c))    ; 1
+(mismatch "elf" "elfking")      ; 3
+(mismatch '(a b) '(a b))        ; false
+(mismatch (stream 9) '(0 1 5))  ; 2
 ```
 
 ### `(cut series :at false)` {#cut}
@@ -2757,10 +2757,10 @@ Takes two of a list, a vector, a string, an integer or a [generator](#generators
 Gives a list of two of the same kind: the items before the position `:at` and those from there on. A position below 0 counts from the end, and `false` is half way, with the odd item in the first part.
 
 ```ashly
-(cut '(a b c))                            ; ((a b) (c))
-(cut "elfking" :at 3)                     ; ("elf" "king")
-(cut {a 1 b 2 c 3} :at -1)                ; ({a 1 b 2} {c 3})
-(map 'collect (cut (generator 5) :at 2))  ; ((0 1) (2 3 4))
+(cut '(a b c))                         ; ((a b) (c))
+(cut "elfking" :at 3)                  ; ("elf" "king")
+(cut {a 1 b 2 c 3} :at -1)             ; ({a 1 b 2} {c 3})
+(map 'collect (cut (stream 5) :at 2))  ; ((0 1) (2 3 4))
 ```
 
 ### `(slice series :from 0 :to false)` {#slice}
@@ -2768,11 +2768,11 @@ Gives a list of two of the same kind: the items before the position `:at` and th
 Takes a [series](#series) and gives the same kind, holding the items from `:from` up to `:to`, which is left out. Positions count from 0, and one past the end is the end. `false` for `:to` is the end too. A slice of a vector shares what it can with it.
 
 ```ashly
-(slice '(a b c d) :from 1 :to 3)                ; (b c)
-(slice "elfking" :to 3)                         ; "elf"
-(slice {a 1 b 2 c 3} :from 1)                   ; {b 2 c 3}
-(collect (slice (generator (always 0)) :to 3))  ; (0 0 0)
-(slice '(a b) :from -1)                         ; error: count below 0: -1
+(slice '(a b c d) :from 1 :to 3)             ; (b c)
+(slice "elfking" :to 3)                      ; "elf"
+(slice {a 1 b 2 c 3} :from 1)                ; {b 2 c 3}
+(collect (slice (stream (always 0)) :to 3))  ; (0 0 0)
+(slice '(a b) :from -1)                      ; error: count below 0: -1
 ```
 
 ### `(has? collection value)` {#has?}
@@ -2971,7 +2971,7 @@ Takes a string and raises an error with it as the message, which stops the scrip
 
 Special form. Runs the form and gives its value. When the form raises an error, `try` calls the handler with the error and its kind and gives what the handler gives. The error is a table of `:kind`, `:message` and `:place`, the place being the file, line and column the error prints with. The handler is a function of two arguments, or a function's name quoted as [`call`](#call) takes it, as `'#on-error` for a file's own. It is evaluated before the form runs, and an error raised while evaluating it or while it runs goes past its own `try`. A handler takes two arguments when it requires two, or fewer and has a rest parameter, since a keyword parameter would read the kind as an option's name. One that cannot is an error before the form runs, whether it is your own function or core's.
 
-A stop is never caught, and neither is an error refused as the script loads. An error from a generator made inside the form and asked after it is not caught either. The form is not in tail position, so a call ending it costs depth, while the handler's call ending a function costs none.
+A stop is never caught, and neither is an error refused as the script loads. An error from a stream made inside the form and asked after it is not caught either. The form is not in tail position, so a call ending it costs depth, while the handler's call ending a function costs none.
 
 ```ashly
 (try (+ 1 2) (fn (e k) k))                 ; 3

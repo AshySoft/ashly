@@ -75,9 +75,9 @@ fn an_error_refused_at_load_is_never_caught() {
 }
 
 #[test]
-fn a_generator_made_inside_the_form_and_asked_outside_it_is_not_caught() {
-    let failing = "(generator (fn (end) (error \"late\")))";
-    assert_eq!(load(&format!("(next (try {failing} (fn (e k) k)))")), "1:33: late");
+fn a_stream_made_inside_the_form_and_asked_outside_it_is_not_caught() {
+    let failing = "(stream (fn (end) (error \"late\")))";
+    assert_eq!(load(&format!("(next (try {failing} (fn (e k) k)))")), "1:30: late");
     assert_eq!(load(&format!("(try (next {failing}) (fn (e k) (get e :message)))")), "\"late\"");
 }
 
@@ -115,7 +115,7 @@ fn a_handler_that_cannot_take_two_arguments_is_refused_before_the_form_runs() {
         ("(fn (e) e)", "#[function]"),
         ("(fn (e k extra) e)", "#[function]"),
         ("(fn (e :x 1) e)", "#[function]"),
-        ("(generator (fn (end) end))", "#[generator]"),
+        ("(stream (fn (end) end))", "#[stream]"),
         ("'first", "first"),
         ("'expand", "expand"),
         ("'split", "split"),
@@ -141,5 +141,5 @@ fn a_handler_takes_two_arguments_by_its_rest_parameter_or_a_built_ins_counts() {
 #[test]
 fn a_handler_naming_no_function_is_refused_before_the_form_runs() {
     assert_eq!(load("(try (first 1) 'nope)"), "1:1: undefined function: #/nope");
-    assert_eq!(load("(try (first 1) 3)"), "1:1: not of type :fn, :generator or :symbol: 3");
+    assert_eq!(load("(try (first 1) 3)"), "1:1: not of type :fn, :stream or :symbol: 3");
 }

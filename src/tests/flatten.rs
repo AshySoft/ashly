@@ -24,20 +24,20 @@ fn flatten_opens_only_lists() {
     each(&[
         ("(flatten '(\"ab\" ({a (1)}) false :k))", "(\"ab\" {a (1)} false :k)"),
         ("(list (flatten 3) (flatten {a '(1 2) b ()}) (flatten \"ab\"))", "((0 1 2) (a 1 2 b) (\"a\" \"b\"))"),
-        ("(map 'generator? (flatten (list (list (generator '(1))) 2)))", "(true false)"),
+        ("(map 'stream? (flatten (list (list (stream '(1))) 2)))", "(true false)"),
         ("(list\n  (flatten 'a))", "2:3: not of type :series: a"),
     ]);
 }
 
 #[test]
-fn flatten_of_a_generator_is_a_generator() {
+fn flatten_of_a_stream_is_a_stream() {
     each(&[
         (
-            "(let ((g (flatten (generator '(1 (2 (3)) () (()) 4))))) (list (generator? g) (collect g) (call g 'x)))",
+            "(let ((g (flatten (stream '(1 (2 (3)) () (()) 4))))) (list (stream? g) (collect g) (call g 'x)))",
             "(true (1 2 3 4) x)",
         ),
-        ("(list (collect (flatten (generator ()))) (collect (flatten (generator '(()))))) ", "(() ())"),
-        ("(find 'zero? (flatten (generator (always '(1 (0))))))", "0"),
-        ("(let ((g (flatten (generator '((1 2))))))  (list (call g ()) (call g ()) (call g ())))", "(1 2 ())"),
+        ("(list (collect (flatten (stream ()))) (collect (flatten (stream '(()))))) ", "(() ())"),
+        ("(find 'zero? (flatten (stream (always '(1 (0))))))", "0"),
+        ("(let ((g (flatten (stream '((1 2))))))  (list (call g ()) (call g ()) (call g ())))", "(1 2 ())"),
     ]);
 }

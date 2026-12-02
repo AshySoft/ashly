@@ -198,7 +198,7 @@ fn a_loop_tests_for_its_end_after_each_turn() {
 }
 
 #[test]
-fn a_call_of_cores_next_asks_the_generator_where_it_stands() {
+fn a_call_of_cores_next_asks_the_stream_where_it_stands() {
     assert_eq!(body("(next a)"), ["take 0 to 1", "ask", "asked", "return 1"]);
     assert_eq!(body("(next a a)")[2], "call next 2 at 1 tail");
 }

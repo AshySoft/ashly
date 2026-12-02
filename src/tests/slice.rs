@@ -43,23 +43,23 @@ fn a_position_past_the_end_is_the_end() {
 }
 
 #[test]
-fn slice_of_a_generator_is_a_generator() {
+fn slice_of_a_stream_is_a_stream() {
     each(&[
         (
-            "(list (generator? (slice (generator (always 0)) :to 3)) (collect (slice (generator (always 0)) :to 3)))",
+            "(list (stream? (slice (stream (always 0)) :to 3)) (collect (slice (stream (always 0)) :to 3)))",
             "(true (0 0 0))",
         ),
-        ("(collect (slice (generator '(a b c d e)) :from 1 :to 4))", "(b c d)"),
-        ("(list (collect (slice (generator 4) :from 2)) (collect (slice (generator 4))))", "((2 3) (0 1 2 3))"),
+        ("(collect (slice (stream '(a b c d e)) :from 1 :to 4))", "(b c d)"),
+        ("(list (collect (slice (stream 4) :from 2)) (collect (slice (stream 4))))", "((2 3) (0 1 2 3))"),
         (
-            "(list (collect (slice (generator 2) :to 9)) (collect (slice (generator 2) :from 9)) (collect (slice (generator 4) :from 3 :to 1)))",
+            "(list (collect (slice (stream 2) :to 9)) (collect (slice (stream 2) :from 9)) (collect (slice (stream 4) :from 3 :to 1)))",
             "((0 1) () ())",
         ),
         (
-            "(let ((g (generator 9))) (list (collect (slice g :to 2)) (collect (slice g :from 1 :to 3)) (call g 0)))",
+            "(let ((g (stream 9))) (list (collect (slice g :to 2)) (collect (slice g :from 1 :to 3)) (call g 0)))",
             "((0 1) (3 4) 5)",
         ),
-        ("(let ((g (slice (generator 1) :from 3 :to 5))) (list (call g 'x) (call g 'x)))", "(x x)"),
+        ("(let ((g (slice (stream 1) :from 3 :to 5))) (list (call g 'x) (call g 'x)))", "(x x)"),
     ]);
 }
 
@@ -68,9 +68,9 @@ fn slice_takes_a_series_and_positions() {
     for (call, error) in [
         ("(slice '(a) :from -1)", "count below 0: -1"),
         ("(slice '(a) :to -1)", "count below 0: -1"),
-        ("(slice (generator (always 0)) :from -1)", "count below 0: -1"),
+        ("(slice (stream (always 0)) :from -1)", "count below 0: -1"),
         ("(slice '(a) :to 1.5)", "not of type :int: 1.5"),
-        ("(slice (generator (always 0)) :to true)", "not of type :int: true"),
+        ("(slice (stream (always 0)) :to true)", "not of type :int: true"),
         ("(slice 'a)", "not of type :series: a"),
         ("(slice '(a) 1)", "not a keyword: 1"),
         ("(slice)", "wrong number of arguments: slice"),
@@ -103,18 +103,18 @@ fn take_gives_the_first_items_or_the_last() {
 }
 
 #[test]
-fn take_of_a_generator_is_a_generator() {
+fn take_of_a_stream_is_a_stream() {
     each(&[
         (
-            "(list (generator? (take (generator (always 0)) 2)) (collect (take (generator (always 0)) 2)) (collect (take (generator 3) 9)))",
+            "(list (stream? (take (stream (always 0)) 2)) (collect (take (stream (always 0)) 2)) (collect (take (stream 3) 9)))",
             "(true (0 0) (0 1 2))",
         ),
         (
-            "(list (generator? (take (generator 5) -2)) (collect (take (generator 5) -2)) (collect (take (generator 2) -9)))",
+            "(list (stream? (take (stream 5) -2)) (collect (take (stream 5) -2)) (collect (take (stream 2) -9)))",
             "(true (3 4) (0 1))",
         ),
-        ("(let ((g (generator 9)) (first (collect (take g 3)))) (list first (call g 'x)))", "((0 1 2) 3)"),
-        ("(let ((g (take (generator 1) -1))) (list (call g 'x) (call g 'x) (call g 'x)))", "(0 x x)"),
+        ("(let ((g (stream 9)) (first (collect (take g 3)))) (list first (call g 'x)))", "((0 1 2) 3)"),
+        ("(let ((g (take (stream 1) -1))) (list (call g 'x) (call g 'x) (call g 'x)))", "(0 x x)"),
     ]);
 }
 
@@ -136,30 +136,30 @@ fn drop_gives_the_items_after_the_first_or_before_the_last() {
 }
 
 #[test]
-fn drop_of_a_generator_is_a_generator() {
+fn drop_of_a_stream_is_a_stream() {
     each(&[
         (
-            "(list (generator? (drop (generator 5) 2)) (collect (drop (generator 5) 2)) (collect (drop (generator 2) 9)))",
+            "(list (stream? (drop (stream 5) 2)) (collect (drop (stream 5) 2)) (collect (drop (stream 2) 9)))",
             "(true (2 3 4) ())",
         ),
         (
-            "(list (collect (drop (generator 5) -2)) (collect (drop (generator 5) -1)) (collect (drop (generator 2) -2)))",
+            "(list (collect (drop (stream 5) -2)) (collect (drop (stream 5) -1)) (collect (drop (stream 2) -2)))",
             "((0 1 2) (0 1 2 3) ())",
         ),
         (
-            "(list (collect (drop (generator 2) -9)) (collect (drop (generator 2) 0)) (collect (take (drop (generator (always 0)) -3) 2)))",
+            "(list (collect (drop (stream 2) -9)) (collect (drop (stream 2) 0)) (collect (take (drop (stream (always 0)) -3) 2)))",
             "(() (0 1) (0 0))",
         ),
-        ("(let ((g (drop (generator 2) -1))) (list (call g 'x) (call g 'x) (call g 'x)))", "(0 x x)"),
-        ("(collect (drop (generator 2) -9223372036854775808))", "()"),
+        ("(let ((g (drop (stream 2) -1))) (list (call g 'x) (call g 'x) (call g 'x)))", "(0 x x)"),
+        ("(collect (drop (stream 2) -9223372036854775808))", "()"),
     ]);
 }
 
 #[test]
-fn drop_of_a_generator_asks_its_source_again_after_it_ended() {
+fn drop_of_a_stream_asks_its_source_again_after_it_ended() {
     assert_eq!(
         load(
-            "(let ((asked 0) (g (drop (generator (fn (end) (set asked (+ asked 1)) (if (= asked 1) end asked))) 1))) (list (call g 'x) (call g 'x) asked))"
+            "(let ((asked 0) (g (drop (stream (fn (end) (set asked (+ asked 1)) (if (= asked 1) end asked))) 1))) (list (call g 'x) (call g 'x) asked))"
         ),
         "(x 3 3)"
     );
@@ -181,11 +181,11 @@ fn take_and_drop_split_a_series_between_them() {
 fn take_and_drop_take_a_series_and_a_count() {
     for (call, error) in [
         ("(drop '(a) 1.5)", "not of type :int: 1.5"),
-        ("(drop (generator (always 0)) 'a)", "not of type :int: a"),
+        ("(drop (stream (always 0)) 'a)", "not of type :int: a"),
         ("(drop 'a 1)", "not of type :series: a"),
         ("(drop 'a -1)", "not of type :series: a"),
         ("(take '(a) 1.5)", "not of type :int: 1.5"),
-        ("(take (generator (always 0)) 'a)", "not of type :int: a"),
+        ("(take (stream (always 0)) 'a)", "not of type :int: a"),
         ("(take 'a 1)", "not of type :series: a"),
         ("(take 'a -1)", "not of type :series: a"),
         ("(take '(a))", "wrong number of arguments: take"),
@@ -234,31 +234,31 @@ fn take_and_drop_until_split_after_the_first_accepted() {
 }
 
 #[test]
-fn while_and_until_of_a_generator_are_generators() {
+fn while_and_until_of_a_stream_are_streams() {
     each(&[
         (
-            "(map 'generator? (list (take-while 'even? (generator (always 0))) (drop-while 'even? (generator (always 1))) (take-until 'odd? (generator (always 0))) (drop-until 'odd? (generator (always 1)))))",
+            "(map 'stream? (list (take-while 'even? (stream (always 0))) (drop-while 'even? (stream (always 1))) (take-until 'odd? (stream (always 0))) (drop-until 'odd? (stream (always 1)))))",
             "(true true true true)",
         ),
         (
-            "(let ((g '(0 2 3 4))) (list (collect (take-while 'even? (generator g))) (collect (drop-while 'even? (generator g)))))",
+            "(let ((g '(0 2 3 4))) (list (collect (take-while 'even? (stream g))) (collect (drop-while 'even? (stream g)))))",
             "((0 2) (3 4))",
         ),
         (
-            "(let ((g '(0 2 3 4))) (list (collect (take-until 'odd? (generator g))) (collect (drop-until 'odd? (generator g)))))",
+            "(let ((g '(0 2 3 4))) (list (collect (take-until 'odd? (stream g))) (collect (drop-until 'odd? (stream g)))))",
             "((0 2 3) (4))",
         ),
         (
-            "(let ((g '(0 2))) (list (collect (take-while 'even? (generator g))) (collect (drop-while 'even? (generator g))) (collect (take-until 'odd? (generator g))) (collect (drop-until 'odd? (generator g)))))",
+            "(let ((g '(0 2))) (list (collect (take-while 'even? (stream g))) (collect (drop-while 'even? (stream g))) (collect (take-until 'odd? (stream g))) (collect (drop-until 'odd? (stream g)))))",
             "((0 2) () (0 2) ())",
         ),
-        ("(collect (take-until (fn (n) (= n 3)) (generator 1000000000)))", "(0 1 2 3)"),
+        ("(collect (take-until (fn (n) (= n 3)) (stream 1000000000)))", "(0 1 2 3)"),
         (
-            "(let ((g (generator 9)) (w (take-while (fn (n) (< n 2)) g))) (list (collect w) (call w 'x) (call g 'x)))",
+            "(let ((g (stream 9)) (w (take-while (fn (n) (< n 2)) g))) (list (collect w) (call w 'x) (call g 'x)))",
             "((0 1) x 3)",
         ),
         (
-            "(let ((g (drop-while 'even? (generator '(0 1 2))))) (list (call g 'x) (call g 'x) (call g 'x) (call g 'x)))",
+            "(let ((g (drop-while 'even? (stream '(0 1 2))))) (list (call g 'x) (call g 'x) (call g 'x) (call g 'x)))",
             "(1 2 x x)",
         ),
     ]);
@@ -293,27 +293,24 @@ fn cut_gives_a_series_in_two_parts() {
 }
 
 #[test]
-fn cut_of_a_generator_is_two_generators() {
+fn cut_of_a_stream_is_two_streams() {
     each(&[
         (
-            "(list (map 'generator? (cut (generator 5) :at 2)) (map 'collect (cut (generator 5) :at 2)) (map 'collect (cut (generator 5))))",
+            "(list (map 'stream? (cut (stream 5) :at 2)) (map 'collect (cut (stream 5) :at 2)) (map 'collect (cut (stream 5))))",
             "((true true) ((0 1) (2 3 4)) ((0 1 2) (3 4)))",
         ),
-        ("(let (((a b) (cut (generator 5) :at 2))) (list (collect b) (collect a) (collect b)))", "((2 3 4) (0 1) ())"),
+        ("(let (((a b) (cut (stream 5) :at 2))) (list (collect b) (collect a) (collect b)))", "((2 3 4) (0 1) ())"),
         (
-            "(let (((a b) (cut (generator 1000000000) :at 2))) (list (call a 'x) (call b 'x) (call a 'x) (call a 'x) (call b 'x)))",
+            "(let (((a b) (cut (stream 1000000000) :at 2))) (list (call a 'x) (call b 'x) (call a 'x) (call a 'x) (call b 'x)))",
             "(0 2 1 x 3)",
         ),
+        ("(let (((a b) (cut (stream 1) :at 2))) (list (call b 'x) (call a 'x) (call a 'x) (call b 'x)))", "(x 0 x x)"),
         (
-            "(let (((a b) (cut (generator 1) :at 2))) (list (call b 'x) (call a 'x) (call a 'x) (call b 'x)))",
-            "(x 0 x x)",
-        ),
-        (
-            "(list (map 'collect (cut (generator 3) :at 0)) (map 'collect (cut (generator 3) :at -1)) (map 'collect (cut (generator 0))))",
+            "(list (map 'collect (cut (stream 3) :at 0)) (map 'collect (cut (stream 3) :at -1)) (map 'collect (cut (stream 0))))",
             "((() (0 1 2)) ((0 1) (2)) (() ()))",
         ),
         (
-            "(let ((n 0) ((a b) (cut (map (fn (x) (set n (+ n 1)) x) (generator 5)) :at 2))) (list n (call a 'x) n))",
+            "(let ((n 0) ((a b) (cut (map (fn (x) (set n (+ n 1)) x) (stream 5)) :at 2))) (list n (call a 'x) n))",
             "(0 0 1)",
         ),
     ]);
@@ -323,7 +320,7 @@ fn cut_of_a_generator_is_two_generators() {
 fn cut_takes_a_series_and_a_position() {
     for (call, error) in [
         ("(cut '(a) :at 1.5)", "not of type :int: 1.5"),
-        ("(cut (generator (always 0)) :at 'a)", "not of type :int: a"),
+        ("(cut (stream (always 0)) :at 'a)", "not of type :int: a"),
         ("(cut 'a)", "not of type :series: a"),
         ("(cut '(a) 1)", "not a keyword: 1"),
         ("(cut)", "wrong number of arguments: cut"),
@@ -348,29 +345,29 @@ fn mismatch_gives_the_first_position_where_items_differ() {
 }
 
 #[test]
-fn mismatch_reads_a_generator_until_it_differs() {
+fn mismatch_reads_a_stream_until_it_differs() {
     each(&[
         (
-            "(list (mismatch (generator 9) '(0 1 5)) (mismatch \"ab\" (generator \"ab\")) (mismatch (generator 2) (generator 3)))",
+            "(list (mismatch (stream 9) '(0 1 5)) (mismatch \"ab\" (stream \"ab\")) (mismatch (stream 2) (stream 3)))",
             "(2 false 2)",
         ),
         (
-            "(list (mismatch (generator 0) ()) (mismatch (generator (always 1)) '(1 1)) (mismatch '(a a b) (generator (always 'a))))",
+            "(list (mismatch (stream 0) ()) (mismatch (stream (always 1)) '(1 1)) (mismatch '(a a b) (stream (always 'a))))",
             "(false 2 2)",
         ),
-        ("(let ((g (generator '(a b c d)))) (list (mismatch g '(a x)) (collect g)))", "(1 (c d))"),
-        ("(mismatch (generator (fn (end) end)) (generator (fn (end) end)))", "false"),
+        ("(let ((g (stream '(a b c d)))) (list (mismatch g '(a x)) (collect g)))", "(1 (c d))"),
+        ("(mismatch (stream (fn (end) end)) (stream (fn (end) end)))", "false"),
     ]);
 }
 
 #[test]
 fn mismatch_takes_two_series_in_order() {
     for (call, error) in [
-        ("(mismatch {a 1} {a 1})", "not of type :sequence, :string, :int or :generator: {a 1}"),
-        ("(mismatch '(1) {a 1})", "not of type :sequence, :string, :int or :generator: {a 1}"),
-        ("(mismatch (generator 1) {a 1})", "not of type :sequence, :string, :int or :generator: {a 1}"),
-        ("(mismatch 'a (generator 1))", "not of type :sequence, :string, :int or :generator: a"),
-        ("(mismatch 1.5 '(1))", "not of type :sequence, :string, :int or :generator: 1.5"),
+        ("(mismatch {a 1} {a 1})", "not of type :sequence, :string, :int or :stream: {a 1}"),
+        ("(mismatch '(1) {a 1})", "not of type :sequence, :string, :int or :stream: {a 1}"),
+        ("(mismatch (stream 1) {a 1})", "not of type :sequence, :string, :int or :stream: {a 1}"),
+        ("(mismatch 'a (stream 1))", "not of type :sequence, :string, :int or :stream: a"),
+        ("(mismatch 1.5 '(1))", "not of type :sequence, :string, :int or :stream: 1.5"),
         ("(mismatch '(1))", "wrong number of arguments: mismatch"),
         ("(mismatch '(1) '(1) '(1))", "wrong number of arguments: mismatch"),
     ] {
@@ -395,27 +392,27 @@ fn search_gives_the_first_position_of_a_part() {
 }
 
 #[test]
-fn search_reads_a_generator_until_the_parts_end() {
+fn search_reads_a_stream_until_the_parts_end() {
     each(&[
-        ("(list (search (generator 1000000000) '(3 4)) (search (generator \"elf-king\") \"king\"))", "(3 4)"),
-        ("(list (search (generator '(1 1 2)) '(1 2)) (search (generator \"aabaabaac\") \"aabaac\"))", "(1 3)"),
+        ("(list (search (stream 1000000000) '(3 4)) (search (stream \"elf-king\") \"king\"))", "(3 4)"),
+        ("(list (search (stream '(1 1 2)) '(1 2)) (search (stream \"aabaabaac\") \"aabaac\"))", "(1 3)"),
         (
-            "(list (search (generator 3) '(3)) (search (generator ()) '(1)) (search (generator (always 1)) ()))",
+            "(list (search (stream 3) '(3)) (search (stream ()) '(1)) (search (stream (always 1)) ()))",
             "(false false 0)",
         ),
-        ("(let ((g (generator '(a b c d e)))) (list (search g '(b c)) (collect g)))", "(1 (d e))"),
-        ("(list (search '(1 2 3) (generator '(2 3))) (search (generator 5) (generator '(3 4))))", "(1 3)"),
+        ("(let ((g (stream '(a b c d e)))) (list (search g '(b c)) (collect g)))", "(1 (d e))"),
+        ("(list (search '(1 2 3) (stream '(2 3))) (search (stream 5) (stream '(3 4))))", "(1 3)"),
     ]);
 }
 
 #[test]
 fn search_takes_two_series_in_order() {
     for (call, error) in [
-        ("(search {a 1} '(1))", "not of type :sequence, :string, :int or :generator: {a 1}"),
-        ("(search '(1) {a 1})", "not of type :sequence, :string, :int or :generator: {a 1}"),
-        ("(search (generator 1) {a 1})", "not of type :sequence, :string, :int or :generator: {a 1}"),
-        ("(search (generator 1) 'a)", "not of type :sequence, :string, :int or :generator: a"),
-        ("(search \"elf\" 'elf)", "not of type :sequence, :string, :int or :generator: elf"),
+        ("(search {a 1} '(1))", "not of type :sequence, :string, :int or :stream: {a 1}"),
+        ("(search '(1) {a 1})", "not of type :sequence, :string, :int or :stream: {a 1}"),
+        ("(search (stream 1) {a 1})", "not of type :sequence, :string, :int or :stream: {a 1}"),
+        ("(search (stream 1) 'a)", "not of type :sequence, :string, :int or :stream: a"),
+        ("(search \"elf\" 'elf)", "not of type :sequence, :string, :int or :stream: elf"),
         ("(search '(1))", "wrong number of arguments: search"),
         ("(search '(1) '(1) 2)", "wrong number of arguments: search"),
     ] {
@@ -446,33 +443,33 @@ fn replace_puts_items_in_every_place_of_a_part() {
             "(list (replace 5 '(2 3) '(x)) (replace '(0 1 x) 2 \"ab\") (replace '(1.0 2) '(1) '(a)))",
             "((0 1 x 4) (\"a\" \"b\" x) (a 2))",
         ),
-        ("(list (replace \"a-b\" '(\"-\") '(1 :k)) (replace \"elf\" \"l\" (generator '(x y))))", "(\"a1kb\" \"exyf\")"),
+        ("(list (replace \"a-b\" '(\"-\") '(1 :k)) (replace \"elf\" \"l\" (stream '(x y))))", "(\"a1kb\" \"exyf\")"),
         ("(let ((l '(a b))) (list (replace l '(b) '(c)) l))", "((a c) (a b))"),
         (&format!("(length (replace (range 1 {LONG}) '(5 6) '(x)))"), &digits(LONG - 1)),
     ]);
 }
 
 #[test]
-fn replace_of_a_generator_is_a_generator() {
+fn replace_of_a_stream_is_a_stream() {
     each(&[
         (
-            "(let ((g (replace (generator 1000000000) '(1 2) '(a b c)))) (list (generator? g) (collect (take g 7))))",
+            "(let ((g (replace (stream 1000000000) '(1 2) '(a b c)))) (list (stream? g) (collect (take g 7))))",
             "(true (0 a b c 3 4 5))",
         ),
         (
-            "(list (collect (replace (generator '(1 1 2)) '(1 2) '(x))) (collect (replace (generator \"aaaaa\") \"aa\" \"b\")))",
+            "(list (collect (replace (stream '(1 1 2)) '(1 2) '(x))) (collect (replace (stream \"aaaaa\") \"aa\" \"b\")))",
             "((1 x) (\"b\" \"b\" \"a\"))",
         ),
         (
-            "(list (collect (replace (generator '(1 2 1 2)) '(1 2) ())) (collect (replace (generator ()) '(1) '(2))))",
+            "(list (collect (replace (stream '(1 2 1 2)) '(1 2) ())) (collect (replace (stream ()) '(1) '(2))))",
             "(() ())",
         ),
         (
-            "(let ((n 0) (g (replace (map (fn (x) (set n (+ n 1)) x) (generator 9)) '(7 8) '(x)))) (list n (call g 'e) n))",
+            "(let ((n 0) (g (replace (map (fn (x) (set n (+ n 1)) x) (stream 9)) '(7 8) '(x)))) (list n (call g 'e) n))",
             "(0 0 2)",
         ),
         (
-            "(let ((g (replace (generator '(a b)) '(b c) '(x)))) (list (call g 'e) (call g 'e) (call g 'e) (call g 'f)))",
+            "(let ((g (replace (stream '(a b)) '(b c) '(x)))) (list (call g 'e) (call g 'e) (call g 'e) (call g 'f)))",
             "(a b e f)",
         ),
     ]);
@@ -480,10 +477,10 @@ fn replace_of_a_generator_is_a_generator() {
 
 #[test]
 fn replace_takes_three_series_in_order_and_something_to_replace() {
-    for series in ["'(1)", "(generator 1)"] {
+    for series in ["'(1)", "(stream 1)"] {
         for (call, error) in [
-            ("(replace {} {a 1} '(1))", "not of type :sequence, :string, :int or :generator: {a 1}"),
-            ("(replace {} '(1) 'a)", "not of type :sequence, :string, :int or :generator: a"),
+            ("(replace {} {a 1} '(1))", "not of type :sequence, :string, :int or :stream: {a 1}"),
+            ("(replace {} '(1) 'a)", "not of type :sequence, :string, :int or :stream: a"),
             ("(replace {} () '(1))", "nothing to replace: ()"),
             ("(replace {} \"\" \"a\")", "nothing to replace: \"\""),
             ("(replace {} '(1))", "wrong number of arguments: replace"),
@@ -492,7 +489,7 @@ fn replace_takes_three_series_in_order_and_something_to_replace() {
             assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
         }
     }
-    each(&[("(replace {a 1} '(1) '(2))", "1:1: not of type :sequence, :string, :int or :generator: {a 1}")]);
+    each(&[("(replace {a 1} '(1) '(2))", "1:1: not of type :sequence, :string, :int or :stream: {a 1}")]);
 }
 
 #[test]
@@ -511,25 +508,25 @@ fn starts_with_and_ends_with_tell_a_part_at_either_end() {
         ("()", "()", true, true),
         ("5", "2", true, false),
         ("\"abc\"", "'(\"b\" \"c\")", false, true),
-        ("(generator '(1 2 3))", "'(1 2)", true, false),
-        ("(generator '(1 2 3))", "'(3)", false, true),
-        ("(generator ())", "'(3)", false, false),
-        ("'(1 2 3)", "(generator '(2 3))", false, true),
-        ("(generator 3)", "(generator 3)", true, true),
+        ("(stream '(1 2 3))", "'(1 2)", true, false),
+        ("(stream '(1 2 3))", "'(3)", false, true),
+        ("(stream ())", "'(3)", false, false),
+        ("'(1 2 3)", "(stream '(2 3))", false, true),
+        ("(stream 3)", "(stream 3)", true, true),
     ] {
         let form = format!("(list (starts-with? {series} {part}) (ends-with? {series} {part}))");
         assert_eq!(load(&form), format!("({starts} {ends})"), "{form}");
     }
-    each(&[("(let ((g (generator '(a b c d)))) (list (starts-with? g '(a b)) (collect g)))", "(true (c d))")]);
+    each(&[("(let ((g (stream '(a b c d)))) (list (starts-with? g '(a b)) (collect g)))", "(true (c d))")]);
 }
 
 #[test]
 fn starts_with_and_ends_with_take_two_series_in_order() {
     for name in ["starts-with?", "ends-with?"] {
         for (arguments, error) in [
-            ("{a 1} '((a 1))", "not of type :sequence, :string, :int or :generator: {a 1}"),
-            ("'((a 1)) {a 1}", "not of type :sequence, :string, :int or :generator: {a 1}"),
-            ("\"elf\" 'e", "not of type :sequence, :string, :int or :generator: e"),
+            ("{a 1} '((a 1))", "not of type :sequence, :string, :int or :stream: {a 1}"),
+            ("'((a 1)) {a 1}", "not of type :sequence, :string, :int or :stream: {a 1}"),
+            ("\"elf\" 'e", "not of type :sequence, :string, :int or :stream: e"),
         ] {
             assert_eq!(load(&format!("(list\n  ({name} {arguments}))")), format!("2:3: {error}"));
         }

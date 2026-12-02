@@ -252,7 +252,7 @@ fn trim_takes_one_string() {
         assert_eq!(load(&format!("(list\n  (trim 'elf{options}))")), "2:3: not of type :string: elf");
         assert_eq!(load(&format!("(trim '(1 2){options})")), "1:1: not of type :string: (1 2)");
     }
-    assert_eq!(load("(trim \"a\" :of 5)"), "1:1: not of type :fn, :generator or :symbol: 5");
+    assert_eq!(load("(trim \"a\" :of 5)"), "1:1: not of type :fn, :stream or :symbol: 5");
     assert_eq!(load("(trim)"), "1:1: wrong number of arguments: trim");
     assert_eq!(load("(trim \"a\" \"b\")"), "1:1: not a keyword: \"b\"");
 }

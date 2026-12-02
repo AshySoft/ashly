@@ -58,7 +58,7 @@ fn an_error_in_counts_function_stands_where_it_is_and_lists_no_crossing() {
 #[test]
 fn a_function_count_cannot_call_is_an_error_at_the_count() {
     assert_eq!(load("(list\n  (count '#user/nothing '(1)))"), "2:3: undefined function: nothing");
-    assert_eq!(load("(list\n  (count 5 '(1)))"), "2:3: not of type :fn, :generator or :symbol: 5");
+    assert_eq!(load("(list\n  (count 5 '(1)))"), "2:3: not of type :fn, :stream or :symbol: 5");
     assert_eq!(load("(list\n  (count (fn () 1) '(1)))"), "2:3: wrong number of arguments: fn");
     assert_eq!(load("(list\n  (count (fn (:k false) k) '(1)))"), "2:3: not a keyword: 1");
 }
@@ -181,18 +181,18 @@ fn distinct_leaves_its_list_as_it_was() {
 }
 
 #[test]
-fn distinct_of_a_generator_gives_a_generator_of_the_items_not_given_before() {
+fn distinct_of_a_stream_gives_a_stream_of_the_items_not_given_before() {
     for (form, shown) in [
-        ("(distinct (generator '(1 2)))", "#[generator in #/distinct]"),
-        ("(collect (distinct (generator '(1 2 1.0 3 2 a a \"s\" \"S\" \"s\"))))", "(1 2 3 a \"s\" \"S\")"),
+        ("(distinct (stream '(1 2)))", "#[stream in #/distinct]"),
+        ("(collect (distinct (stream '(1 2 1.0 3 2 a a \"s\" \"S\" \"s\"))))", "(1 2 3 a \"s\" \"S\")"),
         (
-            "(collect (distinct (generator (list '(1) '(1) {a 1} {a 1.0} [1] [1.0] () () true true))))",
+            "(collect (distinct (stream (list '(1) '(1) {a 1} {a 1.0} [1] [1.0] () () true true))))",
             "((1) {a 1} [1] () true)",
         ),
         ("(collect (take (distinct (cycle '(1 2 3))) 3))", "(1 2 3)"),
         ("(let ((asked 0)) (list (next (distinct (produce (begin (set asked (+ asked 1)) 7)))) asked))", "(7 1)"),
         (
-            "(collect (distinct (map (fn (x) (mod x 1000)) (generator 30000))) :as [:int64])",
+            "(collect (distinct (map (fn (x) (mod x 1000)) (stream 30000))) :as [:int64])",
             &format!("[{}]", (0..1000).map(digits).collect::<Vec<_>>().join(" ")),
         ),
         ("(distinct \"aab\")", "1:1: not of type :sequence: \"aab\""),
@@ -439,7 +439,7 @@ fn an_error_in_find_any_and_every_stands_at_their_call_or_in_the_function() {
         assert_eq!(load(&format!("(list\n  ({name} 'even? 'a))")), "2:3: not of type :series: a");
         assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not of type :int: a");
         assert_eq!(load(&format!("({name} (fn (x)\n  (first x)) '(1))")), "2:3: not of type :list: 1");
-        assert_eq!(load(&format!("({name} 5 '(1))")), "1:1: not of type :fn, :generator or :symbol: 5");
+        assert_eq!(load(&format!("({name} 5 '(1))")), "1:1: not of type :fn, :stream or :symbol: 5");
         assert_eq!(load(&format!("({name} (fn () 1) '(1))")), "1:1: wrong number of arguments: fn");
         assert_eq!(load(&format!("({name} 'even?)")), format!("1:1: wrong number of arguments: {name}"));
     }
@@ -500,7 +500,7 @@ fn listed_gives_a_list_back_and_a_list_of_anything_else() {
 }
 
 #[test]
-fn repeat_gives_a_generator_of_its_value_without_end() {
+fn repeat_gives_a_stream_of_its_value_without_end() {
     assert_eq!(
         load(
             "(list (collect (take (repeat 0) 3)) (collect (take (repeat '(a b)) 2)) (collect (take (repeat {a 1}) 1)) (collect (take (repeat 'a) 0)))"
@@ -509,7 +509,7 @@ fn repeat_gives_a_generator_of_its_value_without_end() {
     );
     assert_eq!(
         load("(list (repeat 'a) (collect (zip '(x y) (repeat 0))) (vector :uint8 (take (repeat 7) 2)))"),
-        "(#[generator in #/repeat] ((x 0) (y 0)) [:uint8 7 7])"
+        "(#[stream in #/repeat] ((x 0) (y 0)) [:uint8 7 7])"
     );
     assert_eq!(load(&format!("(length (collect (take (repeat 'a) {LONG})))")), digits(LONG));
     for (call, error) in
@@ -520,12 +520,12 @@ fn repeat_gives_a_generator_of_its_value_without_end() {
 }
 
 #[test]
-fn produce_gives_a_generator_evaluating_its_form_for_each_item() {
+fn produce_gives_a_stream_evaluating_its_form_for_each_item() {
     for (form, shown) in [
         ("(collect (take (produce 1) 3))", "(1 1 1)"),
         ("(let ((n 0)) (collect (take (produce (set n (+ n 1))) 4)))", "(1 2 3 4)"),
         ("(let ((n 0) (g (produce (set n (+ n 1))))) (list n (next g) n))", "(0 1 1)"),
-        ("(let ((g (generator '(a b c)))) (collect (take (produce (next g)) 2)))", "(a b)"),
+        ("(let ((g (stream '(a b c)))) (collect (take (produce (next g)) 2)))", "(a b)"),
         ("(let (((a b) (collect (take (produce 5) 2)))) (+ a b))", "10"),
         ("(fn f () (call (produce (return f 7)) 0)) (f)", "7"),
         ("(let ((end 9)) (collect (take (produce end) 2)))", "(9 9)"),
@@ -605,7 +605,7 @@ fn reduce_makes_one_value_of_the_items() {
     assert_eq!(load("(reduce (fn (t (k v)) (with t (table v k))) {a 1 b 2} {})"), "{1 a 2 b}");
     assert_eq!(
         load(
-            "(list (reduce '+ (slice (generator (always 2)) :to 3) 0) (block b (reduce (fn (n x) (if (> n 9) (return b n) (+ n x))) (generator (always 3)) 0)))"
+            "(list (reduce '+ (slice (stream (always 2)) :to 3) 0) (block b (reduce (fn (n x) (if (> n 9) (return b n) (+ n x))) (stream (always 3)) 0)))"
         ),
         "(6 12)"
     );
@@ -630,15 +630,15 @@ fn position_tells_where_the_first_item_accepted_is() {
 }
 
 #[test]
-fn position_goes_over_a_generator_once_and_no_further() {
-    assert_eq!(load("(let ((g (generator '(1 4 5 6)))) (list (position 'even? g) (collect g)))"), "(1 (5 6))");
-    assert_eq!(load("(position 'even? (generator '(1 3)))"), "false");
+fn position_goes_over_a_stream_once_and_no_further() {
+    assert_eq!(load("(let ((g (stream '(1 4 5 6)))) (list (position 'even? g) (collect g)))"), "(1 (5 6))");
+    assert_eq!(load("(position 'even? (stream '(1 3)))"), "false");
 }
 
 #[test]
 fn position_takes_a_function_and_a_series() {
     assert_eq!(load("(list\n  (position 'even? 'a))"), "2:3: not of type :series: a");
-    assert_eq!(load("(position '(1 2) 1)"), "1:1: not of type :fn, :generator or :symbol: (1 2)");
+    assert_eq!(load("(position '(1 2) 1)"), "1:1: not of type :fn, :stream or :symbol: (1 2)");
     assert_eq!(load("(position 'even?)"), "1:1: wrong number of arguments: position");
     assert_eq!(load("(position 'even? '(1) 2)"), "1:1: wrong number of arguments: position");
 }

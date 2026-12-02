@@ -186,15 +186,15 @@ user> (get (point :x 1 :y 2) :x)
 1
 ```
 
-Functions and generators are values too. Neither can be written back as text, so they print in angle brackets:
+Functions and streams are values too. Neither can be written back as text, so they print in angle brackets:
 
 ```ashly-repl
 user> (fn (x) x)
 #[function]
-user> (generator 3)
-#[generator in #/generator]
-user> (type (generator 3))
-:generator
+user> (stream 3)
+#[stream in #/stream]
+user> (type (stream 3))
+:stream
 ```
 
 ### Explicit Conversion {#explicit-conversion}
@@ -451,7 +451,7 @@ user> (case 'troll (elf "pointy ears"))
 1:1: no case for: troll
 ```
 
-`for` goes over a list, a vector, a table, a string, the numbers up to an integer or a generator. `while` loops while its test holds. Both give `()`, so you keep what you want in a variable:
+`for` goes over a list, a vector, a table, a string, the numbers up to an integer or a stream. `while` loops while its test holds. Both give `()`, so you keep what you want in a variable:
 
 ```ashly-repl
 user> (let ((total 0)) (for (x '(1 2 3)) (set total (+ total x))) total)
@@ -546,12 +546,12 @@ user> (first-big '(4 15 30))
 15
 ```
 
-### Generators {#generators}
+### Streams {#streams}
 
-A generator gives one value at a time, when it is asked for the next. [`generator`](@/core-reference.md#generator) makes one from a series, `next` asks it for a value, and `collect` gathers the rest into a list. Once a generator has given everything, it is used up:
+A stream gives one value at a time, when it is asked for the next. [`stream`](@/core-reference.md#stream) makes one from a series, `next` asks it for a value, and `collect` gathers the rest into a list. Once a stream has given everything, it is used up:
 
 ```ashly-repl
-user> (const numbers (generator 5))
+user> (const numbers (stream 5))
 #user/numbers
 user> (next numbers)
 0
@@ -560,25 +560,25 @@ user> (next numbers)
 user> (collect numbers)
 (2 3 4)
 user> (next numbers)
-1:1: no next item: #[generator in #/generator]
+1:1: no next item: #[stream in #/stream]
 ```
 
-Given a function of one argument, `generator` calls it for each value. The function gives back its argument when it has nothing more, so a function that never does makes a generator that never ends. `take` asks for only as many values as you want, and `collect` gathers them:
+Given a function of one argument, `stream` calls it for each value. The function gives back its argument when it has nothing more, so a function that never does makes a stream that never ends. `take` asks for only as many values as you want, and `collect` gathers them:
 
 ```ashly-repl
 user> (fn powers-of-two ()
         (let ((n 1))
-          (generator (fn (end) (let ((now n)) (set n (* n 2)) now)))))
+          (stream (fn (end) (let ((now n)) (set n (* n 2)) now)))))
 #user/powers-of-two
 user> (collect (take (powers-of-two) 5))
 (1 2 4 8 16)
 ```
 
-Functions that go over a series, such as `map` and `take`, give a generator when you give them one. Nothing runs until a value is asked for, so they work on endless generators too:
+Functions that go over a series, such as `map` and `take`, give a stream when you give them one. Nothing runs until a value is asked for, so they work on endless streams too:
 
 ```ashly-repl
 user> (take (map (fn (x) (+ x 1)) (powers-of-two)) 3)
-#[generator in #/take]
+#[stream in #/take]
 user> (collect (take (map (fn (x) (+ x 1)) (powers-of-two)) 3))
 (2 3 5)
 ```
@@ -907,12 +907,12 @@ user> (sum-to 1000000)
 500_000_500_000
 ```
 
-Collecting a generator that never ends never finishes, so `take` a number of values first:
+Collecting a stream that never ends never finishes, so `take` a number of values first:
 
 ```ashly-repl
 user> (fn powers-of-two ()
         (let ((n 1))
-          (generator (fn (end) (let ((now n)) (set n (* n 2)) now)))))
+          (stream (fn (end) (let ((now n)) (set n (* n 2)) now)))))
 #user/powers-of-two
 user> (collect (take (powers-of-two) 4))
 (1 2 4 8)
@@ -927,6 +927,6 @@ user> (let ((squares ()))
 (0 1 4 9 16)
 ```
 
-`range` and `zip` written as the value of a `for` count and pair their items without making a list. Anywhere else they build the whole list first, so give a generator to code that only needs one item at a time.
+`range` and `zip` written as the value of a `for` count and pair their items without making a list. Anywhere else they build the whole list first, so give a stream to code that only needs one item at a time.
 
 A function such as `put` or `append` writes over its first argument in place when nothing else holds that value. Setting a variable to the result of changing its own value keeps it that way. Keeping a second reference to the old value makes every change copy it instead.

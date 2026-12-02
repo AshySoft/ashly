@@ -3,7 +3,7 @@ use std::rc::Rc;
 use super::{DEPTH_LIMIT, LONG, digits, interpreter, load};
 use crate::Value;
 
-const COUNTER: &str = "(fn counter (last) (let ((n 0)) (generator (fn (end) (if (< n last) (set n (+ n 1)) end)))))";
+const COUNTER: &str = "(fn counter (last) (let ((n 0)) (stream (fn (end) (if (< n last) (set n (+ n 1)) end)))))";
 
 fn counted(form: &str) -> String {
     load(&format!("{COUNTER}\n{form}"))
@@ -16,7 +16,7 @@ fn each(cases: &[(&str, &str)]) {
 }
 
 #[test]
-fn for_goes_over_what_a_generator_gives() {
+fn for_goes_over_what_a_stream_gives() {
     each(&[
         ("(let ((l ())) (for (x (counter 3)) (set l (cons x l))) l)", "(3 2 1)"),
         ("(let ((l ())) (for (x (counter 0)) (set l (cons x l))) l)", "()"),
@@ -27,7 +27,7 @@ fn for_goes_over_what_a_generator_gives() {
 }
 
 #[test]
-fn a_generator_is_asked_only_for_what_is_used() {
+fn a_stream_is_asked_only_for_what_is_used() {
     each(&[
         ("(block out (for (x (counter 100)) (if (> x 5) (return out x) ())))", "6"),
         ("(let ((g (counter 9))) (list (find 'even? g) (find 'even? g) (collect g)))", "(2 4 (5 6 7 8 9))"),
@@ -37,22 +37,19 @@ fn a_generator_is_asked_only_for_what_is_used() {
 }
 
 #[test]
-fn nothing_a_generator_gives_is_taken_for_its_end() {
+fn nothing_a_stream_gives_is_taken_for_its_end() {
     each(&[
-        ("(let ((n 0)) (collect (generator (fn (end) (if (< n 2) (begin (set n (+ n 1)) 'end) end)))))", "(end end)"),
+        ("(let ((n 0)) (collect (stream (fn (end) (if (< n 2) (begin (set n (+ n 1)) 'end) end)))))", "(end end)"),
         (
-            "(let ((n 0) (kept ())) (let ((g (generator (fn (end) (set n (+ n 1)) (if (= n 1) (set kept end) (= n 2) kept end))))) (list (collect g) (length (collect g)))))",
+            "(let ((n 0) (kept ())) (let ((g (stream (fn (end) (set n (+ n 1)) (if (= n 1) (set kept end) (= n 2) kept end))))) (list (collect g) (length (collect g)))))",
             "(() 1)",
         ),
-        (
-            "(let ((n 0)) (collect (generator (fn (end) (set n (+ n 1)) (if (= n 1) () (= n 2) false end)))))",
-            "(() false)",
-        ),
+        ("(let ((n 0)) (collect (stream (fn (end) (set n (+ n 1)) (if (= n 1) () (= n 2) false end)))))", "(() false)"),
     ]);
 }
 
 #[test]
-fn what_goes_over_a_series_goes_over_a_generator() {
+fn what_goes_over_a_series_goes_over_a_stream() {
     each(&[
         ("(list (count 'even? (counter 5)) (any? 'even? (counter 3)) (every? 'even? (counter 3)))", "(2 true false)"),
         ("(list (find 'even? (counter 3)) (find 'even? (counter 1)))", "(2 false)"),
@@ -61,10 +58,10 @@ fn what_goes_over_a_series_goes_over_a_generator() {
 }
 
 #[test]
-fn map_filter_and_remove_of_a_generator_are_generators() {
+fn map_filter_and_remove_of_a_stream_are_streams() {
     each(&[
         (
-            "(list (generator? (map 'abs (counter 3))) (generator? (filter 'even? (counter 3))) (generator? (remove 'even? (counter 3))))",
+            "(list (stream? (map 'abs (counter 3))) (stream? (filter 'even? (counter 3))) (stream? (remove 'even? (counter 3))))",
             "(true true true)",
         ),
         ("(collect (map (fn (x) (* x x)) (counter 3)))", "(1 4 9)"),
@@ -76,15 +73,15 @@ fn map_filter_and_remove_of_a_generator_are_generators() {
 }
 
 #[test]
-fn zip_is_a_generator_when_its_first_is_one() {
+fn zip_is_a_stream_when_its_first_is_one() {
     each(&[
         (
-            "(map 'generator? (list (zip (counter 3) '(a)) (zip '(a b) (counter 3)) (zip \"ab\" (counter 3)) (zip {a 1} (counter 3))))",
+            "(map 'stream? (list (zip (counter 3) '(a)) (zip '(a b) (counter 3)) (zip \"ab\" (counter 3)) (zip {a 1} (counter 3))))",
             "(true false false false)",
         ),
         ("(zip '(a b) (counter 1000000000))", "((a 1) (b 2))"),
         (
-            "(list (zip '(a b) (generator (always 0))) (zip \"ab\" (counter 9)) (zip 2 (counter 9)))",
+            "(list (zip '(a b) (stream (always 0))) (zip \"ab\" (counter 9)) (zip 2 (counter 9)))",
             "(((a 0) (b 0)) ((\"a\" 1) (\"b\" 2)) ((0 1) (1 2)))",
         ),
         ("(collect (zip (counter 2) {a 1 b 2 c 3} 9 \"ab\"))", "((1 (a 1) 9 \"ab\") (2 (b 2) 9 \"ab\"))"),
@@ -96,7 +93,7 @@ fn zip_is_a_generator_when_its_first_is_one() {
 }
 
 #[test]
-fn for_goes_over_a_zip_of_generators() {
+fn for_goes_over_a_zip_of_streams() {
     each(&[
         (
             "(let ((l ())) (for ((a b) (zip '(a b) (counter 1000000000))) (set l (cons (list a b) l))) l)",
@@ -118,15 +115,15 @@ fn for_goes_over_a_zip_of_generators() {
 }
 
 #[test]
-fn generator_makes_one_of_any_series() {
+fn stream_makes_one_of_any_series() {
     each(&[
-        ("(list (collect (generator '(1 2))) (collect (generator ())))", "((1 2) ())"),
-        ("(list (collect (generator 3)) (collect (generator 0)) (collect (generator -1)))", "((0 1 2) () ())"),
-        ("(collect (generator {a 1 b 2}))", "((a 1) (b 2))"),
-        ("(collect (generator (counter 2)))", "(1 2)"),
-        ("(let ((g (generator '(a b)))) (list (call g 0) (call g 0) (call g 0) (call g 0)))", "(a b 0 0)"),
-        ("(list\n  (generator 'a))", "3:3: not of type :series: a"),
-        ("(generator 1.5)", "2:1: not of type :series: 1.5"),
+        ("(list (collect (stream '(1 2))) (collect (stream ())))", "((1 2) ())"),
+        ("(list (collect (stream 3)) (collect (stream 0)) (collect (stream -1)))", "((0 1 2) () ())"),
+        ("(collect (stream {a 1 b 2}))", "((a 1) (b 2))"),
+        ("(collect (stream (counter 2)))", "(1 2)"),
+        ("(let ((g (stream '(a b)))) (list (call g 0) (call g 0) (call g 0) (call g 0)))", "(a b 0 0)"),
+        ("(list\n  (stream 'a))", "3:3: not of type :series: a"),
+        ("(stream 1.5)", "2:1: not of type :series: 1.5"),
     ]);
 }
 
@@ -151,7 +148,7 @@ fn collect_makes_a_vector_or_a_table_as_its_as_says() {
             "([:uint8 1 2] [1 2] {a 1})",
         ),
         ("(record px (r :uint8)) (collect (list (px :r 1) (px :r 2)) :as ['#px])", "[#user/px #[:r 1] #[:r 2]]"),
-        ("(length (collect (take (generator (always 0)) 20000) :as [:uint8]))", "20_000"),
+        ("(length (collect (take (stream (always 0)) 20000) :as [:uint8]))", "20_000"),
     ]);
 }
 
@@ -168,37 +165,37 @@ fn collect_refuses_an_as_that_is_not_empty_or_of_another_kind() {
 }
 
 #[test]
-fn a_generator_of_a_series_steps_through_it_and_every_reader_shares_its_place() {
+fn a_stream_of_a_series_steps_through_it_and_every_reader_shares_its_place() {
     each(&[
         (
-            "(list (collect (generator \"h\u{e9}llo\")) (collect (generator {a 1 b 2})) (collect (generator 3)) (collect (generator ())))",
+            "(list (collect (stream \"h\u{e9}llo\")) (collect (stream {a 1 b 2})) (collect (stream 3)) (collect (stream ())))",
             "((\"h\" \"\u{e9}\" \"l\" \"l\" \"o\") ((a 1) (b 2)) (0 1 2) ())",
         ),
         (
-            "(let ((g (generator [:uint8 1 2 3 4 5]))) (list (next g) (call g 'end) (collect (take g 1)) (let ((seen ())) (for (x g) (set seen (cons x seen))) seen) (call g 'end)))",
+            "(let ((g (stream [:uint8 1 2 3 4 5]))) (list (next g) (call g 'end) (collect (take g 1)) (let ((seen ())) (for (x g) (set seen (cons x seen))) seen) (call g 'end)))",
             "(1 2 (3) (5 4) end)",
         ),
-        ("(let ((g (generator '(1 2 3)))) (list (collect (zip '(a b) g)) (next g)))", "(((a 1) (b 2)) 3)"),
-        ("(let ((g (generator (pow 2 70)))) (list (next g) (next g)))", "(0 1)"),
-        ("(let ((g (generator '(1)))) (list g (next g)))", "(#[generator in #/generator] 1)"),
-        ("(call (generator '(1 2)))", "2:1: wrong number of arguments: fn"),
-        ("(let ((g (generator '(1 2)))) (call g 1 2))", "2:31: wrong number of arguments: fn"),
-        ("(length (collect (generator (collect 30000))))", "30_000"),
+        ("(let ((g (stream '(1 2 3)))) (list (collect (zip '(a b) g)) (next g)))", "(((a 1) (b 2)) 3)"),
+        ("(let ((g (stream (pow 2 70)))) (list (next g) (next g)))", "(0 1)"),
+        ("(let ((g (stream '(1)))) (list g (next g)))", "(#[stream in #/stream] 1)"),
+        ("(call (stream '(1 2)))", "2:1: wrong number of arguments: fn"),
+        ("(let ((g (stream '(1 2)))) (call g 1 2))", "2:28: wrong number of arguments: fn"),
+        ("(length (collect (stream (collect 30000))))", "30_000"),
     ]);
 }
 
 #[test]
-fn a_cycle_through_a_generator_of_a_series_is_freed_when_its_call_returns() {
+fn a_cycle_through_a_stream_of_a_series_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
     let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held") else { panic!("a function") };
-    interpreter.load("(let ((kept held) (a 1)) (set a (generator (list (fn () a) kept))) 1)").unwrap();
+    interpreter.load("(let ((kept held) (a 1)) (set a (stream (list (fn () a) kept))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }
 
 #[test]
-fn generators_wrap_one_another() {
+fn streams_wrap_one_another() {
     let partitioned = "(fn partitioned (n next)
-        (generator (fn (end)
+        (stream (fn (end)
           (let ((part ()) (left n) (x ()))
             (while (> left 0)
               (set x (call next end))
@@ -211,20 +208,20 @@ fn generators_wrap_one_another() {
 }
 
 #[test]
-fn a_generators_errors_stand_where_they_are() {
+fn a_streams_errors_stand_where_they_are() {
     each(&[
-        ("(for (x (generator (fn (end)\n  (first ())))) x)", "3:3: first of ()"),
+        ("(for (x (stream (fn (end)\n  (first ())))) x)", "3:3: first of ()"),
         ("(for (x (fn () 1)) x)", "2:6: not of type :series: #[function]"),
-        ("(generator (fn () 1))", "2:1: not a function of one argument: #[function]"),
+        ("(stream (fn () 1))", "2:1: not a function of one argument: #[function]"),
         ("(collect (take (cycle (fn (e) 1)) 3))", "2:16: not of type :series: #[function]"),
         ("(zip (fn (e) 1) (counter 2))", "2:1: not of type :series: #[function]"),
-        ("(for ((a b) (zip 3 (generator (fn (end) (first ()))))) a)", "2:41: first of ()"),
+        ("(for ((a b) (zip 3 (stream (fn (end) (first ()))))) a)", "2:38: first of ()"),
         ("(collect (map (fn (x) (first x)) (counter 1)))", "2:23: not of type :list: 1"),
     ]);
 }
 
 #[test]
-fn a_long_generator_is_gone_over_in_one_place() {
+fn a_long_stream_is_gone_over_in_one_place() {
     let turns = digits(LONG);
     each(&[
         (&format!("(count 'even? (counter {LONG}))"), &digits(LONG / 2)),
@@ -234,19 +231,18 @@ fn a_long_generator_is_gone_over_in_one_place() {
 }
 
 #[test]
-fn a_generator_calls_as_deep_as_the_limit_allows() {
+fn a_stream_calls_as_deep_as_the_limit_allows() {
     let down = "(fn down (n) (if (= n 1) 1 (+ 1 (down (- n 1)))))";
-    let first =
-        |deep| counted(&format!("{down} (block b (for (x (generator (fn (end) (down {deep})))) (return b x)))"));
+    let first = |deep| counted(&format!("{down} (block b (for (x (stream (fn (end) (down {deep})))) (return b x)))"));
     assert_eq!(first(DEPTH_LIMIT), DEPTH_LIMIT.to_string());
     assert!(first(DEPTH_LIMIT + 1).ends_with(&format!(": recursion deeper than {DEPTH_LIMIT}")));
 }
 
 #[test]
-fn a_loop_may_be_left_from_inside_its_generator() {
+fn a_loop_may_be_left_from_inside_its_stream() {
     each(&[
-        ("(block out (for (x (generator (fn (end) (return out 'left)))) x))", "left"),
-        ("(list 1 (block out (for ((a b) (zip 5 (generator (fn (end) (return out 'left))))) a)) 2)", "(1 left 2)"),
+        ("(block out (for (x (stream (fn (end) (return out 'left)))) x))", "left"),
+        ("(list 1 (block out (for ((a b) (zip 5 (stream (fn (end) (return out 'left))))) a)) 2)", "(1 left 2)"),
         (
             "(fn f () (for (x (counter 3)) (for (y (counter 2)) (if (= x y) (return f (list x y)) ())))) (list (f) (f))",
             "((1 1) (1 1))",
@@ -255,9 +251,9 @@ fn a_loop_may_be_left_from_inside_its_generator() {
 }
 
 #[test]
-fn separate_of_a_generator_is_two_generators() {
+fn separate_of_a_stream_is_two_streams() {
     each(&[
-        ("(map 'generator? (separate 'even? (counter 3)))", "(true true)"),
+        ("(map 'stream? (separate 'even? (counter 3)))", "(true true)"),
         (
             "(let (((evens odds) (separate 'even? (counter 6)))) (list (collect evens) (collect odds)))",
             "((2 4 6) (1 3 5))",
@@ -282,11 +278,11 @@ fn separate_of_a_generator_is_two_generators() {
 }
 
 #[test]
-fn collect_takes_no_count_and_gathers_from_an_endless_generator_through_take() {
+fn collect_takes_no_count_and_gathers_from_an_endless_stream_through_take() {
     each(&[
-        ("(collect (take (generator (always 7)) 3))", "(7 7 7)"),
+        ("(collect (take (stream (always 7)) 3))", "(7 7 7)"),
         (
-            "(let ((asked 0)) (list (collect (take (generator (fn (end) (set asked (+ asked 1)) asked)) 3)) asked))",
+            "(let ((asked 0)) (list (collect (take (stream (fn (end) (set asked (+ asked 1)) asked)) 3)) asked))",
             "((1 2 3) 3)",
         ),
         ("(collect '(a b) :n 1)", "2:1: unknown keyword: :n"),
@@ -294,21 +290,21 @@ fn collect_takes_no_count_and_gathers_from_an_endless_generator_through_take() {
 }
 
 #[test]
-fn next_gives_a_generators_next_item_until_it_has_none() {
+fn next_gives_a_streams_next_item_until_it_has_none() {
     each(&[
         ("(let ((g (counter 2))) (list (next g) (next g)))", "(1 2)"),
-        ("(let ((g (counter 1))) (next g) (next g))", "2:33: no next item: #[generator in #user/counter]"),
-        ("(next (generator (fn (end) 'end)))", "end"),
-        ("(let ((g (generator '(a)))) (list (next g) (next g)))", "2:44: no next item: #[generator in #/generator]"),
+        ("(let ((g (counter 1))) (next g) (next g))", "2:33: no next item: #[stream in #user/counter]"),
+        ("(next (stream (fn (end) 'end)))", "end"),
+        ("(let ((g (stream '(a)))) (list (next g) (next g)))", "2:41: no next item: #[stream in #/stream]"),
         ("(let ((g (counter 2))) (list (map 'next (list g g)) (call 'next (counter 1))))", "((1 2) 1)"),
     ]);
 }
 
 #[test]
-fn every_next_passes_one_end_value_so_one_kept_from_an_earlier_next_ends_the_generator() {
+fn every_next_passes_one_end_value_so_one_kept_from_an_earlier_next_ends_the_stream() {
     each(&[(
-        "(let ((kept false) (g (generator (fn (end) (if kept kept (begin (set kept end) 1)))))) (list (next g) (next g)))",
-        "2:103: no next item: #[generator]",
+        "(let ((kept false) (g (stream (fn (end) (if kept kept (begin (set kept end) 1)))))) (list (next g) (next g)))",
+        "2:100: no next item: #[stream]",
     )]);
 }
 
@@ -318,10 +314,10 @@ fn a_files_own_next_is_called_in_place_of_cores() {
 }
 
 #[test]
-fn next_takes_a_generator_alone() {
+fn next_takes_a_stream_alone() {
     each(&[
-        ("(next '(1 2))", "2:1: not of type :generator: (1 2)"),
-        ("(next (fn (end) 1))", "2:1: not of type :generator: #[function]"),
+        ("(next '(1 2))", "2:1: not of type :stream: (1 2)"),
+        ("(next (fn (end) 1))", "2:1: not of type :stream: #[function]"),
     ]);
 }
 
@@ -331,9 +327,9 @@ fn next_leaves_the_count_gensym_names_by_alone() {
 }
 
 #[test]
-fn cycle_gives_an_endless_generator_of_a_series_items() {
+fn cycle_gives_an_endless_stream_of_a_series_items() {
     each(&[
-        ("(list (generator? (cycle '(a))) (collect (take (cycle '(a b c)) 7)))", "(true (a b c a b c a))"),
+        ("(list (stream? (cycle '(a))) (collect (take (cycle '(a b c)) 7)))", "(true (a b c a b c a))"),
         ("(collect (take (drop (cycle '(a b c d)) 1) 4))", "(b c d a)"),
         (
             "(list (join (take (cycle \"élan\") 6)) (vector :uint8 (take (cycle [:uint8 1 2]) 3)))",
@@ -348,9 +344,9 @@ fn cycle_gives_an_endless_generator_of_a_series_items() {
 }
 
 #[test]
-fn cycle_asks_a_generator_until_it_ends_and_goes_around_what_it_gave() {
+fn cycle_asks_a_stream_until_it_ends_and_goes_around_what_it_gave() {
     let asked = "(let ((asked 0))
-  (let ((g (cycle (generator (fn (end) (set asked (+ asked 1)) (if (> asked 2) end asked))))))
+  (let ((g (cycle (stream (fn (end) (set asked (+ asked 1)) (if (> asked 2) end asked))))))
     (list (collect (take g 5)) asked)))";
     assert_eq!(load(asked), "((1 2 1 2 1) 3)");
 }
@@ -358,7 +354,7 @@ fn cycle_asks_a_generator_until_it_ends_and_goes_around_what_it_gave() {
 #[test]
 fn cycle_of_an_empty_series_has_ended() {
     assert_eq!(
-        load("(map 'collect (list (cycle ()) (cycle \"\") (cycle 0) (cycle [:uint8]) (cycle (generator 0))))"),
+        load("(map 'collect (list (cycle ()) (cycle \"\") (cycle 0) (cycle [:uint8]) (cycle (stream 0))))"),
         "(() () () () ())"
     );
 }

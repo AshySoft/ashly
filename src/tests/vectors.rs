@@ -111,7 +111,7 @@ fn vector_takes_a_type_and_a_series() {
             "(list (vector :uint8 [1 2]) (vector :float64 [:int8 1 -2]) (vector :int64 [1 2]))",
             "([:uint8 1 2] [1.0 -2.0] [1 2])",
         ),
-        ("(vector :uint8 (map '+ (generator '(1 2))))", "[:uint8 1 2]"),
+        ("(vector :uint8 (map '+ (stream '(1 2))))", "[:uint8 1 2]"),
         ("(vector :uint8 \"ab\")", "1:1: not of type :number: \"a\""),
         ("(vector :uint8 '(1 a))", "1:1: not of type :number: a"),
         ("(vector :uint8 [1 300])", "1:1: out of range for uint8: 300"),
@@ -191,7 +191,7 @@ fn going_over_a_vector_gives_its_elements() {
             "(\"1-2\" ([1] [2]) (1 2 3))",
         ),
         (
-            "(list (collect (generator [1 2])) (collect (take (generator [1 2 3]) 2)) (distinct (list [1] [1.0] [:uint8 1])))",
+            "(list (collect (stream [1 2])) (collect (take (stream [1 2 3]) 2)) (distinct (list [1] [1.0] [:uint8 1])))",
             "((1 2) (1 2) ([1]))",
         ),
         ("(list (min (collect [3 1 2])...) (max (list [1])...))", "(1 [1])"),
@@ -620,9 +620,9 @@ fn a_call_on_empty_vectors_is_checked_as_any_other() {
 }
 
 #[test]
-fn vector_takes_no_count_and_holds_an_endless_generator_through_take() {
+fn vector_takes_no_count_and_holds_an_endless_stream_through_take() {
     each(&[
-        ("(vector :uint64 (take (generator (always 7)) 3))", "[:uint64 7 7 7]"),
+        ("(vector :uint64 (take (stream (always 7)) 3))", "[:uint64 7 7 7]"),
         ("(vector :uint8 '(1 2) :n 1)", "1:1: wrong number of arguments: vector"),
     ]);
 }

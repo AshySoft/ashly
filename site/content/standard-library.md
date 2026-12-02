@@ -82,13 +82,13 @@ A word is an integer's lowest 64 bits. [`#bits/+`](#bits-+), `#bits/-` and `#bit
 - Write `x >> n` as `(#bits/>> x n :length 64)`, which shifts 0s in, and `x << n` as `(#bits/<< x n :length 64)`.
 - `#bits/+`, `#bits/-` and `#bits/*` take a constant such as `0x9e3779b97f4a7c15` as it is written. [`#bits/and`](#bits-and), `#bits/or` and `#bits/xor` take integers with all their bits, so a constant past `int64-max` goes through `int64` before it meets a word below 0.
 
-This is splitmix64, a generator of 64-bit random numbers:
+This is splitmix64, a stream of 64-bit random numbers:
 
 ```ashly
 (load /bits)                                     ; true
 (fn splitmix (seed)
   (let ((state (int64 seed)))
-    (generator
+    (stream
      (fn (_)
        (let ((x (set state (#bits/+ state 0x9e3779b97f4a7c15)))
              (x (#bits/* (#bits/xor x (#bits/>> x 30 :length 64)) 0xbf58476d1ce4e5b9))

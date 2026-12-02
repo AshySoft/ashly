@@ -75,7 +75,7 @@ impl Debug for Function {
 }
 
 fn write_function(function: &Function, f: &mut Formatter<'_>) -> fmt::Result {
-    let kind = if function.generator { "generator" } else { "function" };
+    let kind = if function.generator { "stream" } else { "function" };
     match (&function.code.name, &function.code.within) {
         (Some(name), _) => {
             write!(f, "#[{kind} ")?;

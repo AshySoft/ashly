@@ -21,7 +21,7 @@ fn a_typed_field_left_out_takes_its_types_zero() {
 fn a_field_of_a_type_without_a_zero_is_required() {
     each(&[
         ("(record p (s :symbol)) (p)", "1:24: not given: :s"),
-        ("(record p (g :generator)) (p)", "1:27: not given: :g"),
+        ("(record p (g :stream)) (p)", "1:24: not given: :g"),
         ("(record p (n :number)) (list (p :n 1) (p :n 1.5) (p))", "1:50: not given: :n"),
         ("(record q y) (record p (a q)) (p)", "1:31: not given: :a"),
         ("(record p (x :bigint))", "1:11: not a field's type: :bigint, write :int"),
@@ -36,8 +36,8 @@ fn a_held_field_refuses_a_value_its_type_refuses() {
         ("(record p (i :int)) (list (p :i (pow 2 70)) (p :i 1.5))", "1:45: not of type :int: 1.5, in field :i"),
         ("(record p (f :float)) (list (p :f 2.5) (p :f 1))", "1:40: not of type :float: 1, in field :f"),
         (
-            "(record p (g :generator)) (list (p :g (generator 1)) (p :g (fn (x) x)))",
-            "1:54: not of type :generator: #[function], in field :g",
+            "(record p (g :stream)) (list (p :g (stream 1)) (p :g (fn (x) x)))",
+            "1:48: not of type :stream: #[function], in field :g",
         ),
         (
             "(record p (v (vector :uint8))) (list (p :v [:uint8 1]) (p :v [1]))",

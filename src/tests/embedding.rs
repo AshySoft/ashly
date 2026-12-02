@@ -141,15 +141,15 @@ fn a_host_calls_a_function_by_its_full_name_passing_keyword_options() {
 }
 
 #[test]
-fn a_host_holds_a_function_or_generator_and_passes_it_back() {
+fn a_host_holds_a_function_or_stream_and_passes_it_back() {
     let mut interpreter =
         chat("(fn counter () (let ((n 0)) (fn () (set n (+ n 1))))) (fn twice (f) (call f) (call f))");
     let counter = interpreter.call("#chat/counter", &[]).unwrap();
     assert_eq!(shown(interpreter.call_value(&counter, &[])), "1");
     assert_eq!(shown(interpreter.call("#chat/twice", &[counter])), "3");
-    let generator = interpreter.load("(generator '(a b))").unwrap();
-    assert_eq!(shown(interpreter.call("next", std::slice::from_ref(&generator))), "a");
-    assert_eq!(shown(interpreter.call("next", &[generator])), "b");
+    let stream = interpreter.load("(stream '(a b))").unwrap();
+    assert_eq!(shown(interpreter.call("next", std::slice::from_ref(&stream))), "a");
+    assert_eq!(shown(interpreter.call("next", &[stream])), "b");
 }
 
 #[test]
@@ -160,7 +160,7 @@ fn a_name_with_no_function_is_undefined_at_the_call() {
     assert_eq!(failed(interpreter.call("#elf/greet", &[])).0, ErrorKind::Undefined);
     let arguments = (ErrorKind::Arguments, "wrong number of arguments: #chat/greet".to_owned(), "1:1".to_owned());
     assert_eq!(failed(interpreter.call("#chat/greet", &[Value::from(1)])), arguments);
-    assert_eq!(failed(interpreter.call_value(&Value::from(1), &[])).1, "not of type :fn, :generator or :symbol: 1");
+    assert_eq!(failed(interpreter.call_value(&Value::from(1), &[])).1, "not of type :fn, :stream or :symbol: 1");
 }
 
 #[test]
@@ -303,7 +303,7 @@ fn a_host_passes_a_script_its_arguments_as_strings() {
 #[test]
 fn public_types_print_for_debugging_as_the_printer_writes_them() {
     let mut interpreter = Interpreter::new("src/tests/files", DEPTH_LIMIT);
-    let values = interpreter.load("(load late) (load /math) (list 'x 1.5 ''(a b) (fn () 1) (generator '(1)))").unwrap();
+    let values = interpreter.load("(load late) (load /math) (list 'x 1.5 ''(a b) (fn () 1) (stream '(1)))").unwrap();
     let elements = values.elements().unwrap();
     let [
         Value::Symbol(symbol),
@@ -317,7 +317,7 @@ fn public_types_print_for_debugging_as_the_printer_writes_them() {
     };
     assert_eq!(
         format!("{symbol:?} {float:?} {cell:?} {function:?} {made:?}"),
-        "x 1.5 '(a b) #[function] #[generator in #/generator]"
+        "x 1.5 '(a b) #[function] #[stream in #/stream]"
     );
     let modules = r#"modules: ["user", "/", "/math", "late"]"#;
     assert_eq!(format!("{interpreter:?}"), format!(r#"Interpreter {{ root: "src/tests/files", {modules}, .. }}"#));
