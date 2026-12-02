@@ -38,7 +38,7 @@ fn a_call_ending_a_function_lists_as_a_tail_call() {
 }
 
 fn body(form: &str) -> Vec<String> {
-    let listing = disassembled(&format!("(load /math) (load /bits) (fn f (a) {form})")).remove(0);
+    let listing = disassembled(&format!("(require /math) (require /bits) (fn f (a) {form})")).remove(0);
     let body = listing.lines().skip_while(|line| !line.starts_with("fn #a/f")).skip(1);
     body.map(|line| line[18..].to_owned()).collect()
 }
@@ -77,7 +77,7 @@ fn a_call_of_constant_numbers_folds_where_it_stands() {
         ["constant 1.5707963267948966 to 2", "arithmetic * 0 2 to 1", "return 1"]
     );
     assert_eq!(body("(list (+ 1 2))"), ["constant 3 to 1", "builtin list 1 at 1", "return 1"]);
-    let macro_call = "(load /math) (macro m (x) `(* ,x (/ #/math/pi 2))) (fn f () (m 4))";
+    let macro_call = "(require /math) (macro m (x) `(* ,x (/ #/math/pi 2))) (fn f () (m 4))";
     assert!(disassembled(macro_call).concat().contains("constant 6.283185307179586 to 0\n"));
 }
 

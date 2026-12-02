@@ -2,7 +2,7 @@ use super::numbers::left_to_run;
 use super::{interpreter, load, loaded_in_turn, shown};
 
 fn math(text: &str) -> String {
-    loaded_in_turn(&["(load /math)", text])
+    loaded_in_turn(&["(require /math)", text])
 }
 
 fn each(cases: &[(&str, &str)]) {
@@ -18,7 +18,7 @@ fn each(cases: &[(&str, &str)]) {
 fn math_is_loaded_by_a_file_that_asks_for_it() {
     assert_eq!(load("(sin 0)"), "1:1: undefined function: sin");
     assert_eq!(load("(#/math/sin 0)"), "1:1: /math is not loaded here: #/math/sin");
-    assert_eq!(load("(load /math :as m) (list (#m/sin 0) (#/math/cos 0))"), "(0.0 1.0)");
+    assert_eq!(load("(require /math :as m) (list (#m/sin 0) (#/math/cos 0))"), "(0.0 1.0)");
     assert_eq!(load("(fn log (x) x) (log 2)"), "2");
 }
 
@@ -42,7 +42,7 @@ fn pi_is_a_constant_of_math() {
 fn call_reaches_math_once_any_file_has_loaded_it() {
     let mut interpreter = interpreter();
     assert_eq!(shown(interpreter.load("(call '#/math/sin 0)")), "1:1: undefined function: #/math/sin");
-    interpreter.load_module("lib/angles", "(load /math)").unwrap();
+    interpreter.load_module("lib/angles", "(require /math)").unwrap();
     assert_eq!(shown(interpreter.load("(list (call '#/math/sin 0) (map '#/math/cos '(0)))")), "(0.0 (1.0))");
 }
 

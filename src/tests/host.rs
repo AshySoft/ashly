@@ -23,14 +23,14 @@ fn found(interpreter: &mut Interpreter, module: &str, name: &str) -> Vec<String>
 
 #[test]
 fn a_type_an_earlier_form_defined_is_known_to_a_form_loaded_at_a_place() {
-    let mut interpreter = rooted(&["(load user1/foo)"]);
+    let mut interpreter = rooted(&["(require user1/foo)"]);
     interpreter.load_at("user1/foo", 9, 1, "(record bar)").expect("the record is defined");
     assert_eq!(shown(interpreter.load_at("user1/foo", 10, 1, "(type-group group bar)")), "#user1/foo/group");
 }
 
 #[test]
 fn a_records_type_and_maker_are_found_where_it_defines_them() {
-    let mut interpreter = rooted(&["(load user1/foo)"]);
+    let mut interpreter = rooted(&["(require user1/foo)"]);
     interpreter.load_at("user1/foo", 9, 1, "(record (monster :maker spawn) name)").expect("the record is defined");
     assert_eq!(found(&mut interpreter, "user1/foo", "monster"), ["src/tests/files/user1/foo.ash:9:1"]);
     assert_eq!(found(&mut interpreter, "user1/foo", "spawn"), ["src/tests/files/user1/foo.ash:9:1"]);
@@ -42,7 +42,7 @@ fn a_records_type_and_maker_are_found_where_it_defines_them() {
 
 #[test]
 fn a_form_loaded_at_a_place_is_placed_in_its_modules_file() {
-    let mut interpreter = rooted(&["(load user1/foo)"]);
+    let mut interpreter = rooted(&["(require user1/foo)"]);
     assert_eq!(
         shown(interpreter.load_at("user1/foo", 7, 3, "(list (same 1 1)\n  (first ()))")),
         "src/tests/files/user1/foo.ash:8:3: first of ()"
@@ -54,9 +54,9 @@ fn a_form_loaded_at_a_place_is_placed_in_its_modules_file() {
 #[test]
 fn completions_are_a_modules_own_names_and_every_loaded_modules_by_its_names() {
     let interpreter = rooted(&[
-        "(load user1/foo :as foo)",
+        "(require user1/foo :as foo)",
         "(in-module user1/foo)",
-        "(load ./calls :as calls)",
+        "(require ./calls :as calls)",
         "(record dot) (export dot)",
     ]);
     let picked = |module: &str| -> Vec<String> {
@@ -79,7 +79,7 @@ fn completions_are_a_modules_own_names_and_every_loaded_modules_by_its_names() {
 
 #[test]
 fn completions_hold_a_loaded_standard_modules_built_ins_by_its_names() {
-    let interpreter = rooted(&["(load /math :as m)"]);
+    let interpreter = rooted(&["(require /math :as m)"]);
     let names = interpreter.completions("user").unwrap_or_default();
     let sines = names.iter().filter(|(name, _)| name.ends_with("/sin")).map(|(name, kind)| format!("{name} {kind}"));
     assert_eq!(sines.collect::<Vec<_>>(), ["#/math/sin fn", "#m/sin fn"]);
@@ -90,14 +90,14 @@ fn completions_hold_a_loaded_standard_modules_built_ins_by_its_names() {
 #[test]
 fn a_form_loaded_at_a_place_begins_its_module() {
     let mut interpreter = rooted(&[]);
-    assert_eq!(shown(interpreter.load_at("scratch", 1, 1, "(load user1/foo :as foo) (#foo/same 1 1)")), "true");
+    assert_eq!(shown(interpreter.load_at("scratch", 1, 1, "(require user1/foo :as foo) (#foo/same 1 1)")), "true");
     assert!(interpreter.switch_module("scratch").is_ok());
     assert_eq!(shown(interpreter.load_entry("(#foo/same 1 2)")), "false");
 }
 
 #[test]
 fn definitions_are_found_as_the_module_reads_the_name() {
-    let mut interpreter = rooted(&["(load user1/foo :as foo)", "(fn g () 1)"]);
+    let mut interpreter = rooted(&["(require user1/foo :as foo)", "(fn g () 1)"]);
     assert_eq!(found(&mut interpreter, "user1/foo", "same"), ["src/tests/files/user1/foo.ash:3:1"]);
     assert_eq!(found(&mut interpreter, "user1/foo", "hits"), ["src/tests/files/user1/foo.ash:2:1"]);
     assert_eq!(found(&mut interpreter, "user", "#foo/hit"), ["src/tests/files/user1/foo.ash:5:1"]);
@@ -117,14 +117,14 @@ fn a_core_name_written_in_rust_is_found_as_rust() {
         assert_eq!(found(&mut interpreter, "user", name), ["rust"], "{name}");
     }
     assert_eq!(found(&mut interpreter, "user1/foo", "same"), ["not loaded: user1/foo"]);
-    interpreter.load_entry("(load /math)").expect("the entry loads");
+    interpreter.load_entry("(require /math)").expect("the entry loads");
     assert_eq!(found(&mut interpreter, "user", "#/math/sin"), ["rust"]);
     assert_eq!(found(&mut interpreter, "user", "#/math/pi"), ["rust"]);
 }
 
 #[test]
 fn a_core_name_written_in_ashly_is_found_in_its_text() {
-    let mut interpreter = rooted(&["(load /os)"]);
+    let mut interpreter = rooted(&["(require /os)"]);
     let (map, and) = (line_of("/", "(fn map "), line_of("/", "(macro and "));
     assert_eq!(found(&mut interpreter, "user", "map"), [format!("core / {map}:1")]);
     assert_eq!(found(&mut interpreter, "/", "and"), [format!("core / {and}:1")]);
@@ -145,7 +145,7 @@ fn every_method_of_a_function_is_a_definition() {
 
 #[test]
 fn a_macro_call_is_told_as_the_module_reads_it() {
-    let mut interpreter = rooted(&["(load user1/foo :as foo)"]);
+    let mut interpreter = rooted(&["(require user1/foo :as foo)"]);
     assert_eq!(interpreter.is_macro_call("user1/foo", "(hit)").ok(), Some(true));
     assert_eq!(interpreter.is_macro_call("user", "(#foo/hit)").ok(), Some(true));
     assert_eq!(interpreter.is_macro_call("user", "(and 1 2)").ok(), Some(true));
@@ -166,7 +166,7 @@ fn expanded(interpreter: &mut Interpreter, module: &str, text: &str) -> String {
 
 #[test]
 fn an_expansion_writes_a_templates_operators_as_the_module_would_not_read_them() {
-    let mut interpreter = rooted(&["(load user1/calls :as calls)", "(fn list (x) x)"]);
+    let mut interpreter = rooted(&["(require user1/calls :as calls)", "(fn list (x) x)"]);
     assert_eq!(expanded(&mut interpreter, "user", "(and a b)"), "(if a b false)");
     assert_eq!(expanded(&mut interpreter, "user", "(#calls/use 1)"), "(#user1/calls/helper 1)");
     assert_eq!(expanded(&mut interpreter, "user", "(#calls/wrap 1)"), "(#/list 'wrapped 1)");
@@ -200,7 +200,8 @@ fn a_signature_is_the_name_and_parameters_as_written() {
 
 #[test]
 fn a_signature_is_read_as_the_module_reads_the_name() {
-    let mut interpreter = rooted(&["(load user1/foo :as foo)", "(fn list (x) x)", "(load /bits :as b) (load /math)"]);
+    let mut interpreter =
+        rooted(&["(require user1/foo :as foo)", "(fn list (x) x)", "(require /bits :as b) (require /math)"]);
     assert_eq!(shapes(&mut interpreter, "user", "#foo/same"), "(same x y)");
     assert_eq!(shapes(&mut interpreter, "user", "#b/and"), "core #/bits/and");
     assert_eq!(shapes(&mut interpreter, "user", "#/math/sin"), "core #/math/sin");

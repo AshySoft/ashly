@@ -1,3 +1,3 @@
 
 
-(load cycle-a)
+(require cycle-a)

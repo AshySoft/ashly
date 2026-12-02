@@ -56,6 +56,10 @@ impl Module {
         module
     }
 
+    pub(crate) fn finish(&mut self) {
+        self.progress = Some(Progress::Loaded);
+    }
+
     pub(crate) fn is_loading(&self) -> bool {
         matches!(self.progress, Some(Progress::Loading))
     }
@@ -79,7 +83,9 @@ impl Interpreter {
             self.printing = Printing::Shown(QUOTA);
         }
         for module in &mut self.modules {
-            module.progress = None;
+            if module.is_loading() {
+                module.progress = None;
+            }
             module.constants.clear();
             module.operators.clear();
             module.types.clear();
@@ -124,6 +130,14 @@ impl Interpreter {
             self.modules.len() - 1
         });
         u32::try_from(index).expect("an interpreter loads fewer than 2^32 modules")
+    }
+
+    pub(crate) fn unload(&mut self, module: &str) {
+        let source = self.source(module);
+        let module = self.module_mut(source);
+        if !module.is_loading() {
+            module.progress = None;
+        }
     }
 
     pub(crate) fn path(&self, module: &str) -> PathBuf {

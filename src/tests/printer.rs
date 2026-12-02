@@ -141,7 +141,7 @@ fn digits_are_ungrouped_in_text() {
         ("(join '(1500 (2000)) :separator \" \")", "1500 (2000)"),
         ("(pad 1500 :start 6)", "  1500"),
         ("(decimals 1500.25 1)", "1500.2"),
-        ("(load /bits) (#/bits/string 0xff00)", "1111111100000000"),
+        ("(require /bits) (#/bits/string 0xff00)", "1111111100000000"),
     ] {
         assert_eq!(load(form), format!("\"{text}\""), "{form}");
     }

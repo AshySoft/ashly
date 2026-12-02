@@ -5,17 +5,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::{interpreter, load, loaded_in_turn, shown};
 
 fn os(text: &str) -> String {
-    load(&format!("(load /os)\n{text}"))
+    load(&format!("(require /os)\n{text}"))
 }
 
 #[test]
 fn os_is_loaded_by_a_file_that_asks_for_it() {
     assert_eq!(load("(urandom 8)"), "1:1: undefined function: urandom");
     assert_eq!(load("(#/os/urandom 8)"), "1:1: /os is not loaded here: #/os/urandom");
-    assert_eq!(load("(load /os) (#os/urandom 8)"), "1:12: no module os: #os/urandom");
+    assert_eq!(load("(require /os) (#os/urandom 8)"), "1:15: no module os: #os/urandom");
     assert_eq!(os("(list (#/os/urandom 0) (#/os/urandom 0))"), "(0 0)");
-    assert_eq!(load("(load /os :as host) (#host/urandom 0)"), "0");
-    assert_eq!(loaded_in_turn(&["(load /os)", "(#/os/urandom 0)"]), "0");
+    assert_eq!(load("(require /os :as host) (#host/urandom 0)"), "0");
+    assert_eq!(loaded_in_turn(&["(require /os)", "(#/os/urandom 0)"]), "0");
 }
 
 #[test]
@@ -42,7 +42,7 @@ fn urandom_takes_a_count_up_to_a_million() {
     ] {
         assert_eq!(os(&format!("(#/os/urandom {count})")), format!("2:1: {error}"));
     }
-    assert_eq!(os("(load /bits) (<= (#/bits/length (#/os/urandom 1_000_000)) 1_000_000)"), "true");
+    assert_eq!(os("(require /bits) (<= (#/bits/length (#/os/urandom 1_000_000)) 1_000_000)"), "true");
 }
 
 #[test]
@@ -77,5 +77,5 @@ fn arguments_are_the_words_the_host_passed_each_not_utf8_as_its_bytes() {
         OsString::from("two words"),
         OsString::from_vec(vec![0x42, 0xff]),
     ]);
-    assert_eq!(shown(interpreter.load("(load /os) (#/os/arguments)")), r#"("~/music" "two words" [:uint8 66 255])"#);
+    assert_eq!(shown(interpreter.load("(require /os) (#/os/arguments)")), r#"("~/music" "two words" [:uint8 66 255])"#);
 }

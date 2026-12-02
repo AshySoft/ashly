@@ -1,6 +1,6 @@
 +++
 title = "Standard Library"
-description = "The standard library is a set of modules you load yourself in each file that uses them, and one the REPL loads for you. Their names start with a slash, which you also write when you call them, as `#/random/rng` after `(load /random)`. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry."
+description = "The standard library is a set of modules you load yourself in each file that uses them, and one the REPL loads for you. Their names start with a slash, which you also write when you call them, as `#/random/rng` after `(require /random)`. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry."
 weight = 3
 +++
 
@@ -9,7 +9,7 @@ weight = 3
 `/bits` works on the bits of integers, a negative one's as two's complement, and on the 64-bit [words](#bits-words) that hashing and random number generators use. Its functions are core's own under names that read well after the module's name, so calling one costs no more than calling core's `+`:
 
 ```ashly-repl
-user> (load /bits)
+user> (require /bits)
 true
 user> (#/bits/and 0b1100 0b1010)
 8
@@ -70,7 +70,7 @@ user> (#/bits/string 10)
 [`(#/bits/string integer :length 1)`](#bits-string)
 : Its bits as text
 
-These functions are in the standard library module `/bits`, so a file loads it with `(load /bits)` before calling them. An integer's bits are at positions from 0 up. A negative one is in two's complement, with 1s going on without end, so -1 has every bit. These take integers alone, or [vectors](@/core-reference.md#vector-numbers) of them, of which they keep as many bits as the vector's type holds.
+These functions are in the standard library module `/bits`, so a file loads it with `(require /bits)` before calling them. An integer's bits are at positions from 0 up. A negative one is in two's complement, with 1s going on without end, so -1 has every bit. These take integers alone, or [vectors](@/core-reference.md#vector-numbers) of them, of which they keep as many bits as the vector's type holds.
 
 The functions that work with a fixed number of bits take the lowest ones. Those that give 64 bits by default give them as a number with a sign, so -1 is all 64, and [`uint64`](@/core-reference.md#uint8) gives the number they are without one.
 
@@ -85,7 +85,7 @@ A word is an integer's lowest 64 bits. [`#/bits/+`](#bits-+), `#/bits/-` and `#/
 This is splitmix64, a stream of 64-bit random numbers:
 
 ```ashly
-(load /bits)                                     ; true
+(require /bits)                                     ; true
 (fn splitmix (seed)
   (let ((state (int64 seed)))
     (stream
@@ -104,7 +104,7 @@ This is splitmix64, a stream of 64-bit random numbers:
 Combine the bits of any number of integers. With none, `#/bits/and` gives -1 and the others 0.
 
 ```ashly
-(load /bits)       ; true
+(require /bits)       ; true
 (#/bits/and 12 10)  ; 8
 (#/bits/or 12 10)   ; 14
 (#/bits/xor 12 10)  ; 6
@@ -115,7 +115,7 @@ Combine the bits of any number of integers. With none, `#/bits/and` gives -1 and
 Gives 1 for each bit that is 0, and 0 for each that is 1.
 
 ```ashly
-(load /bits)                  ; true
+(require /bits)                  ; true
 (#/bits/not 0)                 ; -1
 (#/bits/and 15 (#/bits/not 4))  ; 11
 ```
@@ -125,7 +125,7 @@ Gives 1 for each bit that is 0, and 0 for each that is 1.
 `#/bits/<<` moves the bits up by the count, and `#/bits/>>` moves them down by it, keeping the sign. A count below 0 is an error, so each goes one way. Given a `:length` from 1 to 64, both shift a [word](#bits-words) of that many bits: `#/bits/<<` keeps only that many of the lowest bits, and `#/bits/>>` takes that many of the lowest bits without a sign and shifts 0s in.
 
 ```ashly
-(load /bits)                 ; true
+(require /bits)                 ; true
 (#/bits/<< 1 4)               ; 16
 (#/bits/>> -16 2)             ; -4
 (#/bits/<< 1 64)              ; 18_446_744_073_709_551_616
@@ -141,7 +141,7 @@ Gives 1 for each bit that is 0, and 0 for each that is 1.
 Move the lowest bits, as many as `:length` says, up or down by the count. Those that leave at one end come back at the other, and the bits above are 0. A count below 0 is an error.
 
 ```ashly
-(load /bits)                                 ; true
+(require /bits)                                 ; true
 (#/bits/rotate-left 0b10000001 1 :length 8)   ; 3
 (#/bits/rotate-right 0b10000001 1 :length 8)  ; 192
 (#/bits/rotate-left 1 3 :length 0)            ; error: not from 1 to 64: 0
@@ -152,7 +152,7 @@ Move the lowest bits, as many as `:length` says, up or down by the count. Those 
 Add, subtract and multiply as [`+`](@/core-reference.md#+), [`-`](@/core-reference.md#-) and [`*`](@/core-reference.md#*) do, but a result past [`int64`](@/core-reference.md#limits)'s limits starts over from the other end. For fewer bits, put [`uint8`](@/core-reference.md#uint8) or its kin around them.
 
 ```ashly
-(load /bits)                              ; true
+(require /bits)                              ; true
 (#/bits/+ int64-max 1)                     ; -9_223_372_036_854_775_808
 (#/bits/* 3 5 7)                           ; 105
 (uint32 (#/bits/* uint32-max uint32-max))  ; 1
@@ -164,7 +164,7 @@ Add, subtract and multiply as [`+`](@/core-reference.md#+), [`-`](@/core-referen
 Multiplies the lowest bits of two integers, as many as `:length` says, as numbers that are never negative. Gives a list of the product's low half, which has as many bits, and its high half.
 
 ```ashly
-(load /bits)                                            ; true
+(require /bits)                                            ; true
 (#/bits/wide* 255 255 :length 8)                         ; (1 254)
 (#/bits/wide* int64-max 4)                               ; (-4 1)
 (let (((low high) (#/bits/wide* 10 7 :length 3))) high)  ; 1
@@ -175,7 +175,7 @@ Multiplies the lowest bits of two integers, as many as `:length` says, as number
 Tells whether the bit at the position is 1.
 
 ```ashly
-(load /bits)      ; true
+(require /bits)      ; true
 (#/bits/set? 5 2)  ; true
 (#/bits/set? 5 1)  ; false
 ```
@@ -185,7 +185,7 @@ Tells whether the bit at the position is 1.
 Gives the bits from one position up to another, moved down to 0, as a number that is never negative. The second position is not included.
 
 ```ashly
-(load /bits)                         ; true
+(require /bits)                         ; true
 (#/bits/field 0xabcd :from 4 :to 12)  ; 188
 (#/bits/field -1 :from 60)            ; 15
 (#/bits/field -1)                     ; 18_446_744_073_709_551_615
@@ -196,7 +196,7 @@ Gives the bits from one position up to another, moved down to 0, as a number tha
 Gives how many of the bits are 1, or how many are 0 when the integer is negative.
 
 ```ashly
-(load /bits)               ; true
+(require /bits)               ; true
 (#/bits/count 255)          ; 8
 (#/bits/count -1)           ; 0
 (#/bits/count (uint64 -1))  ; 64
@@ -207,7 +207,7 @@ Gives how many of the bits are 1, or how many are 0 when the integer is negative
 Gives how many bits it takes to write the integer, its sign left out.
 
 ```ashly
-(load /bits)                ; true
+(require /bits)                ; true
 (#/bits/length 255)          ; 8
 (#/bits/length -256)         ; 8
 (#/bits/length (pow 10 30))  ; 100
@@ -218,7 +218,7 @@ Gives how many bits it takes to write the integer, its sign left out.
 Gives the bits as text, from the highest that is 1. `:length` fills it up with 0s in front. A negative integer is an error, its bits having no end.
 
 ```ashly
-(load /bits)                 ; true
+(require /bits)                 ; true
 (#/bits/string 10)            ; "1010"
 (#/bits/string 10 :length 8)  ; "00001010"
 (#/bits/string (uint8 -2))    ; "11111110"
@@ -236,7 +236,7 @@ Elf
 you can read its bytes one at a time or many at once:
 
 ```ashly-repl
-user> (load /file)
+user> (require /file)
 true
 user> (#/file/list "songs")
 ("songs/elf.txt")
@@ -265,7 +265,7 @@ user> (join (map 'character #1))
 [`(#/file/directory? path)`](#file-directory?)
 : Whether the path is a directory
 
-These functions are in the standard library module `/file`, so a file loads it with `(load /file)` before calling them. They give the bytes of a file, and what those bytes mean is up to your script: [`character`](@/core-reference.md#character) turns a byte of Latin-1 text into its character, and [`/bits`](#bits) combines bytes into larger numbers.
+These functions are in the standard library module `/file`, so a file loads it with `(require /file)` before calling them. They give the bytes of a file, and what those bytes mean is up to your script: [`character`](@/core-reference.md#character) turns a byte of Latin-1 text into its character, and [`/bits`](#bits) combines bytes into larger numbers.
 
 A position counts bytes from 0, and reading before the start or past the end of a file is an error of kind `:missing`. A path that can't be read, or a directory given where a file is wanted, is an error of kind `:system` that names the path and the reason the system gives. `~` is a shell's shorthand that the system doesn't expand, so a path holding it names a directory called `~`.
 
@@ -276,7 +276,7 @@ A name that isn't valid UTF-8 can't be a string, so [`#/file/list`](#file-list) 
 Fills the buffer, a `:uint8` [vector](@/core-reference.md#vectors), with the file's bytes from the position on, as many as the buffer holds, and gives it back. When nothing else holds the buffer, as when a variable is set to a read of itself, the bytes go over the buffer's own memory, so a loop reading a large file in pieces makes no new vector after its first. When something else holds it, that stays as it was and the read gives a new vector. A buffer reaching past the file's end is an error, so read the last piece into a shorter buffer, sized with [`#/file/size`](#file-size).
 
 ```ashly
-(load /file)                                    ; true
+(require /file)                                    ; true
 (#/file/read (fill :uint8 2) "songs/elf.txt" 1)  ; [:uint8 108 102]
 (#/file/read (fill :uint8 2) "songs/elf.txt" 2)  ; error: no such byte in songs/elf.txt: 3
 (#/file/read [1 2] "songs/elf.txt" 0)            ; error: not of type (vector :uint8): [1 2]
@@ -287,7 +287,7 @@ Fills the buffer, a `:uint8` [vector](@/core-reference.md#vectors), with the fil
 Gives the file's byte at the position, an integer from 0 to 255, and makes no vector, so it suits formats read a few bytes at a time. A function of yours that reads a number from bytes can take the function that gives them, so it works over a file and over a vector alike.
 
 ```ashly
-(load /file)                                            ; true
+(require /file)                                            ; true
 (#/file/byte "songs/elf.txt" 2)                          ; 102
 (fn word (byte at)
   (+ (call byte at) (* 256 (call byte (+ at 1)))))      ; #user/word
@@ -301,7 +301,7 @@ Gives the file's byte at the position, an integer from 0 to 255, and makes no ve
 Gives how many bytes the file holds. A directory isn't a file, so it is an error.
 
 ```ashly
-(load /file)                     ; true
+(require /file)                     ; true
 (#/file/size "songs/elf.txt")     ; 3
 (#/file/size "songs")             ; error: cannot read songs: Is a directory (os error 21)
 (#/file/size "songs/king.txt")    ; error: cannot read songs/king.txt: No such file or directory (os error 2)
@@ -312,7 +312,7 @@ Gives how many bytes the file holds. A directory isn't a file, so it is an error
 Gives a list of the paths of the directory's entries, each the directory's path joined to the entry's name, so each can go straight to another function here. The list holds every name but `.` and `..`, hidden ones included, sorted by the bytes of their names, which for names that are valid UTF-8 is the order of their characters.
 
 ```ashly
-(load /file)                               ; true
+(require /file)                               ; true
 (#/file/list "songs")                       ; ("songs/elf.txt")
 (map '#/file/size (#/file/list "songs"))     ; (3)
 (#/file/list "songs/elf.txt")               ; error: cannot list songs/elf.txt: Not a directory (os error 20)
@@ -323,7 +323,7 @@ Gives a list of the paths of the directory's entries, each the directory's path 
 Tells whether the path is a directory, following a symbolic link to what it names. A path that names nothing, or that the system won't let you reach, isn't one.
 
 ```ashly
-(load /file)                          ; true
+(require /file)                          ; true
 (#/file/directory? "songs")            ; true
 (#/file/directory? "songs/elf.txt")    ; false
 (#/file/directory? "songs/king.txt")   ; false
@@ -334,7 +334,7 @@ Tells whether the path is a directory, following a symbolic link to what it name
 `/math` holds the trigonometric and hyperbolic functions, logarithms and `pi`. Its functions are core's own under names that read well after the module's name, so calling one costs no more than calling core's `sqrt`:
 
 ```ashly-repl
-user> (load /math)
+user> (require /math)
 true
 user> (#/math/sin (/ #/math/pi 2))
 1.0
@@ -384,14 +384,14 @@ user> (#/math/log 8 :base 2)
 [`#/math/pi`](#pi)
 : The number 3.141592653589793
 
-These are in the standard library module `/math`, so a file loads it with `(load /math)` before using them. Each takes [vectors](@/core-reference.md#vector-numbers) in place of numbers, as core's arithmetic does.
+These are in the standard library module `/math`, so a file loads it with `(require /math)` before using them. Each takes [vectors](@/core-reference.md#vector-numbers) in place of numbers, as core's arithmetic does.
 
 ### `(#/math/log number :base 2.718281828459045)` {#log}
 
 Gives a float. The number has to be above 0, and so does the base, which cannot be 1. Without a base it is the natural logarithm.
 
 ```ashly
-(load /math)               ; true
+(require /math)               ; true
 (#/math/log 1)              ; 0.0
 (#/math/log 8 :base 2)      ; 3.0
 (#/math/log 1000 :base 10)  ; 3.0
@@ -404,7 +404,7 @@ Gives a float. The number has to be above 0, and so does the base, which cannot 
 Take an angle in radians and give a float.
 
 ```ashly
-(load /math)                         ; true
+(require /math)                         ; true
 (#/math/sin (/ #/math/pi 2))           ; 1.0
 (#/math/cos 0)                        ; 1.0
 (#/math/tan (/ #/math/pi 4))           ; 0.9999999999999999
@@ -416,7 +416,7 @@ Take an angle in radians and give a float.
 Take a number from -1 to 1 and give an angle in radians.
 
 ```ashly
-(load /math)     ; true
+(require /math)     ; true
 (#/math/asin 1)   ; 1.5707963267948966
 (#/math/acos -1)  ; 3.141592653589793
 (#/math/acos 2)   ; error: not between -1 and 1: 2
@@ -427,7 +427,7 @@ Take a number from -1 to 1 and give an angle in radians.
 Gives an angle in radians: the one of the point `:x`, `y` as seen from 0, 0. When `:x` is left out, that is the angle with the tangent `y`.
 
 ```ashly
-(load /math)           ; true
+(require /math)           ; true
 (#/math/atan 1)         ; 0.7853981633974483
 (#/math/atan 2 :x 0)    ; 1.5707963267948966
 (#/math/atan 0 :x -1)   ; 3.141592653589793
@@ -439,7 +439,7 @@ Gives an angle in radians: the one of the point `:x`, `y` as seen from 0, 0. Whe
 The hyperbolic functions and their inverses. `#/math/acosh` takes a number of 1 or above, and `#/math/atanh` one between -1 and 1.
 
 ```ashly
-(load /math)       ; true
+(require /math)       ; true
 (#/math/cosh 0)     ; 1.0
 (#/math/tanh 1)     ; 0.7615941559557649
 (#/math/asinh 0)    ; 0.0
@@ -451,7 +451,7 @@ The hyperbolic functions and their inverses. `#/math/acosh` takes a number of 1 
 A constant, the float nearest to pi. [`set`](@/core-reference.md#set) cannot change it.
 
 ```ashly
-(load /math)      ; true
+(require /math)      ; true
 (* 2 #/math/pi)    ; 6.283185307179586
 (set #/math/pi 3)  ; error: constant: #/math/pi
 ```
@@ -461,7 +461,7 @@ A constant, the float nearest to pi. [`set`](@/core-reference.md#set) cannot cha
 `/os` holds what the operating system gives. Load it before you call it:
 
 ```ashly-repl
-user> (load /os)
+user> (require /os)
 true
 user> (<= 0 (#/os/urandom 8) 255)
 true
@@ -476,14 +476,14 @@ true
 [`(#/os/time)`](#time)
 : Microseconds since 1970
 
-These functions are in the standard library module `/os`, so a file loads it with `(load /os)` before calling them.
+These functions are in the standard library module `/os`, so a file loads it with `(require /os)` before calling them.
 
 ### `(#/os/arguments)` {#arguments}
 
 Gives the words after `--` on the `ashly` command line as a list of strings, and `()` when there is no `--`. A program embedding Ashly chooses the words itself, and gives `()` unless it passes some. `ashly` loads none of them, so `ashly scan.ash -- ~/music` runs `scan.ash` and gives it one word, the directory your shell expanded `~/music` to. A word that isn't valid UTF-8 comes as a `:uint8` vector of its bytes, which [`/file`](#file)'s functions take as a path. [Getting Started](@/manual.md#getting-started) shows a script using them.
 
 ```ashly
-(load /os)               ; true
+(require /os)               ; true
 (#/os/arguments)          ; ()
 (#/os/arguments "elf")    ; error: wrong number of arguments: #/os/arguments
 ```
@@ -493,7 +493,7 @@ Gives the words after `--` on the `ashly` command line as a list of strings, and
 Takes a count not below 0 and gives an integer made of that many random bits from the system's `/dev/urandom`, so `(#/os/urandom 8)` is a byte from 0 to 255. Its numbers are fit for anything that must not be guessed, such as a secret or a seed. A count past a million is an error.
 
 ```ashly
-(load /os)               ; true
+(require /os)               ; true
 (#/os/urandom 0)          ; 0
 (< (#/os/urandom 8) 256)  ; true
 (#/os/urandom -1)         ; error: count below 0: -1
@@ -504,7 +504,7 @@ Takes a count not below 0 and gives an integer made of that many random bits fro
 Gives the system clock's time as an integer, the microseconds since the start of 1970 in UTC. It follows the clock as it is set, so it can jump when the clock is corrected, and tells when something happened rather than how long it took.
 
 ```ashly
-(load /os)                            ; true
+(require /os)                            ; true
 (int? (#/os/time))                     ; true
 (< 1_700_000_000_000_000 (#/os/time))  ; true
 (#/os/time 1)                          ; error: wrong number of arguments: #/os/time
@@ -515,7 +515,7 @@ Gives the system clock's time as an integer, the microseconds since the start of
 `/random` draws random numbers from a generator you make with a seed, and the same seed gives the same numbers on every run. The generator is xoshiro256++, which is fast and good enough for games and simulations. For secrets, use [`#/os/urandom`](#urandom) instead.
 
 ```ashly-repl
-user> (load /random)
+user> (require /random)
 true
 user> (const dice (#/random/rng :seed 42))
 #user/dice
@@ -555,14 +555,14 @@ user> (#/random/shuffle dice '(a b c d))
 [`(#/random/jump rng)`](#random-jump) [`(#/random/long-jump rng)`](#random-jump)
 : Moves a generator far ahead, so streams never overlap
 
-These functions are in the standard library module `/random`, so a file loads it with `(load /random)` before calling them.
+These functions are in the standard library module `/random`, so a file loads it with `(require /random)` before calling them.
 
 ### `(#/random/rng :seed seed)` {#random-rng}
 
 Makes a generator. The seed is any integer, and generators made from the same seed give the same numbers in the same order. Without a seed it takes 64 random bits from the system, as [`#/os/urandom`](#urandom) does, so each run draws differently. Only the seed's lowest 64 bits count, so a seed of 7 and one of 7 plus 2^64 give the same numbers. A generator is a record of type `#/random/rng`, and only this module's functions draw from it, so [`next`](@/core-reference.md#next) refuses it.
 
 ```ashly
-(load /random)                          ; true
+(require /random)                          ; true
 (type (#/random/rng))                    ; #/random/rng
 (#/random/uint64 (#/random/rng :seed 7))  ; 1_021_219_803_524_665_661
 (#/random/uint64 (#/random/rng :seed 7))  ; 1_021_219_803_524_665_661
@@ -574,7 +574,7 @@ Makes a generator. The seed is any integer, and generators made from the same se
 Each draw takes the generator's next 64 random bits. `uint64` gives all of them as an integer from 0 to `uint64-max`, and `int64` reads them as one that may be below 0. The narrower ones keep the highest bits, so `uint8` gives an integer from 0 to 255 and `int8` one from -128 to 127.
 
 ```ashly
-(load /random)                   ; true
+(require /random)                   ; true
 (const r (#/random/rng :seed 7))  ; #user/r
 (#/random/uint8 r)                ; 14
 (#/random/int8 r)                 ; 44
@@ -591,7 +591,7 @@ Each draw takes the generator's next 64 random bits. `uint64` gives all of them 
 Gives a float from 0 up to but not including 1. `float64` gives a multiple of 2^-53 and `float32` a `:float32` multiple of 2^-24, each multiple as likely as any other.
 
 ```ashly
-(load /random)                   ; true
+(require /random)                   ; true
 (const r (#/random/rng :seed 7))  ; #user/r
 (#/random/float64 r)              ; 0.05536043647833311
 (#/random/float32 r)              ; 0.1721158f
@@ -602,7 +602,7 @@ Gives a float from 0 up to but not including 1. `float64` gives a multiple of 2^
 Gives `true` or `false`, each half the time.
 
 ```ashly
-(load /random)                   ; true
+(require /random)                   ; true
 (const r (#/random/rng :seed 3))  ; #user/r
 (#/random/boolean r)              ; false
 (#/random/boolean r)              ; true
@@ -613,7 +613,7 @@ Gives `true` or `false`, each half the time.
 Takes a bound from 1 to `uint64-max` and gives an integer from 0 up to but not including it. It draws twice, so every result is as likely as any other to within one part in 2^64.
 
 ```ashly
-(load /random)                   ; true
+(require /random)                   ; true
 (const r (#/random/rng :seed 7))  ; #user/r
 (#/random/bounded r 6)            ; 0
 (#/random/bounded r 6)            ; 4
@@ -626,7 +626,7 @@ Takes a bound from 1 to `uint64-max` and gives an integer from 0 up to but not i
 Gives an integer from the first to the last, both included, so a die roll is `(#/random/range rng 1 6)`. The two may be any integers, as long as the last is not below the first and there are no more than 2^64 integers from one to the other.
 
 ```ashly
-(load /random)                   ; true
+(require /random)                   ; true
 (const r (#/random/rng :seed 7))  ; #user/r
 (#/random/range r 1 6)            ; 1
 (#/random/range r -10 10)         ; 5
@@ -639,7 +639,7 @@ Gives an integer from the first to the last, both included, so a die roll is `(#
 Gives one element of a list or vector, each as likely as the others. An empty one is an error.
 
 ```ashly
-(load /random)                     ; true
+(require /random)                     ; true
 (const r (#/random/rng :seed 7))    ; #user/r
 (#/random/nth r '(a b c))           ; a
 (#/random/nth r [:uint8 10 20 30])  ; 30
@@ -651,7 +651,7 @@ Gives one element of a list or vector, each as likely as the others. An empty on
 Gives the elements of a list or vector in a random order, every order as likely as any other, as a list or a vector of the same type. The one given is left as it was.
 
 ```ashly
-(load /random)                          ; true
+(require /random)                          ; true
 (const r (#/random/rng :seed 7))         ; #user/r
 (#/random/shuffle r (list 1 2 3 4 5))    ; (1 4 5 3 2)
 (#/random/shuffle r [:uint8 1 2 3 4 5])  ; [:uint8 5 2 1 4 3]
@@ -663,7 +663,7 @@ Gives the elements of a list or vector in a random order, every order as likely 
 Moves a generator ahead in place, as if it had drawn 2^128 times, or 2^192 times for `long-jump`, and gives `false`. To give each part of a program numbers that no other part draws, make a generator for each part from one seed and jump each a different number of times. Their numbers can't overlap until one of them has drawn 2^128 times, which never happens in practice.
 
 ```ashly
-(load /random)                   ; true
+(require /random)                   ; true
 (const r (#/random/rng :seed 7))  ; #user/r
 (const s (#/random/rng :seed 7))  ; #user/s
 (#/random/jump s)                 ; false
@@ -683,7 +683,7 @@ Moves a generator ahead in place, as if it had drawn 2^128 times, or 2^192 times
 you can move the REPL into its module and back:
 
 ```ashly-repl
-user> (load user1/dice)
+user> (require user1/dice)
 true
 user> (in-module user1/dice)
 true
@@ -707,7 +707,7 @@ A name you define at the prompt comes before one of `/repl`'s, so defining your 
 Macro. Switches the REPL to a module the run has loaded, and gives `true`. The module's name is written as it is, without a quote. Entries after it, and the forms after the one calling it in the same entry, are read and run as that module's file is, so its own names need no `#`, the nicknames its loads gave work, and a definition is the module's. The prompt names the module, and `(in-module user)` switches back.
 
 ```ashly-repl
-user> (load user1/dice)
+user> (require user1/dice)
 true
 user> (in-module user1/dice)
 true

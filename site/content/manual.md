@@ -29,7 +29,7 @@ Hello from a file
 Words after `--` on the command line go to the script, which [`#/os/arguments`](@/standard-library.md#arguments) gives as a list of strings:
 
 ```ashly,name=greet.ash
-(load /os)
+(require /os)
 (for (name (#/os/arguments))
   (print (string "Hail, " name)))
 (length (#/os/arguments))
@@ -734,7 +734,7 @@ user> (record circle r)
 #user/circle
 user> (record square side)
 #user/square
-user> (load /math)
+user> (require /math)
 true
 user> (method area ([circle c]) (* #/math/pi (get c :r) (get c :r)))
 #user/area
@@ -822,20 +822,20 @@ Every file is a module, named by its path from the project's root without `.ash`
 
 ```ashly,name=game.ash
 (export intro)
-(load ./tools/text :as text)
+(require ./tools/text :as text)
 (fn intro () (#text/shout #text/greeting))
 ```
 
 You reach another module's names with `#`, its whole name, a slash and the name, as `#tools/text/shout`. `:as` gives a module a nickname that keeps those names short, in the file that loads it and nowhere else:
 
 ```ashly-repl
-user> (load tools/text)
+user> (require tools/text)
 true
 user> (#tools/text/shout "hi")
 "HI"
 user> #tools/text/greeting
 "hello"
-user> (load tools/text :as t)
+user> (require tools/text :as t)
 true
 user> (#t/shout "hey")
 "HEY"
@@ -844,7 +844,7 @@ user> (#t/shout "hey")
 A module's names are always written with it, from outside the module. That keeps two modules' names apart however they are called:
 
 ```ashly-repl
-user> (load game)
+user> (require game)
 true
 user> (#game/intro)
 "HELLO"
@@ -864,7 +864,7 @@ user> '#tools/text/whisper
 Inside a file, a plain name means a local variable, then the file's own definition, then core's, and `#/` always means core's. Modules whose names start with a slash are the [standard library](@/standard-library.md), which a file loads the same way:
 
 ```ashly-repl
-user> (load /random)
+user> (require /random)
 true
 user> (type (#/random/rng))
 #/random/rng
@@ -886,12 +886,12 @@ Every definition can be replaced while your program runs. Defining a function ag
 
 ```ashly,name=game.ash
 (export intro)
-(load ./tools/text :as text)
+(require ./tools/text :as text)
 (fn intro () (#text/shout #text/greeting))
 ```
 
 ```ashly-repl
-user> (load game)
+user> (require game)
 true
 user> (in-module game)
 true
@@ -905,7 +905,7 @@ user> (#game/intro)
 "CHANGED"
 ```
 
-Loading a file again at the REPL runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The [Emacs package](https://github.com/ashyo-ai/ashly.el) does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.
+Loading a file again, with `(require game :reload true)` or the Emacs package's load command, runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The [Emacs package](https://github.com/ashyo-ai/ashly.el) does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.
 
 ### Performance Traps {#performance-traps}
 

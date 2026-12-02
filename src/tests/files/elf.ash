@@ -1,3 +1,3 @@
 (export elf)
-(load util)
+(require util)
 (fn elf () (cons 'elf (#util/twice (#util/util))))

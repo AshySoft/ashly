@@ -32,7 +32,7 @@ pub(crate) const RESERVED: [&str; 22] = [
     "case",
     "for",
     "while",
-    "load",
+    "require",
     "export",
     "fn",
     "const",
@@ -298,7 +298,7 @@ impl<'a> Analyzer<'a> {
         let Value::Symbol(operator) = &cell.first else { return self.run(form, at) };
         match self.special_form(cell, operator, self.home(cell)) {
             Some("begin") => self.forms(cell, at),
-            Some("load") => self.load(cell, at),
+            Some("require") => self.require(cell, at),
             Some("export") => self.export(cell, at),
             _ => self.run(form, at),
         }
@@ -323,13 +323,23 @@ impl<'a> Analyzer<'a> {
         Ok(Value::True)
     }
 
-    fn load(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
+    fn require(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
         let parts: Vec<&Value> = items(&cell.rest).collect();
-        let (name, short) = match *parts.as_slice() {
-            [name] => (name, None),
-            [name, Value::Keyword(key), Value::Symbol(short)] if key.name() == "as" => (name, Some(short)),
-            _ => return malformed("load", at),
-        };
+        let Some((&name, options)) = parts.split_first() else { return malformed("require", at) };
+        let (mut short, mut reload) = (None, None);
+        for option in options.chunks(2) {
+            match option {
+                [Value::Keyword(key), Value::Symbol(nickname)] if key.name() == "as" && short.is_none() => {
+                    short = Some(nickname);
+                }
+                [Value::Keyword(key), value @ (Value::True | Value::False)]
+                    if key.name() == "reload" && reload.is_none() =>
+                {
+                    reload = Some(matches!(value, Value::True));
+                }
+                _ => return malformed("require", at),
+            }
+        }
         let Value::Symbol(name) = name else { return fail(Fault::NotAModule(culprit(name)), at) };
         let module = name.name();
         if module.starts_with('/') {
@@ -348,6 +358,9 @@ impl<'a> Analyzer<'a> {
         let shorts = &self.interpreter.module(self.source).shorts;
         let claim = nickname.map(|nickname| shorts.claim(nickname, module)).transpose();
         let claim = placed(claim, at)?;
+        if reload == Some(true) {
+            self.interpreter.unload(module);
+        }
         self.descend(at)?;
         self.interpreter.load_file(module, at, self.depth)?;
         self.depth -= 1;
@@ -1622,7 +1635,7 @@ fn misplaced(cell: &Cons, form: &'static str, at: Position, place: Place) -> Ana
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
         "method" => place == Place::Inner,
         "const" | "macro" | "record" | "type-group" => place != Place::TopLevel,
-        "load" | "export" => true,
+        "require" | "export" => true,
         _ => false,
     };
     if misplaced { fail(Fault::Misplaced(form), at) } else { Ok(()) }

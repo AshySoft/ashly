@@ -101,7 +101,7 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">Hello from a file</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">42</span></span></code></pre>
 <p>Words after <code>--</code> on the command line go to the script, which <a href="https://ashyo-ai.github.io/ashly/standard-library/#arguments"><code>#/os/arguments</code></a> gives as a list of strings:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="greet.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> /os)</span></span>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="greet.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> /os)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">for</span><span> (name (</span><span style="color: #91A0B1;">#/os/</span><span>arguments))</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #ABC4F9;">print</span><span> (</span><span style="color: #ABC4F9;">string</span><span style="color: #83DC97;"> &quot;Hail, &quot;</span><span> name)))</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">length</span><span> (</span><span style="color: #91A0B1;">#/os/</span><span>arguments))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly greet.ash -- elf </span><span style="color: #83DC97;">&quot;elf king&quot;</span></span>
@@ -516,7 +516,7 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/circle</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">record</span><span style="color: #CBA1FA;"> square</span><span> side)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/square</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> /math)</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> /math)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> area</span><span> ([circle c]) (</span><span style="color: #ABC4F9;">*</span><span style="color: #91A0B1;"> #/math/</span><span>pi (</span><span style="color: #ABC4F9;">get</span><span> c </span><span style="color: #ABC4F9;">:r</span><span>) (</span><span style="color: #ABC4F9;">get</span><span> c </span><span style="color: #ABC4F9;">:r</span><span>)))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/area</span></span>
@@ -568,21 +568,21 @@
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> greeting</span><span style="color: #83DC97;"> &quot;hello&quot;</span><span>)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> shout</span><span> (text) (</span><span style="color: #ABC4F9;">up-case</span><span> text))</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> whisper</span><span> (text) (</span><span style="color: #ABC4F9;">down-case</span><span> text))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="game.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> intro)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> ./tools/text </span><span style="color: #ABC4F9;">:as</span><span> text)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> ./tools/text </span><span style="color: #ABC4F9;">:as</span><span> text)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #91A0B1;">#text/</span><span>greeting))</span></span></code></pre>
 <p>You reach another module's names with <code>#</code>, its whole name, a slash and the name, as <code>#tools/text/shout</code>. <code>:as</code> gives a module a nickname that keeps those names short, in the file that loads it and nowhere else:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> tools/text)</span></span>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> tools/text)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#tools/text/</span><span>shout </span><span style="color: #83DC97;">&quot;hi&quot;</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;HI&quot;</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span style="color: #91A0B1;"> #tools/text/</span><span>greeting</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;hello&quot;</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> tools/text </span><span style="color: #ABC4F9;">:as</span><span> t)</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> tools/text </span><span style="color: #ABC4F9;">:as</span><span> t)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#t/</span><span>shout </span><span style="color: #83DC97;">&quot;hey&quot;</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;HEY&quot;</span></span></code></pre>
 <p>A module's names are always written with it, from outside the module. That keeps two modules' names apart however they are called:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> game)</span></span>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> game)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#game/</span><span>intro)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;HELLO&quot;</span></span>
@@ -594,7 +594,7 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;</span><span style="color: #91A0B1;">#tools/text/</span><span>whisper</span></span>
 <span class="giallo-l"><span style="color: #F75D59;">1:1: private: #tools/text/whisper</span></span></code></pre>
 <p>Inside a file, a plain name means a local variable, then the file's own definition, then core's, and <code>#/</code> always means core's. Modules whose names start with a slash are the <a href="https://ashyo-ai.github.io/ashly/standard-library/">standard library</a>, which a file loads the same way:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> /random)</span></span>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> /random)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span> (</span><span style="color: #91A0B1;">#/random/</span><span>rng))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#/random/rng</span></span></code></pre><h2 id="language-tips"><a class="zola-anchor" href="#language-tips" aria-label="Anchor link for: language-tips">Language Tips</a></h2>
@@ -604,8 +604,8 @@
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="tools/text.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> greeting shout)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> greeting</span><span style="color: #83DC97;"> &quot;hello&quot;</span><span>)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> shout</span><span> (text) (</span><span style="color: #ABC4F9;">up-case</span><span> text))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="game.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> intro)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">load</span><span> ./tools/text </span><span style="color: #ABC4F9;">:as</span><span> text)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #91A0B1;">#text/</span><span>greeting))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">load</span><span> game)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> ./tools/text </span><span style="color: #ABC4F9;">:as</span><span> text)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #91A0B1;">#text/</span><span>greeting))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> game)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">in-module</span><span> game)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
@@ -617,7 +617,7 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#game/</span><span>intro)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;CHANGED&quot;</span></span></code></pre>
-<p>Loading a file again at the REPL runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The <a rel="external" href="https://github.com/ashyo-ai/ashly.el">Emacs package</a> does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.</p>
+<p>Loading a file again, with <code>(require game :reload true)</code> or the Emacs package's load command, runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The <a rel="external" href="https://github.com/ashyo-ai/ashly.el">Emacs package</a> does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.</p>
 <h3 id="performance-traps"><a class="zola-anchor" href="#performance-traps" aria-label="Anchor link for: performance-traps">Performance Traps</a></h3>
 <p>Each of these looks cheap and isn't, and each has a cheap way around it.</p>
 <p>Recursion that isn't in tail position uses a level of depth for every call, and the <code>ashly</code> command stops it at 100,000 levels. Carry the result in a parameter, so the call is the last thing the function does and runs as a loop:</p>

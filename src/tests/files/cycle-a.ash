@@ -1,2 +1,2 @@
 1
-(load cycle-b)
+(require cycle-b)

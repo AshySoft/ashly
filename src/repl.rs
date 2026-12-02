@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn definitions_and_nicknames_last() {
         assert_eq!(typed("(fn f (x) (+ x 1))\n(const a 4)\n(f a)\n"), "#user/f\n#user/a\n5\n");
-        assert_eq!(typed("(load user1/foo :as foo)\n(#foo/same 1 1)\n").lines().last(), Some("true"));
+        assert_eq!(typed("(require user1/foo :as foo)\n(#foo/same 1 1)\n").lines().last(), Some("true"));
     }
 
     #[test]
@@ -156,21 +156,21 @@ mod tests {
 
     #[test]
     fn the_prompt_names_the_module_entries_are_in() {
-        let typed = typed_to(&mut repl(), "(load user1/foo)\n(in-module user1/foo)\n(list\n1)\n", true, true);
+        let typed = typed_to(&mut repl(), "(require user1/foo)\n(in-module user1/foo)\n(list\n1)\n", true, true);
         assert_eq!(typed, "user> true\nuser> true\nuser1/foo>            (1)\nuser1/foo> \n");
     }
 
     #[test]
     fn an_entry_in_a_module_reads_and_defines_as_its_file() {
         let typed = typed(
-            "(load user1/foo)\n(in-module user1/foo)\n(fn twice (x) (* x 2))\n(list (same 1 1) hits (twice 2))\n",
+            "(require user1/foo)\n(in-module user1/foo)\n(fn twice (x) (* x 2))\n(list (same 1 1) hits (twice 2))\n",
         );
         assert_eq!(typed, "true\ntrue\n#user1/foo/twice\n(true 0 4)\n");
     }
 
     #[test]
     fn in_module_switches_the_forms_after_it_in_its_entry() {
-        let typed = typed("(load user1/foo)\n(in-module user1/foo) (same 1 2) (in-module user)\n(fn same () 1)\n");
+        let typed = typed("(require user1/foo)\n(in-module user1/foo) (same 1 2) (in-module user)\n(fn same () 1)\n");
         assert_eq!(typed, "true\ntrue\n#user/same\n");
     }
 

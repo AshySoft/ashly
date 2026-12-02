@@ -1,7 +1,7 @@
 use super::{interpreter, load, shown};
 
 fn random(text: &str) -> String {
-    load(&format!("(load /random)\n{text}"))
+    load(&format!("(require /random)\n{text}"))
 }
 
 #[test]
@@ -19,7 +19,7 @@ fn a_standard_modules_names_are_reached_only_in_a_file_that_loads_it() {
     assert_eq!(load("(fn f () #/random/x)"), "1:1: /random is not loaded here: #/random/x");
     assert_eq!(load("(list '#/random/rng)"), "(#/random/rng)");
     let mut interpreter = interpreter();
-    interpreter.load_module("lib/dice", "(load /random :as r)").unwrap();
+    interpreter.load_module("lib/dice", "(require /random :as r)").unwrap();
     assert_eq!(
         shown(interpreter.load_module("lib/game", "(#/random/rng)")),
         "lib/game.ash:1:1: /random is not loaded here: #/random/rng"
@@ -30,12 +30,12 @@ fn a_standard_modules_names_are_reached_only_in_a_file_that_loads_it() {
 #[test]
 fn a_template_reaches_a_standard_module_by_the_macros_file() {
     let mut interpreter = interpreter();
-    let dice = "(load /random) (macro roll () `(#/random/uint8 (#/random/rng :seed 7))) (export roll)";
+    let dice = "(require /random) (macro roll () `(#/random/uint8 (#/random/rng :seed 7))) (export roll)";
     interpreter.load_module("lib/dice", dice).unwrap();
     assert_eq!(shown(interpreter.load("(#lib/dice/roll)")), "14");
     interpreter.load_module("lib/coin", "(macro flip () '(#/random/rng)) (export flip)").unwrap();
     assert_eq!(
-        shown(interpreter.load("(load /random)\n(#lib/coin/flip)")),
+        shown(interpreter.load("(require /random)\n(#lib/coin/flip)")),
         "2:1: /random is not loaded here: #/random/rng"
     );
 }
@@ -44,7 +44,7 @@ fn a_template_reaches_a_standard_module_by_the_macros_file() {
 fn call_reaches_a_standard_module_once_any_file_has_loaded_it() {
     let mut interpreter = interpreter();
     assert_eq!(shown(interpreter.load("(call '#/random/rng)")), "1:1: undefined function: #/random/rng");
-    interpreter.load_module("lib/dice", "(load /random)").unwrap();
+    interpreter.load_module("lib/dice", "(require /random)").unwrap();
     assert_eq!(shown(interpreter.load("(call '#/random/uint8 (call '#/random/rng :seed 7))")), "14");
 }
 

@@ -22,7 +22,7 @@ fn made(test: &str) -> String {
 }
 
 fn file(text: &str) -> String {
-    load(&format!("(load /file)\n{text}"))
+    load(&format!("(require /file)\n{text}"))
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn a_buffer_nothing_else_holds_is_written_over_and_a_held_one_is_left_alone() {
         _ => panic!("a vector"),
     };
     let text = format!(
-        "(load /file) (let ((v (fill :uint8 9000))) (fn change () (set v (#/file/read v {long:?} 3))) (fn held () v)) (held)"
+        "(require /file) (let ((v (fill :uint8 9000))) (fn change () (set v (#/file/read v {long:?} 3))) (fn held () v)) (held)"
     );
     let before = address(interpreter.load(&text));
     assert_eq!(address(interpreter.load("(change)")), before);
@@ -179,7 +179,7 @@ fn a_variable_keeps_its_buffer_when_reading_is_an_error() {
     let long = format!("{}/long.bin", made("kept"));
     let mut interpreter = interpreter();
     let text = format!(
-        "(load /file) (let ((v (fill :uint8 3 :with 7))) (fn change () (set v (#/file/read v {long:?} 19999))) (fn held () v))"
+        "(require /file) (let ((v (fill :uint8 3 :with 7))) (fn change () (set v (#/file/read v {long:?} 19999))) (fn held () v))"
     );
     assert!(interpreter.load(&text).is_ok());
     assert!(interpreter.load("(change)").is_err());
@@ -190,7 +190,7 @@ fn a_variable_keeps_its_buffer_when_reading_is_an_error() {
 fn the_file_kept_open_is_closed_when_the_hosts_call_returns() {
     let directory = made("closed");
     let mut interpreter = interpreter();
-    let byte = format!("(load /file) (#/file/byte \"{directory}/kept\" 0)");
+    let byte = format!("(require /file) (#/file/byte \"{directory}/kept\" 0)");
     fs::write(format!("{directory}/kept"), [1]).unwrap();
     assert_eq!(shown(interpreter.load(&byte)), "1");
     fs::write(format!("{directory}/other"), [2]).unwrap();

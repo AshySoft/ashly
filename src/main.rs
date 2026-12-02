@@ -260,9 +260,9 @@ mod tests {
 
     #[test]
     fn an_error_in_a_text_has_its_place_and_no_name() {
-        let crossed = "src/tests/files/late.ash:2:13: first of ()\n  called from 1:44";
+        let crossed = "src/tests/files/late.ash:2:13: first of ()\n  called from 1:47";
         assert_eq!(
-            ran(&["src/tests/files/late.ash", "-e", "(load src/tests/files/late :as late) (list (#late/late))"]),
+            ran(&["src/tests/files/late.ash", "-e", "(require src/tests/files/late :as late) (list (#late/late))"]),
             Err(crossed.to_owned())
         );
         assert_eq!(ran(&["-e", "(first ())"]), Err("1:1: first of ()".to_owned()));
@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn the_words_after_two_dashes_are_the_scripts_arguments_and_load_nothing() {
-        let arguments = |words: &[&str]| ran(&[&["-e", "(load /os) (#/os/arguments)"], words].concat());
+        let arguments = |words: &[&str]| ran(&[&["-e", "(require /os) (#/os/arguments)"], words].concat());
         assert_eq!(arguments(&[]), Ok("()".to_owned()));
         assert_eq!(arguments(&["--"]), Ok("()".to_owned()));
         assert_eq!(
@@ -292,7 +292,7 @@ mod tests {
     fn an_argument_that_is_not_utf8_is_its_bytes_and_any_other_word_is_refused() {
         let word = || OsString::from_vec(b"Bj\xf6rk".to_vec());
         let words = |before: Vec<OsString>| {
-            let given = [OsString::from("-e"), OsString::from("(load /os) (#/os/arguments)")];
+            let given = [OsString::from("-e"), OsString::from("(require /os) (#/os/arguments)")];
             read([&given[..], &before].concat(), Path::new(FILES)).map(|program| run(&program))
         };
         assert_eq!(words(vec![OsString::from("--"), word()]), Ok(Ok("([:uint8 66 106 246 114 107])\n".to_owned())));
@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn root_gives_another_root() {
         assert_eq!(ran(&["--root", "src/tests", "src/tests/files/late.ash"]), Ok("#files/late/late".to_owned()));
-        assert_eq!(ran(&["--root", FILES, "-e", "(load user1/foo :as foo) (#foo/same 1 1)"]), Ok("true".to_owned()));
+        assert_eq!(ran(&["--root", FILES, "-e", "(require user1/foo :as foo) (#foo/same 1 1)"]), Ok("true".to_owned()));
     }
 
     #[test]

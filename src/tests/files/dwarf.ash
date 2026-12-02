@@ -1,3 +1,3 @@
 (export dwarf)
-(load ./util)
+(require ./util)
 (fn dwarf () (cons 'dwarf (#util/twice (#util/util))))

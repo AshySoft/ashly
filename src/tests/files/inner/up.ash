@@ -1,3 +1,3 @@
 (export up)
-(load ../late)
+(require ../late)
 (fn up () (#late/late))

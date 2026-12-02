@@ -1,7 +1,7 @@
 use super::{load, loaded_in_turn};
 
 fn bits(text: &str) -> String {
-    loaded_in_turn(&["(load /bits)", text])
+    loaded_in_turn(&["(require /bits)", text])
 }
 
 fn each(cases: &[(&str, &str)]) {
@@ -14,9 +14,9 @@ fn each(cases: &[(&str, &str)]) {
 fn bits_is_loaded_by_a_file_that_asks_for_it() {
     assert_eq!(load("(bit-and 1 1)"), "1:1: undefined function: bit-and");
     assert_eq!(load("(#/bits/and 3 5)"), "1:1: /bits is not loaded here: #/bits/and");
-    assert_eq!(load("(load /bits) (#bits/and 3 5)"), "1:14: no module bits: #bits/and");
-    assert_eq!(load("(load /bits :as b) (list (#b/and 3 5) (#/bits/<< 1 2) (reduce '#b/+ '(1 2) 0))"), "(1 4 3)");
-    assert_eq!(load("(load /bits) (list (and true 2) (length '(1)) (#/bits/length 4))"), "(2 1 3)");
+    assert_eq!(load("(require /bits) (#bits/and 3 5)"), "1:17: no module bits: #bits/and");
+    assert_eq!(load("(require /bits :as b) (list (#b/and 3 5) (#/bits/<< 1 2) (reduce '#b/+ '(1 2) 0))"), "(1 4 3)");
+    assert_eq!(load("(require /bits) (list (and true 2) (length '(1)) (#/bits/length 4))"), "(2 1 3)");
 }
 
 #[test]

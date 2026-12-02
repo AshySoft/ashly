@@ -5,7 +5,7 @@ use std::time::Duration;
 use ashly::{Arguments, Error, ErrorKind, HostValue, Interpreter};
 
 const CHAT: &str = r#"
-(load /host)
+(require /host)
 (export on-message wait-forever)
 
 (fn on-message (message)

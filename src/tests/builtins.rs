@@ -553,7 +553,7 @@ const REFUSALS: [&str; 4] = ["wrong number of arguments", "not a keyword", "no v
 #[test]
 fn every_named_built_in_refuses_exactly_the_positional_counts_outside_its_arity() {
     let mut interpreter = interpreter();
-    interpreter.load("(load /bits) (load /math)").unwrap();
+    interpreter.load("(require /bits) (require /math)").unwrap();
     let core = CORE.iter().map(|&(name, builtin)| (name.to_owned(), builtin));
     let bits = BITS.iter().map(|&(name, builtin)| (format!("#/bits/{name}"), builtin));
     let math = MATH.iter().map(|&(name, builtin)| (format!("#/math/{name}"), builtin));

@@ -130,9 +130,9 @@ fn a_library_macro_expands_forms_its_user_wrote_with_the_users_private_macros() 
 #[test]
 fn a_name_of_a_module_still_loading_is_checked_when_it_finishes() {
     let mut interpreter = Interpreter::new("src/tests/files", 100);
-    let both = interpreter.load_module("main", "(load ping) (list (#ping/ping 3) (#pong/pong 3))");
+    let both = interpreter.load_module("main", "(require ping) (list (#ping/ping 3) (#pong/pong 3))");
     assert_eq!(shown(both), "(pong ping)");
-    let early = interpreter.load_module("early", "(fn uses ()\n  (#hidden/hidden))\n(load hidden)");
+    let early = interpreter.load_module("early", "(fn uses ()\n  (#hidden/hidden))\n(require hidden)");
     assert_eq!(shown(early), "src/tests/files/early.ash:2:3: private: #hidden/hidden");
 }
 
@@ -216,8 +216,8 @@ fn cores_text_exports_every_operator_it_defines() {
 #[test]
 fn a_standard_modules_text_keeps_what_it_does_not_export() {
     assert_eq!(
-        shown(interpreter().load("(load /random) (#/random/make-state 1)")),
-        "1:16: private: #/random/make-state"
+        shown(interpreter().load("(require /random) (#/random/make-state 1)")),
+        "1:19: private: #/random/make-state"
     );
-    assert_eq!(shown(interpreter().load("(load /os) (int? (#/os/time))")), "true");
+    assert_eq!(shown(interpreter().load("(require /os) (int? (#/os/time))")), "true");
 }

@@ -313,7 +313,7 @@ mod tests {
             r#"(:definitions 5 "user9/none" "same")"#,
             r#"(:signature 6 "user1/foo" "same")"#,
             r#"(:signature 7 "user1/foo" "map")"#,
-            r#"(:compile 8 "user" 1 1 "(load /bits :as b)")"#,
+            r#"(:compile 8 "user" 1 1 "(require /bits :as b)")"#,
             r##"(:signature 9 "user" "#b/and")"##,
         ];
         let answers = served(&requests, None);

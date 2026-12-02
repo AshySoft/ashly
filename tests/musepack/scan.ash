@@ -1,6 +1,6 @@
-(load /os)
-(load /file)
-(load /bits)
+(require /os)
+(require /file)
+(require /bits)
 
 (const sample-rates [44100 48000 37800 32000])
 

@@ -266,6 +266,7 @@ impl Interpreter {
         self.open(source);
         let loaded = self.load_source(source, text)?;
         self.forget_parts(source);
+        self.module_mut(source).finish();
         self.finished(source).map_err(|error| error.placed(&self.paths))?;
         Ok(self.given(loaded))
     }

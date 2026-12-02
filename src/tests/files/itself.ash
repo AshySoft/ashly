@@ -1,1 +1,1 @@
-(load itself)
+(require itself)

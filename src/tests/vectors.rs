@@ -2,7 +2,7 @@ use super::{interpreter, load, loaded_in_turn, shown};
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
-        assert_eq!(loaded_in_turn(&["(load /math) (load /bits)", form]), *shown, "{form}");
+        assert_eq!(loaded_in_turn(&["(require /math) (require /bits)", form]), *shown, "{form}");
     }
 }
 

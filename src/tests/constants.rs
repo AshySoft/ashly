@@ -29,9 +29,9 @@ fn set_inc_and_dec_of_a_constant_are_refused_at_load() {
 #[test]
 fn set_names_another_modules_constant_in_full() {
     let mut interpreter = rooted();
-    interpreter.load_module("main", "(load user1/foo)").unwrap();
-    let refused = shown(interpreter.load_module("main", "(load user1/foo :as foo) (set #foo/hits 1)"));
-    assert_eq!(refused.replace("src/tests/files/", ""), "main.ash:1:26: constant: #user1/foo/hits");
+    interpreter.load_module("main", "(require user1/foo)").unwrap();
+    let refused = shown(interpreter.load_module("main", "(require user1/foo :as foo) (set #foo/hits 1)"));
+    assert_eq!(refused.replace("src/tests/files/", ""), "main.ash:1:29: constant: #user1/foo/hits");
 }
 
 #[test]
@@ -60,7 +60,7 @@ fn an_entry_or_a_form_loaded_at_a_place_reads_what_an_earlier_load_defined() {
     interpreter.load_repl();
     interpreter.load_entry("(const a 1)").unwrap();
     assert_eq!(shown(interpreter.load_entry("(fn f () a) (f)")), "1");
-    interpreter.load_entry("(load user1/foo :as foo)").unwrap();
+    interpreter.load_entry("(require user1/foo :as foo)").unwrap();
     assert_eq!(
         shown(interpreter.load_at("user1/foo", 5, 1, "(export more) (fn more () (+ hits 1))")),
         "#user1/foo/more"
