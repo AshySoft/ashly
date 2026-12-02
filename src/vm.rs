@@ -1577,13 +1577,25 @@ impl Interpreter {
         let m = &mut self.machine;
         let start = m.stack.len() - count;
         let (builtin, name) = &m.current.code.builtins[builtin];
-        match computed(*builtin, name, &mut m.stack[start..], &mut self.symbols, &mut self.outside) {
+        let builtin = *builtin;
+        match computed(builtin, name, &mut m.stack[start..], &mut self.symbols, &mut self.outside) {
             Ok(value) => {
+                self.made(builtin, &value)?;
+                let m = &mut self.machine;
                 m.cut(start);
                 m.stack.push(value);
                 Ok(())
             }
             Err(kind) => Err(self.fail(kind)),
+        }
+    }
+
+    fn made(&self, builtin: Builtin, value: &Value) -> Result<(), Error> {
+        match (builtin, value) {
+            (Builtin::Symbol, Value::Symbol(name)) => {
+                self.exposes_now(name, self.calling()).map_err(|kind| self.fail(kind))
+            }
+            _ => Ok(()),
         }
     }
 
@@ -1602,12 +1614,15 @@ impl Interpreter {
         let m = &mut self.machine;
         let start = m.stack.len() - count;
         let (builtin, name) = &m.current.code.builtins[builtin];
-        let computed = computed(*builtin, name, &mut m.stack[start..], &mut self.symbols, &mut self.outside);
+        let builtin = *builtin;
+        let computed = computed(builtin, name, &mut m.stack[start..], &mut self.symbols, &mut self.outside);
         for &(index, home) in lent {
             m.stack.slots.swap(start + index, base + home);
         }
         match computed {
             Ok(value) => {
+                self.made(builtin, &value)?;
+                let m = &mut self.machine;
                 m.cut(start);
                 m.stack.push(value);
                 Ok(())
@@ -1737,6 +1752,7 @@ impl Interpreter {
                 let outside = &mut self.outside;
                 let computed = computed(builtin, &name, arguments, &mut self.symbols, outside);
                 let value = computed.map_err(|kind| self.fail(kind))?;
+                self.made(builtin, &value)?;
                 self.machine.cut(start);
                 self.machine.stack.push(value);
                 Ok(())
@@ -1879,6 +1895,7 @@ impl Interpreter {
     fn quickly(&self, start: usize) -> Option<Quick> {
         let function = match self.machine.stack.get(start)? {
             Value::Function(function) => function,
+            Value::Symbol(name) if self.exposes_now(name, self.calling()).is_err() => return None,
             Value::Symbol(name) => match self.operators.get(name) {
                 Some(Operator::Function(function)) => function,
                 Some(_) => return None,
@@ -1906,6 +1923,7 @@ impl Interpreter {
         let source = written.or(self.expanding).unwrap_or_else(|| self.calling());
         let Ok(operator) = self.operator_name(&operator, source) else { return Ok(()) };
         let Some(Operator::Macro(function)) = self.operators.get(&operator) else { return Ok(()) };
+        self.exposes_now(&operator, source).map_err(|kind| self.fail(kind))?;
         let arguments: Vec<Value> = items(&cell.rest).cloned().collect();
         let (code, env, count) = (Rc::clone(&function.code), function.env.clone(), arguments.len());
         self.machine.stack.truncate(start);
@@ -1919,6 +1937,7 @@ impl Interpreter {
             Value::Symbol(name) => name,
             _ => return Err(self.fail(Fault::NotAFunction(culprit(function)))),
         };
+        self.exposes_now(name, self.calling()).map_err(|kind| self.fail(kind))?;
         if let Some(target) = self.global(name) {
             return Ok(target);
         }

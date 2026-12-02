@@ -207,7 +207,7 @@ fn an_error_in_a_macro_core_expands_lists_no_crossing_into_core() {
 #[test]
 fn crossings_past_core_are_listed() {
     let mut interpreter = interpreter();
-    interpreter.load_module("lib", "(macro m (x) (first x))").unwrap();
+    interpreter.load_module("lib", "(macro m (x) (first x)) (export m)").unwrap();
     let loaded = interpreter.load_module("main", "1\n(expand-all '(#lib/m 1))");
     assert_eq!(shown(loaded), "lib.ash:1:14: not of type :list: 1\n  called from main.ash:2:1");
 }

@@ -189,8 +189,8 @@ fn gets_within_gets_give_what_each_alone_does() {
 #[test]
 fn types_of_one_plain_name_are_told_apart_where_they_are_shown() {
     let mut interpreter = interpreter();
-    interpreter.load_module("geo/vec2f", "(record vec2 (x :float64))").unwrap();
-    interpreter.load_module("geo/vec2i", "(record vec2 (x :int32))").unwrap();
+    interpreter.load_module("geo/vec2f", "(record vec2 (x :float64)) (export vec2)").unwrap();
+    interpreter.load_module("geo/vec2i", "(record vec2 (x :int32)) (export vec2)").unwrap();
     interpreter.load("(const f (#geo/vec2f/vec2 :x 1)) (record line (start #geo/vec2i/vec2))").unwrap();
     let mut shown = |form: &str| shown(interpreter.load(form));
     assert_eq!(shown("f"), "#[geo/vec2f/vec2 :x 1.0]");

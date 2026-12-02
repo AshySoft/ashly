@@ -117,6 +117,91 @@ impl Interpreter {
         Err(Fault::Unloaded(culprit(module), culprit(name.name())))
     }
 
+    pub(crate) fn exposes(&self, name: &Symbol, source: u32) -> Result<bool, Fault> {
+        let Some((module, _)) = split(name.name()) else { return Ok(true) };
+        if module == CORE || module.starts_with('/') || *self.module(source).name == *module {
+            return Ok(true);
+        }
+        let Some(target) = self.modules.iter().find(|known| *known.name == *module) else { return Ok(false) };
+        if !target.loaded || target.is_loading() {
+            return Ok(false);
+        }
+        if target.exports.contains(name) || !self.defines(name) {
+            Ok(true)
+        } else {
+            Err(Fault::Private(culprit(name.name())))
+        }
+    }
+
+    fn defines(&self, name: &Symbol) -> bool {
+        self.operators.get(name).is_some() || self.globals.get(name).is_some() || self.symbols.names_type(name)
+    }
+
+    pub(crate) fn exposes_now(&self, name: &Symbol, source: u32) -> Result<(), Fault> {
+        let Some((module, _)) = split(name.name()) else { return Ok(()) };
+        if module == CORE || module.starts_with('/') || *self.module(source).name == *module {
+            return Ok(());
+        }
+        match self.modules.iter().find(|known| *known.name == *module) {
+            Some(target) if target.loaded && !target.exports.contains(name) && self.defines(name) => {
+                Err(Fault::Private(culprit(name.name())))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) fn check_written(&mut self, form: &Value, at: Position, source: u32) -> Result<(), Error> {
+        let later = self.waiting(form, at, source)?;
+        self.deferred.extend(later);
+        Ok(())
+    }
+
+    pub(crate) fn waiting(&self, form: &Value, at: Position, source: u32) -> Result<Vec<(Symbol, Position)>, Error> {
+        let (mut pending, mut later) = (vec![(form, at)], Vec::new());
+        while let Some((value, at)) = pending.pop() {
+            match value {
+                Value::Symbol(name) => match self.exposes(name, source) {
+                    Ok(true) => {}
+                    Ok(false) => later.push((name.clone(), at)),
+                    Err(fault) => return Err(fault.at(at)),
+                },
+                Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
+                    let at = cell.position().unwrap_or(at);
+                    pending.extend([(&cell.first, at), (&cell.rest, at)]);
+                }
+                Value::Table(table) => {
+                    pending.extend(table.entries().flat_map(|(key, value)| [(key, at), (value, at)]));
+                }
+                _ => {}
+            }
+        }
+        Ok(later)
+    }
+
+    pub(crate) fn check_deferred(&mut self, module: &str) -> Result<(), Error> {
+        let (now, later) = std::mem::take(&mut self.deferred)
+            .into_iter()
+            .partition(|(name, _): &(Symbol, Position)| split(name.name()).is_some_and(|(owner, _)| owner == module));
+        self.deferred = later;
+        let exports =
+            &self.modules.iter().find(|known| *known.name == *module).expect("a loaded module is known").exports;
+        match now.into_iter().find(|(name, _)| !exports.contains(name) && self.defines(name)) {
+            Some((name, at)) => Err(Fault::Private(culprit(name.name())).at(at)),
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn keep_promises(&mut self, source: u32) -> Result<(), Error> {
+        let promised = std::mem::take(&mut self.module_mut(source).promised);
+        for (name, at) in promised {
+            if !self.defines(&name) {
+                let shown = plain(name.name(), &self.module(source).name).to_owned();
+                return Err(Fault::NotDefinedToExport(culprit(shown)).at(at));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn built_in(&self, name: &Symbol) -> Option<Builtin> {
         let builtin = name.builtin()?;
         (name.standard() == 0 || self.modules[name.standard()].loaded).then_some(builtin)

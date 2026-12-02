@@ -543,6 +543,7 @@ Takes an integer not below 0 and gives a random integer from 0 up to and includi
 `/repl` holds what you use only at a REPL. Every REPL loads it for you, whether you run `ashly --repl` or use the Emacs package, and what you type at the prompt calls its names plainly. A file can't load it, so a file means the same thing inside a REPL as outside one. With this file in your project:
 
 ```ashly,name=user1/dice.ash
+(export double)
 (fn double (n) (* n 2))
 ```
 

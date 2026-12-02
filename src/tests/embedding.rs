@@ -53,7 +53,7 @@ fn a_float_that_is_not_finite_is_refused() {
 
 #[test]
 fn symbols_and_keywords_are_made_as_symbol_and_keyword_make_them() {
-    let mut interpreter = chat("(fn role? (key) (= key :role))");
+    let mut interpreter = chat("(fn role? (key) (= key :role)) (export role?)");
     let role = interpreter.keyword("Role").expect("the keyword is made");
     assert_eq!(role.to_string(), ":role");
     assert_eq!(shown(interpreter.call("#chat/role?", &[role])), "true");
@@ -130,7 +130,7 @@ fn a_host_reads_a_records_fields() {
 
 #[test]
 fn a_host_calls_a_function_by_its_full_name_passing_keyword_options() {
-    let mut interpreter = chat(r#"(fn greet (name :greeting "hi") (string greeting " " name))"#);
+    let mut interpreter = chat(r#"(fn greet (name :greeting "hi") (string greeting " " name)) (export greet)"#);
     assert_eq!(shown(interpreter.call("#chat/greet", &[Value::from("elf")])), r#""hi elf""#);
     let greeting = interpreter.keyword("greeting").unwrap();
     assert_eq!(
@@ -142,8 +142,9 @@ fn a_host_calls_a_function_by_its_full_name_passing_keyword_options() {
 
 #[test]
 fn a_host_holds_a_function_or_stream_and_passes_it_back() {
-    let mut interpreter =
-        chat("(fn counter () (let ((n 0)) (fn () (set n (+ n 1))))) (fn twice (f) (call f) (call f))");
+    let mut interpreter = chat(
+        "(fn counter () (let ((n 0)) (fn () (set n (+ n 1))))) (fn twice (f) (call f) (call f)) (export counter twice)",
+    );
     let counter = interpreter.call("#chat/counter", &[]).unwrap();
     assert_eq!(shown(interpreter.call_value(&counter, &[])), "1");
     assert_eq!(shown(interpreter.call("#chat/twice", &[counter])), "3");
@@ -154,7 +155,7 @@ fn a_host_holds_a_function_or_stream_and_passes_it_back() {
 
 #[test]
 fn a_name_with_no_function_is_undefined_at_the_call() {
-    let mut interpreter = chat("(fn greet () 1)");
+    let mut interpreter = chat("(fn greet () 1) (export greet)");
     let undefined = (ErrorKind::Undefined, "undefined function: #chat/nope".to_owned(), "1:1".to_owned());
     assert_eq!(failed(interpreter.call("#chat/nope", &[])), undefined);
     assert_eq!(failed(interpreter.call("#elf/greet", &[])).0, ErrorKind::Undefined);
@@ -165,7 +166,7 @@ fn a_name_with_no_function_is_undefined_at_the_call() {
 
 #[test]
 fn an_error_in_a_script_reaches_the_host_with_its_kind_message_and_place() {
-    let mut interpreter = chat("(fn reply (message)\n  (get message :text))");
+    let mut interpreter = chat("(fn reply (message)\n  (get message :text))\n(export reply)");
     let error = interpreter.call("#chat/reply", &[Value::from(3)]).unwrap_err();
     assert_eq!(
         (error.kind(), error.message(), error.place()),
@@ -176,14 +177,14 @@ fn an_error_in_a_script_reaches_the_host_with_its_kind_message_and_place() {
 
 #[test]
 fn a_call_runs_under_the_depth_limit() {
-    let mut interpreter = chat("(fn deep (n) (+ 1 (deep n)))");
+    let mut interpreter = chat("(fn deep (n) (+ 1 (deep n))) (export deep)");
     assert_eq!(failed(interpreter.call("#chat/deep", &[Value::from(0)])).0, ErrorKind::Depth);
     assert_eq!(shown(interpreter.call("+", &[Value::from(1)])), "1");
 }
 
 #[test]
 fn a_stop_from_another_thread_ends_a_called_loop() {
-    let mut interpreter = chat("(fn spin () (spin))");
+    let mut interpreter = chat("(fn spin () (spin)) (export spin)");
     let flag = interpreter.stop_flag();
     let stopped = thread::scope(|scope| {
         scope.spawn(move || flag.store(true, Ordering::Relaxed));
@@ -259,7 +260,7 @@ fn a_host_module_is_named_with_a_slash_and_is_none_of_ashlys_own() {
 #[test]
 fn a_host_function_given_again_replaces_it_for_code_compiled_before() {
     let mut interpreter = hosting();
-    interpreter.load_module("chat", "(load /host) (fn reply () (#host/generate \"hi\"))").unwrap();
+    interpreter.load_module("chat", "(load /host) (fn reply () (#host/generate \"hi\")) (export reply)").unwrap();
     interpreter.give("/host", "generate", 1..=1, |_| Ok(Value::from("again"))).unwrap();
     assert_eq!(shown(interpreter.call("#chat/reply", &[])), r#""again""#);
 }

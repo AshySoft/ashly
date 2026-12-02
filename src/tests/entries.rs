@@ -56,7 +56,7 @@ fn nothing_but_an_entry_sees_the_repls_names() {
     assert_eq!(shown(interpreter.load("(#/repl/in-module user)")), "1:1: /repl is not loaded here: #/repl/in-module");
     assert_eq!(shown(interpreter.load_entry("(macro go () '(in-module user))")), "#user/go");
     assert_eq!(shown(interpreter.load("(go)")), "1:1: misplaced in-module");
-    assert_eq!(shown(interpreter.load_module("mine", "(macro go () '(in-module 'user))")), "#mine/go");
+    assert_eq!(shown(interpreter.load_module("mine", "(export go) (macro go () '(in-module 'user))")), "#mine/go");
     assert_eq!(shown(interpreter.load_entry("(#mine/go)")), "1:1: undefined function: #mine/in-module");
     assert_eq!(entered(&["(load user3/enters)"]), "user3/enters.ash:1:1: undefined variable: user\n  called from 1:1");
     assert_eq!(load("(load /repl)"), "1:1: no standard module: /repl");
@@ -66,7 +66,7 @@ fn nothing_but_an_entry_sees_the_repls_names() {
 fn an_error_in_an_entry_is_placed_by_the_entrys_lines() {
     assert_eq!(entered(&["(load user1/foo)", "(in-module user1/foo)", "\n(first ())"]), "2:1: first of ()");
     let crossed = entered(&["(load user2/fails)", "(in-module user2/fails)", "(list\n (fails))"]);
-    assert_eq!(crossed, "user2/fails.ash:1:14: first of ()\n  called from 2:2");
+    assert_eq!(crossed, "user2/fails.ash:2:14: first of ()\n  called from 2:2");
 }
 
 #[test]

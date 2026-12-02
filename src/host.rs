@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use crate::builtins;
 use crate::error::{ANONYMOUS, Error, Fault, Position, home, is_core};
+use crate::files::Module;
 use crate::methods::{Signature, alike};
 use crate::modules::{self, CORE, OWN, REPL, USER};
 use crate::printer::culprit;
@@ -146,6 +147,13 @@ impl Interpreter {
             let Some((home, plain)) = modules::split(&name).filter(|&(home, _)| home != CORE && home != REPL) else {
                 continue;
             };
+            let exported = |known: &Module| self.symbols.find(&name).is_some_and(|name| known.exports.contains(name));
+            if !home.starts_with('/')
+                && *here.name != *home
+                && !self.modules.iter().find(|known| *known.name == *home).is_some_and(exported)
+            {
+                continue;
+            }
             names.push((name.clone(), kind));
             for (short, target) in &here.shorts {
                 if **target == *home {
@@ -195,7 +203,10 @@ impl Interpreter {
         let form = reader.form(&mut self.symbols, shorts)?;
         let rest = reader.form(&mut self.symbols, shorts)?;
         match (form, rest) {
-            (Some((_, form)), None) => Ok(form),
+            (Some((at, form)), None) => {
+                self.waiting(&form, at, source)?;
+                Ok(form)
+            }
             (None, _) => Err(unplaced(Fault::NoForms)),
             (Some(_), Some((at, more))) => Err(Fault::Unreadable(culprit(&more)).read_at(at)),
         }

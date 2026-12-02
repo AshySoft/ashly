@@ -17,8 +17,16 @@ fn load_module(interpreter: &mut Interpreter, module: &str, text: &str) -> Strin
 
 fn theirs_and_mine() -> Interpreter {
     let mut interpreter = interpreter();
-    load_module(&mut interpreter, "their", "(record wall) (fn wall-made () (wall)) (method hit (a b) 'any)");
-    load_module(&mut interpreter, "mine", "(record orc) (fn made () (orc)) (method #their/hit ([orc a] b) 'mine)");
+    load_module(
+        &mut interpreter,
+        "their",
+        "(record wall) (fn wall-made () (wall)) (method hit (a b) 'any) (export wall wall-made hit)",
+    );
+    load_module(
+        &mut interpreter,
+        "mine",
+        "(record orc) (fn made () (orc)) (method #their/hit ([orc a] b) 'mine) (export orc made)",
+    );
     interpreter
 }
 
@@ -238,13 +246,17 @@ fn another_modules_function_is_given_methods() {
 #[test]
 fn a_file_loaded_again_has_the_methods_it_defines_then() {
     let mut interpreter = theirs_and_mine();
-    load_module(&mut interpreter, "mine", "(record orc) (fn made () (orc)) (method #their/hit ([orc a] b) 'again)");
+    load_module(
+        &mut interpreter,
+        "mine",
+        "(record orc) (fn made () (orc)) (method #their/hit ([orc a] b) 'again) (export orc made)",
+    );
     assert_eq!(shown(interpreter.load(HITS)), "(any again)");
-    load_module(&mut interpreter, "their", "(method hit ([:int a] b) 'int) (method hit (a b) 'other)");
+    load_module(&mut interpreter, "their", "(method hit ([:int a] b) 'int) (method hit (a b) 'other) (export hit)");
     assert_eq!(shown(interpreter.load(HITS)), "(int again)");
-    load_module(&mut interpreter, "their", "(method hit (a b) 'last)");
+    load_module(&mut interpreter, "their", "(method hit (a b) 'last) (export hit)");
     assert_eq!(shown(interpreter.load(HITS)), "(last again)");
-    load_module(&mut interpreter, "mine", "(record orc) (fn made () (orc))");
+    load_module(&mut interpreter, "mine", "(record orc) (fn made () (orc)) (export orc made)");
     assert_eq!(shown(interpreter.load(HITS)), "(last last)");
     load_module(&mut interpreter, "their", "(fn other () 1)");
     assert_eq!(shown(interpreter.load(HITS)), "1:7: undefined function: #their/hit");
@@ -253,14 +265,14 @@ fn a_file_loaded_again_has_the_methods_it_defines_then() {
 #[test]
 fn a_function_keeps_the_methods_other_files_gave_it() {
     let mut interpreter = theirs_and_mine();
-    load_module(&mut interpreter, "their", "(fn other () 1)");
+    load_module(&mut interpreter, "their", "(fn other () 1) (export hit)");
     assert_eq!(shown(interpreter.load("(#their/hit (#mine/made) 2)")), "mine");
     let count = load_module(&mut interpreter, "their", "(method hit (a) 'one)");
     assert_eq!(count, "their.ash:1:1: methods of hit take 2 arguments");
-    load_module(&mut interpreter, "mine", "(fn made () 1)");
-    load_module(&mut interpreter, "their", "(method hit (a) 'one)");
+    load_module(&mut interpreter, "mine", "(fn made () 1) (export made)");
+    load_module(&mut interpreter, "their", "(method hit (a) 'one) (export hit)");
     assert_eq!(shown(interpreter.load("(#their/hit 2)")), "one");
-    load_module(&mut interpreter, "their", "(method hit (a b c) 'three)");
+    load_module(&mut interpreter, "their", "(method hit (a b c) 'three) (export hit)");
     assert_eq!(shown(interpreter.load("(#their/hit 1 2 3)")), "three");
 }
 
@@ -270,6 +282,6 @@ fn a_file_that_stops_on_an_error_keeps_its_methods() {
     let failed = load_module(&mut interpreter, "mine", "(record orc) (first ())");
     assert_eq!(failed, "mine.ash:1:14: first of ()");
     assert_eq!(shown(interpreter.load(HITS)), "(any mine)");
-    load_module(&mut interpreter, "mine", "(record orc) (fn made () (orc))");
+    load_module(&mut interpreter, "mine", "(record orc) (fn made () (orc)) (export orc made)");
     assert_eq!(shown(interpreter.load(HITS)), "(any any)");
 }

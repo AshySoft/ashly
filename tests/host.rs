@@ -6,6 +6,7 @@ use ashly::{Error, ErrorKind, Interpreter, Value};
 
 const CHAT: &str = r#"
 (load /host)
+(export on-message wait-forever)
 
 (fn on-message (message)
   (let ((text (get message :text)))

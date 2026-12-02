@@ -113,9 +113,9 @@ fn a_file_loaded_again_has_its_own_names_afresh() {
 #[test]
 fn a_files_own_operator_is_its_own_alone() {
     let mut interpreter = interpreter();
-    interpreter.load_module("lib", "(fn max (a b) 'lib) (macro m () `(max 1 2))").unwrap();
+    interpreter.load_module("lib", "(fn max (a b) 'lib) (macro m () `(max 1 2)) (export max m)").unwrap();
     assert_eq!(shown(interpreter.load_module("main", "(list (max 1 2) (#lib/max 1 2) (#lib/m))")), "(2 lib lib)");
-    interpreter.load_module("plain", "(macro m () `(max 1 2))").unwrap();
+    interpreter.load_module("plain", "(macro m () `(max 1 2)) (export m)").unwrap();
     assert_eq!(shown(interpreter.load_module("main", "(fn max (a b) 'main) (list (max 1 2) (#plain/m))")), "(main 2)");
 }
 

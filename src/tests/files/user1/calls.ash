@@ -1,3 +1,4 @@
+(export count helper ready use quoted calling wrap nested built named local maker counted)
 (const count 1)
 (fn helper (x) (list 'lib x))
 (fn ready () true)

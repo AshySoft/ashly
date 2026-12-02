@@ -1,3 +1,4 @@
+(export hits same both hit)
 (const hits 0)
 (fn same (x y) (#both x y))
 (fn both (x y) (= x y))

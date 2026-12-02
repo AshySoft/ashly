@@ -27,9 +27,9 @@ fn a_standard_modules_names_are_reached_only_in_a_file_that_loads_it() {
 #[test]
 fn a_template_reaches_a_standard_module_by_the_macros_file() {
     let mut interpreter = interpreter();
-    interpreter.load_module("lib/dice", "(load /random) (macro roll () `(#random/int 0))").unwrap();
+    interpreter.load_module("lib/dice", "(load /random) (macro roll () `(#random/int 0)) (export roll)").unwrap();
     assert_eq!(shown(interpreter.load("(#lib/dice/roll)")), "0");
-    interpreter.load_module("lib/coin", "(macro flip () '(#/random/int 1))").unwrap();
+    interpreter.load_module("lib/coin", "(macro flip () '(#/random/int 1)) (export flip)").unwrap();
     assert_eq!(
         shown(interpreter.load("(load /random)\n(#lib/coin/flip)")),
         "2:1: /random is not loaded here: #/random/int"

@@ -1,3 +1,4 @@
+(export tag single all helped by-helper own calling)
 (macro tag (x) `(list 'walk ,x))
 (macro single (form) `',(expand form))
 (macro all (form) `',(expand-all form))

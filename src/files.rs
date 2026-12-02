@@ -20,6 +20,9 @@ pub(crate) struct Module {
     pub(crate) methods: HashMap<Symbol, Vec<Signature>>,
     pub(crate) shadows: HashSet<String>,
     pub(crate) cores: HashSet<Symbol>,
+    pub(crate) exports: HashSet<Symbol>,
+    pub(crate) exported: HashSet<Symbol>,
+    pub(crate) promised: Vec<(Symbol, Position)>,
     pub(crate) loaded: bool,
     pub(crate) hosted: bool,
     progress: Option<Progress>,
@@ -42,6 +45,9 @@ impl Module {
             methods: HashMap::new(),
             shadows: HashSet::new(),
             cores: HashSet::new(),
+            exports: HashSet::new(),
+            exported: HashSet::new(),
+            promised: Vec::new(),
             loaded: false,
             hosted: false,
             progress: None,
@@ -79,6 +85,8 @@ impl Interpreter {
             module.types.clear();
             module.methods.clear();
             module.cores.clear();
+            module.exported.clear();
+            module.promised.clear();
         }
     }
 
@@ -87,6 +95,8 @@ impl Interpreter {
         module.forget_shorts();
         module.shadows.clear();
         module.cores.clear();
+        module.exported.clear();
+        module.promised.clear();
         module.loaded = true;
         module.progress = Some(Progress::Loading);
     }
@@ -156,6 +166,13 @@ impl Interpreter {
         self.load_forms(source, &text, depth).map_err(|error| error.called_from(at))?;
         self.forget_parts(source);
         self.module_mut(source).progress = Some(Progress::Loaded);
-        Ok(())
+        self.finished(source)
+    }
+
+    pub(crate) fn finished(&mut self, source: u32) -> Result<(), Error> {
+        let module = self.module_mut(source);
+        module.exports = module.exported.clone();
+        let name = Rc::clone(&module.name);
+        self.check_deferred(&name)
     }
 }

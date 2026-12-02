@@ -5,7 +5,7 @@ fn rooted() -> Interpreter {
     Interpreter::new("src/tests/files", DEPTH_LIMIT)
 }
 
-const COUNTED: &str = "(let ((n 0)) (fn loaded () (set n (+ n 1))) (fn loads () n))";
+const COUNTED: &str = "(let ((n 0)) (fn loaded () (set n (+ n 1))) (fn loads () n)) (export loaded loads)";
 
 fn main(text: &str) -> String {
     shown(rooted().load_module("main", text)).replace("src/tests/files/", "")
@@ -247,7 +247,12 @@ fn a_relative_name_is_read_as_its_whole_one_wherever_it_is_written() {
 #[test]
 fn a_relative_name_in_a_macro_is_found_from_the_macros_file() {
     let mut interpreter = rooted();
-    interpreter.load_module("inner/uses", "(macro use () '(load ./up)) (macro use-of (name) `(load ,name))").unwrap();
+    interpreter
+        .load_module(
+            "inner/uses",
+            "(macro use () '(load ./up)) (macro use-of (name) `(load ,name)) (export use use-of)",
+        )
+        .unwrap();
     assert_eq!(shown(interpreter.load_module("user1/mine", "(#inner/uses/use) '#up/a")), "#inner/up/a");
     assert_eq!(shown(interpreter.load_module("user1/mine", "(#inner/uses/use-of ./foo) '#foo/a")), "#user1/foo/a");
 }
@@ -265,7 +270,7 @@ fn a_name_of_a_module_at_the_root_is_no_short_name_of_another() {
     assert_eq!(main("(load user1/foo :as user)"), root("user"));
     assert_eq!(main("(load late) (#late/nothing)"), "main.ash:1:13: undefined function: #late/nothing");
     let mut interpreter = rooted();
-    interpreter.load_module("foo", "(fn same (x y) 'root)").unwrap();
+    interpreter.load_module("foo", "(fn same (x y) 'root) (export same)").unwrap();
     assert_eq!(
         shown(interpreter.load_module("main", "(load user1/foo)")),
         "src/tests/files/main.ash:1:1: foo is a module at the root, use :as for another name"
@@ -285,7 +290,7 @@ fn a_module_loads_again_in_the_hosts_next_load() {
     let mut interpreter = rooted();
     interpreter.load_module("main", COUNTED).unwrap();
     for _ in 0..2 {
-        interpreter.load_module("main", "(load elf)").unwrap();
+        interpreter.load_module("main", "(export loaded loads) (load elf)").unwrap();
     }
     assert_eq!(shown(interpreter.load("(#main/loads)")), "2");
 }
@@ -329,11 +334,11 @@ fn a_reader_error_in_a_module_lists_the_load_too() {
 
 #[test]
 fn an_error_in_a_function_a_module_defined_lists_only_the_call() {
-    let expected = "late.ash:1:13: first of ()\n  called from main.ash:2:1";
+    let expected = "late.ash:2:13: first of ()\n  called from main.ash:2:1";
     assert_eq!(main("(load late)\n(#late/late)"), expected);
     assert_eq!(
         main("(load inner/up)\n(#up/up)"),
-        expected.replace("main.ash:2:1", "inner/up.ash:2:11\n  called from main.ash:2:1")
+        expected.replace("main.ash:2:1", "inner/up.ash:3:11\n  called from main.ash:2:1")
     );
 }
 

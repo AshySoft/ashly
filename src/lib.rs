@@ -113,6 +113,7 @@ pub struct Interpreter {
     entering: bool,
     history: Option<Vec<Value>>,
     definitions: HashMap<Symbol, Vec<Definition>>,
+    deferred: Vec<(Symbol, Position)>,
     end: Symbol,
 }
 
@@ -143,6 +144,7 @@ impl Interpreter {
             entering: false,
             history: None,
             definitions: HashMap::new(),
+            deferred: Vec::new(),
             end: Symbol::fresh("end"),
         };
         interpreter.modules[0].loaded = true;
@@ -265,6 +267,7 @@ impl Interpreter {
         self.open(source);
         let loaded = self.load_source(source, text)?;
         self.forget_parts(source);
+        self.finished(source).map_err(|error| error.placed(&self.paths))?;
         Ok(loaded)
     }
 
@@ -286,6 +289,7 @@ impl Interpreter {
     fn load_read(&mut self, mut reader: Reader, mut source: u32, depth: usize) -> Result<Value, Error> {
         let mut last = None;
         while let Some((at, form)) = reader.form(&mut self.symbols, &self.modules[home(source)].shorts)? {
+            self.check_written(&form, at, source)?;
             let shadows = self.module(source).shadows.clone();
             match Analyzer::new(self, source, depth).top_level(&form, at) {
                 Ok(value) => last = Some(value),
@@ -295,10 +299,12 @@ impl Interpreter {
                 }
             }
             if self.entering && depth == 0 && source != self.prompt_source() {
+                self.keep_promises(source)?;
                 source = self.prompt_source();
                 reader.move_to(source);
             }
         }
+        self.keep_promises(source)?;
         last.ok_or_else(|| Fault::NoForms.at(Position::start(source)))
     }
 

@@ -9,6 +9,7 @@ mod core_text;
 mod disassembly;
 mod embedding;
 mod entries;
+mod exports;
 mod field_types;
 mod file;
 mod files;

@@ -814,11 +814,14 @@ user> (list (greet 'boss) (greet "guard"))
 Every file is a module, named by its path from the project's root without `.ash`. Here are two files. `game.ash` loads the module beside it with `./`:
 
 ```ashly,name=tools/text.ash
+(export greeting shout)
 (const greeting "hello")
 (fn shout (text) (up-case text))
+(fn whisper (text) (down-case text))
 ```
 
 ```ashly,name=game.ash
+(export intro)
 (load ./tools/text)
 (fn intro () (#text/shout #text/greeting))
 ```
@@ -849,6 +852,15 @@ user> (#game/missing)
 1:1: undefined function: #game/missing
 ```
 
+A module offers only the names its [`export`](@/core-reference.md#export) lists. Every other name it defines is its own, and naming one from another module is an error, in code or quoted:
+
+```ashly-repl
+user> (#text/whisper "HI")
+1:1: private: #tools/text/whisper
+user> '#text/whisper
+1:1: private: #tools/text/whisper
+```
+
 Inside a file, a plain name means a local variable, then the file's own definition, then core's, and `#/` always means core's. Modules whose names start with a slash are the [standard library](@/standard-library.md), which a file loads the same way:
 
 ```ashly-repl
@@ -867,11 +879,13 @@ A few habits make Ashly easier to work with. The first section covers working at
 Every definition can be replaced while your program runs. Defining a function again at the REPL replaces it everywhere it is called, so you can fix one function and try it at once. `in-module` moves the REPL into a module you have loaded, where its names are plain and new definitions are its own. The prompt shows which module you're in:
 
 ```ashly,name=tools/text.ash
+(export greeting shout)
 (const greeting "hello")
 (fn shout (text) (up-case text))
 ```
 
 ```ashly,name=game.ash
+(export intro)
 (load ./tools/text)
 (fn intro () (#text/shout #text/greeting))
 ```

@@ -150,6 +150,9 @@ pub(crate) enum Fault {
     NoMatch(Culprit),
     UndefinedVariable(Culprit),
     UndefinedFunction(Culprit),
+    Private(Culprit),
+    ExportedTwice(Culprit),
+    NotDefinedToExport(Culprit),
     ArgumentCount(Culprit),
     NotAKeyword(Culprit),
     NotASymbolOrString(Culprit),
@@ -303,13 +306,15 @@ impl Fault {
             | Self::NoMethods(_)
             | Self::MethodCount(..)
             | Self::DefinedTwice(_)
+            | Self::ExportedTwice(_)
+            | Self::NotDefinedToExport(_)
             | Self::RecordTooLarge(_)
             | Self::BigField(_)
             | Self::ByWidth(_)
             | Self::CoreGroup(_)
             | Self::CircularGroup(_)
             | Self::BelowOne(_) => ErrorKind::Definition,
-            Self::UndefinedVariable(_) | Self::UndefinedFunction(_) => ErrorKind::Undefined,
+            Self::UndefinedVariable(_) | Self::UndefinedFunction(_) | Self::Private(_) => ErrorKind::Undefined,
             Self::ArgumentCount(_)
             | Self::NotAKeyword(_)
             | Self::NoKeywordValue(_)
@@ -533,6 +538,9 @@ impl Display for Fault {
             Self::NoBlock(name) => write!(f, "no enclosing block: {name}"),
             Self::UndefinedVariable(name) => write!(f, "undefined variable: {name}"),
             Self::UndefinedFunction(name) => write!(f, "undefined function: {name}"),
+            Self::Private(name) => write!(f, "private: {name}"),
+            Self::ExportedTwice(name) => write!(f, "exported twice: {name}"),
+            Self::NotDefinedToExport(name) => write!(f, "exported but not defined: {name}"),
             Self::ArgumentCount(name) => write!(f, "wrong number of arguments: {name}"),
             Self::NotAKeyword(value) => write!(f, "not a keyword: {value}"),
             Self::NotANumberOrRecord(value) => write!(f, "not of type :number or a record: {value}"),

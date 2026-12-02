@@ -47,6 +47,9 @@ user> (twice limit)
 [`(load module :as short)`](#load)
 : Loads a file under another short name
 
+[`(export name...)`](#export)
+: Lets other modules reach some of a module's names
+
 These stand at the top of a script. A definition gives its full name, which is the module's name and the plain one, as in `#user/twice`. Text given with `-e` or typed at a prompt is the module `user`.
 
 ### `(fn name (parameter...) form more...)` {#fn}
@@ -191,6 +194,7 @@ A name starting with a slash names a module of the standard library, which comes
 A program embedding Ashly can give its scripts modules of its own, named with a slash and loaded the same way. It can also leave out modules of the standard library, and loading one it left out is an error.
 
 ```ashly,name=user1/dice.ash
+(export double)
 (fn double (n) (* n 2))
 ```
 
@@ -199,6 +203,29 @@ A program embedding Ashly can give its scripts modules of its own, named with a 
 (#dice/double 4)         ; 8
 (load user1/dice :as d)  ; true
 (#d/double 5)            ; 10
+```
+
+### `(export name...)` {#export}
+
+Special form, at the top of a script only. Lets other modules reach the names given, and gives `true`. Each is a name the file defines, as a function, a macro, a constant, a record type with its making function, or a type group. A module offers nothing it does not export, and another module naming one of its other names is the error `private`, whether in code, quoted or made with [`symbol`](#symbol).
+
+Code a module wrote may use all of its names wherever that code runs, so a macro's [template](#backquote) calls the macro's own helpers in the file using it. A name another module only holds as a value, as one taken from what [`expand`](#expand) gives, is data: calling it or putting it into code is the same error. At the prompt inside a module, after [`in-module`](@/standard-library.md#in-module), you write as that module and reach all of its names.
+
+A file's exports are those of its last load to finish, so loading it again with fewer takes the others back. Two modules may name each other's exports while they load each other, since a name of a module still loading is checked when it finishes.
+
+```ashly,name=user1/coins.ash
+(export flip sides)
+(const sides '(heads tails))
+(fn flip (n) (nth sides (rem n 2)))
+(fn weight () 1)
+```
+
+```ashly
+(load user1/coins)  ; true
+(#coins/flip 3)     ; tails
+#coins/sides        ; (heads tails)
+(#coins/weight)     ; error: private: #user1/coins/weight
+'#coins/weight      ; error: private: #user1/coins/weight
 ```
 
 ### Names {#names}

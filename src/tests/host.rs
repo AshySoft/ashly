@@ -41,7 +41,8 @@ fn a_form_loaded_at_a_place_is_placed_in_its_modules_file() {
 
 #[test]
 fn completions_are_a_modules_own_names_and_every_loaded_modules_by_its_names() {
-    let interpreter = rooted(&["(load user1/foo)", "(in-module user1/foo)", "(load ./calls)", "(record dot)"]);
+    let interpreter =
+        rooted(&["(load user1/foo)", "(in-module user1/foo)", "(load ./calls)", "(record dot) (export dot)"]);
     let picked = |module: &str| -> Vec<String> {
         let names = interpreter.completions(module).unwrap_or_default();
         let picked =
@@ -81,9 +82,9 @@ fn a_form_loaded_at_a_place_begins_its_module() {
 #[test]
 fn definitions_are_found_as_the_module_reads_the_name() {
     let mut interpreter = rooted(&["(load user1/foo)", "(fn g () 1)"]);
-    assert_eq!(found(&mut interpreter, "user1/foo", "same"), ["src/tests/files/user1/foo.ash:2:1"]);
-    assert_eq!(found(&mut interpreter, "user1/foo", "hits"), ["src/tests/files/user1/foo.ash:1:1"]);
-    assert_eq!(found(&mut interpreter, "user", "#foo/hit"), ["src/tests/files/user1/foo.ash:4:1"]);
+    assert_eq!(found(&mut interpreter, "user1/foo", "same"), ["src/tests/files/user1/foo.ash:3:1"]);
+    assert_eq!(found(&mut interpreter, "user1/foo", "hits"), ["src/tests/files/user1/foo.ash:2:1"]);
+    assert_eq!(found(&mut interpreter, "user", "#foo/hit"), ["src/tests/files/user1/foo.ash:5:1"]);
     assert_eq!(found(&mut interpreter, "user", "g"), ["prompt user 1:1"]);
     assert_eq!(found(&mut interpreter, "user", "nope"), Vec::<String>::new());
 }

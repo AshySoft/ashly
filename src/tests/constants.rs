@@ -61,16 +61,19 @@ fn an_entry_or_a_form_loaded_at_a_place_reads_what_an_earlier_load_defined() {
     interpreter.load_entry("(const a 1)").unwrap();
     assert_eq!(shown(interpreter.load_entry("(fn f () a) (f)")), "1");
     interpreter.load_entry("(load user1/foo)").unwrap();
-    assert_eq!(shown(interpreter.load_at("user1/foo", 5, 1, "(fn more () (+ hits 1))")), "#user1/foo/more");
+    assert_eq!(
+        shown(interpreter.load_at("user1/foo", 5, 1, "(export more) (fn more () (+ hits 1))")),
+        "#user1/foo/more"
+    );
     assert_eq!(shown(interpreter.load_entry("(#foo/more)")), "1");
 }
 
 #[test]
 fn code_compiled_before_a_constant_is_defined_again_keeps_the_old_value() {
     let mut interpreter = rooted();
-    interpreter.load_module("lib", "(const v 1)").unwrap();
-    interpreter.load_module("main", "(fn f () #lib/v)").unwrap();
-    interpreter.load_module("lib", "(const v 2)").unwrap();
+    interpreter.load_module("lib", "(const v 1) (export v)").unwrap();
+    interpreter.load_module("main", "(fn f () #lib/v) (export f)").unwrap();
+    interpreter.load_module("lib", "(const v 2) (export v)").unwrap();
     assert_eq!(shown(interpreter.load("(list (#main/f) #lib/v)")), "(1 2)");
 }
 

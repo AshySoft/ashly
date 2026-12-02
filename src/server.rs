@@ -322,7 +322,7 @@ mod tests {
         let answers = served(&requests, None);
         let expected = [
             r##"(:ok 1 "#user1/foo/hit")"##,
-            r#"(:ok 2 ((:file "src/tests/files/user1/foo.ash" 2 1)))"#,
+            r#"(:ok 2 ((:file "src/tests/files/user1/foo.ash" 3 1)))"#,
             "(:ok 3 t)",
             r##"(:ok 4 "(+ #user1/foo/hits 1)")"##,
             r#"(:error 5 "not loaded: user9/none")"#,

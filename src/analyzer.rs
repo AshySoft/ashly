@@ -17,7 +17,7 @@ use crate::value::{Cons, Float, Spot, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 use crate::{Interpreter, Operator};
 
-pub(crate) const RESERVED: [&str; 21] = [
+pub(crate) const RESERVED: [&str; 22] = [
     "quote",
     "backquote",
     "vector-of",
@@ -33,6 +33,7 @@ pub(crate) const RESERVED: [&str; 21] = [
     "for",
     "while",
     "load",
+    "export",
     "fn",
     "const",
     "macro",
@@ -298,8 +299,28 @@ impl<'a> Analyzer<'a> {
         match self.special_form(cell, operator, self.home(cell)) {
             Some("begin") => self.forms(cell, at),
             Some("load") => self.load(cell, at),
+            Some("export") => self.export(cell, at),
             _ => self.run(form, at),
         }
+    }
+
+    fn export(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
+        let names: Vec<&Value> = items(&cell.rest).collect();
+        if names.is_empty() {
+            return malformed("export", at);
+        }
+        for written in names {
+            let full = self.defined(name(written, at)?, at)?;
+            let module = self.interpreter.module_mut(self.source);
+            if !module.exported.insert(full.clone()) {
+                return fail(Fault::ExportedTwice(self.named(&full)), at);
+            }
+            if !module.is_loading() {
+                module.exports.insert(full.clone());
+            }
+            module.promised.push((full, at));
+        }
+        Ok(Value::True)
     }
 
     fn load(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
@@ -645,12 +666,21 @@ impl<'a> Analyzer<'a> {
 
     fn operator_name(&mut self, name: &Symbol, source: u32, at: Position) -> Analysis<Symbol> {
         placed(self.interpreter.reaches(name, source), at)?;
+        self.exposed(name, source, at)?;
         placed(self.interpreter.operator_name(name, source), at)
     }
 
     fn variable_name(&mut self, name: &Symbol, at: Position) -> Analysis<Symbol> {
         placed(self.interpreter.reaches(name, self.written), at)?;
+        self.exposed(name, self.written, at)?;
         placed(self.interpreter.variable_name(name, &self.module), at)
+    }
+
+    fn exposed(&mut self, name: &Symbol, source: u32, at: Position) -> Analysis<()> {
+        if !placed(self.interpreter.exposes(name, source), at)? {
+            self.interpreter.deferred.push((name.clone(), at));
+        }
+        Ok(())
     }
 
     fn special_form(&mut self, cell: &Cons, operator: &Symbol, home: Home) -> Option<&'static str> {
@@ -1574,7 +1604,7 @@ fn misplaced(cell: &Cons, form: &'static str, at: Position, place: Place) -> Ana
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
         "method" => place == Place::Inner,
         "const" | "macro" | "record" | "type-group" => place != Place::TopLevel,
-        "load" => true,
+        "load" | "export" => true,
         _ => false,
     };
     if misplaced { fail(Fault::Misplaced(form), at) } else { Ok(()) }
