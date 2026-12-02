@@ -298,7 +298,7 @@
     ("put-nth" "(put-nth sequence index value)")
     ("quote" "(quote form)")
     ("range" "(range first last :by 1)")
-    ("record" "(record name field...)")
+    ("record" "(record name field...)" "(record (name :maker maker) field...)")
     ("reduce" "(reduce function series start)")
     ("rem" "(rem number divisor)")
     ("remove" "(remove function series)")
@@ -395,9 +395,13 @@ The ashly names check keeps them current.")
   "A regular expression matching a number as the reader reads one.")
 
 (defconst ashly--definition
-  (concat "(\\(?:#/\\)?\\(?:fn\\|macro\\|method\\|record\\)[ \t\n]+#?\\(?:[^][(){}\"'`,; \t\n/]*/\\)?\\("
-          ashly--name "\\)")
-  "A regular expression matching a definition, its name in group 1.")
+  (let ((own "#?\\(?:[^][(){}\"'`,; \t\n/]*/\\)?"))
+    (concat "(\\(?:#/\\)?\\(?:\\(?:fn\\|macro\\|method\\|record\\)[ \t\n]+" own "\\(?1:" ashly--name "\\)"
+            "\\|record[ \t\n]+([ \t\n]*" own "\\(?2:" ashly--name "\\)"
+            "\\(?:[ \t\n]+:maker[ \t\n]+" own "\\(?1:" ashly--name "\\)\\)?[ \t\n]*)\\)"))
+  "A regular expression matching a definition.
+The name of the operator it defines is in group 1, or in group 2 for a
+record whose name is written in a list without a maker.")
 
 (defconst ashly--core-macro-call
   (concat "(\\(#/\\)?\\(" (regexp-opt ashly-core-macros) "\\)\\_>")
@@ -425,7 +429,7 @@ The ashly names check keeps them current.")
           (goto-char (point-min))
           (while (re-search-forward ashly--definition nil t)
             (unless (save-excursion (nth 8 (syntax-ppss (match-beginning 0))))
-              (push (match-string-no-properties 1) names)))
+              (push (or (match-string-no-properties 1) (match-string-no-properties 2)) names)))
           (goto-char (point-min))
           (while (re-search-forward "(\\(?:#/\\)?flet\\_>" nil t)
             (let ((open (match-beginning 0)))
@@ -669,6 +673,11 @@ the part of a binding it is: `params', `binding', `bindings', `function',
   (concat "(\\(#/\\)?\\(record\\|type-group\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
   "A regular expression matching a type's definition and its name.")
 
+(defconst ashly--record-form
+  (concat "(\\(#/\\)?\\(record\\)\\_>[ \t\n]+([ \t\n]*\\(" ashly--name "\\)"
+          "\\(?:[ \t\n]+:maker[ \t\n]+\\(" ashly--name "\\)\\)?")
+  "A regular expression matching a record's name written in a list and its maker.")
+
 (defconst ashly--special-form
   (concat "(\\(#/\\)?\\(" (regexp-opt (append ashly-special-forms ashly-defining-forms)) "\\)\\_>")
   "A regular expression matching a special or defining form, any `#/' in group 1.")
@@ -689,6 +698,10 @@ the part of a binding it is: `params', `binding', `bindings', `function',
   "Find the next evaluated type definition before LIMIT."
   (ashly--match-core-call ashly--type-form limit))
 
+(defun ashly--match-record-form (limit)
+  "Find the next evaluated record whose name is written in a list before LIMIT."
+  (ashly--match-core-call ashly--record-form limit))
+
 (defun ashly--match-special-form (limit)
   "Find the next evaluated special or defining form before LIMIT."
   (ashly--match-core-call ashly--special-form limit))
@@ -701,6 +714,7 @@ the part of a binding it is: `params', `binding', `bindings', `function',
   `((ashly--match-definition-form (2 'font-lock-keyword-face) (3 'ashly-definition-face))
     (ashly--match-constant-form (2 'font-lock-keyword-face) (3 'font-lock-constant-face))
     (ashly--match-type-form (2 'font-lock-keyword-face) (3 'font-lock-type-face))
+    (ashly--match-record-form (2 'font-lock-keyword-face) (3 'font-lock-type-face) (4 'ashly-definition-face nil t))
     (ashly--match-special-form (2 'font-lock-keyword-face))
     (ashly--match-core-macro (2 'font-lock-keyword-face))
     (ashly--match-core-function (2 'ashly-core-function-face))

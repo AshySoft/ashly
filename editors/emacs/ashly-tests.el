@@ -118,6 +118,10 @@
   (should (equal (ashly-tests-faces-of "(method + ([:string a] b) a) (+ \"a\" 1) (#/+ 1 2)" "+")
                  '(ashly-definition-face nil ashly-core-function-face)))
   (should (equal (ashly-tests-faces-of "(record vector x) (vector :x 1)" "vector") '(font-lock-type-face nil)))
+  (should (equal (ashly-tests-faces-of "(record (vector) x) (vector :x 1)" "vector") '(font-lock-type-face nil)))
+  (should (equal (ashly-tests-faces-of "(record (vector :maker vec) x) (vector :uint8 [1])" "vector")
+                 '(font-lock-type-face ashly-core-function-face)))
+  (should (equal (ashly-tests-faces-of "(record (p :maker vector) x) (vector :x 1)" "vector") '(ashly-definition-face nil)))
   (should (equal (ashly-tests-faces-of "\"(fn int64 () 1)\" ; (fn int64 () 1)\n(int64 2)" "int64 2")
                  '(ashly-core-function-face))))
 
@@ -194,6 +198,9 @@
 (ert-deftest ashly-highlights-what-a-definition-names ()
   (should (eq (ashly-tests-face-at "(const hits 0)" "hits") 'font-lock-constant-face))
   (should (eq (ashly-tests-face-at "(record point x)" "point") 'font-lock-type-face))
+  (should (eq (ashly-tests-face-at "(record (point :maker new) x)" "point") 'font-lock-type-face))
+  (should (eq (ashly-tests-face-at "(record (point :maker new) x)" "new") 'ashly-definition-face))
+  (should (eq (ashly-tests-face-at "(record (point :maker new) x)" ":maker") 'font-lock-builtin-face))
   (should (eq (ashly-tests-face-at "(fn (x) x)" "fn") 'font-lock-keyword-face))
   (should-not (ashly-tests-face-at "(fn (x) x)" "x")))
 
