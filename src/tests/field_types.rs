@@ -33,7 +33,7 @@ fn a_held_field_refuses_a_value_its_type_refuses() {
     each(&[
         ("(record p (s :string)) (list (p :s \"a\") (p :s 5))", "1:41: not of type :string: 5, in field :s"),
         ("(record p (s :string)) (list (put (p) :s \"a\") (with (p) {:s 5}))", "1:47: not of type :string: 5"),
-        ("(record p (i :int)) (list (p :i (expt 2 70)) (p :i 1.5))", "1:46: not of type :int: 1.5, in field :i"),
+        ("(record p (i :int)) (list (p :i (pow 2 70)) (p :i 1.5))", "1:45: not of type :int: 1.5, in field :i"),
         ("(record p (f :float)) (list (p :f 2.5) (p :f 1))", "1:40: not of type :float: 1, in field :f"),
         (
             "(record p (g :generator)) (list (p :g (generator 1)) (p :g (fn (x) x)))",

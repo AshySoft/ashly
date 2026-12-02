@@ -179,7 +179,7 @@ fn a_generator_of_a_series_steps_through_it_and_every_reader_shares_its_place() 
             "(1 2 (3) (5 4) end)",
         ),
         ("(let ((g (generator '(1 2 3)))) (list (collect (zip '(a b) g)) (next g)))", "(((a 1) (b 2)) 3)"),
-        ("(let ((g (generator (expt 2 70)))) (list (next g) (next g)))", "(0 1)"),
+        ("(let ((g (generator (pow 2 70)))) (list (next g) (next g)))", "(0 1)"),
         ("(let ((g (generator '(1)))) (list g (next g)))", "(#[generator in #/generator] 1)"),
         ("(call (generator '(1 2)))", "2:1: wrong number of arguments: fn"),
         ("(let ((g (generator '(1 2)))) (call g 1 2))", "2:31: wrong number of arguments: fn"),

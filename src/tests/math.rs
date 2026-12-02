@@ -149,11 +149,11 @@ fn an_integer_beside_a_float32_becomes_the_nearest_float32_first() {
             "(0.000000003275228f 38.106716f)",
         ),
         (
-            "(#math/log (expt 10 39) :base 2.0f)",
+            "(#math/log (pow 10 39) :base 2.0f)",
             "1:1: float out of range: 1_000_000_000_000_000_000_000_000_000_000_000_000_000",
         ),
         (
-            "(#math/atan 1.0f :x (expt 10 39))",
+            "(#math/atan 1.0f :x (pow 10 39))",
             "1:1: float out of range: 1_000_000_000_000_000_000_000_000_000_000_000_000_000",
         ),
     ]);
@@ -183,8 +183,8 @@ fn log_takes_a_base() {
         ("(#math/log 1 :base 0.5)", "0.0"),
         ("(#math/log 125 :base 5.0)", "3.0"),
     ]);
-    each(&[("(every? (fn (n) (= (#math/log (expt 10 n) :base 10) (float64 n))) 19)", "true")]);
-    each(&[("(every? (fn (n) (= (#math/log (expt 2 n) :base 2) (float64 n))) 63)", "true")]);
+    each(&[("(every? (fn (n) (= (#math/log (pow 10 n) :base 10) (float64 n))) 19)", "true")]);
+    each(&[("(every? (fn (n) (= (#math/log (pow 2 n) :base 2) (float64 n))) 63)", "true")]);
 }
 
 #[test]
@@ -205,5 +205,5 @@ fn log_of_what_has_no_logarithm_is_an_error() {
 
 #[test]
 fn log_of_an_integer_past_the_greatest_float_is_out_of_range() {
-    assert_eq!(math("(#math/log (expt 10 400))"), format!("1:1: float out of range: 10{}", "_000".repeat(133)));
+    assert_eq!(math("(#math/log (pow 10 400))"), format!("1:1: float out of range: 10{}", "_000".repeat(133)));
 }

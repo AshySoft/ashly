@@ -254,7 +254,7 @@ fn put_nth_gives_a_list_or_a_vector_with_a_value_at_a_position() {
         ("(put-nth '(a b) 2 'x)", "1:1: no such element: 2"),
         ("(put-nth '(a b) -1 'x)", "1:1: no such element: -1"),
         ("(put-nth () 0 'x)", "1:1: no such element: 0"),
-        ("(put-nth '(a) (expt 2 64) 'x)", "1:1: no such element: 18_446_744_073_709_551_616"),
+        ("(put-nth '(a) (pow 2 64) 'x)", "1:1: no such element: 18_446_744_073_709_551_616"),
         ("(put-nth '(a) 'b 'x)", "1:1: not of type :int: b"),
         ("(put-nth [1] 1 2)", "1:1: no such element: 1"),
         ("(put-nth [1] 0 'a)", "1:1: not of type :number: a"),

@@ -264,7 +264,7 @@ fn type_group_tells_a_group_from_a_type_and_from_anything_else() {
 #[test]
 fn series_holds_every_type_for_goes_over() {
     each(&[(
-        "(map (fn (x) (type? x :series)) (list '(1) [1] {} \"s\" 5 (expt 2 70) (generator 1) 1.5 'a (fn (x) x) g true))",
+        "(map (fn (x) (type? x :series)) (list '(1) [1] {} \"s\" 5 (pow 2 70) (generator 1) 1.5 'a (fn (x) x) g true))",
         "(true true true true true true true false false false false false)",
     )]);
 }

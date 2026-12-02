@@ -97,7 +97,7 @@ There are no fractions, so dividing two integers truncates. Integers grow as lar
 ```ashly-repl
 user> (/ 7 2)
 3
-user> (expt 2 100)
+user> (pow 2 100)
 1_267_650_600_228_229_401_496_703_205_376
 ```
 

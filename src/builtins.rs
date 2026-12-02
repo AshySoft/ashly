@@ -478,7 +478,7 @@ pub(crate) const CORE: [(&str, Builtin); 108] = [
     ("floor", Builtin::Floor),
     ("round", Builtin::Round),
     ("int", Builtin::Int),
-    ("expt", Builtin::Power),
+    ("pow", Builtin::Power),
     ("min", Builtin::Extreme(Comparison::Less)),
     ("max", Builtin::Extreme(Comparison::Greater)),
     ("sqrt", Builtin::Real(f64::sqrt, Domain::FromZero)),

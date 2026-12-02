@@ -143,7 +143,7 @@ fn fill_makes_a_vector_of_one_value_at_every_position() {
         ("(fill :uint8 2 :with 1.5)", "1:1: not of type :int: 1.5"),
         ("(fill :int 2)", "1:1: not a vector's type: :int"),
         ("(fill :float 2)", "1:1: not a vector's type: :float"),
-        ("(fill :uint8 (expt 10 30))", "1:1: vector too long"),
+        ("(fill :uint8 (pow 10 30))", "1:1: vector too long"),
     ]);
 }
 
@@ -162,7 +162,7 @@ fn a_position_reads_an_element() {
         ("(get [1 2] 2)", "1:1: no such element: 2"),
         ("(nth [1 2] -1)", "1:1: no such element: -1"),
         ("(get-each [1 2] 0 9)", "1:1: no such element: 9"),
-        ("(nth [1 2] (expt 2 64))", "1:1: no such element: 18_446_744_073_709_551_616"),
+        ("(nth [1 2] (pow 2 64))", "1:1: no such element: 18_446_744_073_709_551_616"),
         ("(get [1 2] 'a)", "1:1: not of type :int: a"),
         ("(get [1 2] 1.0)", "1:1: not of type :int: 1.0"),
         ("(has-key? [1 2] 'a)", "1:1: not of type :int: a"),
@@ -431,7 +431,7 @@ fn arithmetic_of_vectors_gives_the_firsts_type() {
             "([:uint64 18_446_744_073_709_551_615] [:uint64 0])",
         ),
         (
-            "(list (+ [1] (expt 2 64) (- (expt 2 64))) (* [:float64 2] (expt 2 64)))",
+            "(list (+ [1] (pow 2 64) (- (pow 2 64))) (* [:float64 2] (pow 2 64)))",
             "([1] [36_893_488_147_419_103_000.0])",
         ),
         ("(+ [:uint8 1 200] [:uint8 100 100])", "1:1: out of range for uint8: 300"),
@@ -473,7 +473,7 @@ fn arithmetic_of_long_vectors_reaches_every_position() {
 fn broadcast_calls_a_function_at_every_position() {
     each(&[
         (
-            "(list (broadcast 'sqrt [1 4 9]) (broadcast 'expt [1 2 3] 2) (broadcast 'expt 2 [1 2 3]))",
+            "(list (broadcast 'sqrt [1 4 9]) (broadcast 'pow [1 2 3] 2) (broadcast 'pow 2 [1 2 3]))",
             "([1.0 2.0 3.0] [1 4 9] [2 4 8])",
         ),
         ("(broadcast (fn (x y) (if (> x y) x y)) [1 5] [4 2])", "[4 5]"),
@@ -533,7 +533,7 @@ fn functions_from_numbers_to_a_number_go_position_by_position() {
             "([1.0 2.0 3.0] [0.0 3.0] [3.0 1.0] [0.0] [:float64])",
         ),
         (
-            "(list (expt [1 2 3] 2) (expt 2 [1 2 3]) (expt [2.0 3.0] -1) (expt [2 3] [2 3]))",
+            "(list (pow [1 2 3] 2) (pow 2 [1 2 3]) (pow [2.0 3.0] -1) (pow [2 3] [2 3]))",
             "([1 4 9] [2 4 8] [0.5 0.3333333333333333] [4 27])",
         ),
         (
@@ -593,8 +593,8 @@ fn what_gives_no_number_does_not_go_into_vectors() {
         ("(#bits/wide* [1] 2)", "1:1: not of type :int: [1]"),
         ("(abs [1] [2])", "1:1: wrong number of arguments: abs"),
         ("(abs [:int64] [:int64])", "1:1: wrong number of arguments: abs"),
-        ("(expt [1 2] [1])", "1:1: lengths differ: 2 and 1"),
-        ("(expt [1 2] 'a)", "1:1: not of type :number: a"),
+        ("(pow [1 2] [1])", "1:1: lengths differ: 2 and 1"),
+        ("(pow [1 2] 'a)", "1:1: not of type :number: a"),
         ("(sqrt [4 -1])", "1:1: below 0: -1"),
         ("(abs [:int8 -128])", "1:1: out of range for int8: 128"),
         ("(max [1] \"a\")", "1:1: can't be ordered: \"a\""),
@@ -607,16 +607,16 @@ fn what_gives_no_number_does_not_go_into_vectors() {
 fn a_call_on_empty_vectors_is_checked_as_any_other() {
     each(&[
         (
-            "(list (expt [:int64] -1) (#math/log [:int64] :base 1) (#math/log [:int64] :base [:int64]) (#math/acosh [:int64]) (uint8 [:int64]) (int [:float64]) (#bits/not [:uint8]))",
+            "(list (pow [:int64] -1) (#math/log [:int64] :base 1) (#math/log [:int64] :base [:int64]) (#math/acosh [:int64]) (uint8 [:int64]) (int [:float64]) (#bits/not [:uint8]))",
             "([:int64] [:float64] [:float64] [:float64] [:uint8] [:int64] [:uint8])",
         ),
-        ("(expt [:int64] 'a)", "1:1: not of type :number: a"),
+        ("(pow [:int64] 'a)", "1:1: not of type :number: a"),
         ("(gcd [:int64] 1.5)", "1:1: not of type :int: 1.5"),
         ("(max [:int64] \"a\")", "1:1: can't be ordered: \"a\""),
         ("(#math/atan [:int64] :y 1)", "1:1: unknown keyword: :y"),
         ("(#math/atan [:int64] :x)", "1:1: no value for keyword: :x"),
-        ("(expt [:int64])", "1:1: wrong number of arguments: expt"),
-        ("(expt [:int64] [1])", "1:1: lengths differ: 0 and 1"),
+        ("(pow [:int64])", "1:1: wrong number of arguments: pow"),
+        ("(pow [:int64] [1])", "1:1: lengths differ: 0 and 1"),
     ]);
 }
 
@@ -631,6 +631,6 @@ fn vector_takes_no_count_and_holds_an_endless_generator_through_take() {
 #[test]
 fn an_integer_past_the_greatest_float_is_out_of_range_in_a_vector_too() {
     let refused = format!("1:1: float out of range: 10{}", "_000".repeat(133));
-    assert_eq!(load("(vector :float64 (list (expt 10 400)))"), refused);
-    assert_eq!(load("(+ [1.0] (expt 10 400))"), refused);
+    assert_eq!(load("(vector :float64 (list (pow 10 400)))"), refused);
+    assert_eq!(load("(+ [1.0] (pow 10 400))"), refused);
 }

@@ -462,7 +462,7 @@ fn character_takes_a_code_point_and_code_a_string_of_one_character() {
         ("(character 0x110000)", "not a code point: 1_114_112"),
         ("(character 0xd800)", "not a code point: 55_296"),
         ("(character 0xdfff)", "not a code point: 57_343"),
-        ("(character (expt 2 70))", "not a code point: 1_180_591_620_717_411_303_424"),
+        ("(character (pow 2 70))", "not a code point: 1_180_591_620_717_411_303_424"),
         ("(character 65.0)", "not of type :int: 65.0"),
         ("(character \"A\")", "not of type :int: \"A\""),
         ("(code \"\")", "not a string of one character: \"\""),

@@ -61,10 +61,10 @@ fn arithmetic_of_float32s_rounds_each_step_and_a_float64_wins() {
         ("(list (+ 1 0.5f) (+ 0.5f 0.5) (* 0.1f 3) (/ 1.0f 3) (- 2.5f))", "(1.5f 1.0 0.3f 0.33333334f -2.5f)"),
         ("(list (+ 16777216.0f 1) (+ 16777216.0f 1.0) (+ 1.0f 2 3.0))", "(16_777_216.0f 16_777_217.0 6.0)"),
         ("(list (mod 5.5f 2) (rem -5.5f 2) (* -0.0f 1))", "(1.5f -1.5f 0.0f)"),
-        ("(= (+ 0.0f 1152921573326323713) (+ (expt 2 60) (expt 2 37)))", "true"),
+        ("(= (+ 0.0f 1152921573326323713) (+ (pow 2 60) (pow 2 37)))", "true"),
         ("(/ 1.0f 0)", "1:1: division by zero"),
         ("(* float32-max 2)", "1:1: float out of range: *"),
-        ("(+ 1.0f (expt 10 39))", "1:1: float out of range: 1_000_000_000_000_000_000_000_000_000_000_000_000_000"),
+        ("(+ 1.0f (pow 10 39))", "1:1: float out of range: 1_000_000_000_000_000_000_000_000_000_000_000_000_000"),
     ]);
 }
 
@@ -72,7 +72,7 @@ fn arithmetic_of_float32s_rounds_each_step_and_a_float64_wins() {
 fn a_function_giving_a_float_gives_a_float32_of_float32s() {
     each(&[
         ("(list (sqrt 4.0f) (sqrt 2.0f) (sqrt 4))", "(2.0f 1.4142135f 2.0)"),
-        ("(list (expt 2.0f 3) (expt 2 0.5f) (expt 2.0f 0.5))", "(8.0f 1.4142135f 1.4142135623730951)"),
+        ("(list (pow 2.0f 3) (pow 2 0.5f) (pow 2.0f 0.5))", "(8.0f 1.4142135f 1.4142135623730951)"),
         ("(list (floor 2.5f) (round 2.5f) (abs -1.5f) (sign -2.0f) (int 2.7f))", "(2.0f 2.0f 1.5f -1.0f 2)"),
     ]);
 }
@@ -119,7 +119,7 @@ fn a_float32_vector_holds_float32s() {
             "([1.5f 0.5f 2.0f] [1.0f 1.0f] [1.0f 2.0f] [1.5 0.10000000149011612])",
         ),
         (
-            "(append [1.5f] (expt 10 40))",
+            "(append [1.5f] (pow 10 40))",
             "1:1: float out of range: 10_000_000_000_000_000_000_000_000_000_000_000_000_000",
         ),
         (

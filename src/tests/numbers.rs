@@ -91,13 +91,13 @@ fn division_past_64_bits_rounds_as_below() {
 
 #[test]
 fn an_integer_past_a_million_bits_is_an_error() {
-    let most = "(let ((n (expt 2 999999)) (most (+ n (- n 1))))";
+    let most = "(let ((n (pow 2 999999)) (most (+ n (- n 1))))";
     for (form, expected) in [
         (format!("{most} (- most most))"), "0"),
-        (format!("{most} (+ most 1))"), "1:49: integer too large: +"),
-        (format!("{most} (- (- most) 1))"), "1:49: integer too large: -"),
-        (format!("{most} (* most 2))"), "1:49: integer too large: *"),
-        (format!("{most} (lcm most n))"), "1:49: integer too large: lcm"),
+        (format!("{most} (+ most 1))"), "1:48: integer too large: +"),
+        (format!("{most} (- (- most) 1))"), "1:48: integer too large: -"),
+        (format!("{most} (* most 2))"), "1:48: integer too large: *"),
+        (format!("{most} (lcm most n))"), "1:48: integer too large: lcm"),
         (
             format!(
                 "(load /bits) {most} (list (zero? (lcm most n 0)) (= (#bits/and most n) n) (= (abs (- most)) most)))"
@@ -112,7 +112,7 @@ fn an_integer_past_a_million_bits_is_an_error() {
 #[test]
 fn integers_and_floats_compare_exactly_past_64_bits() {
     each(&[
-        ("(= 18446744073709551616 18446744073709551616.0 (expt 2 64))", "true"),
+        ("(= 18446744073709551616 18446744073709551616.0 (pow 2 64))", "true"),
         (
             "(list (= 18446744073709551617 18446744073709551616.0) (< 18446744073709551616.0 18446744073709551617))",
             "(false true)",
@@ -126,25 +126,25 @@ fn integers_and_floats_compare_exactly_past_64_bits() {
             "(true true false)",
         ),
         (
-            "(list (< (expt 10 400) float64-max) (> (- (expt 10 400)) float64-min) (< float64-max (expt 10 400)))",
+            "(list (< (pow 10 400) float64-max) (> (- (pow 10 400)) float64-min) (< float64-max (pow 10 400)))",
             "(false false true)",
         ),
         (
             "(list (max 1 18446744073709551616 2.5) (min 1 -18446744073709551616 2.5) (sort '(1 18446744073709551616 -18446744073709551616 2.5)))",
             "(18_446_744_073_709_551_616 -18_446_744_073_709_551_616 (-18_446_744_073_709_551_616 1 2.5 18_446_744_073_709_551_616))",
         ),
-        ("(list (zero? (expt 2 70)) (plus? (expt 2 70)) (minus? (- (expt 2 70))))", "(false true true)"),
+        ("(list (zero? (pow 2 70)) (plus? (pow 2 70)) (minus? (- (pow 2 70))))", "(false true true)"),
     ]);
 }
 
 #[test]
 fn an_integer_past_the_greatest_float_is_out_of_range_for_one() {
     for form in [
-        "(+ 1.0 (expt 10 400))",
-        "(/ 1.0 (expt 10 400))",
-        "(sqrt (expt 10 400))",
-        "(float64 (expt 10 400))",
-        "(expt 2.0 (expt 10 400))",
+        "(+ 1.0 (pow 10 400))",
+        "(/ 1.0 (pow 10 400))",
+        "(sqrt (pow 10 400))",
+        "(float64 (pow 10 400))",
+        "(pow 2.0 (pow 10 400))",
     ] {
         assert_eq!(load(form), format!("1:1: float out of range: 10{}", "_000".repeat(133)), "{form}");
     }
@@ -154,7 +154,7 @@ fn an_integer_past_the_greatest_float_is_out_of_range_for_one() {
             "(list (float64 9007199254740993000000000000) (float64 -18446744073709551616) (sqrt 100000000000000000000))",
             "(9_007_199_254_740_993_000_000_000_000.0 -18_446_744_073_709_552_000.0 10_000_000_000.0)",
         ),
-        ("(expt 1.5 (expt 10 300))", "1:1: float out of range: expt"),
+        ("(pow 1.5 (pow 10 300))", "1:1: float out of range: pow"),
     ]);
 }
 
@@ -170,11 +170,11 @@ fn numbers_past_64_bits_are_integers() {
             "(true true false)",
         ),
         (
-            "(list (sign (expt 10 30)) (sign (- (expt 10 30))) (floor (expt 10 30)) (round (- (expt 10 30))))",
+            "(list (sign (pow 10 30)) (sign (- (pow 10 30))) (floor (pow 10 30)) (round (- (pow 10 30))))",
             "(1 -1 1_000_000_000_000_000_000_000_000_000_000 -1_000_000_000_000_000_000_000_000_000_000)",
         ),
         (
-            "(list (decimals (expt 10 30) 2) (string (- (expt 10 30))) (number \"18446744073709551616\"))",
+            "(list (decimals (pow 10 30) 2) (string (- (pow 10 30))) (number \"18446744073709551616\"))",
             "(\"1000000000000000000000000000000.00\" \"-1000000000000000000000000000000\" 18_446_744_073_709_551_616)",
         ),
     ]);
@@ -184,10 +184,10 @@ fn numbers_past_64_bits_are_integers() {
 fn a_number_past_64_bits_is_a_key_as_its_float_is() {
     each(&[
         ("(get '{18446744073709551616 a} 18446744073709551616.0)", "a"),
-        ("(get '{18446744073709551616.0 a} (expt 2 64))", "a"),
+        ("(get '{18446744073709551616.0 a} (pow 2 64))", "a"),
         ("(has-key? '{18446744073709551617 a} 18446744073709551616.0)", "false"),
         (
-            "(list (distinct (list (expt 3 90) (float64 (expt 2 90)) (expt 2 90) (expt 3 90))) (case (expt 2 64) (18446744073709551616 'yes)))",
+            "(list (distinct (list (pow 3 90) (float64 (pow 2 90)) (pow 2 90) (pow 3 90))) (case (pow 2 64) (18446744073709551616 'yes)))",
             "((8_727_963_568_087_712_425_891_397_479_476_727_340_041_449 1_237_940_039_285_380_300_000_000_000.0) yes)",
         ),
         ("(length (distinct (list '(18446744073709551616) '(18446744073709551616.0))))", "1"),
@@ -202,22 +202,22 @@ fn going_over_integers_past_64_bits_is_as_below() {
             "(9_223_372_036_854_775_806 9_223_372_036_854_775_807 9_223_372_036_854_775_808 9_223_372_036_854_775_809)",
         ),
         (
-            "(range (expt 2 64) (- (expt 2 64) 4) :by -2)",
+            "(range (pow 2 64) (- (pow 2 64) 4) :by -2)",
             "(18_446_744_073_709_551_616 18_446_744_073_709_551_614 18_446_744_073_709_551_612)",
         ),
-        ("(range 0 (expt 2 64) :by (expt 2 63))", "(0 9_223_372_036_854_775_808 18_446_744_073_709_551_616)"),
+        ("(range 0 (pow 2 64) :by (pow 2 63))", "(0 9_223_372_036_854_775_808 18_446_744_073_709_551_616)"),
         ("(range 9223372036854775807 9223372036854775807)", "(9_223_372_036_854_775_807)"),
         (
-            "(list (range 1 0) (range (expt 2 64) 0) (range 0 (- (expt 2 64))) (range (expt 2 64) (expt 2 64)))",
+            "(list (range 1 0) (range (pow 2 64) 0) (range 0 (- (pow 2 64))) (range (pow 2 64) (pow 2 64)))",
             "(() () () (18_446_744_073_709_551_616))",
         ),
         (
-            "(let ((seen ())) (for (n (range (expt 2 64) (+ (expt 2 64) 1))) (set seen (cons n seen))) seen)",
+            "(let ((seen ())) (for (n (range (pow 2 64) (+ (pow 2 64) 1))) (set seen (cons n seen))) seen)",
             "(18_446_744_073_709_551_617 18_446_744_073_709_551_616)",
         ),
-        ("(list (take (expt 2 64) 3) (take (- (expt 2 64)) 3) (find (fn (n) (> n 5)) (expt 2 64)))", "((0 1 2) () 6)"),
+        ("(list (take (pow 2 64) 3) (take (- (pow 2 64)) 3) (find (fn (n) (> n 5)) (pow 2 64)))", "((0 1 2) () 6)"),
         (
-            "(list (mismatch (expt 2 64) '(0 1 5)) (collect (take (generator (expt 2 64)) 2)) (zip '(1 2) (expt 2 64)))",
+            "(list (mismatch (pow 2 64) '(0 1 5)) (collect (take (generator (pow 2 64)) 2)) (zip '(1 2) (pow 2 64)))",
             "(2 (0 1) ((1 18_446_744_073_709_551_616) (2 18_446_744_073_709_551_616)))",
         ),
     ]);
@@ -227,11 +227,11 @@ fn going_over_integers_past_64_bits_is_as_below() {
 fn positions_and_counts_past_64_bits_are_past_every_end() {
     each(&[
         (
-            "(list (take '(1 2) (expt 2 64)) (take '(1 2) (- (expt 2 64))) (drop '(1 2) (expt 2 64)) (slice '(1 2) :to (expt 2 64)))",
+            "(list (take '(1 2) (pow 2 64)) (take '(1 2) (- (pow 2 64))) (drop '(1 2) (pow 2 64)) (slice '(1 2) :to (pow 2 64)))",
             "((1 2) (1 2) () (1 2))",
         ),
-        ("(nth '(1 2) (expt 2 64))", "1:1: no such element: 18_446_744_073_709_551_616"),
-        ("(fill :uint8 (- (expt 2 64)))", "1:1: count below 0: -18_446_744_073_709_551_616"),
+        ("(nth '(1 2) (pow 2 64))", "1:1: no such element: 18_446_744_073_709_551_616"),
+        ("(fill :uint8 (- (pow 2 64)))", "1:1: count below 0: -18_446_744_073_709_551_616"),
     ]);
 }
 
@@ -349,7 +349,7 @@ fn int_of_a_float_is_exact() {
         ("(int -9223372036854775808.0)", "-9_223_372_036_854_775_808"),
         ("(int -9223372036854777856.0)", "-9_223_372_036_854_777_856"),
         (
-            "(list (int (expt 2.0 100)) (= (int float64-max) float64-max) (int (expt 2 100)))",
+            "(list (int (pow 2.0 100)) (= (int float64-max) float64-max) (int (pow 2 100)))",
             "(1_267_650_600_228_229_401_496_703_205_376 true 1_267_650_600_228_229_401_496_703_205_376)",
         ),
     ]);
@@ -402,30 +402,27 @@ fn mod_takes_two_numbers() {
 }
 
 #[test]
-fn expt_of_two_integers_is_exact() {
+fn pow_of_two_integers_is_exact() {
     each(&[
-        (
-            "(list (expt 2 10) (expt 3 5) (expt 10 18) (expt 7 1) (expt 7 0))",
-            "(1_024 243 1_000_000_000_000_000_000 7 1)",
-        ),
-        ("(list (expt -2 3) (expt -2 4) (expt -1 7) (expt -1 8))", "(-8 16 -1 1)"),
-        ("(list (expt 0 0) (expt 0 5) (expt 1 5))", "(1 0 1)"),
-        ("(list (expt 2 62) (expt -2 63))", "(4_611_686_018_427_387_904 -9_223_372_036_854_775_808)"),
+        ("(list (pow 2 10) (pow 3 5) (pow 10 18) (pow 7 1) (pow 7 0))", "(1_024 243 1_000_000_000_000_000_000 7 1)"),
+        ("(list (pow -2 3) (pow -2 4) (pow -1 7) (pow -1 8))", "(-8 16 -1 1)"),
+        ("(list (pow 0 0) (pow 0 5) (pow 1 5))", "(1 0 1)"),
+        ("(list (pow 2 62) (pow -2 63))", "(4_611_686_018_427_387_904 -9_223_372_036_854_775_808)"),
     ]);
 }
 
 #[test]
-fn expt_of_two_integers_past_64_bits_is_exact() {
+fn pow_of_two_integers_past_64_bits_is_exact() {
     each(&[
         (
-            "(list (expt 2 63) (expt -2 63) (expt -2 64) (expt 10 19))",
+            "(list (pow 2 63) (pow -2 63) (pow -2 64) (pow 10 19))",
             "(9_223_372_036_854_775_808 -9_223_372_036_854_775_808 18_446_744_073_709_551_616 10_000_000_000_000_000_000)",
         ),
         (
-            "(list (expt 10000000000000000000 2) (expt -10000000000000000000 3))",
+            "(list (pow 10000000000000000000 2) (pow -10000000000000000000 3))",
             "(100_000_000_000_000_000_000_000_000_000_000_000_000 -1_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000)",
         ),
-        ("(load /bits) (#bits/length (expt 2 999999))", "1_000_000"),
+        ("(load /bits) (#bits/length (pow 2 999999))", "1_000_000"),
     ]);
     for (base, power) in [
         ("2", "1_000_000"),
@@ -433,65 +430,65 @@ fn expt_of_two_integers_past_64_bits_is_exact() {
         ("2", "18_446_744_073_709_551_616"),
         ("18_446_744_073_709_551_616", "15625"),
     ] {
-        assert_eq!(load(&format!("(expt {base} {power})")), "1:1: integer too large: expt");
+        assert_eq!(load(&format!("(pow {base} {power})")), "1:1: integer too large: pow");
     }
     for huge in ["9_223_372_036_854_775_807", "18446744073709551617"] {
-        let text = format!("(list (expt 1 {huge}) (expt 0 {huge}) (expt -1 {huge}) (expt -1 (- {huge} 1)))");
+        let text = format!("(list (pow 1 {huge}) (pow 0 {huge}) (pow -1 {huge}) (pow -1 (- {huge} 1)))");
         assert_eq!(load(&text), "(1 0 -1 1)");
     }
-    each(&[("(expt 5 -18446744073709551616)", "1:1: integer to a negative power: -18_446_744_073_709_551_616")]);
+    each(&[("(pow 5 -18446744073709551616)", "1:1: integer to a negative power: -18_446_744_073_709_551_616")]);
 }
 
 #[test]
-fn expt_of_an_integer_to_a_negative_power_is_an_error() {
+fn pow_of_an_integer_to_a_negative_power_is_an_error() {
     each(&[
-        ("(expt 2 -3)", "1:1: integer to a negative power: -3"),
-        ("(expt 0 -1)", "1:1: integer to a negative power: -1"),
-        ("(expt 1 -1)", "1:1: integer to a negative power: -1"),
+        ("(pow 2 -3)", "1:1: integer to a negative power: -3"),
+        ("(pow 0 -1)", "1:1: integer to a negative power: -1"),
+        ("(pow 1 -1)", "1:1: integer to a negative power: -1"),
     ]);
 }
 
 #[test]
-fn expt_with_a_float_gives_a_float() {
+fn pow_with_a_float_gives_a_float() {
     each(&[
-        ("(list (expt 2.0 3) (expt 2 3.0) (expt 2.0 -3) (expt 2 -3.0))", "(8.0 8.0 0.125 0.125)"),
-        ("(list (expt 2.0 0.5) (expt 4 0.5) (expt 9.0 -0.5))", "(1.4142135623730951 2.0 0.3333333333333333)"),
-        ("(list (expt -2.0 3) (expt -2.0 3.0) (expt -2 2.0))", "(-8.0 -8.0 4.0)"),
-        ("(list (expt 0.0 0) (expt 0.0 2) (expt -5.0 0) (expt 5 0.0) (expt -5 0.0))", "(1.0 0.0 1.0 1.0 1.0)"),
-        ("(= (expt 2.0 -53) (/ 1 (expt 2.0 53)))", "true"),
-        ("(expt 2.0 -2000)", "0.0"),
+        ("(list (pow 2.0 3) (pow 2 3.0) (pow 2.0 -3) (pow 2 -3.0))", "(8.0 8.0 0.125 0.125)"),
+        ("(list (pow 2.0 0.5) (pow 4 0.5) (pow 9.0 -0.5))", "(1.4142135623730951 2.0 0.3333333333333333)"),
+        ("(list (pow -2.0 3) (pow -2.0 3.0) (pow -2 2.0))", "(-8.0 -8.0 4.0)"),
+        ("(list (pow 0.0 0) (pow 0.0 2) (pow -5.0 0) (pow 5 0.0) (pow -5 0.0))", "(1.0 0.0 1.0 1.0 1.0)"),
+        ("(= (pow 2.0 -53) (/ 1 (pow 2.0 53)))", "true"),
+        ("(pow 2.0 -2000)", "0.0"),
     ]);
 }
 
 #[test]
-fn expt_of_zero_to_a_float_zero_is_an_error() {
+fn pow_of_zero_to_a_float_zero_is_an_error() {
     each(&[
-        ("(expt 0 0.0)", "1:1: zero to the power 0.0"),
-        ("(expt 0.0 0.0)", "1:1: zero to the power 0.0"),
-        ("(expt 0 -0.0)", "1:1: zero to the power 0.0"),
+        ("(pow 0 0.0)", "1:1: zero to the power 0.0"),
+        ("(pow 0.0 0.0)", "1:1: zero to the power 0.0"),
+        ("(pow 0 -0.0)", "1:1: zero to the power 0.0"),
     ]);
 }
 
 #[test]
-fn expt_giving_no_finite_float_is_an_error() {
+fn pow_giving_no_finite_float_is_an_error() {
     each(&[
-        ("(expt -8.0 0.5)", "1:1: no real result: expt"),
-        ("(expt -8 0.333)", "1:1: no real result: expt"),
-        ("(expt 10.0 400)", "1:1: float out of range: expt"),
-        ("(expt 0.0 -1)", "1:1: division by zero"),
-        ("(expt 0 -0.5)", "1:1: division by zero"),
+        ("(pow -8.0 0.5)", "1:1: no real result: pow"),
+        ("(pow -8 0.333)", "1:1: no real result: pow"),
+        ("(pow 10.0 400)", "1:1: float out of range: pow"),
+        ("(pow 0.0 -1)", "1:1: division by zero"),
+        ("(pow 0 -0.5)", "1:1: division by zero"),
     ]);
 }
 
 #[test]
-fn expt_takes_two_numbers() {
+fn pow_takes_two_numbers() {
     each(&[
-        ("(expt)", "1:1: wrong number of arguments: expt"),
-        ("(expt 2)", "1:1: wrong number of arguments: expt"),
-        ("(expt 2 3 4)", "1:1: wrong number of arguments: expt"),
-        ("(expt 'a 2)", "1:1: not of type :number: a"),
-        ("(expt 2 'a)", "1:1: not of type :number: a"),
-        ("(list (call 'expt 2 3) (map (fn (x) (expt x 2)) 4))", "(8 (0 1 4 9))"),
+        ("(pow)", "1:1: wrong number of arguments: pow"),
+        ("(pow 2)", "1:1: wrong number of arguments: pow"),
+        ("(pow 2 3 4)", "1:1: wrong number of arguments: pow"),
+        ("(pow 'a 2)", "1:1: not of type :number: a"),
+        ("(pow 2 'a)", "1:1: not of type :number: a"),
+        ("(list (call 'pow 2 3) (map (fn (x) (pow x 2)) 4))", "(8 (0 1 4 9))"),
     ]);
 }
 
@@ -560,10 +557,10 @@ fn lcm_gives_the_least_common_multiple() {
         ("(lcm 9223372036854775807 2)", "18_446_744_073_709_551_614"),
         ("(lcm -9223372036854775808)", "9_223_372_036_854_775_808"),
         (
-            "(list (gcd (expt 6 40) (expt 10 40)) (gcd 0 (- (expt 2 70))) (gcd (expt 2 70) 24))",
+            "(list (gcd (pow 6 40) (pow 10 40)) (gcd 0 (- (pow 2 70))) (gcd (pow 2 70) 24))",
             "(1_099_511_627_776 1_180_591_620_717_411_303_424 8)",
         ),
-        ("(list (= (lcm (expt 2 70) (- (expt 3 50))) (* (expt 2 70) (expt 3 50))) (lcm (expt 2 70) 0))", "(true 0)"),
+        ("(list (= (lcm (pow 2 70) (- (pow 3 50))) (* (pow 2 70) (pow 3 50))) (lcm (pow 2 70) 0))", "(true 0)"),
         ("(lcm 9223372036854775807 9223372036854775807)", "9_223_372_036_854_775_807"),
     ]);
 }
@@ -728,27 +725,27 @@ fn nearly_equal_numbers_differ_within_a_tolerance() {
 #[test]
 fn nearly_equal_compares_exactly_when_a_number_is_past_the_greatest_float() {
     each(&[
-        ("(~= (expt 2 2000) (expt 2 2000))", "true"),
-        ("(~= (expt 2 2000) (+ (expt 2 2000) 1))", "true"),
-        ("(~= (expt 2 2000) (+ (expt 2 2000) 1) :rel 0 :abs 0)", "false"),
-        ("(~= (expt 2 2000) (+ (expt 2 2000) 1) :rel 0 :abs 1)", "true"),
-        ("(~= (expt 2 2000) (+ (expt 2 2000) 1) :rel 0 :abs 0.5)", "false"),
-        ("(~= (- (expt 2 2000)) (expt 2 2000))", "false"),
-        ("(~= 1 (expt 10 400))", "false"),
-        ("(~= float64-max (expt 10 400))", "false"),
-        ("(~= (expt 10 400) (+ (expt 10 400) (expt 10 395)))", "false"),
-        ("(~= (expt 10 400) (+ (expt 10 400) (expt 10 393)))", "true"),
-        ("(~= 0.1 0.1000001 :rel 0 :abs (expt 10 400))", "true"),
-        ("(~= 0 0 :rel (expt 10 400) :abs 0)", "true"),
-        ("(~= (expt 10 400) (+ (expt 10 400) 1) :rel 0 :abs (expt 0.5 1074))", "false"),
-        ("(~= (expt 10 400) (expt 10 400) :rel 0 :abs (expt 0.5 1074))", "true"),
-        ("(~= 1.5 -2.25 :rel (expt 10 400) :abs 0)", "true"),
-        ("(~= 0.0000001 0 :rel (expt 10 400) :abs 0)", "true"),
-        ("(~= 0.000001 0.000002 :rel 0 :abs (expt 10 400))", "true"),
-        ("(~= [1.0 2.0] [1.5 2.0] :abs (expt 10 400))", "true"),
-        ("(~= [1.0 2.0] [1.5 2.0] :rel 0 :abs (expt 2 2000))", "true"),
-        ("(~= [1.0 2.0] [1.0 2.0 3.0] :abs (expt 10 400))", "false"),
-        ("(~= 1 1 :rel (- (expt 10 400)))", &format!("1:1: below 0: -10{}", "_000".repeat(133))),
+        ("(~= (pow 2 2000) (pow 2 2000))", "true"),
+        ("(~= (pow 2 2000) (+ (pow 2 2000) 1))", "true"),
+        ("(~= (pow 2 2000) (+ (pow 2 2000) 1) :rel 0 :abs 0)", "false"),
+        ("(~= (pow 2 2000) (+ (pow 2 2000) 1) :rel 0 :abs 1)", "true"),
+        ("(~= (pow 2 2000) (+ (pow 2 2000) 1) :rel 0 :abs 0.5)", "false"),
+        ("(~= (- (pow 2 2000)) (pow 2 2000))", "false"),
+        ("(~= 1 (pow 10 400))", "false"),
+        ("(~= float64-max (pow 10 400))", "false"),
+        ("(~= (pow 10 400) (+ (pow 10 400) (pow 10 395)))", "false"),
+        ("(~= (pow 10 400) (+ (pow 10 400) (pow 10 393)))", "true"),
+        ("(~= 0.1 0.1000001 :rel 0 :abs (pow 10 400))", "true"),
+        ("(~= 0 0 :rel (pow 10 400) :abs 0)", "true"),
+        ("(~= (pow 10 400) (+ (pow 10 400) 1) :rel 0 :abs (pow 0.5 1074))", "false"),
+        ("(~= (pow 10 400) (pow 10 400) :rel 0 :abs (pow 0.5 1074))", "true"),
+        ("(~= 1.5 -2.25 :rel (pow 10 400) :abs 0)", "true"),
+        ("(~= 0.0000001 0 :rel (pow 10 400) :abs 0)", "true"),
+        ("(~= 0.000001 0.000002 :rel 0 :abs (pow 10 400))", "true"),
+        ("(~= [1.0 2.0] [1.5 2.0] :abs (pow 10 400))", "true"),
+        ("(~= [1.0 2.0] [1.5 2.0] :rel 0 :abs (pow 2 2000))", "true"),
+        ("(~= [1.0 2.0] [1.0 2.0 3.0] :abs (pow 10 400))", "false"),
+        ("(~= 1 1 :rel (- (pow 10 400)))", &format!("1:1: below 0: -10{}", "_000".repeat(133))),
     ]);
 }
 
@@ -779,7 +776,7 @@ fn an_integer_wraps_to_fewer_bits() {
             "(18_446_744_073_709_551_615 5 9_223_372_036_854_775_808 -1 -7_046_029_254_386_353_131)",
         ),
         (
-            "(list (uint8 (expt 10 30)) (int64 (- (expt 10 30))) (uint64 (- 3 (expt 2 64))) (int32 (- (expt 2 90) 1)))",
+            "(list (uint8 (pow 10 30)) (int64 (- (pow 10 30))) (uint64 (- 3 (pow 2 64))) (int32 (- (pow 2 90) 1)))",
             "(0 -5_076_944_270_305_263_616 3 -1)",
         ),
         ("(every? (fn (n) (= (int8 n) (- (uint8 (+ n (+ int8-max 1))) (+ int8-max 1)))) (range -600 600))", "true"),

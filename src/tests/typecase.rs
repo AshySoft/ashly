@@ -27,7 +27,7 @@ fn a_vector_type_stands_among_others_in_a_list_of_types() {
 fn an_integer_width_tells_whether_the_key_fits_it() {
     let text =
         "(fn f (n) (typecase n (:uint8 'byte) (:int8 'signed-byte) (:uint64 'word) (:bigint 'big) (:float64 'float)))
-        (list (f 255) (f -1) (f 256) (f (expt 2 64)) (f 1.0))";
+        (list (f 255) (f -1) (f 256) (f (pow 2 64)) (f 1.0))";
     assert_eq!(load(text), "(byte signed-byte word big float)");
 }
 

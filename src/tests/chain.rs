@@ -53,7 +53,7 @@ fn chain_takes_a_series_that_holds_series() {
         ("(chain (range 1 4))", "2:1: not of type :collection or :generator: 1"),
         ("(chain 3)", "2:1: not of type :collection or :generator: 0"),
         ("(chain [5])", "2:1: not of type :collection or :generator: 5"),
-        ("(chain (list (expt 2 64)))", "2:1: not of type :collection or :generator: 18_446_744_073_709_551_616"),
+        ("(chain (list (pow 2 64)))", "2:1: not of type :collection or :generator: 18_446_744_073_709_551_616"),
         ("(collect (chain (counter 3)))", "2:1: not of type :collection or :generator: 1"),
         ("(collect (chain (list (counter 1) 7)))", "2:1: not of type :collection or :generator: 7"),
         ("(chain 'ab)", "2:1: not of type :series: ab"),

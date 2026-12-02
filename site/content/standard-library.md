@@ -207,10 +207,10 @@ Gives how many of the bits are 1, or how many are 0 when the integer is negative
 Gives how many bits it takes to write the integer, its sign left out.
 
 ```ashly
-(load /bits)                 ; true
-(#bits/length 255)           ; 8
-(#bits/length -256)          ; 8
-(#bits/length (expt 10 30))  ; 100
+(load /bits)                ; true
+(#bits/length 255)          ; 8
+(#bits/length -256)         ; 8
+(#bits/length (pow 10 30))  ; 100
 ```
 
 ### `(#bits/string integer :length 1)` {#bits-string}

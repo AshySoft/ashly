@@ -111,7 +111,7 @@ user> (type 42)
 :uint8
 user> (type -1000)
 :int16
-user> (type (expt 2 64))
+user> (type (pow 2 64))
 :bigint
 ```
 

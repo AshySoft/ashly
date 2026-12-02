@@ -59,9 +59,9 @@ fn reading_below_zero_or_past_the_end_is_missing() {
         (format!("(#file/read {} {long:?} -1)", buffer(1)), "-1"),
         (format!("(#file/byte {long:?} 20000)"), "20_000"),
         (format!("(#file/byte {long:?} -1)"), "-1"),
-        (format!("(#file/byte {long:?} (expt 2 70))"), "1_180_591_620_717_411_303_424"),
+        (format!("(#file/byte {long:?} (pow 2 70))"), "1_180_591_620_717_411_303_424"),
         (format!("(#file/byte {long:?} int64-max)"), "9_223_372_036_854_775_807"),
-        (format!("(#file/read {} {long:?} (expt 2 70))", buffer(0)), "1_180_591_620_717_411_303_424"),
+        (format!("(#file/read {} {long:?} (pow 2 70))", buffer(0)), "1_180_591_620_717_411_303_424"),
     ] {
         assert_eq!(file(&read), format!("2:1: no such byte in {long}: {at}"), "{read}");
         assert_eq!(file(&format!("(try {read} (fn (e kind) kind))")), ":missing", "{read}");

@@ -23,7 +23,7 @@ fn s_writes_any_value_as_the_printer_does() {
 fn d_writes_an_integer_and_f_a_float() {
     each(&[
         ("(format \"%d\" 1000000)", "\"1000000\""),
-        ("(format \"%d\" (expt 2 70))", "\"1180591620717411303424\""),
+        ("(format \"%d\" (pow 2 70))", "\"1180591620717411303424\""),
         ("(format \"%f\" 3.14159)", "\"3.14159\""),
         ("(format \"%f\" 3.0)", "\"3.0\""),
         ("(format \"%.2f\" 3.14159)", "\"3.14\""),
@@ -39,7 +39,7 @@ fn x_and_b_write_an_integer_in_hexadecimal_and_binary_after_its_sign() {
         ("(format \"%x\" 255)", "\"ff\""),
         ("(format \"%x\" -255)", "\"-ff\""),
         ("(format \"%x\" 0)", "\"0\""),
-        ("(format \"%x\" (expt 2 64))", "\"10000000000000000\""),
+        ("(format \"%x\" (pow 2 64))", "\"10000000000000000\""),
         ("(format \"%b\" 15)", "\"1111\""),
         ("(format \"%b\" -2)", "\"-10\""),
         ("(format \"%b\" 0)", "\"0\""),
@@ -89,7 +89,7 @@ fn a_directive_and_its_value_must_agree() {
         ("(format \"%x\" \"ff\")", "1:1: not of type :int: \"ff\""),
         ("(format \"%f\" 'a)", "1:1: not of type :float: a"),
         ("(format \"%f\" 3)", "1:1: not of type :float: 3"),
-        ("(format \"%.2f\" (expt 2 70))", "1:1: not of type :float: 1_180_591_620_717_411_303_424"),
+        ("(format \"%.2f\" (pow 2 70))", "1:1: not of type :float: 1_180_591_620_717_411_303_424"),
         ("(format \"%d\" 1.5f)", "1:1: not of type :int: 1.5f"),
         ("(format \"%d\" 1000000.5)", "1:1: not of type :int: 1_000_000.5"),
         ("(format 1.5f)", "1:1: not of type :string: 1.5f"),

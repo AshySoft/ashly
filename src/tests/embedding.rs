@@ -80,7 +80,7 @@ fn a_table_is_made_from_pairs_as_table_takes_its_arguments() {
 #[test]
 fn a_host_reads_a_values_string_integer_or_float() {
     let mut interpreter = interpreter();
-    let values = interpreter.load(r#"(list "elf" 42 (expt 2 64) 1.5 2.5f)"#).unwrap().elements().unwrap();
+    let values = interpreter.load(r#"(list "elf" 42 (pow 2 64) 1.5 2.5f)"#).unwrap().elements().unwrap();
     let read: Vec<_> = values.iter().map(|value| (value.as_str(), value.as_integer(), value.as_float())).collect();
     assert_eq!(
         read,

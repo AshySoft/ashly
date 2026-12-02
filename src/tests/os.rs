@@ -26,7 +26,7 @@ fn os_reaches_no_built_in_for_others() {
 #[test]
 fn urandom_gives_an_integer_of_that_many_bits() {
     for count in [1, 8, 53, 63, 64, 65, 200] {
-        let drawn = format!("(let ((n (#os/urandom {count}))) (and (int? n) (<= 0 n) (< n (expt 2 {count}))))");
+        let drawn = format!("(let ((n (#os/urandom {count}))) (and (int? n) (<= 0 n) (< n (pow 2 {count}))))");
         assert_eq!(os(&drawn), "true", "{count}");
     }
     assert_eq!(os("(= (#os/urandom 128) (#os/urandom 128))"), "false");

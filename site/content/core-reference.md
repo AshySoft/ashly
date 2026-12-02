@@ -735,8 +735,8 @@ Tells whether two numbers are no further apart than `:abs`, or than `:rel` times
 (~= 1 1.0001)                            ; false
 (~= 1 1.0001 :rel 0.001)                 ; true
 (~= [(+ 0.1 0.2)] [0.3])                 ; true
-(~= (expt 2 2000) (+ (expt 2 2000) 1))   ; true
-(~= 1 (expt 2 2000))                     ; false
+(~= (pow 2 2000) (+ (pow 2 2000) 1))     ; true
+(~= 1 (pow 2 2000))                      ; false
 ```
 
 ### `(< value more...)`<br>`(> value more...)`<br>`(<= value more...)`<br>`(>= value more...)` {#less}
@@ -785,7 +785,7 @@ user> (max 3 1.5 7)
 [`(rem number divisor)`](#mod)
 : What a division leaves, rounded toward zero
 
-[`(expt base power)`](#expt)
+[`(pow base power)`](#pow)
 : The base raised to the power
 
 [`(sqrt number)`](#sqrt)
@@ -954,16 +954,16 @@ Give what is left after dividing. What `mod` gives has the divisor's sign. What 
 (rem -5.5 2)  ; -1.5
 ```
 
-### `(expt base power)` {#expt}
+### `(pow base power)` {#pow}
 
 Two integers give an exact integer, and a power below 0 between them is an error. A float on either side gives a float, a `:float32` when no `:float64` is there, and a negative base to a fractional power is an error, since the result is no real number.
 
 ```ashly
-(expt 2 10)    ; 1_024
-(expt 2.0 -3)  ; 0.125
-(expt 2 0.5)   ; 1.4142135623730951
-(expt 2 -1)    ; error: integer to a negative power: -1
-(expt -8 0.5)  ; error: no real result: expt
+(pow 2 10)    ; 1_024
+(pow 2.0 -3)  ; 0.125
+(pow 2 0.5)   ; 1.4142135623730951
+(pow 2 -1)    ; error: integer to a negative power: -1
+(pow -8 0.5)  ; error: no real result: pow
 ```
 
 ### `(sqrt number)` {#sqrt}
@@ -1088,9 +1088,9 @@ Gives the number a string reads as, with any spaces around it, or `false` when i
 Cuts a float toward zero.
 
 ```ashly
-(int 2.7)            ; 2
-(int -2.7)           ; -2
-(int (expt 2.0 70))  ; 1_180_591_620_717_411_303_424
+(int 2.7)           ; 2
+(int -2.7)          ; -2
+(int (pow 2.0 70))  ; 1_180_591_620_717_411_303_424
 ```
 
 ### `(float64 number)`<br>`(float32 number)` {#float64}
@@ -1098,11 +1098,11 @@ Cuts a float toward zero.
 Gives the nearest `:float64` or `:float32` to a number. A number past the kind's [limits](#limits) is an error.
 
 ```ashly
-(float64 3)             ; 3.0
-(float32 3)             ; 3.0f
-(float32 0.1)           ; 0.1f
-(float64 0.1f)          ; 0.10000000149011612
-(float32 (expt 10 39))  ; error: float out of range: 1_000_000_000_000_000_000_000_000_000_000_000_000_000
+(float64 3)            ; 3.0
+(float32 3)            ; 3.0f
+(float32 0.1)          ; 0.1f
+(float64 0.1f)         ; 0.10000000149011612
+(float32 (pow 10 39))  ; error: float out of range: 1_000_000_000_000_000_000_000_000_000_000_000_000_000
 ```
 
 ### `(zero? number)`<br>`(minus? number)`<br>`(plus? number)` {#zero?}
@@ -1236,7 +1236,7 @@ Of an integer it gives the narrowest width that holds it, keeping its sign: `:ui
 ```ashly
 (type 42)                                                  ; :uint8
 (type -1000)                                               ; :int16
-(type (expt 2 63))                                         ; :bigint
+(type (pow 2 63))                                          ; :bigint
 (type ())                                                  ; :list
 (type 1.5f)                                                ; :float32
 (type [:uint8 1 2])                                        ; (vector :uint8)
@@ -1252,7 +1252,7 @@ Tells whether the type is the one [`type`](#type) gives of the value, or a [grou
 (type? 5 :int)                 ; true
 (type? 5 :int8)                ; true
 (type? 300 :uint8)             ; false
-(type? (expt 2 63) :uint64)    ; true
+(type? (pow 2 63) :uint64)     ; true
 (type? () :table)              ; false
 (type? :a :symbol)             ; false
 (type? [1 2] '(vector :int64)) ; true

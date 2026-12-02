@@ -128,7 +128,7 @@
   (if (plus? n) (rounded (- 64.82 (/ n 256.0))) 0.0))
 
 (fn peak (n)
-  (rounded (/ (expt 10 (/ n 5120.0)) 65535.0)))
+  (rounded (/ (pow 10 (/ n 5120.0)) 65535.0)))
 
 (fn replay-gain (byte at)
   {:track-gain (gain (big-endian byte (+ at 1) 2))

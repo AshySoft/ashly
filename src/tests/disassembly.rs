@@ -48,7 +48,7 @@ fn a_call_of_constant_numbers_lists_as_its_value() {
     for (form, value) in [
         ("(/ #math/pi 2)", "1.5707963267948966"),
         ("(* 2 #/int8-max)", "254"),
-        ("(expt 2 (+ 3 5))", "256"),
+        ("(pow 2 (+ 3 5))", "256"),
         ("(+)", "0"),
         ("(- (floor 2.7))", "-2.0"),
         ("(#math/log 8 :base 2)", "3.0"),
@@ -89,7 +89,7 @@ fn a_constant_is_put_in_place_and_folds_as_a_literal_does() {
 fn a_call_that_would_be_an_error_is_left_to_run() {
     for (form, call) in [
         ("(/ 1 0)", "arithmetic / 1 with 0 to 1"),
-        ("(expt 2 1000000)", "builtin expt 2 at 1"),
+        ("(pow 2 1000000)", "builtin pow 2 at 1"),
         ("(+ 1 :a)", "arithmetic + 1 2 to 1"),
         ("(abs)", "builtin abs 0 at 1"),
         ("(#math/log 0)", "builtin #/math/log 1 at 1"),
