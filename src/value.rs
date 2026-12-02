@@ -59,8 +59,17 @@ const _: () = assert!(size_of::<Value>() == 16);
 pub struct Cons {
     pub(crate) first: Value,
     pub(crate) rest: Value,
-    pub(crate) position: Option<Position>,
+    pub(crate) spot: Spot,
 }
+
+#[derive(Clone, Copy)]
+pub(crate) enum Spot {
+    Nowhere,
+    Read(Position),
+    Shorthand(Position),
+}
+
+const _: () = assert!(size_of::<Cons>() == 48);
 
 pub struct Function {
     pub(crate) code: Rc<Code>,
@@ -168,8 +177,12 @@ impl Value {
     }
 
     pub(crate) fn cons(first: Value, rest: Value, position: Option<Position>) -> Value {
+        Self::placed(first, rest, position.map_or(Spot::Nowhere, Spot::Read))
+    }
+
+    pub(crate) fn placed(first: Value, rest: Value, spot: Spot) -> Value {
         debug_assert!(rest.is_list(), "a cons ends in a list");
-        Value::Cons(Rc::new(Cons { first, rest, position }))
+        Value::Cons(Rc::new(Cons { first, rest, spot }))
     }
 
     pub fn list(values: &[Value]) -> Value {
@@ -181,7 +194,7 @@ impl Value {
     }
 
     pub(crate) fn marker(operand: Value, splice: bool) -> Value {
-        let cell = Rc::new(Cons { first: operand, rest: Value::Empty, position: None });
+        let cell = Rc::new(Cons { first: operand, rest: Value::Empty, spot: Spot::Nowhere });
         if splice { Value::CommaAt(cell) } else { Value::Comma(cell) }
     }
 }
@@ -265,6 +278,17 @@ impl Hash for Symbol {
 }
 
 impl Cons {
+    pub(crate) fn position(&self) -> Option<Position> {
+        match self.spot {
+            Spot::Nowhere => None,
+            Spot::Read(at) | Spot::Shorthand(at) => Some(at),
+        }
+    }
+
+    pub(crate) fn is_shorthand(&self) -> bool {
+        matches!(self.spot, Spot::Shorthand(_))
+    }
+
     fn release(&mut self, pending: &mut Vec<Pending>) {
         let (mut first, mut rest) = self.parts();
         loop {

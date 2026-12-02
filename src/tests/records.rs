@@ -88,8 +88,6 @@ fn a_malformed_definition_is_refused() {
         ("(record a #b)", "1:1: a field can't take a full name: #user/b"),
         ("(record a &b)", "1:1: not a name: &b"),
         ("(record 5 a)", "1:1: not a name: 5"),
-        ("(record if a)", "1:1: reserved name: if, write #if to define your own"),
-        ("(fn record () 1)", "1:1: reserved name: record, write #record to define your own"),
         ("(let () (record a b))", "1:9: misplaced record"),
         ("(fn f () (record a b))", "1:10: misplaced record"),
         ("(record a b) (fn a () 1)", "1:14: defined twice: a"),

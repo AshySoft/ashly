@@ -14,11 +14,8 @@ fn const_defines_a_constant_of_the_files_module_and_gives_its_full_name() {
 }
 
 #[test]
-fn a_special_or_defining_forms_plain_name_names_no_constant() {
-    for name in ["if", "set", "fn", "const"] {
-        let refused = format!("1:1: reserved name: {name}, write #{name} to define your own");
-        assert_eq!(load(&format!("(const {name} 1)")), refused);
-    }
+fn a_constant_takes_a_special_or_defining_forms_name_beside_the_form() {
+    assert_eq!(load("(const if 1) (const fn 2) (list if fn (if true 3 4) (call (fn () 5)))"), "(1 2 3 5)");
     assert_eq!(load("(const #if 1) #if"), "1");
 }
 

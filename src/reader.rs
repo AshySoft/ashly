@@ -6,7 +6,7 @@ use crate::modules::{self, HISTORY, OWN, RECENT, REPL, Shorts};
 use crate::numbers::read;
 use crate::printer::culprit;
 use crate::table::Table;
-use crate::value::{Float, Float32, Symbol, Symbols, Value};
+use crate::value::{Float, Float32, Spot, Symbol, Symbols, Value};
 use crate::vector::literal;
 
 pub(crate) const DEPTH_LIMIT: usize = 1000;
@@ -157,7 +157,7 @@ impl<'a> Reader<'a> {
             (Some(Open { at, kind: Kind::Vector { parts, places, operator }, .. }), ']') => match literal(&parts) {
                 Some(Ok(vector)) => Ok((Value::Vector(Rc::new(vector)), at)),
                 Some(Err((part, kind))) => Err(kind.read_at(places[part])),
-                None => Ok((Value::cons(Value::Symbol(operator), list(parts, at), Some(at)), at)),
+                None => Ok((Value::placed(Value::Symbol(operator), list(parts, at), Spot::Shorthand(at)), at)),
             },
             (Some(Open { kind: Kind::Table { key: Some((key, at)), .. }, .. }), '}') => {
                 Err(Fault::NoKeyValue(culprit(key)).read_at(at))
@@ -189,7 +189,7 @@ impl<'a> Reader<'a> {
                 }
                 Some(Open { at, kind: Kind::Quote { operator, .. }, .. }) => {
                     let list = Value::cons(value, Value::Empty, Some(*at));
-                    (Value::cons(Value::Symbol(operator.clone()), list, Some(*at)), *at)
+                    (Value::placed(Value::Symbol(operator.clone()), list, Spot::Shorthand(*at)), *at)
                 }
                 Some(Open { at, kind: Kind::Comma { prefix }, .. }) => (Value::marker(value, *prefix == ",@"), *at),
             };

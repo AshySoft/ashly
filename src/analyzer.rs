@@ -13,7 +13,7 @@ use crate::printer::{Culprit, culprit, is_vector, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
 use crate::record::{BYTES_LIMIT, Constructor, Fallback, Field, Held, Plan, Type, gathered};
 use crate::table::Table;
-use crate::value::{Cons, Float, Symbol, Value};
+use crate::value::{Cons, Float, Spot, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 use crate::{Interpreter, Operator};
 
@@ -117,8 +117,8 @@ pub(crate) enum Template {
     Constant(Value),
     Unquote(Box<Node>),
     Splice(Box<Node>),
-    List(Box<[Template]>, Option<u32>),
-    Vector(Box<[Template]>, u32),
+    List(Box<[Template]>, Option<(u32, bool)>),
+    Vector(Box<[Template]>, (u32, bool)),
     Table(Box<[Value]>, Box<[Template]>),
     Marker(Box<Template>, bool),
 }
@@ -294,9 +294,10 @@ impl<'a> Analyzer<'a> {
             self.leave_expansion();
             return Ok(value);
         }
-        match &cell.first {
-            Value::Symbol(operator) if operator.name() == "begin" => self.forms(cell, at),
-            Value::Symbol(operator) if operator.name() == "load" => self.load(cell, at),
+        let Value::Symbol(operator) = &cell.first else { return self.run(form, at) };
+        match self.special_form(cell, operator, self.home(cell)) {
+            Some("begin") => self.forms(cell, at),
+            Some("load") => self.load(cell, at),
             _ => self.run(form, at),
         }
     }
@@ -403,7 +404,7 @@ impl<'a> Analyzer<'a> {
 
     fn place(&self, form: &Value, at: Position) -> Position {
         match form {
-            Value::Cons(cell) if self.trusts(Rc::as_ptr(cell).cast()) => cell.position.unwrap_or(at),
+            Value::Cons(cell) if self.trusts(Rc::as_ptr(cell).cast()) => cell.position().unwrap_or(at),
             Value::Table(table) if self.trusts(Rc::as_ptr(table).cast()) => table.position.unwrap_or(at),
             _ => at,
         }
@@ -435,7 +436,7 @@ impl<'a> Analyzer<'a> {
     fn expand(&mut self, cell: &Cons, at: Position) -> Analysis<Option<Value>> {
         let Value::Symbol(name) = &cell.first else { return Ok(None) };
         let home = self.home(cell);
-        if self.functions[home.functions..].iter().any(|(local, ..)| local == name) {
+        if cell.is_shorthand() || self.functions[home.functions..].iter().any(|(local, ..)| local == name) {
             return Ok(None);
         }
         let resolved = self.operator_name(name, home.source, at)?;
@@ -482,7 +483,7 @@ impl<'a> Analyzer<'a> {
                         pending.extend([&cell.first, &cell.rest]);
                         let outer = self.homes.last().and_then(|homes| homes.get(&place)).copied();
                         let here = |at: Position| Home { source: at.source, functions: self.functions.len() };
-                        homes.extend(outer.or_else(|| cell.position.map(here)).map(|home| (place, home)));
+                        homes.extend(outer.or_else(|| cell.position().map(here)).map(|home| (place, home)));
                     }
                 }
                 Value::Table(table) if new(Rc::as_ptr(table).cast()) => {
@@ -501,9 +502,11 @@ impl<'a> Analyzer<'a> {
 
     fn list(&mut self, cell: &Cons, at: Position, place: Place) -> Analysis<Box<Node>> {
         self.descend(at)?;
-        let (operator, form) = operator(cell, at, place)?;
-        let parts: Vec<&Value> = items(&cell.rest).collect();
         let home = self.home(cell);
+        let operator = head(cell, at)?;
+        let form = self.special_form(cell, operator, home).unwrap_or("call");
+        misplaced(cell, form, at, place)?;
+        let parts: Vec<&Value> = items(&cell.rest).collect();
         let outer = mem::replace(&mut self.written, home.source);
         let kind = match form {
             "call" => self.call(operator, home, &parts, at),
@@ -648,6 +651,26 @@ impl<'a> Analyzer<'a> {
     fn variable_name(&mut self, name: &Symbol, at: Position) -> Analysis<Symbol> {
         placed(self.interpreter.reaches(name, self.written), at)?;
         placed(self.interpreter.variable_name(name, &self.module), at)
+    }
+
+    fn special_form(&mut self, cell: &Cons, operator: &Symbol, home: Home) -> Option<&'static str> {
+        if !operator.is_interned() {
+            return None;
+        }
+        let reserved = |name: &str| RESERVED.into_iter().find(|&reserved| reserved == name);
+        if let Some((modules::CORE, plain)) = modules::split(operator.name()) {
+            return reserved(plain);
+        }
+        let form = reserved(operator.name())?;
+        if cell.is_shorthand() {
+            return Some(form);
+        }
+        let local = self.functions[home.functions..].iter().any(|(local, ..)| local == operator);
+        if local || self.interpreter.module(home.source).shadows.contains(form) {
+            return None;
+        }
+        self.note(operator, operator, home);
+        Some(form)
     }
 
     fn note(&mut self, written: &Symbol, resolved: &Symbol, home: Home) {
@@ -826,9 +849,6 @@ impl<'a> Analyzer<'a> {
                 return malformed("flet", at);
             };
             let name = local_name(parts[0], at, "a local function")?;
-            if name.is_interned() && RESERVED.contains(&name.name()) {
-                return fail(Fault::Reserved(culprit(name.name())), at);
-            }
             if !names.insert(name.clone()) {
                 return fail(Fault::NamedTwice(culprit(name.name())), at);
             }
@@ -888,9 +908,6 @@ impl<'a> Analyzer<'a> {
 
     fn operator(&mut self, defined: &Value, at: Position) -> Analysis<(Symbol, Symbol)> {
         let written = name(defined, at)?;
-        if written.is_interned() && RESERVED.contains(&written.name()) {
-            return fail(Fault::PlainReserved(culprit(written.name())), at);
-        }
         let name = self.defined(written.clone(), at)?;
         self.shadow(&name, at)?;
         if !self.interpreter.module_mut(self.source).operators.insert(name.clone()) {
@@ -973,7 +990,7 @@ impl<'a> Analyzer<'a> {
         plain.extend(written[keywords..].iter().copied().cloned());
         let mut parameters = Value::listed(plain);
         if let Value::Cons(cell) = &mut parameters {
-            Rc::make_mut(cell).position = Some(list);
+            Rc::make_mut(cell).spot = Spot::Read(list);
         }
         Ok((wanted.into(), parameters))
     }
@@ -996,7 +1013,7 @@ impl<'a> Analyzer<'a> {
 
     fn shadow(&mut self, name: &Symbol, at: Position) -> Analysis<()> {
         let plain = modules::plain_part(name.name());
-        if self.source == CORE_SOURCE || !self.interpreter.is_core(plain) {
+        if self.source == CORE_SOURCE || !(self.interpreter.is_core(plain) || RESERVED.contains(&plain)) {
             return Ok(());
         }
         let module = self.interpreter.module_mut(self.source);
@@ -1018,9 +1035,7 @@ impl<'a> Analyzer<'a> {
     fn constant(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[constant, value] = parts else { return malformed("const", at) };
         let written = name(constant, at)?;
-        let plain = written.is_interned()
-            && (RESERVED.contains(&written.name()) || builtins::constant(written.name()).is_some());
-        if plain {
+        if written.is_interned() && builtins::constant(written.name()).is_some() {
             return fail(Fault::PlainReserved(culprit(written.name())), at);
         }
         let constant = self.defined(written, at)?;
@@ -1098,9 +1113,6 @@ impl<'a> Analyzer<'a> {
             return fail(Fault::CoreGroup(culprit(defined)), at);
         }
         let written = name(defined, at)?;
-        if RESERVED.contains(&written.name()) {
-            return fail(Fault::PlainReserved(culprit(written.name())), at);
-        }
         let group = match modules::split(written.name()) {
             Some((module, _)) if module == CORE => return fail(Fault::Foreign(culprit(written.name())), at),
             Some((module, _)) if *module != *self.module => {
@@ -1301,7 +1313,7 @@ impl<'a> Analyzer<'a> {
         let form = match count {
             None => made,
             Some(count) => {
-                let names = ["quote", "#/list", "#/repeat", "n", "#/vector"];
+                let names = ["#/quote", "#/list", "#/repeat", "n", "#/vector"];
                 let [quote, list, repeat, n, vector] = names.map(|name| self.interpreter.symbols.intern(name));
                 let quoted = Value::list(&[Value::Symbol(quote), Value::Symbol(made_as.name.clone())]);
                 let count = Value::Integer(i64::try_from(count).unwrap_or(i64::MAX));
@@ -1372,7 +1384,7 @@ impl<'a> Analyzer<'a> {
             parts.push(self.template(part, at, level + usize::from(nested), !nested)?);
         }
         self.depth -= 1;
-        let home = self.home(cell).source;
+        let home = (self.home(cell).source, cell.is_shorthand());
         if is_vector(&cell.first) {
             let written: Vec<&Value> = items(&cell.rest).collect();
             if !written.first().is_some_and(|first| is_typed(first)) && !holds_one(&written) {
@@ -1549,13 +1561,15 @@ fn malformed<T>(form: &'static str, at: Position) -> Analysis<T> {
     fail(Fault::Malformed(culprit(form)), at)
 }
 
-fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'static str)> {
+fn head(cell: &Cons, at: Position) -> Analysis<&Symbol> {
     let Value::Symbol(operator) = &cell.first else { return fail(Fault::NotAName(culprit(&cell.first)), at) };
     if cell.first.is_dots() {
         return fail(Fault::Misplaced(DOTS), at);
     }
-    let form =
-        RESERVED.into_iter().find(|&reserved| operator.is_interned() && reserved == operator.name()).unwrap_or("call");
+    Ok(operator)
+}
+
+fn misplaced(cell: &Cons, form: &'static str, at: Position, place: Place) -> Analysis<()> {
     let misplaced = match form {
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
         "method" => place == Place::Inner,
@@ -1563,7 +1577,7 @@ fn operator(cell: &Cons, at: Position, place: Place) -> Analysis<(&Symbol, &'sta
         "load" => true,
         _ => false,
     };
-    if misplaced { fail(Fault::Misplaced(form), at) } else { Ok((operator, form)) }
+    if misplaced { fail(Fault::Misplaced(form), at) } else { Ok(()) }
 }
 
 fn table_kind(keys: Vec<Value>, values: Vec<Node>) -> Kind {

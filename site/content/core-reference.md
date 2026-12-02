@@ -53,7 +53,7 @@ These stand at the top of a script. A definition gives its full name, which is t
 
 Defining form. Defines a function for every script to call. A call runs the forms in order and gives the last one's value. `(return name value)` leaves the function early.
 
-It also stands in the body of a `let` at the top of a script, where it closes over the variables bound there. Defining a name again in a later load replaces the old definition, and defining it twice in one load is an error. A file may define a name that core has too, such as `map`, which then means its own. [Names](#names) says how to reach core's. Only the name of a special or defining form is refused.
+It also stands in the body of a `let` at the top of a script, where it closes over the variables bound there. Defining a name again in a later load replaces the old definition, and defining it twice in one load is an error. A file may define a name that core has too, such as `map` or `if`, which then means its own. [Names](#names) says how to reach core's.
 
 ```ashly
 (fn twice (x) (+ x x))           ; #user/twice
@@ -61,7 +61,6 @@ It also stands in the body of a `let` at the top of a script, where it closes ov
 (let ((n 0))
   (fn next () (set n (+ n 1))))  ; #user/next
 (next)                           ; 1
-(fn if (x) x)                    ; error: reserved name: if, write #if to define your own
 ```
 
 ### Parameters {#parameters}
@@ -213,6 +212,14 @@ Files are read from top to bottom, so a name the file has used as core's cannot 
   (if (int? x) (- x) (#/reverse x)))
 (reverse 5)                     ; -5
 (reverse '(1 2))                ; (2 1)
+```
+
+Special and defining forms are core's too. In a file that defines its own `if`, `#/if` still reaches the special form, and a local function of [`flet`](#flet) hides one only inside the `flet`. A quote, a backquote and brackets always mean core's forms, whatever the file defines.
+
+```ashly
+(fn if (test then) (#/if test then ()))
+(if false 1)                    ; ()
+(#/if false 1 2)                ; 2
 ```
 
 ## Variables {#binding}

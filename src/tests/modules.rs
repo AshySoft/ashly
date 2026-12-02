@@ -121,9 +121,9 @@ fn a_files_own_operator_is_its_own_alone() {
 
 #[test]
 fn a_file_defines_its_own_operator_of_a_forms_name_by_its_full_name() {
-    let text = "(fn #user/if (a b) (list a b)) (macro #user/quote (a) `(list ,a)) (list (#user/if 1 2) (if true 1 2) (#user/quote 3) 'a)";
+    let text = "(fn #user/if (a b) (list a b)) (macro #user/quote (a) `(list ,a)) (list (if 1 2) (#/if true 1 2) (quote 3) 'a)";
     assert_eq!(load(text), "((1 2) 1 (3) a)");
-    assert_eq!(load("(fn #user/fn (a) a) (list (#user/fn 1) (call (fn (a) a) 2))"), "(1 2)");
+    assert_eq!(load("(#/fn #user/fn (a) a) (list (fn 1) (call (#/fn (a) a) 2))"), "(1 2)");
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn core_operators_go_by_full_names_too() {
     );
     assert_eq!(load("(#/nothing)"), "1:1: undefined function: #/nothing");
     assert_eq!(load("(call '#/nothing)"), "1:1: undefined function: #/nothing");
-    assert_eq!(load("(#/if 1 2 3)"), "1:1: undefined function: #/if");
+    assert_eq!(load("(#/if 1 2 3)"), "2");
 }
 
 #[test]

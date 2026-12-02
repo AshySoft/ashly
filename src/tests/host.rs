@@ -136,6 +136,13 @@ fn a_macro_call_is_told_as_the_module_reads_it() {
     assert_eq!(interpreter.is_macro_call("user", "(if 1 2 3)").ok(), Some(false));
 }
 
+#[test]
+fn a_files_own_macro_of_a_forms_name_is_a_macro_call_and_reader_syntax_never_is() {
+    let mut interpreter = rooted(&["(macro quote (x) 9)"]);
+    assert_eq!(interpreter.is_macro_call("user", "(quote x)").ok(), Some(true));
+    assert_eq!(interpreter.is_macro_call("user", "'x").ok(), Some(false));
+}
+
 fn expanded(interpreter: &mut Interpreter, module: &str, text: &str) -> String {
     interpreter.expand_in(module, text).unwrap_or_else(|error| error.to_string())
 }
@@ -148,6 +155,8 @@ fn an_expansion_writes_a_templates_operators_as_the_module_would_not_read_them()
     assert_eq!(expanded(&mut interpreter, "user", "(#calls/wrap 1)"), "(#/list 'wrapped 1)");
     assert_eq!(expanded(&mut interpreter, "user1/calls", "(use 1)"), "(helper 1)");
     assert_eq!(expanded(&mut interpreter, "user", "(same 1)"), "(same 1)");
+    interpreter.load_entry("(fn if (a b c) a)").expect("the entry loads");
+    assert_eq!(expanded(&mut interpreter, "user", "(and a b)"), "(#/if a b false)");
 }
 
 fn shapes(interpreter: &mut Interpreter, module: &str, name: &str) -> String {

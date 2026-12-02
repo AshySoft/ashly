@@ -151,7 +151,6 @@ fn a_malformed_method_is_refused() {
         ("(method f (x))", "4:1: malformed method"),
         ("(method f x 1)", "4:1: malformed parameter list"),
         ("(method 5 (x) 1)", "4:1: not a name: 5"),
-        ("(method if (x) 1)", "4:1: reserved name: if, write #if to define your own"),
         ("(method f (a others...) 1)", "4:11: a rest parameter in a method"),
         ("(method f ([orc others...]) 1)", "4:11: a rest parameter in a method"),
         ("(method f ([png x]) 1)", "4:12: not a type: png"),

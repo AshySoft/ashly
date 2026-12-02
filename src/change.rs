@@ -11,7 +11,7 @@ use crate::mappings::take_all;
 use crate::outside::{Outside, Read};
 use crate::path::{put, put_along};
 use crate::record::put_fields;
-use crate::value::{Symbol, Symbols, Value};
+use crate::value::{Spot, Symbol, Symbols, Value};
 use crate::vector::put_element;
 
 impl Builtin {
@@ -92,7 +92,7 @@ fn reverse_cells(list: &mut Value) {
             done = items(&shared).fold(done, |rest, element| Value::cons(element.clone(), rest, None));
             break;
         };
-        owned.position = None;
+        owned.spot = Spot::Nowhere;
         rest = mem::replace(&mut owned.rest, done);
         done = Value::Cons(cell);
     }

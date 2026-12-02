@@ -143,9 +143,8 @@
 (macro once-only ((names...) form more...)
   (let ((fresh (map (fn (name) (gensym :prefix name)) names)))
     `(let ,(map (fn ((symbol name)) `(,symbol (gensym :prefix ',name))) (zip fresh names))
-       (list 'let
-             (list ,@(map (fn ((symbol name)) `(list ,symbol ,name)) (zip fresh names)))
-             (let ,(zip names fresh) ,form ,@more)))))
+       `(let ,(list ,@(map (fn ((symbol name)) `(list ,symbol ,name)) (zip fresh names)))
+          ,(let ,(zip names fresh) ,form ,@more)))))
 
 (fn always (value)
   (fn (_...) value))

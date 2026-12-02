@@ -113,11 +113,6 @@ fn an_error_in_a_while_stands_where_it_is() {
 }
 
 #[test]
-fn while_is_a_reserved_name() {
-    assert_eq!(load("(fn while (x) x)"), "1:1: reserved name: while, write #while to define your own");
-}
-
-#[test]
 fn a_definition_does_not_stand_in_a_while() {
     assert_eq!(load("(while false (fn f () 1))"), "1:14: misplaced fn");
     assert_eq!(load("(while false (const v 1))"), "1:14: misplaced const");

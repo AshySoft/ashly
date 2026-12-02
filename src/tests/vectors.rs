@@ -346,7 +346,6 @@ fn a_literal_is_no_syntax() {
         ("(case 1 [x 1])", "1:1: malformed case"),
         ("(case 1 ([1 x] 1))", "1:1: malformed case"),
         ("(case 1 ([1] 1))", "1:1: malformed case"),
-        ("(fn vector-of (x) x)", "1:1: reserved name: vector-of, write #vector-of to define your own"),
     ] {
         let shown = load(form);
         assert_eq!(shown.split_once(": ").unwrap().1, error.split_once(": ").unwrap().1, "{form}");

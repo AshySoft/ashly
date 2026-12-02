@@ -129,7 +129,6 @@ pub(crate) enum Fault {
     Unnameable(Culprit),
     LocalFullName(&'static str, Culprit),
     Foreign(Culprit),
-    Reserved(Culprit),
     ReservedModule(Culprit),
     NotEntered(Culprit),
     NotStandard(Culprit),
@@ -299,7 +298,6 @@ impl Fault {
             | Self::RecordInCode(_)
             | Self::Untyped(_) => ErrorKind::Form,
             Self::Foreign(_)
-            | Self::Reserved(_)
             | Self::PlainReserved(_)
             | Self::UsedAsCores(_)
             | Self::NoMethods(_)
@@ -512,7 +510,7 @@ impl Display for Fault {
             Self::NotAName(value) | Self::Unnameable(value) => write!(f, "not a name: {value}"),
             Self::LocalFullName(local, name) => write!(f, "{local} can't take a full name: {name}"),
             Self::Foreign(name) => write!(f, "another module's name: {name}"),
-            Self::Reserved(name) | Self::ReservedModule(name) => write!(f, "reserved name: {name}"),
+            Self::ReservedModule(name) => write!(f, "reserved name: {name}"),
             Self::NotEntered(name) => write!(f, "not loaded: {name}"),
             Self::NotStandard(name) => write!(f, "no standard module: {name}"),
             Self::Unslashed(name) => write!(f, "a host's module starts with a slash: {name}"),

@@ -132,8 +132,8 @@ pub(crate) enum Slow {
     ListSplice,
     CallSplice,
     ListEnd,
-    CallEnd(u32),
-    VectorEnd(u32),
+    CallEnd(u32, bool),
+    VectorEnd(u32, bool),
     TableEnd(usize),
     Markers(bool),
     Record { made_as: usize, count: usize },
@@ -478,8 +478,8 @@ impl Code {
             Slow::ListSplice => "list-splice".to_owned(),
             Slow::CallSplice => "call-splice".to_owned(),
             Slow::ListEnd => "list-end".to_owned(),
-            Slow::CallEnd(_) => "call-end".to_owned(),
-            Slow::VectorEnd(_) => "vector-end".to_owned(),
+            Slow::CallEnd(..) => "call-end".to_owned(),
+            Slow::VectorEnd(..) => "vector-end".to_owned(),
             Slow::TableEnd(table) => {
                 let keys: Vec<String> = self.tables[table].iter().map(ToString::to_string).collect();
                 format!("table-end {}", keys.join(" "))

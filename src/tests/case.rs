@@ -97,8 +97,3 @@ fn a_quoted_value_is_refused() {
 fn an_error_in_a_bare_name_names_its_clause() {
     assert_eq!(load("(case 1\n  (1 x))"), "2:3: undefined variable: x");
 }
-
-#[test]
-fn case_is_a_reserved_name() {
-    assert_eq!(load("(fn case (x) x)"), "1:1: reserved name: case, write #case to define your own");
-}

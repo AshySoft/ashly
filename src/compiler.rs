@@ -151,8 +151,8 @@ impl<'a> Compiler<'a> {
             | Slow::GetCaptured(_)
             | Slow::Closure(_)
             | Slow::ListEnd
-            | Slow::CallEnd(_)
-            | Slow::VectorEnd(_)
+            | Slow::CallEnd(..)
+            | Slow::VectorEnd(..)
             | Slow::TableEnd(_)
             | Slow::Spread(_)
             | Slow::RestArgs(_)
@@ -190,8 +190,8 @@ impl<'a> Compiler<'a> {
         match op {
             Slow::ListStart => state.builders += 1,
             Slow::ListEnd
-            | Slow::CallEnd(_)
-            | Slow::VectorEnd(_)
+            | Slow::CallEnd(..)
+            | Slow::VectorEnd(..)
             | Slow::TableEnd(_)
             | Slow::Markers(_)
             | Slow::Spread(_) => {
@@ -244,8 +244,8 @@ impl<'a> Compiler<'a> {
                 | Slow::ListSplice
                 | Slow::CallSplice
                 | Slow::ListEnd
-                | Slow::CallEnd(_)
-                | Slow::VectorEnd(_)
+                | Slow::CallEnd(..)
+                | Slow::VectorEnd(..)
                 | Slow::TableEnd(_)
                 | Slow::Markers(_)
         );
@@ -1432,11 +1432,11 @@ impl<'a> Compiler<'a> {
             Template::Unquote(node) => self.node(node, false),
             Template::List(parts, home) => {
                 self.parts(parts, at);
-                self.emit(home.map_or(Slow::ListEnd, Slow::CallEnd), at);
+                self.emit(home.map_or(Slow::ListEnd, |(source, shorthand)| Slow::CallEnd(source, shorthand)), at);
             }
             Template::Vector(parts, home) => {
                 self.parts(parts, at);
-                self.emit(Slow::VectorEnd(*home), at);
+                self.emit(Slow::VectorEnd(home.0, home.1), at);
             }
             Template::Table(keys, parts) => {
                 self.parts(parts, at);

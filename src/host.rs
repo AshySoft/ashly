@@ -1,4 +1,4 @@
-use crate::analyzer::{RESERVED, items};
+use crate::analyzer::items;
 use std::rc::Rc;
 
 use crate::builtins;
@@ -204,7 +204,7 @@ impl Interpreter {
     fn macro_called(&mut self, form: &Value, source: u32) -> Option<Rc<Function>> {
         let Value::Cons(cell) = form else { return None };
         let Value::Symbol(operator) = &cell.first else { return None };
-        if RESERVED.contains(&operator.name()) {
+        if cell.is_shorthand() {
             return None;
         }
         let operator = self.operator_name(operator, source).ok()?;
@@ -237,7 +237,8 @@ impl Interpreter {
     fn faithful(&mut self, form: &Value, target: u32) -> Value {
         let Value::Cons(cell) = form else { return form.clone() };
         let mut parts: Vec<Value> = items(form).map(|part| self.faithful(part, target)).collect();
-        if let (Value::Symbol(head), Some(at)) = (&cell.first, cell.position)
+        if let (Value::Symbol(head), Some(at)) = (&cell.first, cell.position())
+            && !cell.is_shorthand()
             && home(at.source) != home(target)
         {
             parts[0] = self.written_as(head, at.source, target);
@@ -247,9 +248,6 @@ impl Interpreter {
 
     fn written_as(&mut self, head: &Symbol, written: u32, target: u32) -> Value {
         let unchanged = Value::Symbol(head.clone());
-        if RESERVED.contains(&head.name()) {
-            return unchanged;
-        }
         let (Ok(there), Ok(here)) = (self.operator_name(head, written), self.operator_name(head, target)) else {
             return unchanged;
         };

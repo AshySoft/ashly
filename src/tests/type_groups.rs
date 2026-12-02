@@ -85,8 +85,6 @@ fn a_malformed_group_is_refused() {
         ("(type-group b (rgb))", "4:1: not a type: (rgb)"),
         ("(type-group b nothing)", "4:1: not a type: nothing"),
         ("(type-group b b)", "4:1: not a type: b"),
-        ("(type-group if rgb)", "4:1: reserved name: if, write #if to define your own"),
-        ("(fn type-group () 1)", "4:1: reserved name: type-group, write #type-group to define your own"),
         ("(let () (type-group d rgb))", "4:9: misplaced type-group"),
         ("(type-group pixel gray)", "4:1: defined twice: pixel"),
         ("(type-group rgb gray)", "4:1: defined twice: rgb"),

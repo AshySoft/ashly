@@ -1,4 +1,5 @@
 use super::{DEPTH_LIMIT, interpreter, load, loaded_in_turn, shown};
+use crate::analyzer::RESERVED;
 
 #[test]
 fn atoms_other_than_symbols_evaluate_to_themselves() {
@@ -101,9 +102,12 @@ fn a_global_function_does_not_see_its_callers_local_functions() {
 }
 
 #[test]
-fn flet_may_not_name_a_special_or_defining_form() {
-    for name in ["if", "fn", "let", "load"] {
-        assert_eq!(load(&format!("(flet (({name} (x) x)) 1)")), format!("1:8: reserved name: {name}"));
+fn flet_binds_a_special_or_defining_forms_name_in_its_body_alone() {
+    let text =
+        "(list (if true 0 9) (flet ((if (x) (list x))) (if 1)) (flet ((if (x) x)) (#/if true 2 3)) (if false 9 4))";
+    assert_eq!(load(text), "(0 (1) 2 4)");
+    for name in ["fn", "let", "load", "quote"] {
+        assert_eq!(load(&format!("(flet (({name} (x) (list x))) ({name} 1))")), "(1)", "{name}");
     }
 }
 
@@ -203,30 +207,40 @@ fn a_function_may_call_one_defined_after_it() {
 }
 
 #[test]
-fn a_function_may_not_be_named_after_a_special_or_defining_form() {
-    let reserved = [
-        "quote",
-        "backquote",
-        "if",
-        "begin",
-        "set",
-        "let",
-        "flet",
-        "block",
-        "return",
-        "fn",
-        "const",
-        "macro",
-        "record",
-        "type-group",
-        "method",
-    ];
-    for name in reserved {
-        assert_eq!(
-            load(&format!("(fn {name} () 1)")),
-            format!("1:1: reserved name: {name}, write #{name} to define your own")
-        );
+fn a_file_defines_a_special_or_defining_forms_name_for_itself() {
+    for name in RESERVED {
+        assert_eq!(load(&format!("(#/fn {name} (x) (list 'mine x)) ({name} 1)")), "(mine 1)", "{name}");
     }
+    assert_eq!(load("(#/macro let (a) `(list ,a)) (list (let 1) (#/let ((b 2)) b))"), "((1) 2)");
+    assert_eq!(load("(record if a) (if :a 1)"), "#[user/if :a 1]");
+}
+
+#[test]
+fn a_forms_name_the_file_used_as_cores_is_not_defined_further_down() {
+    assert_eq!(load("(if true 1 2) (fn if (a) a)"), "1:15: already used as core's: if, write #/if there");
+    assert_eq!(load("(fn g () (let () 1)) (fn let (a) a)"), "1:22: already used as core's: let, write #/let there");
+    assert_eq!(load("(fn fn (x) x)"), "1:1: already used as core's: fn, write #/fn there");
+}
+
+#[test]
+fn hash_slash_reaches_a_special_form_whatever_the_file_defines() {
+    assert_eq!(load("(fn if (a b c) 'mine) (list (if 1 2 3) (#/if true 4 5) (#/let ((a 6)) a))"), "(mine 4 6)");
+    assert_eq!(load("(call '#/if 1 2 3)"), "1:1: undefined function: #/if");
+}
+
+#[test]
+fn reader_syntax_means_cores_forms_whatever_the_file_defines() {
+    let text = "(macro quote (x) 9) (macro backquote (x) 8) (fn vector-of (x) 7) (macro m (x) `(list ',x [,x 2]))";
+    assert_eq!(
+        load(&format!("{text} (list 'a `(b ,(+ 1 1)) [1 2] (quote q) (backquote q) (vector-of 1) (m 3) (expand ''x))")),
+        "(a (b 2) [1 2] 9 8 7 (3 [3 2]) 'x)"
+    );
+}
+
+#[test]
+fn cores_macros_keep_cores_forms_in_a_file_defining_their_names() {
+    let square = "(macro square (x) (once-only (x) `(* ,x ,x)))";
+    assert_eq!(load(&format!("{square} (fn if (a b c) 'mine) (fn let (a) a) (list (and true 2) (square 3))")), "(2 9)");
 }
 
 #[test]

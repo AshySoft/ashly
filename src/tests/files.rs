@@ -428,8 +428,3 @@ fn load_takes_a_module_and_perhaps_a_short_name_after_as() {
         assert_eq!(main(&format!("(load {parts})")), "main.ash:1:1: malformed load", "{parts}");
     }
 }
-
-#[test]
-fn load_is_a_reserved_name() {
-    assert_eq!(load("(fn load (x) x)"), "1:1: reserved name: load, write #load to define your own");
-}

@@ -24,7 +24,7 @@ use crate::stack::{Stack, Window};
 use crate::strings::{Pieces, text_into};
 use crate::table::{Table, flattened};
 use crate::urandom;
-use crate::value::{Cons, Float, Function, Symbol, Value};
+use crate::value::{Cons, Float, Function, Spot, Symbol, Value};
 use crate::vector::{element, literal};
 use crate::walk::{self, PLACE, Place, advance, beside, generator, pair, start};
 use crate::{Interpreter, Operator, Printing};
@@ -1361,16 +1361,16 @@ impl Interpreter {
                 let parts = m.builders.pop().expect(BUILDING);
                 m.stack.push(parts.into_iter().rfold(Value::Empty, |rest, first| Value::cons(first, rest, None)));
             }
-            Slow::CallEnd(source) => {
+            Slow::CallEnd(source, shorthand) => {
                 let parts = m.builders.pop().expect(BUILDING);
-                m.stack.push(written(parts, source));
+                m.stack.push(written(parts, source, shorthand));
             }
-            Slow::VectorEnd(source) => {
+            Slow::VectorEnd(source, shorthand) => {
                 let parts = m.builders.pop().expect(BUILDING);
                 let made = match literal(&parts[1..]) {
                     Some(Ok(vector)) => Value::Vector(Rc::new(vector)),
                     Some(Err((_, kind))) => return Err(self.fail(kind)),
-                    None => written(parts, source),
+                    None => written(parts, source, shorthand),
                 };
                 m.stack.push(made);
             }
@@ -1898,8 +1898,11 @@ impl Interpreter {
         };
         let Value::Cons(cell) = form else { return Ok(()) };
         let Value::Symbol(operator) = &cell.first else { return Ok(()) };
+        if cell.is_shorthand() {
+            return Ok(());
+        }
         let (cell, operator) = (Rc::clone(cell), operator.clone());
-        let written = cell.position.map(|at| at.source);
+        let written = cell.position().map(|at| at.source);
         let source = written.or(self.expanding).unwrap_or_else(|| self.calling());
         let Ok(operator) = self.operator_name(&operator, source) else { return Ok(()) };
         let Some(Operator::Macro(function)) = self.operators.get(&operator) else { return Ok(()) };
@@ -2095,9 +2098,10 @@ fn fill(frame: &mut Window, into: Slot, value: Value) {
     mem::forget(mem::replace(&mut frame[usize::from(into)], value));
 }
 
-fn written(parts: Vec<Value>, source: u32) -> Value {
+fn written(parts: Vec<Value>, source: u32, shorthand: bool) -> Value {
     let mut parts = parts.into_iter();
     let first = parts.next().expect("a form is built with its operator");
     let rest = parts.rfold(Value::Empty, |rest, first| Value::cons(first, rest, None));
-    Value::cons(first, rest, Some(Position::start(source)))
+    let at = Position::start(source);
+    Value::placed(first, rest, if shorthand { Spot::Shorthand(at) } else { Spot::Read(at) })
 }

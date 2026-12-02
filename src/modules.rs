@@ -40,10 +40,12 @@ impl Interpreter {
             return Ok(repl);
         }
         match split(name.name()) {
-            Some((CORE, plain)) if self.is_core(plain) => Ok(self.symbols.intern(plain)),
+            Some((CORE, plain)) if self.is_core(plain) || RESERVED.contains(&plain) => Ok(self.symbols.intern(plain)),
             Some((module, _)) => self.known(name, module),
             None if !name.is_interned() => Ok(name.clone()),
-            None if RESERVED.contains(&name.name()) => Ok(name.clone()),
+            None if RESERVED.contains(&name.name()) && !self.module(source).shadows.contains(name.name()) => {
+                Ok(name.clone())
+            }
             None if self.is_core(name.name()) && !self.module(source).shadows.contains(name.name()) => Ok(name.clone()),
             None => {
                 let module = Rc::clone(&self.module(source).name);

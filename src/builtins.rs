@@ -24,7 +24,7 @@ use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, character, code, decimals, every, join, pad, recase, split, string, titlecase, trim};
-use crate::value::{Cons, Float, Float32, Function, Symbol, Symbols, Value};
+use crate::value::{Cons, Float, Float32, Function, Spot, Symbol, Symbols, Value};
 use crate::vector::{Element, Item, element, filled, made, of, of_records, vector};
 use crate::walk::{
     advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, start,
@@ -979,7 +979,7 @@ pub(crate) fn put_nth(list: &mut Value, index: &Value, value: &Value) -> Result<
 pub(crate) fn cell_of(list: &mut Value) -> &mut Cons {
     let Value::Cons(cell) = list else { unreachable!("an element was found in its cell") };
     let cell = Rc::make_mut(cell);
-    cell.position = None;
+    cell.spot = Spot::Nowhere;
     cell
 }
 
