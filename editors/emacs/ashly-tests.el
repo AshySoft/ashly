@@ -115,7 +115,7 @@
   (should (equal (ashly-tests-faces-of "(int64 2) (fn #int64 (x) x)" "int64") '(nil ashly-definition-face)))
   (should (equal (ashly-tests-faces-of "(macro and (a b) a) (and 1 2) (#/and 1 2)" "and")
                  '(ashly-definition-face nil font-lock-keyword-face)))
-  (should (equal (ashly-tests-faces-of "(method + ([:string a] b) a) (+ \"a\" 1) (#/+ 1 2)" "+")
+  (should (equal (ashly-tests-faces-of "(method + ([a :string] b) a) (+ \"a\" 1) (#/+ 1 2)" "+")
                  '(ashly-definition-face nil ashly-core-function-face)))
   (should (equal (ashly-tests-faces-of "(record vector x) (vector :x 1)" "vector") '(font-lock-type-face nil)))
   (should (equal (ashly-tests-faces-of "(record (vector) x) (vector :x 1)" "vector") '(font-lock-type-face nil)))
@@ -159,7 +159,7 @@
                  '(nil nil ashly-core-function-face)))
   (should (equal (ashly-tests-faces-of "(for (map xs) (map f map))" "map") '(nil ashly-core-function-face nil)))
   (should (equal (ashly-tests-faces-of "(flet ((g (list) (list 1))) (g 1))" "list") '(nil ashly-core-function-face)))
-  (should (equal (ashly-tests-faces-of "(method m ([:int list] (list)) list)" "list") '(nil nil nil)))
+  (should (equal (ashly-tests-faces-of "(method m ([list :int] (list)) list)" "list") '(nil nil nil)))
   (should (equal (ashly-tests-faces-of "(fn f ({:a (list b)}) b)" "list") '(nil)))
   (should (equal (ashly-tests-faces-of "(let ((float64-max 3)) (list float64-max))" "float64-max")
                  '(nil font-lock-constant-face))))
@@ -213,7 +213,7 @@
 (ert-deftest ashly-indents-definitions-and-bodies ()
   (dolist (text '("(fn twice (x)\n  (* x 2))"
                   "(fn (x)\n  x)"
-                  "(method hit ([orc a])\n  1)"
+                  "(method hit ([a orc])\n  1)"
                   "(record point\n  x\n  (y :default 0))"
                   "(let ((a 1)\n      (b 2))\n  (+ a b))"
                   "(#/let ((a 1)\n        (b 2))\n  (+ a b))"
