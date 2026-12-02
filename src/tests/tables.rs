@@ -169,6 +169,16 @@ fn a_large_table_finds_every_key() {
 }
 
 #[test]
+fn a_large_table_is_gone_over_in_the_order_its_keys_were_added() {
+    let text = "(let ((t (table)) (seen ()))
+  (for (i 40) (set t (put t (- 40 i) i)))
+  (set t (put (put (without t 39) 5 'again) 39 'last))
+  (for ((k v) t) (set seen (cons (list k v) seen)))
+  (list (= (reverse seen) (pairs t)) (take (reverse seen) 2) (first seen) (get t 5) (collect (take (stream t) 2))))";
+    assert_eq!(load(text), "(true ((40 0) (38 2)) (39 last) again ((40 0) (38 2)))");
+}
+
+#[test]
 fn a_long_chain_of_tables_drops_prints_and_compares_without_exhausting_the_stack() {
     let build = format!("(fn build (n t) (if (= n 0) t (build (- n 1) (table :a (list t))))) (build {LONG} 1)");
     assert!(load(&build).starts_with("{:a ({:a ({:a "));

@@ -175,6 +175,11 @@ impl Table {
         pairs.chain(entries.into_iter().map(|entry| (&entry.key, &entry.value)))
     }
 
+    pub(crate) fn ordered(&self) -> Self {
+        let pairs = self.entries().map(|(key, value)| (key.clone(), value.clone())).collect();
+        Self { position: None, body: Body::Flat(pairs) }
+    }
+
     pub(crate) fn keys(&self) -> impl Iterator<Item = &Value> {
         self.entries().map(|(key, _)| key)
     }

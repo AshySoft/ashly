@@ -5,7 +5,7 @@ use std::{array, iter, mem};
 use crate::analyzer::items;
 use crate::builtins::{Range, equal};
 use crate::error::Fault;
-use crate::mappings::{gather, pairs};
+use crate::mappings::gather;
 use crate::numbers::{is_integer, is_negative, minus, number, order, plus};
 use crate::printer::culprit;
 use crate::value::{Function, Symbol, Value};
@@ -24,7 +24,9 @@ pub(crate) fn start(walked: Value) -> Result<Place, Fault> {
     match walked {
         Value::Integer(end) => Ok([end.saturating_sub(1), 0, 1].map(Value::Integer)),
         Value::Big(_) => Ok([minus(&walked, &Value::Integer(1)), Value::Integer(0), Value::Integer(1)]),
-        Value::Table(ref table) if table.flat().is_none() => Ok([pairs(&walked)?, Value::Empty, Value::Empty]),
+        Value::Table(ref table) if table.flat().is_none() => {
+            Ok([Value::Table(Rc::new(table.ordered())), Value::Integer(0), Value::Empty])
+        }
         Value::Cons(_) | Value::Empty => Ok([walked, Value::Empty, Value::Empty]),
         Value::String(_) | Value::Vector(_) | Value::Table(_) => Ok([walked, Value::Integer(0), Value::Empty]),
         Value::Function(ref function) if function.generator => {
