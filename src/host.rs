@@ -31,6 +31,7 @@ pub(crate) enum Defined {
     Operator,
     Method(Signature),
     Group,
+    Type,
 }
 
 pub(crate) struct Definition {
@@ -233,6 +234,7 @@ impl Interpreter {
                 matches!(self.operators.get(name), Some(Operator::Methods(methods)) if methods.holds(wanted))
             }
             Defined::Group => self.symbols.groups.has(name),
+            Defined::Type => self.symbols.names_type(name),
         }
     }
 

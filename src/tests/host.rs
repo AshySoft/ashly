@@ -29,6 +29,18 @@ fn a_type_an_earlier_form_defined_is_known_to_a_form_loaded_at_a_place() {
 }
 
 #[test]
+fn a_records_type_and_maker_are_found_where_it_defines_them() {
+    let mut interpreter = rooted(&["(load user1/foo)"]);
+    interpreter.load_at("user1/foo", 9, 1, "(record (monster :maker spawn) name)").expect("the record is defined");
+    assert_eq!(found(&mut interpreter, "user1/foo", "monster"), ["src/tests/files/user1/foo.ash:9:1"]);
+    assert_eq!(found(&mut interpreter, "user1/foo", "spawn"), ["src/tests/files/user1/foo.ash:9:1"]);
+    let Ok(Signatures::Defined(shapes)) = interpreter.signatures("user1/foo", "spawn") else {
+        panic!("spawn has a shape")
+    };
+    assert_eq!(shapes, ["(spawn :name name)"]);
+}
+
+#[test]
 fn a_form_loaded_at_a_place_is_placed_in_its_modules_file() {
     let mut interpreter = rooted(&["(load user1/foo)"]);
     assert_eq!(

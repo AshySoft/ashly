@@ -542,7 +542,7 @@ impl<'a> Analyzer<'a> {
         match &node.kind {
             Kind::Call(callee, arguments) => match &**callee {
                 Callee::Builtin(Builtin::Get, _) if arguments.len() > 1 => got(node),
-                Callee::Global(name) => match self.interpreter.symbols.constructor(name) {
+                Callee::Global(name) => match self.interpreter.symbols.maker(name) {
                     Some(constructor) => constructed(node, &Rc::clone(constructor)),
                     None => node,
                 },
@@ -1084,10 +1084,16 @@ impl<'a> Analyzer<'a> {
 
     fn record(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[defined, ref written @ ..] = parts else { return malformed("record", at) };
-        let (name, written_name) = self.operator(defined, at)?;
+        let (named, making) = record_names(defined, at)?;
+        let (maker, written_maker) = self.operator(making, at)?;
+        let apart = !std::ptr::eq(named, making);
+        let name = if apart { self.defined(name(named, at)?, at)? } else { maker.clone() };
         self.type_undefined(&name, at)?;
-        let shape = self.record_shape(&written_name, written);
-        self.interpreter.defined_at(&name, Defined::Operator, at, shape);
+        let shape = self.record_shape(&written_maker, written);
+        self.interpreter.defined_at(&maker, Defined::Operator, at, shape);
+        if apart {
+            self.interpreter.defined_at(&name, Defined::Type, at, None);
+        }
         self.made += 1;
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
         let locals = self.locals.len();
@@ -1116,14 +1122,14 @@ impl<'a> Analyzer<'a> {
         let required = keys.iter().any(|key| matches!(key.default.kind, Kind::Missing(_)));
         let constructor =
             Constructor::new(&made_as, keys.iter().map(constant), required, &mut self.interpreter.symbols);
-        let constructor = Some(self.interpreter.symbols.construct(&name, constructor));
+        let constructor = Some(self.interpreter.symbols.construct(&name, &maker, constructor));
         let read = |key: &Key| Node { at, kind: Kind::Local(Rc::clone(&key.local), Cell::new(false)) };
         let body = [Node { at, kind: Kind::Record(made_as, keys.iter().map(read).collect()) }];
         self.function = outer;
         self.locals.truncate(locals);
         let parameters = Parameters { required: Box::default(), rest: None, keys: keys.into() };
         let lambda = Lambda {
-            name: Some(name.clone()),
+            name: Some(maker.clone()),
             id,
             at,
             group: None,
@@ -1132,7 +1138,11 @@ impl<'a> Analyzer<'a> {
             block: None,
             body: body.into(),
         };
-        Ok(Kind::Fn(name, Rc::new(lambda)))
+        let made = Kind::Fn(maker, Rc::new(lambda));
+        if !apart {
+            return Ok(made);
+        }
+        Ok(Kind::Begin(Box::new([Node { at, kind: made }, Node { at, kind: Kind::Constant(Value::Symbol(name)) }])))
     }
 
     fn type_group(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
@@ -1705,6 +1715,17 @@ fn parameter_name(value: &Value, at: Position, names: &mut HashSet<Symbol>, shap
         return fail(Fault::NamedTwice(culprit(name.name())), at);
     }
     Ok(name)
+}
+
+fn record_names(defined: &Value, at: Position) -> Analysis<(&Value, &Value)> {
+    if !defined.is_list() {
+        return Ok((defined, defined));
+    }
+    match written(defined).unwrap_or_default().as_slice() {
+        [name] => Ok((name, name)),
+        [name, Value::Keyword(option), maker] if option.name() == "maker" => Ok((name, maker)),
+        _ => malformed("record", at),
+    }
 }
 
 fn is_default(value: &Value) -> bool {

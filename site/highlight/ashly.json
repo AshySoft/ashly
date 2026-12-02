@@ -763,6 +763,26 @@
           "end": "\\)",
           "patterns": [
             {
+              "match": "\\G\\s*(\\()\\s*([^\\s()\\[\\]{}\\\"'`,;]+)(?:\\s+(:maker)\\s+([^\\s()\\[\\]{}\\\"'`,;]+))?\\s*(\\))",
+              "captures": {
+                "1": {
+                  "name": "punctuation.section.list.ashly"
+                },
+                "2": {
+                  "name": "entity.name.type.ashly"
+                },
+                "3": {
+                  "name": "constant.other.keyword.ashly"
+                },
+                "4": {
+                  "name": "entity.name.function.ashly"
+                },
+                "5": {
+                  "name": "punctuation.section.list.ashly"
+                }
+              }
+            },
+            {
               "match": "\\G\\s*([^\\s()\\[\\]{}\\\"'`,;]+)",
               "captures": {
                 "1": {
@@ -1311,6 +1331,26 @@
           },
           "end": "\\)",
           "patterns": [
+            {
+              "match": "\\G\\s*(\\()\\s*([^\\s()\\[\\]{}\\\"'`,;]+)(?:\\s+(:maker)\\s+([^\\s()\\[\\]{}\\\"'`,;]+))?\\s*(\\))",
+              "captures": {
+                "1": {
+                  "name": "punctuation.section.list.ashly"
+                },
+                "2": {
+                  "name": "entity.name.type.ashly"
+                },
+                "3": {
+                  "name": "constant.other.keyword.ashly"
+                },
+                "4": {
+                  "name": "entity.name.function.ashly"
+                },
+                "5": {
+                  "name": "punctuation.section.list.ashly"
+                }
+              }
+            },
             {
               "match": "\\G\\s*([^\\s()\\[\\]{}\\\"'`,;]+)",
               "captures": {

@@ -83,6 +83,7 @@ pub(crate) struct Symbols {
     interned: HashMap<String, Symbol>,
     types: HashMap<Symbol, Rc<Type>>,
     constructors: HashMap<Symbol, Rc<Constructor>>,
+    makers: HashMap<Symbol, Rc<Constructor>>,
     cores: Vec<Symbol>,
     vectors: Vec<(Symbol, Value)>,
     pub(crate) groups: Groups,
@@ -456,19 +457,25 @@ impl Symbols {
         made_as
     }
 
-    pub(crate) fn construct(&mut self, name: &Symbol, constructor: Constructor) -> Rc<Constructor> {
-        if let Some(known) = self.constructors.get(name)
-            && known.is(&constructor)
-        {
-            return Rc::clone(known);
-        }
-        let constructor = Rc::new(constructor);
-        self.constructors.insert(name.clone(), Rc::clone(&constructor));
+    pub(crate) fn construct(&mut self, name: &Symbol, maker: &Symbol, constructor: Constructor) -> Rc<Constructor> {
+        let constructor = match self.constructors.get(name) {
+            Some(known) if known.is(&constructor) => Rc::clone(known),
+            _ => {
+                let constructor = Rc::new(constructor);
+                self.constructors.insert(name.clone(), Rc::clone(&constructor));
+                constructor
+            }
+        };
+        self.makers.insert(maker.clone(), Rc::clone(&constructor));
         constructor
     }
 
     pub(crate) fn constructor(&self, name: &Symbol) -> Option<&Rc<Constructor>> {
         self.constructors.get(name)
+    }
+
+    pub(crate) fn maker(&self, name: &Symbol) -> Option<&Rc<Constructor>> {
+        self.makers.get(name)
     }
 
     pub(crate) fn record_types(&self) -> impl Iterator<Item = &Rc<Type>> {

@@ -37,6 +37,21 @@ fn another_module_reaches_what_a_module_exports_and_nothing_else() {
 }
 
 #[test]
+fn a_record_type_is_exported_without_a_maker_named_apart() {
+    let mut interpreter = interpreter();
+    let monsters = "(export monster hire) (record (monster :maker spawn) name) (fn hire (name) (spawn :name name))";
+    interpreter.load_module("lib/mon", monsters).unwrap();
+    let typed =
+        "(let ((m (#lib/mon/hire 'orc))) (list (type? m '#lib/mon/monster) (typecase m (#lib/mon/monster 'foe))))";
+    assert_eq!(loaded(&mut interpreter, typed), "(true foe)");
+    assert_eq!(loaded(&mut interpreter, "(#lib/mon/spawn :name 1)"), "main.ash:1:1: private: #lib/mon/spawn");
+    assert_eq!(
+        loaded(&mut interpreter, "(#lib/mon/monster :name 1)"),
+        "main.ash:1:1: undefined function: #lib/mon/monster"
+    );
+}
+
+#[test]
 fn export_stands_at_top_level_naming_what_its_module_defines_once() {
     let mut interpreter = interpreter();
     for (text, error) in [

@@ -57,6 +57,30 @@ fn a_definition_gives_its_full_name_and_names_its_fields() {
 }
 
 #[test]
+fn a_maker_named_apart_makes_the_records_of_a_type_its_name_names_alone() {
+    let monster = "(record (monster :maker spawn) name (hp :default 10))\n";
+    for (form, shown) in [
+        ("", "#user/monster"),
+        ("(spawn :name 'orc)", "#[user/monster :name orc :hp 10]"),
+        ("(list (type (spawn :name 1)) (type? (spawn :name 1) '#monster))", "(#user/monster true)"),
+        ("(typecase (spawn :name 1) (#monster 'foe))", "foe"),
+        ("(method hit ([monster m]) (get m :hp)) (hit (spawn :name 1))", "10"),
+        ("(monster :name 1)", "2:1: undefined function: monster"),
+        ("(fn monster (name) (spawn :name name :hp 1)) (monster 'rat)", "#[user/monster :name rat :hp 1]"),
+        ("(record (unit)) (unit)", "#[user/unit]"),
+        ("(record (list :maker listed) a) (list (listed :a 1) (list 2))", "(#[user/list :a 1] (2))"),
+    ] {
+        assert_eq!(load(&format!("{monster}{form}")), shown, "{form}");
+    }
+}
+
+#[test]
+fn a_type_and_a_maker_of_one_name_belong_to_two_records() {
+    let text = "(record (b :maker c) (y :default 2)) (record (a :maker b) x) (record h (f b)) (list (b :x 1) (c) (h))";
+    assert_eq!(load(text), "(#[user/a :x 1] #[user/b :y 2] #[user/h :f #[user/b :y 2]])");
+}
+
+#[test]
 fn a_malformed_definition_is_refused() {
     for (form, error) in [
         ("(record)", "1:1: malformed record"),
@@ -93,6 +117,17 @@ fn a_malformed_definition_is_refused() {
         ("(record a b) (fn a () 1)", "1:14: defined twice: a"),
         ("(record a b) (record a b)", "1:14: defined twice: a"),
         ("(list 1) (record list a)", "1:10: already used as core's: list, write #/list there"),
+        ("(record ())", "1:1: malformed record"),
+        ("(record (a :maker) x)", "1:1: malformed record"),
+        ("(record (a :maker b :maker c) x)", "1:1: malformed record"),
+        ("(record (a :make b) x)", "1:1: malformed record"),
+        ("(record (a :maker 1) x)", "1:1: not a name: 1"),
+        ("(record (1 :maker b) x)", "1:1: not a name: 1"),
+        ("(record (a :maker #other/b) x)", "1:1: another module's name: #other/b"),
+        ("(record (#other/a :maker b) x)", "1:1: another module's name: #other/a"),
+        ("(record (a :maker b) x) (fn b () 1)", "1:25: defined twice: b"),
+        ("(record (a :maker b) x) (record a y)", "1:25: defined twice: a"),
+        ("(list 1) (record (p :maker list) a)", "1:10: already used as core's: list, write #/list there"),
     ] {
         assert_eq!(load(form), error, "{form}");
     }
@@ -521,6 +556,13 @@ fn a_call_with_its_keywords_written_out_makes_its_record_at_once() {
         interpreter.load(form).ok();
         assert_eq!(listing.borrow().contains("  make #user/r :"), makes, "{form}");
     }
+    let mut interpreter = interpreter();
+    let listing = Rc::new(RefCell::new(String::new()));
+    let shown = Rc::clone(&listing);
+    interpreter.load("(record (p :maker new) x)").unwrap();
+    interpreter.disassemble(move |text| shown.borrow_mut().push_str(text));
+    assert_eq!(super::shown(interpreter.load("(new :x 1)")), "#[user/p :x 1]");
+    assert!(listing.borrow().contains("  make #user/new :x"), "{}", listing.borrow());
 }
 
 #[test]

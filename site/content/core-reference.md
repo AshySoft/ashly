@@ -2481,11 +2481,14 @@ user> (put (item :name "torch") :count 3)
 [`(record name field...)`](#record)
 : Defines a type of value and a function making it
 
+[`(record (name :maker maker) field...)`](#record)
+: Defines a type of value and a function of another name making it
+
 A record is a value of a type of your own, with a value for each of the type's fields. It is neither a table nor a collection: it has the fields its type names and no others, and they lie one after another in memory. A record never changes once made.
 
-### `(record name field...)` {#record}
+### `(record name field...)`<br>`(record (name :maker maker) field...)` {#record}
 
-Defining form, at the top of a script only. Defines a type and one function of its name, which makes a record of it. A field is a name, or a list of a name, a [type](#field-types) or none, and `:default` with a form or neither.
+Defining form, at the top of a script only. Defines a type and one function, its maker, which makes a record of it, and gives the type's name. The maker has the type's name unless `:maker` gives it another. A field is a name, or a list of a name, a [type](#field-types) or none, and `:default` with a form or neither.
 
 The function takes a keyword for each field. The form of a default is evaluated at each call that leaves its field out, and sees the fields before it. A field with a type and no default takes its type's zero, as [fields of numbers](#field-types) and [fields of other types](#held-types) show, and a field with neither has to be given.
 
@@ -2506,6 +2509,16 @@ The function takes a keyword for each field. The form of a default is evaluated 
 (monster :hp 3)                                  ; error: not given: :name
 (monster :name "bat" :mp 3)                      ; error: unknown keyword: :mp
 (put rat 'mp 3)                                  ; error: no such key: mp
+```
+
+A maker of another name leaves the type's name free for a function of your own, such as one that checks what it is given. It also lets a module [export](#export) the type without the maker, so other modules can test for the type and choose methods by it while making records only through the functions the module exports:
+
+```ashly
+(record (coin :maker mint) (value :uint8))       ; #user/coin
+(fn coin (value) (mint :value (min value 100)))  ; #user/coin
+(coin 250)                                       ; #[user/coin :value 100]
+(type? (coin 5) '#coin)                          ; true
+(mint :value 7)                                  ; #[user/coin :value 7]
 ```
 
 Two records are equal when they are of one type and their fields are equal. A type is its full name and its fields, so loading the same definition again changes nothing, and after loading a changed one, the records made before keep the fields they have.
