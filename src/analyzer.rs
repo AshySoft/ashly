@@ -1027,8 +1027,8 @@ impl<'a> Analyzer<'a> {
             }
             let at = self.place(parameter, list);
             let parts: Vec<&Value> = items(&cell.rest).collect();
-            let &[first, ref names @ ..] = parts.as_slice() else { return malformed("method", at) };
-            let want = self.want(first, at)?;
+            let &[ref names @ .., last] = parts.as_slice() else { return malformed("method", at) };
+            let want = self.want(last, at)?;
             if names.is_empty() || names.iter().any(|name| matches!(name, Value::Keyword(_))) {
                 return malformed("method", at);
             }

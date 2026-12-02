@@ -219,7 +219,7 @@ fn the_float_group_holds_both_kinds_of_float() {
             "(true false true (:float32 :float64) (:float) (:number))",
         ),
         (
-            "(method g ([:float x]) 'any) (method g ([:float64 x]) 'wide) (method h ([:float x]) 'any) (list (g 1.5) (h 1.5))",
+            "(method g ([x :float]) 'any) (method g ([x :float64]) 'wide) (method h ([x :float]) 'any) (list (g 1.5) (h 1.5))",
             "(wide any)",
         ),
     ]);
@@ -298,7 +298,7 @@ fn series_is_core_and_holds_collections_integers_and_streams() {
 #[test]
 fn a_method_on_series_takes_what_for_goes_over() {
     each(&[(
-        "(method f ([:series s]) 'series) (method f (x) 'other) (map '#f (list '(1) 5 (stream 1) 1.5 \"s\"))",
+        "(method f ([s :series]) 'series) (method f (x) 'other) (map '#f (list '(1) 5 (stream 1) 1.5 \"s\"))",
         "(series series series other series)",
     )]);
 }

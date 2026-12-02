@@ -64,7 +64,7 @@ fn a_maker_named_apart_makes_the_records_of_a_type_its_name_names_alone() {
         ("(spawn :name 'orc)", "#[user/monster :name orc :hp 10]"),
         ("(list (type (spawn :name 1)) (type? (spawn :name 1) '#monster))", "(#user/monster true)"),
         ("(typecase (spawn :name 1) (#monster 'foe))", "foe"),
-        ("(method hit ([monster m]) (get m :hp)) (hit (spawn :name 1))", "10"),
+        ("(method hit ([m monster]) (get m :hp)) (hit (spawn :name 1))", "10"),
         ("(monster :name 1)", "2:1: undefined function: monster"),
         ("(fn monster (name) (spawn :name name :hp 1)) (monster 'rat)", "#[user/monster :name rat :hp 1]"),
         ("(record (unit)) (unit)", "#[user/unit]"),

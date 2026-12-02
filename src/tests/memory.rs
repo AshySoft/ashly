@@ -77,14 +77,14 @@ fn what_the_calls_an_error_leaves_held_is_freed_when_a_try_catches_it() {
     assert_eq!(Rc::strong_count(&held), 2);
 }
 
-const RECURSIVE: &str = "(let ((kept held)) (method m ([:int n]) (if (= n 0) kept (m (- n 1))))) (m 3)";
+const RECURSIVE: &str = "(let ((kept held)) (method m ([n :int]) (if (= n 0) kept (m (- n 1))))) (m 3)";
 
 #[test]
 fn a_recursive_method_that_has_run_is_freed_when_a_later_load_replaces_it() {
     let mut interpreter = interpreter();
     let held = held(&mut interpreter);
     interpreter.load(RECURSIVE).unwrap();
-    interpreter.load("(method m ([:int n]) n)").unwrap();
+    interpreter.load("(method m ([n :int]) n)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }
 

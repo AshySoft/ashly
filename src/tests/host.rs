@@ -137,7 +137,7 @@ fn a_core_name_written_in_ashly_is_found_in_its_text() {
 #[test]
 fn every_method_of_a_function_is_a_definition() {
     let mut interpreter =
-        rooted(&["(method hit ([:int x]) 1)\n(method hit ([:string x]) 2)", "(method hit ([:int x]) 3)"]);
+        rooted(&["(method hit ([x :int]) 1)\n(method hit ([x :string]) 2)", "(method hit ([x :int]) 3)"]);
     assert_eq!(found(&mut interpreter, "user", "hit"), ["prompt user 2:1", "prompt user 1:1"]);
     interpreter.load_entry("(fn hit (x) x)").expect("the entry loads");
     assert_eq!(found(&mut interpreter, "user", "hit"), ["prompt user 1:1"]);
@@ -190,12 +190,12 @@ fn a_signature_is_the_name_and_parameters_as_written() {
     let mut interpreter = rooted(&[
         "(fn build (parts :separator \" \") parts)\n(macro twice (form) form)",
         "(record point x (y :default 0) (z :uint8))",
-        "(method hit ([:int a] b) 1)\n(method hit ([:string a] b) 2)",
+        "(method hit ([a :int] b) 1)\n(method hit ([a :string] b) 2)",
     ]);
     assert_eq!(shapes(&mut interpreter, "user", "build"), "(build parts :separator \" \")");
     assert_eq!(shapes(&mut interpreter, "user", "twice"), "(twice form)");
     assert_eq!(shapes(&mut interpreter, "user", "point"), "(point :x x :y 0 :z z)");
-    assert_eq!(shapes(&mut interpreter, "user", "hit"), "(hit [:int a] b) | (hit [:string a] b)");
+    assert_eq!(shapes(&mut interpreter, "user", "hit"), "(hit [a :int] b) | (hit [a :string] b)");
 }
 
 #[test]

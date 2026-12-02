@@ -25,7 +25,7 @@ fn each_error_has_one_of_the_languages_kinds_and_the_host_sees_it() {
         ("(/ 1 0)", "arithmetic"),
         ("(let (((a b) '(1))) a)", "pattern"),
         ("(case 5 (1 'one))", "no-case"),
-        ("(method m ([:string s]) s) (m 1)", "no-method"),
+        ("(method m ([s :string]) s) (m 1)", "no-method"),
         ("(fn f () (+ 1 (f))) (f)", "depth"),
         ("(call (block b (fn () (return b 1))))", "exited"),
         ("(fn f () 1) (fn f () 2)", "definition"),
@@ -82,7 +82,7 @@ fn a_type_a_definition_cannot_name_is_a_definition_error() {
     for text in [
         "(type-group cold ice)",
         "(record point (x elf))",
-        "(method m ([elf a]) a)",
+        "(method m ([a elf]) a)",
         "(record r (v (vector :uint8 0)))",
     ] {
         assert_eq!(kind(text), "definition", "{text}");

@@ -736,9 +736,9 @@ user> (record square side)
 #user/square
 user> (require /math)
 true
-user> (method area ([circle c]) (* #/math/pi (get c :r) (get c :r)))
+user> (method area ([c circle]) (* #/math/pi (get c :r) (get c :r)))
 #user/area
-user> (method area ([square s]) (* (get s :side) (get s :side)))
+user> (method area ([s square]) (* (get s :side) (get s :side)))
 #user/area
 user> (area (square :side 3))
 9
@@ -762,9 +762,9 @@ Defining a method again with the same brackets replaces it, so you can change on
 When several methods fit, the closer one runs. A type is closer than a group that holds it, and any bracket is closer than a parameter without one:
 
 ```ashly-repl
-user> (method describe ([:int n]) "an integer")
+user> (method describe ([n :int]) "an integer")
 #user/describe
-user> (method describe ([:number n]) "a number")
+user> (method describe ([n :number]) "a number")
 #user/describe
 user> (method describe (x) "something else")
 #user/describe
@@ -775,9 +775,9 @@ user> (list (describe 3) (describe 2.5) (describe "elf"))
 The arguments are compared from left to right, and the first one on which two methods differ decides. Here both methods fit, and the first argument picks:
 
 ```ashly-repl
-user> (method mix ([:int a] b) 'int-first)
+user> (method mix ([a :int] b) 'int-first)
 #user/mix
-user> (method mix (a [:int b]) 'int-second)
+user> (method mix (a [b :int]) 'int-second)
 #user/mix
 user> (mix 1 2)
 int-first
@@ -790,7 +790,7 @@ Integer widths such as `:uint8` are refused in brackets, since an integer change
 `(is value)` in brackets fits an argument equal to that value, and a value is closer than any type. That lets you write the special case of a function as a method of its own:
 
 ```ashly-repl
-user> (method factorial ([(is 0) n]) 1)
+user> (method factorial ([n (is 0)]) 1)
 #user/factorial
 user> (method factorial (n) (* n (factorial (- n 1))))
 #user/factorial
@@ -801,7 +801,7 @@ user> (factorial 10)
 A symbol in `is` is quoted, as it is anywhere else you mean the symbol itself:
 
 ```ashly-repl
-user> (method greet ([(is 'boss) who]) "Welcome back.")
+user> (method greet ([who (is 'boss)]) "Welcome back.")
 #user/greet
 user> (method greet (who) (string "Hello, " who "."))
 #user/greet

@@ -26,7 +26,7 @@ fn the_place_names_the_file_and_stands_at_the_call_into_core() {
 
 #[test]
 fn the_handler_may_be_a_global_function_named_whose_methods_choose_by_kind() {
-    let methods = "(method on-error (e [(is :value) kind]) 'value) (method on-error (e kind) 'other)";
+    let methods = "(method on-error (e [kind (is :value)]) 'value) (method on-error (e kind) 'other)";
     let tries = "(list (try (partition '(1 2) 0) '#on-error) (try (first 3) '#on-error))";
     assert_eq!(load(&format!("{methods} {tries}")), "(value other)");
     assert_eq!(load("(try (first 3) 'list)"), r#"({:kind :type :message "not of type :list: 3" :place "1:6"} :type)"#);

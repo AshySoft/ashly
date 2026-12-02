@@ -36,7 +36,7 @@ fn a_float32_is_of_its_own_type_in_the_float_group() {
         ),
         ("(list (group-types :float) (type-groups :float32))", "((:float32 :float64) (:float))"),
         (
-            "(method f ([:float32 x]) 'single) (method f ([:float64 x]) 'double) (list (f 1.5f) (f 1.5))",
+            "(method f ([x :float32]) 'single) (method f ([x :float64]) 'double) (list (f 1.5f) (f 1.5))",
             "(single double)",
         ),
     ]);

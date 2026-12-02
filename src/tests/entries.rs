@@ -89,7 +89,7 @@ fn a_type_an_earlier_entry_defined_is_known_in_the_module_the_prompt_is_in() {
     let defined = ["(require user1/foo)", "(in-module user1/foo)", "(record bar (x :uint8))"];
     let after = |entry| entered(&[&defined[..], &[entry]].concat());
     assert_eq!(after("(type-group group bar)"), "#user1/foo/group");
-    assert_eq!(after("(method f ([bar b]) 1) (f (bar :x 1))"), "1");
+    assert_eq!(after("(method f ([b bar]) 1) (f (bar :x 1))"), "1");
     assert_eq!(after("(record held (b bar)) (type (held :b (bar :x 1)))"), "#user1/foo/held");
 }
 

@@ -111,19 +111,19 @@ Defining form, standing where [`fn`](#fn) may. Defines one method of a function,
 | Written | Takes |
 |---|---|
 | `a` | Anything. |
-| `[orc a]` | A value of that type, or of that [group](#type-group) of types. |
-| `[:string a]` | A value of one of core's [types](#type) or groups, such as `:int` or `:sequence`. |
-| `[(vector :uint8) a]` | A vector of that type, whatever its length. |
-| `[orc a b]` | Two arguments, each of that type or group. |
-| `[(is 0) a]` | A value equal to that one, which is a number, a string, a quoted symbol or another atom. |
+| `[a orc]` | A value of that type, or of that [group](#type-group) of types. |
+| `[a :string]` | A value of one of core's [types](#type) or groups, such as `:int` or `:sequence`. |
+| `[a (vector :uint8)]` | A vector of that type, whatever its length. |
+| `[a b orc]` | Two arguments, each of that type or group. |
+| `[a (is 0)]` | A value equal to that one, which is a number, a string, a quoted symbol or another atom. |
 
 ```ashly
 (record orc)                                      ; #user/orc
 (record elf)                                      ; #user/elf
 (type-group creature orc elf)                     ; #user/creature
-(method meet ([orc a] [creature b]) "grunts")     ; #user/meet
-(method meet ([orc a b]) "shouts")                ; #user/meet
-(method meet ([creature a] [(is 0) b]) "leaves")  ; #user/meet
+(method meet ([a orc] [b creature]) "grunts")     ; #user/meet
+(method meet ([a b orc]) "shouts")                ; #user/meet
+(method meet ([a creature] [b (is 0)]) "leaves")  ; #user/meet
 (meet (orc) (elf))                                ; "grunts"
 (meet (orc) (orc))                                ; "shouts"
 (meet (elf) 0)                                    ; "leaves"
@@ -132,32 +132,32 @@ Defining form, standing where [`fn`](#fn) may. Defines one method of a function,
 
 Arguments count from left to right, so a method closer on the first is run whatever the others are. A value is closer than a type, a type than a group, a group than one it is in, and any of these than a parameter that takes anything. Two groups that hold the argument's type, neither of them in the other, are an error at the call, which a method for the type itself settles.
 
-A number is chosen by `:int`, `:float` or `:number`. An integer's width, such as `:uint8`, and `:bigint` are refused in brackets, since an integer that grows past one would run another method, or none. A vector's type never changes, so a method may be chosen by one. Brackets in a method's parameters hold a type, so a vector's [pattern](#parameters) stands inside them after one, as `[:vector [w h]]`. A pattern in braces stands alone or after a type, as `[orc {:hp hp}]`.
+A number is chosen by `:int`, `:float` or `:number`. An integer's width, such as `:uint8`, and `:bigint` are refused in brackets, since an integer that grows past one would run another method, or none. A vector's type never changes, so a method may be chosen by one. Brackets in a method's parameters hold a type, so a vector's [pattern](#parameters) stands inside them before one, as `[[w h] :vector]`. A pattern in braces stands alone or before a type, as `[{:hp hp} orc]`.
 
 ```ashly
-(method size ([:int n]) 'whole)                 ; #user/size
-(method size ([(vector :uint8) n]) 'bytes)      ; #user/size
+(method size ([n :int]) 'whole)                 ; #user/size
+(method size ([n (vector :uint8)]) 'bytes)      ; #user/size
 (list (size 300) (size [:uint8 1 2]))           ; (whole bytes)
-(method area ([:vector [w h]]) (* w h))         ; #user/area
+(method area ([[w h] :vector]) (* w h))         ; #user/area
 (area [3 4])                                    ; 12
-(method size ([:uint8 n]) 'small)               ; error: no method or group goes by an integer's size: :uint8, write :int
+(method size ([n :uint8]) 'small)               ; error: no method or group goes by an integer's size: :uint8, write :int
 ```
 
 The types have to be defined above. All methods of a function take the same number of arguments, and none takes a rest parameter. Keywords are each method's own and have no part in the choice.
 
 ```ashly
-(method hit (a [:int b] :speed 1) (list a speed))       ; #user/hit
-(method hit (a [:string b] :thorns 2) (list a thorns))  ; #user/hit
+(method hit (a [b :int] :speed 1) (list a speed))       ; #user/hit
+(method hit (a [b :string] :thorns 2) (list a thorns))  ; #user/hit
 (hit 'x 5 :speed 3)                                     ; (x 3)
 (hit 'x "rose")                                         ; (x 2)
 (hit 'x "rose" :speed 3)                                ; error: unknown keyword: :speed
 ```
 
-Another file's function is given a method by writing its name with `#`, as in `(method #their/hit ([orc a] b) a)`, if it already has methods. Core's functions have none, but a file may define methods of its own under such a name. What a file defines is replaced when it is loaded again. A name has methods or is defined with [`fn`](#fn), and both in one load is an error. In a later load a `fn` replaces all the methods, which is also how a name at the prompt gets methods with another number of arguments.
+Another file's function is given a method by writing its name with `#`, as in `(method #their/hit ([a orc] b) a)`, if it already has methods. Core's functions have none, but a file may define methods of its own under such a name. What a file defines is replaced when it is loaded again. A name has methods or is defined with [`fn`](#fn), and both in one load is an error. In a later load a `fn` replaces all the methods, which is also how a name at the prompt gets methods with another number of arguments.
 
 ```ashly
 (method + (a b) (#/+ a b))                    ; #user/+
-(method + ([:string a b]) (join (list a b)))  ; #user/+
+(method + ([a b :string]) (join (list a b)))  ; #user/+
 (+ 1 2)                                       ; 3
 (+ "half" "ling")                             ; "halfling"
 ```
@@ -2983,7 +2983,7 @@ Every error has a kind, a keyword that sorts it with the errors like it, and a m
 `try` catches an error so the script goes on. It runs a form, and when the form raises an error, it calls a handler with the error and its kind and gives what the handler gives. The error is a table of its `:kind`, `:message` and `:place`. A handler whose methods choose by kind treats each kind its own way:
 
 ```ashly-repl
-user> (method on-error (e [(is :arithmetic) kind]) 0)
+user> (method on-error (e [kind (is :arithmetic)]) 0)
 #user/on-error
 user> (method on-error (e kind) (get e :message))
 #user/on-error
