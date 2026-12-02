@@ -361,9 +361,9 @@
             connection)
        (make-directory (expand-file-name "user1" ashly-tests-root))
        (with-temp-file (expand-file-name "user1/dice.ash" ashly-tests-root)
-         (insert "(fn double (n)\n  (* n 2))\n(macro twice (form) `(double ,form))\n"))
+         (insert "(export double twice) (fn double (n)\n  (* n 2))\n(macro twice (form) `(double ,form))\n"))
        (with-temp-file (expand-file-name "user1/game.ash" ashly-tests-root)
-         (insert "(load ./dice)\n(fn play () (#dice/twice 3))\n"))
+         (insert "(export play) (load ./dice)\n(fn play () (#dice/twice 3))\n"))
        (unwind-protect
            (progn
              (setq connection (ashly--start ashly-tests-root))
@@ -457,8 +457,9 @@
                                        (list :compile "user1/dice" (line-number-at-pos start) 1
                                              (buffer-substring-no-properties start (cdr bounds))))
                        "#user1/dice/broken")))
+      (ashly-tests-enter connection "(in-module user1/dice)")
       (should (string-match-p "user1/dice.ash:5:3: first of ()"
-                              (ashly-tests-enter connection "(#user1/dice/broken)"))))))
+                              (ashly-tests-enter connection "(broken)"))))))
 
 (ert-deftest ashly-definitions-are-found-as-the-file-reads-names ()
   (ashly-tests-running

@@ -82,8 +82,8 @@
 ;;;; Names
 
 (defconst ashly-special-forms
-  '("backquote" "begin" "block" "case" "flet" "for" "if" "let" "load" "quote" "return" "set" "try"
-    "vector-of" "while")
+  '("backquote" "begin" "block" "case" "export" "flet" "for" "if" "let" "load" "quote" "return" "set"
+    "try" "vector-of" "while")
   "Special forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-defining-forms
@@ -218,6 +218,7 @@
     ("every?" "(every? function series)")
     ("expand" "(expand form)")
     ("expand-all" "(expand-all form)")
+    ("export" "(export name...)")
     ("false?" "(false? value)")
     ("fill" "(fill type n :with 0)")
     ("filter" "(filter function series)")
