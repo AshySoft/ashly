@@ -530,7 +530,7 @@ With KEYWORD, whether it is that one."
   (let ((bracket (/= (char-after open) ?\()))
     (pcase context
       ('data 'data)
-      (`(template . ,_) context)
+      (`(template ,depth . ,inner) (ashly--template depth (ashly--child-context inner open child)))
       ('code
        (if bracket
            'code
@@ -540,7 +540,7 @@ With KEYWORD, whether it is that one."
                 (name (and head (buffer-substring-no-properties (car head) (cdr head)))))
            (pcase name
              ("quote" (if (eql index 0) 'code 'data))
-             ("backquote" (if (eql index 0) 'code '(template . 1)))
+             ("backquote" (if (eql index 0) 'code '(template 1 . code)))
              ("let" (if (eql index 1) 'bindings 'code))
              ("for" (if (eql index 1) 'binding 'code))
              ("flet" (if (eql index 1) 'functions 'code))
@@ -570,19 +570,35 @@ With KEYWORD, whether it is that one."
          (if (ashly--keyword-before-p elements (ashly--index elements child) ":default") 'code 'data)))
       (_ 'code))))
 
-(defun ashly--prefixed (context position)
-  "CONTEXT as a quote, backquote or comma before POSITION changes it.
-A backquote makes a template, `(template . N)' N backquotes deep, and a
-comma takes one away, back to `code' at none."
-  (let ((before (char-before position)))
+(defun ashly--template (depth context)
+  "CONTEXT inside DEPTH more backquotes, as `(template N . inner)'."
+  (pcase context
+    ((guard (zerop depth)) context)
+    (`(template ,more . ,inner) `(template ,(+ depth more) . ,inner))
+    (_ `(template ,depth . ,context))))
+
+(defun ashly--inner (context)
+  "CONTEXT without the backquotes around it."
+  (if (eq (car-safe context) 'template) (cddr context) context))
+
+(defun ashly--prefix (context prefix)
+  "CONTEXT after PREFIX, a quote, backquote or comma.
+A backquote's template is the code it builds, a quote inside one is data,
+and a comma takes a backquote away, what it unquotes being code."
+  (let ((depth (if (eq (car-safe context) 'template) (cadr context) 0)))
     (cond ((eq context 'data) 'data)
-          ((eq before ?') (if (consp context) context 'data))
-          ((eq before ?`) (cons 'template (if (consp context) (1+ (cdr context)) 1)))
-          ((or (eq before ?,) (and (eq before ?@) (eq (char-before (1- position)) ?,)))
-           (cond ((not (consp context)) context)
-                 ((> (cdr context) 1) (cons 'template (1- (cdr context))))
-                 (t 'code)))
-          (t context))))
+          ((eq prefix ?') (ashly--template depth 'data))
+          ((eq prefix ?`) (ashly--template (1+ depth) (if (eq (ashly--inner context) 'data) 'data 'code)))
+          ((zerop depth) context)
+          (t (ashly--template (1- depth) 'code)))))
+
+(defun ashly--prefixed (context position)
+  "CONTEXT as the quotes, backquotes and commas before POSITION change it."
+  (let ((prefixes nil) (at position))
+    (while (pcase (char-before at)
+             ((or ?' ?` ?,) (push (char-before at) prefixes) (setq at (1- at)))
+             (?@ (when (eq (char-before (1- at)) ?,) (push ?, prefixes) (setq at (- at 2))))))
+    (seq-reduce #'ashly--prefix prefixes context)))
 
 (defvar-local ashly--contexts nil
   "The context of each list `ashly--context' has asked about, by its start.")
@@ -608,9 +624,10 @@ comma takes one away, back to `code' at none."
 
 (defun ashly--context (position)
   "Where the form at POSITION stands: `code' where it is evaluated, `data'
-where it is quoted, a `case' value or a definition's name, a template
-inside a backquote, and otherwise the part of a binding it is: `params',
-`binding', `bindings', `function', `functions', `clause' or `field'."
+where it is quoted, a `case' value or a definition's name, and otherwise
+the part of a binding it is: `params', `binding', `bindings', `function',
+`functions', `clause' or `field'.  Inside a backquote it is `(template N
+. inner)', N backquotes deep and standing as inner in the code it builds."
   (save-excursion
     (save-match-data
       (condition-case nil
@@ -621,7 +638,7 @@ inside a backquote, and otherwise the part of a binding it is: `params',
 
 (defun ashly--evaluated-p (position)
   "Whether the form at POSITION is evaluated."
-  (eq (ashly--context position) 'code))
+  (eq (ashly--inner (ashly--context position)) 'code))
 
 (defun ashly--match-evaluated (regexp limit)
   "Find the next match of REGEXP before LIMIT that is evaluated."
