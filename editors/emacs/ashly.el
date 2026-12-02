@@ -82,8 +82,8 @@
 ;;;; Names
 
 (defconst ashly-special-forms
-  '("backquote" "begin" "block" "case" "export" "flet" "for" "if" "let" "load" "quote" "return" "set"
-    "try" "vector-of" "while")
+  '("backquote" "begin" "block" "case" "export" "flet" "for" "if" "let" "quote" "require" "return"
+    "set" "try" "vector-of" "while")
   "Special forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-defining-forms
@@ -281,7 +281,6 @@
     ("list" "(list value...)")
     ("list?" "(list? value)")
     ("listed" "(listed value)")
-    ("load" "(load module)" "(load module :as nickname)")
     ("lowercase?" "(lowercase? string)")
     ("macro" "(macro name (parameter...) form more...)")
     ("map" "(map function series)")
@@ -321,6 +320,7 @@
     ("remove" "(remove function series)")
     ("repeat" "(repeat value)")
     ("replace" "(replace series part new)")
+    ("require" "(require module)" "(require module :as nickname)" "(require module :reload true)")
     ("rest" "(rest list)")
     ("return" "(return name value)")
     ("reverse" "(reverse collection)")

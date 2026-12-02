@@ -370,7 +370,7 @@
        (with-temp-file (expand-file-name "user1/dice.ash" ashly-tests-root)
          (insert "(export double twice) (fn double (n)\n  (* n 2))\n(macro twice (form) `(double ,form))\n"))
        (with-temp-file (expand-file-name "user1/game.ash" ashly-tests-root)
-         (insert "(export play) (load ./dice :as dice)\n(fn play () (#dice/twice 3))\n"))
+         (insert "(export play) (require ./dice :as dice)\n(fn play () (#dice/twice 3))\n"))
        (unwind-protect
            (progn
              (setq connection (ashly--start ashly-tests-root))
