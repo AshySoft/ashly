@@ -315,14 +315,14 @@
       (let ((ashly--connections nil))
         (search-forward "and 1")
         (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
-        (should (equal shown "(#bits/and integer...)")))
+        (should (equal shown "(#/bits/and integer...)")))
       (cl-letf (((symbol-function 'ashly--find-connection) (lambda () 'connection))
                 ((symbol-function 'ashly--module) (lambda (_) "user"))
                 ((symbol-function 'ashly--send) (lambda (_ _ callback) (funcall callback t '(:core "#/bits/and")))))
         (setq shown nil)
         (search-forward "#b/and 1")
         (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
-        (should (equal shown "(#bits/and integer...)"))))))
+        (should (equal shown "(#/bits/and integer...)"))))))
 
 (defun ashly-tests-completions (prefix)
   "What `ashly-completion-at-point' offers for PREFIX at point, with annotations."
@@ -370,7 +370,7 @@
        (with-temp-file (expand-file-name "user1/dice.ash" ashly-tests-root)
          (insert "(export double twice) (fn double (n)\n  (* n 2))\n(macro twice (form) `(double ,form))\n"))
        (with-temp-file (expand-file-name "user1/game.ash" ashly-tests-root)
-         (insert "(export play) (load ./dice)\n(fn play () (#dice/twice 3))\n"))
+         (insert "(export play) (load ./dice :as dice)\n(fn play () (#dice/twice 3))\n"))
        (unwind-protect
            (progn
              (setq connection (ashly--start ashly-tests-root))
