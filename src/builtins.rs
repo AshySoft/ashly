@@ -62,8 +62,7 @@ pub(crate) enum Builtin {
     Zip,
     Gather,
     Generator,
-    End,
-    Unended,
+    Next,
     Positive,
     Partition,
     Chain,
@@ -221,8 +220,7 @@ impl Builtin {
             "near" => Self::Near,
             "gather" => Self::Gather,
             "generator" => Self::Generator,
-            "end" => Self::End,
-            "unended" => Self::Unended,
+            "next" => Self::Next,
             "positive" => Self::Positive,
             "partition" => Self::Partition,
             "chain" => Self::Chain,
@@ -739,12 +737,6 @@ pub(crate) fn compute(
             partition(series, positive(count)?, !matches!(even, Value::False))
         }
         (Builtin::Generator, [Value::Function(function)]) => generator_of(function),
-        (Builtin::End, [Value::Function(function)]) if function.generator => Ok(Value::Symbol(Symbol::fresh("end"))),
-        (Builtin::End, [other]) => Err(Fault::NotAGenerator(culprit(other))),
-        (Builtin::Unended, [Value::Symbol(item), Value::Symbol(end), generator]) if item == end => {
-            Err(Fault::NoNext(culprit(generator)))
-        }
-        (Builtin::Unended, [item, _, _]) => Ok(item.clone()),
         (Builtin::Gather, [given, backwards]) => {
             let mut series: Vec<Value> = items(backwards).cloned().collect();
             series.reverse();

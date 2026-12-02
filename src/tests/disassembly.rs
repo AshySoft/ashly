@@ -198,6 +198,12 @@ fn a_loop_tests_for_its_end_after_each_turn() {
 }
 
 #[test]
+fn a_call_of_cores_next_asks_the_generator_where_it_stands() {
+    assert_eq!(body("(next a)"), ["take 0 to 1", "ask", "asked", "return 1"]);
+    assert_eq!(body("(next a a)")[2], "call next 2 at 1 tail");
+}
+
+#[test]
 fn a_held_variable_is_updated_by_what_makes_its_value_from_it() {
     for (form, op) in [
         ("(fn () (set a (put a 0 1)))", "update captured 0 put\n"),

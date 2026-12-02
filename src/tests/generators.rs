@@ -299,7 +299,22 @@ fn next_gives_a_generators_next_item_until_it_has_none() {
         ("(let ((g (counter 2))) (list (next g) (next g)))", "(1 2)"),
         ("(let ((g (counter 1))) (next g) (next g))", "2:33: no next item: #[generator in #user/counter]"),
         ("(next (generator (fn (end) 'end)))", "end"),
+        ("(let ((g (generator '(a)))) (list (next g) (next g)))", "2:44: no next item: #[generator in #/generator]"),
+        ("(let ((g (counter 2))) (list (map 'next (list g g)) (call 'next (counter 1))))", "((1 2) 1)"),
     ]);
+}
+
+#[test]
+fn every_next_passes_one_end_value_so_one_kept_from_an_earlier_next_ends_the_generator() {
+    each(&[(
+        "(let ((kept false) (g (generator (fn (end) (if kept kept (begin (set kept end) 1)))))) (list (next g) (next g)))",
+        "2:103: no next item: #[generator]",
+    )]);
+}
+
+#[test]
+fn a_files_own_next_is_called_in_place_of_cores() {
+    each(&[("(fn next (x) (list x)) (list (next 1) (#/next (counter 1)))", "((1) 1)")]);
 }
 
 #[test]

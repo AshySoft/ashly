@@ -16,6 +16,7 @@ use crate::value::{Symbol, Value};
 use crate::walk::PLACE;
 
 const ZIP: &str = "zip";
+const NEXT: &str = "next";
 
 enum Right {
     Slot(Slot),
@@ -157,6 +158,7 @@ impl<'a> Compiler<'a> {
             | Slow::RestArgs(_)
             | Slow::Missing(_)
             | Slow::Next { .. }
+            | Slow::Ask
             | Slow::Loop { .. } => (1, 0),
             Slow::Walk | Slow::WalkBeside => (3, 1),
             Slow::WalkRange(count) => (3, count),
@@ -168,6 +170,7 @@ impl<'a> Compiler<'a> {
             | Slow::ListSplice
             | Slow::CallSplice
             | Slow::Throw(_)
+            | Slow::Asked
             | Slow::Return => (0, 1),
             Slow::Match { required, tail, .. } => (required + usize::from(tail == Tail::Rest), 1),
             Slow::MatchTable { count, .. } => (count, 1),
@@ -1287,9 +1290,22 @@ impl<'a> Compiler<'a> {
     }
 
     fn call(&mut self, callee: &Callee, arguments: &[Node], tail: bool, at: Position) {
-        if !self.operation(callee, arguments, None, at) && !self.put_key(callee, arguments, None, at) {
+        if !self.operation(callee, arguments, None, at)
+            && !self.put_key(callee, arguments, None, at)
+            && !self.ask(callee, arguments, at)
+        {
             self.invoke(callee, arguments, tail, at);
         }
+    }
+
+    fn ask(&mut self, callee: &Callee, arguments: &[Node], at: Position) -> bool {
+        let next = matches!(callee, Callee::Builtin(Builtin::Next, _))
+            || matches!(callee, Callee::Global(name) if name.name() == NEXT);
+        let (true, [generator]) = (next, arguments) else { return false };
+        self.node(generator, false);
+        self.emit(Slow::Ask, at);
+        self.emit(Slow::Asked, at);
+        true
     }
 
     fn invoke(&mut self, callee: &Callee, arguments: &[Node], tail: bool, at: Position) {

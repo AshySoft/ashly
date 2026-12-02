@@ -111,6 +111,8 @@ pub(crate) enum Slow {
     Ended { slot: usize, target: usize },
     Loop { slot: usize, target: usize },
     Again { slot: usize, target: usize },
+    Ask,
+    Asked,
     NextRow { row: usize, target: usize },
     NextRowAgain { row: usize, target: usize },
     Drop(usize),
@@ -450,6 +452,8 @@ impl Code {
             Slow::Ended { slot, target } => format!("ended {slot} then {target}"),
             Slow::Loop { slot, target } => format!("loop {slot} to {target}"),
             Slow::Again { slot, target } => format!("again {slot} to {target}"),
+            Slow::Ask => "ask".to_owned(),
+            Slow::Asked => "asked".to_owned(),
             Slow::NextRowAgain { target, .. } => format!("next-row-again else {target}"),
             Slow::NextRow { row, target } => {
                 let Row { slot, count, spread } = self.rows[row];

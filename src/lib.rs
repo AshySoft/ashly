@@ -113,6 +113,7 @@ pub struct Interpreter {
     entering: bool,
     history: Option<Vec<Value>>,
     definitions: HashMap<Symbol, Vec<Definition>>,
+    end: Symbol,
 }
 
 impl Interpreter {
@@ -142,6 +143,7 @@ impl Interpreter {
             entering: false,
             history: None,
             definitions: HashMap::new(),
+            end: Symbol::fresh("end"),
         };
         interpreter.modules[0].loaded = true;
         interpreter.symbols.name_types();

@@ -1220,6 +1220,8 @@ impl Interpreter {
                 };
                 m.current.pc = *target;
             }
+            Slow::Ask => return self.ask_next(),
+            Slow::Asked => self.asked_next()?,
             Slow::Ended { slot, target } => {
                 let place = m.current.base + slot;
                 if m.ended(place) {
@@ -1779,6 +1781,35 @@ impl Interpreter {
         if cells > 0 {
             m.cells.resize(m.cells.len() + cells, None);
         }
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn ask_next(&mut self) -> Result<(), Error> {
+        let function = match self.machine.top() {
+            Value::Function(function) if function.generator => Rc::clone(function),
+            other => return Err(self.fail(Fault::NotAGenerator(culprit(other)))),
+        };
+        if let Some(walk) = &function.walk {
+            let Some(item) = advance(&mut walk.borrow_mut()) else {
+                return Err(self.fail(Fault::NoNext(culprit(Value::Function(function)))));
+            };
+            let m = &mut self.machine;
+            mem::replace(m.stack.last_mut().expect(OPERAND), item).release();
+            m.current.pc += 1;
+            return Ok(());
+        }
+        self.machine.stack.push(Value::Symbol(self.end.clone()));
+        self.enter(Rc::clone(&function.code), function.env.clone(), 1, false)
+    }
+
+    #[inline(never)]
+    fn asked_next(&mut self) -> Result<(), Error> {
+        let item = self.machine.pop();
+        if matches!(&item, Value::Symbol(symbol) if *symbol == self.end) {
+            return Err(self.fail(Fault::NoNext(culprit(self.machine.top()))));
+        }
+        mem::replace(self.machine.stack.last_mut().expect(OPERAND), item).release();
         Ok(())
     }
 

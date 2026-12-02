@@ -265,8 +265,7 @@
               made)))))
 
 (fn next (generator)
-  (let ((end (inner end generator)))
-    (inner unended (call generator end) end generator)))
+  (inner next generator))
 
 (fn map (f series)
   (if (generator? series)
