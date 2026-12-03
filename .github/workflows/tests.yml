@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --target ${{ matrix.target }}
+      - run: cargo test --no-fail-fast --target ${{ matrix.target }}
 
   bsd:
     name: ${{ matrix.target }}
@@ -54,4 +54,4 @@ jobs:
           cpu_count: 4
           sync_files: runner-to-vm
       - run: sudo ${{ matrix.install }}
-      - run: cargo test --target ${{ matrix.target }}
+      - run: cargo test --no-fail-fast --target ${{ matrix.target }}
