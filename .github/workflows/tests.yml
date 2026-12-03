@@ -1,4 +1,4 @@
-name: Test the library
+name: Test the library and runner
 
 on:
   push:
@@ -29,13 +29,8 @@ jobs:
           - { runner: macos-latest, target: aarch64-apple-darwin }
     steps:
       - uses: actions/checkout@v7
-        with:
-          sparse-checkout: |
-            /*
-            !/tests/musepack/
-          sparse-checkout-cone-mode: false
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --no-default-features --target ${{ matrix.target }}
+      - run: cargo test --target ${{ matrix.target }}
 
   bsd:
     name: ${{ matrix.target }}
@@ -52,11 +47,6 @@ jobs:
         shell: cpa.sh {0} --sync-files runner-to-vm
     steps:
       - uses: actions/checkout@v7
-        with:
-          sparse-checkout: |
-            /*
-            !/tests/musepack/
-          sparse-checkout-cone-mode: false
       - uses: cross-platform-actions/action@v1.8.0
         with:
           operating_system: ${{ matrix.system }}
@@ -64,4 +54,4 @@ jobs:
           cpu_count: 4
           sync_files: runner-to-vm
       - run: sudo ${{ matrix.install }}
-      - run: cargo test --no-default-features --target ${{ matrix.target }}
+      - run: cargo test --target ${{ matrix.target }}
