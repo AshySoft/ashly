@@ -1014,6 +1014,7 @@ An error the server answers with is a `user-error'."
   (setq-local comint-input-ignoredups t)
   (setq-local comint-input-ring-separator "####\n")
   (setq-local comint-input-ring-file-name ashly-repl-history-file)
+  (setq-local comint-input-history-ignore regexp-unmatchable)
   (setq-local indent-line-function #'lisp-indent-line)
   (setq-local lisp-indent-function #'ashly-indent-function)
   (setq-local comment-start ";")

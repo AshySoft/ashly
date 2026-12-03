@@ -89,6 +89,23 @@
       (delete-directory user t)
       (delete-directory beside t))))
 
+(ert-deftest ashly-the-repl-history-keeps-entries-that-start-with-a-hash ()
+  (let* ((file (make-temp-file "ashly-history"))
+         (ashly-repl-history-file file)
+         (entries '("(+ 1 2)" "#/os/module-path" "#x" "##2")))
+    (unwind-protect
+        (progn
+          (with-temp-buffer
+            (ashly-repl-mode)
+            (dolist (entry entries)
+              (ring-insert comint-input-ring entry))
+            (comint-write-input-ring))
+          (with-temp-buffer
+            (ashly-repl-mode)
+            (comint-read-input-ring t)
+            (should (equal (ring-elements comint-input-ring) (reverse entries)))))
+      (delete-file file))))
+
 (ert-deftest ashly-highlights-forms-names-and-literals ()
   (let ((text "(fn twice (x) (map 'first [1 2]) :size float64-max true #foo/bar 1_000 0.5f rest...) ; note"))
     (should (eq (ashly-tests-face-at text "fn") 'font-lock-keyword-face))
