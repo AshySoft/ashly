@@ -31,6 +31,7 @@ mod sleep;
 mod sort;
 mod stack;
 mod strings;
+mod system;
 mod table;
 #[cfg(test)]
 mod tests;

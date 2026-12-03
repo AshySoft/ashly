@@ -518,9 +518,21 @@ Gives the system clock's time as an integer, the microseconds since the start of
 
 ### `#/os/home-dir`<br>`#/os/config-dir`<br>`#/os/data-dir`<br>`#/os/cache-dir`<br>`#/os/temp-dir` {#os-dirs}
 
-Constants holding your home directory, the XDG base directories for configuration, data and caches, and the directory for temporary files. Each is an absolute path with no slash at its end, and [`set`](@/core-reference.md#set) cannot change one. `config-dir` is `$XDG_CONFIG_HOME` when that is an absolute path and `.config` in your home otherwise, and `data-dir` and `cache-dir` follow `$XDG_DATA_HOME` and `$XDG_CACHE_HOME` the same way, else `.local/share` and `.cache`. They are the base directories, so a script keeps its files in a directory of its own name inside one, as in `(string #/os/config-dir "/mygame")`. `temp-dir` is `$TMPDIR`, or `/tmp`.
+Constants holding your home directory, the base directories for configuration, data and caches, and the directory for temporary files. Each is an absolute path with no slash at its end, and [`set`](@/core-reference.md#set) cannot change one. They are the base directories, so a script keeps its files in a directory of its own name inside one, as in `(string #/os/config-dir "/mygame")`.
 
-A directory the system can't give, as a home for a user it doesn't know, is `false`. A directory whose name isn't valid UTF-8 is a `:uint8` vector of its bytes, as [`#/file/list`](#file-list) gives such names.
+Each system keeps these directories in its own place:
+
+| Constant | Linux and the BSDs | macOS | Windows |
+|---|---|---|---|
+| `home-dir` | `$HOME` | `$HOME` | `%USERPROFILE%` |
+| `config-dir` | `.config` in your home | `Library/Application Support` in your home | `%APPDATA%` |
+| `data-dir` | `.local/share` in your home | `Library/Application Support` in your home | `%APPDATA%` |
+| `cache-dir` | `.cache` in your home | `Library/Caches` in your home | `%LOCALAPPDATA%` |
+| `temp-dir` | `$TMPDIR`, else `/tmp` | `$TMPDIR`, else your own temporary directory | `%TMP%`, else `%TEMP%`, else `%USERPROFILE%` |
+
+On every system, `config-dir`, `data-dir` and `cache-dir` are `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME` and `$XDG_CACHE_HOME` when those hold absolute paths, so a setup that names them keeps them wherever it runs. A variable holding a relative path is passed over, and on Windows an unset `%APPDATA%` or `%LOCALAPPDATA%` gives `AppData/Roaming` or `AppData/Local` in your home.
+
+Every path here is written with `/` between its parts, so on Windows `C:\Users\elf` is `"C:/Users/elf"`. A directory the system can't give, as a home for a user it doesn't know, is `false`. A directory whose name isn't valid text is a vector of its units, as [`#/file/list`](#file-list) gives such names.
 
 ```ashly
 (require /os)                        ; true

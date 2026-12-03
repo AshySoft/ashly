@@ -12,14 +12,45 @@ pub(crate) fn home() -> Option<PathBuf> {
 
 pub(crate) fn place(which: &str, variable: impl Fn(&str) -> Option<OsString>, home: Option<&Path>) -> Option<PathBuf> {
     let absolute = |name: &str| variable(name).map(PathBuf::from).filter(|path| path.is_absolute());
-    let xdg = |name: &str, default: &str| absolute(name).or_else(|| home.map(|home| home.join(default)));
     match which {
         "home" => home.map(Path::to_path_buf),
-        "config" => xdg("XDG_CONFIG_HOME", ".config"),
-        "data" => xdg("XDG_DATA_HOME", ".local/share"),
-        "cache" => xdg("XDG_CACHE_HOME", ".cache"),
-        "temp" => Some(absolute("TMPDIR").unwrap_or_else(|| PathBuf::from("/tmp"))),
+        "config" => absolute("XDG_CONFIG_HOME").or_else(|| conventional(which, absolute, home)),
+        "data" => absolute("XDG_DATA_HOME").or_else(|| conventional(which, absolute, home)),
+        "cache" => absolute("XDG_CACHE_HOME").or_else(|| conventional(which, absolute, home)),
+        "temp" => conventional(which, absolute, home),
         _ => unreachable!("/os names its places"),
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn conventional(which: &str, absolute: impl Fn(&str) -> Option<PathBuf>, home: Option<&Path>) -> Option<PathBuf> {
+    let inside = |folder: &str| home.map(|home| home.join(folder));
+    match which {
+        "config" => inside(".config"),
+        "data" => inside(".local/share"),
+        "cache" => inside(".cache"),
+        _ => Some(absolute("TMPDIR").unwrap_or_else(|| PathBuf::from("/tmp"))),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn conventional(which: &str, absolute: impl Fn(&str) -> Option<PathBuf>, home: Option<&Path>) -> Option<PathBuf> {
+    let inside = |folder: &str| home.map(|home| home.join(folder));
+    let own = || Some(env::temp_dir()).filter(|temp| temp.is_absolute());
+    match which {
+        "config" | "data" => inside("Library/Application Support"),
+        "cache" => inside("Library/Caches"),
+        _ => Some(absolute("TMPDIR").or_else(own).unwrap_or_else(|| PathBuf::from("/tmp"))),
+    }
+}
+
+#[cfg(windows)]
+fn conventional(which: &str, absolute: impl Fn(&str) -> Option<PathBuf>, home: Option<&Path>) -> Option<PathBuf> {
+    let inside = |folder: &str| home.map(|home| home.join(folder));
+    match which {
+        "config" | "data" => absolute("APPDATA").or_else(|| inside("AppData/Roaming")),
+        "cache" => absolute("LOCALAPPDATA").or_else(|| inside("AppData/Local")),
+        _ => Some(env::temp_dir()).filter(|temp| temp.is_absolute()),
     }
 }
 

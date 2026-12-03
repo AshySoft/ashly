@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{DEPTH_LIMIT, shown};
 use crate::outside::path_value;
@@ -114,15 +113,23 @@ fn a_standard_module_names_standard_modules_alone() {
 #[test]
 fn the_runner_and_module_paths_are_absolute() {
     let text = "(require /os) (list #/os/runner-dir #/os/runner-file #/os/module-path)";
-    let working = env::current_dir().unwrap().display().to_string();
-    let program = env::current_exe().unwrap().display().to_string();
+    let working = slashed(&env::current_dir().unwrap());
+    let program = slashed(&env::current_exe().unwrap());
     assert_eq!(shared(text).replace(&program, "P").replace(&working, "W"), r#"("W" "P" "W/user")"#);
     let rooted = Interpreter::new(format!("{USER}/game/../"), DEPTH_LIMIT).load("(require /os) #/os/module-path");
     assert_eq!(shown(rooted), format!(r#""{working}/{USER}""#));
 }
 
+fn slashed(path: &Path) -> String {
+    let shown = path.display().to_string();
+    if cfg!(windows) { shown.replace('\\', "/") } else { shown }
+}
+
+const PLACES: [&str; 5] = ["home", "config", "data", "cache", "temp"];
+
 #[test]
-fn the_xdg_directories_come_from_absolute_variables_else_the_home_directory() {
+#[cfg(not(any(target_os = "macos", windows)))]
+fn the_directories_come_from_absolute_xdg_variables_else_the_home_directory() {
     let home = Some(PathBuf::from("/home/elf"));
     let set = HashMap::from([
         ("XDG_CONFIG_HOME", "/etc/elf/"),
@@ -131,21 +138,80 @@ fn the_xdg_directories_come_from_absolute_variables_else_the_home_directory() {
         ("TMPDIR", "/run/elf"),
     ]);
     let variable = |name: &str| set.get(name).map(OsString::from);
-    let places = ["home", "config", "data", "cache", "temp"].map(|which| place(which, variable, home.as_deref()));
+    let places = PLACES.map(|which| place(which, variable, home.as_deref()));
     let expected = ["/home/elf", "/etc/elf/", "/home/elf/.local/share", "/home/elf/.cache", "/run/elf"];
     assert_eq!(places, expected.map(|path| Some(PathBuf::from(path))));
-    let nothing = |_: &str| None;
-    let homeless = ["home", "config", "data", "cache", "temp"].map(|which| place(which, nothing, None));
+    let homeless = PLACES.map(|which| place(which, |_| None, None));
     assert_eq!(homeless, [None, None, None, None, Some(PathBuf::from("/tmp"))]);
     assert_eq!(place("temp", |_| Some(OsString::from("tmp")), None), Some(PathBuf::from("/tmp")));
 }
 
 #[test]
-fn a_place_has_no_trailing_slash_and_one_not_utf8_is_its_bytes() {
+#[cfg(target_os = "macos")]
+fn the_directories_come_from_absolute_xdg_variables_else_the_home_directorys_library() {
+    let home = Some(PathBuf::from("/Users/elf"));
+    let set = HashMap::from([
+        ("XDG_CONFIG_HOME", "/etc/elf/"),
+        ("XDG_DATA_HOME", "relative"),
+        ("XDG_CACHE_HOME", ""),
+        ("TMPDIR", "/run/elf"),
+    ]);
+    let variable = |name: &str| set.get(name).map(OsString::from);
+    let places = PLACES.map(|which| place(which, variable, home.as_deref()));
+    let expected =
+        ["/Users/elf", "/etc/elf/", "/Users/elf/Library/Application Support", "/Users/elf/Library/Caches", "/run/elf"];
+    assert_eq!(places, expected.map(|path| Some(PathBuf::from(path))));
+    let homeless = PLACES.map(|which| place(which, |_| None, None));
+    assert_eq!(homeless, [None, None, None, None, Some(env::temp_dir())]);
+}
+
+#[test]
+#[cfg(windows)]
+fn the_directories_come_from_absolute_xdg_variables_else_app_data() {
+    let home = Some(PathBuf::from(r"C:\Users\elf"));
+    let set = HashMap::from([
+        ("XDG_CONFIG_HOME", r"C:\etc\elf\"),
+        ("XDG_DATA_HOME", "relative"),
+        ("XDG_CACHE_HOME", ""),
+        ("APPDATA", r"D:\Roaming"),
+        ("LOCALAPPDATA", "relative"),
+    ]);
+    let variable = |name: &str| set.get(name).map(OsString::from);
+    let places = PLACES.map(|which| place(which, variable, home.as_deref()));
+    let expected = [r"C:\Users\elf", r"C:\etc\elf", r"D:\Roaming", r"C:\Users\elf\AppData\Local"].map(PathBuf::from);
+    assert_eq!(places, [expected.map(Some).as_slice(), &[Some(env::temp_dir())]].concat()[..]);
+    let homeless = PLACES.map(|which| place(which, |_| None, None));
+    assert_eq!(homeless, [None, None, None, None, Some(env::temp_dir())]);
+}
+
+#[test]
+fn a_place_has_no_trailing_slash_and_one_not_text_is_its_units() {
     assert_eq!(trimmed(&PathBuf::from("/etc/elf//")), PathBuf::from("/etc/elf"));
     assert_eq!(trimmed(&PathBuf::from("/")), PathBuf::from("/"));
     assert_eq!(path_value(Some(PathBuf::from("/etc/elf/"))).to_string(), r#""/etc/elf""#);
     assert_eq!(path_value(None).to_string(), "false");
-    let bytes = PathBuf::from(OsString::from_vec(b"/caf\xe9".to_vec()));
-    assert_eq!(path_value(Some(bytes)).to_string(), "[:uint8 47 99 97 102 233]");
+    let (path, units) = not_text();
+    assert_eq!(path_value(Some(path)).to_string(), units);
+}
+
+#[cfg(unix)]
+fn not_text() -> (PathBuf, &'static str) {
+    let path: OsString = std::os::unix::ffi::OsStringExt::from_vec(b"/caf\xe9".to_vec());
+    (PathBuf::from(path), "[:uint8 47 99 97 102 233]")
+}
+
+#[cfg(windows)]
+fn not_text() -> (PathBuf, &'static str) {
+    let path: OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0x2F, 0x63, 0x61, 0x66, 0xD800]);
+    (PathBuf::from(path), "[:uint16 47 99 97 102 55296]")
+}
+
+#[test]
+#[cfg(windows)]
+fn a_place_is_written_with_slashes_and_no_verbatim_prefix_before_a_drive() {
+    for (path, written) in
+        [(r"\\?\C:\Users\elf\", "C:/Users/elf"), (r"C:\", "C:/"), (r"\\server\share\elf", "//server/share/elf")]
+    {
+        assert_eq!(path_value(Some(PathBuf::from(path))).to_string(), format!("{written:?}"));
+    }
 }

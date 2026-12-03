@@ -18,6 +18,7 @@ use crate::numbers::whole;
 use crate::places;
 use crate::printer::culprit;
 use crate::regex::Patterns;
+use crate::system::{self, Unit};
 use crate::value::{Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 
@@ -189,14 +190,15 @@ impl Outside {
 }
 
 pub(crate) fn path_value(path: Option<PathBuf>) -> Value {
-    path.map_or(Value::False, |path| named(places::trimmed(&path).as_os_str().as_bytes()))
+    path.map_or(Value::False, |path| named(&system::written(&system::units(places::trimmed(&path).as_os_str()))))
 }
 
-fn named(bytes: &[u8]) -> Value {
-    match str::from_utf8(bytes) {
-        Ok(text) => Value::String(Rc::new(text.to_owned())),
-        Err(_) => Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), bytes))),
-    }
+fn named(units: &[Unit]) -> Value {
+    let vector = || {
+        let bytes: Vec<u8> = units.iter().flat_map(|unit| unit.to_le_bytes()).collect();
+        Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(system::ELEMENT), &bytes)))
+    };
+    system::text(units).map_or_else(vector, |text| Value::String(Rc::new(text)))
 }
 
 fn shown(path: &Path) -> String {
