@@ -1540,7 +1540,7 @@ impl Interpreter {
 
     fn urandom(&mut self) -> Result<(), Error> {
         let count = self.machine.pop();
-        let drawn = urandom::bits(&count, &mut self.urandom).map_err(|kind| self.fail(kind))?;
+        let drawn = urandom::bits(&count).map_err(|kind| self.fail(kind))?;
         self.machine.stack.push(drawn);
         Ok(())
     }

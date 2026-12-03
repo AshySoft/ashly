@@ -496,7 +496,7 @@ Gives the words after `--` on the `ashly` command line as a list of strings, and
 
 ### `(#/os/urandom count)` {#urandom}
 
-Takes a count not below 0 and gives an integer made of that many random bits from the system's `/dev/urandom`, so `(#/os/urandom 8)` is a byte from 0 to 255. Its numbers are fit for anything that must not be guessed, such as a secret or a seed. A count past a million is an error.
+Takes a count not below 0 and gives an integer made of that many random bits from the system's random source, so `(#/os/urandom 8)` is a byte from 0 to 255. Its numbers are fit for anything that must not be guessed, such as a secret or a seed. A count past a million is an error.
 
 ```ashly
 (require /os)               ; true

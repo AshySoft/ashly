@@ -51,7 +51,6 @@ use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
 use std::fmt::{self, Debug, Formatter};
-use std::fs::File;
 use std::iter;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
@@ -107,7 +106,6 @@ pub struct Interpreter {
     printing: Printing,
     depth_limit: usize,
     dispatch: u64,
-    urandom: Option<File>,
     outside: Outside,
     allowed: Option<Vec<&'static str>>,
     prompt: usize,
@@ -141,7 +139,6 @@ impl Interpreter {
             printing: Printing::Whole,
             depth_limit,
             dispatch: 0,
-            urandom: None,
             outside: Outside::new(stop, id),
             allowed: None,
             prompt: 0,
