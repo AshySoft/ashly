@@ -7,3 +7,4 @@ rustflags = ["-C", "relocation-model=static"]
 
 [env]
 CC_x86_64_unknown_linux_musl = "musl-gcc"
+RUST_MIN_STACK = "8388608"
