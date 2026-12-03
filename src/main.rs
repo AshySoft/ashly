@@ -206,7 +206,8 @@ fn text(word: OsString) -> Result<String, String> {
 fn module_of(file: &Path, root: &Path, working: &Path) -> Result<String, String> {
     let (file, root) = (whole(file, working), whole(root, working));
     let inside = file.strip_prefix(&root).map_err(|_| format!("outside the module path {}", root.display()))?;
-    let module = inside.to_string_lossy();
+    let parts: Vec<_> = inside.components().map(|part| part.as_os_str().to_string_lossy()).collect();
+    let module = parts.join("/");
     let module = module.strip_suffix(".ash").ok_or("not an .ash file")?;
     check_module(module).map_err(|error| error.message())?;
     Ok(module.to_owned())
@@ -291,6 +292,14 @@ mod tests {
     fn the_shared_directory_is_ashly_modules_in_the_os_data_directory() {
         let data = loaded(&[("a", "(require /os) (string #/os/data-dir \"/ashly/modules\")")]);
         assert_eq!(shared_directory().map(|shared| format!("{:?}", shared.display().to_string())), data.ok());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_file_loads_as_the_module_its_paths_parts_name_whatever_separates_them() {
+        let working = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let module = super::module_of(Path::new(r"src\tests\files\user1\foo.ash"), Path::new(FILES), working);
+        assert_eq!(module, Ok("user1/foo".to_owned()));
     }
 
     #[test]
