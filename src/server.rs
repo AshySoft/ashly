@@ -1,8 +1,9 @@
+use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -12,36 +13,55 @@ use ashly::{HostValue, Interpreter, Origin, Shown, Signatures, check_module, cor
 const INTERRUPT: &str = "(:interrupt)";
 const LENGTH: usize = 8;
 
-pub(crate) fn serve(interpreter: &mut Interpreter, socket: &Path, root: &Path) -> io::Result<()> {
-    let listener = UnixListener::bind(socket)?;
-    let accepted = listener.accept();
-    fs::remove_file(socket)?;
-    serve_on(interpreter, accepted?.0, root)
+pub(crate) struct Served<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) disassembles: bool,
 }
 
-pub(crate) fn serve_on(interpreter: &mut Interpreter, mut stream: UnixStream, root: &Path) -> io::Result<()> {
+pub(crate) fn serve(
+    interpreter: &mut Interpreter,
+    served: &Served<'_>,
+    loading: impl FnOnce(&mut Interpreter),
+) -> io::Result<()> {
+    serve_on(interpreter, io::stdin(), io::stdout(), served, loading)
+}
+
+pub(crate) fn serve_on(
+    interpreter: &mut Interpreter,
+    input: impl Read + Send + 'static,
+    output: impl Write + 'static,
+    served: &Served<'_>,
+    loading: impl FnOnce(&mut Interpreter),
+) -> io::Result<()> {
     interpreter.keep_history();
-    let (reading, mut printing) = (stream.try_clone()?, stream.try_clone()?);
-    interpreter.print_on_screen(move |text| drop(send(&mut printing, &format!("(:output {})", quoted(text)))));
+    let output = Rc::new(RefCell::new(output));
+    let printing = Rc::clone(&output);
+    interpreter.print_on_screen(move |text| printed_out(&printing, text));
+    if served.disassembles {
+        let listing = Rc::clone(&output);
+        interpreter.disassemble(move |text| printed_out(&listing, &format!("{text}\n")));
+    }
+    loading(interpreter);
     let (stop, waiting) = (interpreter.stop_flag(), Arc::new(AtomicUsize::new(0)));
     let (requests, received) = mpsc::channel();
     let listening = Arc::clone(&waiting);
-    thread::spawn(move || listen(reading, &stop, &listening, &requests));
+    thread::spawn(move || listen(input, &stop, &listening, &requests));
     for request in received {
         let module = interpreter.prompt_module().to_owned();
-        let reply = answer(interpreter, &request, root);
+        let reply = answer(interpreter, &request, served.root);
         interpreter.stop_flag().store(false, Ordering::Relaxed);
         waiting.fetch_sub(1, Ordering::Relaxed);
+        let mut output = output.borrow_mut();
         if interpreter.prompt_module() != module {
-            send(&mut stream, &format!("(:module {})", quoted(interpreter.prompt_module())))?;
+            send(&mut *output, &format!("(:module {})", quoted(interpreter.prompt_module())))?;
         }
-        send(&mut stream, &reply)?;
+        send(&mut *output, &reply)?;
     }
     Ok(())
 }
 
-fn listen(mut stream: UnixStream, stop: &AtomicBool, waiting: &AtomicUsize, requests: &mpsc::Sender<String>) {
-    while let Ok(message) = receive(&mut stream) {
+fn listen(mut input: impl Read, stop: &AtomicBool, waiting: &AtomicUsize, requests: &mpsc::Sender<String>) {
+    while let Ok(message) = receive(&mut input) {
         if message != INTERRUPT {
             waiting.fetch_add(1, Ordering::Relaxed);
             if requests.send(message).is_err() {
@@ -53,17 +73,22 @@ fn listen(mut stream: UnixStream, stop: &AtomicBool, waiting: &AtomicUsize, requ
     }
 }
 
-fn receive(stream: &mut UnixStream) -> io::Result<String> {
+fn receive(input: &mut impl Read) -> io::Result<String> {
     let mut length = [0; LENGTH];
-    stream.read_exact(&mut length)?;
+    input.read_exact(&mut length)?;
     let length = str::from_utf8(&length).ok().and_then(|digits| usize::from_str_radix(digits, 16).ok());
     let mut message = vec![0; length.ok_or(io::ErrorKind::InvalidData)?];
-    stream.read_exact(&mut message)?;
+    input.read_exact(&mut message)?;
     String::from_utf8(message).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
-fn send(stream: &mut UnixStream, message: &str) -> io::Result<()> {
-    stream.write_all(format!("{:0LENGTH$x}{message}", message.len()).as_bytes())
+fn printed_out(output: &RefCell<impl Write>, text: &str) {
+    drop(send(&mut *output.borrow_mut(), &format!("(:output {})", quoted(text))));
+}
+
+fn send(output: &mut impl Write, message: &str) -> io::Result<()> {
+    output.write_all(format!("{:0LENGTH$x}{message}", message.len()).as_bytes())?;
+    output.flush()
 }
 
 fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
@@ -186,51 +211,51 @@ fn quoted(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
-    use std::net::Shutdown;
-    use std::os::unix::net::UnixStream;
+    use std::io::{self, Read};
     use std::path::Path;
     use std::thread;
 
     use ashly::Interpreter;
 
-    use super::{receive, send, serve_on};
+    use super::{Served, receive, send, serve_on};
 
     fn served(requests: &[&str], interrupted: Option<&str>) -> Vec<String> {
-        let (mut client, server) = UnixStream::pair().expect("a pair of sockets");
+        let (input, mut asking) = io::pipe().expect("a pipe for requests");
+        let (mut answering, output) = io::pipe().expect("a pipe for answers");
         let requests: Vec<String> = requests.iter().map(ToString::to_string).collect();
         let interrupted = interrupted.map(ToString::to_string);
         let talking = thread::spawn(move || {
             for request in &requests {
-                send(&mut client, request).expect("the server reads");
+                send(&mut asking, request).expect("the server reads");
             }
             let mut answers = Vec::new();
             if let Some(cue) = interrupted {
                 while answers.last() != Some(&cue) {
-                    answers.push(receive(&mut client).expect("the server answers"));
+                    answers.push(receive(&mut answering).expect("the server answers"));
                 }
-                send(&mut client, "(:interrupt)").expect("the server reads");
+                send(&mut asking, "(:interrupt)").expect("the server reads");
             }
-            client.shutdown(Shutdown::Write).expect("the socket shuts");
-            while let Ok(answer) = receive(&mut client) {
+            drop(asking);
+            while let Ok(answer) = receive(&mut answering) {
                 answers.push(answer);
             }
             answers
         });
         let mut interpreter = Interpreter::new("src/tests/files", 1000);
         interpreter.load_repl();
-        serve_on(&mut interpreter, server, Path::new("src/tests/files")).expect("the client talks");
+        let served = Served { root: Path::new("src/tests/files"), disassembles: false };
+        serve_on(&mut interpreter, input, output, &served, |_| {}).expect("the client talks");
         drop(interpreter);
         talking.join().expect("the client ends")
     }
 
     #[test]
     fn a_message_is_its_length_in_eight_hexadecimal_digits_and_its_text() {
-        let (mut sending, mut receiving) = UnixStream::pair().expect("a pair of sockets");
-        send(&mut sending, "(:entry 1 \"é\")").expect("the socket takes it");
+        let (mut receiving, mut sending) = io::pipe().expect("a pipe");
+        send(&mut sending, "(:entry 1 \"é\")").expect("the pipe takes it");
         drop(sending);
         let mut bytes = Vec::new();
-        receiving.read_to_end(&mut bytes).expect("the socket gives it");
+        receiving.read_to_end(&mut bytes).expect("the pipe gives it");
         assert_eq!(String::from_utf8(bytes).ok(), Some("0000000f(:entry 1 \"é\")".to_owned()));
     }
 

@@ -12,6 +12,7 @@ use ashly::{HostValue, Interpreter, Shown, check_module};
 use mimalloc::MiMalloc;
 
 use repl::Console;
+use server::Served;
 
 #[global_allocator]
 static ALLOCATOR: MiMalloc = MiMalloc;
@@ -26,12 +27,12 @@ const SERVER: &str = "--server";
 const STACK: usize = 8 * 1024 * 1024;
 const TEXT: &str = "-e";
 const USER_DIRECTORY: &str = "ASHLY_MODULE_PATH";
-const USAGE: &str = "usage: ashly [--disassemble] [-M | --module-path <directory>] (--repl | --server <socket> | <file.ash> | -e <forms>)... [-- <argument>...]";
+const USAGE: &str = "usage: ashly [--disassemble] [-M | --module-path <directory>] (--repl | --server | <file.ash> | -e <forms>)... [-- <argument>...]";
 
 struct Program {
     disassembles: bool,
     converses: bool,
-    serves: Option<PathBuf>,
+    serves: bool,
     root: PathBuf,
     shared: Option<PathBuf>,
     sources: Vec<Source>,
@@ -66,10 +67,10 @@ fn started() -> Result<String, String> {
         .map_err(|error| error.to_string())
         .and_then(|working| read(env::args_os().skip(1).collect(), &working, env::var_os(USER_DIRECTORY)))
         .map(|program| Program { shared: shared_directory(), ..program })
-        .and_then(|program| match &program.serves {
-            Some(socket) => serve(&program, socket),
-            None if program.converses => converse(&program),
-            None => run(&program),
+        .and_then(|program| match (program.serves, program.converses) {
+            (true, _) => serve(&program),
+            (false, true) => converse(&program),
+            (false, false) => run(&program),
         })
 }
 
@@ -94,13 +95,16 @@ fn converse(program: &Program) -> Result<String, String> {
     Ok(String::new())
 }
 
-fn serve(program: &Program, socket: &Path) -> Result<String, String> {
+fn serve(program: &Program) -> Result<String, String> {
     let mut interpreter = interpreter(program, true);
-    interpreter.load_repl();
-    if let Err(error) = load(&mut interpreter, &program.sources) {
-        eprintln!("{error}");
-    }
-    server::serve(&mut interpreter, socket, &program.root).map_err(|error| format!("{}: {error}", socket.display()))?;
+    let served = Served { root: &program.root, disassembles: program.disassembles };
+    let loading = |interpreter: &mut Interpreter| {
+        interpreter.load_repl();
+        if let Err(error) = load(interpreter, &program.sources) {
+            eprintln!("{error}");
+        }
+    };
+    server::serve(&mut interpreter, &served, loading).map_err(|error| error.to_string())?;
     Ok(String::new())
 }
 
@@ -135,7 +139,7 @@ fn run(program: &Program) -> Result<String, String> {
 }
 
 fn read(words: Vec<OsString>, working: &Path, user: Option<OsString>) -> Result<Program, String> {
-    let (mut disassembles, mut converses, mut serves, mut named, mut given) = (false, false, None, None, Vec::new());
+    let (mut disassembles, mut converses, mut serves, mut named, mut given) = (false, false, false, None, Vec::new());
     let mut words = words.into_iter();
     let mut next = || words.next().map(text).transpose();
     let mut arguments = Vec::new();
@@ -147,13 +151,13 @@ fn read(words: Vec<OsString>, working: &Path, user: Option<OsString>) -> Result<
             }
             DISASSEMBLE if given.is_empty() => disassembles = true,
             REPL if given.is_empty() => converses = true,
-            SERVER if given.is_empty() => serves = Some(PathBuf::from(next()?.ok_or(USAGE)?)),
+            SERVER if given.is_empty() => serves = true,
             MODULE_PATH | MODULE_PATH_SHORT if given.is_empty() => named = Some(PathBuf::from(next()?.ok_or(USAGE)?)),
             TEXT => given.push((None, next()?.ok_or(USAGE)?)),
             _ => given.push((Some(word), String::new())),
         }
     }
-    if given.is_empty() && !converses && serves.is_none() {
+    if given.is_empty() && !converses && !serves {
         return Err(USAGE.to_owned());
     }
     let user = match named {
@@ -252,7 +256,7 @@ mod tests {
         let sources = sources.iter().map(source).collect();
         let arguments = Vec::new();
         let root = PathBuf::new();
-        run(&Program { disassembles: false, converses: false, serves: None, root, shared: None, sources, arguments })
+        run(&Program { disassembles: false, converses: false, serves: false, root, shared: None, sources, arguments })
             .map(|shown| shown.trim_end().to_owned())
     }
 
