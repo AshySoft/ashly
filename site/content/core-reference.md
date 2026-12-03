@@ -1491,6 +1491,15 @@ user> (up-case "elf")
 
 A string is text in double quotes, with `\"` for a quote, `\\` for a backslash and `\n` for a newline, which may also be written as itself.
 
+A raw string, written with `#` before its opening quote, keeps every backslash as it is written, as a pattern full of backslashes needs. A backslash and the character after it are both kept, so `\"` inside it is a backslash and a quote, and does not end it. Once read it is an ordinary string, and prints as one.
+
+```ashly
+#"\d+-\d+"       ; "\\d+-\\d+"
+(length #"\d+")  ; 3
+(= #"\n" "\\n")  ; true
+#"say \"hi\""    ; "say \\\"hi\\\""
+```
+
 ### `(string value...)` {#string}
 
 Gives one string of the values, each in turn. A string stands as it is, a symbol or a keyword as its name, and any other value as it is shown, but for numbers, whose digits are never grouped in a string and whose `:float32` floats have no `f`.

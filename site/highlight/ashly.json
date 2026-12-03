@@ -12,13 +12,27 @@
       "name": "comment.line.semicolon.ashly"
     },
     "string": {
-      "begin": "\"",
-      "end": "\"",
-      "name": "string.quoted.double.ashly",
       "patterns": [
         {
-          "match": "\\\\.",
-          "name": "constant.character.escape.ashly"
+          "begin": "#\"",
+          "end": "\"",
+          "name": "string.quoted.other.raw.ashly",
+          "patterns": [
+            {
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "begin": "\"",
+          "end": "\"",
+          "name": "string.quoted.double.ashly",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.ashly"
+            }
+          ]
         }
       ]
     },
@@ -33,7 +47,7 @@
           "name": "constant.other.keyword.ashly"
         },
         {
-          "match": "(?<![^\\s()\\[\\]{}'`,@])#(?:[^\\s()\\[\\]{}\\\"'`,;/]*/)*",
+          "match": "(?<![^\\s()\\[\\]{}'`,@])#(?!\\\")(?:[^\\s()\\[\\]{}\\\"'`,;/]*/)*",
           "name": "entity.name.namespace.ashly"
         },
         {

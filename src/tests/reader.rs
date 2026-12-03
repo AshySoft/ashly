@@ -239,6 +239,39 @@ fn an_unclosed_string_is_refused_where_it_opens() {
 }
 
 #[test]
+fn a_raw_string_keeps_each_backslash_with_the_character_after_it() {
+    let forms = interpreter()
+        .read(
+            r#"#"\d+\"x\\" #"" #"a
+b""#,
+        )
+        .unwrap()
+        .into_iter()
+        .map(HostValue::into_value)
+        .collect::<Vec<_>>();
+    let strings: Vec<&str> = forms
+        .iter()
+        .map(|form| match form {
+            Value::String(string) => string.as_str(),
+            _ => panic!("not a string"),
+        })
+        .collect();
+    assert_eq!(strings, [r#"\d+\"x\\"#, "", "a\nb"]);
+}
+
+#[test]
+fn a_raw_string_is_an_ordinary_string_once_read() {
+    assert_eq!(load(r#"(list #"\d" (= #"\d" "\\d") '(#"\s" 1) {:w #"\w"})"#), r#"("\\d" true ("\\s" 1) {:w "\\w"})"#);
+}
+
+#[test]
+fn an_unclosed_raw_string_is_refused_at_its_hash() {
+    assert_eq!(read(r#"(a #"b\")"#), "1:4: unclosed string");
+    assert_eq!(read(r#"#"\"#), "1:1: unclosed string");
+    assert_eq!(read(r#"# "a""#), "1:1: unreadable token: #");
+}
+
+#[test]
 fn an_unclosed_list_is_refused_where_it_opens() {
     assert_eq!(read("(a (b) (c"), "1:8: unclosed list");
 }

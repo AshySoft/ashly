@@ -76,6 +76,7 @@ impl<'a> Reader<'a> {
                     continue;
                 }
                 Some('"') => self.string()?,
+                Some('#') if self.text[self.offset + 1..].starts_with('"') => self.raw_string()?,
                 Some(_) => self.token(symbols, shorts)?,
             };
             if let Some(form) = self.deliver(value, here)? {
@@ -211,6 +212,28 @@ impl<'a> Reader<'a> {
                     Some(escaped) => return Err(Fault::UnknownEscape(escaped).read_at(escape)),
                     None => break,
                 },
+                Some(next) => string.push(next),
+                None => break,
+            }
+        }
+        Err(Fault::UnclosedString.read_at(at))
+    }
+
+    fn raw_string(&mut self) -> Result<Value, Error> {
+        let at = self.position;
+        self.bump();
+        self.bump();
+        let mut string = String::new();
+        loop {
+            match self.bump() {
+                Some('"') => return Ok(Value::String(Rc::new(string))),
+                Some('\\') => {
+                    string.push('\\');
+                    match self.bump() {
+                        Some(next) => string.push(next),
+                        None => break,
+                    }
+                }
                 Some(next) => string.push(next),
                 None => break,
             }
