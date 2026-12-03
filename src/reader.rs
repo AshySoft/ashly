@@ -15,6 +15,7 @@ pub(crate) const BACKQUOTE: &str = "backquote";
 pub(crate) const DOTS: &str = "...";
 pub(crate) const VECTOR: &str = "vector-of";
 pub(crate) const UNINTERNED: &str = "#:";
+const CRLF: &str = "\r\n";
 
 pub(crate) struct Reader<'a> {
     text: &'a str,
@@ -86,12 +87,13 @@ impl<'a> Reader<'a> {
     }
 
     fn peek(&self) -> Option<char> {
-        self.text[self.offset..].chars().next()
+        let rest = &self.text[self.offset..];
+        if rest.starts_with(CRLF) { Some('\n') } else { rest.chars().next() }
     }
 
     fn bump(&mut self) -> Option<char> {
         let next = self.peek()?;
-        self.offset += next.len_utf8();
+        self.offset += if self.text[self.offset..].starts_with(CRLF) { CRLF.len() } else { next.len_utf8() };
         if next == '\n' {
             self.position.line += 1;
             self.position.column = 1;

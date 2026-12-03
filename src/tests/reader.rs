@@ -218,6 +218,14 @@ fn a_string_reads_a_newline_escaped_or_as_itself() {
 }
 
 #[test]
+fn a_carriage_return_before_a_newline_reads_as_nothing() {
+    let windows = "(fn f ()\r\n  (list \"a\r\nb\" #\"c\\\r\nd\" \"e\rf\"))\r\n; a comment\r\n(map 'length (f))";
+    assert_eq!(load(windows), "(3 4 3)");
+    assert_eq!(load(windows), load(&windows.replace("\r\n", "\n")));
+    assert_eq!(load("(+ 1\r\n  (first ()))"), "2:3: first of ()");
+}
+
+#[test]
 fn a_string_reads_its_quote_and_backslash_escapes() {
     let forms = interpreter()
         .read(r#""say \"hi\" \\ now""#)
