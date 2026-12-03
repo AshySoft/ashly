@@ -10,7 +10,7 @@
 
 ;; `ashly-mode' edits ashly scripts, files ending in .ash.  The command
 ;; `ashly' starts the ashly runner for the current project with a server
-;; inside it, connects to it over a Unix socket and opens a REPL, as SLY
+;; inside it, talks to it over its standard input and output and opens a REPL, as SLY
 ;; does for Common Lisp.  From a script's buffer, `ashly-load-file' loads
 ;; the file into that process, `ashly-compile-defun' compiles the top-level
 ;; form at point as text of the file's module, `ashly-sync' switches the
@@ -50,10 +50,6 @@
 (defcustom ashly-repl-history-file (locate-user-emacs-file "ashly-repl-history")
   "File the REPL's input history is read from and saved to, or nil for none."
   :type '(choice file (const nil)))
-
-(defcustom ashly-connect-timeout 5
-  "Seconds to wait for a started runner to listen on its socket."
-  :type 'number)
 
 (defface ashly-repl-error-face '((t :inherit error))
   "Face of an error the REPL shows.")
@@ -810,14 +806,11 @@ indents as a definition, and `ashly-indent-specs' gives the rest."
 ;;;; Connections
 
 (cl-defstruct (ashly--connection (:constructor ashly--make-connection) (:copier nil))
-  root process network socket buffer prompt
+  root process buffer prompt
   (pending (make-hash-table)) (next 0) (module "user") (inbox "") busy (running 0))
 
 (defvar ashly--connections nil
   "The connections to running ashly processes, one for each project root.")
-
-(defvar ashly--sockets 0
-  "How many sockets this Emacs has named.")
 
 (defvar-local ashly--repl-connection nil
   "The connection a REPL buffer belongs to.")
@@ -853,61 +846,31 @@ inside it, else the current project's root, else `default-directory'."
   (or (ashly--find-connection)
       (user-error "No ashly runs for %s, start one with `ashly'" (abbreviate-file-name (ashly--root)))))
 
-(defun ashly--socket ()
-  "A fresh socket path in a directory only this user reaches."
-  (expand-file-name (format "ashly-%d-%d.sock" (emacs-pid) (cl-incf ashly--sockets))
-                    (or (getenv "XDG_RUNTIME_DIR") temporary-file-directory)))
-
 (defun ashly--start (root &optional buffer)
-  "Start ashly for ROOT, connect to it and open its REPL, in BUFFER if given."
+  "Start ashly for ROOT and open its REPL, in BUFFER if given."
   (let* ((name (file-name-nondirectory (directory-file-name root)))
-         (socket (ashly--socket))
-         (output (with-current-buffer (get-buffer-create (format " *ashly process %s*" name))
-                   (erase-buffer)
-                   (current-buffer)))
+         (errors (make-pipe-process :name (format "ashly %s errors" name) :noquery t :sentinel #'ignore
+                                    :buffer (with-current-buffer
+                                                (get-buffer-create (format " *ashly process %s*" name))
+                                              (erase-buffer)
+                                              (current-buffer))))
          (process (let ((default-directory root))
-                    (make-process :name (format "ashly %s" name) :buffer output :connection-type 'pipe
-                                  :command (list ashly-program "-M" (directory-file-name root)
-                                                 "--server" socket)
-                                  :noquery t :sentinel #'ashly--process-sentinel)))
-         (network (ashly--connect process socket))
-         (connection (ashly--make-connection :root root :process process :network network :socket socket)))
+                    (make-process :name (format "ashly %s" name) :connection-type 'pipe :coding 'binary
+                                  :command (list ashly-program "-M" (directory-file-name root) "--server")
+                                  :stderr errors :noquery t :filter #'ashly--filter
+                                  :sentinel #'ashly--process-sentinel)))
+         (connection (ashly--make-connection :root root :process process)))
     (process-put process 'ashly-connection connection)
-    (process-put network 'ashly-connection connection)
     (push connection ashly--connections)
     (ashly--repl-open connection (or buffer (get-buffer-create (format "*ashly %s*" name))))
     connection))
 
-(defun ashly--connect (process socket)
-  "Connect to PROCESS's SOCKET once it listens."
-  (let ((deadline (+ (float-time) ashly-connect-timeout))
-        network)
-    (while (not network)
-      (unless (process-live-p process)
-        (error "Ashly ended: %s" (with-current-buffer (process-buffer process) (string-trim (buffer-string)))))
-      (when (> (float-time) deadline)
-        (delete-process process)
-        (error "Ashly did not listen on %s" socket))
-      (setq network (and (file-exists-p socket)
-                         (ignore-errors
-                           (make-network-process :name "ashly connection" :family 'local :service socket
-                                                 :coding 'binary :noquery t :filter #'ashly--filter
-                                                 :sentinel #'ashly--network-sentinel))))
-      (unless network
-        (accept-process-output process 0.02)))
-    network))
-
 (defun ashly--close (connection &optional reason)
   "End CONNECTION's process, telling its REPL REASON when given."
   (setq ashly--connections (delq connection ashly--connections))
-  (let ((process (ashly--connection-process connection))
-        (network (ashly--connection-network connection)))
+  (let ((process (ashly--connection-process connection)))
     (process-put process 'ashly-connection nil)
-    (process-put network 'ashly-connection nil)
-    (delete-process network)
     (delete-process process))
-  (when (file-exists-p (ashly--connection-socket connection))
-    (delete-file (ashly--connection-socket connection)))
   (when-let* ((buffer (ashly--connection-buffer connection))
               ((buffer-live-p buffer))
               (reason reason))
@@ -919,17 +882,11 @@ inside it, else the current project's root, else `default-directory'."
               ((not (process-live-p process))))
     (ashly--close connection (format "ashly %s" (string-trim event)))))
 
-(defun ashly--network-sentinel (network event)
-  "Close NETWORK's connection when it ends with EVENT."
-  (when-let* ((connection (process-get network 'ashly-connection))
-              ((not (process-live-p network))))
-    (ashly--close connection (format "connection %s" (string-trim event)))))
-
 ;;;; Messages
 
-(defun ashly--filter (network bytes)
-  "Take BYTES from NETWORK and act on each whole message."
-  (when-let* ((connection (process-get network 'ashly-connection)))
+(defun ashly--filter (process bytes)
+  "Take BYTES from PROCESS and act on each whole message."
+  (when-let* ((connection (process-get process 'ashly-connection)))
     (setf (ashly--connection-inbox connection) (concat (ashly--connection-inbox connection) bytes))
     (let (message)
       (while (setq message (ashly--take connection))
@@ -966,7 +923,7 @@ inside it, else the current project's root, else `default-directory'."
 (defun ashly--write (connection text)
   "Send TEXT to CONNECTION's server as one message."
   (let ((bytes (encode-coding-string text 'utf-8)))
-    (process-send-string (ashly--connection-network connection)
+    (process-send-string (ashly--connection-process connection)
                          (concat (encode-coding-string (format "%08x" (length bytes)) 'utf-8) bytes))))
 
 (defun ashly--send (connection request &optional callback)
@@ -989,9 +946,9 @@ An error the server answers with is a `user-error'."
   (let (answer)
     (ashly--send connection request (lambda (ok value) (setq answer (cons ok value))))
     (while (not answer)
-      (unless (process-live-p (ashly--connection-network connection))
-        (user-error "Ashly's connection ended"))
-      (accept-process-output (ashly--connection-network connection) 0.05))
+      (unless (process-live-p (ashly--connection-process connection))
+        (user-error "Ashly ended"))
+      (accept-process-output (ashly--connection-process connection) 0.05))
     (if (car answer) (cdr answer) (user-error "%s" (cdr answer)))))
 
 ;;;; REPL

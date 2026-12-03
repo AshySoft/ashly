@@ -438,7 +438,7 @@
   "Wait until CONNECTION's REPL shows its prompt again."
   (let ((deadline (+ (float-time) 5)))
     (while (and (ashly--connection-busy connection) (< (float-time) deadline))
-      (accept-process-output (ashly--connection-network connection) 0.02))))
+      (accept-process-output (ashly--connection-process connection) 0.02))))
 
 (defun ashly-tests-enter (connection input)
   "Type INPUT at CONNECTION's REPL, return it and wait for the answer."
@@ -559,7 +559,7 @@
       (let (shown)
         (should (ashly-eldoc-function (lambda (text &rest _) (setq shown text))))
         (while (not shown)
-          (accept-process-output (ashly--connection-network connection) 0.02))
+          (accept-process-output (ashly--connection-process connection) 0.02))
         (should (equal shown "(double n)"))))))
 
 (ert-deftest ashly-completion-asks-the-process-for-the-names-a-file-writes ()
@@ -580,7 +580,7 @@
       (let ((settled (lambda ()
                        (let ((deadline (+ (float-time) 5)))
                          (while (and (> (ashly--connection-running connection) 0) (< (float-time) deadline))
-                           (accept-process-output (ashly--connection-network connection) 0.02))))))
+                           (accept-process-output (ashly--connection-process connection) 0.02))))))
         (ashly-load-file)
         (goto-char (point-max))
         (should (member "take-while fn" (ashly-tests-completions "tw")))
