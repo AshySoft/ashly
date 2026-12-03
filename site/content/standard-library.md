@@ -309,7 +309,7 @@ Gives how many bytes the file holds. A directory isn't a file, so it is an error
 
 ### `(#/file/list path)` {#file-list}
 
-Gives a list of the paths of the directory's entries, each the directory's path joined to the entry's name, so each can go straight to another function here. The list holds every name but `.` and `..`, hidden ones included, sorted by the bytes of their names, which for names that are valid UTF-8 is the order of their characters.
+Gives a list of the paths of the directory's entries, each the directory's path joined to the entry's name with `/` on every system, so each can go straight to another function here. The list holds every name but `.` and `..`, hidden ones included, sorted by the code points of their characters, so a directory lists in the same order on every system. A byte or unit that isn't part of a character sorts by its own value.
 
 ```ashly
 (require /file)                               ; true

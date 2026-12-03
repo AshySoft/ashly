@@ -4,7 +4,6 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, IoSliceMut, Read as _, Seek, SeekFrom};
 use std::mem;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -159,10 +158,15 @@ fn list(path: &Path) -> Result<Value, Fault> {
     let cannot = |error| Fault::CannotList(shown(path), error);
     let mut names = Vec::new();
     for entry in fs::read_dir(path).map_err(cannot)? {
-        names.push(entry.map_err(cannot)?.file_name());
+        let name = system::units(&entry.map_err(cannot)?.file_name());
+        names.push((system::code_points(&name), name));
     }
-    names.sort_unstable_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
-    Ok(Value::listed(names.into_iter().map(|name| named(path.join(name).as_os_str().as_bytes()))))
+    names.sort_unstable();
+    let mut directory = system::units(path.as_os_str());
+    if !directory.last().is_some_and(|&unit| system::separates(unit)) {
+        directory.push(system::SLASH);
+    }
+    Ok(Value::listed(names.into_iter().map(|(_, name)| named(&[&directory[..], &name].concat()))))
 }
 
 fn path_of(path: &Value) -> Result<Cow<'_, Path>, Fault> {

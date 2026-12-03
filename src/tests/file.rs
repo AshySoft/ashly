@@ -28,6 +28,14 @@ fn linked(link: &str) {
     std::os::windows::fs::symlink_dir("inner", link).unwrap();
 }
 
+#[cfg(not(target_os = "macos"))]
+fn emptied(test: &str) -> String {
+    let directory = format!("target/tests/file/{test}");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).unwrap();
+    directory
+}
+
 fn file(text: &str) -> String {
     load(&format!("(require /file)\n{text}"))
 }
@@ -202,6 +210,41 @@ fn the_file_kept_open_is_closed_when_the_hosts_call_returns() {
     fs::write(format!("{directory}/other"), [2]).unwrap();
     fs::rename(format!("{directory}/other"), format!("{directory}/kept")).unwrap();
     assert_eq!(shown(interpreter.load(&byte)), "2");
+}
+
+#[test]
+#[cfg(not(any(target_os = "macos", windows)))]
+fn list_sorts_by_code_point_a_byte_utf8_lacks_by_its_own_value() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let directory = emptied("points");
+    fs::write(format!("{directory}/\u{ff}"), b"").unwrap();
+    fs::write(OsStr::from_bytes(&[directory.as_bytes(), b"/\xf6"].concat()), b"").unwrap();
+    let listed = format!("(#/file/list \"{directory}\")");
+    let shown = file(&format!("(list (map 'string? {listed}) (rest {listed}))"));
+    assert_eq!(shown, format!("((false true) (\"{directory}/\u{ff}\"))"));
+}
+
+#[test]
+#[cfg(windows)]
+fn list_sorts_by_code_point_where_utf16_units_would_not() {
+    let directory = emptied("points");
+    for name in ["\u{1f600}", "\u{ff61}"] {
+        fs::write(format!("{directory}/{name}"), b"").unwrap();
+    }
+    let listed = file(&format!("(#/file/list \"{directory}\")"));
+    assert_eq!(listed, format!("(\"{directory}/\u{ff61}\" \"{directory}/\u{1f600}\")"));
+}
+
+#[test]
+#[cfg(windows)]
+fn list_joins_with_a_slash_whatever_separates_the_directorys_path() {
+    let directory = emptied("joined");
+    fs::write(format!("{directory}/a.txt"), b"").unwrap();
+    let backslashed = directory.replace('/', "\\");
+    let listed = file(&format!("(#/file/list {backslashed:?})"));
+    assert_eq!(listed, format!("(\"{}/a.txt\")", backslashed.replace('\\', "\\\\")));
 }
 
 #[test]

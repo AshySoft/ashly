@@ -12,6 +12,8 @@ mod units {
 
     pub(crate) const ELEMENT: Element = Element::Uint8;
 
+    pub(crate) const SLASH: Unit = b'/';
+
     const EISDIR: i32 = 21;
 
     pub(crate) fn units(name: &OsStr) -> Vec<Unit> {
@@ -24,6 +26,19 @@ mod units {
 
     pub(crate) fn text(units: &[Unit]) -> Option<String> {
         str::from_utf8(units).ok().map(str::to_owned)
+    }
+
+    pub(crate) fn code_points(units: &[Unit]) -> Vec<u32> {
+        let mut points = Vec::with_capacity(units.len());
+        for chunk in units.utf8_chunks() {
+            points.extend(chunk.valid().chars().map(u32::from));
+            points.extend(chunk.invalid().iter().map(|&byte| u32::from(byte)));
+        }
+        points
+    }
+
+    pub(crate) fn separates(unit: Unit) -> bool {
+        unit == SLASH
     }
 
     pub(crate) fn written(units: &[Unit]) -> Vec<Unit> {
@@ -53,7 +68,7 @@ mod units {
 
     pub(crate) const ELEMENT: Element = Element::Uint16;
 
-    const SLASH: Unit = 0x2F;
+    pub(crate) const SLASH: Unit = 0x2F;
     const BACKSLASH: Unit = 0x5C;
     const COLON: Unit = 0x3A;
     const VERBATIM: [Unit; 4] = [BACKSLASH, BACKSLASH, 0x3F, BACKSLASH];
@@ -68,6 +83,15 @@ mod units {
 
     pub(crate) fn text(units: &[Unit]) -> Option<String> {
         String::from_utf16(units).ok()
+    }
+
+    pub(crate) fn code_points(units: &[Unit]) -> Vec<u32> {
+        let points = char::decode_utf16(units.iter().copied());
+        points.map(|point| point.map_or_else(|lone| lone.unpaired_surrogate().into(), u32::from)).collect()
+    }
+
+    pub(crate) fn separates(unit: Unit) -> bool {
+        unit == SLASH || unit == BACKSLASH
     }
 
     pub(crate) fn written(units: &[Unit]) -> Vec<Unit> {
@@ -92,4 +116,6 @@ mod units {
     }
 }
 
-pub(crate) use units::{ELEMENT, Unit, is_a_directory, name, read_at, text, units, written};
+pub(crate) use units::{
+    ELEMENT, SLASH, Unit, code_points, is_a_directory, name, read_at, separates, text, units, written,
+};
