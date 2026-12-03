@@ -125,15 +125,16 @@ impl Outside {
 
     fn size(&mut self, path: &Path) -> Result<u64, Fault> {
         let metadata = self.open(path)?.metadata().map_err(|error| Fault::CannotRead(shown(path), error))?;
-        if metadata.is_dir() {
-            return Err(Fault::CannotRead(shown(path), io::Error::from_raw_os_error(EISDIR)));
-        }
         Ok(metadata.len())
     }
 
     fn open(&mut self, path: &Path) -> Result<&File, Fault> {
         if self.kept.as_ref().is_none_or(|(kept, _)| kept != path) {
-            let file = File::open(path).map_err(|error| Fault::CannotRead(shown(path), error))?;
+            let cannot = |error| Fault::CannotRead(shown(path), error);
+            let file = File::open(path).map_err(cannot)?;
+            if file.metadata().map_err(cannot)?.is_dir() {
+                return Err(cannot(io::Error::from_raw_os_error(EISDIR)));
+            }
             self.kept = Some((path.to_owned(), file));
         }
         Ok(&self.kept.as_ref().expect("a file was kept").1)
