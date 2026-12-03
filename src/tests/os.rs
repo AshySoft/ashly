@@ -1,5 +1,4 @@
 use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{interpreter, load, loaded_in_turn, shown};
@@ -68,14 +67,24 @@ fn time_takes_nothing() {
 }
 
 #[test]
-fn arguments_are_the_words_the_host_passed_each_not_utf8_as_its_bytes() {
+fn arguments_are_the_words_the_host_passed_each_not_text_as_its_units() {
     assert_eq!(os("(#/os/arguments)"), "()");
     assert_eq!(os("(#/os/arguments 1)"), "2:1: wrong number of arguments: #/os/arguments");
     let mut interpreter = interpreter();
-    interpreter.pass_arguments([
-        OsString::from("~/music"),
-        OsString::from("two words"),
-        OsString::from_vec(vec![0x42, 0xff]),
-    ]);
-    assert_eq!(shown(interpreter.load("(require /os) (#/os/arguments)")), r#"("~/music" "two words" [:uint8 66 255])"#);
+    interpreter.pass_arguments([OsString::from("~/music"), OsString::from("two words"), not_text()]);
+    let expected = if cfg!(windows) { "[:uint16 66 55296]" } else { "[:uint8 66 255]" };
+    assert_eq!(
+        shown(interpreter.load("(require /os) (#/os/arguments)")),
+        format!(r#"("~/music" "two words" {expected})"#)
+    );
+}
+
+#[cfg(unix)]
+fn not_text() -> OsString {
+    std::os::unix::ffi::OsStringExt::from_vec(vec![0x42, 0xff])
+}
+
+#[cfg(windows)]
+fn not_text() -> OsString {
+    std::os::windows::ffi::OsStringExt::from_wide(&[0x42, 0xD800])
 }

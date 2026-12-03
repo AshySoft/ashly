@@ -227,7 +227,7 @@ Gives the bits as text, from the highest that is 1. `:length` fills it up with 0
 
 ## /file {#file}
 
-`/file` reads files and lists directories. A path is a string, and a relative one starts from the directory you run `ashly` in. With this file there, in a directory `songs`:
+`/file` reads files and lists directories. A path is a string, and a relative one starts from the directory you run `ashly` in. Separate its parts with `/`, which every system takes, Windows included. With this file there, in a directory `songs`:
 
 ```text,name=songs/elf.txt
 Elf
@@ -269,7 +269,7 @@ These functions are in the standard library module `/file`, so a file loads it w
 
 A position counts bytes from 0, and reading before the start or past the end of a file is an error of kind `:missing`. A path that can't be read, or a directory given where a file is wanted, is an error of kind `:system` that names the path and the reason the system gives. `~` is a shell's shorthand that the system doesn't expand, so a path holding it names a directory called `~`.
 
-A name that isn't valid UTF-8 can't be a string, so [`#/file/list`](#file-list) and [`#/os/arguments`](#arguments) give such a name as a `:uint8` vector of its bytes, and every function here takes a path written that way too.
+A name that isn't valid text can't be a string, so [`#/file/list`](#file-list) and [`#/os/arguments`](#arguments) give such a name as a vector of the system's units. On Linux, macOS and the BSDs that is a `:uint8` vector of the name's bytes, which aren't valid UTF-8, and on Windows a `:uint16` vector of its UTF-16 units, which hold a lone surrogate. Every function here takes a path written that way too.
 
 ### `(#/file/read buffer path position)` {#file-read}
 
@@ -486,7 +486,7 @@ These functions and constants are in the standard library module `/os`, so a fil
 
 ### `(#/os/arguments)` {#arguments}
 
-Gives the words after `--` on the `ashly` command line as a list of strings, and `()` when there is no `--`. A program embedding Ashly chooses the words itself, and gives `()` unless it passes some. `ashly` loads none of them, so `ashly scan.ash -- ~/music` runs `scan.ash` and gives it one word, the directory your shell expanded `~/music` to. A word that isn't valid UTF-8 comes as a `:uint8` vector of its bytes, which [`/file`](#file)'s functions take as a path. [Getting Started](@/manual.md#getting-started) shows a script using them.
+Gives the words after `--` on the `ashly` command line as a list of strings, and `()` when there is no `--`. A program embedding Ashly chooses the words itself, and gives `()` unless it passes some. `ashly` loads none of them, so `ashly scan.ash -- ~/music` runs `scan.ash` and gives it one word, the directory your shell expanded `~/music` to. A word that isn't valid text comes as a vector of its units, as [`/file`](#file) gives such names, and its functions take it as a path. [Getting Started](@/manual.md#getting-started) shows a script using them.
 
 ```ashly
 (require /os)               ; true

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::printer::{Culprit, grouped};
 use crate::reader::DEPTH_LIMIT;
+use crate::system;
 
 const SHOWN_CROSSINGS: usize = 10;
 
@@ -628,7 +629,7 @@ impl Display for Fault {
             Self::NotACharacter(value) => write!(f, "not a string of one character: {value}"),
             Self::NotACodePoint(value) => write!(f, "not a code point: {value}"),
             Self::NotAString(value) => write!(f, "not of type :string: {value}"),
-            Self::NotAPath(value) => write!(f, "not of type :string or (vector :uint8): {value}"),
+            Self::NotAPath(value) => write!(f, "not of type :string or (vector :{}): {value}", system::ELEMENT.name()),
             Self::FunctionInCode => f.write_str("function object in code"),
             Self::RecordInCode(record) => write!(f, "record in code: {record}"),
             Self::ZeroStep => f.write_str("step of 0"),

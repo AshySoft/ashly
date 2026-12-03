@@ -1,10 +1,10 @@
 use std::borrow::Cow;
 use std::env;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, IoSliceMut, Read as _, Seek, SeekFrom};
 use std::mem;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -54,7 +54,7 @@ impl Outside {
     }
 
     pub(crate) fn pass(&mut self, arguments: impl IntoIterator<Item = OsString>) {
-        self.arguments = arguments.into_iter().map(OsString::into_vec).map(|bytes| named(&bytes)).collect();
+        self.arguments = arguments.into_iter().map(|argument| named(&system::units(&argument))).collect();
     }
 
     pub(crate) fn close(&mut self) {
@@ -168,8 +168,10 @@ fn list(path: &Path) -> Result<Value, Fault> {
 fn path_of(path: &Value) -> Result<Cow<'_, Path>, Fault> {
     match path {
         Value::String(text) => Ok(Cow::Borrowed(Path::new(text.as_str()))),
-        Value::Vector(bytes) if bytes.element() == Some(Element::Uint8) => {
-            Ok(Cow::Owned(PathBuf::from(OsStr::from_bytes(&bytes.chunks().flatten().copied().collect::<Vec<_>>()))))
+        Value::Vector(units) if units.element() == Some(system::ELEMENT) => {
+            let bytes: Vec<u8> = units.chunks().flatten().copied().collect();
+            let units = bytes.as_chunks::<{ size_of::<Unit>() }>().0.iter().map(|&unit| Unit::from_le_bytes(unit));
+            Ok(Cow::Owned(PathBuf::from(system::name(&units.collect::<Vec<_>>()))))
         }
         _ => Err(Fault::NotAPath(culprit(path))),
     }

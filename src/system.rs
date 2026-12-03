@@ -1,6 +1,6 @@
 #[cfg(unix)]
 mod units {
-    use std::ffi::OsStr;
+    use std::ffi::{OsStr, OsString};
     use std::fs::File;
     use std::io;
     use std::os::unix::ffi::OsStrExt;
@@ -16,6 +16,10 @@ mod units {
 
     pub(crate) fn units(name: &OsStr) -> Vec<Unit> {
         name.as_bytes().to_vec()
+    }
+
+    pub(crate) fn name(units: &[Unit]) -> OsString {
+        OsStr::from_bytes(units).to_owned()
     }
 
     pub(crate) fn text(units: &[Unit]) -> Option<String> {
@@ -37,10 +41,10 @@ mod units {
 
 #[cfg(windows)]
 mod units {
-    use std::ffi::OsStr;
+    use std::ffi::{OsStr, OsString};
     use std::fs::File;
     use std::io;
-    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::fs::FileExt;
 
     use crate::vector::Element;
@@ -56,6 +60,10 @@ mod units {
 
     pub(crate) fn units(name: &OsStr) -> Vec<Unit> {
         name.encode_wide().collect()
+    }
+
+    pub(crate) fn name(units: &[Unit]) -> OsString {
+        OsString::from_wide(units)
     }
 
     pub(crate) fn text(units: &[Unit]) -> Option<String> {
@@ -84,4 +92,4 @@ mod units {
     }
 }
 
-pub(crate) use units::{ELEMENT, Unit, is_a_directory, read_at, text, units, written};
+pub(crate) use units::{ELEMENT, Unit, is_a_directory, name, read_at, text, units, written};

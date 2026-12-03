@@ -1,8 +1,8 @@
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::rc::Rc;
 
 use super::{interpreter, load, shown};
+use crate::system::ELEMENT;
 use crate::{HostValue, Value};
 
 const LENGTH: usize = 20_000;
@@ -14,8 +14,18 @@ fn made(test: &str) -> String {
     fs::write(format!("{directory}/long.bin"), (0..LENGTH).map(|at| (at % 251) as u8).collect::<Vec<_>>()).unwrap();
     fs::write(format!("{directory}/music/b.mpc"), b"MPCK").unwrap();
     fs::write(format!("{directory}/music/a.txt"), b"").unwrap();
-    symlink("inner", format!("{directory}/music/linked")).unwrap();
+    linked(&format!("{directory}/music/linked"));
     directory
+}
+
+#[cfg(unix)]
+fn linked(link: &str) {
+    std::os::unix::fs::symlink("inner", link).unwrap();
+}
+
+#[cfg(windows)]
+fn linked(link: &str) {
+    std::os::windows::fs::symlink_dir("inner", link).unwrap();
 }
 
 fn file(text: &str) -> String {
@@ -71,11 +81,12 @@ fn a_buffer_is_a_uint8_vector_and_a_path_a_string_or_bytes() {
     for (read, error) in [
         (format!("(#/file/read [1 2] {long:?} 0)"), "not of type (vector :uint8): [1 2]"),
         (format!("(#/file/read \"ab\" {long:?} 0)"), "not of type (vector :uint8): \"ab\""),
-        ("(#/file/size 3)".to_owned(), "not of type :string or (vector :uint8): 3"),
-        ("(#/file/list [:int8 97])".to_owned(), "not of type :string or (vector :uint8): [:int8 97]"),
-        ("(#/file/directory? 'a)".to_owned(), "not of type :string or (vector :uint8): a"),
+        ("(#/file/size 3)".to_owned(), "not a path: 3"),
+        ("(#/file/list [:int8 97])".to_owned(), "not a path: [:int8 97]"),
+        ("(#/file/directory? 'a)".to_owned(), "not a path: a"),
         (format!("(#/file/byte {long:?} 1.5)"), "not of type :int: 1.5"),
     ] {
+        let error = error.replace("not a path", &format!("not of type :string or (vector :{})", ELEMENT.name()));
         assert_eq!(file(&read), format!("2:1: {error}"), "{read}");
     }
 }
@@ -117,7 +128,7 @@ fn list_gives_a_directorys_entries_joined_to_its_path_and_sorted_by_their_bytes(
 }
 
 #[test]
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn a_name_that_is_not_utf8_is_its_bytes_and_reaches_its_file() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
@@ -191,4 +202,26 @@ fn the_file_kept_open_is_closed_when_the_hosts_call_returns() {
     fs::write(format!("{directory}/other"), [2]).unwrap();
     fs::rename(format!("{directory}/other"), format!("{directory}/kept")).unwrap();
     assert_eq!(shown(interpreter.load(&byte)), "2");
+}
+
+#[test]
+#[cfg(windows)]
+fn a_name_that_is_not_unicode_is_its_units_and_reaches_its_file() {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+
+    let directory = made("units");
+    let start = format!("{directory}/music/Bj");
+    let name: Vec<u16> = start.encode_utf16().chain([0xD800]).chain("rk".encode_utf16()).collect();
+    fs::write(OsString::from_wide(&name), b"x").unwrap();
+    let first = format!("(first (#/file/list \"{directory}/music\"))");
+    assert_eq!(
+        file(&format!("(list (#/file/size {first}) (#/file/byte {first} 0) (#/file/directory? {first}))")),
+        "(1 120 false)"
+    );
+    let shown_units = file(&first);
+    assert!(
+        shown_units.starts_with("[:uint16 116 97 114") && shown_units.ends_with("66 106 55296 114 107]"),
+        "{shown_units}"
+    );
 }
