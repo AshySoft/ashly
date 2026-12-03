@@ -476,7 +476,13 @@ true
 [`(#/os/time)`](#time)
 : Microseconds since 1970
 
-These functions are in the standard library module `/os`, so a file loads it with `(require /os)` before calling them.
+[`#/os/home-dir`](#os-dirs) [`#/os/config-dir`](#os-dirs) [`#/os/data-dir`](#os-dirs) [`#/os/cache-dir`](#os-dirs) [`#/os/temp-dir`](#os-dirs)
+: Your home, configuration, data, cache and temporary directories
+
+[`#/os/runner-dir`](#os-runner) [`#/os/runner-file`](#os-runner) [`#/os/module-path`](#os-runner)
+: Where the run started, the program running it and its module path
+
+These functions and constants are in the standard library module `/os`, so a file loads it with `(require /os)` before using them.
 
 ### `(#/os/arguments)` {#arguments}
 
@@ -508,6 +514,29 @@ Gives the system clock's time as an integer, the microseconds since the start of
 (int? (#/os/time))                     ; true
 (< 1_700_000_000_000_000 (#/os/time))  ; true
 (#/os/time 1)                          ; error: wrong number of arguments: #/os/time
+```
+
+### `#/os/home-dir`<br>`#/os/config-dir`<br>`#/os/data-dir`<br>`#/os/cache-dir`<br>`#/os/temp-dir` {#os-dirs}
+
+Constants holding your home directory, the XDG base directories for configuration, data and caches, and the directory for temporary files. Each is an absolute path with no slash at its end, and [`set`](@/core-reference.md#set) cannot change one. `config-dir` is `$XDG_CONFIG_HOME` when that is an absolute path and `.config` in your home otherwise, and `data-dir` and `cache-dir` follow `$XDG_DATA_HOME` and `$XDG_CACHE_HOME` the same way, else `.local/share` and `.cache`. They are the base directories, so a script keeps its files in a directory of its own name inside one, as in `(string #/os/config-dir "/mygame")`. `temp-dir` is `$TMPDIR`, or `/tmp`.
+
+A directory the system can't give, as a home for a user it doesn't know, is `false`. A directory whose name isn't valid UTF-8 is a `:uint8` vector of its bytes, as [`#/file/list`](#file-list) gives such names.
+
+```ashly
+(require /os)                        ; true
+(string? #/os/config-dir)            ; true
+(starts-with? #/os/temp-dir "/")     ; true
+(set #/os/home-dir "/home/elf")      ; error: constant: #/os/home-dir
+```
+
+### `#/os/runner-dir`<br>`#/os/runner-file`<br>`#/os/module-path` {#os-runner}
+
+`runner-dir` is the directory `ashly` was started in, and `runner-file` the program running, with its links followed. `module-path` is the directory that module names are found below, as [the manual](@/manual.md#module-paths) explains. In a program embedding Ashly, they are that program's own directory and file and the module path it gives.
+
+```ashly
+(require /os)                          ; true
+(string? #/os/runner-file)             ; true
+(= #/os/module-path #/os/runner-dir)   ; true
 ```
 
 ## /random {#random}

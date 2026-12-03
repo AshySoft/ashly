@@ -21,6 +21,7 @@ mod modules;
 mod numbers;
 mod outside;
 mod path;
+mod places;
 mod printer;
 mod reader;
 mod real;
@@ -43,9 +44,11 @@ pub use embedding::{Arguments, HostValue, Raised};
 pub use error::{Error, ErrorKind, Position};
 pub use host::{Origin, Signatures};
 pub use modules::{check_module, core_text};
+pub use places::data_dir;
 pub use printer::Shown;
 
 use std::collections::HashMap;
+use std::env;
 use std::ffi::OsString;
 use std::fmt::{self, Debug, Formatter};
 use std::fs::File;
@@ -92,6 +95,7 @@ pub struct Interpreter {
     operators: Globals<Operator>,
     candidates: HashMap<*const Cell, Weak<Cell>, ByAddress>,
     root: PathBuf,
+    shared: Option<PathBuf>,
     modules: Vec<Module>,
     paths: Vec<Arc<str>>,
     machine: Machine,
@@ -125,6 +129,7 @@ impl Interpreter {
             operators: Globals::new(),
             candidates: HashMap::default(),
             root: root.into(),
+            shared: None,
             modules: [USER, CORE, OS, RANDOM, REPL, BITS, MATH, FILE, REGEX].map(Module::new).into(),
             paths: vec![Arc::default(); 9],
             machine: Machine::default(),
@@ -148,6 +153,9 @@ impl Interpreter {
             id,
         };
         interpreter.modules[0].loaded = true;
+        interpreter.outside.runner_dir = env::current_dir().ok();
+        let working = interpreter.outside.runner_dir.clone().unwrap_or_default();
+        interpreter.outside.module_path = places::absolute(&interpreter.root, &working);
         interpreter.symbols.name_types();
         interpreter
             .load_source(CORE_SOURCE, modules::core_text(CORE).expect("core is compiled in"))
@@ -160,6 +168,10 @@ impl Interpreter {
 
     pub fn stop_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.stop)
+    }
+
+    pub fn share_modules(&mut self, directory: impl Into<PathBuf>) {
+        self.shared = Some(directory.into());
     }
 
     pub fn pass_arguments(&mut self, arguments: impl IntoIterator<Item: Into<OsString>>) {

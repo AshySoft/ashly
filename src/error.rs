@@ -120,6 +120,10 @@ pub(crate) enum Fault {
     CircularLoad(String),
     NotAModule(Culprit),
     AboveRoot(Culprit),
+    AboveShared(Culprit),
+    NoShared(Culprit),
+    NamesPlain(Culprit),
+    NamesOther(Culprit),
     NotPlain(Culprit),
     NoModule(Culprit, Culprit),
     Unloaded(Culprit, Culprit),
@@ -282,6 +286,10 @@ impl Fault {
             | Self::CircularLoad(_)
             | Self::NotAModule(_)
             | Self::AboveRoot(_)
+            | Self::AboveShared(_)
+            | Self::NoShared(_)
+            | Self::NamesPlain(_)
+            | Self::NamesOther(_)
             | Self::NotPlain(_)
             | Self::NoModule(..)
             | Self::Unloaded(..)
@@ -513,7 +521,11 @@ impl Display for Fault {
             Self::NotPlain(name) => write!(f, "another module's name needs its #: #{name}"),
             Self::NoModule(module, name) => write!(f, "no module {module}: {name}"),
             Self::Unloaded(module, name) => write!(f, "{module} is not loaded here: {name}"),
-            Self::AboveRoot(name) => write!(f, "above the root: {name}"),
+            Self::AboveRoot(name) => write!(f, "above the module path: {name}"),
+            Self::AboveShared(name) => write!(f, "above the shared directory: {name}"),
+            Self::NoShared(module) => write!(f, "no shared modules here: {module}"),
+            Self::NamesPlain(module) => write!(f, "a shared module names no plain module: {module}"),
+            Self::NamesOther(module) => write!(f, "a standard module names standard modules alone: {module}"),
             Self::NicknameTaken(nickname, module) => {
                 write!(f, "{nickname} already stands for {module}, choose another nickname")
             }

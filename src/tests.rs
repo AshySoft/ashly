@@ -29,6 +29,7 @@ mod macros;
 mod math;
 mod memory;
 mod methods;
+mod module_paths;
 mod modules;
 mod numbers;
 mod os;

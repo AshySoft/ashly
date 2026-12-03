@@ -214,6 +214,7 @@ impl Builtin {
             "sleep" => Self::Sleep,
             "urandom" => Self::Urandom,
             "arguments" => Self::Outside(Read::Arguments),
+            "place" => Self::Outside(Read::Place),
             "regex-find" => Self::Regex(Scan::Find),
             "regex-find-all" => Self::Regex(Scan::FindAll),
             "regex-split" => Self::Regex(Scan::Split),
@@ -406,7 +407,7 @@ impl Builtin {
             | Self::BitLength
             | Self::Character
             | Self::Code
-            | Self::Outside(Read::Size | Read::List | Read::Directory)
+            | Self::Outside(Read::Size | Read::List | Read::Directory | Read::Place)
             | Self::Regex(Scan::Escape) => (1, Some(1)),
             Self::PutNth | Self::Outside(Read::Fill) => (3, Some(3)),
             _ => return None,

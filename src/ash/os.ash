@@ -1,4 +1,4 @@
-(export urandom time arguments)
+(export urandom time arguments home-dir config-dir data-dir cache-dir temp-dir runner-dir runner-file module-path)
 
 (fn urandom (count)
   (inner urandom count))
@@ -8,3 +8,12 @@
 
 (fn arguments ()
   (inner arguments))
+
+(const home-dir (inner place :home))
+(const config-dir (inner place :config))
+(const data-dir (inner place :data))
+(const cache-dir (inner place :cache))
+(const temp-dir (inner place :temp))
+(const runner-dir (inner place :runner-dir))
+(const runner-file (inner place :runner-file))
+(const module-path (inner place :module-path))

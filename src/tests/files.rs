@@ -245,10 +245,10 @@ fn a_relative_name_is_found_from_the_loading_files_directory() {
 }
 
 #[test]
-fn a_relative_name_above_the_root_is_an_error() {
-    assert_eq!(main("(require ../late)"), "main.ash:1:10: above the root: ../late");
-    assert_eq!(from("user1/mine", "(require ../../late)"), "user1/mine.ash:1:10: above the root: ../../late");
-    assert_eq!(load("(require ../late)"), "1:10: above the root: ../late");
+fn a_relative_name_above_the_module_path_is_an_error() {
+    assert_eq!(main("(require ../late)"), "main.ash:1:10: above the module path: ../late");
+    assert_eq!(from("user1/mine", "(require ../../late)"), "user1/mine.ash:1:10: above the module path: ../../late");
+    assert_eq!(load("(require ../late)"), "1:10: above the module path: ../late");
 }
 
 #[test]

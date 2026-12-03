@@ -811,7 +811,7 @@ user> (list (greet 'boss) (greet "guard"))
 
 ## Modules {#modules}
 
-Every file is a module, named by its path from the project's root without `.ash`. Here are two files. `game.ash` loads the module beside it with `./`:
+Every file is a module, named by its path from the module path without `.ash`, which [below](#module-paths) explains. Here are two files. `game.ash` loads the module beside it with `./`:
 
 ```ashly,name=tools/text.ash
 (export greeting shout)
@@ -869,6 +869,21 @@ true
 user> (type (#/random/rng))
 #/random/rng
 ```
+
+### Where Modules Are Found {#module-paths}
+
+The name in a `require` says where its file is, so a name always means one file:
+
+| Written | Found |
+|---|---|
+| `/random` | In Ashly itself, the [standard library](@/standard-library.md) |
+| `@json` | In your shared modules, as `json.ash` |
+| `./dice`, `../dice` | Beside the file that writes it, or a directory up |
+| `game/dice` | Below the module path, as `game/dice.ash` |
+
+The module path depends on the file you run. Set `ASHLY_MODULE_PATH` to the directory that holds your own code, such as `/home/you/code/ashly`, and every file inside it runs with the module path there, so your projects reach each other: `game/main.ash` loads `util/strings.ash` with `(require util/strings)`. Any other file runs with the module path at its own directory, wherever you start `ashly`, so a script you download finds the files that came with it and none of yours. `ashly -M` names the directory for one run in place of the variable, and with no file to run, as at the REPL, the module path is that directory when you start inside it and the directory you start in otherwise. [`#/os/module-path`](@/standard-library.md#os-runner) tells a script which one it has.
+
+Shared modules hold libraries that any script may use, yours and downloaded ones alike. `(require @json)` loads `json.ash` from `ashly/modules` in your data directory, `~/.local/share/ashly/modules` unless `$XDG_DATA_HOME` says otherwise, and its names are written as `#@json/parse`. A shared module loads other shared modules with `@` or `./` and the standard library with `/`, but never a file of yours, so a library behaves the same wherever it is used.
 
 ## Language Tips {#language-tips}
 

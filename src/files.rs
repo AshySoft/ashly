@@ -124,7 +124,7 @@ impl Interpreter {
 
     pub(crate) fn source(&mut self, module: &str) -> u32 {
         let index = self.modules.iter().position(|known| *known.name == *module).unwrap_or_else(|| {
-            let path = self.path(module);
+            let path = self.path(module).unwrap_or_default();
             self.paths.push(path.to_string_lossy().into());
             self.modules.push(Module::new(module));
             self.modules.len() - 1
@@ -140,8 +140,11 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn path(&self, module: &str) -> PathBuf {
-        self.root.join(format!("{module}.ash"))
+    pub(crate) fn path(&self, module: &str) -> Option<PathBuf> {
+        match module.strip_prefix(modules::SHARED) {
+            Some(inner) => self.shared.as_ref().map(|shared| shared.join(format!("{inner}.ash"))),
+            None => Some(self.root.join(format!("{module}.ash"))),
+        }
     }
 
     pub(crate) fn load_file(&mut self, module: &str, at: Position, depth: usize) -> Result<(), Error> {

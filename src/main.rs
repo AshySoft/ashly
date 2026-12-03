@@ -20,16 +20,19 @@ const DEPTH_LIMIT: usize = 100_000;
 const DISASSEMBLE: &str = "--disassemble";
 const PASSED: &str = "--";
 const REPL: &str = "--repl";
-const ROOT: &str = "--root";
+const MODULE_PATH: &str = "--module-path";
+const MODULE_PATH_SHORT: &str = "-M";
 const SERVER: &str = "--server";
 const TEXT: &str = "-e";
-const USAGE: &str = "usage: ashly [--disassemble] [--root <directory>] (--repl | --server <socket> | <file.ash> | -e <forms>)... [-- <argument>...]";
+const USER_DIRECTORY: &str = "ASHLY_MODULE_PATH";
+const USAGE: &str = "usage: ashly [--disassemble] [-M | --module-path <directory>] (--repl | --server <socket> | <file.ash> | -e <forms>)... [-- <argument>...]";
 
 struct Program {
     disassembles: bool,
     converses: bool,
     serves: Option<PathBuf>,
     root: PathBuf,
+    shared: Option<PathBuf>,
     sources: Vec<Source>,
     arguments: Vec<OsString>,
 }
@@ -42,7 +45,8 @@ struct Source {
 fn main() -> ExitCode {
     let shown = env::current_dir()
         .map_err(|error| error.to_string())
-        .and_then(|working| read(env::args_os().skip(1).collect(), &working))
+        .and_then(|working| read(env::args_os().skip(1).collect(), &working, env::var_os(USER_DIRECTORY)))
+        .map(|program| Program { shared: ashly::data_dir().map(|data| data.join("ashly/modules")), ..program })
         .and_then(|program| match &program.serves {
             Some(socket) => serve(&program, socket),
             None if program.converses => converse(&program),
@@ -89,6 +93,9 @@ fn serve(program: &Program, socket: &Path) -> Result<String, String> {
 
 fn interpreter(program: &Program, screen: bool) -> Interpreter {
     let mut interpreter = Interpreter::new(&program.root, DEPTH_LIMIT);
+    if let Some(shared) = &program.shared {
+        interpreter.share_modules(shared);
+    }
     interpreter.pass_arguments(program.arguments.iter().cloned());
     if screen {
         interpreter.print_on_screen(write_out);
@@ -114,8 +121,8 @@ fn run(program: &Program) -> Result<String, String> {
     Ok(if program.disassembles { String::new() } else { format!("{}\n", Shown(&last)) })
 }
 
-fn read(words: Vec<OsString>, working: &Path) -> Result<Program, String> {
-    let (mut disassembles, mut converses, mut serves, mut root, mut given) = (false, false, None, None, Vec::new());
+fn read(words: Vec<OsString>, working: &Path, user: Option<OsString>) -> Result<Program, String> {
+    let (mut disassembles, mut converses, mut serves, mut named, mut given) = (false, false, None, None, Vec::new());
     let mut words = words.into_iter();
     let mut next = || words.next().map(text).transpose();
     let mut arguments = Vec::new();
@@ -128,7 +135,7 @@ fn read(words: Vec<OsString>, working: &Path) -> Result<Program, String> {
             DISASSEMBLE if given.is_empty() => disassembles = true,
             REPL if given.is_empty() => converses = true,
             SERVER if given.is_empty() => serves = Some(PathBuf::from(next()?.ok_or(USAGE)?)),
-            ROOT if given.is_empty() => root = Some(PathBuf::from(next()?.ok_or(USAGE)?)),
+            MODULE_PATH | MODULE_PATH_SHORT if given.is_empty() => named = Some(PathBuf::from(next()?.ok_or(USAGE)?)),
             TEXT => given.push((None, next()?.ok_or(USAGE)?)),
             _ => given.push((Some(word), String::new())),
         }
@@ -136,8 +143,12 @@ fn read(words: Vec<OsString>, working: &Path) -> Result<Program, String> {
     if given.is_empty() && !converses && serves.is_none() {
         return Err(USAGE.to_owned());
     }
-    let first = given.iter().find_map(|(file, _)| file.as_ref());
-    let root = root.unwrap_or_else(|| first.map_or_else(PathBuf::new, |first| root_of(Path::new(first), working)));
+    let user = match named {
+        Some(named) => Some(named),
+        None => user_directory(user)?,
+    };
+    let first = given.iter().find_map(|(file, _)| file.as_ref()).map(Path::new);
+    let root = module_path(first, user.as_deref(), working);
     let mut sources = Vec::with_capacity(given.len());
     for (file, text) in given {
         sources.push(match file {
@@ -149,21 +160,35 @@ fn read(words: Vec<OsString>, working: &Path) -> Result<Program, String> {
             }
         });
     }
-    Ok(Program { disassembles, converses, serves, root, sources, arguments })
+    Ok(Program { disassembles, converses, serves, root, shared: None, sources, arguments })
+}
+
+fn user_directory(variable: Option<OsString>) -> Result<Option<PathBuf>, String> {
+    match variable.map(PathBuf::from) {
+        Some(path) if path.as_os_str().is_empty() => Ok(None),
+        Some(path) if path.is_absolute() => Ok(Some(path)),
+        Some(path) => Err(format!("{USER_DIRECTORY} is not an absolute path: {}", path.display())),
+        None => Ok(None),
+    }
+}
+
+fn module_path(first: Option<&Path>, user: Option<&Path>, working: &Path) -> PathBuf {
+    let inside = |path: &Path| user.is_some_and(|user| whole(path, working).starts_with(whole(user, working)));
+    match (first, user) {
+        (Some(first), Some(user)) if inside(first) => user.to_owned(),
+        (Some(first), _) => first.parent().map(Path::to_owned).unwrap_or_default(),
+        (None, Some(user)) if inside(Path::new("")) => user.to_owned(),
+        (None, _) => PathBuf::new(),
+    }
 }
 
 fn text(word: OsString) -> Result<String, String> {
     word.into_string().map_err(|word| format!("{}: not valid UTF-8", word.to_string_lossy()))
 }
 
-fn root_of(file: &Path, working: &Path) -> PathBuf {
-    let inside = whole(file, working).starts_with(whole(Path::new(""), working));
-    if inside { PathBuf::new() } else { file.parent().map(Path::to_owned).unwrap_or_default() }
-}
-
 fn module_of(file: &Path, root: &Path, working: &Path) -> Result<String, String> {
     let (file, root) = (whole(file, working), whole(root, working));
-    let inside = file.strip_prefix(&root).map_err(|_| format!("outside the root {}", root.display()))?;
+    let inside = file.strip_prefix(&root).map_err(|_| format!("outside the module path {}", root.display()))?;
     let module = inside.to_string_lossy();
     let module = module.strip_suffix(".ash").ok_or("not an .ash file")?;
     check_module(module).map_err(|error| error.message())?;
@@ -204,17 +229,27 @@ mod tests {
     use super::{DEPTH_LIMIT, Program, Source, USAGE, read, run};
 
     const FILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files");
+    const PATHS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files/paths");
+    const USER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files/paths/user");
+    const DOWNLOADS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files/paths/downloads");
+    const SHARING: &str = "(require @json :as json) (require /os) (list (#json/parse \"x\") #/os/module-path)";
 
     fn loaded(sources: &[(&str, &str)]) -> Result<String, String> {
         let source = |&(module, text): &(&str, &str)| Source { module: Some(module.to_owned()), text: text.to_owned() };
         let sources = sources.iter().map(source).collect();
         let arguments = Vec::new();
-        run(&Program { disassembles: false, converses: false, serves: None, root: PathBuf::new(), sources, arguments })
+        let root = PathBuf::new();
+        run(&Program { disassembles: false, converses: false, serves: None, root, shared: None, sources, arguments })
             .map(|shown| shown.trim_end().to_owned())
     }
 
     fn ran_in(working: &str, arguments: &[&str]) -> Result<String, String> {
-        let program = read(arguments.iter().map(OsString::from).collect(), Path::new(working))?;
+        ran_with(working, None, arguments)
+    }
+
+    fn ran_with(working: &str, user: Option<&str>, arguments: &[&str]) -> Result<String, String> {
+        let program =
+            read(arguments.iter().map(OsString::from).collect(), Path::new(working), user.map(OsString::from))?;
         run(&program).map(|shown| shown.trim_end().to_owned())
     }
 
@@ -255,14 +290,14 @@ mod tests {
     #[test]
     fn files_and_texts_load_in_the_order_given() {
         assert_eq!(ran(&["src/tests/files/late.ash", "-e", "(fn f () 'f)", "-e", "(f)"]), Ok("f".to_owned()));
-        assert_eq!(ran(&["-e", "1", "src/tests/files/late.ash"]), Ok("#src/tests/files/late/late".to_owned()));
+        assert_eq!(ran(&["-e", "1", "src/tests/files/late.ash"]), Ok("#late/late".to_owned()));
     }
 
     #[test]
     fn an_error_in_a_text_has_its_place_and_no_name() {
-        let crossed = "src/tests/files/late.ash:2:13: first of ()\n  called from 1:47";
+        let crossed = "src/tests/files/late.ash:2:13: first of ()\n  called from 1:31";
         assert_eq!(
-            ran(&["src/tests/files/late.ash", "-e", "(require src/tests/files/late :as late) (list (#late/late))"]),
+            ran(&["src/tests/files/late.ash", "-e", "(require late :as late) (list (#late/late))"]),
             Err(crossed.to_owned())
         );
         assert_eq!(ran(&["-e", "(first ())"]), Err("1:1: first of ()".to_owned()));
@@ -271,7 +306,7 @@ mod tests {
 
     #[test]
     fn nothing_to_load_and_an_option_without_its_value_show_the_usage() {
-        for arguments in [&[][..], &["-e", "1", "-e"], &["--root"], &["--root", "a"], &["--disassemble"]] {
+        for arguments in [&[][..], &["-e", "1", "-e"], &["-M"], &["--module-path"], &["-M", "a"], &["--disassemble"]] {
             assert_eq!(ran(arguments), Err(USAGE.to_owned()));
         }
     }
@@ -293,7 +328,7 @@ mod tests {
         let word = || OsString::from_vec(b"Bj\xf6rk".to_vec());
         let words = |before: Vec<OsString>| {
             let given = [OsString::from("-e"), OsString::from("(require /os) (#/os/arguments)")];
-            read([&given[..], &before].concat(), Path::new(FILES)).map(|program| run(&program))
+            read([&given[..], &before].concat(), Path::new(FILES), None).map(|program| run(&program))
         };
         assert_eq!(words(vec![OsString::from("--"), word()]), Ok(Ok("([:uint8 66 106 246 114 107])\n".to_owned())));
         assert_eq!(words(vec![word()]).err(), Some("Bj\u{fffd}rk: not valid UTF-8".to_owned()));
@@ -303,7 +338,7 @@ mod tests {
     #[test]
     fn with_repl_files_may_be_left_out() {
         let given = |arguments: &[&str]| {
-            let read = read(arguments.iter().map(OsString::from).collect(), Path::new(FILES));
+            let read = read(arguments.iter().map(OsString::from).collect(), Path::new(FILES), None);
             read.map(|program| (program.converses, program.disassembles, program.sources.len()))
         };
         assert_eq!(given(&["--repl"]), Ok((true, false, 0)));
@@ -313,33 +348,100 @@ mod tests {
     }
 
     #[test]
-    fn the_root_is_the_working_directory_when_the_first_file_lies_inside_it() {
-        for file in ["late.ash", "./late.ash", "inner/../late.ash", &format!("{FILES}/late.ash")] {
-            assert_eq!(module_in(FILES, file), Ok("late".to_owned()), "{file}");
+    fn a_file_inside_the_user_directory_reaches_every_project_there_from_any_working_directory() {
+        for working in ["/elsewhere", USER, DOWNLOADS] {
+            let ran = ran_with(working, Some(USER), &[&format!("{USER}/game/main.ash"), "-e", "(#game/main/run)"]);
+            assert_eq!(ran, Ok(r#"("user util/strings" "user foo")"#.to_owned()), "{working}");
         }
-        assert_eq!(module_in(FILES, "inner/up.ash"), Ok("inner/up".to_owned()));
-        assert_eq!(module_in(&format!("{FILES}/inner/.."), "inner/up.ash"), Ok("inner/up".to_owned()));
     }
 
     #[test]
-    fn the_root_is_the_first_files_directory_when_it_lies_outside_the_working_directory() {
-        assert_eq!(ran_in("/elsewhere", &[&format!("{FILES}/late.ash")]), Ok("#late/late".to_owned()));
-        let error = ran_in("/elsewhere", &[&format!("{FILES}/late.ash"), "-e", "(#late/late)"]);
-        assert_eq!(error, Err(format!("{FILES}/late.ash:2:13: first of ()\n  called from 1:1")));
+    fn a_file_outside_the_user_directory_finds_the_modules_beside_it_from_any_working_directory() {
+        let tool = format!("{DOWNLOADS}/tool.ash");
+        for working in ["/elsewhere", USER, DOWNLOADS, &format!("{USER}/game")] {
+            for user in [Some(USER), None] {
+                let ran = ran_with(working, user, &[&tool]);
+                assert_eq!(ran, Ok(r#"("downloads foo" "downloads subdir/bar")"#.to_owned()), "{working} {user:?}");
+            }
+        }
     }
 
     #[test]
-    fn root_gives_another_root() {
-        assert_eq!(ran(&["--root", "src/tests", "src/tests/files/late.ash"]), Ok("#files/late/late".to_owned()));
-        assert_eq!(ran(&["--root", FILES, "-e", "(require user1/foo :as foo) (#foo/same 1 1)"]), Ok("true".to_owned()));
+    fn a_file_outside_the_user_directory_has_no_name_leading_into_it() {
+        let ran = ran_with(USER, Some(USER), &[&format!("{DOWNLOADS}/reach.ash")]);
+        let error = format!("{DOWNLOADS}/reach.ash:1:1: cannot load {DOWNLOADS}/util/strings.ash: ");
+        assert!(ran.as_ref().is_err_and(|ran| ran.starts_with(&error)), "{ran:?}");
     }
 
     #[test]
-    fn a_file_outside_the_root_is_refused() {
-        let file = format!("{FILES}/late.ash");
-        let error = format!("{file}: outside the root {FILES}/inner");
-        assert_eq!(ran(&["--root", &format!("{FILES}/inner"), &file]), Err(error.clone()));
-        assert_eq!(ran_in("/elsewhere", &[&format!("{FILES}/inner/up.ash"), &file]), Err(error));
+    fn with_no_file_the_module_path_is_the_user_directory_from_inside_it_and_the_working_directory_otherwise() {
+        let required = |working: &str| ran_with(working, Some(USER), &["-e", "(require foo) #foo/where"]);
+        for working in [USER, &format!("{USER}/game"), &format!("{USER}/game/..")] {
+            assert_eq!(required(working), Ok(r#""user foo""#.to_owned()), "{working}");
+        }
+        assert_eq!(super::module_path(None, Some(Path::new(USER)), Path::new(DOWNLOADS)), PathBuf::new());
+    }
+
+    #[test]
+    fn m_names_the_user_directory_in_place_of_the_variable() {
+        let main = format!("{USER}/game/main.ash");
+        for flag in ["-M", "--module-path"] {
+            let ran = ran_with("/elsewhere", Some("relative"), &[flag, USER, &main, "-e", "(#game/main/run)"]);
+            assert_eq!(ran, Ok(r#"("user util/strings" "user foo")"#.to_owned()), "{flag}");
+        }
+        let outside = ran_with("/elsewhere", None, &["-M", USER, &format!("{DOWNLOADS}/tool.ash")]);
+        assert_eq!(outside, Ok(r#"("downloads foo" "downloads subdir/bar")"#.to_owned()));
+        assert_eq!(ran_in(FILES, &["--root", "a"]), Err("--root: not an .ash file".to_owned()));
+    }
+
+    #[test]
+    fn the_variable_is_the_user_directory_when_absolute_none_when_empty_and_refused_when_relative() {
+        let required = |user: &str| ran_with(USER, Some(user), &["-e", "(require foo) #foo/where"]);
+        assert_eq!(required(USER), Ok(r#""user foo""#.to_owned()));
+        assert_eq!(required(&format!("{USER}/")), Ok(r#""user foo""#.to_owned()));
+        assert_eq!(required("code/ashly"), Err("ASHLY_MODULE_PATH is not an absolute path: code/ashly".to_owned()));
+        assert_eq!(super::user_directory(Some(OsString::new())), Ok(None));
+        assert_eq!(super::user_directory(None), Ok(None));
+        let error = ran_with("/elsewhere", Some(""), &[&format!("{USER}/game/main.ash")]).unwrap_err();
+        assert!(
+            error.starts_with(&format!("{USER}/game/main.ash:1:1: cannot load {USER}/game/util/strings.ash")),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_later_file_outside_the_module_path_is_refused() {
+        let file = format!("{DOWNLOADS}/foo.ash");
+        let error = format!("{file}: outside the module path {USER}");
+        assert_eq!(ran_with("/elsewhere", Some(USER), &[&format!("{USER}/foo.ash"), &file]), Err(error));
+        let error = format!("{FILES}/late.ash: outside the module path {FILES}/inner");
+        assert_eq!(ran_in("/elsewhere", &[&format!("{FILES}/inner/up.ash"), &format!("{FILES}/late.ash")]), Err(error));
+    }
+
+    #[test]
+    fn whether_a_path_lies_inside_the_user_directory_is_decided_on_whole_paths() {
+        let module_path = |first: Option<&str>, user: &str, working: &str| {
+            super::module_path(first.map(Path::new), Some(Path::new(user)), Path::new(working))
+        };
+        assert_eq!(module_path(Some("game/main.ash"), USER, USER), PathBuf::from(USER));
+        assert_eq!(module_path(Some("./game/../foo.ash"), USER, USER), PathBuf::from(USER));
+        assert_eq!(module_path(Some("../user/foo.ash"), USER, DOWNLOADS), PathBuf::from(USER));
+        assert_eq!(module_path(Some("user/foo.ash"), "user", PATHS), PathBuf::from("user"));
+        assert_eq!(module_path(Some("foo.ash"), "user", PATHS), PathBuf::new());
+        assert_eq!(module_path(Some("../user-two/foo.ash"), USER, USER), PathBuf::from("../user-two"));
+        assert_eq!(module_path(Some("foo.ash"), USER, DOWNLOADS), PathBuf::new());
+        assert_eq!(module_path(None, USER, &format!("{USER}/game")), PathBuf::from(USER));
+        assert_eq!(module_path(None, USER, &format!("{USER}-two")), PathBuf::new());
+    }
+
+    #[test]
+    fn the_runner_shares_the_shared_directory_and_gives_its_module_path() {
+        let words = [format!("{DOWNLOADS}/foo.ash"), "-e".to_owned(), SHARING.to_owned()].map(OsString::from);
+        let program = read(words.into(), Path::new("/elsewhere"), None).unwrap();
+        let program = Program { shared: Some(PathBuf::from(format!("{PATHS}/shared"))), ..program };
+        let shown = run(&program).map(|shown| shown.trim_end().to_owned());
+        assert_eq!(shown, Ok(format!(r#"((parsed "x") "{DOWNLOADS}")"#)));
+        assert_eq!(ran_in(DOWNLOADS, &["-e", "(require @json)"]), Err("1:1: no shared modules here: @json".to_owned()));
     }
 
     #[test]
@@ -353,11 +455,5 @@ mod tests {
         for (file, error) in refused {
             assert_eq!(ran(&[file]), Err(format!("{file}: {error}")));
         }
-    }
-
-    fn module_in(working: &str, file: &str) -> Result<String, String> {
-        let root = super::root_of(Path::new(file), Path::new(working));
-        assert_eq!(root, PathBuf::new());
-        super::module_of(Path::new(file), &root, Path::new(working))
     }
 }

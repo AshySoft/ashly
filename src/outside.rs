@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, IoSliceMut, Read as _, Seek, SeekFrom};
@@ -14,6 +15,7 @@ use crate::builtins::truth;
 use crate::embedding::Hosts;
 use crate::error::Fault;
 use crate::numbers::whole;
+use crate::places;
 use crate::printer::culprit;
 use crate::regex::Patterns;
 use crate::value::{Symbol, Value};
@@ -24,6 +26,7 @@ const EISDIR: i32 = 21;
 #[derive(Clone, Copy)]
 pub(crate) enum Read {
     Arguments,
+    Place,
     Fill,
     Byte,
     Size,
@@ -36,11 +39,20 @@ pub(crate) struct Outside {
     kept: Option<(PathBuf, File)>,
     pub(crate) hosts: Hosts,
     pub(crate) patterns: Patterns,
+    pub(crate) runner_dir: Option<PathBuf>,
+    pub(crate) module_path: PathBuf,
 }
 
 impl Outside {
     pub(crate) fn new(stop: Arc<AtomicBool>, owner: u64) -> Self {
-        Self { arguments: Vec::new(), kept: None, hosts: Hosts::new(stop, owner), patterns: Patterns::default() }
+        Self {
+            arguments: Vec::new(),
+            kept: None,
+            hosts: Hosts::new(stop, owner),
+            patterns: Patterns::default(),
+            runner_dir: None,
+            module_path: PathBuf::new(),
+        }
     }
 
     pub(crate) fn pass(&mut self, arguments: impl IntoIterator<Item = OsString>) {
@@ -54,6 +66,7 @@ impl Outside {
     pub(crate) fn compute(&mut self, read: Read, name: &Symbol, arguments: &mut [Value]) -> Result<Value, Fault> {
         match (read, arguments) {
             (Read::Arguments, []) => Ok(Value::list(&self.arguments)),
+            (Read::Place, [Value::Keyword(which)]) => Ok(self.place(which.name())),
             (Read::Fill, [buffer, path, at]) => {
                 self.fill(buffer, path, at)?;
                 Ok(mem::replace(buffer, Value::Empty))
@@ -161,6 +174,21 @@ fn path_of(path: &Value) -> Result<Cow<'_, Path>, Fault> {
         }
         _ => Err(Fault::NotAPath(culprit(path))),
     }
+}
+
+impl Outside {
+    fn place(&self, which: &str) -> Value {
+        path_value(match which {
+            "runner-dir" => self.runner_dir.clone(),
+            "runner-file" => env::current_exe().ok(),
+            "module-path" => Some(self.module_path.clone()),
+            _ => places::place(which, |name| env::var_os(name), places::home().as_deref()),
+        })
+    }
+}
+
+pub(crate) fn path_value(path: Option<PathBuf>) -> Value {
+    path.map_or(Value::False, |path| named(places::trimmed(&path).as_os_str().as_bytes()))
 }
 
 fn named(bytes: &[u8]) -> Value {

@@ -23,6 +23,7 @@ pub(crate) const LIBRARY: [&str; 6] = [OS, RANDOM, BITS, MATH, FILE, REGEX];
 pub(crate) const RECENT: [&str; 3] = ["value1", "value2", "value3"];
 pub(crate) const HISTORY: &str = "history";
 pub(crate) const OWN: &str = "#";
+pub(crate) const SHARED: &str = "@";
 
 #[derive(Default)]
 pub(crate) struct Shorts {
@@ -171,6 +172,7 @@ impl Interpreter {
 
     pub(crate) fn reaches(&self, name: &Symbol, source: u32) -> Result<(), Fault> {
         let Some((module, _)) = split(name.name()) else { return Ok(()) };
+        self.may_name(&self.module(source).name, module)?;
         if module == CORE || !module.starts_with('/') || (module == REPL && source & PROMPT != 0) {
             return Ok(());
         }
@@ -275,10 +277,24 @@ impl Interpreter {
     }
 
     fn known(&self, name: &Symbol, module: &str) -> Result<Symbol, Fault> {
-        if self.holds(module) || (!module.starts_with('/') && self.path(module).is_file()) {
+        if self.holds(module) || (!is_standard(module) && self.path(module).is_some_and(|path| path.is_file())) {
             return Ok(name.clone());
         }
         Err(Fault::NoModule(culprit(module), culprit(name.name())))
+    }
+
+    pub(crate) fn may_name(&self, writer: &str, module: &str) -> Result<(), Fault> {
+        if is_standard(writer) && !is_standard(module) {
+            return Err(Fault::NamesOther(culprit(module)));
+        }
+        let shared = module.starts_with(SHARED);
+        if writer.starts_with(SHARED) && !shared && !is_standard(module) {
+            return Err(Fault::NamesPlain(culprit(module)));
+        }
+        if shared && self.shared.is_none() {
+            return Err(Fault::NoShared(culprit(module)));
+        }
+        Ok(())
     }
 }
 
@@ -290,15 +306,28 @@ pub(crate) fn full(module: &str, plain: &str) -> String {
 pub(crate) fn split(name: &str) -> Option<(&str, &str)> {
     let rest = name.strip_prefix(OWN)?;
     let Some(inner) = rest.strip_prefix(CORE) else { return shortened(rest) };
-    match shortened(inner) {
+    match plainly(inner) {
         Some((module, plain)) => Some((&rest[..=module.len()], plain)),
         None => is_name(inner).then_some((CORE, inner)),
     }
 }
 
 fn shortened(name: &str) -> Option<(&str, &str)> {
+    let Some(inner) = name.strip_prefix(SHARED) else { return plainly(name) };
+    plainly(inner).map(|(module, plain)| (&name[..=module.len()], plain))
+}
+
+fn plainly(name: &str) -> Option<(&str, &str)> {
     let mut splits = name.rmatch_indices('/').map(|(slash, _)| (&name[..slash], &name[slash + 1..]));
     splits.find(|(module, plain)| is_name(plain) && module.split('/').all(is_part))
+}
+
+pub(crate) fn is_shared(module: &str) -> bool {
+    module.strip_prefix(SHARED).is_some_and(is_module)
+}
+
+pub(crate) fn is_standard(module: &str) -> bool {
+    module.starts_with(CORE)
 }
 
 pub(crate) fn is_name(name: &str) -> bool {
@@ -325,17 +354,20 @@ pub(crate) fn is_relative(name: &str) -> bool {
 }
 
 pub(crate) fn resolve(name: &str, from: &str) -> Result<String, Fault> {
-    let mut parts: Vec<&str> = from.split('/').collect();
+    let mark = [CORE, SHARED].into_iter().find(|&mark| from.starts_with(mark)).unwrap_or_default();
+    let mut parts: Vec<&str> = from[mark.len()..].split('/').collect();
     parts.pop();
     let mut steps = name.split('/').peekable();
     while let Some(step) = steps.next_if(|&step| matches!(step, "." | "..")) {
         if step == ".." && parts.pop().is_none() {
-            return Err(Fault::AboveRoot(culprit(name)));
+            let above =
+                if mark == SHARED { Fault::AboveShared(culprit(name)) } else { Fault::AboveRoot(culprit(name)) };
+            return Err(above);
         }
     }
     parts.extend(steps);
     let module = parts.join("/");
-    if is_module(&module) { Ok(module) } else { Err(Fault::NotAModule(culprit(name))) }
+    if is_module(&module) { Ok(format!("{mark}{module}")) } else { Err(Fault::NotAModule(culprit(name))) }
 }
 
 pub fn check_module(module: &str) -> Result<(), Error> {

@@ -342,13 +342,19 @@ impl<'a> Analyzer<'a> {
         }
         let Value::Symbol(name) = name else { return fail(Fault::NotAModule(culprit(name)), at) };
         let module = name.name();
-        if module.starts_with('/') {
+        if modules::is_standard(module) {
             if !self.interpreter.is_loadable(module) {
                 return fail(Fault::NotStandard(culprit(module)), at);
+            }
+        } else if module.starts_with(modules::SHARED) {
+            if !modules::is_shared(module) {
+                return fail(Fault::NotAModule(culprit(module)), at);
             }
         } else {
             placed(modules::module_named(module), at)?;
         }
+        let writer = Rc::clone(&self.interpreter.module(self.source).name);
+        placed(self.interpreter.may_name(&writer, module), at)?;
         let nickname = short.map(Symbol::name);
         if let Some(nickname) = nickname
             && !modules::is_part(nickname)
