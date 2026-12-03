@@ -203,7 +203,7 @@ fn not_text() -> (PathBuf, &'static str) {
 #[cfg(windows)]
 fn not_text() -> (PathBuf, &'static str) {
     let path: OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0x2F, 0x63, 0x61, 0x66, 0xD800]);
-    (PathBuf::from(path), "[:uint16 47 99 97 102 55296]")
+    (PathBuf::from(path), "[:uint16 47 99 97 102 55_296]")
 }
 
 #[test]

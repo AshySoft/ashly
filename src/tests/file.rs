@@ -264,7 +264,7 @@ fn a_name_that_is_not_unicode_is_its_units_and_reaches_its_file() {
     );
     let shown_units = file(&first);
     assert!(
-        shown_units.starts_with("[:uint16 116 97 114") && shown_units.ends_with("66 106 55296 114 107]"),
+        shown_units.starts_with("[:uint16 116 97 114") && shown_units.ends_with("66 106 55_296 114 107]"),
         "{shown_units}"
     );
 }
