@@ -153,7 +153,7 @@ fn switched(interpreter: &mut Interpreter, module: &str) -> Result<String, Strin
 fn loaded(interpreter: &mut Interpreter, module: &str, root: &Path) -> Result<String, String> {
     check_module(module).map_err(|error| error.message())?;
     let path = root.join(format!("{module}.ash"));
-    let text = fs::read_to_string(&path).map_err(|error| format!("cannot load {}: {error}", path.display()))?;
+    let text = fs::read_to_string(&path).map_err(|error| format!("cannot load {}: {error}", crate::slashed(&path)))?;
     printed(interpreter.load_module(module, &text).map_err(|error| error.to_string()))
 }
 

@@ -404,6 +404,13 @@ fn an_error_names_the_functions_and_variables_of_other_modules_in_full() {
 }
 
 #[test]
+#[cfg(windows)]
+fn a_place_writes_the_module_paths_parts_with_slashes() {
+    let error = Interpreter::new(r"src\tests\files", DEPTH_LIMIT).load_module("user1/foo", "\n(first ())");
+    assert_eq!(shown(error), "src/tests/files/user1/foo.ash:2:1: first of ()");
+}
+
+#[test]
 fn a_file_that_cannot_be_read_is_an_error_giving_its_path_and_the_reason() {
     let error = interpreter().load("(require src/tests/files/missing)").expect_err("the file is missing");
     assert_eq!(error.kind(), ErrorKind::Module);

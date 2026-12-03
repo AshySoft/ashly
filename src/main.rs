@@ -171,8 +171,9 @@ fn read(words: Vec<OsString>, working: &Path, user: Option<OsString>) -> Result<
         sources.push(match file {
             None => Source { module: None, text },
             Some(file) => {
-                let module = module_of(Path::new(&file), &root, working).map_err(|error| format!("{file}: {error}"))?;
-                let text = fs::read_to_string(&file).map_err(|error| format!("{file}: {error}"))?;
+                let named = |error| format!("{}: {error}", slashed(Path::new(&file)));
+                let module = module_of(Path::new(&file), &root, working).map_err(named)?;
+                let text = fs::read_to_string(&file).map_err(|error| named(error.to_string()))?;
                 Source { module: Some(module), text }
             }
         });
@@ -184,7 +185,7 @@ fn user_directory(variable: Option<OsString>) -> Result<Option<PathBuf>, String>
     match variable.map(PathBuf::from) {
         Some(path) if path.as_os_str().is_empty() => Ok(None),
         Some(path) if path.is_absolute() => Ok(Some(path)),
-        Some(path) => Err(format!("{USER_DIRECTORY} is not an absolute path: {}", path.display())),
+        Some(path) => Err(format!("{USER_DIRECTORY} is not an absolute path: {}", slashed(&path))),
         None => Ok(None),
     }
 }
@@ -205,12 +206,17 @@ fn text(word: OsString) -> Result<String, String> {
 
 fn module_of(file: &Path, root: &Path, working: &Path) -> Result<String, String> {
     let (file, root) = (whole(file, working), whole(root, working));
-    let inside = file.strip_prefix(&root).map_err(|_| format!("outside the module path {}", root.display()))?;
+    let inside = file.strip_prefix(&root).map_err(|_| format!("outside the module path {}", slashed(&root)))?;
     let parts: Vec<_> = inside.components().map(|part| part.as_os_str().to_string_lossy()).collect();
     let module = parts.join("/");
     let module = module.strip_suffix(".ash").ok_or("not an .ash file")?;
     check_module(module).map_err(|error| error.message())?;
     Ok(module.to_owned())
+}
+
+fn slashed(path: &Path) -> String {
+    let shown = path.display().to_string();
+    if cfg!(windows) { shown.replace('\\', "/") } else { shown }
 }
 
 fn whole(path: &Path, working: &Path) -> PathBuf {
@@ -244,7 +250,7 @@ mod tests {
     use std::os::unix::ffi::OsStringExt;
     use std::path::{Path, PathBuf};
 
-    use super::{DEPTH_LIMIT, Program, Source, USAGE, read, run, shared_directory};
+    use super::{DEPTH_LIMIT, Program, Source, USAGE, read, run, shared_directory, slashed};
 
     const FILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files");
     const PATHS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files/paths");
@@ -291,7 +297,7 @@ mod tests {
     #[test]
     fn the_shared_directory_is_ashly_modules_in_the_os_data_directory() {
         let data = loaded(&[("a", "(require /os) (string #/os/data-dir \"/ashly/modules\")")]);
-        assert_eq!(shared_directory().map(|shared| format!("{:?}", shared.display().to_string())), data.ok());
+        assert_eq!(shared_directory().map(|shared| format!("{:?}", slashed(&shared))), data.ok());
     }
 
     #[test]
