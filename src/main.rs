@@ -247,7 +247,6 @@ fn load(interpreter: &mut Interpreter, sources: &[Source]) -> Result<HostValue, 
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
     use std::path::{Path, PathBuf};
 
     use super::{DEPTH_LIMIT, Program, Source, USAGE, read, run, shared_directory, slashed};
@@ -362,15 +361,27 @@ mod tests {
     }
 
     #[test]
-    fn an_argument_that_is_not_utf8_is_its_bytes_and_any_other_word_is_refused() {
-        let word = || OsString::from_vec(b"Bj\xf6rk".to_vec());
+    fn an_argument_that_is_not_text_is_its_units_and_any_other_word_is_refused() {
+        let (word, units) = not_text();
         let words = |before: Vec<OsString>| {
             let given = [OsString::from("-e"), OsString::from("(require /os) (#/os/arguments)")];
             read([&given[..], &before].concat(), Path::new(FILES), None).map(|program| run(&program))
         };
-        assert_eq!(words(vec![OsString::from("--"), word()]), Ok(Ok("([:uint8 66 106 246 114 107])\n".to_owned())));
+        assert_eq!(words(vec![OsString::from("--"), word()]), Ok(Ok(format!("({units})\n"))));
         assert_eq!(words(vec![word()]).err(), Some("Bj\u{fffd}rk: not valid UTF-8".to_owned()));
         assert_eq!(words(vec![OsString::from("-e"), word()]).err(), Some("Bj\u{fffd}rk: not valid UTF-8".to_owned()));
+    }
+
+    #[cfg(unix)]
+    fn not_text() -> (impl Fn() -> OsString, &'static str) {
+        let word = || std::os::unix::ffi::OsStringExt::from_vec(b"Bj\xf6rk".to_vec());
+        (word, "[:uint8 66 106 246 114 107]")
+    }
+
+    #[cfg(windows)]
+    fn not_text() -> (impl Fn() -> OsString, &'static str) {
+        let word = || std::os::windows::ffi::OsStringExt::from_wide(&[66, 106, 0xD800, 114, 107]);
+        (word, "[:uint16 66 106 55_296 114 107]")
     }
 
     #[test]
