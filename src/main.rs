@@ -26,8 +26,9 @@ const MODULE_PATH_SHORT: &str = "-M";
 const SERVER: &str = "--server";
 const STACK: usize = 8 * 1024 * 1024;
 const TEXT: &str = "-e";
+const VERSION: &str = "--version";
 const USER_DIRECTORY: &str = "ASHLY_MODULE_PATH";
-const USAGE: &str = "usage: ashly [--disassemble] [-M | --module-path <directory>] (--repl | --server | <file.ash> | -e <forms>)... [-- <argument>...]";
+const USAGE: &str = "usage: ashly [--disassemble] [-M | --module-path <directory>] (--repl | --server | <file.ash> | -e <forms>)... [-- <argument>...]\n       ashly --version";
 
 struct Program {
     disassembles: bool,
@@ -63,9 +64,13 @@ fn main() -> ExitCode {
 }
 
 fn started() -> Result<String, String> {
+    let words: Vec<OsString> = env::args_os().skip(1).collect();
+    if words == [VERSION] {
+        return Ok(format!("ashly {}\n", env!("ASHLY_VERSION")));
+    }
     env::current_dir()
         .map_err(|error| error.to_string())
-        .and_then(|working| read(env::args_os().skip(1).collect(), &working, env::var_os(USER_DIRECTORY)))
+        .and_then(|working| read(words, &working, env::var_os(USER_DIRECTORY)))
         .map(|program| Program { shared: shared_directory(), ..program })
         .and_then(|program| match (program.serves, program.converses) {
             (true, _) => serve(&program),
@@ -154,6 +159,7 @@ fn read(words: Vec<OsString>, working: &Path, user: Option<OsString>) -> Result<
             SERVER if given.is_empty() => serves = true,
             MODULE_PATH | MODULE_PATH_SHORT if given.is_empty() => named = Some(PathBuf::from(next()?.ok_or(USAGE)?)),
             TEXT => given.push((None, next()?.ok_or(USAGE)?)),
+            VERSION => return Err(USAGE.to_owned()),
             _ => given.push((Some(word), String::new())),
         }
     }

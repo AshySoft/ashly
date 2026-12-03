@@ -58,3 +58,18 @@ fn a_disassembly_reaches_the_editor_as_printed_text() {
     let output = String::from_utf8(served.stdout).expect("messages are text");
     assert!(output.starts_with("000") && output[8..].starts_with("(:output \""), "{output}");
 }
+
+#[test]
+fn version_is_the_crates_and_past_a_release_the_built_commits_hash_after_it() {
+    let shown = Command::new(ASHLY).arg("--version").output().expect("ashly runs");
+    assert!(shown.status.success(), "{:?}", shown.status);
+    let shown = String::from_utf8(shown.stdout).expect("ashly prints text");
+    let after =
+        shown.strip_prefix(concat!("ashly ", env!("CARGO_PKG_VERSION"))).and_then(|rest| rest.strip_suffix('\n'));
+    let hashed = |rest: &str| {
+        rest.strip_prefix("-git-").is_some_and(|hash| hash.len() >= 7 && hash.chars().all(|c| c.is_ascii_hexdigit()))
+    };
+    assert!(after.is_some_and(|rest| rest.is_empty() || hashed(rest)), "{shown}");
+    let refused = Command::new(ASHLY).args(["--version", "-e", "1"]).output().expect("ashly runs");
+    assert_eq!(refused.status.code(), Some(1));
+}
