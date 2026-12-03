@@ -181,7 +181,7 @@ impl Outside {
     fn place(&self, which: &str) -> Value {
         path_value(match which {
             "runner-dir" => self.runner_dir.clone(),
-            "runner-file" => env::current_exe().ok(),
+            "runner-file" => env::current_exe().ok().filter(|file| file.is_absolute()),
             "module-path" => Some(self.module_path.clone()),
             _ => places::place(which, |name| env::var_os(name), places::home().as_deref()),
         })

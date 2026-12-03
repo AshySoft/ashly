@@ -531,7 +531,7 @@ A directory the system can't give, as a home for a user it doesn't know, is `fal
 
 ### `#/os/runner-dir`<br>`#/os/runner-file`<br>`#/os/module-path` {#os-runner}
 
-`runner-dir` is the directory `ashly` was started in, and `runner-file` the program running, with its links followed. `module-path` is the directory that module names are found below, as [the manual](@/manual.md#module-paths) explains. In a program embedding Ashly, they are that program's own directory and file and the module path it gives.
+`runner-dir` is the directory `ashly` was started in, and `runner-file` the program running, as the system reports it. Linux gives the program with its links followed. OpenBSD knows it only by the name it was started with, so there `runner-file` is `false` when that name holds no `/`, as when a shell found the program on its path. `module-path` is the directory that module names are found below, as [the manual](@/manual.md#module-paths) explains. In a program embedding Ashly, they are that program's own directory and file and the module path it gives.
 
 ```ashly
 (require /os)                          ; true
