@@ -120,6 +120,18 @@ fn a_modules_file_is_found_only_where_its_path_writes_the_name_exactly() {
 }
 
 #[test]
+fn a_windows_device_names_no_module_on_any_system() {
+    for name in ["con", "game/nul", "aux/x", "com1", "lpt9", "@prn", "@lib/com3"] {
+        assert_eq!(shared(&format!("(require {name})")), format!("1:1: reserved name: {name}"));
+    }
+    for name in ["console", "com0", "lpt10", "nul-x", "comx"] {
+        assert!(shared(&format!("(require {name})")).starts_with("1:1: cannot load "), "{name}");
+    }
+    assert_eq!(shared("(#game/con/f)"), "1:1: reserved name: game/con");
+    assert_eq!(shown(Interpreter::new(USER, DEPTH_LIMIT).load_module("game/con", "1")), "1:1: reserved name: game/con");
+}
+
+#[test]
 fn a_standard_module_names_standard_modules_alone() {
     let interpreter = sharing();
     let named = |writer: &str, module: &str| interpreter.may_name(writer, module).map_err(|fault| fault.to_string());

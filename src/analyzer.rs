@@ -350,6 +350,7 @@ impl<'a> Analyzer<'a> {
             if !modules::is_shared(module) {
                 return fail(Fault::NotAModule(culprit(module)), at);
             }
+            placed(modules::no_device(module), at)?;
         } else {
             placed(modules::module_named(module), at)?;
         }
