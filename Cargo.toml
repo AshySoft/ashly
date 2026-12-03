@@ -63,6 +63,10 @@ required-features = ["runner"]
 name = "musepack"
 required-features = ["runner"]
 
+[[test]]
+name = "runner"
+required-features = ["runner"]
+
 [dependencies]
 fancy-regex = "0.20.2"
 mimalloc = { version = "0.1.52", default-features = false, optional = true }

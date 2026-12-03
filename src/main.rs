@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{self, ExitCode};
-use std::{env, fs};
+use std::{env, fs, panic, thread};
 
 use ashly::{HostValue, Interpreter, Shown, check_module};
 use mimalloc::MiMalloc;
@@ -23,6 +23,7 @@ const REPL: &str = "--repl";
 const MODULE_PATH: &str = "--module-path";
 const MODULE_PATH_SHORT: &str = "-M";
 const SERVER: &str = "--server";
+const STACK: usize = 8 * 1024 * 1024;
 const TEXT: &str = "-e";
 const USER_DIRECTORY: &str = "ASHLY_MODULE_PATH";
 const USAGE: &str = "usage: ashly [--disassemble] [-M | --module-path <directory>] (--repl | --server <socket> | <file.ash> | -e <forms>)... [-- <argument>...]";
@@ -43,15 +44,11 @@ struct Source {
 }
 
 fn main() -> ExitCode {
-    let shown = env::current_dir()
+    let shown = thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(started)
         .map_err(|error| error.to_string())
-        .and_then(|working| read(env::args_os().skip(1).collect(), &working, env::var_os(USER_DIRECTORY)))
-        .map(|program| Program { shared: ashly::data_dir().map(|data| data.join("ashly/modules")), ..program })
-        .and_then(|program| match &program.serves {
-            Some(socket) => serve(&program, socket),
-            None if program.converses => converse(&program),
-            None => run(&program),
-        });
+        .and_then(|runner| runner.join().unwrap_or_else(|panic| panic::resume_unwind(panic)));
     match shown {
         Ok(shown) => {
             print!("{shown}");
@@ -62,6 +59,18 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn started() -> Result<String, String> {
+    env::current_dir()
+        .map_err(|error| error.to_string())
+        .and_then(|working| read(env::args_os().skip(1).collect(), &working, env::var_os(USER_DIRECTORY)))
+        .map(|program| Program { shared: ashly::data_dir().map(|data| data.join("ashly/modules")), ..program })
+        .and_then(|program| match &program.serves {
+            Some(socket) => serve(&program, socket),
+            None if program.converses => converse(&program),
+            None => run(&program),
+        })
 }
 
 fn converse(program: &Program) -> Result<String, String> {
