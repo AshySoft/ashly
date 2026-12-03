@@ -8,6 +8,7 @@ use crate::error::{Error, Fault, Position, home};
 use crate::methods::Signature;
 use crate::modules::{self, Shorts, USER};
 use crate::printer::QUOTA;
+use crate::system;
 use crate::value::Symbol;
 use crate::{Interpreter, Operator, Printing};
 
@@ -141,10 +142,16 @@ impl Interpreter {
     }
 
     pub(crate) fn path(&self, module: &str) -> Option<PathBuf> {
-        match module.strip_prefix(modules::SHARED) {
-            Some(inner) => self.shared.as_ref().map(|shared| shared.join(format!("{inner}.ash"))),
-            None => Some(self.root.join(format!("{module}.ash"))),
+        let (directory, module) = match module.strip_prefix(modules::SHARED) {
+            Some(inner) => (self.shared.as_ref()?, inner),
+            None => (&self.root, module),
+        };
+        let mut path = directory.as_os_str().to_owned();
+        if system::units(&path).last().is_some_and(|&unit| !system::separates(unit)) {
+            path.push("/");
         }
+        path.push(format!("{module}.ash"));
+        Some(PathBuf::from(path))
     }
 
     pub(crate) fn load_file(&mut self, module: &str, at: Position, depth: usize) -> Result<(), Error> {
