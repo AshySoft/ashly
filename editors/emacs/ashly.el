@@ -823,9 +823,18 @@ indents as a definition, and `ashly-indent-specs' gives the rest."
   "The connection a REPL buffer belongs to.")
 
 (defun ashly--root ()
-  "The directory of the current project, or `default-directory' outside one."
-  (file-name-as-directory
-   (expand-file-name (if-let* ((project (project-current))) (project-root project) default-directory))))
+  "The module path for the buffer's directory.
+It is the user directory `ASHLY_MODULE_PATH' names when the directory lies
+inside it, else the current project's root, else `default-directory'."
+  (let ((here (file-name-as-directory (expand-file-name default-directory)))
+        (user (getenv "ASHLY_MODULE_PATH")))
+    (file-name-as-directory
+     (expand-file-name
+      (cond ((and user (file-name-absolute-p user)
+                  (string-prefix-p (file-name-as-directory (expand-file-name user)) here))
+             user)
+            ((project-current) (project-root (project-current)))
+            (t default-directory))))))
 
 (defun ashly--find-connection ()
   "The connection of the current REPL, or of the deepest root above the buffer."
@@ -858,7 +867,7 @@ indents as a definition, and `ashly-indent-specs' gives the rest."
                    (current-buffer)))
          (process (let ((default-directory root))
                     (make-process :name (format "ashly %s" name) :buffer output :connection-type 'pipe
-                                  :command (list ashly-program "--root" (directory-file-name root)
+                                  :command (list ashly-program "-M" (directory-file-name root)
                                                  "--server" socket)
                                   :noquery t :sentinel #'ashly--process-sentinel)))
          (network (ashly--connect process socket))
