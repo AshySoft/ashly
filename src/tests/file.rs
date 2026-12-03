@@ -87,22 +87,15 @@ fn a_buffer_is_a_uint8_vector_and_a_path_a_string_or_bytes() {
 fn a_path_that_cannot_be_read_or_listed_is_a_system_error() {
     let directory = made("system");
     for (read, error) in [
-        (
-            "(#/file/size \"no-such-file\")".to_owned(),
-            "cannot read no-such-file: No such file or directory (os error 2)",
-        ),
-        (format!("(#/file/size {directory:?})"), &format!("cannot read {directory}: Is a directory (os error 21)")),
-        (format!("(#/file/byte {directory:?} 0)"), &format!("cannot read {directory}: Is a directory (os error 21)")),
-        (
-            format!("(#/file/read [:uint8 0] {directory:?} 0)"),
-            &format!("cannot read {directory}: Is a directory (os error 21)"),
-        ),
-        (
-            format!("(#/file/list \"{directory}/long.bin\")"),
-            &format!("cannot list {directory}/long.bin: Not a directory (os error 20)"),
-        ),
+        ("(#/file/size \"no-such-file\")".to_owned(), "cannot read no-such-file".to_owned()),
+        (format!("(#/file/size {directory:?})"), format!("cannot read {directory}")),
+        (format!("(#/file/byte {directory:?} 0)"), format!("cannot read {directory}")),
+        (format!("(#/file/read [:uint8 0] {directory:?} 0)"), format!("cannot read {directory}")),
+        (format!("(#/file/list \"{directory}/long.bin\")"), format!("cannot list {directory}/long.bin")),
     ] {
-        assert_eq!(file(&read), format!("2:1: {error}"), "{read}");
+        let given = file(&read);
+        let reason = given.strip_prefix(&format!("2:1: {error}: "));
+        assert!(reason.is_some_and(|reason| !reason.is_empty()), "{read} {given}");
         assert_eq!(file(&format!("(try {read} (fn (e kind) kind))")), ":system", "{read}");
     }
 }

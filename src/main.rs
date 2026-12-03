@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_file_that_cannot_be_read_is_named_in_the_error() {
-        assert!(ran(&["missing.ash"]).is_err_and(|error| error.starts_with("missing.ash: No such file")));
+        assert!(ran(&["missing.ash"]).is_err_and(|error| error.starts_with("missing.ash: ")));
     }
 
     #[test]

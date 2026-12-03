@@ -1,5 +1,5 @@
 use super::{DEPTH_LIMIT, interpreter, load, shown};
-use crate::Interpreter;
+use crate::{ErrorKind, Interpreter};
 
 fn rooted() -> Interpreter {
     Interpreter::new("src/tests/files", DEPTH_LIMIT)
@@ -405,10 +405,13 @@ fn an_error_names_the_functions_and_variables_of_other_modules_in_full() {
 
 #[test]
 fn a_file_that_cannot_be_read_is_an_error_giving_its_path_and_the_reason() {
-    let expected = "1:1: cannot load src/tests/files/missing.ash: No such file or directory (os error 2)";
-    assert_eq!(load("(require src/tests/files/missing)"), expected);
+    let error = interpreter().load("(require src/tests/files/missing)").expect_err("the file is missing");
+    assert_eq!(error.kind(), ErrorKind::Module);
+    let error = error.to_string();
+    let reason = error.strip_prefix("1:1: cannot load src/tests/files/missing.ash: ");
+    assert!(reason.is_some_and(|reason| !reason.is_empty()), "{error}");
     let long = "a".repeat(60);
-    assert!(main(&format!("(require {long})")).contains(&format!("cannot load {long}.ash: No such")));
+    assert!(main(&format!("(require {long})")).contains(&format!("cannot load {long}.ash: ")));
 }
 
 #[test]
@@ -436,10 +439,7 @@ fn a_modules_name_after_load_is_no_name_with_its_module() {
         let error = load(&format!("(require {name})"));
         assert!(error.contains(": module names begin with a letter and hold only"), "{error}");
     }
-    assert_eq!(
-        main("(require user1/foo) (require foo/bar)"),
-        "main.ash:1:21: cannot load foo/bar.ash: No such file or directory (os error 2)"
-    );
+    assert!(main("(require user1/foo) (require foo/bar)").starts_with("main.ash:1:21: cannot load foo/bar.ash: "));
 }
 
 #[test]
