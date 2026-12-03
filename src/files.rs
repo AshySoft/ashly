@@ -1,7 +1,8 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use crate::error::{Error, Fault, Position, home};
@@ -141,11 +142,28 @@ impl Interpreter {
         }
     }
 
+    fn placed<'a>(&self, module: &'a str) -> Option<(&Path, &'a str)> {
+        match module.strip_prefix(modules::SHARED) {
+            Some(inner) => Some((self.shared.as_deref()?, inner)),
+            None => Some((&self.root, module)),
+        }
+    }
+
+    pub(crate) fn found(&self, module: &str) -> io::Result<PathBuf> {
+        let (directory, name) = self.placed(module).ok_or_else(system::not_found)?;
+        let mut place = directory.to_path_buf();
+        for part in format!("{name}.ash").split('/') {
+            let listed = if place.as_os_str().is_empty() { Path::new(".") } else { &place };
+            if !fs::read_dir(listed)?.any(|entry| entry.is_ok_and(|entry| entry.file_name() == part)) {
+                return Err(system::not_found());
+            }
+            place.push(part);
+        }
+        Ok(self.path(module).expect("a placed module has a path"))
+    }
+
     pub(crate) fn path(&self, module: &str) -> Option<PathBuf> {
-        let (directory, module) = match module.strip_prefix(modules::SHARED) {
-            Some(inner) => (self.shared.as_ref()?, inner),
-            None => (&self.root, module),
-        };
+        let (directory, module) = self.placed(module)?;
         let mut path = directory.as_os_str().to_owned();
         if system::units(&path).last().is_some_and(|&unit| !system::separates(unit)) {
             path.push("/");
@@ -171,7 +189,9 @@ impl Interpreter {
         let text = match modules::core_text(module) {
             Some(text) => Cow::Borrowed(text),
             None => Cow::Owned(
-                fs::read_to_string(&**path).map_err(|error| Fault::CannotLoad(path.to_string(), error).at(at))?,
+                self.found(module)
+                    .and_then(fs::read_to_string)
+                    .map_err(|error| Fault::CannotLoad(path.to_string(), error).at(at))?,
             ),
         };
         self.open(source);

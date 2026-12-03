@@ -883,6 +883,8 @@ The name in a `require` says where its file is, so a name always means one file:
 
 The module path depends on the file you run. Set `ASHLY_MODULE_PATH` to the directory that holds your own code, such as `/home/you/code/ashly`, and every file inside it runs with the module path there, so your projects reach each other: `game/main.ash` loads `util/strings.ash` with `(require util/strings)`. Any other file runs with the module path at its own directory, wherever you start `ashly`, so a script you download finds the files that came with it and none of yours. `ashly -M` names the directory for one run in place of the variable, and with no file to run, as at the REPL, the module path is that directory when you start inside it and the directory you start in otherwise. [`#/os/module-path`](@/standard-library.md#os-runner) tells a script which one it has.
 
+A module's file is found only when its path is written on disk exactly as the module's name, letter case included. A name always reads in lower case, so `(require dice)` loads `dice.ash` and never `Dice.ash`, even on macOS and Windows, which would open either file by either name. That way a tree of modules that loads on one system loads on every other.
+
 Shared modules hold libraries that any script may use, yours and downloaded ones alike. `(require @json)` loads `json.ash` from `ashly/modules` in your data directory, `~/.local/share/ashly/modules` unless `$XDG_DATA_HOME` says otherwise, and its names are written as `#@json/parse`. A shared module loads other shared modules with `@` or `./` and the standard library with `/`, but never a file of yours, so a library behaves the same wherever it is used.
 
 ## Language Tips {#language-tips}

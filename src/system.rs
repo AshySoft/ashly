@@ -15,6 +15,7 @@ mod units {
     pub(crate) const SLASH: Unit = b'/';
 
     const EISDIR: i32 = 21;
+    const ENOENT: i32 = 2;
 
     pub(crate) fn units(name: &OsStr) -> Vec<Unit> {
         name.as_bytes().to_vec()
@@ -52,6 +53,10 @@ mod units {
     pub(crate) fn is_a_directory() -> io::Error {
         io::Error::from_raw_os_error(EISDIR)
     }
+
+    pub(crate) fn not_found() -> io::Error {
+        io::Error::from_raw_os_error(ENOENT)
+    }
 }
 
 #[cfg(windows)]
@@ -72,6 +77,7 @@ mod units {
     const BACKSLASH: Unit = 0x5C;
     const COLON: Unit = 0x3A;
     const VERBATIM: [Unit; 4] = [BACKSLASH, BACKSLASH, 0x3F, BACKSLASH];
+    const ERROR_FILE_NOT_FOUND: i32 = 2;
 
     pub(crate) fn units(name: &OsStr) -> Vec<Unit> {
         name.encode_wide().collect()
@@ -114,8 +120,12 @@ mod units {
     pub(crate) fn is_a_directory() -> io::Error {
         io::ErrorKind::IsADirectory.into()
     }
+
+    pub(crate) fn not_found() -> io::Error {
+        io::Error::from_raw_os_error(ERROR_FILE_NOT_FOUND)
+    }
 }
 
 pub(crate) use units::{
-    ELEMENT, SLASH, Unit, code_points, is_a_directory, name, read_at, separates, text, units, written,
+    ELEMENT, SLASH, Unit, code_points, is_a_directory, name, not_found, read_at, separates, text, units, written,
 };

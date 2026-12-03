@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::{DEPTH_LIMIT, shown};
@@ -95,6 +96,27 @@ fn without_a_shared_directory_no_at_module_is_reached() {
     assert_eq!(unshared("(fn f () (#@json/parse 1))"), "1:10: no shared modules here: @json");
     assert_eq!(unshared("'#@json/parse"), "#@json/parse");
     assert_eq!(unshared("(require foo) #foo/where"), r#""user foo""#);
+}
+
+#[test]
+fn a_modules_file_is_found_only_where_its_path_writes_the_name_exactly() {
+    let root = "target/tests/module_paths/case";
+    let _ = fs::remove_dir_all(root);
+    for directory in ["Game", "tools"] {
+        fs::create_dir_all(format!("{root}/{directory}")).unwrap();
+    }
+    for file in ["Dice.ash", "Game/main.ash", "tools/Sort.ash", "tools/sort-fast.ash"] {
+        fs::write(format!("{root}/{file}"), "(fn f () 2) (export f)").unwrap();
+    }
+    let load = |text: &str| Interpreter::new(root, DEPTH_LIMIT).load(text);
+    for module in ["dice", "game/main", "tools/sort"] {
+        let error = load(&format!("(require {module})")).expect_err(module);
+        assert_eq!(error.kind(), ErrorKind::Module, "{module}");
+        let reason = error.message().strip_prefix(&format!("cannot load {root}/{module}.ash: ")).map(str::to_owned);
+        assert!(reason.is_some_and(|reason| !reason.is_empty()), "{}", error.message());
+    }
+    assert_eq!(shown(load("(require tools/sort-fast) (#tools/sort-fast/f)")), "2");
+    assert_eq!(shown(load("(#dice/f)")), "1:1: no module dice: #dice/f");
 }
 
 #[test]

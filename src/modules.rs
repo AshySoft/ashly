@@ -277,7 +277,7 @@ impl Interpreter {
     }
 
     fn known(&self, name: &Symbol, module: &str) -> Result<Symbol, Fault> {
-        if self.holds(module) || (!is_standard(module) && self.path(module).is_some_and(|path| path.is_file())) {
+        if self.holds(module) || (!is_standard(module) && self.found(module).is_ok_and(|path| path.is_file())) {
             return Ok(name.clone());
         }
         Err(Fault::NoModule(culprit(module), culprit(name.name())))
