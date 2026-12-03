@@ -1,13 +1,18 @@
 #[cfg(unix)]
 mod units {
     use std::ffi::OsStr;
+    use std::fs::File;
+    use std::io;
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::FileExt;
 
     use crate::vector::Element;
 
     pub(crate) type Unit = u8;
 
     pub(crate) const ELEMENT: Element = Element::Uint8;
+
+    const EISDIR: i32 = 21;
 
     pub(crate) fn units(name: &OsStr) -> Vec<Unit> {
         name.as_bytes().to_vec()
@@ -20,12 +25,23 @@ mod units {
     pub(crate) fn written(units: &[Unit]) -> Vec<Unit> {
         units.to_vec()
     }
+
+    pub(crate) fn read_at(file: &File, buffer: &mut [u8], at: u64) -> io::Result<usize> {
+        file.read_at(buffer, at)
+    }
+
+    pub(crate) fn is_a_directory() -> io::Error {
+        io::Error::from_raw_os_error(EISDIR)
+    }
 }
 
 #[cfg(windows)]
 mod units {
     use std::ffi::OsStr;
+    use std::fs::File;
+    use std::io;
     use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::fs::FileExt;
 
     use crate::vector::Element;
 
@@ -58,6 +74,14 @@ mod units {
         let letter = |unit: &Unit| u8::try_from(*unit).is_ok_and(|letter| letter.is_ascii_alphabetic());
         matches!(units, [first, COLON, ..] if letter(first))
     }
+
+    pub(crate) fn read_at(file: &File, buffer: &mut [u8], at: u64) -> io::Result<usize> {
+        file.seek_read(buffer, at)
+    }
+
+    pub(crate) fn is_a_directory() -> io::Error {
+        io::ErrorKind::IsADirectory.into()
+    }
 }
 
-pub(crate) use units::{ELEMENT, Unit, text, units, written};
+pub(crate) use units::{ELEMENT, Unit, is_a_directory, read_at, text, units, written};

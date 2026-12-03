@@ -5,7 +5,6 @@ use std::fs::{self, File};
 use std::io::{self, IoSliceMut, Read as _, Seek, SeekFrom};
 use std::mem;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -21,8 +20,6 @@ use crate::regex::Patterns;
 use crate::system::{self, Unit};
 use crate::value::{Symbol, Value};
 use crate::vector::{Element, Item, Vector};
-
-const EISDIR: i32 = 21;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Read {
@@ -117,7 +114,7 @@ impl Outside {
             return Err(past_end(&path, at.clone()));
         };
         let mut byte = [0];
-        match file.read_at(&mut byte, start) {
+        match system::read_at(file, &mut byte, start) {
             Ok(1) => Ok(Value::Integer(byte[0].into())),
             Ok(_) => Err(past_end(&path, at.clone())),
             Err(error) => Err(Fault::CannotRead(shown(&path), error)),
@@ -134,7 +131,7 @@ impl Outside {
             let cannot = |error| Fault::CannotRead(shown(path), error);
             let file = File::open(path).map_err(cannot)?;
             if file.metadata().map_err(cannot)?.is_dir() {
-                return Err(cannot(io::Error::from_raw_os_error(EISDIR)));
+                return Err(cannot(system::is_a_directory()));
             }
             self.kept = Some((path.to_owned(), file));
         }
