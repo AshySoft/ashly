@@ -1491,7 +1491,7 @@ user> (up-case "elf")
 
 A string is text in double quotes, with `\"` for a quote, `\\` for a backslash and `\n` for a newline, which may also be written as itself.
 
-A raw string, written with `#` before its opening quote, keeps every backslash as it is written, as a pattern full of backslashes needs. A backslash and the character after it are both kept, so `\"` inside it is a backslash and a quote, and does not end it. Once read it is an ordinary string, and prints as one.
+A raw string, written with `#` before its opening quote, keeps every backslash as it is written, as a [regex pattern](@/standard-library.md#regex) needs. A backslash and the character after it are both kept, so `\"` inside it is a backslash and a quote, and does not end it. Once read it is an ordinary string, and prints as one.
 
 ```ashly
 #"\d+-\d+"       ; "\\d+-\\d+"

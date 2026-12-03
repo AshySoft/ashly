@@ -15,6 +15,7 @@ pub(crate) const REPL: u32 = 4;
 pub(crate) const BITS: u32 = 5;
 pub(crate) const MATH: u32 = 6;
 pub(crate) const FILE: u32 = 7;
+pub(crate) const REGEX: u32 = 8;
 pub(crate) const PROMPT: u32 = 1 << 31;
 
 #[derive(Clone, Copy, Debug)]
@@ -239,6 +240,8 @@ pub(crate) enum Fault {
     Unordered(Culprit),
     NotAKind(Culprit),
     OtherInterpreter(Culprit),
+    NotAPattern(Culprit, String),
+    Backtracks(Culprit),
     Signaled(ErrorKind, String),
 }
 
@@ -380,7 +383,9 @@ impl Fault {
             | Self::CountBelowOne(_)
             | Self::Unordered(_)
             | Self::NotAKind(_)
-            | Self::OtherInterpreter(_) => ErrorKind::Value,
+            | Self::OtherInterpreter(_)
+            | Self::NotAPattern(..)
+            | Self::Backtracks(_) => ErrorKind::Value,
             Self::DivisionByZero
             | Self::NegativePower(_)
             | Self::LogarithmOf(_)
@@ -463,7 +468,7 @@ pub(crate) const fn home(source: u32) -> usize {
 }
 
 pub(crate) const fn is_core(source: u32) -> bool {
-    matches!(source, CORE_SOURCE | OS | RANDOM | REPL)
+    matches!(source, CORE_SOURCE | OS | RANDOM | REPL | REGEX)
 }
 
 pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {
@@ -630,6 +635,8 @@ impl Display for Fault {
             Self::DivisionByZero => f.write_str("division by zero"),
             Self::NotAKind(value) => write!(f, "not a kind a script raises: {value}"),
             Self::OtherInterpreter(value) => write!(f, "made by another interpreter: {value}"),
+            Self::NotAPattern(pattern, reason) => write!(f, "not a pattern: {pattern}, {reason}"),
+            Self::Backtracks(pattern) => write!(f, "pattern backtracks past 10000000 steps: {pattern}"),
             Self::Signaled(_, message) => f.write_str(message),
         }
     }

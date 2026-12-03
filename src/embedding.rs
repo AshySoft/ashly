@@ -9,7 +9,7 @@ use crate::builtins::{self, Builtin};
 use crate::code::Code;
 use crate::error::{ANONYMOUS, CORE_SOURCE, Error, ErrorKind, Fault, Position};
 use crate::files::Module;
-use crate::modules::{self, BITS, CORE, FILE, LIBRARY, MATH, OS, OWN, RANDOM, REPL};
+use crate::modules::{self, BITS, CORE, FILE, LIBRARY, MATH, OS, OWN, RANDOM, REGEX, REPL};
 use crate::printer::culprit;
 use crate::reader;
 use crate::table::Table;
@@ -133,7 +133,7 @@ impl Interpreter {
     }
 
     fn host_module(&mut self, module: &str) -> Result<usize, Fault> {
-        if matches!(module, CORE | OS | RANDOM | BITS | MATH | FILE | REPL) {
+        if matches!(module, CORE | OS | RANDOM | BITS | MATH | FILE | REGEX | REPL) {
             return Err(Fault::ReservedModule(culprit(module)));
         }
         let Some(rest) = module.strip_prefix('/') else { return Err(Fault::Unslashed(culprit(module))) };

@@ -41,6 +41,7 @@ pub(crate) fn computed(
     match builtin {
         Builtin::Outside(read) => return outside.compute(read, name, arguments),
         Builtin::Hosted(index) => return outside.hosts.call(index, name, arguments),
+        Builtin::Regex(scan) => return outside.patterns.compute(scan, arguments, symbols),
         _ => {}
     }
     match change(builtin, arguments, symbols) {

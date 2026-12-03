@@ -671,6 +671,121 @@ Moves a generator ahead in place, as if it had drawn 2^128 times, or 2^192 times
 (#/random/uint64 s)               ; 17_670_575_670_617_547_464
 ```
 
+## /regex {#regex}
+
+`/regex` finds, splits and replaces text by patterns, written as Perl and most other languages write them. A [raw string](@/core-reference.md#strings) keeps its backslashes as they are written, so it is the easy way to write a pattern: `#"\d+"` is the pattern `\d+`, which an ordinary string writes as `"\\d+"`.
+
+```ashly-repl
+user> (require /regex :as re)
+true
+user> (#re/find "paid 2026-12-03" #"(\d+)-(\d+)-(\d+)")
+{:text "2026-12-03" :start 5 :end 15 :groups ("2026" "12" "03")}
+user> (#re/split "elf, orc;troll" #"[,;]\s*")
+("elf" "orc" "troll")
+user> (#re/replace "elf orc" #"\w+" (fn (m) (up-case (get m :text))))
+"ELF ORC"
+```
+
+[`(#/regex/find text pattern)`](#regex-find)
+: The first match, or `false`
+
+[`(#/regex/find-all text pattern)`](#regex-find-all)
+: Every match, from the left
+
+[`(#/regex/split text pattern)`](#regex-split)
+: The pieces of text between the matches
+
+[`(#/regex/replace text pattern new)`](#regex-replace)
+: The text with something new in place of every match
+
+[`(#/regex/escape text)`](#regex-escape)
+: A pattern that matches the text exactly
+
+These functions are in the standard library module `/regex`, so a file loads it with `(require /regex)` before calling them. Each takes the text first and the pattern second, both strings. These are the pieces of a pattern you will use most:
+
+| Written | Matches |
+|---|---|
+| `.` | Any character but a newline |
+| `\d`, `\w`, `\s` | A digit, a letter, digit or underscore, and white space |
+| `\D`, `\W`, `\S` | Any character but those |
+| `[aeiou]`, `[a-z]`, `[^,]` | One of the characters listed, one in a range, one not listed |
+| `*`, `+`, `?`, `{2,4}` | What stands before it any number of times, once or more, at most once, from 2 to 4 times |
+| `*?`, `+?` | The same, as few times as will do |
+| `^`, `$`, `\b` | The start of the text, its end, the edge of a word |
+| `(...)` | A group, whose text the match keeps |
+| `(?<name>...)` | A group with a name |
+| `(?:...)` | A group that keeps nothing |
+| `\1`, `\k<name>` | The text a group matched, again |
+| `(?=...)`, `(?!...)` | Followed by that, or not, without matching it |
+| `(?<=...)`, `(?<!...)` | Coming after that, or not |
+| `(?i)` | Any case, from there on |
+| `(?m)` | `^` and `$` at the start and end of each line |
+| `(?s)` | `.` matching a newline too |
+| `(?x)` | Spaces and `#` comments in the pattern left out |
+
+A `|` between two patterns matches either one, as `#"elf|orc"` does. `\d` matches a digit of any script, such as `٢`, while `[0-9]` matches only 0 to 9. A `\` before any character that has a meaning in patterns matches that character itself, as `\.` and `\(` do, and [`#/regex/escape`](#regex-escape) puts one before each such character in a text.
+
+A pattern without backreferences or lookaround takes time that grows with the text alone, whatever the pattern. One with them may try many ways to match, so a search that takes more than ten million steps stops with an error of kind `:value` instead of running on. A pattern that isn't valid is an error of kind `:value` that gives the reason. Each interpreter keeps the patterns it has compiled lately, so a pattern used in a loop is compiled once.
+
+### `(#/regex/find text pattern)` {#regex-find}
+
+Gives the first match of the pattern in the text, or `false` when there is none, so it works as the test of an [`if`](@/core-reference.md#if). A match is a table of `:text`, the text it matched, `:start` and `:end`, the position where it starts and the one after it ends, and `:groups`, the text of each group in the order its `(` stands, with `false` for a group that took no part. Positions count characters, as [`slice`](@/core-reference.md#slice) does, so `(slice text :from start :to end)` gives the match's text.
+
+```ashly
+(require /regex)                                 ; true
+(#/regex/find "paid 2026-12-03" #"(\d+)-(\d+)")  ; {:text "2026-12" :start 5 :end 12 :groups ("2026" "12")}
+(#/regex/find "héllo wörld" #"w\w+")             ; {:text "wörld" :start 6 :end 11 :groups ()}
+(#/regex/find "b" #"(a)|(b)")                    ; {:text "b" :start 0 :end 1 :groups (false "b")}
+(#/regex/find "the the cat" #"(\w+) \1")         ; {:text "the the" :start 0 :end 7 :groups ("the")}
+(#/regex/find "no dates" #"\d+")                 ; false
+(#/regex/find "x" #"(")                          ; error: not a pattern: "(", opening parenthesis without closing parenthesis
+```
+
+### `(#/regex/find-all text pattern)` {#regex-find-all}
+
+Gives a list of every match from the left, none overlapping, each a table as [`#/regex/find`](#regex-find) gives. A pattern that can match no text at all finds an empty match between characters, but never where another match ends.
+
+```ashly
+(require /regex)                                                      ; true
+(map (fn (m) (get m :text)) (#/regex/find-all "a1 b22 c333" #"\d+"))  ; ("1" "22" "333")
+(map (fn (m) (get m :start)) (#/regex/find-all "baaab" #"a*"))        ; (0 1 5)
+(#/regex/find-all "abc" #"\d")                                        ; ()
+```
+
+### `(#/regex/split text pattern)` {#regex-split}
+
+Gives the pieces of text between the matches [`#/regex/find-all`](#regex-find-all) finds, one more than there are matches, empty pieces included. The pattern's groups change nothing.
+
+```ashly
+(require /regex)                             ; true
+(#/regex/split "elf, orc;troll" #"[,;]\s*")  ; ("elf" "orc" "troll")
+(#/regex/split ",a,,b" #",")                 ; ("" "a" "" "b")
+(#/regex/split "abc" #"")                    ; ("" "a" "b" "c" "")
+```
+
+### `(#/regex/replace text pattern new)` {#regex-replace}
+
+Gives the text with something new in place of every match [`#/regex/find-all`](#regex-find-all) finds. A string goes in exactly as it is written, so a `$` or `\` in it stands for itself. A function is called with each match and gives what goes in its place, written as [`join`](@/core-reference.md#join) writes an item, so it can use the match's groups.
+
+```ashly
+(require /regex)                                                     ; true
+(#/regex/replace "a  b   c" #" +" " ")                               ; "a b c"
+(#/regex/replace "cost: 5" #"\d+" "$1")                              ; "cost: $1"
+(#/regex/replace "elf orc" #"\w+" (fn (m) (up-case (get m :text))))  ; "ELF ORC"
+(#/regex/replace "x=1 y=22" #"\d+" (fn (m) (length (get m :text))))  ; "x=1 y=2"
+(#/regex/replace "a" #"a" 3)                                         ; error: not of type :string or :fn: 3
+```
+
+### `(#/regex/escape text)` {#regex-escape}
+
+Gives a pattern that matches the text exactly, with a `\` before each character that has a meaning in patterns, so text from data can stand in a pattern of your own.
+
+```ashly
+(require /regex)                                         ; true
+(#/regex/escape "1+1=(2)")                               ; "1\\+1=\\(2\\)"
+(#/regex/find "is 1+1=(2)?" (#/regex/escape "1+1=(2)"))  ; {:text "1+1=(2)" :start 3 :end 10 :groups ()}
+```
+
 ## /repl {#repl}
 
 `/repl` holds what you use only at a REPL. Every REPL loads it for you, whether you run `ashly --repl` or use the Emacs package, and what you type at the prompt calls its names plainly. A file can't load it, so a file means the same thing inside a REPL as outside one. With this file in your project:

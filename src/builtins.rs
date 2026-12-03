@@ -22,6 +22,7 @@ use crate::path::{get_along, has_along, has_key};
 use crate::printer::{Ungrouped, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
+use crate::regex::Scan;
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, character, code, decimals, every, join, pad, recase, split, string, titlecase, trim};
 use crate::value::{Cons, Float, Float32, Function, Spot, Symbol, Symbols, Value};
@@ -115,6 +116,7 @@ pub(crate) enum Builtin {
     Sleep,
     Urandom,
     Outside(Read),
+    Regex(Scan),
     Character,
     Code,
     InModule,
@@ -212,6 +214,10 @@ impl Builtin {
             "sleep" => Self::Sleep,
             "urandom" => Self::Urandom,
             "arguments" => Self::Outside(Read::Arguments),
+            "regex-find" => Self::Regex(Scan::Find),
+            "regex-find-all" => Self::Regex(Scan::FindAll),
+            "regex-split" => Self::Regex(Scan::Split),
+            "regex-escape" => Self::Regex(Scan::Escape),
             "in-module" => Self::InModule,
             "history" => Self::History,
             "time" => Self::Time,
@@ -329,7 +335,8 @@ impl Builtin {
             | Self::Shift(_)
             | Self::Rotate(_)
             | Self::Wide
-            | Self::Outside(Read::Byte) => (2, Some(2)),
+            | Self::Outside(Read::Byte)
+            | Self::Regex(Scan::Find | Scan::FindAll | Scan::Split) => (2, Some(2)),
             Self::List
             | Self::Table
             | Self::String
@@ -399,7 +406,8 @@ impl Builtin {
             | Self::BitLength
             | Self::Character
             | Self::Code
-            | Self::Outside(Read::Size | Read::List | Read::Directory) => (1, Some(1)),
+            | Self::Outside(Read::Size | Read::List | Read::Directory)
+            | Self::Regex(Scan::Escape) => (1, Some(1)),
             Self::PutNth | Self::Outside(Read::Fill) => (3, Some(3)),
             _ => return None,
         })

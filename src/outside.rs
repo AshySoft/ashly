@@ -15,6 +15,7 @@ use crate::embedding::Hosts;
 use crate::error::Fault;
 use crate::numbers::whole;
 use crate::printer::culprit;
+use crate::regex::Patterns;
 use crate::value::{Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 
@@ -34,11 +35,12 @@ pub(crate) struct Outside {
     arguments: Vec<Value>,
     kept: Option<(PathBuf, File)>,
     pub(crate) hosts: Hosts,
+    pub(crate) patterns: Patterns,
 }
 
 impl Outside {
     pub(crate) fn new(stop: Arc<AtomicBool>, owner: u64) -> Self {
-        Self { arguments: Vec::new(), kept: None, hosts: Hosts::new(stop, owner) }
+        Self { arguments: Vec::new(), kept: None, hosts: Hosts::new(stop, owner), patterns: Patterns::default() }
     }
 
     pub(crate) fn pass(&mut self, arguments: impl IntoIterator<Item = OsString>) {

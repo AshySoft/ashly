@@ -25,6 +25,7 @@ mod printer;
 mod reader;
 mod real;
 mod record;
+mod regex;
 mod sleep;
 mod sort;
 mod stack;
@@ -63,7 +64,7 @@ use globals::Globals;
 use hash::ByAddress;
 use host::Definition;
 use methods::Methods;
-use modules::{BITS, CORE, FILE, MATH, OS, RANDOM, RECENT, REPL, USER};
+use modules::{BITS, CORE, FILE, MATH, OS, RANDOM, RECENT, REGEX, REPL, USER};
 use outside::Outside;
 use printer::QUOTA;
 use reader::Reader;
@@ -124,8 +125,8 @@ impl Interpreter {
             operators: Globals::new(),
             candidates: HashMap::default(),
             root: root.into(),
-            modules: [USER, CORE, OS, RANDOM, REPL, BITS, MATH, FILE].map(Module::new).into(),
-            paths: vec![Arc::default(); 8],
+            modules: [USER, CORE, OS, RANDOM, REPL, BITS, MATH, FILE, REGEX].map(Module::new).into(),
+            paths: vec![Arc::default(); 9],
             machine: Machine::default(),
             finished: None,
             stop: Arc::clone(&stop),
