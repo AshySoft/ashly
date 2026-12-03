@@ -885,7 +885,7 @@ The module path depends on the file you run. Set `ASHLY_MODULE_PATH` to the dire
 
 A module's file is found only when its path is written on disk exactly as the module's name, letter case included. A name always reads in lower case, so `(require dice)` loads `dice.ash` and never `Dice.ash`, even on macOS and Windows, which would open either file by either name. That way a tree of modules that loads on one system loads on every other. For the same reason the names Windows keeps for its devices, `con`, `prn`, `aux`, `nul`, `com1` to `com9` and `lpt1` to `lpt9`, name no module on any system.
 
-Shared modules hold libraries that any script may use, yours and downloaded ones alike. `(require @json)` loads `json.ash` from `ashly/modules` in your data directory, `~/.local/share/ashly/modules` unless `$XDG_DATA_HOME` says otherwise, and its names are written as `#@json/parse`. A shared module loads other shared modules with `@` or `./` and the standard library with `/`, but never a file of yours, so a library behaves the same wherever it is used.
+Shared modules hold libraries that any script may use, yours and downloaded ones alike. `(require @json)` loads `json.ash` from `ashly/modules` in the data directory [`#/os/data-dir`](@/standard-library.md#os-dirs) gives, so on Linux from `~/.local/share/ashly/modules` unless `$XDG_DATA_HOME` says otherwise, and its names are written as `#@json/parse`. A shared module loads other shared modules with `@` or `./` and the standard library with `/`, but never a file of yours, so a library behaves the same wherever it is used.
 
 ## Language Tips {#language-tips}
 

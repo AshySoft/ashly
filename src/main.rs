@@ -65,12 +65,16 @@ fn started() -> Result<String, String> {
     env::current_dir()
         .map_err(|error| error.to_string())
         .and_then(|working| read(env::args_os().skip(1).collect(), &working, env::var_os(USER_DIRECTORY)))
-        .map(|program| Program { shared: ashly::data_dir().map(|data| data.join("ashly/modules")), ..program })
+        .map(|program| Program { shared: shared_directory(), ..program })
         .and_then(|program| match &program.serves {
             Some(socket) => serve(&program, socket),
             None if program.converses => converse(&program),
             None => run(&program),
         })
+}
+
+fn shared_directory() -> Option<PathBuf> {
+    ashly::data_dir().map(|data| data.join("ashly/modules"))
 }
 
 fn converse(program: &Program) -> Result<String, String> {
@@ -235,7 +239,7 @@ mod tests {
     use std::os::unix::ffi::OsStringExt;
     use std::path::{Path, PathBuf};
 
-    use super::{DEPTH_LIMIT, Program, Source, USAGE, read, run};
+    use super::{DEPTH_LIMIT, Program, Source, USAGE, read, run, shared_directory};
 
     const FILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files");
     const PATHS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files/paths");
@@ -277,6 +281,12 @@ mod tests {
     #[test]
     fn an_error_names_the_file_it_came_from() {
         assert_eq!(loaded(&[("a", "1"), ("b", "\n(first ())")]), Err("b.ash:2:1: first of ()".to_owned()));
+    }
+
+    #[test]
+    fn the_shared_directory_is_ashly_modules_in_the_os_data_directory() {
+        let data = loaded(&[("a", "(require /os) (string #/os/data-dir \"/ashly/modules\")")]);
+        assert_eq!(shared_directory().map(|shared| format!("{:?}", shared.display().to_string())), data.ok());
     }
 
     #[test]
