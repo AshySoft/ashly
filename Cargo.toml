@@ -70,6 +70,7 @@ required-features = ["runner"]
 [dependencies]
 fancy-regex = "0.20.2"
 getrandom = { version = "0.4.3", features = ["std"] }
+libm = "0.2.16"
 mimalloc = { version = "0.1.52", default-features = false, optional = true }
 multiversion = "0.9.2"
 num-bigint = "0.5.1"

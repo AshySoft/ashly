@@ -39,7 +39,7 @@ pub(crate) fn arctangent(y: &Value, options: &[Value]) -> Result<Value, Fault> {
     let x = option(options, "x")?;
     let kind = widest(iter::once(y).chain(x)).floating();
     let (y, x) = (kind.of(y)?, x.map_or(Ok(1.0), |x| kind.of(x))?);
-    Ok(kind.value(kind.round(y.atan2(x))))
+    Ok(kind.value(kind.round(libm::atan2(y, x))))
 }
 
 pub(crate) fn near(x: &Value, y: &Value, rel: &Value, abs: &Value) -> Result<bool, Fault> {

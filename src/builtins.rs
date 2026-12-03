@@ -565,18 +565,18 @@ pub(crate) const FILE: [(&str, Builtin); 5] = [
 ];
 
 pub(crate) const MATH: [(&str, Builtin); 13] = [
-    ("sin", Builtin::Real(f64::sin, Domain::Every)),
-    ("cos", Builtin::Real(f64::cos, Domain::Every)),
-    ("tan", Builtin::Real(f64::tan, Domain::Every)),
-    ("asin", Builtin::Real(f64::asin, Domain::Unit)),
-    ("acos", Builtin::Real(f64::acos, Domain::Unit)),
+    ("sin", Builtin::Real(libm::sin, Domain::Every)),
+    ("cos", Builtin::Real(libm::cos, Domain::Every)),
+    ("tan", Builtin::Real(libm::tan, Domain::Every)),
+    ("asin", Builtin::Real(libm::asin, Domain::Unit)),
+    ("acos", Builtin::Real(libm::acos, Domain::Unit)),
     ("atan", Builtin::Arctangent),
-    ("sinh", Builtin::Real(f64::sinh, Domain::Every)),
-    ("cosh", Builtin::Real(f64::cosh, Domain::Every)),
-    ("tanh", Builtin::Real(f64::tanh, Domain::Every)),
-    ("asinh", Builtin::Real(f64::asinh, Domain::Every)),
-    ("acosh", Builtin::Real(f64::acosh, Domain::FromOne)),
-    ("atanh", Builtin::Real(f64::atanh, Domain::Unit)),
+    ("sinh", Builtin::Real(libm::sinh, Domain::Every)),
+    ("cosh", Builtin::Real(libm::cosh, Domain::Every)),
+    ("tanh", Builtin::Real(libm::tanh, Domain::Every)),
+    ("asinh", Builtin::Real(libm::asinh, Domain::Every)),
+    ("acosh", Builtin::Real(libm::acosh, Domain::FromOne)),
+    ("atanh", Builtin::Real(libm::atanh, Domain::Unit)),
     ("log", Builtin::Log),
 ];
 
@@ -1340,15 +1340,15 @@ fn log(value: &Value, options: &[Value]) -> Result<Value, Fault> {
     let kind = widest(iter::once(value).chain(base)).floating();
     let number = kind.of(value)?;
     let log = match base {
-        None => number.ln(),
+        None => libm::log(number),
         Some(value) => match kind.of(value)? {
             base if base <= 0.0 || base == 1.0 => {
                 return Err(Fault::LogarithmTo(culprit(value)));
             }
             base => {
-                let log = number.ln() / base.ln();
+                let log = libm::log(number) / libm::log(base);
                 let whole = log.round();
-                if base.powf(whole) == number { whole } else { log }
+                if libm::pow(base, whole) == number { whole } else { log }
             }
         },
     };

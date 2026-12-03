@@ -316,7 +316,7 @@
 <dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#pi"><code>#/math/pi</code></a></dt>
 <dd>The number 3.141592653589793</dd>
 </dl>
-<p>These are in the standard library module <code>/math</code>, so a file loads it with <code>(require /math)</code> before using them. Each takes <a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-numbers">vectors</a> in place of numbers, as core's arithmetic does.</p>
+<p>These are in the standard library module <code>/math</code>, so a file loads it with <code>(require /math)</code> before using them. Each takes <a href="https://ashyo-ai.github.io/ashly/core-reference/#vector-numbers">vectors</a> in place of numbers, as core's arithmetic does. Ashly computes them with its own code on every system, so each gives the same float, to its last digit, wherever a script runs.</p>
 <h3 id="log"><a class="zola-anchor" href="#log" aria-label="Anchor link for: log"><code>(#/math/log number :base 2.718281828459045)</code></a></h3>
 <p>Gives a float. The number has to be above 0, and so does the base, which cannot be 1. Without a base it is the natural logarithm.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> /math)</span><span style="color: #7D8792;">               ; true</span></span>

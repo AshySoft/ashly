@@ -993,7 +993,7 @@ Give what is left after dividing. What `mod` gives has the divisor's sign. What 
 
 ### `(pow base power)` {#pow}
 
-Two integers give an exact integer, and a power below 0 between them is an error. A float on either side gives a float, a `:float32` when no `:float64` is there, and a negative base to a fractional power is an error, since the result is no real number.
+Two integers give an exact integer, and a power below 0 between them is an error. A float on either side gives a float, a `:float32` when no `:float64` is there, and a negative base to a fractional power is an error, since the result is no real number. A float power is the same to its last digit on every system.
 
 ```ashly
 (pow 2 10)    ; 1_024

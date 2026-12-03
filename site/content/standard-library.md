@@ -384,7 +384,7 @@ user> (#/math/log 8 :base 2)
 [`#/math/pi`](#pi)
 : The number 3.141592653589793
 
-These are in the standard library module `/math`, so a file loads it with `(require /math)` before using them. Each takes [vectors](@/core-reference.md#vector-numbers) in place of numbers, as core's arithmetic does.
+These are in the standard library module `/math`, so a file loads it with `(require /math)` before using them. Each takes [vectors](@/core-reference.md#vector-numbers) in place of numbers, as core's arithmetic does. Ashly computes them with its own code on every system, so each gives the same float, to its last digit, wherever a script runs.
 
 ### `(#/math/log number :base 2.718281828459045)` {#log}
 

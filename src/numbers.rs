@@ -353,7 +353,7 @@ pub(crate) fn power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Val
     if zero && base == 0.0 {
         return Err(Fault::ZeroToZero);
     }
-    match kind.round(base.powf(exponent)) {
+    match kind.round(libm::pow(base, exponent)) {
         result if result.is_finite() => Ok(kind.value(result)),
         result if result.is_nan() => Err(Fault::NoRealResult(culprit(name.name()))),
         _ if base == 0.0 => Err(Fault::DivisionByZero),

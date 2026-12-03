@@ -113,6 +113,16 @@ fn a_number_without_an_angle_or_a_finite_result_is_an_error() {
 }
 
 #[test]
+fn math_and_pow_give_the_libm_crates_last_digit_on_every_system() {
+    each(&[
+        ("(#/math/cosh 0.9008966719419211)", "1.4340074104334788"),
+        ("(#/math/atanh -0.2971670896697336)", "-0.30640941058233817"),
+        ("(#/math/log 13.066610859143758)", "2.57006018713529"),
+        ("(pow 1.5872014900697418 -1.8859744753210688)", "0.41842059348892124"),
+    ]);
+}
+
+#[test]
 fn trigonometric_functions_take_one_number() {
     for name in ["sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh"] {
         assert_eq!(math(&format!("(#/math/{name} 'a)")), "1:1: not of type :number: a");
