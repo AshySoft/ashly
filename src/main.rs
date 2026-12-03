@@ -418,7 +418,8 @@ mod tests {
     #[test]
     fn a_file_outside_the_user_directory_has_no_name_leading_into_it() {
         let ran = ran_with(USER, Some(USER), &[&format!("{DOWNLOADS}/reach.ash")]);
-        let error = format!("{DOWNLOADS}/reach.ash:1:1: cannot load {DOWNLOADS}/util/strings.ash: ");
+        let downloads = slashed(Path::new(DOWNLOADS));
+        let error = format!("{downloads}/reach.ash:1:1: cannot load {downloads}/util/strings.ash: ");
         assert!(ran.as_ref().is_err_and(|ran| ran.starts_with(&error)), "{ran:?}");
     }
 
@@ -452,8 +453,9 @@ mod tests {
         assert_eq!(super::user_directory(Some(OsString::new())), Ok(None));
         assert_eq!(super::user_directory(None), Ok(None));
         let error = ran_with("/elsewhere", Some(""), &[&format!("{USER}/game/main.ash")]).unwrap_err();
+        let user = slashed(Path::new(USER));
         assert!(
-            error.starts_with(&format!("{USER}/game/main.ash:1:1: cannot load {USER}/game/util/strings.ash")),
+            error.starts_with(&format!("{user}/game/main.ash:1:1: cannot load {user}/game/util/strings.ash")),
             "{error}"
         );
     }
@@ -461,9 +463,10 @@ mod tests {
     #[test]
     fn a_later_file_outside_the_module_path_is_refused() {
         let file = format!("{DOWNLOADS}/foo.ash");
-        let error = format!("{file}: outside the module path {USER}");
+        let error = format!("{}: outside the module path {}", slashed(Path::new(&file)), slashed(Path::new(USER)));
         assert_eq!(ran_with("/elsewhere", Some(USER), &[&format!("{USER}/foo.ash"), &file]), Err(error));
-        let error = format!("{FILES}/late.ash: outside the module path {FILES}/inner");
+        let files = slashed(Path::new(FILES));
+        let error = format!("{files}/late.ash: outside the module path {files}/inner");
         assert_eq!(ran_in("/elsewhere", &[&format!("{FILES}/inner/up.ash"), &format!("{FILES}/late.ash")]), Err(error));
     }
 
@@ -489,7 +492,7 @@ mod tests {
         let program = read(words.into(), Path::new("/elsewhere"), None).unwrap();
         let program = Program { shared: Some(PathBuf::from(format!("{PATHS}/shared"))), ..program };
         let shown = run(&program).map(|shown| shown.trim_end().to_owned());
-        assert_eq!(shown, Ok(format!(r#"((parsed "x") "{DOWNLOADS}")"#)));
+        assert_eq!(shown, Ok(format!(r#"((parsed "x") "{}")"#, slashed(Path::new(DOWNLOADS)))));
         assert_eq!(ran_in(DOWNLOADS, &["-e", "(require @json)"]), Err("1:1: no shared modules here: @json".to_owned()));
     }
 
