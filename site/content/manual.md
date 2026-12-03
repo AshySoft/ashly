@@ -57,7 +57,7 @@ user> (area 3)   ; one argument short
 1:1: wrong number of arguments: area
 ```
 
-An entry ends when its forms are whole, so you can spread one over several lines, as `area` is above. The REPL indents each continued line to show that it is still reading. An error prints its line and column within the entry, and the session goes on. A value too wide for 100 columns is broken over lines, each further line starting below the first element of its list, and one longer than 10,000 characters is shown up to there, ending in `...` with its parentheses and quotes closed. Ctrl-C stops an entry that is running, and Ctrl-D at an empty prompt leaves. The REPL has no line editing of its own, and running it under `rlwrap` gives you history and cursor keys:
+An entry ends when its forms are whole, so you can spread one over several lines, as `area` is above. The REPL indents each continued line to show that it is still reading. An error prints its line and column within the entry, and the session goes on. A value too wide for 100 columns is broken over lines, each further line starting below the first element of its list, and one longer than 10,000 characters is shown up to there, ending in `...` with its parentheses and quotes closed. Ctrl-C stops an entry that is running, and Ctrl-D at an empty prompt leaves, or Ctrl-Z and Enter on Windows. The REPL has no line editing of its own. The Windows console gives it history and cursor keys, and elsewhere running it under `rlwrap` does:
 
 ```ashly-repl
 $ rlwrap ashly --repl
@@ -65,23 +65,37 @@ $ rlwrap ashly --repl
 
 ## Installation {#installation}
 
-You build Ashly from its source. It builds for Linux on x86_64, as one static binary that needs nothing else at run time. To build it you need these:
+Ashly runs on Linux, macOS, Windows, FreeBSD, OpenBSD and NetBSD, on x86_64 and on 64-bit ARM processors. You can download a ready-made `ashly` for Linux, macOS or Windows, or build it from source on any of them.
 
-- Rust and Cargo, with the `x86_64-unknown-linux-musl` target. With rustup, add it by running `rustup target add x86_64-unknown-linux-musl`. Arch Linux packages it as `rust-musl`.
-- The `musl-gcc` compiler wrapper, which comes in the `musl` package on Arch Linux and in `musl-tools` on Debian and Ubuntu.
+### Downloading a Release {#downloading}
 
-Then clone the repository and build it. The binary ends up under `target/x86_64-unknown-linux-musl/release`, and you can copy it to any directory on your `PATH`:
+Each [release](https://github.com/ashyo-ai/ashly/releases) has an archive for each system and processor, named for its version and target, as `ashly-0.1.0-x86_64-unknown-linux-musl.tar.gz`. The Windows ones are `.zip` files holding `ashly.exe`, and the others hold `ashly`. Pick the target for your system:
+
+| System | x86_64 | 64-bit ARM |
+|---|---|---|
+| Linux | `x86_64-unknown-linux-musl` | `aarch64-unknown-linux-musl` |
+| macOS | `x86_64-apple-darwin` | `aarch64-apple-darwin` |
+| Windows | `x86_64-pc-windows-msvc` | `aarch64-pc-windows-msvc` |
+
+Unpack it and put the program in a directory on your `PATH`. The Linux one is a static binary that runs on any distribution, and the Windows one needs no runtime installed beside it. The `SHA256SUMS` file in the release holds each archive's checksum, so you can check what you downloaded. The macOS one isn't signed, so macOS refuses to run it after a browser has downloaded it, until you clear the mark the browser left on the file:
 
 ```ashly-repl
-$ git clone https://github.com/ashyo-ai/ashly
-$ cd ashly
-$ cargo build --release
-$ cp target/x86_64-unknown-linux-musl/release/ashly ~/.local/bin/
+$ xattr -d com.apple.quarantine ashly
+```
+
+### Building From Source {#building}
+
+On every system, the BSDs included, Cargo builds `ashly` from its source and installs it in a directory on your `PATH`. You need Rust and a C compiler: Xcode's command line tools on macOS, Visual Studio's C++ build tools on Windows, and the system's own compiler elsewhere. On a BSD, the Rust your system packages builds it.
+
+```ashly-repl
+$ cargo install --locked --git https://github.com/ashyo-ai/ashly
 $ ashly -e '(+ 1 2)'
 3
 ```
 
-If you use Emacs, the [Emacs package](https://github.com/ashyo-ai/ashly.el) lives in a repository of its own. Point its `ashly-program` setting at the binary you just built.
+A clone of the repository builds the static Linux binary instead, when Rust's `x86_64-unknown-linux-musl` target and the `musl-gcc` compiler wrapper are installed. The `musl-tools` package on Debian and Ubuntu holds the wrapper.
+
+If you use Emacs, the [Emacs package](https://github.com/ashyo-ai/ashly.el) lives in a repository of its own. Point its `ashly-program` setting at your `ashly`, unless it is already on your `PATH`.
 
 ## Types {#types}
 
