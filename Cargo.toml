@@ -50,9 +50,22 @@ unreadable_literal = "warn"
 unused_self = "warn"
 wildcard_imports = "warn"
 
+[features]
+default = ["runner"]
+runner = ["dep:mimalloc"]
+
+[[bin]]
+name = "ashly"
+path = "src/main.rs"
+required-features = ["runner"]
+
+[[test]]
+name = "musepack"
+required-features = ["runner"]
+
 [dependencies]
 fancy-regex = "0.20.2"
-mimalloc = { version = "0.1.52", default-features = false }
+mimalloc = { version = "0.1.52", default-features = false, optional = true }
 multiversion = "0.9.2"
 num-bigint = "0.5.1"
 num-traits = "0.2.19"
