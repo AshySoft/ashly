@@ -727,8 +727,13 @@ the part of a binding it is: `params', `binding', `bindings', `function',
   "Find the next core constant read as a value before LIMIT."
   (ashly--match-evaluated ashly--core-constant limit))
 
+(defalias 'ashly--syntax-propertize
+  (syntax-propertize-rules ("\\(#\\)\"" (1 "'")))
+  "Give a raw string's `#' a prefix's syntax, so it and its string are one.")
+
 (defconst ashly-font-lock-keywords
-  `((ashly--match-definition-form (2 'font-lock-keyword-face) (3 'ashly-definition-face))
+  `(("\\(#\\)\"" (1 'font-lock-string-face))
+    (ashly--match-definition-form (2 'font-lock-keyword-face) (3 'ashly-definition-face))
     (ashly--match-constant-form (2 'font-lock-keyword-face) (3 'font-lock-constant-face))
     (ashly--match-type-form (2 'font-lock-keyword-face) (3 'font-lock-type-face))
     (ashly--match-record-form (2 'font-lock-keyword-face) (3 'font-lock-type-face) (4 'ashly-definition-face nil t))
@@ -1621,6 +1626,7 @@ The candidates are of the category `ashly-name', matched by `flex'."
   (setq-local lisp-indent-function #'ashly-indent-function)
   (setq-local parse-sexp-ignore-comments t)
   (setq-local font-lock-defaults '(ashly-font-lock-keywords nil nil))
+  (setq-local syntax-propertize-function #'ashly--syntax-propertize)
   (add-hook 'xref-backend-functions #'ashly--xref-backend nil t)
   (add-hook 'eldoc-documentation-functions #'ashly-eldoc-function nil t)
   (add-hook 'completion-at-point-functions #'ashly-completion-at-point nil t)

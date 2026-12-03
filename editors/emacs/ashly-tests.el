@@ -52,6 +52,19 @@
     (forward-sexp 1)
     (should (equal (buffer-substring 4 (point)) "{a (b)}"))))
 
+(ert-deftest ashly-a-raw-string-is-one-expression-in-the-string-face ()
+  (ashly-tests-with-text "(f #\"\\d+\\\"x\" #/map \"#\")"
+    (goto-char 4)
+    (forward-sexp 1)
+    (should (equal (buffer-substring 4 (point)) "#\"\\d+\\\"x\""))
+    (backward-sexp 1)
+    (should (eql (point) 4))
+    (font-lock-ensure)
+    (should (eq (get-text-property 4 'face) 'font-lock-string-face))
+    (should (eq (get-text-property 5 'face) 'font-lock-string-face))
+    (search-forward "#/")
+    (should (eq (get-text-property (match-beginning 0) 'face) 'ashly-module-face))))
+
 (ert-deftest ashly-highlights-forms-names-and-literals ()
   (let ((text "(fn twice (x) (map 'first [1 2]) :size float64-max true #foo/bar 1_000 0.5f rest...) ; note"))
     (should (eq (ashly-tests-face-at text "fn") 'font-lock-keyword-face))
