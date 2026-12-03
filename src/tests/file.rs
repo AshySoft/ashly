@@ -1,6 +1,4 @@
-use std::ffi::OsStr;
 use std::fs;
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::rc::Rc;
 
@@ -16,7 +14,6 @@ fn made(test: &str) -> String {
     fs::write(format!("{directory}/long.bin"), (0..LENGTH).map(|at| (at % 251) as u8).collect::<Vec<_>>()).unwrap();
     fs::write(format!("{directory}/music/b.mpc"), b"MPCK").unwrap();
     fs::write(format!("{directory}/music/a.txt"), b"").unwrap();
-    fs::write(OsStr::from_bytes(&[directory.as_bytes(), b"/music/Bj\xf6rk"].concat()), b"x").unwrap();
     symlink("inner", format!("{directory}/music/linked")).unwrap();
     directory
 }
@@ -113,15 +110,20 @@ fn size_gives_a_files_size_in_bytes() {
 fn list_gives_a_directorys_entries_joined_to_its_path_and_sorted_by_their_bytes() {
     let directory = made("list");
     let names = ["a.txt", "b.mpc", "inner", "linked"].map(|name| format!("\"{directory}/music/{name}\""));
-    let listed = format!("(rest (#/file/list \"{directory}/music\"))");
+    let listed = format!("(#/file/list \"{directory}/music\")");
     assert_eq!(file(&listed), format!("({})", names.join(" ")));
-    assert_eq!(file(&format!("(= {listed} (rest (#/file/list \"{directory}/music/\")))")), "true");
+    assert_eq!(file(&format!("(= {listed} (#/file/list \"{directory}/music/\"))")), "true");
     assert_eq!(file(&format!("(#/file/list \"{directory}/music/inner\")")), "()");
 }
 
 #[test]
+#[cfg(not(target_os = "macos"))]
 fn a_name_that_is_not_utf8_is_its_bytes_and_reaches_its_file() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
     let directory = made("bytes");
+    fs::write(OsStr::from_bytes(&[directory.as_bytes(), b"/music/Bj\xf6rk"].concat()), b"x").unwrap();
     let first = format!("(first (#/file/list \"{directory}/music\"))");
     assert_eq!(file(&format!("(join (map 'character {first}))")), format!("\"{directory}/music/Björk\""));
     assert_eq!(
