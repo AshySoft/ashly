@@ -6,7 +6,7 @@ use crate::Interpreter;
 use crate::code::{Cell, Code, Env, Upvalue};
 use crate::record::Record;
 use crate::table::{Body, Entry, Node as Trie, Slot, Table};
-use crate::value::{Cons, Function, Value};
+use crate::value::{Cons, Function, Runs, Value};
 
 enum Node {
     Cell(Rc<Cell>),
@@ -76,7 +76,7 @@ impl Node {
             Self::Function(function) => {
                 into.extend(function.env.clone().map(Self::Env));
                 into.push(Self::Code(Rc::clone(&function.code)));
-                if let Some(walk) = &function.walk {
+                if let Runs::Walk(walk) = &function.runs {
                     into.extend(walk.borrow().iter().filter_map(Self::of));
                 }
             }

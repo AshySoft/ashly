@@ -8,7 +8,7 @@ use crate::error::Fault;
 use crate::mappings::gather;
 use crate::numbers::{is_integer, is_negative, minus, number, order, plus};
 use crate::printer::culprit;
-use crate::value::{Function, Symbol, Value};
+use crate::value::{Function, Runs, Symbol, Value};
 
 pub(crate) const PLACE: usize = 3;
 
@@ -93,7 +93,8 @@ fn advanced(place: &mut Place) -> Option<Value> {
         }
         (repeated, Value::Empty, Value::True) => Some(repeated.clone()),
         (Value::Function(function), Value::Symbol(_), Value::Empty) => {
-            advance(&mut function.walk.as_ref()?.borrow_mut())
+            let Runs::Walk(walk) = &function.runs else { return None };
+            advance(&mut walk.borrow_mut())
         }
         (Value::String(text), &Value::Integer(at), Value::Empty) => {
             let rest = &text[usize::try_from(at).expect("a string is gone over from its start")..];

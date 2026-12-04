@@ -80,7 +80,12 @@ pub struct Function {
     pub(crate) code: Rc<Code>,
     pub(crate) env: Option<Rc<Env>>,
     pub(crate) generator: bool,
-    pub(crate) walk: Option<RefCell<Place>>,
+    pub(crate) runs: Runs,
+}
+
+pub(crate) enum Runs {
+    Code,
+    Walk(RefCell<Place>),
 }
 
 #[derive(Default)]

@@ -25,7 +25,7 @@ use crate::real::{Domain, arctangent, near, real};
 use crate::regex::Scan;
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, character, code, decimals, every, join, pad, recase, split, string, titlecase, trim};
-use crate::value::{Cons, Float, Float32, Function, Spot, Symbol, Symbols, Value};
+use crate::value::{Cons, Float, Float32, Function, Runs, Spot, Symbol, Symbols, Value};
 use crate::vector::{ELEMENTS, Element, Item, element, filled, made, of, of_records, vector};
 use crate::walk::{
     advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, start,
@@ -1164,14 +1164,14 @@ fn generator_of(function: &Rc<Function>) -> Result<Value, Fault> {
         code: Rc::clone(code),
         env: function.env.clone(),
         generator: true,
-        walk: None,
+        runs: Runs::Code,
     })))
 }
 
 fn walker(series: &Value, fallback: &Value) -> Result<Value, Fault> {
     let Value::Function(fallback) = fallback else { unreachable!("core gives a walker its fallback function") };
-    let walk = Some(RefCell::new(start(series.clone())?));
-    Ok(Value::Function(Rc::new(Function { code: Rc::clone(&fallback.code), env: None, generator: true, walk })))
+    let runs = Runs::Walk(RefCell::new(start(series.clone())?));
+    Ok(Value::Function(Rc::new(Function { code: Rc::clone(&fallback.code), env: None, generator: true, runs })))
 }
 
 fn type_at(value: &Value) -> usize {

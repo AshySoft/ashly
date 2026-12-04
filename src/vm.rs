@@ -25,7 +25,7 @@ use crate::stack::{Stack, Window};
 use crate::strings::{Pieces, text_into};
 use crate::table::{Table, flattened};
 use crate::urandom;
-use crate::value::{Cons, Float, Function, Spot, Symbol, Value};
+use crate::value::{Cons, Float, Function, Runs, Spot, Symbol, Value};
 use crate::vector::{element, literal};
 use crate::walk::{self, PLACE, Place, advance, beside, generator, pair, start};
 use crate::{Interpreter, Operator, Printing};
@@ -196,7 +196,7 @@ impl Machine {
     }
 
     fn walked(&mut self, function: &Function) {
-        let walk = function.walk.as_ref().expect("only a walker walks");
+        let Runs::Walk(walk) = &function.runs else { unreachable!("only a walker walks") };
         let end = self.pop();
         let item = advance(&mut walk.borrow_mut());
         self.stack.push(item.unwrap_or(end));
@@ -389,7 +389,7 @@ impl Machine {
     fn closure(&self, function: usize) -> Rc<Function> {
         let nested = &self.current.code.functions[function];
         let env = (!nested.captures.is_empty()).then(|| self.capture(None, &nested.captures));
-        Rc::new(Function { code: Rc::clone(&nested.code), env, generator: false, walk: None })
+        Rc::new(Function { code: Rc::clone(&nested.code), env, generator: false, runs: Runs::Code })
     }
 
     fn member(&self, group: Access, member: usize) -> (Rc<Code>, Rc<Env>) {
@@ -858,7 +858,7 @@ impl Interpreter {
             let builtin = code.sides[self.machine.current.pc - 1].builtin as usize;
             return self.dispatch(&code.builtins[builtin], count, tail);
         };
-        if function.walk.is_some() && count == 2 {
+        if matches!(function.runs, Runs::Walk(_)) && count == 2 {
             let function = Rc::clone(function);
             drop(self.machine.extract(start));
             self.machine.walked(&function);
@@ -1785,7 +1785,7 @@ impl Interpreter {
             Value::Function(function) if function.generator => Rc::clone(function),
             other => return Err(self.fail(Fault::NotAGenerator(culprit(other)))),
         };
-        if let Some(walk) = &function.walk {
+        if let Runs::Walk(walk) = &function.runs {
             let Some(item) = advance(&mut walk.borrow_mut()) else {
                 return Err(self.fail(Fault::NoNext(culprit(Value::Function(function)))));
             };
@@ -1813,7 +1813,7 @@ impl Interpreter {
         let (function, end) = generator(m.place(place)).expect("only a generator is asked");
         let (function, end) = (Rc::clone(function), end.clone());
         m.stack.push(Value::Symbol(end));
-        if function.walk.is_some() {
+        if let Runs::Walk(_) = function.runs {
             m.walked(&function);
             return Ok(());
         }
@@ -1881,10 +1881,10 @@ impl Interpreter {
             },
             _ => return None,
         };
-        if function.walk.is_some() {
-            return Some(Quick::Walk(Rc::clone(function)));
+        match &function.runs {
+            Runs::Walk(_) => Some(Quick::Walk(Rc::clone(function))),
+            Runs::Code => Some(Quick::Code(Rc::clone(&function.code), function.env.clone())),
         }
-        Some(Quick::Code(Rc::clone(&function.code), function.env.clone()))
     }
 
     fn expand(&mut self, name: &Symbol, start: usize, tail: bool) -> Result<(), Error> {
