@@ -77,8 +77,6 @@ use vm::Machine;
 
 type Output = Box<dyn FnMut(&str)>;
 
-const MODULE_PATH: &str = "ASHLY_MODULE_PATH";
-
 #[derive(Clone, Copy)]
 enum Printing {
     Whole,
@@ -97,6 +95,7 @@ pub struct Interpreter {
     globals: Globals<Value>,
     operators: Globals<Operator>,
     candidates: HashMap<*const Cell, Weak<Cell>, ByAddress>,
+    refused: Option<String>,
     modules: Vec<Module>,
     paths: Vec<Arc<str>>,
     machine: Machine,
@@ -130,6 +129,7 @@ impl Interpreter {
             globals: Globals::new(),
             operators: Globals::new(),
             candidates: HashMap::default(),
+            refused: None,
             modules: [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX].map(Module::new).into(),
             paths: vec![Arc::default(); 8],
             machine: Machine::default(),
@@ -155,7 +155,7 @@ impl Interpreter {
         };
         interpreter.modules[0].loaded = true;
         interpreter.outside.runner_dir = env::current_dir().ok();
-        interpreter.set_module_path(module_path(env::var_os(MODULE_PATH)).ok().flatten());
+        interpreter.default_module_path(module_path(env::var_os(places::VARIABLE)));
         interpreter.symbols.name_types();
         interpreter
             .load_source(CORE_SOURCE, modules::core_text(CORE).expect("core is compiled in"))
@@ -170,7 +170,14 @@ impl Interpreter {
         Arc::clone(&self.stop)
     }
 
+    pub(crate) fn default_module_path(&mut self, chain: Result<Option<PathBuf>, String>) {
+        let refused = chain.as_ref().err().cloned();
+        self.set_module_path(chain.unwrap_or_default());
+        self.refused = refused;
+    }
+
     pub fn set_module_path(&mut self, directory: Option<PathBuf>) {
+        self.refused = None;
         let working = self.outside.runner_dir.clone().unwrap_or_default();
         self.outside.module_path =
             directory.map(|given| ModulePath { whole: places::absolute(&given, &working), given });

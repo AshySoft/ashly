@@ -109,6 +109,22 @@ fn a_windows_device_names_no_module_on_any_system() {
 }
 
 #[test]
+fn a_relative_variable_refuses_every_pkg_path_until_the_host_names_a_module_path() {
+    let mut interpreter = at(None);
+    interpreter.default_module_path(module_path(Some(OsString::from("code/ashly"))));
+    let error = interpreter.load("(require (pkg random))").unwrap_err();
+    let refused = "ASHLY_MODULE_PATH is not an absolute path: code/ashly".to_owned();
+    assert_eq!((error.kind(), error.message()), (ErrorKind::Module, refused));
+    assert_eq!(shown(interpreter.load("(require (ashly os)) #os/module-path")), "false");
+    interpreter.register("host", "(export n) (const n 1)").unwrap();
+    assert_eq!(shown(interpreter.load("(require (pkg host)) #host/n")), "1");
+    interpreter.set_module_path(Some(PathBuf::from(MODULES)));
+    assert_eq!(shown(interpreter.load("(require (pkg random)) #random/where")), r#""random main""#);
+    interpreter.set_module_path(None);
+    assert_eq!(shown(interpreter.load("(require (pkg loose))")), "1:1: no module path: pkg/loose");
+}
+
+#[test]
 fn the_runner_and_module_paths_are_absolute() {
     let text = "(require (ashly os)) (list #os/runner-dir #os/runner-file #os/module-path)";
     let working = slashed(&env::current_dir().unwrap());
@@ -127,7 +143,8 @@ fn the_module_path_is_the_variables_else_the_data_directorys() {
     assert_eq!(module_path(Some(OsString::new())), Ok(data));
     let absolute = env::current_dir().unwrap().join("elsewhere");
     assert_eq!(module_path(Some(absolute.clone().into_os_string())), Ok(Some(absolute)));
-    assert_eq!(module_path(Some(OsString::from("relative"))), Err(PathBuf::from("relative")));
+    let refused = "ASHLY_MODULE_PATH is not an absolute path: relative".to_owned();
+    assert_eq!(module_path(Some(OsString::from("relative"))), Err(refused));
 }
 
 fn slashed(path: &Path) -> String {

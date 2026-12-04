@@ -156,8 +156,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Program, Str
     }
     let module_path = match named {
         Some(named) => Some(named),
-        None => ashly::module_path(variable)
-            .map_err(|path| format!("{VARIABLE} is not an absolute path: {}", slashed(&path)))?,
+        None => ashly::module_path(variable)?,
     };
     let mut sources = Vec::with_capacity(given.len());
     for (file, text) in given {
