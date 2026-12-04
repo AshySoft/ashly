@@ -81,6 +81,18 @@ fn a_type_and_a_maker_of_one_name_belong_to_two_records() {
 }
 
 #[test]
+fn fields_and_parts_reached_by_one_keyword_are_named_twice_whatever_their_symbols() {
+    for (form, error) in [
+        ("(require (ashly os)) (record a time os:time)", "1:22: named twice: os:time"),
+        ("(require (ashly os)) (record a (b (vector :float64 time os:time)))", "1:35: named twice: os:time"),
+        ("(require (ashly os)) (record a (b (vector :float64 time)) os:time)", "1:22: named twice: os:time"),
+        ("(record a #:b #:b)", "1:1: named twice: #:b"),
+    ] {
+        assert_eq!(load(form), error, "{form}");
+    }
+}
+
+#[test]
 fn a_malformed_definition_is_refused() {
     for (form, error) in [
         ("(record)", "1:1: malformed record"),

@@ -1161,12 +1161,11 @@ impl<'a> Analyzer<'a> {
             [name, held, default, form] if is_default(default) => (name, Some(held), Some(form)),
             _ => return malformed("record", at),
         };
-        let name = field_name(name, at, names)?;
+        let (name, keyword) = self.field_name(name, at, names)?;
         let (held, zero, parts) = match held {
             Some(held) => self.held(held, at, names)?,
             None => (Held::Value(None), None, Box::default()),
         };
-        let keyword = self.interpreter.symbols.keyword(name.name());
         let defaulted = default.is_some() || zero.is_some();
         let default = match (default, zero) {
             (Some(default), _) => self.form(default, at, Place::Inner)?,
@@ -1203,22 +1202,38 @@ impl<'a> Analyzer<'a> {
         let Some(item) = parts.next() else { return malformed("record", at) };
         let item = self.field_type(item, at)?;
         let parts: Vec<&Value> = parts.collect();
-        let (count, names) = match parts.as_slice() {
+        let (count, (names, keywords)): (_, (Vec<_>, Vec<_>)) = match parts.as_slice() {
             [] => {
                 let kind = self.interpreter.symbols.vector_type(&item);
                 let zero = Value::Vector(Rc::new(Vector::new(item)));
                 return Ok((Held::Value(Some(kind)), Some(constant(zero, at)), Box::default()));
             }
-            [size @ (Value::Integer(_) | Value::Big(_))] => (refusing(size_of(size), at)?, Box::default()),
+            [size @ (Value::Integer(_) | Value::Big(_))] => (refusing(size_of(size), at)?, Default::default()),
             parts => {
-                let names: Box<[Symbol]> =
-                    parts.iter().map(|name| field_name(name, at, names)).collect::<Analysis<_>>()?;
-                (names.len(), names)
+                let named: Vec<_> =
+                    parts.iter().map(|name| self.field_name(name, at, names)).collect::<Analysis<_>>()?;
+                (named.len(), named.into_iter().unzip())
             }
         };
         let zero = self.zero(&item, Some(count), at)?;
-        let keywords = names.iter().map(|name| self.interpreter.symbols.keyword(name.name())).collect();
-        Ok((Held::Many(item, count, keywords), zero, names))
+        Ok((Held::Many(item, count, keywords.into()), zero, names.into()))
+    }
+
+    fn field_name(
+        &mut self,
+        value: &Value,
+        at: Position,
+        keywords: &mut HashSet<Symbol>,
+    ) -> Analysis<(Symbol, Symbol)> {
+        let name = name(value, at)?;
+        if name.name() == IGNORED || name.name().starts_with('&') || !is_symbol(name.name()) {
+            return fail(Fault::NotAName(culprit(&name)), at);
+        }
+        let keyword = self.interpreter.symbols.keyword(name.name());
+        if !keywords.insert(keyword.clone()) {
+            return fail(Fault::NamedTwice(culprit(&name)), at);
+        }
+        Ok((name, keyword))
     }
 
     fn held_one(&mut self, held: &Value, at: Position) -> Analysis<(Held, Zero)> {
@@ -1645,14 +1660,6 @@ fn record_names(defined: &Value, at: Position) -> Analysis<(&Value, &Value)> {
 
 fn is_default(value: &Value) -> bool {
     matches!(value, Value::Keyword(keyword) if keyword.name() == "default")
-}
-
-fn field_name(value: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Symbol> {
-    let name = parameter_name(value, at, names)?;
-    if name.name() == IGNORED || !is_symbol(name.name()) {
-        return fail(Fault::NotAName(culprit(&name)), at);
-    }
-    Ok(name)
 }
 
 fn constructed(mut node: Box<Node>, constructor: &Rc<Constructor>) -> Box<Node> {
