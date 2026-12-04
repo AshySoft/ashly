@@ -265,7 +265,7 @@ impl<'a> Reader<'a> {
                 Some(symbol) => return Ok(symbol),
                 None => Fault::Unreadable(culprit(token)),
             },
-            None if token == "." || has_colon(token) => Fault::Unreadable(culprit(token)),
+            None if ends_in_dot(token) || has_colon(token) => Fault::Unreadable(culprit(token)),
             None if let Some(recent) = recent(token, at.source) => {
                 return Ok(Value::Symbol(symbols.intern(&modules::full(REPL, recent))));
             }
@@ -369,7 +369,11 @@ pub(crate) fn is_symbol(name: &str) -> bool {
 }
 
 fn is_token(text: &str) -> bool {
-    undotted(text) == text && !text.contains(ends_token) && !has_colon(text)
+    undotted(text) == text && !ends_in_dot(text) && !text.contains(ends_token) && !has_colon(text)
+}
+
+fn ends_in_dot(token: &str) -> bool {
+    token.ends_with('.') && token != DOTS
 }
 
 fn has_colon(token: &str) -> bool {

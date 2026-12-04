@@ -27,7 +27,7 @@ fn floats_read_with_digits_on_both_sides_of_a_point() {
 
 #[test]
 fn a_token_other_than_a_sign_and_digits_reads_as_a_symbol() {
-    assert_eq!(read("1+ - 1. .5 1e5 1.5.2"), "1+ - 1. .5 1e5 1.5.2");
+    assert_eq!(read("1+ - .5 1e5 1.5.2"), "1+ - .5 1e5 1.5.2");
 }
 
 #[test]
@@ -192,8 +192,18 @@ fn a_token_ending_in_three_dots_reads_as_two() {
     assert_eq!(load("(= '(a b...) '(a b ...))"), "true");
     let text = "(map (fn (x) (= x '...)) '(a... 1... 1.5... :k... \"s\"... (b)... {c 1}... ...))";
     assert_eq!(load(text), format!("({}true)", "false true ".repeat(7)));
-    assert_eq!(read("a... .. ... .... (....)"), "a ... .. ... .... (....)");
+    assert_eq!(read("a... ... (...)"), "a ... ... (...)");
     assert_eq!(read(":... "), "1:1: keyword with no name");
+}
+
+#[test]
+fn a_name_ending_in_a_dot_is_refused() {
+    for token in ["x.", "1.", "..", "....", ":.", ":x.", "#:x."] {
+        assert_eq!(read(token), format!("1:1: unreadable token: {token}"));
+    }
+    assert_eq!(read("(a x....)"), "1:4: unreadable token: x.");
+    assert_eq!(load("(symbol \"x.\")"), "1:1: not a name: \"x.\"");
+    assert_eq!(load("(keyword \"x.\")"), "1:1: not a name: \"x.\"");
 }
 
 #[test]
@@ -208,7 +218,7 @@ fn a_dot_by_itself_is_refused() {
     {
         assert_eq!(read(text), format!("1:{column}: unreadable token: ."));
     }
-    assert_eq!(read("... a.b .5 x."), "... a.b .5 x.");
+    assert_eq!(read("... a.b .5"), "... a.b .5");
 }
 
 #[test]

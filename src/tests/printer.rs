@@ -41,7 +41,7 @@ fn three_dots_print_against_what_they_follow() {
         "(1... 1.5... :k... \"s\"... (b)... {c 1}... ()... 'x... `(,y...))",
         "(... a)",
         "(a... ...)",
-        "(.. ...)",
+        "(... ...)",
         "'...",
     ] {
         assert_eq!(read(text), text);

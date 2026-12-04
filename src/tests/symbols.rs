@@ -18,7 +18,7 @@ fn keyword_gives_the_keyword_of_a_string_in_lower_case() {
 fn a_keyword_made_of_a_string_is_the_one_the_reader_makes_of_it() {
     for name in [
         "elf", "Elf", "+", "a.b", "a..b", "./x", "a/b", "#user/x", "1+", "&a", "|a|", "x-1", "élan", "42", "-7", "1.5",
-        "0xff", "true", "FALSE", ".", "#", "#x",
+        "0xff", "true", "FALSE", "#", "#x",
     ] {
         assert_eq!(
             load(&format!("(list (= (keyword \"{name}\") :{name}) (keyword? (keyword \"{name}\")))")),
@@ -70,8 +70,8 @@ fn symbol_gives_the_symbol_of_a_string_in_lower_case() {
 #[test]
 fn a_symbol_made_of_a_string_is_the_one_the_reader_makes_of_it() {
     for name in [
-        "elf", "Elf", "+", "-", "a.b", "a..b", "a/b", "#user/x", "/", "//", "/=", "1+", "1/2", "1.", ".5", "&a", "|a|",
-        "a#", "x-1", "élan", "...", "nil", "quote", "-x0",
+        "elf", "Elf", "+", "-", "a.b", "a..b", "a/b", "#user/x", "/", "//", "/=", "1+", "1/2", ".5", "&a", "|a|", "a#",
+        "x-1", "élan", "...", "nil", "quote", "-x0",
     ] {
         assert_eq!(
             load(&format!("(list (= (symbol \"{name}\") '{name}) (= (symbol (string '{name})) '{name}))")),
@@ -129,7 +129,7 @@ fn a_string_that_reads_as_no_symbol_of_its_name_is_an_error() {
 
 #[test]
 fn a_keyword_whose_name_reads_as_no_symbol_is_an_error() {
-    for keyword in [":42", ":true", ":#x", ":./x", ":."] {
+    for keyword in [":42", ":true", ":#x", ":./x"] {
         assert_eq!(load(&format!("(symbol {keyword})")), format!("1:1: not a name: {keyword}"));
     }
 }
