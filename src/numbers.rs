@@ -190,7 +190,7 @@ pub(crate) fn value(integer: BigInt) -> Value {
     }
 }
 
-pub(crate) fn sized(integer: BigInt, name: &str) -> Result<Value, Fault> {
+pub(crate) fn sized(integer: BigInt, name: &Symbol) -> Result<Value, Fault> {
     if integer.bits() > MOST_BITS { Err(Fault::IntegerTooLarge(culprit(name))) } else { Ok(value(integer)) }
 }
 
@@ -256,7 +256,7 @@ pub(crate) fn step(operator: Operator, left: &Value, right: &Value, name: &Symbo
         return Ok(Value::Integer(result));
     }
     let result = combined(operator, left, right).ok_or(Fault::DivisionByZero)?;
-    sized(result, name.name())
+    sized(result, name)
 }
 
 pub(crate) fn plus(left: &Value, right: &Value) -> Value {
@@ -355,9 +355,9 @@ pub(crate) fn power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Val
     }
     match kind.round(libm::pow(base, exponent)) {
         result if result.is_finite() => Ok(kind.value(result)),
-        result if result.is_nan() => Err(Fault::NoRealResult(culprit(name.name()))),
+        result if result.is_nan() => Err(Fault::NoRealResult(culprit(name))),
         _ if base == 0.0 => Err(Fault::DivisionByZero),
-        _ => Err(Fault::FloatOutOfRange(culprit(name.name()))),
+        _ => Err(Fault::FloatOutOfRange(culprit(name))),
     }
 }
 
@@ -369,7 +369,7 @@ fn integer_power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value,
         let exponent = if whole(exponent)? == 0 { 0 } else { 1 + u32::from(is_even(exponent)?) };
         return Ok(Value::Integer(base.pow(exponent)));
     }
-    let too_large = || Fault::IntegerTooLarge(culprit(name.name()));
+    let too_large = || Fault::IntegerTooLarge(culprit(name));
     let exponent = u32::try_from(whole(exponent)?).map_err(|_| too_large())?;
     if let Value::Integer(base) = base
         && let Some(result) = base.checked_pow(exponent)
@@ -380,7 +380,7 @@ fn integer_power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value,
     if (base.bits() - 1) * u64::from(exponent) >= MOST_BITS {
         return Err(too_large());
     }
-    sized(base.pow(exponent), name.name())
+    sized(base.pow(exponent), name)
 }
 
 pub(crate) fn int(value: &Value) -> Result<Value, Fault> {

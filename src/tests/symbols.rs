@@ -3,7 +3,7 @@ use super::load;
 #[test]
 fn keyword_gives_the_keyword_of_a_symbols_name() {
     assert_eq!(load("(map 'keyword '(x Elf + 1+ a/b :x :42))"), "(:x :elf :+ :1+ :a/b :x :42)");
-    assert_eq!(load("(list (keyword '#x) (keyword (first (list 'x))))"), "(:#user/x :x)");
+    assert_eq!(load("(require (ashly random)) (list (keyword 'random:rng) (keyword (first (list 'x))))"), "(:rng :x)");
 }
 
 #[test]
@@ -58,8 +58,15 @@ fn keyword_takes_a_symbol_or_a_string() {
 
 #[test]
 fn symbol_gives_the_symbol_of_a_keywords_name() {
-    assert_eq!(load("(map 'symbol '(:x :Elf :+ :1+ :a/b x #user/x))"), "(x elf + 1+ a/b x #user/x)");
-    assert_eq!(load("(let ((g (gensym))) (list (= (symbol g) g) (= (symbol (string g)) g)))"), "(true false)");
+    assert_eq!(load("(map 'symbol '(:x :Elf :+ :1+ :a/b x map))"), "(x elf + 1+ a/b x map)");
+    assert_eq!(load("(let ((g (gensym))) (list (= (symbol g) g) (= (symbol (string g)) g)))"), "(false false)");
+}
+
+#[test]
+fn symbol_of_another_modules_symbol_gives_the_symbol_of_its_name_here() {
+    let text =
+        "(require (ashly random)) (list (symbol 'random:rng) (= (symbol 'random:rng) 'random:rng) (symbol 'map))";
+    assert_eq!(load(text), "(rng false map)");
 }
 
 #[test]
@@ -70,7 +77,7 @@ fn symbol_gives_the_symbol_of_a_string_in_lower_case() {
 #[test]
 fn a_symbol_made_of_a_string_is_the_one_the_reader_makes_of_it() {
     for name in [
-        "elf", "Elf", "+", "-", "a.b", "a..b", "a/b", "#user/x", "/", "//", "/=", "1+", "1/2", ".5", "&a", "|a|", "a#",
+        "elf", "Elf", "+", "-", "a.b", "a..b", "a/b", "map", "/", "//", "/=", "1+", "1/2", ".5", "&a", "|a|", "a#",
         "x-1", "élan", "...", "nil", "quote", "-x0",
     ] {
         assert_eq!(
@@ -118,6 +125,8 @@ fn a_string_that_reads_as_no_symbol_of_its_name_is_an_error() {
         "#",
         "#a",
         "#x",
+        "a:b",
+        "os:time",
     ] {
         let shown = text.replace('\n', "\\n");
         assert_eq!(load(&format!("(list\n  (symbol \"{text}\"))")), format!("2:3: not a name: \"{shown}\""));
@@ -147,5 +156,5 @@ fn symbol_takes_a_symbol_or_a_string() {
 #[test]
 fn a_macro_defines_operators_by_names_it_makes() {
     let maker = "(macro maker (name) `(fn ,(symbol (join (list 'make- name))) (x) (list ',name x))) (maker elf)";
-    assert_eq!(load(&format!("{maker} (list (make-elf 3) (call (symbol \"#user/make-elf\") 4))")), "((elf 3) (elf 4))");
+    assert_eq!(load(&format!("{maker} (list (make-elf 3) (call (symbol \"make-elf\") 4))")), "((elf 3) (elf 4))");
 }

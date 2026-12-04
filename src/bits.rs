@@ -95,9 +95,9 @@ fn up(bits: &Value, by: u64, name: &Symbol) -> Result<Value, Fault> {
         }
     }
     if by > MOST_BITS {
-        return Err(Fault::IntegerTooLarge(culprit(name.name())));
+        return Err(Fault::IntegerTooLarge(culprit(name)));
     }
-    sized(&*big(bits) << by, name.name())
+    sized(&*big(bits) << by, name)
 }
 
 fn steps(by: u64) -> u32 {
@@ -173,7 +173,7 @@ pub(crate) fn field(bits: &Value, given: &[Value], name: &Symbol) -> Result<Valu
         return Ok(Value::Integer((moved.cast_unsigned() & lowest(steps(length))).cast_signed()));
     }
     if is_negative(&moved) && length > MOST_BITS {
-        return Err(Fault::IntegerTooLarge(culprit(name.name())));
+        return Err(Fault::IntegerTooLarge(culprit(name)));
     }
     let length = length.min(MOST_BITS);
     let mask = (BigInt::from(1) << length) - 1;

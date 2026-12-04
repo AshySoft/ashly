@@ -14,13 +14,13 @@ fn count_calls_its_function_once_on_each_element_in_order() {
 
 #[test]
 fn count_takes_a_symbol_naming_a_global_or_built_in_function() {
-    assert_eq!(load("(fn elf? (x) (= x 'elf)) (count '#user/elf? '(elf dwarf elf))"), "2");
+    assert_eq!(load("(fn elf? (x) (= x 'elf)) (count 'elf? '(elf dwarf elf))"), "2");
     assert_eq!(load("(count 'not '(false 1 false))"), "2");
 }
 
 #[test]
 fn a_symbol_names_no_local_function_of_the_caller() {
-    assert_eq!(load("(flet ((one? (x) (= x 1))) (count 'one? '(1)))"), "1:28: undefined function: #/one?");
+    assert_eq!(load("(flet ((one? (x) (= x 1))) (count 'one? '(1)))"), "1:28: undefined function: one?");
     assert_eq!(load("(flet ((one? (x) (= x 1))) (count (fn (x) (one? x)) '(1 2 1)))"), "2");
 }
 
@@ -51,13 +51,13 @@ fn an_error_in_counts_function_stands_where_it_is_and_lists_no_crossing() {
     assert_eq!(load("(count (fn (x)\n  (first x)) '(1))"), "2:3: not of type :list: 1");
     let mut interpreter = interpreter();
     module(&mut interpreter, "lib", "(fn f (x) (first x)) (export f)").unwrap();
-    let loaded = module(&mut interpreter, "main", "(require lib)\n(count '#lib/f '(1))");
+    let loaded = module(&mut interpreter, "main", "(require lib)\n(count 'lib:f '(1))");
     assert_eq!(in_files(&shown(loaded)), "lib.ash:1:11: not of type :list: 1\n  called from main.ash:2:1");
 }
 
 #[test]
 fn a_function_count_cannot_call_is_an_error_at_the_count() {
-    assert_eq!(load("(list\n  (count '#user/nothing '(1)))"), "2:3: undefined function: nothing");
+    assert_eq!(load("(list\n  (count 'nothing '(1)))"), "2:3: undefined function: nothing");
     assert_eq!(load("(list\n  (count 5 '(1)))"), "2:3: not of type :fn, :stream or :symbol: 5");
     assert_eq!(load("(list\n  (count (fn () 1) '(1)))"), "2:3: wrong number of arguments: fn");
     assert_eq!(load("(list\n  (count (fn (:k false) k) '(1)))"), "2:3: not a keyword: 1");
@@ -142,7 +142,7 @@ fn an_error_in_filter_and_remove_stands_at_their_call_or_in_the_function() {
         assert_eq!(load(&format!("(list\n  ({name} 'even? 'a))")), "2:3: not of type :series: a");
         assert_eq!(load(&format!("({name} 'even? '(a))")), "1:1: not of type :int: a");
         assert_eq!(load(&format!("({name} (fn (x)\n  (first x)) '(1))")), "2:3: not of type :list: 1");
-        assert_eq!(load(&format!("({name} 'nothing '(1))")), "1:1: undefined function: #/nothing");
+        assert_eq!(load(&format!("({name} 'nothing '(1))")), "1:1: undefined function: nothing");
         assert_eq!(load(&format!("({name} (fn () 1) '(1))")), "1:1: wrong number of arguments: fn");
         assert_eq!(load(&format!("({name} 'even?)")), format!("1:1: wrong number of arguments: {name}"));
     }
@@ -183,7 +183,7 @@ fn distinct_leaves_its_list_as_it_was() {
 #[test]
 fn distinct_of_a_stream_gives_a_stream_of_the_items_not_given_before() {
     for (form, shown) in [
-        ("(distinct (stream '(1 2)))", "#[stream in #/distinct]"),
+        ("(distinct (stream '(1 2)))", "#[stream in distinct]"),
         ("(collect (distinct (stream '(1 2 1.0 3 2 a a \"s\" \"S\" \"s\"))))", "(1 2 3 a \"s\" \"S\")"),
         (
             "(collect (distinct (stream (list '(1) '(1) {a 1} {a 1.0} [1] [1.0] () () true true))))",
@@ -320,7 +320,7 @@ fn the_list_functions_go_over_the_numbers_below_an_integer() {
 #[test]
 fn the_list_functions_go_over_a_tables_pairs_one_at_a_time() {
     let text = "(const t {:a 1 :b 2 :c 3}) (fn big? (pair) (let (((_ value) pair)) (> value 1)))
-        (list (map 'first t) (filter '#user/big? t) (remove '#user/big? t) (count '#user/big? t))";
+        (list (map 'first t) (filter 'big? t) (remove 'big? t) (count 'big? t))";
     assert_eq!(load(text), "((:a :b :c) {:b 2 :c 3} {:a 1} 2)");
 }
 
@@ -339,7 +339,7 @@ fn map_goes_over_a_range_and_a_long_list_without_costing_depth() {
 fn an_error_in_map_stands_at_its_call_or_in_the_function() {
     assert_eq!(load("(list\n  (map 'not 1.5))"), "2:3: not of type :series: 1.5");
     assert_eq!(load("(map (fn (x)\n  (first x)) '(1))"), "2:3: not of type :list: 1");
-    assert_eq!(load("(list\n  (map 'nothing '(1)))"), "2:3: undefined function: #/nothing");
+    assert_eq!(load("(list\n  (map 'nothing '(1)))"), "2:3: undefined function: nothing");
     assert_eq!(load("(list\n  (map (fn () 1) '(1)))"), "2:3: wrong number of arguments: fn");
     assert_eq!(load("(map 'not)"), "1:1: wrong number of arguments: map");
 }
@@ -385,7 +385,7 @@ fn empty_tells_whether_a_list_a_table_or_a_string_is_empty() {
 
 #[test]
 fn a_value_has_a_first_element_when_it_is_a_list_and_not_empty() {
-    let text = "(fn full? (x) (and (list? x) (not (empty? x)))) (map '#full? (list '(1) '(()) () 1 {a 1} \"s\"))";
+    let text = "(fn full? (x) (and (list? x) (not (empty? x)))) (map 'full? (list '(1) '(()) () 1 {a 1} \"s\"))";
     assert_eq!(load(text), "(true true false false false false)");
 }
 
@@ -407,7 +407,7 @@ fn find_gives_the_first_item_its_function_accepts_or_false() {
         load("(list (find 'empty? '((1) () (2))) (find 'zero? '(3 0 2)) (find 'not '(1 false)))"),
         "(() 0 false)"
     );
-    assert_eq!(load("(fn big? (x) (> x 2)) (list (find '#big? '(1 2 3 4)) (find (fn (x) (= x 'b)) '(a b)))"), "(3 b)");
+    assert_eq!(load("(fn big? (x) (> x 2)) (list (find 'big? '(1 2 3 4)) (find (fn (x) (= x 'b)) '(a b)))"), "(3 b)");
     assert_eq!(load("(if (find 'even? '(1 3)) 'yes 'no)"), "no");
 }
 
@@ -509,7 +509,7 @@ fn repeat_gives_a_stream_of_its_value_without_end() {
     );
     assert_eq!(
         load("(list (repeat 'a) (collect (zip '(x y) (repeat 0))) (vector :uint8 (take (repeat 7) 2)))"),
-        "(#[stream in #/repeat] ((x 0) (y 0)) [:uint8 7 7])"
+        "(#[stream in repeat] ((x 0) (y 0)) [:uint8 7 7])"
     );
     assert_eq!(load(&format!("(length (collect (take (repeat 'a) {LONG})))")), digits(LONG));
     for (call, error) in
@@ -529,7 +529,7 @@ fn produce_gives_a_stream_evaluating_its_form_for_each_item() {
         ("(let (((a b) (collect (take (produce 5) 2)))) (+ a b))", "10"),
         ("(fn f () (call (produce (return f 7)) 0)) (f)", "7"),
         ("(let ((end 9)) (collect (take (produce end) 2)))", "(9 9)"),
-        ("(fn reverse (x) 'mine) (collect (take (produce 1) 2))", "(1 1)"),
+        ("(shadow (reverse) :as base) (fn reverse (x) 'mine) (collect (take (produce 1) 2))", "(1 1)"),
     ] {
         assert_eq!(load(form), shown, "{form}");
     }
@@ -560,13 +560,13 @@ fn a_list_reversed_where_nothing_else_holds_its_cells_keeps_what_others_share() 
 fn filter_and_remove_give_the_kind_they_were_given() {
     let big = "(fn big? ((k v)) (> v 1))";
     assert_eq!(
-        load(&format!("{big} (list (filter '#big? {{a 1 b 2 c 3}}) (remove '#big? {{a 1 b 2 c 3}}))")),
+        load(&format!("{big} (list (filter 'big? {{a 1 b 2 c 3}}) (remove 'big? {{a 1 b 2 c 3}}))")),
         "({b 2 c 3} {a 1})"
     );
-    assert_eq!(load(&format!("{big} (list (filter '#big? {{}}) (filter '#big? {{a 1}}))")), "({} {})");
+    assert_eq!(load(&format!("{big} (list (filter 'big? {{}}) (filter 'big? {{a 1}}))")), "({} {})");
     let vowel = "(fn vowel? (c) (has? '(\"a\" \"é\") c))";
     assert_eq!(
-        load(&format!("{vowel} (list (filter '#vowel? \"élan\") (remove '#vowel? \"élan\") (filter '#vowel? \"\"))")),
+        load(&format!("{vowel} (list (filter 'vowel? \"élan\") (remove 'vowel? \"élan\") (filter 'vowel? \"\"))")),
         "(\"éa\" \"ln\" \"\")"
     );
     assert_eq!(

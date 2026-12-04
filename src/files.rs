@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::analyzer::elements;
 use crate::error::{Error, Fault, Position, home};
@@ -21,8 +22,6 @@ pub(crate) struct Module {
     pub(crate) operators: HashSet<Symbol>,
     pub(crate) types: HashSet<Symbol>,
     pub(crate) methods: HashMap<Symbol, Vec<Signature>>,
-    pub(crate) shadows: HashSet<String>,
-    pub(crate) cores: HashSet<Symbol>,
     pub(crate) exports: HashSet<Symbol>,
     pub(crate) exported: HashSet<Symbol>,
     pub(crate) promised: Vec<(Symbol, Position)>,
@@ -49,19 +48,18 @@ pub(crate) enum Space {
 pub(crate) struct Unit {
     pub(crate) names: HashSet<String>,
     pub(crate) begun: bool,
+    pub(crate) shadowed: bool,
 }
 
 impl Module {
-    pub(crate) fn new(name: &str) -> Self {
-        let mut module = Self {
+    fn new(name: &str, own: usize) -> Self {
+        Self {
             name: name.into(),
-            shorts: Shorts::default(),
+            shorts: Shorts::of(own),
             constants: HashSet::new(),
             operators: HashSet::new(),
             types: HashSet::new(),
             methods: HashMap::new(),
-            shadows: HashSet::new(),
-            cores: HashSet::new(),
             exports: HashSet::new(),
             exported: HashSet::new(),
             promised: Vec::new(),
@@ -69,9 +67,7 @@ impl Module {
             registered: false,
             text: None,
             progress: None,
-        };
-        module.forget_shorts();
-        module
+        }
     }
 
     pub(crate) fn finish(&mut self) {
@@ -80,10 +76,6 @@ impl Module {
 
     pub(crate) fn is_loading(&self) -> bool {
         matches!(self.progress, Some(Progress::Loading))
-    }
-
-    fn forget_shorts(&mut self) {
-        self.shorts = Shorts::of(&self.name);
     }
 }
 
@@ -148,7 +140,6 @@ impl Interpreter {
             module.operators.clear();
             module.types.clear();
             module.methods.clear();
-            module.cores.clear();
             module.exported.clear();
             module.promised.clear();
         }
@@ -156,9 +147,7 @@ impl Interpreter {
 
     pub(crate) fn open(&mut self, source: u32) {
         let module = self.module_mut(source);
-        module.forget_shorts();
-        module.shadows.clear();
-        module.cores.clear();
+        module.shorts = Shorts::of(home(source));
         module.exported.clear();
         module.promised.clear();
         module.loaded = true;
@@ -183,11 +172,17 @@ impl Interpreter {
     pub(crate) fn source(&mut self, module: &str, given: Option<String>) -> u32 {
         let index = self.modules.iter().position(|known| *known.name == *module).unwrap_or_else(|| {
             let path = given.or_else(|| self.file_of(module, true).map(|path| slashed(&path)));
-            self.paths.push(path.unwrap_or_default().into());
-            self.modules.push(Module::new(module));
-            self.modules.len() - 1
+            self.add_module(module, path.unwrap_or_default().into())
         });
         u32::try_from(index).expect("an interpreter loads fewer than 2^32 modules")
+    }
+
+    pub(crate) fn add_module(&mut self, module: &str, path: Arc<str>) -> usize {
+        let added = Module::new(module, self.modules.len());
+        self.symbols.add(&added.name);
+        self.modules.push(added);
+        self.paths.push(path);
+        self.modules.len() - 1
     }
 
     pub(crate) fn file_of(&self, module: &str, given: bool) -> Option<PathBuf> {
@@ -272,10 +267,10 @@ impl Interpreter {
         given: Option<String>,
         at: Position,
         depth: usize,
-    ) -> Result<(), Error> {
+    ) -> Result<u32, Error> {
         let source = self.source(module, given);
         match self.module(source).progress {
-            Some(Progress::Loaded) => return Ok(()),
+            Some(Progress::Loaded) => return Ok(source),
             Some(Progress::Loading) => return Err(Fault::CircularLoad(shown_module(module).to_owned()).at(at)),
             None => {}
         }
@@ -284,7 +279,7 @@ impl Interpreter {
             let module = self.module_mut(source);
             module.loaded = true;
             module.progress = Some(Progress::Loaded);
-            return Ok(());
+            return Ok(source);
         }
         let text = match (modules::core_text(module), &held.text) {
             (Some(text), _) => Cow::Borrowed(text),
@@ -299,13 +294,12 @@ impl Interpreter {
         self.load_forms(source, &text, depth).map_err(|error| error.called_from(at))?;
         self.forget_parts(source);
         self.module_mut(source).progress = Some(Progress::Loaded);
-        self.finished(source)
+        self.finished(source);
+        Ok(source)
     }
 
-    pub(crate) fn finished(&mut self, source: u32) -> Result<(), Error> {
+    pub(crate) fn finished(&mut self, source: u32) {
         let module = self.module_mut(source);
         module.exports = module.exported.clone();
-        let name = Rc::clone(&module.name);
-        self.check_deferred(&name)
     }
 }

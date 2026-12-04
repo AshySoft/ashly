@@ -6,13 +6,8 @@ use crate::{HostValue, Value};
 const LONG_LIST: usize = 100_000;
 
 fn elements(text: &str) -> Vec<String> {
-    let mut elements = Vec::new();
-    let mut rest = interpreter().read(text).unwrap().remove(0).into_value();
-    while let Value::Cons(cell) = rest {
-        elements.push(cell.first.to_string());
-        rest = cell.rest.clone();
-    }
-    elements
+    let read = interpreter().read(text).unwrap().remove(0);
+    read.elements().unwrap().iter().map(ToString::to_string).collect()
 }
 
 #[test]
@@ -173,7 +168,7 @@ fn a_lone_colon_is_refused() {
 #[test]
 fn no_token_holds_a_colon_but_a_keywords_leading_one() {
     for token in
-        ["::elf", "::", ":::::::elf", "::42", "::a/b", ":a:b", ":a::", "a::b", "a:", "foo::::::bar", "#a/b:c", "a/:b"]
+        ["::elf", "::", ":::::::elf", "::42", "::a/b", ":a:b", ":a::", "a::b", "a:", "foo::::::bar", "a:b:c", "os:1"]
     {
         assert_eq!(read(&format!("(a {token})")), format!("1:4: unreadable token: {token}"));
         assert_eq!(read(&format!("{{{token} 1}}")), format!("1:2: unreadable token: {token}"));
@@ -350,25 +345,6 @@ fn a_comma_outside_any_backquote_is_refused() {
 }
 
 #[test]
-fn a_hash_before_a_plain_name_reads_as_a_name_in_the_files_own_module() {
-    assert_eq!(read("#foo (#Foo #a/2) '#b {k #c}"), "#user/foo (#user/foo #user/a/2) '#user/b {k #user/c}");
-    assert_eq!(
-        read("#= #/ #a/ #1+ #< `(#a ,#b) :#a"),
-        "#user/= #user// #user/a/ #user/1+ #user/< `(#user/a ,#user/b) :#a"
-    );
-}
-
-#[test]
-fn a_hash_and_a_slash_before_a_name_read_as_one_of_cores() {
-    assert_eq!(read("#/foo #/Foo '#/b #// #/= #/a/ :#/a"), "#/foo #/foo '#/b #// #/= #/a/ :#/a");
-}
-
-#[test]
-fn a_hash_before_a_module_and_a_name_reads_as_a_full_name() {
-    assert_eq!(read("#foo/a #Foo/A #foo//= #foo// '#a/b/c #foo/a/2"), "#foo/a #foo/a #foo//= #foo// '#a/b/c #foo/a/2");
-}
-
-#[test]
 fn a_plain_name_may_hold_slashes() {
     assert_eq!(read("/ /= // a/b /a/b n/a 1/2 a/ ..."), "/ /= // a/b /a/b n/a 1/2 a/ ...");
 }
@@ -392,9 +368,9 @@ fn a_hash_and_a_colon_before_anything_but_a_plain_name_are_refused() {
 
 #[test]
 fn what_cannot_be_read_back_prints_within_hash_brackets_that_the_reader_refuses() {
-    assert_eq!(load("(record point x) (list (point :x 1) (fn () 1))"), "(#[user/point :x 1] #[function])");
+    assert_eq!(load("(record point x) (list (point :x 1) (fn () 1))"), "(#[point :x 1] #[function])");
     assert_eq!(read("#[function]"), "1:1: unreadable token: #");
-    assert_eq!(read("(#[user/point :x 1])"), "1:2: unreadable token: #");
+    assert_eq!(read("(#[point :x 1])"), "1:2: unreadable token: #");
 }
 
 #[test]
@@ -419,6 +395,11 @@ fn a_hash_before_anything_but_a_name_is_refused() {
         "#/:a",
         "#/#a",
         "#/.",
+        "#foo",
+        "#/map",
+        "#os/time",
+        "#a/2",
+        "#//",
     ] {
         assert_eq!(read(token), format!("1:1: unreadable token: {token}"));
     }

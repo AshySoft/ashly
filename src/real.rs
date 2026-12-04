@@ -31,7 +31,7 @@ pub(crate) fn real(value: &Value, name: &Symbol, of: fn(f64) -> f64, domain: Dom
     }
     match kind.round(of(number)) {
         result if result.is_finite() => Ok(kind.value(result)),
-        _ => Err(Fault::FloatOutOfRange(culprit(name.name()))),
+        _ => Err(Fault::FloatOutOfRange(culprit(name))),
     }
 }
 

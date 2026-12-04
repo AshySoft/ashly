@@ -100,7 +100,7 @@ fn an_error_lists_each_crossing_into_another_source_and_none_within_one() {
     let library =
         "(fn helper (x) (first x))\n(fn count-to (n) (if (= n 0) (helper ()) (count-to (- n 1))))\n(export count-to)";
     let expected = "lib.ash:1:16: first of ()\n  called from main.ash:2:1";
-    assert_eq!(loaded(&[("lib", library), ("main", "(require lib)\n(#lib/count-to 3)")]), expected);
+    assert_eq!(loaded(&[("lib", library), ("main", "(require lib)\n(lib:count-to 3)")]), expected);
 }
 
 #[test]
@@ -108,8 +108,8 @@ fn past_ten_crossings_an_error_counts_the_rest() {
     let a = "(fn down-a (n back) (if (= n 0) (first ()) (list (call back (- n 1))))) (export down-a)";
     let printed = loaded(&[
         ("t/a", a),
-        ("t/b", "(require a) (fn down-b (n) (list (#a/down-a n '#down-b))) (export down-b)"),
-        ("c", "(require t/b) (#b/down-b 14)"),
+        ("t/b", "(require a) (fn down-b (n) (list (a:down-a n 'down-b))) (export down-b)"),
+        ("c", "(require t/b) (b:down-b 14)"),
     ]);
     assert_eq!(printed.lines().count(), 12);
     assert_eq!(printed.lines().last(), Some("  ... and 20 more"));
@@ -120,8 +120,8 @@ fn a_tail_call_into_another_source_lists_the_call_its_caller_began_with_too() {
     let library = "(fn start (x) (first x)) (export start)";
     let sources = [
         ("lib", library),
-        ("use", "(require lib)\n(fn use (x)\n  (#lib/start x))\n(export use)"),
-        ("main", "(require use) (list (#use/use ()))"),
+        ("use", "(require lib)\n(fn use (x)\n  (lib:start x))\n(export use)"),
+        ("main", "(require use) (list (use:use ()))"),
     ];
     let expected = "lib.ash:1:15: first of ()\n  called from use.ash:3:3\n  called from main.ash:1:21";
     assert_eq!(loaded(&sources), expected);

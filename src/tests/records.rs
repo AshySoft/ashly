@@ -16,15 +16,15 @@ fn each(cases: &[(&str, &str)]) {
 #[test]
 fn a_record_is_made_by_keywords() {
     each(&[
-        ("(point :x 3 :y 4)", "#[user/point :x 3 :y 4]"),
-        ("(point :y 4 :x 3)", "#[user/point :x 3 :y 4]"),
-        ("(point :x 3)", "#[user/point :x 3 :y 6]"),
-        ("(call '#point :x 1 :y 'a)", "#[user/point :x 1 :y a]"),
-        ("(point '(:x 1)...)", "#[user/point :x 1 :y 2]"),
+        ("(point :x 3 :y 4)", "#[point :x 3 :y 4]"),
+        ("(point :y 4 :x 3)", "#[point :x 3 :y 4]"),
+        ("(point :x 3)", "#[point :x 3 :y 6]"),
+        ("(call 'point :x 1 :y 'a)", "#[point :x 1 :y a]"),
+        ("(point '(:x 1)...)", "#[point :x 1 :y 2]"),
         ("(point :y 4)", "2:1: not given: :x"),
         ("(list\n  (point))", "3:3: not given: :x"),
         ("(fn f () (point))\n(list\n  (f))", "2:10: not given: :x"),
-        ("(call '#point)", "2:1: not given: :x"),
+        ("(call 'point)", "2:1: not given: :x"),
         ("(point :x 1 :z 2)", "2:1: unknown keyword: :z"),
         ("(point :x 1 :x 2)", "2:1: given twice: :x"),
         ("(point :x)", "2:1: no value for keyword: :x"),
@@ -34,18 +34,18 @@ fn a_record_is_made_by_keywords() {
 }
 
 #[test]
-fn a_definition_gives_its_full_name_and_names_its_fields() {
+fn a_definition_gives_its_symbol_and_names_its_fields() {
     for (form, shown) in [
-        ("(record point x y)", "#user/point"),
-        ("(record #point (x) (y :default 1))", "#user/point"),
-        ("(record unit) (list (unit) (= (unit) (unit)) (keys (unit)))", "(#[user/unit] true ())"),
-        ("(record list (parts :default (#/list 1))) (list)", "#[user/list :parts (1)]"),
-        ("(record a (default :default 1)) (a)", "#[user/a :default 1]"),
+        ("(record point x y)", "point"),
+        ("(record point (x) (y :default 1))", "point"),
+        ("(record unit) (list (unit) (= (unit) (unit)) (keys (unit)))", "(#[unit] true ())"),
+        ("(shadow (list) :as base) (record list (parts :default (base:list 1))) (list)", "#[list :parts (1)]"),
+        ("(record a (default :default 1)) (a)", "#[a :default 1]"),
         ("(record a (f :default (fn (x) (+ x 1)))) (call (get (a) :f) 4)", "5"),
-        ("(macro defined (name) `(record ,name x (y :default 1))) (defined q) (q :x 2)", "#[user/q :x 2 :y 1]"),
+        ("(macro defined (name) `(record ,name x (y :default 1))) (defined q) (q :x 2)", "#[q :x 2 :y 1]"),
         (
-            "(let ((n 0)) (fn next () (set n (+ n 1)))) (record a (n :default (next))) (list (a) (a))",
-            "(#[user/a :n 1] #[user/a :n 2])",
+            "(let ((n 0)) (fn counter () (set n (+ n 1)))) (record a (n :default (counter))) (list (a) (a))",
+            "(#[a :n 1] #[a :n 2])",
         ),
         (
             "(expand-all '(record p (x :default (inc y)) (z) w (v :t :default (dec y))))",
@@ -60,15 +60,15 @@ fn a_definition_gives_its_full_name_and_names_its_fields() {
 fn a_maker_named_apart_makes_the_records_of_a_type_its_name_names_alone() {
     let monster = "(record (monster :maker spawn) name (hp :default 10))\n";
     for (form, shown) in [
-        ("", "#user/monster"),
-        ("(spawn :name 'orc)", "#[user/monster :name orc :hp 10]"),
-        ("(list (type (spawn :name 1)) (type? (spawn :name 1) '#monster))", "(#user/monster true)"),
-        ("(typecase (spawn :name 1) (#monster 'foe))", "foe"),
+        ("", "monster"),
+        ("(spawn :name 'orc)", "#[monster :name orc :hp 10]"),
+        ("(list (type (spawn :name 1)) (type? (spawn :name 1) 'monster))", "(monster true)"),
+        ("(typecase (spawn :name 1) (monster 'foe))", "foe"),
         ("(method hit ([m monster]) (get m :hp)) (hit (spawn :name 1))", "10"),
         ("(monster :name 1)", "2:1: undefined function: monster"),
-        ("(fn monster (name) (spawn :name name :hp 1)) (monster 'rat)", "#[user/monster :name rat :hp 1]"),
-        ("(record (unit)) (unit)", "#[user/unit]"),
-        ("(record (list :maker listed) a) (list (listed :a 1) (list 2))", "(#[user/list :a 1] (2))"),
+        ("(fn monster (name) (spawn :name name :hp 1)) (monster 'rat)", "#[monster :name rat :hp 1]"),
+        ("(record (unit)) (unit)", "#[unit]"),
+        ("(record (list :maker make-list) a)", "2:1: core's name: list"),
     ] {
         assert_eq!(load(&format!("{monster}{form}")), shown, "{form}");
     }
@@ -77,7 +77,7 @@ fn a_maker_named_apart_makes_the_records_of_a_type_its_name_names_alone() {
 #[test]
 fn a_type_and_a_maker_of_one_name_belong_to_two_records() {
     let text = "(record (b :maker c) (y :default 2)) (record (a :maker b) x) (record h (f b)) (list (b :x 1) (c) (h))";
-    assert_eq!(load(text), "(#[user/a :x 1] #[user/b :y 2] #[user/h :f #[user/b :y 2]])");
+    assert_eq!(load(text), "(#[a :x 1] #[b :y 2] #[h :f #[b :y 2]])");
 }
 
 #[test]
@@ -109,25 +109,24 @@ fn a_malformed_definition_is_refused() {
         ("(record a _)", "1:1: not a name: _"),
         ("(record a :b)", "1:1: not a name: :b"),
         ("(record a b...)", "1:1: not a name: ..."),
-        ("(record a #b)", "1:1: a field can't take a full name: #user/b"),
         ("(record a &b)", "1:1: not a name: &b"),
         ("(record 5 a)", "1:1: not a name: 5"),
         ("(let () (record a b))", "1:9: misplaced record"),
         ("(fn f () (record a b))", "1:10: misplaced record"),
         ("(record a b) (fn a () 1)", "1:14: defined twice: a"),
         ("(record a b) (record a b)", "1:14: defined twice: a"),
-        ("(list 1) (record list a)", "1:10: already used as core's: list, write #/list there"),
+        ("(list 1) (record list a)", "1:10: core's name: list"),
         ("(record ())", "1:1: malformed record"),
         ("(record (a :maker) x)", "1:1: malformed record"),
         ("(record (a :maker b :maker c) x)", "1:1: malformed record"),
         ("(record (a :make b) x)", "1:1: malformed record"),
         ("(record (a :maker 1) x)", "1:1: not a name: 1"),
         ("(record (1 :maker b) x)", "1:1: not a name: 1"),
-        ("(record (a :maker #other/b) x)", "1:1: another module's name: #other/b"),
-        ("(record (#other/a :maker b) x)", "1:1: another module's name: #other/a"),
+        ("(record (a :maker other:b) x)", "1:19: no module other: other:b"),
+        ("(record (other:a :maker b) x)", "1:10: no module other: other:a"),
         ("(record (a :maker b) x) (fn b () 1)", "1:25: defined twice: b"),
         ("(record (a :maker b) x) (record a y)", "1:25: defined twice: a"),
-        ("(list 1) (record (p :maker list) a)", "1:10: already used as core's: list, write #/list there"),
+        ("(list 1) (record (p :maker list) a)", "1:10: core's name: list"),
     ] {
         assert_eq!(load(form), error, "{form}");
     }
@@ -139,10 +138,7 @@ fn a_pattern_in_braces_takes_a_record_apart_by_its_fields() {
     for (form, shown) in [
         ("(let (({:hp h :name n} (orc :hp 5))) (list h n))", "(5 \"orc\")"),
         ("(let (({:x x :y y} (orc :at [1 2]))) (list x y))", "(1.0 2.0)"),
-        (
-            "(let (({:mp m} (orc))) m)",
-            "1:81: does not match its pattern: #[user/orc :hp 0 :name \"orc\" :at [0.0 0.0]]",
-        ),
+        ("(let (({:mp m} (orc))) m)", "1:81: does not match its pattern: #[orc :hp 0 :name \"orc\" :at [0.0 0.0]]"),
     ] {
         assert_eq!(load(&format!("{orc} {form}")), shown, "{form}");
     }
@@ -168,13 +164,10 @@ fn a_record_is_read_by_its_fields_names() {
 #[test]
 fn put_gives_a_record_with_a_value_in_a_field() {
     each(&[
-        ("(put (point :x 3) :y \"a\")", "#[user/point :x 3 :y \"a\"]"),
-        ("(let ((p (point :x 3)) (q (put p :x 1))) (list p q))", "(#[user/point :x 3 :y 6] #[user/point :x 1 :y 6])"),
-        (
-            "(let ((p (point :x 3)) (q p)) (set p (put p :x 1)) (list p q))",
-            "(#[user/point :x 1 :y 6] #[user/point :x 3 :y 6])",
-        ),
-        ("(let ((p (point :x 3))) (set p (put p :x p)) p)", "#[user/point :x #[user/point :x 3 :y 6] :y 6]"),
+        ("(put (point :x 3) :y \"a\")", "#[point :x 3 :y \"a\"]"),
+        ("(let ((p (point :x 3)) (q (put p :x 1))) (list p q))", "(#[point :x 3 :y 6] #[point :x 1 :y 6])"),
+        ("(let ((p (point :x 3)) (q p)) (set p (put p :x 1)) (list p q))", "(#[point :x 1 :y 6] #[point :x 3 :y 6])"),
+        ("(let ((p (point :x 3))) (set p (put p :x p)) p)", "#[point :x #[point :x 3 :y 6] :y 6]"),
         ("(put (point :x 3) :z 1)", "2:1: no such key: :z"),
         ("(put (point :x 3) 'x 1)", "2:1: no such key: x"),
     ]);
@@ -205,7 +198,7 @@ fn records_are_equal_when_their_types_and_fields_are() {
         ("(= (point :x '(1 {a 2}) :y 1) (point :x '(1 {a 2.0}) :y 1))", "true"),
         (
             "(distinct (list (point :x 1) (point :x 1.0) (point :x 2) {:x 1 :y 2}))",
-            "(#[user/point :x 1 :y 2] #[user/point :x 2 :y 4] {:x 1 :y 2})",
+            "(#[point :x 1 :y 2] #[point :x 2 :y 4] {:x 1 :y 2})",
         ),
         (
             "(list (position (is (point :x 2)) (list 1 (point :x 2))) (has? (list (point :x 1)) (point :x 1)))",
@@ -222,17 +215,17 @@ fn a_type_is_its_name_and_its_fields() {
     assert_eq!(twice("(record point y x)", "(= p (point :x 1 :y 2))"), "false");
     assert_eq!(
         twice("(record point x z)", "(list p (get p :y) (= (type p) (type (point :x 1 :z 2))))"),
-        "(#[user/point :x 1 :y 2] 2 true)"
+        "(#[point :x 1 :y 2] 2 true)"
     );
-    assert_eq!(twice("(fn point (x) (put p :x x))", "(point 5)"), "#[user/point :x 5 :y 2]");
+    assert_eq!(twice("(fn point (x) (put p :x x))", "(point 5)"), "#[point :x 5 :y 2]");
 }
 
 #[test]
-fn type_gives_a_records_full_name() {
+fn type_gives_a_records_type_symbol() {
     each(&[
-        ("(type (point :x 1))", "#user/point"),
-        ("(= (type (point :x 1)) '#point)", "true"),
-        ("(map (fn (x) (case (type x) (#point 'point) (:uint8 'int))) (list 1 (point :x 1)))", "(int point)"),
+        ("(type (point :x 1))", "point"),
+        ("(= (type (point :x 1)) 'point)", "true"),
+        ("(map (fn (x) (case (type x) (point 'point) (:uint8 'int))) (list 1 (point :x 1)))", "(int point)"),
         (
             "(list (list? (point :x 1)) (table? (point :x 1)) (fn? (point :x 1)) (alist? (point :x 1)))",
             "(false false false false)",
@@ -243,39 +236,39 @@ fn type_gives_a_records_full_name() {
 #[test]
 fn nothing_else_goes_into_a_record() {
     each(&[
-        ("(for (x (point :x 1)) x)", "2:6: not of type :series: #[user/point :x 1 :y 2]"),
-        ("(map 'identity (point :x 1))", "2:1: not of type :series: #[user/point :x 1 :y 2]"),
-        ("(let (((x y) (point :x 1))) x)", "2:7: does not match its pattern: #[user/point :x 1 :y 2]"),
-        ("(list (point :x 1)...)", "2:1: not of type :sequence or :table: #[user/point :x 1 :y 2]"),
-        ("(with {:x 2} (point :x 1))", "2:1: not of type :table: #[user/point :x 1 :y 2]"),
-        ("(without (point :x 1) :x)", "2:1: not of type :list or :table: #[user/point :x 1 :y 2]"),
-        ("(only (point :x 1) :x)", "2:1: not of type :list or :table: #[user/point :x 1 :y 2]"),
-        ("(has? (point :x 1) 1)", "2:1: not of type :sequence or :table: #[user/point :x 1 :y 2]"),
-        ("(length (point :x 1))", "2:1: not of type :collection: #[user/point :x 1 :y 2]"),
-        ("(empty? (point :x 1))", "2:1: not of type :collection: #[user/point :x 1 :y 2]"),
-        ("(table (point :x 1) 2)", "2:1: not a key: #[user/point :x 1 :y 2]"),
-        ("(sort (list (point :x 1) (point :x 2)))", "2:1: can't be ordered: #[user/point :x 1 :y 2]"),
-        ("(+ (point :x 1) 1)", "2:1: not of type :number: #[user/point :x 1 :y 2]"),
+        ("(for (x (point :x 1)) x)", "2:6: not of type :series: #[point :x 1 :y 2]"),
+        ("(map 'identity (point :x 1))", "2:1: not of type :series: #[point :x 1 :y 2]"),
+        ("(let (((x y) (point :x 1))) x)", "2:7: does not match its pattern: #[point :x 1 :y 2]"),
+        ("(list (point :x 1)...)", "2:1: not of type :sequence or :table: #[point :x 1 :y 2]"),
+        ("(with {:x 2} (point :x 1))", "2:1: not of type :table: #[point :x 1 :y 2]"),
+        ("(without (point :x 1) :x)", "2:1: not of type :list or :table: #[point :x 1 :y 2]"),
+        ("(only (point :x 1) :x)", "2:1: not of type :list or :table: #[point :x 1 :y 2]"),
+        ("(has? (point :x 1) 1)", "2:1: not of type :sequence or :table: #[point :x 1 :y 2]"),
+        ("(length (point :x 1))", "2:1: not of type :collection: #[point :x 1 :y 2]"),
+        ("(empty? (point :x 1))", "2:1: not of type :collection: #[point :x 1 :y 2]"),
+        ("(table (point :x 1) 2)", "2:1: not a key: #[point :x 1 :y 2]"),
+        ("(sort (list (point :x 1) (point :x 2)))", "2:1: can't be ordered: #[point :x 1 :y 2]"),
+        ("(+ (point :x 1) 1)", "2:1: not of type :number: #[point :x 1 :y 2]"),
     ]);
 }
 
 #[test]
 fn a_record_stands_in_no_code() {
     each(&[
-        ("(macro m () (point :x 1))\n(m)", "3:1: record in code: #[user/point :x 1 :y 2]"),
-        ("(macro m () (list 'quote (list 1 {a 2} (point :x 1))))\n(m)", "3:1: record in code: #[user/point :x 1 :y 2]"),
-        ("(macro m () (list 'quote (table 'a (point :x 1))))\n(m)", "3:1: record in code: #[user/point :x 1 :y 2]"),
+        ("(macro m () (point :x 1))\n(m)", "3:1: record in code: #[point :x 1 :y 2]"),
+        ("(macro m () (list 'quote (list 1 {a 2} (point :x 1))))\n(m)", "3:1: record in code: #[point :x 1 :y 2]"),
+        ("(macro m () (list 'quote (table 'a (point :x 1))))\n(m)", "3:1: record in code: #[point :x 1 :y 2]"),
     ]);
 }
 
 #[test]
-fn a_record_prints_its_types_full_name_and_its_fields() {
+fn a_record_prints_its_type_and_its_fields() {
     each(&[
         (
             "(list {a (point :x 1000 :y '(\"a\" b))} (point :x ()  :y (point :x 1)))",
-            "({a #[user/point :x 1_000 :y (\"a\" b)]} #[user/point :x () :y #[user/point :x 1 :y 2]])",
+            "({a #[point :x 1_000 :y (\"a\" b)]} #[point :x () :y #[point :x 1 :y 2]])",
         ),
-        ("(string (point :x 1000 :y 'a) 1)", "\"#[user/point :x 1000 :y a]1\""),
+        ("(string (point :x 1000 :y 'a) 1)", "\"#[point :x 1000 :y a]1\""),
     ]);
 }
 
@@ -283,7 +276,7 @@ fn a_record_prints_its_types_full_name_and_its_fields() {
 fn records_held_deep_in_each_other_are_compared_printed_and_freed() {
     let deep = format!("(record r inner) (fn deep () (let ((r ())) (for (i {LONG}) (set r (r :inner r))) r))");
     let calls = "(let ((a (deep)) (b (deep))) (list (= a b) (length (string a)) (length (distinct (list a b)))))";
-    assert_eq!(load(&format!("{deep} {calls}")), "(true 340_002 1)");
+    assert_eq!(load(&format!("{deep} {calls}")), "(true 240_002 1)");
 }
 
 #[test]
@@ -299,17 +292,14 @@ fn a_cycle_through_a_record_is_freed_when_its_call_returns() {
 #[test]
 fn with_gives_a_record_with_a_tables_values_in_its_fields() {
     each(&[
-        ("(with (point :x 3) {:y 1 :x 2})", "#[user/point :x 2 :y 1]"),
-        ("(with (point :x 3) {:y 1} {:y 2 :x 5} {})", "#[user/point :x 5 :y 2]"),
-        ("(list (with (point :x 3)) (with (point :x 3) {}))", "(#[user/point :x 3 :y 6] #[user/point :x 3 :y 6])"),
-        (
-            "(let ((p (point :x 3)) (q (with p {:x 1}))) (list p q))",
-            "(#[user/point :x 3 :y 6] #[user/point :x 1 :y 6])",
-        ),
+        ("(with (point :x 3) {:y 1 :x 2})", "#[point :x 2 :y 1]"),
+        ("(with (point :x 3) {:y 1} {:y 2 :x 5} {})", "#[point :x 5 :y 2]"),
+        ("(list (with (point :x 3)) (with (point :x 3) {}))", "(#[point :x 3 :y 6] #[point :x 3 :y 6])"),
+        ("(let ((p (point :x 3)) (q (with p {:x 1}))) (list p q))", "(#[point :x 3 :y 6] #[point :x 1 :y 6])"),
         ("(with (point :x 3) {:x 1 :z 2})", "2:1: no such key: :z"),
         ("(with (point :x 3) {x 1})", "2:1: no such key: x"),
         ("(with (point :x 3) '(x 1))", "2:1: not of type :table: (x 1)"),
-        ("(with (point :x 3) (point :x 1))", "2:1: not of type :table: #[user/point :x 1 :y 2]"),
+        ("(with (point :x 3) (point :x 1))", "2:1: not of type :table: #[point :x 1 :y 2]"),
     ]);
 }
 
@@ -318,7 +308,7 @@ fn an_error_of_with_leaves_a_record_as_it_was() {
     let mut interpreter = interpreter();
     interpreter.load(&format!("{POINT}(const p (point :x 3))")).unwrap();
     assert!(interpreter.load("(set p (with p {:x 1} {:z 2}))").is_err());
-    assert_eq!(interpreter.load("p").unwrap().to_string(), "#[user/point :x 3 :y 6]");
+    assert_eq!(interpreter.load("p").unwrap().to_string(), "#[point :x 3 :y 6]");
 }
 
 const BODY: &str = "(record body name (id :uint32) (at (vector :float64 x y) :default [0 0]) (rgb (vector :uint8 r g b)) (mass :float64 :default (+ x y)))\n";
@@ -333,7 +323,7 @@ fn each_body(cases: &[(&str, &str)]) {
 #[test]
 fn a_field_of_a_type_holds_a_number_of_it() {
     each_body(&[
-        ("b0", "#[user/body :name a :id 1 :at [0.0 0.0] :rgb [:uint8 1 2 3] :mass 0.0]"),
+        ("b0", "#[body :name a :id 1 :at [0.0 0.0] :rgb [:uint8 1 2 3] :mass 0.0]"),
         ("(list (get b0 :id) (get b0 :mass) (get-each b0 :mass :name))", "(1 0.0 (0.0 a))"),
         (
             "(list (get (put b0 :id 7) :id) (get (put b0 :mass 7) :mass) (get (with b0 {:id 9 :mass 2}) :mass))",
@@ -358,7 +348,7 @@ fn a_group_of_numbers_is_given_whole_or_by_its_names() {
     each_body(&[
         (
             "(body :name 1 :id 2 :r 1 :g 2 :b 3 :x 5)",
-            "#[user/body :name 1 :id 2 :at [5.0 0.0] :rgb [:uint8 1 2 3] :mass 5.0]",
+            "#[body :name 1 :id 2 :at [5.0 0.0] :rgb [:uint8 1 2 3] :mass 5.0]",
         ),
         ("(get (body :name 1 :id 2 :rgb [:int16 1 2 3] :at [4 5]) :rgb)", "[:uint8 1 2 3]"),
         ("(get (body :name 1 :id 2 :b 1 :g 2 :r 3 :y 4) :at)", "[0.0 4.0]"),
@@ -396,12 +386,12 @@ fn a_group_is_read_and_put_whole_or_by_its_names() {
 fn a_field_of_a_size_holds_that_many_numbers_given_whole() {
     let palette = "(record palette (colors (vector :uint8 3)) (n :uint8 :default 0))";
     for (form, shown) in [
-        ("(palette :colors [1 2 3])", "#[user/palette :colors [:uint8 1 2 3] :n 0]"),
+        ("(palette :colors [1 2 3])", "#[palette :colors [:uint8 1 2 3] :n 0]"),
         ("(get (palette :colors [1 2 3]) :colors 2)", "3"),
         ("(get (put (palette :colors [1 2 3]) :colors 0 9) :colors)", "[:uint8 9 2 3]"),
         ("(keys (palette :colors [1 2 3]))", "(:colors :n)"),
         ("(palette :colors [1 2])", "2:1: lengths differ: 3 and 2, in field :colors"),
-        ("(palette)", "#[user/palette :colors [:uint8 0 0 0] :n 0]"),
+        ("(palette)", "#[palette :colors [:uint8 0 0 0] :n 0]"),
         ("(palette :colors [1 2 3] :c 1)", "2:1: unknown keyword: :c"),
     ] {
         assert_eq!(load(&format!("{palette}\n{form}")), shown, "{form}");
@@ -417,23 +407,23 @@ fn a_field_of_a_size_past_a_records_bytes_is_too_large() {
 #[test]
 fn a_default_sees_the_numbers_of_the_groups_before_it() {
     for (form, shown) in [
-        ("(record a (b (vector :float64 c d)) (e :default (+ c d))) (a :c 1 :d 2)", "#[user/a :b [1.0 2.0] :e 3.0]"),
-        ("(record a (b (vector :float64 c d)) (e :default (+ c d))) (a :b [1 2])", "#[user/a :b [1.0 2.0] :e 3.0]"),
+        ("(record a (b (vector :float64 c d)) (e :default (+ c d))) (a :c 1 :d 2)", "#[a :b [1.0 2.0] :e 3.0]"),
+        ("(record a (b (vector :float64 c d)) (e :default (+ c d))) (a :b [1 2])", "#[a :b [1.0 2.0] :e 3.0]"),
         (
             "(record a (b (vector :float64 c d)) (f :default (fn () (list b d)))) (call (get (a :c 1 :d 2) :f))",
             "([1.0 2.0] 2.0)",
         ),
         (
             "(record a (b (vector :float64 c d)) (e (vector :int8 f g) :default (int b))) (a :c 1 :d 2 :g 5)",
-            "#[user/a :b [1.0 2.0] :e [:int8 1 5]]",
+            "#[a :b [1.0 2.0] :e [:int8 1 5]]",
         ),
         ("(record a (b (vector :float64 c) :default [1 2])) (a)", "1:11: lengths differ: 1 and 2, in field :b"),
         ("(record a (b (vector :float64 c) :default 5)) (a)", "1:11: not of type :vector: 5, in field :b"),
         ("(record a (b (vector :float64 c) :default [1 2])) (a :c 1)", "1:11: lengths differ: 1 and 2, in field :b"),
         ("(record a (b :uint8 :default 300)) (a)", "1:11: out of range for uint8: 300, in field :b"),
         (
-            "(let ((n 0)) (fn next () (set n (+ n 1)))) (record a (b (vector :float64 c d) :default (vector :int8 (list (next) 0)))) (list (a :c 5) (a :c 5 :d 6) (a :b [7 8]) (a))",
-            "(#[user/a :b [5.0 0.0]] #[user/a :b [5.0 6.0]] #[user/a :b [7.0 8.0]] #[user/a :b [2.0 0.0]])",
+            "(let ((n 0)) (fn counter () (set n (+ n 1)))) (record a (b (vector :float64 c d) :default (vector :int8 (list (counter) 0)))) (list (a :c 5) (a :c 5 :d 6) (a :b [7 8]) (a))",
+            "(#[a :b [5.0 0.0]] #[a :b [5.0 6.0]] #[a :b [7.0 8.0]] #[a :b [2.0 0.0]])",
         ),
     ] {
         assert_eq!(load(form), shown, "{form}");
@@ -527,10 +517,10 @@ fn a_type_is_also_its_fields_types() {
 #[test]
 fn a_call_with_its_keywords_written_out_follows_a_definition_loaded_again() {
     let turn = |again: &str| loaded_in_turn(&["(record r x (y :default 1))", "(fn made () (r :x 5))", again, "(made)"]);
-    assert_eq!(turn("(record r x (y :default 1))"), "#[user/r :x 5 :y 1]");
-    assert_eq!(turn("(record r x (y :default 1.0))"), "#[user/r :x 5 :y 1.0]");
-    assert_eq!(turn("(record r (y :default 2) x)"), "#[user/r :y 2 :x 5]");
-    assert_eq!(turn("(record r (x :uint8))"), "#[user/r :x 5]");
+    assert_eq!(turn("(record r x (y :default 1))"), "#[r :x 5 :y 1]");
+    assert_eq!(turn("(record r x (y :default 1.0))"), "#[r :x 5 :y 1.0]");
+    assert_eq!(turn("(record r (y :default 2) x)"), "#[r :y 2 :x 5]");
+    assert_eq!(turn("(record r (x :uint8))"), "#[r :x 5]");
     assert_eq!(turn("(record r z)"), "1:13: unknown keyword: :x");
     assert_eq!(turn("(fn r (args...) args)"), "(:x 5)");
     assert_eq!(turn("(macro r (args...) 1)"), "1:13: undefined function: r");
@@ -556,21 +546,21 @@ fn a_call_with_its_keywords_written_out_makes_its_record_at_once() {
         interpreter.load(text).unwrap();
         interpreter.disassemble(move |text| shown.borrow_mut().push_str(text));
         interpreter.load(form).ok();
-        assert_eq!(listing.borrow().contains("  make #user/r :"), makes, "{form}");
+        assert_eq!(listing.borrow().contains("  make r :"), makes, "{form}");
     }
     let mut interpreter = interpreter();
     let listing = Rc::new(RefCell::new(String::new()));
     let shown = Rc::clone(&listing);
     interpreter.load("(record (p :maker new) x)").unwrap();
     interpreter.disassemble(move |text| shown.borrow_mut().push_str(text));
-    assert_eq!(super::shown(interpreter.load("(new :x 1)")), "#[user/p :x 1]");
-    assert!(listing.borrow().contains("  make #user/new :x"), "{}", listing.borrow());
+    assert_eq!(super::shown(interpreter.load("(new :x 1)")), "#[p :x 1]");
+    assert!(listing.borrow().contains("  make new :x"), "{}", listing.borrow());
 }
 
 #[test]
 fn type_predicate_tells_whether_a_value_is_of_a_type() {
     each(&[
-        ("(list (type? (point :x 1) '#point) (type? 5 '#point) (type? (point :x 1) :int))", "(true false false)"),
+        ("(list (type? (point :x 1) 'point) (type? 5 'point) (type? (point :x 1) :int))", "(true false false)"),
         (
             "(map (fn (x) (type? x (type x))) (list 1 1.5 \"a\" 'a :a true () '(1) {} [1] (fn () 1) (point :x 1)))",
             "(true true true true true true true true true true true true)",
@@ -579,19 +569,15 @@ fn type_predicate_tells_whether_a_value_is_of_a_type() {
             "(list (type? :a :symbol) (type? :a :keyword) (type? 1 :float64) (type? 100000000000000000000 :int))",
             "(false true false true)",
         ),
-        (
-            "(record vector x) (list (type? [1] :vector) (type? [1] '#vector) (type? (vector :x 1) '#vector) (type? (vector :x 1) :vector))",
-            "(true false true false)",
-        ),
-        ("(type? (point :x 1) 'point)", "2:1: not a type: point"),
-        ("(type? 5 '#other)", "2:1: not a type: #user/other"),
+        ("(record vector x)", "2:1: core's name: vector"),
+        ("(type? 5 'other)", "2:1: not a type: other"),
         (
             "(list (type? 5 :number) (type? 1.5 :number) (type? (point :x 1) :number) (type? 5 :int))",
             "(true true false true)",
         ),
         ("(type? 5 'record)", "2:1: not a type: record"),
         ("(type? 5 'int)", "2:1: not a type: int"),
-        ("(type? 5 '#/int)", "2:1: not a type: #/int"),
+        ("(type? 5 'int)", "2:1: not a type: int"),
         ("(type? 5 \"int\")", "2:1: not a type: \"int\""),
         ("(type? 5)", "2:1: wrong number of arguments: type?"),
     ]);
@@ -599,6 +585,6 @@ fn type_predicate_tells_whether_a_value_is_of_a_type() {
 
 #[test]
 fn a_record_is_still_of_its_type_when_another_takes_its_name() {
-    let loaded = loaded_in_turn(&["(record p x) (const p0 (p :x 1))", "(record p y)", "(type? p0 '#p)"]);
+    let loaded = loaded_in_turn(&["(record p x) (const p0 (p :x 1))", "(record p y)", "(type? p0 'p)"]);
     assert_eq!(loaded, "true");
 }

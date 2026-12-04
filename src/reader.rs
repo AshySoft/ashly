@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use crate::error::{Error, Fault, PROMPT, Position};
-use crate::modules::{self, OWN, Shorts};
+use crate::error::{Error, Fault, PROMPT, Position, home};
+use crate::files::Module;
+use crate::modules;
 use crate::numbers::read;
 use crate::printer::culprit;
 use crate::table::Table;
@@ -61,7 +62,11 @@ impl<'a> Reader<'a> {
         self.position.source = source;
     }
 
-    pub(crate) fn form(&mut self, symbols: &mut Symbols, shorts: &Shorts) -> Result<Option<(Position, Value)>, Error> {
+    pub(crate) fn form(
+        &mut self,
+        symbols: &mut Symbols,
+        modules: &[Module],
+    ) -> Result<Option<(Position, Value)>, Error> {
         let mut start = None;
         loop {
             self.skip_blank();
@@ -80,7 +85,7 @@ impl<'a> Reader<'a> {
                 }
                 Some('"') => self.string()?,
                 Some('#') if self.text[self.offset + 1..].starts_with('"') => self.raw_string()?,
-                Some(_) => self.token(symbols, shorts)?,
+                Some(_) => self.token(symbols, modules)?,
             };
             if let Some(form) = self.deliver(value, here)? {
                 return Ok(Some((at, form)));
@@ -123,9 +128,9 @@ impl<'a> Reader<'a> {
         let kind = match opener {
             '(' => Kind::List(Vec::new()),
             '{' => Kind::Table { table: Table::placed(at), key: None },
-            '[' => Kind::Vector { parts: Vec::new(), places: Vec::new(), operator: symbols.intern(VECTOR) },
-            '\'' => Kind::Quote { prefix: "'", operator: symbols.intern(QUOTE) },
-            '`' => Kind::Quote { prefix: "`", operator: symbols.intern(BACKQUOTE) },
+            '[' => Kind::Vector { parts: Vec::new(), places: Vec::new(), operator: symbols.core(VECTOR) },
+            '\'' => Kind::Quote { prefix: "'", operator: symbols.core(QUOTE) },
+            '`' => Kind::Quote { prefix: "`", operator: symbols.core(BACKQUOTE) },
             _ if self.peek() == Some('@') => {
                 self.bump();
                 Kind::Comma { prefix: ",@" }
@@ -250,7 +255,7 @@ impl<'a> Reader<'a> {
         self.offset = offset;
     }
 
-    fn token(&mut self, symbols: &mut Symbols, shorts: &Shorts) -> Result<Value, Error> {
+    fn token(&mut self, symbols: &mut Symbols, modules: &[Module]) -> Result<Value, Error> {
         let at = self.position;
         let start = self.offset;
         while self.peek().is_some_and(|next| !ends_token(next)) {
@@ -259,6 +264,7 @@ impl<'a> Reader<'a> {
         let text = self.text;
         let token = undotted(&text[start..self.offset]);
         self.step_back(start + token.len());
+        let name = token.to_lowercase();
         let kind = match number(token) {
             Some(Ok(number)) => return Ok(number),
             Some(Err(kind)) => kind,
@@ -267,13 +273,24 @@ impl<'a> Reader<'a> {
                 Some(symbol) => return Ok(symbol),
                 None => Fault::Unreadable(culprit(token)),
             },
-            None if ends_in_dot(token) || has_colon(token) => Fault::Unreadable(culprit(token)),
             None if let Some(nth) = recent(token, at.source) => return Ok(marker(RECENT, nth, at)),
             None if let Some(number) = numbered(token).filter(|_| self.history && at.source & PROMPT != 0) => {
                 return Ok(marker(HISTORY, number, at));
             }
-            None if modules::is_marked(token) == Some(false) => Fault::Unreadable(culprit(token)),
-            None => return Ok(symbol(token, symbols, shorts)),
+            None if ends_in_dot(token) || token.starts_with('#') || (token.starts_with(':') && has_colon(token)) => {
+                Fault::Unreadable(culprit(token))
+            }
+            None if let Some(keyword) = name.strip_prefix(':') => return Ok(Value::Keyword(symbols.keyword(keyword))),
+            None => match (name.as_str(), name.split_once(':')) {
+                ("true", _) => return Ok(Value::True),
+                ("false", _) => return Ok(Value::False),
+                (_, None) => return Ok(Value::Symbol(modules::plain(symbols, modules, home(at.source), &name))),
+                (_, Some(parts @ (_, plain))) if is_symbol(plain) => {
+                    let found = modules::qualified(symbols, modules, home(at.source), parts, &name);
+                    return found.map(Value::Symbol).map_err(|fault| fault.at(at));
+                }
+                _ => Fault::Unreadable(culprit(token)),
+            },
         };
         Err(kind.read_at(at))
     }
@@ -306,23 +323,13 @@ fn enter(table: &mut Table, key: &mut Option<(Value, Position)>, value: Value, a
     Ok(())
 }
 
-fn symbol(token: &str, symbols: &mut Symbols, shorts: &Shorts) -> Value {
-    let name = whole(token.to_lowercase(), shorts);
-    match (name.as_str(), name.strip_prefix(':')) {
-        ("true", _) => Value::True,
-        ("false", _) => Value::False,
-        (_, Some(keyword)) => Value::Keyword(symbols.intern(keyword)),
-        (name, None) => Value::Symbol(symbols.intern(name)),
-    }
-}
-
 fn marker(prefix: &str, number: i64, at: Position) -> Value {
     let number = Value::cons(Value::Integer(number), Value::Empty, Some(at));
     Value::placed(Value::Symbol(Symbol::fresh(prefix)), number, Spot::Shorthand(at))
 }
 
 fn recent(token: &str, source: u32) -> Option<i64> {
-    let nth = token.strip_prefix(OWN)?.parse::<i64>().ok()?;
+    let nth = token.strip_prefix(RECENT)?.parse::<i64>().ok()?;
     ((1..=3).contains(&nth) && source & PROMPT != 0 && token.len() == 2).then_some(nth)
 }
 
@@ -334,23 +341,7 @@ fn numbered(token: &str) -> Option<i64> {
 
 fn uninterned(token: &str) -> Option<Value> {
     let name = token.strip_prefix(UNINTERNED)?.to_lowercase();
-    is_plain(&name).then(|| Value::Symbol(Symbol::fresh(&name)))
-}
-
-pub(crate) fn is_plain(name: &str) -> bool {
-    !name.starts_with(OWN) && is_symbol(name)
-}
-
-fn whole(name: String, shorts: &Shorts) -> String {
-    if let Some((short, plain)) = modules::short(&name)
-        && let Some(module) = shorts.get(short)
-    {
-        return modules::full(module, plain);
-    }
-    match modules::own(&name) {
-        Some(plain) => modules::full(shorts.get(OWN).expect("a module knows its own name"), plain),
-        None => name,
-    }
+    is_symbol(&name).then(|| Value::Symbol(Symbol::fresh(&name)))
 }
 
 fn undotted(token: &str) -> &str {
@@ -368,10 +359,7 @@ pub(crate) fn is_keyword(name: &str) -> bool {
 }
 
 pub(crate) fn is_symbol(name: &str) -> bool {
-    let other = name.starts_with(':') || matches!(name, "" | "." | "true" | "false");
-    if name.starts_with(OWN) {
-        return is_token(name) && modules::split(name).is_some();
-    }
+    let other = name.starts_with([':', '#']) || matches!(name, "" | "." | "true" | "false");
     !other && is_token(name) && number(name).is_none()
 }
 

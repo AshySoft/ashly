@@ -70,7 +70,7 @@ fn a_function_prints_with_its_name_when_it_has_one() {
     interpreter.load("(fn greet () 1)").unwrap();
     let Some(Some(Operator::Function(greet))) = interpreter.operators.values.last() else { panic!("a function") };
     let greet = Value::Function(Rc::clone(greet));
-    assert_eq!(format!("{greet} {}", load("(fn () 1)")), "#[function #user/greet] #[function]");
+    assert_eq!(format!("{greet} {}", load("(fn () 1)")), "#[function user:greet] #[function]");
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn a_function_without_a_name_prints_the_named_function_it_is_written_in() {
     let made = "(fn outer () (fn () (fn (x) x))) (fn local () (flet ((step (x) (fn (y) y))) (step 1)))";
     assert_eq!(
         load(&format!("{made} (list (fn (x) x) (call (outer)) (local) (map 'abs (stream 1)))")),
-        "(#[function] #[function in #user/outer] #[function in step] #[stream in #/map])"
+        "(#[function] #[function in outer] #[function in step] #[stream in map])"
     );
 }
 
@@ -91,16 +91,13 @@ fn a_closure_a_local_function_makes_prints_its_name() {
 
 #[test]
 fn a_stream_core_makes_in_a_local_function_prints_the_core_function() {
-    assert_eq!(load("(separate 'even? (stream 3))"), "(#[stream in #/separate] #[stream in #/separate])");
+    assert_eq!(load("(separate 'even? (stream 3))"), "(#[stream in separate] #[stream in separate])");
 }
 
 #[test]
 fn a_stream_prints_as_the_function_it_calls() {
     let made = "(fn counter () (stream (fn (end) end)))";
-    assert_eq!(
-        load(&format!("{made} (list (stream (fn (end) end)) (counter))")),
-        "(#[stream] #[stream in #user/counter])"
-    );
+    assert_eq!(load(&format!("{made} (list (stream (fn (end) end)) (counter))")), "(#[stream] #[stream in counter])");
 }
 
 #[test]
@@ -141,7 +138,7 @@ fn digits_are_ungrouped_in_text() {
         ("(join '(1500 (2000)) :separator \" \")", "1500 (2000)"),
         ("(pad 1500 :start 6)", "  1500"),
         ("(decimals 1500.25 1)", "1500.2"),
-        ("(require (ashly bits)) (#bits/string 0xff00)", "1111111100000000"),
+        ("(require (ashly bits)) (bits:string 0xff00)", "1111111100000000"),
     ] {
         assert_eq!(load(form), format!("\"{text}\""), "{form}");
     }
@@ -150,6 +147,6 @@ fn digits_are_ungrouped_in_text() {
 #[test]
 fn a_stream_core_gives_prints_the_function_called() {
     let forms = "(map 'abs g) (filter 'odd? g) (remove 'odd? g) (take g 1) (take g -1) (drop g 1) (drop g -1) (slice g :to 1) (partition g 2) (chain (list g)) (flatten g) (sort g) (zip g '(a)) (interleave g 'x) (take-while 'odd? g) (drop-while 'odd? g) (take-until 'odd? g) (drop-until 'odd? g) (replace g '(1) '(x)) (stream '(1)) (cut g :at 1)... (separate 'odd? g)...";
-    let expected = "(#[stream in #/map] #[stream in #/filter] #[stream in #/remove] #[stream in #/take] #[stream in #/take] #[stream in #/drop] #[stream in #/drop] #[stream in #/slice] #[stream in #/partition] #[stream in #/chain] #[stream in #/flatten] #[stream in #/sort] #[stream in #/zip] #[stream in #/interleave] #[stream in #/take-while] #[stream in #/drop-while] #[stream in #/take-until] #[stream in #/drop-until] #[stream in #/replace] #[stream in #/stream] #[stream in #/cut] #[stream in #/cut] #[stream in #/separate] #[stream in #/separate])";
+    let expected = "(#[stream in map] #[stream in filter] #[stream in remove] #[stream in take] #[stream in take] #[stream in drop] #[stream in drop] #[stream in slice] #[stream in partition] #[stream in chain] #[stream in flatten] #[stream in sort] #[stream in zip] #[stream in interleave] #[stream in take-while] #[stream in drop-while] #[stream in take-until] #[stream in drop-until] #[stream in replace] #[stream in stream] #[stream in cut] #[stream in cut] #[stream in separate] #[stream in separate])";
     assert_eq!(load(&format!("(let ((g (stream 3))) (list {forms}))")), expected);
 }

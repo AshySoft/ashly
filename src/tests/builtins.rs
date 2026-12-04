@@ -7,15 +7,9 @@ fn call_calls_a_function_object_with_the_arguments_after_it() {
 }
 
 #[test]
-fn call_resolves_a_full_name_to_its_global_function() {
-    assert_eq!(load("(fn f () 'global) (call '#user/f)"), "global");
-    assert_eq!(load("(fn f () 'global) (flet ((f () 'local)) (call '#user/f))"), "global");
-}
-
-#[test]
-fn call_resolves_a_plain_name_only_to_a_core_function() {
-    assert_eq!(load("(fn f () 'global) (call 'f)"), "1:19: undefined function: #/f");
-    assert_eq!(load("(flet ((f () 'local)) (call 'f))"), "1:23: undefined function: #/f");
+fn call_resolves_a_symbol_to_its_global_function() {
+    assert_eq!(load("(fn f () 'global) (call 'f)"), "global");
+    assert_eq!(load("(fn f () 'global) (flet ((f () 'local)) (call 'f))"), "global");
 }
 
 #[test]
@@ -28,11 +22,9 @@ fn call_refuses_a_value_that_names_no_function() {
     for (function, error) in [
         ("1", "not of type :fn, :stream or :symbol: 1"),
         (":first", "not of type :fn, :stream or :symbol: :first"),
-        ("'#user/f", "undefined function: f"),
-        ("'#lib/other/f", "undefined function: #lib/other/f"),
-        ("'/f", "undefined function: #//f"),
-        ("'#other/f", "undefined function: #other/f"),
-        ("'other/f", "another module's name needs its #: #other/f"),
+        ("'f", "undefined function: f"),
+        ("'/f", "undefined function: /f"),
+        ("'other/f", "undefined function: other/f"),
     ] {
         assert_eq!(load(&format!("(call {function})")), format!("1:1: {error}"));
     }
@@ -217,7 +209,6 @@ fn a_prefix_is_a_symbol_or_a_string_that_with_a_count_reads_as_a_plain_name() {
     assert_eq!(load("(gensym :prefix \"a b\")"), "1:1: not a name: \"a b\"");
     assert_eq!(load("(gensym :prefix \"\")"), "1:1: not a name: \"\"");
     assert_eq!(load("(gensym :prefix '-)"), "1:1: not a name: -");
-    assert_eq!(load("(gensym :prefix '#user/a)"), "1:1: not a name: #user/a");
     assert_eq!(load("(gensym :prefix 1)"), "1:1: not of type :symbol, :keyword or :string: 1");
     assert_eq!(load("(gensym 1)"), "1:1: not a keyword: 1");
 }
@@ -429,7 +420,7 @@ fn each_predicate_tells_what_type_tells_of_its_type() {
 
 #[test]
 fn once_calls_its_function_the_first_time_alone() {
-    let counted = "(let ((n 0)) (fn f (x) (set n (+ n 1)) (list x n)) (fn calls () n)) (const g (once '#f))";
+    let counted = "(let ((n 0)) (fn f (x) (set n (+ n 1)) (list x n)) (fn calls () n)) (const g (once 'f))";
     assert_eq!(
         load(&format!("{counted} (list (calls) (call g 'a) (call g 'b) (call g) (calls))")),
         "(0 (a 1) (a 1) (a 1) 1)"
@@ -493,7 +484,10 @@ fn a_composed_form_is_evaluated_once_in_order_and_called_through_call() {
 
 #[test]
 fn compose_calls_cores_call_whatever_the_file_defines() {
-    assert_eq!(load("(fn call (x...) 'mine) (map (compose not (is 3)) '(1 3))"), "(true false)");
+    assert_eq!(
+        load("(shadow (call) :as base) (fn call (x...) 'mine) (map (compose not (is 3)) '(1 3))"),
+        "(true false)"
+    );
 }
 
 #[test]
@@ -533,7 +527,7 @@ fn partials_other_forms_are_evaluated_once_in_order_when_it_is_made() {
 #[test]
 fn partials_function_is_named_as_its_file_reads_it_or_called_through_cores_call() {
     assert_eq!(load("(flet ((twice (x y) (* x y 2))) (call (partial twice 3) 4))"), "24");
-    assert_eq!(load("(fn call (x...) 'mine) (map (partial (is 3)) '(3 4))"), "(true false)");
+    assert_eq!(load("(shadow (call) :as base) (fn call (x...) 'mine) (map (partial (is 3)) '(3 4))"), "(true false)");
     assert_eq!(load("(partial)"), "1:1: malformed partial");
 }
 
@@ -555,8 +549,8 @@ fn every_named_built_in_refuses_exactly_the_positional_counts_outside_its_arity(
     let mut interpreter = interpreter();
     interpreter.load("(require (ashly bits)) (require (ashly math))").unwrap();
     let core = CORE.iter().map(|&(name, builtin)| (name.to_owned(), builtin));
-    let bits = BITS.iter().map(|&(name, builtin)| (format!("#bits/{name}"), builtin));
-    let math = MATH.iter().map(|&(name, builtin)| (format!("#math/{name}"), builtin));
+    let bits = BITS.iter().map(|&(name, builtin)| (format!("bits:{name}"), builtin));
+    let math = MATH.iter().map(|&(name, builtin)| (format!("math:{name}"), builtin));
     for (name, builtin) in core.chain(bits).chain(math) {
         let (least, most) = builtin.arity().unwrap_or_else(|| panic!("{name} has no arity"));
         for count in 0..=5 {

@@ -7,8 +7,10 @@ use super::{LONG, digits, interpreter, load, shown};
 #[test]
 fn string_gives_a_symbols_name() {
     assert_eq!(
-        load("(list (string 'elf) (string 'Elf) (string :elf) (string '#x) (string '+))"),
-        "(\"elf\" \"elf\" \"elf\" \"#user/x\" \"+\")"
+        load(
+            "(require (ashly random)) (list (string 'elf) (string 'Elf) (string :elf) (string 'random:rng) (string '+))"
+        ),
+        "(\"elf\" \"elf\" \"elf\" \"rng\" \"+\")"
     );
     assert_eq!(load("(map (fn (k) (= k (keyword (string k)))) '(:elf :42 :true :a/b))"), "(true true true true)");
 }

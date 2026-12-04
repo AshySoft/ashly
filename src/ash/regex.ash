@@ -1,3 +1,5 @@
+(shadow (find split replace) :as base)
+
 (export find find-all split replace escape)
 
 (fn find (text pattern)

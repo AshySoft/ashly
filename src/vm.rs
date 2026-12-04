@@ -6,18 +6,19 @@ use std::sync::atomic::Ordering;
 use std::{iter, mem};
 
 use crate::analyzer::items;
-use crate::builtins::{Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, same_text, truth};
+use crate::builtins::{self, Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, same_text, truth};
 use crate::change::computed;
 use crate::code::{
     Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Site, Slot, Slow, Tail, Update, Upvalue,
 };
-use crate::error::{CORE_SOURCE, Error, ErrorKind, Fault, Position, home, located};
+use crate::error::{self, Error, ErrorKind, Fault, Position, home, located};
 use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
-use crate::modules::{self, CORE};
+use crate::modules;
 use crate::numbers::{Precision, folded, is_integer, reckoned, step, widened};
 use crate::path::{self, along};
-use crate::printer::{Culprit, culprit, shown_print};
+use crate::printer::{Viewing, culprit, shown_print};
+use crate::reader::is_symbol;
 use crate::record::Record;
 use crate::sleep::{duration, sleep};
 use crate::stack::{Stack, Window};
@@ -459,12 +460,12 @@ impl Interpreter {
         m.catches.truncate(open + 1);
         let catch = m.catches.pop().expect("a try is open");
         m.unwind(&catch);
-        let kind = Value::Keyword(self.symbols.intern(error.kind().name()));
+        let kind = Value::Keyword(self.symbols.keyword(error.kind().name()));
         let message = Value::String(Rc::new(error.message()));
         let place = Value::String(Rc::new(located(error.position, &self.paths)));
         let mut table = Table::sized(3);
         for (key, value) in [("kind", kind.clone()), ("message", message), ("place", place)] {
-            let key = Value::Keyword(self.symbols.intern(key));
+            let key = Value::Keyword(self.symbols.keyword(key));
             table.insert(key, value).expect("a keyword is a key");
         }
         self.machine.stack.extend([Value::Table(Rc::new(table)), kind]);
@@ -477,7 +478,7 @@ impl Interpreter {
         at: Position,
     ) -> Result<Value, Error> {
         let values = iter::once(Value::Function(Rc::clone(function))).chain(arguments.iter().copied().cloned());
-        let name = self.symbols.intern("call");
+        let name = self.symbols.core("call");
         self.run(Rc::new(Code::calling(values.collect(), name, at)))
     }
 
@@ -488,20 +489,17 @@ impl Interpreter {
     fn fail_binding(&self, kind: Fault, called: bool) -> Error {
         let Machine { current, waiting, .. } = &self.machine;
         let call = current.tail_called.or_else(|| waiting.last().map(Frame::at)).filter(|_| called);
-        let kind = if called { self.unfit(&current.code, kind) } else { kind };
+        let kind = if called { unfit(&current.code, kind) } else { kind };
         self.fail_at(kind, call.unwrap_or_else(|| current.at()))
-    }
-
-    fn unfit(&self, code: &Code, kind: Fault) -> Fault {
-        match &code.name {
-            Some(name) if code.core_macro => Fault::Malformed(self.called(name)),
-            _ => kind,
-        }
     }
 
     fn fail_at(&self, kind: Fault, at: Position) -> Error {
         let mut shown = self.places(at);
-        let error = kind.at(shown.next().unwrap_or(at));
+        let at = shown.next().unwrap_or(at);
+        let error = {
+            let _viewing = Viewing::new(Some(self.view(at.source)));
+            kind.at(at)
+        };
         if error.kind() != ErrorKind::Stopped && self.machine.catches.iter().rev().any(|catch| catch.tag.is_none()) {
             return error;
         }
@@ -520,19 +518,8 @@ impl Interpreter {
         self.places(at).next().unwrap_or(at).source
     }
 
-    fn caller(&self) -> Rc<str> {
-        Rc::clone(&self.module(self.calling()).name)
-    }
-
-    fn called(&self, name: &Symbol) -> Culprit {
-        if !name.is_interned() {
-            return culprit(name);
-        }
-        culprit(self.shown(name.name(), &self.caller()))
-    }
-
     fn undefined_function(&self, global: usize) -> Error {
-        self.fail(Fault::UndefinedFunction(self.called(&self.operators.names[global])))
+        self.fail(Fault::UndefinedFunction(culprit(&self.operators.names[global])))
     }
 
     fn steps(&mut self) -> Result<Value, Error> {
@@ -1291,6 +1278,7 @@ impl Interpreter {
             Slow::Print => {
                 let (end, value) = (m.pop(), m.pop());
                 let Value::String(end) = &end else { return Err(self.fail(Fault::NotAString(culprit(&end)))) };
+                let _viewing = Viewing::new(Some(self.view(self.calling())));
                 if let (Some(output), Printing::Shown(left)) = (&mut self.output, self.printing) {
                     let (shown, rest) = shown_print(&value, end, left);
                     output(&shown);
@@ -1360,16 +1348,16 @@ impl Interpreter {
                 let parts = m.builders.pop().expect(BUILDING);
                 m.stack.push(parts.into_iter().rfold(Value::Empty, |rest, first| Value::cons(first, rest, None)));
             }
-            Slow::CallEnd(source, shorthand) => {
+            Slow::ShorthandEnd => {
                 let parts = m.builders.pop().expect(BUILDING);
-                m.stack.push(written(parts, source, shorthand));
+                m.stack.push(written(parts, true));
             }
-            Slow::VectorEnd(source, shorthand) => {
+            Slow::VectorEnd(shorthand) => {
                 let parts = m.builders.pop().expect(BUILDING);
                 let made = match literal(&parts[1..]) {
                     Some(Ok(vector)) => Value::Vector(Rc::new(vector)),
                     Some(Err((_, kind))) => return Err(self.fail(kind)),
-                    None => written(parts, source, shorthand),
+                    None => written(parts, shorthand),
                 };
                 m.stack.push(made);
             }
@@ -1465,7 +1453,7 @@ impl Interpreter {
         let Some(index) =
             m.catches.iter().rposition(|catch| catch.tag.as_ref().is_some_and(|open| Rc::ptr_eq(open, &tag)))
         else {
-            return Err(self.fail(Fault::BlockExited(culprit(tag.name()))));
+            return Err(self.fail(Fault::BlockExited(culprit(&*tag))));
         };
         let catch = m.catches.swap_remove(index);
         m.catches.truncate(index);
@@ -1489,7 +1477,7 @@ impl Interpreter {
         };
         if !takes {
             let named = match &handler {
-                Value::Symbol(name) => self.called(name),
+                Value::Symbol(name) => culprit(name),
                 function => culprit(function),
             };
             return Err(self.fail(Fault::NotTwoArguments(named)));
@@ -1526,7 +1514,8 @@ impl Interpreter {
 
     fn urandom(&mut self) -> Result<(), Error> {
         let count = self.machine.pop();
-        let drawn = urandom::bits(&count).map_err(|kind| self.fail(kind))?;
+        let name = self.symbols.intern(home(error::OS), "urandom");
+        let drawn = urandom::bits(&count, &name).map_err(|kind| self.fail(kind))?;
         self.machine.stack.push(drawn);
         Ok(())
     }
@@ -1564,9 +1553,9 @@ impl Interpreter {
         let start = m.stack.len() - count;
         let (builtin, name) = &m.current.code.builtins[builtin];
         let builtin = *builtin;
-        match computed(builtin, name, &mut m.stack[start..], &mut self.symbols, &mut self.outside) {
+        let name = name.clone();
+        match self.computing(builtin, &name, start) {
             Ok(value) => {
-                self.made(builtin, &value)?;
                 let m = &mut self.machine;
                 m.cut(start);
                 m.stack.push(value);
@@ -1576,12 +1565,22 @@ impl Interpreter {
         }
     }
 
-    fn made(&self, builtin: Builtin, value: &Value) -> Result<(), Error> {
-        match (builtin, value) {
-            (Builtin::Symbol, Value::Symbol(name)) => {
-                self.exposes_now(name, self.calling()).map_err(|kind| self.fail(kind))
+    fn computing(&mut self, builtin: Builtin, name: &Symbol, start: usize) -> Result<Value, Fault> {
+        let arguments = &mut self.machine.stack[start..];
+        if !builtin.prints() {
+            return computed(builtin, name, arguments, &mut self.symbols, &mut self.outside);
+        }
+        let calling = self.calling();
+        let _viewing = Viewing::new(Some(self.view(calling)));
+        match (builtin, &self.machine.stack[start..]) {
+            (Builtin::Symbol, [Value::Symbol(given)]) => {
+                Ok(Value::Symbol(modules::plain(&mut self.symbols, &self.modules, home(calling), given.name())))
             }
-            _ => Ok(()),
+            (Builtin::Symbol, [given]) => {
+                let read = builtins::name(given, is_symbol)?;
+                Ok(Value::Symbol(modules::plain(&mut self.symbols, &self.modules, home(calling), &read)))
+            }
+            _ => computed(builtin, name, &mut self.machine.stack[start..], &mut self.symbols, &mut self.outside),
         }
     }
 
@@ -1597,17 +1596,15 @@ impl Interpreter {
     }
 
     fn lend(&mut self, builtin: usize, count: usize, lent: &[(usize, usize)], base: usize) -> Result<(), Error> {
+        let start = self.machine.stack.len() - count;
+        let (builtin, name) = self.machine.current.code.builtins[builtin].clone();
+        let computed = self.computing(builtin, &name, start);
         let m = &mut self.machine;
-        let start = m.stack.len() - count;
-        let (builtin, name) = &m.current.code.builtins[builtin];
-        let builtin = *builtin;
-        let computed = computed(builtin, name, &mut m.stack[start..], &mut self.symbols, &mut self.outside);
         for &(index, home) in lent {
             m.stack.slots.swap(start + index, base + home);
         }
         match computed {
             Ok(value) => {
-                self.made(builtin, &value)?;
                 let m = &mut self.machine;
                 m.cut(start);
                 m.stack.push(value);
@@ -1693,7 +1690,7 @@ impl Interpreter {
                 self.enter(code, env, count, tail)
             }
             Err(unfit) => {
-                let name = self.called(&self.operators.names[global]);
+                let name = culprit(&self.operators.names[global]);
                 Err(self.fail(match unfit {
                     Unfit::Count => Fault::ArgumentCount(name),
                     Unfit::None(types) => Fault::NoMethod(name, types),
@@ -1719,7 +1716,7 @@ impl Interpreter {
         match methods.add(method, loaded) {
             Ok(()) => Ok(()),
             Err(clash) => {
-                let name = self.called(&self.operators.names[*global]);
+                let name = culprit(&self.operators.names[*global]);
                 Err(self.fail(match clash {
                     Clash::Count(count) => Fault::MethodCount(name, count),
                     Clash::Twice => Fault::DefinedTwice(name),
@@ -1734,11 +1731,7 @@ impl Interpreter {
             Target::Methods(global) => self.enter_method(global, count, tail, false),
             Target::Builtin(builtin, name) => {
                 let start = self.machine.stack.len() - count;
-                let arguments = &mut self.machine.stack[start..];
-                let outside = &mut self.outside;
-                let computed = computed(builtin, &name, arguments, &mut self.symbols, outside);
-                let value = computed.map_err(|kind| self.fail(kind))?;
-                self.made(builtin, &value)?;
+                let value = self.computing(builtin, &name, start).map_err(|kind| self.fail(kind))?;
                 self.machine.cut(start);
                 self.machine.stack.push(value);
                 Ok(())
@@ -1766,8 +1759,8 @@ impl Interpreter {
 
     fn enter_fully(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
         if !accepts(code.required, code.more, count) {
-            let called = code.name.as_ref().map_or_else(|| culprit(code.called()), |name| self.called(name));
-            return Err(self.fail(self.unfit(&code, Fault::ArgumentCount(called))));
+            let called = code.name.as_ref().map_or_else(|| culprit(code.called()), culprit);
+            return Err(self.fail(unfit(&code, Fault::ArgumentCount(called))));
         }
         let cells = code.cells;
         let m = &mut self.machine;
@@ -1866,7 +1859,7 @@ impl Interpreter {
                 return self.expand(&name, start, tail);
             }
             if self.machine.stack.len() == start {
-                return Err(self.fail(Fault::ArgumentCount(culprit(name.name()))));
+                return Err(self.fail(Fault::ArgumentCount(culprit(name))));
             }
             let function = self.machine.extract(start);
             match self.resolve(&function)? {
@@ -1881,11 +1874,10 @@ impl Interpreter {
     fn quickly(&self, start: usize) -> Option<Quick> {
         let function = match self.machine.stack.get(start)? {
             Value::Function(function) => function,
-            Value::Symbol(name) if self.exposes_now(name, self.calling()).is_err() => return None,
             Value::Symbol(name) => match self.operators.get(name) {
                 Some(Operator::Function(function)) => function,
                 Some(_) => return None,
-                None => return self.built_in(name).filter(|builtin| !builtin.calls()).map(Quick::Builtin),
+                None => return name.builtin().filter(|builtin| !builtin.calls()).map(Quick::Builtin),
             },
             _ => return None,
         };
@@ -1897,19 +1889,14 @@ impl Interpreter {
 
     fn expand(&mut self, name: &Symbol, start: usize, tail: bool) -> Result<(), Error> {
         let [form] = &self.machine.stack[start..] else {
-            return Err(self.fail(Fault::ArgumentCount(culprit(name.name()))));
+            return Err(self.fail(Fault::ArgumentCount(culprit(name))));
         };
         let Value::Cons(cell) = form else { return Ok(()) };
         let Value::Symbol(operator) = &cell.first else { return Ok(()) };
         if cell.is_shorthand() {
             return Ok(());
         }
-        let (cell, operator) = (Rc::clone(cell), operator.clone());
-        let written = cell.position().map(|at| at.source);
-        let source = written.or(self.expanding).unwrap_or_else(|| self.calling());
-        let Ok(operator) = self.operator_name(&operator, source) else { return Ok(()) };
-        let Some(Operator::Macro(function)) = self.operators.get(&operator) else { return Ok(()) };
-        self.exposes_now(&operator, source).map_err(|kind| self.fail(kind))?;
+        let Some(Operator::Macro(function)) = self.operators.get(operator) else { return Ok(()) };
         let arguments: Vec<Value> = items(&cell.rest).cloned().collect();
         let (code, env, count) = (Rc::clone(&function.code), function.env.clone(), arguments.len());
         self.machine.stack.truncate(start);
@@ -1923,17 +1910,7 @@ impl Interpreter {
             Value::Symbol(name) => name,
             _ => return Err(self.fail(Fault::NotAFunction(culprit(function)))),
         };
-        self.exposes_now(name, self.calling()).map_err(|kind| self.fail(kind))?;
-        if let Some(target) = self.global(name) {
-            return Ok(target);
-        }
-        let core =
-            self.operator_name(name, CORE_SOURCE).map_err(|kind| self.fail(kind).with_kind(ErrorKind::Undefined))?;
-        self.global(&core).ok_or_else(|| {
-            let own = modules::split(name.name()).is_some() || !self.symbols.holds(name);
-            let name = if own { self.called(name) } else { culprit(modules::full(CORE, name.name())) };
-            self.fail(Fault::UndefinedFunction(name))
-        })
+        self.global(name).ok_or_else(|| self.fail(Fault::UndefinedFunction(culprit(name))))
     }
 
     fn global(&self, name: &Symbol) -> Option<Target> {
@@ -1944,7 +1921,14 @@ impl Interpreter {
             Some(Operator::Methods(_)) => return self.operators.find(name).map(Target::Methods),
             _ => {}
         }
-        self.built_in(name).map(|builtin| Target::Builtin(builtin, name.clone()))
+        name.builtin().map(|builtin| Target::Builtin(builtin, name.clone()))
+    }
+}
+
+fn unfit(code: &Code, kind: Fault) -> Fault {
+    match &code.name {
+        Some(name) if code.core_macro => Fault::Malformed(culprit(name)),
+        _ => kind,
     }
 }
 
@@ -2103,10 +2087,9 @@ fn fill(frame: &mut Window, into: Slot, value: Value) {
     mem::forget(mem::replace(&mut frame[usize::from(into)], value));
 }
 
-fn written(parts: Vec<Value>, source: u32, shorthand: bool) -> Value {
+fn written(parts: Vec<Value>, shorthand: bool) -> Value {
     let mut parts = parts.into_iter();
     let first = parts.next().expect("a form is built with its operator");
     let rest = parts.rfold(Value::Empty, |rest, first| Value::cons(first, rest, None));
-    let at = Position::start(source);
-    Value::placed(first, rest, if shorthand { Spot::Shorthand(at) } else { Spot::Read(at) })
+    Value::placed(first, rest, if shorthand { Spot::Built } else { Spot::Nowhere })
 }

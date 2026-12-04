@@ -24,26 +24,30 @@ fn loaded(text: &str) -> String {
 
 #[test]
 fn pkg_loads_a_packages_main_file_in_the_module_path() {
-    assert_eq!(loaded("(require (pkg random)) (list #random/where #random/foo)"), r#"("random main" "random foo")"#);
-    assert_eq!(loaded("(require (pkg random)) '#random/where"), "#pkg/random/main/where");
-    assert_eq!(loaded("(require (pkg random/foo)) '#foo/where"), "#pkg/random/foo/where");
+    assert_eq!(loaded("(require (pkg random)) (list random:where random:foo)"), r#"("random main" "random foo")"#);
+    let mut interpreter = at(Some(MODULES));
+    assert_eq!(interpreter.require("(pkg random)").ok().as_deref(), Some("pkg/random/main"));
+    assert_eq!(interpreter.require("(pkg random/foo)").ok().as_deref(), Some("pkg/random/foo"));
     assert_eq!(loaded("(require (pkg loose))"), "1:1: no module pkg/loose");
     assert_eq!(loaded("(require (pkg nope/foo))"), "1:1: no module pkg/nope/foo");
 }
 
 #[test]
 fn a_directorys_main_comes_before_a_file_of_its_name_at_any_depth() {
-    let text = "(require (pkg random/generators/xoshiro)) (list #xoshiro/where '#xoshiro/where)";
-    assert_eq!(loaded(text), r#"("xoshiro main" #pkg/random/generators/xoshiro/main/where)"#);
+    assert_eq!(loaded("(require (pkg random/generators/xoshiro)) xoshiro:where"), r#""xoshiro main""#);
+    let required = at(Some(MODULES)).require("(pkg random/generators/xoshiro)");
+    assert_eq!(required.ok().as_deref(), Some("pkg/random/generators/xoshiro/main"));
 }
 
 #[test]
 fn a_file_in_the_module_path_is_a_packages_module_however_it_is_reached() {
     let mut interpreter = at(Some(MODULES));
-    let relative = interpreter.load_file(format!("{MODULES}/random/other.ash"), "(require foo) '#foo/where");
-    assert_eq!(shown(relative), "#pkg/random/foo/where");
-    let loose = interpreter.load_file(format!("{MODULES}/loose.ash"), "'#where");
-    assert_eq!(in_files(&shown(loose)), "#{paths/modules/loose}/where");
+    let relative = interpreter.load_file(format!("{MODULES}/random/other.ash"), "(require foo) 'foo:where");
+    assert_eq!(shown(relative), "foo:where");
+    assert_eq!(interpreter.require("(pkg random/foo)").ok().as_deref(), Some("pkg/random/foo"));
+    let loose = interpreter.load_file(format!("{MODULES}/loose.ash"), "'where");
+    assert_eq!(in_files(&shown(loose)), "where");
+    assert_eq!(in_files(&interpreter.module_of(format!("{MODULES}/loose.ash"))), "{paths/modules/loose}");
     assert_eq!(interpreter.module_of(format!("{MODULES}/random/main.ash")), "pkg/random/main");
 }
 
@@ -66,10 +70,9 @@ fn an_errors_place_writes_a_packages_file_joined_to_the_module_path_as_given() {
     let root = "target/tests/module_paths/places";
     let _ = fs::remove_dir_all(root);
     fs::create_dir_all(format!("{root}/game/util")).unwrap();
-    fs::write(format!("{root}/game/main.ash"), "(require util/fails)\n(export run)\n(fn run () (#fails/fail))")
-        .unwrap();
+    fs::write(format!("{root}/game/main.ash"), "(require util/fails)\n(export run)\n(fn run () (fails:fail))").unwrap();
     fs::write(format!("{root}/game/util/fails.ash"), "(export fail)\n(fn fail () (first ()))").unwrap();
-    let error = shown(at(Some(&format!("{root}/./"))).load("(require (pkg game))\n(#game/run)"));
+    let error = shown(at(Some(&format!("{root}/./"))).load("(require (pkg game))\n(game:run)"));
     let expected = format!(
         "{root}/./game/util/fails.ash:2:13: first of ()\n  called from {root}/./game/main.ash:3:12\n  called from 2:1"
     );
@@ -91,7 +94,7 @@ fn a_modules_file_is_found_only_where_its_path_writes_the_name_exactly() {
         let error = load(&format!("(require (pkg {path}))")).expect_err(path);
         assert_eq!((error.kind(), error.message()), (ErrorKind::Module, format!("no module {module}")));
     }
-    assert_eq!(shown(load("(require (pkg tools/sort-fast)) (#sort-fast/f)")), "2");
+    assert_eq!(shown(load("(require (pkg tools/sort-fast)) (sort-fast:f)")), "2");
     let from = |text: &str| at(Some(root)).load_file(format!("{root}/main.ash"), text).map_err(|error| error.message());
     assert!(from("(require dice)").is_err_and(|error| error.starts_with("no module ")));
     assert!(from("(require sub/x)").is_err_and(|error| error.starts_with("no module ")));
@@ -115,25 +118,25 @@ fn a_relative_variable_refuses_every_pkg_path_until_the_host_names_a_module_path
     let error = interpreter.load("(require (pkg random))").unwrap_err();
     let refused = "ASHLY_MODULE_PATH is not an absolute path: code/ashly".to_owned();
     assert_eq!((error.kind(), error.message()), (ErrorKind::Module, refused));
-    assert_eq!(shown(interpreter.load("(require (ashly os)) #os/module-path")), "false");
+    assert_eq!(shown(interpreter.load("(require (ashly os)) os:module-path")), "false");
     interpreter.register("host", "(export n) (const n 1)").unwrap();
-    assert_eq!(shown(interpreter.load("(require (pkg host)) #host/n")), "1");
+    assert_eq!(shown(interpreter.load("(require (pkg host)) host:n")), "1");
     interpreter.set_module_path(Some(PathBuf::from(MODULES)));
-    assert_eq!(shown(interpreter.load("(require (pkg random)) #random/where")), r#""random main""#);
+    assert_eq!(shown(interpreter.load("(require (pkg random)) random:where")), r#""random main""#);
     interpreter.set_module_path(None);
     assert_eq!(shown(interpreter.load("(require (pkg loose))")), "1:1: no module path: pkg/loose");
 }
 
 #[test]
 fn the_runner_and_module_paths_are_absolute() {
-    let text = "(require (ashly os)) (list #os/runner-dir #os/runner-file #os/module-path)";
+    let text = "(require (ashly os)) (list os:runner-dir os:runner-file os:module-path)";
     let working = slashed(&env::current_dir().unwrap());
     let program = slashed(&env::current_exe().unwrap());
     let ran = shown(at(Some(MODULES)).load(text)).replace(&program, "P").replace(&working, "W");
     assert_eq!(ran, format!(r#"("W" "P" "W/{MODULES}")"#));
-    let rooted = at(Some(&format!("{MODULES}/random/../"))).load("(require (ashly os)) #os/module-path");
+    let rooted = at(Some(&format!("{MODULES}/random/../"))).load("(require (ashly os)) os:module-path");
     assert_eq!(shown(rooted), format!(r#""{working}/{MODULES}""#));
-    assert_eq!(shown(at(None).load("(require (ashly os)) #os/module-path")), "false");
+    assert_eq!(shown(at(None).load("(require (ashly os)) os:module-path")), "false");
 }
 
 #[test]

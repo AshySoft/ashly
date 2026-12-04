@@ -101,11 +101,11 @@
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 40 2</span><span>)</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly hello.ash</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">Hello from a file</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">42</span></span></code></pre>
-<p>Words after <code>--</code> on the command line go to the script, which <a href="https://ashyo-ai.github.io/ashly/standard-library/#arguments"><code>#os/arguments</code></a> gives as a list of strings:</p>
+<p>Words after <code>--</code> on the command line go to the script, which <a href="https://ashyo-ai.github.io/ashly/standard-library/#arguments"><code>os:arguments</code></a> gives as a list of strings:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="greet.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly os))</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">for</span><span> (name (</span><span style="color: #91A0B1;">#os/</span><span>arguments))</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">for</span><span> (name (</span><span style="color: #91A0B1;">os:</span><span>arguments))</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #ABC4F9;">print</span><span> (</span><span style="color: #ABC4F9;">string</span><span style="color: #83DC97;"> &quot;Hail, &quot;</span><span> name)))</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">length</span><span> (</span><span style="color: #91A0B1;">#os/</span><span>arguments))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly greet.ash -- elf </span><span style="color: #83DC97;">&quot;elf king&quot;</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">length</span><span> (</span><span style="color: #91A0B1;">os:</span><span>arguments))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly greet.ash -- elf </span><span style="color: #83DC97;">&quot;elf king&quot;</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">Hail, elf</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">Hail, elf king</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">2</span></span></code></pre>
@@ -115,7 +115,7 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">3</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> area</span><span> (w h)</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #ABC4F9;">*</span><span> w h))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/area</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">area</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (area </span><span style="color: #F6AB6B;">3 4</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">12</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (area </span><span style="color: #F6AB6B;">3</span><span>)</span><span style="color: #7D8792;">   ; one argument short</span></span>
@@ -139,7 +139,7 @@
 <p>A clone of the repository builds the static Linux binary instead, when Rust's <code>x86_64-unknown-linux-musl</code> target and the <code>musl-gcc</code> compiler wrapper are installed. The <code>musl-tools</code> package on Debian and Ubuntu holds the wrapper.</p>
 <p>If you use Emacs, the <a rel="external" href="https://github.com/ashyo-ai/ashly.el">Emacs package</a> lives in a repository of its own. Point its <code>ashly-program</code> setting at your <code>ashly</code>, unless it is already on your <code>PATH</code>.</p>
 <h2 id="types"><a class="zola-anchor" href="#types" aria-label="Anchor link for: types">Types</a></h2>
-<p>Every value has a type, and <a href="https://ashyo-ai.github.io/ashly/core-reference/#type"><code>type</code></a> tells you which. Core's types are keywords, which start with a colon. A type you define yourself goes by its full name:</p>
+<p>Every value has a type, and <a href="https://ashyo-ai.github.io/ashly/core-reference/#type"><code>type</code></a> tells you which. Core's types are keywords, which start with a colon. A type you define yourself is a symbol, and a vector's type is a list of <code>vector</code> and the type of what it holds:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span style="color: #F6AB6B;"> 1.5</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">:float64</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span style="color: #83DC97;"> &quot;elf&quot;</span><span>)</span></span>
@@ -147,9 +147,11 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span> &#39;(</span><span style="color: #F6AB6B;">1 2</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">:list</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">record</span><span style="color: #CBA1FA;"> point</span><span> x y)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/point</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">point</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span> (point </span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 1</span><span style="color: #ABC4F9;"> :y</span><span style="color: #F6AB6B;"> 2</span><span>))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/point</span></span></code></pre>
+<span class="giallo-l"><span style="color: #C3C8CC;">point</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span> [</span><span style="color: #F6AB6B;">1 2</span><span>])</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">(vector :int64)</span></span></code></pre>
 <p>The sections below go through the types, how one value becomes another, and the groups that let you talk about several types at once.</p>
 <h3 id="primitive-types"><a class="zola-anchor" href="#primitive-types" aria-label="Anchor link for: primitive-types">Primitive Types</a></h3>
 <p>Integers can be any size. <code>type</code> gives the narrowest width that holds one, so the type it reports grows with the number. Past 64 bits it is a <code>:bigint</code>:</p>
@@ -197,14 +199,14 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">[:uint8 1 2]</span></span></code></pre>
 <p>A <a href="https://ashyo-ai.github.io/ashly/core-reference/#record">record</a> holds named fields. <code>record</code> defines the type and a function of the same name that makes one, taking each field as a keyword argument. You read a field with <code>get</code> and the same keyword:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (point </span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 1</span><span style="color: #ABC4F9;"> :y</span><span style="color: #F6AB6B;"> 2</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#[user/point :x 1 :y 2]</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#[point :x 1 :y 2]</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">get</span><span> (point </span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 1</span><span style="color: #ABC4F9;"> :y</span><span style="color: #F6AB6B;"> 2</span><span>)</span><span style="color: #ABC4F9;"> :x</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">1</span></span></code></pre>
 <p>Functions and streams are values too. Neither can be written back as text, so they print in brackets:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (x) x)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#[function]</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">stream</span><span style="color: #F6AB6B;"> 3</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#[stream in #/stream]</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#[stream in stream]</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span> (</span><span style="color: #ABC4F9;">stream</span><span style="color: #F6AB6B;"> 3</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">:stream</span></span></code></pre><h3 id="explicit-conversion"><a class="zola-anchor" href="#explicit-conversion" aria-label="Anchor link for: explicit-conversion">Explicit Conversion</a></h3>
 <p>When you want a value of another type, you ask for it by name. <code>int</code> truncates a float toward zero, and <code>float64</code> makes a float of an integer:</p>
@@ -264,20 +266,20 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">(:float :int)</span></span></code></pre>
 <p>Core's groups are <code>:int</code>, <code>:float</code>, <code>:number</code>, <code>:vector</code>, <code>:sequence</code>, <code>:collection</code> and <code>:series</code>. You make your own with <a href="https://ashyo-ai.github.io/ashly/core-reference/#type-group"><code>type-group</code></a>, and use it wherever a type goes, in <code>type?</code> and in a <a href="https://ashyo-ai.github.io/ashly/manual/#methods">method</a>'s parameters:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">record</span><span style="color: #CBA1FA;"> circle</span><span> r)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/circle</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">circle</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">record</span><span style="color: #CBA1FA;"> square</span><span> side)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/square</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">square</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">type-group</span><span style="color: #CBA1FA;"> shape</span><span> circle square)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/shape</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type?</span><span> (circle </span><span style="color: #ABC4F9;">:r</span><span style="color: #F6AB6B;"> 1</span><span>) &#39;</span><span style="color: #91A0B1;">#</span><span>shape)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">shape</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type?</span><span> (circle </span><span style="color: #ABC4F9;">:r</span><span style="color: #F6AB6B;"> 1</span><span>) &#39;shape)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type?</span><span> (point </span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 0</span><span style="color: #ABC4F9;"> :y</span><span style="color: #F6AB6B;"> 0</span><span>) &#39;</span><span style="color: #91A0B1;">#</span><span>shape)</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type?</span><span> (point </span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 0</span><span style="color: #ABC4F9;"> :y</span><span style="color: #F6AB6B;"> 0</span><span>) &#39;shape)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">false</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">group-types</span><span> &#39;</span><span style="color: #91A0B1;">#</span><span>shape)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">(#user/circle #user/square)</span></span></code></pre>
-<p>The quoted <code>'#shape</code> names your own group, as the <a href="https://ashyo-ai.github.io/ashly/manual/#modules">Modules</a> section explains. Written plainly, <code>'shape</code> names no type at all:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type?</span><span> (circle </span><span style="color: #ABC4F9;">:r</span><span style="color: #F6AB6B;"> 1</span><span>) &#39;shape)</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: not a type: shape</span></span></code></pre><h2 id="symbols"><a class="zola-anchor" href="#symbols" aria-label="Anchor link for: symbols">Symbols</a></h2>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">group-types</span><span> &#39;shape)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">(circle square)</span></span></code></pre>
+<p>A symbol names a type only once <code>record</code> or <code>type-group</code> has defined it, and <code>type?</code> refuses one that names nothing:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type?</span><span> (circle </span><span style="color: #ABC4F9;">:r</span><span style="color: #F6AB6B;"> 1</span><span>) &#39;triangle)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: not a type: triangle</span></span></code></pre><h2 id="symbols"><a class="zola-anchor" href="#symbols" aria-label="Anchor link for: symbols">Symbols</a></h2>
 <p>A symbol is a name, and also a value you can pass around and compare. Quoting one with <code>'</code> gives you the symbol itself rather than what it names. The reader writes symbols in lower case, so case never makes two symbols different:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;elf</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">elf</span></span>
@@ -290,14 +292,19 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">:hp</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">symbol? :hp</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span></code></pre>
-<p><code>#</code> before a name says which module it belongs to. At the REPL your own names belong to <code>user</code>, so <code>'#greet</code> reads as <code>#user/greet</code>.</p>
-<h3 id="allowed-names"><a class="zola-anchor" href="#allowed-names" aria-label="Anchor link for: allowed-names">Allowed Names</a></h3>
+<p>Every symbol but a keyword belongs to a module. A plain name is core's symbol when core has it, as <code>map</code> and <code>first</code>, and otherwise a symbol of the module reading it, which at the REPL is <code>user</code>. So <code>'map</code> is the same symbol in every file, while <code>'greet</code> written in two files is two symbols. A name with a colon after its first letter is a symbol of a module the file <a href="https://ashyo-ai.github.io/ashly/manual/#modules">required</a>, written with the name the <code>require</code> gave it:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly random))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;</span><span style="color: #91A0B1;">random:</span><span>rng</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">random:rng</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">=</span><span> &#39;greet &#39;greet)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span></code></pre><h3 id="allowed-names"><a class="zola-anchor" href="#allowed-names" aria-label="Anchor link for: allowed-names">Allowed Names</a></h3>
 <p>Any token that doesn't read as a number reads as a symbol, so names can hold characters many languages reserve for operators:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span> &#39;elf-king &#39;1+ &#39;/= &#39;ok? &#39;&lt;-)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(elf-king 1+ /= ok? &lt;-)</span></span></code></pre>
-<p>A few rules keep the reader unambiguous. A colon may only start a keyword. <code>#</code> stands only before a name, to give its module, or before a colon and a name, to make a fresh symbol no other equals, as <a href="https://ashyo-ai.github.io/ashly/core-reference/#gensym"><code>gensym</code></a> does. A name ending in <code>...</code> reads as the name followed by <code>...</code>, which spreads it in a call. No name ends in a dot except <code>...</code> itself, so a dot at the end of a name always means spreading. <code>true</code> and <code>false</code> read as the two booleans, so neither is a symbol:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;a:b</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:2: unreadable token: a:b</span></span>
+<p>A few rules keep the reader unambiguous. A colon starts a keyword, or stands once inside a name, after a module's name, so no name holds another. <code>#</code> stands only before a colon and a name, to make a fresh symbol no other equals, as <a href="https://ashyo-ai.github.io/ashly/core-reference/#gensym"><code>gensym</code></a> does. A name ending in <code>...</code> reads as the name followed by <code>...</code>, which spreads it in a call. No name ends in a dot except <code>...</code> itself, so a dot at the end of a name always means spreading. <code>true</code> and <code>false</code> read as the two booleans, so neither is a symbol:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;</span><span style="color: #91A0B1;">a:</span><span>b:c</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:2: unreadable token: a:b:c</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;done.</span></span>
 <span class="giallo-l"><span style="color: #F75D59;">1:2: unreadable token: done.</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">symbol?</span><span> &#39;</span><span style="color: #F6AB6B;">true</span><span>)</span></span>
@@ -306,7 +313,7 @@
 <span class="giallo-l"><span style="color: #F75D59;">1:1: not a name: &quot;a b&quot;</span></span></code></pre><h2 id="variables"><a class="zola-anchor" href="#variables" aria-label="Anchor link for: variables">Constants and Variables</a></h2>
 <p><a href="https://ashyo-ai.github.io/ashly/core-reference/#const"><code>const</code></a> gives a name to a value for the module. Code written below it uses the value in place of the name, and <code>set</code> refuses to change it:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> gold 100</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/gold</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">gold</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">+</span><span> gold </span><span style="color: #F6AB6B;">50</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">150</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">set</span><span> gold </span><span style="color: #F6AB6B;">150</span><span>)</span></span>
@@ -325,9 +332,9 @@
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> make-counter</span><span> ()</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">let</span><span> ((n </span><span style="color: #F6AB6B;">0</span><span>))</span></span>
 <span class="giallo-l"><span>          (</span><span style="color: #44A5FF;">fn</span><span> () (</span><span style="color: #44A5FF;">inc</span><span> n))))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/make-counter</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">make-counter</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> tick</span><span> (make-counter))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/tick</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">tick</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">call</span><span> tick)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">1</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">call</span><span> tick)</span></span>
@@ -335,7 +342,7 @@
 <p>A named function defined inside a <code>let</code> at the top of a file closes over it the same way, so only the functions written there can change the value:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((last-id </span><span style="color: #F6AB6B;">0</span><span>))</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> next-id</span><span> () (</span><span style="color: #44A5FF;">inc</span><span> last-id)))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/next-id</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">next-id</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span> (next-id) (next-id))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(1 2)</span></span></code></pre><h2 id="operators"><a class="zola-anchor" href="#operators" aria-label="Anchor link for: operators">Operators</a></h2>
 <p>Every form in Ashly is a list whose first element names an operator. Most operators are functions, whose arguments are evaluated before the call. Special forms and macros decide for themselves which of their parts to evaluate, and when:</p>
@@ -347,7 +354,7 @@
 <h3 id="special-forms"><a class="zola-anchor" href="#special-forms" aria-label="Anchor link for: special-forms">Special Forms</a></h3>
 <p>Special forms are the language's own building blocks. <code>if</code> takes a test, a value, more tests and values, and an else value last:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> gold 160</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/gold</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">gold</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">&gt;</span><span> gold </span><span style="color: #F6AB6B;">100</span><span>) &#39;rich &#39;poor)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">rich</span></span></code></pre>
 <p><code>case</code> picks a clause by a value, and a value no clause holds is an error:</p>
@@ -379,12 +386,12 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span></code></pre><h3 id="functions"><a class="zola-anchor" href="#functions" aria-label="Anchor link for: functions">Functions</a></h3>
 <p><a href="https://ashyo-ai.github.io/ashly/core-reference/#fn"><code>fn</code></a> with a name defines a global function. Its parameters take the arguments by position, and a call with the wrong number of them is an error:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> hit</span><span> (hp damage) (</span><span style="color: #ABC4F9;">-</span><span> hp damage))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/hit</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">hit</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (hit </span><span style="color: #F6AB6B;">10 3</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">7</span></span></code></pre>
 <p>A keyword parameter has a default, used when the call leaves it out. A call passes one as the keyword and its value, and a keyword the function doesn't take is an error:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> heal</span><span> (hp </span><span style="color: #ABC4F9;">:by</span><span style="color: #F6AB6B;"> 5</span><span style="color: #ABC4F9;"> :max</span><span style="color: #F6AB6B;"> 20</span><span>) (</span><span style="color: #ABC4F9;">min</span><span> (</span><span style="color: #ABC4F9;">+</span><span> hp by) max))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/heal</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">heal</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (heal </span><span style="color: #F6AB6B;">10</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">15</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (heal </span><span style="color: #F6AB6B;">18</span><span>)</span></span>
@@ -395,26 +402,26 @@
 <span class="giallo-l"><span style="color: #F75D59;">1:1: unknown keyword: :power</span></span></code></pre>
 <p>A rest parameter, written with three dots after its name, takes every argument left over as a list:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> total</span><span> (first-score scores</span><span style="color: #44A5FF;">...</span><span>) (</span><span style="color: #ABC4F9;">+</span><span> first-score scores</span><span style="color: #44A5FF;">...</span><span>))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/total</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">total</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (total </span><span style="color: #F6AB6B;">1 2 3</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">6</span></span></code></pre>
-<p><code>fn</code> without a name makes a function on the spot. You hand it to another function, or call it with <code>call</code>. To hand over a named function, quote its name. Core's functions go by their plain names, and yours by <code>#</code> and the name:</p>
+<p><code>fn</code> without a name makes a function on the spot. You hand it to another function, or call it with <code>call</code>. To hand over a named function, quote its name, as you would write it in a call:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">map</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (x) (</span><span style="color: #ABC4F9;">*</span><span> x x)) &#39;(</span><span style="color: #F6AB6B;">1 2 3</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(1 4 9)</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">filter</span><span> &#39;even? &#39;(</span><span style="color: #F6AB6B;">1 2 3 4</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(2 4)</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> double</span><span> (n) (</span><span style="color: #ABC4F9;">*</span><span> n </span><span style="color: #F6AB6B;">2</span><span>))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/double</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">map</span><span> &#39;</span><span style="color: #91A0B1;">#</span><span>double &#39;(</span><span style="color: #F6AB6B;">1 2 3</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">double</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">map</span><span> &#39;double &#39;(</span><span style="color: #F6AB6B;">1 2 3</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(2 4 6)</span></span></code></pre>
 <p>A function's body is a block of its name, so <code>return</code> can leave it early:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> first-big</span><span> (xs) (</span><span style="color: #44A5FF;">for</span><span> (x xs) (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">&gt;</span><span> x </span><span style="color: #F6AB6B;">10</span><span>) (</span><span style="color: #44A5FF;">return</span><span> first-big x) ()))</span><span style="color: #F6AB6B;"> false</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/first-big</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">first-big</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (first-big &#39;(</span><span style="color: #F6AB6B;">4 15 30</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">15</span></span></code></pre><h3 id="streams"><a class="zola-anchor" href="#streams" aria-label="Anchor link for: streams">Streams</a></h3>
 <p>A stream gives one value at a time, when it is asked for the next. <a href="https://ashyo-ai.github.io/ashly/core-reference/#stream"><code>stream</code></a> makes one from a series, <code>next</code> asks it for a value, and <code>collect</code> gathers the rest into a list. Once a stream has given everything, it is used up:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> numbers</span><span> (</span><span style="color: #ABC4F9;">stream</span><span style="color: #F6AB6B;"> 5</span><span>))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/numbers</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">numbers</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">next</span><span> numbers)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">0</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">next</span><span> numbers)</span></span>
@@ -422,23 +429,23 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">collect</span><span> numbers)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(2 3 4)</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">next</span><span> numbers)</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: no next item: #[stream in #/stream]</span></span></code></pre>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: no next item: #[stream in stream]</span></span></code></pre>
 <p>Given a function of one argument, <code>stream</code> calls it for each value. The function gives back its argument when it has nothing more, so a function that never does makes a stream that never ends. <code>take</code> asks for only as many values as you want, and <code>collect</code> gathers them:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> powers-of-two</span><span> ()</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">let</span><span> ((n </span><span style="color: #F6AB6B;">1</span><span>))</span></span>
 <span class="giallo-l"><span>          (</span><span style="color: #ABC4F9;">stream</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (end) (</span><span style="color: #44A5FF;">let</span><span> ((now n)) (</span><span style="color: #44A5FF;">set</span><span> n (</span><span style="color: #ABC4F9;">*</span><span> n </span><span style="color: #F6AB6B;">2</span><span>)) now)))))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/powers-of-two</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">powers-of-two</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">collect</span><span> (</span><span style="color: #ABC4F9;">take</span><span> (powers-of-two)</span><span style="color: #F6AB6B;"> 5</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(1 2 4 8 16)</span></span></code></pre>
 <p>Functions that go over a series, such as <code>map</code> and <code>take</code>, give a stream when you give them one. Nothing runs until a value is asked for, so they work on endless streams too:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">take</span><span> (</span><span style="color: #ABC4F9;">map</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (x) (</span><span style="color: #ABC4F9;">+</span><span> x </span><span style="color: #F6AB6B;">1</span><span>)) (powers-of-two))</span><span style="color: #F6AB6B;"> 3</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#[stream in #/take]</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#[stream in take]</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">collect</span><span> (</span><span style="color: #ABC4F9;">take</span><span> (</span><span style="color: #ABC4F9;">map</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (x) (</span><span style="color: #ABC4F9;">+</span><span> x </span><span style="color: #F6AB6B;">1</span><span>)) (powers-of-two))</span><span style="color: #F6AB6B;"> 3</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(2 3 5)</span></span></code></pre><h3 id="macros"><a class="zola-anchor" href="#macros" aria-label="Anchor link for: macros">Macros</a></h3>
 <p>A <a href="https://ashyo-ai.github.io/ashly/core-reference/#macro">macro</a> receives its arguments as code, unevaluated, and returns the code to run in their place. A backquote template builds that code: <code>,</code> puts a value in, and <code>,@</code> splices in the elements of a list:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">macro</span><span style="color: #FFBD34;"> unless</span><span> (test body</span><span style="color: #44A5FF;">...</span><span>)</span></span>
 <span class="giallo-l"><span>        `(</span><span style="color: #44A5FF;">if</span><span> ,test </span><span style="color: #F6AB6B;">false</span><span> (</span><span style="color: #44A5FF;">begin</span><span> ,@body)))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/unless</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">unless</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (unless </span><span style="color: #F6AB6B;">false</span><span> &#39;ran)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">ran</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (unless </span><span style="color: #F6AB6B;">true</span><span> &#39;ran)</span></span>
@@ -450,7 +457,7 @@
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">macro</span><span style="color: #FFBD34;"> swap</span><span> (a b)</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">with-gensyms</span><span> (temp)</span></span>
 <span class="giallo-l"><span>          `(</span><span style="color: #44A5FF;">let</span><span> ((,temp ,a)) (</span><span style="color: #44A5FF;">set</span><span> ,a ,b ,b ,temp))))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/swap</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">swap</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((x </span><span style="color: #F6AB6B;">1</span><span>) (y </span><span style="color: #F6AB6B;">2</span><span>))</span></span>
 <span class="giallo-l"><span>        (swap x y)</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #ABC4F9;">list</span><span> x y))</span></span>
@@ -492,12 +499,12 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">map</span><span> (</span><span style="color: #44A5FF;">fn</span><span> ((key value)) value) {hp </span><span style="color: #F6AB6B;">10</span><span> mp </span><span style="color: #F6AB6B;">3</span><span>})</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(10 3)</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> distance</span><span> ((x1 y1) (x2 y2)) (</span><span style="color: #ABC4F9;">+</span><span> (</span><span style="color: #ABC4F9;">abs</span><span> (</span><span style="color: #ABC4F9;">-</span><span> x2 x1)) (</span><span style="color: #ABC4F9;">abs</span><span> (</span><span style="color: #ABC4F9;">-</span><span> y2 y1))))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/distance</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">distance</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (distance &#39;(</span><span style="color: #F6AB6B;">0 0</span><span>) &#39;(</span><span style="color: #F6AB6B;">3 4</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">7</span></span></code></pre><h3 id="sequence-spreading"><a class="zola-anchor" href="#sequence-spreading" aria-label="Anchor link for: sequence-spreading">Sequence Spreading</a></h3>
 <p>Three dots after an argument spread the elements of a list or a vector into the call, each as an argument of its own. You can spread anywhere among the arguments, and more than once:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> scores</span><span> &#39;(</span><span style="color: #F6AB6B;">3 9 4</span><span>))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/scores</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">scores</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">max</span><span> scores</span><span style="color: #44A5FF;">...</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">9</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span style="color: #F6AB6B;"> 0</span><span> scores</span><span style="color: #44A5FF;">...</span><span style="color: #F6AB6B;"> 10</span><span>)</span></span>
@@ -505,29 +512,29 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">max</span><span> [</span><span style="color: #F6AB6B;">1 7 2</span><span>]</span><span style="color: #44A5FF;">...</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">7</span></span></code></pre>
 <p>To call a function held as a value with arguments in a list, spread them into <code>call</code>:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">call</span><span> &#39;</span><span style="color: #91A0B1;">#</span><span>distance (</span><span style="color: #ABC4F9;">list</span><span> &#39;(</span><span style="color: #F6AB6B;">0 0</span><span>) &#39;(</span><span style="color: #F6AB6B;">1 1</span><span>))</span><span style="color: #44A5FF;">...</span><span>)</span></span>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">call</span><span> &#39;distance (</span><span style="color: #ABC4F9;">list</span><span> &#39;(</span><span style="color: #F6AB6B;">0 0</span><span>) &#39;(</span><span style="color: #F6AB6B;">1 1</span><span>))</span><span style="color: #44A5FF;">...</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">2</span></span></code></pre>
 <p>A table spreads too, as its keys and values in order. Spread into a call, a table of keywords gives its keyword arguments, so a table can make a record:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">record</span><span style="color: #CBA1FA;"> point</span><span> x y)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/point</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">point</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> where</span><span> {</span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 3</span><span style="color: #ABC4F9;"> :y</span><span style="color: #F6AB6B;"> 4</span><span>})</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/where</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">where</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (point where</span><span style="color: #44A5FF;">...</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#[user/point :x 3 :y 4]</span></span></code></pre>
+<span class="giallo-l"><span style="color: #C3C8CC;">#[point :x 3 :y 4]</span></span></code></pre>
 <p>A backquote template spreads with <code>,@</code> instead:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> `(scores ,@scores)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(scores 3 9 4)</span></span></code></pre><h2 id="methods"><a class="zola-anchor" href="#methods" aria-label="Anchor link for: methods">Methods</a></h2>
 <p>A function can have several methods, each written for the arguments it fits. A call runs the method closest to its arguments. Here one <code>area</code> function handles two kinds of shape:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">record</span><span style="color: #CBA1FA;"> circle</span><span> r)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/circle</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">circle</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">record</span><span style="color: #CBA1FA;"> square</span><span> side)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/square</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">square</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly math))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> area</span><span> ([c circle]) (</span><span style="color: #ABC4F9;">*</span><span style="color: #91A0B1;"> #math/</span><span>pi (</span><span style="color: #ABC4F9;">get</span><span> c </span><span style="color: #ABC4F9;">:r</span><span>) (</span><span style="color: #ABC4F9;">get</span><span> c </span><span style="color: #ABC4F9;">:r</span><span>)))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/area</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> area</span><span> ([c circle]) (</span><span style="color: #ABC4F9;">*</span><span style="color: #91A0B1;"> math:</span><span>pi (</span><span style="color: #ABC4F9;">get</span><span> c </span><span style="color: #ABC4F9;">:r</span><span>) (</span><span style="color: #ABC4F9;">get</span><span> c </span><span style="color: #ABC4F9;">:r</span><span>)))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">area</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> area</span><span> ([s square]) (</span><span style="color: #ABC4F9;">*</span><span> (</span><span style="color: #ABC4F9;">get</span><span> s </span><span style="color: #ABC4F9;">:side</span><span>) (</span><span style="color: #ABC4F9;">get</span><span> s </span><span style="color: #ABC4F9;">:side</span><span>)))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/area</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">area</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (area (square </span><span style="color: #ABC4F9;">:side</span><span style="color: #F6AB6B;"> 3</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">9</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (area (circle </span><span style="color: #ABC4F9;">:r</span><span style="color: #F6AB6B;"> 1</span><span>))</span></span>
@@ -539,34 +546,34 @@
 <h3 id="type-matching"><a class="zola-anchor" href="#type-matching" aria-label="Anchor link for: type-matching">Type Matching</a></h3>
 <p>When several methods fit, the closer one runs. A type is closer than a group that holds it, and any bracket is closer than a parameter without one:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> describe</span><span> ([n </span><span style="color: #ABC4F9;">:int</span><span>])</span><span style="color: #83DC97;"> &quot;an integer&quot;</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/describe</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">describe</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> describe</span><span> ([n </span><span style="color: #ABC4F9;">:number</span><span>])</span><span style="color: #83DC97;"> &quot;a number&quot;</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/describe</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">describe</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> describe</span><span> (x)</span><span style="color: #83DC97;"> &quot;something else&quot;</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/describe</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">describe</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span> (describe </span><span style="color: #F6AB6B;">3</span><span>) (describe </span><span style="color: #F6AB6B;">2.5</span><span>) (describe </span><span style="color: #83DC97;">&quot;elf&quot;</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(&quot;an integer&quot; &quot;a number&quot; &quot;something else&quot;)</span></span></code></pre>
 <p>The arguments are compared from left to right, and the first one on which two methods differ decides. Here both methods fit, and the first argument picks:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> mix</span><span> ([a </span><span style="color: #ABC4F9;">:int</span><span>] b) &#39;int-first)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/mix</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">mix</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> mix</span><span> (a [b </span><span style="color: #ABC4F9;">:int</span><span>]) &#39;int-second)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/mix</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">mix</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (mix </span><span style="color: #F6AB6B;">1 2</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">int-first</span></span></code></pre>
 <p>Integer widths such as <code>:uint8</code> are refused in brackets, since an integer changes width as it grows. Use <code>:int</code>, <code>:number</code> or a group of your own.</p>
 <h3 id="value-matching"><a class="zola-anchor" href="#value-matching" aria-label="Anchor link for: value-matching">Value Matching</a></h3>
 <p><code>(is value)</code> in brackets fits an argument equal to that value, and a value is closer than any type. That lets you write the special case of a function as a method of its own:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> factorial</span><span> ([n (is </span><span style="color: #F6AB6B;">0</span><span>)])</span><span style="color: #F6AB6B;"> 1</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/factorial</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">factorial</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> factorial</span><span> (n) (</span><span style="color: #ABC4F9;">*</span><span> n (factorial (</span><span style="color: #ABC4F9;">-</span><span> n </span><span style="color: #F6AB6B;">1</span><span>))))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/factorial</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">factorial</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (factorial </span><span style="color: #F6AB6B;">10</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">3_628_800</span></span></code></pre>
 <p>A symbol in <code>is</code> is quoted, as it is anywhere else you mean the symbol itself:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> greet</span><span> ([who (is &#39;boss)])</span><span style="color: #83DC97;"> &quot;Welcome back.&quot;</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/greet</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">greet</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> greet</span><span> (who) (</span><span style="color: #ABC4F9;">string</span><span style="color: #83DC97;"> &quot;Hello, &quot;</span><span> who </span><span style="color: #83DC97;">&quot;.&quot;</span><span>))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/greet</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">greet</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span> (greet &#39;boss) (greet </span><span style="color: #83DC97;">&quot;guard&quot;</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(&quot;Welcome back.&quot; &quot;Hello, guard.&quot;)</span></span></code></pre><h2 id="modules"><a class="zola-anchor" href="#modules" aria-label="Anchor link for: modules">Modules</a></h2>
 <p>Every file is a module, and <a href="https://ashyo-ai.github.io/ashly/core-reference/#require"><code>require</code></a> loads another module for the file it stands in. Here is a package, a directory holding a <code>main.ash</code> and the files it uses:</p>
@@ -575,28 +582,33 @@
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> shout</span><span> (text) (</span><span style="color: #ABC4F9;">up-case</span><span> text))</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> whisper</span><span> (text) (</span><span style="color: #ABC4F9;">down-case</span><span> text))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="game/main.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> text)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> intro)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #91A0B1;">#text/</span><span>greeting))</span></span></code></pre>
-<p><code>(require text)</code> in <code>game/main.ash</code> loads <code>text.ash</code> from the same directory and names the module <code>text</code> in the file that requires it. You reach its names with <code>#</code>, that name, a slash and the name, as <code>#text/shout</code>. <code>:as</code> gives the module another name in place of its path's last part, as <code>(require text :as t)</code> for <code>#t/shout</code>. A file's <code>require</code> forms stand at its top, before its other forms.</p>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">text:</span><span>shout </span><span style="color: #91A0B1;">text:</span><span>greeting))</span></span></code></pre>
+<p><code>(require text)</code> in <code>game/main.ash</code> loads <code>text.ash</code> from the same directory and names the module <code>text</code> in the file that requires it. You reach its names by that name, a colon and the name, as <code>text:shout</code>. <code>:as</code> gives the module another name in place of its path's last part, as <code>(require text :as t)</code> for <code>t:shout</code>. A file's <code>require</code> forms stand at its top, before its other forms.</p>
 <p>The REPL starts in an empty module of its own, <code>user</code>. With <code>game</code> in your module path, which <a href="https://ashyo-ai.github.io/ashly/manual/#module-paths">below</a> explains, the prompt reaches the package with <code>pkg</code>:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (pkg game))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#game/</span><span>intro)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">&quot;HELLO&quot;</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#game/</span><span>missing)</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: undefined function: #pkg/game/main/missing</span></span></code></pre>
-<p>Every module has a name, the same wherever you see it, and another module's names print with it. <code>pkg/game/main</code> is the <code>main.ash</code> of the package <code>game</code>, <code>user</code> the prompt's module, and <code>ashly/random</code> a module of the <a href="https://ashyo-ai.github.io/ashly/standard-library/">standard library</a>, which comes with Ashly and loads with <code>ashly</code>:</p>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">game:</span><span>intro)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">&quot;HELLO&quot;</span></span></code></pre>
+<p>Every module has a name, the same wherever you see it. <code>pkg/game/main</code> is the <code>main.ash</code> of the package <code>game</code>, <code>user</code> the prompt's module, and <code>ashly/random</code> a module of the <a href="https://ashyo-ai.github.io/ashly/standard-library/">standard library</a>, which comes with Ashly and loads with <code>ashly</code>. Another module's symbol prints with the name your <code>require</code> gave its module, and with the module's own name where you gave it none:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly random))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span> (</span><span style="color: #91A0B1;">#random/</span><span>rng))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#ashly/random/rng</span></span></code></pre>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span> (</span><span style="color: #91A0B1;">random:</span><span>rng))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">random:rng</span></span></code></pre>
 <p>A module offers only the names its <a href="https://ashyo-ai.github.io/ashly/core-reference/#export"><code>export</code></a> lists. Every other name it defines is its own, and naming one from another module is an error, in code or quoted:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (pkg game/text))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#text/</span><span>whisper </span><span style="color: #83DC97;">&quot;HI&quot;</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: private: #pkg/game/text/whisper</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;</span><span style="color: #91A0B1;">#text/</span><span>whisper</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: private: #pkg/game/text/whisper</span></span></code></pre>
-<p>Inside a file, a plain name means a local variable, then the file's own definition, then core's, and <code>#/</code> always means core's.</p>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">text:</span><span>whisper </span><span style="color: #83DC97;">&quot;HI&quot;</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:2: private: text:whisper</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;</span><span style="color: #91A0B1;">text:</span><span>whisper</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:2: private: text:whisper</span></span></code></pre>
+<p>A plain name that core has means core's in every module, so defining one is an error. <a href="https://ashyo-ai.github.io/ashly/core-reference/#shadow"><code>shadow</code></a>, standing among a file's <code>require</code> forms, makes some of core's names the file's own, and its <code>:as</code> name reaches core's:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">shadow</span><span> (max)</span><span style="color: #ABC4F9;"> :as</span><span> base)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> max</span><span> (xs) (</span><span style="color: #91A0B1;">base:</span><span>max xs</span><span style="color: #44A5FF;">...</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">max</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">max</span><span> &#39;(</span><span style="color: #F6AB6B;">3 9 4</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">9</span></span></code></pre>
+<p>A module that requires this file reaches its <code>max</code> by the name it gave the module, as <code>stats:max</code>, and its own plain <code>max</code> is still core's.</p>
 <h3 id="module-paths"><a class="zola-anchor" href="#module-paths" aria-label="Anchor link for: module-paths">Where Modules Are Found</a></h3>
 <p>The path in a <code>require</code> says where its module is, so a path always means one module:</p>
 <table><thead><tr><th>Written</th><th>Found</th></tr></thead><tbody>
@@ -605,7 +617,7 @@
 <tr><td><code>(pkg game/dice)</code></td><td>In the module path, as <code>game/dice/main.ash</code>, else <code>game/dice.ash</code></td></tr>
 <tr><td><code>dice</code>, <code>util/dice</code></td><td>Below the requiring file's directory, as <code>dice.ash</code> and <code>util/dice.ash</code></td></tr>
 </tbody></table>
-<p>The module path is the directory holding your packages, each a directory of its own. It is <code>ashly/modules</code> in the data directory <a href="https://ashyo-ai.github.io/ashly/standard-library/#os-dirs"><code>#os/data-dir</code></a> gives, so on Linux <code>~/.local/share/ashly/modules</code> unless <code>$XDG_DATA_HOME</code> says otherwise. Set <code>ASHLY_MODULE_PATH</code> to use another directory, or name one for a single run with <code>ashly -M</code>. <a href="https://ashyo-ai.github.io/ashly/standard-library/#os-runner"><code>#os/module-path</code></a> tells a script which one it has. A <code>.ash</code> file lying in the module path itself belongs to no package, so no <code>require</code> reaches it.</p>
+<p>The module path is the directory holding your packages, each a directory of its own. It is <code>ashly/modules</code> in the data directory <a href="https://ashyo-ai.github.io/ashly/standard-library/#os-dirs"><code>os:data-dir</code></a> gives, so on Linux <code>~/.local/share/ashly/modules</code> unless <code>$XDG_DATA_HOME</code> says otherwise. Set <code>ASHLY_MODULE_PATH</code> to use another directory, or name one for a single run with <code>ashly -M</code>. <a href="https://ashyo-ai.github.io/ashly/standard-library/#os-runner"><code>os:module-path</code></a> tells a script which one it has. A <code>.ash</code> file lying in the module path itself belongs to no package, so no <code>require</code> reaches it.</p>
 <p>A plain path is found from the directory of the file that writes it and never above it, so a script you download finds the files that came with it, whatever directory you run it from. The files you give <code>ashly</code> may lie anywhere, and a later one reaches an earlier one by requiring it. Text with no file, as at the <code>user</code> prompt or given with <code>-e</code>, reaches <code>ashly</code> and <code>pkg</code> modules alone. A file in the module path is named as its package's module, as <code>pkg/game/text</code>, however it is reached, and any other file by its whole path in braces, as <code>{/home/you/scripts/tool}</code>, which the prompt shows without its braces.</p>
 <p>A module's file is found only when its path is written on disk exactly as the <code>require</code> writes it, letter case included. A name always reads in lower case, so <code>(require dice)</code> loads <code>dice.ash</code> and never <code>Dice.ash</code>, even on macOS and Windows, which would open either file by either name. That way a tree of modules that loads on one system loads on every other. For the same reason the names Windows keeps for its devices, <code>con</code>, <code>prn</code>, <code>aux</code>, <code>nul</code>, <code>com1</code> to <code>com9</code> and <code>lpt1</code> to <code>lpt9</code>, name no module on any system.</p>
 <h2 id="language-tips"><a class="zola-anchor" href="#language-tips" aria-label="Anchor link for: language-tips">Language Tips</a></h2>
@@ -616,17 +628,17 @@
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> greeting</span><span style="color: #83DC97;"> &quot;hello&quot;</span><span>)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> shout</span><span> (text) (</span><span style="color: #ABC4F9;">up-case</span><span> text))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="game/main.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> text)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> intro)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #91A0B1;">#text/</span><span>greeting))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (pkg game))</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">text:</span><span>shout </span><span style="color: #91A0B1;">text:</span><span>greeting))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (pkg game))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">in-module</span><span> &#39;game)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">pkg/game/main&gt;</span><span> (intro)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;HELLO&quot;</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">pkg/game/main&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #83DC97;">&quot;changed&quot;</span><span>))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#pkg/game/main/intro</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">pkg/game/main&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">text:</span><span>shout </span><span style="color: #83DC97;">&quot;changed&quot;</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">intro</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">pkg/game/main&gt;</span><span> (</span><span style="color: #ABC4F9;">in-module</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#game/</span><span>intro)</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">game:</span><span>intro)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;CHANGED&quot;</span></span></code></pre>
 <p>A module loads once, so a later <code>require</code> of it loads nothing. Loading a file again with the Emacs package's load command runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The <a rel="external" href="https://github.com/ashyo-ai/ashly.el">Emacs package</a> does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.</p>
 <h3 id="performance-traps"><a class="zola-anchor" href="#performance-traps" aria-label="Anchor link for: performance-traps">Performance Traps</a></h3>
@@ -634,14 +646,14 @@
 <p>Recursion that isn't in tail position uses a level of depth for every call, and the <code>ashly</code> command stops it at 100,000 levels. Carry the result in a parameter, so the call is the last thing the function does and runs as a loop:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> sum-to</span><span> (n </span><span style="color: #ABC4F9;">:total</span><span style="color: #F6AB6B;"> 0</span><span>)</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">=</span><span> n </span><span style="color: #F6AB6B;">0</span><span>) total (sum-to (</span><span style="color: #ABC4F9;">-</span><span> n </span><span style="color: #F6AB6B;">1</span><span>)</span><span style="color: #ABC4F9;"> :total</span><span> (</span><span style="color: #ABC4F9;">+</span><span> total n))))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/sum-to</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">sum-to</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (sum-to </span><span style="color: #F6AB6B;">1000000</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">500_000_500_000</span></span></code></pre>
 <p>Collecting a stream that never ends never finishes, so <code>take</code> a number of values first:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> powers-of-two</span><span> ()</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">let</span><span> ((n </span><span style="color: #F6AB6B;">1</span><span>))</span></span>
 <span class="giallo-l"><span>          (</span><span style="color: #ABC4F9;">stream</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (end) (</span><span style="color: #44A5FF;">let</span><span> ((now n)) (</span><span style="color: #44A5FF;">set</span><span> n (</span><span style="color: #ABC4F9;">*</span><span> n </span><span style="color: #F6AB6B;">2</span><span>)) now)))))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/powers-of-two</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">powers-of-two</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">collect</span><span> (</span><span style="color: #ABC4F9;">take</span><span> (powers-of-two)</span><span style="color: #F6AB6B;"> 4</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(1 2 4 8)</span></span></code></pre>
 <p>A list is reached from its front, so <code>length</code>, <code>nth</code> and <code>append</code> go through the elements before the place they need. When you reach elements by position, use a vector. When you build a list in a loop, put each element on the front with <code>cons</code> and reverse the list once at the end:</p>

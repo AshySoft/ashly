@@ -1,5 +1,5 @@
-(export count helper ready use quoted calling wrap nested built named local maker counted)
-(const count 1)
+(export tally helper ready use quoted calling wrap nested built named local maker counted)
+(const tally 1)
 (fn helper (x) (list 'lib x))
 (fn ready () true)
 (macro use (x) `(helper ,x))
@@ -11,4 +11,4 @@
 (macro named () `(,'helper 3))
 (macro local (x) `(flet ((helper (y) (list 'local y))) (helper ,x)))
 (macro maker (name) `(macro ,name (x) `(helper ,x)))
-(macro counted () `(list count #count))
+(macro counted () `(list tally tally))

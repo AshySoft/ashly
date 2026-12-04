@@ -1,9 +1,10 @@
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use crate::builtins::{equal, shown_type, type_of};
+use crate::builtins::{equal, type_of, written_type};
 use crate::groups::Groups;
 use crate::modules::USER;
+use crate::printer::{Culprit, culprit, listed as listing};
 use crate::value::{Function, Symbol, Symbols, Value};
 use crate::vector::Item;
 
@@ -42,8 +43,8 @@ enum Found {
 
 pub(crate) enum Unfit {
     Count,
-    None(String),
-    Neither(String),
+    None(Culprit),
+    Neither(Box<[Culprit; 3]>),
 }
 
 pub(crate) enum Clash {
@@ -188,11 +189,11 @@ impl Methods {
             Found::One(method) => *method,
             Found::Ordered(methods) => match methods.iter().find(fits) {
                 Some(method) => *method,
-                None => return Err(Unfit::None(listed(&types(arguments, symbols)))),
+                None => return Err(Unfit::None(listed(&types(arguments, symbols), symbols))),
             },
             Found::Tied(methods) => {
                 let fitting: Vec<usize> = methods.iter().filter(fits).copied().collect();
-                self.closest(&fitting, &types(arguments, symbols), &symbols.groups)?
+                self.closest(&fitting, &types(arguments, symbols), symbols)?
             }
         };
         Ok((&self.held[chosen].function, settled))
@@ -207,7 +208,7 @@ impl Methods {
         let found = if fitting.iter().any(by_value) {
             self.ordered(fitting, &owns, &symbols.groups)
         } else {
-            Found::One(self.closest(&fitting, &owns, &symbols.groups)?)
+            Found::One(self.closest(&fitting, &owns, symbols)?)
         };
         if self.known.len() == MOST_KNOWN {
             self.known.clear();
@@ -251,8 +252,9 @@ impl Methods {
         }
     }
 
-    fn closest(&self, fitting: &[usize], owns: &[Symbol], groups: &Groups) -> Result<usize, Unfit> {
-        let &[mut best, ref others @ ..] = fitting else { return Err(Unfit::None(listed(owns))) };
+    fn closest(&self, fitting: &[usize], owns: &[Symbol], symbols: &Symbols) -> Result<usize, Unfit> {
+        let groups = &symbols.groups;
+        let &[mut best, ref others @ ..] = fitting else { return Err(Unfit::None(listed(owns, symbols))) };
         for &other in others {
             if matches!(self.compare(other, best, owns, groups), Ok(Ordering::Greater)) {
                 best = other;
@@ -260,8 +262,8 @@ impl Methods {
         }
         for &other in fitting.iter().filter(|&&other| other != best) {
             if let Err((name, outer)) = self.compare(best, other, owns, groups) {
-                let clash = format!("{}: neither {} nor {}", listed(owns), name.name(), outer.name());
-                return Err(Unfit::Neither(clash));
+                let [name, outer] = [name, outer].map(|group| culprit(written_type(&group, symbols)));
+                return Err(Unfit::Neither(Box::new([listed(owns, symbols), name, outer])));
             }
         }
         Ok(best)
@@ -299,11 +301,6 @@ fn kind_of(value: &Value) -> u64 {
     }
 }
 
-fn listed(types: &[Symbol]) -> String {
-    let names: Vec<String> = types.iter().map(shown_type).collect();
-    match names.as_slice() {
-        [] => String::new(),
-        [one] => one.clone(),
-        [others @ .., last] => format!("{} and {last}", others.join(", ")),
-    }
+fn listed(types: &[Symbol], symbols: &Symbols) -> Culprit {
+    listing(types.iter().map(|name| written_type(name, symbols)).collect())
 }

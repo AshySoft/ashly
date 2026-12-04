@@ -1,15 +1,17 @@
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::fmt::{self, Debug, Display, Formatter, Write};
 use std::rc::Rc;
 
 use crate::analyzer::items;
 use crate::code::Within;
 use crate::embedding::HostValue;
+use crate::modules::{View, shown_module};
 use crate::reader::{BACKQUOTE, HISTORY, QUOTE, RECENT, UNINTERNED, VECTOR};
 use crate::record::Record;
 use crate::strings::write_text;
 use crate::table::Table;
-use crate::value::{Cons, Float, Float32, Function, Symbol, Value};
+use crate::value::{CORE_HOME, Cons, Float, Float32, Function, Symbol, Value};
 use crate::vector::{Element, Item, Vector, literal};
 
 enum Piece<'a> {
@@ -22,6 +24,33 @@ enum Piece<'a> {
 const WIDTH: usize = 100;
 pub(crate) const QUOTA: usize = 10_000;
 
+thread_local! {
+    static VIEW: RefCell<Option<Rc<View>>> = const { RefCell::new(None) };
+}
+
+#[must_use]
+pub(crate) struct Viewing(Option<Rc<View>>);
+
+impl Viewing {
+    pub(crate) fn new(view: Option<Rc<View>>) -> Self {
+        Self(VIEW.replace(view))
+    }
+}
+
+impl Drop for Viewing {
+    fn drop(&mut self) {
+        VIEW.set(self.0.take());
+    }
+}
+
+impl View {
+    fn prefix<'a>(&'a self, symbol: &'a Symbol) -> Option<&'a str> {
+        let home = symbol.home()?;
+        let plain = home == self.own || (home == CORE_HOME && !self.shadows.contains(symbol.name()));
+        (!plain).then(|| self.names.get(&home).map_or_else(|| shown_module(symbol.module()), |name| name))
+    }
+}
+
 #[derive(Debug)]
 pub struct Culprit(Blamed);
 
@@ -29,19 +58,30 @@ pub struct Culprit(Blamed);
 pub(crate) enum Blamed {
     Text(String),
     Value(Value),
+    Listed(Vec<Value>),
 }
 
 impl Display for Culprit {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let named = |value: &Value| {
+            let mut out = Out::new(false);
+            let _ = out.part(&Part::Value(Cow::Borrowed(value)), true, 0);
+            out.text
+        };
         match &self.0 {
             Blamed::Text(text) => f.write_str(text),
-            Blamed::Value(value) => {
-                let mut out = Out::new(false);
-                let _ = out.part(&Part::Value(Cow::Borrowed(value)), true, 0);
-                f.write_str(&out.text)
-            }
+            Blamed::Value(value) => f.write_str(&named(value)),
+            Blamed::Listed(values) => match values.iter().map(named).collect::<Vec<_>>().as_slice() {
+                [] => Ok(()),
+                [one] => f.write_str(one),
+                [others @ .., last] => write!(f, "{} and {last}", others.join(", ")),
+            },
         }
     }
+}
+
+pub(crate) fn listed(values: Vec<Value>) -> Culprit {
+    Culprit(Blamed::Listed(values))
 }
 
 impl Display for Value {
@@ -57,6 +97,12 @@ impl Debug for Value {
 }
 
 impl Debug for Symbol {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write_symbol(self, f)
+    }
+}
+
+impl Display for Symbol {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write_symbol(self, f)
     }
@@ -95,9 +141,6 @@ fn write_function(function: &Function, f: &mut Formatter<'_>) -> fmt::Result {
             write!(f, "#[{kind} ")?;
             write_symbol(name, f)?;
             f.write_char(']')
-        }
-        (None, Some(Within::Global(name))) if !name.name().starts_with('#') && name.is_interned() => {
-            write!(f, "#[{kind} in #/{}]", name.name())
         }
         (None, Some(Within::Global(name) | Within::Local(name))) => {
             write!(f, "#[{kind} in ")?;
@@ -150,8 +193,8 @@ impl Value {
                 Self::Vector(vector) => elements(vector, f, groups),
                 Self::Record(record) => {
                     fields(record, &mut pending);
-                    pending.push(Piece::Text(record.made_as.path()));
-                    f.write_str("#[")
+                    f.write_str("#[")?;
+                    write_symbol(&record.made_as.name, f)
                 }
                 Self::String(string) => quoted_string(string, f),
                 Self::Function(function) => write_function(function, f),
@@ -214,6 +257,7 @@ pub struct Shown<'a>(pub &'a HostValue);
 
 impl Display for Shown<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let _viewing = Viewing::new(self.0.view());
         f.write_str(&Out::new(true).whole(&Part::Value(Cow::Borrowed(self.0.value()))))
     }
 }
@@ -475,7 +519,7 @@ fn shape(value: &Value) -> Shape<'_> {
         }
         Value::Vector(vector) => Shape::Group("[", vector_parts(vector), "]"),
         Value::Record(record) => {
-            let mut parts = vec![Part::Text(Cow::Borrowed(record.made_as.path()))];
+            let mut parts = vec![Part::Value(Cow::Owned(Value::Symbol(record.made_as.name.clone())))];
             parts.extend(record_fields(record));
             Shape::Group("#[", parts, "]")
         }
@@ -511,7 +555,7 @@ fn vector_parts(vector: &Vector) -> Vec<Part<'_>> {
     let mut parts = match vector.item() {
         Item::Number(element) if typed => vec![Part::Text(Cow::Owned(format!(":{}", element.name())))],
         Item::Number(_) => Vec::new(),
-        Item::Record(made_as) => vec![Part::Text(Cow::Borrowed(made_as.name.name()))],
+        Item::Record(made_as) => vec![Part::Value(Cow::Owned(Value::Symbol(made_as.name.clone())))],
     };
     parts.extend(vector.values().map(|value| match value {
         Value::Record(record) => Part::Inner(record),
@@ -586,7 +630,7 @@ fn elements(vector: &Vector, f: &mut Formatter<'_>, groups: bool) -> fmt::Result
     match vector.item() {
         Item::Number(element) if typed => write!(f, ":{}", element.name())?,
         Item::Number(_) => {}
-        Item::Record(made_as) => f.write_str(made_as.name.name())?,
+        Item::Record(made_as) => write_symbol(&made_as.name, f)?,
     }
     for (at, value) in vector.values().enumerate() {
         if typed || at > 0 {
@@ -639,13 +683,20 @@ fn all_dots(value: &Value) -> bool {
 }
 
 pub(crate) fn is_vector(first: &Value) -> bool {
-    matches!(first, Value::Symbol(operator) if operator.is_interned() && operator.name() == VECTOR)
+    matches!(first, Value::Symbol(operator) if operator.is_core_named(VECTOR))
 }
 
 fn write_symbol(symbol: &Symbol, f: &mut impl Write) -> fmt::Result {
     if !symbol.is_interned() {
         f.write_str(UNINTERNED)?;
     }
+    VIEW.with_borrow(|view| {
+        let prefix = match view {
+            Some(view) => view.prefix(symbol),
+            None => symbol.home().map(|_| shown_module(symbol.module())),
+        };
+        prefix.map_or(Ok(()), |prefix| write!(f, "{prefix}:"))
+    })?;
     f.write_str(symbol.name())
 }
 
@@ -654,8 +705,8 @@ pub(crate) fn short_form(cell: &Cons) -> Option<(&'static str, &Value)> {
         return None;
     };
     let prefix = match (operator.is_interned(), operator.name()) {
-        (true, QUOTE) => "'",
-        (true, BACKQUOTE) => "`",
+        (true, QUOTE) if operator.is_core() => "'",
+        (true, BACKQUOTE) if operator.is_core() => "`",
         (false, RECENT) => RECENT,
         (false, HISTORY) => HISTORY,
         _ => return None,

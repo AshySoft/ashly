@@ -2,10 +2,9 @@ use std::borrow::Cow;
 use std::mem;
 use std::rc::Rc;
 
-use crate::builtins::{equal, is_of, shown_type};
+use crate::builtins::{equal, is_of, written_type};
 use crate::error::Fault;
 use crate::mappings;
-use crate::modules;
 use crate::printer::{Culprit, culprit};
 use crate::reader::DEPTH_LIMIT;
 use crate::value::{Pending, Symbol, Symbols, Value, dismantle, set_aside};
@@ -101,13 +100,9 @@ impl Type {
         self.bytes = count.saturating_mul(item.bytes()).saturating_add(at);
         (self.align, self.depth) = (self.align.max(align), self.depth.max(depth + 1));
         if self.depth > DEPTH_LIMIT || self.bytes > BYTES_LIMIT {
-            return Err(Fault::RecordTooLarge(culprit(modules::plain_part(self.name.name()))));
+            return Err(Fault::RecordTooLarge(culprit(&self.name)));
         }
         Ok(at)
-    }
-
-    pub(crate) fn path(&self) -> &str {
-        self.name.name().trim_start_matches(modules::OWN)
     }
 
     pub(crate) fn bytes(&self) -> usize {
@@ -201,7 +196,7 @@ impl Spot {
     fn written(&self, value: &Value, start: usize, symbols: &mut Symbols) -> Result<Written, Fault> {
         match self {
             Self::Value(at, Some(kind)) if !is_of(value, kind, symbols) => {
-                Err(Fault::NotA(shown_type(kind), culprit(value)))
+                Err(Fault::NotA(culprit(written_type(kind, symbols)), culprit(value)))
             }
             Self::Value(at, _) => Ok(Written::Value(*at, value.clone())),
             Self::One(item, at) => item.written(value, start + at),
@@ -440,7 +435,7 @@ pub(crate) fn gathered(item: &Item, bytes: &[u8], count: usize) -> Value {
 pub(crate) fn inlined<'a>(value: &'a Value, made_as: &Rc<Type>) -> Result<&'a Rc<Record>, Fault> {
     match value {
         Value::Record(record) if record.is_a(made_as) => Ok(record),
-        _ => Err(Fault::NotA(made_as.name.name().to_owned(), culprit(value))),
+        _ => Err(Fault::NotA(culprit(&made_as.name), culprit(value))),
     }
 }
 

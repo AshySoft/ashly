@@ -117,7 +117,7 @@ fn matched(captures: &Captures<str>, start: usize, symbols: &mut Symbols) -> Val
         ("groups", Value::listed(groups.collect::<Vec<_>>())),
     ];
     for (key, value) in entries {
-        table.insert(Value::Keyword(symbols.intern(key)), value).expect("a keyword is a key");
+        table.insert(Value::Keyword(symbols.keyword(key)), value).expect("a keyword is a key");
     }
     Value::Table(Rc::new(table))
 }

@@ -12,9 +12,9 @@ fn a_typed_field_left_out_takes_its_types_zero() {
     let vectors = "(v (vector :uint8)) (w (vector :uint8 3)) (n (vector :int8 n0 n1))";
     assert_eq!(
         load(&format!("(record p {fields} {vectors}) (p)")),
-        "#[user/p :x 0 :f 0.0 :g 0.0 :i 0 :s \"\" :l () :t {} :b false :v [:uint8] :w [:uint8 0 0 0] :n [:int8 0 0]]"
+        "#[p :x 0 :f 0.0 :g 0.0 :i 0 :s \"\" :l () :t {} :b false :v [:uint8] :w [:uint8 0 0 0] :n [:int8 0 0]]"
     );
-    assert_eq!(load("(record p (n (vector :int8 n0 n1))) (p :n1 5)"), "#[user/p :n [:int8 0 5]]");
+    assert_eq!(load("(record p (n (vector :int8 n0 n1))) (p :n1 5)"), "#[p :n [:int8 0 5]]");
 }
 
 #[test]
@@ -52,26 +52,23 @@ fn a_field_takes_a_record_type_not_of_numbers_and_a_group() {
     each(&[
         (
             &format!("{types} (record p (o orc)) (list (p) (p :o (orc :hp 5)))"),
-            "(#[user/p :o #[user/orc :hp 1]] #[user/p :o #[user/orc :hp 5]])",
+            "(#[p :o #[orc :hp 1]] #[p :o #[orc :hp 5]])",
         ),
         (
             &format!("{types} (record p (c creature)) (list (p :c (elf)) (p :c 5))"),
-            "1:116: not of type #user/creature: 5, in field :c",
+            "1:116: not of type creature: 5, in field :c",
         ),
     ]);
 }
 
 #[test]
 fn a_field_of_a_record_type_takes_the_record_its_defaults_make() {
-    let next = "(let ((k 0)) (fn next () (set k (+ k 1))))";
+    let next = "(let ((k 0)) (fn counter () (set k (+ k 1))))";
     each(&[
+        ("(record q (y :uint8)) (record p (a q) (b (vector q 2))) (p)", "#[p :a #[q :y 0] :b [q #[:y 0] #[:y 0]]]"),
         (
-            "(record q (y :uint8)) (record p (a q) (b (vector q 2))) (p)",
-            "#[user/p :a #[user/q :y 0] :b [#user/q #[:y 0] #[:y 0]]]",
-        ),
-        (
-            &format!("{next} (record q (y :uint8 :default (next))) (record p (a q)) (list (p) (p))"),
-            "(#[user/p :a #[user/q :y 1]] #[user/p :a #[user/q :y 2]])",
+            &format!("{next} (record q (y :uint8 :default (counter))) (record p (a q)) (list (p) (p))"),
+            "(#[p :a #[q :y 1]] #[p :a #[q :y 2]])",
         ),
     ]);
 }

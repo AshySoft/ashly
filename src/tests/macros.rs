@@ -36,7 +36,7 @@ fn a_macro_never_replaces_a_definition_of_the_file_using_it() {
 
 #[test]
 fn call_does_not_resolve_a_macro() {
-    assert_eq!(load("(macro m () 1) (call '#user/m)"), "1:16: undefined function: m");
+    assert_eq!(load("(macro m () 1) (call 'm)"), "1:16: undefined function: m");
 }
 
 #[test]
@@ -243,8 +243,8 @@ fn once_only_evaluates_forms_once_and_in_order() {
 #[test]
 fn once_only_gives_its_last_form_around_fresh_symbols() {
     assert_eq!(load("(macro m (x) (once-only (x) (list x) `(list ,x ,x))) (m (+ 1 2))"), "(3 3)");
-    assert_eq!(load("(macro m () (once-only () '(+ 1 2))) (list (expand '(#m)) (m))"), "((let () (+ 1 2)) 3)");
-    let taken = "(let (((_ ((symbol form)) (_ x y)) (expand '(#m (f) (g))))) (list form x (= symbol y)))";
+    assert_eq!(load("(macro m () (once-only () '(+ 1 2))) (list (expand '(m)) (m))"), "((let () (+ 1 2)) 3)");
+    let taken = "(let (((_ ((symbol form)) (_ x y)) (expand '(m (f) (g))))) (list form x (= symbol y)))";
     assert_eq!(load(&format!("(macro m (x y) (once-only (y) `(list ,x ,y))) {taken}")), "((g) (f) true)");
 }
 

@@ -13,11 +13,11 @@ user> (+ 1 2)
 3
 ```
 
-You define a function with `fn`. Defining one prints its full name, which starts with the module it belongs to. At the REPL that module is `user`:
+You define a function with `fn`, and defining one prints the name it defined:
 
 ```ashly-repl
 user> (fn greet (name) (string "Hello, " name "!"))
-#user/greet
+greet
 user> (greet "elf")
 "Hello, elf!"
 ```
@@ -26,7 +26,7 @@ Values never change once they are made. A function that looks like it changes a 
 
 ```ashly-repl
 user> (const stats {hp 10 mp 3})
-#user/stats
+stats
 user> (put stats 'hp 5)
 {hp 5 mp 3}
 user> stats   ; the table you made is untouched
@@ -66,12 +66,12 @@ A file's top-level values are constants, defined with `const`, and there is no `
 
 ```ashly-repl
 user> (const limit 3)
-#user/limit
+limit
 user> (set limit 4)
 1:1: constant: limit
 user> (let ((count 0))
         (fn hit () (inc count)))
-#user/hit
+hit
 user> (list (hit) (hit))
 (1 2)
 ```
@@ -105,7 +105,7 @@ user> (pow 2 100)
 
 ```ashly-repl
 user> (fn grade (score) (if (>= score 90) 'a (>= score 80) 'b 'c))
-#user/grade
+grade
 user> (list (grade 95) (grade 85) (grade 40))
 (a b c)
 user> (let ((hp 10) (half (/ hp 2))) half)
@@ -116,15 +116,15 @@ A rest parameter is written with three dots after its name, and a keyword parame
 
 ```ashly-repl
 user> (fn shout (words...) (join (map 'up-case words) :separator " "))
-#user/shout
+shout
 user> (shout "an" "orc" "appears")
 "AN ORC APPEARS"
 user> (fn tag (name :open "<" :close ">") (string open name close))
-#user/tag
+tag
 user> (tag "b" :open "[" :close "]")
 "[b]"
 user> (const parts '(1 2 3))
-#user/parts
+parts
 user> (+ parts...)
 6
 ```
@@ -133,11 +133,11 @@ A call in tail position is guaranteed to reuse its caller's frame, so a function
 
 ```ashly-repl
 user> (fn count-down (n) (if (= n 0) 'done (count-down (- n 1))))
-#user/count-down
+count-down
 user> (count-down 1000000)
 done
 user> (fn sum-to (n) (if (= n 0) 0 (+ n (sum-to (- n 1)))))
-#user/sum-to
+sum-to
 user> (sum-to 1000000)
 1:35: recursion deeper than 100_000
 ```
@@ -149,7 +149,7 @@ user> 'Elf
 elf
 ```
 
-Lists, strings, tables, vectors and records never change, as in Clojure. Ashly has no lazy sequences, though: a [stream](@/manual.md#streams) runs only when it is asked for its next value. A file is a module, and `#` before a name says which module it belongs to, so there are no packages to declare. A function can have [methods](@/manual.md#methods) chosen by the types or values of its arguments, and a method cannot call the next one.
+Lists, strings, tables, vectors and records never change, as in Clojure. Ashly has no lazy sequences, though: a [stream](@/manual.md#streams) runs only when it is asked for its next value. A file is a module, and a name with a colon after its first letter, as `os:time`, is a symbol of the module a `require` named, so there are no packages to declare. A plain name that core has means core's in every file, and a file that wants it for its own [shadows](@/core-reference.md#shadow) it. A keyword such as `:size` is a symbol of no module, and evaluates to itself. A type is any symbol a `record` or `type-group` defines, or a list such as `(vector :int64)`. A function can have [methods](@/manual.md#methods) chosen by the types or values of its arguments, and a method cannot call the next one.
 
 ## Advantages {#advantages}
 

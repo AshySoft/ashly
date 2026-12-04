@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::builtins::{self, Builtin};
 use crate::code::Code;
-use crate::error::{ANONYMOUS, CORE_SOURCE, Error, ErrorKind, Fault, Position};
-use crate::files::{Module, wanted};
-use crate::modules::{self, LIBRARY, OWN, PACKAGES};
-use crate::printer::culprit;
+use crate::error::{ANONYMOUS, CORE_SOURCE, Error, ErrorKind, Fault, Position, home};
+use crate::files::wanted;
+use crate::modules::{self, LIBRARY, PACKAGES, View};
+use crate::printer::{Viewing, culprit};
 use crate::reader;
 use crate::table::Table;
 use crate::value::{Float, Float32, Symbol, Value};
@@ -51,14 +51,14 @@ impl Hosts {
 
     pub(crate) fn call(&mut self, index: u32, name: &Symbol, arguments: &[Value]) -> Result<Value, Fault> {
         if !self.takes(index, arguments.len()) {
-            return Err(Fault::ArgumentCount(culprit(name.name())));
+            return Err(Fault::ArgumentCount(culprit(name)));
         }
         let given = (self.functions[index as usize].function)(&Arguments { values: arguments, owner: self.owner });
         if self.stop.swap(false, Ordering::Relaxed) {
             return Err(Fault::Stopped);
         }
         match given {
-            Ok(HostValue { value, owner: Some(owner) }) if owner != self.owner => {
+            Ok(HostValue { value, owner: Some(owner), .. }) if owner != self.owner => {
                 Err(Fault::OtherInterpreter(culprit(&value)))
             }
             Ok(HostValue { value, .. }) => Ok(value),
@@ -71,16 +71,18 @@ impl Hosts {
 impl Interpreter {
     pub fn symbol(&mut self, module: Option<&str>, name: &str) -> Result<HostValue, Error> {
         let Some(module) = module else {
-            let name = Value::String(Rc::new(name.to_owned()));
-            return builtins::symbol(&name, &mut self.symbols).map(|symbol| self.given(symbol)).map_err(unplaced);
+            let name = builtins::name(&Value::String(Rc::new(name.to_owned())), reader::is_symbol).map_err(unplaced)?;
+            let symbol = self.reads(home(ANONYMOUS), &name);
+            return Ok(self.given(Value::Symbol(symbol)));
         };
         plain_name(name).map_err(unplaced)?;
-        if !self.modules.iter().any(|known| *known.name == *module && known.loaded) {
+        let Some(home) = self.modules.iter().position(|known| *known.name == *module && known.loaded) else {
             return Err(unplaced(Fault::NotEntered(culprit(modules::shown_module(module)))));
-        }
-        let symbol = self.symbols.intern(&modules::full(module, name));
-        self.exposes_now(&symbol, ANONYMOUS).map_err(unplaced)?;
-        Ok(self.given(Value::Symbol(symbol)))
+        };
+        let found = self.symbols.find(home, name).filter(|symbol| modules::exports(&self.modules[home], symbol));
+        let written = format!("{}:{name}", modules::shown_module(module));
+        let symbol = found.ok_or_else(|| unplaced(Fault::Private(culprit(written))))?;
+        Ok(self.given(Value::Symbol(symbol.clone())))
     }
 
     pub fn keyword(&mut self, name: &str) -> Result<HostValue, Error> {
@@ -105,7 +107,7 @@ impl Interpreter {
         self.begin();
         let loaded = self.load_once(&module, given, at, 0).map_err(|error| error.placed(&self.paths));
         self.returned();
-        loaded.map(|()| module)
+        loaded.map(|_| module)
     }
 
     pub fn register(&mut self, path: &str, text: &str) -> Result<(), Error> {
@@ -117,7 +119,7 @@ impl Interpreter {
     pub fn call_value(&mut self, function: &HostValue, arguments: &[HostValue]) -> Result<HostValue, Error> {
         let values = iter::once(function).chain(arguments).map(|value| self.taken(value)).collect::<Result<_, _>>()?;
         self.begin();
-        let code = Code::calling(values, self.symbols.intern("call"), HOST_CALL);
+        let code = Code::calling(values, self.symbols.core("call"), HOST_CALL);
         let called = self.run(Rc::new(code)).map_err(|error| error.placed(&self.paths));
         self.returned();
         called.map(|value| self.given(value))
@@ -125,6 +127,10 @@ impl Interpreter {
 
     pub(crate) fn given(&self, value: Value) -> HostValue {
         HostValue::of(value, self.id)
+    }
+
+    pub(crate) fn given_in(&self, value: Value, source: u32) -> HostValue {
+        HostValue { view: Some(self.view(source)), ..HostValue::of(value, self.id) }
     }
 
     fn taken(&self, value: &HostValue) -> Result<Value, Error> {
@@ -147,14 +153,14 @@ impl Interpreter {
         plain_name(name).map_err(unplaced)?;
         let counts = (arguments.start_bound().cloned(), arguments.end_bound().cloned());
         let hosted = Hosted { counts, function: Box::new(function) };
-        let symbol = self.symbols.intern(&modules::full(&self.modules[home].name, name));
+        let symbol = self.symbols.intern(home, name);
         let hosts = &mut self.outside.hosts.functions;
         if let Some(Builtin::Hosted(index)) = symbol.builtin() {
             hosts[index as usize] = hosted;
         } else {
             let index = u32::try_from(hosts.len()).expect("a host gives fewer than 2^32 functions");
             hosts.push(hosted);
-            symbol.host(Builtin::Hosted(index), home);
+            symbol.host(Builtin::Hosted(index));
         }
         Ok(())
     }
@@ -165,11 +171,9 @@ impl Interpreter {
         if let Some(home) = self.modules.iter().position(|known| *known.name == *module) {
             return if self.modules[home].registered { Ok(home) } else { Err(Fault::RegisteredFile(culprit(module))) };
         }
-        let mut registered = Module::new(&module);
-        registered.registered = true;
-        self.modules.push(registered);
-        self.paths.push(Arc::default());
-        Ok(self.modules.len() - 1)
+        let home = self.add_module(&module, Arc::default());
+        self.modules[home].registered = true;
+        Ok(home)
     }
 
     pub fn allow_modules(&mut self, modules: &[&str]) -> Result<(), Error> {
@@ -190,6 +194,7 @@ impl Interpreter {
 pub struct HostValue {
     value: Value,
     owner: Option<u64>,
+    view: Option<Rc<View>>,
 }
 
 pub struct Arguments<'a> {
@@ -200,15 +205,19 @@ pub struct Arguments<'a> {
 impl HostValue {
     pub(crate) fn of(value: Value, owner: u64) -> Self {
         let owner = (!holds_none(&value)).then_some(owner);
-        Self { value, owner }
+        Self { value, owner, view: None }
     }
 
     pub(crate) fn neutral(value: Value) -> Self {
-        Self { value, owner: None }
+        Self { value, owner: None, view: None }
     }
 
     pub(crate) fn value(&self) -> &Value {
         &self.value
+    }
+
+    pub(crate) fn view(&self) -> Option<Rc<View>> {
+        self.view.clone()
     }
 
     #[cfg(test)]
@@ -218,7 +227,7 @@ impl HostValue {
 
     fn part(&self, value: Value) -> Self {
         let owner = if holds_none(&value) { None } else { self.owner };
-        Self { value, owner }
+        Self { value, owner, view: self.view.clone() }
     }
 
     pub fn list(elements: impl IntoIterator<Item = HostValue>) -> Result<HostValue, Error> {
@@ -228,7 +237,7 @@ impl HostValue {
             owner = joined(owner, &element)?;
             values.push(element.value);
         }
-        Ok(Self { value: Value::listed(values), owner })
+        Ok(Self { value: Value::listed(values), owner, view: None })
     }
 
     pub fn table(pairs: impl IntoIterator<Item = (HostValue, HostValue)>) -> Result<HostValue, Error> {
@@ -239,7 +248,7 @@ impl HostValue {
             owner = joined(joined(owner, &key)?, &value)?;
             table.insert(key.value, value.value).map_err(unplaced)?;
         }
-        Ok(Self { value: Value::Table(Rc::new(table)), owner })
+        Ok(Self { value: Value::Table(Rc::new(table)), owner, view: None })
     }
 
     pub fn as_str(&self) -> Option<&str> {
@@ -290,18 +299,20 @@ impl HostValue {
 
 impl Clone for HostValue {
     fn clone(&self) -> Self {
-        Self { value: self.value.clone(), owner: self.owner }
+        Self { value: self.value.clone(), owner: self.owner, view: self.view.clone() }
     }
 }
 
 impl Display for HostValue {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let _viewing = Viewing::new(self.view());
         Display::fmt(&self.value, f)
     }
 }
 
 impl Debug for HostValue {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let _viewing = Viewing::new(self.view());
         Debug::fmt(&self.value, f)
     }
 }
@@ -392,7 +403,7 @@ fn joined(owner: Option<u64>, value: &HostValue) -> Result<Option<u64>, Error> {
 }
 
 fn plain_name(name: &str) -> Result<(), Fault> {
-    if name.to_lowercase() != name || !reader::is_symbol(name) || modules::own(&format!("{OWN}{name}")).is_none() {
+    if name.to_lowercase() != name || !reader::is_symbol(name) {
         return Err(Fault::Unnameable(culprit(name)));
     }
     Ok(())

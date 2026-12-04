@@ -45,7 +45,7 @@ fn a_cycle_the_host_holds_survives_each_call_until_the_host_lets_it_go() {
 fn dropping_the_interpreter_frees_the_cycles_its_globals_held() {
     let mut interpreter = interpreter();
     let held = held(&mut interpreter);
-    interpreter.load("(const cycle (let ((kept held) (f 1)) (set f (fn () f))))").unwrap();
+    interpreter.load("(const ring (let ((kept held) (f 1)) (set f (fn () f))))").unwrap();
     drop(interpreter);
     assert_eq!(Rc::strong_count(&held), 1);
 }

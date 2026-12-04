@@ -29,12 +29,12 @@ fn theirs_and_mine() -> Interpreter {
     load_module(
         &mut interpreter,
         "mine",
-        "(require their) (record orc) (fn made () (orc)) (method #their/hit ([a orc] b) 'mine) (export orc made)",
+        "(require their) (record orc) (fn made () (orc)) (method their:hit ([a orc] b) 'mine) (export orc made)",
     );
     interpreter
 }
 
-const HITS: &str = "(list (#their/hit 1 2) (#their/hit (#mine/made) 2))";
+const HITS: &str = "(list (their:hit 1 2) (their:hit (mine:made) 2))";
 
 #[test]
 fn the_closest_method_is_found_from_left_to_right() {
@@ -62,13 +62,13 @@ fn a_value_is_closer_than_a_type_and_a_type_than_a_group() {
 (method f ([x :number]) 'number) (method f ([x :symbol]) 'symbol) (method f ([x :sequence]) 'sequence)
 (method f ([x :collection]) 'collection) (method f (x) 'any)";
     each(&[(
-        &format!("{f} (map '#f (list 'png :2d 1 1.0 () \"a\" 2 2.5 'jpg '(1) [1] {{}} :3d))"),
+        &format!("{f} (map 'f (list 'png :2d 1 1.0 () \"a\" 2 2.5 'jpg '(1) [1] {{}} :3d))"),
         "(png 2d one one empty text int number symbol sequence sequence collection any)",
     )]);
     each(&[
         ("(method f ([a (is 0)] [b (is 0)]) 1) (method f ([a (is 0)] b) 2) (list (f 0 0) (f 0 1))", "(1 2)"),
         ("(method f ([a (is 0)] b) 1) (method f (a [b (is 0)]) 2) (list (f 0 0) (f 1 0))", "(1 2)"),
-        ("(method f ([a (#/is true)]) 1) (method f (a) 2) (list (f true) (f false))", "(1 2)"),
+        ("(method f ([a (is true)]) 1) (method f (a) 2) (list (f true) (f false))", "(1 2)"),
     ]);
 }
 
@@ -76,7 +76,7 @@ fn a_value_is_closer_than_a_type_and_a_type_than_a_group() {
 fn a_method_tells_a_stream_from_a_function() {
     let f = "(method f ([x :fn]) 'fn) (method f ([x :stream]) 'stream) (method f (x) 'any)";
     each(&[(
-        &format!("{f} (map '#f (list (fn (x) x) (stream 1) 1 (stream 2) (fn (y) y)))"),
+        &format!("{f} (map 'f (list (fn (x) x) (stream 1) 1 (stream 2) (fn (y) y)))"),
         "(fn stream any stream fn)",
     )]);
 }
@@ -90,7 +90,7 @@ fn a_method_takes_what_a_function_takes() {
         ),
         ("(method f () 5) (f)", "5"),
         ("(method f (_ [_ :int]) 1) (f 1 2)", "1"),
-        ("(method f ([(a b) orc]) 1) (f o)", "4:28: does not match its pattern: #[user/orc :hp 1]"),
+        ("(method f ([(a b) orc]) 1) (f o)", "4:28: does not match its pattern: #[orc :hp 1]"),
         ("(method f ([[w h] :vector]) (* w h)) (list (f [3 4]) (f [:uint8 5 6]))", "(12 30)"),
         ("(method f ([{:hp hp} orc]) hp) (f (orc :hp 7))", "7"),
         ("(method f ({:hp hp}) hp) (list (f o) (f {:hp 2}))", "(1 2)"),
@@ -99,7 +99,7 @@ fn a_method_takes_what_a_function_takes() {
         ("(method f (x) (return f 5)) (f 1)", "5"),
         ("(let ((n 0)) (method add ([x :int]) (set n (+ n x)))) (add 4) (add 5)", "9"),
         ("(method down ([n (is 0)]) 'end) (method down ([n :int]) (down (- n 1))) (down 5000)", "end"),
-        ("(method f (x) x) (const l '(3)) (list (call '#f 1) (map '#f '(1 2)) (f l...))", "(1 (1 2) 3)"),
+        ("(method f (x) x) (const l '(3)) (list (call 'f 1) (map 'f '(1 2)) (f l...))", "(1 (1 2) 3)"),
         ("(list (method f (x) 1))", "4:7: misplaced method"),
         (
             "(macro m (name type) `(method ,name ([x ,type]) ',type)) (m f orc) (m f goblin) (list (f o) (f g))",
@@ -123,7 +123,7 @@ fn keywords_are_each_methods_own() {
         ("(hit o 5)", "any"),
         ("(hit o g :thorns 5)", "6:1: unknown keyword: :thorns"),
         ("(hit o 5 :speed 1)", "6:1: wrong number of arguments: hit"),
-        ("(hit o g p)", "6:1: not a keyword: #[user/plant]"),
+        ("(hit o g p)", "6:1: not a keyword: #[plant]"),
     ] {
         each(&[(&format!("{hit}\n{call}"), result)]);
     }
@@ -134,7 +134,7 @@ fn a_call_no_one_method_is_closest_for_is_an_error() {
     let groups = "(method f ([a creature]) 'creature) (method f ([a green]) 'green)";
     for (call, result) in [
         ("(list (f o) (f p))", "(creature green)"),
-        ("(f g)", "5:1: f of #user/goblin: neither #user/creature nor #user/green is closer"),
+        ("(f g)", "5:1: f of goblin: neither creature nor green is closer"),
         ("(method f ([a goblin]) 'goblin) (f g)", "goblin"),
         ("(f 'a)", "5:1: no method: f of :symbol"),
         ("(f)", "5:1: wrong number of arguments: f"),
@@ -142,7 +142,7 @@ fn a_call_no_one_method_is_closest_for_is_an_error() {
         each(&[(&format!("{groups}\n{call}"), result)]);
     }
     each(&[
-        ("(method f ([a :int] b c) 1) (f o g 1.5)", "4:29: no method: f of #user/orc, #user/goblin and :float64"),
+        ("(method f ([a :int] b c) 1) (f o g 1.5)", "4:29: no method: f of orc, goblin and :float64"),
         ("(method f (a b) 1) (f 1)", "4:20: wrong number of arguments: f"),
         ("(method f ([a creature] [b :int]) 1) (method f ([a green] b) 2) (list (f o 1) (f p 1))", "(1 2)"),
         (
@@ -151,7 +151,7 @@ fn a_call_no_one_method_is_closest_for_is_an_error() {
         ),
         (
             "(method f ([a (is 0)] [b creature]) 1) (method f (a [b creature]) 2) (method f (a [b green]) 3) (f 1 g)",
-            "4:97: f of :uint8 and #user/goblin: neither #user/creature nor #user/green is closer",
+            "4:97: f of :uint8 and goblin: neither creature nor green is closer",
         ),
     ]);
 }
@@ -175,9 +175,9 @@ fn a_malformed_method_is_refused() {
         ("(method f ([x (is png)]) 1)", "4:12: malformed method"),
         ("(method f ([x (is '(1))]) 1)", "4:12: malformed method"),
         ("(method f ([x (is 1 2)]) 1)", "4:12: malformed method"),
-        ("(method #/map (x) 2)", "4:1: another module's name: #/map"),
-        ("(method #their/hit (x) 2)", "4:1: no module their: #their/hit"),
-        ("(method #a/b/hit (x) 2)", "4:1: no module a/b: #a/b/hit"),
+        ("(method map (x) 2)", "4:1: core's name: map"),
+        ("(method their:hit (x) 2)", "4:9: no module their: their:hit"),
+        ("(method #a/b/hit (x) 2)", "4:9: unreadable token: #a/b/hit"),
     ]);
 }
 
@@ -192,11 +192,11 @@ fn a_name_has_methods_or_is_a_function_in_one_load() {
         ("(method f ([x (is 1)]) 1) (method f ([x (is 1.0)]) 2)", "4:27: defined twice: f"),
         ("(method f (x) 1) (method f (x y) 2)", "4:18: methods of f take 1 argument"),
         ("(method f (x y) 1) (method f () 2)", "4:20: methods of f take 2 arguments"),
-        (
-            "(method + (a b) (#/+ a b)) (method + ([a b orc]) (orc :hp (+ (get a :hp) (get b :hp)))) (list (+ 1 2) (+ o o))",
-            "(3 #[user/orc :hp 2])",
-        ),
+        ("(method + (a b) 1)", "4:1: core's name: +"),
     ]);
+    let added = "(shadow (+) :as base) (record orc hp) (method + (a b) (base:+ a b))
+        (method + ([a b orc]) (orc :hp (base:+ (get a :hp) (get b :hp)))) (list (+ 1 2) (+ (orc :hp 1) (orc :hp 1)))";
+    assert_eq!(load(added), "(3 #[orc :hp 2])");
 }
 
 #[test]
@@ -235,16 +235,16 @@ fn a_changed_group_changes_what_fits() {
 #[test]
 fn another_modules_function_is_given_methods() {
     let mut interpreter = theirs_and_mine();
-    assert_eq!(hits(&mut interpreter, HITS), "(any mine)");
-    let twice = load_module(&mut interpreter, "other", "(require their)\n(method #their/hit (x y) 'other)");
-    assert_eq!(twice, "other.ash:2:1: defined twice: #{their}/hit");
-    let count = load_module(&mut interpreter, "other", "(require their)\n(method #their/hit (x) 'other)");
-    assert_eq!(count, "other.ash:2:1: methods of #{their}/hit take 2 arguments");
-    let none = load_module(&mut interpreter, "other", "(require their)\n(method #their/wall-made (x) 'other)");
-    assert_eq!(none, "other.ash:2:1: no methods: #{their}/wall-made");
-    let typed = "(require their) (require mine) (method #their/hit ([a #mine/orc] [b :int]) 'other)";
-    assert_eq!(load_module(&mut interpreter, "other", typed), "#{their}/hit");
-    assert_eq!(hits(&mut interpreter, HITS), "(any other)");
+    assert_eq!(hits(&mut interpreter, HITS), "(their:any mine:mine)");
+    let twice = load_module(&mut interpreter, "other", "(require their)\n(method their:hit (x y) 'other)");
+    assert_eq!(twice, "other.ash:2:1: defined twice: their:hit");
+    let count = load_module(&mut interpreter, "other", "(require their)\n(method their:hit (x) 'other)");
+    assert_eq!(count, "other.ash:2:1: methods of their:hit take 2 arguments");
+    let none = load_module(&mut interpreter, "other", "(require their)\n(method their:wall-made (x) 'other)");
+    assert_eq!(none, "other.ash:2:1: no methods: their:wall-made");
+    let typed = "(require their) (require mine) (method their:hit ([a mine:orc] [b :int]) 'other)";
+    assert_eq!(load_module(&mut interpreter, "other", typed), "their:hit");
+    assert_eq!(hits(&mut interpreter, HITS), "(their:any other:other)");
 }
 
 #[test]
@@ -253,31 +253,31 @@ fn a_file_loaded_again_has_the_methods_it_defines_then() {
     load_module(
         &mut interpreter,
         "mine",
-        "(require their) (record orc) (fn made () (orc)) (method #their/hit ([a orc] b) 'again) (export orc made)",
+        "(require their) (record orc) (fn made () (orc)) (method their:hit ([a orc] b) 'again) (export orc made)",
     );
-    assert_eq!(hits(&mut interpreter, HITS), "(any again)");
+    assert_eq!(hits(&mut interpreter, HITS), "(their:any mine:again)");
     load_module(&mut interpreter, "their", "(method hit ([a :int] b) 'int) (method hit (a b) 'other) (export hit)");
-    assert_eq!(hits(&mut interpreter, HITS), "(int again)");
+    assert_eq!(hits(&mut interpreter, HITS), "(int mine:again)");
     load_module(&mut interpreter, "their", "(method hit (a b) 'last) (export hit)");
-    assert_eq!(hits(&mut interpreter, HITS), "(last again)");
+    assert_eq!(hits(&mut interpreter, HITS), "(their:last mine:again)");
     load_module(&mut interpreter, "mine", "(record orc) (fn made () (orc)) (export orc made)");
-    assert_eq!(hits(&mut interpreter, HITS), "(last last)");
+    assert_eq!(hits(&mut interpreter, HITS), "(their:last their:last)");
     load_module(&mut interpreter, "their", "(fn other () 1)");
-    assert_eq!(hits(&mut interpreter, HITS), "main.ash:2:7: undefined function: #{their}/hit");
+    assert_eq!(hits(&mut interpreter, HITS), "main.ash:2:8: private: their:hit");
 }
 
 #[test]
 fn a_function_keeps_the_methods_other_files_gave_it() {
     let mut interpreter = theirs_and_mine();
     load_module(&mut interpreter, "their", "(fn other () 1) (export hit)");
-    assert_eq!(hits(&mut interpreter, "(#their/hit (#mine/made) 2)"), "mine");
+    assert_eq!(hits(&mut interpreter, "(their:hit (mine:made) 2)"), "mine:mine");
     let count = load_module(&mut interpreter, "their", "(method hit (a) 'one)");
     assert_eq!(count, "their.ash:1:1: methods of hit take 2 arguments");
     load_module(&mut interpreter, "mine", "(fn made () 1) (export made)");
     load_module(&mut interpreter, "their", "(method hit (a) 'one) (export hit)");
-    assert_eq!(hits(&mut interpreter, "(#their/hit 2)"), "one");
+    assert_eq!(hits(&mut interpreter, "(their:hit 2)"), "their:one");
     load_module(&mut interpreter, "their", "(method hit (a b c) 'three) (export hit)");
-    assert_eq!(hits(&mut interpreter, "(#their/hit 1 2 3)"), "three");
+    assert_eq!(hits(&mut interpreter, "(their:hit 1 2 3)"), "their:three");
 }
 
 #[test]
@@ -286,7 +286,7 @@ fn a_file_that_stops_on_an_error_keeps_its_methods() {
     hits(&mut interpreter, &format!("(export hit-both) (fn hit-both () {HITS})"));
     let failed = load_module(&mut interpreter, "mine", "(record orc) (first ())");
     assert_eq!(failed, "mine.ash:1:14: first of ()");
-    assert_eq!(load_module(&mut interpreter, "other", "(require main) (#main/hit-both)"), "(any mine)");
+    assert_eq!(load_module(&mut interpreter, "other", "(require main) (main:hit-both)"), "(their:any mine:mine)");
     load_module(&mut interpreter, "mine", "(record orc) (fn made () (orc)) (export orc made)");
-    assert_eq!(hits(&mut interpreter, HITS), "(any any)");
+    assert_eq!(hits(&mut interpreter, HITS), "(their:any their:any)");
 }

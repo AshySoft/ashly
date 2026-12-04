@@ -132,8 +132,8 @@ pub(crate) enum Slow {
     ListSplice,
     CallSplice,
     ListEnd,
-    CallEnd(u32, bool),
-    VectorEnd(u32, bool),
+    ShorthandEnd,
+    VectorEnd(bool),
     TableEnd(usize),
     Markers(bool),
     Record { made_as: usize, count: usize },
@@ -306,7 +306,7 @@ impl Code {
     pub(crate) fn disassemble(&self, kind: &str, names: &Names<'_>, out: &mut String) {
         out.push_str(kind);
         if let Some(name) = &self.name {
-            let _ = write!(out, " {}", name.name());
+            let _ = write!(out, " {}", name);
         }
         if let Some(&at) = self.positions.last() {
             let _ = writeln!(out, " {}", located(at, names.paths));
@@ -325,7 +325,7 @@ impl Code {
     }
 
     fn describe(&self, op: Op, index: usize, names: &Names<'_>) -> String {
-        let builtin = || self.builtins[self.sides[index].builtin as usize].1.name();
+        let builtin = || &self.builtins[self.sides[index].builtin as usize].1;
         match op {
             Op::Constant { into, index } => format!("constant {} to {into}", self.constants[index as usize]),
             Op::Move { into, from } | Op::Store { into, from } => format!("get {from} to {into}"),
@@ -370,19 +370,19 @@ impl Code {
                 let homes: Vec<String> = self.lent[lent as usize].iter().map(|(_, home)| home.to_string()).collect();
                 format!(
                     "builtin {} {count} at {at} lent {}",
-                    self.builtins[self.sides[index].builtin as usize].1.name(),
+                    self.builtins[self.sides[index].builtin as usize].1,
                     homes.join(" ")
                 )
             }
             Op::Builtin { count, at, builtin } => {
-                format!("builtin {} {count} at {at}", self.builtins[builtin as usize].1.name())
+                format!("builtin {} {count} at {at}", self.builtins[builtin as usize].1)
             }
             Op::Call { count, at, tail } => format!("{} {count} at {at}{}", builtin(), if tail { " tail" } else { "" }),
             Op::Global { count, at, global } => {
-                format!("call {} {count} at {at}", names.operators[global as usize].name())
+                format!("call {} {count} at {at}", names.operators[global as usize])
             }
             Op::TailGlobal { count, at, global } => {
-                format!("call {} {count} at {at} tail", names.operators[global as usize].name())
+                format!("call {} {count} at {at} tail", names.operators[global as usize])
             }
             Op::Local { count, at, callee } | Op::TailLocal { count, at, callee } => {
                 let (group, member) = self.callees[callee as usize];
@@ -432,7 +432,7 @@ impl Code {
                     Holder::Cell(cell) => format!("cell {cell}"),
                     Holder::Captured(index) => format!("captured {index}"),
                 };
-                format!("update {holder} {}", self.builtins[builtin].1.name())
+                format!("update {holder} {}", self.builtins[builtin].1)
             }
             Slow::MakeCell { slot, cell } => format!("make-cell {slot} in {cell}"),
             Slow::Pop => "pop".to_owned(),
@@ -462,13 +462,13 @@ impl Code {
             Slow::Unwind { values, builders } => format!("unwind {values} {builders}"),
             Slow::Closure(function) => format!("closure {function}"),
             Slow::Group { group, cell } => format!("group {group} in {cell}"),
-            Slow::DefineConst(global) => format!("define-const {}", names.globals[global].name()),
-            Slow::DefineFn { global, .. } => format!("define-fn {}", names.operators[global].name()),
-            Slow::DefineMacro { global, .. } => format!("define-macro {}", names.operators[global].name()),
+            Slow::DefineConst(global) => format!("define-const {}", names.globals[global]),
+            Slow::DefineFn { global, .. } => format!("define-fn {}", names.operators[global]),
+            Slow::DefineMacro { global, .. } => format!("define-macro {}", names.operators[global]),
             Slow::DefineMethod(method) => {
-                format!("define-method {}", names.operators[self.methods[method].global].name())
+                format!("define-method {}", names.operators[self.methods[method].global])
             }
-            Slow::Catch { block, target } => format!("catch {} else {target}", self.blocks[block].0.name()),
+            Slow::Catch { block, target } => format!("catch {} else {target}", self.blocks[block].0),
             Slow::Try(target) => format!("try else {target}"),
             Slow::Uncatch => "uncatch".to_owned(),
             Slow::Throw(tag) => format!("throw {}", access(tag)),
@@ -477,7 +477,7 @@ impl Code {
             Slow::ListSplice => "list-splice".to_owned(),
             Slow::CallSplice => "call-splice".to_owned(),
             Slow::ListEnd => "list-end".to_owned(),
-            Slow::CallEnd(..) => "call-end".to_owned(),
+            Slow::ShorthandEnd => "shorthand-end".to_owned(),
             Slow::VectorEnd(..) => "vector-end".to_owned(),
             Slow::TableEnd(table) => {
                 let keys: Vec<String> = self.tables[table].iter().map(ToString::to_string).collect();
@@ -487,16 +487,16 @@ impl Code {
             Slow::Make { make, tail: is_tail, .. } => {
                 let Make { global, keywords, .. } = &self.makes[make];
                 let keywords: Vec<String> = keywords.iter().map(|keyword| format!(":{}", keyword.name())).collect();
-                format!("make {} {}{}", names.operators[*global].name(), keywords.join(" "), tail(is_tail))
+                format!("make {} {}{}", names.operators[*global], keywords.join(" "), tail(is_tail))
             }
             Slow::Path(path) => {
                 let keys: Vec<String> = self.paths[path].0.iter().map(ToString::to_string).collect();
                 format!("path {}", keys.join(" "))
             }
-            Slow::Record { made_as, count } => format!("record {} {count}", self.types[made_as].name.name()),
-            Slow::Arithmetic { builtin, .. } => format!("arithmetic {}", self.builtins[builtin].1.name()),
-            Slow::Fold { builtin, count, .. } => format!("arithmetic {} {count}", self.builtins[builtin].1.name()),
-            Slow::Compare { builtin, .. } => format!("compare {}", self.builtins[builtin].1.name()),
+            Slow::Record { made_as, count } => format!("record {} {count}", self.types[made_as].name),
+            Slow::Arithmetic { builtin, .. } => format!("arithmetic {}", self.builtins[builtin].1),
+            Slow::Fold { builtin, count, .. } => format!("arithmetic {} {count}", self.builtins[builtin].1),
+            Slow::Compare { builtin, .. } => format!("compare {}", self.builtins[builtin].1),
             Slow::First(_) => "first".to_owned(),
             Slow::Rest(_) => "rest".to_owned(),
             Slow::Cons(_) => "cons".to_owned(),
@@ -506,20 +506,20 @@ impl Code {
             Slow::Sleep => "sleep".to_owned(),
             Slow::Urandom => "urandom".to_owned(),
             Slow::InModule => "in-module".to_owned(),
-            Slow::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].1.name()),
+            Slow::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].1),
             Slow::Lend { builtin, count, lent } => {
                 let homes: Vec<String> = self.lent[lent].iter().map(|(_, home)| home.to_string()).collect();
-                format!("builtin {} {count} lent {}", self.builtins[builtin].1.name(), homes.join(" "))
+                format!("builtin {} {count} lent {}", self.builtins[builtin].1, homes.join(" "))
             }
             Slow::Global { global, count, tail: is_tail } => {
-                format!("call {} {count}{}", names.operators[global].name(), tail(is_tail))
+                format!("call {} {count}{}", names.operators[global], tail(is_tail))
             }
             Slow::Local { callee, count, tail: is_tail } => {
                 let (group, member) = self.callees[callee];
                 format!("call-local {} {member} {count}{}", access(group), tail(is_tail))
             }
             Slow::Dynamic { builtin, count, tail: is_tail } => {
-                format!("{} {count}{}", self.builtins[builtin].1.name(), tail(is_tail))
+                format!("{} {count}{}", self.builtins[builtin].1, tail(is_tail))
             }
             Slow::Spread(call) => format!("spread {}", self.describe_slow(self.calls[call], names)),
             Slow::Return => "return".to_owned(),

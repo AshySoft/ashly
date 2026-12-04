@@ -10,7 +10,7 @@ fn typecase_runs_the_first_clause_holding_a_type_the_key_is_of() {
 #[test]
 fn a_type_is_any_type_takes_a_group_included() {
     let text = "(record point x y) (record gray v) (type-group shade gray :float64)
-        (fn f (x) (typecase x (#point 'point) (#shade 'shade) ((vector :uint8) 'bytes) (:sequence 'sequence)))
+        (fn f (x) (typecase x (point 'point) (shade 'shade) ((vector :uint8) 'bytes) (:sequence 'sequence)))
         (list (f (point :x 1 :y 2)) (f (gray :v 1)) (f 1.5) (f [:uint8 1]) (f [1]) (f ()))";
     assert_eq!(load(text), "(point shade shade bytes sequence sequence)");
 }
@@ -18,8 +18,8 @@ fn a_type_is_any_type_takes_a_group_included() {
 #[test]
 fn a_vector_type_stands_among_others_in_a_list_of_types() {
     let text = "(record pixel (v :uint8))
-        (fn f (x) (typecase x (((vector :uint8) :string) 'one) ((vector #pixel) 'pixels) (:vector 'other)))
-        (list (f [:uint8 1]) (f \"a\") (f ['#pixel (pixel :v 1)]) (f [1]))";
+        (fn f (x) (typecase x (((vector :uint8) :string) 'one) ((vector pixel) 'pixels) (:vector 'other)))
+        (list (f [:uint8 1]) (f \"a\") (f ['pixel (pixel :v 1)]) (f [1]))";
     assert_eq!(load(text), "(one one pixels other)");
 }
 
@@ -33,10 +33,10 @@ fn an_integer_width_tells_whether_the_key_fits_it() {
 
 #[test]
 fn a_name_of_neither_a_type_nor_a_group_is_refused_at_load() {
-    assert_eq!(load("(fn f (x) (typecase x (:int 1) (#rgb 2)))"), "1:11: not a type: #user/rgb");
-    assert_eq!(load("(record rgb r) (fn f (x) (typecase x (rgb 1)))"), "1:26: not a type: rgb");
-    assert_eq!(load("(fn f (x) (typecase x ((vector #rgb) 1)))"), "1:11: not a type: (vector #user/rgb)");
-    assert_eq!(load("(fn f (x) (typecase x (#point 1))) (record point x)"), "1:11: not a type: #user/point");
+    assert_eq!(load("(fn f (x) (typecase x (:int 1) (rgb 2)))"), "1:11: not a type: rgb");
+    assert_eq!(load("(record rgb r) (fn f (x) (typecase x (rgb 1)))"), "f");
+    assert_eq!(load("(fn f (x) (typecase x ((vector rgb) 1)))"), "1:11: not a type: (vector rgb)");
+    assert_eq!(load("(fn f (x) (typecase x (point 1))) (record point x)"), "1:11: not a type: point");
 }
 
 #[test]

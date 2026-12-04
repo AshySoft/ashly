@@ -147,7 +147,7 @@ fn collect_makes_a_vector_or_a_table_as_its_as_says() {
             "(let ((v [:uint8 1 2]) (t {a 1})) (list (collect v :as [:uint8]) (collect v :as [:int64]) (collect t :as {})))",
             "([:uint8 1 2] [1 2] {a 1})",
         ),
-        ("(record px (r :uint8)) (collect (list (px :r 1) (px :r 2)) :as ['#px])", "[#user/px #[:r 1] #[:r 2]]"),
+        ("(record px (r :uint8)) (collect (list (px :r 1) (px :r 2)) :as ['px])", "[px #[:r 1] #[:r 2]]"),
         ("(length (collect (take (stream (always 0)) 20000) :as [:uint8]))", "20_000"),
     ]);
 }
@@ -177,7 +177,7 @@ fn a_stream_of_a_series_steps_through_it_and_every_reader_shares_its_place() {
         ),
         ("(let ((g (stream '(1 2 3)))) (list (collect (zip '(a b) g)) (next g)))", "(((a 1) (b 2)) 3)"),
         ("(let ((g (stream (pow 2 70)))) (list (next g) (next g)))", "(0 1)"),
-        ("(let ((g (stream '(1)))) (list g (next g)))", "(#[stream in #/stream] 1)"),
+        ("(let ((g (stream '(1)))) (list g (next g)))", "(#[stream in stream] 1)"),
         ("(call (stream '(1 2)))", "2:1: wrong number of arguments: fn"),
         ("(let ((g (stream '(1 2)))) (call g 1 2))", "2:28: wrong number of arguments: fn"),
         ("(length (collect (stream (collect 30000))))", "30_000"),
@@ -295,9 +295,9 @@ fn collect_takes_no_count_and_gathers_from_an_endless_stream_through_take() {
 fn next_gives_a_streams_next_item_until_it_has_none() {
     each(&[
         ("(let ((g (counter 2))) (list (next g) (next g)))", "(1 2)"),
-        ("(let ((g (counter 1))) (next g) (next g))", "2:33: no next item: #[stream in #user/counter]"),
+        ("(let ((g (counter 1))) (next g) (next g))", "2:33: no next item: #[stream in counter]"),
         ("(next (stream (fn (end) 'end)))", "end"),
-        ("(let ((g (stream '(a)))) (list (next g) (next g)))", "2:41: no next item: #[stream in #/stream]"),
+        ("(let ((g (stream '(a)))) (list (next g) (next g)))", "2:41: no next item: #[stream in stream]"),
         ("(let ((g (counter 2))) (list (map 'next (list g g)) (call 'next (counter 1))))", "((1 2) 1)"),
     ]);
 }
@@ -311,8 +311,10 @@ fn every_next_passes_one_end_value_so_one_kept_from_an_earlier_next_ends_the_str
 }
 
 #[test]
-fn a_files_own_next_is_called_in_place_of_cores() {
-    each(&[("(fn next (x) (list x)) (list (next 1) (#/next (counter 1)))", "((1) 1)")]);
+fn a_modules_own_next_is_called_in_place_of_cores() {
+    let text =
+        format!("(shadow (next) :as base) {COUNTER} (fn next (x) (list x)) (list (next 1) (base:next (counter 1)))");
+    assert_eq!(load(&text), "((1) 1)");
 }
 
 #[test]

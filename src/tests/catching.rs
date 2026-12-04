@@ -20,14 +20,14 @@ fn the_handler_gets_the_error_as_a_table_and_its_kind_and_try_gives_what_it_give
 
 #[test]
 fn the_place_names_the_file_and_stands_at_the_call_into_core() {
-    let text = "(fn f (e k) (get e :place))\n(try (map 'first '(1)) '#f)";
+    let text = "(fn f (e k) (get e :place))\n(try (map 'first '(1)) 'f)";
     assert_eq!(in_files(&shown(module(&mut interpreter(), "lib/a", text))), "\"lib/a.ash:2:6\"");
 }
 
 #[test]
 fn the_handler_may_be_a_global_function_named_whose_methods_choose_by_kind() {
     let methods = "(method on-error (e [kind (is :value)]) 'value) (method on-error (e kind) 'other)";
-    let tries = "(list (try (partition '(1 2) 0) '#on-error) (try (first 3) '#on-error))";
+    let tries = "(list (try (partition '(1 2) 0) 'on-error) (try (first 3) 'on-error))";
     assert_eq!(load(&format!("{methods} {tries}")), "(value other)");
     assert_eq!(load("(try (first 3) 'list)"), r#"({:kind :type :message "not of type :list: 3" :place "1:6"} :type)"#);
 }
@@ -126,8 +126,8 @@ fn a_handler_that_cannot_take_two_arguments_is_refused_before_the_form_runs() {
         let refusal = format!("1:1: not a function of two arguments: {named}");
         assert_eq!(load(&format!("(try (first 1) {handler})")), refusal, "{handler}");
     }
-    assert_eq!(load("(fn h (e) e) (try (first 1) '#h)"), "1:14: not a function of two arguments: h");
-    assert_eq!(load("(method m (e) e) (try (first 1) '#m)"), "1:18: not a function of two arguments: m");
+    assert_eq!(load("(fn h (e) e) (try (first 1) 'h)"), "1:14: not a function of two arguments: h");
+    assert_eq!(load("(method m (e) e) (try (first 1) 'm)"), "1:18: not a function of two arguments: m");
     assert_eq!(load("(try (try 1 (fn (e) e)) (fn (e k) k))"), ":value");
 }
 
@@ -140,6 +140,6 @@ fn a_handler_takes_two_arguments_by_its_rest_parameter_or_a_built_ins_counts() {
 
 #[test]
 fn a_handler_naming_no_function_is_refused_before_the_form_runs() {
-    assert_eq!(load("(try (first 1) 'nope)"), "1:1: undefined function: #/nope");
+    assert_eq!(load("(try (first 1) 'nope)"), "1:1: undefined function: nope");
     assert_eq!(load("(try (first 1) 3)"), "1:1: not of type :fn, :stream or :symbol: 3");
 }

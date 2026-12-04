@@ -96,14 +96,14 @@
 <p>Ashly code is made of lists. The first element of a list names an operator and the rest are its arguments. Here is how adding two numbers looks at the REPL, where <code>user&gt;</code> is the prompt and the line under each entry is what Ashly prints back:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1 2</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">3</span></span></code></pre>
-<p>You define a function with <code>fn</code>. Defining one prints its full name, which starts with the module it belongs to. At the REPL that module is <code>user</code>:</p>
+<p>You define a function with <code>fn</code>, and defining one prints the name it defined:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> greet</span><span> (name) (</span><span style="color: #ABC4F9;">string</span><span style="color: #83DC97;"> &quot;Hello, &quot;</span><span> name </span><span style="color: #83DC97;">&quot;!&quot;</span><span>))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/greet</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">greet</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (greet </span><span style="color: #83DC97;">&quot;elf&quot;</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;Hello, elf!&quot;</span></span></code></pre>
 <p>Values never change once they are made. A function that looks like it changes a table gives you a new table and leaves the old one as it was:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> stats</span><span> {hp </span><span style="color: #F6AB6B;">10</span><span> mp </span><span style="color: #F6AB6B;">3</span><span>})</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/stats</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">stats</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">put</span><span> stats &#39;hp </span><span style="color: #F6AB6B;">5</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">{hp 5 mp 3}</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> stats   </span><span style="color: #7D8792;">; the table you made is untouched</span></span>
@@ -124,12 +124,12 @@
 <span class="giallo-l"><span style="color: #F75D59;">1:1: not of type :list: 2</span></span></code></pre>
 <p>A file's top-level values are constants, defined with <code>const</code>, and there is no <code>defvar</code> or <code>defparameter</code>. Code uses a constant's value in place of its name, and <code>set</code> refuses one. A value that changes lives in a variable that the functions using it close over:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> limit 3</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/limit</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">limit</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">set</span><span> limit </span><span style="color: #F6AB6B;">4</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #F75D59;">1:1: constant: limit</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((count </span><span style="color: #F6AB6B;">0</span><span>))</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> hit</span><span> () (</span><span style="color: #44A5FF;">inc</span><span> count)))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/hit</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">hit</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span> (hit) (hit))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(1 2)</span></span></code></pre>
 <p>Functions and variables have names of their own, as in Common Lisp. A function held in a variable is called through <code>call</code>:</p>
@@ -147,37 +147,37 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">1_267_650_600_228_229_401_496_703_205_376</span></span></code></pre>
 <p><code>if</code> takes any number of tests and values in turn, with an else value last, so there is no <code>cond</code>. <code>let</code> binds its names in order, as Common Lisp's <code>let*</code> does, so a later binding sees the earlier ones:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> grade</span><span> (score) (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">&gt;=</span><span> score </span><span style="color: #F6AB6B;">90</span><span>) &#39;a (</span><span style="color: #ABC4F9;">&gt;=</span><span> score </span><span style="color: #F6AB6B;">80</span><span>) &#39;b &#39;c))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/grade</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">grade</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span> (grade </span><span style="color: #F6AB6B;">95</span><span>) (grade </span><span style="color: #F6AB6B;">85</span><span>) (grade </span><span style="color: #F6AB6B;">40</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(a b c)</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((hp </span><span style="color: #F6AB6B;">10</span><span>) (half (</span><span style="color: #ABC4F9;">/</span><span> hp </span><span style="color: #F6AB6B;">2</span><span>))) half)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">5</span></span></code></pre>
 <p>A rest parameter is written with three dots after its name, and a keyword parameter as a keyword and its default, in place of <code>&amp;rest</code> and <code>&amp;key</code>. The same three dots after an argument spread a list into the call, which is why there is no <code>apply</code>:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> shout</span><span> (words</span><span style="color: #44A5FF;">...</span><span>) (</span><span style="color: #ABC4F9;">join</span><span> (</span><span style="color: #ABC4F9;">map</span><span> &#39;up-case words)</span><span style="color: #ABC4F9;"> :separator</span><span style="color: #83DC97;"> &quot; &quot;</span><span>))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/shout</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">shout</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (shout </span><span style="color: #83DC97;">&quot;an&quot; &quot;orc&quot; &quot;appears&quot;</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;AN ORC APPEARS&quot;</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> tag</span><span> (name </span><span style="color: #ABC4F9;">:open</span><span style="color: #83DC97;"> &quot;&lt;&quot;</span><span style="color: #ABC4F9;"> :close</span><span style="color: #83DC97;"> &quot;&gt;&quot;</span><span>) (</span><span style="color: #ABC4F9;">string</span><span> open name close))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/tag</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">tag</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (tag </span><span style="color: #83DC97;">&quot;b&quot;</span><span style="color: #ABC4F9;"> :open</span><span style="color: #83DC97;"> &quot;[&quot;</span><span style="color: #ABC4F9;"> :close</span><span style="color: #83DC97;"> &quot;]&quot;</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;[b]&quot;</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> parts</span><span> &#39;(</span><span style="color: #F6AB6B;">1 2 3</span><span>))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/parts</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">parts</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">+</span><span> parts</span><span style="color: #44A5FF;">...</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">6</span></span></code></pre>
 <p>A call in tail position is guaranteed to reuse its caller's frame, so a function that calls itself last runs as a loop at any depth. In the <code>ashly</code> command, recursion that isn't in tail position stops with an error once it is 100,000 calls deep:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> count-down</span><span> (n) (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">=</span><span> n </span><span style="color: #F6AB6B;">0</span><span>) &#39;done (count-down (</span><span style="color: #ABC4F9;">-</span><span> n </span><span style="color: #F6AB6B;">1</span><span>))))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/count-down</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">count-down</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (count-down </span><span style="color: #F6AB6B;">1000000</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">done</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> sum-to</span><span> (n) (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">=</span><span> n </span><span style="color: #F6AB6B;">0</span><span>)</span><span style="color: #F6AB6B;"> 0</span><span> (</span><span style="color: #ABC4F9;">+</span><span> n (sum-to (</span><span style="color: #ABC4F9;">-</span><span> n </span><span style="color: #F6AB6B;">1</span><span>)))))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#user/sum-to</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">sum-to</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (sum-to </span><span style="color: #F6AB6B;">1000000</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #F75D59;">1:35: recursion deeper than 100_000</span></span></code></pre>
 <p>Names are case-insensitive, and the reader writes them in lower case:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;Elf</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">elf</span></span></code></pre>
-<p>Lists, strings, tables, vectors and records never change, as in Clojure. Ashly has no lazy sequences, though: a <a href="https://ashyo-ai.github.io/ashly/manual/#streams">stream</a> runs only when it is asked for its next value. A file is a module, and <code>#</code> before a name says which module it belongs to, so there are no packages to declare. A function can have <a href="https://ashyo-ai.github.io/ashly/manual/#methods">methods</a> chosen by the types or values of its arguments, and a method cannot call the next one.</p>
+<p>Lists, strings, tables, vectors and records never change, as in Clojure. Ashly has no lazy sequences, though: a <a href="https://ashyo-ai.github.io/ashly/manual/#streams">stream</a> runs only when it is asked for its next value. A file is a module, and a name with a colon after its first letter, as <code>os:time</code>, is a symbol of the module a <code>require</code> named, so there are no packages to declare. A plain name that core has means core's in every file, and a file that wants it for its own <a href="https://ashyo-ai.github.io/ashly/core-reference/#shadow">shadows</a> it. A keyword such as <code>:size</code> is a symbol of no module, and evaluates to itself. A type is any symbol a <code>record</code> or <code>type-group</code> defines, or a list such as <code>(vector :int64)</code>. A function can have <a href="https://ashyo-ai.github.io/ashly/manual/#methods">methods</a> chosen by the types or values of its arguments, and a method cannot call the next one.</p>
 <h2 id="advantages"><a class="zola-anchor" href="#advantages" aria-label="Anchor link for: advantages">Advantages</a></h2>
 <p>Ashly is made for scripts that a person writes, reads and changes while they run. Several of its properties follow from that.</p>
 <p>A mistake shows up where you made it. A malformed form is refused when the script loads, before anything runs, and every error names the line and column it came from:</p>

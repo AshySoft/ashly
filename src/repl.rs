@@ -110,13 +110,13 @@ mod tests {
 
     #[test]
     fn definitions_and_names_last() {
-        assert_eq!(typed("(fn f (x) (+ x 1))\n(const a 4)\n(f a)\n"), "#user/f\n#user/a\n5\n");
-        assert_eq!(typed("(require (pkg user1/foo) :as foo)\n(#foo/same 1 1)\n").lines().last(), Some("true"));
+        assert_eq!(typed("(fn f (x) (+ x 1))\n(const a 4)\n(f a)\n"), "f\na\n5\n");
+        assert_eq!(typed("(require (pkg user1/foo) :as foo)\n(foo:same 1 1)\n").lines().last(), Some("true"));
     }
 
     #[test]
     fn a_later_entry_defines_a_name_again() {
-        assert_eq!(typed("(fn f () 1)\n(fn f () 2)\n(f)\n"), "#user/f\n#user/f\n2\n");
+        assert_eq!(typed("(fn f () 1)\n(fn f () 2)\n(f)\n"), "f\nf\n2\n");
         assert_eq!(typed("(fn f () 1) (fn f () 2)\n"), "1:13: defined twice: f\n");
     }
 
@@ -170,13 +170,13 @@ mod tests {
         let typed = typed(
             "(require (pkg user1/foo))\n(in-module 'foo)\n(fn twice (x) (* x 2))\n(list (same 1 1) hits (twice 2))\n",
         );
-        assert_eq!(typed, "true\ntrue\n#pkg/user1/foo/twice\n(true 0 4)\n");
+        assert_eq!(typed, "true\ntrue\ntwice\n(true 0 4)\n");
     }
 
     #[test]
     fn in_module_switches_the_forms_after_it_in_its_entry() {
         let typed = typed("(require (pkg user1/foo))\n(in-module 'foo) (same 1 2) (in-module)\n(fn same () 1)\n");
-        assert_eq!(typed, "true\ntrue\n#user/same\n");
+        assert_eq!(typed, "true\ntrue\nsame\n");
     }
 
     #[test]

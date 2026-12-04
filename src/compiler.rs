@@ -121,7 +121,7 @@ impl<'a> Compiler<'a> {
         let within = match (&around.code.name, &around.group) {
             (Some(name), None) => Some(Within::Global(name.clone())),
             (Some(name), Some(_)) => match &around.code.within {
-                Some(Within::Global(global)) if !global.name().starts_with('#') => Some(Within::Global(global.clone())),
+                Some(Within::Global(global)) if global.is_core() => Some(Within::Global(global.clone())),
                 _ => Some(Within::Local(name.clone())),
             },
             (None, _) => around.code.within.clone(),
@@ -151,7 +151,7 @@ impl<'a> Compiler<'a> {
             | Slow::GetCaptured(_)
             | Slow::Closure(_)
             | Slow::ListEnd
-            | Slow::CallEnd(..)
+            | Slow::ShorthandEnd
             | Slow::VectorEnd(..)
             | Slow::TableEnd(_)
             | Slow::Spread(_)
@@ -190,7 +190,7 @@ impl<'a> Compiler<'a> {
         match op {
             Slow::ListStart => state.builders += 1,
             Slow::ListEnd
-            | Slow::CallEnd(..)
+            | Slow::ShorthandEnd
             | Slow::VectorEnd(..)
             | Slow::TableEnd(_)
             | Slow::Markers(_)
@@ -244,7 +244,7 @@ impl<'a> Compiler<'a> {
                 | Slow::ListSplice
                 | Slow::CallSplice
                 | Slow::ListEnd
-                | Slow::CallEnd(..)
+                | Slow::ShorthandEnd
                 | Slow::VectorEnd(..)
                 | Slow::TableEnd(_)
                 | Slow::Markers(_)
@@ -948,7 +948,9 @@ impl<'a> Compiler<'a> {
     fn walk(&mut self, Binding { target, value, at: bound }: &Binding, body: &[Node], at: Position) {
         let slot = self.state().depth;
         let zipped = match &value.kind {
-            Kind::Call(callee, walked) if matches!(&**callee, Callee::Global(name) if name.name() == ZIP) => &**walked,
+            Kind::Call(callee, walked) if matches!(&**callee, Callee::Global(name) if name.is_core_named(ZIP)) => {
+                &**walked
+            }
             _ => &[],
         };
         for (index, walked) in zipped.iter().enumerate() {
@@ -1281,7 +1283,7 @@ impl<'a> Compiler<'a> {
         self.leave(&mut ends, tail, at);
         self.patch(catch);
         self.state().depth = depth + 3;
-        let name = self.interpreter.symbols.intern("call");
+        let name = self.interpreter.symbols.core("call");
         let builtin = push(&mut self.state().code.builtins, (Builtin::Call, name));
         self.emit_call(Slow::Dynamic { builtin, count: 3, tail }, at);
         for end in ends {
@@ -1300,7 +1302,7 @@ impl<'a> Compiler<'a> {
 
     fn ask(&mut self, callee: &Callee, arguments: &[Node], at: Position) -> bool {
         let next = matches!(callee, Callee::Builtin(Builtin::Next, _))
-            || matches!(callee, Callee::Global(name) if name.name() == NEXT);
+            || matches!(callee, Callee::Global(name) if name.is_core_named(NEXT));
         let (true, [generator]) = (next, arguments) else { return false };
         self.node(generator, false);
         self.emit(Slow::Ask, at);
@@ -1429,13 +1431,13 @@ impl<'a> Compiler<'a> {
         match template {
             Template::Constant(value) => self.constant(value.clone(), at),
             Template::Unquote(node) => self.node(node, false),
-            Template::List(parts, home) => {
+            Template::List(parts, shorthand) => {
                 self.parts(parts, at);
-                self.emit(home.map_or(Slow::ListEnd, |(source, shorthand)| Slow::CallEnd(source, shorthand)), at);
+                self.emit(if *shorthand { Slow::ShorthandEnd } else { Slow::ListEnd }, at);
             }
-            Template::Vector(parts, home) => {
+            Template::Vector(parts, shorthand) => {
                 self.parts(parts, at);
-                self.emit(Slow::VectorEnd(home.0, home.1), at);
+                self.emit(Slow::VectorEnd(*shorthand), at);
             }
             Template::Table(keys, parts) => {
                 self.parts(parts, at);

@@ -237,7 +237,7 @@ mod tests {
     #[test]
     fn later_files_reach_earlier_ones_by_requiring_them_and_the_last_value_prints() {
         assert_eq!(
-            loaded(&[("lib", "(fn twice (x) (+ x x)) (export twice)"), ("main", "(require lib) (#lib/twice 21)")]),
+            loaded(&[("lib", "(fn twice (x) (+ x x)) (export twice)"), ("main", "(require lib) (lib:twice 21)")]),
             Ok("42".to_owned())
         );
     }
@@ -269,7 +269,7 @@ mod tests {
     fn files_and_texts_load_in_the_order_given() {
         assert_eq!(ran(&["src/tests/files/late.ash", "-e", "(fn f () 'f)", "-e", "(f)"]), Ok("f".to_owned()));
         let shown = ran(&["-e", "1", "src/tests/files/late.ash"]).map(|shown| here(&shown));
-        assert_eq!(shown, Ok("#{src/tests/files/late}/late".to_owned()));
+        assert_eq!(shown, Ok("late".to_owned()));
     }
 
     #[test]
@@ -291,7 +291,7 @@ mod tests {
 
     #[test]
     fn the_words_after_two_dashes_are_the_scripts_arguments_and_load_nothing() {
-        let arguments = |words: &[&str]| ran(&[&["-e", "(require (ashly os)) (#os/arguments)"], words].concat());
+        let arguments = |words: &[&str]| ran(&[&["-e", "(require (ashly os)) (os:arguments)"], words].concat());
         assert_eq!(arguments(&[]), Ok("()".to_owned()));
         assert_eq!(arguments(&["--"]), Ok("()".to_owned()));
         assert_eq!(
@@ -305,7 +305,7 @@ mod tests {
     fn an_argument_that_is_not_text_is_its_units_and_any_other_word_is_refused() {
         let (word, units) = not_text();
         let words = |before: Vec<OsString>| {
-            let given = [OsString::from("-e"), OsString::from("(require (ashly os)) (#os/arguments)")];
+            let given = [OsString::from("-e"), OsString::from("(require (ashly os)) (os:arguments)")];
             read([&given[..], &before].concat(), None).map(|program| run(&program))
         };
         assert_eq!(words(vec![OsString::from("--"), word()]), Ok(Ok(format!("({units})\n"))));
@@ -349,7 +349,7 @@ mod tests {
     #[test]
     fn m_names_the_module_path_in_place_of_the_variable() {
         for flag in ["-M", "--module-path"] {
-            let ran = ran_with(Some("relative"), &[flag, MODULES, "-e", "(require (pkg random)) #random/where"]);
+            let ran = ran_with(Some("relative"), &[flag, MODULES, "-e", "(require (pkg random)) random:where"]);
             assert_eq!(ran, Ok(r#""random main""#.to_owned()), "{flag}");
         }
         assert_eq!(ran(&["--root", "a"]), Err("--root: not an .ash file".to_owned()));
@@ -358,7 +358,7 @@ mod tests {
     #[test]
     fn the_variable_is_the_module_path_when_absolute_and_refused_when_relative() {
         let whole = slashed(&Path::new(env!("CARGO_MANIFEST_DIR")).join(MODULES));
-        let required = |variable: &str| ran_with(Some(variable), &["-e", "(require (pkg random)) #random/where"]);
+        let required = |variable: &str| ran_with(Some(variable), &["-e", "(require (pkg random)) random:where"]);
         assert_eq!(required(&whole), Ok(r#""random main""#.to_owned()));
         assert_eq!(required("code/ashly"), Err("ASHLY_MODULE_PATH is not an absolute path: code/ashly".to_owned()));
         let program = read(vec![OsString::from("--repl")], Some(OsString::new())).unwrap();

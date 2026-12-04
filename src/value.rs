@@ -8,13 +8,13 @@ use num_bigint::BigInt;
 
 use crate::builtins::{Builtin, GROUPS, TYPES, WIDTHS};
 use crate::code::{Code, Env, Upvalue};
-use crate::error::Position;
+use crate::error::{CORE_SOURCE, Position, home};
 use crate::groups::Groups;
-use crate::modules::{self, CORE};
+use crate::modules::CORE;
 use crate::reader::DOTS;
 use crate::record::{Constructor, Record, Type};
 use crate::table::{Entry, Node, Table};
-use crate::vector::{ELEMENTS, Element, Vector};
+use crate::vector::{ELEMENTS, Item, Vector};
 use crate::walk::Place;
 
 pub enum Value {
@@ -42,10 +42,14 @@ pub struct Symbol(Rc<Name>);
 
 struct Name {
     text: String,
+    home: usize,
+    module: Rc<str>,
     builtin: Cell<Option<Builtin>>,
-    standard: Cell<usize>,
-    interned: bool,
 }
+
+const GENSYM: usize = usize::MAX;
+const KEYWORD: usize = usize::MAX - 1;
+pub(crate) const CORE_HOME: usize = home(CORE_SOURCE);
 
 #[derive(Clone, Copy)]
 pub struct Float(u64);
@@ -67,6 +71,7 @@ pub(crate) enum Spot {
     Nowhere,
     Read(Position),
     Shorthand(Position),
+    Built,
 }
 
 const _: () = assert!(size_of::<Cons>() == 48);
@@ -80,12 +85,14 @@ pub struct Function {
 
 #[derive(Default)]
 pub(crate) struct Symbols {
-    interned: HashMap<String, Symbol>,
+    tables: Vec<(Rc<str>, HashMap<String, Symbol>)>,
+    keywords: HashMap<String, Symbol>,
     types: HashMap<Symbol, Rc<Type>>,
     constructors: HashMap<Symbol, Rc<Constructor>>,
     makers: HashMap<Symbol, Rc<Constructor>>,
     cores: Vec<Symbol>,
     vectors: Vec<(Symbol, Value)>,
+    records: HashMap<Symbol, Symbol>,
     pub(crate) groups: Groups,
     made: HashMap<String, u64>,
 }
@@ -222,24 +229,31 @@ impl Float32 {
 
 impl Symbol {
     pub(crate) fn fresh(name: &str) -> Self {
-        Self(Rc::new(Name { text: name.to_owned(), builtin: Cell::new(None), standard: Cell::new(0), interned: false }))
+        Self::made(name, GENSYM, Rc::from(""), None)
     }
 
-    fn interned(text: &str) -> Self {
-        let (builtin, standard) = match Builtin::named(text) {
-            Some(builtin) => (Some(builtin), 0),
-            None => Builtin::standard(text).map_or((None, 0), |(builtin, standard)| (Some(builtin), standard)),
-        };
-        Self(Rc::new(Name {
-            text: text.to_owned(),
-            builtin: Cell::new(builtin),
-            standard: Cell::new(standard),
-            interned: true,
-        }))
+    fn made(text: &str, home: usize, module: Rc<str>, builtin: Option<Builtin>) -> Self {
+        Self(Rc::new(Name { text: text.to_owned(), home, module, builtin: Cell::new(builtin) }))
     }
 
     pub(crate) fn is_interned(&self) -> bool {
-        self.0.interned
+        self.0.home != GENSYM
+    }
+
+    pub(crate) fn home(&self) -> Option<usize> {
+        (self.0.home < KEYWORD).then_some(self.0.home)
+    }
+
+    pub(crate) fn is_core(&self) -> bool {
+        self.0.home == CORE_HOME
+    }
+
+    pub(crate) fn is_core_named(&self, name: &str) -> bool {
+        self.is_core() && self.0.text == name
+    }
+
+    pub(crate) fn module(&self) -> &str {
+        &self.0.module
     }
 
     pub fn name(&self) -> &str {
@@ -250,13 +264,8 @@ impl Symbol {
         self.0.builtin.get()
     }
 
-    pub(crate) fn standard(&self) -> usize {
-        self.0.standard.get()
-    }
-
-    pub(crate) fn host(&self, builtin: Builtin, standard: usize) {
+    pub(crate) fn host(&self, builtin: Builtin) {
         self.0.builtin.set(Some(builtin));
-        self.0.standard.set(standard);
     }
 
     pub(crate) fn address(&self) -> u64 {
@@ -281,13 +290,13 @@ impl Hash for Symbol {
 impl Cons {
     pub(crate) fn position(&self) -> Option<Position> {
         match self.spot {
-            Spot::Nowhere => None,
+            Spot::Nowhere | Spot::Built => None,
             Spot::Read(at) | Spot::Shorthand(at) => Some(at),
         }
     }
 
     pub(crate) fn is_shorthand(&self) -> bool {
-        matches!(self.spot, Spot::Shorthand(_))
+        matches!(self.spot, Spot::Shorthand(_) | Spot::Built)
     }
 
     fn release(&mut self, pending: &mut Vec<Pending>) {
@@ -381,37 +390,52 @@ pub(crate) fn set_aside(value: Value, pending: &mut Vec<Pending>) {
 }
 
 impl Symbols {
-    pub(crate) fn intern(&mut self, name: &str) -> Symbol {
-        if let Some(interned) = self.interned.get(name) {
+    pub(crate) fn add(&mut self, module: &Rc<str>) {
+        self.tables.push((Rc::clone(module), HashMap::new()));
+    }
+
+    pub(crate) fn intern(&mut self, home: usize, name: &str) -> Symbol {
+        let (module, table) = &mut self.tables[home];
+        if let Some(interned) = table.get(name) {
             return interned.clone();
         }
-        let interned = Symbol::interned(name);
-        self.interned.insert(name.to_owned(), interned.clone());
+        let builtin = if home == CORE_HOME { Builtin::named(name) } else { Builtin::standard(module, name) };
+        let interned = Symbol::made(name, home, Rc::clone(module), builtin);
+        table.insert(name.to_owned(), interned.clone());
         interned
     }
 
-    pub(crate) fn find(&self, name: &str) -> Option<&Symbol> {
-        self.interned.get(name)
+    pub(crate) fn core(&mut self, name: &str) -> Symbol {
+        self.intern(CORE_HOME, name)
     }
 
-    pub(crate) fn holds(&self, symbol: &Symbol) -> bool {
-        self.find(symbol.name()) == Some(symbol)
+    pub(crate) fn keyword(&mut self, name: &str) -> Symbol {
+        if let Some(interned) = self.keywords.get(name) {
+            return interned.clone();
+        }
+        let interned = Symbol::made(name, KEYWORD, Rc::from(""), None);
+        self.keywords.insert(name.to_owned(), interned.clone());
+        interned
+    }
+
+    pub(crate) fn find(&self, home: usize, name: &str) -> Option<&Symbol> {
+        self.tables[home].1.get(name)
     }
 
     pub(crate) fn name_types(&mut self) {
-        self.cores = TYPES.map(|name| self.intern(name)).into();
-        let vector = self.intern("vector");
+        self.cores = TYPES.map(|name| self.keyword(name)).into();
+        let vector = self.core("vector");
         self.vectors = ELEMENTS
             .map(|element| {
-                let named = self.intern(&format!("(vector :{})", element.name()));
-                let written = [Value::Symbol(vector.clone()), Value::Keyword(self.intern(element.name()))];
+                let named = Symbol::fresh(&format!("(vector :{})", element.name()));
+                let written = [Value::Symbol(vector.clone()), Value::Keyword(self.keyword(element.name()))];
                 (named, Value::list(&written))
             })
             .into();
-        self.groups.vector = Some(vector);
+        self.groups.vector = Some(self.keyword("vector"));
         for (group, types) in GROUPS {
-            let group = self.intern(group);
-            let types: Vec<Symbol> = types.iter().map(|name| self.intern(name)).collect();
+            let group = self.keyword(group);
+            let types: Vec<Symbol> = types.iter().map(|name| self.keyword(name)).collect();
             self.groups.put(&group, &CORE.into(), &types);
         }
     }
@@ -421,7 +445,27 @@ impl Symbols {
     }
 
     pub(crate) fn is_core_type(&self, name: &Symbol) -> bool {
-        self.cores.contains(name) || (self.groups.has(name) && modules::split(name.name()).is_none())
+        self.cores.contains(name) || (name.0.home == KEYWORD && self.groups.has(name))
+    }
+
+    pub(crate) fn vector_type(&mut self, item: &Item) -> Symbol {
+        match item {
+            Item::Number(element) => self.vectors[*element as usize].0.clone(),
+            Item::Record(made_as) => self
+                .records
+                .entry(made_as.name.clone())
+                .or_insert_with(|| Symbol::fresh(&format!("(vector {})", made_as.name.name())))
+                .clone(),
+        }
+    }
+
+    pub(crate) fn written_vector(&self, named: &Symbol) -> Option<Value> {
+        if let Some((_, written)) = self.vectors.iter().find(|(vector, _)| vector == named) {
+            return Some(written.clone());
+        }
+        let record = self.records.iter().find(|(_, vector)| *vector == named)?.0;
+        let vector = self.find(CORE_HOME, "vector").expect("core names vector").clone();
+        Some(Value::list(&[Value::Symbol(vector), Value::Symbol(record.clone())]))
     }
 
     pub(crate) fn core_type(&self, at: usize) -> &Symbol {
@@ -430,10 +474,6 @@ impl Symbols {
 
     pub(crate) fn is_width(&self, name: &Symbol) -> bool {
         self.cores[..WIDTHS.len()].contains(name)
-    }
-
-    pub(crate) fn vector_of(&self, element: Element) -> &(Symbol, Value) {
-        &self.vectors[element as usize]
     }
 
     pub(crate) fn group(&mut self, name: &Symbol, module: &Rc<str>, types: &[Symbol]) -> bool {

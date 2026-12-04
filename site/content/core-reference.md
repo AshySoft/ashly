@@ -18,13 +18,13 @@ weight = 2
 
 ## Defining {#defining}
 
-Defining forms give a global name to a function, a constant, a macro, a method, a type of record or a type group. They stand at a script's top level, and each gives back the full name it defined:
+Defining forms give a global name to a function, a constant, a macro, a method, a type of record or a type group. They stand at a script's top level, and each gives back the symbol it defined:
 
 ```ashly-repl
 user> (const limit 3)
-#user/limit
+limit
 user> (fn twice (x) (* x 2))
-#user/twice
+twice
 user> (twice limit)
 6
 ```
@@ -47,23 +47,26 @@ user> (twice limit)
 [`(require path :as name)`](#require)
 : Loads a module and names it as you choose
 
+[`(shadow (name...) :as name)`](#shadow)
+: Makes some of core's names the module's own
+
 [`(export name...)`](#export)
 : Lets other modules reach some of a module's names
 
-These stand at the top of a script. A definition gives its full name, which is the module's name and the plain one, as in `#user/twice`. Text given with `-e` or typed at a prompt is the module `user`.
+These stand at the top of a script. A definition gives back the symbol it defined, as `twice`. Text given with `-e` or typed at a prompt is the module `user`.
 
 ### `(fn name (parameter...) form more...)` {#fn}
 
 Defining form. Defines a function for every script to call. A call runs the forms in order and gives the last one's value. `(return name value)` leaves the function early.
 
-It also stands in the body of a `let` at the top of a script, where it closes over the variables bound there. Defining a name again in a later load replaces the old definition, and defining it twice in one load is an error. A file may define a name that core has too, such as `map` or `if`, which then means its own. [Names](#names) says how to reach core's.
+It also stands in the body of a `let` at the top of a script, where it closes over the variables bound there. Defining a name again in a later load replaces the old definition, and defining it twice in one load is an error. A name core has, such as `map` or `if`, is refused unless the file [shadows](#shadow) it, as [Names](#names) explains.
 
 ```ashly
-(fn twice (x) (+ x x))           ; #user/twice
+(fn twice (x) (+ x x))           ; twice
 (twice 21)                       ; 42
 (let ((n 0))
-  (fn next () (set n (+ n 1))))  ; #user/next
-(next)                           ; 1
+  (fn tick () (set n (+ n 1))))  ; tick
+(tick)                           ; 1
 ```
 
 ### Parameters {#parameters}
@@ -115,16 +118,16 @@ Defining form, standing where [`fn`](#fn) may. Defines one method of a function,
 | `[a (is 0)]` | A value equal to that one, which is a number, a string, a quoted symbol or another atom. |
 
 ```ashly
-(record orc)                                      ; #user/orc
-(record elf)                                      ; #user/elf
-(type-group creature orc elf)                     ; #user/creature
-(method meet ([a orc] [b creature]) "grunts")     ; #user/meet
-(method meet ([a b orc]) "shouts")                ; #user/meet
-(method meet ([a creature] [b (is 0)]) "leaves")  ; #user/meet
+(record orc)                                      ; orc
+(record elf)                                      ; elf
+(type-group creature orc elf)                     ; creature
+(method meet ([a orc] [b creature]) "grunts")     ; meet
+(method meet ([a b orc]) "shouts")                ; meet
+(method meet ([a creature] [b (is 0)]) "leaves")  ; meet
 (meet (orc) (elf))                                ; "grunts"
 (meet (orc) (orc))                                ; "shouts"
 (meet (elf) 0)                                    ; "leaves"
-(meet (elf) (orc))                                ; error: no method: meet of #user/elf and #user/orc
+(meet (elf) (orc))                                ; error: no method: meet of elf and orc
 ```
 
 Arguments count from left to right, so a method closer on the first is run whatever the others are. A value is closer than a type, a type than a group, a group than one it is in, and any of these than a parameter that takes anything. Two groups that hold the argument's type, neither of them in the other, are an error at the call, which a method for the type itself settles.
@@ -132,10 +135,10 @@ Arguments count from left to right, so a method closer on the first is run whate
 A number is chosen by `:int`, `:float` or `:number`. An integer's width, such as `:uint8`, and `:bigint` are refused in brackets, since an integer that grows past one would run another method, or none. A vector's type never changes, so a method may be chosen by one. Brackets in a method's parameters hold a type, so a vector's [pattern](#parameters) stands inside them before one, as `[[w h] :vector]`. A pattern in braces stands alone or before a type, as `[{:hp hp} orc]`.
 
 ```ashly
-(method size ([n :int]) 'whole)                 ; #user/size
-(method size ([n (vector :uint8)]) 'bytes)      ; #user/size
+(method size ([n :int]) 'whole)                 ; size
+(method size ([n (vector :uint8)]) 'bytes)      ; size
 (list (size 300) (size [:uint8 1 2]))           ; (whole bytes)
-(method area ([[w h] :vector]) (* w h))         ; #user/area
+(method area ([[w h] :vector]) (* w h))         ; area
 (area [3 4])                                    ; 12
 (method size ([n :uint8]) 'small)               ; error: no method or group goes by an integer's size: :uint8, write :int
 ```
@@ -143,18 +146,19 @@ A number is chosen by `:int`, `:float` or `:number`. An integer's width, such as
 The types have to be defined above. All methods of a function take the same number of arguments, and none takes a rest parameter. Keywords are each method's own and have no part in the choice.
 
 ```ashly
-(method hit (a [b :int] :speed 1) (list a speed))       ; #user/hit
-(method hit (a [b :string] :thorns 2) (list a thorns))  ; #user/hit
+(method hit (a [b :int] :speed 1) (list a speed))       ; hit
+(method hit (a [b :string] :thorns 2) (list a thorns))  ; hit
 (hit 'x 5 :speed 3)                                     ; (x 3)
 (hit 'x "rose")                                         ; (x 2)
 (hit 'x "rose" :speed 3)                                ; error: unknown keyword: :speed
 ```
 
-Another file's function is given a method by writing its name with `#`, as in `(method #their/hit ([a orc] b) a)`, if it already has methods. Core's functions have none, but a file may define methods of its own under such a name. What a file defines is replaced when it is loaded again. A name has methods or is defined with [`fn`](#fn), and both in one load is an error. In a later load a `fn` replaces all the methods, which is also how a name at the prompt gets methods with another number of arguments.
+Another module's function is given a method by writing it with that module's name, as in `(method their:hit ([a orc] b) a)`, if it already has methods. Core's functions have none, but a file that [shadows](#shadow) one of their names may define methods of its own under it, and reach core's function by the `:as` name. What a file defines is replaced when it is loaded again. A name has methods or is defined with [`fn`](#fn), and both in one load is an error. In a later load a `fn` replaces all the methods, which is also how a name at the prompt gets methods with another number of arguments.
 
 ```ashly
-(method + (a b) (#/+ a b))                    ; #user/+
-(method + ([a b :string]) (join (list a b)))  ; #user/+
+(shadow (+) :as base)                         ; true
+(method + (a b) (base:+ a b))                 ; +
+(method + ([a b :string]) (join (list a b)))  ; +
 (+ 1 2)                                       ; 3
 (+ "half" "ling")                             ; "halfling"
 ```
@@ -163,10 +167,10 @@ Another file's function is given a method by writing its name with `#`, as in `(
 
 Defining form, at the top of a script only. Gives a name to a value for good. Code written below it uses the value in place of the name, so nothing can set it, and a sum of constants is worked out once, when the code is read. Code that reads a constant has to stand below its definition.
 
-Loading a file again defines its constants again, and code read from then on uses the new values. Code another file loaded earlier keeps the old value until that file is loaded again, as it keeps a macro's old expansion. A value that changes lives in a variable that functions close over, as `next` does in the [`fn`](#fn) examples.
+Loading a file again defines its constants again, and code read from then on uses the new values. Code another file loaded earlier keeps the old value until that file is loaded again, as it keeps a macro's old expansion. A value that changes lives in a variable that functions close over, as `tick` does in the [`fn`](#fn) examples.
 
 ```ashly
-(const gold 10)  ; #user/gold
+(const gold 10)  ; gold
 (+ gold 5)       ; 15
 (set gold 20)    ; error: constant: gold
 ```
@@ -175,7 +179,7 @@ Loading a file again defines its constants again, and code read from then on use
 
 Defining form, at the top of a script only. A call to the macro binds its parameters to the forms written in the call, unevaluated, and runs the form it gives in place of the call. A macro is defined before its first use. See [quoting and macros](#macros) for the templates it is usually written with.
 
-An operator written out in a [template](#backquote) means what it means in the macro's file, wherever the macro is used. A constant means what it does where the macro is used, so one of the macro's own file is written with `#`.
+A name written out in a [template](#backquote) is the symbol the macro's file reads it as, wherever the macro is used, so the expansion calls the macro file's own functions and reads its constants, those it does not export included.
 
 ```ashly
 (macro unless (test form other)
@@ -185,9 +189,9 @@ An operator written out in a [template](#backquote) means what it means in the m
 
 ### `(require path)`<br>`(require path :as name)` {#require}
 
-Special form, at the top of a script only, before its other forms. Loads a module and gives `true`. The path says where the module is. `(ashly random)` is a module of the [standard library](@/standard-library.md), which comes with Ashly, `(pkg dice)` a package's in the [module path](@/manual.md#module-paths), and a plain `dice` the file `dice.ash` in the directory of the file the `require` stands in, or `util/dice` one in a directory below it. Each part of a path holds lowercase letters, digits and hyphens, and starts with a letter.
+Special form, at the top of a script only, before its other forms but [`shadow`](#shadow). Loads a module and gives `true`. The path says where the module is. `(ashly random)` is a module of the [standard library](@/standard-library.md), which comes with Ashly, `(pkg dice)` a package's in the [module path](@/manual.md#module-paths), and a plain `dice` the file `dice.ash` in the directory of the file the `require` stands in, or `util/dice` one in a directory below it. Each part of a path holds lowercase letters, digits and hyphens, and starts with a letter.
 
-The module then goes by its path's last part in the module that requires it, so `(require (pkg dice/roll))` lets a file write `#roll/double`, and `:as` gives it another name, as `(require (pkg dice/roll) :as r)` for `#r/double`. These names belong to the requiring module alone, and a file gives each one once. At the prompt, a later entry may give a name again to another module.
+The module then goes by its path's last part in the module that requires it, so `(require (pkg dice/roll))` lets a file write `roll:double`, and `:as` gives it another name, as `(require (pkg dice/roll) :as r)` for `r:double`. These names belong to the requiring module alone, and a file gives each one once. At the prompt, a later entry may give a name again to another module.
 
 A module loads once, however many files require it, at the prompt too. A module that does not exist is an error, as is a plain path in text that has no file, as at the `user` prompt or in `-e` text. A program embedding Ashly may leave out modules of the standard library, and requiring one it left out is an error.
 
@@ -198,16 +202,31 @@ A module loads once, however many files require it, at the prompt too. A module 
 
 ```ashly
 (require (pkg user1/dice))        ; true
-(#dice/double 4)                  ; 8
+(dice:double 4)                   ; 8
 (require (pkg user1/dice) :as d)  ; true
-(#d/double 5)                     ; 10
+(d:double 5)                      ; 10
+```
+
+### `(shadow (name...) :as name)` {#shadow}
+
+Special form, standing among a script's `require` forms, before its other forms, once in a script. Makes each of core's names listed the file's own, so the plain name reads as the file's symbol in code, in quoted data and in templates, and the file may define it. The `:as` name, which is required, reaches core's symbols in the file, as `base:length` for core's `length`. It follows the rule of a `require`'s name, and giving it to a module as well is an error. Naming anything core does not have is an error. Gives `true`.
+
+Another module reaches the file's own symbol by the file's name, as `stats:length`, while its plain `length` is still core's. Text sent later into the same module, at the prompt or from the editor, keeps the module's shadowing, and loading the file again starts it afresh from what the file says.
+
+```ashly
+(shadow (max length) :as base)        ; true
+(fn max (xs) (base:max xs...))        ; max
+(fn length (x) (* 2 (base:length x)))  ; length
+(max '(3 9 4))                        ; 9
+(length '(1 2))                       ; 4
+(shadow (nothing) :as base)           ; error: not core's: nothing
 ```
 
 ### `(export name...)` {#export}
 
-Special form, at the top of a script only. Lets other modules reach the names given, and gives `true`. Each is a name the file defines, as a function, a macro, a constant, a record type with its making function, or a type group. A module offers nothing it does not export, and another module naming one of its other names is the error `private`, whether in code, quoted or made with [`symbol`](#symbol).
+Special form, at the top of a script only. Lets other modules reach the names given, and gives `true`. Each is a name the file defines, as a function, a macro, a constant, a record type with its making function, or a type group. A module offers nothing it does not export, and another module writing one of its other names is the error `private`, in code or quoted.
 
-Code a module wrote may use all of its names wherever that code runs, so a macro's [template](#backquote) calls the macro's own helpers in the file using it. A name another module only holds as a value, as one taken from what [`expand`](#expand) gives, is data: calling it or putting it into code is the same error. At the prompt inside a module, after [`in-module`](#in-module), you write as that module and reach all of its names.
+Privacy is a rule of reading. A symbol the module's own code gives out, in a macro's [template](#backquote), in a value it returns or in what [`expand`](#expand) gives, is never read again, so it reaches its definition wherever it goes, as a template's call of the macro's own helper does in the file using it. At the prompt inside a module, after [`in-module`](#in-module), you write as that module and reach all of its names.
 
 A file's exports are those of its last load to finish, so loading it again with fewer takes the others back.
 
@@ -220,32 +239,28 @@ A file's exports are those of its last load to finish, so loading it again with 
 
 ```ashly
 (require (pkg user1/coins))  ; true
-(#coins/flip 3)              ; tails
-#coins/sides                 ; (heads tails)
-(#coins/weight)              ; error: private: #pkg/user1/coins/weight
-'#coins/weight               ; error: private: #pkg/user1/coins/weight
+(coins:flip 3)               ; coins:tails
+coins:sides                  ; (coins:heads coins:tails)
+(coins:weight)               ; error: private: coins:weight
+'coins:weight                ; error: private: coins:weight
 ```
 
 ### Names {#names}
 
-A plain name means a local variable or function, then one of the file's own, then one of core's, which are the operators on this page. A `#` before a name says whose it is. `#/map` is core's, `#map` the file's own, and `#dice/map` that of the module a `require` of the file named `dice`. Another module's name prints with that module's own name, as `#pkg/user1/dice/map`. [Quoted](#quote) names are read the same way, and a plain one given to [`call`](#call) or [`map`](#map) is core's.
+A plain name is core's when core has it, as the operators and constants on this page are, and otherwise the file's own. A name with a colon after its first letter, as `dice:double`, is a symbol of the module a `require` of the file named `dice`, and one that module exports. A local variable or function hides what its name means elsewhere, core's names included, within its scope alone. [Quoted](#quote) names are read the same way, so `'map` is one symbol in every module, while `'roll` written in two files is two symbols.
 
-Files are read from top to bottom, so a name the file has used as core's cannot be defined below that.
+A symbol prints with the name the printing module gives its module, as `dice:double`, and with its module's own name where no `require` named it, as `pkg/user1/dice:double`. An error names symbols as the module whose code raised it does, and the prompt shows values as its current module does.
 
-```ashly
-(fn reverse (x)
-  (if (int? x) (- x) (#/reverse x)))
-(reverse 5)                     ; -5
-(reverse '(1 2))                ; (2 1)
-```
-
-Special and defining forms are core's too. In a file that defines its own `if`, `#/if` still reaches the special form, and a local function of [`flet`](#flet) hides one only inside the `flet`. A quote, a backquote and brackets always mean core's forms, whatever the file defines.
+Defining one of core's names is an error, so a file that wants one for its own [shadows](#shadow) it.
 
 ```ashly
-(fn if (test then) (#/if test then ()))
-(if false 1)                    ; ()
-(#/if false 1 2)                ; 2
+(fn reverse (x) (- x))                    ; error: core's name: reverse
+(let ((reverse 5)) (+ reverse 1))         ; 6
+(flet ((if (test then) (list test then)))
+  (if 1 2))                               ; (1 2)
 ```
+
+Special and defining forms are core's names too, and a local function of [`flet`](#flet) hides one only inside the `flet`. A quote, a backquote and brackets always mean core's forms, whatever the file shadows.
 
 ## Variables {#binding}
 
@@ -360,20 +375,19 @@ Special form. Gives a function that remembers the variables around it. It prints
 ```ashly
 (map (fn (x) (* x x)) '(1 2 3))               ; (1 4 9)
 (let ((add (fn (x) (+ x 10)))) (call add 5))  ; 15
-(fn adder (n) (fn (x) (+ x n)))               ; #user/adder
-(adder 1)                                     ; #[function in #user/adder]
+(fn adder (n) (fn (x) (+ x n)))               ; adder
+(adder 1)                                     ; #[function in adder]
 (fn (x) x)                                    ; #[function]
 ```
 
 ### `(call function argument...)` {#call}
 
-Calls a function held in a variable, or one named by a symbol: a core function by its plain name and any other with `#`, so yours is `'#twice`.
+Calls a function held in a variable, or one named by a symbol, as `'first` or `'twice`.
 
 ```ashly
 (call 'first '(1 2))  ; 1
 (fn twice (x) (+ x x))
-(call '#twice 4)      ; 8
-(call 'twice 4)       ; error: undefined function: #/twice
+(call 'twice 4)       ; 8
 ```
 
 ### `value...` in a call {#spread}
@@ -428,7 +442,7 @@ Gives a function that calls the one given the first time it is called, and gives
 (let ((rolls 0))
   (fn roll (sides) (inc rolls) sides)
   (fn rolls () rolls))
-(const first-roll (once '#roll))
+(const first-roll (once 'roll))
 (call first-roll 6)   ; 6
 (call first-roll 20)  ; 6
 (rolls)               ; 1
@@ -522,17 +536,17 @@ Special form. Runs the forms of the first clause holding a value equal to the ke
 
 ### `(typecase key clause more...)` {#typecase}
 
-Macro. Runs the forms of the first clause holding a type the key is of, as [`type?`](#type?) tells it, and gives the last one's value. Each clause is `(type form more...)` or `((type more...) form more...)`. A type is written as `type?` takes it, without the quote: one of core's types or groups, a vector's type such as `(vector :uint8)`, or a [record](#record) type or [group](#type-group) by its name with `#`, as `#rgb`, which has to be defined above. An integer width tells whether the key fits it. A key no clause holds is an error, and so is a name of neither a type nor a group.
+Macro. Runs the forms of the first clause holding a type the key is of, as [`type?`](#type?) tells it, and gives the last one's value. Each clause is `(type form more...)` or `((type more...) form more...)`. A type is written as `type?` takes it, without the quote: one of core's types or groups, a vector's type such as `(vector :uint8)`, or a [record](#record) type or [group](#type-group) by its name, as `rgb`, which has to be defined above. An integer width tells whether the key fits it. A key no clause holds is an error, and so is a name of neither a type nor a group.
 
 ```ashly
 (typecase "elf" ((:symbol :string) 'name) (:number 'number))  ; name
 (typecase 2.5 ((:symbol :string) 'name) (:number 'number))    ; number
 (typecase 300 (:uint8 'byte) (:uint16 'word))                 ; word
 (typecase [:uint8 1] ((vector :uint8) 'bytes))                ; bytes
-(record rgb (r :uint8))                                       ; #user/rgb
-(typecase (rgb :r 5) (#rgb 'color) (:number 'number))         ; color
+(record rgb (r :uint8))                                       ; rgb
+(typecase (rgb :r 5) (rgb 'color) (:number 'number))          ; color
 (typecase 'elf (:string 'text))                               ; error: no typecase for: elf
-(typecase 1 (rgb 1))                                          ; error: not a type: rgb
+(typecase 1 (hsv 1))                                          ; error: not a type: hsv
 ```
 
 ### `(and form form more...)` {#and}
@@ -1261,7 +1275,7 @@ Each takes one value and tells whether it is of a kind.
 
 ### `(type value)` {#type}
 
-Gives `:float32`, `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:stream`, for [`case`](#case) to choose by. Of a [record](#record) it gives the full name of its type. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
+Gives `:float32`, `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:stream`, for [`case`](#case) to choose by. Of a [record](#record) it gives its type's symbol. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
 
 Of an integer it gives the narrowest width that holds it, keeping its sign: `:uint8`, `:uint16` or `:uint32` when it is 0 or more, `:int8`, `:int16` or `:int32` when it is below 0, `:int64` for the rest of the 64-bit range, and `:bigint` past it. It never gives `:uint64`, which is a width for vectors and record fields alone. To ask whether a value is an integer of any size, use [`type?`](#type?) with `:int`.
 
@@ -1288,9 +1302,9 @@ Tells whether the type is the one [`type`](#type) gives of the value, or a [grou
 (type? () :table)              ; false
 (type? :a :symbol)             ; false
 (type? [1 2] '(vector :int64)) ; true
-(record rgb (r :uint8))        ; #user/rgb
-(type? (rgb :r 5) '#rgb)       ; true
-(type? (rgb :r 5) 'rgb)        ; error: not a type: rgb
+(record rgb (r :uint8))        ; rgb
+(type? (rgb :r 5) 'rgb)        ; true
+(type? (rgb :r 5) 'hsv)        ; error: not a type: hsv
 ```
 
 ### `(type-group name type...)` {#type-group}
@@ -1300,16 +1314,16 @@ Defining form, at the top of a script only. Puts types in a group, whose name [`
 Core's own groups are `:int`, of every integer width and `:bigint`, `:float`, of `:float32` and `:float64`, `:number`, of `:int` and `:float`, `:vector`, of every vector's type, `:sequence`, of `:list` and `:vector`, `:collection`, of `:sequence`, `:table` and `:string`, and `:series`, of `:collection`, `:int` and `:stream`, every type [`for`](#for) goes over.
 
 ```ashly
-(record rgb (r :uint8))          ; #user/rgb
-(record gray (v :uint8))         ; #user/gray
-(type-group pixel rgb gray)      ; #user/pixel
-(type-group drawn pixel :string)  ; #user/drawn
-(type? (gray :v 5) '#pixel)       ; true
-(type? (gray :v 5) '#drawn)       ; true
+(record rgb (r :uint8))          ; rgb
+(record gray (v :uint8))         ; gray
+(type-group pixel rgb gray)      ; pixel
+(type-group drawn pixel :string)  ; drawn
+(type? (gray :v 5) 'pixel)        ; true
+(type? (gray :v 5) 'drawn)        ; true
 (type? 2.5 :number)               ; true
 (type? [1] :sequence)             ; true
 (type? (stream 3) :series)        ; true
-(type (gray :v 5))                ; #user/gray
+(type (gray :v 5))                ; gray
 (type-group cold ice)             ; error: not a type: ice
 (type-group :number gray)         ; error: core's group, which no file joins: :number
 ```
@@ -1321,11 +1335,11 @@ Gives a list of the types and groups put in a group directly, sorted by how they
 ```ashly
 (group-types :sequence)      ; (:list :vector)
 (group-types :collection)    ; (:sequence :string :table)
-(record rgb (r :uint8))      ; #user/rgb
-(record gray (v :uint8))     ; #user/gray
-(type-group pixel rgb gray)  ; #user/pixel
-(group-types '#pixel)        ; (#user/gray #user/rgb)
-(group-types :vector)        ; ((vector #user/gray) (vector #user/rgb) (vector :float32) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))
+(record rgb (r :uint8))      ; rgb
+(record gray (v :uint8))     ; gray
+(type-group pixel rgb gray)  ; pixel
+(group-types 'pixel)         ; (gray rgb)
+(group-types :vector)        ; ((vector :float32) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8) (vector gray) (vector rgb))
 (group-types :list)          ; error: not a type group: :list
 ```
 
@@ -1348,17 +1362,17 @@ Tells whether a name, written as [`type?`](#type?) takes one, is a group, core's
 ```ashly
 (type-group? :sequence)  ; true
 (type-group? :list)      ; false
-(record rgb (r :uint8))  ; #user/rgb
-(type-group pixel rgb)   ; #user/pixel
-(type-group? '#pixel)    ; true
+(record rgb (r :uint8))  ; rgb
+(type-group pixel rgb)   ; pixel
+(type-group? 'pixel)     ; true
 (fn leaves (name)
   (if (type-group? name)
-      (chain (map '#leaves (group-types name)))
-      (list name)))      ; #user/leaves
-(leaves :sequence)       ; (:list (vector #user/rgb) (vector :float32) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8))
+      (chain (map 'leaves (group-types name)))
+      (list name)))      ; leaves
+(leaves :sequence)       ; (:list (vector :float32) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8) (vector rgb))
 ```
 
-Another file's group is joined by writing its name with `#`, so `(type-group #their/pixel gray)` puts your type where their functions look. Core's groups are not joined, since a function written for them would meet types it was never written for. What a file puts in groups is replaced when it is loaded again.
+Another module's group is joined by writing it with that module's name, so `(type-group their:pixel gray)` puts your type where their functions look. Core's groups are not joined, since a function written for them would meet types it was never written for. What a file puts in groups is replaced when it is loaded again.
 
 ## Symbols {#symbols}
 
@@ -1372,16 +1386,16 @@ user> (keyword "hp")
 ```
 
 [`(symbol name)`](#symbol)
-: The symbol of a string's or a keyword's name
+: The symbol a name reads as
 
 [`(keyword name)`](#keyword)
 : The keyword of a symbol's or a string's name
 
-A symbol is a name used as data, such as `elf` in `'elf`, and is read in lower case. A keyword, such as `:elf`, is a symbol that needs no quote.
+A symbol is a name used as data, such as `elf` in `'elf`, and is read in lower case. It belongs to core when core has the name and otherwise to the module that reads it, as [Names](#names) explains. A keyword, such as `:elf`, is a symbol of no module that needs no quote.
 
 ### `(symbol name)` {#symbol}
 
-Takes a string or a keyword. A string is put in lower case, and is an error when it would read as anything but that symbol. A symbol is given back as it is. With [`join`](#join) a macro makes names for what it defines.
+Takes a string, a keyword or a symbol, and reads its name as a plain name of the module whose code calls it, so `(symbol "map")` is core's `map` and `(symbol 'dice:double)` is the calling module's own `double`. A string is put in lower case, and is an error when it would read as anything but a plain symbol. With [`join`](#join) a macro makes names for what it defines, and a call its template runs as it expands reads in the macro's module.
 
 ```ashly
 (symbol "Elf-King")           ; elf-king
@@ -2065,7 +2079,7 @@ x
 
 A stream is a value of its own type that gives the next item each time it is called. [`stream`](#stream) makes one from a function of one argument, which gives that argument back when there is no more. A function itself is no stream, and giving one where a series is wanted is an error. [`for`](#for) goes over a stream, and so does every function that goes over a series, each passing it a value of its own as the end.
 
-Nothing runs until an item is asked for, so a stream can go on forever, and it can be gone over once. A stream prints as the [function](#fn-value) it calls does, such as `#[stream in #/map]` for one [`map`](#map) made.
+Nothing runs until an item is asked for, so a stream can go on forever, and it can be gone over once. A stream prints as the [function](#fn-value) it calls does, such as `#[stream in map]` for one [`map`](#map) made.
 
 ```ashly
 (fn counter (last)
@@ -2097,7 +2111,7 @@ Makes a stream from a function of one argument, or from a [series](#series), giv
 
 ### `(collect series :as ())` {#collect}
 
-Gives a list of a series' items, or a [vector](#vectors) or a [table](#mappings) of them when `:as` is an empty one. A vector takes the type of the one given, as `[:uint8]` or `['#pixel]` for [records](#record-vectors), and its items go in as [`append`](#append) adds them. A table takes `(key value)` lists, as going over a table gives them, and a later key's value replaces an earlier one's. A series already of that kind is given back as it is. To gather from a stream that never ends, [`take`](#take) as many items as you want first, since `take` asks a stream for no more.
+Gives a list of a series' items, or a [vector](#vectors) or a [table](#mappings) of them when `:as` is an empty one. A vector takes the type of the one given, as `[:uint8]` or `['pixel]` for [records](#record-vectors), and its items go in as [`append`](#append) adds them. A table takes `(key value)` lists, as going over a table gives them, and a later key's value replaces an earlier one's. A series already of that kind is given back as it is. To gather from a stream that never ends, [`take`](#take) as many items as you want first, since `take` asks a stream for no more.
 
 ```ashly
 (collect (map 'abs (stream '(-1 2 -3))))         ; (1 2 3)
@@ -2115,7 +2129,7 @@ Gives the stream's next item. A stream with no more, and anything that is no str
 ```ashly
 (let ((g (stream '(a b))))
   (list (next g) (next g)))  ; (a b)
-(next (stream ()))           ; error: no next item: #[stream in #/stream]
+(next (stream ()))           ; error: no next item: #[stream in stream]
 (next '(a b))                ; error: not of type :stream: (a b)
 ```
 
@@ -2138,7 +2152,7 @@ A table holds values by key, and so does a list of keys and values. These read a
 
 ```ashly-repl
 user> (const stats {hp 10 mp 3})
-#user/stats
+stats
 user> (get stats 'hp)
 10
 user> (put stats 'hp 5)
@@ -2344,7 +2358,7 @@ A vector holds numbers of one type, packed in memory. Arithmetic takes whole vec
 
 ```ashly-repl
 user> (const v [:uint8 1 2 3])
-#user/v
+v
 user> (* v 2)
 [:uint8 2 4 6]
 user> (nth v 1)
@@ -2426,7 +2440,7 @@ Makes a vector of the type, `n` long, with `:with` at every position. The type i
 
 ### `(vector-type vector)` {#vector-type}
 
-Gives the type of what it holds, as the keyword it is written with or the full name of a [record's](#record-vectors). [`type`](#type) gives the vector's own type.
+Gives the type of what it holds, as the keyword it is written with or the symbol of a [record's](#record-vectors) type. [`type`](#type) gives the vector's own type.
 
 ```ashly
 (vector-type [1 2])       ; :int64
@@ -2478,11 +2492,11 @@ A record holds named fields. Defining one also defines the function that makes i
 
 ```ashly-repl
 user> (record item name (count :uint8))
-#user/item
+item
 user> (item :name "torch")
-#[user/item :name "torch" :count 0]
+#[item :name "torch" :count 0]
 user> (put (item :name "torch") :count 3)
-#[user/item :name "torch" :count 3]
+#[item :name "torch" :count 3]
 ```
 
 [`(record name field...)`](#record)
@@ -2503,16 +2517,16 @@ The function takes a keyword for each field. The form of a default is evaluated 
 (record monster
   name
   (hp :default 10)
-  (most :default hp))                            ; #user/monster
-(monster :name "orc" :hp 25)                     ; #[user/monster :name "orc" :hp 25 :most 25]
-(const rat (monster :name "rat" :hp 2))          ; #user/rat
+  (most :default hp))                            ; monster
+(monster :name "orc" :hp 25)                     ; #[monster :name "orc" :hp 25 :most 25]
+(const rat (monster :name "rat" :hp 2))          ; rat
 (get rat :hp)                                    ; 2
-(put rat :hp 1)                                  ; #[user/monster :name "rat" :hp 1 :most 2]
-(with rat {:hp 5 :most 5})                       ; #[user/monster :name "rat" :hp 5 :most 5]
+(put rat :hp 1)                                  ; #[monster :name "rat" :hp 1 :most 2]
+(with rat {:hp 5 :most 5})                       ; #[monster :name "rat" :hp 5 :most 5]
 (get-each rat :most :name)                       ; (2 "rat")
 (keys rat)                                       ; (:name :hp :most)
-(type rat)                                       ; #user/monster
-(case (type rat) (:float64 'number) (#monster 'foe))  ; foe
+(type rat)                                       ; monster
+(case (type rat) (:float64 'number) (monster 'foe))   ; foe
 (monster :hp 3)                                  ; error: not given: :name
 (monster :name "bat" :mp 3)                      ; error: unknown keyword: :mp
 (put rat 'mp 3)                                  ; error: no such key: mp
@@ -2521,16 +2535,16 @@ The function takes a keyword for each field. The form of a default is evaluated 
 A maker of another name leaves the type's name free for a function of your own, such as one that checks what it is given. It also lets a module [export](#export) the type without the maker, so other modules can test for the type and choose methods by it while making records only through the functions the module exports:
 
 ```ashly
-(record (coin :maker mint) (value :uint8))       ; #user/coin
-(fn coin (value) (mint :value (min value 100)))  ; #user/coin
-(coin 250)                                       ; #[user/coin :value 100]
-(type? (coin 5) '#coin)                          ; true
-(mint :value 7)                                  ; #[user/coin :value 7]
+(record (coin :maker mint) (value :uint8))       ; coin
+(fn coin (value) (mint :value (min value 100)))  ; coin
+(coin 250)                                       ; #[coin :value 100]
+(type? (coin 5) 'coin)                           ; true
+(mint :value 7)                                  ; #[coin :value 7]
 ```
 
-Two records are equal when they are of one type and their fields are equal. A type is its full name and its fields, so loading the same definition again changes nothing, and after loading a changed one, the records made before keep the fields they have.
+Two records are equal when they are of one type and their fields are equal. A type is its symbol and its fields, so loading the same definition again changes nothing, and after loading a changed one, the records made before keep the fields they have.
 
-[`get`](#get), [`get-each`](#get-each), [`has-key?`](#has-key?), [`put`](#put), [`with`](#with) and [`pairs`](#pairs) with its kin go into a record, naming each field by the keyword the making function takes, and nothing else does. Its printed form names its type in full, as `#[user/monster ...]` does, and does not read back.
+[`get`](#get), [`get-each`](#get-each), [`has-key?`](#has-key?), [`put`](#put), [`with`](#with) and [`pairs`](#pairs) with its kin go into a record, naming each field by the keyword the making function takes, and nothing else does. Its printed form names its type, as `#[monster ...]` does, and does not read back.
 
 ### Fields of numbers {#field-types}
 
@@ -2542,8 +2556,8 @@ A field with the type of a [vector](#vectors) holds a number of it, in as many b
   (id :uint32)
   (at (vector :float64 x y) :default [0 0])
   (rgb (vector :uint8 r g b))
-  (palette (vector :uint8 4)))                           ; #user/body
-(const sun (body :name "Sun" :id 1 :rgb [255 200 0]))    ; #user/sun
+  (palette (vector :uint8 4)))                           ; body
+(const sun (body :name "Sun" :id 1 :rgb [255 200 0]))    ; sun
 (get sun :rgb)                                           ; [:uint8 255 200 0]
 (get sun :g)                                             ; 200
 (get (put sun :g 180) :rgb)                              ; [:uint8 255 180 0]
@@ -2568,17 +2582,17 @@ The records of a type whose fields are all numbers can be held in a [vector](#ve
 (record pixel
   (r :uint8)
   (g :uint8)
-  (b :uint8))                                                           ; #user/pixel
-(const image (vector '#pixel (map (fn (i) (pixel :r i :g 0 :b 9)) 2)))  ; #user/image
-image                                                                   ; [#user/pixel #[:r 0 :g 0 :b 9] #[:r 1 :g 0 :b 9]]
+  (b :uint8))                                                           ; pixel
+(const image (vector 'pixel (map (fn (i) (pixel :r i :g 0 :b 9)) 2)))   ; image
+image                                                                   ; [pixel #[:r 0 :g 0 :b 9] #[:r 1 :g 0 :b 9]]
 (get image 1 :r)                                                        ; 1
-(put image 0 (pixel :r 5 :g 5 :b 5))                                    ; [#user/pixel #[:r 5 :g 5 :b 5] #[:r 1 :g 0 :b 9]]
+(put image 0 (pixel :r 5 :g 5 :b 5))                                    ; [pixel #[:r 5 :g 5 :b 5] #[:r 1 :g 0 :b 9]]
 (map (fn (p) (get p :b)) image)                                         ; (9 9)
-(vector-type image)                                                     ; #user/pixel
-[(pixel :r 1 :g 2 :b 3)]                                                ; [#user/pixel #[:r 1 :g 2 :b 3]]
-['#pixel]                                                               ; [#user/pixel]
-(fill '#pixel 2 :with (pixel :r 0 :g 0 :b 0))                           ; [#user/pixel #[:r 0 :g 0 :b 0] #[:r 0 :g 0 :b 0]]
-(append image 5)                                                        ; error: not of type #user/pixel: 5
+(vector-type image)                                                     ; pixel
+[(pixel :r 1 :g 2 :b 3)]                                                ; [pixel #[:r 1 :g 2 :b 3]]
+['pixel]                                                                ; [pixel]
+(fill 'pixel 2 :with (pixel :r 0 :g 0 :b 0))                            ; [pixel #[:r 0 :g 0 :b 0] #[:r 0 :g 0 :b 0]]
+(append image 5)                                                        ; error: not of type pixel: 5
 ```
 
 ### Records in records {#record-fields}
@@ -2588,20 +2602,20 @@ A field whose type is the name of a record type defined before, with numbers alo
 ```ashly
 (record hand
   (fingers :uint8)
-  (grip :float64))                                                     ; #user/hand
+  (grip :float64))                                                     ; hand
 (record arm
   (length :float64)
-  (hand hand))                                                         ; #user/arm
+  (hand hand))                                                         ; arm
 (record person
   name
-  (arms (vector arm left right)))                                      ; #user/person
-(fn arm-of (n) (arm :length n :hand (hand :fingers 5 :grip 2)))        ; #user/arm-of
-(const bob (person :name "Bob" :left (arm-of 70) :right (arm-of 71)))  ; #user/bob
-(get bob :left)                                                        ; #[user/arm :length 70.0 :hand #[user/hand :fingers 5 :grip 2.0]]
+  (arms (vector arm left right)))                                      ; person
+(fn arm-of (n) (arm :length n :hand (hand :fingers 5 :grip 2)))        ; arm-of
+(const bob (person :name "Bob" :left (arm-of 70) :right (arm-of 71)))  ; bob
+(get bob :left)                                                        ; #[arm :length 70.0 :hand #[hand :fingers 5 :grip 2.0]]
 (get bob :right :hand :fingers)                                        ; 5
 (get bob :arms 1 :length)                                              ; 71.0
-(get (put bob :left :hand :fingers 4) :left)                           ; #[user/arm :length 70.0 :hand #[user/hand :fingers 4 :grip 2.0]]
-(put bob :left 5)                                                      ; error: not of type #user/arm: 5
+(get (put bob :left :hand :fingers 4) :left)                           ; #[arm :length 70.0 :hand #[hand :fingers 4 :grip 2.0]]
+(put bob :left 5)                                                      ; error: not of type arm: 5
 (get (person :name "Ann") :left :hand :fingers)                        ; 0
 ```
 
@@ -2619,11 +2633,11 @@ A field left out takes its type's zero: 0 of `:int`, `""` of `:string`, `()` of 
   (level :int)
   (bag :list)
   (hp :number :default 10)
-  (bytes (vector :uint8)))                ; #user/hero
-(hero)                                    ; #[user/hero :name "" :level 0 :bag () :hp 10 :bytes [:uint8]]
+  (bytes (vector :uint8)))                ; hero
+(hero)                                    ; #[hero :name "" :level 0 :bag () :hp 10 :bytes [:uint8]]
 (hero :name 'ann)                         ; error: not of type :string: ann, in field :name
 (put (hero) :level 1.5)                   ; error: not of type :int: 1.5
-(record ghost (hp :number))               ; #user/ghost
+(record ghost (hp :number))               ; ghost
 (ghost)                                   ; error: not given: :hp
 (record broken (n :uint8 :default 300))   ; error: out of range for uint8: 300, in field :n
 ```
@@ -2988,12 +3002,12 @@ Every error has a kind, a keyword that sorts it with the errors like it, and a m
 
 ```ashly-repl
 user> (method on-error (e [kind (is :arithmetic)]) 0)
-#user/on-error
+on-error
 user> (method on-error (e kind) (get e :message))
-#user/on-error
-user> (try (/ 1 0) '#on-error)
+on-error
+user> (try (/ 1 0) 'on-error)
 0
-user> (try (first 3) '#on-error)
+user> (try (first 3) 'on-error)
 "not of type :list: 3"
 ```
 
@@ -3016,7 +3030,7 @@ Takes a string and raises an error with it as the message, which stops the scrip
 
 ### `(try form handler)` {#try}
 
-Special form. Runs the form and gives its value. When the form raises an error, `try` calls the handler with the error and its kind and gives what the handler gives. The error is a table of `:kind`, `:message` and `:place`, the place being the file, line and column the error prints with. The handler is a function of two arguments, or a function's name quoted as [`call`](#call) takes it, as `'#on-error` for a file's own. It is evaluated before the form runs, and an error raised while evaluating it or while it runs goes past its own `try`. A handler takes two arguments when it requires two, or fewer and has a rest parameter, since a keyword parameter would read the kind as an option's name. One that cannot is an error before the form runs, whether it is your own function or core's.
+Special form. Runs the form and gives its value. When the form raises an error, `try` calls the handler with the error and its kind and gives what the handler gives. The error is a table of `:kind`, `:message` and `:place`, the place being the file, line and column the error prints with. The handler is a function of two arguments, or a function's name quoted as [`call`](#call) takes it, as `'on-error` for a file's own. It is evaluated before the form runs, and an error raised while evaluating it or while it runs goes past its own `try`. A handler takes two arguments when it requires two, or fewer and has a rest parameter, since a keyword parameter would read the kind as an option's name. One that cannot is an error before the form runs, whether it is your own function or core's.
 
 A stop is never caught, and neither is an error refused as the script loads. An error from a stream made inside the form and asked after it is not caught either. The form is not in tail position, so a call ending it costs depth, while the handler's call ending a function costs none.
 
@@ -3051,7 +3065,7 @@ pkg/user1/dice> (half (double 4))
 4
 pkg/user1/dice> (in-module)
 true
-user> (#dice/double #2)
+user> (dice:double #2)
 8
 ```
 
@@ -3072,7 +3086,7 @@ user> (#dice/double #2)
 
 ### `(in-module name)`<br>`(in-module path)`<br>`(in-module)` {#in-module}
 
-Moves the REPL into a module and gives `true`. A name, quoted, is one a [`require`](#require) of the module you are in gave, so `(in-module 'dice)` follows `(require (pkg user1/dice))`. A path is a string naming a file's module the run has loaded, from the directory you started `ashly` in or from the top, as `(in-module "game/dice.ash")`. With nothing, `in-module` goes back to `user`. Entries after it, and the forms after the one calling it in the same entry, are read and run as the module's own file is, so its names need no `#`, the names its `require` forms gave work, a plain path finds files from its file's directory, and a definition is the module's. The prompt names the module, a file outside the module path by its path.
+Moves the REPL into a module and gives `true`. A name, quoted, is one a [`require`](#require) of the module you are in gave, so `(in-module 'dice)` follows `(require (pkg user1/dice))`. A path is a string naming a file's module the run has loaded, from the directory you started `ashly` in or from the top, as `(in-module "game/dice.ash")`. With nothing, `in-module` goes back to `user`. Entries after it, and the forms after the one calling it in the same entry, are read and run as the module's own file is, so its own names are plain, the names its `require` forms gave work, a plain path finds files from its file's directory, and a definition is the module's. The prompt names the module, a file outside the module path by its path.
 
 Moving into core or a module of the standard library is an error, as is moving into a file the run has not loaded, and `in-module` is an error outside the REPL.
 

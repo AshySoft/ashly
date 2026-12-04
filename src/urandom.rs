@@ -4,11 +4,11 @@ use crate::builtins::natural;
 use crate::error::Fault;
 use crate::numbers::{MOST_BITS, value};
 use crate::printer::culprit;
-use crate::value::Value;
+use crate::value::{Symbol, Value};
 
 const SOURCE: &str = "the system's random source";
 
-pub(crate) fn bits(count: &Value) -> Result<Value, Fault> {
+pub(crate) fn bits(count: &Value, name: &Symbol) -> Result<Value, Fault> {
     let count = natural(count)?;
     if count < 64 {
         let mut word = [0; 8];
@@ -16,7 +16,7 @@ pub(crate) fn bits(count: &Value) -> Result<Value, Fault> {
         return Ok(Value::Integer((u64::from_le_bytes(word) & ((1 << count) - 1)).cast_signed()));
     }
     if count as u64 > MOST_BITS {
-        return Err(Fault::IntegerTooLarge(culprit("#ashly/os/urandom")));
+        return Err(Fault::IntegerTooLarge(culprit(name)));
     }
     let mut bytes = vec![0; count.div_ceil(8)];
     read(&mut bytes)?;

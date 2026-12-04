@@ -26,13 +26,13 @@ Hello from a file
 42
 ```
 
-Words after `--` on the command line go to the script, which [`#os/arguments`](@/standard-library.md#arguments) gives as a list of strings:
+Words after `--` on the command line go to the script, which [`os:arguments`](@/standard-library.md#arguments) gives as a list of strings:
 
 ```ashly,name=greet.ash
 (require (ashly os))
-(for (name (#os/arguments))
+(for (name (os:arguments))
   (print (string "Hail, " name)))
-(length (#os/arguments))
+(length (os:arguments))
 ```
 
 ```ashly-repl
@@ -50,7 +50,7 @@ user> (+ 1 2)
 3
 user> (fn area (w h)
         (* w h))
-#user/area
+area
 user> (area 3 4)
 12
 user> (area 3)   ; one argument short
@@ -99,7 +99,7 @@ If you use Emacs, the [Emacs package](https://github.com/ashyo-ai/ashly.el) live
 
 ## Types {#types}
 
-Every value has a type, and [`type`](@/core-reference.md#type) tells you which. Core's types are keywords, which start with a colon. A type you define yourself goes by its full name:
+Every value has a type, and [`type`](@/core-reference.md#type) tells you which. Core's types are keywords, which start with a colon. A type you define yourself is a symbol, and a vector's type is a list of `vector` and the type of what it holds:
 
 ```ashly-repl
 user> (type 1.5)
@@ -109,9 +109,11 @@ user> (type "elf")
 user> (type '(1 2))
 :list
 user> (record point x y)
-#user/point
+point
 user> (type (point :x 1 :y 2))
-#user/point
+point
+user> (type [1 2])
+(vector :int64)
 ```
 
 The sections below go through the types, how one value becomes another, and the groups that let you talk about several types at once.
@@ -195,7 +197,7 @@ A [record](@/core-reference.md#record) holds named fields. `record` defines the 
 
 ```ashly-repl
 user> (point :x 1 :y 2)
-#[user/point :x 1 :y 2]
+#[point :x 1 :y 2]
 user> (get (point :x 1 :y 2) :x)
 1
 ```
@@ -206,7 +208,7 @@ Functions and streams are values too. Neither can be written back as text, so th
 user> (fn (x) x)
 #[function]
 user> (stream 3)
-#[stream in #/stream]
+#[stream in stream]
 user> (type (stream 3))
 :stream
 ```
@@ -312,24 +314,24 @@ Core's groups are `:int`, `:float`, `:number`, `:vector`, `:sequence`, `:collect
 
 ```ashly-repl
 user> (record circle r)
-#user/circle
+circle
 user> (record square side)
-#user/square
+square
 user> (type-group shape circle square)
-#user/shape
-user> (type? (circle :r 1) '#shape)
+shape
+user> (type? (circle :r 1) 'shape)
 true
-user> (type? (point :x 0 :y 0) '#shape)
+user> (type? (point :x 0 :y 0) 'shape)
 false
-user> (group-types '#shape)
-(#user/circle #user/square)
+user> (group-types 'shape)
+(circle square)
 ```
 
-The quoted `'#shape` names your own group, as the [Modules](#modules) section explains. Written plainly, `'shape` names no type at all:
+A symbol names a type only once `record` or `type-group` has defined it, and `type?` refuses one that names nothing:
 
 ```ashly-repl
-user> (type? (circle :r 1) 'shape)
-1:1: not a type: shape
+user> (type? (circle :r 1) 'triangle)
+1:1: not a type: triangle
 ```
 
 ## Symbols {#symbols}
@@ -354,7 +356,16 @@ user> (symbol? :hp)
 true
 ```
 
-`#` before a name says which module it belongs to. At the REPL your own names belong to `user`, so `'#greet` reads as `#user/greet`.
+Every symbol but a keyword belongs to a module. A plain name is core's symbol when core has it, as `map` and `first`, and otherwise a symbol of the module reading it, which at the REPL is `user`. So `'map` is the same symbol in every file, while `'greet` written in two files is two symbols. A name with a colon after its first letter is a symbol of a module the file [required](#modules), written with the name the `require` gave it:
+
+```ashly-repl
+user> (require (ashly random))
+true
+user> 'random:rng
+random:rng
+user> (= 'greet 'greet)
+true
+```
 
 ### Allowed Names {#allowed-names}
 
@@ -365,11 +376,11 @@ user> (list 'elf-king '1+ '/= 'ok? '<-)
 (elf-king 1+ /= ok? <-)
 ```
 
-A few rules keep the reader unambiguous. A colon may only start a keyword. `#` stands only before a name, to give its module, or before a colon and a name, to make a fresh symbol no other equals, as [`gensym`](@/core-reference.md#gensym) does. A name ending in `...` reads as the name followed by `...`, which spreads it in a call. No name ends in a dot except `...` itself, so a dot at the end of a name always means spreading. `true` and `false` read as the two booleans, so neither is a symbol:
+A few rules keep the reader unambiguous. A colon starts a keyword, or stands once inside a name, after a module's name, so no name holds another. `#` stands only before a colon and a name, to make a fresh symbol no other equals, as [`gensym`](@/core-reference.md#gensym) does. A name ending in `...` reads as the name followed by `...`, which spreads it in a call. No name ends in a dot except `...` itself, so a dot at the end of a name always means spreading. `true` and `false` read as the two booleans, so neither is a symbol:
 
 ```ashly-repl
-user> 'a:b
-1:2: unreadable token: a:b
+user> 'a:b:c
+1:2: unreadable token: a:b:c
 user> 'done.
 1:2: unreadable token: done.
 user> (symbol? 'true)
@@ -384,7 +395,7 @@ user> (symbol "a b")
 
 ```ashly-repl
 user> (const gold 100)
-#user/gold
+gold
 user> (+ gold 50)
 150
 user> (set gold 150)
@@ -415,9 +426,9 @@ A value that changes over time lives in a variable that functions close over. A 
 user> (fn make-counter ()
         (let ((n 0))
           (fn () (inc n))))
-#user/make-counter
+make-counter
 user> (const tick (make-counter))
-#user/tick
+tick
 user> (call tick)
 1
 user> (call tick)
@@ -429,7 +440,7 @@ A named function defined inside a `let` at the top of a file closes over it the 
 ```ashly-repl
 user> (let ((last-id 0))
         (fn next-id () (inc last-id)))
-#user/next-id
+next-id
 user> (list (next-id) (next-id))
 (1 2)
 ```
@@ -453,7 +464,7 @@ Special forms are the language's own building blocks. `if` takes a test, a value
 
 ```ashly-repl
 user> (const gold 160)
-#user/gold
+gold
 user> (if (> gold 100) 'rich 'poor)
 rich
 ```
@@ -511,7 +522,7 @@ true
 
 ```ashly-repl
 user> (fn hit (hp damage) (- hp damage))
-#user/hit
+hit
 user> (hit 10 3)
 7
 ```
@@ -520,7 +531,7 @@ A keyword parameter has a default, used when the call leaves it out. A call pass
 
 ```ashly-repl
 user> (fn heal (hp :by 5 :max 20) (min (+ hp by) max))
-#user/heal
+heal
 user> (heal 10)
 15
 user> (heal 18)
@@ -535,12 +546,12 @@ A rest parameter, written with three dots after its name, takes every argument l
 
 ```ashly-repl
 user> (fn total (first-score scores...) (+ first-score scores...))
-#user/total
+total
 user> (total 1 2 3)
 6
 ```
 
-`fn` without a name makes a function on the spot. You hand it to another function, or call it with `call`. To hand over a named function, quote its name. Core's functions go by their plain names, and yours by `#` and the name:
+`fn` without a name makes a function on the spot. You hand it to another function, or call it with `call`. To hand over a named function, quote its name, as you would write it in a call:
 
 ```ashly-repl
 user> (map (fn (x) (* x x)) '(1 2 3))
@@ -548,8 +559,8 @@ user> (map (fn (x) (* x x)) '(1 2 3))
 user> (filter 'even? '(1 2 3 4))
 (2 4)
 user> (fn double (n) (* n 2))
-#user/double
-user> (map '#double '(1 2 3))
+double
+user> (map 'double '(1 2 3))
 (2 4 6)
 ```
 
@@ -557,7 +568,7 @@ A function's body is a block of its name, so `return` can leave it early:
 
 ```ashly-repl
 user> (fn first-big (xs) (for (x xs) (if (> x 10) (return first-big x) ())) false)
-#user/first-big
+first-big
 user> (first-big '(4 15 30))
 15
 ```
@@ -568,7 +579,7 @@ A stream gives one value at a time, when it is asked for the next. [`stream`](@/
 
 ```ashly-repl
 user> (const numbers (stream 5))
-#user/numbers
+numbers
 user> (next numbers)
 0
 user> (next numbers)
@@ -576,7 +587,7 @@ user> (next numbers)
 user> (collect numbers)
 (2 3 4)
 user> (next numbers)
-1:1: no next item: #[stream in #/stream]
+1:1: no next item: #[stream in stream]
 ```
 
 Given a function of one argument, `stream` calls it for each value. The function gives back its argument when it has nothing more, so a function that never does makes a stream that never ends. `take` asks for only as many values as you want, and `collect` gathers them:
@@ -585,7 +596,7 @@ Given a function of one argument, `stream` calls it for each value. The function
 user> (fn powers-of-two ()
         (let ((n 1))
           (stream (fn (end) (let ((now n)) (set n (* n 2)) now)))))
-#user/powers-of-two
+powers-of-two
 user> (collect (take (powers-of-two) 5))
 (1 2 4 8 16)
 ```
@@ -594,7 +605,7 @@ Functions that go over a series, such as `map` and `take`, give a stream when yo
 
 ```ashly-repl
 user> (take (map (fn (x) (+ x 1)) (powers-of-two)) 3)
-#[stream in #/take]
+#[stream in take]
 user> (collect (take (map (fn (x) (+ x 1)) (powers-of-two)) 3))
 (2 3 5)
 ```
@@ -606,7 +617,7 @@ A [macro](@/core-reference.md#macro) receives its arguments as code, unevaluated
 ```ashly-repl
 user> (macro unless (test body...)
         `(if ,test false (begin ,@body)))
-#user/unless
+unless
 user> (unless false 'ran)
 ran
 user> (unless true 'ran)
@@ -626,7 +637,7 @@ A macro that binds a variable of its own should name it with a fresh symbol, so 
 user> (macro swap (a b)
         (with-gensyms (temp)
           `(let ((,temp ,a)) (set ,a ,b ,b ,temp))))
-#user/swap
+swap
 user> (let ((x 1) (y 2))
         (swap x y)
         (list x y))
@@ -696,7 +707,7 @@ mp=3
 user> (map (fn ((key value)) value) {hp 10 mp 3})
 (10 3)
 user> (fn distance ((x1 y1) (x2 y2)) (+ (abs (- x2 x1)) (abs (- y2 y1))))
-#user/distance
+distance
 user> (distance '(0 0) '(3 4))
 7
 ```
@@ -707,7 +718,7 @@ Three dots after an argument spread the elements of a list or a vector into the 
 
 ```ashly-repl
 user> (const scores '(3 9 4))
-#user/scores
+scores
 user> (max scores...)
 9
 user> (list 0 scores... 10)
@@ -719,7 +730,7 @@ user> (max [1 7 2]...)
 To call a function held as a value with arguments in a list, spread them into `call`:
 
 ```ashly-repl
-user> (call '#distance (list '(0 0) '(1 1))...)
+user> (call 'distance (list '(0 0) '(1 1))...)
 2
 ```
 
@@ -727,11 +738,11 @@ A table spreads too, as its keys and values in order. Spread into a call, a tabl
 
 ```ashly-repl
 user> (record point x y)
-#user/point
+point
 user> (const where {:x 3 :y 4})
-#user/where
+where
 user> (point where...)
-#[user/point :x 3 :y 4]
+#[point :x 3 :y 4]
 ```
 
 A backquote template spreads with `,@` instead:
@@ -747,15 +758,15 @@ A function can have several methods, each written for the arguments it fits. A c
 
 ```ashly-repl
 user> (record circle r)
-#user/circle
+circle
 user> (record square side)
-#user/square
+square
 user> (require (ashly math))
 true
-user> (method area ([c circle]) (* #math/pi (get c :r) (get c :r)))
-#user/area
+user> (method area ([c circle]) (* math:pi (get c :r) (get c :r)))
+area
 user> (method area ([s square]) (* (get s :side) (get s :side)))
-#user/area
+area
 user> (area (square :side 3))
 9
 user> (area (circle :r 1))
@@ -779,11 +790,11 @@ When several methods fit, the closer one runs. A type is closer than a group tha
 
 ```ashly-repl
 user> (method describe ([n :int]) "an integer")
-#user/describe
+describe
 user> (method describe ([n :number]) "a number")
-#user/describe
+describe
 user> (method describe (x) "something else")
-#user/describe
+describe
 user> (list (describe 3) (describe 2.5) (describe "elf"))
 ("an integer" "a number" "something else")
 ```
@@ -792,9 +803,9 @@ The arguments are compared from left to right, and the first one on which two me
 
 ```ashly-repl
 user> (method mix ([a :int] b) 'int-first)
-#user/mix
+mix
 user> (method mix (a [b :int]) 'int-second)
-#user/mix
+mix
 user> (mix 1 2)
 int-first
 ```
@@ -807,9 +818,9 @@ Integer widths such as `:uint8` are refused in brackets, since an integer change
 
 ```ashly-repl
 user> (method factorial ([n (is 0)]) 1)
-#user/factorial
+factorial
 user> (method factorial (n) (* n (factorial (- n 1))))
-#user/factorial
+factorial
 user> (factorial 10)
 3_628_800
 ```
@@ -818,9 +829,9 @@ A symbol in `is` is quoted, as it is anywhere else you mean the symbol itself:
 
 ```ashly-repl
 user> (method greet ([who (is 'boss)]) "Welcome back.")
-#user/greet
+greet
 user> (method greet (who) (string "Hello, " who "."))
-#user/greet
+greet
 user> (list (greet 'boss) (greet "guard"))
 ("Welcome back." "Hello, guard.")
 ```
@@ -839,29 +850,27 @@ Every file is a module, and [`require`](@/core-reference.md#require) loads anoth
 ```ashly,name=game/main.ash
 (require text)
 (export intro)
-(fn intro () (#text/shout #text/greeting))
+(fn intro () (text:shout text:greeting))
 ```
 
-`(require text)` in `game/main.ash` loads `text.ash` from the same directory and names the module `text` in the file that requires it. You reach its names with `#`, that name, a slash and the name, as `#text/shout`. `:as` gives the module another name in place of its path's last part, as `(require text :as t)` for `#t/shout`. A file's `require` forms stand at its top, before its other forms.
+`(require text)` in `game/main.ash` loads `text.ash` from the same directory and names the module `text` in the file that requires it. You reach its names by that name, a colon and the name, as `text:shout`. `:as` gives the module another name in place of its path's last part, as `(require text :as t)` for `t:shout`. A file's `require` forms stand at its top, before its other forms.
 
 The REPL starts in an empty module of its own, `user`. With `game` in your module path, which [below](#module-paths) explains, the prompt reaches the package with `pkg`:
 
 ```ashly-repl
 user> (require (pkg game))
 true
-user> (#game/intro)
+user> (game:intro)
 "HELLO"
-user> (#game/missing)
-1:1: undefined function: #pkg/game/main/missing
 ```
 
-Every module has a name, the same wherever you see it, and another module's names print with it. `pkg/game/main` is the `main.ash` of the package `game`, `user` the prompt's module, and `ashly/random` a module of the [standard library](@/standard-library.md), which comes with Ashly and loads with `ashly`:
+Every module has a name, the same wherever you see it. `pkg/game/main` is the `main.ash` of the package `game`, `user` the prompt's module, and `ashly/random` a module of the [standard library](@/standard-library.md), which comes with Ashly and loads with `ashly`. Another module's symbol prints with the name your `require` gave its module, and with the module's own name where you gave it none:
 
 ```ashly-repl
 user> (require (ashly random))
 true
-user> (type (#random/rng))
-#ashly/random/rng
+user> (type (random:rng))
+random:rng
 ```
 
 A module offers only the names its [`export`](@/core-reference.md#export) lists. Every other name it defines is its own, and naming one from another module is an error, in code or quoted:
@@ -869,13 +878,24 @@ A module offers only the names its [`export`](@/core-reference.md#export) lists.
 ```ashly-repl
 user> (require (pkg game/text))
 true
-user> (#text/whisper "HI")
-1:1: private: #pkg/game/text/whisper
-user> '#text/whisper
-1:1: private: #pkg/game/text/whisper
+user> (text:whisper "HI")
+1:2: private: text:whisper
+user> 'text:whisper
+1:2: private: text:whisper
 ```
 
-Inside a file, a plain name means a local variable, then the file's own definition, then core's, and `#/` always means core's.
+A plain name that core has means core's in every module, so defining one is an error. [`shadow`](@/core-reference.md#shadow), standing among a file's `require` forms, makes some of core's names the file's own, and its `:as` name reaches core's:
+
+```ashly-repl
+user> (shadow (max) :as base)
+true
+user> (fn max (xs) (base:max xs...))
+max
+user> (max '(3 9 4))
+9
+```
+
+A module that requires this file reaches its `max` by the name it gave the module, as `stats:max`, and its own plain `max` is still core's.
 
 ### Where Modules Are Found {#module-paths}
 
@@ -888,7 +908,7 @@ The path in a `require` says where its module is, so a path always means one mod
 | `(pkg game/dice)` | In the module path, as `game/dice/main.ash`, else `game/dice.ash` |
 | `dice`, `util/dice` | Below the requiring file's directory, as `dice.ash` and `util/dice.ash` |
 
-The module path is the directory holding your packages, each a directory of its own. It is `ashly/modules` in the data directory [`#os/data-dir`](@/standard-library.md#os-dirs) gives, so on Linux `~/.local/share/ashly/modules` unless `$XDG_DATA_HOME` says otherwise. Set `ASHLY_MODULE_PATH` to use another directory, or name one for a single run with `ashly -M`. [`#os/module-path`](@/standard-library.md#os-runner) tells a script which one it has. A `.ash` file lying in the module path itself belongs to no package, so no `require` reaches it.
+The module path is the directory holding your packages, each a directory of its own. It is `ashly/modules` in the data directory [`os:data-dir`](@/standard-library.md#os-dirs) gives, so on Linux `~/.local/share/ashly/modules` unless `$XDG_DATA_HOME` says otherwise. Set `ASHLY_MODULE_PATH` to use another directory, or name one for a single run with `ashly -M`. [`os:module-path`](@/standard-library.md#os-runner) tells a script which one it has. A `.ash` file lying in the module path itself belongs to no package, so no `require` reaches it.
 
 A plain path is found from the directory of the file that writes it and never above it, so a script you download finds the files that came with it, whatever directory you run it from. The files you give `ashly` may lie anywhere, and a later one reaches an earlier one by requiring it. Text with no file, as at the `user` prompt or given with `-e`, reaches `ashly` and `pkg` modules alone. A file in the module path is named as its package's module, as `pkg/game/text`, however it is reached, and any other file by its whole path in braces, as `{/home/you/scripts/tool}`, which the prompt shows without its braces.
 
@@ -911,7 +931,7 @@ Every definition can be replaced while your program runs. Defining a function ag
 ```ashly,name=game/main.ash
 (require text)
 (export intro)
-(fn intro () (#text/shout #text/greeting))
+(fn intro () (text:shout text:greeting))
 ```
 
 ```ashly-repl
@@ -921,11 +941,11 @@ user> (in-module 'game)
 true
 pkg/game/main> (intro)
 "HELLO"
-pkg/game/main> (fn intro () (#text/shout "changed"))
-#pkg/game/main/intro
+pkg/game/main> (fn intro () (text:shout "changed"))
+intro
 pkg/game/main> (in-module)
 true
-user> (#game/intro)
+user> (game:intro)
 "CHANGED"
 ```
 
@@ -940,7 +960,7 @@ Recursion that isn't in tail position uses a level of depth for every call, and 
 ```ashly-repl
 user> (fn sum-to (n :total 0)
         (if (= n 0) total (sum-to (- n 1) :total (+ total n))))
-#user/sum-to
+sum-to
 user> (sum-to 1000000)
 500_000_500_000
 ```
@@ -951,7 +971,7 @@ Collecting a stream that never ends never finishes, so `take` a number of values
 user> (fn powers-of-two ()
         (let ((n 1))
           (stream (fn (end) (let ((now n)) (set n (* n 2)) now)))))
-#user/powers-of-two
+powers-of-two
 user> (collect (take (powers-of-two) 4))
 (1 2 4 8)
 ```

@@ -3,6 +3,6 @@
 (macro single (form) `',(expand form))
 (macro all (form) `',(expand-all form))
 (fn helped (form) (expand form))
-(macro by-helper (form) `',(#helped form))
-(macro own () `',(expand '(#tag 1)))
+(macro by-helper (form) `',(helped form))
+(macro own () `',(expand '(tag 1)))
 (macro calling (form) (expand form))

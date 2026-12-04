@@ -53,7 +53,7 @@ fn an_error_in_a_form_of_and_or_or_names_that_form() {
 
 #[test]
 fn a_core_macro_is_not_a_function() {
-    assert_eq!(load("(call 'and 1 2)"), "1:1: undefined function: #/and");
+    assert_eq!(load("(call 'and 1 2)"), "1:1: undefined function: and");
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn an_error_in_a_macro_core_expands_lists_no_crossing_into_core() {
 fn crossings_past_core_are_listed() {
     let mut interpreter = interpreter();
     module(&mut interpreter, "lib", "(macro m (x) (first x)) (export m)").unwrap();
-    let loaded = module(&mut interpreter, "main", "(require lib)\n(expand-all '(#lib/m 1))");
+    let loaded = module(&mut interpreter, "main", "(require lib)\n(expand-all '(lib:m 1))");
     assert_eq!(in_files(&shown(loaded)), "lib.ash:1:14: not of type :list: 1\n  called from main.ash:2:1");
 }
 

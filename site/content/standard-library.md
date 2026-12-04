@@ -1,6 +1,6 @@
 +++
 title = "Standard Library"
-description = "The standard library is a set of modules that come with Ashly. A file requires each one it uses, as `(require (ashly random))`, and then calls its functions by the module's name, as `#random/rng`. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry."
+description = "The standard library is a set of modules that come with Ashly. A file requires each one it uses, as `(require (ashly random))`, and then calls its functions by the module's name, as `random:rng`. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry."
 weight = 3
 +++
 
@@ -11,63 +11,63 @@ weight = 3
 ```ashly-repl
 user> (require (ashly bits))
 true
-user> (#bits/and 0b1100 0b1010)
+user> (bits:and 0b1100 0b1010)
 8
-user> (#bits/<< 1 4)
+user> (bits:<< 1 4)
 16
-user> (#bits/string 10)
+user> (bits:string 10)
 "1010"
 ```
 
-[`(#bits/and integer...)`](#bits-and)
+[`(bits:and integer...)`](#bits-and)
 : The bits that all have
 
-[`(#bits/or integer...)`](#bits-and)
+[`(bits:or integer...)`](#bits-and)
 : The bits that any has
 
-[`(#bits/xor integer...)`](#bits-and)
+[`(bits:xor integer...)`](#bits-and)
 : The bits that an odd number of them has
 
-[`(#bits/not integer)`](#bits-not)
+[`(bits:not integer)`](#bits-not)
 : The bits it lacks
 
-[`(#bits/<< integer count :length false)`](#bits-shift)
+[`(bits:<< integer count :length false)`](#bits-shift)
 : Its bits moved up
 
-[`(#bits/>> integer count :length false)`](#bits-shift)
+[`(bits:>> integer count :length false)`](#bits-shift)
 : Its bits moved down
 
-[`(#bits/rotate-left integer count :length 64)`](#bits-rotate-left)
+[`(bits:rotate-left integer count :length 64)`](#bits-rotate-left)
 : Its lowest bits moved up and around
 
-[`(#bits/rotate-right integer count :length 64)`](#bits-rotate-left)
+[`(bits:rotate-right integer count :length 64)`](#bits-rotate-left)
 : Its lowest bits moved down and around
 
-[`(#bits/+ integer...)`](#bits-+)
+[`(bits:+ integer...)`](#bits-+)
 : The sum, wrapped
 
-[`(#bits/- integer more...)`](#bits-+)
+[`(bits:- integer more...)`](#bits-+)
 : The first less the others, or one negated, wrapped
 
-[`(#bits/* integer...)`](#bits-+)
+[`(bits:* integer...)`](#bits-+)
 : The product, wrapped
 
-[`(#bits/wide* a b :length 64)`](#bits-wide*)
+[`(bits:wide* a b :length 64)`](#bits-wide*)
 : The low and the high half of a product
 
-[`(#bits/set? integer position)`](#bits-set?)
+[`(bits:set? integer position)`](#bits-set?)
 : Whether it has the bit
 
-[`(#bits/field integer :from 0 :to 64)`](#bits-field)
+[`(bits:field integer :from 0 :to 64)`](#bits-field)
 : Its bits between two positions
 
-[`(#bits/count integer)`](#bits-count)
+[`(bits:count integer)`](#bits-count)
 : How many bits it has
 
-[`(#bits/length integer)`](#bits-length)
+[`(bits:length integer)`](#bits-length)
 : The position after its highest bit
 
-[`(#bits/string integer :length 1)`](#bits-string)
+[`(bits:string integer :length 1)`](#bits-string)
 : Its bits as text
 
 These functions are in `ashly/bits`, a module of the standard library, so a file requires it with `(require (ashly bits))` before calling them. An integer's bits are at positions from 0 up. A negative one is in two's complement, with 1s going on without end, so -1 has every bit. These take integers alone, or [vectors](@/core-reference.md#vector-numbers) of them, of which they keep as many bits as the vector's type holds.
@@ -76,11 +76,11 @@ The functions that work with a fixed number of bits take the lowest ones. Those 
 
 ### Words {#bits-words}
 
-A word is an integer's lowest 64 bits. [`#bits/+`](#bits-+), `#bits/-` and `#bits/*`, the [rotations](#bits-rotate-left), and the [shifts](#bits-shift) given `:length 64` give a word as an integer from `int64-min` to `int64-max`. A word is then never a big integer, so a loop over words stays quick. Code written for C's `uint64_t` carries over this way:
+A word is an integer's lowest 64 bits. [`bits:+`](#bits-+), `bits:-` and `bits:*`, the [rotations](#bits-rotate-left), and the [shifts](#bits-shift) given `:length 64` give a word as an integer from `int64-min` to `int64-max`. A word is then never a big integer, so a loop over words stays quick. Code written for C's `uint64_t` carries over this way:
 
 - Put [`int64`](@/core-reference.md#uint8) around a number past `int64-max` that comes in, such as a seed, and [`uint64`](@/core-reference.md#uint8) around a word that goes out.
-- Write `x >> n` as `(#bits/>> x n :length 64)`, which shifts 0s in, and `x << n` as `(#bits/<< x n :length 64)`.
-- `#bits/+`, `#bits/-` and `#bits/*` take a constant such as `0x9e3779b97f4a7c15` as it is written. [`#bits/and`](#bits-and), `#bits/or` and `#bits/xor` take integers with all their bits, so a constant past `int64-max` goes through `int64` before it meets a word below 0.
+- Write `x >> n` as `(bits:>> x n :length 64)`, which shifts 0s in, and `x << n` as `(bits:<< x n :length 64)`.
+- `bits:+`, `bits:-` and `bits:*` take a constant such as `0x9e3779b97f4a7c15` as it is written. [`bits:and`](#bits-and), `bits:or` and `bits:xor` take integers with all their bits, so a constant past `int64-max` goes through `int64` before it meets a word below 0.
 
 This is splitmix64, a stream of 64-bit random numbers:
 
@@ -90,139 +90,139 @@ This is splitmix64, a stream of 64-bit random numbers:
   (let ((state (int64 seed)))
     (stream
      (fn (_)
-       (let ((x (set state (#bits/+ state 0x9e3779b97f4a7c15)))
-             (x (#bits/* (#bits/xor x (#bits/>> x 30 :length 64)) 0xbf58476d1ce4e5b9))
-             (x (#bits/* (#bits/xor x (#bits/>> x 27 :length 64)) 0x94d049bb133111eb)))
-         (uint64 (#bits/xor x (#bits/>> x 31 :length 64))))))))
+       (let ((x (set state (bits:+ state 0x9e3779b97f4a7c15)))
+             (x (bits:* (bits:xor x (bits:>> x 30 :length 64)) 0xbf58476d1ce4e5b9))
+             (x (bits:* (bits:xor x (bits:>> x 27 :length 64)) 0x94d049bb133111eb)))
+         (uint64 (bits:xor x (bits:>> x 31 :length 64))))))))
 (collect (take (splitmix 1) 2))            ; (10_451_216_379_200_822_465 13_757_245_211_066_428_519)
-(#bits/xor -1 0x9e3779b97f4a7c15)          ; -11_400_714_819_323_198_486
-(#bits/xor -1 (int64 0x9e3779b97f4a7c15))  ; 7_046_029_254_386_353_130
+(bits:xor -1 0x9e3779b97f4a7c15)           ; -11_400_714_819_323_198_486
+(bits:xor -1 (int64 0x9e3779b97f4a7c15))   ; 7_046_029_254_386_353_130
 ```
 
-### `(#bits/and integer...)`<br>`(#bits/or integer...)`<br>`(#bits/xor integer...)` {#bits-and}
+### `(bits:and integer...)`<br>`(bits:or integer...)`<br>`(bits:xor integer...)` {#bits-and}
 
-Combine the bits of any number of integers. With none, `#bits/and` gives -1 and the others 0.
+Combine the bits of any number of integers. With none, `bits:and` gives -1 and the others 0.
 
 ```ashly
 (require (ashly bits))  ; true
-(#bits/and 12 10)       ; 8
-(#bits/or 12 10)        ; 14
-(#bits/xor 12 10)       ; 6
+(bits:and 12 10)        ; 8
+(bits:or 12 10)         ; 14
+(bits:xor 12 10)        ; 6
 ```
 
-### `(#bits/not integer)` {#bits-not}
+### `(bits:not integer)` {#bits-not}
 
 Gives 1 for each bit that is 0, and 0 for each that is 1.
 
 ```ashly
 (require (ashly bits))        ; true
-(#bits/not 0)                 ; -1
-(#bits/and 15 (#bits/not 4))  ; 11
+(bits:not 0)                  ; -1
+(bits:and 15 (bits:not 4))    ; 11
 ```
 
-### `(#bits/<< integer count :length false)`<br>`(#bits/>> integer count :length false)` {#bits-shift}
+### `(bits:<< integer count :length false)`<br>`(bits:>> integer count :length false)` {#bits-shift}
 
-`#bits/<<` moves the bits up by the count, and `#bits/>>` moves them down by it, keeping the sign. A count below 0 is an error, so each goes one way. Given a `:length` from 1 to 64, both shift a [word](#bits-words) of that many bits: `#bits/<<` keeps only that many of the lowest bits, and `#bits/>>` takes that many of the lowest bits without a sign and shifts 0s in.
+`bits:<<` moves the bits up by the count, and `bits:>>` moves them down by it, keeping the sign. A count below 0 is an error, so each goes one way. Given a `:length` from 1 to 64, both shift a [word](#bits-words) of that many bits: `bits:<<` keeps only that many of the lowest bits, and `bits:>>` takes that many of the lowest bits without a sign and shifts 0s in.
 
 ```ashly
 (require (ashly bits))       ; true
-(#bits/<< 1 4)               ; 16
-(#bits/>> -16 2)             ; -4
-(#bits/<< 1 64)              ; 18_446_744_073_709_551_616
-(#bits/<< 1 64 :length 64)   ; 0
-(#bits/<< 0xff 4 :length 8)  ; 240
-(#bits/>> -16 2 :length 8)   ; 60
-(#bits/>> -1 60 :length 64)  ; 15
-(#bits/>> 16 -2)             ; error: below 0: -2
+(bits:<< 1 4)                ; 16
+(bits:>> -16 2)              ; -4
+(bits:<< 1 64)               ; 18_446_744_073_709_551_616
+(bits:<< 1 64 :length 64)    ; 0
+(bits:<< 0xff 4 :length 8)   ; 240
+(bits:>> -16 2 :length 8)    ; 60
+(bits:>> -1 60 :length 64)   ; 15
+(bits:>> 16 -2)              ; error: below 0: -2
 ```
 
-### `(#bits/rotate-left integer count :length 64)`<br>`(#bits/rotate-right integer count :length 64)` {#bits-rotate-left}
+### `(bits:rotate-left integer count :length 64)`<br>`(bits:rotate-right integer count :length 64)` {#bits-rotate-left}
 
 Move the lowest bits, as many as `:length` says, up or down by the count. Those that leave at one end come back at the other, and the bits above are 0. A count below 0 is an error.
 
 ```ashly
 (require (ashly bits))                       ; true
-(#bits/rotate-left 0b10000001 1 :length 8)   ; 3
-(#bits/rotate-right 0b10000001 1 :length 8)  ; 192
-(#bits/rotate-left 1 3 :length 0)            ; error: not from 1 to 64: 0
+(bits:rotate-left 0b10000001 1 :length 8)    ; 3
+(bits:rotate-right 0b10000001 1 :length 8)   ; 192
+(bits:rotate-left 1 3 :length 0)             ; error: not from 1 to 64: 0
 ```
 
-### `(#bits/+ integer...)`<br>`(#bits/- integer more...)`<br>`(#bits/* integer...)` {#bits-+}
+### `(bits:+ integer...)`<br>`(bits:- integer more...)`<br>`(bits:* integer...)` {#bits-+}
 
 Add, subtract and multiply as [`+`](@/core-reference.md#+), [`-`](@/core-reference.md#-) and [`*`](@/core-reference.md#*) do, but a result past [`int64`](@/core-reference.md#limits)'s limits starts over from the other end. For fewer bits, put [`uint8`](@/core-reference.md#uint8) or its kin around them.
 
 ```ashly
 (require (ashly bits))                    ; true
-(#bits/+ int64-max 1)                     ; -9_223_372_036_854_775_808
-(#bits/* 3 5 7)                           ; 105
-(uint32 (#bits/* uint32-max uint32-max))  ; 1
-(int8 (#bits/+ 100 100))                  ; -56
+(bits:+ int64-max 1)                      ; -9_223_372_036_854_775_808
+(bits:* 3 5 7)                            ; 105
+(uint32 (bits:* uint32-max uint32-max))   ; 1
+(int8 (bits:+ 100 100))                   ; -56
 ```
 
-### `(#bits/wide* a b :length 64)` {#bits-wide*}
+### `(bits:wide* a b :length 64)` {#bits-wide*}
 
 Multiplies the lowest bits of two integers, as many as `:length` says, as numbers that are never negative. Gives a list of the product's low half, which has as many bits, and its high half.
 
 ```ashly
 (require (ashly bits))                                  ; true
-(#bits/wide* 255 255 :length 8)                         ; (1 254)
-(#bits/wide* int64-max 4)                               ; (-4 1)
-(let (((low high) (#bits/wide* 10 7 :length 3))) high)  ; 1
+(bits:wide* 255 255 :length 8)                          ; (1 254)
+(bits:wide* int64-max 4)                                ; (-4 1)
+(let (((low high) (bits:wide* 10 7 :length 3))) high)   ; 1
 ```
 
-### `(#bits/set? integer position)` {#bits-set?}
+### `(bits:set? integer position)` {#bits-set?}
 
 Tells whether the bit at the position is 1.
 
 ```ashly
 (require (ashly bits))  ; true
-(#bits/set? 5 2)        ; true
-(#bits/set? 5 1)        ; false
+(bits:set? 5 2)         ; true
+(bits:set? 5 1)         ; false
 ```
 
-### `(#bits/field integer :from 0 :to 64)` {#bits-field}
+### `(bits:field integer :from 0 :to 64)` {#bits-field}
 
 Gives the bits from one position up to another, moved down to 0, as a number that is never negative. The second position is not included.
 
 ```ashly
 (require (ashly bits))               ; true
-(#bits/field 0xabcd :from 4 :to 12)  ; 188
-(#bits/field -1 :from 60)            ; 15
-(#bits/field -1)                     ; 18_446_744_073_709_551_615
+(bits:field 0xabcd :from 4 :to 12)   ; 188
+(bits:field -1 :from 60)             ; 15
+(bits:field -1)                      ; 18_446_744_073_709_551_615
 ```
 
-### `(#bits/count integer)` {#bits-count}
+### `(bits:count integer)` {#bits-count}
 
 Gives how many of the bits are 1, or how many are 0 when the integer is negative.
 
 ```ashly
 (require (ashly bits))     ; true
-(#bits/count 255)          ; 8
-(#bits/count -1)           ; 0
-(#bits/count (uint64 -1))  ; 64
+(bits:count 255)           ; 8
+(bits:count -1)            ; 0
+(bits:count (uint64 -1))   ; 64
 ```
 
-### `(#bits/length integer)` {#bits-length}
+### `(bits:length integer)` {#bits-length}
 
 Gives how many bits it takes to write the integer, its sign left out.
 
 ```ashly
 (require (ashly bits))      ; true
-(#bits/length 255)          ; 8
-(#bits/length -256)         ; 8
-(#bits/length (pow 10 30))  ; 100
+(bits:length 255)           ; 8
+(bits:length -256)          ; 8
+(bits:length (pow 10 30))   ; 100
 ```
 
-### `(#bits/string integer :length 1)` {#bits-string}
+### `(bits:string integer :length 1)` {#bits-string}
 
 Gives the bits as text, from the highest that is 1. `:length` fills it up with 0s in front. A negative integer is an error, its bits having no end.
 
 ```ashly
 (require (ashly bits))       ; true
-(#bits/string 10)            ; "1010"
-(#bits/string 10 :length 8)  ; "00001010"
-(#bits/string (uint8 -2))    ; "11111110"
-(#bits/string -2)            ; error: below 0: -2
+(bits:string 10)             ; "1010"
+(bits:string 10 :length 8)   ; "00001010"
+(bits:string (uint8 -2))     ; "11111110"
+(bits:string -2)             ; error: below 0: -2
 ```
 
 ## ashly/file {#file}
@@ -238,95 +238,95 @@ you can read its bytes one at a time or many at once:
 ```ashly-repl
 user> (require (ashly file))
 true
-user> (#file/list "songs")
+user> (file:list "songs")
 ("songs/elf.txt")
-user> (#file/size "songs/elf.txt")
+user> (file:size "songs/elf.txt")
 3
-user> (#file/byte "songs/elf.txt" 0)
+user> (file:byte "songs/elf.txt" 0)
 69
-user> (#file/read (fill :uint8 3) "songs/elf.txt" 0)
+user> (file:read (fill :uint8 3) "songs/elf.txt" 0)
 [:uint8 69 108 102]
 user> (join (map 'character #1))
 "Elf"
 ```
 
-[`(#file/read buffer path position)`](#file-read)
+[`(file:read buffer path position)`](#file-read)
 : Fills the buffer with the file's bytes
 
-[`(#file/byte path position)`](#file-byte)
+[`(file:byte path position)`](#file-byte)
 : The file's byte at a position
 
-[`(#file/size path)`](#file-size)
+[`(file:size path)`](#file-size)
 : How many bytes the file holds
 
-[`(#file/list path)`](#file-list)
+[`(file:list path)`](#file-list)
 : The paths of a directory's entries
 
-[`(#file/directory? path)`](#file-directory?)
+[`(file:directory? path)`](#file-directory?)
 : Whether the path is a directory
 
 These functions are in `ashly/file`, a module of the standard library, so a file requires it with `(require (ashly file))` before calling them. They give the bytes of a file, and what those bytes mean is up to your script: [`character`](@/core-reference.md#character) turns a byte of Latin-1 text into its character, and [`ashly/bits`](#bits) combines bytes into larger numbers.
 
 A position counts bytes from 0, and reading before the start or past the end of a file is an error of kind `:missing`. A path that can't be read, or a directory given where a file is wanted, is an error of kind `:system` that names the path and the reason the system gives. `~` is a shell's shorthand that the system doesn't expand, so a path holding it names a directory called `~`.
 
-A name that isn't valid text can't be a string, so [`#file/list`](#file-list) and [`#os/arguments`](#arguments) give such a name as a vector of the system's units. On Linux, macOS and the BSDs that is a `:uint8` vector of the name's bytes, which aren't valid UTF-8, and on Windows a `:uint16` vector of its UTF-16 units, which hold a lone surrogate. Every function here takes a path written that way too.
+A name that isn't valid text can't be a string, so [`file:list`](#file-list) and [`os:arguments`](#arguments) give such a name as a vector of the system's units. On Linux, macOS and the BSDs that is a `:uint8` vector of the name's bytes, which aren't valid UTF-8, and on Windows a `:uint16` vector of its UTF-16 units, which hold a lone surrogate. Every function here takes a path written that way too.
 
-### `(#file/read buffer path position)` {#file-read}
+### `(file:read buffer path position)` {#file-read}
 
-Fills the buffer, a `:uint8` [vector](@/core-reference.md#vectors), with the file's bytes from the position on, as many as the buffer holds, and gives it back. When nothing else holds the buffer, as when a variable is set to a read of itself, the bytes go over the buffer's own memory, so a loop reading a large file in pieces makes no new vector after its first. When something else holds it, that stays as it was and the read gives a new vector. A buffer reaching past the file's end is an error, so read the last piece into a shorter buffer, sized with [`#file/size`](#file-size).
+Fills the buffer, a `:uint8` [vector](@/core-reference.md#vectors), with the file's bytes from the position on, as many as the buffer holds, and gives it back. When nothing else holds the buffer, as when a variable is set to a read of itself, the bytes go over the buffer's own memory, so a loop reading a large file in pieces makes no new vector after its first. When something else holds it, that stays as it was and the read gives a new vector. A buffer reaching past the file's end is an error, so read the last piece into a shorter buffer, sized with [`file:size`](#file-size).
 
 ```ashly
 (require (ashly file))                          ; true
-(#file/read (fill :uint8 2) "songs/elf.txt" 1)  ; [:uint8 108 102]
-(#file/read (fill :uint8 2) "songs/elf.txt" 2)  ; error: no such byte in songs/elf.txt: 3
-(#file/read [1 2] "songs/elf.txt" 0)            ; error: not of type (vector :uint8): [1 2]
+(file:read (fill :uint8 2) "songs/elf.txt" 1)   ; [:uint8 108 102]
+(file:read (fill :uint8 2) "songs/elf.txt" 2)   ; error: no such byte in songs/elf.txt: 3
+(file:read [1 2] "songs/elf.txt" 0)             ; error: not of type (vector :uint8): [1 2]
 ```
 
-### `(#file/byte path position)` {#file-byte}
+### `(file:byte path position)` {#file-byte}
 
 Gives the file's byte at the position, an integer from 0 to 255, and makes no vector, so it suits formats read a few bytes at a time. A function of yours that reads a number from bytes can take the function that gives them, so it works over a file and over a vector alike.
 
 ```ashly
 (require (ashly file))                              ; true
-(#file/byte "songs/elf.txt" 2)                      ; 102
+(file:byte "songs/elf.txt" 2)                       ; 102
 (fn word (byte at)
-  (+ (call byte at) (* 256 (call byte (+ at 1)))))  ; #user/word
-(word (partial '#file/byte "songs/elf.txt") 0)      ; 27_717
+  (+ (call byte at) (* 256 (call byte (+ at 1)))))  ; word
+(word (partial 'file:byte "songs/elf.txt") 0)       ; 27_717
 (word (partial 'get [:uint8 69 108]) 0)             ; 27_717
-(#file/byte "songs/elf.txt" 3)                      ; error: no such byte in songs/elf.txt: 3
+(file:byte "songs/elf.txt" 3)                       ; error: no such byte in songs/elf.txt: 3
 ```
 
-### `(#file/size path)` {#file-size}
+### `(file:size path)` {#file-size}
 
 Gives how many bytes the file holds. A directory isn't a file, so it is an error.
 
 ```ashly
 (require (ashly file))         ; true
-(#file/size "songs/elf.txt")   ; 3
-(#file/size "songs")           ; error: cannot read songs: Is a directory (os error 21)
-(#file/size "songs/king.txt")  ; error: cannot read songs/king.txt: No such file or directory (os error 2)
+(file:size "songs/elf.txt")    ; 3
+(file:size "songs")            ; error: cannot read songs: Is a directory (os error 21)
+(file:size "songs/king.txt")   ; error: cannot read songs/king.txt: No such file or directory (os error 2)
 ```
 
-### `(#file/list path)` {#file-list}
+### `(file:list path)` {#file-list}
 
 Gives a list of the paths of the directory's entries, each the directory's path joined to the entry's name with `/` on every system, so each can go straight to another function here. The list holds every name but `.` and `..`, hidden ones included, sorted by the code points of their characters, so a directory lists in the same order on every system. A byte or unit that isn't part of a character sorts by its own value.
 
 ```ashly
 (require (ashly file))                  ; true
-(#file/list "songs")                    ; ("songs/elf.txt")
-(map '#file/size (#file/list "songs"))  ; (3)
-(#file/list "songs/elf.txt")            ; error: cannot list songs/elf.txt: Not a directory (os error 20)
+(file:list "songs")                     ; ("songs/elf.txt")
+(map 'file:size (file:list "songs"))    ; (3)
+(file:list "songs/elf.txt")             ; error: cannot list songs/elf.txt: Not a directory (os error 20)
 ```
 
-### `(#file/directory? path)` {#file-directory?}
+### `(file:directory? path)` {#file-directory?}
 
 Tells whether the path is a directory, following a symbolic link to what it names. A path that names nothing, or that the system won't let you reach, isn't one.
 
 ```ashly
 (require (ashly file))               ; true
-(#file/directory? "songs")           ; true
-(#file/directory? "songs/elf.txt")   ; false
-(#file/directory? "songs/king.txt")  ; false
+(file:directory? "songs")            ; true
+(file:directory? "songs/elf.txt")    ; false
+(file:directory? "songs/king.txt")   ; false
 ```
 
 ## ashly/math {#math}
@@ -336,124 +336,124 @@ Tells whether the path is a directory, following a symbolic link to what it name
 ```ashly-repl
 user> (require (ashly math))
 true
-user> (#math/sin (/ #math/pi 2))
+user> (math:sin (/ math:pi 2))
 1.0
-user> (#math/log 8 :base 2)
+user> (math:log 8 :base 2)
 3.0
 ```
 
-[`(#math/log number :base 2.718281828459045)`](#log)
+[`(math:log number :base 2.718281828459045)`](#log)
 : The logarithm, natural by default
 
-[`(#math/sin angle)`](#sin)
+[`(math:sin angle)`](#sin)
 : The sine
 
-[`(#math/cos angle)`](#sin)
+[`(math:cos angle)`](#sin)
 : The cosine
 
-[`(#math/tan angle)`](#sin)
+[`(math:tan angle)`](#sin)
 : The tangent
 
-[`(#math/asin number)`](#asin)
+[`(math:asin number)`](#asin)
 : The angle with that sine
 
-[`(#math/acos number)`](#asin)
+[`(math:acos number)`](#asin)
 : The angle with that cosine
 
-[`(#math/atan y :x 1)`](#atan)
+[`(math:atan y :x 1)`](#atan)
 : The angle with that tangent, or of a point
 
-[`(#math/sinh number)`](#sinh)
+[`(math:sinh number)`](#sinh)
 : The hyperbolic sine
 
-[`(#math/cosh number)`](#sinh)
+[`(math:cosh number)`](#sinh)
 : The hyperbolic cosine
 
-[`(#math/tanh number)`](#sinh)
+[`(math:tanh number)`](#sinh)
 : The hyperbolic tangent
 
-[`(#math/asinh number)`](#sinh)
+[`(math:asinh number)`](#sinh)
 : The number with that hyperbolic sine
 
-[`(#math/acosh number)`](#sinh)
+[`(math:acosh number)`](#sinh)
 : The number with that hyperbolic cosine
 
-[`(#math/atanh number)`](#sinh)
+[`(math:atanh number)`](#sinh)
 : The number with that hyperbolic tangent
 
-[`#math/pi`](#pi)
+[`math:pi`](#pi)
 : The number 3.141592653589793
 
 These are in `ashly/math`, a module of the standard library, so a file requires it with `(require (ashly math))` before using them. Each takes [vectors](@/core-reference.md#vector-numbers) in place of numbers, as core's arithmetic does. Ashly computes them with its own code on every system, so each gives the same float, to its last digit, wherever a script runs.
 
-### `(#math/log number :base 2.718281828459045)` {#log}
+### `(math:log number :base 2.718281828459045)` {#log}
 
 Gives a float. The number has to be above 0, and so does the base, which cannot be 1. Without a base it is the natural logarithm.
 
 ```ashly
 (require (ashly math))     ; true
-(#math/log 1)              ; 0.0
-(#math/log 8 :base 2)      ; 3.0
-(#math/log 1000 :base 10)  ; 3.0
-(#math/log 0)              ; error: logarithm of 0
-(#math/log 8 :base 1)      ; error: logarithm to base 1
+(math:log 1)               ; 0.0
+(math:log 8 :base 2)       ; 3.0
+(math:log 1000 :base 10)   ; 3.0
+(math:log 0)               ; error: logarithm of 0
+(math:log 8 :base 1)       ; error: logarithm to base 1
 ```
 
-### `(#math/sin angle)`<br>`(#math/cos angle)`<br>`(#math/tan angle)` {#sin}
+### `(math:sin angle)`<br>`(math:cos angle)`<br>`(math:tan angle)` {#sin}
 
 Take an angle in radians and give a float.
 
 ```ashly
 (require (ashly math))               ; true
-(#math/sin (/ #math/pi 2))           ; 1.0
-(#math/cos 0)                        ; 1.0
-(#math/tan (/ #math/pi 4))           ; 0.9999999999999999
-(#math/sin (* 30 (/ #math/pi 180)))  ; 0.49999999999999994
+(math:sin (/ math:pi 2))             ; 1.0
+(math:cos 0)                         ; 1.0
+(math:tan (/ math:pi 4))             ; 0.9999999999999999
+(math:sin (* 30 (/ math:pi 180)))    ; 0.49999999999999994
 ```
 
-### `(#math/asin number)`<br>`(#math/acos number)` {#asin}
+### `(math:asin number)`<br>`(math:acos number)` {#asin}
 
 Take a number from -1 to 1 and give an angle in radians.
 
 ```ashly
 (require (ashly math))  ; true
-(#math/asin 1)          ; 1.5707963267948966
-(#math/acos -1)         ; 3.141592653589793
-(#math/acos 2)          ; error: not between -1 and 1: 2
+(math:asin 1)           ; 1.5707963267948966
+(math:acos -1)          ; 3.141592653589793
+(math:acos 2)           ; error: not between -1 and 1: 2
 ```
 
-### `(#math/atan y :x 1)` {#atan}
+### `(math:atan y :x 1)` {#atan}
 
 Gives an angle in radians: the one of the point `:x`, `y` as seen from 0, 0. When `:x` is left out, that is the angle with the tangent `y`.
 
 ```ashly
 (require (ashly math))  ; true
-(#math/atan 1)          ; 0.7853981633974483
-(#math/atan 2 :x 0)     ; 1.5707963267948966
-(#math/atan 0 :x -1)    ; 3.141592653589793
-(#math/atan -1 :x -1)   ; -2.356194490192345
+(math:atan 1)           ; 0.7853981633974483
+(math:atan 2 :x 0)      ; 1.5707963267948966
+(math:atan 0 :x -1)     ; 3.141592653589793
+(math:atan -1 :x -1)    ; -2.356194490192345
 ```
 
-### `(#math/sinh number)`<br>`(#math/cosh number)`<br>`(#math/tanh number)`<br>`(#math/asinh number)`<br>`(#math/acosh number)`<br>`(#math/atanh number)` {#sinh}
+### `(math:sinh number)`<br>`(math:cosh number)`<br>`(math:tanh number)`<br>`(math:asinh number)`<br>`(math:acosh number)`<br>`(math:atanh number)` {#sinh}
 
-The hyperbolic functions and their inverses. `#math/acosh` takes a number of 1 or above, and `#math/atanh` one between -1 and 1.
+The hyperbolic functions and their inverses. `math:acosh` takes a number of 1 or above, and `math:atanh` one between -1 and 1.
 
 ```ashly
 (require (ashly math))  ; true
-(#math/cosh 0)          ; 1.0
-(#math/tanh 1)          ; 0.7615941559557649
-(#math/asinh 0)         ; 0.0
-(#math/acosh 0.5)       ; error: below 1: 0.5
+(math:cosh 0)           ; 1.0
+(math:tanh 1)           ; 0.7615941559557649
+(math:asinh 0)          ; 0.0
+(math:acosh 0.5)        ; error: below 1: 0.5
 ```
 
-### `#math/pi` {#pi}
+### `math:pi` {#pi}
 
 A constant, the float nearest to pi. [`set`](@/core-reference.md#set) cannot change it.
 
 ```ashly
 (require (ashly math))  ; true
-(* 2 #math/pi)          ; 6.283185307179586
-(set #math/pi 3)        ; error: constant: #ashly/math/pi
+(* 2 math:pi)           ; 6.283185307179586
+(set math:pi 3)         ; error: constant: math:pi
 ```
 
 ## ashly/os {#os}
@@ -463,62 +463,62 @@ A constant, the float nearest to pi. [`set`](@/core-reference.md#set) cannot cha
 ```ashly-repl
 user> (require (ashly os))
 true
-user> (<= 0 (#os/urandom 8) 255)
+user> (<= 0 (os:urandom 8) 255)
 true
 ```
 
-[`(#os/arguments)`](#arguments)
+[`(os:arguments)`](#arguments)
 : The words after `--` on the command line
 
-[`(#os/urandom count)`](#urandom)
+[`(os:urandom count)`](#urandom)
 : An integer of that many random bits
 
-[`(#os/time)`](#time)
+[`(os:time)`](#time)
 : Microseconds since 1970
 
-[`#os/home-dir`](#os-dirs) [`#os/config-dir`](#os-dirs) [`#os/data-dir`](#os-dirs) [`#os/cache-dir`](#os-dirs) [`#os/temp-dir`](#os-dirs)
+[`os:home-dir`](#os-dirs) [`os:config-dir`](#os-dirs) [`os:data-dir`](#os-dirs) [`os:cache-dir`](#os-dirs) [`os:temp-dir`](#os-dirs)
 : Your home, configuration, data, cache and temporary directories
 
-[`#os/runner-dir`](#os-runner) [`#os/runner-file`](#os-runner) [`#os/module-path`](#os-runner)
+[`os:runner-dir`](#os-runner) [`os:runner-file`](#os-runner) [`os:module-path`](#os-runner)
 : Where the run started, the program running it and its module path
 
 These functions and constants are in `ashly/os`, a module of the standard library, so a file requires it with `(require (ashly os))` before using them.
 
-### `(#os/arguments)` {#arguments}
+### `(os:arguments)` {#arguments}
 
 Gives the words after `--` on the `ashly` command line as a list of strings, and `()` when there is no `--`. A program embedding Ashly chooses the words itself, and gives `()` unless it passes some. `ashly` loads none of them, so `ashly scan.ash -- ~/music` runs `scan.ash` and gives it one word, the directory your shell expanded `~/music` to. A word that isn't valid text comes as a vector of its units, as [`ashly/file`](#file) gives such names, and its functions take it as a path. [Getting Started](@/manual.md#getting-started) shows a script using them.
 
 ```ashly
 (require (ashly os))   ; true
-(#os/arguments)        ; ()
-(#os/arguments "elf")  ; error: wrong number of arguments: #ashly/os/arguments
+(os:arguments)         ; ()
+(os:arguments "elf")   ; error: wrong number of arguments: os:arguments
 ```
 
-### `(#os/urandom count)` {#urandom}
+### `(os:urandom count)` {#urandom}
 
-Takes a count not below 0 and gives an integer made of that many random bits from the system's random source, so `(#os/urandom 8)` is a byte from 0 to 255. Its numbers are fit for anything that must not be guessed, such as a secret or a seed. A count past a million is an error.
+Takes a count not below 0 and gives an integer made of that many random bits from the system's random source, so `(os:urandom 8)` is a byte from 0 to 255. Its numbers are fit for anything that must not be guessed, such as a secret or a seed. A count past a million is an error.
 
 ```ashly
 (require (ashly os))     ; true
-(#os/urandom 0)          ; 0
-(< (#os/urandom 8) 256)  ; true
-(#os/urandom -1)         ; error: count below 0: -1
+(os:urandom 0)           ; 0
+(< (os:urandom 8) 256)   ; true
+(os:urandom -1)          ; error: count below 0: -1
 ```
 
-### `(#os/time)` {#time}
+### `(os:time)` {#time}
 
 Gives the system clock's time as an integer, the microseconds since the start of 1970 in UTC. It follows the clock as it is set, so it can jump when the clock is corrected, and tells when something happened rather than how long it took.
 
 ```ashly
 (require (ashly os))                  ; true
-(int? (#os/time))                     ; true
-(< 1_700_000_000_000_000 (#os/time))  ; true
-(#os/time 1)                          ; error: wrong number of arguments: #ashly/os/time
+(int? (os:time))                      ; true
+(< 1_700_000_000_000_000 (os:time))   ; true
+(os:time 1)                           ; error: wrong number of arguments: os:time
 ```
 
-### `#os/home-dir`<br>`#os/config-dir`<br>`#os/data-dir`<br>`#os/cache-dir`<br>`#os/temp-dir` {#os-dirs}
+### `os:home-dir`<br>`os:config-dir`<br>`os:data-dir`<br>`os:cache-dir`<br>`os:temp-dir` {#os-dirs}
 
-Constants holding your home directory, the base directories for configuration, data and caches, and the directory for temporary files. Each is an absolute path with no slash at its end, and [`set`](@/core-reference.md#set) cannot change one. They are the base directories, so a script keeps its files in a directory of its own name inside one, as in `(string #os/config-dir "/mygame")`.
+Constants holding your home directory, the base directories for configuration, data and caches, and the directory for temporary files. Each is an absolute path with no slash at its end, and [`set`](@/core-reference.md#set) cannot change one. They are the base directories, so a script keeps its files in a directory of its own name inside one, as in `(string os:config-dir "/mygame")`.
 
 Each system keeps these directories in its own place:
 
@@ -532,184 +532,184 @@ Each system keeps these directories in its own place:
 
 On every system, `config-dir`, `data-dir` and `cache-dir` are `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME` and `$XDG_CACHE_HOME` when those hold absolute paths, so a setup that names them keeps them wherever it runs. A variable holding a relative path is passed over, and on Windows an unset `%APPDATA%` or `%LOCALAPPDATA%` gives `AppData/Roaming` or `AppData/Local` in your home.
 
-Every path here is written with `/` between its parts, so on Windows `C:\Users\elf` is `"C:/Users/elf"`. A directory the system can't give, as a home for a user it doesn't know, is `false`. A directory whose name isn't valid text is a vector of its units, as [`#file/list`](#file-list) gives such names.
+Every path here is written with `/` between its parts, so on Windows `C:\Users\elf` is `"C:/Users/elf"`. A directory the system can't give, as a home for a user it doesn't know, is `false`. A directory whose name isn't valid text is a vector of its units, as [`file:list`](#file-list) gives such names.
 
 ```ashly
 (require (ashly os))             ; true
-(string? #os/config-dir)         ; true
-(starts-with? #os/temp-dir "/")  ; true
-(set #os/home-dir "/home/elf")   ; error: constant: #ashly/os/home-dir
+(string? os:config-dir)          ; true
+(starts-with? os:temp-dir "/")   ; true
+(set os:home-dir "/home/elf")    ; error: constant: os:home-dir
 ```
 
-### `#os/runner-dir`<br>`#os/runner-file`<br>`#os/module-path` {#os-runner}
+### `os:runner-dir`<br>`os:runner-file`<br>`os:module-path` {#os-runner}
 
 `runner-dir` is the directory `ashly` was started in, and `runner-file` the program running, as the system reports it. Linux gives the program with its links followed. OpenBSD knows it only by the name it was started with, so there `runner-file` is `false` when that name holds no `/`, as when a shell found the program on its path. `module-path` is the directory holding the packages that `(pkg ...)` finds, as [the manual](@/manual.md#module-paths) explains, and `false` when there is none. In a program embedding Ashly, they are that program's own directory and file and the module path it names, or the one `ashly` would have when it names none.
 
 ```ashly
 (require (ashly os))                ; true
-(string? #os/runner-file)           ; true
-(= #os/module-path #os/runner-dir)  ; true
+(string? os:runner-file)            ; true
+(= os:module-path os:runner-dir)    ; true
 ```
 
 ## ashly/random {#random}
 
-`ashly/random` draws random numbers from a generator you make with a seed, and the same seed gives the same numbers on every run. The generator is xoshiro256++, which is fast and good enough for games and simulations. For secrets, use [`#os/urandom`](#urandom) instead.
+`ashly/random` draws random numbers from a generator you make with a seed, and the same seed gives the same numbers on every run. The generator is xoshiro256++, which is fast and good enough for games and simulations. For secrets, use [`os:urandom`](#urandom) instead.
 
 ```ashly-repl
 user> (require (ashly random))
 true
-user> (const dice (#random/rng :seed 42))
-#user/dice
-user> (#random/range dice 1 6)
+user> (const dice (random:rng :seed 42))
+dice
+user> (random:range dice 1 6)
 5
-user> (#random/shuffle dice '(a b c d))
+user> (random:shuffle dice '(a b c d))
 (d a c b)
 ```
 
-[`(#random/rng :seed seed)`](#random-rng)
+[`(random:rng :seed seed)`](#random-rng)
 : A generator, from a seed or from the system
 
-[`(#random/uint8 rng)`](#random-integers) [`(#random/uint16 rng)`](#random-integers) [`(#random/uint32 rng)`](#random-integers) [`(#random/uint64 rng)`](#random-integers)
+[`(random:uint8 rng)`](#random-integers) [`(random:uint16 rng)`](#random-integers) [`(random:uint32 rng)`](#random-integers) [`(random:uint64 rng)`](#random-integers)
 : An integer from 0 to the largest of its width
 
-[`(#random/int8 rng)`](#random-integers) [`(#random/int16 rng)`](#random-integers) [`(#random/int32 rng)`](#random-integers) [`(#random/int64 rng)`](#random-integers)
+[`(random:int8 rng)`](#random-integers) [`(random:int16 rng)`](#random-integers) [`(random:int32 rng)`](#random-integers) [`(random:int64 rng)`](#random-integers)
 : An integer of its width, below 0 or not
 
-[`(#random/float32 rng)`](#random-floats) [`(#random/float64 rng)`](#random-floats)
+[`(random:float32 rng)`](#random-floats) [`(random:float64 rng)`](#random-floats)
 : A float from 0 up to but not including 1
 
-[`(#random/boolean rng)`](#random-boolean)
+[`(random:boolean rng)`](#random-boolean)
 : `true` or `false`
 
-[`(#random/bounded rng bound)`](#random-bounded)
+[`(random:bounded rng bound)`](#random-bounded)
 : An integer from 0 up to but not including the bound
 
-[`(#random/range rng first last)`](#random-range)
+[`(random:range rng first last)`](#random-range)
 : An integer from the first to the last
 
-[`(#random/nth rng sequence)`](#random-nth)
+[`(random:nth rng sequence)`](#random-nth)
 : An element of a list or vector
 
-[`(#random/shuffle rng sequence)`](#random-shuffle)
+[`(random:shuffle rng sequence)`](#random-shuffle)
 : A list or vector in a random order
 
-[`(#random/jump rng)`](#random-jump) [`(#random/long-jump rng)`](#random-jump)
+[`(random:jump rng)`](#random-jump) [`(random:long-jump rng)`](#random-jump)
 : Moves a generator far ahead, so streams never overlap
 
 These functions are in `ashly/random`, a module of the standard library, so a file requires it with `(require (ashly random))` before calling them.
 
-### `(#random/rng :seed seed)` {#random-rng}
+### `(random:rng :seed seed)` {#random-rng}
 
-Makes a generator. The seed is any integer, and generators made from the same seed give the same numbers in the same order. Without a seed it takes 64 random bits from the system, as [`#os/urandom`](#urandom) does, so each run draws differently. Only the seed's lowest 64 bits count, so a seed of 7 and one of 7 plus 2^64 give the same numbers. A generator is a record of type `#ashly/random/rng`, and only this module's functions draw from it, so [`next`](@/core-reference.md#next) refuses it.
+Makes a generator. The seed is any integer, and generators made from the same seed give the same numbers in the same order. Without a seed it takes 64 random bits from the system, as [`os:urandom`](#urandom) does, so each run draws differently. Only the seed's lowest 64 bits count, so a seed of 7 and one of 7 plus 2^64 give the same numbers. A generator is a record of type `random:rng`, and only this module's functions draw from it, so [`next`](@/core-reference.md#next) refuses it.
 
 ```ashly
 (require (ashly random))                ; true
-(type (#random/rng))                    ; #ashly/random/rng
-(#random/uint64 (#random/rng :seed 7))  ; 1_021_219_803_524_665_661
-(#random/uint64 (#random/rng :seed 7))  ; 1_021_219_803_524_665_661
-(#random/rng :seed 1.5)                 ; error: not of type :int: 1.5
+(type (random:rng))                     ; random:rng
+(random:uint64 (random:rng :seed 7))    ; 1_021_219_803_524_665_661
+(random:uint64 (random:rng :seed 7))    ; 1_021_219_803_524_665_661
+(random:rng :seed 1.5)                  ; error: not of type :int: 1.5
 ```
 
-### `(#random/uint8 rng)`<br>`(#random/int8 rng)`<br>`(#random/uint16 rng)`<br>`(#random/int16 rng)`<br>`(#random/uint32 rng)`<br>`(#random/int32 rng)`<br>`(#random/uint64 rng)`<br>`(#random/int64 rng)` {#random-integers}
+### `(random:uint8 rng)`<br>`(random:int8 rng)`<br>`(random:uint16 rng)`<br>`(random:int16 rng)`<br>`(random:uint32 rng)`<br>`(random:int32 rng)`<br>`(random:uint64 rng)`<br>`(random:int64 rng)` {#random-integers}
 
 Each draw takes the generator's next 64 random bits. `uint64` gives all of them as an integer from 0 to `uint64-max`, and `int64` reads them as one that may be below 0. The narrower ones keep the highest bits, so `uint8` gives an integer from 0 to 255 and `int8` one from -128 to 127.
 
 ```ashly
 (require (ashly random))         ; true
-(const r (#random/rng :seed 7))  ; #user/r
-(#random/uint8 r)                ; 14
-(#random/int8 r)                 ; 44
-(#random/uint16 r)               ; 47_027
-(#random/int16 r)                ; 27_997
-(#random/uint32 r)               ; 4_138_886_130
-(#random/int32 r)                ; 2_000_182_114
-(#random/uint64 r)               ; 13_353_728_918_970_868_608
-(#random/int64 r)                ; 6_084_463_542_373_836_072
+(const r (random:rng :seed 7))   ; r
+(random:uint8 r)                 ; 14
+(random:int8 r)                  ; 44
+(random:uint16 r)                ; 47_027
+(random:int16 r)                 ; 27_997
+(random:uint32 r)                ; 4_138_886_130
+(random:int32 r)                 ; 2_000_182_114
+(random:uint64 r)                ; 13_353_728_918_970_868_608
+(random:int64 r)                 ; 6_084_463_542_373_836_072
 ```
 
-### `(#random/float32 rng)`<br>`(#random/float64 rng)` {#random-floats}
+### `(random:float32 rng)`<br>`(random:float64 rng)` {#random-floats}
 
 Gives a float from 0 up to but not including 1. `float64` gives a multiple of 2^-53 and `float32` a `:float32` multiple of 2^-24, each multiple as likely as any other.
 
 ```ashly
 (require (ashly random))         ; true
-(const r (#random/rng :seed 7))  ; #user/r
-(#random/float64 r)              ; 0.05536043647833311
-(#random/float32 r)              ; 0.1721158f
+(const r (random:rng :seed 7))   ; r
+(random:float64 r)               ; 0.05536043647833311
+(random:float32 r)               ; 0.1721158f
 ```
 
-### `(#random/boolean rng)` {#random-boolean}
+### `(random:boolean rng)` {#random-boolean}
 
 Gives `true` or `false`, each half the time.
 
 ```ashly
 (require (ashly random))         ; true
-(const r (#random/rng :seed 3))  ; #user/r
-(#random/boolean r)              ; false
-(#random/boolean r)              ; true
+(const r (random:rng :seed 3))   ; r
+(random:boolean r)               ; false
+(random:boolean r)               ; true
 ```
 
-### `(#random/bounded rng bound)` {#random-bounded}
+### `(random:bounded rng bound)` {#random-bounded}
 
 Takes a bound from 1 to `uint64-max` and gives an integer from 0 up to but not including it. It draws twice, so every result is as likely as any other to within one part in 2^64.
 
 ```ashly
 (require (ashly random))         ; true
-(const r (#random/rng :seed 7))  ; #user/r
-(#random/bounded r 6)            ; 0
-(#random/bounded r 6)            ; 4
-(#random/bounded r 1)            ; 0
-(#random/bounded r 0)            ; error: not from 1 to 18446744073709551615: 0
+(const r (random:rng :seed 7))   ; r
+(random:bounded r 6)             ; 0
+(random:bounded r 6)             ; 4
+(random:bounded r 1)             ; 0
+(random:bounded r 0)             ; error: not from 1 to 18446744073709551615: 0
 ```
 
-### `(#random/range rng first last)` {#random-range}
+### `(random:range rng first last)` {#random-range}
 
-Gives an integer from the first to the last, both included, so a die roll is `(#random/range rng 1 6)`. The two may be any integers, as long as the last is not below the first and there are no more than 2^64 integers from one to the other.
+Gives an integer from the first to the last, both included, so a die roll is `(random:range rng 1 6)`. The two may be any integers, as long as the last is not below the first and there are no more than 2^64 integers from one to the other.
 
 ```ashly
 (require (ashly random))         ; true
-(const r (#random/rng :seed 7))  ; #user/r
-(#random/range r 1 6)            ; 1
-(#random/range r -10 10)         ; 5
-(#random/range r 5 5)            ; 5
-(#random/range r 6 1)            ; error: no integers from 6 to 1
+(const r (random:rng :seed 7))   ; r
+(random:range r 1 6)             ; 1
+(random:range r -10 10)          ; 5
+(random:range r 5 5)             ; 5
+(random:range r 6 1)             ; error: no integers from 6 to 1
 ```
 
-### `(#random/nth rng sequence)` {#random-nth}
+### `(random:nth rng sequence)` {#random-nth}
 
 Gives one element of a list or vector, each as likely as the others. An empty one is an error.
 
 ```ashly
 (require (ashly random))           ; true
-(const r (#random/rng :seed 7))    ; #user/r
-(#random/nth r '(a b c))           ; a
-(#random/nth r [:uint8 10 20 30])  ; 30
-(#random/nth r ())                 ; error: nth of ()
+(const r (random:rng :seed 7))     ; r
+(random:nth r '(a b c))            ; a
+(random:nth r [:uint8 10 20 30])   ; 30
+(random:nth r ())                  ; error: nth of ()
 ```
 
-### `(#random/shuffle rng sequence)` {#random-shuffle}
+### `(random:shuffle rng sequence)` {#random-shuffle}
 
 Gives the elements of a list or vector in a random order, every order as likely as any other, as a list or a vector of the same type. The one given is left as it was.
 
 ```ashly
 (require (ashly random))                ; true
-(const r (#random/rng :seed 7))         ; #user/r
-(#random/shuffle r (list 1 2 3 4 5))    ; (1 4 5 3 2)
-(#random/shuffle r [:uint8 1 2 3 4 5])  ; [:uint8 5 2 1 4 3]
-(#random/shuffle r "abc")               ; error: not of type :sequence: "abc"
+(const r (random:rng :seed 7))          ; r
+(random:shuffle r (list 1 2 3 4 5))     ; (1 4 5 3 2)
+(random:shuffle r [:uint8 1 2 3 4 5])   ; [:uint8 5 2 1 4 3]
+(random:shuffle r "abc")                ; error: not of type :sequence: "abc"
 ```
 
-### `(#random/jump rng)`<br>`(#random/long-jump rng)` {#random-jump}
+### `(random:jump rng)`<br>`(random:long-jump rng)` {#random-jump}
 
 Moves a generator ahead in place, as if it had drawn 2^128 times, or 2^192 times for `long-jump`, and gives `false`. To give each part of a program numbers that no other part draws, make a generator for each part from one seed and jump each a different number of times. Their numbers can't overlap until one of them has drawn 2^128 times, which never happens in practice.
 
 ```ashly
 (require (ashly random))         ; true
-(const r (#random/rng :seed 7))  ; #user/r
-(const s (#random/rng :seed 7))  ; #user/s
-(#random/jump s)                 ; false
-(#random/uint64 r)               ; 1_021_219_803_524_665_661
-(#random/uint64 s)               ; 17_670_575_670_617_547_464
+(const r (random:rng :seed 7))   ; r
+(const s (random:rng :seed 7))   ; s
+(random:jump s)                  ; false
+(random:uint64 r)                ; 1_021_219_803_524_665_661
+(random:uint64 s)                ; 17_670_575_670_617_547_464
 ```
 
 ## ashly/regex {#regex}
@@ -719,27 +719,27 @@ Moves a generator ahead in place, as if it had drawn 2^128 times, or 2^192 times
 ```ashly-repl
 user> (require (ashly regex) :as re)
 true
-user> (#re/find "paid 2026-12-03" #"(\d+)-(\d+)-(\d+)")
+user> (re:find "paid 2026-12-03" #"(\d+)-(\d+)-(\d+)")
 {:text "2026-12-03" :start 5 :end 15 :groups ("2026" "12" "03")}
-user> (#re/split "elf, orc;troll" #"[,;]\s*")
+user> (re:split "elf, orc;troll" #"[,;]\s*")
 ("elf" "orc" "troll")
-user> (#re/replace "elf orc" #"\w+" (fn (m) (up-case (get m :text))))
+user> (re:replace "elf orc" #"\w+" (fn (m) (up-case (get m :text))))
 "ELF ORC"
 ```
 
-[`(#regex/find text pattern)`](#regex-find)
+[`(regex:find text pattern)`](#regex-find)
 : The first match, or `false`
 
-[`(#regex/find-all text pattern)`](#regex-find-all)
+[`(regex:find-all text pattern)`](#regex-find-all)
 : Every match, from the left
 
-[`(#regex/split text pattern)`](#regex-split)
+[`(regex:split text pattern)`](#regex-split)
 : The pieces of text between the matches
 
-[`(#regex/replace text pattern new)`](#regex-replace)
+[`(regex:replace text pattern new)`](#regex-replace)
 : The text with something new in place of every match
 
-[`(#regex/escape text)`](#regex-escape)
+[`(regex:escape text)`](#regex-escape)
 : A pattern that matches the text exactly
 
 These functions are in `ashly/regex`, a module of the standard library, so a file requires it with `(require (ashly regex))` before calling them. Each takes the text first and the pattern second, both strings. These are the pieces of a pattern you will use most:
@@ -764,65 +764,65 @@ These functions are in `ashly/regex`, a module of the standard library, so a fil
 | `(?s)` | `.` matching a newline too |
 | `(?x)` | Spaces and `#` comments in the pattern left out |
 
-A `|` between two patterns matches either one, as `#"elf|orc"` does. `\d` matches a digit of any script, such as `٢`, while `[0-9]` matches only 0 to 9. A `\` before any character that has a meaning in patterns matches that character itself, as `\.` and `\(` do, and [`#regex/escape`](#regex-escape) puts one before each such character in a text.
+A `|` between two patterns matches either one, as `#"elf|orc"` does. `\d` matches a digit of any script, such as `٢`, while `[0-9]` matches only 0 to 9. A `\` before any character that has a meaning in patterns matches that character itself, as `\.` and `\(` do, and [`regex:escape`](#regex-escape) puts one before each such character in a text.
 
 A pattern without backreferences or lookaround takes time that grows with the text alone, whatever the pattern. One with them may try many ways to match, so a search that takes more than ten million steps stops with an error of kind `:value` instead of running on. A pattern that isn't valid is an error of kind `:value` that gives the reason. Each interpreter keeps the patterns it has compiled lately, so a pattern used in a loop is compiled once.
 
-### `(#regex/find text pattern)` {#regex-find}
+### `(regex:find text pattern)` {#regex-find}
 
 Gives the first match of the pattern in the text, or `false` when there is none, so it works as the test of an [`if`](@/core-reference.md#if). A match is a table of `:text`, the text it matched, `:start` and `:end`, the position where it starts and the one after it ends, and `:groups`, the text of each group in the order its `(` stands, with `false` for a group that took no part. Positions count characters, as [`slice`](@/core-reference.md#slice) does, so `(slice text :from start :to end)` gives the match's text.
 
 ```ashly
 (require (ashly regex))                         ; true
-(#regex/find "paid 2026-12-03" #"(\d+)-(\d+)")  ; {:text "2026-12" :start 5 :end 12 :groups ("2026" "12")}
-(#regex/find "héllo wörld" #"w\w+")             ; {:text "wörld" :start 6 :end 11 :groups ()}
-(#regex/find "b" #"(a)|(b)")                    ; {:text "b" :start 0 :end 1 :groups (false "b")}
-(#regex/find "the the cat" #"(\w+) \1")         ; {:text "the the" :start 0 :end 7 :groups ("the")}
-(#regex/find "no dates" #"\d+")                 ; false
-(#regex/find "x" #"(")                          ; error: not a pattern: "(", opening parenthesis without closing parenthesis
+(regex:find "paid 2026-12-03" #"(\d+)-(\d+)")   ; {:text "2026-12" :start 5 :end 12 :groups ("2026" "12")}
+(regex:find "héllo wörld" #"w\w+")              ; {:text "wörld" :start 6 :end 11 :groups ()}
+(regex:find "b" #"(a)|(b)")                     ; {:text "b" :start 0 :end 1 :groups (false "b")}
+(regex:find "the the cat" #"(\w+) \1")          ; {:text "the the" :start 0 :end 7 :groups ("the")}
+(regex:find "no dates" #"\d+")                  ; false
+(regex:find "x" #"(")                           ; error: not a pattern: "(", opening parenthesis without closing parenthesis
 ```
 
-### `(#regex/find-all text pattern)` {#regex-find-all}
+### `(regex:find-all text pattern)` {#regex-find-all}
 
-Gives a list of every match from the left, none overlapping, each a table as [`#regex/find`](#regex-find) gives. A pattern that can match no text at all finds an empty match between characters, but never where another match ends.
+Gives a list of every match from the left, none overlapping, each a table as [`regex:find`](#regex-find) gives. A pattern that can match no text at all finds an empty match between characters, but never where another match ends.
 
 ```ashly
 (require (ashly regex))                                              ; true
-(map (fn (m) (get m :text)) (#regex/find-all "a1 b22 c333" #"\d+"))  ; ("1" "22" "333")
-(map (fn (m) (get m :start)) (#regex/find-all "baaab" #"a*"))        ; (0 1 5)
-(#regex/find-all "abc" #"\d")                                        ; ()
+(map (fn (m) (get m :text)) (regex:find-all "a1 b22 c333" #"\d+"))   ; ("1" "22" "333")
+(map (fn (m) (get m :start)) (regex:find-all "baaab" #"a*"))         ; (0 1 5)
+(regex:find-all "abc" #"\d")                                         ; ()
 ```
 
-### `(#regex/split text pattern)` {#regex-split}
+### `(regex:split text pattern)` {#regex-split}
 
-Gives the pieces of text between the matches [`#regex/find-all`](#regex-find-all) finds, one more than there are matches, empty pieces included. The pattern's groups change nothing.
+Gives the pieces of text between the matches [`regex:find-all`](#regex-find-all) finds, one more than there are matches, empty pieces included. The pattern's groups change nothing.
 
 ```ashly
 (require (ashly regex))                     ; true
-(#regex/split "elf, orc;troll" #"[,;]\s*")  ; ("elf" "orc" "troll")
-(#regex/split ",a,,b" #",")                 ; ("" "a" "" "b")
-(#regex/split "abc" #"")                    ; ("" "a" "b" "c" "")
+(regex:split "elf, orc;troll" #"[,;]\s*")   ; ("elf" "orc" "troll")
+(regex:split ",a,,b" #",")                  ; ("" "a" "" "b")
+(regex:split "abc" #"")                     ; ("" "a" "b" "c" "")
 ```
 
-### `(#regex/replace text pattern new)` {#regex-replace}
+### `(regex:replace text pattern new)` {#regex-replace}
 
-Gives the text with something new in place of every match [`#regex/find-all`](#regex-find-all) finds. A string goes in exactly as it is written, so a `$` or `\` in it stands for itself. A function is called with each match and gives what goes in its place, written as [`join`](@/core-reference.md#join) writes an item, so it can use the match's groups.
+Gives the text with something new in place of every match [`regex:find-all`](#regex-find-all) finds. A string goes in exactly as it is written, so a `$` or `\` in it stands for itself. A function is called with each match and gives what goes in its place, written as [`join`](@/core-reference.md#join) writes an item, so it can use the match's groups.
 
 ```ashly
 (require (ashly regex))                                             ; true
-(#regex/replace "a  b   c" #" +" " ")                               ; "a b c"
-(#regex/replace "cost: 5" #"\d+" "$1")                              ; "cost: $1"
-(#regex/replace "elf orc" #"\w+" (fn (m) (up-case (get m :text))))  ; "ELF ORC"
-(#regex/replace "x=1 y=22" #"\d+" (fn (m) (length (get m :text))))  ; "x=1 y=2"
-(#regex/replace "a" #"a" 3)                                         ; error: not of type :string or :fn: 3
+(regex:replace "a  b   c" #" +" " ")                                ; "a b c"
+(regex:replace "cost: 5" #"\d+" "$1")                               ; "cost: $1"
+(regex:replace "elf orc" #"\w+" (fn (m) (up-case (get m :text))))   ; "ELF ORC"
+(regex:replace "x=1 y=22" #"\d+" (fn (m) (length (get m :text))))   ; "x=1 y=2"
+(regex:replace "a" #"a" 3)                                          ; error: not of type :string or :fn: 3
 ```
 
-### `(#regex/escape text)` {#regex-escape}
+### `(regex:escape text)` {#regex-escape}
 
 Gives a pattern that matches the text exactly, with a `\` before each character that has a meaning in patterns, so text from data can stand in a pattern of your own.
 
 ```ashly
 (require (ashly regex))                                ; true
-(#regex/escape "1+1=(2)")                              ; "1\\+1=\\(2\\)"
-(#regex/find "is 1+1=(2)?" (#regex/escape "1+1=(2)"))  ; {:text "1+1=(2)" :start 3 :end 10 :groups ()}
+(regex:escape "1+1=(2)")                               ; "1\\+1=\\(2\\)"
+(regex:find "is 1+1=(2)?" (regex:escape "1+1=(2)"))    ; {:text "1+1=(2)" :start 3 :end 10 :groups ()}
 ```

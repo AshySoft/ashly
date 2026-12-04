@@ -16,7 +16,7 @@ fn a_float32_reads_with_an_f_after_its_digits_and_prints_with_it() {
         ("(list 1.5f -2.25f 0.1f -0.0f 1_000.5f 16777216.0f)", "(1.5f -2.25f 0.1f 0.0f 1_000.5f 16_777_216.0f)"),
         ("340282356779733661637539395458142568447.0f", "340_282_350_000_000_000_000_000_000_000_000_000_000.0f"),
         ("(list 'x 1f)", "1:1: undefined variable: 1f"),
-        ("(list 'x 1.5F)", "1:1: undefined variable: #user/1.5f"),
+        ("(list 'x 1.5F)", "1:1: undefined variable: 1.5f"),
         ("(list 'x 1.f)", "1:1: undefined variable: 1.f"),
         ("(list 'x 1.5ff)", "1:1: undefined variable: 1.5ff"),
         ("(list (number \"1.5f\") (number \"0.1f\") (number \"1f\"))", "(1.5f 0.1f false)"),
@@ -169,7 +169,7 @@ fn a_float32_field_packs_into_four_bytes_with_a_zero_of_0_0f() {
     each(&[
         (
             "(record p (x :float32) (y :uint8)) (list (p) (p :x 0.5f) [(p :x 1)] (get (p :x 2.5f) :x))",
-            "(#[user/p :x 0.0f :y 0] #[user/p :x 0.5f :y 0] [#user/p #[:x 1.0f :y 0]] 2.5f)",
+            "(#[p :x 0.0f :y 0] #[p :x 0.5f :y 0] [p #[:x 1.0f :y 0]] 2.5f)",
         ),
         ("(record p (x :float32)) (p :x 0.5)", "1:25: not of type :float32: 0.5, in field :x"),
         ("(record p (x :float32)) (put (p) :x 0.5)", "1:25: not of type :float32: 0.5"),

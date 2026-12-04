@@ -3,13 +3,12 @@ use std::rc::Rc;
 
 use crate::builtins;
 use crate::embedding::HostValue;
-use crate::error::{ANONYMOUS, Error, Fault, Position, home, is_core};
-use crate::files::Module;
+use crate::error::{ANONYMOUS, Error, Fault, Position, is_core};
 use crate::methods::{Signature, alike};
-use crate::modules::{self, CORE, OWN, USER, shown_module};
-use crate::printer::culprit;
+use crate::modules::{self, USER, shown_module};
+use crate::printer::{Viewing, culprit};
 use crate::reader::Reader;
-use crate::value::{Function, Symbol, Value};
+use crate::value::{CORE_HOME, Function, Symbol, Value};
 use crate::{Interpreter, Operator};
 
 #[derive(Debug)]
@@ -79,12 +78,12 @@ impl Interpreter {
             Value::Empty => USER.to_owned(),
             Value::Cons(cell) if matches!(cell.rest, Value::Empty) => match &cell.first {
                 Value::Symbol(name) => match self.modules[self.prompt].shorts.get(name.name()) {
-                    Some(module) => module.to_string(),
+                    Some(module) => self.modules[module].name.to_string(),
                     None => return Err(Fault::Missing(culprit(name.name()))),
                 },
                 Value::String(path) if path.ends_with(".ash") => self.module_of(&**path),
                 Value::String(path) => return Err(Fault::NotEntered(culprit(&**path))),
-                other => return Err(Fault::NotA(":symbol or :string".to_owned(), culprit(other))),
+                other => return Err(Fault::NotA(culprit(":symbol or :string"), culprit(other))),
             },
             _ => return Err(Fault::ArgumentCount(culprit("in-module"))),
         };
@@ -101,26 +100,18 @@ impl Interpreter {
         let reader = Reader::starting(text, Position { source, line, column });
         let loaded = self.load_read(reader, source, 0).map_err(|error| error.placed(&self.paths));
         self.returned();
-        loaded.map(|value| self.given(value))
+        loaded.map(|value| self.given_in(value, source))
     }
 
     pub fn definitions(&mut self, module: &str, name: &str) -> Result<Vec<Origin>, Error> {
         let source = self.entered(module)?;
-        let Value::Symbol(written) = self.read_one(name, source)? else { return Ok(Vec::new()) };
-        let operator = self.operator_name(&written, source).map_err(unplaced)?;
-        let variable = self.variable_name(&written, module).map_err(unplaced)?;
-        let mut origins = Vec::new();
-        for (name, operators) in [(&operator, true), (&variable, false)] {
-            for Definition { defined, at, .. } in self.definitions.get(name).into_iter().flatten() {
-                if matches!(defined, Defined::Operator | Defined::Method(_)) == operators
-                    && self.still_defined(name, defined)
-                {
-                    origins.push(self.origin(*at));
-                }
-            }
-        }
-        let core = operator.builtin().is_some() || modules::constant(&variable).is_some();
-        if origins.is_empty() && core {
+        let Value::Symbol(name) = self.read_one(name, source)? else { return Ok(Vec::new()) };
+        let defined = self.definitions.get(&name).into_iter().flatten();
+        let mut origins: Vec<Origin> = defined
+            .filter(|Definition { defined, .. }| self.still_defined(&name, defined))
+            .map(|Definition { at, .. }| self.origin(*at))
+            .collect();
+        if origins.is_empty() && (name.builtin().is_some() || builtins::constant(&name).is_some()) {
             origins.push(Origin::Rust);
         }
         Ok(origins)
@@ -128,16 +119,17 @@ impl Interpreter {
 
     pub fn signatures(&mut self, module: &str, name: &str) -> Result<Signatures, Error> {
         let source = self.entered(module)?;
-        let Value::Symbol(written) = self.read_one(name, source)? else { return Ok(Signatures::Defined(Vec::new())) };
-        let operator = self.operator_name(&written, source).map_err(unplaced)?;
-        if modules::split(operator.name()).is_none() {
+        let Value::Symbol(operator) = self.read_one(name, source)? else { return Ok(Signatures::Defined(Vec::new())) };
+        if operator.is_core() {
             return Ok(Signatures::Core);
         }
         if operator.builtin().is_some() {
-            return Ok(Signatures::Standard(operator.name().to_owned()));
+            return Ok(Signatures::Standard(format!("{}:{}", operator.module(), operator.name())));
         }
         let held = self.definitions.get(&operator).into_iter().flatten();
         let live = held.filter(|held| self.still_defined(&operator, &held.defined));
+        let home = operator.home().and_then(|home| u32::try_from(home).ok());
+        let _viewing = Viewing::new(home.map(|home| self.view(home)));
         Ok(Signatures::Defined(live.filter_map(|held| held.shape.as_ref()).map(ToString::to_string).collect()))
     }
 
@@ -154,30 +146,23 @@ impl Interpreter {
         let constants = self.globals.names.iter().zip(&self.globals.values).filter(|(_, value)| value.is_some());
         let constants = constants.map(|(name, _)| (name, "constant"));
         let groups = self.symbols.groups.names().map(|name| (name, "group"));
-        let defined = operators.chain(constants).chain(groups).map(|(name, kind)| (name.name().to_owned(), kind));
         let loaded = builtins::STANDARD.iter().filter(|standard| self.modules[standard.home].loaded);
         let built_ins = loaded.flat_map(|standard| {
             let functions = standard.names.iter().map(|(plain, _)| (plain, "fn"));
             let constants = standard.constants.iter().map(|(plain, _)| (plain, "constant"));
-            functions.chain(constants).map(|(plain, kind)| (modules::full(standard.module, plain), kind))
+            let found = move |(plain, kind): (&&str, &'static str)| {
+                self.symbols.find(standard.home, plain).map(|name| (name, kind))
+            };
+            functions.chain(constants).filter_map(found)
         });
         let mut names = Vec::new();
-        for (name, kind) in defined.chain(built_ins) {
-            let Some((home, plain)) = modules::split(&name).filter(|&(home, _)| home != CORE) else { continue };
-            let exported = |known: &Module| {
-                self.symbols.find(&name).is_none_or(|name| known.exports.contains(name) || !self.defines(name))
-            };
-            if *here.name != *home && !self.modules.iter().find(|known| *known.name == *home).is_some_and(exported) {
-                continue;
-            }
-            for (short, target) in here.shorts.iter() {
-                if **target == *home {
-                    let written = if short == OWN { format!("{OWN}{plain}") } else { format!("{OWN}{short}/{plain}") };
-                    names.push((written, kind));
-                }
-            }
-            if *here.name == *home {
-                names.push((plain.to_owned(), kind));
+        for (name, kind) in operators.chain(constants).chain(groups).chain(built_ins) {
+            let Some(home) = name.home().filter(|&home| home != CORE_HOME) else { continue };
+            if home == here.shorts.view.own {
+                names.push((name.name().to_owned(), kind));
+            } else if modules::exports(&self.modules[home], name) {
+                let shorts = here.shorts.iter().filter(|&(_, target)| target == home);
+                names.extend(shorts.map(|(short, _)| (format!("{short}:{}", name.name()), kind)));
             }
         }
         names.sort_unstable();
@@ -188,22 +173,20 @@ impl Interpreter {
     pub fn is_macro_call(&mut self, module: &str, text: &str) -> Result<bool, Error> {
         let source = self.entered(module)?;
         let form = self.read_one(text, source)?;
-        Ok(self.macro_called(&form, source).is_some())
+        Ok(self.macro_called(&form).is_some())
     }
 
     pub fn expand_in(&mut self, module: &str, text: &str) -> Result<String, Error> {
         let start = Position::start(ANONYMOUS);
         let source = self.entered(module)?;
         let form = self.read_one(text, source)?;
-        let Some(function) = self.macro_called(&form, source) else { return Ok(form.to_string()) };
+        let _viewing = Viewing::new(Some(self.view(source)));
+        let Some(function) = self.macro_called(&form) else { return Ok(form.to_string()) };
         let arguments: Vec<Value> = items(&form).skip(1).cloned().collect();
         let arguments: Vec<&Value> = arguments.iter().collect();
-        self.expanding = Some(source);
-        let expansion = self.expand_with(&function, &arguments, start);
-        self.expanding = None;
-        let expansion = self.faithful(&expansion.map_err(|error| error.placed(&self.paths))?, source);
+        let expansion = self.expand_with(&function, &arguments, start).map_err(|error| error.placed(&self.paths));
         self.returned();
-        Ok(expansion.to_string())
+        Ok(expansion?.to_string())
     }
 
     fn entered(&self, module: &str) -> Result<u32, Error> {
@@ -214,27 +197,23 @@ impl Interpreter {
 
     fn read_one(&mut self, text: &str, source: u32) -> Result<Value, Error> {
         let mut reader = Reader::new(text, source);
-        let shorts = &self.modules[home(source)].shorts;
-        let form = reader.form(&mut self.symbols, shorts)?;
-        let rest = reader.form(&mut self.symbols, shorts)?;
+        let _viewing = Viewing::new(Some(self.view(source)));
+        let form = reader.form(&mut self.symbols, &self.modules)?;
+        let rest = reader.form(&mut self.symbols, &self.modules)?;
         match (form, rest) {
-            (Some((at, form)), None) => {
-                self.waiting(&form, at, source)?;
-                Ok(form)
-            }
+            (Some((_, form)), None) => Ok(form),
             (None, _) => Err(unplaced(Fault::NoForms)),
             (Some(_), Some((at, more))) => Err(Fault::Unreadable(culprit(&more)).read_at(at)),
         }
     }
 
-    fn macro_called(&mut self, form: &Value, source: u32) -> Option<Rc<Function>> {
+    fn macro_called(&self, form: &Value) -> Option<Rc<Function>> {
         let Value::Cons(cell) = form else { return None };
         let Value::Symbol(operator) = &cell.first else { return None };
         if cell.is_shorthand() {
             return None;
         }
-        let operator = self.operator_name(operator, source).ok()?;
-        match self.operators.get(&operator) {
+        match self.operators.get(operator) {
             Some(Operator::Macro(function)) => Some(Rc::clone(function)),
             _ => None,
         }
@@ -258,30 +237,6 @@ impl Interpreter {
             _ if is_core(at.source) => Origin::Core { module: self.module(at.source).name.to_string(), line, column },
             Some(path) => Origin::File { path: path.to_owned(), line, column },
             None => Origin::Prompt { module: self.module(at.source).name.to_string(), line, column },
-        }
-    }
-
-    fn faithful(&mut self, form: &Value, target: u32) -> Value {
-        let Value::Cons(cell) = form else { return form.clone() };
-        let mut parts: Vec<Value> = items(form).map(|part| self.faithful(part, target)).collect();
-        if let (Value::Symbol(head), Some(at)) = (&cell.first, cell.position())
-            && !cell.is_shorthand()
-            && home(at.source) != home(target)
-        {
-            parts[0] = self.written_as(head, at.source, target);
-        }
-        Value::list(&parts)
-    }
-
-    fn written_as(&mut self, head: &Symbol, written: u32, target: u32) -> Value {
-        let unchanged = Value::Symbol(head.clone());
-        let (Ok(there), Ok(here)) = (self.operator_name(head, written), self.operator_name(head, target)) else {
-            return unchanged;
-        };
-        match () {
-            () if there == here => unchanged,
-            () if modules::split(there.name()).is_some() => Value::Symbol(there),
-            () => Value::Symbol(self.symbols.intern(&modules::full(modules::CORE, there.name()))),
         }
     }
 }

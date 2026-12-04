@@ -62,8 +62,9 @@ fn with_merges_tables_from_left_to_right() {
         load("(let ((a {x 1}) (b {x {y 2}})) (list (with a b) (with b a) a b))"),
         "({x {y 2}} {x 1} {x 1} {x {y 2}})"
     );
-    let filled = "(fn fill (from to) (table (chain (zip (range from to) (range from to)))...))";
-    let merged = "(let ((t (with (fill 1 500) (fill 400 900)))) (list (length t) (get t 900) (= t (fill 1 900))))";
+    let filled = "(fn filled (from to) (table (chain (zip (range from to) (range from to)))...))";
+    let merged =
+        "(let ((t (with (filled 1 500) (filled 400 900)))) (list (length t) (get t 900) (= t (filled 1 900))))";
     assert_eq!(load(&format!("{filled} {merged}")), "(900 900 true)");
 }
 
@@ -162,9 +163,9 @@ fn each_table_function_refuses_a_wrong_number_of_arguments() {
 
 #[test]
 fn a_large_table_finds_every_key() {
-    let text = "(fn fill (n t) (if (= n 0) t (fill (- n 1) (with t (table n (* n n))))))
+    let text = "(fn filled (n t) (if (= n 0) t (filled (- n 1) (with t (table n (* n n))))))
         (fn check (n t) (if (= n 0) true (and (= (get t n) (* n n)) (check (- n 1) t))))
-        (let ((t (fill 2000 (table)))) (list (check 2000 t) (has-key? t 0) (has-key? t 2001) (first (pairs t))))";
+        (let ((t (filled 2000 (table)))) (list (check 2000 t) (has-key? t 0) (has-key? t 2001) (first (pairs t))))";
     assert_eq!(load(text), "(true false false (2_000 4_000_000))");
 }
 

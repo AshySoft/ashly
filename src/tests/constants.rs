@@ -4,15 +4,17 @@ use super::{in_files, interpreter, load, module, packages, shown};
 use crate::{HostValue, Value};
 
 #[test]
-fn const_defines_a_constant_of_the_files_module_and_gives_its_full_name() {
-    assert_eq!(load("(const speed 3)"), "#user/speed");
-    assert_eq!(load("(const speed 3) (list speed #speed #user/speed)"), "(3 3 3)");
+fn const_defines_a_constant_of_the_files_module_and_gives_its_symbol() {
+    assert_eq!(load("(const speed 3)"), "speed");
+    assert_eq!(load("(const speed 3) (list speed speed speed)"), "(3 3 3)");
 }
 
 #[test]
-fn a_constant_takes_a_special_or_defining_forms_name_beside_the_form() {
-    assert_eq!(load("(const if 1) (const fn 2) (list if fn (if true 3 4) (call (fn () 5)))"), "(1 2 3 5)");
-    assert_eq!(load("(const #if 1) #if"), "1");
+fn a_shadowing_module_defines_a_constant_of_a_forms_name() {
+    let text =
+        "(shadow (if fn) :as base) (const if 1) (const fn 2) (list if fn (base:if true 3 4) (call (base:fn () 5)))";
+    assert_eq!(load(text), "(1 2 3 5)");
+    assert_eq!(load("(const if 1) if"), "1:1: core's name: if");
 }
 
 #[test]
@@ -26,8 +28,8 @@ fn set_inc_and_dec_of_a_constant_are_refused_at_load() {
 fn set_names_another_modules_constant_in_full() {
     let mut interpreter = interpreter();
     module(&mut interpreter, "main", "(require user1/foo)").unwrap();
-    let refused = shown(module(&mut interpreter, "main", "(require user1/foo :as foo) (set #foo/hits 1)"));
-    assert_eq!(in_files(&refused), "main.ash:1:29: constant: #{user1/foo}/hits");
+    let refused = shown(module(&mut interpreter, "main", "(require user1/foo :as foo) (set foo:hits 1)"));
+    assert_eq!(in_files(&refused), "main.ash:1:29: constant: foo:hits");
 }
 
 #[test]
@@ -56,23 +58,17 @@ fn an_entry_or_a_form_loaded_at_a_place_reads_what_an_earlier_load_defined() {
     interpreter.load_entry("(const a 1)").unwrap();
     assert_eq!(shown(interpreter.load_entry("(fn f () a) (f)")), "1");
     interpreter.load_entry("(require (pkg user1/foo) :as foo)").unwrap();
-    assert_eq!(
-        shown(interpreter.load_at("pkg/user1/foo", 5, 1, "(export more) (fn more () (+ hits 1))")),
-        "#pkg/user1/foo/more"
-    );
-    assert_eq!(shown(interpreter.load_entry("(#foo/more)")), "1");
+    assert_eq!(shown(interpreter.load_at("pkg/user1/foo", 5, 1, "(export more) (fn more () (+ hits 1))")), "more");
+    assert_eq!(shown(interpreter.load_entry("(foo:more)")), "1");
 }
 
 #[test]
 fn code_compiled_before_a_constant_is_defined_again_keeps_the_old_value() {
     let mut interpreter = interpreter();
     module(&mut interpreter, "lib", "(const v 1) (export v)").unwrap();
-    module(&mut interpreter, "main", "(require lib) (fn f () #lib/v) (export f)").unwrap();
+    module(&mut interpreter, "main", "(require lib) (fn f () lib:v) (export f)").unwrap();
     module(&mut interpreter, "lib", "(const v 2) (export v)").unwrap();
-    assert_eq!(
-        shown(module(&mut interpreter, "other", "(require main) (require lib) (list (#main/f) #lib/v)")),
-        "(1 2)"
-    );
+    assert_eq!(shown(module(&mut interpreter, "other", "(require main) (require lib) (list (main:f) lib:v)")), "(1 2)");
 }
 
 #[test]

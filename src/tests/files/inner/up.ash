@@ -1,3 +1,3 @@
 (require late)
 (export up)
-(fn up () (#late/late))
+(fn up () (late:late))

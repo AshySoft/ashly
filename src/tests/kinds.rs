@@ -19,7 +19,7 @@ fn each_error_has_one_of_the_languages_kinds_and_the_host_sees_it() {
         ("(partition '(1 2) 0)", "value"),
         ("(cons 1)", "arguments"),
         ("(nope)", "undefined"),
-        ("(call '#other/f)", "undefined"),
+        ("(call 'other:f)", "module"),
         ("(call 'other/f)", "undefined"),
         ("(get {a 1} 'b)", "missing"),
         ("(/ 1 0)", "arithmetic"),
@@ -88,7 +88,7 @@ fn a_type_a_definition_cannot_name_is_a_definition_error() {
         assert_eq!(kind(text), "definition", "{text}");
     }
     assert_eq!(kind("(type? 1 'elf)"), "value");
-    assert_eq!(kind("(require (ashly math)) (#math/acosh 0)"), "arithmetic");
+    assert_eq!(kind("(require (ashly math)) (math:acosh 0)"), "arithmetic");
 }
 
 #[test]

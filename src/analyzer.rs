@@ -1,24 +1,24 @@
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
-use std::{iter, mem, ptr};
+use std::{iter, mem};
 
 use crate::builtins::{self, Builtin, compute};
-use crate::error::{CORE_SOURCE, Error, ErrorKind, Fault, Position, is_core};
+use crate::error::{Error, ErrorKind, Fault, Position, home, is_core};
 use crate::files::wanted;
 use crate::host::Defined;
 use crate::methods::{Signature, Wanted, alike};
-use crate::modules::{self, CORE};
+use crate::modules;
 use crate::numbers::is_negative;
-use crate::printer::{Culprit, culprit, is_vector, marker, short_form};
-use crate::reader::{DEPTH_LIMIT, DOTS, RECENT, VECTOR};
+use crate::printer::{culprit, is_vector, marker, short_form};
+use crate::reader::{DEPTH_LIMIT, DOTS, RECENT, VECTOR, is_symbol};
 use crate::record::{BYTES_LIMIT, Constructor, Fallback, Field, Held, Plan, Type, gathered};
 use crate::table::Table;
-use crate::value::{Cons, Float, Spot, Symbol, Value};
+use crate::value::{CORE_HOME, Cons, Float, Spot, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 use crate::{Interpreter, Operator};
 
-pub(crate) const RESERVED: [&str; 22] = [
+pub(crate) const RESERVED: [&str; 23] = [
     "quote",
     "backquote",
     "vector-of",
@@ -34,6 +34,7 @@ pub(crate) const RESERVED: [&str; 22] = [
     "for",
     "while",
     "require",
+    "shadow",
     "export",
     "fn",
     "const",
@@ -43,7 +44,7 @@ pub(crate) const RESERVED: [&str; 22] = [
     "method",
 ];
 
-const IGNORED: &str = "_";
+pub(crate) const IGNORED: &str = "_";
 const VECTOR_TYPE: &str = "vector";
 const INNER: &str = "inner";
 
@@ -119,8 +120,8 @@ pub(crate) enum Template {
     Constant(Value),
     Unquote(Box<Node>),
     Splice(Box<Node>),
-    List(Box<[Template]>, Option<(u32, bool)>),
-    Vector(Box<[Template]>, (u32, bool)),
+    List(Box<[Template]>, bool),
+    Vector(Box<[Template]>, bool),
     Table(Box<[Value]>, Box<[Template]>),
     Marker(Box<Template>, bool),
 }
@@ -222,25 +223,17 @@ enum Place {
 enum Shape {
     Parameters,
     Pattern,
-    Field,
 }
 
 const SPREAD_LIMIT: usize = u32::BITS as usize;
 
 type Analysis<T> = Result<T, Box<Error>>;
-type Homes = HashMap<*const Cons, Home>;
 type Definition<'v> = (Symbol, Vec<&'v Value>, Position);
-
-#[derive(Clone, Copy)]
-struct Home {
-    source: u32,
-    functions: usize,
-}
 
 pub(crate) struct Analyzer<'a> {
     interpreter: &'a mut Interpreter,
     source: u32,
-    written: u32,
+    home: usize,
     module: Rc<str>,
     locals: Vec<(Symbol, Rc<Local>)>,
     blocks: Vec<Rc<Block>>,
@@ -249,7 +242,6 @@ pub(crate) struct Analyzer<'a> {
     made: usize,
     depth: usize,
     trusted: Vec<HashSet<*const ()>>,
-    homes: Vec<Homes>,
 }
 
 impl Shape {
@@ -257,15 +249,6 @@ impl Shape {
         match self {
             Self::Parameters => "parameter list",
             Self::Pattern => "pattern",
-            Self::Field => "record",
-        }
-    }
-
-    fn local(self) -> &'static str {
-        match self {
-            Self::Parameters => "a parameter",
-            Self::Pattern => "a local variable",
-            Self::Field => "a field",
         }
     }
 }
@@ -276,7 +259,7 @@ impl<'a> Analyzer<'a> {
             module: Rc::clone(&interpreter.module(source).name),
             interpreter,
             source,
-            written: source,
+            home: home(source),
             locals: Vec::new(),
             blocks: Vec::new(),
             functions: Vec::new(),
@@ -284,7 +267,6 @@ impl<'a> Analyzer<'a> {
             made: 0,
             depth,
             trusted: Vec::new(),
-            homes: Vec::new(),
         }
     }
 
@@ -297,9 +279,10 @@ impl<'a> Analyzer<'a> {
             return Ok(value);
         }
         let Value::Symbol(operator) = &cell.first else { return self.run(form, at) };
-        match self.special_form(cell, operator, self.home(cell)) {
+        match self.special_form(cell, operator) {
             Some("begin") => self.forms(cell, at),
             Some("require") => self.require(cell, at),
+            Some("shadow") => self.shadow(cell, at),
             Some("export") => self.export(cell, at),
             _ => self.run(form, at),
         }
@@ -315,7 +298,7 @@ impl<'a> Analyzer<'a> {
             let full = self.defined(name(written, at)?, at)?;
             let module = self.interpreter.module_mut(self.source);
             if !module.exported.insert(full.clone()) {
-                return fail(Fault::ExportedTwice(self.named(&full)), at);
+                return fail(Fault::ExportedTwice(culprit(&full)), at);
             }
             if !module.is_loading() {
                 module.exports.insert(full.clone());
@@ -334,22 +317,60 @@ impl<'a> Analyzer<'a> {
         };
         let Some((space, path)) = wanted(path) else { return malformed("require", at) };
         if self.interpreter.unit.begun {
-            return fail(Fault::LateRequire, at);
+            return fail(Fault::Late("require"), at);
         }
         let path = path.name();
         let (module, file) = placed(self.interpreter.find(space, path, self.source), at)?;
         let name = given.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path));
+        self.give(name, at)?;
+        self.descend(at)?;
+        let loaded = self.interpreter.load_once(&module, file, at, self.depth)?;
+        self.depth -= 1;
+        self.interpreter.module_mut(self.source).shorts.give(name, home(loaded));
+        Ok(Value::True)
+    }
+
+    fn give(&mut self, name: &str, at: Position) -> Analysis<()> {
         if !modules::is_part(name) {
             return fail(Fault::NotAModule(culprit(name)), at);
         }
         if !self.interpreter.unit.names.insert(name.to_owned()) {
-            let named = self.interpreter.module(self.source).shorts.get(name).map_or("", |module| &**module);
+            let named = self
+                .interpreter
+                .module(self.source)
+                .shorts
+                .get(name)
+                .map_or("", |module| &*self.interpreter.modules[module].name);
             return fail(Fault::NameGiven(culprit(name), modules::shown_module(named).to_owned()), at);
         }
-        self.descend(at)?;
-        self.interpreter.load_once(&module, file, at, self.depth)?;
-        self.depth -= 1;
-        self.interpreter.module_mut(self.source).shorts.give(name, &module);
+        Ok(())
+    }
+
+    fn shadow(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
+        let parts: Vec<&Value> = items(&cell.rest).collect();
+        let [names, Value::Keyword(key), Value::Symbol(base)] = parts.as_slice() else {
+            return malformed("shadow", at);
+        };
+        let Some(names) = elements(names).filter(|names| key.name() == "as" && !names.is_empty()) else {
+            return malformed("shadow", at);
+        };
+        if self.interpreter.unit.begun {
+            return fail(Fault::Late("shadow"), at);
+        }
+        if self.interpreter.unit.shadowed {
+            return fail(Fault::ShadowTwice, at);
+        }
+        let mut shadowed = Vec::with_capacity(names.len());
+        for written in names {
+            let named = name(written, at)?;
+            if !self.interpreter.core_exports(named.name()) {
+                return fail(Fault::NotCores(culprit(&named)), at);
+            }
+            shadowed.push(named.name().to_owned());
+        }
+        self.give(base.name(), at)?;
+        self.interpreter.unit.shadowed = true;
+        self.interpreter.module_mut(self.source).shorts.shadow(shadowed, base.name());
         Ok(Value::True)
     }
 
@@ -419,11 +440,11 @@ impl<'a> Analyzer<'a> {
     fn atom(&mut self, form: &Value, at: Position) -> Analysis<Box<Node>> {
         let kind = match form {
             Value::Symbol(_) if form.is_dots() => return fail(Fault::Misplaced(DOTS), at),
-            Value::Symbol(name) => match self.variable(name, at)? {
+            Value::Symbol(name) => match self.variable(name) {
                 Variable::Local(local) => Kind::Local(local, Cell::new(false)),
                 Variable::Global(name) => match self.interpreter.constant(&name) {
                     Some(value) => Kind::Constant(value),
-                    None => return fail(Fault::UndefinedVariable(self.named(&name)), at),
+                    None => return fail(Fault::UndefinedVariable(culprit(&name)), at),
                 },
             },
             _ => Kind::Constant(form.clone()),
@@ -451,14 +472,14 @@ impl<'a> Analyzer<'a> {
         self.trusted.last().is_none_or(|trusted| trusted.contains(&form))
     }
 
-    fn variable(&mut self, name: &Symbol, at: Position) -> Analysis<Variable> {
+    fn variable(&mut self, name: &Symbol) -> Variable {
         if let Some((_, local)) = self.locals.iter().rev().find(|(bound, _)| bound == name) {
             if local.owner != self.function {
                 local.captured.set(true);
             }
-            return Ok(Variable::Local(Rc::clone(local)));
+            return Variable::Local(Rc::clone(local));
         }
-        Ok(Variable::Global(self.variable_name(name, at)?))
+        Variable::Global(name.clone())
     }
 
     fn local(&mut self, name: Symbol) -> Rc<Local> {
@@ -469,14 +490,11 @@ impl<'a> Analyzer<'a> {
 
     fn expand(&mut self, cell: &Cons, at: Position) -> Analysis<Option<Value>> {
         let Value::Symbol(name) = &cell.first else { return Ok(None) };
-        let home = self.home(cell);
-        if cell.is_shorthand() || self.functions[home.functions..].iter().any(|(local, ..)| local == name) {
+        if cell.is_shorthand() || self.functions.iter().any(|(local, ..)| local == name) {
             return Ok(None);
         }
-        let resolved = self.operator_name(name, home.source, at)?;
-        let Some(Operator::Macro(function)) = self.interpreter.operators.get(&resolved) else { return Ok(None) };
+        let Some(Operator::Macro(function)) = self.interpreter.operators.get(name) else { return Ok(None) };
         let function = Rc::clone(function);
-        self.note(name, &resolved, home);
         self.descend(at)?;
         let arguments: Vec<&Value> = items(&cell.rest).collect();
         let mut trusted = HashSet::new();
@@ -484,69 +502,27 @@ impl<'a> Analyzer<'a> {
         if let Some(outer) = self.trusted.last() {
             trusted.retain(|cell| outer.contains(cell));
         }
-        self.interpreter.expanding = Some(self.source);
-        let expansion = self.interpreter.expand_with(&function, &arguments, at);
-        self.interpreter.expanding = None;
-        let expansion = expansion?;
-        let homes = placed(self.homes_in(&expansion, &trusted), at)?;
-        self.homes.push(homes);
+        let expansion = self.interpreter.expand_with(&function, &arguments, at)?;
+        placed(checked(&expansion, &trusted), at)?;
         self.trusted.push(trusted);
         Ok(Some(expansion))
     }
 
     fn leave_expansion(&mut self) {
         self.trusted.pop();
-        self.homes.pop();
         self.depth -= 1;
-    }
-
-    fn home(&self, cell: &Cons) -> Home {
-        let written = self.homes.last().and_then(|homes| homes.get(&ptr::from_ref(cell)));
-        written.copied().unwrap_or(Home { source: self.source, functions: 0 })
-    }
-
-    fn homes_in(&self, expansion: &Value, trusted: &HashSet<*const ()>) -> Result<Homes, Fault> {
-        let (mut homes, mut seen) = (Homes::new(), HashSet::new());
-        let mut new = |place: *const ()| !trusted.contains(&place) && seen.insert(place);
-        let mut pending = vec![expansion];
-        while let Some(value) = pending.pop() {
-            match value {
-                Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
-                    let place = Rc::as_ptr(cell);
-                    if new(place.cast()) {
-                        pending.extend([&cell.first, &cell.rest]);
-                        let outer = self.homes.last().and_then(|homes| homes.get(&place)).copied();
-                        let here = |at: Position| Home { source: at.source, functions: self.functions.len() };
-                        homes.extend(outer.or_else(|| cell.position().map(here)).map(|home| (place, home)));
-                    }
-                }
-                Value::Table(table) if new(Rc::as_ptr(table).cast()) => {
-                    pending.extend(table.values());
-                }
-                Value::Function(_) => return Err(Fault::FunctionInCode),
-                Value::Record(_) => return Err(Fault::RecordInCode(culprit(value))),
-                Value::Vector(vector) if vector.element().is_none() => {
-                    return Err(Fault::RecordInCode(culprit(value)));
-                }
-                _ => {}
-            }
-        }
-        Ok(homes)
     }
 
     fn list(&mut self, cell: &Cons, at: Position, place: Place) -> Analysis<Box<Node>> {
         self.descend(at)?;
-        let home = self.home(cell);
         let operator = head(cell, at)?;
-        let form = self.special_form(cell, operator, home).unwrap_or("call");
+        let form = self.special_form(cell, operator).unwrap_or("call");
         misplaced(cell, form, at, place)?;
         let parts: Vec<&Value> = items(&cell.rest).collect();
-        let outer = mem::replace(&mut self.written, home.source);
         let kind = match form {
-            "call" => self.call(operator, home, &parts, at),
+            "call" => self.call(operator, &parts, at),
             _ => self.special(form, &parts, at, place),
         };
-        self.written = outer;
         self.depth -= 1;
         kind.map(|kind| self.joined(Box::new(Node { at, kind })))
     }
@@ -577,7 +553,7 @@ impl<'a> Analyzer<'a> {
             "let" => self.bind(parts, at, place),
             "for" => self.walk(parts, at),
             "while" => self.repeat(parts, at),
-            "flet" => self.flet(parts, at),
+            "flet" => self.flet(parts, at, place),
             "block" => self.block(parts, at),
             "return" => self.return_from(parts, at),
             "try" => self.attempt(parts, at),
@@ -597,27 +573,27 @@ impl<'a> Analyzer<'a> {
             numbers if holds_one(numbers) => (&Value::False, numbers),
             _ => {
                 let written = Value::listed(parts.iter().map(|&part| part.clone()));
-                let written = Value::cons(Value::Symbol(self.interpreter.symbols.intern(VECTOR)), written, None);
+                let written = Value::cons(Value::Symbol(self.interpreter.symbols.core(VECTOR)), written, None);
                 return fail(Fault::Untyped(culprit(written)), at);
             }
         };
         if let Value::Keyword(_) = element {
             placed(Element::of(element), at)?;
         }
-        let made = Callee::Builtin(Builtin::VectorOf, self.interpreter.symbols.intern(VECTOR));
+        let made = Callee::Builtin(Builtin::VectorOf, self.interpreter.symbols.core(VECTOR));
         let arguments: Vec<&Value> = iter::once(element).chain(numbers.iter().copied()).collect();
         self.call_to(|_| Ok(made), &arguments, at)
     }
 
-    fn call(&mut self, operator: &Symbol, home: Home, arguments: &[&Value], at: Position) -> Analysis<Kind> {
+    fn call(&mut self, operator: &Symbol, arguments: &[&Value], at: Position) -> Analysis<Kind> {
         if let [Value::Symbol(name), arguments @ ..] = arguments
-            && is_core(home.source)
+            && operator.home().and_then(|home| u32::try_from(home).ok()).is_some_and(is_core)
             && operator.name() == INNER
         {
             let inner = Callee::Builtin(Builtin::inner(name.name()), name.clone());
             return self.call_to(|_| Ok(inner), arguments, at);
         }
-        self.call_to(|analyzer| analyzer.callee(operator, home, at), arguments, at)
+        self.call_to(|analyzer| Ok(analyzer.callee(operator)), arguments, at)
     }
 
     fn call_to(
@@ -664,62 +640,23 @@ impl<'a> Analyzer<'a> {
         compute(*builtin, name, &arguments, &mut self.interpreter.symbols).ok()
     }
 
-    fn callee(&mut self, name: &Symbol, home: Home, at: Position) -> Analysis<Callee> {
-        let mut functions = self.functions[home.functions..].iter().rev();
-        if let Some((_, group, member)) = functions.find(|(local, ..)| local == name) {
-            return Ok(Callee::Local(Rc::clone(group), *member));
+    fn callee(&self, name: &Symbol) -> Callee {
+        if let Some((_, group, member)) = self.functions.iter().rev().find(|(local, ..)| local == name) {
+            return Callee::Local(Rc::clone(group), *member);
         }
-        let resolved = self.operator_name(name, home.source, at)?;
-        self.note(name, &resolved, home);
-        Ok(match resolved.builtin() {
-            Some(builtin) => Callee::Builtin(builtin, resolved),
-            None => Callee::Global(resolved),
-        })
-    }
-
-    fn operator_name(&mut self, name: &Symbol, source: u32, at: Position) -> Analysis<Symbol> {
-        placed(self.interpreter.reaches(name, source), at)?;
-        self.exposed(name, source, at)?;
-        placed(self.interpreter.operator_name(name, source), at)
-    }
-
-    fn variable_name(&mut self, name: &Symbol, at: Position) -> Analysis<Symbol> {
-        placed(self.interpreter.reaches(name, self.written), at)?;
-        self.exposed(name, self.written, at)?;
-        placed(self.interpreter.variable_name(name, &self.module), at)
-    }
-
-    fn exposed(&mut self, name: &Symbol, source: u32, at: Position) -> Analysis<()> {
-        if !placed(self.interpreter.exposes(name, source), at)? {
-            self.interpreter.deferred.push((name.clone(), at));
+        match name.builtin() {
+            Some(builtin) => Callee::Builtin(builtin, name.clone()),
+            None => Callee::Global(name.clone()),
         }
-        Ok(())
     }
 
-    fn special_form(&mut self, cell: &Cons, operator: &Symbol, home: Home) -> Option<&'static str> {
-        if !operator.is_interned() {
+    fn special_form(&self, cell: &Cons, operator: &Symbol) -> Option<&'static str> {
+        if !operator.is_core() {
             return None;
         }
-        let reserved = |name: &str| RESERVED.into_iter().find(|&reserved| reserved == name);
-        if let Some((modules::CORE, plain)) = modules::split(operator.name()) {
-            return reserved(plain);
-        }
-        let form = reserved(operator.name())?;
-        if cell.is_shorthand() {
-            return Some(form);
-        }
-        let local = self.functions[home.functions..].iter().any(|(local, ..)| local == operator);
-        if local || self.interpreter.module(home.source).shadows.contains(form) {
-            return None;
-        }
-        self.note(operator, operator, home);
-        Some(form)
-    }
-
-    fn note(&mut self, written: &Symbol, resolved: &Symbol, home: Home) {
-        if written == resolved && home.source == self.source {
-            self.interpreter.module_mut(self.source).cores.insert(written.clone());
-        }
+        let form = RESERVED.into_iter().find(|&reserved| reserved == operator.name())?;
+        let local = !cell.is_shorthand() && self.functions.iter().any(|(local, ..)| local == operator);
+        (!local).then_some(form)
     }
 
     fn body(&mut self, forms: &[&Value], at: Position, place: Place) -> Analysis<Box<[Node]>> {
@@ -783,15 +720,12 @@ impl<'a> Analyzer<'a> {
         let mut assignments = Vec::with_capacity(pairs.len());
         for &[variable, value] in pairs {
             let written = name(variable, at)?;
-            let local = match self.variable(&written, at)? {
+            let local = match self.variable(&written) {
                 Variable::Local(local) => local,
-                Variable::Global(full) if modules::constant(&full).is_some() => {
-                    return fail(Fault::Constant(culprit(written.name())), at);
-                }
                 Variable::Global(full) if self.interpreter.constant(&full).is_some() => {
-                    return fail(Fault::Constant(self.named(&full)), at);
+                    return fail(Fault::Constant(culprit(&full)), at);
                 }
-                Variable::Global(full) => return fail(Fault::UndefinedVariable(self.named(&full)), at),
+                Variable::Global(full) => return fail(Fault::UndefinedVariable(culprit(&full)), at),
             };
             assignments.push((local, self.form(value, at, Place::Inner)?));
         }
@@ -846,14 +780,14 @@ impl<'a> Analyzer<'a> {
         let Some(&[target, value]) = written(binding).as_deref() else { return malformed(form, at) };
         if matches!(target, Value::Cons(_) | Value::Table(_)) {
             let value = self.form(value, at, Place::Inner)?;
-            return Ok(Binding { target: self.target(target, at, &mut HashSet::new(), Shape::Pattern)?, value, at });
+            return Ok(Binding { target: self.target(target, at, &mut HashSet::new())?, value, at });
         }
-        let name = local_name(target, at, "a local variable")?;
+        let name = name(target, at)?;
         let value = self.form(value, at, Place::Inner)?;
         Ok(Binding { target: Target::Name(self.local(name)), value, at })
     }
 
-    fn flet(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+    fn flet(&mut self, parts: &[&Value], at: Position, place: Place) -> Analysis<Kind> {
         let &[functions, ref body @ ..] = parts else { return malformed("flet", at) };
         if body.is_empty() {
             return malformed("flet", at);
@@ -861,7 +795,8 @@ impl<'a> Analyzer<'a> {
         let outer = self.functions.len();
         let group = Rc::new(Group { owner: self.function, slot: Cell::new(0) });
         let members = self.members(&group, functions, at)?;
-        let body = self.body(body, at, Place::Inner)?;
+        let place = if place == Place::Inner { Place::Inner } else { Place::LetBody };
+        let body = self.body(body, at, place)?;
         self.functions.truncate(outer);
         Ok(Kind::Flet(group, members, body))
     }
@@ -891,9 +826,9 @@ impl<'a> Analyzer<'a> {
             let Some(parts) = written(function).filter(|parts| parts.len() > 2) else {
                 return malformed("flet", at);
             };
-            let name = local_name(parts[0], at, "a local function")?;
+            let name = name(parts[0], at)?;
             if !names.insert(name.clone()) {
-                return fail(Fault::NamedTwice(culprit(name.name())), at);
+                return fail(Fault::NamedTwice(culprit(&name)), at);
             }
             self.functions.push((name.clone(), Rc::clone(group), member));
             definitions.push((name, parts, at));
@@ -923,7 +858,7 @@ impl<'a> Analyzer<'a> {
         let &[block, value] = parts else { return malformed("return", at) };
         let name = name(block, at)?;
         let Some(block) = self.blocks.iter().rev().find(|block| block.name == name).map(Rc::clone) else {
-            return fail(Fault::NoBlock(culprit(name.name())), at);
+            return fail(Fault::NoBlock(culprit(&name)), at);
         };
         if block.owner != self.function {
             block.nonlocal.set(true);
@@ -943,21 +878,18 @@ impl<'a> Analyzer<'a> {
             return malformed(definer, at);
         }
         let (name, written) = self.operator(defined, at)?;
-        let shape = self.shape(&written, parameters.clone());
+        let shape = shape(&written, parameters.clone());
         self.interpreter.defined_at(&name, Defined::Operator, at, shape);
         let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at)?;
         Ok(if definer == "macro" { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
     }
 
     fn operator(&mut self, defined: &Value, at: Position) -> Analysis<(Symbol, Symbol)> {
-        let written = name(defined, at)?;
-        let name = self.defined(written.clone(), at)?;
-        self.shadow(&name, at)?;
+        let name = self.defined(name(defined, at)?, at)?;
         if !self.interpreter.module_mut(self.source).operators.insert(name.clone()) {
-            let shown = self.interpreter.shown(name.name(), &self.module);
-            return fail(Fault::DefinedTwice(culprit(shown)), at);
+            return fail(Fault::DefinedTwice(culprit(&name)), at);
         }
-        Ok((name, written))
+        Ok((name.clone(), name))
     }
 
     fn method(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
@@ -966,12 +898,11 @@ impl<'a> Analyzer<'a> {
             return malformed("method", at);
         }
         let (name, written) = self.method_name(defined, at)?;
-        let shape = self.shape(&written, parameters.clone());
+        let shape = shape(&written, parameters.clone());
         let (wanted, parameters) = self.wanted(parameters, at)?;
         let methods = self.interpreter.module_mut(self.source).methods.entry(name.clone()).or_default();
         if methods.iter().any(|method| alike(method, &wanted)) {
-            let shown = self.interpreter.shown(name.name(), &self.module);
-            return fail(Fault::DefinedTwice(culprit(shown)), at);
+            return fail(Fault::DefinedTwice(culprit(&name)), at);
         }
         methods.push(Rc::clone(&wanted));
         self.interpreter.defined_at(&name, Defined::Method(Rc::clone(&wanted)), at, shape);
@@ -981,24 +912,22 @@ impl<'a> Analyzer<'a> {
 
     fn method_name(&mut self, defined: &Value, at: Position) -> Analysis<(Symbol, Symbol)> {
         let written = name(defined, at)?;
-        match modules::split(written.name()) {
-            Some((module, _)) if module == CORE => fail(Fault::Foreign(culprit(written.name())), at),
-            Some((module, _)) if *module != *self.module => {
-                let full = self.variable_name(&written, at)?;
-                match self.interpreter.operators.get(&full) {
-                    Some(Operator::Methods(_)) => Ok((full, written)),
-                    _ => fail(Fault::NoMethods(culprit(written.name())), at),
-                }
-            }
-            _ => {
-                let full = self.defined(written.clone(), at)?;
-                if self.interpreter.module(self.source).methods.contains_key(&full) {
-                    Ok((full, written))
-                } else {
-                    self.operator(defined, at)
-                }
-            }
+        if self.is_others(&written) {
+            return match self.interpreter.operators.get(&written) {
+                Some(Operator::Methods(_)) => Ok((written.clone(), written)),
+                _ => fail(Fault::NoMethods(culprit(&written)), at),
+            };
         }
+        let full = self.defined(written, at)?;
+        if self.interpreter.module(self.source).methods.contains_key(&full) {
+            Ok((full.clone(), full))
+        } else {
+            self.operator(defined, at)
+        }
+    }
+
+    fn is_others(&self, name: &Symbol) -> bool {
+        name.home().is_some_and(|home| home != self.home && home != CORE_HOME)
     }
 
     fn wanted(&mut self, parameters: &Value, at: Position) -> Analysis<(Signature, Value)> {
@@ -1054,45 +983,25 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn shadow(&mut self, name: &Symbol, at: Position) -> Analysis<()> {
-        let plain = modules::plain_part(name.name());
-        if self.source == CORE_SOURCE || !(self.interpreter.is_core(plain) || RESERVED.contains(&plain)) {
-            return Ok(());
-        }
-        let module = self.interpreter.module_mut(self.source);
-        if module.cores.iter().any(|used| used.name() == plain) {
-            return fail(Fault::UsedAsCores(culprit(plain)), at);
-        }
-        module.shadows.insert(plain.to_owned());
-        Ok(())
-    }
-
-    fn defined(&mut self, name: Symbol, at: Position) -> Analysis<Symbol> {
-        match modules::split(name.name()) {
-            Some((module, _)) if *module == *self.module => Ok(name),
-            Some(_) => fail(Fault::Foreign(culprit(name.name())), at),
-            None => placed(self.interpreter.qualify(&name, &self.module), at),
+    fn defined(&self, name: Symbol, at: Position) -> Analysis<Symbol> {
+        match name.home() {
+            Some(home) if home == self.home => Ok(name),
+            Some(CORE_HOME) => fail(Fault::CoreName(culprit(&name)), at),
+            Some(_) => fail(Fault::Foreign(culprit(&name)), at),
+            None => Ok(name),
         }
     }
 
     fn constant(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[constant, value] = parts else { return malformed("const", at) };
-        let written = name(constant, at)?;
-        if written.is_interned() && builtins::constant(written.name()).is_some() {
-            return fail(Fault::PlainReserved(culprit(written.name())), at);
-        }
-        let constant = self.defined(written, at)?;
+        let constant = self.defined(name(constant, at)?, at)?;
         if self.interpreter.module(self.source).constants.contains(&constant) {
-            return fail(Fault::DefinedTwice(culprit(modules::shown_variable(constant.name(), &self.module))), at);
+            return fail(Fault::DefinedTwice(culprit(&constant)), at);
         }
         let value = self.form(value, at, Place::Inner)?;
         self.interpreter.module_mut(self.source).constants.insert(constant.clone());
         self.interpreter.defined_at(&constant, Defined::Constant, at, None);
         Ok(Kind::Const(constant, value))
-    }
-
-    fn named(&self, name: &Symbol) -> Culprit {
-        if name.is_interned() { culprit(modules::shown_variable(name.name(), &self.module)) } else { culprit(name) }
     }
 
     fn record(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
@@ -1166,16 +1075,13 @@ impl<'a> Analyzer<'a> {
             return fail(Fault::CoreGroup(culprit(defined)), at);
         }
         let written = name(defined, at)?;
-        let group = match modules::split(written.name()) {
-            Some((module, _)) if module == CORE => return fail(Fault::Foreign(culprit(written.name())), at),
-            Some((module, _)) if *module != *self.module => {
-                let group = self.variable_name(&written, at)?;
-                if !self.interpreter.symbols.groups.has(&group) {
-                    return refuse(Fault::NotAGroup(culprit(written.name())), at);
-                }
-                group
+        let group = if self.is_others(&written) {
+            if !self.interpreter.symbols.groups.has(&written) {
+                return refuse(Fault::NotAGroup(culprit(&written)), at);
             }
-            _ => self.defined(written, at)?,
+            written
+        } else {
+            self.defined(written, at)?
         };
         let mut held = Vec::with_capacity(types.len());
         for written in types {
@@ -1183,16 +1089,11 @@ impl<'a> Analyzer<'a> {
         }
         self.type_undefined(&group, at)?;
         if !self.interpreter.symbols.group(&group, &self.module, &held) {
-            return fail(Fault::CircularGroup(culprit(modules::plain_part(group.name()))), at);
+            return fail(Fault::CircularGroup(culprit(&group)), at);
         }
         self.interpreter.module_mut(self.source).types.insert(group.clone());
         self.interpreter.defined_at(&group, Defined::Group, at, None);
         Ok(Kind::Constant(Value::Symbol(group)))
-    }
-
-    fn shape(&mut self, written: &Symbol, parameters: Value) -> Option<Value> {
-        let name = self.interpreter.symbols.intern(modules::plain_part(written.name()));
-        parameters.is_list().then(|| Value::cons(Value::Symbol(name), parameters, None))
     }
 
     fn record_shape(&mut self, written: &Symbol, fields: &[&Value]) -> Option<Value> {
@@ -1200,30 +1101,28 @@ impl<'a> Analyzer<'a> {
         for &field in fields {
             let held: Vec<&Value> = if field.is_list() { items(field).collect() } else { vec![field] };
             let Some(Value::Symbol(name)) = held.first() else { return None };
-            parts.push(Value::Keyword(name.clone()));
+            parts.push(Value::Keyword(self.interpreter.symbols.keyword(name.name())));
             let default = held.iter().position(|part| is_default(part)).and_then(|at| held.get(at + 1));
             parts.push(default.map_or_else(|| Value::Symbol(name.clone()), |&form| form.clone()));
         }
-        self.shape(written, Value::list(&parts))
+        shape(written, Value::list(&parts))
     }
 
     fn type_undefined(&self, name: &Symbol, at: Position) -> Analysis<()> {
         if !self.interpreter.module(self.source).types.contains(name) {
             return Ok(());
         }
-        fail(Fault::DefinedTwice(culprit(modules::shown_variable(name.name(), &self.module))), at)
+        fail(Fault::DefinedTwice(culprit(name)), at)
     }
 
-    fn type_name(&mut self, written: &Symbol, at: Position) -> Analysis<Symbol> {
-        let own = self.variable_name(written, at)?;
-        let here = modules::split(own.name()).is_some_and(|(module, _)| *module == *self.module);
+    fn type_name(&self, written: &Symbol, at: Position) -> Analysis<Symbol> {
         let module = self.interpreter.module(self.source);
-        let known = if here && module.is_loading() {
-            module.types.contains(&own)
+        let known = if written.home() == Some(self.home) && module.is_loading() {
+            module.types.contains(written)
         } else {
-            self.interpreter.symbols.names_type(&own)
+            self.interpreter.symbols.names_type(written)
         };
-        if known { Ok(own) } else { refuse(Fault::NotAType(culprit(written.name())), at) }
+        if known { Ok(written.clone()) } else { refuse(Fault::NotAType(culprit(written)), at) }
     }
 
     fn held_type(&mut self, written: &Value, at: Position) -> Analysis<Symbol> {
@@ -1233,14 +1132,14 @@ impl<'a> Analyzer<'a> {
             }
             Value::Keyword(core) if self.interpreter.symbols.is_core_type(core) => Ok(core.clone()),
             Value::Symbol(name) if !written.is_dots() => self.type_name(name, at),
-            Value::Cons(cell) if is_called(cell, "vector") => {
+            Value::Cons(cell) if is_called(cell, VECTOR_TYPE) => {
                 let element = match items(&cell.rest).collect::<Vec<_>>().as_slice() {
                     [Value::Symbol(name)] => Value::Symbol(self.type_name(name, at)?),
                     [element] => (*element).clone(),
                     _ => return refuse(Fault::NotAType(culprit(written)), at),
                 };
                 let item = Item::of(&element, &self.interpreter.symbols).map_err(|_| Fault::NotAType(culprit(written)));
-                Ok(self.interpreter.symbols.intern(&builtins::vector_named(&refusing(item, at)?)))
+                Ok(self.interpreter.symbols.vector_type(&refusing(item, at)?))
             }
             _ => refuse(Fault::NotAType(culprit(written)), at),
         }
@@ -1263,32 +1162,41 @@ impl<'a> Analyzer<'a> {
             _ => return malformed("record", at),
         };
         let name = field_name(name, at, names)?;
-        let (held, zero) = match held {
+        let (held, zero, parts) = match held {
             Some(held) => self.held(held, at, names)?,
-            None => (Held::Value(None), None),
+            None => (Held::Value(None), None, Box::default()),
         };
+        let keyword = self.interpreter.symbols.keyword(name.name());
         let defaulted = default.is_some() || zero.is_some();
         let default = match (default, zero) {
             (Some(default), _) => self.form(default, at, Place::Inner)?,
             (None, Some(zero)) => zero,
-            (None, None) => Box::new(Node { at, kind: Kind::Missing(name.clone()) }),
+            (None, None) => Box::new(Node { at, kind: Kind::Missing(keyword.clone()) }),
         };
-        let local = self.local(name.clone());
+        let local = self.local(name);
         let parts = match &held {
             Held::Many(item, _, names) if !names.is_empty() => {
-                let locals = if seen { self.part_locals(&local, names, at) } else { Box::default() };
+                let locals = if seen { self.part_locals(&local, &parts, at) } else { Box::default() };
                 Some(Parts { item: item.clone(), names: names.clone(), defaulted, locals })
             }
             Held::Value(_) | Held::One(_) | Held::Many(..) => None,
         };
-        let key = Key { keyword: name.clone(), local, default, parts };
-        Ok((Field { name, held }, key))
+        let key = Key { keyword: keyword.clone(), local, default, parts };
+        Ok((Field { name: keyword, held }, key))
     }
 
-    fn held(&mut self, held: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<(Held, Zero)> {
-        let Value::Cons(cell) = held else { return self.held_one(held, at) };
+    fn held(
+        &mut self,
+        held: &Value,
+        at: Position,
+        names: &mut HashSet<Symbol>,
+    ) -> Analysis<(Held, Zero, Box<[Symbol]>)> {
+        let Value::Cons(cell) = held else {
+            let (held, zero) = self.held_one(held, at)?;
+            return Ok((held, zero, Box::default()));
+        };
         let at = self.place(held, at);
-        if !matches!(&cell.first, Value::Symbol(head) if head.name() == VECTOR_TYPE) {
+        if !matches!(&cell.first, Value::Symbol(head) if head.is_core_named(VECTOR_TYPE)) {
             return refuse(Fault::NotAType(culprit(held)), at);
         }
         let mut parts = items(&cell.rest);
@@ -1297,9 +1205,9 @@ impl<'a> Analyzer<'a> {
         let parts: Vec<&Value> = parts.collect();
         let (count, names) = match parts.as_slice() {
             [] => {
-                let kind = self.interpreter.symbols.intern(&builtins::vector_named(&item));
+                let kind = self.interpreter.symbols.vector_type(&item);
                 let zero = Value::Vector(Rc::new(Vector::new(item)));
-                return Ok((Held::Value(Some(kind)), Some(constant(zero, at))));
+                return Ok((Held::Value(Some(kind)), Some(constant(zero, at)), Box::default()));
             }
             [size @ (Value::Integer(_) | Value::Big(_))] => (refusing(size_of(size), at)?, Box::default()),
             parts => {
@@ -1309,7 +1217,8 @@ impl<'a> Analyzer<'a> {
             }
         };
         let zero = self.zero(&item, Some(count), at)?;
-        Ok((Held::Many(item, count, names), zero))
+        let keywords = names.iter().map(|name| self.interpreter.symbols.keyword(name.name())).collect();
+        Ok((Held::Many(item, count, keywords), zero, names))
     }
 
     fn held_one(&mut self, held: &Value, at: Position) -> Analysis<(Held, Zero)> {
@@ -1366,8 +1275,9 @@ impl<'a> Analyzer<'a> {
         let form = match count {
             None => made,
             Some(count) => {
-                let names = ["#/quote", "#/list", "#/repeat", "n", "#/vector"];
-                let [quote, list, repeat, n, vector] = names.map(|name| self.interpreter.symbols.intern(name));
+                let [quote, list, repeat, vector] =
+                    ["quote", "list", "repeat", "vector"].map(|name| self.interpreter.symbols.core(name));
+                let n = self.interpreter.symbols.keyword("n");
                 let quoted = Value::list(&[Value::Symbol(quote), Value::Symbol(made_as.name.clone())]);
                 let count = Value::Integer(i64::try_from(count).unwrap_or(i64::MAX));
                 let repeated = Value::list(&[
@@ -1396,7 +1306,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn part_locals(&mut self, whole: &Rc<Local>, names: &[Symbol], at: Position) -> Box<[(Rc<Local>, Node)]> {
-        let nth = self.interpreter.symbols.intern("nth");
+        let nth = self.interpreter.symbols.core("nth");
         let mut locals = Vec::with_capacity(names.len());
         for (index, name) in names.iter().enumerate() {
             let index = Kind::Constant(Value::Integer(index.try_into().unwrap_or(i64::MAX)));
@@ -1438,19 +1348,14 @@ impl<'a> Analyzer<'a> {
             parts.push(self.template(part, at, level + usize::from(nested), !nested)?);
         }
         self.depth -= 1;
-        let home = (self.home(cell).source, cell.is_shorthand());
         if is_vector(&cell.first) {
             let written: Vec<&Value> = items(&cell.rest).collect();
             if !written.first().is_some_and(|first| is_typed(first)) && !holds_one(&written) {
                 return fail(Fault::Untyped(culprit(Value::Cons(Rc::new(cell.clone())))), at);
             }
-            return Ok(Template::Vector(parts.into(), home));
+            return Ok(Template::Vector(parts.into(), cell.is_shorthand()));
         }
-        let home = match &cell.first {
-            Value::Symbol(_) if !cell.first.is_dots() => Some(home),
-            _ => None,
-        };
-        Ok(Template::List(parts.into(), home))
+        Ok(Template::List(parts.into(), cell.is_shorthand()))
     }
 
     fn template_table(&mut self, template: &Value, table: &Table, at: Position, level: usize) -> Analysis<Template> {
@@ -1501,7 +1406,7 @@ impl<'a> Analyzer<'a> {
         while let Some(parameter) = left.next_if(|next| !matches!(next, Value::Keyword(_))) {
             let is_rest = left.next_if(|next| next.is_dots()).is_some();
             match (is_rest, rest.is_some()) {
-                (false, false) => required.push(self.target(parameter, list, names, shape)?),
+                (false, false) => required.push(self.target(parameter, list, names)?),
                 (true, false) => rest = Some(self.rest(parameter, list, names, shape)?),
                 (_, true) => return malformed(shape.label(), list),
             }
@@ -1513,18 +1418,12 @@ impl<'a> Analyzer<'a> {
             let (Value::Keyword(keyword), Some(default)) = (keyword, left.next()) else {
                 return malformed(shape.label(), list);
             };
-            keys.push(self.key(keyword, default, list, names, shape)?);
+            keys.push(self.key(keyword, default, list, names)?);
         }
         Ok(Parameters { required: required.into(), rest, keys: keys.into() })
     }
 
-    fn target(
-        &mut self,
-        parameter: &Value,
-        at: Position,
-        names: &mut HashSet<Symbol>,
-        shape: Shape,
-    ) -> Analysis<Target> {
+    fn target(&mut self, parameter: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Target> {
         if let Value::Table(table) = parameter {
             return self.table_pattern(table, at, names);
         }
@@ -1540,7 +1439,7 @@ impl<'a> Analyzer<'a> {
             self.depth -= 1;
             return Ok(Target::List(parameters));
         }
-        let name = parameter_name(parameter, at, names, shape)?;
+        let name = parameter_name(parameter, at, names)?;
         Ok(Target::Name(self.local(name)))
     }
 
@@ -1552,7 +1451,7 @@ impl<'a> Analyzer<'a> {
         let (mut keys, mut targets) = (Vec::with_capacity(table.length()), Vec::with_capacity(table.length()));
         for (key, value) in table.entries() {
             keys.push(key.clone());
-            targets.push(self.target(value, at, names, Shape::Pattern)?);
+            targets.push(self.target(value, at, names)?);
         }
         self.depth -= 1;
         Ok(Target::Table(Box::new(Keyed { keys: keys.into(), targets: targets.into() })))
@@ -1577,24 +1476,18 @@ impl<'a> Analyzer<'a> {
         shape: Shape,
     ) -> Analysis<Rc<Local>> {
         let Value::Symbol(_) = parameter else { return malformed(shape.label(), at) };
-        let name = parameter_name(parameter, at, names, shape)?;
+        let name = parameter_name(parameter, at, names)?;
         Ok(self.local(name))
     }
 
-    fn key(
-        &mut self,
-        keyword: &Symbol,
-        default: &Value,
-        at: Position,
-        names: &mut HashSet<Symbol>,
-        shape: Shape,
-    ) -> Analysis<Key> {
-        if !modules::is_name(keyword.name()) {
+    fn key(&mut self, keyword: &Symbol, default: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Key> {
+        if !is_symbol(keyword.name()) {
             return fail(Fault::NotAName(culprit(Value::Keyword(keyword.clone()))), at);
         }
-        let keyword = parameter_name(&Value::Symbol(keyword.clone()), at, names, shape)?;
+        let read = self.interpreter.reads(self.home, keyword.name());
+        let name = parameter_name(&Value::Symbol(read), at, names)?;
         let default = self.form(default, at, Place::Inner)?;
-        Ok(Key { local: self.local(keyword.clone()), keyword, default, parts: None })
+        Ok(Key { local: self.local(name), keyword: keyword.clone(), default, parts: None })
     }
 }
 
@@ -1631,7 +1524,7 @@ fn misplaced(cell: &Cons, form: &'static str, at: Position, place: Place) -> Ana
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
         "method" => place == Place::Inner,
         "const" | "macro" | "record" | "type-group" => place != Place::TopLevel,
-        "require" | "export" => true,
+        "require" | "shadow" | "export" => true,
         _ => false,
     };
     if misplaced { fail(Fault::Misplaced(form), at) } else { Ok(()) }
@@ -1728,21 +1621,13 @@ fn case_values(values: &Value) -> Option<Box<[Value]>> {
     atoms.then(|| values.into_iter().cloned().collect())
 }
 
-fn local_name(value: &Value, at: Position, local: &'static str) -> Analysis<Symbol> {
+fn parameter_name(value: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Symbol> {
     let name = name(value, at)?;
-    if modules::split(name.name()).is_some() {
-        return fail(Fault::LocalFullName(local, culprit(name.name())), at);
-    }
-    Ok(name)
-}
-
-fn parameter_name(value: &Value, at: Position, names: &mut HashSet<Symbol>, shape: Shape) -> Analysis<Symbol> {
-    let name = local_name(value, at, shape.local())?;
     if name.name().starts_with('&') {
-        return fail(Fault::NotAName(culprit(name.name())), at);
+        return fail(Fault::NotAName(culprit(&name)), at);
     }
     if !names.insert(name.clone()) && name.name() != IGNORED {
-        return fail(Fault::NamedTwice(culprit(name.name())), at);
+        return fail(Fault::NamedTwice(culprit(&name)), at);
     }
     Ok(name)
 }
@@ -1763,9 +1648,9 @@ fn is_default(value: &Value) -> bool {
 }
 
 fn field_name(value: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Symbol> {
-    let name = parameter_name(value, at, names, Shape::Field)?;
-    if name.name() == IGNORED || !modules::is_name(name.name()) {
-        return fail(Fault::NotAName(culprit(name.name())), at);
+    let name = parameter_name(value, at, names)?;
+    if name.name() == IGNORED || !is_symbol(name.name()) {
+        return fail(Fault::NotAName(culprit(&name)), at);
     }
     Ok(name)
 }
@@ -1825,11 +1710,31 @@ fn written_key(node: &Node) -> Option<Value> {
     }
 }
 
+fn shape(written: &Symbol, parameters: Value) -> Option<Value> {
+    parameters.is_list().then(|| Value::cons(Value::Symbol(written.clone()), parameters, None))
+}
+
 fn is_called(cell: &Cons, operator: &str) -> bool {
-    match &cell.first {
-        Value::Symbol(name) => name.name() == operator || modules::split(name.name()) == Some((CORE, operator)),
-        _ => false,
+    matches!(&cell.first, Value::Symbol(name) if name.is_core_named(operator))
+}
+
+fn checked(expansion: &Value, trusted: &HashSet<*const ()>) -> Result<(), Fault> {
+    let mut seen = HashSet::new();
+    let mut new = |place: *const ()| !trusted.contains(&place) && seen.insert(place);
+    let mut pending = vec![expansion];
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) if new(Rc::as_ptr(cell).cast()) => {
+                pending.extend([&cell.first, &cell.rest]);
+            }
+            Value::Table(table) if new(Rc::as_ptr(table).cast()) => pending.extend(table.values()),
+            Value::Function(_) => return Err(Fault::FunctionInCode),
+            Value::Record(_) => return Err(Fault::RecordInCode(culprit(value))),
+            Value::Vector(vector) if vector.element().is_none() => return Err(Fault::RecordInCode(culprit(value))),
+            _ => {}
+        }
     }
+    Ok(())
 }
 
 fn is_typed(first: &Value) -> bool {

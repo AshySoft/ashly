@@ -151,7 +151,7 @@ impl Element {
         }
         if self == Self::Float32 {
             if let Value::Float(_) = number {
-                return Err(Fault::NotA(":float32".to_owned(), culprit(number)));
+                return Err(Fault::NotA(culprit(":float32"), culprit(number)));
             }
             let mut bytes = [0; 8];
             bytes[..4].copy_from_slice(&Float32::new(single(number)?).get().to_le_bytes());
@@ -190,8 +190,8 @@ impl Item {
         match name {
             Value::Symbol(name) => match symbols.type_named(name) {
                 Some(made_as) if made_as.is_of_numbers() => Ok(Self::Record(Rc::clone(made_as))),
-                Some(_) => Err(Fault::NotOfNumbers(culprit(name.name()))),
-                None => Err(Fault::NotAVectorType(culprit(name.name()))),
+                Some(_) => Err(Fault::NotOfNumbers(culprit(name))),
+                None => Err(Fault::NotAVectorType(culprit(name))),
             },
             _ => Element::of(name).map(Self::Number),
         }
@@ -651,7 +651,7 @@ pub(crate) fn made(element: &Value, elements: &[Value]) -> Result<Value, Fault> 
 
 fn records(made_as: &Rc<Type>, records: &[Value]) -> Result<Value, Fault> {
     if !made_as.is_of_numbers() {
-        return Err(Fault::NotOfNumbers(culprit(made_as.name.name())));
+        return Err(Fault::NotOfNumbers(culprit(&made_as.name)));
     }
     if let Some(other) = records.iter().find(|record| inlined(record, made_as).is_err()) {
         return Err(Fault::Mixed(culprit(other)));

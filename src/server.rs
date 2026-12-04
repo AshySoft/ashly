@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(
             answers,
             [
-                r##"(:ok 1 "#pkg/user1/foo/hit")"##,
+                r#"(:ok 1 "hit")"#,
                 r#"(:module "pkg/user1/foo")"#,
                 r#"(:ok 2 "pkg/user1/foo")"#,
                 r#"(:ok 3 ("true" 0))"#,
@@ -343,7 +343,7 @@ mod tests {
         let requests =
             [format!("(:load 1 {file:?})"), format!("(:in-module 2 {file:?})"), "(:load 3 \"nope.ash\")".to_owned()];
         let answers = served(&requests.iter().map(String::as_str).collect::<Vec<_>>(), None);
-        assert_eq!(answers[0], format!("(:ok 1 \"#{module}/late\")"));
+        assert_eq!(answers[0], "(:ok 1 \"late\")");
         assert_eq!(answers[1..3], [format!("(:module {module:?})"), format!("(:ok 2 {module:?})")]);
         assert!(answers[3].starts_with("(:error 3 \"cannot load nope.ash: "), "{}", answers[3]);
     }
@@ -365,19 +365,19 @@ mod tests {
             r#"(:signature 6 "src/tests/files/user1/foo.ash" "same")"#,
             r#"(:signature 7 "src/tests/files/user1/foo.ash" "map")"#,
             r#"(:compile 8 "user" 1 1 "(require (ashly bits) :as b)")"#,
-            r##"(:signature 9 "user" "#b/and")"##,
+            r#"(:signature 9 "user" "b:and")"#,
         ];
         let answers = served(&requests, None);
         let expected = [
-            r##"(:ok 1 "#pkg/user1/foo/hit")"##,
+            r#"(:ok 1 "hit")"#,
             r#"(:ok 2 ((:file "src/tests/files/user1/foo.ash" 3 1)))"#,
             "(:ok 3 t)",
-            r##"(:ok 4 "(+ #pkg/user1/foo/hits 1)")"##,
+            r#"(:ok 4 "(+ hits 1)")"#,
             r#"(:error 5 "not loaded: pkg/user9/none")"#,
             r#"(:ok 6 ("(same x y)"))"#,
             "(:ok 7 :core)",
             r#"(:ok 8 "true")"#,
-            r##"(:ok 9 (:core "#ashly/bits/and"))"##,
+            r#"(:ok 9 (:core "ashly/bits:and"))"#,
         ];
         assert_eq!(answers, expected);
     }
@@ -390,7 +390,7 @@ mod tests {
         let line =
             ashly::core_text("ashly").and_then(|text| text.lines().position(|line| line.starts_with("(fn always ")));
         assert_eq!(answers[0], format!("(:ok 1 ((:core \"ashly\" {} 1)))", line.map_or(0, |line| line + 1)));
-        assert!(answers[1].starts_with("(:ok 2 \"(export urandom time arguments "), "{}", answers[1]);
+        assert!(answers[1].starts_with("(:ok 2 \"(shadow (time) :as base)"), "{}", answers[1]);
         assert_eq!(answers[2], r#"(:error 3 "no module of core's: ashly/nope")"#);
     }
 
@@ -398,9 +398,8 @@ mod tests {
     fn completions_are_the_names_a_module_writes_and_their_kinds() {
         let answers =
             served(&[r#"(:load 1 "src/tests/files/user1/foo.ash")"#, r#"(:completions 2 "pkg/user1/foo")"#], None);
-        let own = r##"("#both" :fn) ("#hit" :macro) ("#hits" :constant) ("#same" :fn)"##;
-        let plain = r#"("both" :fn) ("hit" :macro) ("hits" :constant) ("same" :fn)"#;
-        assert_eq!(answers[1], format!("(:ok 2 ({own} {plain}))"));
+        let own = r#"("both" :fn) ("hit" :macro) ("hits" :constant) ("same" :fn)"#;
+        assert_eq!(answers[1], format!("(:ok 2 ({own}))"));
     }
 
     #[test]

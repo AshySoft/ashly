@@ -58,10 +58,10 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::{iter, mem};
 
-use analyzer::{Analyzer, Node};
+use analyzer::{Analyzer, IGNORED, Node, RESERVED};
 use code::{Cell, Code, Names};
 use compiler::Compiler;
-use error::{ANONYMOUS, CORE_SOURCE, Fault, PROMPT, home};
+use error::{ANONYMOUS, CORE_SOURCE, Fault, PROMPT};
 use files::{Module, Unit};
 use globals::Globals;
 use hash::ByAddress;
@@ -70,9 +70,9 @@ use methods::Methods;
 use modules::{BITS, CORE, FILE, MATH, OS, RANDOM, REGEX, USER};
 use outside::Outside;
 use places::ModulePath;
-use printer::QUOTA;
+use printer::{QUOTA, Viewing};
 use reader::Reader;
-use value::{Function, Symbol, Symbols, Value};
+use value::{CORE_HOME, Function, Symbol, Symbols, Value};
 use vm::Machine;
 
 type Output = Box<dyn FnMut(&str)>;
@@ -101,7 +101,6 @@ pub struct Interpreter {
     machine: Machine,
     finished: Option<Value>,
     stop: Arc<AtomicBool>,
-    expanding: Option<u32>,
     disassembly: Option<Output>,
     output: Option<Output>,
     printing: Printing,
@@ -115,7 +114,6 @@ pub struct Interpreter {
     recent: [Value; 3],
     unit: Unit,
     definitions: HashMap<Symbol, Vec<Definition>>,
-    deferred: Vec<(Symbol, Position)>,
     end: Symbol,
     id: u64,
 }
@@ -130,12 +128,11 @@ impl Interpreter {
             operators: Globals::new(),
             candidates: HashMap::default(),
             refused: None,
-            modules: [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX].map(Module::new).into(),
-            paths: vec![Arc::default(); 8],
+            modules: Vec::new(),
+            paths: Vec::new(),
             machine: Machine::default(),
             finished: None,
             stop: Arc::clone(&stop),
-            expanding: None,
             disassembly: None,
             output: None,
             printing: Printing::Whole,
@@ -149,21 +146,36 @@ impl Interpreter {
             recent: [Value::Empty, Value::Empty, Value::Empty],
             unit: Unit::default(),
             definitions: HashMap::new(),
-            deferred: Vec::new(),
             end: Symbol::fresh("end"),
             id,
         };
+        for module in [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX] {
+            interpreter.add_module(module, Arc::default());
+        }
         interpreter.modules[0].loaded = true;
         interpreter.outside.runner_dir = env::current_dir().ok();
         interpreter.default_module_path(module_path(env::var_os(places::VARIABLE)));
         interpreter.symbols.name_types();
+        interpreter.export_built_ins();
         interpreter
             .load_source(CORE_SOURCE, modules::core_text(CORE).expect("core is compiled in"))
             .expect("core loads");
-        interpreter.modules[home(CORE_SOURCE)].loaded = true;
-        interpreter.operators.seal();
+        interpreter.modules[CORE_HOME].loaded = true;
         interpreter.symbols.recount();
         interpreter
+    }
+
+    fn export_built_ins(&mut self) {
+        let core =
+            builtins::CORE.iter().map(|&(name, _)| name).chain(builtins::CONSTANTS.iter().map(|&(name, _)| name));
+        let core = core.chain(RESERVED).chain([IGNORED, reader::DOTS]).map(|name| self.symbols.core(name)).collect();
+        self.modules[CORE_HOME].exports = core;
+        for standard in &builtins::STANDARD {
+            let names =
+                standard.names.iter().map(|&(name, _)| name).chain(standard.constants.iter().map(|&(name, _)| name));
+            let names = names.map(|name| self.symbols.intern(standard.home, name)).collect();
+            self.modules[standard.home].exports = names;
+        }
     }
 
     pub fn stop_flag(&self) -> Arc<AtomicBool> {
@@ -202,17 +214,18 @@ impl Interpreter {
     }
 
     pub fn read(&mut self, text: &str) -> Result<Vec<HostValue>, Error> {
-        let mut reader = Reader::new(text, self.prompt_source()).keeping_history(self.history.is_some());
-        let shorts = &self.modules[self.prompt].shorts;
-        let forms = iter::from_fn(|| reader.form(&mut self.symbols, shorts).transpose());
+        let source = self.prompt_source();
+        let mut reader = Reader::new(text, source).keeping_history(self.history.is_some());
+        let _viewing = Viewing::new(Some(self.view(source)));
+        let forms = iter::from_fn(|| reader.form(&mut self.symbols, &self.modules).transpose());
         let forms: Result<Vec<Value>, Error> = forms.map(|form| Ok(form?.1)).collect();
         self.collect_cycles();
-        Ok(forms?.into_iter().map(|form| self.given(form)).collect())
+        Ok(forms?.into_iter().map(|form| self.given_in(form, source)).collect())
     }
 
     pub fn load(&mut self, text: &str) -> Result<HostValue, Error> {
         self.begin();
-        self.load_source(ANONYMOUS, text).map(|value| self.given(value))
+        self.load_source(ANONYMOUS, text).map(|value| self.given_in(value, ANONYMOUS))
     }
 
     pub fn load_entry(&mut self, text: &str) -> Result<HostValue, Error> {
@@ -223,7 +236,7 @@ impl Interpreter {
         if let Ok(value) = &entered {
             self.remember_entry(value);
         }
-        entered.map(|value| self.given(value))
+        entered.map(|value| self.given_in(value, self.prompt_source()))
     }
 
     pub fn keep_history(&mut self) {
@@ -273,8 +286,8 @@ impl Interpreter {
         let loaded = self.load_source(source, text)?;
         self.forget_parts(source);
         self.module_mut(source).finish();
-        self.finished(source).map_err(|error| error.placed(&self.paths))?;
-        Ok(self.given(loaded))
+        self.finished(source);
+        Ok(self.given_in(loaded, source))
     }
 
     fn load_source(&mut self, source: u32, text: &str) -> Result<Value, Error> {
@@ -301,22 +314,17 @@ impl Interpreter {
 
     fn load_unit(&mut self, mut reader: Reader, mut source: u32, depth: usize) -> Result<Value, Error> {
         let mut last = None;
-        while let Some((at, form)) = reader.form(&mut self.symbols, &self.modules[home(source)].shorts)? {
-            self.check_written(&form, at, source)?;
-            let shadows = self.module(source).shadows.clone();
-            match Analyzer::new(self, source, depth).top_level(&form, at) {
-                Ok(value) => last = Some(value),
-                Err(error) => {
-                    self.module_mut(source).shadows = shadows;
-                    return Err(*error);
-                }
-            }
+        loop {
+            let _viewing = Viewing::new(Some(self.view(source)));
+            let Some((at, form)) = reader.form(&mut self.symbols, &self.modules)? else { break };
+            last = Some(Analyzer::new(self, source, depth).top_level(&form, at).map_err(|error| *error)?);
             if self.entering && depth == 0 && source != self.prompt_source() {
                 self.keep_promises(source)?;
                 source = self.prompt_source();
                 reader.move_to(source);
             }
         }
+        let _viewing = Viewing::new(Some(self.view(source)));
         self.keep_promises(source)?;
         last.ok_or_else(|| Fault::NoForms.at(Position::start(source)))
     }

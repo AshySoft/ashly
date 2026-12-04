@@ -10,38 +10,36 @@ fn os(text: &str) -> String {
 #[test]
 fn os_is_loaded_by_a_file_that_asks_for_it() {
     assert_eq!(load("(urandom 8)"), "1:1: undefined function: urandom");
-    assert_eq!(load("(#os/urandom 8)"), "1:1: no module os: #os/urandom");
-    assert_eq!(load("(require (ashly os) :as o) (#os/urandom 8)"), "1:28: no module os: #os/urandom");
-    assert_eq!(os("(list (#os/urandom 0) (#os/urandom 0))"), "(0 0)");
-    assert_eq!(load("(require (ashly os) :as host) (#host/urandom 0)"), "0");
-    assert_eq!(loaded_in_turn(&["(require (ashly os))", "(#os/urandom 0)"]), "0");
+    assert_eq!(load("(os:urandom 8)"), "1:2: no module os: os:urandom");
+    assert_eq!(load("(require (ashly os) :as o) (os:urandom 8)"), "1:29: no module os: os:urandom");
+    assert_eq!(os("(list (os:urandom 0) (os:urandom 0))"), "(0 0)");
+    assert_eq!(load("(require (ashly os) :as host) (host:urandom 0)"), "0");
+    assert_eq!(loaded_in_turn(&["(require (ashly os))", "(os:urandom 0)"]), "0");
 }
 
 #[test]
 fn os_reaches_no_built_in_for_others() {
     assert_eq!(load("(inner 'urandom 8)"), "1:1: undefined function: inner");
-    assert_eq!(os("(#os/urandom)"), "2:1: wrong number of arguments: #ashly/os/urandom");
+    assert_eq!(os("(os:urandom)"), "2:1: wrong number of arguments: os:urandom");
 }
 
 #[test]
 fn urandom_gives_an_integer_of_that_many_bits() {
     for count in [1, 8, 53, 63, 64, 65, 200] {
-        let drawn = format!("(let ((n (#os/urandom {count}))) (and (int? n) (<= 0 n) (< n (pow 2 {count}))))");
+        let drawn = format!("(let ((n (os:urandom {count}))) (and (int? n) (<= 0 n) (< n (pow 2 {count}))))");
         assert_eq!(os(&drawn), "true", "{count}");
     }
-    assert_eq!(os("(= (#os/urandom 128) (#os/urandom 128))"), "false");
+    assert_eq!(os("(= (os:urandom 128) (os:urandom 128))"), "false");
 }
 
 #[test]
 fn urandom_takes_a_count_up_to_a_million() {
-    for (count, error) in [
-        ("-1", "count below 0: -1"),
-        ("1.5", "not of type :int: 1.5"),
-        ("1_000_001", "integer too large: #ashly/os/urandom"),
-    ] {
-        assert_eq!(os(&format!("(#os/urandom {count})")), format!("2:1: {error}"));
+    for (count, error) in
+        [("-1", "count below 0: -1"), ("1.5", "not of type :int: 1.5"), ("1_000_001", "integer too large: os:urandom")]
+    {
+        assert_eq!(os(&format!("(os:urandom {count})")), format!("2:1: {error}"));
     }
-    assert_eq!(os("(require (ashly bits)) (<= (#bits/length (#os/urandom 1_000_000)) 1_000_000)"), "true");
+    assert_eq!(os("(require (ashly bits)) (<= (bits:length (os:urandom 1_000_000)) 1_000_000)"), "true");
 }
 
 #[test]
@@ -55,7 +53,7 @@ fn the_host_loads_no_builtin_module_at_a_place() {
 fn time_gives_the_system_clocks_microseconds_since_1970() {
     let micros = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_micros();
     let before = micros();
-    let shown = os("(#os/time)");
+    let shown = os("(os:time)");
     let after = micros();
     let time: u128 = shown.replace('_', "").parse().unwrap();
     assert!((before..=after).contains(&time), "{before} {time} {after}");
@@ -63,18 +61,18 @@ fn time_gives_the_system_clocks_microseconds_since_1970() {
 
 #[test]
 fn time_takes_nothing() {
-    assert_eq!(os("(#os/time 1)"), "2:1: wrong number of arguments: #ashly/os/time");
+    assert_eq!(os("(os:time 1)"), "2:1: wrong number of arguments: os:time");
 }
 
 #[test]
 fn arguments_are_the_words_the_host_passed_each_not_text_as_its_units() {
-    assert_eq!(os("(#os/arguments)"), "()");
-    assert_eq!(os("(#os/arguments 1)"), "2:1: wrong number of arguments: #ashly/os/arguments");
+    assert_eq!(os("(os:arguments)"), "()");
+    assert_eq!(os("(os:arguments 1)"), "2:1: wrong number of arguments: os:arguments");
     let mut interpreter = interpreter();
     interpreter.pass_arguments([OsString::from("~/music"), OsString::from("two words"), not_text()]);
     let expected = if cfg!(windows) { "[:uint16 66 55_296]" } else { "[:uint8 66 255]" };
     assert_eq!(
-        shown(interpreter.load("(require (ashly os)) (#os/arguments)")),
+        shown(interpreter.load("(require (ashly os)) (os:arguments)")),
         format!(r#"("~/music" "two words" {expected})"#)
     );
 }

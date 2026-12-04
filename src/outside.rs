@@ -75,7 +75,7 @@ impl Outside {
             }
             (Read::List, [path]) => list(&path_of(path)?),
             (Read::Directory, [path]) => Ok(truth(path_of(path)?.is_dir())),
-            _ => Err(Fault::ArgumentCount(culprit(name.name()))),
+            _ => Err(Fault::ArgumentCount(culprit(name))),
         }
     }
 
@@ -209,7 +209,7 @@ fn shown(path: &Path) -> String {
 }
 
 fn not_a_buffer(buffer: &Value) -> Fault {
-    Fault::NotA("(vector :uint8)".to_owned(), culprit(buffer))
+    Fault::NotA(culprit("(vector :uint8)"), culprit(buffer))
 }
 
 fn past_end(path: &Path, first: Value) -> Fault {

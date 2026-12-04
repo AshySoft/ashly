@@ -1,3 +1,5 @@
+(shadow (time) :as base)
+
 (export urandom time arguments home-dir config-dir data-dir cache-dir temp-dir runner-dir runner-file module-path)
 
 (fn urandom (count)

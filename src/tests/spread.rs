@@ -54,7 +54,7 @@ fn spreading_anything_but_a_list_a_vector_or_a_table_is_an_error_at_the_call() {
         let refused = format!("2:3: not of type :sequence or :table: {shown}");
         assert_eq!(load(&format!("(list\n  (list 1 {value}...))")), refused);
     }
-    assert_eq!(load("(record p) (list (p)...)"), "1:12: not of type :sequence or :table: #[user/p]");
+    assert_eq!(load("(record p) (list (p)...)"), "1:12: not of type :sequence or :table: #[p]");
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn a_table_spreads_into_a_call_as_its_keys_and_values() {
         ("(list {:a 1 :b 2}... 3)", "(:a 1 :b 2 3)"),
         ("(list 0 {}... 9)", "(0 9)"),
         ("(let ((t {:b 1 :a 2})) (list (put t :c 3)...))", "(:b 1 :a 2 :c 3)"),
-        ("(record px (r :uint8) (g :uint8)) (px {:g 2 :r 1}...)", "#[user/px :r 1 :g 2]"),
+        ("(record px (r :uint8) (g :uint8)) (px {:g 2 :r 1}...)", "#[px :r 1 :g 2]"),
         (
             "(fn build (parts :separator \" \") (list parts separator)) (build '(1 2) {:separator \"-\"}...)",
             "((1 2) \"-\")",
@@ -117,7 +117,7 @@ fn a_call_that_spreads_in_tail_position_costs_no_depth() {
         "(1 2)"
     );
     assert_eq!(
-        load(&format!("(fn turn (n) (if (= n 0) 'done (call '#turn (list (- n 1))...))) (turn {turns})")),
+        load(&format!("(fn turn (n) (if (= n 0) 'done (call 'turn (list (- n 1))...))) (turn {turns})")),
         "done"
     );
     assert_eq!(

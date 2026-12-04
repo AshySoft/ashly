@@ -11,18 +11,15 @@ const FOO: &str = "(require (pkg user1/foo))";
 
 #[test]
 fn an_entry_is_text_of_the_module_the_prompt_is_in() {
-    assert_eq!(entered(&[FOO, "(in-module 'foo)", "(list (same 1 1) hits #hits)"]), "(true 0 0)");
-    assert_eq!(entered(&[FOO, "(in-module 'foo)", "(fn twice (x) (* x 2))"]), "#pkg/user1/foo/twice");
-    assert_eq!(entered(&[FOO, "(in-module 'foo)", "(require calls) (#calls/ready)"]), "true");
+    assert_eq!(entered(&[FOO, "(in-module 'foo)", "(list (same 1 1) hits hits)"]), "(true 0 0)");
+    assert_eq!(entered(&[FOO, "(in-module 'foo)", "(fn twice (x) (* x 2))"]), "twice");
+    assert_eq!(entered(&[FOO, "(in-module 'foo)", "(require calls) (calls:ready)"]), "true");
 }
 
 #[test]
 fn an_entry_requires_after_earlier_entries_ran_other_forms_and_gives_its_names_anew() {
-    assert_eq!(entered(&["(+ 1 2)", "(require (ashly bits) :as b)", "(#b/and 3 5)"]), "1");
-    assert_eq!(
-        entered(&["(require (ashly bits) :as b)", "(require (ashly math) :as b)", "#b/pi"]),
-        "3.141592653589793"
-    );
+    assert_eq!(entered(&["(+ 1 2)", "(require (ashly bits) :as b)", "(b:and 3 5)"]), "1");
+    assert_eq!(entered(&["(require (ashly bits) :as b)", "(require (ashly math) :as b)", "b:pi"]), "3.141592653589793");
     assert_eq!(entered(&["1 (require (ashly bits))"]), "1:3: require after another form");
     assert_eq!(
         entered(&["(require (ashly bits) :as b) (require (ashly math) :as b)"]),
@@ -33,7 +30,7 @@ fn an_entry_requires_after_earlier_entries_ran_other_forms_and_gives_its_names_a
 #[test]
 fn a_relative_path_at_the_prompt_is_found_from_the_file_of_its_module() {
     assert_eq!(entered(&["(require late)"]), "1:1: relative path with no file: late");
-    assert_eq!(entered(&[FOO, "(in-module 'foo)", "(require calls :as c) (#c/ready)"]), "true");
+    assert_eq!(entered(&[FOO, "(in-module 'foo)", "(require calls :as c) (c:ready)"]), "true");
     assert_eq!(entered(&[FOO, "(in-module 'foo)", "(require late)"]), "1:1: no module pkg/user1/late");
 }
 
@@ -62,7 +59,7 @@ fn in_module_takes_a_files_path_from_the_directory_the_run_started_in() {
 #[test]
 fn in_module_with_no_argument_goes_back_to_user_whatever_module_is_named_user() {
     let typed = [FOO, "(require (pkg user1/foo) :as user)", "(in-module 'user)", "(in-module)", "(fn same () 'mine)"];
-    assert_eq!(entered(&typed), "#user/same");
+    assert_eq!(entered(&typed), "same");
 }
 
 #[test]
@@ -76,9 +73,9 @@ fn in_module_switches_once_the_top_level_form_calling_it_has_run() {
 fn in_module_is_cores_and_an_error_outside_the_repl() {
     let mut interpreter = packages();
     assert_eq!(shown(interpreter.load("(in-module 'user)")), "1:1: misplaced in-module");
-    assert_eq!(shown(interpreter.load_entry("(macro go () '(in-module))")), "#user/go");
+    assert_eq!(shown(interpreter.load_entry("(macro go () '(in-module))")), "go");
     assert_eq!(shown(interpreter.load("(go)")), "1:1: misplaced in-module");
-    assert_eq!(entered(&["(fn in-module (x) x)", "(in-module 5)"]), "5");
+    assert_eq!(entered(&["(fn in-module (x) x)"]), "1:1: core's name: in-module");
     assert_eq!(entered(&[FOO, "(macro go (m) `(in-module ',m))", "(go foo) (same 1 1)"]), "true");
     assert_eq!(load("(require (ashly repl))"), "1:1: no module ashly/repl");
 }
@@ -94,9 +91,9 @@ fn an_error_in_an_entry_is_placed_by_the_entrys_lines() {
 fn a_type_an_earlier_entry_defined_is_known_in_the_module_the_prompt_is_in() {
     let defined = [FOO, "(in-module 'foo)", "(record bar (x :uint8))"];
     let after = |entry| entered(&[&defined[..], &[entry]].concat());
-    assert_eq!(after("(type-group group bar)"), "#pkg/user1/foo/group");
+    assert_eq!(after("(type-group group bar)"), "group");
     assert_eq!(after("(method f ([b bar]) 1) (f (bar :x 1))"), "1");
-    assert_eq!(after("(record held (b bar)) (type (held :b (bar :x 1)))"), "#pkg/user1/foo/held");
+    assert_eq!(after("(record held (b bar)) (type (held :b (bar :x 1)))"), "held");
 }
 
 #[test]
@@ -125,7 +122,7 @@ fn a_marker_counts_where_code_is_evaluated_and_is_refused_in_quoted_data() {
     assert_eq!(entered(&["5", "(list 1\n '(2 #1))"]), "2:6: misplaced #1");
     assert_eq!(entered(&["5", "`(a #1 ,#1)"]), "1:5: misplaced #1");
     assert_eq!(entered(&["5", "`(a ,#1 {:b ,#1})"]), "(a 5 {:b 5})");
-    assert_eq!(entered(&["(fn f () 1)", "(list #1 (list #1))"]), "(#user/f (#user/f))");
+    assert_eq!(entered(&["(fn f () 1)", "(list #1 (list #1))"]), "(f (f))");
     assert_eq!(packages().load_entry("'#1").unwrap_err().kind(), ErrorKind::Form);
 }
 
@@ -138,7 +135,7 @@ fn hash_and_a_digit_reads_only_at_the_prompt_and_only_to_three() {
     assert_eq!(shown(interpreter.load("#1")), "1:1: unreadable token: #1");
     let file = interpreter.load_file("src/tests/files/mine.ash", "#2");
     assert_eq!(shown(file), "src/tests/files/mine.ash:1:1: unreadable token: #2");
-    assert_eq!(entered(&["(fn #1+ (x) (+ x 1))", "(#1+ 2)"]), "3");
+    assert_eq!(entered(&["#1+"]), "1:1: unreadable token: #1+");
 }
 
 fn kept(entries: &[&str]) -> (String, usize) {

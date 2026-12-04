@@ -120,7 +120,7 @@ fn compare_ends(left: &Value, right: &Value, odd: &Odd) -> Ordering {
         (Value::Cons(_), Value::Empty) => Ordering::Greater,
         (Value::String(left), Value::String(right)) => left.cmp(right),
         (Value::Symbol(left), Value::Symbol(right)) | (Value::Keyword(left), Value::Keyword(right)) => {
-            left.name().cmp(right.name())
+            left.name().cmp(right.name()).then_with(|| left.module().cmp(right.module()))
         }
         (Value::False | Value::True, Value::False | Value::True) => {
             matches!(left, Value::True).cmp(&matches!(right, Value::True))

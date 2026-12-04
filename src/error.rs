@@ -120,30 +120,29 @@ pub(crate) enum Fault {
     CannotList(String, io::Error),
     CircularLoad(String),
     NotAModule(Culprit),
-    NotPlain(Culprit),
     NoModule(Culprit, Culprit),
     Missing(Culprit),
     NoModulePath(Culprit),
     RefusedModulePath(String),
     NoFile(Culprit),
     RegisteredFile(Culprit),
-    LateRequire,
+    Late(&'static str),
+    ShadowTwice,
+    NotCores(Culprit),
     NameGiven(Culprit, String),
     Malformed(Culprit),
     NotAName(Culprit),
     Unnameable(Culprit),
-    LocalFullName(&'static str, Culprit),
     Foreign(Culprit),
+    CoreName(Culprit),
     ReservedModule(Culprit),
     NotEntered(Culprit),
-    PlainReserved(Culprit),
-    UsedAsCores(Culprit),
     Constant(Culprit),
     RestAndKeywords(&'static str),
     RestInMethod,
     NoMethods(Culprit),
-    NoMethod(Culprit, String),
-    NeitherCloser(Culprit, String),
+    NoMethod(Culprit, Culprit),
+    NeitherCloser(Culprit, Box<[Culprit; 3]>),
     MethodCount(Culprit, usize),
     NamedTwice(Culprit),
     DefinedTwice(Culprit),
@@ -182,7 +181,7 @@ pub(crate) enum Fault {
     CircularGroup(Culprit),
     NotOfNumbers(Culprit),
     RecordTooLarge(Culprit),
-    NotA(String, Culprit),
+    NotA(Culprit, Culprit),
     InField(Box<Fault>, Culprit),
     BigField(Culprit),
     NoRoom(&'static str, Culprit),
@@ -284,21 +283,20 @@ impl Fault {
             Self::CannotLoad(..)
             | Self::CircularLoad(_)
             | Self::NotAModule(_)
-            | Self::NotPlain(_)
             | Self::NoModule(..)
             | Self::Missing(_)
             | Self::NoModulePath(_)
             | Self::RefusedModulePath(_)
             | Self::NoFile(_)
             | Self::RegisteredFile(_)
-            | Self::LateRequire
+            | Self::Late(_)
+            | Self::ShadowTwice
             | Self::NameGiven(..)
             | Self::ReservedModule(_)
             | Self::NotEntered(_) => ErrorKind::Module,
             Self::TooDeep
             | Self::Malformed(_)
             | Self::NotAName(_)
-            | Self::LocalFullName(..)
             | Self::Constant(_)
             | Self::RestAndKeywords(_)
             | Self::RestInMethod
@@ -310,8 +308,7 @@ impl Fault {
             | Self::QuotedMarker(_)
             | Self::Untyped(_) => ErrorKind::Form,
             Self::Foreign(_)
-            | Self::PlainReserved(_)
-            | Self::UsedAsCores(_)
+            | Self::CoreName(_)
             | Self::NoMethods(_)
             | Self::MethodCount(..)
             | Self::DefinedTwice(_)
@@ -323,7 +320,9 @@ impl Fault {
             | Self::CoreGroup(_)
             | Self::CircularGroup(_)
             | Self::BelowOne(_) => ErrorKind::Definition,
-            Self::UndefinedVariable(_) | Self::UndefinedFunction(_) | Self::Private(_) => ErrorKind::Undefined,
+            Self::UndefinedVariable(_) | Self::UndefinedFunction(_) | Self::Private(_) | Self::NotCores(_) => {
+                ErrorKind::Undefined
+            }
             Self::ArgumentCount(_)
             | Self::NotAKeyword(_)
             | Self::NoKeywordValue(_)
@@ -515,29 +514,31 @@ impl Display for Fault {
             Self::NotAModule(name) => {
                 write!(f, "module names begin with a letter and hold only a-z, 0-9 and -: {name}")
             }
-            Self::NotPlain(name) => write!(f, "another module's name needs its #: #{name}"),
             Self::NoModule(module, name) => write!(f, "no module {module}: {name}"),
             Self::Missing(module) => write!(f, "no module {module}"),
             Self::NoModulePath(module) => write!(f, "no module path: {module}"),
             Self::RefusedModulePath(refused) => f.write_str(refused),
             Self::NoFile(path) => write!(f, "relative path with no file: {path}"),
             Self::RegisteredFile(module) => write!(f, "registered and a file: {module}"),
-            Self::LateRequire => f.write_str("require after another form"),
+            Self::Late(form) => write!(f, "{form} after another form"),
+            Self::ShadowTwice => f.write_str("shadow twice in one unit"),
+            Self::NotCores(name) => write!(f, "not core's: {name}"),
             Self::NameGiven(name, module) => write!(f, "{name} already names module {module}"),
             Self::Malformed(form) => write!(f, "malformed {form}"),
             Self::NotAName(value) | Self::Unnameable(value) => write!(f, "not a name: {value}"),
-            Self::LocalFullName(local, name) => write!(f, "{local} can't take a full name: {name}"),
             Self::Foreign(name) => write!(f, "another module's name: {name}"),
+            Self::CoreName(name) => write!(f, "core's name: {name}"),
             Self::ReservedModule(name) => write!(f, "reserved name: {name}"),
             Self::NotEntered(name) => write!(f, "not loaded: {name}"),
             Self::Constant(name) => write!(f, "constant: {name}"),
-            Self::UsedAsCores(name) => write!(f, "already used as core's: {name}, write #/{name} there"),
-            Self::PlainReserved(name) => write!(f, "reserved name: {name}, write #{name} to define your own"),
             Self::RestAndKeywords(form) => write!(f, "a rest and keywords in one {form}"),
             Self::RestInMethod => f.write_str("a rest parameter in a method"),
             Self::NoMethods(name) => write!(f, "no methods: {name}"),
             Self::NoMethod(name, types) => write!(f, "no method: {name} of {types}"),
-            Self::NeitherCloser(name, clash) => write!(f, "{name} of {clash} is closer"),
+            Self::NeitherCloser(name, clash) => {
+                let [types, group, other] = &**clash;
+                write!(f, "{name} of {types}: neither {group} nor {other} is closer")
+            }
             Self::MethodCount(name, count) => {
                 write!(f, "methods of {name} take {count} argument{}", if *count == 1 { "" } else { "s" })
             }

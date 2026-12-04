@@ -111,7 +111,7 @@ fn accumulating_gives_what_copying_would() {
             "(50 1 7)",
         ),
         (
-            "(fn fill (v n) (if (= n 0) v (fill (put v (- n 1) n) (- n 1)))) (fill (vector :int8 5) 5)",
+            "(fn filled (v n) (if (= n 0) v (filled (put v (- n 1) n) (- n 1)))) (filled (vector :int8 5) 5)",
             "[:int8 1 2 3 4 5]",
         ),
         ("(let ((v (vector :int8 3))) (list (reduce (fn (v i) (put v i 7)) 3 v) v))", "([:int8 7 7 7] [:int8 0 1 2])"),
