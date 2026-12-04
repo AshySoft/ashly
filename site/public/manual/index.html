@@ -200,7 +200,7 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">#[user/point :x 1 :y 2]</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">get</span><span> (point </span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 1</span><span style="color: #ABC4F9;"> :y</span><span style="color: #F6AB6B;"> 2</span><span>)</span><span style="color: #ABC4F9;"> :x</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">1</span></span></code></pre>
-<p>Functions and streams are values too. Neither can be written back as text, so they print in angle brackets:</p>
+<p>Functions and streams are values too. Neither can be written back as text, so they print in brackets:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (x) x)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#[function]</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">stream</span><span style="color: #F6AB6B;"> 3</span><span>)</span></span>
@@ -302,7 +302,7 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">false</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">symbol</span><span style="color: #83DC97;"> &quot;a b&quot;</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #F75D59;">1:1: not a name: &quot;a b&quot;</span></span></code></pre><h2 id="variables"><a class="zola-anchor" href="#variables" aria-label="Anchor link for: variables">Constants and Variables</a></h2>
-<p><a href="https://ashyo-ai.github.io/ashly/core-reference/#const"><code>const</code></a> gives a name to a value for the whole file. Code written below it uses the value in place of the name, and <code>set</code> refuses to change it:</p>
+<p><a href="https://ashyo-ai.github.io/ashly/core-reference/#const"><code>const</code></a> gives a name to a value for the module. Code written below it uses the value in place of the name, and <code>set</code> refuses to change it:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> gold 100</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/gold</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">+</span><span> gold </span><span style="color: #F6AB6B;">50</span><span>)</span></span>

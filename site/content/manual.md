@@ -200,7 +200,7 @@ user> (get (point :x 1 :y 2) :x)
 1
 ```
 
-Functions and streams are values too. Neither can be written back as text, so they print in angle brackets:
+Functions and streams are values too. Neither can be written back as text, so they print in brackets:
 
 ```ashly-repl
 user> (fn (x) x)
@@ -378,7 +378,7 @@ user> (symbol "a b")
 
 ## Constants and Variables {#variables}
 
-[`const`](@/core-reference.md#const) gives a name to a value for the whole file. Code written below it uses the value in place of the name, and `set` refuses to change it:
+[`const`](@/core-reference.md#const) gives a name to a value for the module. Code written below it uses the value in place of the name, and `set` refuses to change it:
 
 ```ashly-repl
 user> (const gold 100)
