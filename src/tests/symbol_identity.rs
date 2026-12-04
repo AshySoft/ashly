@@ -206,10 +206,10 @@ fn a_shadowed_name_is_the_modules_own_symbol_and_core_s_stays_apart() {
 fn a_symbol_the_host_holds_is_the_same_symbol_when_it_comes_back() {
     let mut interpreter = host();
     let mine = interpreter.call(A_MODULE, "tag", &[]).unwrap();
-    assert_eq!(called(&mut interpreter, A_MODULE, "same?", &[mine.clone()]), "true");
+    assert_eq!(called(&mut interpreter, A_MODULE, "same?", std::slice::from_ref(&mine)), "true");
     assert_eq!(called(&mut interpreter, None, "user-same?", &[mine]), "false");
     let users = interpreter.load("'k").unwrap();
-    assert_eq!(called(&mut interpreter, None, "user-same?", &[users.clone()]), "true");
+    assert_eq!(called(&mut interpreter, None, "user-same?", std::slice::from_ref(&users)), "true");
     assert_eq!(called(&mut interpreter, A_MODULE, "same?", &[users]), "false");
 }
 
@@ -218,7 +218,7 @@ fn a_gensym_or_keyword_the_host_holds_comes_back_as_itself() {
     let mut interpreter = host();
     let fresh = interpreter.load("(gensym)").unwrap();
     let other = interpreter.load("(gensym)").unwrap();
-    let echoed = interpreter.call(A_MODULE, "echo", &[fresh.clone()]).unwrap();
+    let echoed = interpreter.call(A_MODULE, "echo", std::slice::from_ref(&fresh)).unwrap();
     assert_eq!(called(&mut interpreter, A_MODULE, "same-pair?", &[fresh.clone(), echoed]), "true");
     assert_eq!(called(&mut interpreter, A_MODULE, "same-pair?", &[fresh, other]), "false");
     let made = interpreter.keyword("k").unwrap();
@@ -235,14 +235,17 @@ fn a_symbol_inside_a_list_or_table_the_host_holds_comes_back_whole() {
     let first = listed.elements().unwrap().remove(0);
     assert_eq!(called(&mut interpreter, A_MODULE, "same?", &[first]), "true");
     let table = HostValue::table([(mine.clone(), HostValue::from(1)), (users.clone(), HostValue::from(2))]).unwrap();
-    assert_eq!(called(&mut interpreter, A_MODULE, "lookup", &[table.clone()]), "(1 true)");
+    assert_eq!(called(&mut interpreter, A_MODULE, "lookup", std::slice::from_ref(&table)), "(1 true)");
     assert_eq!(table.lookup(&mine).unwrap().and_then(|value| value.as_integer()), Some(1));
     assert_eq!(table.lookup(&users).unwrap().and_then(|value| value.as_integer()), Some(2));
-    let made = interpreter.call(A_MODULE, "table-of", &[users.clone()]).unwrap();
+    let made = interpreter.call(A_MODULE, "table-of", std::slice::from_ref(&users)).unwrap();
     assert_eq!(made.lookup(&mine).unwrap().and_then(|value| value.as_integer()), Some(1));
     assert_eq!(made.lookup(&users).unwrap().and_then(|value| value.as_integer()), Some(2));
     let keys: Vec<HostValue> = made.pairs().unwrap().into_iter().map(|(key, _)| key).collect();
-    let found = keys.iter().map(|key| called(&mut interpreter, A_MODULE, "same?", &[key.clone()])).collect::<Vec<_>>();
+    let found = keys
+        .iter()
+        .map(|key| called(&mut interpreter, A_MODULE, "same?", std::slice::from_ref(key)))
+        .collect::<Vec<_>>();
     assert_eq!(found, ["true", "false"]);
 }
 
@@ -253,7 +256,7 @@ fn a_symbol_the_host_makes_by_name_is_the_one_the_reader_gives() {
     assert_eq!(called(&mut interpreter, A_MODULE, "x?", &[exported]), "true");
     assert!(interpreter.symbol(A_MODULE, "k").is_err());
     let users = interpreter.symbol(None, "k").unwrap();
-    assert_eq!(called(&mut interpreter, None, "user-same?", &[users.clone()]), "true");
+    assert_eq!(called(&mut interpreter, None, "user-same?", std::slice::from_ref(&users)), "true");
     assert_eq!(called(&mut interpreter, A_MODULE, "same?", &[users]), "false");
     let core = interpreter.symbol(None, "map").unwrap();
     assert_eq!(called(&mut interpreter, A_MODULE, "map?", &[core]), "true");
