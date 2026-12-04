@@ -27,7 +27,8 @@ pub struct Position {
 
 #[derive(Debug)]
 pub struct Error {
-    fault: Fault,
+    message: String,
+    unfinished: bool,
     kind: ErrorKind,
     pub position: Position,
     pub trace: Vec<Position>,
@@ -256,8 +257,8 @@ impl Fault {
     }
 
     pub(crate) fn at(self, position: Position) -> Error {
-        let kind = self.kind();
-        Error { fault: self, kind, position, trace: Vec::new(), paths: Vec::new() }
+        let (kind, unfinished, message) = (self.kind(), self.is_unfinished(), self.to_string());
+        Error { message, unfinished, kind, position, trace: Vec::new(), paths: Vec::new() }
     }
 
     pub(crate) fn read_at(self, position: Position) -> Error {
@@ -434,11 +435,11 @@ impl Error {
     }
 
     pub fn message(&self) -> String {
-        self.fault.to_string()
+        self.message.clone()
     }
 
     pub fn is_unfinished(&self) -> bool {
-        self.fault.is_unfinished()
+        self.unfinished
     }
 
     pub(crate) fn with_kind(mut self, kind: ErrorKind) -> Self {
@@ -646,7 +647,7 @@ impl Display for Fault {
 
 impl Display for Error {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", located(self.position, &self.paths), self.fault)?;
+        write!(f, "{}: {}", located(self.position, &self.paths), self.message)?;
         for &at in self.trace.iter().take(SHOWN_CROSSINGS) {
             write!(f, "\n  called from {}", located(at, &self.paths))?;
         }

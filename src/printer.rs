@@ -23,11 +23,24 @@ const WIDTH: usize = 100;
 pub(crate) const QUOTA: usize = 10_000;
 
 #[derive(Debug)]
-pub struct Culprit(String);
+pub struct Culprit(Blamed);
+
+#[derive(Debug)]
+pub(crate) enum Blamed {
+    Text(String),
+    Value(Value),
+}
 
 impl Display for Culprit {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        match &self.0 {
+            Blamed::Text(text) => f.write_str(text),
+            Blamed::Value(value) => {
+                let mut out = Out::new(false);
+                let _ = out.part(&Part::Value(Cow::Borrowed(value)), true, 0);
+                f.write_str(&out.text)
+            }
+        }
     }
 }
 
@@ -164,9 +177,7 @@ pub(crate) fn grouped(count: usize) -> Value {
 }
 
 pub(crate) fn culprit(culprit: impl Named) -> Culprit {
-    let mut out = Out::new(false);
-    let _ = culprit.named(&mut out);
-    Culprit(out.text)
+    Culprit(culprit.blamed())
 }
 
 pub(crate) fn shown_print(value: &Value, end: &str, left: usize) -> (String, Option<usize>) {
@@ -208,41 +219,40 @@ impl Display for Shown<'_> {
 }
 
 pub(crate) trait Named {
-    fn named(&self, out: &mut Out) -> Result<(), Stop>;
+    fn blamed(&self) -> Blamed;
 }
 
 impl Named for Value {
-    fn named(&self, out: &mut Out) -> Result<(), Stop> {
-        out.part(&Part::Value(Cow::Borrowed(self)), true, 0)
+    fn blamed(&self) -> Blamed {
+        Blamed::Value(self.clone())
     }
 }
 
 impl<T: Named + ?Sized> Named for &T {
-    fn named(&self, out: &mut Out) -> Result<(), Stop> {
-        (**self).named(out)
+    fn blamed(&self) -> Blamed {
+        (**self).blamed()
     }
 }
 
 impl<T: Named + ?Sized> Named for &mut T {
-    fn named(&self, out: &mut Out) -> Result<(), Stop> {
-        (**self).named(out)
+    fn blamed(&self) -> Blamed {
+        (**self).blamed()
     }
 }
 
 impl Named for Symbol {
-    fn named(&self, out: &mut Out) -> Result<(), Stop> {
-        if !self.is_interned() {
-            out.put(UNINTERNED)?;
-        }
-        out.put(self.name())
+    fn blamed(&self) -> Blamed {
+        Blamed::Value(Value::Symbol(self.clone()))
     }
 }
 
 macro_rules! named_by_text {
     ($($kind:ty),*) => {
         $(impl Named for $kind {
-            fn named(&self, out: &mut Out) -> Result<(), Stop> {
-                out.put(&self.to_string())
+            fn blamed(&self) -> Blamed {
+                let mut out = Out::new(false);
+                let _ = out.put(&self.to_string());
+                Blamed::Text(out.text)
             }
         })*
     };
