@@ -412,12 +412,20 @@ The ashly names check keeps them current.")
   "A regular expression matching a `shadow' form, its `:as' name in group 1.")
 
 (defconst ashly--definition
-  (concat "\\(?:\\(?:fn\\|macro\\|method\\|record\\)[ \t\n]+\\(?1:" ashly--name "\\)"
+  (concat "\\(?:\\(?:\\(?3:fn\\)\\|macro\\|method\\|record\\)[ \t\n]+\\(?1:" ashly--name "\\)"
           "\\|record[ \t\n]+([ \t\n]*\\(?2:" ashly--name "\\)"
           "\\(?:[ \t\n]+:maker[ \t\n]+\\(?1:" ashly--name "\\)\\)?[ \t\n]*)\\)")
   "A regular expression matching a definition after its parenthesis and prefix.
 The name of the operator it defines is in group 1, or in group 2 for a
-record whose name is written in a list without a maker.")
+record whose name is written in a list without a maker.  Group 3 holds
+`fn', whose name alone is a reference rather than a definition.")
+
+(defun ashly--closes-after-p (position)
+  "Whether the list around POSITION ends after it, past blanks and comments."
+  (save-excursion
+    (goto-char position)
+    (forward-comment (buffer-size))
+    (eq (char-after) ?\))))
 
 (defconst ashly--core-macro-call
   (concat "(" ashly--module-prefix "?\\(" (regexp-opt ashly-core-macros) "\\)\\_>")
@@ -452,7 +460,8 @@ record whose name is written in a list without a maker.")
           (let ((head (concat "(" (and prefix (concat "\\(?:" (regexp-quote prefix) "\\)?")))))
             (goto-char (point-min))
             (while (re-search-forward (concat head ashly--definition) nil t)
-              (unless (save-excursion (nth 8 (syntax-ppss (match-beginning 0))))
+              (unless (or (save-excursion (nth 8 (syntax-ppss (match-beginning 0))))
+                          (and (match-beginning 3) (ashly--closes-after-p (match-end 1))))
                 (push (or (match-string-no-properties 1) (match-string-no-properties 2)) names)))
             (goto-char (point-min))
             (while (re-search-forward (concat head "flet\\_>") nil t)
@@ -718,8 +727,12 @@ the part of a binding it is: `params', `binding', `bindings', `function',
   "A regular expression matching a core constant's name, any prefix in group 1.")
 
 (defun ashly--match-definition-form (limit)
-  "Find the next evaluated function definition before LIMIT."
-  (ashly--match-core-call ashly--definition-form limit))
+  "Find the next evaluated function definition before LIMIT.
+A name alone after `fn' is a reference to a function, not a definition."
+  (let ((found nil))
+    (while (and (not found) (ashly--match-core-call ashly--definition-form limit))
+      (setq found (not (and (equal (match-string 2) "fn") (ashly--closes-after-p (match-end 3))))))
+    found))
 
 (defun ashly--match-constant-form (limit)
   "Find the next evaluated constant definition before LIMIT."

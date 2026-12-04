@@ -294,6 +294,15 @@
   (should (eq (ashly-tests-face-at "(fn (x) x)" "fn") 'font-lock-keyword-face))
   (should-not (ashly-tests-face-at "(fn (x) x)" "x")))
 
+(ert-deftest ashly-highlights-the-name-fn-refers-to-as-after-a-hash-and-quote ()
+  (dolist (name '("twice" "first" "os:time" "int64-max" "true"))
+    (let ((faces (ashly-tests-faces-of (format "(list (fn %s) #'%s)" name name) name)))
+      (should (equal (car faces) (cadr faces)))))
+  (should (equal (ashly-tests-faces-of "(fn first) (first 1)" "first") '(nil ashly-core-function-face)))
+  (should-not (ashly-tests-face-at "(list (fn twice ; the function\n))" "twice"))
+  (should (eq (ashly-tests-face-at "(list (fn twice))" "fn") 'font-lock-keyword-face))
+  (should (eq (ashly-tests-face-at "(fn twice\n  (x) x)" "twice") 'ashly-definition-face)))
+
 (defun ashly-tests-indented (text)
   "TEXT with every line indented as `ashly-mode' indents it."
   (ashly-tests-with-text (replace-regexp-in-string "^ +" "" text)
