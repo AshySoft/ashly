@@ -404,21 +404,28 @@ The ashly names check keeps them current.")
       symbol-end)
   "A regular expression matching a number as the reader reads one.")
 
+(defconst ashly--module-prefix "\\([^][(){}\"'`,; \t\n:#]+:\\)"
+  "A regular expression matching a module's name and its colon, in group 1.")
+
+(defconst ashly--shadow-form
+  (concat "(shadow\\_>[ \t\n]+([^()]*)[ \t\n]+:as[ \t\n]+\\(" ashly--name "\\)")
+  "A regular expression matching a `shadow' form, its `:as' name in group 1.")
+
 (defconst ashly--definition
-  (concat "(\\(?:\\(?:fn\\|macro\\|method\\|record\\)[ \t\n]+\\(?1:" ashly--name "\\)"
+  (concat "\\(?:\\(?:fn\\|macro\\|method\\|record\\)[ \t\n]+\\(?1:" ashly--name "\\)"
           "\\|record[ \t\n]+([ \t\n]*\\(?2:" ashly--name "\\)"
           "\\(?:[ \t\n]+:maker[ \t\n]+\\(?1:" ashly--name "\\)\\)?[ \t\n]*)\\)")
-  "A regular expression matching a definition.
+  "A regular expression matching a definition after its parenthesis and prefix.
 The name of the operator it defines is in group 1, or in group 2 for a
 record whose name is written in a list without a maker.")
 
 (defconst ashly--core-macro-call
-  (concat "(\\(" (regexp-opt ashly-core-macros) "\\)\\_>")
-  "A regular expression matching a call of core's macro.")
+  (concat "(" ashly--module-prefix "?\\(" (regexp-opt ashly-core-macros) "\\)\\_>")
+  "A regular expression matching a call of core's macro, any prefix in group 1.")
 
 (defconst ashly--core-function-call
-  (concat "(\\(" (regexp-opt ashly-core-functions) "\\)\\_>")
-  "A regular expression matching a call of core's function.")
+  (concat "(" ashly--module-prefix "?\\(" (regexp-opt ashly-core-functions) "\\)\\_>")
+  "A regular expression matching a call of core's function, any prefix in group 1.")
 
 (defvar-local ashly--own-names nil
   "The names the buffer's `fn', `macro', `method' and `record' forms define.")
@@ -426,36 +433,51 @@ record whose name is written in a list without a maker.")
 (defvar-local ashly--flet-scopes nil
   "Each `flet' in the buffer as its start, its end and the names it binds.")
 
+(defvar-local ashly--core-prefix nil
+  "The name the buffer's `shadow' gives core, with its colon, or nil.")
+
 (defvar-local ashly--own-names-tick nil
   "The `buffer-chars-modified-tick' at which `ashly--own-names' was found.")
 
 (defun ashly--own-names ()
   "The names the buffer defines, which its plain names mean in place of core's."
   (unless (eql ashly--own-names-tick (buffer-chars-modified-tick))
-    (let ((names nil) (scopes nil))
+    (let ((names nil) (scopes nil) (prefix nil))
       (save-excursion
         (save-match-data
           (goto-char (point-min))
-          (while (re-search-forward ashly--definition nil t)
+          (while (and (not prefix) (re-search-forward ashly--shadow-form nil t))
             (unless (save-excursion (nth 8 (syntax-ppss (match-beginning 0))))
-              (push (or (match-string-no-properties 1) (match-string-no-properties 2)) names)))
-          (goto-char (point-min))
-          (while (re-search-forward "(flet\\_>" nil t)
-            (let ((open (match-beginning 0)))
-              (unless (save-excursion (nth 8 (syntax-ppss open)))
-                (let ((bound (ashly--flet-names open))
-                      (close (or (ignore-errors (scan-sexps open 1)) (point-max))))
-                  (when bound
-                    (push (list open close bound) scopes))))))))
+              (setq prefix (concat (match-string-no-properties 1) ":"))))
+          (let ((head (concat "(" (and prefix (concat "\\(?:" (regexp-quote prefix) "\\)?")))))
+            (goto-char (point-min))
+            (while (re-search-forward (concat head ashly--definition) nil t)
+              (unless (save-excursion (nth 8 (syntax-ppss (match-beginning 0))))
+                (push (or (match-string-no-properties 1) (match-string-no-properties 2)) names)))
+            (goto-char (point-min))
+            (while (re-search-forward (concat head "flet\\_>") nil t)
+              (let ((open (match-beginning 0)))
+                (unless (save-excursion (nth 8 (syntax-ppss open)))
+                  (let ((bound (ashly--flet-names open))
+                        (close (or (ignore-errors (scan-sexps open 1)) (point-max))))
+                    (when bound
+                      (push (list open close bound) scopes)))))))))
       (setq names (sort (delete-dups names) #'string<))
       (when (and ashly--own-names-tick
                  (not (and (equal names ashly--own-names)
+                           (equal prefix ashly--core-prefix)
                            (equal (mapcar #'caddr scopes) (mapcar #'caddr ashly--flet-scopes)))))
         (run-at-time 0 nil #'ashly--refontify (current-buffer)))
       (setq ashly--own-names names
             ashly--flet-scopes scopes
+            ashly--core-prefix prefix
             ashly--own-names-tick (buffer-chars-modified-tick))))
   ashly--own-names)
+
+(defun ashly--core-prefix ()
+  "The name the buffer's `shadow' gives core, with its colon, or nil."
+  (ashly--own-names)
+  ashly--core-prefix)
 
 (defun ashly--refontify (buffer)
   "Highlight BUFFER again, its own names having changed."
@@ -492,12 +514,16 @@ record whose name is written in a list without a maker.")
 
 (defun ashly--match-core-call (regexp limit)
   "Find the next call before LIMIT that REGEXP matches and that reaches core.
-It does unless the buffer defines its name or a `flet' around the call binds it."
+A name after the buffer's `shadow' prefix always does, and one after another
+module's never does.  A plain one does unless the buffer defines it or a
+`flet' around the call binds it."
   (let ((own (ashly--own-names)) (found nil))
     (while (and (not found) (re-search-forward regexp limit t))
       (setq found (and (ashly--evaluated-p (match-beginning 0))
-                       (not (or (member (match-string 1) own)
-                                (ashly--flet-binds-p (match-string 1) (match-beginning 0)))))))
+                       (if (match-beginning 1)
+                           (equal (match-string 1) (ashly--core-prefix))
+                         (not (or (member (match-string 2) own)
+                                  (ashly--flet-binds-p (match-string 2) (match-beginning 0))))))))
     found))
 
 (defun ashly--match-core-macro (limit)
@@ -539,9 +565,12 @@ With KEYWORD, whether it is that one."
 
 (defun ashly--form-name (head open)
   "HEAD as the special form it names in the list at OPEN, else nil.
-It names one unless the file defines it or an `flet' around OPEN binds it."
-  (unless (or (member head (ashly--own-names)) (ashly--flet-binds-p head open))
-    head))
+After the buffer's `shadow' prefix it always names one, and plainly unless
+the file defines it or an `flet' around OPEN binds it."
+  (let ((prefix (ashly--core-prefix)))
+    (cond ((and prefix (string-prefix-p prefix head)) (substring head (length prefix)))
+          ((or (member head (ashly--own-names)) (ashly--flet-binds-p head open)) nil)
+          (t head))))
 
 (defun ashly--child-context (context open child)
   "The context of the form at CHILD in the list at OPEN, whose own is CONTEXT."
@@ -659,37 +688,30 @@ the part of a binding it is: `params', `binding', `bindings', `function',
   "Whether the form at POSITION is evaluated."
   (eq (ashly--inner (ashly--context position)) 'code))
 
-(defun ashly--match-evaluated (regexp limit)
-  "Find the next match of REGEXP before LIMIT that is evaluated."
-  (let ((found nil))
-    (while (and (not found) (re-search-forward regexp limit t))
-      (setq found (ashly--evaluated-p (match-beginning 0))))
-    found))
-
 (defconst ashly--definition-form
-  (concat "(\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  (concat "(" ashly--module-prefix "?\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
   "A regular expression matching a function's definition and its name.")
 
 (defconst ashly--constant-form
-  (concat "(\\(const\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  (concat "(" ashly--module-prefix "?\\(const\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
   "A regular expression matching a constant's definition and its name.")
 
 (defconst ashly--type-form
-  (concat "(\\(record\\|type-group\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  (concat "(" ashly--module-prefix "?\\(record\\|type-group\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
   "A regular expression matching a type's definition and its name.")
 
 (defconst ashly--record-form
-  (concat "(\\(record\\)\\_>[ \t\n]+([ \t\n]*\\(" ashly--name "\\)"
+  (concat "(" ashly--module-prefix "?\\(record\\)\\_>[ \t\n]+([ \t\n]*\\(" ashly--name "\\)"
           "\\(?:[ \t\n]+:maker[ \t\n]+\\(" ashly--name "\\)\\)?")
   "A regular expression matching a record's name written in a list and its maker.")
 
 (defconst ashly--special-form
-  (concat "(\\(" (regexp-opt (append ashly-special-forms ashly-defining-forms)) "\\)\\_>")
-  "A regular expression matching a special or defining form.")
+  (concat "(" ashly--module-prefix "?\\(" (regexp-opt (append ashly-special-forms ashly-defining-forms)) "\\)\\_>")
+  "A regular expression matching a special or defining form, any prefix in group 1.")
 
 (defconst ashly--core-constant
-  (concat "\\_<\\(" (regexp-opt ashly-core-constants) "\\)\\_>")
-  "A regular expression matching a core constant's name.")
+  (concat "\\_<" ashly--module-prefix "?\\(" (regexp-opt ashly-core-constants) "\\)\\_>")
+  "A regular expression matching a core constant's name, any prefix in group 1.")
 
 (defun ashly--match-definition-form (limit)
   "Find the next evaluated function definition before LIMIT."
@@ -712,8 +734,13 @@ the part of a binding it is: `params', `binding', `bindings', `function',
   (ashly--match-core-call ashly--special-form limit))
 
 (defun ashly--match-core-constant (limit)
-  "Find the next core constant read as a value before LIMIT."
-  (ashly--match-evaluated ashly--core-constant limit))
+  "Find the next core constant read as a value before LIMIT.
+It is written plainly or after the buffer's `shadow' prefix."
+  (let ((found nil))
+    (while (and (not found) (re-search-forward ashly--core-constant limit t))
+      (setq found (and (or (not (match-beginning 1)) (equal (match-string 1) (ashly--core-prefix)))
+                       (ashly--evaluated-p (match-beginning 0)))))
+    found))
 
 (defalias 'ashly--syntax-propertize
   (syntax-propertize-rules ("\\(#\\)\"" (1 "'")))
@@ -721,17 +748,17 @@ the part of a binding it is: `params', `binding', `bindings', `function',
 
 (defconst ashly-font-lock-keywords
   `(("\\(#\\)\"" (1 'font-lock-string-face))
-    (ashly--match-definition-form (1 'font-lock-keyword-face) (2 'ashly-definition-face))
-    (ashly--match-constant-form (1 'font-lock-keyword-face) (2 'font-lock-constant-face))
-    (ashly--match-type-form (1 'font-lock-keyword-face) (2 'font-lock-type-face))
-    (ashly--match-record-form (1 'font-lock-keyword-face) (2 'font-lock-type-face) (3 'ashly-definition-face nil t))
-    (ashly--match-special-form (1 'font-lock-keyword-face))
-    (ashly--match-core-macro (1 'font-lock-keyword-face))
-    (ashly--match-core-function (1 'ashly-core-function-face))
-    (ashly--match-core-constant (1 'font-lock-constant-face))
+    (ashly--match-definition-form (2 'font-lock-keyword-face) (3 'ashly-definition-face))
+    (ashly--match-constant-form (2 'font-lock-keyword-face) (3 'font-lock-constant-face))
+    (ashly--match-type-form (2 'font-lock-keyword-face) (3 'font-lock-type-face))
+    (ashly--match-record-form (2 'font-lock-keyword-face) (3 'font-lock-type-face) (4 'ashly-definition-face nil t))
+    (ashly--match-special-form (2 'font-lock-keyword-face))
+    (ashly--match-core-macro (2 'font-lock-keyword-face))
+    (ashly--match-core-function (2 'ashly-core-function-face))
+    (ashly--match-core-constant (2 'font-lock-constant-face))
     (,(regexp-opt '("true" "false") 'symbols) (0 'font-lock-constant-face))
     ("\\_<:[^][(){}\"'`,; \t\n]+" (0 'font-lock-builtin-face))
-    ("\\_<\\([^][(){}\"'`,; \t\n:#]+:\\)[^][(){}\"'`,; \t\n]" (1 'ashly-module-face))
+    (,(concat "\\_<" ashly--module-prefix "[^][(){}\"'`,; \t\n]") (1 'ashly-module-face))
     (,ashly--number (0 'font-lock-number-face))
     ("[^ \t\n(]\\(\\.\\.\\.\\)\\_>" (1 'font-lock-keyword-face)))
   "Highlighting of `ashly-mode'.")
