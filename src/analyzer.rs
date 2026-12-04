@@ -5,12 +5,13 @@ use std::{iter, mem, ptr};
 
 use crate::builtins::{self, Builtin, compute};
 use crate::error::{CORE_SOURCE, Error, ErrorKind, Fault, Position, is_core};
+use crate::files::wanted;
 use crate::host::Defined;
 use crate::methods::{Signature, Wanted, alike};
-use crate::modules::{self, CORE, Claim};
+use crate::modules::{self, CORE};
 use crate::numbers::is_negative;
-use crate::printer::{Culprit, culprit, is_vector, short_form};
-use crate::reader::{DEPTH_LIMIT, DOTS, VECTOR};
+use crate::printer::{Culprit, culprit, is_vector, marker, short_form};
+use crate::reader::{DEPTH_LIMIT, DOTS, RECENT, VECTOR};
 use crate::record::{BYTES_LIMIT, Constructor, Fallback, Field, Held, Plan, Type, gathered};
 use crate::table::Table;
 use crate::value::{Cons, Float, Spot, Symbol, Value};
@@ -305,6 +306,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn export(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
+        self.interpreter.unit.begun = true;
         let names: Vec<&Value> = items(&cell.rest).collect();
         if names.is_empty() {
             return malformed("export", at);
@@ -325,57 +327,29 @@ impl<'a> Analyzer<'a> {
 
     fn require(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
         let parts: Vec<&Value> = items(&cell.rest).collect();
-        let Some((&name, options)) = parts.split_first() else { return malformed("require", at) };
-        let (mut short, mut reload) = (None, None);
-        for option in options.chunks(2) {
-            match option {
-                [Value::Keyword(key), Value::Symbol(nickname)] if key.name() == "as" && short.is_none() => {
-                    short = Some(nickname);
-                }
-                [Value::Keyword(key), value @ (Value::True | Value::False)]
-                    if key.name() == "reload" && reload.is_none() =>
-                {
-                    reload = Some(matches!(value, Value::True));
-                }
-                _ => return malformed("require", at),
-            }
+        let (path, given) = match parts.as_slice() {
+            [path] => (*path, None),
+            [path, Value::Keyword(key), Value::Symbol(name)] if key.name() == "as" => (*path, Some(name.name())),
+            _ => return malformed("require", at),
+        };
+        let Some((space, path)) = wanted(path) else { return malformed("require", at) };
+        if self.interpreter.unit.begun {
+            return fail(Fault::LateRequire, at);
         }
-        let Value::Symbol(name) = name else { return fail(Fault::NotAModule(culprit(name)), at) };
-        let module = name.name();
-        if modules::is_standard(module) {
-            if !self.interpreter.is_loadable(module) {
-                return fail(Fault::NotStandard(culprit(module)), at);
-            }
-        } else if module.starts_with(modules::SHARED) {
-            if !modules::is_shared(module) {
-                return fail(Fault::NotAModule(culprit(module)), at);
-            }
-            placed(modules::no_device(module), at)?;
-        } else {
-            placed(modules::module_named(module), at)?;
+        let path = path.name();
+        let (module, file) = placed(self.interpreter.find(space, path, self.source), at)?;
+        let name = given.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path));
+        if !modules::is_part(name) {
+            return fail(Fault::NotAModule(culprit(name)), at);
         }
-        let writer = Rc::clone(&self.interpreter.module(self.source).name);
-        placed(self.interpreter.may_name(&writer, module), at)?;
-        let nickname = short.map(Symbol::name);
-        if let Some(nickname) = nickname
-            && !modules::is_part(nickname)
-        {
-            return fail(Fault::NotAModule(culprit(nickname)), at);
-        }
-        let shorts = &self.interpreter.module(self.source).shorts;
-        let claim = nickname.map(|nickname| shorts.claim(nickname, module)).transpose();
-        let claim = placed(claim, at)?;
-        if reload == Some(true) {
-            self.interpreter.unload(module);
+        if !self.interpreter.unit.names.insert(name.to_owned()) {
+            let named = self.interpreter.module(self.source).shorts.get(name).map_or("", |module| &**module);
+            return fail(Fault::NameGiven(culprit(name), modules::shown_module(named).to_owned()), at);
         }
         self.descend(at)?;
-        self.interpreter.load_file(module, at, self.depth)?;
+        self.interpreter.load_once(&module, file, at, self.depth)?;
         self.depth -= 1;
-        let shorts = &mut self.interpreter.module_mut(self.source).shorts;
-        shorts.loads(module);
-        if let (Some(nickname), Some(Claim::Give)) = (nickname, claim) {
-            shorts.give(nickname, module);
-        }
+        self.interpreter.module_mut(self.source).shorts.give(name, &module);
         Ok(Value::True)
     }
 
@@ -393,6 +367,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn run(&mut self, form: &Value, at: Position) -> Analysis<Value> {
+        self.interpreter.unit.begun = true;
         let node = self.form(form, at, Place::TopLevel)?;
         let code = self.interpreter.compile(&node);
         drop(node);
@@ -406,6 +381,9 @@ impl<'a> Analyzer<'a> {
             Value::Table(table) => return self.table(table, at),
             _ => return self.atom(form, at),
         };
+        if let Some(marked) = marker(cell) {
+            return Ok(Box::new(Node { at, kind: Kind::Constant(self.marked(marked, at)?) }));
+        }
         match self.expand(cell, at)? {
             Some(expansion) => self.expanded(&expansion, at, place),
             None => self.list(cell, at, place),
@@ -420,6 +398,16 @@ impl<'a> Analyzer<'a> {
         }
         self.depth -= 1;
         Ok(Box::new(Node { at, kind: table_kind(table.keys().cloned().collect(), values) }))
+    }
+
+    fn marked(&self, (prefix, number): (&str, &Value), at: Position) -> Analysis<Value> {
+        let nth = if let Value::Integer(number) = number { usize::try_from(*number).ok() } else { None };
+        let found = match nth {
+            Some(nth) if prefix == RECENT => self.interpreter.recent(nth),
+            Some(nth) => self.interpreter.historic(nth),
+            None => None,
+        };
+        found.cloned().ok_or_else(|| Box::new(Fault::NotInHistory(culprit(number)).at(at)))
     }
 
     fn expanded(&mut self, expansion: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
@@ -469,9 +457,6 @@ impl<'a> Analyzer<'a> {
                 local.captured.set(true);
             }
             return Ok(Variable::Local(Rc::clone(local)));
-        }
-        if let Some(repl) = self.interpreter.repl_name(name, self.source, false) {
-            return Ok(Variable::Global(repl));
         }
         Ok(Variable::Global(self.variable_name(name, at)?))
     }
@@ -1425,6 +1410,7 @@ impl<'a> Analyzer<'a> {
     fn template(&mut self, template: &Value, at: Position, level: usize, element: bool) -> Analysis<Template> {
         let at = self.place(template, at);
         let (cell, splice) = match template {
+            Value::Cons(cell) if marker(cell).is_some() => return fail(Fault::QuotedMarker(culprit(template)), at),
             Value::Cons(cell) => return self.template_list(cell, at, level),
             Value::Table(table) => return self.template_table(template, table, at, level),
             Value::Comma(cell) => (cell, false),
@@ -1543,6 +1529,9 @@ impl<'a> Analyzer<'a> {
             return self.table_pattern(table, at, names);
         }
         if let Value::Cons(cell) = parameter {
+            if marker(cell).is_some() {
+                return fail(Fault::QuotedMarker(culprit(parameter)), at);
+            }
             if is_vector(&cell.first) {
                 return self.vector_pattern(&cell.rest, at, names);
             }
@@ -1672,6 +1661,19 @@ fn unnamed(first: Option<&Value>) -> bool {
 
 fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
     let &[datum] = parts else { return malformed("quote", at) };
+    let mut pending = vec![(datum, at)];
+    while let Some((value, at)) = pending.pop() {
+        match value {
+            Value::Cons(cell) if marker(cell).is_some() => {
+                return fail(Fault::QuotedMarker(culprit(value)), cell.position().unwrap_or(at));
+            }
+            Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
+                pending.extend([(&cell.rest, at), (&cell.first, at)]);
+            }
+            Value::Table(table) => pending.extend(table.values().map(|value| (value, at))),
+            _ => {}
+        }
+    }
     Ok(Kind::Constant(datum.clone()))
 }
 

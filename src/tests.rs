@@ -60,13 +60,33 @@ mod vectors;
 mod while_loops;
 mod zip;
 
+use std::path::PathBuf;
+
 use crate::{Error, HostValue, Interpreter, Value};
 
 const DEPTH_LIMIT: usize = 100;
 const LONG: usize = 20_000;
+const FILES: &str = "src/tests/files";
 
 fn interpreter() -> Interpreter {
-    Interpreter::new("", DEPTH_LIMIT)
+    let mut interpreter = Interpreter::new(DEPTH_LIMIT);
+    interpreter.set_module_path(None);
+    interpreter
+}
+
+fn packages() -> Interpreter {
+    let mut interpreter = interpreter();
+    interpreter.set_module_path(Some(PathBuf::from(FILES)));
+    interpreter
+}
+
+fn module(interpreter: &mut Interpreter, name: &str, text: &str) -> Result<HostValue, Error> {
+    interpreter.load_file(format!("{FILES}/{name}.ash"), text)
+}
+
+fn in_files(shown: &str) -> String {
+    let here = format!("{}/", env!("CARGO_MANIFEST_DIR").replace('\\', "/"));
+    shown.replace(&format!("{here}{FILES}/"), "").replace(&here, "").replace(&format!("{FILES}/"), "")
 }
 
 fn read(text: &str) -> String {

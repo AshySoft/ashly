@@ -1,3 +1,3 @@
-(export same?)
-(require user1/foo :as f)
-(macro same? (a b) `(#f/same ,a ,b))
+(require (ashly bits) :as f)
+(export masks?)
+(macro masks? (a b) `(= (#f/and ,a ,b) ,b))

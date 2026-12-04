@@ -1,4 +1,4 @@
-use super::{interpreter, load, loaded_in_turn, shown};
+use super::{in_files, interpreter, load, loaded_in_turn, module, shown};
 
 #[test]
 fn a_full_name_means_the_definition_of_its_plain_name() {
@@ -102,10 +102,10 @@ fn an_entry_may_define_what_an_earlier_one_used_as_cores() {
 #[test]
 fn a_file_loaded_again_has_its_own_names_afresh() {
     let mut interpreter = interpreter();
-    interpreter.load_module("main", "(fn max (a b) 'mine) (max 1 2)").unwrap();
-    assert_eq!(shown(interpreter.load_module("main", "(max 1 2)")), "2");
+    module(&mut interpreter, "main", "(fn max (a b) 'mine) (max 1 2)").unwrap();
+    assert_eq!(shown(module(&mut interpreter, "main", "(max 1 2)")), "2");
     assert_eq!(
-        shown(interpreter.load_module("main", "(max 1 2) (fn max (a b) 'mine)")),
+        in_files(&shown(module(&mut interpreter, "main", "(max 1 2) (fn max (a b) 'mine)"))),
         "main.ash:1:11: already used as core's: max, write #/max there"
     );
 }
@@ -113,10 +113,14 @@ fn a_file_loaded_again_has_its_own_names_afresh() {
 #[test]
 fn a_files_own_operator_is_its_own_alone() {
     let mut interpreter = interpreter();
-    interpreter.load_module("lib", "(fn max (a b) 'lib) (macro m () `(max 1 2)) (export max m)").unwrap();
-    assert_eq!(shown(interpreter.load_module("main", "(list (max 1 2) (#lib/max 1 2) (#lib/m))")), "(2 lib lib)");
-    interpreter.load_module("plain", "(macro m () `(max 1 2)) (export m)").unwrap();
-    assert_eq!(shown(interpreter.load_module("main", "(fn max (a b) 'main) (list (max 1 2) (#plain/m))")), "(main 2)");
+    module(&mut interpreter, "lib", "(fn max (a b) 'lib) (macro m () `(max 1 2)) (export max m)").unwrap();
+    assert_eq!(
+        shown(module(&mut interpreter, "main", "(require lib) (list (max 1 2) (#lib/max 1 2) (#lib/m))")),
+        "(2 lib lib)"
+    );
+    module(&mut interpreter, "plain", "(macro m () `(max 1 2)) (export m)").unwrap();
+    let text = "(require plain) (fn max (a b) 'main) (list (max 1 2) (#plain/m))";
+    assert_eq!(shown(module(&mut interpreter, "main", text)), "(main 2)");
 }
 
 #[test]
@@ -234,13 +238,14 @@ fn an_undefined_name_prints_plainly_in_its_own_module_and_in_full_elsewhere() {
     assert_eq!(load("(#user/f)"), "1:1: undefined function: f");
     assert_eq!(load("v"), "1:1: undefined variable: v");
     let mut interpreter = interpreter();
-    interpreter.load_module("other/lib", "(fn g () 1)").expect("the module loads");
+    module(&mut interpreter, "other/lib", "(fn g () 1)").expect("the module loads");
     for (text, printed) in [
-        ("(#other/lib/f)", "undefined function: #other/lib/f"),
-        ("#other/lib/v", "undefined variable: #other/lib/v"),
-        ("(set #other/lib/v 1)", "undefined variable: #other/lib/v"),
+        ("(#lib/f)", "undefined function: #{other/lib}/f"),
+        ("#lib/v", "undefined variable: #{other/lib}/v"),
+        ("(set #lib/v 1)", "undefined variable: #{other/lib}/v"),
     ] {
-        assert_eq!(shown(interpreter.load(text)), format!("1:1: {printed}"));
+        let shown = shown(module(&mut interpreter, "main", &format!("(require other/lib)\n{text}")));
+        assert_eq!(in_files(&shown), format!("main.ash:2:1: {printed}"));
     }
 }
 
@@ -251,7 +256,7 @@ fn a_name_of_a_module_not_loaded_is_refused_in_code() {
         ("(list #other/v)", "1:1: no module other: #other/v"),
         ("(fn f () (#other/f))", "1:10: no module other: #other/f"),
         ("(set #other/v 1)", "1:1: no module other: #other/v"),
-        ("(call '#other/f)", "1:1: no module other: #other/f"),
+        ("(call '#other/f)", "1:1: undefined function: #other/f"),
     ];
     for (text, error) in refused {
         assert_eq!(load(text), error);

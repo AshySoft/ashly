@@ -1,3 +1,3 @@
+(require util)
 (export dwarf)
-(require ./util)
-(fn dwarf () (cons 'dwarf (#util/twice (#util/util))))
+(fn dwarf () (cons (quote dwarf) (#util/twice (#util/util))))

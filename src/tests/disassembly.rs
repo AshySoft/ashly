@@ -1,22 +1,22 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::interpreter;
+use super::{in_files, interpreter};
 
 fn disassembled(text: &str) -> Vec<String> {
     let mut interpreter = interpreter();
     let listings = Rc::new(RefCell::new(Vec::new()));
     let into = Rc::clone(&listings);
     interpreter.disassemble(move |listing| into.borrow_mut().push(listing.to_owned()));
-    interpreter.load_module("a", text).unwrap();
-    listings.take()
+    interpreter.load_file("a.ash", text).unwrap();
+    listings.take().iter().map(|listing| in_files(listing)).collect()
 }
 
 #[test]
 fn each_top_level_form_lists_its_instructions_beside_their_lines_and_columns() {
     let listings = disassembled("(const a '(1))\n(cons (first a)\n  (rest a))");
-    let first = "top level a.ash:1:1\n     0  1:10      constant (1) to 0\n     1  1:1       define-const #a/a\n     \
-        2  1:1       constant #a/a to 0\n     3  1:1       return 0\n";
+    let first = "top level a.ash:1:1\n     0  1:10      constant (1) to 0\n     1  1:1       define-const #{a}/a\n     \
+        2  1:1       constant #{a}/a to 0\n     3  1:1       return 0\n";
     let second = "top level a.ash:2:1\n     0  2:7       constant (1) to 0\n     1  2:7       first 0 to 0\n     \
         2  3:3       constant (1) to 1\n     3  3:3       rest 1 to 1\n     4  2:1       cons 0 1 to 0\n     \
         5  2:1       return 0\n";
@@ -27,41 +27,41 @@ fn each_top_level_form_lists_its_instructions_beside_their_lines_and_columns() {
 fn each_function_lists_after_the_form_holding_it() {
     let listings = disassembled("(fn f (x) (flet ((g () x)) (fn () (g))))");
     let titles: Vec<&str> = listings[0].lines().filter(|line| !line.starts_with(' ') && !line.is_empty()).collect();
-    assert_eq!(titles, ["top level a.ash:1:1", "fn #a/f a.ash:1:1", "fn a.ash:1:28", "flet g a.ash:1:18"]);
+    assert_eq!(titles, ["top level a.ash:1:1", "fn #{a}/f a.ash:1:1", "fn a.ash:1:28", "flet g a.ash:1:18"]);
 }
 
 #[test]
 fn a_call_ending_a_function_lists_as_a_tail_call() {
     let listing = disassembled("(fn f (n) (if n (f n) (list (f n))))").remove(0);
-    assert!(listing.contains("call #a/f 1 at 1 tail\n"), "{listing}");
-    assert!(listing.contains("call #a/f 1 at 1\n"), "{listing}");
+    assert!(listing.contains("call #{a}/f 1 at 1 tail\n"), "{listing}");
+    assert!(listing.contains("call #{a}/f 1 at 1\n"), "{listing}");
 }
 
 fn body(form: &str) -> Vec<String> {
-    let listing = disassembled(&format!("(require /math) (require /bits) (fn f (a) {form})")).remove(0);
-    let body = listing.lines().skip_while(|line| !line.starts_with("fn #a/f")).skip(1);
+    let listing = disassembled(&format!("(require (ashly math)) (require (ashly bits)) (fn f (a) {form})")).remove(0);
+    let body = listing.lines().skip_while(|line| !line.starts_with("fn #{a}/f")).skip(1);
     body.map(|line| line[18..].to_owned()).collect()
 }
 
 #[test]
 fn a_call_of_constant_numbers_lists_as_its_value() {
     for (form, value) in [
-        ("(/ #/math/pi 2)", "1.5707963267948966"),
+        ("(/ #math/pi 2)", "1.5707963267948966"),
         ("(* 2 #/int8-max)", "254"),
         ("(pow 2 (+ 3 5))", "256"),
         ("(+)", "0"),
         ("(- (floor 2.7))", "-2.0"),
-        ("(#/math/log 8 :base 2)", "3.0"),
+        ("(#math/log 8 :base 2)", "3.0"),
         ("(min 3 1.5 (max 1 2))", "1.5"),
-        ("(#/math/sin (/ #/math/pi 2))", "1.0"),
-        ("(#/math/atan 2 :x 0)", "1.5707963267948966"),
-        ("(#/bits/or (#/bits/<< 1 4) (#/bits/field 0xabcd :from 12))", "26"),
+        ("(#math/sin (/ #math/pi 2))", "1.0"),
+        ("(#math/atan 2 :x 0)", "1.5707963267948966"),
+        ("(#bits/or (#bits/<< 1 4) (#bits/field 0xabcd :from 12))", "26"),
         ("(gcd 12 18)", "6"),
         ("(lcm 4 6)", "12"),
         ("(mod -7 2)", "1"),
         ("(int (round 2.5))", "2"),
         ("(float64 (abs -3))", "3.0"),
-        ("(< 1 #/math/pi 4)", "true"),
+        ("(< 1 #math/pi 4)", "true"),
         ("(even? (ceiling 3))", "false"),
         ("(odd? 3)", "true"),
         ("(zero? (- 2 2))", "true"),
@@ -72,12 +72,9 @@ fn a_call_of_constant_numbers_lists_as_its_value() {
 
 #[test]
 fn a_call_of_constant_numbers_folds_where_it_stands() {
-    assert_eq!(
-        body("(* a (/ #/math/pi 2))"),
-        ["constant 1.5707963267948966 to 2", "arithmetic * 0 2 to 1", "return 1"]
-    );
+    assert_eq!(body("(* a (/ #math/pi 2))"), ["constant 1.5707963267948966 to 2", "arithmetic * 0 2 to 1", "return 1"]);
     assert_eq!(body("(list (+ 1 2))"), ["constant 3 to 1", "builtin list 1 at 1", "return 1"]);
-    let macro_call = "(require /math) (macro m (x) `(* ,x (/ #/math/pi 2))) (fn f () (m 4))";
+    let macro_call = "(require (ashly math)) (macro m (x) `(* ,x (/ #math/pi 2))) (fn f () (m 4))";
     assert!(disassembled(macro_call).concat().contains("constant 6.283185307179586 to 0\n"));
 }
 
@@ -95,8 +92,8 @@ fn a_call_that_would_be_an_error_is_left_to_run() {
         ("(pow 2 1000000)", "builtin pow 2 at 1"),
         ("(+ 1 :a)", "arithmetic + 1 2 to 1"),
         ("(abs)", "builtin abs 0 at 1"),
-        ("(#/math/log 0)", "builtin #/math/log 1 at 1"),
-        ("(#/bits/>> 1 -1)", "builtin #/bits/>> 2 at 1"),
+        ("(#math/log 0)", "builtin #ashly/math/log 1 at 1"),
+        ("(#bits/>> 1 -1)", "builtin #ashly/bits/>> 2 at 1"),
         ("(even? 1.5)", "builtin even? 1 at 1"),
     ] {
         let listed = body(form);
@@ -180,8 +177,13 @@ fn a_put_of_a_constant_key_writes_where_its_holder_stands() {
 
 #[test]
 fn a_comparison_deciding_a_branch_jumps_by_itself() {
-    let listed =
-        ["jump-unless < 0 with 2 to 2", "return 0", "arithmetic - 0 with 1 to 1", "call #a/f 1 at 1 tail", "return 1"];
+    let listed = [
+        "jump-unless < 0 with 2 to 2",
+        "return 0",
+        "arithmetic - 0 with 1 to 1",
+        "call #{a}/f 1 at 1 tail",
+        "return 1",
+    ];
     assert_eq!(body("(if (< a 2) a (f (- a 1)))"), listed);
 }
 

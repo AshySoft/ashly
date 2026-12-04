@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crate::builtins::{self, Builtin};
 use crate::code::Code;
 use crate::error::{ANONYMOUS, CORE_SOURCE, Error, ErrorKind, Fault, Position};
-use crate::files::Module;
-use crate::modules::{self, BITS, CORE, FILE, LIBRARY, MATH, OS, OWN, RANDOM, REGEX, REPL};
+use crate::files::{Module, wanted};
+use crate::modules::{self, LIBRARY, OWN, PACKAGES};
 use crate::printer::culprit;
 use crate::reader;
 use crate::table::Table;
@@ -69,9 +69,18 @@ impl Hosts {
 }
 
 impl Interpreter {
-    pub fn symbol(&mut self, name: &str) -> Result<HostValue, Error> {
-        let name = Value::String(Rc::new(name.to_owned()));
-        builtins::symbol(&name, &mut self.symbols).map(|symbol| self.given(symbol)).map_err(unplaced)
+    pub fn symbol(&mut self, module: Option<&str>, name: &str) -> Result<HostValue, Error> {
+        let Some(module) = module else {
+            let name = Value::String(Rc::new(name.to_owned()));
+            return builtins::symbol(&name, &mut self.symbols).map(|symbol| self.given(symbol)).map_err(unplaced);
+        };
+        plain_name(name).map_err(unplaced)?;
+        if !self.modules.iter().any(|known| *known.name == *module && known.loaded) {
+            return Err(unplaced(Fault::NotEntered(culprit(modules::shown_module(module)))));
+        }
+        let symbol = self.symbols.intern(&modules::full(module, name));
+        self.exposes_now(&symbol, ANONYMOUS).map_err(unplaced)?;
+        Ok(self.given(Value::Symbol(symbol)))
     }
 
     pub fn keyword(&mut self, name: &str) -> Result<HostValue, Error> {
@@ -79,10 +88,30 @@ impl Interpreter {
         builtins::keyword(&name, &mut self.symbols).map(|keyword| self.given(keyword)).map_err(unplaced)
     }
 
-    pub fn call(&mut self, name: &str, arguments: &[HostValue]) -> Result<HostValue, Error> {
-        let name = Value::Symbol(self.symbols.intern(name));
-        let name = self.given(name);
-        self.call_value(&name, arguments)
+    pub fn call(&mut self, module: Option<&str>, name: &str, arguments: &[HostValue]) -> Result<HostValue, Error> {
+        let function = self.symbol(module, name)?;
+        self.call_value(&function, arguments)
+    }
+
+    pub fn require(&mut self, path: &str) -> Result<String, Error> {
+        let at = Position::start(ANONYMOUS);
+        let read = self.read(path)?;
+        let [path] = read.as_slice() else { return Err(unplaced(Fault::Malformed(culprit("require")))) };
+        let Some((space, path)) = wanted(path.value()) else {
+            return Err(unplaced(Fault::Malformed(culprit("require"))));
+        };
+        let path = path.name().to_owned();
+        let (module, given) = self.find(space, &path, ANONYMOUS).map_err(unplaced)?;
+        self.begin();
+        let loaded = self.load_once(&module, given, at, 0).map_err(|error| error.placed(&self.paths));
+        self.returned();
+        loaded.map(|()| module)
+    }
+
+    pub fn register(&mut self, path: &str, text: &str) -> Result<(), Error> {
+        let home = self.registered(path).map_err(unplaced)?;
+        self.modules[home].text = Some(text.into());
+        Ok(())
     }
 
     pub fn call_value(&mut self, function: &HostValue, arguments: &[HostValue]) -> Result<HostValue, Error> {
@@ -114,13 +143,11 @@ impl Interpreter {
         arguments: impl RangeBounds<usize>,
         function: impl FnMut(&Arguments<'_>) -> Result<HostValue, Raised> + 'static,
     ) -> Result<(), Error> {
-        let home = self.host_module(module).map_err(unplaced)?;
-        if name.to_lowercase() != name || !reader::is_symbol(name) || modules::own(&format!("{OWN}{name}")).is_none() {
-            return Err(unplaced(Fault::Unnameable(culprit(name))));
-        }
+        let home = self.registered(module).map_err(unplaced)?;
+        plain_name(name).map_err(unplaced)?;
         let counts = (arguments.start_bound().cloned(), arguments.end_bound().cloned());
         let hosted = Hosted { counts, function: Box::new(function) };
-        let symbol = self.symbols.intern(&modules::full(module, name));
+        let symbol = self.symbols.intern(&modules::full(&self.modules[home].name, name));
         let hosts = &mut self.outside.hosts.functions;
         if let Some(Builtin::Hosted(index)) = symbol.builtin() {
             hosts[index as usize] = hosted;
@@ -132,20 +159,15 @@ impl Interpreter {
         Ok(())
     }
 
-    fn host_module(&mut self, module: &str) -> Result<usize, Fault> {
-        if matches!(module, CORE | OS | RANDOM | BITS | MATH | FILE | REGEX | REPL) {
-            return Err(Fault::ReservedModule(culprit(module)));
-        }
-        let Some(rest) = module.strip_prefix('/') else { return Err(Fault::Unslashed(culprit(module))) };
-        if !rest.split('/').all(modules::is_part) {
-            return Err(Fault::NotAModule(culprit(module)));
-        }
+    fn registered(&mut self, path: &str) -> Result<usize, Fault> {
+        modules::path_parts(path)?;
+        let module = format!("{PACKAGES}/{path}");
         if let Some(home) = self.modules.iter().position(|known| *known.name == *module) {
-            return Ok(home);
+            return if self.modules[home].registered { Ok(home) } else { Err(Fault::RegisteredFile(culprit(module))) };
         }
-        let mut hosted = Module::new(module);
-        hosted.hosted = true;
-        self.modules.push(hosted);
+        let mut registered = Module::new(&module);
+        registered.registered = true;
+        self.modules.push(registered);
         self.paths.push(Arc::default());
         Ok(self.modules.len() - 1)
     }
@@ -153,17 +175,14 @@ impl Interpreter {
     pub fn allow_modules(&mut self, modules: &[&str]) -> Result<(), Error> {
         let mut allowed = Vec::with_capacity(modules.len());
         for module in modules {
-            let standard = LIBRARY.iter().find(|standard| *standard == module);
-            allowed.push(*standard.ok_or_else(|| unplaced(Fault::NotStandard(culprit(*module))))?);
+            let builtin = LIBRARY.iter().find(|builtin| *builtin == module);
+            allowed.push(*builtin.ok_or_else(|| unplaced(Fault::Missing(culprit(*module))))?);
         }
         self.allowed = Some(allowed);
         Ok(())
     }
 
     pub(crate) fn is_loadable(&self, module: &str) -> bool {
-        if self.modules.iter().any(|known| *known.name == *module && known.hosted) {
-            return true;
-        }
         LIBRARY.contains(&module) && self.allowed.as_ref().is_none_or(|allowed| allowed.contains(&module))
     }
 }
@@ -370,6 +389,13 @@ fn joined(owner: Option<u64>, value: &HostValue) -> Result<Option<u64>, Error> {
         (Some(held), Some(other)) if held != other => Err(unplaced(Fault::OtherInterpreter(culprit(&value.value)))),
         (held, other) => Ok(held.or(other)),
     }
+}
+
+fn plain_name(name: &str) -> Result<(), Fault> {
+    if name.to_lowercase() != name || !reader::is_symbol(name) || modules::own(&format!("{OWN}{name}")).is_none() {
+        return Err(Fault::Unnameable(culprit(name)));
+    }
+    Ok(())
 }
 
 fn unplaced(fault: Fault) -> Error {

@@ -2,7 +2,7 @@ use std::io::{self, BufRead, Write};
 use std::mem;
 use std::sync::atomic::Ordering;
 
-use ashly::{Interpreter, Shown};
+use ashly::{Interpreter, Shown, shown_module};
 
 pub(crate) struct Console<I, O, E> {
     pub(crate) input: I,
@@ -16,7 +16,7 @@ impl<I: BufRead, O: Write, E: Write> Console<I, O, E> {
     pub(crate) fn run(&mut self, interpreter: &mut Interpreter) -> io::Result<()> {
         let mut entry = String::new();
         loop {
-            let prompt = format!("{}> ", interpreter.prompt_module());
+            let prompt = format!("{}> ", shown_module(interpreter.prompt_module()));
             self.prompt(&if entry.is_empty() { prompt } else { " ".repeat(prompt.len()) })?;
             let ended = self.input.read_line(&mut entry)? == 0;
             if ended {
@@ -83,8 +83,8 @@ mod tests {
     }
 
     fn repl() -> Interpreter {
-        let mut interpreter = Interpreter::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files"), 1000);
-        interpreter.load_repl();
+        let mut interpreter = Interpreter::new(1000);
+        interpreter.set_module_path(Some(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files").into()));
         interpreter
     }
 
@@ -109,9 +109,9 @@ mod tests {
     }
 
     #[test]
-    fn definitions_and_nicknames_last() {
+    fn definitions_and_names_last() {
         assert_eq!(typed("(fn f (x) (+ x 1))\n(const a 4)\n(f a)\n"), "#user/f\n#user/a\n5\n");
-        assert_eq!(typed("(require user1/foo :as foo)\n(#foo/same 1 1)\n").lines().last(), Some("true"));
+        assert_eq!(typed("(require (pkg user1/foo) :as foo)\n(#foo/same 1 1)\n").lines().last(), Some("true"));
     }
 
     #[test]
@@ -149,39 +149,44 @@ mod tests {
 
     #[test]
     fn prompts_tell_a_new_entry_from_a_continued_one() {
-        let mut interpreter = Interpreter::new("", 1000);
+        let mut interpreter = Interpreter::new(1000);
         assert_eq!(typed_to(&mut interpreter, "(+ 1\n2)\n\n", true, true), "user>       3\nuser> user> \n");
         assert_eq!(typed_to(&mut interpreter, "(+ 1\n", true, true), "user>       \n1:1: unclosed list\nuser> \n");
     }
 
     #[test]
     fn the_prompt_names_the_module_entries_are_in() {
-        let typed = typed_to(&mut repl(), "(require user1/foo)\n(in-module user1/foo)\n(list\n1)\n", true, true);
-        assert_eq!(typed, "user> true\nuser> true\nuser1/foo>            (1)\nuser1/foo> \n");
+        let typed = typed_to(&mut repl(), "(require (pkg user1/foo))\n(in-module 'foo)\n(list\n1)\n", true, true);
+        assert_eq!(typed, "user> true\nuser> true\npkg/user1/foo>                (1)\npkg/user1/foo> \n");
+        let mut interpreter = repl();
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files/late.ash").replace('\\', "/");
+        interpreter.load_file(&file, "1").expect("the file loads");
+        let typed = typed_to(&mut interpreter, &format!("(in-module {file:?})\n"), true, true);
+        assert_eq!(typed, format!("user> true\n{}> \n", file.trim_end_matches(".ash")));
     }
 
     #[test]
     fn an_entry_in_a_module_reads_and_defines_as_its_file() {
         let typed = typed(
-            "(require user1/foo)\n(in-module user1/foo)\n(fn twice (x) (* x 2))\n(list (same 1 1) hits (twice 2))\n",
+            "(require (pkg user1/foo))\n(in-module 'foo)\n(fn twice (x) (* x 2))\n(list (same 1 1) hits (twice 2))\n",
         );
-        assert_eq!(typed, "true\ntrue\n#user1/foo/twice\n(true 0 4)\n");
+        assert_eq!(typed, "true\ntrue\n#pkg/user1/foo/twice\n(true 0 4)\n");
     }
 
     #[test]
     fn in_module_switches_the_forms_after_it_in_its_entry() {
-        let typed = typed("(require user1/foo)\n(in-module user1/foo) (same 1 2) (in-module user)\n(fn same () 1)\n");
+        let typed = typed("(require (pkg user1/foo))\n(in-module 'foo) (same 1 2) (in-module)\n(fn same () 1)\n");
         assert_eq!(typed, "true\ntrue\n#user/same\n");
     }
 
     #[test]
     fn values_are_left_out_when_bytecode_stands_in_for_them() {
-        assert_eq!(typed_to(&mut Interpreter::new("", 1000), "1\n(first ())\n", false, false), "1:1: first of ()\n");
+        assert_eq!(typed_to(&mut Interpreter::new(1000), "1\n(first ())\n", false, false), "1:1: first of ()\n");
     }
 
     #[test]
     fn a_stop_asked_for_at_the_prompt_is_forgotten() {
-        let mut interpreter = Interpreter::new("", 1000);
+        let mut interpreter = Interpreter::new(1000);
         interpreter.stop_flag().store(true, Ordering::Relaxed);
         assert_eq!(typed_to(&mut interpreter, "(+ 1 2)\n", false, true), "3\n");
     }

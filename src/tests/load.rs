@@ -1,4 +1,4 @@
-use super::{DEPTH_LIMIT, LONG, interpreter, load, shown};
+use super::{DEPTH_LIMIT, LONG, in_files, interpreter, load, module, shown};
 use crate::{HostValue, Value, reader};
 
 #[test]
@@ -83,11 +83,11 @@ fn a_long_chain_of_closures_lists_and_bindings_drops_without_exhausting_the_stac
 
 fn loaded(sources: &[(&str, &str)]) -> String {
     let mut interpreter = interpreter();
-    shown(
+    in_files(&shown(
         sources
             .iter()
-            .try_fold(HostValue::neutral(Value::Empty), |_, (name, text)| interpreter.load_module(name, text)),
-    )
+            .try_fold(HostValue::neutral(Value::Empty), |_, (name, text)| module(&mut interpreter, name, text)),
+    ))
 }
 
 #[test]
@@ -100,27 +100,30 @@ fn an_error_lists_each_crossing_into_another_source_and_none_within_one() {
     let library =
         "(fn helper (x) (first x))\n(fn count-to (n) (if (= n 0) (helper ()) (count-to (- n 1))))\n(export count-to)";
     let expected = "lib.ash:1:16: first of ()\n  called from main.ash:2:1";
-    assert_eq!(loaded(&[("lib", library), ("main", "\n(#lib/count-to 3)")]), expected);
+    assert_eq!(loaded(&[("lib", library), ("main", "(require lib)\n(#lib/count-to 3)")]), expected);
 }
 
 #[test]
 fn past_ten_crossings_an_error_counts_the_rest() {
-    let a = "(fn down-a (n) (if (= n 0) (first ()) (list (call '#t/b/down-b (- n 1))))) (export down-a)";
+    let a = "(fn down-a (n back) (if (= n 0) (first ()) (list (call back (- n 1))))) (export down-a)";
     let printed = loaded(&[
         ("t/a", a),
-        ("t/b", "(fn down-b (n) (list (#t/a/down-a n))) (export down-b)"),
-        ("c", "(#t/a/down-a 14)"),
+        ("t/b", "(require a) (fn down-b (n) (list (#a/down-a n '#down-b))) (export down-b)"),
+        ("c", "(require t/b) (#b/down-b 14)"),
     ]);
     assert_eq!(printed.lines().count(), 12);
-    assert_eq!(printed.lines().last(), Some("  ... and 19 more"));
+    assert_eq!(printed.lines().last(), Some("  ... and 20 more"));
 }
 
 #[test]
 fn a_tail_call_into_another_source_lists_the_call_its_caller_began_with_too() {
     let library = "(fn start (x) (first x)) (export start)";
-    let sources =
-        [("lib", library), ("use", "(fn use (x)\n  (#lib/start x))\n(export use)"), ("main", "(list (#use/use ()))")];
-    let expected = "lib.ash:1:15: first of ()\n  called from use.ash:2:3\n  called from main.ash:1:7";
+    let sources = [
+        ("lib", library),
+        ("use", "(require lib)\n(fn use (x)\n  (#lib/start x))\n(export use)"),
+        ("main", "(require use) (list (#use/use ()))"),
+    ];
+    let expected = "lib.ash:1:15: first of ()\n  called from use.ash:3:3\n  called from main.ash:1:21";
     assert_eq!(loaded(&sources), expected);
 }
 

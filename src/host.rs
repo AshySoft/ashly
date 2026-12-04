@@ -6,7 +6,7 @@ use crate::embedding::HostValue;
 use crate::error::{ANONYMOUS, Error, Fault, Position, home, is_core};
 use crate::files::Module;
 use crate::methods::{Signature, alike};
-use crate::modules::{self, CORE, OWN, REPL, USER};
+use crate::modules::{self, CORE, OWN, USER, shown_module};
 use crate::printer::culprit;
 use crate::reader::Reader;
 use crate::value::{Function, Symbol, Value};
@@ -66,20 +66,37 @@ impl Interpreter {
     }
 
     pub(crate) fn switch_to(&mut self, module: &str) -> Result<(), Fault> {
-        if module.starts_with('/') {
+        if modules::is_builtin(module) {
             return Err(Fault::ReservedModule(culprit(module)));
         }
         let entered = self.modules.iter().position(|known| *known.name == *module && known.loaded);
-        self.prompt = entered.ok_or_else(|| Fault::NotEntered(culprit(module)))?;
+        self.prompt = entered.ok_or_else(|| Fault::NotEntered(culprit(shown_module(module))))?;
         Ok(())
     }
 
+    pub(crate) fn switch_by(&mut self, given: &Value) -> Result<(), Fault> {
+        let module = match given {
+            Value::Empty => USER.to_owned(),
+            Value::Cons(cell) if matches!(cell.rest, Value::Empty) => match &cell.first {
+                Value::Symbol(name) => match self.modules[self.prompt].shorts.get(name.name()) {
+                    Some(module) => module.to_string(),
+                    None => return Err(Fault::Missing(culprit(name.name()))),
+                },
+                Value::String(path) if path.ends_with(".ash") => self.module_of(&**path),
+                Value::String(path) => return Err(Fault::NotEntered(culprit(&**path))),
+                other => return Err(Fault::NotA(":symbol or :string".to_owned(), culprit(other))),
+            },
+            _ => return Err(Fault::ArgumentCount(culprit("in-module"))),
+        };
+        self.switch_to(&module)
+    }
+
     pub fn load_at(&mut self, module: &str, line: u32, column: u32, text: &str) -> Result<HostValue, Error> {
-        if module != USER {
-            modules::check_module(module)?;
+        if modules::is_builtin(module) {
+            return Err(unplaced(Fault::ReservedModule(culprit(module))));
         }
         self.begin();
-        let source = self.source(module);
+        let source = self.source(module, None);
         self.module_mut(source).loaded = true;
         let reader = Reader::starting(text, Position { source, line, column });
         let loaded = self.load_read(reader, source, 0).map_err(|error| error.placed(&self.paths));
@@ -146,17 +163,13 @@ impl Interpreter {
         });
         let mut names = Vec::new();
         for (name, kind) in defined.chain(built_ins) {
-            let Some((home, plain)) = modules::split(&name).filter(|&(home, _)| home != CORE && home != REPL) else {
-                continue;
+            let Some((home, plain)) = modules::split(&name).filter(|&(home, _)| home != CORE) else { continue };
+            let exported = |known: &Module| {
+                self.symbols.find(&name).is_none_or(|name| known.exports.contains(name) || !self.defines(name))
             };
-            let exported = |known: &Module| self.symbols.find(&name).is_some_and(|name| known.exports.contains(name));
-            if !home.starts_with('/')
-                && *here.name != *home
-                && !self.modules.iter().find(|known| *known.name == *home).is_some_and(exported)
-            {
+            if *here.name != *home && !self.modules.iter().find(|known| *known.name == *home).is_some_and(exported) {
                 continue;
             }
-            names.push((name.clone(), kind));
             for (short, target) in here.shorts.iter() {
                 if **target == *home {
                     let written = if short == OWN { format!("{OWN}{plain}") } else { format!("{OWN}{short}/{plain}") };
@@ -195,7 +208,7 @@ impl Interpreter {
 
     fn entered(&self, module: &str) -> Result<u32, Error> {
         let found = self.modules.iter().position(|known| *known.name == *module && known.loaded);
-        let found = found.ok_or_else(|| unplaced(Fault::NotEntered(culprit(module))))?;
+        let found = found.ok_or_else(|| unplaced(Fault::NotEntered(culprit(shown_module(module)))))?;
         Ok(u32::try_from(found).expect("an interpreter loads fewer than 2^31 modules"))
     }
 

@@ -13,7 +13,7 @@ use crate::builtins::truth;
 use crate::embedding::Hosts;
 use crate::error::Fault;
 use crate::numbers::whole;
-use crate::places;
+use crate::places::{self, ModulePath};
 use crate::printer::culprit;
 use crate::regex::Patterns;
 use crate::system::{self, Unit};
@@ -37,7 +37,7 @@ pub(crate) struct Outside {
     pub(crate) hosts: Hosts,
     pub(crate) patterns: Patterns,
     pub(crate) runner_dir: Option<PathBuf>,
-    pub(crate) module_path: PathBuf,
+    pub(crate) module_path: Option<ModulePath>,
 }
 
 impl Outside {
@@ -48,7 +48,7 @@ impl Outside {
             hosts: Hosts::new(stop, owner),
             patterns: Patterns::default(),
             runner_dir: None,
-            module_path: PathBuf::new(),
+            module_path: None,
         }
     }
 
@@ -186,7 +186,7 @@ impl Outside {
         path_value(match which {
             "runner-dir" => self.runner_dir.clone(),
             "runner-file" => env::current_exe().ok().filter(|file| file.is_absolute()),
-            "module-path" => Some(self.module_path.clone()),
+            "module-path" => self.module_path.as_ref().map(|root| root.whole.clone()),
             _ => places::place(which, |name| env::var_os(name), places::home().as_deref()),
         })
     }

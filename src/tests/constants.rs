@@ -1,11 +1,7 @@
 use std::rc::Rc;
 
-use super::{DEPTH_LIMIT, interpreter, load, shown};
-use crate::{HostValue, Interpreter, Value};
-
-fn rooted() -> Interpreter {
-    Interpreter::new("src/tests/files", DEPTH_LIMIT)
-}
+use super::{in_files, interpreter, load, module, packages, shown};
+use crate::{HostValue, Value};
 
 #[test]
 fn const_defines_a_constant_of_the_files_module_and_gives_its_full_name() {
@@ -28,10 +24,10 @@ fn set_inc_and_dec_of_a_constant_are_refused_at_load() {
 
 #[test]
 fn set_names_another_modules_constant_in_full() {
-    let mut interpreter = rooted();
-    interpreter.load_module("main", "(require user1/foo)").unwrap();
-    let refused = shown(interpreter.load_module("main", "(require user1/foo :as foo) (set #foo/hits 1)"));
-    assert_eq!(refused.replace("src/tests/files/", ""), "main.ash:1:29: constant: #user1/foo/hits");
+    let mut interpreter = interpreter();
+    module(&mut interpreter, "main", "(require user1/foo)").unwrap();
+    let refused = shown(module(&mut interpreter, "main", "(require user1/foo :as foo) (set #foo/hits 1)"));
+    assert_eq!(in_files(&refused), "main.ash:1:29: constant: #{user1/foo}/hits");
 }
 
 #[test]
@@ -47,34 +43,36 @@ fn a_read_above_a_constants_definition_is_refused_at_load() {
 
 #[test]
 fn loading_a_file_again_refuses_what_a_fresh_load_refuses() {
-    let mut interpreter = rooted();
-    interpreter.load_module("main", "(const speed 3)").unwrap();
-    let refused = shown(interpreter.load_module("main", "(fn f () speed) (const speed 4)"));
-    assert_eq!(refused.replace("src/tests/files/", ""), "main.ash:1:1: undefined variable: speed");
-    assert_eq!(shown(interpreter.load_module("main", "(const speed 4) (fn f () speed) (f)")), "4");
+    let mut interpreter = interpreter();
+    module(&mut interpreter, "main", "(const speed 3)").unwrap();
+    let refused = shown(module(&mut interpreter, "main", "(fn f () speed) (const speed 4)"));
+    assert_eq!(in_files(&refused), "main.ash:1:1: undefined variable: speed");
+    assert_eq!(shown(module(&mut interpreter, "main", "(const speed 4) (fn f () speed) (f)")), "4");
 }
 
 #[test]
 fn an_entry_or_a_form_loaded_at_a_place_reads_what_an_earlier_load_defined() {
-    let mut interpreter = rooted();
-    interpreter.load_repl();
+    let mut interpreter = packages();
     interpreter.load_entry("(const a 1)").unwrap();
     assert_eq!(shown(interpreter.load_entry("(fn f () a) (f)")), "1");
-    interpreter.load_entry("(require user1/foo :as foo)").unwrap();
+    interpreter.load_entry("(require (pkg user1/foo) :as foo)").unwrap();
     assert_eq!(
-        shown(interpreter.load_at("user1/foo", 5, 1, "(export more) (fn more () (+ hits 1))")),
-        "#user1/foo/more"
+        shown(interpreter.load_at("pkg/user1/foo", 5, 1, "(export more) (fn more () (+ hits 1))")),
+        "#pkg/user1/foo/more"
     );
     assert_eq!(shown(interpreter.load_entry("(#foo/more)")), "1");
 }
 
 #[test]
 fn code_compiled_before_a_constant_is_defined_again_keeps_the_old_value() {
-    let mut interpreter = rooted();
-    interpreter.load_module("lib", "(const v 1) (export v)").unwrap();
-    interpreter.load_module("main", "(fn f () #lib/v) (export f)").unwrap();
-    interpreter.load_module("lib", "(const v 2) (export v)").unwrap();
-    assert_eq!(shown(interpreter.load("(list (#main/f) #lib/v)")), "(1 2)");
+    let mut interpreter = interpreter();
+    module(&mut interpreter, "lib", "(const v 1) (export v)").unwrap();
+    module(&mut interpreter, "main", "(require lib) (fn f () #lib/v) (export f)").unwrap();
+    module(&mut interpreter, "lib", "(const v 2) (export v)").unwrap();
+    assert_eq!(
+        shown(module(&mut interpreter, "other", "(require main) (require lib) (list (#main/f) #lib/v)")),
+        "(1 2)"
+    );
 }
 
 #[test]

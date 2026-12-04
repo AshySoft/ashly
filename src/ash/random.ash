@@ -1,5 +1,5 @@
-(require /bits :as b)
-(require /os)
+(require (ashly bits) :as b)
+(require (ashly os))
 
 (export rng)
 (export boolean float32 float64 int8 int16 int32 int64 uint8 uint16 uint32 uint64)
@@ -15,7 +15,7 @@
              (#b/xor x (#b/>> x 31 :length 64)))))
     (collect (take (produce (next-seed)) 4) :as [:int64])))
 
-(fn rng (:seed (#/os/urandom 64))
+(fn rng (:seed (#os/urandom 64))
   (let (([s0 s1 s2 s3] (make-state seed)))
     (flet ((step ()
              (let ((x (#b/<< s1 17 :length 64)))

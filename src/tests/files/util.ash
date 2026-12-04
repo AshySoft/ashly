@@ -1,4 +1,5 @@
+(require counter)
 (export util twice)
-(#main/loaded)
-(fn util () 'util)
+(#counter/loaded)
+(fn util () (quote util))
 (macro twice (form) `(list ,form ,form))

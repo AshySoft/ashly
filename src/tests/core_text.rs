@@ -1,4 +1,4 @@
-use super::{DEPTH_LIMIT, interpreter, load, shown};
+use super::{DEPTH_LIMIT, in_files, interpreter, load, module, shown};
 
 #[test]
 fn and_returns_its_last_value_unless_one_is_false() {
@@ -207,14 +207,14 @@ fn an_error_in_a_macro_core_expands_lists_no_crossing_into_core() {
 #[test]
 fn crossings_past_core_are_listed() {
     let mut interpreter = interpreter();
-    interpreter.load_module("lib", "(macro m (x) (first x)) (export m)").unwrap();
-    let loaded = interpreter.load_module("main", "1\n(expand-all '(#lib/m 1))");
-    assert_eq!(shown(loaded), "lib.ash:1:14: not of type :list: 1\n  called from main.ash:2:1");
+    module(&mut interpreter, "lib", "(macro m (x) (first x)) (export m)").unwrap();
+    let loaded = module(&mut interpreter, "main", "(require lib)\n(expand-all '(#lib/m 1))");
+    assert_eq!(in_files(&shown(loaded)), "lib.ash:1:14: not of type :list: 1\n  called from main.ash:2:1");
 }
 
 #[test]
 fn a_hosts_module_named_core_keeps_its_positions() {
-    assert_eq!(shown(interpreter().load_module("core", "(first 1)")), "core.ash:1:1: not of type :list: 1");
+    assert_eq!(in_files(&shown(module(&mut interpreter(), "core", "(first 1)"))), "core.ash:1:1: not of type :list: 1");
 }
 
 #[test]

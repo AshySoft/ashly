@@ -8,19 +8,18 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
-use ashly::{HostValue, Interpreter, Origin, Shown, Signatures, check_module, core_text};
+use ashly::{HostValue, Interpreter, Origin, Shown, Signatures, core_text};
 
 const INTERRUPT: &str = "(:interrupt)";
 const LENGTH: usize = 8;
 
-pub(crate) struct Served<'a> {
-    pub(crate) root: &'a Path,
+pub(crate) struct Served {
     pub(crate) disassembles: bool,
 }
 
 pub(crate) fn serve(
     interpreter: &mut Interpreter,
-    served: &Served<'_>,
+    served: &Served,
     loading: impl FnOnce(&mut Interpreter),
 ) -> io::Result<()> {
     serve_on(interpreter, io::stdin(), io::stdout(), served, loading)
@@ -30,7 +29,7 @@ pub(crate) fn serve_on(
     interpreter: &mut Interpreter,
     input: impl Read + Send + 'static,
     output: impl Write + 'static,
-    served: &Served<'_>,
+    served: &Served,
     loading: impl FnOnce(&mut Interpreter),
 ) -> io::Result<()> {
     interpreter.keep_history();
@@ -48,7 +47,7 @@ pub(crate) fn serve_on(
     thread::spawn(move || listen(input, &stop, &listening, &requests));
     for request in received {
         let module = interpreter.prompt_module().to_owned();
-        let reply = answer(interpreter, &request, served.root);
+        let reply = answer(interpreter, &request);
         interpreter.stop_flag().store(false, Ordering::Relaxed);
         waiting.fetch_sub(1, Ordering::Relaxed);
         let mut output = output.borrow_mut();
@@ -91,7 +90,7 @@ fn send(output: &mut impl Write, message: &str) -> io::Result<()> {
     output.flush()
 }
 
-fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
+fn answer(interpreter: &mut Interpreter, request: &str) -> String {
     let read = interpreter.read(request).unwrap_or_default();
     let parts = read.first().and_then(HostValue::elements).unwrap_or_default();
     let (Some(kind), Some(id)) =
@@ -100,6 +99,8 @@ fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
         return "(:error -1 \"malformed request\")".to_owned();
     };
     let text = |at: usize| parts.get(at).and_then(HostValue::as_str);
+    let module = text(2).map(|given| named(interpreter, given));
+    let module = module.as_deref();
     let number =
         |at: usize| parts.get(at).and_then(HostValue::as_integer).and_then(|number| u32::try_from(number).ok());
     let answered = match (kind, parts.len()) {
@@ -108,22 +109,22 @@ fn answer(interpreter: &mut Interpreter, request: &str, root: &Path) -> String {
             interpreter.clear_history();
             Some(Ok("()".to_owned()))
         }
-        ("in-module", 3) => text(2).map(|module| switched(interpreter, module)),
-        ("load", 3) => text(2).map(|module| loaded(interpreter, module, root)),
-        ("compile", 6) => match (text(2), number(3), number(4), text(5)) {
+        ("in-module", 3) => module.map(|module| switched(interpreter, module)),
+        ("load", 3) => text(2).map(|file| loaded(interpreter, file)),
+        ("compile", 6) => match (module, number(3), number(4), text(5)) {
             (Some(module), Some(line), Some(column), Some(text)) => {
                 Some(printed(interpreter.load_at(module, line, column, text).map_err(|error| error.to_string())))
             }
             _ => None,
         },
-        ("definitions", 4) => text(2).zip(text(3)).map(|(module, name)| defined(interpreter, module, name)),
-        ("signature", 4) => text(2).zip(text(3)).map(|(module, name)| shaped(interpreter, module, name)),
-        ("macro-p", 4) => text(2).zip(text(3)).map(|(module, form)| match interpreter.is_macro_call(module, form) {
+        ("definitions", 4) => module.zip(text(3)).map(|(module, name)| defined(interpreter, module, name)),
+        ("signature", 4) => module.zip(text(3)).map(|(module, name)| shaped(interpreter, module, name)),
+        ("macro-p", 4) => module.zip(text(3)).map(|(module, form)| match interpreter.is_macro_call(module, form) {
             Ok(called) => Ok((if called { "t" } else { "()" }).to_owned()),
             Err(error) => Err(error.message()),
         }),
-        ("expand", 4) => text(2).zip(text(3)).map(|(module, form)| expanded(interpreter, module, form)),
-        ("completions", 3) => text(2).map(|module| completed(interpreter, module)),
+        ("expand", 4) => module.zip(text(3)).map(|(module, form)| expanded(interpreter, module, form)),
+        ("completions", 3) => module.map(|module| completed(interpreter, module)),
         ("source", 3) => {
             text(2).map(|module| core_text(module).map(quoted).ok_or_else(|| format!("no module of core's: {module}")))
         }
@@ -150,11 +151,14 @@ fn switched(interpreter: &mut Interpreter, module: &str) -> Result<String, Strin
     interpreter.switch_module(module).map(|()| quoted(module)).map_err(|error| error.message())
 }
 
-fn loaded(interpreter: &mut Interpreter, module: &str, root: &Path) -> Result<String, String> {
-    check_module(module).map_err(|error| error.message())?;
-    let path = root.join(format!("{module}.ash"));
-    let text = fs::read_to_string(&path).map_err(|error| format!("cannot load {}: {error}", crate::slashed(&path)))?;
-    printed(interpreter.load_module(module, &text).map_err(|error| error.to_string()))
+fn named(interpreter: &Interpreter, given: &str) -> String {
+    if given.ends_with(".ash") { interpreter.module_of(given) } else { given.to_owned() }
+}
+
+fn loaded(interpreter: &mut Interpreter, file: &str) -> Result<String, String> {
+    let text = fs::read_to_string(file)
+        .map_err(|error| format!("cannot load {}: {error}", crate::slashed(Path::new(file))))?;
+    printed(interpreter.load_file(file, &text).map_err(|error| error.to_string()))
 }
 
 fn defined(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<String, String> {
@@ -212,7 +216,7 @@ fn quoted(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::io::{self, Read};
-    use std::path::Path;
+    use std::path::PathBuf;
     use std::thread;
 
     use ashly::Interpreter;
@@ -241,9 +245,9 @@ mod tests {
             }
             answers
         });
-        let mut interpreter = Interpreter::new("src/tests/files", 1000);
-        interpreter.load_repl();
-        let served = Served { root: Path::new("src/tests/files"), disassembles: false };
+        let mut interpreter = Interpreter::new(1000);
+        interpreter.set_module_path(Some(PathBuf::from("src/tests/files")));
+        let served = Served { disassembles: false };
         serve_on(&mut interpreter, input, output, &served, |_| {}).expect("the client talks");
         drop(interpreter);
         talking.join().expect("the client ends")
@@ -308,71 +312,95 @@ mod tests {
     }
 
     #[test]
-    fn the_repl_switches_to_a_loaded_module_and_says_so() {
-        let requests = [r#"(:load 1 "user1/foo")"#, r#"(:in-module 2 "user1/foo")"#, r#"(:entry 3 "(same 1 1)")"#];
+    fn the_repl_switches_to_a_files_module_by_its_path_and_says_so_by_its_name() {
+        let requests = [
+            r#"(:load 1 "src/tests/files/user1/foo.ash")"#,
+            r#"(:in-module 2 "src/tests/files/user1/foo.ash")"#,
+            r#"(:entry 3 "(same 1 1)")"#,
+            r#"(:in-module 4 "user")"#,
+            r#"(:in-module 5 "pkg/user1/foo")"#,
+        ];
         let answers = served(&requests, None);
         assert_eq!(
             answers,
             [
-                r##"(:ok 1 "#user1/foo/hit")"##,
-                r#"(:module "user1/foo")"#,
-                r#"(:ok 2 "user1/foo")"#,
-                r#"(:ok 3 ("true" 0))"#
+                r##"(:ok 1 "#pkg/user1/foo/hit")"##,
+                r#"(:module "pkg/user1/foo")"#,
+                r#"(:ok 2 "pkg/user1/foo")"#,
+                r#"(:ok 3 ("true" 0))"#,
+                r#"(:module "user")"#,
+                r#"(:ok 4 "user")"#,
+                r#"(:module "pkg/user1/foo")"#,
+                r#"(:ok 5 "pkg/user1/foo")"#
             ]
         );
     }
 
     #[test]
+    fn a_file_outside_the_module_path_is_its_module_by_its_whole_path() {
+        let file = format!("{}/src/tests/files/late.ash", env!("CARGO_MANIFEST_DIR").replace('\\', "/"));
+        let module = format!("{{{}}}", file.trim_end_matches(".ash"));
+        let requests =
+            [format!("(:load 1 {file:?})"), format!("(:in-module 2 {file:?})"), "(:load 3 \"nope.ash\")".to_owned()];
+        let answers = served(&requests.iter().map(String::as_str).collect::<Vec<_>>(), None);
+        assert_eq!(answers[0], format!("(:ok 1 \"#{module}/late\")"));
+        assert_eq!(answers[1..3], [format!("(:module {module:?})"), format!("(:ok 2 {module:?})")]);
+        assert!(answers[3].starts_with("(:error 3 \"cannot load nope.ash: "), "{}", answers[3]);
+    }
+
+    #[test]
     fn a_form_compiled_at_its_place_is_placed_in_its_file() {
-        let answers = served(&[r#"(:compile 1 "user1/foo" 10 3 "(first ())")"#], None);
+        let answers = served(&[r#"(:compile 1 "src/tests/files/user1/foo.ash" 10 3 "(first ())")"#], None);
         assert_eq!(answers, [r#"(:error 1 "src/tests/files/user1/foo.ash:10:3: first of ()")"#]);
     }
 
     #[test]
     fn definitions_signatures_macro_calls_and_expansions_are_read_as_the_module_reads_them() {
         let requests = [
-            r#"(:load 1 "user1/foo")"#,
-            r#"(:definitions 2 "user1/foo" "same")"#,
-            r#"(:macro-p 3 "user1/foo" "(hit)")"#,
-            r#"(:expand 4 "user1/foo" "(hit)")"#,
-            r#"(:definitions 5 "user9/none" "same")"#,
-            r#"(:signature 6 "user1/foo" "same")"#,
-            r#"(:signature 7 "user1/foo" "map")"#,
-            r#"(:compile 8 "user" 1 1 "(require /bits :as b)")"#,
+            r#"(:load 1 "src/tests/files/user1/foo.ash")"#,
+            r#"(:definitions 2 "src/tests/files/user1/foo.ash" "same")"#,
+            r#"(:macro-p 3 "src/tests/files/user1/foo.ash" "(hit)")"#,
+            r#"(:expand 4 "pkg/user1/foo" "(hit)")"#,
+            r#"(:definitions 5 "src/tests/files/user9/none.ash" "same")"#,
+            r#"(:signature 6 "src/tests/files/user1/foo.ash" "same")"#,
+            r#"(:signature 7 "src/tests/files/user1/foo.ash" "map")"#,
+            r#"(:compile 8 "user" 1 1 "(require (ashly bits) :as b)")"#,
             r##"(:signature 9 "user" "#b/and")"##,
         ];
         let answers = served(&requests, None);
         let expected = [
-            r##"(:ok 1 "#user1/foo/hit")"##,
+            r##"(:ok 1 "#pkg/user1/foo/hit")"##,
             r#"(:ok 2 ((:file "src/tests/files/user1/foo.ash" 3 1)))"#,
             "(:ok 3 t)",
-            r##"(:ok 4 "(+ #user1/foo/hits 1)")"##,
-            r#"(:error 5 "not loaded: user9/none")"#,
+            r##"(:ok 4 "(+ #pkg/user1/foo/hits 1)")"##,
+            r#"(:error 5 "not loaded: pkg/user9/none")"#,
             r#"(:ok 6 ("(same x y)"))"#,
             "(:ok 7 :core)",
             r#"(:ok 8 "true")"#,
-            r##"(:ok 9 (:core "#/bits/and"))"##,
+            r##"(:ok 9 (:core "#ashly/bits/and"))"##,
         ];
         assert_eq!(answers, expected);
     }
 
     #[test]
     fn a_name_core_writes_in_ashly_is_found_in_a_text_the_server_gives() {
-        let requests = [r#"(:definitions 1 "user" "always")"#, r#"(:source 2 "/os")"#, r#"(:source 3 "/nope")"#];
+        let requests =
+            [r#"(:definitions 1 "user" "always")"#, r#"(:source 2 "ashly/os")"#, r#"(:source 3 "ashly/nope")"#];
         let answers = served(&requests, None);
-        let line = ashly::core_text("/").and_then(|text| text.lines().position(|line| line.starts_with("(fn always ")));
-        assert_eq!(answers[0], format!("(:ok 1 ((:core \"/\" {} 1)))", line.map_or(0, |line| line + 1)));
+        let line =
+            ashly::core_text("ashly").and_then(|text| text.lines().position(|line| line.starts_with("(fn always ")));
+        assert_eq!(answers[0], format!("(:ok 1 ((:core \"ashly\" {} 1)))", line.map_or(0, |line| line + 1)));
         assert!(answers[1].starts_with("(:ok 2 \"(export urandom time arguments "), "{}", answers[1]);
-        assert_eq!(answers[2], r#"(:error 3 "no module of core's: /nope")"#);
+        assert_eq!(answers[2], r#"(:error 3 "no module of core's: ashly/nope")"#);
     }
 
     #[test]
     fn completions_are_the_names_a_module_writes_and_their_kinds() {
-        let answers = served(&[r#"(:load 1 "user1/foo")"#, r#"(:completions 2 "user1/foo")"#], None);
+        let answers =
+            served(&[r#"(:load 1 "src/tests/files/user1/foo.ash")"#, r#"(:completions 2 "pkg/user1/foo")"#], None);
         let own = r##"("#both" :fn) ("#hit" :macro) ("#hits" :constant) ("#same" :fn)"##;
-        let full = r##"("#user1/foo/both" :fn) ("#user1/foo/hit" :macro) ("#user1/foo/hits" :constant) ("#user1/foo/same" :fn)"##;
         let plain = r#"("both" :fn) ("hit" :macro) ("hits" :constant) ("same" :fn)"#;
-        assert_eq!(answers[1], format!("(:ok 2 ({own} {full} {plain}))"));
+        assert_eq!(answers[1], format!("(:ok 2 ({own} {plain}))"));
     }
 
     #[test]

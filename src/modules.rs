@@ -1,29 +1,25 @@
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::analyzer::RESERVED;
 use crate::builtins::{self, Builtin};
-use crate::error::{ANONYMOUS, Error, Fault, PROMPT, Position};
+use crate::error::{Error, Fault, Position};
 use crate::printer::culprit;
 use crate::reader::number;
 use crate::value::{Symbol, Value};
 
-pub(crate) const CORE: &str = "/";
+pub(crate) const CORE: &str = "ashly";
 pub(crate) const USER: &str = "user";
-pub(crate) const OS: &str = "/os";
-pub(crate) const RANDOM: &str = "/random";
-pub(crate) const BITS: &str = "/bits";
-pub(crate) const MATH: &str = "/math";
-pub(crate) const FILE: &str = "/file";
-pub(crate) const REGEX: &str = "/regex";
-pub(crate) const REPL: &str = "/repl";
+pub(crate) const OS: &str = "ashly/os";
+pub(crate) const RANDOM: &str = "ashly/random";
+pub(crate) const BITS: &str = "ashly/bits";
+pub(crate) const MATH: &str = "ashly/math";
+pub(crate) const FILE: &str = "ashly/file";
+pub(crate) const REGEX: &str = "ashly/regex";
 pub(crate) const LIBRARY: [&str; 6] = [OS, RANDOM, BITS, MATH, FILE, REGEX];
-pub(crate) const RECENT: [&str; 3] = ["value1", "value2", "value3"];
-pub(crate) const HISTORY: &str = "history";
+pub(crate) const PACKAGES: &str = "pkg";
 pub(crate) const OWN: &str = "#";
-pub(crate) const SHARED: &str = "@";
 const DEVICES: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2",
     "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
@@ -32,70 +28,30 @@ const DEVICES: [&str; 22] = [
 #[derive(Default)]
 pub(crate) struct Shorts {
     names: HashMap<String, Rc<str>>,
-    loaded: HashSet<Rc<str>>,
-    reading: RefCell<HashSet<String>>,
-    read: RefCell<HashSet<String>>,
-}
-
-pub(crate) enum Claim {
-    Give,
-    Keep,
 }
 
 impl Shorts {
     pub(crate) fn of(own: &Rc<str>) -> Self {
-        Self { names: HashMap::from([(OWN.to_owned(), Rc::clone(own))]), ..Self::default() }
+        Self { names: HashMap::from([(OWN.to_owned(), Rc::clone(own))]) }
     }
 
     pub(crate) fn get(&self, short: &str) -> Option<&Rc<str>> {
         self.names.get(short)
     }
 
-    pub(crate) fn read(&self, prefix: &str) -> Option<&Rc<str>> {
-        self.reading.borrow_mut().insert(prefix.to_owned());
-        self.names.get(prefix)
-    }
-
-    pub(crate) fn next_form(&self) {
-        let reading = std::mem::take(&mut *self.reading.borrow_mut());
-        self.read.borrow_mut().extend(reading);
-    }
-
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &Rc<str>)> {
         self.names.iter()
     }
 
-    pub(crate) fn has_loaded(&self, module: &str) -> bool {
-        self.loaded.contains(module)
-    }
-
-    pub(crate) fn unread(&self) {
-        self.reading.borrow_mut().clear();
-        self.read.borrow_mut().clear();
-    }
-
-    pub(crate) fn claim(&self, nickname: &str, module: &str) -> Result<Claim, Fault> {
-        match self.names.get(nickname) {
-            Some(taken) if **taken == *module => Ok(Claim::Keep),
-            Some(taken) => Err(Fault::NicknameTaken(culprit(nickname), taken.as_ref().to_owned())),
-            None if self.read.borrow().contains(nickname) => Err(Fault::NicknameRead(culprit(nickname))),
-            None => Ok(Claim::Give),
-        }
-    }
-
-    pub(crate) fn loads(&mut self, module: &str) {
-        self.loaded.insert(module.into());
-    }
-
-    pub(crate) fn give(&mut self, nickname: &str, module: &str) {
-        self.names.insert(nickname.to_owned(), module.into());
+    pub(crate) fn give(&mut self, short: &str, module: &str) {
+        self.names.insert(short.to_owned(), module.into());
     }
 }
 
 impl Interpreter {
     pub(crate) fn variable_name(&mut self, name: &Symbol, module: &str) -> Result<Symbol, Fault> {
         match split(name.name()) {
-            Some((module, _)) => self.known(name, module),
+            Some(_) => Ok(name.clone()),
             None if name.is_interned() && builtins::constant(name.name()).is_some() => {
                 Ok(self.symbols.intern(&full(CORE, name.name())))
             }
@@ -104,12 +60,9 @@ impl Interpreter {
     }
 
     pub(crate) fn operator_name(&mut self, name: &Symbol, source: u32) -> Result<Symbol, Fault> {
-        if let Some(repl) = self.repl_name(name, source, true) {
-            return Ok(repl);
-        }
         match split(name.name()) {
             Some((CORE, plain)) if self.is_core(plain) || RESERVED.contains(&plain) => Ok(self.symbols.intern(plain)),
-            Some((module, _)) => self.known(name, module),
+            Some(_) => Ok(name.clone()),
             None if !name.is_interned() => Ok(name.clone()),
             None if RESERVED.contains(&name.name()) && !self.module(source).shadows.contains(name.name()) => {
                 Ok(name.clone())
@@ -120,24 +73,6 @@ impl Interpreter {
                 self.qualify(name, &module)
             }
         }
-    }
-
-    pub(crate) fn repl_name(&self, name: &Symbol, source: u32, operator: bool) -> Option<Symbol> {
-        if source & PROMPT == 0 || !name.is_interned() || split(name.name()).is_some() {
-            return None;
-        }
-        let repl = self.symbols.find(&full(REPL, name.name()))?;
-        let module = self.module(source);
-        let held = |name: &Symbol| {
-            if operator { self.operators.get(name).is_some() } else { self.globals.get(name).is_some() }
-        };
-        let defined = |own: &Symbol| {
-            held(own) || if operator { module.operators.contains(own) } else { module.constants.contains(own) }
-        };
-        if self.symbols.find(&full(&module.name, name.name())).is_some_and(defined) {
-            return None;
-        }
-        held(repl).then(|| repl.clone())
     }
 
     pub(crate) fn constant(&self, name: &Symbol) -> Option<Value> {
@@ -165,7 +100,7 @@ impl Interpreter {
     }
 
     pub(crate) fn qualify(&mut self, name: &Symbol, module: &str) -> Result<Symbol, Fault> {
-        if shortened(name.name()).is_some() {
+        if plainly(name.name()).is_some() {
             return Err(Fault::NotPlain(culprit(name.name())));
         }
         if module == CORE || !self.symbols.holds(name) {
@@ -175,15 +110,13 @@ impl Interpreter {
     }
 
     pub(crate) fn reaches(&self, name: &Symbol, source: u32) -> Result<(), Fault> {
-        let Some((module, _)) = split(name.name()) else { return Ok(()) };
-        self.may_name(&self.module(source).name, module)?;
-        if module == CORE || !module.starts_with('/') || (module == REPL && source & PROMPT != 0) {
+        let written = name.name();
+        let Some((module, _)) = split(written).or_else(|| short(written)) else { return Ok(()) };
+        let core = module == CORE && written.starts_with("#/");
+        if core || self.module(source).shorts.iter().any(|(_, named)| **named == *module) {
             return Ok(());
         }
-        if self.module(source).shorts.has_loaded(module) {
-            return Ok(());
-        }
-        Err(Fault::Unloaded(culprit(module), culprit(name.name())))
+        Err(Fault::NoModule(culprit(shown_module(module)), culprit(name.name())))
     }
 
     pub(crate) fn exposes(&self, name: &Symbol, source: u32) -> Result<bool, Fault> {
@@ -202,7 +135,7 @@ impl Interpreter {
         }
     }
 
-    fn defines(&self, name: &Symbol) -> bool {
+    pub(crate) fn defines(&self, name: &Symbol) -> bool {
         self.operators.get(name).is_some() || self.globals.get(name).is_some() || self.symbols.names_type(name)
     }
 
@@ -275,51 +208,25 @@ impl Interpreter {
         let builtin = name.builtin()?;
         (name.standard() == 0 || self.modules[name.standard()].loaded).then_some(builtin)
     }
-
-    pub(crate) fn holds(&self, module: &str) -> bool {
-        self.modules.iter().any(|known| *known.name == *module)
-    }
-
-    fn known(&self, name: &Symbol, module: &str) -> Result<Symbol, Fault> {
-        no_device(module)?;
-        if self.holds(module) || (!is_standard(module) && self.found(module).is_ok_and(|path| path.is_file())) {
-            return Ok(name.clone());
-        }
-        Err(Fault::NoModule(culprit(module), culprit(name.name())))
-    }
-
-    pub(crate) fn may_name(&self, writer: &str, module: &str) -> Result<(), Fault> {
-        if is_standard(writer) && !is_standard(module) {
-            return Err(Fault::NamesOther(culprit(module)));
-        }
-        let shared = module.starts_with(SHARED);
-        if writer.starts_with(SHARED) && !shared && !is_standard(module) {
-            return Err(Fault::NamesPlain(culprit(module)));
-        }
-        if shared && self.shared.is_none() {
-            return Err(Fault::NoShared(culprit(module)));
-        }
-        Ok(())
-    }
 }
 
 pub(crate) fn full(module: &str, plain: &str) -> String {
-    let slash = if module == CORE { "" } else { "/" };
-    format!("{OWN}{module}{slash}{plain}")
+    if module == CORE { format!("{OWN}/{plain}") } else { format!("{OWN}{module}/{plain}") }
 }
 
 pub(crate) fn split(name: &str) -> Option<(&str, &str)> {
     let rest = name.strip_prefix(OWN)?;
-    let Some(inner) = rest.strip_prefix(CORE) else { return shortened(rest) };
-    match plainly(inner) {
-        Some((module, plain)) => Some((&rest[..=module.len()], plain)),
-        None => is_name(inner).then_some((CORE, inner)),
+    if let Some(inner) = rest.strip_prefix('/') {
+        return match plainly(inner) {
+            Some((module, plain)) => Some((&rest[..=module.len()], plain)),
+            None => is_name(inner).then_some((CORE, inner)),
+        };
     }
-}
-
-fn shortened(name: &str) -> Option<(&str, &str)> {
-    let Some(inner) = name.strip_prefix(SHARED) else { return plainly(name) };
-    plainly(inner).map(|(module, plain)| (&name[..=module.len()], plain))
+    if rest.starts_with('{') {
+        let (module, plain) = rest.rsplit_once("}/")?;
+        return is_name(plain).then_some((&rest[..=module.len()], plain));
+    }
+    plainly(rest).filter(|&(module, _)| module != CORE)
 }
 
 fn plainly(name: &str) -> Option<(&str, &str)> {
@@ -327,12 +234,8 @@ fn plainly(name: &str) -> Option<(&str, &str)> {
     splits.find(|(module, plain)| is_name(plain) && module.split('/').all(is_part))
 }
 
-pub(crate) fn is_shared(module: &str) -> bool {
-    module.strip_prefix(SHARED).is_some_and(is_module)
-}
-
-pub(crate) fn is_standard(module: &str) -> bool {
-    module.starts_with(CORE)
+pub(crate) fn is_builtin(module: &str) -> bool {
+    module == CORE || module.strip_prefix(CORE).is_some_and(|rest| rest.starts_with('/'))
 }
 
 pub(crate) fn is_name(name: &str) -> bool {
@@ -346,67 +249,41 @@ pub(crate) fn plain_part(name: &str) -> &str {
 pub(crate) fn own(name: &str) -> Option<&str> {
     let plain = name.strip_prefix(OWN)?;
     let foreign = plain.starts_with(['/', '\\', '|']) && plain != "/";
-    (is_name(plain) && !foreign && !is_relative(plain) && split(name).is_none()).then_some(plain)
+    (is_name(plain) && !foreign && plainly(plain).is_none()).then_some(plain)
+}
+
+pub(crate) fn short(name: &str) -> Option<(&str, &str)> {
+    name.strip_prefix(OWN).filter(|rest| !rest.starts_with('/')).and_then(plainly)
 }
 
 pub(crate) fn is_marked(token: &str) -> Option<bool> {
     let name = token.starts_with(OWN).then(|| token.to_lowercase())?;
-    Some(own(&name).is_some() || split(&name).is_some())
-}
-
-pub(crate) fn is_relative(name: &str) -> bool {
-    name.starts_with("./") || name.starts_with("../")
-}
-
-pub(crate) fn resolve(name: &str, from: &str) -> Result<String, Fault> {
-    let mark = [CORE, SHARED].into_iter().find(|&mark| from.starts_with(mark)).unwrap_or_default();
-    let mut parts: Vec<&str> = from[mark.len()..].split('/').collect();
-    parts.pop();
-    let mut steps = name.split('/').peekable();
-    while let Some(step) = steps.next_if(|&step| matches!(step, "." | "..")) {
-        if step == ".." && parts.pop().is_none() {
-            let above =
-                if mark == SHARED { Fault::AboveShared(culprit(name)) } else { Fault::AboveRoot(culprit(name)) };
-            return Err(above);
-        }
-    }
-    parts.extend(steps);
-    let module = parts.join("/");
-    if is_module(&module) { Ok(format!("{mark}{module}")) } else { Err(Fault::NotAModule(culprit(name))) }
-}
-
-pub fn check_module(module: &str) -> Result<(), Error> {
-    module_named(module).map_err(|fault| fault.at(Position::start(ANONYMOUS)))
-}
-
-pub(crate) fn module_named(module: &str) -> Result<(), Fault> {
-    if module == USER || module.starts_with('/') {
-        return Err(Fault::ReservedModule(culprit(module)));
-    }
-    if !is_module(module) {
-        return Err(Fault::NotAModule(culprit(module)));
-    }
-    no_device(module)
-}
-
-pub(crate) fn no_device(module: &str) -> Result<(), Fault> {
-    let mut parts = module.strip_prefix(SHARED).unwrap_or(module).split('/');
-    if parts.any(|part| DEVICES.contains(&part)) { Err(Fault::ReservedModule(culprit(module))) } else { Ok(()) }
-}
-
-fn is_module(name: &str) -> bool {
-    name.split('/').all(is_part)
+    Some(own(&name).is_some() || split(&name).is_some() || short(&name).is_some())
 }
 
 pub(crate) fn is_part(part: &str) -> bool {
     part.starts_with(|first: char| first.is_ascii_lowercase())
-        && part.chars().all(|next| matches!(next, 'a'..='z' | '0'..='9' | '-' | '_'))
+        && part.chars().all(|next| matches!(next, 'a'..='z' | '0'..='9' | '-'))
+}
+
+pub(crate) fn path_parts(path: &str) -> Result<Vec<&str>, Fault> {
+    let parts: Vec<&str> = path.split('/').collect();
+    if !parts.iter().all(|part| is_part(part)) {
+        return Err(Fault::NotAModule(culprit(path)));
+    }
+    if parts.iter().any(|part| DEVICES.contains(part)) {
+        return Err(Fault::ReservedModule(culprit(path)));
+    }
+    Ok(parts)
+}
+
+pub fn shown_module(module: &str) -> &str {
+    module.strip_prefix('{').and_then(|inner| inner.strip_suffix('}')).unwrap_or(module)
 }
 
 pub fn core_text(module: &str) -> Option<&'static str> {
     match module {
         CORE => Some(include_str!("ash/core.ash")),
-        REPL => Some(include_str!("ash/internal/repl.ash")),
         OS => Some(include_str!("ash/os.ash")),
         RANDOM => Some(include_str!("ash/random.ash")),
         REGEX => Some(include_str!("ash/regex.ash")),

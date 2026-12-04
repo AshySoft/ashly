@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 use std::thread;
 
-use super::{DEPTH_LIMIT, interpreter, load, shown};
+use super::{DEPTH_LIMIT, in_files, interpreter, load, module, shown};
 
 const BOTH: &str = "(fn (e k) (list e k))";
 
@@ -21,7 +21,7 @@ fn the_handler_gets_the_error_as_a_table_and_its_kind_and_try_gives_what_it_give
 #[test]
 fn the_place_names_the_file_and_stands_at_the_call_into_core() {
     let text = "(fn f (e k) (get e :place))\n(try (map 'first '(1)) '#f)";
-    assert_eq!(shown(interpreter().load_module("lib/a", text)), "\"lib/a.ash:2:6\"");
+    assert_eq!(in_files(&shown(module(&mut interpreter(), "lib/a", text))), "\"lib/a.ash:2:6\"");
 }
 
 #[test]

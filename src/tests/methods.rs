@@ -1,4 +1,4 @@
-use super::{interpreter, load, loaded_in_turn, shown};
+use super::{in_files, interpreter, load, loaded_in_turn, module, shown};
 use crate::Interpreter;
 
 const TYPES: &str = "(record orc (hp :default 1)) (record goblin) (record plant)
@@ -11,8 +11,12 @@ fn each(cases: &[(&str, &str)]) {
     }
 }
 
-fn load_module(interpreter: &mut Interpreter, module: &str, text: &str) -> String {
-    shown(interpreter.load_module(module, text))
+fn load_module(interpreter: &mut Interpreter, name: &str, text: &str) -> String {
+    in_files(&shown(module(interpreter, name, text)))
+}
+
+fn hits(interpreter: &mut Interpreter, call: &str) -> String {
+    load_module(interpreter, "main", &format!("(require their) (require mine)\n{call}"))
 }
 
 fn theirs_and_mine() -> Interpreter {
@@ -25,7 +29,7 @@ fn theirs_and_mine() -> Interpreter {
     load_module(
         &mut interpreter,
         "mine",
-        "(record orc) (fn made () (orc)) (method #their/hit ([a orc] b) 'mine) (export orc made)",
+        "(require their) (record orc) (fn made () (orc)) (method #their/hit ([a orc] b) 'mine) (export orc made)",
     );
     interpreter
 }
@@ -231,16 +235,16 @@ fn a_changed_group_changes_what_fits() {
 #[test]
 fn another_modules_function_is_given_methods() {
     let mut interpreter = theirs_and_mine();
-    assert_eq!(shown(interpreter.load(HITS)), "(any mine)");
-    let twice = load_module(&mut interpreter, "other", "(method #their/hit (x y) 'other)");
-    assert_eq!(twice, "other.ash:1:1: defined twice: #their/hit");
-    let count = load_module(&mut interpreter, "other", "(method #their/hit (x) 'other)");
-    assert_eq!(count, "other.ash:1:1: methods of #their/hit take 2 arguments");
-    let none = load_module(&mut interpreter, "other", "(method #their/wall-made (x) 'other)");
-    assert_eq!(none, "other.ash:1:1: no methods: #their/wall-made");
-    let typed = load_module(&mut interpreter, "other", "(method #their/hit ([a #mine/orc] [b :int]) 'other)");
-    assert_eq!(typed, "#their/hit");
-    assert_eq!(shown(interpreter.load(HITS)), "(any other)");
+    assert_eq!(hits(&mut interpreter, HITS), "(any mine)");
+    let twice = load_module(&mut interpreter, "other", "(require their)\n(method #their/hit (x y) 'other)");
+    assert_eq!(twice, "other.ash:2:1: defined twice: #{their}/hit");
+    let count = load_module(&mut interpreter, "other", "(require their)\n(method #their/hit (x) 'other)");
+    assert_eq!(count, "other.ash:2:1: methods of #{their}/hit take 2 arguments");
+    let none = load_module(&mut interpreter, "other", "(require their)\n(method #their/wall-made (x) 'other)");
+    assert_eq!(none, "other.ash:2:1: no methods: #{their}/wall-made");
+    let typed = "(require their) (require mine) (method #their/hit ([a #mine/orc] [b :int]) 'other)";
+    assert_eq!(load_module(&mut interpreter, "other", typed), "#{their}/hit");
+    assert_eq!(hits(&mut interpreter, HITS), "(any other)");
 }
 
 #[test]
@@ -249,39 +253,40 @@ fn a_file_loaded_again_has_the_methods_it_defines_then() {
     load_module(
         &mut interpreter,
         "mine",
-        "(record orc) (fn made () (orc)) (method #their/hit ([a orc] b) 'again) (export orc made)",
+        "(require their) (record orc) (fn made () (orc)) (method #their/hit ([a orc] b) 'again) (export orc made)",
     );
-    assert_eq!(shown(interpreter.load(HITS)), "(any again)");
+    assert_eq!(hits(&mut interpreter, HITS), "(any again)");
     load_module(&mut interpreter, "their", "(method hit ([a :int] b) 'int) (method hit (a b) 'other) (export hit)");
-    assert_eq!(shown(interpreter.load(HITS)), "(int again)");
+    assert_eq!(hits(&mut interpreter, HITS), "(int again)");
     load_module(&mut interpreter, "their", "(method hit (a b) 'last) (export hit)");
-    assert_eq!(shown(interpreter.load(HITS)), "(last again)");
+    assert_eq!(hits(&mut interpreter, HITS), "(last again)");
     load_module(&mut interpreter, "mine", "(record orc) (fn made () (orc)) (export orc made)");
-    assert_eq!(shown(interpreter.load(HITS)), "(last last)");
+    assert_eq!(hits(&mut interpreter, HITS), "(last last)");
     load_module(&mut interpreter, "their", "(fn other () 1)");
-    assert_eq!(shown(interpreter.load(HITS)), "1:7: undefined function: #their/hit");
+    assert_eq!(hits(&mut interpreter, HITS), "main.ash:2:7: undefined function: #{their}/hit");
 }
 
 #[test]
 fn a_function_keeps_the_methods_other_files_gave_it() {
     let mut interpreter = theirs_and_mine();
     load_module(&mut interpreter, "their", "(fn other () 1) (export hit)");
-    assert_eq!(shown(interpreter.load("(#their/hit (#mine/made) 2)")), "mine");
+    assert_eq!(hits(&mut interpreter, "(#their/hit (#mine/made) 2)"), "mine");
     let count = load_module(&mut interpreter, "their", "(method hit (a) 'one)");
     assert_eq!(count, "their.ash:1:1: methods of hit take 2 arguments");
     load_module(&mut interpreter, "mine", "(fn made () 1) (export made)");
     load_module(&mut interpreter, "their", "(method hit (a) 'one) (export hit)");
-    assert_eq!(shown(interpreter.load("(#their/hit 2)")), "one");
+    assert_eq!(hits(&mut interpreter, "(#their/hit 2)"), "one");
     load_module(&mut interpreter, "their", "(method hit (a b c) 'three) (export hit)");
-    assert_eq!(shown(interpreter.load("(#their/hit 1 2 3)")), "three");
+    assert_eq!(hits(&mut interpreter, "(#their/hit 1 2 3)"), "three");
 }
 
 #[test]
 fn a_file_that_stops_on_an_error_keeps_its_methods() {
     let mut interpreter = theirs_and_mine();
+    hits(&mut interpreter, &format!("(export hit-both) (fn hit-both () {HITS})"));
     let failed = load_module(&mut interpreter, "mine", "(record orc) (first ())");
     assert_eq!(failed, "mine.ash:1:14: first of ()");
-    assert_eq!(shown(interpreter.load(HITS)), "(any mine)");
+    assert_eq!(load_module(&mut interpreter, "other", "(require main) (#main/hit-both)"), "(any mine)");
     load_module(&mut interpreter, "mine", "(record orc) (fn made () (orc)) (export orc made)");
-    assert_eq!(shown(interpreter.load(HITS)), "(any any)");
+    assert_eq!(hits(&mut interpreter, HITS), "(any any)");
 }

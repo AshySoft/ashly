@@ -29,9 +29,9 @@ fn call_refuses_a_value_that_names_no_function() {
         ("1", "not of type :fn, :stream or :symbol: 1"),
         (":first", "not of type :fn, :stream or :symbol: :first"),
         ("'#user/f", "undefined function: f"),
-        ("'#lib/other/f", "no module lib/other: #lib/other/f"),
+        ("'#lib/other/f", "undefined function: #lib/other/f"),
         ("'/f", "undefined function: #//f"),
-        ("'#other/f", "no module other: #other/f"),
+        ("'#other/f", "undefined function: #other/f"),
         ("'other/f", "another module's name needs its #: #other/f"),
     ] {
         assert_eq!(load(&format!("(call {function})")), format!("1:1: {error}"));
@@ -553,10 +553,10 @@ const REFUSALS: [&str; 4] = ["wrong number of arguments", "not a keyword", "no v
 #[test]
 fn every_named_built_in_refuses_exactly_the_positional_counts_outside_its_arity() {
     let mut interpreter = interpreter();
-    interpreter.load("(require /bits) (require /math)").unwrap();
+    interpreter.load("(require (ashly bits)) (require (ashly math))").unwrap();
     let core = CORE.iter().map(|&(name, builtin)| (name.to_owned(), builtin));
-    let bits = BITS.iter().map(|&(name, builtin)| (format!("#/bits/{name}"), builtin));
-    let math = MATH.iter().map(|&(name, builtin)| (format!("#/math/{name}"), builtin));
+    let bits = BITS.iter().map(|&(name, builtin)| (format!("#bits/{name}"), builtin));
+    let math = MATH.iter().map(|&(name, builtin)| (format!("#math/{name}"), builtin));
     for (name, builtin) in core.chain(bits).chain(math) {
         let (least, most) = builtin.arity().unwrap_or_else(|| panic!("{name} has no arity"));
         for count in 0..=5 {

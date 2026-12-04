@@ -5,7 +5,7 @@ use std::rc::Rc;
 use crate::analyzer::items;
 use crate::code::Within;
 use crate::embedding::HostValue;
-use crate::reader::{BACKQUOTE, QUOTE, UNINTERNED, VECTOR};
+use crate::reader::{BACKQUOTE, HISTORY, QUOTE, RECENT, UNINTERNED, VECTOR};
 use crate::record::Record;
 use crate::strings::write_text;
 use crate::table::Table;
@@ -643,15 +643,18 @@ pub(crate) fn short_form(cell: &Cons) -> Option<(&'static str, &Value)> {
     let (Value::Symbol(operator), Value::Cons(rest)) = (&cell.first, &cell.rest) else {
         return None;
     };
-    if !operator.is_interned() {
-        return None;
-    }
-    let prefix = match operator.name() {
-        QUOTE => "'",
-        BACKQUOTE => "`",
+    let prefix = match (operator.is_interned(), operator.name()) {
+        (true, QUOTE) => "'",
+        (true, BACKQUOTE) => "`",
+        (false, RECENT) => RECENT,
+        (false, HISTORY) => HISTORY,
         _ => return None,
     };
     matches!(rest.rest, Value::Empty).then_some((prefix, &rest.first))
+}
+
+pub(crate) fn marker(cell: &Cons) -> Option<(&'static str, &Value)> {
+    short_form(cell).filter(|&(prefix, _)| matches!(prefix, RECENT | HISTORY))
 }
 
 fn quoted_string(string: &str, f: &mut Formatter<'_>) -> fmt::Result {

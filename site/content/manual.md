@@ -26,13 +26,13 @@ Hello from a file
 42
 ```
 
-Words after `--` on the command line go to the script, which [`#/os/arguments`](@/standard-library.md#arguments) gives as a list of strings:
+Words after `--` on the command line go to the script, which [`#os/arguments`](@/standard-library.md#arguments) gives as a list of strings:
 
 ```ashly,name=greet.ash
-(require /os)
-(for (name (#/os/arguments))
+(require (ashly os))
+(for (name (#os/arguments))
   (print (string "Hail, " name)))
-(length (#/os/arguments))
+(length (#os/arguments))
 ```
 
 ```ashly-repl
@@ -750,9 +750,9 @@ user> (record circle r)
 #user/circle
 user> (record square side)
 #user/square
-user> (require /math)
+user> (require (ashly math))
 true
-user> (method area ([c circle]) (* #/math/pi (get c :r) (get c :r)))
+user> (method area ([c circle]) (* #math/pi (get c :r) (get c :r)))
 #user/area
 user> (method area ([s square]) (* (get s :side) (get s :side)))
 #user/area
@@ -827,81 +827,72 @@ user> (list (greet 'boss) (greet "guard"))
 
 ## Modules {#modules}
 
-Every file is a module, named by its path from the module path without `.ash`, which [below](#module-paths) explains. Here are two files. `game.ash` loads the module beside it with `./`:
+Every file is a module, and [`require`](@/core-reference.md#require) loads another module for the file it stands in. Here is a package, a directory holding a `main.ash` and the files it uses:
 
-```ashly,name=tools/text.ash
+```ashly,name=game/text.ash
 (export greeting shout)
 (const greeting "hello")
 (fn shout (text) (up-case text))
 (fn whisper (text) (down-case text))
 ```
 
-```ashly,name=game.ash
+```ashly,name=game/main.ash
+(require text)
 (export intro)
-(require ./tools/text :as text)
 (fn intro () (#text/shout #text/greeting))
 ```
 
-You reach another module's names with `#`, its whole name, a slash and the name, as `#tools/text/shout`. `:as` gives a module a nickname that keeps those names short, in the file that loads it and nowhere else:
+`(require text)` in `game/main.ash` loads `text.ash` from the same directory and names the module `text` in the file that requires it. You reach its names with `#`, that name, a slash and the name, as `#text/shout`. `:as` gives the module another name in place of its path's last part, as `(require text :as t)` for `#t/shout`. A file's `require` forms stand at its top, before its other forms.
+
+The REPL starts in an empty module of its own, `user`. With `game` in your module path, which [below](#module-paths) explains, the prompt reaches the package with `pkg`:
 
 ```ashly-repl
-user> (require tools/text)
-true
-user> (#tools/text/shout "hi")
-"HI"
-user> #tools/text/greeting
-"hello"
-user> (require tools/text :as t)
-true
-user> (#t/shout "hey")
-"HEY"
-```
-
-A module's names are always written with it, from outside the module. That keeps two modules' names apart however they are called:
-
-```ashly-repl
-user> (require game)
+user> (require (pkg game))
 true
 user> (#game/intro)
 "HELLO"
 user> (#game/missing)
-1:1: undefined function: #game/missing
+1:1: undefined function: #pkg/game/main/missing
+```
+
+Every module has a name, the same wherever you see it, and another module's names print with it. `pkg/game/main` is the `main.ash` of the package `game`, `user` the prompt's module, and `ashly/random` a module of the [standard library](@/standard-library.md), which comes with Ashly and loads with `ashly`:
+
+```ashly-repl
+user> (require (ashly random))
+true
+user> (type (#random/rng))
+#ashly/random/rng
 ```
 
 A module offers only the names its [`export`](@/core-reference.md#export) lists. Every other name it defines is its own, and naming one from another module is an error, in code or quoted:
 
 ```ashly-repl
-user> (#tools/text/whisper "HI")
-1:1: private: #tools/text/whisper
-user> '#tools/text/whisper
-1:1: private: #tools/text/whisper
-```
-
-Inside a file, a plain name means a local variable, then the file's own definition, then core's, and `#/` always means core's. Modules whose names start with a slash are the [standard library](@/standard-library.md), which a file loads the same way:
-
-```ashly-repl
-user> (require /random)
+user> (require (pkg game/text))
 true
-user> (type (#/random/rng))
-#/random/rng
+user> (#text/whisper "HI")
+1:1: private: #pkg/game/text/whisper
+user> '#text/whisper
+1:1: private: #pkg/game/text/whisper
 ```
+
+Inside a file, a plain name means a local variable, then the file's own definition, then core's, and `#/` always means core's.
 
 ### Where Modules Are Found {#module-paths}
 
-The name in a `require` says where its file is, so a name always means one file:
+The path in a `require` says where its module is, so a path always means one module:
 
 | Written | Found |
 |---|---|
-| `/random` | In Ashly itself, the [standard library](@/standard-library.md) |
-| `@json` | In your shared modules, as `json.ash` |
-| `./dice`, `../dice` | Beside the file that writes it, or a directory up |
-| `game/dice` | Below the module path, as `game/dice.ash` |
+| `(ashly random)` | In Ashly itself, the [standard library](@/standard-library.md) |
+| `(pkg game)` | In the module path, as `game/main.ash` |
+| `(pkg game/dice)` | In the module path, as `game/dice/main.ash`, else `game/dice.ash` |
+| `dice`, `util/dice` | Below the requiring file's directory, as `dice.ash` and `util/dice.ash` |
 
-The module path depends on the file you run. Set `ASHLY_MODULE_PATH` to the directory that holds your own code, such as `/home/you/code/ashly`, and every file inside it runs with the module path there, so your projects reach each other: `game/main.ash` loads `util/strings.ash` with `(require util/strings)`. Any other file runs with the module path at its own directory, wherever you start `ashly`, so a script you download finds the files that came with it and none of yours. `ashly -M` names the directory for one run in place of the variable, and with no file to run, as at the REPL, the module path is that directory when you start inside it and the directory you start in otherwise. [`#/os/module-path`](@/standard-library.md#os-runner) tells a script which one it has.
+The module path is the directory holding your packages, each a directory of its own. It is `ashly/modules` in the data directory [`#os/data-dir`](@/standard-library.md#os-dirs) gives, so on Linux `~/.local/share/ashly/modules` unless `$XDG_DATA_HOME` says otherwise. Set `ASHLY_MODULE_PATH` to use another directory, or name one for a single run with `ashly -M`. [`#os/module-path`](@/standard-library.md#os-runner) tells a script which one it has. A `.ash` file lying in the module path itself belongs to no package, so no `require` reaches it.
 
-A module's file is found only when its path is written on disk exactly as the module's name, letter case included. A name always reads in lower case, so `(require dice)` loads `dice.ash` and never `Dice.ash`, even on macOS and Windows, which would open either file by either name. That way a tree of modules that loads on one system loads on every other. For the same reason the names Windows keeps for its devices, `con`, `prn`, `aux`, `nul`, `com1` to `com9` and `lpt1` to `lpt9`, name no module on any system.
+A plain path is found from the directory of the file that writes it and never above it, so a script you download finds the files that came with it, whatever directory you run it from. The files you give `ashly` may lie anywhere, and a later one reaches an earlier one by requiring it. Text with no file, as at the `user` prompt or given with `-e`, reaches `ashly` and `pkg` modules alone. A file in the module path is named as its package's module, as `pkg/game/text`, however it is reached, and any other file by its whole path in braces, as `{/home/you/scripts/tool}`, which the prompt shows without its braces.
 
-Shared modules hold libraries that any script may use, yours and downloaded ones alike. `(require @json)` loads `json.ash` from `ashly/modules` in the data directory [`#/os/data-dir`](@/standard-library.md#os-dirs) gives, so on Linux from `~/.local/share/ashly/modules` unless `$XDG_DATA_HOME` says otherwise, and its names are written as `#@json/parse`. A shared module loads other shared modules with `@` or `./` and the standard library with `/`, but never a file of yours, so a library behaves the same wherever it is used.
+A module's file is found only when its path is written on disk exactly as the `require` writes it, letter case included. A name always reads in lower case, so `(require dice)` loads `dice.ash` and never `Dice.ash`, even on macOS and Windows, which would open either file by either name. That way a tree of modules that loads on one system loads on every other. For the same reason the names Windows keeps for its devices, `con`, `prn`, `aux`, `nul`, `com1` to `com9` and `lpt1` to `lpt9`, name no module on any system.
 
 ## Language Tips {#language-tips}
 
@@ -909,36 +900,36 @@ A few habits make Ashly easier to work with. The first section covers working at
 
 ### REPL Development {#repl-development}
 
-Every definition can be replaced while your program runs. Defining a function again at the REPL replaces it everywhere it is called, so you can fix one function and try it at once. `in-module` moves the REPL into a module you have loaded, where its names are plain and new definitions are its own. The prompt shows which module you're in:
+Every definition can be replaced while your program runs. Defining a function again at the REPL replaces it everywhere it is called, so you can fix one function and try it at once. [`in-module`](@/core-reference.md#in-module) moves the REPL into a module the current one required, by the name its `require` gave, quoted. Inside it, the module's names are plain and new definitions are its own, and `(in-module)` goes back to `user`. The prompt shows which module you're in:
 
-```ashly,name=tools/text.ash
+```ashly,name=game/text.ash
 (export greeting shout)
 (const greeting "hello")
 (fn shout (text) (up-case text))
 ```
 
-```ashly,name=game.ash
+```ashly,name=game/main.ash
+(require text)
 (export intro)
-(require ./tools/text :as text)
 (fn intro () (#text/shout #text/greeting))
 ```
 
 ```ashly-repl
-user> (require game)
+user> (require (pkg game))
 true
-user> (in-module game)
+user> (in-module 'game)
 true
-game> (intro)
+pkg/game/main> (intro)
 "HELLO"
-game> (fn intro () (#text/shout "changed"))
-#game/intro
-game> (in-module user)
+pkg/game/main> (fn intro () (#text/shout "changed"))
+#pkg/game/main/intro
+pkg/game/main> (in-module)
 true
 user> (#game/intro)
 "CHANGED"
 ```
 
-Loading a file again, with `(require game :reload true)` or the Emacs package's load command, runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The [Emacs package](https://github.com/ashyo-ai/ashly.el) does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.
+A module loads once, so a later `require` of it loads nothing. Loading a file again with the Emacs package's load command runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The [Emacs package](https://github.com/ashyo-ai/ashly.el) does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.
 
 ### Performance Traps {#performance-traps}
 

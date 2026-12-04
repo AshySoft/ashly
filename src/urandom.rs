@@ -16,7 +16,7 @@ pub(crate) fn bits(count: &Value) -> Result<Value, Fault> {
         return Ok(Value::Integer((u64::from_le_bytes(word) & ((1 << count) - 1)).cast_signed()));
     }
     if count as u64 > MOST_BITS {
-        return Err(Fault::IntegerTooLarge(culprit("#/os/urandom")));
+        return Err(Fault::IntegerTooLarge(culprit("#ashly/os/urandom")));
     }
     let mut bytes = vec![0; count.div_ceil(8)];
     read(&mut bytes)?;

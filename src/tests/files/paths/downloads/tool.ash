@@ -1,3 +1,4 @@
 (require foo)
 (require subdir/bar)
-(list #foo/where #subdir/bar/where)
+(require (pkg random))
+(list #foo/where #bar/where #random/where)

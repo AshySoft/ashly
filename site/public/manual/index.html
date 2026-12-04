@@ -66,18 +66,18 @@
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#collections">Any Collection</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#macros">Quoting and Macros</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#errors">Errors</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#repl">The REPL</a></li>
 </ul>
 </div>
 <div class="group">
 <a class="page-link" href="https://ashyo-ai.github.io/ashly/standard-library/">Standard Library</a>
 <ul>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits">/bits</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#file">/file</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#math">/math</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">/os</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">/random</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#regex">/regex</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#repl">/repl</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits">ashly/bits</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#file">ashly/file</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#math">ashly/math</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">ashly/os</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">ashly/random</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#regex">ashly/regex</a></li>
 </ul>
 </div>
 </aside>
@@ -101,11 +101,11 @@
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 40 2</span><span>)</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly hello.ash</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">Hello from a file</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">42</span></span></code></pre>
-<p>Words after <code>--</code> on the command line go to the script, which <a href="https://ashyo-ai.github.io/ashly/standard-library/#arguments"><code>#/os/arguments</code></a> gives as a list of strings:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="greet.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> /os)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">for</span><span> (name (</span><span style="color: #91A0B1;">#/os/</span><span>arguments))</span></span>
+<p>Words after <code>--</code> on the command line go to the script, which <a href="https://ashyo-ai.github.io/ashly/standard-library/#arguments"><code>#os/arguments</code></a> gives as a list of strings:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="greet.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly os))</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">for</span><span> (name (</span><span style="color: #91A0B1;">#os/</span><span>arguments))</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #ABC4F9;">print</span><span> (</span><span style="color: #ABC4F9;">string</span><span style="color: #83DC97;"> &quot;Hail, &quot;</span><span> name)))</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">length</span><span> (</span><span style="color: #91A0B1;">#/os/</span><span>arguments))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly greet.ash -- elf </span><span style="color: #83DC97;">&quot;elf king&quot;</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">length</span><span> (</span><span style="color: #91A0B1;">#os/</span><span>arguments))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly greet.ash -- elf </span><span style="color: #83DC97;">&quot;elf king&quot;</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">Hail, elf</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">Hail, elf king</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">2</span></span></code></pre>
@@ -522,9 +522,9 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/circle</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">record</span><span style="color: #CBA1FA;"> square</span><span> side)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/square</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> /math)</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly math))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> area</span><span> ([c circle]) (</span><span style="color: #ABC4F9;">*</span><span style="color: #91A0B1;"> #/math/</span><span>pi (</span><span style="color: #ABC4F9;">get</span><span> c </span><span style="color: #ABC4F9;">:r</span><span>) (</span><span style="color: #ABC4F9;">get</span><span> c </span><span style="color: #ABC4F9;">:r</span><span>)))</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> area</span><span> ([c circle]) (</span><span style="color: #ABC4F9;">*</span><span style="color: #91A0B1;"> #math/</span><span>pi (</span><span style="color: #ABC4F9;">get</span><span> c </span><span style="color: #ABC4F9;">:r</span><span>) (</span><span style="color: #ABC4F9;">get</span><span> c </span><span style="color: #ABC4F9;">:r</span><span>)))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/area</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">method</span><span style="color: #FFBD34;"> area</span><span> ([s square]) (</span><span style="color: #ABC4F9;">*</span><span> (</span><span style="color: #ABC4F9;">get</span><span> s </span><span style="color: #ABC4F9;">:side</span><span>) (</span><span style="color: #ABC4F9;">get</span><span> s </span><span style="color: #ABC4F9;">:side</span><span>)))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/area</span></span>
@@ -569,72 +569,66 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">#user/greet</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span> (greet &#39;boss) (greet </span><span style="color: #83DC97;">&quot;guard&quot;</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(&quot;Welcome back.&quot; &quot;Hello, guard.&quot;)</span></span></code></pre><h2 id="modules"><a class="zola-anchor" href="#modules" aria-label="Anchor link for: modules">Modules</a></h2>
-<p>Every file is a module, named by its path from the module path without <code>.ash</code>, which <a href="https://ashyo-ai.github.io/ashly/manual/#module-paths">below</a> explains. Here are two files. <code>game.ash</code> loads the module beside it with <code>./</code>:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="tools/text.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> greeting shout)</span></span>
+<p>Every file is a module, and <a href="https://ashyo-ai.github.io/ashly/core-reference/#require"><code>require</code></a> loads another module for the file it stands in. Here is a package, a directory holding a <code>main.ash</code> and the files it uses:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="game/text.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> greeting shout)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> greeting</span><span style="color: #83DC97;"> &quot;hello&quot;</span><span>)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> shout</span><span> (text) (</span><span style="color: #ABC4F9;">up-case</span><span> text))</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> whisper</span><span> (text) (</span><span style="color: #ABC4F9;">down-case</span><span> text))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="game.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> intro)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> ./tools/text </span><span style="color: #ABC4F9;">:as</span><span> text)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> whisper</span><span> (text) (</span><span style="color: #ABC4F9;">down-case</span><span> text))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="game/main.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> text)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> intro)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #91A0B1;">#text/</span><span>greeting))</span></span></code></pre>
-<p>You reach another module's names with <code>#</code>, its whole name, a slash and the name, as <code>#tools/text/shout</code>. <code>:as</code> gives a module a nickname that keeps those names short, in the file that loads it and nowhere else:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> tools/text)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#tools/text/</span><span>shout </span><span style="color: #83DC97;">&quot;hi&quot;</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">&quot;HI&quot;</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span style="color: #91A0B1;"> #tools/text/</span><span>greeting</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">&quot;hello&quot;</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> tools/text </span><span style="color: #ABC4F9;">:as</span><span> t)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#t/</span><span>shout </span><span style="color: #83DC97;">&quot;hey&quot;</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">&quot;HEY&quot;</span></span></code></pre>
-<p>A module's names are always written with it, from outside the module. That keeps two modules' names apart however they are called:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> game)</span></span>
+<p><code>(require text)</code> in <code>game/main.ash</code> loads <code>text.ash</code> from the same directory and names the module <code>text</code> in the file that requires it. You reach its names with <code>#</code>, that name, a slash and the name, as <code>#text/shout</code>. <code>:as</code> gives the module another name in place of its path's last part, as <code>(require text :as t)</code> for <code>#t/shout</code>. A file's <code>require</code> forms stand at its top, before its other forms.</p>
+<p>The REPL starts in an empty module of its own, <code>user</code>. With <code>game</code> in your module path, which <a href="https://ashyo-ai.github.io/ashly/manual/#module-paths">below</a> explains, the prompt reaches the package with <code>pkg</code>:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (pkg game))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#game/</span><span>intro)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;HELLO&quot;</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#game/</span><span>missing)</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: undefined function: #game/missing</span></span></code></pre>
-<p>A module offers only the names its <a href="https://ashyo-ai.github.io/ashly/core-reference/#export"><code>export</code></a> lists. Every other name it defines is its own, and naming one from another module is an error, in code or quoted:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#tools/text/</span><span>whisper </span><span style="color: #83DC97;">&quot;HI&quot;</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: private: #tools/text/whisper</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;</span><span style="color: #91A0B1;">#tools/text/</span><span>whisper</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:1: private: #tools/text/whisper</span></span></code></pre>
-<p>Inside a file, a plain name means a local variable, then the file's own definition, then core's, and <code>#/</code> always means core's. Modules whose names start with a slash are the <a href="https://ashyo-ai.github.io/ashly/standard-library/">standard library</a>, which a file loads the same way:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> /random)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: undefined function: #pkg/game/main/missing</span></span></code></pre>
+<p>Every module has a name, the same wherever you see it, and another module's names print with it. <code>pkg/game/main</code> is the <code>main.ash</code> of the package <code>game</code>, <code>user</code> the prompt's module, and <code>ashly/random</code> a module of the <a href="https://ashyo-ai.github.io/ashly/standard-library/">standard library</a>, which comes with Ashly and loads with <code>ashly</code>:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly random))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span> (</span><span style="color: #91A0B1;">#/random/</span><span>rng))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#/random/rng</span></span></code></pre><h3 id="module-paths"><a class="zola-anchor" href="#module-paths" aria-label="Anchor link for: module-paths">Where Modules Are Found</a></h3>
-<p>The name in a <code>require</code> says where its file is, so a name always means one file:</p>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type</span><span> (</span><span style="color: #91A0B1;">#random/</span><span>rng))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#ashly/random/rng</span></span></code></pre>
+<p>A module offers only the names its <a href="https://ashyo-ai.github.io/ashly/core-reference/#export"><code>export</code></a> lists. Every other name it defines is its own, and naming one from another module is an error, in code or quoted:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (pkg game/text))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#text/</span><span>whisper </span><span style="color: #83DC97;">&quot;HI&quot;</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: private: #pkg/game/text/whisper</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;</span><span style="color: #91A0B1;">#text/</span><span>whisper</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: private: #pkg/game/text/whisper</span></span></code></pre>
+<p>Inside a file, a plain name means a local variable, then the file's own definition, then core's, and <code>#/</code> always means core's.</p>
+<h3 id="module-paths"><a class="zola-anchor" href="#module-paths" aria-label="Anchor link for: module-paths">Where Modules Are Found</a></h3>
+<p>The path in a <code>require</code> says where its module is, so a path always means one module:</p>
 <table><thead><tr><th>Written</th><th>Found</th></tr></thead><tbody>
-<tr><td><code>/random</code></td><td>In Ashly itself, the <a href="https://ashyo-ai.github.io/ashly/standard-library/">standard library</a></td></tr>
-<tr><td><code>@json</code></td><td>In your shared modules, as <code>json.ash</code></td></tr>
-<tr><td><code>./dice</code>, <code>../dice</code></td><td>Beside the file that writes it, or a directory up</td></tr>
-<tr><td><code>game/dice</code></td><td>Below the module path, as <code>game/dice.ash</code></td></tr>
+<tr><td><code>(ashly random)</code></td><td>In Ashly itself, the <a href="https://ashyo-ai.github.io/ashly/standard-library/">standard library</a></td></tr>
+<tr><td><code>(pkg game)</code></td><td>In the module path, as <code>game/main.ash</code></td></tr>
+<tr><td><code>(pkg game/dice)</code></td><td>In the module path, as <code>game/dice/main.ash</code>, else <code>game/dice.ash</code></td></tr>
+<tr><td><code>dice</code>, <code>util/dice</code></td><td>Below the requiring file's directory, as <code>dice.ash</code> and <code>util/dice.ash</code></td></tr>
 </tbody></table>
-<p>The module path depends on the file you run. Set <code>ASHLY_MODULE_PATH</code> to the directory that holds your own code, such as <code>/home/you/code/ashly</code>, and every file inside it runs with the module path there, so your projects reach each other: <code>game/main.ash</code> loads <code>util/strings.ash</code> with <code>(require util/strings)</code>. Any other file runs with the module path at its own directory, wherever you start <code>ashly</code>, so a script you download finds the files that came with it and none of yours. <code>ashly -M</code> names the directory for one run in place of the variable, and with no file to run, as at the REPL, the module path is that directory when you start inside it and the directory you start in otherwise. <a href="https://ashyo-ai.github.io/ashly/standard-library/#os-runner"><code>#/os/module-path</code></a> tells a script which one it has.</p>
-<p>A module's file is found only when its path is written on disk exactly as the module's name, letter case included. A name always reads in lower case, so <code>(require dice)</code> loads <code>dice.ash</code> and never <code>Dice.ash</code>, even on macOS and Windows, which would open either file by either name. That way a tree of modules that loads on one system loads on every other. For the same reason the names Windows keeps for its devices, <code>con</code>, <code>prn</code>, <code>aux</code>, <code>nul</code>, <code>com1</code> to <code>com9</code> and <code>lpt1</code> to <code>lpt9</code>, name no module on any system.</p>
-<p>Shared modules hold libraries that any script may use, yours and downloaded ones alike. <code>(require @json)</code> loads <code>json.ash</code> from <code>ashly/modules</code> in the data directory <a href="https://ashyo-ai.github.io/ashly/standard-library/#os-dirs"><code>#/os/data-dir</code></a> gives, so on Linux from <code>~/.local/share/ashly/modules</code> unless <code>$XDG_DATA_HOME</code> says otherwise, and its names are written as <code>#@json/parse</code>. A shared module loads other shared modules with <code>@</code> or <code>./</code> and the standard library with <code>/</code>, but never a file of yours, so a library behaves the same wherever it is used.</p>
+<p>The module path is the directory holding your packages, each a directory of its own. It is <code>ashly/modules</code> in the data directory <a href="https://ashyo-ai.github.io/ashly/standard-library/#os-dirs"><code>#os/data-dir</code></a> gives, so on Linux <code>~/.local/share/ashly/modules</code> unless <code>$XDG_DATA_HOME</code> says otherwise. Set <code>ASHLY_MODULE_PATH</code> to use another directory, or name one for a single run with <code>ashly -M</code>. <a href="https://ashyo-ai.github.io/ashly/standard-library/#os-runner"><code>#os/module-path</code></a> tells a script which one it has. A <code>.ash</code> file lying in the module path itself belongs to no package, so no <code>require</code> reaches it.</p>
+<p>A plain path is found from the directory of the file that writes it and never above it, so a script you download finds the files that came with it, whatever directory you run it from. The files you give <code>ashly</code> may lie anywhere, and a later one reaches an earlier one by requiring it. Text with no file, as at the <code>user</code> prompt or given with <code>-e</code>, reaches <code>ashly</code> and <code>pkg</code> modules alone. A file in the module path is named as its package's module, as <code>pkg/game/text</code>, however it is reached, and any other file by its whole path in braces, as <code>{/home/you/scripts/tool}</code>, which the prompt shows without its braces.</p>
+<p>A module's file is found only when its path is written on disk exactly as the <code>require</code> writes it, letter case included. A name always reads in lower case, so <code>(require dice)</code> loads <code>dice.ash</code> and never <code>Dice.ash</code>, even on macOS and Windows, which would open either file by either name. That way a tree of modules that loads on one system loads on every other. For the same reason the names Windows keeps for its devices, <code>con</code>, <code>prn</code>, <code>aux</code>, <code>nul</code>, <code>com1</code> to <code>com9</code> and <code>lpt1</code> to <code>lpt9</code>, name no module on any system.</p>
 <h2 id="language-tips"><a class="zola-anchor" href="#language-tips" aria-label="Anchor link for: language-tips">Language Tips</a></h2>
 <p>A few habits make Ashly easier to work with. The first section covers working at the REPL while a program grows, and the second covers code that runs slower than it looks.</p>
 <h3 id="repl-development"><a class="zola-anchor" href="#repl-development" aria-label="Anchor link for: repl-development">REPL Development</a></h3>
-<p>Every definition can be replaced while your program runs. Defining a function again at the REPL replaces it everywhere it is called, so you can fix one function and try it at once. <code>in-module</code> moves the REPL into a module you have loaded, where its names are plain and new definitions are its own. The prompt shows which module you're in:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="tools/text.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> greeting shout)</span></span>
+<p>Every definition can be replaced while your program runs. Defining a function again at the REPL replaces it everywhere it is called, so you can fix one function and try it at once. <a href="https://ashyo-ai.github.io/ashly/core-reference/#in-module"><code>in-module</code></a> moves the REPL into a module the current one required, by the name its <code>require</code> gave, quoted. Inside it, the module's names are plain and new definitions are its own, and <code>(in-module)</code> goes back to <code>user</code>. The prompt shows which module you're in:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="game/text.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> greeting shout)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> greeting</span><span style="color: #83DC97;"> &quot;hello&quot;</span><span>)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> shout</span><span> (text) (</span><span style="color: #ABC4F9;">up-case</span><span> text))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="game.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> intro)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> ./tools/text </span><span style="color: #ABC4F9;">:as</span><span> text)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #91A0B1;">#text/</span><span>greeting))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> game)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> shout</span><span> (text) (</span><span style="color: #ABC4F9;">up-case</span><span> text))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="game/main.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> text)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> intro)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #91A0B1;">#text/</span><span>greeting))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (pkg game))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">in-module</span><span> game)</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">in-module</span><span> &#39;game)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">game&gt;</span><span> (intro)</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">pkg/game/main&gt;</span><span> (intro)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;HELLO&quot;</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">game&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #83DC97;">&quot;changed&quot;</span><span>))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">#game/intro</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">game&gt;</span><span> (</span><span style="color: #44A5FF;">in-module</span><span> user)</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">pkg/game/main&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> intro</span><span> () (</span><span style="color: #91A0B1;">#text/</span><span>shout </span><span style="color: #83DC97;">&quot;changed&quot;</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#pkg/game/main/intro</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">pkg/game/main&gt;</span><span> (</span><span style="color: #ABC4F9;">in-module</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#game/</span><span>intro)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;CHANGED&quot;</span></span></code></pre>
-<p>Loading a file again, with <code>(require game :reload true)</code> or the Emacs package's load command, runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The <a rel="external" href="https://github.com/ashyo-ai/ashly.el">Emacs package</a> does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.</p>
+<p>A module loads once, so a later <code>require</code> of it loads nothing. Loading a file again with the Emacs package's load command runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The <a rel="external" href="https://github.com/ashyo-ai/ashly.el">Emacs package</a> does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.</p>
 <h3 id="performance-traps"><a class="zola-anchor" href="#performance-traps" aria-label="Anchor link for: performance-traps">Performance Traps</a></h3>
 <p>Each of these looks cheap and isn't, and each has a cheap way around it.</p>
 <p>Recursion that isn't in tail position uses a level of depth for every call, and the <code>ashly</code> command stops it at 100,000 levels. Carry the result in a parameter, so the call is the last thing the function does and runs as a loop:</p>

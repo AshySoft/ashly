@@ -1,6 +1,6 @@
-(require /os)
-(require /file)
-(require /bits)
+(require (ashly os))
+(require (ashly file))
+(require (ashly bits))
 
 (const sample-rates [44100 48000 37800 32000])
 
@@ -14,7 +14,7 @@
 (fn little-endian (byte at count)
   (let ((value 0))
     (for (i count)
-      (set value (#/bits/or value (#/bits/<< (call byte (+ at i)) (* 8 i)))))
+      (set value (#bits/or value (#bits/<< (call byte (+ at i)) (* 8 i)))))
     value))
 
 (fn big-endian (byte at count)
@@ -41,7 +41,7 @@
     (if (not found)
         (list 0xfffd (+ at 1))
         (let (((count low high) found)
-              (value (#/bits/field lead :to (if (= count 0) 7 (- 6 count))))
+              (value (#bits/field lead :to (if (= count 0) 7 (- 6 count))))
               (next (+ at 1)))
           (for (i count)
             (let ((b (if (< next end) (call byte next) -1)))
@@ -90,17 +90,17 @@
         (flags (little-endian byte 8 4))
         (track (little-endian byte 12 4))
         (album (little-endian byte 16 4))
-        (rate (sample-rate (#/bits/field flags :from 16 :to 18)))
+        (rate (sample-rate (#bits/field flags :from 16 :to 18)))
         ((duration bit-rate) (timing (* frames 1152.0) rate size)))
     {:sample-rate rate
      :channels 2
      :duration duration
      :bit-rate bit-rate
-     :track-gain (rounded (/ (int16 (#/bits/field track :from 16 :to 32)) 100.0))
-     :track-peak (rounded (/ (#/bits/field track :to 16) 65535.0))
-     :album-gain (rounded (/ (int16 (#/bits/field album :from 16 :to 32)) 100.0))
-     :album-peak (rounded (/ (#/bits/field album :to 16) 65535.0))
-     :profile (profile (#/bits/field flags :from 20 :to 24))}))
+     :track-gain (rounded (/ (int16 (#bits/field track :from 16 :to 32)) 100.0))
+     :track-peak (rounded (/ (#bits/field track :to 16) 65535.0))
+     :album-gain (rounded (/ (int16 (#bits/field album :from 16 :to 32)) 100.0))
+     :album-peak (rounded (/ (#bits/field album :to 16) 65535.0))
+     :profile (profile (#bits/field flags :from 20 :to 24))}))
 
 (fn number-at (byte at)
   (let ((value 0)
@@ -108,7 +108,7 @@
         (more true))
     (while more
       (let ((b (call byte next)))
-        (set value (+ (* value 128) (#/bits/field b :to 7))
+        (set value (+ (* value 128) (#bits/field b :to 7))
              next (+ next 1)
              more (>= b 0x80))))
     (list value next)))
@@ -116,8 +116,8 @@
 (fn stream-header (byte at size)
   (let (((samples after-samples) (number-at byte (+ at 5)))
         ((_ after-silence) (number-at byte after-samples))
-        (rate (sample-rate (#/bits/>> (call byte after-silence) 5)))
-        (channels (+ (#/bits/>> (call byte (+ after-silence 1)) 4) 1))
+        (rate (sample-rate (#bits/>> (call byte after-silence) 5)))
+        (channels (+ (#bits/>> (call byte (+ after-silence 1)) 4) 1))
         ((duration bit-rate) (timing (float64 samples) rate size)))
     {:sample-rate rate
      :channels channels
@@ -149,7 +149,7 @@
         (case key
           ("SH" (set found (with found (stream-header byte payload size))))
           ("RG" (set found (with found (replay-gain byte payload))))
-          ("EI" (set found (put found :profile (profile (#/bits/>> (call byte payload) 4)))
+          ("EI" (set found (put found :profile (profile (#bits/>> (call byte payload) 4)))
                      done true))
           ("SE" (set done true))
           (("SO" "AP" "ST" "CT") ()))
@@ -157,14 +157,14 @@
     found))
 
 (fn stream (path size)
-  (let ((byte (partial '#/file/byte path))
+  (let ((byte (partial '#file/byte path))
         (magic (text byte 0 4)))
     (if (= (take magic 3) "MP+") (sv7 byte size)
         (= magic "MPCK") (sv8 byte size)
         (error "not a Musepack file"))))
 
 (fn bytes (path at count)
-  (#/file/read (fill :uint8 count) path at))
+  (#file/read (fill :uint8 count) path at))
 
 (fn zero-after (byte at)
   (if (= (call byte at) 0) at (zero-after byte (+ at 1))))
@@ -174,7 +174,7 @@
         (at 0))
     (for (_ count)
       (let ((size (little-endian byte at 4))
-            (kind (#/bits/field (little-endian byte (+ at 4) 4) :from 1 :to 3))
+            (kind (#bits/field (little-endian byte (+ at 4) 4) :from 1 :to 3))
             (key-end (zero-after byte (+ at 8)))
             (key (text byte (+ at 8) key-end))
             (value-end (+ key-end 1 size)))
@@ -199,20 +199,20 @@
 (fn scan (path)
   (let ((name (path-text path)))
     (print
-     (try (let ((size (#/file/size path))
+     (try (let ((size (#file/size path))
                 (header (stream path size)))
             (with {:file name} header {:tags (tags path size)}))
           (fn (e kind) (string name ": " (get e :message)))))))
 
 (fn walk (path)
   (let ((found 0))
-    (for (entry (#/file/list path))
-      (if (#/file/directory? entry) (inc found :by (walk entry))
+    (for (entry (#file/list path))
+      (if (#file/directory? entry) (inc found :by (walk entry))
           (musepack? (path-text entry)) (begin (scan entry) (inc found))
           ()))
     found))
 
-(let ((arguments (#/os/arguments)))
+(let ((arguments (#os/arguments)))
   (if (= (length arguments) 1)
       (walk (first arguments))
       (error "usage: ashly scan.ash -- directory")))

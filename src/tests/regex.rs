@@ -5,7 +5,7 @@ use crate::regex::{Patterns, Scan};
 use crate::value::{Symbols, Value};
 
 fn regex(text: &str) -> String {
-    load(&format!("(require /regex :as re)\n{text}"))
+    load(&format!("(require (ashly regex) :as re)\n{text}"))
 }
 
 #[test]

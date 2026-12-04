@@ -2,7 +2,7 @@ use super::{interpreter, load, loaded_in_turn, shown};
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
-        assert_eq!(loaded_in_turn(&["(require /math) (require /bits)", form]), *shown, "{form}");
+        assert_eq!(loaded_in_turn(&["(require (ashly math)) (require (ashly bits))", form]), *shown, "{form}");
     }
 }
 
@@ -528,7 +528,7 @@ fn functions_from_numbers_to_a_number_go_position_by_position() {
             "([:int8 3 4] [-1.0 1.0] [1.0 -2.0] [2.0] [2.0 2.0] [1 2])",
         ),
         (
-            "(list (sqrt [1 4 9]) (#/math/log [1 8] :base 2) (#/math/log 8 :base [2 8]) (#/math/sin [0]) (#/math/cosh [:float64]))",
+            "(list (sqrt [1 4 9]) (#math/log [1 8] :base 2) (#math/log 8 :base [2 8]) (#math/sin [0]) (#math/cosh [:float64]))",
             "([1.0 2.0 3.0] [0.0 3.0] [3.0 1.0] [0.0] [:float64])",
         ),
         (
@@ -564,19 +564,19 @@ fn a_conversion_of_a_vector_gives_one_of_its_type() {
 fn bit_operators_keep_as_many_bits_as_a_vectors_type_has() {
     each(&[
         (
-            "(list (#/bits/and [1 255 256] 0xff) (#/bits/or [:uint8 1 2] 4) (#/bits/xor [1 2] [3 3]) (#/bits/not [:uint8 1]) (#/bits/not [1]))",
+            "(list (#bits/and [1 255 256] 0xff) (#bits/or [:uint8 1 2] 4) (#bits/xor [1 2] [3 3]) (#bits/not [:uint8 1]) (#bits/not [1]))",
             "([1 255 0] [:uint8 5 6] [2 1] [:uint8 254] [-2])",
         ),
         (
-            "(list (#/bits/+ [:uint8 200] [:uint8 100]) (#/bits/- [:uint8 1] 2) (#/bits/* [:int8 100] 2) (#/bits/+ [9223372036854775807] 1) (#/bits/- [:uint16 1]))",
+            "(list (#bits/+ [:uint8 200] [:uint8 100]) (#bits/- [:uint8 1] 2) (#bits/* [:int8 100] 2) (#bits/+ [9223372036854775807] 1) (#bits/- [:uint16 1]))",
             "([:uint8 44] [:uint8 255] [:int8 -56] [-9_223_372_036_854_775_808] [:uint16 65_535])",
         ),
         (
-            "(list (#/bits/<< [:uint8 200 1] 1) (#/bits/>> [:int8 -128] 1) (#/bits/<< [1] [4]) (#/bits/rotate-left [:uint8 129] 1 :length 8) (#/bits/count [255 -1]) (#/bits/length [:uint8 255]))",
+            "(list (#bits/<< [:uint8 200 1] 1) (#bits/>> [:int8 -128] 1) (#bits/<< [1] [4]) (#bits/rotate-left [:uint8 129] 1 :length 8) (#bits/count [255 -1]) (#bits/length [:uint8 255]))",
             "([:uint8 144 2] [:int8 -64] [16] [:uint8 3] [8 0] [:uint8 8])",
         ),
         (
-            "(list (#/bits/field [0xabcd] :from 4 :to 12) (#/bits/not [:uint64 0]))",
+            "(list (#bits/field [0xabcd] :from 4 :to 12) (#bits/not [:uint64 0]))",
             "([188] [:uint64 18_446_744_073_709_551_615])",
         ),
     ]);
@@ -587,9 +587,9 @@ fn what_gives_no_number_does_not_go_into_vectors() {
     each(&[
         ("(even? [2])", "1:1: not of type :int: [2]"),
         ("(zero? [0])", "1:1: not of type :number: [0]"),
-        ("(#/bits/set? [1] 0)", "1:1: not of type :int: [1]"),
-        ("(#/bits/string [1])", "1:1: not of type :int: [1]"),
-        ("(#/bits/wide* [1] 2)", "1:1: not of type :int: [1]"),
+        ("(#bits/set? [1] 0)", "1:1: not of type :int: [1]"),
+        ("(#bits/string [1])", "1:1: not of type :int: [1]"),
+        ("(#bits/wide* [1] 2)", "1:1: not of type :int: [1]"),
         ("(abs [1] [2])", "1:1: wrong number of arguments: abs"),
         ("(abs [:int64] [:int64])", "1:1: wrong number of arguments: abs"),
         ("(pow [1 2] [1])", "1:1: lengths differ: 2 and 1"),
@@ -606,14 +606,14 @@ fn what_gives_no_number_does_not_go_into_vectors() {
 fn a_call_on_empty_vectors_is_checked_as_any_other() {
     each(&[
         (
-            "(list (pow [:int64] -1) (#/math/log [:int64] :base 1) (#/math/log [:int64] :base [:int64]) (#/math/acosh [:int64]) (uint8 [:int64]) (int [:float64]) (#/bits/not [:uint8]))",
+            "(list (pow [:int64] -1) (#math/log [:int64] :base 1) (#math/log [:int64] :base [:int64]) (#math/acosh [:int64]) (uint8 [:int64]) (int [:float64]) (#bits/not [:uint8]))",
             "([:int64] [:float64] [:float64] [:float64] [:uint8] [:int64] [:uint8])",
         ),
         ("(pow [:int64] 'a)", "1:1: not of type :number: a"),
         ("(gcd [:int64] 1.5)", "1:1: not of type :int: 1.5"),
         ("(max [:int64] \"a\")", "1:1: can't be ordered: \"a\""),
-        ("(#/math/atan [:int64] :y 1)", "1:1: unknown keyword: :y"),
-        ("(#/math/atan [:int64] :x)", "1:1: no value for keyword: :x"),
+        ("(#math/atan [:int64] :y 1)", "1:1: unknown keyword: :y"),
+        ("(#math/atan [:int64] :x)", "1:1: no value for keyword: :x"),
         ("(pow [:int64])", "1:1: wrong number of arguments: pow"),
         ("(pow [:int64] [1])", "1:1: lengths differ: 0 and 1"),
     ]);

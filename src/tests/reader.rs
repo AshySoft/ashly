@@ -415,8 +415,6 @@ fn a_hash_before_anything_but_a_name_is_refused() {
         "#99999999999999999999",
         "#true",
         "#.",
-        "#./a",
-        "#../a",
         "#/1",
         "#/:a",
         "#/#a",

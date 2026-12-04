@@ -1,6 +1,6 @@
 use std::mem::offset_of;
 
-use super::{interpreter, load, loaded_in_turn, shown};
+use super::{in_files, interpreter, load, loaded_in_turn, module, shown};
 use crate::{HostValue, Value};
 
 const PERSON: &str = "(record hand (fingers :uint8) (rings :uint8 :default 0) (grip :float64))
@@ -191,14 +191,16 @@ fn gets_within_gets_give_what_each_alone_does() {
 #[test]
 fn types_of_one_plain_name_are_told_apart_where_they_are_shown() {
     let mut interpreter = interpreter();
-    interpreter.load_module("geo/vec2f", "(record vec2 (x :float64)) (export vec2)").unwrap();
-    interpreter.load_module("geo/vec2i", "(record vec2 (x :int32)) (export vec2)").unwrap();
-    interpreter.load("(const f (#geo/vec2f/vec2 :x 1)) (record line (start #geo/vec2i/vec2))").unwrap();
-    let mut shown = |form: &str| shown(interpreter.load(form));
-    assert_eq!(shown("f"), "#[geo/vec2f/vec2 :x 1.0]");
-    assert_eq!(shown("(vector '#geo/vec2f/vec2 (list f f))"), "[#geo/vec2f/vec2 #[:x 1.0] #[:x 1.0]]");
-    assert_eq!(shown("(line :start (#geo/vec2i/vec2 :x 2))"), "#[user/line :start #[geo/vec2i/vec2 :x 2]]");
-    assert_eq!(shown("(line :start f)"), "1:1: not of type #geo/vec2i/vec2: #[geo/vec2f/vec2 :x 1.0], in field :start");
+    module(&mut interpreter, "geo/vec2f", "(record vec2 (x :float64)) (export vec2)").unwrap();
+    module(&mut interpreter, "geo/vec2i", "(record vec2 (x :int32)) (export vec2)").unwrap();
+    let text = "(require geo/vec2f) (require geo/vec2i) (const f (#vec2f/vec2 :x 1)) (record line (start #vec2i/vec2))";
+    module(&mut interpreter, "main", text).unwrap();
+    let mut shown = |form: &str| in_files(&shown(module(&mut interpreter, "main", &format!("{text}\n{form}"))));
+    assert_eq!(shown("f"), "#[{geo/vec2f}/vec2 :x 1.0]");
+    assert_eq!(shown("(vector '#vec2f/vec2 (list f f))"), "[#{geo/vec2f}/vec2 #[:x 1.0] #[:x 1.0]]");
+    assert_eq!(shown("(line :start (#vec2i/vec2 :x 2))"), "#[{main}/line :start #[{geo/vec2i}/vec2 :x 2]]");
+    let refused = "main.ash:2:1: not of type #{geo/vec2i}/vec2: #[{geo/vec2f}/vec2 :x 1.0], in field :start";
+    assert_eq!(shown("(line :start f)"), refused);
 }
 
 #[test]

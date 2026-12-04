@@ -4,154 +4,130 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{DEPTH_LIMIT, shown};
+use super::{DEPTH_LIMIT, in_files, shown};
 use crate::outside::path_value;
-use crate::places::{place, trimmed};
+use crate::places::{module_path, place, trimmed};
 use crate::{ErrorKind, Interpreter};
 
-const USER: &str = "src/tests/files/paths/user";
-const SHARED: &str = "src/tests/files/paths/shared";
+const MODULES: &str = "src/tests/files/paths/modules";
+const DOWNLOADS: &str = "src/tests/files/paths/downloads";
 
-fn sharing() -> Interpreter {
-    let mut interpreter = Interpreter::new(USER, DEPTH_LIMIT);
-    interpreter.share_modules(SHARED);
+fn at(module_path: Option<&str>) -> Interpreter {
+    let mut interpreter = Interpreter::new(DEPTH_LIMIT);
+    interpreter.set_module_path(module_path.map(PathBuf::from));
     interpreter
 }
 
-fn shared(text: &str) -> String {
-    shown(sharing().load(text)).replace("src/tests/files/paths/", "")
-}
-
-fn unshared(text: &str) -> String {
-    shown(Interpreter::new(USER, DEPTH_LIMIT).load(text))
+fn loaded(text: &str) -> String {
+    in_files(&shown(at(Some(MODULES)).load(text)))
 }
 
 #[test]
-fn a_shared_module_is_reached_by_its_full_name_or_a_nickname() {
-    assert_eq!(shared(r#"(require @json) (#@json/parse "x")"#), r#"(parsed "x")"#);
-    assert_eq!(
-        shared(r#"(require @json :as json) (list (#json/parse "x") #json/where)"#),
-        r#"((parsed "x") "shared json")"#
+fn pkg_loads_a_packages_main_file_in_the_module_path() {
+    assert_eq!(loaded("(require (pkg random)) (list #random/where #random/foo)"), r#"("random main" "random foo")"#);
+    assert_eq!(loaded("(require (pkg random)) '#random/where"), "#pkg/random/main/where");
+    assert_eq!(loaded("(require (pkg random/foo)) '#foo/where"), "#pkg/random/foo/where");
+    assert_eq!(loaded("(require (pkg loose))"), "1:1: no module pkg/loose");
+    assert_eq!(loaded("(require (pkg nope/foo))"), "1:1: no module pkg/nope/foo");
+}
+
+#[test]
+fn a_directorys_main_comes_before_a_file_of_its_name_at_any_depth() {
+    let text = "(require (pkg random/generators/xoshiro)) (list #xoshiro/where '#xoshiro/where)";
+    assert_eq!(loaded(text), r#"("xoshiro main" #pkg/random/generators/xoshiro/main/where)"#);
+}
+
+#[test]
+fn a_file_in_the_module_path_is_a_packages_module_however_it_is_reached() {
+    let mut interpreter = at(Some(MODULES));
+    let relative = interpreter.load_file(format!("{MODULES}/random/other.ash"), "(require foo) '#foo/where");
+    assert_eq!(shown(relative), "#pkg/random/foo/where");
+    let loose = interpreter.load_file(format!("{MODULES}/loose.ash"), "'#where");
+    assert_eq!(in_files(&shown(loose)), "#{paths/modules/loose}/where");
+    assert_eq!(interpreter.module_of(format!("{MODULES}/random/main.ash")), "pkg/random/main");
+}
+
+#[test]
+fn pkg_with_no_module_path_is_an_error() {
+    assert_eq!(shown(at(None).load("(require (pkg random))")), "1:1: no module path: pkg/random");
+    assert_eq!(at(None).load("(require (pkg random))").unwrap_err().kind(), ErrorKind::Module);
+}
+
+#[test]
+fn a_file_anywhere_reaches_the_files_below_it_and_the_module_path() {
+    let mut interpreter = at(Some(MODULES));
+    let tool = fs::read_to_string(format!("{DOWNLOADS}/tool.ash")).unwrap();
+    let ran = interpreter.load_file(format!("{DOWNLOADS}/tool.ash"), &tool);
+    assert_eq!(shown(ran), r#"("downloads foo" "downloads subdir/bar" "random main")"#);
+}
+
+#[test]
+fn an_errors_place_writes_a_packages_file_joined_to_the_module_path_as_given() {
+    let root = "target/tests/module_paths/places";
+    let _ = fs::remove_dir_all(root);
+    fs::create_dir_all(format!("{root}/game/util")).unwrap();
+    fs::write(format!("{root}/game/main.ash"), "(require util/fails)\n(export run)\n(fn run () (#fails/fail))")
+        .unwrap();
+    fs::write(format!("{root}/game/util/fails.ash"), "(export fail)\n(fn fail () (first ()))").unwrap();
+    let error = shown(at(Some(&format!("{root}/./"))).load("(require (pkg game))\n(#game/run)"));
+    let expected = format!(
+        "{root}/./game/util/fails.ash:2:13: first of ()\n  called from {root}/./game/main.ash:3:12\n  called from 2:1"
     );
-    assert_eq!(shared("(require @JSON) '#@json/parse"), "#@json/parse");
-    let mut interpreter = sharing();
-    interpreter.load_entry("(require @json)").unwrap();
-    assert_eq!(shown(interpreter.load_entry("(require @json :reload true)")), "true");
-}
-
-#[test]
-fn a_shared_module_and_a_file_of_one_name_are_two_modules() {
-    assert_eq!(shared("(require foo) (require @foo) (list #foo/where #@foo/where)"), r#"("user foo" "shared foo")"#);
-}
-
-#[test]
-fn a_shared_module_reaches_shared_modules_by_at_and_its_own_files_by_relative_names() {
-    assert_eq!(shared("(require @uses :as u) (#u/twice 1)"), "((parsed 1) (parsed 1))");
-    assert_eq!(shared("(require @sibling :as s) (#s/p)"), "(parsed 1)");
-    assert_eq!(shared("(require @author/random :as r) (#r/roll)"), "(4 2)");
-    assert_eq!(
-        shared("(require @above)"),
-        "shared/above.ash:1:10: above the shared directory: ../outside\n  called from 1:1"
-    );
-}
-
-#[test]
-fn a_shared_module_names_no_plain_module_even_one_loaded() {
-    let plain = "shared/plain.ash:1:1: a shared module names no plain module: foo\n  called from 1:1";
-    assert_eq!(shared("(require @plain)"), plain);
-    let named = "shared/named.ash:2:1: a shared module names no plain module: foo\n  called from 1:15";
-    assert_eq!(shared("(require foo) (require @named)"), named);
-    let error = sharing().load("(require @plain)").unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Module);
-}
-
-#[test]
-fn a_shared_module_calls_back_a_function_or_name_it_is_given() {
-    let text = "(require @callback :as c) (export double) (fn double (x) (* 2 x)) (#c/apply '#double 21)";
-    assert_eq!(shared(text), "42");
-    assert_eq!(shared("(require @callback :as c) (#c/apply (fn (x) (list x)) 1)"), "(1)");
-}
-
-#[test]
-fn at_marks_a_shared_module_only_before_a_module_name_a_slash_and_a_name() {
-    let text = "(require @math) (fn @math () 43) (fn @ () 42) (fn / () 41)
-                (list (@) (call '#@) (@math) (call '#@math) (/) (#// 10 2)
-                      (#@math// 10 2) (call '#@math// 10 2) (#@math/sin 1))";
-    assert_eq!(shared(text), "(42 42 43 43 41 5 (shared-div 10 2) (shared-div 10 2) (shared-sin 1))");
-    assert_eq!(shared("(require @math) (#@math/ 10 2)"), "1:17: undefined function: @math/");
-    assert_eq!(shared("(require @math) (call '#@math/ 10 2)"), "1:17: undefined function: @math/");
-    assert_eq!(shared("(fn @/ () 1) (fn @1/x () 2) (list (@/) (@1/x) (call '#@/) (call '#@1/x))"), "(1 2 1 2)");
-}
-
-#[test]
-fn a_name_shaped_as_a_shared_modules_is_no_plain_name() {
-    assert_eq!(shared("(fn @json/parse () 1)"), "1:1: another module's name needs its #: #@json/parse");
-    assert_eq!(shared("(let ((x 1)) @json/parse)"), "1:1: another module's name needs its #: #@json/parse");
-    assert_eq!(shared("(fn f () (#@nope/x))"), "1:10: no module @nope: #@nope/x");
-}
-
-#[test]
-fn without_a_shared_directory_no_at_module_is_reached() {
-    assert_eq!(unshared("(require @json)"), "1:1: no shared modules here: @json");
-    assert_eq!(unshared("(fn f () (#@json/parse 1))"), "1:10: no shared modules here: @json");
-    assert_eq!(unshared("'#@json/parse"), "#@json/parse");
-    assert_eq!(unshared("(require foo) #foo/where"), r#""user foo""#);
+    assert_eq!(error, expected);
 }
 
 #[test]
 fn a_modules_file_is_found_only_where_its_path_writes_the_name_exactly() {
     let root = "target/tests/module_paths/case";
     let _ = fs::remove_dir_all(root);
-    for directory in ["Game", "tools"] {
+    for directory in ["Game", "tools", "Sub"] {
         fs::create_dir_all(format!("{root}/{directory}")).unwrap();
     }
-    for file in ["Dice.ash", "Game/main.ash", "tools/Sort.ash", "tools/sort-fast.ash"] {
+    for file in ["Dice.ash", "Game/main.ash", "tools/Sort.ash", "tools/sort-fast.ash", "Sub/x.ash"] {
         fs::write(format!("{root}/{file}"), "(fn f () 2) (export f)").unwrap();
     }
-    let load = |text: &str| Interpreter::new(root, DEPTH_LIMIT).load(text);
-    for module in ["dice", "game/main", "tools/sort"] {
-        let error = load(&format!("(require {module})")).expect_err(module);
-        assert_eq!(error.kind(), ErrorKind::Module, "{module}");
-        let reason = error.message().strip_prefix(&format!("cannot load {root}/{module}.ash: ")).map(str::to_owned);
-        assert!(reason.is_some_and(|reason| !reason.is_empty()), "{}", error.message());
+    let load = |text: &str| at(Some(root)).load(text);
+    for (path, module) in [("game", "pkg/game"), ("tools/sort", "pkg/tools/sort")] {
+        let error = load(&format!("(require (pkg {path}))")).expect_err(path);
+        assert_eq!((error.kind(), error.message()), (ErrorKind::Module, format!("no module {module}")));
     }
-    assert_eq!(shown(load("(require tools/sort-fast) (#tools/sort-fast/f)")), "2");
-    assert_eq!(shown(load("(#dice/f)")), "1:1: no module dice: #dice/f");
+    assert_eq!(shown(load("(require (pkg tools/sort-fast)) (#sort-fast/f)")), "2");
+    let from = |text: &str| at(Some(root)).load_file(format!("{root}/main.ash"), text).map_err(|error| error.message());
+    assert!(from("(require dice)").is_err_and(|error| error.starts_with("no module ")));
+    assert!(from("(require sub/x)").is_err_and(|error| error.starts_with("no module ")));
 }
 
 #[test]
 fn a_windows_device_names_no_module_on_any_system() {
-    for name in ["con", "game/nul", "aux/x", "com1", "lpt9", "@prn", "@lib/com3"] {
-        assert_eq!(shared(&format!("(require {name})")), format!("1:1: reserved name: {name}"));
+    for path in ["con", "game/nul", "aux/x", "com1", "lpt9"] {
+        assert_eq!(loaded(&format!("(require {path})")), format!("1:1: reserved name: {path}"));
+        assert_eq!(loaded(&format!("(require (pkg {path}))")), format!("1:1: reserved name: {path}"));
     }
-    for name in ["console", "com0", "lpt10", "nul-x", "comx"] {
-        assert!(shared(&format!("(require {name})")).starts_with("1:1: cannot load "), "{name}");
+    for path in ["console", "com0", "lpt10", "nul-x", "comx"] {
+        assert_eq!(loaded(&format!("(require (pkg {path}))")), format!("1:1: no module pkg/{path}"));
     }
-    assert_eq!(shared("(#game/con/f)"), "1:1: reserved name: game/con");
-    assert_eq!(shown(Interpreter::new(USER, DEPTH_LIMIT).load_module("game/con", "1")), "1:1: reserved name: game/con");
-}
-
-#[test]
-fn a_standard_module_names_standard_modules_alone() {
-    let interpreter = sharing();
-    let named = |writer: &str, module: &str| interpreter.may_name(writer, module).map_err(|fault| fault.to_string());
-    assert_eq!(named("/random", "/bits"), Ok(()));
-    assert_eq!(named("/random", "foo"), Err("a standard module names standard modules alone: foo".to_owned()));
-    assert_eq!(named("/random", "@json"), Err("a standard module names standard modules alone: @json".to_owned()));
-    assert_eq!(named("@json", "/os"), Ok(()));
-    assert_eq!(named("@json", "@foo"), Ok(()));
-    assert_eq!(named("user", "@json"), Ok(()));
-    assert_eq!(named("game/main", "util/strings"), Ok(()));
 }
 
 #[test]
 fn the_runner_and_module_paths_are_absolute() {
-    let text = "(require /os) (list #/os/runner-dir #/os/runner-file #/os/module-path)";
+    let text = "(require (ashly os)) (list #os/runner-dir #os/runner-file #os/module-path)";
     let working = slashed(&env::current_dir().unwrap());
     let program = slashed(&env::current_exe().unwrap());
-    assert_eq!(shared(text).replace(&program, "P").replace(&working, "W"), r#"("W" "P" "W/user")"#);
-    let rooted = Interpreter::new(format!("{USER}/game/../"), DEPTH_LIMIT).load("(require /os) #/os/module-path");
-    assert_eq!(shown(rooted), format!(r#""{working}/{USER}""#));
+    let ran = shown(at(Some(MODULES)).load(text)).replace(&program, "P").replace(&working, "W");
+    assert_eq!(ran, format!(r#"("W" "P" "W/{MODULES}")"#));
+    let rooted = at(Some(&format!("{MODULES}/random/../"))).load("(require (ashly os)) #os/module-path");
+    assert_eq!(shown(rooted), format!(r#""{working}/{MODULES}""#));
+    assert_eq!(shown(at(None).load("(require (ashly os)) #os/module-path")), "false");
+}
+
+#[test]
+fn the_module_path_is_the_variables_else_the_data_directorys() {
+    let data = crate::data_dir().map(|data| data.join("ashly/modules"));
+    assert_eq!(module_path(None), Ok(data.clone()));
+    assert_eq!(module_path(Some(OsString::new())), Ok(data));
+    let absolute = env::current_dir().unwrap().join("elsewhere");
+    assert_eq!(module_path(Some(absolute.clone().into_os_string())), Ok(Some(absolute)));
+    assert_eq!(module_path(Some(OsString::from("relative"))), Err(PathBuf::from("relative")));
 }
 
 fn slashed(path: &Path) -> String {

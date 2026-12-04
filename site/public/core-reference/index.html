@@ -66,18 +66,18 @@
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#collections">Any Collection</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#macros">Quoting and Macros</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#errors">Errors</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#repl">The REPL</a></li>
 </ul>
 </div>
 <div class="group">
 <a class="page-link" href="https://ashyo-ai.github.io/ashly/standard-library/">Standard Library</a>
 <ul>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits">/bits</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#file">/file</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#math">/math</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">/os</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">/random</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#regex">/regex</a></li>
-<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#repl">/repl</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits">ashly/bits</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#file">ashly/file</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#math">ashly/math</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">ashly/os</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">ashly/random</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#regex">ashly/regex</a></li>
 </ul>
 </div>
 </aside>
@@ -121,12 +121,10 @@
 <dd>Defines a constant</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#macro"><code>(macro name (parameter...) form more...)</code></a></dt>
 <dd>Defines a macro</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#require"><code>(require module)</code></a></dt>
-<dd>Loads a file as a module, once</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#require"><code>(require module :as nickname)</code></a></dt>
-<dd>Loads a file and gives it a nickname in this file</dd>
-<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#require"><code>(require module :reload true)</code></a></dt>
-<dd>Loads a file again, even one already loaded</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#require"><code>(require path)</code></a></dt>
+<dd>Loads a module, once, and names it by its path's last part</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#require"><code>(require path :as name)</code></a></dt>
+<dd>Loads a module and names it as you choose</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#export"><code>(export name...)</code></a></dt>
 <dd>Lets other modules reach some of a module's names</dd>
 </dl>
@@ -214,28 +212,27 @@
 <p>An operator written out in a <a href="https://ashyo-ai.github.io/ashly/core-reference/#backquote">template</a> means what it means in the macro's file, wherever the macro is used. A constant means what it does where the macro is used, so one of the macro's own file is written with <code>#</code>.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">macro</span><span style="color: #FFBD34;"> unless</span><span> (test form other)</span></span>
 <span class="giallo-l"><span>  `(</span><span style="color: #44A5FF;">if</span><span> ,test ,other ,form))</span></span>
-<span class="giallo-l"><span>(unless </span><span style="color: #F6AB6B;">false 1 2</span><span>)</span><span style="color: #7D8792;">  ; 1</span></span></code></pre><h3 id="require"><a class="zola-anchor" href="#require" aria-label="Anchor link for: require"><code>(require module)</code><br><code>(require module :as nickname)</code><br><code>(require module :reload true)</code></a></h3>
-<p>Special form, at the top of a script only. Loads a module's file and gives <code>true</code>. <code>user1/dice</code> is the file <code>user1/dice.ash</code> below the <a href="https://ashyo-ai.github.io/ashly/manual/#module-paths">module path</a>, <code>@dice</code> the shared module <code>dice.ash</code>, <code>./dice</code> one beside the file it is written in and <code>../dice</code> one a directory up, with more <code>../</code> for further up. The requiring file then reaches the module's names by its whole name, as <code>#user1/dice/double</code>, or by the nickname after <code>:as</code>, which holds in that file alone.</p>
-<p>A module loads once, however many files require it, at the prompt too. <code>:reload true</code> runs its file again, as the Emacs package's load command does for the file you are editing, and <code>:as</code> and <code>:reload</code> may come in either order.</p>
-<p>A name starting with a slash names a module of the standard library, which comes with Ashly rather than from a file. <code>(require /random)</code> loads <a href="https://ashyo-ai.github.io/ashly/standard-library/#random">the one for random numbers</a>, and the file then calls its functions as <code>#/random/rng</code>. A name starting with a slash is always the standard library's, one starting with <code>@</code> a shared module's, and any other a file's below the module path, so <code>#/os/time</code>, <code>#@os/time</code> and <code>#os/time</code> are never the same module. Each file loads the standard modules it uses, since a file that names <code>#/random/rng</code> without loading <code>/random</code> fails to load, even when another file has loaded it.</p>
-<p>A program embedding Ashly can give its scripts modules of its own, named with a slash and loaded the same way. It can also leave out modules of the standard library, and loading one it left out is an error.</p>
+<span class="giallo-l"><span>(unless </span><span style="color: #F6AB6B;">false 1 2</span><span>)</span><span style="color: #7D8792;">  ; 1</span></span></code></pre><h3 id="require"><a class="zola-anchor" href="#require" aria-label="Anchor link for: require"><code>(require path)</code><br><code>(require path :as name)</code></a></h3>
+<p>Special form, at the top of a script only, before its other forms. Loads a module and gives <code>true</code>. The path says where the module is. <code>(ashly random)</code> is a module of the <a href="https://ashyo-ai.github.io/ashly/standard-library/">standard library</a>, which comes with Ashly, <code>(pkg dice)</code> a package's in the <a href="https://ashyo-ai.github.io/ashly/manual/#module-paths">module path</a>, and a plain <code>dice</code> the file <code>dice.ash</code> in the directory of the file the <code>require</code> stands in, or <code>util/dice</code> one in a directory below it. Each part of a path holds lowercase letters, digits and hyphens, and starts with a letter.</p>
+<p>The module then goes by its path's last part in the module that requires it, so <code>(require (pkg dice/roll))</code> lets a file write <code>#roll/double</code>, and <code>:as</code> gives it another name, as <code>(require (pkg dice/roll) :as r)</code> for <code>#r/double</code>. These names belong to the requiring module alone, and a file gives each one once. At the prompt, a later entry may give a name again to another module.</p>
+<p>A module loads once, however many files require it, at the prompt too. A module that does not exist is an error, as is a plain path in text that has no file, as at the <code>user</code> prompt or in <code>-e</code> text. A program embedding Ashly may leave out modules of the standard library, and requiring one it left out is an error.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="user1/dice.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> double)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> double</span><span> (n) (</span><span style="color: #ABC4F9;">*</span><span> n </span><span style="color: #F6AB6B;">2</span><span>))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> user1/dice)</span><span style="color: #7D8792;">        ; true</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#user1/dice/</span><span>double </span><span style="color: #F6AB6B;">4</span><span>)</span><span style="color: #7D8792;">   ; 8</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> user1/dice </span><span style="color: #ABC4F9;">:as</span><span> d)</span><span style="color: #7D8792;">  ; true</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#d/</span><span>double </span><span style="color: #F6AB6B;">5</span><span>)</span><span style="color: #7D8792;">            ; 10</span></span></code></pre><h3 id="export"><a class="zola-anchor" href="#export" aria-label="Anchor link for: export"><code>(export name...)</code></a></h3>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> double</span><span> (n) (</span><span style="color: #ABC4F9;">*</span><span> n </span><span style="color: #F6AB6B;">2</span><span>))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (pkg user1/dice))</span><span style="color: #7D8792;">        ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#dice/</span><span>double </span><span style="color: #F6AB6B;">4</span><span>)</span><span style="color: #7D8792;">                  ; 8</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (pkg user1/dice)</span><span style="color: #ABC4F9;"> :as</span><span> d)</span><span style="color: #7D8792;">  ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#d/</span><span>double </span><span style="color: #F6AB6B;">5</span><span>)</span><span style="color: #7D8792;">                     ; 10</span></span></code></pre><h3 id="export"><a class="zola-anchor" href="#export" aria-label="Anchor link for: export"><code>(export name...)</code></a></h3>
 <p>Special form, at the top of a script only. Lets other modules reach the names given, and gives <code>true</code>. Each is a name the file defines, as a function, a macro, a constant, a record type with its making function, or a type group. A module offers nothing it does not export, and another module naming one of its other names is the error <code>private</code>, whether in code, quoted or made with <a href="https://ashyo-ai.github.io/ashly/core-reference/#symbol"><code>symbol</code></a>.</p>
-<p>Code a module wrote may use all of its names wherever that code runs, so a macro's <a href="https://ashyo-ai.github.io/ashly/core-reference/#backquote">template</a> calls the macro's own helpers in the file using it. A name another module only holds as a value, as one taken from what <a href="https://ashyo-ai.github.io/ashly/core-reference/#expand"><code>expand</code></a> gives, is data: calling it or putting it into code is the same error. At the prompt inside a module, after <a href="https://ashyo-ai.github.io/ashly/standard-library/#in-module"><code>in-module</code></a>, you write as that module and reach all of its names.</p>
-<p>A file's exports are those of its last load to finish, so loading it again with fewer takes the others back. Two modules may name each other's exports while they load each other, since a name of a module still loading is checked when it finishes.</p>
+<p>Code a module wrote may use all of its names wherever that code runs, so a macro's <a href="https://ashyo-ai.github.io/ashly/core-reference/#backquote">template</a> calls the macro's own helpers in the file using it. A name another module only holds as a value, as one taken from what <a href="https://ashyo-ai.github.io/ashly/core-reference/#expand"><code>expand</code></a> gives, is data: calling it or putting it into code is the same error. At the prompt inside a module, after <a href="https://ashyo-ai.github.io/ashly/core-reference/#in-module"><code>in-module</code></a>, you write as that module and reach all of its names.</p>
+<p>A file's exports are those of its last load to finish, so loading it again with fewer takes the others back.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="user1/coins.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> flip sides)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">const</span><span style="color: #F6AB6B;"> sides</span><span> &#39;(heads tails))</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> flip</span><span> (n) (</span><span style="color: #ABC4F9;">nth</span><span> sides (</span><span style="color: #ABC4F9;">rem</span><span> n </span><span style="color: #F6AB6B;">2</span><span>)))</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> weight</span><span> ()</span><span style="color: #F6AB6B;"> 1</span><span>)</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> user1/coins </span><span style="color: #ABC4F9;">:as</span><span> coins)</span><span style="color: #7D8792;">  ; true</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#coins/</span><span>flip </span><span style="color: #F6AB6B;">3</span><span>)</span><span style="color: #7D8792;">               ; tails</span></span>
-<span class="giallo-l"><span style="color: #91A0B1;">#coins/</span><span>sides                  </span><span style="color: #7D8792;">; (heads tails)</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#coins/</span><span>weight)</span><span style="color: #7D8792;">               ; error: private: #user1/coins/weight</span></span>
-<span class="giallo-l"><span>&#39;</span><span style="color: #91A0B1;">#coins/</span><span>weight                </span><span style="color: #7D8792;">; error: private: #user1/coins/weight</span></span></code></pre><h3 id="names"><a class="zola-anchor" href="#names" aria-label="Anchor link for: names">Names</a></h3>
-<p>A plain name means a local variable or function, then one of the file's own, then one of core's, which are the operators on this page. A <code>#</code> before a name says whose it is. <code>#/map</code> is core's, <code>#map</code> the file's own, <code>#dice/map</code> that of the module loaded as <code>dice</code>, and <code>#user1/dice/map</code> its full name. <a href="https://ashyo-ai.github.io/ashly/core-reference/#quote">Quoted</a> names are read the same way, and a plain one given to <a href="https://ashyo-ai.github.io/ashly/core-reference/#call"><code>call</code></a> or <a href="https://ashyo-ai.github.io/ashly/core-reference/#map"><code>map</code></a> is core's.</p>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> weight</span><span> ()</span><span style="color: #F6AB6B;"> 1</span><span>)</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (pkg user1/coins))</span><span style="color: #7D8792;">  ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#coins/</span><span>flip </span><span style="color: #F6AB6B;">3</span><span>)</span><span style="color: #7D8792;">              ; tails</span></span>
+<span class="giallo-l"><span style="color: #91A0B1;">#coins/</span><span>sides                 </span><span style="color: #7D8792;">; (heads tails)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">#coins/</span><span>weight)</span><span style="color: #7D8792;">              ; error: private: #pkg/user1/coins/weight</span></span>
+<span class="giallo-l"><span>&#39;</span><span style="color: #91A0B1;">#coins/</span><span>weight               </span><span style="color: #7D8792;">; error: private: #pkg/user1/coins/weight</span></span></code></pre><h3 id="names"><a class="zola-anchor" href="#names" aria-label="Anchor link for: names">Names</a></h3>
+<p>A plain name means a local variable or function, then one of the file's own, then one of core's, which are the operators on this page. A <code>#</code> before a name says whose it is. <code>#/map</code> is core's, <code>#map</code> the file's own, and <code>#dice/map</code> that of the module a <code>require</code> of the file named <code>dice</code>. Another module's name prints with that module's own name, as <code>#pkg/user1/dice/map</code>. <a href="https://ashyo-ai.github.io/ashly/core-reference/#quote">Quoted</a> names are read the same way, and a plain one given to <a href="https://ashyo-ai.github.io/ashly/core-reference/#call"><code>call</code></a> or <a href="https://ashyo-ai.github.io/ashly/core-reference/#map"><code>map</code></a> is core's.</p>
 <p>Files are read from top to bottom, so a name the file has used as core's cannot be defined below that.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> reverse</span><span> (x)</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">int?</span><span> x) (</span><span style="color: #ABC4F9;">-</span><span> x) (</span><span style="color: #91A0B1;">#/</span><span style="color: #ABC4F9;">reverse</span><span> x)))</span></span>
@@ -1842,7 +1839,69 @@
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">try</span><span> (</span><span style="color: #ABC4F9;">first</span><span style="color: #F6AB6B;"> 3</span><span>) &#39;list)</span><span style="color: #7D8792;">                      ; ({:kind :type :message &quot;not of type :list: 3&quot; :place &quot;1:6&quot;} :type)</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">try</span><span style="color: #F6AB6B;"> 1</span><span> (</span><span style="color: #ABC4F9;">first</span><span style="color: #F6AB6B;"> 3</span><span>))</span><span style="color: #7D8792;">                          ; error: not of type :list: 3</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">try</span><span> (</span><span style="color: #ABC4F9;">first</span><span style="color: #F6AB6B;"> 3</span><span>) &#39;first)</span><span style="color: #7D8792;">                     ; error: not a function of two arguments: first</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">try</span><span> (</span><span style="color: #ABC4F9;">first</span><span style="color: #F6AB6B;"> 3</span><span>) (</span><span style="color: #44A5FF;">fn</span><span> (e </span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 1</span><span>) e))</span><span style="color: #7D8792;">            ; error: not a function of two arguments: #[function]</span></span></code></pre>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">try</span><span> (</span><span style="color: #ABC4F9;">first</span><span style="color: #F6AB6B;"> 3</span><span>) (</span><span style="color: #44A5FF;">fn</span><span> (e </span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 1</span><span>) e))</span><span style="color: #7D8792;">            ; error: not a function of two arguments: #[function]</span></span></code></pre><h2 id="repl"><a class="zola-anchor" href="#repl" aria-label="Anchor link for: repl">The REPL</a></h2>
+<p>These work only at the REPL, whether you run <code>ashly --repl</code> or use the Emacs package. <code>in-module</code> moves the REPL into a module, and the prompt names the module you're in. With this package in your module path:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="user1/dice.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> double)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> double</span><span> (n) (</span><span style="color: #ABC4F9;">*</span><span> n </span><span style="color: #F6AB6B;">2</span><span>))</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> half</span><span> (n) (</span><span style="color: #ABC4F9;">/</span><span> n </span><span style="color: #F6AB6B;">2</span><span>))</span></span></code></pre>
+<p>you can move into the module, use its own names plainly and come back:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (pkg user1/dice))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">in-module</span><span> &#39;dice)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">pkg/user1/dice&gt;</span><span> (half (double </span><span style="color: #F6AB6B;">4</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">4</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">pkg/user1/dice&gt;</span><span> (</span><span style="color: #ABC4F9;">in-module</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">#dice/</span><span>double </span><span style="color: #91A0B1;">#</span><span>2)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">8</span></span></code></pre>
+<dl>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#in-module"><code>(in-module name)</code></a></dt>
+<dd>Moves the REPL into a module the current one required</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#in-module"><code>(in-module path)</code></a></dt>
+<dd>Moves the REPL into a file's module</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#in-module"><code>(in-module)</code></a></dt>
+<dd>Moves the REPL back to <code>user</code></dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#recent"><code>#1</code>, <code>#2</code> and <code>#3</code></a></dt>
+<dd>The values of the last three entries</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#history"><code>##</code></a></dt>
+<dd>A value the REPL showed, by its number</dd>
+</dl>
+<h3 id="in-module"><a class="zola-anchor" href="#in-module" aria-label="Anchor link for: in-module"><code>(in-module name)</code><br><code>(in-module path)</code><br><code>(in-module)</code></a></h3>
+<p>Moves the REPL into a module and gives <code>true</code>. A name, quoted, is one a <a href="https://ashyo-ai.github.io/ashly/core-reference/#require"><code>require</code></a> of the module you are in gave, so <code>(in-module 'dice)</code> follows <code>(require (pkg user1/dice))</code>. A path is a string naming a file's module the run has loaded, from the directory you started <code>ashly</code> in or from the top, as <code>(in-module "game/dice.ash")</code>. With nothing, <code>in-module</code> goes back to <code>user</code>. Entries after it, and the forms after the one calling it in the same entry, are read and run as the module's own file is, so its names need no <code>#</code>, the names its <code>require</code> forms gave work, a plain path finds files from its file's directory, and a definition is the module's. The prompt names the module, a file outside the module path by its path.</p>
+<p>Moving into core or a module of the standard library is an error, as is moving into a file the run has not loaded, and <code>in-module</code> is an error outside the REPL.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (pkg user1/dice))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">in-module</span><span> &#39;dice)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">pkg/user1/dice&gt;</span><span> (double </span><span style="color: #F6AB6B;">4</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">8</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">pkg/user1/dice&gt;</span><span> (</span><span style="color: #ABC4F9;">in-module</span><span> &#39;dice)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: no module dice</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">pkg/user1/dice&gt;</span><span> (</span><span style="color: #ABC4F9;">in-module</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly os))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">in-module</span><span> &#39;os)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: reserved name: ashly/os</span></span></code></pre><h3 id="recent"><a class="zola-anchor" href="#recent" aria-label="Anchor link for: recent"><code>#1</code>, <code>#2</code> and <code>#3</code></a></h3>
+<p>The values of the last three entries, <code>#1</code> the latest. Each entry that gives a value pushes the others along, and one that ends in an error leaves them as they were. They hold <code>()</code> until there are entries to remember, and they only read at the prompt, so a file that holds <code>#1</code> fails to load. No name hides them, since they stand for the values and name nothing. An entry reads them as they are when it is typed, so a function defined at the prompt that reads <code>#1</code> keeps the value <code>#1</code> held then. They count only where code runs, so a macro given one may put it in the code it makes, and one inside quoted data is an error.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1 2</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">3</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">*</span><span style="color: #91A0B1;"> #</span><span>1 </span><span style="color: #F6AB6B;">10</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">30</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">first</span><span> ())</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: first of ()</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">list</span><span style="color: #91A0B1;"> #</span><span>1 </span><span style="color: #91A0B1;">#</span><span>2)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">(30 3)</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;</span><span style="color: #91A0B1;">#</span><span>1</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:2: misplaced #1</span></span></code></pre><h3 id="history"><a class="zola-anchor" href="#history" aria-label="Anchor link for: history"><code>##</code></a></h3>
+<p><code>##</code> and a number, as <code>##3</code>, give a value the REPL showed earlier, by its number. Only the Emacs package's REPL keeps this history. Each entry there that gives a value adds it, numbered from 0. When you type <code>##</code>, every value in the REPL buffer shows its number, and the number your digits complete changes color. A number not in the history is an error. Clearing the REPL from its <code>,</code> menu empties the history, so numbering starts again at 0, and sets <code>#1</code>, <code>#2</code> and <code>#3</code> back to <code>()</code>. In <code>ashly --repl</code>, which keeps no history, <code>##3</code> can't be read. Like <code>#1</code>, it counts only where code runs.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="plain"><code ><span class="giallo-l"><span>user&gt; (+ 1 2)</span></span>
+<span class="giallo-l"><span>3</span></span>
+<span class="giallo-l"><span>user&gt; (* ##0 10)</span></span>
+<span class="giallo-l"><span>30</span></span>
+<span class="giallo-l"><span>user&gt; ##7</span></span>
+<span class="giallo-l"><span>1:1: not in the history: 7</span></span></code></pre>
 </article>
 <nav class="pager"><a class="prev" href="https://ashyo-ai.github.io/ashly/manual/"><span class="dir">Previous</span><span class="t">Manual</span></a><a class="next" href="https://ashyo-ai.github.io/ashly/standard-library/"><span class="dir">Next</span><span class="t">Standard Library</span></a>
 </nav>

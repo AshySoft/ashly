@@ -100,7 +100,7 @@ fn an_integer_past_a_million_bits_is_an_error() {
         (format!("{most} (lcm most n))"), "1:48: integer too large: lcm"),
         (
             format!(
-                "(require /bits) {most} (list (zero? (lcm most n 0)) (= (#/bits/and most n) n) (= (abs (- most)) most)))"
+                "(require (ashly bits)) {most} (list (zero? (lcm most n 0)) (= (#bits/and most n) n) (= (abs (- most)) most)))"
             ),
             "(true true true)",
         ),
@@ -422,7 +422,7 @@ fn pow_of_two_integers_past_64_bits_is_exact() {
             "(list (pow 10000000000000000000 2) (pow -10000000000000000000 3))",
             "(100_000_000_000_000_000_000_000_000_000_000_000_000 -1_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000)",
         ),
-        ("(require /bits) (#/bits/length (pow 2 999999))", "1_000_000"),
+        ("(require (ashly bits)) (#bits/length (pow 2 999999))", "1_000_000"),
     ]);
     for (base, power) in [
         ("2", "1_000_000"),

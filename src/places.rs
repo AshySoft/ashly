@@ -2,8 +2,21 @@ use std::env;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
+pub(crate) struct ModulePath {
+    pub(crate) given: PathBuf,
+    pub(crate) whole: PathBuf,
+}
+
 pub fn data_dir() -> Option<PathBuf> {
     place("data", |name| env::var_os(name), home().as_deref())
+}
+
+pub fn module_path(variable: Option<OsString>) -> Result<Option<PathBuf>, PathBuf> {
+    match variable.map(PathBuf::from).filter(|path| !path.as_os_str().is_empty()) {
+        Some(path) if path.is_absolute() => Ok(Some(path)),
+        Some(path) => Err(path),
+        None => Ok(data_dir().map(|data| data.join("ashly/modules"))),
+    }
 }
 
 pub(crate) fn home() -> Option<PathBuf> {

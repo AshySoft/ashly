@@ -118,8 +118,6 @@ fn a_string_that_reads_as_no_symbol_of_its_name_is_an_error() {
         "#",
         "#a",
         "#x",
-        "./x",
-        "../x",
     ] {
         let shown = text.replace('\n', "\\n");
         assert_eq!(load(&format!("(list\n  (symbol \"{text}\"))")), format!("2:3: not a name: \"{shown}\""));
@@ -129,7 +127,7 @@ fn a_string_that_reads_as_no_symbol_of_its_name_is_an_error() {
 
 #[test]
 fn a_keyword_whose_name_reads_as_no_symbol_is_an_error() {
-    for keyword in [":42", ":true", ":#x", ":./x"] {
+    for keyword in [":42", ":true", ":#x"] {
         assert_eq!(load(&format!("(symbol {keyword})")), format!("1:1: not a name: {keyword}"));
     }
 }

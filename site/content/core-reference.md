@@ -41,14 +41,11 @@ user> (twice limit)
 [`(macro name (parameter...) form more...)`](#macro)
 : Defines a macro
 
-[`(require module)`](#require)
-: Loads a file as a module, once
+[`(require path)`](#require)
+: Loads a module, once, and names it by its path's last part
 
-[`(require module :as nickname)`](#require)
-: Loads a file and gives it a nickname in this file
-
-[`(require module :reload true)`](#require)
-: Loads a file again, even one already loaded
+[`(require path :as name)`](#require)
+: Loads a module and names it as you choose
 
 [`(export name...)`](#export)
 : Lets other modules reach some of a module's names
@@ -186,15 +183,13 @@ An operator written out in a [template](#backquote) means what it means in the m
 (unless false 1 2)  ; 1
 ```
 
-### `(require module)`<br>`(require module :as nickname)`<br>`(require module :reload true)` {#require}
+### `(require path)`<br>`(require path :as name)` {#require}
 
-Special form, at the top of a script only. Loads a module's file and gives `true`. `user1/dice` is the file `user1/dice.ash` below the [module path](@/manual.md#module-paths), `@dice` the shared module `dice.ash`, `./dice` one beside the file it is written in and `../dice` one a directory up, with more `../` for further up. The requiring file then reaches the module's names by its whole name, as `#user1/dice/double`, or by the nickname after `:as`, which holds in that file alone.
+Special form, at the top of a script only, before its other forms. Loads a module and gives `true`. The path says where the module is. `(ashly random)` is a module of the [standard library](@/standard-library.md), which comes with Ashly, `(pkg dice)` a package's in the [module path](@/manual.md#module-paths), and a plain `dice` the file `dice.ash` in the directory of the file the `require` stands in, or `util/dice` one in a directory below it. Each part of a path holds lowercase letters, digits and hyphens, and starts with a letter.
 
-A module loads once, however many files require it, at the prompt too. `:reload true` runs its file again, as the Emacs package's load command does for the file you are editing, and `:as` and `:reload` may come in either order.
+The module then goes by its path's last part in the module that requires it, so `(require (pkg dice/roll))` lets a file write `#roll/double`, and `:as` gives it another name, as `(require (pkg dice/roll) :as r)` for `#r/double`. These names belong to the requiring module alone, and a file gives each one once. At the prompt, a later entry may give a name again to another module.
 
-A name starting with a slash names a module of the standard library, which comes with Ashly rather than from a file. `(require /random)` loads [the one for random numbers](@/standard-library.md#random), and the file then calls its functions as `#/random/rng`. A name starting with a slash is always the standard library's, one starting with `@` a shared module's, and any other a file's below the module path, so `#/os/time`, `#@os/time` and `#os/time` are never the same module. Each file loads the standard modules it uses, since a file that names `#/random/rng` without loading `/random` fails to load, even when another file has loaded it.
-
-A program embedding Ashly can give its scripts modules of its own, named with a slash and loaded the same way. It can also leave out modules of the standard library, and loading one it left out is an error.
+A module loads once, however many files require it, at the prompt too. A module that does not exist is an error, as is a plain path in text that has no file, as at the `user` prompt or in `-e` text. A program embedding Ashly may leave out modules of the standard library, and requiring one it left out is an error.
 
 ```ashly,name=user1/dice.ash
 (export double)
@@ -202,19 +197,19 @@ A program embedding Ashly can give its scripts modules of its own, named with a 
 ```
 
 ```ashly
-(require user1/dice)        ; true
-(#user1/dice/double 4)   ; 8
-(require user1/dice :as d)  ; true
-(#d/double 5)            ; 10
+(require (pkg user1/dice))        ; true
+(#dice/double 4)                  ; 8
+(require (pkg user1/dice) :as d)  ; true
+(#d/double 5)                     ; 10
 ```
 
 ### `(export name...)` {#export}
 
 Special form, at the top of a script only. Lets other modules reach the names given, and gives `true`. Each is a name the file defines, as a function, a macro, a constant, a record type with its making function, or a type group. A module offers nothing it does not export, and another module naming one of its other names is the error `private`, whether in code, quoted or made with [`symbol`](#symbol).
 
-Code a module wrote may use all of its names wherever that code runs, so a macro's [template](#backquote) calls the macro's own helpers in the file using it. A name another module only holds as a value, as one taken from what [`expand`](#expand) gives, is data: calling it or putting it into code is the same error. At the prompt inside a module, after [`in-module`](@/standard-library.md#in-module), you write as that module and reach all of its names.
+Code a module wrote may use all of its names wherever that code runs, so a macro's [template](#backquote) calls the macro's own helpers in the file using it. A name another module only holds as a value, as one taken from what [`expand`](#expand) gives, is data: calling it or putting it into code is the same error. At the prompt inside a module, after [`in-module`](#in-module), you write as that module and reach all of its names.
 
-A file's exports are those of its last load to finish, so loading it again with fewer takes the others back. Two modules may name each other's exports while they load each other, since a name of a module still loading is checked when it finishes.
+A file's exports are those of its last load to finish, so loading it again with fewer takes the others back.
 
 ```ashly,name=user1/coins.ash
 (export flip sides)
@@ -224,16 +219,16 @@ A file's exports are those of its last load to finish, so loading it again with 
 ```
 
 ```ashly
-(require user1/coins :as coins)  ; true
-(#coins/flip 3)               ; tails
-#coins/sides                  ; (heads tails)
-(#coins/weight)               ; error: private: #user1/coins/weight
-'#coins/weight                ; error: private: #user1/coins/weight
+(require (pkg user1/coins))  ; true
+(#coins/flip 3)              ; tails
+#coins/sides                 ; (heads tails)
+(#coins/weight)              ; error: private: #pkg/user1/coins/weight
+'#coins/weight               ; error: private: #pkg/user1/coins/weight
 ```
 
 ### Names {#names}
 
-A plain name means a local variable or function, then one of the file's own, then one of core's, which are the operators on this page. A `#` before a name says whose it is. `#/map` is core's, `#map` the file's own, `#dice/map` that of the module loaded as `dice`, and `#user1/dice/map` its full name. [Quoted](#quote) names are read the same way, and a plain one given to [`call`](#call) or [`map`](#map) is core's.
+A plain name means a local variable or function, then one of the file's own, then one of core's, which are the operators on this page. A `#` before a name says whose it is. `#/map` is core's, `#map` the file's own, and `#dice/map` that of the module a `require` of the file named `dice`. Another module's name prints with that module's own name, as `#pkg/user1/dice/map`. [Quoted](#quote) names are read the same way, and a plain one given to [`call`](#call) or [`map`](#map) is core's.
 
 Files are read from top to bottom, so a name the file has used as core's cannot be defined below that.
 
@@ -3033,4 +3028,97 @@ A stop is never caught, and neither is an error refused as the script loads. An 
 (try 1 (first 3))                          ; error: not of type :list: 3
 (try (first 3) 'first)                     ; error: not a function of two arguments: first
 (try (first 3) (fn (e :x 1) e))            ; error: not a function of two arguments: #[function]
+```
+
+## The REPL {#repl}
+
+These work only at the REPL, whether you run `ashly --repl` or use the Emacs package. `in-module` moves the REPL into a module, and the prompt names the module you're in. With this package in your module path:
+
+```ashly,name=user1/dice.ash
+(export double)
+(fn double (n) (* n 2))
+(fn half (n) (/ n 2))
+```
+
+you can move into the module, use its own names plainly and come back:
+
+```ashly-repl
+user> (require (pkg user1/dice))
+true
+user> (in-module 'dice)
+true
+pkg/user1/dice> (half (double 4))
+4
+pkg/user1/dice> (in-module)
+true
+user> (#dice/double #2)
+8
+```
+
+[`(in-module name)`](#in-module)
+: Moves the REPL into a module the current one required
+
+[`(in-module path)`](#in-module)
+: Moves the REPL into a file's module
+
+[`(in-module)`](#in-module)
+: Moves the REPL back to `user`
+
+[`#1`, `#2` and `#3`](#recent)
+: The values of the last three entries
+
+[`##`](#history)
+: A value the REPL showed, by its number
+
+### `(in-module name)`<br>`(in-module path)`<br>`(in-module)` {#in-module}
+
+Moves the REPL into a module and gives `true`. A name, quoted, is one a [`require`](#require) of the module you are in gave, so `(in-module 'dice)` follows `(require (pkg user1/dice))`. A path is a string naming a file's module the run has loaded, from the directory you started `ashly` in or from the top, as `(in-module "game/dice.ash")`. With nothing, `in-module` goes back to `user`. Entries after it, and the forms after the one calling it in the same entry, are read and run as the module's own file is, so its names need no `#`, the names its `require` forms gave work, a plain path finds files from its file's directory, and a definition is the module's. The prompt names the module, a file outside the module path by its path.
+
+Moving into core or a module of the standard library is an error, as is moving into a file the run has not loaded, and `in-module` is an error outside the REPL.
+
+```ashly-repl
+user> (require (pkg user1/dice))
+true
+user> (in-module 'dice)
+true
+pkg/user1/dice> (double 4)
+8
+pkg/user1/dice> (in-module 'dice)
+1:1: no module dice
+pkg/user1/dice> (in-module)
+true
+user> (require (ashly os))
+true
+user> (in-module 'os)
+1:1: reserved name: ashly/os
+```
+
+### `#1`, `#2` and `#3` {#recent}
+
+The values of the last three entries, `#1` the latest. Each entry that gives a value pushes the others along, and one that ends in an error leaves them as they were. They hold `()` until there are entries to remember, and they only read at the prompt, so a file that holds `#1` fails to load. No name hides them, since they stand for the values and name nothing. An entry reads them as they are when it is typed, so a function defined at the prompt that reads `#1` keeps the value `#1` held then. They count only where code runs, so a macro given one may put it in the code it makes, and one inside quoted data is an error.
+
+```ashly-repl
+user> (+ 1 2)
+3
+user> (* #1 10)
+30
+user> (first ())
+1:1: first of ()
+user> (list #1 #2)
+(30 3)
+user> '#1
+1:2: misplaced #1
+```
+
+### `##` {#history}
+
+`##` and a number, as `##3`, give a value the REPL showed earlier, by its number. Only the Emacs package's REPL keeps this history. Each entry there that gives a value adds it, numbered from 0. When you type `##`, every value in the REPL buffer shows its number, and the number your digits complete changes color. A number not in the history is an error. Clearing the REPL from its `,` menu empties the history, so numbering starts again at 0, and sets `#1`, `#2` and `#3` back to `()`. In `ashly --repl`, which keeps no history, `##3` can't be read. Like `#1`, it counts only where code runs.
+
+```
+user> (+ 1 2)
+3
+user> (* ##0 10)
+30
+user> ##7
+1:1: not in the history: 7
 ```

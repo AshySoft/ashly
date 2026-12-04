@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use crate::error::{Error, Fault, PROMPT, Position};
-use crate::modules::{self, HISTORY, OWN, RECENT, REPL, Shorts};
+use crate::modules::{self, OWN, Shorts};
 use crate::numbers::read;
 use crate::printer::culprit;
 use crate::table::Table;
@@ -15,6 +15,8 @@ pub(crate) const BACKQUOTE: &str = "backquote";
 pub(crate) const DOTS: &str = "...";
 pub(crate) const VECTOR: &str = "vector-of";
 pub(crate) const UNINTERNED: &str = "#:";
+pub(crate) const RECENT: &str = "#";
+pub(crate) const HISTORY: &str = "##";
 const CRLF: &str = "\r\n";
 
 pub(crate) struct Reader<'a> {
@@ -266,15 +268,12 @@ impl<'a> Reader<'a> {
                 None => Fault::Unreadable(culprit(token)),
             },
             None if ends_in_dot(token) || has_colon(token) => Fault::Unreadable(culprit(token)),
-            None if let Some(recent) = recent(token, at.source) => {
-                return Ok(Value::Symbol(symbols.intern(&modules::full(REPL, recent))));
-            }
+            None if let Some(nth) = recent(token, at.source) => return Ok(marker(RECENT, nth, at)),
             None if let Some(number) = numbered(token).filter(|_| self.history && at.source & PROMPT != 0) => {
-                let history = Value::Symbol(symbols.intern(&modules::full(REPL, HISTORY)));
-                return Ok(list(vec![history, Value::Integer(number)], at));
+                return Ok(marker(HISTORY, number, at));
             }
             None if modules::is_marked(token) == Some(false) => Fault::Unreadable(culprit(token)),
-            None => return symbol(token, symbols, shorts).map_err(|kind| kind.at(at)),
+            None => return Ok(symbol(token, symbols, shorts)),
         };
         Err(kind.read_at(at))
     }
@@ -307,19 +306,24 @@ fn enter(table: &mut Table, key: &mut Option<(Value, Position)>, value: Value, a
     Ok(())
 }
 
-fn symbol(token: &str, symbols: &mut Symbols, shorts: &Shorts) -> Result<Value, Fault> {
-    let name = whole(token.to_lowercase(), shorts)?;
-    Ok(match (name.as_str(), name.strip_prefix(':')) {
+fn symbol(token: &str, symbols: &mut Symbols, shorts: &Shorts) -> Value {
+    let name = whole(token.to_lowercase(), shorts);
+    match (name.as_str(), name.strip_prefix(':')) {
         ("true", _) => Value::True,
         ("false", _) => Value::False,
         (_, Some(keyword)) => Value::Keyword(symbols.intern(keyword)),
         (name, None) => Value::Symbol(symbols.intern(name)),
-    })
+    }
 }
 
-fn recent(token: &str, source: u32) -> Option<&'static str> {
-    let nth = token.strip_prefix(OWN)?.parse::<usize>().ok()?;
-    RECENT.get(nth.checked_sub(1)?).copied().filter(|_| source & PROMPT != 0 && token.len() == 2)
+fn marker(prefix: &str, number: i64, at: Position) -> Value {
+    let number = Value::cons(Value::Integer(number), Value::Empty, Some(at));
+    Value::placed(Value::Symbol(Symbol::fresh(prefix)), number, Spot::Shorthand(at))
+}
+
+fn recent(token: &str, source: u32) -> Option<i64> {
+    let nth = token.strip_prefix(OWN)?.parse::<i64>().ok()?;
+    ((1..=3).contains(&nth) && source & PROMPT != 0 && token.len() == 2).then_some(nth)
 }
 
 fn numbered(token: &str) -> Option<i64> {
@@ -337,13 +341,16 @@ pub(crate) fn is_plain(name: &str) -> bool {
     !name.starts_with(OWN) && is_symbol(name)
 }
 
-fn whole(name: String, shorts: &Shorts) -> Result<String, Fault> {
-    if modules::is_relative(&name) {
-        return modules::resolve(&name, shorts.get(OWN).expect("a module knows its own name"));
+fn whole(name: String, shorts: &Shorts) -> String {
+    if let Some((short, plain)) = modules::short(&name)
+        && let Some(module) = shorts.get(short)
+    {
+        return modules::full(module, plain);
     }
-    let parts = modules::own(&name).map(|plain| (OWN, plain)).or_else(|| modules::split(&name));
-    let full = parts.and_then(|(short, plain)| Some(modules::full(shorts.read(short)?, plain)));
-    Ok(full.unwrap_or(name))
+    match modules::own(&name) {
+        Some(plain) => modules::full(shorts.get(OWN).expect("a module knows its own name"), plain),
+        None => name,
+    }
 }
 
 fn undotted(token: &str) -> &str {
@@ -365,7 +372,7 @@ pub(crate) fn is_symbol(name: &str) -> bool {
     if name.starts_with(OWN) {
         return is_token(name) && modules::split(name).is_some();
     }
-    !other && is_token(name) && number(name).is_none() && !modules::is_relative(name)
+    !other && is_token(name) && number(name).is_none()
 }
 
 fn is_token(text: &str) -> bool {

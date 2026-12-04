@@ -12,11 +12,10 @@ pub(crate) const ANONYMOUS: u32 = 0;
 pub(crate) const CORE_SOURCE: u32 = 1;
 pub(crate) const OS: u32 = 2;
 pub(crate) const RANDOM: u32 = 3;
-pub(crate) const REPL: u32 = 4;
-pub(crate) const BITS: u32 = 5;
-pub(crate) const MATH: u32 = 6;
-pub(crate) const FILE: u32 = 7;
-pub(crate) const REGEX: u32 = 8;
+pub(crate) const BITS: u32 = 4;
+pub(crate) const MATH: u32 = 5;
+pub(crate) const FILE: u32 = 6;
+pub(crate) const REGEX: u32 = 7;
 pub(crate) const PROMPT: u32 = 1 << 31;
 
 #[derive(Clone, Copy, Debug)]
@@ -120,16 +119,14 @@ pub(crate) enum Fault {
     CannotList(String, io::Error),
     CircularLoad(String),
     NotAModule(Culprit),
-    AboveRoot(Culprit),
-    AboveShared(Culprit),
-    NoShared(Culprit),
-    NamesPlain(Culprit),
-    NamesOther(Culprit),
     NotPlain(Culprit),
     NoModule(Culprit, Culprit),
-    Unloaded(Culprit, Culprit),
-    NicknameTaken(Culprit, String),
-    NicknameRead(Culprit),
+    Missing(Culprit),
+    NoModulePath(Culprit),
+    NoFile(Culprit),
+    RegisteredFile(Culprit),
+    LateRequire,
+    NameGiven(Culprit, String),
     Malformed(Culprit),
     NotAName(Culprit),
     Unnameable(Culprit),
@@ -137,8 +134,6 @@ pub(crate) enum Fault {
     Foreign(Culprit),
     ReservedModule(Culprit),
     NotEntered(Culprit),
-    NotStandard(Culprit),
-    Unslashed(Culprit),
     PlainReserved(Culprit),
     UsedAsCores(Culprit),
     Constant(Culprit),
@@ -227,6 +222,7 @@ pub(crate) enum Fault {
     NotACodePoint(Culprit),
     FunctionInCode,
     RecordInCode(Culprit),
+    QuotedMarker(Culprit),
     DivisionByZero,
     NegativePower(Culprit),
     LogarithmOf(Culprit),
@@ -286,20 +282,16 @@ impl Fault {
             Self::CannotLoad(..)
             | Self::CircularLoad(_)
             | Self::NotAModule(_)
-            | Self::AboveRoot(_)
-            | Self::AboveShared(_)
-            | Self::NoShared(_)
-            | Self::NamesPlain(_)
-            | Self::NamesOther(_)
             | Self::NotPlain(_)
             | Self::NoModule(..)
-            | Self::Unloaded(..)
-            | Self::NicknameTaken(..)
-            | Self::NicknameRead(_)
+            | Self::Missing(_)
+            | Self::NoModulePath(_)
+            | Self::NoFile(_)
+            | Self::RegisteredFile(_)
+            | Self::LateRequire
+            | Self::NameGiven(..)
             | Self::ReservedModule(_)
-            | Self::NotEntered(_)
-            | Self::NotStandard(_)
-            | Self::Unslashed(_) => ErrorKind::Module,
+            | Self::NotEntered(_) => ErrorKind::Module,
             Self::TooDeep
             | Self::Malformed(_)
             | Self::NotAName(_)
@@ -312,6 +304,7 @@ impl Fault {
             | Self::NoBlock(_)
             | Self::FunctionInCode
             | Self::RecordInCode(_)
+            | Self::QuotedMarker(_)
             | Self::Untyped(_) => ErrorKind::Form,
             Self::Foreign(_)
             | Self::PlainReserved(_)
@@ -477,7 +470,7 @@ pub(crate) const fn home(source: u32) -> usize {
 }
 
 pub(crate) const fn is_core(source: u32) -> bool {
-    matches!(source, CORE_SOURCE | OS | RANDOM | REPL | REGEX)
+    matches!(source, CORE_SOURCE | OS | RANDOM | REGEX)
 }
 
 pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {
@@ -517,30 +510,22 @@ impl Display for Fault {
             Self::CannotList(path, error) => write!(f, "cannot list {path}: {error}"),
             Self::CircularLoad(path) => write!(f, "circular load: {path}"),
             Self::NotAModule(name) => {
-                write!(f, "module names begin with a letter and hold only a-z, 0-9, - and _: {name}")
+                write!(f, "module names begin with a letter and hold only a-z, 0-9 and -: {name}")
             }
             Self::NotPlain(name) => write!(f, "another module's name needs its #: #{name}"),
             Self::NoModule(module, name) => write!(f, "no module {module}: {name}"),
-            Self::Unloaded(module, name) => write!(f, "{module} is not loaded here: {name}"),
-            Self::AboveRoot(name) => write!(f, "above the module path: {name}"),
-            Self::AboveShared(name) => write!(f, "above the shared directory: {name}"),
-            Self::NoShared(module) => write!(f, "no shared modules here: {module}"),
-            Self::NamesPlain(module) => write!(f, "a shared module names no plain module: {module}"),
-            Self::NamesOther(module) => write!(f, "a standard module names standard modules alone: {module}"),
-            Self::NicknameTaken(nickname, module) => {
-                write!(f, "{nickname} already stands for {module}, choose another nickname")
-            }
-            Self::NicknameRead(nickname) => {
-                write!(f, "{nickname} already names module {nickname} above, choose another nickname")
-            }
+            Self::Missing(module) => write!(f, "no module {module}"),
+            Self::NoModulePath(module) => write!(f, "no module path: {module}"),
+            Self::NoFile(path) => write!(f, "relative path with no file: {path}"),
+            Self::RegisteredFile(module) => write!(f, "registered and a file: {module}"),
+            Self::LateRequire => f.write_str("require after another form"),
+            Self::NameGiven(name, module) => write!(f, "{name} already names module {module}"),
             Self::Malformed(form) => write!(f, "malformed {form}"),
             Self::NotAName(value) | Self::Unnameable(value) => write!(f, "not a name: {value}"),
             Self::LocalFullName(local, name) => write!(f, "{local} can't take a full name: {name}"),
             Self::Foreign(name) => write!(f, "another module's name: {name}"),
             Self::ReservedModule(name) => write!(f, "reserved name: {name}"),
             Self::NotEntered(name) => write!(f, "not loaded: {name}"),
-            Self::NotStandard(name) => write!(f, "no standard module: {name}"),
-            Self::Unslashed(name) => write!(f, "a host's module starts with a slash: {name}"),
             Self::Constant(name) => write!(f, "constant: {name}"),
             Self::UsedAsCores(name) => write!(f, "already used as core's: {name}, write #/{name} there"),
             Self::PlainReserved(name) => write!(f, "reserved name: {name}, write #{name} to define your own"),
@@ -632,6 +617,7 @@ impl Display for Fault {
             Self::NotAPath(value) => write!(f, "not of type :string or (vector :{}): {value}", system::ELEMENT.name()),
             Self::FunctionInCode => f.write_str("function object in code"),
             Self::RecordInCode(record) => write!(f, "record in code: {record}"),
+            Self::QuotedMarker(marker) => write!(f, "misplaced {marker}"),
             Self::ZeroStep => f.write_str("step of 0"),
             Self::Unordered(value) => write!(f, "can't be ordered: {value}"),
             Self::CountBelowOne(count) => write!(f, "count below 1: {count}"),

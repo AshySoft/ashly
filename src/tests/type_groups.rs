@@ -1,4 +1,4 @@
-use super::{interpreter, load, loaded_in_turn, shown};
+use super::{in_files, interpreter, load, loaded_in_turn, module, shown};
 use crate::Interpreter;
 
 const TYPES: &str =
@@ -12,8 +12,13 @@ fn each(cases: &[(&str, &str)]) {
     }
 }
 
-fn load_module(interpreter: &mut Interpreter, module: &str, text: &str) -> String {
-    shown(interpreter.load_module(module, text))
+fn load_module(interpreter: &mut Interpreter, name: &str, text: &str) -> String {
+    in_files(&shown(module(interpreter, name, text)))
+}
+
+fn main(interpreter: &mut Interpreter, required: &[&str], form: &str) -> String {
+    let required: Vec<String> = required.iter().map(|name| format!("(require {name})")).collect();
+    load_module(interpreter, "main", &format!("{}\n{form}", required.join(" ")))
 }
 
 #[test]
@@ -130,27 +135,27 @@ fn another_modules_group_is_joined() {
     load_module(
         &mut interpreter,
         "mine",
-        "(record hsv x) (type-group #their/pixel hsv) (fn made () (hsv :x 1)) (export made)",
+        "(require their) (record hsv x) (type-group #their/pixel hsv) (fn made () (hsv :x 1)) (export made)",
     );
     load_module(
         &mut interpreter,
         "other",
-        "(record hsl x) (type-group #their/pixel hsl) (fn made () (hsl :x 1)) (export made)",
+        "(require their) (record hsl x) (type-group #their/pixel hsl) (fn made () (hsl :x 1)) (export made)",
     );
     let held = "(map (fn (x) (type? x '#their/pixel)) (list (#their/made) (#mine/made) (#other/made)))";
-    assert_eq!(shown(interpreter.load(held)), "(true true true)");
+    assert_eq!(main(&mut interpreter, &["their", "mine", "other"], held), "(true true true)");
     load_module(
         &mut interpreter,
         "their",
         "(record rgb x) (record rgba x) (type-group pixel rgba) (fn made () (rgb :x 1)) (export pixel made)",
     );
-    assert_eq!(shown(interpreter.load(held)), "(false true true)");
+    assert_eq!(main(&mut interpreter, &["their", "mine", "other"], held), "(false true true)");
     load_module(&mut interpreter, "mine", "(record hsv x) (fn made () (hsv :x 1)) (export made)");
-    assert_eq!(shown(interpreter.load(held)), "(false false true)");
+    assert_eq!(main(&mut interpreter, &["their", "mine", "other"], held), "(false false true)");
     load_module(&mut interpreter, "their", "(fn made () 1) (export made pixel)");
-    assert_eq!(shown(interpreter.load(held)), "(false false true)");
+    assert_eq!(main(&mut interpreter, &["their", "mine", "other"], held), "(false false true)");
     load_module(&mut interpreter, "other", "(fn made () 1) (export made)");
-    assert_eq!(shown(interpreter.load(held)), "1:14: not a type: #their/pixel");
+    assert_eq!(main(&mut interpreter, &["their", "mine", "other"], held), "main.ash:2:14: not a type: #{their}/pixel");
 }
 
 #[test]
@@ -158,13 +163,14 @@ fn a_file_that_stops_on_an_error_keeps_what_it_put_in_groups() {
     let mut interpreter = interpreter();
     let text = "(record a x) (type-group g a) (type-group h a) (export a g h)";
     load_module(&mut interpreter, "m", text);
+    let held = "(export held) (fn held () (let ((a (#m/a :x 1))) (list (type? a '#m/g) (type? a '#m/h))))";
+    main(&mut interpreter, &["m"], held);
     let failed = load_module(&mut interpreter, "m", "(record a x) (type-group g) (first ())");
     assert_eq!(failed, "m.ash:1:29: first of ()");
-    let held = "(let ((a (#m/a :x 1))) (list (type? a '#m/g) (type? a '#m/h)))";
-    assert_eq!(shown(interpreter.load(held)), "(false true)");
+    assert_eq!(load_module(&mut interpreter, "other", "(require main) (#main/held)"), "(false true)");
     load_module(&mut interpreter, "m", "(record a x) (type-group h a) (export a h)");
-    assert_eq!(shown(interpreter.load("(type? (#m/a :x 1) '#m/h)")), "true");
-    assert_eq!(shown(interpreter.load("(type? (#m/a :x 1) '#m/g)")), "1:1: not a type: #m/g");
+    assert_eq!(main(&mut interpreter, &["m"], "(type? (#m/a :x 1) '#m/h)"), "true");
+    assert_eq!(main(&mut interpreter, &["m"], "(type? (#m/a :x 1) '#m/g)"), "main.ash:2:1: not a type: #{m}/g");
 }
 
 #[test]
@@ -177,8 +183,8 @@ fn a_files_own_types_are_those_the_load_has_defined() {
     assert_eq!(held, "m.ash:1:40: not a type: old");
     let itself = load_module(&mut interpreter, "m", "(record old (o old))");
     assert_eq!(itself, "m.ash:1:13: not a type: old");
-    let full = load_module(&mut interpreter, "m", "(type-group g #m/old)");
-    assert_eq!(full, "m.ash:1:1: not a type: #m/old");
+    let full = load_module(&mut interpreter, "m", "(type-group g #old)");
+    assert_eq!(full, "m.ash:1:1: not a type: #{m}/old");
     let early = load_module(&mut interpreter, "m", "(type-group g new) (record new (x :uint8))");
     assert_eq!(early, "m.ash:1:1: not a type: new");
 }
@@ -187,11 +193,11 @@ fn a_files_own_types_are_those_the_load_has_defined() {
 fn a_type_defined_anew_is_in_its_group_as_before() {
     let mut interpreter = interpreter();
     load_module(&mut interpreter, "their", "(type-group pixel) (export pixel)");
-    load_module(&mut interpreter, "mine", "(record p x) (type-group #their/pixel p) (export p)");
-    interpreter.load("(const old (#mine/p :x 1))").unwrap();
-    load_module(&mut interpreter, "mine", "(record p y) (type-group #their/pixel p) (export p)");
-    let held = "(list (type? old '#their/pixel) (type? (#mine/p :y 1) '#their/pixel))";
-    assert_eq!(shown(interpreter.load(held)), "(true true)");
+    load_module(&mut interpreter, "mine", "(require their) (record p x) (type-group #their/pixel p) (export p)");
+    load_module(&mut interpreter, "old", "(require mine) (const old (#mine/p :x 1)) (export old)");
+    load_module(&mut interpreter, "mine", "(require their) (record p y) (type-group #their/pixel p) (export p)");
+    let held = "(list (type? #old/old '#their/pixel) (type? (#mine/p :y 1) '#their/pixel))";
+    assert_eq!(main(&mut interpreter, &["their", "mine", "old"], held), "(true true)");
 }
 
 #[test]
@@ -248,8 +254,8 @@ fn group_types_and_type_groups_refuse_what_is_neither() {
 fn a_type_two_modules_put_in_a_group_is_held_once() {
     let mut interpreter = interpreter();
     load_module(&mut interpreter, "their", "(record rgb x) (type-group pixel rgb rgb) (export rgb pixel)");
-    load_module(&mut interpreter, "mine", "(type-group #their/pixel #their/rgb)");
-    assert_eq!(shown(interpreter.load("(group-types '#their/pixel)")), "(#their/rgb)");
+    load_module(&mut interpreter, "mine", "(require their) (type-group #their/pixel #their/rgb)");
+    assert_eq!(main(&mut interpreter, &["their"], "(group-types '#their/pixel)"), "(#{their}/rgb)");
 }
 
 #[test]
@@ -260,15 +266,15 @@ fn a_type_two_modules_put_in_a_group_stays_until_both_take_it_out() {
         "their",
         "(record rgb x) (record hsv x) (type-group pixel rgb) (export rgb hsv pixel)",
     );
-    load_module(&mut interpreter, "mine", "(type-group #their/pixel #their/rgb)");
+    load_module(&mut interpreter, "mine", "(require their) (type-group #their/pixel #their/rgb)");
     load_module(
         &mut interpreter,
         "their",
         "(record rgb x) (record hsv x) (type-group pixel hsv) (export rgb hsv pixel)",
     );
-    assert_eq!(shown(interpreter.load("(group-types '#their/pixel)")), "(#their/hsv #their/rgb)");
+    assert_eq!(main(&mut interpreter, &["their"], "(group-types '#their/pixel)"), "(#{their}/hsv #{their}/rgb)");
     load_module(&mut interpreter, "mine", "1");
-    assert_eq!(shown(interpreter.load("(group-types '#their/pixel)")), "(#their/hsv)");
+    assert_eq!(main(&mut interpreter, &["their"], "(group-types '#their/pixel)"), "(#{their}/hsv)");
 }
 
 #[test]

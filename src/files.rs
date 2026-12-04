@@ -1,16 +1,17 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use crate::analyzer::elements;
 use crate::error::{Error, Fault, Position, home};
 use crate::methods::Signature;
-use crate::modules::{self, Shorts, USER};
-use crate::printer::QUOTA;
+use crate::modules::{self, CORE, PACKAGES, Shorts, USER, is_part, path_parts, shown_module};
+use crate::places;
+use crate::printer::{QUOTA, culprit};
 use crate::system;
-use crate::value::Symbol;
+use crate::value::{Symbol, Value};
 use crate::{Interpreter, Operator, Printing};
 
 pub(crate) struct Module {
@@ -26,7 +27,8 @@ pub(crate) struct Module {
     pub(crate) exported: HashSet<Symbol>,
     pub(crate) promised: Vec<(Symbol, Position)>,
     pub(crate) loaded: bool,
-    pub(crate) hosted: bool,
+    pub(crate) registered: bool,
+    pub(crate) text: Option<Rc<str>>,
     progress: Option<Progress>,
 }
 
@@ -34,6 +36,19 @@ pub(crate) struct Module {
 enum Progress {
     Loading,
     Loaded,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Space {
+    Builtin,
+    Package,
+    Relative,
+}
+
+#[derive(Default)]
+pub(crate) struct Unit {
+    pub(crate) names: HashSet<String>,
+    pub(crate) begun: bool,
 }
 
 impl Module {
@@ -51,7 +66,8 @@ impl Module {
             exported: HashSet::new(),
             promised: Vec::new(),
             loaded: false,
-            hosted: false,
+            registered: false,
+            text: None,
             progress: None,
         };
         module.forget_shorts();
@@ -69,6 +85,46 @@ impl Module {
     fn forget_shorts(&mut self) {
         self.shorts = Shorts::of(&self.name);
     }
+}
+
+pub(crate) fn wanted(path: &Value) -> Option<(Space, &Symbol)> {
+    match path {
+        Value::Symbol(path) => Some((Space::Relative, path)),
+        Value::Cons(_) => match elements(path)?.as_slice() {
+            [Value::Symbol(space), Value::Symbol(path)] => match space.name() {
+                CORE => Some((Space::Builtin, path)),
+                PACKAGES => Some((Space::Package, path)),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub(crate) fn slashed(path: &Path) -> String {
+    system::name(&system::written(&system::units(path.as_os_str()))).to_string_lossy().into_owned()
+}
+
+fn exists(directory: &Path, path: &str) -> bool {
+    let mut place = directory.to_path_buf();
+    for part in format!("{path}.ash").split('/') {
+        let Ok(mut entries) = fs::read_dir(&place) else { return false };
+        if !entries.any(|entry| entry.is_ok_and(|entry| entry.file_name() == part)) {
+            return false;
+        }
+        place.push(part);
+    }
+    place.is_file()
+}
+
+fn joined(directory: &Path, path: &str) -> PathBuf {
+    let mut joined = directory.as_os_str().to_owned();
+    if system::units(&joined).last().is_some_and(|&unit| !system::separates(unit)) {
+        joined.push("/");
+    }
+    joined.push(path);
+    PathBuf::from(joined)
 }
 
 impl Interpreter {
@@ -124,74 +180,115 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn source(&mut self, module: &str) -> u32 {
+    pub(crate) fn source(&mut self, module: &str, given: Option<String>) -> u32 {
         let index = self.modules.iter().position(|known| *known.name == *module).unwrap_or_else(|| {
-            let path = self.path(module).unwrap_or_default();
-            self.paths.push(system::name(&system::written(&system::units(path.as_os_str()))).to_string_lossy().into());
+            let path = given.or_else(|| self.file_of(module, true).map(|path| slashed(&path)));
+            self.paths.push(path.unwrap_or_default().into());
             self.modules.push(Module::new(module));
             self.modules.len() - 1
         });
         u32::try_from(index).expect("an interpreter loads fewer than 2^32 modules")
     }
 
-    pub(crate) fn unload(&mut self, module: &str) {
-        let source = self.source(module);
-        let module = self.module_mut(source);
-        if !module.is_loading() {
-            module.progress = None;
+    pub(crate) fn file_of(&self, module: &str, given: bool) -> Option<PathBuf> {
+        if let Some(path) = module.strip_prefix('{').and_then(|inner| inner.strip_suffix('}')) {
+            return Some(PathBuf::from(format!("{path}.ash")));
         }
+        let path = module.strip_prefix(PACKAGES)?.strip_prefix('/')?;
+        let root = self.outside.module_path.as_ref()?;
+        let held = self.modules.iter().find(|known| *known.name == *module);
+        (!held.is_some_and(|known| known.registered))
+            .then(|| joined(if given { &root.given } else { &root.whole }, &format!("{path}.ash")))
     }
 
-    fn placed<'a>(&self, module: &'a str) -> Option<(&Path, &'a str)> {
-        match module.strip_prefix(modules::SHARED) {
-            Some(inner) => Some((self.shared.as_deref()?, inner)),
-            None => Some((&self.root, module)),
-        }
+    pub fn module_of(&self, path: impl AsRef<Path>) -> String {
+        let working = self.outside.runner_dir.clone().unwrap_or_default();
+        let file = places::absolute(path.as_ref(), &working);
+        self.package_name(&file).unwrap_or_else(|| {
+            let written = slashed(&file);
+            format!("{{{}}}", written.strip_suffix(".ash").unwrap_or(&written))
+        })
     }
 
-    pub(crate) fn found(&self, module: &str) -> io::Result<PathBuf> {
-        let (directory, name) = self.placed(module).ok_or_else(system::not_found)?;
-        let mut place = directory.to_path_buf();
-        for part in format!("{name}.ash").split('/') {
-            let listed = if place.as_os_str().is_empty() { Path::new(".") } else { &place };
-            if !fs::read_dir(listed)?.any(|entry| entry.is_ok_and(|entry| entry.file_name() == part)) {
-                return Err(system::not_found());
+    fn package_name(&self, file: &Path) -> Option<String> {
+        let inside = file.strip_prefix(&self.outside.module_path.as_ref()?.whole).ok()?;
+        let mut parts = inside.iter().map(|part| part.to_str()).collect::<Option<Vec<_>>>()?;
+        let last = parts.pop()?.strip_suffix(".ash")?;
+        parts.push(last);
+        (parts.len() > 1 && parts.iter().all(|part| is_part(part))).then(|| format!("{PACKAGES}/{}", parts.join("/")))
+    }
+
+    pub(crate) fn find(&self, space: Space, path: &str, from: u32) -> Result<(String, Option<String>), Fault> {
+        let parts = path_parts(path)?;
+        match space {
+            Space::Builtin => {
+                let module = format!("{CORE}/{path}");
+                if self.is_loadable(&module) { Ok((module, None)) } else { Err(Fault::Missing(culprit(module))) }
             }
-            place.push(part);
+            Space::Package => {
+                let module = format!("{PACKAGES}/{path}");
+                let registered = self.modules.iter().any(|known| *known.name == *module && known.registered);
+                let Some(root) = &self.outside.module_path else {
+                    return if registered { Ok((module, None)) } else { Err(Fault::NoModulePath(culprit(module))) };
+                };
+                let main = format!("{path}/main");
+                let found = |path: &str| self.began(&format!("{PACKAGES}/{path}")) || exists(&root.whole, path);
+                let found =
+                    if found(&main) { Some(main.as_str()) } else { (parts.len() > 1 && found(path)).then_some(path) };
+                match (registered, found) {
+                    (true, None) => Ok((module, None)),
+                    (true, Some(_)) => Err(Fault::RegisteredFile(culprit(module))),
+                    (false, Some(found)) => Ok((format!("{PACKAGES}/{found}"), None)),
+                    (false, None) => Err(Fault::Missing(culprit(module))),
+                }
+            }
+            Space::Relative => {
+                let Some(file) = self.file_of(&self.module(from).name, false) else {
+                    return Err(Fault::NoFile(culprit(path)));
+                };
+                let directory = file.parent().unwrap_or(Path::new(""));
+                let module = self.module_of(joined(directory, &format!("{path}.ash")));
+                if !self.began(&module) && !exists(directory, path) {
+                    return Err(Fault::Missing(culprit(shown_module(&module))));
+                }
+                let requirer = Path::new(&*self.paths[home(from)]);
+                let given = joined(requirer.parent().unwrap_or(Path::new("")), &format!("{path}.ash"));
+                Ok((module, Some(slashed(&given))))
+            }
         }
-        Ok(self.path(module).expect("a placed module has a path"))
     }
 
-    pub(crate) fn path(&self, module: &str) -> Option<PathBuf> {
-        let (directory, module) = self.placed(module)?;
-        let mut path = directory.as_os_str().to_owned();
-        if system::units(&path).last().is_some_and(|&unit| !system::separates(unit)) {
-            path.push("/");
-        }
-        path.push(format!("{module}.ash"));
-        Some(PathBuf::from(path))
+    fn began(&self, module: &str) -> bool {
+        self.modules.iter().any(|known| *known.name == *module && known.progress.is_some() && !known.registered)
     }
 
-    pub(crate) fn load_file(&mut self, module: &str, at: Position, depth: usize) -> Result<(), Error> {
-        let source = self.source(module);
+    pub(crate) fn load_once(
+        &mut self,
+        module: &str,
+        given: Option<String>,
+        at: Position,
+        depth: usize,
+    ) -> Result<(), Error> {
+        let source = self.source(module, given);
         match self.module(source).progress {
             Some(Progress::Loaded) => return Ok(()),
-            Some(Progress::Loading) => return Err(Fault::CircularLoad(module.to_owned()).at(at)),
+            Some(Progress::Loading) => return Err(Fault::CircularLoad(shown_module(module).to_owned()).at(at)),
             None => {}
         }
-        if modules::is_built_in(module) || self.module(source).hosted {
+        let held = self.module(source);
+        if modules::is_built_in(module) || (held.registered && held.text.is_none()) {
             let module = self.module_mut(source);
             module.loaded = true;
             module.progress = Some(Progress::Loaded);
             return Ok(());
         }
-        let path = &self.paths[source as usize];
-        let text = match modules::core_text(module) {
-            Some(text) => Cow::Borrowed(text),
-            None => Cow::Owned(
-                self.found(module)
-                    .and_then(fs::read_to_string)
-                    .map_err(|error| Fault::CannotLoad(path.to_string(), error).at(at))?,
+        let text = match (modules::core_text(module), &held.text) {
+            (Some(text), _) => Cow::Borrowed(text),
+            (None, Some(text)) => Cow::Owned(text.to_string()),
+            (None, None) => Cow::Owned(
+                self.file_of(module, false)
+                    .map_or_else(|| Err(system::not_found()), fs::read_to_string)
+                    .map_err(|error| Fault::CannotLoad(self.paths[source as usize].to_string(), error).at(at))?,
             ),
         };
         self.open(source);

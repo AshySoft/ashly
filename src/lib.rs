@@ -44,37 +44,40 @@ mod walk;
 pub use embedding::{Arguments, HostValue, Raised};
 pub use error::{Error, ErrorKind, Position};
 pub use host::{Origin, Signatures};
-pub use modules::{check_module, core_text};
-pub use places::data_dir;
+pub use modules::{core_text, shown_module};
+pub use places::{data_dir, module_path};
 pub use printer::Shown;
 
 use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
 use std::fmt::{self, Debug, Formatter};
-use std::iter;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::{iter, mem};
 
 use analyzer::{Analyzer, Node};
 use code::{Cell, Code, Names};
 use compiler::Compiler;
 use error::{ANONYMOUS, CORE_SOURCE, Fault, PROMPT, home};
-use files::Module;
+use files::{Module, Unit};
 use globals::Globals;
 use hash::ByAddress;
 use host::Definition;
 use methods::Methods;
-use modules::{BITS, CORE, FILE, MATH, OS, RANDOM, RECENT, REGEX, REPL, USER};
+use modules::{BITS, CORE, FILE, MATH, OS, RANDOM, REGEX, USER};
 use outside::Outside;
+use places::ModulePath;
 use printer::QUOTA;
 use reader::Reader;
 use value::{Function, Symbol, Symbols, Value};
 use vm::Machine;
 
 type Output = Box<dyn FnMut(&str)>;
+
+const MODULE_PATH: &str = "ASHLY_MODULE_PATH";
 
 #[derive(Clone, Copy)]
 enum Printing {
@@ -94,8 +97,6 @@ pub struct Interpreter {
     globals: Globals<Value>,
     operators: Globals<Operator>,
     candidates: HashMap<*const Cell, Weak<Cell>, ByAddress>,
-    root: PathBuf,
-    shared: Option<PathBuf>,
     modules: Vec<Module>,
     paths: Vec<Arc<str>>,
     machine: Machine,
@@ -112,6 +113,8 @@ pub struct Interpreter {
     prompt: usize,
     entering: bool,
     history: Option<Vec<Value>>,
+    recent: [Value; 3],
+    unit: Unit,
     definitions: HashMap<Symbol, Vec<Definition>>,
     deferred: Vec<(Symbol, Position)>,
     end: Symbol,
@@ -119,7 +122,7 @@ pub struct Interpreter {
 }
 
 impl Interpreter {
-    pub fn new(root: impl Into<PathBuf>, depth_limit: usize) -> Self {
+    pub fn new(depth_limit: usize) -> Self {
         let stop: Arc<AtomicBool> = Arc::default();
         let id = embedding::interpreter_id();
         let mut interpreter = Self {
@@ -127,10 +130,8 @@ impl Interpreter {
             globals: Globals::new(),
             operators: Globals::new(),
             candidates: HashMap::default(),
-            root: root.into(),
-            shared: None,
-            modules: [USER, CORE, OS, RANDOM, REPL, BITS, MATH, FILE, REGEX].map(Module::new).into(),
-            paths: vec![Arc::default(); 9],
+            modules: [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX].map(Module::new).into(),
+            paths: vec![Arc::default(); 8],
             machine: Machine::default(),
             finished: None,
             stop: Arc::clone(&stop),
@@ -145,6 +146,8 @@ impl Interpreter {
             prompt: 0,
             entering: false,
             history: None,
+            recent: [Value::Empty, Value::Empty, Value::Empty],
+            unit: Unit::default(),
             definitions: HashMap::new(),
             deferred: Vec::new(),
             end: Symbol::fresh("end"),
@@ -152,8 +155,7 @@ impl Interpreter {
         };
         interpreter.modules[0].loaded = true;
         interpreter.outside.runner_dir = env::current_dir().ok();
-        let working = interpreter.outside.runner_dir.clone().unwrap_or_default();
-        interpreter.outside.module_path = places::absolute(&interpreter.root, &working);
+        interpreter.set_module_path(module_path(env::var_os(MODULE_PATH)).ok().flatten());
         interpreter.symbols.name_types();
         interpreter
             .load_source(CORE_SOURCE, modules::core_text(CORE).expect("core is compiled in"))
@@ -168,8 +170,10 @@ impl Interpreter {
         Arc::clone(&self.stop)
     }
 
-    pub fn share_modules(&mut self, directory: impl Into<PathBuf>) {
-        self.shared = Some(directory.into());
+    pub fn set_module_path(&mut self, directory: Option<PathBuf>) {
+        let working = self.outside.runner_dir.clone().unwrap_or_default();
+        self.outside.module_path =
+            directory.map(|given| ModulePath { whole: places::absolute(&given, &working), given });
     }
 
     pub fn pass_arguments(&mut self, arguments: impl IntoIterator<Item: Into<OsString>>) {
@@ -215,13 +219,6 @@ impl Interpreter {
         entered.map(|value| self.given(value))
     }
 
-    pub fn load_repl(&mut self) {
-        if !self.module(error::REPL).loaded {
-            self.begin();
-            self.load_file(REPL, Position::start(error::REPL), 0).expect("the REPL module loads");
-        }
-    }
-
     pub fn keep_history(&mut self) {
         self.history.get_or_insert_with(Vec::new);
     }
@@ -234,32 +231,23 @@ impl Interpreter {
         if let Some(history) = &mut self.history {
             history.clear();
         }
-        for id in self.recent() {
-            self.globals.values[id] = Some(Value::Empty);
-        }
+        self.recent = [Value::Empty, Value::Empty, Value::Empty];
     }
 
     pub(crate) fn historic(&self, number: usize) -> Option<&Value> {
         self.history.as_ref()?.get(number)
     }
 
+    pub(crate) fn recent(&self, nth: usize) -> Option<&Value> {
+        self.recent.get(nth.checked_sub(1)?)
+    }
+
     fn remember_entry(&mut self, value: &Value) {
         if let Some(history) = &mut self.history {
             history.push(value.clone());
         }
-        if let [first, second, third] = self.recent()[..] {
-            let values = &mut self.globals.values;
-            values[third] = values[second].take();
-            values[second] = values[first].take();
-            values[first] = Some(value.clone());
-        }
-    }
-
-    fn recent(&mut self) -> Vec<usize> {
-        if !self.module(error::REPL).loaded {
-            return Vec::new();
-        }
-        RECENT.iter().map(|name| self.globals.id(&self.symbols.intern(&modules::full(REPL, name)))).collect()
+        self.recent.rotate_right(1);
+        self.recent[0] = value.clone();
     }
 
     pub fn prompt_module(&self) -> &str {
@@ -270,10 +258,10 @@ impl Interpreter {
         u32::try_from(self.prompt).expect("an interpreter loads fewer than 2^31 modules") | PROMPT
     }
 
-    pub fn load_module(&mut self, module: &str, text: &str) -> Result<HostValue, Error> {
-        modules::check_module(module)?;
+    pub fn load_file(&mut self, path: impl AsRef<Path>, text: &str) -> Result<HostValue, Error> {
+        let module = self.module_of(&path);
         self.begin();
-        let source = self.source(module);
+        let source = self.source(&module, Some(files::slashed(path.as_ref())));
         self.open(source);
         let loaded = self.load_source(source, text)?;
         self.forget_parts(source);
@@ -297,13 +285,16 @@ impl Interpreter {
         self.load_read(Reader::new(text, source).keeping_history(self.history.is_some()), source, depth)
     }
 
-    fn load_read(&mut self, mut reader: Reader, mut source: u32, depth: usize) -> Result<Value, Error> {
-        self.modules[home(source)].shorts.unread();
+    fn load_read(&mut self, reader: Reader, source: u32, depth: usize) -> Result<Value, Error> {
+        let outer = mem::take(&mut self.unit);
+        let loaded = self.load_unit(reader, source, depth);
+        self.unit = outer;
+        loaded
+    }
+
+    fn load_unit(&mut self, mut reader: Reader, mut source: u32, depth: usize) -> Result<Value, Error> {
         let mut last = None;
-        while let Some((at, form)) = {
-            self.modules[home(source)].shorts.next_form();
-            reader.form(&mut self.symbols, &self.modules[home(source)].shorts)?
-        } {
+        while let Some((at, form)) = reader.form(&mut self.symbols, &self.modules[home(source)].shorts)? {
             self.check_written(&form, at, source)?;
             let shadows = self.module(source).shadows.clone();
             match Analyzer::new(self, source, depth).top_level(&form, at) {
@@ -339,7 +330,8 @@ impl Debug for Interpreter {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let loaded: Vec<&str> =
             self.modules.iter().filter(|module| module.loaded).map(|module| &*module.name).collect();
-        f.debug_struct("Interpreter").field("root", &self.root).field("modules", &loaded).finish_non_exhaustive()
+        let path = self.outside.module_path.as_ref().map(|root| &root.given);
+        f.debug_struct("Interpreter").field("module_path", &path).field("modules", &loaded).finish_non_exhaustive()
     }
 }
 
