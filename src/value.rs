@@ -10,6 +10,7 @@ use crate::builtins::{Builtin, GROUPS, TYPES, WIDTHS};
 use crate::code::{Code, Env, Upvalue};
 use crate::error::{CORE_SOURCE, Position, home};
 use crate::groups::Groups;
+use crate::methods::Methods;
 use crate::modules::CORE;
 use crate::reader::DOTS;
 use crate::record::{Constructor, Record, Type};
@@ -86,6 +87,20 @@ pub struct Function {
 pub(crate) enum Runs {
     Code,
     Walk(RefCell<Place>),
+    Global(Global),
+    Through(Rc<Function>),
+}
+
+pub(crate) struct Global {
+    pub(crate) index: usize,
+    pub(crate) inside: RefCell<Inside>,
+}
+
+pub(crate) enum Inside {
+    Nothing,
+    Code(Rc<Code>, Option<Rc<Env>>),
+    Methods(Box<Methods>),
+    Builtin(Builtin),
 }
 
 #[derive(Default)]
@@ -321,6 +336,23 @@ impl Cons {
 }
 
 impl Function {
+    pub(crate) fn object(name: Symbol, index: usize) -> Self {
+        let inside = RefCell::new(name.builtin().map_or(Inside::Nothing, Inside::Builtin));
+        let code = Rc::new(Code { name: Some(name), ..Code::default() });
+        Self { code, env: None, generator: false, runs: Runs::Global(Global { index, inside }) }
+    }
+
+    pub(crate) fn global(&self) -> &Global {
+        match &self.runs {
+            Runs::Global(global) => global,
+            Runs::Code | Runs::Walk(_) | Runs::Through(_) => unreachable!("a global function holds its definition"),
+        }
+    }
+
+    pub(crate) fn defines(&self) -> bool {
+        !matches!(*self.global().inside.borrow(), Inside::Nothing)
+    }
+
     fn release(&mut self, pending: &mut Vec<Pending>) {
         if let Some(mut env) = self.env.take().and_then(Rc::into_inner) {
             env.release(pending);

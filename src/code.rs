@@ -118,6 +118,7 @@ pub(crate) enum Slow {
     Drop(usize),
     Unwind { values: usize, builders: usize },
     Closure(usize),
+    Member(usize),
     Group { group: usize, cell: usize },
     DefineConst(usize),
     DefineFn { global: usize, function: usize },
@@ -461,6 +462,10 @@ impl Code {
             Slow::Drop(values) => format!("drop {values}"),
             Slow::Unwind { values, builders } => format!("unwind {values} {builders}"),
             Slow::Closure(function) => format!("closure {function}"),
+            Slow::Member(callee) => {
+                let (group, member) = self.callees[callee];
+                format!("local {} {member}", access(group))
+            }
             Slow::Group { group, cell } => format!("group {group} in {cell}"),
             Slow::DefineConst(global) => format!("define-const {}", names.globals[global]),
             Slow::DefineFn { global, .. } => format!("define-fn {}", names.operators[global]),

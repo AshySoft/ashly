@@ -34,6 +34,7 @@ impl Liveness {
         match &node.kind {
             Kind::Constant(_)
             | Kind::Lambda(_)
+            | Kind::Member(..)
             | Kind::Fn(..)
             | Kind::Macro(..)
             | Kind::Method(_)

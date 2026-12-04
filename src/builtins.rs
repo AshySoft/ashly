@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::analyzer::{elements, items};
 use crate::bits::{self, Direction, Logic};
+use crate::code::Code;
 use crate::error::{self, ErrorKind, Fault, home};
 use crate::lanes::{self, rows};
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
@@ -25,7 +26,7 @@ use crate::real::{Domain, arctangent, near, real};
 use crate::regex::Scan;
 use crate::sort::{extreme, ordered, sort};
 use crate::strings::{cased, character, code, decimals, every, join, pad, recase, split, string, titlecase, trim};
-use crate::value::{Cons, Float, Float32, Function, Runs, Spot, Symbol, Symbols, Value};
+use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
 use crate::vector::{ELEMENTS, Element, Item, element, filled, made, of, of_records, vector};
 use crate::walk::{
     advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, start,
@@ -318,6 +319,10 @@ impl Builtin {
             | Self::BitField => Lanes::Bits,
             _ => return None,
         })
+    }
+
+    pub(crate) fn takes(self, count: usize) -> bool {
+        self.arity().is_none_or(|(least, most)| least <= count && most.is_none_or(|most| most >= count))
     }
 
     pub(crate) fn arity(self) -> Option<(usize, Option<usize>)> {
@@ -1156,15 +1161,31 @@ fn type_value(value: &Value, symbols: &mut Symbols) -> Value {
 }
 
 fn generator_of(function: &Rc<Function>) -> Result<Value, Fault> {
-    let code = &function.code;
-    if code.required != 1 && !(code.more && code.required == 0) {
+    let one = |code: &Code| code.required == 1 || code.more && code.required == 0;
+    let (takes, runs) = match &function.runs {
+        Runs::Global(global) => {
+            let takes = match &*global.inside.borrow() {
+                Inside::Code(code, _) => one(code),
+                Inside::Methods(methods) => methods.count() == 1,
+                Inside::Builtin(builtin) => builtin.takes(1),
+                Inside::Nothing => {
+                    return Err(Fault::UndefinedFunction(culprit(
+                        function.code.name.as_ref().expect("a global is named"),
+                    )));
+                }
+            };
+            (takes, Runs::Through(Rc::clone(function)))
+        }
+        Runs::Code | Runs::Walk(_) | Runs::Through(_) => (one(&function.code), Runs::Code),
+    };
+    if !takes {
         return Err(Fault::NotOneArgument(culprit(Value::Function(Rc::clone(function)))));
     }
     Ok(Value::Function(Rc::new(Function {
-        code: Rc::clone(code),
+        code: Rc::clone(&function.code),
         env: function.env.clone(),
         generator: true,
-        runs: Runs::Code,
+        runs,
     })))
 }
 

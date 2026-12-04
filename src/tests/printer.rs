@@ -1,7 +1,4 @@
-use std::rc::Rc;
-
 use super::{LONG, interpreter, load, read};
-use crate::{Operator, Value};
 
 #[test]
 fn true_false_and_the_empty_list_print_as_written() {
@@ -67,9 +64,7 @@ fn a_comma_before_a_symbol_starting_with_an_at_sign_prints_apart_from_a_comma_at
 #[test]
 fn a_function_prints_with_its_name_when_it_has_one() {
     let mut interpreter = interpreter();
-    interpreter.load("(fn greet () 1)").unwrap();
-    let Some(Some(Operator::Function(greet))) = interpreter.operators.values.last() else { panic!("a function") };
-    let greet = Value::Function(Rc::clone(greet));
+    let greet = interpreter.load("(fn greet () 1) #'greet").unwrap().into_value();
     assert_eq!(format!("{greet} {}", load("(fn () 1)")), "#[function user:greet] #[function]");
 }
 

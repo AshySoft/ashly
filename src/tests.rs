@@ -18,6 +18,7 @@ mod float32;
 mod for_loops;
 mod format;
 mod forms;
+mod function_objects;
 mod host;
 mod inlined_records;
 mod kinds;

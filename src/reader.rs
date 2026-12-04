@@ -13,6 +13,7 @@ use crate::vector::literal;
 pub(crate) const DEPTH_LIMIT: usize = 1000;
 pub(crate) const QUOTE: &str = "quote";
 pub(crate) const BACKQUOTE: &str = "backquote";
+const FUNCTION: &str = "fn";
 pub(crate) const DOTS: &str = "...";
 pub(crate) const VECTOR: &str = "vector-of";
 pub(crate) const UNINTERNED: &str = "#:";
@@ -85,6 +86,10 @@ impl<'a> Reader<'a> {
                 }
                 Some('"') => self.string()?,
                 Some('#') if self.text[self.offset + 1..].starts_with('"') => self.raw_string()?,
+                Some('#') if self.text[self.offset + 1..].starts_with('\'') => {
+                    self.nest('#', symbols)?;
+                    continue;
+                }
                 Some(_) => self.token(symbols, modules)?,
             };
             if let Some(form) = self.deliver(value, here)? {
@@ -131,6 +136,10 @@ impl<'a> Reader<'a> {
             '[' => Kind::Vector { parts: Vec::new(), places: Vec::new(), operator: symbols.core(VECTOR) },
             '\'' => Kind::Quote { prefix: "'", operator: symbols.core(QUOTE) },
             '`' => Kind::Quote { prefix: "`", operator: symbols.core(BACKQUOTE) },
+            '#' => {
+                self.bump();
+                Kind::Quote { prefix: "#'", operator: symbols.core(FUNCTION) }
+            }
             _ if self.peek() == Some('@') => {
                 self.bump();
                 Kind::Comma { prefix: ",@" }

@@ -551,18 +551,22 @@ user> (total 1 2 3)
 6
 ```
 
-`fn` without a name makes a function on the spot. You hand it to another function, or call it with `call`. To hand over a named function, quote its name, as you would write it in a call:
+`fn` without a name makes a function on the spot. You hand it to another function, or call it with `call`. To hand over a named function, write `#'` before its name. [`#'double`](@/core-reference.md#fn-name) is short for `(fn double)`, which gives the function `double` names:
 
 ```ashly-repl
 user> (map (fn (x) (* x x)) '(1 2 3))
 (1 4 9)
-user> (filter 'even? '(1 2 3 4))
+user> (filter #'even? '(1 2 3 4))
 (2 4)
 user> (fn double (n) (* n 2))
 double
-user> (map 'double '(1 2 3))
+user> (map #'double '(1 2 3))
 (2 4 6)
+user> #'double
+#[function double]
 ```
+
+A quoted name, as in `(map 'double '(1 2 3))`, hands over a function too. [Performance Traps](#performance-traps) tells you when to write which.
 
 A function's body is a block of its name, so `return` can leave it early:
 
@@ -983,6 +987,19 @@ user> (let ((squares ()))
         (for (n 5) (set squares (cons (* n n) squares)))
         (reverse squares))
 (0 1 4 9 16)
+```
+
+A quoted name handed to another function, as in `(map 'half numbers)`, is looked up each time it is called. `#'half` is the function itself, found once when the file loads, so nothing is looked up as the code runs, and a misspelled name is an error at load rather than when the call is reached. Whatever holds it still calls the newest definition when you define `half` again. Since `#'half` is checked where it is written, it is refused above `half`'s definition in a file, or at the prompt before you define `half`. Write a quoted name there:
+
+```ashly-repl
+user> (fn halves (numbers) (map #'half numbers))
+1:27: undefined function: half
+user> (fn halves (numbers) (map 'half numbers))
+halves
+user> (fn half (n) (/ n 2))
+half
+user> (halves '(2 4))
+(1 2)
 ```
 
 `range` and `zip` written as the value of a `for` count and pair their items without making a list. Anywhere else they build the whole list first, so give a stream to code that only needs one item at a time.

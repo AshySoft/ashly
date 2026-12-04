@@ -6,7 +6,7 @@ use crate::builtins;
 use crate::error::{Error, Fault};
 use crate::files::Module;
 use crate::printer::culprit;
-use crate::value::{CORE_HOME, Symbol, Symbols, Value};
+use crate::value::{CORE_HOME, Function, Symbol, Symbols, Value};
 
 pub(crate) const CORE: &str = "ashly";
 pub(crate) const USER: &str = "user";
@@ -102,6 +102,20 @@ impl Interpreter {
         self.globals.get(name).cloned()
     }
 
+    pub(crate) fn function(&mut self, name: &Symbol) -> Option<Rc<Function>> {
+        let module = name.home().map(|home| &self.modules[home]);
+        let defined = match module.and_then(|module| module.operators.get(name)) {
+            Some(&definer) => definer != "macro",
+            None if name.builtin().is_some() => true,
+            None if module.is_some_and(Module::is_loading) => false,
+            None => self.operators.get(name).is_some_and(|function| function.defines()),
+        };
+        defined.then(|| {
+            let global = self.operators.id(name);
+            Rc::clone(self.object(global))
+        })
+    }
+
     pub(crate) fn reads(&mut self, home: usize, name: &str) -> Symbol {
         plain(&mut self.symbols, &self.modules, home, name)
     }
@@ -111,7 +125,11 @@ impl Interpreter {
     }
 
     pub(crate) fn defines(&self, name: &Symbol) -> bool {
-        self.operators.get(name).is_some() || self.globals.get(name).is_some() || self.symbols.names_type(name)
+        self.defines_operator(name) || self.globals.get(name).is_some() || self.symbols.names_type(name)
+    }
+
+    pub(crate) fn defines_operator(&self, name: &Symbol) -> bool {
+        self.macros.contains_key(name) || self.operators.get(name).is_some_and(|object| object.defines())
     }
 
     pub(crate) fn keep_promises(&mut self, source: u32) -> Result<(), Error> {

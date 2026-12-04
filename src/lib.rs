@@ -66,13 +66,12 @@ use files::{Module, Unit};
 use globals::Globals;
 use hash::ByAddress;
 use host::Definition;
-use methods::Methods;
 use modules::{BITS, CORE, FILE, MATH, OS, RANDOM, REGEX, USER};
 use outside::Outside;
 use places::ModulePath;
 use printer::{QUOTA, Viewing};
 use reader::Reader;
-use value::{CORE_HOME, Function, Symbol, Symbols, Value};
+use value::{CORE_HOME, Function, Inside, Symbol, Symbols, Value};
 use vm::Machine;
 
 type Output = Box<dyn FnMut(&str)>;
@@ -84,16 +83,11 @@ enum Printing {
     Cut,
 }
 
-pub(crate) enum Operator {
-    Function(Rc<Function>),
-    Macro(Rc<Function>),
-    Methods(Box<Methods>),
-}
-
 pub struct Interpreter {
     symbols: Symbols,
     globals: Globals<Value>,
-    operators: Globals<Operator>,
+    operators: Globals<Rc<Function>>,
+    macros: HashMap<Symbol, Rc<Function>>,
     candidates: HashMap<*const Cell, Weak<Cell>, ByAddress>,
     refused: Option<String>,
     modules: Vec<Module>,
@@ -126,6 +120,7 @@ impl Interpreter {
             symbols: Symbols::default(),
             globals: Globals::new(),
             operators: Globals::new(),
+            macros: HashMap::new(),
             candidates: HashMap::default(),
             refused: None,
             modules: Vec::new(),
@@ -353,6 +348,9 @@ impl Debug for Interpreter {
 impl Drop for Interpreter {
     fn drop(&mut self) {
         self.globals.clear();
+        for function in self.operators.values.iter().flatten() {
+            function.global().inside.replace(Inside::Nothing);
+        }
         self.operators.clear();
         self.collect_cycles();
     }

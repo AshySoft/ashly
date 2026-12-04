@@ -150,6 +150,7 @@ impl<'a> Compiler<'a> {
             | Slow::GetCell(_)
             | Slow::GetCaptured(_)
             | Slow::Closure(_)
+            | Slow::Member(_)
             | Slow::ListEnd
             | Slow::ShorthandEnd
             | Slow::VectorEnd(..)
@@ -683,6 +684,11 @@ impl<'a> Compiler<'a> {
             Kind::Lambda(lambda) => {
                 let function = self.nested(lambda);
                 self.emit(Slow::Closure(function), at);
+            }
+            Kind::Member(group, member) => {
+                let group = self.reach(&Entity::Group(Rc::clone(group)));
+                let callee = push(&mut self.state().code.callees, (group, *member));
+                self.emit(Slow::Member(callee), at);
             }
             Kind::If(parts, dead) => self.branch(parts, dead, tail, at),
             Kind::Case(key, clauses) => self.case(key, clauses, tail, at),

@@ -379,8 +379,14 @@ fn an_uninterned_quote_prints_as_a_list() {
 }
 
 #[test]
+fn a_hash_and_a_quote_read_as_a_function_reference() {
+    assert_eq!(read("(call #'car x) '#'car #'(a b) #'#:g"), "(call (fn car) x) '(fn car) (fn (a b)) (fn #:g)");
+    assert_eq!(read("(list #')"), "1:7: nothing after #'");
+    assert_eq!(read("#'"), "1:1: nothing after #'");
+}
+
+#[test]
 fn a_hash_before_anything_but_a_name_is_refused() {
-    assert_eq!(read("(call #'car x)"), "1:7: unreadable token: #");
     for token in [
         "#|",
         "##foo",

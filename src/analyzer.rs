@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::{iter, mem};
 
+use crate::Interpreter;
 use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, Fault, Position, home, is_core};
 use crate::files::wanted;
@@ -14,9 +15,8 @@ use crate::printer::{culprit, is_vector, marker, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, RECENT, VECTOR, is_symbol};
 use crate::record::{BYTES_LIMIT, Constructor, Fallback, Field, Held, Plan, Type, gathered};
 use crate::table::Table;
-use crate::value::{CORE_HOME, Cons, Float, Spot, Symbol, Value};
+use crate::value::{CORE_HOME, Cons, Float, Inside, Spot, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
-use crate::{Interpreter, Operator};
 
 pub(crate) const RESERVED: [&str; 23] = [
     "quote",
@@ -57,6 +57,7 @@ pub(crate) enum Kind {
     Constant(Value),
     Local(Rc<Local>, Cell<bool>),
     Lambda(Rc<Lambda>),
+    Member(Rc<Group>, usize),
     If(Box<[Node]>, Box<Dead>),
     Case(Box<Node>, Box<[Clause]>),
     Begin(Box<[Node]>),
@@ -493,7 +494,7 @@ impl<'a> Analyzer<'a> {
         if cell.is_shorthand() || self.functions.iter().any(|(local, ..)| local == name) {
             return Ok(None);
         }
-        let Some(Operator::Macro(function)) = self.interpreter.operators.get(name) else { return Ok(None) };
+        let Some(function) = self.interpreter.macros.get(name) else { return Ok(None) };
         let function = Rc::clone(function);
         self.descend(at)?;
         let arguments: Vec<&Value> = items(&cell.rest).collect();
@@ -558,6 +559,7 @@ impl<'a> Analyzer<'a> {
             "return" => self.return_from(parts, at),
             "try" => self.attempt(parts, at),
             "fn" if unnamed(parts.first().copied()) => self.closure(parts, at),
+            "fn" if parts.len() == 1 => self.reference(parts[0], at),
             "fn" | "macro" => self.define(parts, at, form),
             "method" => self.method(parts, at),
             "const" => self.constant(parts, at),
@@ -678,6 +680,17 @@ impl<'a> Analyzer<'a> {
             return malformed("fn", at);
         }
         Ok(Kind::Lambda(self.lambda(None, None, parameters, body, at)?))
+    }
+
+    fn reference(&mut self, written: &Value, at: Position) -> Analysis<Kind> {
+        let name = name(written, at)?;
+        if let Callee::Local(group, member) = self.callee(&name) {
+            return Ok(Kind::Member(group, member));
+        }
+        match self.interpreter.function(&name) {
+            Some(function) => Ok(Kind::Constant(Value::Function(function))),
+            None => fail(Fault::UndefinedFunction(culprit(&name)), at),
+        }
     }
 
     fn branch(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
@@ -877,16 +890,16 @@ impl<'a> Analyzer<'a> {
         if body.is_empty() {
             return malformed(definer, at);
         }
-        let (name, written) = self.operator(defined, at)?;
+        let (name, written) = self.operator(defined, at, definer)?;
         let shape = shape(&written, parameters.clone());
         self.interpreter.defined_at(&name, Defined::Operator, at, shape);
         let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at)?;
         Ok(if definer == "macro" { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
     }
 
-    fn operator(&mut self, defined: &Value, at: Position) -> Analysis<(Symbol, Symbol)> {
+    fn operator(&mut self, defined: &Value, at: Position, definer: &'static str) -> Analysis<(Symbol, Symbol)> {
         let name = self.defined(name(defined, at)?, at)?;
-        if !self.interpreter.module_mut(self.source).operators.insert(name.clone()) {
+        if self.interpreter.module_mut(self.source).operators.insert(name.clone(), definer).is_some() {
             return fail(Fault::DefinedTwice(culprit(&name)), at);
         }
         Ok((name.clone(), name))
@@ -913,16 +926,17 @@ impl<'a> Analyzer<'a> {
     fn method_name(&mut self, defined: &Value, at: Position) -> Analysis<(Symbol, Symbol)> {
         let written = name(defined, at)?;
         if self.is_others(&written) {
-            return match self.interpreter.operators.get(&written) {
-                Some(Operator::Methods(_)) => Ok((written.clone(), written)),
-                _ => fail(Fault::NoMethods(culprit(&written)), at),
-            };
+            let object = self.interpreter.operators.get(&written);
+            if !object.is_some_and(|object| matches!(*object.global().inside.borrow(), Inside::Methods(_))) {
+                return fail(Fault::NoMethods(culprit(&written)), at);
+            }
+            return Ok((written.clone(), written));
         }
         let full = self.defined(written, at)?;
         if self.interpreter.module(self.source).methods.contains_key(&full) {
             Ok((full.clone(), full))
         } else {
-            self.operator(defined, at)
+            self.operator(defined, at, "method")
         }
     }
 
@@ -1007,7 +1021,7 @@ impl<'a> Analyzer<'a> {
     fn record(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[defined, ref written @ ..] = parts else { return malformed("record", at) };
         let (named, making) = record_names(defined, at)?;
-        let (maker, written_maker) = self.operator(making, at)?;
+        let (maker, written_maker) = self.operator(making, at, "record")?;
         let apart = !std::ptr::eq(named, making);
         let name = if apart { self.defined(name(named, at)?, at)? } else { maker.clone() };
         self.type_undefined(&name, at)?;
@@ -1536,7 +1550,7 @@ fn head(cell: &Cons, at: Position) -> Analysis<&Symbol> {
 
 fn misplaced(cell: &Cons, form: &'static str, at: Position, place: Place) -> Analysis<()> {
     let misplaced = match form {
-        "fn" => place == Place::Inner && !unnamed(first(&cell.rest)),
+        "fn" => place == Place::Inner && !unnamed(first(&cell.rest)) && !single(&cell.rest),
         "method" => place == Place::Inner,
         "const" | "macro" | "record" | "type-group" => place != Place::TopLevel,
         "require" | "shadow" | "export" => true,
@@ -1561,6 +1575,10 @@ fn first(list: &Value) -> Option<&Value> {
         Value::Cons(cell) => Some(&cell.first),
         _ => None,
     }
+}
+
+fn single(list: &Value) -> bool {
+    matches!(list, Value::Cons(cell) if matches!(cell.rest, Value::Empty))
 }
 
 fn unnamed(first: Option<&Value>) -> bool {

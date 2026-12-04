@@ -12,14 +12,14 @@ use crate::modules::{self, CORE, PACKAGES, Shorts, USER, is_part, path_parts, sh
 use crate::places;
 use crate::printer::{QUOTA, culprit};
 use crate::system;
-use crate::value::{Symbol, Value};
-use crate::{Interpreter, Operator, Printing};
+use crate::value::{Inside, Symbol, Value};
+use crate::{Interpreter, Printing};
 
 pub(crate) struct Module {
     pub(crate) name: Rc<str>,
     pub(crate) shorts: Shorts,
     pub(crate) constants: HashSet<Symbol>,
-    pub(crate) operators: HashSet<Symbol>,
+    pub(crate) operators: HashMap<Symbol, &'static str>,
     pub(crate) types: HashSet<Symbol>,
     pub(crate) methods: HashMap<Symbol, Vec<Signature>>,
     pub(crate) exports: HashSet<Symbol>,
@@ -57,7 +57,7 @@ impl Module {
             name: name.into(),
             shorts: Shorts::of(own),
             constants: HashSet::new(),
-            operators: HashSet::new(),
+            operators: HashMap::new(),
             types: HashSet::new(),
             methods: HashMap::new(),
             exports: HashSet::new(),
@@ -159,11 +159,13 @@ impl Interpreter {
         if *module.name != *USER {
             self.symbols.groups.keep(&module.name, &module.types);
             self.dispatch += 1;
-            for (name, operator) in self.operators.names.iter().zip(&mut self.operators.values) {
-                if let Some(Operator::Methods(methods)) = operator
+            let objects = self.operators.names.iter().zip(&self.operators.values);
+            for (name, object) in objects.filter_map(|(name, object)| Some((name, object.as_ref()?))) {
+                let mut inside = object.global().inside.borrow_mut();
+                if let Inside::Methods(methods) = &mut *inside
                     && !methods.keep(&module.name, module.methods.get(name).map_or(&[], Vec::as_slice))
                 {
-                    *operator = None;
+                    *inside = Inside::Nothing;
                 }
             }
         }

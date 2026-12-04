@@ -217,7 +217,7 @@ fn cores_text_exports_every_operator_it_defines() {
     let interpreter = interpreter();
     let core = interpreter.modules.iter().find(|known| &*known.name == "ashly").expect("core is a module");
     assert!(!core.operators.is_empty());
-    for name in &core.operators {
+    for name in core.operators.keys() {
         assert!(core.exports.contains(name), "core defines {} without exporting it", name.name());
     }
 }

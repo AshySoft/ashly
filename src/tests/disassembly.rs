@@ -214,3 +214,10 @@ fn a_held_variable_is_updated_by_what_makes_its_value_from_it() {
         assert!(listing.contains(op), "{listing}");
     }
 }
+
+#[test]
+fn a_reference_lists_as_the_function_itself_or_the_local_function_it_takes() {
+    let listing = disassembled("(fn f () 1) (list #'f (flet ((g () 2)) #'g))").remove(1);
+    assert!(listing.contains("constant #[function f] to 0\n"), "{listing}");
+    assert!(listing.contains("local cell 0 0\n"), "{listing}");
+}

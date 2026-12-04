@@ -405,15 +405,18 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">total</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (total </span><span style="color: #F6AB6B;">1 2 3</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">6</span></span></code></pre>
-<p><code>fn</code> without a name makes a function on the spot. You hand it to another function, or call it with <code>call</code>. To hand over a named function, quote its name, as you would write it in a call:</p>
+<p><code>fn</code> without a name makes a function on the spot. You hand it to another function, or call it with <code>call</code>. To hand over a named function, write <code>#'</code> before its name. <a href="https://ashyo-ai.github.io/ashly/core-reference/#fn-name"><code>#'double</code></a> is short for <code>(fn double)</code>, which gives the function <code>double</code> names:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">map</span><span> (</span><span style="color: #44A5FF;">fn</span><span> (x) (</span><span style="color: #ABC4F9;">*</span><span> x x)) &#39;(</span><span style="color: #F6AB6B;">1 2 3</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(1 4 9)</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">filter</span><span> &#39;even? &#39;(</span><span style="color: #F6AB6B;">1 2 3 4</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">filter</span><span> #&#39;even? &#39;(</span><span style="color: #F6AB6B;">1 2 3 4</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(2 4)</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> double</span><span> (n) (</span><span style="color: #ABC4F9;">*</span><span> n </span><span style="color: #F6AB6B;">2</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">double</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">map</span><span> &#39;double &#39;(</span><span style="color: #F6AB6B;">1 2 3</span><span>))</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">(2 4 6)</span></span></code></pre>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">map</span><span> #&#39;double &#39;(</span><span style="color: #F6AB6B;">1 2 3</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">(2 4 6)</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> #&#39;double</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#[function double]</span></span></code></pre>
+<p>A quoted name, as in <code>(map 'double '(1 2 3))</code>, hands over a function too. <a href="https://ashyo-ai.github.io/ashly/manual/#performance-traps">Performance Traps</a> tells you when to write which.</p>
 <p>A function's body is a block of its name, so <code>return</code> can leave it early:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> first-big</span><span> (xs) (</span><span style="color: #44A5FF;">for</span><span> (x xs) (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">&gt;</span><span> x </span><span style="color: #F6AB6B;">10</span><span>) (</span><span style="color: #44A5FF;">return</span><span> first-big x) ()))</span><span style="color: #F6AB6B;"> false</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">first-big</span></span>
@@ -661,6 +664,15 @@
 <span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">for</span><span> (n </span><span style="color: #F6AB6B;">5</span><span>) (</span><span style="color: #44A5FF;">set</span><span> squares (</span><span style="color: #ABC4F9;">cons</span><span> (</span><span style="color: #ABC4F9;">*</span><span> n n) squares)))</span></span>
 <span class="giallo-l"><span>        (</span><span style="color: #ABC4F9;">reverse</span><span> squares))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">(0 1 4 9 16)</span></span></code></pre>
+<p>A quoted name handed to another function, as in <code>(map 'half numbers)</code>, is looked up each time it is called. <code>#'half</code> is the function itself, found once when the file loads, so nothing is looked up as the code runs, and a misspelled name is an error at load rather than when the call is reached. Whatever holds it still calls the newest definition when you define <code>half</code> again. Since <code>#'half</code> is checked where it is written, it is refused above <code>half</code>'s definition in a file, or at the prompt before you define <code>half</code>. Write a quoted name there:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> halves</span><span> (numbers) (</span><span style="color: #ABC4F9;">map</span><span> #&#39;half numbers))</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:27: undefined function: half</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> halves</span><span> (numbers) (</span><span style="color: #ABC4F9;">map</span><span> &#39;half numbers))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">halves</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> half</span><span> (n) (</span><span style="color: #ABC4F9;">/</span><span> n </span><span style="color: #F6AB6B;">2</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">half</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (halves &#39;(</span><span style="color: #F6AB6B;">2 4</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">(1 2)</span></span></code></pre>
 <p><code>range</code> and <code>zip</code> written as the value of a <code>for</code> count and pair their items without making a list. Anywhere else they build the whole list first, so give a stream to code that only needs one item at a time.</p>
 <p>A function such as <code>put</code> or <code>append</code> writes over its first argument in place when nothing else holds that value. Setting a variable to the result of changing its own value keeps it that way. Keeping a second reference to the old value makes every change copy it instead.</p>
 

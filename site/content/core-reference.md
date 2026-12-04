@@ -320,7 +320,7 @@ Macros. Set a variable to its value plus or minus `:by`, and give that.
 
 ### `(flet ((name (parameter...) form more...)...) form more...)` {#flet}
 
-Special form. Defines functions for its forms alone and gives the last form's value. They can call each other and themselves, and are called only by name, so one that has to be passed along is written as [`fn`](#fn-value).
+Special form. Defines functions for its forms alone and gives the last form's value. They can call each other and themselves, and [`(fn name)`](#fn-name) gives one to pass along.
 
 ```ashly
 (flet ((down (n) (if (= n 0) 'done (down (- n 1))))
@@ -343,6 +343,12 @@ user> (filter (is 'b) '(a b c))
 
 [`(fn (parameter...) form more...)`](#fn-value)
 : A function
+
+[`(fn name)`](#fn-name)
+: The function a name names
+
+[`#'name`](#fn-name)
+: The same, written short
 
 [`(call function argument...)`](#call)
 : What the function gives for the arguments
@@ -378,6 +384,24 @@ Special form. Gives a function that remembers the variables around it. It prints
 (fn adder (n) (fn (x) (+ x n)))               ; adder
 (adder 1)                                     ; #[function in adder]
 (fn (x) x)                                    ; #[function]
+```
+
+### `(fn name)`<br>`#'name` {#fn-name}
+
+Special form. Gives the function a name names, to hand to another function. The name is written without a quote, and a [`flet`](#flet)'s local function of that name is the one given. `#'name` is read as `(fn name)`, as `'form` is read as `(quote form)`.
+
+A global function is one value from its first definition on. Defining it again, with `fn` or [`method`](#method), changes what that value runs, so whatever holds it calls the newest definition, and `(fn name)` gives the same value after its file is loaded again. A name that names no function where the form stands, such as one defined further down the file, a macro or a special form, is an error as the form loads. A quoted name, as in `(map 'twice xs)`, is looked up each time it is called instead, so it may name a function defined later.
+
+```ashly
+(fn twice (x) (* x 2))
+(map #'twice '(1 2 3))         ; (2 4 6)
+(map (fn twice) '(4))          ; (8)
+(list #'twice (= #'twice (fn twice)))  ; (#[function twice] true)
+(reduce #'+ '(1 2 3) 0)        ; 6
+(flet ((step (x) (+ x 1)))
+  (map #'step '(1 2)))         ; (2 3)
+(fn nowhere)                   ; error: undefined function: nowhere
+(map #'and '(true))            ; error: undefined function: and
 ```
 
 ### `(call function argument...)` {#call}

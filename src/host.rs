@@ -1,6 +1,7 @@
 use crate::analyzer::items;
 use std::rc::Rc;
 
+use crate::Interpreter;
 use crate::builtins;
 use crate::embedding::HostValue;
 use crate::error::{ANONYMOUS, Error, Fault, Position, is_core};
@@ -8,8 +9,7 @@ use crate::methods::{Signature, alike};
 use crate::modules::{self, USER, shown_module};
 use crate::printer::{Viewing, culprit};
 use crate::reader::Reader;
-use crate::value::{CORE_HOME, Function, Symbol, Value};
-use crate::{Interpreter, Operator};
+use crate::value::{CORE_HOME, Function, Inside, Symbol, Value};
 
 #[derive(Debug)]
 pub enum Origin {
@@ -135,14 +135,15 @@ impl Interpreter {
 
     pub fn completions(&self, module: &str) -> Result<Vec<(String, &'static str)>, Error> {
         let here = self.module(self.entered(module)?);
-        let operators = self.operators.names.iter().zip(&self.operators.values).filter_map(|(name, operator)| {
-            let kind = match operator.as_ref()? {
-                Operator::Macro(_) => "macro",
-                Operator::Function(function) if function.code.constructor.is_some() => "record",
-                Operator::Function(_) | Operator::Methods(_) => "fn",
+        let functions = self.operators.names.iter().zip(&self.operators.values).filter_map(|(name, object)| {
+            let kind = match &*object.as_ref()?.global().inside.borrow() {
+                Inside::Code(code, _) if code.constructor.is_some() => "record",
+                Inside::Code(..) | Inside::Methods(_) => "fn",
+                Inside::Nothing | Inside::Builtin(_) => return None,
             };
             Some((name, kind))
         });
+        let operators = functions.chain(self.macros.keys().map(|name| (name, "macro")));
         let constants = self.globals.names.iter().zip(&self.globals.values).filter(|(_, value)| value.is_some());
         let constants = constants.map(|(name, _)| (name, "constant"));
         let groups = self.symbols.groups.names().map(|name| (name, "group"));
@@ -213,19 +214,16 @@ impl Interpreter {
         if cell.is_shorthand() {
             return None;
         }
-        match self.operators.get(operator) {
-            Some(Operator::Macro(function)) => Some(Rc::clone(function)),
-            _ => None,
-        }
+        self.macros.get(operator).cloned()
     }
 
     fn still_defined(&self, name: &Symbol, defined: &Defined) -> bool {
         match defined {
             Defined::Constant => self.globals.get(name).is_some(),
-            Defined::Operator => self.operators.get(name).is_some(),
-            Defined::Method(wanted) => {
-                matches!(self.operators.get(name), Some(Operator::Methods(methods)) if methods.holds(wanted))
-            }
+            Defined::Operator => self.defines_operator(name),
+            Defined::Method(wanted) => self.operators.get(name).is_some_and(
+                |object| matches!(&*object.global().inside.borrow(), Inside::Methods(methods) if methods.holds(wanted)),
+            ),
             Defined::Group => self.symbols.groups.has(name),
             Defined::Type => self.symbols.names_type(name),
         }

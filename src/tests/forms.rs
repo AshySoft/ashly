@@ -337,7 +337,7 @@ fn fn_with_a_name_stands_only_at_top_level_or_in_a_let() {
 
 #[test]
 fn a_fn_without_a_name_needs_a_parameter_list_and_a_form() {
-    for text in ["(fn)", "(fn (x))", "(fn ())", "(fn f)", "(fn f (x))"] {
+    for text in ["(fn)", "(fn (x))", "(fn ())", "(fn f (x))"] {
         assert_eq!(load(text), "1:1: malformed fn", "{text}");
     }
     assert_eq!(load("(fn 1 (x) x)"), "1:1: not a name: 1");
