@@ -97,16 +97,16 @@
     "cons" "count" "cut" "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until"
     "drop-while" "empty?" "ends-with?" "error" "even?" "every?" "expand" "expand-all" "false?" "fill"
     "filter" "find" "first" "flatten" "float32" "float64" "float?" "floor" "fn?" "format" "gcd"
-    "gensym" "get" "get-each" "group-types" "has-key?" "has?" "identity" "int" "int16" "int32"
-    "int64" "int8" "int?" "interleave" "is" "join" "keys" "keyword" "keyword?" "lcm" "length" "list"
-    "list?" "listed" "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next" "not" "nth"
-    "number" "number?" "odd?" "once" "only" "pad" "pairs" "partition" "plist?" "plus?" "position"
-    "pow" "print" "put" "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace" "rest" "reverse"
-    "round" "search" "separate" "sign" "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "stream"
-    "stream?" "string" "string?" "symbol" "symbol?" "table" "table?" "take" "take-until" "take-while"
-    "title-case" "trim" "true?" "type" "type-group?" "type-groups" "type?" "uint16" "uint32" "uint64"
-    "uint8" "up-case" "uppercase?" "values" "vector" "vector-type" "vector?" "whitespace?" "with"
-    "without" "zero?" "zip" "~=")
+    "gensym" "get" "get-each" "group-types" "has-key?" "has?" "identity" "in-module" "int" "int16"
+    "int32" "int64" "int8" "int?" "interleave" "is" "join" "keys" "keyword" "keyword?" "lcm" "length"
+    "list" "list?" "listed" "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next" "not"
+    "nth" "number" "number?" "odd?" "once" "only" "pad" "pairs" "partition" "plist?" "plus?"
+    "position" "pow" "print" "put" "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace"
+    "rest" "reverse" "round" "search" "separate" "sign" "sleep" "slice" "sort" "split" "sqrt"
+    "starts-with?" "stream" "stream?" "string" "string?" "symbol" "symbol?" "table" "table?" "take"
+    "take-until" "take-while" "title-case" "trim" "true?" "type" "type-group?" "type-groups" "type?"
+    "uint16" "uint32" "uint64" "uint8" "up-case" "uppercase?" "values" "vector" "vector-type"
+    "vector?" "whitespace?" "with" "without" "zero?" "zip" "~=")
   "Functions of core, kept current by the ashly names check.")
 
 (defconst ashly-core-constants
@@ -115,76 +115,68 @@
     "uint32-min" "uint64-max" "uint64-min" "uint8-max" "uint8-min")
   "Constants of core, kept current by the ashly names check.")
 
-(defconst ashly-repl-macros
-  '("in-module")
-  "Macros of the REPL's module /repl, kept current by the ashly names check.")
-
-(defconst ashly-repl-functions
-  '("history")
-  "Functions of the REPL's module /repl, kept current by the ashly names check.")
-
 (defconst ashly-core-signatures
-  '(("#/bits/*" "(#/bits/* integer...)")
-    ("#/bits/+" "(#/bits/+ integer...)")
-    ("#/bits/-" "(#/bits/- integer more...)")
-    ("#/bits/<<" "(#/bits/<< integer count :length false)")
-    ("#/bits/>>" "(#/bits/>> integer count :length false)")
-    ("#/bits/and" "(#/bits/and integer...)")
-    ("#/bits/count" "(#/bits/count integer)")
-    ("#/bits/field" "(#/bits/field integer :from 0 :to 64)")
-    ("#/bits/length" "(#/bits/length integer)")
-    ("#/bits/not" "(#/bits/not integer)")
-    ("#/bits/or" "(#/bits/or integer...)")
-    ("#/bits/rotate-left" "(#/bits/rotate-left integer count :length 64)")
-    ("#/bits/rotate-right" "(#/bits/rotate-right integer count :length 64)")
-    ("#/bits/set?" "(#/bits/set? integer position)")
-    ("#/bits/string" "(#/bits/string integer :length 1)")
-    ("#/bits/wide*" "(#/bits/wide* a b :length 64)")
-    ("#/bits/xor" "(#/bits/xor integer...)")
-    ("#/file/byte" "(#/file/byte path position)")
-    ("#/file/directory?" "(#/file/directory? path)")
-    ("#/file/list" "(#/file/list path)")
-    ("#/file/read" "(#/file/read buffer path position)")
-    ("#/file/size" "(#/file/size path)")
-    ("#/math/acos" "(#/math/acos number)")
-    ("#/math/acosh" "(#/math/acosh number)")
-    ("#/math/asin" "(#/math/asin number)")
-    ("#/math/asinh" "(#/math/asinh number)")
-    ("#/math/atan" "(#/math/atan y :x 1)")
-    ("#/math/atanh" "(#/math/atanh number)")
-    ("#/math/cos" "(#/math/cos angle)")
-    ("#/math/cosh" "(#/math/cosh number)")
-    ("#/math/log" "(#/math/log number :base 2.718281828459045)")
-    ("#/math/sin" "(#/math/sin angle)")
-    ("#/math/sinh" "(#/math/sinh number)")
-    ("#/math/tan" "(#/math/tan angle)")
-    ("#/math/tanh" "(#/math/tanh number)")
-    ("#/os/arguments" "(#/os/arguments)")
-    ("#/os/time" "(#/os/time)")
-    ("#/os/urandom" "(#/os/urandom count)")
-    ("#/random/boolean" "(#/random/boolean rng)")
-    ("#/random/bounded" "(#/random/bounded rng bound)")
-    ("#/random/float32" "(#/random/float32 rng)")
-    ("#/random/float64" "(#/random/float64 rng)")
-    ("#/random/int16" "(#/random/int16 rng)")
-    ("#/random/int32" "(#/random/int32 rng)")
-    ("#/random/int64" "(#/random/int64 rng)")
-    ("#/random/int8" "(#/random/int8 rng)")
-    ("#/random/jump" "(#/random/jump rng)")
-    ("#/random/long-jump" "(#/random/long-jump rng)")
-    ("#/random/nth" "(#/random/nth rng sequence)")
-    ("#/random/range" "(#/random/range rng first last)")
-    ("#/random/rng" "(#/random/rng :seed seed)")
-    ("#/random/shuffle" "(#/random/shuffle rng sequence)")
-    ("#/random/uint16" "(#/random/uint16 rng)")
-    ("#/random/uint32" "(#/random/uint32 rng)")
-    ("#/random/uint64" "(#/random/uint64 rng)")
-    ("#/random/uint8" "(#/random/uint8 rng)")
-    ("#/regex/escape" "(#/regex/escape text)")
-    ("#/regex/find" "(#/regex/find text pattern)")
-    ("#/regex/find-all" "(#/regex/find-all text pattern)")
-    ("#/regex/replace" "(#/regex/replace text pattern new)")
-    ("#/regex/split" "(#/regex/split text pattern)")
+  '(("#bits/*" "(#bits/* integer...)")
+    ("#bits/+" "(#bits/+ integer...)")
+    ("#bits/-" "(#bits/- integer more...)")
+    ("#bits/<<" "(#bits/<< integer count :length false)")
+    ("#bits/>>" "(#bits/>> integer count :length false)")
+    ("#bits/and" "(#bits/and integer...)")
+    ("#bits/count" "(#bits/count integer)")
+    ("#bits/field" "(#bits/field integer :from 0 :to 64)")
+    ("#bits/length" "(#bits/length integer)")
+    ("#bits/not" "(#bits/not integer)")
+    ("#bits/or" "(#bits/or integer...)")
+    ("#bits/rotate-left" "(#bits/rotate-left integer count :length 64)")
+    ("#bits/rotate-right" "(#bits/rotate-right integer count :length 64)")
+    ("#bits/set?" "(#bits/set? integer position)")
+    ("#bits/string" "(#bits/string integer :length 1)")
+    ("#bits/wide*" "(#bits/wide* a b :length 64)")
+    ("#bits/xor" "(#bits/xor integer...)")
+    ("#file/byte" "(#file/byte path position)")
+    ("#file/directory?" "(#file/directory? path)")
+    ("#file/list" "(#file/list path)")
+    ("#file/read" "(#file/read buffer path position)")
+    ("#file/size" "(#file/size path)")
+    ("#math/acos" "(#math/acos number)")
+    ("#math/acosh" "(#math/acosh number)")
+    ("#math/asin" "(#math/asin number)")
+    ("#math/asinh" "(#math/asinh number)")
+    ("#math/atan" "(#math/atan y :x 1)")
+    ("#math/atanh" "(#math/atanh number)")
+    ("#math/cos" "(#math/cos angle)")
+    ("#math/cosh" "(#math/cosh number)")
+    ("#math/log" "(#math/log number :base 2.718281828459045)")
+    ("#math/sin" "(#math/sin angle)")
+    ("#math/sinh" "(#math/sinh number)")
+    ("#math/tan" "(#math/tan angle)")
+    ("#math/tanh" "(#math/tanh number)")
+    ("#os/arguments" "(#os/arguments)")
+    ("#os/time" "(#os/time)")
+    ("#os/urandom" "(#os/urandom count)")
+    ("#random/boolean" "(#random/boolean rng)")
+    ("#random/bounded" "(#random/bounded rng bound)")
+    ("#random/float32" "(#random/float32 rng)")
+    ("#random/float64" "(#random/float64 rng)")
+    ("#random/int16" "(#random/int16 rng)")
+    ("#random/int32" "(#random/int32 rng)")
+    ("#random/int64" "(#random/int64 rng)")
+    ("#random/int8" "(#random/int8 rng)")
+    ("#random/jump" "(#random/jump rng)")
+    ("#random/long-jump" "(#random/long-jump rng)")
+    ("#random/nth" "(#random/nth rng sequence)")
+    ("#random/range" "(#random/range rng first last)")
+    ("#random/rng" "(#random/rng :seed seed)")
+    ("#random/shuffle" "(#random/shuffle rng sequence)")
+    ("#random/uint16" "(#random/uint16 rng)")
+    ("#random/uint32" "(#random/uint32 rng)")
+    ("#random/uint64" "(#random/uint64 rng)")
+    ("#random/uint8" "(#random/uint8 rng)")
+    ("#regex/escape" "(#regex/escape text)")
+    ("#regex/find" "(#regex/find text pattern)")
+    ("#regex/find-all" "(#regex/find-all text pattern)")
+    ("#regex/replace" "(#regex/replace text pattern new)")
+    ("#regex/split" "(#regex/split text pattern)")
     ("*" "(* number...)")
     ("+" "(+ number...)")
     ("-" "(- number more...)")
@@ -259,10 +251,9 @@
     ("group-types" "(group-types group)")
     ("has-key?" "(has-key? holder key more...)")
     ("has?" "(has? collection value)")
-    ("history" "(history number)")
     ("identity" "(identity value)")
     ("if" "(if test value [test value]... else)")
-    ("in-module" "(in-module module)")
+    ("in-module" "(in-module name)" "(in-module path)" "(in-module)")
     ("inc" "(inc name :by 1)")
     ("int" "(int number)")
     ("int16" "(int16 integer)")
@@ -321,7 +312,7 @@
     ("remove" "(remove function series)")
     ("repeat" "(repeat value)")
     ("replace" "(replace series part new)")
-    ("require" "(require module)" "(require module :as nickname)" "(require module :reload true)")
+    ("require" "(require path)" "(require path :as name)")
     ("rest" "(rest list)")
     ("return" "(return name value)")
     ("reverse" "(reverse collection)")
@@ -816,30 +807,17 @@ indents as a definition, and `ashly-indent-specs' gives the rest."
   "The connection a REPL buffer belongs to.")
 
 (defun ashly--root ()
-  "The module path for the buffer's directory.
-It is the user directory `ASHLY_MODULE_PATH' names when the directory lies
-inside it, else the current project's root, else `default-directory'."
-  (let ((here (file-name-as-directory (expand-file-name default-directory)))
-        (user (getenv "ASHLY_MODULE_PATH")))
-    (file-name-as-directory
-     (expand-file-name
-      (cond ((and user (file-name-absolute-p user)
-                  (string-prefix-p (file-name-as-directory (expand-file-name user)) here))
-             user)
-            ((project-current) (project-root (project-current)))
-            (t default-directory))))))
+  "The directory the buffer's ashly runs in.
+It is the current project's root, else `default-directory'."
+  (let ((project (project-current)))
+    (file-name-as-directory (expand-file-name (if project (project-root project) default-directory)))))
 
 (defun ashly--find-connection ()
-  "The connection of the current REPL, or of the deepest root above the buffer."
+  "The connection of the current REPL, or the one started at the buffer's root."
   (if (ashly--connection-p ashly--repl-connection)
       (car (memq ashly--repl-connection ashly--connections))
-    (let ((here (file-name-as-directory (expand-file-name default-directory)))
-          found)
-      (dolist (connection ashly--connections found)
-        (let ((root (ashly--connection-root connection)))
-          (when (and (string-prefix-p root here)
-                     (or (not found) (> (length root) (length (ashly--connection-root found)))))
-            (setq found connection)))))))
+    (let ((root (ashly--root)))
+      (seq-find (lambda (connection) (equal (ashly--connection-root connection) root)) ashly--connections))))
 
 (defun ashly--live-connection ()
   "The connection the current buffer's commands go to, or an error."
@@ -856,7 +834,7 @@ inside it, else the current project's root, else `default-directory'."
                                               (current-buffer))))
          (process (let ((default-directory root))
                     (make-process :name (format "ashly %s" name) :connection-type 'pipe :coding 'binary
-                                  :command (list ashly-program "-M" (directory-file-name root) "--server")
+                                  :command (list ashly-program "--server")
                                   :stderr errors :noquery t :filter #'ashly--filter
                                   :sentinel #'ashly--process-sentinel)))
          (connection (ashly--make-connection :root root :process process)))
@@ -1058,9 +1036,13 @@ It goes after the entry running, or before the prompt when none runs."
       (set-marker mark (point))))
   (setf (ashly--connection-busy connection) nil))
 
+(defun ashly--shown-module (module)
+  "MODULE's name as the prompt shows it, a file's path without its braces."
+  (if (string-match "\\`{\\(.*\\)}\\'" module) (match-string 1 module) module))
+
 (defun ashly--prompt-text (connection)
   "The prompt of CONNECTION's module."
-  (propertize (format "%s> " (ashly--connection-module connection))
+  (propertize (format "%s> " (ashly--shown-module (ashly--connection-module connection)))
               'font-lock-face 'comint-highlight-prompt 'field 'output 'read-only t
               'rear-nonsticky t 'front-sticky '(read-only field)))
 
@@ -1239,27 +1221,23 @@ The number the digits complete, and the `##' itself, take the match face."
   (let ((connection (or (ashly--find-connection) (ashly--start (ashly--root)))))
     (ashly--connection-buffer connection)))
 
-(defun ashly--file-module (connection)
-  "The module of the visited file under CONNECTION's root, or a `user-error'."
-  (let* ((file (or buffer-file-name (user-error "This buffer visits no file")))
-         (path (file-relative-name (expand-file-name file) (ashly--connection-root connection)))
-         (module (string-remove-suffix ".ash" path)))
-    (unless (and (string-suffix-p ".ash" path)
-                 (let ((case-fold-search nil))
-                   (string-match-p "\\`[a-z][a-z0-9_-]*\\(?:/[a-z][a-z0-9_-]*\\)*\\'" module))
-                 (not (equal module "user")))
-      (user-error "%s is no module under %s" (abbreviate-file-name file)
-                  (abbreviate-file-name (ashly--connection-root connection))))
-    module))
+(defun ashly--file-module ()
+  "The visited file's whole path, which names its module, or a `user-error'."
+  (let ((file (or buffer-file-name (user-error "This buffer visits no file"))))
+    (unless (string-suffix-p ".ash" file)
+      (user-error "%s is no .ash file" (abbreviate-file-name file)))
+    (expand-file-name file)))
 
 (defvar-local ashly--core-module nil
-  "The module of core's whose text a buffer holds, as \"/\" or \"/os\".")
+  "The module of core's whose text a buffer holds, as \"ashly\" or \"ashly/os\".")
 
 (defun ashly--module (connection)
-  "The module the current buffer's text is read in for CONNECTION."
+  "The module the current buffer's text is read in for CONNECTION.
+A REPL's is the name ashly reported, and a file's its path, which ashly
+resolves to the module's name."
   (cond ((derived-mode-p 'ashly-repl-mode) (ashly--connection-module connection))
         (ashly--core-module)
-        (t (ashly--file-module connection))))
+        (t (ashly--file-module))))
 
 (defun ashly--report (ok value)
   "Show a request's VALUE in the echo area, as an error unless OK."
@@ -1280,7 +1258,7 @@ Until the answer comes, completion asks the process for nothing."
   "Save the visited file when changed and load it into ashly."
   (interactive)
   (let* ((connection (ashly--live-connection))
-         (module (ashly--file-module connection)))
+         (module (ashly--file-module)))
     (when (buffer-modified-p)
       (save-buffer))
     (ashly--run connection (list :load module))))
@@ -1300,7 +1278,7 @@ Until the answer comes, completion asks the process for nothing."
   "Compile the top-level form at point as text of the file's module, at its place."
   (interactive)
   (let* ((connection (ashly--live-connection))
-         (module (ashly--file-module connection))
+         (module (ashly--file-module))
          (bounds (ashly--top-level-bounds))
          (start (car bounds)))
     (pulse-momentary-highlight-region start (cdr bounds))
@@ -1313,7 +1291,7 @@ Until the answer comes, completion asks the process for nothing."
   "Switch the REPL to the visited file's module and show it."
   (interactive)
   (let* ((connection (ashly--live-connection))
-         (module (ashly--file-module connection)))
+         (module (ashly--file-module)))
     (ashly--request connection (list :in-module module))
     (pop-to-buffer (ashly--connection-buffer connection))))
 
@@ -1334,7 +1312,7 @@ Until the answer comes, completion asks the process for nothing."
   "A read-only buffer of core's MODULE, its text as CONNECTION's process has it."
   (let ((text (ashly--request connection (list :source module)))
         (buffer (get-buffer-create
-                 (format "*ashly %s.ash*" (if (equal module "/") "core" (substring module 1))))))
+                 (format "*ashly %s.ash*" (if (equal module "ashly") "core" (string-remove-prefix "ashly/" module))))))
     (with-current-buffer buffer
       (unless (equal (buffer-string) text)
         (let ((inhibit-read-only t))
@@ -1458,14 +1436,17 @@ CALL is what `ashly--call-at-point' gives.  The value is a start and an end."
 
 (defun ashly--core-signatures (operator)
   "The signatures of core's OPERATOR, written plainly or after #/, or of a
-standard module's by its full name, as #/bits/and."
-  (cdr (assoc (if (string-match "\\`#/\\([^/]+\\)\\'" operator) (match-string 1 operator) operator)
+builtin module's by the name its plain require gives, as #bits/and, or by
+its full name, as #ashly/bits/and."
+  (cdr (assoc (cond ((string-match "\\`#/\\([^/]+\\)\\'" operator) (match-string 1 operator))
+                    ((string-match "\\`#ashly/\\(.+\\)\\'" operator) (concat "#" (match-string 1 operator)))
+                    (t operator))
               ashly-core-signatures)))
 
 (defun ashly-eldoc-function (callback &rest _)
   "Give CALLBACK the signatures of the call around point.
 Those of a name the process knows come from it, and core's, those of
-a standard module the process names, or any the process gives none
+a builtin module the process names, or any the process gives none
 for, from `ashly-core-signatures'."
   (when-let* ((call (ashly--call-at-point)))
     (let* ((operator (car call))
@@ -1489,15 +1470,12 @@ for, from `ashly-core-signatures'."
 (add-to-list 'completion-category-defaults '(ashly-name (styles flex)))
 
 (defun ashly--core-completions ()
-  "Core's names and their kinds, from the package's own lists.
-In the REPL's buffer the names of the module /repl join them."
-  (let ((repl (derived-mode-p 'ashly-repl-mode))
-        names)
+  "Core's names and their kinds, from the package's own lists."
+  (let (names)
     (pcase-dolist (`(,kind ,written . ,listed)
                    `(("special" nil ,@ashly-special-forms) ("special" nil ,@ashly-defining-forms)
                      ("macro" t ,@ashly-core-macros) ("fn" t ,@ashly-core-functions)
-                     ("constant" t ,@ashly-core-constants)
-                     ("macro" nil ,@(and repl ashly-repl-macros)) ("fn" nil ,@(and repl ashly-repl-functions))))
+                     ("constant" t ,@ashly-core-constants)))
       (dolist (name listed)
         (push (cons name kind) names)
         (when written

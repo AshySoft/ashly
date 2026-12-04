@@ -65,34 +65,36 @@
     (search-forward "#/")
     (should (eq (get-text-property (match-beginning 0) 'face) 'ashly-module-face))))
 
-(ert-deftest ashly-a-buffer-in-the-user-directory-runs-at-it-and-any-other-at-its-own ()
-  (let* ((user (file-name-as-directory (make-temp-file "ashly-user" t)))
-         (game (file-name-as-directory (expand-file-name "game" user)))
-         (beside (file-name-as-directory (concat (directory-file-name user) "-two"))))
+(ert-deftest ashly-a-buffer-runs-at-its-projects-root-and-else-at-its-own-directory ()
+  (let* ((top (file-name-as-directory (make-temp-file "ashly-project" t)))
+         (game (file-name-as-directory (expand-file-name "game" top)))
+         (loose (file-name-as-directory (make-temp-file "ashly-loose" t))))
     (unwind-protect
         (progn
           (make-directory game)
-          (make-directory beside)
-          (with-environment-variables (("ASHLY_MODULE_PATH" (directory-file-name user)))
-            (let ((default-directory game))
-              (should (equal (ashly--root) user)))
-            (let ((default-directory user))
-              (should (equal (ashly--root) user)))
-            (let ((default-directory beside))
-              (should (equal (ashly--root) beside))))
-          (with-environment-variables (("ASHLY_MODULE_PATH" "relative"))
-            (let ((default-directory game))
-              (should (equal (ashly--root) game))))
-          (with-environment-variables (("ASHLY_MODULE_PATH" nil))
-            (let ((default-directory game))
-              (should (equal (ashly--root) game)))))
-      (delete-directory user t)
-      (delete-directory beside t))))
+          (cl-letf (((symbol-function 'project-current)
+                     (lambda (&rest _) (and (string-prefix-p top default-directory) (cons 'transient top)))))
+            (with-environment-variables (("ASHLY_MODULE_PATH" (directory-file-name game)))
+              (let ((default-directory game))
+                (should (equal (ashly--root) top))))
+            (let ((default-directory loose))
+              (should (equal (ashly--root) loose)))))
+      (delete-directory top t)
+      (delete-directory loose t))))
+
+(ert-deftest ashly-a-buffers-commands-go-to-the-ashly-started-at-its-root ()
+  (let* ((top (ashly--make-connection :root "/work/game/"))
+         (inner (ashly--make-connection :root "/work/game/inner/"))
+         (ashly--connections (list inner top)))
+    (cl-letf (((symbol-function 'ashly--root) (lambda () "/work/game/")))
+      (should (eq (ashly--find-connection) top)))
+    (cl-letf (((symbol-function 'ashly--root) (lambda () "/work/")))
+      (should-not (ashly--find-connection)))))
 
 (ert-deftest ashly-the-repl-history-keeps-entries-that-start-with-a-hash ()
   (let* ((file (make-temp-file "ashly-history"))
          (ashly-repl-history-file file)
-         (entries '("(+ 1 2)" "#/os/module-path" "#x" "##2")))
+         (entries '("(+ 1 2)" "#os/module-path" "#x" "##2")))
     (unwind-protect
         (progn
           (with-temp-buffer
@@ -283,14 +285,19 @@
   (should (equal (ashly-tests-indented "{name \"elf\"\n age 3}") "{name \"elf\"\n age 3}"))
   (should (equal (ashly-tests-indented "(f [1 2\n 3])") "(f [1 2\n    3])")))
 
-(ert-deftest ashly-a-files-module-is-its-path-from-the-root ()
-  (let ((connection (ashly--make-connection :root "/work/game/")))
-    (with-temp-buffer
-      (setq buffer-file-name "/work/game/user1/combat.ash")
-      (should (equal (ashly--file-module connection) "user1/combat"))
-      (dolist (file '("/work/elsewhere/a.ash" "/work/game/Big.ash" "/work/game/a.lisp" "/work/game/user.ash"))
-        (setq buffer-file-name file)
-        (should-error (ashly--file-module connection) :type 'user-error)))))
+(ert-deftest ashly-a-files-module-is-named-by-its-whole-path ()
+  (with-temp-buffer
+    (dolist (file '("/work/game/user1/combat.ash" "/work/elsewhere/Big One.ash" "/work/game/user.ash"))
+      (setq buffer-file-name file)
+      (should (equal (ashly--file-module) file)))
+    (setq buffer-file-name "/work/game/a.lisp")
+    (should-error (ashly--file-module) :type 'user-error)
+    (setq buffer-file-name nil)
+    (should-error (ashly--file-module) :type 'user-error)))
+
+(ert-deftest ashly-the-prompt-names-a-files-module-by-its-path ()
+  (dolist (named '(("user" . "user") ("pkg/game/main" . "pkg/game/main") ("{/work/a b}" . "/work/a b")))
+    (should (equal (ashly--shown-module (car named)) (cdr named)))))
 
 (ert-deftest ashly-takes-each-whole-message-from-what-arrives ()
   (let* ((connection (ashly--make-connection))
@@ -363,20 +370,21 @@
         (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
         (should (equal shown "(map function series)"))))))
 
-(ert-deftest ashly-eldoc-shows-a-standard-modules-signatures-by-any-of-its-names ()
-  (ashly-tests-with-text "(#/bits/and 1 2) (#b/and 1 2)"
+(ert-deftest ashly-eldoc-shows-a-builtin-modules-signatures-by-any-of-its-names ()
+  (ashly-tests-with-text "(#bits/and 1 2) (#b/and 1 2)"
     (let (shown)
       (let ((ashly--connections nil))
         (search-forward "and 1")
         (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
-        (should (equal shown "(#/bits/and integer...)")))
+        (should (equal shown "(#bits/and integer...)")))
       (cl-letf (((symbol-function 'ashly--find-connection) (lambda () 'connection))
                 ((symbol-function 'ashly--module) (lambda (_) "user"))
-                ((symbol-function 'ashly--send) (lambda (_ _ callback) (funcall callback t '(:core "#/bits/and")))))
+                ((symbol-function 'ashly--send)
+                 (lambda (_ _ callback) (funcall callback t '(:core "#ashly/bits/and")))))
         (setq shown nil)
         (search-forward "#b/and 1")
         (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
-        (should (equal shown "(#/bits/and integer...)"))))))
+        (should (equal shown "(#bits/and integer...)"))))))
 
 (defun ashly-tests-completions (prefix)
   "What `ashly-completion-at-point' offers for PREFIX at point, with annotations."
@@ -397,14 +405,14 @@
       (search-forward "tw")
       (should-not (ashly-completion-at-point)))))
 
-(ert-deftest ashly-completion-offers-the-repls-names-in-its-buffer-alone ()
+(ert-deftest ashly-completion-offers-in-module-as-cores-function ()
   (let ((ashly--connections nil))
     (ashly-tests-with-text "(in-mod"
-      (should-not (member "in-module macro" (ashly-tests-completions "in-mod"))))
+      (should (member "in-module fn" (ashly-tests-completions "in-mod"))))
     (with-temp-buffer
       (ashly-repl-mode)
       (insert "(in-mod")
-      (should (member "in-module macro" (ashly-tests-completions "in-mod"))))))
+      (should (member "in-module fn" (ashly-tests-completions "in-mod"))))))
 
 ;;;; With a running ashly
 
@@ -419,12 +427,18 @@
             (ashly-repl-history-file nil)
             (ashly-tests-root (file-name-as-directory (make-temp-file "ashly-tests" t)))
             (default-directory ashly-tests-root)
+            (process-environment (cons (concat "ASHLY_MODULE_PATH=" (directory-file-name ashly-tests-root))
+                                       process-environment))
+            (project-find-functions
+             (list (lambda (directory)
+                     (and (string-prefix-p ashly-tests-root (expand-file-name directory))
+                          (cons 'transient ashly-tests-root)))))
             connection)
        (make-directory (expand-file-name "user1" ashly-tests-root))
        (with-temp-file (expand-file-name "user1/dice.ash" ashly-tests-root)
          (insert "(export double twice) (fn double (n)\n  (* n 2))\n(macro twice (form) `(double ,form))\n"))
        (with-temp-file (expand-file-name "user1/game.ash" ashly-tests-root)
-         (insert "(export play) (require ./dice :as dice)\n(fn play () (#dice/twice 3))\n"))
+         (insert "(require dice)\n(export play)\n(fn play () (#dice/twice 3))\n"))
        (unwind-protect
            (progn
              (setq connection (ashly--start ashly-tests-root))
@@ -500,11 +514,32 @@
 (ert-deftest ashly-a-file-loads-and-the-repl-switches-to-its-module ()
   (ashly-tests-running
     (ashly-tests-visiting "user1/game.ash"
-      (should (equal (ashly--request connection (list :load (ashly--file-module connection))) "#user1/game/play"))
+      (should (equal (ashly--request connection (list :load (ashly--file-module))) "#pkg/user1/game/play"))
       (ashly-sync)
-      (should (equal (ashly--connection-module connection) "user1/game")))
-    (should (string-suffix-p "user1/game> (play)\n6\nuser1/game> " (ashly-tests-enter connection "(play)")))
-    (should (string-suffix-p "user> " (ashly-tests-enter connection "(in-module user)")))))
+      (should (equal (ashly--connection-module connection) "pkg/user1/game")))
+    (should (string-suffix-p "pkg/user1/game> (play)\n6\npkg/user1/game> " (ashly-tests-enter connection "(play)")))
+    (should (string-suffix-p "user> " (ashly-tests-enter connection "(in-module)")))))
+
+(ert-deftest ashly-a-file-outside-the-module-path-is-a-module-by-its-path ()
+  (ashly-tests-running
+    (let ((elsewhere (file-name-as-directory (make-temp-file "ashly-elsewhere" t))))
+      (unwind-protect
+          (progn
+            (with-temp-file (expand-file-name "tool.ash" elsewhere)
+              (insert "(fn tool () 'tool)\n"))
+            (let ((visited (find-file-noselect (expand-file-name "tool.ash" elsewhere))))
+              (unwind-protect
+                  (with-current-buffer visited
+                    (let ((module (concat "{" (file-name-sans-extension (ashly--file-module)) "}")))
+                      (should (equal (ashly--request connection (list :load (ashly--file-module)))
+                                     (concat "#" module "/tool")))
+                      (ashly--request connection (list :in-module (ashly--file-module)))
+                      (should (equal (ashly--connection-module connection) module))))
+                (kill-buffer visited)))
+            (let ((shown (file-name-sans-extension (expand-file-name "tool.ash" elsewhere))))
+              (should (string-suffix-p (format "%s> (tool)\ntool\n%s> " shown shown)
+                                       (ashly-tests-enter connection "(tool)")))))
+        (delete-directory elsewhere t)))))
 
 (ert-deftest ashly-a-form-compiles-at-its-place-in-the-file ()
   (ashly-tests-running
@@ -515,17 +550,17 @@
       (let* ((bounds (ashly--top-level-bounds))
              (start (car bounds)))
         (should (equal (ashly--request connection
-                                       (list :compile "user1/dice" (line-number-at-pos start) 1
+                                       (list :compile (ashly--file-module) (line-number-at-pos start) 1
                                              (buffer-substring-no-properties start (cdr bounds))))
-                       "#user1/dice/broken")))
-      (ashly-tests-enter connection "(in-module user1/dice)")
+                       "#pkg/user1/dice/broken")))
+      (ashly-tests-enter connection "(in-module \"user1/dice.ash\")")
       (should (string-match-p "user1/dice.ash:5:3: first of ()"
                               (ashly-tests-enter connection "(broken)"))))))
 
 (ert-deftest ashly-definitions-are-found-as-the-file-reads-names ()
   (ashly-tests-running
     (ashly-tests-visiting "user1/game.ash"
-      (ashly--request connection (list :load "user1/game"))
+      (ashly--request connection (list :load (ashly--file-module)))
       (let ((found (xref-backend-definitions 'ashly "#dice/double")))
         (should (= (length found) 1))
         (should (equal (xref-location-group (xref-item-location (car found)))
@@ -537,7 +572,7 @@
 (ert-deftest ashly-a-definition-core-writes-in-ashly-opens-its-text ()
   (ashly-tests-running
     (ashly-tests-visiting "user1/game.ash"
-      (ashly--request connection (list :load "user1/game"))
+      (ashly--request connection (list :load (ashly--file-module)))
       (let* ((location (xref-item-location (car (xref-backend-definitions 'ashly "map"))))
              (buffer (xref-buffer-location-buffer location)))
         (should (equal (buffer-name buffer) "*ashly core.ash*"))
@@ -545,7 +580,7 @@
           (goto-char (xref-buffer-location-position location))
           (should (looking-at-p "(fn map "))
           (should buffer-read-only)
-          (should (equal (ashly--module connection) "/"))
+          (should (equal (ashly--module connection) "ashly"))
           (let ((inner (xref-item-location (car (xref-backend-definitions 'ashly "filter")))))
             (should (eq (xref-buffer-location-buffer inner) buffer))))
         (kill-buffer buffer)))))
@@ -553,7 +588,7 @@
 (ert-deftest ashly-eldoc-asks-the-process-for-a-files-own-signatures ()
   (ashly-tests-running
     (ashly-tests-visiting "user1/game.ash"
-      (ashly--request connection (list :load "user1/game"))
+      (ashly--request connection (list :load (ashly--file-module)))
       (goto-char (point-max))
       (insert "(#dice/double ")
       (let (shown)
@@ -565,12 +600,12 @@
 (ert-deftest ashly-completion-asks-the-process-for-the-names-a-file-writes ()
   (ashly-tests-running
     (ashly-tests-visiting "user1/game.ash"
-      (ashly--request connection (list :load "user1/game"))
+      (ashly--request connection (list :load (ashly--file-module)))
       (goto-char (point-max))
       (insert "(#dice/dou")
-      (should (equal (ashly-tests-completions "#dice/dou") '("#dice/double fn" "#user1/dice/double fn")))
+      (should (equal (ashly-tests-completions "#dice/dou") '("#dice/double fn")))
       (should (member "play fn" (ashly-tests-completions "pla")))
-      (should (member "#user1/dice/twice macro" (ashly-tests-completions "#user1/dice/tw"))))))
+      (should (member "#dice/twice macro" (ashly-tests-completions "#dice/tw"))))))
 
 (ert-deftest ashly-completion-offers-core-names-alone-while-a-load-or-compile-runs ()
   (ashly-tests-running
@@ -599,11 +634,11 @@
 (ert-deftest ashly-macrostep-expands-a-call-as-the-file-reads-it ()
   (ashly-tests-running
     (ashly-tests-visiting "user1/game.ash"
-      (ashly--request connection (list :load "user1/game"))
+      (ashly--request connection (list :load (ashly--file-module)))
       (let ((environment (ashly--macrostep-environment)))
         (should (ashly--macrostep-macro-form-p "(#dice/twice 3)" environment))
         (should-not (ashly--macrostep-macro-form-p "(play)" environment))
-        (should (equal (ashly--macrostep-expand-1 "(#dice/twice 3)" environment) "(#user1/dice/double 3)"))))))
+        (should (equal (ashly--macrostep-expand-1 "(#dice/twice 3)" environment) "(#pkg/user1/dice/double 3)"))))))
 
 (ert-deftest ashly-an-expansion-is-broken-into-lines-that-fit ()
   (ashly-tests-with-text "(f "
