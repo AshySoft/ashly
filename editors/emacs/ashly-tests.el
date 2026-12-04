@@ -306,6 +306,17 @@
                   "(list 1\n      2)"))
     (should (equal (ashly-tests-indented text) text))))
 
+(ert-deftest ashly-indents-a-form-after-the-buffers-shadow-prefix-as-cores ()
+  (dolist (text '("(base:fn twice (x)\n  (* x 2))"
+                  "(base:let ((a 1)\n           (b 2))\n  (+ a b))"
+                  "(base:flet ((helper (x)\n              (+ x 1)))\n  (helper 2))"
+                  "(base:case x\n  (a 1)\n  (b 2))"
+                  "(other:let ((a 1)\n            (b 2))\n           (+ a b))"
+                  "(other:flet ((helper (x)\n                     (+ x 1)))\n            (helper 2))"))
+    (let ((shadowed (concat "(shadow (max) :as base)\n" text)))
+      (should (equal (ashly-tests-indented shadowed) shadowed))))
+  (should (equal (ashly-tests-indented "(base:let ((a 1))\n  (+ a 1))") "(base:let ((a 1))\n          (+ a 1))")))
+
 (ert-deftest ashly-indents-vectors-and-tables-under-their-first-element ()
   (should (equal (ashly-tests-indented "{name \"elf\"\n age 3}") "{name \"elf\"\n age 3}"))
   (should (equal (ashly-tests-indented "(f [1 2\n 3])") "(f [1 2\n    3])")))

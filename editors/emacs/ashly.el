@@ -563,14 +563,18 @@ With KEYWORD, whether it is that one."
          (let ((text (buffer-substring-no-properties (car before) (cdr before))))
            (if keyword (equal text keyword) (string-prefix-p ":" text))))))
 
+(defun ashly--after-core-prefix (name)
+  "NAME after the buffer's `shadow' prefix, or nil when it has none."
+  (let ((prefix (ashly--core-prefix)))
+    (and prefix (string-prefix-p prefix name) (substring name (length prefix)))))
+
 (defun ashly--form-name (head open)
   "HEAD as the special form it names in the list at OPEN, else nil.
 After the buffer's `shadow' prefix it always names one, and plainly unless
 the file defines it or an `flet' around OPEN binds it."
-  (let ((prefix (ashly--core-prefix)))
-    (cond ((and prefix (string-prefix-p prefix head)) (substring head (length prefix)))
-          ((or (member head (ashly--own-names)) (ashly--flet-binds-p head open)) nil)
-          (t head))))
+  (cond ((ashly--after-core-prefix head))
+        ((or (member head (ashly--own-names)) (ashly--flet-binds-p head open)) nil)
+        (t head)))
 
 (defun ashly--child-context (context open child)
   "The context of the form at CHILD in the list at OPEN, whose own is CONTEXT."
@@ -783,7 +787,8 @@ It is written plainly or after the buffer's `shadow' prefix."
     (and form
          (save-excursion
            (goto-char (1+ form))
-           (and (looking-at "flet\\_>")
+           (and (looking-at ashly--name)
+                (equal (or (ashly--after-core-prefix (match-string-no-properties 0)) (match-string 0)) "flet")
                 (progn (forward-sexp 1)
                        (forward-comment (buffer-size))
                        (= (point) bindings)))))))
@@ -791,7 +796,9 @@ It is written plainly or after the buffer's `shadow' prefix."
 (defun ashly-indent-function (indent-point state)
   "The `lisp-indent-function' of ashly, at INDENT-POINT with STATE.
 Vectors and tables line up with their first element, an `flet' binding
-indents as a definition, and `ashly-indent-specs' gives the rest."
+indents as a definition, and `ashly-indent-specs' gives the rest.  A form
+whose head is core's name after the buffer's `shadow' prefix indents as
+core's form of that name."
   (let ((normal-indent (current-column))
         (open (nth 1 state)))
     (cond
@@ -813,7 +820,7 @@ indents as a definition, and `ashly-indent-specs' gives the rest."
             (backward-prefix-chars)
             (current-column))
         (let* ((name (buffer-substring-no-properties (point) (progn (forward-sexp 1) (point))))
-               (method (cdr (assoc name ashly-indent-specs))))
+               (method (cdr (assoc (or (ashly--after-core-prefix name) name) ashly-indent-specs))))
           (cond ((eq method 'defun) (lisp-indent-defform state indent-point))
                 ((integerp method) (lisp-indent-specform method state indent-point normal-indent)))))))))
 
