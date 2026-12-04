@@ -73,13 +73,13 @@
   "Face of the name `fn', `macro' or `method' defines.")
 
 (defface ashly-module-face '((t :inherit font-lock-preprocessor-face))
-  "Face of a name's `#module/' prefix, `#/' included.")
+  "Face of a name's `module:' prefix.")
 
 ;;;; Names
 
 (defconst ashly-special-forms
   '("backquote" "begin" "block" "case" "export" "flet" "for" "if" "let" "quote" "require" "return"
-    "set" "try" "vector-of" "while")
+    "set" "shadow" "try" "vector-of" "while")
   "Special forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-defining-forms
@@ -116,68 +116,7 @@
   "Constants of core, kept current by the ashly names check.")
 
 (defconst ashly-core-signatures
-  '(("#bits/*" "(#bits/* integer...)")
-    ("#bits/+" "(#bits/+ integer...)")
-    ("#bits/-" "(#bits/- integer more...)")
-    ("#bits/<<" "(#bits/<< integer count :length false)")
-    ("#bits/>>" "(#bits/>> integer count :length false)")
-    ("#bits/and" "(#bits/and integer...)")
-    ("#bits/count" "(#bits/count integer)")
-    ("#bits/field" "(#bits/field integer :from 0 :to 64)")
-    ("#bits/length" "(#bits/length integer)")
-    ("#bits/not" "(#bits/not integer)")
-    ("#bits/or" "(#bits/or integer...)")
-    ("#bits/rotate-left" "(#bits/rotate-left integer count :length 64)")
-    ("#bits/rotate-right" "(#bits/rotate-right integer count :length 64)")
-    ("#bits/set?" "(#bits/set? integer position)")
-    ("#bits/string" "(#bits/string integer :length 1)")
-    ("#bits/wide*" "(#bits/wide* a b :length 64)")
-    ("#bits/xor" "(#bits/xor integer...)")
-    ("#file/byte" "(#file/byte path position)")
-    ("#file/directory?" "(#file/directory? path)")
-    ("#file/list" "(#file/list path)")
-    ("#file/read" "(#file/read buffer path position)")
-    ("#file/size" "(#file/size path)")
-    ("#math/acos" "(#math/acos number)")
-    ("#math/acosh" "(#math/acosh number)")
-    ("#math/asin" "(#math/asin number)")
-    ("#math/asinh" "(#math/asinh number)")
-    ("#math/atan" "(#math/atan y :x 1)")
-    ("#math/atanh" "(#math/atanh number)")
-    ("#math/cos" "(#math/cos angle)")
-    ("#math/cosh" "(#math/cosh number)")
-    ("#math/log" "(#math/log number :base 2.718281828459045)")
-    ("#math/sin" "(#math/sin angle)")
-    ("#math/sinh" "(#math/sinh number)")
-    ("#math/tan" "(#math/tan angle)")
-    ("#math/tanh" "(#math/tanh number)")
-    ("#os/arguments" "(#os/arguments)")
-    ("#os/time" "(#os/time)")
-    ("#os/urandom" "(#os/urandom count)")
-    ("#random/boolean" "(#random/boolean rng)")
-    ("#random/bounded" "(#random/bounded rng bound)")
-    ("#random/float32" "(#random/float32 rng)")
-    ("#random/float64" "(#random/float64 rng)")
-    ("#random/int16" "(#random/int16 rng)")
-    ("#random/int32" "(#random/int32 rng)")
-    ("#random/int64" "(#random/int64 rng)")
-    ("#random/int8" "(#random/int8 rng)")
-    ("#random/jump" "(#random/jump rng)")
-    ("#random/long-jump" "(#random/long-jump rng)")
-    ("#random/nth" "(#random/nth rng sequence)")
-    ("#random/range" "(#random/range rng first last)")
-    ("#random/rng" "(#random/rng :seed seed)")
-    ("#random/shuffle" "(#random/shuffle rng sequence)")
-    ("#random/uint16" "(#random/uint16 rng)")
-    ("#random/uint32" "(#random/uint32 rng)")
-    ("#random/uint64" "(#random/uint64 rng)")
-    ("#random/uint8" "(#random/uint8 rng)")
-    ("#regex/escape" "(#regex/escape text)")
-    ("#regex/find" "(#regex/find text pattern)")
-    ("#regex/find-all" "(#regex/find-all text pattern)")
-    ("#regex/replace" "(#regex/replace text pattern new)")
-    ("#regex/split" "(#regex/split text pattern)")
-    ("*" "(* number...)")
+  '(("*" "(* number...)")
     ("+" "(+ number...)")
     ("-" "(- number more...)")
     ("/" "(/ number more...)")
@@ -197,6 +136,23 @@
     ("ascii?" "(ascii? string)")
     ("backquote" "(backquote form)")
     ("begin" "(begin form more...)")
+    ("bits:*" "(bits:* integer...)")
+    ("bits:+" "(bits:+ integer...)")
+    ("bits:-" "(bits:- integer more...)")
+    ("bits:<<" "(bits:<< integer count :length false)")
+    ("bits:>>" "(bits:>> integer count :length false)")
+    ("bits:and" "(bits:and integer...)")
+    ("bits:count" "(bits:count integer)")
+    ("bits:field" "(bits:field integer :from 0 :to 64)")
+    ("bits:length" "(bits:length integer)")
+    ("bits:not" "(bits:not integer)")
+    ("bits:or" "(bits:or integer...)")
+    ("bits:rotate-left" "(bits:rotate-left integer count :length 64)")
+    ("bits:rotate-right" "(bits:rotate-right integer count :length 64)")
+    ("bits:set?" "(bits:set? integer position)")
+    ("bits:string" "(bits:string integer :length 1)")
+    ("bits:wide*" "(bits:wide* a b :length 64)")
+    ("bits:xor" "(bits:xor integer...)")
     ("block" "(block name form more...)")
     ("boolean?" "(boolean? value)")
     ("broadcast" "(broadcast function value more...)")
@@ -230,6 +186,11 @@
     ("expand-all" "(expand-all form)")
     ("export" "(export name...)")
     ("false?" "(false? value)")
+    ("file:byte" "(file:byte path position)")
+    ("file:directory?" "(file:directory? path)")
+    ("file:list" "(file:list path)")
+    ("file:read" "(file:read buffer path position)")
+    ("file:size" "(file:size path)")
     ("fill" "(fill type n :with 0)")
     ("filter" "(filter function series)")
     ("find" "(find function series)")
@@ -276,6 +237,19 @@
     ("lowercase?" "(lowercase? string)")
     ("macro" "(macro name (parameter...) form more...)")
     ("map" "(map function series)")
+    ("math:acos" "(math:acos number)")
+    ("math:acosh" "(math:acosh number)")
+    ("math:asin" "(math:asin number)")
+    ("math:asinh" "(math:asinh number)")
+    ("math:atan" "(math:atan y :x 1)")
+    ("math:atanh" "(math:atanh number)")
+    ("math:cos" "(math:cos angle)")
+    ("math:cosh" "(math:cosh number)")
+    ("math:log" "(math:log number :base 2.718281828459045)")
+    ("math:sin" "(math:sin angle)")
+    ("math:sinh" "(math:sinh number)")
+    ("math:tan" "(math:tan angle)")
+    ("math:tanh" "(math:tanh number)")
     ("max" "(max value more...)")
     ("method" "(method name (parameter...) form more...)")
     ("min" "(min value more...)")
@@ -292,6 +266,9 @@
     ("once-only" "(once-only (name...) form more...)")
     ("only" "(only mapping key...)")
     ("or" "(or form form more...)")
+    ("os:arguments" "(os:arguments)")
+    ("os:time" "(os:time)")
+    ("os:urandom" "(os:urandom count)")
     ("pad" "(pad value :start 0 :end 0 :with \" \")")
     ("pairs" "(pairs holder)")
     ("partial" "(partial function argument...)")
@@ -305,9 +282,32 @@
     ("put" "(put holder key more... value)")
     ("put-nth" "(put-nth sequence index value)")
     ("quote" "(quote form)")
+    ("random:boolean" "(random:boolean rng)")
+    ("random:bounded" "(random:bounded rng bound)")
+    ("random:float32" "(random:float32 rng)")
+    ("random:float64" "(random:float64 rng)")
+    ("random:int16" "(random:int16 rng)")
+    ("random:int32" "(random:int32 rng)")
+    ("random:int64" "(random:int64 rng)")
+    ("random:int8" "(random:int8 rng)")
+    ("random:jump" "(random:jump rng)")
+    ("random:long-jump" "(random:long-jump rng)")
+    ("random:nth" "(random:nth rng sequence)")
+    ("random:range" "(random:range rng first last)")
+    ("random:rng" "(random:rng :seed seed)")
+    ("random:shuffle" "(random:shuffle rng sequence)")
+    ("random:uint16" "(random:uint16 rng)")
+    ("random:uint32" "(random:uint32 rng)")
+    ("random:uint64" "(random:uint64 rng)")
+    ("random:uint8" "(random:uint8 rng)")
     ("range" "(range first last :by 1)")
     ("record" "(record name field...)" "(record (name :maker maker) field...)")
     ("reduce" "(reduce function series start)")
+    ("regex:escape" "(regex:escape text)")
+    ("regex:find" "(regex:find text pattern)")
+    ("regex:find-all" "(regex:find-all text pattern)")
+    ("regex:replace" "(regex:replace text pattern new)")
+    ("regex:split" "(regex:split text pattern)")
     ("rem" "(rem number divisor)")
     ("remove" "(remove function series)")
     ("repeat" "(repeat value)")
@@ -320,6 +320,7 @@
     ("search" "(search series part)")
     ("separate" "(separate function series)")
     ("set" "(set name value [name value]...)")
+    ("shadow" "(shadow (name...) :as name)")
     ("sign" "(sign number)")
     ("sleep" "(sleep seconds)")
     ("slice" "(slice series :from 0 :to false)")
@@ -404,21 +405,20 @@ The ashly names check keeps them current.")
   "A regular expression matching a number as the reader reads one.")
 
 (defconst ashly--definition
-  (let ((own "#?\\(?:[^][(){}\"'`,; \t\n/]*/\\)?"))
-    (concat "(\\(?:#/\\)?\\(?:\\(?:fn\\|macro\\|method\\|record\\)[ \t\n]+" own "\\(?1:" ashly--name "\\)"
-            "\\|record[ \t\n]+([ \t\n]*" own "\\(?2:" ashly--name "\\)"
-            "\\(?:[ \t\n]+:maker[ \t\n]+" own "\\(?1:" ashly--name "\\)\\)?[ \t\n]*)\\)"))
+  (concat "(\\(?:\\(?:fn\\|macro\\|method\\|record\\)[ \t\n]+\\(?1:" ashly--name "\\)"
+          "\\|record[ \t\n]+([ \t\n]*\\(?2:" ashly--name "\\)"
+          "\\(?:[ \t\n]+:maker[ \t\n]+\\(?1:" ashly--name "\\)\\)?[ \t\n]*)\\)")
   "A regular expression matching a definition.
 The name of the operator it defines is in group 1, or in group 2 for a
 record whose name is written in a list without a maker.")
 
 (defconst ashly--core-macro-call
-  (concat "(\\(#/\\)?\\(" (regexp-opt ashly-core-macros) "\\)\\_>")
-  "A regular expression matching a call of core's macro, any `#/' in group 1.")
+  (concat "(\\(" (regexp-opt ashly-core-macros) "\\)\\_>")
+  "A regular expression matching a call of core's macro.")
 
 (defconst ashly--core-function-call
-  (concat "(\\(#/\\)?\\(" (regexp-opt ashly-core-functions) "\\)\\_>")
-  "A regular expression matching a call of core's function, any `#/' in group 1.")
+  (concat "(\\(" (regexp-opt ashly-core-functions) "\\)\\_>")
+  "A regular expression matching a call of core's function.")
 
 (defvar-local ashly--own-names nil
   "The names the buffer's `fn', `macro', `method' and `record' forms define.")
@@ -440,7 +440,7 @@ record whose name is written in a list without a maker.")
             (unless (save-excursion (nth 8 (syntax-ppss (match-beginning 0))))
               (push (or (match-string-no-properties 1) (match-string-no-properties 2)) names)))
           (goto-char (point-min))
-          (while (re-search-forward "(\\(?:#/\\)?flet\\_>" nil t)
+          (while (re-search-forward "(flet\\_>" nil t)
             (let ((open (match-beginning 0)))
               (unless (save-excursion (nth 8 (syntax-ppss open)))
                 (let ((bound (ashly--flet-names open))
@@ -492,14 +492,12 @@ record whose name is written in a list without a maker.")
 
 (defun ashly--match-core-call (regexp limit)
   "Find the next call before LIMIT that REGEXP matches and that reaches core.
-A name written with `#/' always does.  A plain one does unless the buffer
-defines it or a `flet' around the call binds it."
+It does unless the buffer defines its name or a `flet' around the call binds it."
   (let ((own (ashly--own-names)) (found nil))
     (while (and (not found) (re-search-forward regexp limit t))
       (setq found (and (ashly--evaluated-p (match-beginning 0))
-                       (or (match-beginning 1)
-                           (not (or (member (match-string 2) own)
-                                    (ashly--flet-binds-p (match-string 2) (match-beginning 0))))))))
+                       (not (or (member (match-string 1) own)
+                                (ashly--flet-binds-p (match-string 1) (match-beginning 0)))))))
     found))
 
 (defun ashly--match-core-macro (limit)
@@ -541,11 +539,9 @@ With KEYWORD, whether it is that one."
 
 (defun ashly--form-name (head open)
   "HEAD as the special form it names in the list at OPEN, else nil.
-Written with `#/' it always names one, and plainly unless the file defines
-it or an `flet' around OPEN binds it."
-  (cond ((string-prefix-p "#/" head) (substring head 2))
-        ((or (member head (ashly--own-names)) (ashly--flet-binds-p head open)) nil)
-        (t head)))
+It names one unless the file defines it or an `flet' around OPEN binds it."
+  (unless (or (member head (ashly--own-names)) (ashly--flet-binds-p head open))
+    head))
 
 (defun ashly--child-context (context open child)
   "The context of the form at CHILD in the list at OPEN, whose own is CONTEXT."
@@ -572,7 +568,7 @@ it or an `flet' around OPEN binds it."
              ((or "macro" "method") (cond ((eql index 2) 'params) ((eql index 1) 'data) (t 'code)))
              ((or "case" "typecase") (if (memql index '(0 1)) 'code 'clause))
              ("record" (cond ((eql index 0) 'code) ((eql index 1) 'data) (t 'field)))
-             ("type-group" (if (eql index 0) 'code 'data))
+             ((or "type-group" "shadow") (if (eql index 0) 'code 'data))
              ((or "with-gensyms" "once-only" "const" "block" "return") (if (eql index 1) 'data 'code))
              (_ 'code)))))
       ('bindings 'binding)
@@ -671,29 +667,29 @@ the part of a binding it is: `params', `binding', `bindings', `function',
     found))
 
 (defconst ashly--definition-form
-  (concat "(\\(#/\\)?\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  (concat "(\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
   "A regular expression matching a function's definition and its name.")
 
 (defconst ashly--constant-form
-  (concat "(\\(#/\\)?\\(const\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  (concat "(\\(const\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
   "A regular expression matching a constant's definition and its name.")
 
 (defconst ashly--type-form
-  (concat "(\\(#/\\)?\\(record\\|type-group\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  (concat "(\\(record\\|type-group\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
   "A regular expression matching a type's definition and its name.")
 
 (defconst ashly--record-form
-  (concat "(\\(#/\\)?\\(record\\)\\_>[ \t\n]+([ \t\n]*\\(" ashly--name "\\)"
+  (concat "(\\(record\\)\\_>[ \t\n]+([ \t\n]*\\(" ashly--name "\\)"
           "\\(?:[ \t\n]+:maker[ \t\n]+\\(" ashly--name "\\)\\)?")
   "A regular expression matching a record's name written in a list and its maker.")
 
 (defconst ashly--special-form
-  (concat "(\\(#/\\)?\\(" (regexp-opt (append ashly-special-forms ashly-defining-forms)) "\\)\\_>")
-  "A regular expression matching a special or defining form, any `#/' in group 1.")
+  (concat "(\\(" (regexp-opt (append ashly-special-forms ashly-defining-forms)) "\\)\\_>")
+  "A regular expression matching a special or defining form.")
 
 (defconst ashly--core-constant
-  (concat "\\_<\\(?:#/\\)?\\(" (regexp-opt ashly-core-constants) "\\)\\_>")
-  "A regular expression matching a core constant's name, its `#/' allowed.")
+  (concat "\\_<\\(" (regexp-opt ashly-core-constants) "\\)\\_>")
+  "A regular expression matching a core constant's name.")
 
 (defun ashly--match-definition-form (limit)
   "Find the next evaluated function definition before LIMIT."
@@ -725,17 +721,17 @@ the part of a binding it is: `params', `binding', `bindings', `function',
 
 (defconst ashly-font-lock-keywords
   `(("\\(#\\)\"" (1 'font-lock-string-face))
-    (ashly--match-definition-form (2 'font-lock-keyword-face) (3 'ashly-definition-face))
-    (ashly--match-constant-form (2 'font-lock-keyword-face) (3 'font-lock-constant-face))
-    (ashly--match-type-form (2 'font-lock-keyword-face) (3 'font-lock-type-face))
-    (ashly--match-record-form (2 'font-lock-keyword-face) (3 'font-lock-type-face) (4 'ashly-definition-face nil t))
-    (ashly--match-special-form (2 'font-lock-keyword-face))
-    (ashly--match-core-macro (2 'font-lock-keyword-face))
-    (ashly--match-core-function (2 'ashly-core-function-face))
+    (ashly--match-definition-form (1 'font-lock-keyword-face) (2 'ashly-definition-face))
+    (ashly--match-constant-form (1 'font-lock-keyword-face) (2 'font-lock-constant-face))
+    (ashly--match-type-form (1 'font-lock-keyword-face) (2 'font-lock-type-face))
+    (ashly--match-record-form (1 'font-lock-keyword-face) (2 'font-lock-type-face) (3 'ashly-definition-face nil t))
+    (ashly--match-special-form (1 'font-lock-keyword-face))
+    (ashly--match-core-macro (1 'font-lock-keyword-face))
+    (ashly--match-core-function (1 'ashly-core-function-face))
     (ashly--match-core-constant (1 'font-lock-constant-face))
     (,(regexp-opt '("true" "false") 'symbols) (0 'font-lock-constant-face))
     ("\\_<:[^][(){}\"'`,; \t\n]+" (0 'font-lock-builtin-face))
-    ("\\_<\\(#\\(?:[^][(){}\"'`,; \t\n/]*/\\)*\\)" (1 'ashly-module-face))
+    ("\\_<\\([^][(){}\"'`,; \t\n:#]+:\\)[^][(){}\"'`,; \t\n]" (1 'ashly-module-face))
     (,ashly--number (0 'font-lock-number-face))
     ("[^ \t\n(]\\(\\.\\.\\.\\)\\_>" (1 'font-lock-keyword-face)))
   "Highlighting of `ashly-mode'.")
@@ -790,7 +786,7 @@ indents as a definition, and `ashly-indent-specs' gives the rest."
             (backward-prefix-chars)
             (current-column))
         (let* ((name (buffer-substring-no-properties (point) (progn (forward-sexp 1) (point))))
-               (method (cdr (assoc (string-remove-prefix "#/" name) ashly-indent-specs))))
+               (method (cdr (assoc name ashly-indent-specs))))
           (cond ((eq method 'defun) (lisp-indent-defform state indent-point))
                 ((integerp method) (lisp-indent-specform method state indent-point normal-indent)))))))))
 
@@ -1435,13 +1431,10 @@ CALL is what `ashly--call-at-point' gives.  The value is a start and an end."
                signatures "\n")))
 
 (defun ashly--core-signatures (operator)
-  "The signatures of core's OPERATOR, written plainly or after #/, or of a
-builtin module's by the name its plain require gives, as #bits/and, or by
-its full name, as #ashly/bits/and."
-  (cdr (assoc (cond ((string-match "\\`#/\\([^/]+\\)\\'" operator) (match-string 1 operator))
-                    ((string-match "\\`#ashly/\\(.+\\)\\'" operator) (concat "#" (match-string 1 operator)))
-                    (t operator))
-              ashly-core-signatures)))
+  "The signatures of core's OPERATOR, or of a builtin module's by the name
+its plain require gives, as bits:and, or by its module's name, as
+ashly/bits:and."
+  (cdr (assoc (string-remove-prefix "ashly/" operator) ashly-core-signatures)))
 
 (defun ashly-eldoc-function (callback &rest _)
   "Give CALLBACK the signatures of the call around point.
@@ -1472,14 +1465,12 @@ for, from `ashly-core-signatures'."
 (defun ashly--core-completions ()
   "Core's names and their kinds, from the package's own lists."
   (let (names)
-    (pcase-dolist (`(,kind ,written . ,listed)
-                   `(("special" nil ,@ashly-special-forms) ("special" nil ,@ashly-defining-forms)
-                     ("macro" t ,@ashly-core-macros) ("fn" t ,@ashly-core-functions)
-                     ("constant" t ,@ashly-core-constants)))
+    (pcase-dolist (`(,kind . ,listed)
+                   `(("special" ,@ashly-special-forms) ("special" ,@ashly-defining-forms)
+                     ("macro" ,@ashly-core-macros) ("fn" ,@ashly-core-functions)
+                     ("constant" ,@ashly-core-constants)))
       (dolist (name listed)
-        (push (cons name kind) names)
-        (when written
-          (push (cons (concat "#/" name) kind) names))))
+        (push (cons name kind) names)))
     names))
 
 (defun ashly--completions ()

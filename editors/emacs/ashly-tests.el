@@ -36,13 +36,15 @@
     (get-text-property (match-beginning 0) 'face)))
 
 (ert-deftest ashly-names-are-whole-symbols ()
-  (ashly-tests-with-text "(#user1/foo/same rest... :key)"
+  (ashly-tests-with-text "(foo:same rest... :key #:g1)"
     (forward-char 1)
-    (should (equal (thing-at-point 'symbol t) "#user1/foo/same"))
+    (should (equal (thing-at-point 'symbol t) "foo:same"))
     (search-forward "rest")
     (should (equal (thing-at-point 'symbol t) "rest..."))
     (search-forward ":ke")
-    (should (equal (thing-at-point 'symbol t) ":key"))))
+    (should (equal (thing-at-point 'symbol t) ":key"))
+    (search-forward "#:")
+    (should (equal (thing-at-point 'symbol t) "#:g1"))))
 
 (ert-deftest ashly-brackets-and-braces-are-delimiters ()
   (ashly-tests-with-text "[1 {a (b)} 2]"
@@ -53,7 +55,7 @@
     (should (equal (buffer-substring 4 (point)) "{a (b)}"))))
 
 (ert-deftest ashly-a-raw-string-is-one-expression-in-the-string-face ()
-  (ashly-tests-with-text "(f #\"\\d+\\\"x\" #/map \"#\")"
+  (ashly-tests-with-text "(f #\"\\d+\\\"x\" os:time \"#\")"
     (goto-char 4)
     (forward-sexp 1)
     (should (equal (buffer-substring 4 (point)) "#\"\\d+\\\"x\""))
@@ -62,7 +64,7 @@
     (font-lock-ensure)
     (should (eq (get-text-property 4 'face) 'font-lock-string-face))
     (should (eq (get-text-property 5 'face) 'font-lock-string-face))
-    (search-forward "#/")
+    (search-forward "os:")
     (should (eq (get-text-property (match-beginning 0) 'face) 'ashly-module-face))))
 
 (ert-deftest ashly-a-buffer-runs-at-its-projects-root-and-else-at-its-own-directory ()
@@ -94,7 +96,7 @@
 (ert-deftest ashly-the-repl-history-keeps-entries-that-start-with-a-hash ()
   (let* ((file (make-temp-file "ashly-history"))
          (ashly-repl-history-file file)
-         (entries '("(+ 1 2)" "#os/module-path" "#x" "##2")))
+         (entries '("(+ 1 2)" "#:g1" "#x" "##2")))
     (unwind-protect
         (progn
           (with-temp-buffer
@@ -109,14 +111,15 @@
       (delete-file file))))
 
 (ert-deftest ashly-highlights-forms-names-and-literals ()
-  (let ((text "(fn twice (x) (map 'first [1 2]) :size float64-max true #foo/bar 1_000 0.5f rest...) ; note"))
+  (let ((text "(fn twice (x) (map 'first [1 2]) :size float64-max true foo:bar 1_000 0.5f rest...) ; note"))
     (should (eq (ashly-tests-face-at text "fn") 'font-lock-keyword-face))
     (should (eq (ashly-tests-face-at text "twice") 'ashly-definition-face))
     (should (eq (ashly-tests-face-at text "map") 'ashly-core-function-face))
     (should (eq (ashly-tests-face-at text ":size") 'font-lock-builtin-face))
     (should (eq (ashly-tests-face-at text "float64-max") 'font-lock-constant-face))
     (should (eq (ashly-tests-face-at text "true") 'font-lock-constant-face))
-    (should (eq (ashly-tests-face-at text "#foo/") 'ashly-module-face))
+    (should (eq (ashly-tests-face-at text "foo:") 'ashly-module-face))
+    (should-not (ashly-tests-face-at text "bar"))
     (should (eq (ashly-tests-face-at text "1_000") 'font-lock-number-face))
     (should (eq (ashly-tests-face-at text "f rest") 'font-lock-number-face))
     (should (eq (ashly-tests-face-at text "...") 'font-lock-keyword-face))
@@ -145,16 +148,18 @@
     (provide 'highlight-numbers)
     (should (eq (gethash 'ashly-mode highlight-numbers-modelist) ashly--number))))
 
-(ert-deftest ashly-highlights-cores-names-written-with-its-prefix ()
-  (should (eq (ashly-tests-face-at "(#/int64 x)" "int64") 'ashly-core-function-face))
-  (should (eq (ashly-tests-face-at "(#/int64 x)" "#/") 'ashly-module-face))
-  (should (eq (ashly-tests-face-at "(#/with-gensyms (a) a)" "with-gensyms") 'font-lock-keyword-face))
-  (should (eq (ashly-tests-face-at "(list #/float64-max)" "float64-max") 'font-lock-constant-face))
-  (should (eq (ashly-tests-face-at "(#/if a b c)" "if") 'font-lock-keyword-face))
-  (should (eq (ashly-tests-face-at "(#/fn f (x) x)" "fn") 'font-lock-keyword-face))
-  (should (eq (ashly-tests-face-at "(#/fn twice (x) x)" "twice") 'ashly-definition-face))
-  (should-not (ashly-tests-face-at "#/true" "true"))
-  (should-not (ashly-tests-face-at "(#user/int64 x)" "int64")))
+(ert-deftest ashly-highlights-a-modules-name-before-its-symbol-alone ()
+  (should (eq (ashly-tests-face-at "(random:int64 x)" "random:") 'ashly-module-face))
+  (should-not (ashly-tests-face-at "(random:int64 x)" "int64"))
+  (should-not (ashly-tests-face-at "(base:if a b c)" "if"))
+  (should-not (ashly-tests-face-at "(list base:float64-max)" "float64-max"))
+  (should-not (ashly-tests-face-at "(list #:g1 :as)" "#:"))
+  (should (eq (ashly-tests-face-at "(list #:g1 :as)" ":as") 'font-lock-builtin-face)))
+
+(ert-deftest ashly-highlights-shadow-as-a-form-and-the-names-it-lists-as-data ()
+  (should (equal (ashly-tests-faces-of "(shadow (int8 length) :as base)" "shadow") '(font-lock-keyword-face)))
+  (should (equal (ashly-tests-faces-of "(shadow (int8 length) :as base)" "int8") '(nil)))
+  (should-not (ashly-tests-face-at "(shadow (int8 length) :as base)" "base")))
 
 (defun ashly-tests-faces-of (text word)
   "The faces of each WORD in TEXT, fontified as `ashly-mode' does."
@@ -166,13 +171,11 @@
       (nreverse faces))))
 
 (ert-deftest ashly-highlights-a-name-the-file-defines-as-its-own ()
-  (should (equal (ashly-tests-faces-of "(fn int64 (x) (#/int64 x))\n(int64 2)" "int64")
-                 '(ashly-definition-face ashly-core-function-face nil)))
-  (should (equal (ashly-tests-faces-of "(int64 2) (fn #int64 (x) x)" "int64") '(nil ashly-definition-face)))
-  (should (equal (ashly-tests-faces-of "(macro and (a b) a) (and 1 2) (#/and 1 2)" "and")
-                 '(ashly-definition-face nil font-lock-keyword-face)))
-  (should (equal (ashly-tests-faces-of "(method + ([a :string] b) a) (+ \"a\" 1) (#/+ 1 2)" "+")
-                 '(ashly-definition-face nil ashly-core-function-face)))
+  (should (equal (ashly-tests-faces-of "(shadow (int64) :as base) (fn int64 (x) (base:int64 x))\n(int64 2)" "int64")
+                 '(nil ashly-definition-face nil nil)))
+  (should (equal (ashly-tests-faces-of "(int64 2) (fn int64 (x) x)" "int64") '(nil ashly-definition-face)))
+  (should (equal (ashly-tests-faces-of "(macro and (a b) a) (and 1 2)" "and") '(ashly-definition-face nil)))
+  (should (equal (ashly-tests-faces-of "(method + ([a :string] b) a) (+ \"a\" 1)" "+") '(ashly-definition-face nil)))
   (should (equal (ashly-tests-faces-of "(record vector x) (vector :x 1)" "vector") '(font-lock-type-face nil)))
   (should (equal (ashly-tests-faces-of "(record (vector) x) (vector :x 1)" "vector") '(font-lock-type-face nil)))
   (should (equal (ashly-tests-faces-of "(record (vector :maker vec) x) (vector :uint8 [1])" "vector")
@@ -199,10 +202,7 @@
     (should-not (get-text-property 2 'face))))
 
 (ert-deftest ashly-highlights-a-forms-name-the-file-defines-as-the-files-own ()
-  (should (equal (ashly-tests-faces-of "(fn if (a) a) (if 1) (#/if a b c)" "if")
-                 '(ashly-definition-face nil font-lock-keyword-face)))
-  (should (equal (ashly-tests-faces-of "(#/fn fn (x) x) (fn 1)" "fn")
-                 '(font-lock-keyword-face ashly-definition-face nil)))
+  (should (equal (ashly-tests-faces-of "(fn if (a) a) (if 1)" "if") '(ashly-definition-face nil)))
   (should (equal (ashly-tests-faces-of "(flet ((let (x) x)) (let (list 1))) (let ((a 1)) (list a))" "list")
                  '(ashly-core-function-face ashly-core-function-face)))
   (should (equal (ashly-tests-faces-of "(flet ((let (x) x)) (let 1)) (let ((a 1)) a)" "let")
@@ -272,7 +272,6 @@
                   "(method hit ([a orc])\n  1)"
                   "(record point\n  x\n  (y :default 0))"
                   "(let ((a 1)\n      (b 2))\n  (+ a b))"
-                  "(#/let ((a 1)\n        (b 2))\n  (+ a b))"
                   "(for (x xs)\n  (print x))"
                   "(case x\n  (a 1)\n  (b 2))"
                   "(typecase x\n  (:int 1)\n  (:string 2))"
@@ -371,20 +370,20 @@
         (should (equal shown "(map function series)"))))))
 
 (ert-deftest ashly-eldoc-shows-a-builtin-modules-signatures-by-any-of-its-names ()
-  (ashly-tests-with-text "(#bits/and 1 2) (#b/and 1 2)"
+  (ashly-tests-with-text "(bits:and 1 2) (b:and 1 2)"
     (let (shown)
       (let ((ashly--connections nil))
         (search-forward "and 1")
         (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
-        (should (equal shown "(#bits/and integer...)")))
+        (should (equal shown "(bits:and integer...)")))
       (cl-letf (((symbol-function 'ashly--find-connection) (lambda () 'connection))
                 ((symbol-function 'ashly--module) (lambda (_) "user"))
                 ((symbol-function 'ashly--send)
-                 (lambda (_ _ callback) (funcall callback t '(:core "#ashly/bits/and")))))
+                 (lambda (_ _ callback) (funcall callback t '(:core "ashly/bits:and")))))
         (setq shown nil)
-        (search-forward "#b/and 1")
+        (search-forward "b:and 1")
         (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
-        (should (equal shown "(#bits/and integer...)"))))))
+        (should (equal shown "(bits:and integer...)"))))))
 
 (defun ashly-tests-completions (prefix)
   "What `ashly-completion-at-point' offers for PREFIX at point, with annotations."
@@ -396,11 +395,11 @@
               (sort found #'string<)))))
 
 (ert-deftest ashly-completion-offers-core-names-by-flex-without-a-process ()
-  (ashly-tests-with-text "(take-wh \"tw\" #/float64-max"
+  (ashly-tests-with-text "(take-wh \"tw\" float64-max"
     (let ((ashly--connections nil))
       (search-forward "take-wh")
       (should (member "take-while fn" (ashly-tests-completions "tw")))
-      (should (member "#/float64-max constant" (ashly-tests-completions "#/float64-m")))
+      (should (member "float64-max constant" (ashly-tests-completions "float64-m")))
       (should (member "with-gensyms macro" (ashly-tests-completions "with-g")))
       (search-forward "tw")
       (should-not (ashly-completion-at-point)))))
@@ -438,7 +437,7 @@
        (with-temp-file (expand-file-name "user1/dice.ash" ashly-tests-root)
          (insert "(export double twice) (fn double (n)\n  (* n 2))\n(macro twice (form) `(double ,form))\n"))
        (with-temp-file (expand-file-name "user1/game.ash" ashly-tests-root)
-         (insert "(require dice)\n(export play)\n(fn play () (#dice/twice 3))\n"))
+         (insert "(require dice)\n(export play)\n(fn play () (dice:twice 3))\n"))
        (unwind-protect
            (progn
              (setq connection (ashly--start ashly-tests-root))
@@ -514,7 +513,7 @@
 (ert-deftest ashly-a-file-loads-and-the-repl-switches-to-its-module ()
   (ashly-tests-running
     (ashly-tests-visiting "user1/game.ash"
-      (should (equal (ashly--request connection (list :load (ashly--file-module))) "#pkg/user1/game/play"))
+      (should (equal (ashly--request connection (list :load (ashly--file-module))) "play"))
       (ashly-sync)
       (should (equal (ashly--connection-module connection) "pkg/user1/game")))
     (should (string-suffix-p "pkg/user1/game> (play)\n6\npkg/user1/game> " (ashly-tests-enter connection "(play)")))
@@ -532,7 +531,7 @@
                   (with-current-buffer visited
                     (let ((module (concat "{" (file-name-sans-extension (ashly--file-module)) "}")))
                       (should (equal (ashly--request connection (list :load (ashly--file-module)))
-                                     (concat "#" module "/tool")))
+                                     "tool"))
                       (ashly--request connection (list :in-module (ashly--file-module)))
                       (should (equal (ashly--connection-module connection) module))))
                 (kill-buffer visited)))
@@ -552,7 +551,7 @@
         (should (equal (ashly--request connection
                                        (list :compile (ashly--file-module) (line-number-at-pos start) 1
                                              (buffer-substring-no-properties start (cdr bounds))))
-                       "#pkg/user1/dice/broken")))
+                       "broken")))
       (ashly-tests-enter connection "(in-module \"user1/dice.ash\")")
       (should (string-match-p "user1/dice.ash:5:3: first of ()"
                               (ashly-tests-enter connection "(broken)"))))))
@@ -561,7 +560,7 @@
   (ashly-tests-running
     (ashly-tests-visiting "user1/game.ash"
       (ashly--request connection (list :load (ashly--file-module)))
-      (let ((found (xref-backend-definitions 'ashly "#dice/double")))
+      (let ((found (xref-backend-definitions 'ashly "dice:double")))
         (should (= (length found) 1))
         (should (equal (xref-location-group (xref-item-location (car found)))
                        (expand-file-name "user1/dice.ash" ashly-tests-root)))
@@ -590,7 +589,7 @@
     (ashly-tests-visiting "user1/game.ash"
       (ashly--request connection (list :load (ashly--file-module)))
       (goto-char (point-max))
-      (insert "(#dice/double ")
+      (insert "(dice:double ")
       (let (shown)
         (should (ashly-eldoc-function (lambda (text &rest _) (setq shown text))))
         (while (not shown)
@@ -602,10 +601,10 @@
     (ashly-tests-visiting "user1/game.ash"
       (ashly--request connection (list :load (ashly--file-module)))
       (goto-char (point-max))
-      (insert "(#dice/dou")
-      (should (equal (ashly-tests-completions "#dice/dou") '("#dice/double fn")))
+      (insert "(dice:dou")
+      (should (equal (ashly-tests-completions "dice:dou") '("dice:double fn")))
       (should (member "play fn" (ashly-tests-completions "pla")))
-      (should (member "#dice/twice macro" (ashly-tests-completions "#dice/tw"))))))
+      (should (member "dice:twice macro" (ashly-tests-completions "dice:tw"))))))
 
 (ert-deftest ashly-completion-offers-core-names-alone-while-a-load-or-compile-runs ()
   (ashly-tests-running
@@ -636,9 +635,9 @@
     (ashly-tests-visiting "user1/game.ash"
       (ashly--request connection (list :load (ashly--file-module)))
       (let ((environment (ashly--macrostep-environment)))
-        (should (ashly--macrostep-macro-form-p "(#dice/twice 3)" environment))
+        (should (ashly--macrostep-macro-form-p "(dice:twice 3)" environment))
         (should-not (ashly--macrostep-macro-form-p "(play)" environment))
-        (should (equal (ashly--macrostep-expand-1 "(#dice/twice 3)" environment) "(#pkg/user1/dice/double 3)"))))))
+        (should (equal (ashly--macrostep-expand-1 "(dice:twice 3)" environment) "(dice:double 3)"))))))
 
 (ert-deftest ashly-an-expansion-is-broken-into-lines-that-fit ()
   (ashly-tests-with-text "(f "
@@ -667,7 +666,7 @@
       (ashly-repl-restart)
       (should-not (text-property-not-all (point-min) (point-max) 'ashly-history nil))
       (setq connection ashly--repl-connection))
-    (should (string-match-p "(const a 1)\n#user/a\n; restarted\nuser> 1\n1\nuser> \\'" (ashly-tests-enter connection "1")))
+    (should (string-match-p "(const a 1)\na\n; restarted\nuser> 1\n1\nuser> \\'" (ashly-tests-enter connection "1")))
     (should (string-suffix-p "a\n1:1: undefined variable: a\nuser> " (ashly-tests-enter connection "a")))
     (with-current-buffer (ashly--connection-buffer connection)
       (ashly-repl-clear)
