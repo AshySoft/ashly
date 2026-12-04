@@ -201,7 +201,7 @@
     ("float64" "(float64 number)")
     ("float?" "(float? value)")
     ("floor" "(floor number)")
-    ("fn" "(fn name (parameter...) form more...)" "(fn (parameter...) form more...)")
+    ("fn" "(fn name (parameter...) form more...)" "(fn (parameter...) form more...)" "(fn name)")
     ("fn?" "(fn? value)")
     ("for" "(for (target series) form more...)")
     ("format" "(format template value...)")
@@ -747,8 +747,9 @@ It is written plainly or after the buffer's `shadow' prefix."
     found))
 
 (defalias 'ashly--syntax-propertize
-  (syntax-propertize-rules ("\\(#\\)\"" (1 "'")))
-  "Give a raw string's `#' a prefix's syntax, so it and its string are one.")
+  (syntax-propertize-rules ("\\(#\\)[\"']" (1 "'")))
+  "Give the `#' of a raw string or of `#'name' a prefix's syntax, so it and
+what follows it are one expression.")
 
 (defconst ashly-font-lock-keywords
   `(("\\(#\\)\"" (1 'font-lock-string-face))

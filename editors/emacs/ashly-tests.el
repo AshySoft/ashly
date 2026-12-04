@@ -67,6 +67,14 @@
     (search-forward "os:")
     (should (eq (get-text-property (match-beginning 0) 'face) 'ashly-module-face))))
 
+(ert-deftest ashly-a-function-reference-is-one-expression ()
+  (ashly-tests-with-text "(map #'first xs)"
+    (goto-char 6)
+    (forward-sexp 1)
+    (should (equal (buffer-substring 6 (point)) "#'first"))
+    (backward-sexp 1)
+    (should (eql (point) 6))))
+
 (ert-deftest ashly-a-buffer-runs-at-its-projects-root-and-else-at-its-own-directory ()
   (let* ((top (file-name-as-directory (make-temp-file "ashly-project" t)))
          (game (file-name-as-directory (expand-file-name "game" top)))
@@ -394,7 +402,7 @@
       (should (equal shown "(map function series)"))
       (goto-char 2)
       (ashly-eldoc-function (lambda (text &rest _) (setq shown text)))
-      (should (equal shown "(fn name (parameter...) form more...)\n(fn (parameter...) form more...)")))))
+      (should (equal shown "(fn name (parameter...) form more...)\n(fn (parameter...) form more...)\n(fn name)")))))
 
 (ert-deftest ashly-eldoc-shows-core-signatures-when-the-process-gives-none ()
   (ashly-tests-with-text "(map f x)"
