@@ -53,6 +53,7 @@ mod spread;
 mod stop;
 mod streams;
 mod strings;
+mod symbol_identity;
 mod symbols;
 mod tables;
 mod tail;
