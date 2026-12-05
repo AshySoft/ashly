@@ -85,8 +85,8 @@ A process already running keeps what it was started with until a restart."
 ;;;; Names
 
 (defconst ashly-special-forms
-  '("backquote" "begin" "block" "case" "export" "flet" "for" "if" "let" "quote" "require" "return"
-    "set" "shadow" "try" "vector-of" "while")
+  '("backquote" "begin" "block" "case" "defer" "export" "flet" "for" "if" "let" "quote" "require"
+    "return" "set" "shadow" "try" "vector-of" "while")
   "Special forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-defining-forms
@@ -178,6 +178,7 @@ A process already running keeps what it was started with until a restart."
     ("cycle" "(cycle series)")
     ("dec" "(dec name :by 1)")
     ("decimals" "(decimals number count)")
+    ("defer" "(defer form more...)")
     ("digit?" "(digit? string)")
     ("distinct" "(distinct series)")
     ("down-case" "(down-case string)")
@@ -822,7 +823,7 @@ follows it are one expression.")
   '(("fn" . defun) ("macro" . defun) ("method" . defun)
     ("record" . 1) ("type-group" . 1) ("let" . 1) ("flet" . 1) ("for" . 1) ("while" . 1)
     ("until" . 1) ("block" . 1) ("case" . 1) ("typecase" . 1) ("with-gensyms" . 1) ("once-only" . 1)
-    ("begin" . 0))
+    ("begin" . 0) ("defer" . 0))
   "How forms indent: `defun' as a definition, N to indent N arguments specially.")
 
 (defun ashly--local-function-p (state)
