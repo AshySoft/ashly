@@ -1,5 +1,5 @@
-use super::{DEPTH_LIMIT, LONG, in_files, interpreter, load, module, shown};
-use crate::{HostValue, Value, reader};
+use super::{DEPTH_LIMIT, LONG, in_files, interpreter, load, module, shown, traced};
+use crate::{Error, HostValue, Value, reader};
 
 #[test]
 fn a_script_with_no_forms_is_refused() {
@@ -81,13 +81,17 @@ fn a_long_chain_of_closures_lists_and_bindings_drops_without_exhausting_the_stac
     assert_eq!(load(&text), "1");
 }
 
-fn loaded(sources: &[(&str, &str)]) -> String {
+fn loading(sources: &[(&str, &str)]) -> Result<HostValue, Error> {
     let mut interpreter = interpreter();
-    in_files(&shown(
-        sources
-            .iter()
-            .try_fold(HostValue::neutral(Value::Empty), |_, (name, text)| module(&mut interpreter, name, text)),
-    ))
+    sources.iter().try_fold(HostValue::neutral(Value::Empty), |_, (name, text)| module(&mut interpreter, name, text))
+}
+
+fn loaded(sources: &[(&str, &str)]) -> String {
+    in_files(&shown(loading(sources)))
+}
+
+fn backtrace(sources: &[(&str, &str)]) -> String {
+    in_files(&traced(loading(sources)))
 }
 
 #[test]
@@ -96,35 +100,37 @@ fn an_error_in_a_named_source_names_it() {
 }
 
 #[test]
-fn an_error_lists_each_crossing_into_another_source_and_none_within_one() {
+fn an_error_lists_every_frame_it_was_raised_in() {
     let library =
         "(fn helper (x) (first x))\n(fn count-to (n) (if (= n 0) (helper ()) (count-to (- n 1))))\n(export count-to)";
-    let expected = "lib.ash:1:16: first of ()\n  called from main.ash:2:1";
-    assert_eq!(loaded(&[("lib", library), ("main", "(require lib)\n(lib:count-to 3)")]), expected);
+    let expected = "lib.ash:1:16: first of ()\n  in helper at lib.ash:1:16, reached by tail calls, the last at lib.ash:2:30\n  in top level at main.ash:2:1";
+    assert_eq!(backtrace(&[("lib", library), ("main", "(require lib)\n(lib:count-to 3)")]), expected);
 }
 
 #[test]
-fn past_ten_crossings_an_error_counts_the_rest() {
+fn past_twenty_frames_an_error_counts_the_rest() {
     let a = "(fn down-a (n back) (if (= n 0) (first ()) (list (call back (- n 1))))) (export down-a)";
-    let printed = loaded(&[
+    let printed = backtrace(&[
         ("t/a", a),
         ("t/b", "(require a) (fn down-b (n) (list (a:down-a n 'down-b))) (export down-b)"),
         ("c", "(require t/b) (b:down-b 14)"),
     ]);
-    assert_eq!(printed.lines().count(), 12);
-    assert_eq!(printed.lines().last(), Some("  ... and 20 more"));
+    assert_eq!(printed.lines().count(), 22);
+    assert_eq!(printed.lines().nth(1), Some("  in down-a at t/a.ash:1:33"));
+    assert_eq!(printed.lines().nth(2), Some("  in down-b at t/b.ash:1:34"));
+    assert_eq!(printed.lines().last(), Some("  ... and 11 more"));
 }
 
 #[test]
-fn a_tail_call_into_another_source_lists_the_call_its_caller_began_with_too() {
+fn a_frame_reached_by_a_tail_call_names_where_the_last_was() {
     let library = "(fn start (x) (first x)) (export start)";
     let sources = [
         ("lib", library),
         ("use", "(require lib)\n(fn use (x)\n  (lib:start x))\n(export use)"),
         ("main", "(require use) (list (use:use ()))"),
     ];
-    let expected = "lib.ash:1:15: first of ()\n  called from use.ash:3:3\n  called from main.ash:1:21";
-    assert_eq!(loaded(&sources), expected);
+    let expected = "lib.ash:1:15: first of ()\n  in start at lib.ash:1:15, reached by tail calls, the last at use.ash:3:3\n  in top level at main.ash:1:21";
+    assert_eq!(backtrace(&sources), expected);
 }
 
 #[test]

@@ -18,6 +18,7 @@ use server::Served;
 static ALLOCATOR: MiMalloc = MiMalloc;
 
 const DEPTH_LIMIT: usize = 100_000;
+const CORE_FRAMES: &str = "--core-frames";
 const DISASSEMBLE: &str = "--disassemble";
 const HELP: &str = "--help";
 const HELP_SHORT: &str = "-h";
@@ -41,12 +42,13 @@ const OPTIONS: &str = "Options:
   --server                       Serve the editor that started ashly over standard input and output
   -M, --module-path <directory>  Find packages in <directory> in place of the module path
   --disassemble                  Print the bytecode of each form loaded in place of its value
+  --core-frames                  List the frames inside core's own text in every error
   --version                      Print the version of ashly
   -h, --help                     Print this help
   -- <argument>...               Pass the words after it to the scripts, which os:arguments gives
 
 Files and -e texts load in the order given, and --repl may stand anywhere among
-them. -M and --disassemble come before the first of them.
+them. -M, --disassemble and --core-frames come before the first of them.
 
 Environment:
   ASHLY_MODULE_PATH  The module path when -M names none, else ashly/modules in
@@ -57,10 +59,17 @@ enum Command {
     Help,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Run,
+    Repl,
+    Server,
+}
+
 struct Program {
     disassembles: bool,
-    converses: bool,
-    serves: bool,
+    core_frames: bool,
+    mode: Mode,
     module_path: Option<PathBuf>,
     sources: Vec<Source>,
     arguments: Vec<OsString>,
@@ -95,10 +104,10 @@ fn started() -> Result<String, String> {
         return Ok(format!("ashly {}\n", env!("ASHLY_VERSION")));
     }
     let Command::Run(program) = read(words, env::var_os(VARIABLE))? else { return Ok(help()) };
-    match (program.serves, program.converses) {
-        (true, _) => serve(&program),
-        (false, true) => converse(&program),
-        (false, false) => run(&program),
+    match program.mode {
+        Mode::Server => serve(&program),
+        Mode::Repl => converse(&program),
+        Mode::Run => run(&program),
     }
 }
 
@@ -138,6 +147,9 @@ fn interpreter(program: &Program, screen: bool) -> Interpreter {
     if program.disassembles {
         interpreter.disassemble(|listing| println!("{listing}"));
     }
+    if program.core_frames {
+        interpreter.show_core_frames();
+    }
     interpreter
 }
 
@@ -166,7 +178,8 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     if words.is_empty() {
         return Err(help().trim_end().to_owned());
     }
-    let (mut disassembles, mut converses, mut serves, mut named, mut given) = (false, false, false, None, Vec::new());
+    let (mut disassembles, mut core_frames, mut converses, mut serves) = (false, false, false, false);
+    let (mut named, mut given) = (None, Vec::new());
     let mut words = words.into_iter();
     let mut next = || words.next().map(text).transpose();
     let mut arguments = Vec::new();
@@ -177,10 +190,11 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                 break;
             }
             HELP | HELP_SHORT => return Ok(Command::Help),
-            DISASSEMBLE | MODULE_PATH | MODULE_PATH_SHORT if !given.is_empty() => {
+            DISASSEMBLE | CORE_FRAMES | MODULE_PATH | MODULE_PATH_SHORT if !given.is_empty() => {
                 return Err(usage(&format!("{word} comes before the first file or -e")));
             }
             DISASSEMBLE => disassembles = true,
+            CORE_FRAMES => core_frames = true,
             REPL => converses = true,
             SERVER => serves = true,
             MODULE_PATH | MODULE_PATH_SHORT => {
@@ -202,6 +216,11 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     if given.is_empty() && !converses && !serves {
         return Err(usage("nothing to run: give a file, -e and forms, --repl or --server"));
     }
+    let mode = match (serves, converses) {
+        (true, _) => Mode::Server,
+        (false, true) => Mode::Repl,
+        (false, false) => Mode::Run,
+    };
     let module_path = match named {
         Some(named) => Some(named),
         None => ashly::module_path(variable)?,
@@ -220,7 +239,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
             }
         });
     }
-    Ok(Command::Run(Program { disassembles, converses, serves, module_path, sources, arguments }))
+    Ok(Command::Run(Program { disassembles, core_frames, mode, module_path, sources, arguments }))
 }
 
 fn text(word: OsString) -> Result<String, String> {
@@ -248,7 +267,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
 
-    use super::{Command, DEPTH_LIMIT, Program, Source, help, read, run, slashed, usage};
+    use super::{Command, DEPTH_LIMIT, Mode, Program, Source, help, read, run, slashed, usage};
 
     const FILES: &str = "src/tests/files";
     const MODULES: &str = "src/tests/files/paths/modules";
@@ -260,8 +279,8 @@ mod tests {
         let sources = sources.iter().map(source).collect();
         let program = Program {
             disassembles: false,
-            converses: false,
-            serves: false,
+            core_frames: false,
+            mode: Mode::Run,
             module_path: None,
             sources,
             arguments: Vec::new(),
@@ -338,6 +357,21 @@ mod tests {
     }
 
     #[test]
+    fn an_error_lists_its_frames_and_core_frames_shows_those_inside_core() {
+        let text = "(fn f (x) (first x))\n(map 'f '(1))";
+        assert_eq!(
+            ran(&["-e", text]),
+            Err("1:11: not of type :list: 1\n  in f at 1:11\n  in top level at 2:1".to_owned())
+        );
+        let shown = ran(&["--core-frames", "-e", text]).unwrap_err();
+        let lines: Vec<&str> = shown.lines().collect();
+        assert_eq!(lines.first(), Some(&"1:11: not of type :list: 1"));
+        assert_eq!(lines.get(1), Some(&"  in f at 1:11"));
+        assert!(lines.get(2).is_some_and(|line| line.starts_with("  in map at ashly:")), "{shown}");
+        assert_eq!(lines.last(), Some(&"  in top level at 2:1"));
+    }
+
+    #[test]
     fn a_mistaken_command_line_says_what_is_wrong_beside_the_usage() {
         let nothing = "nothing to run: give a file, -e and forms, --repl or --server";
         let served = "--server takes no file or -e text, since the editor loads them";
@@ -350,6 +384,7 @@ mod tests {
             (&["--", "-e", "1"], nothing),
             (&["-e", "1", "-M", "a"], "-M comes before the first file or -e"),
             (&["src/tests/files/late.ash", "--disassemble"], "--disassemble comes before the first file or -e"),
+            (&["-e", "1", "--core-frames"], "--core-frames comes before the first file or -e"),
             (&["--root", "a"], "unknown option: --root"),
             (&["-e", "1", "--version"], "--version stands alone"),
             (&["--server", "-e", "1"], served),
@@ -410,7 +445,7 @@ mod tests {
     fn with_repl_files_may_be_left_out_and_it_may_stand_anywhere_among_them() {
         let given = |arguments: &[&str]| {
             let read = program(arguments.iter().map(OsString::from).collect(), None);
-            read.map(|program| (program.converses, program.disassembles, program.sources.len()))
+            read.map(|program| (program.mode == Mode::Repl, program.disassembles, program.sources.len()))
         };
         assert_eq!(given(&["--repl"]), Ok((true, false, 0)));
         assert_eq!(given(&["--disassemble", "--repl", "-e", "1"]), Ok((true, true, 1)));

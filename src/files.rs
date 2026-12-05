@@ -289,11 +289,15 @@ impl Interpreter {
             ),
         };
         self.open(source);
-        self.load_forms(source, &text, depth).map_err(|error| error.called_from(at))?;
+        self.load_forms(source, &text, depth).map_err(|error| self.loaded_from(error, at))?;
         self.forget_parts(source);
         self.module_mut(source).progress = Some(Progress::Loaded);
         self.finished(source);
         Ok(source)
+    }
+
+    fn loaded_from(&self, error: Error, at: Position) -> Error {
+        if at.in_core() && !self.core_frames { error } else { error.loaded_at(at) }
     }
 
     pub(crate) fn finished(&mut self, source: u32) {

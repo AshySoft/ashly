@@ -173,7 +173,9 @@
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> sum-to</span><span> (n) (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">=</span><span> n </span><span style="color: #F6AB6B;">0</span><span>)</span><span style="color: #F6AB6B;"> 0</span><span> (</span><span style="color: #ABC4F9;">+</span><span> n (sum-to (</span><span style="color: #ABC4F9;">-</span><span> n </span><span style="color: #F6AB6B;">1</span><span>)))))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">sum-to</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (sum-to </span><span style="color: #F6AB6B;">1000000</span><span>)</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:35: recursion deeper than 100_000</span></span></code></pre>
+<span class="giallo-l"><span style="color: #F75D59;">1:35: recursion deeper than 100_000</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">  in sum-to at 1:35, 100_000 times</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">  in top level at 1:1</span></span></code></pre>
 <p>Names are case-insensitive, and the reader writes them in lower case:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> &#39;Elf</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">elf</span></span></code></pre>

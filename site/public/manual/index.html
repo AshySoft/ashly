@@ -109,6 +109,19 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">Hail, elf</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">Hail, elf king</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">2</span></span></code></pre>
+<p>When an error stops a script, it prints where it stood and its message, then a line for each call that was still waiting on it, innermost first, with the function and the place it stood:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="party.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> check</span><span> (hp)</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">&lt;</span><span> hp </span><span style="color: #F6AB6B;">0</span><span>) (</span><span style="color: #ABC4F9;">error</span><span style="color: #83DC97;"> &quot;negative hp&quot;</span><span>) hp))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> check-all</span><span> (party)</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #ABC4F9;">map</span><span> &#39;check party))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">print</span><span> (check-all &#39;(</span><span style="color: #F6AB6B;">3 -1</span><span>)))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly party.ash</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">party.ash:2:16: negative hp</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">  in check at party.ash:2:16</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">  in map at party.ash:5:3</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">  in top level at party.ash:7:8</span></span></code></pre>
+<p>Calls inside core's own functions are left out, so the line after <code>check</code> stands where your code called into core. <code>check-all</code> called <code>map</code> as the last thing it did, so <code>map</code> took over its line, standing at that call. A function calling itself from one place, as deep recursion does, shows as one line with the number of times, and past 20 lines the rest are counted. <code>ashly --core-frames</code> lists core's calls too.</p>
 <p><code>ashly --help</code> lists the rest of its options.</p>
 <p>Most of the time you'll work at the REPL, which <code>--repl</code> starts. It shows a prompt, runs each entry you type and prints its value:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly --repl</span></span>

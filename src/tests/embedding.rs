@@ -174,14 +174,28 @@ fn a_name_with_no_function_is_undefined_at_the_call() {
 }
 
 #[test]
-fn an_error_in_a_script_reaches_the_host_with_its_kind_message_and_place() {
+fn an_error_in_a_script_reaches_the_host_with_its_kind_message_place_and_frames() {
     let mut interpreter = chat("(fn reply (message)\n  (get message :text))\n(export reply)");
     let error = interpreter.call(CHAT, "reply", &[HostValue::from(3)]).unwrap_err();
     assert_eq!(
         (error.kind(), error.message(), error.place()),
         (ErrorKind::Type, "not of type :sequence, :table or a record: 3".to_owned(), "2:3".to_owned())
     );
-    assert!(error.trace.is_empty());
+    let frames: Vec<_> = error
+        .frames
+        .iter()
+        .map(|frame| (frame.function.as_str(), error.place_at(frame.position), frame.tail_called, frame.times))
+        .collect();
+    assert_eq!(frames, [("reply", "2:3".to_owned(), None, 1)]);
+}
+
+#[test]
+fn a_hosts_call_adds_no_frame_with_core_frames_shown_too() {
+    let mut interpreter = chat("(fn reply (message)\n  (list (first message)))\n(export reply)");
+    interpreter.show_core_frames();
+    let error = interpreter.call(CHAT, "reply", &[HostValue::from(3)]).unwrap_err();
+    let functions: Vec<&str> = error.frames.iter().map(|frame| frame.function.as_str()).collect();
+    assert_eq!(functions, ["reply"]);
 }
 
 #[test]

@@ -12,10 +12,33 @@ fn try_gives_the_forms_value_when_it_raises_nothing() {
 
 #[test]
 fn the_handler_gets_the_error_as_a_table_and_its_kind_and_try_gives_what_it_gives() {
-    let caught = r#"({:kind :type :message "not of type :list: 3" :place "1:6"} :type)"#;
+    let frames = |place| format!(r#":frames ({{:function "top level" :place "{place}" :tail-called () :times 1}})"#);
+    let caught = format!(r#"({{:kind :type :message "not of type :list: 3" :place "1:6" {}}} :type)"#, frames("1:6"));
     assert_eq!(load(&format!("(try (first 3) {BOTH})")), caught);
-    let raised = r#"({:kind :missing :message "no elf" :place "1:6"} :missing)"#;
+    let raised = format!(r#"({{:kind :missing :message "no elf" :place "1:6" {}}} :missing)"#, frames("1:6"));
     assert_eq!(load(&format!("(try (error \"no elf\" :kind :missing) {BOTH})")), raised);
+}
+
+#[test]
+fn the_error_table_holds_every_frame_waiting_when_it_was_raised() {
+    let text =
+        "(fn inner (x) (first x))\n(fn outer (x) (list (inner x)))\n(list (try (outer 3) (fn (e k) (get e :frames))))";
+    let frame = |function, place| format!(r#"{{:function "{function}" :place "{place}" :tail-called () :times 1}}"#);
+    let frames = [frame("inner", "1:15"), frame("outer", "2:21"), frame("top level", "3:12")].join(" ");
+    assert_eq!(load(text), format!("(({frames}))"));
+}
+
+#[test]
+fn a_frames_last_tail_call_and_count_are_in_its_table() {
+    let down = "(fn down (n) (if (= n 0) (first n) (list (down (- n 1)))))";
+    let text = format!("{down}\n(fn start () (down 3))\n(get (try (start) (fn (e k) e)) :frames)");
+    let frames = [
+        r#"{:function "down" :place "1:26" :tail-called () :times 1}"#,
+        r#"{:function "down" :place "1:42" :tail-called () :times 2}"#,
+        r#"{:function "down" :place "1:42" :tail-called "2:14" :times 1}"#,
+        r#"{:function "top level" :place "3:11" :tail-called () :times 1}"#,
+    ];
+    assert_eq!(load(&text), format!("({})", frames.join(" ")));
 }
 
 #[test]
@@ -29,7 +52,7 @@ fn the_handler_may_be_a_global_function_named_whose_methods_choose_by_kind() {
     let methods = "(method on-error (e [kind (is :value)]) 'value) (method on-error (e kind) 'other)";
     let tries = "(list (try (partition '(1 2) 0) 'on-error) (try (first 3) 'on-error))";
     assert_eq!(load(&format!("{methods} {tries}")), "(value other)");
-    assert_eq!(load("(try (first 3) 'list)"), r#"({:kind :type :message "not of type :list: 3" :place "1:6"} :type)"#);
+    assert_eq!(load("(try (first 3) 'list)"), load("(try (first 3) (fn (e k) (list e k)))"));
 }
 
 #[test]

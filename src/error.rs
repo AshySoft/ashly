@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use crate::printer::{Culprit, controls_escaped, grouped};
 use crate::reader::DEPTH_LIMIT;
-use crate::system;
+use crate::{modules, system};
 
-const SHOWN_CROSSINGS: usize = 10;
+const SHOWN_FRAMES: usize = 20;
+pub(crate) const TOP_LEVEL: &str = "top level";
 
 pub(crate) const ANONYMOUS: u32 = 0;
 pub(crate) const CORE_SOURCE: u32 = 1;
@@ -17,8 +18,9 @@ pub(crate) const MATH: u32 = 5;
 pub(crate) const FILE: u32 = 6;
 pub(crate) const REGEX: u32 = 7;
 pub(crate) const PROMPT: u32 = 1 << 31;
+pub(crate) const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Position {
     pub(crate) source: u32,
     pub line: u32,
@@ -31,8 +33,16 @@ pub struct Error {
     unfinished: bool,
     kind: ErrorKind,
     pub position: Position,
-    pub trace: Vec<Position>,
+    pub frames: Vec<Frame>,
     paths: Vec<Arc<str>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    pub function: String,
+    pub position: Position,
+    pub tail_called: Option<Position>,
+    pub times: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,7 +266,7 @@ impl Fault {
 
     pub(crate) fn at(self, position: Position) -> Error {
         let (kind, unfinished, message) = (self.kind(), self.is_unfinished(), self.to_string());
-        Error { message, unfinished, kind, position, trace: Vec::new(), paths: Vec::new() }
+        Error { message, unfinished, kind, position, frames: Vec::new(), paths: Vec::new() }
     }
 
     pub(crate) fn read_at(self, position: Position) -> Error {
@@ -444,10 +454,13 @@ impl Error {
         self
     }
 
-    pub(crate) fn called_from(mut self, at: Position) -> Self {
-        if self.trace.last().unwrap_or(&self.position).source != at.source {
-            self.trace.push(at);
-        }
+    pub(crate) fn with_frames(mut self, frames: Vec<Frame>) -> Self {
+        self.frames = frames;
+        self
+    }
+
+    pub(crate) fn loaded_at(mut self, at: Position) -> Self {
+        add_frame(&mut self.frames, TOP_LEVEL, at, None);
         self
     }
 
@@ -462,6 +475,36 @@ impl Error {
 
     pub fn place(&self) -> String {
         located(self.position, &self.paths)
+    }
+
+    pub fn place_at(&self, at: Position) -> String {
+        framed(at, &self.paths)
+    }
+}
+
+pub(crate) fn add_frame(frames: &mut Vec<Frame>, function: &str, position: Position, tail_called: Option<Position>) {
+    match frames.last_mut() {
+        Some(last) if last.function == function && last.position == position && last.tail_called == tail_called => {
+            last.times += 1;
+        }
+        _ => frames.push(Frame { function: function.to_owned(), position, tail_called, times: 1 }),
+    }
+}
+
+pub(crate) fn framed(at: Position, paths: &[Arc<str>]) -> String {
+    match core_module(at.source) {
+        Some(module) => format!("{module}:{at}"),
+        None => located(at, paths),
+    }
+}
+
+const fn core_module(source: u32) -> Option<&'static str> {
+    match source {
+        CORE_SOURCE => Some(modules::CORE),
+        OS => Some(modules::OS),
+        RANDOM => Some(modules::RANDOM),
+        REGEX => Some(modules::REGEX),
+        _ => None,
     }
 }
 
@@ -645,13 +688,27 @@ impl Display for Fault {
 
 impl Display for Error {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        let shown = |at: Position| controls_escaped(&located(at, &self.paths));
-        write!(f, "{}: {}", shown(self.position), controls_escaped(&self.message))?;
-        for &at in self.trace.iter().take(SHOWN_CROSSINGS) {
-            write!(f, "\n  called from {}", shown(at))?;
+        let shown = |at: Position| controls_escaped(&framed(at, &self.paths));
+        write!(f, "{}: {}", controls_escaped(&located(self.position, &self.paths)), controls_escaped(&self.message))?;
+        if let [only] = &*self.frames
+            && only.function == TOP_LEVEL
+            && only.position == self.position
+            && only.tail_called.is_none()
+            && only.times == 1
+        {
+            return Ok(());
         }
-        match self.trace.len().checked_sub(SHOWN_CROSSINGS) {
-            Some(more @ 1..) => write!(f, "\n  ... and {more} more"),
+        for frame in self.frames.iter().take(SHOWN_FRAMES) {
+            write!(f, "\n  in {} at {}", controls_escaped(&frame.function), shown(frame.position))?;
+            if let Some(tail) = frame.tail_called {
+                write!(f, ", reached by tail calls, the last at {}", shown(tail))?;
+            }
+            if frame.times > 1 {
+                write!(f, ", {} times", grouped(frame.times))?;
+            }
+        }
+        match self.frames.len().checked_sub(SHOWN_FRAMES) {
+            Some(more @ 1..) => write!(f, "\n  ... and {} more", grouped(more)),
             _ => Ok(()),
         }
     }

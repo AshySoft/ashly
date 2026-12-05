@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{DEPTH_LIMIT, in_files, shown};
+use super::{DEPTH_LIMIT, in_files, shown, traced};
 use crate::outside::path_value;
 use crate::places::{module_path, place, trimmed};
 use crate::{ErrorKind, Interpreter};
@@ -72,9 +72,9 @@ fn an_errors_place_writes_a_packages_file_joined_to_the_module_path_as_given() {
     fs::create_dir_all(format!("{root}/game/util")).unwrap();
     fs::write(format!("{root}/game/main.ash"), "(require util/fails)\n(export run)\n(fn run () (fails:fail))").unwrap();
     fs::write(format!("{root}/game/util/fails.ash"), "(export fail)\n(fn fail () (first ()))").unwrap();
-    let error = shown(at(Some(&format!("{root}/./"))).load("(require (pkg game))\n(game:run)"));
+    let error = traced(at(Some(&format!("{root}/./"))).load("(require (pkg game))\n(game:run)"));
     let expected = format!(
-        "{root}/./game/util/fails.ash:2:13: first of ()\n  called from {root}/./game/main.ash:3:12\n  called from 2:1"
+        "{root}/./game/util/fails.ash:2:13: first of ()\n  in fail at {root}/./game/util/fails.ash:2:13, reached by tail calls, the last at {root}/./game/main.ash:3:12\n  in top level at 2:1"
     );
     assert_eq!(error, expected);
 }

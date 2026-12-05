@@ -1,3 +1,4 @@
+mod backtraces;
 mod bits;
 mod builtins;
 mod calls;
@@ -114,5 +115,14 @@ fn loaded_in_turn(texts: &[&str]) -> String {
 }
 
 fn shown(result: Result<HostValue, Error>) -> String {
+    result.map_or_else(headline, |value| value.to_string())
+}
+
+fn headline(mut error: Error) -> String {
+    error.frames.clear();
+    error.to_string()
+}
+
+fn traced(result: Result<HostValue, Error>) -> String {
     result.map_or_else(|error| error.to_string(), |value| value.to_string())
 }

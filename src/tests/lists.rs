@@ -1,4 +1,4 @@
-use super::{LONG, digits, in_files, interpreter, load, module, shown};
+use super::{LONG, digits, in_files, interpreter, load, module, traced};
 
 #[test]
 fn count_gives_how_many_elements_a_function_returns_anything_but_false_for() {
@@ -47,12 +47,13 @@ fn count_of_what_is_no_series_is_an_error() {
 }
 
 #[test]
-fn an_error_in_counts_function_stands_where_it_is_and_lists_no_crossing() {
+fn an_error_in_counts_function_stands_where_it_is_and_lists_no_frame_of_core() {
     assert_eq!(load("(count (fn (x)\n  (first x)) '(1))"), "2:3: not of type :list: 1");
     let mut interpreter = interpreter();
     module(&mut interpreter, "lib", "(fn f (x) (first x)) (export f)").unwrap();
     let loaded = module(&mut interpreter, "main", "(require lib)\n(count 'lib:f '(1))");
-    assert_eq!(in_files(&shown(loaded)), "lib.ash:1:11: not of type :list: 1\n  called from main.ash:2:1");
+    let expected = "lib.ash:1:11: not of type :list: 1\n  in f at lib.ash:1:11\n  in top level at main.ash:2:1";
+    assert_eq!(in_files(&traced(loaded)), expected);
 }
 
 #[test]

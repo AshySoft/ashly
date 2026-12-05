@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::{LONG, interpreter, load};
+use super::{LONG, headline, interpreter, load};
 use crate::Value;
 
 const BOB: &str = "(record hand (fingers :uint8) (grip :float64 :default 0))
@@ -100,7 +100,7 @@ fn an_error_of_put_with_several_keys_leaves_everything_as_it_was() {
         let mut interpreter = interpreter();
         interpreter.load(&format!("{BOB}(let ((t {TABLE}))\n(fn change () (set t {form}))\n(fn held () t))")).unwrap();
         let before = interpreter.load("(held)").unwrap().to_string();
-        let shown = interpreter.load("(change)").map_err(|error| error.to_string());
+        let shown = interpreter.load("(change)").map_err(headline);
         assert_eq!(shown.err(), Some(format!("7:22: {error}")), "{form}");
         assert_eq!(interpreter.load("(held)").unwrap().to_string(), before, "{form}");
     }

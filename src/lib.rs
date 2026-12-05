@@ -42,7 +42,7 @@ mod vm;
 mod walk;
 
 pub use embedding::{Arguments, HostValue, Raised};
-pub use error::{Error, ErrorKind, Position};
+pub use error::{Error, ErrorKind, Frame, Position};
 pub use host::{Origin, Signatures};
 pub use modules::{BUILTIN_MODULES, core_text, shown_module};
 pub use places::{data_dir, module_path};
@@ -76,6 +76,8 @@ use vm::Machine;
 
 type Output = Box<dyn FnMut(&str)>;
 
+const CAUGHT_KEYS: [&str; 7] = ["kind", "message", "place", "frames", "function", "tail-called", "times"];
+
 #[derive(Clone, Copy)]
 enum Printing {
     Whole,
@@ -98,6 +100,8 @@ pub struct Interpreter {
     output: Option<Output>,
     printing: Printing,
     depth_limit: usize,
+    core_frames: bool,
+    caught_keys: [Value; 7],
     dispatch: u64,
     outside: Outside,
     allowed: Vec<&'static str>,
@@ -115,8 +119,10 @@ impl Interpreter {
     pub fn new(depth_limit: usize) -> Self {
         let stop: Arc<AtomicBool> = Arc::default();
         let id = embedding::interpreter_id();
+        let mut symbols = Symbols::default();
+        let caught_keys = CAUGHT_KEYS.map(|key| Value::Keyword(symbols.keyword(key)));
         let mut interpreter = Self {
-            symbols: Symbols::default(),
+            symbols,
             globals: Globals::new(),
             operators: Globals::new(),
             macros: HashMap::new(),
@@ -130,6 +136,8 @@ impl Interpreter {
             output: None,
             printing: Printing::Whole,
             depth_limit,
+            core_frames: false,
+            caught_keys,
             dispatch: 0,
             outside: Outside::new(stop, id),
             allowed: Vec::new(),
@@ -222,6 +230,10 @@ impl Interpreter {
             self.remember_entry(value);
         }
         entered.map(|value| self.given_in(value, self.prompt_source()))
+    }
+
+    pub fn show_core_frames(&mut self) {
+        self.core_frames = true;
     }
 
     pub fn keep_history(&mut self) {

@@ -42,6 +42,28 @@ Hail, elf king
 2
 ```
 
+When an error stops a script, it prints where it stood and its message, then a line for each call that was still waiting on it, innermost first, with the function and the place it stood:
+
+```ashly,name=party.ash
+(fn check (hp)
+  (if (< hp 0) (error "negative hp") hp))
+
+(fn check-all (party)
+  (map 'check party))
+
+(print (check-all '(3 -1)))
+```
+
+```ashly-repl
+$ ashly party.ash
+party.ash:2:16: negative hp
+  in check at party.ash:2:16
+  in map at party.ash:5:3
+  in top level at party.ash:7:8
+```
+
+Calls inside core's own functions are left out, so the line after `check` stands where your code called into core. `check-all` called `map` as the last thing it did, so `map` took over its line, standing at that call. A function calling itself from one place, as deep recursion does, shows as one line with the number of times, and past 20 lines the rest are counted. `ashly --core-frames` lists core's calls too.
+
 `ashly --help` lists the rest of its options.
 
 Most of the time you'll work at the REPL, which `--repl` starts. It shows a prompt, runs each entry you type and prints its value:

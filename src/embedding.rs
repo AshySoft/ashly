@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::builtins::{self, Builtin};
 use crate::code::Code;
-use crate::error::{ANONYMOUS, CORE_SOURCE, Error, ErrorKind, Fault, Position, home};
+use crate::error::{ANONYMOUS, Error, ErrorKind, Fault, HOST_CALL, Position, home};
 use crate::files::wanted;
 use crate::modules::{self, BUILTIN_MODULES, PACKAGES, View};
 use crate::printer::{Viewing, culprit};
@@ -16,8 +16,6 @@ use crate::table::Table;
 use crate::value::{Float, Float32, Symbol, Value};
 use crate::vector::Item;
 use crate::{Interpreter, analyzer};
-
-const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
 static INTERPRETERS: AtomicU64 = AtomicU64::new(0);
 

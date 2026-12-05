@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
@@ -9,9 +10,9 @@ use crate::analyzer::items;
 use crate::builtins::{self, Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, same_text, truth};
 use crate::change::computed;
 use crate::code::{
-    Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Site, Slot, Slow, Tail, Update, Upvalue,
+    Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Site, Slot, Slow, Tail, Update, Upvalue, Within,
 };
-use crate::error::{self, Error, ErrorKind, Fault, Position, home, located};
+use crate::error::{self, Error, ErrorKind, Fault, HOST_CALL, Position, TOP_LEVEL, framed, home, located};
 use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules;
@@ -469,12 +470,24 @@ impl Interpreter {
         let kind = Value::Keyword(self.symbols.keyword(error.kind().name()));
         let message = Value::String(Rc::new(error.message()));
         let place = Value::String(Rc::new(located(error.position, &self.paths)));
-        let mut table = Table::sized(3);
-        for (key, value) in [("kind", kind.clone()), ("message", message), ("place", place)] {
-            let key = Value::Keyword(self.symbols.keyword(key));
-            table.insert(key, value).expect("a keyword is a key");
-        }
-        self.machine.stack.extend([Value::Table(Rc::new(table)), kind]);
+        let frames = Value::listed(error.frames.iter().map(|frame| self.frame_table(frame)).collect::<Vec<_>>());
+        let [kind_key, message_key, place_key, frames_key, ..] = &self.caught_keys;
+        let table = keyed([(kind_key, kind.clone()), (message_key, message), (place_key, place), (frames_key, frames)]);
+        self.machine.stack.extend([table, kind]);
+    }
+
+    fn frame_table(&self, frame: &error::Frame) -> Value {
+        let place = |at| Value::String(Rc::new(framed(at, &self.paths)));
+        let tail_called = frame.tail_called.map_or(Value::Empty, place);
+        let times = Value::Integer(i64::try_from(frame.times).unwrap_or(i64::MAX));
+        let function = Value::String(Rc::new(frame.function.clone()));
+        let [_, _, place_key, _, function_key, tail_key, times_key] = &self.caught_keys;
+        keyed([
+            (function_key, function),
+            (place_key, place(frame.position)),
+            (tail_key, tail_called),
+            (times_key, times),
+        ])
     }
 
     pub(crate) fn expand_with(
@@ -496,20 +509,41 @@ impl Interpreter {
         let Machine { current, waiting, .. } = &self.machine;
         let call = current.tail_called.or_else(|| waiting.last().map(Frame::at)).filter(|_| called);
         let kind = if called { unfit(&current.code, kind) } else { kind };
-        self.fail_at(kind, call.unwrap_or_else(|| current.at()))
+        self.fail_in(kind, call.unwrap_or_else(|| current.at()), called)
     }
 
     fn fail_at(&self, kind: Fault, at: Position) -> Error {
-        let mut shown = self.places(at);
-        let at = shown.next().unwrap_or(at);
+        self.fail_in(kind, at, false)
+    }
+
+    fn fail_in(&self, kind: Fault, at: Position, called: bool) -> Error {
+        let shown = self.places(at).next().unwrap_or(at);
         let error = {
-            let _viewing = Viewing::new(Some(self.view(at.source)));
-            kind.at(at)
+            let _viewing = Viewing::new(Some(self.view(shown.source)));
+            kind.at(shown)
         };
-        if error.kind() != ErrorKind::Stopped && self.machine.catches.iter().rev().any(|catch| catch.tag.is_none()) {
-            return error;
+        error.with_frames(self.frames(at, called))
+    }
+
+    fn frames(&self, at: Position, called: bool) -> Vec<error::Frame> {
+        let Machine { current, waiting, .. } = &self.machine;
+        let mut frames = Vec::new();
+        let all = iter::once(current).chain(waiting.iter().rev());
+        for (index, frame) in all.enumerate().skip(usize::from(called)) {
+            let place = if index == 0 { at } else { frame.at() };
+            let entry = index == waiting.len() && frame.tail_called.is_none();
+            if entry && place == HOST_CALL {
+                continue;
+            }
+            let (place, tail_called) = match frame.tail_called {
+                _ if self.core_frames || !place.in_core() => (place, frame.tail_called),
+                Some(tail) => (tail, None),
+                None => continue,
+            };
+            let function = if entry { Cow::Borrowed(TOP_LEVEL) } else { function_named(&frame.code) };
+            error::add_frame(&mut frames, &function, place, tail_called);
         }
-        shown.fold(error, Error::called_from)
+        frames
     }
 
     fn places(&self, at: Position) -> impl Iterator<Item = Position> {
@@ -2034,6 +2068,22 @@ fn check_keywords(extra: &[Value], keys: &[Symbol]) -> Result<(), Fault> {
         [keyword @ Value::Keyword(_)] => Err(Fault::NoKeywordValue(culprit(keyword))),
         [other, ..] => Err(Fault::NotAKeyword(culprit(other))),
         [] => Ok(()),
+    }
+}
+
+fn keyed<const N: usize>(pairs: [(&Value, Value); N]) -> Value {
+    let mut table = Table::sized(N);
+    for (key, value) in pairs {
+        table.insert(key.clone(), value).expect("a keyword is a key");
+    }
+    Value::Table(Rc::new(table))
+}
+
+fn function_named(code: &Code) -> Cow<'_, str> {
+    match (&code.name, &code.within) {
+        (Some(name), _) => Cow::Borrowed(name.name()),
+        (None, Some(Within::Global(name) | Within::Local(name))) => Cow::Owned(format!("fn in {}", name.name())),
+        (None, None) => Cow::Borrowed("fn"),
     }
 }
 

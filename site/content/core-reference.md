@@ -3004,6 +3004,8 @@ user> (first 3)
 1:1: not of type :list: 3
 ```
 
+An error raised inside functions also lists the calls it was raised in, as the [manual](@/manual.md#getting-started) shows, and `ashly --core-frames` adds the calls inside core's own functions.
+
 Every error has a kind, a keyword that sorts it with the errors like it, and a message of one line that says what went wrong. A type error names what it wanted as [`type?`](#type?) takes it, a type or one of core's [groups](#type-group), so `(first 3)` wanted a `:list`. The kinds are fixed, and a program embedding Ashly sees the same kind for an error as a script does.
 
 | Kind | Raised when |
@@ -3027,7 +3029,7 @@ Every error has a kind, a keyword that sorts it with the errors like it, and a m
 | `:module` | a module cannot be named, found or loaded |
 | `:read` | the reader refuses text |
 
-`try` catches an error so the script goes on. It runs a form, and when the form raises an error, it calls a handler with the error and its kind and gives what the handler gives. The error is a table of its `:kind`, `:message` and `:place`. A handler whose methods choose by kind treats each kind its own way:
+`try` catches an error so the script goes on. It runs a form, and when the form raises an error, it calls a handler with the error and its kind and gives what the handler gives. The error is a table of its `:kind`, `:message`, `:place` and `:frames`. A handler whose methods choose by kind treats each kind its own way:
 
 ```ashly-repl
 user> (method on-error (e [kind (is :arithmetic)]) 0)
@@ -3059,7 +3061,7 @@ Takes a string and raises an error with it as the message, which stops the scrip
 
 ### `(try form handler)` {#try}
 
-Special form. Runs the form and gives its value. When the form raises an error, `try` calls the handler with the error and its kind and gives what the handler gives. The error is a table of `:kind`, `:message` and `:place`, the place being the file, line and column the error prints with. The handler is a function of two arguments, or a function's name quoted as [`call`](#call) takes it, as `'on-error` for a file's own. It is evaluated before the form runs, and an error raised while evaluating it or while it runs goes past its own `try`. A handler takes two arguments when it requires two, or fewer and has a rest parameter, since a keyword parameter would read the kind as an option's name. One that cannot is an error before the form runs, whether it is your own function or core's.
+Special form. Runs the form and gives its value. When the form raises an error, `try` calls the handler with the error and its kind and gives what the handler gives. The error is a table of `:kind`, `:message`, `:place` and `:frames`, the place being the file, line and column the error prints with. `:frames` lists the calls that were waiting when the error was raised, innermost first, each a table of `:function`, the function's name as a string, `:place`, `:tail-called`, the place of the last tail call that took the frame over or `()`, and `:times`, the number of such calls in a row from one place. It holds every frame, as an error prints them but never cut off. The handler is a function of two arguments, or a function's name quoted as [`call`](#call) takes it, as `'on-error` for a file's own. It is evaluated before the form runs, and an error raised while evaluating it or while it runs goes past its own `try`. A handler takes two arguments when it requires two, or fewer and has a rest parameter, since a keyword parameter would read the kind as an option's name. One that cannot is an error before the form runs, whether it is your own function or core's.
 
 A stop is never caught, and neither is an error refused as the script loads. An error from a stream made inside the form and asked after it is not caught either. The form is not in tail position, so a call ending it costs depth, while the handler's call ending a function costs none.
 
@@ -3067,7 +3069,7 @@ A stop is never caught, and neither is an error refused as the script loads. An 
 (try (+ 1 2) (fn (e k) k))                 ; 3
 (try (first 3) (fn (e k) k))               ; :type
 (try (/ 1 0) (fn (e k) (get e :message)))  ; "division by zero"
-(try (first 3) 'list)                      ; ({:kind :type :message "not of type :list: 3" :place "1:6"} :type)
+(try (first 3) 'list)                      ; ({:kind :type :message "not of type :list: 3" :place "1:6" :frames ({:function "top level" :place "1:6" :tail-called () :times 1})} :type)
 (try 1 (first 3))                          ; error: not of type :list: 3
 (try (first 3) 'first)                     ; error: not a function of two arguments: first
 (try (first 3) (fn (e :x 1) e))            ; error: not a function of two arguments: #[function]

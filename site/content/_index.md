@@ -140,6 +140,8 @@ user> (fn sum-to (n) (if (= n 0) 0 (+ n (sum-to (- n 1)))))
 sum-to
 user> (sum-to 1000000)
 1:35: recursion deeper than 100_000
+  in sum-to at 1:35, 100_000 times
+  in top level at 1:1
 ```
 
 Names are case-insensitive, and the reader writes them in lower case:

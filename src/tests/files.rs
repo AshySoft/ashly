@@ -1,6 +1,6 @@
 use std::fs;
 
-use super::{in_files, interpreter, load, shown};
+use super::{in_files, interpreter, load, shown, traced};
 use crate::{ErrorKind, Interpreter};
 
 fn from(file: &str, text: &str) -> String {
@@ -9,6 +9,14 @@ fn from(file: &str, text: &str) -> String {
 
 fn main(text: &str) -> String {
     from("main", text)
+}
+
+fn backtrace_from(file: &str, text: &str) -> String {
+    in_files(&traced(interpreter().load_file(format!("src/tests/files/{file}.ash"), text)))
+}
+
+fn backtrace(text: &str) -> String {
+    backtrace_from("main", text)
 }
 
 fn loaded_in_turn(interpreter: &mut Interpreter, file: &str, text: &str) -> String {
@@ -290,21 +298,22 @@ fn as_is_requires_only_option() {
 
 #[test]
 fn modules_that_require_each_other_are_an_error_showing_the_way_there() {
-    let expected = "cycle-b.ash:3:1: circular load: cycle-a\n  called from cycle-a.ash:2:1\n  called from main.ash:1:1";
-    assert_eq!(main("(require cycle-a)"), expected);
+    let expected =
+        "cycle-b.ash:3:1: circular load: cycle-a\n  in top level at cycle-a.ash:2:1\n  in top level at main.ash:1:1";
+    assert_eq!(backtrace("(require cycle-a)"), expected);
     let error = interpreter().load_file("src/tests/files/main.ash", "(require cycle-a)").unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Module);
 }
 
 #[test]
 fn a_module_that_requires_itself_is_an_error() {
-    assert_eq!(main("(require itself)"), "itself.ash:1:1: circular load: itself\n  called from main.ash:1:1");
+    assert_eq!(backtrace("(require itself)"), "itself.ash:1:1: circular load: itself\n  in top level at main.ash:1:1");
 }
 
 #[test]
 fn a_module_requiring_the_hosts_own_is_an_error() {
-    let expected = "cycle-b.ash:3:1: circular load: cycle-a\n  called from cycle-a.ash:1:1";
-    assert_eq!(from("cycle-a", "(require cycle-b)"), expected);
+    let expected = "cycle-b.ash:3:1: circular load: cycle-a\n  in top level at cycle-a.ash:1:1";
+    assert_eq!(backtrace_from("cycle-a", "(require cycle-b)"), expected);
 }
 
 #[test]
@@ -316,23 +325,26 @@ fn a_load_after_a_circular_one_starts_afresh() {
 
 #[test]
 fn an_error_in_a_module_lists_the_requires_that_led_to_it() {
-    let expected = "broken.ash:2:3: first of ()\n  called from loads-broken.ash:1:1\n  called from main.ash:2:1";
-    assert_eq!(main("(require loads-broken)\n(require late)"), expected.replace("main.ash:2:1", "main.ash:1:1"));
+    let expected = "broken.ash:2:3: first of ()\n  in top level at broken.ash:2:3\n  in top level at loads-broken.ash:1:1\n  in top level at main.ash:1:1";
+    assert_eq!(backtrace("(require loads-broken)\n(require late)"), expected);
 }
 
 #[test]
 fn a_reader_error_in_a_module_lists_the_require_too() {
-    assert_eq!(main("(require unclosed)"), "unclosed.ash:1:1: unclosed list\n  called from main.ash:1:1");
-    assert_eq!(main("(require empty)"), "empty.ash:1:1: no forms\n  called from main.ash:1:1");
+    assert_eq!(backtrace("(require unclosed)"), "unclosed.ash:1:1: unclosed list\n  in top level at main.ash:1:1");
+    assert_eq!(backtrace("(require empty)"), "empty.ash:1:1: no forms\n  in top level at main.ash:1:1");
 }
 
 #[test]
-fn an_error_in_a_function_a_module_defined_lists_only_the_call() {
-    let expected = "late.ash:2:13: first of ()\n  called from main.ash:2:1";
-    assert_eq!(main("(require late)\n(late:late)"), expected);
+fn an_error_in_a_function_a_module_defined_lists_its_frame_and_the_call() {
+    let expected = "late.ash:2:13: first of ()\n  in late at late.ash:2:13\n  in top level at main.ash:2:1";
+    assert_eq!(backtrace("(require late)\n(late:late)"), expected);
+    let tail = "reached by tail calls, the last at inner/up.ash:3:11";
     assert_eq!(
-        main("(require inner/up :as up)\n(up:up)"),
-        "inner/late.ash:2:13: first of ()\n  called from inner/up.ash:3:11\n  called from main.ash:2:1"
+        backtrace("(require inner/up :as up)\n(up:up)"),
+        format!(
+            "inner/late.ash:2:13: first of ()\n  in late at inner/late.ash:2:13, {tail}\n  in top level at main.ash:2:1"
+        )
     );
 }
 
@@ -349,7 +361,7 @@ fn a_place_writes_the_paths_parts_with_slashes() {
     let error = interpreter().load_file(r"src\tests\files\user1\foo.ash", "\n(first ())");
     assert_eq!(shown(error), "src/tests/files/user1/foo.ash:2:1: first of ()");
     let error = interpreter().load_file(r"src\tests\files\main.ash", "(require inner/up)\n(up:up)");
-    assert!(shown(error).contains("called from src/tests/files/inner/up.ash:3:11"));
+    assert!(traced(error).contains("the last at src/tests/files/inner/up.ash:3:11"));
 }
 
 #[test]

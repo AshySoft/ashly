@@ -1,4 +1,4 @@
-use super::{in_files, load, packages, shown};
+use super::{in_files, load, packages, shown, traced};
 use crate::{ErrorKind, Interpreter};
 
 fn entered(entries: &[&str]) -> String {
@@ -83,8 +83,12 @@ fn in_module_is_cores_and_an_error_outside_the_repl() {
 #[test]
 fn an_error_in_an_entry_is_placed_by_the_entrys_lines() {
     assert_eq!(entered(&[FOO, "(in-module 'foo)", "\n(first ())"]), "2:1: first of ()");
-    let crossed = entered(&["(require (pkg user2/fails))", "(in-module 'fails)", "(list\n (fails))"]);
-    assert_eq!(crossed, "user2/fails.ash:2:14: first of ()\n  called from 2:2");
+    let mut interpreter = packages();
+    for entry in ["(require (pkg user2/fails))", "(in-module 'fails)"] {
+        interpreter.load_entry(entry).unwrap();
+    }
+    let crossed = in_files(&traced(interpreter.load_entry("(list\n (fails))")));
+    assert_eq!(crossed, "user2/fails.ash:2:14: first of ()\n  in fails at user2/fails.ash:2:14\n  in top level at 2:2");
 }
 
 #[test]
