@@ -1,7 +1,7 @@
 #[cfg(unix)]
 mod units {
     use std::ffi::{OsStr, OsString};
-    use std::fs::File;
+    use std::fs::{self, File, FileType};
     use std::io;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::FileExt;
@@ -15,6 +15,7 @@ mod units {
 
     pub(crate) const SLASH: Unit = b'/';
 
+    const EEXIST: i32 = 17;
     const EISDIR: i32 = 21;
     const ENOENT: i32 = 2;
 
@@ -59,6 +60,14 @@ mod units {
         io::Error::from_raw_os_error(ENOENT)
     }
 
+    pub(crate) fn already_exists() -> io::Error {
+        io::Error::from_raw_os_error(EEXIST)
+    }
+
+    pub(crate) fn remove_entry(path: &Path, _: FileType) -> io::Result<()> {
+        fs::remove_file(path)
+    }
+
     pub(crate) fn sync_directory(directory: &Path) {
         let directory = if directory.as_os_str().is_empty() { Path::new(".") } else { directory };
         if let Ok(opened) = File::open(directory) {
@@ -70,10 +79,10 @@ mod units {
 #[cfg(windows)]
 mod units {
     use std::ffi::{OsStr, OsString};
-    use std::fs::File;
+    use std::fs::{self, File, FileType};
     use std::io;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
-    use std::os::windows::fs::FileExt;
+    use std::os::windows::fs::{FileExt, FileTypeExt};
     use std::path::Path;
 
     use crate::vector::Element;
@@ -87,6 +96,7 @@ mod units {
     const COLON: Unit = 0x3A;
     const VERBATIM: [Unit; 4] = [BACKSLASH, BACKSLASH, 0x3F, BACKSLASH];
     const ERROR_FILE_NOT_FOUND: i32 = 2;
+    const ERROR_ALREADY_EXISTS: i32 = 183;
 
     pub(crate) fn units(name: &OsStr) -> Vec<Unit> {
         name.encode_wide().collect()
@@ -134,10 +144,18 @@ mod units {
         io::Error::from_raw_os_error(ERROR_FILE_NOT_FOUND)
     }
 
+    pub(crate) fn already_exists() -> io::Error {
+        io::Error::from_raw_os_error(ERROR_ALREADY_EXISTS)
+    }
+
+    pub(crate) fn remove_entry(path: &Path, kind: FileType) -> io::Result<()> {
+        if kind.is_symlink_dir() { fs::remove_dir(path) } else { fs::remove_file(path) }
+    }
+
     pub(crate) fn sync_directory(_: &Path) {}
 }
 
 pub(crate) use units::{
-    ELEMENT, SLASH, Unit, code_points, is_a_directory, name, not_found, read_at, separates, sync_directory, text,
-    units, written,
+    ELEMENT, SLASH, Unit, already_exists, code_points, is_a_directory, name, not_found, read_at, remove_entry,
+    separates, sync_directory, text, units, written,
 };

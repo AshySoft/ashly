@@ -345,7 +345,7 @@ impl Builtin {
             | Self::Shift(_)
             | Self::Rotate(_)
             | Self::Wide
-            | Self::Outside(Read::Byte | Read::Append | Read::Resize | Read::Replace)
+            | Self::Outside(Read::Byte | Read::Append | Read::Resize | Read::Replace | Read::Rename | Read::Copy)
             | Self::Regex(Scan::Find | Scan::FindAll | Scan::Split) => (2, Some(2)),
             Self::List
             | Self::Table
@@ -424,7 +424,9 @@ impl Builtin {
                 | Read::Line
                 | Read::Terminal
                 | Read::Width
-                | Read::Exit,
+                | Read::Exit
+                | Read::MakeDirectory
+                | Read::Remove,
             )
             | Self::Regex(Scan::Escape) => (1, Some(1)),
             Self::PutNth | Self::Outside(Read::Fill | Read::Write) => (3, Some(3)),
@@ -586,7 +588,7 @@ pub(crate) const BITS: [(&str, Builtin); 17] = [
     ("wide*", Builtin::Wide),
 ];
 
-pub(crate) const FILE: [(&str, Builtin); 9] = [
+pub(crate) const FILE: [(&str, Builtin); 13] = [
     ("read", Builtin::Outside(Read::Fill)),
     ("byte", Builtin::Outside(Read::Byte)),
     ("size", Builtin::Outside(Read::Size)),
@@ -596,6 +598,10 @@ pub(crate) const FILE: [(&str, Builtin); 9] = [
     ("append", Builtin::Outside(Read::Append)),
     ("resize", Builtin::Outside(Read::Resize)),
     ("replace", Builtin::Outside(Read::Replace)),
+    ("make-directory", Builtin::Outside(Read::MakeDirectory)),
+    ("remove", Builtin::Outside(Read::Remove)),
+    ("rename", Builtin::Outside(Read::Rename)),
+    ("copy", Builtin::Outside(Read::Copy)),
 ];
 
 pub(crate) const MATH: [(&str, Builtin); 13] = [

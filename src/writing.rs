@@ -35,8 +35,57 @@ pub(crate) fn written(mut file: &File, pieces: &[&[u8]]) -> io::Result<()> {
 }
 
 pub(crate) fn replace(path: &Path, pieces: &[&[u8]]) -> io::Result<()> {
+    swap(path, None, true, |file| written(file, pieces))
+}
+
+pub(crate) fn copy(path: &Path, new: &Path) -> io::Result<()> {
+    let mut source = File::open(path)?;
+    let metadata = source.metadata()?;
+    if metadata.is_dir() {
+        return Err(system::is_a_directory());
+    }
+    if !metadata.is_file() {
+        return Err(io::Error::other("not a file"));
+    }
+    if fs::canonicalize(new).is_ok_and(|new| fs::canonicalize(path).is_ok_and(|path| path == new)) {
+        return Err(io::Error::other("the same file"));
+    }
+    swap(new, Some(metadata.permissions()), false, |mut file| io::copy(&mut source, &mut file).map(drop))
+}
+
+pub(crate) fn rename(path: &Path, new: &Path) -> io::Result<()> {
+    if let Ok(there) = fs::symlink_metadata(new) {
+        if there.is_dir() {
+            return Err(system::is_a_directory());
+        }
+        if fs::symlink_metadata(path)?.is_dir() {
+            return Err(system::already_exists());
+        }
+    }
+    fs::rename(path, new)
+}
+
+pub(crate) fn unremovable(path: &Path) -> bool {
+    let units = system::units(path.as_os_str());
+    let end = units.iter().rposition(|&unit| !system::separates(unit)).map_or(0, |last| last + 1);
+    let start = units[..end].iter().rposition(|&unit| system::separates(unit)).map_or(0, |at| at + 1);
+    let dot = system::Unit::from(b'.');
+    !units.is_empty() && (path.parent().is_none() || units[start..end] == [dot] || units[start..end] == [dot, dot])
+}
+
+pub(crate) fn remove(path: &Path) -> io::Result<()> {
+    let kind = fs::symlink_metadata(path)?.file_type();
+    if kind.is_dir() { fs::remove_dir_all(path) } else { system::remove_entry(path, kind) }
+}
+
+fn swap(
+    path: &Path,
+    permissions: Option<Permissions>,
+    sync: bool,
+    fill: impl FnOnce(&File) -> io::Result<()>,
+) -> io::Result<()> {
     let target = followed(path)?;
-    let permissions = match fs::metadata(&target) {
+    let kept = match fs::metadata(&target) {
         Ok(metadata) if metadata.is_dir() => return Err(system::is_a_directory()),
         Ok(metadata) if !metadata.is_file() => return Err(io::Error::other("not a file")),
         Ok(metadata) => {
@@ -48,13 +97,17 @@ pub(crate) fn replace(path: &Path, pieces: &[&[u8]]) -> io::Result<()> {
     };
     let directory = target.parent().unwrap_or(Path::new(""));
     let (new, file) = made(directory)?;
-    let filled = filled(&file, pieces, permissions);
+    let filled = filled(&file, fill, permissions.or(kept), sync);
     drop(file);
     let swapped = filled.and_then(|()| fs::rename(&new, &target));
     if swapped.is_err() {
         let _ = fs::remove_file(&new);
     }
-    swapped.map(|()| system::sync_directory(directory))
+    swapped.map(|()| {
+        if sync {
+            system::sync_directory(directory);
+        }
+    })
 }
 
 fn followed(path: &Path) -> io::Result<PathBuf> {
@@ -88,10 +141,15 @@ fn made(directory: &Path) -> io::Result<(PathBuf, File)> {
     Err(last)
 }
 
-fn filled(file: &File, pieces: &[&[u8]], permissions: Option<Permissions>) -> io::Result<()> {
-    written(file, pieces)?;
+fn filled(
+    file: &File,
+    fill: impl FnOnce(&File) -> io::Result<()>,
+    permissions: Option<Permissions>,
+    sync: bool,
+) -> io::Result<()> {
+    fill(file)?;
     if let Some(permissions) = permissions {
         file.set_permissions(permissions)?;
     }
-    file.sync_all()
+    if sync { file.sync_all() } else { Ok(()) }
 }

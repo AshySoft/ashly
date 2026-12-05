@@ -130,6 +130,11 @@ pub(crate) enum Fault {
     CannotRead(String, io::Error),
     CannotList(String, io::Error),
     CannotWrite(String, io::Error),
+    CannotMake(String, io::Error),
+    CannotRemove(String, io::Error),
+    CannotRename(String, String, io::Error),
+    CannotCopy(String, String, io::Error),
+    Unremovable(String),
     NoInput,
     NotText(Culprit),
     NotAStandardStream(Culprit),
@@ -410,7 +415,8 @@ impl Fault {
             | Self::NotText(_)
             | Self::NotAStandardStream(_)
             | Self::NotAWrittenStream(_)
-            | Self::NotAStatus(_) => ErrorKind::Value,
+            | Self::NotAStatus(_)
+            | Self::Unremovable(_) => ErrorKind::Value,
             Self::DivisionByZero
             | Self::NegativePower(_)
             | Self::LogarithmOf(_)
@@ -427,7 +433,14 @@ impl Fault {
             Self::NoMethod(..) | Self::NeitherCloser(..) => ErrorKind::NoMethod,
             Self::RecursionTooDeep(_) => ErrorKind::Depth,
             Self::BlockExited(_) => ErrorKind::Exited,
-            Self::CannotRead(..) | Self::CannotList(..) | Self::CannotWrite(..) | Self::NoInput => ErrorKind::System,
+            Self::CannotRead(..)
+            | Self::CannotList(..)
+            | Self::CannotWrite(..)
+            | Self::CannotMake(..)
+            | Self::CannotRemove(..)
+            | Self::CannotRename(..)
+            | Self::CannotCopy(..)
+            | Self::NoInput => ErrorKind::System,
             Self::Stopped | Self::Exit(_) => ErrorKind::Stopped,
             Self::InField(fault, _) => fault.kind(),
             Self::Signaled(kind, _) => *kind,
@@ -569,6 +582,11 @@ impl Display for Fault {
             Self::CannotRead(path, error) => write!(f, "cannot read {path}: {error}"),
             Self::CannotList(path, error) => write!(f, "cannot list {path}: {error}"),
             Self::CannotWrite(path, error) => write!(f, "cannot write {path}: {error}"),
+            Self::CannotMake(path, error) => write!(f, "cannot make {path}: {error}"),
+            Self::CannotRemove(path, error) => write!(f, "cannot remove {path}: {error}"),
+            Self::CannotRename(path, new, error) => write!(f, "cannot rename {path} to {new}: {error}"),
+            Self::CannotCopy(path, new, error) => write!(f, "cannot copy {path} to {new}: {error}"),
+            Self::Unremovable(path) => write!(f, "cannot remove a root, . or ..: {path}"),
             Self::CircularLoad(path) => write!(f, "circular load: {path}"),
             Self::NotAModule(name) => {
                 write!(f, "module names begin with a letter and hold only a-z, 0-9 and -: {name}")

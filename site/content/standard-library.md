@@ -227,7 +227,7 @@ Gives the bits as text, from the highest that is 1. `:length` fills it up with 0
 
 ## ashly/file {#file}
 
-`ashly/file` reads and writes files and lists directories. A path is a string, and a relative one starts from the directory you run `ashly` in. Separate its parts with `/`, which every system takes, Windows included. With this file there, in a directory `songs`:
+`ashly/file` reads and writes files, lists directories, and makes, removes, renames and copies them. A path is a string, and a relative one starts from the directory you run `ashly` in. Separate its parts with `/`, which every system takes, Windows included. With this file there, in a directory `songs`:
 
 ```text,name=songs/elf.txt
 Elf
@@ -291,6 +291,18 @@ user> (file:size "songs/copy.txt")
 
 [`(file:replace data path)`](#file-replace)
 : Replaces the whole file safely
+
+[`(file:make-directory path)`](#file-make-directory)
+: Makes a directory and any missing above it
+
+[`(file:remove path)`](#file-remove)
+: Removes a file or a whole directory
+
+[`(file:rename path new-path)`](#file-rename)
+: Moves a file or directory to a new path
+
+[`(file:copy path new-path)`](#file-copy)
+: Copies a file to a new path
 
 These functions are in `ashly/file`, a module of the standard library, so a file requires it with `(require (ashly file))` before calling them. They give the bytes of a file, and what those bytes mean is up to your script: [`character`](@/core-reference.md#character) turns a byte of Latin-1 text into its character, and [`ashly/bits`](#bits) combines bytes into larger numbers. What they write is a string, as its UTF-8 bytes, or a `:uint8` vector of bytes.
 
@@ -402,6 +414,54 @@ Replaces the whole file with one holding just the data, and gives the data back.
 (file:replace "Elf King" "songs/elf.txt")    ; "Elf King"
 (file:size "songs/elf.txt")                  ; 8
 (file:replace "Elf" "songs")                 ; error: cannot write songs: Is a directory (os error 21)
+```
+
+### `(file:make-directory path)` {#file-make-directory}
+
+Makes the directory, along with any missing directories above it, and gives the path back. A directory that's already there is left as it is, so you can make sure one exists before writing into it. A file in its place is an error.
+
+```ashly
+(require (ashly file))                               ; true
+(file:make-directory "songs/new/old")                ; "songs/new/old"
+(file:directory? "songs/new")                        ; true
+(file:make-directory "songs")                        ; "songs"
+(file:make-directory "songs/elf.txt")                ; error: cannot make songs/elf.txt: File exists (os error 17)
+```
+
+### `(file:remove path)` {#file-remove}
+
+Removes a file, a symbolic link or a directory with everything inside it, and gives the path back. A link is removed itself and never what it points to, so removing a directory never reaches past a link inside it. A path that names nothing is an error, which tells you about a mistyped name. A root directory, or a path ending in `.` or `..`, is refused, so `(file:remove ".")` can't empty the directory you're in.
+
+```ashly
+(require (ashly file))                ; true
+(file:remove "songs/elf.txt")         ; "songs/elf.txt"
+(file:list "songs")                   ; ()
+(file:remove "songs")                 ; "songs"
+(file:remove "songs")                 ; error: cannot remove songs: No such file or directory (os error 2)
+(file:remove ".")                     ; error: cannot remove a root, . or ..: .
+```
+
+### `(file:rename path new-path)` {#file-rename}
+
+Moves a file, a symbolic link or a directory to the new path and gives the new path back. A file already at the new path is replaced, and anyone reading it meanwhile finds the old file or the new one whole. Moving onto a directory, or moving a directory onto anything already there, is refused. A rename stays on one disk, so moving to another disk is an error, and you can [`file:copy`](#file-copy) and then [`file:remove`](#file-remove) instead.
+
+```ashly
+(require (ashly file))                                     ; true
+(file:rename "songs/elf.txt" "songs/erlking.txt")          ; "songs/erlking.txt"
+(file:list "songs")                                        ; ("songs/erlking.txt")
+(file:rename "songs/erlking.txt" "songs")                  ; error: cannot rename songs/erlking.txt to songs: Is a directory (os error 21)
+```
+
+### `(file:copy path new-path)` {#file-copy}
+
+Copies the file's bytes and permissions to the new path and gives the new path back. A file already at the new path is replaced whole, the way [`file:replace`](#file-replace) replaces one, so anyone reading it meanwhile finds the old file or the new one. When the path is a symbolic link, the file it points to is copied. A directory is refused, and so is a copy onto the file itself.
+
+```ashly
+(require (ashly file))                                ; true
+(file:copy "songs/elf.txt" "songs/copy.txt")          ; "songs/copy.txt"
+(file:size "songs/copy.txt")                          ; 3
+(file:copy "songs/elf.txt" "songs/elf.txt")           ; error: cannot copy songs/elf.txt to songs/elf.txt: the same file
+(file:copy "songs" "copy")                            ; error: cannot copy songs to copy: Is a directory (os error 21)
 ```
 
 ## ashly/math {#math}

@@ -477,3 +477,158 @@ fn a_file_the_script_may_write_but_not_read_is_written() {
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(bytes(&path), b"abcd\0");
 }
+
+fn kind(call: &str) -> String {
+    file(&format!("(try {call} (fn (e kind) kind))"))
+}
+
+#[test]
+fn make_directory_makes_each_missing_directory_and_leaves_one_already_there() {
+    let directory = made("make");
+    let deep = format!("{directory}/new/deeper/deepest");
+    assert_eq!(file(&format!("(file:make-directory {deep:?})")), format!("{deep:?}"));
+    assert!(fs::metadata(&deep).unwrap().is_dir());
+    for there in ["music", "music/linked"] {
+        let there = format!("{directory}/{there}");
+        assert_eq!(file(&format!("(file:make-directory {there:?})")), format!("{there:?}"));
+    }
+    for blocked in ["long.bin", "long.bin/below"] {
+        let call = format!("(file:make-directory \"{directory}/{blocked}\")");
+        assert!(file(&call).starts_with(&format!("2:1: cannot make {directory}/{blocked}: ")), "{call}");
+        assert_eq!(kind(&call), ":system");
+    }
+}
+
+#[test]
+fn remove_removes_a_file_a_link_or_a_whole_directory_and_follows_no_link_out() {
+    let directory = made("remove");
+    let music = format!("{directory}/music");
+    assert_eq!(file(&format!("(file:remove \"{music}/b.mpc\")")), format!("\"{music}/b.mpc\""));
+    file(&format!("(file:remove \"{music}/linked\")"));
+    assert!(fs::metadata(format!("{music}/inner")).unwrap().is_dir());
+    fs::write(format!("{music}/inner/kept"), b"x").unwrap();
+    fs::create_dir(format!("{directory}/outside")).unwrap();
+    fs::write(format!("{directory}/outside/kept"), b"x").unwrap();
+    symlinked_directory(&format!("{directory}/outside"), &format!("{music}/inner/out"));
+    file(&format!("(file:remove {music:?})"));
+    assert!(!fs::exists(&music).unwrap());
+    assert_eq!(bytes(&format!("{directory}/outside/kept")), b"x");
+    let missing = format!("(file:remove \"{directory}/no-such-file\")");
+    assert!(file(&missing).starts_with(&format!("2:1: cannot remove {directory}/no-such-file: ")));
+    assert_eq!(kind(&missing), ":system");
+}
+
+#[cfg(unix)]
+fn symlinked_directory(target: &str, link: &str) {
+    std::os::unix::fs::symlink(fs::canonicalize(target).unwrap(), link).unwrap();
+}
+
+#[cfg(windows)]
+fn symlinked_directory(target: &str, link: &str) {
+    std::os::windows::fs::symlink_dir(fs::canonicalize(target).unwrap(), link).unwrap();
+}
+
+#[test]
+fn remove_refuses_a_root_and_a_path_ending_in_dot_or_dot_dot() {
+    let directory = made("unremovable");
+    for path in [".", "..", "/", "//", &format!("{directory}/music/.."), &format!("{directory}/music/./")] {
+        let call = format!("(file:remove {path:?})");
+        assert_eq!(file(&call), format!("2:1: cannot remove a root, . or ..: {path}"), "{call}");
+        assert_eq!(kind(&call), ":value");
+    }
+    assert!(fs::metadata(format!("{directory}/music/a.txt")).is_ok());
+}
+
+#[test]
+fn rename_moves_a_file_or_directory_and_replaces_a_file_already_there() {
+    let directory = made("rename");
+    let music = format!("{directory}/music");
+    let moved = format!("(file:rename \"{music}/a.txt\" \"{music}/moved.txt\")");
+    assert_eq!(file(&moved), format!("\"{music}/moved.txt\""));
+    assert_eq!(
+        file(&format!("(file:rename \"{music}/b.mpc\" \"{music}/moved.txt\")")),
+        format!("\"{music}/moved.txt\"")
+    );
+    assert_eq!(bytes(&format!("{music}/moved.txt")), b"MPCK");
+    assert!(!fs::exists(format!("{music}/b.mpc")).unwrap());
+    file(&format!("(file:rename \"{music}/inner\" \"{directory}/inner\")"));
+    assert!(fs::metadata(format!("{directory}/inner")).unwrap().is_dir());
+}
+
+#[test]
+fn rename_refuses_a_move_onto_a_directory_or_of_a_directory_onto_anything() {
+    let directory = made("rename-refused");
+    fs::create_dir(format!("{directory}/empty")).unwrap();
+    for (path, new) in [("long.bin", "music"), ("music/inner", "empty"), ("music/inner", "long.bin"), ("absent", "new")]
+    {
+        let call = format!("(file:rename \"{directory}/{path}\" \"{directory}/{new}\")");
+        let wanted = format!("2:1: cannot rename {directory}/{path} to {directory}/{new}: ");
+        assert!(file(&call).starts_with(&wanted), "{call} {}", file(&call));
+        assert_eq!(kind(&call), ":system");
+    }
+    assert!(fs::metadata(format!("{directory}/music/inner")).unwrap().is_dir());
+    assert_eq!(bytes(&format!("{directory}/long.bin")).len(), LENGTH);
+}
+
+#[test]
+fn copy_gives_a_new_path_the_files_bytes_and_replaces_a_file_already_there() {
+    let directory = made("copy");
+    let copied = format!("(file:copy \"{directory}/music/b.mpc\" \"{directory}/copy\")");
+    assert_eq!(file(&copied), format!("\"{directory}/copy\""));
+    file(&format!("(file:copy \"{directory}/long.bin\" \"{directory}/copy\")"));
+    assert_eq!(bytes(&format!("{directory}/copy")), bytes(&format!("{directory}/long.bin")));
+    assert_eq!(bytes(&format!("{directory}/music/b.mpc")), b"MPCK");
+    assert_eq!(fs::read_dir(&directory).unwrap().count(), 3);
+}
+
+#[test]
+fn copy_refuses_a_directory_and_the_file_it_copies_however_its_path_is_spelled() {
+    let directory = made("copy-refused");
+    for (path, new, reason) in [
+        ("music", "new", None),
+        ("long.bin", "music", None),
+        ("long.bin", "long.bin", Some("the same file")),
+        ("long.bin", "./long.bin", Some("the same file")),
+        ("music/b.mpc", "music/linked/../b.mpc", Some("the same file")),
+    ] {
+        let call = format!("(file:copy \"{directory}/{path}\" \"{directory}/{new}\")");
+        let given = file(&call);
+        let wanted = format!("2:1: cannot copy {directory}/{path} to {directory}/{new}: ");
+        assert!(given.starts_with(&wanted), "{call} {given}");
+        assert!(reason.is_none_or(|reason| given.ends_with(reason)), "{given}");
+        assert_eq!(kind(&call), ":system");
+    }
+    assert_eq!(bytes(&format!("{directory}/long.bin")).len(), LENGTH);
+}
+
+#[test]
+#[cfg(unix)]
+fn copy_keeps_the_files_permissions_and_copies_over_a_hard_link_to_it_unharmed() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = made("copy-modes");
+    let (path, new) = (format!("{directory}/long.bin"), format!("{directory}/copy"));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    file(&format!("(file:copy {path:?} {new:?})"));
+    assert_eq!(fs::metadata(&new).unwrap().permissions().mode() & 0o777, 0o640);
+    fs::hard_link(&path, format!("{directory}/hard")).unwrap();
+    file(&format!("(file:copy {path:?} \"{directory}/hard\")"));
+    assert_eq!(bytes(&path).len(), LENGTH);
+    assert_eq!(bytes(&format!("{directory}/hard")).len(), LENGTH);
+}
+
+#[test]
+fn changing_a_path_closes_the_file_kept_open_and_a_path_is_checked_first() {
+    let directory = made("change-kept");
+    let (long, mpc) = (format!("{directory}/long.bin"), format!("{directory}/music/b.mpc"));
+    let renamed = format!("(list (file:byte {long:?} 1) (file:rename {mpc:?} {long:?}) (file:byte {long:?} 1))");
+    assert_eq!(file(&renamed), format!("(1 {long:?} 80)"));
+    let copied =
+        format!("(list (file:byte {long:?} 1) (file:copy \"{directory}/music/a.txt\" {long:?}) (file:size {long:?}))");
+    assert_eq!(file(&copied), format!("(80 {long:?} 0)"));
+    let removed = format!("(list (file:size {long:?}) (file:remove {long:?}) (file:size {long:?}))");
+    assert!(file(&removed).contains(&format!(": cannot read {long}: ")));
+    let typed = format!("(file:rename \"{directory}/music/a.txt\" 3)");
+    assert_eq!(file(&typed), format!("2:1: not of type :string or (vector :{}): 3", ELEMENT.name()));
+    assert!(fs::exists(format!("{directory}/music/a.txt")).unwrap());
+}

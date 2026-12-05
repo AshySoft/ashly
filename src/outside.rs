@@ -40,6 +40,10 @@ pub(crate) enum Read {
     Append,
     Resize,
     Replace,
+    MakeDirectory,
+    Remove,
+    Rename,
+    Copy,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -127,6 +131,14 @@ impl Outside {
                 self.kept = None;
                 writing::replace(&path, &pieces).map_err(|error| Fault::CannotWrite(shown(&path), error))?;
                 Ok(mem::replace(data, Value::Empty))
+            }
+            (Read::MakeDirectory | Read::Remove, [path]) => {
+                self.change(read, path)?;
+                Ok(mem::replace(path, Value::Empty))
+            }
+            (Read::Rename | Read::Copy, [path, new]) => {
+                self.move_or_copy(read, path, new)?;
+                Ok(mem::replace(new, Value::Empty))
             }
             _ => Err(Fault::ArgumentCount(culprit(name))),
         }
@@ -231,6 +243,27 @@ impl Outside {
         let path = path_of(path)?;
         let file = self.opened(&path, Access::Append, true);
         file.and_then(|file| written(file, &pieces)).map_err(|error| Fault::CannotWrite(shown(&path), error))
+    }
+
+    fn change(&mut self, read: Read, path: &Value) -> Result<(), Fault> {
+        let path = path_of(path)?;
+        self.kept = None;
+        if matches!(read, Read::MakeDirectory) {
+            return fs::create_dir_all(&path).map_err(|error| Fault::CannotMake(shown(&path), error));
+        }
+        if writing::unremovable(&path) {
+            return Err(Fault::Unremovable(shown(&path)));
+        }
+        writing::remove(&path).map_err(|error| Fault::CannotRemove(shown(&path), error))
+    }
+
+    fn move_or_copy(&mut self, read: Read, path: &Value, new: &Value) -> Result<(), Fault> {
+        let (path, new) = (path_of(path)?, path_of(new)?);
+        self.kept = None;
+        if matches!(read, Read::Rename) {
+            return writing::rename(&path, &new).map_err(|error| Fault::CannotRename(shown(&path), shown(&new), error));
+        }
+        writing::copy(&path, &new).map_err(|error| Fault::CannotCopy(shown(&path), shown(&new), error))
     }
 
     fn resize(&mut self, path: &Value, size: &Value) -> Result<(), Fault> {
