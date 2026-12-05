@@ -25,6 +25,7 @@ const TICK: Duration = Duration::from_millis(100);
 const POLL: Duration = Duration::from_millis(10);
 const CHUNK: usize = 65_536;
 const LINE: usize = 8_192;
+const DATAGRAM: usize = 65_536;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Net {
@@ -696,11 +697,11 @@ fn receive(value: &Value, count: &Value, symbols: &mut Symbols, stop: &AtomicBoo
     let (_, open) = opened(value, Some(Holds::Udp))?;
     let count = count_of(count)?;
     let Some(Open::Udp(socket)) = &*open else { unreachable!("a udp handle holds a socket") };
-    let mut packet = vec![0; count.min(CHUNK)];
+    let mut packet = vec![0; DATAGRAM];
     loop {
         match socket.recv_from(&mut packet) {
             Ok((read, from)) => {
-                packet.truncate(read);
+                packet.truncate(read.min(count));
                 let data = (Value::Keyword(symbols.keyword("data")), bytes(&packet));
                 return table([data].into_iter().chain(parts(from, symbols)));
             }
