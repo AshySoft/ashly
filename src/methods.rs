@@ -297,7 +297,7 @@ fn kind_of(value: &Value) -> u64 {
             }
         }
         Value::Comma(_) | Value::CommaAt(_) => 10,
-        Value::Handle(handle) => 13 + handle.kind_code(),
+        Value::Handle(handle) => handle.kind_code(),
         Value::Record(record) => record.made_as.name.address(),
     }
 }

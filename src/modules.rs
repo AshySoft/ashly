@@ -19,7 +19,8 @@ pub(crate) const REGEX: &str = "ashly/regex";
 pub(crate) const NET: &str = "ashly/net";
 pub(crate) const URL: &str = "ashly/url";
 pub(crate) const HTTP: &str = "ashly/http";
-pub const BUILTIN_MODULES: [&str; 9] = [OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP];
+pub(crate) const WEBSOCKET: &str = "ashly/websocket";
+pub const BUILTIN_MODULES: [&str; 10] = [OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET];
 pub(crate) const PACKAGES: &str = "pkg";
 const DEVICES: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2",

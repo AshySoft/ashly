@@ -1545,3 +1545,46 @@ Gives the keys and values of a table or a list of pairs as a form's query string
 (url:query {"q" "elf king" :page 2})                          ; "q=elf+king&page=2"
 (url:query (get (url:parse "?a=1&b=2&a=3") :fields))          ; "a=1&b=2&a=3"
 ```
+
+## ashly/websocket {#websocket}
+
+`ashly/websocket` keeps a conversation open with a web server, where either side sends a message whenever it likes. A message is text or bytes, and a connection is a handle like a socket of [`ashly/net`](#net), so [`net:close`](#net-close) closes it, and it closes by itself once your script no longer uses it. This script greets a chat server and prints what comes back until the server closes the connection:
+
+```text
+(require (ashly websocket))
+(let ((chat (websocket:connect "wss://chat.example.com/room?name=elf")))
+  (websocket:send chat "hello")
+  (let ((message (websocket:receive chat)))
+    (while message
+      (print message)
+      (set message (websocket:receive chat)))))
+```
+
+[`(websocket:connect url)`](#websocket-connect)
+: A connection to a WebSocket server
+
+[`(websocket:send handle data)`](#websocket-send)
+: Sends a message
+
+[`(websocket:receive handle)`](#websocket-send)
+: The next message, or `false` once the server has closed
+
+### `(websocket:connect url)` {#websocket-connect}
+
+Connects to the server the URL names and gives a handle of type `:websocket`. The URL starts with `ws:` or `wss:`, and `wss:` is encrypted with [`net:tls`](#net-tls). If the server won't take a WebSocket at that URL, the error tells what it answered instead.
+
+```ashly
+(require (ashly websocket))                                   ; true
+(websocket:connect "https://example.com/")                    ; error: not a ws or wss URL: "https://example.com/"
+(websocket:connect "ws://127.0.0.1:1/")                       ; error: cannot connect to 127.0.0.1:1: Connection refused (os error 111)
+```
+
+### `(websocket:send handle data)`<br>`(websocket:receive handle)` {#websocket-send}
+
+`websocket:send` sends a string as a text message or a `:uint8` vector as a binary one, and gives it back. `websocket:receive` waits for the next message and gives a string for a text message or a `:uint8` vector for a binary one, however many pieces the server sent it in. Once the server has closed the connection, `websocket:receive` gives `false` each time you ask, so a loop reads until it gets `false`, and sending is an error.
+
+```ashly
+(require (ashly websocket))                                   ; true
+(websocket:send "ws://example.com/" "hello")                  ; error: not of type :websocket: "ws://example.com/"
+(websocket:receive "ws://example.com/")                       ; error: not of type :websocket: "ws://example.com/"
+```

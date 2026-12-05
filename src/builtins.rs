@@ -665,6 +665,12 @@ pub(crate) const URL: [(&str, Builtin); 5] = [
     ("query", Builtin::Url(Url::Query)),
 ];
 
+pub(crate) const WEBSOCKET: [(&str, Builtin); 3] = [
+    ("connect", Builtin::Net(Net::WebsocketConnect)),
+    ("send", Builtin::Net(Net::WebsocketSend)),
+    ("receive", Builtin::Net(Net::WebsocketReceive)),
+];
+
 pub(crate) const MATH: [(&str, Builtin); 13] = [
     ("sin", Builtin::Real(libm::sin, Domain::Every)),
     ("cos", Builtin::Real(libm::cos, Domain::Every)),
@@ -688,12 +694,13 @@ pub(crate) struct Standard {
     pub(crate) constants: &'static [(&'static str, f64)],
 }
 
-pub(crate) const STANDARD: [Standard; 5] = [
+pub(crate) const STANDARD: [Standard; 6] = [
     Standard { module: modules::BITS, home: home(error::BITS), names: &BITS, constants: &[] },
     Standard { module: modules::FILE, home: home(error::FILE), names: &FILE, constants: &[] },
     Standard { module: modules::MATH, home: home(error::MATH), names: &MATH, constants: &[("pi", PI)] },
     Standard { module: modules::NET, home: home(error::NET), names: &NET, constants: &[] },
     Standard { module: modules::URL, home: home(error::URL), names: &URL, constants: &[] },
+    Standard { module: modules::WEBSOCKET, home: home(error::WEBSOCKET), names: &WEBSOCKET, constants: &[] },
 ];
 
 pub(crate) struct Range {
@@ -1106,9 +1113,31 @@ fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
 pub(crate) const WIDTHS: [&str; 9] =
     ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint"];
 
-pub(crate) const TYPES: [&str; 23] = [
-    "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint", "float32", "float64", "string",
-    "symbol", "keyword", "boolean", "list", "table", "fn", "stream", "comma", "socket", "listener", "udp",
+pub(crate) const TYPES: [&str; 24] = [
+    "int8",
+    "int16",
+    "int32",
+    "int64",
+    "uint8",
+    "uint16",
+    "uint32",
+    "uint64",
+    "bigint",
+    "float32",
+    "float64",
+    "string",
+    "symbol",
+    "keyword",
+    "boolean",
+    "list",
+    "table",
+    "fn",
+    "stream",
+    "comma",
+    "socket",
+    "listener",
+    "udp",
+    "websocket",
 ];
 
 pub(crate) const GROUPS: [(&str, &[&str]); 7] = [
@@ -1314,7 +1343,8 @@ fn type_at(value: &Value) -> usize {
         Value::Handle(handle) => match handle.type_name() {
             "socket" => const { named("socket") },
             "listener" => const { named("listener") },
-            _ => const { named("udp") },
+            "udp" => const { named("udp") },
+            _ => const { named("websocket") },
         },
     }
 }

@@ -69,6 +69,7 @@ mod type_groups;
 mod typecase;
 mod url;
 mod vectors;
+mod websocket;
 mod while_loops;
 mod zip;
 

@@ -17,6 +17,10 @@ use crate::value::{Symbol, Symbols, Value};
 use crate::vector::{Element, Item, Vector};
 use crate::writing::pieces;
 
+pub(crate) mod websocket;
+
+use websocket::Websocket;
+
 const TICK: Duration = Duration::from_millis(100);
 const POLL: Duration = Duration::from_millis(10);
 const CHUNK: usize = 65_536;
@@ -43,6 +47,9 @@ pub(crate) enum Net {
     Next,
     Chunk,
     Within,
+    WebsocketConnect,
+    WebsocketSend,
+    WebsocketReceive,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,6 +57,7 @@ enum Holds {
     Socket,
     Listener,
     Udp,
+    Websocket,
 }
 
 pub struct Handle {
@@ -98,12 +106,23 @@ enum Open {
     Socket(Stream, Vec<u8>),
     Listener(TcpListener),
     Udp(UdpSocket),
+    Websocket(Websocket),
 }
 
 enum Stream {
     Plain(TcpStream),
     #[cfg(feature = "tls")]
     Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
+}
+
+impl Stream {
+    fn tcp(&self) -> &TcpStream {
+        match self {
+            Self::Plain(stream) => stream,
+            #[cfg(feature = "tls")]
+            Self::Tls(stream) => &stream.sock,
+        }
+    }
 }
 
 impl Read for Stream {
@@ -137,7 +156,14 @@ impl Write for Stream {
 impl Net {
     pub(crate) fn arity(self) -> (usize, Option<usize>) {
         match self {
-            Self::Close | Self::Accept | Self::Local | Self::Peer | Self::Lookup | Self::Tls => (1, Some(1)),
+            Self::Close
+            | Self::Accept
+            | Self::Local
+            | Self::Peer
+            | Self::Lookup
+            | Self::Tls
+            | Self::WebsocketConnect
+            | Self::WebsocketReceive => (1, Some(1)),
             Self::Send => (4, Some(4)),
             Self::ConnectWithin | Self::Frame => (3, Some(3)),
             _ => (2, Some(2)),
@@ -156,13 +182,8 @@ impl Handle {
         self.within.set(Some(within));
         if let Some(Open::Socket(stream, _)) = &*self.open.borrow() {
             let tick = Some(within.clamp(Duration::from_millis(1), TICK));
-            let tcp = match stream {
-                Stream::Plain(stream) => stream,
-                #[cfg(feature = "tls")]
-                Stream::Tls(stream) => &stream.sock,
-            };
-            tcp.set_read_timeout(tick)?;
-            tcp.set_write_timeout(tick)?;
+            stream.tcp().set_read_timeout(tick)?;
+            stream.tcp().set_write_timeout(tick)?;
         }
         Ok(())
     }
@@ -173,9 +194,10 @@ impl Handle {
 
     pub(crate) fn kind_code(&self) -> u64 {
         match self.holds {
-            Holds::Socket => 0,
-            Holds::Listener => 1,
-            Holds::Udp => 2,
+            Holds::Socket => 13,
+            Holds::Listener => 14,
+            Holds::Udp => 15,
+            Holds::Websocket => 26,
         }
     }
 
@@ -184,6 +206,7 @@ impl Handle {
             Holds::Socket => "socket",
             Holds::Listener => "listener",
             Holds::Udp => "udp",
+            Holds::Websocket => "websocket",
         }
     }
 }
@@ -240,6 +263,9 @@ pub(crate) fn compute(
         (Net::Peer, [socket]) => address(opened(socket, Some(Holds::Socket))?.0.peer, symbols),
         (Net::Lookup, [host]) => lookup(&host_of(host)?, &Wait::of(stop, None)),
         (Net::Tls, [socket]) => tls(socket, stop).map(|()| socket.clone()),
+        (Net::WebsocketConnect, [url]) => websocket::connect(url, stop),
+        (Net::WebsocketSend, [socket, data]) => websocket::send(socket, data, stop),
+        (Net::WebsocketReceive, [socket]) => websocket::receive(socket, stop),
         _ => Err(Fault::ArgumentCount(culprit(name))),
     }
 }
@@ -262,7 +288,7 @@ fn place(host: &str, port: u16) -> String {
 fn handle_of(value: &Value) -> Result<&Handle, Fault> {
     match value {
         Value::Handle(handle) => Ok(handle),
-        other => Err(Fault::NotA(culprit(":socket, :listener or :udp"), culprit(other))),
+        other => Err(Fault::NotA(culprit(":socket, :listener, :udp or :websocket"), culprit(other))),
     }
 }
 
@@ -273,6 +299,7 @@ fn opened(value: &Value, wanted: Option<Holds>) -> Result<(&Handle, RefMut<'_, O
         (other, Some(Holds::Socket)) => return Err(Fault::NotA(culprit(":socket"), culprit(other))),
         (other, Some(Holds::Listener)) => return Err(Fault::NotA(culprit(":listener"), culprit(other))),
         (other, Some(Holds::Udp)) => return Err(Fault::NotA(culprit(":udp"), culprit(other))),
+        (other, Some(Holds::Websocket)) => return Err(Fault::NotA(culprit(":websocket"), culprit(other))),
         (other, None) => return handle_of(other).map(|_| unreachable!("a handle is opened above")),
     };
     let open = handle.open.borrow_mut();
@@ -546,31 +573,34 @@ fn write(value: &Value, data: &Value, stop: &AtomicBool) -> Result<(), Fault> {
     let pieces = pieces(data)?;
     let Some(Open::Socket(stream, _)) = &mut *open else { unreachable!("a socket holds a stream") };
     let wait = Wait::of(stop, handle.within.get());
-    let cannot = || failed(format!("cannot write {}", culprit(value)));
+    sent(stream, &pieces, &wait).map_err(failed(format!("cannot write {}", culprit(value))))?
+}
+
+fn sent(stream: &mut Stream, pieces: &[&[u8]], wait: &Wait<'_>) -> io::Result<Result<(), Fault>> {
     for piece in pieces {
-        let mut left = piece;
+        let mut left = *piece;
         while !left.is_empty() {
             match stream.write(left) {
-                Ok(0) => return Err(cannot()(io::ErrorKind::WriteZero.into())),
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
                 Ok(wrote) => left = &left[wrote..],
-                Err(error) if waiting(&error) => {
-                    if let Some(over) = wait.pause()? {
-                        return Err(cannot()(over));
-                    }
-                }
-                Err(error) => return Err(cannot()(error)),
+                Err(error) if waiting(&error) => match wait.pause() {
+                    Ok(None) => {}
+                    Ok(Some(over)) => return Err(over),
+                    Err(fault) => return Ok(Err(fault)),
+                },
+                Err(error) => return Err(error),
             }
         }
     }
     loop {
         match stream.flush() {
-            Ok(()) => return Ok(()),
-            Err(error) if waiting(&error) => {
-                if let Some(over) = wait.pause()? {
-                    return Err(cannot()(over));
-                }
-            }
-            Err(error) => return Err(cannot()(error)),
+            Ok(()) => return Ok(Ok(())),
+            Err(error) if waiting(&error) => match wait.pause() {
+                Ok(None) => {}
+                Ok(Some(over)) => return Err(over),
+                Err(fault) => return Ok(Err(fault)),
+            },
+            Err(error) => return Err(error),
         }
     }
 }

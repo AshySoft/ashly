@@ -76,20 +76,24 @@ fn line(chunks: &Value) -> Result<Value, Fault> {
 }
 
 fn target(path: &Value, query: &Value) -> Value {
-    let escaped = |value: &Value, more: &str| match value {
-        Value::String(text) => escape(text, more),
+    let text = |value: &Value| match value {
+        Value::String(text) => text.to_string(),
         _ => String::new(),
     };
-    let mut written = escaped(path, "/");
+    Value::String(Rc::new(request_target(&text(path), &text(query))))
+}
+
+pub(crate) fn request_target(path: &str, query: &str) -> String {
+    let mut written = escape(path, "/");
     if written.is_empty() {
         written.push('/');
     }
-    let query = escaped(query, "/?");
+    let query = escape(query, "/?");
     if !query.is_empty() {
         written.push('?');
         written.push_str(&query);
     }
-    Value::String(Rc::new(written))
+    written
 }
 
 fn escape(text: &str, more: &str) -> String {

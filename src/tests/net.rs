@@ -66,7 +66,7 @@ fn hosts_ports_counts_and_handles_are_checked() {
         ("(net:connect 'local 80)", "not of type :string: local", ":type"),
         ("(net:read 3 1)", "not of type :socket: 3", ":type"),
         ("(net:accept (net:udp \"127.0.0.1\" 0))", "not of type :listener: #[udp 127.0.0.1:", ":type"),
-        ("(net:close 3)", "not of type :socket, :listener or :udp: 3", ":type"),
+        ("(net:close 3)", "not of type :socket, :listener, :udp or :websocket: 3", ":type"),
     ] {
         assert!(net(call).contains(wanted), "{call} {}", net(call));
         assert_eq!(kind(call), kind_wanted, "{call}");

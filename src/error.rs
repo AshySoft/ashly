@@ -20,6 +20,7 @@ pub(crate) const REGEX: u32 = 7;
 pub(crate) const NET: u32 = 8;
 pub(crate) const URL: u32 = 9;
 pub(crate) const HTTP: u32 = 10;
+pub(crate) const WEBSOCKET: u32 = 11;
 pub(crate) const PROMPT: u32 = 1 << 31;
 pub(crate) const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
@@ -149,6 +150,7 @@ pub(crate) enum Fault {
     NotAsciiHost(Culprit),
     NotAnEscape(Culprit),
     NotAbsolute(Culprit),
+    NotAWebsocketUrl(Culprit),
     Unrelated(String, String),
     UnclosedClass(String),
     NoInput,
@@ -449,7 +451,8 @@ impl Fault {
             | Self::Encrypted(_)
             | Self::NotAsciiHost(_)
             | Self::NotAnEscape(_)
-            | Self::NotAbsolute(_) => ErrorKind::Value,
+            | Self::NotAbsolute(_)
+            | Self::NotAWebsocketUrl(_) => ErrorKind::Value,
             Self::DivisionByZero
             | Self::NegativePower(_)
             | Self::LogarithmOf(_)
@@ -632,6 +635,7 @@ impl Display for Fault {
             Self::NotAsciiHost(host) => write!(f, "not an ASCII host: {host}"),
             Self::NotAnEscape(escape) => write!(f, "not a percent escape: {escape}"),
             Self::NotAbsolute(url) => write!(f, "not an absolute URL: {url}"),
+            Self::NotAWebsocketUrl(url) => write!(f, "not a ws or wss URL: {url}"),
             Self::Unrelated(path, base) => write!(f, "cannot relate {path} to {base}"),
             Self::UnclosedClass(pattern) => write!(f, "unclosed [ in pattern: {pattern}"),
             Self::CircularLoad(path) => write!(f, "circular load: {path}"),

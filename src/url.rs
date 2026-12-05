@@ -86,7 +86,7 @@ fn split(text: &str) -> Reference {
     reference
 }
 
-fn port_for(scheme: &str) -> Option<u16> {
+pub(crate) fn port_for(scheme: &str) -> Option<u16> {
     match scheme {
         "http" | "ws" => Some(80),
         "https" | "wss" => Some(443),
@@ -95,7 +95,17 @@ fn port_for(scheme: &str) -> Option<u16> {
     }
 }
 
-fn parse(text: &str, symbols: &mut Symbols) -> Result<Value, Fault> {
+pub(crate) struct Located {
+    pub(crate) scheme: String,
+    pub(crate) user: String,
+    pub(crate) host: String,
+    pub(crate) port: Option<u16>,
+    pub(crate) path: String,
+    pub(crate) query: String,
+    pub(crate) fragment: String,
+}
+
+pub(crate) fn located(text: &str) -> Result<Located, Fault> {
     let reference = split(text);
     let scheme = reference.scheme.as_deref().unwrap_or("").to_ascii_lowercase();
     let authority = reference.authority.as_deref().unwrap_or("");
@@ -111,24 +121,35 @@ fn parse(text: &str, symbols: &mut Symbols) -> Result<Value, Fault> {
         return Err(Fault::NotAsciiHost(culprit(Value::String(Rc::new(host)))));
     }
     let port = match port {
-        "" => port_for(&scheme).map_or(Value::False, |port| Value::Integer(port.into())),
+        "" => port_for(&scheme),
         written if written.bytes().all(|digit| digit.is_ascii_digit()) => {
-            let number =
-                written.parse::<u16>().map_err(|_| Fault::NotAPort(culprit(text_value(written.to_owned()))))?;
-            Value::Integer(number.into())
+            Some(written.parse::<u16>().map_err(|_| Fault::NotAPort(culprit(text_value(written.to_owned()))))?)
         }
         written => return Err(Fault::NotAPort(culprit(text_value(written.to_owned())))),
     };
-    let query = reference.query.as_deref().unwrap_or("");
+    Ok(Located {
+        scheme,
+        user: user.to_owned(),
+        host,
+        port,
+        path: reference.path,
+        query: reference.query.unwrap_or_default(),
+        fragment: reference.fragment.unwrap_or_default(),
+    })
+}
+
+fn parse(text: &str, symbols: &mut Symbols) -> Result<Value, Fault> {
+    let located = located(text)?;
+    let fields = fields(&located.query)?;
     let entries = [
-        ("scheme", text_value(scheme)),
-        ("user", text_value(user.to_owned())),
-        ("host", text_value(host)),
-        ("port", port),
-        ("path", text_value(reference.path.clone())),
-        ("query", text_value(query.to_owned())),
-        ("fields", fields(query)?),
-        ("fragment", text_value(reference.fragment.unwrap_or_default())),
+        ("scheme", text_value(located.scheme)),
+        ("user", text_value(located.user)),
+        ("host", text_value(located.host)),
+        ("port", located.port.map_or(Value::False, |port| Value::Integer(port.into()))),
+        ("path", text_value(located.path)),
+        ("query", text_value(located.query)),
+        ("fields", fields),
+        ("fragment", text_value(located.fragment)),
     ];
     let mut table = Table::sized(entries.len());
     for (key, value) in entries {

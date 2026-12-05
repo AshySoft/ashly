@@ -26,6 +26,6 @@ pub(crate) fn bits(count: &Value, name: &Symbol) -> Result<Value, Fault> {
     Ok(value(BigInt::from_bytes_le(Sign::Plus, &bytes)))
 }
 
-fn read(bytes: &mut [u8]) -> Result<(), Fault> {
+pub(crate) fn read(bytes: &mut [u8]) -> Result<(), Fault> {
     getrandom::fill(bytes).map_err(|error| Fault::CannotRead(SOURCE.to_owned(), error.into()))
 }

@@ -1327,7 +1327,7 @@ Each takes one value and tells whether it is of a kind.
 
 ### `(type value)` {#type}
 
-Gives `:float32`, `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:stream`, for [`case`](#case) to choose by, or for a network handle `:socket`, `:listener` or `:udp`, as [`ashly/net`](@/standard-library.md#net) has them. Of a [record](#record) it gives its type's symbol. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
+Gives `:float32`, `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:stream`, for [`case`](#case) to choose by, or for a network handle `:socket`, `:listener`, `:udp` or `:websocket`, as [`ashly/net`](@/standard-library.md#net) and [`ashly/websocket`](@/standard-library.md#websocket) have them. Of a [record](#record) it gives its type's symbol. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
 
 Of an integer it gives the narrowest width that holds it, keeping its sign: `:uint8`, `:uint16` or `:uint32` when it is 0 or more, `:int8`, `:int16` or `:int32` when it is below 0, `:int64` for the rest of the 64-bit range, and `:bigint` past it. It never gives `:uint64`, which is a width for vectors and record fields alone. To ask whether a value is an integer of any size, use [`type?`](#type?) with `:int`.
 
