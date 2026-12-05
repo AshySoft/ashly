@@ -1,0 +1,255 @@
+use std::cell::RefCell;
+use std::fs;
+use std::rc::Rc;
+use std::sync::atomic::Ordering;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::{interpreter, shown};
+
+fn process(text: &str) -> String {
+    shown(interpreter().load(&format!("(require (ashly process))\n{text}")))
+}
+
+fn complaining(text: &str) -> (String, String) {
+    let mut interpreter = interpreter();
+    let errors = Rc::new(RefCell::new(String::new()));
+    let into = Rc::clone(&errors);
+    interpreter.print_errors(move |piece| into.borrow_mut().push_str(piece));
+    let value = shown(interpreter.load(&format!("(require (ashly process))\n{text}")));
+    (value, errors.take())
+}
+
+fn kind(text: &str) -> String {
+    process(&format!("(try {text} (fn (e kind) kind))"))
+}
+
+#[test]
+fn a_command_is_a_list_of_words_naming_a_program() {
+    assert_eq!(process("(process:run ())"), "2:1: no program");
+    assert_eq!(kind("(process:run ())"), ":value");
+    assert_eq!(process("(process:run \"ls\")"), "2:1: not of type :list: \"ls\"");
+    assert_eq!(process("(process:run (list \"ls\" 3))"), "2:1: not of type :string or (vector :uint8): 3");
+    assert_eq!(kind("(process:run (list \"ls\" 3))"), ":type");
+    assert_eq!(process("(process:run (list (string \"a\" (character 0) \"b\")))"), "2:1: holds a NUL: \"a\\u0000b\"");
+}
+
+#[test]
+fn a_program_that_cannot_start_is_a_system_error_naming_it() {
+    let shown = process("(process:run (list \"ashly-no-such-program\"))");
+    assert!(shown.starts_with("2:1: cannot run ashly-no-such-program: "), "{shown}");
+    assert_eq!(kind("(process:run (list \"ashly-no-such-program\"))"), ":system");
+}
+
+#[test]
+fn options_refuse_values_of_other_types() {
+    assert_eq!(
+        process("(process:run (list \"ls\") :input 3)"),
+        "2:1: not of type :string, (vector :uint8) or :process: 3"
+    );
+    assert_eq!(process("(process:run (list \"ls\") :directory 3)"), "2:1: not of type :string or (vector :uint8): 3");
+    assert_eq!(process("(process:run (list \"ls\") :environment (list 1))"), "2:1: not of type :table: (1)");
+}
+
+#[test]
+fn an_environment_names_variables_without_an_equals_sign_or_a_nul() {
+    for name in ["\"\"", "\"A=B\"", "\"A=\""] {
+        let text = format!("(process:run (list \"ls\") :environment {{{name} \"1\"}})");
+        assert_eq!(process(&text), format!("2:1: not a variable name: {name}"));
+        assert_eq!(kind(&text), ":value");
+    }
+    let nul = "(process:run (list \"ls\") :environment {\"A\" (string \"1\" (character 0))})";
+    assert_eq!(process(nul), "2:1: holds a NUL: \"1\\u0000\"");
+    assert_eq!(process("(process:run (list \"ls\") :environment {:a \"1\"})"), "2:1: not of type :string: :a");
+}
+
+#[test]
+fn the_environment_is_a_table_of_strings_read_when_the_module_loads() {
+    let text = "(list (type process:environment) (string? (get process:environment \"PATH\"))
+                      (has-key? process:environment \"ASHLY-NO-SUCH-VARIABLE\")
+                      (every? 'string? (keys process:environment)))";
+    assert_eq!(process(text), "(:table true false true)");
+    assert!(process("(get process:environment \"ASHLY-NO-SUCH-VARIABLE\")").starts_with("2:1: "));
+}
+
+#[cfg(unix)]
+#[test]
+fn run_gives_a_programs_output_and_feeds_it_input() {
+    assert_eq!(process("(process:run (list \"echo\" \"hello world\"))"), "\"hello world\n\"");
+    assert_eq!(process("(process:run (list \"sort\") :input \"b\na\n\")"), "\"a\nb\n\"");
+    assert_eq!(process("(process:run (list \"cat\") :input [:uint8 104 105])"), "\"hi\"");
+    assert_eq!(process("(process:run (list \"cat\"))"), "\"\"");
+    assert_eq!(process("(length (process:run (list \"seq\" \"1\" \"100000\")))"), "588_895");
+}
+
+#[cfg(unix)]
+#[test]
+fn run_raises_for_a_status_other_than_zero_and_wait_never_does() {
+    assert_eq!(process("(process:run (list \"sh\" \"-c\" \"exit 3\"))"), "2:1: sh exited with status 3");
+    assert_eq!(kind("(process:run (list \"sh\" \"-c\" \"exit 3\"))"), ":system");
+    let waited = "(process:wait (process:start (list \"sh\" \"-c\" \"echo out; exit 3\")))";
+    assert_eq!(process(waited), "{:status 3 :output \"out\n\"}");
+    let killed = "(get (process:wait (process:start (list \"sh\" \"-c\" \"kill -9 $$\"))) :status)";
+    assert_eq!(process(killed), "137");
+}
+
+#[cfg(unix)]
+#[test]
+fn output_that_is_not_valid_utf8_is_an_error_naming_its_bytes() {
+    let text = "(process:run (list \"cat\") :input [:uint8 104 255])";
+    assert_eq!(process(text), "2:1: not valid UTF-8: [:uint8 104 255]");
+    assert_eq!(kind(text), ":value");
+    let line = "(next (process:lines (process:start (list \"cat\") :input [:uint8 255 10])))";
+    assert_eq!(process(line), "2:1: not valid UTF-8: [:uint8 255]");
+}
+
+#[cfg(unix)]
+#[test]
+fn lines_streams_output_and_write_feeds_input() {
+    let text = "(let ((p (process:start (list \"cat\"))))
+                  (process:write p \"one\ntwo\n\")
+                  (list (next (process:lines p)) (process:write p [:uint8 51 10]) (next (process:lines p))
+                        (process:wait p) p))";
+    let shown = process(text);
+    assert!(shown.starts_with("(\"one\" [:uint8 51 10] \"two\" {:status 0 :output \"3\n\"} #[closed process "));
+    assert!(shown.ends_with(" cat])"), "{shown}");
+    let ends = "(let ((cr (character 13))) (collect (process:lines (process:start (list \"cat\") :input (string \"a\" cr \"\nb\n\nc\")))))";
+    assert_eq!(process(ends), "(\"a\" \"b\" \"\" \"c\")");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_process_given_input_takes_no_writes_and_a_closed_input_fails_a_write() {
+    let given = "(process:write (process:start (list \"cat\") :input \"x\") \"y\")";
+    assert!(process(given).contains(": input given at start: #[process "), "{}", process(given));
+    assert_eq!(kind(given), ":value");
+    let closed = "(let ((p (process:start (list \"sh\" \"-c\" \"exec 0<&-; echo closed; sleep 5\"))))
+                    (next (process:lines p))
+                    (process:write p \"x\"))";
+    assert!(process(closed).contains(": cannot write to #[process "), "{}", process(closed));
+    assert_eq!(kind(closed), ":system");
+}
+
+#[cfg(unix)]
+#[test]
+fn input_given_a_process_pipes_its_output_in() {
+    assert_eq!(
+        process("(process:run (list \"sort\") :input (process:start (list \"printf\" \"b\na\n\")))"),
+        "\"a\nb\n\""
+    );
+    assert_eq!(process("(process:run (list \"head\" \"-1\") :input (process:start (list \"yes\")))"), "\"y\n\"");
+    let waited = "(let ((p (process:start (list \"sh\" \"-c\" \"echo a; exit 4\"))))
+                    (list (process:run (list \"cat\") :input p) (process:wait p)))";
+    assert_eq!(process(waited), "(\"a\n\" {:status 4 :output \"\"})");
+    let read = "(let ((p (process:start (list \"printf\" \"a\nb\n\")))) (next (process:lines p)) (process:start (list \"cat\") :input p))";
+    assert!(process(read).contains(": its output has been read: #[process "), "{}", process(read));
+    let again = "(let ((p (process:start (list \"echo\")))) (process:start (list \"cat\") :input p) (process:start (list \"cat\") :input p))";
+    assert!(process(again).contains(": its output goes to another process: "), "{}", process(again));
+    let lines = "(let ((p (process:start (list \"echo\"))) (q (process:start (list \"cat\") :input p))) (list q (next (process:lines p))))";
+    assert!(process(lines).contains(": its output goes to another process: "), "{}", process(lines));
+    assert_eq!(kind(lines), ":value");
+}
+
+#[cfg(unix)]
+#[test]
+fn error_output_is_written_where_os_print_error_writes_as_it_arrives() {
+    let text = "(process:run (list \"sh\" \"-c\" \"echo first >&2; echo out; printf second >&2\"))";
+    assert_eq!(complaining(text), ("\"out\n\"".to_owned(), "first\nsecond".to_owned()));
+    let failed = complaining("(process:run (list \"sh\" \"-c\" \"echo why >&2; exit 1\"))");
+    assert_eq!(failed, ("2:1: sh exited with status 1".to_owned(), "why\n".to_owned()));
+    let streamed = "(let ((p (process:start (list \"sh\" \"-c\" \"echo a >&2; echo b; read x; echo c >&2\"))))
+                      (list (next (process:lines p)) (process:wait p)))";
+    assert_eq!(complaining(streamed), ("(\"b\" {:status 0 :output \"\"})".to_owned(), "a\nc\n".to_owned()));
+    let broken = "(process:run (list \"sh\" \"-c\" \"printf 'a\\\\377b' >&2\"))";
+    assert_eq!(complaining(broken).1, "a\u{FFFD}b");
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_is_the_programs_working_directory_and_a_relative_program_is_found_from_it() {
+    let directory = std::env::temp_dir().join(format!("ashly-process-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let script = directory.join("here.sh");
+    fs::write(&script, "#!/bin/sh\npwd\n").unwrap();
+    fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let real = fs::canonicalize(&directory).unwrap().display().to_string();
+    let path = directory.display().to_string();
+    let text = format!(
+        "(list (process:run (list \"pwd\" \"-P\") :directory \"{path}\") (process:run (list \"./here.sh\") :directory \"{path}\"))"
+    );
+    let shown = process(&text);
+    fs::remove_dir_all(&directory).unwrap();
+    assert!(shown.starts_with(&format!("(\"{real}\n\" ")), "{shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn environment_replaces_the_programs_whole_environment() {
+    assert_eq!(process("(process:run (list \"/usr/bin/env\") :environment {\"A\" \"1\"})"), "\"A=1\n\"");
+    let added = "(process:run (list \"sh\" \"-c\" \"echo $ASHLY_ADDED$HOME\") :environment (with process:environment {\"ASHLY_ADDED\" \"x\"}))";
+    assert_eq!(process(added), format!("\"x{}\n\"", std::env::var("HOME").unwrap_or_default()));
+    assert_eq!(process("(process:run (list \"/usr/bin/env\") :environment {})"), "\"\"");
+}
+
+#[cfg(unix)]
+#[test]
+fn kill_ends_a_program_and_closes_its_process_however_often_it_is_called() {
+    let text = "(let ((p (process:start (list \"sleep\" \"30\")))) (list (process:kill p) (process:kill p) (type p) (= p p) p))";
+    let shown = process(text);
+    assert!(shown.starts_with("(() () :process true #[closed process "), "{shown}");
+    let waited = "(let ((p (process:start (list \"sleep\" \"30\")))) (process:kill p) (process:wait p))";
+    assert!(process(waited).contains(": closed: #[closed process "), "{}", process(waited));
+    assert_eq!(process("(process:wait 3)"), "2:1: not of type :process: 3");
+}
+
+#[cfg(unix)]
+fn alive(id: &str) -> bool {
+    std::process::Command::new("kill").args(["-0", id]).stderr(std::process::Stdio::null()).status().unwrap().success()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_process_nothing_holds_is_killed_and_a_defer_keeps_one_running() {
+    let mut interpreter = interpreter();
+    let text = "(require (ashly process))
+                (let ((dropped (process:start (list \"sleep\" \"30\"))))
+                  (string dropped))";
+    let shown = interpreter.load(text).unwrap().to_string();
+    let id = shown.split(' ').nth(1).unwrap().to_owned();
+    assert!(!alive(&id), "{shown}");
+    let kept = "(let ((p (process:start (list \"sleep\" \"30\"))))
+                  (defer (process:kill p))
+                  (process:run (list \"kill\" \"-0\" (string (nth (split (string p)) 1)))))";
+    assert_eq!(interpreter.load(kept).unwrap().to_string(), "\"\"");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stop_ends_a_wait_on_a_program_and_kills_runs() {
+    for text in [
+        "(process:run (list \"sleep\" \"30\"))",
+        "(next (process:lines (process:start (list \"sleep\" \"30\"))))",
+        "(process:wait (process:start (list \"sleep\" \"30\")))",
+        "(let ((p (process:start (list \"sleep\" \"30\")))) (process:write p (fill :uint8 1000000)))",
+        "(process:run (list \"yes\"))",
+    ] {
+        let mut interpreter = interpreter();
+        let flag = interpreter.stop_flag();
+        let started = Instant::now();
+        let shown = thread::scope(|scope| {
+            scope.spawn(move || {
+                thread::sleep(Duration::from_millis(150));
+                flag.store(true, Ordering::Relaxed);
+            });
+            shown(interpreter.load(&format!("(require (ashly process))\n{text}")))
+        });
+        assert!(shown.ends_with(": stopped"), "{text} {shown}");
+        assert!(started.elapsed() < Duration::from_secs(2), "{text} {:?}", started.elapsed());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_programs_status_is_its_exit_code_on_windows() {
+    assert_eq!(process("(get (process:wait (process:start (list \"cmd\" \"/c\" \"exit 3\"))) :status)"), "3");
+}

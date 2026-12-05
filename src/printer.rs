@@ -199,6 +199,7 @@ impl Value {
                 Self::String(string) => quoted_string(string, f),
                 Self::Function(function) => write_function(function, f),
                 Self::Handle(handle) => write!(f, "{handle}"),
+                Self::Process(process) => write!(f, "{process}"),
                 Self::Comma(operand) => {
                     pending.push(Piece::Value(&operand.first));
                     match &operand.first {

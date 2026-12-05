@@ -21,6 +21,7 @@ pub(crate) const NET: u32 = 8;
 pub(crate) const URL: u32 = 9;
 pub(crate) const HTTP: u32 = 10;
 pub(crate) const WEBSOCKET: u32 = 11;
+pub(crate) const PROCESS: u32 = 12;
 pub(crate) const PROMPT: u32 = 1 << 31;
 pub(crate) const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
@@ -151,6 +152,14 @@ pub(crate) enum Fault {
     NotAnEscape(Culprit),
     NotAbsolute(Culprit),
     NotAWebsocketUrl(Culprit),
+    NoProgram,
+    HoldsNul(Culprit),
+    NotAVariableName(Culprit),
+    InputGiven(Culprit),
+    OutputPiped(Culprit),
+    OutputRead(Culprit),
+    Program(String, io::Error),
+    ExitedWith(String, i64),
     Unrelated(String, String),
     UnclosedClass(String),
     NoInput,
@@ -452,7 +461,13 @@ impl Fault {
             | Self::NotAsciiHost(_)
             | Self::NotAnEscape(_)
             | Self::NotAbsolute(_)
-            | Self::NotAWebsocketUrl(_) => ErrorKind::Value,
+            | Self::NotAWebsocketUrl(_)
+            | Self::NoProgram
+            | Self::HoldsNul(_)
+            | Self::NotAVariableName(_)
+            | Self::InputGiven(_)
+            | Self::OutputPiped(_)
+            | Self::OutputRead(_) => ErrorKind::Value,
             Self::DivisionByZero
             | Self::NegativePower(_)
             | Self::LogarithmOf(_)
@@ -477,6 +492,8 @@ impl Fault {
             | Self::CannotRename(..)
             | Self::CannotCopy(..)
             | Self::Network(..)
+            | Self::Program(..)
+            | Self::ExitedWith(..)
             | Self::NoInput => ErrorKind::System,
             Self::Stopped | Self::Exit(_) => ErrorKind::Stopped,
             Self::InField(fault, _) => fault.kind(),
@@ -580,7 +597,7 @@ pub(crate) const fn home(source: u32) -> usize {
 }
 
 pub(crate) const fn is_core(source: u32) -> bool {
-    matches!(source, CORE_SOURCE | OS | RANDOM | FILE | REGEX | NET | HTTP)
+    matches!(source, CORE_SOURCE | OS | RANDOM | FILE | REGEX | NET | HTTP | PROCESS)
 }
 
 pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {
@@ -627,7 +644,7 @@ impl Display for Fault {
             Self::AbsolutePart(part) => write!(f, "absolute after the first part: {part}"),
             Self::NoName(path) => write!(f, "no name: {path}"),
             Self::NoParent(path) => write!(f, "no parent: {path}"),
-            Self::Network(what, error) => write!(f, "{what}: {error}"),
+            Self::Network(what, error) | Self::Program(what, error) => write!(f, "{what}: {error}"),
             Self::NotAPort(port) => write!(f, "not a port: {port}"),
             Self::Closed(handle) => write!(f, "closed: {handle}"),
             Self::NotNamed(socket) => write!(f, "not connected by net:connect: {socket}"),
@@ -636,6 +653,13 @@ impl Display for Fault {
             Self::NotAnEscape(escape) => write!(f, "not a percent escape: {escape}"),
             Self::NotAbsolute(url) => write!(f, "not an absolute URL: {url}"),
             Self::NotAWebsocketUrl(url) => write!(f, "not a ws or wss URL: {url}"),
+            Self::NoProgram => f.write_str("no program"),
+            Self::HoldsNul(word) => write!(f, "holds a NUL: {word}"),
+            Self::NotAVariableName(name) => write!(f, "not a variable name: {name}"),
+            Self::InputGiven(process) => write!(f, "input given at start: {process}"),
+            Self::OutputPiped(process) => write!(f, "its output goes to another process: {process}"),
+            Self::OutputRead(process) => write!(f, "its output has been read: {process}"),
+            Self::ExitedWith(program, status) => write!(f, "{program} exited with status {status}"),
             Self::Unrelated(path, base) => write!(f, "cannot relate {path} to {base}"),
             Self::UnclosedClass(pattern) => write!(f, "unclosed [ in pattern: {pattern}"),
             Self::CircularLoad(path) => write!(f, "circular load: {path}"),

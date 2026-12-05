@@ -20,7 +20,8 @@ pub(crate) const NET: &str = "ashly/net";
 pub(crate) const URL: &str = "ashly/url";
 pub(crate) const HTTP: &str = "ashly/http";
 pub(crate) const WEBSOCKET: &str = "ashly/websocket";
-pub const BUILTIN_MODULES: [&str; 10] = [OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET];
+pub(crate) const PROCESS: &str = "ashly/process";
+pub const BUILTIN_MODULES: [&str; 11] = [OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS];
 pub(crate) const PACKAGES: &str = "pkg";
 const DEVICES: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2",
@@ -184,6 +185,7 @@ pub fn core_text(module: &str) -> Option<&'static str> {
         HTTP => Some(include_str!("ash/http.ash")),
         RANDOM => Some(include_str!("ash/random.ash")),
         REGEX => Some(include_str!("ash/regex.ash")),
+        PROCESS => Some(include_str!("ash/process.ash")),
         _ => None,
     }
 }

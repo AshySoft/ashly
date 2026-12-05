@@ -24,6 +24,7 @@ use crate::outside::Read;
 use crate::path::{get_along, has_along, has_key};
 use crate::pathnames::Pathname;
 use crate::printer::{Ungrouped, culprit};
+use crate::process::Program;
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
 use crate::regex::Scan;
@@ -171,6 +172,7 @@ pub(crate) enum Builtin {
     Recase(fn(&str) -> String),
     Text(fn(&str) -> bool),
     Hosted(u32),
+    Process(Program),
 }
 
 #[derive(Clone, Copy)]
@@ -240,6 +242,10 @@ impl Builtin {
             "http-target" => Self::Http(Http::Target),
             "http-date" => Self::Http(Http::Date),
             "net-within" => Self::Net(Net::Within),
+            "process-run" => Self::Process(Program::Run),
+            "process-start" => Self::Process(Program::Start),
+            "process-line" => Self::Process(Program::Line),
+            "process-environment" => Self::Process(Program::Environment),
             "regex-find" => Self::Regex(Scan::Find),
             "regex-find-all" => Self::Regex(Scan::FindAll),
             "regex-split" => Self::Regex(Scan::Split),
@@ -461,6 +467,7 @@ impl Builtin {
             Self::Net(net) => net.arity(),
             Self::Url(url) => url.arity(),
             Self::Http(http) => http.arity(),
+            Self::Process(program) => program.arity(),
             _ => return None,
         })
     }
@@ -676,6 +683,12 @@ pub(crate) const WEBSOCKET: [(&str, Builtin); 3] = [
     ("receive", Builtin::Net(Net::WebsocketReceive)),
 ];
 
+pub(crate) const PROCESS: [(&str, Builtin); 3] = [
+    ("write", Builtin::Process(Program::Write)),
+    ("wait", Builtin::Process(Program::Wait)),
+    ("kill", Builtin::Process(Program::Kill)),
+];
+
 pub(crate) const MATH: [(&str, Builtin); 13] = [
     ("sin", Builtin::Real(libm::sin, Domain::Every)),
     ("cos", Builtin::Real(libm::cos, Domain::Every)),
@@ -699,13 +712,14 @@ pub(crate) struct Standard {
     pub(crate) constants: &'static [(&'static str, f64)],
 }
 
-pub(crate) const STANDARD: [Standard; 6] = [
+pub(crate) const STANDARD: [Standard; 7] = [
     Standard { module: modules::BITS, home: home(error::BITS), names: &BITS, constants: &[] },
     Standard { module: modules::FILE, home: home(error::FILE), names: &FILE, constants: &[] },
     Standard { module: modules::MATH, home: home(error::MATH), names: &MATH, constants: &[("pi", PI)] },
     Standard { module: modules::NET, home: home(error::NET), names: &NET, constants: &[] },
     Standard { module: modules::URL, home: home(error::URL), names: &URL, constants: &[] },
     Standard { module: modules::WEBSOCKET, home: home(error::WEBSOCKET), names: &WEBSOCKET, constants: &[] },
+    Standard { module: modules::PROCESS, home: home(error::PROCESS), names: &PROCESS, constants: &[] },
 ];
 
 pub(crate) struct Range {
@@ -1118,7 +1132,7 @@ fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
 pub(crate) const WIDTHS: [&str; 9] =
     ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint"];
 
-pub(crate) const TYPES: [&str; 24] = [
+pub(crate) const TYPES: [&str; 25] = [
     "int8",
     "int16",
     "int32",
@@ -1143,6 +1157,7 @@ pub(crate) const TYPES: [&str; 24] = [
     "listener",
     "udp",
     "websocket",
+    "process",
 ];
 
 pub(crate) const GROUPS: [(&str, &[&str]); 7] = [
@@ -1351,6 +1366,7 @@ fn type_at(value: &Value) -> usize {
             "udp" => const { named("udp") },
             _ => const { named("websocket") },
         },
+        Value::Process(_) => const { named("process") },
     }
 }
 
@@ -1539,6 +1555,7 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
         (Value::String(left), Value::String(right)) => same_text(left, right),
         (Value::Function(left), Value::Function(right)) => Rc::ptr_eq(left, right),
         (Value::Handle(left), Value::Handle(right)) => Rc::ptr_eq(left, right),
+        (Value::Process(left), Value::Process(right)) => Rc::ptr_eq(left, right),
         _ => number(left).zip(number(right)).is_some_and(|(left, right)| order(left, right).is_eq()),
     }
 }

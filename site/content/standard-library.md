@@ -1208,6 +1208,143 @@ Every path here is written with `/` between its parts, so on Windows `C:\Users\e
 (= os:module-path os:runner-dir)    ; true
 ```
 
+## ashly/process {#process}
+
+`ashly/process` runs other programs and reads your environment variables. You give a program as a list of words, its name and then its arguments. No shell reads them, so a word holding spaces or quotes stays one argument. [`process:run`](#process-run) runs a program to its end and gives you its output, and [`process:start`](#process-start) gives you a handle on a running program, which you read from and write to as it runs:
+
+```ashly-repl
+user> (require (ashly process))
+true
+user> (process:run (list "printf" "%s and %s" "salt" "pepper"))
+"salt and pepper"
+user> (process:run (list "sort") :input "pear\napple\n")
+"apple
+pear
+"
+user> (const p (process:start (list "cat")))
+p
+user> (process:write p "hello\n")
+"hello
+"
+user> (next (process:lines p))
+"hello"
+user> (process:wait p)
+{:status 0 :output ""}
+```
+
+[`(process:run command :input false :directory false :environment false)`](#process-run)
+: Runs a program to its end and gives its output
+
+[`(process:start command :input false :directory false :environment false)`](#process-start)
+: A handle on a running program
+
+[`(process:lines process)`](#process-lines)
+: A stream of a program's output lines
+
+[`(process:write process data)`](#process-write)
+: Writes to a program's input
+
+[`(process:wait process)`](#process-wait)
+: Waits for a program to end and gives its status and the rest of its output
+
+[`(process:kill process)`](#process-kill)
+: Ends a program at once
+
+[`process:environment`](#process-environment)
+: Your environment variables
+
+A program's name without a `/` is looked up on your `PATH`. `run` and `start` take three options. `:input` is a string or a `:uint8` vector to give the program as its input, or a process from `start`, whose output then goes straight into this program's input as a shell's `|` sends it. `:directory` is the directory the program runs in, and a program named with a relative path, as `./build.sh`, is found from there. `:environment` is a table of variable names and values that the program gets in place of your whole environment, so `(with process:environment {"CC" "clang"})` gives it yours with one more.
+
+What a program writes to its standard error shows on yours as it writes it, so a build's warnings and progress appear while it runs. A program's status is the number it exits with, 0 when it worked. On Linux, macOS and the BSDs, a program killed by a signal has the status a shell reports for it, 128 and the signal's number.
+
+A process is a handle, as a socket from [`ashly/net`](#net) is, and prints as its type, the system's id for it and its program, as `#[process 4242 cat]`. When nothing will use a process again, its program is killed, so end each one you start with [`process:wait`](#process-wait), or keep it running until the code around it ends with `(defer (process:kill p))`. Every call that waits on a program ends when you stop the script, and the program `run` waits on is killed then. Ctrl-C stops a script that `ashly` runs, so its deferred forms run before it ends, and a second Ctrl-C ends it at once.
+
+### `(process:run command :input false :directory false :environment false)` {#process-run}
+
+Runs the program to its end and gives what it wrote to its standard output as a string. A program that ends with a status other than 0 is an error naming it and its status, so a failure is never missed. When you expect a failure, as from `grep` finding nothing, use [`process:start`](#process-start) and [`process:wait`](#process-wait), which give you the status. Output that isn't UTF-8 is an error. Its input is empty unless `:input` gives one.
+
+```ashly
+(require (ashly process))                                        ; true
+(process:run (list "printf" "%s-%s" "a b" "c"))                   ; "a b-c"
+(process:run (list "tr" "a-z" "A-Z") :input "loud")               ; "LOUD"
+(process:run (list "sh" "-c" "exit 3"))                           ; error: sh exited with status 3
+(process:run (list "no-such-program"))                           ; error: cannot run no-such-program: No such file or directory (os error 2)
+(process:run (list "head" "-c" "3") :input (process:start (list "printf" "abcdef")))   ; "abc"
+```
+
+### `(process:start command :input false :directory false :environment false)` {#process-start}
+
+Starts the program and gives a process, a handle on it while it runs beside your script. Read its output with [`process:lines`](#process-lines), write to its input with [`process:write`](#process-write) unless `:input` gave it one, and end it with [`process:wait`](#process-wait) or [`process:kill`](#process-kill). Output you haven't read waits for you, and a program that writes more than its pipe holds waits until you read some.
+
+```ashly
+(require (ashly process))                                        ; true
+(type (process:start (list "printf" "hi")))                     ; :process
+(let ((p (process:start (list "printf" "one\ntwo"))))
+  (collect (process:lines p)))                                  ; ("one" "two")
+```
+
+### `(process:lines process)` {#process-lines}
+
+Gives a [stream](@/core-reference.md#streams) of the program's output lines, each without the `\n` or `\r\n` that ends it, reading each line only when you ask for it. The stream ends when the program's output ends. The output of a process given to another program's `:input` goes there, so reading it here is an error.
+
+```ashly
+(require (ashly process))                                        ; true
+(let ((p (process:start (list "printf" "a\nb\n\nc"))))
+  (collect (process:lines p)))                                  ; ("a" "b" "" "c")
+```
+
+### `(process:write process data)` {#process-write}
+
+Writes all of the data, a string as its UTF-8 bytes or a `:uint8` vector, to the program's input, and gives it back. It waits until the program has taken it. [`process:wait`](#process-wait) ends the input, so a program that reads to the end of its input, as `sort` does, answers once you wait for it.
+
+```ashly
+(require (ashly process))                                        ; true
+(let ((p (process:start (list "tr" "a-z" "A-Z"))))
+  (process:write p "pear ")
+  (process:write p "apple")
+  (get (process:wait p) :output))                               ; "PEAR APPLE"
+(try (process:write (process:start (list "cat") :input "given") "more")
+     (fn (e kind) kind))                                        ; :value
+```
+
+### `(process:wait process)` {#process-wait}
+
+Ends the program's input, waits for it to end and gives a table of its `:status` and its `:output`, whatever of it you haven't read. It never raises an error for a status, so it's how you run a program that may fail. Waiting closes the process.
+
+```ashly
+(require (ashly process))                                        ; true
+(process:wait (process:start (list "sh" "-c" "printf out; exit 3")))   ; {:status 3 :output "out"}
+(let ((p (process:start (list "printf" "one\ntwo"))))
+  (next (process:lines p))
+  (process:wait p))                                             ; {:status 0 :output "two"}
+```
+
+### `(process:kill process)` {#process-kill}
+
+Ends the program at once if it's still running, closes the process and gives `()`. Killing a closed process does nothing, so [`defer`](@/core-reference.md#defer) and a wait or kill of your own may both end one, while reading from or writing to a closed process is an error.
+
+```ashly
+(require (ashly process))                                        ; true
+(let ((p (process:start (list "sleep" "30"))))
+  (defer (process:kill p))
+  (process:kill p)
+  (type p))                                                     ; :process
+(let ((p (process:start (list "sleep" "30"))))
+  (process:kill p)
+  (try (process:wait p) (fn (e kind) kind)))                    ; :value
+```
+
+### `process:environment` {#process-environment}
+
+A table of your environment variables, their names to their values as strings, read when `ashly/process` loads. A variable that isn't set is an error to [`get`](@/core-reference.md#get), and [`has-key?`](@/core-reference.md#has-key?) tells you whether one is. On Windows the names are in capitals, since Windows ignores their case, so `"PATH"` finds your path everywhere.
+
+```ashly
+(require (ashly process))                                        ; true
+(string? (get process:environment "PATH"))                      ; true
+(has-key? process:environment "NO_SUCH_VARIABLE")               ; false
+(process:run (list "sh" "-c" "printf $GREETING") :environment {"GREETING" "hi"})   ; "hi"
+```
+
 ## ashly/random {#random}
 
 `ashly/random` draws random numbers from a generator you make with a seed, and the same seed gives the same numbers on every run. The generator is xoshiro256++, which is fast and good enough for games and simulations. For secrets, use [`os:urandom`](#urandom) instead.

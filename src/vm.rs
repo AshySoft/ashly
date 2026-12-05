@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{iter, mem};
 
 use crate::analyzer::items;
@@ -19,6 +19,7 @@ use crate::modules;
 use crate::numbers::{Precision, folded, is_integer, reckoned, step, widened};
 use crate::path::{self, along};
 use crate::printer::{Viewing, culprit, shown_print};
+use crate::process;
 use crate::reader::is_symbol;
 use crate::record::Record;
 use crate::sleep::{duration, sleep};
@@ -1418,24 +1419,8 @@ impl Interpreter {
                 let Value::String(end) = &end else { return Err(self.fail(Fault::NotAString(culprit(&end)))) };
                 let _viewing = Viewing::new(Some(self.view(self.calling())));
                 let place = if standard == StandardStream::Error { &mut self.errors } else { &mut self.output };
-                match place {
-                    Some(Printed { into, screen: true }) => {
-                        if let Some(left) = self.left {
-                            let (shown, rest) = shown_print(&value, end, left);
-                            into(&shown);
-                            self.left = rest;
-                        }
-                    }
-                    Some(Printed { into, screen: false }) => {
-                        let mut pieces = Pieces { text: String::new(), output: &mut **into, stop: &self.stop };
-                        let printed = text_into(&mut pieces, &value).and_then(|()| pieces.write_str(end));
-                        pieces.send();
-                        if printed.is_err() {
-                            self.stop.store(false, Ordering::Relaxed);
-                            return Err(self.fail(Fault::Stopped));
-                        }
-                    }
-                    None => {}
+                if let Err(kind) = printed(place, &mut self.left, &self.stop, &value, end) {
+                    return Err(self.fail(kind));
                 }
                 self.machine.stack.push(value);
             }
@@ -1755,6 +1740,11 @@ impl Interpreter {
     }
 
     fn computing(&mut self, builtin: Builtin, name: &Symbol, start: usize) -> Result<Value, Fault> {
+        if let Builtin::Process(program) = builtin {
+            let Self { machine, symbols, errors, left, stop, .. } = self;
+            let mut say = |text: &str| printed(errors, left, stop, &Value::String(Rc::new(text.to_owned())), "");
+            return process::compute(program, name, &machine.stack[start..], symbols, stop, &mut say);
+        }
         let arguments = &mut self.machine.stack[start..];
         if !builtin.prints() {
             return computed(builtin, name, arguments, &mut self.symbols, &mut self.outside);
@@ -2317,4 +2307,33 @@ fn written(parts: Vec<Value>, shorthand: bool) -> Value {
     let first = parts.next().expect("a form is built with its operator");
     let rest = parts.rfold(Value::Empty, |rest, first| Value::cons(first, rest, None));
     Value::placed(first, rest, if shorthand { Spot::Built } else { Spot::Nowhere })
+}
+
+fn printed(
+    place: &mut Option<Printed>,
+    left: &mut Option<usize>,
+    stop: &AtomicBool,
+    value: &Value,
+    end: &str,
+) -> Result<(), Fault> {
+    match place {
+        Some(Printed { into, screen: true }) => {
+            if let Some(room) = *left {
+                let (shown, rest) = shown_print(value, end, room);
+                into(&shown);
+                *left = rest;
+            }
+        }
+        Some(Printed { into, screen: false }) => {
+            let mut pieces = Pieces { text: String::new(), output: &mut **into, stop };
+            let written = text_into(&mut pieces, value).and_then(|()| pieces.write_str(end));
+            pieces.send();
+            if written.is_err() {
+                stop.store(false, Ordering::Relaxed);
+                return Err(Fault::Stopped);
+            }
+        }
+        None => {}
+    }
+    Ok(())
 }

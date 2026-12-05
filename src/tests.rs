@@ -45,6 +45,7 @@ mod paths;
 mod patterns;
 mod printer;
 mod printing_symbols;
+mod process;
 mod put;
 mod random;
 mod reader;
