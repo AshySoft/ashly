@@ -42,6 +42,8 @@ Hail, elf king
 2
 ```
 
+`ashly --help` lists the rest of its options.
+
 Most of the time you'll work at the REPL, which `--repl` starts. It shows a prompt, runs each entry you type and prints its value:
 
 ```ashly-repl

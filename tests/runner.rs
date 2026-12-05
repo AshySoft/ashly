@@ -45,18 +45,29 @@ fn served(options: &[&str], requests: &[&str]) -> Output {
 
 #[test]
 fn the_server_talks_over_standard_input_and_output_and_nothing_else_reaches_its_output() {
-    let served = served(&["--server", "-e", "(print 'loaded) (first ())"], &[r#"(:entry 1 "(+ 1 2)")"#]);
+    let served = served(&["--server"], &[r#"(:entry 1 "(print 'entered) (+ 1 2)")"#]);
     assert!(served.status.success(), "{:?}", served.status);
-    let messages = ["(:output \"loaded\n\")", r#"(:ok 1 ("3" 0))"#].map(framed).concat();
+    let messages = ["(:output \"entered\n\")", r#"(:ok 1 ("3" 0))"#].map(framed).concat();
     assert_eq!(String::from_utf8(served.stdout).expect("messages are text"), messages);
-    assert!(String::from_utf8_lossy(&served.stderr).ends_with("first of ()\n"));
+    assert!(served.stderr.is_empty());
 }
 
 #[test]
 fn a_disassembly_reaches_the_editor_as_printed_text() {
-    let served = served(&["--disassemble", "--server", "-e", "1"], &[]);
+    let served = served(&["--disassemble", "--server"], &[r#"(:entry 1 "1")"#]);
     let output = String::from_utf8(served.stdout).expect("messages are text");
     assert!(output.starts_with("000") && output[8..].starts_with("(:output \""), "{output}");
+}
+
+#[test]
+fn help_prints_on_standard_output_and_no_words_print_it_as_a_mistake() {
+    let asked = Command::new(ASHLY).arg("--help").output().expect("ashly runs");
+    assert!(asked.status.success(), "{:?}", asked.status);
+    let help = String::from_utf8(asked.stdout).expect("ashly prints text");
+    assert!(help.starts_with("ashly runs Ashly scripts") && help.contains("\nOptions:\n"), "{help}");
+    let bare = Command::new(ASHLY).output().expect("ashly runs");
+    assert_eq!(bare.status.code(), Some(1));
+    assert_eq!(String::from_utf8(bare.stderr).expect("ashly prints text"), help);
 }
 
 #[test]

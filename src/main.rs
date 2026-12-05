@@ -19,6 +19,8 @@ static ALLOCATOR: MiMalloc = MiMalloc;
 
 const DEPTH_LIMIT: usize = 100_000;
 const DISASSEMBLE: &str = "--disassemble";
+const HELP: &str = "--help";
+const HELP_SHORT: &str = "-h";
 const PASSED: &str = "--";
 const REPL: &str = "--repl";
 const MODULE_PATH: &str = "--module-path";
@@ -28,7 +30,32 @@ const STACK: usize = 8 * 1024 * 1024;
 const TEXT: &str = "-e";
 const VERSION: &str = "--version";
 const VARIABLE: &str = "ASHLY_MODULE_PATH";
-const USAGE: &str = "usage: ashly [--disassemble] [-M | --module-path <directory>] (--repl | --server | <file.ash> | -e <forms>)... [-- <argument>...]\n       ashly --version";
+const USAGE: &str = "Usage:
+  ashly [options] (<file.ash> | -e <forms> | --repl)... [-- <argument>...]
+  ashly [options] --server [-- <argument>...]
+  ashly --version | --help";
+const ABOUT: &str = "ashly runs Ashly scripts, gives you a REPL, or serves your editor.";
+const OPTIONS: &str = "Options:
+  -e <forms>                     Run the forms as text of the user module
+  --repl                         Read entries at a prompt once the files and texts have loaded
+  --server                       Serve the editor that started ashly over standard input and output
+  -M, --module-path <directory>  Find packages in <directory> in place of the module path
+  --disassemble                  Print the bytecode of each form loaded in place of its value
+  --version                      Print the version of ashly
+  -h, --help                     Print this help
+  -- <argument>...               Pass the words after it to the scripts, which os:arguments gives
+
+Files and -e texts load in the order given, and --repl may stand anywhere among
+them. -M and --disassemble come before the first of them.
+
+Environment:
+  ASHLY_MODULE_PATH  The module path when -M names none, else ashly/modules in
+                     your data directory, as ~/.local/share/ashly/modules on Linux";
+
+enum Command {
+    Run(Program),
+    Help,
+}
 
 struct Program {
     disassembles: bool,
@@ -67,7 +94,7 @@ fn started() -> Result<String, String> {
     if words == [VERSION] {
         return Ok(format!("ashly {}\n", env!("ASHLY_VERSION")));
     }
-    let program = read(words, env::var_os(VARIABLE))?;
+    let Command::Run(program) = read(words, env::var_os(VARIABLE))? else { return Ok(help()) };
     match (program.serves, program.converses) {
         (true, _) => serve(&program),
         (false, true) => converse(&program),
@@ -94,12 +121,7 @@ fn converse(program: &Program) -> Result<String, String> {
 fn serve(program: &Program) -> Result<String, String> {
     let mut interpreter = interpreter(program, true);
     let served = Served { disassembles: program.disassembles };
-    let loading = |interpreter: &mut Interpreter| {
-        if let Err(error) = load(interpreter, &program.sources) {
-            eprintln!("{error}");
-        }
-    };
-    server::serve(&mut interpreter, &served, loading).map_err(|error| error.to_string())?;
+    server::serve(&mut interpreter, &served).map_err(|error| error.to_string())?;
     Ok(String::new())
 }
 
@@ -132,7 +154,18 @@ fn run(program: &Program) -> Result<String, String> {
     Ok(if program.disassembles { String::new() } else { format!("{}\n", Shown(&last)) })
 }
 
-fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Program, String> {
+fn help() -> String {
+    format!("{ABOUT}\n\n{USAGE}\n\n{OPTIONS}\n")
+}
+
+fn usage(wrong: &str) -> String {
+    format!("ashly: {wrong}\n\n{USAGE}\n\nRun `ashly --help` to see what each option does.")
+}
+
+fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, String> {
+    if words.is_empty() {
+        return Err(help().trim_end().to_owned());
+    }
     let (mut disassembles, mut converses, mut serves, mut named, mut given) = (false, false, false, None, Vec::new());
     let mut words = words.into_iter();
     let mut next = || words.next().map(text).transpose();
@@ -143,17 +176,31 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Program, Str
                 arguments.extend(words);
                 break;
             }
-            DISASSEMBLE if given.is_empty() => disassembles = true,
-            REPL if given.is_empty() => converses = true,
-            SERVER if given.is_empty() => serves = true,
-            MODULE_PATH | MODULE_PATH_SHORT if given.is_empty() => named = Some(PathBuf::from(next()?.ok_or(USAGE)?)),
-            TEXT => given.push((None, next()?.ok_or(USAGE)?)),
-            VERSION => return Err(USAGE.to_owned()),
+            HELP | HELP_SHORT => return Ok(Command::Help),
+            DISASSEMBLE | MODULE_PATH | MODULE_PATH_SHORT if !given.is_empty() => {
+                return Err(usage(&format!("{word} comes before the first file or -e")));
+            }
+            DISASSEMBLE => disassembles = true,
+            REPL => converses = true,
+            SERVER => serves = true,
+            MODULE_PATH | MODULE_PATH_SHORT => {
+                let directory = next()?.ok_or_else(|| usage(&format!("{word} needs a directory after it")))?;
+                named = Some(PathBuf::from(directory));
+            }
+            TEXT => given.push((None, next()?.ok_or_else(|| usage("-e needs forms after it"))?)),
+            VERSION => return Err(usage("--version stands alone")),
+            _ if word.len() > 1 && word.starts_with('-') => return Err(usage(&format!("unknown option: {word}"))),
             _ => given.push((Some(word), String::new())),
         }
     }
+    if serves && converses {
+        return Err(usage("--server and --repl cannot both be given"));
+    }
+    if serves && !given.is_empty() {
+        return Err(usage("--server takes no file or -e text, since the editor loads them"));
+    }
     if given.is_empty() && !converses && !serves {
-        return Err(USAGE.to_owned());
+        return Err(usage("nothing to run: give a file, -e and forms, --repl or --server"));
     }
     let module_path = match named {
         Some(named) => Some(named),
@@ -173,7 +220,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Program, Str
             }
         });
     }
-    Ok(Program { disassembles, converses, serves, module_path, sources, arguments })
+    Ok(Command::Run(Program { disassembles, converses, serves, module_path, sources, arguments }))
 }
 
 fn text(word: OsString) -> Result<String, String> {
@@ -201,7 +248,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
 
-    use super::{DEPTH_LIMIT, Program, Source, USAGE, read, run, slashed};
+    use super::{Command, DEPTH_LIMIT, Program, Source, help, read, run, slashed, usage};
 
     const FILES: &str = "src/tests/files";
     const MODULES: &str = "src/tests/files/paths/modules";
@@ -222,8 +269,15 @@ mod tests {
         run(&program).map(|shown| shown.trim_end().to_owned()).map_err(|error| error.replace(&format!("{FILES}/"), ""))
     }
 
+    fn program(words: Vec<OsString>, variable: Option<OsString>) -> Result<Program, String> {
+        match read(words, variable)? {
+            Command::Run(program) => Ok(program),
+            Command::Help => Err("help".to_owned()),
+        }
+    }
+
     fn ran_with(variable: Option<&str>, arguments: &[&str]) -> Result<String, String> {
-        let program = read(arguments.iter().map(OsString::from).collect(), variable.map(OsString::from))?;
+        let program = program(arguments.iter().map(OsString::from).collect(), variable.map(OsString::from))?;
         run(&program).map(|shown| shown.trim_end().to_owned())
     }
 
@@ -284,10 +338,37 @@ mod tests {
     }
 
     #[test]
-    fn nothing_to_load_and_an_option_without_its_value_show_the_usage() {
-        for arguments in [&[][..], &["-e", "1", "-e"], &["-M"], &["--module-path"], &["-M", "a"], &["--disassemble"]] {
-            assert_eq!(ran(arguments), Err(USAGE.to_owned()));
+    fn a_mistaken_command_line_says_what_is_wrong_beside_the_usage() {
+        let nothing = "nothing to run: give a file, -e and forms, --repl or --server";
+        let served = "--server takes no file or -e text, since the editor loads them";
+        for (arguments, wrong) in [
+            (&["-e", "1", "-e"][..], "-e needs forms after it"),
+            (&["-M"], "-M needs a directory after it"),
+            (&["--module-path"], "--module-path needs a directory after it"),
+            (&["-M", "a"], nothing),
+            (&["--disassemble"], nothing),
+            (&["--", "-e", "1"], nothing),
+            (&["-e", "1", "-M", "a"], "-M comes before the first file or -e"),
+            (&["src/tests/files/late.ash", "--disassemble"], "--disassemble comes before the first file or -e"),
+            (&["--root", "a"], "unknown option: --root"),
+            (&["-e", "1", "--version"], "--version stands alone"),
+            (&["--server", "-e", "1"], served),
+            (&["src/tests/files/late.ash", "--server"], served),
+            (&["--repl", "--server"], "--server and --repl cannot both be given"),
+        ] {
+            assert_eq!(ran(arguments), Err(usage(wrong)), "{arguments:?}");
         }
+    }
+
+    #[test]
+    fn no_words_show_the_whole_help_and_help_anywhere_before_two_dashes_asks_for_it() {
+        assert_eq!(ran(&[]), Err(help().trim_end().to_owned()));
+        for arguments in [&["--help"][..], &["-h"], &["-e", "1", "--help"], &["--server", "-h"]] {
+            let words = arguments.iter().map(OsString::from).collect();
+            assert!(matches!(read(words, None), Ok(Command::Help)), "{arguments:?}");
+        }
+        let after = ran(&["-e", "(require (ashly os)) (os:arguments)", "--", "--help"]);
+        assert_eq!(after, Ok(r#"("--help")"#.to_owned()));
     }
 
     #[test]
@@ -299,7 +380,6 @@ mod tests {
             arguments(&["--", "a.ash", "two words", "--", "-e"]),
             Ok(r#"("a.ash" "two words" "--" "-e")"#.to_owned())
         );
-        assert_eq!(ran(&["--", "-e", "1"]), Err(USAGE.to_owned()));
     }
 
     #[test]
@@ -307,7 +387,7 @@ mod tests {
         let (word, units) = not_text();
         let words = |before: Vec<OsString>| {
             let given = [OsString::from("-e"), OsString::from("(require (ashly os)) (os:arguments)")];
-            read([&given[..], &before].concat(), None).map(|program| run(&program))
+            program([&given[..], &before].concat(), None).map(|program| run(&program))
         };
         assert_eq!(words(vec![OsString::from("--"), word()]), Ok(Ok(format!("({units})\n"))));
         assert_eq!(words(vec![word()]).err(), Some("Bj\u{fffd}rk: not valid UTF-8".to_owned()));
@@ -327,15 +407,16 @@ mod tests {
     }
 
     #[test]
-    fn with_repl_files_may_be_left_out() {
+    fn with_repl_files_may_be_left_out_and_it_may_stand_anywhere_among_them() {
         let given = |arguments: &[&str]| {
-            let read = read(arguments.iter().map(OsString::from).collect(), None);
+            let read = program(arguments.iter().map(OsString::from).collect(), None);
             read.map(|program| (program.converses, program.disassembles, program.sources.len()))
         };
         assert_eq!(given(&["--repl"]), Ok((true, false, 0)));
         assert_eq!(given(&["--disassemble", "--repl", "-e", "1"]), Ok((true, true, 1)));
         assert_eq!(given(&["-e", "1"]), Ok((false, false, 1)));
-        assert_eq!(given(&["-e", "1", "--repl"]), Err("--repl: not an .ash file".to_owned()));
+        assert_eq!(given(&["-e", "1", "--repl"]), Ok((true, false, 1)));
+        assert_eq!(given(&["src/tests/files/late.ash", "--repl", "-e", "2"]), Ok((true, false, 2)));
     }
 
     #[test]
@@ -353,7 +434,6 @@ mod tests {
             let ran = ran_with(Some("relative"), &[flag, MODULES, "-e", "(require (pkg random)) random:where"]);
             assert_eq!(ran, Ok(r#""random main""#.to_owned()), "{flag}");
         }
-        assert_eq!(ran(&["--root", "a"]), Err("--root: not an .ash file".to_owned()));
     }
 
     #[test]
@@ -362,11 +442,11 @@ mod tests {
         let required = |variable: &str| ran_with(Some(variable), &["-e", "(require (pkg random)) random:where"]);
         assert_eq!(required(&whole), Ok(r#""random main""#.to_owned()));
         assert_eq!(required("code/ashly"), Err("ASHLY_MODULE_PATH is not an absolute path: code/ashly".to_owned()));
-        let program = read(vec![OsString::from("--repl")], Some(OsString::new())).unwrap();
-        assert_eq!(program.module_path, ashly::data_dir().map(|data| data.join("ashly/modules")));
-        let program = read(vec![OsString::from("--repl")], None).unwrap();
-        assert_eq!(program.module_path, ashly::data_dir().map(|data| data.join("ashly/modules")));
-        let program = read(vec![OsString::from("-M"), OsString::from("here"), OsString::from("--repl")], None).unwrap();
-        assert_eq!(program.module_path, Some(PathBuf::from("here")));
+        let read = program(vec![OsString::from("--repl")], Some(OsString::new())).unwrap();
+        assert_eq!(read.module_path, ashly::data_dir().map(|data| data.join("ashly/modules")));
+        let read = program(vec![OsString::from("--repl")], None).unwrap();
+        assert_eq!(read.module_path, ashly::data_dir().map(|data| data.join("ashly/modules")));
+        let read = program(vec![OsString::from("-M"), OsString::from("here"), OsString::from("--repl")], None).unwrap();
+        assert_eq!(read.module_path, Some(PathBuf::from("here")));
     }
 }

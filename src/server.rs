@@ -17,12 +17,8 @@ pub(crate) struct Served {
     pub(crate) disassembles: bool,
 }
 
-pub(crate) fn serve(
-    interpreter: &mut Interpreter,
-    served: &Served,
-    loading: impl FnOnce(&mut Interpreter),
-) -> io::Result<()> {
-    serve_on(interpreter, io::stdin(), io::stdout(), served, loading)
+pub(crate) fn serve(interpreter: &mut Interpreter, served: &Served) -> io::Result<()> {
+    serve_on(interpreter, io::stdin(), io::stdout(), served)
 }
 
 pub(crate) fn serve_on(
@@ -30,7 +26,6 @@ pub(crate) fn serve_on(
     input: impl Read + Send + 'static,
     output: impl Write + 'static,
     served: &Served,
-    loading: impl FnOnce(&mut Interpreter),
 ) -> io::Result<()> {
     interpreter.keep_history();
     let output = Rc::new(RefCell::new(output));
@@ -40,7 +35,6 @@ pub(crate) fn serve_on(
         let listing = Rc::clone(&output);
         interpreter.disassemble(move |text| printed_out(&listing, &format!("{text}\n")));
     }
-    loading(interpreter);
     let (stop, waiting) = (interpreter.stop_flag(), Arc::new(AtomicUsize::new(0)));
     let (requests, received) = mpsc::channel();
     let listening = Arc::clone(&waiting);
@@ -256,7 +250,7 @@ mod tests {
         interpreter.allow_modules(&ashly::BUILTIN_MODULES).expect("every builtin module is one");
         interpreter.set_module_path(Some(PathBuf::from("src/tests/files")));
         let served = Served { disassembles: false };
-        serve_on(&mut interpreter, input, output, &served, |_| {}).expect("the client talks");
+        serve_on(&mut interpreter, input, output, &served).expect("the client talks");
         drop(interpreter);
         talking.join().expect("the client ends")
     }
