@@ -21,6 +21,16 @@ fn a_string_prints_quoted_with_its_quotes_and_backslashes_escaped() {
 }
 
 #[test]
+fn a_string_prints_each_control_character_but_newline_and_tab_as_its_code_point() {
+    let made =
+        "(list (string \"a\" (character 27) \"[2J\" (character 9) (character 13)) (character 155) (character 127))";
+    assert_eq!(load(made), "(\"a\\u001b[2J\t\\u000d\" \"\\u009b\" \"\\u007f\")");
+    assert_eq!(load(r#"(= "\u001b" (character 27))"#), "true");
+    assert_eq!(load(r#"(first (list (string "x" (character 0))))"#), r#""x\u0000""#);
+    assert_eq!(load(r#"(first "\u001b")"#), r#"1:1: not of type :list: "\u001b""#);
+}
+
+#[test]
 fn a_keyword_prints_with_its_colon() {
     assert_eq!(read(":title"), ":title");
 }

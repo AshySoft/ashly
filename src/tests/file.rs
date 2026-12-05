@@ -108,6 +108,7 @@ fn a_path_that_cannot_be_read_or_listed_is_a_system_error() {
         (format!("(file:byte {directory:?} 0)"), format!("cannot read {directory}")),
         (format!("(file:read [:uint8 0] {directory:?} 0)"), format!("cannot read {directory}")),
         (format!("(file:list \"{directory}/long.bin\")"), format!("cannot list {directory}/long.bin")),
+        ("(file:size (string \"no\" (character 27) \"[2J\"))".to_owned(), "cannot read no\\u001b[2J".to_owned()),
     ] {
         let given = file(&read);
         let reason = given.strip_prefix(&format!("2:1: {error}: "));

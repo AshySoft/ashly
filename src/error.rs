@@ -2,7 +2,7 @@ use std::fmt::{self, Display, Formatter};
 use std::io;
 use std::sync::Arc;
 
-use crate::printer::{Culprit, grouped};
+use crate::printer::{Culprit, controls_escaped, grouped};
 use crate::reader::DEPTH_LIMIT;
 use crate::system;
 
@@ -107,7 +107,7 @@ pub(crate) enum Fault {
     UnmatchedBracket,
     MissingOperand(&'static str),
     EndsAfter(&'static str),
-    UnknownEscape(char),
+    UnknownEscape(String),
     LoneColon,
     CommaOutsideBackquote,
     Unreadable(Culprit),
@@ -499,7 +499,7 @@ impl Display for Fault {
             Self::UnmatchedBrace => f.write_str("unmatched }"),
             Self::UnmatchedBracket => f.write_str("unmatched ]"),
             Self::MissingOperand(prefix) | Self::EndsAfter(prefix) => write!(f, "nothing after {prefix}"),
-            Self::UnknownEscape(escaped) => write!(f, "unknown escape: \\{}", escaped.escape_debug()),
+            Self::UnknownEscape(escaped) => write!(f, "unknown escape: \\{escaped}"),
             Self::LoneColon => f.write_str("keyword with no name"),
             Self::CommaOutsideBackquote => f.write_str("comma outside a backquote"),
             Self::Unreadable(token) => write!(f, "unreadable token: {token}"),
@@ -648,9 +648,10 @@ impl Display for Fault {
 
 impl Display for Error {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", located(self.position, &self.paths), self.message)?;
+        let shown = |at: Position| controls_escaped(&located(at, &self.paths));
+        write!(f, "{}: {}", shown(self.position), controls_escaped(&self.message))?;
         for &at in self.trace.iter().take(SHOWN_CROSSINGS) {
-            write!(f, "\n  called from {}", located(at, &self.paths))?;
+            write!(f, "\n  called from {}", shown(at))?;
         }
         match self.trace.len().checked_sub(SHOWN_CROSSINGS) {
             Some(more @ 1..) => write!(f, "\n  ... and {more} more"),

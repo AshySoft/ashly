@@ -1522,7 +1522,12 @@ user> (up-case "elf")
 [`(print value :end "\n")`](#print)
 : Writes it and gives it
 
-A string is text in double quotes, with `\"` for a quote, `\\` for a backslash and `\n` for a newline, which may also be written as itself.
+A string is text in double quotes, with `\"` for a quote, `\\` for a backslash, `\n` for a newline, which may also be written as itself, and `\u` with four hexadecimal digits for the character of that code point. A string shows each control character but newline and tab by its code point, so showing one never moves your terminal.
+
+```ashly
+"caf\u00e9"     ; "café"
+(character 27)  ; "\u001b"
+```
 
 A raw string, written with `#` before its opening quote, keeps every backslash as it is written, as a [regex pattern](@/standard-library.md#regex) needs. A backslash and the character after it are both kept, so `\"` inside it is a backslash and a quote, and does not end it. Once read it is an ordinary string, and prints as one.
 
@@ -3043,7 +3048,7 @@ user> (try (first 3) 'on-error)
 
 ### `(error message :kind :error)` {#error}
 
-Takes a string and raises an error with it as the message, which stops the script unless a [`try`](#try) catches it. `:kind` gives the error its kind, so your own checks read as core's do. A script may give `:error`, `:type`, `:value`, `:arguments`, `:undefined`, `:missing`, `:arithmetic`, `:pattern`, `:no-case`, `:no-method` and `:system`. The other kinds happen only when the interpreter does what they name, and giving one is an error.
+Takes a string and raises an error with it as the message, which stops the script unless a [`try`](#try) catches it. `:kind` gives the error its kind, so your own checks read as core's do. A script may give `:error`, `:type`, `:value`, `:arguments`, `:undefined`, `:missing`, `:arithmetic`, `:pattern`, `:no-case`, `:no-method` and `:system`. The other kinds happen only when the interpreter does what they name, and giving one is an error. A shown error writes the message's control characters but newline and tab by their code points, as a shown string does, while a `try` handler gets the message as raised.
 
 ```ashly
 (error "no gold left")                 ; error: no gold left

@@ -295,7 +295,7 @@ macro_rules! named_by_text {
         $(impl Named for $kind {
             fn blamed(&self) -> Blamed {
                 let mut out = Out::new(false);
-                let _ = out.put(&self.to_string());
+                let _ = out.put(&controls_escaped(&self.to_string()));
                 Blamed::Text(out.text)
             }
         })*
@@ -724,7 +724,23 @@ fn quoted_string(string: &str, f: &mut Formatter<'_>) -> fmt::Result {
         if matches!(next, '"' | '\\') {
             f.write_char('\\')?;
         }
-        f.write_char(next)?;
+        visible(next, f)?;
     }
     f.write_char('"')
+}
+
+fn visible(next: char, into: &mut impl Write) -> fmt::Result {
+    if next.is_control() && !matches!(next, '\n' | '\t') {
+        write!(into, "\\u{:04x}", u32::from(next))
+    } else {
+        into.write_char(next)
+    }
+}
+
+pub(crate) fn controls_escaped(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for next in text.chars() {
+        visible(next, &mut shown).expect("a string takes every write");
+    }
+    shown
 }

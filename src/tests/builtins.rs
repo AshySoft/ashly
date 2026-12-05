@@ -208,6 +208,10 @@ fn gensym_names_a_symbol_after_its_prefix_counted_on_its_own() {
 fn a_prefix_is_a_symbol_or_a_string_that_with_a_count_reads_as_a_plain_name() {
     assert_eq!(load("(gensym :prefix \"a b\")"), "1:1: not a name: \"a b\"");
     assert_eq!(load("(gensym :prefix \"\")"), "1:1: not a name: \"\"");
+    for made in ["symbol", "keyword"] {
+        let named = format!("({made} (string \"a\" (character 27)))");
+        assert_eq!(load(&named), r#"1:1: not a name: "a\u001b""#);
+    }
     assert_eq!(load("(gensym :prefix '-)"), "1:1: not a name: -");
     assert_eq!(load("(gensym :prefix 1)"), "1:1: not of type :symbol, :keyword or :string: 1");
     assert_eq!(load("(gensym 1)"), "1:1: not a keyword: 1");
@@ -561,4 +565,12 @@ fn every_named_built_in_refuses_exactly_the_positional_counts_outside_its_arity(
             assert_eq!(refused, count < least || most.is_some_and(|most| count > most), "{name} of {count}");
         }
     }
+}
+
+#[test]
+fn a_shown_error_escapes_control_characters_a_handler_gets_as_raised() {
+    let raised = "(error (string \"bad \" (character 27) \"[2J\"))";
+    assert_eq!(load(raised), r"1:1: bad \u001b[2J");
+    let caught = format!("(try {raised} (fn (e kind) (= (get e :message) (string \"bad \" (character 27) \"[2J\"))))");
+    assert_eq!(load(&caught), "true");
 }

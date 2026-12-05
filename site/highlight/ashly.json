@@ -29,7 +29,7 @@
           "name": "string.quoted.double.ashly",
           "patterns": [
             {
-              "match": "\\\\.",
+              "match": "\\\\(u[0-9A-Fa-f]{4}|.)",
               "name": "constant.character.escape.ashly"
             }
           ]

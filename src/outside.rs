@@ -14,7 +14,7 @@ use crate::embedding::Hosts;
 use crate::error::Fault;
 use crate::numbers::whole;
 use crate::places::{self, ModulePath};
-use crate::printer::culprit;
+use crate::printer::{controls_escaped, culprit};
 use crate::regex::Patterns;
 use crate::system::{self, Unit};
 use crate::value::{Symbol, Value};
@@ -205,7 +205,7 @@ fn named(units: &[Unit]) -> Value {
 }
 
 fn shown(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
+    controls_escaped(&path.to_string_lossy())
 }
 
 fn not_a_buffer(buffer: &Value) -> Fault {

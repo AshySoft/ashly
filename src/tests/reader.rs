@@ -247,6 +247,23 @@ fn a_backslash_before_any_other_character_is_refused() {
 }
 
 #[test]
+fn a_backslash_u_reads_the_character_its_four_hexadecimal_digits_name() {
+    assert_eq!(read(r#""\u0041\u00e9\u00E9\u4e2d""#), r#""Aéé中""#);
+    assert_eq!(read(r#""\u001b""#), r#""\u001b""#);
+    for (written, refused) in [("\\u12", "\\u12"), ("\\u00zz", "\\u00"), ("\\ud800", "\\ud800"), ("\\U0041", "\\U")] {
+        assert_eq!(read(&format!("\"a{written}\"")), format!("1:3: unknown escape: {refused}"));
+    }
+}
+
+#[test]
+fn a_token_holding_a_control_character_is_unreadable() {
+    for token in ["a\u{1b}b", ":a\u{1b}", "#:a\u{7f}", "\u{9b}"] {
+        let shown = token.replace('\u{1b}', "\\u001b").replace('\u{7f}', "\\u007f").replace('\u{9b}', "\\u009b");
+        assert_eq!(read(&format!("(x {token})")), format!("1:4: unreadable token: {shown}"));
+    }
+}
+
+#[test]
 fn an_unclosed_string_is_refused_where_it_opens() {
     assert_eq!(read("(a \"bc)"), "1:4: unclosed string");
 }

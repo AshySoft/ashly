@@ -227,7 +227,10 @@ impl<'a> Reader<'a> {
                 Some('\\') => match self.bump() {
                     Some(escaped @ ('"' | '\\')) => string.push(escaped),
                     Some('n') => string.push('\n'),
-                    Some(escaped) => return Err(Fault::UnknownEscape(escaped).read_at(escape)),
+                    Some('u') => string.push(self.code_point(escape)?),
+                    Some(escaped) => {
+                        return Err(Fault::UnknownEscape(escaped.escape_debug().to_string()).read_at(escape));
+                    }
                     None => break,
                 },
                 Some(next) => string.push(next),
@@ -235,6 +238,18 @@ impl<'a> Reader<'a> {
             }
         }
         Err(Fault::UnclosedString.read_at(at))
+    }
+
+    fn code_point(&mut self, escape: Position) -> Result<char, Error> {
+        let mut written = String::from("u");
+        while written.len() < 5
+            && let Some(digit) = self.peek().filter(char::is_ascii_hexdigit)
+        {
+            written.push(digit);
+            self.bump();
+        }
+        let named = u32::from_str_radix(&written[1..], 16).ok().filter(|_| written.len() == 5).and_then(char::from_u32);
+        named.ok_or_else(|| Fault::UnknownEscape(written).read_at(escape))
     }
 
     fn raw_string(&mut self) -> Result<Value, Error> {
@@ -278,6 +293,7 @@ impl<'a> Reader<'a> {
             Some(Ok(number)) => return Ok(number),
             Some(Err(kind)) => kind,
             None if token == ":" => Fault::LoneColon,
+            None if token.contains(char::is_control) => Fault::Unreadable(culprit(token)),
             None if token.starts_with(UNINTERNED) => match uninterned(token) {
                 Some(symbol) => return Ok(symbol),
                 None => Fault::Unreadable(culprit(token)),
@@ -373,7 +389,11 @@ pub(crate) fn is_symbol(name: &str) -> bool {
 }
 
 fn is_token(text: &str) -> bool {
-    undotted(text) == text && !ends_in_dot(text) && !text.contains(ends_token) && !has_colon(text)
+    !text.contains(char::is_control)
+        && undotted(text) == text
+        && !ends_in_dot(text)
+        && !text.contains(ends_token)
+        && !has_colon(text)
 }
 
 fn ends_in_dot(token: &str) -> bool {
