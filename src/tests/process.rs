@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{interpreter, shown};
+use crate::system::ELEMENT;
 
 fn process(text: &str) -> String {
     shown(interpreter().load(&format!("(require (ashly process))\n{text}")))
@@ -20,6 +21,10 @@ fn complaining(text: &str) -> (String, String) {
     (value, errors.take())
 }
 
+fn not_a_path() -> String {
+    format!("2:1: not of type :string or (vector :{}): 3", ELEMENT.name())
+}
+
 fn kind(text: &str) -> String {
     process(&format!("(try {text} (fn (e kind) kind))"))
 }
@@ -29,7 +34,7 @@ fn a_command_is_a_list_of_words_naming_a_program() {
     assert_eq!(process("(process:run ())"), "2:1: no program");
     assert_eq!(kind("(process:run ())"), ":value");
     assert_eq!(process("(process:run \"ls\")"), "2:1: not of type :list: \"ls\"");
-    assert_eq!(process("(process:run (list \"ls\" 3))"), "2:1: not of type :string or (vector :uint8): 3");
+    assert_eq!(process("(process:run (list \"ls\" 3))"), not_a_path());
     assert_eq!(kind("(process:run (list \"ls\" 3))"), ":type");
     assert_eq!(process("(process:run (list (string \"a\" (character 0) \"b\")))"), "2:1: holds a NUL: \"a\\u0000b\"");
 }
@@ -47,7 +52,7 @@ fn options_refuse_values_of_other_types() {
         process("(process:run (list \"ls\") :input 3)"),
         "2:1: not of type :string, (vector :uint8) or :process: 3"
     );
-    assert_eq!(process("(process:run (list \"ls\") :directory 3)"), "2:1: not of type :string or (vector :uint8): 3");
+    assert_eq!(process("(process:run (list \"ls\") :directory 3)"), not_a_path());
     assert_eq!(process("(process:run (list \"ls\") :environment (list 1))"), "2:1: not of type :table: (1)");
 }
 
