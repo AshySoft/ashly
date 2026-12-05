@@ -432,9 +432,10 @@ fn a_name_after_as_is_one_part() {
 
 #[test]
 fn a_host_loads_a_file_anywhere_as_the_module_its_path_names() {
+    let place = if cfg!(windows) { "C:/elsewhere/Dir/a b_c" } else { "/elsewhere/Dir/a b_c" };
     let mut interpreter = interpreter();
-    assert_eq!(shown(interpreter.load_file("/elsewhere/Dir/a b_c.ash", "(export f) (fn f () 'f)")), "f");
-    assert_eq!(shown(interpreter.call(Some("{/elsewhere/Dir/a b_c}"), "f", &[])), "/elsewhere/Dir/a b_c:f");
+    assert_eq!(shown(interpreter.load_file(format!("{place}.ash"), "(export f) (fn f () 'f)")), "f");
+    assert_eq!(shown(interpreter.call(Some(&format!("{{{place}}}")), "f", &[])), format!("{place}:f"));
     assert_eq!(from("user1/mine", "(fn f () 1)"), "f");
 }
 
