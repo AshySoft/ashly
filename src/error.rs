@@ -123,7 +123,6 @@ pub(crate) enum Fault {
     NoModule(Culprit, Culprit),
     Missing(Culprit),
     NoModulePath(Culprit),
-    RefusedModulePath(String),
     NoFile(Culprit),
     RegisteredFile(Culprit),
     Late(&'static str),
@@ -286,7 +285,6 @@ impl Fault {
             | Self::NoModule(..)
             | Self::Missing(_)
             | Self::NoModulePath(_)
-            | Self::RefusedModulePath(_)
             | Self::NoFile(_)
             | Self::RegisteredFile(_)
             | Self::Late(_)
@@ -517,7 +515,6 @@ impl Display for Fault {
             Self::NoModule(module, name) => write!(f, "no module {module}: {name}"),
             Self::Missing(module) => write!(f, "no module {module}"),
             Self::NoModulePath(module) => write!(f, "no module path: {module}"),
-            Self::RefusedModulePath(refused) => f.write_str(refused),
             Self::NoFile(path) => write!(f, "relative path with no file: {path}"),
             Self::RegisteredFile(module) => write!(f, "registered and a file: {module}"),
             Self::Late(form) => write!(f, "{form} after another form"),

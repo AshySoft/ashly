@@ -66,7 +66,7 @@ mod zip;
 
 use std::path::PathBuf;
 
-use crate::{Error, HostValue, Interpreter, Value};
+use crate::{BUILTIN_MODULES, Error, HostValue, Interpreter, Value};
 
 const DEPTH_LIMIT: usize = 100;
 const LONG: usize = 20_000;
@@ -74,7 +74,7 @@ const FILES: &str = "src/tests/files";
 
 fn interpreter() -> Interpreter {
     let mut interpreter = Interpreter::new(DEPTH_LIMIT);
-    interpreter.set_module_path(None);
+    interpreter.allow_modules(&BUILTIN_MODULES).expect("every builtin module is one");
     interpreter
 }
 

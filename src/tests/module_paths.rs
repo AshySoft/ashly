@@ -13,7 +13,7 @@ const MODULES: &str = "src/tests/files/paths/modules";
 const DOWNLOADS: &str = "src/tests/files/paths/downloads";
 
 fn at(module_path: Option<&str>) -> Interpreter {
-    let mut interpreter = Interpreter::new(DEPTH_LIMIT);
+    let mut interpreter = super::interpreter();
     interpreter.set_module_path(module_path.map(PathBuf::from));
     interpreter
 }
@@ -112,12 +112,10 @@ fn a_windows_device_names_no_module_on_any_system() {
 }
 
 #[test]
-fn a_relative_variable_refuses_every_pkg_path_until_the_host_names_a_module_path() {
+fn a_new_interpreter_has_no_module_path_until_its_host_names_one() {
     let mut interpreter = at(None);
-    interpreter.default_module_path(module_path(Some(OsString::from("code/ashly"))));
-    let error = interpreter.load("(require (pkg random))").unwrap_err();
-    let refused = "ASHLY_MODULE_PATH is not an absolute path: code/ashly".to_owned();
-    assert_eq!((error.kind(), error.message()), (ErrorKind::Module, refused));
+    let error = Interpreter::new(DEPTH_LIMIT).load("(require (pkg random))").unwrap_err();
+    assert_eq!((error.kind(), error.message()), (ErrorKind::Module, "no module path: pkg/random".to_owned()));
     assert_eq!(shown(interpreter.load("(require (ashly os)) os:module-path")), "false");
     interpreter.register("host", "(export n) (const n 1)").unwrap();
     assert_eq!(shown(interpreter.load("(require (pkg host)) host:n")), "1");

@@ -105,6 +105,7 @@ fn serve(program: &Program) -> Result<String, String> {
 
 fn interpreter(program: &Program, screen: bool) -> Interpreter {
     let mut interpreter = Interpreter::new(DEPTH_LIMIT);
+    interpreter.allow_modules(&ashly::BUILTIN_MODULES).expect("every builtin module is one");
     interpreter.set_module_path(program.module_path.clone());
     interpreter.pass_arguments(program.arguments.iter().cloned());
     if screen {

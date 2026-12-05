@@ -16,7 +16,7 @@ pub(crate) const BITS: &str = "ashly/bits";
 pub(crate) const MATH: &str = "ashly/math";
 pub(crate) const FILE: &str = "ashly/file";
 pub(crate) const REGEX: &str = "ashly/regex";
-pub(crate) const LIBRARY: [&str; 6] = [OS, RANDOM, BITS, MATH, FILE, REGEX];
+pub const BUILTIN_MODULES: [&str; 6] = [OS, RANDOM, BITS, MATH, FILE, REGEX];
 pub(crate) const PACKAGES: &str = "pkg";
 const DEVICES: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2",

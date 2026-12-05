@@ -44,7 +44,7 @@ mod walk;
 pub use embedding::{Arguments, HostValue, Raised};
 pub use error::{Error, ErrorKind, Position};
 pub use host::{Origin, Signatures};
-pub use modules::{core_text, shown_module};
+pub use modules::{BUILTIN_MODULES, core_text, shown_module};
 pub use places::{data_dir, module_path};
 pub use printer::Shown;
 
@@ -89,7 +89,6 @@ pub struct Interpreter {
     operators: Globals<Rc<Function>>,
     macros: HashMap<Symbol, Rc<Function>>,
     candidates: HashMap<*const Cell, Weak<Cell>, ByAddress>,
-    refused: Option<String>,
     modules: Vec<Module>,
     paths: Vec<Arc<str>>,
     machine: Machine,
@@ -101,7 +100,7 @@ pub struct Interpreter {
     depth_limit: usize,
     dispatch: u64,
     outside: Outside,
-    allowed: Option<Vec<&'static str>>,
+    allowed: Vec<&'static str>,
     prompt: usize,
     entering: bool,
     history: Option<Vec<Value>>,
@@ -122,7 +121,6 @@ impl Interpreter {
             operators: Globals::new(),
             macros: HashMap::new(),
             candidates: HashMap::default(),
-            refused: None,
             modules: Vec::new(),
             paths: Vec::new(),
             machine: Machine::default(),
@@ -134,7 +132,7 @@ impl Interpreter {
             depth_limit,
             dispatch: 0,
             outside: Outside::new(stop, id),
-            allowed: None,
+            allowed: Vec::new(),
             prompt: 0,
             entering: false,
             history: None,
@@ -149,7 +147,6 @@ impl Interpreter {
         }
         interpreter.modules[0].loaded = true;
         interpreter.outside.runner_dir = env::current_dir().ok();
-        interpreter.default_module_path(module_path(env::var_os(places::VARIABLE)));
         interpreter.symbols.name_types();
         interpreter.export_built_ins();
         interpreter
@@ -177,14 +174,7 @@ impl Interpreter {
         Arc::clone(&self.stop)
     }
 
-    pub(crate) fn default_module_path(&mut self, chain: Result<Option<PathBuf>, String>) {
-        let refused = chain.as_ref().err().cloned();
-        self.set_module_path(chain.unwrap_or_default());
-        self.refused = refused;
-    }
-
     pub fn set_module_path(&mut self, directory: Option<PathBuf>) {
-        self.refused = None;
         let working = self.outside.runner_dir.clone().unwrap_or_default();
         self.outside.module_path =
             directory.map(|given| ModulePath { whole: places::absolute(&given, &working), given });

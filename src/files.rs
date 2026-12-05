@@ -226,11 +226,7 @@ impl Interpreter {
                 let module = format!("{PACKAGES}/{path}");
                 let registered = self.modules.iter().any(|known| *known.name == *module && known.registered);
                 let Some(root) = &self.outside.module_path else {
-                    return match (registered, &self.refused) {
-                        (true, _) => Ok((module, None)),
-                        (false, Some(refused)) => Err(Fault::RefusedModulePath(refused.clone())),
-                        (false, None) => Err(Fault::NoModulePath(culprit(module))),
-                    };
+                    return if registered { Ok((module, None)) } else { Err(Fault::NoModulePath(culprit(module))) };
                 };
                 let main = format!("{path}/main");
                 let found = |path: &str| self.began(&format!("{PACKAGES}/{path}")) || exists(&root.whole, path);

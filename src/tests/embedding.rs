@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 use std::thread;
 
 use super::{DEPTH_LIMIT, interpreter, packages, shown};
-use crate::{Arguments, Error, ErrorKind, HostValue, Interpreter};
+use crate::{Arguments, BUILTIN_MODULES, Error, ErrorKind, HostValue, Interpreter};
 
 fn failed(result: Result<HostValue, Error>) -> (ErrorKind, String, String) {
     let error = result.unwrap_err();
@@ -354,6 +354,20 @@ fn a_stop_seen_as_a_host_function_returns_ends_the_script_at_its_call() {
 }
 
 #[test]
+fn a_new_interpreter_allows_no_builtin_module_until_its_host_lists_them() {
+    let mut interpreter = Interpreter::new(DEPTH_LIMIT);
+    for module in BUILTIN_MODULES {
+        let text = format!("(require ({}))", module.replace('/', " "));
+        assert_eq!(shown(interpreter.load(&text)), format!("1:1: no module {module}"));
+    }
+    interpreter.allow_modules(&BUILTIN_MODULES).unwrap();
+    assert_eq!(
+        shown(interpreter.load("(require (ashly random)) (require (ashly file)) (require (ashly regex))")),
+        "true"
+    );
+}
+
+#[test]
 fn a_host_lists_the_builtin_modules_its_scripts_may_load() {
     let mut interpreter = hosting();
     interpreter.allow_modules(&["ashly/math", "ashly/file"]).unwrap();
@@ -370,6 +384,7 @@ fn a_host_lists_the_builtin_modules_its_scripts_may_load() {
 #[test]
 fn a_host_passes_a_script_its_arguments_as_strings() {
     let mut interpreter = Interpreter::new(DEPTH_LIMIT);
+    interpreter.allow_modules(&["ashly/os"]).unwrap();
     assert_eq!(shown(interpreter.load("(require (ashly os)) (os:arguments)")), "()");
     interpreter.pass_arguments(["elf", "dwarf"]);
     assert_eq!(shown(interpreter.load("(require (ashly os)) (os:arguments)")), r#"("elf" "dwarf")"#);

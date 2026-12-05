@@ -9,7 +9,7 @@ use crate::builtins::{self, Builtin};
 use crate::code::Code;
 use crate::error::{ANONYMOUS, CORE_SOURCE, Error, ErrorKind, Fault, Position, home};
 use crate::files::wanted;
-use crate::modules::{self, LIBRARY, PACKAGES, View};
+use crate::modules::{self, BUILTIN_MODULES, PACKAGES, View};
 use crate::printer::{Viewing, culprit};
 use crate::reader;
 use crate::table::Table;
@@ -179,15 +179,15 @@ impl Interpreter {
     pub fn allow_modules(&mut self, modules: &[&str]) -> Result<(), Error> {
         let mut allowed = Vec::with_capacity(modules.len());
         for module in modules {
-            let builtin = LIBRARY.iter().find(|builtin| *builtin == module);
+            let builtin = BUILTIN_MODULES.iter().find(|builtin| *builtin == module);
             allowed.push(*builtin.ok_or_else(|| unplaced(Fault::Missing(culprit(*module))))?);
         }
-        self.allowed = Some(allowed);
+        self.allowed = allowed;
         Ok(())
     }
 
     pub(crate) fn is_loadable(&self, module: &str) -> bool {
-        LIBRARY.contains(&module) && self.allowed.as_ref().is_none_or(|allowed| allowed.contains(&module))
+        BUILTIN_MODULES.contains(&module) && self.allowed.contains(&module)
     }
 }
 
