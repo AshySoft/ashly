@@ -280,6 +280,9 @@ user> (file:size "songs/copy.txt")
 [`(file:directory? path)`](#file-directory?)
 : Whether the path is a directory
 
+[`(file:info path)`](#file-info)
+: What the path is, its size, time and permissions
+
 [`(file:write data path position)`](#file-write)
 : Writes data into the file from a position
 
@@ -366,6 +369,25 @@ Tells whether the path is a directory, following a symbolic link to what it name
 (file:directory? "songs")            ; true
 (file:directory? "songs/elf.txt")    ; false
 (file:directory? "songs/king.txt")   ; false
+```
+
+### `(file:info path)` {#file-info}
+
+Gives a table describing the path itself, such as `{:kind :file :size 3 :modified 1764950400000000 :permissions 420}`.
+
+- `:kind` is `:file`, `:directory`, `:link` for a symbolic link, or `:other` for a device, a pipe or a socket.
+- `:size` is how many bytes a file holds, and 0 for anything else.
+- `:modified` is when the path last changed, in microseconds since 1970, as [`os:time`](#time) counts.
+- `:permissions` holds the permission bits Linux, macOS and the BSDs keep, so 420 is `rw-r--r--`. Windows keeps only a read-only flag, so there it is 292 for a read-only path and 438 otherwise.
+
+A symbolic link is described as itself, and its table also holds `:target`, the path it points to as the link writes it, relative to the link's directory unless it's absolute. The other functions here follow a link to what it points to, so ask `file:info` when the link itself matters.
+
+```ashly
+(require (ashly file))                       ; true
+(get (file:info "songs/elf.txt") :kind)      ; :file
+(get (file:info "songs/elf.txt") :size)      ; 3
+(get (file:info "songs") :kind)              ; :directory
+(file:info "songs/king.txt")                 ; error: cannot read songs/king.txt: No such file or directory (os error 2)
 ```
 
 ### `(file:write data path position)` {#file-write}

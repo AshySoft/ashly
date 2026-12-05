@@ -1,10 +1,10 @@
 #[cfg(unix)]
 mod units {
     use std::ffi::{OsStr, OsString};
-    use std::fs::{self, File, FileType};
+    use std::fs::{self, File, FileType, Metadata};
     use std::io;
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::FileExt;
+    use std::os::unix::fs::{FileExt, PermissionsExt};
     use std::path::Path;
 
     use crate::vector::Element;
@@ -64,6 +64,10 @@ mod units {
         io::Error::from_raw_os_error(EEXIST)
     }
 
+    pub(crate) fn permissions(metadata: &Metadata) -> i64 {
+        i64::from(metadata.permissions().mode() & 0o7777)
+    }
+
     pub(crate) fn remove_entry(path: &Path, _: FileType) -> io::Result<()> {
         fs::remove_file(path)
     }
@@ -79,7 +83,7 @@ mod units {
 #[cfg(windows)]
 mod units {
     use std::ffi::{OsStr, OsString};
-    use std::fs::{self, File, FileType};
+    use std::fs::{self, File, FileType, Metadata};
     use std::io;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::fs::{FileExt, FileTypeExt};
@@ -148,6 +152,10 @@ mod units {
         io::Error::from_raw_os_error(ERROR_ALREADY_EXISTS)
     }
 
+    pub(crate) fn permissions(metadata: &Metadata) -> i64 {
+        if metadata.permissions().readonly() { 0o444 } else { 0o666 }
+    }
+
     pub(crate) fn remove_entry(path: &Path, kind: FileType) -> io::Result<()> {
         if kind.is_symlink_dir() { fs::remove_dir(path) } else { fs::remove_file(path) }
     }
@@ -156,6 +164,6 @@ mod units {
 }
 
 pub(crate) use units::{
-    ELEMENT, SLASH, Unit, already_exists, code_points, is_a_directory, name, not_found, read_at, remove_entry,
-    separates, sync_directory, text, units, written,
+    ELEMENT, SLASH, Unit, already_exists, code_points, is_a_directory, name, not_found, permissions, read_at,
+    remove_entry, separates, sync_directory, text, units, written,
 };

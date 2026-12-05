@@ -39,7 +39,7 @@ pub(crate) fn computed(
     outside: &mut Outside,
 ) -> Result<Value, Fault> {
     match builtin {
-        Builtin::Outside(read) => return outside.compute(read, name, arguments),
+        Builtin::Outside(read) => return outside.compute(read, name, arguments, symbols),
         Builtin::Hosted(index) => return outside.hosts.call(index, name, arguments),
         Builtin::Regex(scan) => return outside.patterns.compute(scan, arguments, symbols),
         _ => {}

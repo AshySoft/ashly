@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::UNIX_EPOCH;
 
 use crate::builtins::truth;
 use crate::embedding::Hosts;
@@ -18,7 +19,8 @@ use crate::printer::{controls_escaped, culprit};
 use crate::regex::Patterns;
 use crate::standard::{self, Input, Terminals};
 use crate::system::{self, Unit};
-use crate::value::{Symbol, Value};
+use crate::table::Table;
+use crate::value::{Symbol, Symbols, Value};
 use crate::vector::{Element, Item, Vector};
 use crate::writing::{self, pieces, written};
 
@@ -44,6 +46,7 @@ pub(crate) enum Read {
     Remove,
     Rename,
     Copy,
+    Info,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -93,7 +96,13 @@ impl Outside {
         self.kept = None;
     }
 
-    pub(crate) fn compute(&mut self, read: Read, name: &Symbol, arguments: &mut [Value]) -> Result<Value, Fault> {
+    pub(crate) fn compute(
+        &mut self,
+        read: Read,
+        name: &Symbol,
+        arguments: &mut [Value],
+        symbols: &mut Symbols,
+    ) -> Result<Value, Fault> {
         match (read, arguments) {
             (Read::Arguments, []) => Ok(Value::list(&self.arguments)),
             (Read::Place, [Value::Keyword(which)]) => Ok(self.place(which.name())),
@@ -108,6 +117,7 @@ impl Outside {
             }
             (Read::List, [path]) => list(&path_of(path)?),
             (Read::Directory, [path]) => Ok(truth(path_of(path)?.is_dir())),
+            (Read::Info, [path]) => info(&path_of(path)?, symbols),
             (Read::Line, [end]) => standard::line(self.input.as_mut(), end),
             (Read::Bytes, []) => standard::rest(self.input.as_mut()),
             (Read::Terminal, [stream]) => standard::is_terminal(self.terminals.as_ref(), stream),
@@ -303,6 +313,40 @@ fn list(path: &Path) -> Result<Value, Fault> {
         directory.push(system::SLASH);
     }
     Ok(Value::listed(names.into_iter().map(|(_, name)| named(&[&directory[..], &name].concat()))))
+}
+
+fn info(path: &Path, symbols: &mut Symbols) -> Result<Value, Fault> {
+    let cannot = |error| Fault::CannotRead(shown(path), error);
+    let metadata = fs::symlink_metadata(path).map_err(cannot)?;
+    let kind = metadata.file_type();
+    let (which, size) = if kind.is_symlink() {
+        ("link", 0)
+    } else if kind.is_dir() {
+        ("directory", 0)
+    } else if kind.is_file() {
+        ("file", metadata.len())
+    } else {
+        ("other", 0)
+    };
+    let modified = match metadata.modified().map_err(cannot)?.duration_since(UNIX_EPOCH) {
+        Ok(since) => i64::try_from(since.as_micros()).unwrap_or(i64::MAX),
+        Err(before) => i64::try_from(before.duration().as_micros()).map_or(i64::MIN, |micros| -micros),
+    };
+    let mut entries = vec![
+        ("kind", Value::Keyword(symbols.keyword(which))),
+        ("size", Value::Integer(size.cast_signed())),
+        ("modified", Value::Integer(modified)),
+        ("permissions", Value::Integer(system::permissions(&metadata))),
+    ];
+    if kind.is_symlink() {
+        let target = fs::read_link(path).map_err(cannot)?;
+        entries.push(("target", named(&system::written(&system::units(target.as_os_str())))));
+    }
+    let mut table = Table::sized(entries.len());
+    for (key, value) in entries {
+        table.insert(Value::Keyword(symbols.keyword(key)), value)?;
+    }
+    Ok(Value::Table(Rc::new(table)))
 }
 
 fn path_of(path: &Value) -> Result<Cow<'_, Path>, Fault> {

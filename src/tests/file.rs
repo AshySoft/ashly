@@ -632,3 +632,67 @@ fn changing_a_path_closes_the_file_kept_open_and_a_path_is_checked_first() {
     assert_eq!(file(&typed), format!("2:1: not of type :string or (vector :{}): 3", ELEMENT.name()));
     assert!(fs::exists(format!("{directory}/music/a.txt")).unwrap());
 }
+
+#[test]
+fn info_describes_a_file_a_directory_and_a_link_itself() {
+    let directory = made("info");
+    let long = format!("{directory}/long.bin");
+    let moment = std::time::UNIX_EPOCH + std::time::Duration::from_micros(1_700_000_000_123_456);
+    fs::File::options().write(true).open(&long).unwrap().set_modified(moment).unwrap();
+    let file_info = file(&format!("(file:info {long:?})"));
+    assert!(
+        file_info.starts_with("{:kind :file :size 20_000 :modified 1_700_000_000_123_456 :permissions "),
+        "{file_info}"
+    );
+    let described = |path: &str, key: &str| file(&format!("(get (file:info \"{directory}/{path}\") {key})"));
+    assert_eq!(described("music", ":kind"), ":directory");
+    assert_eq!(described("music", ":size"), "0");
+    assert_eq!(described("music/linked", ":kind"), ":link");
+    assert_eq!(described("music/linked", ":target"), "\"inner\"");
+    assert_eq!(described("music/linked", ":size"), "0");
+    assert_eq!(file(&format!("(has-key? (file:info {long:?}) :target)")), "false");
+}
+
+#[test]
+fn info_describes_a_link_that_names_nothing_and_refuses_a_path_that_does() {
+    let directory = made("info-missing");
+    linked(&format!("{directory}/dangling"));
+    let dangling = file(&format!("(file:info \"{directory}/dangling\")"));
+    assert!(dangling.starts_with("{:kind :link :size 0 :modified "), "{dangling}");
+    assert!(dangling.ends_with(":target \"inner\"}"), "{dangling}");
+    let missing = format!("(file:info \"{directory}/no-such-file\")");
+    assert!(file(&missing).starts_with(&format!("2:1: cannot read {directory}/no-such-file: ")));
+    assert_eq!(kind(&missing), ":system");
+    assert_eq!(file("(file:info 3)"), format!("2:1: not of type :string or (vector :{}): 3", ELEMENT.name()));
+}
+
+#[test]
+#[cfg(unix)]
+fn info_gives_unix_permission_bits_and_other_for_anything_but_a_file_directory_or_link() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixListener;
+
+    let directory = made("info-unix");
+    fs::set_permissions(format!("{directory}/long.bin"), fs::Permissions::from_mode(0o640)).unwrap();
+    fs::set_permissions(format!("{directory}/music"), fs::Permissions::from_mode(0o1755)).unwrap();
+    let permissions = |path: &str| file(&format!("(get (file:info \"{directory}/{path}\") :permissions)"));
+    assert_eq!(permissions("long.bin"), "416");
+    assert_eq!(permissions("music"), "1_005");
+    let _listener = UnixListener::bind(format!("{directory}/socket")).unwrap();
+    assert_eq!(file(&format!("(get (file:info \"{directory}/socket\") :kind)")), ":other");
+    let early = std::time::UNIX_EPOCH - std::time::Duration::from_secs(1);
+    fs::File::options().write(true).open(format!("{directory}/long.bin")).unwrap().set_modified(early).unwrap();
+    assert_eq!(file(&format!("(get (file:info \"{directory}/long.bin\") :modified)")), "-1_000_000");
+}
+
+#[test]
+#[cfg(windows)]
+fn info_gives_windows_read_only_flag_as_permission_bits() {
+    let directory = made("info-windows");
+    let long = format!("{directory}/long.bin");
+    assert_eq!(file(&format!("(get (file:info {long:?}) :permissions)")), "438");
+    let mut permissions = fs::metadata(&long).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&long, permissions).unwrap();
+    assert_eq!(file(&format!("(get (file:info {long:?}) :permissions)")), "292");
+}

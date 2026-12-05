@@ -426,7 +426,8 @@ impl Builtin {
                 | Read::Width
                 | Read::Exit
                 | Read::MakeDirectory
-                | Read::Remove,
+                | Read::Remove
+                | Read::Info,
             )
             | Self::Regex(Scan::Escape) => (1, Some(1)),
             Self::PutNth | Self::Outside(Read::Fill | Read::Write) => (3, Some(3)),
@@ -588,7 +589,7 @@ pub(crate) const BITS: [(&str, Builtin); 17] = [
     ("wide*", Builtin::Wide),
 ];
 
-pub(crate) const FILE: [(&str, Builtin); 13] = [
+pub(crate) const FILE: [(&str, Builtin); 14] = [
     ("read", Builtin::Outside(Read::Fill)),
     ("byte", Builtin::Outside(Read::Byte)),
     ("size", Builtin::Outside(Read::Size)),
@@ -602,6 +603,7 @@ pub(crate) const FILE: [(&str, Builtin); 13] = [
     ("remove", Builtin::Outside(Read::Remove)),
     ("rename", Builtin::Outside(Read::Rename)),
     ("copy", Builtin::Outside(Read::Copy)),
+    ("info", Builtin::Outside(Read::Info)),
 ];
 
 pub(crate) const MATH: [(&str, Builtin); 13] = [
