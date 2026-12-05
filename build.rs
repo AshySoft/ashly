@@ -10,6 +10,9 @@ fn git(arguments: &[&str]) -> Option<String> {
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=Cargo.toml");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("openbsd") && env::var_os("CARGO_FEATURE_TLS").is_some() {
+        println!("cargo::rustc-link-arg=-Wl,--no-execute-only");
+    }
     if env::var_os("CARGO_FEATURE_RUNNER").is_none() {
         return;
     }
