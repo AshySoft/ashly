@@ -65,6 +65,7 @@ mod symbol_identity;
 mod symbols;
 mod tables;
 mod tail;
+mod temporary;
 mod type_groups;
 mod typecase;
 mod url;

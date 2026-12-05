@@ -334,6 +334,12 @@ user> (file:size "songs/copy.txt")
 [`(file:copy path new-path)`](#file-copy)
 : Copies a file to a new path
 
+[`(file:temporary-file)`](#file-temporary)
+: A new empty file, removed when you're done
+
+[`(file:temporary-directory)`](#file-temporary)
+: A new empty directory, removed when you're done
+
 These functions are in `ashly/file`, a module of the standard library, so a file requires it with `(require (ashly file))` before calling them. They give the bytes of a file, and what those bytes mean is up to your script: [`character`](@/core-reference.md#character) turns a byte of Latin-1 text into its character, and [`ashly/bits`](#bits) combines bytes into larger numbers. What they write is a string, as its UTF-8 bytes, or a `:uint8` vector of bytes.
 
 A position counts bytes from 0, and reading or writing before the start or past the end of a file is an error of kind `:missing`. A path that can't be read or written, or a directory given where a file is wanted, is an error of kind `:system` that names the path and the reason the system gives. `~` is a shell's shorthand that the system doesn't expand, so a path holding it names a directory called `~`.
@@ -589,6 +595,21 @@ Copies the file's bytes and permissions to the new path and gives the new path b
 (file:size "songs/copy.txt")                          ; 3
 (file:copy "songs/elf.txt" "songs/elf.txt")           ; error: cannot copy songs/elf.txt to songs/elf.txt: the same file
 (file:copy "songs" "copy")                            ; error: cannot copy songs to copy: Is a directory (os error 21)
+```
+
+### `(file:temporary-file)`<br>`(file:temporary-directory)` {#file-temporary}
+
+Makes a new, empty file or directory in [`os:temp-dir`](#os-dirs) and gives its path. Its name is `ashly-` and 16 random hexadecimal digits, so it never clashes with another, and only you can read or write it. A file that needs a name of its own, such as one ending in `.png` for another program, goes inside a temporary directory. Remove it with [`defer`](@/core-reference.md#defer) right after making it, so it goes however your code is left, an error included. Whatever is still there when the script ends is removed then, so a temporary you want to keep is one you rename elsewhere first.
+
+```ashly
+(require (ashly file))                                       ; true
+(file:size (file:temporary-file))                            ; 0
+(file:list (file:temporary-directory))                       ; ()
+(starts-with? (file:name (file:temporary-file)) "ashly-")    ; true
+(let ((dir (file:temporary-directory)))
+  (defer (file:remove dir))
+  (file:replace "Elf King" (file:join dir "elf.txt"))
+  (file:size (file:join dir "elf.txt")))                     ; 8
 ```
 
 ## ashly/http {#http}

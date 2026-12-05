@@ -141,6 +141,20 @@ fn made(directory: &Path) -> io::Result<(PathBuf, File)> {
     Err(last)
 }
 
+pub(crate) fn temporary(directory: &Path, folder: bool) -> io::Result<PathBuf> {
+    let mut last = io::ErrorKind::AlreadyExists.into();
+    for _ in 0..ATTEMPTS {
+        let mut digits = [0; 8];
+        getrandom::fill(&mut digits)?;
+        let new = directory.join(format!("ashly-{:016x}", u64::from_le_bytes(digits)));
+        match system::made_private(&new, folder) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => last = error,
+            made => return made.map(|()| new),
+        }
+    }
+    Err(last)
+}
+
 fn filled(
     file: &File,
     fill: impl FnOnce(&File) -> io::Result<()>,

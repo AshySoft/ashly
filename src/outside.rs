@@ -47,7 +47,11 @@ pub(crate) enum Read {
     Rename,
     Copy,
     Info,
+    TemporaryFile,
+    TemporaryDirectory,
 }
+
+const CHECKED: usize = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Access {
@@ -73,6 +77,8 @@ pub(crate) struct Outside {
     pub(crate) patterns: Patterns,
     pub(crate) runner_dir: Option<PathBuf>,
     pub(crate) module_path: Option<ModulePath>,
+    temporaries: Vec<PathBuf>,
+    checked: usize,
 }
 
 impl Outside {
@@ -87,6 +93,8 @@ impl Outside {
             patterns: Patterns::default(),
             runner_dir: None,
             module_path: None,
+            temporaries: Vec::new(),
+            checked: CHECKED,
         }
     }
 
@@ -120,6 +128,8 @@ impl Outside {
             (Read::List, [path]) => list(&path_of(path)?),
             (Read::Directory, [path]) => Ok(truth(path_of(path)?.is_dir())),
             (Read::Info, [path]) => info(&path_of(path)?, symbols),
+            (Read::TemporaryFile, []) => self.temporary(false),
+            (Read::TemporaryDirectory, []) => self.temporary(true),
             (Read::Line, [end]) => standard::line(self.input.as_mut(), end),
             (Read::Bytes, []) => standard::rest(self.input.as_mut()),
             (Read::Terminal, [stream]) => standard::is_terminal(self.terminals.as_ref(), stream),
@@ -269,6 +279,22 @@ impl Outside {
         writing::remove(&path).map_err(|error| Fault::CannotRemove(shown(&path), error))
     }
 
+    fn temporary(&mut self, folder: bool) -> Result<Value, Fault> {
+        let what = if folder { "a temporary directory" } else { "a temporary file" };
+        let Some(directory) = places::place("temp", |name| env::var_os(name), places::home().as_deref()) else {
+            let none = io::Error::new(io::ErrorKind::NotFound, "the system names no temporary directory");
+            return Err(Fault::CannotMake(what.to_owned(), none));
+        };
+        let made = writing::temporary(&directory, folder);
+        let made = made.map_err(|error| Fault::CannotMake(format!("{what} in {}", shown(&directory)), error))?;
+        if self.temporaries.len() >= 2 * self.checked {
+            self.temporaries.retain(|path| fs::symlink_metadata(path).is_ok());
+            self.checked = self.temporaries.len().max(CHECKED);
+        }
+        self.temporaries.push(made.clone());
+        Ok(path_value(Some(made)))
+    }
+
     fn move_or_copy(&mut self, read: Read, path: &Value, new: &Value) -> Result<(), Fault> {
         let (path, new) = (path_of(path)?, path_of(new)?);
         self.kept = None;
@@ -360,6 +386,15 @@ pub(crate) fn path_of(path: &Value) -> Result<Cow<'_, Path>, Fault> {
             Ok(Cow::Owned(PathBuf::from(system::name(&units.collect::<Vec<_>>()))))
         }
         _ => Err(Fault::NotAPath(culprit(path))),
+    }
+}
+
+impl Drop for Outside {
+    fn drop(&mut self) {
+        self.kept = None;
+        for path in self.temporaries.drain(..).rev() {
+            let _ = writing::remove(&path);
+        }
     }
 }
 

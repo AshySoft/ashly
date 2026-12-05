@@ -4,7 +4,7 @@ mod units {
     use std::fs::{self, File, FileType, Metadata};
     use std::io;
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::{FileExt, PermissionsExt};
+    use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt};
     use std::path::Path;
 
     use crate::vector::Element;
@@ -75,6 +75,14 @@ mod units {
 
     pub(crate) fn remove_entry(path: &Path, _: FileType) -> io::Result<()> {
         fs::remove_file(path)
+    }
+
+    pub(crate) fn made_private(path: &Path, directory: bool) -> io::Result<()> {
+        if directory {
+            fs::DirBuilder::new().mode(0o700).create(path)
+        } else {
+            fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).map(drop)
+        }
     }
 
     pub(crate) fn sync_directory(directory: &Path) {
@@ -179,10 +187,18 @@ mod units {
         if kind.is_symlink_dir() { fs::remove_dir(path) } else { fs::remove_file(path) }
     }
 
+    pub(crate) fn made_private(path: &Path, directory: bool) -> io::Result<()> {
+        if directory {
+            fs::create_dir(path)
+        } else {
+            fs::OpenOptions::new().write(true).create_new(true).open(path).map(drop)
+        }
+    }
+
     pub(crate) fn sync_directory(_: &Path) {}
 }
 
 pub(crate) use units::{
-    ELEMENT, SLASH, Unit, already_exists, code_points, is_a_directory, name, not_found, permissions, read_at,
-    remove_entry, root, separates, sync_directory, text, units, written,
+    ELEMENT, SLASH, Unit, already_exists, code_points, is_a_directory, made_private, name, not_found, permissions,
+    read_at, remove_entry, root, separates, sync_directory, text, units, written,
 };

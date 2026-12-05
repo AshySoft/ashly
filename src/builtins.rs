@@ -375,7 +375,10 @@ impl Builtin {
             | Self::Arithmetic(Operator::Add | Operator::Multiply)
             | Self::Logic(_)
             | Self::Combine(..) => (0, None),
-            Self::Gensym | Self::Outside(Read::Arguments | Read::Bytes) => (0, Some(0)),
+            Self::Gensym
+            | Self::Outside(Read::Arguments | Read::Bytes | Read::TemporaryFile | Read::TemporaryDirectory) => {
+                (0, Some(0))
+            }
             Self::Call
             | Self::Append
             | Self::With
@@ -616,7 +619,7 @@ pub(crate) const BITS: [(&str, Builtin); 17] = [
     ("wide*", Builtin::Wide),
 ];
 
-pub(crate) const FILE: [(&str, Builtin); 22] = [
+pub(crate) const FILE: [(&str, Builtin); 24] = [
     ("read", Builtin::Outside(Read::Fill)),
     ("byte", Builtin::Outside(Read::Byte)),
     ("size", Builtin::Outside(Read::Size)),
@@ -631,6 +634,8 @@ pub(crate) const FILE: [(&str, Builtin); 22] = [
     ("rename", Builtin::Outside(Read::Rename)),
     ("copy", Builtin::Outside(Read::Copy)),
     ("info", Builtin::Outside(Read::Info)),
+    ("temporary-file", Builtin::Outside(Read::TemporaryFile)),
+    ("temporary-directory", Builtin::Outside(Read::TemporaryDirectory)),
     ("join", Builtin::Pathname(Pathname::Join)),
     ("name", Builtin::Pathname(Pathname::Name)),
     ("parent", Builtin::Pathname(Pathname::Parent)),
