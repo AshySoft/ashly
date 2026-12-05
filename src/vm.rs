@@ -467,13 +467,18 @@ impl Interpreter {
         m.catches.truncate(open + 1);
         let catch = m.catches.pop().expect("a try is open");
         m.unwind(&catch);
+        let (table, kind) = self.error_table(error);
+        self.machine.stack.extend([table, kind]);
+    }
+
+    pub(crate) fn error_table(&mut self, error: &Error) -> (Value, Value) {
         let kind = Value::Keyword(self.symbols.keyword(error.kind().name()));
         let message = Value::String(Rc::new(error.message()));
         let place = Value::String(Rc::new(located(error.position, &self.paths)));
         let frames = Value::listed(error.frames.iter().map(|frame| self.frame_table(frame)).collect::<Vec<_>>());
         let [kind_key, message_key, place_key, frames_key, ..] = &self.caught_keys;
         let table = keyed([(kind_key, kind.clone()), (message_key, message), (place_key, place), (frames_key, frames)]);
-        self.machine.stack.extend([table, kind]);
+        (table, kind)
     }
 
     fn frame_table(&self, frame: &error::Frame) -> Value {
@@ -2079,7 +2084,7 @@ fn keyed<const N: usize>(pairs: [(&Value, Value); N]) -> Value {
     Value::Table(Rc::new(table))
 }
 
-fn function_named(code: &Code) -> Cow<'_, str> {
+pub(crate) fn function_named(code: &Code) -> Cow<'_, str> {
     match (&code.name, &code.within) {
         (Some(name), _) => Cow::Borrowed(name.name()),
         (None, Some(Within::Global(name) | Within::Local(name))) => Cow::Owned(format!("fn in {}", name.name())),

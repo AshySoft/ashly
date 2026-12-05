@@ -128,6 +128,7 @@ pub(crate) enum Template {
 }
 
 pub(crate) struct Local {
+    pub(crate) name: Symbol,
     pub(crate) owner: usize,
     pub(crate) captured: Cell<bool>,
     pub(crate) slot: Cell<usize>,
@@ -161,6 +162,7 @@ pub(crate) struct Lambda {
     pub(crate) at: Position,
     pub(crate) group: Option<Rc<Group>>,
     pub(crate) constructor: Option<Rc<Constructor>>,
+    pub(crate) written: Value,
     pub(crate) parameters: Parameters,
     pub(crate) block: Option<Rc<Block>>,
     pub(crate) body: Box<[Node]>,
@@ -484,7 +486,8 @@ impl<'a> Analyzer<'a> {
     }
 
     fn local(&mut self, name: Symbol) -> Rc<Local> {
-        let local = Rc::new(Local { owner: self.function, captured: Cell::new(false), slot: Cell::new(0) });
+        let local =
+            Rc::new(Local { name: name.clone(), owner: self.function, captured: Cell::new(false), slot: Cell::new(0) });
         self.locals.push((name, Rc::clone(&local)));
         local
     }
@@ -1027,6 +1030,10 @@ impl<'a> Analyzer<'a> {
         let name = if apart { self.defined(name(named, at)?, at)? } else { maker.clone() };
         self.type_undefined(&name, at)?;
         let shape = self.record_shape(&written_maker, written);
+        let listed = match &shape {
+            Some(Value::Cons(cell)) => cell.rest.clone(),
+            _ => Value::Empty,
+        };
         self.interpreter.defined_at(&maker, Defined::Operator, at, shape);
         if apart {
             self.interpreter.defined_at(&name, Defined::Type, at, None);
@@ -1071,6 +1078,7 @@ impl<'a> Analyzer<'a> {
             at,
             group: None,
             constructor,
+            written: listed,
             parameters,
             block: None,
             body: body.into(),
@@ -1412,6 +1420,7 @@ impl<'a> Analyzer<'a> {
         self.made += 1;
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
         let (locals, blocks) = (self.locals.len(), self.blocks.len());
+        let listed = parameters.clone();
         let parameters = self.parameters(parameters, at, &mut HashSet::new(), Shape::Parameters)?;
         let (name, written) = name.unzip();
         let block = written.map(|written| self.open_block(written));
@@ -1419,7 +1428,7 @@ impl<'a> Analyzer<'a> {
         self.function = outer;
         self.locals.truncate(locals);
         self.blocks.truncate(blocks);
-        Ok(Rc::new(Lambda { name, id, at, group, constructor: None, parameters, block, body }))
+        Ok(Rc::new(Lambda { name, id, at, group, constructor: None, written: listed, parameters, block, body }))
     }
 
     fn parameters(

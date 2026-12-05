@@ -35,9 +35,9 @@ pub(crate) enum Defined {
 }
 
 pub(crate) struct Definition {
-    defined: Defined,
-    at: Position,
-    shape: Option<Value>,
+    pub(crate) defined: Defined,
+    pub(crate) at: Position,
+    pub(crate) shape: Option<Value>,
 }
 
 impl Defined {
@@ -190,7 +190,7 @@ impl Interpreter {
         Ok(expansion?.to_string())
     }
 
-    fn entered(&self, module: &str) -> Result<u32, Error> {
+    pub(crate) fn entered(&self, module: &str) -> Result<u32, Error> {
         let found = self.modules.iter().position(|known| *known.name == *module && known.loaded);
         let found = found.ok_or_else(|| unplaced(Fault::NotEntered(culprit(shown_module(module)))))?;
         Ok(u32::try_from(found).expect("an interpreter loads fewer than 2^31 modules"))
@@ -217,7 +217,7 @@ impl Interpreter {
         self.macros.get(operator).cloned()
     }
 
-    fn still_defined(&self, name: &Symbol, defined: &Defined) -> bool {
+    pub(crate) fn still_defined(&self, name: &Symbol, defined: &Defined) -> bool {
         match defined {
             Defined::Constant => self.globals.get(name).is_some(),
             Defined::Operator => self.defines_operator(name),

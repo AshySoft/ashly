@@ -13,6 +13,7 @@ mod globals;
 mod groups;
 mod hash;
 mod host;
+mod inspect;
 mod lanes;
 mod liveness;
 mod mappings;
@@ -44,6 +45,7 @@ mod walk;
 pub use embedding::{Arguments, HostValue, Raised};
 pub use error::{Error, ErrorKind, Frame, Position};
 pub use host::{Origin, Signatures};
+pub use inspect::{Inspection, Line, Opens, Part};
 pub use modules::{BUILTIN_MODULES, core_text, shown_module};
 pub use places::{data_dir, module_path};
 pub use printer::Shown;
@@ -249,6 +251,22 @@ impl Interpreter {
             history.clear();
         }
         self.recent = [Value::Empty, Value::Empty, Value::Empty];
+    }
+
+    pub fn history_value(&self, number: usize) -> Option<HostValue> {
+        let value = self.historic(number)?.clone();
+        Some(self.given_in(value, self.prompt_source()))
+    }
+
+    pub fn keep_value(&mut self, value: &HostValue) -> Result<usize, Error> {
+        let value = self.taken(value)?;
+        self.remember_entry(&value);
+        Ok(self.history_len().saturating_sub(1))
+    }
+
+    pub fn error_value(&mut self, error: &Error) -> HostValue {
+        let (table, _) = self.error_table(error);
+        self.given_in(table, self.prompt_source())
     }
 
     pub(crate) fn historic(&self, number: usize) -> Option<&Value> {

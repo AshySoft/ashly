@@ -131,7 +131,7 @@ impl Interpreter {
         HostValue { view: Some(self.view(source)), ..HostValue::of(value, self.id) }
     }
 
-    fn taken(&self, value: &HostValue) -> Result<Value, Error> {
+    pub(crate) fn taken(&self, value: &HostValue) -> Result<Value, Error> {
         match value.owner {
             Some(owner) if owner != self.id => {
                 Err(Fault::OtherInterpreter(culprit(&value.value)).at(HOST_CALL).placed(&self.paths))
@@ -204,6 +204,10 @@ impl HostValue {
     pub(crate) fn of(value: Value, owner: u64) -> Self {
         let owner = (!holds_none(&value)).then_some(owner);
         Self { value, owner, view: None }
+    }
+
+    pub(crate) fn viewed(value: Value, owner: u64, view: Option<Rc<View>>) -> Self {
+        Self { view, ..Self::of(value, owner) }
     }
 
     pub(crate) fn neutral(value: Value) -> Self {

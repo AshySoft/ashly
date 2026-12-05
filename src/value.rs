@@ -455,6 +455,10 @@ impl Symbols {
         interned
     }
 
+    pub(crate) fn interned(&self, home: usize) -> impl Iterator<Item = &Symbol> {
+        self.tables[home].1.values()
+    }
+
     pub(crate) fn find(&self, home: usize, name: &str) -> Option<&Symbol> {
         self.tables[home].1.get(name)
     }

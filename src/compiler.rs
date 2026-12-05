@@ -131,7 +131,13 @@ impl<'a> Compiler<'a> {
 
     fn close(&mut self, at: Position) -> Rc<Code> {
         self.emit(Slow::Return, at);
-        Rc::new(self.states.pop().expect("a function is being compiled").code)
+        let mut state = self.states.pop().expect("a function is being compiled");
+        let named = |(entity, _): &(Entity, Access)| match entity {
+            Entity::Local(local) => Some(local.name.clone()),
+            Entity::Group(_) | Entity::Block(_) => None,
+        };
+        state.code.captured = self.captures[state.captures].iter().map(named).collect();
+        Rc::new(state.code)
     }
 
     fn emit(&mut self, op: Slow, at: Position) -> usize {
@@ -1090,7 +1096,9 @@ impl<'a> Compiler<'a> {
     fn function(&mut self, lambda: &Lambda, captures: usize) -> Rc<Code> {
         mark_function(lambda);
         self.open(lambda, captures);
-        self.state().code.constructor.clone_from(&lambda.constructor);
+        let code = &mut self.state().code;
+        code.constructor.clone_from(&lambda.constructor);
+        (code.made_at, code.written) = (Some(lambda.at), Some(lambda.written.clone()));
         self.arguments(&lambda.parameters, lambda.at);
         match &lambda.block {
             Some(block) => self.block(block, &lambda.body, true, lambda.at),

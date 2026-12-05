@@ -175,7 +175,7 @@ user> (uint8 300)   ; the lowest 8 bits of 300
 44
 ```
 
-Ashly compiles each form to bytecode for a register machine. The `ashly` command is one program with nothing else to install, on Linux, macOS, Windows and the BSDs. The [Emacs package](https://github.com/ashyo-ai/ashly.el) gives you a REPL beside your files, completion, signatures as you type and a jump to any definition, including the parts of core written in Ashly.
+Ashly compiles each form to bytecode for a register machine. The `ashly` command is one program with nothing else to install, on Linux, macOS, Windows and the BSDs. The [Emacs package](https://github.com/ashyo-ai/ashly.el) gives you a REPL beside your files, completion, signatures as you type and a jump to any definition, including the parts of core written in Ashly. Its inspector opens any value the REPL shows part by part, down to the variables a function closes over.
 
 ## Links {#links}
 

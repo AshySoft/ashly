@@ -187,6 +187,9 @@ pub(crate) enum Within {
 pub(crate) struct Code {
     pub(crate) name: Option<Symbol>,
     pub(crate) within: Option<Within>,
+    pub(crate) made_at: Option<Position>,
+    pub(crate) written: Option<Value>,
+    pub(crate) captured: Box<[Option<Symbol>]>,
     pub(crate) ops: Vec<Op>,
     pub(crate) cold: Vec<(Slow, Option<usize>)>,
     pub(crate) sides: Vec<Side>,

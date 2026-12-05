@@ -8,10 +8,19 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
-use ashly::{HostValue, Interpreter, Origin, Shown, Signatures, core_text};
+use ashly::{HostValue, Inspection, Interpreter, Opens, Origin, Part, Shown, Signatures, core_text};
 
 const INTERRUPT: &str = "(:interrupt)";
 const LENGTH: usize = 8;
+const PAGE: usize = 100;
+
+#[derive(Default)]
+struct Session {
+    views: Vec<Inspection>,
+    showing: usize,
+    sent: usize,
+    error: Option<HostValue>,
+}
 
 pub(crate) struct Served {
     pub(crate) disassembles: bool,
@@ -39,9 +48,10 @@ pub(crate) fn serve_on(
     let (requests, received) = mpsc::channel();
     let listening = Arc::clone(&waiting);
     thread::spawn(move || listen(input, &stop, &listening, &requests));
+    let mut session = Session::default();
     for request in received {
         let module = interpreter.prompt_module().to_owned();
-        let reply = answer(interpreter, &request);
+        let reply = answer(interpreter, &mut session, &request);
         interpreter.stop_flag().store(false, Ordering::Relaxed);
         waiting.fetch_sub(1, Ordering::Relaxed);
         let mut output = output.borrow_mut();
@@ -91,7 +101,7 @@ fn send(output: &mut impl Write, message: &str) -> io::Result<()> {
     output.flush()
 }
 
-fn answer(interpreter: &mut Interpreter, request: &str) -> String {
+fn answer(interpreter: &mut Interpreter, session: &mut Session, request: &str) -> String {
     let read = interpreter.read(request).unwrap_or_default();
     let parts = read.first().and_then(HostValue::elements).unwrap_or_default();
     let (Some(kind), Some(id)) =
@@ -105,9 +115,10 @@ fn answer(interpreter: &mut Interpreter, request: &str) -> String {
     let number =
         |at: usize| parts.get(at).and_then(HostValue::as_integer).and_then(|number| u32::try_from(number).ok());
     let answered = match (kind, parts.len()) {
-        ("entry", 3) => text(2).map(|entry| entered(interpreter, entry)),
+        ("entry", 3) => text(2).map(|entry| entered(interpreter, session, entry)),
         ("clear", 2) => {
             interpreter.clear_history();
+            session.error = None;
             Some(Ok("()".to_owned()))
         }
         ("in-module", 3) => module.map(|module| switched(interpreter, module)),
@@ -129,6 +140,25 @@ fn answer(interpreter: &mut Interpreter, request: &str) -> String {
         ("source", 3) => {
             text(2).map(|module| core_text(module).map(quoted).ok_or_else(|| format!("no module of core's: {module}")))
         }
+        ("inspect", 6) => match (module, number(3), number(4), text(5)) {
+            (Some(module), Some(line), Some(column), Some(text)) => {
+                let value = interpreter.load_at(module, line, column, text).map_err(|error| error.to_string());
+                Some(value.and_then(|value| opened(interpreter, session, &Part::Value(value))))
+            }
+            _ => None,
+        },
+        ("inspect-value", 3) => number(2).map(|number| {
+            let value = interpreter.history_value(number as usize);
+            let value = value.ok_or_else(|| format!("not in the history: {number}"))?;
+            opened(interpreter, session, &Part::Value(value))
+        }),
+        ("inspect-error", 2) => {
+            let error = session.error.clone().ok_or_else(|| "no error kept".to_owned());
+            Some(error.and_then(|error| opened(interpreter, session, &Part::Value(error))))
+        }
+        (kind, 2 | 3) if kind.starts_with("inspect-") && !session.views.is_empty() => {
+            inspected(interpreter, session, kind, number(2).map(|number| number as usize))
+        }
         _ => None,
     };
     match answered {
@@ -138,14 +168,114 @@ fn answer(interpreter: &mut Interpreter, request: &str) -> String {
     }
 }
 
-fn entered(interpreter: &mut Interpreter, entry: &str) -> Result<String, String> {
+fn entered(interpreter: &mut Interpreter, session: &mut Session, entry: &str) -> Result<String, String> {
     match interpreter.read(entry) {
         Ok(forms) if forms.is_empty() => Ok("()".to_owned()),
         _ => {
-            let value = printed(interpreter.load_entry(entry).map_err(|error| error.to_string()))?;
-            Ok(format!("({value} {})", interpreter.history_len() - 1))
+            let entered = interpreter.load_entry(entry).map_err(|error| {
+                session.error = Some(interpreter.error_value(&error));
+                error.to_string()
+            });
+            Ok(format!("({} {})", printed(entered)?, interpreter.history_len() - 1))
         }
     }
+}
+
+fn inspected(
+    interpreter: &mut Interpreter,
+    session: &mut Session,
+    kind: &str,
+    number: Option<usize>,
+) -> Option<Result<String, String>> {
+    let showing = &session.views[session.showing];
+    match (kind, number) {
+        ("inspect-part", Some(number)) => {
+            let part = showing.part(number)?;
+            let view = viewed(interpreter, &part);
+            Some(view.map(|view| {
+                session.views.truncate(session.showing + 1);
+                session.views.push(view);
+                session.showing += 1;
+                first_page(session)
+            }))
+        }
+        ("inspect-more", None) => {
+            let (lines, left) = page(showing, session.sent, PAGE);
+            session.sent += PAGE;
+            Some(Ok(format!("({lines} {left})")))
+        }
+        ("inspect-back", None) if session.showing == 0 => Some(Ok("()".to_owned())),
+        ("inspect-back", None) => {
+            session.showing -= 1;
+            Some(Ok(first_page(session)))
+        }
+        ("inspect-forward", None) if session.showing + 1 == session.views.len() => Some(Ok("()".to_owned())),
+        ("inspect-forward", None) => {
+            session.showing += 1;
+            Some(Ok(first_page(session)))
+        }
+        ("inspect-refresh", None) => {
+            let view = viewed(interpreter, &showing.subject());
+            Some(view.map(|view| {
+                session.views[session.showing] = view;
+                first_page(session)
+            }))
+        }
+        ("inspect-keep", Some(number)) => match showing.part(number)? {
+            Part::Value(value) => Some(
+                interpreter
+                    .keep_value(&value)
+                    .map_err(|error| error.message())
+                    .map(|kept| format!("({} {kept})", quoted(&Shown(&value).to_string()))),
+            ),
+            Part::Module(_) => Some(Err("not a value".to_owned())),
+        },
+        ("inspect-quit", None) => {
+            *session = Session { error: session.error.take(), ..Session::default() };
+            Some(Ok("()".to_owned()))
+        }
+        _ => None,
+    }
+}
+
+fn opened(interpreter: &mut Interpreter, session: &mut Session, part: &Part) -> Result<String, String> {
+    let view = viewed(interpreter, part)?;
+    *session = Session { views: vec![view], error: session.error.take(), ..Session::default() };
+    Ok(first_page(session))
+}
+
+fn viewed(interpreter: &mut Interpreter, part: &Part) -> Result<Inspection, String> {
+    match part {
+        Part::Value(value) => interpreter.inspect(value),
+        Part::Module(module) => interpreter.inspect_module(module),
+    }
+    .map_err(|error| error.message())
+}
+
+fn first_page(session: &mut Session) -> String {
+    let view = &session.views[session.showing];
+    session.sent = view.header_count() + PAGE;
+    let (lines, left) = page(view, 0, session.sent);
+    format!("({} {} {lines} {left})", quoted(view.title()), quoted(view.kind()))
+}
+
+fn page(view: &Inspection, from: usize, count: usize) -> (String, usize) {
+    let mut lines = String::from("(");
+    for line in view.lines(from, count) {
+        let opens = match line.opens {
+            Opens::Nothing => "()".to_owned(),
+            Opens::Part(number) => number.to_string(),
+            Opens::Place { path, line, column } => format!("(:file {} {line} {column})", quoted(&path)),
+        };
+        let _ = write!(
+            lines,
+            "{}({} {} {opens})",
+            if lines.len() > 1 { " " } else { "" },
+            quoted(&line.label),
+            quoted(&line.text)
+        );
+    }
+    (lines + ")", view.line_count().saturating_sub(from + count))
 }
 
 fn switched(interpreter: &mut Interpreter, module: &str) -> Result<String, String> {
@@ -436,5 +566,110 @@ mod tests {
     fn an_interrupt_stops_the_request_running() {
         let answers = served(&[r#"(:entry 1 "(print 'go) (while true 1)")"#], Some("(:output \"go\n\")"));
         assert!(answers.last().is_some_and(|answer| answer.ends_with(": stopped\")")), "{answers:?}");
+    }
+
+    #[test]
+    fn the_inspector_opens_a_value_and_goes_through_its_parts_back_and_forward() {
+        let requests = [
+            r#"(:entry 1 "(list 1 [2 3])")"#,
+            "(:inspect-value 2 0)",
+            "(:inspect-part 3 1)",
+            "(:inspect-back 4)",
+            "(:inspect-back 5)",
+            "(:inspect-forward 6)",
+            "(:inspect-forward 7)",
+            "(:inspect-value 8 1)",
+        ];
+        let list = r#"("(1 [2 3])" ":list" (("0" "1" 0) ("1" "[2 3]" 1)) 0)"#;
+        let vector =
+            r#"("[2 3]" "(vector :int64)" (("element type" ":int64" ()) ("length" "2" ()) ("0" "2" 2) ("1" "3" 3)) 0)"#;
+        let expected = [
+            r#"(:ok 1 ("(1 [2 3])" 0))"#.to_owned(),
+            format!("(:ok 2 {list})"),
+            format!("(:ok 3 {vector})"),
+            format!("(:ok 4 {list})"),
+            "(:ok 5 ())".to_owned(),
+            format!("(:ok 6 {vector})"),
+            "(:ok 7 ())".to_owned(),
+            r#"(:error 8 "not in the history: 1")"#.to_owned(),
+        ];
+        assert_eq!(served(&requests, None), expected);
+    }
+
+    #[test]
+    fn a_view_sends_its_parts_a_page_at_a_time() {
+        let requests = [r#"(:inspect 1 "user" 1 1 "(range 1 205)")"#, "(:inspect-more 2)", "(:inspect-more 3)"];
+        let answers = served(&requests, None);
+        assert!(answers[0].ends_with(r#"("99" "100" 99)) 105))"#), "{}", &answers[0][answers[0].len() - 40..]);
+        assert!(
+            answers[1].starts_with(r#"(:ok 2 ((("100" "101" 100)"#)
+                && answers[1].ends_with(r#"("199" "200" 199)) 5))"#)
+        );
+        assert_eq!(
+            answers[2],
+            r#"(:ok 3 ((("200" "201" 200) ("201" "202" 201) ("202" "203" 202) ("203" "204" 203) ("204" "205" 204)) 0))"#
+        );
+    }
+
+    #[test]
+    fn a_kept_part_joins_the_history_as_the_newest_value() {
+        let requests = [
+            r#"(:inspect 1 "user" 1 1 "[:uint8 4 5]")"#,
+            "(:inspect-keep 2 3)",
+            r#"(:entry 3 "(list #1 ##0)")"#,
+            r#"(:inspect 4 "user" 1 1 "'user")"#,
+            "(:inspect-keep 5 0)",
+        ];
+        let answers = served(&requests, None);
+        assert_eq!(
+            answers[1..],
+            [r#"(:ok 2 ("5" 0))"#, r#"(:ok 3 ("(5 5)" 1))"#, answers[3].as_str(), r#"(:error 5 "not a value")"#]
+        );
+    }
+
+    #[test]
+    fn the_last_entrys_error_opens_as_its_table_until_a_clear() {
+        let requests = [
+            r#"(:entry 1 "(first ())")"#,
+            r#"(:entry 2 "1")"#,
+            "(:inspect-error 3)",
+            "(:clear 4)",
+            "(:inspect-error 5)",
+        ];
+        let answers = served(&requests, None);
+        assert!(answers[2].starts_with(r#"(:ok 3 ("{:kind :missing :message \"first of ()\""#), "{}", answers[2]);
+        assert!(
+            answers[2]
+                .contains(r#"(":frames" "({:function \"top level\" :place \"1:1\" :tail-called () :times 1})" 4)"#)
+        );
+        assert_eq!(answers[4], r#"(:error 5 "no error kept")"#);
+    }
+
+    #[test]
+    fn a_functions_place_in_a_file_is_sent_as_the_file_and_its_line_and_column() {
+        let requests = [
+            r#"(:load 1 "src/tests/files/user1/foo.ash")"#,
+            r##"(:inspect 2 "src/tests/files/user1/foo.ash" 9 1 "#'same")"##,
+        ];
+        let answers = served(&requests, None);
+        let place = r#"("place" "src/tests/files/user1/foo.ash:3:1" (:file "src/tests/files/user1/foo.ash" 3 1))"#;
+        assert!(answers[1].contains(place), "{}", answers[1]);
+    }
+
+    #[test]
+    fn an_inspector_request_with_no_view_or_part_is_malformed() {
+        let requests = [
+            "(:inspect-more 1)",
+            r#"(:inspect 2 "user" 1 1 "2")"#,
+            "(:inspect-part 3 0)",
+            "(:inspect-quit 4)",
+            "(:inspect-back 5)",
+        ];
+        let answers = served(&requests, None);
+        let malformed = |id: usize| format!("(:error {id} \"malformed request\")");
+        assert_eq!(
+            [&answers[0], &answers[2], &answers[3], &answers[4]],
+            [&malformed(1), &malformed(3), &"(:ok 4 ())".to_owned(), &malformed(5)]
+        );
     }
 }

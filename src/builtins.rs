@@ -1147,7 +1147,7 @@ pub(crate) fn type_of(value: &Value, symbols: &mut Symbols) -> Symbol {
     }
 }
 
-fn type_value(value: &Value, symbols: &mut Symbols) -> Value {
+pub(crate) fn type_value(value: &Value, symbols: &mut Symbols) -> Value {
     match value {
         Value::Record(record) => Value::Symbol(record.made_as.name.clone()),
         Value::Vector(vector) => {
