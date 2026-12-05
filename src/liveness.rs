@@ -1,9 +1,13 @@
+use std::collections::HashSet;
 use std::mem;
 use std::rc::Rc;
 
 use crate::analyzer::{Block, Kind, Lambda, Local, Node, Parameters, Target, Template};
+use crate::hash::ByAddress;
 
 type Live = Vec<Rc<Local>>;
+
+const SCANNED: usize = 4096;
 
 struct Liveness {
     marks: bool,
@@ -183,9 +187,15 @@ impl Liveness {
                 self.node(part, live);
             }
             bind(&key.local, live);
+            if matches!(key.default.kind, Kind::Constant(_) | Kind::Missing(_)) {
+                continue;
+            }
             let passed = live.clone();
             self.node(&key.default, live);
-            join(live, passed);
+            let kept = live.len() >= passed.len() && live.iter().zip(&passed).all(|(now, was)| Rc::ptr_eq(now, was));
+            if !kept {
+                join(live, passed);
+            }
         }
         if let Some(rest) = &parameters.rest {
             bind(rest, live);
@@ -218,9 +228,14 @@ fn bind(local: &Rc<Local>, live: &mut Live) {
 }
 
 fn join(live: &mut Live, other: Live) {
-    for local in other {
-        if !has(live, &local) {
-            live.push(local);
+    if live.len().saturating_mul(other.len()) <= SCANNED {
+        for local in other {
+            if !has(live, &local) {
+                live.push(local);
+            }
         }
+        return;
     }
+    let held: HashSet<*const Local, ByAddress> = live.iter().map(Rc::as_ptr).collect();
+    live.extend(other.into_iter().filter(|local| !held.contains(&Rc::as_ptr(local))));
 }
