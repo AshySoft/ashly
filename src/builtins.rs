@@ -20,6 +20,7 @@ use crate::numbers::{
 };
 use crate::outside::Read;
 use crate::path::{get_along, has_along, has_key};
+use crate::pathnames::Pathname;
 use crate::printer::{Ungrouped, culprit};
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
@@ -117,6 +118,7 @@ pub(crate) enum Builtin {
     Sleep,
     Urandom,
     Outside(Read),
+    Pathname(Pathname),
     Regex(Scan),
     Character,
     Code,
@@ -346,6 +348,7 @@ impl Builtin {
             | Self::Rotate(_)
             | Self::Wide
             | Self::Outside(Read::Byte | Read::Append | Read::Resize | Read::Replace | Read::Rename | Read::Copy)
+            | Self::Pathname(Pathname::Relative | Pathname::Matches)
             | Self::Regex(Scan::Find | Scan::FindAll | Scan::Split) => (2, Some(2)),
             Self::List
             | Self::Table
@@ -365,7 +368,8 @@ impl Builtin {
             | Self::Extreme(_)
             | Self::Arithmetic(_)
             | Self::Compare(_)
-            | Self::WrapSubtract => (1, None),
+            | Self::WrapSubtract
+            | Self::Pathname(Pathname::Join) => (1, None),
             Self::Get | Self::HasKey => (2, None),
             Self::Put => (3, None),
             Self::Expand
@@ -428,6 +432,9 @@ impl Builtin {
                 | Read::MakeDirectory
                 | Read::Remove
                 | Read::Info,
+            )
+            | Self::Pathname(
+                Pathname::Name | Pathname::Parent | Pathname::Stem | Pathname::Extension | Pathname::Normalize,
             )
             | Self::Regex(Scan::Escape) => (1, Some(1)),
             Self::PutNth | Self::Outside(Read::Fill | Read::Write) => (3, Some(3)),
@@ -589,7 +596,7 @@ pub(crate) const BITS: [(&str, Builtin); 17] = [
     ("wide*", Builtin::Wide),
 ];
 
-pub(crate) const FILE: [(&str, Builtin); 14] = [
+pub(crate) const FILE: [(&str, Builtin); 22] = [
     ("read", Builtin::Outside(Read::Fill)),
     ("byte", Builtin::Outside(Read::Byte)),
     ("size", Builtin::Outside(Read::Size)),
@@ -604,6 +611,14 @@ pub(crate) const FILE: [(&str, Builtin); 14] = [
     ("rename", Builtin::Outside(Read::Rename)),
     ("copy", Builtin::Outside(Read::Copy)),
     ("info", Builtin::Outside(Read::Info)),
+    ("join", Builtin::Pathname(Pathname::Join)),
+    ("name", Builtin::Pathname(Pathname::Name)),
+    ("parent", Builtin::Pathname(Pathname::Parent)),
+    ("stem", Builtin::Pathname(Pathname::Stem)),
+    ("extension", Builtin::Pathname(Pathname::Extension)),
+    ("normalize", Builtin::Pathname(Pathname::Normalize)),
+    ("relative", Builtin::Pathname(Pathname::Relative)),
+    ("matches?", Builtin::Pathname(Pathname::Matches)),
 ];
 
 pub(crate) const MATH: [(&str, Builtin); 13] = [

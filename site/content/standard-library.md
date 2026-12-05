@@ -227,7 +227,7 @@ Gives the bits as text, from the highest that is 1. `:length` fills it up with 0
 
 ## ashly/file {#file}
 
-`ashly/file` reads and writes files, lists and walks directories, and makes, removes, renames and copies them. A path is a string, and a relative one starts from the directory you run `ashly` in. Separate its parts with `/`, which every system takes, Windows included. With this file there, in a directory `songs`:
+`ashly/file` reads and writes files, lists and walks directories, and makes, removes, renames and copies them. Its path functions join, take apart and match paths as text. A path is a string, and a relative one starts from the directory you run `ashly` in. Separate its parts with `/`, which every system takes, Windows included. With this file there, in a directory `songs`:
 
 ```text,name=songs/elf.txt
 Elf
@@ -285,6 +285,30 @@ user> (file:size "songs/copy.txt")
 
 [`(file:info path)`](#file-info)
 : What the path is, its size, time and permissions
+
+[`(file:join path more...)`](#file-join)
+: The paths joined with one `/` between each
+
+[`(file:name path)`](#file-name)
+: The path's last part
+
+[`(file:parent path)`](#file-name)
+: The path without its last part
+
+[`(file:stem path)`](#file-name)
+: The last part without its extension
+
+[`(file:extension path)`](#file-name)
+: What follows the last part's last `.`
+
+[`(file:normalize path)`](#file-normalize)
+: The path written plainly
+
+[`(file:relative path base)`](#file-relative)
+: The path naming it from another directory
+
+[`(file:matches? path pattern)`](#file-matches?)
+: Whether the path matches a glob
 
 [`(file:write data path position)`](#file-write)
 : Writes data into the file from a position
@@ -406,6 +430,69 @@ A symbolic link is described as itself, and its table also holds `:target`, the 
 (get (file:info "songs/elf.txt") :size)      ; 3
 (get (file:info "songs") :kind)              ; :directory
 (file:info "songs/king.txt")                 ; error: cannot read songs/king.txt: No such file or directory (os error 2)
+```
+
+### `(file:join path more...)` {#file-join}
+
+Joins the paths with exactly one `/` between each and the next, and gives the path they make. An empty path adds nothing. A path after the first that starts at a root, such as `/old`, can't go below the paths before it, so it's an error. Like the other path functions here, it works on the text alone and never looks at the files.
+
+```ashly
+(require (ashly file))                        ; true
+(file:join "songs/" "old" "erlking.txt")      ; "songs/old/erlking.txt"
+(file:join "songs" "/old")                    ; error: absolute after the first part: /old
+```
+
+### `(file:name path)`<br>`(file:parent path)`<br>`(file:stem path)`<br>`(file:extension path)` {#file-name}
+
+`file:name` gives the path's last part, and `file:parent` the path before it, or `"."` when there's nothing before it, so the parent always names a directory. `file:extension` gives what follows the name's last `.`, and `file:stem` the name before that `.`. A name whose only `.` is its first character, such as `.bashrc`, has no extension, which gives `""`. A trailing `/` is passed over. A root, or a path whose last part is `.` or `..`, has no name, and a root alone has no parent, so asking for them is an error.
+
+```ashly
+(require (ashly file))                                                             ; true
+(file:name "songs/elf.tar.gz")                                                     ; "elf.tar.gz"
+(file:parent "songs/elf.tar.gz")                                                   ; "songs"
+(file:stem "songs/elf.tar.gz")                                                     ; "elf.tar"
+(file:extension "songs/elf.tar.gz")                                                ; "gz"
+(file:parent "elf.txt")                                                            ; "."
+(file:extension ".bashrc")                                                         ; ""
+(file:join (file:parent "songs/elf.flac") (string (file:stem "songs/elf.flac") ".mp3"))   ; "songs/elf.mp3"
+(file:name "/")                                                                    ; error: no name: /
+```
+
+### `(file:normalize path)` {#file-normalize}
+
+Gives the path written plainly, with no doubled `/`, no `.` part and no trailing `/`, and with each part that a `..` follows removed along with the `..`. It reads only the text, so it works on a path you're about to create. A `..` after a symbolic link to a directory removes the link's name, though the system would go to the parent of the directory the link points to.
+
+```ashly
+(require (ashly file))                          ; true
+(file:normalize "songs//./old/../elf.txt/")     ; "songs/elf.txt"
+(file:normalize "../songs")                     ; "../songs"
+(file:normalize "songs/..")                     ; "."
+```
+
+### `(file:relative path base)` {#file-relative}
+
+Gives the path that names `path` starting from the directory `base`, both normalized first. The two have to be both relative, or both absolute from the same root, and `base` can't climb out with `..` past the parts it shares with `path`, since the text alone doesn't say where that leads.
+
+```ashly
+(require (ashly file))                                 ; true
+(file:relative "songs/old/erlking.txt" "songs")        ; "old/erlking.txt"
+(file:relative "songs/elf.txt" "songs/old")            ; "../elf.txt"
+(file:relative "/songs" "songs")                       ; error: cannot relate /songs to songs
+```
+
+### `(file:matches? path pattern)` {#file-matches?}
+
+Tells whether the whole path matches the pattern, a glob compared with the path one part at a time. Within a part, `*` matches any run of characters, `?` any one character, `[a-z]` one character in a class and `[!a-z]` one outside it. A part that is `**` alone matches any number of parts, none included. `*` and `?` match a leading `.` as any other character, and case counts on every system. No character escapes another, so to match `*`, `?` or `[` itself, put it in a class, as `[*]`. With [`file:walk`](#file-walk), it finds files:
+
+```ashly
+(require (ashly file))                                                                ; true
+(file:matches? "songs/elf.txt" "songs/*.txt")                                         ; true
+(file:matches? "songs/old/erlking.txt" "songs/*.txt")                                 ; false
+(file:matches? "songs/old/erlking.txt" "songs/**/*.txt")                              ; true
+(file:make-directory "songs/old")                                                     ; "songs/old"
+(file:write "Erlking" "songs/old/erlking.txt" 0)                                      ; "Erlking"
+(filter (fn (path) (file:matches? path "**/*.txt")) (collect (file:walk "songs")))    ; ("songs/elf.txt" "songs/old/erlking.txt")
+(file:matches? "songs" "[songs")                                                      ; error: unclosed [ in pattern: [songs
 ```
 
 ### `(file:write data path position)` {#file-write}

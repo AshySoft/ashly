@@ -135,6 +135,11 @@ pub(crate) enum Fault {
     CannotRename(String, String, io::Error),
     CannotCopy(String, String, io::Error),
     Unremovable(String),
+    AbsolutePart(String),
+    NoName(String),
+    NoParent(String),
+    Unrelated(String, String),
+    UnclosedClass(String),
     NoInput,
     NotText(Culprit),
     NotAStandardStream(Culprit),
@@ -356,6 +361,8 @@ impl Fault {
             | Self::NoElement(_)
             | Self::NoByte(..)
             | Self::NoNext(_)
+            | Self::NoName(_)
+            | Self::NoParent(_)
             | Self::NotInHistory(_)
             | Self::EmptyList(_) => ErrorKind::Missing,
             Self::NotAFunction(_)
@@ -416,7 +423,10 @@ impl Fault {
             | Self::NotAStandardStream(_)
             | Self::NotAWrittenStream(_)
             | Self::NotAStatus(_)
-            | Self::Unremovable(_) => ErrorKind::Value,
+            | Self::Unremovable(_)
+            | Self::AbsolutePart(_)
+            | Self::Unrelated(..)
+            | Self::UnclosedClass(_) => ErrorKind::Value,
             Self::DivisionByZero
             | Self::NegativePower(_)
             | Self::LogarithmOf(_)
@@ -587,6 +597,11 @@ impl Display for Fault {
             Self::CannotRename(path, new, error) => write!(f, "cannot rename {path} to {new}: {error}"),
             Self::CannotCopy(path, new, error) => write!(f, "cannot copy {path} to {new}: {error}"),
             Self::Unremovable(path) => write!(f, "cannot remove a root, . or ..: {path}"),
+            Self::AbsolutePart(part) => write!(f, "absolute after the first part: {part}"),
+            Self::NoName(path) => write!(f, "no name: {path}"),
+            Self::NoParent(path) => write!(f, "no parent: {path}"),
+            Self::Unrelated(path, base) => write!(f, "cannot relate {path} to {base}"),
+            Self::UnclosedClass(pattern) => write!(f, "unclosed [ in pattern: {pattern}"),
             Self::CircularLoad(path) => write!(f, "circular load: {path}"),
             Self::NotAModule(name) => {
                 write!(f, "module names begin with a letter and hold only a-z, 0-9 and -: {name}")

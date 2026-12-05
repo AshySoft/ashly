@@ -349,7 +349,7 @@ fn info(path: &Path, symbols: &mut Symbols) -> Result<Value, Fault> {
     Ok(Value::Table(Rc::new(table)))
 }
 
-fn path_of(path: &Value) -> Result<Cow<'_, Path>, Fault> {
+pub(crate) fn path_of(path: &Value) -> Result<Cow<'_, Path>, Fault> {
     match path {
         Value::String(text) => Ok(Cow::Borrowed(Path::new(text.as_str()))),
         Value::Vector(units) if units.element() == Some(system::ELEMENT) => {
@@ -376,7 +376,7 @@ pub(crate) fn path_value(path: Option<PathBuf>) -> Value {
     path.map_or(Value::False, |path| named(&system::written(&system::units(places::trimmed(&path).as_os_str()))))
 }
 
-fn named(units: &[Unit]) -> Value {
+pub(crate) fn named(units: &[Unit]) -> Value {
     let vector = || {
         let bytes: Vec<u8> = units.iter().flat_map(|unit| unit.to_le_bytes()).collect();
         Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(system::ELEMENT), &bytes)))
@@ -384,7 +384,7 @@ fn named(units: &[Unit]) -> Value {
     system::text(units).map_or_else(vector, |text| Value::String(Rc::new(text)))
 }
 
-fn shown(path: &Path) -> String {
+pub(crate) fn shown(path: &Path) -> String {
     controls_escaped(&path.to_string_lossy())
 }
 

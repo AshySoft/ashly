@@ -10,6 +10,7 @@ use crate::lanes::{each, is_numbers};
 use crate::mappings::take_all;
 use crate::outside::{Outside, Read};
 use crate::path::{put, put_along};
+use crate::pathnames;
 use crate::record::put_fields;
 use crate::value::{Spot, Symbol, Symbols, Value};
 use crate::vector::put_element;
@@ -42,6 +43,7 @@ pub(crate) fn computed(
         Builtin::Outside(read) => return outside.compute(read, name, arguments, symbols),
         Builtin::Hosted(index) => return outside.hosts.call(index, name, arguments),
         Builtin::Regex(scan) => return outside.patterns.compute(scan, arguments, symbols),
+        Builtin::Pathname(pathname) => return pathnames::compute(pathname, name, arguments),
         _ => {}
     }
     match change(builtin, arguments, symbols) {

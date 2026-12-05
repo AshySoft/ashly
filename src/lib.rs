@@ -22,6 +22,7 @@ mod modules;
 mod numbers;
 mod outside;
 mod path;
+mod pathnames;
 mod places;
 mod printer;
 mod reader;

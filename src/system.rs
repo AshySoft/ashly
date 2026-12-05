@@ -68,6 +68,11 @@ mod units {
         i64::from(metadata.permissions().mode() & 0o7777)
     }
 
+    pub(crate) fn root(units: &[Unit]) -> (Vec<Unit>, usize) {
+        let length = units.iter().take_while(|&&unit| separates(unit)).count();
+        (if length > 0 { vec![SLASH] } else { Vec::new() }, length)
+    }
+
     pub(crate) fn remove_entry(path: &Path, _: FileType) -> io::Result<()> {
         fs::remove_file(path)
     }
@@ -87,7 +92,7 @@ mod units {
     use std::io;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::fs::{FileExt, FileTypeExt};
-    use std::path::Path;
+    use std::path::{Component, Path};
 
     use crate::vector::Element;
 
@@ -156,6 +161,20 @@ mod units {
         if metadata.permissions().readonly() { 0o444 } else { 0o666 }
     }
 
+    pub(crate) fn root(units: &[Unit]) -> (Vec<Unit>, usize) {
+        let name = OsString::from_wide(units);
+        let prefix = match Path::new(&name).components().next() {
+            Some(Component::Prefix(prefix)) => prefix.as_os_str().encode_wide().count(),
+            _ => 0,
+        };
+        let separators = units[prefix..].iter().take_while(|&&unit| separates(unit)).count();
+        let mut root = written(&units[..prefix]);
+        if separators > 0 {
+            root.push(SLASH);
+        }
+        (root, prefix + separators)
+    }
+
     pub(crate) fn remove_entry(path: &Path, kind: FileType) -> io::Result<()> {
         if kind.is_symlink_dir() { fs::remove_dir(path) } else { fs::remove_file(path) }
     }
@@ -165,5 +184,5 @@ mod units {
 
 pub(crate) use units::{
     ELEMENT, SLASH, Unit, already_exists, code_points, is_a_directory, name, not_found, permissions, read_at,
-    remove_entry, separates, sync_directory, text, units, written,
+    remove_entry, root, separates, sync_directory, text, units, written,
 };

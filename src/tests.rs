@@ -37,6 +37,7 @@ mod modules;
 mod numbers;
 mod os;
 mod partition;
+mod pathnames;
 mod paths;
 mod patterns;
 mod printer;
