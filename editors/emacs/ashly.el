@@ -15,7 +15,9 @@
 ;; the file into that process, `ashly-compile-defun' compiles the top-level
 ;; form at point as text of the file's module, `ashly-sync' switches the
 ;; REPL to the file's module, xref finds definitions and macrostep expands
-;; macro calls in place.
+;; macro calls in place.  `ashly-inspect-defun' and
+;; `ashly-inspect-last-expression' open a form's value in the inspector,
+;; as RET does on a value or the last error the REPL shows.
 
 ;;; Code:
 
@@ -846,7 +848,7 @@ core's form of that name."
 ;;;; Connections
 
 (cl-defstruct (ashly--connection (:constructor ashly--make-connection) (:copier nil))
-  root process buffer prompt
+  root process buffer prompt inspector
   (pending (make-hash-table)) (next 0) (module "user") (inbox "") busy (running 0))
 
 (defvar ashly--connections nil
@@ -902,6 +904,13 @@ It is the current project's root, else `default-directory'."
   (let ((process (ashly--connection-process connection)))
     (process-put process 'ashly-connection nil)
     (delete-process process))
+  (when-let* ((buffer (ashly--connection-inspector connection))
+              ((buffer-live-p buffer)))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t))
+        (save-excursion
+          (goto-char (point-max))
+          (insert (propertize "\n; ashly ended\n" 'face 'font-lock-comment-face))))))
   (when-let* ((buffer (ashly--connection-buffer connection))
               ((buffer-live-p buffer))
               (reason reason))
@@ -987,6 +996,7 @@ An error the server answers with is a `user-error'."
 (defvar ashly-repl-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "RET") #'ashly-repl-return)
+    (define-key map [remap comint-send-input] #'ashly-repl-return)
     (define-key map (kbd "C-c C-c") #'ashly-repl-interrupt)
     (define-key map (kbd ",") #'ashly-repl-shortcut)
     map)
@@ -1126,14 +1136,51 @@ It goes after the entry running, or before the prompt when none runs."
                        (condition-case failure
                            (pcase value
                              ((guard (not ok))
-                              (ashly--repl-insert connection (concat value "\n") 'ashly-repl-error-face))
-                             (`(,shown ,number)
-                              (ashly--repl-insert connection (concat (propertize shown 'ashly-history number) "\n")))
+                              (ashly--repl-forget-error connection)
+                              (ashly--repl-insert connection (concat (ashly--inspectable value 'error) "\n")
+                                                  'ashly-repl-error-face))
+                             (`(,shown ,number) (ashly--repl-value connection shown number))
                              ('nil nil)
                              (_ (error "An answer it cannot show: %S" value)))
                          (error (ashly--repl-insert connection (format "ashly.el: %s\n" (error-message-string failure))
                                                     'ashly-repl-error-face)))
                      (ashly--repl-prompt connection))))))
+
+(defun ashly--repl-value (connection shown number)
+  "Show SHOWN, the value numbered NUMBER in the history, in CONNECTION's REPL."
+  (ashly--repl-insert connection (concat (ashly--inspectable (propertize shown 'ashly-history number) number) "\n")))
+
+(defvar ashly-inspectable-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "RET") #'ashly-inspect-at-point)
+    (define-key map [mouse-2] #'ashly-inspect-at-point)
+    (define-key map [follow-link] 'mouse-face)
+    map)
+  "Keys on a value or the last error the REPL shows, which inspect it.")
+
+(defconst ashly--inspectable-properties '(ashly-inspect nil keymap nil mouse-face nil help-echo nil)
+  "The properties that make a value or an error the REPL shows a button.")
+
+(defun ashly--inspectable (text what)
+  "TEXT as a button inspecting WHAT, a value's history number or `error'."
+  (propertize text 'ashly-inspect what 'keymap ashly-inspectable-map 'mouse-face 'highlight
+              'help-echo "RET or mouse-2: inspect"))
+
+(defun ashly--inspectable-at (position)
+  "What the value or error at POSITION inspects, or the one just before it.
+Evil leaves point past the end of a line, so RET there takes the value
+the line ends with."
+  (or (get-text-property position 'ashly-inspect)
+      (and (> position (point-min)) (get-text-property (1- position) 'ashly-inspect))))
+
+(defun ashly--repl-forget-error (connection)
+  "Make the error CONNECTION's REPL shows no button, as a newer one replaces it."
+  (ashly--in-repl connection
+    (let ((at (point-min)))
+      (while (setq at (text-property-any at (point-max) 'ashly-inspect 'error))
+        (let ((end (next-single-property-change at 'ashly-inspect nil (point-max))))
+          (remove-text-properties at end ashly--inspectable-properties)
+          (setq at end))))))
 
 (defvar-local ashly--repl-hints nil
   "The overlays showing the REPL's values' numbers while a `##' is typed.")
@@ -1188,16 +1235,36 @@ The number the digits complete, and the `##' itself, take the match face."
     (and (<= (nth 0 state) 0) (not (nth 3 state)))))
 
 (defun ashly-repl-return ()
-  "Send the input as an entry when its forms are whole, else start a new line."
+  "Send the input as an entry when its forms are whole, else start a new line.
+Above the input, inspect the value or error at point, put an earlier
+entry at the prompt, and do nothing on other output or a prompt."
   (interactive)
   (let ((mark (ashly--repl-mark)))
-    (cond ((< (point) mark) (comint-send-input))
+    (cond ((and (< (point) mark) (ashly--inspectable-at (point))) (ashly-inspect-at-point))
+          ((< (point) mark) (ashly--repl-take-entry (point)))
           ((and ashly--repl-connection (ashly--connection-busy ashly--repl-connection))
            (user-error "An entry is still running, interrupt it with C-c C-c"))
           ((ashly--input-whole-p mark)
            (goto-char (point-max))
            (comint-send-input))
           (t (newline-and-indent)))))
+
+(defun ashly--repl-take-entry (position)
+  "Put the earlier entry at POSITION, or ending just before it, at the prompt.
+It replaces the input there, unsent, with point at the same place in it.
+Output and prompts hold no entry, so nothing happens on them."
+  (let ((at (if (and (eq (get-text-property position 'field) 'boundary) (> position (point-min)))
+                (1- position)
+              position)))
+    (unless (get-text-property at 'field)
+      (let* ((start (field-beginning at))
+             (entry (string-trim (field-string-no-properties at)))
+             (offset (min (- (point) start) (length entry)))
+             (mark (ashly--repl-mark)))
+        (delete-region mark (point-max))
+        (goto-char mark)
+        (insert entry)
+        (goto-char (+ mark offset))))))
 
 (defun ashly-repl-interrupt ()
   "Stop what the REPL's ashly is running."
@@ -1233,7 +1300,7 @@ The number the digits complete, and the `##' itself, take the match face."
       (ashly--repl-note connection "restarted")
       (let ((inhibit-read-only t))
         (delete-region (ashly--connection-prompt connection) (point-max))
-        (remove-text-properties (point-min) (point-max) '(ashly-history nil))))
+        (remove-text-properties (point-min) (point-max) `(ashly-history nil ,@ashly--inspectable-properties))))
     (ashly--start root (current-buffer))))
 
 (defun ashly-repl-clear ()
@@ -1347,6 +1414,192 @@ Until the answer comes, completion asks the process for nothing."
          (module (ashly--file-module)))
     (ashly--request connection (list :in-module module))
     (pop-to-buffer (ashly--connection-buffer connection))))
+
+;;;; Inspector
+
+(defvar-local ashly--inspector-connection nil
+  "The connection whose values an inspector buffer shows.")
+
+(defvar ashly-inspector-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "l") #'ashly-inspector-back)
+    (define-key map (kbd "n") #'ashly-inspector-forward)
+    (define-key map (kbd "g") #'ashly-inspector-refresh)
+    (define-key map (kbd "q") #'ashly-inspector-quit)
+    (define-key map (kbd "M-RET") #'ashly-inspector-keep)
+    (define-key map (kbd "TAB") #'forward-button)
+    (define-key map (kbd "<backtab>") #'backward-button)
+    map)
+  "Keys of the ashly inspector.")
+
+(define-derived-mode ashly-inspector-mode special-mode "ashly inspector"
+  "Browse a value of a running ashly part by part.
+\\{ashly-inspector-mode-map}"
+  (setq-local revert-buffer-function (lambda (&rest _) (ashly-inspector-refresh)))
+  (add-hook 'kill-buffer-hook #'ashly--inspector-killed nil t))
+
+(defun ashly--inspector-buffer (connection)
+  "CONNECTION's inspector buffer, made when it has none."
+  (let ((buffer (ashly--connection-inspector connection)))
+    (unless (buffer-live-p buffer)
+      (setq buffer (get-buffer-create
+                    (format "*ashly inspector %s*"
+                            (file-name-nondirectory (directory-file-name (ashly--connection-root connection))))))
+      (with-current-buffer buffer
+        (ashly-inspector-mode)
+        (setq ashly--inspector-connection connection))
+      (setf (ashly--connection-inspector connection) buffer))
+    buffer))
+
+(defun ashly--inspect (connection request &optional runs)
+  "Send REQUEST, which answers a view, to CONNECTION and show the view.
+RUNS says the request runs code, so completion asks the process nothing
+until it is answered."
+  (when runs
+    (cl-incf (ashly--connection-running connection)))
+  (ashly--send connection request
+               (lambda (ok value)
+                 (when runs
+                   (cl-decf (ashly--connection-running connection)))
+                 (cond ((not ok) (ashly--report nil value))
+                       ((null value) (message "No view there"))
+                       (t (ashly--inspector-show connection value))))))
+
+(defun ashly--inspector-show (connection view)
+  "Show VIEW in CONNECTION's inspector.
+VIEW is a title, a type, the first lines and how many are left."
+  (pcase-let ((`(,title ,kind ,lines ,left) view)
+              (buffer (ashly--inspector-buffer connection)))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert (propertize title 'face 'bold) "\n" (propertize kind 'face 'font-lock-type-face) "\n\n")
+        (ashly--inspector-lines connection lines left)
+        (goto-char (point-min))))
+    (pop-to-buffer buffer)))
+
+(defun ashly--inspector-lines (connection lines left)
+  "Insert LINES of CONNECTION's view, then a button fetching the LEFT after."
+  (pcase-dolist (`(,label ,text ,opens) lines)
+    (insert (propertize label 'face 'font-lock-keyword-face) ": ")
+    (pcase opens
+      ((pred integerp)
+       (insert-text-button text 'action (lambda (_) (ashly--inspect connection (list :inspect-part opens)))
+                           'ashly-part opens 'follow-link t 'help-echo "RET: inspect, M-RET: copy to the REPL"))
+      (`(:file ,path ,line ,column)
+       (insert-text-button text 'action (lambda (_) (ashly--inspector-visit connection path line column))
+                           'follow-link t 'help-echo "RET: visit"))
+      (_ (insert text)))
+    (insert "\n"))
+  (when (> left 0)
+    (insert-text-button (format "more, %d left" left) 'action #'ashly--inspector-more 'follow-link t
+                        'help-echo "RET: show the next page")
+    (insert "\n")))
+
+(defun ashly--inspector-more (button)
+  "Replace BUTTON with the next page of the view it ends."
+  (let ((connection (ashly--inspector-live))
+        (buffer (current-buffer))
+        (start (copy-marker (button-start button))))
+    (ashly--send connection (list :inspect-more)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (pcase-let ((`(,lines ,left) value))
+                       (with-current-buffer buffer
+                         (let ((inhibit-read-only t))
+                           (save-excursion
+                             (goto-char start)
+                             (delete-region start (line-beginning-position 2))
+                             (ashly--inspector-lines connection lines left))))))))))
+
+(defun ashly--inspector-visit (connection path line column)
+  "Visit PATH, relative to CONNECTION's root, at LINE and COLUMN."
+  (find-file-other-window (expand-file-name path (ashly--connection-root connection)))
+  (goto-char (point-min))
+  (forward-line (1- line))
+  (move-to-column (1- column)))
+
+(defun ashly--inspector-live ()
+  "The connection of the current inspector, or an error when it has ended."
+  (let ((connection ashly--inspector-connection))
+    (unless (and connection (memq connection ashly--connections))
+      (user-error "This inspector's ashly has ended"))
+    connection))
+
+(defun ashly-inspector-back ()
+  "Show the view opened before this one."
+  (interactive)
+  (ashly--inspect (ashly--inspector-live) (list :inspect-back)))
+
+(defun ashly-inspector-forward ()
+  "Show the view opened after this one."
+  (interactive)
+  (ashly--inspect (ashly--inspector-live) (list :inspect-forward)))
+
+(defun ashly-inspector-refresh ()
+  "Show this view again, read afresh from its value."
+  (interactive)
+  (ashly--inspect (ashly--inspector-live) (list :inspect-refresh)))
+
+(defun ashly-inspector-quit ()
+  "Close the inspector, which lets ashly drop the values it holds."
+  (interactive)
+  (kill-buffer (current-buffer)))
+
+(defun ashly--inspector-killed ()
+  "Let ashly drop the inspector's values as its buffer is killed."
+  (when-let* ((connection ashly--inspector-connection)
+              ((memq connection ashly--connections)))
+    (ashly--send connection (list :inspect-quit) #'ignore)))
+
+(defun ashly-inspector-keep ()
+  "Add the part at point to the REPL as its newest value, with its number."
+  (interactive)
+  (let ((connection (ashly--inspector-live))
+        (part (get-text-property (point) 'ashly-part)))
+    (unless part
+      (user-error "No part at point"))
+    (ashly--send connection (list :inspect-keep part)
+                 (lambda (ok value)
+                   (pcase value
+                     ((guard (not ok)) (ashly--report nil value))
+                     (`(,shown ,number) (ashly--repl-value connection shown number)))))))
+
+(defun ashly-inspect-at-point (&optional event)
+  "Inspect the REPL's value or last error at or just before point.
+With EVENT, a click, inspect the one clicked."
+  (interactive (list last-nonmenu-event))
+  (when (mouse-event-p event)
+    (posn-set-point (event-end event)))
+  (let ((what (ashly--inspectable-at (point)))
+        (connection ashly--repl-connection))
+    (unless (and connection (memq connection ashly--connections))
+      (user-error "This REPL's ashly has ended, restart it with `,'"))
+    (ashly--inspect connection (if (eq what 'error) (list :inspect-error) (list :inspect-value what)))))
+
+(defun ashly--inspect-text (start end)
+  "Inspect the value of the text from START to END.
+It runs as the file's forms at their place."
+  (ashly--inspect (ashly--live-connection)
+                  (list :inspect (ashly--file-module) (line-number-at-pos start t)
+                        (1+ (- start (save-excursion (goto-char start) (line-beginning-position))))
+                        (buffer-substring-no-properties start end))
+                  t))
+
+(defun ashly-inspect-defun ()
+  "Inspect the value of the top-level form at point.
+It runs as `ashly-compile-defun' runs it."
+  (interactive)
+  (let ((bounds (ashly--top-level-bounds)))
+    (pulse-momentary-highlight-region (car bounds) (cdr bounds))
+    (ashly--inspect-text (car bounds) (cdr bounds))))
+
+(defun ashly-inspect-last-expression ()
+  "Inspect the value of the form before point, run at its place in the file."
+  (interactive)
+  (let ((start (save-excursion (backward-sexp 1) (point))))
+    (ashly--inspect-text start (point))))
 
 ;;;; Definitions
 
