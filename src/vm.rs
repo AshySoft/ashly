@@ -27,7 +27,7 @@ use crate::table::{Table, flattened};
 use crate::urandom;
 use crate::value::{Cons, Float, Function, Global, Inside, Runs, Spot, Symbol, Value};
 use crate::vector::{element, literal};
-use crate::walk::{self, PLACE, Place, advance, beside, generator, pair, start};
+use crate::walk::{self, PLACE, Place, Watching, advance, beside, generator, pair, start};
 use crate::{Interpreter, Printing};
 
 const OPERAND: &str = "the compiler counted the operands";
@@ -430,6 +430,7 @@ impl Machine {
 
 impl Interpreter {
     pub(crate) fn run(&mut self, code: Rc<Code>) -> Result<Value, Error> {
+        let _watching = Watching::new(&self.stop);
         self.machine.cells.resize(code.cells, None);
         self.machine.stack.ensure(0, code.deepest);
         self.machine.current.code = code;

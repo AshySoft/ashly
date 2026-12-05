@@ -1,6 +1,5 @@
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::iter;
 
 use crate::analyzer::items;
 use crate::builtins::Comparison;
@@ -9,7 +8,7 @@ use crate::mappings::gather;
 use crate::numbers::{number, order};
 use crate::printer::{Culprit, culprit};
 use crate::value::Value;
-use crate::walk::{advance, start};
+use crate::walk::Walk;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
@@ -23,8 +22,7 @@ enum Kind {
 }
 
 pub(crate) fn sort(series: &Value, keys: &Value, reverse: bool) -> Result<Value, Fault> {
-    let mut place = start(series.clone())?;
-    let unsorted: Vec<Value> = iter::from_fn(|| advance(&mut place)).collect();
+    let unsorted = Walk::of(series.clone())?.rest()?;
     let keys: Vec<&Value> =
         if matches!(keys, Value::False) { unsorted.iter().collect() } else { items(keys).collect() };
     check(keys.iter().copied())?;

@@ -1,6 +1,9 @@
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::{array, iter, mem};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::{array, mem};
 
 use crate::analyzer::items;
 use crate::builtins::{Range, equal};
@@ -16,8 +19,60 @@ const END: &str = "end";
 
 pub(crate) type Place = [Value; PLACE];
 
+const CHECKED: u32 = 1 << 16;
+
 thread_local! {
     static ASCII: [Rc<String>; 128] = array::from_fn(|code| Rc::new(char::from_u32(code as u32).into_iter().collect()));
+    static STOP: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+}
+
+pub(crate) struct Watching(Option<Arc<AtomicBool>>);
+
+impl Watching {
+    pub(crate) fn new(stop: &Arc<AtomicBool>) -> Self {
+        Self(STOP.replace(Some(Arc::clone(stop))))
+    }
+}
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        STOP.set(self.0.take());
+    }
+}
+
+pub(crate) struct Walk {
+    place: Place,
+    turns: u32,
+}
+
+impl Walk {
+    pub(crate) fn of(walked: Value) -> Result<Self, Fault> {
+        Ok(Self { place: start(walked)?, turns: 0 })
+    }
+
+    pub(crate) fn counting(range: Range) -> Self {
+        Self { place: count(range), turns: 0 }
+    }
+
+    pub(crate) fn next(&mut self) -> Result<Option<Value>, Fault> {
+        self.turns = self.turns.wrapping_add(1);
+        if self.turns.is_multiple_of(CHECKED) && is_stopped() {
+            return Err(Fault::Stopped);
+        }
+        Ok(advance(&mut self.place))
+    }
+
+    pub(crate) fn rest(mut self) -> Result<Vec<Value>, Fault> {
+        let mut items = Vec::new();
+        while let Some(item) = self.next()? {
+            items.push(item);
+        }
+        Ok(items)
+    }
+}
+
+fn is_stopped() -> bool {
+    STOP.with_borrow(|stop| stop.as_ref().is_some_and(|stop| stop.swap(false, Ordering::Relaxed)))
 }
 
 pub(crate) fn start(walked: Value) -> Result<Place, Fault> {
@@ -128,12 +183,14 @@ fn counted(last: &Value, at: &Value, by: &Value) -> Option<(Value, Value)> {
 
 pub(crate) fn zip(walked: &[Value]) -> Result<Value, Fault> {
     let (first, others) = walked.split_first().expect("a zip has its first");
-    let first = iter::once(start(first.clone()));
-    let mut places: Vec<Place> = first.chain(others.iter().cloned().map(beside)).collect::<Result<_, _>>()?;
+    let mut first = Walk::of(first.clone())?;
+    let mut others: Vec<Place> = others.iter().cloned().map(beside).collect::<Result<_, _>>()?;
     let mut rows = Vec::new();
     loop {
-        let mut row = Vec::with_capacity(places.len());
-        for place in &mut places {
+        let mut row = Vec::with_capacity(others.len() + 1);
+        let Some(value) = first.next()? else { return Ok(Value::listed(rows)) };
+        row.push(value);
+        for place in &mut others {
             let Some(value) = advance(place) else { return Ok(Value::listed(rows)) };
             row.push(value);
         }
@@ -142,9 +199,9 @@ pub(crate) fn zip(walked: &[Value]) -> Result<Value, Fault> {
 }
 
 pub(crate) fn partition(series: &Value, count: usize, even: bool) -> Result<Value, Fault> {
-    let mut place = start(series.clone())?;
+    let mut walk = Walk::of(series.clone())?;
     let (mut groups, mut group) = (Vec::new(), Vec::new());
-    while let Some(item) = advance(&mut place) {
+    while let Some(item) = walk.next()? {
         group.push(item);
         if group.len() == count {
             groups.push(gather(series, &group)?);
@@ -166,11 +223,11 @@ pub(crate) fn opened(item: &Value) -> Result<Value, Fault> {
 }
 
 pub(crate) fn chain(series: &Value) -> Result<Value, Fault> {
-    let mut place = start(series.clone())?;
+    let mut walk = Walk::of(series.clone())?;
     let mut chained = Vec::new();
-    while let Some(item) = advance(&mut place) {
-        let mut place = start(opened(&item)?)?;
-        while let Some(item) = advance(&mut place) {
+    while let Some(item) = walk.next()? {
+        let mut inside = Walk::of(opened(&item)?)?;
+        while let Some(item) = inside.next()? {
             chained.push(item);
         }
     }
@@ -178,10 +235,10 @@ pub(crate) fn chain(series: &Value) -> Result<Value, Fault> {
 }
 
 pub(crate) fn flatten(series: &Value) -> Result<Value, Fault> {
-    let mut place = start(series.clone())?;
+    let mut walk = Walk::of(series.clone())?;
     let mut flat = Vec::new();
     let mut pending = Vec::new();
-    while let Some(item) = advance(&mut place) {
+    while let Some(item) = walk.next()? {
         pending.push(item);
         while let Some(value) = pending.pop() {
             match value {
@@ -212,9 +269,18 @@ pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Fau
         Value::Vector(vector) if from == 0 && to >= vector.length() => Ok(series.clone()),
         Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.sliced(from, to.min(vector.length()))))),
         _ => {
-            let mut place = start(series.clone())?;
-            let advanced = iter::from_fn(|| advance(&mut place));
-            gather(series, &advanced.skip(from).take(length).collect::<Vec<_>>())
+            let mut walk = Walk::of(series.clone())?;
+            let mut kept = Vec::new();
+            let mut at = 0;
+            while at < from.saturating_add(length)
+                && let Some(item) = walk.next()?
+            {
+                if at >= from {
+                    kept.push(item);
+                }
+                at += 1;
+            }
+            gather(series, &kept)
         }
     }
 }
@@ -244,10 +310,10 @@ pub(crate) fn sequence(series: &Value) -> Result<Value, Fault> {
 }
 
 pub(crate) fn mismatch(left: &Value, right: &Value) -> Result<Value, Fault> {
-    let (mut left, mut right) = (start(sequence(left)?)?, start(sequence(right)?)?);
+    let (mut left, mut right) = (Walk::of(sequence(left)?)?, Walk::of(sequence(right)?)?);
     let mut at = 0;
     loop {
-        match (advance(&mut left), advance(&mut right)) {
+        match (left.next()?, right.next()?) {
             (None, None) => return Ok(Value::False),
             (Some(left), Some(right)) if equal(&left, &right) => at += 1,
             _ => return Ok(Value::Integer(at)),
@@ -260,7 +326,7 @@ pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, Fault> {
         let before = text.find(part.as_str()).map(|end| text[..end].chars().count());
         return Ok(before.map_or(Value::False, position));
     }
-    let mut place = start(sequence(series)?)?;
+    let mut walk = Walk::of(sequence(series)?)?;
     let part = all(part)?;
     let mut found = VecDeque::with_capacity(part.len());
     let mut at = 0;
@@ -269,7 +335,7 @@ pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, Fault> {
             found.pop_front();
             at += 1;
         }
-        let Some(item) = advance(&mut place) else { return Ok(Value::False) };
+        let Some(item) = walk.next()? else { return Ok(Value::False) };
         found.push_back(item);
     }
     Ok(Value::Integer(at))
@@ -300,8 +366,7 @@ pub(crate) fn replace(series: &Value, part: &Value, new: &Value) -> Result<Value
 }
 
 fn all(series: &Value) -> Result<Vec<Value>, Fault> {
-    let mut place = start(sequence(series)?)?;
-    Ok(iter::from_fn(|| advance(&mut place)).collect())
+    Walk::of(sequence(series)?)?.rest()
 }
 
 fn position(at: usize) -> Value {
@@ -323,8 +388,12 @@ fn length(series: &Value) -> Result<usize, Fault> {
         Value::Vector(vector) => vector.length(),
         Value::Cons(_) | Value::Empty => items(series).count(),
         _ => {
-            let mut place = start(series.clone())?;
-            iter::from_fn(|| advance(&mut place)).count()
+            let mut walk = Walk::of(series.clone())?;
+            let mut counted = 0;
+            while walk.next()?.is_some() {
+                counted += 1;
+            }
+            counted
         }
     })
 }

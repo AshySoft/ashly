@@ -29,8 +29,7 @@ use crate::strings::{cased, character, code, decimals, every, join, pad, recase,
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
 use crate::vector::{ELEMENTS, Element, Item, element, filled, made, of, of_records, vector};
 use crate::walk::{
-    advance, chain, count, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, start,
-    take, zip,
+    Walk, chain, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, start, take, zip,
 };
 
 pub(crate) const OPERAND: &str = "an identity stands in for a missing operand";
@@ -623,9 +622,8 @@ impl Range {
         Ok(Self { first: integer(first)?.clone(), last: integer(last)?.clone(), step: step.clone() })
     }
 
-    fn list(self) -> Value {
-        let mut place = count(self);
-        Value::listed(iter::from_fn(|| advance(&mut place)).collect::<Vec<_>>())
+    fn list(self) -> Result<Value, Fault> {
+        Walk::counting(self).rest().map(Value::listed)
     }
 }
 
@@ -726,7 +724,7 @@ pub(crate) fn compute(
         (Builtin::Nth, [list, index]) => nth(list, index),
         (Builtin::Reverse, [collection]) => reverse(collection),
         (Builtin::Distinct, [list]) => distinct(list),
-        (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
+        (Builtin::Range, [first, last, by @ ..]) => Range::of(first, last, by)?.list(),
         (Builtin::Identity, [value]) => Ok(value.clone()),
         (Builtin::Zip, [_, ..]) => zip(arguments),
         (Builtin::Chain, [series]) => chain(series),

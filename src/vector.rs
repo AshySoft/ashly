@@ -10,7 +10,7 @@ use crate::numbers::{Precision, float, integer, number, precision, single, whole
 use crate::printer::{culprit, grouped};
 use crate::record::{Record, Type, Written, inlined};
 use crate::value::{Float, Float32, Symbols, Value};
-use crate::walk::{advance, start};
+use crate::walk::Walk;
 
 const LEAF: usize = 8192;
 const BITS: u32 = 5;
@@ -687,9 +687,9 @@ pub(crate) fn vector(name: &Value, series: &Value, symbols: &Symbols) -> Result<
     {
         return Ok(series.clone());
     }
-    let mut place = start(series.clone())?;
+    let mut walk = Walk::of(series.clone())?;
     let mut vector = Vector::new(item);
-    while let Some(item) = advance(&mut place) {
+    while let Some(item) = walk.next()? {
         vector.push(&item)?;
     }
     Ok(Value::Vector(Rc::new(vector)))

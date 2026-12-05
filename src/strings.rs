@@ -9,7 +9,7 @@ use crate::error::Fault;
 use crate::numbers::whole;
 use crate::printer::{Ungrouped, culprit, write_digits};
 use crate::value::Value;
-use crate::walk::{advance, lone, start};
+use crate::walk::{Walk, lone};
 
 const MOST_DECIMALS: usize = 1074;
 const ROOM: usize = 8;
@@ -41,10 +41,10 @@ pub(crate) fn string(values: &[Value]) -> Value {
 
 pub(crate) fn join(series: &Value, separator: &Value) -> Result<Value, Fault> {
     let Value::String(separator) = separator else { return Err(Fault::NotAString(culprit(separator))) };
-    let mut place = start(series.clone())?;
+    let mut walk = Walk::of(series.clone())?;
     let mut joined = String::new();
     let mut first = true;
-    while let Some(item) = advance(&mut place) {
+    while let Some(item) = walk.next()? {
         if !first {
             joined.push_str(separator);
         }
