@@ -625,7 +625,7 @@ pub(crate) const FILE: [(&str, Builtin); 22] = [
     ("matches?", Builtin::Pathname(Pathname::Matches)),
 ];
 
-pub(crate) const NET: [(&str, Builtin); 12] = [
+pub(crate) const NET: [(&str, Builtin); 13] = [
     ("close", Builtin::Net(Net::Close)),
     ("connect", Builtin::Net(Net::Connect)),
     ("listen", Builtin::Net(Net::Listen)),
@@ -638,6 +638,7 @@ pub(crate) const NET: [(&str, Builtin); 12] = [
     ("local", Builtin::Net(Net::Local)),
     ("peer", Builtin::Net(Net::Peer)),
     ("lookup", Builtin::Net(Net::Lookup)),
+    ("tls", Builtin::Net(Net::Tls)),
 ];
 
 pub(crate) const MATH: [(&str, Builtin); 13] = [

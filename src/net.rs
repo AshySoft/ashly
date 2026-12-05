@@ -1,6 +1,6 @@
 use std::cell::{RefCell, RefMut};
 use std::fmt;
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,6 +36,7 @@ pub(crate) enum Net {
     Local,
     Peer,
     Lookup,
+    Tls,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -47,21 +48,56 @@ enum Holds {
 
 pub struct Handle {
     holds: Holds,
+    host: Option<String>,
     local: Option<SocketAddr>,
     peer: Option<SocketAddr>,
     open: RefCell<Option<Open>>,
 }
 
 enum Open {
-    Socket(TcpStream, Vec<u8>),
+    Socket(Stream, Vec<u8>),
     Listener(TcpListener),
     Udp(UdpSocket),
+}
+
+enum Stream {
+    Plain(TcpStream),
+    #[cfg(feature = "tls")]
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
+}
+
+impl Read for Stream {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(stream) => stream.read(into),
+            #[cfg(feature = "tls")]
+            Self::Tls(stream) => stream.read(into),
+        }
+    }
+}
+
+impl Write for Stream {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(stream) => stream.write(bytes),
+            #[cfg(feature = "tls")]
+            Self::Tls(stream) => stream.write(bytes),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Plain(stream) => stream.flush(),
+            #[cfg(feature = "tls")]
+            Self::Tls(stream) => stream.flush(),
+        }
+    }
 }
 
 impl Net {
     pub(crate) fn arity(self) -> (usize, Option<usize>) {
         match self {
-            Self::Close | Self::Accept | Self::Local | Self::Peer | Self::Lookup => (1, Some(1)),
+            Self::Close | Self::Accept | Self::Local | Self::Peer | Self::Lookup | Self::Tls => (1, Some(1)),
             Self::Send => (4, Some(4)),
             _ => (2, Some(2)),
         }
@@ -69,9 +105,13 @@ impl Net {
 }
 
 impl Handle {
-    fn made(holds: Holds, local: io::Result<SocketAddr>, peer: io::Result<SocketAddr>, open: Open) -> Value {
+    fn made(holds: Holds, local: io::Result<SocketAddr>, peer: io::Result<SocketAddr>, open: Open) -> Self {
         let (local, peer) = (local.ok(), peer.ok());
-        Value::Handle(Rc::new(Self { holds, local, peer, open: RefCell::new(Some(open)) }))
+        Self { holds, host: None, local, peer, open: RefCell::new(Some(open)) }
+    }
+
+    fn value(self) -> Value {
+        Value::Handle(Rc::new(self))
     }
 
     pub(crate) fn kind_code(&self) -> u64 {
@@ -134,6 +174,7 @@ pub(crate) fn compute(
         }
         (Net::Peer, [socket]) => address(opened(socket, Some(Holds::Socket))?.0.peer, symbols),
         (Net::Lookup, [host]) => lookup(&host_of(host)?, stop),
+        (Net::Tls, [socket]) => tls(socket, stop).map(|()| socket.clone()),
         _ => Err(Fault::ArgumentCount(culprit(name))),
     }
 }
@@ -200,17 +241,19 @@ fn failed(what: String) -> impl FnOnce(io::Error) -> Fault {
     move |error| Fault::Network(what, error)
 }
 
-fn socket(stream: TcpStream) -> io::Result<Value> {
+fn socket(stream: TcpStream) -> io::Result<Handle> {
     stream.set_read_timeout(Some(TICK))?;
     stream.set_write_timeout(Some(TICK))?;
     let (local, peer) = (stream.local_addr(), stream.peer_addr());
-    Ok(Handle::made(Holds::Socket, local, peer, Open::Socket(stream, Vec::new())))
+    Ok(Handle::made(Holds::Socket, local, peer, Open::Socket(Stream::Plain(stream), Vec::new())))
 }
 
 fn connect(host: &str, port: u16, stop: &AtomicBool) -> Result<Value, Fault> {
     let target = host.to_owned();
     let connected = waited(stop, move || TcpStream::connect((target.as_str(), port)))?.and_then(socket);
-    connected.map_err(failed(format!("cannot connect to {}", place(host, port))))
+    let mut connected = connected.map_err(failed(format!("cannot connect to {}", place(host, port))))?;
+    connected.host = Some(host.to_owned());
+    Ok(connected.value())
 }
 
 fn listen(host: &str, port: u16, stop: &AtomicBool) -> Result<Value, Fault> {
@@ -221,12 +264,8 @@ fn listen(host: &str, port: u16, stop: &AtomicBool) -> Result<Value, Fault> {
         Ok(listener)
     })?;
     let listener = bound.map_err(failed(format!("cannot listen on {}", place(host, port))))?;
-    Ok(Handle::made(
-        Holds::Listener,
-        listener.local_addr(),
-        Err(io::ErrorKind::NotConnected.into()),
-        Open::Listener(listener),
-    ))
+    let none = Err(io::ErrorKind::NotConnected.into());
+    Ok(Handle::made(Holds::Listener, listener.local_addr(), none, Open::Listener(listener)).value())
 }
 
 fn accept(value: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
@@ -235,7 +274,10 @@ fn accept(value: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
     let cannot = || failed(format!("cannot accept on {}", culprit(value)));
     loop {
         match listener.accept() {
-            Ok((stream, _)) => return stream.set_nonblocking(false).and_then(|()| socket(stream)).map_err(cannot()),
+            Ok((stream, _)) => {
+                let made = stream.set_nonblocking(false).and_then(|()| socket(stream));
+                return made.map(Handle::value).map_err(cannot());
+            }
             Err(error) if waiting(&error) => {
                 stopped(stop)?;
                 thread::sleep(POLL);
@@ -249,12 +291,7 @@ fn count_of(count: &Value) -> Result<usize, Fault> {
     usize::try_from(whole(count)?).ok().filter(|&count| count > 0).ok_or_else(|| Fault::CountBelowOne(culprit(count)))
 }
 
-fn filled(
-    stream: &mut TcpStream,
-    into: &mut Vec<u8>,
-    most: usize,
-    stop: &AtomicBool,
-) -> io::Result<Result<usize, Fault>> {
+fn filled(stream: &mut Stream, into: &mut Vec<u8>, most: usize, stop: &AtomicBool) -> io::Result<Result<usize, Fault>> {
     let start = into.len();
     into.resize(start + most, 0);
     loop {
@@ -331,7 +368,68 @@ fn write(value: &Value, data: &Value, stop: &AtomicBool) -> Result<(), Fault> {
             }
         }
     }
+    loop {
+        match stream.flush() {
+            Ok(()) => return Ok(()),
+            Err(error) if waiting(&error) => stopped(stop)?,
+            Err(error) => return Err(cannot()(error)),
+        }
+    }
+}
+
+fn tls(value: &Value, stop: &AtomicBool) -> Result<(), Fault> {
+    let (handle, mut open) = opened(value, Some(Holds::Socket))?;
+    let Some(host) = handle.host.clone() else { return Err(Fault::NotNamed(culprit(value))) };
+    if !matches!(&*open, Some(Open::Socket(Stream::Plain(_), _))) {
+        return Err(Fault::Encrypted(culprit(value)));
+    }
+    let Some(Open::Socket(Stream::Plain(stream), kept)) = open.take() else { unreachable!("a plain socket is open") };
+    let secured = secured(stream, &host, &kept, stop)?;
+    let secured = secured.map_err(failed(format!(
+        "cannot start TLS with {}",
+        place(&host, handle.peer.map_or(0, |peer| peer.port()))
+    )))?;
+    *open = Some(Open::Socket(secured, Vec::new()));
     Ok(())
+}
+
+#[cfg(feature = "tls")]
+fn secured(mut stream: TcpStream, host: &str, kept: &[u8], stop: &AtomicBool) -> Result<io::Result<Stream>, Fault> {
+    use rustls::pki_types::ServerName;
+    let name = match ServerName::try_from(host.to_owned()) {
+        Ok(name) => name,
+        Err(error) => return Ok(Err(io::Error::new(io::ErrorKind::InvalidInput, error))),
+    };
+    let mut connection = match rustls::ClientConnection::new(crate::tls::config(), name) {
+        Ok(connection) => connection,
+        Err(error) => return Ok(Err(io::Error::other(error))),
+    };
+    if !kept.is_empty() {
+        let fed = connection.read_tls(&mut &kept[..]).and_then(|_| {
+            connection
+                .process_new_packets()
+                .map(drop)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        });
+        if let Err(error) = fed {
+            return Ok(Err(error));
+        }
+    }
+    while connection.is_handshaking() {
+        match connection.complete_io(&mut stream) {
+            Ok((0, 0)) => return Ok(Err(io::ErrorKind::UnexpectedEof.into())),
+            Ok(_) => {}
+            Err(error) if waiting(&error) => stopped(stop)?,
+            Err(error) => return Ok(Err(error)),
+        }
+    }
+    Ok(Ok(Stream::Tls(Box::new(rustls::StreamOwned::new(connection, stream)))))
+}
+
+#[cfg(not(feature = "tls"))]
+#[expect(clippy::unnecessary_wraps, reason = "it takes the place of the TLS build's, which a stop can end")]
+fn secured(_: TcpStream, _: &str, _: &[u8], _: &AtomicBool) -> Result<io::Result<Stream>, Fault> {
+    Ok(Err(io::Error::other("this build has no TLS")))
 }
 
 fn udp(host: &str, port: u16, stop: &AtomicBool) -> Result<Value, Fault> {
@@ -342,7 +440,8 @@ fn udp(host: &str, port: u16, stop: &AtomicBool) -> Result<Value, Fault> {
         Ok(socket)
     })?;
     let socket = bound.map_err(failed(format!("cannot bind {}", place(host, port))))?;
-    Ok(Handle::made(Holds::Udp, socket.local_addr(), Err(io::ErrorKind::NotConnected.into()), Open::Udp(socket)))
+    let none = Err(io::ErrorKind::NotConnected.into());
+    Ok(Handle::made(Holds::Udp, socket.local_addr(), none, Open::Udp(socket)).value())
 }
 
 fn send(value: &Value, data: &Value, host: &str, port: u16, stop: &AtomicBool) -> Result<(), Fault> {

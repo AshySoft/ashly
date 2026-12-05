@@ -142,6 +142,8 @@ pub(crate) enum Fault {
     Network(String, io::Error),
     NotAPort(Culprit),
     Closed(Culprit),
+    NotNamed(Culprit),
+    Encrypted(Culprit),
     Unrelated(String, String),
     UnclosedClass(String),
     NoInput,
@@ -437,7 +439,9 @@ impl Fault {
             | Self::Unrelated(..)
             | Self::UnclosedClass(_)
             | Self::NotAPort(_)
-            | Self::Closed(_) => ErrorKind::Value,
+            | Self::Closed(_)
+            | Self::NotNamed(_)
+            | Self::Encrypted(_) => ErrorKind::Value,
             Self::DivisionByZero
             | Self::NegativePower(_)
             | Self::LogarithmOf(_)
@@ -615,6 +619,8 @@ impl Display for Fault {
             Self::Network(what, error) => write!(f, "{what}: {error}"),
             Self::NotAPort(port) => write!(f, "not a port: {port}"),
             Self::Closed(handle) => write!(f, "closed: {handle}"),
+            Self::NotNamed(socket) => write!(f, "not connected by net:connect: {socket}"),
+            Self::Encrypted(socket) => write!(f, "already encrypted: {socket}"),
             Self::Unrelated(path, base) => write!(f, "cannot relate {path} to {base}"),
             Self::UnclosedClass(pattern) => write!(f, "unclosed [ in pattern: {pattern}"),
             Self::CircularLoad(path) => write!(f, "circular load: {path}"),

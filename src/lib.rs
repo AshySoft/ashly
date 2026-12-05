@@ -39,6 +39,8 @@ mod system;
 mod table;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "tls")]
+mod tls;
 mod urandom;
 mod value;
 mod vector;

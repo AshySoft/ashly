@@ -757,6 +757,9 @@ user> (type served)
 [`(net:lines socket)`](#net-lines)
 : A stream of the lines that arrive
 
+[`(net:tls socket)`](#net-tls)
+: The socket, encrypted
+
 [`(net:udp host port)`](#net-udp)
 : A UDP socket
 
@@ -856,6 +859,17 @@ Gives a [stream](@/core-reference.md#streams) of the lines that arrive on the so
 (const served (net:accept server))                                     ; served
 (begin (net:write client "one\ntwo\nthree") (net:close client))       ; ()
 (collect (net:lines served))                                           ; ("one" "two" "three")
+```
+
+### `(net:tls socket)` {#net-tls}
+
+Encrypts a socket made by [`net:connect`](#net-connect) and gives it back, so `(net:tls (net:connect "example.com" 443))` is a socket to a web server's HTTPS port. The server's certificate has to be for the host you connected to and signed by an authority your system trusts, or the socket is closed and it's an error. Reading, lines and writing work on the socket as before, encrypted from then on. A protocol that starts in plain text and switches to TLS, as a mail server's does, encrypts the socket it already has. A socket from [`net:accept`](#net-accept) has no host to check, so it can't be encrypted.
+
+```ashly
+(require (ashly net))                                                  ; true
+(const server (net:listen "127.0.0.1" 0))                              ; server
+(const client (net:connect "127.0.0.1" (get (net:local server) :port)))  ; client
+(try (net:tls (net:accept server)) (fn (e kind) kind))                 ; :value
 ```
 
 ### `(net:udp host port)` {#net-udp}
