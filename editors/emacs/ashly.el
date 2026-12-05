@@ -274,6 +274,12 @@ A process already running keeps what it was started with until a restart."
     ("only" "(only mapping key...)")
     ("or" "(or form form more...)")
     ("os:arguments" "(os:arguments)")
+    ("os:exit" "(os:exit status)")
+    ("os:input-bytes" "(os:input-bytes)")
+    ("os:input-lines" "(os:input-lines)")
+    ("os:print-error" "(os:print-error value :end \"\\n\")")
+    ("os:terminal-width" "(os:terminal-width stream)")
+    ("os:terminal?" "(os:terminal? stream)")
     ("os:time" "(os:time)")
     ("os:urandom" "(os:urandom count)")
     ("pad" "(pad value :start 0 :end 0 :with \" \")")
@@ -767,9 +773,10 @@ It is written plainly or after the buffer's `shadow' prefix."
     found))
 
 (defalias 'ashly--syntax-propertize
-  (syntax-propertize-rules ("\\(#\\)[\"']" (1 "'")))
-  "Give the `#' of a raw string or of `#'name' a prefix's syntax, so it and
-what follows it are one expression.")
+  (syntax-propertize-rules ("\\`\\(#\\)!" (1 "<")) ("\\(#\\)[\"']" (1 "'")))
+  "Give a first line's `#!' a comment's start, as the reader skips the line,
+and the `#' of a raw string or of `#'name' a prefix's syntax, so it and what
+follows it are one expression.")
 
 (defconst ashly-font-lock-keywords
   `(("\\(#\\)\"" (1 'font-lock-string-face))

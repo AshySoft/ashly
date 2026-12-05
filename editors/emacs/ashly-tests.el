@@ -67,6 +67,15 @@
     (search-forward "os:")
     (should (eq (get-text-property (match-beginning 0) 'face) 'ashly-module-face))))
 
+(ert-deftest ashly-a-first-line-starting-with-hash-bang-is-a-comment ()
+  (ashly-tests-with-text "#!/usr/bin/env -S ashly --script\n(print 'x) #!y"
+    (forward-comment (buffer-size))
+    (should (looking-at "(print"))
+    (font-lock-ensure)
+    (should (eq (get-text-property 3 'face) 'font-lock-comment-face))
+    (search-forward "#!y")
+    (should-not (nth 4 (syntax-ppss)))))
+
 (ert-deftest ashly-a-function-reference-is-one-expression ()
   (ashly-tests-with-text "(map #'first xs)"
     (goto-char 6)
