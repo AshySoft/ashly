@@ -175,6 +175,9 @@ pub(crate) enum Fault {
     DefinedTwice(Culprit),
     Misplaced(&'static str),
     NoBlock(Culprit),
+    DeferOutsideBody,
+    ReturnOutOfDefer(Culprit),
+    LeftDeferred(Culprit),
     NoCase(Culprit),
     NoMatch(Culprit),
     UndefinedVariable(Culprit),
@@ -330,6 +333,8 @@ impl Fault {
             | Self::NamedTwice(_)
             | Self::Misplaced(_)
             | Self::NoBlock(_)
+            | Self::DeferOutsideBody
+            | Self::ReturnOutOfDefer(_)
             | Self::FunctionInCode
             | Self::RecordInCode(_)
             | Self::QuotedMarker(_)
@@ -442,7 +447,7 @@ impl Fault {
             Self::NoCase(_) => ErrorKind::NoCase,
             Self::NoMethod(..) | Self::NeitherCloser(..) => ErrorKind::NoMethod,
             Self::RecursionTooDeep(_) => ErrorKind::Depth,
-            Self::BlockExited(_) => ErrorKind::Exited,
+            Self::BlockExited(_) | Self::LeftDeferred(_) => ErrorKind::Exited,
             Self::CannotRead(..)
             | Self::CannotList(..)
             | Self::CannotWrite(..)
@@ -639,6 +644,10 @@ impl Display for Fault {
             Self::NoCase(value) => write!(f, "no case for: {value}"),
             Self::NoMatch(value) => write!(f, "does not match its pattern: {value}"),
             Self::NoBlock(name) => write!(f, "no enclosing block: {name}"),
+            Self::DeferOutsideBody => f.write_str("defer outside a body"),
+            Self::ReturnOutOfDefer(name) | Self::LeftDeferred(name) => {
+                write!(f, "return out of deferred forms: {name}")
+            }
             Self::UndefinedVariable(name) => write!(f, "undefined variable: {name}"),
             Self::UndefinedFunction(name) => write!(f, "undefined function: {name}"),
             Self::Private(name) => write!(f, "private: {name}"),

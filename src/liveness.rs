@@ -42,6 +42,7 @@ impl Liveness {
             | Kind::Fn(..)
             | Kind::Macro(..)
             | Kind::Method(_)
+            | Kind::Defer(_)
             | Kind::Missing(_) => {}
             Kind::Local(local, last) => {
                 let read = has(live, local);
@@ -106,7 +107,7 @@ impl Liveness {
                     liveness.node(test, live);
                 });
             }
-            Kind::Begin(body) | Kind::Flet(_, _, body) => self.body(body, live),
+            Kind::Begin(body) | Kind::Flet(_, _, body) | Kind::Region(body) => self.body(body, live),
             Kind::Block(block, body) => self.block(block, body, live),
             Kind::Return(block, value) => {
                 let block = Rc::as_ptr(block);

@@ -614,7 +614,7 @@ Gives `true` for `false` and `false` for everything else.
 
 ## Order and Leaving Early {#order}
 
-These run forms in order and leave early. `return` leaves the `block` it names with a value:
+These run forms in order and leave early, and `defer` cleans up however a body is left. `return` leaves the `block` it names with a value:
 
 ```ashly-repl
 user> (block outer (for (x '(1 2 3)) (if (= x 2) (return outer 'found) ())) 'missing)
@@ -629,6 +629,9 @@ found
 
 [`(return name value)`](#return)
 : Leaves a block or function
+
+[`(defer form more...)`](#defer)
+: Runs forms when the body around it is left
 
 [`(sleep seconds)`](#sleep)
 : Waits
@@ -664,6 +667,31 @@ Special form. Leaves the block or function of that name, which gives the value. 
   x)
 (positive -5)       ; 0
 (return nowhere 1)  ; error: no enclosing block: nowhere
+```
+
+### `(defer form more...)` {#defer}
+
+Special form. Runs its forms later, when the body it stands in is left, and gives `()`. Write it right after making something that needs cleaning up, so the cleanup stands beside it and runs however the code after it ends. A body is the forms of a function, a `let`, `flet`, `for`, `while`, `block` or `begin`, and a `for` or `while` body is left at the end of each pass.
+
+However the body is left, by its last value, an error, a [`return`](#return) or a stop, its deferred forms run first, the last one reached running first, and then the body is left the same way. The forms see variables as they are when they run. An error in a deferred form takes the place of how the body was being left, and the body's other deferred forms still run, though a stop always goes on stopping. A `defer` has to stand inside a body, and its forms can't `return` out of themselves.
+
+```ashly-repl
+user> (let ((n 1))
+        (defer (print "second"))
+        (defer (print "first") (print n))
+        (set n 2)
+        'done)
+first
+2
+second
+done
+```
+
+```ashly
+(let ((n 1)) (defer (print n)) (set n 2) 'done)                              ; prints 2, gives done
+(try (let () (defer (print "cleaned")) (error "oops")) (fn (e kind) kind))   ; prints cleaned, gives :error
+(block b (let () (defer (print "left")) (return b 1) 2))                     ; prints left, gives 1
+(defer (print 1))                                                            ; error: defer outside a body
 ```
 
 ### `(sleep seconds)` {#sleep}

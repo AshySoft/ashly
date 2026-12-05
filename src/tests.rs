@@ -7,6 +7,7 @@ mod catching;
 mod chain;
 mod constants;
 mod core_text;
+mod defer;
 mod disassembly;
 mod embedding;
 mod entries;

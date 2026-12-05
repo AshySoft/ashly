@@ -18,7 +18,7 @@ use crate::table::Table;
 use crate::value::{CORE_HOME, Cons, Float, Inside, Spot, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 
-pub(crate) const RESERVED: [&str; 23] = [
+pub(crate) const RESERVED: [&str; 24] = [
     "quote",
     "backquote",
     "vector-of",
@@ -30,6 +30,7 @@ pub(crate) const RESERVED: [&str; 23] = [
     "block",
     "return",
     "try",
+    "defer",
     "case",
     "for",
     "while",
@@ -69,6 +70,8 @@ pub(crate) enum Kind {
     Block(Rc<Block>, Box<[Node]>),
     Return(Rc<Block>, Box<Node>),
     Try(Box<Node>, Box<Node>),
+    Defer(Rc<Lambda>),
+    Region(Box<[Node]>),
     Fn(Symbol, Rc<Lambda>),
     Macro(Symbol, Rc<Lambda>),
     Method(Box<Method>),
@@ -147,6 +150,13 @@ pub(crate) struct Block {
 }
 
 pub(crate) type Clause = (Box<[Value]>, Box<[Node]>);
+
+struct Body {
+    function: usize,
+    blocks: usize,
+    deferred: bool,
+    crossed: Vec<Rc<Block>>,
+}
 
 pub(crate) struct Binding {
     pub(crate) target: Target,
@@ -240,6 +250,8 @@ pub(crate) struct Analyzer<'a> {
     module: Rc<str>,
     locals: Vec<(Symbol, Rc<Local>)>,
     blocks: Vec<Rc<Block>>,
+    bodies: Vec<Body>,
+    floor: usize,
     functions: Vec<Visible>,
     function: usize,
     made: usize,
@@ -265,6 +277,8 @@ impl<'a> Analyzer<'a> {
             home: home(source),
             locals: Vec::new(),
             blocks: Vec::new(),
+            bodies: Vec::new(),
+            floor: 0,
             functions: Vec::new(),
             function: 0,
             made: 0,
@@ -561,6 +575,7 @@ impl<'a> Analyzer<'a> {
             "block" => self.block(parts, at),
             "return" => self.return_from(parts, at),
             "try" => self.attempt(parts, at),
+            "defer" => self.defer(parts, at),
             "fn" if unnamed(parts.first().copied()) => self.closure(parts, at),
             "fn" if parts.len() == 1 => self.reference(parts[0], at),
             "fn" | "macro" => self.define(parts, at, form),
@@ -673,6 +688,36 @@ impl<'a> Analyzer<'a> {
         Ok(body.into())
     }
 
+    fn bodied(&mut self, forms: &[&Value], at: Position, place: Place) -> Analysis<Box<[Node]>> {
+        let opened = Body { function: self.function, blocks: self.blocks.len(), deferred: false, crossed: Vec::new() };
+        self.bodies.push(opened);
+        let body = self.body(forms, at, place);
+        let opened = self.bodies.pop().expect("a body is open");
+        let body = body?;
+        if !opened.deferred {
+            return Ok(body);
+        }
+        for block in opened.crossed {
+            block.nonlocal.set(true);
+        }
+        Ok(Box::new([Node { at, kind: Kind::Region(body) }]))
+    }
+
+    fn defer(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        if parts.is_empty() {
+            return malformed("defer", at);
+        }
+        let function = self.function;
+        let Some(body) = self.bodies.last_mut().filter(|body| body.function == function) else {
+            return fail(Fault::DeferOutsideBody, at);
+        };
+        body.deferred = true;
+        let floor = mem::replace(&mut self.floor, self.blocks.len());
+        let lambda = self.lambda(None, None, &Value::Empty, parts, at);
+        self.floor = floor;
+        Ok(Kind::Defer(lambda?))
+    }
+
     fn backquote(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[template] = parts else { return malformed("backquote", at) };
         Ok(Kind::Template(Box::new(self.template(template, at, 1, false)?)))
@@ -729,7 +774,7 @@ impl<'a> Analyzer<'a> {
         if body.is_empty() {
             return malformed("begin", at);
         }
-        Ok(Kind::Begin(self.body(body, at, Place::Inner)?))
+        Ok(Kind::Begin(self.bodied(body, at, Place::Inner)?))
     }
 
     fn set(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
@@ -757,7 +802,7 @@ impl<'a> Analyzer<'a> {
         let outer = self.locals.len();
         let bound = self.bindings(bindings, at)?;
         let place = if place == Place::Inner { Place::Inner } else { Place::LetBody };
-        let body = self.body(body, at, place)?;
+        let body = self.bodied(body, at, place)?;
         self.locals.truncate(outer);
         Ok(Kind::Let(bound, body))
     }
@@ -779,7 +824,7 @@ impl<'a> Analyzer<'a> {
         }
         let outer = self.locals.len();
         let binding = Box::new(self.binding(binding, self.place(binding, at), "for")?);
-        let body = self.body(body, at, Place::Inner)?;
+        let body = self.bodied(body, at, Place::Inner)?;
         self.locals.truncate(outer);
         Ok(Kind::For(binding, body))
     }
@@ -790,7 +835,7 @@ impl<'a> Analyzer<'a> {
             return malformed("while", at);
         }
         let test = self.form(test, at, Place::Inner)?;
-        Ok(Kind::While(test, self.body(body, at, Place::Inner)?))
+        Ok(Kind::While(test, self.bodied(body, at, Place::Inner)?))
     }
 
     fn binding(&mut self, binding: &Value, at: Position, form: &'static str) -> Analysis<Binding> {
@@ -813,7 +858,7 @@ impl<'a> Analyzer<'a> {
         let group = Rc::new(Group { owner: self.function, slot: Cell::new(0) });
         let members = self.members(&group, functions, at)?;
         let place = if place == Place::Inner { Place::Inner } else { Place::LetBody };
-        let body = self.body(body, at, place)?;
+        let body = self.bodied(body, at, place)?;
         self.functions.truncate(outer);
         Ok(Kind::Flet(group, members, body))
     }
@@ -859,7 +904,7 @@ impl<'a> Analyzer<'a> {
             return malformed("block", at);
         }
         let block = self.open_block(name(block, at)?);
-        let body = self.body(body, at, Place::Inner)?;
+        let body = self.bodied(body, at, Place::Inner)?;
         self.blocks.pop();
         Ok(Kind::Block(block, body))
     }
@@ -874,9 +919,18 @@ impl<'a> Analyzer<'a> {
     fn return_from(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
         let &[block, value] = parts else { return malformed("return", at) };
         let name = name(block, at)?;
-        let Some(block) = self.blocks.iter().rev().find(|block| block.name == name).map(Rc::clone) else {
+        let Some(index) = self.blocks.iter().rposition(|block| block.name == name) else {
             return fail(Fault::NoBlock(culprit(&name)), at);
         };
+        if index < self.floor {
+            return fail(Fault::ReturnOutOfDefer(culprit(&name)), at);
+        }
+        let block = Rc::clone(&self.blocks[index]);
+        for body in &mut self.bodies {
+            if body.blocks > index {
+                body.crossed.push(Rc::clone(&block));
+            }
+        }
         if block.owner != self.function {
             block.nonlocal.set(true);
         }
@@ -1424,7 +1478,7 @@ impl<'a> Analyzer<'a> {
         let parameters = self.parameters(parameters, at, &mut HashSet::new(), Shape::Parameters)?;
         let (name, written) = name.unzip();
         let block = written.map(|written| self.open_block(written));
-        let body = self.body(body, at, Place::Inner)?;
+        let body = self.bodied(body, at, Place::Inner)?;
         self.function = outer;
         self.locals.truncate(locals);
         self.blocks.truncate(blocks);

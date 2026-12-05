@@ -32,6 +32,7 @@ enum Entity {
 
 struct Exit {
     block: Option<Rc<Block>>,
+    region: bool,
     depth: usize,
     builders: usize,
     windows: usize,
@@ -166,6 +167,7 @@ impl<'a> Compiler<'a> {
             | Slow::Missing(_)
             | Slow::Next { .. }
             | Slow::Ask
+            | Slow::NextDeferred(_)
             | Slow::Loop { .. } => (1, 0),
             Slow::Walk | Slow::WalkBeside => (3, 1),
             Slow::WalkRange(count) => (3, count),
@@ -637,6 +639,8 @@ impl<'a> Compiler<'a> {
                 | Slow::NextRow { target, .. }
                 | Slow::NextRowAgain { target, .. }
                 | Slow::Catch { target, .. }
+                | Slow::Region(target)
+                | Slow::NextDeferred(target)
                 | Slow::Try(target) => *target = here,
                 _ => unreachable!("only jumps are patched"),
             },
@@ -707,6 +711,12 @@ impl<'a> Compiler<'a> {
             Kind::Block(block, body) => self.block(block, body, tail, at),
             Kind::Return(block, value) => self.return_from(block, value, at),
             Kind::Try(form, handler) => self.attempt(form, handler, tail, at),
+            Kind::Defer(lambda) => {
+                let function = self.nested(lambda);
+                self.emit(Slow::Closure(function), at);
+                self.emit(Slow::Defer, at);
+            }
+            Kind::Region(body) => self.region(body, at),
             Kind::Fn(name, lambda) => self.define(name, lambda, at, false),
             Kind::Macro(name, lambda) => self.define(name, lambda, at, true),
             Kind::Method(method) => self.method(method, at),
@@ -1224,7 +1234,9 @@ impl<'a> Compiler<'a> {
         let tail = tail && catch.is_none();
         let state = self.state();
         let (depth, builders, windows) = (state.depth, state.builders, state.windows);
-        state.exits.push(Exit { block: Some(Rc::clone(block)), depth, builders, windows, tail, jumps: Vec::new() });
+        let exit =
+            Exit { block: Some(Rc::clone(block)), region: false, depth, builders, windows, tail, jumps: Vec::new() };
+        state.exits.push(exit);
         self.body(body, tail);
         let exit = self.state().exits.pop().expect("a block is open");
         let values = self.state().depth - 1 - exit.depth;
@@ -1252,6 +1264,14 @@ impl<'a> Compiler<'a> {
         let state = self.state();
         let exit = state.exits.iter().rposition(|exit| exit.block.as_ref().is_some_and(|open| Rc::ptr_eq(open, block)));
         let exit = exit.expect("a block's own function returns from inside it");
+        if state.exits[exit + 1..].iter().any(|exit| exit.region) {
+            self.node(value, false);
+            let tag = self.reach(&Entity::Block(Rc::clone(block)));
+            self.emit(Slow::Throw(tag), at);
+            self.state().depth = depth + 1;
+            return;
+        }
+        let state = self.state();
         let caught =
             state.exits[exit + 1..].iter().filter(|exit| exit.block.as_ref().is_none_or(|open| open.nonlocal.get()));
         let caught = caught.count();
@@ -1280,13 +1300,36 @@ impl<'a> Compiler<'a> {
         self.state().depth = depth + 1;
     }
 
+    fn region(&mut self, body: &[Node], at: Position) {
+        let open = self.emit(Slow::Region(0), at);
+        let state = self.state();
+        let (depth, builders, windows) = (state.depth, state.builders, state.windows);
+        state.exits.push(Exit { block: None, region: true, depth, builders, windows, tail: false, jumps: Vec::new() });
+        self.body(body, false);
+        self.state().exits.pop();
+        self.emit(Slow::Leave, at);
+        self.patch(open);
+        let start = self.state().code.ops.len();
+        let next = self.emit(Slow::NextDeferred(0), at);
+        let name = self.interpreter.symbols.core("call");
+        let builtin = push(&mut self.state().code.builtins, (Builtin::Call, name));
+        self.emit_call(Slow::Dynamic { builtin, count: 1, tail: false }, at);
+        self.emit(Slow::Drop(1), at);
+        self.emit(Slow::Jump(start), at);
+        self.patch(next);
+        self.state().depth = depth + 1;
+        self.emit(Slow::Resume, at);
+    }
+
     fn attempt(&mut self, form: &Node, handler: &Node, tail: bool, at: Position) {
         let depth = self.state().depth;
         self.node(handler, false);
         let catch = self.emit(Slow::Try(0), at);
         let state = self.state();
         let (builders, windows) = (state.builders, state.windows);
-        state.exits.push(Exit { block: None, depth: depth + 1, builders, windows, tail: false, jumps: Vec::new() });
+        let exit =
+            Exit { block: None, region: false, depth: depth + 1, builders, windows, tail: false, jumps: Vec::new() };
+        state.exits.push(exit);
         self.node(form, false);
         self.state().exits.pop();
         self.emit(Slow::Uncatch, at);
