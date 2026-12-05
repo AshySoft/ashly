@@ -16,7 +16,8 @@ pub(crate) const BITS: &str = "ashly/bits";
 pub(crate) const MATH: &str = "ashly/math";
 pub(crate) const FILE: &str = "ashly/file";
 pub(crate) const REGEX: &str = "ashly/regex";
-pub const BUILTIN_MODULES: [&str; 6] = [OS, RANDOM, BITS, MATH, FILE, REGEX];
+pub(crate) const NET: &str = "ashly/net";
+pub const BUILTIN_MODULES: [&str; 7] = [OS, RANDOM, BITS, MATH, FILE, REGEX, NET];
 pub(crate) const PACKAGES: &str = "pkg";
 const DEVICES: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2",
@@ -176,6 +177,7 @@ pub fn core_text(module: &str) -> Option<&'static str> {
         CORE => Some(include_str!("ash/core.ash")),
         OS => Some(include_str!("ash/os.ash")),
         FILE => Some(include_str!("ash/file.ash")),
+        NET => Some(include_str!("ash/net.ash")),
         RANDOM => Some(include_str!("ash/random.ash")),
         REGEX => Some(include_str!("ash/regex.ash")),
         _ => None,

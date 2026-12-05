@@ -718,6 +718,218 @@ A constant, the float nearest to pi. [`set`](@/core-reference.md#set) cannot cha
 (set math:pi 3)         ; error: constant: math:pi
 ```
 
+## ashly/net {#net}
+
+`ashly/net` talks to other programs over a network through TCP and UDP sockets. A socket is a handle, a value that holds a connection open until you close it, so close each one with [`defer`](@/core-reference.md#defer) right after making it. This script listens on a free port, connects to itself, and sends a line across:
+
+```ashly-repl
+user> (require (ashly net))
+true
+user> (const server (net:listen "127.0.0.1" 0))
+server
+user> (const client (net:connect "127.0.0.1" (get (net:local server) :port)))
+client
+user> (const served (net:accept server))
+served
+user> (net:write client "ping")
+"ping"
+user> (net:read served 10)
+[:uint8 112 105 110 103]
+user> (type served)
+:socket
+```
+
+[`(net:connect host port)`](#net-connect)
+: A socket connected to a host
+
+[`(net:listen host port)`](#net-listen)
+: A listener taking connections
+
+[`(net:accept listener)`](#net-accept)
+: The next connection's socket
+
+[`(net:read socket count)`](#net-read)
+: The bytes that have arrived
+
+[`(net:write socket data)`](#net-write)
+: Sends data
+
+[`(net:lines socket)`](#net-lines)
+: A stream of the lines that arrive
+
+[`(net:udp host port)`](#net-udp)
+: A UDP socket
+
+[`(net:send udp data host port)`](#net-send)
+: Sends a packet
+
+[`(net:receive udp count)`](#net-receive)
+: The next packet and its sender
+
+[`(net:local handle)`](#net-local)
+: The address a handle stands on
+
+[`(net:peer socket)`](#net-local)
+: The address of a socket's other end
+
+[`(net:lookup host)`](#net-lookup)
+: A host's addresses
+
+[`(net:close handle)`](#net-close)
+: Closes a handle
+
+A host is a name or an address written as a string, an IPv6 one without brackets, as `"::1"`. A port is an integer from 0 to 65535, and 0 asks the system for a free one. A handle prints as its type and addresses, as `#[socket 10.0.0.2:52344 to 93.184.216.34:80]`, and `=` is true only of a handle and itself.
+
+Every call that waits, for a connection, a lookup, data or a packet, ends when you stop the script, so Ctrl-C ends a script waiting on the network. A failure the system reports is an error of kind `:system` naming what failed and why.
+
+A handle is closed when nothing will use it again, which is right after a variable's last read and can come before the end of its `let`. Close a handle with `defer`, which also keeps it open until the code around it ends.
+
+### `(net:connect host port)` {#net-connect}
+
+Gives a socket connected to the host's port, trying each address the host has in turn until one answers.
+
+```ashly
+(require (ashly net))                                                  ; true
+(const server (net:listen "127.0.0.1" 0))                              ; server
+(type (net:connect "127.0.0.1" (get (net:local server) :port)))        ; :socket
+(net:connect "127.0.0.1" 70000)                                        ; error: not a port: 70_000
+```
+
+### `(net:listen host port)` {#net-listen}
+
+Gives a listener on the host's address and port, which [`net:accept`](#net-accept) takes connections from. `"0.0.0.0"` or `"::"` listens on every address the machine has, and port 0 on a free port, which [`net:local`](#net-local) tells.
+
+```ashly
+(require (ashly net))                              ; true
+(const server (net:listen "127.0.0.1" 0))          ; server
+(type server)                                      ; :listener
+(< 0 (get (net:local server) :port))               ; true
+```
+
+### `(net:accept listener)` {#net-accept}
+
+Waits for the next connection to the listener and gives its socket.
+
+```ashly
+(require (ashly net))                                                  ; true
+(const server (net:listen "127.0.0.1" 0))                              ; server
+(const client (net:connect "127.0.0.1" (get (net:local server) :port)))  ; client
+(= (get (net:peer (net:accept server)) :port) (get (net:local client) :port))   ; true
+```
+
+### `(net:read socket count)` {#net-read}
+
+Waits until at least one byte has arrived and gives a `:uint8` vector of the bytes that have, at most `count` of them. Once the other end has closed and every byte it sent has been read, it gives an empty vector.
+
+```ashly
+(require (ashly net))                                                  ; true
+(const server (net:listen "127.0.0.1" 0))                              ; server
+(const client (net:connect "127.0.0.1" (get (net:local server) :port)))  ; client
+(const served (net:accept server))                                     ; served
+(net:write client "abc")                                               ; "abc"
+(net:close client)                                                     ; ()
+(net:read served 2)                                                    ; [:uint8 97 98]
+(net:read served 10)                                                   ; [:uint8 99]
+(net:read served 10)                                                   ; [:uint8]
+```
+
+### `(net:write socket data)` {#net-write}
+
+Sends all of the data, a string as its UTF-8 bytes or a `:uint8` vector, and gives it back.
+
+```ashly
+(require (ashly net))                                                  ; true
+(const server (net:listen "127.0.0.1" 0))                              ; server
+(const client (net:connect "127.0.0.1" (get (net:local server) :port)))  ; client
+(net:write client [:uint8 1 2 3])                                      ; [:uint8 1 2 3]
+(net:write client 3)                                                   ; error: not of type :string or (vector :uint8): 3
+```
+
+### `(net:lines socket)` {#net-lines}
+
+Gives a [stream](@/core-reference.md#streams) of the lines that arrive on the socket, each without the `\n` or `\r\n` that ends it, reading each line only when you ask for it. The stream ends when the other end closes. Bytes read past a line wait for the next line or [`net:read`](#net-read), so a script can read a header by lines and the body after it by count.
+
+```ashly
+(require (ashly net))                                                  ; true
+(const server (net:listen "127.0.0.1" 0))                              ; server
+(const client (net:connect "127.0.0.1" (get (net:local server) :port)))  ; client
+(const served (net:accept server))                                     ; served
+(begin (net:write client "one\ntwo\nthree") (net:close client))       ; ()
+(collect (net:lines served))                                           ; ("one" "two" "three")
+```
+
+### `(net:udp host port)` {#net-udp}
+
+Gives a UDP socket on the host's address and port, which sends and receives packets with any other.
+
+```ashly
+(require (ashly net))                       ; true
+(type (net:udp "127.0.0.1" 0))              ; :udp
+```
+
+### `(net:send udp data host port)` {#net-send}
+
+Sends the data, a string or a `:uint8` vector, as one packet to the host's port, and gives it back.
+
+```ashly
+(require (ashly net))                                                 ; true
+(const a (net:udp "127.0.0.1" 0))                                     ; a
+(const b (net:udp "127.0.0.1" 0))                                     ; b
+(net:send a "ping" "127.0.0.1" (get (net:local b) :port))             ; "ping"
+(get (net:receive b 100) :data)                                       ; [:uint8 112 105 110 103]
+```
+
+### `(net:receive udp count)` {#net-receive}
+
+Waits for the next packet and gives a table of its `:data`, a `:uint8` vector, and the `:host` and `:port` it came from, so a reply goes straight back with [`net:send`](#net-send). A packet longer than `count` is cut to `count` bytes.
+
+```ashly
+(require (ashly net))                                                 ; true
+(const a (net:udp "127.0.0.1" 0))                                     ; a
+(const b (net:udp "127.0.0.1" 0))                                     ; b
+(net:send a "ping" "127.0.0.1" (get (net:local b) :port))             ; "ping"
+(const packet (net:receive b 2))                                      ; packet
+(get packet :data)                                                    ; [:uint8 112 105]
+(= (get packet :port) (get (net:local a) :port))                      ; true
+```
+
+### `(net:local handle)`<br>`(net:peer socket)` {#net-local}
+
+`net:local` gives the address a handle stands on, and `net:peer` the address of a socket's other end, each as a table of `:host` and `:port`.
+
+```ashly
+(require (ashly net))                                                  ; true
+(const server (net:listen "127.0.0.1" 0))                              ; server
+(get (net:local server) :host)                                         ; "127.0.0.1"
+(const client (net:connect "127.0.0.1" (get (net:local server) :port)))  ; client
+(= (get (net:peer client) :port) (get (net:local server) :port))       ; true
+```
+
+### `(net:lookup host)` {#net-lookup}
+
+Gives a list of the host's addresses as strings, in the order the system gives them. A host that has none is an error.
+
+```ashly
+(require (ashly net))                       ; true
+(net:lookup "127.0.0.1")                    ; ("127.0.0.1")
+(net:lookup "no-such-host.invalid")         ; error: cannot look up no-such-host.invalid: failed to lookup address information: Name does not resolve
+```
+
+### `(net:close handle)` {#net-close}
+
+Closes the handle and gives `()`. Closing a closed handle does nothing, so [`defer`](@/core-reference.md#defer) and a close of your own may both close one, while using a closed handle any other way is an error.
+
+```ashly
+(require (ashly net))                                         ; true
+(let ((udp (net:udp "127.0.0.1" 0)))
+  (defer (net:close udp))
+  (net:close udp)
+  (type udp))                                                 ; :udp
+(let ((udp (net:udp "127.0.0.1" 0)))
+  (net:close udp)
+  (try (net:receive udp 1) (fn (e kind) kind)))               ; :value
+```
+
 ## ashly/os {#os}
 
 `ashly/os` holds what the operating system gives. Require it before you call it:

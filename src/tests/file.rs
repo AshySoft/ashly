@@ -680,7 +680,7 @@ fn info_gives_unix_permission_bits_and_other_for_anything_but_a_file_directory_o
     assert_eq!(permissions("music"), "1_005");
     let _listener = UnixListener::bind(format!("{directory}/socket")).unwrap();
     assert_eq!(file(&format!("(get (file:info \"{directory}/socket\") :kind)")), ":other");
-    let early = std::time::UNIX_EPOCH - std::time::Duration::from_secs(86_400);
+    let early = std::time::UNIX_EPOCH - std::time::Duration::from_hours(24);
     fs::File::options().write(true).open(format!("{directory}/long.bin")).unwrap().set_modified(early).unwrap();
     assert_eq!(file(&format!("(get (file:info \"{directory}/long.bin\") :modified)")), "-86_400_000_000");
 }

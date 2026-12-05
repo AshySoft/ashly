@@ -17,6 +17,7 @@ pub(crate) const BITS: u32 = 4;
 pub(crate) const MATH: u32 = 5;
 pub(crate) const FILE: u32 = 6;
 pub(crate) const REGEX: u32 = 7;
+pub(crate) const NET: u32 = 8;
 pub(crate) const PROMPT: u32 = 1 << 31;
 pub(crate) const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
@@ -138,6 +139,9 @@ pub(crate) enum Fault {
     AbsolutePart(String),
     NoName(String),
     NoParent(String),
+    Network(String, io::Error),
+    NotAPort(Culprit),
+    Closed(Culprit),
     Unrelated(String, String),
     UnclosedClass(String),
     NoInput,
@@ -431,7 +435,9 @@ impl Fault {
             | Self::Unremovable(_)
             | Self::AbsolutePart(_)
             | Self::Unrelated(..)
-            | Self::UnclosedClass(_) => ErrorKind::Value,
+            | Self::UnclosedClass(_)
+            | Self::NotAPort(_)
+            | Self::Closed(_) => ErrorKind::Value,
             Self::DivisionByZero
             | Self::NegativePower(_)
             | Self::LogarithmOf(_)
@@ -455,6 +461,7 @@ impl Fault {
             | Self::CannotRemove(..)
             | Self::CannotRename(..)
             | Self::CannotCopy(..)
+            | Self::Network(..)
             | Self::NoInput => ErrorKind::System,
             Self::Stopped | Self::Exit(_) => ErrorKind::Stopped,
             Self::InField(fault, _) => fault.kind(),
@@ -558,7 +565,7 @@ pub(crate) const fn home(source: u32) -> usize {
 }
 
 pub(crate) const fn is_core(source: u32) -> bool {
-    matches!(source, CORE_SOURCE | OS | RANDOM | FILE | REGEX)
+    matches!(source, CORE_SOURCE | OS | RANDOM | FILE | REGEX | NET)
 }
 
 pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {
@@ -605,6 +612,9 @@ impl Display for Fault {
             Self::AbsolutePart(part) => write!(f, "absolute after the first part: {part}"),
             Self::NoName(path) => write!(f, "no name: {path}"),
             Self::NoParent(path) => write!(f, "no parent: {path}"),
+            Self::Network(what, error) => write!(f, "{what}: {error}"),
+            Self::NotAPort(port) => write!(f, "not a port: {port}"),
+            Self::Closed(handle) => write!(f, "closed: {handle}"),
             Self::Unrelated(path, base) => write!(f, "cannot relate {path} to {base}"),
             Self::UnclosedClass(pattern) => write!(f, "unclosed [ in pattern: {pattern}"),
             Self::CircularLoad(path) => write!(f, "circular load: {path}"),

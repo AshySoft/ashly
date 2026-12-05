@@ -35,6 +35,7 @@ mod memory;
 mod methods;
 mod module_paths;
 mod modules;
+mod net;
 mod numbers;
 mod os;
 mod partition;

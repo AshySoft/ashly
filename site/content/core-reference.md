@@ -1327,7 +1327,7 @@ Each takes one value and tells whether it is of a kind.
 
 ### `(type value)` {#type}
 
-Gives `:float32`, `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:stream`, for [`case`](#case) to choose by. Of a [record](#record) it gives its type's symbol. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
+Gives `:float32`, `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:stream`, for [`case`](#case) to choose by, or for a network handle `:socket`, `:listener` or `:udp`, as [`ashly/net`](@/standard-library.md#net) has them. Of a [record](#record) it gives its type's symbol. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
 
 Of an integer it gives the narrowest width that holds it, keeping its sign: `:uint8`, `:uint16` or `:uint32` when it is 0 or more, `:int8`, `:int16` or `:int32` when it is below 0, `:int64` for the rest of the 64-bit range, and `:bigint` past it. It never gives `:uint64`, which is a width for vectors and record fields alone. To ask whether a value is an integer of any size, use [`type?`](#type?) with `:int`.
 
@@ -2682,7 +2682,7 @@ More keys read or write one number in its place, with no record made on the way.
 
 A field may have any type a [method's](#method) brackets take: one of core's [types](#type) such as `:string`, one of core's groups such as `:int` or `:number`, a vector's type `(vector type)` of any length, a record type whose fields are not all numbers, or a [group](#type-group) of your own. Such a field holds its value as a field without a type does, and refuses a value [`type?`](#type?) refuses for its type, where the record is made and by [`put`](#put) and [`with`](#with). `:bigint` is refused as a field's type, since `:int` holds any integer.
 
-A field left out takes its type's zero: 0 of `:int`, `""` of `:string`, `()` of `:list`, `{}` of `:table`, `false` of `:boolean`, an empty vector of `(vector type)`, and the record a record type's defaults make. `:symbol`, `:keyword`, `:fn`, `:stream`, every group but `:int`, and a record type with a field that has to be given have no zero, so a field of one has to be given.
+A field left out takes its type's zero: 0 of `:int`, `""` of `:string`, `()` of `:list`, `{}` of `:table`, `false` of `:boolean`, an empty vector of `(vector type)`, and the record a record type's defaults make. `:symbol`, `:keyword`, `:fn`, `:stream`, the network handles' types, every group but `:int`, and a record type with a field that has to be given have no zero, so a field of one has to be given.
 
 ```ashly
 (record hero

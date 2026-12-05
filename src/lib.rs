@@ -19,6 +19,7 @@ mod liveness;
 mod mappings;
 mod methods;
 mod modules;
+mod net;
 mod numbers;
 mod outside;
 mod path;
@@ -72,7 +73,7 @@ use files::{Module, Unit};
 use globals::Globals;
 use hash::ByAddress;
 use host::Definition;
-use modules::{BITS, CORE, FILE, MATH, OS, RANDOM, REGEX, USER};
+use modules::{BITS, CORE, FILE, MATH, NET, OS, RANDOM, REGEX, USER};
 use outside::Outside;
 use places::ModulePath;
 use printer::{QUOTA, Viewing};
@@ -156,7 +157,7 @@ impl Interpreter {
             end: Symbol::fresh("end"),
             id,
         };
-        for module in [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX] {
+        for module in [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET] {
             interpreter.add_module(module, Arc::default());
         }
         interpreter.modules[0].loaded = true;

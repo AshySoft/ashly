@@ -8,6 +8,7 @@ use crate::builtins::{Builtin, compute, put_nth};
 use crate::error::Fault;
 use crate::lanes::{each, is_numbers};
 use crate::mappings::take_all;
+use crate::net;
 use crate::outside::{Outside, Read};
 use crate::path::{put, put_along};
 use crate::pathnames;
@@ -44,6 +45,7 @@ pub(crate) fn computed(
         Builtin::Hosted(index) => return outside.hosts.call(index, name, arguments),
         Builtin::Regex(scan) => return outside.patterns.compute(scan, arguments, symbols),
         Builtin::Pathname(pathname) => return pathnames::compute(pathname, name, arguments),
+        Builtin::Net(net) => return net::compute(net, name, arguments, symbols, &outside.stop),
         _ => {}
     }
     match change(builtin, arguments, symbols) {

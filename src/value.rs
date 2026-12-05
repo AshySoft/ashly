@@ -1,3 +1,4 @@
+use crate::net::Handle;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -34,6 +35,7 @@ pub enum Value {
     Record(Rc<Record>),
     String(Rc<String>),
     Function(Rc<Function>),
+    Handle(Rc<Handle>),
     Comma(Rc<Cons>),
     CommaAt(Rc<Cons>),
 }
@@ -155,6 +157,7 @@ impl Value {
             Self::Record(record) => Self::Record(Rc::clone(record)),
             Self::String(string) => Self::String(Rc::clone(string)),
             Self::Function(function) => Self::Function(Rc::clone(function)),
+            Self::Handle(handle) => Self::Handle(Rc::clone(handle)),
             Self::Comma(cell) => Self::Comma(Rc::clone(cell)),
             Self::CommaAt(cell) => Self::CommaAt(Rc::clone(cell)),
             Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_) | Self::Float32(_) => {
@@ -199,6 +202,7 @@ impl Value {
                 | Self::Vector(_)
                 | Self::Record(_)
                 | Self::Function(_)
+                | Self::Handle(_)
                 | Self::Comma(_)
                 | Self::CommaAt(_)
         )

@@ -14,6 +14,7 @@ use crate::error::{self, ErrorKind, Fault, home};
 use crate::lanes::{self, rows};
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
 use crate::modules;
+use crate::net::Net;
 use crate::numbers::{
     Precision, absolute, float, gcd, int, integer, is_even, is_integer, is_negative, lcm, number, order, power, sign,
     single, step, whole, widest,
@@ -119,6 +120,7 @@ pub(crate) enum Builtin {
     Urandom,
     Outside(Read),
     Pathname(Pathname),
+    Net(Net),
     Regex(Scan),
     Character,
     Code,
@@ -223,6 +225,7 @@ impl Builtin {
             "terminal" => Self::Outside(Read::Terminal),
             "terminal-width" => Self::Outside(Read::Width),
             "exit" => Self::Outside(Read::Exit),
+            "net-line" => Self::Net(Net::Line),
             "regex-find" => Self::Regex(Scan::Find),
             "regex-find-all" => Self::Regex(Scan::FindAll),
             "regex-split" => Self::Regex(Scan::Split),
@@ -438,6 +441,7 @@ impl Builtin {
             )
             | Self::Regex(Scan::Escape) => (1, Some(1)),
             Self::PutNth | Self::Outside(Read::Fill | Read::Write) => (3, Some(3)),
+            Self::Net(net) => net.arity(),
             _ => return None,
         })
     }
@@ -621,6 +625,21 @@ pub(crate) const FILE: [(&str, Builtin); 22] = [
     ("matches?", Builtin::Pathname(Pathname::Matches)),
 ];
 
+pub(crate) const NET: [(&str, Builtin); 12] = [
+    ("close", Builtin::Net(Net::Close)),
+    ("connect", Builtin::Net(Net::Connect)),
+    ("listen", Builtin::Net(Net::Listen)),
+    ("accept", Builtin::Net(Net::Accept)),
+    ("read", Builtin::Net(Net::Read)),
+    ("write", Builtin::Net(Net::Write)),
+    ("udp", Builtin::Net(Net::Udp)),
+    ("send", Builtin::Net(Net::Send)),
+    ("receive", Builtin::Net(Net::Receive)),
+    ("local", Builtin::Net(Net::Local)),
+    ("peer", Builtin::Net(Net::Peer)),
+    ("lookup", Builtin::Net(Net::Lookup)),
+];
+
 pub(crate) const MATH: [(&str, Builtin); 13] = [
     ("sin", Builtin::Real(libm::sin, Domain::Every)),
     ("cos", Builtin::Real(libm::cos, Domain::Every)),
@@ -644,10 +663,11 @@ pub(crate) struct Standard {
     pub(crate) constants: &'static [(&'static str, f64)],
 }
 
-pub(crate) const STANDARD: [Standard; 3] = [
+pub(crate) const STANDARD: [Standard; 4] = [
     Standard { module: modules::BITS, home: home(error::BITS), names: &BITS, constants: &[] },
     Standard { module: modules::FILE, home: home(error::FILE), names: &FILE, constants: &[] },
     Standard { module: modules::MATH, home: home(error::MATH), names: &MATH, constants: &[("pi", PI)] },
+    Standard { module: modules::NET, home: home(error::NET), names: &NET, constants: &[] },
 ];
 
 pub(crate) struct Range {
@@ -1060,9 +1080,9 @@ fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
 pub(crate) const WIDTHS: [&str; 9] =
     ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint"];
 
-pub(crate) const TYPES: [&str; 20] = [
+pub(crate) const TYPES: [&str; 23] = [
     "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint", "float32", "float64", "string",
-    "symbol", "keyword", "boolean", "list", "table", "fn", "stream", "comma",
+    "symbol", "keyword", "boolean", "list", "table", "fn", "stream", "comma", "socket", "listener", "udp",
 ];
 
 pub(crate) const GROUPS: [(&str, &[&str]); 7] = [
@@ -1265,6 +1285,11 @@ fn type_at(value: &Value) -> usize {
             }
         }
         Value::Comma(_) | Value::CommaAt(_) => const { named("comma") },
+        Value::Handle(handle) => match handle.type_name() {
+            "socket" => const { named("socket") },
+            "listener" => const { named("listener") },
+            _ => const { named("udp") },
+        },
     }
 }
 
@@ -1452,6 +1477,7 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
         (Value::Float(left), Value::Float(right)) => left.get() == right.get(),
         (Value::String(left), Value::String(right)) => same_text(left, right),
         (Value::Function(left), Value::Function(right)) => Rc::ptr_eq(left, right),
+        (Value::Handle(left), Value::Handle(right)) => Rc::ptr_eq(left, right),
         _ => number(left).zip(number(right)).is_some_and(|(left, right)| order(left, right).is_eq()),
     }
 }
