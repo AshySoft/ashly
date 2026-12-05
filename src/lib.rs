@@ -292,7 +292,7 @@ impl Interpreter {
 
     fn load_read(&mut self, reader: Reader, source: u32, depth: usize) -> Result<Value, Error> {
         let outer = mem::take(&mut self.unit);
-        let loaded = self.load_unit(reader, source, depth);
+        let loaded = self.load_unit(reader.streaming(), source, depth);
         self.unit = outer;
         loaded
     }
@@ -303,7 +303,7 @@ impl Interpreter {
             let _viewing = Viewing::new(Some(self.view(source)));
             let Some((at, form)) = reader.form(&mut self.symbols, &self.modules)? else { break };
             last = Some(Analyzer::new(self, source, depth).top_level(&form, at).map_err(|error| *error)?);
-            if self.entering && depth == 0 && source != self.prompt_source() {
+            if self.entering && depth == 0 && !reader.is_within() && source != self.prompt_source() {
                 self.keep_promises(source)?;
                 source = self.prompt_source();
                 reader.move_to(source);

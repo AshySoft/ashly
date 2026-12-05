@@ -14,6 +14,7 @@ pub(crate) const DEPTH_LIMIT: usize = 1000;
 pub(crate) const QUOTE: &str = "quote";
 pub(crate) const BACKQUOTE: &str = "backquote";
 const FUNCTION: &str = "fn";
+const BEGIN: &str = "begin";
 pub(crate) const DOTS: &str = "...";
 pub(crate) const VECTOR: &str = "vector-of";
 pub(crate) const UNINTERNED: &str = "#:";
@@ -27,6 +28,7 @@ pub(crate) struct Reader<'a> {
     position: Position,
     open: Vec<Open>,
     history: bool,
+    streams: bool,
 }
 
 struct Open {
@@ -38,6 +40,7 @@ struct Open {
 
 enum Kind {
     List(Vec<Value>),
+    Begin { head: Value, delivered: bool },
     Table { table: Table, key: Option<(Value, Position)> },
     Vector { parts: Vec<Value>, places: Vec<Position>, operator: Symbol },
     Quote { prefix: &'static str, operator: Symbol },
@@ -50,7 +53,13 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn starting(text: &'a str, position: Position) -> Self {
-        Self { text, offset: 0, position, open: Vec::new(), history: false }
+        Self { text, offset: 0, position, open: Vec::new(), history: false, streams: false }
+    }
+
+    #[must_use]
+    pub(crate) fn streaming(mut self) -> Self {
+        self.streams = true;
+        self
     }
 
     #[must_use]
@@ -76,8 +85,11 @@ impl<'a> Reader<'a> {
             let value = match self.peek() {
                 None => return self.open.last().map_or(Ok(None), |open| Err(open.unfinished())),
                 Some(closer @ (')' | '}' | ']')) => {
-                    let value;
-                    (value, here) = self.close(closer)?;
+                    let Some((value, closed)) = self.close(closer)? else {
+                        start = None;
+                        continue;
+                    };
+                    here = closed;
                     value
                 }
                 Some(opener @ ('(' | '{' | '[' | '\'' | '`' | ',')) => {
@@ -92,8 +104,11 @@ impl<'a> Reader<'a> {
                 }
                 Some(_) => self.token(symbols, modules)?,
             };
-            if let Some(form) = self.deliver(value, here)? {
-                return Ok(Some((at, form)));
+            if let Some((streamed, form)) = self.deliver(value, here)? {
+                if streamed.is_some() {
+                    self.close_streamed();
+                }
+                return Ok(Some((streamed.unwrap_or(at), form)));
             }
         }
     }
@@ -154,13 +169,15 @@ impl<'a> Reader<'a> {
             Kind::Comma { .. } => (depth, backquotes - 1),
             _ if depth == DEPTH_LIMIT => return Err(Fault::TooDeep.read_at(at)),
             Kind::Quote { prefix: "`", .. } => (depth + 1, backquotes + 1),
-            Kind::List(_) | Kind::Table { .. } | Kind::Vector { .. } | Kind::Quote { .. } => (depth + 1, backquotes),
+            Kind::List(_) | Kind::Begin { .. } | Kind::Table { .. } | Kind::Vector { .. } | Kind::Quote { .. } => {
+                (depth + 1, backquotes)
+            }
         };
         self.open.push(Open { at, depth, backquotes, kind });
         Ok(())
     }
 
-    fn close(&mut self, closer: char) -> Result<(Value, Position), Error> {
+    fn close(&mut self, closer: char) -> Result<Option<(Value, Position)>, Error> {
         let here = self.position;
         self.bump();
         let unmatched = match closer {
@@ -168,7 +185,9 @@ impl<'a> Reader<'a> {
             '}' => Fault::UnmatchedBrace,
             _ => Fault::UnmatchedBracket,
         };
-        match (self.open.pop(), closer) {
+        let closed = match (self.open.pop(), closer) {
+            (Some(Open { kind: Kind::Begin { delivered: true, .. }, .. }), ')') => return Ok(None),
+            (Some(Open { at, kind: Kind::Begin { head, .. }, .. }), ')') => Ok((list(vec![head], at), at)),
             (Some(Open { at, kind: Kind::List(items), .. }), ')') => Ok((list(items, at), at)),
             (Some(Open { at, kind: Kind::Vector { parts, .. }, .. }), ']') if parts.is_empty() => {
                 Err(Fault::Untyped(culprit("[]")).read_at(at))
@@ -186,13 +205,28 @@ impl<'a> Reader<'a> {
                 Err(Fault::MissingOperand(prefix).read_at(at))
             }
             _ => Err(unmatched.read_at(here)),
-        }
+        };
+        closed.map(Some)
     }
 
-    fn deliver(&mut self, mut value: Value, mut here: Position) -> Result<Option<Value>, Error> {
+    fn deliver(&mut self, mut value: Value, mut here: Position) -> Result<Option<(Option<Position>, Value)>, Error> {
         loop {
+            if self.opens_begin(&value) {
+                let open = self.open.last_mut().expect("a begin opens in a list");
+                open.kind = Kind::Begin { head: value, delivered: false };
+                return Ok(None);
+            }
             (value, here) = match self.open.last_mut() {
-                None => return Ok(Some(value)),
+                None => return Ok(Some((None, value))),
+                Some(Open { at, kind: Kind::Begin { .. }, .. }) => {
+                    let at = *at;
+                    for open in &mut self.open {
+                        if let Kind::Begin { delivered, .. } = &mut open.kind {
+                            *delivered = true;
+                        }
+                    }
+                    return Ok(Some((Some(at), value)));
+                }
                 Some(Open { kind: Kind::List(items), .. }) => {
                     items.push(value);
                     return Ok(None);
@@ -214,6 +248,29 @@ impl<'a> Reader<'a> {
             };
             self.open.pop();
         }
+    }
+
+    pub(crate) fn is_within(&self) -> bool {
+        !self.open.is_empty()
+    }
+
+    fn close_streamed(&mut self) {
+        loop {
+            self.skip_blank();
+            if self.peek() != Some(')') || !matches!(self.open.last(), Some(Open { kind: Kind::Begin { .. }, .. })) {
+                return;
+            }
+            self.bump();
+            self.open.pop();
+        }
+    }
+
+    fn opens_begin(&self, value: &Value) -> bool {
+        let Some((last, below)) = self.open.split_last() else { return false };
+        self.streams
+            && matches!(value, Value::Symbol(head) if head.is_core_named(BEGIN))
+            && matches!(&last.kind, Kind::List(items) if items.is_empty())
+            && below.iter().all(|open| matches!(open.kind, Kind::Begin { .. }))
     }
 
     fn string(&mut self) -> Result<Value, Error> {
@@ -324,7 +381,7 @@ impl<'a> Reader<'a> {
 impl Open {
     fn unfinished(&self) -> Error {
         let kind = match &self.kind {
-            Kind::List(_) => Fault::UnclosedList,
+            Kind::List(_) | Kind::Begin { .. } => Fault::UnclosedList,
             Kind::Table { .. } => Fault::UnclosedTable,
             Kind::Vector { .. } => Fault::UnclosedVector,
             Kind::Quote { prefix, .. } | Kind::Comma { prefix } => Fault::EndsAfter(prefix),

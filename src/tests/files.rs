@@ -427,6 +427,21 @@ fn a_host_loads_a_file_anywhere_as_the_module_its_path_names() {
 }
 
 #[test]
+fn a_name_a_require_gives_reaches_the_forms_after_it_in_the_same_begin() {
+    assert_eq!(load("(begin (require (ashly os)) (int? (os:time)))"), "true");
+    assert_eq!(main("(begin (require late) (begin 'late:late))"), "late:late");
+    assert_eq!(load("(begin)"), "1:1: malformed begin");
+    assert_eq!(load("'(begin (require (ashly os)) os:time)"), "1:30: no module os: os:time");
+}
+
+#[test]
+fn a_read_error_in_a_top_level_begin_stops_after_the_forms_before_it_ran() {
+    let mut interpreter = interpreter();
+    assert_eq!(shown(interpreter.load("(begin (fn f () 1)\n  (g]")), "2:5: unmatched ]");
+    assert_eq!(shown(interpreter.load("(f)")), "1");
+}
+
+#[test]
 fn require_stands_only_at_top_level() {
     assert_eq!(main("(begin (require util) (require late))"), "true");
     assert_eq!(load("(fn f () (require a))"), "1:10: misplaced require");
