@@ -75,9 +75,16 @@ fn listen(mut input: impl Read, stop: &AtomicBool, waiting: &AtomicUsize, reques
 fn receive(input: &mut impl Read) -> io::Result<String> {
     let mut length = [0; LENGTH];
     input.read_exact(&mut length)?;
-    let length = str::from_utf8(&length).ok().and_then(|digits| usize::from_str_radix(digits, 16).ok());
-    let mut message = vec![0; length.ok_or(io::ErrorKind::InvalidData)?];
-    input.read_exact(&mut message)?;
+    if !length.iter().all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let length = str::from_utf8(&length).ok().and_then(|digits| u64::from_str_radix(digits, 16).ok());
+    let length = length.ok_or(io::ErrorKind::InvalidData)?;
+    let mut message = Vec::new();
+    input.take(length).read_to_end(&mut message)?;
+    if message.len() as u64 != length {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
     String::from_utf8(message).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
@@ -261,6 +268,15 @@ mod tests {
         let mut bytes = Vec::new();
         receiving.read_to_end(&mut bytes).expect("the pipe gives it");
         assert_eq!(String::from_utf8(bytes).ok(), Some("0000000f(:entry 1 \"é\")".to_owned()));
+    }
+
+    #[test]
+    fn a_length_is_lowercase_hexadecimal_digits_alone_and_its_text_must_follow_whole() {
+        let received = |bytes: &[u8]| receive(&mut &*bytes).map_err(|error| error.kind());
+        assert_eq!(received(b"00000003(a)"), Ok("(a)".to_owned()));
+        assert_eq!(received(b"+0000003(a)"), Err(io::ErrorKind::InvalidData));
+        assert_eq!(received(b"0000000A(a)"), Err(io::ErrorKind::InvalidData));
+        assert_eq!(received(b"ffffffff(a)"), Err(io::ErrorKind::UnexpectedEof));
     }
 
     #[test]
