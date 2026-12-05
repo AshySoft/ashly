@@ -28,8 +28,12 @@ jobs:
           - { runner: macos-26-intel, target: x86_64-apple-darwin }
           - { runner: macos-latest, target: aarch64-apple-darwin }
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
       - run: cargo test --no-fail-fast --target ${{ matrix.target }}
 
   bsd:
@@ -46,8 +50,10 @@ jobs:
       run:
         shell: cpa.sh {0} --sync-files runner-to-vm
     steps:
-      - uses: actions/checkout@v7
-      - uses: cross-platform-actions/action@v1.8.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cross-platform-actions/action@30cde56b87a128507bebea9531205087890ee360 # v1.8.0
         with:
           operating_system: ${{ matrix.system }}
           version: ${{ matrix.version }}

@@ -77,7 +77,7 @@ Each [release](https://github.com/ashyo-ai/ashly/releases) has an archive for ea
 | macOS | `x86_64-apple-darwin` | `aarch64-apple-darwin` |
 | Windows | `x86_64-pc-windows-msvc` | `aarch64-pc-windows-msvc` |
 
-Unpack it and put the program in a directory on your `PATH`. The Linux one is a static binary that runs on any distribution, and the Windows one needs no runtime installed beside it. The `SHA256SUMS` file in the release holds each archive's checksum, so you can check what you downloaded. The macOS one isn't signed, so macOS refuses to run it after a browser has downloaded it, until you clear the mark the browser left on the file:
+Unpack it and put the program in a directory on your `PATH`. The Linux one is a static binary that runs on any distribution, and the Windows one needs no runtime installed beside it. The `SHA256SUMS` file in the release holds each archive's checksum, so you can check what you downloaded, and `gh attestation verify <archive> --repo ashyo-ai/ashly` shows that this repository's release workflow built it. The macOS one isn't signed, so macOS refuses to run it after a browser has downloaded it, until you clear the mark the browser left on the file:
 
 ```ashly-repl
 $ xattr -d com.apple.quarantine ashly
