@@ -259,6 +259,10 @@ user> (file:append " King" "songs/copy.txt")
 " King"
 user> (file:size "songs/copy.txt")
 8
+user> (file:replace "Erlking" "songs/copy.txt")
+"Erlking"
+user> (file:size "songs/copy.txt")
+7
 ```
 
 [`(file:read buffer path position)`](#file-read)
@@ -284,6 +288,9 @@ user> (file:size "songs/copy.txt")
 
 [`(file:resize path size)`](#file-resize)
 : Cuts the file short or lengthens it
+
+[`(file:replace data path)`](#file-replace)
+: Replaces the whole file safely
 
 These functions are in `ashly/file`, a module of the standard library, so a file requires it with `(require (ashly file))` before calling them. They give the bytes of a file, and what those bytes mean is up to your script: [`character`](@/core-reference.md#character) turns a byte of Latin-1 text into its character, and [`ashly/bits`](#bits) combines bytes into larger numbers. What they write is a string, as its UTF-8 bytes, or a `:uint8` vector of bytes.
 
@@ -384,6 +391,17 @@ Makes the file the size given in bytes, cutting off the bytes past it or adding 
 (file:resize "songs/elf.txt" 4)                  ; "songs/elf.txt"
 (file:read (fill :uint8 4) "songs/elf.txt" 0)    ; [:uint8 69 108 0 0]
 (file:resize "songs/elf.txt" -1)                 ; error: below 0: -1
+```
+
+### `(file:replace data path)` {#file-replace}
+
+Replaces the whole file with one holding just the data, and gives the data back. It writes a new file beside the old one, waits until the disk holds it, and renames it over the old one, so a crash or another program reading meanwhile finds the old file or the new one whole. Use it to save a file that matters, such as a configuration or a game's progress. A missing file is made. The new file keeps the old one's permissions, and when the path is a symbolic link, the file the link points to is replaced and the link stays. A file you can't write is refused, and so is anything that isn't a file, such as a directory.
+
+```ashly
+(require (ashly file))                       ; true
+(file:replace "Elf King" "songs/elf.txt")    ; "Elf King"
+(file:size "songs/elf.txt")                  ; 8
+(file:replace "Elf" "songs")                 ; error: cannot write songs: Is a directory (os error 21)
 ```
 
 ## ashly/math {#math}

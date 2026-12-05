@@ -345,7 +345,7 @@ impl Builtin {
             | Self::Shift(_)
             | Self::Rotate(_)
             | Self::Wide
-            | Self::Outside(Read::Byte | Read::Append | Read::Resize)
+            | Self::Outside(Read::Byte | Read::Append | Read::Resize | Read::Replace)
             | Self::Regex(Scan::Find | Scan::FindAll | Scan::Split) => (2, Some(2)),
             Self::List
             | Self::Table
@@ -586,7 +586,7 @@ pub(crate) const BITS: [(&str, Builtin); 17] = [
     ("wide*", Builtin::Wide),
 ];
 
-pub(crate) const FILE: [(&str, Builtin); 8] = [
+pub(crate) const FILE: [(&str, Builtin); 9] = [
     ("read", Builtin::Outside(Read::Fill)),
     ("byte", Builtin::Outside(Read::Byte)),
     ("size", Builtin::Outside(Read::Size)),
@@ -595,6 +595,7 @@ pub(crate) const FILE: [(&str, Builtin); 8] = [
     ("write", Builtin::Outside(Read::Write)),
     ("append", Builtin::Outside(Read::Append)),
     ("resize", Builtin::Outside(Read::Resize)),
+    ("replace", Builtin::Outside(Read::Replace)),
 ];
 
 pub(crate) const MATH: [(&str, Builtin); 13] = [

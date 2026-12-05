@@ -5,6 +5,7 @@ mod units {
     use std::io;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::FileExt;
+    use std::path::Path;
 
     use crate::vector::Element;
 
@@ -57,6 +58,13 @@ mod units {
     pub(crate) fn not_found() -> io::Error {
         io::Error::from_raw_os_error(ENOENT)
     }
+
+    pub(crate) fn sync_directory(directory: &Path) {
+        let directory = if directory.as_os_str().is_empty() { Path::new(".") } else { directory };
+        if let Ok(opened) = File::open(directory) {
+            let _ = opened.sync_all();
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -66,6 +74,7 @@ mod units {
     use std::io;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::fs::FileExt;
+    use std::path::Path;
 
     use crate::vector::Element;
 
@@ -124,8 +133,11 @@ mod units {
     pub(crate) fn not_found() -> io::Error {
         io::Error::from_raw_os_error(ERROR_FILE_NOT_FOUND)
     }
+
+    pub(crate) fn sync_directory(_: &Path) {}
 }
 
 pub(crate) use units::{
-    ELEMENT, SLASH, Unit, code_points, is_a_directory, name, not_found, read_at, separates, text, units, written,
+    ELEMENT, SLASH, Unit, code_points, is_a_directory, name, not_found, read_at, separates, sync_directory, text,
+    units, written,
 };

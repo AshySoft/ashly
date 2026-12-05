@@ -357,7 +357,7 @@ fn resize_cuts_a_file_or_pads_it_with_zeros_and_gives_its_path_back() {
 fn data_is_a_string_or_a_uint8_vector_refused_before_any_file_is_made() {
     let directory = emptied("data");
     for data in ["3", "[1 2]", "[:int8 1]", "'a"] {
-        for call in ["(file:write {data} {path} 0)", "(file:append {data} {path})"] {
+        for call in ["(file:write {data} {path} 0)", "(file:append {data} {path})", "(file:replace {data} {path})"] {
             let call = call.replace("{data}", data).replace("{path}", &format!("\"{directory}/made\""));
             let culprit = file(&format!("(string {data})"));
             let wanted = format!("2:1: not of type :string or (vector :uint8): {}", &culprit[1..culprit.len() - 1]);
@@ -377,6 +377,7 @@ fn a_path_that_cannot_be_written_is_a_system_error() {
         format!("(file:write \"a\" {directory:?} 0)"),
         format!("(file:append \"a\" {directory:?})"),
         format!("(file:resize {directory:?} 0)"),
+        format!("(file:replace \"a\" {directory:?})"),
     ] {
         let given = file(&call);
         let reason = given.strip_prefix(&format!("2:1: cannot write {directory}: "));
@@ -392,6 +393,74 @@ fn reads_and_writes_share_the_file_kept_open() {
         "(list (file:write \"abc\" {path:?} 0) (file:byte {path:?} 2) (file:append \"d\" {path:?}) (file:size {path:?}) (file:write \"X\" {path:?} 0) (file:read (fill :uint8 4) {path:?} 0) (file:resize {path:?} 1) (file:size {path:?}))"
     );
     assert_eq!(file(&calls), format!("(\"abc\" 99 \"d\" 4 \"X\" [:uint8 88 98 99 100] {path:?} 1)"));
+}
+
+#[test]
+fn replace_makes_a_file_hold_exactly_its_data_and_leaves_nothing_beside_it() {
+    let directory = emptied("replace");
+    let path = format!("{directory}/whole");
+    fs::write(&path, b"a much longer old file").unwrap();
+    assert_eq!(file(&format!("(file:replace \"new\" {path:?})")), "\"new\"");
+    assert_eq!(bytes(&path), b"new");
+    assert_eq!(file(&format!("(file:replace [:uint8 1 2] \"{directory}/made\")")), "[:uint8 1 2]");
+    assert_eq!(bytes(&format!("{directory}/made")), [1, 2]);
+    let names: Vec<_> = fs::read_dir(&directory).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+}
+
+#[test]
+fn replace_closes_the_file_kept_open_so_a_read_after_it_sees_the_new_file() {
+    let path = format!("{}/kept", emptied("replace-kept"));
+    fs::write(&path, b"A").unwrap();
+    let calls = format!("(list (file:byte {path:?} 0) (file:replace \"B\" {path:?}) (file:byte {path:?} 0))");
+    assert_eq!(file(&calls), "(65 \"B\" 66)");
+}
+
+#[test]
+fn replace_refuses_a_directory_and_leaves_the_old_file_when_it_fails() {
+    let directory = emptied("replace-refused");
+    fs::create_dir(format!("{directory}/inner")).unwrap();
+    let refused = file(&format!("(file:replace \"x\" \"{directory}/inner\")"));
+    assert!(refused.starts_with(&format!("2:1: cannot write {directory}/inner: ")), "{refused}");
+    assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+}
+
+#[test]
+#[cfg(unix)]
+fn replace_keeps_permissions_and_refuses_what_the_script_cannot_write() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = emptied("replace-modes");
+    let path = format!("{directory}/mode");
+    fs::write(&path, b"old").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    file(&format!("(file:replace \"new\" {path:?})"));
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o640);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o440)).unwrap();
+    let refused = file(&format!("(file:replace \"newer\" {path:?})"));
+    assert!(refused.starts_with(&format!("2:1: cannot write {path}: ")), "{refused}");
+    assert_eq!(bytes(&path), b"new");
+    assert_eq!(file("(file:replace \"x\" \"/dev/null\")"), "2:1: cannot write /dev/null: not a file");
+    assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+}
+
+#[test]
+#[cfg(unix)]
+fn replace_follows_a_link_to_the_file_it_names_and_leaves_other_hard_links() {
+    use std::os::unix::fs::symlink;
+
+    let directory = emptied("replace-links");
+    fs::write(format!("{directory}/target"), b"old").unwrap();
+    symlink("target", format!("{directory}/near")).unwrap();
+    symlink("near", format!("{directory}/far")).unwrap();
+    fs::hard_link(format!("{directory}/target"), format!("{directory}/hard")).unwrap();
+    file(&format!("(file:replace \"new\" \"{directory}/far\")"));
+    assert!(fs::symlink_metadata(format!("{directory}/far")).unwrap().file_type().is_symlink());
+    assert_eq!(bytes(&format!("{directory}/far")), b"new");
+    assert_eq!(bytes(&format!("{directory}/hard")), b"old");
+    symlink("absent", format!("{directory}/dangling")).unwrap();
+    file(&format!("(file:replace \"made\" \"{directory}/dangling\")"));
+    assert_eq!(bytes(&format!("{directory}/absent")), b"made");
 }
 
 #[test]

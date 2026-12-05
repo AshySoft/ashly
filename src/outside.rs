@@ -20,7 +20,7 @@ use crate::standard::{self, Input, Terminals};
 use crate::system::{self, Unit};
 use crate::value::{Symbol, Value};
 use crate::vector::{Element, Item, Vector};
-use crate::writing::{pieces, written};
+use crate::writing::{self, pieces, written};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Read {
@@ -39,6 +39,7 @@ pub(crate) enum Read {
     Write,
     Append,
     Resize,
+    Replace,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -119,6 +120,13 @@ impl Outside {
             (Read::Resize, [path, size]) => {
                 self.resize(path, size)?;
                 Ok(mem::replace(path, Value::Empty))
+            }
+            (Read::Replace, [data, path]) => {
+                let pieces = pieces(data)?;
+                let path = path_of(path)?;
+                self.kept = None;
+                writing::replace(&path, &pieces).map_err(|error| Fault::CannotWrite(shown(&path), error))?;
+                Ok(mem::replace(data, Value::Empty))
             }
             _ => Err(Fault::ArgumentCount(culprit(name))),
         }
