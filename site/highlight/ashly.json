@@ -3,6 +3,10 @@
   "scopeName": "source.ashly",
   "patterns": [
     {
+      "match": "\\A#!.*$",
+      "name": "comment.line.shebang.ashly"
+    },
+    {
       "include": "#code"
     }
   ],

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::Interpreter;
 use crate::analyzer::elements;
 use crate::error::{Error, Fault, Position, home};
 use crate::methods::Signature;
@@ -13,7 +14,6 @@ use crate::places;
 use crate::printer::{QUOTA, culprit};
 use crate::system;
 use crate::value::{Inside, Symbol, Value};
-use crate::{Interpreter, Printing};
 
 pub(crate) struct Module {
     pub(crate) name: Rc<str>,
@@ -129,9 +129,7 @@ impl Interpreter {
     }
 
     pub(crate) fn begin(&mut self) {
-        if !matches!(self.printing, Printing::Whole) {
-            self.printing = Printing::Shown(QUOTA);
-        }
+        self.left = Some(QUOTA);
         for module in &mut self.modules {
             if module.is_loading() {
                 module.progress = None;
@@ -279,6 +277,7 @@ impl Interpreter {
             module.progress = Some(Progress::Loaded);
             return Ok(source);
         }
+        let file = modules::core_text(module).is_none() && held.text.is_none();
         let text = match (modules::core_text(module), &held.text) {
             (Some(text), _) => Cow::Borrowed(text),
             (None, Some(text)) => Cow::Owned(text.to_string()),
@@ -289,7 +288,7 @@ impl Interpreter {
             ),
         };
         self.open(source);
-        self.load_forms(source, &text, depth).map_err(|error| self.loaded_from(error, at))?;
+        self.load_forms(source, &text, depth, file).map_err(|error| self.loaded_from(error, at))?;
         self.forget_parts(source);
         self.module_mut(source).progress = Some(Progress::Loaded);
         self.finished(source);

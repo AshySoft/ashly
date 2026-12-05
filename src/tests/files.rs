@@ -478,3 +478,12 @@ fn a_hosts_load_of_a_file_is_its_module_however_the_path_is_written() {
     assert_eq!(in_files(&shown(again)), "util");
     assert_eq!(loaded_in_turn(&mut interpreter, "main", "(require util) (util:util)"), "util:again");
 }
+
+#[test]
+fn a_files_first_line_starting_with_hash_bang_is_skipped_however_the_file_loads() {
+    assert_eq!(main("#!/usr/bin/env -S ashly --script\n(first ())"), "main.ash:2:1: first of ()");
+    assert_eq!(main("#!x"), "main.ash:1:1: no forms");
+    assert_eq!(main("(require shebang) shebang:where"), r#""shebang""#);
+    assert_eq!(main("(list 1)\n#!x"), "main.ash:2:1: unreadable token: #!x");
+    assert_eq!(load("#!x\n1"), "1:1: unreadable token: #!x");
+}

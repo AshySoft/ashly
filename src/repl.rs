@@ -1,8 +1,10 @@
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 use std::mem;
 use std::sync::atomic::Ordering;
 
-use ashly::{Interpreter, Shown, shown_module};
+use ashly::{Input, Interpreter, Shown, shown_module};
+
+const NOT_TEXT: &str = "stream did not contain valid UTF-8";
 
 pub(crate) struct Console<I, O, E> {
     pub(crate) input: I,
@@ -12,23 +14,29 @@ pub(crate) struct Console<I, O, E> {
     pub(crate) shows_values: bool,
 }
 
-impl<I: BufRead, O: Write, E: Write> Console<I, O, E> {
-    pub(crate) fn run(&mut self, interpreter: &mut Interpreter) -> io::Result<()> {
+impl<I: Input, O: Write, E: Write> Console<I, O, E> {
+    pub(crate) fn run(&mut self, interpreter: &mut Interpreter) -> io::Result<Option<u8>> {
         let mut entry = String::new();
         loop {
             let prompt = format!("{}> ", shown_module(interpreter.prompt_module()));
             self.prompt(&if entry.is_empty() { prompt } else { " ".repeat(prompt.len()) })?;
-            let ended = self.input.read_line(&mut entry)? == 0;
+            let mut line = Vec::new();
+            let ended = self.input.line(&mut line)? == 0;
+            entry.push_str(str::from_utf8(&line).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, NOT_TEXT))?);
             if ended {
                 self.prompt("\n")?;
             }
             if ended && entry.is_empty() {
-                return Ok(());
+                return Ok(None);
             }
             match interpreter.read(&entry) {
                 Ok(forms) if forms.is_empty() => entry.clear(),
                 Err(error) if error.is_unfinished() && !ended => {}
-                _ => self.enter(interpreter, &mem::take(&mut entry))?,
+                _ => {
+                    if let Some(status) = self.enter(interpreter, &mem::take(&mut entry))? {
+                        return Ok(Some(status));
+                    }
+                }
             }
         }
     }
@@ -40,12 +48,15 @@ impl<I: BufRead, O: Write, E: Write> Console<I, O, E> {
         self.output.flush()
     }
 
-    fn enter(&mut self, interpreter: &mut Interpreter, entry: &str) -> io::Result<()> {
+    fn enter(&mut self, interpreter: &mut Interpreter, entry: &str) -> io::Result<Option<u8>> {
         interpreter.stop_flag().store(false, Ordering::Relaxed);
         match interpreter.load_entry(entry) {
-            Ok(value) if self.shows_values => writeln!(self.output, "{}", Shown(&value)),
-            Ok(_) => Ok(()),
-            Err(error) => writeln!(self.errors, "{error}"),
+            Ok(value) if self.shows_values => writeln!(self.output, "{}", Shown(&value)).map(|()| None),
+            Ok(_) => Ok(None),
+            Err(error) => match error.exit_status() {
+                Some(status) => Ok(Some(status)),
+                None => writeln!(self.errors, "{error}").map(|()| None),
+            },
         }
     }
 }

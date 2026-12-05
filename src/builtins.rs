@@ -25,6 +25,7 @@ use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
 use crate::regex::Scan;
 use crate::sort::{extreme, ordered, sort};
+use crate::standard::StandardStream;
 use crate::strings::{cased, character, code, decimals, every, join, pad, recase, split, string, titlecase, trim};
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
 use crate::vector::{ELEMENTS, Element, Item, element, filled, made, of, of_records, vector};
@@ -110,7 +111,7 @@ pub(crate) enum Builtin {
     Pad,
     Split,
     Trim,
-    Print,
+    Print(StandardStream),
     Written,
     Culprit,
     Sleep,
@@ -206,7 +207,8 @@ impl Builtin {
             "literal" => Self::Literal,
             "join" => Self::Join,
             "trim" => Self::Trim,
-            "print" => Self::Print,
+            "print" => Self::Print(StandardStream::Output),
+            "print-error" => Self::Print(StandardStream::Error),
             "written" => Self::Written,
             "culprit" => Self::Culprit,
             "malformed" => Self::Malformed,
@@ -214,6 +216,11 @@ impl Builtin {
             "urandom" => Self::Urandom,
             "arguments" => Self::Outside(Read::Arguments),
             "place" => Self::Outside(Read::Place),
+            "input-line" => Self::Outside(Read::Line),
+            "input-bytes" => Self::Outside(Read::Bytes),
+            "terminal" => Self::Outside(Read::Terminal),
+            "terminal-width" => Self::Outside(Read::Width),
+            "exit" => Self::Outside(Read::Exit),
             "regex-find" => Self::Regex(Scan::Find),
             "regex-find-all" => Self::Regex(Scan::FindAll),
             "regex-split" => Self::Regex(Scan::Split),
@@ -348,7 +355,7 @@ impl Builtin {
             | Self::Arithmetic(Operator::Add | Operator::Multiply)
             | Self::Logic(_)
             | Self::Combine(..) => (0, None),
-            Self::Gensym | Self::Outside(Read::Arguments) => (0, Some(0)),
+            Self::Gensym | Self::Outside(Read::Arguments | Read::Bytes) => (0, Some(0)),
             Self::Call
             | Self::Append
             | Self::With
@@ -409,7 +416,16 @@ impl Builtin {
             | Self::BitLength
             | Self::Character
             | Self::Code
-            | Self::Outside(Read::Size | Read::List | Read::Directory | Read::Place)
+            | Self::Outside(
+                Read::Size
+                | Read::List
+                | Read::Directory
+                | Read::Place
+                | Read::Line
+                | Read::Terminal
+                | Read::Width
+                | Read::Exit,
+            )
             | Self::Regex(Scan::Escape) => (1, Some(1)),
             Self::PutNth | Self::Outside(Read::Fill) => (3, Some(3)),
             _ => return None,

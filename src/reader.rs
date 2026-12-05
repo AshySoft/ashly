@@ -21,6 +21,7 @@ pub(crate) const UNINTERNED: &str = "#:";
 pub(crate) const RECENT: &str = "#";
 pub(crate) const HISTORY: &str = "##";
 const CRLF: &str = "\r\n";
+const SHEBANG: &str = "#!";
 
 pub(crate) struct Reader<'a> {
     text: &'a str,
@@ -59,6 +60,14 @@ impl<'a> Reader<'a> {
     #[must_use]
     pub(crate) fn streaming(mut self) -> Self {
         self.streams = true;
+        self
+    }
+
+    #[must_use]
+    pub(crate) fn past_shebang(mut self) -> Self {
+        if self.offset == 0 && self.text.starts_with(SHEBANG) {
+            self.offset = self.text.find('\n').unwrap_or(self.text.len());
+        }
         self
     }
 

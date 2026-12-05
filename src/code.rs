@@ -7,6 +7,7 @@ use crate::builtins::{Builtin, Comparison, Operator};
 use crate::error::{Position, located};
 use crate::methods::{SITE_KINDS, Signature};
 use crate::record::{Constructor, Plan, Type, Whole};
+use crate::standard::StandardStream;
 use crate::value::{Function, Symbol, Value};
 
 pub(crate) type Cell = RefCell<Value>;
@@ -148,7 +149,7 @@ pub(crate) enum Slow {
     Cons(usize),
     Empty(usize),
     Not,
-    Print,
+    Print(StandardStream),
     Sleep,
     Urandom,
     InModule,
@@ -510,7 +511,8 @@ impl Code {
             Slow::Cons(_) => "cons".to_owned(),
             Slow::Empty(_) => "empty?".to_owned(),
             Slow::Not => "not".to_owned(),
-            Slow::Print => "print".to_owned(),
+            Slow::Print(StandardStream::Error) => "print-error".to_owned(),
+            Slow::Print(_) => "print".to_owned(),
             Slow::Sleep => "sleep".to_owned(),
             Slow::Urandom => "urandom".to_owned(),
             Slow::InModule => "in-module".to_owned(),

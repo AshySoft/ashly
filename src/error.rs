@@ -35,6 +35,7 @@ pub struct Error {
     pub position: Position,
     pub frames: Vec<Frame>,
     paths: Vec<Arc<str>>,
+    status: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -128,6 +129,12 @@ pub(crate) enum Fault {
     CannotLoad(String, io::Error),
     CannotRead(String, io::Error),
     CannotList(String, io::Error),
+    NoInput,
+    NotText(Culprit),
+    NotAStandardStream(Culprit),
+    NotAWrittenStream(Culprit),
+    NotAStatus(Culprit),
+    Exit(u8),
     CircularLoad(String),
     NotAModule(Culprit),
     NoModule(Culprit, Culprit),
@@ -266,7 +273,8 @@ impl Fault {
 
     pub(crate) fn at(self, position: Position) -> Error {
         let (kind, unfinished, message) = (self.kind(), self.is_unfinished(), self.to_string());
-        Error { message, unfinished, kind, position, frames: Vec::new(), paths: Vec::new() }
+        let status = if let Self::Exit(status) = self { Some(status) } else { None };
+        Error { message, unfinished, kind, position, frames: Vec::new(), paths: Vec::new(), status }
     }
 
     pub(crate) fn read_at(self, position: Position) -> Error {
@@ -397,7 +405,11 @@ impl Fault {
             | Self::NotAKind(_)
             | Self::OtherInterpreter(_)
             | Self::NotAPattern(..)
-            | Self::Backtracks(_) => ErrorKind::Value,
+            | Self::Backtracks(_)
+            | Self::NotText(_)
+            | Self::NotAStandardStream(_)
+            | Self::NotAWrittenStream(_)
+            | Self::NotAStatus(_) => ErrorKind::Value,
             Self::DivisionByZero
             | Self::NegativePower(_)
             | Self::LogarithmOf(_)
@@ -414,8 +426,8 @@ impl Fault {
             Self::NoMethod(..) | Self::NeitherCloser(..) => ErrorKind::NoMethod,
             Self::RecursionTooDeep(_) => ErrorKind::Depth,
             Self::BlockExited(_) => ErrorKind::Exited,
-            Self::CannotRead(..) | Self::CannotList(..) => ErrorKind::System,
-            Self::Stopped => ErrorKind::Stopped,
+            Self::CannotRead(..) | Self::CannotList(..) | Self::NoInput => ErrorKind::System,
+            Self::Stopped | Self::Exit(_) => ErrorKind::Stopped,
             Self::InField(fault, _) => fault.kind(),
             Self::Signaled(kind, _) => *kind,
         }
@@ -443,6 +455,10 @@ impl Error {
 
     pub fn message(&self) -> String {
         self.message.clone()
+    }
+
+    pub fn exit_status(&self) -> Option<u8> {
+        self.status
     }
 
     pub fn is_unfinished(&self) -> bool {
@@ -604,6 +620,12 @@ impl Display for Fault {
             Self::GivenTwice(keyword) => write!(f, "given twice: {keyword}"),
             Self::RecursionTooDeep(limit) => write!(f, "recursion deeper than {}", grouped(*limit)),
             Self::Stopped => f.write_str("stopped"),
+            Self::Exit(status) => write!(f, "exited with status {status}"),
+            Self::NoInput => f.write_str("no standard input"),
+            Self::NotText(bytes) => write!(f, "not valid UTF-8: {bytes}"),
+            Self::NotAStandardStream(value) => write!(f, "not :input, :output or :error: {value}"),
+            Self::NotAWrittenStream(value) => write!(f, "not :output or :error: {value}"),
+            Self::NotAStatus(value) => write!(f, "not from 0 to 255: {value}"),
             Self::BlockExited(name) => write!(f, "block already exited: {name}"),
             Self::NotAFunction(value) => write!(f, "not of type :fn, :stream or :symbol: {value}"),
             Self::Shapeless => f.write_str("neither keys and values in turn nor pairs: ()"),

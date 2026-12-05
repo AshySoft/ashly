@@ -468,7 +468,25 @@ true
 ```
 
 [`(os:arguments)`](#arguments)
-: The words after `--` on the command line
+: The words after `--` on the command line, or after the file `--script` runs
+
+[`(os:input-lines)`](#input-lines)
+: A stream of the lines of standard input
+
+[`(os:input-bytes)`](#input-bytes)
+: The rest of standard input as bytes
+
+[`(os:print-error value :end "\n")`](#print-error)
+: Writes a value to standard error
+
+[`(os:exit status)`](#exit)
+: Ends the run with a status your shell sees
+
+[`(os:terminal? stream)`](#terminal?)
+: Whether standard input, output or error is a terminal
+
+[`(os:terminal-width stream)`](#terminal-width)
+: How many columns wide the terminal is
 
 [`(os:urandom count)`](#urandom)
 : An integer of that many random bits
@@ -486,12 +504,77 @@ These functions and constants are in `ashly/os`, a module of the standard librar
 
 ### `(os:arguments)` {#arguments}
 
-Gives the words after `--` on the `ashly` command line as a list of strings, and `()` when there is no `--`. A program embedding Ashly chooses the words itself, and gives `()` unless it passes some. `ashly` loads none of them, so `ashly scan.ash -- ~/music` runs `scan.ash` and gives it one word, the directory your shell expanded `~/music` to. A word that isn't valid text comes as a vector of its units, as [`ashly/file`](#file) gives such names, and its functions take it as a path. [Getting Started](@/manual.md#getting-started) shows a script using them.
+Gives the words after `--` on the `ashly` command line as a list of strings, and `()` when there is no `--`. A script run with `--script` gets every word after its file the same way. A program embedding Ashly chooses the words itself, and gives `()` unless it passes some. `ashly` loads none of them, so `ashly scan.ash -- ~/music` runs `scan.ash` and gives it one word, the directory your shell expanded `~/music` to. A word that isn't valid text comes as a vector of its units, as [`ashly/file`](#file) gives such names, and its functions take it as a path. [Getting Started](@/manual.md#getting-started) shows a script using them.
 
 ```ashly
 (require (ashly os))   ; true
 (os:arguments)         ; ()
 (os:arguments "elf")   ; error: wrong number of arguments: os:arguments
+```
+
+### `(os:input-lines)` {#input-lines}
+
+Gives a stream of the lines of standard input, which is what you pipe to a script or type at its terminal. Each line comes without its ending, `\n` or `\r\n`, and a last line counts even when nothing ends it. The stream reads a line each time it is asked for one, so a script can answer each line as it arrives. Every stream it gives reads on from the same input, so `(next (os:input-lines))` reads one line and [`collect`](@/core-reference.md#collect) reads the rest.
+
+A line that isn't valid UTF-8 is an error, and you read such input with [`os:input-bytes`](#input-bytes) instead. At the REPL, a read takes the lines you type after the entry, and Ctrl-D ends them without leaving the REPL. A program embedding Ashly gives its scripts their input, and reading is an error where it gives none, as in Emacs.
+
+```ashly
+(require (ashly os))         ; true
+(stream? (os:input-lines))   ; true
+(collect (os:input-lines))   ; ()
+(os:input-lines 1)           ; error: wrong number of arguments: os:input-lines
+```
+
+### `(os:input-bytes)` {#input-bytes}
+
+Gives the rest of standard input as a `:uint8` vector of its bytes, reading on from where [`os:input-lines`](#input-lines) left off. Once the input has ended it gives an empty vector.
+
+```ashly
+(require (ashly os))   ; true
+(os:input-bytes)       ; [:uint8]
+(os:input-bytes 1)     ; error: wrong number of arguments: os:input-bytes
+```
+
+### `(os:print-error value :end "\n")` {#print-error}
+
+Writes a value to standard error as [`print`](@/core-reference.md#print) writes to standard output, then the string `:end`, and gives the value back. When you send a script's output to a file or another program, what it writes here still reaches your terminal, so warnings and usage messages belong here. In Emacs it shows in the REPL as printed text does.
+
+```ashly
+(require (ashly os))                 ; true
+(os:print-error 1 :end 2)            ; error: not of type :string: 2
+(os:print-error "no files given")    ; "no files given"
+(os:print-error 'careful :end "!")   ; careful
+```
+
+### `(os:exit status)` {#exit}
+
+Ends the run with a status from 0 to 255, which your shell sees, 0 meaning success. Nothing catches it, [`try`](@/core-reference.md#try) included, and `ashly` prints nothing more and loads nothing after it, at the REPL too. In Emacs the entry ends with `exited with status` and the status, and the session goes on. A program embedding Ashly sees the exit as a stop that holds the status.
+
+```ashly
+(require (ashly os))   ; true
+(os:exit 256)          ; error: not from 0 to 255: 256
+(os:exit 1.0)          ; error: not of type :int: 1.0
+(os:exit)              ; error: wrong number of arguments: os:exit
+```
+
+### `(os:terminal? stream)` {#terminal?}
+
+Tells whether a standard stream is a terminal, `stream` being `:input`, `:output` or `:error`. A script might color its output only on a terminal, or ask a question only when someone is there to answer it. A program embedding Ashly answers for its own streams, and where it doesn't, as in Emacs, the answer is `false`.
+
+```ashly
+(require (ashly os))       ; true
+(os:terminal? :output)     ; false
+(os:terminal? :keyboard)   ; error: not :input, :output or :error: :keyboard
+```
+
+### `(os:terminal-width stream)` {#terminal-width}
+
+Gives the width in columns of the terminal that standard output or standard error writes to, `stream` being `:output` or `:error`, or `false` when it isn't a terminal. It is read each time you ask, so it follows a window you resize.
+
+```ashly
+(require (ashly os))          ; true
+(os:terminal-width :output)   ; false
+(os:terminal-width :input)    ; error: not :output or :error: :input
 ```
 
 ### `(os:urandom count)` {#urandom}

@@ -16,6 +16,7 @@ use crate::numbers::whole;
 use crate::places::{self, ModulePath};
 use crate::printer::{controls_escaped, culprit};
 use crate::regex::Patterns;
+use crate::standard::{self, Input, Terminals};
 use crate::system::{self, Unit};
 use crate::value::{Symbol, Value};
 use crate::vector::{Element, Item, Vector};
@@ -29,11 +30,18 @@ pub(crate) enum Read {
     Size,
     List,
     Directory,
+    Line,
+    Bytes,
+    Terminal,
+    Width,
+    Exit,
 }
 
 pub(crate) struct Outside {
     arguments: Vec<Value>,
     kept: Option<(PathBuf, File)>,
+    pub(crate) input: Option<Box<dyn Input>>,
+    pub(crate) terminals: Option<Terminals>,
     pub(crate) hosts: Hosts,
     pub(crate) patterns: Patterns,
     pub(crate) runner_dir: Option<PathBuf>,
@@ -45,6 +53,8 @@ impl Outside {
         Self {
             arguments: Vec::new(),
             kept: None,
+            input: None,
+            terminals: None,
             hosts: Hosts::new(stop, owner),
             patterns: Patterns::default(),
             runner_dir: None,
@@ -75,6 +85,11 @@ impl Outside {
             }
             (Read::List, [path]) => list(&path_of(path)?),
             (Read::Directory, [path]) => Ok(truth(path_of(path)?.is_dir())),
+            (Read::Line, [end]) => standard::line(self.input.as_mut(), end),
+            (Read::Bytes, []) => standard::rest(self.input.as_mut()),
+            (Read::Terminal, [stream]) => standard::is_terminal(self.terminals.as_ref(), stream),
+            (Read::Width, [stream]) => standard::width(self.terminals.as_ref(), stream),
+            (Read::Exit, [status]) => Err(standard::exit(status)),
             _ => Err(Fault::ArgumentCount(culprit(name))),
         }
     }

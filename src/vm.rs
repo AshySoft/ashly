@@ -23,13 +23,14 @@ use crate::reader::is_symbol;
 use crate::record::Record;
 use crate::sleep::{duration, sleep};
 use crate::stack::{Stack, Window};
+use crate::standard::StandardStream;
 use crate::strings::{Pieces, text_into};
 use crate::table::{Table, flattened};
 use crate::urandom;
 use crate::value::{Cons, Float, Function, Global, Inside, Runs, Spot, Symbol, Value};
 use crate::vector::{element, literal};
 use crate::walk::{self, PLACE, Place, Watching, advance, beside, generator, pair, start};
-use crate::{Interpreter, Printing};
+use crate::{Interpreter, Printed};
 
 const OPERAND: &str = "the compiler counted the operands";
 const BUILDING: &str = "a template is being filled";
@@ -1372,22 +1373,29 @@ impl Interpreter {
             }
             Slow::Urandom => self.urandom()?,
             Slow::InModule => self.in_module()?,
-            Slow::Print => {
+            Slow::Print(standard) => {
                 let (end, value) = (m.pop(), m.pop());
                 let Value::String(end) = &end else { return Err(self.fail(Fault::NotAString(culprit(&end)))) };
                 let _viewing = Viewing::new(Some(self.view(self.calling())));
-                if let (Some(output), Printing::Shown(left)) = (&mut self.output, self.printing) {
-                    let (shown, rest) = shown_print(&value, end, left);
-                    output(&shown);
-                    self.printing = rest.map_or(Printing::Cut, Printing::Shown);
-                } else if let (Some(output), Printing::Whole) = (&mut self.output, self.printing) {
-                    let mut pieces = Pieces { text: String::new(), output: &mut **output, stop: &self.stop };
-                    let printed = text_into(&mut pieces, &value).and_then(|()| pieces.write_str(end));
-                    pieces.send();
-                    if printed.is_err() {
-                        self.stop.store(false, Ordering::Relaxed);
-                        return Err(self.fail(Fault::Stopped));
+                let place = if standard == StandardStream::Error { &mut self.errors } else { &mut self.output };
+                match place {
+                    Some(Printed { into, screen: true }) => {
+                        if let Some(left) = self.left {
+                            let (shown, rest) = shown_print(&value, end, left);
+                            into(&shown);
+                            self.left = rest;
+                        }
                     }
+                    Some(Printed { into, screen: false }) => {
+                        let mut pieces = Pieces { text: String::new(), output: &mut **into, stop: &self.stop };
+                        let printed = text_into(&mut pieces, &value).and_then(|()| pieces.write_str(end));
+                        pieces.send();
+                        if printed.is_err() {
+                            self.stop.store(false, Ordering::Relaxed);
+                            return Err(self.fail(Fault::Stopped));
+                        }
+                    }
+                    None => {}
                 }
                 self.machine.stack.push(value);
             }

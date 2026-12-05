@@ -40,6 +40,8 @@ pub(crate) fn serve_on(
     let output = Rc::new(RefCell::new(output));
     let printing = Rc::clone(&output);
     interpreter.print_on_screen(move |text| printed_out(&printing, text));
+    let complaining = Rc::clone(&output);
+    interpreter.print_errors_on_screen(move |text| printed_out(&complaining, text));
     if served.disassembles {
         let listing = Rc::clone(&output);
         interpreter.disassemble(move |text| printed_out(&listing, &format!("{text}\n")));

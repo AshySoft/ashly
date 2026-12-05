@@ -1,6 +1,7 @@
 (shadow (time) :as base)
 
-(export urandom time arguments home-dir config-dir data-dir cache-dir temp-dir runner-dir runner-file module-path)
+(export urandom time arguments input-lines input-bytes print-error exit terminal? terminal-width
+        home-dir config-dir data-dir cache-dir temp-dir runner-dir runner-file module-path)
 
 (fn urandom (count)
   (inner urandom count))
@@ -10,6 +11,24 @@
 
 (fn arguments ()
   (inner arguments))
+
+(fn input-lines ()
+  (stream (fn (end) (inner input-line end))))
+
+(fn input-bytes ()
+  (inner input-bytes))
+
+(fn print-error (value :end "\n")
+  (inner print-error value end))
+
+(fn exit (status)
+  (inner exit status))
+
+(fn terminal? (stream)
+  (inner terminal stream))
+
+(fn terminal-width (stream)
+  (inner terminal-width stream))
 
 (const home-dir (inner place :home))
 (const config-dir (inner place :config))

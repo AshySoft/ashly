@@ -84,3 +84,77 @@ fn version_is_the_crates_and_past_a_release_the_built_commits_hash_after_it() {
     let refused = Command::new(ASHLY).args(["--version", "-e", "1"]).output().expect("ashly runs");
     assert_eq!(refused.status.code(), Some(1));
 }
+
+fn ran(arguments: &[&str], input: &str) -> Output {
+    let mut ashly = Command::new(ASHLY)
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("ashly runs");
+    ashly.stdin.take().expect("ashly reads its input").write_all(input.as_bytes()).expect("ashly takes its input");
+    ashly.wait_with_output().expect("ashly ends")
+}
+
+fn written(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).expect("ashly writes text")
+}
+
+#[test]
+fn a_script_reads_standard_input_and_writes_standard_error_apart_from_its_output() {
+    let text = "(require (ashly os)) (for (line (os:input-lines)) (print line) (os:print-error (length line))) 'done";
+    let piped = ran(&["-e", text], "one\nthree\n");
+    assert!(piped.status.success());
+    assert_eq!((written(piped.stdout), written(piped.stderr)), ("one\nthree\ndone\n".to_owned(), "3\n5\n".to_owned()));
+}
+
+#[test]
+fn an_exit_ends_the_run_with_its_status_showing_nothing_and_loading_nothing_after_it() {
+    let exits = ran(&["-e", "(require (ashly os)) (print 'before) (os:exit 3)", "-e", "(print 'after)"], "");
+    assert_eq!(exits.status.code(), Some(3));
+    assert_eq!((written(exits.stdout), written(exits.stderr)), ("before\n".to_owned(), String::new()));
+    let repl = ran(&["--repl"], "(require (ashly os))\n(+ 1 2)\n(os:exit 4)\n(print 'after)\n");
+    assert_eq!(repl.status.code(), Some(4));
+    assert_eq!(written(repl.stdout), "true\n3\n");
+    let before = ran(&["-e", "(require (ashly os)) (os:exit 5)", "--repl"], "(print 'entered)\n");
+    assert_eq!((before.status.code(), written(before.stdout)), (Some(5), String::new()));
+}
+
+#[test]
+fn a_repl_entry_reading_standard_input_takes_the_lines_typed_after_it() {
+    let repl = ran(&["--repl"], "(require (ashly os))\n(next (os:input-lines))\nread me\n(+ 1 2)\n");
+    assert_eq!(written(repl.stdout), "true\n\"read me\"\n3\n");
+}
+
+#[test]
+fn script_runs_a_file_of_any_name_passing_it_every_word_after_it_and_shows_no_last_value() {
+    let script = "src/tests/files/paths/script";
+    let words = ran(&["--script", script, "a", "--", "-e"], "");
+    assert!(words.status.success(), "{}", written(words.stderr));
+    assert_eq!(written(words.stdout), "(\"a\" \"--\" \"-e\")\n");
+    let none = ran(&["-e", "(+ 1 2)", "--script", script], "");
+    assert_eq!(written(none.stdout), "()\n");
+}
+
+#[test]
+fn the_server_gives_no_input_sends_standard_error_as_output_and_serves_on_after_an_exit() {
+    let served = served(
+        &["--server"],
+        &[
+            r#"(:entry 1 "(require (ashly os))")"#,
+            r#"(:entry 2 "(os:print-error 'oops) (os:exit 3)")"#,
+            r#"(:entry 3 "(os:input-bytes)")"#,
+            r#"(:entry 4 "(os:terminal? :error)")"#,
+        ],
+    );
+    assert!(served.status.success(), "{:?}", served.status);
+    let messages = [
+        r#"(:ok 1 ("true" 0))"#,
+        "(:output \"oops\n\")",
+        r#"(:error 2 "1:24: exited with status 3")"#,
+        r#"(:error 3 "1:1: no standard input")"#,
+        r#"(:ok 4 ("false" 1))"#,
+    ];
+    assert_eq!(written(served.stdout), messages.map(framed).concat());
+}

@@ -1,14 +1,15 @@
 mod interrupt;
 mod repl;
 mod server;
+mod terminal;
 
 use std::ffi::OsString;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::{env, fs, panic, thread};
 
-use ashly::{HostValue, Interpreter, Shown};
+use ashly::{HostValue, Input, Interpreter, Shown};
 use mimalloc::MiMalloc;
 
 use repl::Console;
@@ -26,6 +27,7 @@ const PASSED: &str = "--";
 const REPL: &str = "--repl";
 const MODULE_PATH: &str = "--module-path";
 const MODULE_PATH_SHORT: &str = "-M";
+const SCRIPT: &str = "--script";
 const SERVER: &str = "--server";
 const STACK: usize = 8 * 1024 * 1024;
 const TEXT: &str = "-e";
@@ -33,12 +35,14 @@ const VERSION: &str = "--version";
 const VARIABLE: &str = "ASHLY_MODULE_PATH";
 const USAGE: &str = "Usage:
   ashly [options] (<file.ash> | -e <forms> | --repl)... [-- <argument>...]
+  ashly [options] (<file.ash> | -e <forms> | --repl)... --script <file> [<argument>...]
   ashly [options] --server [-- <argument>...]
   ashly --version | --help";
 const ABOUT: &str = "ashly runs Ashly scripts, gives you a REPL, or serves your editor.";
 const OPTIONS: &str = "Options:
   -e <forms>                     Run the forms as text of the user module
   --repl                         Read entries at a prompt once the files and texts have loaded
+  --script <file>                Run <file> last as a program, passing it every word after it
   --server                       Serve the editor that started ashly over standard input and output
   -M, --module-path <directory>  Find packages in <directory> in place of the module path
   --disassemble                  Print the bytecode of each form loaded in place of its value
@@ -48,7 +52,8 @@ const OPTIONS: &str = "Options:
   -- <argument>...               Pass the words after it to the scripts, which os:arguments gives
 
 Files and -e texts load in the order given, and --repl may stand anywhere among
-them. -M, --disassemble and --core-frames come before the first of them.
+them. -M, --disassemble and --core-frames come before the first of them. A
+script run as a program begins with the line #!/usr/bin/env -S ashly --script
 
 Environment:
   ASHLY_MODULE_PATH  The module path when -M names none, else ashly/modules in
@@ -69,6 +74,7 @@ enum Mode {
 struct Program {
     disassembles: bool,
     core_frames: bool,
+    script: bool,
     mode: Mode,
     module_path: Option<PathBuf>,
     sources: Vec<Source>,
@@ -80,25 +86,50 @@ struct Source {
     text: String,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Failure {
+    Error(String),
+    Exit(u8),
+}
+
+impl From<String> for Failure {
+    fn from(error: String) -> Self {
+        Self::Error(error)
+    }
+}
+
+struct StandardInput;
+
+impl Input for StandardInput {
+    fn line(&mut self, into: &mut Vec<u8>) -> io::Result<usize> {
+        io::stdin().lock().read_until(b'\n', into)
+    }
+
+    fn rest(&mut self, into: &mut Vec<u8>) -> io::Result<usize> {
+        io::stdin().lock().read_to_end(into)
+    }
+}
+
 fn main() -> ExitCode {
     let shown = thread::Builder::new()
         .stack_size(STACK)
         .spawn(started)
-        .map_err(|error| error.to_string())
+        .map_err(|error| Failure::Error(error.to_string()))
         .and_then(|runner| runner.join().unwrap_or_else(|panic| panic::resume_unwind(panic)));
     match shown {
         Ok(shown) => {
             print!("{shown}");
             ExitCode::SUCCESS
         }
-        Err(error) => {
+        Err(Failure::Error(error)) => {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+        Err(Failure::Exit(status)) => ExitCode::from(status),
     }
 }
 
-fn started() -> Result<String, String> {
+fn started() -> Result<String, Failure> {
     let words: Vec<OsString> = env::args_os().skip(1).collect();
     if words == [VERSION] {
         return Ok(format!("ashly {}\n", env!("ASHLY_VERSION")));
@@ -111,38 +142,50 @@ fn started() -> Result<String, String> {
     }
 }
 
-fn converse(program: &Program) -> Result<String, String> {
-    let mut interpreter = interpreter(program, io::stdout().is_terminal());
-    let input = io::stdin().lock();
-    let prompts = input.is_terminal();
+fn converse(program: &Program) -> Result<String, Failure> {
+    let mut interpreter = interpreter(program);
+    let prompts = io::stdin().is_terminal();
     if prompts {
         interrupt::sets(interpreter.stop_flag());
     }
-    if let Err(error) = load(&mut interpreter, &program.sources) {
-        eprintln!("{error}");
+    match load(&mut interpreter, &program.sources) {
+        Err(Failure::Error(error)) => eprintln!("{error}"),
+        Err(exit) => return Err(exit),
+        Ok(_) => {}
     }
     let (output, errors) = (io::stdout(), io::stderr());
-    let mut console = Console { input, output, errors, prompts, shows_values: !program.disassembles };
-    console.run(&mut interpreter).map_err(|error| error.to_string())?;
-    Ok(String::new())
+    let mut console = Console { input: StandardInput, output, errors, prompts, shows_values: !program.disassembles };
+    match console.run(&mut interpreter).map_err(|error| error.to_string())? {
+        Some(status) => Err(Failure::Exit(status)),
+        None => Ok(String::new()),
+    }
 }
 
-fn serve(program: &Program) -> Result<String, String> {
-    let mut interpreter = interpreter(program, true);
+fn serve(program: &Program) -> Result<String, Failure> {
+    let mut interpreter = interpreter(program);
     let served = Served { disassembles: program.disassembles };
     server::serve(&mut interpreter, &served).map_err(|error| error.to_string())?;
     Ok(String::new())
 }
 
-fn interpreter(program: &Program, screen: bool) -> Interpreter {
+fn interpreter(program: &Program) -> Interpreter {
     let mut interpreter = Interpreter::new(DEPTH_LIMIT);
     interpreter.allow_modules(&ashly::BUILTIN_MODULES).expect("every builtin module is one");
     interpreter.set_module_path(program.module_path.clone());
     interpreter.pass_arguments(program.arguments.iter().cloned());
-    if screen {
-        interpreter.print_on_screen(write_out);
-    } else {
-        interpreter.print(write_out);
+    if program.mode != Mode::Server {
+        if io::stdout().is_terminal() {
+            interpreter.print_on_screen(write_out);
+        } else {
+            interpreter.print(write_out);
+        }
+        if io::stderr().is_terminal() {
+            interpreter.print_errors_on_screen(write_error);
+        } else {
+            interpreter.print_errors(write_error);
+        }
+        interpreter.read_input_from(StandardInput);
+        interpreter.answer_terminals(terminal::answer);
     }
     if program.disassembles {
         interpreter.disassemble(|listing| println!("{listing}"));
@@ -154,16 +197,23 @@ fn interpreter(program: &Program, screen: bool) -> Interpreter {
 }
 
 fn write_out(text: &str) {
-    let mut output = io::stdout().lock();
-    if output.write_all(text.as_bytes()).and_then(|()| output.flush()).is_err() {
+    written(&mut io::stdout().lock(), text);
+}
+
+fn write_error(text: &str) {
+    written(&mut io::stderr().lock(), text);
+}
+
+fn written(stream: &mut impl Write, text: &str) {
+    if stream.write_all(text.as_bytes()).and_then(|()| stream.flush()).is_err() {
         process::exit(1);
     }
 }
 
-fn run(program: &Program) -> Result<String, String> {
-    let mut interpreter = interpreter(program, io::stdout().is_terminal());
+fn run(program: &Program) -> Result<String, Failure> {
+    let mut interpreter = interpreter(program);
     let last = load(&mut interpreter, &program.sources)?;
-    Ok(if program.disassembles { String::new() } else { format!("{}\n", Shown(&last)) })
+    Ok(if program.disassembles || program.script { String::new() } else { format!("{}\n", Shown(&last)) })
 }
 
 fn help() -> String {
@@ -178,7 +228,8 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     if words.is_empty() {
         return Err(help().trim_end().to_owned());
     }
-    let (mut disassembles, mut core_frames, mut converses, mut serves) = (false, false, false, false);
+    let (mut disassembles, mut core_frames, mut converses, mut serves, mut script) =
+        (false, false, false, false, false);
     let (mut named, mut given) = (None, Vec::new());
     let mut words = words.into_iter();
     let mut next = || words.next().map(text).transpose();
@@ -186,6 +237,13 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     while let Some(word) = next()? {
         match word.as_str() {
             PASSED => {
+                arguments.extend(words);
+                break;
+            }
+            SCRIPT => {
+                let file = next()?.ok_or_else(|| usage(&format!("{SCRIPT} needs a file after it")))?;
+                given.push((Some(file), String::new()));
+                script = true;
                 arguments.extend(words);
                 break;
             }
@@ -226,12 +284,14 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
         None => ashly::module_path(variable)?,
     };
     let mut sources = Vec::with_capacity(given.len());
-    for (file, text) in given {
+    let last = given.len().saturating_sub(1);
+    for (index, (file, text)) in given.into_iter().enumerate() {
         sources.push(match file {
             None => Source { file: None, text },
             Some(file) => {
                 let named = |error| format!("{}: {error}", slashed(Path::new(&file)));
-                if !file.ends_with(".ash") {
+                let any_name = script && index == last;
+                if !(any_name || file.ends_with(".ash")) {
                     return Err(named("not an .ash file".to_owned()));
                 }
                 let text = fs::read_to_string(&file).map_err(|error| named(error.to_string()))?;
@@ -239,7 +299,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
             }
         });
     }
-    Ok(Command::Run(Program { disassembles, core_frames, mode, module_path, sources, arguments }))
+    Ok(Command::Run(Program { disassembles, core_frames, script, mode, module_path, sources, arguments }))
 }
 
 fn text(word: OsString) -> Result<String, String> {
@@ -251,14 +311,17 @@ fn slashed(path: &Path) -> String {
     if cfg!(windows) { shown.replace('\\', "/") } else { shown }
 }
 
-fn load(interpreter: &mut Interpreter, sources: &[Source]) -> Result<HostValue, String> {
+fn load(interpreter: &mut Interpreter, sources: &[Source]) -> Result<HostValue, Failure> {
     let nothing = HostValue::list([]).map_err(|error| error.to_string())?;
     sources.iter().try_fold(nothing, |_, Source { file, text }| {
         let loaded = match file {
             Some(file) => interpreter.load_file(file, text),
             None => interpreter.load(text),
         };
-        loaded.map_err(|error| error.to_string())
+        loaded.map_err(|error| match error.exit_status() {
+            Some(status) => Failure::Exit(status),
+            None => Failure::Error(error.to_string()),
+        })
     })
 }
 
@@ -267,7 +330,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
 
-    use super::{Command, DEPTH_LIMIT, Mode, Program, Source, help, read, run, slashed, usage};
+    use super::{Command, DEPTH_LIMIT, Failure, Mode, Program, Source, help, read, run, slashed, usage};
 
     const FILES: &str = "src/tests/files";
     const MODULES: &str = "src/tests/files/paths/modules";
@@ -280,12 +343,22 @@ mod tests {
         let program = Program {
             disassembles: false,
             core_frames: false,
+            script: false,
             mode: Mode::Run,
             module_path: None,
             sources,
             arguments: Vec::new(),
         };
-        run(&program).map(|shown| shown.trim_end().to_owned()).map_err(|error| error.replace(&format!("{FILES}/"), ""))
+        run(&program)
+            .map(|shown| shown.trim_end().to_owned())
+            .map_err(|failure| failed(failure).replace(&format!("{FILES}/"), ""))
+    }
+
+    fn failed(failure: Failure) -> String {
+        match failure {
+            Failure::Error(error) => error,
+            Failure::Exit(status) => format!("exit {status}"),
+        }
     }
 
     fn program(words: Vec<OsString>, variable: Option<OsString>) -> Result<Program, String> {
@@ -297,7 +370,7 @@ mod tests {
 
     fn ran_with(variable: Option<&str>, arguments: &[&str]) -> Result<String, String> {
         let program = program(arguments.iter().map(OsString::from).collect(), variable.map(OsString::from))?;
-        run(&program).map(|shown| shown.trim_end().to_owned())
+        run(&program).map(|shown| shown.trim_end().to_owned()).map_err(failed)
     }
 
     fn ran(arguments: &[&str]) -> Result<String, String> {
@@ -390,6 +463,8 @@ mod tests {
             (&["--server", "-e", "1"], served),
             (&["src/tests/files/late.ash", "--server"], served),
             (&["--repl", "--server"], "--server and --repl cannot both be given"),
+            (&["-e", "1", "--script"], "--script needs a file after it"),
+            (&["--server", "--script", "src/tests/files/paths/script"], served),
         ] {
             assert_eq!(ran(arguments), Err(usage(wrong)), "{arguments:?}");
         }

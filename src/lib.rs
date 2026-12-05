@@ -31,6 +31,7 @@ mod regex;
 mod sleep;
 mod sort;
 mod stack;
+mod standard;
 mod strings;
 mod system;
 mod table;
@@ -49,6 +50,7 @@ pub use inspect::{Inspection, Line, Opens, Part};
 pub use modules::{BUILTIN_MODULES, core_text, shown_module};
 pub use places::{data_dir, module_path};
 pub use printer::Shown;
+pub use standard::{Input, StandardStream, Terminal};
 
 use std::collections::HashMap;
 use std::env;
@@ -80,11 +82,9 @@ type Output = Box<dyn FnMut(&str)>;
 
 const CAUGHT_KEYS: [&str; 7] = ["kind", "message", "place", "frames", "function", "tail-called", "times"];
 
-#[derive(Clone, Copy)]
-enum Printing {
-    Whole,
-    Shown(usize),
-    Cut,
+struct Printed {
+    into: Output,
+    screen: bool,
 }
 
 pub struct Interpreter {
@@ -99,8 +99,9 @@ pub struct Interpreter {
     finished: Option<Value>,
     stop: Arc<AtomicBool>,
     disassembly: Option<Output>,
-    output: Option<Output>,
-    printing: Printing,
+    output: Option<Printed>,
+    errors: Option<Printed>,
+    left: Option<usize>,
     depth_limit: usize,
     core_frames: bool,
     caught_keys: [Value; 7],
@@ -136,7 +137,8 @@ impl Interpreter {
             stop: Arc::clone(&stop),
             disassembly: None,
             output: None,
-            printing: Printing::Whole,
+            errors: None,
+            left: Some(QUOTA),
             depth_limit,
             core_frames: false,
             caught_keys,
@@ -160,7 +162,7 @@ impl Interpreter {
         interpreter.symbols.name_types();
         interpreter.export_built_ins();
         interpreter
-            .load_source(CORE_SOURCE, modules::core_text(CORE).expect("core is compiled in"))
+            .load_source(CORE_SOURCE, modules::core_text(CORE).expect("core is compiled in"), false)
             .expect("core loads");
         interpreter.modules[CORE_HOME].loaded = true;
         interpreter.symbols.recount();
@@ -199,13 +201,27 @@ impl Interpreter {
     }
 
     pub fn print(&mut self, into: impl FnMut(&str) + 'static) {
-        self.output = Some(Box::new(into));
-        self.printing = Printing::Whole;
+        self.output = Some(Printed { into: Box::new(into), screen: false });
     }
 
     pub fn print_on_screen(&mut self, into: impl FnMut(&str) + 'static) {
-        self.output = Some(Box::new(into));
-        self.printing = Printing::Shown(QUOTA);
+        self.output = Some(Printed { into: Box::new(into), screen: true });
+    }
+
+    pub fn print_errors(&mut self, into: impl FnMut(&str) + 'static) {
+        self.errors = Some(Printed { into: Box::new(into), screen: false });
+    }
+
+    pub fn print_errors_on_screen(&mut self, into: impl FnMut(&str) + 'static) {
+        self.errors = Some(Printed { into: Box::new(into), screen: true });
+    }
+
+    pub fn read_input_from(&mut self, input: impl Input + 'static) {
+        self.outside.input = Some(Box::new(input));
+    }
+
+    pub fn answer_terminals(&mut self, answer: impl Fn(StandardStream) -> Option<Terminal> + 'static) {
+        self.outside.terminals = Some(Box::new(answer));
     }
 
     pub fn read(&mut self, text: &str) -> Result<Vec<HostValue>, Error> {
@@ -220,13 +236,13 @@ impl Interpreter {
 
     pub fn load(&mut self, text: &str) -> Result<HostValue, Error> {
         self.begin();
-        self.load_source(ANONYMOUS, text).map(|value| self.given_in(value, ANONYMOUS))
+        self.load_source(ANONYMOUS, text, false).map(|value| self.given_in(value, ANONYMOUS))
     }
 
     pub fn load_entry(&mut self, text: &str) -> Result<HostValue, Error> {
         self.begin();
         self.entering = true;
-        let entered = self.load_source(self.prompt_source(), text);
+        let entered = self.load_source(self.prompt_source(), text, false);
         self.entering = false;
         if let Ok(value) = &entered {
             self.remember_entry(value);
@@ -298,15 +314,15 @@ impl Interpreter {
         self.begin();
         let source = self.source(&module, Some(files::slashed(path.as_ref())));
         self.open(source);
-        let loaded = self.load_source(source, text)?;
+        let loaded = self.load_source(source, text, true)?;
         self.forget_parts(source);
         self.module_mut(source).finish();
         self.finished(source);
         Ok(self.given_in(loaded, source))
     }
 
-    fn load_source(&mut self, source: u32, text: &str) -> Result<Value, Error> {
-        let loaded = self.load_forms(source, text, 0).map_err(|error| error.placed(&self.paths));
+    fn load_source(&mut self, source: u32, text: &str, file: bool) -> Result<Value, Error> {
+        let loaded = self.load_forms(source, text, 0, file).map_err(|error| error.placed(&self.paths));
         self.returned();
         loaded
     }
@@ -316,8 +332,9 @@ impl Interpreter {
         self.collect_cycles();
     }
 
-    fn load_forms(&mut self, source: u32, text: &str, depth: usize) -> Result<Value, Error> {
-        self.load_read(Reader::new(text, source).keeping_history(self.history.is_some()), source, depth)
+    fn load_forms(&mut self, source: u32, text: &str, depth: usize, file: bool) -> Result<Value, Error> {
+        let reader = Reader::new(text, source).keeping_history(self.history.is_some());
+        self.load_read(if file { reader.past_shebang() } else { reader }, source, depth)
     }
 
     fn load_read(&mut self, reader: Reader, source: u32, depth: usize) -> Result<Value, Error> {

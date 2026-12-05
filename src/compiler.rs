@@ -181,7 +181,7 @@ impl<'a> Compiler<'a> {
             | Slow::Return => (0, 1),
             Slow::Match { required, tail, .. } => (required + usize::from(tail == Tail::Rest), 1),
             Slow::MatchTable { count, .. } => (count, 1),
-            Slow::Arithmetic { .. } | Slow::Compare { .. } | Slow::Cons(_) | Slow::Print | Slow::Path(_) => (1, 2),
+            Slow::Arithmetic { .. } | Slow::Compare { .. } | Slow::Cons(_) | Slow::Print(_) | Slow::Path(_) => (1, 2),
             Slow::Drop(values) | Slow::Unwind { values, .. } => (0, values),
             Slow::Builtin { count, .. }
             | Slow::Lend { count, .. }
@@ -1335,7 +1335,7 @@ impl<'a> Compiler<'a> {
                 (Builtin::Cons, 2) => Slow::Cons(builtin),
                 (Builtin::Empty, 1) => Slow::Empty(builtin),
                 (Builtin::Not, 1) => Slow::Not,
-                (Builtin::Print, 2) => Slow::Print,
+                (Builtin::Print(standard), 2) => Slow::Print(standard),
                 (Builtin::Sleep, 1) => Slow::Sleep,
                 (Builtin::Urandom, 1) => Slow::Urandom,
                 (Builtin::InModule, 1) => Slow::InModule,

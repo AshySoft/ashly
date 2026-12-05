@@ -1,0 +1,3 @@
+#!/usr/bin/env -S ashly --script
+(require (ashly os))
+(print (os:arguments))

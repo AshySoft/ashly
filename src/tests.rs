@@ -53,6 +53,7 @@ mod sleep;
 mod slice;
 mod sort;
 mod spread;
+mod standard;
 mod stop;
 mod streams;
 mod strings;

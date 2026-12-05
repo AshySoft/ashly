@@ -64,6 +64,27 @@ party.ash:2:16: negative hp
 
 Calls inside core's own functions are left out, so the line after `check` stands where your code called into core. `check-all` called `map` as the last thing it did, so `map` took over its line, standing at that call. A function calling itself from one place, as deep recursion does, shows as one line with the number of times, and past 20 lines the rest are counted. `ashly --core-frames` lists core's calls too.
 
+A script can also work as a command of its own. Its first line, `#!/usr/bin/env -S ashly --script`, tells your shell to run it with `ashly --script`, and Ashly skips that line. `--script` runs the file and passes it every word after it, so no `--` is needed, and it prints no last value. A script writes its complaints with [`os:print-error`](@/standard-library.md#print-error), which goes to standard error apart from its output, and [`os:exit`](@/standard-library.md#exit) ends the run with a status your shell sees:
+
+```ashly,name=shout.ash
+#!/usr/bin/env -S ashly --script
+(require (ashly os))
+(if (empty? (os:arguments))
+  (begin
+    (os:print-error "usage: shout word...")
+    (os:exit 2))
+  (print (up-case (join (os:arguments) :separator " "))))
+```
+
+```ashly-repl
+$ ashly --script shout.ash hail the elf king
+HAIL THE ELF KING
+$ ashly --script shout.ash
+usage: shout word...
+```
+
+Once you make it executable with `chmod +x shout.ash`, `./shout.ash hail` runs it, and the file after `--script` may have any name, so you can install it on your path as `shout`. A script reads what you pipe to it with [`os:input-lines`](@/standard-library.md#input-lines).
+
 `ashly --help` lists the rest of its options.
 
 Most of the time you'll work at the REPL, which `--repl` starts. It shows a prompt, runs each entry you type and prints its value:
