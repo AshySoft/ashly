@@ -47,6 +47,11 @@
   "The ashly runner, a file name or a command found on `exec-path'."
   :type 'string)
 
+(defcustom ashly-core-frames nil
+  "Non-nil to start ashly with --core-frames, so errors list core's frames too.
+A process already running keeps what it was started with until a restart."
+  :type 'boolean)
+
 (defcustom ashly-repl-history-file (locate-user-emacs-file "ashly-repl-history")
   "File the REPL's input history is read from and saved to, or nil for none."
   :type '(choice file (const nil)))
@@ -878,7 +883,7 @@ It is the current project's root, else `default-directory'."
                                               (current-buffer))))
          (process (let ((default-directory root))
                     (make-process :name (format "ashly %s" name) :connection-type 'pipe :coding 'binary
-                                  :command (list ashly-program "--server")
+                                  :command (ashly--command)
                                   :stderr errors :noquery t :filter #'ashly--filter
                                   :sentinel #'ashly--process-sentinel)))
          (connection (ashly--make-connection :root root :process process)))
@@ -886,6 +891,10 @@ It is the current project's root, else `default-directory'."
     (push connection ashly--connections)
     (ashly--repl-open connection (or buffer (get-buffer-create (format "*ashly %s*" name))))
     connection))
+
+(defun ashly--command ()
+  "The command starting ashly's server, as `ashly-core-frames' asks."
+  `(,ashly-program ,@(and ashly-core-frames '("--core-frames")) "--server"))
 
 (defun ashly--close (connection &optional reason)
   "End CONNECTION's process, telling its REPL REASON when given."

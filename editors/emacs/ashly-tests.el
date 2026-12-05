@@ -726,6 +726,19 @@
       (ashly-repl-clear)
       (should (equal (buffer-substring-no-properties (point-min) (point-max)) "user> ")))))
 
+(ert-deftest ashly-core-frames-starts-ashly-listing-cores-frames ()
+  (let ((ashly-program "ashly"))
+    (should (equal (let ((ashly-core-frames nil)) (ashly--command)) '("ashly" "--server")))
+    (should (equal (let ((ashly-core-frames t)) (ashly--command)) '("ashly" "--core-frames" "--server"))))
+  (let ((entry "(fn f (x) (first x))\n(list (map 'f '(1)))"))
+    (let ((ashly-core-frames nil))
+      (ashly-tests-running
+        (should (string-suffix-p "  in f at 1:11\n  in top level at 2:7\nuser> " (ashly-tests-enter connection entry)))))
+    (let ((ashly-core-frames t))
+      (ashly-tests-running
+        (should (string-match-p "  in f at 1:11\n  in map at ashly:[0-9]+:[0-9]+\n  in top level at 2:7\nuser> \\'"
+                                (ashly-tests-enter connection entry)))))))
+
 (ert-deftest ashly-an-answer-the-repl-cannot-show-leaves-it-ready ()
   (ashly-tests-running
     (cl-letf (((symbol-function 'ashly--send) (lambda (_ _ callback) (funcall callback t "3"))))
