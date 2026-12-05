@@ -107,10 +107,10 @@ impl<'a> Reader<'a> {
         let next = self.peek()?;
         self.offset += if self.text[self.offset..].starts_with(CRLF) { CRLF.len() } else { next.len_utf8() };
         if next == '\n' {
-            self.position.line += 1;
+            self.position.line = self.position.line.saturating_add(1);
             self.position.column = 1;
         } else {
-            self.position.column += 1;
+            self.position.column = self.position.column.saturating_add(1);
         }
         Some(next)
     }

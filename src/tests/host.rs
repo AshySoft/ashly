@@ -211,3 +211,17 @@ fn a_signature_is_read_as_the_module_reads_the_name() {
     assert_eq!(shapes(&mut interpreter, "user", "if"), "core");
     assert_eq!(shapes(&mut interpreter, "user", "nope"), "");
 }
+
+#[test]
+fn a_form_loaded_at_the_last_place_stays_there() {
+    let mut interpreter = packages();
+    let last = u32::MAX;
+    assert_eq!(
+        shown(interpreter.load_at(FOO, 1, last, "(first ())")),
+        format!("src/tests/files/user1/foo.ash:1:{last}: first of ()")
+    );
+    assert_eq!(
+        shown(interpreter.load_at(FOO, last, 1, "\n\n(first ())")),
+        format!("src/tests/files/user1/foo.ash:{last}:1: first of ()")
+    );
+}
