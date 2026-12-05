@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::{env, fs, panic, thread};
 
-use ashly::{HostValue, Input, Interpreter, Shown};
+use ashly::{ErrorKind, HostValue, Input, Interpreter, Shown};
 use mimalloc::MiMalloc;
 
 use repl::Console;
@@ -89,6 +89,7 @@ struct Source {
 #[derive(Debug, PartialEq, Eq)]
 enum Failure {
     Error(String),
+    Interrupted(String),
     Exit(u8),
 }
 
@@ -125,6 +126,10 @@ fn main() -> ExitCode {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+        Err(Failure::Interrupted(error)) => {
+            eprintln!("{error}");
+            interrupt::ended()
+        }
         Err(Failure::Exit(status)) => ExitCode::from(status),
     }
 }
@@ -138,7 +143,11 @@ fn started() -> Result<String, Failure> {
     match program.mode {
         Mode::Server => serve(&program),
         Mode::Repl => converse(&program),
-        Mode::Run => run(&program),
+        Mode::Run => {
+            let interpreter = interpreter(&program);
+            interrupt::ends_on_another(interpreter.stop_flag());
+            run(&program, interpreter)
+        }
     }
 }
 
@@ -149,7 +158,7 @@ fn converse(program: &Program) -> Result<String, Failure> {
         interrupt::sets(interpreter.stop_flag());
     }
     match load(&mut interpreter, &program.sources) {
-        Err(Failure::Error(error)) => eprintln!("{error}"),
+        Err(Failure::Error(error) | Failure::Interrupted(error)) => eprintln!("{error}"),
         Err(exit) => return Err(exit),
         Ok(_) => {}
     }
@@ -210,8 +219,7 @@ fn written(stream: &mut impl Write, text: &str) {
     }
 }
 
-fn run(program: &Program) -> Result<String, Failure> {
-    let mut interpreter = interpreter(program);
+fn run(program: &Program, mut interpreter: Interpreter) -> Result<String, Failure> {
     let last = load(&mut interpreter, &program.sources)?;
     Ok(if program.disassembles || program.script { String::new() } else { format!("{}\n", Shown(&last)) })
 }
@@ -320,6 +328,7 @@ fn load(interpreter: &mut Interpreter, sources: &[Source]) -> Result<HostValue, 
         };
         loaded.map_err(|error| match error.exit_status() {
             Some(status) => Failure::Exit(status),
+            None if error.kind() == ErrorKind::Stopped => Failure::Interrupted(error.to_string()),
             None => Failure::Error(error.to_string()),
         })
     })
@@ -330,7 +339,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
 
-    use super::{Command, DEPTH_LIMIT, Failure, Mode, Program, Source, help, read, run, slashed, usage};
+    use super::{Command, DEPTH_LIMIT, Failure, Mode, Program, Source, help, interpreter, read, slashed, usage};
 
     const FILES: &str = "src/tests/files";
     const MODULES: &str = "src/tests/files/paths/modules";
@@ -354,9 +363,13 @@ mod tests {
             .map_err(|failure| failed(failure).replace(&format!("{FILES}/"), ""))
     }
 
+    fn run(program: &Program) -> Result<String, Failure> {
+        super::run(program, interpreter(program))
+    }
+
     fn failed(failure: Failure) -> String {
         match failure {
-            Failure::Error(error) => error,
+            Failure::Error(error) | Failure::Interrupted(error) => error,
             Failure::Exit(status) => format!("exit {status}"),
         }
     }
