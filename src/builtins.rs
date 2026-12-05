@@ -29,6 +29,7 @@ use crate::regex::Scan;
 use crate::sort::{extreme, ordered, sort};
 use crate::standard::StandardStream;
 use crate::strings::{cased, character, code, decimals, every, join, pad, recase, split, string, titlecase, trim};
+use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
 use crate::vector::{ELEMENTS, Element, Item, element, filled, made, of, of_records, vector};
 use crate::walk::{
@@ -121,6 +122,7 @@ pub(crate) enum Builtin {
     Outside(Read),
     Pathname(Pathname),
     Net(Net),
+    Url(Url),
     Regex(Scan),
     Character,
     Code,
@@ -442,6 +444,7 @@ impl Builtin {
             | Self::Regex(Scan::Escape) => (1, Some(1)),
             Self::PutNth | Self::Outside(Read::Fill | Read::Write) => (3, Some(3)),
             Self::Net(net) => net.arity(),
+            Self::Url(url) => url.arity(),
             _ => return None,
         })
     }
@@ -641,6 +644,14 @@ pub(crate) const NET: [(&str, Builtin); 13] = [
     ("tls", Builtin::Net(Net::Tls)),
 ];
 
+pub(crate) const URL: [(&str, Builtin); 5] = [
+    ("parse", Builtin::Url(Url::Parse)),
+    ("resolve", Builtin::Url(Url::Resolve)),
+    ("encode", Builtin::Url(Url::Encode)),
+    ("decode", Builtin::Url(Url::Decode)),
+    ("query", Builtin::Url(Url::Query)),
+];
+
 pub(crate) const MATH: [(&str, Builtin); 13] = [
     ("sin", Builtin::Real(libm::sin, Domain::Every)),
     ("cos", Builtin::Real(libm::cos, Domain::Every)),
@@ -664,11 +675,12 @@ pub(crate) struct Standard {
     pub(crate) constants: &'static [(&'static str, f64)],
 }
 
-pub(crate) const STANDARD: [Standard; 4] = [
+pub(crate) const STANDARD: [Standard; 5] = [
     Standard { module: modules::BITS, home: home(error::BITS), names: &BITS, constants: &[] },
     Standard { module: modules::FILE, home: home(error::FILE), names: &FILE, constants: &[] },
     Standard { module: modules::MATH, home: home(error::MATH), names: &MATH, constants: &[("pi", PI)] },
     Standard { module: modules::NET, home: home(error::NET), names: &NET, constants: &[] },
+    Standard { module: modules::URL, home: home(error::URL), names: &URL, constants: &[] },
 ];
 
 pub(crate) struct Range {

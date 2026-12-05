@@ -42,6 +42,7 @@ mod tests;
 #[cfg(feature = "tls")]
 mod tls;
 mod urandom;
+mod url;
 mod value;
 mod vector;
 mod vm;
@@ -75,7 +76,7 @@ use files::{Module, Unit};
 use globals::Globals;
 use hash::ByAddress;
 use host::Definition;
-use modules::{BITS, CORE, FILE, MATH, NET, OS, RANDOM, REGEX, USER};
+use modules::{BITS, CORE, FILE, MATH, NET, OS, RANDOM, REGEX, URL, USER};
 use outside::Outside;
 use places::ModulePath;
 use printer::{QUOTA, Viewing};
@@ -159,7 +160,7 @@ impl Interpreter {
             end: Symbol::fresh("end"),
             id,
         };
-        for module in [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET] {
+        for module in [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL] {
             interpreter.add_module(module, Arc::default());
         }
         interpreter.modules[0].loaded = true;

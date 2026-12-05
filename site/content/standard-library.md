@@ -1397,3 +1397,86 @@ Gives a pattern that matches the text exactly, with a `\` before each character 
 (regex:escape "1+1=(2)")                               ; "1\\+1=\\(2\\)"
 (regex:find "is 1+1=(2)?" (regex:escape "1+1=(2)"))    ; {:text "1+1=(2)" :start 3 :end 10 :groups ()}
 ```
+
+## ashly/url {#url}
+
+`ashly/url` takes URLs apart, resolves links, and writes text into URLs and back. It reads URLs as RFC 3986 writes them:
+
+```ashly-repl
+user> (require (ashly url))
+true
+user> (const page (url:parse "https://example.com/songs/elf.txt?lang=en&size=small"))
+page
+user> (get page :host)
+"example.com"
+user> (get page :port)
+443
+user> (get (get page :fields) "lang")
+"en"
+user> (url:resolve "https://example.com/songs/elf.txt" "../covers/elf.png")
+"https://example.com/covers/elf.png"
+```
+
+[`(url:parse text)`](#url-parse)
+: The URL's parts as a table
+
+[`(url:resolve base relative)`](#url-resolve)
+: The URL a link names from a base
+
+[`(url:encode text)`](#url-encode)
+: The text with its special characters escaped
+
+[`(url:decode text)`](#url-encode)
+: The text with its escapes read back
+
+[`(url:query mapping)`](#url-query)
+: A form's query string
+
+### `(url:parse text)` {#url-parse}
+
+Gives a table of the URL's parts: `:scheme`, `:user`, `:host`, `:port`, `:path`, `:query`, `:fields` and `:fragment`. A part the URL leaves out is `""`, so a relative URL parses too. The scheme and the host are lowercased, and an IPv6 host comes without its brackets. `:port` is the URL's own, or its scheme's when it gives none: 80 for `http` and `ws`, 443 for `https` and `wss`, 21 for `ftp`, and `false` for any other. The path, query and fragment keep their `%` escapes, since decoding a path would turn an escaped `/` into a separator.
+
+`:fields` gives the query's fields decoded, as a list of name and value pairs in order, so a name given twice keeps both, and [`get`](@/core-reference.md#get) gives the first. A `+` in a field is a space. A host with letters outside ASCII is refused for now.
+
+```ashly
+(require (ashly url))                                                ; true
+(get (url:parse "http://[::1]:8080/a") :host)                        ; "::1"
+(get (url:parse "http://example.com/a%2Fb") :path)                   ; "/a%2Fb"
+(get (url:parse "/search?q=elf+king&q=erlking") :fields)             ; (("q" "elf king") ("q" "erlking"))
+(get (url:parse "mailto:elf@example.com") :port)                     ; false
+(url:parse "http://example.com:99999/")                              ; error: not a port: "99999"
+```
+
+### `(url:resolve base relative)` {#url-resolve}
+
+Gives, as a string, the URL that a link names when it appears on the page at `base`, as a browser follows a link: a path relative to the base's directory, `.` and `..` removed, and a link with its own scheme or host standing as it is. The base has to have a scheme.
+
+```ashly
+(require (ashly url))                                                ; true
+(url:resolve "https://example.com/a/b" "c")                          ; "https://example.com/a/c"
+(url:resolve "https://example.com/a/b" "/c?d")                       ; "https://example.com/c?d"
+(url:resolve "https://example.com/a/b" "//cdn.example.com/c")        ; "https://cdn.example.com/c"
+(url:resolve "https://example.com/a/b" "../../c")                    ; "https://example.com/c"
+(url:resolve "a/b" "c")                                              ; error: not an absolute URL: "a/b"
+```
+
+### `(url:encode text)`<br>`(url:decode text)` {#url-encode}
+
+`url:encode` writes each byte of the text's UTF-8 as `%` and two hexadecimal digits, except letters, digits, `-`, `.`, `_` and `~`, so the result fits in any part of a URL. `url:decode` reads the escapes back. A `%` without two hexadecimal digits after it is an error, and so are escaped bytes that aren't UTF-8.
+
+```ashly
+(require (ashly url))                     ; true
+(url:encode "elf king/é")                 ; "elf%20king%2F%C3%A9"
+(url:decode "elf%20king%2F%C3%A9")        ; "elf king/é"
+(url:decode "100%")                       ; error: not a percent escape: "%"
+```
+
+### `(url:query mapping)` {#url-query}
+
+Gives the keys and values of a table or a list of pairs as a form's query string, each written as [`string`](@/core-reference.md#string) writes it and encoded, a space as `+`.
+
+```ashly
+(require (ashly url))                                         ; true
+(url:query {"q" "elf king" :page 2})                          ; "q=elf+king&page=2"
+(url:query (get (url:parse "?a=1&b=2&a=3") :fields))          ; "a=1&b=2&a=3"
+```

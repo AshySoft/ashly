@@ -13,6 +13,7 @@ use crate::outside::{Outside, Read};
 use crate::path::{put, put_along};
 use crate::pathnames;
 use crate::record::put_fields;
+use crate::url;
 use crate::value::{Spot, Symbol, Symbols, Value};
 use crate::vector::put_element;
 
@@ -46,6 +47,7 @@ pub(crate) fn computed(
         Builtin::Regex(scan) => return outside.patterns.compute(scan, arguments, symbols),
         Builtin::Pathname(pathname) => return pathnames::compute(pathname, name, arguments),
         Builtin::Net(net) => return net::compute(net, name, arguments, symbols, &outside.stop),
+        Builtin::Url(url) => return url::compute(url, name, arguments, symbols),
         _ => {}
     }
     match change(builtin, arguments, symbols) {

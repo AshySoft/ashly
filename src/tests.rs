@@ -66,6 +66,7 @@ mod tables;
 mod tail;
 mod type_groups;
 mod typecase;
+mod url;
 mod vectors;
 mod while_loops;
 mod zip;
