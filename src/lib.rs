@@ -53,7 +53,7 @@ pub use places::{data_dir, module_path};
 pub use printer::Shown;
 pub use standard::{Input, StandardStream, Terminal};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsString;
 use std::fmt::{self, Debug, Formatter};
@@ -176,11 +176,17 @@ impl Interpreter {
         let core = core.chain(RESERVED).chain([IGNORED, reader::DOTS]).map(|name| self.symbols.core(name)).collect();
         self.modules[CORE_HOME].exports = core;
         for standard in &builtins::STANDARD {
-            let names =
-                standard.names.iter().map(|&(name, _)| name).chain(standard.constants.iter().map(|&(name, _)| name));
-            let names = names.map(|name| self.symbols.intern(standard.home, name)).collect();
-            self.modules[standard.home].exports = names;
+            self.modules[standard.home].exports = self.built_in_exports(standard.home);
         }
+    }
+
+    fn built_in_exports(&mut self, home: usize) -> HashSet<Symbol> {
+        let Some(standard) = builtins::STANDARD.iter().find(|standard| standard.home == home) else {
+            return HashSet::new();
+        };
+        let names =
+            standard.names.iter().map(|&(name, _)| name).chain(standard.constants.iter().map(|&(name, _)| name));
+        names.map(|name| self.symbols.intern(home, name)).collect()
     }
 
     pub fn stop_flag(&self) -> Arc<AtomicBool> {

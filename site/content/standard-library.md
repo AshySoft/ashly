@@ -227,7 +227,7 @@ Gives the bits as text, from the highest that is 1. `:length` fills it up with 0
 
 ## ashly/file {#file}
 
-`ashly/file` reads and writes files, lists directories, and makes, removes, renames and copies them. A path is a string, and a relative one starts from the directory you run `ashly` in. Separate its parts with `/`, which every system takes, Windows included. With this file there, in a directory `songs`:
+`ashly/file` reads and writes files, lists and walks directories, and makes, removes, renames and copies them. A path is a string, and a relative one starts from the directory you run `ashly` in. Separate its parts with `/`, which every system takes, Windows included. With this file there, in a directory `songs`:
 
 ```text,name=songs/elf.txt
 Elf
@@ -279,6 +279,9 @@ user> (file:size "songs/copy.txt")
 
 [`(file:directory? path)`](#file-directory?)
 : Whether the path is a directory
+
+[`(file:walk path :into (always true))`](#file-walk)
+: A stream of every path below a directory
 
 [`(file:info path)`](#file-info)
 : What the path is, its size, time and permissions
@@ -369,6 +372,21 @@ Tells whether the path is a directory, following a symbolic link to what it name
 (file:directory? "songs")            ; true
 (file:directory? "songs/elf.txt")    ; false
 (file:directory? "songs/king.txt")   ; false
+```
+
+### `(file:walk path :into (always true))` {#file-walk}
+
+Gives a [stream](@/core-reference.md#streams) of every path below the directory, each written as [`file:list`](#file-list) writes one. A directory comes just before the paths inside it, and the paths within each directory come in `file:list`'s order. The walk reads a directory only when you take the path after it, so taking the first few paths of a large tree reads only what they need. A symbolic link is given as a path and never followed, even to a directory, so a walk can't loop or leave the tree.
+
+Before going into a directory, the walk calls `:into` with its path, and when that gives `false` it leaves the directory's contents out without reading them, so `(fn (directory) (not (ends-with? directory "/.git")))` skips a repository's history. A path that isn't a directory, or a directory that can't be read, is an error when the walk reaches it.
+
+```ashly
+(require (ashly file))                                                ; true
+(file:make-directory "songs/old")                                     ; "songs/old"
+(file:write "Erlking" "songs/old/erlking.txt" 0)                      ; "Erlking"
+(collect (file:walk "songs"))                                         ; ("songs/elf.txt" "songs/old" "songs/old/erlking.txt")
+(collect (file:walk "songs" :into (fn (directory) false)))            ; ("songs/elf.txt" "songs/old")
+(next (file:walk "songs/elf.txt"))                                    ; error: cannot list songs/elf.txt: Not a directory (os error 20)
 ```
 
 ### `(file:info path)` {#file-info}

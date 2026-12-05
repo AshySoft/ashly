@@ -271,14 +271,15 @@ impl Interpreter {
             None => {}
         }
         let held = self.module(source);
-        if modules::is_built_in(module) || (held.registered && held.text.is_none()) {
+        let core = modules::core_text(module);
+        if (modules::is_built_in(module) && core.is_none()) || (held.registered && held.text.is_none()) {
             let module = self.module_mut(source);
             module.loaded = true;
             module.progress = Some(Progress::Loaded);
             return Ok(source);
         }
-        let file = modules::core_text(module).is_none() && held.text.is_none();
-        let text = match (modules::core_text(module), &held.text) {
+        let file = core.is_none() && held.text.is_none();
+        let text = match (core, &held.text) {
             (Some(text), _) => Cow::Borrowed(text),
             (None, Some(text)) => Cow::Owned(text.to_string()),
             (None, None) => Cow::Owned(
@@ -300,7 +301,8 @@ impl Interpreter {
     }
 
     pub(crate) fn finished(&mut self, source: u32) {
+        let built_ins = self.built_in_exports(home(source));
         let module = self.module_mut(source);
-        module.exports = module.exported.clone();
+        module.exports = module.exported.union(&built_ins).cloned().collect();
     }
 }

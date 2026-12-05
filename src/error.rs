@@ -543,7 +543,7 @@ pub(crate) const fn home(source: u32) -> usize {
 }
 
 pub(crate) const fn is_core(source: u32) -> bool {
-    matches!(source, CORE_SOURCE | OS | RANDOM | REGEX)
+    matches!(source, CORE_SOURCE | OS | RANDOM | FILE | REGEX)
 }
 
 pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {

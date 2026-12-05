@@ -175,6 +175,7 @@ pub fn core_text(module: &str) -> Option<&'static str> {
     match module {
         CORE => Some(include_str!("ash/core.ash")),
         OS => Some(include_str!("ash/os.ash")),
+        FILE => Some(include_str!("ash/file.ash")),
         RANDOM => Some(include_str!("ash/random.ash")),
         REGEX => Some(include_str!("ash/regex.ash")),
         _ => None,

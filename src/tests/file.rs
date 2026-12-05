@@ -696,3 +696,53 @@ fn info_gives_windows_read_only_flag_as_permission_bits() {
     fs::set_permissions(&long, permissions).unwrap();
     assert_eq!(file(&format!("(get (file:info {long:?}) :permissions)")), "292");
 }
+
+#[test]
+fn walk_gives_every_path_below_a_directory_each_before_its_entries_and_never_through_a_link() {
+    let directory = made("walk");
+    fs::write(format!("{directory}/music/inner/deep.txt"), b"").unwrap();
+    let names =
+        ["long.bin", "music", "music/a.txt", "music/b.mpc", "music/inner", "music/inner/deep.txt", "music/linked"];
+    let wanted = names.map(|name| format!("\"{directory}/{name}\"")).join(" ");
+    assert_eq!(file(&format!("(collect (file:walk {directory:?}))")), format!("({wanted})"));
+    assert_eq!(file(&format!("(stream? (file:walk {directory:?}))")), "true");
+}
+
+#[test]
+fn walk_goes_into_a_directory_only_when_into_gives_anything_but_false() {
+    let directory = made("walk-into");
+    fs::write(format!("{directory}/music/inner/deep.txt"), b"").unwrap();
+    let asked = format!(
+        "(let ((asked ())) (list (collect (file:walk \"{directory}/music\" :into (fn (path) (set asked (cons path asked)) (if (ends-with? path \"inner\") false ())))) asked))"
+    );
+    let music = format!("{directory}/music");
+    assert_eq!(
+        file(&asked),
+        format!("((\"{music}/a.txt\" \"{music}/b.mpc\" \"{music}/inner\" \"{music}/linked\") (\"{music}/inner\"))")
+    );
+}
+
+#[test]
+fn walk_reads_a_directory_only_when_asked_for_the_item_after_it() {
+    let directory = made("walk-lazy");
+    let mut interpreter = interpreter();
+    let text =
+        format!("(require (ashly file)) (let ((walk (file:walk \"{directory}/music\"))) (fn step () (next walk)))");
+    assert!(interpreter.load(&text).is_ok());
+    let steps: Vec<_> = (0..3).map(|_| shown(interpreter.load("(step)"))).collect();
+    assert_eq!(steps, ["a.txt", "b.mpc", "inner"].map(|name| format!("\"{directory}/music/{name}\"")));
+    fs::write(format!("{directory}/music/inner/late.txt"), b"").unwrap();
+    assert_eq!(shown(interpreter.load("(step)")), format!("\"{directory}/music/inner/late.txt\""));
+    let missing = format!("(file:walk \"{directory}/no-such-directory\")");
+    assert_eq!(file(&format!("(stream? {missing})")), "true");
+}
+
+#[test]
+fn walk_is_the_error_file_list_gives_where_it_reaches_what_it_cannot_list() {
+    let directory = made("walk-unlisted");
+    for path in ["long.bin", "no-such-directory"] {
+        let call = format!("(next (file:walk \"{directory}/{path}\"))");
+        assert!(file(&call).starts_with(&format!("2:1: cannot list {directory}/{path}: ")), "{}", file(&call));
+        assert_eq!(kind(&call), ":system");
+    }
+}
