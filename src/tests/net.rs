@@ -19,9 +19,14 @@ const PAIR: &str = "(let ((server (net:listen \"127.0.0.1\" 0))
 #[test]
 fn a_socket_writes_bytes_another_reads_and_reads_end_once_it_closes() {
     let text = format!(
-        "{PAIR} (net:write client \"ping\") (net:write client [:uint8 33]) (net:close client) (list (net:read served 10) (net:read served 10) (net:read served 10)))"
+        "{PAIR} (net:write client \"ping\") (net:write client [:uint8 33]) (net:close client)
+           (let ((bytes ()) (piece (net:read served 10)))
+             (while (not (empty? piece))
+               (for (byte piece) (set bytes (append bytes byte)))
+               (set piece (net:read served 10)))
+             (list bytes (net:read served 10) (net:read served 10))))"
     );
-    assert_eq!(net(&text), "([:uint8 112 105 110 103 33] [:uint8] [:uint8])");
+    assert_eq!(net(&text), "((112 105 110 103 33) [:uint8] [:uint8])");
     let bounded = format!("{PAIR} (net:write client \"abcdef\") (list (net:read served 4) (net:read served 4)))");
     assert_eq!(net(&bounded), "([:uint8 97 98 99 100] [:uint8 101 102])");
     assert_eq!(net(&format!("{PAIR} (net:write client \"hi\"))")), "\"hi\"");
