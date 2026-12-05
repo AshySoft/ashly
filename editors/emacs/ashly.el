@@ -215,6 +215,8 @@ A process already running keeps what it was started with until a restart."
     ("file:resize" "(file:resize path size)")
     ("file:size" "(file:size path)")
     ("file:stem" "(file:stem path)")
+    ("file:temporary-directory" "(file:temporary-directory)")
+    ("file:temporary-file" "(file:temporary-file)")
     ("file:walk" "(file:walk path :into (always true))")
     ("file:write" "(file:write data path position)")
     ("fill" "(fill type n :with 0)")
