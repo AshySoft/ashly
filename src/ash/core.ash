@@ -656,11 +656,14 @@
   (with-gensyms (end)
     `(stream (fn (,end) ,form))))
 
+(fn clock ()
+  (inner clock))
+
 (macro time (form)
   (with-gensyms (start value)
-    `(let ((,start (inner clock)))
+    `(let ((,start (clock)))
        (let ((,value ,form))
-         {:seconds (/ (- (inner clock) ,start) 1_000_000_000.0) :value ,value}))))
+         {:seconds (/ (- (clock) ,start) 1_000_000_000.0) :value ,value}))))
 
 (fn reduce (f series start)
   (for (item series)

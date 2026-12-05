@@ -589,6 +589,7 @@ impl<'a> Analyzer<'a> {
 
     fn call(&mut self, operator: &Symbol, arguments: &[&Value], at: Position) -> Analysis<Kind> {
         if let [Value::Symbol(name), arguments @ ..] = arguments
+            && is_core(self.source)
             && operator.home().and_then(|home| u32::try_from(home).ok()).is_some_and(is_core)
             && operator.name() == INNER
         {

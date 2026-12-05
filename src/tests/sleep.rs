@@ -4,6 +4,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{interpreter, load, shown};
+use crate::Value;
+use crate::analyzer::Analyzer;
+use crate::error::Position;
+use crate::modules::USER;
 
 #[test]
 fn sleep_waits_and_gives_the_empty_list() {
@@ -65,4 +69,17 @@ fn times_clock_is_reached_by_its_expansion_alone() {
     assert_eq!(load("(fn inner (x...) 'mine) (get (time 5) :value)"), "5");
     assert_eq!(load("(inner 'clock)"), "1:1: undefined function: inner");
     assert_eq!(load("(macro m () '(inner clock)) (m)"), "1:29: undefined variable: clock");
+}
+
+#[test]
+fn core_inner_reaches_nothing_outside_core_and_the_standard_modules() {
+    let leak = "(macro leak (args...) (cons (first (first (rest (first (first (rest (expand '(time 1)))))))) args))";
+    assert_eq!(load(&format!("{leak} (leak :home)")), "1:101: wrong number of arguments: clock");
+    let mut interpreter = interpreter();
+    let source = interpreter.source(USER, None);
+    let inner = Value::Symbol(interpreter.symbols.core("inner"));
+    let max = Value::Symbol(interpreter.symbols.core("float64-max"));
+    let form = Value::listed([inner, max]);
+    let analyzed = Analyzer::new(&mut interpreter, source, 0).top_level(&form, Position::start(source));
+    assert_eq!(analyzed.err().map(|error| error.message()).as_deref(), Some("undefined function: inner"));
 }

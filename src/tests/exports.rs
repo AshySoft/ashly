@@ -1,4 +1,5 @@
 use super::{in_files, interpreter, module, shown};
+use crate::value::Symbol;
 use crate::{ErrorKind, HostValue, Interpreter, Signatures};
 
 const DICE: &str = "(export roll public twice limit die shapes)
@@ -213,13 +214,13 @@ fn completion_offers_another_modules_exported_names_by_the_name_a_require_gave()
 }
 
 #[test]
-fn cores_text_exports_every_operator_it_defines() {
+fn cores_text_exports_every_operator_it_defines_and_keeps_its_clock() {
     let interpreter = interpreter();
     let core = interpreter.modules.iter().find(|known| &*known.name == "ashly").expect("core is a module");
     assert!(!core.operators.is_empty());
-    for name in core.operators.keys() {
-        assert!(core.exports.contains(name), "core defines {} without exporting it", name.name());
-    }
+    let kept: Vec<&str> =
+        core.operators.keys().filter(|name| !core.exports.contains(*name)).map(Symbol::name).collect();
+    assert_eq!(kept, ["clock"]);
 }
 
 #[test]
