@@ -345,7 +345,7 @@ impl Builtin {
             | Self::Shift(_)
             | Self::Rotate(_)
             | Self::Wide
-            | Self::Outside(Read::Byte)
+            | Self::Outside(Read::Byte | Read::Append | Read::Resize)
             | Self::Regex(Scan::Find | Scan::FindAll | Scan::Split) => (2, Some(2)),
             Self::List
             | Self::Table
@@ -427,7 +427,7 @@ impl Builtin {
                 | Read::Exit,
             )
             | Self::Regex(Scan::Escape) => (1, Some(1)),
-            Self::PutNth | Self::Outside(Read::Fill) => (3, Some(3)),
+            Self::PutNth | Self::Outside(Read::Fill | Read::Write) => (3, Some(3)),
             _ => return None,
         })
     }
@@ -586,12 +586,15 @@ pub(crate) const BITS: [(&str, Builtin); 17] = [
     ("wide*", Builtin::Wide),
 ];
 
-pub(crate) const FILE: [(&str, Builtin); 5] = [
+pub(crate) const FILE: [(&str, Builtin); 8] = [
     ("read", Builtin::Outside(Read::Fill)),
     ("byte", Builtin::Outside(Read::Byte)),
     ("size", Builtin::Outside(Read::Size)),
     ("list", Builtin::Outside(Read::List)),
     ("directory?", Builtin::Outside(Read::Directory)),
+    ("write", Builtin::Outside(Read::Write)),
+    ("append", Builtin::Outside(Read::Append)),
+    ("resize", Builtin::Outside(Read::Resize)),
 ];
 
 pub(crate) const MATH: [(&str, Builtin); 13] = [

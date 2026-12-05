@@ -227,7 +227,7 @@ Gives the bits as text, from the highest that is 1. `:length` fills it up with 0
 
 ## ashly/file {#file}
 
-`ashly/file` reads files and lists directories. A path is a string, and a relative one starts from the directory you run `ashly` in. Separate its parts with `/`, which every system takes, Windows included. With this file there, in a directory `songs`:
+`ashly/file` reads and writes files and lists directories. A path is a string, and a relative one starts from the directory you run `ashly` in. Separate its parts with `/`, which every system takes, Windows included. With this file there, in a directory `songs`:
 
 ```text,name=songs/elf.txt
 Elf
@@ -250,6 +250,17 @@ user> (join (map 'character #1))
 "Elf"
 ```
 
+and write files of your own, from strings or bytes:
+
+```ashly-repl
+user> (file:write "Elf" "songs/copy.txt" 0)
+"Elf"
+user> (file:append " King" "songs/copy.txt")
+" King"
+user> (file:size "songs/copy.txt")
+8
+```
+
 [`(file:read buffer path position)`](#file-read)
 : Fills the buffer with the file's bytes
 
@@ -265,9 +276,18 @@ user> (join (map 'character #1))
 [`(file:directory? path)`](#file-directory?)
 : Whether the path is a directory
 
-These functions are in `ashly/file`, a module of the standard library, so a file requires it with `(require (ashly file))` before calling them. They give the bytes of a file, and what those bytes mean is up to your script: [`character`](@/core-reference.md#character) turns a byte of Latin-1 text into its character, and [`ashly/bits`](#bits) combines bytes into larger numbers.
+[`(file:write data path position)`](#file-write)
+: Writes data into the file from a position
 
-A position counts bytes from 0, and reading before the start or past the end of a file is an error of kind `:missing`. A path that can't be read, or a directory given where a file is wanted, is an error of kind `:system` that names the path and the reason the system gives. `~` is a shell's shorthand that the system doesn't expand, so a path holding it names a directory called `~`.
+[`(file:append data path)`](#file-append)
+: Writes data at the end of the file
+
+[`(file:resize path size)`](#file-resize)
+: Cuts the file short or lengthens it
+
+These functions are in `ashly/file`, a module of the standard library, so a file requires it with `(require (ashly file))` before calling them. They give the bytes of a file, and what those bytes mean is up to your script: [`character`](@/core-reference.md#character) turns a byte of Latin-1 text into its character, and [`ashly/bits`](#bits) combines bytes into larger numbers. What they write is a string, as its UTF-8 bytes, or a `:uint8` vector of bytes.
+
+A position counts bytes from 0, and reading or writing before the start or past the end of a file is an error of kind `:missing`. A path that can't be read or written, or a directory given where a file is wanted, is an error of kind `:system` that names the path and the reason the system gives. `~` is a shell's shorthand that the system doesn't expand, so a path holding it names a directory called `~`.
 
 A name that isn't valid text can't be a string, so [`file:list`](#file-list) and [`os:arguments`](#arguments) give such a name as a vector of the system's units. On Linux, macOS and the BSDs that is a `:uint8` vector of the name's bytes, which aren't valid UTF-8, and on Windows a `:uint16` vector of its UTF-16 units, which hold a lone surrogate. Every function here takes a path written that way too.
 
@@ -327,6 +347,43 @@ Tells whether the path is a directory, following a symbolic link to what it name
 (file:directory? "songs")            ; true
 (file:directory? "songs/elf.txt")    ; false
 (file:directory? "songs/king.txt")   ; false
+```
+
+### `(file:write data path position)` {#file-write}
+
+Writes the data, a string or a `:uint8` vector, into the file from the position on, and gives the data back. A string is written as its UTF-8 bytes, a newline as the single byte 10 on every system. The bytes go over what the file held there, and the file grows when they reach past its end. A missing file is made, though its directory has to exist. The position can be anywhere from 0 to the file's size, so writing at the size adds to the end, and a position past the size is an error, so a file never gets a gap. Each write reaches the system before it returns, so a read after it, by your script or another program, sees it.
+
+```ashly
+(require (ashly file))                                          ; true
+(file:write "Elf" "songs/elves.txt" 0)                          ; "Elf"
+(file:write "ves" "songs/elves.txt" 2)                          ; "ves"
+(join (map 'character (file:read (fill :uint8 5) "songs/elves.txt" 0)))   ; "Elves"
+(file:write "!" "songs/elves.txt" 9)                            ; error: no such byte in songs/elves.txt: 9
+(file:write 3 "songs/elves.txt" 0)                              ; error: not of type :string or (vector :uint8): 3
+```
+
+### `(file:append data path)` {#file-append}
+
+Writes the data after the file's last byte and gives it back, making the file when it's missing. An append always goes to the end, even when another program is adding to the same file, so it suits a log.
+
+```ashly
+(require (ashly file))                  ; true
+(file:append "Elf " "songs/log.txt")    ; "Elf "
+(file:append "King" "songs/log.txt")    ; "King"
+(file:size "songs/log.txt")             ; 8
+```
+
+### `(file:resize path size)` {#file-resize}
+
+Makes the file the size given in bytes, cutting off the bytes past it or adding zero bytes to reach it, and gives the path back. A missing file is made.
+
+```ashly
+(require (ashly file))                           ; true
+(file:resize "songs/elf.txt" 2)                  ; "songs/elf.txt"
+(file:read (fill :uint8 2) "songs/elf.txt" 0)    ; [:uint8 69 108]
+(file:resize "songs/elf.txt" 4)                  ; "songs/elf.txt"
+(file:read (fill :uint8 4) "songs/elf.txt" 0)    ; [:uint8 69 108 0 0]
+(file:resize "songs/elf.txt" -1)                 ; error: below 0: -1
 ```
 
 ## ashly/math {#math}

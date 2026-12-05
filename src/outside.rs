@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::env;
 use std::ffi::OsString;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, IoSliceMut, Read as _, Seek, SeekFrom};
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -20,6 +20,7 @@ use crate::standard::{self, Input, Terminals};
 use crate::system::{self, Unit};
 use crate::value::{Symbol, Value};
 use crate::vector::{Element, Item, Vector};
+use crate::writing::{pieces, written};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Read {
@@ -35,11 +36,28 @@ pub(crate) enum Read {
     Terminal,
     Width,
     Exit,
+    Write,
+    Append,
+    Resize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Read,
+    Write,
+    Append,
+}
+
+struct Kept {
+    path: PathBuf,
+    file: File,
+    access: Access,
+    readable: bool,
 }
 
 pub(crate) struct Outside {
     arguments: Vec<Value>,
-    kept: Option<(PathBuf, File)>,
+    kept: Option<Kept>,
     pub(crate) input: Option<Box<dyn Input>>,
     pub(crate) terminals: Option<Terminals>,
     pub(crate) hosts: Hosts,
@@ -90,6 +108,18 @@ impl Outside {
             (Read::Terminal, [stream]) => standard::is_terminal(self.terminals.as_ref(), stream),
             (Read::Width, [stream]) => standard::width(self.terminals.as_ref(), stream),
             (Read::Exit, [status]) => Err(standard::exit(status)),
+            (Read::Write, [data, path, at]) => {
+                self.write(data, path, at)?;
+                Ok(mem::replace(data, Value::Empty))
+            }
+            (Read::Append, [data, path]) => {
+                self.append(data, path)?;
+                Ok(mem::replace(data, Value::Empty))
+            }
+            (Read::Resize, [path, size]) => {
+                self.resize(path, size)?;
+                Ok(mem::replace(path, Value::Empty))
+            }
             _ => Err(Fault::ArgumentCount(culprit(name))),
         }
     }
@@ -108,7 +138,7 @@ impl Outside {
         if vector.length() as u64 > size - start {
             return Err(past_end(&path, end));
         }
-        let file = &self.kept.as_ref().expect("a sized file is kept").1;
+        let file = &self.kept.as_ref().expect("a sized file is kept").file;
         let read = if let Some(vector) = Rc::get_mut(vector) {
             read_into(file, vector.leaves_mut(), start)
         } else {
@@ -141,15 +171,65 @@ impl Outside {
     }
 
     fn open(&mut self, path: &Path) -> Result<&File, Fault> {
-        if self.kept.as_ref().is_none_or(|(kept, _)| kept != path) {
+        if !self.kept.as_ref().is_some_and(|kept| kept.path == path && kept.readable) {
             let cannot = |error| Fault::CannotRead(shown(path), error);
             let file = File::open(path).map_err(cannot)?;
             if file.metadata().map_err(cannot)?.is_dir() {
                 return Err(cannot(system::is_a_directory()));
             }
-            self.kept = Some((path.to_owned(), file));
+            self.kept = Some(Kept { path: path.to_owned(), file, access: Access::Read, readable: true });
         }
-        Ok(&self.kept.as_ref().expect("a file was kept").1)
+        Ok(&self.kept.as_ref().expect("a file was kept").file)
+    }
+
+    fn opened(&mut self, path: &Path, access: Access, create: bool) -> io::Result<&File> {
+        if !self.kept.as_ref().is_some_and(|kept| kept.path == path && kept.access == access) {
+            let mut options = OpenOptions::new();
+            options.read(true).create(create);
+            if access == Access::Append {
+                options.append(true);
+            } else {
+                options.write(true);
+            }
+            let (file, readable) = match options.open(path) {
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                    (options.read(false).open(path)?, false)
+                }
+                opened => (opened?, true),
+            };
+            self.kept = Some(Kept { path: path.to_owned(), file, access, readable });
+        }
+        Ok(&self.kept.as_ref().expect("a file was kept").file)
+    }
+
+    fn write(&mut self, data: &Value, path: &Value, at: &Value) -> Result<(), Fault> {
+        let pieces = pieces(data)?;
+        let (path, position) = (path_of(path)?, whole(at)?);
+        let past = || past_end(&path, at.clone());
+        let start = u64::try_from(position).map_err(|_| past())?;
+        let cannot = |error| Fault::CannotWrite(shown(&path), error);
+        let mut file = match self.opened(&path, Access::Write, start == 0) {
+            Err(error) if start > 0 && error.kind() == io::ErrorKind::NotFound => return Err(past()),
+            opened => opened.map_err(cannot)?,
+        };
+        if start > file.metadata().map_err(cannot)?.len() {
+            return Err(past());
+        }
+        file.seek(SeekFrom::Start(start)).and_then(|_| written(file, &pieces)).map_err(cannot)
+    }
+
+    fn append(&mut self, data: &Value, path: &Value) -> Result<(), Fault> {
+        let pieces = pieces(data)?;
+        let path = path_of(path)?;
+        let file = self.opened(&path, Access::Append, true);
+        file.and_then(|file| written(file, &pieces)).map_err(|error| Fault::CannotWrite(shown(&path), error))
+    }
+
+    fn resize(&mut self, path: &Value, size: &Value) -> Result<(), Fault> {
+        let path = path_of(path)?;
+        let size = u64::try_from(whole(size)?).map_err(|_| Fault::BelowZero(culprit(size)))?;
+        let file = self.opened(&path, Access::Write, true);
+        file.and_then(|file| file.set_len(size)).map_err(|error| Fault::CannotWrite(shown(&path), error))
     }
 }
 

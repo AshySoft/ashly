@@ -42,6 +42,7 @@ mod value;
 mod vector;
 mod vm;
 mod walk;
+mod writing;
 
 pub use embedding::{Arguments, HostValue, Raised};
 pub use error::{Error, ErrorKind, Frame, Position};

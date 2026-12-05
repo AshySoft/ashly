@@ -28,7 +28,6 @@ fn linked(link: &str) {
     std::os::windows::fs::symlink_dir("inner", link).unwrap();
 }
 
-#[cfg(not(target_os = "macos"))]
 fn emptied(test: &str) -> String {
     let directory = format!("target/tests/file/{test}");
     let _ = fs::remove_dir_all(&directory);
@@ -268,4 +267,144 @@ fn a_name_that_is_not_unicode_is_its_units_and_reaches_its_file() {
         shown_units.starts_with("[:uint16 116 97 114") && shown_units.ends_with("66 106 55_296 114 107]"),
         "{shown_units}"
     );
+}
+
+fn bytes(path: &str) -> Vec<u8> {
+    fs::read(path).unwrap()
+}
+
+#[test]
+fn write_puts_data_over_a_file_from_a_position_and_gives_it_back() {
+    let path = format!("{}/written", emptied("write"));
+    assert_eq!(file(&format!("(file:write \"hello\" {path:?} 0)")), "\"hello\"");
+    assert_eq!(file(&format!("(file:write [:uint8 74] {path:?} 0)")), "[:uint8 74]");
+    assert_eq!(file(&format!("(file:write \", world\" {path:?} 4)")), "\", world\"");
+    assert_eq!(bytes(&path), b"Jell, world");
+    assert_eq!(file(&format!("(file:write \"\" {path:?} 11)")), "\"\"");
+    file(&format!("(file:write \"!\\n\" {path:?} 11)"));
+    assert_eq!(bytes(&path), b"Jell, world!\n");
+}
+
+#[test]
+fn a_vector_is_written_from_every_leaf() {
+    let path = format!("{}/long", emptied("leaves"));
+    let long = format!("(vector :uint8 (map (fn (i) (mod i 251)) {LENGTH}))");
+    file(&format!("(file:write {long} {path:?} 0)"));
+    assert_eq!(bytes(&path), (0..LENGTH).map(|at| (at % 251) as u8).collect::<Vec<_>>());
+    file(&format!("(file:write (slice {long} :from 9000) {path:?} 3)"));
+    let wanted: Vec<u8> = (0..3).chain(9000..LENGTH).chain(LENGTH - 8997..LENGTH).map(|at| (at % 251) as u8).collect();
+    assert_eq!(bytes(&path), wanted);
+}
+
+#[test]
+fn writing_appending_and_resizing_create_a_missing_file_but_no_directory() {
+    let directory = emptied("create");
+    for (call, made) in [
+        ("(file:write \"a\" \"{directory}/written\" 0)", b"a".as_slice()),
+        ("(file:append \"b\" \"{directory}/appended\")", b"b"),
+        ("(file:resize \"{directory}/resized\" 2)", &[0, 0]),
+    ] {
+        let call = call.replace("{directory}", &directory);
+        file(&call);
+        let name = call.split('"').nth(call.matches('"').count() - 1).unwrap();
+        assert_eq!(bytes(name), made, "{call}");
+        let missing = call.replace(&directory, &format!("{directory}/no-such-directory"));
+        assert!(file(&missing).starts_with(&format!("2:1: cannot write {directory}/no-such-directory/")), "{missing}");
+    }
+}
+
+#[test]
+fn writing_below_zero_or_past_the_end_is_missing_and_makes_no_file() {
+    let directory = emptied("write-past");
+    fs::write(format!("{directory}/five"), b"12345").unwrap();
+    for (path, at, shown) in [
+        ("five", "6", "6"),
+        ("five", "-1", "-1"),
+        ("missing", "1", "1"),
+        ("five", "(pow 2 70)", "1_180_591_620_717_411_303_424"),
+    ] {
+        let write = format!("(file:write \"x\" \"{directory}/{path}\" {at})");
+        assert_eq!(file(&write), format!("2:1: no such byte in {directory}/{path}: {shown}"));
+        assert_eq!(file(&format!("(try {write} (fn (e kind) kind))")), ":missing");
+    }
+    assert_eq!(bytes(&format!("{directory}/five")), b"12345");
+    assert!(!fs::exists(format!("{directory}/missing")).unwrap());
+}
+
+#[test]
+fn append_writes_after_the_last_byte_and_gives_its_data_back() {
+    let path = format!("{}/log", emptied("append"));
+    let appended = format!("(list (file:append \"one\\n\" {path:?}) (file:append [:uint8 50 10] {path:?}))");
+    assert_eq!(file(&appended), "(\"one\n\" [:uint8 50 10])");
+    file(&format!("(file:append \"three\\n\" {path:?})"));
+    assert_eq!(bytes(&path), b"one\n2\nthree\n");
+}
+
+#[test]
+fn resize_cuts_a_file_or_pads_it_with_zeros_and_gives_its_path_back() {
+    let path = format!("{}/sized", emptied("resize"));
+    fs::write(&path, b"abcdef").unwrap();
+    assert_eq!(file(&format!("(file:resize {path:?} 2)")), format!("{path:?}"));
+    assert_eq!(bytes(&path), b"ab");
+    file(&format!("(file:resize {path:?} 4)"));
+    assert_eq!(bytes(&path), b"ab\0\0");
+    assert_eq!(file(&format!("(file:resize {path:?} -1)")), "2:1: below 0: -1");
+    assert_eq!(file(&format!("(try (file:resize {path:?} -1) (fn (e kind) kind))")), ":value");
+    assert_eq!(file(&format!("(file:resize {path:?} 1.5)")), "2:1: not of type :int: 1.5");
+}
+
+#[test]
+fn data_is_a_string_or_a_uint8_vector_refused_before_any_file_is_made() {
+    let directory = emptied("data");
+    for data in ["3", "[1 2]", "[:int8 1]", "'a"] {
+        for call in ["(file:write {data} {path} 0)", "(file:append {data} {path})"] {
+            let call = call.replace("{data}", data).replace("{path}", &format!("\"{directory}/made\""));
+            let culprit = file(&format!("(string {data})"));
+            let wanted = format!("2:1: not of type :string or (vector :uint8): {}", &culprit[1..culprit.len() - 1]);
+            assert_eq!(file(&call), wanted, "{call}");
+            assert_eq!(file(&format!("(try {call} (fn (e kind) kind))")), ":type", "{call}");
+        }
+    }
+    assert!(!fs::exists(format!("{directory}/made")).unwrap());
+    let path = "(file:write \"a\" 3 0)";
+    assert_eq!(file(path), format!("2:1: not of type :string or (vector :{}): 3", ELEMENT.name()));
+}
+
+#[test]
+fn a_path_that_cannot_be_written_is_a_system_error() {
+    let directory = emptied("unwritable");
+    for call in [
+        format!("(file:write \"a\" {directory:?} 0)"),
+        format!("(file:append \"a\" {directory:?})"),
+        format!("(file:resize {directory:?} 0)"),
+    ] {
+        let given = file(&call);
+        let reason = given.strip_prefix(&format!("2:1: cannot write {directory}: "));
+        assert!(reason.is_some_and(|reason| !reason.is_empty()), "{call} {given}");
+        assert_eq!(file(&format!("(try {call} (fn (e kind) kind))")), ":system", "{call}");
+    }
+}
+
+#[test]
+fn reads_and_writes_share_the_file_kept_open() {
+    let path = format!("{}/shared", emptied("shared"));
+    let calls = format!(
+        "(list (file:write \"abc\" {path:?} 0) (file:byte {path:?} 2) (file:append \"d\" {path:?}) (file:size {path:?}) (file:write \"X\" {path:?} 0) (file:read (fill :uint8 4) {path:?} 0) (file:resize {path:?} 1) (file:size {path:?}))"
+    );
+    assert_eq!(file(&calls), format!("(\"abc\" 99 \"d\" 4 \"X\" [:uint8 88 98 99 100] {path:?} 1)"));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_file_the_script_may_write_but_not_read_is_written() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let path = format!("{}/write-only", emptied("write-only"));
+    fs::write(&path, b"ab").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o200)).unwrap();
+    let calls = format!("(list (file:write \"c\" {path:?} 2) (file:append \"d\" {path:?}) (file:resize {path:?} 5))");
+    assert_eq!(file(&calls), format!("(\"c\" \"d\" {path:?})"));
+    assert!(file(&format!("(file:size {path:?})")).starts_with(&format!("2:1: cannot read {path}: ")));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(bytes(&path), b"abcd\0");
 }

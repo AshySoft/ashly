@@ -129,6 +129,7 @@ pub(crate) enum Fault {
     CannotLoad(String, io::Error),
     CannotRead(String, io::Error),
     CannotList(String, io::Error),
+    CannotWrite(String, io::Error),
     NoInput,
     NotText(Culprit),
     NotAStandardStream(Culprit),
@@ -426,7 +427,7 @@ impl Fault {
             Self::NoMethod(..) | Self::NeitherCloser(..) => ErrorKind::NoMethod,
             Self::RecursionTooDeep(_) => ErrorKind::Depth,
             Self::BlockExited(_) => ErrorKind::Exited,
-            Self::CannotRead(..) | Self::CannotList(..) | Self::NoInput => ErrorKind::System,
+            Self::CannotRead(..) | Self::CannotList(..) | Self::CannotWrite(..) | Self::NoInput => ErrorKind::System,
             Self::Stopped | Self::Exit(_) => ErrorKind::Stopped,
             Self::InField(fault, _) => fault.kind(),
             Self::Signaled(kind, _) => *kind,
@@ -567,6 +568,7 @@ impl Display for Fault {
             Self::CannotLoad(path, error) => write!(f, "cannot load {path}: {error}"),
             Self::CannotRead(path, error) => write!(f, "cannot read {path}: {error}"),
             Self::CannotList(path, error) => write!(f, "cannot list {path}: {error}"),
+            Self::CannotWrite(path, error) => write!(f, "cannot write {path}: {error}"),
             Self::CircularLoad(path) => write!(f, "circular load: {path}"),
             Self::NotAModule(name) => {
                 write!(f, "module names begin with a letter and hold only a-z, 0-9 and -: {name}")
