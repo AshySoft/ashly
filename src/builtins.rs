@@ -238,6 +238,8 @@ impl Builtin {
             "bytes-line" => Self::Http(Http::Line),
             "byte-length" => Self::Http(Http::Length),
             "http-target" => Self::Http(Http::Target),
+            "http-date" => Self::Http(Http::Date),
+            "net-within" => Self::Net(Net::Within),
             "regex-find" => Self::Regex(Scan::Find),
             "regex-find-all" => Self::Regex(Scan::FindAll),
             "regex-split" => Self::Regex(Scan::Split),

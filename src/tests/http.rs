@@ -178,3 +178,101 @@ fn an_https_url_goes_through_tls_to_a_server_the_system_trusts() {
     });
     assert_eq!(http(&format!("(http:text (http:request \"https://localhost:{port}/\"))")), "\"secret\"");
 }
+
+struct Server {
+    port: u16,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    errors: Arc<Mutex<String>>,
+    ended: thread::JoinHandle<String>,
+}
+
+fn server(handler: &str) -> Server {
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let text = format!("(require (ashly http))\n{handler}\n(http:serve \"127.0.0.1\" {port} 'handle)");
+    let errors = Arc::new(Mutex::new(String::new()));
+    let printed = Arc::clone(&errors);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let ended = thread::spawn(move || {
+        let mut interpreter = super::interpreter();
+        interpreter.print_errors(move |piece| printed.lock().unwrap().push_str(piece));
+        sender.send(interpreter.stop_flag()).unwrap();
+        super::shown(interpreter.load(&text))
+    });
+    let stop = receiver.recv().unwrap();
+    let started = Instant::now();
+    while TcpStream::connect(("127.0.0.1", port)).is_err() {
+        assert!(started.elapsed() < Duration::from_secs(5), "the server listens");
+        thread::sleep(Duration::from_millis(10));
+    }
+    Server { port, stop, errors, ended }
+}
+
+impl Server {
+    fn ask(&self, request: &str) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
+    fn stopped(self) -> (String, String) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let ended = self.ended.join().unwrap();
+        (ended, self.errors.lock().unwrap().clone())
+    }
+}
+
+fn without_date(answer: &str) -> String {
+    answer.lines().filter(|line| !line.starts_with("date: ")).collect::<Vec<_>>().join("\n")
+}
+
+const HANDLER: &str = "(fn handle (request)
+  (case (get request :path)
+    (\"/\" {:headers {\"Content-Type\" \"text/plain\"} :body (string (get request :method) \" \" (get request :fields))})
+    (\"/echo\" {:status 201 :body (string \"got \" (http:text request))})
+    (\"/stream\" {:body (stream '(\"a\" \"\" [:uint8 98]))})
+    (\"/fail\" (error \"boom\"))
+    (\"/odd\" 42)))";
+
+#[test]
+fn serve_answers_each_request_with_what_the_handler_gives() {
+    let server = server(HANDLER);
+    let answer = server.ask("GET /?a=1&b=x+y HTTP/1.1\r\nHost: here\r\n\r\n");
+    assert!(answer.contains("\r\ndate: "), "{answer}");
+    assert_eq!(
+        without_date(&answer),
+        "HTTP/1.1 200 OK\ncontent-type: text/plain\nconnection: close\ncontent-length: 27\n\nGET ((\"a\" \"1\") (\"b\" \"x y\"))"
+    );
+    let posted = server.ask("POST /echo HTTP/1.1\r\nContent-Length: 4\r\n\r\nping");
+    assert!(posted.starts_with("HTTP/1.1 201 Created\r\n") && posted.ends_with("\r\n\r\ngot ping"), "{posted}");
+    let chunked =
+        server.ask("POST /echo HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n2\r\npi\r\n2\r\nng\r\n0\r\n\r\n");
+    assert!(chunked.ends_with("\r\n\r\ngot ping"), "{chunked}");
+    let streamed = server.ask("GET /stream HTTP/1.1\r\n\r\n");
+    assert!(
+        streamed.contains("\r\ntransfer-encoding: chunked\r\n")
+            && streamed.ends_with("\r\n\r\n1\r\na\r\n1\r\nb\r\n0\r\n\r\n"),
+        "{streamed}"
+    );
+    let head = server.ask("HEAD / HTTP/1.1\r\n\r\n");
+    assert!(head.ends_with("content-length: 7\r\n\r\n"), "{head}");
+    let (ended, errors) = server.stopped();
+    assert!(ended.ends_with(": stopped"), "{ended}");
+    assert_eq!(errors, "");
+}
+
+#[test]
+fn serve_answers_500_for_a_handler_that_fails_and_400_for_a_request_that_is_not_http() {
+    let server = server(HANDLER);
+    for path in ["/fail", "/odd"] {
+        let answer = server.ask(&format!("GET {path} HTTP/1.1\r\n\r\n"));
+        assert!(answer.starts_with("HTTP/1.1 500 Internal Server Error\r\n"), "{answer}");
+        assert!(answer.ends_with("content-length: 0\r\n\r\n"), "{answer}");
+    }
+    let answer = server.ask("garbage\r\n\r\n");
+    assert!(answer.starts_with("HTTP/1.1 400 Bad Request\r\n"), "{answer}");
+    assert!(server.ask("GET / HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 200 OK"));
+    let (_, errors) = server.stopped();
+    assert_eq!(errors, "7:14: boom\n9:1: not a response: 42\n");
+}

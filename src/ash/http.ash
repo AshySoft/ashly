@@ -1,7 +1,8 @@
 (require (ashly net))
 (require (ashly url))
+(require (ashly os))
 
-(export request text lines)
+(export request text lines serve)
 
 (const crlf (string (character 13) (character 10)))
 
@@ -144,3 +145,79 @@
                     (if (= chunk end)
                         (set ended true)
                         (set pending (append pending chunk))))))))))))
+
+(const reasons
+  {100 "Continue" 101 "Switching Protocols" 200 "OK" 201 "Created" 202 "Accepted" 204 "No Content"
+   206 "Partial Content" 301 "Moved Permanently" 302 "Found" 303 "See Other" 304 "Not Modified"
+   307 "Temporary Redirect" 308 "Permanent Redirect" 400 "Bad Request" 401 "Unauthorized" 403 "Forbidden"
+   404 "Not Found" 405 "Method Not Allowed" 409 "Conflict" 410 "Gone" 413 "Content Too Large"
+   415 "Unsupported Media Type" 429 "Too Many Requests" 500 "Internal Server Error" 501 "Not Implemented"
+   502 "Bad Gateway" 503 "Service Unavailable" 504 "Gateway Timeout"})
+
+(fn serve (host port handler)
+  (let ((listener (net:listen host port)))
+    (defer (net:close listener))
+    (while true
+      (let ((socket (net:accept listener)))
+        (defer (net:close socket))
+        (try (served socket handler) (fn (e kind) ()))))))
+
+(fn served (socket handler)
+  (inner net-within socket 30)
+  (let ((request (try (asked socket) (fn (e kind) false))))
+    (if (= request false)
+        (respond socket "GET" {:status 400})
+        (respond socket (get request :method) (answer handler request)))))
+
+(fn answer (handler request)
+  (try (let ((response (call handler request)))
+         (if (and (table? response)
+                  (type? (if (has-key? response :status) (get response :status) 200) :int))
+             response
+             (error (string "not a response: " (inner culprit response)) :kind :value)))
+       (fn (e kind)
+         (os:print-error (string (get e :place) ": " (get e :message)))
+         {:status 500})))
+
+(fn asked (socket)
+  (let ((lines (net:lines socket))
+        (line (call lines false))
+        (words (if line (split line) ())))
+    (if (and (= (length words) 3) (starts-with? (nth words 2) "HTTP/"))
+        ()
+        (error "not an HTTP request" :kind :system))
+    (let ((target (url:parse (nth words 1)))
+          (headers (fields socket lines))
+          (kind (if (and (has-key? headers "transfer-encoding")
+                         (ends-with? (down-case (get headers "transfer-encoding")) "chunked"))
+                    :chunked
+                    :length)))
+      (inner net-frame socket kind (if (has-key? headers "content-length")
+                                     (or (number (get headers "content-length")) 0)
+                                     0))
+      {:method (first words)
+       :path (get target :path)
+       :fields (get target :fields)
+       :headers headers
+       :body (stream (fn (end) (inner net-next socket end)))})))
+
+(fn respond (socket method response)
+  (let ((status (if (has-key? response :status) (get response :status) 200))
+        (body (if (has-key? response :body) (get response :body) ()))
+        (given (if (has-key? response :headers)
+                   (map (fn ((name value)) (list (down-case (string name)) value)) (pairs (get response :headers)))
+                   ()))
+        (named (map 'first given))
+        (fields given))
+    (flet ((default (name value)
+             (if (has? named name) () (set fields (append fields (list name value))))))
+      (default "date" (inner http-date))
+      (default "connection" "close")
+      (if (stream? body)
+          (default "transfer-encoding" "chunked")
+          (default "content-length" (inner byte-length (if (empty? body) "" body)))))
+    (let ((text (string "HTTP/1.1 " status " " (if (has-key? reasons status) (get reasons status) "") crlf)))
+      (for ((name value) fields)
+        (set text (string text name ": " value crlf)))
+      (net:write socket (string text crlf)))
+    (if (= method "HEAD") () (sent socket body))))

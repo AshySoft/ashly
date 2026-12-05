@@ -42,6 +42,7 @@ pub(crate) enum Net {
     Frame,
     Next,
     Chunk,
+    Within,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -151,6 +152,21 @@ impl Handle {
         Self { holds, host: None, within, framing, local, peer, open: RefCell::new(Some(open)) }
     }
 
+    fn limit(&self, within: Duration) -> io::Result<()> {
+        self.within.set(Some(within));
+        if let Some(Open::Socket(stream, _)) = &*self.open.borrow() {
+            let tick = Some(within.clamp(Duration::from_millis(1), TICK));
+            let tcp = match stream {
+                Stream::Plain(stream) => stream,
+                #[cfg(feature = "tls")]
+                Stream::Tls(stream) => &stream.sock,
+            };
+            tcp.set_read_timeout(tick)?;
+            tcp.set_write_timeout(tick)?;
+        }
+        Ok(())
+    }
+
     fn value(self) -> Value {
         Value::Handle(Rc::new(self))
     }
@@ -206,6 +222,7 @@ pub(crate) fn compute(
         (Net::Frame, [socket, kind, length]) => frame(socket, kind, length),
         (Net::Next, [socket, end]) => next(socket, end, stop),
         (Net::Chunk, [socket, data]) => chunk(socket, data, stop),
+        (Net::Within, [socket, seconds]) => within(socket, seconds),
         (Net::Listen, [host, port]) => listen(&host_of(host)?, port_of(port)?, &Wait::of(stop, None)),
         (Net::Accept, [listener]) => accept(listener, stop),
         (Net::Read, [socket, count]) => read(socket, count, stop),
@@ -308,13 +325,8 @@ fn connect(host: &str, port: u16, wait: &Wait<'_>) -> Result<Value, Fault> {
     let connected = waited(wait, move || TcpStream::connect((target.as_str(), port)))?.and_then(socket);
     let mut connected = connected.map_err(failed(format!("cannot connect to {}", place(host, port))))?;
     connected.host = Some(host.to_owned());
-    connected.within.set(wait.within);
-    if let (Some(within), Some(Open::Socket(Stream::Plain(stream), _))) = (wait.within, &*connected.open.borrow()) {
-        let tick = Some(within.clamp(Duration::from_millis(1), TICK));
-        stream
-            .set_read_timeout(tick)
-            .and_then(|()| stream.set_write_timeout(tick))
-            .map_err(failed(format!("cannot connect to {}", place(host, port))))?;
+    if let Some(within) = wait.within {
+        connected.limit(within).map_err(failed(format!("cannot connect to {}", place(host, port))))?;
     }
     Ok(connected.value())
 }
@@ -505,6 +517,14 @@ fn next(value: &Value, end: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
             }
         }
     }
+}
+
+fn within(value: &Value, seconds: &Value) -> Result<Value, Fault> {
+    let (handle, open) = opened(value, Some(Holds::Socket))?;
+    drop(open);
+    let within = duration(seconds)?;
+    handle.limit(within).map_err(failed(format!("cannot limit {}", culprit(value))))?;
+    Ok(Value::Empty)
 }
 
 fn chunk(value: &Value, data: &Value, stop: &AtomicBool) -> Result<Value, Fault> {

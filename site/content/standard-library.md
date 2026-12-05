@@ -611,6 +611,9 @@ user> (http:request "ftp://example.com/")
 [`(http:lines response)`](#http-text)
 : The rest of the body as a stream of lines
 
+[`(http:serve host port handler)`](#http-serve)
+: Answers requests with a handler
+
 ### `(http:request url :method "GET" :headers {} :body () :timeout 30)` {#http-request}
 
 Sends a request and gives the response as a table of `:status`, an integer, `:headers`, a table with lowercase names, and `:body`, a [stream](@/core-reference.md#streams) of `:uint8` vectors that reads the body as you ask for it. Every status is a response, so a 404 is one you can read, and only failing to reach the server or read its answer is an error. A header the server sends twice has its values joined with `, `, except `set-cookie`, whose values come as a list.
@@ -631,6 +634,26 @@ The URL starts with `http:` or `https:`, and `https:` is encrypted with [`net:tl
 (require (ashly http))                                    ; true
 (http:text {:body (stream (list "Elf " [:uint8 75 105 110 103]))})            ; "Elf King"
 (collect (http:lines {:body (stream (list "Elf" (vector :uint8 '(10 75)) "ing"))}))   ; ("Elf" "King")
+```
+
+### `(http:serve host port handler)` {#http-serve}
+
+Listens on the host's port and answers each request with what the handler gives, one request at a time, until you stop the script. The handler gets a table of the request's `:method`, `:path`, `:fields` from its query, `:headers` and `:body`, which [`http:text`](#http-text) reads as it reads a response's. It gives back a table of `:status`, 200 if you leave it out, `:headers` and `:body`, a string, a `:uint8` vector or a stream of them. The server adds `date`, `connection` and `content-length` to the headers unless you give them.
+
+If the handler fails, or gives back something other than a table, the client gets a 500 and the error goes to standard error, so one bad request doesn't stop the server. A client that keeps the server waiting 30 seconds is dropped. This file answers `/hello` and nothing else:
+
+```text
+(require (ashly http))
+(fn handle (request)
+  (if (= (get request :path) "/hello")
+      {:headers {"content-type" "text/plain"} :body "Hello!"}
+      {:status 404 :body "not found"}))
+(http:serve "127.0.0.1" 8080 'handle)
+```
+
+```ashly
+(require (ashly http))                               ; true
+(http:serve "127.0.0.1" 70000 'handle)               ; error: not a port: 70_000
 ```
 
 ## ashly/math {#math}
