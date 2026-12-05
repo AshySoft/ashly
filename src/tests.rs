@@ -22,6 +22,7 @@ mod format;
 mod forms;
 mod function_objects;
 mod host;
+mod http;
 mod inlined_records;
 mod inspect;
 mod kinds;

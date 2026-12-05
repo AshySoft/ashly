@@ -6,6 +6,7 @@ use crate::analyzer::items;
 use crate::append::append;
 use crate::builtins::{Builtin, compute, put_nth};
 use crate::error::Fault;
+use crate::http;
 use crate::lanes::{each, is_numbers};
 use crate::mappings::take_all;
 use crate::net;
@@ -48,6 +49,7 @@ pub(crate) fn computed(
         Builtin::Pathname(pathname) => return pathnames::compute(pathname, name, arguments),
         Builtin::Net(net) => return net::compute(net, name, arguments, symbols, &outside.stop),
         Builtin::Url(url) => return url::compute(url, name, arguments, symbols),
+        Builtin::Http(http) => return http::compute(http, name, arguments),
         _ => {}
     }
     match change(builtin, arguments, symbols) {

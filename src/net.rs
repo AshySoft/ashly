@@ -1,4 +1,4 @@
-use std::cell::{RefCell, RefMut};
+use std::cell::{Cell, RefCell, RefMut};
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
@@ -6,11 +6,12 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::error::Fault;
 use crate::numbers::whole;
 use crate::printer::culprit;
+use crate::sleep::duration;
 use crate::table::Table;
 use crate::value::{Symbol, Symbols, Value};
 use crate::vector::{Element, Item, Vector};
@@ -37,6 +38,10 @@ pub(crate) enum Net {
     Peer,
     Lookup,
     Tls,
+    ConnectWithin,
+    Frame,
+    Next,
+    Chunk,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,9 +54,43 @@ enum Holds {
 pub struct Handle {
     holds: Holds,
     host: Option<String>,
+    within: Cell<Option<Duration>>,
+    framing: Cell<Framing>,
     local: Option<SocketAddr>,
     peer: Option<SocketAddr>,
     open: RefCell<Option<Open>>,
+}
+
+#[derive(Clone, Copy, Default)]
+enum Framing {
+    #[default]
+    Close,
+    Length(u64),
+    Chunked(u64),
+    Ended,
+}
+
+struct Wait<'a> {
+    stop: &'a AtomicBool,
+    within: Option<Duration>,
+    started: Instant,
+}
+
+impl<'a> Wait<'a> {
+    fn of(stop: &'a AtomicBool, within: Option<Duration>) -> Self {
+        Self { stop, within, started: Instant::now() }
+    }
+
+    fn tick(&self) -> Duration {
+        let left = self.within.map_or(TICK, |within| within.saturating_sub(self.started.elapsed()));
+        left.clamp(Duration::from_millis(1), TICK)
+    }
+
+    fn pause(&self) -> Result<Option<io::Error>, Fault> {
+        stopped(self.stop)?;
+        let over = self.within.is_some_and(|within| self.started.elapsed() >= within);
+        Ok(over.then(|| io::Error::new(io::ErrorKind::TimedOut, "timed out")))
+    }
 }
 
 enum Open {
@@ -99,6 +138,7 @@ impl Net {
         match self {
             Self::Close | Self::Accept | Self::Local | Self::Peer | Self::Lookup | Self::Tls => (1, Some(1)),
             Self::Send => (4, Some(4)),
+            Self::ConnectWithin | Self::Frame => (3, Some(3)),
             _ => (2, Some(2)),
         }
     }
@@ -107,7 +147,8 @@ impl Net {
 impl Handle {
     fn made(holds: Holds, local: io::Result<SocketAddr>, peer: io::Result<SocketAddr>, open: Open) -> Self {
         let (local, peer) = (local.ok(), peer.ok());
-        Self { holds, host: None, local, peer, open: RefCell::new(Some(open)) }
+        let (within, framing) = (Cell::new(None), Cell::new(Framing::Close));
+        Self { holds, host: None, within, framing, local, peer, open: RefCell::new(Some(open)) }
     }
 
     fn value(self) -> Value {
@@ -157,13 +198,20 @@ pub(crate) fn compute(
             opened(handle, None)?.1.take();
             Ok(Value::Empty)
         }
-        (Net::Connect, [host, port]) => connect(&host_of(host)?, port_of(port)?, stop),
-        (Net::Listen, [host, port]) => listen(&host_of(host)?, port_of(port)?, stop),
+        (Net::Connect, [host, port]) => connect(&host_of(host)?, port_of(port)?, &Wait::of(stop, None)),
+        (Net::ConnectWithin, [host, port, seconds]) => {
+            let within = Some(duration(seconds)?);
+            connect(&host_of(host)?, port_of(port)?, &Wait::of(stop, within))
+        }
+        (Net::Frame, [socket, kind, length]) => frame(socket, kind, length),
+        (Net::Next, [socket, end]) => next(socket, end, stop),
+        (Net::Chunk, [socket, data]) => chunk(socket, data, stop),
+        (Net::Listen, [host, port]) => listen(&host_of(host)?, port_of(port)?, &Wait::of(stop, None)),
         (Net::Accept, [listener]) => accept(listener, stop),
         (Net::Read, [socket, count]) => read(socket, count, stop),
         (Net::Write, [socket, data]) => write(socket, data, stop).map(|()| data.clone()),
         (Net::Line, [socket, end]) => line(socket, end, stop),
-        (Net::Udp, [host, port]) => udp(&host_of(host)?, port_of(port)?, stop),
+        (Net::Udp, [host, port]) => udp(&host_of(host)?, port_of(port)?, &Wait::of(stop, None)),
         (Net::Send, [udp, data, host, port]) => {
             send(udp, data, &host_of(host)?, port_of(port)?, stop).map(|()| data.clone())
         }
@@ -173,7 +221,7 @@ pub(crate) fn compute(
             address(opened(handle, Some(holds))?.0.local, symbols)
         }
         (Net::Peer, [socket]) => address(opened(socket, Some(Holds::Socket))?.0.peer, symbols),
-        (Net::Lookup, [host]) => lookup(&host_of(host)?, stop),
+        (Net::Lookup, [host]) => lookup(&host_of(host)?, &Wait::of(stop, None)),
         (Net::Tls, [socket]) => tls(socket, stop).map(|()| socket.clone()),
         _ => Err(Fault::ArgumentCount(culprit(name))),
     }
@@ -221,13 +269,20 @@ fn stopped(stop: &AtomicBool) -> Result<(), Fault> {
     if stop.swap(false, Ordering::Relaxed) { Err(Fault::Stopped) } else { Ok(()) }
 }
 
-fn waited<T: Send + 'static>(stop: &AtomicBool, work: impl FnOnce() -> T + Send + 'static) -> Result<T, Fault> {
+fn waited<T: Send + 'static>(
+    wait: &Wait<'_>,
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> Result<io::Result<T>, Fault> {
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || drop(sender.send(work())));
     loop {
-        match receiver.recv_timeout(TICK) {
+        match receiver.recv_timeout(wait.tick()) {
             Ok(done) => return Ok(done),
-            Err(RecvTimeoutError::Timeout) => stopped(stop)?,
+            Err(RecvTimeoutError::Timeout) => {
+                if let Some(over) = wait.pause()? {
+                    return Ok(Err(over));
+                }
+            }
             Err(RecvTimeoutError::Disconnected) => unreachable!("the waited work always sends"),
         }
     }
@@ -248,17 +303,25 @@ fn socket(stream: TcpStream) -> io::Result<Handle> {
     Ok(Handle::made(Holds::Socket, local, peer, Open::Socket(Stream::Plain(stream), Vec::new())))
 }
 
-fn connect(host: &str, port: u16, stop: &AtomicBool) -> Result<Value, Fault> {
+fn connect(host: &str, port: u16, wait: &Wait<'_>) -> Result<Value, Fault> {
     let target = host.to_owned();
-    let connected = waited(stop, move || TcpStream::connect((target.as_str(), port)))?.and_then(socket);
+    let connected = waited(wait, move || TcpStream::connect((target.as_str(), port)))?.and_then(socket);
     let mut connected = connected.map_err(failed(format!("cannot connect to {}", place(host, port))))?;
     connected.host = Some(host.to_owned());
+    connected.within.set(wait.within);
+    if let (Some(within), Some(Open::Socket(Stream::Plain(stream), _))) = (wait.within, &*connected.open.borrow()) {
+        let tick = Some(within.clamp(Duration::from_millis(1), TICK));
+        stream
+            .set_read_timeout(tick)
+            .and_then(|()| stream.set_write_timeout(tick))
+            .map_err(failed(format!("cannot connect to {}", place(host, port))))?;
+    }
     Ok(connected.value())
 }
 
-fn listen(host: &str, port: u16, stop: &AtomicBool) -> Result<Value, Fault> {
+fn listen(host: &str, port: u16, wait: &Wait<'_>) -> Result<Value, Fault> {
     let target = host.to_owned();
-    let bound = waited(stop, move || {
+    let bound = waited(wait, move || {
         let listener = TcpListener::bind((target.as_str(), port))?;
         listener.set_nonblocking(true)?;
         Ok(listener)
@@ -291,7 +354,7 @@ fn count_of(count: &Value) -> Result<usize, Fault> {
     usize::try_from(whole(count)?).ok().filter(|&count| count > 0).ok_or_else(|| Fault::CountBelowOne(culprit(count)))
 }
 
-fn filled(stream: &mut Stream, into: &mut Vec<u8>, most: usize, stop: &AtomicBool) -> io::Result<Result<usize, Fault>> {
+fn filled(stream: &mut Stream, into: &mut Vec<u8>, most: usize, wait: &Wait<'_>) -> io::Result<Result<usize, Fault>> {
     let start = into.len();
     into.resize(start + most, 0);
     loop {
@@ -300,12 +363,17 @@ fn filled(stream: &mut Stream, into: &mut Vec<u8>, most: usize, stop: &AtomicBoo
                 into.truncate(start + read);
                 return Ok(Ok(read));
             }
-            Err(error) if waiting(&error) => {
-                if let Err(fault) = stopped(stop) {
+            Err(error) if waiting(&error) => match wait.pause() {
+                Ok(None) => {}
+                Ok(Some(over)) => {
+                    into.truncate(start);
+                    return Err(over);
+                }
+                Err(fault) => {
                     into.truncate(start);
                     return Ok(Err(fault));
                 }
-            }
+            },
             Err(error) => {
                 into.truncate(start);
                 return Err(error);
@@ -314,48 +382,150 @@ fn filled(stream: &mut Stream, into: &mut Vec<u8>, most: usize, stop: &AtomicBoo
     }
 }
 
-fn read(value: &Value, count: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
-    let (_, mut open) = opened(value, Some(Holds::Socket))?;
-    let count = count_of(count)?;
-    let Some(Open::Socket(stream, kept)) = &mut *open else { unreachable!("a socket holds a stream") };
+fn taken(stream: &mut Stream, kept: &mut Vec<u8>, most: usize, wait: &Wait<'_>) -> io::Result<Result<Vec<u8>, Fault>> {
     if !kept.is_empty() {
-        let taken: Vec<u8> = kept.drain(..count.min(kept.len())).collect();
-        return Ok(bytes(&taken));
+        return Ok(Ok(kept.drain(..most.min(kept.len())).collect()));
     }
     let mut read = Vec::new();
-    filled(stream, &mut read, count.min(CHUNK), stop).map_err(failed(format!("cannot read {}", culprit(value))))??;
-    Ok(bytes(&read))
+    Ok(filled(stream, &mut read, most, wait)?.map(|_| read))
 }
 
-fn line(value: &Value, end: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
-    let (_, mut open) = opened(value, Some(Holds::Socket))?;
-    let Some(Open::Socket(stream, kept)) = &mut *open else { unreachable!("a socket holds a stream") };
+fn line_bytes(stream: &mut Stream, kept: &mut Vec<u8>, wait: &Wait<'_>) -> io::Result<Result<Option<Vec<u8>>, Fault>> {
     let mut searched = 0;
-    let mut line = loop {
+    loop {
         if let Some(at) = kept[searched..].iter().position(|&byte| byte == b'\n') {
             let mut line: Vec<u8> = kept.drain(..=searched + at).collect();
             line.pop();
             line.pop_if(|last| *last == b'\r');
-            break line;
+            return Ok(Ok(Some(line)));
         }
         searched = kept.len();
-        if filled(stream, kept, LINE, stop).map_err(failed(format!("cannot read {}", culprit(value))))?? == 0 {
-            if kept.is_empty() {
-                return Ok(end.clone());
-            }
-            break std::mem::take(kept);
+        match filled(stream, kept, LINE, wait)? {
+            Ok(0) if kept.is_empty() => return Ok(Ok(None)),
+            Ok(0) => return Ok(Ok(Some(std::mem::take(kept)))),
+            Ok(_) => {}
+            Err(fault) => return Ok(Err(fault)),
         }
-    };
-    match String::from_utf8(std::mem::take(&mut line)) {
+    }
+}
+
+fn read(value: &Value, count: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    let (handle, mut open) = opened(value, Some(Holds::Socket))?;
+    let count = count_of(count)?;
+    let Some(Open::Socket(stream, kept)) = &mut *open else { unreachable!("a socket holds a stream") };
+    let wait = Wait::of(stop, handle.within.get());
+    let read =
+        taken(stream, kept, count.min(CHUNK), &wait).map_err(failed(format!("cannot read {}", culprit(value))))??;
+    Ok(bytes(&read))
+}
+
+fn line(value: &Value, end: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    let (handle, mut open) = opened(value, Some(Holds::Socket))?;
+    let Some(Open::Socket(stream, kept)) = &mut *open else { unreachable!("a socket holds a stream") };
+    let wait = Wait::of(stop, handle.within.get());
+    let line = line_bytes(stream, kept, &wait).map_err(failed(format!("cannot read {}", culprit(value))))??;
+    let Some(line) = line else { return Ok(end.clone()) };
+    match String::from_utf8(line) {
         Ok(text) => Ok(Value::String(Rc::new(text))),
         Err(error) => Err(Fault::NotText(culprit(bytes(&error.into_bytes())))),
     }
 }
 
+fn frame(value: &Value, kind: &Value, length: &Value) -> Result<Value, Fault> {
+    let (handle, _) = opened(value, Some(Holds::Socket))?;
+    let framing = match kind {
+        Value::Keyword(kind) if kind.name() == "length" => Framing::Length(u64::try_from(whole(length)?).unwrap_or(0)),
+        Value::Keyword(kind) if kind.name() == "chunked" => Framing::Chunked(0),
+        _ => Framing::Close,
+    };
+    handle.framing.set(framing);
+    Ok(Value::Empty)
+}
+
+fn next(value: &Value, end: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    let (handle, mut open) = opened(value, Some(Holds::Socket))?;
+    let Some(Open::Socket(stream, kept)) = &mut *open else { unreachable!("a socket holds a stream") };
+    let wait = Wait::of(stop, handle.within.get());
+    let cannot = || failed(format!("cannot read {}", culprit(value)));
+    let early = || cannot()(io::Error::new(io::ErrorKind::UnexpectedEof, "the body ended early"));
+    loop {
+        match handle.framing.get() {
+            Framing::Ended | Framing::Length(0) => {
+                handle.framing.set(Framing::Ended);
+                return Ok(end.clone());
+            }
+            Framing::Length(left) => {
+                let read = taken(stream, kept, usize::try_from(left).unwrap_or(CHUNK).min(CHUNK), &wait)
+                    .map_err(cannot())??;
+                if read.is_empty() {
+                    return Err(early());
+                }
+                handle.framing.set(Framing::Length(left - read.len() as u64));
+                return Ok(bytes(&read));
+            }
+            Framing::Close => {
+                let read = taken(stream, kept, CHUNK, &wait).map_err(cannot())??;
+                if read.is_empty() {
+                    handle.framing.set(Framing::Ended);
+                    return Ok(end.clone());
+                }
+                return Ok(bytes(&read));
+            }
+            Framing::Chunked(0) => {
+                let line = line_bytes(stream, kept, &wait).map_err(cannot())??.ok_or_else(early)?;
+                let written = String::from_utf8_lossy(&line);
+                let size = written.split(';').next().unwrap_or("").trim();
+                let Ok(size) = u64::from_str_radix(size, 16) else {
+                    return Err(cannot()(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("not a chunk size: {size}"),
+                    )));
+                };
+                if size == 0 {
+                    while line_bytes(stream, kept, &wait).map_err(cannot())??.is_some_and(|trailer| !trailer.is_empty())
+                    {
+                    }
+                    handle.framing.set(Framing::Ended);
+                    return Ok(end.clone());
+                }
+                handle.framing.set(Framing::Chunked(size));
+            }
+            Framing::Chunked(left) => {
+                let read = taken(stream, kept, usize::try_from(left).unwrap_or(CHUNK).min(CHUNK), &wait)
+                    .map_err(cannot())??;
+                if read.is_empty() {
+                    return Err(early());
+                }
+                let left = left - read.len() as u64;
+                if left == 0 {
+                    line_bytes(stream, kept, &wait).map_err(cannot())??.ok_or_else(early)?;
+                }
+                handle.framing.set(Framing::Chunked(left));
+                return Ok(bytes(&read));
+            }
+        }
+    }
+}
+
+fn chunk(value: &Value, data: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    if data.is_list() {
+        write(value, &Value::String(Rc::new("0\r\n\r\n".to_owned())), stop)?;
+        return Ok(Value::Empty);
+    }
+    let length: usize = pieces(data)?.iter().map(|piece| piece.len()).sum();
+    if length > 0 {
+        write(value, &Value::String(Rc::new(format!("{length:x}\r\n"))), stop)?;
+        write(value, data, stop)?;
+        write(value, &Value::String(Rc::new("\r\n".to_owned())), stop)?;
+    }
+    Ok(data.clone())
+}
+
 fn write(value: &Value, data: &Value, stop: &AtomicBool) -> Result<(), Fault> {
-    let (_, mut open) = opened(value, Some(Holds::Socket))?;
+    let (handle, mut open) = opened(value, Some(Holds::Socket))?;
     let pieces = pieces(data)?;
     let Some(Open::Socket(stream, _)) = &mut *open else { unreachable!("a socket holds a stream") };
+    let wait = Wait::of(stop, handle.within.get());
     let cannot = || failed(format!("cannot write {}", culprit(value)));
     for piece in pieces {
         let mut left = piece;
@@ -363,7 +533,11 @@ fn write(value: &Value, data: &Value, stop: &AtomicBool) -> Result<(), Fault> {
             match stream.write(left) {
                 Ok(0) => return Err(cannot()(io::ErrorKind::WriteZero.into())),
                 Ok(wrote) => left = &left[wrote..],
-                Err(error) if waiting(&error) => stopped(stop)?,
+                Err(error) if waiting(&error) => {
+                    if let Some(over) = wait.pause()? {
+                        return Err(cannot()(over));
+                    }
+                }
                 Err(error) => return Err(cannot()(error)),
             }
         }
@@ -371,7 +545,11 @@ fn write(value: &Value, data: &Value, stop: &AtomicBool) -> Result<(), Fault> {
     loop {
         match stream.flush() {
             Ok(()) => return Ok(()),
-            Err(error) if waiting(&error) => stopped(stop)?,
+            Err(error) if waiting(&error) => {
+                if let Some(over) = wait.pause()? {
+                    return Err(cannot()(over));
+                }
+            }
             Err(error) => return Err(cannot()(error)),
         }
     }
@@ -384,7 +562,7 @@ fn tls(value: &Value, stop: &AtomicBool) -> Result<(), Fault> {
         return Err(Fault::Encrypted(culprit(value)));
     }
     let Some(Open::Socket(Stream::Plain(stream), kept)) = open.take() else { unreachable!("a plain socket is open") };
-    let secured = secured(stream, &host, &kept, stop)?;
+    let secured = secured(stream, &host, &kept, &Wait::of(stop, handle.within.get()))?;
     let secured = secured.map_err(failed(format!(
         "cannot start TLS with {}",
         place(&host, handle.peer.map_or(0, |peer| peer.port()))
@@ -394,7 +572,7 @@ fn tls(value: &Value, stop: &AtomicBool) -> Result<(), Fault> {
 }
 
 #[cfg(feature = "tls")]
-fn secured(mut stream: TcpStream, host: &str, kept: &[u8], stop: &AtomicBool) -> Result<io::Result<Stream>, Fault> {
+fn secured(mut stream: TcpStream, host: &str, kept: &[u8], wait: &Wait<'_>) -> Result<io::Result<Stream>, Fault> {
     use rustls::pki_types::ServerName;
     let name = match ServerName::try_from(host.to_owned()) {
         Ok(name) => name,
@@ -419,7 +597,11 @@ fn secured(mut stream: TcpStream, host: &str, kept: &[u8], stop: &AtomicBool) ->
         match connection.complete_io(&mut stream) {
             Ok((0, 0)) => return Ok(Err(io::ErrorKind::UnexpectedEof.into())),
             Ok(_) => {}
-            Err(error) if waiting(&error) => stopped(stop)?,
+            Err(error) if waiting(&error) => {
+                if let Some(over) = wait.pause()? {
+                    return Ok(Err(over));
+                }
+            }
             Err(error) => return Ok(Err(error)),
         }
     }
@@ -428,13 +610,13 @@ fn secured(mut stream: TcpStream, host: &str, kept: &[u8], stop: &AtomicBool) ->
 
 #[cfg(not(feature = "tls"))]
 #[expect(clippy::unnecessary_wraps, reason = "it takes the place of the TLS build's, which a stop can end")]
-fn secured(_: TcpStream, _: &str, _: &[u8], _: &AtomicBool) -> Result<io::Result<Stream>, Fault> {
+fn secured(_: TcpStream, _: &str, _: &[u8], _: &Wait<'_>) -> Result<io::Result<Stream>, Fault> {
     Ok(Err(io::Error::other("this build has no TLS")))
 }
 
-fn udp(host: &str, port: u16, stop: &AtomicBool) -> Result<Value, Fault> {
+fn udp(host: &str, port: u16, wait: &Wait<'_>) -> Result<Value, Fault> {
     let target = host.to_owned();
-    let bound = waited(stop, move || {
+    let bound = waited(wait, move || {
         let socket = UdpSocket::bind((target.as_str(), port))?;
         socket.set_read_timeout(Some(TICK))?;
         Ok(socket)
@@ -450,7 +632,8 @@ fn send(value: &Value, data: &Value, host: &str, port: u16, stop: &AtomicBool) -
     let Some(Open::Udp(socket)) = &*open else { unreachable!("a udp handle holds a socket") };
     let cannot = || failed(format!("cannot send to {}", place(host, port)));
     let target = host.to_owned();
-    let addresses = waited(stop, move || (target.as_str(), port).to_socket_addrs().map(Iterator::collect::<Vec<_>>))?;
+    let lookup = move || (target.as_str(), port).to_socket_addrs().map(Iterator::collect::<Vec<_>>);
+    let addresses = waited(&Wait::of(stop, None), lookup)?;
     let addresses = addresses.map_err(cannot())?;
     let family = handle.local.map(|local| local.is_ipv4());
     let Some(address) = addresses.iter().find(|address| Some(address.is_ipv4()) == family).or(addresses.first()) else {
@@ -497,9 +680,9 @@ fn table(entries: impl IntoIterator<Item = (Value, Value)>) -> Result<Value, Fau
     Ok(Value::Table(Rc::new(table)))
 }
 
-fn lookup(host: &str, stop: &AtomicBool) -> Result<Value, Fault> {
+fn lookup(host: &str, wait: &Wait<'_>) -> Result<Value, Fault> {
     let target = host.to_owned();
-    let found = waited(stop, move || (target.as_str(), 0).to_socket_addrs().map(Iterator::collect::<Vec<_>>))?;
+    let found = waited(wait, move || (target.as_str(), 0).to_socket_addrs().map(Iterator::collect::<Vec<_>>))?;
     let found = found.map_err(failed(format!("cannot look up {host}")))?;
     let mut addresses: Vec<String> = Vec::new();
     for address in found {

@@ -19,6 +19,7 @@ pub(crate) const FILE: u32 = 6;
 pub(crate) const REGEX: u32 = 7;
 pub(crate) const NET: u32 = 8;
 pub(crate) const URL: u32 = 9;
+pub(crate) const HTTP: u32 = 10;
 pub(crate) const PROMPT: u32 = 1 << 31;
 pub(crate) const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
@@ -576,7 +577,7 @@ pub(crate) const fn home(source: u32) -> usize {
 }
 
 pub(crate) const fn is_core(source: u32) -> bool {
-    matches!(source, CORE_SOURCE | OS | RANDOM | FILE | REGEX | NET)
+    matches!(source, CORE_SOURCE | OS | RANDOM | FILE | REGEX | NET | HTTP)
 }
 
 pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {

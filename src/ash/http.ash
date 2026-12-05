@@ -1,0 +1,146 @@
+(require (ashly net))
+(require (ashly url))
+
+(export request text lines)
+
+(const crlf (string (character 13) (character 10)))
+
+(fn request (url :method "GET" :headers {} :body () :timeout 30)
+  (followed url method headers body timeout 10))
+
+(fn followed (url method headers body timeout left)
+  (let (((response socket) (exchanged url method headers body timeout))
+        (found (get response :headers)))
+    (if (and (> left 0)
+             (has? '(301 302 303 307 308) (get response :status))
+             (has? '("GET" "HEAD") method)
+             (has-key? found "location"))
+        (begin
+          (net:close socket)
+          (followed (url:resolve url (get found "location")) method headers body timeout (- left 1)))
+        response)))
+
+(fn exchanged (url method headers body timeout)
+  (let ((parts (url:parse url))
+        (scheme (get parts :scheme)))
+    (if (has? '("http" "https") scheme)
+        ()
+        (error (string "not an http or https URL: " (inner culprit url)) :kind :value))
+    (let ((socket (if timeout
+                      (inner net-connect-within (get parts :host) (get parts :port) timeout)
+                      (net:connect (get parts :host) (get parts :port)))))
+      (if (= scheme "https") (net:tls socket) ())
+      (net:write socket (head method parts headers body))
+      (sent socket body)
+      (list (answered socket method) socket))))
+
+(fn host-field (parts)
+  (let ((host (get parts :host))
+        (written (if (> (length (split host :separator ":")) 1) (string "[" host "]") host))
+        (port (get parts :port)))
+    (if (= port (if (= (get parts :scheme) "https") 443 80))
+        written
+        (string written ":" port))))
+
+(fn head (method parts headers body)
+  (let ((given (map (fn ((name value)) (list (down-case (string name)) value)) (pairs headers)))
+        (named (map 'first given))
+        (fields given))
+    (flet ((default (name value)
+             (if (has? named name) () (set fields (append fields (list name value))))))
+      (default "host" (host-field parts))
+      (default "user-agent" "ashly")
+      (default "accept-encoding" "identity")
+      (default "connection" "close")
+      (if (stream? body)
+          (default "transfer-encoding" "chunked")
+          (and (empty? body) (has? '("GET" "HEAD" "DELETE" "OPTIONS" "TRACE") method))
+          ()
+          (default "content-length" (inner byte-length (if (empty? body) "" body)))))
+    (let ((text (string method " " (inner http-target (get parts :path) (get parts :query)) " HTTP/1.1" crlf)))
+      (for ((name value) fields)
+        (set text (string text name ": " value crlf)))
+      (string text crlf))))
+
+(fn sent (socket body)
+  (if (stream? body)
+      (begin
+        (for (chunk body) (inner net-chunk socket chunk))
+        (inner net-chunk socket ()))
+      (empty? body)
+      ()
+      (net:write socket body)))
+
+(fn refused (socket line)
+  (net:close socket)
+  (error (string "not an HTTP response: " (inner culprit line)) :kind :system))
+
+(fn answered (socket method)
+  (let ((lines (net:lines socket))
+        (status-line (call lines false)))
+    (if (= status-line false) (refused socket "") ())
+    (let ((words (split status-line))
+          (status (if (and (> (length words) 1) (starts-with? (first words) "HTTP/"))
+                      (try (number (nth words 1)) (fn (e kind) false))
+                      false)))
+      (if (type? status :int) () (refused socket status-line))
+      (let ((headers (fields socket lines)))
+        (let (((kind length) (framing method status headers)))
+          (inner net-frame socket kind length))
+        {:status status
+         :headers headers
+         :body (stream (fn (end)
+                         (let ((chunk (inner net-next socket end)))
+                           (if (= chunk end)
+                               (begin (net:close socket) end)
+                               chunk))))}))))
+
+(fn fields (socket lines)
+  (let ((headers {}))
+    (block done
+      (while true
+        (let ((line (call lines false)))
+          (if (or (= line false) (= line "")) (return done headers) ())
+          (let ((parts (split line :separator ":")))
+            (if (< (length parts) 2) (refused socket line) ())
+            (let ((name (down-case (trim (first parts))))
+                  (value (trim (join (rest parts) :separator ":"))))
+              (set headers
+                   (if (= name "set-cookie")
+                       (put headers name (append (if (has-key? headers name) (get headers name) ()) value))
+                       (has-key? headers name)
+                       (put headers name (string (get headers name) ", " value))
+                       (put headers name value))))))))))
+
+(fn framing (method status headers)
+  (if (or (= method "HEAD") (< status 200) (has? '(204 304) status))
+      '(:length 0)
+      (and (has-key? headers "transfer-encoding")
+           (ends-with? (down-case (get headers "transfer-encoding")) "chunked"))
+      '(:chunked 0)
+      (has-key? headers "content-length")
+      (list :length (or (number (get headers "content-length")) 0))
+      '(:close 0)))
+
+(fn text (response)
+  (inner bytes-text (collect (get response :body))))
+
+(fn lines (response)
+  (let ((body (get response :body)) (pending ()) (ended false))
+    (stream
+      (fn (end)
+        (block found
+          (while true
+            (let ((split (inner bytes-line pending)))
+              (if split
+                  (begin (set pending (rest split)) (return found (first split)))
+                  ended
+                  (if (empty? pending)
+                      (return found end)
+                      (let ((last (inner bytes-text pending)))
+                        (set pending ())
+                        (return found last)))
+                  (let ((chunk (call body end)))
+                    (if (= chunk end)
+                        (set ended true)
+                        (set pending (append pending chunk))))))))))))

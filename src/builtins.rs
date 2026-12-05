@@ -11,6 +11,7 @@ use crate::analyzer::{elements, items};
 use crate::bits::{self, Direction, Logic};
 use crate::code::Code;
 use crate::error::{self, ErrorKind, Fault, home};
+use crate::http::Http;
 use crate::lanes::{self, rows};
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
 use crate::modules;
@@ -123,6 +124,7 @@ pub(crate) enum Builtin {
     Pathname(Pathname),
     Net(Net),
     Url(Url),
+    Http(Http),
     Regex(Scan),
     Character,
     Code,
@@ -228,6 +230,14 @@ impl Builtin {
             "terminal-width" => Self::Outside(Read::Width),
             "exit" => Self::Outside(Read::Exit),
             "net-line" => Self::Net(Net::Line),
+            "net-connect-within" => Self::Net(Net::ConnectWithin),
+            "net-frame" => Self::Net(Net::Frame),
+            "net-next" => Self::Net(Net::Next),
+            "net-chunk" => Self::Net(Net::Chunk),
+            "bytes-text" => Self::Http(Http::Text),
+            "bytes-line" => Self::Http(Http::Line),
+            "byte-length" => Self::Http(Http::Length),
+            "http-target" => Self::Http(Http::Target),
             "regex-find" => Self::Regex(Scan::Find),
             "regex-find-all" => Self::Regex(Scan::FindAll),
             "regex-split" => Self::Regex(Scan::Split),
@@ -445,6 +455,7 @@ impl Builtin {
             Self::PutNth | Self::Outside(Read::Fill | Read::Write) => (3, Some(3)),
             Self::Net(net) => net.arity(),
             Self::Url(url) => url.arity(),
+            Self::Http(http) => http.arity(),
             _ => return None,
         })
     }

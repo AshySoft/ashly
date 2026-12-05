@@ -13,6 +13,7 @@ mod globals;
 mod groups;
 mod hash;
 mod host;
+mod http;
 mod inspect;
 mod lanes;
 mod liveness;
@@ -76,7 +77,7 @@ use files::{Module, Unit};
 use globals::Globals;
 use hash::ByAddress;
 use host::Definition;
-use modules::{BITS, CORE, FILE, MATH, NET, OS, RANDOM, REGEX, URL, USER};
+use modules::{BITS, CORE, FILE, HTTP, MATH, NET, OS, RANDOM, REGEX, URL, USER};
 use outside::Outside;
 use places::ModulePath;
 use printer::{QUOTA, Viewing};
@@ -160,7 +161,7 @@ impl Interpreter {
             end: Symbol::fresh("end"),
             id,
         };
-        for module in [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL] {
+        for module in [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP] {
             interpreter.add_module(module, Arc::default());
         }
         interpreter.modules[0].loaded = true;

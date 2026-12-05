@@ -591,6 +591,48 @@ Copies the file's bytes and permissions to the new path and gives the new path b
 (file:copy "songs" "copy")                            ; error: cannot copy songs to copy: Is a directory (os error 21)
 ```
 
+## ashly/http {#http}
+
+`ashly/http` asks web servers for pages and data. A request gives back a response table of the status, the headers and the body, which you read as you go, so a large download needn't fit in memory. `(http:text (http:request "https://example.com/"))` gives a page's text, and `(get (http:request url) :status)` its status. A request needs a server to answer it, so the examples here show the errors you get without one.
+
+```ashly-repl
+user> (require (ashly http))
+true
+user> (http:request "ftp://example.com/")
+1:1: not an http or https URL: "ftp://example.com/"
+```
+
+[`(http:request url :method "GET" :headers {} :body () :timeout 30)`](#http-request)
+: The server's response
+
+[`(http:text response)`](#http-text)
+: The rest of the body as a string
+
+[`(http:lines response)`](#http-text)
+: The rest of the body as a stream of lines
+
+### `(http:request url :method "GET" :headers {} :body () :timeout 30)` {#http-request}
+
+Sends a request and gives the response as a table of `:status`, an integer, `:headers`, a table with lowercase names, and `:body`, a [stream](@/core-reference.md#streams) of `:uint8` vectors that reads the body as you ask for it. Every status is a response, so a 404 is one you can read, and only failing to reach the server or read its answer is an error. A header the server sends twice has its values joined with `, `, except `set-cookie`, whose values come as a list.
+
+The URL starts with `http:` or `https:`, and `https:` is encrypted with [`net:tls`](#net-tls). `:headers` is a table of names and values to send, and the client adds `host`, `user-agent`, `accept-encoding` and `connection` unless you give them yourself. `:body` is a string, a `:uint8` vector, or a stream of them sent as it's read. `:timeout` is how many seconds to wait for the connection and for each piece of the answer, or `false` to wait as long as it takes. A redirect is followed for GET and HEAD, ten at most, and the connection closes once you have read the whole body.
+
+```ashly
+(require (ashly http))                                    ; true
+(http:request "ftp://example.com/")                       ; error: not an http or https URL: "ftp://example.com/"
+(http:request "http://127.0.0.1:1/")                      ; error: cannot connect to 127.0.0.1:1: Connection refused (os error 111)
+```
+
+### `(http:text response)`<br>`(http:lines response)` {#http-text}
+
+`http:text` reads the rest of the response's body as a string, and `http:lines` as a stream of lines, each without the `\n` or `\r\n` that ends it. Bytes in the body that aren't UTF-8 are an error.
+
+```ashly
+(require (ashly http))                                    ; true
+(http:text {:body (stream (list "Elf " [:uint8 75 105 110 103]))})            ; "Elf King"
+(collect (http:lines {:body (stream (list "Elf" (vector :uint8 '(10 75)) "ing"))}))   ; ("Elf" "King")
+```
+
 ## ashly/math {#math}
 
 `ashly/math` holds the trigonometric and hyperbolic functions, logarithms and `pi`. Its functions are core's own under names that read well after the module's name, so calling one costs no more than calling core's `sqrt`:
