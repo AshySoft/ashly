@@ -24,6 +24,8 @@ pub(crate) struct Module {
     pub(crate) methods: HashMap<Symbol, Vec<Signature>>,
     pub(crate) exports: HashSet<Symbol>,
     pub(crate) exported: HashSet<Symbol>,
+    pub(crate) tests: Vec<Symbol>,
+    defined_tests: Option<Vec<Symbol>>,
     pub(crate) promised: Vec<(Symbol, Position)>,
     pub(crate) loaded: bool,
     pub(crate) registered: bool,
@@ -62,6 +64,8 @@ impl Module {
             methods: HashMap::new(),
             exports: HashSet::new(),
             exported: HashSet::new(),
+            tests: Vec::new(),
+            defined_tests: None,
             promised: Vec::new(),
             loaded: false,
             registered: false,
@@ -76,6 +80,10 @@ impl Module {
 
     pub(crate) fn is_loading(&self) -> bool {
         matches!(self.progress, Some(Progress::Loading))
+    }
+
+    pub(crate) fn is_loaded(&self) -> bool {
+        matches!(self.progress, Some(Progress::Loaded))
     }
 }
 
@@ -147,6 +155,7 @@ impl Interpreter {
         let module = self.module_mut(source);
         module.shorts = Shorts::of(home(source));
         module.exported.clear();
+        module.defined_tests = Some(Vec::new());
         module.promised.clear();
         module.loaded = true;
         module.progress = Some(Progress::Loading);
@@ -304,5 +313,20 @@ impl Interpreter {
         let built_ins = self.built_in_exports(home(source));
         let module = self.module_mut(source);
         module.exports = module.exported.union(&built_ins).cloned().collect();
+        if let Some(defined) = module.defined_tests.take() {
+            module.tests = defined;
+        }
+    }
+
+    pub(crate) fn mark_test(&mut self, home: usize, name: &Symbol) {
+        let module = &mut self.modules[home];
+        if !module.tests.contains(name) {
+            module.tests.push(name.clone());
+        }
+        if let Some(defined) = &mut module.defined_tests
+            && !defined.contains(name)
+        {
+            defined.push(name.clone());
+        }
     }
 }

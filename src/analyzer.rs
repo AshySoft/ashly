@@ -18,7 +18,7 @@ use crate::table::Table;
 use crate::value::{CORE_HOME, Cons, Float, Inside, Spot, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 
-pub(crate) const RESERVED: [&str; 24] = [
+pub(crate) const RESERVED: [&str; 25] = [
     "quote",
     "backquote",
     "vector-of",
@@ -43,6 +43,7 @@ pub(crate) const RESERVED: [&str; 24] = [
     "record",
     "type-group",
     "method",
+    "test",
 ];
 
 pub(crate) const IGNORED: &str = "_";
@@ -580,6 +581,7 @@ impl<'a> Analyzer<'a> {
             "fn" if parts.len() == 1 => self.reference(parts[0], at),
             "fn" | "macro" => self.define(parts, at, form),
             "method" => self.method(parts, at),
+            "test" => self.test(parts, at),
             "const" => self.constant(parts, at),
             "record" => self.record(parts, at),
             "type-group" => self.type_group(parts, at),
@@ -953,6 +955,18 @@ impl<'a> Analyzer<'a> {
         self.interpreter.defined_at(&name, Defined::Operator, at, shape);
         let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at)?;
         Ok(if definer == "macro" { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
+    }
+
+    fn test(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
+        let &[defined, ref body @ ..] = parts else { return malformed("test", at) };
+        if body.is_empty() {
+            return malformed("test", at);
+        }
+        let (name, written) = self.operator(defined, at, "fn")?;
+        self.interpreter.defined_at(&name, Defined::Operator, at, shape(&written, Value::Empty));
+        self.interpreter.mark_test(home(self.source), &name);
+        let lambda = self.lambda(Some((name.clone(), written)), None, &Value::Empty, body, at)?;
+        Ok(Kind::Fn(name, lambda))
     }
 
     fn operator(&mut self, defined: &Value, at: Position, definer: &'static str) -> Analysis<(Symbol, Symbol)> {
@@ -1615,7 +1629,7 @@ fn head(cell: &Cons, at: Position) -> Analysis<&Symbol> {
 fn misplaced(cell: &Cons, form: &'static str, at: Position, place: Place) -> Analysis<()> {
     let misplaced = match form {
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)) && !single(&cell.rest),
-        "method" => place == Place::Inner,
+        "method" | "test" => place == Place::Inner,
         "const" | "macro" | "record" | "type-group" => place != Place::TopLevel,
         "require" | "shadow" | "export" => true,
         _ => false,

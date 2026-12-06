@@ -18,7 +18,7 @@ weight = 2
 
 ## Defining {#defining}
 
-Defining forms give a global name to a function, a constant, a macro, a method, a type of record or a type group. They stand at a script's top level, and each gives back the symbol it defined:
+Defining forms give a global name to a function, a constant, a macro, a method, a test, a type of record or a type group. They stand at a script's top level, and each gives back the symbol it defined:
 
 ```ashly-repl
 user> (const limit 3)
@@ -40,6 +40,9 @@ user> (twice limit)
 
 [`(macro name (parameter...) form more...)`](#macro)
 : Defines a macro
+
+[`(test name form more...)`](#test)
+: Defines a test
 
 [`(require path)`](#require)
 : Loads a module, once, and names it by its path's last part
@@ -185,6 +188,20 @@ A name written out in a [template](#backquote) is the symbol the macro's file re
 (macro unless (test form other)
   `(if ,test ,other ,form))
 (unless false 1 2)  ; 1
+```
+
+### `(test name form more...)` {#test}
+
+Defining form, standing where [`method`](#method) may. Defines a test, a function of no arguments that runs the forms in order and gives the last one's value, as [`fn`](#fn) would define it. A test passes when its forms run without an error, and fails when one raises an error, as a failed [`assert`](#assert) does. `ashly test` runs the tests of the files you give it, as the [manual](@/manual.md#testing) shows, and at the REPL you call a test as you call any function. A test may stand in the file of the code it tests, where it reaches the names that file does not export.
+
+```ashly
+(fn twice (x) (* x 2))         ; twice
+(test twice-doubles
+  (assert (= (twice 21) 42)))  ; twice-doubles
+(twice-doubles)                ; true
+(test twice-triples
+  (assert (= (twice 2) 6)))    ; twice-triples
+(twice-triples)                ; error: assertion failed: (= (twice 2) 6), as (= 4 6)
 ```
 
 ### `(require path)`<br>`(require path :as name)` {#require}
@@ -3038,7 +3055,7 @@ Every error has a kind, a keyword that sorts it with the errors like it, and a m
 
 | Kind | Raised when |
 |---|---|
-| `:error` | `error` is called without `:kind` |
+| `:error` | `error` is called without `:kind`, or an [`assert`](#assert) fails |
 | `:type` | a value is of a type the operation does not take |
 | `:value` | a value of the right type is one the operation does not take, such as a count below 0 or an empty separator |
 | `:arguments` | a call's arguments do not fit: too many or too few, or a keyword unknown, given twice or without a value |
@@ -3070,8 +3087,20 @@ user> (try (first 3) 'on-error)
 "not of type :list: 3"
 ```
 
+`assert` raises an error when a check fails. When the check calls a function, the error shows the call again with its arguments' values, so you see both sides of a comparison:
+
+```ashly-repl
+user> (const hp 3)
+hp
+user> (assert (> hp 5))
+1:1: assertion failed: (> hp 5), as (> 3 5)
+```
+
 [`(error message :kind :error)`](#error)
 : Raises an error
+
+[`(assert form)`](#assert)
+: Raises an error when the form gives false, showing its values
 
 [`(try form handler)`](#try)
 : The form's value, or the handler's when the form raises an error
@@ -3085,6 +3114,18 @@ Takes a string and raises an error with it as the message, which stops the scrip
 (error "no gold left" :kind :missing)  ; error: no gold left
 (error 'gold)                          ; error: not of type :string: gold
 (error "no gold left" :kind :read)     ; error: not a kind a script raises: :read
+```
+
+### `(assert form)` {#assert}
+
+Macro. Gives `true` when the form gives anything but `false`, and otherwise raises an error of kind `:error` with the message `assertion failed` and the form. When the form calls a function, its arguments are evaluated once, from left to right, and the message adds the call with their values in place, as `(> 3 5)` for `(> hp 5)`. That part is left out when it reads as the form does. A special form or a macro call, as `and`, shows the form alone. [`test`](#test) uses it to check what a script does.
+
+```ashly
+(assert (= (+ 1 1) 2))                ; true
+(let ((hp 3)) (assert (> hp 5)))      ; error: assertion failed: (> hp 5), as (> 3 5)
+(assert (= (list 1 2) '(1 2 3)))      ; error: assertion failed: (= (list 1 2) '(1 2 3)), as (= (1 2) (1 2 3))
+(assert (= 1 2))                      ; error: assertion failed: (= 1 2)
+(assert (and true false))             ; error: assertion failed: (and true false)
 ```
 
 ### `(try form handler)` {#try}

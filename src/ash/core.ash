@@ -2,7 +2,7 @@
        partial ~= vector fill broadcast listed count stream distinct collect next map zip partition
        chain flatten slice take drop mismatch search starts-with? ends-with? replace cut sort repeat
        cycle interleave join format trim print sleep in-module produce time reduce find position any? every?
-       filter remove take-while drop-while take-until drop-until separate)
+       filter remove take-while drop-while take-until drop-until separate assert)
 
 (macro and (a b more...)
   (if (empty? more)
@@ -664,6 +664,34 @@
     `(let ((,start (clock)))
        (let ((,value ,form))
          {:seconds (/ (- (clock) ,start) 1_000_000_000.0) :value ,value}))))
+
+(fn failed-assertion (form call)
+  (let ((written (inner culprit form))
+        (shown (if call (inner culprit call) written)))
+    (error (if (= shown written)
+               (string "assertion failed: " written)
+               (string "assertion failed: " written ", as " shown)))))
+
+(macro assert (form)
+  (let ((head (if (and (list? form) (not (empty? form))) (first form) false)))
+    (if (and (symbol? head) (not (keyword? head)) (not (inner special? head)) (= (expand form) form))
+        (let ((bound ()) (called ()) (shown ()))
+          (for (argument (rest form))
+            (if (= argument '...)
+                (set called (cons argument called)
+                     shown (cons ''... shown))
+                (let ((name (gensym :prefix 'argument)))
+                  (set bound (cons (list name argument) bound)
+                       called (cons name called)
+                       shown (cons name shown)))))
+          `(let ,(reverse bound)
+             (if (,head ,@(reverse called))
+                 ()
+                 (failed-assertion ',form (list ',head ,@(reverse shown))))
+             true))
+        `(begin
+           (if ,form () (failed-assertion ',form false))
+           true))))
 
 (fn reduce (f series start)
   (for (item series)

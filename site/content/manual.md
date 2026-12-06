@@ -963,6 +963,61 @@ A plain path is found from the directory of the file that writes it and never ab
 
 A module's file is found only when its path is written on disk exactly as the `require` writes it, letter case included. A name always reads in lower case, so `(require dice)` loads `dice.ash` and never `Dice.ash`, even on macOS and Windows, which would open either file by either name. That way a tree of modules that loads on one system loads on every other. For the same reason the names Windows keeps for its devices, `con`, `prn`, `aux`, `nul`, `com1` to `com9` and `lpt1` to `lpt9`, name no module on any system.
 
+## Testing {#testing}
+
+A test checks that your code does what you meant. [`test`](@/core-reference.md#test) defines one, and it can stand in the file of the code it checks, where it reaches even the names the file does not export. [`assert`](@/core-reference.md#assert) raises an error when a check fails:
+
+```ashly,name=dice.ash
+(require (ashly random))
+
+(export roll)
+
+(fn clamp (n)
+  (min n 6))
+
+(fn roll (rng sides)
+  (clamp (+ 1 (random:bounded rng sides))))
+
+(test clamp-keeps-faces
+  (assert (= (clamp 9) 6))
+  (assert (= (clamp 0) 1)))
+
+(test roll-stays-on-the-die
+  (let ((rng (random:rng :seed 7)))
+    (for (_ 100)
+      (assert (<= 1 (roll rng 6) 6)))))
+```
+
+`ashly test` loads the `.ash` files you name, and every one below the directories you name, or below the directory you're in when you name none. Then it runs the tests they define and prints each failure as an error prints, below the name of its test. The failed assertion shows its call again with the values it was given, so you see that `(clamp 0)` gave 0:
+
+```ashly-repl
+$ ashly test
+clamp-keeps-faces failed
+dice.ash:13:3: assertion failed: (= (clamp 0) 1), as (= 0 1)
+  in clamp-keeps-faces at dice.ash:13:3
+
+1 passed, 1 failed
+```
+
+It ends with a failing status when a test fails or a file can't be loaded, so a script or a build can tell. `-n` runs only the tests whose names hold its text, and you can give it more than once:
+
+```ashly-repl
+$ ashly test -n roll dice.ash
+1 passed
+```
+
+A test is a function of no arguments, so at the REPL you run one by calling it:
+
+```ashly-repl
+user> (test adds-up
+        (assert (= (+ 1 2) 3)))
+adds-up
+user> (adds-up)
+true
+```
+
+In Emacs, the package's `ashly-test-at-point` compiles the test at point and runs it, `ashly-test-file` loads the file and runs its tests, and `ashly-test-project` runs `ashly test` at your project's root. Each failure's place is a link to its line.
+
 ## Language Tips {#language-tips}
 
 A few habits make Ashly easier to work with. The first section covers working at the REPL while a program grows, and the second covers code that runs slower than it looks.

@@ -214,13 +214,14 @@ fn completion_offers_another_modules_exported_names_by_the_name_a_require_gave()
 }
 
 #[test]
-fn cores_text_exports_every_operator_it_defines_and_keeps_its_clock() {
+fn cores_text_exports_every_operator_it_defines_and_keeps_what_its_expansions_call() {
     let interpreter = interpreter();
     let core = interpreter.modules.iter().find(|known| &*known.name == "ashly").expect("core is a module");
     assert!(!core.operators.is_empty());
-    let kept: Vec<&str> =
+    let mut kept: Vec<&str> =
         core.operators.keys().filter(|name| !core.exports.contains(*name)).map(Symbol::name).collect();
-    assert_eq!(kept, ["clock"]);
+    kept.sort_unstable();
+    assert_eq!(kept, ["clock", "failed-assertion"]);
 }
 
 #[test]

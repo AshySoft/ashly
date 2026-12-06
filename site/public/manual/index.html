@@ -40,6 +40,7 @@
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#destructuring">Destructuring</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#methods">Methods</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#modules">Modules</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#testing">Testing</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#language-tips">Language Tips</a></li>
 </ul>
 </div>
@@ -654,6 +655,43 @@
 <p>The module path is the directory holding your packages, each a directory of its own. It is <code>ashly/modules</code> in the data directory <a href="https://ashyo-ai.github.io/ashly/standard-library/#os-dirs"><code>os:data-dir</code></a> gives, so on Linux <code>~/.local/share/ashly/modules</code> unless <code>$XDG_DATA_HOME</code> says otherwise. Set <code>ASHLY_MODULE_PATH</code> to use another directory, or name one for a single run with <code>ashly -M</code>. <a href="https://ashyo-ai.github.io/ashly/standard-library/#os-runner"><code>os:module-path</code></a> tells a script which one it has. A <code>.ash</code> file lying in the module path itself belongs to no package, so no <code>require</code> reaches it.</p>
 <p>A plain path is found from the directory of the file that writes it and never above it, so a script you download finds the files that came with it, whatever directory you run it from. The files you give <code>ashly</code> may lie anywhere, and a later one reaches an earlier one by requiring it. Text with no file, as at the <code>user</code> prompt or given with <code>-e</code>, reaches <code>ashly</code> and <code>pkg</code> modules alone. A file in the module path is named as its package's module, as <code>pkg/game/text</code>, however it is reached, and any other file by its whole path in braces, as <code>{/home/you/scripts/tool}</code>, which the prompt shows without its braces.</p>
 <p>A module's file is found only when its path is written on disk exactly as the <code>require</code> writes it, letter case included. A name always reads in lower case, so <code>(require dice)</code> loads <code>dice.ash</code> and never <code>Dice.ash</code>, even on macOS and Windows, which would open either file by either name. That way a tree of modules that loads on one system loads on every other. For the same reason the names Windows keeps for its devices, <code>con</code>, <code>prn</code>, <code>aux</code>, <code>nul</code>, <code>com1</code> to <code>com9</code> and <code>lpt1</code> to <code>lpt9</code>, name no module on any system.</p>
+<h2 id="testing"><a class="zola-anchor" href="#testing" aria-label="Anchor link for: testing">Testing</a></h2>
+<p>A test checks that your code does what you meant. <a href="https://ashyo-ai.github.io/ashly/core-reference/#test"><code>test</code></a> defines one, and it can stand in the file of the code it checks, where it reaches even the names the file does not export. <a href="https://ashyo-ai.github.io/ashly/core-reference/#assert"><code>assert</code></a> raises an error when a check fails:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="dice.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly random))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> roll)</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> clamp</span><span> (n)</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #ABC4F9;">min</span><span> n </span><span style="color: #F6AB6B;">6</span><span>))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> roll</span><span> (rng sides)</span></span>
+<span class="giallo-l"><span>  (clamp (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1</span><span> (</span><span style="color: #91A0B1;">random:</span><span>bounded rng sides))))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">test</span><span> clamp-keeps-faces</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">assert</span><span> (</span><span style="color: #ABC4F9;">=</span><span> (clamp </span><span style="color: #F6AB6B;">9</span><span>)</span><span style="color: #F6AB6B;"> 6</span><span>))</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">assert</span><span> (</span><span style="color: #ABC4F9;">=</span><span> (clamp </span><span style="color: #F6AB6B;">0</span><span>)</span><span style="color: #F6AB6B;"> 1</span><span>)))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">test</span><span> roll-stays-on-the-die</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">let</span><span> ((rng (</span><span style="color: #91A0B1;">random:</span><span>rng </span><span style="color: #ABC4F9;">:seed</span><span style="color: #F6AB6B;"> 7</span><span>)))</span></span>
+<span class="giallo-l"><span>    (</span><span style="color: #44A5FF;">for</span><span> (_ </span><span style="color: #F6AB6B;">100</span><span>)</span></span>
+<span class="giallo-l"><span>      (</span><span style="color: #44A5FF;">assert</span><span> (</span><span style="color: #ABC4F9;">&lt;=</span><span style="color: #F6AB6B;"> 1</span><span> (roll rng </span><span style="color: #F6AB6B;">6</span><span>)</span><span style="color: #F6AB6B;"> 6</span><span>)))))</span></span></code></pre>
+<p><code>ashly test</code> loads the <code>.ash</code> files you name, and every one below the directories you name, or below the directory you're in when you name none. Then it runs the tests they define and prints each failure as an error prints, below the name of its test. The failed assertion shows its call again with the values it was given, so you see that <code>(clamp 0)</code> gave 0:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly test</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">clamp-keeps-faces failed</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">dice.ash:13:3: assertion failed: (= (clamp 0) 1), as (= 0 1)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">  in clamp-keeps-faces at dice.ash:13:3</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">1 passed, 1 failed</span></span></code></pre>
+<p>It ends with a failing status when a test fails or a file can't be loaded, so a script or a build can tell. <code>-n</code> runs only the tests whose names hold its text, and you can give it more than once:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly test -n roll dice.ash</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">1 passed</span></span></code></pre>
+<p>A test is a function of no arguments, so at the REPL you run one by calling it:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">test</span><span> adds-up</span></span>
+<span class="giallo-l"><span>        (</span><span style="color: #44A5FF;">assert</span><span> (</span><span style="color: #ABC4F9;">=</span><span> (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1 2</span><span>)</span><span style="color: #F6AB6B;"> 3</span><span>)))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">adds-up</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (adds-up)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span></code></pre>
+<p>In Emacs, the package's <code>ashly-test-at-point</code> compiles the test at point and runs it, <code>ashly-test-file</code> loads the file and runs its tests, and <code>ashly-test-project</code> runs <code>ashly test</code> at your project's root. Each failure's place is a link to its line.</p>
 <h2 id="language-tips"><a class="zola-anchor" href="#language-tips" aria-label="Anchor link for: language-tips">Language Tips</a></h2>
 <p>A few habits make Ashly easier to work with. The first section covers working at the REPL while a program grows, and the second covers code that runs slower than it looks.</p>
 <h3 id="repl-development"><a class="zola-anchor" href="#repl-development" aria-label="Anchor link for: repl-development">REPL Development</a></h3>

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
-use ashly::{HostValue, Inspection, Interpreter, Opens, Origin, Part, Shown, Signatures, core_text};
+use ashly::{ErrorKind, HostValue, Inspection, Interpreter, Opens, Origin, Part, Shown, Signatures, core_text};
 
 const INTERRUPT: &str = "(:interrupt)";
 const LENGTH: usize = 8;
@@ -139,6 +139,10 @@ fn answer(interpreter: &mut Interpreter, session: &mut Session, request: &str) -
         }),
         ("expand", 4) => module.zip(text(3)).map(|(module, form)| expanded(interpreter, module, form)),
         ("completions", 3) => module.map(|module| completed(interpreter, module)),
+        ("test", 3..) => {
+            let names = parts[3..].iter().map(|name| name.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>();
+            module.zip(names).map(|(module, names)| tested(interpreter, module, &names))
+        }
         ("source", 3) => {
             text(2).map(|module| core_text(module).map(quoted).ok_or_else(|| format!("no module of core's: {module}")))
         }
@@ -311,6 +315,19 @@ fn defined(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<St
 fn expanded(interpreter: &mut Interpreter, module: &str, form: &str) -> Result<String, String> {
     interpreter.is_macro_call(module, form).map_err(|error| error.message())?;
     interpreter.expand_in(module, form).map(|expansion| quoted(&expansion)).map_err(|error| error.to_string())
+}
+
+fn tested(interpreter: &mut Interpreter, module: &str, names: &[String]) -> Result<String, String> {
+    let tests = interpreter.tests(module).map_err(|error| error.message())?;
+    let mut results = Vec::new();
+    for (name, test) in tests.iter().filter(|(name, _)| names.is_empty() || names.contains(name)) {
+        results.push(match interpreter.call_value(test, &[]) {
+            Ok(_) => format!("({})", quoted(name)),
+            Err(error) if error.kind() == ErrorKind::Stopped => return Err(error.to_string()),
+            Err(error) => format!("({} {})", quoted(name), quoted(&error.to_string())),
+        });
+    }
+    Ok(format!("({})", results.join(" ")))
 }
 
 fn completed(interpreter: &Interpreter, module: &str) -> Result<String, String> {
@@ -543,6 +560,43 @@ mod tests {
             served(&[r#"(:load 1 "src/tests/files/user1/foo.ash")"#, r#"(:completions 2 "pkg/user1/foo")"#], None);
         let own = r#"("both" :fn) ("hit" :macro) ("hits" :constant) ("same" :fn)"#;
         assert_eq!(answers[1], format!("(:ok 2 ({own}))"));
+    }
+
+    #[test]
+    fn a_modules_tests_run_by_name_or_all_answering_each_failures_error() {
+        let file = "src/tests/files/testing/dice.ash";
+        let at = format!("{}/{file}", env!("CARGO_MANIFEST_DIR").replace('\\', "/"));
+        let answers = served(
+            &[
+                &format!(r#"(:load 1 "{at}")"#),
+                &format!(r#"(:test 2 "{at}" "clamp-keeps-six" "roll-stays-in-range" "nothing")"#),
+                &format!(r#"(:test 3 "{at}")"#),
+                r#"(:entry 4 "(test passes 1) (test fails (assert (= 1 2)))")"#,
+                r#"(:test 5 "user")"#,
+                r#"(:test 6 "user" "passes" 7)"#,
+                r#"(:test 7 "{/nowhere}")"#,
+            ],
+            None,
+        );
+        let roll = format!(
+            r#"("roll-stays-in-range" "{at}:10:3: assertion failed: (<= 1 (roll 6) 6), as (<= 1 7 6)
+  in roll-stays-in-range at {at}:10:3")"#
+        );
+        assert_eq!(answers[1], format!(r#"(:ok 2 ({roll} ("clamp-keeps-six")))"#));
+        assert!(answers[2].starts_with(&format!(r#"(:ok 3 ({roll} ("clamp-keeps-six") ("checks-by-a-helper" ""#)));
+        let fails = r#"("fails" "1:29: assertion failed: (= 1 2)\n  in fails at 1:29")"#.replace("\\n", "\n");
+        assert_eq!(answers[4], format!(r#"(:ok 5 (("passes") {fails}))"#));
+        assert_eq!(answers[5], r#"(:error 6 "malformed request")"#);
+        assert_eq!(answers[6], r#"(:error 7 "not loaded: /nowhere")"#);
+    }
+
+    #[test]
+    fn a_stop_in_a_test_ends_the_request() {
+        let answers = served(
+            &[r#"(:entry 1 "(test spins (print 'go) (while true 1))")"#, r#"(:test 2 "user")"#],
+            Some("(:output \"go\n\")"),
+        );
+        assert!(answers.last().is_some_and(|answer| answer.starts_with("(:error 2 ")), "{answers:?}");
     }
 
     #[test]

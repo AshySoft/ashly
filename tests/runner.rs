@@ -158,3 +158,59 @@ fn the_server_gives_no_input_sends_standard_error_as_output_and_serves_on_after_
     ];
     assert_eq!(written(served.stdout), messages.map(framed).concat());
 }
+
+fn tested(directory: &str, arguments: &[&str]) -> Output {
+    Command::new(ASHLY).current_dir(directory).arg("test").args(arguments).output().expect("ashly runs")
+}
+
+#[test]
+fn test_loads_the_files_below_a_directory_and_runs_their_tests_showing_each_failure() {
+    let ran = tested(".", &["src/tests/files/testing"]);
+    assert_eq!(ran.status.code(), Some(1));
+    assert_eq!(written(ran.stdout), "main ran\n2 passed, 2 failed, 1 file not loaded\n");
+    let at = "src/tests/files/testing";
+    let failures = format!(
+        "{at}/sub/broken.ash:4:1: first of ()\n\n\
+         roll-stays-in-range failed\n\
+         {at}/dice.ash:10:3: assertion failed: (<= 1 (roll 6) 6), as (<= 1 7 6)\n  \
+         in roll-stays-in-range at {at}/dice.ash:10:3\n\n\
+         checks-by-a-helper failed\n\
+         {at}/dice.ash:16:3: assertion failed: (= n 2), as (= 7 2)\n  \
+         in checked at {at}/dice.ash:16:3, reached by tail calls, the last at {at}/dice.ash:19:3\n\n"
+    );
+    assert_eq!(written(ran.stderr), failures);
+}
+
+#[test]
+fn test_without_a_path_walks_the_working_directory_and_n_runs_the_tests_whose_names_hold_a_text() {
+    let ran = tested("src/tests/files/testing", &["-n", "CLAMP", "-n", "from-main"]);
+    assert_eq!(
+        (ran.status.code(), written(ran.stdout)),
+        (Some(1), "main ran\n2 passed, 1 file not loaded\n".to_owned())
+    );
+    let one = tested("src/tests/files/testing", &["-n", "clamp", "dice.ash"]);
+    assert_eq!(
+        (one.status.code(), written(one.stdout), written(one.stderr)),
+        (Some(0), "1 passed\n".to_owned(), String::new())
+    );
+    let none = tested("src/tests/files/testing", &["-n", "nothing", "dice.ash", "main.ash", "dice.ash"]);
+    assert_eq!((none.status.code(), written(none.stdout)), (Some(0), "main ran\nno tests\n".to_owned()));
+}
+
+#[test]
+fn test_refuses_a_path_naming_nothing_or_no_ash_file_before_anything_loads() {
+    let missing = tested("src/tests/files/testing", &["dice.ash", "nope.ash"]);
+    assert_eq!((missing.status.code(), written(missing.stdout)), (Some(1), String::new()));
+    assert!(written(missing.stderr).starts_with("nope.ash: "));
+    let text = tested("src/tests/files/testing", &["dice.ash", "notes.txt"]);
+    assert_eq!((text.status.code(), written(text.stderr)), (Some(1), "notes.txt: not an .ash file\n".to_owned()));
+}
+
+#[test]
+fn an_exit_in_a_test_ends_the_run_with_its_status_and_no_counts() {
+    let exits = ran(&["test", "src/tests/files/exits.ash"], "");
+    assert_eq!(
+        (exits.status.code(), written(exits.stdout), written(exits.stderr)),
+        (Some(4), String::new(), String::new())
+    );
+}

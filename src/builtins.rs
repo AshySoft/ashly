@@ -7,7 +7,7 @@ use std::slice;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::analyzer::{elements, items};
+use crate::analyzer::{RESERVED, elements, items};
 use crate::bits::{self, Direction, Logic};
 use crate::code::Code;
 use crate::error::{self, ErrorKind, Fault, home};
@@ -56,6 +56,7 @@ pub(crate) enum Builtin {
     Fill,
     Into,
     Keyable,
+    Special,
     Walker,
     VectorOf,
     VectorType,
@@ -212,6 +213,7 @@ impl Builtin {
             "into" => Self::Into,
             "distinct" => Self::Distinct,
             "key?" => Self::Keyable,
+            "special?" => Self::Special,
             "walker" => Self::Walker,
             "rows" => Self::Rows,
             "literal" => Self::Literal,
@@ -827,6 +829,7 @@ pub(crate) fn compute(
         (Builtin::Fill, [name, count, value]) => filled(name, count, value, symbols),
         (Builtin::Into, [into]) => empty_into(into),
         (Builtin::Keyable, [value]) => Ok(truth(value.is_key())),
+        (Builtin::Special, [Value::Symbol(name)]) => Ok(truth(name.is_core() && RESERVED.contains(&name.name()))),
         (Builtin::Walker, [series, fallback]) => walker(series, fallback),
         (Builtin::VectorOf, [name @ Value::Symbol(_), records @ ..]) => of_records(name, records, symbols),
         (Builtin::VectorOf, [element, numbers @ ..]) => made(element, numbers),

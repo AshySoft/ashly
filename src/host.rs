@@ -190,6 +190,19 @@ impl Interpreter {
         Ok(expansion?.to_string())
     }
 
+    pub fn tests(&self, module: &str) -> Result<Vec<(String, HostValue)>, Error> {
+        let home = self.entered(module)? as usize;
+        let functions = self.modules[home].tests.iter().filter_map(|name| {
+            let function = self.operators.get(name)?;
+            Some((name.name().to_owned(), self.given(Value::Function(Rc::clone(function)))))
+        });
+        Ok(functions.collect())
+    }
+
+    pub fn is_loaded(&self, module: &str) -> bool {
+        self.modules.iter().any(|known| *known.name == *module && known.is_loaded())
+    }
+
     pub(crate) fn entered(&self, module: &str) -> Result<u32, Error> {
         let found = self.modules.iter().position(|known| *known.name == *module && known.loaded);
         let found = found.ok_or_else(|| unplaced(Fault::NotEntered(culprit(shown_module(module)))))?;

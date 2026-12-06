@@ -67,6 +67,7 @@ mod symbols;
 mod tables;
 mod tail;
 mod temporary;
+mod testing;
 mod type_groups;
 mod typecase;
 mod url;
