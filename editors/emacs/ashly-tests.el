@@ -301,7 +301,11 @@
   (should (eq (ashly-tests-face-at "(record (point :maker new) x)" "new") 'ashly-definition-face))
   (should (eq (ashly-tests-face-at "(record (point :maker new) x)" ":maker") 'font-lock-builtin-face))
   (should (eq (ashly-tests-face-at "(fn (x) x)" "fn") 'font-lock-keyword-face))
-  (should-not (ashly-tests-face-at "(fn (x) x)" "x")))
+  (should-not (ashly-tests-face-at "(fn (x) x)" "x"))
+  (should (eq (ashly-tests-face-at "(test rolls (assert true))" "test") 'font-lock-keyword-face))
+  (should (eq (ashly-tests-face-at "(test rolls (assert true))" "rolls") 'ashly-definition-face))
+  (should (eq (ashly-tests-face-at "(test rolls (assert true))" "assert") 'font-lock-keyword-face))
+  (should (equal (ashly-tests-faces-of "(test rolls 1) (rolls)" "rolls") '(ashly-definition-face nil))))
 
 (ert-deftest ashly-highlights-the-name-fn-refers-to-as-after-a-hash-and-quote ()
   (dolist (name '("twice" "first" "os:time" "int64-max" "true"))
@@ -322,6 +326,7 @@
   (dolist (text '("(fn twice (x)\n  (* x 2))"
                   "(fn (x)\n  x)"
                   "(method hit ([a orc])\n  1)"
+                  "(test rolls\n  (assert true))"
                   "(record point\n  x\n  (y :default 0))"
                   "(let ((a 1)\n      (b 2))\n  (+ a b))"
                   "(for (x xs)\n  (print x))"
@@ -953,6 +958,74 @@
         (should (string-suffix-p "; ashly ended\n" (buffer-string)))
         (should-error (ashly-inspector-back) :type 'user-error)
         (kill-buffer)))))
+
+(ert-deftest ashly-a-test-forms-name-is-read-after-test-or-cores-prefix ()
+  (dolist (case '(("(test rolls 1)" . "rolls") ("(base:test rolls\n 1)" . "rolls") ("(fn rolls () 1)") ("(test)")))
+    (ashly-tests-with-text (concat "(shadow (fn) :as base)\n" (car case))
+      (forward-line 1)
+      (should (equal (ashly--test-name (point)) (cdr case))))))
+
+(defun ashly-tests-said (connection command)
+  "Call COMMAND, then wait until CONNECTION has no request waiting.
+Gives the last message shown meanwhile."
+  (let ((said nil))
+    (cl-letf (((symbol-function 'message)
+               (lambda (format &rest arguments)
+                 (setq said (substring-no-properties (apply #'format-message format arguments))))))
+      (funcall command)
+      (let ((deadline (+ (float-time) 5)))
+        (while (and (> (hash-table-count (ashly--connection-pending connection)) 0) (< (float-time) deadline))
+          (accept-process-output (ashly--connection-process connection) 0.02))))
+    said))
+
+(defconst ashly-tests-tested
+  "(test adds\n  (assert (= (+ 1 2) 3)))\n\n(test breaks\n  (assert (= (+ 1 1) 3)))\n"
+  "A file of one passing test and one failing test.")
+
+(ert-deftest ashly-the-test-at-point-and-a-files-tests-run-and-failures-go-to-their-places ()
+  (ashly-tests-running
+    (with-temp-file (expand-file-name "user1/tested.ash" ashly-tests-root)
+      (insert ashly-tests-tested))
+    (ashly-tests-visiting "user1/tested.ash"
+      (search-forward "assert")
+      (should (equal (ashly-tests-said connection #'ashly-test-at-point) "1 passed"))
+      (search-forward "breaks")
+      (should (equal (ashly-tests-said connection #'ashly-test-at-point) "0 passed, 1 failed"))
+      (goto-char (point-max))
+      (insert "(fn other () 1)\n")
+      (search-backward "other")
+      (should-error (ashly-test-at-point) :type 'user-error)
+      (should (equal (ashly-tests-said connection #'ashly-test-file) "1 passed, 1 failed")))
+    (with-current-buffer "*ashly tests*"
+      (let ((file (expand-file-name "user1/tested.ash" ashly-tests-root)))
+        (should (equal (buffer-string)
+                       (format "breaks failed\n%s:5:3: assertion failed: (= (+ 1 1) 3), as (= 2 3)\n  in breaks at %s:5:3\n\n1 passed, 1 failed\n"
+                               file file)))
+        (goto-char (point-min))
+        (compilation-next-error 1)
+        (should (looking-at (regexp-quote file)))
+        (let ((place (compilation--message->loc (get-text-property (point) 'compilation-message))))
+          (should (equal (caar (compilation--loc->file-struct place)) file))
+          (should (equal (compilation--loc->line place) 5))))
+      (kill-buffer))))
+
+(ert-deftest ashly-a-projects-tests-run-in-a-buffer-of-their-own ()
+  (ashly-tests-running
+    (with-temp-file (expand-file-name "user1/tested.ash" ashly-tests-root)
+      (insert ashly-tests-tested))
+    (ashly-tests-visiting "user1/tested.ash"
+      (ashly-test-project))
+    (with-current-buffer "*ashly test*"
+      (let ((deadline (+ (float-time) 10)))
+        (while (and (get-buffer-process (current-buffer)) (< (float-time) deadline))
+          (accept-process-output nil 0.05)))
+      (should (eq major-mode 'ashly-tests-mode))
+      (should (string-match-p "^user1/tested.ash:5:3: assertion failed" (buffer-string)))
+      (should (string-match-p "^1 passed, 1 failed$" (buffer-string)))
+      (goto-char (point-min))
+      (compilation-next-error 1)
+      (should (looking-at "user1/tested.ash:5:3"))
+      (kill-buffer))))
 
 (provide 'ashly-tests)
 ;;; ashly-tests.el ends here

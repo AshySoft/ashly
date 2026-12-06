@@ -23,6 +23,7 @@
 
 (require 'cl-lib)
 (require 'comint)
+(require 'compile)
 (require 'lisp-mode)
 (require 'pp)
 (require 'project)
@@ -90,12 +91,12 @@ A process already running keeps what it was started with until a restart."
   "Special forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-defining-forms
-  '("const" "fn" "macro" "method" "record" "type-group")
+  '("const" "fn" "macro" "method" "record" "test" "type-group")
   "Defining forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-core-macros
-  '("and" "compose" "dec" "inc" "once-only" "or" "partial" "produce" "time" "typecase" "until"
-    "with-gensyms")
+  '("and" "assert" "compose" "dec" "inc" "once-only" "or" "partial" "produce" "time" "typecase"
+    "until" "with-gensyms")
   "Macros of core, kept current by the ashly names check.")
 
 (defconst ashly-core-functions
@@ -141,6 +142,7 @@ A process already running keeps what it was started with until a restart."
     ("any?" "(any? function series)")
     ("append" "(append sequence value...)")
     ("ascii?" "(ascii? string)")
+    ("assert" "(assert form)")
     ("backquote" "(backquote form)")
     ("begin" "(begin form more...)")
     ("bits:*" "(bits:* integer...)")
@@ -397,6 +399,7 @@ A process already running keeps what it was started with until a restart."
     ("take" "(take series count)")
     ("take-until" "(take-until function series)")
     ("take-while" "(take-while function series)")
+    ("test" "(test name form more...)")
     ("time" "(time form)")
     ("title-case" "(title-case string)")
     ("trim" "(trim string :of false :start true :end true)")
@@ -478,7 +481,7 @@ The ashly names check keeps them current.")
   "A regular expression matching a `shadow' form, its `:as' name in group 1.")
 
 (defconst ashly--definition
-  (concat "\\(?:\\(?:\\(?3:fn\\)\\|macro\\|method\\|record\\)[ \t\n]+\\(?1:" ashly--name "\\)"
+  (concat "\\(?:\\(?:\\(?3:fn\\)\\|macro\\|method\\|record\\|test\\)[ \t\n]+\\(?1:" ashly--name "\\)"
           "\\|record[ \t\n]+([ \t\n]*\\(?2:" ashly--name "\\)"
           "\\(?:[ \t\n]+:maker[ \t\n]+\\(?1:" ashly--name "\\)\\)?[ \t\n]*)\\)")
   "A regular expression matching a definition after its parenthesis and prefix.
@@ -768,7 +771,7 @@ the part of a binding it is: `params', `binding', `bindings', `function',
   (eq (ashly--inner (ashly--context position)) 'code))
 
 (defconst ashly--definition-form
-  (concat "(" ashly--module-prefix "?\\(fn\\|macro\\|method\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
+  (concat "(" ashly--module-prefix "?\\(fn\\|macro\\|method\\|test\\)\\_>[ \t\n]+\\(" ashly--name "\\)")
   "A regular expression matching a function's definition and its name.")
 
 (defconst ashly--constant-form
@@ -854,7 +857,7 @@ follows it are one expression.")
 ;;;; Indentation
 
 (defconst ashly-indent-specs
-  '(("fn" . defun) ("macro" . defun) ("method" . defun)
+  '(("fn" . defun) ("macro" . defun) ("method" . defun) ("test" . defun)
     ("record" . 1) ("type-group" . 1) ("let" . 1) ("flet" . 1) ("for" . 1) ("while" . 1)
     ("until" . 1) ("block" . 1) ("case" . 1) ("typecase" . 1) ("with-gensyms" . 1) ("once-only" . 1)
     ("begin" . 0) ("defer" . 0))
@@ -1474,6 +1477,107 @@ Until the answer comes, completion asks the process for nothing."
          (module (ashly--file-module)))
     (ashly--request connection (list :in-module module))
     (pop-to-buffer (ashly--connection-buffer connection))))
+
+;;;; Tests
+
+(defconst ashly--test-places
+  (let ((place "\\(\\(?:[A-Za-z]:\\)?[^ \t\n:][^:\n]*\\.ash\\):\\([0-9]+\\):\\([0-9]+\\)"))
+    `((ashly-error ,(concat "^" place ": ") 1 2 3 2)
+      (ashly-frame ,(concat "^  in .*? at " place) 1 2 3 0)))
+  "How `ashly-tests-mode' finds the places of an error and of its frames.")
+
+(define-derived-mode ashly-tests-mode compilation-mode "ashly tests"
+  "A buffer of ashly's failed tests, each place in it a link to its file."
+  (setq-local compilation-error-regexp-alist-alist
+              (append ashly--test-places compilation-error-regexp-alist-alist))
+  (setq-local compilation-error-regexp-alist (mapcar #'car ashly--test-places)))
+
+(defun ashly--test-counts (passed failed)
+  "The counts `ashly test' prints for PASSED and FAILED tests."
+  (cond ((= 0 passed failed) "no tests")
+        ((= failed 0) (format "%d passed" passed))
+        (t (format "%d passed, %d failed" passed failed))))
+
+(defun ashly--show-tests (connection results)
+  "Show RESULTS of a `:test' request of CONNECTION.
+The counts go to the echo area, and the failures to `*ashly tests*'."
+  (let* ((failures (seq-filter #'cdr results))
+         (counts (ashly--test-counts (- (length results) (length failures)) (length failures))))
+    (if (null failures)
+        (message "%s" counts)
+      (let ((buffer (get-buffer-create "*ashly tests*")))
+        (with-current-buffer buffer
+          (unless (derived-mode-p 'ashly-tests-mode)
+            (ashly-tests-mode))
+          (setq default-directory (ashly--connection-root connection))
+          (let ((inhibit-read-only t))
+            (erase-buffer)
+            (dolist (failure failures)
+              (insert (car failure) " failed\n" (cadr failure) "\n\n"))
+            (insert counts "\n"))
+          (goto-char (point-min)))
+        (setq next-error-last-buffer buffer)
+        (display-buffer buffer)
+        (message "%s" (propertize counts 'face 'error))))))
+
+(defun ashly--run-tests (connection module names)
+  "Run the tests NAMES of MODULE in CONNECTION's ashly, all of them for nil."
+  (cl-incf (ashly--connection-running connection))
+  (ashly--send connection `(:test ,module ,@names)
+               (lambda (ok value)
+                 (cl-decf (ashly--connection-running connection))
+                 (if ok (ashly--show-tests connection value) (ashly--report nil value)))))
+
+(defun ashly--then-run-tests (connection request module names)
+  "Send REQUEST to CONNECTION, then run the tests NAMES of MODULE if it succeeds."
+  (cl-incf (ashly--connection-running connection))
+  (ashly--send connection request
+               (lambda (ok value)
+                 (cl-decf (ashly--connection-running connection))
+                 (if ok (ashly--run-tests connection module names) (ashly--report nil value)))))
+
+(defun ashly--test-name (start)
+  "The name the `test' form at START defines, or nil when it is none."
+  (save-excursion
+    (goto-char start)
+    (and (looking-at (concat "(\\(" ashly--name "\\)[ \t\n]+\\(" ashly--name "\\)"))
+         (equal (or (ashly--after-core-prefix (match-string-no-properties 1)) (match-string-no-properties 1))
+                "test")
+         (match-string-no-properties 2))))
+
+(defun ashly-test-at-point ()
+  "Compile the `test' form at point at its place, then run that test."
+  (interactive)
+  (let* ((connection (ashly--live-connection))
+         (module (ashly--file-module))
+         (bounds (ashly--top-level-bounds))
+         (start (car bounds))
+         (name (or (ashly--test-name start) (user-error "Not a test"))))
+    (pulse-momentary-highlight-region start (cdr bounds))
+    (ashly--then-run-tests connection
+                           (list :compile module (line-number-at-pos start t)
+                                 (1+ (- start (save-excursion (goto-char start) (line-beginning-position))))
+                                 (buffer-substring-no-properties start (cdr bounds)))
+                           module (list name))))
+
+(defun ashly-test-file ()
+  "Save the visited file when changed, load it into ashly and run its tests."
+  (interactive)
+  (let* ((connection (ashly--live-connection))
+         (module (ashly--file-module)))
+    (when (buffer-modified-p)
+      (save-buffer))
+    (ashly--then-run-tests connection (list :load module) module nil)))
+
+(defun ashly-test-project ()
+  "Run `ashly test' at the project's root in the buffer `*ashly test*'."
+  (interactive)
+  (let ((default-directory (ashly--root)))
+    (compilation-start (mapconcat #'shell-quote-argument
+                                  `(,ashly-program ,@(and ashly-core-frames '("--core-frames")) "test")
+                                  " ")
+                       #'ashly-tests-mode
+                       (lambda (_) "*ashly test*"))))
 
 ;;;; Inspector
 
