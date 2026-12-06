@@ -1,5 +1,6 @@
 mod formatting;
 mod interrupt;
+mod linting;
 mod repl;
 mod server;
 mod terminal;
@@ -29,6 +30,7 @@ const DISASSEMBLE: &str = "--disassemble";
 const FORMAT: &str = "fmt";
 const HELP: &str = "--help";
 const HELP_SHORT: &str = "-h";
+const LINT: &str = "lint";
 const PASSED: &str = "--";
 const REPL: &str = "--repl";
 const MODULE_PATH: &str = "--module-path";
@@ -47,9 +49,9 @@ const USAGE: &str = "Usage:
   ashly [options] --server [-- <argument>...]
   ashly [-M <directory>] [--core-frames] test [-n <text>]... [<path>...] [-- <argument>...]
   ashly fmt [--check] [<path>...]
+  ashly [-M <directory>] lint [<path>...]
   ashly --version | --help";
-const ABOUT: &str =
-    "ashly runs Ashly scripts and their tests, lays out their source, gives you a REPL, or serves your editor.";
+const ABOUT: &str = "ashly runs Ashly scripts and their tests, lays out and checks their source, gives you a REPL, or serves your editor.";
 const OPTIONS: &str = "Options:
   -e <forms>                     Run the forms as text of the user module
   --repl                         Read entries at a prompt once the files and texts have loaded
@@ -74,6 +76,10 @@ the working directory when none are, then runs the tests they define.
 fmt lays out the .ash files given, and those below the directories given, in
 place, or lays out standard input on standard output when no path is given.
 
+lint loads the .ash files as test finds them, running only their definitions,
+and prints each warning of unused names, hidden core names, unreachable forms
+and calls with the wrong number of arguments.
+
 Environment:
   ASHLY_MODULE_PATH  The module path when -M names none, else ashly/modules in
                      your data directory, as ~/.local/share/ashly/modules on Linux";
@@ -81,6 +87,7 @@ Environment:
 enum Command {
     Run(Program),
     Test(Program, Testing),
+    Lint(Program, Vec<(String, String)>),
     Format(Formatting),
     Help,
 }
@@ -166,6 +173,11 @@ fn started() -> Result<String, Failure> {
             let mut interpreter = interpreter(&program);
             interrupt::ends_on_another(interpreter.stop_flag());
             return testing::run(&mut interpreter, &testing);
+        }
+        Command::Lint(program, files) => {
+            let mut interpreter = interpreter(&program);
+            interrupt::ends_on_another(interpreter.stop_flag());
+            return linting::run(&mut interpreter, &files);
         }
         Command::Format(formatting) => return formatting::run(&formatting),
         Command::Help => return Ok(help()),
@@ -297,6 +309,29 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                 }
                 testing = Some((names, paths));
                 break;
+            }
+            LINT if given.is_empty() => {
+                if disassembles || core_frames || converses || serves {
+                    return Err(usage("lint takes only -M before it"));
+                }
+                let mut paths = Vec::new();
+                while let Some(word) = next()? {
+                    match word.as_str() {
+                        HELP | HELP_SHORT => return Ok(Command::Help),
+                        VERSION => return Err(usage("--version stands alone")),
+                        _ if word.len() > 1 && word.starts_with('-') => {
+                            return Err(usage(&format!("unknown option: {word}")));
+                        }
+                        _ => paths.push(word),
+                    }
+                }
+                let module_path = match named {
+                    Some(named) => Some(named),
+                    None => ashly::module_path(variable)?,
+                };
+                let (sources, mode) = (Vec::new(), Mode::Run);
+                let program = Program { disassembles, core_frames, script, mode, module_path, sources, arguments };
+                return Ok(Command::Lint(program, testing::files(&paths)?));
             }
             FORMAT if given.is_empty() => {
                 if disassembles || core_frames || converses || serves || named.is_some() {
@@ -461,6 +496,7 @@ mod tests {
             Command::Run(program) => Ok(program),
             Command::Test(..) => Err("test".to_owned()),
             Command::Format(_) => Err("fmt".to_owned()),
+            Command::Lint(..) => Err("lint".to_owned()),
             Command::Help => Err("help".to_owned()),
         }
     }
@@ -571,6 +607,8 @@ mod tests {
             (&["-M", "a", "fmt"], "fmt takes no option before it"),
             (&["fmt", "--core-frames"], "unknown option: --core-frames"),
             (&["fmt", "--version"], "--version stands alone"),
+            (&["--core-frames", "lint"], "lint takes only -M before it"),
+            (&["lint", "-n", "a"], "unknown option: -n"),
         ] {
             assert_eq!(ran(arguments), Err(usage(wrong)), "{arguments:?}");
         }

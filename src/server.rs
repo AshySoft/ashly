@@ -20,6 +20,7 @@ struct Session {
     showing: usize,
     sent: usize,
     error: Option<HostValue>,
+    compiled: Option<(i64, String)>,
 }
 
 pub(crate) struct Served {
@@ -37,6 +38,7 @@ pub(crate) fn serve_on(
     served: &Served,
 ) -> io::Result<()> {
     interpreter.keep_history();
+    interpreter.warn();
     let output = Rc::new(RefCell::new(output));
     let printing = Rc::clone(&output);
     interpreter.print_on_screen(move |text| printed_out(&printing, text));
@@ -59,6 +61,14 @@ pub(crate) fn serve_on(
         let mut output = output.borrow_mut();
         if interpreter.prompt_module() != module {
             send(&mut *output, &format!("(:module {})", quoted(interpreter.prompt_module())))?;
+        }
+        let warnings = interpreter.warnings();
+        if let Some((id, module)) = session.compiled.take() {
+            let warned = warnings.iter().filter(|warning| warning.module() == module).map(|warning| {
+                let at = warning.position();
+                format!("({} {} {})", at.line, at.column, quoted(warning.message()))
+            });
+            send(&mut *output, &format!("(:warnings {id} ({}))", warned.collect::<Vec<_>>().join(" ")))?;
         }
         send(&mut *output, &reply)?;
     }
@@ -124,9 +134,13 @@ fn answer(interpreter: &mut Interpreter, session: &mut Session, request: &str) -
             Some(Ok("()".to_owned()))
         }
         ("in-module", 3) => module.map(|module| switched(interpreter, module)),
-        ("load", 3) => text(2).map(|file| loaded(interpreter, file)),
+        ("load", 3) => text(2).map(|file| {
+            session.compiled = Some((id, interpreter.module_of(file)));
+            loaded(interpreter, file)
+        }),
         ("compile", 6) => match (module, number(3), number(4), text(5)) {
             (Some(module), Some(line), Some(column), Some(text)) => {
+                session.compiled = Some((id, module.to_owned()));
                 Some(printed(interpreter.load_at(module, line, column, text).map_err(|error| error.to_string())))
             }
             _ => None,
@@ -374,6 +388,11 @@ mod tests {
     use super::{Served, receive, send, serve_on};
 
     fn served(requests: &[&str], interrupted: Option<&str>) -> Vec<String> {
+        let answers = served_with_warnings(requests, interrupted);
+        answers.into_iter().filter(|answer| !answer.starts_with("(:warnings ")).collect()
+    }
+
+    fn served_with_warnings(requests: &[&str], interrupted: Option<&str>) -> Vec<String> {
         let (input, mut asking) = io::pipe().expect("a pipe for requests");
         let (mut answering, output) = io::pipe().expect("a pipe for answers");
         let requests: Vec<String> = requests.iter().map(ToString::to_string).collect();
@@ -506,6 +525,29 @@ mod tests {
         assert_eq!(answers[0], "(:ok 1 \"late\")");
         assert_eq!(answers[1..3], [format!("(:module {module:?})"), format!("(:ok 2 {module:?})")]);
         assert!(answers[3].starts_with("(:error 3 \"cannot load nope.ash: "), "{}", answers[3]);
+    }
+
+    #[test]
+    fn a_load_or_a_compile_sends_the_warnings_of_its_file_before_its_answer() {
+        let at = "src/tests/files/linting";
+        let answers = served_with_warnings(
+            &[
+                &format!(r#"(:load 1 "{at}/helper.ash")"#),
+                &format!(r#"(:compile 2 "{at}/helper.ash" 9 1 "(fn yell (x) (let ((y 1)) x))")"#),
+                r#"(:entry 3 "(let ((z 1)) 2)")"#,
+            ],
+            None,
+        );
+        assert_eq!(
+            answers,
+            [
+                r#"(:warnings 1 ((4 9 "unused local: unused")))"#,
+                r#"(:ok 1 "shout")"#,
+                r#"(:warnings 2 ((9 20 "unused local: y")))"#,
+                r#"(:ok 2 "yell")"#,
+                r#"(:ok 3 ("2" 0))"#
+            ]
+        );
     }
 
     #[test]

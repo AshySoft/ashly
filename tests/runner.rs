@@ -256,3 +256,29 @@ fn fmt_without_a_path_lays_out_standard_input_on_standard_output() {
     let refused = ran(&["fmt"], "\n(f");
     assert_eq!((refused.status.code(), written(refused.stderr)), (Some(1), "2:1: unclosed list\n".to_owned()));
 }
+
+#[test]
+fn lint_loads_files_running_only_their_definitions_and_prints_each_warning_with_its_place() {
+    let linted = ran(&["lint", "src/tests/files/linting"], "");
+    let at = "src/tests/files/linting";
+    assert_eq!(
+        (linted.status.code(), written(linted.stdout), written(linted.stderr)),
+        (
+            Some(1),
+            format!(
+                "{at}/helper.ash:4:9: unused local: unused\n\
+                 {at}/main.ash:1:1: unused require: os\n\
+                 {at}/main.ash:4:11: unused local: punctuation\n\
+                 {at}/main.ash:7:15: wrong number of arguments: greet\n"
+            ),
+            format!("{at}/broken.ash:1:7: unclosed list\n\n")
+        )
+    );
+    let main = Command::new(ASHLY).current_dir(at).args(["lint", "main.ash"]).output().expect("ashly runs");
+    assert_eq!(written(main.stdout).lines().next(), Some("main.ash:1:1: unused require: os"));
+    let clean = ran(&["lint", "src/tests/files/testing/dice.ash"], "");
+    assert_eq!(
+        (clean.status.code(), written(clean.stdout), written(clean.stderr)),
+        (Some(0), String::new(), String::new())
+    );
+}

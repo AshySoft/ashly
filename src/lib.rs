@@ -17,6 +17,7 @@ mod host;
 mod http;
 mod inspect;
 mod lanes;
+mod lint;
 mod liveness;
 mod mappings;
 mod methods;
@@ -57,6 +58,7 @@ pub use embedding::{Arguments, HostValue, Raised};
 pub use error::{Error, ErrorKind, Frame, Position};
 pub use host::{Origin, Signatures};
 pub use inspect::{Inspection, Line, Opens, Part};
+pub use lint::Warning;
 pub use modules::{BUILTIN_MODULES, core_text, shown_module};
 pub use places::{data_dir, module_path};
 pub use printer::Shown;
@@ -80,6 +82,7 @@ use files::{Module, Unit};
 use globals::Globals;
 use hash::ByAddress;
 use host::Definition;
+use lint::Warned;
 use modules::{BITS, CORE, FILE, HTTP, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, URL, USER, WEBSOCKET};
 use outside::Outside;
 use places::ModulePath;
@@ -126,6 +129,8 @@ pub struct Interpreter {
     definitions: HashMap<Symbol, Vec<Definition>>,
     end: Symbol,
     id: u64,
+    warned: Option<Vec<Warned>>,
+    lints: bool,
 }
 
 impl Interpreter {
@@ -163,6 +168,8 @@ impl Interpreter {
             definitions: HashMap::new(),
             end: Symbol::fresh("end"),
             id,
+            warned: None,
+            lints: false,
         };
         for module in [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY] {
             interpreter.add_module(module, Arc::default());
@@ -350,7 +357,7 @@ impl Interpreter {
 
     fn load_forms(&mut self, source: u32, text: &str, depth: usize, file: bool) -> Result<Value, Error> {
         let reader = Reader::new(text, source).keeping_history(self.history.is_some());
-        self.load_read(if file { reader.past_shebang() } else { reader }, source, depth)
+        self.load_read(if file { reader.past_shebang().whole() } else { reader }, source, depth)
     }
 
     fn load_read(&mut self, reader: Reader, source: u32, depth: usize) -> Result<Value, Error> {
@@ -373,6 +380,13 @@ impl Interpreter {
             }
         }
         let _viewing = Viewing::new(Some(self.view(source)));
+        if reader.is_whole() && self.warned.is_some() && !error::is_core(source) {
+            for (name, at) in mem::take(&mut self.unit.required) {
+                if !reader.prefixes.contains(&name) {
+                    self.warn_at(at, &lint::Lint::UnusedRequire(name));
+                }
+            }
+        }
         self.keep_promises(source)?;
         last.ok_or_else(|| Fault::NoForms.at(Position::start(source)))
     }

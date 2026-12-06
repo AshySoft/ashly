@@ -51,6 +51,7 @@ pub(crate) struct Unit {
     pub(crate) names: HashSet<String>,
     pub(crate) begun: bool,
     pub(crate) shadowed: bool,
+    pub(crate) required: Vec<(String, Position)>,
 }
 
 impl Module {

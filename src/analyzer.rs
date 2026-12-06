@@ -8,6 +8,7 @@ use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, Fault, Position, home, is_core};
 use crate::files::wanted;
 use crate::host::Defined;
+use crate::lint::{Lint, defines, leaves};
 use crate::methods::{Signature, Wanted, alike};
 use crate::modules;
 use crate::numbers::is_negative;
@@ -17,6 +18,7 @@ use crate::record::{BYTES_LIMIT, Constructor, Fallback, Field, Held, Plan, Type,
 use crate::table::Table;
 use crate::value::{CORE_HOME, Cons, Float, Inside, Spot, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
+use crate::vm::accepts;
 
 pub(crate) const RESERVED: [&str; 25] = [
     "quote",
@@ -136,6 +138,13 @@ pub(crate) struct Local {
     pub(crate) owner: usize,
     pub(crate) captured: Cell<bool>,
     pub(crate) slot: Cell<usize>,
+    watched: Option<Rc<Watched>>,
+}
+
+struct Watched {
+    name: Symbol,
+    at: Position,
+    used: Cell<bool>,
 }
 
 pub(crate) struct Group {
@@ -165,7 +174,13 @@ pub(crate) struct Binding {
     pub(crate) at: Position,
 }
 
-type Visible = (Symbol, Rc<Group>, usize);
+struct Visible {
+    name: Symbol,
+    group: Rc<Group>,
+    member: usize,
+    watched: Option<Rc<Watched>>,
+    arity: Option<(usize, bool)>,
+}
 
 pub(crate) struct Lambda {
     pub(crate) name: Option<Symbol>,
@@ -209,6 +224,12 @@ pub(crate) struct Parts {
     pub(crate) names: Box<[Symbol]>,
     pub(crate) defaulted: bool,
     pub(crate) locals: Box<[(Rc<Local>, Node)]>,
+}
+
+impl Callee {
+    pub(crate) fn is_error(&self) -> bool {
+        matches!(self, Self::Builtin(Builtin::Error, _))
+    }
 }
 
 impl Parameters {
@@ -258,6 +279,8 @@ pub(crate) struct Analyzer<'a> {
     made: usize,
     depth: usize,
     trusted: Vec<HashSet<*const ()>>,
+    watched: Vec<Rc<Watched>>,
+    writing: bool,
 }
 
 impl Shape {
@@ -285,6 +308,8 @@ impl<'a> Analyzer<'a> {
             made: 0,
             depth,
             trusted: Vec::new(),
+            watched: Vec::new(),
+            writing: false,
         }
     }
 
@@ -328,6 +353,7 @@ impl<'a> Analyzer<'a> {
 
     fn require(&mut self, cell: &Cons, at: Position) -> Analysis<Value> {
         let parts: Vec<&Value> = items(&cell.rest).collect();
+        let written = self.trusts(std::ptr::from_ref(cell).cast());
         let (path, given) = match parts.as_slice() {
             [path] => (*path, None),
             [path, Value::Keyword(key), Value::Symbol(name)] if key.name() == "as" => (*path, Some(name.name())),
@@ -345,6 +371,9 @@ impl<'a> Analyzer<'a> {
         let loaded = self.interpreter.load_once(&module, file, at, self.depth)?;
         self.depth -= 1;
         self.interpreter.module_mut(self.source).shorts.give(name, home(loaded));
+        if written {
+            self.interpreter.unit.required.push((name.to_owned(), at));
+        }
         Ok(Value::True)
     }
 
@@ -408,6 +437,15 @@ impl<'a> Analyzer<'a> {
     fn run(&mut self, form: &Value, at: Position) -> Analysis<Value> {
         self.interpreter.unit.begun = true;
         let node = self.form(form, at, Place::TopLevel)?;
+        for watched in mem::take(&mut self.watched) {
+            if !watched.used.get() {
+                self.interpreter.warn_at(watched.at, &Lint::UnusedLocal(culprit(&watched.name)));
+            }
+        }
+        if self.interpreter.lints && !is_core(self.source) && !defines(&node) {
+            self.interpreter.compile(&node);
+            return Ok(Value::Empty);
+        }
         let code = self.interpreter.compile(&node);
         drop(node);
         Ok(self.interpreter.run(code)?)
@@ -459,7 +497,12 @@ impl<'a> Analyzer<'a> {
         let kind = match form {
             Value::Symbol(_) if form.is_dots() => return fail(Fault::Misplaced(DOTS), at),
             Value::Symbol(name) => match self.variable(name) {
-                Variable::Local(local) => Kind::Local(local, Cell::new(false)),
+                Variable::Local(local) => {
+                    if let Some(watched) = &local.watched {
+                        watched.used.set(true);
+                    }
+                    Kind::Local(local, Cell::new(false))
+                }
                 Variable::Global(name) => match self.interpreter.constant(&name) {
                     Some(value) => Kind::Constant(value),
                     None => return fail(Fault::UndefinedVariable(culprit(&name)), at),
@@ -501,15 +544,48 @@ impl<'a> Analyzer<'a> {
     }
 
     fn local(&mut self, name: Symbol) -> Rc<Local> {
-        let local =
-            Rc::new(Local { name: name.clone(), owner: self.function, captured: Cell::new(false), slot: Cell::new(0) });
+        self.watched_local(name, None)
+    }
+
+    fn watched_local(&mut self, name: Symbol, watched: Option<Rc<Watched>>) -> Rc<Local> {
+        let (owner, captured, slot) = (self.function, Cell::new(false), Cell::new(0));
+        let local = Rc::new(Local { name: name.clone(), owner, captured, slot, watched });
         self.locals.push((name, Rc::clone(&local)));
         local
     }
 
+    fn bound(&mut self, name: Symbol, at: Position) -> Rc<Local> {
+        let watched = self.watch(&name, at);
+        if watched.is_some() && name.is_core() && self.interpreter.constant(&name).is_some() {
+            self.interpreter.warn_at(at, &Lint::Hides(culprit(&name)));
+        }
+        self.watched_local(name, watched)
+    }
+
+    fn watch(&mut self, name: &Symbol, at: Position) -> Option<Rc<Watched>> {
+        if !self.writing || !self.warns() || name.name() == IGNORED {
+            return None;
+        }
+        let watched = Rc::new(Watched { name: name.clone(), at, used: Cell::new(false) });
+        self.watched.push(Rc::clone(&watched));
+        Some(watched)
+    }
+
+    fn warns(&self) -> bool {
+        self.interpreter.warned.is_some() && !is_core(self.source)
+    }
+
+    fn written(&self, form: &Value) -> bool {
+        match form {
+            Value::Cons(cell) => self.trusts(Rc::as_ptr(cell).cast()),
+            Value::Table(table) => self.trusts(Rc::as_ptr(table).cast()),
+            _ => self.trusted.is_empty(),
+        }
+    }
+
     fn expand(&mut self, cell: &Cons, at: Position) -> Analysis<Option<Value>> {
         let Value::Symbol(name) = &cell.first else { return Ok(None) };
-        if cell.is_shorthand() || self.functions.iter().any(|(local, ..)| local == name) {
+        if cell.is_shorthand() || self.functions.iter().any(|visible| visible.name == *name) {
             return Ok(None);
         }
         let Some(function) = self.interpreter.macros.get(name) else { return Ok(None) };
@@ -538,8 +614,9 @@ impl<'a> Analyzer<'a> {
         let form = self.special_form(cell, operator).unwrap_or("call");
         misplaced(cell, form, at, place)?;
         let parts: Vec<&Value> = items(&cell.rest).collect();
+        let written = self.trusts(std::ptr::from_ref(cell).cast());
         let kind = match form {
-            "call" => self.call(operator, &parts, at),
+            "call" => self.call(operator, &parts, at, written),
             _ => self.special(form, &parts, at, place),
         };
         self.depth -= 1;
@@ -604,19 +681,19 @@ impl<'a> Analyzer<'a> {
         }
         let made = Callee::Builtin(Builtin::VectorOf, self.interpreter.symbols.core(VECTOR));
         let arguments: Vec<&Value> = iter::once(element).chain(numbers.iter().copied()).collect();
-        self.call_to(|_| Ok(made), &arguments, at)
+        self.call_to(|_| Ok(made), &arguments, at, false)
     }
 
-    fn call(&mut self, operator: &Symbol, arguments: &[&Value], at: Position) -> Analysis<Kind> {
+    fn call(&mut self, operator: &Symbol, arguments: &[&Value], at: Position, written: bool) -> Analysis<Kind> {
         if let [Value::Symbol(name), arguments @ ..] = arguments
             && is_core(self.source)
             && operator.home().and_then(|home| u32::try_from(home).ok()).is_some_and(is_core)
             && operator.name() == INNER
         {
             let inner = Callee::Builtin(Builtin::inner(name.name()), name.clone());
-            return self.call_to(|_| Ok(inner), arguments, at);
+            return self.call_to(|_| Ok(inner), arguments, at, false);
         }
-        self.call_to(|analyzer| Ok(analyzer.callee(operator)), arguments, at)
+        self.call_to(|analyzer| Ok(analyzer.callee(operator)), arguments, at, written)
     }
 
     fn call_to(
@@ -624,10 +701,14 @@ impl<'a> Analyzer<'a> {
         callee: impl FnOnce(&mut Self) -> Analysis<Callee>,
         arguments: &[&Value],
         at: Position,
+        written: bool,
     ) -> Analysis<Kind> {
         if !arguments.iter().any(|argument| argument.is_dots()) {
             let arguments = self.body(arguments, at, Place::Inner)?;
             let callee = callee(self)?;
+            if written && self.warns() {
+                self.counted(&callee, arguments.len(), at);
+            }
             let folded = self.folded(&callee, &arguments).map(Kind::Constant);
             return Ok(folded.unwrap_or_else(|| Kind::Call(Box::new(callee), arguments)));
         }
@@ -663,9 +744,35 @@ impl<'a> Analyzer<'a> {
         compute(*builtin, name, &arguments, &mut self.interpreter.symbols).ok()
     }
 
+    fn counted(&mut self, callee: &Callee, count: usize, at: Position) {
+        let (takes, name) = match callee {
+            Callee::Builtin(builtin, name) if builtin.options() => {
+                (builtin.arity().is_none_or(|(least, _)| count >= least), name.clone())
+            }
+            Callee::Builtin(builtin, name) => (builtin.takes(count), name.clone()),
+            Callee::Global(name) => (self.interpreter.takes(name, count), name.clone()),
+            Callee::Local(group, member) => {
+                let found = self
+                    .functions
+                    .iter()
+                    .rev()
+                    .find(|visible| Rc::ptr_eq(&visible.group, group) && visible.member == *member);
+                let Some(visible) = found else { return };
+                let takes = visible.arity.is_none_or(|(required, more)| accepts(required, more, count));
+                (takes, visible.name.clone())
+            }
+        };
+        if !takes {
+            self.interpreter.warn_at(at, &Lint::Count(culprit(&name)));
+        }
+    }
+
     fn callee(&self, name: &Symbol) -> Callee {
-        if let Some((_, group, member)) = self.functions.iter().rev().find(|(local, ..)| local == name) {
-            return Callee::Local(Rc::clone(group), *member);
+        if let Some(visible) = self.functions.iter().rev().find(|visible| visible.name == *name) {
+            if let Some(watched) = &visible.watched {
+                watched.used.set(true);
+            }
+            return Callee::Local(Rc::clone(&visible.group), visible.member);
         }
         match name.builtin() {
             Some(builtin) => Callee::Builtin(builtin, name.clone()),
@@ -678,7 +785,7 @@ impl<'a> Analyzer<'a> {
             return None;
         }
         let form = RESERVED.into_iter().find(|&reserved| reserved == operator.name())?;
-        let local = !cell.is_shorthand() && self.functions.iter().any(|(local, ..)| local == operator);
+        let local = !cell.is_shorthand() && self.functions.iter().any(|visible| visible.name == *operator);
         (!local).then_some(form)
     }
 
@@ -696,6 +803,7 @@ impl<'a> Analyzer<'a> {
         let body = self.body(forms, at, place);
         let opened = self.bodies.pop().expect("a body is open");
         let body = body?;
+        self.reached(forms, &body);
         if !opened.deferred {
             return Ok(body);
         }
@@ -703,6 +811,16 @@ impl<'a> Analyzer<'a> {
             block.nonlocal.set(true);
         }
         Ok(Box::new([Node { at, kind: Kind::Region(body) }]))
+    }
+
+    fn reached(&mut self, forms: &[&Value], body: &[Node]) {
+        if !self.warns() {
+            return;
+        }
+        let Some(left) = body.iter().position(leaves).filter(|&left| left + 1 < body.len()) else { return };
+        if self.written(forms[left]) && self.written(forms[left + 1]) {
+            self.interpreter.warn_at(body[left + 1].at, &Lint::Unreachable(culprit(forms[left + 1])));
+        }
     }
 
     fn defer(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
@@ -769,7 +887,9 @@ impl<'a> Analyzer<'a> {
         let parts = written(clause).unwrap_or_default();
         let &[values, ref body @ ..] = parts.as_slice() else { return malformed("case", at) };
         let Some(values) = case_values(values).filter(|_| !body.is_empty()) else { return malformed("case", at) };
-        Ok((values, self.body(body, at, Place::Inner)?))
+        let nodes = self.body(body, at, Place::Inner)?;
+        self.reached(body, &nodes);
+        Ok((values, nodes))
     }
 
     fn begin(&mut self, body: &[&Value], at: Position) -> Analysis<Kind> {
@@ -842,13 +962,20 @@ impl<'a> Analyzer<'a> {
 
     fn binding(&mut self, binding: &Value, at: Position, form: &'static str) -> Analysis<Binding> {
         let Some(&[target, value]) = written(binding).as_deref() else { return malformed(form, at) };
+        let writing = self.written(binding);
         if matches!(target, Value::Cons(_) | Value::Table(_)) {
             let value = self.form(value, at, Place::Inner)?;
-            return Ok(Binding { target: self.target(target, at, &mut HashSet::new())?, value, at });
+            let outer = mem::replace(&mut self.writing, writing);
+            let target = self.target(target, at, &mut HashSet::new());
+            self.writing = outer;
+            return Ok(Binding { target: target?, value, at });
         }
         let name = name(target, at)?;
         let value = self.form(value, at, Place::Inner)?;
-        Ok(Binding { target: Target::Name(self.local(name)), value, at })
+        let outer = mem::replace(&mut self.writing, writing);
+        let local = self.bound(name, at);
+        self.writing = outer;
+        Ok(Binding { target: Target::Name(local), value, at })
     }
 
     fn flet(&mut self, parts: &[&Value], at: Position, place: Place) -> Analysis<Kind> {
@@ -882,6 +1009,7 @@ impl<'a> Analyzer<'a> {
         at: Position,
     ) -> Analysis<Vec<Definition<'v>>> {
         let list = self.place(functions, at);
+        let writing = self.written(functions);
         let Some(functions) = written(functions) else { return malformed("flet", list) };
         let mut names = HashSet::new();
         let mut definitions = Vec::with_capacity(functions.len());
@@ -894,10 +1022,24 @@ impl<'a> Analyzer<'a> {
             if !names.insert(name.clone()) {
                 return fail(Fault::NamedTwice(culprit(&name)), at);
             }
-            self.functions.push((name.clone(), Rc::clone(group), member));
+            let outer = mem::replace(&mut self.writing, writing);
+            let watched = self.watch(&name, at);
+            self.writing = outer;
+            if watched.is_some() && name.is_core() && self.is_cores_operator(&name) {
+                self.interpreter.warn_at(at, &Lint::Hides(culprit(&name)));
+            }
+            let (group, arity) = (Rc::clone(group), arity(parts[1]));
+            self.functions.push(Visible { name: name.clone(), group, member, watched, arity });
             definitions.push((name, parts, at));
         }
         Ok(definitions)
+    }
+
+    fn is_cores_operator(&mut self, name: &Symbol) -> bool {
+        RESERVED.contains(&name.name())
+            || name.builtin().is_some()
+            || self.interpreter.macros.contains_key(name)
+            || self.interpreter.function(name).is_some()
     }
 
     fn block(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
@@ -1489,7 +1631,11 @@ impl<'a> Analyzer<'a> {
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
         let (locals, blocks) = (self.locals.len(), self.blocks.len());
         let listed = parameters.clone();
-        let parameters = self.parameters(parameters, at, &mut HashSet::new(), Shape::Parameters)?;
+        let written = self.written(parameters);
+        let writing = mem::replace(&mut self.writing, written);
+        let parameters = self.parameters(parameters, at, &mut HashSet::new(), Shape::Parameters);
+        self.writing = writing;
+        let parameters = parameters?;
         let (name, written) = name.unzip();
         let block = written.map(|written| self.open_block(written));
         let body = self.bodied(body, at, Place::Inner)?;
@@ -1547,7 +1693,7 @@ impl<'a> Analyzer<'a> {
             return Ok(Target::List(parameters));
         }
         let name = parameter_name(parameter, at, names)?;
-        Ok(Target::Name(self.local(name)))
+        Ok(Target::Name(self.bound(name, at)))
     }
 
     fn table_pattern(&mut self, table: &Table, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Target> {
@@ -1584,7 +1730,7 @@ impl<'a> Analyzer<'a> {
     ) -> Analysis<Rc<Local>> {
         let Value::Symbol(_) = parameter else { return malformed(shape.label(), at) };
         let name = parameter_name(parameter, at, names)?;
-        Ok(self.local(name))
+        Ok(self.bound(name, at))
     }
 
     fn key(&mut self, keyword: &Symbol, default: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Key> {
@@ -1596,6 +1742,20 @@ impl<'a> Analyzer<'a> {
         let default = self.form(default, at, Place::Inner)?;
         Ok(Key { local: self.local(name), keyword: keyword.clone(), default, parts: None })
     }
+}
+
+fn arity(parameters: &Value) -> Option<(usize, bool)> {
+    let parameters = written(parameters)?;
+    let mut left = parameters.into_iter().peekable();
+    let (mut required, mut more) = (0, false);
+    while let Some(parameter) = left.next_if(|next| !matches!(next, Value::Keyword(_))) {
+        if parameter.is_dots() || left.next_if(|next| next.is_dots()).is_some() {
+            more = true;
+        } else {
+            required += 1;
+        }
+    }
+    Some((required, more || left.peek().is_some()))
 }
 
 fn fail<T>(kind: Fault, at: Position) -> Analysis<T> {

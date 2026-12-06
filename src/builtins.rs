@@ -354,6 +354,22 @@ impl Builtin {
         })
     }
 
+    pub(crate) fn options(self) -> bool {
+        matches!(
+            self,
+            Self::Error
+                | Self::Pad
+                | Self::Split
+                | Self::Log
+                | Self::Arctangent
+                | Self::Shift(_)
+                | Self::Rotate(_)
+                | Self::Wide
+                | Self::BitField
+                | Self::BitString
+        )
+    }
+
     pub(crate) fn takes(self, count: usize) -> bool {
         self.arity().is_none_or(|(least, most)| least <= count && most.is_none_or(|most| most >= count))
     }

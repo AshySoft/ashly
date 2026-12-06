@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::error::{Error, Fault, PROMPT, Position, home};
@@ -30,6 +31,8 @@ pub(crate) struct Reader<'a> {
     open: Vec<Open>,
     history: bool,
     streams: bool,
+    whole: bool,
+    pub(crate) prefixes: HashSet<String>,
 }
 
 struct Open {
@@ -54,7 +57,8 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn starting(text: &'a str, position: Position) -> Self {
-        Self { text, offset: 0, position, open: Vec::new(), history: false, streams: false }
+        let prefixes = HashSet::new();
+        Self { text, offset: 0, position, open: Vec::new(), history: false, streams: false, whole: false, prefixes }
     }
 
     #[must_use]
@@ -69,6 +73,16 @@ impl<'a> Reader<'a> {
             self.offset = self.text.find('\n').unwrap_or(self.text.len());
         }
         self
+    }
+
+    #[must_use]
+    pub(crate) fn whole(mut self) -> Self {
+        self.whole = true;
+        self
+    }
+
+    pub(crate) fn is_whole(&self) -> bool {
+        self.whole
     }
 
     #[must_use]
@@ -376,8 +390,11 @@ impl<'a> Reader<'a> {
                 ("true", _) => return Ok(Value::True),
                 ("false", _) => return Ok(Value::False),
                 (_, None) => return Ok(Value::Symbol(modules::plain(symbols, modules, home(at.source), &name))),
-                (_, Some(parts @ (_, plain))) if is_symbol(plain) => {
+                (_, Some(parts @ (prefix, plain))) if is_symbol(plain) => {
                     let found = modules::qualified(symbols, modules, home(at.source), parts, &name);
+                    if found.is_ok() {
+                        self.prefixes.insert(prefix.to_owned());
+                    }
                     return found.map(Value::Symbol).map_err(|fault| fault.at(at));
                 }
                 _ => Fault::Unreadable(culprit(token)),

@@ -42,6 +42,7 @@
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#modules">Modules</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#testing">Testing</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#formatting">Formatting</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#linting">Linting</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#language-tips">Language Tips</a></li>
 </ul>
 </div>
@@ -760,6 +761,36 @@
 </ul>
 <p>A form too wide for its line breaks from the outside in, so its outer lines break before the forms inside it do. Quoted lists and vectors are data, so they keep the line breaks you gave them and only wrap a line that gets too wide.</p>
 <p>With no file named, <code>ashly fmt</code> lays out standard input and writes the result on standard output, which is how an editor uses it. In Emacs, <code>ashly-format-buffer</code> lays out the buffer and keeps your place in it. A file whose parentheses or strings don't close is left as it is, and the error says where.</p>
+<h2 id="linting"><a class="zola-anchor" href="#linting" aria-label="Anchor link for: linting">Linting</a></h2>
+<p><code>ashly lint</code> finds mistakes that would only show up when the code runs, or never. This file has four:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="shapes.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly math))</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly random))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> area</span><span> (shape width height)</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">case</span><span> shape</span></span>
+<span class="giallo-l"><span>    (square (</span><span style="color: #ABC4F9;">*</span><span> width width))</span></span>
+<span class="giallo-l"><span>    (circle (</span><span style="color: #ABC4F9;">*</span><span style="color: #91A0B1;"> math:</span><span>pi width width))))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> describe</span><span> (shape width)</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">let</span><span> ((size (area shape width)))</span></span>
+<span class="giallo-l"><span>    (</span><span style="color: #44A5FF;">return</span><span> describe (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">&gt;</span><span> size </span><span style="color: #F6AB6B;">100</span><span>) &#39;big &#39;small))</span></span>
+<span class="giallo-l"><span>    (</span><span style="color: #ABC4F9;">print</span><span> size)))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">print</span><span> (describe &#39;circle </span><span style="color: #F6AB6B;">3</span><span>))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly lint shapes.ash</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">shapes.ash:2:1: unused require: random</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">shapes.ash:4:10: unused local: height</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">shapes.ash:10:15: wrong number of arguments: area</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">shapes.ash:12:5: unreachable form: (print size)</span></span></code></pre>
+<p>It warns of:</p>
+<ul>
+<li>A local that nothing reads, such as a parameter, a <a href="https://ashyo-ai.github.io/ashly/core-reference/#let"><code>let</code></a> or <a href="https://ashyo-ai.github.io/ashly/core-reference/#for"><code>for</code></a> name or a local function. Setting a local doesn't count as using it. Name a value you mean to ignore <code>_</code>, as in <code>(fn (problem _) ...)</code>. Keyword parameters are left alone, since callers pass them by name.</li>
+<li>A <a href="https://ashyo-ai.github.io/ashly/core-reference/#require"><code>require</code></a> whose module the file never names.</li>
+<li>A local function named like one of core's, which hides core's for the rest of its scope, and a local named like one of core's constants.</li>
+<li>A form that can never run, because the form before it always leaves its body through <a href="https://ashyo-ai.github.io/ashly/core-reference/#return"><code>return</code></a> or <a href="https://ashyo-ai.github.io/ashly/core-reference/#error"><code>error</code></a>.</li>
+<li>A call with a number of arguments its function can't take.</li>
+</ul>
+<p>To see inside your macros and know how many arguments each function takes, <code>ashly lint</code> loads your files. It runs only the forms that define something, such as <code>fn</code>, <code>macro</code>, <code>const</code> and <code>record</code>, and compiles the rest without running them. That's why the <code>print</code> at the end of <code>shapes.ash</code> printed nothing, and why linting a script never does the script's work. It takes the paths <code>ashly test</code> takes, and it ends with a failing status when it finds anything.</p>
+<p>In Emacs, loading a file with <code>,cl</code> or compiling a form with <code>,ef</code> marks its warnings on the code through Flymake, when <code>flymake-mode</code> is on.</p>
 <h2 id="language-tips"><a class="zola-anchor" href="#language-tips" aria-label="Anchor link for: language-tips">Language Tips</a></h2>
 <p>A few habits make Ashly easier to work with. The first section covers working at the REPL while a program grows, and the second covers code that runs slower than it looks.</p>
 <h3 id="repl-development"><a class="zola-anchor" href="#repl-development" aria-label="Anchor link for: repl-development">REPL Development</a></h3>

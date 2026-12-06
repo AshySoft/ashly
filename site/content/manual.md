@@ -1108,6 +1108,47 @@ A form too wide for its line breaks from the outside in, so its outer lines brea
 
 With no file named, `ashly fmt` lays out standard input and writes the result on standard output, which is how an editor uses it. In Emacs, `ashly-format-buffer` lays out the buffer and keeps your place in it. A file whose parentheses or strings don't close is left as it is, and the error says where.
 
+## Linting {#linting}
+
+`ashly lint` finds mistakes that would only show up when the code runs, or never. This file has four:
+
+```ashly,name=shapes.ash
+(require (ashly math))
+(require (ashly random))
+
+(fn area (shape width height)
+  (case shape
+    (square (* width width))
+    (circle (* math:pi width width))))
+
+(fn describe (shape width)
+  (let ((size (area shape width)))
+    (return describe (if (> size 100) 'big 'small))
+    (print size)))
+
+(print (describe 'circle 3))
+```
+
+```ashly-repl
+$ ashly lint shapes.ash
+shapes.ash:2:1: unused require: random
+shapes.ash:4:10: unused local: height
+shapes.ash:10:15: wrong number of arguments: area
+shapes.ash:12:5: unreachable form: (print size)
+```
+
+It warns of:
+
+- A local that nothing reads, such as a parameter, a [`let`](@/core-reference.md#let) or [`for`](@/core-reference.md#for) name or a local function. Setting a local doesn't count as using it. Name a value you mean to ignore `_`, as in `(fn (problem _) ...)`. Keyword parameters are left alone, since callers pass them by name.
+- A [`require`](@/core-reference.md#require) whose module the file never names.
+- A local function named like one of core's, which hides core's for the rest of its scope, and a local named like one of core's constants.
+- A form that can never run, because the form before it always leaves its body through [`return`](@/core-reference.md#return) or [`error`](@/core-reference.md#error).
+- A call with a number of arguments its function can't take.
+
+To see inside your macros and know how many arguments each function takes, `ashly lint` loads your files. It runs only the forms that define something, such as `fn`, `macro`, `const` and `record`, and compiles the rest without running them. That's why the `print` at the end of `shapes.ash` printed nothing, and why linting a script never does the script's work. It takes the paths `ashly test` takes, and it ends with a failing status when it finds anything.
+
+In Emacs, loading a file with `,cl` or compiling a form with `,ef` marks its warnings on the code through Flymake, when `flymake-mode` is on.
+
 ## Language Tips {#language-tips}
 
 A few habits make Ashly easier to work with. The first section covers working at the REPL while a program grows, and the second covers code that runs slower than it looks.

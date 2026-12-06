@@ -7,6 +7,7 @@ use crate::modules::USER;
 use crate::printer::{Culprit, culprit, listed as listing};
 use crate::value::{Function, Symbol, Symbols, Value};
 use crate::vector::Item;
+use crate::vm::accepts;
 
 const MOST_KNOWN: usize = 64;
 pub(crate) const SITE_KINDS: usize = 4;
@@ -111,6 +112,11 @@ impl Method {
 impl Methods {
     pub(crate) fn count(&self) -> usize {
         self.count
+    }
+
+    pub(crate) fn takes(&self, count: usize) -> bool {
+        count >= self.count
+            && self.held.iter().any(|method| accepts(method.function.code.required, method.function.code.more, count))
     }
 
     pub(crate) fn add(&mut self, method: Method, loaded: &[Signature]) -> Result<(), Clash> {

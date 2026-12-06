@@ -115,7 +115,7 @@ fn counted(passed: usize, failed: usize, unloaded: usize) -> String {
     }
 }
 
-fn stopped(error: &Error) -> Result<(), Failure> {
+pub(crate) fn stopped(error: &Error) -> Result<(), Failure> {
     match error.exit_status() {
         Some(status) => Err(Failure::Exit(status)),
         None if error.kind() == ErrorKind::Stopped => Err(Failure::Interrupted(error.to_string())),

@@ -27,6 +27,7 @@ mod inlined_records;
 mod inspect;
 mod kinds;
 mod layout;
+mod lint;
 mod lists;
 mod literals;
 mod load;

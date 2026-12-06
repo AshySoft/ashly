@@ -2131,7 +2131,7 @@ fn unfit(code: &Code, kind: Fault) -> Fault {
     }
 }
 
-fn accepts(required: usize, more: bool, count: usize) -> bool {
+pub(crate) fn accepts(required: usize, more: bool, count: usize) -> bool {
     count == required || (more && count > required)
 }
 
