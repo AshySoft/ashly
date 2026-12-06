@@ -24,6 +24,7 @@
 (require 'cl-lib)
 (require 'comint)
 (require 'compile)
+(require 'flymake)
 (require 'lisp-mode)
 (require 'pp)
 (require 'project)
@@ -969,7 +970,7 @@ core's form of that name."
 
 (cl-defstruct (ashly--connection (:constructor ashly--make-connection) (:copier nil))
   root process buffer prompt inspector
-  (pending (make-hash-table)) (next 0) (module "user") (inbox "") busy (running 0))
+  (pending (make-hash-table)) (marking (make-hash-table)) (next 0) (module "user") (inbox "") busy (running 0))
 
 (defvar ashly--connections nil
   "The connections to running ashly processes, one for each project root.")
@@ -1069,6 +1070,7 @@ It is the current project's root, else `default-directory'."
     (`(:ok ,id ,value) (ashly--answer connection id t value))
     (`(:error ,id ,text) (ashly--answer connection id nil text))
     (`(:output ,text) (ashly--repl-insert connection (ashly--outside-code text) 'ashly-repl-output-face))
+    (`(:warnings ,id ,warnings) (ashly--mark connection id warnings))
     (`(:module ,module)
      (setf (ashly--connection-module connection) module)
      (ashly--repl-reprompt connection))))
@@ -1502,7 +1504,7 @@ Until the answer comes, completion asks the process for nothing."
          (module (ashly--file-module)))
     (when (buffer-modified-p)
       (save-buffer))
-    (ashly--run connection (list :load module))))
+    (ashly--watch connection (ashly--run connection (list :load module)) nil)))
 
 (defun ashly--top-level-bounds ()
   "The start and end of the top-level form at or after point."
@@ -1523,10 +1525,12 @@ Until the answer comes, completion asks the process for nothing."
          (bounds (ashly--top-level-bounds))
          (start (car bounds)))
     (pulse-momentary-highlight-region start (cdr bounds))
-    (ashly--run connection
-                (list :compile module (line-number-at-pos start t)
-                      (1+ (- start (save-excursion (goto-char start) (line-beginning-position))))
-                      (buffer-substring-no-properties start (cdr bounds))))))
+    (ashly--watch connection
+                  (ashly--run connection
+                              (list :compile module (line-number-at-pos start t)
+                                    (1+ (- start (save-excursion (goto-char start) (line-beginning-position))))
+                                    (buffer-substring-no-properties start (cdr bounds))))
+                  bounds)))
 
 (defun ashly-sync ()
   "Switch the REPL to the visited file's module and show it."
@@ -1535,6 +1539,51 @@ Until the answer comes, completion asks the process for nothing."
          (module (ashly--file-module)))
     (ashly--request connection (list :in-module module))
     (pop-to-buffer (ashly--connection-buffer connection))))
+
+;;;; Warnings
+
+(defvar-local ashly--warnings nil
+  "The warnings of the buffer's code, each its start and end markers and text.")
+
+(defun ashly--watch (connection id bounds)
+  "Mark in the current buffer the warnings CONNECTION sends for request ID.
+BOUNDS are the start and end of the form it compiled, or nil for the
+whole buffer, whose earlier warnings the new ones replace."
+  (puthash id (cons (current-buffer) (and bounds (cons (copy-marker (car bounds)) (copy-marker (cdr bounds) t))))
+           (ashly--connection-marking connection)))
+
+(defun ashly--mark (connection id warnings)
+  "Keep WARNINGS for the buffer request ID of CONNECTION compiled.
+Each is a line, a column and a text."
+  (pcase (gethash id (ashly--connection-marking connection))
+    (`(,buffer . ,bounds)
+     (remhash id (ashly--connection-marking connection))
+     (when (buffer-live-p buffer)
+       (with-current-buffer buffer
+         (setq ashly--warnings
+               (seq-remove (pcase-lambda (`(,start ,end ,_))
+                             (when (or (not bounds) (and (>= start (car bounds)) (< start (cdr bounds))))
+                               (set-marker start nil)
+                               (set-marker end nil)
+                               t))
+                           ashly--warnings))
+         (pcase-dolist (`(,line ,column ,text) warnings)
+           (when-let* ((region (flymake-diag-region buffer line column)))
+             (push (list (copy-marker (car region)) (copy-marker (cdr region)) text) ashly--warnings)))
+         (when bounds
+           (set-marker (car bounds) nil)
+           (set-marker (cdr bounds) nil))
+         (when (bound-and-true-p flymake-mode)
+           (flymake-start)))))))
+
+(defun ashly-flymake (report &rest _)
+  "Give REPORT the warnings of the buffer's last load and its compiles since."
+  (funcall report
+           (mapcar (pcase-lambda (`(,start ,end ,text))
+                     (flymake-make-diagnostic (current-buffer) (marker-position start)
+                                              (max (marker-position end) (1+ (marker-position start)))
+                                              :warning text))
+                   ashly--warnings)))
 
 ;;;; Tests
 
@@ -2129,6 +2178,7 @@ The candidates are of the category `ashly-name', matched by `flex'."
   (add-hook 'xref-backend-functions #'ashly--xref-backend nil t)
   (add-hook 'eldoc-documentation-functions #'ashly-eldoc-function nil t)
   (add-hook 'completion-at-point-functions #'ashly-completion-at-point nil t)
+  (add-hook 'flymake-diagnostic-functions #'ashly-flymake nil t)
   (ashly--macrostep-setup))
 
 ;;;###autoload

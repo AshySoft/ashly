@@ -1035,6 +1035,50 @@ Gives the last message shown meanwhile."
           (should (equal (compilation--loc->line place) 5))))
       (kill-buffer))))
 
+(defun ashly-tests-diagnostics ()
+  "The text and position of each warning `ashly-flymake' reports in the buffer."
+  (let (reported)
+    (ashly-flymake (lambda (diagnostics) (setq reported diagnostics)))
+    (sort (mapcar (lambda (diagnostic)
+                    (list (flymake-diagnostic-text diagnostic) (flymake-diagnostic-beg diagnostic)))
+                  reported)
+          (lambda (one other) (< (cadr one) (cadr other))))))
+
+(ert-deftest ashly-warnings-of-a-load-replace-the-buffers-and-a-compiles-those-in-its-form ()
+  (let ((connection (ashly--make-connection)))
+    (ashly-tests-with-text "(fn f (a b) a)\n(fn g (c d) c)\n"
+      (ashly--watch connection 1 nil)
+      (ashly--mark connection 1 '((1 7 "unused local: b") (2 7 "unused local: d")))
+      (should (equal (ashly-tests-diagnostics) '(("unused local: b" 7) ("unused local: d" 22))))
+      (ashly--watch connection 2 '(16 . 30))
+      (ashly--mark connection 2 nil)
+      (should (equal (ashly-tests-diagnostics) '(("unused local: b" 7))))
+      (goto-char (point-min))
+      (insert "\n")
+      (should (equal (ashly-tests-diagnostics) '(("unused local: b" 8))))
+      (ashly--watch connection 3 nil)
+      (ashly--mark connection 3 nil)
+      (should-not (ashly-tests-diagnostics)))))
+
+(ert-deftest ashly-a-load-and-a-compile-mark-their-warnings-on-the-code ()
+  (ashly-tests-running
+    (with-temp-file (expand-file-name "user1/linted.ash" ashly-tests-root)
+      (insert "(fn f (a b)\n  a)\n"))
+    (ashly-tests-visiting "user1/linted.ash"
+      (let ((settled (lambda ()
+                       (let ((deadline (+ (float-time) 5)))
+                         (while (and (> (ashly--connection-running connection) 0) (< (float-time) deadline))
+                           (accept-process-output (ashly--connection-process connection) 0.02))))))
+        (ashly-load-file)
+        (funcall settled)
+        (should (equal (ashly-tests-diagnostics) '(("unused local: b" 7))))
+        (goto-char (point-max))
+        (insert "(fn g (c) (let ((d 1)) c))\n")
+        (backward-char 2)
+        (ashly-compile-defun)
+        (funcall settled)
+        (should (equal (ashly-tests-diagnostics) '(("unused local: b" 7) ("unused local: d" 34))))))))
+
 (ert-deftest ashly-a-projects-tests-run-in-a-buffer-of-their-own ()
   (ashly-tests-running
     (with-temp-file (expand-file-name "user1/tested.ash" ashly-tests-root)
