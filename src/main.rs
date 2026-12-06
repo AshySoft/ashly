@@ -1,3 +1,4 @@
+mod formatting;
 mod interrupt;
 mod repl;
 mod server;
@@ -13,6 +14,7 @@ use std::{env, fs, panic, thread};
 use ashly::{ErrorKind, HostValue, Input, Interpreter, Shown};
 use mimalloc::MiMalloc;
 
+use formatting::Formatting;
 use repl::Console;
 use server::Served;
 use testing::Testing;
@@ -21,8 +23,10 @@ use testing::Testing;
 static ALLOCATOR: MiMalloc = MiMalloc;
 
 const DEPTH_LIMIT: usize = 100_000;
+const CHECK: &str = "--check";
 const CORE_FRAMES: &str = "--core-frames";
 const DISASSEMBLE: &str = "--disassemble";
+const FORMAT: &str = "fmt";
 const HELP: &str = "--help";
 const HELP_SHORT: &str = "-h";
 const PASSED: &str = "--";
@@ -42,8 +46,10 @@ const USAGE: &str = "Usage:
   ashly [options] (<file.ash> | -e <forms> | --repl)... --script <file> [<argument>...]
   ashly [options] --server [-- <argument>...]
   ashly [-M <directory>] [--core-frames] test [-n <text>]... [<path>...] [-- <argument>...]
+  ashly fmt [--check] [<path>...]
   ashly --version | --help";
-const ABOUT: &str = "ashly runs Ashly scripts and their tests, gives you a REPL, or serves your editor.";
+const ABOUT: &str =
+    "ashly runs Ashly scripts and their tests, lays out their source, gives you a REPL, or serves your editor.";
 const OPTIONS: &str = "Options:
   -e <forms>                     Run the forms as text of the user module
   --repl                         Read entries at a prompt once the files and texts have loaded
@@ -55,6 +61,7 @@ const OPTIONS: &str = "Options:
   --version                      Print the version of ashly
   -h, --help                     Print this help
   -n <text>                      After test, run only the tests whose names hold <text>
+  --check                        After fmt, list the files it would change in place of changing them
   -- <argument>...               Pass the words after it to the scripts, which os:arguments gives
 
 Files and -e texts load in the order given, and --repl may stand anywhere among
@@ -64,6 +71,9 @@ script run as a program begins with the line #!/usr/bin/env -S ashly --script
 test loads the .ash files given, and those below the directories given or below
 the working directory when none are, then runs the tests they define.
 
+fmt lays out the .ash files given, and those below the directories given, in
+place, or lays out standard input on standard output when no path is given.
+
 Environment:
   ASHLY_MODULE_PATH  The module path when -M names none, else ashly/modules in
                      your data directory, as ~/.local/share/ashly/modules on Linux";
@@ -71,6 +81,7 @@ Environment:
 enum Command {
     Run(Program),
     Test(Program, Testing),
+    Format(Formatting),
     Help,
 }
 
@@ -156,6 +167,7 @@ fn started() -> Result<String, Failure> {
             interrupt::ends_on_another(interpreter.stop_flag());
             return testing::run(&mut interpreter, &testing);
         }
+        Command::Format(formatting) => return formatting::run(&formatting),
         Command::Help => return Ok(help()),
     };
     match program.mode {
@@ -285,6 +297,24 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                 }
                 testing = Some((names, paths));
                 break;
+            }
+            FORMAT if given.is_empty() => {
+                if disassembles || core_frames || converses || serves || named.is_some() {
+                    return Err(usage("fmt takes no option before it"));
+                }
+                let (mut check, mut paths) = (false, Vec::new());
+                while let Some(word) = next()? {
+                    match word.as_str() {
+                        HELP | HELP_SHORT => return Ok(Command::Help),
+                        CHECK => check = true,
+                        VERSION => return Err(usage("--version stands alone")),
+                        _ if word.len() > 1 && word.starts_with('-') => {
+                            return Err(usage(&format!("unknown option: {word}")));
+                        }
+                        _ => paths.push(word),
+                    }
+                }
+                return Ok(Command::Format(Formatting { check, paths }));
             }
             PASSED => {
                 arguments.extend(words);
@@ -430,6 +460,7 @@ mod tests {
         match read(words, variable)? {
             Command::Run(program) => Ok(program),
             Command::Test(..) => Err("test".to_owned()),
+            Command::Format(_) => Err("fmt".to_owned()),
             Command::Help => Err("help".to_owned()),
         }
     }
@@ -536,6 +567,10 @@ mod tests {
             (&["test", "--core-frames"], "unknown option: --core-frames"),
             (&["test", "a", "-n"], "-n needs a text after it"),
             (&["test", "--version"], "--version stands alone"),
+            (&["--repl", "fmt"], "fmt takes no option before it"),
+            (&["-M", "a", "fmt"], "fmt takes no option before it"),
+            (&["fmt", "--core-frames"], "unknown option: --core-frames"),
+            (&["fmt", "--version"], "--version stands alone"),
         ] {
             assert_eq!(ran(arguments), Err(usage(wrong)), "{arguments:?}");
         }
@@ -544,7 +579,14 @@ mod tests {
     #[test]
     fn no_words_show_the_whole_help_and_help_anywhere_before_two_dashes_asks_for_it() {
         assert_eq!(ran(&[]), Err(help().trim_end().to_owned()));
-        for arguments in [&["--help"][..], &["-h"], &["-e", "1", "--help"], &["--server", "-h"], &["test", "a", "-h"]] {
+        for arguments in [
+            &["--help"][..],
+            &["-h"],
+            &["-e", "1", "--help"],
+            &["--server", "-h"],
+            &["test", "a", "-h"],
+            &["fmt", "-h"],
+        ] {
             let words = arguments.iter().map(OsString::from).collect();
             assert!(matches!(read(words, None), Ok(Command::Help)), "{arguments:?}");
         }

@@ -16,7 +16,8 @@
         (matches (inner regex-find-all text pattern)))
     (if (or (string? new) (fn? new))
         (join (cons (first parts)
-                    (chain (map (fn ((found part)) (list (if (string? new) new (call new found)) part))
+                    (chain (map (fn ((found part))
+                                  (list (if (string? new) new (call new found)) part))
                                 (zip matches (rest parts))))))
         (error (string "not of type :string or :fn: " (inner culprit new)) :kind :type))))
 

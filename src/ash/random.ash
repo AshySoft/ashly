@@ -27,13 +27,15 @@
                     s2 (b:xor s2 x)
                     s3 (b:rotate-left s3 45))))
            (make-stream ()
-             (produce
-              (let ((result (b:+ (b:rotate-left (b:+ s0 s3) 23) s0)))
-                (step)
-                result)))
+             (produce (let ((result (b:+ (b:rotate-left (b:+ s0 s3) 23) s0)))
+                        (step)
+                        result)))
            (make-jumper ()
              (fn (p)
-               (let ((j0 0) (j1 0) (j2 0) (j3 0))
+               (let ((j0 0)
+                     (j1 0)
+                     (j2 0)
+                     (j3 0))
                  (for (word p)
                    (for (bit 64)
                      (if (b:set? word bit)
@@ -43,7 +45,10 @@
                               j3 (b:xor j3 s3))
                          false)
                      (step)))
-                 (set s0 j0 s1 j1 s2 j2 s3 j3)
+                 (set s0 j0
+                      s1 j1
+                      s2 j2
+                      s3 j3)
                  false))))
       (%rng :stream (make-stream)
             :jumper (make-jumper)))))
@@ -94,8 +99,10 @@
 
 (fn range (rng first last)
   (let ((span (+ (- last first) 1)))
-    (if (= span (pow 2 64)) (+ first (uint64 rng))
-        (<= 1 span uint64-max) (+ first (bounded rng span))
+    (if (= span (pow 2 64))
+        (+ first (uint64 rng))
+        (<= 1 span uint64-max)
+        (+ first (bounded rng span))
         (error (format "no integers from %d to %d" first last) :kind :value))))
 
 (fn nth (rng sequence)
@@ -127,7 +134,9 @@
           (values (shuffle-table (collect (zip size sequence) :as {})))))))
 
 (fn jump (rng)
-  (call (get rng :jumper) [:uint64 0x180ec6d33cfd0aba 0xd5a61266f0c9392c 0xa9582618e03fc9aa 0x39abdc4529b1661c]))
+  (call (get rng :jumper)
+        [:uint64 0x180ec6d33cfd0aba 0xd5a61266f0c9392c 0xa9582618e03fc9aa 0x39abdc4529b1661c]))
 
 (fn long-jump (rng)
-  (call (get rng :jumper) [:uint64 0x76e15d3efefdcbbf 0xc5004e441c522fb3 0x77710069854ee241 0x39109bb02acbe635]))
+  (call (get rng :jumper)
+        [:uint64 0x76e15d3efefdcbbf 0xc5004e441c522fb3 0x77710069854ee241 0x39109bb02acbe635]))

@@ -1048,6 +1048,66 @@ Each check draws differently unless you give it a `:seed`, as this one does so t
 
 In Emacs, the package's `ashly-test-at-point` compiles the test at point and runs it, `ashly-test-file` loads the file and runs its tests, and `ashly-test-project` runs `ashly test` at your project's root. Each failure's place is a link to its line.
 
+## Formatting {#formatting}
+
+`ashly fmt` lays out your source so that code reads the same whoever wrote it. It changes only spaces and line breaks, and it keeps your comments and the way you wrote each name, number and string. Here is a file written in a hurry:
+
+```ashly,name=dice.ash
+(require (ashly random))
+
+(fn roll (rng sides) (+ 1 (random:bounded rng sides)))
+
+(fn pick (rng items)
+  (if (empty? items) (error "nothing to pick" :kind :value)
+      (nth items (random:bounded rng (length items)))))
+
+(fn average (rolls)
+  (let ((total 0) (count 0))
+    (for (n rolls) (set total (+ total n) count (+ count 1)))
+    (/ total count)))
+```
+
+`--check` lists the files that aren't laid out yet and changes nothing. It ends with a failing status when it lists one, so a build can refuse code that isn't laid out. Without `--check`, `ashly fmt` rewrites each file in place, and a directory stands for every `.ash` file below it:
+
+```ashly-repl
+$ ashly fmt --check dice.ash
+dice.ash
+$ ashly fmt dice.ash
+```
+
+The file now reads:
+
+```ashly
+(require (ashly random))
+
+(fn roll (rng sides) (+ 1 (random:bounded rng sides)))
+
+(fn pick (rng items)
+  (if (empty? items)
+      (error "nothing to pick" :kind :value)
+      (nth items (random:bounded rng (length items)))))
+
+(fn average (rolls)
+  (let ((total 0)
+        (count 0))
+    (for (n rolls)
+      (set total (+ total n)
+           count (+ count 1)))
+    (/ total count)))
+```
+
+Lines are indented the way Emacs's `ashly-mode` indents them, and no line goes past 100 columns unless a single long string or name needs more. A form you wrote on one line stays on one line while it fits, as `roll` does. A form you broke across lines stays broken, and the operator decides where its lines break:
+
+- A call puts each argument on a line of its own, and keyword arguments go in pairs, each keyword with its value.
+- [`if`](@/core-reference.md#if) gives every test and every value a line of its own, so the branches of `pick` line up under its test.
+- [`set`](@/core-reference.md#set) always gives each name and value after the first its own line, even when they would fit on one, and [`let`](@/core-reference.md#let) always gives each of its bindings its own line.
+- A definition, or a form with a body such as [`let`](@/core-reference.md#let) or [`for`](@/core-reference.md#for), puts its body two columns in.
+- A table gives each key and value its own line.
+
+A form too wide for its line breaks from the outside in, so its outer lines break before the forms inside it do. Quoted lists and vectors are data, so they keep the line breaks you gave them and only wrap a line that gets too wide.
+
+With no file named, `ashly fmt` lays out standard input and writes the result on standard output, which is how an editor uses it. In Emacs, `ashly-format-buffer` lays out the buffer and keeps your place in it. A file whose parentheses or strings don't close is left as it is, and the error says where.
+
 ## Language Tips {#language-tips}
 
 A few habits make Ashly easier to work with. The first section covers working at the REPL while a program grows, and the second covers code that runs slower than it looks.

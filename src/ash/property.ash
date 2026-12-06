@@ -5,7 +5,9 @@
 
 (const replays 2_000)
 
-(const raised-kinds '(:error :type :value :arguments :undefined :missing :arithmetic :pattern :no-case :no-method :system))
+(const raised-kinds
+       '(:error :type :value :arguments :undefined :missing :arithmetic :pattern :no-case :no-method
+                :system))
 
 (fn failure (check input)
   (try (begin (call check input) ())
@@ -25,9 +27,9 @@
   (let ((read 0)
         (count (length words)))
     (let ((rng (call rng-of (stream (fn (end)
-                                 (let ((word (if (< read count) (nth words read) 0)))
-                                   (inc read)
-                                   word)))))
+                                      (let ((word (if (< read count) (nth words read) 0)))
+                                        (inc read)
+                                        word)))))
           (made (try (list (call make rng)) (fn (_ _) false))))
       (if made
           (let (((input) made))
@@ -50,7 +52,9 @@
                                    (= (get again :place) place)
                                    (smaller? used words))))
                        (let (((made again used) replayed))
-                         (set words used input made raised again)
+                         (set words used
+                              input made
+                              raised again)
                          true)
                        false))
                  false))
@@ -68,7 +72,9 @@
                    (i 0))
                (while (<= (+ i k) (length words))
                  (if (and (any? (fn (word) (not (zero? word))) (slice words :from i :to (+ i k)))
-                          (attempt (append (take words i) (fill :int64 k)... (drop words (+ i k))...)))
+                          (attempt (append (take words i)
+                                           (fill :int64 k)...
+                                           (drop words (+ i k))...)))
                      (set changed true)
                      ())
                  (inc i))
@@ -126,9 +132,15 @@
                                                     word))))))
               (raised (failure check input)))
           (if (table? raised)
-              (let (((smallest last) (shrunk make check (fn rng-of) (vector :int64 (reverse drawn)) input raised))
+              (let (((smallest last)
+                     (shrunk make check (fn rng-of) (vector :int64 (reverse drawn)) input raised))
                     (kind (get last :kind)))
-                (error (string "fails for " (inner culprit smallest) ", seed " seed ": " (get last :message))
+                (error (string "fails for "
+                               (inner culprit smallest)
+                               ", seed "
+                               seed
+                               ": "
+                               (get last :message))
                        :kind (if (has? raised-kinds kind) kind :error)))
               ())))
       true)))

@@ -18,7 +18,12 @@
              (has-key? found "location"))
         (begin
           (net:close socket)
-          (followed (url:resolve url (get found "location")) method headers body timeout (- left 1)))
+          (followed (url:resolve url (get found "location"))
+                    method
+                    headers
+                    body
+                    timeout
+                    (- left 1)))
         response)))
 
 (fn exchanged (url method headers body timeout)
@@ -58,7 +63,11 @@
           (and (empty? body) (has? '("GET" "HEAD" "DELETE" "OPTIONS" "TRACE") method))
           ()
           (default "content-length" (inner byte-length (if (empty? body) "" body)))))
-    (let ((text (string method " " (inner http-target (get parts :path) (get parts :query)) " HTTP/1.1" crlf)))
+    (let ((text (string method
+                        " "
+                        (inner http-target (get parts :path) (get parts :query))
+                        " HTTP/1.1"
+                        crlf)))
       (for ((name value) fields)
         (set text (string text name ": " value crlf)))
       (string text crlf))))
@@ -106,12 +115,14 @@
             (if (< (length parts) 2) (refused socket line) ())
             (let ((name (down-case (trim (first parts))))
                   (value (trim (join (rest parts) :separator ":"))))
-              (set headers
-                   (if (= name "set-cookie")
-                       (put headers name (append (if (has-key? headers name) (get headers name) ()) value))
-                       (has-key? headers name)
-                       (put headers name (string (get headers name) ", " value))
-                       (put headers name value))))))))))
+              (set headers (if (= name "set-cookie")
+                               (put headers
+                                    name
+                                    (append (if (has-key? headers name) (get headers name) ())
+                                            value))
+                               (has-key? headers name)
+                               (put headers name (string (get headers name) ", " value))
+                               (put headers name value))))))))))
 
 (fn framing (method status headers)
   (if (or (= method "HEAD") (< status 200) (has? '(204 304) status))
@@ -127,32 +138,55 @@
   (inner bytes-text (collect (get response :body))))
 
 (fn lines (response)
-  (let ((body (get response :body)) (pending ()) (ended false))
-    (stream
-      (fn (end)
-        (block found
-          (while true
-            (let ((split (inner bytes-line pending)))
-              (if split
-                  (begin (set pending (rest split)) (return found (first split)))
-                  ended
-                  (if (empty? pending)
-                      (return found end)
-                      (let ((last (inner bytes-text pending)))
-                        (set pending ())
-                        (return found last)))
-                  (let ((chunk (call body end)))
-                    (if (= chunk end)
-                        (set ended true)
-                        (set pending (append pending chunk))))))))))))
+  (let ((body (get response :body))
+        (pending ())
+        (ended false))
+    (stream (fn (end)
+              (block found
+                (while true
+                  (let ((split (inner bytes-line pending)))
+                    (if split
+                        (begin (set pending (rest split)) (return found (first split)))
+                        ended
+                        (if (empty? pending)
+                            (return found end)
+                            (let ((last (inner bytes-text pending)))
+                              (set pending ())
+                              (return found last)))
+                        (let ((chunk (call body end)))
+                          (if (= chunk end)
+                              (set ended true)
+                              (set pending (append pending chunk))))))))))))
 
 (const reasons
-  {100 "Continue" 101 "Switching Protocols" 200 "OK" 201 "Created" 202 "Accepted" 204 "No Content"
-   206 "Partial Content" 301 "Moved Permanently" 302 "Found" 303 "See Other" 304 "Not Modified"
-   307 "Temporary Redirect" 308 "Permanent Redirect" 400 "Bad Request" 401 "Unauthorized" 403 "Forbidden"
-   404 "Not Found" 405 "Method Not Allowed" 409 "Conflict" 410 "Gone" 413 "Content Too Large"
-   415 "Unsupported Media Type" 429 "Too Many Requests" 500 "Internal Server Error" 501 "Not Implemented"
-   502 "Bad Gateway" 503 "Service Unavailable" 504 "Gateway Timeout"})
+       {100 "Continue"
+        101 "Switching Protocols"
+        200 "OK"
+        201 "Created"
+        202 "Accepted"
+        204 "No Content"
+        206 "Partial Content"
+        301 "Moved Permanently"
+        302 "Found"
+        303 "See Other"
+        304 "Not Modified"
+        307 "Temporary Redirect"
+        308 "Permanent Redirect"
+        400 "Bad Request"
+        401 "Unauthorized"
+        403 "Forbidden"
+        404 "Not Found"
+        405 "Method Not Allowed"
+        409 "Conflict"
+        410 "Gone"
+        413 "Content Too Large"
+        415 "Unsupported Media Type"
+        429 "Too Many Requests"
+        500 "Internal Server Error"
+        501 "Not Implemented"
+        502 "Bad Gateway"
+        503 "Service Unavailable"
+        504 "Gateway Timeout"})
 
 (fn serve (host port handler)
   (let ((listener (net:listen host port)))
@@ -193,8 +227,8 @@
                     :chunked
                     :length)))
       (inner net-frame socket kind (if (has-key? headers "content-length")
-                                     (or (number (get headers "content-length")) 0)
-                                     0))
+                                       (or (number (get headers "content-length")) 0)
+                                       0))
       {:method (first words)
        :path (get target :path)
        :fields (get target :fields)
@@ -205,7 +239,8 @@
   (let ((status (if (has-key? response :status) (get response :status) 200))
         (body (if (has-key? response :body) (get response :body) ()))
         (given (if (has-key? response :headers)
-                   (map (fn ((name value)) (list (down-case (string name)) value)) (pairs (get response :headers)))
+                   (map (fn ((name value)) (list (down-case (string name)) value))
+                        (pairs (get response :headers)))
                    ()))
         (named (map 'first given))
         (fields given))
@@ -216,7 +251,11 @@
       (if (stream? body)
           (default "transfer-encoding" "chunked")
           (default "content-length" (inner byte-length (if (empty? body) "" body)))))
-    (let ((text (string "HTTP/1.1 " status " " (if (has-key? reasons status) (get reasons status) "") crlf)))
+    (let ((text (string "HTTP/1.1 "
+                        status
+                        " "
+                        (if (has-key? reasons status) (get reasons status) "")
+                        crlf)))
       (for ((name value) fields)
         (set text (string text name ": " value crlf)))
       (net:write socket (string text crlf)))

@@ -26,6 +26,7 @@ mod http;
 mod inlined_records;
 mod inspect;
 mod kinds;
+mod layout;
 mod lists;
 mod literals;
 mod load;

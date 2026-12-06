@@ -470,7 +470,7 @@ fn has_colon(token: &str) -> bool {
     token.chars().skip(1).any(|next| next == ':')
 }
 
-fn ends_token(next: char) -> bool {
+pub(crate) fn ends_token(next: char) -> bool {
     next.is_whitespace() || matches!(next, '(' | ')' | '{' | '}' | '[' | ']' | '\'' | '`' | ',' | '"' | ';')
 }
 

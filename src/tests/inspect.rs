@@ -151,7 +151,7 @@ fn a_function_shows_its_name_place_parameters_and_the_variables_it_closes_over()
         in_files(&rendered(&global, 0, 3).join("\n")),
         "name: spin\nplace: spin.ash:1:1 @spin.ash:1:1\nparameters: (n)"
     );
-    assert_eq!(rendered(&viewed(&mut interpreter, "#'map"), 1, 1), ["place: ashly:275:1"]);
+    assert_eq!(rendered(&viewed(&mut interpreter, "#'map"), 1, 1), ["place: ashly:304:1"]);
 }
 
 #[test]

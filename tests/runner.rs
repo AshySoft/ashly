@@ -214,3 +214,45 @@ fn an_exit_in_a_test_ends_the_run_with_its_status_and_no_counts() {
         (Some(4), String::new(), String::new())
     );
 }
+
+fn laid_out(directory: &std::path::Path, arguments: &[&str]) -> Output {
+    Command::new(ASHLY).current_dir(directory).arg("fmt").args(arguments).output().expect("ashly runs")
+}
+
+#[test]
+fn fmt_lays_out_files_in_place_and_check_lists_those_it_would_change() {
+    let directory = std::env::temp_dir().join(format!("ashly-fmt-{}", std::process::id()));
+    std::fs::create_dir_all(directory.join("sub")).expect("the directory is made");
+    let file = |name: &str, text: &str| std::fs::write(directory.join(name), text).expect("the file is written");
+    file("laid.ash", "(f a)\n");
+    file("sub/loose.ash", "( f  a )");
+    file("sub/broken.ash", "(f");
+    file("notes.txt", "( f )");
+    let checked = laid_out(&directory, &["--check", "laid.ash", "sub"]);
+    assert_eq!(
+        (checked.status.code(), written(checked.stdout), written(checked.stderr)),
+        (Some(1), "sub/loose.ash\n".to_owned(), "sub/broken.ash:1:1: unclosed list\n".to_owned())
+    );
+    assert_eq!(std::fs::read_to_string(directory.join("sub/loose.ash")).expect("the file is there"), "( f  a )");
+    let refused = laid_out(&directory, &["laid.ash", "notes.txt"]);
+    assert_eq!((refused.status.code(), written(refused.stderr)), (Some(1), "notes.txt: not an .ash file\n".to_owned()));
+    let laid = laid_out(&directory, &["laid.ash", "sub"]);
+    assert_eq!((laid.status.code(), written(laid.stdout)), (Some(1), String::new()));
+    assert_eq!(std::fs::read_to_string(directory.join("sub/loose.ash")).expect("the file is there"), "(f a)\n");
+    assert_eq!(std::fs::read_to_string(directory.join("sub/broken.ash")).expect("the file is there"), "(f");
+    std::fs::remove_file(directory.join("sub/broken.ash")).expect("the file is removed");
+    let clean = laid_out(&directory, &["--check", "laid.ash", "sub"]);
+    assert_eq!((clean.status.code(), written(clean.stdout)), (Some(0), String::new()));
+    std::fs::remove_dir_all(&directory).expect("the directory is removed");
+}
+
+#[test]
+fn fmt_without_a_path_lays_out_standard_input_on_standard_output() {
+    let laid = ran(&["fmt"], "( f\n a )");
+    assert_eq!((laid.status.code(), written(laid.stdout)), (Some(0), "(f a)\n".to_owned()));
+    let checked = ran(&["fmt", "--check"], "( f a )");
+    assert_eq!((checked.status.code(), written(checked.stdout)), (Some(1), String::new()));
+    assert_eq!(ran(&["fmt", "--check"], "(f a)\n").status.code(), Some(0));
+    let refused = ran(&["fmt"], "\n(f");
+    assert_eq!((refused.status.code(), written(refused.stderr)), (Some(1), "2:1: unclosed list\n".to_owned()));
+}

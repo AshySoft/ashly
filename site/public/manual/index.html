@@ -41,6 +41,7 @@
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#methods">Methods</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#modules">Modules</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#testing">Testing</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/manual/#formatting">Formatting</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/manual/#language-tips">Language Tips</a></li>
 </ul>
 </div>
@@ -714,6 +715,51 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">1 passed, 1 failed</span></span></code></pre>
 <p>Each check draws differently unless you give it a <code>:seed</code>, as this one does so the page shows the same run each time. The seed a failure names repeats that whole check.</p>
 <p>In Emacs, the package's <code>ashly-test-at-point</code> compiles the test at point and runs it, <code>ashly-test-file</code> loads the file and runs its tests, and <code>ashly-test-project</code> runs <code>ashly test</code> at your project's root. Each failure's place is a link to its line.</p>
+<h2 id="formatting"><a class="zola-anchor" href="#formatting" aria-label="Anchor link for: formatting">Formatting</a></h2>
+<p><code>ashly fmt</code> lays out your source so that code reads the same whoever wrote it. It changes only spaces and line breaks, and it keeps your comments and the way you wrote each name, number and string. Here is a file written in a hurry:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="dice.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly random))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> roll</span><span> (rng sides) (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1</span><span> (</span><span style="color: #91A0B1;">random:</span><span>bounded rng sides)))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> pick</span><span> (rng items)</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">empty?</span><span> items) (</span><span style="color: #ABC4F9;">error</span><span style="color: #83DC97;"> &quot;nothing to pick&quot;</span><span style="color: #ABC4F9;"> :kind :value</span><span>)</span></span>
+<span class="giallo-l"><span>      (</span><span style="color: #ABC4F9;">nth</span><span> items (</span><span style="color: #91A0B1;">random:</span><span>bounded rng (</span><span style="color: #ABC4F9;">length</span><span> items)))))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> average</span><span> (rolls)</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">let</span><span> ((total </span><span style="color: #F6AB6B;">0</span><span>) (count </span><span style="color: #F6AB6B;">0</span><span>))</span></span>
+<span class="giallo-l"><span>    (</span><span style="color: #44A5FF;">for</span><span> (n rolls) (</span><span style="color: #44A5FF;">set</span><span> total (</span><span style="color: #ABC4F9;">+</span><span> total n) count (</span><span style="color: #ABC4F9;">+</span><span> count </span><span style="color: #F6AB6B;">1</span><span>)))</span></span>
+<span class="giallo-l"><span>    (</span><span style="color: #ABC4F9;">/</span><span> total count)))</span></span></code></pre>
+<p><code>--check</code> lists the files that aren't laid out yet and changes nothing. It ends with a failing status when it lists one, so a build can refuse code that isn't laid out. Without <code>--check</code>, <code>ashly fmt</code> rewrites each file in place, and a directory stands for every <code>.ash</code> file below it:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly fmt --check dice.ash</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">dice.ash</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly fmt dice.ash</span></span></code></pre>
+<p>The file now reads:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly random))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> roll</span><span> (rng sides) (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1</span><span> (</span><span style="color: #91A0B1;">random:</span><span>bounded rng sides)))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> pick</span><span> (rng items)</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">if</span><span> (</span><span style="color: #ABC4F9;">empty?</span><span> items)</span></span>
+<span class="giallo-l"><span>      (</span><span style="color: #ABC4F9;">error</span><span style="color: #83DC97;"> &quot;nothing to pick&quot;</span><span style="color: #ABC4F9;"> :kind :value</span><span>)</span></span>
+<span class="giallo-l"><span>      (</span><span style="color: #ABC4F9;">nth</span><span> items (</span><span style="color: #91A0B1;">random:</span><span>bounded rng (</span><span style="color: #ABC4F9;">length</span><span> items)))))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> average</span><span> (rolls)</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">let</span><span> ((total </span><span style="color: #F6AB6B;">0</span><span>)</span></span>
+<span class="giallo-l"><span>        (count </span><span style="color: #F6AB6B;">0</span><span>))</span></span>
+<span class="giallo-l"><span>    (</span><span style="color: #44A5FF;">for</span><span> (n rolls)</span></span>
+<span class="giallo-l"><span>      (</span><span style="color: #44A5FF;">set</span><span> total (</span><span style="color: #ABC4F9;">+</span><span> total n)</span></span>
+<span class="giallo-l"><span>           count (</span><span style="color: #ABC4F9;">+</span><span> count </span><span style="color: #F6AB6B;">1</span><span>)))</span></span>
+<span class="giallo-l"><span>    (</span><span style="color: #ABC4F9;">/</span><span> total count)))</span></span></code></pre>
+<p>Lines are indented the way Emacs's <code>ashly-mode</code> indents them, and no line goes past 100 columns unless a single long string or name needs more. A form you wrote on one line stays on one line while it fits, as <code>roll</code> does. A form you broke across lines stays broken, and the operator decides where its lines break:</p>
+<ul>
+<li>A call puts each argument on a line of its own, and keyword arguments go in pairs, each keyword with its value.</li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#if"><code>if</code></a> gives every test and every value a line of its own, so the branches of <code>pick</code> line up under its test.</li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#set"><code>set</code></a> always gives each name and value after the first its own line, even when they would fit on one, and <a href="https://ashyo-ai.github.io/ashly/core-reference/#let"><code>let</code></a> always gives each of its bindings its own line.</li>
+<li>A definition, or a form with a body such as <a href="https://ashyo-ai.github.io/ashly/core-reference/#let"><code>let</code></a> or <a href="https://ashyo-ai.github.io/ashly/core-reference/#for"><code>for</code></a>, puts its body two columns in.</li>
+<li>A table gives each key and value its own line.</li>
+</ul>
+<p>A form too wide for its line breaks from the outside in, so its outer lines break before the forms inside it do. Quoted lists and vectors are data, so they keep the line breaks you gave them and only wrap a line that gets too wide.</p>
+<p>With no file named, <code>ashly fmt</code> lays out standard input and writes the result on standard output, which is how an editor uses it. In Emacs, <code>ashly-format-buffer</code> lays out the buffer and keeps your place in it. A file whose parentheses or strings don't close is left as it is, and the error says where.</p>
 <h2 id="language-tips"><a class="zola-anchor" href="#language-tips" aria-label="Anchor link for: language-tips">Language Tips</a></h2>
 <p>A few habits make Ashly easier to work with. The first section covers working at the REPL while a program grows, and the second covers code that runs slower than it looks.</p>
 <h3 id="repl-development"><a class="zola-anchor" href="#repl-development" aria-label="Anchor link for: repl-development">REPL Development</a></h3>
