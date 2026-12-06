@@ -50,18 +50,24 @@ impl<I: Input, O: Write, E: Write> Console<I, O, E> {
     }
 
     fn edit(&mut self, editing: &mut Editing, interpreter: &mut Interpreter) -> io::Result<Option<u8>> {
-        loop {
+        let ended = loop {
             let prompt = format!("{}> ", shown_module(interpreter.prompt_module()));
             let Some(entry) = editing.read(&prompt, interpreter, &mut self.output, &mut self.errors)? else {
-                return Ok(None);
+                break None;
             };
             if matches!(interpreter.read(&entry), Ok(forms) if forms.is_empty()) {
                 continue;
             }
-            if let Some(status) = self.enter(interpreter, &entry)? {
-                return Ok(Some(status));
+            let status = self.enter(interpreter, &entry)?;
+            editing.kept(&entry, interpreter);
+            if status.is_some() {
+                break status;
             }
+        };
+        if let Some(told) = editing.save() {
+            writeln!(self.errors, "{told}")?;
         }
+        Ok(ended)
     }
 
     fn prompt(&mut self, prompt: &str) -> io::Result<()> {

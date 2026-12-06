@@ -1,4 +1,5 @@
 use std::mem;
+use std::ops::Range;
 
 use crate::error::{Error, Fault, Position};
 use crate::reader::{DEPTH_LIMIT, ends_token};
@@ -14,6 +15,7 @@ pub(crate) struct Comment {
 
 pub(crate) struct Item {
     pub(crate) node: Node,
+    pub(crate) span: Range<usize>,
     pub(crate) column: usize,
     pub(crate) dots: bool,
     pub(crate) newline: bool,
@@ -56,6 +58,10 @@ pub(crate) fn outline(text: &str) -> Result<Outline<'_>, Error> {
     };
     let mut scanner = Scanner { text, offset, position: Position::start(0), depth: 0 };
     Ok(Outline { shebang, top: scanner.sequence(None)? })
+}
+
+pub fn top_level_forms(text: &str) -> Result<Vec<Range<usize>>, Error> {
+    Ok(outline(text)?.top.items.into_iter().map(|item| item.span).collect())
 }
 
 pub(crate) fn closer(open: char) -> char {
@@ -129,8 +135,9 @@ impl Scanner<'_> {
                     };
                 }
                 Some(_) => {
-                    let column = self.position.column.saturating_sub(1) as usize;
+                    let (start, column) = (self.offset, self.position.column.saturating_sub(1) as usize);
                     let (node, hoisted) = self.element()?;
+                    let span = start..self.offset;
                     let spread = matches!(&node, Node::Atom(text) if text == DOTS);
                     match group.items.last_mut() {
                         Some(last)
@@ -142,12 +149,13 @@ impl Scanner<'_> {
                                 && !all_dots(&last.node) =>
                         {
                             last.dots = true;
+                            last.span.end = span.end;
                         }
                         _ => {
                             comments.extend(hoisted);
                             let comments = mem::take(&mut comments);
                             let (newline, blank, remark) = (broke, newlines > 1, None);
-                            let item = Item { node, column, dots: false, newline, blank, comments, remark };
+                            let item = Item { node, span, column, dots: false, newline, blank, comments, remark };
                             group.items.push(item);
                         }
                     }

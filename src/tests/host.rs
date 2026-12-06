@@ -240,3 +240,43 @@ fn core_names_are_those_core_exports_and_its_forms_less_what_the_module_shadows(
     let names = interpreter.core_names("user").expect("user is entered");
     assert!(!names.iter().any(|named| named == "length") && names.iter().any(|named| named == "first"));
 }
+
+fn recorded(interpreter: &mut Interpreter, text: &str) -> Vec<String> {
+    interpreter.load_entry(text).ok();
+    let entered = interpreter.take_entered();
+    let shown = |entered: &crate::Entered| {
+        let ((line, column), (last, end)) = (entered.start, entered.end);
+        let place = format!("{line}:{column}-{last}:{end}");
+        format!("{place} {} {}", entered.module, entered.defined.join(", "))
+    };
+    entered.iter().map(shown).collect()
+}
+
+#[test]
+fn each_top_level_form_of_an_entry_is_recorded_with_its_place_its_module_and_what_it_defined() {
+    let mut interpreter = rooted(&[]);
+    interpreter.record_entries();
+    for (text, wanted) in [
+        ("(fn f () 1) (+ 1 2)\n(const a 1)", &["1:1-1:12 user fn f", "1:13-1:20 user ", "2:1-2:12 user const a"][..]),
+        ("(begin (fn g () 1)\n (macro m () 1))", &["1:1-2:17 user fn g, fn m"]),
+        ("(fn h () 1) (first ()) (fn i () 2)", &["1:1-1:12 user fn h"]),
+        ("(require (pkg user1/foo) :as foo)", &["1:1-1:34 user require foo"]),
+        ("(in-module 'foo) (fn k () 1)", &["1:1-1:17 user ", "1:18-1:29 pkg/user1/foo fn k"]),
+        ("(in-module)", &["1:1-1:12 pkg/user1/foo "]),
+        (
+            "(method area ([s :int]) s) (method area ([s :float64]) s)",
+            &["1:1-1:27 user method area int", "1:28-1:58 user method area float64"],
+        ),
+        (
+            "(record point x y) (type-group shape point) (test t 1)",
+            &["1:1-1:19 user fn point", "1:20-1:44 user group shape", "1:45-1:55 user fn t"],
+        ),
+        ("(let ((n 0)) (fn counter () n)) 'x", &["1:1-1:32 user fn counter", "1:33-1:35 user "]),
+        ("(shadow (length) :as base)", &["1:1-1:27 user shadow base"]),
+    ] {
+        assert_eq!(recorded(&mut interpreter, text), wanted, "{text}");
+    }
+    interpreter.load_at("user", 4, 3, "(fn late () 1)").expect("the form loads");
+    let entered = interpreter.take_entered();
+    assert_eq!((entered[0].start, entered[0].defined.clone()), ((4, 3), vec!["fn late".to_owned()]));
+}

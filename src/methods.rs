@@ -54,6 +54,16 @@ pub(crate) enum Clash {
 }
 
 impl Wanted {
+    pub(crate) fn key(&self) -> String {
+        match self {
+            Self::Any => "_".to_owned(),
+            Self::Named(name) => {
+                name.home().map_or_else(|| name.name().to_owned(), |home| format!("{home}/{}", name.name()))
+            }
+            Self::Equal(value) => format!("= {value}"),
+        }
+    }
+
     pub(crate) fn is(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Any, Self::Any) => true,

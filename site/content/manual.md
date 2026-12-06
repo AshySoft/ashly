@@ -129,6 +129,8 @@ At a terminal the REPL edits your entry with the keys Emacs and most shells use.
 
 While the cursor is inside a call, the line under the entry shows the signatures of what it calls, as `(map function series)` once you have typed `(map`. Tab completes the names your module can write: core's, its own and those of the modules it required, as `os:time`. When several names start alike, Tab completes as far as they agree, and a second Tab lists them. The documentation of a name from core or a standard module is its entry from these pages, and for any other name it is its signatures and where it was defined. The entries you send are kept in `ashly/history` in your data directory, as `~/.local/share/ashly/history` on Linux.
 
+When you leave the REPL, it saves the definitions you made in `user` to `ashly/session.ash` in the same directory: each function, macro, constant, record, method, test and `require`, as you last wrote it. The next time you start the REPL at a terminal, it asks whether to load them, and `y` runs them again, so the functions you wrote yesterday are there to call. A session that defined nothing leaves the saved one alone. The file is ordinary Ashly text, so you can change it or delete it.
+
 ## Installation {#installation}
 
 Ashly runs on Linux, macOS, Windows, FreeBSD, OpenBSD and NetBSD, on x86_64 and on 64-bit ARM processors. You can download a ready-made `ashly` for Linux, macOS or Windows, or build it from source on any of them.

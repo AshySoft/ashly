@@ -91,6 +91,10 @@ impl<'a> Reader<'a> {
         self
     }
 
+    pub(crate) fn position(&self) -> Position {
+        self.position
+    }
+
     pub(crate) fn move_to(&mut self, source: u32) {
         self.position.source = source;
     }

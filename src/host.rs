@@ -1,12 +1,13 @@
 use crate::analyzer::{IGNORED, RESERVED, items};
 use crate::outline::DOTS;
+use std::mem;
 use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::builtins;
 use crate::embedding::HostValue;
 use crate::error::{ANONYMOUS, Error, Fault, Position, is_core};
-use crate::methods::{Signature, alike};
+use crate::methods::{Signature, Wanted, alike};
 use crate::modules::{self, USER, shown_module};
 use crate::printer::{Viewing, culprit};
 use crate::reader::Reader;
@@ -27,6 +28,20 @@ pub enum Signatures {
     Defined(Vec<String>),
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct Entered {
+    pub start: (u32, u32),
+    pub end: (u32, u32),
+    pub module: String,
+    pub defined: Vec<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct Defining {
+    pub(crate) home: usize,
+    keys: Vec<String>,
+}
+
 pub(crate) enum Defined {
     Constant,
     Operator,
@@ -42,6 +57,20 @@ pub(crate) struct Definition {
 }
 
 impl Defined {
+    fn key(&self, name: &Symbol) -> String {
+        let name = name.name();
+        match self {
+            Self::Constant => format!("const {name}"),
+            Self::Operator => format!("fn {name}"),
+            Self::Method(wanted) => {
+                let wanted: Vec<String> = wanted.iter().map(Wanted::key).collect();
+                format!("method {name} {}", wanted.join(" "))
+            }
+            Self::Group => format!("group {name}"),
+            Self::Type => format!("type {name}"),
+        }
+    }
+
     fn replaces(&self, held: &Self) -> bool {
         match (self, held) {
             (Self::Constant, Self::Constant)
@@ -55,7 +84,33 @@ impl Defined {
 }
 
 impl Interpreter {
+    pub fn record_entries(&mut self) {
+        self.entered.get_or_insert_with(Vec::new);
+    }
+
+    pub fn take_entered(&mut self) -> Vec<Entered> {
+        self.entered.as_mut().map(mem::take).unwrap_or_default()
+    }
+
+    pub(crate) fn entered_form(&mut self, start: Position, end: Position, source: u32) {
+        let defined = self.defining.take().map(|defining| defining.keys).unwrap_or_default();
+        let module = self.module(source).name.to_string();
+        let (start, end) = ((start.line, start.column), (end.line, end.column));
+        self.entered.get_or_insert_with(Vec::new).push(Entered { start, end, module, defined });
+    }
+
+    pub(crate) fn record_key(&mut self, home: usize, key: impl FnOnce() -> String) {
+        if let Some(defining) = &mut self.defining
+            && defining.home == home
+        {
+            defining.keys.push(key());
+        }
+    }
+
     pub(crate) fn defined_at(&mut self, name: &Symbol, defined: Defined, at: Position, shape: Option<Value>) {
+        if let Some(home) = name.home() {
+            self.record_key(home, || defined.key(name));
+        }
         let places = self.definitions.entry(name.clone()).or_default();
         places.retain(|held| !defined.replaces(&held.defined));
         places.push(Definition { defined, at, shape });

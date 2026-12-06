@@ -56,10 +56,11 @@ mod writing;
 
 pub use embedding::{Arguments, HostValue, Raised};
 pub use error::{Error, ErrorKind, Frame, Position};
-pub use host::{Origin, Signatures};
+pub use host::{Entered, Origin, Signatures};
 pub use inspect::{Inspection, Line, Opens, Part};
 pub use lint::Warning;
 pub use modules::{BUILTIN_MODULES, core_text, shown_module};
+pub use outline::top_level_forms;
 pub use places::{data_dir, module_path};
 pub use printer::Shown;
 pub use standard::{Input, StandardStream, Terminal};
@@ -81,7 +82,7 @@ use error::{ANONYMOUS, CORE_SOURCE, Fault, PROMPT};
 use files::{Module, Unit};
 use globals::Globals;
 use hash::ByAddress;
-use host::Definition;
+use host::{Defining, Definition};
 use lint::Warned;
 use modules::{BITS, CORE, FILE, HTTP, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, URL, USER, WEBSOCKET};
 use outside::Outside;
@@ -127,6 +128,8 @@ pub struct Interpreter {
     recent: [Value; 3],
     unit: Unit,
     definitions: HashMap<Symbol, Vec<Definition>>,
+    entered: Option<Vec<Entered>>,
+    defining: Option<Defining>,
     end: Symbol,
     id: u64,
     warned: Option<Vec<Warned>>,
@@ -166,6 +169,8 @@ impl Interpreter {
             recent: [Value::Empty, Value::Empty, Value::Empty],
             unit: Unit::default(),
             definitions: HashMap::new(),
+            entered: None,
+            defining: None,
             end: Symbol::fresh("end"),
             id,
             warned: None,
@@ -369,10 +374,20 @@ impl Interpreter {
 
     fn load_unit(&mut self, mut reader: Reader, mut source: u32, depth: usize) -> Result<Value, Error> {
         let mut last = None;
+        let recording = depth == 0 && self.entered.is_some() && !error::is_core(source);
+        if recording {
+            self.defining = None;
+        }
         loop {
             let _viewing = Viewing::new(Some(self.view(source)));
             let Some((at, form)) = reader.form(&mut self.symbols, &self.modules)? else { break };
+            if recording {
+                self.defining.get_or_insert_with(Defining::default).home = error::home(source);
+            }
             last = Some(Analyzer::new(self, source, depth).top_level(&form, at).map_err(|error| *error)?);
+            if recording && !reader.is_within() {
+                self.entered_form(at, reader.position(), source);
+            }
             if self.entering && depth == 0 && !reader.is_within() && source != self.prompt_source() {
                 self.keep_promises(source)?;
                 source = self.prompt_source();

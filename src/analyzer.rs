@@ -371,6 +371,7 @@ impl<'a> Analyzer<'a> {
         let loaded = self.interpreter.load_once(&module, file, at, self.depth)?;
         self.depth -= 1;
         self.interpreter.module_mut(self.source).shorts.give(name, home(loaded));
+        self.interpreter.record_key(home(self.source), || format!("require {name}"));
         if written {
             self.interpreter.unit.required.push((name.to_owned(), at));
         }
@@ -418,6 +419,7 @@ impl<'a> Analyzer<'a> {
         self.give(base.name(), at)?;
         self.interpreter.unit.shadowed = true;
         self.interpreter.module_mut(self.source).shorts.shadow(shadowed, base.name());
+        self.interpreter.record_key(home(self.source), || format!("shadow {}", base.name()));
         Ok(Value::True)
     }
 

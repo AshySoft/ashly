@@ -8,6 +8,7 @@ mod reference;
 mod repl;
 mod screen;
 mod server;
+mod session;
 mod terminal;
 mod testing;
 
@@ -212,13 +213,18 @@ fn converse(program: &Program) -> Result<String, Failure> {
     }
     let (output, errors) = (io::stdout(), io::stderr());
     let edits = prompts && io::stdout().is_terminal() && env::var_os("TERM").is_none_or(|term| term != "dumb");
-    let editing = edits.then(|| {
-        let (editing, told) = Editing::new(ashly::data_dir().map(|data| data.join("ashly/history")));
+    let mut editing = None;
+    if edits {
+        let data = ashly::data_dir().map(|data| data.join("ashly"));
+        let (mut started, told) =
+            Editing::new(data.as_ref().map(|data| data.join("history")), data.map(|data| data.join("session.ash")));
         if let Some(told) = told {
             eprintln!("{told}");
         }
-        editing
-    });
+        interpreter.record_entries();
+        started.offer(&mut interpreter, &mut io::stdout(), &mut io::stderr()).map_err(|error| error.to_string())?;
+        editing = Some(started);
+    }
     let shows_values = !program.disassembles;
     let mut console = Console { input: StandardInput, output, errors, prompts, shows_values, editing };
     match console.run(&mut interpreter).map_err(|error| error.to_string())? {

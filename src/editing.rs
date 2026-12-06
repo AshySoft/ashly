@@ -1,5 +1,6 @@
 use std::io::{self, Write};
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use ashly::{Interpreter, Origin, Signatures};
@@ -10,6 +11,7 @@ use crate::editor::{Below, Done, Editor, Helper, Key};
 use crate::history::History;
 use crate::reference::{self, Reference};
 use crate::screen::{Screen, lay};
+use crate::session::{self, Session};
 
 const CORE: &str = "ashly";
 const WIDTH: usize = 80;
@@ -17,6 +19,7 @@ const WIDTH: usize = 80;
 pub(crate) struct Editing {
     editor: Editor,
     reference: Reference,
+    session: Session,
 }
 
 struct Asking<'a> {
@@ -28,9 +31,58 @@ struct Asking<'a> {
 struct Raw;
 
 impl Editing {
-    pub(crate) fn new(history: Option<PathBuf>) -> (Self, Option<String>) {
+    pub(crate) fn new(history: Option<PathBuf>, session: Option<PathBuf>) -> (Self, Option<String>) {
         let (history, told) = History::open(history);
-        (Self { editor: Editor::new(history), reference: Reference::new() }, told)
+        let editing =
+            Self { editor: Editor::new(history), reference: Reference::new(), session: Session::new(session) };
+        (editing, told)
+    }
+
+    pub(crate) fn offer(
+        &mut self,
+        interpreter: &mut Interpreter,
+        out: &mut impl Write,
+        errors: &mut impl Write,
+    ) -> io::Result<()> {
+        let text = match self.session.saved() {
+            Ok(Some(text)) => text,
+            Ok(None) => return Ok(()),
+            Err(told) => return writeln!(errors, "{told}"),
+        };
+        let path = self.session.file.as_ref().map(|path| path.display().to_string()).unwrap_or_default();
+        let forms = match session::forms(&text) {
+            Ok(forms) => forms,
+            Err(error) => return writeln!(errors, "{path}:{error}"),
+        };
+        let plural = if forms.len() == 1 { "" } else { "s" };
+        if forms.is_empty() {
+            return Ok(());
+        }
+        write!(out, "Load the {} definition{plural} of the last session? (y or n) ", forms.len())?;
+        out.flush()?;
+        let answer = answer()?;
+        writeln!(out, "{}", answer.unwrap_or_default())?;
+        if !matches!(answer, Some('y' | 'Y')) {
+            return Ok(());
+        }
+        for form in forms {
+            let written = &text[form.span];
+            interpreter.stop_flag().store(false, Ordering::Relaxed);
+            let loaded = interpreter.load_at(session::USER, form.line, form.column, written);
+            if let Err(error) = &loaded {
+                writeln!(errors, "{path}:{error}")?;
+            }
+            self.session.ran(written, interpreter.take_entered(), loaded.is_err());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn kept(&mut self, entry: &str, interpreter: &mut Interpreter) {
+        self.session.keep(entry, interpreter.take_entered());
+    }
+
+    pub(crate) fn save(&self) -> Option<String> {
+        self.session.save()
     }
 
     pub(crate) fn read(
@@ -171,6 +223,17 @@ impl Helper for Asking<'_> {
             Origin::Rust => None,
         }));
         if lines.is_empty() { format!("not defined: {name}") } else { lines.join("\n") }
+    }
+}
+
+fn answer() -> io::Result<Option<char>> {
+    let _raw = Raw::enter()?;
+    loop {
+        match key(event::read()?) {
+            Some(Key::Char(typed)) => return Ok(Some(typed)),
+            Some(_) => return Ok(None),
+            None => {}
+        }
     }
 }
 
