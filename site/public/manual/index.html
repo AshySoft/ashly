@@ -80,6 +80,7 @@
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#net">ashly/net</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#os">ashly/os</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#process">ashly/process</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#property">ashly/property</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#random">ashly/random</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#regex">ashly/regex</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#url">ashly/url</a></li>
@@ -691,6 +692,27 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">adds-up</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (adds-up)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span></code></pre>
+<p><a href="https://ashyo-ai.github.io/ashly/standard-library/#property"><code>ashly/property</code></a> checks a rule over inputs drawn at random. You give it a function that makes an input from a random generator and one that checks that input. When an input fails, it looks for the smallest input that fails the same way:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly" data-name="lists.ash"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly random))</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly property))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> small-list</span><span> (rng)</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #ABC4F9;">collect</span><span> (</span><span style="color: #ABC4F9;">take</span><span> (</span><span style="color: #44A5FF;">produce</span><span> (</span><span style="color: #91A0B1;">random:</span><span>range rng </span><span style="color: #F6AB6B;">0 9</span><span>)) (</span><span style="color: #91A0B1;">random:</span><span>range rng </span><span style="color: #F6AB6B;">0 8</span><span>))))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">test</span><span> reverse-twice-is-the-list</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #91A0B1;">property:</span><span>check &#39;small-list</span></span>
+<span class="giallo-l"><span>                  (</span><span style="color: #44A5FF;">fn</span><span> (xs) (</span><span style="color: #44A5FF;">assert</span><span> (</span><span style="color: #ABC4F9;">=</span><span> (</span><span style="color: #ABC4F9;">reverse</span><span> (</span><span style="color: #ABC4F9;">reverse</span><span> xs)) xs)))))</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">test</span><span> distinct-keeps-every-item</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #91A0B1;">property:</span><span>check &#39;small-list</span></span>
+<span class="giallo-l"><span>                  (</span><span style="color: #44A5FF;">fn</span><span> (xs) (</span><span style="color: #44A5FF;">assert</span><span> (</span><span style="color: #ABC4F9;">=</span><span> (</span><span style="color: #ABC4F9;">distinct</span><span> xs) xs)))</span></span>
+<span class="giallo-l"><span style="color: #ABC4F9;">                  :seed</span><span style="color: #F6AB6B;"> 1</span><span>))</span></span></code></pre><pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly test lists.ash</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">distinct-keeps-every-item failed</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">lists.ash:12:3: fails for (0 0), seed 1: assertion failed: (= (distinct xs) xs), as (= (0) (0 0))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">  in check at lists.ash:12:3</span></span>
+<span class="giallo-l"></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">1 passed, 1 failed</span></span></code></pre>
+<p>Each check draws differently unless you give it a <code>:seed</code>, as this one does so the page shows the same run each time. The seed a failure names repeats that whole check.</p>
 <p>In Emacs, the package's <code>ashly-test-at-point</code> compiles the test at point and runs it, <code>ashly-test-file</code> loads the file and runs its tests, and <code>ashly-test-project</code> runs <code>ashly test</code> at your project's root. Each failure's place is a link to its line.</p>
 <h2 id="language-tips"><a class="zola-anchor" href="#language-tips" aria-label="Anchor link for: language-tips">Language Tips</a></h2>
 <p>A few habits make Ashly easier to work with. The first section covers working at the REPL while a program grows, and the second covers code that runs slower than it looks.</p>

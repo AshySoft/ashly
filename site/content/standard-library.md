@@ -1345,6 +1345,42 @@ A table of your environment variables, their names to their values as strings, r
 (process:run (list "sh" "-c" "printf $GREETING") :environment {"GREETING" "hi"})   ; "hi"
 ```
 
+## ashly/property {#property}
+
+`ashly/property` checks a rule over many inputs drawn at random, so a test finds the case you didn't think to write. You give [`property:check`](#property-check) two functions: one that makes an input from a generator of [`ashly/random`](#random), and one that checks that input, usually with [`assert`](@/core-reference.md#assert). When an input fails, `check` looks for a smaller one that fails the same way, and its error names the smallest it found:
+
+```ashly-repl
+user> (require (ashly random))
+true
+user> (require (ashly property))
+true
+user> (property:check (fn (rng) (random:range rng 1 100)) (fn (n) (assert (< (* n n) 2000))) :seed 3)
+1:1: fails for 45, seed 3: assertion failed: (< (* n n) 2_000), as (< 2_025 2_000)
+user> (property:check (fn (rng) (random:range rng 1 100)) (fn (n) (assert (< n 101))))
+true
+```
+
+[`(property:check make check :runs 100 :seed seed)`](#property-check)
+: Checks inputs drawn at random and names the smallest that fails
+
+This function is in `ashly/property`, a module of the standard library, so a file requires it with `(require (ashly property))` before calling it.
+
+### `(property:check make check :runs 100 :seed seed)` {#property-check}
+
+Calls `make` with a generator to get an input, then `check` with that input, as many times as `:runs` says, and gives `true` when every call of `check` ran without an error. Both are functions, or the quoted names of functions as [`call`](@/core-reference.md#call) takes them. `make` draws its input with [`ashly/random`](#random)'s functions from the generator it is given, and a list holds several inputs, which `check`'s parameter can take apart as `(fn ((a b)) ...)`. An error in `make` is raised as it is.
+
+The generators draw from one made from `:seed`, which is 64 random bits from the system when you give none, so each check draws differently and the same seed repeats a whole check. When `check` raises an error, `check` makes the input again from fewer and smaller random numbers, keeping each change after which it still fails with the same kind of error at the same place. So a list loses items, and its numbers fall toward 0, or toward the first of a [`random:range`](#random-range). Then it raises an error saying `fails for`, the smallest input, the seed and the message that input failed with. It tries the input at most 2,000 times while making it smaller.
+
+```ashly
+(require (ashly random))                                    ; true
+(require (ashly property))                                  ; true
+(fn small-list (rng)
+  (collect (take (produce (random:range rng 0 9)) (random:range rng 0 8))))  ; small-list
+(property:check 'small-list (fn (xs) (assert (= (reverse (reverse xs)) xs))))  ; true
+(property:check 'small-list (fn (xs) (assert (= (distinct xs) xs))) :seed 1)  ; error: fails for (0 0), seed 1: assertion failed: (= (distinct xs) xs), as (= (0) (0 0))
+(property:check 'small-list 'identity :runs 0)              ; error: count below 1: 0
+```
+
 ## ashly/random {#random}
 
 `ashly/random` draws random numbers from a generator you make with a seed, and the same seed gives the same numbers on every run. The generator is xoshiro256++, which is fast and good enough for games and simulations. For secrets, use [`os:urandom`](#urandom) instead.

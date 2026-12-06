@@ -78,7 +78,7 @@ use files::{Module, Unit};
 use globals::Globals;
 use hash::ByAddress;
 use host::Definition;
-use modules::{BITS, CORE, FILE, HTTP, MATH, NET, OS, PROCESS, RANDOM, REGEX, URL, USER, WEBSOCKET};
+use modules::{BITS, CORE, FILE, HTTP, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, URL, USER, WEBSOCKET};
 use outside::Outside;
 use places::ModulePath;
 use printer::{QUOTA, Viewing};
@@ -162,7 +162,7 @@ impl Interpreter {
             end: Symbol::fresh("end"),
             id,
         };
-        for module in [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS] {
+        for module in [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY] {
             interpreter.add_module(module, Arc::default());
         }
         interpreter.modules[0].loaded = true;

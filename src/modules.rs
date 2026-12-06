@@ -21,7 +21,9 @@ pub(crate) const URL: &str = "ashly/url";
 pub(crate) const HTTP: &str = "ashly/http";
 pub(crate) const WEBSOCKET: &str = "ashly/websocket";
 pub(crate) const PROCESS: &str = "ashly/process";
-pub const BUILTIN_MODULES: [&str; 11] = [OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS];
+pub(crate) const PROPERTY: &str = "ashly/property";
+pub const BUILTIN_MODULES: [&str; 12] =
+    [OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY];
 pub(crate) const PACKAGES: &str = "pkg";
 const DEVICES: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2",
@@ -186,6 +188,7 @@ pub fn core_text(module: &str) -> Option<&'static str> {
         RANDOM => Some(include_str!("ash/random.ash")),
         REGEX => Some(include_str!("ash/regex.ash")),
         PROCESS => Some(include_str!("ash/process.ash")),
+        PROPERTY => Some(include_str!("ash/property.ash")),
         _ => None,
     }
 }

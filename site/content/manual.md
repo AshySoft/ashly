@@ -1016,6 +1016,36 @@ user> (adds-up)
 true
 ```
 
+[`ashly/property`](@/standard-library.md#property) checks a rule over inputs drawn at random. You give it a function that makes an input from a random generator and one that checks that input. When an input fails, it looks for the smallest input that fails the same way:
+
+```ashly,name=lists.ash
+(require (ashly random))
+(require (ashly property))
+
+(fn small-list (rng)
+  (collect (take (produce (random:range rng 0 9)) (random:range rng 0 8))))
+
+(test reverse-twice-is-the-list
+  (property:check 'small-list
+                  (fn (xs) (assert (= (reverse (reverse xs)) xs)))))
+
+(test distinct-keeps-every-item
+  (property:check 'small-list
+                  (fn (xs) (assert (= (distinct xs) xs)))
+                  :seed 1))
+```
+
+```ashly-repl
+$ ashly test lists.ash
+distinct-keeps-every-item failed
+lists.ash:12:3: fails for (0 0), seed 1: assertion failed: (= (distinct xs) xs), as (= (0) (0 0))
+  in check at lists.ash:12:3
+
+1 passed, 1 failed
+```
+
+Each check draws differently unless you give it a `:seed`, as this one does so the page shows the same run each time. The seed a failure names repeats that whole check.
+
 In Emacs, the package's `ashly-test-at-point` compiles the test at point and runs it, `ashly-test-file` loads the file and runs its tests, and `ashly-test-project` runs `ashly test` at your project's root. Each failure's place is a link to its line.
 
 ## Language Tips {#language-tips}
