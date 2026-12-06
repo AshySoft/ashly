@@ -339,6 +339,7 @@ A process already running keeps what it was started with until a restart."
     ("process:wait" "(process:wait process)")
     ("process:write" "(process:write process data)")
     ("produce" "(produce form)")
+    ("property:check" "(property:check make check :runs 100 :seed seed)")
     ("put" "(put holder key more... value)")
     ("put-nth" "(put-nth sequence index value)")
     ("quote" "(quote form)")
