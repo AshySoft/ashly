@@ -352,6 +352,32 @@
   (should (equal (ashly-tests-indented "{name \"elf\"\n age 3}") "{name \"elf\"\n age 3}"))
   (should (equal (ashly-tests-indented "(f [1 2\n 3])") "(f [1 2\n    3])")))
 
+(ert-deftest ashly-indents-a-line-holding-a-comment-as-the-code-after-it ()
+  (dolist (text '("; top\n(f a\n   ; why\n   b)"
+                  "(fn f ()\n  ;;; heading\n  (g))"))
+    (should (equal (ashly-tests-indented text) text))))
+
+(ert-deftest ashly-indents-a-list-after-flet-as-bindings-only-when-it-holds-bindings ()
+  (dolist (text '("(flet (let ((a 1)\n            (b 2))\n        a))"
+                  "(flet ((helper (x)\n         (+ x 1)))\n  (helper 2))"))
+    (should (equal (ashly-tests-indented text) text))))
+
+(ert-deftest ashly-format-buffer-lays-out-the-buffer-through-ashly-fmt ()
+  (skip-unless (file-executable-p ashly-tests-program))
+  (let ((ashly-program ashly-tests-program))
+    (ashly-tests-with-text "( f  a )\n(g\n b)"
+      (search-forward "g")
+      (ashly-format-buffer)
+      (should (equal (buffer-string) "(f a)\n(g b)\n"))
+      (should (looking-at " b")))
+    (ashly-tests-with-text "(f"
+      (let ((said nil))
+        (cl-letf (((symbol-function 'message)
+                   (lambda (format &rest arguments) (setq said (apply #'format-message format arguments)))))
+          (ashly-format-buffer))
+        (should (equal (buffer-string) "(f"))
+        (should (equal said "Not laid out: 1:1: unclosed list"))))))
+
 (ert-deftest ashly-a-files-module-is-named-by-its-whole-path ()
   (with-temp-buffer
     (dolist (file '("/work/game/user1/combat.ash" "/work/elsewhere/Big One.ash" "/work/game/user.ash"))

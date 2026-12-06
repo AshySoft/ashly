@@ -864,6 +864,29 @@ follows it are one expression.")
     ("begin" . 0) ("defer" . 0))
   "How forms indent: `defun' as a definition, N to indent N arguments specially.")
 
+(defun ashly--bindings-p (open)
+  "Whether the list opening at OPEN holds only bindings of local functions.
+Each is a list of a name and a parameter list, as `flet' takes them and
+`ashly fmt' lays them out."
+  (save-excursion
+    (goto-char (1+ open))
+    (condition-case nil
+        (catch 'done
+          (while t
+            (forward-comment (buffer-size))
+            (cond ((memq (char-after) '(?\) nil)) (throw 'done t))
+                  ((not (and (eq (char-after) ?\()
+                             (save-excursion
+                               (forward-char 1)
+                               (forward-comment (buffer-size))
+                               (and (looking-at ashly--name)
+                                    (progn (goto-char (match-end 0))
+                                           (forward-comment (buffer-size))
+                                           (eq (char-after) ?\())))))
+                   (throw 'done nil))
+                  (t (forward-sexp 1)))))
+      (scan-error nil))))
+
 (defun ashly--local-function-p (state)
   "Whether STATE is inside a local function an `flet' binds."
   (let* ((opens (reverse (nth 9 state)))
@@ -876,7 +899,40 @@ follows it are one expression.")
                 (equal (or (ashly--after-core-prefix (match-string-no-properties 0)) (match-string 0)) "flet")
                 (progn (forward-sexp 1)
                        (forward-comment (buffer-size))
-                       (= (point) bindings)))))))
+                       (= (point) bindings))
+                (ashly--bindings-p bindings))))))
+
+(defun ashly-indent-line (&optional indent)
+  "Indent the current line as ashly code, as `ashly fmt' lays it out.
+A line holding only a comment indents as the code after it would,
+however many semicolons begin it.  INDENT is the indentation the line
+takes, computed when not given."
+  (interactive)
+  (let ((pos (- (point-max) (point)))
+        (indent (progn (beginning-of-line)
+                       (or indent (calculate-lisp-indent (lisp-ppss))))))
+    (skip-chars-forward " \t")
+    (when indent
+      (indent-line-to (if (listp indent) (car indent) indent)))
+    (when (> (- (point-max) pos) (point))
+      (goto-char (- (point-max) pos)))))
+
+(defun ashly-indent-region (start end)
+  "Indent each line from START to END as `ashly-indent-line' does."
+  (save-excursion
+    (setq end (copy-marker end))
+    (goto-char start)
+    (beginning-of-line)
+    (let ((state (lisp-indent-initial-state)))
+      (let ((ppss (lisp-indent-state-ppss state)))
+        (unless (or (and (bolp) (eolp)) (nth 3 ppss))
+          (ashly-indent-line (calculate-lisp-indent ppss))))
+      (let ((indent nil))
+        (while (progn (setq indent (lisp-indent-calc-next state))
+                      (< (point) end))
+          (unless (or (and (bolp) (eolp)) (not indent))
+            (ashly-indent-line indent)))))
+    (move-marker end nil)))
 
 (defun ashly-indent-function (indent-point state)
   "The `lisp-indent-function' of ashly, at INDENT-POINT with STATE.
@@ -1077,7 +1133,8 @@ An error the server answers with is a `user-error'."
   (setq-local comint-input-ring-separator "####\n")
   (setq-local comint-input-ring-file-name ashly-repl-history-file)
   (setq-local comint-input-history-ignore regexp-unmatchable)
-  (setq-local indent-line-function #'lisp-indent-line)
+  (setq-local indent-line-function #'ashly-indent-line)
+  (setq-local indent-region-function #'ashly-indent-region)
   (setq-local lisp-indent-function #'ashly-indent-function)
   (setq-local comment-start ";")
   (setq-local parse-sexp-ignore-comments t)
@@ -1580,6 +1637,31 @@ The counts go to the echo area, and the failures to `*ashly tests*'."
                        #'ashly-tests-mode
                        (lambda (_) "*ashly test*"))))
 
+;;;; Formatting
+
+(defun ashly-format-buffer ()
+  "Lay out the buffer as `ashly fmt' lays out a file, keeping point at its place.
+A buffer whose text does not read is left as it is, and the echo area
+says why."
+  (interactive)
+  (let ((text (current-buffer))
+        (laid (generate-new-buffer " *ashly fmt*"))
+        (errors (make-temp-file "ashly-fmt")))
+    (unwind-protect
+        (let ((status (let ((coding-system-for-read 'utf-8-unix)
+                            (coding-system-for-write 'utf-8-unix))
+                        (call-process-region (point-min) (point-max) ashly-program nil (list laid errors) nil "fmt"))))
+          (cond ((not (eq status 0))
+                 (message "Not laid out: %s"
+                          (string-trim (with-temp-buffer (insert-file-contents errors) (buffer-string)))))
+                ((= (compare-buffer-substrings text nil nil laid nil nil) 0)
+                 (message "Already laid out"))
+                (t (replace-region-contents (point-min) (point-max)
+                                            (if (< emacs-major-version 31) (lambda () laid) laid))
+                   (message "Laid out"))))
+      (kill-buffer laid)
+      (delete-file errors))))
+
 ;;;; Inspector
 
 (defvar-local ashly--inspector-connection nil
@@ -2038,7 +2120,8 @@ The candidates are of the category `ashly-name', matched by `flex'."
   (setq-local comment-start-skip ";+ *")
   (setq-local comment-end "")
   (setq-local comment-add 1)
-  (setq-local indent-line-function #'lisp-indent-line)
+  (setq-local indent-line-function #'ashly-indent-line)
+  (setq-local indent-region-function #'ashly-indent-region)
   (setq-local lisp-indent-function #'ashly-indent-function)
   (setq-local parse-sexp-ignore-comments t)
   (setq-local font-lock-defaults '(ashly-font-lock-keywords nil nil))

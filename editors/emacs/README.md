@@ -3,6 +3,7 @@
 Emacs support for ashly, the scripting language of Ashyo.
 
 - `ashly-mode` edits `.ash` files, with highlighting, indentation, and `[]` and `{}` as delimiters for structural editing.
+- `ashly-format-buffer` lays out the buffer the way `ashly fmt` lays out a file and keeps your place in it. `ashly-mode` indents the way `ashly fmt` lays code out, so a line holding only a comment indents like the code after it.
 - `M-x ashly` starts the `ashly` runner for the current project and opens a REPL connected to it. A `,` typed at an empty prompt offers to quit, restart or clear it, and `C-c C-c` there stops what is running.
 - Each value the REPL shows has a number, counted from 0. When you type `##` in the REPL, every value shows its number, and the one your digits complete changes color. `##3` in an entry is that value. Clearing the REPL empties this history, so the numbers start again at 0.
 - In a script's buffer, `ashly-load-file` loads the file into that process, `ashly-compile-defun` (`C-c C-c`) compiles the top-level form at point as part of the file's module, and `ashly-sync` switches the REPL to the file's module.
