@@ -155,8 +155,29 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">12</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (area </span><span style="color: #F6AB6B;">3</span><span>)</span><span style="color: #7D8792;">   ; one argument short</span></span>
 <span class="giallo-l"><span style="color: #F75D59;">1:1: wrong number of arguments: area</span></span></code></pre>
-<p>An entry ends when its forms are whole, so you can spread one over several lines, as <code>area</code> is above. The REPL indents each continued line to show that it is still reading. An error prints its line and column within the entry, and the session goes on. A value too wide for 100 columns is broken over lines, each further line starting below the first element of its list, and one longer than 10,000 characters is shown up to there, ending in <code>...</code> with its parentheses and quotes closed. Ctrl-C stops an entry that is running, and Ctrl-D at an empty prompt leaves, or Ctrl-Z and Enter on Windows. The REPL has no line editing of its own. The Windows console gives it history and cursor keys, and elsewhere running it under <code>rlwrap</code> does:</p>
-<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> rlwrap ashly --repl</span></span></code></pre><h2 id="installation"><a class="zola-anchor" href="#installation" aria-label="Anchor link for: installation">Installation</a></h2>
+<p>An entry ends when its forms are whole, so you can spread one over several lines, as <code>area</code> is above. The REPL indents each continued line to show that it is still reading. An error prints its line and column within the entry, and the session goes on. A value too wide for 100 columns is broken over lines, each further line starting below the first element of its list, and one longer than 10,000 characters is shown up to there, ending in <code>...</code> with its parentheses and quotes closed. Ctrl-C stops an entry that is running, and Ctrl-D at an empty prompt leaves.</p>
+<h3 id="editing"><a class="zola-anchor" href="#editing" aria-label="Anchor link for: editing">Editing at the Prompt</a></h3>
+<p>At a terminal the REPL edits your entry with the keys Emacs and most shells use. Enter runs the entry once its forms are whole, wherever the cursor is in it, and otherwise starts a new line indented as <a href="https://ashyo-ai.github.io/ashly/manual/#formatting"><code>ashly fmt</code></a> would indent it. The whole entry stays open, so you can go back to an earlier line and change it before you send it. Text you paste goes in as it is, without running anything.</p>
+<table><thead><tr><th>Keys</th><th>What they do</th></tr></thead><tbody>
+<tr><td>Enter</td><td>Run the entry, or start an indented line when it isn't whole</td></tr>
+<tr><td>Alt-Enter</td><td>Start a new line without running the entry</td></tr>
+<tr><td>Tab</td><td>Complete the name before the cursor, or indent the line when only spaces stand before the cursor</td></tr>
+<tr><td>Up, Down</td><td>Go through the entries you sent before, kept from one session to the next</td></tr>
+<tr><td>Ctrl-R</td><td>Search back through those entries for the text you type next</td></tr>
+<tr><td>F1, Alt-H</td><td>Show the documentation of the name at the cursor</td></tr>
+<tr><td>Ctrl-A, Ctrl-E</td><td>Go to the start or the end of the line</td></tr>
+<tr><td>Ctrl-P, Ctrl-N</td><td>Go to the line above or below in the entry</td></tr>
+<tr><td>Alt-B, Alt-F</td><td>Go back or forward a word</td></tr>
+<tr><td>Ctrl-K, Ctrl-U</td><td>Delete to the end or the start of the line</td></tr>
+<tr><td>Alt-Backspace, Alt-D</td><td>Delete the word before or after the cursor</td></tr>
+<tr><td>Ctrl-Y</td><td>Put back the text you deleted last</td></tr>
+<tr><td>Ctrl-_</td><td>Undo the last change</td></tr>
+<tr><td>Ctrl-L</td><td>Clear the screen</td></tr>
+<tr><td>Ctrl-C</td><td>Drop the entry you are typing</td></tr>
+<tr><td>Ctrl-D</td><td>Leave the REPL when the entry is empty, or delete the character after the cursor</td></tr>
+</tbody></table>
+<p>While the cursor is inside a call, the line under the entry shows the signatures of what it calls, as <code>(map function series)</code> once you have typed <code>(map</code>. Tab completes the names your module can write: core's, its own and those of the modules it required, as <code>os:time</code>. When several names start alike, Tab completes as far as they agree, and a second Tab lists them. The documentation of a name from core or a standard module is its entry from these pages, and for any other name it is its signatures and where it was defined. The entries you send are kept in <code>ashly/history</code> in your data directory, as <code>~/.local/share/ashly/history</code> on Linux.</p>
+<h2 id="installation"><a class="zola-anchor" href="#installation" aria-label="Anchor link for: installation">Installation</a></h2>
 <p>Ashly runs on Linux, macOS, Windows, FreeBSD, OpenBSD and NetBSD, on x86_64 and on 64-bit ARM processors. You can download a ready-made <code>ashly</code> for Linux, macOS or Windows, or build it from source on any of them.</p>
 <h3 id="downloading"><a class="zola-anchor" href="#downloading" aria-label="Anchor link for: downloading">Downloading a Release</a></h3>
 <p>Each <a rel="external" href="https://github.com/ashyo-ai/ashly/releases">release</a> has an archive for each system and processor, named for its version and target, as <code>ashly-0.1.0-x86_64-unknown-linux-musl.tar.gz</code>. The Windows ones are <code>.zip</code> files holding <code>ashly.exe</code>, and the others hold <code>ashly</code>. Pick the target for your system:</p>

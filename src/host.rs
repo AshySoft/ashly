@@ -1,4 +1,5 @@
-use crate::analyzer::items;
+use crate::analyzer::{IGNORED, RESERVED, items};
+use crate::outline::DOTS;
 use std::rc::Rc;
 
 use crate::Interpreter;
@@ -168,6 +169,19 @@ impl Interpreter {
         }
         names.sort_unstable();
         names.dedup_by(|later, earlier| later.0 == earlier.0);
+        Ok(names)
+    }
+
+    pub fn core_names(&self, module: &str) -> Result<Vec<String>, Error> {
+        let here = self.module(self.entered(module)?);
+        let core = &self.modules[CORE_HOME];
+        let exported = self.symbols.interned(CORE_HOME).filter(|symbol| {
+            modules::exports(core, symbol) || builtins::constant(symbol).is_some() || RESERVED.contains(&symbol.name())
+        });
+        let written = |name: &String| !here.shorts.shadows(name) && name != IGNORED && name != DOTS;
+        let mut names: Vec<String> = exported.map(|symbol| symbol.name().to_owned()).filter(written).collect();
+        names.sort_unstable();
+        names.dedup();
         Ok(names)
     }
 

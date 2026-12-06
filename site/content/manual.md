@@ -102,11 +102,32 @@ user> (area 3)   ; one argument short
 1:1: wrong number of arguments: area
 ```
 
-An entry ends when its forms are whole, so you can spread one over several lines, as `area` is above. The REPL indents each continued line to show that it is still reading. An error prints its line and column within the entry, and the session goes on. A value too wide for 100 columns is broken over lines, each further line starting below the first element of its list, and one longer than 10,000 characters is shown up to there, ending in `...` with its parentheses and quotes closed. Ctrl-C stops an entry that is running, and Ctrl-D at an empty prompt leaves, or Ctrl-Z and Enter on Windows. The REPL has no line editing of its own. The Windows console gives it history and cursor keys, and elsewhere running it under `rlwrap` does:
+An entry ends when its forms are whole, so you can spread one over several lines, as `area` is above. The REPL indents each continued line to show that it is still reading. An error prints its line and column within the entry, and the session goes on. A value too wide for 100 columns is broken over lines, each further line starting below the first element of its list, and one longer than 10,000 characters is shown up to there, ending in `...` with its parentheses and quotes closed. Ctrl-C stops an entry that is running, and Ctrl-D at an empty prompt leaves.
 
-```ashly-repl
-$ rlwrap ashly --repl
-```
+### Editing at the Prompt {#editing}
+
+At a terminal the REPL edits your entry with the keys Emacs and most shells use. Enter runs the entry once its forms are whole, wherever the cursor is in it, and otherwise starts a new line indented as [`ashly fmt`](#formatting) would indent it. The whole entry stays open, so you can go back to an earlier line and change it before you send it. Text you paste goes in as it is, without running anything.
+
+| Keys | What they do |
+|---|---|
+| Enter | Run the entry, or start an indented line when it isn't whole |
+| Alt-Enter | Start a new line without running the entry |
+| Tab | Complete the name before the cursor, or indent the line when only spaces stand before the cursor |
+| Up, Down | Go through the entries you sent before, kept from one session to the next |
+| Ctrl-R | Search back through those entries for the text you type next |
+| F1, Alt-H | Show the documentation of the name at the cursor |
+| Ctrl-A, Ctrl-E | Go to the start or the end of the line |
+| Ctrl-P, Ctrl-N | Go to the line above or below in the entry |
+| Alt-B, Alt-F | Go back or forward a word |
+| Ctrl-K, Ctrl-U | Delete to the end or the start of the line |
+| Alt-Backspace, Alt-D | Delete the word before or after the cursor |
+| Ctrl-Y | Put back the text you deleted last |
+| Ctrl-_ | Undo the last change |
+| Ctrl-L | Clear the screen |
+| Ctrl-C | Drop the entry you are typing |
+| Ctrl-D | Leave the REPL when the entry is empty, or delete the character after the cursor |
+
+While the cursor is inside a call, the line under the entry shows the signatures of what it calls, as `(map function series)` once you have typed `(map`. Tab completes the names your module can write: core's, its own and those of the modules it required, as `os:time`. When several names start alike, Tab completes as far as they agree, and a second Tab lists them. The documentation of a name from core or a standard module is its entry from these pages, and for any other name it is its signatures and where it was defined. The entries you send are kept in `ashly/history` in your data directory, as `~/.local/share/ashly/history` on Linux.
 
 ## Installation {#installation}
 

@@ -14,6 +14,7 @@ pub(crate) struct Comment {
 
 pub(crate) struct Item {
     pub(crate) node: Node,
+    pub(crate) column: usize,
     pub(crate) dots: bool,
     pub(crate) newline: bool,
     pub(crate) blank: bool,
@@ -128,6 +129,7 @@ impl Scanner<'_> {
                     };
                 }
                 Some(_) => {
+                    let column = self.position.column.saturating_sub(1) as usize;
                     let (node, hoisted) = self.element()?;
                     let spread = matches!(&node, Node::Atom(text) if text == DOTS);
                     match group.items.last_mut() {
@@ -144,8 +146,8 @@ impl Scanner<'_> {
                         _ => {
                             comments.extend(hoisted);
                             let comments = mem::take(&mut comments);
-                            let item =
-                                Item { node, dots: false, newline: broke, blank: newlines > 1, comments, remark: None };
+                            let (newline, blank, remark) = (broke, newlines > 1, None);
+                            let item = Item { node, column, dots: false, newline, blank, comments, remark };
                             group.items.push(item);
                         }
                     }

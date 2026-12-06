@@ -225,3 +225,18 @@ fn a_form_loaded_at_the_last_place_stays_there() {
         format!("src/tests/files/user1/foo.ash:{last}:1: first of ()")
     );
 }
+
+#[test]
+fn core_names_are_those_core_exports_and_its_forms_less_what_the_module_shadows() {
+    let mut interpreter = rooted(&["(require (pkg user1/foo))"]);
+    let names = interpreter.core_names("user").expect("user is entered");
+    for name in ["if", "fn", "map", "assert", "int8-max", "in-module", "+"] {
+        assert!(names.iter().any(|named| named == name), "{name}");
+    }
+    let hidden =
+        |named: &String| named.starts_with('%') || named.contains(':') || ["_", "..."].contains(&named.as_str());
+    assert!(!names.iter().any(hidden), "{names:?}");
+    interpreter.load_entry("(shadow (length) :as base)").expect("user shadows length");
+    let names = interpreter.core_names("user").expect("user is entered");
+    assert!(!names.iter().any(|named| named == "length") && names.iter().any(|named| named == "first"));
+}

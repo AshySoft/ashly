@@ -1,7 +1,12 @@
+mod editing;
+mod editor;
 mod formatting;
+mod history;
 mod interrupt;
 mod linting;
+mod reference;
 mod repl;
+mod screen;
 mod server;
 mod terminal;
 mod testing;
@@ -15,6 +20,7 @@ use std::{env, fs, panic, thread};
 use ashly::{ErrorKind, HostValue, Input, Interpreter, Shown};
 use mimalloc::MiMalloc;
 
+use editing::Editing;
 use formatting::Formatting;
 use repl::Console;
 use server::Served;
@@ -205,7 +211,16 @@ fn converse(program: &Program) -> Result<String, Failure> {
         Ok(_) => {}
     }
     let (output, errors) = (io::stdout(), io::stderr());
-    let mut console = Console { input: StandardInput, output, errors, prompts, shows_values: !program.disassembles };
+    let edits = prompts && io::stdout().is_terminal() && env::var_os("TERM").is_none_or(|term| term != "dumb");
+    let editing = edits.then(|| {
+        let (editing, told) = Editing::new(ashly::data_dir().map(|data| data.join("ashly/history")));
+        if let Some(told) = told {
+            eprintln!("{told}");
+        }
+        editing
+    });
+    let shows_values = !program.disassembles;
+    let mut console = Console { input: StandardInput, output, errors, prompts, shows_values, editing };
     match console.run(&mut interpreter).map_err(|error| error.to_string())? {
         Some(status) => Err(Failure::Exit(status)),
         None => Ok(String::new()),

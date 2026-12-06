@@ -3226,7 +3226,7 @@ user> '#1
 
 ### `##` {#history}
 
-`##` and a number, as `##3`, give a value the REPL showed earlier, by its number. Only the Emacs package's REPL keeps this history. Each entry there that gives a value adds it, numbered from 0. When you type `##`, every value in the REPL buffer shows its number, and the number your digits complete changes color. A number not in the history is an error. Clearing the REPL from its `,` menu empties the history, so numbering starts again at 0, and sets `#1`, `#2` and `#3` back to `()`. In `ashly --repl`, which keeps no history, `##3` can't be read. Like `#1`, it counts only where code runs.
+`##` and a number, as `##3`, give a value the REPL showed earlier, by its number. Only the Emacs package's REPL keeps this history. Each entry there that gives a value adds it, numbered from 0. When you type `##`, every value in the REPL buffer shows its number, and the number your digits complete changes color. A number not in the history is an error. Clearing the REPL from its `,` menu empties the history, so numbering starts again at 0, and sets `#1`, `#2` and `#3` back to `()`. In `ashly --repl`, which numbers no values, `##3` can't be read. Like `#1`, it counts only where code runs.
 
 ```
 user> (+ 1 2)

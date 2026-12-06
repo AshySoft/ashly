@@ -4,6 +4,8 @@ use std::sync::atomic::Ordering;
 
 use ashly::{Input, Interpreter, Shown, shown_module};
 
+use crate::editing::Editing;
+
 const NOT_TEXT: &str = "stream did not contain valid UTF-8";
 
 pub(crate) struct Console<I, O, E> {
@@ -12,10 +14,16 @@ pub(crate) struct Console<I, O, E> {
     pub(crate) errors: E,
     pub(crate) prompts: bool,
     pub(crate) shows_values: bool,
+    pub(crate) editing: Option<Editing>,
 }
 
 impl<I: Input, O: Write, E: Write> Console<I, O, E> {
     pub(crate) fn run(&mut self, interpreter: &mut Interpreter) -> io::Result<Option<u8>> {
+        if let Some(mut editing) = self.editing.take() {
+            let ran = self.edit(&mut editing, interpreter);
+            self.editing = Some(editing);
+            return ran;
+        }
         let mut entry = String::new();
         loop {
             let prompt = format!("{}> ", shown_module(interpreter.prompt_module()));
@@ -37,6 +45,21 @@ impl<I: Input, O: Write, E: Write> Console<I, O, E> {
                         return Ok(Some(status));
                     }
                 }
+            }
+        }
+    }
+
+    fn edit(&mut self, editing: &mut Editing, interpreter: &mut Interpreter) -> io::Result<Option<u8>> {
+        loop {
+            let prompt = format!("{}> ", shown_module(interpreter.prompt_module()));
+            let Some(entry) = editing.read(&prompt, interpreter, &mut self.output, &mut self.errors)? else {
+                return Ok(None);
+            };
+            if matches!(interpreter.read(&entry), Ok(forms) if forms.is_empty()) {
+                continue;
+            }
+            if let Some(status) = self.enter(interpreter, &entry)? {
+                return Ok(Some(status));
             }
         }
     }
@@ -88,7 +111,7 @@ mod tests {
     fn typed_to(interpreter: &mut Interpreter, text: &str, prompts: bool, shows_values: bool) -> String {
         let screen = Screen::default();
         let (output, errors) = (screen.clone(), screen.clone());
-        let mut console = Console { input: text.as_bytes(), output, errors, prompts, shows_values };
+        let mut console = Console { input: text.as_bytes(), output, errors, prompts, shows_values, editing: None };
         console.run(interpreter).expect("a screen takes every write");
         String::from_utf8(screen.0.take()).expect("text is written")
     }

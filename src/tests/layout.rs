@@ -128,3 +128,80 @@ fn a_text_whose_shape_does_not_read_is_refused_with_the_readers_error() {
     let error = interpreter().format("\n(", Some("dir/a.ash")).expect_err("the text is refused");
     assert_eq!(error.to_string(), "dir/a.ash:2:1: unclosed list");
 }
+
+fn indented(before: &str) -> Option<usize> {
+    interpreter().indent(before)
+}
+
+#[test]
+fn a_new_line_is_indented_as_an_element_starting_there() {
+    for (before, column) in [
+        ("(+ 1 2)", 0),
+        ("(foo", 1),
+        ("(foo a", 5),
+        ("(foo  a", 6),
+        ("(foo\n a", 1),
+        ("(let", 4),
+        ("(let ((x 1)", 6),
+        ("(let ((x 1))", 2),
+        ("(fn", 2),
+        ("(fn f (x)", 2),
+        ("(map (fn (x)", 7),
+        ("[1 2", 1),
+        ("'(a b", 4),
+        ("{a 1", 1),
+        ("(f x :key", 5),
+        ("(foo ; (bar", 1),
+        ("(if a\n    b", 4),
+        ("(set x", 5),
+        ("(set x 1\n     y", 5),
+        ("(other :a", 7),
+    ] {
+        assert_eq!(indented(before), Some(column), "{before:?}");
+    }
+}
+
+#[test]
+fn a_new_line_inside_a_string_or_after_an_unmatched_closer_is_not_indented() {
+    assert_eq!(indented("(print \"ab"), None);
+    assert_eq!(indented("(foo))"), None);
+}
+
+#[test]
+fn a_new_line_reads_the_parameters_of_what_earlier_entries_defined() {
+    let mut interpreter = interpreter();
+    interpreter.load_entry("(fn tag (kind more) kind)").expect("the function is defined");
+    assert_eq!(interpreter.indent("(tag x :a"), Some(5));
+    assert_eq!(interpreter.indent("(other x :a"), Some(9));
+}
+
+#[test]
+fn every_line_laid_out_starts_where_a_new_line_after_the_text_above_is_indented() {
+    let (mut checked, mut misses) = (0, Vec::new());
+    for directory in ["src/ash", "src/tests/files/layout"] {
+        for entry in fs::read_dir(directory).expect("the directory is there") {
+            let path = entry.expect("its entry is readable").path();
+            let text = fs::read_to_string(&path).expect("the file is text");
+            let mut interpreter = interpreter();
+            let (mut end, mut form) = (0, 0);
+            for line in text.split_inclusive('\n') {
+                let above = &text[form..end];
+                end += line.len();
+                let element = line.trim_start_matches(' ');
+                let spaces = line.len() - element.len();
+                if spaces == 0 && !element.trim().is_empty() {
+                    form = end - line.len();
+                }
+                let Some(column) = interpreter.indent(above.strip_suffix('\n').unwrap_or(above)) else { continue };
+                if !element.trim().is_empty() && !above.is_empty() {
+                    checked += 1;
+                    if column != spaces {
+                        misses.push(format!("{}: {}", path.display(), line.trim_end()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 1000, "{checked}");
+    assert_eq!(misses, Vec::<String>::new());
+}

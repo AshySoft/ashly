@@ -14,6 +14,7 @@ use crate::value::{CORE_HOME, Inside};
 const WIDTH: usize = 100;
 const BODY: usize = 2;
 const BUILTIN: &str = "ashly";
+const MARK: &str = "\u{1}";
 
 #[derive(Clone)]
 struct Laid {
@@ -74,6 +75,7 @@ struct Layout<'a> {
     own: HashMap<String, usize>,
     modules: HashMap<String, usize>,
     base: Option<String>,
+    prompt: Option<usize>,
     locals: Vec<(String, usize)>,
     memo: HashMap<(usize, usize, usize), Laid>,
 }
@@ -86,8 +88,20 @@ impl Interpreter {
             None => error,
         };
         let Outline { shebang, top } = outline(&text).map_err(placed)?;
+        Ok(self.layout(&top, None).top(shebang, &top))
+    }
+
+    pub fn indent(&mut self, before: &str) -> Option<usize> {
+        let before = before.replace("\r\n", "\n");
+        let text = format!("{before}\n{MARK}{}", closers(&before)?);
+        let Outline { top, .. } = outline(&text).ok()?;
+        let prompt = self.prompt;
+        Some(self.layout(&top, Some(prompt)).indent(&top, 0, Context::Code))
+    }
+
+    fn layout(&mut self, top: &Group, prompt: Option<usize>) -> Layout<'_> {
         let mut survey = Survey::default();
-        survey.group(&top);
+        survey.group(top);
         let mut modules = HashMap::new();
         for (name, path) in survey.wanted {
             let Ok((module, _)) = self.find(Space::Builtin, &path, 0) else { continue };
@@ -95,15 +109,15 @@ impl Interpreter {
                 modules.insert(name, home(source));
             }
         }
-        let mut layout = Layout {
+        Layout {
             interpreter: self,
             own: survey.own,
             modules,
             base: survey.base,
+            prompt,
             locals: Vec::new(),
             memo: HashMap::new(),
-        };
-        Ok(layout.top(shebang, &top))
+        }
     }
 }
 
@@ -298,12 +312,7 @@ impl Layout<'_> {
     }
 
     fn group(&mut self, group: &Group, column: usize, after: usize, context: Context) -> Laid {
-        let shape = match (group.open, context) {
-            ('[', _) | ('(', Context::Data) => Shape::Data,
-            ('{', _) | (_, Context::Bindings | Context::Rows) => Shape::Aligned,
-            (_, Context::Binding) => Shape::Define(1),
-            _ => self.shape(group),
-        };
+        let shape = self.shape_in(group, context);
         if shape == Shape::Data {
             return self.data(group, column, after);
         }
@@ -321,6 +330,51 @@ impl Layout<'_> {
             self.leave(group);
         }
         laid
+    }
+
+    fn shape_in(&self, group: &Group, context: Context) -> Shape {
+        match (group.open, context) {
+            ('[', _) | ('(', Context::Data) => Shape::Data,
+            ('{', _) | (_, Context::Bindings | Context::Rows) => Shape::Aligned,
+            (_, Context::Binding) => Shape::Define(1),
+            _ => self.shape(group),
+        }
+    }
+
+    fn indent(&mut self, group: &Group, column: usize, context: Context) -> usize {
+        let shape = self.shape_in(group, context);
+        if shape == Shape::Flet {
+            self.enter(group);
+        }
+        let Some(last) = group.items.last() else { return column + 1 };
+        let at = group.items.len() - 1;
+        let top = group.open == ' ';
+        let plan = (shape != Shape::Data && !top).then(|| self.plan(group, shape, column, context));
+        let within = match &plan {
+            _ if top => Context::Code,
+            Some(plan) => plan.context(at),
+            None => Context::Data,
+        };
+        let mut inner = (&last.node, last.column, within);
+        while let (Node::Prefixed(prefix, node), start, within) = inner {
+            let within = match *prefix {
+                "'" => Context::Data,
+                "#'" => within,
+                _ => Context::Code,
+            };
+            inner = (&**node, start + prefix.len(), within);
+        }
+        match (inner, plan) {
+            ((Node::Group(open), start, within), _) => self.indent(open, start, within),
+            _ if top => 0,
+            _ if at == 0 => column + 1,
+            (_, None) => {
+                let call = group.open == '(' && name(group.items.first().map(|item| &item.node)).is_some();
+                let second = &group.items[1];
+                if call && at > 1 && !second.newline { second.column } else { column + 1 }
+            }
+            (_, Some(plan)) => indented(group, at, shape, &plan),
+        }
     }
 
     fn head(&self, group: &Group) -> Option<String> {
@@ -352,12 +406,17 @@ impl Layout<'_> {
         if let Some((_, count)) = self.locals.iter().rev().find(|(local, _)| local == name) {
             return Some(*count);
         }
+        let shorts = self.prompt.map(|prompt| &self.interpreter.modules[prompt].shorts);
         match name.split_once(':').filter(|(prefix, _)| !prefix.is_empty()) {
             Some((prefix, plain)) if self.base.as_deref() == Some(prefix) => self.core(plain),
-            Some((prefix, plain)) => {
-                Some(self.modules.get(prefix).and_then(|&home| self.defined(home, plain)).unwrap_or(0))
-            }
-            None => self.own.get(name).copied().map_or_else(|| self.core(name), Some),
+            Some((prefix, plain)) => match self.modules.get(prefix).copied().or_else(|| shorts?.get(prefix)) {
+                Some(CORE_HOME) => self.core(plain),
+                found => Some(found.and_then(|home| self.defined(home, plain)).unwrap_or(0)),
+            },
+            None => match self.own.get(name) {
+                Some(&count) => Some(count),
+                None => self.prompt.and_then(|prompt| self.defined(prompt, name)).or_else(|| self.core(name)),
+            },
         }
     }
 
@@ -593,6 +652,43 @@ impl Layout<'_> {
         out.put(&closer(group.open).to_string());
         out.finish(after)
     }
+}
+
+fn indented(group: &Group, at: usize, shape: Shape, plan: &Plan) -> usize {
+    let items = &group.items;
+    let unit = plan.units.iter().position(|(range, _)| range.contains(&at)).unwrap_or(0);
+    let (range, pair) = &plan.units[unit];
+    let followed = || plan.follows && items[1..plan.units[0].0.end].iter().any(|item| item.newline);
+    match shape {
+        _ if *pair && at + 1 == range.end && at > range.start => items[at - 1].column,
+        _ if unit == 0 => plan.moved,
+        _ if followed() => plan.moved,
+        Shape::Call(_) | Shape::Set if !items[1].newline => items[1].column,
+        _ => plan.indent,
+    }
+}
+
+fn closers(text: &str) -> Option<String> {
+    let mut open = Vec::new();
+    let mut characters = text.chars().peekable();
+    while let Some(next) = characters.next() {
+        match next {
+            '"' => loop {
+                match characters.next()? {
+                    '"' => break,
+                    '\\' => {
+                        characters.next()?;
+                    }
+                    _ => {}
+                }
+            },
+            ';' => while characters.next_if(|&next| next != '\n').is_some() {},
+            '(' | '[' | '{' => open.push(next),
+            ')' | ']' | '}' if open.pop().map(closer) != Some(next) => return None,
+            _ => {}
+        }
+    }
+    Some(open.into_iter().rev().map(closer).collect())
 }
 
 fn lead(out: &mut Out, item: &Item, indent: usize) {
