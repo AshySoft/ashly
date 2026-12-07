@@ -2190,3 +2190,76 @@ Connects to the server the URL names and gives a handle of type `:websocket`. Th
 (websocket:send "ws://example.com/" "hello")                  ; error: not of type :websocket: "ws://example.com/"
 (websocket:receive "ws://example.com/")                       ; error: not of type :websocket: "ws://example.com/"
 ```
+
+## ashly/yaml {#yaml}
+
+`ashly/yaml` reads and writes YAML, the indented text of configuration files for many tools, as its version 1.2 lays it out. A mapping reads as a [table](@/core-reference.md#mappings) in the order written and a sequence as a [vector](@/core-reference.md#vectors), and a plain value reads as a number, a boolean or `()` when it looks like one and as a string otherwise. Writing turns a value back into YAML text, indented as people write it.
+
+```ashly-repl
+user> (require (ashly yaml))
+true
+user> (yaml:parse "name: Elf\nport: 8080\nhosts:\n  - a\n  - b\ndebug: no\n")
+{"name" "Elf" "port" 8_080 "hosts" ["a" "b"] "debug" "no"}
+user> (get #1 "hosts" 1)
+"b"
+user> (yaml:string {"name" "Elf" "songs" [{"title" "yes" "length" 3.5}]})
+"name: Elf
+songs:
+  - title: \"yes\"
+    length: 3.5
+"
+```
+
+A file of several documents, each starting with `---`, reads as a stream a document at a time:
+
+```ashly-repl
+user> (collect (yaml:stream (list "a: 1\n---\na: " "2\n")))
+({"a" 1} {"a" 2})
+```
+
+[`(yaml:parse text)`](#yaml-parse)
+: The value of a YAML document
+
+[`(yaml:string value)`](#yaml-string)
+: The value written as YAML text
+
+[`(yaml:stream chunks)`](#yaml-stream)
+: A stream of the documents in YAML text read in chunks
+
+### `(yaml:parse text)` {#yaml-parse}
+
+Reads the one document of YAML text, a string or a `:uint8` vector of UTF-8 bytes. A mapping is a [table](@/core-reference.md#mappings) in the order written and a sequence a [vector](@/core-reference.md#vectors) of any values. A plain value follows YAML 1.2's core schema: `null`, `~` and nothing at all read as `()`, `true` and `false` as booleans, numbers in decimal, `0o` or `0x` as integers of any size and the rest with a point or an exponent as floats. Anything else is a string, `yes`, `no`, `on` and `off` included, and a quoted value or a block of text after `|` or `>` is always a string. A text with no document gives `()`.
+
+A key reads as any value does, so `1: one` keys by the integer 1. An alias such as `*base` gives the value its anchor `&base` marks, and a `<<` key merges the mapping it holds, or each of a list of them, into its own mapping, the mapping's own keys winning. The tags `!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!seq` and `!!map` choose a value's type, so `!!str 12` is a string.
+
+Text YAML doesn't allow is an error of kind `:value` naming the line and column, both counted from 1, and so are a key given twice in one mapping, a tag of another application such as `!Ref`, and a second document, which [`yaml:stream`](#yaml-stream) reads. Ashly's floats are always finite, so `.inf` and `.nan` are an error of kind `:arithmetic`.
+
+```ashly
+(require (ashly yaml))                                     ; true
+(yaml:parse "[1, 0x1f, 2.5, ~, yes, '7']")                 ; [1 31 2.5 () "yes" "7"]
+(yaml:parse "base: &b {x: 1}\nmore: {<<: *b, y: 2}")       ; {"base" {"x" 1} "more" {"x" 1 "y" 2}}
+(yaml:parse "a: 1\na: 2")                                  ; error: a key given twice: "a"
+(yaml:parse "a: !Ref Foo")                                 ; error: unknown YAML tag: !Ref
+```
+
+### `(yaml:string value)` {#yaml-string}
+
+Writes a value as one YAML document. A table is a mapping of `key: value` lines and a list, a vector or a set a sequence of `- value` lines, a collection inside a mapping going on the lines below its key, two spaces deeper. A record is the mapping of its fields, `()` is `null`, and numbers are written as [`string`](@/core-reference.md#string) writes them. A key is a string, a symbol, a keyword, a number, a boolean or `()`.
+
+A string is written as it is when YAML reads it back as that same string, and in double quotes otherwise, so `"yes"`, `"1"`, `""` and a string starting with a space or holding `: ` are quoted, and line breaks are written as `\n`. Symbols and keywords elsewhere are written as strings of their names. What `yaml:string` writes, [`yaml:parse`](#yaml-parse) reads back as an equal value, lists and sets coming back as vectors. Anything YAML can't hold, such as a function, is an error of kind `:type`.
+
+```ashly
+(require (ashly yaml))                                         ; true
+(split (yaml:string {:a 1 :b (list "x" "no")}) :separator "\n")  ; ("a: 1" "b:" "  - x" "  - \"no\"" "")
+(yaml:string (fn list))                                        ; error: not a YAML value: #[function list]
+```
+
+### `(yaml:stream chunks)` {#yaml-stream}
+
+Gives a [stream](@/core-reference.md#streams) of the documents in a series of strings and `:uint8` vectors, read as one text run together. It takes a chunk only when the next document needs it, so a file's chunks from [`file:chunks`](#file-lines) or a response's body from [`http:request`](#http-request) is read a document at a time, whatever its size. Each document is read as [`yaml:parse`](#yaml-parse) reads one, and the lines and columns an error names count from the start of the first chunk.
+
+```ashly
+(require (ashly yaml))                                         ; true
+(collect (yaml:stream (list "--- 1\n--- [2]\n---\n")))         ; (1 [2] ())
+(collect (yaml:stream (list "a: 1\n---\nb: [")))               ; error: not valid YAML at line 3, column 5
+```

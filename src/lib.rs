@@ -60,6 +60,7 @@ mod vector;
 mod vm;
 mod walk;
 mod writing;
+mod yaml;
 
 pub use embedding::{Arguments, HostValue, Raised};
 pub use error::{Error, ErrorKind, Frame, Position};
@@ -93,7 +94,7 @@ use host::{Defining, Definition};
 use lint::Warned;
 use modules::{
     BITS, CORE, CSV, FILE, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, TIME, TOML, URL, USER,
-    WEBSOCKET,
+    WEBSOCKET, YAML,
 };
 use outside::Outside;
 use places::ModulePath;
@@ -188,7 +189,7 @@ impl Interpreter {
         };
         for module in [
             USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV,
-            TIME, TOML,
+            TIME, TOML, YAML,
         ] {
             interpreter.add_module(module, Arc::default());
         }

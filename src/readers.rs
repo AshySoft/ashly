@@ -13,6 +13,7 @@ use crate::printer::culprit;
 use crate::system;
 use crate::value::{Symbol, Value};
 use crate::vector::{Element, Item, Vector};
+use crate::yaml;
 
 const BUFFER: usize = 65_536;
 
@@ -27,6 +28,7 @@ pub(crate) enum Reading {
     CsvParse,
     CsvString,
     CsvReader,
+    YamlReader,
     Next,
     Feed,
 }
@@ -35,6 +37,7 @@ pub(crate) enum Reader {
     File(Box<FileReader>),
     Json(Box<json::Stream>),
     Csv(Box<csv::Stream>),
+    Yaml(Box<yaml::Stream>),
 }
 
 pub(crate) struct FileReader {
@@ -47,6 +50,7 @@ impl Reading {
         match self {
             Self::FileReader | Self::JsonParse | Self::JsonReader | Self::CsvString | Self::CsvReader => (1, Some(1)),
             Self::Feed => (3, Some(3)),
+            Self::YamlReader => (0, Some(0)),
             _ => (2, Some(2)),
         }
     }
@@ -70,6 +74,7 @@ pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value]) -> R
         (Reading::CsvReader, [header]) => {
             Ok(Handle::reader("csv".to_owned(), Reader::Csv(Box::new(csv::Stream::new(header)?))))
         }
+        (Reading::YamlReader, []) => Ok(Handle::reader("yaml".to_owned(), Reader::Yaml(Box::new(yaml::Stream::new())))),
         (Reading::Next, [reader, end]) => match net::reading(reader, Reader::next)? {
             None => Ok(end.clone()),
             Some(Ok(Next::Value(value))) => Ok(value),
@@ -95,7 +100,7 @@ fn item(
 ) -> Result<Value, Fault> {
     let read = net::reading(reader, |held| match held {
         Reader::File(file) => read(file),
-        Reader::Json(_) | Reader::Csv(_) => Err(Fault::NotA(culprit(":reader"), culprit(reader))),
+        Reader::Json(_) | Reader::Csv(_) | Reader::Yaml(_) => Err(Fault::NotA(culprit(":reader"), culprit(reader))),
     })?;
     if let Some(item) = read.transpose()?.flatten() {
         return Ok(item);
@@ -109,6 +114,7 @@ impl Reader {
         match self {
             Self::Json(stream) => stream.next(),
             Self::Csv(stream) => stream.next(),
+            Self::Yaml(stream) => stream.next(),
             Self::File(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
         }
     }
@@ -117,6 +123,7 @@ impl Reader {
         match self {
             Self::Json(stream) => stream.feed(chunk, end),
             Self::Csv(stream) => stream.feed(chunk, end),
+            Self::Yaml(stream) => stream.feed(chunk, end),
             Self::File(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
         }
     }

@@ -12,7 +12,7 @@ pub(crate) enum Fail {
 #[derive(Clone, Copy)]
 pub(crate) struct Place {
     pub(crate) line: u64,
-    column: u64,
+    pub(crate) column: u64,
 }
 
 pub(crate) enum Next {

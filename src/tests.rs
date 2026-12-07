@@ -84,6 +84,7 @@ mod url;
 mod vectors;
 mod websocket;
 mod while_loops;
+mod yaml;
 mod zip;
 
 use std::path::PathBuf;

@@ -276,6 +276,7 @@ impl Builtin {
             "csv-parse" => Self::Reading(Reading::CsvParse),
             "csv-string" => Self::Reading(Reading::CsvString),
             "csv-reader" => Self::Reading(Reading::CsvReader),
+            "yaml-reader" => Self::Reading(Reading::YamlReader),
             "reader-next" => Self::Reading(Reading::Next),
             "reader-feed" => Self::Reading(Reading::Feed),
             "regex-find" => Self::Regex(Scan::Find),
