@@ -10,6 +10,7 @@ use crate::vector::{ELEMENTS, Item};
 use crate::vm::accepts;
 
 const MOST_KNOWN: usize = 64;
+const VECTORS: u64 = 32;
 pub(crate) const SITE_KINDS: usize = 4;
 
 #[derive(Clone)]
@@ -302,9 +303,9 @@ fn kind_of(value: &Value) -> u64 {
         Value::Table(_) => 6,
         Value::Set(_) => 28,
         Value::Vector(vector) => match vector.item() {
-            Item::Number(element) => 16 + *element as u64,
+            Item::Number(element) => VECTORS + *element as u64,
             Item::Record(made_as) => made_as.name.address() ^ 7,
-            Item::Any => 16 + ELEMENTS.len() as u64,
+            Item::Any => VECTORS + ELEMENTS.len() as u64,
         },
         Value::String(_) => 8,
         Value::Function(function) => {

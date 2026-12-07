@@ -301,3 +301,14 @@ fn a_wss_url_goes_through_tls() {
     assert!(seen[0].contains(&format!("\r\nhost: localhost:{port}\r\n")), "{}", seen[0]);
     assert_eq!(seen[1..], ["close 1000"]);
 }
+
+#[test]
+fn a_method_for_a_vector_of_any_values_is_never_the_one_a_websocket_runs() {
+    let (port, played) = serving(agreed, closes);
+    let text = format!(
+        "(method kind ([x (vector :any)]) 'vector) (method kind ([x :websocket]) 'websocket)
+         (let ((ws (websocket:connect \"ws://127.0.0.1:{port}/\"))) (map 'kind (list [a] ws [b] ws)))"
+    );
+    assert_eq!(websocket(&text), "(vector websocket vector websocket)");
+    played.join().unwrap();
+}
