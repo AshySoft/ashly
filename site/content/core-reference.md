@@ -1538,6 +1538,15 @@ user> (up-case "elf")
 [`(title-case string)`](#title-case)
 : It with each word capitalized
 
+[`(graphemes string)`](#graphemes)
+: The characters a reader sees in it
+
+[`(words string)`](#graphemes)
+: Its words
+
+[`(sentences string)`](#graphemes)
+: Its sentences
+
 [`(lowercase? string)`](#lowercase?)
 : Whether its letters are all in lower case
 
@@ -1688,6 +1697,18 @@ Gives the string with the first letter of each word in upper case. The other let
 (title-case "the elf-king's hall")   ; "The Elf-King's Hall"
 (title-case "McCoy at NASA")         ; "McCoy At NASA"
 (title-case (down-case "ELF KING"))  ; "Elf King"
+```
+
+### `(graphemes string)`<br>`(words string)`<br>`(sentences string)` {#graphemes}
+
+Give a list of the string's pieces, cut where Unicode's rules for text put their bounds. `graphemes` gives what a reader sees as one character each, such as a letter with the accents written after it or an emoji made of several. `words` gives the words alone, leaving out the spaces and punctuation between them. `sentences` gives each sentence with the space after it, so joining them gives the string back. Unicode keeps no list of abbreviations, so a sentence ends after `Mr.` too.
+
+```ashly
+(graphemes "noe\u0308l")                 ; ("n" "o" "ë" "l")
+(length (graphemes "noe\u0308l"))        ; 4
+(words "The elf-king's 3.5 swords!")     ; ("The" "elf" "king's" "3.5" "swords")
+(sentences "Run! The orcs are here.")    ; ("Run! " "The orcs are here.")
+(words 'elf)                             ; error: not of type :string: elf
 ```
 
 ### `(lowercase? string)`<br>`(uppercase? string)` {#lowercase?}

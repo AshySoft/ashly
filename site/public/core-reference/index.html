@@ -1007,6 +1007,12 @@
 <dd>It in lower case</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#title-case"><code>(title-case string)</code></a></dt>
 <dd>It with each word capitalized</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#graphemes"><code>(graphemes string)</code></a></dt>
+<dd>The characters a reader sees in it</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#graphemes"><code>(words string)</code></a></dt>
+<dd>Its words</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#graphemes"><code>(sentences string)</code></a></dt>
+<dd>Its sentences</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#lowercase?"><code>(lowercase? string)</code></a></dt>
 <dd>Whether its letters are all in lower case</dd>
 <dt><a href="https://ashyo-ai.github.io/ashly/core-reference/#lowercase?"><code>(uppercase? string)</code></a></dt>
@@ -1087,7 +1093,13 @@
 <p>Gives the string with the first letter of each word in upper case. The other letters stay as they are.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">title-case</span><span style="color: #83DC97;"> &quot;the elf-king&#39;s hall&quot;</span><span>)</span><span style="color: #7D8792;">   ; &quot;The Elf-King&#39;s Hall&quot;</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">title-case</span><span style="color: #83DC97;"> &quot;McCoy at NASA&quot;</span><span>)</span><span style="color: #7D8792;">         ; &quot;McCoy At NASA&quot;</span></span>
-<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">title-case</span><span> (</span><span style="color: #ABC4F9;">down-case</span><span style="color: #83DC97;"> &quot;ELF KING&quot;</span><span>))</span><span style="color: #7D8792;">  ; &quot;Elf King&quot;</span></span></code></pre><h3 id="lowercase?"><a class="zola-anchor" href="#lowercase?" aria-label="Anchor link for: lowercase?"><code>(lowercase? string)</code><br><code>(uppercase? string)</code></a></h3>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">title-case</span><span> (</span><span style="color: #ABC4F9;">down-case</span><span style="color: #83DC97;"> &quot;ELF KING&quot;</span><span>))</span><span style="color: #7D8792;">  ; &quot;Elf King&quot;</span></span></code></pre><h3 id="graphemes"><a class="zola-anchor" href="#graphemes" aria-label="Anchor link for: graphemes"><code>(graphemes string)</code><br><code>(words string)</code><br><code>(sentences string)</code></a></h3>
+<p>Give a list of the string's pieces, cut where Unicode's rules for text put their bounds. <code>graphemes</code> gives what a reader sees as one character each, such as a letter with the accents written after it or an emoji made of several. <code>words</code> gives the words alone, leaving out the spaces and punctuation between them. <code>sentences</code> gives each sentence with the space after it, so joining them gives the string back. Unicode keeps no list of abbreviations, so a sentence ends after <code>Mr.</code> too.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">graphemes</span><span style="color: #83DC97;"> &quot;noe\u0308l&quot;</span><span>)</span><span style="color: #7D8792;">                 ; (&quot;n&quot; &quot;o&quot; &quot;ë&quot; &quot;l&quot;)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">length</span><span> (</span><span style="color: #ABC4F9;">graphemes</span><span style="color: #83DC97;"> &quot;noe\u0308l&quot;</span><span>))</span><span style="color: #7D8792;">        ; 4</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">words</span><span style="color: #83DC97;"> &quot;The elf-king&#39;s 3.5 swords!&quot;</span><span>)</span><span style="color: #7D8792;">     ; (&quot;The&quot; &quot;elf&quot; &quot;king&#39;s&quot; &quot;3.5&quot; &quot;swords&quot;)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">sentences</span><span style="color: #83DC97;"> &quot;Run! The orcs are here.&quot;</span><span>)</span><span style="color: #7D8792;">    ; (&quot;Run! &quot; &quot;The orcs are here.&quot;)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">words</span><span> &#39;elf)</span><span style="color: #7D8792;">                             ; error: not of type :string: elf</span></span></code></pre><h3 id="lowercase?"><a class="zola-anchor" href="#lowercase?" aria-label="Anchor link for: lowercase?"><code>(lowercase? string)</code><br><code>(uppercase? string)</code></a></h3>
 <p>Tell whether the string has a letter of that case and none of the other.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">lowercase?</span><span style="color: #83DC97;"> &quot;elf-king 3&quot;</span><span>)</span><span style="color: #7D8792;">  ; true</span></span>
 <span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">lowercase?</span><span style="color: #83DC97;"> &quot;Elf&quot;</span><span>)</span><span style="color: #7D8792;">         ; false</span></span>

@@ -33,7 +33,8 @@ use crate::sets;
 use crate::sort::{extreme, ordered, sort};
 use crate::standard::StandardStream;
 use crate::strings::{
-    cased, character, code, decimals, every, join, pad, recase, sole, split, string, titlecase, trim,
+    cased, character, code, decimals, every, graphemes, join, pad, recase, segments, sentences, sole, split, string,
+    titlecase, trim, words,
 };
 use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
@@ -179,6 +180,7 @@ pub(crate) enum Builtin {
     Empty,
     Is(fn(&Value) -> bool),
     Recase(fn(&str) -> String),
+    Segments(fn(&str) -> Vec<&str>),
     Text(fn(&str) -> bool),
     Hosted(u32),
     Process(Program),
@@ -456,6 +458,7 @@ impl Builtin {
             | Self::Symbol
             | Self::Number
             | Self::Recase(_)
+            | Self::Segments(_)
             | Self::Text(_)
             | Self::Abs
             | Self::Signum
@@ -526,7 +529,7 @@ impl Builtin {
     }
 }
 
-pub(crate) const CORE: [(&str, Builtin); 114] = [
+pub(crate) const CORE: [(&str, Builtin); 117] = [
     ("call", Builtin::Call),
     ("expand", Builtin::Expand),
     ("error", Builtin::Error),
@@ -576,6 +579,9 @@ pub(crate) const CORE: [(&str, Builtin); 114] = [
     ("up-case", Builtin::Recase(str::to_uppercase)),
     ("down-case", Builtin::Recase(str::to_lowercase)),
     ("title-case", Builtin::Recase(titlecase)),
+    ("graphemes", Builtin::Segments(graphemes)),
+    ("words", Builtin::Segments(words)),
+    ("sentences", Builtin::Segments(sentences)),
     ("lowercase?", Builtin::Text(|text| cased(text, char::is_lowercase, char::is_uppercase))),
     ("uppercase?", Builtin::Text(|text| cased(text, char::is_uppercase, char::is_lowercase))),
     ("whitespace?", Builtin::Text(|text| every(text, char::is_whitespace))),
@@ -887,6 +893,7 @@ pub(crate) fn compute(
         (Builtin::Drop, [series, count]) => drop(series, whole(count)?),
         (Builtin::Sort, [series, keys, reverse]) => sort(series, keys, !matches!(reverse, Value::False)),
         (Builtin::Recase(case), [text]) => recase(text, case),
+        (Builtin::Segments(cut), [text]) => segments(text, cut),
         (Builtin::Decimals, [value, count]) => decimals(value, natural(count)?),
         (Builtin::Pad, [value, options @ ..]) => pad(value, options),
         (Builtin::Split, [text, options @ ..]) => split(text, options),

@@ -104,3 +104,42 @@ fn first_rest_and_put_nth_refuse_a_string() {
         ("(list (type? \"ab\" :sequence) (type? \"ab\" :collection))", "(false true)"),
     ]);
 }
+
+#[test]
+fn graphemes_gives_the_clusters_a_reader_sees_as_one_character() {
+    each(&[
+        ("(graphemes \"noe\\u0308l\")", "(\"n\" \"o\" \"e\u{308}\" \"l\")"),
+        ("(list (length \"noe\\u0308l\") (length (graphemes \"noe\\u0308l\")))", "(5 4)"),
+        ("(length (graphemes (string (character 0x1F468) (character 0x200D) (character 0x1F469) \"!\")))", "2"),
+        ("(length (graphemes (string (character 13) (character 10))))", "1"),
+        ("(let ((s \"noe\\u0308l, \\u00e9t\\u00e9!\")) (= (join (graphemes s)) s))", "true"),
+        ("(graphemes \"\")", "()"),
+    ]);
+}
+
+#[test]
+fn words_gives_the_words_alone() {
+    each(&[
+        ("(words \"Mr. Fox can't jump 3.14 m.\")", "(\"Mr\" \"Fox\" \"can't\" \"jump\" \"3.14\" \"m\")"),
+        ("(words \"elf-king, über_all\")", "(\"elf\" \"king\" \"über_all\")"),
+        ("(list (words \"\") (words \" ... !\"))", "(() ())"),
+    ]);
+}
+
+#[test]
+fn sentences_gives_every_sentence_with_the_white_space_after_it() {
+    each(&[
+        ("(sentences \"Mr. Fox left.\")", "(\"Mr. \" \"Fox left.\")"),
+        ("(sentences \"Hi there.  Who? me!\")", "(\"Hi there.  \" \"Who? \" \"me!\")"),
+        ("(let ((s \"One.\\nTwo three. \")) (= (join (sentences s)) s))", "true"),
+        ("(sentences \"\")", "()"),
+    ]);
+}
+
+#[test]
+fn segments_take_a_string() {
+    for name in ["graphemes", "words", "sentences"] {
+        assert_eq!(load(&format!("({name} 'a)")), "1:1: not of type :string: a");
+        assert_eq!(load(&format!("({name} \"a\" \"b\")")), format!("1:1: wrong number of arguments: {name}"));
+    }
+}

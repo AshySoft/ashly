@@ -4,6 +4,8 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use crate::builtins::{natural, option, options};
 use crate::error::Fault;
 use crate::numbers::whole;
@@ -138,6 +140,23 @@ pub(crate) fn trim(text: &Value, start: bool, end: bool) -> Result<Value, Fault>
 pub(crate) fn recase(text: &Value, case: fn(&str) -> String) -> Result<Value, Fault> {
     let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
     Ok(Value::String(Rc::new(case(text))))
+}
+
+pub(crate) fn segments(text: &Value, cut: fn(&str) -> Vec<&str>) -> Result<Value, Fault> {
+    let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
+    Ok(Value::listed(cut(text).into_iter().map(|piece| Value::String(Rc::new(piece.to_owned())))))
+}
+
+pub(crate) fn graphemes(text: &str) -> Vec<&str> {
+    text.graphemes(true).collect()
+}
+
+pub(crate) fn words(text: &str) -> Vec<&str> {
+    text.unicode_words().collect()
+}
+
+pub(crate) fn sentences(text: &str) -> Vec<&str> {
+    text.split_sentence_bounds().collect()
 }
 
 pub(crate) fn cased(text: &str, one: fn(char) -> bool, other: fn(char) -> bool) -> bool {
