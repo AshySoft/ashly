@@ -103,20 +103,20 @@ A process already running keeps what it was started with until a restart."
 (defconst ashly-core-functions
   '("*" "+" "-" "/" "<" "<=" "=" ">" ">=" "abs" "alist?" "alpha?" "alphanumeric?" "always" "any?"
     "append" "ascii?" "boolean?" "broadcast" "call" "ceiling" "chain" "character" "code" "collect"
-    "cons" "count" "cut" "cycle" "decimals" "difference" "digit?" "distinct" "down-case" "drop"
-    "drop-until" "drop-while" "empty?" "ends-with?" "error" "even?" "every?" "expand" "expand-all"
-    "false?" "fill" "filter" "find" "first" "flatten" "float32" "float64" "float?" "floor" "fn?"
-    "format" "gcd" "gensym" "get" "get-each" "group-types" "has-key?" "has?" "identity" "in-module"
-    "int" "int16" "int32" "int64" "int8" "int?" "interleave" "intersection" "is" "join" "keys"
-    "keyword" "keyword?" "lcm" "length" "list" "list?" "listed" "lowercase?" "map" "max" "min"
-    "minus?" "mismatch" "mod" "next" "not" "nth" "number" "number?" "odd?" "once" "only" "pad"
-    "pairs" "partition" "plist?" "plus?" "position" "pow" "print" "put" "put-nth" "range" "reduce"
-    "rem" "remove" "repeat" "replace" "rest" "reverse" "round" "search" "separate" "set-of" "set?"
-    "sign" "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "stream" "stream?" "string" "string?"
-    "subset?" "symbol" "symbol?" "table" "table?" "take" "take-until" "take-while" "title-case"
-    "trim" "true?" "type" "type-group?" "type-groups" "type?" "uint16" "uint32" "uint64" "uint8"
-    "union" "up-case" "uppercase?" "values" "vector" "vector-type" "vector?" "whitespace?" "with"
-    "without" "zero?" "zip" "~=")
+    "cons" "count" "cut" "cycle" "decimals" "decode" "difference" "digit?" "distinct" "down-case"
+    "drop" "drop-until" "drop-while" "empty?" "encode" "ends-with?" "error" "even?" "every?" "expand"
+    "expand-all" "false?" "fill" "filter" "find" "first" "flatten" "float32" "float64" "float?"
+    "floor" "fn?" "fold-case" "format" "gcd" "gensym" "get" "get-each" "graphemes" "group-types"
+    "has-key?" "has?" "identity" "in-module" "int" "int16" "int32" "int64" "int8" "int?" "interleave"
+    "intersection" "is" "join" "keys" "keyword" "keyword?" "lcm" "length" "list" "list?" "listed"
+    "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next" "normalize" "not" "nth" "number"
+    "number?" "odd?" "once" "only" "pad" "pairs" "partition" "plist?" "plus?" "position" "pow"
+    "print" "put" "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace" "rest" "reverse"
+    "round" "search" "sentences" "separate" "set-of" "set?" "sign" "sleep" "slice" "sort" "split"
+    "sqrt" "starts-with?" "stream" "stream?" "string" "string?" "subset?" "symbol" "symbol?" "table"
+    "table?" "take" "take-until" "take-while" "title-case" "trim" "true?" "type" "type-group?"
+    "type-groups" "type?" "uint16" "uint32" "uint64" "uint8" "union" "up-case" "uppercase?" "values"
+    "vector" "vector-type" "vector?" "whitespace?" "with" "without" "words" "zero?" "zip" "~=")
   "Functions of core, kept current by the ashly names check.")
 
 (defconst ashly-core-constants
@@ -182,6 +182,7 @@ A process already running keeps what it was started with until a restart."
     ("cycle" "(cycle series)")
     ("dec" "(dec name :by 1)")
     ("decimals" "(decimals number count)")
+    ("decode" "(decode bytes)")
     ("defer" "(defer form more...)")
     ("difference" "(difference set more...)")
     ("digit?" "(digit? string)")
@@ -191,6 +192,7 @@ A process already running keeps what it was started with until a restart."
     ("drop-until" "(drop-until function series)")
     ("drop-while" "(drop-while function series)")
     ("empty?" "(empty? collection)")
+    ("encode" "(encode string)")
     ("ends-with?" "(ends-with? series part)")
     ("error" "(error message :kind :error)")
     ("even?" "(even? integer)")
@@ -236,12 +238,14 @@ A process already running keeps what it was started with until a restart."
     ("floor" "(floor number)")
     ("fn" "(fn name (parameter...) form more...)" "(fn (parameter...) form more...)" "(fn name)")
     ("fn?" "(fn? value)")
+    ("fold-case" "(fold-case string)")
     ("for" "(for (target series) form more...)")
     ("format" "(format template value...)")
     ("gcd" "(gcd integer...)")
     ("gensym" "(gensym :prefix 'g)")
     ("get" "(get holder key more...)")
     ("get-each" "(get-each holder key...)")
+    ("graphemes" "(graphemes string)")
     ("group-types" "(group-types group)")
     ("has-key?" "(has-key? holder key more...)")
     ("has?" "(has? collection value)")
@@ -309,6 +313,7 @@ A process already running keeps what it was started with until a restart."
     ("net:udp" "(net:udp host port)")
     ("net:write" "(net:write socket data)")
     ("next" "(next stream)")
+    ("normalize" "(normalize string :form :nfc)")
     ("not" "(not value)")
     ("nth" "(nth sequence index)")
     ("number" "(number string)")
@@ -383,6 +388,7 @@ A process already running keeps what it was started with until a restart."
     ("reverse" "(reverse collection)")
     ("round" "(round number)")
     ("search" "(search series part)")
+    ("sentences" "(sentences string)")
     ("separate" "(separate function series)")
     ("set" "(set name value [name value]...)")
     ("set-of" "(set-of member...)")
@@ -444,6 +450,7 @@ A process already running keeps what it was started with until a restart."
     ("with" "(with mapping more...)")
     ("with-gensyms" "(with-gensyms (name...) form more...)")
     ("without" "(without mapping key...)")
+    ("words" "(words string)")
     ("zero?" "(zero? number)")
     ("zip" "(zip series more...)")
     ("~=" "(~= x y :rel 0.000001 :abs 0.000001)"))
