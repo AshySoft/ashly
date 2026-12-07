@@ -437,6 +437,8 @@ A process already running keeps what it was started with until a restart."
     ("time:string" "(time:string value :zone (local-zone))")
     ("time:weekday" "(time:weekday civil)")
     ("title-case" "(title-case string)")
+    ("toml:parse" "(toml:parse text)")
+    ("toml:string" "(toml:string table)")
     ("trim" "(trim string :of false :start true :end true)")
     ("true?" "(true? value)")
     ("try" "(try form handler)")
