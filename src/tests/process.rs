@@ -2,17 +2,26 @@ use std::cell::RefCell;
 use std::fs;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{interpreter, shown};
 use crate::system::ELEMENT;
 
+static SPAWNING: Mutex<()> = Mutex::new(());
+
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    SPAWNING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn process(text: &str) -> String {
+    let _turn = one_at_a_time();
     shown(interpreter().load(&format!("(require (ashly process))\n{text}")))
 }
 
 fn complaining(text: &str) -> (String, String) {
+    let _turn = one_at_a_time();
     let mut interpreter = interpreter();
     let errors = Rc::new(RefCell::new(String::new()));
     let into = Rc::clone(&errors);
@@ -215,6 +224,7 @@ fn alive(id: &str) -> bool {
 #[cfg(unix)]
 #[test]
 fn a_process_nothing_holds_is_killed_and_a_defer_keeps_one_running() {
+    let _turn = one_at_a_time();
     let mut interpreter = interpreter();
     let text = "(require (ashly process))
                 (let ((dropped (process:start (list \"sleep\" \"30\"))))
@@ -238,6 +248,7 @@ fn a_stop_ends_a_wait_on_a_program_and_kills_runs() {
         "(let ((p (process:start (list \"sleep\" \"30\")))) (process:write p (fill :uint8 1000000)))",
         "(process:run (list \"yes\"))",
     ] {
+        let _turn = one_at_a_time();
         let mut interpreter = interpreter();
         let flag = interpreter.stop_flag();
         let started = Instant::now();
