@@ -335,6 +335,7 @@ A process already running keeps what it was started with until a restart."
     ("os:exit" "(os:exit status)")
     ("os:input-bytes" "(os:input-bytes)")
     ("os:input-lines" "(os:input-lines)")
+    ("os:monotonic" "(os:monotonic)")
     ("os:print-error" "(os:print-error value :end \"\\n\")")
     ("os:terminal-width" "(os:terminal-width stream)")
     ("os:terminal?" "(os:terminal? stream)")
