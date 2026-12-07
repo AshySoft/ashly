@@ -75,7 +75,7 @@ fn random_refuses_what_it_cannot_draw_from() {
         ("(random:range (random:rng) 0 (pow 2 64))", "no integers from 0 to 18446744073709551616"),
         ("(random:nth (random:rng) ())", "nth of ()"),
         ("(random:shuffle (random:rng) \"abc\")", "not of type :sequence: \"abc\""),
-        ("(random:nth (random:rng) {a 1})", "not of type :sequence: {a 1}"),
+        ("(random:nth (random:rng) {a 1})", "not of type :sequence or :string: {a 1}"),
     ] {
         assert_eq!(random(form), format!("2:1: {error}"), "{form}");
     }

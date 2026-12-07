@@ -528,13 +528,10 @@ fn broadcast_calls_a_function_at_every_position() {
 
 #[test]
 fn distinct_of_a_vector_keeps_the_first_of_equal_numbers() {
-    each(&[
-        (
-            "(list (distinct [3 1 3 2 1]) (distinct (vector :uint8 1 1)) (distinct [1.5 1.5 2.0]) (distinct (vector :int64)))",
-            "([3 1 2] [1] [1.5 2.0] [])",
-        ),
-        ("(distinct \"aa\")", "1:1: not of type :sequence: \"aa\""),
-    ]);
+    each(&[(
+        "(list (distinct [3 1 3 2 1]) (distinct (vector :uint8 1 1)) (distinct [1.5 1.5 2.0]) (distinct (vector :int64)))",
+        "([3 1 2] [1] [1.5 2.0] [])",
+    )]);
 }
 
 #[test]

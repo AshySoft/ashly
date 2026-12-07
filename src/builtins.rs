@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::f64::consts::PI;
 use std::iter;
 use std::rc::Rc;
@@ -31,7 +32,9 @@ use crate::regex::Scan;
 use crate::sets;
 use crate::sort::{extreme, ordered, sort};
 use crate::standard::StandardStream;
-use crate::strings::{cased, character, code, decimals, every, join, pad, recase, split, string, titlecase, trim};
+use crate::strings::{
+    cased, character, code, decimals, every, join, pad, recase, sole, split, string, titlecase, trim,
+};
 use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
 use crate::vector::{ANY, ELEMENTS, Element, Item, element, filled, made, of, vector};
@@ -1090,7 +1093,8 @@ fn distinct(sequence: &Value) -> Result<Value, Fault> {
     let elements: Vec<Value> = match sequence {
         Value::Cons(_) | Value::Empty => items(sequence).cloned().collect(),
         Value::Vector(vector) => vector.values().collect(),
-        _ => return Err(Fault::NotAListOrVector(culprit(sequence))),
+        Value::String(text) => return Ok(distinct_characters(text)),
+        _ => return Err(Fault::NotA(culprit(":sequence, :string or :stream"), culprit(sequence))),
     };
     let mut kept: Vec<Value> = Vec::new();
     let mut seen = Index::default();
@@ -1100,6 +1104,11 @@ fn distinct(sequence: &Value) -> Result<Value, Fault> {
         }
     }
     gather(sequence, &kept)
+}
+
+fn distinct_characters(text: &str) -> Value {
+    let mut seen = HashSet::new();
+    Value::String(Rc::new(text.chars().filter(|&character| seen.insert(character)).collect()))
 }
 
 fn length(collection: &Value) -> Result<Value, Fault> {
@@ -1125,8 +1134,10 @@ fn is_empty(collection: &Value) -> Result<bool, Fault> {
 }
 
 fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
-    if let Value::Vector(vector) = list {
-        return element(vector, index);
+    match list {
+        Value::Vector(vector) => return element(vector, index),
+        Value::String(text) => return character_at(text, index),
+        _ => {}
     }
     let mut left = whole(index)?;
     let mut rest = list;
@@ -1135,13 +1146,22 @@ fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
             Value::Cons(cell) if left == 0 => return Ok(cell.first.clone()),
             Value::Cons(cell) if left > 0 => rest = &cell.rest,
             Value::Cons(_) | Value::Empty => return Err(Fault::NoElement(culprit(index))),
-            other => return Err(Fault::NotAListOrVector(culprit(other))),
+            other => return Err(Fault::NotAListOrString(culprit(other))),
         }
         left -= 1;
     }
 }
 
+fn character_at(text: &str, index: &Value) -> Result<Value, Fault> {
+    let found = usize::try_from(whole(index)?).ok().and_then(|at| text.chars().nth(at));
+    let character = found.ok_or_else(|| Fault::NoElement(culprit(index)))?;
+    Ok(Value::String(Rc::new(character.to_string())))
+}
+
 pub(crate) fn put_nth(list: &mut Value, index: &Value, value: &Value) -> Result<(), Fault> {
+    if !list.is_list() {
+        return Err(Fault::NotAListOrVector(culprit(list)));
+    }
     nth(list, index)?;
     let mut place = list;
     for _ in 0..whole(index)? {
@@ -1165,7 +1185,8 @@ fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
         Value::Set(set) => set.holds(value),
         Value::Vector(vector) => Ok(vector.values().any(|held| same(&held))),
         Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
-        _ => Err(Fault::HoldsNothing(culprit(collection))),
+        Value::String(text) => Ok(text.contains(sole(value)?)),
+        _ => Err(Fault::NotACollection(culprit(collection))),
     }
 }
 

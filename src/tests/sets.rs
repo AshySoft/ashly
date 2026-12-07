@@ -276,10 +276,10 @@ fn the_mapping_and_sequence_functions_refuse_a_set() {
         ("(put #{a} 'a 1)", "1:1: not of type :sequence, :table or a record: #{a}"),
         ("(with #{a} #{b})", "1:1: not of type :list, :table or a record: #{a}"),
         ("(keys #{a})", "1:1: not of type :list, :table or a record: #{a}"),
-        ("(nth #{a} 0)", "1:1: not of type :sequence: #{a}"),
+        ("(nth #{a} 0)", "1:1: not of type :sequence or :string: #{a}"),
         ("(first #{a})", "1:1: not of type :list: #{a}"),
         ("(reverse #{a})", "1:1: not of type :sequence or :string: #{a}"),
-        ("(distinct #{a})", "1:1: not of type :sequence: #{a}"),
+        ("(distinct #{a})", "1:1: not of type :sequence, :string or :stream: #{a}"),
         ("(search #{a} '(a))", "1:1: not of type :sequence, :string, :int or :stream: #{a}"),
         ("(+ #{1} 1)", "1:1: not of type :number: #{1}"),
     ]);

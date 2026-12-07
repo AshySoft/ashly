@@ -5,6 +5,7 @@ use crate::builtins::cell_of;
 use crate::error::Fault;
 use crate::printer::culprit;
 use crate::sets::add_all;
+use crate::strings::write_text;
 use crate::table::Table;
 use crate::table::flattened;
 use crate::value::Value;
@@ -21,7 +22,8 @@ pub(crate) fn append(collection: &mut Value, values: &[Value], spread: u32) -> R
         Value::Vector(vector) => append_numbers(vector, values, spread),
         Value::Cons(_) | Value::Empty => append_elements(collection, values, spread),
         Value::Set(set) => append_members(set, values, spread),
-        other => Err(Fault::NotAListOrVector(culprit(other))),
+        Value::String(text) => append_text(text, values, spread),
+        other => Err(Fault::NotA(culprit(":sequence, :set or :string"), culprit(other))),
     }
 }
 
@@ -51,10 +53,7 @@ fn append_numbers(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Res
 }
 
 fn append_values(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Result<(), Fault> {
-    let odd = values.iter().enumerate().find(|&(at, value)| is_spread(spread, at) && !opens(value));
-    if let Some((_, odd)) = odd {
-        return Err(Fault::HoldsNothing(culprit(odd)));
-    }
+    unopened(values, spread)?;
     let vector = Rc::make_mut(vector);
     for (at, value) in values.iter().enumerate() {
         match value {
@@ -67,6 +66,11 @@ fn append_values(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Resu
         }
     }
     Ok(())
+}
+
+fn unopened(values: &[Value], spread: u32) -> Result<(), Fault> {
+    let odd = values.iter().enumerate().find(|&(at, value)| is_spread(spread, at) && !opens(value));
+    odd.map_or(Ok(()), |(_, odd)| Err(Fault::HoldsNothing(culprit(odd))))
 }
 
 fn opens(value: &Value) -> bool {
@@ -88,10 +92,7 @@ fn numbers<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, Fault> {
 }
 
 fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<(), Fault> {
-    let odd = values.iter().enumerate().find(|&(at, value)| is_spread(spread, at) && !opens(value));
-    if let Some((_, odd)) = odd {
-        return Err(Fault::HoldsNothing(culprit(odd)));
-    }
+    unopened(values, spread)?;
     let mut added = Value::Empty;
     for (at, value) in values.iter().enumerate().rev() {
         added = match value {
@@ -115,10 +116,7 @@ fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<()
 }
 
 fn append_members(set: &mut Rc<Table>, values: &[Value], spread: u32) -> Result<(), Fault> {
-    let odd = values.iter().enumerate().find(|&(at, value)| is_spread(spread, at) && !opens(value));
-    if let Some((_, odd)) = odd {
-        return Err(Fault::HoldsNothing(culprit(odd)));
-    }
+    unopened(values, spread)?;
     let mut members = Vec::with_capacity(values.len());
     for (at, value) in values.iter().enumerate() {
         match value {
@@ -134,4 +132,19 @@ fn append_members(set: &mut Rc<Table>, values: &[Value], spread: u32) -> Result<
 
 fn onto(elements: Vec<Value>, list: Value) -> Value {
     elements.into_iter().rfold(list, |rest, first| Value::cons(first, rest, None))
+}
+
+fn append_text(text: &mut Rc<String>, values: &[Value], spread: u32) -> Result<(), Fault> {
+    unopened(values, spread)?;
+    let text = Rc::make_mut(text);
+    for (at, value) in values.iter().enumerate() {
+        match value {
+            _ if !is_spread(spread, at) => write_text(text, value),
+            Value::Vector(vector) => vector.values().for_each(|value| write_text(text, &value)),
+            Value::Table(table) => flattened(table).iter().for_each(|value| write_text(text, value)),
+            Value::Set(set) => set.keys().for_each(|value| write_text(text, value)),
+            list => items(list).for_each(|value| write_text(text, value)),
+        }
+    }
+    Ok(())
 }

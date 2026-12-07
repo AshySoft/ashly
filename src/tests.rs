@@ -72,6 +72,7 @@ mod tables;
 mod tail;
 mod temporary;
 mod testing;
+mod text;
 mod type_groups;
 mod typecase;
 mod url;

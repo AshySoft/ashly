@@ -196,7 +196,6 @@ fn distinct_of_a_stream_gives_a_stream_of_the_items_not_given_before() {
             "(collect (distinct (map (fn (x) (mod x 1000)) (stream 30000))) :as (vector :int64))",
             &format!("[{}]", (0..1000).map(digits).collect::<Vec<_>>().join(" ")),
         ),
-        ("(distinct \"aab\")", "1:1: not of type :sequence: \"aab\""),
     ] {
         assert_eq!(load(form), shown, "{form}");
     }
@@ -220,9 +219,9 @@ fn distinct_compares_elements_nested_past_the_stacks_reach() {
 }
 
 #[test]
-fn distinct_takes_one_list_or_vector() {
-    assert_eq!(load("(list\n  (distinct 5))"), "2:3: not of type :sequence: 5");
-    assert_eq!(load("(distinct {})"), "1:1: not of type :sequence: {}");
+fn distinct_takes_one_list_vector_string_or_stream() {
+    assert_eq!(load("(list\n  (distinct 5))"), "2:3: not of type :sequence, :string or :stream: 5");
+    assert_eq!(load("(distinct {})"), "1:1: not of type :sequence, :string or :stream: {}");
     assert_eq!(load("(distinct () ())"), "1:1: wrong number of arguments: distinct");
 }
 
@@ -368,8 +367,8 @@ fn an_index_a_list_does_not_reach_is_an_error() {
 fn nth_takes_an_integer_and_a_list() {
     assert_eq!(load("(nth '(a b) 1.0)"), "1:1: not of type :int: 1.0");
     assert_eq!(load("(nth 1 '(a b))"), "1:1: not of type :int: (a b)");
-    assert_eq!(load("(nth 5 0)"), "1:1: not of type :sequence: 5");
-    assert_eq!(load("(nth {:a 1} 0)"), "1:1: not of type :sequence: {:a 1}");
+    assert_eq!(load("(nth 5 0)"), "1:1: not of type :sequence or :string: 5");
+    assert_eq!(load("(nth {:a 1} 0)"), "1:1: not of type :sequence or :string: {:a 1}");
     assert_eq!(load("(nth ())"), "1:1: wrong number of arguments: nth");
 }
 
@@ -489,9 +488,8 @@ fn has_tells_whether_a_list_holds_a_value() {
 }
 
 #[test]
-fn has_of_anything_but_a_list_or_a_table_is_an_error() {
-    assert_eq!(load("(list\n  (has? 5 1))"), "2:3: not of type :sequence, :table or :set: 5");
-    assert_eq!(load("(has? \"abc\" \"a\")"), "1:1: not of type :sequence, :table or :set: \"abc\"");
+fn has_of_anything_but_a_collection_is_an_error() {
+    assert_eq!(load("(list\n  (has? 5 1))"), "2:3: not of type :collection: 5");
 }
 
 #[test]

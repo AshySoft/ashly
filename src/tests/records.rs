@@ -255,7 +255,7 @@ fn nothing_else_goes_into_a_record() {
         ("(with {:x 2} (point :x 1))", "2:1: not of type :table: #[point :x 1 :y 2]"),
         ("(without (point :x 1) :x)", "2:1: not of type :list or :table: #[point :x 1 :y 2]"),
         ("(only (point :x 1) :x)", "2:1: not of type :list or :table: #[point :x 1 :y 2]"),
-        ("(has? (point :x 1) 1)", "2:1: not of type :sequence, :table or :set: #[point :x 1 :y 2]"),
+        ("(has? (point :x 1) 1)", "2:1: not of type :collection: #[point :x 1 :y 2]"),
         ("(length (point :x 1))", "2:1: not of type :collection: #[point :x 1 :y 2]"),
         ("(empty? (point :x 1))", "2:1: not of type :collection: #[point :x 1 :y 2]"),
         ("(table (point :x 1) 2)", "2:1: not a key: #[point :x 1 :y 2]"),

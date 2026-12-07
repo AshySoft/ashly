@@ -287,7 +287,7 @@ fn append_adds_elements_at_the_end() {
             "(list (append '(a) '(b c)...) (append () '(a)...) (append '(a) ()...) (append () (vector :int64)...))",
             "((a b c) (a) (a) ())",
         ),
-        ("(append '(a (b))...)", "1:1: not of type :sequence: a"),
+        ("(append '(a (b))...)", "1:1: not of type :sequence, :set or :string: a"),
         ("(append '((a b) c d)...)", "(a b c d)"),
         (
             "(list (call 'append '(a) 'b) (call 'append '(a) '(b c)...) (reduce 'append '(1 2 3) ()))",
@@ -316,10 +316,9 @@ fn append_leaves_the_lists_it_joins_unchanged() {
 }
 
 #[test]
-fn append_takes_a_list_or_a_vector_and_spreads_lists_and_vectors() {
-    assert_eq!(load("(append 1 'a)"), "1:1: not of type :sequence: 1");
-    assert_eq!(load("(append {a 1} 'b)"), "1:1: not of type :sequence: {a 1}");
-    assert_eq!(load("(append \"ab\" \"c\")"), "1:1: not of type :sequence: \"ab\"");
+fn append_takes_a_list_a_vector_a_set_or_a_string_and_spreads_collections() {
+    assert_eq!(load("(append 1 'a)"), "1:1: not of type :sequence, :set or :string: 1");
+    assert_eq!(load("(append {a 1} 'b)"), "1:1: not of type :sequence, :set or :string: {a 1}");
     assert_eq!(load("(append '(a) 'b... 'c)"), "1:1: not of type :sequence, :table or :set: b");
     assert_eq!(load("(append '(a) '(b)... {c 1}... 5...)"), "1:1: not of type :sequence, :table or :set: 5");
     assert_eq!(load("(append)"), "1:1: wrong number of arguments: append");

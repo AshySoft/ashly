@@ -102,7 +102,7 @@ pub(crate) fn filled(text: &mut String, fill: char, count: usize) -> Result<(), 
     Ok(())
 }
 
-fn sole(value: &Value) -> Result<char, Fault> {
+pub(crate) fn sole(value: &Value) -> Result<char, Fault> {
     let Value::String(text) = value else { return Err(Fault::NotAString(culprit(value))) };
     let mut characters = text.chars();
     match (characters.next(), characters.next()) {

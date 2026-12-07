@@ -1507,7 +1507,7 @@ Gives an integer from the first to the last, both included, so a die roll is `(r
 
 ### `(random:nth rng sequence)` {#random-nth}
 
-Gives one element of a list or vector, each as likely as the others. An empty one is an error.
+Gives one element of a list or vector, or one character of a string, each as likely as the others. An empty one is an error.
 
 ```ashly
 (require (ashly random))                ; true

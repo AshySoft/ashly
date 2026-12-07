@@ -1587,6 +1587,15 @@ A raw string, written with `#` before its opening quote, keeps every backslash a
 #"say \"hi\""    ; "say \\\"hi\\\""
 ```
 
+A string's items are its characters, each a string of one, as [`for`](#for) goes over them. [`nth`](#nth), [`has?`](#has?) and [`distinct`](#distinct) take a string as they take a list, and [`append`](#append) adds text to its end.
+
+```ashly
+(nth "elf" 1)          ; "l"
+(has? "elf" "f")       ; true
+(distinct "hello")     ; "helo"
+(append "hp: " 10)     ; "hp: 10"
+```
+
 ### `(string value...)` {#string}
 
 Gives one string of the values, each in turn. A string stands as it is, a symbol or a keyword as its name, and any other value as it is shown, but for numbers, whose digits are never grouped in a string and whose `:float32` floats have no `f`.
@@ -1799,7 +1808,7 @@ user> (range 1 5)
 : One item from each in turn
 
 [`(distinct series)`](#distinct)
-: The list, vector or stream without repeats
+: The list, vector, string or stream without repeats
 
 A list never changes once made. A function that adds to one or leaves something out gives another list.
 
@@ -1844,7 +1853,7 @@ Gives a list back as it is, and a list of any other value.
 
 ### `(append sequence value...)` {#append}
 
-Adds each value as one element at the end of a list or a vector, which keeps its type, so a vector of numbers takes numbers alone. The elements of another are added by [spreading](#spread) it, and a list of lists is joined by [`chain`](#chain). Of a [set](#sets) it adds each value as a member at the end, and one already there keeps its place.
+Adds each value as one element at the end of a list or a vector, which keeps its type, so a vector of numbers takes numbers alone. The elements of another are added by [spreading](#spread) it, and a list of lists is joined by [`chain`](#chain). Of a [set](#sets) it adds each value as a member at the end, and one already there keeps its place. Of a string it adds each value's text, as [`string`](#string) writes it. A string that nothing else holds grows in place, so a loop building one copies nothing.
 
 ```ashly
 (append '(a b) 'c)             ; (a b c)
@@ -1853,17 +1862,19 @@ Adds each value as one element at the end of a list or a vector, which keeps its
 (append (vector :uint8 1 2) 3) ; [1 2 3]
 (append [1] [2 3]...)          ; [1 2 3]
 (append #{a b} 'c 'a)          ; #{a b c}
+(append "hp: " 10 "/" 12)      ; "hp: 10/12"
 (append [1] [2 3])             ; error: not of type :number: [2 3]
-(append {a 1} 'b)              ; error: not of type :sequence: {a 1}
+(append {a 1} 'b)              ; error: not of type :sequence, :set or :string: {a 1}
 ```
 
 ### `(nth sequence index)` {#nth}
 
-Counts from 0. An index the sequence does not reach is an error. Of a vector it gives what [`get`](#get) does.
+Counts from 0. An index the sequence does not reach is an error. Of a vector it gives what [`get`](#get) does, and of a string the character there, as a string of one.
 
 ```ashly
 (nth '(a b c) 1)  ; b
 (nth [5 6] 1)     ; 6
+(nth "elf" 2)     ; "f"
 (nth '(a) 3)      ; error: no such element: 3
 ```
 
@@ -1934,11 +1945,12 @@ Takes what [`zip`](#zip) does and gives the next from each in turn, all in one o
 
 ### `(distinct series)` {#distinct}
 
-Keeps the first of the items equal to each other, in their order, of a list, a vector or a [stream](#streams). Of a stream it gives a stream, which asks for items until it finds one not given before, so it never asks for more than it needs.
+Keeps the first of the items equal to each other, in their order, of a list, a vector, a string or a [stream](#streams). Of a stream it gives a stream, which asks for items until it finds one not given before, so it never asks for more than it needs.
 
 ```ashly
 (distinct '(1 2 1 (3) (3)))                           ; (1 2 (3))
 (distinct (vector :uint8 3 1 3))                      ; [3 1]
+(distinct "hello")                                    ; "helo"
 (collect (take (distinct (cycle '(a b a c))) 3))      ; (a b c)
 ```
 
@@ -3009,13 +3021,15 @@ Takes a [series](#series) and gives the same kind, holding the items from `:from
 
 ### `(has? collection value)` {#has?}
 
-Looks for a value equal to the one given among a list's or a vector's elements or a table's values. For a table's key, ask [`has-key?`](#has-key?). Of a [set](#sets) it tells whether the value is a member, as fast in a large set as in a small one, and a value no set can hold is an error.
+Looks for a value equal to the one given among a list's or a vector's elements or a table's values. For a table's key, ask [`has-key?`](#has-key?). Of a [set](#sets) it tells whether the value is a member, as fast in a large set as in a small one, and a value no set can hold is an error. Of a string it tells whether a character is among its characters, and anything but a string of one character is an error, so a part of a string is found by [`search`](#search).
 
 ```ashly
 (has? '(1 2 3) 2)  ; true
 (has? {a 1} 1)     ; true
 (has? {a 1} 'a)    ; false
 (has? #{a b} 'b)   ; true
+(has? "elf" "l")   ; true
+(has? "elf" "el")  ; error: not a string of one character: "el"
 ```
 
 ## Quoting and Macros {#macros}
