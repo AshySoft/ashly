@@ -143,3 +143,31 @@ fn segments_take_a_string() {
         assert_eq!(load(&format!("({name} \"a\" \"b\")")), format!("1:1: wrong number of arguments: {name}"));
     }
 }
+
+#[test]
+fn normalize_gives_a_unicode_normal_form() {
+    each(&[
+        ("(list (= (normalize \"e\\u0301\") \"\\u00e9\") (length (normalize \"\\u00e9\")))", "(true 1)"),
+        ("(= (normalize \"\\u00e9\" :form :nfd) \"e\\u0301\")", "true"),
+        ("(list (normalize \"\\uFB01\" :form :nfkc) (length (normalize \"\\uFB01\" :form :nfkd)))", "(\"fi\" 2)"),
+        ("(list (normalize \"\\uFB01\") (normalize \"\\uFB01\" :form :nfd))", "(\"\u{FB01}\" \"\u{FB01}\")"),
+        ("(normalize \"\")", "\"\""),
+        ("(normalize \"x\" :form :nfx)", "1:1: not a normal form: :nfx"),
+        ("(normalize \"x\" :form \"nfc\")", "1:1: not a normal form: \"nfc\""),
+        ("(normalize 'x)", "1:1: not of type :string: x"),
+        ("(normalize \"x\" :by :nfc)", "1:1: unknown keyword: :by"),
+    ]);
+}
+
+#[test]
+fn fold_case_folds_text_for_comparing_without_case() {
+    each(&[
+        (
+            "(list (fold-case \"Straße\") (fold-case \"ΣΑΣ\") (fold-case \"İ\") (fold-case \"\"))",
+            "(\"strasse\" \"σασ\" \"i̇\" \"\")",
+        ),
+        ("(= (fold-case \"STRASSE\") (fold-case \"straße\"))", "true"),
+        ("(sort '(\"b\" \"A\" \"a\" \"B\") :by 'fold-case)", "(\"A\" \"a\" \"b\" \"B\")"),
+        ("(fold-case 1)", "1:1: not of type :string: 1"),
+    ]);
+}

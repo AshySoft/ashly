@@ -33,8 +33,8 @@ use crate::sets;
 use crate::sort::{extreme, ordered, sort};
 use crate::standard::StandardStream;
 use crate::strings::{
-    cased, character, code, decimals, every, graphemes, join, pad, recase, segments, sentences, sole, split, string,
-    titlecase, trim, words,
+    cased, character, code, decimals, every, fold_case, graphemes, join, normalize, pad, recase, segments, sentences,
+    sole, split, string, titlecase, trim, words,
 };
 use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
@@ -181,6 +181,7 @@ pub(crate) enum Builtin {
     Is(fn(&Value) -> bool),
     Recase(fn(&str) -> String),
     Segments(fn(&str) -> Vec<&str>),
+    Normalize,
     Text(fn(&str) -> bool),
     Hosted(u32),
     Process(Program),
@@ -370,6 +371,7 @@ impl Builtin {
             Self::Error
                 | Self::Pad
                 | Self::Split
+                | Self::Normalize
                 | Self::Log
                 | Self::Arctangent
                 | Self::Shift(_)
@@ -459,6 +461,7 @@ impl Builtin {
             | Self::Number
             | Self::Recase(_)
             | Self::Segments(_)
+            | Self::Normalize
             | Self::Text(_)
             | Self::Abs
             | Self::Signum
@@ -529,7 +532,7 @@ impl Builtin {
     }
 }
 
-pub(crate) const CORE: [(&str, Builtin); 117] = [
+pub(crate) const CORE: [(&str, Builtin); 119] = [
     ("call", Builtin::Call),
     ("expand", Builtin::Expand),
     ("error", Builtin::Error),
@@ -579,9 +582,11 @@ pub(crate) const CORE: [(&str, Builtin); 117] = [
     ("up-case", Builtin::Recase(str::to_uppercase)),
     ("down-case", Builtin::Recase(str::to_lowercase)),
     ("title-case", Builtin::Recase(titlecase)),
+    ("fold-case", Builtin::Recase(fold_case)),
     ("graphemes", Builtin::Segments(graphemes)),
     ("words", Builtin::Segments(words)),
     ("sentences", Builtin::Segments(sentences)),
+    ("normalize", Builtin::Normalize),
     ("lowercase?", Builtin::Text(|text| cased(text, char::is_lowercase, char::is_uppercase))),
     ("uppercase?", Builtin::Text(|text| cased(text, char::is_uppercase, char::is_lowercase))),
     ("whitespace?", Builtin::Text(|text| every(text, char::is_whitespace))),
@@ -894,6 +899,7 @@ pub(crate) fn compute(
         (Builtin::Sort, [series, keys, reverse]) => sort(series, keys, !matches!(reverse, Value::False)),
         (Builtin::Recase(case), [text]) => recase(text, case),
         (Builtin::Segments(cut), [text]) => segments(text, cut),
+        (Builtin::Normalize, [text, options @ ..]) => normalize(text, options),
         (Builtin::Decimals, [value, count]) => decimals(value, natural(count)?),
         (Builtin::Pad, [value, options @ ..]) => pad(value, options),
         (Builtin::Split, [text, options @ ..]) => split(text, options),

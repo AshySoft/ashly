@@ -4,6 +4,7 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::builtins::{natural, option, options};
@@ -142,6 +143,10 @@ pub(crate) fn recase(text: &Value, case: fn(&str) -> String) -> Result<Value, Fa
     Ok(Value::String(Rc::new(case(text))))
 }
 
+pub(crate) fn fold_case(text: &str) -> String {
+    caseless::default_case_fold_str(text)
+}
+
 pub(crate) fn segments(text: &Value, cut: fn(&str) -> Vec<&str>) -> Result<Value, Fault> {
     let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
     Ok(Value::listed(cut(text).into_iter().map(|piece| Value::String(Rc::new(piece.to_owned())))))
@@ -157,6 +162,24 @@ pub(crate) fn words(text: &str) -> Vec<&str> {
 
 pub(crate) fn sentences(text: &str) -> Vec<&str> {
     text.split_sentence_bounds().collect()
+}
+
+pub(crate) fn normalize(text: &Value, options: &[Value]) -> Result<Value, Fault> {
+    let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
+    let form = option(options, "form")?;
+    let named = match form {
+        None => "nfc",
+        Some(Value::Keyword(form)) => form.name(),
+        Some(_) => "",
+    };
+    let normal: String = match named {
+        "nfc" => text.nfc().collect(),
+        "nfd" => text.nfd().collect(),
+        "nfkc" => text.nfkc().collect(),
+        "nfkd" => text.nfkd().collect(),
+        _ => return Err(Fault::NotAForm(culprit(form.expect("a form named none of the four was given")))),
+    };
+    Ok(Value::String(Rc::new(normal)))
 }
 
 pub(crate) fn cased(text: &str, one: fn(char) -> bool, other: fn(char) -> bool) -> bool {

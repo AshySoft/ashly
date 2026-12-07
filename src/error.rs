@@ -274,6 +274,7 @@ pub(crate) enum Fault {
     NotAString(Culprit),
     NotAPath(Culprit),
     NotACharacter(Culprit),
+    NotAForm(Culprit),
     NotACodePoint(Culprit),
     FunctionInCode,
     RecordInCode(Culprit),
@@ -442,6 +443,7 @@ impl Fault {
             | Self::NotOneArgument(_)
             | Self::NotTwoArguments(_)
             | Self::NotACharacter(_)
+            | Self::NotAForm(_)
             | Self::NotACodePoint(_)
             | Self::Unnameable(_)
             | Self::BelowZero(_)
@@ -787,6 +789,7 @@ impl Display for Fault {
             Self::NotAnInteger(value) => write!(f, "not of type :int: {value}"),
             Self::NotInHistory(value) => write!(f, "not in the history: {value}"),
             Self::NotACharacter(value) => write!(f, "not a string of one character: {value}"),
+            Self::NotAForm(value) => write!(f, "not a normal form: {value}"),
             Self::NotACodePoint(value) => write!(f, "not a code point: {value}"),
             Self::NotAString(value) => write!(f, "not of type :string: {value}"),
             Self::NotAPath(value) => write!(f, "not of type :string or (vector :{}): {value}", system::ELEMENT.name()),

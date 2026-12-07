@@ -1538,6 +1538,12 @@ user> (up-case "elf")
 [`(title-case string)`](#title-case)
 : It with each word capitalized
 
+[`(fold-case string)`](#fold-case)
+: It with case folded away, for comparing
+
+[`(normalize string :form :nfc)`](#normalize)
+: It in a Unicode normal form
+
 [`(graphemes string)`](#graphemes)
 : The characters a reader sees in it
 
@@ -1697,6 +1703,28 @@ Gives the string with the first letter of each word in upper case. The other let
 (title-case "the elf-king's hall")   ; "The Elf-King's Hall"
 (title-case "McCoy at NASA")         ; "McCoy At NASA"
 (title-case (down-case "ELF KING"))  ; "Elf King"
+```
+
+### `(fold-case string)` {#fold-case}
+
+Gives the string with its case folded as Unicode folds it for comparing, so two strings that differ only in case fold to equal strings. Sorting by it puts words in order without regard to case. An accent can be written as one character or as a letter and a mark, so compare text from different places after [`normalize`](#normalize).
+
+```ashly
+(fold-case "Straße")                           ; "strasse"
+(= (fold-case "ELF") (fold-case "elf"))        ; true
+(sort '("orc" "Elf" "elf") :by 'fold-case)     ; ("Elf" "elf" "orc")
+```
+
+### `(normalize string :form :nfc)` {#normalize}
+
+Gives the string in one of Unicode's normal forms, so text that looks the same is written the same. `:nfc` puts each letter and its accents together where one character holds them, and `:nfd` takes them apart. `:nfkc` and `:nfkd` also write compatibility characters, such as the ligature `ﬁ`, as the plain characters they stand for.
+
+```ashly
+(length "e\u0301")                    ; 2
+(length (normalize "e\u0301"))        ; 1
+(length (normalize "é" :form :nfd))   ; 2
+(normalize "ﬁre" :form :nfkc)         ; "fire"
+(normalize "elf" :form :nfx)          ; error: not a normal form: :nfx
 ```
 
 ### `(graphemes string)`<br>`(words string)`<br>`(sentences string)` {#graphemes}
