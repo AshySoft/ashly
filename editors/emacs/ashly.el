@@ -169,6 +169,8 @@ A process already running keeps what it was started with until a restart."
     ("block" "(block name form more...)")
     ("boolean?" "(boolean? value)")
     ("broadcast" "(broadcast function value more...)")
+    ("bytes:read" "(bytes:read bytes type position :order :little)")
+    ("bytes:write" "(bytes:write bytes type position value :order :little)")
     ("call" "(call function argument...)")
     ("case" "(case key clause more...)")
     ("ceiling" "(ceiling number)")
