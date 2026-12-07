@@ -1,6 +1,7 @@
 (shadow (time) :as base)
 
-(export urandom time arguments input-lines input-bytes print-error exit terminal? terminal-width
+(export urandom time monotonic arguments input-lines input-bytes print-error exit
+        terminal? terminal-width
         home-dir config-dir data-dir cache-dir temp-dir runner-dir runner-file module-path)
 
 (fn urandom (count)
@@ -8,6 +9,9 @@
 
 (fn time ()
   (inner time))
+
+(fn monotonic ()
+  (inner clock))
 
 (fn arguments ()
   (inner arguments))

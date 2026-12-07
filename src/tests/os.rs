@@ -60,6 +60,21 @@ fn time_gives_the_system_clocks_microseconds_since_1970() {
 }
 
 #[test]
+fn monotonic_gives_nanoseconds_that_never_go_back() {
+    assert_eq!(
+        os(
+            "(let ((before (os:monotonic))) (sleep 0.01) (let ((after (os:monotonic))) (list (int? before) (<= before after) (>= (- after before) 10_000_000))))"
+        ),
+        "(true true true)"
+    );
+    assert_eq!(
+        os("(let ((readings (collect (take (produce (os:monotonic)) 1000)))) (= readings (sort readings)))"),
+        "true"
+    );
+    assert_eq!(os("(os:monotonic 1)"), "2:1: wrong number of arguments: os:monotonic");
+}
+
+#[test]
 fn time_takes_nothing() {
     assert_eq!(os("(os:time 1)"), "2:1: wrong number of arguments: os:time");
 }

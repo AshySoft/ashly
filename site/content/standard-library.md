@@ -1245,6 +1245,9 @@ true
 [`(os:time)`](#time)
 : Microseconds since 1970
 
+[`(os:monotonic)`](#monotonic)
+: Nanoseconds by a clock that never jumps
+
 [`os:home-dir`](#os-dirs) [`os:config-dir`](#os-dirs) [`os:data-dir`](#os-dirs) [`os:cache-dir`](#os-dirs) [`os:temp-dir`](#os-dirs)
 : Your home, configuration, data, cache and temporary directories
 
@@ -1348,6 +1351,18 @@ Gives the system clock's time as an integer, the microseconds since the start of
 (int? (os:time))                      ; true
 (< 1_700_000_000_000_000 (os:time))   ; true
 (os:time 1)                           ; error: wrong number of arguments: os:time
+```
+
+### `(os:monotonic)` {#monotonic}
+
+Gives the nanoseconds since a start of its own as an integer, by a clock that never jumps when the system clock is set. A reading alone tells nothing of the date, but the difference between two readings is the real time that passed between them, so it measures how long work takes where [`os:time`](#time) could jump. It is the clock [`time`](@/core-reference.md#time) reads.
+
+```ashly
+(require (ashly os))                                  ; true
+(int? (os:monotonic))                                 ; true
+(let ((start (os:monotonic)))
+  (sleep 0.01)
+  (>= (- (os:monotonic) start) 10_000_000))           ; true
 ```
 
 ### `os:home-dir`<br>`os:config-dir`<br>`os:data-dir`<br>`os:cache-dir`<br>`os:temp-dir` {#os-dirs}
