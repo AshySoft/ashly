@@ -27,6 +27,7 @@ use crate::pathnames::Pathname;
 use crate::printer::{Ungrouped, culprit};
 use crate::process::Program;
 use crate::reader::{self, is_keyword, is_symbol};
+use crate::readers::Reading;
 use crate::real::{Domain, arctangent, near, real};
 use crate::regex::Scan;
 use crate::sets;
@@ -136,6 +137,7 @@ pub(crate) enum Builtin {
     Net(Net),
     Url(Url),
     Http(Http),
+    Reading(Reading),
     Regex(Scan),
     Character,
     Code,
@@ -261,6 +263,9 @@ impl Builtin {
             "process-start" => Self::Process(Program::Start),
             "process-line" => Self::Process(Program::Line),
             "process-environment" => Self::Process(Program::Environment),
+            "file-reader" => Self::Reading(Reading::FileReader),
+            "file-line" => Self::Reading(Reading::FileLine),
+            "file-chunk" => Self::Reading(Reading::FileChunk),
             "regex-find" => Self::Regex(Scan::Find),
             "regex-find-all" => Self::Regex(Scan::FindAll),
             "regex-split" => Self::Regex(Scan::Split),
@@ -508,6 +513,7 @@ impl Builtin {
             Self::Net(net) => net.arity(),
             Self::Url(url) => url.arity(),
             Self::Http(http) => http.arity(),
+            Self::Reading(reading) => reading.arity(),
             Self::Process(program) => program.arity(),
             _ => return None,
         })
@@ -1214,7 +1220,7 @@ fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
 pub(crate) const WIDTHS: [&str; 9] =
     ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint"];
 
-pub(crate) const TYPES: [&str; 26] = [
+pub(crate) const TYPES: [&str; 27] = [
     "int8",
     "int16",
     "int32",
@@ -1241,6 +1247,7 @@ pub(crate) const TYPES: [&str; 26] = [
     "udp",
     "websocket",
     "process",
+    "reader",
 ];
 
 pub(crate) const GROUPS: [(&str, &[&str]); 7] = [
@@ -1448,6 +1455,7 @@ fn type_at(value: &Value) -> usize {
             "socket" => const { named("socket") },
             "listener" => const { named("listener") },
             "udp" => const { named("udp") },
+            "reader" => const { named("reader") },
             _ => const { named("websocket") },
         },
         Value::Process(_) => const { named("process") },

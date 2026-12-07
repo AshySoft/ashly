@@ -14,6 +14,7 @@ mod entries;
 mod exports;
 mod field_types;
 mod file;
+mod file_streams;
 mod files;
 mod flatten;
 mod float32;

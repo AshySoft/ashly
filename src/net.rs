@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use crate::error::Fault;
 use crate::numbers::whole;
 use crate::printer::culprit;
+use crate::readers::Reader;
 use crate::sleep::duration;
 use crate::table::Table;
 use crate::value::{Symbol, Symbols, Value};
@@ -59,11 +60,13 @@ enum Holds {
     Listener,
     Udp,
     Websocket,
+    Reader,
 }
 
 pub struct Handle {
     holds: Holds,
     host: Option<String>,
+    label: Option<String>,
     within: Cell<Option<Duration>>,
     framing: Cell<Framing>,
     local: Option<SocketAddr>,
@@ -108,6 +111,7 @@ enum Open {
     Listener(TcpListener),
     Udp(UdpSocket),
     Websocket(Websocket),
+    Reader(Reader),
 }
 
 enum Stream {
@@ -176,7 +180,13 @@ impl Handle {
     fn made(holds: Holds, local: io::Result<SocketAddr>, peer: io::Result<SocketAddr>, open: Open) -> Self {
         let (local, peer) = (local.ok(), peer.ok());
         let (within, framing) = (Cell::new(None), Cell::new(Framing::Close));
-        Self { holds, host: None, within, framing, local, peer, open: RefCell::new(Some(open)) }
+        Self { holds, host: None, label: None, within, framing, local, peer, open: RefCell::new(Some(open)) }
+    }
+
+    pub(crate) fn reader(label: String, reader: Reader) -> Value {
+        let none = || Err(io::ErrorKind::NotConnected.into());
+        let made = Self::made(Holds::Reader, none(), none(), Open::Reader(reader));
+        Self { label: Some(label), ..made }.value()
     }
 
     fn limit(&self, within: Duration) -> io::Result<()> {
@@ -199,6 +209,7 @@ impl Handle {
             Holds::Listener => 14,
             Holds::Udp => 15,
             Holds::Websocket => 26,
+            Holds::Reader => 29,
         }
     }
 
@@ -208,6 +219,7 @@ impl Handle {
             Holds::Listener => "listener",
             Holds::Udp => "udp",
             Holds::Websocket => "websocket",
+            Holds::Reader => "reader",
         }
     }
 }
@@ -216,6 +228,9 @@ impl fmt::Display for Handle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let closed = if self.open.try_borrow().is_ok_and(|open| open.is_none()) { "closed " } else { "" };
         write!(f, "#[{closed}{}", self.type_name())?;
+        if let Some(label) = &self.label {
+            write!(f, " {label}")?;
+        }
         if let Some(local) = self.local {
             write!(f, " {local}")?;
         }
@@ -301,6 +316,7 @@ fn opened(value: &Value, wanted: Option<Holds>) -> Result<(&Handle, RefMut<'_, O
         (other, Some(Holds::Listener)) => return Err(Fault::NotA(culprit(":listener"), culprit(other))),
         (other, Some(Holds::Udp)) => return Err(Fault::NotA(culprit(":udp"), culprit(other))),
         (other, Some(Holds::Websocket)) => return Err(Fault::NotA(culprit(":websocket"), culprit(other))),
+        (other, Some(Holds::Reader)) => return Err(Fault::NotA(culprit(":reader"), culprit(other))),
         (other, None) => return handle_of(other).map(|_| unreachable!("a handle is opened above")),
     };
     let open = handle.open.borrow_mut();
@@ -308,6 +324,21 @@ fn opened(value: &Value, wanted: Option<Holds>) -> Result<(&Handle, RefMut<'_, O
         return Err(Fault::Closed(culprit(value)));
     }
     Ok((handle, open))
+}
+
+pub(crate) fn reading<T>(value: &Value, read: impl FnOnce(&mut Reader) -> T) -> Result<Option<T>, Fault> {
+    let (_, mut open) = match opened(value, Some(Holds::Reader)) {
+        Err(Fault::Closed(_)) => return Ok(None),
+        opened => opened?,
+    };
+    let Some(Open::Reader(reader)) = &mut *open else { unreachable!("a reader holds what it reads") };
+    Ok(Some(read(reader)))
+}
+
+pub(crate) fn close_reader(value: &Value) {
+    if let Value::Handle(handle) = value {
+        handle.open.borrow_mut().take();
+    }
 }
 
 fn stopped(stop: &AtomicBool) -> Result<(), Fault> {

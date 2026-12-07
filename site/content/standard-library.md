@@ -250,6 +250,15 @@ user> (join (map 'character #1))
 "Elf"
 ```
 
+or go through a file a line or a chunk at a time, however large it is:
+
+```ashly-repl
+user> (collect (file:lines "songs/elf.txt"))
+("Elf")
+user> (collect (file:chunks "songs/elf.txt"))
+([69 108 102])
+```
+
 and write files of your own, from strings or bytes:
 
 ```ashly-repl
@@ -270,6 +279,12 @@ user> (file:size "songs/copy.txt")
 
 [`(file:byte path position)`](#file-byte)
 : The file's byte at a position
+
+[`(file:lines path)`](#file-lines)
+: A stream of the file's lines
+
+[`(file:chunks path)`](#file-lines)
+: A stream of the file's bytes in vectors
 
 [`(file:size path)`](#file-size)
 : How many bytes the file holds
@@ -369,6 +384,20 @@ Gives the file's byte at the position, an integer from 0 to 255, and makes no ve
 (word (partial 'file:byte "songs/elf.txt") 0)       ; 27_717
 (word (partial 'get (vector :uint8 69 108)) 0)      ; 27_717
 (file:byte "songs/elf.txt" 3)                       ; error: no such byte in songs/elf.txt: 3
+```
+
+### `(file:lines path)`<br>`(file:chunks path)` {#file-lines}
+
+`file:lines` gives a [stream](@/core-reference.md#streams) of the file's lines, each without the `\n` or `\r\n` that ends it, and `file:chunks` a stream of its bytes as `:uint8` vectors of 65,536 bytes, the last one shorter. They read the file as you take from the stream, so a file of any size goes through in little memory.
+
+The file opens when you take the first item, and closes when the stream ends or nothing holds the stream any more. A stream goes on reading the file it opened even when its path is renamed or replaced. A line that isn't valid UTF-8 is an error of kind `:value`, so a file that isn't text is read by its chunks.
+
+```ashly
+(require (ashly file))                                     ; true
+(length (file:write "Elf\nKing\n" "songs/two.txt" 0))      ; 9
+(collect (file:lines "songs/two.txt"))                     ; ("Elf" "King")
+(collect (file:chunks "songs/two.txt"))                    ; ([69 108 102 10 75 105 110 103 10])
+(next (file:lines "songs/none.txt"))                       ; error: cannot read songs/none.txt: No such file or directory (os error 2)
 ```
 
 ### `(file:size path)` {#file-size}

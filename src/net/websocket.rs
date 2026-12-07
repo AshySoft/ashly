@@ -106,6 +106,7 @@ pub(super) fn connect(url: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
     let made = Handle {
         holds: Holds::Websocket,
         host: handle.host.clone(),
+        label: None,
         within: Cell::new(None),
         framing: Cell::new(Framing::Ended),
         local: handle.local,

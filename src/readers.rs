@@ -1,0 +1,116 @@
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read};
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use crate::error::Fault;
+use crate::net::{self, Handle};
+use crate::outside::{path_of, shown};
+use crate::printer::culprit;
+use crate::system;
+use crate::value::{Symbol, Value};
+use crate::vector::{Element, Item, Vector};
+
+const BUFFER: usize = 65_536;
+
+#[derive(Clone, Copy)]
+#[expect(clippy::enum_variant_names)]
+pub(crate) enum Reading {
+    FileReader,
+    FileLine,
+    FileChunk,
+}
+
+pub(crate) enum Reader {
+    File(Box<FileReader>),
+}
+
+pub(crate) struct FileReader {
+    path: PathBuf,
+    file: Option<BufReader<File>>,
+}
+
+impl Reading {
+    pub(crate) fn arity(self) -> (usize, Option<usize>) {
+        match self {
+            Self::FileReader => (1, Some(1)),
+            Self::FileLine | Self::FileChunk => (2, Some(2)),
+        }
+    }
+}
+
+pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value]) -> Result<Value, Fault> {
+    match (reading, arguments) {
+        (Reading::FileReader, [path]) => {
+            let file = FileReader { path: path_of(path)?.into_owned(), file: None };
+            Ok(Handle::reader(culprit(path).to_string(), Reader::File(Box::new(file))))
+        }
+        (Reading::FileLine, [reader, end]) => item(reader, end, FileReader::line),
+        (Reading::FileChunk, [reader, end]) => item(reader, end, FileReader::chunk),
+        _ => Err(Fault::ArgumentCount(culprit(name))),
+    }
+}
+
+fn item(
+    reader: &Value,
+    end: &Value,
+    read: fn(&mut FileReader) -> Result<Option<Value>, Fault>,
+) -> Result<Value, Fault> {
+    let read = net::reading(reader, |Reader::File(file)| read(file))?;
+    if let Some(item) = read.transpose()?.flatten() {
+        return Ok(item);
+    }
+    net::close_reader(reader);
+    Ok(end.clone())
+}
+
+impl FileReader {
+    fn opened(&mut self) -> Result<&mut BufReader<File>, Fault> {
+        if self.file.is_none() {
+            let cannot = |error| Fault::CannotRead(shown(&self.path), error);
+            let file = File::open(&self.path).map_err(cannot)?;
+            if file.metadata().map_err(cannot)?.is_dir() {
+                return Err(cannot(system::is_a_directory()));
+            }
+            self.file = Some(BufReader::with_capacity(BUFFER, file));
+        }
+        Ok(self.file.as_mut().expect("a file was opened"))
+    }
+
+    fn cannot(&self, error: io::Error) -> Fault {
+        Fault::CannotRead(shown(&self.path), error)
+    }
+
+    fn line(&mut self) -> Result<Option<Value>, Fault> {
+        let mut bytes = Vec::new();
+        let read = self.opened()?.read_until(b'\n', &mut bytes).map_err(|error| self.cannot(error))?;
+        if read == 0 {
+            return Ok(None);
+        }
+        if bytes.pop_if(|last| *last == b'\n').is_some() {
+            bytes.pop_if(|last| *last == b'\r');
+        }
+        match String::from_utf8(bytes) {
+            Ok(text) => Ok(Some(Value::String(Rc::new(text)))),
+            Err(error) => Err(Fault::NotText(culprit(bytes_of(&error.into_bytes())))),
+        }
+    }
+
+    fn chunk(&mut self) -> Result<Option<Value>, Fault> {
+        let mut bytes = vec![0; BUFFER];
+        let mut filled = 0;
+        while filled < BUFFER {
+            match self.opened()?.read(&mut bytes[filled..]) {
+                Ok(0) => break,
+                Ok(read) => filled += read,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(self.cannot(error)),
+            }
+        }
+        Ok((filled > 0).then(|| bytes_of(&bytes[..filled])))
+    }
+}
+
+fn bytes_of(bytes: &[u8]) -> Value {
+    Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), bytes)))
+}

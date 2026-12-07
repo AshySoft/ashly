@@ -13,6 +13,7 @@ use crate::net;
 use crate::outside::{Outside, Read};
 use crate::path::{put, put_along};
 use crate::pathnames;
+use crate::readers;
 use crate::record::put_fields;
 use crate::sets;
 use crate::url;
@@ -56,6 +57,7 @@ pub(crate) fn computed(
         Builtin::Net(net) => return net::compute(net, name, arguments, symbols, &outside.stop),
         Builtin::Url(url) => return url::compute(url, name, arguments, symbols),
         Builtin::Http(http) => return http::compute(http, name, arguments),
+        Builtin::Reading(reading) => return readers::compute(reading, name, arguments),
         _ => {}
     }
     match change(builtin, arguments, symbols) {

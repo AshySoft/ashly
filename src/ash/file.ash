@@ -1,6 +1,14 @@
 (shadow (list) :as base)
 
-(export walk)
+(export walk lines chunks)
+
+(fn lines (path)
+  (let ((reader (inner file-reader path)))
+    (stream (fn (end) (inner file-line reader end)))))
+
+(fn chunks (path)
+  (let ((reader (inner file-reader path)))
+    (stream (fn (end) (inner file-chunk reader end)))))
 
 (fn walk (path :into (always true))
   (let ((pending ())
