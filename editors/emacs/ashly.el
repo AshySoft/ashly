@@ -88,7 +88,7 @@ A process already running keeps what it was started with until a restart."
 
 (defconst ashly-special-forms
   '("backquote" "begin" "block" "case" "defer" "export" "flet" "for" "if" "let" "quote" "require"
-    "return" "set" "shadow" "try" "vector-of" "while")
+    "return" "set" "shadow" "try" "while")
   "Special forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-defining-forms
@@ -426,8 +426,7 @@ A process already running keeps what it was started with until a restart."
     ("url:query" "(url:query mapping)")
     ("url:resolve" "(url:resolve base relative)")
     ("values" "(values holder)")
-    ("vector" "(vector type series)")
-    ("vector-of" "(vector-of element more...)")
+    ("vector" "(vector type element...)")
     ("vector-type" "(vector-type vector)")
     ("vector?" "(vector? value)")
     ("websocket:connect" "(websocket:connect url)")

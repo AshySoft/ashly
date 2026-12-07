@@ -885,9 +885,9 @@
 
 (ert-deftest ashly-a-repl-value-opens-in-the-inspector-and-its-parts-in-turn ()
   (ashly-tests-running
-    (ashly-tests-enter connection "(list 1 [:uint8 2 3])")
-    (let ((list "(1 [:uint8 2 3])\n:list\n\n0: 1\n1: [:uint8 2 3]\n")
-          (vector "[:uint8 2 3]\n(vector :uint8)\n\nelement type: :uint8\nlength: 2\n0: 2\n1: 3\n"))
+    (ashly-tests-enter connection "(list 1 (vector :uint8 2 3))")
+    (let ((list "(1 [2 3])\n:list\n\n0: 1\n1: [2 3]\n")
+          (vector "[2 3]\n(vector :uint8)\n\nelement type: :uint8\nlength: 2\n0: 2\n1: 3\n"))
       (should (equal (ashly-tests-shown connection
                                         (lambda ()
                                           (with-current-buffer (ashly--connection-buffer connection)
@@ -907,7 +907,7 @@
         (let ((deadline (+ (float-time) 5)))
           (while (and (< (length (ashly--repl-values)) 2) (< (float-time) deadline))
             (accept-process-output (ashly--connection-process connection) 0.02)))
-        (should (string-suffix-p "(1 [:uint8 2 3])\n2\nuser> " (buffer-substring-no-properties (point-min) (point-max))))
+        (should (string-suffix-p "(1 [2 3])\n2\nuser> " (buffer-substring-no-properties (point-min) (point-max))))
         (goto-char (point-max))
         (search-backward "\n2\n")
         (forward-char 2)
