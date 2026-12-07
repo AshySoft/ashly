@@ -12,6 +12,7 @@ use crate::analyzer::{RESERVED, elements, items};
 use crate::bits::{self, Direction, Logic};
 use crate::code::Code;
 use crate::error::{self, ErrorKind, Fault, home};
+use crate::formats::Format;
 use crate::http::Http;
 use crate::lanes::{self, rows};
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
@@ -138,6 +139,7 @@ pub(crate) enum Builtin {
     Url(Url),
     Http(Http),
     Reading(Reading),
+    Format(Format),
     Regex(Scan),
     Character,
     Code,
@@ -310,7 +312,7 @@ impl Builtin {
             "bits->>" => Self::Shift(Direction::Right),
             "bits-string" => Self::BitString,
             "bits-length" => Self::BitLength,
-            _ => unreachable!("core names no other"),
+            _ => Self::Format(Format::named(name).expect("core names no other")),
         }
     }
 
@@ -526,6 +528,7 @@ impl Builtin {
             Self::Url(url) => url.arity(),
             Self::Http(http) => http.arity(),
             Self::Reading(reading) => reading.arity(),
+            Self::Format(format) => format.arity(),
             Self::Process(program) => program.arity(),
             _ => return None,
         })

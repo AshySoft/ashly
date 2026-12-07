@@ -11,6 +11,7 @@ mod embedding;
 mod error;
 mod files;
 mod format;
+mod formats;
 mod gathered;
 mod globals;
 mod groups;
@@ -51,6 +52,7 @@ mod table;
 mod tests;
 #[cfg(feature = "tls")]
 mod tls;
+mod toml;
 mod urandom;
 mod url;
 mod value;
@@ -90,7 +92,8 @@ use hash::ByAddress;
 use host::{Defining, Definition};
 use lint::Warned;
 use modules::{
-    BITS, CORE, CSV, FILE, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, TIME, URL, USER, WEBSOCKET,
+    BITS, CORE, CSV, FILE, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, TIME, TOML, URL, USER,
+    WEBSOCKET,
 };
 use outside::Outside;
 use places::ModulePath;
@@ -185,7 +188,7 @@ impl Interpreter {
         };
         for module in [
             USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV,
-            TIME,
+            TIME, TOML,
         ] {
             interpreter.add_module(module, Arc::default());
         }

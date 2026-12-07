@@ -26,6 +26,7 @@ pub(crate) const PROPERTY: u32 = 13;
 pub(crate) const JSON: u32 = 14;
 pub(crate) const CSV: u32 = 15;
 pub(crate) const TIME: u32 = 16;
+pub(crate) const TOML: u32 = 17;
 pub(crate) const PROMPT: u32 = 1 << 31;
 pub(crate) const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
@@ -169,6 +170,10 @@ pub(crate) enum Fault {
     ColumnTwice(Culprit),
     NotACsvField(Culprit),
     RowWithoutFields(Culprit),
+    NotToml(u64, u64),
+    NotATomlKey(Culprit),
+    NotATomlValue(Culprit),
+    NotATomlDate(Culprit),
     NoProgram,
     HoldsNul(Culprit),
     NotAVariableName(Culprit),
@@ -423,6 +428,8 @@ impl Fault {
             | Self::NotAJsonKey(_)
             | Self::NotAJsonValue(_)
             | Self::NotACsvField(_)
+            | Self::NotATomlKey(_)
+            | Self::NotATomlValue(_)
             | Self::NotAMapping(_)
             | Self::NotACollection(_)
             | Self::HoldsNothing(_)
@@ -499,6 +506,8 @@ impl Fault {
             | Self::WrongFieldsIn(..)
             | Self::ColumnTwice(_)
             | Self::RowWithoutFields(_)
+            | Self::NotToml(..)
+            | Self::NotATomlDate(_)
             | Self::NoProgram
             | Self::HoldsNul(_)
             | Self::NotAVariableName(_)
@@ -634,7 +643,10 @@ pub(crate) const fn home(source: u32) -> usize {
 }
 
 pub(crate) const fn is_core(source: u32) -> bool {
-    matches!(source, CORE_SOURCE | OS | RANDOM | FILE | REGEX | NET | HTTP | PROCESS | PROPERTY | JSON | CSV | TIME)
+    matches!(
+        source,
+        CORE_SOURCE | OS | RANDOM | FILE | REGEX | NET | HTTP | PROCESS | PROPERTY | JSON | CSV | TIME | TOML
+    )
 }
 
 pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {
@@ -707,6 +719,10 @@ impl Display for Fault {
             Self::ColumnTwice(name) => write!(f, "a column named twice: {name}"),
             Self::NotACsvField(field) => write!(f, "not a CSV field: {field}"),
             Self::RowWithoutFields(row) => write!(f, "a row with no fields: {row}"),
+            Self::NotToml(line, column) => write!(f, "not valid TOML at line {line}, column {column}"),
+            Self::NotATomlKey(key) => write!(f, "not a TOML key: {key}"),
+            Self::NotATomlValue(value) => write!(f, "not a TOML value: {value}"),
+            Self::NotATomlDate(date) => write!(f, "not a TOML date: {date}"),
             Self::NoProgram => f.write_str("no program"),
             Self::HoldsNul(word) => write!(f, "holds a NUL: {word}"),
             Self::NotAVariableName(name) => write!(f, "not a variable name: {name}"),

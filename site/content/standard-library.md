@@ -2005,6 +2005,66 @@ Gives the name of your local zone: the one the `TZ` variable names, else the one
 (time:parse "27/05/1979")                                                ; error: not a date or time: "27/05/1979"
 ```
 
+## ashly/toml {#toml}
+
+`ashly/toml` reads and writes TOML, the configuration format of files such as `Cargo.toml` and `pyproject.toml`, as its version 1.1.0 lays it out. A table reads as a [table](@/core-reference.md#mappings) with string keys, an array as a [vector](@/core-reference.md#vectors), and dates and times as the records of [`ashly/time`](#ashly-time), so [`get`](@/core-reference.md#get) reaches into what you read with a path of keys and positions. Writing turns a table back into TOML text, its tables below the top written as sections.
+
+```ashly-repl
+user> (require (ashly toml))
+true
+user> (require (ashly time))
+true
+user> (toml:parse "name = \"Elf\"\n[server]\nport = 8080\nhosts = [\"a\", \"b\"]\nstarted = 2026-12-07T09:30:00Z\n")
+{"name" "Elf"
+ "server" {"port" 8_080 "hosts" ["a" "b"] "started" #[time:instant :ns 1_796_635_800_000_000_000]}}
+user> (get #1 "server" "hosts" 0)
+"a"
+user> (toml:string {"name" "Elf" "server" {"port" 8080 "day" (time:civil :year 2026 :month 12 :day 7)}})
+"name = \"Elf\"
+
+[server]
+port = 8080
+day = 2026-12-07
+"
+```
+
+[`(toml:parse text)`](#toml-parse)
+: The table TOML text holds
+
+[`(toml:string table)`](#toml-string)
+: The table written as TOML text
+
+### `(toml:parse text)` {#toml-parse}
+
+Reads a TOML document, a string or a `:uint8` vector of UTF-8 bytes, into a [table](@/core-reference.md#mappings) whose keys are strings, in the order each is first defined. A `[section]` or a dotted key such as `server.port` makes a table inside another, an array is a [vector](@/core-reference.md#vectors) of any values, and the sections of an array of tables, each written `[[name]]`, read as a vector of tables. Integers can be any size, in decimal or with `0x`, `0o` or `0b`, and floats are 64-bit.
+
+A date and time with an offset, such as `2026-12-07T09:30:00-05:00`, reads as the `time:instant` it names, and a local date, time of day or both as a `time:civil`, each as [`time:parse`](#time-string) reads the same text. Digits of a second past nanoseconds are dropped.
+
+The reader takes TOML exactly as its standard writes it. A key or section defined twice, a date no calendar has, a control character TOML doesn't allow, a byte order mark and any other text TOML doesn't allow are an error of kind `:value` naming the line and column where the text goes wrong, both counted from 1. Ashly's floats are always finite, so `inf` and `nan` are an error of kind `:arithmetic`, as is a float too large for 64 bits.
+
+```ashly
+(require (ashly toml))                                     ; true
+(toml:parse "a.b = 1\nc = [0x1f, 2.5, 'x']")               ; {"a" {"b" 1} "c" [31 2.5 "x"]}
+(toml:parse "[[pet]]\nname = 'Rex'\n[[pet]]\nname = 'Tom'") ; {"pet" [{"name" "Rex"} {"name" "Tom"}]}
+(toml:parse "a = 1\na = 2")                                ; error: not valid TOML at line 2, column 1
+(toml:parse "a = inf")                                     ; error: float out of range: inf
+```
+
+### `(toml:string table)` {#toml-string}
+
+Writes a [table](@/core-reference.md#mappings), or a [record](@/core-reference.md#records) as the table of its fields, as TOML text. Its keys are strings, symbols or keywords, the last two written by their names, and a key holding anything but letters, digits, `-` and `_` is written in quotes. The entries holding a value come first as `key = value` lines, then each table inside it as a `[section]` and each array whose elements are all tables as `[[section]]`s, in order, so a table holding tables writes the way people write configuration files.
+
+A list, a vector or a set is an array on one line, and a table inside one an inline table such as `{ name = "Rex" }`. A `time:instant` is written in UTC, ending in `Z`, and a `time:civil` as [`time:string`](#time-string) writes it. Symbols and keywords elsewhere are written as strings of their names, and numbers as [`string`](@/core-reference.md#string) writes them. What `toml:string` writes, [`toml:parse`](#toml-parse) reads back as an equal table, and so does any reader of TOML 1.0.
+
+TOML has no null, so `()` is an error of kind `:type`, as is anything else TOML can't hold, such as a function, and a key that isn't a string, symbol or keyword. An empty array is written from an empty vector, `[]`.
+
+```ashly
+(require (ashly toml))                                         ; true
+(split (toml:string {:a 1 :b (list 1 "two")}) :separator "\n")  ; ("a = 1" "b = [1, \"two\"]" "")
+(split (toml:string {"pet" [{"name" "Rex"}]}) :separator "\n")  ; ("[[pet]]" "name = \"Rex\"" "")
+(toml:string {:a ()})                                          ; error: not a TOML value: ()
+```
+
 ## ashly/url {#url}
 
 `ashly/url` takes URLs apart, resolves links, and writes text into URLs and back. It reads URLs as RFC 3986 writes them:
