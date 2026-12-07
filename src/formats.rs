@@ -1,7 +1,8 @@
+use crate::bytes;
 use crate::encodings;
 use crate::error::Fault;
 use crate::toml;
-use crate::value::Value;
+use crate::value::{Symbols, Value};
 use crate::yaml;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9,6 +10,13 @@ pub(crate) enum Format {
     Toml(Toml),
     Yaml(Yaml),
     Encoding(Encoding),
+    Binary(Binary),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Binary {
+    Read,
+    Write,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +54,8 @@ impl Format {
             "base64-decode" => Self::Encoding(Encoding::Base64Decode),
             "hex-encode" => Self::Encoding(Encoding::HexEncode),
             "hex-decode" => Self::Encoding(Encoding::HexDecode),
+            "bytes-read" => Self::Binary(Binary::Read),
+            "bytes-write" => Self::Binary(Binary::Write),
             _ => return None,
         })
     }
@@ -56,13 +66,18 @@ impl Format {
             | Self::Yaml(_)
             | Self::Encoding(Encoding::HexEncode | Encoding::HexDecode) => (1, Some(1)),
             Self::Encoding(Encoding::Base64Encode | Encoding::Base64Decode) => (2, Some(2)),
+            Self::Binary(Binary::Read) => (4, Some(4)),
+            Self::Binary(Binary::Write) => (5, Some(5)),
             Self::Toml(Toml::Dated | Toml::String) => (3, Some(3)),
         }
     }
 }
 
-pub(crate) fn compute(format: Format, arguments: &[Value]) -> Result<Value, Fault> {
-    match (format, arguments) {
+pub(crate) fn compute(format: Format, arguments: &mut [Value], symbols: &Symbols) -> Result<Value, Fault> {
+    if format == Format::Binary(Binary::Write) {
+        return bytes::write(arguments, symbols);
+    }
+    match (format, &*arguments) {
         (Format::Toml(Toml::Parse), [text]) => toml::parse(text),
         (Format::Toml(Toml::Dated), [document, stamps, records]) => toml::dated(document, stamps, records),
         (Format::Toml(Toml::Times), [value]) => Ok(toml::times(value)),
@@ -73,6 +88,7 @@ pub(crate) fn compute(format: Format, arguments: &[Value]) -> Result<Value, Faul
         (Format::Encoding(Encoding::Base64Decode), [text, url]) => encodings::base64_decode(text, url),
         (Format::Encoding(Encoding::HexEncode), [data]) => encodings::hex_encode(data),
         (Format::Encoding(Encoding::HexDecode), [text]) => encodings::hex_decode(text),
+        (Format::Binary(Binary::Read), [data, kind, at, order]) => bytes::read(data, kind, at, order, symbols),
         _ => unreachable!("a format's arguments are counted before it is called"),
     }
 }

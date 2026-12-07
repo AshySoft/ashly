@@ -8,7 +8,7 @@ use crate::mappings;
 use crate::printer::{Culprit, culprit};
 use crate::reader::DEPTH_LIMIT;
 use crate::value::{Pending, Symbol, Symbols, Value, dismantle, set_aside};
-use crate::vector::{Item, Vector, alike, of, position};
+use crate::vector::{Element, Item, Vector, alike, of, position};
 use crate::vm::passed;
 
 pub(crate) const BYTES_LIMIT: usize = 1 << 20;
@@ -108,6 +108,29 @@ impl Type {
 
     pub(crate) fn bytes(&self) -> usize {
         self.bytes
+    }
+
+    pub(crate) fn numbers(&self) -> Vec<(usize, Element)> {
+        let mut found = Vec::new();
+        let mut pending = vec![(self, 0)];
+        while let Some((made_as, base)) = pending.pop() {
+            for (_, spot) in &made_as.spots[..made_as.fields] {
+                let (item, at, count) = match spot {
+                    Spot::One(item, at) => (item, *at, 1),
+                    Spot::Many(item, at, count, _) => (item, *at, *count),
+                    Spot::Value(..) => continue,
+                };
+                for index in 0..count {
+                    let place = base + at + index * item.bytes();
+                    match item {
+                        Item::Number(element) => found.push((place, *element)),
+                        Item::Record(inner) => pending.push((&**inner, place)),
+                        Item::Any => {}
+                    }
+                }
+            }
+        }
+        found
     }
 
     pub(crate) fn is_of_numbers(&self) -> bool {

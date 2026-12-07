@@ -272,6 +272,56 @@ Gives the bits as text, from the highest that is 1. `:length` fills it up with 0
 (bits:string -2)             ; error: below 0: -2
 ```
 
+## ashly/bytes {#bytes}
+
+`ashly/bytes` reads numbers and records out of a `:uint8` vector and writes them into one, at any byte position, for binary files and network protocols. A number takes as many bytes as its type, from one for `:uint8` to eight for `:float64`, and a [record](@/core-reference.md#records) of numbers takes the bytes its fields are laid out in, as C lays out the same struct. Numbers are little-endian, least significant byte first, unless you give `:order :big`.
+
+```ashly-repl
+user> (require (ashly bytes))
+true
+user> (bytes:write (fill :uint8 6) :uint32 2 305419896 :order :big)
+[0 0 18 52 86 120]
+user> (bytes:read #1 :uint32 2 :order :big)
+305_419_896
+user> (bytes:read #2 :uint16 2)
+13_330
+user> (record pixel (r :uint8) (g :uint8) (b :uint16))
+pixel
+user> (bytes:read (vector :uint8 9 8 1 0) 'pixel 0)
+#[pixel :r 9 :g 8 :b 1]
+```
+
+[`(bytes:read bytes type position :order :little)`](#bytes-read)
+: The number or record whose bytes start at a position
+
+[`(bytes:write bytes type position value :order :little)`](#bytes-write)
+: The bytes with a number or record written in at a position
+
+### `(bytes:read bytes type position :order :little)` {#bytes-read}
+
+Gives the number or record of a type whose bytes start at a position of a `:uint8` vector, the first byte being position 0. The type is a [vector](@/core-reference.md#vectors)'s number type, `:int8` to `:uint64`, `:float32` or `:float64`, or the quoted name of a record type whose fields are all numbers, as [`vector`](@/core-reference.md#vector) takes it. A `:uint64` past `int64-max` reads as a big integer.
+
+With `:order :little` each number's least significant byte comes first, as every system Ashly runs on lays numbers out, and with `:order :big` its most significant byte, as network protocols and many file formats do. In a record each number of every field takes the order alone. Bytes reaching past the end of the vector, or a position below 0, are an error of kind `:missing`. Ashly's floats are always finite, so bytes that spell an infinite float or one that isn't a number are an error of kind `:arithmetic`.
+
+```ashly
+(require (ashly bytes))                                       ; true
+(bytes:read (vector :uint8 1 2 3 4) :uint32 0)                ; 67_305_985
+(bytes:read (vector :uint8 1 2 3 4) :int16 2 :order :big)     ; 772
+(bytes:read (vector :uint8 0 0 192 63) :float32 0)            ; 1.5f
+(bytes:read (vector :uint8 1 2 3 4) :uint32 1)                ; error: no such element: 4
+```
+
+### `(bytes:write bytes type position value :order :little)` {#bytes-write}
+
+Gives the `:uint8` vector with the value's bytes written from the position, in the order `:order` chooses as [`bytes:read`](#bytes-read) does. The vector never grows, so the bytes must fit inside it. A number goes in as [`put`](@/core-reference.md#put) puts one into a vector of the type, so a number the type has no room for is an error, and a record must be of the type named. Like `put`, it writes over the vector in place when nothing else holds it, so a loop that fills a buffer with `set` copies nothing.
+
+```ashly
+(require (ashly bytes))                                       ; true
+(bytes:write (fill :uint8 4) :int16 1 -2)                     ; [0 254 255 0]
+(bytes:write (fill :uint8 4) :float32 0 1.5f :order :big)     ; [63 192 0 0]
+(bytes:write (fill :uint8 4) :uint8 0 256)                    ; error: out of range for uint8: 256
+```
+
 ## ashly/csv {#csv}
 
 `ashly/csv` reads and writes CSV, the comma-separated text that spreadsheets and databases export, as RFC 4180 lays it out. Every field reads as a string exactly as written, spaces included, so you turn numbers into numbers yourself with [`number`](@/core-reference.md#number), and every row has as many fields as the first.

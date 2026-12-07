@@ -29,9 +29,10 @@ pub(crate) const TOML: &str = "ashly/toml";
 pub(crate) const YAML: &str = "ashly/yaml";
 pub(crate) const BASE64: &str = "ashly/base64";
 pub(crate) const HEX: &str = "ashly/hex";
-pub const BUILTIN_MODULES: [&str; 19] = [
+pub(crate) const BYTES: &str = "ashly/bytes";
+pub const BUILTIN_MODULES: [&str; 20] = [
     OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV, TIME, TOML, YAML,
-    BASE64, HEX,
+    BASE64, HEX, BYTES,
 ];
 pub(crate) const PACKAGES: &str = "pkg";
 const DEVICES: [&str; 22] = [
@@ -205,6 +206,7 @@ pub fn core_text(module: &str) -> Option<&'static str> {
         YAML => Some(include_str!("ash/yaml.ash")),
         BASE64 => Some(include_str!("ash/base64.ash")),
         HEX => Some(include_str!("ash/hex.ash")),
+        BYTES => Some(include_str!("ash/bytes.ash")),
         _ => None,
     }
 }

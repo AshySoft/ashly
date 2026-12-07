@@ -6,7 +6,7 @@ use crate::analyzer::items;
 use crate::append::append;
 use crate::builtins::{Builtin, compute, put_nth};
 use crate::error::Fault;
-use crate::formats;
+use crate::formats::{self, Binary, Format};
 use crate::http;
 use crate::lanes::{each, is_numbers};
 use crate::mappings::take_all;
@@ -39,6 +39,7 @@ impl Builtin {
                 | Self::List
                 | Self::Gather
                 | Self::Outside(Read::Fill)
+                | Self::Format(Format::Binary(Binary::Write))
         )
     }
 }
@@ -59,7 +60,7 @@ pub(crate) fn computed(
         Builtin::Url(url) => return url::compute(url, name, arguments, symbols),
         Builtin::Http(http) => return http::compute(http, name, arguments),
         Builtin::Reading(reading) => return readers::compute(reading, name, arguments),
-        Builtin::Format(format) => return formats::compute(format, arguments),
+        Builtin::Format(format) => return formats::compute(format, arguments, symbols),
         _ => {}
     }
     match change(builtin, arguments, symbols) {

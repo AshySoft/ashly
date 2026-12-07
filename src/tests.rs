@@ -1,6 +1,7 @@
 mod backtraces;
 mod bits;
 mod builtins;
+mod bytes;
 mod calls;
 mod case;
 mod catching;

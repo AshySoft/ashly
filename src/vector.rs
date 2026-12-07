@@ -788,9 +788,16 @@ impl Vector {
     }
 
     pub(crate) fn bytes(&self, at: usize) -> Option<Cow<'_, [u8]>> {
-        let tree = self.bytes_tree();
         let bytes = self.item.bytes();
-        let start = at.checked_mul(bytes)?;
+        self.span(at.checked_mul(bytes)?, bytes)
+    }
+
+    pub(crate) fn put_bytes(&mut self, start: usize, bytes: &[u8]) {
+        self.bytes_tree_mut().put(start, bytes);
+    }
+
+    pub(crate) fn span(&self, start: usize, bytes: usize) -> Option<Cow<'_, [u8]>> {
+        let tree = self.bytes_tree();
         if start.checked_add(bytes)? > tree.units() {
             return None;
         }

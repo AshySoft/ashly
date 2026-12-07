@@ -30,6 +30,7 @@ pub(crate) const TOML: u32 = 17;
 pub(crate) const YAML: u32 = 18;
 pub(crate) const BASE64: u32 = 19;
 pub(crate) const HEX: u32 = 20;
+pub(crate) const BYTES: u32 = 21;
 pub(crate) const PROMPT: u32 = 1 << 31;
 pub(crate) const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
@@ -184,6 +185,7 @@ pub(crate) enum Fault {
     NotAYamlValue(Culprit),
     NotBase64(u64),
     NotHex(u64),
+    NotAByteOrder(Culprit),
     NoProgram,
     HoldsNul(Culprit),
     NotAVariableName(Culprit),
@@ -525,6 +527,7 @@ impl Fault {
             | Self::UnknownYamlTag(_)
             | Self::NotBase64(_)
             | Self::NotHex(_)
+            | Self::NotAByteOrder(_)
             | Self::NoProgram
             | Self::HoldsNul(_)
             | Self::NotAVariableName(_)
@@ -678,6 +681,7 @@ pub(crate) const fn is_core(source: u32) -> bool {
             | YAML
             | BASE64
             | HEX
+            | BYTES
     )
 }
 
@@ -764,6 +768,7 @@ impl Display for Fault {
             Self::NotAYamlValue(value) => write!(f, "not a YAML value: {value}"),
             Self::NotBase64(at) => write!(f, "not valid base64 at character {at}"),
             Self::NotHex(at) => write!(f, "not valid hexadecimal at character {at}"),
+            Self::NotAByteOrder(order) => write!(f, "not a byte order: {order}"),
             Self::NoProgram => f.write_str("no program"),
             Self::HoldsNul(word) => write!(f, "holds a NUL: {word}"),
             Self::NotAVariableName(name) => write!(f, "not a variable name: {name}"),
