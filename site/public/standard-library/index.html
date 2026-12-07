@@ -81,6 +81,7 @@
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#bytes">ashly/bytes</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#csv">ashly/csv</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#file">ashly/file</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash">ashly/hash</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#hex">ashly/hex</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#http">ashly/http</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#json">ashly/json</a></li>
@@ -577,7 +578,96 @@
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">let</span><span> ((dir (</span><span style="color: #91A0B1;">file:</span><span>temporary-directory)))</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">defer</span><span> (</span><span style="color: #91A0B1;">file:</span><span>remove dir))</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #91A0B1;">file:</span><span>replace </span><span style="color: #83DC97;">&quot;Elf King&quot;</span><span> (</span><span style="color: #91A0B1;">file:</span><span>join dir </span><span style="color: #83DC97;">&quot;elf.txt&quot;</span><span>))</span></span>
-<span class="giallo-l"><span>  (</span><span style="color: #91A0B1;">file:</span><span>size (</span><span style="color: #91A0B1;">file:</span><span>join dir </span><span style="color: #83DC97;">&quot;elf.txt&quot;</span><span>)))</span><span style="color: #7D8792;">                     ; 8</span></span></code></pre><h2 id="hex"><a class="zola-anchor" href="#hex" aria-label="Anchor link for: hex">ashly/hex</a></h2>
+<span class="giallo-l"><span>  (</span><span style="color: #91A0B1;">file:</span><span>size (</span><span style="color: #91A0B1;">file:</span><span>join dir </span><span style="color: #83DC97;">&quot;elf.txt&quot;</span><span>)))</span><span style="color: #7D8792;">                     ; 8</span></span></code></pre><h2 id="hash"><a class="zola-anchor" href="#hash" aria-label="Anchor link for: hash">ashly/hash</a></h2>
+<p><code>ashly/hash</code> computes hashes of bytes: the cryptographic digests that check a download or name content, and the fast checksums that catch corruption or spread keys across buckets. Each hash takes a string, hashing its UTF-8 bytes, a <code>:uint8</code> vector, or a series of them, such as a list or the <a href="https://ashyo-ai.github.io/ashly/core-reference/#streams">stream</a> of a file's chunks, hashing their bytes one after another, so a file of any size is hashed without reading it into memory at once.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly hash))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly hex))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">hash:</span><span>sha256 </span><span style="color: #83DC97;">&quot;abc&quot;</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">[186 120 22 191 143 1 207 234 65 65 64 222 93 174 34 35 176 3 97 163 150 23 122 156 180 16 255 97</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;"> 242 0 21 173]</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">hex:</span><span>encode #1)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">&quot;ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad&quot;</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">hash:</span><span>crc32 </span><span style="color: #83DC97;">&quot;abc&quot;</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">891_568_578</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">=</span><span> (</span><span style="color: #91A0B1;">hash:</span><span>sha1 (</span><span style="color: #ABC4F9;">list</span><span style="color: #83DC97;"> &quot;a&quot; &quot;bc&quot;</span><span>)) (</span><span style="color: #91A0B1;">hash:</span><span>sha1 </span><span style="color: #83DC97;">&quot;abc&quot;</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span></code></pre>
+<dl>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-md5"><code>(hash:md5 data)</code></a></dt>
+<dd>An MD5 or SHA-1 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-md5"><code>(hash:sha1 data)</code></a></dt>
+<dd>An MD5 or SHA-1 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-sha256"><code>(hash:sha224 data)</code></a></dt>
+<dd>A SHA-2 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-sha256"><code>(hash:sha256 data)</code></a></dt>
+<dd>A SHA-2 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-sha256"><code>(hash:sha384 data)</code></a></dt>
+<dd>A SHA-2 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-sha256"><code>(hash:sha512 data)</code></a></dt>
+<dd>A SHA-2 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-sha256"><code>(hash:sha512-224 data)</code></a></dt>
+<dd>A SHA-2 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-sha256"><code>(hash:sha512-256 data)</code></a></dt>
+<dd>A SHA-2 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-sha3-256"><code>(hash:sha3-224 data)</code></a></dt>
+<dd>A SHA-3 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-sha3-256"><code>(hash:sha3-256 data)</code></a></dt>
+<dd>A SHA-3 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-sha3-256"><code>(hash:sha3-384 data)</code></a></dt>
+<dd>A SHA-3 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-sha3-256"><code>(hash:sha3-512 data)</code></a></dt>
+<dd>A SHA-3 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-blake3"><code>(hash:blake2s data)</code></a></dt>
+<dd>A BLAKE2 or BLAKE3 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-blake3"><code>(hash:blake2b data)</code></a></dt>
+<dd>A BLAKE2 or BLAKE3 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-blake3"><code>(hash:blake3 data)</code></a></dt>
+<dd>A BLAKE2 or BLAKE3 digest</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-crc32"><code>(hash:crc32 data)</code></a></dt>
+<dd>A CRC-32 or Adler-32 checksum</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-crc32"><code>(hash:adler32 data)</code></a></dt>
+<dd>A CRC-32 or Adler-32 checksum</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-xxh3"><code>(hash:xxh32 data)</code></a></dt>
+<dd>An xxHash hash</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-xxh3"><code>(hash:xxh64 data)</code></a></dt>
+<dd>An xxHash hash</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-xxh3"><code>(hash:xxh3 data)</code></a></dt>
+<dd>An xxHash hash</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hash-xxh3"><code>(hash:xxh128 data)</code></a></dt>
+<dd>An xxHash hash</dd>
+</dl>
+<h3 id="hash-md5"><a class="zola-anchor" href="#hash-md5" aria-label="Anchor link for: hash-md5"><code>(hash:md5 data)</code><br><code>(hash:sha1 data)</code></a></h3>
+<p>Give the 16-byte MD5 or the 20-byte SHA-1 digest as a <code>:uint8</code> vector. Both are broken for security, since anyone can make two inputs with the same digest, so use them only to check checksums already written with them, such as the MD5 sums published beside old downloads and the SHA-1 names of git's objects.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hash))</span><span style="color: #7D8792;">                                     ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hex))</span><span style="color: #7D8792;">                                      ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hex:</span><span>encode (</span><span style="color: #91A0B1;">hash:</span><span>md5 </span><span style="color: #83DC97;">&quot;&quot;</span><span>))</span><span style="color: #7D8792;">                                 ; &quot;d41d8cd98f00b204e9800998ecf8427e&quot;</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hex:</span><span>encode (</span><span style="color: #91A0B1;">hash:</span><span>sha1 </span><span style="color: #83DC97;">&quot;abc&quot;</span><span>))</span><span style="color: #7D8792;">                             ; &quot;a9993e364706816aba3e25717850c26c9cd0d89d&quot;</span></span></code></pre><h3 id="hash-sha256"><a class="zola-anchor" href="#hash-sha256" aria-label="Anchor link for: hash-sha256"><code>(hash:sha224 data)</code><br><code>(hash:sha256 data)</code><br><code>(hash:sha384 data)</code><br><code>(hash:sha512 data)</code><br><code>(hash:sha512-224 data)</code><br><code>(hash:sha512-256 data)</code></a></h3>
+<p>Give a SHA-2 digest as a <code>:uint8</code> vector, of 28, 32, 48 or 64 bytes as the name says, <code>sha512-224</code> and <code>sha512-256</code> being SHA-512 cut to 28 and 32 bytes. SHA-256 is the one most checksums and signatures use.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hash))</span><span style="color: #7D8792;">                                     ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hex))</span><span style="color: #7D8792;">                                      ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hex:</span><span>encode (</span><span style="color: #91A0B1;">hash:</span><span>sha224 </span><span style="color: #83DC97;">&quot;abc&quot;</span><span>))</span><span style="color: #7D8792;">                           ; &quot;23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7&quot;</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">length</span><span> (</span><span style="color: #91A0B1;">hash:</span><span>sha512 </span><span style="color: #83DC97;">&quot;abc&quot;</span><span>))</span><span style="color: #7D8792;">                               ; 64</span></span></code></pre><h3 id="hash-sha3-256"><a class="zola-anchor" href="#hash-sha3-256" aria-label="Anchor link for: hash-sha3-256"><code>(hash:sha3-224 data)</code><br><code>(hash:sha3-256 data)</code><br><code>(hash:sha3-384 data)</code><br><code>(hash:sha3-512 data)</code></a></h3>
+<p>Give a SHA-3 digest as a <code>:uint8</code> vector of 28, 32, 48 or 64 bytes. SHA-3 is built differently from SHA-2, so it stands if a flaw is ever found in SHA-2.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hash))</span><span style="color: #7D8792;">                                     ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hex))</span><span style="color: #7D8792;">                                      ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hex:</span><span>encode (</span><span style="color: #91A0B1;">hash:</span><span>sha3-256 </span><span style="color: #83DC97;">&quot;&quot;</span><span>))</span><span style="color: #7D8792;">                            ; &quot;a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a&quot;</span></span></code></pre><h3 id="hash-blake3"><a class="zola-anchor" href="#hash-blake3" aria-label="Anchor link for: hash-blake3"><code>(hash:blake2s data)</code><br><code>(hash:blake2b data)</code><br><code>(hash:blake3 data)</code></a></h3>
+<p>Give a BLAKE2s digest of 32 bytes, a BLAKE2b digest of 64 or a BLAKE3 digest of 32, as <code>:uint8</code> vectors. They're as secure as SHA-2 and faster, BLAKE3 most of all, and <code>b2sum</code> writes BLAKE2b's digest.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hash))</span><span style="color: #7D8792;">                                     ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hex))</span><span style="color: #7D8792;">                                      ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hex:</span><span>encode (</span><span style="color: #91A0B1;">hash:</span><span>blake3 </span><span style="color: #83DC97;">&quot;abc&quot;</span><span>))</span><span style="color: #7D8792;">                           ; &quot;6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85&quot;</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">length</span><span> (</span><span style="color: #91A0B1;">hash:</span><span>blake2b </span><span style="color: #83DC97;">&quot;abc&quot;</span><span>))</span><span style="color: #7D8792;">                              ; 64</span></span></code></pre><h3 id="hash-crc32"><a class="zola-anchor" href="#hash-crc32" aria-label="Anchor link for: hash-crc32"><code>(hash:crc32 data)</code><br><code>(hash:adler32 data)</code></a></h3>
+<p>Give the CRC-32 that zlib, gzip, ZIP and PNG use, or zlib's Adler-32, as an integer from 0 to 4294967295. They catch accidental changes only, since anyone can change data so that its checksum stays the same.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hash))</span><span style="color: #7D8792;">                                     ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hash:</span><span>crc32 </span><span style="color: #83DC97;">&quot;123456789&quot;</span><span>)</span><span style="color: #7D8792;">                                   ; 3_421_780_262</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hash:</span><span>adler32 </span><span style="color: #83DC97;">&quot;Wikipedia&quot;</span><span>)</span><span style="color: #7D8792;">                                 ; 300_286_872</span></span></code></pre><h3 id="hash-xxh3"><a class="zola-anchor" href="#hash-xxh3" aria-label="Anchor link for: hash-xxh3"><code>(hash:xxh32 data)</code><br><code>(hash:xxh64 data)</code><br><code>(hash:xxh3 data)</code><br><code>(hash:xxh128 data)</code></a></h3>
+<p>Give an xxHash hash, the fastest here, for hash tables, caches and catching corruption, with the seed 0. <code>hash:xxh32</code> gives an integer from 0 to 4294967295. <code>hash:xxh64</code> and <code>hash:xxh3</code> give a 64-bit <a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-words">word</a>, below 0 when its highest bit is set, so <a href="https://ashyo-ai.github.io/ashly/core-reference/#uint8"><code>uint64</code></a> gives the number <code>xxhsum</code> writes. <code>hash:xxh128</code> gives its 16 bytes as a <code>:uint8</code> vector, most significant first, as <code>xxhsum</code> writes them.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hash))</span><span style="color: #7D8792;">                                     ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hex))</span><span style="color: #7D8792;">                                      ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hash:</span><span>xxh32 </span><span style="color: #83DC97;">&quot;abc&quot;</span><span>)</span><span style="color: #7D8792;">                                         ; 852_579_327</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hash:</span><span>xxh64 </span><span style="color: #83DC97;">&quot;&quot;</span><span>)</span><span style="color: #7D8792;">                                            ; -1_205_034_819_632_174_695</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #ABC4F9;">uint64</span><span> (</span><span style="color: #91A0B1;">hash:</span><span>xxh64 </span><span style="color: #83DC97;">&quot;&quot;</span><span>))</span><span style="color: #7D8792;">                                   ; 17_241_709_254_077_376_921</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hex:</span><span>encode (</span><span style="color: #91A0B1;">hash:</span><span>xxh128 </span><span style="color: #83DC97;">&quot;abc&quot;</span><span>))</span><span style="color: #7D8792;">                           ; &quot;06b05ab6733a618578af5f94892f3950&quot;</span></span></code></pre><h2 id="hex"><a class="zola-anchor" href="#hex" aria-label="Anchor link for: hex">ashly/hex</a></h2>
 <p><code>ashly/hex</code> writes bytes as hexadecimal text, two digits a byte, as checksums and colors are often written, and reads them back.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly hex))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>

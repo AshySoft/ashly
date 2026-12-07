@@ -18,6 +18,7 @@ mod gathered;
 mod globals;
 mod groups;
 mod hash;
+mod hashes;
 mod host;
 mod http;
 mod inspect;
@@ -95,8 +96,8 @@ use hash::ByAddress;
 use host::{Defining, Definition};
 use lint::Warned;
 use modules::{
-    BASE64, BITS, BYTES, CORE, CSV, FILE, HEX, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, TIME, TOML,
-    URL, USER, WEBSOCKET, YAML,
+    BASE64, BITS, BYTES, CORE, CSV, FILE, HASH, HEX, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, TIME,
+    TOML, URL, USER, WEBSOCKET, YAML,
 };
 use outside::Outside;
 use places::ModulePath;
@@ -191,7 +192,7 @@ impl Interpreter {
         };
         for module in [
             USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV,
-            TIME, TOML, YAML, BASE64, HEX, BYTES,
+            TIME, TOML, YAML, BASE64, HEX, BYTES, HASH,
         ] {
             interpreter.add_module(module, Arc::default());
         }

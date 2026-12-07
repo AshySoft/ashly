@@ -6,6 +6,7 @@ use std::rc::Rc;
 use crate::csv;
 use crate::error::Fault;
 use crate::gathered::Next;
+use crate::hashes;
 use crate::json;
 use crate::net::{self, Handle};
 use crate::outside::{path_of, shown};
@@ -29,6 +30,9 @@ pub(crate) enum Reading {
     CsvString,
     CsvReader,
     YamlReader,
+    HashStart,
+    HashFeed,
+    HashEnd,
     Next,
     Feed,
 }
@@ -38,6 +42,7 @@ pub(crate) enum Reader {
     Json(Box<json::Stream>),
     Csv(Box<csv::Stream>),
     Yaml(Box<yaml::Stream>),
+    Hash(Box<hashes::State>),
 }
 
 pub(crate) struct FileReader {
@@ -48,7 +53,13 @@ pub(crate) struct FileReader {
 impl Reading {
     pub(crate) fn arity(self) -> (usize, Option<usize>) {
         match self {
-            Self::FileReader | Self::JsonParse | Self::JsonReader | Self::CsvString | Self::CsvReader => (1, Some(1)),
+            Self::FileReader
+            | Self::JsonParse
+            | Self::JsonReader
+            | Self::CsvString
+            | Self::CsvReader
+            | Self::HashStart
+            | Self::HashEnd => (1, Some(1)),
             Self::Feed => (3, Some(3)),
             Self::YamlReader => (0, Some(0)),
             _ => (2, Some(2)),
@@ -75,6 +86,19 @@ pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value]) -> R
             Ok(Handle::reader("csv".to_owned(), Reader::Csv(Box::new(csv::Stream::new(header)?))))
         }
         (Reading::YamlReader, []) => Ok(Handle::reader("yaml".to_owned(), Reader::Yaml(Box::new(yaml::Stream::new())))),
+        (Reading::HashStart, [name]) => {
+            let state = hashes::of(name)?;
+            Ok(Handle::reader(culprit(name).to_string(), Reader::Hash(Box::new(state))))
+        }
+        (Reading::HashFeed, [state, chunk]) => {
+            hashing(state, |hashed| hashed.feed(chunk))??;
+            Ok(Value::Empty)
+        }
+        (Reading::HashEnd, [state]) => {
+            let digest = hashing(state, hashes::State::end)?;
+            net::close_reader(state);
+            Ok(digest)
+        }
         (Reading::Next, [reader, end]) => match net::reading(reader, Reader::next)? {
             None => Ok(end.clone()),
             Some(Ok(Next::Value(value))) => Ok(value),
@@ -93,6 +117,14 @@ pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value]) -> R
     }
 }
 
+fn hashing<T>(state: &Value, work: impl FnOnce(&mut hashes::State) -> T) -> Result<T, Fault> {
+    let worked = net::reading(state, |held| match held {
+        Reader::Hash(hashed) => Ok(work(hashed)),
+        _ => Err(Fault::NotA(culprit(":reader"), culprit(state))),
+    })?;
+    worked.ok_or_else(|| Fault::Closed(culprit(state)))?
+}
+
 fn item(
     reader: &Value,
     end: &Value,
@@ -100,7 +132,9 @@ fn item(
 ) -> Result<Value, Fault> {
     let read = net::reading(reader, |held| match held {
         Reader::File(file) => read(file),
-        Reader::Json(_) | Reader::Csv(_) | Reader::Yaml(_) => Err(Fault::NotA(culprit(":reader"), culprit(reader))),
+        Reader::Json(_) | Reader::Csv(_) | Reader::Yaml(_) | Reader::Hash(_) => {
+            Err(Fault::NotA(culprit(":reader"), culprit(reader)))
+        }
     })?;
     if let Some(item) = read.transpose()?.flatten() {
         return Ok(item);
@@ -115,7 +149,7 @@ impl Reader {
             Self::Json(stream) => stream.next(),
             Self::Csv(stream) => stream.next(),
             Self::Yaml(stream) => stream.next(),
-            Self::File(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
+            Self::File(_) | Self::Hash(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
         }
     }
 
@@ -124,7 +158,7 @@ impl Reader {
             Self::Json(stream) => stream.feed(chunk, end),
             Self::Csv(stream) => stream.feed(chunk, end),
             Self::Yaml(stream) => stream.feed(chunk, end),
-            Self::File(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
+            Self::File(_) | Self::Hash(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
         }
     }
 }

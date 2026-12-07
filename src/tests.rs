@@ -25,6 +25,7 @@ mod for_loops;
 mod format;
 mod forms;
 mod function_objects;
+mod hashes;
 mod host;
 mod http;
 mod inlined_records;

@@ -31,6 +31,7 @@ pub(crate) const YAML: u32 = 18;
 pub(crate) const BASE64: u32 = 19;
 pub(crate) const HEX: u32 = 20;
 pub(crate) const BYTES: u32 = 21;
+pub(crate) const HASH: u32 = 22;
 pub(crate) const PROMPT: u32 = 1 << 31;
 pub(crate) const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
@@ -682,6 +683,7 @@ pub(crate) const fn is_core(source: u32) -> bool {
             | BASE64
             | HEX
             | BYTES
+            | HASH
     )
 }
 

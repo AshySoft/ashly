@@ -811,6 +811,155 @@ Makes a new, empty file or directory in [`os:temp-dir`](#os-dirs) and gives its 
   (file:size (file:join dir "elf.txt")))                     ; 8
 ```
 
+## ashly/hash {#hash}
+
+`ashly/hash` computes hashes of bytes: the cryptographic digests that check a download or name content, and the fast checksums that catch corruption or spread keys across buckets. Each hash takes a string, hashing its UTF-8 bytes, a `:uint8` vector, or a series of them, such as a list or the [stream](@/core-reference.md#streams) of a file's chunks, hashing their bytes one after another, so a file of any size is hashed without reading it into memory at once.
+
+```ashly-repl
+user> (require (ashly hash))
+true
+user> (require (ashly hex))
+true
+user> (hash:sha256 "abc")
+[186 120 22 191 143 1 207 234 65 65 64 222 93 174 34 35 176 3 97 163 150 23 122 156 180 16 255 97
+ 242 0 21 173]
+user> (hex:encode #1)
+"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+user> (hash:crc32 "abc")
+891_568_578
+user> (= (hash:sha1 (list "a" "bc")) (hash:sha1 "abc"))
+true
+```
+
+[`(hash:md5 data)`](#hash-md5)
+: An MD5 or SHA-1 digest
+
+[`(hash:sha1 data)`](#hash-md5)
+: An MD5 or SHA-1 digest
+
+[`(hash:sha224 data)`](#hash-sha256)
+: A SHA-2 digest
+
+[`(hash:sha256 data)`](#hash-sha256)
+: A SHA-2 digest
+
+[`(hash:sha384 data)`](#hash-sha256)
+: A SHA-2 digest
+
+[`(hash:sha512 data)`](#hash-sha256)
+: A SHA-2 digest
+
+[`(hash:sha512-224 data)`](#hash-sha256)
+: A SHA-2 digest
+
+[`(hash:sha512-256 data)`](#hash-sha256)
+: A SHA-2 digest
+
+[`(hash:sha3-224 data)`](#hash-sha3-256)
+: A SHA-3 digest
+
+[`(hash:sha3-256 data)`](#hash-sha3-256)
+: A SHA-3 digest
+
+[`(hash:sha3-384 data)`](#hash-sha3-256)
+: A SHA-3 digest
+
+[`(hash:sha3-512 data)`](#hash-sha3-256)
+: A SHA-3 digest
+
+[`(hash:blake2s data)`](#hash-blake3)
+: A BLAKE2 or BLAKE3 digest
+
+[`(hash:blake2b data)`](#hash-blake3)
+: A BLAKE2 or BLAKE3 digest
+
+[`(hash:blake3 data)`](#hash-blake3)
+: A BLAKE2 or BLAKE3 digest
+
+[`(hash:crc32 data)`](#hash-crc32)
+: A CRC-32 or Adler-32 checksum
+
+[`(hash:adler32 data)`](#hash-crc32)
+: A CRC-32 or Adler-32 checksum
+
+[`(hash:xxh32 data)`](#hash-xxh3)
+: An xxHash hash
+
+[`(hash:xxh64 data)`](#hash-xxh3)
+: An xxHash hash
+
+[`(hash:xxh3 data)`](#hash-xxh3)
+: An xxHash hash
+
+[`(hash:xxh128 data)`](#hash-xxh3)
+: An xxHash hash
+
+### `(hash:md5 data)`<br>`(hash:sha1 data)` {#hash-md5}
+
+Give the 16-byte MD5 or the 20-byte SHA-1 digest as a `:uint8` vector. Both are broken for security, since anyone can make two inputs with the same digest, so use them only to check checksums already written with them, such as the MD5 sums published beside old downloads and the SHA-1 names of git's objects.
+
+```ashly
+(require (ashly hash))                                     ; true
+(require (ashly hex))                                      ; true
+(hex:encode (hash:md5 ""))                                 ; "d41d8cd98f00b204e9800998ecf8427e"
+(hex:encode (hash:sha1 "abc"))                             ; "a9993e364706816aba3e25717850c26c9cd0d89d"
+```
+
+### `(hash:sha224 data)`<br>`(hash:sha256 data)`<br>`(hash:sha384 data)`<br>`(hash:sha512 data)`<br>`(hash:sha512-224 data)`<br>`(hash:sha512-256 data)` {#hash-sha256}
+
+Give a SHA-2 digest as a `:uint8` vector, of 28, 32, 48 or 64 bytes as the name says, `sha512-224` and `sha512-256` being SHA-512 cut to 28 and 32 bytes. SHA-256 is the one most checksums and signatures use.
+
+```ashly
+(require (ashly hash))                                     ; true
+(require (ashly hex))                                      ; true
+(hex:encode (hash:sha224 "abc"))                           ; "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7"
+(length (hash:sha512 "abc"))                               ; 64
+```
+
+### `(hash:sha3-224 data)`<br>`(hash:sha3-256 data)`<br>`(hash:sha3-384 data)`<br>`(hash:sha3-512 data)` {#hash-sha3-256}
+
+Give a SHA-3 digest as a `:uint8` vector of 28, 32, 48 or 64 bytes. SHA-3 is built differently from SHA-2, so it stands if a flaw is ever found in SHA-2.
+
+```ashly
+(require (ashly hash))                                     ; true
+(require (ashly hex))                                      ; true
+(hex:encode (hash:sha3-256 ""))                            ; "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a"
+```
+
+### `(hash:blake2s data)`<br>`(hash:blake2b data)`<br>`(hash:blake3 data)` {#hash-blake3}
+
+Give a BLAKE2s digest of 32 bytes, a BLAKE2b digest of 64 or a BLAKE3 digest of 32, as `:uint8` vectors. They're as secure as SHA-2 and faster, BLAKE3 most of all, and `b2sum` writes BLAKE2b's digest.
+
+```ashly
+(require (ashly hash))                                     ; true
+(require (ashly hex))                                      ; true
+(hex:encode (hash:blake3 "abc"))                           ; "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85"
+(length (hash:blake2b "abc"))                              ; 64
+```
+
+### `(hash:crc32 data)`<br>`(hash:adler32 data)` {#hash-crc32}
+
+Give the CRC-32 that zlib, gzip, ZIP and PNG use, or zlib's Adler-32, as an integer from 0 to 4294967295. They catch accidental changes only, since anyone can change data so that its checksum stays the same.
+
+```ashly
+(require (ashly hash))                                     ; true
+(hash:crc32 "123456789")                                   ; 3_421_780_262
+(hash:adler32 "Wikipedia")                                 ; 300_286_872
+```
+
+### `(hash:xxh32 data)`<br>`(hash:xxh64 data)`<br>`(hash:xxh3 data)`<br>`(hash:xxh128 data)` {#hash-xxh3}
+
+Give an xxHash hash, the fastest here, for hash tables, caches and catching corruption, with the seed 0. `hash:xxh32` gives an integer from 0 to 4294967295. `hash:xxh64` and `hash:xxh3` give a 64-bit [word](#bits-words), below 0 when its highest bit is set, so [`uint64`](@/core-reference.md#uint8) gives the number `xxhsum` writes. `hash:xxh128` gives its 16 bytes as a `:uint8` vector, most significant first, as `xxhsum` writes them.
+
+```ashly
+(require (ashly hash))                                     ; true
+(require (ashly hex))                                      ; true
+(hash:xxh32 "abc")                                         ; 852_579_327
+(hash:xxh64 "")                                            ; -1_205_034_819_632_174_695
+(uint64 (hash:xxh64 ""))                                   ; 17_241_709_254_077_376_921
+(hex:encode (hash:xxh128 "abc"))                           ; "06b05ab6733a618578af5f94892f3950"
+```
+
 ## ashly/hex {#hex}
 
 `ashly/hex` writes bytes as hexadecimal text, two digits a byte, as checksums and colors are often written, and reads them back.
