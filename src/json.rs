@@ -5,8 +5,8 @@ use std::mem;
 use std::rc::Rc;
 
 use crate::analyzer::items;
-use crate::builtins::equal;
 use crate::error::Fault;
+use crate::gathered::{Fail, Gathered, Next, Place, Text, failed};
 use crate::numbers::{self, whole};
 use crate::printer::{culprit, write_digits};
 use crate::table::Table;
@@ -17,12 +17,6 @@ use crate::writing::pieces;
 const WRITTEN: &str = "a string takes every write";
 
 type Entries = Vec<(Option<Rc<str>>, Value)>;
-
-enum Fail {
-    Short,
-    Bad(usize),
-    Fault(Fault),
-}
 
 struct Parser<'a> {
     bytes: &'a [u8],
@@ -35,18 +29,8 @@ enum Open {
     Object(Table, Value),
 }
 
-#[derive(Clone, Copy)]
-struct Place {
-    line: u64,
-    column: u64,
-}
-
 pub(crate) struct Stream {
-    buffer: Vec<u8>,
-    at: usize,
-    ended: bool,
-    wanted: usize,
-    place: Place,
+    gathered: Gathered,
     state: State,
 }
 
@@ -73,12 +57,6 @@ enum Expect {
     Separator,
 }
 
-pub(crate) enum Next {
-    Value(Value),
-    End,
-    Need,
-}
-
 pub(crate) fn parse(text: &Value) -> Result<Value, Fault> {
     let pieces = pieces(text)?;
     let bytes: Cow<'_, [u8]> =
@@ -88,33 +66,7 @@ pub(crate) fn parse(text: &Value) -> Result<Value, Fault> {
         parser.space();
         if parser.at < bytes.len() { Err(Fail::Bad(parser.at)) } else { Ok(value) }
     });
-    value.map_err(|fail| failed(fail, Place::START, &bytes))
-}
-
-fn failed(fail: Fail, start: Place, bytes: &[u8]) -> Fault {
-    match fail {
-        Fail::Bad(at) => {
-            let place = start.after(&bytes[..at]);
-            Fault::NotJson(place.line, place.column + 1)
-        }
-        Fail::Fault(fault) => fault,
-        Fail::Short => unreachable!("a complete text never runs short"),
-    }
-}
-
-impl Place {
-    const START: Self = Self { line: 1, column: 0 };
-
-    fn after(self, bytes: &[u8]) -> Self {
-        let characters = |bytes: &[u8]| bytes.iter().filter(|&&byte| byte & 0xc0 != 0x80).count() as u64;
-        match bytes.iter().rposition(|&byte| byte == b'\n') {
-            Some(last) => {
-                let lines = bytes.iter().filter(|&&byte| byte == b'\n').count() as u64;
-                Self { line: self.line + lines, column: characters(&bytes[last + 1..]) }
-            }
-            None => Self { line: self.line, column: self.column + characters(bytes) },
-        }
-    }
+    value.map_err(|fail| failed(fail, Place::START, &bytes, Fault::NotJson))
 }
 
 impl Parser<'_> {
@@ -514,48 +466,22 @@ impl Stream {
             })
             .transpose()?;
         let state = State { path, shown: at.clone(), found: Vec::new(), phase: Phase::Top };
-        Ok(Self { buffer: Vec::new(), at: 0, ended: false, wanted: 0, place: Place::START, state })
+        Ok(Self { gathered: Gathered::new(), state })
     }
 
     pub(crate) fn next(&mut self) -> Result<Next, Fault> {
-        let held = self.buffer.len() - self.at;
-        if !self.ended && held < self.wanted {
-            return Ok(Next::Need);
-        }
-        loop {
-            let mut parser = Parser { bytes: &self.buffer, at: self.at, complete: self.ended };
-            match self.state.step(&mut parser) {
-                Ok(None) => self.at = parser.at,
-                Ok(Some(next)) => {
-                    self.at = parser.at;
-                    self.wanted = 0;
-                    return Ok(next);
-                }
-                Err(Fail::Short) => {
-                    let held = self.buffer.len() - self.at;
-                    self.wanted = (2 * held).max(held + 1);
-                    return Ok(Next::Need);
-                }
-                Err(fail) => return Err(failed(fail, self.place, &self.buffer)),
-            }
-        }
+        let state = &mut self.state;
+        let step = |text: &mut Text<'_>| {
+            let mut parser = Parser { bytes: text.bytes, at: text.at, complete: text.complete };
+            let stepped = state.step(&mut parser);
+            text.at = parser.at;
+            stepped
+        };
+        self.gathered.next(step, Fault::NotJson)
     }
 
     pub(crate) fn feed(&mut self, chunk: &Value, end: &Value) -> Result<(), Fault> {
-        if equal(chunk, end) {
-            self.ended = true;
-            return Ok(());
-        }
-        let pieces = pieces(chunk)?;
-        if self.at > 0 && self.at >= self.buffer.len() / 2 {
-            self.place = self.place.after(&self.buffer[..self.at]);
-            self.buffer.drain(..self.at);
-            self.at = 0;
-        }
-        for piece in pieces {
-            self.buffer.extend_from_slice(piece);
-        }
-        Ok(())
+        self.gathered.feed(chunk, end)
     }
 }
 

@@ -14,7 +14,7 @@
     (base:stream (fn (end)
                    (block found
                      (while true
-                       (let ((got (inner json-next reader end)))
+                       (let ((got (inner reader-next reader end)))
                          (if (= got reader)
-                             (inner json-feed reader (call source end) end)
+                             (inner reader-feed reader (call source end) end)
                              (return found got)))))))))

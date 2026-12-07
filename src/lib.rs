@@ -10,6 +10,7 @@ mod embedding;
 mod error;
 mod files;
 mod format;
+mod gathered;
 mod globals;
 mod groups;
 mod hash;

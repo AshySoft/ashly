@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::error::Fault;
-use crate::json::{self, Next};
+use crate::gathered::Next;
+use crate::json;
 use crate::net::{self, Handle};
 use crate::outside::{path_of, shown};
 use crate::printer::culprit;
@@ -22,8 +23,8 @@ pub(crate) enum Reading {
     JsonParse,
     JsonString,
     JsonReader,
-    JsonNext,
-    JsonFeed,
+    Next,
+    Feed,
 }
 
 pub(crate) enum Reader {
@@ -40,7 +41,7 @@ impl Reading {
     pub(crate) fn arity(self) -> (usize, Option<usize>) {
         match self {
             Self::FileReader | Self::JsonParse | Self::JsonReader => (1, Some(1)),
-            Self::JsonFeed => (3, Some(3)),
+            Self::Feed => (3, Some(3)),
             _ => (2, Some(2)),
         }
     }
@@ -59,7 +60,7 @@ pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value]) -> R
         (Reading::JsonReader, [at]) => {
             Ok(Handle::reader("json".to_owned(), Reader::Json(Box::new(json::Stream::new(at)?))))
         }
-        (Reading::JsonNext, [reader, end]) => match net::reading(reader, |held| stream(held)?.next())? {
+        (Reading::Next, [reader, end]) => match net::reading(reader, Reader::next)? {
             None => Ok(end.clone()),
             Some(Ok(Next::Value(value))) => Ok(value),
             Some(Ok(Next::Need)) => Ok(reader.clone()),
@@ -69,8 +70,8 @@ pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value]) -> R
             }
             Some(Err(fault)) => Err(fault),
         },
-        (Reading::JsonFeed, [reader, chunk, end]) => {
-            net::reading(reader, |held| stream(held)?.feed(chunk, end))?.transpose()?;
+        (Reading::Feed, [reader, chunk, end]) => {
+            net::reading(reader, |held| held.feed(chunk, end))?.transpose()?;
             Ok(Value::Empty)
         }
         _ => Err(Fault::ArgumentCount(culprit(name))),
@@ -93,10 +94,19 @@ fn item(
     Ok(end.clone())
 }
 
-fn stream(reader: &mut Reader) -> Result<&mut json::Stream, Fault> {
-    match reader {
-        Reader::Json(stream) => Ok(stream),
-        Reader::File(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
+impl Reader {
+    fn next(&mut self) -> Result<Next, Fault> {
+        match self {
+            Self::Json(stream) => stream.next(),
+            Self::File(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
+        }
+    }
+
+    fn feed(&mut self, chunk: &Value, end: &Value) -> Result<(), Fault> {
+        match self {
+            Self::Json(stream) => stream.feed(chunk, end),
+            Self::File(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
+        }
     }
 }
 
