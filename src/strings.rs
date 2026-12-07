@@ -12,6 +12,7 @@ use crate::error::Fault;
 use crate::numbers::whole;
 use crate::printer::{Ungrouped, culprit, write_digits};
 use crate::value::Value;
+use crate::vector::{Element, Item, Vector};
 use crate::walk::{Walk, lone};
 
 const MOST_DECIMALS: usize = 1074;
@@ -180,6 +181,20 @@ pub(crate) fn normalize(text: &Value, options: &[Value]) -> Result<Value, Fault>
         _ => return Err(Fault::NotAForm(culprit(form.expect("a form named none of the four was given")))),
     };
     Ok(Value::String(Rc::new(normal)))
+}
+
+pub(crate) fn encode(text: &Value) -> Result<Value, Fault> {
+    let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
+    Ok(Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), text.as_bytes()))))
+}
+
+pub(crate) fn decode(bytes: &Value) -> Result<Value, Fault> {
+    let Value::Vector(vector) = bytes else { return Err(Fault::NotA(culprit("(vector :uint8)"), culprit(bytes))) };
+    if vector.element() != Some(Element::Uint8) {
+        return Err(Fault::NotA(culprit("(vector :uint8)"), culprit(bytes)));
+    }
+    let text = String::from_utf8(vector.chunks().collect::<Vec<_>>().concat());
+    text.map(|text| Value::String(Rc::new(text))).map_err(|_| Fault::NotText(culprit(bytes)))
 }
 
 pub(crate) fn cased(text: &str, one: fn(char) -> bool, other: fn(char) -> bool) -> bool {

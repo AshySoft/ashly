@@ -33,8 +33,8 @@ use crate::sets;
 use crate::sort::{extreme, ordered, sort};
 use crate::standard::StandardStream;
 use crate::strings::{
-    cased, character, code, decimals, every, fold_case, graphemes, join, normalize, pad, recase, segments, sentences,
-    sole, split, string, titlecase, trim, words,
+    cased, character, code, decimals, decode, encode, every, fold_case, graphemes, join, normalize, pad, recase,
+    segments, sentences, sole, split, string, titlecase, trim, words,
 };
 use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
@@ -182,6 +182,8 @@ pub(crate) enum Builtin {
     Recase(fn(&str) -> String),
     Segments(fn(&str) -> Vec<&str>),
     Normalize,
+    Encode,
+    Decode,
     Text(fn(&str) -> bool),
     Hosted(u32),
     Process(Program),
@@ -462,6 +464,8 @@ impl Builtin {
             | Self::Recase(_)
             | Self::Segments(_)
             | Self::Normalize
+            | Self::Encode
+            | Self::Decode
             | Self::Text(_)
             | Self::Abs
             | Self::Signum
@@ -532,7 +536,7 @@ impl Builtin {
     }
 }
 
-pub(crate) const CORE: [(&str, Builtin); 119] = [
+pub(crate) const CORE: [(&str, Builtin); 121] = [
     ("call", Builtin::Call),
     ("expand", Builtin::Expand),
     ("error", Builtin::Error),
@@ -587,6 +591,8 @@ pub(crate) const CORE: [(&str, Builtin); 119] = [
     ("words", Builtin::Segments(words)),
     ("sentences", Builtin::Segments(sentences)),
     ("normalize", Builtin::Normalize),
+    ("encode", Builtin::Encode),
+    ("decode", Builtin::Decode),
     ("lowercase?", Builtin::Text(|text| cased(text, char::is_lowercase, char::is_uppercase))),
     ("uppercase?", Builtin::Text(|text| cased(text, char::is_uppercase, char::is_lowercase))),
     ("whitespace?", Builtin::Text(|text| every(text, char::is_whitespace))),
@@ -900,6 +906,8 @@ pub(crate) fn compute(
         (Builtin::Recase(case), [text]) => recase(text, case),
         (Builtin::Segments(cut), [text]) => segments(text, cut),
         (Builtin::Normalize, [text, options @ ..]) => normalize(text, options),
+        (Builtin::Encode, [text]) => encode(text),
+        (Builtin::Decode, [bytes]) => decode(bytes),
         (Builtin::Decimals, [value, count]) => decimals(value, natural(count)?),
         (Builtin::Pad, [value, options @ ..]) => pad(value, options),
         (Builtin::Split, [text, options @ ..]) => split(text, options),

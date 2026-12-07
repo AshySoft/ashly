@@ -1583,6 +1583,12 @@ user> (up-case "elf")
 [`(trim string :of false :start true :end true)`](#trim)
 : It without the white space around it
 
+[`(encode string)`](#encode)
+: Its UTF-8 bytes
+
+[`(decode bytes)`](#encode)
+: The string of UTF-8 bytes
+
 [`(print value :end "\n")`](#print)
 : Writes it and gives it
 
@@ -1768,7 +1774,7 @@ Tell whether every character is of a kind. Of an empty string only `ascii?` is t
 
 `character` gives the string of the one character a Unicode code point stands for, and `code` gives the code point of a string of one character, so each undoes the other. A code point is an integer from 0 to `0x10FFFF`, leaving out the surrogates from `0xD800` to `0xDFFF`. An accent written as a mark of its own after its letter is a character of its own, so `code` refuses the two together.
 
-These are how a script reads text from bytes, as [`/file`](@/standard-library.md#file) gives them. A Latin-1 byte is its own code point, and the bytes of UTF-8 combine into one with [`/bits`](@/standard-library.md#bits).
+These are how a script reads text in encodings other than UTF-8 from bytes, as [`/file`](@/standard-library.md#file) gives them. A Latin-1 byte is its own code point, and the bytes of UTF-16 combine into one with [`/bits`](@/standard-library.md#bits). UTF-8 is read by [`decode`](#encode).
 
 ```ashly
 (character 233)                       ; "é"
@@ -1788,6 +1794,18 @@ Gives the string without the white space at its start and end. `:of` is a functi
 (trim "  elf  " :end false)        ; "elf  "
 (trim "--elf-king-" :of (is "-"))  ; "elf-king"
 (trim 'elf)                        ; error: not of type :string: elf
+```
+
+### `(encode string)`<br>`(decode bytes)` {#encode}
+
+`encode` gives the string's UTF-8 bytes as a `:uint8` [vector](#vectors), and `decode` gives the string such bytes spell, so each undoes the other. Bytes that are not UTF-8 are an error, so text in another encoding is never read as the wrong characters.
+
+```ashly
+(encode "é")                          ; [195 169]
+(decode (vector :uint8 104 105))      ; "hi"
+(decode (encode "elf-king"))          ; "elf-king"
+(decode (vector :uint8 255))          ; error: not valid UTF-8: [255]
+(decode [104 105])                    ; error: not of type (vector :uint8): [104 105]
 ```
 
 ### `(print value :end "\n")` {#print}

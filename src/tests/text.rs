@@ -171,3 +171,19 @@ fn fold_case_folds_text_for_comparing_without_case() {
         ("(fold-case 1)", "1:1: not of type :string: 1"),
     ]);
 }
+
+#[test]
+fn encode_and_decode_turn_text_into_utf8_bytes_and_back() {
+    each(&[
+        ("(list (encode \"é\") (encode \"\") (vector-type (encode \"a\")))", "([195 169] [] :uint8)"),
+        ("(decode (vector :uint8 104 195 169))", "\"hé\""),
+        ("(let ((s (join (range 1 3000)))) (= (decode (encode s)) s))", "true"),
+        ("(length (decode (vector :uint8 239 187 191 97)))", "2"),
+        ("(decode (vector :uint8 104 255))", "1:1: not valid UTF-8: [104 255]"),
+        ("(decode (vector :uint8 0xED 0xA0 0x80))", "1:1: not valid UTF-8: [237 160 128]"),
+        ("(decode [104 105])", "1:1: not of type (vector :uint8): [104 105]"),
+        ("(decode (vector :uint16 104))", "1:1: not of type (vector :uint8): [104]"),
+        ("(decode \"hi\")", "1:1: not of type (vector :uint8): \"hi\""),
+        ("(encode 'hi)", "1:1: not of type :string: hi"),
+    ]);
+}
