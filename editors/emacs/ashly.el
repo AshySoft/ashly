@@ -103,19 +103,20 @@ A process already running keeps what it was started with until a restart."
 (defconst ashly-core-functions
   '("*" "+" "-" "/" "<" "<=" "=" ">" ">=" "abs" "alist?" "alpha?" "alphanumeric?" "always" "any?"
     "append" "ascii?" "boolean?" "broadcast" "call" "ceiling" "chain" "character" "code" "collect"
-    "cons" "count" "cut" "cycle" "decimals" "digit?" "distinct" "down-case" "drop" "drop-until"
-    "drop-while" "empty?" "ends-with?" "error" "even?" "every?" "expand" "expand-all" "false?" "fill"
-    "filter" "find" "first" "flatten" "float32" "float64" "float?" "floor" "fn?" "format" "gcd"
-    "gensym" "get" "get-each" "group-types" "has-key?" "has?" "identity" "in-module" "int" "int16"
-    "int32" "int64" "int8" "int?" "interleave" "is" "join" "keys" "keyword" "keyword?" "lcm" "length"
-    "list" "list?" "listed" "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next" "not"
-    "nth" "number" "number?" "odd?" "once" "only" "pad" "pairs" "partition" "plist?" "plus?"
-    "position" "pow" "print" "put" "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace"
-    "rest" "reverse" "round" "search" "separate" "sign" "sleep" "slice" "sort" "split" "sqrt"
-    "starts-with?" "stream" "stream?" "string" "string?" "symbol" "symbol?" "table" "table?" "take"
-    "take-until" "take-while" "title-case" "trim" "true?" "type" "type-group?" "type-groups" "type?"
-    "uint16" "uint32" "uint64" "uint8" "up-case" "uppercase?" "values" "vector" "vector-type"
-    "vector?" "whitespace?" "with" "without" "zero?" "zip" "~=")
+    "cons" "count" "cut" "cycle" "decimals" "difference" "digit?" "distinct" "down-case" "drop"
+    "drop-until" "drop-while" "empty?" "ends-with?" "error" "even?" "every?" "expand" "expand-all"
+    "false?" "fill" "filter" "find" "first" "flatten" "float32" "float64" "float?" "floor" "fn?"
+    "format" "gcd" "gensym" "get" "get-each" "group-types" "has-key?" "has?" "identity" "in-module"
+    "int" "int16" "int32" "int64" "int8" "int?" "interleave" "intersection" "is" "join" "keys"
+    "keyword" "keyword?" "lcm" "length" "list" "list?" "listed" "lowercase?" "map" "max" "min"
+    "minus?" "mismatch" "mod" "next" "not" "nth" "number" "number?" "odd?" "once" "only" "pad"
+    "pairs" "partition" "plist?" "plus?" "position" "pow" "print" "put" "put-nth" "range" "reduce"
+    "rem" "remove" "repeat" "replace" "rest" "reverse" "round" "search" "separate" "set-of" "set?"
+    "sign" "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "stream" "stream?" "string" "string?"
+    "subset?" "symbol" "symbol?" "table" "table?" "take" "take-until" "take-while" "title-case"
+    "trim" "true?" "type" "type-group?" "type-groups" "type?" "uint16" "uint32" "uint64" "uint8"
+    "union" "up-case" "uppercase?" "values" "vector" "vector-type" "vector?" "whitespace?" "with"
+    "without" "zero?" "zip" "~=")
   "Functions of core, kept current by the ashly names check.")
 
 (defconst ashly-core-constants
@@ -182,6 +183,7 @@ A process already running keeps what it was started with until a restart."
     ("dec" "(dec name :by 1)")
     ("decimals" "(decimals number count)")
     ("defer" "(defer form more...)")
+    ("difference" "(difference set more...)")
     ("digit?" "(digit? string)")
     ("distinct" "(distinct series)")
     ("down-case" "(down-case string)")
@@ -258,6 +260,7 @@ A process already running keeps what it was started with until a restart."
     ("int8" "(int8 integer)")
     ("int?" "(int? value)")
     ("interleave" "(interleave series more...)")
+    ("intersection" "(intersection set more...)")
     ("is" "(is value)")
     ("join" "(join series :separator \"\")")
     ("keys" "(keys holder)")
@@ -382,6 +385,8 @@ A process already running keeps what it was started with until a restart."
     ("search" "(search series part)")
     ("separate" "(separate function series)")
     ("set" "(set name value [name value]...)")
+    ("set-of" "(set-of member...)")
+    ("set?" "(set? value)")
     ("shadow" "(shadow (name...) :as name)")
     ("sign" "(sign number)")
     ("sleep" "(sleep seconds)")
@@ -394,6 +399,7 @@ A process already running keeps what it was started with until a restart."
     ("stream?" "(stream? value)")
     ("string" "(string value...)")
     ("string?" "(string? value)")
+    ("subset?" "(subset? set other)")
     ("symbol" "(symbol name)")
     ("symbol?" "(symbol? value)")
     ("table" "(table [key value]...)")
@@ -417,6 +423,7 @@ A process already running keeps what it was started with until a restart."
     ("uint32" "(uint32 integer)")
     ("uint64" "(uint64 integer)")
     ("uint8" "(uint8 integer)")
+    ("union" "(union set more...)")
     ("until" "(until test form more...)")
     ("up-case" "(up-case string)")
     ("uppercase?" "(uppercase? string)")
@@ -663,7 +670,7 @@ the file defines it or an `flet' around OPEN binds it."
       (`(template ,depth . ,inner) (ashly--template depth (ashly--child-context inner open child)))
       ('code
        (if bracket
-           'code
+           (if (eq (char-before open) ?#) 'data 'code)
          (let* ((elements (ashly--elements open (1+ child) 4))
                 (index (ashly--index elements child))
                 (head (car elements))
@@ -830,10 +837,10 @@ It is written plainly or after the buffer's `shadow' prefix."
     found))
 
 (defalias 'ashly--syntax-propertize
-  (syntax-propertize-rules ("\\`\\(#\\)!" (1 "<")) ("\\(#\\)[\"']" (1 "'")))
+  (syntax-propertize-rules ("\\`\\(#\\)!" (1 "<")) ("\\(#\\)[\"'{]" (1 "'")))
   "Give a first line's `#!' a comment's start, as the reader skips the line,
-and the `#' of a raw string or of `#'name' a prefix's syntax, so it and what
-follows it are one expression.")
+and the `#' of a raw string, of `#'name' or of a set's `#{' a prefix's syntax,
+so it and what follows it are one expression.")
 
 (defconst ashly-font-lock-keywords
   `(("\\(#\\)\"" (1 'font-lock-string-face))

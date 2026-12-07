@@ -350,7 +350,17 @@
 
 (ert-deftest ashly-indents-vectors-and-tables-under-their-first-element ()
   (should (equal (ashly-tests-indented "{name \"elf\"\n age 3}") "{name \"elf\"\n age 3}"))
-  (should (equal (ashly-tests-indented "(f [1 2\n 3])") "(f [1 2\n    3])")))
+  (should (equal (ashly-tests-indented "(f [1 2\n 3])") "(f [1 2\n    3])"))
+  (should (equal (ashly-tests-indented "(f #{a b\n c}\n x)") "(f #{a b\n     c}\n   x)")))
+
+(ert-deftest ashly-takes-a-set-with-its-hash-as-one-expression ()
+  (ashly-tests-with-text "(list #{a b} c)"
+    (search-forward "#")
+    (backward-char)
+    (forward-sexp)
+    (should (looking-at " c)"))
+    (backward-sexp)
+    (should (looking-at "#{a b}"))))
 
 (ert-deftest ashly-indents-a-line-holding-a-comment-as-the-code-after-it ()
   (dolist (text '("; top\n(f a\n   ; why\n   b)"
