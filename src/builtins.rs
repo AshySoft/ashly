@@ -39,7 +39,7 @@ use crate::strings::{
 };
 use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
-use crate::vector::{ANY, ELEMENTS, Element, Item, element, filled, made, of, vector};
+use crate::vector::{ANY, ELEMENTS, Element, Item, Vector, element, filled, made, of, vector};
 use crate::walk::{
     Walk, chain, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, start, take, zip,
 };
@@ -144,6 +144,8 @@ pub(crate) enum Builtin {
     InModule,
     Time,
     Clock,
+    TimeZones,
+    ZoneSettings,
     Unsigned,
     Abs,
     Signum,
@@ -281,6 +283,8 @@ impl Builtin {
             "in-module" => Self::InModule,
             "time" => Self::Time,
             "clock" => Self::Clock,
+            "time-zones" => Self::TimeZones,
+            "zone-settings" => Self::ZoneSettings,
             "unsigned" => Self::Unsigned,
             "near" => Self::Near,
             "gather" => Self::Gather,
@@ -988,6 +992,11 @@ pub(crate) fn compute(
         (Builtin::Gensym, given) => gensym(given, symbols),
         (Builtin::Time, []) => Ok(Value::Integer(time())),
         (Builtin::Clock, []) => Ok(Value::Integer(clock())),
+        (Builtin::TimeZones, []) => Ok(Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), ZONES)))),
+        (Builtin::ZoneSettings, []) => {
+            let setting = |name| std::env::var(name).map_or(Value::False, |value| Value::String(Rc::new(value)));
+            Ok(Value::listed([setting("TZ"), setting("TZDIR")]))
+        }
         (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::Number, [value]) => read_number(value),
         (Builtin::String, values) => Ok(string(values)),
@@ -1501,6 +1510,8 @@ pub(crate) fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, Fau
     }
     Ok(Value::Keyword(symbols.keyword(&name(value, is_keyword)?)))
 }
+
+const ZONES: &[u8] = include_bytes!("zones.bin");
 
 fn clock() -> i64 {
     static ORIGIN: OnceLock<Instant> = OnceLock::new();
