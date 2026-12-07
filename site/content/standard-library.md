@@ -1849,6 +1849,162 @@ Gives a pattern that matches the text exactly, with a `\` before each character 
 (regex:find "is 1+1=(2)?" (regex:escape "1+1=(2)"))    ; {:text "1+1=(2)" :start 3 :end 10 :groups ()}
 ```
 
+## ashly/time {#ashly-time}
+
+`ashly/time` works with moments and with dates and times on the calendar. A moment is an `instant`, the nanoseconds since the start of 1970 in UTC. A reading of the calendar and clock with no zone, such as a birthday or a meeting at 9:00, is a `civil` reading, holding a date, a time of day or both. A zone, such as `"Europe/Paris"`, turns one into the other, and the functions that need one take `:zone`, your local zone unless you give another.
+
+```ashly-repl
+user> (require (ashly time))
+true
+user> (time:parse "2026-12-07T09:30:00-05:00")
+#[time:instant :ns 1_796_653_800_000_000_000]
+user> (time:string #1 :zone "Europe/Paris")
+"2026-12-07T15:30:00+01:00"
+user> (time:civil-of #2 :zone "Asia/Tokyo")
+#[time:civil :year 2_026 :month 12 :day 7 :hour 23 :minute 30 :second 0 :ns 0]
+user> (time:string (time:add (time:civil :year 2026 :month 1 :day 31) :months 1))
+"2026-02-28"
+user> (time:between (time:parse "2026-01-01") (time:parse "2026-12-07") :unit :days)
+340
+```
+
+Zones come from your system's IANA time zone database, or, where the system has none, as on Windows, from a copy of it that ashly carries, so the same names work everywhere. A clock time that a change of offset skips moves forward by the change, and one it repeats is its first moment. `sort` orders instants, and civil readings of one shape, by `:by 'values`.
+
+[`(time:now)`](#time-now)
+: The current instant
+
+[`(time:instant ns)`](#time-now)
+: An instant of nanoseconds since 1970
+
+[`(time:civil :year () :month () :day () :hour () :minute () :second () :ns ())`](#time-civil)
+: A date, a time of day or both, with no zone
+
+[`(time:civil-of instant :zone (local-zone))`](#time-civil-of)
+: The instant's reading in a zone
+
+[`(time:instant-of civil :zone (local-zone))`](#time-civil-of)
+: The instant a dated reading names in a zone
+
+[`(time:add value :years 0 :months 0 :weeks 0 :days 0 :hours 0 :minutes 0 :seconds 0 :ns 0 :zone (local-zone))`](#time-add)
+: The instant or reading moved by amounts of time
+
+[`(time:between from to :unit :ns :zone (local-zone))`](#time-between)
+: The whole units from one to the other
+
+[`(time:weekday civil)`](#time-weekday)
+: The day of the week, from 1 for Monday
+
+[`(time:days-in-month year month)`](#time-weekday)
+: How many days the month has
+
+[`(time:local-zone)`](#time-local-zone)
+: The name of your local zone
+
+[`(time:string value :zone (local-zone))`](#time-string)
+: ISO 8601 text of an instant or reading
+
+[`(time:parse text)`](#time-string)
+: The instant or reading ISO 8601 text names
+
+### `(time:now)`<br>`(time:instant ns)` {#time-now}
+
+`time:now` gives the current moment as an instant, read from the system clock as [`os:time`](#time) reads it, so its last three digits of nanoseconds are 0. `time:instant` makes an instant of the nanoseconds since the start of 1970 in UTC, which its `:ns` holds, so a time from [`file:info`](#file-info), in microseconds, is `(time:instant (* modified 1_000))`.
+
+```ashly
+(require (ashly time))                           ; true
+(time:instant 0)                                 ; #[time:instant :ns 0]
+(time:string (time:instant 0) :zone "UTC")       ; "1970-01-01T00:00:00Z"
+(type (time:now))                                ; time:instant
+```
+
+### `(time:civil :year () :month () :day () :hour () :minute () :second () :ns ())` {#time-civil}
+
+Makes a civil reading of a date, a time of day or both. A date needs `:year`, `:month` and `:day`, and a time of day `:hour` and `:minute`, with `:second` and `:ns` 0 when you leave them out. The parts a reading lacks are `()`, and you read the others with [`get`](@/core-reference.md#get). Any year works, the calendar running back before it began and year 0 being 1 BC. A date or time no calendar has, such as February 29 of 2026, or 24:00, is an error of kind `:value`.
+
+```ashly
+(require (ashly time))                                       ; true
+(time:string (time:civil :year 2026 :month 12 :day 7))       ; "2026-12-07"
+(time:string (time:civil :hour 7 :minute 32))                ; "07:32:00"
+(get (time:civil :year 2026 :month 12 :day 7) :month)        ; 12
+(time:civil :year 2026 :month 2 :day 29)                     ; error: no such date: 2026-02-29
+```
+
+### `(time:civil-of instant :zone (local-zone))`<br>`(time:instant-of civil :zone (local-zone))` {#time-civil-of}
+
+`time:civil-of` gives an instant's civil reading in a zone, its date and time of day as a clock there shows them. `time:instant-of` gives the instant a dated reading names in a zone, at midnight when it has no time of day. A zone is an IANA name such as `"America/New_York"`, `"UTC"`, a fixed offset such as `"+05:30"`, or a rule such as the `TZ` variable holds. A name no database knows is an error of kind `:missing`.
+
+When clocks go forward, the times they skip move forward by the change, so 02:30 on such a night is read as 03:30. When clocks go back, a time they repeat names its first moment.
+
+```ashly
+(require (ashly time))                                                                       ; true
+(time:string (time:civil-of (time:instant 0) :zone "Asia/Kolkata"))                      ; "1970-01-01T05:30:00"
+(time:string (time:instant-of (time:civil :year 2026 :month 3 :day 8 :hour 2 :minute 30)
+                              :zone "America/New_York")
+             :zone "America/New_York")                                                       ; "2026-03-08T03:30:00-04:00"
+(time:civil-of (time:now) :zone "Nowhere/Land")                                              ; error: no such zone: "Nowhere/Land"
+```
+
+### `(time:add value :years 0 :months 0 :weeks 0 :days 0 :hours 0 :minutes 0 :seconds 0 :ns 0 :zone (local-zone))` {#time-add}
+
+Gives the instant or civil reading moved by the amounts, below 0 to move back, years and months first, then weeks and days, then the rest. A month keeps the day of its date when it can, and takes its last day when it can't, so one month after January 31 is the last day of February. A time of day carries over into its date, or wraps around midnight when it has none.
+
+An instant moves by years, months, weeks and days as its reading in the zone does, so a day after noon is noon the next day even across a change of clocks, while 24 hours is exactly that. Years, months, weeks or days for a time of day alone, or hours and less for a date alone, are an error of kind `:value`.
+
+```ashly
+(require (ashly time))                                                              ; true
+(time:string (time:add (time:civil :year 2024 :month 1 :day 31) :months 1))         ; "2024-02-29"
+(time:string (time:add (time:civil :hour 23 :minute 0) :hours 2))                    ; "01:00:00"
+(time:string (time:add (time:parse "2026-03-07T12:00:00-05:00") :days 1 :zone "America/New_York")
+             :zone "America/New_York")                                              ; "2026-03-08T12:00:00-04:00"
+(time:add (time:civil :hour 1 :minute 0) :days 1)                                    ; error: a time of day has no date to add years, months, weeks or days to
+```
+
+### `(time:between from to :unit :ns :zone (local-zone))` {#time-between}
+
+Gives how many whole units [`time:add`](#time-add) can move `from` by without passing `to`, below 0 when `to` is earlier. The unit is `:years`, `:months`, `:weeks`, `:days`, `:hours`, `:minutes`, `:seconds` or `:ns`. It takes two instants, counting years, months, weeks and days by their readings in the zone, or two civil readings of the same shape, two dates counting years to days and two times of day hours and less.
+
+```ashly
+(require (ashly time))                                                              ; true
+(time:between (time:parse "2000-01-31") (time:parse "2026-12-07") :unit :years)     ; 26
+(time:between (time:parse "2026-01-31") (time:parse "2026-02-28") :unit :months)    ; 1
+(time:between (time:parse "10:00") (time:parse "08:30") :unit :minutes)             ; -90
+(time:between (time:parse "10:00") (time:parse "11:00") :unit :days)                ; error: a time of day holds no years, months, weeks or days
+```
+
+### `(time:weekday civil)`<br>`(time:days-in-month year month)` {#time-weekday}
+
+`time:weekday` gives the day of the week of a dated civil reading, from 1 for Monday to 7 for Sunday, as ISO 8601 numbers them. `time:days-in-month` gives how many days a month of a year has.
+
+```ashly
+(require (ashly time))                                       ; true
+(time:weekday (time:civil :year 2026 :month 12 :day 7))      ; 1
+(time:days-in-month 2024 2)                                  ; 29
+(time:days-in-month 2100 2)                                  ; 28
+```
+
+### `(time:local-zone)` {#time-local-zone}
+
+Gives the name of your local zone: the one the `TZ` variable names, else the one your system's `/etc/localtime` points to, else `"UTC"`. Windows has no `/etc/localtime`, so there it is `TZ`'s zone or UTC.
+
+```ashly
+(require (ashly time))                 ; true
+(string? (time:local-zone))            ; true
+```
+
+### `(time:string value :zone (local-zone))`<br>`(time:parse text)` {#time-string}
+
+`time:string` writes an instant or civil reading as ISO 8601 text: a date as `2026-12-07`, a time of day as `07:32:00`, the two joined by `T`, and an instant as its reading in the zone followed by the zone's offset, `Z` for UTC. Nanoseconds follow the seconds after a point when there are any, and a year past 9999, or before 0, takes a sign and six digits.
+
+`time:parse` reads that text, and the RFC 3339 text the internet uses, giving an instant when the text ends with an offset and a civil reading when it doesn't. The seconds may be left out, and a space or a lowercase `t` may join the date and time. Text of any other shape is an error of kind `:value`.
+
+```ashly
+(require (ashly time))                                                   ; true
+(time:string (time:parse "1979-05-27 00:32:00.5-07:00") :zone "UTC")     ; "1979-05-27T07:32:00.5Z"
+(time:parse "1979-05-27")                                                ; #[time:civil :year 1_979 :month 5 :day 27 :hour () :minute () :second () :ns ()]
+(time:string (time:civil :year 12_345 :month 1 :day 1))                  ; "+012345-01-01"
+(time:parse "27/05/1979")                                                ; error: not a date or time: "27/05/1979"
+```
+
 ## ashly/url {#url}
 
 `ashly/url` takes URLs apart, resolves links, and writes text into URLs and back. It reads URLs as RFC 3986 writes them:

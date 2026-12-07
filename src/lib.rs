@@ -90,7 +90,7 @@ use hash::ByAddress;
 use host::{Defining, Definition};
 use lint::Warned;
 use modules::{
-    BITS, CORE, CSV, FILE, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, URL, USER, WEBSOCKET,
+    BITS, CORE, CSV, FILE, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, TIME, URL, USER, WEBSOCKET,
 };
 use outside::Outside;
 use places::ModulePath;
@@ -183,9 +183,10 @@ impl Interpreter {
             warned: None,
             lints: false,
         };
-        for module in
-            [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV]
-        {
+        for module in [
+            USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV,
+            TIME,
+        ] {
             interpreter.add_module(module, Arc::default());
         }
         interpreter.modules[0].loaded = true;
