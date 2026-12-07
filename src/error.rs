@@ -23,6 +23,7 @@ pub(crate) const HTTP: u32 = 10;
 pub(crate) const WEBSOCKET: u32 = 11;
 pub(crate) const PROCESS: u32 = 12;
 pub(crate) const PROPERTY: u32 = 13;
+pub(crate) const JSON: u32 = 14;
 pub(crate) const PROMPT: u32 = 1 << 31;
 pub(crate) const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
@@ -154,6 +155,12 @@ pub(crate) enum Fault {
     NotAnEscape(Culprit),
     NotAbsolute(Culprit),
     NotAWebsocketUrl(Culprit),
+    NotJson(u64, u64),
+    NotAJsonKey(Culprit),
+    NotAJsonValue(Culprit),
+    KeyTwice(Culprit),
+    IndentBelowZero(Culprit),
+    NoJsonArray(Culprit),
     NoProgram,
     HoldsNul(Culprit),
     NotAVariableName(Culprit),
@@ -405,6 +412,8 @@ impl Fault {
             | Self::NotASet(_)
             | Self::NotAVector(_)
             | Self::NotA(..)
+            | Self::NotAJsonKey(_)
+            | Self::NotAJsonValue(_)
             | Self::NotAMapping(_)
             | Self::NotACollection(_)
             | Self::HoldsNothing(_)
@@ -472,6 +481,10 @@ impl Fault {
             | Self::NotAnEscape(_)
             | Self::NotAbsolute(_)
             | Self::NotAWebsocketUrl(_)
+            | Self::NotJson(..)
+            | Self::KeyTwice(_)
+            | Self::IndentBelowZero(_)
+            | Self::NoJsonArray(_)
             | Self::NoProgram
             | Self::HoldsNul(_)
             | Self::NotAVariableName(_)
@@ -607,7 +620,7 @@ pub(crate) const fn home(source: u32) -> usize {
 }
 
 pub(crate) const fn is_core(source: u32) -> bool {
-    matches!(source, CORE_SOURCE | OS | RANDOM | FILE | REGEX | NET | HTTP | PROCESS | PROPERTY)
+    matches!(source, CORE_SOURCE | OS | RANDOM | FILE | REGEX | NET | HTTP | PROCESS | PROPERTY | JSON)
 }
 
 pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {
@@ -664,6 +677,12 @@ impl Display for Fault {
             Self::NotAnEscape(escape) => write!(f, "not a percent escape: {escape}"),
             Self::NotAbsolute(url) => write!(f, "not an absolute URL: {url}"),
             Self::NotAWebsocketUrl(url) => write!(f, "not a ws or wss URL: {url}"),
+            Self::NotJson(line, column) => write!(f, "not valid JSON at line {line}, column {column}"),
+            Self::NotAJsonKey(key) => write!(f, "not a JSON key: {key}"),
+            Self::NotAJsonValue(value) => write!(f, "not a JSON value: {value}"),
+            Self::KeyTwice(key) => write!(f, "a key given twice: {key}"),
+            Self::IndentBelowZero(indent) => write!(f, "indent below 0: {indent}"),
+            Self::NoJsonArray(path) => write!(f, "no JSON array at {path}"),
             Self::NoProgram => f.write_str("no program"),
             Self::HoldsNul(word) => write!(f, "holds a NUL: {word}"),
             Self::NotAVariableName(name) => write!(f, "not a variable name: {name}"),

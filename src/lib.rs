@@ -16,6 +16,7 @@ mod hash;
 mod host;
 mod http;
 mod inspect;
+mod json;
 mod lanes;
 mod lint;
 mod liveness;
@@ -86,7 +87,7 @@ use globals::Globals;
 use hash::ByAddress;
 use host::{Defining, Definition};
 use lint::Warned;
-use modules::{BITS, CORE, FILE, HTTP, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, URL, USER, WEBSOCKET};
+use modules::{BITS, CORE, FILE, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, URL, USER, WEBSOCKET};
 use outside::Outside;
 use places::ModulePath;
 use printer::{QUOTA, Viewing};
@@ -178,7 +179,9 @@ impl Interpreter {
             warned: None,
             lints: false,
         };
-        for module in [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY] {
+        for module in
+            [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON]
+        {
             interpreter.add_module(module, Arc::default());
         }
         interpreter.modules[0].loaded = true;

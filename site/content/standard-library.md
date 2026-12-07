@@ -388,7 +388,7 @@ Gives the file's byte at the position, an integer from 0 to 255, and makes no ve
 
 ### `(file:lines path)`<br>`(file:chunks path)` {#file-lines}
 
-`file:lines` gives a [stream](@/core-reference.md#streams) of the file's lines, each without the `\n` or `\r\n` that ends it, and `file:chunks` a stream of its bytes as `:uint8` vectors of 65,536 bytes, the last one shorter. They read the file as you take from the stream, so a file of any size goes through in little memory.
+`file:lines` gives a [stream](@/core-reference.md#streams) of the file's lines, each without the `\n` or `\r\n` that ends it, and `file:chunks` a stream of its bytes as `:uint8` vectors of 65,536 bytes, the last one shorter. They read the file as you take from the stream, so a file of any size goes through in little memory, and [`json:stream`](#json-stream) reads JSON from the chunks as they come.
 
 The file opens when you take the first item, and closes when the stream ends or nothing holds the stream any more. A stream goes on reading the file it opened even when its path is renamed or replaced. A line that isn't valid UTF-8 is an error of kind `:value`, so a file that isn't text is read by its chunks.
 
@@ -704,6 +704,81 @@ If the handler fails, or gives back something other than a table, the client get
 ```ashly
 (require (ashly http))                               ; true
 (http:serve "127.0.0.1" 70000 'handle)               ; error: not a port: 70_000
+```
+
+## ashly/json {#json}
+
+`ashly/json` reads and writes JSON, the text that web services and many programs exchange. An object reads as a table with string keys, an array as a vector and `null` as `()`, so [`get`](@/core-reference.md#get) reaches into what you read with a path of keys and positions. Writing turns tables, lists, vectors, sets and records back into JSON text.
+
+```ashly-repl
+user> (require (ashly json))
+true
+user> (json:parse "{\"name\": \"Elf\", \"songs\": [1, 2.5, null]}")
+{"name" "Elf" "songs" [1 2.5 ()]}
+user> (get #1 "songs" 1)
+2.5
+user> (json:string {"name" "Elf" "songs" [1 2]})
+"{\"name\":\"Elf\",\"songs\":[1,2]}"
+```
+
+A large document, or a long run of them, reads as a stream a value at a time from the chunks a file, a response or a program gives:
+
+```ashly-repl
+user> (collect (json:stream (list "{\"n\": 1}\n{\"n\"" ": 2}\n")))
+({"n" 1} {"n" 2})
+user> (collect (json:stream (list "{\"rows\": [10, 20, 30]}") :at ["rows"]))
+(10 20 30)
+```
+
+[`(json:parse text)`](#json-parse)
+: The value JSON text holds
+
+[`(json:string value :indent 0)`](#json-string)
+: The value written as JSON text
+
+[`(json:stream chunks :at false)`](#json-stream)
+: A stream of the values in JSON text read in chunks
+
+### `(json:parse text)` {#json-parse}
+
+Reads the one JSON value in the text, a string or a `:uint8` vector of UTF-8 bytes, with white space allowed around it. An object is a [table](@/core-reference.md#mappings) whose keys are strings, in the order they're written, and a key written twice keeps its last value. An array is a [vector](@/core-reference.md#vectors) of any values. A number with a fraction or an exponent is a float and any other an integer, however large, and `true`, `false` and `null` are `true`, `false` and `()`.
+
+The reader takes JSON exactly as its standard, RFC 8259, writes it. Comments, a comma after the last element, `NaN` and any other text JSON doesn't allow are an error of kind `:value` naming the line and column where the text goes wrong, both counted from 1. A number too large for Ashly is an error of kind `:arithmetic`.
+
+```ashly
+(require (ashly json))                                     ; true
+(json:parse "{\"a\": [1, 2.5e1, true], \"b\": null}")       ; {"a" [1 25.0 true] "b" ()}
+(json:parse (encode "[\"\\u00e9\"]"))                       ; ["é"]
+(json:parse "[1, 2,]")                                     ; error: not valid JSON at line 1, column 7
+```
+
+### `(json:string value :indent 0)` {#json-string}
+
+Writes the value as JSON text. A table is an object whose keys are strings, symbols or keywords, the last two written by their names. A list, a vector or a set is an array, a record is an object of its fields, and `()` is `null`, so an empty list is written as `null`. Symbols and keywords elsewhere are written as strings of their names, and numbers as [`string`](@/core-reference.md#string) writes them.
+
+With `:indent` 0 the text has no white space, so it never breaks a line, and each value written makes one line of JSON Lines. A larger `:indent` puts each element and entry on a line of its own, indented that many spaces more at each level. Anything JSON can't hold, such as a function or a stream, is an error of kind `:type`, as is a table key that isn't a string, symbol or keyword.
+
+```ashly
+(require (ashly json))                                     ; true
+(json:string {name "Elf" :songs (list 1 2) "kind" :king})  ; "{\"name\":\"Elf\",\"songs\":[1,2],\"kind\":\"king\"}"
+(json:string [()])                                         ; "[null]"
+(json:string {1 2})                                        ; error: not a JSON key: 1
+```
+
+### `(json:stream chunks :at false)` {#json-stream}
+
+Gives a [stream](@/core-reference.md#streams) of the JSON values in a series of strings and `:uint8` vectors, read as one text run together. It takes a chunk only when the next value needs it, so a file's chunks from [`file:chunks`](#file-lines), a response's body from [`http:request`](#http-request) or a program's output is read a value at a time, whatever its size. White space may stand between values, so the stream reads JSON Lines and values written one after another.
+
+`:at` is a list or vector of keys leading to an array inside each value, and the stream then gives that array's elements one at a time, so a document that is one huge array, or holds one under a key, never has to fit in memory. `:at []` gives the elements of an array that is the whole value. What lies outside the path is still read and checked, and a value without the path, or with something other than an array at its end, is an error of kind `:value`.
+
+Each value is read as [`json:parse`](#json-parse) reads one, and the lines and columns an error names count from the start of the first chunk. JSON Lines that arrive as lines, from [`file:lines`](#file-lines) or [`os:input-lines`](#input-lines), read just as well with `(map 'json:parse lines)`.
+
+```ashly
+(require (ashly json))                                                         ; true
+(collect (json:stream (list "1 [2" ", 3] {}")))                                ; (1 [2 3] {})
+(collect (json:stream (list "{\"rows\": [{\"n\": 1}, {\"n\": 2}]}") :at ["rows"]))  ; ({"n" 1} {"n" 2})
+(collect (json:stream (list "[1, 2] [3]") :at []))                             ; (1 2 3)
+(collect (json:stream (list "{\"rows\": 3}") :at ["rows"]))                     ; error: no JSON array at ["rows"]
 ```
 
 ## ashly/math {#math}

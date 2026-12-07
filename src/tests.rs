@@ -26,6 +26,7 @@ mod host;
 mod http;
 mod inlined_records;
 mod inspect;
+mod json;
 mod kinds;
 mod layout;
 mod lint;

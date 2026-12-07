@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::error::Fault;
+use crate::json::{self, Next};
 use crate::net::{self, Handle};
 use crate::outside::{path_of, shown};
 use crate::printer::culprit;
@@ -14,15 +15,20 @@ use crate::vector::{Element, Item, Vector};
 const BUFFER: usize = 65_536;
 
 #[derive(Clone, Copy)]
-#[expect(clippy::enum_variant_names)]
 pub(crate) enum Reading {
     FileReader,
     FileLine,
     FileChunk,
+    JsonParse,
+    JsonString,
+    JsonReader,
+    JsonNext,
+    JsonFeed,
 }
 
 pub(crate) enum Reader {
     File(Box<FileReader>),
+    Json(Box<json::Stream>),
 }
 
 pub(crate) struct FileReader {
@@ -33,8 +39,9 @@ pub(crate) struct FileReader {
 impl Reading {
     pub(crate) fn arity(self) -> (usize, Option<usize>) {
         match self {
-            Self::FileReader => (1, Some(1)),
-            Self::FileLine | Self::FileChunk => (2, Some(2)),
+            Self::FileReader | Self::JsonParse | Self::JsonReader => (1, Some(1)),
+            Self::JsonFeed => (3, Some(3)),
+            _ => (2, Some(2)),
         }
     }
 }
@@ -47,6 +54,25 @@ pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value]) -> R
         }
         (Reading::FileLine, [reader, end]) => item(reader, end, FileReader::line),
         (Reading::FileChunk, [reader, end]) => item(reader, end, FileReader::chunk),
+        (Reading::JsonParse, [text]) => json::parse(text),
+        (Reading::JsonString, [value, indent]) => json::string(value, indent),
+        (Reading::JsonReader, [at]) => {
+            Ok(Handle::reader("json".to_owned(), Reader::Json(Box::new(json::Stream::new(at)?))))
+        }
+        (Reading::JsonNext, [reader, end]) => match net::reading(reader, |held| stream(held)?.next())? {
+            None => Ok(end.clone()),
+            Some(Ok(Next::Value(value))) => Ok(value),
+            Some(Ok(Next::Need)) => Ok(reader.clone()),
+            Some(Ok(Next::End)) => {
+                net::close_reader(reader);
+                Ok(end.clone())
+            }
+            Some(Err(fault)) => Err(fault),
+        },
+        (Reading::JsonFeed, [reader, chunk, end]) => {
+            net::reading(reader, |held| stream(held)?.feed(chunk, end))?.transpose()?;
+            Ok(Value::Empty)
+        }
         _ => Err(Fault::ArgumentCount(culprit(name))),
     }
 }
@@ -56,12 +82,22 @@ fn item(
     end: &Value,
     read: fn(&mut FileReader) -> Result<Option<Value>, Fault>,
 ) -> Result<Value, Fault> {
-    let read = net::reading(reader, |Reader::File(file)| read(file))?;
+    let read = net::reading(reader, |held| match held {
+        Reader::File(file) => read(file),
+        Reader::Json(_) => Err(Fault::NotA(culprit(":reader"), culprit(reader))),
+    })?;
     if let Some(item) = read.transpose()?.flatten() {
         return Ok(item);
     }
     net::close_reader(reader);
     Ok(end.clone())
+}
+
+fn stream(reader: &mut Reader) -> Result<&mut json::Stream, Fault> {
+    match reader {
+        Reader::Json(stream) => Ok(stream),
+        Reader::File(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
+    }
 }
 
 impl FileReader {
