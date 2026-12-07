@@ -252,6 +252,15 @@ user> (get {hp 10 name "Elf"} 'name)
 "Elf"
 ```
 
+A [set](@/core-reference.md#sets) holds values once each, in the order they were first added. You write it with `#{`, its members bare as a table's keys are, and `has?` tells whether it holds a value:
+
+```ashly-repl
+user> (has? #{elf orc} 'orc)
+true
+user> (union #{elf orc} #{orc troll})
+#{elf orc troll}
+```
+
 A [vector](@/core-reference.md#vectors) reaches each element by its position. Brackets write one holding what you put in them, unevaluated, and `vector` makes one of a type you name, such as numbers of one type packed in memory:
 
 ```ashly-repl
@@ -550,7 +559,7 @@ user> (case 'troll (elf "pointy ears"))
 1:1: no case for: troll
 ```
 
-`for` goes over a list, a vector, a table, a string, the numbers up to an integer or a stream. `while` loops while its test holds. Both give `()`, so you keep what you want in a variable:
+`for` goes over a list, a vector, a table, a set, a string, the numbers up to an integer or a stream. `while` loops while its test holds. Both give `()`, so you keep what you want in a variable:
 
 ```ashly-repl
 user> (let ((total 0)) (for (x '(1 2 3)) (set total (+ total x))) total)
@@ -1133,7 +1142,7 @@ Lines are indented the way Emacs's `ashly-mode` indents them, and no line goes p
 - A definition, or a form with a body such as [`let`](@/core-reference.md#let) or [`for`](@/core-reference.md#for), puts its body two columns in.
 - A table gives each key and value its own line.
 
-A form too wide for its line breaks from the outside in, so its outer lines break before the forms inside it do. Quoted lists and vectors are data, so they keep the line breaks you gave them and only wrap a line that gets too wide.
+A form too wide for its line breaks from the outside in, so its outer lines break before the forms inside it do. Quoted lists, vectors and sets are data, so they keep the line breaks you gave them and only wrap a line that gets too wide.
 
 With no file named, `ashly fmt` lays out standard input and writes the result on standard output, which is how an editor uses it. In Emacs, `ashly-format-buffer` lays out the buffer and keeps your place in it. A file whose parentheses or strings don't close is left as it is, and the error says where.
 

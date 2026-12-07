@@ -209,6 +209,7 @@ impl Value {
                 Self::Cons(cell) => f.write_str(list(cell, &mut pending)),
                 Self::Integer(_) | Self::Big(_) | Self::Float(_) | Self::Float32(_) => write_number(value, f, groups),
                 Self::Table(table) => f.write_str(entries(table, &mut pending)),
+                Self::Set(set) => f.write_str(members(set, &mut pending)),
                 Self::Vector(vector) => {
                     pending.push(Piece::Elements(vector, 0));
                     f.write_char('[')
@@ -253,6 +254,7 @@ pub(crate) fn shown_print(value: &Value, end: &str, left: usize) -> (String, Opt
     let shown = match value {
         Value::Cons(_)
         | Value::Table(_)
+        | Value::Set(_)
         | Value::Vector(_)
         | Value::Record(_)
         | Value::Comma(_)
@@ -525,6 +527,9 @@ fn shape(value: &Value) -> Shape<'_> {
                 .map(|(key, value)| pair(Part::Value(Cow::Borrowed(key)), Part::Value(Cow::Borrowed(value))));
             Shape::Group("{", entries.collect(), "}")
         }
+        Value::Set(set) => {
+            Shape::Group("#{", set.keys().map(|member| Part::Value(Cow::Borrowed(member))).collect(), "}")
+        }
         Value::Vector(vector) => Shape::Group("[", vector_parts(vector), "]"),
         Value::Record(record) => {
             let mut parts = vec![Part::Value(Cow::Owned(Value::Symbol(record.made_as.name.clone())))];
@@ -616,6 +621,17 @@ fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
     }
     pending[start..].reverse();
     "{"
+}
+
+fn members<'a>(set: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
+    pending.push(Piece::Text("}"));
+    let start = pending.len();
+    for member in set.keys() {
+        let separator = if pending.len() == start { "" } else { " " };
+        pending.extend([Piece::Text(separator), Piece::Value(member)]);
+    }
+    pending[start..].reverse();
+    "#{"
 }
 
 fn fields<'a>(record: &'a Record, pending: &mut Vec<Piece<'a>>) {

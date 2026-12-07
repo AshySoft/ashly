@@ -117,6 +117,7 @@ impl ErrorKind {
 pub(crate) enum Fault {
     UnclosedList,
     UnclosedTable,
+    UnclosedSet,
     UnclosedVector,
     UnclosedString,
     UnmatchedParen,
@@ -222,6 +223,7 @@ pub(crate) enum Fault {
     BlockExited(Culprit),
     NotAFunction(Culprit),
     NotATable(Culprit),
+    NotASet(Culprit),
     Shapeless,
     NotAVector(Culprit),
     LengthsDiffer(usize, usize),
@@ -303,7 +305,12 @@ impl Fault {
     fn is_unfinished(&self) -> bool {
         matches!(
             self,
-            Self::UnclosedList | Self::UnclosedTable | Self::UnclosedVector | Self::UnclosedString | Self::EndsAfter(_)
+            Self::UnclosedList
+                | Self::UnclosedTable
+                | Self::UnclosedSet
+                | Self::UnclosedVector
+                | Self::UnclosedString
+                | Self::EndsAfter(_)
         )
     }
 
@@ -321,6 +328,7 @@ impl Fault {
         match self {
             Self::UnclosedList
             | Self::UnclosedTable
+            | Self::UnclosedSet
             | Self::UnclosedVector
             | Self::UnclosedString
             | Self::UnmatchedParen
@@ -393,6 +401,7 @@ impl Fault {
             | Self::EmptyList(_) => ErrorKind::Missing,
             Self::NotAFunction(_)
             | Self::NotATable(_)
+            | Self::NotASet(_)
             | Self::NotAVector(_)
             | Self::NotA(..)
             | Self::NotAMapping(_)
@@ -617,6 +626,7 @@ impl Display for Fault {
         match self {
             Self::UnclosedList => f.write_str("unclosed list"),
             Self::UnclosedTable => f.write_str("unclosed table"),
+            Self::UnclosedSet => f.write_str("unclosed set"),
             Self::UnclosedVector => f.write_str("unclosed vector"),
             Self::UnclosedString => f.write_str("unclosed string"),
             Self::UnmatchedParen => f.write_str("unmatched )"),
@@ -728,6 +738,7 @@ impl Display for Fault {
             Self::NotAFunction(value) => write!(f, "not of type :fn, :stream or :symbol: {value}"),
             Self::Shapeless => f.write_str("neither keys and values in turn nor pairs: ()"),
             Self::NotATable(value) => write!(f, "not of type :table: {value}"),
+            Self::NotASet(value) => write!(f, "not of type :set: {value}"),
             Self::LengthsDiffer(first, other) => {
                 write!(f, "lengths differ: {} and {}", grouped(*first), grouped(*other))
             }
@@ -752,7 +763,7 @@ impl Display for Fault {
             Self::TooLong => f.write_str("string too long"),
             Self::VectorTooLong => f.write_str("vector too long"),
             Self::NotEmpty(value) => write!(f, "not empty: {value}"),
-            Self::HoldsNothing(value) => write!(f, "not of type :sequence or :table: {value}"),
+            Self::HoldsNothing(value) => write!(f, "not of type :sequence, :table or :set: {value}"),
             Self::NotKeyed(value) => write!(f, "not of type :sequence, :table or a record: {value}"),
             Self::NotAMappingOrRecord(value) => write!(f, "not of type :list, :table or a record: {value}"),
             Self::NothingToSplitAt(value) => write!(f, "nothing to split at: {value}"),

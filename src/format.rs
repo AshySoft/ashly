@@ -8,7 +8,7 @@ use crate::analyzer::RESERVED;
 use crate::builtins::Builtin;
 use crate::error::{Error, Position, home};
 use crate::files::Space;
-use crate::outline::{Comment, DOTS, Group, Item, Node, Outline, closer, outline};
+use crate::outline::{Comment, DOTS, Group, Item, Node, Outline, closer, opener, outline};
 use crate::value::{CORE_HOME, Inside};
 
 const WIDTH: usize = 100;
@@ -334,7 +334,7 @@ impl Layout<'_> {
 
     fn shape_in(&self, group: &Group, context: Context) -> Shape {
         match (group.open, context) {
-            ('[', _) | ('(', Context::Data) => Shape::Data,
+            ('[' | '#', _) | ('(', Context::Data) => Shape::Data,
             ('{', _) | (_, Context::Bindings | Context::Rows) => Shape::Aligned,
             (_, Context::Binding) => Shape::Define(1),
             _ => self.shape(group),
@@ -346,7 +346,8 @@ impl Layout<'_> {
         if shape == Shape::Flet {
             self.enter(group);
         }
-        let Some(last) = group.items.last() else { return column + 1 };
+        let inside = column + opener(group.open).len();
+        let Some(last) = group.items.last() else { return inside };
         let at = group.items.len() - 1;
         let top = group.open == ' ';
         let plan = (shape != Shape::Data && !top).then(|| self.plan(group, shape, column, context));
@@ -367,11 +368,11 @@ impl Layout<'_> {
         match (inner, plan) {
             ((Node::Group(open), start, within), _) => self.indent(open, start, within),
             _ if top => 0,
-            _ if at == 0 => column + 1,
+            _ if at == 0 => inside,
             (_, None) => {
                 let call = group.open == '(' && name(group.items.first().map(|item| &item.node)).is_some();
                 let second = &group.items[1];
-                if call && at > 1 && !second.newline { second.column } else { column + 1 }
+                if call && at > 1 && !second.newline { second.column } else { inside }
             }
             (_, Some(plan)) => indented(group, at, shape, &plan),
         }
@@ -504,7 +505,7 @@ impl Layout<'_> {
             return None;
         }
         let mut out = Out::at(column);
-        out.put(&group.open.to_string());
+        out.put(opener(group.open));
         let count = group.items.len();
         for (at, item) in group.items.iter().enumerate() {
             if at > 0 {
@@ -553,7 +554,7 @@ impl Layout<'_> {
             Node::Group(group) if self.hard(group) => None,
             Node::Group(group) => {
                 let parts: Option<Vec<String>> = group.items.iter().map(|item| self.flat_item(item)).collect();
-                Some(format!("{}{}{}", group.open, parts?.join(" "), closer(group.open)))
+                Some(format!("{}{}{}", opener(group.open), parts?.join(" "), closer(group.open)))
             }
         }
     }
@@ -561,7 +562,7 @@ impl Layout<'_> {
     fn place(&mut self, group: &Group, column: usize, after: usize, plan: &Plan) -> Laid {
         let items = &group.items;
         let mut out = Out::at(column);
-        out.put(&group.open.to_string());
+        out.put(opener(group.open));
         let mut key = column + 1;
         let mut indent = plan.indent;
         for (unit, (range, pair)) in plan.units.iter().enumerate() {
@@ -613,13 +614,13 @@ impl Layout<'_> {
     fn data(&mut self, group: &Group, column: usize, after: usize) -> Laid {
         let items = &group.items;
         let mut out = Out::at(column);
-        out.put(&group.open.to_string());
+        out.put(opener(group.open));
         let call = group.open == '(' && name(items.first().map(|item| &item.node)).is_some();
-        let mut indent = column + 1;
+        let mut indent = column + opener(group.open).len();
         for (at, item) in items.iter().enumerate() {
             let tail = if at + 1 == items.len() && item.remark.is_none() { after + 1 } else { 0 };
             if at == 0 {
-                lead(&mut out, item, column + 1);
+                lead(&mut out, item, indent);
             } else if item.newline || !item.comments.is_empty() || items[at - 1].remark.is_some() {
                 out.comments(&item.comments, indent);
                 out.newline(indent, item.blank);

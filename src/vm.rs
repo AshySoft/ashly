@@ -22,6 +22,7 @@ use crate::printer::{Viewing, culprit, shown_print};
 use crate::process;
 use crate::reader::is_symbol;
 use crate::record::Record;
+use crate::sets::filled;
 use crate::sleep::{duration, sleep};
 use crate::stack::{Stack, Window};
 use crate::standard::StandardStream;
@@ -1471,6 +1472,7 @@ impl Interpreter {
                     Value::Cons(_) | Value::Empty => m.building().extend(items(&value).cloned()),
                     Value::Vector(vector) => m.building().extend(vector.values()),
                     Value::Table(table) => m.building().extend(flattened(table)),
+                    Value::Set(set) => m.building().extend(set.keys().cloned()),
                     _ => return Err(self.fail(Fault::HoldsNothing(culprit(&value)))),
                 }
             }
@@ -1485,6 +1487,13 @@ impl Interpreter {
             Slow::VectorEnd => {
                 let parts = m.builders.pop().expect(BUILDING);
                 m.stack.push(Value::Vector(Rc::new(Vector::of_any(parts))));
+            }
+            Slow::SetEnd => {
+                let parts = m.builders.pop().expect(BUILDING);
+                match filled(parts) {
+                    Ok(set) => m.stack.push(set),
+                    Err(kind) => return Err(self.fail(kind)),
+                }
             }
             Slow::TableEnd(keys) => {
                 let values = m.builders.pop().expect(BUILDING);

@@ -4,6 +4,8 @@ use crate::analyzer::items;
 use crate::builtins::cell_of;
 use crate::error::Fault;
 use crate::printer::culprit;
+use crate::sets::add_all;
+use crate::table::Table;
 use crate::table::flattened;
 use crate::value::Value;
 use crate::vector::{Bytes, Item, Vector, alike};
@@ -18,6 +20,7 @@ pub(crate) fn append(collection: &mut Value, values: &[Value], spread: u32) -> R
         Value::Vector(vector) if vector.is_any() => append_values(vector, values, spread),
         Value::Vector(vector) => append_numbers(vector, values, spread),
         Value::Cons(_) | Value::Empty => append_elements(collection, values, spread),
+        Value::Set(set) => append_members(set, values, spread),
         other => Err(Fault::NotAListOrVector(culprit(other))),
     }
 }
@@ -59,6 +62,7 @@ fn append_values(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Resu
             Value::Vector(other) if other.is_any() => vector.append(other),
             Value::Vector(other) => other.values().for_each(|value| vector.push_value(value)),
             Value::Table(table) => flattened(table).into_iter().for_each(|value| vector.push_value(value)),
+            Value::Set(set) => set.keys().for_each(|value| vector.push_value(value.clone())),
             list => items(list).for_each(|value| vector.push_value(value.clone())),
         }
     }
@@ -66,7 +70,7 @@ fn append_values(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Resu
 }
 
 fn opens(value: &Value) -> bool {
-    matches!(value, Value::Cons(_) | Value::Empty | Value::Vector(_) | Value::Table(_))
+    matches!(value, Value::Cons(_) | Value::Empty | Value::Vector(_) | Value::Table(_) | Value::Set(_))
 }
 
 fn number<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, Fault> {
@@ -78,6 +82,7 @@ fn numbers<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, Fault> {
         Value::Vector(vector) => alike(vector, item)?,
         Value::Cons(_) | Value::Empty => Rc::new(Vector::of(item, items(value))?),
         Value::Table(table) => Rc::new(Vector::of(item, &flattened(table))?),
+        Value::Set(set) => Rc::new(Vector::of(item, set.keys())?),
         other => return Err(Fault::HoldsNothing(culprit(other))),
     }))
 }
@@ -93,6 +98,7 @@ fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<()
             _ if !is_spread(spread, at) => Value::cons(value.clone(), added, None),
             Value::Vector(vector) => onto(vector.values().collect(), added),
             Value::Table(table) => onto(flattened(table), added),
+            Value::Set(set) => onto(set.keys().cloned().collect(), added),
             list if matches!(added, Value::Empty) => list.clone(),
             list => onto(items(list).cloned().collect(), added),
         };
@@ -106,6 +112,24 @@ fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<()
     }
     *end = added;
     Ok(())
+}
+
+fn append_members(set: &mut Rc<Table>, values: &[Value], spread: u32) -> Result<(), Fault> {
+    let odd = values.iter().enumerate().find(|&(at, value)| is_spread(spread, at) && !opens(value));
+    if let Some((_, odd)) = odd {
+        return Err(Fault::HoldsNothing(culprit(odd)));
+    }
+    let mut members = Vec::with_capacity(values.len());
+    for (at, value) in values.iter().enumerate() {
+        match value {
+            _ if !is_spread(spread, at) => members.push(value.clone()),
+            Value::Vector(vector) => members.extend(vector.values()),
+            Value::Table(table) => members.extend(flattened(table)),
+            Value::Set(other) => members.extend(other.keys().cloned()),
+            list => members.extend(items(list).cloned()),
+        }
+    }
+    add_all(set, &members)
 }
 
 fn onto(elements: Vec<Value>, list: Value) -> Value {

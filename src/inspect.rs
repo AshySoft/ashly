@@ -66,6 +66,7 @@ enum Body {
     List(Value, usize),
     Vector(Rc<Vector>),
     Table(Rc<Table>),
+    Set(Rc<Table>),
     Text(Rc<String>, Vec<usize>),
 }
 
@@ -207,7 +208,7 @@ impl Body {
             Self::Made(entries) => entries.len(),
             Self::List(_, length) => *length,
             Self::Vector(vector) => vector.length(),
-            Self::Table(table) => table.length(),
+            Self::Table(table) | Self::Set(table) => table.length(),
             Self::Text(_, starts) => starts.len(),
         }
     }
@@ -225,6 +226,10 @@ impl Body {
             Self::Table(table) => {
                 let pairs = table.flat().expect("an inspected table is flat").get(ats).unwrap_or_default();
                 pairs.iter().map(|(key, value)| part(brief(key), value.clone())).collect()
+            }
+            Self::Set(set) => {
+                let members = set.flat().expect("an inspected set is flat").get(ats.clone()).unwrap_or_default();
+                members.iter().zip(ats).map(|((member, _), at)| part(at.to_string(), member.clone())).collect()
             }
             Self::Text(text, starts) => ats
                 .map(|at| {
@@ -277,6 +282,10 @@ impl Interpreter {
             Value::Table(table) => {
                 let flat = if table.flat().is_some() { Rc::clone(table) } else { Rc::new(table.ordered()) };
                 (vec![entry("count", count(table.length()), Target::Nothing)], Body::Table(flat))
+            }
+            Value::Set(set) => {
+                let flat = if set.flat().is_some() { Rc::clone(set) } else { Rc::new(set.ordered()) };
+                (vec![entry("count", count(set.length()), Target::Nothing)], Body::Set(flat))
             }
             Value::Record(record) => {
                 made(record.entries().map(|(field, value)| part(field.name(), value.into_owned())).collect())
@@ -461,7 +470,7 @@ fn walk_entries(place: &Place) -> Vec<Entry> {
                 entry("next position", count(text[..at].chars().count()), Target::Nothing),
             ]
         }
-        [series @ (Value::Vector(_) | Value::Table(_)), Value::Integer(at), Value::Empty] => {
+        [series @ (Value::Vector(_) | Value::Table(_) | Value::Set(_)), Value::Integer(at), Value::Empty] => {
             vec![part("series", series.clone()), entry("next position", brief(&Value::Integer(*at)), Target::Nothing)]
         }
         [inner @ Value::Function(_), Value::Symbol(_), Value::Empty] => vec![part("stream", inner.clone())],

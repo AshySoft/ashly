@@ -291,6 +291,13 @@
               (for (item series)
                 (set made (append made item)))
               made))
+        (set? made)
+        (if (set? series)
+            series
+            (begin
+              (for (item series)
+                (set made (append made item)))
+              made))
         (if (table? series)
             series
             (begin
@@ -314,7 +321,7 @@
 (fn zip (series more...)
   (if (or (stream? series) (any? 'stream? more))
       (let ((beside (fn (side)
-                      (if (or (list? side) (table? side) (vector? side) (stream? side))
+                      (if (or (list? side) (table? side) (set? side) (vector? side) (stream? side))
                           (stream side)
                           (always side))))
             (streams (cons (if (fn? series) (for (_ series) ()) (stream series)) (map beside more)))
@@ -618,7 +625,7 @@
                           (set row (rest row))
                           item)))))
         (let ((interleaved (chain rows)))
-          (if (or (table? series) (string? series) (vector? series))
+          (if (or (table? series) (set? series) (string? series) (vector? series))
               (inner gather series (reverse interleaved))
               interleaved)))))
 

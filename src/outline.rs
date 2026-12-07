@@ -68,8 +68,18 @@ pub(crate) fn closer(open: char) -> char {
     match open {
         '(' => ')',
         '[' => ']',
-        '{' => '}',
+        '{' | '#' => '}',
         _ => ' ',
+    }
+}
+
+pub(crate) fn opener(open: char) -> &'static str {
+    match open {
+        '(' => "(",
+        '[' => "[",
+        '{' => "{",
+        '#' => "#{",
+        _ => "",
     }
 }
 
@@ -188,6 +198,14 @@ impl Scanner<'_> {
                 Node::Group(Box::new(group?))
             }
             Some('"') => self.string(at, false)?,
+            _ if rest.starts_with("#{") => {
+                self.descend(at)?;
+                self.bump();
+                self.bump();
+                let group = self.sequence(Some(('#', at)));
+                self.depth -= 1;
+                Node::Group(Box::new(group?))
+            }
             _ if rest.starts_with("#\"") => self.string(at, true)?,
             _ => self.token(),
         };
@@ -263,6 +281,7 @@ fn unclosed(open: char) -> Fault {
     match open {
         '(' => Fault::UnclosedList,
         '[' => Fault::UnclosedVector,
+        '#' => Fault::UnclosedSet,
         _ => Fault::UnclosedTable,
     }
 }

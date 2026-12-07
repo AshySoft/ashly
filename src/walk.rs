@@ -82,8 +82,13 @@ pub(crate) fn start(walked: Value) -> Result<Place, Fault> {
         Value::Table(ref table) if table.flat().is_none() => {
             Ok([Value::Table(Rc::new(table.ordered())), Value::Integer(0), Value::Empty])
         }
+        Value::Set(ref set) if set.flat().is_none() => {
+            Ok([Value::Set(Rc::new(set.ordered())), Value::Integer(0), Value::Empty])
+        }
         Value::Cons(_) | Value::Empty => Ok([walked, Value::Empty, Value::Empty]),
-        Value::String(_) | Value::Vector(_) | Value::Table(_) => Ok([walked, Value::Integer(0), Value::Empty]),
+        Value::String(_) | Value::Vector(_) | Value::Table(_) | Value::Set(_) => {
+            Ok([walked, Value::Integer(0), Value::Empty])
+        }
         Value::Function(ref function) if function.generator => {
             Ok([walked, Value::Symbol(Symbol::fresh(END)), Value::Empty])
         }
@@ -93,7 +98,7 @@ pub(crate) fn start(walked: Value) -> Result<Place, Fault> {
 
 pub(crate) fn beside(walked: Value) -> Result<Place, Fault> {
     match walked {
-        Value::Cons(_) | Value::Empty | Value::Table(_) | Value::Vector(_) => start(walked),
+        Value::Cons(_) | Value::Empty | Value::Table(_) | Value::Set(_) | Value::Vector(_) => start(walked),
         Value::Function(ref function) if function.generator => start(walked),
         _ => Ok([walked, Value::Empty, Value::True]),
     }
@@ -141,6 +146,12 @@ fn advanced(place: &mut Place) -> Option<Value> {
             Some(value)
         }
         (Value::Table(_), ..) => pair(place).map(|(key, value)| Value::listed([key, value])),
+        (Value::Set(set), &Value::Integer(at), Value::Empty) => {
+            let (member, _) = set.flat()?.get(usize::try_from(at).expect("a set is gone over from its start"))?;
+            let member = member.clone();
+            *next = Value::Integer(at + 1);
+            Some(member)
+        }
         (last, at, by) if [last, at, by].into_iter().all(is_integer) => {
             let (at, after) = counted(last, at, by)?;
             *next = after;
@@ -216,7 +227,9 @@ pub(crate) fn partition(series: &Value, count: usize, even: bool) -> Result<Valu
 
 pub(crate) fn opened(item: &Value) -> Result<Value, Fault> {
     match item {
-        Value::Cons(_) | Value::Empty | Value::Vector(_) | Value::Table(_) | Value::String(_) => Ok(item.clone()),
+        Value::Cons(_) | Value::Empty | Value::Vector(_) | Value::Table(_) | Value::Set(_) | Value::String(_) => {
+            Ok(item.clone())
+        }
         Value::Function(function) if function.generator => Ok(item.clone()),
         _ => Err(Fault::NotOpened(culprit(item))),
     }
@@ -384,7 +397,7 @@ fn size(count: i64) -> usize {
 fn length(series: &Value) -> Result<usize, Fault> {
     Ok(match series {
         Value::String(text) => text.chars().count(),
-        Value::Table(table) => table.length(),
+        Value::Table(table) | Value::Set(table) => table.length(),
         Value::Vector(vector) => vector.length(),
         Value::Cons(_) | Value::Empty => items(series).count(),
         _ => {

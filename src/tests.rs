@@ -55,6 +55,7 @@ mod reader;
 mod record_vectors;
 mod records;
 mod regex;
+mod sets;
 mod shadowing;
 mod shown;
 mod sleep;

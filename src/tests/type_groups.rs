@@ -197,7 +197,10 @@ fn a_type_defined_anew_is_in_its_group_as_before() {
 #[test]
 fn group_types_gives_what_a_group_holds_directly_in_sorted_order() {
     each(&[
-        ("(list (group-types :sequence) (group-types :collection))", "((:list :vector) (:sequence :string :table))"),
+        (
+            "(list (group-types :sequence) (group-types :collection))",
+            "((:list :vector) (:sequence :set :string :table))",
+        ),
         ("(list (group-types 'pixel) (group-types 'shade))", "((rgb rgba) (gray pixel))"),
     ]);
 }

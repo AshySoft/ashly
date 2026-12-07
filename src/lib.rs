@@ -35,6 +35,7 @@ mod reader;
 mod real;
 mod record;
 mod regex;
+mod sets;
 mod sleep;
 mod sort;
 mod stack;

@@ -30,7 +30,7 @@ impl Node {
         match value {
             Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => Some(Self::Cons(Rc::clone(cell))),
             Value::Function(function) => Some(Self::Function(Rc::clone(function))),
-            Value::Table(table) => Some(Self::Table(Rc::clone(table))),
+            Value::Table(table) | Value::Set(table) => Some(Self::Table(Rc::clone(table))),
             Value::Record(record) => Some(Self::Record(Rc::clone(record))),
             Value::Vector(vector) if vector.is_any() => Some(Self::Vector(Rc::clone(vector))),
             _ => None,
@@ -106,7 +106,9 @@ impl Node {
             Self::Members(members) => into.extend(members.iter().cloned().map(Self::Code)),
             Self::Cons(cell) => into.extend(Self::of(&cell.first).into_iter().chain(Self::of(&cell.rest))),
             Self::Table(table) => match &table.body {
-                Body::Flat(pairs) => into.extend(pairs.iter().filter_map(|(_, value)| Self::of(value))),
+                Body::Flat(pairs) => {
+                    into.extend(pairs.iter().flat_map(|(key, value)| [key, value]).filter_map(Self::of));
+                }
                 Body::Trie(trie) => into.extend(trie.root.clone().map(Self::Trie)),
             },
             Self::Record(record) => into.extend(record.values.iter().filter_map(Self::of)),
@@ -114,7 +116,7 @@ impl Node {
                 Slot::Entry(entry) => Self::Entry(Rc::clone(entry)),
                 Slot::Node(trie) => Self::Trie(Rc::clone(trie)),
             })),
-            Self::Entry(entry) => into.extend(Self::of(&entry.value)),
+            Self::Entry(entry) => into.extend([&entry.key, &entry.value].into_iter().filter_map(Self::of)),
             Self::Vector(vector) => {
                 into.extend(vector.tail().iter().filter_map(Self::of));
                 into.extend(vector.root().map(Self::branch));

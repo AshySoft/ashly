@@ -64,6 +64,7 @@
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#series">Going Over a Series</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#streams">Streams</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#mappings">Mappings</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/core-reference/#sets">Sets</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#vectors">Vectors</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#records">Records</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/core-reference/#collections">Any Collection</a></li>
@@ -249,6 +250,11 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">{hp 10 name &quot;Elf&quot;}</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">get</span><span> {hp </span><span style="color: #F6AB6B;">10</span><span> name </span><span style="color: #83DC97;">&quot;Elf&quot;</span><span>} &#39;name)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;Elf&quot;</span></span></code></pre>
+<p>A <a href="https://ashyo-ai.github.io/ashly/core-reference/#sets">set</a> holds values once each, in the order they were first added. You write it with <code>#{</code>, its members bare as a table's keys are, and <code>has?</code> tells whether it holds a value:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">has?</span><span> #{elf orc} &#39;orc)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">union</span><span> #{elf orc} #{orc troll})</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">#{elf orc troll}</span></span></code></pre>
 <p>A <a href="https://ashyo-ai.github.io/ashly/core-reference/#vectors">vector</a> reaches each element by its position. Brackets write one holding what you put in them, unevaluated, and <code>vector</code> makes one of a type you name, such as numbers of one type packed in memory:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> [</span><span style="color: #F6AB6B;">1 2 3</span><span>]</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">[1 2 3]</span></span>
@@ -423,7 +429,7 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;green skin&quot;</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">case</span><span> &#39;troll (elf </span><span style="color: #83DC97;">&quot;pointy ears&quot;</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #F75D59;">1:1: no case for: troll</span></span></code></pre>
-<p><code>for</code> goes over a list, a vector, a table, a string, the numbers up to an integer or a stream. <code>while</code> loops while its test holds. Both give <code>()</code>, so you keep what you want in a variable:</p>
+<p><code>for</code> goes over a list, a vector, a table, a set, a string, the numbers up to an integer or a stream. <code>while</code> loops while its test holds. Both give <code>()</code>, so you keep what you want in a variable:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((total </span><span style="color: #F6AB6B;">0</span><span>)) (</span><span style="color: #44A5FF;">for</span><span> (x &#39;(</span><span style="color: #F6AB6B;">1 2 3</span><span>)) (</span><span style="color: #44A5FF;">set</span><span> total (</span><span style="color: #ABC4F9;">+</span><span> total x))) total)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">6</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((n </span><span style="color: #F6AB6B;">1</span><span>)) (</span><span style="color: #44A5FF;">while</span><span> (</span><span style="color: #ABC4F9;">&lt;</span><span> n </span><span style="color: #F6AB6B;">100</span><span>) (</span><span style="color: #44A5FF;">set</span><span> n (</span><span style="color: #ABC4F9;">*</span><span> n </span><span style="color: #F6AB6B;">2</span><span>))) n)</span></span>
@@ -787,7 +793,7 @@
 <li>A definition, or a form with a body such as <a href="https://ashyo-ai.github.io/ashly/core-reference/#let"><code>let</code></a> or <a href="https://ashyo-ai.github.io/ashly/core-reference/#for"><code>for</code></a>, puts its body two columns in.</li>
 <li>A table gives each key and value its own line.</li>
 </ul>
-<p>A form too wide for its line breaks from the outside in, so its outer lines break before the forms inside it do. Quoted lists and vectors are data, so they keep the line breaks you gave them and only wrap a line that gets too wide.</p>
+<p>A form too wide for its line breaks from the outside in, so its outer lines break before the forms inside it do. Quoted lists, vectors and sets are data, so they keep the line breaks you gave them and only wrap a line that gets too wide.</p>
 <p>With no file named, <code>ashly fmt</code> lays out standard input and writes the result on standard output, which is how an editor uses it. In Emacs, <code>ashly-format-buffer</code> lays out the buffer and keeps your place in it. A file whose parentheses or strings don't close is left as it is, and the error says where.</p>
 <h2 id="linting"><a class="zola-anchor" href="#linting" aria-label="Anchor link for: linting">Linting</a></h2>
 <p><code>ashly lint</code> finds mistakes that would only show up when the code runs, or never. This file has four:</p>

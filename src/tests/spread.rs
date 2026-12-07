@@ -51,10 +51,10 @@ fn a_function_passes_on_whatever_it_was_given() {
 fn spreading_anything_but_a_list_a_vector_or_a_table_is_an_error_at_the_call() {
     for value in ["5", "'a", "\"s\"", "false"] {
         let shown = value.trim_start_matches('\'');
-        let refused = format!("2:3: not of type :sequence or :table: {shown}");
+        let refused = format!("2:3: not of type :sequence, :table or :set: {shown}");
         assert_eq!(load(&format!("(list\n  (list 1 {value}...))")), refused);
     }
-    assert_eq!(load("(record p) (list (p)...)"), "1:12: not of type :sequence or :table: #[p]");
+    assert_eq!(load("(record p) (list (p)...)"), "1:12: not of type :sequence, :table or :set: #[p]");
 }
 
 #[test]

@@ -65,4 +65,7 @@
                      tau upsilon phi))
 (const numbers [1 2 3
                 4 5 6])
+(const kinds #{elf orc
+               troll})
+(fn seen (x) (has? `#{,x ,@(list x)} x))
 (walk (list 1 2 3)...)

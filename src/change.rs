@@ -14,6 +14,7 @@ use crate::outside::{Outside, Read};
 use crate::path::{put, put_along};
 use crate::pathnames;
 use crate::record::put_fields;
+use crate::sets;
 use crate::url;
 use crate::value::{Spot, Symbol, Symbols, Value};
 use crate::vector::put_element;
@@ -25,6 +26,11 @@ impl Builtin {
             Self::Put
                 | Self::PutNth
                 | Self::With
+                | Self::Without
+                | Self::Only
+                | Self::Union
+                | Self::Intersection
+                | Self::Difference
                 | Self::Append
                 | Self::AppendAll(_)
                 | Self::Reverse
@@ -74,6 +80,11 @@ fn change(builtin: Builtin, arguments: &mut [Value], symbols: &mut Symbols) -> O
         (Builtin::PutNth, [list, index, value]) => put_nth(list, index, value),
         (Builtin::With, [Value::Table(table), others @ ..]) => take_all(table, others),
         (Builtin::With, [Value::Record(record), tables @ ..]) => put_fields(record, tables, symbols),
+        (Builtin::Without, [Value::Set(set), members @ ..]) => sets::drop_members(set, members),
+        (Builtin::Only, [Value::Set(set), members @ ..]) => sets::keep_members(set, members),
+        (Builtin::Union, [Value::Set(set), others @ ..]) => sets::unite(set, others),
+        (Builtin::Intersection, [Value::Set(set), others @ ..]) => sets::intersect(set, others),
+        (Builtin::Difference, [Value::Set(set), others @ ..]) => sets::subtract(set, others),
         (Builtin::Append, [collection, values @ ..]) => append(collection, values, 0),
         (Builtin::AppendAll(spread), [collection, values @ ..]) => append(collection, values, spread),
         (Builtin::List, elements @ [_, ..]) => {

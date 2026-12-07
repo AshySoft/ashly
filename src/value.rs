@@ -32,6 +32,7 @@ pub enum Value {
     Keyword(Symbol),
     Cons(Rc<Cons>),
     Table(Rc<Table>),
+    Set(Rc<Table>),
     Vector(Rc<Vector>),
     Record(Rc<Record>),
     String(Rc<String>),
@@ -156,6 +157,7 @@ impl Value {
             Self::Keyword(symbol) => Self::Keyword(symbol.clone()),
             Self::Cons(cell) => Self::Cons(Rc::clone(cell)),
             Self::Table(table) => Self::Table(Rc::clone(table)),
+            Self::Set(set) => Self::Set(Rc::clone(set)),
             Self::Vector(vector) => Self::Vector(Rc::clone(vector)),
             Self::Record(record) => Self::Record(Rc::clone(record)),
             Self::String(string) => Self::String(Rc::clone(string)),
@@ -209,6 +211,7 @@ impl Value {
             self,
             Self::Cons(_)
                 | Self::Table(_)
+                | Self::Set(_)
                 | Self::Vector(_)
                 | Self::Record(_)
                 | Self::Function(_)

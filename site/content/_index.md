@@ -160,7 +160,7 @@ user> 'Elf
 elf
 ```
 
-Lists, strings, tables, vectors and records never change, as in Clojure. Ashly has no lazy sequences, though: a [stream](@/manual.md#streams) runs only when it is asked for its next value. A file is a module, and a name with a colon after its first letter, as `os:time`, is a symbol of the module a `require` named, so there are no packages to declare. A plain name that core has means core's in every file, and a file that wants it for its own [shadows](@/core-reference.md#shadow) it. A keyword such as `:size` is a symbol of no module, and evaluates to itself. A type is any symbol a `record` or `type-group` defines, or a list such as `(vector :int64)`. A function can have [methods](@/manual.md#methods) chosen by the types or values of its arguments, and a method cannot call the next one.
+Lists, strings, tables, sets, vectors and records never change, as in Clojure. Ashly has no lazy sequences, though: a [stream](@/manual.md#streams) runs only when it is asked for its next value. A file is a module, and a name with a colon after its first letter, as `os:time`, is a symbol of the module a `require` named, so there are no packages to declare. A plain name that core has means core's in every file, and a file that wants it for its own [shadows](@/core-reference.md#shadow) it. A keyword such as `:size` is a symbol of no module, and evaluates to itself. A type is any symbol a `record` or `type-group` defines, or a list such as `(vector :int64)`. A function can have [methods](@/manual.md#methods) chosen by the types or values of its arguments, and a method cannot call the next one.
 
 ## Advantages {#advantages}
 

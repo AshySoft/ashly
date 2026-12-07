@@ -104,6 +104,7 @@ fn definitions_and_forms_with_bodies_put_each_body_form_two_columns_in() {
 fn data_keeps_its_line_breaks_and_fills_a_line_only_past_the_width() {
     assert_eq!(laid("'(a b\n c)"), "'(a b\n    c)\n");
     assert_eq!(laid("[1 2\n 3]"), "[1 2\n 3]\n");
+    assert_eq!(laid("(f #{a  b\n c}   #{})"), "(f #{a b\n     c}\n   #{})\n");
     let names: Vec<String> = (0..30).map(|at| format!("name{at}")).collect();
     let export = format!("(export {})", names.join(" "));
     let laid_out = laid(&export);
@@ -125,6 +126,7 @@ fn a_text_whose_shape_does_not_read_is_refused_with_the_readers_error() {
     assert_eq!(laid("(f ')"), "1:4: nothing after '");
     assert_eq!(laid("\"abc"), "1:1: unclosed string");
     assert_eq!(laid("[1 2"), "1:1: unclosed vector");
+    assert_eq!(laid("(f #{1 2"), "1:4: unclosed set");
     let error = interpreter().format("\n(", Some("dir/a.ash")).expect_err("the text is refused");
     assert_eq!(error.to_string(), "dir/a.ash:2:1: unclosed list");
 }
@@ -148,6 +150,7 @@ fn a_new_line_is_indented_as_an_element_starting_there() {
         ("(fn f (x)", 2),
         ("(map (fn (x)", 7),
         ("[1 2", 1),
+        ("(f #{a b", 5),
         ("'(a b", 4),
         ("{a 1", 1),
         ("(f x :key", 5),

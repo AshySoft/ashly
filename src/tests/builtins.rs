@@ -320,8 +320,8 @@ fn append_takes_a_list_or_a_vector_and_spreads_lists_and_vectors() {
     assert_eq!(load("(append 1 'a)"), "1:1: not of type :sequence: 1");
     assert_eq!(load("(append {a 1} 'b)"), "1:1: not of type :sequence: {a 1}");
     assert_eq!(load("(append \"ab\" \"c\")"), "1:1: not of type :sequence: \"ab\"");
-    assert_eq!(load("(append '(a) 'b... 'c)"), "1:1: not of type :sequence or :table: b");
-    assert_eq!(load("(append '(a) '(b)... {c 1}... 5...)"), "1:1: not of type :sequence or :table: 5");
+    assert_eq!(load("(append '(a) 'b... 'c)"), "1:1: not of type :sequence, :table or :set: b");
+    assert_eq!(load("(append '(a) '(b)... {c 1}... 5...)"), "1:1: not of type :sequence, :table or :set: 5");
     assert_eq!(load("(append)"), "1:1: wrong number of arguments: append");
 }
 

@@ -45,6 +45,7 @@ enum Kind {
     List(Vec<Value>),
     Begin { head: Value, delivered: bool },
     Table { table: Table, key: Option<(Value, Position)> },
+    Set(Table),
     Vector(Vec<Value>),
     Quote { prefix: &'static str, operator: Symbol },
     Comma { prefix: &'static str },
@@ -124,7 +125,7 @@ impl<'a> Reader<'a> {
                 }
                 Some('"') => self.string()?,
                 Some('#') if self.text[self.offset + 1..].starts_with('"') => self.raw_string()?,
-                Some('#') if self.text[self.offset + 1..].starts_with('\'') => {
+                Some('#') if self.text[self.offset + 1..].starts_with(['\'', '{']) => {
                     self.nest('#', symbols)?;
                     continue;
                 }
@@ -177,10 +178,8 @@ impl<'a> Reader<'a> {
             '[' => Kind::Vector(Vec::new()),
             '\'' => Kind::Quote { prefix: "'", operator: symbols.core(QUOTE) },
             '`' => Kind::Quote { prefix: "`", operator: symbols.core(BACKQUOTE) },
-            '#' => {
-                self.bump();
-                Kind::Quote { prefix: "#'", operator: symbols.core(FUNCTION) }
-            }
+            '#' if self.bump() == Some('{') => Kind::Set(Table::placed(at)),
+            '#' => Kind::Quote { prefix: "#'", operator: symbols.core(FUNCTION) },
             _ if self.peek() == Some('@') => {
                 self.bump();
                 Kind::Comma { prefix: ",@" }
@@ -195,9 +194,12 @@ impl<'a> Reader<'a> {
             Kind::Comma { .. } => (depth, backquotes - 1),
             _ if depth == DEPTH_LIMIT => return Err(Fault::TooDeep.read_at(at)),
             Kind::Quote { prefix: "`", .. } => (depth + 1, backquotes + 1),
-            Kind::List(_) | Kind::Begin { .. } | Kind::Table { .. } | Kind::Vector(_) | Kind::Quote { .. } => {
-                (depth + 1, backquotes)
-            }
+            Kind::List(_)
+            | Kind::Begin { .. }
+            | Kind::Table { .. }
+            | Kind::Set(_)
+            | Kind::Vector(_)
+            | Kind::Quote { .. } => (depth + 1, backquotes),
         };
         self.open.push(Open { at, depth, backquotes, kind });
         Ok(())
@@ -222,6 +224,7 @@ impl<'a> Reader<'a> {
                 Err(Fault::NoKeyValue(culprit(key)).read_at(at))
             }
             (Some(Open { at, kind: Kind::Table { table, .. }, .. }), '}') => Ok((Value::Table(Rc::new(table)), at)),
+            (Some(Open { at, kind: Kind::Set(set), .. }), '}') => Ok((Value::Set(Rc::new(set)), at)),
             (Some(Open { at, kind: Kind::Quote { prefix, .. } | Kind::Comma { prefix }, .. }), _) => {
                 Err(Fault::MissingOperand(prefix).read_at(at))
             }
@@ -258,6 +261,10 @@ impl<'a> Reader<'a> {
                 }
                 Some(Open { kind: Kind::Table { table, key }, .. }) => {
                     enter(table, key, value, here)?;
+                    return Ok(None);
+                }
+                Some(Open { kind: Kind::Set(set), .. }) => {
+                    member(set, value, here)?;
                     return Ok(None);
                 }
                 Some(Open { at, kind: Kind::Quote { operator, .. }, .. }) => {
@@ -406,6 +413,7 @@ impl Open {
         let kind = match &self.kind {
             Kind::List(_) | Kind::Begin { .. } => Fault::UnclosedList,
             Kind::Table { .. } => Fault::UnclosedTable,
+            Kind::Set(_) => Fault::UnclosedSet,
             Kind::Vector(_) => Fault::UnclosedVector,
             Kind::Quote { prefix, .. } | Kind::Comma { prefix } => Fault::EndsAfter(prefix),
         };
@@ -426,6 +434,17 @@ fn enter(table: &mut Table, key: &mut Option<(Value, Position)>, value: Value, a
     }
     *key = Some((value, at));
     Ok(())
+}
+
+fn member(set: &mut Table, value: Value, at: Position) -> Result<(), Error> {
+    if let Value::Comma(_) | Value::CommaAt(_) = value {
+        set.admit(value);
+        return Ok(());
+    }
+    if set.holds(&value).map_err(|kind| kind.read_at(at))? {
+        return Err(Fault::NamedTwice(culprit(value)).read_at(at));
+    }
+    set.add(value).map_err(|kind| kind.read_at(at))
 }
 
 fn marker(prefix: &str, number: i64, at: Position) -> Value {

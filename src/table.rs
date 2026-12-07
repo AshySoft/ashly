@@ -109,6 +109,38 @@ impl Table {
         Ok(())
     }
 
+    pub(crate) fn holds(&self, member: &Value) -> Result<bool, Fault> {
+        self.get(member).map(|found| found.is_some())
+    }
+
+    pub(crate) fn add(&mut self, member: Value) -> Result<(), Fault> {
+        self.insert(member, Value::Empty)
+    }
+
+    pub(crate) fn admit(&mut self, marker: Value) {
+        self.put(marker, Value::Empty);
+    }
+
+    pub(crate) fn retain(&mut self, mut kept: impl FnMut(&Value) -> bool) {
+        match &mut self.body {
+            Body::Flat(pairs) => pairs.retain(|(key, _)| kept(key)),
+            Body::Trie(trie) => {
+                let dropped: Vec<(Value, u64)> = trie
+                    .entries()
+                    .into_iter()
+                    .filter(|entry| !kept(&entry.key))
+                    .map(|entry| (entry.key.clone(), entry.hash))
+                    .collect();
+                for (key, hash) in dropped {
+                    if let Some(root) = &mut trie.root {
+                        Rc::make_mut(root).remove(&key, hash, 0);
+                        trie.length -= 1;
+                    }
+                }
+            }
+        }
+    }
+
     pub(crate) fn take(&mut self, other: &Self) {
         for (key, value) in other.entries() {
             self.put(key.clone(), value.clone());
@@ -434,6 +466,7 @@ pub(crate) fn contents(value: &Value) -> u64 {
                 let entry = |(key, value)| mix(hash(key), hash(value));
                 table.entries().map(entry).fold(8, u64::wrapping_add)
             }
+            Value::Set(set) => set.keys().map(hash).fold(11, u64::wrapping_add),
             Value::Vector(vector) => vector.values().fold(9, |hashed, value| mix(hashed, hash(&value))),
             Value::Record(record) => {
                 pending.extend(&record.values);

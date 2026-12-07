@@ -141,6 +141,7 @@ pub(crate) enum Slow {
     ListEnd,
     ShorthandEnd,
     VectorEnd,
+    SetEnd,
     TableEnd(usize),
     Markers(bool),
     Record { made_as: usize, count: usize },
@@ -498,6 +499,7 @@ impl Code {
             Slow::ListEnd => "list-end".to_owned(),
             Slow::ShorthandEnd => "shorthand-end".to_owned(),
             Slow::VectorEnd => "vector-end".to_owned(),
+            Slow::SetEnd => "set-end".to_owned(),
             Slow::TableEnd(table) => {
                 let keys: Vec<String> = self.tables[table].iter().map(ToString::to_string).collect();
                 format!("table-end {}", keys.join(" "))

@@ -8,7 +8,7 @@ weight = 2
 
 - **Signatures** are written as calls. `name...` stands for any number of arguments, none included, and `more...` for any number more of what stands before it. `[key value]...` stands for any number of such pairs, none included, and the brackets are left out of the call. Only a [vector](#vector-literal) is written with brackets of its own. A keyword such as `:by 1` may be left out, and is shown with the value it then has.
 - **Every entry is a function** unless it says macro, special form or defining form. Only a function can be passed to another, as in `(map 'first lists)`.
-- **A series** is whatever [`for`](#for) goes over, and its **items** are what `for` gives each turn: a list's elements, a vector's, the numbers from 0 up to an integer, a table's `(key value)` lists, a string's characters, or what a [stream](#streams) gives.
+- **A series** is whatever [`for`](#for) goes over, and its **items** are what `for` gives each turn: a list's elements, a vector's, the numbers from 0 up to an integer, a table's `(key value)` lists, a set's members, a string's characters, or what a [stream](#streams) gives.
 - **A sequence** is a list or a vector.
 - **A mapping** is a table, or a list of keys and values. The [Mappings](#mappings) section shows the shapes.
 - **A holder** is whatever holds values by key: a mapping, a vector, whose positions are its keys, or a [record](#records). An entry that takes only some of these says so.
@@ -433,7 +433,7 @@ Calls a function held in a variable, or one named by a symbol, as `'first` or `'
 
 ### `value...` in a call {#spread}
 
-The dots are written in the call itself. An argument followed by `...` has to be a sequence or a table, and the call is the one with its elements written out, or a table's keys and values in its order. Any number of arguments can be spread, and a table of keywords spread into a call gives its keyword arguments. `,@` in a [template](#backquote) takes sequences alone. Only a function's call spreads: a special form refuses the `...`, and a macro is given it as it stands. In [brackets](#vector-literal) the `...` is a symbol like any other.
+The dots are written in the call itself. An argument followed by `...` has to be a sequence, a table or a [set](#sets), and the call is the one with its elements written out, a table's keys and values in its order, or a set's members in its order. Any number of arguments can be spread, and a table of keywords spread into a call gives its keyword arguments. `,@` in a [template](#backquote) takes sequences alone. Only a function's call spreads: a special form refuses the `...`, and a macro is given it as it stands. In [brackets](#vector-literal) the `...` is a symbol like any other.
 
 ```ashly
 (list 1 '(2 3)... 4)                ; (1 2 3 4)
@@ -445,7 +445,7 @@ The dots are written in the call itself. An argument followed by `...` has to be
 (list {:a 1 :b 2}...)               ; (:a 1 :b 2)
 (fn build (parts :separator " ") (list parts separator))
 (build '(1 2) {:separator "-"}...)  ; ((1 2) "-")
-(list 5...)                         ; error: not of type :sequence or :table: 5
+(list 5...)                         ; error: not of type :sequence, :table or :set: 5
 ```
 
 ### `(identity value)` {#identity}
@@ -756,7 +756,7 @@ Loops give `()`. Their forms run where they are written, so they can `set` the v
 
 ### `(for (target series) form more...)` {#for}
 
-Special form. Goes over a list's elements, a vector's, the numbers from 0 up to an integer, a table's `(key value)` lists, a string's characters, or what a [stream](#streams) gives, with the target bound to each in turn. The target is a name or a [pattern](#parameters). A `range` or `zip` written as the value is walked without making its list.
+Special form. Goes over a list's elements, a vector's, the numbers from 0 up to an integer, a table's `(key value)` lists, a set's members, a string's characters, or what a [stream](#streams) gives, with the target bound to each in turn. The target is a name or a [pattern](#parameters). A `range` or `zip` written as the value is walked without making its list.
 
 ```ashly
 (let ((sum 0))
@@ -1298,6 +1298,9 @@ true
 [`(table? value)`](#kinds)
 : Whether it is a table
 
+[`(set? value)`](#kinds)
+: Whether it is a set
+
 [`(vector? value)`](#kinds)
 : Whether it is a vector
 
@@ -1326,6 +1329,7 @@ Each takes one value and tells whether it is of a kind.
 | `(boolean? value)` | `true` or `false` |
 | `(list? value)` | A list, `()` included |
 | `(table? value)` | A table |
+| `(set? value)` | A [set](#sets) |
 | `(vector? value)` | A vector |
 | `(alist? value)` | A list of `(key value)` lists, or `()` |
 | `(plist? value)` | A list of keys and values in turn, such as `(a 1 b 2)`, or `()` |
@@ -1344,7 +1348,7 @@ Each takes one value and tells whether it is of a kind.
 
 ### `(type value)` {#type}
 
-Gives `:float32`, `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:fn` or `:stream`, for [`case`](#case) to choose by, or for a network handle `:socket`, `:listener`, `:udp` or `:websocket`, as [`ashly/net`](@/standard-library.md#net) and [`ashly/websocket`](@/standard-library.md#websocket) have them. Of a [record](#record) it gives its type's symbol. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
+Gives `:float32`, `:float64`, `:string`, `:symbol`, `:keyword`, `:boolean`, `:list`, `:table`, `:set`, `:fn` or `:stream`, for [`case`](#case) to choose by, or for a network handle `:socket`, `:listener`, `:udp` or `:websocket`, as [`ashly/net`](@/standard-library.md#net) and [`ashly/websocket`](@/standard-library.md#websocket) have them. Of a [record](#record) it gives its type's symbol. Of a [vector](#vectors) it gives the list `(vector` and the type of what it holds`)`, whatever its length.
 
 Of an integer it gives the narrowest width that holds it, keeping its sign: `:uint8`, `:uint16` or `:uint32` when it is 0 or more, `:int8`, `:int16` or `:int32` when it is below 0, `:int64` for the rest of the 64-bit range, and `:bigint` past it. It never gives `:uint64`, which is a width for vectors and record fields alone. To ask whether a value is an integer of any size, use [`type?`](#type?) with `:int`.
 
@@ -1380,7 +1384,7 @@ Tells whether the type is the one [`type`](#type) gives of the value, or a [grou
 
 Defining form, at the top of a script only. Puts types in a group, whose name [`type?`](#type?) and [`method`](#method) take as they take a type's. A type may be a record's, one of core's, a vector's or another group, and may be in any number of groups. It has to be defined above. An integer width and `:bigint` are refused, as they are in a [method's](#method) brackets.
 
-Core's own groups are `:int`, of every integer width and `:bigint`, `:float`, of `:float32` and `:float64`, `:number`, of `:int` and `:float`, `:vector`, of every vector's type, `:sequence`, of `:list` and `:vector`, `:collection`, of `:sequence`, `:table` and `:string`, and `:series`, of `:collection`, `:int` and `:stream`, every type [`for`](#for) goes over.
+Core's own groups are `:int`, of every integer width and `:bigint`, `:float`, of `:float32` and `:float64`, `:number`, of `:int` and `:float`, `:vector`, of every vector's type, `:sequence`, of `:list` and `:vector`, `:collection`, of `:sequence`, `:table`, `:set` and `:string`, and `:series`, of `:collection`, `:int` and `:stream`, every type [`for`](#for) goes over.
 
 ```ashly
 (record rgb (r :uint8))          ; rgb
@@ -1403,7 +1407,7 @@ Gives a list of the types and groups put in a group directly, sorted by how they
 
 ```ashly
 (group-types :sequence)      ; (:list :vector)
-(group-types :collection)    ; (:sequence :string :table)
+(group-types :collection)    ; (:sequence :set :string :table)
 (record rgb (r :uint8))      ; rgb
 (record gray (v :uint8))     ; gray
 (type-group pixel rgb gray)  ; pixel
@@ -1840,7 +1844,7 @@ Gives a list back as it is, and a list of any other value.
 
 ### `(append sequence value...)` {#append}
 
-Adds each value as one element at the end of a list or a vector, which keeps its type, so a vector of numbers takes numbers alone. The elements of another are added by [spreading](#spread) it, and a list of lists is joined by [`chain`](#chain).
+Adds each value as one element at the end of a list or a vector, which keeps its type, so a vector of numbers takes numbers alone. The elements of another are added by [spreading](#spread) it, and a list of lists is joined by [`chain`](#chain). Of a [set](#sets) it adds each value as a member at the end, and one already there keeps its place.
 
 ```ashly
 (append '(a b) 'c)             ; (a b c)
@@ -1848,6 +1852,7 @@ Adds each value as one element at the end of a list or a vector, which keeps its
 (append '(a) '(b c)... 'd)     ; (a b c d)
 (append (vector :uint8 1 2) 3) ; [1 2 3]
 (append [1] [2 3]...)          ; [1 2 3]
+(append #{a b} 'c 'a)          ; #{a b c}
 (append [1] [2 3])             ; error: not of type :number: [2 3]
 (append {a 1} 'b)              ; error: not of type :sequence: {a 1}
 ```
@@ -2027,7 +2032,7 @@ Calls the function, which takes two arguments, with the start and the first item
 
 ### `(filter function series)`<br>`(remove function series)` {#filter}
 
-Give the items the function gives anything but `false` for, or the others, as the kind of series given: a table of a table and a string of a string.
+Give the items the function gives anything but `false` for, or the others, as the kind of series given: a table of a table, a set of a set and a string of a string.
 
 ```ashly
 (filter 'even? '(1 2 3 4))                       ; (2 4)
@@ -2185,7 +2190,7 @@ Makes a stream from a function of one argument, or from a [series](#series), giv
 
 ### `(collect series :as ())` {#collect}
 
-Gives a list of a series' items, or a [vector](#vectors) or a [table](#mappings) of them when `:as` is an empty one. A vector takes the type of the one given, as `(vector :uint8)` or `(vector 'pixel)` for [records](#record-vectors), and its items go in as [`append`](#append) adds them. `[]` gathers them into a vector of `:any`. A table takes `(key value)` lists, as going over a table gives them, and a later key's value replaces an earlier one's. A series already of that kind is given back as it is. To gather from a stream that never ends, [`take`](#take) as many items as you want first, since `take` asks a stream for no more.
+Gives a list of a series' items, or a [vector](#vectors), a [table](#mappings) or a [set](#sets) of them when `:as` is an empty one. A vector takes the type of the one given, as `(vector :uint8)` or `(vector 'pixel)` for [records](#record-vectors), and its items go in as [`append`](#append) adds them. `[]` gathers them into a vector of `:any`. A table takes `(key value)` lists, as going over a table gives them, and a later key's value replaces an earlier one's. A set holds each item once, in the place it first came. A series already of that kind is given back as it is. To gather from a stream that never ends, [`take`](#take) as many items as you want first, since `take` asks a stream for no more.
 
 ```ashly
 (collect (map 'abs (stream '(-1 2 -3))))          ; (1 2 3)
@@ -2193,6 +2198,7 @@ Gives a list of a series' items, or a [vector](#vectors) or a [table](#mappings)
 (collect (take (stream (always 0)) 2))            ; (0 0)
 (collect (take (repeat 0) 4) :as (vector :uint8)) ; [0 0 0 0]
 (collect (zip '(a b a) '(1 2 3)) :as {})          ; {a 3 b 2}
+(collect '(b a b) :as #{})                        ; #{b a}
 (collect '(1 2) :as [1 2])                        ; error: not empty: [1 2]
 ```
 
@@ -2350,22 +2356,24 @@ An empty list is of either list shape, so the first list with anything in it dec
 
 ### `(without mapping key...)` {#without}
 
-Gives the mapping without any entry of the keys, in the same shape. A key that is not there is no error.
+Gives the mapping without any entry of the keys, in the same shape. A key that is not there is no error. Of a [set](#sets) it drops the members given.
 
 ```ashly
 (without {a 1 b 2 c 3} 'a 'c)       ; {b 2}
 (without '(a 1 b 2 a 3) 'a)         ; (b 2)
 (without '((a 1) (b 2)) '(a c)...)  ; ((b 2))
+(without #{a b c} 'b 'z)            ; #{a c}
 ```
 
 ### `(only mapping key...)` {#only}
 
-Gives the mapping with every entry of those keys and no other, in the same shape and order. It keeps what [`without`](#without) takes out. A key that is not there is no error.
+Gives the mapping with every entry of those keys and no other, in the same shape and order. It keeps what [`without`](#without) takes out. A key that is not there is no error. Of a [set](#sets) it keeps the members given, in the set's order.
 
 ```ashly
 (only {a 1 b 2 c 3} 'c 'a)       ; {a 1 c 3}
 (only '(a 1 b 2 a 3) 'a)         ; (a 1 a 3)
 (only '((a 1) (b 2)) '(b z)...)  ; ((b 2))
+(only #{a b c} 'c 'a 'z)         ; #{a c}
 ```
 
 ### `(get holder key more...)` {#get}
@@ -2425,6 +2433,92 @@ Take a mapping or a record and give one element for each entry, in order. A list
 | Table |  | `(pairs x)` | `(chain (pairs x))` |
 | List of pairs | `(table (chain x)...)` |  | `(chain x)` |
 | Keys and values in turn | `(table x...)` | `(pairs x)` |  |
+
+## Sets {#sets}
+
+A set holds values once each, in the order they were first added, and tells whether it holds one as fast in a large set as in a small one:
+
+```ashly-repl
+user> (const seen #{elf orc})
+seen
+user> (has? seen 'orc)
+true
+user> (append seen 'troll 'elf)
+#{elf orc troll}
+user> (union seen #{orc goblin})
+#{elf orc goblin}
+user> (difference seen #{orc})
+#{elf}
+```
+
+[`#{member...}`](#set-literal)
+: A set, written out
+
+[`(set-of member...)`](#set-of)
+: A set of the members
+
+[`(union set more...)`](#union)
+: The members of any of the sets
+
+[`(intersection set more...)`](#union)
+: The members every set holds
+
+[`(difference set more...)`](#union)
+: The first set's members no other set holds
+
+[`(subset? set other)`](#subset?)
+: Whether the other holds every member
+
+A member is what a [table's](#mappings) key can be: a symbol, keyword, number, string, `true`, `false` or `()`. Members match by [`=`](#=), so `1` and `1.0` are one member, and a set keeps the kind of number it was first given. Sets are equal when they hold the same members, in any order.
+
+A set never changes once made. [`has?`](#has?) asks whether a value is a member, [`append`](#append) gives the set with members added at the end, and [`without`](#without) and [`only`](#only) give it with members dropped or kept. When nothing else holds a set, its place is used for the new one, as [`put`](#put) does with a table's. [`for`](#for) and the [series functions](#series) go over the members in order. What gives the kind it is given, such as [`filter`](#filter), [`take`](#take) or [`sort`](#sort), gives a set, and [`map`](#map) gives a list. [`collect`](#collect) with `:as #{}` gathers a series into a set, and a set [spread](#spread) into a call gives its members.
+
+### `#{member...}` {#set-literal}
+
+Members are written bare and never evaluated, as a table's keys are. A member written twice is refused, and so is a value no set can hold. To fill in members you compute, write the set as a [template](#backquote), where members that come out equal stand once, or call [`set-of`](#set-of).
+
+```ashly
+#{elf 1 "two"}                  ; #{elf 1 "two"}
+#{}                             ; #{}
+(let ((x 'orc)) `#{elf ,x})     ; #{elf orc}
+(let ((xs '(1 2 1))) `#{,@xs})  ; #{1 2}
+#{a b a}                        ; error: named twice: a
+#{(1 2)}                        ; error: not a key: (1 2)
+```
+
+### `(set-of member...)` {#set-of}
+
+Makes a set of its arguments in order, a member given twice standing once. A list's or a vector's elements go in by [spreading](#spread) it.
+
+```ashly
+(set-of 'b 'a 'b)       ; #{b a}
+(set-of 1 1.0)          ; #{1}
+(set-of '(x y z x)...)  ; #{x y z}
+(set-of '(1 2))         ; error: not a key: (1 2)
+```
+
+### `(union set more...)`<br>`(intersection set more...)`<br>`(difference set more...)` {#union}
+
+Take sets alone, and give one set alone back as it is. `union` gives the first set's members in its order, then each other set's members it does not hold yet. `intersection` keeps the first set's members that every other set holds, and `difference` those no other set holds, both in the first set's order. A member several sets hold keeps the kind of number the first of them gives it.
+
+```ashly
+(union #{a b} #{c a} #{d})       ; #{a b c d}
+(intersection #{a b c} #{c a})   ; #{a c}
+(difference #{a b c} #{b} #{z})  ; #{a c}
+(union #{1} #{1.0 2})            ; #{1 2}
+(union #{a} '(b))                ; error: not of type :set: (b)
+```
+
+### `(subset? set other)` {#subset?}
+
+Tells whether every member of the set is a member of the other, so a set is a subset of itself and `#{}` of every set.
+
+```ashly
+(subset? #{a} #{a b})    ; true
+(subset? #{a c} #{a b})  ; false
+(subset? #{} #{a})       ; true
+(subset? '(a) #{a})      ; error: not of type :set: (a)
+```
 
 ## Vectors {#vectors}
 
@@ -2701,7 +2795,7 @@ More keys read or write one number in its place, with no record made on the way.
 
 A field may have any type a [method's](#method) brackets take: one of core's [types](#type) such as `:string`, one of core's groups such as `:int` or `:number`, a vector's type `(vector type)` of any length, a record type whose fields are not all numbers, or a [group](#type-group) of your own. Such a field holds its value as a field without a type does, and refuses a value [`type?`](#type?) refuses for its type, where the record is made and by [`put`](#put) and [`with`](#with). `:bigint` is refused as a field's type, since `:int` holds any integer.
 
-A field left out takes its type's zero: 0 of `:int`, `""` of `:string`, `()` of `:list`, `{}` of `:table`, `false` of `:boolean`, an empty vector of `(vector type)`, and the record a record type's defaults make. `:symbol`, `:keyword`, `:fn`, `:stream`, the network handles' types, every group but `:int`, and a record type with a field that has to be given have no zero, so a field of one has to be given.
+A field left out takes its type's zero: 0 of `:int`, `""` of `:string`, `()` of `:list`, `{}` of `:table`, `#{}` of `:set`, `false` of `:boolean`, an empty vector of `(vector type)`, and the record a record type's defaults make. `:symbol`, `:keyword`, `:fn`, `:stream`, the network handles' types, every group but `:int`, and a record type with a field that has to be given have no zero, so a field of one has to be given.
 
 ```ashly
 (record hero
@@ -2722,7 +2816,7 @@ A default that is a value, as `300` or `(+ 1 2)`, is checked when the record is 
 
 ## Any Collection {#collections}
 
-These take a list, a vector, a table or a string. Those that give a collection give back the kind they were given:
+These take a list, a vector, a table, a set or a string. Those that give a collection give back the kind they were given:
 
 ```ashly-repl
 user> (length "elf")
@@ -2779,18 +2873,19 @@ user> (take "dwarf" 3)
 
 ### `(length collection)` {#length}
 
-Counts a list's or a vector's elements, a table's keys or a string's characters.
+Counts a list's or a vector's elements, a table's keys, a set's members or a string's characters.
 
 ```ashly
 (length '(a b c))  ; 3
 (length {a 1})     ; 1
+(length #{a b})    ; 2
 (length "elf")     ; 3
 (length 5)         ; error: not of type :collection: 5
 ```
 
 ### `(empty? collection)` {#empty?}
 
-Takes a list, a vector, a table or a string.
+Takes a list, a vector, a table, a set or a string.
 
 ```ashly
 (empty? ())     ; true
@@ -2914,12 +3009,13 @@ Takes a [series](#series) and gives the same kind, holding the items from `:from
 
 ### `(has? collection value)` {#has?}
 
-Looks for a value equal to the one given among a list's or a vector's elements or a table's values. For a table's key, ask [`has-key?`](#has-key?).
+Looks for a value equal to the one given among a list's or a vector's elements or a table's values. For a table's key, ask [`has-key?`](#has-key?). Of a [set](#sets) it tells whether the value is a member, as fast in a large set as in a small one, and a value no set can hold is an error.
 
 ```ashly
 (has? '(1 2 3) 2)  ; true
 (has? {a 1} 1)     ; true
 (has? {a 1} 'a)    ; false
+(has? #{a b} 'b)   ; true
 ```
 
 ## Quoting and Macros {#macros}

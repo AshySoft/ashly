@@ -258,7 +258,7 @@ fn append_of_vectors_gives_one_of_the_firsts_type() {
         ("(append [1] '(2))", "1:1: not of type :number: (2)"),
         ("(append [1] [2])", "1:1: not of type :number: [2]"),
         ("(append [1] '(2 a)...)", "1:1: not of type :number: a"),
-        ("(append [1] 2...)", "1:1: not of type :sequence or :table: 2"),
+        ("(append [1] 2...)", "1:1: not of type :sequence, :table or :set: 2"),
         ("(append '(1) [2])", "(1 [2])"),
     ]);
 }
@@ -396,7 +396,7 @@ fn a_vector_spreads_into_a_call_and_a_template() {
         ("(let ((v [1 2])) `(a ,@v [,@v 3] {b ,(first `(,@v))}))", "(a 1 2 [1 2 3] {b 1})"),
         ("(fn f (a :b 1) (list a b)) (f [5]... :b 2)", "(5 2)"),
         ("(let ((v [1.5])) (vector :int64 1 v...))", "1:18: not of type :int: 1.5"),
-        ("(list \"ab\"...)", "1:1: not of type :sequence or :table: \"ab\""),
+        ("(list \"ab\"...)", "1:1: not of type :sequence, :table or :set: \"ab\""),
     ]);
 }
 
@@ -655,7 +655,7 @@ fn a_stream_goes_into_a_vector_through_collect() {
     each(&[
         ("(collect (take (stream (always 7)) 3) :as (vector :uint64))", "[7 7 7]"),
         ("(vector :uint8 (stream '(1 2)))", "1:1: not of type :number: #[stream in stream]"),
-        ("(vector :uint8 (stream '(1 2))...)", "1:1: not of type :sequence or :table: #[stream in stream]"),
+        ("(vector :uint8 (stream '(1 2))...)", "1:1: not of type :sequence, :table or :set: #[stream in stream]"),
     ]);
 }
 
@@ -680,7 +680,7 @@ fn a_vector_of_any_values_takes_and_gives_any_value() {
         ("(let ((v [a [b [c]]])) (list (put v 1 1 0 'd) v))", "([a [b [d]]] [a [b [c]]])"),
         ("(append [a] [b] '(c)... [d e]... (vector :uint8 1)... '{k v}...)", "[a [b] c d e 1 k v]"),
         ("(list (append [] 1 2.5 \"s\") (append [a]))", "([1 2.5 \"s\"] [a])"),
-        ("(append [a] 'b...)", "1:1: not of type :sequence or :table: b"),
+        ("(append [a] 'b...)", "1:1: not of type :sequence, :table or :set: b"),
         (
             "(list (has? [a [1]] [1.0]) (has? [a] 'b) (distinct [a b a [1] [1.0] (1)]) (reverse [a [b]]))",
             "(true false [a b [1] (1)] [[b] a])",

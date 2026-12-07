@@ -161,6 +161,7 @@ impl<'a> Compiler<'a> {
             | Slow::ListEnd
             | Slow::ShorthandEnd
             | Slow::VectorEnd
+            | Slow::SetEnd
             | Slow::TableEnd(_)
             | Slow::Spread(_)
             | Slow::RestArgs(_)
@@ -201,6 +202,7 @@ impl<'a> Compiler<'a> {
             Slow::ListEnd
             | Slow::ShorthandEnd
             | Slow::VectorEnd
+            | Slow::SetEnd
             | Slow::TableEnd(_)
             | Slow::Markers(_)
             | Slow::Spread(_) => {
@@ -255,6 +257,7 @@ impl<'a> Compiler<'a> {
                 | Slow::ListEnd
                 | Slow::ShorthandEnd
                 | Slow::VectorEnd
+                | Slow::SetEnd
                 | Slow::TableEnd(_)
                 | Slow::Markers(_)
         );
@@ -1493,6 +1496,10 @@ impl<'a> Compiler<'a> {
             Template::Vector(parts) => {
                 self.parts(parts, at);
                 self.emit(Slow::VectorEnd, at);
+            }
+            Template::Set(parts) => {
+                self.parts(parts, at);
+                self.emit(Slow::SetEnd, at);
             }
             Template::Table(keys, parts) => {
                 self.parts(parts, at);

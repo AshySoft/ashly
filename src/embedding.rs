@@ -277,6 +277,7 @@ impl HostValue {
         let values: Vec<Value> = match &self.value {
             Value::Empty | Value::Cons(_) => analyzer::items(&self.value).cloned().collect(),
             Value::Vector(vector) => vector.values().collect(),
+            Value::Set(set) => set.keys().cloned().collect(),
             _ => return None,
         };
         Some(values.into_iter().map(|value| self.part(value)).collect())

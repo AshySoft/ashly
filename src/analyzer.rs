@@ -128,6 +128,7 @@ pub(crate) enum Template {
     Splice(Box<Node>),
     List(Box<[Template]>, bool),
     Vector(Box<[Template]>),
+    Set(Box<[Template]>),
     Table(Box<[Value]>, Box<[Template]>),
     Marker(Box<Template>, bool),
 }
@@ -525,7 +526,9 @@ impl<'a> Analyzer<'a> {
     fn place(&self, form: &Value, at: Position) -> Position {
         match form {
             Value::Cons(cell) if self.trusts(Rc::as_ptr(cell).cast()) => cell.position().unwrap_or(at),
-            Value::Table(table) if self.trusts(Rc::as_ptr(table).cast()) => table.position.unwrap_or(at),
+            Value::Table(table) | Value::Set(table) if self.trusts(Rc::as_ptr(table).cast()) => {
+                table.position.unwrap_or(at)
+            }
             Value::Vector(vector) if self.trusts(Rc::as_ptr(vector).cast()) => vector.position.unwrap_or(at),
             _ => at,
         }
@@ -1555,6 +1558,7 @@ impl<'a> Analyzer<'a> {
             Value::Cons(cell) => return self.template_list(cell, at, level),
             Value::Table(table) => return self.template_table(template, table, at, level),
             Value::Vector(vector) if vector.is_any() => return self.template_vector(template, vector, at, level),
+            Value::Set(set) => return self.template_set(template, set, at, level),
             Value::Comma(cell) => (cell, false),
             Value::CommaAt(cell) => (cell, true),
             _ => return Ok(Template::Constant(template.clone())),
@@ -1594,6 +1598,19 @@ impl<'a> Analyzer<'a> {
             return Ok(Template::Constant(template.clone()));
         }
         Ok(Template::Vector(parts.into()))
+    }
+
+    fn template_set(&mut self, template: &Value, set: &Table, at: Position, level: usize) -> Analysis<Template> {
+        self.descend(at)?;
+        let mut parts = Vec::with_capacity(set.length());
+        for member in set.keys() {
+            parts.push(self.template(member, at, level, true)?);
+        }
+        self.depth -= 1;
+        if parts.iter().all(|part| matches!(part, Template::Constant(_))) {
+            return Ok(Template::Constant(template.clone()));
+        }
+        Ok(Template::Set(parts.into()))
     }
 
     fn template_table(&mut self, template: &Value, table: &Table, at: Position, level: usize) -> Analysis<Template> {
@@ -1829,6 +1846,7 @@ fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
                 pending.extend([(&cell.rest, at), (&cell.first, at)]);
             }
             Value::Table(table) => pending.extend(table.values().map(|value| (value, at))),
+            Value::Set(set) => pending.extend(set.keys().map(|member| (member, at))),
             Value::Vector(vector) => pending.extend(vector.slots().into_iter().flatten().map(|value| (value, at))),
             _ => {}
         }
@@ -1865,6 +1883,7 @@ fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*
             Value::Table(table) if reached.insert(Rc::as_ptr(table).cast()) => {
                 pending.extend(table.values());
             }
+            Value::Set(set) if reached.insert(Rc::as_ptr(set).cast()) => pending.extend(set.keys()),
             Value::Vector(vector) if reached.insert(Rc::as_ptr(vector).cast()) => {
                 pending.extend(vector.slots().into_iter().flatten());
             }
@@ -1989,6 +2008,7 @@ fn checked(expansion: &Value, trusted: &HashSet<*const ()>) -> Result<(), Fault>
                 pending.extend([&cell.first, &cell.rest]);
             }
             Value::Table(table) if new(Rc::as_ptr(table).cast()) => pending.extend(table.values()),
+            Value::Set(set) if new(Rc::as_ptr(set).cast()) => pending.extend(set.keys()),
             Value::Vector(vector) if vector.is_any() && new(Rc::as_ptr(vector).cast()) => {
                 pending.extend(vector.slots().into_iter().flatten());
             }
@@ -2014,6 +2034,7 @@ fn core_zero(core: &str) -> Option<Value> {
         "string" => Value::String(Rc::default()),
         "list" => Value::Empty,
         "table" => Value::Table(Rc::new(Table::sized(0))),
+        "set" => Value::Set(Rc::new(Table::sized(0))),
         "boolean" => Value::False,
         _ => return None,
     })

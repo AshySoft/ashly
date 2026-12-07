@@ -28,6 +28,7 @@ use crate::process::Program;
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::real::{Domain, arctangent, near, real};
 use crate::regex::Scan;
+use crate::sets;
 use crate::sort::{extreme, ordered, sort};
 use crate::standard::StandardStream;
 use crate::strings::{cased, character, code, decimals, every, join, pad, recase, split, string, titlecase, trim};
@@ -87,6 +88,11 @@ pub(crate) enum Builtin {
     Sequence,
     Sort,
     Table,
+    SetOf,
+    Union,
+    Intersection,
+    Difference,
+    Subset,
     Put,
     PutNth,
     With,
@@ -379,6 +385,7 @@ impl Builtin {
             | Self::Cons
             | Self::Nth
             | Self::Has
+            | Self::Subset
             | Self::IsType
             | Self::Decimals
             | Self::Power
@@ -392,6 +399,7 @@ impl Builtin {
             | Self::Regex(Scan::Find | Scan::FindAll | Scan::Split) => (2, Some(2)),
             Self::List
             | Self::Table
+            | Self::SetOf
             | Self::String
             | Self::Gcd
             | Self::Lcm
@@ -407,6 +415,9 @@ impl Builtin {
             | Self::With
             | Self::Without
             | Self::Only
+            | Self::Union
+            | Self::Intersection
+            | Self::Difference
             | Self::GetEach
             | Self::Extreme(_)
             | Self::Arithmetic(_)
@@ -512,7 +523,7 @@ impl Builtin {
     }
 }
 
-pub(crate) const CORE: [(&str, Builtin); 108] = [
+pub(crate) const CORE: [(&str, Builtin); 114] = [
     ("call", Builtin::Call),
     ("expand", Builtin::Expand),
     ("error", Builtin::Error),
@@ -527,6 +538,11 @@ pub(crate) const CORE: [(&str, Builtin); 108] = [
     ("identity", Builtin::Identity),
     ("range", Builtin::Range),
     ("table", Builtin::Table),
+    ("set-of", Builtin::SetOf),
+    ("union", Builtin::Union),
+    ("intersection", Builtin::Intersection),
+    ("difference", Builtin::Difference),
+    ("subset?", Builtin::Subset),
     ("put", Builtin::Put),
     ("put-nth", Builtin::PutNth),
     ("with", Builtin::With),
@@ -616,6 +632,7 @@ pub(crate) const CORE: [(&str, Builtin); 108] = [
     ("string?", Builtin::Is(|value| matches!(value, Value::String(_)))),
     ("vector?", Builtin::Is(|value| matches!(value, Value::Vector(_)))),
     ("table?", Builtin::Is(|value| matches!(value, Value::Table(_)))),
+    ("set?", Builtin::Is(|value| matches!(value, Value::Set(_)))),
     ("alist?", Builtin::Is(is_alist)),
     ("plist?", Builtin::Is(is_plist)),
     ("fn?", Builtin::Is(|value| matches!(value, Value::Function(function) if !function.generator))),
@@ -897,6 +914,11 @@ pub(crate) fn compute(
             gather(given, &series)
         }
         (Builtin::Table, parts) => table(parts),
+        (Builtin::SetOf, members) => sets::set_of(members),
+        (Builtin::Union, [set, others @ ..]) => sets::changing(sets::unite, set, others),
+        (Builtin::Intersection, [set, others @ ..]) => sets::changing(sets::intersect, set, others),
+        (Builtin::Difference, [set, others @ ..]) => sets::changing(sets::subtract, set, others),
+        (Builtin::Subset, [set, other]) => sets::is_subset(set, other).map(truth),
         (Builtin::With, [_, ..]) => with(arguments),
         (Builtin::Without, [mapping, keys @ ..]) => without(mapping, keys),
         (Builtin::Only, [mapping, keys @ ..]) => only(mapping, keys),
@@ -1054,7 +1076,7 @@ fn empty_into(into: &Value) -> Result<Value, Fault> {
         Value::Empty => true,
         Value::Cons(_) => false,
         Value::Vector(vector) => vector.length() == 0,
-        Value::Table(table) => table.length() == 0,
+        Value::Table(table) | Value::Set(table) => table.length() == 0,
         other => return Err(Fault::HoldsNothing(culprit(other))),
     };
     if empty { Ok(into.clone()) } else { Err(Fault::NotEmpty(culprit(into))) }
@@ -1082,7 +1104,7 @@ fn distinct(sequence: &Value) -> Result<Value, Fault> {
 
 fn length(collection: &Value) -> Result<Value, Fault> {
     let length = match collection {
-        Value::Table(table) => Some(table.length()),
+        Value::Table(table) | Value::Set(table) => Some(table.length()),
         Value::Vector(vector) => Some(vector.length()),
         Value::String(string) => Some(string.chars().count()),
         _ => elements(collection).map(|elements| elements.len()),
@@ -1095,7 +1117,7 @@ fn is_empty(collection: &Value) -> Result<bool, Fault> {
     match collection {
         Value::Empty => Ok(true),
         Value::Cons(_) => Ok(false),
-        Value::Table(table) => Ok(table.length() == 0),
+        Value::Table(table) | Value::Set(table) => Ok(table.length() == 0),
         Value::Vector(vector) => Ok(vector.length() == 0),
         Value::String(string) => Ok(string.is_empty()),
         _ => Err(Fault::NotACollection(culprit(collection))),
@@ -1140,6 +1162,7 @@ fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
     let same = equal_to(value);
     match collection {
         Value::Table(table) => Ok(table.values().any(same)),
+        Value::Set(set) => set.holds(value),
         Value::Vector(vector) => Ok(vector.values().any(|held| same(&held))),
         Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
         _ => Err(Fault::HoldsNothing(culprit(collection))),
@@ -1149,7 +1172,7 @@ fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
 pub(crate) const WIDTHS: [&str; 9] =
     ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bigint"];
 
-pub(crate) const TYPES: [&str; 25] = [
+pub(crate) const TYPES: [&str; 26] = [
     "int8",
     "int16",
     "int32",
@@ -1167,6 +1190,7 @@ pub(crate) const TYPES: [&str; 25] = [
     "boolean",
     "list",
     "table",
+    "set",
     "fn",
     "stream",
     "comma",
@@ -1183,7 +1207,7 @@ pub(crate) const GROUPS: [(&str, &[&str]); 7] = [
     ("number", &["int", "float"]),
     ("vector", &[]),
     ("sequence", &["list", "vector"]),
-    ("collection", &["sequence", "table", "string"]),
+    ("collection", &["sequence", "table", "set", "string"]),
     ("series", &["collection", "int", "stream"]),
 ];
 
@@ -1368,6 +1392,7 @@ fn type_at(value: &Value) -> usize {
         Value::False | Value::True => const { named("boolean") },
         Value::Empty | Value::Cons(_) => const { named("list") },
         Value::Table(_) => const { named("table") },
+        Value::Set(_) => const { named("set") },
         Value::Vector(_) | Value::Record(_) => unreachable!("a vector's and a record's types are their own"),
         Value::Function(function) => {
             if function.generator {
@@ -1540,6 +1565,9 @@ pub(crate) fn equal(left: &Value, right: &Value) -> bool {
             (Value::Comma(left), Value::Comma(right)) | (Value::CommaAt(left), Value::CommaAt(right)) => {
                 pending.push((&left.first, &right.first));
                 true
+            }
+            (Value::Set(left), Value::Set(right)) => {
+                left.length() == right.length() && left.keys().all(|member| right.holds(member).unwrap_or(false))
             }
             (Value::Table(left), Value::Table(right)) => {
                 let pairs: Option<Vec<_>> =

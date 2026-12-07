@@ -79,6 +79,15 @@ fn a_table_shows_its_count_then_each_key_labeling_its_value_in_order() {
 }
 
 #[test]
+fn a_set_shows_its_count_then_each_member_by_its_place_in_order() {
+    assert_eq!(inspected("#{b \"a\"}"), "#{b \"a\"} :set\ncount: 2\n0: b ->1\n1: \"a\" ->2");
+    let view = viewed(&mut interpreter(), "(append (collect (range 20 1 :by -1) :as #{}) 7 0)");
+    assert_eq!(view.line_count(), 22);
+    assert_eq!(rendered(&view, 0, 2), ["count: 21", "0: 20 ->1"]);
+    assert_eq!(rendered(&view, 21, 1), ["20: 0 ->21"]);
+}
+
+#[test]
 fn a_string_shows_its_length_then_its_lines_none_a_part() {
     let expected = "\"héllo\\nwo\\u0001\\n\" :string\nlength: 10\n1: héllo\n2: wo\\u0001\n3: ";
     assert_eq!(inspected("\"héllo\nwo\u{1}\n\""), expected);
@@ -151,7 +160,7 @@ fn a_function_shows_its_name_place_parameters_and_the_variables_it_closes_over()
         in_files(&rendered(&global, 0, 3).join("\n")),
         "name: spin\nplace: spin.ash:1:1 @spin.ash:1:1\nparameters: (n)"
     );
-    assert_eq!(rendered(&viewed(&mut interpreter, "#'map"), 1, 1), ["place: ashly:304:1"]);
+    assert_eq!(rendered(&viewed(&mut interpreter, "#'map"), 1, 1), ["place: ashly:311:1"]);
 }
 
 #[test]

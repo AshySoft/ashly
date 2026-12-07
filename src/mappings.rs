@@ -6,6 +6,7 @@ use crate::analyzer::items;
 use crate::builtins::equal_to;
 use crate::error::Fault;
 use crate::printer::culprit;
+use crate::sets;
 use crate::strings::write_text;
 use crate::table::{Table, contents};
 use crate::value::Value;
@@ -202,6 +203,9 @@ fn merge(lists: &[Value]) -> Result<Value, Fault> {
 }
 
 pub(crate) fn without(mapping: &Value, keys: &[Value]) -> Result<Value, Fault> {
+    if let Value::Set(_) = mapping {
+        return sets::changing(sets::drop_members, mapping, keys);
+    }
     let Value::Table(table) = mapping else { return split(mapping, keys, false) };
     let mut table = Table::clone(table);
     keys.iter().try_for_each(|key| table.remove(key))?;
@@ -209,6 +213,9 @@ pub(crate) fn without(mapping: &Value, keys: &[Value]) -> Result<Value, Fault> {
 }
 
 pub(crate) fn only(mapping: &Value, keys: &[Value]) -> Result<Value, Fault> {
+    if let Value::Set(_) = mapping {
+        return sets::changing(sets::keep_members, mapping, keys);
+    }
     let Value::Table(table) = mapping else { return split(mapping, keys, true) };
     table.only(keys).map(made)
 }
@@ -247,6 +254,7 @@ pub(crate) fn gather(given: &Value, series: &[Value]) -> Result<Value, Fault> {
             }
             made(table)
         }
+        Value::Set(_) => sets::set_of(series)?,
         Value::String(_) => {
             let mut text = String::new();
             for item in series {

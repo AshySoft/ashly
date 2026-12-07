@@ -300,6 +300,7 @@ fn kind_of(value: &Value) -> u64 {
         Value::Symbol(_) => 4,
         Value::Keyword(_) => 5,
         Value::Table(_) => 6,
+        Value::Set(_) => 28,
         Value::Vector(vector) => match vector.item() {
             Item::Number(element) => 16 + *element as u64,
             Item::Record(made_as) => made_as.name.address() ^ 7,

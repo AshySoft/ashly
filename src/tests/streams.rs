@@ -158,7 +158,7 @@ fn collect_refuses_an_as_that_is_not_empty_or_of_another_kind() {
         ("(collect '(1 2) :as [1 2])", "2:1: not empty: [1 2]"),
         ("(collect '(1 2) :as '(0))", "2:1: not empty: (0)"),
         ("(collect '(1 2) :as {a 1})", "2:1: not empty: {a 1}"),
-        ("(collect '(1 2) :as \"\")", "2:1: not of type :sequence or :table: \"\""),
+        ("(collect '(1 2) :as \"\")", "2:1: not of type :sequence, :table or :set: \"\""),
         ("(collect '(1 300) :as (vector :uint8))", "2:1: out of range for uint8: 300"),
         ("(collect '((a 1) b) :as {})", "2:1: does not match its pattern: b"),
     ]);
