@@ -33,7 +33,7 @@ use crate::standard::StandardStream;
 use crate::strings::{cased, character, code, decimals, every, join, pad, recase, split, string, titlecase, trim};
 use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
-use crate::vector::{ELEMENTS, Element, Item, element, filled, made, of, of_records, vector};
+use crate::vector::{ANY, ELEMENTS, Element, Item, element, filled, made, of, vector};
 use crate::walk::{
     Walk, chain, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, start, take, zip,
 };
@@ -58,7 +58,6 @@ pub(crate) enum Builtin {
     Keyable,
     Special,
     Walker,
-    VectorOf,
     VectorType,
     Rows,
     Literal,
@@ -841,19 +840,18 @@ pub(crate) fn compute(
         (Builtin::First, [list]) => Ok(cell(list, name)?.first.clone()),
         (Builtin::Rest, [list]) => Ok(cell(list, name)?.rest.clone()),
         (Builtin::List, elements) => Ok(Value::list(elements)),
-        (Builtin::Vector, [name, series]) => vector(name, series, symbols),
+        (Builtin::Vector, [name, elements]) => vector(name, elements, symbols),
         (Builtin::Fill, [name, count, value]) => filled(name, count, value, symbols),
         (Builtin::Into, [into]) => empty_into(into),
         (Builtin::Keyable, [value]) => Ok(truth(value.is_key())),
         (Builtin::Special, [Value::Symbol(name)]) => Ok(truth(name.is_core() && RESERVED.contains(&name.name()))),
         (Builtin::Walker, [series, fallback]) => walker(series, fallback),
-        (Builtin::VectorOf, [name @ Value::Symbol(_), records @ ..]) => of_records(name, records, symbols),
-        (Builtin::VectorOf, [element, numbers @ ..]) => made(element, numbers),
         (Builtin::Rows, [values]) => rows(values),
-        (Builtin::Literal, [numbers]) => made(&Value::False, &items(numbers).cloned().collect::<Vec<_>>()),
+        (Builtin::Literal, [numbers]) => made(&items(numbers).cloned().collect::<Vec<_>>()),
         (Builtin::VectorType, [value]) => Ok(match of(value)?.item() {
             Item::Number(element) => Value::Keyword(symbols.keyword(element.name())),
             Item::Record(made_as) => Value::Symbol(made_as.name.clone()),
+            Item::Any => Value::Keyword(symbols.keyword(ANY)),
         }),
         (Builtin::Nth, [list, index]) => nth(list, index),
         (Builtin::Reverse, [collection]) => reverse(collection),
@@ -1221,7 +1219,7 @@ fn group_types(group: &Value, symbols: &mut Symbols) -> Result<Value, Fault> {
         _ => return Err(Fault::NotAGroup(culprit(group))),
     };
     let types = if symbols.groups.vector.as_ref() == Some(&named) {
-        let numbers = ELEMENTS.into_iter().map(Item::Number);
+        let numbers = ELEMENTS.into_iter().map(Item::Number).chain([Item::Any]);
         let records: Vec<Item> =
             symbols.record_types().filter(|made_as| made_as.is_of_numbers()).cloned().map(Item::Record).collect();
         numbers.chain(records).map(|item| symbols.vector_type(&item)).collect()
@@ -1550,7 +1548,13 @@ pub(crate) fn equal(left: &Value, right: &Value) -> bool {
                 pending.extend(pairs.into_iter().flatten());
                 same
             }
-            (Value::Vector(left), Value::Vector(right)) => left.equals(right),
+            (Value::Vector(left), Value::Vector(right)) => match left.slots().zip(right.slots()) {
+                Some((lefts, rights)) => {
+                    pending.extend(lefts.zip(rights));
+                    left.length() == right.length()
+                }
+                None => left.equals(right),
+            },
             (Value::Record(left), Value::Record(right)) => {
                 pending.extend(iter::zip(&left.values, &right.values).rev());
                 left.is_alike(right)

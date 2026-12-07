@@ -70,7 +70,7 @@ fn arguments_are_the_words_the_host_passed_each_not_text_as_its_units() {
     assert_eq!(os("(os:arguments 1)"), "2:1: wrong number of arguments: os:arguments");
     let mut interpreter = interpreter();
     interpreter.pass_arguments([OsString::from("~/music"), OsString::from("two words"), not_text()]);
-    let expected = if cfg!(windows) { "[:uint16 66 55_296]" } else { "[:uint8 66 255]" };
+    let expected = if cfg!(windows) { "[66 55_296]" } else { "[66 255]" };
     assert_eq!(
         shown(interpreter.load("(require (ashly os)) (os:arguments)")),
         format!(r#"("~/music" "two words" {expected})"#)

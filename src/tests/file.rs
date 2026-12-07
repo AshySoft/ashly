@@ -52,7 +52,7 @@ fn read_fills_a_buffer_with_the_files_bytes_from_a_position() {
     let long = format!("{}/long.bin", made("read"));
     for (length, at) in [(0, 0), (1, 0), (5, 3), (8192, 0), (8193, 1), (16_384, 100), (LENGTH - 7, 7), (0, LENGTH)] {
         let read = format!("(file:read (fill :uint8 {length}) {long:?} {at})");
-        let wanted = format!("(vector :uint8 (map (fn (i) (mod (+ i {at}) 251)) {length}))");
+        let wanted = format!("(collect (map (fn (i) (mod (+ i {at}) 251)) {length}) :as (vector :uint8))");
         assert_eq!(file(&format!("(= {read} {wanted})")), "true", "{length} {at}");
     }
 }
@@ -89,7 +89,7 @@ fn a_buffer_is_a_uint8_vector_and_a_path_a_string_or_bytes() {
         (format!("(file:read [1 2] {long:?} 0)"), "not of type (vector :uint8): [1 2]"),
         (format!("(file:read \"ab\" {long:?} 0)"), "not of type (vector :uint8): \"ab\""),
         ("(file:size 3)".to_owned(), "not a path: 3"),
-        ("(file:list [:int8 97])".to_owned(), "not a path: [:int8 97]"),
+        ("(file:list (vector :int8 97))".to_owned(), "not a path: [97]"),
         ("(file:directory? 'a)".to_owned(), "not a path: a"),
         (format!("(file:byte {long:?} 1.5)"), "not of type :int: 1.5"),
     ] {
@@ -105,7 +105,7 @@ fn a_path_that_cannot_be_read_or_listed_is_a_system_error() {
         ("(file:size \"no-such-file\")".to_owned(), "cannot read no-such-file".to_owned()),
         (format!("(file:size {directory:?})"), format!("cannot read {directory}")),
         (format!("(file:byte {directory:?} 0)"), format!("cannot read {directory}")),
-        (format!("(file:read [:uint8 0] {directory:?} 0)"), format!("cannot read {directory}")),
+        (format!("(file:read (vector :uint8 0) {directory:?} 0)"), format!("cannot read {directory}")),
         (format!("(file:list \"{directory}/long.bin\")"), format!("cannot list {directory}/long.bin")),
         ("(file:size (string \"no\" (character 27) \"[2J\"))".to_owned(), "cannot read no\\u001b[2J".to_owned()),
     ] {
@@ -150,10 +150,7 @@ fn a_name_that_is_not_utf8_is_its_bytes_and_reaches_its_file() {
         "(1 120 false)"
     );
     let shown_bytes = file(&first);
-    assert!(
-        shown_bytes.starts_with("[:uint8 116 97 114") && shown_bytes.ends_with("66 106 246 114 107]"),
-        "{shown_bytes}"
-    );
+    assert!(shown_bytes.starts_with("[116 97 114") && shown_bytes.ends_with("66 106 246 114 107]"), "{shown_bytes}");
 }
 
 #[test]
@@ -180,9 +177,9 @@ fn a_buffer_nothing_else_holds_is_written_over_and_a_held_one_is_left_alone() {
     let held = interpreter.load("(held)");
     assert_ne!(address(interpreter.load("(change)")), address(held));
     let shared = format!("(let ((a (fill :uint8 3)) (b a)) (list (file:read a {long:?} 1) b))");
-    assert_eq!(file(&shared), "([:uint8 1 2 3] [:uint8 0 0 0])");
+    assert_eq!(file(&shared), "([1 2 3] [0 0 0])");
     let zeros = "(fill :uint8 20000)";
-    let pattern = "(vector :uint8 (map (fn (i) (mod i 251)) 16384))";
+    let pattern = "(collect (map (fn (i) (mod i 251)) 16384) :as (vector :uint8))";
     let sliced =
         format!("(let ((a {zeros})) (list (= (file:read (slice a :to 16384) {long:?} 0) {pattern}) (= a {zeros})))");
     assert_eq!(file(&sliced), "(true true)");
@@ -197,7 +194,7 @@ fn a_variable_keeps_its_buffer_when_reading_is_an_error() {
     );
     assert!(interpreter.load(&text).is_ok());
     assert!(interpreter.load("(change)").is_err());
-    assert_eq!(shown(interpreter.load("(held)")), "[:uint8 7 7 7]");
+    assert_eq!(shown(interpreter.load("(held)")), "[7 7 7]");
 }
 
 #[test]
@@ -263,10 +260,7 @@ fn a_name_that_is_not_unicode_is_its_units_and_reaches_its_file() {
         "(1 120 false)"
     );
     let shown_units = file(&first);
-    assert!(
-        shown_units.starts_with("[:uint16 116 97 114") && shown_units.ends_with("66 106 55_296 114 107]"),
-        "{shown_units}"
-    );
+    assert!(shown_units.starts_with("[116 97 114") && shown_units.ends_with("66 106 55_296 114 107]"), "{shown_units}");
 }
 
 fn bytes(path: &str) -> Vec<u8> {
@@ -277,7 +271,7 @@ fn bytes(path: &str) -> Vec<u8> {
 fn write_puts_data_over_a_file_from_a_position_and_gives_it_back() {
     let path = format!("{}/written", emptied("write"));
     assert_eq!(file(&format!("(file:write \"hello\" {path:?} 0)")), "\"hello\"");
-    assert_eq!(file(&format!("(file:write [:uint8 74] {path:?} 0)")), "[:uint8 74]");
+    assert_eq!(file(&format!("(file:write (vector :uint8 74) {path:?} 0)")), "[74]");
     assert_eq!(file(&format!("(file:write \", world\" {path:?} 4)")), "\", world\"");
     assert_eq!(bytes(&path), b"Jell, world");
     assert_eq!(file(&format!("(file:write \"\" {path:?} 11)")), "\"\"");
@@ -288,7 +282,7 @@ fn write_puts_data_over_a_file_from_a_position_and_gives_it_back() {
 #[test]
 fn a_vector_is_written_from_every_leaf() {
     let path = format!("{}/long", emptied("leaves"));
-    let long = format!("(vector :uint8 (map (fn (i) (mod i 251)) {LENGTH}))");
+    let long = format!("(collect (map (fn (i) (mod i 251)) {LENGTH}) :as (vector :uint8))");
     file(&format!("(file:write {long} {path:?} 0)"));
     assert_eq!(bytes(&path), (0..LENGTH).map(|at| (at % 251) as u8).collect::<Vec<_>>());
     file(&format!("(file:write (slice {long} :from 9000) {path:?} 3)"));
@@ -334,8 +328,8 @@ fn writing_below_zero_or_past_the_end_is_missing_and_makes_no_file() {
 #[test]
 fn append_writes_after_the_last_byte_and_gives_its_data_back() {
     let path = format!("{}/log", emptied("append"));
-    let appended = format!("(list (file:append \"one\\n\" {path:?}) (file:append [:uint8 50 10] {path:?}))");
-    assert_eq!(file(&appended), "(\"one\n\" [:uint8 50 10])");
+    let appended = format!("(list (file:append \"one\\n\" {path:?}) (file:append (vector :uint8 50 10) {path:?}))");
+    assert_eq!(file(&appended), "(\"one\n\" [50 10])");
     file(&format!("(file:append \"three\\n\" {path:?})"));
     assert_eq!(bytes(&path), b"one\n2\nthree\n");
 }
@@ -356,7 +350,7 @@ fn resize_cuts_a_file_or_pads_it_with_zeros_and_gives_its_path_back() {
 #[test]
 fn data_is_a_string_or_a_uint8_vector_refused_before_any_file_is_made() {
     let directory = emptied("data");
-    for data in ["3", "[1 2]", "[:int8 1]", "'a"] {
+    for data in ["3", "[1 2]", "(vector :int8 1)", "[a]", "'a"] {
         for call in ["(file:write {data} {path} 0)", "(file:append {data} {path})", "(file:replace {data} {path})"] {
             let call = call.replace("{data}", data).replace("{path}", &format!("\"{directory}/made\""));
             let culprit = file(&format!("(string {data})"));
@@ -392,7 +386,7 @@ fn reads_and_writes_share_the_file_kept_open() {
     let calls = format!(
         "(list (file:write \"abc\" {path:?} 0) (file:byte {path:?} 2) (file:append \"d\" {path:?}) (file:size {path:?}) (file:write \"X\" {path:?} 0) (file:read (fill :uint8 4) {path:?} 0) (file:resize {path:?} 1) (file:size {path:?}))"
     );
-    assert_eq!(file(&calls), format!("(\"abc\" 99 \"d\" 4 \"X\" [:uint8 88 98 99 100] {path:?} 1)"));
+    assert_eq!(file(&calls), format!("(\"abc\" 99 \"d\" 4 \"X\" [88 98 99 100] {path:?} 1)"));
 }
 
 #[test]
@@ -402,7 +396,7 @@ fn replace_makes_a_file_hold_exactly_its_data_and_leaves_nothing_beside_it() {
     fs::write(&path, b"a much longer old file").unwrap();
     assert_eq!(file(&format!("(file:replace \"new\" {path:?})")), "\"new\"");
     assert_eq!(bytes(&path), b"new");
-    assert_eq!(file(&format!("(file:replace [:uint8 1 2] \"{directory}/made\")")), "[:uint8 1 2]");
+    assert_eq!(file(&format!("(file:replace (vector :uint8 1 2) \"{directory}/made\")")), "[1 2]");
     assert_eq!(bytes(&format!("{directory}/made")), [1, 2]);
     let names: Vec<_> = fs::read_dir(&directory).unwrap().map(|entry| entry.unwrap().file_name()).collect();
     assert_eq!(names.len(), 2, "{names:?}");

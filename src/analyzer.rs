@@ -12,18 +12,17 @@ use crate::lint::{Lint, defines, leaves};
 use crate::methods::{Signature, Wanted, alike};
 use crate::modules;
 use crate::numbers::is_negative;
-use crate::printer::{culprit, is_vector, marker, short_form};
-use crate::reader::{DEPTH_LIMIT, DOTS, RECENT, VECTOR, is_symbol};
+use crate::printer::{culprit, marker, short_form};
+use crate::reader::{DEPTH_LIMIT, DOTS, RECENT, is_symbol};
 use crate::record::{BYTES_LIMIT, Constructor, Fallback, Field, Held, Plan, Type, gathered};
 use crate::table::Table;
 use crate::value::{CORE_HOME, Cons, Float, Inside, Spot, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 use crate::vm::accepts;
 
-pub(crate) const RESERVED: [&str; 25] = [
+pub(crate) const RESERVED: [&str; 24] = [
     "quote",
     "backquote",
-    "vector-of",
     "if",
     "begin",
     "set",
@@ -128,7 +127,7 @@ pub(crate) enum Template {
     Unquote(Box<Node>),
     Splice(Box<Node>),
     List(Box<[Template]>, bool),
-    Vector(Box<[Template]>, bool),
+    Vector(Box<[Template]>),
     Table(Box<[Value]>, Box<[Template]>),
     Marker(Box<Template>, bool),
 }
@@ -527,6 +526,7 @@ impl<'a> Analyzer<'a> {
         match form {
             Value::Cons(cell) if self.trusts(Rc::as_ptr(cell).cast()) => cell.position().unwrap_or(at),
             Value::Table(table) if self.trusts(Rc::as_ptr(table).cast()) => table.position.unwrap_or(at),
+            Value::Vector(vector) if self.trusts(Rc::as_ptr(vector).cast()) => vector.position.unwrap_or(at),
             _ => at,
         }
     }
@@ -643,7 +643,6 @@ impl<'a> Analyzer<'a> {
         match form {
             "quote" => quote(parts, at),
             "backquote" => self.backquote(parts, at),
-            "vector-of" => self.vector(parts, at),
             "if" => self.branch(parts, at),
             "case" => self.case(parts, at),
             "begin" => self.begin(parts, at),
@@ -666,24 +665,6 @@ impl<'a> Analyzer<'a> {
             "type-group" => self.type_group(parts, at),
             _ => unreachable!("a form is special or a call"),
         }
-    }
-
-    fn vector(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {
-        let (element, numbers) = match parts {
-            [element, numbers @ ..] if is_typed(element) => (*element, numbers),
-            numbers if holds_one(numbers) => (&Value::False, numbers),
-            _ => {
-                let written = Value::listed(parts.iter().map(|&part| part.clone()));
-                let written = Value::cons(Value::Symbol(self.interpreter.symbols.core(VECTOR)), written, None);
-                return fail(Fault::Untyped(culprit(written)), at);
-            }
-        };
-        if let Value::Keyword(_) = element {
-            placed(Element::of(element), at)?;
-        }
-        let made = Callee::Builtin(Builtin::VectorOf, self.interpreter.symbols.core(VECTOR));
-        let arguments: Vec<&Value> = iter::once(element).chain(numbers.iter().copied()).collect();
-        self.call_to(|_| Ok(made), &arguments, at, false)
     }
 
     fn call(&mut self, operator: &Symbol, arguments: &[&Value], at: Position, written: bool) -> Analysis<Kind> {
@@ -965,7 +946,7 @@ impl<'a> Analyzer<'a> {
     fn binding(&mut self, binding: &Value, at: Position, form: &'static str) -> Analysis<Binding> {
         let Some(&[target, value]) = written(binding).as_deref() else { return malformed(form, at) };
         let writing = self.written(binding);
-        if matches!(target, Value::Cons(_) | Value::Table(_)) {
+        if matches!(target, Value::Cons(_) | Value::Table(_) | Value::Vector(_)) {
             let value = self.form(value, at, Place::Inner)?;
             let outer = mem::replace(&mut self.writing, writing);
             let target = self.target(target, at, &mut HashSet::new());
@@ -1166,18 +1147,14 @@ impl<'a> Analyzer<'a> {
         let keywords = written.iter().position(|part| matches!(part, Value::Keyword(_))).unwrap_or(written.len());
         let (mut wanted, mut plain) = (Vec::new(), Vec::new());
         for &parameter in &written[..keywords] {
-            let Value::Cons(cell) = parameter else {
+            let Value::Vector(vector) = parameter else {
                 wanted.push(Wanted::Any);
                 plain.push(parameter.clone());
                 continue;
             };
-            if !is_vector(&cell.first) {
-                wanted.push(Wanted::Any);
-                plain.push(parameter.clone());
-                continue;
-            }
             let at = self.place(parameter, list);
-            let parts: Vec<&Value> = items(&cell.rest).collect();
+            let Some(slots) = vector.slots() else { return malformed("method", at) };
+            let parts: Vec<&Value> = slots.collect();
             let &[ref names @ .., last] = parts.as_slice() else { return malformed("method", at) };
             let want = self.want(last, at)?;
             if names.is_empty() || names.iter().any(|name| matches!(name, Value::Keyword(_))) {
@@ -1426,6 +1403,7 @@ impl<'a> Analyzer<'a> {
         names: &mut HashSet<Symbol>,
     ) -> Analysis<(Held, Zero, Box<[Symbol]>)> {
         let Value::Cons(cell) = held else {
+            let at = if let Value::Vector(_) = held { self.place(held, at) } else { at };
             let (held, zero) = self.held_one(held, at)?;
             return Ok((held, zero, Box::default()));
         };
@@ -1437,6 +1415,9 @@ impl<'a> Analyzer<'a> {
         let Some(item) = parts.next() else { return malformed("record", at) };
         let item = self.field_type(item, at)?;
         let parts: Vec<&Value> = parts.collect();
+        if item == Item::Any && !parts.is_empty() {
+            return refuse(Fault::NotOfNumbers(culprit(held)), at);
+        }
         let (count, (names, keywords)): (_, (Vec<_>, Vec<_>)) = match parts.as_slice() {
             [] => {
                 let kind = self.interpreter.symbols.vector_type(&item);
@@ -1492,6 +1473,9 @@ impl<'a> Analyzer<'a> {
             }
             _ => {
                 let item = self.field_type(held, at)?;
+                if item == Item::Any {
+                    return refuse(Fault::NotAType(culprit(held)), at);
+                }
                 let zero = self.zero(&item, None, at)?;
                 Ok((Held::One(item), zero))
             }
@@ -1501,6 +1485,7 @@ impl<'a> Analyzer<'a> {
     fn zero(&mut self, item: &Item, count: Option<usize>, at: Position) -> Analysis<Zero> {
         let one = match item {
             Item::Number(_) => item.read(&[0; 8]),
+            Item::Any => unreachable!("a field packs no vector of any values"),
             Item::Record(made_as) => {
                 match self.interpreter.symbols.constructor(&made_as.name).map(|made| made.zero()) {
                     None | Some(Fallback::Required) => return Ok(None),
@@ -1525,18 +1510,14 @@ impl<'a> Analyzer<'a> {
         let form = match count {
             None => made,
             Some(count) => {
-                let [quote, list, repeat, vector] =
-                    ["quote", "list", "repeat", "vector"].map(|name| self.interpreter.symbols.core(name));
-                let n = self.interpreter.symbols.keyword("n");
+                let [quote, collect, take, produce, vector] =
+                    ["quote", "collect", "take", "produce", "vector"].map(|name| self.interpreter.symbols.core(name));
                 let quoted = Value::list(&[Value::Symbol(quote), Value::Symbol(made_as.name.clone())]);
                 let count = Value::Integer(i64::try_from(count).unwrap_or(i64::MAX));
-                let repeated = Value::list(&[
-                    Value::Symbol(repeat),
-                    Value::list(&[Value::Symbol(list), made]),
-                    Value::Keyword(n),
-                    count,
-                ]);
-                Value::list(&[Value::Symbol(vector), quoted, repeated])
+                let made = Value::list(&[Value::Symbol(take), Value::list(&[Value::Symbol(produce), made]), count]);
+                let into = Value::list(&[Value::Symbol(vector), quoted]);
+                let as_keyword = Value::Keyword(self.interpreter.symbols.keyword("as"));
+                Value::list(&[Value::Symbol(collect), made, as_keyword, into])
             }
         };
         self.form(&form, at, Place::Inner)
@@ -1573,6 +1554,7 @@ impl<'a> Analyzer<'a> {
             Value::Cons(cell) if marker(cell).is_some() => return fail(Fault::QuotedMarker(culprit(template)), at),
             Value::Cons(cell) => return self.template_list(cell, at, level),
             Value::Table(table) => return self.template_table(template, table, at, level),
+            Value::Vector(vector) if vector.is_any() => return self.template_vector(template, vector, at, level),
             Value::Comma(cell) => (cell, false),
             Value::CommaAt(cell) => (cell, true),
             _ => return Ok(Template::Constant(template.clone())),
@@ -1598,14 +1580,20 @@ impl<'a> Analyzer<'a> {
             parts.push(self.template(part, at, level + usize::from(nested), !nested)?);
         }
         self.depth -= 1;
-        if is_vector(&cell.first) {
-            let written: Vec<&Value> = items(&cell.rest).collect();
-            if !written.first().is_some_and(|first| is_typed(first)) && !holds_one(&written) {
-                return fail(Fault::Untyped(culprit(Value::Cons(Rc::new(cell.clone())))), at);
-            }
-            return Ok(Template::Vector(parts.into(), cell.is_shorthand()));
-        }
         Ok(Template::List(parts.into(), cell.is_shorthand()))
+    }
+
+    fn template_vector(&mut self, template: &Value, vector: &Vector, at: Position, level: usize) -> Analysis<Template> {
+        self.descend(at)?;
+        let mut parts = Vec::with_capacity(vector.length());
+        for part in vector.slots().into_iter().flatten() {
+            parts.push(self.template(part, at, level, true)?);
+        }
+        self.depth -= 1;
+        if parts.iter().all(|part| matches!(part, Template::Constant(_))) {
+            return Ok(Template::Constant(template.clone()));
+        }
+        Ok(Template::Vector(parts.into()))
     }
 
     fn template_table(&mut self, template: &Value, table: &Table, at: Position, level: usize) -> Analysis<Template> {
@@ -1686,13 +1674,13 @@ impl<'a> Analyzer<'a> {
             if marker(cell).is_some() {
                 return fail(Fault::QuotedMarker(culprit(parameter)), at);
             }
-            if is_vector(&cell.first) {
-                return self.vector_pattern(&cell.rest, at, names);
-            }
             self.descend(at)?;
             let parameters = Box::new(self.parameters(parameter, at, names, Shape::Pattern)?);
             self.depth -= 1;
             return Ok(Target::List(parameters));
+        }
+        if let Value::Vector(vector) = parameter {
+            return self.vector_pattern(vector, self.place(parameter, at), names);
         }
         let name = parameter_name(parameter, at, names)?;
         Ok(Target::Name(self.bound(name, at)))
@@ -1712,11 +1700,15 @@ impl<'a> Analyzer<'a> {
         Ok(Target::Table(Box::new(Keyed { keys: keys.into(), targets: targets.into() })))
     }
 
-    fn vector_pattern(&mut self, parts: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Target> {
-        if !items(parts).all(|part| matches!(part, Value::Symbol(_))) {
+    fn vector_pattern(&mut self, vector: &Vector, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Target> {
+        let Some(slots) = vector.slots() else { return malformed(Shape::Pattern.label(), at) };
+        let parts = Value::listed(slots.cloned().collect::<Vec<_>>());
+        if items(&parts).any(|part| matches!(part, Value::Keyword(_))) {
             return malformed(Shape::Pattern.label(), at);
         }
-        let parameters = self.parameters(parts, at, names, Shape::Pattern)?;
+        self.descend(at)?;
+        let parameters = self.parameters(&parts, at, names, Shape::Pattern)?;
+        self.depth -= 1;
         if parameters.required.is_empty() && parameters.rest.is_none() {
             return malformed(Shape::Pattern.label(), at);
         }
@@ -1837,6 +1829,7 @@ fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
                 pending.extend([(&cell.rest, at), (&cell.first, at)]);
             }
             Value::Table(table) => pending.extend(table.values().map(|value| (value, at))),
+            Value::Vector(vector) => pending.extend(vector.slots().into_iter().flatten().map(|value| (value, at))),
             _ => {}
         }
     }
@@ -1844,7 +1837,7 @@ fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
 }
 
 fn written(list: &Value) -> Option<Vec<&Value>> {
-    elements(list).filter(|parts| !parts.first().is_some_and(|first| is_vector(first)))
+    elements(list)
 }
 
 pub(crate) fn elements(list: &Value) -> Option<Vec<&Value>> {
@@ -1871,6 +1864,9 @@ fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*
             }
             Value::Table(table) if reached.insert(Rc::as_ptr(table).cast()) => {
                 pending.extend(table.values());
+            }
+            Value::Vector(vector) if reached.insert(Rc::as_ptr(vector).cast()) => {
+                pending.extend(vector.slots().into_iter().flatten());
             }
             _ => {}
         }
@@ -1993,29 +1989,16 @@ fn checked(expansion: &Value, trusted: &HashSet<*const ()>) -> Result<(), Fault>
                 pending.extend([&cell.first, &cell.rest]);
             }
             Value::Table(table) if new(Rc::as_ptr(table).cast()) => pending.extend(table.values()),
+            Value::Vector(vector) if vector.is_any() && new(Rc::as_ptr(vector).cast()) => {
+                pending.extend(vector.slots().into_iter().flatten());
+            }
             Value::Function(_) => return Err(Fault::FunctionInCode),
             Value::Record(_) => return Err(Fault::RecordInCode(culprit(value))),
-            Value::Vector(vector) if vector.element().is_none() => return Err(Fault::RecordInCode(culprit(value))),
+            Value::Vector(vector) if vector.is_records() => return Err(Fault::RecordInCode(culprit(value))),
             _ => {}
         }
     }
     Ok(())
-}
-
-fn is_typed(first: &Value) -> bool {
-    match first {
-        Value::Keyword(_) => true,
-        Value::Cons(cell) => matches!(short_form(cell), Some(("'", Value::Symbol(_)))),
-        _ => false,
-    }
-}
-
-fn holds_one(elements: &[&Value]) -> bool {
-    let spliced = |at: usize| elements.get(at + 1).is_some_and(|next| next.is_dots());
-    elements
-        .iter()
-        .enumerate()
-        .any(|(at, element)| !element.is_dots() && !matches!(element, Value::CommaAt(_)) && !spliced(at))
 }
 
 type Zero = Option<Box<Node>>;

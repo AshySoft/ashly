@@ -19,16 +19,16 @@ const PAIR: &str = "(let ((server (net:listen \"127.0.0.1\" 0))
 #[test]
 fn a_socket_writes_bytes_another_reads_and_reads_end_once_it_closes() {
     let text = format!(
-        "{PAIR} (net:write client \"ping\") (net:write client [:uint8 33]) (net:close client)
+        "{PAIR} (net:write client \"ping\") (net:write client (vector :uint8 33)) (net:close client)
            (let ((bytes ()) (piece (net:read served 10)))
              (while (not (empty? piece))
                (for (byte piece) (set bytes (append bytes byte)))
                (set piece (net:read served 10)))
              (list bytes (net:read served 10) (net:read served 10))))"
     );
-    assert_eq!(net(&text), "((112 105 110 103 33) [:uint8] [:uint8])");
+    assert_eq!(net(&text), "((112 105 110 103 33) [] [])");
     let bounded = format!("{PAIR} (net:write client \"abcdef\") (list (net:read served 4) (net:read served 4)))");
-    assert_eq!(net(&bounded), "([:uint8 97 98 99 100] [:uint8 101 102])");
+    assert_eq!(net(&bounded), "([97 98 99 100] [101 102])");
     assert_eq!(net(&format!("{PAIR} (net:write client \"hi\"))")), "\"hi\"");
 }
 
@@ -37,9 +37,9 @@ fn lines_read_a_line_at_a_time_and_leave_the_rest_for_reads() {
     let text = format!(
         "{PAIR} (net:write client (string \"one\" (character 13) \"\\ntwo\\nrest\")) (net:close client) (let ((lines (net:lines served))) (list (next lines) (next lines) (net:read served 2) (collect lines))))"
     );
-    assert_eq!(net(&text), "(\"one\" \"two\" [:uint8 114 101] (\"st\"))");
-    let bad = format!("{PAIR} (net:write client [:uint8 255 10]) (next (net:lines served)))");
-    assert!(net(&bad).ends_with("not valid UTF-8: [:uint8 255]"), "{}", net(&bad));
+    assert_eq!(net(&text), "(\"one\" \"two\" [114 101] (\"st\"))");
+    let bad = format!("{PAIR} (net:write client (vector :uint8 255 10)) (next (net:lines served)))");
+    assert!(net(&bad).ends_with("not valid UTF-8: [255]"), "{}", net(&bad));
 }
 
 #[test]
@@ -94,10 +94,10 @@ fn a_failure_the_system_reports_names_what_failed() {
 fn udp_sends_packets_received_with_their_sender_and_cut_to_the_count() {
     let text = "(let ((a (net:udp \"127.0.0.1\" 0)) (b (net:udp \"127.0.0.1\" 0)) (port (get (net:local b) :port)))
                   (net:send a \"ping\" \"127.0.0.1\" port)
-                  (net:send a [:uint8 1 2 3] \"127.0.0.1\" port)
+                  (net:send a (vector :uint8 1 2 3) \"127.0.0.1\" port)
                   (let ((first (net:receive b 2)) (second (net:receive b 10)))
                     (list (get first :data) (= (get first :port) (get (net:local a) :port)) (get first :host) (get second :data))))";
-    assert_eq!(net(text), "([:uint8 112 105] true \"127.0.0.1\" [:uint8 1 2 3])");
+    assert_eq!(net(text), "([112 105] true \"127.0.0.1\" [1 2 3])");
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn tls_encrypts_a_socket_whose_server_the_system_or_test_authority_trusts() {
     let text = format!(
         "(let ((socket (net:connect \"localhost\" {port}))) (list (= (net:tls socket) socket) (net:write socket \"ping\") (net:read socket 10) (net:read socket 10) (type socket)))"
     );
-    assert_eq!(net(&text), "(true \"ping\" [:uint8 112 111 110 103] [:uint8] :socket)");
+    assert_eq!(net(&text), "(true \"ping\" [112 111 110 103] [] :socket)");
     let again = serving(TRUSTED.0, TRUSTED.1);
     let twice = format!("(let ((socket (net:connect \"localhost\" {again}))) (net:tls socket) (net:tls socket))");
     assert!(net(&twice).contains(": already encrypted: #[socket "), "{}", net(&twice));

@@ -35,7 +35,7 @@
           (let (((input) made))
             (list input
                   (failure check input)
-                  (vector :int64 (map (fn (i) (if (< i count) (nth words i) 0)) read))))
+                  (vector :int64 (map (fn (i) (if (< i count) (nth words i) 0)) read)...)))
           false))))
 
 (fn shrunk (make check rng-of words input raised)
@@ -133,7 +133,12 @@
               (raised (failure check input)))
           (if (table? raised)
               (let (((smallest last)
-                     (shrunk make check (fn rng-of) (vector :int64 (reverse drawn)) input raised))
+                     (shrunk make
+                             check
+                             (fn rng-of)
+                             (vector :int64 (reverse drawn)...)
+                             input
+                             raised))
                     (kind (get last :kind)))
                 (error (string "fails for "
                                (inner culprit smallest)

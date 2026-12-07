@@ -14,7 +14,7 @@
                  (x (b:* (b:xor x (b:>> x 30 :length 64)) 0xbf58476d1ce4e5b9))
                  (x (b:* (b:xor x (b:>> x 27 :length 64)) 0x94d049bb133111eb)))
              (b:xor x (b:>> x 31 :length 64)))))
-    (collect (take (produce (next-seed)) 4) :as [:int64])))
+    (collect (take (produce (next-seed)) 4) :as (vector :int64))))
 
 (fn rng (:seed (os:urandom 64))
   (let (([s0 s1 s2 s3] (make-state seed)))
@@ -135,8 +135,8 @@
 
 (fn jump (rng)
   (call (get rng :jumper)
-        [:uint64 0x180ec6d33cfd0aba 0xd5a61266f0c9392c 0xa9582618e03fc9aa 0x39abdc4529b1661c]))
+        [0x180ec6d33cfd0aba 0xd5a61266f0c9392c 0xa9582618e03fc9aa 0x39abdc4529b1661c]))
 
 (fn long-jump (rng)
   (call (get rng :jumper)
-        [:uint64 0x76e15d3efefdcbbf 0xc5004e441c522fb3 0x77710069854ee241 0x39109bb02acbe635]))
+        [0x76e15d3efefdcbbf 0xc5004e441c522fb3 0x77710069854ee241 0x39109bb02acbe635]))

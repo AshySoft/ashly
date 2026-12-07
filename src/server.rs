@@ -712,7 +712,7 @@ mod tests {
     #[test]
     fn a_kept_part_joins_the_history_as_the_newest_value() {
         let requests = [
-            r#"(:inspect 1 "user" 1 1 "[:uint8 4 5]")"#,
+            r#"(:inspect 1 "user" 1 1 "[4 5]")"#,
             "(:inspect-keep 2 3)",
             r#"(:entry 3 "(list #1 ##0)")"#,
             r#"(:inspect 4 "user" 1 1 "'user")"#,

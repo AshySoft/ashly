@@ -8,7 +8,8 @@ const BOB: &str = "(record hand (fingers :uint8) (grip :float64 :default 0))
 (record person name (arms (vector arm left right)) (kept :default {a (list 1 {b 2})}))
 (fn ar (n) (arm :length n :hand (hand :fingers n)))
 (const bob (person :name {x (ar 9)} :left (ar 1) :right (ar 2)))\n";
-const TABLE: &str = "{a {b {c 1}} v [1 2 3] l '(k {x 1} k 5) p '(((1) {y 2})) bob bob 0 (vector 'arm (list (ar 3)))}";
+const TABLE: &str =
+    "{a {b {c 1}} v [1 2 3] l '(k {x 1} k 5) p '(((1) {y 2})) bob bob 0 (vector 'arm (list (ar 3))...)}";
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -67,14 +68,11 @@ fn put_with_several_keys_changes_what_they_lead_to() {
             "(list (get (put bob :left :hand :fingers 4) :left :hand) (get bob :left :hand :fingers))",
             "(#[hand :fingers 4 :grip 0.0] 1)",
         ),
-        ("(get (put bob :arms 1 :marks 0 7) :right :marks)", "[:int16 7 0]"),
-        ("(get (put bob :arms 1 :m1 7) :right :marks)", "[:int16 0 7]"),
-        ("(get (put bob :arms 0 (vector 'arm (list (ar 7) (ar 8)))) :right :length)", "8.0"),
+        ("(get (put bob :arms 1 :marks 0 7) :right :marks)", "[7 0]"),
+        ("(get (put bob :arms 1 :m1 7) :right :marks)", "[0 7]"),
+        ("(get (put bob :arms 0 (vector 'arm (list (ar 7) (ar 8))...)) :right :length)", "8.0"),
         ("(get (put bob :left :marks [5 6]) :left :m1)", "6"),
-        (
-            "(get (put t 0 0 :hand :grip 2) 0)",
-            "[arm #[:length 3.0 :hand #[hand :fingers 3 :grip 2.0] :marks [:int16 0 0]]]",
-        ),
+        ("(get (put t 0 0 :hand :grip 2) 0)", "[#[arm :length 3.0 :hand #[hand :fingers 3 :grip 2.0] :marks [0 0]]]"),
         ("(get (put t 'bob :name 'x :hand (hand :fingers 5)) 'bob :name 'x :hand :fingers)", "5"),
         ("(get (put t 'l 'k 'x 2) 'l)", "(k {x 2})"),
         ("(get (put t 'p '(1) 'y 3) 'p)", "(((1) {y 3}))"),

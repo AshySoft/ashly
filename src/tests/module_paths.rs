@@ -225,13 +225,13 @@ fn a_place_has_no_trailing_slash_and_one_not_text_is_its_units() {
 #[cfg(unix)]
 fn not_text() -> (PathBuf, &'static str) {
     let path: OsString = std::os::unix::ffi::OsStringExt::from_vec(b"/caf\xe9".to_vec());
-    (PathBuf::from(path), "[:uint8 47 99 97 102 233]")
+    (PathBuf::from(path), "[47 99 97 102 233]")
 }
 
 #[cfg(windows)]
 fn not_text() -> (PathBuf, &'static str) {
     let path: OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0x2F, 0x63, 0x61, 0x66, 0xD800]);
-    (PathBuf::from(path), "[:uint16 47 99 97 102 55_296]")
+    (PathBuf::from(path), "[47 99 97 102 55_296]")
 }
 
 #[test]

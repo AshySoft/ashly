@@ -56,7 +56,7 @@ fn input_lines_are_each_line_without_its_ending_a_last_one_without_one_included(
 #[test]
 fn every_stream_of_lines_reads_on_from_the_same_input_as_bytes_do() {
     let text = "(list (next (os:input-lines)) (next (os:input-lines)) (os:input-bytes) (os:input-bytes))";
-    assert_eq!(os(&mut given("one\ntwo\nthree\n"), text), r#"("one" "two" [:uint8 116 104 114 101 101 10] [:uint8])"#);
+    assert_eq!(os(&mut given("one\ntwo\nthree\n"), text), r#"("one" "two" [116 104 114 101 101 10] [])"#);
     assert_eq!(os(&mut given(""), "(next (os:input-lines))"), "2:1: no next item: #[stream in os:input-lines]");
 }
 
@@ -78,7 +78,7 @@ fn a_stream_of_lines_reads_one_line_for_each_item_asked_and_none_before() {
 fn a_line_not_valid_utf_8_is_a_value_error_naming_its_bytes() {
     let mut bad = interpreter();
     bad.read_input_from(&b"ok\n\xffa\n"[..]);
-    assert_eq!(os(&mut bad, "(collect (os:input-lines))"), "2:1: not valid UTF-8: [:uint8 255 97]");
+    assert_eq!(os(&mut bad, "(collect (os:input-lines))"), "2:1: not valid UTF-8: [255 97]");
     let mut bad = interpreter();
     bad.read_input_from(&b"\xff\n"[..]);
     assert_eq!(kind(&mut bad, "(next (os:input-lines))"), Some(ErrorKind::Value));

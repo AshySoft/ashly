@@ -71,7 +71,7 @@ fn a_table_spreads_into_a_call_as_its_keys_and_values() {
         ("(call 'list {:a 1}...)", "(:a 1)"),
         ("(list (append '(0) {:a 1}...) (append [1] {2 3}...))", "((0 :a 1) [1 2 3])"),
         ("(record px (r :uint8)) (px {:r 1 :z 2}...)", "1:24: unknown keyword: :z"),
-        ("[1 {2 3}...]", "1:1: not of type :sequence: {2 3}"),
+        ("`[1 ,@{2 3}]", "1:7: not of type :sequence: {2 3}"),
         ("`(1 ,@{2 3})", "1:7: not of type :sequence: {2 3}"),
     ] {
         assert_eq!(load(form), shown, "{form}");

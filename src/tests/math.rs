@@ -133,7 +133,7 @@ fn trigonometric_functions_take_one_number() {
 fn math_gives_a_float32_of_float32s_and_a_float64_otherwise() {
     each(&[
         (
-            "(list (math:sin 1.0f) (math:sin 1) (math:sin [:float32 0 1]))",
+            "(list (math:sin 1.0f) (math:sin 1) (math:sin (vector :float32 0 1)))",
             "(0.84147096f 0.8414709848078965 [0.0f 0.84147096f])",
         ),
         (

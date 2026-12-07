@@ -7,18 +7,19 @@ use crate::analyzer::items;
 use crate::code::Within;
 use crate::embedding::HostValue;
 use crate::modules::{View, shown_module};
-use crate::reader::{BACKQUOTE, HISTORY, QUOTE, RECENT, UNINTERNED, VECTOR};
+use crate::reader::{BACKQUOTE, HISTORY, QUOTE, RECENT, UNINTERNED};
 use crate::record::Record;
 use crate::strings::write_text;
 use crate::table::Table;
 use crate::value::{CORE_HOME, Cons, Float, Float32, Function, Symbol, Value};
-use crate::vector::{Element, Item, Vector, literal};
+use crate::vector::Vector;
 
 enum Piece<'a> {
     Value(&'a Value),
     Read(Value),
     Tail(&'a Cons, &'static str),
     Text(&'a str),
+    Elements(&'a Vector, usize),
 }
 
 const WIDTH: usize = 100;
@@ -180,6 +181,24 @@ impl Value {
                     f.write_str(text)?;
                     continue;
                 }
+                Piece::Elements(vector, at) => {
+                    if at == vector.length() {
+                        f.write_char(']')?;
+                        continue;
+                    }
+                    let attached = |at: usize| {
+                        vector.slot(at).is_some_and(Value::is_dots) && !vector.slot(at - 1).is_some_and(all_dots)
+                    };
+                    if at > 0 && !attached(at) {
+                        f.write_char(' ')?;
+                    }
+                    pending.push(Piece::Elements(vector, at + 1));
+                    pending.push(match vector.slot(at) {
+                        Some(value) => Piece::Value(value),
+                        None => Piece::Read(vector.get(at).expect("a vector holds each place below its length")),
+                    });
+                    continue;
+                }
             };
             match value {
                 Self::Empty => f.write_str("()"),
@@ -190,7 +209,10 @@ impl Value {
                 Self::Cons(cell) => f.write_str(list(cell, &mut pending)),
                 Self::Integer(_) | Self::Big(_) | Self::Float(_) | Self::Float32(_) => write_number(value, f, groups),
                 Self::Table(table) => f.write_str(entries(table, &mut pending)),
-                Self::Vector(vector) => elements(vector, f, groups),
+                Self::Vector(vector) => {
+                    pending.push(Piece::Elements(vector, 0));
+                    f.write_char('[')
+                }
                 Self::Record(record) => {
                     fields(record, &mut pending);
                     f.write_str("#[")?;
@@ -322,7 +344,6 @@ enum Part<'a> {
     Value(Cow<'a, Value>),
     Text(Cow<'a, str>),
     Pair(Box<Part<'a>>, Box<Part<'a>>),
-    Inner(Rc<Record>),
 }
 
 enum Shape<'a> {
@@ -345,18 +366,6 @@ impl Write for Room {
     }
 }
 
-struct InnerRecord<'a>(&'a Record, bool);
-
-impl Display for InnerRecord<'_> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.write_str("#[")?;
-        let mut pending = Vec::new();
-        fields(self.0, &mut pending);
-        pending.pop();
-        Value::print_all(pending, f, self.1)
-    }
-}
-
 struct Printed<'a>(&'a Value, bool);
 
 impl Display for Printed<'_> {
@@ -375,7 +384,6 @@ impl Part<'_> {
                 out.write_char(' ')?;
                 value.flat(out, groups)
             }
-            Part::Inner(record) => write!(out, "{}", InnerRecord(record, groups)),
         }
     }
 }
@@ -446,7 +454,6 @@ impl Out {
                 let fits = flat || self.fits(value, after);
                 self.part(value, fits, after)
             }
-            Part::Inner(record) => self.group("#[", &record_fields(record), "]", flat, after),
             Part::Value(value) => match shape(value) {
                 Shape::Atom => self.atom(value),
                 Shape::Prefix(prefix, operand) => {
@@ -510,7 +517,6 @@ fn shape(value: &Value) -> Shape<'_> {
     match value {
         Value::Cons(cell) => match short_form(cell) {
             Some((prefix, operand)) => Shape::Prefix(prefix, operand),
-            None if is_vector_form(cell) => Shape::Group("[", each(&cell.rest), "]"),
             None => Shape::Group("(", each(value), ")"),
         },
         Value::Table(table) => {
@@ -550,20 +556,10 @@ fn each(list: &Value) -> Vec<Part<'_>> {
 }
 
 fn vector_parts(vector: &Vector) -> Vec<Part<'_>> {
-    let typed = match vector.item() {
-        Item::Number(Element::Int64 | Element::Float | Element::Float32) => vector.length() == 0,
-        _ => true,
-    };
-    let mut parts = match vector.item() {
-        Item::Number(element) if typed => vec![Part::Text(Cow::Owned(format!(":{}", element.name())))],
-        Item::Number(_) => Vec::new(),
-        Item::Record(made_as) => vec![Part::Value(Cow::Owned(Value::Symbol(made_as.name.clone())))],
-    };
-    parts.extend(vector.values().map(|value| match value {
-        Value::Record(record) => Part::Inner(record),
-        number => Part::Value(Cow::Owned(number)),
-    }));
-    parts
+    match vector.slots() {
+        Some(slots) => slots.map(|value| Part::Value(Cow::Borrowed(value))).collect(),
+        None => vector.values().map(|value| Part::Value(Cow::Owned(value))).collect(),
+    }
 }
 
 fn attaches(before: &Part<'_>, part: &Part<'_>) -> bool {
@@ -575,20 +571,8 @@ fn list<'a>(cell: &'a Cons, pending: &mut Vec<Piece<'a>>) -> &'static str {
         pending.push(Piece::Value(operand));
         return prefix;
     }
-    match &cell.rest {
-        Value::Cons(parts) if is_vector_form(cell) => {
-            pending.extend([Piece::Tail(parts, "]"), Piece::Value(&parts.first)]);
-            "["
-        }
-        _ => {
-            pending.extend([Piece::Tail(cell, ")"), Piece::Value(&cell.first)]);
-            "("
-        }
-    }
-}
-
-fn is_vector_form(cell: &Cons) -> bool {
-    is_vector(&cell.first) && literal(&items(&cell.rest).cloned().collect::<Vec<_>>()).is_none()
+    pending.extend([Piece::Tail(cell, ")"), Piece::Value(&cell.first)]);
+    "("
 }
 
 pub(crate) fn write_digits(number: &Value, out: &mut impl Write) -> fmt::Result {
@@ -623,35 +607,6 @@ fn write_number(number: &Value, f: &mut Formatter<'_>, groups: bool) -> fmt::Res
     Ok(())
 }
 
-fn elements(vector: &Vector, f: &mut Formatter<'_>, groups: bool) -> fmt::Result {
-    f.write_char('[')?;
-    let typed = match vector.item() {
-        Item::Number(Element::Int64 | Element::Float | Element::Float32) => vector.length() == 0,
-        _ => true,
-    };
-    match vector.item() {
-        Item::Number(element) if typed => write!(f, ":{}", element.name())?,
-        Item::Number(_) => {}
-        Item::Record(made_as) => write_symbol(&made_as.name, f)?,
-    }
-    for (at, value) in vector.values().enumerate() {
-        if typed || at > 0 {
-            f.write_char(' ')?;
-        }
-        match &value {
-            Value::Record(record) => {
-                f.write_str("#[")?;
-                let mut pending = Vec::new();
-                fields(record, &mut pending);
-                pending.pop();
-                Value::print_all(pending, f, groups)?;
-            }
-            number => write_number(number, f, groups)?,
-        }
-    }
-    f.write_char(']')
-}
-
 fn entries<'a>(table: &'a Table, pending: &mut Vec<Piece<'a>>) -> &'static str {
     pending.push(Piece::Text("}"));
     let start = pending.len();
@@ -682,10 +637,6 @@ fn tail<'a>(cell: &'a Cons, end: &'static str, pending: &mut Vec<Piece<'a>>) -> 
 
 fn all_dots(value: &Value) -> bool {
     matches!(value, Value::Symbol(symbol) if symbol.name().chars().all(|next| next == '.'))
-}
-
-pub(crate) fn is_vector(first: &Value) -> bool {
-    matches!(first, Value::Symbol(operator) if operator.is_core_named(VECTOR))
 }
 
 fn write_symbol(symbol: &Symbol, f: &mut impl Write) -> fmt::Result {

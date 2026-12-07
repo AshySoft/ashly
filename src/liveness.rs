@@ -210,7 +210,7 @@ impl Liveness {
         match template {
             Template::Constant(_) => {}
             Template::Unquote(node) | Template::Splice(node) => self.node(node, live),
-            Template::List(parts, _) | Template::Vector(parts, _) | Template::Table(_, parts) => {
+            Template::List(parts, _) | Template::Vector(parts) | Template::Table(_, parts) => {
                 for part in parts.iter().rev() {
                     self.template(part, live);
                 }

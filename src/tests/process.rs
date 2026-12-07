@@ -82,7 +82,7 @@ fn the_environment_is_a_table_of_strings_read_when_the_module_loads() {
 fn run_gives_a_programs_output_and_feeds_it_input() {
     assert_eq!(process("(process:run (list \"echo\" \"hello world\"))"), "\"hello world\n\"");
     assert_eq!(process("(process:run (list \"sort\") :input \"b\na\n\")"), "\"a\nb\n\"");
-    assert_eq!(process("(process:run (list \"cat\") :input [:uint8 104 105])"), "\"hi\"");
+    assert_eq!(process("(process:run (list \"cat\") :input (vector :uint8 104 105))"), "\"hi\"");
     assert_eq!(process("(process:run (list \"cat\"))"), "\"\"");
     assert_eq!(process("(length (process:run (list \"seq\" \"1\" \"100000\")))"), "588_895");
 }
@@ -101,11 +101,11 @@ fn run_raises_for_a_status_other_than_zero_and_wait_never_does() {
 #[cfg(unix)]
 #[test]
 fn output_that_is_not_valid_utf8_is_an_error_naming_its_bytes() {
-    let text = "(process:run (list \"cat\") :input [:uint8 104 255])";
-    assert_eq!(process(text), "2:1: not valid UTF-8: [:uint8 104 255]");
+    let text = "(process:run (list \"cat\") :input (vector :uint8 104 255))";
+    assert_eq!(process(text), "2:1: not valid UTF-8: [104 255]");
     assert_eq!(kind(text), ":value");
-    let line = "(next (process:lines (process:start (list \"cat\") :input [:uint8 255 10])))";
-    assert_eq!(process(line), "2:1: not valid UTF-8: [:uint8 255]");
+    let line = "(next (process:lines (process:start (list \"cat\") :input (vector :uint8 255 10))))";
+    assert_eq!(process(line), "2:1: not valid UTF-8: [255]");
 }
 
 #[cfg(unix)]
@@ -113,10 +113,10 @@ fn output_that_is_not_valid_utf8_is_an_error_naming_its_bytes() {
 fn lines_streams_output_and_write_feeds_input() {
     let text = "(let ((p (process:start (list \"cat\"))))
                   (process:write p \"one\ntwo\n\")
-                  (list (next (process:lines p)) (process:write p [:uint8 51 10]) (next (process:lines p))
+                  (list (next (process:lines p)) (process:write p (vector :uint8 51 10)) (next (process:lines p))
                         (process:wait p) p))";
     let shown = process(text);
-    assert!(shown.starts_with("(\"one\" [:uint8 51 10] \"two\" {:status 0 :output \"3\n\"} #[closed process "));
+    assert!(shown.starts_with("(\"one\" [51 10] \"two\" {:status 0 :output \"3\n\"} #[closed process "));
     assert!(shown.ends_with(" cat])"), "{shown}");
     let ends = "(let ((cr (character 13))) (collect (process:lines (process:start (list \"cat\") :input (string \"a\" cr \"\nb\n\nc\")))))";
     assert_eq!(process(ends), "(\"a\" \"b\" \"\" \"c\")");

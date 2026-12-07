@@ -100,7 +100,7 @@ fn a_malformed_definition_is_refused() {
         ("(record a\n  (b :default))", "2:3: malformed record"),
         ("(record a\n  (b 1 2))", "2:3: malformed record"),
         ("(record a (b :default 1 2))", "1:11: malformed record"),
-        ("(record a [b])", "1:11: malformed record"),
+        ("(record a [b])", "1:11: not a name: [b]"),
         ("(record a (b :default))", "1:11: malformed record"),
         ("(record a (b :uint8 5))", "1:11: malformed record"),
         ("(record a (b :uint8 :default))", "1:11: malformed record"),
@@ -112,7 +112,7 @@ fn a_malformed_definition_is_refused() {
         ("(record a (b (vector :float64 0)))", "1:14: below 1: 0"),
         ("(record a (b (vector :float64 2 c)))", "1:14: not a name: 2"),
         ("(record a (b (vector :float64 c 2)))", "1:14: not a name: 2"),
-        ("(record a (b [1 2]))", "1:11: not a type: [1 2]"),
+        ("(record a (b [1 2]))", "1:14: not a type: [1 2]"),
         ("(record a (b (vector :float64 c b)))", "1:14: named twice: b"),
         ("(record a (b (vector :float64 c)) c)", "1:1: named twice: c"),
         ("(record a (b (vector :float64 c...)))", "1:14: not a name: ..."),
@@ -335,7 +335,7 @@ fn each_body(cases: &[(&str, &str)]) {
 #[test]
 fn a_field_of_a_type_holds_a_number_of_it() {
     each_body(&[
-        ("b0", "#[body :name a :id 1 :at [0.0 0.0] :rgb [:uint8 1 2 3] :mass 0.0]"),
+        ("b0", "#[body :name a :id 1 :at [0.0 0.0] :rgb [1 2 3] :mass 0.0]"),
         ("(list (get b0 :id) (get b0 :mass) (get-each b0 :mass :name))", "(1 0.0 (0.0 a))"),
         (
             "(list (get (put b0 :id 7) :id) (get (put b0 :mass 7) :mass) (get (with b0 {:id 9 :mass 2}) :mass))",
@@ -358,14 +358,11 @@ fn a_field_of_a_type_holds_a_number_of_it() {
 #[test]
 fn a_group_of_numbers_is_given_whole_or_by_its_names() {
     each_body(&[
-        (
-            "(body :name 1 :id 2 :r 1 :g 2 :b 3 :x 5)",
-            "#[body :name 1 :id 2 :at [5.0 0.0] :rgb [:uint8 1 2 3] :mass 5.0]",
-        ),
-        ("(get (body :name 1 :id 2 :rgb [:int16 1 2 3] :at [4 5]) :rgb)", "[:uint8 1 2 3]"),
+        ("(body :name 1 :id 2 :r 1 :g 2 :b 3 :x 5)", "#[body :name 1 :id 2 :at [5.0 0.0] :rgb [1 2 3] :mass 5.0]"),
+        ("(get (body :name 1 :id 2 :rgb (vector :int16 1 2 3) :at [4 5]) :rgb)", "[1 2 3]"),
         ("(get (body :name 1 :id 2 :b 1 :g 2 :r 3 :y 4) :at)", "[0.0 4.0]"),
-        ("(get (body :name 1 :id 2 :r 1 :g 2) :rgb)", "[:uint8 1 2 0]"),
-        ("(get (body :name 1 :id 2) :rgb)", "[:uint8 0 0 0]"),
+        ("(get (body :name 1 :id 2 :r 1 :g 2) :rgb)", "[1 2 0]"),
+        ("(get (body :name 1 :id 2) :rgb)", "[0 0 0]"),
         ("(body :name 1 :id 2 :rgb [1 2 3] :g 2)", "3:1: given twice: :g"),
         ("(body :name 1 :id 2 :rgb [1 2 3] :at [1 2] :x 2)", "3:1: given twice: :x"),
         ("(body :name 1 :id 2 :rgb [1 2])", "3:1: lengths differ: 3 and 2, in field :rgb"),
@@ -379,13 +376,13 @@ fn a_group_of_numbers_is_given_whole_or_by_its_names() {
 #[test]
 fn a_group_is_read_and_put_whole_or_by_its_names() {
     each_body(&[
-        ("(list (get b0 :rgb) (get b0 :g) (get-each b0 :b :at :x))", "([:uint8 1 2 3] 2 (3 [0.0 0.0] 0.0))"),
+        ("(list (get b0 :rgb) (get b0 :g) (get-each b0 :b :at :x))", "([1 2 3] 2 (3 [0.0 0.0] 0.0))"),
         ("(list (has-key? b0 :rgb) (has-key? b0 :g) (has-key? b0 :z))", "(true true false)"),
-        ("(get (put b0 :g 9) :rgb)", "[:uint8 1 9 3]"),
+        ("(get (put b0 :g 9) :rgb)", "[1 9 3]"),
         ("(get (put b0 :rgb [7 8 9]) :b)", "9"),
-        ("(get (with b0 {:rgb [7 8 9] :g 0}) :rgb)", "[:uint8 7 0 9]"),
+        ("(get (with b0 {:rgb [7 8 9] :g 0}) :rgb)", "[7 0 9]"),
         ("(list (keys b0) (get (put b0 :x 4) :mass))", "((:name :id :at :rgb :mass) 0.0)"),
-        ("(values b0)", "(a 1 [0.0 0.0] [:uint8 1 2 3] 0.0)"),
+        ("(values b0)", "(a 1 [0.0 0.0] [1 2 3] 0.0)"),
         ("(put b0 :rgb [9 9])", "3:1: lengths differ: 3 and 2"),
         ("(put b0 :rgb 9)", "3:1: not of type :vector: 9"),
         ("(put b0 :x [4])", "3:1: not of type :number: [4]"),
@@ -398,12 +395,12 @@ fn a_group_is_read_and_put_whole_or_by_its_names() {
 fn a_field_of_a_size_holds_that_many_numbers_given_whole() {
     let palette = "(record palette (colors (vector :uint8 3)) (n :uint8 :default 0))";
     for (form, shown) in [
-        ("(palette :colors [1 2 3])", "#[palette :colors [:uint8 1 2 3] :n 0]"),
+        ("(palette :colors [1 2 3])", "#[palette :colors [1 2 3] :n 0]"),
         ("(get (palette :colors [1 2 3]) :colors 2)", "3"),
-        ("(get (put (palette :colors [1 2 3]) :colors 0 9) :colors)", "[:uint8 9 2 3]"),
+        ("(get (put (palette :colors [1 2 3]) :colors 0 9) :colors)", "[9 2 3]"),
         ("(keys (palette :colors [1 2 3]))", "(:colors :n)"),
         ("(palette :colors [1 2])", "2:1: lengths differ: 3 and 2, in field :colors"),
-        ("(palette)", "#[palette :colors [:uint8 0 0 0] :n 0]"),
+        ("(palette)", "#[palette :colors [0 0 0] :n 0]"),
         ("(palette :colors [1 2 3] :c 1)", "2:1: unknown keyword: :c"),
     ] {
         assert_eq!(load(&format!("{palette}\n{form}")), shown, "{form}");
@@ -427,14 +424,14 @@ fn a_default_sees_the_numbers_of_the_groups_before_it() {
         ),
         (
             "(record a (b (vector :float64 c d)) (e (vector :int8 f g) :default (int b))) (a :c 1 :d 2 :g 5)",
-            "#[a :b [1.0 2.0] :e [:int8 1 5]]",
+            "#[a :b [1.0 2.0] :e [1 5]]",
         ),
         ("(record a (b (vector :float64 c) :default [1 2])) (a)", "1:11: lengths differ: 1 and 2, in field :b"),
         ("(record a (b (vector :float64 c) :default 5)) (a)", "1:11: not of type :vector: 5, in field :b"),
         ("(record a (b (vector :float64 c) :default [1 2])) (a :c 1)", "1:11: lengths differ: 1 and 2, in field :b"),
         ("(record a (b :uint8 :default 300)) (a)", "1:11: out of range for uint8: 300, in field :b"),
         (
-            "(let ((n 0)) (fn counter () (set n (+ n 1)))) (record a (b (vector :float64 c d) :default (vector :int8 (list (counter) 0)))) (list (a :c 5) (a :c 5 :d 6) (a :b [7 8]) (a))",
+            "(let ((n 0)) (fn counter () (set n (+ n 1)))) (record a (b (vector :float64 c d) :default (vector :int8 (list (counter) 0)...))) (list (a :c 5) (a :c 5 :d 6) (a :b [7 8]) (a))",
             "(#[a :b [5.0 0.0]] #[a :b [5.0 6.0]] #[a :b [7.0 8.0]] #[a :b [2.0 0.0]])",
         ),
     ] {
@@ -464,7 +461,7 @@ fn an_error_in_one_number_of_with_leaves_the_others_as_they_were() {
     let mut interpreter = interpreter();
     interpreter.load(&format!("{BODY}(const b0 (body :name 'a :id 1 :rgb [1 2 3]))")).unwrap();
     assert!(interpreter.load("(set b0 (with b0 {:name b :id 2 :g 300}))").is_err());
-    assert_eq!(interpreter.load("(values b0)").unwrap().to_string(), "(a 1 [0.0 0.0] [:uint8 1 2 3] 0.0)");
+    assert_eq!(interpreter.load("(values b0)").unwrap().to_string(), "(a 1 [0.0 0.0] [1 2 3] 0.0)");
 }
 
 #[repr(C)]

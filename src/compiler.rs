@@ -160,7 +160,7 @@ impl<'a> Compiler<'a> {
             | Slow::Member(_)
             | Slow::ListEnd
             | Slow::ShorthandEnd
-            | Slow::VectorEnd(..)
+            | Slow::VectorEnd
             | Slow::TableEnd(_)
             | Slow::Spread(_)
             | Slow::RestArgs(_)
@@ -200,7 +200,7 @@ impl<'a> Compiler<'a> {
             Slow::ListStart => state.builders += 1,
             Slow::ListEnd
             | Slow::ShorthandEnd
-            | Slow::VectorEnd(..)
+            | Slow::VectorEnd
             | Slow::TableEnd(_)
             | Slow::Markers(_)
             | Slow::Spread(_) => {
@@ -254,7 +254,7 @@ impl<'a> Compiler<'a> {
                 | Slow::CallSplice
                 | Slow::ListEnd
                 | Slow::ShorthandEnd
-                | Slow::VectorEnd(..)
+                | Slow::VectorEnd
                 | Slow::TableEnd(_)
                 | Slow::Markers(_)
         );
@@ -1431,12 +1431,10 @@ impl<'a> Compiler<'a> {
     }
 
     fn spread(&mut self, callee: &Callee, arguments: &[(Node, bool)], tail: bool, at: Position) {
-        let splice =
-            if matches!(callee, Callee::Builtin(Builtin::VectorOf, _)) { Slow::ListSplice } else { Slow::CallSplice };
         self.emit(Slow::ListStart, at);
         for (argument, spread) in arguments {
             self.node(argument, false);
-            self.emit(if *spread { splice } else { Slow::ListPush }, at);
+            self.emit(if *spread { Slow::CallSplice } else { Slow::ListPush }, at);
         }
         let call = self.callee(callee, arguments.len(), tail);
         let index = push(&mut self.state().code.calls, call);
@@ -1492,9 +1490,9 @@ impl<'a> Compiler<'a> {
                 self.parts(parts, at);
                 self.emit(if *shorthand { Slow::ShorthandEnd } else { Slow::ListEnd }, at);
             }
-            Template::Vector(parts, shorthand) => {
+            Template::Vector(parts) => {
                 self.parts(parts, at);
-                self.emit(Slow::VectorEnd(*shorthand), at);
+                self.emit(Slow::VectorEnd, at);
             }
             Template::Table(keys, parts) => {
                 self.parts(parts, at);

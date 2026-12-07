@@ -149,6 +149,11 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">=</span><span> &#39;(</span><span style="color: #F6AB6B;">1 2</span><span>) (</span><span style="color: #ABC4F9;">list</span><span style="color: #F6AB6B;"> 1 2.0</span><span>))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span></code></pre>
+<p>Brackets write a vector of what they hold without evaluating it, as <code>#()</code> does in Common Lisp. Clojure evaluates what its brackets hold, and in Ashly a backquote does that job:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((hp </span><span style="color: #F6AB6B;">10</span><span>)) [hp (</span><span style="color: #ABC4F9;">*</span><span> hp </span><span style="color: #F6AB6B;">2</span><span>)])</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">[hp (* hp 2)]</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> ((hp </span><span style="color: #F6AB6B;">10</span><span>)) `[,hp ,(</span><span style="color: #ABC4F9;">*</span><span> hp </span><span style="color: #F6AB6B;">2</span><span>)])</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">[10 20]</span></span></code></pre>
 <p>There are no fractions, so dividing two integers truncates. Integers grow as large as they need to:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">/</span><span style="color: #F6AB6B;"> 7 2</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">3</span></span>

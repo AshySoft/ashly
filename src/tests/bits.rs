@@ -79,7 +79,7 @@ fn a_length_makes_a_shift_one_of_a_word_of_that_many_bits() {
             "(-1 9_223_372_036_854_775_807 1 0)",
         ),
         ("(list (bits:>> 18446744073709551615 60 :length 64) (bits:>> (+ (pow 2 70) 0xf0) 4 :length 8))", "(15 15)"),
-        ("(list (bits:>> [:int8 -16 16] 2 :length 8) (bits:>> -16 2))", "([:int8 60 4] -4)"),
+        ("(list (bits:>> (vector :int8 -16 16) 2 :length 8) (bits:>> -16 2))", "([60 4] -4)"),
         (
             "(list (bits:<< (+ (pow 2 70) 5) 1 :length 64) (bits:<< 7 (pow 10 30) :length 64) (bits:<< 1 64 :length false))",
             "(10 0 18_446_744_073_709_551_616)",

@@ -69,6 +69,20 @@ fn a_cycle_through_a_comma_is_freed_when_its_call_returns() {
 }
 
 #[test]
+fn a_cycle_through_a_vector_of_any_values_is_freed_when_its_call_returns() {
+    for cycle in [
+        "(list (fn () (list b kept)))",
+        "(vector :any (fn () (list b kept)))",
+        "(put (collect 100 :as []) 5 (fn () (list b kept)))",
+    ] {
+        let mut interpreter = interpreter();
+        let held = held(&mut interpreter);
+        interpreter.load(&format!("(let ((kept held) (b 1)) (set b {cycle}) (set b `[[,b] ,(fn () b)]) 1)")).unwrap();
+        assert_eq!(Rc::strong_count(&held), 2, "{cycle}");
+    }
+}
+
+#[test]
 fn what_the_calls_an_error_leaves_held_is_freed_when_a_try_catches_it() {
     let mut interpreter = interpreter();
     let held = held(&mut interpreter);

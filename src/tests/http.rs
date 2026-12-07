@@ -62,10 +62,7 @@ fn a_request_gives_the_status_headers_and_a_body_read_as_it_is_asked_for() {
         "(200 {\"content-type\" \"text/plain\" \"set-cookie\" (\"a=1\" \"b=2\") \"via\" \"one, two\" \"content-length\" \"12\"} \"hello\nworld!\")"
     );
     assert_eq!(http(&format!("(collect (http:lines {response}))")), "(\"hello\" \"world!\")");
-    assert_eq!(
-        http(&format!("(collect (get {response} :body))")),
-        "([:uint8 104 101 108 108 111 10 119 111 114 108 100 33])"
-    );
+    assert_eq!(http(&format!("(collect (get {response} :body))")), "([104 101 108 108 111 10 119 111 114 108 100 33])");
 }
 
 #[test]
@@ -74,7 +71,7 @@ fn a_request_writes_its_method_target_and_headers_with_defaults_the_script_may_r
     let base = format!("http://127.0.0.1:{port}");
     http(&format!("(http:request \"{base}/a b/c?q=1 2&r\" :headers {{\"X-One\" 1 :user-agent \"me\"}})"));
     http(&format!("(http:request \"{base}\" :method \"POST\" :body \"h\u{e9}\")"));
-    http(&format!("(http:request \"{base}/up\" :method \"PUT\" :body (stream '(\"ab\" [:uint8 99] \"\")))"));
+    http(&format!("(http:request \"{base}/up\" :method \"PUT\" :body (stream (list \"ab\" (vector :uint8 99) \"\")))"));
     let seen = seen.lock().unwrap();
     assert_eq!(
         seen[0],
@@ -231,7 +228,7 @@ const HANDLER: &str = "(fn handle (request)
   (case (get request :path)
     (\"/\" {:headers {\"Content-Type\" \"text/plain\"} :body (string (get request :method) \" \" (get request :fields))})
     (\"/echo\" {:status 201 :body (string \"got \" (http:text request))})
-    (\"/stream\" {:body (stream '(\"a\" \"\" [:uint8 98]))})
+    (\"/stream\" {:body (stream (list \"a\" \"\" (vector :uint8 98)))})
     (\"/fail\" (error \"boom\"))
     (\"/odd\" 42)))";
 

@@ -59,10 +59,10 @@ fn a_title_is_the_value_on_one_line_cut_after_one_hundred_characters() {
 
 #[test]
 fn a_vector_shows_its_element_type_and_length_then_its_elements() {
-    let expected = "[:uint8 1 2] (vector :uint8)\nelement type: :uint8\nlength: 2\n0: 1 ->2\n1: 2 ->3";
-    assert_eq!(inspected("[:uint8 1 2]"), expected);
+    let expected = "[1 2] (vector :uint8)\nelement type: :uint8\nlength: 2\n0: 1 ->2\n1: 2 ->3";
+    assert_eq!(inspected("(vector :uint8 1 2)"), expected);
     let mut interpreter = interpreter();
-    let view = viewed(&mut interpreter, "(record pt (x :uint8) (y :uint8)) (vector 'pt (list (pt :x 1 :y 2)))");
+    let view = viewed(&mut interpreter, "(record pt (x :uint8) (y :uint8)) (vector 'pt (list (pt :x 1 :y 2))...)");
     assert_eq!(rendered(&view, 0, 3), ["element type: pt", "length: 1", "0: #[pt :x 1 :y 2] ->2"]);
     assert_eq!(whole(&opened(&mut interpreter, &view, 2)), "#[pt :x 1 :y 2] pt\nx: 1 ->0\ny: 2 ->1");
 }

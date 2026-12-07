@@ -226,7 +226,6 @@ pub(crate) enum Fault {
     NotAVector(Culprit),
     LengthsDiffer(usize, usize),
     NotAVectorType(Culprit),
-    Untyped(Culprit),
     NotAType(Culprit),
     ByWidth(Culprit),
     CoreGroup(Culprit),
@@ -360,8 +359,7 @@ impl Fault {
             | Self::ReturnOutOfDefer(_)
             | Self::FunctionInCode
             | Self::RecordInCode(_)
-            | Self::QuotedMarker(_)
-            | Self::Untyped(_) => ErrorKind::Form,
+            | Self::QuotedMarker(_) => ErrorKind::Form,
             Self::Foreign(_)
             | Self::CoreName(_)
             | Self::NoMethods(_)
@@ -745,7 +743,6 @@ impl Display for Fault {
             Self::CoreGroup(group) => write!(f, "core's group, which no file joins: {group}"),
             Self::ByWidth(width) => write!(f, "no method or group goes by an integer's size: {width}, write :int"),
             Self::NotAVectorType(value) => write!(f, "not a vector's type: {value}"),
-            Self::Untyped(vector) => write!(f, "no element to take its type from: {vector}, write its type first"),
             Self::NoRoom(element, value) => write!(f, "out of range for {element}: {value}"),
             Self::Mixed(value) => write!(f, "not all of one kind: {value}"),
             Self::NotAMapping(value) => write!(f, "not of type :list or :table: {value}"),

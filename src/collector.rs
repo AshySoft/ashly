@@ -7,6 +7,7 @@ use crate::code::{Cell, Code, Env, Upvalue};
 use crate::record::Record;
 use crate::table::{Body, Entry, Node as Trie, Slot, Table};
 use crate::value::{Cons, Function, Runs, Value};
+use crate::vector::{Node as Branch, SLOTS, Vector};
 
 enum Node {
     Cell(Rc<Cell>),
@@ -19,6 +20,9 @@ enum Node {
     Record(Rc<Record>),
     Trie(Rc<Trie>),
     Entry(Rc<Entry>),
+    Vector(Rc<Vector>),
+    Branch(Rc<Vec<Branch<Value, SLOTS>>>),
+    Leaf(Rc<[Value; SLOTS]>),
 }
 
 impl Node {
@@ -28,7 +32,15 @@ impl Node {
             Value::Function(function) => Some(Self::Function(Rc::clone(function))),
             Value::Table(table) => Some(Self::Table(Rc::clone(table))),
             Value::Record(record) => Some(Self::Record(Rc::clone(record))),
+            Value::Vector(vector) if vector.is_any() => Some(Self::Vector(Rc::clone(vector))),
             _ => None,
+        }
+    }
+
+    fn branch(node: &Branch<Value, SLOTS>) -> Self {
+        match node {
+            Branch::Inner(nodes) => Self::Branch(Rc::clone(nodes)),
+            Branch::Leaf(slots) => Self::Leaf(Rc::clone(slots)),
         }
     }
 
@@ -44,6 +56,9 @@ impl Node {
             Self::Record(record) => Rc::as_ptr(record).cast(),
             Self::Trie(trie) => Rc::as_ptr(trie).cast(),
             Self::Entry(entry) => Rc::as_ptr(entry).cast(),
+            Self::Vector(vector) => Rc::as_ptr(vector).cast(),
+            Self::Branch(nodes) => Rc::as_ptr(nodes).cast(),
+            Self::Leaf(slots) => Rc::as_ptr(slots).cast(),
         }
     }
 
@@ -59,6 +74,9 @@ impl Node {
             Self::Record(record) => Rc::strong_count(record),
             Self::Trie(trie) => Rc::strong_count(trie),
             Self::Entry(entry) => Rc::strong_count(entry),
+            Self::Vector(vector) => Rc::strong_count(vector),
+            Self::Branch(nodes) => Rc::strong_count(nodes),
+            Self::Leaf(slots) => Rc::strong_count(slots),
         }
     }
 
@@ -97,6 +115,12 @@ impl Node {
                 Slot::Node(trie) => Self::Trie(Rc::clone(trie)),
             })),
             Self::Entry(entry) => into.extend(Self::of(&entry.value)),
+            Self::Vector(vector) => {
+                into.extend(vector.tail().iter().filter_map(Self::of));
+                into.extend(vector.root().map(Self::branch));
+            }
+            Self::Branch(nodes) => into.extend(nodes.iter().map(Self::branch)),
+            Self::Leaf(slots) => into.extend(slots.iter().filter_map(Self::of)),
         }
     }
 }

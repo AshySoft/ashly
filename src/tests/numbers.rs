@@ -12,10 +12,13 @@ fn each(cases: &[(&str, &str)]) {
 
 pub(super) fn left_to_run(text: &str) -> String {
     let parts = text.split_inclusive([' ', '(', ')']);
+    let mut inside = 0_usize;
     parts
         .map(|part| {
             let token = part.trim_end_matches([' ', '(', ')']);
-            if number(token).is_some() {
+            let bracketed = inside > 0;
+            inside = (inside + part.matches('[').count()).saturating_sub(part.matches(']').count());
+            if number(token).is_some() && !bracketed {
                 part.replacen(token, &format!("(identity {token})"), 1)
             } else {
                 part.to_owned()

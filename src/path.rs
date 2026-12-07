@@ -22,6 +22,11 @@ pub(crate) fn along<'a>(value: &'a Value, keys: impl Iterator<Item = &'a Value>)
         let (made_as, values, bytes, start) = match place {
             Place::Held(Value::Record(record)) => (&*record.made_as, &*record.values, Cow::Borrowed(&*record.bytes), 0),
             Place::Packed(Item::Record(made_as), bytes, start) => (&**made_as, &[][..], bytes, start),
+            Place::Held(Value::Vector(vector)) if vector.is_any() => {
+                let at = self::place(vector, key).map_err(failed)?;
+                place = Place::Held(vector.slot(at).expect("a place is within its vector"));
+                continue;
+            }
             Place::Held(Value::Vector(vector)) => {
                 let at = self::place(vector, key).map_err(failed)?;
                 let bytes = vector.bytes(at).expect("a place is within its vector");
@@ -136,6 +141,10 @@ fn taken(held: &mut Value, key: &Value) -> Result<Value, Fault> {
     match held {
         Value::Table(table) => changed(table, 0).insert(key.clone(), Value::Empty)?,
         Value::Record(record) => Rc::make_mut(record).clear(key),
+        Value::Vector(vector) if vector.is_any() => {
+            let at = place(vector, key)?;
+            Rc::make_mut(vector).set(at, Value::Empty);
+        }
         _ => {}
     }
     Ok(inner)

@@ -53,8 +53,8 @@ fn an_rng_draws_xoshiro256_plus_plus_from_the_lowest_64_bits_of_its_seed() {
 fn bounded_range_nth_and_shuffle_draw_from_what_they_are_given() {
     let drawn = "(let ((r (random:rng :seed 7))) (list (random:bounded r 6) (random:range r -5 -5) \
                  (random:range r 10 12) (random:range r 0 (- (pow 2 64) 1)) (random:nth r '[a b c]) \
-                 (random:shuffle r [:uint8 1 2 3 4 5 6 7 8]) (random:shuffle r (list 1 2 3 4 5))))";
-    assert_eq!(random(drawn), "(0 -5 12 13_353_728_918_970_868_608 a [:uint8 1 3 2 4 5 8 7 6] (3 2 1 4 5))");
+                 (random:shuffle r (vector :uint8 1 2 3 4 5 6 7 8)) (random:shuffle r (list 1 2 3 4 5))))";
+    assert_eq!(random(drawn), "(0 -5 12 13_353_728_918_970_868_608 a [1 3 2 4 5 8 7 6] (3 2 1 4 5))");
     let long = "(let ((xs (range 1 100)) (shuffled (random:shuffle (random:rng :seed 7) xs))) (list (= (sort shuffled) xs) (= shuffled xs)))";
     assert_eq!(random(long), "(true false)");
 }

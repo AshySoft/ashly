@@ -15,7 +15,7 @@ fn s_writes_any_value_as_the_printer_does() {
         ("(format \"%s\" :keyword)", "\":keyword\""),
         ("(format \"%s\" (string :keyword))", "\"\\\"keyword\\\"\""),
         ("(format \"%s\" (list 1000000 1_000.5))", "\"(1000000 1000.5)\""),
-        ("(format \"%s and %s\" '(1 \"x\") [:uint8 2])", "\"(1 \\\"x\\\") and [:uint8 2]\""),
+        ("(format \"%s and %s\" '(1 \"x\") (vector :uint8 2))", "\"(1 \\\"x\\\") and [2]\""),
     ]);
 }
 

@@ -118,16 +118,13 @@ fn messages_go_both_ways_as_text_and_binary_and_the_handle_closes_after_its_last
     let (port, played) = serving(agreed, closes);
     let text = format!(
         "(let ((ws (websocket:connect \"ws://127.0.0.1:{port}/chat?room=a b\")))
-           (list (type ws) (websocket:send ws \"h\u{e9}llo\") (websocket:receive ws) (websocket:send ws [:uint8 1 2])
+           (list (type ws) (websocket:send ws \"h\u{e9}llo\") (websocket:receive ws) (websocket:send ws (vector :uint8 1 2))
                  (websocket:receive ws) (websocket:send ws \"\") (websocket:receive ws)
                  (length (websocket:send ws (fill :uint8 300))) (length (websocket:receive ws))
                  (length (websocket:send ws (fill :uint8 70000))) (length (websocket:receive ws))))"
     );
     let shown = websocket(&text);
-    assert_eq!(
-        shown,
-        "(:websocket \"h\u{e9}llo\" \"h\u{e9}llo\" [:uint8 1 2] [:uint8 1 2] \"\" \"\" 300 300 70_000 70_000)"
-    );
+    assert_eq!(shown, "(:websocket \"h\u{e9}llo\" \"h\u{e9}llo\" [1 2] [1 2] \"\" \"\" 300 300 70_000 70_000)");
     let seen = played.join().unwrap();
     assert!(
         seen[0].starts_with(&format!(
@@ -154,7 +151,7 @@ fn a_message_in_fragments_comes_whole_and_pings_between_them_are_answered() {
     let text = format!(
         "(let ((ws (websocket:connect \"ws://127.0.0.1:{port}/\"))) (list (websocket:receive ws) (websocket:receive ws)))"
     );
-    assert_eq!(websocket(&text), "(\"hello\" [:uint8 1 2])");
+    assert_eq!(websocket(&text), "(\"hello\" [1 2])");
     assert_eq!(played.join().unwrap()[1..], ["pong one", "pong two", "close 1000"]);
 }
 
@@ -234,7 +231,7 @@ fn a_failed_handshake_or_a_broken_frame_is_a_system_error() {
         Vec::new()
     });
     let bad = format!("(websocket:receive (websocket:connect \"ws://127.0.0.1:{port}/\"))");
-    assert_eq!(websocket(&bad), "3:1: not valid UTF-8: [:uint8 255]");
+    assert_eq!(websocket(&bad), "3:1: not valid UTF-8: [255]");
 }
 
 #[test]

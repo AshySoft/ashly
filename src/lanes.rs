@@ -101,6 +101,9 @@ fn element(lanes: Lanes, arguments: &[Value]) -> Element {
 
 pub(crate) fn rows(values: &Value) -> Result<Value, Fault> {
     let values: Vec<Value> = items(values).cloned().collect();
+    if let Some(any) = values.iter().find(|value| matches!(value, Value::Vector(vector) if vector.is_any())) {
+        return Err(Fault::NotANumber(culprit(any)));
+    }
     let rows = (0..length(&values)?).map(|at| {
         let row: Vec<Value> = values.iter().map(|value| lane(value, at)).collect();
         Value::listed(row)

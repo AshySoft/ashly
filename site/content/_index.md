@@ -92,6 +92,15 @@ user> (= '(1 2) (list 1 2.0))
 true
 ```
 
+Brackets write a vector of what they hold without evaluating it, as `#()` does in Common Lisp. Clojure evaluates what its brackets hold, and in Ashly a backquote does that job:
+
+```ashly-repl
+user> (let ((hp 10)) [hp (* hp 2)])
+[hp (* hp 2)]
+user> (let ((hp 10)) `[,hp ,(* hp 2)])
+[10 20]
+```
+
 There are no fractions, so dividing two integers truncates. Integers grow as large as they need to:
 
 ```ashly-repl

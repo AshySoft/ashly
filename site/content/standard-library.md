@@ -245,7 +245,7 @@ user> (file:size "songs/elf.txt")
 user> (file:byte "songs/elf.txt" 0)
 69
 user> (file:read (fill :uint8 3) "songs/elf.txt" 0)
-[:uint8 69 108 102]
+[69 108 102]
 user> (join (map 'character #1))
 "Elf"
 ```
@@ -352,7 +352,7 @@ Fills the buffer, a `:uint8` [vector](@/core-reference.md#vectors), with the fil
 
 ```ashly
 (require (ashly file))                          ; true
-(file:read (fill :uint8 2) "songs/elf.txt" 1)   ; [:uint8 108 102]
+(file:read (fill :uint8 2) "songs/elf.txt" 1)   ; [108 102]
 (file:read (fill :uint8 2) "songs/elf.txt" 2)   ; error: no such byte in songs/elf.txt: 3
 (file:read [1 2] "songs/elf.txt" 0)             ; error: not of type (vector :uint8): [1 2]
 ```
@@ -367,7 +367,7 @@ Gives the file's byte at the position, an integer from 0 to 255, and makes no ve
 (fn word (byte at)
   (+ (call byte at) (* 256 (call byte (+ at 1)))))  ; word
 (word (partial 'file:byte "songs/elf.txt") 0)       ; 27_717
-(word (partial 'get [:uint8 69 108]) 0)             ; 27_717
+(word (partial 'get (vector :uint8 69 108)) 0)      ; 27_717
 (file:byte "songs/elf.txt" 3)                       ; error: no such byte in songs/elf.txt: 3
 ```
 
@@ -532,9 +532,9 @@ Makes the file the size given in bytes, cutting off the bytes past it or adding 
 ```ashly
 (require (ashly file))                           ; true
 (file:resize "songs/elf.txt" 2)                  ; "songs/elf.txt"
-(file:read (fill :uint8 2) "songs/elf.txt" 0)    ; [:uint8 69 108]
+(file:read (fill :uint8 2) "songs/elf.txt" 0)    ; [69 108]
 (file:resize "songs/elf.txt" 4)                  ; "songs/elf.txt"
-(file:read (fill :uint8 4) "songs/elf.txt" 0)    ; [:uint8 69 108 0 0]
+(file:read (fill :uint8 4) "songs/elf.txt" 0)    ; [69 108 0 0]
 (file:resize "songs/elf.txt" -1)                 ; error: below 0: -1
 ```
 
@@ -652,9 +652,9 @@ The URL starts with `http:` or `https:`, and `https:` is encrypted with [`net:tl
 `http:text` reads the rest of the response's body as a string, and `http:lines` as a stream of lines, each without the `\n` or `\r\n` that ends it. Bytes in the body that aren't UTF-8 are an error.
 
 ```ashly
-(require (ashly http))                                    ; true
-(http:text {:body (stream (list "Elf " [:uint8 75 105 110 103]))})            ; "Elf King"
-(collect (http:lines {:body (stream (list "Elf" (vector :uint8 '(10 75)) "ing"))}))   ; ("Elf" "King")
+(require (ashly http))                                                                 ; true
+(http:text {:body (stream (list "Elf " (vector :uint8 75 105 110 103)))})              ; "Elf King"
+(collect (http:lines {:body (stream (list "Elf" (vector :uint8 '(10 75)...) "ing"))})) ; ("Elf" "King")
 ```
 
 ### `(http:serve host port handler)` {#http-serve}
@@ -820,7 +820,7 @@ served
 user> (net:write client "ping")
 "ping"
 user> (net:read served 10)
-[:uint8 112 105 110 103]
+[112 105 110 103]
 user> (type served)
 :socket
 ```
@@ -917,9 +917,9 @@ Waits until at least one byte has arrived and gives a `:uint8` vector of the byt
 (const served (net:accept server))                                     ; served
 (net:write client "abc")                                               ; "abc"
 (net:close client)                                                     ; ()
-(net:read served 2)                                                    ; [:uint8 97 98]
-(net:read served 10)                                                   ; [:uint8 99]
-(net:read served 10)                                                   ; [:uint8]
+(net:read served 2)                                                    ; [97 98]
+(net:read served 10)                                                   ; [99]
+(net:read served 10)                                                   ; []
 ```
 
 ### `(net:write socket data)` {#net-write}
@@ -930,7 +930,7 @@ Sends all of the data, a string as its UTF-8 bytes or a `:uint8` vector, and giv
 (require (ashly net))                                                  ; true
 (const server (net:listen "127.0.0.1" 0))                              ; server
 (const client (net:connect "127.0.0.1" (get (net:local server) :port)))  ; client
-(net:write client [:uint8 1 2 3])                                      ; [:uint8 1 2 3]
+(net:write client (vector :uint8 1 2 3))                               ; [1 2 3]
 (net:write client 3)                                                   ; error: not of type :string or (vector :uint8): 3
 ```
 
@@ -976,7 +976,7 @@ Sends the data, a string or a `:uint8` vector, as one packet to the host's port,
 (const a (net:udp "127.0.0.1" 0))                                     ; a
 (const b (net:udp "127.0.0.1" 0))                                     ; b
 (net:send a "ping" "127.0.0.1" (get (net:local b) :port))             ; "ping"
-(get (net:receive b 100) :data)                                       ; [:uint8 112 105 110 103]
+(get (net:receive b 100) :data)                                       ; [112 105 110 103]
 ```
 
 ### `(net:receive udp count)` {#net-receive}
@@ -989,7 +989,7 @@ Waits for the next packet and gives a table of its `:data`, a `:uint8` vector, a
 (const b (net:udp "127.0.0.1" 0))                                     ; b
 (net:send a "ping" "127.0.0.1" (get (net:local b) :port))             ; "ping"
 (const packet (net:receive b 2))                                      ; packet
-(get packet :data)                                                    ; [:uint8 112 105]
+(get packet :data)                                                    ; [112 105]
 (= (get packet :port) (get (net:local a) :port))                      ; true
 ```
 
@@ -1105,7 +1105,7 @@ Gives the rest of standard input as a `:uint8` vector of its bytes, reading on f
 
 ```ashly
 (require (ashly os))   ; true
-(os:input-bytes)       ; [:uint8]
+(os:input-bytes)       ; []
 (os:input-bytes 1)     ; error: wrong number of arguments: os:input-bytes
 ```
 
@@ -1510,11 +1510,11 @@ Gives an integer from the first to the last, both included, so a die roll is `(r
 Gives one element of a list or vector, each as likely as the others. An empty one is an error.
 
 ```ashly
-(require (ashly random))           ; true
-(const r (random:rng :seed 7))     ; r
-(random:nth r '(a b c))            ; a
-(random:nth r [:uint8 10 20 30])   ; 30
-(random:nth r ())                  ; error: nth of ()
+(require (ashly random))                ; true
+(const r (random:rng :seed 7))          ; r
+(random:nth r '(a b c))                 ; a
+(random:nth r (vector :uint8 10 20 30)) ; 30
+(random:nth r ())                       ; error: nth of ()
 ```
 
 ### `(random:shuffle rng sequence)` {#random-shuffle}
@@ -1522,11 +1522,11 @@ Gives one element of a list or vector, each as likely as the others. An empty on
 Gives the elements of a list or vector in a random order, every order as likely as any other, as a list or a vector of the same type. The one given is left as it was.
 
 ```ashly
-(require (ashly random))                ; true
-(const r (random:rng :seed 7))          ; r
-(random:shuffle r (list 1 2 3 4 5))     ; (1 4 5 3 2)
-(random:shuffle r [:uint8 1 2 3 4 5])   ; [:uint8 5 2 1 4 3]
-(random:shuffle r "abc")                ; error: not of type :sequence: "abc"
+(require (ashly random))                     ; true
+(const r (random:rng :seed 7))               ; r
+(random:shuffle r (list 1 2 3 4 5))          ; (1 4 5 3 2)
+(random:shuffle r (vector :uint8 1 2 3 4 5)) ; [5 2 1 4 3]
+(random:shuffle r "abc")                     ; error: not of type :sequence: "abc"
 ```
 
 ### `(random:jump rng)`<br>`(random:long-jump rng)` {#random-jump}

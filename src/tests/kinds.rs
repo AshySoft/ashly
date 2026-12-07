@@ -94,7 +94,7 @@ fn a_type_a_definition_cannot_name_is_a_definition_error() {
 #[test]
 fn the_readers_refusals_are_read_errors() {
     let past = format!("{}.0", "9".repeat(400));
-    for text in ["[1 2.0]", "[:uint8 300]", &past, "{a 1 a 2}", "{(1) 2}", "[]"] {
+    for text in ["[1 2", "]", &past, "{a 1 a 2}", "{(1) 2}"] {
         assert_eq!(kind(text), "read", "{text}");
     }
     assert_eq!(kind("(* float64-max (identity 2))"), "arithmetic");

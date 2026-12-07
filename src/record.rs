@@ -95,6 +95,7 @@ impl Type {
         let (align, depth) = match item {
             Item::Number(element) => (element.bytes(), 0),
             Item::Record(made_as) => (made_as.align, made_as.depth),
+            Item::Any => unreachable!("a field packs no vector of any values"),
         };
         let at = self.bytes.next_multiple_of(align);
         self.bytes = count.saturating_mul(item.bytes()).saturating_add(at);
@@ -210,6 +211,7 @@ impl Item {
         Ok(match self {
             Self::Number(element) => Written::Number(at, element.write(value)?, element.bytes()),
             Self::Record(made_as) => Written::Record(at, Rc::clone(inlined(value, made_as)?)),
+            Self::Any => unreachable!("a field packs no vector of any values"),
         })
     }
 }

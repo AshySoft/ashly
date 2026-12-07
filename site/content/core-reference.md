@@ -96,16 +96,16 @@ It also stands in the body of a `let` at the top of a script, where it closes ov
 (swap '(1 2))                  ; (2 1)
 (swap '(1 2 3))                ; error: does not match its pattern: (1 2 3)
 (swap [3 4])                   ; error: does not match its pattern: [3 4]
-(fn flip ([a b]) [b a])
+(fn flip ([a b]) `[,b ,a])
 (flip [3 4])                   ; [4 3]
 (fn tail ([_ more...]) more)
-(tail [:uint8 1 2 3])          ; [:uint8 2 3]
+(tail (vector :uint8 1 2 3))   ; [2 3]
 (fn named ({:name n}) n)
 (named {:name "elf" :hp 3})    ; "elf"
 (named {:hp 3})                ; error: does not match its pattern: {:hp 3}
 ```
 
-A default is evaluated at each call that leaves its keyword out, and sees the parameters before it. A rest parameter and keyword parameters never stand in one list. A list in place of a name is a pattern. It is written as a parameter list is and matches a list as the parameters match a call's arguments. A rest in it is a list. A pattern in brackets matches a vector instead, and holds only names and a rest, which is a vector of the same type. Neither matches the other's kind. A pattern in braces is written as a table is, with a name or a pattern under each key, and takes a table or a [record](#records) apart by key. It ignores other keys, and a key it names that is missing is an error. `_` is a name for what you do not need, and may be used any number of times.
+A default is evaluated at each call that leaves its keyword out, and sees the parameters before it. A rest parameter and keyword parameters never stand in one list. A list in place of a name is a pattern. It is written as a parameter list is and matches a list as the parameters match a call's arguments. A rest in it is a list. A pattern in brackets matches a vector instead, and holds names, patterns and a rest, which is a vector of the same type, but no keyword parameters. Neither matches the other's kind. A pattern in braces is written as a table is, with a name or a pattern under each key, and takes a table or a [record](#records) apart by key. It ignores other keys, and a key it names that is missing is an error. `_` is a name for what you do not need, and may be used any number of times.
 
 ### `(method name (parameter...) form more...)` {#method}
 
@@ -140,7 +140,7 @@ A number is chosen by `:int`, `:float` or `:number`. An integer's width, such as
 ```ashly
 (method size ([n :int]) 'whole)                 ; size
 (method size ([n (vector :uint8)]) 'bytes)      ; size
-(list (size 300) (size [:uint8 1 2]))           ; (whole bytes)
+(list (size 300) (size (vector :uint8 1 2)))    ; (whole bytes)
 (method area ([[w h] :vector]) (* w h))         ; area
 (area [3 4])                                    ; 12
 (method size ([n :uint8]) 'small)               ; error: no method or group goes by an integer's size: :uint8, write :int
@@ -277,7 +277,7 @@ Defining one of core's names is an error, so a file that wants one for its own [
   (if 1 2))                               ; (1 2)
 ```
 
-Special and defining forms are core's names too, and a local function of [`flet`](#flet) hides one only inside the `flet`. A quote, a backquote and brackets always mean core's forms, whatever the file shadows.
+Special and defining forms are core's names too, and a local function of [`flet`](#flet) hides one only inside the `flet`. A quote and a backquote always mean core's forms, whatever the file shadows.
 
 ## Variables {#binding}
 
@@ -433,7 +433,7 @@ Calls a function held in a variable, or one named by a symbol, as `'first` or `'
 
 ### `value...` in a call {#spread}
 
-The dots are written in the call itself. An argument followed by `...` has to be a sequence or a table, and the call is the one with its elements written out, or a table's keys and values in its order. Any number of arguments can be spread, and a table of keywords spread into a call gives its keyword arguments. A [vector's](#vector-literal) literal and `,@` take sequences alone. Only a function's call and the literal of a [vector](#vector-literal) spread: any other special form refuses the `...`, and a macro is given it as it stands.
+The dots are written in the call itself. An argument followed by `...` has to be a sequence or a table, and the call is the one with its elements written out, or a table's keys and values in its order. Any number of arguments can be spread, and a table of keywords spread into a call gives its keyword arguments. `,@` in a [template](#backquote) takes sequences alone. Only a function's call spreads: a special form refuses the `...`, and a macro is given it as it stands. In [brackets](#vector-literal) the `...` is a symbol like any other.
 
 ```ashly
 (list 1 '(2 3)... 4)                ; (1 2 3 4)
@@ -583,7 +583,7 @@ Macro. Runs the forms of the first clause holding a type the key is of, as [`typ
 (typecase "elf" ((:symbol :string) 'name) (:number 'number))  ; name
 (typecase 2.5 ((:symbol :string) 'name) (:number 'number))    ; number
 (typecase 300 (:uint8 'byte) (:uint16 'word))                 ; word
-(typecase [:uint8 1] ((vector :uint8) 'bytes))                ; bytes
+(typecase (vector :uint8 1) ((vector :uint8) 'bytes))         ; bytes
 (record rgb (r :uint8))                                       ; rgb
 (typecase (rgb :r 5) (rgb 'color) (:number 'number))          ; color
 (typecase 'elf (:string 'text))                               ; error: no typecase for: elf
@@ -829,14 +829,14 @@ true
 Compares values of any kind, different kinds never being equal. Lists are equal when their elements are, as vectors are whatever their types, tables when they hold the same keys with equal values, in any order, and [records](#record) of one type when their fields are. Numbers compare by value, integers with floats included, strings compare with case, and a function is equal only to itself.
 
 ```ashly
-(= 1 1.0)                ; true
-(= 1 1 2)                ; false
-(= '(1 (2)) '(1 (2)))    ; true
-(= {a 1 b 2} {b 2 a 1})  ; true
-(= [1 2] [:uint8 1 2])   ; true
-(= [1 2] '(1 2))         ; false
-(= "Elf" "elf")          ; false
-(= 1 'a)                 ; false
+(= 1 1.0)                     ; true
+(= 1 1 2)                     ; false
+(= '(1 (2)) '(1 (2)))         ; true
+(= {a 1 b 2} {b 2 a 1})       ; true
+(= [1 2] (vector :uint8 1 2)) ; true
+(= [1 2] '(1 2))              ; false
+(= "Elf" "elf")               ; false
+(= 1 'a)                      ; false
 ```
 
 ### `(~= x y :rel 0.000001 :abs 0.000001)` {#~=}
@@ -849,7 +849,7 @@ Tells whether two numbers are no further apart than `:abs`, or than `:rel` times
 (~= (- (* 3 0.1) 0.3) 0)                 ; true
 (~= 1 1.0001)                            ; false
 (~= 1 1.0001 :rel 0.001)                 ; true
-(~= [(+ 0.1 0.2)] [0.3])                 ; true
+(~= (+ [0.1] 0.2) [0.3])                 ; true
 (~= (pow 2 2000) (+ (pow 2 2000) 1))     ; true
 (~= 1 (pow 2 2000))                      ; false
 ```
@@ -1354,7 +1354,7 @@ Of an integer it gives the narrowest width that holds it, keeping its sign: `:ui
 (type (pow 2 63))                                          ; :bigint
 (type ())                                                  ; :list
 (type 1.5f)                                                ; :float32
-(type [:uint8 1 2])                                        ; (vector :uint8)
+(type (vector :uint8 1 2))                                 ; (vector :uint8)
 (case (type 2.5) ((:float64 :uint8) 'number) (:string 'text))  ; number
 (case (type 'elf) (:string 'text))                         ; error: no case for: :symbol
 ```
@@ -1408,7 +1408,7 @@ Gives a list of the types and groups put in a group directly, sorted by how they
 (record gray (v :uint8))     ; gray
 (type-group pixel rgb gray)  ; pixel
 (group-types 'pixel)         ; (gray rgb)
-(group-types :vector)        ; ((vector :float32) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8) (vector gray) (vector rgb))
+(group-types :vector)        ; ((vector :any) (vector :float32) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8) (vector gray) (vector rgb))
 (group-types :list)          ; error: not a type group: :list
 ```
 
@@ -1438,7 +1438,7 @@ Tells whether a name, written as [`type?`](#type?) takes one, is a group, core's
   (if (type-group? name)
       (chain (map 'leaves (group-types name)))
       (list name)))      ; leaves
-(leaves :sequence)       ; (:list (vector :float32) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8) (vector rgb))
+(leaves :sequence)       ; (:list (vector :any) (vector :float32) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8) (vector rgb))
 ```
 
 Another module's group is joined by writing it with that module's name, so `(type-group their:pixel gray)` puts your type where their functions look. Core's groups are not joined, since a function written for them would meet types it was never written for. What a file puts in groups is replaced when it is loaded again.
@@ -1840,16 +1840,16 @@ Gives a list back as it is, and a list of any other value.
 
 ### `(append sequence value...)` {#append}
 
-Adds each value as one element at the end of a list, or as a number at the end of a vector, which keeps its type. The elements of another are added by [spreading](#spread) it, and a list of lists is joined by [`chain`](#chain).
+Adds each value as one element at the end of a list or a vector, which keeps its type, so a vector of numbers takes numbers alone. The elements of another are added by [spreading](#spread) it, and a list of lists is joined by [`chain`](#chain).
 
 ```ashly
-(append '(a b) 'c)          ; (a b c)
-(append '(a) '(b c))        ; (a (b c))
-(append '(a) '(b c)... 'd)  ; (a b c d)
-(append [:uint8 1 2] 3)     ; [:uint8 1 2 3]
-(append [1] [2 3]...)       ; [1 2 3]
-(append [1] [2 3])          ; error: not of type :number: [2 3]
-(append {a 1} 'b)           ; error: not of type :sequence: {a 1}
+(append '(a b) 'c)             ; (a b c)
+(append '(a) '(b c))           ; (a (b c))
+(append '(a) '(b c)... 'd)     ; (a b c d)
+(append (vector :uint8 1 2) 3) ; [1 2 3]
+(append [1] [2 3]...)          ; [1 2 3]
+(append [1] [2 3])             ; error: not of type :number: [2 3]
+(append {a 1} 'b)              ; error: not of type :sequence: {a 1}
 ```
 
 ### `(nth sequence index)` {#nth}
@@ -1933,7 +1933,7 @@ Keeps the first of the items equal to each other, in their order, of a list, a v
 
 ```ashly
 (distinct '(1 2 1 (3) (3)))                           ; (1 2 (3))
-(distinct [:uint8 3 1 3])                             ; [:uint8 3 1]
+(distinct (vector :uint8 3 1 3))                      ; [3 1]
 (collect (take (distinct (cycle '(a b a c))) 3))      ; (a b c)
 ```
 
@@ -2168,7 +2168,7 @@ Nothing runs until an item is asked for, so a stream can go on forever, and it c
 A chain of series functions begun with a stream gives a stream at each step, so no list is made between the steps. [`collect`](#collect) at its end makes the list, vector or table you ask for. Each item then goes through every step as it is asked for, which saves the memory of the lists between steps but takes longer than going over lists.
 
 ```ashly
-(collect (map (fn (x) (* x x)) (filter 'odd? (stream 10))) :as [:int64])  ; [1 9 25 49 81]
+(collect (map (fn (x) (* x x)) (filter 'odd? (stream 10))) :as (vector :int64)) ; [1 9 25 49 81]
 ```
 
 ### `(stream source)` {#stream}
@@ -2185,15 +2185,15 @@ Makes a stream from a function of one argument, or from a [series](#series), giv
 
 ### `(collect series :as ())` {#collect}
 
-Gives a list of a series' items, or a [vector](#vectors) or a [table](#mappings) of them when `:as` is an empty one. A vector takes the type of the one given, as `[:uint8]` or `['pixel]` for [records](#record-vectors), and its items go in as [`append`](#append) adds them. A table takes `(key value)` lists, as going over a table gives them, and a later key's value replaces an earlier one's. A series already of that kind is given back as it is. To gather from a stream that never ends, [`take`](#take) as many items as you want first, since `take` asks a stream for no more.
+Gives a list of a series' items, or a [vector](#vectors) or a [table](#mappings) of them when `:as` is an empty one. A vector takes the type of the one given, as `(vector :uint8)` or `(vector 'pixel)` for [records](#record-vectors), and its items go in as [`append`](#append) adds them. `[]` gathers them into a vector of `:any`. A table takes `(key value)` lists, as going over a table gives them, and a later key's value replaces an earlier one's. A series already of that kind is given back as it is. To gather from a stream that never ends, [`take`](#take) as many items as you want first, since `take` asks a stream for no more.
 
 ```ashly
-(collect (map 'abs (stream '(-1 2 -3))))         ; (1 2 3)
-(collect 3)                                      ; (0 1 2)
-(collect (take (stream (always 0)) 2))           ; (0 0)
-(collect (take (repeat 0) 4) :as [:uint8])       ; [:uint8 0 0 0 0]
-(collect (zip '(a b a) '(1 2 3)) :as {})         ; {a 3 b 2}
-(collect '(1 2) :as [1 2])                       ; error: not empty: [1 2]
+(collect (map 'abs (stream '(-1 2 -3))))          ; (1 2 3)
+(collect 3)                                       ; (0 1 2)
+(collect (take (stream (always 0)) 2))            ; (0 0)
+(collect (take (repeat 0) 4) :as (vector :uint8)) ; [0 0 0 0]
+(collect (zip '(a b a) '(1 2 3)) :as {})          ; {a 3 b 2}
+(collect '(1 2) :as [1 2])                        ; error: not empty: [1 2]
 ```
 
 ### `(next stream)` {#next}
@@ -2309,7 +2309,7 @@ Takes keys and values in turn. A key given twice takes its last value.
 
 Takes what [`get`](#get) does and gives it with the value under the key, which takes the place it had or else the last. It is what [`with`](#with) gives for a mapping of that key alone, so a list keeps each key once. `()` is an error, as a list of no shape.
 
-A record's keys are its fields' names as keywords, such as `:hp`, and no others. A vector's positions are its keys, and its values are numbers. A vector put into one has its numbers go one after another from the position on, so with [`slice`](#slice) it copies any part of one into another. The positions have to be there, and [`append`](#append) adds to the end.
+A record's keys are its fields' names as keywords, such as `:hp`, and no others. A vector's positions are its keys. A vector of `:any` takes any value at one, another vector included, and a vector of numbers takes numbers. A vector put into one of numbers has its numbers go one after another from the position on, so with [`slice`](#slice) it copies any part of one into another. The positions have to be there, and [`append`](#append) adds to the end.
 
 The value is the last argument. With more than one key, it is put in what the keys before the last lead to, which have to be there, and the whole is given with that changed.
 
@@ -2326,7 +2326,7 @@ What is given stays as it was. When nothing else holds a table, a vector or a re
 (put [0 0 0] 1 (slice [5 6 7 8] :from 2))  ; [0 7 8]
 (let ((v [1 2])) (list (put v 0 9) v))     ; ([9 2] [1 2])
 (put [1 2] 2 9)                            ; error: no such element: 2
-(put [:uint8 1] 0 300)                     ; error: out of range for uint8: 300
+(put (vector :uint8 1) 0 300)              ; error: out of range for uint8: 300
 (put {a 1} 'z 'b 9)                        ; error: no such key: z
 ```
 
@@ -2428,30 +2428,28 @@ Take a mapping or a record and give one element for each entry, in order. A list
 
 ## Vectors {#vectors}
 
-A vector holds numbers of one type, packed in memory. Arithmetic takes whole vectors, and a vector keeps its type:
+A vector reaches each element by its position, as quickly at the end as at the start. A vector of numbers holds them packed in memory, all of one type, and arithmetic takes it whole. A vector of `:any` holds values of every kind, other vectors among them:
 
 ```ashly-repl
-user> (const v [:uint8 1 2 3])
+user> (const v (vector :uint8 1 2 3))
 v
 user> (* v 2)
-[:uint8 2 4 6]
+[2 4 6]
+user> (vector-type (* v 2))
+:uint8
 user> (nth v 1)
 2
-user> (vector :float64 '(1 2))
-[1.0 2.0]
+user> (const team ["Ann" :archer [3 4]])
+team
+user> (get team 2 0)
+3
 ```
 
-[`(vector-of element more...)`](#vector-literal)
-: A vector of the numbers or records
-
-[`[element more...]`](#vector-literal)
+[`[element...]`](#vector-literal)
 : A vector, written out
 
-[`[type element...]`](#vector-literal)
-: A vector of a type, written out
-
-[`(vector type series)`](#vector)
-: A vector of the items
+[`(vector type element...)`](#vector)
+: A vector of the elements
 
 [`(fill type n :with 0)`](#fill)
 : A vector of one value at every position
@@ -2462,41 +2460,41 @@ user> (vector :float64 '(1 2))
 [`(broadcast function value more...)`](#broadcast)
 : What the function gives at every position
 
-A vector holds numbers of one type and nothing else, each in as many bytes as the type has, or [records](#record-vectors) of one type. Reading one is as quick at the end as at the start, and [`put`](#put) and [`append`](#append) make a new one that shares what stays the same. It never changes once made.
+A vector of numbers holds them in as many bytes each as its type has, and nothing else. Its types are `:int8`, `:int16`, `:int32`, `:int64`, `:uint8`, `:uint16`, `:uint32`, `:uint64`, `:float32` and `:float64`. A number past a type's [limits](#limits) is an error, and [`uint8`](#uint8) and its kin wrap one beforehand. An integer put among floats becomes the nearest float of their type, and a `:float32` put among `:float64` floats becomes one. A `:float64` put among `:float32` floats is an error, as is a float put among integers. A vector can also hold [records](#record-vectors) of one type whose fields are numbers.
 
-The types are `:int8`, `:int16`, `:int32`, `:int64`, `:uint8`, `:uint16`, `:uint32`, `:uint64`, `:float32` and `:float64`. A number past a type's [limits](#limits) is an error, and [`uint8`](#uint8) and its kin wrap one beforehand. An integer put among floats becomes the nearest float of their type, and a `:float32` put among `:float64` floats becomes one. A `:float64` put among `:float32` floats is an error, as is a float put among integers.
+A vector of `:any` holds any value, a record of any type included. Arithmetic refuses it even when it holds numbers alone, and [`vector`](#vector) makes a vector of numbers from it.
 
-What gives the same kind as it is given, such as [`filter`](#filter), [`slice`](#slice) or [`sort`](#sort), gives a vector of the same type. [`map`](#map) gives a list.
+[`put`](#put) and [`append`](#append) make a new vector that shares what stays the same, and a vector never changes once made. What gives the same kind as it is given, such as [`filter`](#filter), [`slice`](#slice) or [`sort`](#sort), gives a vector of the same type. [`map`](#map) gives a list.
 
-### `(vector-of element more...)`<br>`[element more...]`<br>`[type element...]` {#vector-literal}
+### `[element...]` {#vector-literal}
 
-Special form. The elements are evaluated in order, and one followed by [`...`](#spread) is a sequence that spreads. Without a type, `:float64` floats make a vector of `:float64`, `:float32` ones one of `:float32`, integers one of `:int64` and [records](#record-vectors) one of their type. A type standing first is a keyword such as `:uint8`, or the quoted name of a record type, as [`vector`](#vector) takes it.
+Brackets are a vector of what they hold, as a quoted list is a list, and nothing in them is evaluated. Integers alone make a vector of `:int64`, `:float64` floats alone one of `:float64`, and `:float32` floats alone one of `:float32`. Anything else makes a vector of `:any`, empty brackets included.
 
-A literal without a type needs an element that does not spread, so it always has one to take its type from. `[]` and `[more...]` are errors before anything runs, and are written with their type, as `[:int64]` or `[:float64 more...]`. An empty vector prints with its type.
-
-Brackets holding only numbers are read as the vector itself. Others are read as a list, which a macro can take apart, as `'[x 2]` is `(vector-of x 2)`.
+A vector prints the same whatever its type, so `[1 2]` may be a vector of `:uint8`, and [`vector-type`](#vector-type) tells which. To build a vector from values you compute, write it as a [template](#backquote) or call [`vector`](#vector).
 
 ```ashly
-[1 2 3]                              ; [1 2 3]
-[:uint8 1 2]                         ; [:uint8 1 2]
-(let ((x 1.5)) [x (* x 2) 0.0])      ; [1.5 3.0 0.0]
-(let ((more '(2 3))) [1 more...])    ; [1 2 3]
-(let ((more ())) [:float64 more...]) ; [:float64]
-[1 2.5]                              ; error: not all of one kind: 2.5
-[]                                   ; error: no element to take its type from: [], write its type first
-(let ((more '(2 3))) [more...])      ; error: no element to take its type from: [more...], write its type first
+[1 2 3]                             ; [1 2 3]
+(vector-type [1 2 3])               ; :int64
+(vector-type [1 2.5])               ; :any
+["Ann" :archer [3 4]]               ; ["Ann" :archer [3 4]]
+(let ((x 1.5)) [x (* x 2)])         ; [x (* x 2)]
+(let ((x 1.5)) `[,x ,(* x 2)])      ; [1.5 3.0]
+(let ((more '(2 3))) `[1 ,@more])   ; [1 2 3]
+(vector-type [])                    ; :any
 ```
 
-### `(vector type series)` {#vector}
+### `(vector type element...)` {#vector}
 
-Makes a vector of a [series'](#series) items, such as another vector. A stream that never ends goes through [`take`](#take) first, as it does for [`collect`](#collect).
+Makes a vector of the type holding the elements. The type is `:any`, a type of numbers, or the quoted name of a [record type](#record-vectors). Each element goes in as [`append`](#append) adds one. To make a vector of a list's or another vector's elements, spread it with [`...`](#spread), and to make one of a [stream's](#streams) items, [`collect`](#collect) them.
 
 ```ashly
-(vector :uint8 '(1 2 3))                       ; [:uint8 1 2 3]
-(vector :float64 [1 2])                        ; [1.0 2.0]
-(vector :int16 4)                              ; [:int16 0 1 2 3]
-(vector :uint64 (take (stream (always 7)) 3))  ; [:uint64 7 7 7]
-(vector :int '(1))                             ; error: not a vector's type: :int
+(vector :uint8 1 2 3)                                       ; [1 2 3]
+(vector :float64 [1 2]...)                                  ; [1.0 2.0]
+(vector :any 'a [1 2])                                      ; [a [1 2]]
+(vector :int16)                                             ; []
+(collect (take (stream (always 7)) 3) :as (vector :uint64)) ; [7 7 7]
+(vector :uint8 300)                                         ; error: out of range for uint8: 300
+(vector :int 1)                                             ; error: not a vector's type: :int
 ```
 
 ### `(fill type n :with 0)` {#fill}
@@ -2504,10 +2502,11 @@ Makes a vector of a [series'](#series) items, such as another vector. A stream t
 Makes a vector of the type, `n` long, with `:with` at every position. The type is written as [`vector`](#vector) takes it, so the quoted name of a [record type](#record-vectors) makes a vector of its records, and `:with` is then one of them.
 
 ```ashly
-(fill :uint64 4)                    ; [:uint64 0 0 0 0]
-(fill :uint32 2 :with 0xff000000)   ; [:uint32 4_278_190_080 4_278_190_080]
+(fill :uint64 4)                    ; [0 0 0 0]
+(fill :uint32 2 :with 0xff000000)   ; [4_278_190_080 4_278_190_080]
 (fill :float64 3 :with 1)           ; [1.0 1.0 1.0]
-(fill :int8 0)                      ; [:int8]
+(fill :any 2 :with 'elf)            ; [elf elf]
+(fill :int8 0)                      ; []
 (fill :uint8 2 :with 300)           ; error: out of range for uint8: 300
 (fill :uint8 -1)                    ; error: count below 0: -1
 ```
@@ -2517,8 +2516,9 @@ Makes a vector of the type, `n` long, with `:with` at every position. The type i
 Gives the type of what it holds, as the keyword it is written with or the symbol of a [record's](#record-vectors) type. [`type`](#type) gives the vector's own type.
 
 ```ashly
-(vector-type [1 2])       ; :int64
-(vector-type [:uint8 1])  ; :uint8
+(vector-type [1 2])                ; :int64
+(vector-type (vector :uint8 1))    ; :uint8
+(vector-type ["a" 1])              ; :any
 ```
 
 ### Vectors in place of numbers {#vector-numbers}
@@ -2544,14 +2544,16 @@ A number past the type's limits is an error, except that the functions of [`/bit
 ```ashly
 (* [1 2 3] 0.5)                    ; [0.5 1.0 1.5]
 (int [1.5 -2.5])                   ; [1 -2]
-(uint8 [1 300])                    ; [:uint8 1 44]
-(+ [:uint8 200] [:uint8 100])      ; error: out of range for uint8: 300
-(uint8 [-1 256])                   ; [:uint8 255 0]
+(uint8 [1 300])                    ; [1 44]
+(+ (vector :uint8 200) 100)        ; error: out of range for uint8: 300
+(uint8 [-1 256])                   ; [255 0]
+(+ [1 2.5] 1)                      ; error: not of type :number: [1 2.5]
+(+ (vector :float64 [1 2.5]...) 1) ; [2.0 3.5]
 ```
 
 ### `(broadcast function value more...)` {#broadcast}
 
-Calls a function of your own once for each position of the vectors among the values, with what they hold there, and gives a vector of what it gives. Any other value is passed as it is each time. One value at least has to be a vector, and vectors have to be of one length. The result has the type a [literal](#vector-literal) of the numbers would have, and an empty one is of `:int64`.
+Calls a function of your own once for each position of the vectors among the values, with what they hold there, and gives a vector of what it gives. Any other value is passed as it is each time. One value at least has to be a vector of numbers or records, and vectors have to be of one length. Integer results make a vector of `:int64`, `:float64` floats one of `:float64`, `:float32` floats one of `:float32`, and records one of their type. An empty one is of `:int64`.
 
 ```ashly
 (broadcast (fn (x) (if (> x 0) 1 0)) [-2 5])                   ; [0 1]
@@ -2632,15 +2634,15 @@ A field with the type of a [vector](#vectors) holds a number of it, in as many b
   (rgb (vector :uint8 r g b))
   (palette (vector :uint8 4)))                           ; body
 (const sun (body :name "Sun" :id 1 :rgb [255 200 0]))    ; sun
-(get sun :rgb)                                           ; [:uint8 255 200 0]
+(get sun :rgb)                                           ; [255 200 0]
 (get sun :g)                                             ; 200
-(get (put sun :g 180) :rgb)                              ; [:uint8 255 180 0]
+(get (put sun :g 180) :rgb)                              ; [255 180 0]
 (get (put sun :at (+ (get sun :at) 1.5)) :y)             ; 1.5
 (get (body :name "Moon" :id 2 :r 9 :g 9 :b 9 :y 4) :at)  ; [0.0 4.0]
 (get sun :palette 3)                                     ; 0
 (keys sun)                                               ; (:name :id :at :rgb :palette)
 (put sun :id -1)                                         ; error: out of range for uint32: -1
-(get (body :name "Moon" :id 2 :r 9) :rgb)                ; [:uint8 9 0 0]
+(get (body :name "Moon" :id 2 :r 9) :rgb)                ; [9 0 0]
 (put sun :rgb [1 2])                                     ; error: lengths differ: 3 and 2
 ```
 
@@ -2650,23 +2652,23 @@ The numbers of a record are one block of bytes, laid out as C lays out a struct 
 
 ### Vectors of records {#record-vectors}
 
-The records of a type whose fields are all numbers can be held in a [vector](#vectors), as their bytes one after another. [Brackets](#vector-literal) around some make one, and brackets, [`vector`](#vector) and [`fill`](#fill) take the type's quoted name in place of a keyword. Such a vector works as one of numbers does, apart from arithmetic, and whatever reads it gets records.
+The records of a type whose fields are all numbers can be held in a [vector](#vectors), as their bytes one after another. [`vector`](#vector) and [`fill`](#fill) make one, taking the type's quoted name in place of a keyword. Such a vector works as one of numbers does, apart from arithmetic, and whatever reads it gets records. A [template](#backquote) of records makes a vector of `:any` holding them.
 
 ```ashly
 (record pixel
   (r :uint8)
   (g :uint8)
   (b :uint8))                                                           ; pixel
-(const image (vector 'pixel (map (fn (i) (pixel :r i :g 0 :b 9)) 2)))   ; image
-image                                                                   ; [pixel #[:r 0 :g 0 :b 9] #[:r 1 :g 0 :b 9]]
-(get image 1 :r)                                                        ; 1
-(put image 0 (pixel :r 5 :g 5 :b 5))                                    ; [pixel #[:r 5 :g 5 :b 5] #[:r 1 :g 0 :b 9]]
-(map (fn (p) (get p :b)) image)                                         ; (9 9)
-(vector-type image)                                                     ; pixel
-[(pixel :r 1 :g 2 :b 3)]                                                ; [pixel #[:r 1 :g 2 :b 3]]
-['pixel]                                                                ; [pixel]
-(fill 'pixel 2 :with (pixel :r 0 :g 0 :b 0))                            ; [pixel #[:r 0 :g 0 :b 0] #[:r 0 :g 0 :b 0]]
-(append image 5)                                                        ; error: not of type pixel: 5
+(const image (vector 'pixel (map (fn (i) (pixel :r i :g 0 :b 9)) 2)...))  ; image
+image                                                                      ; [#[pixel :r 0 :g 0 :b 9] #[pixel :r 1 :g 0 :b 9]]
+(get image 1 :r)                                                           ; 1
+(put image 0 (pixel :r 5 :g 5 :b 5))                                       ; [#[pixel :r 5 :g 5 :b 5] #[pixel :r 1 :g 0 :b 9]]
+(map (fn (p) (get p :b)) image)                                            ; (9 9)
+(vector-type image)                                                        ; pixel
+(vector 'pixel (pixel :r 1 :g 2 :b 3))                                     ; [#[pixel :r 1 :g 2 :b 3]]
+(vector-type `[,(pixel :r 1 :g 2 :b 3)])                                   ; :any
+(fill 'pixel 2 :with (pixel :r 0 :g 0 :b 0))                               ; [#[pixel :r 0 :g 0 :b 0] #[pixel :r 0 :g 0 :b 0]]
+(append image 5)                                                           ; error: not of type pixel: 5
 ```
 
 ### Records in records {#record-fields}
@@ -2708,7 +2710,7 @@ A field left out takes its type's zero: 0 of `:int`, `""` of `:string`, `()` of 
   (bag :list)
   (hp :number :default 10)
   (bytes (vector :uint8)))                ; hero
-(hero)                                    ; #[hero :name "" :level 0 :bag () :hp 10 :bytes [:uint8]]
+(hero)                                    ; #[hero :name "" :level 0 :bag () :hp 10 :bytes []]
 (hero :name 'ann)                         ; error: not of type :string: ann, in field :name
 (put (hero) :level 1.5)                   ; error: not of type :int: 1.5
 (record ghost (hp :number))               ; ghost
@@ -2980,11 +2982,12 @@ Special form. Gives the form without evaluating it.
 
 ### `(backquote form)`<br>`` `form ``<br>`,form`<br>`,@form` {#backquote}
 
-Special form. Gives the form as data, except that each `,form` in it is evaluated and each `,@form` is evaluated to a sequence whose elements stand in its place.
+Special form. Gives the form as data, except that each `,form` in it is evaluated and each `,@form` is evaluated to a sequence whose elements stand in its place. Brackets holding a comma give a vector of `:any`, whatever is filled in.
 
 ```ashly
 `(1 ,(+ 1 1) ,@'(3 4))       ; (1 2 3 4)
 (let ((x 'elf)) `{name ,x})  ; {name elf}
+(let ((x 'elf)) `[,x 2])     ; [elf 2]
 `(a ,@1)                     ; error: not of type :sequence: 1
 ```
 

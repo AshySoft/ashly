@@ -679,13 +679,13 @@ mod tests {
     #[cfg(unix)]
     fn not_text() -> (impl Fn() -> OsString, &'static str) {
         let word = || std::os::unix::ffi::OsStringExt::from_vec(b"Bj\xf6rk".to_vec());
-        (word, "[:uint8 66 106 246 114 107]")
+        (word, "[66 106 246 114 107]")
     }
 
     #[cfg(windows)]
     fn not_text() -> (impl Fn() -> OsString, &'static str) {
         let word = || std::os::windows::ffi::OsStringExt::from_wide(&[66, 106, 0xD800, 114, 107]);
-        (word, "[:uint16 66 106 55_296 114 107]")
+        (word, "[66 106 55_296 114 107]")
     }
 
     #[test]

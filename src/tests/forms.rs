@@ -233,7 +233,7 @@ fn the_as_name_reaches_a_special_form_the_module_shadows() {
 
 #[test]
 fn reader_syntax_means_cores_forms_whatever_the_module_shadows() {
-    let text = "(shadow (quote backquote vector-of) :as base) (macro quote (x) 9) (macro backquote (x) 8)
+    let text = "(shadow (quote backquote) :as base) (macro quote (x) 9) (macro backquote (x) 8)
         (fn vector-of (x) 7) (macro m (x) `(list ',x [,x 2]))";
     assert_eq!(
         load(&format!("{text} (list 'a `(b ,(+ 1 1)) [1 2] (quote q) (backquote q) (vector-of 1) (m 3) (expand ''x))")),

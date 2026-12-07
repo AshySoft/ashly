@@ -11,7 +11,7 @@ fn widest(text: &str) -> usize {
 
 #[test]
 fn a_value_that_fits_stands_on_one_line() {
-    assert_eq!(shown("(list 1 \"a\" {b 2} [:uint8 3] ''(c d))"), "(1 \"a\" {b 2} [:uint8 3] '(c d))");
+    assert_eq!(shown("(list 1 \"a\" {b 2} (vector :uint8 3) ''(c d))"), "(1 \"a\" {b 2} [3] '(c d))");
 }
 
 #[test]

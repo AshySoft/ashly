@@ -193,7 +193,7 @@ fn distinct_of_a_stream_gives_a_stream_of_the_items_not_given_before() {
         ("(collect (take (distinct (cycle '(1 2 3))) 3))", "(1 2 3)"),
         ("(let ((asked 0)) (list (next (distinct (produce (begin (set asked (+ asked 1)) 7)))) asked))", "(7 1)"),
         (
-            "(collect (distinct (map (fn (x) (mod x 1000)) (stream 30000))) :as [:int64])",
+            "(collect (distinct (map (fn (x) (mod x 1000)) (stream 30000))) :as (vector :int64))",
             &format!("[{}]", (0..1000).map(digits).collect::<Vec<_>>().join(" ")),
         ),
         ("(distinct \"aab\")", "1:1: not of type :sequence: \"aab\""),
@@ -509,8 +509,8 @@ fn repeat_gives_a_stream_of_its_value_without_end() {
         "((0 0 0) ((a b) (a b)) ({a 1}) ())"
     );
     assert_eq!(
-        load("(list (repeat 'a) (collect (zip '(x y) (repeat 0))) (vector :uint8 (take (repeat 7) 2)))"),
-        "(#[stream in repeat] ((x 0) (y 0)) [:uint8 7 7])"
+        load("(list (repeat 'a) (collect (zip '(x y) (repeat 0))) (collect (take (repeat 7) 2) :as (vector :uint8)))"),
+        "(#[stream in repeat] ((x 0) (y 0)) [7 7])"
     );
     assert_eq!(load(&format!("(length (collect (take (repeat 'a) {LONG})))")), digits(LONG));
     for (call, error) in

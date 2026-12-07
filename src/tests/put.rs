@@ -13,16 +13,16 @@ fn each(cases: &[(&str, &str)]) {
 fn put_gives_a_vector_with_a_number_at_a_position() {
     each(&[
         (
-            "(list (put [1 2 3] 0 9) (put [1 2 3] 2 -1) (put [:uint8 1] 0 255) (put [1.5] 0 2))",
-            "([9 2 3] [1 2 -1] [:uint8 255] [2.0])",
+            "(list (put [1 2 3] 0 9) (put [1 2 3] 2 -1) (put (vector :uint8 1) 0 255) (put [1.5] 0 2))",
+            "([9 2 3] [1 2 -1] [255] [2.0])",
         ),
         ("(put [1 2] 2 5)", "1:1: no such element: 2"),
         ("(put [1 2] -1 5)", "1:1: no such element: -1"),
         ("(put [1 2] 'a 5)", "1:1: not of type :int: a"),
         ("(put [1 2] 0 'a)", "1:1: not of type :number: a"),
         ("(put [1 2] 0 2.5)", "1:1: not of type :int: 2.5"),
-        ("(put [:uint8 1] 0 300)", "1:1: out of range for uint8: 300"),
-        ("(put [:int64] 0 1)", "1:1: no such element: 0"),
+        ("(put (vector :uint8 1) 0 300)", "1:1: out of range for uint8: 300"),
+        ("(put (vector :int64) 0 1)", "1:1: no such element: 0"),
     ]);
 }
 
@@ -102,19 +102,25 @@ fn a_holder_one_branch_leaves_unread_is_whole_where_another_reads_it() {
 fn accumulating_gives_what_copying_would() {
     each(&[
         (
-            "(let ((v (vector :int64 2000))) (for (i 2000) (set v (put v i (* i i)))) (= v (vector :int64 (map (fn (i) (* i i)) 2000))))",
+            "(let ((v (collect 2000 :as (vector :int64)))) (for (i 2000) (set v (put v i (* i i)))) (= v (vector :int64 (map (fn (i) (* i i)) 2000)...)))",
             "true",
         ),
-        ("(let ((v [:int64])) (for (i 2000) (set v (append v i))) (= v (vector :int64 2000)))", "true"),
+        (
+            "(let ((v (vector :int64))) (for (i 2000) (set v (append v i))) (= v (collect 2000 :as (vector :int64))))",
+            "true",
+        ),
         (
             "(let ((t {})) (for (i 50) (set t (put t (mod (* i 7) 50) i))) (list (length t) (get t 7) (get t 49)))",
             "(50 1 7)",
         ),
         (
-            "(fn filled (v n) (if (= n 0) v (filled (put v (- n 1) n) (- n 1)))) (filled (vector :int8 5) 5)",
-            "[:int8 1 2 3 4 5]",
+            "(fn filled (v n) (if (= n 0) v (filled (put v (- n 1) n) (- n 1)))) (filled (collect 5 :as (vector :int8)) 5)",
+            "[1 2 3 4 5]",
         ),
-        ("(let ((v (vector :int8 3))) (list (reduce (fn (v i) (put v i 7)) 3 v) v))", "([:int8 7 7 7] [:int8 0 1 2])"),
+        (
+            "(let ((v (collect 3 :as (vector :int8)))) (list (reduce (fn (v i) (put v i 7)) 3 v) v))",
+            "([7 7 7] [0 1 2])",
+        ),
         ("(let ((v [0 0])) (map (fn (i) (set v (put v i 5)) v) 2))", "([5 0] [5 5])"),
     ]);
 }
@@ -145,10 +151,13 @@ fn after_an_error(texts: &[&str; 3]) -> String {
 #[test]
 fn a_value_nothing_else_holds_is_written_over() {
     for (value, put) in [
-        ("(vector :int64 3000)", "(put v 500 7)"),
+        ("(collect 3000 :as (vector :int64))", "(put v 500 7)"),
         ("(table 'a 1)", "(put v 'a 2)"),
-        ("(vector :int8 9)", "(append v 1)"),
+        ("(collect 9 :as (vector :int8))", "(append v 1)"),
         ("(table 'a 1)", "(with v {b 2})"),
+        ("(collect 3000 :as [])", "(put v 500 'a)"),
+        ("(collect 40 :as [])", "(append v [1])"),
+        ("(fill :any 70 :with [1])", "(put v 69 0 2)"),
     ] {
         let mut interpreter = interpreter();
         let address = |value: Result<HostValue, _>| match value.map(HostValue::into_value) {
@@ -168,7 +177,7 @@ fn a_value_nothing_else_holds_is_written_over() {
 #[test]
 fn put_over_a_shared_vector_copies_only_the_way_to_its_element() {
     let mut interpreter = interpreter();
-    let long = interpreter.load("(const v (vector :int32 40000)) v");
+    let long = interpreter.load("(const v (collect 40000 :as (vector :int32))) v");
     assert_eq!(
         shown(interpreter.load(
             "(const w (put (put v 3 -1) 39999 -2)) (list (get w 3) (get w 39999) (get v 3) (get v 39999) (length w))"
@@ -177,6 +186,14 @@ fn put_over_a_shared_vector_copies_only_the_way_to_its_element() {
     );
     assert_eq!(shown(interpreter.load("(= w (put (put v 39999 -2) 3 -1))")), "true");
     drop(long);
+    let long = interpreter.load("(const a (collect 40000 :as [])) a");
+    assert_eq!(
+        shown(interpreter.load(
+            "(const b (put (put a 3 'x) 39999 [1])) (list (get b 3) (get b 39999) (get a 3) (get a 39999) (length b))"
+        )),
+        "(x [1] 3 39_999 40_000)"
+    );
+    drop(long);
 }
 
 #[test]
@@ -184,12 +201,12 @@ fn put_of_a_vector_puts_its_numbers_one_after_another() {
     each(&[
         ("(list (put [1 2 3 4 5] 2 [42 43]) (put [1 2] 0 [3 4]) (put [1 2] 1 [9]))", "([1 2 42 43 5] [3 4] [1 9])"),
         (
-            "(list (put [1 2] 0 [:int64]) (put [1 2] 2 [:int64]) (put [:int64] 0 [:int64]) (put [1 2] 1 [:float64]))",
-            "([1 2] [1 2] [:int64] [1 2])",
+            "(list (put [1 2] 0 (vector :int64)) (put [1 2] 2 (vector :int64)) (put (vector :int64) 0 (vector :int64)) (put [1 2] 1 (vector :float64)))",
+            "([1 2] [1 2] [] [1 2])",
         ),
         (
-            "(list (put [:uint8 1 2 3] 1 [8 9]) (put [1.5 2.5] 0 [1 2]) (put [:int32 1 2] 0 [:uint64 7]))",
-            "([:uint8 1 8 9] [1.0 2.0] [:int32 7 2])",
+            "(list (put (vector :uint8 1 2 3) 1 [8 9]) (put [1.5 2.5] 0 [1 2]) (put (vector :int32 1 2) 0 (vector :uint64 7)))",
+            "([1 8 9] [1.0 2.0] [7 2])",
         ),
         (
             "(let ((v [1 2 3 4 5])) (list (put v 1 (slice v :to 3)) (put v 0 (drop v 2)) (put v 0 v) v))",
@@ -197,10 +214,10 @@ fn put_of_a_vector_puts_its_numbers_one_after_another() {
         ),
         ("(let ((v [1 2 3 4 5])) (set v (put v 2 (+ (slice v :from 2 :to 5) 100))) v)", "[1 2 103 104 105]"),
         ("(put [1 2 3 4 5] 4 [42 43])", "1:1: no such element: 5"),
-        ("(put [1 2] 3 [:int64])", "1:1: no such element: 3"),
+        ("(put [1 2] 3 (vector :int64))", "1:1: no such element: 3"),
         ("(put [1 2] -1 [5])", "1:1: no such element: -1"),
         ("(put [1 2] 'a [5])", "1:1: not of type :int: a"),
-        ("(put [:uint8 1 2] 0 [300])", "1:1: out of range for uint8: 300"),
+        ("(put (vector :uint8 1 2) 0 [300])", "1:1: out of range for uint8: 300"),
         ("(put [1 2] 0 [2.5])", "1:1: not of type :int: 2.5"),
         ("(put [1 2] 0 '(5))", "1:1: not of type :number: (5)"),
         ("(put {a 1} 'a [1 2])", "{a [1 2]}"),
@@ -211,7 +228,7 @@ fn put_of_a_vector_puts_its_numbers_one_after_another() {
 fn put_of_a_long_vector_reaches_across_leaves() {
     each(&[
         (
-            "(let ((v (vector :int16 30000)) (w (put v 1000 (vector :int16 20000)))) (list (get w 999) (get w 1000) (get w 20999) (get w 21000) (get v 1000)))",
+            "(let ((v (collect 30000 :as (vector :int16))) (w (put v 1000 (collect 20000 :as (vector :int16))))) (list (get w 999) (get w 1000) (get w 20999) (get w 21000) (get v 1000)))",
             "(999 0 19_999 21_000 1_000)",
         ),
         (
@@ -219,12 +236,12 @@ fn put_of_a_long_vector_reaches_across_leaves() {
             "true",
         ),
         (
-            "(let ((v (vector :int64 3000))) (every? (fn (n) (= (append (slice v :to n) (slice v :from n)...) v)) (range 0 3000 :by 16)))",
+            "(let ((v (collect 3000 :as (vector :int64)))) (every? (fn (n) (= (append (slice v :to n) (slice v :from n)...) v)) (range 0 3000 :by 16)))",
             "true",
         ),
         (
-            "(list (length (vector :uint8 (take (cycle [1 2 3]) 3000))) (slice [1 2] :from 5) (slice [1 2 3] :from 2 :to 1))",
-            "(3_000 [:int64] [:int64])",
+            "(list (length (collect (take (cycle [1 2 3]) 3000) :as (vector :uint8))) (slice [1 2] :from 5) (slice [1 2 3] :from 2 :to 1))",
+            "(3_000 [] [])",
         ),
     ]);
 }
@@ -237,8 +254,8 @@ fn put_nth_gives_a_list_or_a_vector_with_a_value_at_a_position() {
             "((a x c) ((1 2) b c) (a b ()) ([1]))",
         ),
         (
-            "(list (put-nth [1 2 3] 1 9) (put-nth [1 2 3] 1 [8 9]) (put-nth [:uint8 1] 0 2))",
-            "([1 9 3] [1 8 9] [:uint8 2])",
+            "(list (put-nth [1 2 3] 1 9) (put-nth [1 2 3] 1 [8 9]) (put-nth (vector :uint8 1) 0 2))",
+            "([1 9 3] [1 8 9] [2])",
         ),
         (
             "(let ((l '(a b c)) (m l)) (list (put-nth l 1 'x) l m (rest (put-nth l 0 'y))))",

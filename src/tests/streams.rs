@@ -139,16 +139,16 @@ fn collect_gives_a_list_of_a_series_items() {
 fn collect_makes_a_vector_or_a_table_as_its_as_says() {
     each(&[
         (
-            "(list (collect (counter 3) :as ()) (collect (counter 3) :as [:uint8]) (collect 3 :as [:float64]))",
-            "((1 2 3) [:uint8 1 2 3] [0.0 1.0 2.0])",
+            "(list (collect (counter 3) :as ()) (collect (counter 3) :as (vector :uint8)) (collect 3 :as (vector :float64)))",
+            "((1 2 3) [1 2 3] [0.0 1.0 2.0])",
         ),
         ("(collect (zip '(a b a) (counter 3)) :as {})", "{a 3 b 2}"),
         (
-            "(let ((v [:uint8 1 2]) (t {a 1})) (list (collect v :as [:uint8]) (collect v :as [:int64]) (collect t :as {})))",
-            "([:uint8 1 2] [1 2] {a 1})",
+            "(let ((v (vector :uint8 1 2)) (t {a 1})) (list (collect v :as (vector :uint8)) (collect v :as (vector :int64)) (collect t :as {})))",
+            "([1 2] [1 2] {a 1})",
         ),
-        ("(record px (r :uint8)) (collect (list (px :r 1) (px :r 2)) :as ['px])", "[px #[:r 1] #[:r 2]]"),
-        ("(length (collect (take (stream (always 0)) 20000) :as [:uint8]))", "20_000"),
+        ("(record px (r :uint8)) (collect (list (px :r 1) (px :r 2)) :as (vector 'px))", "[#[px :r 1] #[px :r 2]]"),
+        ("(length (collect (take (stream (always 0)) 20000) :as (vector :uint8)))", "20_000"),
     ]);
 }
 
@@ -159,7 +159,7 @@ fn collect_refuses_an_as_that_is_not_empty_or_of_another_kind() {
         ("(collect '(1 2) :as '(0))", "2:1: not empty: (0)"),
         ("(collect '(1 2) :as {a 1})", "2:1: not empty: {a 1}"),
         ("(collect '(1 2) :as \"\")", "2:1: not of type :sequence or :table: \"\""),
-        ("(collect '(1 300) :as [:uint8])", "2:1: out of range for uint8: 300"),
+        ("(collect '(1 300) :as (vector :uint8))", "2:1: out of range for uint8: 300"),
         ("(collect '((a 1) b) :as {})", "2:1: does not match its pattern: b"),
     ]);
 }
@@ -172,7 +172,7 @@ fn a_stream_of_a_series_steps_through_it_and_every_reader_shares_its_place() {
             "((\"h\" \"\u{e9}\" \"l\" \"l\" \"o\") ((a 1) (b 2)) (0 1 2) ())",
         ),
         (
-            "(let ((g (stream [:uint8 1 2 3 4 5]))) (list (next g) (call g 'end) (collect (take g 1)) (let ((seen ())) (for (x g) (set seen (cons x seen))) seen) (call g 'end)))",
+            "(let ((g (stream (vector :uint8 1 2 3 4 5)))) (list (next g) (call g 'end) (collect (take g 1)) (let ((seen ())) (for (x g) (set seen (cons x seen))) seen) (call g 'end)))",
             "(1 2 (3) (5 4) end)",
         ),
         ("(let ((g (stream '(1 2 3)))) (list (collect (zip '(a b) g)) (next g)))", "(((a 1) (b 2)) 3)"),
@@ -336,8 +336,8 @@ fn cycle_gives_an_endless_stream_of_a_series_items() {
         ("(list (stream? (cycle '(a))) (collect (take (cycle '(a b c)) 7)))", "(true (a b c a b c a))"),
         ("(collect (take (drop (cycle '(a b c d)) 1) 4))", "(b c d a)"),
         (
-            "(list (join (take (cycle \"élan\") 6)) (vector :uint8 (take (cycle [:uint8 1 2]) 3)))",
-            "(\"élanél\" [:uint8 1 2 1])",
+            "(list (join (take (cycle \"élan\") 6)) (collect (take (cycle (vector :uint8 1 2)) 3) :as (vector :uint8)))",
+            "(\"élanél\" [1 2 1])",
         ),
         (
             "(list (collect (take (cycle {a 1 b 2}) 3)) (collect (take (cycle 3) 7)))",
@@ -358,7 +358,7 @@ fn cycle_asks_a_stream_until_it_ends_and_goes_around_what_it_gave() {
 #[test]
 fn cycle_of_an_empty_series_has_ended() {
     assert_eq!(
-        load("(map 'collect (list (cycle ()) (cycle \"\") (cycle 0) (cycle [:uint8]) (cycle (stream 0))))"),
+        load("(map 'collect (list (cycle ()) (cycle \"\") (cycle 0) (cycle (vector :uint8)) (cycle (stream 0))))"),
         "(() () () () ())"
     );
 }

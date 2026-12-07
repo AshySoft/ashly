@@ -22,7 +22,7 @@ fn a_record_holds_records_of_numbers_inline() {
         ("(get bob :left)", "#[arm :length 1.0 :strength 5.0 :scars 1 :hand #[hand :fingers 1 :rings 0 :grip 1.5]]"),
         ("(get (get bob :right) :hand)", "#[hand :fingers 2 :rings 0 :grip 2.5]"),
         (
-            "(list (= (get bob :arms) (vector 'arm (map 'ar '(1 2)))) (= (get (get bob :arms) 1) (get bob :right)))",
+            "(list (= (get bob :arms) (vector 'arm (map 'ar '(1 2))...)) (= (get (get bob :arms) 1) (get bob :right)))",
             "(true true)",
         ),
         (
@@ -32,7 +32,7 @@ fn a_record_holds_records_of_numbers_inline() {
         ("(map 'type (values bob))", "(:string :uint8 (vector arm) :float64)"),
         ("(list (= bob (with bob {:right (ar 2)})) (= bob (with bob {:right (ar 3)})))", "(true false)"),
         (
-            "(record mat (m (vector hand c0 c1) :default (vector 'hand (list (hd 1) (hd 2))))) (get (get (mat :c1 (hd 9)) :m) 1)",
+            "(record mat (m (vector hand c0 c1) :default (vector 'hand (list (hd 1) (hd 2))...))) (get (get (mat :c1 (hd 9)) :m) 1)",
             "#[hand :fingers 9 :rings 0 :grip 9.5]",
         ),
         ("(record glove (worn hand) (n :default (get worn :fingers))) (get (glove :worn (hd 4)) :n)", "4"),
@@ -51,7 +51,7 @@ fn an_inlined_record_is_put_whole() {
             "(put bob :arms (ar 1))",
             "7:1: not of type :vector: #[arm :length 1.0 :strength 5.0 :scars 1 :hand #[hand :fingers 1 :rings 0 :grip 1.5]]",
         ),
-        ("(put bob :arms (vector 'arm (list (ar 1))))", "7:1: lengths differ: 2 and 1"),
+        ("(put bob :arms (vector 'arm (list (ar 1))...))", "7:1: lengths differ: 2 and 1"),
         ("(put bob :arms [1 2])", "7:1: not of type arm: 1"),
         ("(get (person :name 1 :height 1 :left (ar 1)) :right :hand :grip)", "0.0"),
         ("(person :name 1 :height 1 :left (ar 1) :right 2)", "7:1: not of type arm: 2, in field :right"),
@@ -168,7 +168,7 @@ fn gets_within_gets_give_what_each_alone_does() {
             "(get (get bob :arms) 1)",
             "#[arm :length 2.0 :strength 5.0 :scars 2 :hand #[hand :fingers 2 :rings 0 :grip 2.5]]",
         ),
-        ("(get (get (vector 'hand (map 'hd 3)) 2) :fingers)", "2"),
+        ("(get (get (vector 'hand (map 'hd 3)...) 2) :fingers)", "2"),
         ("(get (get {a '(b {c 5})} 'a) 'b)", "{c 5}"),
         ("(let ((k :left)) (get (get bob k) :scars))", "1"),
         ("(get (get (person :name {:x 4} :left (ar 1) :right (ar 2) :height 1) :name) :x)", "4"),
@@ -191,7 +191,7 @@ fn types_of_one_plain_name_are_told_apart_where_they_are_shown() {
     module(&mut interpreter, "main", text).unwrap();
     let mut shown = |form: &str| in_files(&shown(module(&mut interpreter, "main", &format!("{text}\n{form}"))));
     assert_eq!(shown("f"), "#[vec2f:vec2 :x 1.0]");
-    assert_eq!(shown("(vector 'vec2f:vec2 (list f f))"), "[vec2f:vec2 #[:x 1.0] #[:x 1.0]]");
+    assert_eq!(shown("(vector 'vec2f:vec2 (list f f)...)"), "[#[vec2f:vec2 :x 1.0] #[vec2f:vec2 :x 1.0]]");
     assert_eq!(shown("(line :start (vec2i:vec2 :x 2))"), "#[line :start #[vec2i:vec2 :x 2]]");
     let refused = "main.ash:2:1: not of type vec2i:vec2: #[vec2f:vec2 :x 1.0], in field :start";
     assert_eq!(shown("(line :start f)"), refused);
@@ -203,10 +203,10 @@ fn a_type_may_have_the_name_of_one_of_cores_operators() {
         (record ray (from vector) (ends (base:vector vector a b)))\n";
     for (form, shown) in [
         ("(vector :x 1 :y 2)", "#[vector :x 1.0 :y 2.0]"),
-        ("(list (base:vector :uint8 '(1 2)) [1 2 3])", "([:uint8 1 2] [1 2 3])"),
+        ("(list (base:vector :uint8 1 2) [1 2 3])", "([1 2] [1 2 3])"),
         ("(list (type (vector :x 1 :y 2)) (type [1 2]))", "(vector (base:vector :int64))"),
         ("(case (type (vector :x 1 :y 2)) (base:vector 'core) (vector 'own))", "own"),
-        ("(base:vector 'vector (list (vector :x 1 :y 2)))", "[vector #[:x 1.0 :y 2.0]]"),
+        ("(base:vector 'vector (vector :x 1 :y 2))", "[#[vector :x 1.0 :y 2.0]]"),
         ("(get (ray :from (vector :x 1 :y 2) :a (vector :x 3 :y 4) :b (vector :x 5 :y 6)) :b :x)", "5.0"),
         ("(list (vector? (vector :x 1 :y 2)) (vector? [1]) (broadcast (fn (n) (* n 2)) [1 2]))", "(false true [2 4])"),
     ] {

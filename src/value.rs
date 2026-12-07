@@ -17,7 +17,7 @@ use crate::modules::CORE;
 use crate::reader::DOTS;
 use crate::record::{Constructor, Record, Type};
 use crate::table::{Entry, Node, Table};
-use crate::vector::{ELEMENTS, Item, Vector};
+use crate::vector::{ANY, ELEMENTS, Element, Item, Vector};
 use crate::walk::Place;
 
 pub enum Value {
@@ -129,6 +129,7 @@ pub(crate) enum Pending {
     Record(Rc<Record>),
     Node(Rc<Node>),
     Entry(Rc<Entry>),
+    Vector(Rc<Vector>),
 }
 
 impl Clone for Value {
@@ -178,10 +179,16 @@ impl Value {
 
     #[inline]
     pub(crate) fn nests(&self) -> bool {
-        matches!(
-            self,
-            Self::Cons(_) | Self::Table(_) | Self::Record(_) | Self::Function(_) | Self::Comma(_) | Self::CommaAt(_)
-        )
+        match self {
+            Self::Cons(_)
+            | Self::Table(_)
+            | Self::Record(_)
+            | Self::Function(_)
+            | Self::Comma(_)
+            | Self::CommaAt(_) => true,
+            Self::Vector(vector) => vector.is_any(),
+            _ => false,
+        }
     }
 
     #[inline]
@@ -414,6 +421,7 @@ pub(crate) fn dismantle(release: impl FnOnce(&mut Vec<Pending>)) {
             Pending::Record(record) => last(record, |record| record.release(&mut pending)),
             Pending::Node(node) => last(node, |node| node.release(&mut pending)),
             Pending::Entry(entry) => last(entry, |entry| entry.release(&mut pending)),
+            Pending::Vector(vector) => last(vector, |vector| vector.release(&mut pending)),
         }
     }
 }
@@ -430,6 +438,7 @@ pub(crate) fn set_aside(value: Value, pending: &mut Vec<Pending>) {
         Value::Function(function) => pending.push(Pending::Function(function)),
         Value::Table(table) => pending.push(Pending::Table(table)),
         Value::Record(record) => pending.push(Pending::Record(record)),
+        Value::Vector(vector) if vector.is_any() => pending.push(Pending::Vector(vector)),
         flat => flat.release(),
     }
 }
@@ -475,12 +484,15 @@ impl Symbols {
         self.cores = TYPES.map(|name| self.keyword(name)).into();
         let vector = self.core("vector");
         self.vectors = ELEMENTS
-            .map(|element| {
-                let named = Symbol::fresh(&format!("(vector :{})", element.name()));
-                let written = [Value::Symbol(vector.clone()), Value::Keyword(self.keyword(element.name()))];
+            .map(Element::name)
+            .into_iter()
+            .chain([ANY])
+            .map(|name| {
+                let named = Symbol::fresh(&format!("(vector :{name})"));
+                let written = [Value::Symbol(vector.clone()), Value::Keyword(self.keyword(name))];
                 (named, Value::list(&written))
             })
-            .into();
+            .collect();
         self.groups.vector = Some(self.keyword("vector"));
         for (group, types) in GROUPS {
             let group = self.keyword(group);
@@ -500,6 +512,7 @@ impl Symbols {
     pub(crate) fn vector_type(&mut self, item: &Item) -> Symbol {
         match item {
             Item::Number(element) => self.vectors[*element as usize].0.clone(),
+            Item::Any => self.vectors[ELEMENTS.len()].0.clone(),
             Item::Record(made_as) => self
                 .records
                 .entry(made_as.name.clone())

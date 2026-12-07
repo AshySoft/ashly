@@ -252,13 +252,17 @@ user> (get {hp 10 name "Elf"} 'name)
 "Elf"
 ```
 
-A [vector](@/core-reference.md#vectors) holds numbers of one type, packed in memory. A literal takes its type from its numbers, or from a type keyword you put first:
+A [vector](@/core-reference.md#vectors) reaches each element by its position. Brackets write one holding what you put in them, unevaluated, and `vector` makes one of a type you name, such as numbers of one type packed in memory:
 
 ```ashly-repl
 user> [1 2 3]
 [1 2 3]
-user> [:uint8 1 2]
-[:uint8 1 2]
+user> ["Elf" :archer [3 4]]
+["Elf" :archer [3 4]]
+user> (vector :uint8 1 2)
+[1 2]
+user> (vector-type (vector :uint8 1 2))
+:uint8
 ```
 
 A [record](@/core-reference.md#record) holds named fields. `record` defines the type and a function of the same name that makes one, taking each field as a keyword argument. You read a field with `get` and the same keyword:
@@ -352,13 +356,13 @@ user> (get {1 "one"} 1.0)
 "one"
 ```
 
-An integer you add to a vector of floats becomes a float. A vector literal won't mix the two, though, since it can't tell which type you meant:
+An integer you add to a vector of floats becomes a float. Brackets that mix the two make a vector of `:any`, which keeps each number as it is and takes no part in arithmetic:
 
 ```ashly-repl
 user> (append [1.5] 2)
 [1.5 2.0]
-user> [1.5 2]
-1:6: not all of one kind: 2
+user> (vector-type [1.5 2])
+:any
 ```
 
 ### Type Groups {#type-groups}
@@ -736,8 +740,10 @@ user> (let (((_ second _...) '(a b c d))) second)
 b
 user> (let (([x y] [10 20])) (+ x y))
 30
-user> (let (([x more...] [:uint8 1 2 3])) more)
-[:uint8 2 3]
+user> (let (([x more...] (vector :uint8 1 2 3))) more)
+[2 3]
+user> (let (([name [x y]] ["Elf" [3 4]])) (list name x y))
+("Elf" 3 4)
 ```
 
 A pattern without a rest name needs exactly as many elements as it has names. A value that doesn't match is an error, and so is a vector given to a pattern in parentheses:

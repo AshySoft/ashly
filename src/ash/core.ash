@@ -228,8 +228,8 @@
 (fn ~= (x y :rel 0.000001 :abs 0.000001)
   (inner near x y rel abs))
 
-(fn vector (type series)
-  (inner vector type (if (stream? series) (collect series) series)))
+(fn vector (type elements...)
+  (inner vector type elements))
 
 (fn fill (type n :with 0)
   (inner fill type n with))

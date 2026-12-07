@@ -12,9 +12,9 @@ fn a_typed_field_left_out_takes_its_types_zero() {
     let vectors = "(v (vector :uint8)) (w (vector :uint8 3)) (n (vector :int8 n0 n1))";
     assert_eq!(
         load(&format!("(record p {fields} {vectors}) (p)")),
-        "#[p :x 0 :f 0.0 :g 0.0 :i 0 :s \"\" :l () :t {} :b false :v [:uint8] :w [:uint8 0 0 0] :n [:int8 0 0]]"
+        "#[p :x 0 :f 0.0 :g 0.0 :i 0 :s \"\" :l () :t {} :b false :v [] :w [0 0 0] :n [0 0]]"
     );
-    assert_eq!(load("(record p (n (vector :int8 n0 n1))) (p :n1 5)"), "#[p :n [:int8 0 5]]");
+    assert_eq!(load("(record p (n (vector :int8 n0 n1))) (p :n1 5)"), "#[p :n [0 5]]");
 }
 
 #[test]
@@ -40,8 +40,8 @@ fn a_held_field_refuses_a_value_its_type_refuses() {
             "1:48: not of type :stream: #[function], in field :g",
         ),
         (
-            "(record p (v (vector :uint8))) (list (p :v [:uint8 1]) (p :v [1]))",
-            "1:56: not of type (vector :uint8): [1], in field :v",
+            "(record p (v (vector :uint8))) (list (p :v (vector :uint8 1)) (p :v [1]))",
+            "1:63: not of type (vector :uint8): [1], in field :v",
         ),
     ]);
 }
@@ -65,7 +65,7 @@ fn a_field_takes_a_record_type_not_of_numbers_and_a_group() {
 fn a_field_of_a_record_type_takes_the_record_its_defaults_make() {
     let next = "(let ((k 0)) (fn counter () (set k (+ k 1))))";
     each(&[
-        ("(record q (y :uint8)) (record p (a q) (b (vector q 2))) (p)", "#[p :a #[q :y 0] :b [q #[:y 0] #[:y 0]]]"),
+        ("(record q (y :uint8)) (record p (a q) (b (vector q 2))) (p)", "#[p :a #[q :y 0] :b [#[q :y 0] #[q :y 0]]]"),
         (
             &format!("{next} (record q (y :uint8 :default (counter))) (record p (a q)) (list (p) (p))"),
             "(#[p :a #[q :y 1]] #[p :a #[q :y 2]])",

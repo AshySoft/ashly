@@ -11,7 +11,7 @@ fn typecase_runs_the_first_clause_holding_a_type_the_key_is_of() {
 fn a_type_is_any_type_takes_a_group_included() {
     let text = "(record point x y) (record gray v) (type-group shade gray :float64)
         (fn f (x) (typecase x (point 'point) (shade 'shade) ((vector :uint8) 'bytes) (:sequence 'sequence)))
-        (list (f (point :x 1 :y 2)) (f (gray :v 1)) (f 1.5) (f [:uint8 1]) (f [1]) (f ()))";
+        (list (f (point :x 1 :y 2)) (f (gray :v 1)) (f 1.5) (f (vector :uint8 1)) (f [1]) (f ()))";
     assert_eq!(load(text), "(point shade shade bytes sequence sequence)");
 }
 
@@ -19,7 +19,7 @@ fn a_type_is_any_type_takes_a_group_included() {
 fn a_vector_type_stands_among_others_in_a_list_of_types() {
     let text = "(record pixel (v :uint8))
         (fn f (x) (typecase x (((vector :uint8) :string) 'one) ((vector pixel) 'pixels) (:vector 'other)))
-        (list (f [:uint8 1]) (f \"a\") (f ['pixel (pixel :v 1)]) (f [1]))";
+        (list (f (vector :uint8 1)) (f \"a\") (f (vector 'pixel (pixel :v 1))) (f [1]))";
     assert_eq!(load(text), "(one one pixels other)");
 }
 

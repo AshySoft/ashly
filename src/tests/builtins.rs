@@ -284,7 +284,7 @@ fn append_adds_elements_at_the_end() {
         ("(list (append () 1) (append '(a)) (append ()) (append () ()))", "((1) (a) () (()))"),
         ("(append '(a) '(b c)... 'd ()... [1 2]... '(e)...)", "(a b c d 1 2 e)"),
         (
-            "(list (append '(a) '(b c)...) (append () '(a)...) (append '(a) ()...) (append () [:int64]...))",
+            "(list (append '(a) '(b c)...) (append () '(a)...) (append '(a) ()...) (append () (vector :int64)...))",
             "((a b c) (a) (a) ())",
         ),
         ("(append '(a (b))...)", "1:1: not of type :sequence: a"),
@@ -378,7 +378,7 @@ fn type_gives_a_keyword_for_a_values_kind() {
         ("'(1)", ":list"),
         ("{a 1}", ":table"),
         ("[1 2]", "(vector :int64)"),
-        ("[:uint8]", "(vector :uint8)"),
+        ("(vector :uint8)", "(vector :uint8)"),
         ("(fn () 1)", ":fn"),
         ("(always 1)", ":fn"),
         ("(stream 1)", ":stream"),

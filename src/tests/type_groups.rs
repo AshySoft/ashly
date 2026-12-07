@@ -41,7 +41,7 @@ fn a_group_holds_types_and_the_types_of_groups() {
         ),
         ("(record int x)", "4:1: core's name: int"),
         (
-            "(type-group v (vector :uint8) (vector rgb)) (map (fn (x) (type? x 'v)) (list [:uint8] [1] (vector 'rgb ())))",
+            "(type-group v (vector :uint8) (vector rgb)) (map (fn (x) (type? x 'v)) (list (vector :uint8) [1] (vector 'rgb)))",
             "(true false true)",
         ),
         ("(type-group w :uint8)", "4:1: no method or group goes by an integer's size: :uint8, write :int"),
@@ -206,7 +206,7 @@ fn group_types_gives_what_a_group_holds_directly_in_sorted_order() {
 fn group_types_of_vector_gives_the_number_vectors_and_the_records_of_numbers_loaded() {
     each(&[(
         "(record named (n :string)) (group-types :vector)",
-        "((vector :float32) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) \
+        "((vector :any) (vector :float32) (vector :float64) (vector :int16) (vector :int32) (vector :int64) (vector :int8) \
          (vector :uint16) (vector :uint32) (vector :uint64) (vector :uint8) (vector gray) (vector rgb) (vector rgba))",
     )]);
 }

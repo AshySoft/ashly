@@ -29,7 +29,7 @@ use crate::strings::{Pieces, text_into};
 use crate::table::{Table, flattened};
 use crate::urandom;
 use crate::value::{Cons, Float, Function, Global, Inside, Runs, Spot, Symbol, Value};
-use crate::vector::{element, literal};
+use crate::vector::{Vector, element};
 use crate::walk::{self, PLACE, Place, Watching, advance, beside, generator, pair, start};
 use crate::{Interpreter, Printed};
 
@@ -1482,14 +1482,9 @@ impl Interpreter {
                 let parts = m.builders.pop().expect(BUILDING);
                 m.stack.push(written(parts, true));
             }
-            Slow::VectorEnd(shorthand) => {
+            Slow::VectorEnd => {
                 let parts = m.builders.pop().expect(BUILDING);
-                let made = match literal(&parts[1..]) {
-                    Some(Ok(vector)) => Value::Vector(Rc::new(vector)),
-                    Some(Err((_, kind))) => return Err(self.fail(kind)),
-                    None => written(parts, shorthand),
-                };
-                m.stack.push(made);
+                m.stack.push(Value::Vector(Rc::new(Vector::of_any(parts))));
             }
             Slow::TableEnd(keys) => {
                 let values = m.builders.pop().expect(BUILDING);
@@ -1661,15 +1656,7 @@ impl Interpreter {
     }
 
     fn assign(&mut self, cell: &Rc<RefCell<Value>>, value: Value) {
-        if matches!(
-            value,
-            Value::Cons(_)
-                | Value::Comma(_)
-                | Value::CommaAt(_)
-                | Value::Function(_)
-                | Value::Table(_)
-                | Value::Record(_)
-        ) {
+        if value.nests() {
             self.remember(cell);
         }
         *cell.borrow_mut() = value;

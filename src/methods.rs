@@ -6,7 +6,7 @@ use crate::groups::Groups;
 use crate::modules::USER;
 use crate::printer::{Culprit, culprit, listed as listing};
 use crate::value::{Function, Symbol, Symbols, Value};
-use crate::vector::Item;
+use crate::vector::{ELEMENTS, Item};
 use crate::vm::accepts;
 
 const MOST_KNOWN: usize = 64;
@@ -303,6 +303,7 @@ fn kind_of(value: &Value) -> u64 {
         Value::Vector(vector) => match vector.item() {
             Item::Number(element) => 16 + *element as u64,
             Item::Record(made_as) => made_as.name.address() ^ 7,
+            Item::Any => 16 + ELEMENTS.len() as u64,
         },
         Value::String(_) => 8,
         Value::Function(function) => {

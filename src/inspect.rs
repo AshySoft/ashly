@@ -15,7 +15,7 @@ use crate::modules::{View, is_builtin, shown_module};
 use crate::printer::{Viewing, controls_escaped, grouped};
 use crate::table::Table;
 use crate::value::{Function, Inside, Runs, Symbol, Value};
-use crate::vector::{Item, Vector};
+use crate::vector::{ANY, Item, Vector};
 use crate::vm::function_named;
 use crate::walk::Place;
 
@@ -266,6 +266,7 @@ impl Interpreter {
                 let element = match vector.item() {
                     Item::Number(element) => format!(":{}", element.name()),
                     Item::Record(made_as) => brief(&Value::Symbol(made_as.name.clone())),
+                    Item::Any => format!(":{ANY}"),
                 };
                 let header = vec![
                     entry("element type", element, Target::Nothing),

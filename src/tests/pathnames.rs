@@ -149,11 +149,11 @@ fn a_pattern_is_a_string_with_every_class_closed() {
 #[test]
 #[cfg(not(any(target_os = "macos", windows)))]
 fn a_path_that_is_not_text_stays_units_and_matches_by_its_values() {
-    assert_eq!(file("(file:name [:uint8 97 47 255])"), "[:uint8 255]");
-    assert_eq!(file("(file:parent [:uint8 255 47 98])"), "[:uint8 255]");
-    assert_eq!(file("(file:join [:uint8 255] \"b\")"), "[:uint8 255 47 98]");
-    assert_eq!(file("(file:matches? [:uint8 97 255] \"a?\")"), "true");
-    assert_eq!(file("(file:matches? [:uint8 97 255] \"a[\\u00ff]\")"), "true");
+    assert_eq!(file("(file:name (vector :uint8 97 47 255))"), "[255]");
+    assert_eq!(file("(file:parent (vector :uint8 255 47 98))"), "[255]");
+    assert_eq!(file("(file:join (vector :uint8 255) \"b\")"), "[255 47 98]");
+    assert_eq!(file("(file:matches? (vector :uint8 97 255) \"a?\")"), "true");
+    assert_eq!(file("(file:matches? (vector :uint8 97 255) \"a[\\u00ff]\")"), "true");
 }
 
 #[test]

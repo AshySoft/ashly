@@ -249,11 +249,15 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">{hp 10 name &quot;Elf&quot;}</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">get</span><span> {hp </span><span style="color: #F6AB6B;">10</span><span> name </span><span style="color: #83DC97;">&quot;Elf&quot;</span><span>} &#39;name)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;Elf&quot;</span></span></code></pre>
-<p>A <a href="https://ashyo-ai.github.io/ashly/core-reference/#vectors">vector</a> holds numbers of one type, packed in memory. A literal takes its type from its numbers, or from a type keyword you put first:</p>
+<p>A <a href="https://ashyo-ai.github.io/ashly/core-reference/#vectors">vector</a> reaches each element by its position. Brackets write one holding what you put in them, unevaluated, and <code>vector</code> makes one of a type you name, such as numbers of one type packed in memory:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> [</span><span style="color: #F6AB6B;">1 2 3</span><span>]</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">[1 2 3]</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> [</span><span style="color: #ABC4F9;">:uint8</span><span style="color: #F6AB6B;"> 1 2</span><span>]</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">[:uint8 1 2]</span></span></code></pre>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> [</span><span style="color: #83DC97;">&quot;Elf&quot;</span><span style="color: #ABC4F9;"> :archer</span><span> [</span><span style="color: #F6AB6B;">3 4</span><span>]]</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">[&quot;Elf&quot; :archer [3 4]]</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">vector :uint8</span><span style="color: #F6AB6B;"> 1 2</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">[1 2]</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">vector-type</span><span> (</span><span style="color: #ABC4F9;">vector :uint8</span><span style="color: #F6AB6B;"> 1 2</span><span>))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">:uint8</span></span></code></pre>
 <p>A <a href="https://ashyo-ai.github.io/ashly/core-reference/#record">record</a> holds named fields. <code>record</code> defines the type and a function of the same name that makes one, taking each field as a keyword argument. You read a field with <code>get</code> and the same keyword:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (point </span><span style="color: #ABC4F9;">:x</span><span style="color: #F6AB6B;"> 1</span><span style="color: #ABC4F9;"> :y</span><span style="color: #F6AB6B;"> 2</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">#[point :x 1 :y 2]</span></span>
@@ -305,11 +309,11 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">get</span><span> {</span><span style="color: #F6AB6B;">1</span><span style="color: #83DC97;"> &quot;one&quot;</span><span>}</span><span style="color: #F6AB6B;"> 1.0</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">&quot;one&quot;</span></span></code></pre>
-<p>An integer you add to a vector of floats becomes a float. A vector literal won't mix the two, though, since it can't tell which type you meant:</p>
+<p>An integer you add to a vector of floats becomes a float. Brackets that mix the two make a vector of <code>:any</code>, which keeps each number as it is and takes no part in arithmetic:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">append</span><span> [</span><span style="color: #F6AB6B;">1.5</span><span>]</span><span style="color: #F6AB6B;"> 2</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">[1.5 2.0]</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> [</span><span style="color: #F6AB6B;">1.5 2</span><span>]</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">1:6: not all of one kind: 2</span></span></code></pre><h3 id="type-groups"><a class="zola-anchor" href="#type-groups" aria-label="Anchor link for: type-groups">Type Groups</a></h3>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">vector-type</span><span> [</span><span style="color: #F6AB6B;">1.5 2</span><span>])</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">:any</span></span></code></pre><h3 id="type-groups"><a class="zola-anchor" href="#type-groups" aria-label="Anchor link for: type-groups">Type Groups</a></h3>
 <p>A type group names several types at once. <a href="https://ashyo-ai.github.io/ashly/core-reference/#type?"><code>type?</code></a> takes a group as it takes a type, and tells whether a value's type is in it:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">type?</span><span style="color: #F6AB6B;"> 5</span><span style="color: #ABC4F9;"> :int</span><span>)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
@@ -532,8 +536,10 @@
 <span class="giallo-l"><span style="color: #C3C8CC;">b</span></span>
 <span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> (([x y] [</span><span style="color: #F6AB6B;">10 20</span><span>])) (</span><span style="color: #ABC4F9;">+</span><span> x y))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">30</span></span>
-<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> (([x more</span><span style="color: #44A5FF;">...</span><span>] [</span><span style="color: #ABC4F9;">:uint8</span><span style="color: #F6AB6B;"> 1 2 3</span><span>])) more)</span></span>
-<span class="giallo-l"><span style="color: #C3C8CC;">[:uint8 2 3]</span></span></code></pre>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> (([x more</span><span style="color: #44A5FF;">...</span><span>] (</span><span style="color: #ABC4F9;">vector :uint8</span><span style="color: #F6AB6B;"> 1 2 3</span><span>))) more)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">[2 3]</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> (([name [x y]] [</span><span style="color: #83DC97;">&quot;Elf&quot;</span><span> [</span><span style="color: #F6AB6B;">3 4</span><span>]])) (</span><span style="color: #ABC4F9;">list</span><span> name x y))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">(&quot;Elf&quot; 3 4)</span></span></code></pre>
 <p>A pattern without a rest name needs exactly as many elements as it has names. A value that doesn't match is an error, and so is a vector given to a pattern in parentheses:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">let</span><span> (((a b) &#39;(</span><span style="color: #F6AB6B;">1 2 3</span><span>))) a)</span></span>
 <span class="giallo-l"><span style="color: #F75D59;">1:7: does not match its pattern: (1 2 3)</span></span>

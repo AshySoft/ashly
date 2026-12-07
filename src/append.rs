@@ -15,6 +15,7 @@ enum Part<'a> {
 
 pub(crate) fn append(collection: &mut Value, values: &[Value], spread: u32) -> Result<(), Fault> {
     match collection {
+        Value::Vector(vector) if vector.is_any() => append_values(vector, values, spread),
         Value::Vector(vector) => append_numbers(vector, values, spread),
         Value::Cons(_) | Value::Empty => append_elements(collection, values, spread),
         other => Err(Fault::NotAListOrVector(culprit(other))),
@@ -46,6 +47,28 @@ fn append_numbers(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Res
     Ok(())
 }
 
+fn append_values(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Result<(), Fault> {
+    let odd = values.iter().enumerate().find(|&(at, value)| is_spread(spread, at) && !opens(value));
+    if let Some((_, odd)) = odd {
+        return Err(Fault::HoldsNothing(culprit(odd)));
+    }
+    let vector = Rc::make_mut(vector);
+    for (at, value) in values.iter().enumerate() {
+        match value {
+            _ if !is_spread(spread, at) => vector.push_value(value.clone()),
+            Value::Vector(other) if other.is_any() => vector.append(other),
+            Value::Vector(other) => other.values().for_each(|value| vector.push_value(value)),
+            Value::Table(table) => flattened(table).into_iter().for_each(|value| vector.push_value(value)),
+            list => items(list).for_each(|value| vector.push_value(value.clone())),
+        }
+    }
+    Ok(())
+}
+
+fn opens(value: &Value) -> bool {
+    matches!(value, Value::Cons(_) | Value::Empty | Value::Vector(_) | Value::Table(_))
+}
+
 fn number<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, Fault> {
     item.write(value).map(Part::Number)
 }
@@ -60,7 +83,6 @@ fn numbers<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, Fault> {
 }
 
 fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<(), Fault> {
-    let opens = |value: &Value| matches!(value, Value::Cons(_) | Value::Empty | Value::Vector(_) | Value::Table(_));
     let odd = values.iter().enumerate().find(|&(at, value)| is_spread(spread, at) && !opens(value));
     if let Some((_, odd)) = odd {
         return Err(Fault::HoldsNothing(culprit(odd)));

@@ -17,7 +17,6 @@ pub(crate) const BACKQUOTE: &str = "backquote";
 const FUNCTION: &str = "fn";
 const BEGIN: &str = "begin";
 pub(crate) const DOTS: &str = "...";
-pub(crate) const VECTOR: &str = "vector-of";
 pub(crate) const UNINTERNED: &str = "#:";
 pub(crate) const RECENT: &str = "#";
 pub(crate) const HISTORY: &str = "##";
@@ -46,7 +45,7 @@ enum Kind {
     List(Vec<Value>),
     Begin { head: Value, delivered: bool },
     Table { table: Table, key: Option<(Value, Position)> },
-    Vector { parts: Vec<Value>, places: Vec<Position>, operator: Symbol },
+    Vector(Vec<Value>),
     Quote { prefix: &'static str, operator: Symbol },
     Comma { prefix: &'static str },
 }
@@ -175,7 +174,7 @@ impl<'a> Reader<'a> {
         let kind = match opener {
             '(' => Kind::List(Vec::new()),
             '{' => Kind::Table { table: Table::placed(at), key: None },
-            '[' => Kind::Vector { parts: Vec::new(), places: Vec::new(), operator: symbols.core(VECTOR) },
+            '[' => Kind::Vector(Vec::new()),
             '\'' => Kind::Quote { prefix: "'", operator: symbols.core(QUOTE) },
             '`' => Kind::Quote { prefix: "`", operator: symbols.core(BACKQUOTE) },
             '#' => {
@@ -196,7 +195,7 @@ impl<'a> Reader<'a> {
             Kind::Comma { .. } => (depth, backquotes - 1),
             _ if depth == DEPTH_LIMIT => return Err(Fault::TooDeep.read_at(at)),
             Kind::Quote { prefix: "`", .. } => (depth + 1, backquotes + 1),
-            Kind::List(_) | Kind::Begin { .. } | Kind::Table { .. } | Kind::Vector { .. } | Kind::Quote { .. } => {
+            Kind::List(_) | Kind::Begin { .. } | Kind::Table { .. } | Kind::Vector(_) | Kind::Quote { .. } => {
                 (depth + 1, backquotes)
             }
         };
@@ -216,14 +215,9 @@ impl<'a> Reader<'a> {
             (Some(Open { kind: Kind::Begin { delivered: true, .. }, .. }), ')') => return Ok(None),
             (Some(Open { at, kind: Kind::Begin { head, .. }, .. }), ')') => Ok((list(vec![head], at), at)),
             (Some(Open { at, kind: Kind::List(items), .. }), ')') => Ok((list(items, at), at)),
-            (Some(Open { at, kind: Kind::Vector { parts, .. }, .. }), ']') if parts.is_empty() => {
-                Err(Fault::Untyped(culprit("[]")).read_at(at))
+            (Some(Open { at, kind: Kind::Vector(parts), .. }), ']') => {
+                Ok((Value::Vector(Rc::new(literal(parts, at))), at))
             }
-            (Some(Open { at, kind: Kind::Vector { parts, places, operator }, .. }), ']') => match literal(&parts) {
-                Some(Ok(vector)) => Ok((Value::Vector(Rc::new(vector)), at)),
-                Some(Err((part, kind))) => Err(kind.read_at(places[part])),
-                None => Ok((Value::placed(Value::Symbol(operator), list(parts, at), Spot::Shorthand(at)), at)),
-            },
             (Some(Open { kind: Kind::Table { key: Some((key, at)), .. }, .. }), '}') => {
                 Err(Fault::NoKeyValue(culprit(key)).read_at(at))
             }
@@ -258,9 +252,8 @@ impl<'a> Reader<'a> {
                     items.push(value);
                     return Ok(None);
                 }
-                Some(Open { kind: Kind::Vector { parts, places, .. }, .. }) => {
+                Some(Open { kind: Kind::Vector(parts), .. }) => {
                     parts.push(value);
-                    places.push(here);
                     return Ok(None);
                 }
                 Some(Open { kind: Kind::Table { table, key }, .. }) => {
@@ -413,7 +406,7 @@ impl Open {
         let kind = match &self.kind {
             Kind::List(_) | Kind::Begin { .. } => Fault::UnclosedList,
             Kind::Table { .. } => Fault::UnclosedTable,
-            Kind::Vector { .. } => Fault::UnclosedVector,
+            Kind::Vector(_) => Fault::UnclosedVector,
             Kind::Quote { prefix, .. } | Kind::Comma { prefix } => Fault::EndsAfter(prefix),
         };
         kind.read_at(self.at)

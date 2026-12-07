@@ -109,13 +109,12 @@ fn text_a_script_makes_writes_a_float32_without_its_f() {
 fn a_float32_vector_holds_float32s() {
     each(&[
         (
-            "(list [1.5f 2.0f] [:float32 1 2.5f] [:float32] (vector-type [1.5f]) (nth [1.5f] 0))",
-            "([1.5f 2.0f] [1.0f 2.5f] [:float32] :float32 1.5f)",
+            "(list [1.5f 2.0f] (vector :float32 1 2.5f) (vector :float32) (vector-type [1.5f]) (nth [1.5f] 0))",
+            "([1.5f 2.0f] [1.0f 2.5f] [] :float32 1.5f)",
         ),
-        ("[1.0f 2.0]", "1:7: not all of one kind: 2.0"),
-        ("[1.0 2.0f]", "1:6: not all of one kind: 2.0f"),
+        ("(map 'vector-type (list [1.0f 2.0] [1.0 2.0f] [1.0f]))", "(:any :any :float32)"),
         (
-            "(list (append [1.5f] 0.5f 2) (fill :float32 2 :with 1) (vector :float32 '(1 2)) (append [1.5] 0.1f))",
+            "(list (append [1.5f] 0.5f 2) (fill :float32 2 :with 1) (vector :float32 1 2) (append [1.5] 0.1f))",
             "([1.5f 0.5f 2.0f] [1.0f 1.0f] [1.0f 2.0f] [1.5 0.10000000149011612])",
         ),
         (
@@ -132,13 +131,13 @@ fn a_float32_vector_holds_float32s() {
 #[test]
 fn a_float64_put_into_a_float32_vector_is_a_type_error() {
     each(&[
-        ("[:float32 1 2.5]", "1:13: not of type :float32: 2.5"),
+        ("(vector :float32 1 2.5)", "1:1: not of type :float32: 2.5"),
         ("(append [1.5f] 0.1)", "1:1: not of type :float32: 0.1"),
         ("(fill :float32 2 :with 0.1)", "1:1: not of type :float32: 0.1"),
         ("(put [1.5f] 0 0.5)", "1:1: not of type :float32: 0.5"),
-        ("(put [:float32 1 2] 0 [1.5 2.5])", "1:1: not of type :float32: 1.5"),
-        ("(vector :float32 [0.5])", "1:1: not of type :float32: 0.5"),
-        ("(collect (list 0.5) :as [:float32])", "1:1: not of type :float32: 0.5"),
+        ("(put (vector :float32 1 2) 0 [1.5 2.5])", "1:1: not of type :float32: 1.5"),
+        ("(vector :float32 0.5)", "1:1: not of type :float32: 0.5"),
+        ("(collect (list 0.5) :as (vector :float32))", "1:1: not of type :float32: 0.5"),
         ("(try (append [1.5f] 0.1) (fn (e k) k))", ":type"),
     ]);
 }
@@ -147,20 +146,20 @@ fn a_float64_put_into_a_float32_vector_is_a_type_error() {
 fn arithmetic_over_float32_vectors_gives_float32s_unless_a_float64_is_among_its_arguments() {
     each(&[
         (
-            "(list (+ [1.5f 2.5f] 1) (+ [1.5f 2.5f] 1.0) (* [:uint8 2] 0.5f) (- [:float32 1] [:int8 3]))",
+            "(list (+ [1.5f 2.5f] 1) (+ [1.5f 2.5f] 1.0) (* (vector :uint8 2) 0.5f) (- (vector :float32 1) (vector :int8 3)))",
             "([2.5f 3.5f] [2.5 3.5] [1.0f] [-2.0f])",
         ),
         (
-            "(list (sqrt [:float32 4 9]) (sqrt [:uint8 4 9]) (abs [-1.5f]) (floor [:float32]))",
-            "([2.0f 3.0f] [2.0 3.0] [1.5f] [:float32])",
+            "(list (sqrt (vector :float32 4 9)) (sqrt (vector :uint8 4 9)) (abs [-1.5f]) (floor (vector :float32)))",
+            "([2.0f 3.0f] [2.0 3.0] [1.5f] [])",
         ),
-        ("(+ [:float32 1] float32-max float32-max)", "1:1: float out of range: +"),
+        ("(+ (vector :float32 1) float32-max float32-max)", "1:1: float out of range: +"),
         ("(/ [1.0f] 0)", "1:1: division by zero"),
         (
-            "(let ((xs (vector :float32 (collect 3000)))) (list (= (+ xs 0.1f) (vector :float32 (map (fn (x) (+ x 0.1f)) xs))) (= (* xs xs) (vector :float32 (map (fn (x) (* x x)) xs)))))",
+            "(let ((xs (collect 3000 :as (vector :float32)))) (list (= (+ xs 0.1f) (collect (map (fn (x) (+ x 0.1f)) xs) :as (vector :float32))) (= (* xs xs) (collect (map (fn (x) (* x x)) xs) :as (vector :float32)))))",
             "(true true)",
         ),
-        ("(= (+ [:float32 0] 1152921573326323713) [:float32 1152921642045800448])", "true"),
+        ("(= (+ (vector :float32 0) 1152921573326323713) (vector :float32 1152921642045800448))", "true"),
     ]);
 }
 
@@ -168,8 +167,8 @@ fn arithmetic_over_float32_vectors_gives_float32s_unless_a_float64_is_among_its_
 fn a_float32_field_packs_into_four_bytes_with_a_zero_of_0_0f() {
     each(&[
         (
-            "(record p (x :float32) (y :uint8)) (list (p) (p :x 0.5f) [(p :x 1)] (get (p :x 2.5f) :x))",
-            "(#[p :x 0.0f :y 0] #[p :x 0.5f :y 0] [p #[:x 1.0f :y 0]] 2.5f)",
+            "(record p (x :float32) (y :uint8)) (list (p) (p :x 0.5f) (vector 'p (p :x 1)) (get (p :x 2.5f) :x))",
+            "(#[p :x 0.0f :y 0] #[p :x 0.5f :y 0] [#[p :x 1.0f :y 0]] 2.5f)",
         ),
         ("(record p (x :float32)) (p :x 0.5)", "1:25: not of type :float32: 0.5, in field :x"),
         ("(record p (x :float32)) (put (p) :x 0.5)", "1:25: not of type :float32: 0.5"),
