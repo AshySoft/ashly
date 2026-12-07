@@ -1,3 +1,4 @@
+use crate::encodings;
 use crate::error::Fault;
 use crate::toml;
 use crate::value::Value;
@@ -7,6 +8,15 @@ use crate::yaml;
 pub(crate) enum Format {
     Toml(Toml),
     Yaml(Yaml),
+    Encoding(Encoding),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Encoding {
+    Base64Encode,
+    Base64Decode,
+    HexEncode,
+    HexDecode,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,13 +42,20 @@ impl Format {
             "toml-string" => Self::Toml(Toml::String),
             "yaml-parse" => Self::Yaml(Yaml::Parse),
             "yaml-string" => Self::Yaml(Yaml::String),
+            "base64-encode" => Self::Encoding(Encoding::Base64Encode),
+            "base64-decode" => Self::Encoding(Encoding::Base64Decode),
+            "hex-encode" => Self::Encoding(Encoding::HexEncode),
+            "hex-decode" => Self::Encoding(Encoding::HexDecode),
             _ => return None,
         })
     }
 
     pub(crate) fn arity(self) -> (usize, Option<usize>) {
         match self {
-            Self::Toml(Toml::Parse | Toml::Times) | Self::Yaml(_) => (1, Some(1)),
+            Self::Toml(Toml::Parse | Toml::Times)
+            | Self::Yaml(_)
+            | Self::Encoding(Encoding::HexEncode | Encoding::HexDecode) => (1, Some(1)),
+            Self::Encoding(Encoding::Base64Encode | Encoding::Base64Decode) => (2, Some(2)),
             Self::Toml(Toml::Dated | Toml::String) => (3, Some(3)),
         }
     }
@@ -52,6 +69,10 @@ pub(crate) fn compute(format: Format, arguments: &[Value]) -> Result<Value, Faul
         (Format::Toml(Toml::String), [value, times, texts]) => toml::string(value, times, texts),
         (Format::Yaml(Yaml::Parse), [text]) => yaml::parse(text),
         (Format::Yaml(Yaml::String), [value]) => yaml::string(value),
+        (Format::Encoding(Encoding::Base64Encode), [data, url]) => encodings::base64_encode(data, url),
+        (Format::Encoding(Encoding::Base64Decode), [text, url]) => encodings::base64_decode(text, url),
+        (Format::Encoding(Encoding::HexEncode), [data]) => encodings::hex_encode(data),
+        (Format::Encoding(Encoding::HexDecode), [text]) => encodings::hex_decode(text),
         _ => unreachable!("a format's arguments are counted before it is called"),
     }
 }

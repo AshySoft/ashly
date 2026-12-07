@@ -27,8 +27,12 @@ pub(crate) const CSV: &str = "ashly/csv";
 pub(crate) const TIME: &str = "ashly/time";
 pub(crate) const TOML: &str = "ashly/toml";
 pub(crate) const YAML: &str = "ashly/yaml";
-pub const BUILTIN_MODULES: [&str; 17] =
-    [OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV, TIME, TOML, YAML];
+pub(crate) const BASE64: &str = "ashly/base64";
+pub(crate) const HEX: &str = "ashly/hex";
+pub const BUILTIN_MODULES: [&str; 19] = [
+    OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV, TIME, TOML, YAML,
+    BASE64, HEX,
+];
 pub(crate) const PACKAGES: &str = "pkg";
 const DEVICES: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2",
@@ -199,6 +203,8 @@ pub fn core_text(module: &str) -> Option<&'static str> {
         TIME => Some(include_str!("ash/time.ash")),
         TOML => Some(include_str!("ash/toml.ash")),
         YAML => Some(include_str!("ash/yaml.ash")),
+        BASE64 => Some(include_str!("ash/base64.ash")),
+        HEX => Some(include_str!("ash/hex.ash")),
         _ => None,
     }
 }

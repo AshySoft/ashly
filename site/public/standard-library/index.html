@@ -76,9 +76,11 @@
 <div class="group">
 <a class="page-link" href="https://ashyo-ai.github.io/ashly/standard-library/" aria-current="page">Standard Library</a>
 <ul>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#base64">ashly/base64</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#bits">ashly/bits</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#csv">ashly/csv</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#file">ashly/file</a></li>
+<li><a href="https://ashyo-ai.github.io/ashly/standard-library/#hex">ashly/hex</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#http">ashly/http</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#json">ashly/json</a></li>
 <li><a href="https://ashyo-ai.github.io/ashly/standard-library/#math">ashly/math</a></li>
@@ -107,7 +109,36 @@
 <article class="content">
 <h1>Standard Library</h1>
 <p class="lead">The standard library is a set of modules that come with Ashly. A file requires each one it uses, as <code>(require (ashly random))</code>, and then calls its functions by the module's name, as <code>random:rng</code>. Each section opens with a short tour of its module, then a table of its functions, each linking to its full entry.</p>
-<h2 id="bits"><a class="zola-anchor" href="#bits" aria-label="Anchor link for: bits">ashly/bits</a></h2>
+<h2 id="base64"><a class="zola-anchor" href="#base64" aria-label="Anchor link for: base64">ashly/base64</a></h2>
+<p><code>ashly/base64</code> writes bytes as base64 text, the 64 letters, digits and signs that carry binary data through places made for text, such as JSON, email and URLs, and reads them back. It follows RFC 4648 strictly, so a line break or any other character outside its alphabet is an error.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly base64))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">base64:</span><span>encode </span><span style="color: #83DC97;">&quot;Elf king&quot;</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">&quot;RWxmIGtpbmc=&quot;</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">base64:</span><span>decode #1)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">[69 108 102 32 107 105 110 103]</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #ABC4F9;">decode</span><span> #1)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">&quot;Elf king&quot;</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">base64:</span><span>encode (</span><span style="color: #ABC4F9;">vector :uint8</span><span style="color: #F6AB6B;"> 251 255</span><span>)</span><span style="color: #ABC4F9;"> :url</span><span style="color: #F6AB6B;"> true</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">&quot;-_8&quot;</span></span></code></pre>
+<dl>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#base64-encode"><code>(base64:encode data :url false)</code></a></dt>
+<dd>Bytes written as base64 text</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#base64-decode"><code>(base64:decode text :url false)</code></a></dt>
+<dd>The bytes base64 text holds</dd>
+</dl>
+<h3 id="base64-encode"><a class="zola-anchor" href="#base64-encode" aria-label="Anchor link for: base64-encode"><code>(base64:encode data :url false)</code></a></h3>
+<p>Writes a <code>:uint8</code> vector, or a string as its UTF-8 bytes, as base64 text. It uses the standard alphabet of letters, digits, <code>+</code> and <code>/</code>, and pads the text with <code>=</code> to a multiple of four characters. With <code>:url true</code> it uses the alphabet made for URLs and file names, <code>-</code> and <code>_</code> in place of <code>+</code> and <code>/</code>, and writes no padding, as JSON Web Tokens do.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly base64))</span><span style="color: #7D8792;">                                   ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">base64:</span><span>encode </span><span style="color: #83DC97;">&quot;foob&quot;</span><span>)</span><span style="color: #7D8792;">                                     ; &quot;Zm9vYg==&quot;</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">base64:</span><span>encode (</span><span style="color: #ABC4F9;">vector :uint8</span><span style="color: #F6AB6B;"> 251 255 191</span><span>))</span><span style="color: #7D8792;">                ; &quot;+/+/&quot;</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">base64:</span><span>encode (</span><span style="color: #ABC4F9;">vector :uint8</span><span style="color: #F6AB6B;"> 251 255 191 0</span><span>)</span><span style="color: #ABC4F9;"> :url</span><span style="color: #F6AB6B;"> true</span><span>)</span><span style="color: #7D8792;">    ; &quot;-_-_AA&quot;</span></span></code></pre><h3 id="base64-decode"><a class="zola-anchor" href="#base64-decode" aria-label="Anchor link for: base64-decode"><code>(base64:decode text :url false)</code></a></h3>
+<p>Reads base64 text, a string or a <code>:uint8</code> vector of its characters, and gives the bytes it holds as a <code>:uint8</code> vector, which <a href="https://ashyo-ai.github.io/ashly/core-reference/#encode"><code>decode</code></a> turns into a string when they're text. <code>:url</code> chooses the alphabet as <a href="https://ashyo-ai.github.io/ashly/standard-library/#base64-encode"><code>base64:encode</code></a> does, and the text may end with its <code>=</code> padding or leave it out.</p>
+<p>A character outside the alphabet, white space and line breaks included, is an error of kind <code>:value</code> naming its place, counted from 1, so the lines of a PEM file are joined first. So is padding in the wrong place or of the wrong length, and a last character with bits left over that aren't zero, since then the text isn't the one base64 writes for any bytes.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly base64))</span><span style="color: #7D8792;">                                   ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">base64:</span><span>decode </span><span style="color: #83DC97;">&quot;Zm9vYg&quot;</span><span>)</span><span style="color: #7D8792;">                                   ; [102 111 111 98]</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">base64:</span><span>decode </span><span style="color: #83DC97;">&quot;-_8&quot;</span><span style="color: #ABC4F9;"> :url</span><span style="color: #F6AB6B;"> true</span><span>)</span><span style="color: #7D8792;">                            ; [251 255]</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">base64:</span><span>decode </span><span style="color: #83DC97;">&quot;Zm9v\nYg==&quot;</span><span>)</span><span style="color: #7D8792;">                               ; error: not valid base64 at character 5</span></span></code></pre><h2 id="bits"><a class="zola-anchor" href="#bits" aria-label="Anchor link for: bits">ashly/bits</a></h2>
 <p><code>ashly/bits</code> works on the bits of integers, a negative one's as two's complement, and on the 64-bit <a href="https://ashyo-ai.github.io/ashly/standard-library/#bits-words">words</a> that hashing and random number generators use. Its functions are core's own under names that read well after the module's name, so calling one costs no more than calling core's <code>+</code>:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly bits))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
@@ -513,7 +544,30 @@
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">let</span><span> ((dir (</span><span style="color: #91A0B1;">file:</span><span>temporary-directory)))</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">defer</span><span> (</span><span style="color: #91A0B1;">file:</span><span>remove dir))</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #91A0B1;">file:</span><span>replace </span><span style="color: #83DC97;">&quot;Elf King&quot;</span><span> (</span><span style="color: #91A0B1;">file:</span><span>join dir </span><span style="color: #83DC97;">&quot;elf.txt&quot;</span><span>))</span></span>
-<span class="giallo-l"><span>  (</span><span style="color: #91A0B1;">file:</span><span>size (</span><span style="color: #91A0B1;">file:</span><span>join dir </span><span style="color: #83DC97;">&quot;elf.txt&quot;</span><span>)))</span><span style="color: #7D8792;">                     ; 8</span></span></code></pre><h2 id="http"><a class="zola-anchor" href="#http" aria-label="Anchor link for: http">ashly/http</a></h2>
+<span class="giallo-l"><span>  (</span><span style="color: #91A0B1;">file:</span><span>size (</span><span style="color: #91A0B1;">file:</span><span>join dir </span><span style="color: #83DC97;">&quot;elf.txt&quot;</span><span>)))</span><span style="color: #7D8792;">                     ; 8</span></span></code></pre><h2 id="hex"><a class="zola-anchor" href="#hex" aria-label="Anchor link for: hex">ashly/hex</a></h2>
+<p><code>ashly/hex</code> writes bytes as hexadecimal text, two digits a byte, as checksums and colors are often written, and reads them back.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly hex))</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">hex:</span><span>encode </span><span style="color: #83DC97;">&quot;Elf&quot;</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">&quot;456c66&quot;</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #91A0B1;">hex:</span><span>decode </span><span style="color: #83DC97;">&quot;FF00aa&quot;</span><span>)</span></span>
+<span class="giallo-l"><span style="color: #C3C8CC;">[255 0 170]</span></span></code></pre>
+<dl>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hex-encode"><code>(hex:encode data)</code></a></dt>
+<dd>Bytes written as hexadecimal text</dd>
+<dt><a href="https://ashyo-ai.github.io/ashly/standard-library/#hex-decode"><code>(hex:decode text)</code></a></dt>
+<dd>The bytes hexadecimal text holds</dd>
+</dl>
+<h3 id="hex-encode"><a class="zola-anchor" href="#hex-encode" aria-label="Anchor link for: hex-encode"><code>(hex:encode data)</code></a></h3>
+<p>Writes a <code>:uint8</code> vector, or a string as its UTF-8 bytes, as two lowercase hexadecimal digits a byte.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hex))</span><span style="color: #7D8792;">                                      ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hex:</span><span>encode (</span><span style="color: #ABC4F9;">vector :uint8</span><span style="color: #F6AB6B;"> 0 15 171 255</span><span>))</span><span style="color: #7D8792;">                  ; &quot;000fabff&quot;</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hex:</span><span>encode </span><span style="color: #83DC97;">&quot;é&quot;</span><span>)</span><span style="color: #7D8792;">                                           ; &quot;c3a9&quot;</span></span></code></pre><h3 id="hex-decode"><a class="zola-anchor" href="#hex-decode" aria-label="Anchor link for: hex-decode"><code>(hex:decode text)</code></a></h3>
+<p>Reads hexadecimal text, a string or a <code>:uint8</code> vector of its characters, two digits of either case a byte, and gives the bytes as a <code>:uint8</code> vector. A character that isn't a hexadecimal digit, or a last digit without its pair, is an error of kind <code>:value</code> naming its place, counted from 1.</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly"><code ><span class="giallo-l"><span>(</span><span style="color: #44A5FF;">require</span><span> (ashly hex))</span><span style="color: #7D8792;">                                      ; true</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hex:</span><span>decode </span><span style="color: #83DC97;">&quot;000FabFF&quot;</span><span>)</span><span style="color: #7D8792;">                                    ; [0 15 171 255]</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hex:</span><span>decode </span><span style="color: #83DC97;">&quot;0x12&quot;</span><span>)</span><span style="color: #7D8792;">                                        ; error: not valid hexadecimal at character 2</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #91A0B1;">hex:</span><span>decode </span><span style="color: #83DC97;">&quot;abc&quot;</span><span>)</span><span style="color: #7D8792;">                                         ; error: not valid hexadecimal at character 3</span></span></code></pre><h2 id="http"><a class="zola-anchor" href="#http" aria-label="Anchor link for: http">ashly/http</a></h2>
 <p><code>ashly/http</code> asks web servers for pages and data. A request gives back a response table of the status, the headers and the body, which you read as you go, so a large download needn't fit in memory. <code>(http:text (http:request "https://example.com/"))</code> gives a page's text, and <code>(get (http:request url) :status)</code> its status. A request needs a server to answer it, so the examples here show the errors you get without one.</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">user&gt;</span><span> (</span><span style="color: #44A5FF;">require</span><span> (ashly http))</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">true</span></span>

@@ -4,6 +4,53 @@ description = "The standard library is a set of modules that come with Ashly. A 
 weight = 3
 +++
 
+## ashly/base64 {#base64}
+
+`ashly/base64` writes bytes as base64 text, the 64 letters, digits and signs that carry binary data through places made for text, such as JSON, email and URLs, and reads them back. It follows RFC 4648 strictly, so a line break or any other character outside its alphabet is an error.
+
+```ashly-repl
+user> (require (ashly base64))
+true
+user> (base64:encode "Elf king")
+"RWxmIGtpbmc="
+user> (base64:decode #1)
+[69 108 102 32 107 105 110 103]
+user> (decode #1)
+"Elf king"
+user> (base64:encode (vector :uint8 251 255) :url true)
+"-_8"
+```
+
+[`(base64:encode data :url false)`](#base64-encode)
+: Bytes written as base64 text
+
+[`(base64:decode text :url false)`](#base64-decode)
+: The bytes base64 text holds
+
+### `(base64:encode data :url false)` {#base64-encode}
+
+Writes a `:uint8` vector, or a string as its UTF-8 bytes, as base64 text. It uses the standard alphabet of letters, digits, `+` and `/`, and pads the text with `=` to a multiple of four characters. With `:url true` it uses the alphabet made for URLs and file names, `-` and `_` in place of `+` and `/`, and writes no padding, as JSON Web Tokens do.
+
+```ashly
+(require (ashly base64))                                   ; true
+(base64:encode "foob")                                     ; "Zm9vYg=="
+(base64:encode (vector :uint8 251 255 191))                ; "+/+/"
+(base64:encode (vector :uint8 251 255 191 0) :url true)    ; "-_-_AA"
+```
+
+### `(base64:decode text :url false)` {#base64-decode}
+
+Reads base64 text, a string or a `:uint8` vector of its characters, and gives the bytes it holds as a `:uint8` vector, which [`decode`](@/core-reference.md#encode) turns into a string when they're text. `:url` chooses the alphabet as [`base64:encode`](#base64-encode) does, and the text may end with its `=` padding or leave it out.
+
+A character outside the alphabet, white space and line breaks included, is an error of kind `:value` naming its place, counted from 1, so the lines of a PEM file are joined first. So is padding in the wrong place or of the wrong length, and a last character with bits left over that aren't zero, since then the text isn't the one base64 writes for any bytes.
+
+```ashly
+(require (ashly base64))                                   ; true
+(base64:decode "Zm9vYg")                                   ; [102 111 111 98]
+(base64:decode "-_8" :url true)                            ; [251 255]
+(base64:decode "Zm9v\nYg==")                               ; error: not valid base64 at character 5
+```
+
 ## ashly/bits {#bits}
 
 `ashly/bits` works on the bits of integers, a negative one's as two's complement, and on the 64-bit [words](#bits-words) that hashing and random number generators use. Its functions are core's own under names that read well after the module's name, so calling one costs no more than calling core's `+`:
@@ -712,6 +759,46 @@ Makes a new, empty file or directory in [`os:temp-dir`](#os-dirs) and gives its 
   (defer (file:remove dir))
   (file:replace "Elf King" (file:join dir "elf.txt"))
   (file:size (file:join dir "elf.txt")))                     ; 8
+```
+
+## ashly/hex {#hex}
+
+`ashly/hex` writes bytes as hexadecimal text, two digits a byte, as checksums and colors are often written, and reads them back.
+
+```ashly-repl
+user> (require (ashly hex))
+true
+user> (hex:encode "Elf")
+"456c66"
+user> (hex:decode "FF00aa")
+[255 0 170]
+```
+
+[`(hex:encode data)`](#hex-encode)
+: Bytes written as hexadecimal text
+
+[`(hex:decode text)`](#hex-decode)
+: The bytes hexadecimal text holds
+
+### `(hex:encode data)` {#hex-encode}
+
+Writes a `:uint8` vector, or a string as its UTF-8 bytes, as two lowercase hexadecimal digits a byte.
+
+```ashly
+(require (ashly hex))                                      ; true
+(hex:encode (vector :uint8 0 15 171 255))                  ; "000fabff"
+(hex:encode "é")                                           ; "c3a9"
+```
+
+### `(hex:decode text)` {#hex-decode}
+
+Reads hexadecimal text, a string or a `:uint8` vector of its characters, two digits of either case a byte, and gives the bytes as a `:uint8` vector. A character that isn't a hexadecimal digit, or a last digit without its pair, is an error of kind `:value` naming its place, counted from 1.
+
+```ashly
+(require (ashly hex))                                      ; true
+(hex:decode "000FabFF")                                    ; [0 15 171 255]
+(hex:decode "0x12")                                        ; error: not valid hexadecimal at character 2
+(hex:decode "abc")                                         ; error: not valid hexadecimal at character 3
 ```
 
 ## ashly/http {#http}

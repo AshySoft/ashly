@@ -8,6 +8,7 @@ mod collector;
 mod compiler;
 mod csv;
 mod embedding;
+mod encodings;
 mod error;
 mod files;
 mod format;
@@ -93,8 +94,8 @@ use hash::ByAddress;
 use host::{Defining, Definition};
 use lint::Warned;
 use modules::{
-    BITS, CORE, CSV, FILE, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, TIME, TOML, URL, USER,
-    WEBSOCKET, YAML,
+    BASE64, BITS, CORE, CSV, FILE, HEX, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, TIME, TOML, URL,
+    USER, WEBSOCKET, YAML,
 };
 use outside::Outside;
 use places::ModulePath;
@@ -189,7 +190,7 @@ impl Interpreter {
         };
         for module in [
             USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV,
-            TIME, TOML, YAML,
+            TIME, TOML, YAML, BASE64, HEX,
         ] {
             interpreter.add_module(module, Arc::default());
         }

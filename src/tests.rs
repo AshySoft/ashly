@@ -11,6 +11,7 @@ mod csv;
 mod defer;
 mod disassembly;
 mod embedding;
+mod encodings;
 mod entries;
 mod exports;
 mod field_types;
