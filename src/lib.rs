@@ -6,6 +6,7 @@ mod change;
 mod code;
 mod collector;
 mod compiler;
+mod csv;
 mod embedding;
 mod error;
 mod files;
@@ -88,7 +89,9 @@ use globals::Globals;
 use hash::ByAddress;
 use host::{Defining, Definition};
 use lint::Warned;
-use modules::{BITS, CORE, FILE, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, URL, USER, WEBSOCKET};
+use modules::{
+    BITS, CORE, CSV, FILE, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY, RANDOM, REGEX, URL, USER, WEBSOCKET,
+};
 use outside::Outside;
 use places::ModulePath;
 use printer::{QUOTA, Viewing};
@@ -181,7 +184,7 @@ impl Interpreter {
             lints: false,
         };
         for module in
-            [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON]
+            [USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV]
         {
             interpreter.add_module(module, Arc::default());
         }

@@ -3,6 +3,7 @@ use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use crate::csv;
 use crate::error::Fault;
 use crate::gathered::Next;
 use crate::json;
@@ -23,6 +24,9 @@ pub(crate) enum Reading {
     JsonParse,
     JsonString,
     JsonReader,
+    CsvParse,
+    CsvString,
+    CsvReader,
     Next,
     Feed,
 }
@@ -30,6 +34,7 @@ pub(crate) enum Reading {
 pub(crate) enum Reader {
     File(Box<FileReader>),
     Json(Box<json::Stream>),
+    Csv(Box<csv::Stream>),
 }
 
 pub(crate) struct FileReader {
@@ -40,7 +45,7 @@ pub(crate) struct FileReader {
 impl Reading {
     pub(crate) fn arity(self) -> (usize, Option<usize>) {
         match self {
-            Self::FileReader | Self::JsonParse | Self::JsonReader => (1, Some(1)),
+            Self::FileReader | Self::JsonParse | Self::JsonReader | Self::CsvString | Self::CsvReader => (1, Some(1)),
             Self::Feed => (3, Some(3)),
             _ => (2, Some(2)),
         }
@@ -59,6 +64,11 @@ pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value]) -> R
         (Reading::JsonString, [value, indent]) => json::string(value, indent),
         (Reading::JsonReader, [at]) => {
             Ok(Handle::reader("json".to_owned(), Reader::Json(Box::new(json::Stream::new(at)?))))
+        }
+        (Reading::CsvParse, [text, header]) => csv::parse(text, header),
+        (Reading::CsvString, [rows]) => csv::string(rows),
+        (Reading::CsvReader, [header]) => {
+            Ok(Handle::reader("csv".to_owned(), Reader::Csv(Box::new(csv::Stream::new(header)?))))
         }
         (Reading::Next, [reader, end]) => match net::reading(reader, Reader::next)? {
             None => Ok(end.clone()),
@@ -85,7 +95,7 @@ fn item(
 ) -> Result<Value, Fault> {
     let read = net::reading(reader, |held| match held {
         Reader::File(file) => read(file),
-        Reader::Json(_) => Err(Fault::NotA(culprit(":reader"), culprit(reader))),
+        Reader::Json(_) | Reader::Csv(_) => Err(Fault::NotA(culprit(":reader"), culprit(reader))),
     })?;
     if let Some(item) = read.transpose()?.flatten() {
         return Ok(item);
@@ -98,6 +108,7 @@ impl Reader {
     fn next(&mut self) -> Result<Next, Fault> {
         match self {
             Self::Json(stream) => stream.next(),
+            Self::Csv(stream) => stream.next(),
             Self::File(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
         }
     }
@@ -105,6 +116,7 @@ impl Reader {
     fn feed(&mut self, chunk: &Value, end: &Value) -> Result<(), Fault> {
         match self {
             Self::Json(stream) => stream.feed(chunk, end),
+            Self::Csv(stream) => stream.feed(chunk, end),
             Self::File(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
         }
     }

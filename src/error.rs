@@ -24,6 +24,7 @@ pub(crate) const WEBSOCKET: u32 = 11;
 pub(crate) const PROCESS: u32 = 12;
 pub(crate) const PROPERTY: u32 = 13;
 pub(crate) const JSON: u32 = 14;
+pub(crate) const CSV: u32 = 15;
 pub(crate) const PROMPT: u32 = 1 << 31;
 pub(crate) const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
@@ -161,6 +162,12 @@ pub(crate) enum Fault {
     KeyTwice(Culprit),
     IndentBelowZero(Culprit),
     NoJsonArray(Culprit),
+    NotCsv(u64, u64),
+    WrongFieldsAt(u64, usize, usize),
+    WrongFieldsIn(usize, usize, usize),
+    ColumnTwice(Culprit),
+    NotACsvField(Culprit),
+    RowWithoutFields(Culprit),
     NoProgram,
     HoldsNul(Culprit),
     NotAVariableName(Culprit),
@@ -414,6 +421,7 @@ impl Fault {
             | Self::NotA(..)
             | Self::NotAJsonKey(_)
             | Self::NotAJsonValue(_)
+            | Self::NotACsvField(_)
             | Self::NotAMapping(_)
             | Self::NotACollection(_)
             | Self::HoldsNothing(_)
@@ -485,6 +493,11 @@ impl Fault {
             | Self::KeyTwice(_)
             | Self::IndentBelowZero(_)
             | Self::NoJsonArray(_)
+            | Self::NotCsv(..)
+            | Self::WrongFieldsAt(..)
+            | Self::WrongFieldsIn(..)
+            | Self::ColumnTwice(_)
+            | Self::RowWithoutFields(_)
             | Self::NoProgram
             | Self::HoldsNul(_)
             | Self::NotAVariableName(_)
@@ -620,7 +633,7 @@ pub(crate) const fn home(source: u32) -> usize {
 }
 
 pub(crate) const fn is_core(source: u32) -> bool {
-    matches!(source, CORE_SOURCE | OS | RANDOM | FILE | REGEX | NET | HTTP | PROCESS | PROPERTY | JSON)
+    matches!(source, CORE_SOURCE | OS | RANDOM | FILE | REGEX | NET | HTTP | PROCESS | PROPERTY | JSON | CSV)
 }
 
 pub(crate) fn located(at: Position, paths: &[Arc<str>]) -> String {
@@ -683,6 +696,16 @@ impl Display for Fault {
             Self::KeyTwice(key) => write!(f, "a key given twice: {key}"),
             Self::IndentBelowZero(indent) => write!(f, "indent below 0: {indent}"),
             Self::NoJsonArray(path) => write!(f, "no JSON array at {path}"),
+            Self::NotCsv(line, column) => write!(f, "not valid CSV at line {line}, column {column}"),
+            Self::WrongFieldsAt(line, found, wanted) => {
+                write!(f, "wrong number of fields at line {line}: {found}, not {wanted}")
+            }
+            Self::WrongFieldsIn(row, found, wanted) => {
+                write!(f, "wrong number of fields in row {row}: {found}, not {wanted}")
+            }
+            Self::ColumnTwice(name) => write!(f, "a column named twice: {name}"),
+            Self::NotACsvField(field) => write!(f, "not a CSV field: {field}"),
+            Self::RowWithoutFields(row) => write!(f, "a row with no fields: {row}"),
             Self::NoProgram => f.write_str("no program"),
             Self::HoldsNul(word) => write!(f, "holds a NUL: {word}"),
             Self::NotAVariableName(name) => write!(f, "not a variable name: {name}"),

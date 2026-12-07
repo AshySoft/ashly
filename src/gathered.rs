@@ -11,7 +11,7 @@ pub(crate) enum Fail {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Place {
-    line: u64,
+    pub(crate) line: u64,
     column: u64,
 }
 
@@ -33,6 +33,7 @@ pub(crate) struct Text<'a> {
     pub(crate) bytes: &'a [u8],
     pub(crate) at: usize,
     pub(crate) complete: bool,
+    pub(crate) place: Place,
 }
 
 impl Place {
@@ -76,7 +77,7 @@ impl Gathered {
             return Ok(Next::Need);
         }
         loop {
-            let mut text = Text { bytes: &self.buffer, at: self.at, complete: self.ended };
+            let mut text = Text { bytes: &self.buffer, at: self.at, complete: self.ended, place: self.place };
             match step(&mut text) {
                 Ok(None) => self.at = text.at,
                 Ok(Some(next)) => {

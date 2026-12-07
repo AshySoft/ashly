@@ -225,6 +225,79 @@ Gives the bits as text, from the highest that is 1. `:length` fills it up with 0
 (bits:string -2)             ; error: below 0: -2
 ```
 
+## ashly/csv {#csv}
+
+`ashly/csv` reads and writes CSV, the comma-separated text that spreadsheets and databases export, as RFC 4180 lays it out. Every field reads as a string exactly as written, spaces included, so you turn numbers into numbers yourself with [`number`](@/core-reference.md#number), and every row has as many fields as the first.
+
+```ashly-repl
+user> (require (ashly csv))
+true
+user> (csv:parse "name,songs\nElf,3\n\"King, the\",12\n")
+(("name" "songs") ("Elf" "3") ("King, the" "12"))
+user> (csv:parse "name,songs\nElf,3\n" :header true)
+({"name" "Elf" "songs" "3"})
+user> (csv:string (list (list "name" "note") (list "Elf" "says \"hi\", twice")))
+"name,note\u000d
+Elf,\"says \"\"hi\"\", twice\"\u000d
+"
+```
+
+A large file, or a response's body, reads as a stream a row at a time:
+
+```ashly-repl
+user> (collect (csv:stream (list "id,name\n1,E" "lf\n2,King\n") :header true))
+({"id" "1" "name" "Elf"} {"id" "2" "name" "King"})
+```
+
+[`(csv:parse text :header false)`](#csv-parse)
+: The rows of CSV text
+
+[`(csv:string rows)`](#csv-string)
+: The rows written as CSV text
+
+[`(csv:stream chunks :header false)`](#csv-stream)
+: A stream of the rows of CSV text read in chunks
+
+### `(csv:parse text :header false)` {#csv-parse}
+
+Reads CSV text, a string or a `:uint8` vector of UTF-8 bytes, into a list of rows, each a list of its fields as strings. Fields are separated by commas and a row ends at `\r\n` or `\n`, so files written on any system read alike, and a line break after the last row is optional. A field in double quotes can hold commas, line breaks and quotes, each quote written twice as `""`. Every field is kept exactly as written, spaces and invisible characters such as no-break spaces included, and an empty field is `""`. CSV has no null, so `NULL` is just text.
+
+With `:header true`, the first row names the columns, and each later row comes back as a [table](@/core-reference.md#mappings) of its fields by those names.
+
+Every row has as many fields as the first, and a row with another count is an error naming the line it starts on. A quote inside a field without quotes, text after a closing quote, a quote left open, a byte order mark, a NUL byte and bytes that aren't UTF-8 are errors naming the line and column, and so is a column name given twice. Each is of kind `:value`.
+
+```ashly
+(require (ashly csv))                                  ; true
+(csv:parse "a,b\n1,\"x, y\"\n")                        ; (("a" "b") ("1" "x, y"))
+(csv:parse "id,name\n7,Elf" :header true)              ; ({"id" "7" "name" "Elf"})
+(csv:parse " 1 ,,NULL")                                ; ((" 1 " "" "NULL"))
+(csv:parse "a,b\n1,2,3")                               ; error: wrong number of fields at line 2: 3, not 2
+(csv:parse "a\"b")                                     ; error: not valid CSV at line 1, column 2
+```
+
+### `(csv:string rows)` {#csv-string}
+
+Writes rows as CSV text, each row a list or vector of fields, and ends every row with `\r\n`, the last one too. A field is a string, a number, written as [`string`](@/core-reference.md#string) writes it, or a symbol or keyword, written by its name. A field holding a comma, a double quote or a line break is written in double quotes with its quotes doubled, and any other field as it is.
+
+Every row needs at least one field, and as many as the first. CSV has no null, so `()`, `true` and anything else that isn't a string, number, symbol or keyword is an error of kind `:type`, leaving you to choose what an empty value is written as.
+
+```ashly
+(require (ashly csv))                                  ; true
+(csv:parse (csv:string (list (list "a,b" 1 :x))))      ; (("a,b" "1" "x"))
+(csv:string (list (list "a") (list "a" "b")))          ; error: wrong number of fields in row 2: 2, not 1
+(csv:string (list (list ())))                          ; error: not a CSV field: ()
+```
+
+### `(csv:stream chunks :header false)` {#csv-stream}
+
+Gives a [stream](@/core-reference.md#streams) of the rows [`csv:parse`](#csv-parse) would give, from a series of strings and `:uint8` vectors read as one text run together. It takes a chunk only when the next row needs it, so a file's chunks from [`file:chunks`](#file-lines) or a response's body from [`http:request`](#http-request) is read a row at a time, whatever its size. The lines an error names count from the start of the first chunk.
+
+```ashly
+(require (ashly csv))                                                    ; true
+(collect (csv:stream (list "a,b\u000d" "\n1,2\n")))                     ; (("a" "b") ("1" "2"))
+(collect (csv:stream (list "a,b\n" "1,2,3\n")))                           ; error: wrong number of fields at line 2: 3, not 2
+```
+
 ## ashly/file {#file}
 
 `ashly/file` reads and writes files, lists and walks directories, and makes, removes, renames and copies them. Its path functions join, take apart and match paths as text. A path is a string, and a relative one starts from the directory you run `ashly` in. Separate its parts with `/`, which every system takes, Windows included. With this file there, in a directory `songs`:
