@@ -1,4 +1,5 @@
 use crate::bytes;
+use crate::compression;
 use crate::encodings;
 use crate::error::Fault;
 use crate::toml;
@@ -11,6 +12,7 @@ pub(crate) enum Format {
     Yaml(Yaml),
     Encoding(Encoding),
     Binary(Binary),
+    Joined,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +58,7 @@ impl Format {
             "hex-decode" => Self::Encoding(Encoding::HexDecode),
             "bytes-read" => Self::Binary(Binary::Read),
             "bytes-write" => Self::Binary(Binary::Write),
+            "bytes-joined" => Self::Joined,
             _ => return None,
         })
     }
@@ -64,6 +67,7 @@ impl Format {
         match self {
             Self::Toml(Toml::Parse | Toml::Times)
             | Self::Yaml(_)
+            | Self::Joined
             | Self::Encoding(Encoding::HexEncode | Encoding::HexDecode) => (1, Some(1)),
             Self::Encoding(Encoding::Base64Encode | Encoding::Base64Decode) => (2, Some(2)),
             Self::Binary(Binary::Read) => (4, Some(4)),
@@ -89,6 +93,7 @@ pub(crate) fn compute(format: Format, arguments: &mut [Value], symbols: &Symbols
         (Format::Encoding(Encoding::HexEncode), [data]) => encodings::hex_encode(data),
         (Format::Encoding(Encoding::HexDecode), [text]) => encodings::hex_decode(text),
         (Format::Binary(Binary::Read), [data, kind, at, order]) => bytes::read(data, kind, at, order, symbols),
+        (Format::Joined, [chunks]) => compression::joined(chunks),
         _ => unreachable!("a format's arguments are counted before it is called"),
     }
 }

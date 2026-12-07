@@ -32,6 +32,10 @@ pub(crate) const BASE64: u32 = 19;
 pub(crate) const HEX: u32 = 20;
 pub(crate) const BYTES: u32 = 21;
 pub(crate) const HASH: u32 = 22;
+pub(crate) const GZIP: u32 = 23;
+pub(crate) const ZLIB: u32 = 24;
+pub(crate) const DEFLATE: u32 = 25;
+pub(crate) const ZSTD: u32 = 26;
 pub(crate) const PROMPT: u32 = 1 << 31;
 pub(crate) const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
@@ -187,6 +191,8 @@ pub(crate) enum Fault {
     NotBase64(u64),
     NotHex(u64),
     NotAByteOrder(Culprit),
+    NotALevel(Culprit),
+    NotCompressed(&'static str),
     NoProgram,
     HoldsNul(Culprit),
     NotAVariableName(Culprit),
@@ -529,6 +535,8 @@ impl Fault {
             | Self::NotBase64(_)
             | Self::NotHex(_)
             | Self::NotAByteOrder(_)
+            | Self::NotALevel(_)
+            | Self::NotCompressed(_)
             | Self::NoProgram
             | Self::HoldsNul(_)
             | Self::NotAVariableName(_)
@@ -684,6 +692,10 @@ pub(crate) const fn is_core(source: u32) -> bool {
             | HEX
             | BYTES
             | HASH
+            | GZIP
+            | ZLIB
+            | DEFLATE
+            | ZSTD
     )
 }
 
@@ -771,6 +783,8 @@ impl Display for Fault {
             Self::NotBase64(at) => write!(f, "not valid base64 at character {at}"),
             Self::NotHex(at) => write!(f, "not valid hexadecimal at character {at}"),
             Self::NotAByteOrder(order) => write!(f, "not a byte order: {order}"),
+            Self::NotALevel(level) => write!(f, "not a compression level: {level}"),
+            Self::NotCompressed(format) => write!(f, "not valid {format} data"),
             Self::NoProgram => f.write_str("no program"),
             Self::HoldsNul(word) => write!(f, "holds a NUL: {word}"),
             Self::NotAVariableName(name) => write!(f, "not a variable name: {name}"),

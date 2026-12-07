@@ -6,6 +6,7 @@ mod calls;
 mod case;
 mod catching;
 mod chain;
+mod compression;
 mod constants;
 mod core_text;
 mod csv;

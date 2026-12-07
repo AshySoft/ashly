@@ -3,6 +3,7 @@ use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use crate::compression;
 use crate::csv;
 use crate::error::Fault;
 use crate::gathered::Next;
@@ -33,6 +34,10 @@ pub(crate) enum Reading {
     HashStart,
     HashFeed,
     HashEnd,
+    Decoder,
+    Encoder,
+    EncoderFeed,
+    EncoderEnd,
     Next,
     Feed,
 }
@@ -43,6 +48,8 @@ pub(crate) enum Reader {
     Csv(Box<csv::Stream>),
     Yaml(Box<yaml::Stream>),
     Hash(Box<hashes::State>),
+    Decoder(Box<compression::Decoder>),
+    Encoder(Box<compression::Encoder>),
 }
 
 pub(crate) struct FileReader {
@@ -59,7 +66,9 @@ impl Reading {
             | Self::CsvString
             | Self::CsvReader
             | Self::HashStart
-            | Self::HashEnd => (1, Some(1)),
+            | Self::HashEnd
+            | Self::Decoder
+            | Self::EncoderEnd => (1, Some(1)),
             Self::Feed => (3, Some(3)),
             Self::YamlReader => (0, Some(0)),
             _ => (2, Some(2)),
@@ -99,6 +108,23 @@ pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value]) -> R
             net::close_reader(state);
             Ok(digest)
         }
+        (Reading::Decoder, [format]) => Ok(Handle::reader(
+            culprit(format).to_string(),
+            Reader::Decoder(Box::new(compression::Decoder::new(format))),
+        )),
+        (Reading::Encoder, [format, level]) => {
+            let encoder = compression::Encoder::new(format, level)?;
+            Ok(Handle::reader(culprit(format).to_string(), Reader::Encoder(Box::new(encoder))))
+        }
+        (Reading::EncoderFeed, [state, chunk]) => {
+            encoding(state, |encoder| encoder.feed(chunk))??;
+            Ok(Value::Empty)
+        }
+        (Reading::EncoderEnd, [state]) => {
+            let written = encoding(state, compression::Encoder::end)?;
+            net::close_reader(state);
+            Ok(written)
+        }
         (Reading::Next, [reader, end]) => match net::reading(reader, Reader::next)? {
             None => Ok(end.clone()),
             Some(Ok(Next::Value(value))) => Ok(value),
@@ -125,6 +151,14 @@ fn hashing<T>(state: &Value, work: impl FnOnce(&mut hashes::State) -> T) -> Resu
     worked.ok_or_else(|| Fault::Closed(culprit(state)))?
 }
 
+fn encoding<T>(state: &Value, work: impl FnOnce(&mut compression::Encoder) -> T) -> Result<T, Fault> {
+    let worked = net::reading(state, |held| match held {
+        Reader::Encoder(encoder) => Ok(work(encoder)),
+        _ => Err(Fault::NotA(culprit(":reader"), culprit(state))),
+    })?;
+    worked.ok_or_else(|| Fault::Closed(culprit(state)))?
+}
+
 fn item(
     reader: &Value,
     end: &Value,
@@ -132,9 +166,12 @@ fn item(
 ) -> Result<Value, Fault> {
     let read = net::reading(reader, |held| match held {
         Reader::File(file) => read(file),
-        Reader::Json(_) | Reader::Csv(_) | Reader::Yaml(_) | Reader::Hash(_) => {
-            Err(Fault::NotA(culprit(":reader"), culprit(reader)))
-        }
+        Reader::Json(_)
+        | Reader::Csv(_)
+        | Reader::Yaml(_)
+        | Reader::Hash(_)
+        | Reader::Decoder(_)
+        | Reader::Encoder(_) => Err(Fault::NotA(culprit(":reader"), culprit(reader))),
     })?;
     if let Some(item) = read.transpose()?.flatten() {
         return Ok(item);
@@ -149,7 +186,8 @@ impl Reader {
             Self::Json(stream) => stream.next(),
             Self::Csv(stream) => stream.next(),
             Self::Yaml(stream) => stream.next(),
-            Self::File(_) | Self::Hash(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
+            Self::Decoder(decoder) => decoder.next(),
+            Self::File(_) | Self::Hash(_) | Self::Encoder(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
         }
     }
 
@@ -158,7 +196,8 @@ impl Reader {
             Self::Json(stream) => stream.feed(chunk, end),
             Self::Csv(stream) => stream.feed(chunk, end),
             Self::Yaml(stream) => stream.feed(chunk, end),
-            Self::File(_) | Self::Hash(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
+            Self::Decoder(decoder) => decoder.feed(chunk, end),
+            Self::File(_) | Self::Hash(_) | Self::Encoder(_) => Err(Fault::NotA(culprit(":reader"), culprit("a file"))),
         }
     }
 }

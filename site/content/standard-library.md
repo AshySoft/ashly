@@ -395,6 +395,56 @@ Gives a [stream](@/core-reference.md#streams) of the rows [`csv:parse`](#csv-par
 (collect (csv:stream (list "a,b\n" "1,2,3\n")))                           ; error: wrong number of fields at line 2: 3, not 2
 ```
 
+## ashly/deflate {#deflate}
+
+`ashly/deflate` compresses and decompresses raw deflate, the compression inside ZIP files and of [`ashly/gzip`](#gzip) and [`ashly/zlib`](#zlib) without their headers or checksums. Use it when a format holds deflate data of its own, and gzip or zlib when you choose the format yourself, since raw deflate carries no checksum to catch damage.
+
+```ashly-repl
+user> (require (ashly deflate))
+true
+user> (deflate:compress "elf king")
+[75 205 73 83 200 206 204 75 7 0]
+user> (decode (deflate:decompress #1))
+"elf king"
+```
+
+[`(deflate:compress data :level 6)`](#deflate-compress)
+: The bytes compressed
+
+[`(deflate:decompress data)`](#deflate-decompress)
+: The bytes compressed data holds
+
+[`(deflate:stream chunks)`](#deflate-stream)
+: A stream of the bytes compressed data holds, read in chunks
+
+### `(deflate:compress data :level 6)` {#deflate-compress}
+
+Compresses a string, as its UTF-8 bytes, a `:uint8` vector, or a series of them run together, such as a list or the [stream](@/core-reference.md#streams) of a file's chunks, and gives the compressed bytes as a `:uint8` vector. `:level` runs from 0, which stores the bytes as they are, to 9, the smallest output and the slowest, and 6 is the balance zlib itself chooses. A level outside 0 to 9 is an error of kind `:value`.
+
+```ashly
+(require (ashly deflate))                                       ; true
+(deflate:compress "elf king" :level 0)                          ; [1 8 0 247 255 101 108 102 32 107 105 110 103]
+```
+
+### `(deflate:decompress data)` {#deflate-decompress}
+
+Gives the bytes compressed data holds as a `:uint8` vector, which [`decode`](@/core-reference.md#encode) turns into a string when they're text. The data is a `:uint8` vector or a series of chunks run together. A back reference to bytes before the start of the data is an error, as any decoder must refuse it. Data that isn't valid, that ends early, that has anything after its end or that holds nothing at all is an error of kind `:value`.
+
+```ashly
+(require (ashly deflate))                                       ; true
+(decode (deflate:decompress (vector :uint8 75 205 73 3 0)))     ; "elf"
+(deflate:decompress (vector :uint8 3 2 0))                      ; error: not valid deflate data
+```
+
+### `(deflate:stream chunks)` {#deflate-stream}
+
+Gives a [stream](@/core-reference.md#streams) of the bytes compressed data holds, as `:uint8` vectors of at most 65,536 bytes each, from a series of chunks such as a file's from [`file:chunks`](#file-lines) or a response's body from [`http:request`](#http-request). It takes a chunk only when the next piece needs it, so compressed data of any size is read without holding it whole. It checks what [`deflate:decompress`](#deflate-decompress) checks, and a fault found as the chunks end is an error as the stream ends.
+
+```ashly
+(require (ashly deflate))                                       ; true
+(collect (deflate:stream (list (deflate:compress "elf"))))      ; ([101 108 102])
+```
+
 ## ashly/file {#file}
 
 `ashly/file` reads and writes files, lists and walks directories, and makes, removes, renames and copies them. Its path functions join, take apart and match paths as text. A path is a string, and a relative one starts from the directory you run `ashly` in. Separate its parts with `/`, which every system takes, Windows included. With this file there, in a directory `songs`:
@@ -809,6 +859,58 @@ Makes a new, empty file or directory in [`os:temp-dir`](#os-dirs) and gives its 
   (defer (file:remove dir))
   (file:replace "Elf King" (file:join dir "elf.txt"))
   (file:size (file:join dir "elf.txt")))                     ; 8
+```
+
+## ashly/gzip {#gzip}
+
+`ashly/gzip` compresses and decompresses gzip, the format of `.gz` files and of web servers' compressed responses. A gzip file holds one or more members, each the deflate compression of some bytes with a checksum, and reading one reads every member in turn, as `gzip -d` does. The zlib and raw deflate forms of the same compression are [`ashly/zlib`](#zlib) and [`ashly/deflate`](#deflate), and [`ashly/zstd`](#zstd) is a newer, faster format.
+
+```ashly-repl
+user> (require (ashly gzip))
+true
+user> (gzip:compress "elf king elf king elf king")
+[31 139 8 0 0 0 0 0 0 255 75 205 73 83 200 206 204 75 87 72 69 103 0 0 185 163 55 221 26 0 0 0]
+user> (decode (gzip:decompress #1))
+"elf king elf king elf king"
+```
+
+[`(gzip:compress data :level 6)`](#gzip-compress)
+: The bytes compressed
+
+[`(gzip:decompress data)`](#gzip-decompress)
+: The bytes compressed data holds
+
+[`(gzip:stream chunks)`](#gzip-stream)
+: A stream of the bytes compressed data holds, read in chunks
+
+### `(gzip:compress data :level 6)` {#gzip-compress}
+
+Compresses a string, as its UTF-8 bytes, a `:uint8` vector, or a series of them run together, such as a list or the [stream](@/core-reference.md#streams) of a file's chunks, and gives the compressed bytes as a `:uint8` vector. `:level` runs from 0, which stores the bytes as they are, to 9, the smallest output and the slowest, and 6 is the balance zlib itself chooses. A level outside 0 to 9 is an error of kind `:value`. The member written has no file name and a time of 0, so the same bytes always compress to the same output.
+
+```ashly
+(require (ashly gzip))                                          ; true
+(length (gzip:compress (fill :uint8 100_000)))                  ; 132
+(length (gzip:compress (fill :uint8 100_000) :level 0))         ; 100_038
+(gzip:compress "elf" :level 10)                                 ; error: not a compression level: 10
+```
+
+### `(gzip:decompress data)` {#gzip-decompress}
+
+Gives the bytes compressed data holds as a `:uint8` vector, which [`decode`](@/core-reference.md#encode) turns into a string when they're text. The data is a `:uint8` vector or a series of chunks run together. Every member's CRC-32 and length are checked, and a member's file name, comment and time are ignored. Data that isn't valid, that ends early, that has anything after its end or that holds nothing at all is an error of kind `:value`.
+
+```ashly
+(require (ashly gzip))                                          ; true
+(decode (gzip:decompress (gzip:compress (list "elf " "king")))) ; "elf king"
+(gzip:decompress (vector :uint8 1 2 3))                         ; error: not valid gzip data
+```
+
+### `(gzip:stream chunks)` {#gzip-stream}
+
+Gives a [stream](@/core-reference.md#streams) of the bytes compressed data holds, as `:uint8` vectors of at most 65,536 bytes each, from a series of chunks such as a file's from [`file:chunks`](#file-lines) or a response's body from [`http:request`](#http-request). It takes a chunk only when the next piece needs it, so compressed data of any size is read without holding it whole. It checks what [`gzip:decompress`](#gzip-decompress) checks, and a fault found as the chunks end is an error as the stream ends.
+
+```ashly
+(require (ashly gzip))                                          ; true
+(map 'length (collect (gzip:stream (gzip:compress (fill :uint8 100_000))))) ; (65_536 34_464)
 ```
 
 ## ashly/hash {#hash}
@@ -2548,4 +2650,104 @@ Gives a [stream](@/core-reference.md#streams) of the documents in a series of st
 (require (ashly yaml))                                         ; true
 (collect (yaml:stream (list "--- 1\n--- [2]\n---\n")))         ; (1 [2] ())
 (collect (yaml:stream (list "a: 1\n---\nb: [")))               ; error: not valid YAML at line 3, column 5
+```
+
+## ashly/zlib {#zlib}
+
+`ashly/zlib` compresses and decompresses zlib, the deflate compression with a small header and an Adler-32 checksum that PNG images and HTTP's `deflate` encoding hold. The same compression without the header is [`ashly/deflate`](#deflate), and in files of its own [`ashly/gzip`](#gzip).
+
+```ashly-repl
+user> (require (ashly zlib))
+true
+user> (zlib:compress "elf king")
+[120 156 75 205 73 83 200 206 204 75 7 0 13 82 3 1]
+user> (decode (zlib:decompress #1))
+"elf king"
+```
+
+[`(zlib:compress data :level 6)`](#zlib-compress)
+: The bytes compressed
+
+[`(zlib:decompress data)`](#zlib-decompress)
+: The bytes compressed data holds
+
+[`(zlib:stream chunks)`](#zlib-stream)
+: A stream of the bytes compressed data holds, read in chunks
+
+### `(zlib:compress data :level 6)` {#zlib-compress}
+
+Compresses a string, as its UTF-8 bytes, a `:uint8` vector, or a series of them run together, such as a list or the [stream](@/core-reference.md#streams) of a file's chunks, and gives the compressed bytes as a `:uint8` vector. `:level` runs from 0, which stores the bytes as they are, to 9, the smallest output and the slowest, and 6 is the balance zlib itself chooses. A level outside 0 to 9 is an error of kind `:value`.
+
+```ashly
+(require (ashly zlib))                                          ; true
+(slice (zlib:compress "elf" :level 9) :from 0 :to 2)            ; [120 218]
+```
+
+### `(zlib:decompress data)` {#zlib-decompress}
+
+Gives the bytes compressed data holds as a `:uint8` vector, which [`decode`](@/core-reference.md#encode) turns into a string when they're text. The data is a `:uint8` vector or a series of chunks run together. The Adler-32 checksum is checked, and data needing a preset dictionary is refused. Data that isn't valid, that ends early, that has anything after its end or that holds nothing at all is an error of kind `:value`.
+
+```ashly
+(require (ashly zlib))                                          ; true
+(decode (zlib:decompress (zlib:compress "elf king")))           ; "elf king"
+(zlib:decompress (vector :uint8 120 156 3 0 0 0 0 2))           ; error: not valid zlib data
+```
+
+### `(zlib:stream chunks)` {#zlib-stream}
+
+Gives a [stream](@/core-reference.md#streams) of the bytes compressed data holds, as `:uint8` vectors of at most 65,536 bytes each, from a series of chunks such as a file's from [`file:chunks`](#file-lines) or a response's body from [`http:request`](#http-request). It takes a chunk only when the next piece needs it, so compressed data of any size is read without holding it whole. It checks what [`zlib:decompress`](#zlib-decompress) checks, and a fault found as the chunks end is an error as the stream ends.
+
+```ashly
+(require (ashly zlib))                                          ; true
+(collect (zlib:stream (zlib:compress "elf")))                   ; ([101 108 102])
+```
+
+## ashly/zstd {#zstd}
+
+`ashly/zstd` compresses and decompresses Zstandard, the format of `.zst` files, which decompresses faster than gzip and usually compresses smaller. Data holds one or more frames, and reading it reads every frame in turn and skips the skippable frames some programs add.
+
+```ashly-repl
+user> (require (ashly zstd))
+true
+user> (length (zstd:compress (fill :uint8 100_000)))
+14
+user> (decode (zstd:decompress (zstd:compress "elf king")))
+"elf king"
+```
+
+[`(zstd:compress data)`](#zstd-compress)
+: The bytes compressed
+
+[`(zstd:decompress data)`](#zstd-decompress)
+: The bytes compressed data holds
+
+[`(zstd:stream chunks)`](#zstd-stream)
+: A stream of the bytes compressed data holds, read in chunks
+
+### `(zstd:compress data)` {#zstd-compress}
+
+Compresses a string, as its UTF-8 bytes, a `:uint8` vector, or a series of them run together, such as a list or the [stream](@/core-reference.md#streams) of a file's chunks, and gives the compressed bytes as a `:uint8` vector. It compresses at one level, about as fast and as small as `zstd -1`, and writes a checksum of the content in the frame.
+
+```ashly
+(require (ashly zstd))                                          ; true
+(slice (zstd:compress "elf") :from 0 :to 4)                     ; [40 181 47 253]
+```
+
+### `(zstd:decompress data)` {#zstd-decompress}
+
+Gives the bytes compressed data holds as a `:uint8` vector, which [`decode`](@/core-reference.md#encode) turns into a string when they're text. The data is a `:uint8` vector or a series of chunks run together. Each frame's content checksum and size are checked where it holds them, and a frame needing a dictionary is refused. A frame without a checksum is checked by the decoding alone, which lets through some damage that the `zstd` program's decoder finds. Data that isn't valid, that ends early, that has anything after its end or that holds nothing at all is an error of kind `:value`.
+
+```ashly
+(require (ashly zstd))                                          ; true
+(decode (zstd:decompress (zstd:compress (list "elf " "king")))) ; "elf king"
+(zstd:decompress (vector :uint8 40 181 47))                     ; error: not valid zstd data
+```
+
+### `(zstd:stream chunks)` {#zstd-stream}
+
+Gives a [stream](@/core-reference.md#streams) of the bytes compressed data holds, as `:uint8` vectors of at most 65,536 bytes each, from a series of chunks such as a file's from [`file:chunks`](#file-lines) or a response's body from [`http:request`](#http-request). It takes a chunk only when the next piece needs it, so compressed data of any size is read without holding it whole. It checks what [`zstd:decompress`](#zstd-decompress) checks, and a fault found as the chunks end is an error as the stream ends.
+
+```ashly
+(require (ashly zstd))                                          ; true
+(collect (zstd:stream (zstd:compress "elf")))                   ; ([101 108 102])
 ```

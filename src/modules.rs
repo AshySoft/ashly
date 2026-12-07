@@ -31,9 +31,13 @@ pub(crate) const BASE64: &str = "ashly/base64";
 pub(crate) const HEX: &str = "ashly/hex";
 pub(crate) const BYTES: &str = "ashly/bytes";
 pub(crate) const HASH: &str = "ashly/hash";
-pub const BUILTIN_MODULES: [&str; 21] = [
+pub(crate) const GZIP: &str = "ashly/gzip";
+pub(crate) const ZLIB: &str = "ashly/zlib";
+pub(crate) const DEFLATE: &str = "ashly/deflate";
+pub(crate) const ZSTD: &str = "ashly/zstd";
+pub const BUILTIN_MODULES: [&str; 25] = [
     OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV, TIME, TOML, YAML,
-    BASE64, HEX, BYTES, HASH,
+    BASE64, HEX, BYTES, HASH, GZIP, ZLIB, DEFLATE, ZSTD,
 ];
 pub(crate) const PACKAGES: &str = "pkg";
 const DEVICES: [&str; 22] = [
@@ -209,6 +213,10 @@ pub fn core_text(module: &str) -> Option<&'static str> {
         HEX => Some(include_str!("ash/hex.ash")),
         BYTES => Some(include_str!("ash/bytes.ash")),
         HASH => Some(include_str!("ash/hash.ash")),
+        GZIP => Some(include_str!("ash/gzip.ash")),
+        ZLIB => Some(include_str!("ash/zlib.ash")),
+        DEFLATE => Some(include_str!("ash/deflate.ash")),
+        ZSTD => Some(include_str!("ash/zstd.ash")),
         _ => None,
     }
 }
