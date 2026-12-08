@@ -220,7 +220,7 @@ A process already running keeps what it was started with until a restart."
     ("empty?" "(empty? collection)")
     ("encode" "(encode string)")
     ("ends-with?" "(ends-with? series part)")
-    ("error" "(error message :kind :error)")
+    ("error" "(error message :kind :error :data {})")
     ("even?" "(even? integer)")
     ("every?" "(every? function series)")
     ("expand" "(expand form)")
