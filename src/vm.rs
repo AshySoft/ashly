@@ -42,50 +42,73 @@ const MADE: &str = "a cell is made before it is used";
 #[derive(Default)]
 pub(crate) struct Machine {
     pub(crate) stack: Stack,
-    cells: Vec<Option<Upvalue>>,
-    current: Frame,
-    waiting: Vec<Frame>,
-    catches: Vec<Catch>,
-    builders: Vec<Vec<Value>>,
+    pub(crate) cells: Vec<Option<Upvalue>>,
+    pub(crate) current: Frame,
+    pub(crate) waiting: Vec<Frame>,
+    pub(crate) catches: Vec<Catch>,
+    pub(crate) builders: Vec<Vec<Value>>,
     extras: Vec<Value>,
-    windows: Vec<usize>,
+    pub(crate) windows: Vec<usize>,
+    pub(crate) kept: Vec<Kept>,
+    pub(crate) kept_values: Vec<Value>,
+    pub(crate) resume: Option<Resume>,
 }
 
 #[derive(Default)]
-struct Frame {
-    code: Rc<Code>,
-    env: Option<Rc<Env>>,
-    pc: usize,
-    base: usize,
-    cells: usize,
-    tail_called: Option<Position>,
+pub(crate) struct Frame {
+    pub(crate) code: Rc<Code>,
+    pub(crate) env: Option<Rc<Env>>,
+    pub(crate) pc: usize,
+    pub(crate) base: usize,
+    pub(crate) cells: usize,
+    pub(crate) tail_called: Option<Position>,
 }
 
-struct Catch {
-    tag: Option<Rc<Symbol>>,
-    region: Option<Box<Region>>,
-    mark: Mark,
+pub(crate) struct Catch {
+    pub(crate) tag: Option<Rc<Symbol>>,
+    pub(crate) region: Option<Box<Region>>,
+    pub(crate) mark: Mark,
 }
 
 #[derive(Clone, Copy)]
-struct Mark {
+pub(crate) struct Mark {
     target: usize,
-    waiting: usize,
+    pub(crate) waiting: usize,
     stack: usize,
     builders: usize,
     windows: usize,
 }
 
 #[derive(Default)]
-struct Region {
+pub(crate) struct Region {
     deferred: Vec<Value>,
-    pending: Option<Pending>,
+    pub(crate) pending: Option<Pending>,
 }
 
-enum Pending {
+pub(crate) enum Pending {
     Value,
     Error(Error),
     Return(Rc<Symbol>, Value),
+    Leave(usize, Leaving),
+}
+
+pub(crate) enum Leaving {
+    Return(Value),
+    Retry(Option<Target>, Vec<Value>),
+}
+
+pub(crate) struct Kept {
+    pub(crate) depth: usize,
+    pub(crate) start: usize,
+    pub(crate) count: Option<usize>,
+    pub(crate) builders: usize,
+    pub(crate) windows: usize,
+}
+
+pub(crate) enum Resume {
+    Enter(Rc<Code>, Option<Rc<Env>>, usize, bool),
+    At(usize),
+    Call { global: usize, count: usize, tail: bool, sited: bool },
 }
 
 #[derive(Default)]
@@ -93,6 +116,7 @@ pub(crate) struct Carried {
     next: u64,
     pub(crate) held: Vec<(u64, Value)>,
     escaped: Option<u64>,
+    pinned: Vec<u64>,
 }
 
 impl Carried {
@@ -107,7 +131,7 @@ impl Carried {
         self.held.iter().find(|(held, _)| *held == ticket).map(|(_, data)| data)
     }
 
-    fn release(&mut self, ticket: Option<u64>) {
+    pub(crate) fn release(&mut self, ticket: Option<u64>) {
         if let Some(ticket) = ticket {
             self.held.retain(|(held, _)| *held != ticket);
         }
@@ -117,12 +141,24 @@ impl Carried {
         if let Some(error) = escaping {
             self.escaped = error.held();
         }
-        let escaped = self.escaped;
-        self.held.retain(|(held, _)| Some(*held) == escaped);
+        let (escaped, pinned) = (self.escaped, &self.pinned);
+        self.held.retain(|(held, _)| Some(*held) == escaped || pinned.contains(held));
+    }
+
+    pub(crate) fn pin(&mut self, ticket: Option<u64>) {
+        self.pinned.extend(ticket);
+    }
+
+    pub(crate) fn unpin(&mut self, ticket: Option<u64>) {
+        if let Some(ticket) = ticket
+            && let Some(at) = self.pinned.iter().rposition(|pinned| *pinned == ticket)
+        {
+            self.pinned.remove(at);
+        }
     }
 }
 
-enum Target {
+pub(crate) enum Target {
     Code(Rc<Code>, Option<Rc<Env>>),
     Builtin(Builtin, Symbol),
     Methods(usize),
@@ -148,13 +184,13 @@ impl Frame {
     }
 
     #[inline]
-    fn resume(&mut self, caller: Self) {
+    pub(crate) fn resume(&mut self, caller: Self) {
         let Self { code, env, pc, base, cells, tail_called } = caller;
         (self.code, self.env, self.pc) = (code, env, pc);
         (self.base, self.cells, self.tail_called) = (base, cells, tail_called);
     }
 
-    fn at(&self) -> Position {
+    pub(crate) fn at(&self) -> Position {
         self.code.positions[self.pc - 1]
     }
 
@@ -234,7 +270,7 @@ impl Machine {
         &self.extras[*self.windows.last().expect(BINDING)..]
     }
 
-    fn end_keys(&mut self) {
+    pub(crate) fn end_keys(&mut self) {
         self.extras.truncate(self.windows.pop().expect(BINDING));
     }
 
@@ -471,7 +507,7 @@ impl Machine {
         open.expect("a body that defers is open")
     }
 
-    fn deferring(&mut self, open: usize, pending: Pending) -> Option<Pending> {
+    pub(crate) fn deferring(&mut self, open: usize, pending: Pending) -> Option<Pending> {
         self.catches.truncate(open + 1);
         let mark = self.catches[open].mark;
         self.unwind(mark);
@@ -497,6 +533,38 @@ impl Machine {
         }
         self.current.pc = catch.target;
         self.cells.truncate(self.current.cells + self.current.code.cells);
+        self.forget_kept();
+    }
+
+    #[inline]
+    fn forget_kept(&mut self) {
+        if self.kept.last().is_some_and(|kept| kept.depth > self.waiting.len()) {
+            self.drop_kept(self.waiting.len() + 1);
+        }
+    }
+
+    #[cold]
+    pub(crate) fn drop_kept(&mut self, depth: usize) {
+        while let Some(kept) = self.kept.pop_if(|kept| kept.depth >= depth) {
+            self.kept_values.truncate(kept.start);
+        }
+    }
+
+    fn keep(&mut self, code: &Code, count: usize, tail: bool) {
+        let depth = self.waiting.len() + usize::from(!tail);
+        self.drop_kept(depth);
+        let start = self.kept_values.len();
+        let keeps = !code.in_core();
+        if keeps {
+            let top = self.stack.len();
+            self.kept_values.extend(self.stack[top - count..top].iter().cloned());
+        }
+        let (builders, windows) = (self.builders.len(), self.windows.len());
+        self.kept.push(Kept { depth, start, count: keeps.then_some(count), builders, windows });
+    }
+
+    pub(crate) fn frame_at(&self, depth: usize) -> &Frame {
+        if depth == self.waiting.len() { &self.current } else { &self.waiting[depth] }
     }
 }
 
@@ -506,10 +574,8 @@ impl Interpreter {
         self.machine.cells.resize(code.cells, None);
         self.machine.stack.ensure(0, code.deepest);
         self.machine.current.code = code;
-        let result = match budget::tick() {
-            Ok(()) => self.attempts(),
-            Err(fault) => Err(self.exhausted(1, fault)),
-        };
+        let raised = budget::tick().err().map(|fault| self.exhausted(1, fault, 0));
+        let result = self.attempts(raised);
         let machine = &mut self.machine;
         machine.current = Frame::default();
         machine.waiting.clear();
@@ -519,15 +585,34 @@ impl Interpreter {
         machine.builders.clear();
         machine.extras.clear();
         machine.windows.clear();
+        machine.kept.clear();
+        machine.kept_values.clear();
+        machine.resume = None;
         self.carried.get_mut().settle(result.as_ref().err());
         result
     }
 
-    fn attempts(&mut self) -> Result<Value, Error> {
+    fn attempts(&mut self, mut raised: Option<Error>) -> Result<Value, Error> {
         loop {
-            let error = match self.steps() {
-                Ok(value) => return Ok(value),
-                Err(error) => error,
+            let error = match raised.take() {
+                Some(error) => error,
+                None => match self.steps() {
+                    Ok(value) => return Ok(value),
+                    Err(error) => error,
+                },
+            };
+            let resume = self.machine.resume.take();
+            let error = if self.stops(&error) {
+                match self.stop_at(error, resume) {
+                    Ok(()) => continue,
+                    Err(error) if !error.debugged => {
+                        raised = Some(error);
+                        continue;
+                    }
+                    Err(error) => error,
+                }
+            } else {
+                error
             };
             let stopped = matches!(error.kind(), ErrorKind::Stopped | ErrorKind::Budget);
             let catches = &self.machine.catches;
@@ -625,7 +710,8 @@ impl Interpreter {
             let _viewing = Viewing::new(Some(self.view(shown.source)));
             kind.at(shown)
         };
-        let error = error.with_frames(self.frames(at, called));
+        let mut error = error.with_frames(self.frames(at, called));
+        error.called = called;
         match carried {
             Some(data) => error.holding(self.carried.borrow_mut().hold(data)),
             None => error,
@@ -724,7 +810,7 @@ impl Interpreter {
                             && budget::due()
                             && let Err(fault) = budget::check()
                         {
-                            return Err(self.exhausted(pc, fault));
+                            return Err(self.exhausted(pc, fault, target as usize));
                         }
                         pc = target as usize;
                     }
@@ -762,11 +848,11 @@ impl Interpreter {
                             if budget::due()
                                 && let Err(fault) = budget::check()
                             {
-                                return Err(self.exhausted(pc, fault));
+                                return Err(self.exhausted(pc, fault, target as usize));
                             }
                             pc = target as usize;
                         } else if generator(place).is_some() {
-                            mem::replace(&mut frame[at + PLACE], Value::Empty).release();
+                            mem::replace(&mut frame[at + PLACE], Value::Gone).release();
                             self.machine.current.pc = pc;
                             self.machine.stack.top = base + at + PLACE;
                             self.ask(base + at)?;
@@ -950,6 +1036,7 @@ impl Interpreter {
                         }
                         let Some(caller) = m.waiting.pop() else { return Ok(value) };
                         m.current.resume(caller);
+                        m.forget_kept();
                         mem::forget(mem::replace(&mut m.stack.slots[base], value));
                         m.stack.top = base + 1;
                         break;
@@ -965,7 +1052,7 @@ impl Interpreter {
                             && budget::due()
                             && let Err(fault) = budget::check()
                         {
-                            return Err(self.exhausted(resumed + 1, fault));
+                            return Err(self.exhausted(resumed + 1, fault, resumed));
                         }
                         pc = resumed;
                         frame = self.machine.stack.window(base);
@@ -987,8 +1074,10 @@ impl Interpreter {
     }
 
     #[inline]
-    fn call_operator(&mut self, global: usize, count: usize, tail: bool, sited: bool) -> Result<(), Error> {
-        let Some(object) = &self.operators.values[global] else { return Err(self.undefined_function(global)) };
+    pub(crate) fn call_operator(&mut self, global: usize, count: usize, tail: bool, sited: bool) -> Result<(), Error> {
+        let Some(object) = &self.operators.values[global] else {
+            return Err(self.undefined_call(Resume::Call { global, count, tail, sited }));
+        };
         let inside = object.global().inside.borrow();
         if let Inside::Code(code, env) = &*inside {
             let (code, env) = (Rc::clone(code), env.clone());
@@ -1002,12 +1091,21 @@ impl Interpreter {
         }
         match self.reached(global) {
             Some(target) => self.enter_target(target, count, tail),
-            None => Err(self.undefined_function(global)),
+            None => Err(self.undefined_call(Resume::Call { global, count, tail, sited })),
         }
     }
 
+    #[cold]
+    fn undefined_call(&mut self, resume: Resume) -> Error {
+        let Resume::Call { global, .. } = resume else { unreachable!("only a call is undefined") };
+        if self.debugging.is_some() {
+            self.machine.resume = Some(resume);
+        }
+        self.undefined_function(global)
+    }
+
     #[inline]
-    fn reached(&self, global: usize) -> Option<Target> {
+    pub(crate) fn reached(&self, global: usize) -> Option<Target> {
         self.held(self.operators.values[global].as_ref()?.global())
     }
 
@@ -1066,7 +1164,7 @@ impl Interpreter {
         let key = &self.machine.current.code.constants[key];
         let put = path::put(&mut holder, key, &slots[value], &mut self.symbols);
         if taken & 2 != 0 {
-            mem::replace(&mut slots[value], Value::Empty).release();
+            mem::replace(&mut slots[value], Value::Gone).release();
         }
         put.map_err(|kind| self.fail(kind))?;
         mem::replace(&mut self.machine.stack.slots[base + usize::from(into)], holder).release();
@@ -1196,7 +1294,7 @@ impl Interpreter {
     fn consume(&mut self, base: usize, side: Side, operands: &[Slot]) {
         for (index, &from) in operands.iter().enumerate() {
             if from == side.top + index as Slot || side.taken >> index & 1 == 1 {
-                mem::replace(&mut self.machine.stack.slots[base + usize::from(from)], Value::Empty).release();
+                mem::replace(&mut self.machine.stack.slots[base + usize::from(from)], Value::Gone).release();
             }
         }
     }
@@ -1208,7 +1306,7 @@ impl Interpreter {
             let (from, to) = (base + usize::from(from), top + index);
             if from != to {
                 let value = if taken >> index & 1 == 1 {
-                    mem::replace(&mut stack.slots[from], Value::Empty)
+                    mem::replace(&mut stack.slots[from], Value::Gone)
                 } else {
                     stack.slots[from].clone()
                 };
@@ -1220,14 +1318,21 @@ impl Interpreter {
 
     #[cold]
     #[inline(never)]
-    fn checked(&self) -> Result<(), Error> {
-        budget::check().map_err(|fault| self.fail(fault))
+    fn checked(&mut self, code: &Rc<Code>, env: Option<&Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
+        let Err(fault) = budget::check() else { return Ok(()) };
+        if matches!(fault, Fault::Stopped) && self.debugging.is_some() {
+            self.machine.resume = Some(Resume::Enter(Rc::clone(code), env.cloned(), count, tail));
+        }
+        Err(self.fail(fault))
     }
 
     #[cold]
     #[inline(never)]
-    fn exhausted(&mut self, pc: usize, fault: Fault) -> Error {
+    fn exhausted(&mut self, pc: usize, fault: Fault, then: usize) -> Error {
         self.machine.current.pc = pc;
+        if matches!(fault, Fault::Stopped) && self.debugging.is_some() {
+            self.machine.resume = Some(Resume::At(then));
+        }
         self.fail(fault)
     }
 
@@ -1255,7 +1360,7 @@ impl Interpreter {
                 m.stack.push(value);
             }
             Slow::Take(slot) => {
-                let value = mem::replace(&mut m.stack[base + slot], Value::Empty);
+                let value = mem::replace(&mut m.stack[base + slot], Value::Gone);
                 m.stack.push(value);
             }
             Slow::GetCaptured(index) => {
@@ -1286,7 +1391,7 @@ impl Interpreter {
             }
             Slow::Loop { slot, target } => {
                 let var = base + slot + PLACE;
-                mem::replace(&mut m.stack.slots[var], Value::Empty).release();
+                mem::replace(&mut m.stack.slots[var], Value::Gone).release();
                 if let Some(value) = advance(m.place(base + slot)) {
                     m.stack.push(value);
                     self.machine.current.pc = target;
@@ -1381,6 +1486,7 @@ impl Interpreter {
                     return Ok(());
                 };
                 m.current.resume(caller);
+                m.forget_kept();
                 m.stack.push(value);
                 return Ok(());
             }
@@ -1713,6 +1819,10 @@ impl Interpreter {
                 m.pop();
                 self.thrown(tag, value)
             }
+            Some(Pending::Leave(depth, leaving)) => {
+                m.pop();
+                self.leave_frames(depth, leaving)
+            }
             Some(Pending::Value) | None => Ok(()),
         }
     }
@@ -1985,7 +2095,7 @@ impl Interpreter {
         self.operators.values[global].get_or_insert_with(|| Rc::new(Function::object(name.clone(), global)))
     }
 
-    fn enter_target(&mut self, target: Target, count: usize, tail: bool) -> Result<(), Error> {
+    pub(crate) fn enter_target(&mut self, target: Target, count: usize, tail: bool) -> Result<(), Error> {
         match target {
             Target::Code(code, env) => self.enter(code, env, count, tail),
             Target::Methods(global) => self.enter_method(global, count, tail, false),
@@ -2000,15 +2110,21 @@ impl Interpreter {
     }
 
     #[inline]
-    fn enter(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
+    pub(crate) fn enter(
+        &mut self,
+        code: Rc<Code>,
+        env: Option<Rc<Env>>,
+        count: usize,
+        tail: bool,
+    ) -> Result<(), Error> {
         if budget::due() && code.role != Role::Deferred {
-            self.checked()?;
+            self.checked(&code, env.as_ref(), count, tail)?;
         }
         let m = &mut self.machine;
         let start = m.stack.top - count;
         m.stack.ensure(if tail { m.current.base } else { start }, code.deepest + count);
         let plain = code.cells == 0 && code.required == count;
-        if !plain || m.waiting.len() >= self.depth_limit {
+        if !plain || m.waiting.len() >= self.fast_depth {
             return self.enter_fully(code, env, count, tail);
         }
         if tail {
@@ -2026,13 +2142,16 @@ impl Interpreter {
             return Err(self.fail(unfit(&code, Fault::ArgumentCount(called))));
         }
         let cells = code.cells;
+        if !tail && self.machine.waiting.len() >= self.depth_limit {
+            return Err(self.fail(Fault::RecursionTooDeep(self.depth_limit)));
+        }
+        if self.debugging.is_some() {
+            self.machine.keep(&code, count, tail);
+        }
         let m = &mut self.machine;
         if tail {
             m.reuse(code, env, count);
         } else {
-            if m.waiting.len() >= self.depth_limit {
-                return Err(self.fail(Fault::RecursionTooDeep(self.depth_limit)));
-            }
             let base = m.stack.len() - count;
             m.waiting.push(m.current.suspend(code, env, base, m.cells.len()));
         }
@@ -2190,7 +2309,7 @@ impl Interpreter {
         self.enter(code, env, count, tail)
     }
 
-    fn resolve(&mut self, function: &Value) -> Result<Target, Error> {
+    pub(crate) fn resolve(&mut self, function: &Value) -> Result<Target, Error> {
         let name = match function {
             Value::Function(function) => return self.target(function),
             Value::Symbol(name) => name,
@@ -2263,7 +2382,7 @@ pub(crate) fn function_named(code: &Code) -> Cow<'_, str> {
 
 #[inline(always)]
 fn take(frame: &mut Window, from: Slot) -> Value {
-    mem::replace(&mut frame[usize::from(from)], Value::Empty)
+    mem::replace(&mut frame[usize::from(from)], Value::Gone)
 }
 
 #[inline(never)]
@@ -2353,7 +2472,7 @@ fn put_from(frame: &mut Window, into: Slot, from: Slot, taken: bool) {
 #[inline(always)]
 fn clear(frame: &mut Window, from: Slot, count: Slot) {
     for value in &mut frame[usize::from(from)..usize::from(from) + usize::from(count)] {
-        mem::replace(value, Value::Empty).release();
+        mem::replace(value, Value::Gone).release();
     }
 }
 
@@ -2374,12 +2493,12 @@ fn float_pair(left: &Value, right: &Value) -> Option<(f64, f64)> {
 }
 
 fn carry_at(slots: &mut [Value], at: usize, taken: bool) -> Value {
-    if taken { mem::replace(&mut slots[at], Value::Empty) } else { slots[at].clone() }
+    if taken { mem::replace(&mut slots[at], Value::Gone) } else { slots[at].clone() }
 }
 
 #[inline]
 fn carry(frame: &mut Window, from: Slot, taken: bool) -> Value {
-    if taken { mem::replace(&mut frame[usize::from(from)], Value::Empty) } else { frame[usize::from(from)].clone() }
+    if taken { mem::replace(&mut frame[usize::from(from)], Value::Gone) } else { frame[usize::from(from)].clone() }
 }
 
 #[inline]

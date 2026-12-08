@@ -9,7 +9,8 @@ use crate::analyzer::{
 };
 use crate::builtins::Builtin;
 use crate::code::{
-    self, Access, Code, GroupCode, Holder, Nested, Op, Role, Row, Side, Slot, Slow, Tail, Update, Within,
+    self, Access, Code, GroupCode, Holder, Nested, Op, Role, Row, Side, Slot, Slow, Storage, Tail, Update, Variable,
+    Within,
 };
 use crate::error::Position;
 use crate::liveness::{mark_form, mark_function};
@@ -53,6 +54,7 @@ struct State {
     label: usize,
     exits: Vec<Exit>,
     holders: Vec<Rc<Local>>,
+    open: Vec<(usize, usize)>,
 }
 
 pub(crate) struct Compiler<'a> {
@@ -102,6 +104,7 @@ impl State {
             label: 0,
             exits: Vec::new(),
             holders: Vec::new(),
+            open: Vec::new(),
         }
     }
 }
@@ -135,6 +138,10 @@ impl<'a> Compiler<'a> {
     fn close(&mut self, at: Position) -> Rc<Code> {
         self.emit(Slow::Return, at);
         let mut state = self.states.pop().expect("a function is being compiled");
+        let end = state.code.ops.len();
+        for (index, _) in state.open.drain(..) {
+            state.code.variables[index].end = end;
+        }
         let named = |(entity, _): &(Entity, Access)| match entity {
             Entity::Local(local) => Some(local.name.clone()),
             Entity::Group(_) | Entity::Block(_) => None,
@@ -272,7 +279,14 @@ impl<'a> Compiler<'a> {
     }
 
     fn emit_op(&mut self, op: Op, side: Side, at: Position) -> usize {
-        let code = &mut self.state().code;
+        let State { open, code, depth, .. } = self.state();
+        open.retain(|&(index, slot)| {
+            let closed = slot >= *depth;
+            if closed {
+                code.variables[index].end = code.ops.len();
+            }
+            !closed
+        });
         code.ops.push(op);
         code.sides.push(side);
         code.positions.push(at);
@@ -1082,11 +1096,19 @@ impl<'a> Compiler<'a> {
     }
 
     fn enclose(&mut self, local: &Local, at: Position) {
-        if local.captured.get() {
-            let (slot, cell) = (local.slot.get(), self.cell());
+        let slot = local.slot.get();
+        let storage = if local.captured.get() {
+            let cell = self.cell();
             local.slot.set(cell);
             self.emit(Slow::MakeCell { slot, cell }, at);
-        }
+            Storage::Cell(cell)
+        } else {
+            Storage::Slot(slot)
+        };
+        let state = self.state();
+        let start = state.code.ops.len();
+        let variable = Variable { name: local.name.clone(), storage, start, end: usize::MAX };
+        state.open.push((push(&mut state.code.variables, variable), slot));
     }
 
     fn flet(&mut self, group: &Group, lambdas: &[Rc<Lambda>], body: &[Node], tail: bool, at: Position) {

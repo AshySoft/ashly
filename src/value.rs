@@ -23,6 +23,7 @@ use crate::walk::Place;
 
 pub enum Value {
     Empty,
+    Gone,
     False,
     True,
     Integer(i64),
@@ -139,6 +140,7 @@ impl Clone for Value {
     fn clone(&self) -> Self {
         match *self {
             Self::Empty => Self::Empty,
+            Self::Gone => Self::Gone,
             Self::False => Self::False,
             Self::True => Self::True,
             Self::Integer(integer) => Self::Integer(integer),
@@ -167,7 +169,13 @@ impl Value {
             Self::Process(process) => Self::Process(Rc::clone(process)),
             Self::Comma(cell) => Self::Comma(Rc::clone(cell)),
             Self::CommaAt(cell) => Self::CommaAt(Rc::clone(cell)),
-            Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_) | Self::Float32(_) => {
+            Self::Empty
+            | Self::Gone
+            | Self::False
+            | Self::True
+            | Self::Integer(_)
+            | Self::Float(_)
+            | Self::Float32(_) => {
                 unreachable!("a plain value is copied")
             }
         }
@@ -196,7 +204,10 @@ impl Value {
 
     #[inline]
     pub(crate) fn is_plain(&self) -> bool {
-        matches!(self, Self::Empty | Self::False | Self::True | Self::Integer(_) | Self::Float(_) | Self::Float32(_))
+        matches!(
+            self,
+            Self::Empty | Self::Gone | Self::False | Self::True | Self::Integer(_) | Self::Float(_) | Self::Float32(_)
+        )
     }
 
     pub(crate) fn is_list(&self) -> bool {

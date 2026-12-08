@@ -191,6 +191,19 @@ pub(crate) enum Within {
     Local(Symbol),
 }
 
+pub(crate) struct Variable {
+    pub(crate) name: Symbol,
+    pub(crate) storage: Storage,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Storage {
+    Slot(usize),
+    Cell(usize),
+}
+
 #[derive(Default)]
 pub(crate) struct Code {
     pub(crate) name: Option<Symbol>,
@@ -198,6 +211,7 @@ pub(crate) struct Code {
     pub(crate) made_at: Option<Position>,
     pub(crate) written: Option<Value>,
     pub(crate) captured: Box<[Option<Symbol>]>,
+    pub(crate) variables: Vec<Variable>,
     pub(crate) ops: Vec<Op>,
     pub(crate) cold: Vec<(Slow, Option<usize>)>,
     pub(crate) sides: Vec<Side>,
@@ -304,6 +318,10 @@ pub(crate) struct Names<'a> {
 }
 
 impl Code {
+    pub(crate) fn in_core(&self) -> bool {
+        self.positions.first().is_some_and(|at| at.in_core())
+    }
+
     pub(crate) fn calling(values: Vec<Value>, call: Symbol, at: Position) -> Self {
         let mut code = Self::default();
         let count = values.len();

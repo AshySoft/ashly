@@ -11,6 +11,7 @@ mod compression;
 mod constants;
 mod core_text;
 mod csv;
+mod debugger;
 mod decimal;
 mod defer;
 mod disassembly;

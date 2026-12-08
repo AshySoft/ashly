@@ -205,7 +205,7 @@ impl Value {
                 }
             };
             match value {
-                Self::Empty => f.write_str("()"),
+                Self::Empty | Self::Gone => f.write_str("()"),
                 Self::False => f.write_str("false"),
                 Self::True => f.write_str("true"),
                 Self::Symbol(symbol) => write_symbol(symbol, f),

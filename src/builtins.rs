@@ -1538,7 +1538,7 @@ fn type_at(value: &Value) -> usize {
         Value::Symbol(_) => const { named("symbol") },
         Value::Keyword(_) => const { named("keyword") },
         Value::False | Value::True => const { named("boolean") },
-        Value::Empty | Value::Cons(_) => const { named("list") },
+        Value::Empty | Value::Gone | Value::Cons(_) => const { named("list") },
         Value::Table(_) => const { named("table") },
         Value::Set(_) => const { named("set") },
         Value::Vector(_) | Value::Record(_) => unreachable!("a vector's and a record's types are their own"),

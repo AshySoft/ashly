@@ -509,7 +509,7 @@ impl<'a> Analyzer<'a> {
                 }
                 Variable::Global(name) => match self.interpreter.constant(&name) {
                     Some(value) => Kind::Constant(value),
-                    None => return fail(Fault::UndefinedVariable(culprit(&name)), at),
+                    None => return fail(self.interpreter.unbound(&name), at),
                 },
             },
             _ => Kind::Constant(form.clone()),
@@ -897,7 +897,7 @@ impl<'a> Analyzer<'a> {
                 Variable::Global(full) if self.interpreter.constant(&full).is_some() => {
                     return fail(Fault::Constant(culprit(&full)), at);
                 }
-                Variable::Global(full) => return fail(Fault::UndefinedVariable(culprit(&full)), at),
+                Variable::Global(full) => return fail(self.interpreter.unbound(&full), at),
             };
             assignments.push((local, self.form(value, at, Place::Inner)?));
         }

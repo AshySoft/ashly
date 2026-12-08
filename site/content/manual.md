@@ -64,6 +64,8 @@ party.ash:2:16: negative hp
 
 Calls inside core's own functions are left out, so the line after `check` stands where your code called into core. `check-all` called `map` as the last thing it did, so `map` took over its line, standing at that call. A function calling itself from one place, as deep recursion does, shows as one line with the number of times, and past 20 lines the rest are counted. `ashly --core-frames` lists core's calls too.
 
+In Emacs, the same error stops in a debugger instead of ending the entry. Each call still waiting shows the arguments it was called with, and opens to show its variables. You can run code inside a call, return a value from it in place of the error, or fix its function and run the call again.
+
 A script can also work as a command of its own. Its first line, `#!/usr/bin/env -S ashly --script`, tells your shell to run it with `ashly --script`, and Ashly skips that line. `--script` runs the file and passes it every word after it, so no `--` is needed, and it prints no last value. A script writes its complaints with [`os:print-error`](@/standard-library.md#print-error), which goes to standard error apart from its output, and [`os:exit`](@/standard-library.md#exit) ends the run with a status your shell sees:
 
 ```ashly,name=shout.ash

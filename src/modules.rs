@@ -114,6 +114,9 @@ pub(crate) fn qualified(
 
 impl Interpreter {
     pub(crate) fn constant(&self, name: &Symbol) -> Option<Value> {
+        if let Some(value) = self.frame_variable(name) {
+            return value.clone();
+        }
         if let Some(value) = builtins::constant(name) {
             return Some(value);
         }

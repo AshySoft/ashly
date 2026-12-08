@@ -10,6 +10,7 @@ mod collector;
 mod compiler;
 mod compression;
 mod csv;
+mod debugger;
 mod embedding;
 mod encodings;
 mod error;
@@ -68,6 +69,7 @@ mod walk;
 mod writing;
 mod yaml;
 
+pub use debugger::{DebugFrame, DebugVariable, Restart};
 pub use embedding::{Arguments, HostValue, Raised};
 pub use error::{Error, ErrorKind, Frame, Position};
 pub use grants::Grants;
@@ -140,6 +142,8 @@ pub struct Interpreter {
     errors: Option<Printed>,
     left: Option<usize>,
     depth_limit: usize,
+    fast_depth: usize,
+    debugging: Option<Box<debugger::Debugging>>,
     core_frames: bool,
     caught_keys: [Value; 9],
     carried: RefCell<Carried>,
@@ -183,6 +187,8 @@ impl Interpreter {
             errors: None,
             left: Some(QUOTA),
             depth_limit,
+            fast_depth: depth_limit,
+            debugging: None,
             core_frames: false,
             caught_keys,
             carried: RefCell::default(),
@@ -378,7 +384,7 @@ impl Interpreter {
         &self.modules[self.prompt].name
     }
 
-    fn prompt_source(&self) -> u32 {
+    pub(crate) fn prompt_source(&self) -> u32 {
         u32::try_from(self.prompt).expect("an interpreter loads fewer than 2^31 modules") | PROMPT
     }
 
@@ -394,7 +400,7 @@ impl Interpreter {
         Ok(self.given_in(loaded, source))
     }
 
-    fn load_source(&mut self, source: u32, text: &str, file: bool) -> Result<Value, Error> {
+    pub(crate) fn load_source(&mut self, source: u32, text: &str, file: bool) -> Result<Value, Error> {
         let loaded = self.load_forms(source, text, 0, file).map_err(|error| error.placed(&self.paths));
         self.returned();
         loaded

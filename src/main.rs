@@ -284,7 +284,7 @@ fn converse(program: &Program) -> Result<String, Failure> {
 
 fn serve(program: &Program) -> Result<String, Failure> {
     let mut interpreter = interpreter(program);
-    let served = Served { disassembles: program.disassembles };
+    let served = Served { disassembles: program.disassembles, debugs: true };
     server::serve(&mut interpreter, &served).map_err(|error| error.to_string())?;
     Ok(String::new())
 }

@@ -70,7 +70,7 @@ enum Body {
     Text(Rc<String>, Vec<usize>),
 }
 
-struct Brief {
+pub(crate) struct Brief {
     text: String,
     left: usize,
 }
@@ -100,7 +100,7 @@ impl Brief {
     }
 }
 
-fn briefly(write: impl FnOnce(&mut Brief) -> fmt::Result) -> String {
+pub(crate) fn briefly(write: impl FnOnce(&mut Brief) -> fmt::Result) -> String {
     let mut brief = Brief { text: String::new(), left: BRIEF };
     if write(&mut brief).is_err() {
         brief.text.push_str("...");
@@ -108,7 +108,7 @@ fn briefly(write: impl FnOnce(&mut Brief) -> fmt::Result) -> String {
     brief.text
 }
 
-fn brief(value: &Value) -> String {
+pub(crate) fn brief(value: &Value) -> String {
     briefly(|brief| write!(brief, "{value}"))
 }
 

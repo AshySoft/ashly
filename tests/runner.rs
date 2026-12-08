@@ -145,6 +145,7 @@ fn the_server_gives_no_input_sends_standard_error_as_output_and_serves_on_after_
             r#"(:entry 1 "(require (ashly os))")"#,
             r#"(:entry 2 "(os:print-error 'oops) (os:exit 3)")"#,
             r#"(:entry 3 "(os:input-bytes)")"#,
+            "(:debug-restart 5 1 0)",
             r#"(:entry 4 "(os:terminal? :error)")"#,
         ],
     );
@@ -153,6 +154,9 @@ fn the_server_gives_no_input_sends_standard_error_as_output_and_serves_on_after_
         r#"(:ok 1 ("true" 0))"#,
         "(:output \"oops\n\")",
         r#"(:error 2 "1:24: exited with status 3")"#,
+        r#"(:debug 1 "1:1: no standard input" (("abort" "Return to the top level")) ((0 "top level")) 0)"#,
+        "(:ok 5 ())",
+        "(:debug-end 1)",
         r#"(:error 3 "1:1: no standard input")"#,
         r#"(:ok 4 ("false" 1))"#,
     ];

@@ -293,7 +293,7 @@ fn types(arguments: &[Value], symbols: &mut Symbols) -> Vec<Symbol> {
 
 fn kind_of(value: &Value) -> u64 {
     match value {
-        Value::Empty | Value::Cons(_) => 0,
+        Value::Empty | Value::Gone | Value::Cons(_) => 0,
         Value::False | Value::True => 1,
         Value::Integer(_) | Value::Big(_) => 2,
         Value::Float(_) => 3,

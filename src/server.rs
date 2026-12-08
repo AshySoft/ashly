@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
-use ashly::{ErrorKind, HostValue, Inspection, Interpreter, Opens, Origin, Part, Shown, Signatures, core_text};
+use ashly::{
+    ErrorKind, HostValue, Inspection, Interpreter, Opens, Origin, Part, Restart, Shown, Signatures, core_text,
+};
 
 const INTERRUPT: &str = "(:interrupt)";
 const LENGTH: usize = 8;
@@ -20,11 +22,26 @@ struct Session {
     showing: usize,
     sent: usize,
     error: Option<HostValue>,
-    compiled: Option<(i64, String)>,
 }
 
 pub(crate) struct Served {
     pub(crate) disassembles: bool,
+    pub(crate) debugs: bool,
+}
+
+struct Server<W> {
+    output: Rc<RefCell<W>>,
+    session: RefCell<Session>,
+    received: mpsc::Receiver<String>,
+    waiting: Arc<AtomicUsize>,
+    quitting: Cell<bool>,
+}
+
+enum Debugged {
+    Answer(String),
+    Restart(i64, Restart),
+    Quit(i64),
+    Other,
 }
 
 pub(crate) fn serve(interpreter: &mut Interpreter, served: &Served) -> io::Result<()> {
@@ -52,27 +69,91 @@ pub(crate) fn serve_on(
     let (requests, received) = mpsc::channel();
     let listening = Arc::clone(&waiting);
     thread::spawn(move || listen(input, &stop, &listening, &requests));
-    let mut session = Session::default();
-    for request in received {
+    let session = RefCell::default();
+    let server = Rc::new(Server { output, session, received, waiting, quitting: Cell::new(false) });
+    if served.debugs {
+        let debugging = Rc::clone(&server);
+        interpreter.debug(move |interpreter, level| debugging.debug(interpreter, level));
+    }
+    while let Ok(request) = server.received.recv() {
+        server.serve(interpreter, &request)?;
+    }
+    Ok(())
+}
+
+impl<W: Write> Server<W> {
+    fn serve(&self, interpreter: &mut Interpreter, request: &str) -> io::Result<()> {
         let module = interpreter.prompt_module().to_owned();
-        let reply = answer(interpreter, &mut session, &request);
+        let (reply, compiled) = answer(interpreter, &self.session, request);
         interpreter.stop_flag().store(false, Ordering::Relaxed);
-        waiting.fetch_sub(1, Ordering::Relaxed);
-        let mut output = output.borrow_mut();
+        self.waiting.fetch_sub(1, Ordering::Relaxed);
+        let mut output = self.output.borrow_mut();
         if interpreter.prompt_module() != module {
             send(&mut *output, &format!("(:module {})", quoted(interpreter.prompt_module())))?;
         }
         let warnings = interpreter.warnings();
-        if let Some((id, module)) = session.compiled.take() {
+        if let Some((id, module)) = compiled {
             let warned = warnings.iter().filter(|warning| warning.module() == module).map(|warning| {
                 let at = warning.position();
                 format!("({} {} {})", at.line, at.column, quoted(warning.message()))
             });
             send(&mut *output, &format!("(:warnings {id} ({}))", warned.collect::<Vec<_>>().join(" ")))?;
         }
-        send(&mut *output, &reply)?;
+        send(&mut *output, &reply)
     }
-    Ok(())
+
+    fn debug(&self, interpreter: &mut Interpreter, level: usize) -> Restart {
+        if self.say(&stopped(interpreter, level)).is_err() {
+            self.quitting.set(true);
+        }
+        loop {
+            if self.quitting.get() {
+                return self.end(level, Restart::Abort);
+            }
+            let Ok(request) = self.received.recv() else {
+                self.quitting.set(true);
+                continue;
+            };
+            interpreter.stop_flag().store(false, Ordering::Relaxed);
+            match debugged(interpreter, &self.session, level, &request) {
+                Debugged::Answer(reply) => {
+                    self.waiting.fetch_sub(1, Ordering::Relaxed);
+                    if self.say(&reply).is_err() {
+                        self.quitting.set(true);
+                    }
+                }
+                Debugged::Restart(id, restart) => {
+                    self.waiting.fetch_sub(1, Ordering::Relaxed);
+                    if self.say(&format!("(:ok {id} ())")).is_err() {
+                        self.quitting.set(true);
+                    }
+                    return self.end(level, restart);
+                }
+                Debugged::Quit(id) => {
+                    self.waiting.fetch_sub(1, Ordering::Relaxed);
+                    drop(self.say(&format!("(:ok {id} ())")));
+                    self.quitting.set(true);
+                }
+                Debugged::Other => {
+                    if self.serve(interpreter, &request).is_err() {
+                        self.quitting.set(true);
+                    }
+                }
+            }
+        }
+    }
+
+    fn end(&self, level: usize, restart: Restart) -> Restart {
+        drop(self.say(&format!("(:debug-end {level})")));
+        if level == 1 {
+            self.quitting.set(false);
+        }
+        restart
+    }
+
+    fn say(&self, message: &str) -> io::Result<()> {
+        send(&mut *self.output.borrow_mut(), message)
+    }
 }
 
 fn listen(mut input: impl Read, stop: &AtomicBool, waiting: &AtomicUsize, requests: &mpsc::Sender<String>) {
@@ -113,14 +194,15 @@ fn send(output: &mut impl Write, message: &str) -> io::Result<()> {
     output.flush()
 }
 
-fn answer(interpreter: &mut Interpreter, session: &mut Session, request: &str) -> String {
+fn answer(interpreter: &mut Interpreter, session: &RefCell<Session>, request: &str) -> (String, Compiled) {
     let read = interpreter.read(request).unwrap_or_default();
     let parts = read.first().and_then(HostValue::elements).unwrap_or_default();
     let (Some(kind), Some(id)) =
         (parts.first().and_then(HostValue::as_keyword), parts.get(1).and_then(HostValue::as_integer))
     else {
-        return "(:error -1 \"malformed request\")".to_owned();
+        return ("(:error -1 \"malformed request\")".to_owned(), None);
     };
+    let mut compiled = None;
     let text = |at: usize| parts.get(at).and_then(HostValue::as_str);
     let module = text(2).map(|given| named(interpreter, given));
     let module = module.as_deref();
@@ -130,17 +212,17 @@ fn answer(interpreter: &mut Interpreter, session: &mut Session, request: &str) -
         ("entry", 3) => text(2).map(|entry| entered(interpreter, session, entry)),
         ("clear", 2) => {
             interpreter.clear_history();
-            session.error = None;
+            session.borrow_mut().error = None;
             Some(Ok("()".to_owned()))
         }
         ("in-module", 3) => module.map(|module| switched(interpreter, module)),
         ("load", 3) => text(2).map(|file| {
-            session.compiled = Some((id, interpreter.module_of(file)));
+            compiled = Some((id, interpreter.module_of(file)));
             loaded(interpreter, file)
         }),
         ("compile", 6) => match (module, number(3), number(4), text(5)) {
             (Some(module), Some(line), Some(column), Some(text)) => {
-                session.compiled = Some((id, module.to_owned()));
+                compiled = Some((id, module.to_owned()));
                 Some(printed(interpreter.load_at(module, line, column, text).map_err(|error| error.to_string())))
             }
             _ => None,
@@ -155,7 +237,12 @@ fn answer(interpreter: &mut Interpreter, session: &mut Session, request: &str) -
         ("completions", 3) => module.map(|module| completed(interpreter, module)),
         ("test", 3..) => {
             let names = parts[3..].iter().map(|name| name.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>();
-            module.zip(names).map(|(module, names)| tested(interpreter, module, &names))
+            module.zip(names).map(|(module, names)| {
+                interpreter.set_debugging(false);
+                let tested = tested(interpreter, module, &names);
+                interpreter.set_debugging(true);
+                tested
+            })
         }
         ("source", 3) => {
             text(2).map(|module| core_text(module).map(quoted).ok_or_else(|| format!("no module of core's: {module}")))
@@ -173,14 +260,20 @@ fn answer(interpreter: &mut Interpreter, session: &mut Session, request: &str) -
             opened(interpreter, session, &Part::Value(value))
         }),
         ("inspect-error", 2) => {
-            let error = session.error.clone().ok_or_else(|| "no error kept".to_owned());
+            let error = session.borrow().error.clone().ok_or_else(|| "no error kept".to_owned());
             Some(error.and_then(|error| opened(interpreter, session, &Part::Value(error))))
         }
-        (kind, 2 | 3) if kind.starts_with("inspect-") && !session.views.is_empty() => {
-            inspected(interpreter, session, kind, number(2).map(|number| number as usize))
+        (kind, 2 | 3) if kind.starts_with("inspect-") && !session.borrow().views.is_empty() => {
+            inspected(interpreter, &mut session.borrow_mut(), kind, number(2).map(|number| number as usize))
         }
         _ => None,
     };
+    (replied(id, answered), compiled)
+}
+
+type Compiled = Option<(i64, String)>;
+
+fn replied(id: i64, answered: Option<Result<String, String>>) -> String {
     match answered {
         Some(Ok(value)) => format!("(:ok {id} {value})"),
         Some(Err(error)) => format!("(:error {id} {})", quoted(&error)),
@@ -188,12 +281,119 @@ fn answer(interpreter: &mut Interpreter, session: &mut Session, request: &str) -
     }
 }
 
-fn entered(interpreter: &mut Interpreter, session: &mut Session, entry: &str) -> Result<String, String> {
+fn stopped(interpreter: &Interpreter, level: usize) -> String {
+    let error = interpreter.debug_error(level).map(ToString::to_string).unwrap_or_default();
+    let restarts = interpreter.debug_restarts(level).unwrap_or_default();
+    let restarts = restarts.iter().map(|(name, said)| format!("({} {})", quoted(name), quoted(said)));
+    let (frames, left) = frames_from(interpreter, level, 0);
+    let error = quoted(error.lines().next().unwrap_or_default());
+    format!("(:debug {level} {error} ({}) {frames} {left})", restarts.collect::<Vec<_>>().join(" "))
+}
+
+fn frames_from(interpreter: &Interpreter, level: usize, from: usize) -> (String, usize) {
+    let Some(frames) = interpreter.debug_frames(level) else { return ("()".to_owned(), 0) };
+    let count = frames.len();
+    let shown = frames.enumerate().skip(from).take(PAGE).map(|(at, frame)| format!("({at} {})", quoted(&frame.call)));
+    (format!("({})", shown.collect::<Vec<_>>().join(" ")), count.saturating_sub(from + PAGE))
+}
+
+fn debugged(interpreter: &mut Interpreter, session: &RefCell<Session>, level: usize, request: &str) -> Debugged {
+    let read = interpreter.read(request).unwrap_or_default();
+    let parts = read.first().and_then(HostValue::elements).unwrap_or_default();
+    let (Some(kind), Some(id)) =
+        (parts.first().and_then(HostValue::as_keyword), parts.get(1).and_then(HostValue::as_integer))
+    else {
+        return Debugged::Other;
+    };
+    let Some(kind) = kind.strip_prefix("debug-") else { return Debugged::Other };
+    let number =
+        |at: usize| parts.get(at).and_then(HostValue::as_integer).and_then(|number| usize::try_from(number).ok());
+    let text = |at: usize| parts.get(at).and_then(HostValue::as_str);
+    match (kind, parts.len()) {
+        ("quit", 2) => return Debugged::Quit(id),
+        _ if number(2) != Some(level) => return Debugged::Answer(replied(id, None)),
+        _ => {}
+    }
+    let retries: Vec<bool> = interpreter.debug_frames(level).into_iter().flatten().map(|frame| frame.retries).collect();
+    let frame = number(3).filter(|&frame| frame < retries.len());
+    let answered = match (kind, parts.len(), frame) {
+        ("frames", 4, _) => number(3).map(|from| {
+            let (frames, left) = frames_from(interpreter, level, from);
+            Ok(format!("({frames} {left})"))
+        }),
+        ("frame", 4, Some(frame)) => Some(Ok(details(interpreter, level, frame))),
+        ("eval", 5, Some(frame)) => {
+            text(4).map(|text| ran(interpreter, level, frame, text).map(|value| quoted(&Shown(&value).to_string())))
+        }
+        ("inspect", 5, Some(frame)) => text(4).map(|text| {
+            let value = ran(interpreter, level, frame, text)?;
+            opened(interpreter, session, &Part::Value(value))
+        }),
+        ("inspect-variable", 5, Some(frame)) => {
+            let variables = interpreter.debug_variables(level, frame).unwrap_or_default();
+            let value = number(4).and_then(|at| variables.into_iter().nth(at)?.value);
+            value.map(|value| opened(interpreter, session, &Part::Value(value)))
+        }
+        ("inspect-error", 3, _) => {
+            interpreter.debug_error_value(level).map(|value| opened(interpreter, session, &Part::Value(value)))
+        }
+        ("restart", 4 | 5, _) => return restarted(interpreter, level, id, number(3), text(4)),
+        ("retry", 4, Some(frame)) if retries[frame] => return Debugged::Restart(id, Restart::RetryFrame(frame)),
+        ("return", 5, Some(frame)) => match text(4).map(|text| ran(interpreter, level, frame, text)) {
+            Some(Ok(value)) => return Debugged::Restart(id, Restart::Return(frame, value)),
+            Some(Err(error)) => Some(Err(error)),
+            None => None,
+        },
+        _ => None,
+    };
+    Debugged::Answer(replied(id, answered))
+}
+
+fn ran(interpreter: &mut Interpreter, level: usize, frame: usize, text: &str) -> Result<HostValue, String> {
+    interpreter.run_in_frame(level, frame, text).map_err(|error| error.to_string())
+}
+
+fn restarted(interpreter: &mut Interpreter, level: usize, id: i64, at: Option<usize>, text: Option<&str>) -> Debugged {
+    let restarts = interpreter.debug_restarts(level).unwrap_or_default();
+    let restart = match (at.and_then(|at| restarts.get(at)).map(|(name, _)| *name), text) {
+        (Some("abort"), None) => Restart::Abort,
+        (Some("continue"), None) => Restart::Continue,
+        (Some("retry"), None) => Restart::Retry,
+        (Some("use"), Some(text)) => match ran(interpreter, level, 0, text) {
+            Ok(value) => Restart::Use(value),
+            Err(error) => return Debugged::Answer(replied(id, Some(Err(error)))),
+        },
+        _ => return Debugged::Answer(replied(id, None)),
+    };
+    Debugged::Restart(id, restart)
+}
+
+fn details(interpreter: &Interpreter, level: usize, frame: usize) -> String {
+    let place =
+        interpreter.debug_frames(level).and_then(|mut frames| frames.nth(frame).map(|frame| origin(&frame.place)));
+    let variables = interpreter.debug_variables(level, frame).unwrap_or_default();
+    let variables = variables.iter().enumerate().map(|(at, variable)| {
+        let opens = if variable.value.is_some() { at.to_string() } else { "()".to_owned() };
+        format!("({} {} {opens})", quoted(&variable.name), quoted(&variable.text))
+    });
+    format!("({} ({}))", place.unwrap_or_else(|| "()".to_owned()), variables.collect::<Vec<_>>().join(" "))
+}
+
+fn origin(origin: &Origin) -> String {
+    match origin {
+        Origin::File { path, line, column } => format!("(:file {} {line} {column})", quoted(path)),
+        Origin::Prompt { module, line, column } => format!("(:prompt {} {line} {column})", quoted(module)),
+        Origin::Core { module, line, column } => format!("(:core {} {line} {column})", quoted(module)),
+        Origin::Rust => "(:core)".to_owned(),
+    }
+}
+
+fn entered(interpreter: &mut Interpreter, session: &RefCell<Session>, entry: &str) -> Result<String, String> {
     match interpreter.read(entry) {
         Ok(forms) if forms.is_empty() => Ok("()".to_owned()),
         _ => {
             let entered = interpreter.load_entry(entry).map_err(|error| {
-                session.error = Some(interpreter.error_value(&error));
+                session.borrow_mut().error = Some(interpreter.error_value(&error));
                 error.to_string()
             });
             Ok(format!("({} {})", printed(entered)?, interpreter.history_len() - 1))
@@ -258,8 +458,9 @@ fn inspected(
     }
 }
 
-fn opened(interpreter: &mut Interpreter, session: &mut Session, part: &Part) -> Result<String, String> {
+fn opened(interpreter: &mut Interpreter, session: &RefCell<Session>, part: &Part) -> Result<String, String> {
     let view = viewed(interpreter, part)?;
+    let session = &mut *session.borrow_mut();
     *session = Session { views: vec![view], error: session.error.take(), ..Session::default() };
     Ok(first_page(session))
 }
@@ -314,16 +515,7 @@ fn loaded(interpreter: &mut Interpreter, file: &str) -> Result<String, String> {
 
 fn defined(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<String, String> {
     let origins = interpreter.definitions(module, name).map_err(|error| error.message())?;
-    let mut list = String::from("(");
-    for origin in origins {
-        let _ = match origin {
-            Origin::File { path, line, column } => write!(list, "(:file {} {line} {column})", quoted(&path)),
-            Origin::Prompt { module, line, column } => write!(list, "(:prompt {} {line} {column})", quoted(&module)),
-            Origin::Core { module, line, column } => write!(list, "(:core {} {line} {column})", quoted(&module)),
-            Origin::Rust => write!(list, "(:core)"),
-        };
-    }
-    Ok(list + ")")
+    Ok(format!("({})", origins.iter().map(origin).collect::<Vec<_>>().join("")))
 }
 
 fn expanded(interpreter: &mut Interpreter, module: &str, form: &str) -> Result<String, String> {
@@ -393,20 +585,29 @@ mod tests {
     }
 
     fn served_with_warnings(requests: &[&str], interrupted: Option<&str>) -> Vec<String> {
+        let mut steps: Vec<(&str, &str)> = requests.iter().map(|request| ("", *request)).collect();
+        if let Some(cue) = interrupted {
+            steps.push((cue, "(:interrupt)"));
+        }
+        conversed(&steps, false)
+    }
+
+    fn debugged(steps: &[(&str, &str)]) -> Vec<String> {
+        conversed(steps, true).into_iter().filter(|answer| !answer.starts_with("(:warnings ")).collect()
+    }
+
+    fn conversed(steps: &[(&str, &str)], debugs: bool) -> Vec<String> {
         let (input, mut asking) = io::pipe().expect("a pipe for requests");
         let (mut answering, output) = io::pipe().expect("a pipe for answers");
-        let requests: Vec<String> = requests.iter().map(ToString::to_string).collect();
-        let interrupted = interrupted.map(ToString::to_string);
+        let steps: Vec<(String, String)> =
+            steps.iter().map(|(cue, request)| ((*cue).to_owned(), (*request).to_owned())).collect();
         let talking = thread::spawn(move || {
-            for request in &requests {
-                send(&mut asking, request).expect("the server reads");
-            }
-            let mut answers = Vec::new();
-            if let Some(cue) = interrupted {
-                while answers.last() != Some(&cue) {
+            let mut answers: Vec<String> = Vec::new();
+            for (cue, request) in &steps {
+                while !cue.is_empty() && !answers.last().is_some_and(|answer| answer.starts_with(cue)) {
                     answers.push(receive(&mut answering).expect("the server answers"));
                 }
-                send(&mut asking, "(:interrupt)").expect("the server reads");
+                send(&mut asking, request).expect("the server reads");
             }
             drop(asking);
             while let Ok(answer) = receive(&mut answering) {
@@ -418,7 +619,7 @@ mod tests {
         interpreter.allow_modules(&ashly::BUILTIN_MODULES).expect("every builtin module is one");
         interpreter.set_grants(&ashly::Grants::everything());
         interpreter.set_module_path(Some(PathBuf::from("src/tests/files")));
-        let served = Served { disassembles: false };
+        let served = Served { disassembles: false, debugs };
         serve_on(&mut interpreter, input, output, &served).expect("the client talks");
         drop(interpreter);
         talking.join().expect("the client ends")
@@ -769,6 +970,111 @@ mod tests {
         assert_eq!(
             [&answers[0], &answers[2], &answers[3], &answers[4]],
             [&malformed(1), &malformed(3), &"(:ok 4 ())".to_owned(), &malformed(5)]
+        );
+    }
+
+    #[test]
+    fn an_error_stops_where_frames_show_their_variables_run_forms_and_return() {
+        let answers = debugged(&[
+            ("", r#"(:entry 1 "(fn f (x) (let ((n 3)) (first x) n))")"#),
+            ("", r#"(:entry 2 "(list (f 5))")"#),
+            ("", "(:debug-frame 3 1 0)"),
+            ("", r#"(:debug-eval 4 1 0 "(+ n 1)")"#),
+            ("", "(:debug-frames 5 1 1)"),
+            ("", r#"(:debug-return 6 1 0 "7")"#),
+            ("", r#"(:entry 7 "1")"#),
+        ]);
+        assert_eq!(
+            answers,
+            [
+                r#"(:ok 1 ("f" 0))"#,
+                r#"(:debug 1 "1:24: not of type :list: 5" (("abort" "Return to the top level")) ((0 "(f 5)") (1 "top level")) 0)"#,
+                r#"(:ok 3 ((:prompt "user" 1 24) (("x" "gone" ()) ("n" "3" 1))))"#,
+                r#"(:ok 4 "4")"#,
+                r#"(:ok 5 (((1 "top level")) 0))"#,
+                "(:ok 6 ())",
+                "(:debug-end 1)",
+                r#"(:ok 2 ("(7)" 1))"#,
+                r#"(:ok 7 ("1" 2))"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_form_that_errs_while_stopped_stops_a_level_deeper_and_quitting_aborts_every_level() {
+        let answers = debugged(&[
+            ("", r#"(:entry 1 "(first 5)")"#),
+            ("", r#"(:entry 2 "(+ 1 2)")"#),
+            ("", r#"(:debug-eval 3 1 0 "(first 6)")"#),
+            ("", "(:debug-restart 4 2 0)"),
+            ("", r#"(:debug-eval 5 1 0 "(first 7)")"#),
+            ("", "(:debug-quit 6)"),
+            ("", r#"(:entry 7 "2")"#),
+        ]);
+        assert_eq!(
+            answers,
+            [
+                r#"(:debug 1 "1:1: not of type :list: 5" (("abort" "Return to the top level")) ((0 "top level")) 0)"#,
+                r#"(:ok 2 ("3" 0))"#,
+                r#"(:debug 2 "1:1: not of type :list: 6" (("abort" "Return to level 1")) ((0 "top level")) 0)"#,
+                "(:ok 4 ())",
+                "(:debug-end 2)",
+                r#"(:error 3 "1:1: not of type :list: 6")"#,
+                r#"(:debug 2 "1:1: not of type :list: 7" (("abort" "Return to level 1")) ((0 "top level")) 0)"#,
+                "(:ok 6 ())",
+                "(:debug-end 2)",
+                r#"(:error 5 "1:1: not of type :list: 7")"#,
+                "(:debug-end 1)",
+                r#"(:error 1 "1:1: not of type :list: 5")"#,
+                r#"(:ok 7 ("2" 1))"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn an_interrupt_stops_in_the_debugger_with_a_restart_that_continues() {
+        let answers = debugged(&[
+            ("", r#"(:entry 1 "(print 'go) (let ((n 0)) (while (< n 3_000_000) (set n (+ n 1))) n)")"#),
+            ("(:output \"go", "(:interrupt)"),
+            ("(:debug 1", "(:debug-restart 2 1 1)"),
+        ]);
+        assert!(
+            answers[1].starts_with(r#"(:debug 1 "1:"#)
+                && answers[1].contains(r#"("continue" "Continue from the stop")"#),
+            "{answers:?}"
+        );
+        assert_eq!(answers[2..], ["(:ok 2 ())", "(:debug-end 1)", r#"(:ok 1 ("3_000_000" 0))"#]);
+    }
+
+    #[test]
+    fn an_undefined_function_is_used_in_place_and_tests_never_stop() {
+        let answers = debugged(&[
+            ("", r#"(:entry 1 "(list (nope 2))")"#),
+            ("", r#"(:debug-restart 2 1 1 "(fn (n) (* n 10))")"#),
+            ("", r#"(:entry 3 "(test fails (first 1))")"#),
+            ("", r#"(:test 4 "user")"#),
+        ]);
+        assert_eq!(
+            answers[0],
+            r#"(:debug 1 "1:7: undefined function: nope" (("abort" "Return to the top level") ("use" "Call another function in place of nope") ("retry" "Call nope again")) ((0 "top level")) 0)"#
+        );
+        assert_eq!(answers[1..4], ["(:ok 2 ())", "(:debug-end 1)", r#"(:ok 1 ("(20)" 0))"#]);
+        assert!(answers[5].starts_with(r#"(:ok 4 (("fails" "1:13: not of type :list: 1"#), "{}", answers[5]);
+    }
+
+    #[test]
+    fn a_debugger_request_for_another_level_or_a_missing_frame_is_malformed() {
+        let answers = debugged(&[
+            ("", r#"(:entry 1 "(first 5)")"#),
+            ("", "(:debug-frame 2 2 0)"),
+            ("", "(:debug-frame 3 1 1)"),
+            ("", "(:debug-retry 4 1 3)"),
+            ("", "(:debug-restart 5 1 1)"),
+        ]);
+        let malformed = |id: usize| format!("(:error {id} \"malformed request\")");
+        assert_eq!(
+            answers[1..],
+            [malformed(2), malformed(3), malformed(4), malformed(5), "(:debug-end 1)".to_owned(), answers[6].clone()]
         );
     }
 }

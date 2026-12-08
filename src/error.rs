@@ -59,6 +59,8 @@ pub struct Error {
     paths: Vec<Arc<str>>,
     status: Option<u8>,
     data: Option<Data>,
+    pub(crate) called: bool,
+    pub(crate) debugged: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -264,6 +266,8 @@ pub(crate) enum Fault {
     NoMatch(Culprit),
     UndefinedVariable(Culprit),
     UndefinedFunction(Culprit),
+    ValueGone(Culprit),
+    NotStopped(usize),
     Private(Culprit),
     ExportedTwice(Culprit),
     NotDefinedToExport(Culprit),
@@ -380,7 +384,19 @@ impl Fault {
         let (kind, unfinished, message) = (self.kind(), self.is_unfinished(), self.to_string());
         let status = if let Self::Exit(status) = self { Some(status) } else { None };
         let data = if let Self::ExitedWith(_, status) = self { Some(Data::Status(status)) } else { None };
-        Error { message, unfinished, kind, position, frames: Vec::new(), paths: Vec::new(), status, data }
+        let frames = Vec::new();
+        Error {
+            message,
+            unfinished,
+            kind,
+            position,
+            frames,
+            paths: Vec::new(),
+            status,
+            data,
+            called: false,
+            debugged: false,
+        }
     }
 
     pub(crate) fn carried(&mut self) -> Option<Value> {
@@ -448,9 +464,11 @@ impl Fault {
             | Self::CoreGroup(_)
             | Self::CircularGroup(_)
             | Self::BelowOne(_) => ErrorKind::Definition,
-            Self::UndefinedVariable(_) | Self::UndefinedFunction(_) | Self::Private(_) | Self::NotCores(_) => {
-                ErrorKind::Undefined
-            }
+            Self::UndefinedVariable(_)
+            | Self::UndefinedFunction(_)
+            | Self::ValueGone(_)
+            | Self::Private(_)
+            | Self::NotCores(_) => ErrorKind::Undefined,
             Self::ArgumentCount(_)
             | Self::NotAKeyword(_)
             | Self::NoKeywordValue(_)
@@ -465,6 +483,7 @@ impl Fault {
             | Self::NoName(_)
             | Self::NoParent(_)
             | Self::NotInHistory(_)
+            | Self::NotStopped(_)
             | Self::EmptyList(_) => ErrorKind::Missing,
             Self::NotAFunction(_)
             | Self::NotATable(_)
@@ -652,6 +671,11 @@ impl Error {
 
     pub(crate) fn holding(mut self, ticket: u64) -> Self {
         self.data = Some(Data::Held(ticket));
+        self
+    }
+
+    pub(crate) fn marked_debugged(mut self) -> Self {
+        self.debugged = true;
         self
     }
 
@@ -881,6 +905,8 @@ impl Display for Fault {
             }
             Self::UndefinedVariable(name) => write!(f, "undefined variable: {name}"),
             Self::UndefinedFunction(name) => write!(f, "undefined function: {name}"),
+            Self::ValueGone(name) => write!(f, "value gone: {name}"),
+            Self::NotStopped(level) => write!(f, "no level stopped: {level}"),
             Self::Private(name) => write!(f, "private: {name}"),
             Self::ExportedTwice(name) => write!(f, "exported twice: {name}"),
             Self::NotDefinedToExport(name) => write!(f, "exported but not defined: {name}"),

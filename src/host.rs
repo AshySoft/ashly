@@ -311,7 +311,7 @@ impl Interpreter {
         }
     }
 
-    fn origin(&self, at: Position) -> Origin {
+    pub(crate) fn origin(&self, at: Position) -> Origin {
         let Position { line, column, .. } = at;
         match at.path_in(&self.paths) {
             _ if is_core(at.source) => Origin::Core { module: self.module(at.source).name.to_string(), line, column },

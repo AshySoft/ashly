@@ -33,6 +33,17 @@ pub(crate) struct Module {
     progress: Option<Progress>,
 }
 
+pub(crate) struct Tracked {
+    constants: HashSet<Symbol>,
+    operators: HashMap<Symbol, &'static str>,
+    types: HashSet<Symbol>,
+    methods: HashMap<Symbol, Vec<Signature>>,
+    exported: HashSet<Symbol>,
+    defined_tests: Option<Vec<Symbol>>,
+    promised: Vec<(Symbol, Position)>,
+    progress: Option<Progress>,
+}
+
 #[derive(Clone, Copy)]
 enum Progress {
     Loading,
@@ -135,6 +146,29 @@ impl Interpreter {
 
     pub(crate) fn module_mut(&mut self, source: u32) -> &mut Module {
         &mut self.modules[home(source)]
+    }
+
+    pub(crate) fn tracked(&self) -> Vec<Tracked> {
+        let tracked = |module: &Module| Tracked {
+            constants: module.constants.clone(),
+            operators: module.operators.clone(),
+            types: module.types.clone(),
+            methods: module.methods.clone(),
+            exported: module.exported.clone(),
+            defined_tests: module.defined_tests.clone(),
+            promised: module.promised.clone(),
+            progress: module.progress,
+        };
+        self.modules.iter().map(tracked).collect()
+    }
+
+    pub(crate) fn track(&mut self, tracked: Vec<Tracked>) {
+        for (module, tracked) in self.modules.iter_mut().zip(tracked) {
+            let Tracked { constants, operators, types, methods, exported, defined_tests, promised, progress } = tracked;
+            (module.constants, module.operators, module.types, module.methods) = (constants, operators, types, methods);
+            (module.exported, module.defined_tests, module.promised) = (exported, defined_tests, promised);
+            module.progress = progress;
+        }
     }
 
     pub(crate) fn begin(&mut self) {
