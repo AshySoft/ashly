@@ -552,10 +552,34 @@
          (delete-directory ashly-tests-root t)))))
 
 (defun ashly-tests-wait (connection)
-  "Wait until CONNECTION's REPL shows its prompt again."
-  (let ((deadline (+ (float-time) 5)))
+  "Wait until CONNECTION's REPL shows its prompt again, aborting each level an error stops."
+  (let ((deadline (+ (float-time) 5))
+        aborted)
     (while (and (ashly--connection-busy connection) (< (float-time) deadline))
+      (let ((levels (ashly--connection-levels connection)))
+        (when (and levels (not (eq levels aborted)))
+          (setq aborted levels)
+          (with-current-buffer (ashly--connection-debugger connection)
+            (ashly-debugger-abort))))
       (accept-process-output (ashly--connection-process connection) 0.02))))
+
+(defun ashly-tests-stopped (connection)
+  "Wait until CONNECTION's debugger shows a level, giving the buffer's text."
+  (let ((deadline (+ (float-time) 5)))
+    (while (and (not (ashly--connection-levels connection)) (< (float-time) deadline))
+      (accept-process-output (ashly--connection-process connection) 0.02))
+    (with-current-buffer (ashly--debugger-buffer connection)
+      (buffer-substring-no-properties (point-min) (point-max)))))
+
+(defun ashly-tests-answered (connection)
+  "Wait until CONNECTION's REPL shows its prompt again, giving its text."
+  (ashly-tests-wait connection)
+  (with-current-buffer (ashly--connection-buffer connection)
+    (buffer-substring-no-properties (point-min) (point-max))))
+
+(defun ashly-tests-settle (connection)
+  "Let CONNECTION's answers arrive until a moment passes with none."
+  (while (accept-process-output (ashly--connection-process connection) 0.1)))
 
 (defun ashly-tests-enter (connection input)
   "Type INPUT at CONNECTION's REPL, return it and wait for the answer."
@@ -778,17 +802,64 @@
     (should (eobp))
     (should (equal (buffer-string) "(f (if (= a b)\n       (print \"the same\")\n       (print \"not the same\"))"))))
 
-(ert-deftest ashly-an-interrupt-stops-the-entry-running ()
+(ert-deftest ashly-an-interrupt-stops-the-entry-running-in-the-debugger-which-continues-it ()
   (ashly-tests-running
     (with-current-buffer (ashly--connection-buffer connection)
       (goto-char (point-max))
-      (insert "(while true 1)")
+      (insert "(print 'go) (let ((n 0)) (while (< n 2_000_000) (set n (+ n 1))) n)")
       (ashly-repl-return)
       (should (ashly--connection-busy connection))
+      (let ((deadline (+ (float-time) 5)))
+        (while (and (not (string-match-p "\ngo\n" (buffer-string))) (< (float-time) deadline))
+          (accept-process-output (ashly--connection-process connection) 0.02)))
       (ashly-repl-interrupt))
+    (should (string-match-p "\\`Level 1\n1:[0-9:]+ stopped\n\nRestarts:\n  0: \\[abort\\] Return to the top level\n  1: \\[continue\\] Continue from the stop\n"
+                            (ashly-tests-stopped connection)))
+    (with-current-buffer (ashly--debugger-buffer connection)
+      (ashly-debugger-continue))
+    (should (string-suffix-p "go\n2_000_000\nuser> " (ashly-tests-answered connection)))))
+
+(ert-deftest ashly-an-error-stops-in-the-debugger-where-frames-show-variables-and-return-values ()
+  (ashly-tests-running
+    (ashly-tests-enter connection "(fn f (x) (let ((n 3)) (first x) n))")
+    (with-current-buffer (ashly--connection-buffer connection)
+      (goto-char (point-max))
+      (insert "(list (f 5))")
+      (ashly-repl-return))
+    (should (equal (ashly-tests-stopped connection)
+                   "Level 1\n1:24: not of type :list: 5\n\nRestarts:\n  0: [abort] Return to the top level\n\nBacktrace:\n  0: (f 5)\n  1: top level\n"))
+    (with-current-buffer (ashly--debugger-buffer connection)
+      (should (equal (ashly--debugger-frame-at) 0))
+      (ashly-debugger-toggle-details)
+      (ashly-tests-settle connection)
+      (should (string-match-p "  0: (f 5)\n      place: an entry in user, 1:24\n      x = gone\n      n = 3\n  1: top level"
+                              (buffer-string)))
+      (ashly-debugger-next-frame)
+      (should (equal (ashly--debugger-frame-at) 1))
+      (ashly-debugger-previous-frame)
+      (let (shown)
+        (cl-letf (((symbol-function 'ashly--report) (lambda (_ value) (setq shown value))))
+          (ashly-debugger-eval "(* n 2)")
+          (ashly-tests-settle connection))
+        (should (equal shown "6")))
+      (ashly-debugger-return "(+ n 4)" 0))
     (ashly-tests-wait connection)
-    (should (string-suffix-p "stopped\nuser> " (with-current-buffer (ashly--connection-buffer connection)
-                                                 (buffer-substring-no-properties (point-min) (point-max)))))))
+    (should-not (buffer-live-p (ashly--connection-debugger connection)))
+    (should (string-suffix-p "(list (f 5))\n(7)\nuser> " (ashly-tests-answered connection)))))
+
+(ert-deftest ashly-a-frame-is-retried-once-its-function-is-fixed ()
+  (ashly-tests-running
+    (ashly-tests-enter connection "(fn f (x) (first x))")
+    (with-current-buffer (ashly--connection-buffer connection)
+      (goto-char (point-max))
+      (insert "(list (f 5))")
+      (ashly-repl-return))
+    (ashly-tests-stopped connection)
+    (should (equal (ashly--request connection (list :compile "user" 1 1 "(fn f (x) (* x 2))")) "f"))
+    (with-current-buffer (ashly--debugger-buffer connection)
+      (ashly-debugger-retry 0))
+    (ashly-tests-wait connection)
+    (should (string-suffix-p "(list (f 5))\n(10)\nuser> " (ashly-tests-answered connection)))))
 
 (ert-deftest ashly-the-repl-restarts-and-clears ()
   (ashly-tests-running

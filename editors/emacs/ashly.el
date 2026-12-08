@@ -17,7 +17,8 @@
 ;; REPL to the file's module, xref finds definitions and macrostep expands
 ;; macro calls in place.  `ashly-inspect-defun' and
 ;; `ashly-inspect-last-expression' open a form's value in the inspector,
-;; as RET does on a value or the last error the REPL shows.
+;; as RET does on a value or the last error the REPL shows.  An error no
+;; `try' catches stops in a debugger with its frames alive, as SLY's does.
 
 ;;; Code:
 
@@ -1079,7 +1080,7 @@ core's form of that name."
 ;;;; Connections
 
 (cl-defstruct (ashly--connection (:constructor ashly--make-connection) (:copier nil))
-  root process buffer prompt inspector
+  root process buffer prompt inspector debugger levels windows
   (pending (make-hash-table)) (marking (make-hash-table)) (next 0) (module "user") (inbox "") busy (running 0))
 
 (defvar ashly--connections nil
@@ -1135,13 +1136,14 @@ It is the current project's root, else `default-directory'."
   (let ((process (ashly--connection-process connection)))
     (process-put process 'ashly-connection nil)
     (delete-process process))
-  (when-let* ((buffer (ashly--connection-inspector connection))
-              ((buffer-live-p buffer)))
-    (with-current-buffer buffer
-      (let ((inhibit-read-only t))
-        (save-excursion
-          (goto-char (point-max))
-          (insert (propertize "\n; ashly ended\n" 'face 'font-lock-comment-face))))))
+  (setf (ashly--connection-levels connection) nil)
+  (dolist (buffer (list (ashly--connection-inspector connection) (ashly--connection-debugger connection)))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (let ((inhibit-read-only t))
+          (save-excursion
+            (goto-char (point-max))
+            (insert (propertize "\n; ashly ended\n" 'face 'font-lock-comment-face)))))))
   (when-let* ((buffer (ashly--connection-buffer connection))
               ((buffer-live-p buffer))
               (reason reason))
@@ -1181,6 +1183,8 @@ It is the current project's root, else `default-directory'."
     (`(:error ,id ,text) (ashly--answer connection id nil text))
     (`(:output ,text) (ashly--repl-insert connection (ashly--outside-code text) 'ashly-repl-output-face))
     (`(:warnings ,id ,warnings) (ashly--mark connection id warnings))
+    (`(:debug ,level ,error ,restarts ,frames ,left) (ashly--debug-stop connection level error restarts frames left))
+    (`(:debug-end ,level) (ashly--debug-end connection level))
     (`(:module ,module)
      (setf (ashly--connection-module connection) module)
      (ashly--repl-reprompt connection))))
@@ -2006,6 +2010,388 @@ It runs as `ashly-compile-defun' runs it."
   (interactive)
   (let ((start (save-excursion (backward-sexp 1) (point))))
     (ashly--inspect-text start (point))))
+
+;;;; Debugger
+
+(defvar-local ashly--debugger-connection nil
+  "The connection whose stopped levels a debugger buffer shows.")
+
+(defvar ashly-debugger-mode-map
+  (let ((map (make-sparse-keymap)))
+    (dotimes (number 10)
+      (define-key map (number-to-string number) #'ashly-debugger-restart))
+    (define-key map (kbd "a") #'ashly-debugger-abort)
+    (define-key map (kbd "q") #'ashly-debugger-abort)
+    (define-key map (kbd "Q") #'ashly-debugger-quit)
+    (define-key map (kbd "c") #'ashly-debugger-continue)
+    (define-key map (kbd "C") #'ashly-debugger-inspect-error)
+    (define-key map (kbd "n") #'ashly-debugger-next-frame)
+    (define-key map (kbd "p") #'ashly-debugger-previous-frame)
+    (define-key map (kbd "M-n") #'ashly-debugger-details-down)
+    (define-key map (kbd "M-p") #'ashly-debugger-details-up)
+    (define-key map (kbd "<") #'ashly-debugger-first-frame)
+    (define-key map (kbd ">") #'ashly-debugger-last-frame)
+    (define-key map (kbd "t") #'ashly-debugger-toggle-details)
+    (define-key map (kbd "v") #'ashly-debugger-show-source)
+    (define-key map (kbd "e") #'ashly-debugger-eval)
+    (define-key map (kbd "d") #'ashly-debugger-pprint-eval)
+    (define-key map (kbd "i") #'ashly-debugger-inspect)
+    (define-key map (kbd "r") #'ashly-debugger-retry)
+    (define-key map (kbd "R") #'ashly-debugger-return)
+    (define-key map (kbd "TAB") #'forward-button)
+    (define-key map (kbd "<backtab>") #'backward-button)
+    map)
+  "Keys of the ashly debugger, SLY's debugger's.")
+
+(define-derived-mode ashly-debugger-mode special-mode "ashly debugger"
+  "Look through the frames of an error that stopped ashly, and choose how to go on.
+\\{ashly-debugger-mode-map}"
+  (setq-local truncate-lines t))
+
+(defun ashly--debugger-buffer (connection)
+  "CONNECTION's debugger buffer, made when it has none."
+  (let ((buffer (ashly--connection-debugger connection)))
+    (unless (buffer-live-p buffer)
+      (setq buffer (get-buffer-create
+                    (format "*ashly debugger %s*"
+                            (file-name-nondirectory (directory-file-name (ashly--connection-root connection))))))
+      (with-current-buffer buffer
+        (ashly-debugger-mode)
+        (setq ashly--debugger-connection connection))
+      (setf (ashly--connection-debugger connection) buffer))
+    buffer))
+
+(defun ashly--debug-stop (connection level error restarts frames left)
+  "Show LEVEL, stopped by ERROR, in CONNECTION's debugger with RESTARTS and FRAMES.
+LEFT counts the frames not yet sent."
+  (unless (ashly--connection-levels connection)
+    (setf (ashly--connection-windows connection) (current-window-configuration)))
+  (push (list level error restarts frames left) (ashly--connection-levels connection))
+  (ashly--debugger-show connection)
+  (pop-to-buffer (ashly--debugger-buffer connection)))
+
+(defun ashly--debug-end (connection level)
+  "Drop LEVEL and those above it from CONNECTION's debugger.
+The level below shows again, or the buffer goes and the windows come back
+as they were when the first level stopped."
+  (setf (ashly--connection-levels connection)
+        (seq-drop-while (lambda (stopped) (>= (car stopped) level)) (ashly--connection-levels connection)))
+  (if (ashly--connection-levels connection)
+      (ashly--debugger-show connection)
+    (let ((buffer (ashly--connection-debugger connection))
+          (windows (ashly--connection-windows connection)))
+      (setf (ashly--connection-windows connection) nil)
+      (when (buffer-live-p buffer)
+        (kill-buffer buffer))
+      (when windows
+        (set-window-configuration windows)))))
+
+(defun ashly--debugger-show (connection)
+  "Show the innermost level stopped in CONNECTION's debugger."
+  (pcase-let ((`(,level ,error ,restarts ,frames ,left) (car (ashly--connection-levels connection))))
+    (with-current-buffer (ashly--debugger-buffer connection)
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert (propertize (format "Level %d" level) 'face 'bold) "\n"
+                (propertize error 'face 'ashly-repl-error-face) "\n\nRestarts:\n")
+        (seq-do-indexed
+         (pcase-lambda (`(,name ,said) number)
+           (insert (format "%3d: " number))
+           (insert-text-button (format "[%s]" name) 'action (lambda (_) (ashly-debugger-restart number))
+                               'follow-link t 'help-echo "RET: choose this restart")
+           (insert " " said "\n"))
+         restarts)
+        (insert "\nBacktrace:\n")
+        (ashly--debugger-frames frames left)
+        (goto-char (point-min))
+        (when-let* ((first (text-property-any (point-min) (point-max) 'ashly-frame 0)))
+          (goto-char first))))))
+
+(defun ashly--debugger-frames (frames left)
+  "Insert FRAMES, each a button showing its details, then one fetching LEFT more."
+  (pcase-dolist (`(,number ,call) frames)
+    (let ((start (point)))
+      (insert (format "%3d: " number))
+      (insert-text-button call 'action (lambda (_) (ashly-debugger-toggle-details number))
+                          'follow-link t 'help-echo "RET: show or hide the frame's place and variables")
+      (insert "\n")
+      (put-text-property start (point) 'ashly-frame number)))
+  (when (> left 0)
+    (insert-text-button (format "more, %d left" left) 'action #'ashly--debugger-more 'follow-link t
+                        'help-echo "RET: show the next frames")
+    (insert "\n")))
+
+(defun ashly--debugger-live ()
+  "The current debugger's connection and its innermost level, or an error."
+  (let ((connection ashly--debugger-connection))
+    (unless (and connection (memq connection ashly--connections))
+      (user-error "This debugger's ashly has ended"))
+    (unless (ashly--connection-levels connection)
+      (user-error "Nothing is stopped"))
+    (cons connection (car (ashly--connection-levels connection)))))
+
+(defun ashly--debugger-more (button)
+  "Replace BUTTON with the next frames of the level it ends."
+  (pcase-let* ((`(,connection ,level . ,_) (ashly--debugger-live))
+               (buffer (current-buffer))
+               (start (copy-marker (button-start button)))
+               (from (1+ (ashly--debugger-last-number))))
+    (ashly--send connection (list :debug-frames level from)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (pcase-let ((`(,frames ,left) value))
+                       (with-current-buffer buffer
+                         (let ((inhibit-read-only t))
+                           (save-excursion
+                             (goto-char start)
+                             (delete-region start (line-beginning-position 2))
+                             (ashly--debugger-frames frames left))))))))))
+
+(defun ashly--debugger-last-number ()
+  "The number of the last frame the debugger shows."
+  (let ((at (point-max))
+        number)
+    (while (and (not number) (> at (point-min)))
+      (setq at (1- at)
+            number (get-text-property at 'ashly-frame)))
+    (or number -1)))
+
+(defun ashly--debugger-frame-at (&optional position)
+  "The number of the frame at POSITION or point, or an error when there is none."
+  (or (get-text-property (or position (point)) 'ashly-frame)
+      (user-error "No frame at point")))
+
+(defun ashly--debugger-frame-start (number)
+  "Where frame NUMBER's line starts, or nil."
+  (let ((at (point-min))
+        found)
+    (while (and (not found) (setq at (text-property-not-all at (point-max) 'ashly-frame nil)))
+      (if (and (eql (get-text-property at 'ashly-frame) number) (not (get-text-property at 'ashly-details)))
+          (setq found at)
+        (setq at (or (next-single-property-change at 'ashly-frame) (point-max)))))
+    found))
+
+(defun ashly--debugger-details-end (start)
+  "Where the details below the frame line at START end, or nil when none show."
+  (let ((line (save-excursion (goto-char start) (line-beginning-position 2))))
+    (when (and (< line (point-max)) (get-text-property line 'ashly-details))
+      (or (next-single-property-change line 'ashly-details) (point-max)))))
+
+(defun ashly-debugger-toggle-details (&optional number)
+  "Show or hide the place and variables of frame NUMBER or the frame at point."
+  (interactive)
+  (pcase-let* ((`(,connection ,level . ,_) (ashly--debugger-live))
+               (number (or number (ashly--debugger-frame-at)))
+               (start (ashly--debugger-frame-start number))
+               (buffer (current-buffer)))
+    (if-let* ((end (ashly--debugger-details-end start)))
+        (let ((inhibit-read-only t))
+          (delete-region (save-excursion (goto-char start) (line-beginning-position 2)) end))
+      (ashly--send connection (list :debug-frame level number)
+                   (lambda (ok value)
+                     (if (not ok)
+                         (ashly--report nil value)
+                       (with-current-buffer buffer
+                         (ashly--debugger-insert-details connection level number value))))))))
+
+(defun ashly--debugger-insert-details (connection level number details)
+  "Insert DETAILS, the place and variables of frame NUMBER at LEVEL of CONNECTION."
+  (pcase-let ((`(,place ,variables) details)
+              (inhibit-read-only t))
+    (when-let* ((start (ashly--debugger-frame-start number))
+                ((not (ashly--debugger-details-end start))))
+      (save-excursion
+        (goto-char start)
+        (forward-line 1)
+        (let ((from (point)))
+          (insert "      " (propertize "place" 'face 'font-lock-keyword-face) ": "
+                  (ashly--debugger-place place) "\n")
+          (if (null variables)
+              (insert "      " (propertize "no variables" 'face 'font-lock-comment-face) "\n")
+            (pcase-dolist (`(,name ,text ,opens) variables)
+              (insert "      " (propertize name 'face 'font-lock-variable-name-face) " = ")
+              (if (integerp opens)
+                  (insert-text-button text 'action (lambda (_) (ashly--inspect connection
+                                                                               (list :debug-inspect-variable level number opens)))
+                                      'follow-link t 'help-echo "RET: inspect")
+                (insert (propertize text 'face 'font-lock-comment-face)))
+              (insert "\n")))
+          (add-text-properties from (point) (list 'ashly-details t 'ashly-frame number 'ashly-place place)))))))
+
+(defun ashly--debugger-place (place)
+  "PLACE, a frame's place as the server sends it, written for its details."
+  (pcase place
+    (`(:file ,path ,line ,column) (format "%s:%d:%d" path line column))
+    (`(:prompt ,module ,line ,column) (format "an entry in %s, %d:%d" (ashly--shown-module module) line column))
+    (`(:core ,module ,line ,column) (format "%s:%d:%d" module line column))
+    (_ "written in Rust")))
+
+(defun ashly--debugger-move (step)
+  "Move point to the frame STEP frames on, or say there is none."
+  (let* ((number (+ (or (get-text-property (point) 'ashly-frame) (if (> step 0) -1 (1+ (ashly--debugger-last-number))))
+                    step))
+         (start (and (>= number 0) (ashly--debugger-frame-start number))))
+    (unless start
+      (user-error "No frame %s" (if (> step 0) "below" "above")))
+    (goto-char start)
+    (skip-chars-forward " 0-9:")
+    number))
+
+(defun ashly-debugger-next-frame ()
+  "Move to the frame below the one at point."
+  (interactive)
+  (ashly--debugger-move 1))
+
+(defun ashly-debugger-previous-frame ()
+  "Move to the frame above the one at point."
+  (interactive)
+  (ashly--debugger-move -1))
+
+(defun ashly--debugger-details-move (step)
+  "Move STEP frames on, hiding the details of the frame left for those reached."
+  (let ((left (get-text-property (point) 'ashly-frame)))
+    (when left
+      (when-let* ((start (ashly--debugger-frame-start left))
+                  (end (ashly--debugger-details-end start))
+                  (inhibit-read-only t))
+        (delete-region (save-excursion (goto-char start) (line-beginning-position 2)) end)))
+    (ashly-debugger-toggle-details (ashly--debugger-move step))))
+
+(defun ashly-debugger-details-down ()
+  "Move to the frame below, showing its details in place of those left."
+  (interactive)
+  (ashly--debugger-details-move 1))
+
+(defun ashly-debugger-details-up ()
+  "Move to the frame above, showing its details in place of those left."
+  (interactive)
+  (ashly--debugger-details-move -1))
+
+(defun ashly-debugger-first-frame ()
+  "Move to the innermost frame."
+  (interactive)
+  (goto-char (or (ashly--debugger-frame-start 0) (point)))
+  (skip-chars-forward " 0-9:"))
+
+(defun ashly-debugger-last-frame ()
+  "Move to the outermost frame shown."
+  (interactive)
+  (goto-char (or (ashly--debugger-frame-start (ashly--debugger-last-number)) (point)))
+  (skip-chars-forward " 0-9:"))
+
+(defun ashly-debugger-restart (number)
+  "Make restart NUMBER of the innermost level, by default the digit typed.
+A restart that calls another function asks for the form giving it."
+  (interactive (list (- last-command-event ?0)))
+  (pcase-let* ((`(,connection ,level ,_ ,restarts . ,_) (ashly--debugger-live))
+               (restart (or (nth number restarts) (user-error "No restart %d" number))))
+    (ashly--send connection
+                 (if (equal (car restart) "use")
+                     (list :debug-restart level number (read-string (format "%s: " (cadr restart))))
+                   (list :debug-restart level number))
+                 (lambda (ok value)
+                   (unless ok
+                     (ashly--report nil value))))))
+
+(defun ashly--debugger-named (name)
+  "The number of the innermost level's restart NAME, or nil."
+  (pcase-let ((`(,_ ,_ ,_ ,restarts . ,_) (ashly--debugger-live)))
+    (seq-position restarts name (lambda (restart wanted) (equal (car restart) wanted)))))
+
+(defun ashly-debugger-abort ()
+  "Let the error go on, back to the level below or the top level."
+  (interactive)
+  (ashly-debugger-restart (ashly--debugger-named "abort")))
+
+(defun ashly-debugger-continue ()
+  "Go on from where a stop from `C-c C-c' was noticed."
+  (interactive)
+  (ashly-debugger-restart (or (ashly--debugger-named "continue") (user-error "No stop to continue from"))))
+
+(defun ashly-debugger-quit ()
+  "Abort every level stopped, the innermost first."
+  (interactive)
+  (pcase-let ((`(,connection . ,_) (ashly--debugger-live)))
+    (ashly--send connection (list :debug-quit) #'ignore)))
+
+(defun ashly-debugger-inspect-error ()
+  "Inspect the table of the error that stopped the innermost level."
+  (interactive)
+  (pcase-let ((`(,connection ,level . ,_) (ashly--debugger-live)))
+    (ashly--inspect connection (list :debug-inspect-error level))))
+
+(defun ashly--debugger-form (prompt)
+  "Read a form's text with PROMPT and the frame at point."
+  (let ((number (ashly--debugger-frame-at)))
+    (cons number (read-string (format prompt number)))))
+
+(defun ashly-debugger-eval (text &optional number)
+  "Run TEXT in frame NUMBER or the frame at point, its value in the echo area."
+  (interactive (pcase-let ((`(,number . ,text) (ashly--debugger-form "Run in frame %d: "))) (list text number)))
+  (pcase-let ((`(,connection ,level . ,_) (ashly--debugger-live)))
+    (ashly--send connection (list :debug-eval level (or number (ashly--debugger-frame-at)) text) #'ashly--report)))
+
+(defun ashly-debugger-pprint-eval (text &optional number)
+  "Run TEXT in frame NUMBER or the frame at point, its value in a buffer."
+  (interactive (pcase-let ((`(,number . ,text) (ashly--debugger-form "Run in frame %d: "))) (list text number)))
+  (pcase-let ((`(,connection ,level . ,_) (ashly--debugger-live)))
+    (ashly--send connection (list :debug-eval level (or number (ashly--debugger-frame-at)) text)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (with-current-buffer (get-buffer-create "*ashly value*")
+                       (let ((inhibit-read-only t))
+                         (erase-buffer)
+                         (insert value)
+                         (unless (derived-mode-p 'ashly-mode)
+                           (ashly-mode))
+                         (setq buffer-read-only t)
+                         (goto-char (point-min)))
+                       (display-buffer (current-buffer))))))))
+
+(defun ashly-debugger-inspect (text &optional number)
+  "Inspect the value of TEXT run in frame NUMBER, or the frame at point."
+  (interactive (pcase-let ((`(,number . ,text) (ashly--debugger-form "Inspect in frame %d: "))) (list text number)))
+  (pcase-let ((`(,connection ,level . ,_) (ashly--debugger-live)))
+    (ashly--inspect connection (list :debug-inspect level (or number (ashly--debugger-frame-at)) text) t)))
+
+(defun ashly-debugger-retry (&optional number)
+  "Call frame NUMBER's function, or that of the frame at point, again."
+  (interactive)
+  (pcase-let ((`(,connection ,level . ,_) (ashly--debugger-live))
+              (number (or number (ashly--debugger-frame-at))))
+    (ashly--send connection (list :debug-retry level number)
+                 (lambda (ok _)
+                   (unless ok
+                     (message "%s" (propertize (format "Frame %d cannot be retried" number) 'face 'error)))))))
+
+(defun ashly-debugger-return (text &optional number)
+  "Return TEXT's value, run in frame NUMBER or the frame at point, from that frame."
+  (interactive (pcase-let ((`(,number . ,text) (ashly--debugger-form "Return from frame %d the value of: ")))
+                 (list text number)))
+  (pcase-let ((`(,connection ,level . ,_) (ashly--debugger-live)))
+    (ashly--send connection (list :debug-return level (or number (ashly--debugger-frame-at)) text)
+                 (lambda (ok value)
+                   (unless ok
+                     (ashly--report nil value))))))
+
+(defun ashly-debugger-show-source ()
+  "Show the place of the frame at point in its file."
+  (interactive)
+  (pcase-let* ((`(,connection ,level . ,_) (ashly--debugger-live))
+               (number (ashly--debugger-frame-at))
+               (place (or (get-text-property (point) 'ashly-place)
+                          (car (ashly--request connection (list :debug-frame level number))))))
+    (pcase place
+      (`(:file ,path ,line ,column) (ashly--inspector-visit connection path line column))
+      (`(:core ,module ,line ,column)
+       (let ((location (ashly--core-location connection module line column)))
+         (pop-to-buffer (marker-buffer (xref-location-marker location)))
+         (goto-char (xref-location-marker location))))
+      (`(:prompt ,module ,line ,column)
+       (message "Frame %d is in an entry in %s, %d:%d" number (ashly--shown-module module) line column))
+      (_ (message "Frame %d is written in Rust" number)))))
 
 ;;;; Definitions
 
