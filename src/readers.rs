@@ -7,6 +7,7 @@ use crate::compression;
 use crate::csv;
 use crate::error::Fault;
 use crate::gathered::Next;
+use crate::grants::{Access, Follow, Reach};
 use crate::hashes;
 use crate::json;
 use crate::net::{self, Handle};
@@ -76,14 +77,14 @@ impl Reading {
     }
 }
 
-pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value]) -> Result<Value, Fault> {
+pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value], reach: &Reach) -> Result<Value, Fault> {
     match (reading, arguments) {
         (Reading::FileReader, [path]) => {
             let file = FileReader { path: path_of(path)?.into_owned(), file: None };
             Ok(Handle::reader(culprit(path).to_string(), Reader::File(Box::new(file))))
         }
-        (Reading::FileLine, [reader, end]) => item(reader, end, FileReader::line),
-        (Reading::FileChunk, [reader, end]) => item(reader, end, FileReader::chunk),
+        (Reading::FileLine, [reader, end]) => item(reader, end, |file| file.line(reach)),
+        (Reading::FileChunk, [reader, end]) => item(reader, end, |file| file.chunk(reach)),
         (Reading::JsonParse, [text]) => json::parse(text),
         (Reading::JsonString, [value, indent]) => json::string(value, indent),
         (Reading::JsonReader, [at]) => {
@@ -162,7 +163,7 @@ fn encoding<T>(state: &Value, work: impl FnOnce(&mut compression::Encoder) -> T)
 fn item(
     reader: &Value,
     end: &Value,
-    read: fn(&mut FileReader) -> Result<Option<Value>, Fault>,
+    read: impl FnOnce(&mut FileReader) -> Result<Option<Value>, Fault>,
 ) -> Result<Value, Fault> {
     let read = net::reading(reader, |held| match held {
         Reader::File(file) => read(file),
@@ -203,10 +204,11 @@ impl Reader {
 }
 
 impl FileReader {
-    fn opened(&mut self) -> Result<&mut BufReader<File>, Fault> {
+    fn opened(&mut self, reach: &Reach) -> Result<&mut BufReader<File>, Fault> {
         if self.file.is_none() {
             let cannot = |error| Fault::CannotRead(shown(&self.path), error);
-            let file = File::open(&self.path).map_err(cannot)?;
+            let file =
+                File::open(reach.path(&self.path, Access::Read, Follow::Links).map_err(cannot)?).map_err(cannot)?;
             if file.metadata().map_err(cannot)?.is_dir() {
                 return Err(cannot(system::is_a_directory()));
             }
@@ -219,9 +221,9 @@ impl FileReader {
         Fault::CannotRead(shown(&self.path), error)
     }
 
-    fn line(&mut self) -> Result<Option<Value>, Fault> {
+    fn line(&mut self, reach: &Reach) -> Result<Option<Value>, Fault> {
         let mut bytes = Vec::new();
-        let read = self.opened()?.read_until(b'\n', &mut bytes).map_err(|error| self.cannot(error))?;
+        let read = self.opened(reach)?.read_until(b'\n', &mut bytes).map_err(|error| self.cannot(error))?;
         if read == 0 {
             return Ok(None);
         }
@@ -234,11 +236,11 @@ impl FileReader {
         }
     }
 
-    fn chunk(&mut self) -> Result<Option<Value>, Fault> {
+    fn chunk(&mut self, reach: &Reach) -> Result<Option<Value>, Fault> {
         let mut bytes = vec![0; BUFFER];
         let mut filled = 0;
         while filled < BUFFER {
-            match self.opened()?.read(&mut bytes[filled..]) {
+            match self.opened(reach)?.read(&mut bytes[filled..]) {
                 Ok(0) => break,
                 Ok(read) => filled += read,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}

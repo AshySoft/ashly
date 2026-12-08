@@ -321,10 +321,13 @@
     (if (and dir (not (empty? dir))) dir "/usr/share/zoneinfo")))
 
 (fn system-zone (name)
-  (if (file-name? name)
-      (let ((path (if (starts-with? name "/") name (base:string (zone-dir) "/" name))))
-        (try (file:read (fill :uint8 (file:size path)) path 0) (fn (e kind) false)))
-      false))
+  (if (not (file-name? name))
+      false
+      (= name "/etc/localtime")
+      (inner zone-file name)
+      (starts-with? name "/")
+      (try (file:read (fill :uint8 (file:size name)) name 0) (fn (e kind) false))
+      (inner zone-file (base:string (zone-dir) "/" name))))
 
 (fn read-bundle (bytes)
   (let ((at (+ 5 (nth bytes 4)))
@@ -378,11 +381,11 @@
         (if (starts-with? tz ":") (slice tz :from 1) tz)
         (= tz "")
         "UTC"
-        (try (let ((info (file:info "/etc/localtime"))
-                   (target (if (= (get info :kind) :link) (get info :target) ""))
-                   (at (search target "zoneinfo/")))
-               (if at (slice target :from (+ at 9)) "/etc/localtime"))
-             (fn (e kind) "UTC")))))
+        (let ((target (inner zone-link)))
+          (if target
+              (let ((at (search target "zoneinfo/")))
+                (if at (slice target :from (+ at 9)) "/etc/localtime"))
+              "UTC")))))
 
 (fn offset-at (zone seconds)
   (let ((times (get zone :times))

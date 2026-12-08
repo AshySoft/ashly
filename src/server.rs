@@ -416,6 +416,7 @@ mod tests {
         });
         let mut interpreter = Interpreter::new(1000);
         interpreter.allow_modules(&ashly::BUILTIN_MODULES).expect("every builtin module is one");
+        interpreter.set_grants(&ashly::Grants::everything());
         interpreter.set_module_path(Some(PathBuf::from("src/tests/files")));
         let served = Served { disassembles: false };
         serve_on(&mut interpreter, input, output, &served).expect("the client talks");

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use super::{CHUNK, Framing, Handle, Holds, Open, Stream, Wait, bytes, filled, line_bytes, opened, sent};
 use crate::error::Fault;
+use crate::grants::Reach;
 use crate::http::request_target;
 use crate::printer::culprit;
 use crate::url::{Located, located, port_for};
@@ -83,7 +84,7 @@ fn broken(reason: impl Into<String>) -> Broken {
     Broken::Io(io::Error::new(io::ErrorKind::InvalidData, reason.into()))
 }
 
-pub(super) fn connect(url: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+pub(super) fn connect(url: &Value, stop: &AtomicBool, reach: &Reach) -> Result<Value, Fault> {
     let Value::String(text) = url else { return Err(Fault::NotA(culprit(":string"), culprit(url))) };
     let located = located(text)?;
     if !matches!(located.scheme.as_str(), "ws" | "wss") {
@@ -91,7 +92,7 @@ pub(super) fn connect(url: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
     }
     let port = located.port.unwrap_or_default();
     let wait = Wait::of(stop, None);
-    let socket = super::connect(&located.host, port, &wait)?;
+    let socket = super::connect(&located.host, port, &wait, reach)?;
     if located.scheme == "wss" {
         super::tls(&socket, stop)?;
     }

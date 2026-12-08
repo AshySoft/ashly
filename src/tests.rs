@@ -28,6 +28,7 @@ mod for_loops;
 mod format;
 mod forms;
 mod function_objects;
+mod grants;
 mod hashes;
 mod host;
 mod http;
@@ -105,6 +106,7 @@ const FILES: &str = "src/tests/files";
 fn interpreter() -> Interpreter {
     let mut interpreter = Interpreter::new(DEPTH_LIMIT);
     interpreter.allow_modules(&BUILTIN_MODULES).expect("every builtin module is one");
+    interpreter.set_grants(&crate::Grants::everything());
     interpreter
 }
 

@@ -1,10 +1,13 @@
 (shadow (list) :as base)
 
-(export walk lines chunks)
+(export walk lines chunks granted?)
 
 (fn lines (path)
   (let ((reader (inner file-reader path)))
     (stream (fn (end) (inner file-line reader end)))))
+
+(fn granted? (path :write false)
+  (inner file-granted path write))
 
 (fn chunks (path)
   (let ((reader (inner file-reader path)))

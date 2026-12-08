@@ -719,9 +719,14 @@ user> (file:size "songs/copy.txt")
 [`(file:temporary-directory)`](#file-temporary)
 : A new empty directory, removed when you're done
 
+[`(file:granted? path :write false)`](#file-granted?)
+: Tells whether the script may read or write a path
+
 These functions are in `ashly/file`, a module of the standard library, so a file requires it with `(require (ashly file))` before calling them. They give the bytes of a file, and what those bytes mean is up to your script: [`character`](@/core-reference.md#character) turns a byte of Latin-1 text into its character, and [`ashly/bits`](#bits) combines bytes into larger numbers. What they write is a string, as its UTF-8 bytes, or a `:uint8` vector of bytes.
 
-A position counts bytes from 0, and reading or writing before the start or past the end of a file is an error of kind `:missing`. A path that can't be read or written, or a directory given where a file is wanted, is an error of kind `:system` that names the path and the reason the system gives. `~` is a shell's shorthand that the system doesn't expand, so a path holding it names a directory called `~`.
+A position counts bytes from 0, and reading or writing before the start or past the end of a file is an error of kind `:missing`. A path that can't be read or written, or a directory given where a file is wanted, is an error of kind `:system` that names the path and the reason the system gives.
+
+A script reaches only the files it has been granted. `ashly` grants every file unless you narrow it with [`--grant-read`](@/manual.md#getting-started) and the other `--grant` options, and a program embedding Ashly grants what it chooses. A path outside its grants is an error of kind `:system` whose reason is `not granted`, as `cannot read /etc/passwd: not granted`. A path is checked after its symbolic links are followed and its `..` parts are taken out, so neither can lead outside a grant, while [`file:info`](#file-info), [`file:remove`](#file-remove) and [`file:rename`](#file-rename) check where a link itself stands. The temporary files and directories a script makes are its own to read and write whatever it has been granted. `~` is a shell's shorthand that the system doesn't expand, so a path holding it names a directory called `~`.
 
 A name that isn't valid text can't be a string, so [`file:list`](#file-list) and [`os:arguments`](#arguments) give such a name as a vector of the system's units. On Linux, macOS and the BSDs that is a `:uint8` vector of the name's bytes, which aren't valid UTF-8, and on Windows a `:uint16` vector of its UTF-16 units, which hold a lone surrogate. Every function here takes a path written that way too.
 
@@ -788,13 +793,25 @@ Gives a list of the paths of the directory's entries, each the directory's path 
 
 ### `(file:directory? path)` {#file-directory?}
 
-Tells whether the path is a directory, following a symbolic link to what it names. A path that names nothing, or that the system won't let you reach, isn't one.
+Tells whether the path is a directory, following a symbolic link to what it names. A path that names nothing, or that the system won't let you reach, isn't one, while a path the script hasn't been granted is an error.
 
 ```ashly
 (require (ashly file))               ; true
 (file:directory? "songs")            ; true
 (file:directory? "songs/elf.txt")    ; false
 (file:directory? "songs/king.txt")   ; false
+```
+
+### `(file:granted? path :write false)` {#file-granted?}
+
+Tells whether the script may read the path, or write it when `:write` is true, checking it as [`file:read`](#file-read) and [`file:write`](#file-write) do, so a script run with too little can say what it needs before it starts. It is true of every path when the script has been granted every file, as `ashly` grants unless a `--grant` option narrows it.
+
+```ashly
+(require (ashly file))                          ; true
+(file:granted? "songs/elf.txt")                 ; true
+(file:granted? "songs" :write true)             ; true
+(or (file:granted? "songs" :write true)
+    (error "run me with --grant-write songs"))  ; true
 ```
 
 ### `(file:walk path :into (always true))` {#file-walk}
@@ -1621,9 +1638,14 @@ user> (type served)
 [`(net:close handle)`](#net-close)
 : Closes a handle
 
+[`(net:granted? host port)`](#net-granted?)
+: Tells whether the script may reach a host's port
+
 A host is a name or an address written as a string, an IPv6 one without brackets, as `"::1"`. A port is an integer from 0 to 65535, and 0 asks the system for a free one. A handle prints as its type and addresses, as `#[socket 10.0.0.2:52344 to 93.184.216.34:80]`, and `=` is true only of a handle and itself.
 
 Every call that waits, for a connection, a lookup, data or a packet, ends when you stop the script, so Ctrl-C ends a script waiting on the network. A failure the system reports is an error of kind `:system` naming what failed and why.
+
+A script reaches only the hosts it has been granted, each on one port or on any. `ashly` grants every host unless you narrow it with [`--grant-net`](@/manual.md#getting-started) and the other `--grant` options. Connecting, listening, binding a UDP socket, sending a packet and looking up a name each check the host and port they are given, [`ashly/http`](#http) and [`ashly/websocket`](#websocket) included, and a host outside the grants is an error of kind `:system` whose reason is `not granted`, as `cannot connect to example.com:443: not granted`. A host matches its grant as it is written, a name in any case and an address however its digits are written, so `localhost` and `127.0.0.1` are granted apart.
 
 A handle is closed when nothing will use it again, which is right after a variable's last read and can come before the end of its `let`. Close a handle with `defer`, which also keeps it open until the code around it ends.
 
@@ -1782,6 +1804,17 @@ Closes the handle and gives `()`. Closing a closed handle does nothing, so [`def
 (let ((udp (net:udp "127.0.0.1" 0)))
   (net:close udp)
   (try (net:receive udp 1) (fn (e kind) kind)))               ; :value
+```
+
+### `(net:granted? host port)` {#net-granted?}
+
+Tells whether the script may connect to the host's port, checking it as [`net:connect`](#net-connect) does, so a script run with too little can say what it needs before it starts. It is true of every host when the script has been granted the whole network, as `ashly` grants unless a `--grant` option narrows it.
+
+```ashly
+(require (ashly net))                     ; true
+(net:granted? "example.com" 443)          ; true
+(net:granted? "127.0.0.1" 8080)           ; true
+(net:granted? "127.0.0.1" 70000)          ; error: not a port: 70_000
 ```
 
 ## ashly/os {#os}
@@ -2022,7 +2055,12 @@ user> (process:wait p)
 [`process:environment`](#process-environment)
 : Your environment variables
 
+[`(process:granted?)`](#process-granted?)
+: Tells whether the script may run programs
+
 A program's name without a `/` is looked up on your `PATH`. `run` and `start` take three options. `:input` is a string or a `:uint8` vector to give the program as its input, or a process from `start`, whose output then goes straight into this program's input as a shell's `|` sends it. `:directory` is the directory the program runs in, and a program named with a relative path, as `./build.sh`, is found from there. `:environment` is a table of variable names and values that the program gets in place of your whole environment, so `(with process:environment {"CC" "clang"})` gives it yours with one more.
+
+A script runs programs only when it has been granted them, as `ashly` grants unless you narrow it with [`--grant-run`](@/manual.md#getting-started) and the other `--grant` options. A program runs with everything you can reach, so granting programs grants as much as granting everything. Without the grant, `run` and `start` are errors of kind `:system` whose reason is `not granted`, as `cannot run git: not granted`, and `process:environment` is empty, since your environment can hold keys a script could send away.
 
 What a program writes to its standard error shows on yours as it writes it, so a build's warnings and progress appear while it runs. A program's status is the number it exits with, 0 when it worked. On Linux, macOS and the BSDs, a program killed by a signal has the status a shell reports for it, 128 and the signal's number.
 
@@ -2106,13 +2144,23 @@ Ends the program at once if it's still running, closes the process and gives `()
 
 ### `process:environment` {#process-environment}
 
-A table of your environment variables, their names to their values as strings, read when `ashly/process` loads. A variable that isn't set is an error to [`get`](@/core-reference.md#get), and [`has-key?`](@/core-reference.md#has-key?) tells you whether one is. On Windows the names are in capitals, since Windows ignores their case, so `"PATH"` finds your path everywhere.
+A table of your environment variables, their names to their values as strings, read when `ashly/process` loads, and empty when the script may not run programs. A variable that isn't set is an error to [`get`](@/core-reference.md#get), and [`has-key?`](@/core-reference.md#has-key?) tells you whether one is. On Windows the names are in capitals, since Windows ignores their case, so `"PATH"` finds your path everywhere.
 
 ```ashly
 (require (ashly process))                                        ; true
 (string? (get process:environment "PATH"))                      ; true
 (has-key? process:environment "NO_SUCH_VARIABLE")               ; false
 (process:run (list "sh" "-c" "printf $GREETING") :environment {"GREETING" "hi"})   ; "hi"
+```
+
+### `(process:granted?)` {#process-granted?}
+
+Tells whether the script may run other programs, so a script run without them can say what it needs before it starts. `ashly` grants them unless a `--grant` option narrows what it grants.
+
+```ashly
+(require (ashly process))                                         ; true
+(process:granted?)                                                ; true
+(or (process:granted?) (error "run me with --grant-run"))         ; true
 ```
 
 ## ashly/property {#property}

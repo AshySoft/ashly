@@ -13,6 +13,7 @@ use std::time::UNIX_EPOCH;
 use crate::builtins::truth;
 use crate::embedding::Hosts;
 use crate::error::Fault;
+use crate::grants::{Access as Grant, Follow, Reach};
 use crate::numbers::whole;
 use crate::places::{self, ModulePath};
 use crate::printer::{controls_escaped, culprit};
@@ -49,9 +50,13 @@ pub(crate) enum Read {
     Info,
     TemporaryFile,
     TemporaryDirectory,
+    Granted,
+    ZoneFile,
+    ZoneLink,
 }
 
 const CHECKED: usize = 16;
+const LOCAL_ZONE: &str = "/etc/localtime";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Access {
@@ -77,6 +82,7 @@ pub(crate) struct Outside {
     pub(crate) patterns: Patterns,
     pub(crate) runner_dir: Option<PathBuf>,
     pub(crate) module_path: Option<ModulePath>,
+    pub(crate) reach: Reach,
     temporaries: Vec<PathBuf>,
     checked: usize,
 }
@@ -93,6 +99,7 @@ impl Outside {
             patterns: Patterns::default(),
             runner_dir: None,
             module_path: None,
+            reach: Reach::new(),
             temporaries: Vec::new(),
             checked: CHECKED,
         }
@@ -122,12 +129,30 @@ impl Outside {
             }
             (Read::Byte, [path, at]) => self.byte(path, at),
             (Read::Size, [path]) => {
-                let path = path_of(path)?;
-                self.size(&path).map(|size| Value::Integer(size.cast_signed()))
+                let given = path_of(path)?;
+                let path = self.reached(&given, Grant::Read, Follow::Links, Fault::CannotRead)?;
+                self.size(&path, &given).map(|size| Value::Integer(size.cast_signed()))
             }
-            (Read::List, [path]) => list(&path_of(path)?),
-            (Read::Directory, [path]) => Ok(truth(path_of(path)?.is_dir())),
-            (Read::Info, [path]) => info(&path_of(path)?, symbols),
+            (Read::List, [path]) => {
+                let given = path_of(path)?;
+                list(&self.reached(&given, Grant::Read, Follow::Links, Fault::CannotList)?, &given)
+            }
+            (Read::Directory, [path]) => {
+                let given = path_of(path)?;
+                Ok(truth(self.reached(&given, Grant::Read, Follow::Links, Fault::CannotRead)?.is_dir()))
+            }
+            (Read::Info, [path]) => {
+                let given = path_of(path)?;
+                info(&self.reached(&given, Grant::Read, Follow::NotLast, Fault::CannotRead)?, &given, symbols)
+            }
+            (Read::Granted, [path, write]) => {
+                let access = if matches!(write, Value::False) { Grant::Read } else { Grant::Write };
+                Ok(truth(self.reach.grants(&path_of(path)?, access)))
+            }
+            (Read::ZoneFile, [path]) => Ok(fs::read(path_of(path)?).map_or(Value::False, |bytes| {
+                Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), &bytes)))
+            })),
+            (Read::ZoneLink, []) => Ok(zone_link()),
             (Read::TemporaryFile, []) => self.temporary(false),
             (Read::TemporaryDirectory, []) => self.temporary(true),
             (Read::Line, [end]) => standard::line(self.input.as_mut(), end),
@@ -149,9 +174,10 @@ impl Outside {
             }
             (Read::Replace, [data, path]) => {
                 let pieces = pieces(data)?;
-                let path = path_of(path)?;
+                let given = path_of(path)?;
+                let path = self.reached(&given, Grant::Write, Follow::Links, Fault::CannotWrite)?;
                 self.kept = None;
-                writing::replace(&path, &pieces).map_err(|error| Fault::CannotWrite(shown(&path), error))?;
+                writing::replace(&path, &pieces).map_err(|error| Fault::CannotWrite(shown(&given), error))?;
                 Ok(mem::replace(data, Value::Empty))
             }
             (Read::MakeDirectory | Read::Remove, [path]) => {
@@ -171,14 +197,15 @@ impl Outside {
         if vector.element() != Some(Element::Uint8) {
             return Err(not_a_buffer(buffer));
         }
-        let (path, position) = (path_of(path)?, whole(at)?);
-        let size = self.size(&path)?;
+        let (given, position) = (path_of(path)?, whole(at)?);
+        let path = self.reached(&given, Grant::Read, Follow::Links, Fault::CannotRead)?;
+        let size = self.size(&path, &given)?;
         let Some(start) = u64::try_from(position).ok().filter(|&start| start <= size) else {
-            return Err(past_end(&path, at.clone()));
+            return Err(past_end(&given, at.clone()));
         };
         let end = Value::Integer(size.cast_signed());
         if vector.length() as u64 > size - start {
-            return Err(past_end(&path, end));
+            return Err(past_end(&given, end));
         }
         let file = &self.kept.as_ref().expect("a sized file is kept").file;
         let read = if let Some(vector) = Rc::get_mut(vector) {
@@ -188,33 +215,44 @@ impl Outside {
             read_into(file, fresh.leaves_mut(), start).map(|()| *vector = Rc::new(fresh))
         };
         read.map_err(|error| match error {
-            Some(error) => Fault::CannotRead(shown(&path), error),
-            None => past_end(&path, end),
+            Some(error) => Fault::CannotRead(shown(&given), error),
+            None => past_end(&given, end),
         })
     }
 
     fn byte(&mut self, path: &Value, at: &Value) -> Result<Value, Fault> {
-        let (path, position) = (path_of(path)?, whole(at)?);
-        let file = self.open(&path)?;
+        let (given, position) = (path_of(path)?, whole(at)?);
+        let path = self.reached(&given, Grant::Read, Follow::Links, Fault::CannotRead)?;
+        let file = self.open(&path, &given)?;
         let Some(start) = u64::try_from(position).ok().filter(|&start| start < i64::MAX.cast_unsigned()) else {
-            return Err(past_end(&path, at.clone()));
+            return Err(past_end(&given, at.clone()));
         };
         let mut byte = [0];
         match system::read_at(file, &mut byte, start) {
             Ok(1) => Ok(Value::Integer(byte[0].into())),
-            Ok(_) => Err(past_end(&path, at.clone())),
-            Err(error) => Err(Fault::CannotRead(shown(&path), error)),
+            Ok(_) => Err(past_end(&given, at.clone())),
+            Err(error) => Err(Fault::CannotRead(shown(&given), error)),
         }
     }
 
-    fn size(&mut self, path: &Path) -> Result<u64, Fault> {
-        let metadata = self.open(path)?.metadata().map_err(|error| Fault::CannotRead(shown(path), error))?;
+    fn reached<'a>(
+        &self,
+        path: &'a Path,
+        access: Grant,
+        follow: Follow,
+        cannot: fn(String, io::Error) -> Fault,
+    ) -> Result<Cow<'a, Path>, Fault> {
+        self.reach.path(path, access, follow).map_err(|error| cannot(shown(path), error))
+    }
+
+    fn size(&mut self, path: &Path, given: &Path) -> Result<u64, Fault> {
+        let metadata = self.open(path, given)?.metadata().map_err(|error| Fault::CannotRead(shown(given), error))?;
         Ok(metadata.len())
     }
 
-    fn open(&mut self, path: &Path) -> Result<&File, Fault> {
+    fn open(&mut self, path: &Path, given: &Path) -> Result<&File, Fault> {
         if !self.kept.as_ref().is_some_and(|kept| kept.path == path && kept.readable) {
-            let cannot = |error| Fault::CannotRead(shown(path), error);
+            let cannot = |error| Fault::CannotRead(shown(given), error);
             let file = File::open(path).map_err(cannot)?;
             if file.metadata().map_err(cannot)?.is_dir() {
                 return Err(cannot(system::is_a_directory()));
@@ -246,10 +284,11 @@ impl Outside {
 
     fn write(&mut self, data: &Value, path: &Value, at: &Value) -> Result<(), Fault> {
         let pieces = pieces(data)?;
-        let (path, position) = (path_of(path)?, whole(at)?);
-        let past = || past_end(&path, at.clone());
+        let (given, position) = (path_of(path)?, whole(at)?);
+        let past = || past_end(&given, at.clone());
         let start = u64::try_from(position).map_err(|_| past())?;
-        let cannot = |error| Fault::CannotWrite(shown(&path), error);
+        let path = self.reached(&given, Grant::Write, Follow::Links, Fault::CannotWrite)?;
+        let cannot = |error| Fault::CannotWrite(shown(&given), error);
         let mut file = match self.opened(&path, Access::Write, start == 0) {
             Err(error) if start > 0 && error.kind() == io::ErrorKind::NotFound => return Err(past()),
             opened => opened.map_err(cannot)?,
@@ -262,21 +301,25 @@ impl Outside {
 
     fn append(&mut self, data: &Value, path: &Value) -> Result<(), Fault> {
         let pieces = pieces(data)?;
-        let path = path_of(path)?;
+        let given = path_of(path)?;
+        let path = self.reached(&given, Grant::Write, Follow::Links, Fault::CannotWrite)?;
         let file = self.opened(&path, Access::Append, true);
-        file.and_then(|file| written(file, &pieces)).map_err(|error| Fault::CannotWrite(shown(&path), error))
+        file.and_then(|file| written(file, &pieces)).map_err(|error| Fault::CannotWrite(shown(&given), error))
     }
 
     fn change(&mut self, read: Read, path: &Value) -> Result<(), Fault> {
-        let path = path_of(path)?;
+        let given = path_of(path)?;
         self.kept = None;
         if matches!(read, Read::MakeDirectory) {
-            return fs::create_dir_all(&path).map_err(|error| Fault::CannotMake(shown(&path), error));
+            let cannot = |error| Fault::CannotMake(shown(&given), error);
+            let path = self.reach.making(&given).map_err(cannot)?;
+            return fs::create_dir_all(&path).map_err(cannot);
         }
-        if writing::unremovable(&path) {
-            return Err(Fault::Unremovable(shown(&path)));
+        if writing::unremovable(&given) {
+            return Err(Fault::Unremovable(shown(&given)));
         }
-        writing::remove(&path).map_err(|error| Fault::CannotRemove(shown(&path), error))
+        let path = self.reached(&given, Grant::Write, Follow::NotLast, Fault::CannotRemove)?;
+        writing::remove(&path).map_err(|error| Fault::CannotRemove(shown(&given), error))
     }
 
     fn temporary(&mut self, folder: bool) -> Result<Value, Fault> {
@@ -289,26 +332,35 @@ impl Outside {
         let made = made.map_err(|error| Fault::CannotMake(format!("{what} in {}", shown(&directory)), error))?;
         if self.temporaries.len() >= 2 * self.checked {
             self.temporaries.retain(|path| fs::symlink_metadata(path).is_ok());
+            self.reach.forget_gone();
             self.checked = self.temporaries.len().max(CHECKED);
         }
+        self.reach.own(&made);
         self.temporaries.push(made.clone());
         Ok(path_value(Some(made)))
     }
 
     fn move_or_copy(&mut self, read: Read, path: &Value, new: &Value) -> Result<(), Fault> {
-        let (path, new) = (path_of(path)?, path_of(new)?);
+        let (given, new_given) = (path_of(path)?, path_of(new)?);
         self.kept = None;
         if matches!(read, Read::Rename) {
-            return writing::rename(&path, &new).map_err(|error| Fault::CannotRename(shown(&path), shown(&new), error));
+            let cannot = |error| Fault::CannotRename(shown(&given), shown(&new_given), error);
+            let path = self.reach.path(&given, Grant::Write, Follow::NotLast).map_err(cannot)?;
+            let new = self.reach.path(&new_given, Grant::Write, Follow::NotLast).map_err(cannot)?;
+            return writing::rename(&path, &new).map_err(cannot);
         }
-        writing::copy(&path, &new).map_err(|error| Fault::CannotCopy(shown(&path), shown(&new), error))
+        let cannot = |error| Fault::CannotCopy(shown(&given), shown(&new_given), error);
+        let path = self.reach.path(&given, Grant::Read, Follow::Links).map_err(cannot)?;
+        let new = self.reach.path(&new_given, Grant::Write, Follow::Links).map_err(cannot)?;
+        writing::copy(&path, &new).map_err(cannot)
     }
 
     fn resize(&mut self, path: &Value, size: &Value) -> Result<(), Fault> {
-        let path = path_of(path)?;
+        let given = path_of(path)?;
         let size = u64::try_from(whole(size)?).map_err(|_| Fault::BelowZero(culprit(size)))?;
+        let path = self.reached(&given, Grant::Write, Follow::Links, Fault::CannotWrite)?;
         let file = self.opened(&path, Access::Write, true);
-        file.and_then(|file| file.set_len(size)).map_err(|error| Fault::CannotWrite(shown(&path), error))
+        file.and_then(|file| file.set_len(size)).map_err(|error| Fault::CannotWrite(shown(&given), error))
     }
 }
 
@@ -328,23 +380,23 @@ fn read_into(mut file: &File, mut leaves: Vec<&mut [u8]>, start: u64) -> Result<
     Ok(())
 }
 
-fn list(path: &Path) -> Result<Value, Fault> {
-    let cannot = |error| Fault::CannotList(shown(path), error);
+fn list(path: &Path, given: &Path) -> Result<Value, Fault> {
+    let cannot = |error| Fault::CannotList(shown(given), error);
     let mut names = Vec::new();
     for entry in fs::read_dir(path).map_err(cannot)? {
         let name = system::units(&entry.map_err(cannot)?.file_name());
         names.push((system::code_points(&name), name));
     }
     names.sort_unstable();
-    let mut directory = system::units(path.as_os_str());
+    let mut directory = system::units(given.as_os_str());
     if !directory.last().is_some_and(|&unit| system::separates(unit)) {
         directory.push(system::SLASH);
     }
     Ok(Value::listed(names.into_iter().map(|(_, name)| named(&[&directory[..], &name].concat()))))
 }
 
-fn info(path: &Path, symbols: &mut Symbols) -> Result<Value, Fault> {
-    let cannot = |error| Fault::CannotRead(shown(path), error);
+fn info(path: &Path, given: &Path, symbols: &mut Symbols) -> Result<Value, Fault> {
+    let cannot = |error| Fault::CannotRead(shown(given), error);
     let metadata = fs::symlink_metadata(path).map_err(cannot)?;
     let kind = metadata.file_type();
     let (which, size) = if kind.is_symlink() {
@@ -375,6 +427,15 @@ fn info(path: &Path, symbols: &mut Symbols) -> Result<Value, Fault> {
         table.insert(Value::Keyword(symbols.keyword(key)), value)?;
     }
     Ok(Value::Table(Rc::new(table)))
+}
+
+fn zone_link() -> Value {
+    match fs::symlink_metadata(LOCAL_ZONE) {
+        Ok(metadata) if metadata.file_type().is_symlink() => fs::read_link(LOCAL_ZONE)
+            .map_or(Value::False, |target| named(&system::written(&system::units(target.as_os_str())))),
+        Ok(_) => Value::String(Rc::new(String::new())),
+        Err(_) => Value::False,
+    }
 }
 
 pub(crate) fn path_of(path: &Value) -> Result<Cow<'_, Path>, Fault> {

@@ -259,6 +259,9 @@ impl Builtin {
             "terminal" => Self::Outside(Read::Terminal),
             "terminal-width" => Self::Outside(Read::Width),
             "exit" => Self::Outside(Read::Exit),
+            "file-granted" => Self::Outside(Read::Granted),
+            "zone-file" => Self::Outside(Read::ZoneFile),
+            "zone-link" => Self::Outside(Read::ZoneLink),
             "net-line" => Self::Net(Net::Line),
             "net-connect-within" => Self::Net(Net::ConnectWithin),
             "net-frame" => Self::Net(Net::Frame),
@@ -449,7 +452,9 @@ impl Builtin {
             | Self::Shift(_)
             | Self::Rotate(_)
             | Self::Wide
-            | Self::Outside(Read::Byte | Read::Append | Read::Resize | Read::Replace | Read::Rename | Read::Copy)
+            | Self::Outside(
+                Read::Byte | Read::Append | Read::Resize | Read::Replace | Read::Rename | Read::Copy | Read::Granted,
+            )
             | Self::Pathname(Pathname::Relative | Pathname::Matches)
             | Self::Regex(Scan::Find | Scan::FindAll | Scan::Split) => (2, Some(2)),
             Self::List
@@ -462,9 +467,9 @@ impl Builtin {
             | Self::Logic(_)
             | Self::Combine(..) => (0, None),
             Self::Gensym
-            | Self::Outside(Read::Arguments | Read::Bytes | Read::TemporaryFile | Read::TemporaryDirectory) => {
-                (0, Some(0))
-            }
+            | Self::Outside(
+                Read::Arguments | Read::Bytes | Read::TemporaryFile | Read::TemporaryDirectory | Read::ZoneLink,
+            ) => (0, Some(0)),
             Self::Call
             | Self::Append
             | Self::With
@@ -546,7 +551,8 @@ impl Builtin {
                 | Read::Exit
                 | Read::MakeDirectory
                 | Read::Remove
-                | Read::Info,
+                | Read::Info
+                | Read::ZoneFile,
             )
             | Self::Pathname(
                 Pathname::Name | Pathname::Parent | Pathname::Stem | Pathname::Extension | Pathname::Normalize,
@@ -763,7 +769,7 @@ pub(crate) const FILE: [(&str, Builtin); 24] = [
     ("matches?", Builtin::Pathname(Pathname::Matches)),
 ];
 
-pub(crate) const NET: [(&str, Builtin); 13] = [
+pub(crate) const NET: [(&str, Builtin); 14] = [
     ("close", Builtin::Net(Net::Close)),
     ("connect", Builtin::Net(Net::Connect)),
     ("listen", Builtin::Net(Net::Listen)),
@@ -777,6 +783,7 @@ pub(crate) const NET: [(&str, Builtin); 13] = [
     ("peer", Builtin::Net(Net::Peer)),
     ("lookup", Builtin::Net(Net::Lookup)),
     ("tls", Builtin::Net(Net::Tls)),
+    ("granted?", Builtin::Net(Net::Granted)),
 ];
 
 pub(crate) const URL: [(&str, Builtin); 5] = [
@@ -793,10 +800,11 @@ pub(crate) const WEBSOCKET: [(&str, Builtin); 3] = [
     ("receive", Builtin::Net(Net::WebsocketReceive)),
 ];
 
-pub(crate) const PROCESS: [(&str, Builtin); 3] = [
+pub(crate) const PROCESS: [(&str, Builtin); 4] = [
     ("write", Builtin::Process(Program::Write)),
     ("wait", Builtin::Process(Program::Wait)),
     ("kill", Builtin::Process(Program::Kill)),
+    ("granted?", Builtin::Process(Program::Granted)),
 ];
 
 pub(crate) const MATH: [(&str, Builtin); 16] = [

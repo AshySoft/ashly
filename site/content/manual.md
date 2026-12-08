@@ -94,6 +94,17 @@ $ ashly --timeout 0.5 -e '(sleep 10)'
 1:1: out of time
 ```
 
+The `--grant` options run a script you don't trust with only what you give it. `ashly` lets a script reach every file, network host and program you can, until you give any `--grant` option, and then the script reaches only what those options name. `--grant-read` names a file or directory the script may read, along with everything below it, and `--grant-write` one it may read and write. `--grant-net` names a host the script may reach, with a port after a `:` to allow that port alone, as `--grant-net example.com:443`. `--grant-run` lets it run other programs, which can reach everything you can. `--grant-nothing` grants nothing, and each option may be given many times:
+
+```ashly-repl
+$ ashly --grant-read songs -e '(require (ashly file)) (file:size "notes.txt")'
+1:24: cannot read notes.txt: not granted
+$ ashly --grant-nothing -e '(require (ashly process)) (process:granted?)'
+false
+```
+
+A script asks what it has been granted with [`file:granted?`](@/standard-library.md#file-granted?), [`net:granted?`](@/standard-library.md#net-granted?) and [`process:granted?`](@/standard-library.md#process-granted?), so it can say what it needs before it starts.
+
 `ashly --help` lists the rest of its options.
 
 Most of the time you'll work at the REPL, which `--repl` starts. It shows a prompt, runs each entry you type and prints its value:

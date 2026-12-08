@@ -19,7 +19,7 @@ use std::process::{self, ExitCode};
 use std::time::{Duration, Instant};
 use std::{env, fs, panic, thread};
 
-use ashly::{ErrorKind, HostValue, Input, Interpreter, Shown};
+use ashly::{ErrorKind, Grants, HostValue, Input, Interpreter, Shown};
 use mimalloc::MiMalloc;
 
 use editing::Editing;
@@ -36,6 +36,11 @@ const CHECK: &str = "--check";
 const CORE_FRAMES: &str = "--core-frames";
 const DISASSEMBLE: &str = "--disassemble";
 const FORMAT: &str = "fmt";
+const GRANT_NET: &str = "--grant-net";
+const GRANT_NOTHING: &str = "--grant-nothing";
+const GRANT_READ: &str = "--grant-read";
+const GRANT_RUN: &str = "--grant-run";
+const GRANT_WRITE: &str = "--grant-write";
 const HELP: &str = "--help";
 const HELP_SHORT: &str = "-h";
 const LINT: &str = "lint";
@@ -72,6 +77,11 @@ const OPTIONS: &str = "Options:
   --core-frames                  List the frames inside core's own text in every error
   --steps <count>                Give each file, -e text and entry <count> steps to run in
   --timeout <seconds>            End each file, -e text and entry still running after <seconds>
+  --grant-read <path>            Let the scripts read the file or directory <path> and below it
+  --grant-write <path>           Let the scripts read and write <path> and below it
+  --grant-net <host>[:<port>]    Let the scripts reach <host>, on <port> alone when one is given
+  --grant-run                    Let the scripts run other programs
+  --grant-nothing                Grant the scripts nothing the other --grant options leave out
   --version                      Print the version of ashly
   -h, --help                     Print this help
   -n <text>                      After test, run only the tests whose names hold <text>
@@ -79,9 +89,13 @@ const OPTIONS: &str = "Options:
   -- <argument>...               Pass the words after it to the scripts, which os:arguments gives
 
 Files and -e texts load in the order given, and --repl may stand anywhere among
-them. -M, --disassemble, --core-frames, --steps and --timeout come before the
-first of them. A script run as a program begins with the line
+them. -M, --disassemble, --core-frames, --steps, --timeout and the --grant
+options come before the first of them. A script run as a program begins with
+the line
 #!/usr/bin/env -S ashly --script
+
+The scripts reach every file, host and program the user can, unless a --grant
+option is given, and then only what the --grant options name.
 
 test loads the .ash files given, and those below the directories given or below
 the working directory when none are, then runs the tests they define.
@@ -121,6 +135,7 @@ struct Program {
     sources: Vec<Source>,
     arguments: Vec<OsString>,
     budget: Budget,
+    grants: Option<Grants>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -277,6 +292,7 @@ fn serve(program: &Program) -> Result<String, Failure> {
 fn interpreter(program: &Program) -> Interpreter {
     let mut interpreter = Interpreter::new(DEPTH_LIMIT);
     interpreter.allow_modules(&ashly::BUILTIN_MODULES).expect("every builtin module is one");
+    interpreter.set_grants(program.grants.as_ref().unwrap_or(&Grants::everything()));
     interpreter.set_module_path(program.module_path.clone());
     interpreter.pass_arguments(program.arguments.iter().cloned());
     if program.mode != Mode::Server {
@@ -336,6 +352,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     let (mut disassembles, mut core_frames, mut converses, mut serves, mut script) =
         (false, false, false, false, false);
     let mut budget = Budget::default();
+    let mut grants: Option<Grants> = None;
     let (mut named, mut given) = (None, Vec::new());
     let mut words = words.into_iter();
     let mut next = || words.next().map(text).transpose();
@@ -344,7 +361,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     while let Some(word) = next()? {
         match word.as_str() {
             TEST if given.is_empty() => {
-                if disassembles || converses || serves || budget.is_given() {
+                if disassembles || converses || serves || budget.is_given() || grants.is_some() {
                     return Err(usage("test takes only -M and --core-frames before it"));
                 }
                 let (mut names, mut paths) = (Vec::new(), Vec::new());
@@ -367,7 +384,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                 break;
             }
             LINT if given.is_empty() => {
-                if disassembles || core_frames || converses || serves || budget.is_given() {
+                if disassembles || core_frames || converses || serves || budget.is_given() || grants.is_some() {
                     return Err(usage("lint takes only -M before it"));
                 }
                 let mut paths = Vec::new();
@@ -386,12 +403,22 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                     None => ashly::module_path(variable)?,
                 };
                 let (sources, mode) = (Vec::new(), Mode::Run);
-                let program =
-                    Program { disassembles, core_frames, script, mode, module_path, sources, arguments, budget };
+                let program = Program {
+                    disassembles,
+                    core_frames,
+                    script,
+                    mode,
+                    module_path,
+                    sources,
+                    arguments,
+                    budget,
+                    grants,
+                };
                 return Ok(Command::Lint(program, testing::files(&paths)?));
             }
             FORMAT if given.is_empty() => {
-                if disassembles || core_frames || converses || serves || named.is_some() || budget.is_given() {
+                let given = named.is_some() || budget.is_given() || grants.is_some();
+                if disassembles || core_frames || converses || serves || given {
                     return Err(usage("fmt takes no option before it"));
                 }
                 let (mut check, mut paths) = (false, Vec::new());
@@ -420,9 +447,25 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                 break;
             }
             HELP | HELP_SHORT => return Ok(Command::Help),
-            DISASSEMBLE | CORE_FRAMES | MODULE_PATH | MODULE_PATH_SHORT | STEPS | TIMEOUT if !given.is_empty() => {
+            DISASSEMBLE | CORE_FRAMES | MODULE_PATH | MODULE_PATH_SHORT | STEPS | TIMEOUT | GRANT_READ
+            | GRANT_WRITE | GRANT_NET | GRANT_RUN | GRANT_NOTHING
+                if !given.is_empty() =>
+            {
                 return Err(usage(&format!("{word} comes before the first file or -e")));
             }
+            GRANT_READ | GRANT_WRITE => {
+                let path = next()?.filter(|path| !path.is_empty());
+                let path = path.ok_or_else(|| usage(&format!("{word} needs a path after it")))?;
+                let granted = grants.take().unwrap_or_default();
+                grants = Some(if word == GRANT_READ { granted.read(path) } else { granted.write(path) });
+            }
+            GRANT_NET => {
+                let wanted = || usage(&format!("{word} needs a host, and a port from 0 to 65535 if any, after it"));
+                let (host, port) = next()?.as_deref().and_then(host_and_port).ok_or_else(wanted)?;
+                grants = Some(grants.take().unwrap_or_default().host(host, port));
+            }
+            GRANT_RUN => grants = Some(grants.take().unwrap_or_default().programs()),
+            GRANT_NOTHING => grants = Some(grants.take().unwrap_or_default()),
             STEPS => {
                 let count = next()?.as_deref().and_then(steps);
                 budget.steps = Some(count.ok_or_else(|| usage(&format!("{word} needs a whole number after it")))?);
@@ -453,7 +496,8 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
         };
         let testing = Testing { names, files: testing::files(&paths)? };
         let (sources, mode) = (Vec::new(), Mode::Run);
-        let program = Program { disassembles, core_frames, script, mode, module_path, sources, arguments, budget };
+        let program =
+            Program { disassembles, core_frames, script, mode, module_path, sources, arguments, budget, grants };
         return Ok(Command::Test(program, testing));
     }
     if serves && converses {
@@ -461,6 +505,9 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     }
     if serves && budget.is_given() {
         return Err(usage("--server takes no --steps or --timeout, since the editor loads its texts"));
+    }
+    if serves && grants.is_some() {
+        return Err(usage("--server takes no --grant option, since the editor loads its texts"));
     }
     if serves && !given.is_empty() {
         return Err(usage("--server takes no file or -e text, since the editor loads them"));
@@ -493,7 +540,36 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
             }
         });
     }
-    Ok(Command::Run(Program { disassembles, core_frames, script, mode, module_path, sources, arguments, budget }))
+    Ok(Command::Run(Program {
+        disassembles,
+        core_frames,
+        script,
+        mode,
+        module_path,
+        sources,
+        arguments,
+        budget,
+        grants,
+    }))
+}
+
+fn host_and_port(word: &str) -> Option<(String, Option<u16>)> {
+    let (host, port) = match word.strip_prefix('[') {
+        Some(bracketed) => {
+            let (host, rest) = bracketed.split_once(']')?;
+            (host, if rest.is_empty() { None } else { Some(rest.strip_prefix(':')?) })
+        }
+        None => match word.split_once(':') {
+            Some((host, port)) if !port.contains(':') => (host, Some(port)),
+            _ => (word, None),
+        },
+    };
+    let port = match port {
+        Some(port) if port.bytes().all(|byte| byte.is_ascii_digit()) => Some(port.parse().ok()?),
+        Some(_) => return None,
+        None => None,
+    };
+    (!host.is_empty()).then(|| (host.to_owned(), port))
 }
 
 fn steps(word: &str) -> Option<u64> {
@@ -542,7 +618,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        Budget, Command, DEPTH_LIMIT, Failure, Mode, Program, Source, help, interpreter, read, slashed, usage,
+        Budget, Command, DEPTH_LIMIT, Failure, Mode, Program, Source, help, host_and_port, interpreter, read, slashed,
+        usage,
     };
 
     const FILES: &str = "src/tests/files";
@@ -562,6 +639,7 @@ mod tests {
             sources,
             arguments: Vec::new(),
             budget: Budget::default(),
+            grants: None,
         };
         run(&program)
             .map(|shown| shown.trim_end().to_owned())
@@ -714,6 +792,22 @@ mod tests {
             (&["--steps", "5", "test"], "test takes only -M and --core-frames before it"),
             (&["--timeout", "5", "lint"], "lint takes only -M before it"),
             (&["--steps", "5", "fmt"], "fmt takes no option before it"),
+            (&["--grant-read"], "--grant-read needs a path after it"),
+            (&["--grant-write", "", "-e", "1"], "--grant-write needs a path after it"),
+            (
+                &["--grant-net", ":80", "-e", "1"],
+                "--grant-net needs a host, and a port from 0 to 65535 if any, after it",
+            ),
+            (
+                &["--grant-net", "a:65536", "-e", "1"],
+                "--grant-net needs a host, and a port from 0 to 65535 if any, after it",
+            ),
+            (&["-e", "1", "--grant-run"], "--grant-run comes before the first file or -e"),
+            (&["-e", "1", "--grant-nothing"], "--grant-nothing comes before the first file or -e"),
+            (&["--grant-nothing", "--server"], "--server takes no --grant option, since the editor loads its texts"),
+            (&["--grant-run", "test"], "test takes only -M and --core-frames before it"),
+            (&["--grant-run", "lint"], "lint takes only -M before it"),
+            (&["--grant-run", "fmt"], "fmt takes no option before it"),
         ] {
             assert_eq!(ran(arguments), Err(usage(wrong)), "{arguments:?}");
         }
@@ -729,6 +823,41 @@ mod tests {
         assert_eq!(ran(&["--timeout", "10", "-e", "(for (i 1000) i) 3"]), Ok("3".to_owned()));
         let read = program(["--steps", "7", "--timeout", "2.5", "-e", "1"].map(OsString::from).to_vec(), None);
         assert_eq!(read.map(|program| program.budget), Ok(Budget::of(Some(7), Some(Duration::from_millis(2500)))));
+    }
+
+    #[test]
+    fn grant_options_grant_a_run_only_what_they_name() {
+        let asked = "(require (ashly file)) (require (ashly net)) (require (ashly process))
+                     (list (file:granted? \"Cargo.toml\") (file:granted? \"src/main.rs\" :write true)
+                           (net:granted? \"localhost\" 8080) (net:granted? \"::1\" 1) (process:granted?))";
+        assert_eq!(ran(&["-e", asked]), Ok("(true true true true true)".to_owned()));
+        assert_eq!(ran(&["--grant-nothing", "-e", asked]), Ok("(false false false false false)".to_owned()));
+        let granted = ["--grant-read", ".", "--grant-write", "src", "--grant-net", "localhost:8080", "--grant-net"];
+        let all = ran(&[&granted[..], &["[::1]", "--grant-run", "-e", asked]].concat());
+        assert_eq!(all, Ok("(true true true true true)".to_owned()));
+        let read = ran(&["--grant-read", "src", "-e", "(require (ashly file)) (file:size \"Cargo.toml\")"]);
+        assert_eq!(read, Err("1:24: cannot read Cargo.toml: not granted".to_owned()));
+    }
+
+    #[test]
+    fn a_net_grant_is_a_host_with_one_port_or_none() {
+        for (word, wanted) in [
+            ("example.com", Some(("example.com", None))),
+            ("example.com:443", Some(("example.com", Some(443)))),
+            ("[::1]:8080", Some(("::1", Some(8080)))),
+            ("[::1]", Some(("::1", None))),
+            ("::1", Some(("::1", None))),
+            ("a:", None),
+            (":80", None),
+            ("a:65536", None),
+            ("a:+1", None),
+            ("[::1]8080", None),
+            ("[]:80", None),
+            ("", None),
+        ] {
+            let wanted = wanted.map(|(host, port)| (host.to_owned(), port));
+            assert_eq!(host_and_port(word), wanted, "{word}");
+        }
     }
 
     #[test]

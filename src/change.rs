@@ -70,12 +70,14 @@ fn computed_whole(
         Builtin::Regex(scan) => outward(arguments, |arguments| outside.patterns.compute(scan, arguments, symbols)),
         Builtin::Pathname(pathname) => outward(arguments, |arguments| pathnames::compute(pathname, name, arguments)),
         Builtin::Net(net) => {
-            let stop = &outside.stop;
-            outward(arguments, |arguments| net::compute(net, name, arguments, symbols, stop))
+            let (stop, reach) = (&outside.stop, &outside.reach);
+            outward(arguments, |arguments| net::compute(net, name, arguments, symbols, stop, reach))
         }
         Builtin::Url(url) => outward(arguments, |arguments| url::compute(url, name, arguments, symbols)),
         Builtin::Http(http) => outward(arguments, |arguments| http::compute(http, name, arguments)),
-        Builtin::Reading(reading) => outward(arguments, |arguments| readers::compute(reading, name, arguments)),
+        Builtin::Reading(reading) => {
+            outward(arguments, |arguments| readers::compute(reading, name, arguments, &outside.reach))
+        }
         Builtin::Format(format) => outward(arguments, |arguments| formats::compute(format, arguments, symbols)),
         _ => computed_inside(builtin, name, arguments, symbols),
     }

@@ -3312,7 +3312,7 @@ Every error has a kind, a keyword that sorts it with the errors like it, and a m
 | `:depth` | calls nest past the depth limit |
 | `:exited` | `return` names a block already left |
 | `:definition` | a definition is refused, such as a name defined twice in one load |
-| `:system` | the operating system refuses a read |
+| `:system` | the operating system refuses a read, or the script reaches what it hasn't been granted |
 | `:stopped` | the script is stopped from outside |
 | `:budget` | the script runs out of the steps or the time it was given, as `ashly --steps` and `--timeout` give them |
 | `:form` | code is malformed or misplaced |

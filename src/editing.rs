@@ -314,6 +314,7 @@ mod tests {
     fn asked(entries: &[&str], ask: impl FnOnce(&mut Asking<'_>)) {
         let mut interpreter = Interpreter::new(1000);
         interpreter.allow_modules(&ashly::BUILTIN_MODULES).expect("every builtin module is one");
+        interpreter.set_grants(&ashly::Grants::everything());
         for entry in entries {
             interpreter.load_entry(entry).expect("the entry loads");
         }

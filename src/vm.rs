@@ -1812,10 +1812,11 @@ impl Interpreter {
 
     fn computing(&mut self, builtin: Builtin, name: &Symbol, start: usize) -> Result<Value, Fault> {
         if let Builtin::Process(program) = builtin {
-            let Self { machine, symbols, errors, left, stop, .. } = self;
+            let Self { machine, symbols, errors, left, stop, outside, .. } = self;
             let mut say = |text: &str| printed(errors, left, stop, &Value::String(Rc::new(text.to_owned())), "");
             budget::spend_sizes(&machine.stack[start..])?;
-            let value = process::compute(program, name, &machine.stack[start..], symbols, stop, &mut say)?;
+            let reach = &outside.reach;
+            let value = process::compute(program, name, &machine.stack[start..], symbols, stop, reach, &mut say)?;
             budget::charge_size(&value);
             budget::owed()?;
             return Ok(value);

@@ -14,7 +14,9 @@ use std::time::Duration;
 
 use crate::analyzer::items;
 use crate::budget;
+use crate::builtins::truth;
 use crate::error::Fault;
+use crate::grants::Reach;
 use crate::outside::{named, path_of, shown};
 use crate::printer::culprit;
 use crate::system;
@@ -37,6 +39,7 @@ pub(crate) enum Program {
     Wait,
     Kill,
     Environment,
+    Granted,
 }
 
 impl Program {
@@ -45,7 +48,7 @@ impl Program {
             Self::Run | Self::Start => (4, Some(4)),
             Self::Line | Self::Write => (2, Some(2)),
             Self::Wait | Self::Kill => (1, Some(1)),
-            Self::Environment => (0, Some(0)),
+            Self::Environment | Self::Granted => (0, Some(0)),
         }
     }
 }
@@ -121,11 +124,12 @@ pub(crate) fn compute(
     arguments: &[Value],
     symbols: &mut Symbols,
     stop: &AtomicBool,
+    reach: &Reach,
     say: &mut Say<'_>,
 ) -> Result<Value, Fault> {
     match (program, arguments) {
         (Program::Run, [command, input, directory, environment]) => {
-            let process = start(command, input, directory, environment)?;
+            let process = start(command, input, directory, environment, reach)?;
             let (status, output) = finished(&process, stop, say)?;
             if status != 0 {
                 return Err(Fault::ExitedWith(process.program.clone(), status));
@@ -133,7 +137,7 @@ pub(crate) fn compute(
             text(output)
         }
         (Program::Start, [command, input, directory, environment]) => {
-            Ok(Value::Process(Rc::new(start(command, input, directory, environment)?)))
+            Ok(Value::Process(Rc::new(start(command, input, directory, environment, reach)?)))
         }
         (Program::Line, [process, end]) => line(process, end, stop, say),
         (Program::Write, [process, data]) => write(process, data, stop, say).map(|()| data.clone()),
@@ -149,12 +153,20 @@ pub(crate) fn compute(
             drop(process_of(process)?.open.borrow_mut().take());
             Ok(Value::Empty)
         }
+        (Program::Environment, []) if reach.programs().is_err() => Ok(Value::Table(Rc::new(Table::sized(0)))),
         (Program::Environment, []) => environment(),
+        (Program::Granted, []) => Ok(truth(reach.programs().is_ok())),
         _ => Err(Fault::ArgumentCount(culprit(name))),
     }
 }
 
-fn start(command: &Value, input: &Value, directory: &Value, environment: &Value) -> Result<Process, Fault> {
+fn start(
+    command: &Value,
+    input: &Value,
+    directory: &Value,
+    environment: &Value,
+    reach: &Reach,
+) -> Result<Process, Fault> {
     let words = words(command)?;
     let directory = match directory {
         Value::False => None,
@@ -174,6 +186,7 @@ fn start(command: &Value, input: &Value, directory: &Value, environment: &Value)
         },
     };
     let program = shown(Path::new(&words[0]));
+    reach.programs().map_err(|error| Fault::Program(format!("cannot run {program}"), error))?;
     let mut command = Command::new(located(&words[0], directory.as_deref()));
     command.args(&words[1..]).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(directory) = &directory {

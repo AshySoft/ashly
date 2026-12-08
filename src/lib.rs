@@ -18,6 +18,7 @@ mod format;
 mod formats;
 mod gathered;
 mod globals;
+mod grants;
 mod groups;
 mod hash;
 mod hashes;
@@ -69,6 +70,7 @@ mod yaml;
 
 pub use embedding::{Arguments, HostValue, Raised};
 pub use error::{Error, ErrorKind, Frame, Position};
+pub use grants::Grants;
 pub use host::{Entered, Origin, Signatures};
 pub use inspect::{Inspection, Line, Opens, Part};
 pub use lint::Warning;
@@ -251,6 +253,10 @@ impl Interpreter {
 
     pub fn set_deadline(&mut self, deadline: Option<Instant>) {
         self.budget.set_deadline(deadline);
+    }
+
+    pub fn set_grants(&mut self, grants: &Grants) {
+        self.outside.reach.set(grants);
     }
 
     pub fn set_module_path(&mut self, directory: Option<PathBuf>) {

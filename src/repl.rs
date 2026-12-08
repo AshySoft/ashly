@@ -129,6 +129,7 @@ mod tests {
     fn repl() -> Interpreter {
         let mut interpreter = Interpreter::new(1000);
         interpreter.allow_modules(&ashly::BUILTIN_MODULES).expect("every builtin module is one");
+        interpreter.set_grants(&ashly::Grants::everything());
         interpreter.set_module_path(Some(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/files").into()));
         interpreter
     }

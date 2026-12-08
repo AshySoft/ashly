@@ -9,7 +9,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::budget;
+use crate::builtins::truth;
 use crate::error::Fault;
+use crate::grants::Reach;
 use crate::numbers::whole;
 use crate::printer::culprit;
 use crate::readers::Reader;
@@ -53,6 +55,7 @@ pub(crate) enum Net {
     WebsocketConnect,
     WebsocketSend,
     WebsocketReceive,
+    Granted,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -249,29 +252,30 @@ pub(crate) fn compute(
     arguments: &[Value],
     symbols: &mut Symbols,
     stop: &AtomicBool,
+    reach: &Reach,
 ) -> Result<Value, Fault> {
     match (net, arguments) {
         (Net::Close, [handle]) => {
             opened(handle, None)?.1.take();
             Ok(Value::Empty)
         }
-        (Net::Connect, [host, port]) => connect(&host_of(host)?, port_of(port)?, &Wait::of(stop, None)),
+        (Net::Connect, [host, port]) => connect(&host_of(host)?, port_of(port)?, &Wait::of(stop, None), reach),
         (Net::ConnectWithin, [host, port, seconds]) => {
             let within = Some(duration(seconds)?);
-            connect(&host_of(host)?, port_of(port)?, &Wait::of(stop, within))
+            connect(&host_of(host)?, port_of(port)?, &Wait::of(stop, within), reach)
         }
         (Net::Frame, [socket, kind, length]) => frame(socket, kind, length),
         (Net::Next, [socket, end]) => next(socket, end, stop),
         (Net::Chunk, [socket, data]) => chunk(socket, data, stop),
         (Net::Within, [socket, seconds]) => within(socket, seconds),
-        (Net::Listen, [host, port]) => listen(&host_of(host)?, port_of(port)?, &Wait::of(stop, None)),
+        (Net::Listen, [host, port]) => listen(&host_of(host)?, port_of(port)?, &Wait::of(stop, None), reach),
         (Net::Accept, [listener]) => accept(listener, stop),
         (Net::Read, [socket, count]) => read(socket, count, stop),
         (Net::Write, [socket, data]) => write(socket, data, stop).map(|()| data.clone()),
         (Net::Line, [socket, end]) => line(socket, end, stop),
-        (Net::Udp, [host, port]) => udp(&host_of(host)?, port_of(port)?, &Wait::of(stop, None)),
+        (Net::Udp, [host, port]) => udp(&host_of(host)?, port_of(port)?, &Wait::of(stop, None), reach),
         (Net::Send, [udp, data, host, port]) => {
-            send(udp, data, &host_of(host)?, port_of(port)?, stop).map(|()| data.clone())
+            send(udp, data, (&host_of(host)?, port_of(port)?), stop, reach).map(|()| data.clone())
         }
         (Net::Receive, [udp, count]) => receive(udp, count, symbols, stop),
         (Net::Local, [handle]) => {
@@ -279,11 +283,12 @@ pub(crate) fn compute(
             address(opened(handle, Some(holds))?.0.local, symbols)
         }
         (Net::Peer, [socket]) => address(opened(socket, Some(Holds::Socket))?.0.peer, symbols),
-        (Net::Lookup, [host]) => lookup(&host_of(host)?, &Wait::of(stop, None)),
+        (Net::Lookup, [host]) => lookup(&host_of(host)?, &Wait::of(stop, None), reach),
         (Net::Tls, [socket]) => tls(socket, stop).map(|()| socket.clone()),
-        (Net::WebsocketConnect, [url]) => websocket::connect(url, stop),
+        (Net::WebsocketConnect, [url]) => websocket::connect(url, stop, reach),
         (Net::WebsocketSend, [socket, data]) => websocket::send(socket, data, stop),
         (Net::WebsocketReceive, [socket]) => websocket::receive(socket, stop),
+        (Net::Granted, [host, port]) => Ok(truth(reach.host(&host_of(host)?, Some(port_of(port)?)).is_ok())),
         _ => Err(Fault::ArgumentCount(culprit(name))),
     }
 }
@@ -381,7 +386,8 @@ fn socket(stream: TcpStream) -> io::Result<Handle> {
     Ok(Handle::made(Holds::Socket, local, peer, Open::Socket(Stream::Plain(stream), Vec::new())))
 }
 
-fn connect(host: &str, port: u16, wait: &Wait<'_>) -> Result<Value, Fault> {
+fn connect(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
+    reach.host(host, Some(port)).map_err(failed(format!("cannot connect to {}", place(host, port))))?;
     let target = host.to_owned();
     let connected = waited(wait, move || TcpStream::connect((target.as_str(), port)))?.and_then(socket);
     let mut connected = connected.map_err(failed(format!("cannot connect to {}", place(host, port))))?;
@@ -392,7 +398,8 @@ fn connect(host: &str, port: u16, wait: &Wait<'_>) -> Result<Value, Fault> {
     Ok(connected.value())
 }
 
-fn listen(host: &str, port: u16, wait: &Wait<'_>) -> Result<Value, Fault> {
+fn listen(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
+    reach.host(host, Some(port)).map_err(failed(format!("cannot listen on {}", place(host, port))))?;
     let target = host.to_owned();
     let bound = waited(wait, move || {
         let listener = TcpListener::bind((target.as_str(), port))?;
@@ -698,7 +705,8 @@ fn secured(_: TcpStream, _: &str, _: &[u8], _: &Wait<'_>) -> Result<io::Result<S
     Ok(Err(io::Error::other("this build has no TLS")))
 }
 
-fn udp(host: &str, port: u16, wait: &Wait<'_>) -> Result<Value, Fault> {
+fn udp(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
+    reach.host(host, Some(port)).map_err(failed(format!("cannot bind {}", place(host, port))))?;
     let target = host.to_owned();
     let bound = waited(wait, move || {
         let socket = UdpSocket::bind((target.as_str(), port))?;
@@ -710,11 +718,12 @@ fn udp(host: &str, port: u16, wait: &Wait<'_>) -> Result<Value, Fault> {
     Ok(Handle::made(Holds::Udp, socket.local_addr(), none, Open::Udp(socket)).value())
 }
 
-fn send(value: &Value, data: &Value, host: &str, port: u16, stop: &AtomicBool) -> Result<(), Fault> {
+fn send(value: &Value, data: &Value, (host, port): (&str, u16), stop: &AtomicBool, reach: &Reach) -> Result<(), Fault> {
     let (handle, open) = opened(value, Some(Holds::Udp))?;
     let bytes: Vec<u8> = pieces(data)?.concat();
     let Some(Open::Udp(socket)) = &*open else { unreachable!("a udp handle holds a socket") };
     let cannot = || failed(format!("cannot send to {}", place(host, port)));
+    reach.host(host, Some(port)).map_err(cannot())?;
     let target = host.to_owned();
     let lookup = move || (target.as_str(), port).to_socket_addrs().map(Iterator::collect::<Vec<_>>);
     let addresses = waited(&Wait::of(stop, None), lookup)?;
@@ -764,7 +773,8 @@ fn table(entries: impl IntoIterator<Item = (Value, Value)>) -> Result<Value, Fau
     Ok(Value::Table(Rc::new(table)))
 }
 
-fn lookup(host: &str, wait: &Wait<'_>) -> Result<Value, Fault> {
+fn lookup(host: &str, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
+    reach.host(host, None).map_err(failed(format!("cannot look up {host}")))?;
     let target = host.to_owned();
     let found = waited(wait, move || (target.as_str(), 0).to_socket_addrs().map(Iterator::collect::<Vec<_>>))?;
     let found = found.map_err(failed(format!("cannot look up {host}")))?;
