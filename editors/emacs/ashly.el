@@ -102,21 +102,22 @@ A process already running keeps what it was started with until a restart."
 
 (defconst ashly-core-functions
   '("*" "+" "-" "/" "<" "<=" "=" ">" ">=" "abs" "alist?" "alpha?" "alphanumeric?" "always" "any?"
-    "append" "ascii?" "boolean?" "broadcast" "call" "ceiling" "chain" "character" "code" "collect"
-    "cons" "count" "cut" "cycle" "decimals" "decode" "difference" "digit?" "distinct" "down-case"
-    "drop" "drop-until" "drop-while" "empty?" "encode" "ends-with?" "error" "even?" "every?" "expand"
-    "expand-all" "false?" "fill" "filter" "find" "first" "flatten" "float32" "float64" "float?"
-    "floor" "fn?" "fold-case" "format" "gcd" "gensym" "get" "get-each" "graphemes" "group-types"
-    "has-key?" "has?" "identity" "in-module" "int" "int16" "int32" "int64" "int8" "int?" "interleave"
-    "intersection" "is" "join" "keys" "keyword" "keyword?" "lcm" "length" "list" "list?" "listed"
-    "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next" "normalize" "not" "nth" "number"
-    "number?" "odd?" "once" "only" "pad" "pairs" "partition" "plist?" "plus?" "position" "pow"
-    "print" "put" "put-nth" "range" "reduce" "rem" "remove" "repeat" "replace" "rest" "reverse"
-    "round" "search" "sentences" "separate" "set-of" "set?" "sign" "sleep" "slice" "sort" "split"
-    "sqrt" "starts-with?" "stream" "stream?" "string" "string?" "subset?" "symbol" "symbol?" "table"
-    "table?" "take" "take-until" "take-while" "title-case" "trim" "true?" "type" "type-group?"
-    "type-groups" "type?" "uint16" "uint32" "uint64" "uint8" "union" "up-case" "uppercase?" "values"
-    "vector" "vector-type" "vector?" "whitespace?" "with" "without" "words" "zero?" "zip" "~=")
+    "append" "ascii?" "boolean?" "broadcast" "call" "ceiling" "chain" "character" "clamp" "code"
+    "collect" "cons" "count" "cut" "cycle" "decimals" "decode" "difference" "digit?" "distinct"
+    "down-case" "drop" "drop-until" "drop-while" "empty?" "encode" "ends-with?" "error" "even?"
+    "every?" "expand" "expand-all" "false?" "fill" "filter" "find" "first" "flatten" "float32"
+    "float64" "float?" "floor" "fn?" "fold-case" "format" "gcd" "gensym" "get" "get-each" "graphemes"
+    "group-types" "has-key?" "has?" "identity" "in-module" "int" "int16" "int32" "int64" "int8"
+    "int?" "interleave" "intersection" "is" "join" "keys" "keyword" "keyword?" "lcm" "length" "lerp"
+    "list" "list?" "listed" "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next"
+    "normalize" "not" "nth" "number" "number?" "odd?" "once" "only" "pad" "pairs" "partition"
+    "plist?" "plus?" "position" "pow" "print" "put" "put-nth" "range" "reduce" "rem" "remove"
+    "repeat" "replace" "rest" "reverse" "round" "search" "sentences" "separate" "set-of" "set?"
+    "sign" "sleep" "slice" "sort" "split" "sqrt" "starts-with?" "stream" "stream?" "string" "string?"
+    "subset?" "symbol" "symbol?" "table" "table?" "take" "take-until" "take-while" "title-case"
+    "trim" "true?" "type" "type-group?" "type-groups" "type?" "uint16" "uint32" "uint64" "uint8"
+    "union" "up-case" "uppercase?" "values" "vector" "vector-type" "vector?" "whitespace?" "with"
+    "without" "words" "zero?" "zip" "~=")
   "Functions of core, kept current by the ashly names check.")
 
 (defconst ashly-core-constants
@@ -176,6 +177,7 @@ A process already running keeps what it was started with until a restart."
     ("ceiling" "(ceiling number)")
     ("chain" "(chain series)")
     ("character" "(character code-point)")
+    ("clamp" "(clamp value low high)")
     ("code" "(code string)")
     ("collect" "(collect series :as ())")
     ("compose" "(compose function more...)")
@@ -313,6 +315,7 @@ A process already running keeps what it was started with until a restart."
     ("keyword?" "(keyword? value)")
     ("lcm" "(lcm integer...)")
     ("length" "(length collection)")
+    ("lerp" "(lerp from to fraction)")
     ("let" "(let ((target value)...) form more...)")
     ("list" "(list value...)")
     ("list?" "(list? value)")
