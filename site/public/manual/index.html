@@ -159,6 +159,11 @@
 <span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly --script shout.ash</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">usage: shout word...</span></span></code></pre>
 <p>Once you make it executable with <code>chmod +x shout.ash</code>, <code>./shout.ash hail</code> runs it, and the file after <code>--script</code> may have any name, so you can install it on your path as <code>shout</code>. A script reads what you pipe to it with <a href="https://ashyo-ai.github.io/ashly/standard-library/#input-lines"><code>os:input-lines</code></a>.</p>
+<p><code>--steps</code> and <code>--timeout</code> stop a script that runs too long, such as one someone else wrote. <code>--steps</code> gives each file and <code>-e</code> text a number of steps, a step being a call or a turn of a loop, while a built-in spends one for each item it goes over or makes. <code>--timeout</code> gives each a number of seconds. A script that runs out of either stops with an error that <a href="https://ashyo-ai.github.io/ashly/core-reference/#try"><code>try</code></a> doesn't catch, and at the REPL each entry gets them afresh:</p>
+<pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly --steps 10_000 -e </span><span style="color: #83DC97;">&#39;(for (i 1_000_000) i)&#39;</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:6: out of steps</span></span>
+<span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly --timeout 0.5 -e </span><span style="color: #83DC97;">&#39;(sleep 10)&#39;</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">1:1: out of time</span></span></code></pre>
 <p><code>ashly --help</code> lists the rest of its options.</p>
 <p>Most of the time you'll work at the REPL, which <code>--repl</code> starts. It shows a prompt, runs each entry you type and prints its value:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly --repl</span></span>

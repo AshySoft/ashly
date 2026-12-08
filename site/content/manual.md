@@ -85,6 +85,15 @@ usage: shout word...
 
 Once you make it executable with `chmod +x shout.ash`, `./shout.ash hail` runs it, and the file after `--script` may have any name, so you can install it on your path as `shout`. A script reads what you pipe to it with [`os:input-lines`](@/standard-library.md#input-lines).
 
+`--steps` and `--timeout` stop a script that runs too long, such as one someone else wrote. `--steps` gives each file and `-e` text a number of steps, a step being a call or a turn of a loop, while a built-in spends one for each item it goes over or makes. `--timeout` gives each a number of seconds. A script that runs out of either stops with an error that [`try`](@/core-reference.md#try) doesn't catch, and at the REPL each entry gets them afresh:
+
+```ashly-repl
+$ ashly --steps 10_000 -e '(for (i 1_000_000) i)'
+1:6: out of steps
+$ ashly --timeout 0.5 -e '(sleep 10)'
+1:1: out of time
+```
+
 `ashly --help` lists the rest of its options.
 
 Most of the time you'll work at the REPL, which `--repl` starts. It shows a prompt, runs each entry you type and prints its value:

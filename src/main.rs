@@ -16,6 +16,7 @@ use std::ffi::OsString;
 use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
+use std::time::{Duration, Instant};
 use std::{env, fs, panic, thread};
 
 use ashly::{ErrorKind, HostValue, Input, Interpreter, Shown};
@@ -46,8 +47,10 @@ const MODULE_PATH_SHORT: &str = "-M";
 const SCRIPT: &str = "--script";
 const SERVER: &str = "--server";
 const STACK: usize = 8 * 1024 * 1024;
+const STEPS: &str = "--steps";
 const TEST: &str = "test";
 const TEXT: &str = "-e";
+const TIMEOUT: &str = "--timeout";
 const VERSION: &str = "--version";
 const VARIABLE: &str = "ASHLY_MODULE_PATH";
 const USAGE: &str = "Usage:
@@ -67,6 +70,8 @@ const OPTIONS: &str = "Options:
   -M, --module-path <directory>  Find packages in <directory> in place of the module path
   --disassemble                  Print the bytecode of each form loaded in place of its value
   --core-frames                  List the frames inside core's own text in every error
+  --steps <count>                Give each file, -e text and entry <count> steps to run in
+  --timeout <seconds>            End each file, -e text and entry still running after <seconds>
   --version                      Print the version of ashly
   -h, --help                     Print this help
   -n <text>                      After test, run only the tests whose names hold <text>
@@ -74,8 +79,9 @@ const OPTIONS: &str = "Options:
   -- <argument>...               Pass the words after it to the scripts, which os:arguments gives
 
 Files and -e texts load in the order given, and --repl may stand anywhere among
-them. -M, --disassemble and --core-frames come before the first of them. A
-script run as a program begins with the line #!/usr/bin/env -S ashly --script
+them. -M, --disassemble, --core-frames, --steps and --timeout come before the
+first of them. A script run as a program begins with the line
+#!/usr/bin/env -S ashly --script
 
 test loads the .ash files given, and those below the directories given or below
 the working directory when none are, then runs the tests they define.
@@ -114,6 +120,33 @@ struct Program {
     module_path: Option<PathBuf>,
     sources: Vec<Source>,
     arguments: Vec<OsString>,
+    budget: Budget,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Budget {
+    steps: Option<u64>,
+    timeout: Option<Duration>,
+}
+
+impl Budget {
+    pub(crate) fn given<T>(self, interpreter: &mut Interpreter, load: impl FnOnce(&mut Interpreter) -> T) -> T {
+        interpreter.set_steps(self.steps);
+        interpreter.set_deadline(self.timeout.and_then(|timeout| Instant::now().checked_add(timeout)));
+        let loaded = load(interpreter);
+        interpreter.set_steps(None);
+        interpreter.set_deadline(None);
+        loaded
+    }
+
+    #[cfg(test)]
+    pub(crate) fn of(steps: Option<u64>, timeout: Option<Duration>) -> Self {
+        Self { steps, timeout }
+    }
+
+    fn is_given(self) -> bool {
+        self.steps.is_some() || self.timeout.is_some()
+    }
 }
 
 struct Source {
@@ -206,7 +239,7 @@ fn converse(program: &Program) -> Result<String, Failure> {
     if prompts {
         interrupt::sets(interpreter.stop_flag());
     }
-    match load(&mut interpreter, &program.sources) {
+    match load(&mut interpreter, program) {
         Err(Failure::Error(error) | Failure::Interrupted(error)) => eprintln!("{error}"),
         Err(exit) => return Err(exit),
         Ok(_) => {}
@@ -226,7 +259,8 @@ fn converse(program: &Program) -> Result<String, Failure> {
         editing = Some(started);
     }
     let shows_values = !program.disassembles;
-    let mut console = Console { input: StandardInput, output, errors, prompts, shows_values, editing };
+    let budget = program.budget;
+    let mut console = Console { input: StandardInput, output, errors, prompts, shows_values, editing, budget };
     match console.run(&mut interpreter).map_err(|error| error.to_string())? {
         Some(status) => Err(Failure::Exit(status)),
         None => Ok(String::new()),
@@ -283,7 +317,7 @@ fn written(stream: &mut impl Write, text: &str) {
 }
 
 fn run(program: &Program, mut interpreter: Interpreter) -> Result<String, Failure> {
-    let last = load(&mut interpreter, &program.sources)?;
+    let last = load(&mut interpreter, program)?;
     Ok(if program.disassembles || program.script { String::new() } else { format!("{}\n", Shown(&last)) })
 }
 
@@ -301,6 +335,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     }
     let (mut disassembles, mut core_frames, mut converses, mut serves, mut script) =
         (false, false, false, false, false);
+    let mut budget = Budget::default();
     let (mut named, mut given) = (None, Vec::new());
     let mut words = words.into_iter();
     let mut next = || words.next().map(text).transpose();
@@ -309,7 +344,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     while let Some(word) = next()? {
         match word.as_str() {
             TEST if given.is_empty() => {
-                if disassembles || converses || serves {
+                if disassembles || converses || serves || budget.is_given() {
                     return Err(usage("test takes only -M and --core-frames before it"));
                 }
                 let (mut names, mut paths) = (Vec::new(), Vec::new());
@@ -332,7 +367,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                 break;
             }
             LINT if given.is_empty() => {
-                if disassembles || core_frames || converses || serves {
+                if disassembles || core_frames || converses || serves || budget.is_given() {
                     return Err(usage("lint takes only -M before it"));
                 }
                 let mut paths = Vec::new();
@@ -351,11 +386,12 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                     None => ashly::module_path(variable)?,
                 };
                 let (sources, mode) = (Vec::new(), Mode::Run);
-                let program = Program { disassembles, core_frames, script, mode, module_path, sources, arguments };
+                let program =
+                    Program { disassembles, core_frames, script, mode, module_path, sources, arguments, budget };
                 return Ok(Command::Lint(program, testing::files(&paths)?));
             }
             FORMAT if given.is_empty() => {
-                if disassembles || core_frames || converses || serves || named.is_some() {
+                if disassembles || core_frames || converses || serves || named.is_some() || budget.is_given() {
                     return Err(usage("fmt takes no option before it"));
                 }
                 let (mut check, mut paths) = (false, Vec::new());
@@ -384,8 +420,17 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                 break;
             }
             HELP | HELP_SHORT => return Ok(Command::Help),
-            DISASSEMBLE | CORE_FRAMES | MODULE_PATH | MODULE_PATH_SHORT if !given.is_empty() => {
+            DISASSEMBLE | CORE_FRAMES | MODULE_PATH | MODULE_PATH_SHORT | STEPS | TIMEOUT if !given.is_empty() => {
                 return Err(usage(&format!("{word} comes before the first file or -e")));
+            }
+            STEPS => {
+                let count = next()?.as_deref().and_then(steps);
+                budget.steps = Some(count.ok_or_else(|| usage(&format!("{word} needs a whole number after it")))?);
+            }
+            TIMEOUT => {
+                let seconds = next()?.as_deref().and_then(seconds);
+                budget.timeout =
+                    Some(seconds.ok_or_else(|| usage(&format!("{word} needs a number of seconds after it")))?);
             }
             DISASSEMBLE => disassembles = true,
             CORE_FRAMES => core_frames = true,
@@ -408,11 +453,14 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
         };
         let testing = Testing { names, files: testing::files(&paths)? };
         let (sources, mode) = (Vec::new(), Mode::Run);
-        let program = Program { disassembles, core_frames, script, mode, module_path, sources, arguments };
+        let program = Program { disassembles, core_frames, script, mode, module_path, sources, arguments, budget };
         return Ok(Command::Test(program, testing));
     }
     if serves && converses {
         return Err(usage("--server and --repl cannot both be given"));
+    }
+    if serves && budget.is_given() {
+        return Err(usage("--server takes no --steps or --timeout, since the editor loads its texts"));
     }
     if serves && !given.is_empty() {
         return Err(usage("--server takes no file or -e text, since the editor loads them"));
@@ -445,7 +493,22 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
             }
         });
     }
-    Ok(Command::Run(Program { disassembles, core_frames, script, mode, module_path, sources, arguments }))
+    Ok(Command::Run(Program { disassembles, core_frames, script, mode, module_path, sources, arguments, budget }))
+}
+
+fn steps(word: &str) -> Option<u64> {
+    let bytes = word.as_bytes();
+    let digits = bytes.first().is_some_and(u8::is_ascii_digit) && bytes.last().is_some_and(u8::is_ascii_digit);
+    let separated = bytes.iter().all(|&byte| byte.is_ascii_digit() || byte == b'_');
+    if !digits || !separated {
+        return None;
+    }
+    word.replace('_', "").parse().ok()
+}
+
+fn seconds(word: &str) -> Option<Duration> {
+    let seconds: f64 = word.parse().ok().filter(|_| word.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.'))?;
+    Duration::try_from_secs_f64(seconds).ok()
 }
 
 fn text(word: OsString) -> Result<String, String> {
@@ -457,13 +520,13 @@ fn slashed(path: &Path) -> String {
     if cfg!(windows) { shown.replace('\\', "/") } else { shown }
 }
 
-fn load(interpreter: &mut Interpreter, sources: &[Source]) -> Result<HostValue, Failure> {
+fn load(interpreter: &mut Interpreter, program: &Program) -> Result<HostValue, Failure> {
     let nothing = HostValue::list([]).map_err(|error| error.to_string())?;
-    sources.iter().try_fold(nothing, |_, Source { file, text }| {
-        let loaded = match file {
+    program.sources.iter().try_fold(nothing, |_, Source { file, text }| {
+        let loaded = program.budget.given(interpreter, |interpreter| match file {
             Some(file) => interpreter.load_file(file, text),
             None => interpreter.load(text),
-        };
+        });
         loaded.map_err(|error| match error.exit_status() {
             Some(status) => Failure::Exit(status),
             None if error.kind() == ErrorKind::Stopped => Failure::Interrupted(error.to_string()),
@@ -476,8 +539,11 @@ fn load(interpreter: &mut Interpreter, sources: &[Source]) -> Result<HostValue, 
 mod tests {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
+    use std::time::Duration;
 
-    use super::{Command, DEPTH_LIMIT, Failure, Mode, Program, Source, help, interpreter, read, slashed, usage};
+    use super::{
+        Budget, Command, DEPTH_LIMIT, Failure, Mode, Program, Source, help, interpreter, read, slashed, usage,
+    };
 
     const FILES: &str = "src/tests/files";
     const MODULES: &str = "src/tests/files/paths/modules";
@@ -495,6 +561,7 @@ mod tests {
             module_path: None,
             sources,
             arguments: Vec::new(),
+            budget: Budget::default(),
         };
         run(&program)
             .map(|shown| shown.trim_end().to_owned())
@@ -630,9 +697,38 @@ mod tests {
             (&["fmt", "--version"], "--version stands alone"),
             (&["--core-frames", "lint"], "lint takes only -M before it"),
             (&["lint", "-n", "a"], "unknown option: -n"),
+            (&["--steps"], "--steps needs a whole number after it"),
+            (&["--steps", "x", "-e", "1"], "--steps needs a whole number after it"),
+            (&["--steps", "-1", "-e", "1"], "--steps needs a whole number after it"),
+            (&["--steps", "_1", "-e", "1"], "--steps needs a whole number after it"),
+            (&["--timeout", "-e", "1"], "--timeout needs a number of seconds after it"),
+            (&["--timeout", "-0.5", "-e", "1"], "--timeout needs a number of seconds after it"),
+            (&["--timeout", "1e3", "-e", "1"], "--timeout needs a number of seconds after it"),
+            (&["-e", "1", "--steps", "5"], "--steps comes before the first file or -e"),
+            (&["-e", "1", "--timeout", "5"], "--timeout comes before the first file or -e"),
+            (&["--steps", "5", "--server"], "--server takes no --steps or --timeout, since the editor loads its texts"),
+            (
+                &["--timeout", "5", "--server"],
+                "--server takes no --steps or --timeout, since the editor loads its texts",
+            ),
+            (&["--steps", "5", "test"], "test takes only -M and --core-frames before it"),
+            (&["--timeout", "5", "lint"], "lint takes only -M before it"),
+            (&["--steps", "5", "fmt"], "fmt takes no option before it"),
         ] {
             assert_eq!(ran(arguments), Err(usage(wrong)), "{arguments:?}");
         }
+    }
+
+    #[test]
+    fn steps_and_timeout_give_each_file_and_text_its_own_budget() {
+        assert_eq!(ran(&["--steps", "1_000", "-e", "(for (i 1_000_000) i)"]), Err("1:6: out of steps".to_owned()));
+        let each = ["--steps", "300", "-e", "(for (i 200) i) 1", "-e", "(for (i 200) i) 2"];
+        assert_eq!(ran(&each), Ok("2".to_owned()));
+        let spun = ran(&["--timeout", "0.05", "-e", "(fn spin () (spin)) (spin)"]);
+        assert!(spun.as_ref().is_err_and(|error| error.starts_with("1:13: out of time\n")), "{spun:?}");
+        assert_eq!(ran(&["--timeout", "10", "-e", "(for (i 1000) i) 3"]), Ok("3".to_owned()));
+        let read = program(["--steps", "7", "--timeout", "2.5", "-e", "1"].map(OsString::from).to_vec(), None);
+        assert_eq!(read.map(|program| program.budget), Ok(Budget::of(Some(7), Some(Duration::from_millis(2500)))));
     }
 
     #[test]

@@ -3314,7 +3314,7 @@ Every error has a kind, a keyword that sorts it with the errors like it, and a m
 | `:definition` | a definition is refused, such as a name defined twice in one load |
 | `:system` | the operating system refuses a read |
 | `:stopped` | the script is stopped from outside |
-| `:budget` | the script runs out of the steps or the time it was given |
+| `:budget` | the script runs out of the steps or the time it was given, as `ashly --steps` and `--timeout` give them |
 | `:form` | code is malformed or misplaced |
 | `:module` | a module cannot be named, found or loaded |
 | `:read` | the reader refuses text |

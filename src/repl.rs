@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 
 use ashly::{Input, Interpreter, Shown, shown_module};
 
+use crate::Budget;
 use crate::editing::Editing;
 
 const NOT_TEXT: &str = "stream did not contain valid UTF-8";
@@ -15,6 +16,7 @@ pub(crate) struct Console<I, O, E> {
     pub(crate) prompts: bool,
     pub(crate) shows_values: bool,
     pub(crate) editing: Option<Editing>,
+    pub(crate) budget: Budget,
 }
 
 impl<I: Input, O: Write, E: Write> Console<I, O, E> {
@@ -79,7 +81,7 @@ impl<I: Input, O: Write, E: Write> Console<I, O, E> {
 
     fn enter(&mut self, interpreter: &mut Interpreter, entry: &str) -> io::Result<Option<u8>> {
         interpreter.stop_flag().store(false, Ordering::Relaxed);
-        match interpreter.load_entry(entry) {
+        match self.budget.given(interpreter, |interpreter| interpreter.load_entry(entry)) {
             Ok(value) if self.shows_values => writeln!(self.output, "{}", Shown(&value)).map(|()| None),
             Ok(_) => Ok(None),
             Err(error) => match error.exit_status() {
@@ -117,7 +119,9 @@ mod tests {
     fn typed_to(interpreter: &mut Interpreter, text: &str, prompts: bool, shows_values: bool) -> String {
         let screen = Screen::default();
         let (output, errors) = (screen.clone(), screen.clone());
-        let mut console = Console { input: text.as_bytes(), output, errors, prompts, shows_values, editing: None };
+        let budget = crate::Budget::default();
+        let mut console =
+            Console { input: text.as_bytes(), output, errors, prompts, shows_values, editing: None, budget };
         console.run(interpreter).expect("a screen takes every write");
         String::from_utf8(screen.0.take()).expect("text is written")
     }
@@ -159,6 +163,27 @@ mod tests {
     fn a_later_entry_defines_a_name_again() {
         assert_eq!(typed("(fn f () 1)\n(fn f () 2)\n(f)\n"), "f\nf\n2\n");
         assert_eq!(typed("(fn f () 1) (fn f () 2)\n"), "1:13: defined twice: f\n");
+    }
+
+    #[test]
+    fn each_entry_gets_the_runners_steps_afresh() {
+        let screen = Screen::default();
+        let (output, errors) = (screen.clone(), screen.clone());
+        let budget = crate::Budget::of(Some(300), None);
+        let text = "(for (i 200) i) 1\n(for (i 200) i) 2\n(for (i 1000) i) 3\n(for (i 200) i) 4\n";
+        let mut console = Console {
+            input: text.as_bytes(),
+            output,
+            errors,
+            prompts: false,
+            shows_values: true,
+            editing: None,
+            budget,
+        };
+        let mut interpreter = repl();
+        console.run(&mut interpreter).expect("a screen takes every write");
+        assert_eq!(String::from_utf8(screen.0.take()).unwrap(), "1\n2\n1:6: out of steps\n4\n");
+        assert_eq!(interpreter.steps_left(), None);
     }
 
     #[test]
