@@ -395,6 +395,150 @@ Gives a [stream](@/core-reference.md#streams) of the rows [`csv:parse`](#csv-par
 (collect (csv:stream (list "a,b\n" "1,2,3\n")))                           ; error: wrong number of fields at line 2: 3, not 2
 ```
 
+## ashly/decimal {#decimal}
+
+`ashly/decimal` computes exactly in base ten, for money and anything else where 0.1 has to stay 0.1. A decimal is a record holding its digits as one integer and how many of them come after the point. Integers mix with decimals wherever a decimal is taken, but floats don't: a float has lost digits before any function sees it, so you make a decimal from its text.
+
+```ashly-repl
+user> (require (ashly decimal))
+true
+user> (+ 0.1 0.2)
+0.30000000000000004
+user> (decimal:string (decimal:+ (decimal:decimal "0.1") (decimal:decimal "0.2")))
+"0.3"
+user> (decimal:decimal "19.99")
+#[decimal:decimal :digits 1_999 :places 2]
+user> (decimal:string (decimal:/ (decimal:decimal "100") 3 :places 2) :places 2)
+"33.33"
+```
+
+[`(decimal:decimal value)`](#decimal-decimal)
+: A decimal made from text or an integer
+
+[`(decimal:+ decimal...)`](#decimal-+)
+: The exact sum
+
+[`(decimal:- decimal more...)`](#decimal-+)
+: The first less the others, or one negated
+
+[`(decimal:* decimal...)`](#decimal-+)
+: The exact product
+
+[`(decimal:/ decimal divisor :places false :rounding :half-even)`](#decimal-/)
+: The quotient, exact or rounded to places
+
+[`(decimal:round decimal :places 0 :rounding :half-even)`](#decimal-round)
+: The decimal rounded to places
+
+[`(decimal:< decimal more...)`](#decimal-less)
+: Whether each is below the next
+
+[`(decimal:<= decimal more...)`](#decimal-less)
+: Whether each is at most the next
+
+[`(decimal:> decimal more...)`](#decimal-less)
+: Whether each is above the next
+
+[`(decimal:>= decimal more...)`](#decimal-less)
+: Whether each is at least the next
+
+[`(decimal:string decimal :places 0)`](#decimal-string)
+: The decimal as text
+
+[`(decimal:float64 decimal)`](#decimal-float64)
+: The nearest float
+
+[`(decimal:int decimal)`](#decimal-float64)
+: The whole part
+
+A decimal never keeps a zero at the end of its digits after the point, so 1.50 and 1.5 are the same decimal and [`=`](@/core-reference.md#=) holds between them. A decimal is never `=` to an integer, since a record is equal only to a record of its type, and it can't be a table key. Core's own arithmetic and comparisons don't take decimals, so a script uses the ones here.
+
+### `(decimal:decimal value)` {#decimal-decimal}
+
+Takes a string, an integer or a decimal. A string is an optional `-`, digits, and optionally a point and more digits, with whitespace around it left out. A float is an error, since it has already lost digits: `888_888_888_888_888.33` reads as the float 888_888_888_888_888.4.
+
+```ashly
+(require (ashly decimal))   ; true
+(decimal:decimal "19.99")   ; #[decimal:decimal :digits 1_999 :places 2]
+(decimal:decimal " -1.50")  ; #[decimal:decimal :digits -15 :places 1]
+(decimal:decimal 42)        ; #[decimal:decimal :digits 42 :places 0]
+(decimal:decimal "1e5")     ; error: not a decimal: "1e5"
+(decimal:decimal 0.15)      ; error: not of type :int, :string or decimal: 0.15
+```
+
+### `(decimal:+ decimal...)`<br>`(decimal:- decimal more...)`<br>`(decimal:* decimal...)` {#decimal-+}
+
+Add, subtract and multiply exactly, taking decimals and integers. With no arguments, `decimal:+` gives 0 and `decimal:*` gives 1, and `decimal:-` of one decimal negates it.
+
+```ashly
+(require (ashly decimal))                                 ; true
+(decimal:string (decimal:+ (decimal:decimal "0.1") 2))    ; "2.1"
+(decimal:string (decimal:- 1 (decimal:decimal "0.75")))   ; "0.25"
+(decimal:string (decimal:* (decimal:decimal "19.99") 3))  ; "59.97"
+(decimal:string (decimal:- (decimal:decimal "0.05")))     ; "-0.05"
+(decimal:+ 1 0.5)                                         ; error: not of type :int or decimal: 0.5
+```
+
+### `(decimal:/ decimal divisor :places false :rounding :half-even)` {#decimal-/}
+
+Divides. Without `:places` it gives the exact quotient, and a quotient whose digits never end is an error. With `:places` it rounds the quotient to that many places after the point, as [`decimal:round`](#decimal-round) does.
+
+```ashly
+(require (ashly decimal))                                   ; true
+(decimal:string (decimal:/ 10 4))                           ; "2.5"
+(decimal:string (decimal:/ 10 3 :places 2))                 ; "3.33"
+(decimal:string (decimal:/ 2 3 :places 2))                  ; "0.67"
+(decimal:string (decimal:/ 2 3 :places 2 :rounding :down))  ; "0.66"
+(decimal:/ 10 3)                                            ; error: no exact quotient: 10 / 3
+(decimal:/ 1 0)                                             ; error: division by zero
+```
+
+### `(decimal:round decimal :places 0 :rounding :half-even)` {#decimal-round}
+
+Rounds to `:places` places after the point. `:rounding` says how: `:half-even` takes a half to the even neighbor, as core's [`round`](@/core-reference.md#floor) does, `:half-up` takes a half away from zero, `:down` goes toward zero, `:floor` toward negative infinity and `:ceiling` toward positive infinity.
+
+```ashly
+(require (ashly decimal))                                                    ; true
+(decimal:string (decimal:round (decimal:decimal "2.5")))                     ; "2"
+(decimal:string (decimal:round (decimal:decimal "2.5") :rounding :half-up))  ; "3"
+(decimal:string (decimal:round (decimal:decimal "-2.7") :rounding :down))    ; "-2"
+(decimal:string (decimal:round (decimal:decimal "1.015") :places 2))         ; "1.02"
+(decimal:round 1 :rounding :up)                                              ; error: not a rounding: :up
+```
+
+### `(decimal:< decimal more...)`<br>`(decimal:<= decimal more...)`<br>`(decimal:> decimal more...)`<br>`(decimal:>= decimal more...)` {#decimal-less}
+
+Compare decimals and integers by their exact values, each with the next, as core's [`<`](@/core-reference.md#less) compares numbers.
+
+```ashly
+(require (ashly decimal))                  ; true
+(decimal:< 1 (decimal:decimal "1.5") 2)    ; true
+(decimal:>= 2 (decimal:decimal "2.00") 1)  ; true
+(decimal:> 2 1 1)                          ; false
+```
+
+### `(decimal:string decimal :places 0)` {#decimal-string}
+
+Writes the decimal as text, with at least `:places` digits after the point, so prices show their cents. It never rounds, which is [`decimal:round`](#decimal-round)'s work.
+
+```ashly
+(require (ashly decimal))                             ; true
+(decimal:string (decimal:decimal "1.5"))              ; "1.5"
+(decimal:string (decimal:decimal "1.5") :places 2)    ; "1.50"
+(decimal:string (decimal:decimal "1.234") :places 2)  ; "1.234"
+(decimal:string 42 :places 2)                         ; "42.00"
+```
+
+### `(decimal:float64 decimal)`<br>`(decimal:int decimal)` {#decimal-float64}
+
+`decimal:float64` gives the float nearest the decimal, and `decimal:int` its whole part, cut toward zero as [`int`](@/core-reference.md#int) cuts a float.
+
+```ashly
+(require (ashly decimal))                    ; true
+(decimal:float64 (decimal:decimal "19.99"))  ; 19.99
+(decimal:int (decimal:decimal "-7.9"))       ; -7
+```
+
 ## ashly/deflate {#deflate}
 
 `ashly/deflate` compresses and decompresses raw deflate, the compression inside ZIP files and of [`ashly/gzip`](#gzip) and [`ashly/zlib`](#zlib) without their headers or checksums. Use it when a format holds deflate data of its own, and gzip or zlib when you choose the format yourself, since raw deflate carries no checksum to catch damage.

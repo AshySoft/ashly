@@ -97,8 +97,8 @@ use hash::ByAddress;
 use host::{Defining, Definition};
 use lint::Warned;
 use modules::{
-    BASE64, BITS, BYTES, CORE, CSV, DEFLATE, FILE, GZIP, HASH, HEX, HTTP, JSON, MATH, NET, OS, PROCESS, PROPERTY,
-    RANDOM, REGEX, TIME, TOML, URL, USER, WEBSOCKET, YAML, ZLIB, ZSTD,
+    BASE64, BITS, BYTES, CORE, CSV, DECIMAL, DEFLATE, FILE, GZIP, HASH, HEX, HTTP, JSON, MATH, NET, OS, PROCESS,
+    PROPERTY, RANDOM, REGEX, TIME, TOML, URL, USER, WEBSOCKET, YAML, ZLIB, ZSTD,
 };
 use outside::Outside;
 use places::ModulePath;
@@ -193,7 +193,7 @@ impl Interpreter {
         };
         for module in [
             USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV,
-            TIME, TOML, YAML, BASE64, HEX, BYTES, HASH, GZIP, ZLIB, DEFLATE, ZSTD,
+            TIME, TOML, YAML, BASE64, HEX, BYTES, HASH, GZIP, ZLIB, DEFLATE, ZSTD, DECIMAL,
         ] {
             interpreter.add_module(module, Arc::default());
         }

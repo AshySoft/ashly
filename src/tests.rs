@@ -10,6 +10,7 @@ mod compression;
 mod constants;
 mod core_text;
 mod csv;
+mod decimal;
 mod defer;
 mod disassembly;
 mod embedding;
