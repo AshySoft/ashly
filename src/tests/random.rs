@@ -90,3 +90,76 @@ fn an_rng_is_drawn_from_only_through_random_and_its_helpers_are_private() {
         assert_eq!(random(&format!("(random:{helper} 1)")), format!("2:2: private: random:{helper}"));
     }
 }
+
+#[test]
+fn normal_draws_from_a_bell_curve_by_two_draws_of_the_stream() {
+    assert_eq!(
+        random(
+            "(let ((rng (random:rng :seed 7))) (list (random:normal rng) (random:normal rng :mean 100 :deviation 15)))"
+        ),
+        "(0.15864398364230053 78.59870115579201)"
+    );
+    assert_eq!(
+        random(
+            "(let ((a (random:rng :seed 7)) (b (random:rng :seed 7))) (random:normal a) (random:uint64 b) (random:uint64 b) (= (random:uint64 a) (random:uint64 b)))"
+        ),
+        "true"
+    );
+    assert_eq!(
+        random(
+            "(let ((rng (random:rng :seed 3)) (xs (collect (take (produce (random:normal rng :mean 100 :deviation 15)) 10000))) (mean (/ (reduce '+ xs 0) 10000))) (list (< 99.5 mean 100.5) (< 14.5 (sqrt (/ (reduce '+ (map (fn (x) (* (- x mean) (- x mean))) xs) 0) 10000)) 15.5)))"
+        ),
+        "(true true)"
+    );
+    assert_eq!(random("(random:normal (random:rng :seed 7) :mean 3 :deviation 0)"), "3.0");
+}
+
+#[test]
+fn exponential_draws_a_waiting_time_averaging_its_mean() {
+    assert_eq!(
+        random("(let ((rng (random:rng :seed 7))) (list (random:exponential rng) (random:exponential rng :mean 5)))"),
+        "(0.056951838508101524 0.9444102760888505)"
+    );
+    assert_eq!(
+        random(
+            "(let ((rng (random:rng :seed 3)) (xs (collect (take (produce (random:exponential rng :mean 5)) 10000)))) (list (< 4.8 (/ (reduce '+ xs 0) 10000) 5.2) (every? (fn (x) (>= x 0)) xs)))"
+        ),
+        "(true true)"
+    );
+}
+
+#[test]
+fn weighted_draws_a_key_in_proportion_to_its_weight() {
+    let counted = |weights: &str| {
+        random(&format!(
+            "(let ((rng (random:rng :seed 7)) (counts {{}})) (for (_ 10000) (let ((key (random:weighted rng {weights}))) (set counts (put counts key (+ 1 (if (has-key? counts key) (get counts key) 0)))))) counts)"
+        ))
+    };
+    assert_eq!(counted("{:common 70 :rare 25 :none 0 :epic 5}"), "{:common 7_023 :rare 2_493 :epic 484}");
+    assert_eq!(counted("{:common 0.7 :rare 0.25f :none 0.0 :epic 0.05}"), "{:common 7_048 :rare 2_451 :epic 501}");
+    assert_eq!(random("(random:weighted (random:rng :seed 7) {:only 1 :never 0})"), ":only");
+}
+
+#[test]
+fn distributions_refuse_what_they_cannot_draw_by() {
+    for (call, error) in [
+        ("(random:normal (random:rng) :deviation -1)", "below 0: -1"),
+        ("(random:normal (random:rng) :mean \"a\")", "not of type :number: \"a\""),
+        ("(random:normal (random:rng) :deviation [1.0])", "not of type :number: [1.0]"),
+        ("(random:exponential (random:rng) :mean 0)", "not above 0: 0"),
+        ("(random:exponential (random:rng) :mean -2.5)", "not above 0: -2.5"),
+        ("(random:weighted (random:rng) {:a 0 :b 0})", "no weight above 0: {:a 0 :b 0}"),
+        ("(random:weighted (random:rng) {})", "no weight above 0: {}"),
+        ("(random:weighted (random:rng) {:a -1 :b 2})", "below 0: -1"),
+        ("(random:weighted (random:rng) {:a \"x\"})", "not of type :number: \"x\""),
+        ("(random:weighted (random:rng) '(1 2))", "not of type :table: (1 2)"),
+    ] {
+        assert_eq!(random(call), format!("2:1: {error}"), "{call}");
+    }
+    assert_eq!(
+        random(
+            "(list (try (random:exponential (random:rng) :mean 0) (fn (e kind) kind)) (try (random:normal (random:rng) :mean 'a) (fn (e kind) kind)))"
+        ),
+        "(:value :type)"
+    );
+}

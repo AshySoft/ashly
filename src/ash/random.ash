@@ -1,10 +1,11 @@
 (require (ashly bits) :as b)
+(require (ashly math))
 (require (ashly os))
 (shadow (next int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64 nth range) :as base)
 
 (export rng)
 (export boolean float32 float64 int8 int16 int32 int64 uint8 uint16 uint32 uint64)
-(export bounded jump long-jump nth range shuffle)
+(export bounded jump long-jump nth range shuffle normal exponential weighted)
 
 (record (rng :maker %rng) stream jumper)
 
@@ -132,6 +133,52 @@
               (type? sequence :vector))
           (shuffle-sequence)
           (values (shuffle-table (collect (zip size sequence) :as {})))))))
+
+(fn refuse (message value kind)
+  (error (string message ": " (inner written value)) :kind kind))
+
+(fn checked-number (value)
+  (if (number? value) value (refuse "not of type :number" value :type)))
+
+(fn normal (rng :mean 0.0 :deviation 1.0)
+  (checked-number mean)
+  (checked-number deviation)
+  (if (minus? deviation)
+      (refuse "below 0" deviation :value)
+      (let ((u (float64 rng))
+            (v (float64 rng)))
+        (+ mean (* deviation (sqrt (* -2 (math:log (- 1 u)))) (math:cos (* 2 math:pi v)))))))
+
+(fn exponential (rng :mean 1.0)
+  (checked-number mean)
+  (if (plus? mean)
+      (* mean (- (math:log (- 1 (float64 rng)))))
+      (refuse "not above 0" mean :value)))
+
+(fn picked (weights draw)
+  (let ((running 0)
+        (found false)
+        (chosen ())
+        (last ()))
+    (for ((key weight) weights)
+      (if (plus? weight) (set last key) ())
+      (set running (+ running weight))
+      (if (and (not found) (> running draw))
+          (set found true
+               chosen key)
+          ()))
+    (if found chosen last)))
+
+(fn weighted (rng weights)
+  (if (table? weights) () (refuse "not of type :table" weights :type))
+  (for ((_ weight) weights)
+    (checked-number weight)
+    (if (minus? weight) (refuse "below 0" weight :value) ()))
+  (let ((total (reduce '+ (values weights) 0)))
+    (if (plus? total)
+        (picked weights
+                (if (every? 'int? (values weights)) (bounded rng total) (* total (float64 rng))))
+        (refuse "no weight above 0" weights :value))))
 
 (fn jump (rng)
   (call (get rng :jumper)

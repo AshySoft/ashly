@@ -2192,6 +2192,15 @@ user> (random:shuffle dice '(a b c d))
 [`(random:shuffle rng sequence)`](#random-shuffle)
 : A list or vector in a random order
 
+[`(random:normal rng :mean 0.0 :deviation 1.0)`](#random-normal)
+: A float from a bell curve
+
+[`(random:exponential rng :mean 1.0)`](#random-exponential)
+: A waiting time that averages the mean
+
+[`(random:weighted rng weights)`](#random-weighted)
+: A key of a table, as likely as its weight says
+
 [`(random:jump rng)`](#random-jump) [`(random:long-jump rng)`](#random-jump)
 : Moves a generator far ahead, so streams never overlap
 
@@ -2296,6 +2305,42 @@ Gives the elements of a list or vector in a random order, every order as likely 
 (random:shuffle r (list 1 2 3 4 5))          ; (1 4 5 3 2)
 (random:shuffle r (vector :uint8 1 2 3 4 5)) ; [5 2 1 4 3]
 (random:shuffle r "abc")                     ; error: not of type :sequence: "abc"
+```
+
+### `(random:normal rng :mean 0.0 :deviation 1.0)` {#random-normal}
+
+Gives a float from the bell curve around `:mean`, about two thirds of them within `:deviation` of it and nearly all within three times that. Each takes two draws of the generator. A deviation below 0 is an error.
+
+```ashly
+(require (ashly random))                       ; true
+(const r (random:rng :seed 7))                 ; r
+(random:normal r)                              ; 0.15864398364230053
+(random:normal r :mean 100 :deviation 15)      ; 78.59870115579201
+(random:normal r :deviation -1)                ; error: below 0: -1
+```
+
+### `(random:exponential rng :mean 1.0)` {#random-exponential}
+
+Gives a float of 0 or more, the time until the next of a run of events that come at random and on average once each `:mean`, such as monsters spawning about every 5 seconds. Each takes one draw of the generator. A mean of 0 or below is an error.
+
+```ashly
+(require (ashly random))                ; true
+(const r (random:rng :seed 7))          ; r
+(random:exponential r :mean 5)          ; 0.28475919254050763
+(random:exponential r :mean 0)          ; error: not above 0: 0
+```
+
+### `(random:weighted rng weights)` {#random-weighted}
+
+Gives a key of a table, each key as likely as its weight's share of all the weights, so a key of weight 0 never comes up. With integer weights the draw is exact. A weight below 0 is an error, and so is a table with no weight above 0.
+
+```ashly
+(require (ashly random))                                     ; true
+(const r (random:rng :seed 7))                               ; r
+(const loot {:common 70 :rare 25 :epic 5})                   ; loot
+(random:weighted r loot)                                     ; :common
+(collect (take (produce (random:weighted r loot)) 5))        ; (:rare :epic :rare :epic :common)
+(random:weighted r {:a 0})                                   ; error: no weight above 0: {:a 0}
 ```
 
 ### `(random:jump rng)`<br>`(random:long-jump rng)` {#random-jump}
