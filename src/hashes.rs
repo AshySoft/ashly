@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use sha2::digest::DynDigest;
 use xxhash_rust::{xxh3, xxh32, xxh64};
 
@@ -7,7 +5,7 @@ use crate::error::Fault;
 use crate::printer::culprit;
 use crate::value::Value;
 use crate::vector::{Element, Item, Vector};
-use crate::writing::pieces;
+use crate::writing::data_of;
 
 pub(crate) enum State {
     Digest(Box<dyn DynDigest>),
@@ -58,7 +56,7 @@ impl State {
     }
 
     pub(crate) fn feed(&mut self, chunk: &Value) -> Result<(), Fault> {
-        for piece in pieces(chunk)? {
+        for piece in data_of(chunk)?.pieces() {
             match self {
                 Self::Digest(digest) => digest.update(piece),
                 Self::Blake3(hasher) => {
@@ -93,7 +91,7 @@ impl State {
 }
 
 fn bytes(bytes: &[u8]) -> Value {
-    Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), bytes)))
+    Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), bytes))
 }
 
 pub(crate) fn of(name: &Value) -> Result<State, Fault> {

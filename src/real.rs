@@ -53,7 +53,7 @@ pub(crate) fn hypot(values: &[Value], name: &Symbol) -> Result<Value, Fault> {
 pub(crate) fn near(x: &Value, y: &Value, rel: &Value, abs: &Value) -> Result<bool, Fault> {
     tolerance(rel)?;
     tolerance(abs)?;
-    if let (Value::Vector(x), Value::Vector(y)) = (x, y)
+    if let (Some(x), Some(y)) = (x.as_vector(), y.as_vector())
         && let (Some(xs), Some(ys)) = (x.floats(), y.floats())
     {
         if xs.len() != ys.len() {

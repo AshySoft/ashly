@@ -161,8 +161,8 @@ fn a_value_nothing_else_holds_is_written_over() {
     ] {
         let mut interpreter = interpreter();
         let address = |value: Result<HostValue, _>| match value.map(HostValue::into_value) {
-            Ok(Value::Vector(vector)) => Rc::as_ptr(&vector).addr(),
-            Ok(Value::Table(table)) => Rc::as_ptr(&table).addr(),
+            Ok(Value::Vector(_, vector)) => Rc::as_ptr(&vector).addr(),
+            Ok(Value::Table(_, table)) => Rc::as_ptr(&table).addr(),
             _ => panic!("a vector or a table"),
         };
         let before = address(

@@ -56,8 +56,8 @@ fn a_message_goes_through_the_script_to_the_hosts_generate_and_back_as_a_table()
     let (mut interpreter, chat) = host();
     let hi = message(&mut interpreter, "hi");
     let reply = interpreter.call(Some(&chat), "on-message", &[hi]).expect("the script answers");
-    assert_eq!(field(&mut interpreter, &reply, "role").as_str(), Some("assistant"));
-    assert_eq!(field(&mut interpreter, &reply, "text").as_str(), Some("You said hi."));
+    assert_eq!(field(&mut interpreter, &reply, "role").as_str().as_deref(), Some("assistant"));
+    assert_eq!(field(&mut interpreter, &reply, "text").as_str().as_deref(), Some("You said hi."));
     assert_eq!(field(&mut interpreter, &reply, "seen").as_integer(), Some(2));
 }
 
@@ -85,5 +85,5 @@ fn a_stop_set_from_another_thread_ends_a_script_that_loops() {
     assert_eq!(failed(called).0, ErrorKind::Stopped);
     let hi = message(&mut interpreter, "hi");
     let reply = interpreter.call(Some(&chat), "on-message", &[hi]).expect("the script answers after a stop");
-    assert_eq!(field(&mut interpreter, &reply, "text").as_str(), Some("You said hi."));
+    assert_eq!(field(&mut interpreter, &reply, "text").as_str().as_deref(), Some("You said hi."));
 }

@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use super::load;
 use crate::regex::{Patterns, Scan};
 use crate::value::{Symbols, Value};
@@ -98,10 +96,10 @@ fn text_and_pattern_are_strings() {
 #[test]
 fn the_patterns_kept_are_the_64_compiled_last() {
     let (mut patterns, mut symbols) = (Patterns::default(), Symbols::default());
-    let text = |text: &str| Value::String(Rc::new(text.to_owned()));
+    let text = |text: &str| Value::string(text.to_owned());
     for at in 0..70 {
         let found = patterns.compute(Scan::Find, &[text(&format!("x{at}")), text(&format!("x{at}"))], &mut symbols);
-        assert!(matches!(found, Ok(Value::Table(_))));
+        assert!(matches!(found, Ok(Value::Table(..))));
     }
     assert_eq!(patterns.kept(), 64);
     assert!(!patterns.keeps("x5") && patterns.keeps("x6") && patterns.keeps("x69"));

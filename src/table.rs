@@ -410,7 +410,10 @@ fn place(pairs: &[(Value, Value)], key: &Value) -> Option<usize> {
     match key {
         Value::Symbol(key) => held.position(|held| matches!(held, Value::Symbol(held) if held == key)),
         Value::Keyword(key) => held.position(|held| matches!(held, Value::Keyword(held) if held == key)),
-        Value::String(key) => held.position(|held| matches!(held, Value::String(held) if held == key)),
+        Value::String(stamp, key) => {
+            let key = key.text(*stamp);
+            held.position(|held| held.as_text().is_some_and(|held| *held == *key))
+        }
         Value::Integer(key) => held.position(|held| match held {
             Value::Integer(held) => held == key,
             Value::Float(_) | Value::Float32(_) => equal_atoms(held, &Value::Integer(*key)),
@@ -437,7 +440,8 @@ fn hash(key: &Value) -> u64 {
         Value::Float32(float) => hashed(float.get().into()),
         Value::Symbol(symbol) => mix(3, symbol.address()),
         Value::Keyword(symbol) => mix(4, symbol.address()),
-        Value::String(string) => {
+        Value::String(stamp, string) => {
+            let string = string.text(*stamp);
             budget::charge_count(string.len());
             hash::text(string.as_bytes())
         }
@@ -472,12 +476,14 @@ pub(crate) fn contents(value: &Value) -> u64 {
                 pending.push(&cell.first);
                 7
             }
-            Value::Table(table) => {
+            Value::Table(stamp, table) => {
                 let entry = |(key, value)| mix(hash(key), hash(value));
-                table.entries().map(entry).fold(8, u64::wrapping_add)
+                table.at(*stamp).entries().map(entry).fold(8, u64::wrapping_add)
             }
-            Value::Set(set) => set.keys().map(hash).fold(11, u64::wrapping_add),
-            Value::Vector(vector) => vector.values().fold(9, |hashed, value| mix(hashed, hash(&value))),
+            Value::Set(stamp, set) => set.at(*stamp).keys().map(hash).fold(11, u64::wrapping_add),
+            Value::Vector(stamp, vector) => {
+                vector.at(*stamp).values().fold(9, |hashed, value| mix(hashed, hash(&value)))
+            }
             Value::Record(record) => {
                 pending.extend(&record.values);
                 let named = mix(10, record.made_as.name.address());

@@ -19,7 +19,7 @@ use crate::sleep::duration;
 use crate::table::Table;
 use crate::value::{Symbol, Symbols, Value};
 use crate::vector::{Element, Item, Vector};
-use crate::writing::pieces;
+use crate::writing::data_of;
 
 pub(crate) mod websocket;
 
@@ -295,7 +295,7 @@ pub(crate) fn compute(
 
 fn host_of(host: &Value) -> Result<String, Fault> {
     match host {
-        Value::String(text) => Ok(text.to_string()),
+        Value::String(stamp, text) => Ok(text.text(*stamp).to_owned()),
         other => Err(Fault::NotA(culprit(":string"), culprit(other))),
     }
 }
@@ -506,7 +506,7 @@ fn line(value: &Value, end: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
     let line = line_bytes(stream, kept, &wait).map_err(failed(format!("cannot read {}", culprit(value))))??;
     let Some(line) = line else { return Ok(end.clone()) };
     match String::from_utf8(line) {
-        Ok(text) => Ok(Value::String(Rc::new(text))),
+        Ok(text) => Ok(Value::string(text)),
         Err(error) => Err(Fault::NotText(culprit(bytes(&error.into_bytes())))),
     }
 }
@@ -597,21 +597,22 @@ fn within(value: &Value, seconds: &Value) -> Result<Value, Fault> {
 
 fn chunk(value: &Value, data: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
     if data.is_list() {
-        write(value, &Value::String(Rc::new("0\r\n\r\n".to_owned())), stop)?;
+        write(value, &Value::string("0\r\n\r\n".to_owned()), stop)?;
         return Ok(Value::Empty);
     }
-    let length: usize = pieces(data)?.iter().map(|piece| piece.len()).sum();
+    let length: usize = data_of(data)?.pieces().iter().map(|piece| piece.len()).sum();
     if length > 0 {
-        write(value, &Value::String(Rc::new(format!("{length:x}\r\n"))), stop)?;
+        write(value, &Value::string(format!("{length:x}\r\n")), stop)?;
         write(value, data, stop)?;
-        write(value, &Value::String(Rc::new("\r\n".to_owned())), stop)?;
+        write(value, &Value::string("\r\n".to_owned()), stop)?;
     }
     Ok(data.clone())
 }
 
 fn write(value: &Value, data: &Value, stop: &AtomicBool) -> Result<(), Fault> {
     let (handle, mut open) = opened(value, Some(Holds::Socket))?;
-    let pieces = pieces(data)?;
+    let held = data_of(data)?;
+    let pieces = held.pieces();
     let Some(Open::Socket(stream, _)) = &mut *open else { unreachable!("a socket holds a stream") };
     let wait = Wait::of(stop, handle.within.get());
     sent(stream, &pieces, &wait).map_err(failed(format!("cannot write {}", culprit(value))))?
@@ -720,7 +721,7 @@ fn udp(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, F
 
 fn send(value: &Value, data: &Value, (host, port): (&str, u16), stop: &AtomicBool, reach: &Reach) -> Result<(), Fault> {
     let (handle, open) = opened(value, Some(Holds::Udp))?;
-    let bytes: Vec<u8> = pieces(data)?.concat();
+    let bytes: Vec<u8> = data_of(data)?.pieces().concat();
     let Some(Open::Udp(socket)) = &*open else { unreachable!("a udp handle holds a socket") };
     let cannot = || failed(format!("cannot send to {}", place(host, port)));
     reach.host(host, Some(port)).map_err(cannot())?;
@@ -755,7 +756,7 @@ fn receive(value: &Value, count: &Value, symbols: &mut Symbols, stop: &AtomicBoo
 
 fn parts(address: SocketAddr, symbols: &mut Symbols) -> [(Value, Value); 2] {
     [
-        (Value::Keyword(symbols.keyword("host")), Value::String(Rc::new(address.ip().to_string()))),
+        (Value::Keyword(symbols.keyword("host")), Value::string(address.ip().to_string())),
         (Value::Keyword(symbols.keyword("port")), Value::Integer(address.port().into())),
     ]
 }
@@ -770,7 +771,7 @@ fn table(entries: impl IntoIterator<Item = (Value, Value)>) -> Result<Value, Fau
     for (key, value) in entries {
         table.insert(key, value)?;
     }
-    Ok(Value::Table(Rc::new(table)))
+    Ok(Value::table(table))
 }
 
 fn lookup(host: &str, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
@@ -785,9 +786,9 @@ fn lookup(host: &str, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
             addresses.push(shown);
         }
     }
-    Ok(Value::listed(addresses.into_iter().map(|address| Value::String(Rc::new(address)))))
+    Ok(Value::listed(addresses.into_iter().map(Value::string)))
 }
 
 fn bytes(bytes: &[u8]) -> Value {
-    Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), bytes)))
+    Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), bytes))
 }

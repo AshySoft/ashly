@@ -5,7 +5,6 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, IoSliceMut, Read as _, Seek, SeekFrom};
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::UNIX_EPOCH;
@@ -18,12 +17,13 @@ use crate::numbers::whole;
 use crate::places::{self, ModulePath};
 use crate::printer::{controls_escaped, culprit};
 use crate::regex::Patterns;
+use crate::stamps::Stamped;
 use crate::standard::{self, Input, Terminals};
 use crate::system::{self, Unit};
 use crate::table::Table;
 use crate::value::{Symbol, Symbols, Value};
 use crate::vector::{Element, Item, Vector};
-use crate::writing::{self, pieces, written};
+use crate::writing::{self, data_of, written};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Read {
@@ -149,9 +149,8 @@ impl Outside {
                 let access = if matches!(write, Value::False) { Grant::Read } else { Grant::Write };
                 Ok(truth(self.reach.grants(&path_of(path)?, access)))
             }
-            (Read::ZoneFile, [path]) => Ok(fs::read(path_of(path)?).map_or(Value::False, |bytes| {
-                Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), &bytes)))
-            })),
+            (Read::ZoneFile, [path]) => Ok(fs::read(path_of(path)?)
+                .map_or(Value::False, |bytes| Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), &bytes)))),
             (Read::ZoneLink, []) => Ok(zone_link()),
             (Read::TemporaryFile, []) => self.temporary(false),
             (Read::TemporaryDirectory, []) => self.temporary(true),
@@ -173,11 +172,14 @@ impl Outside {
                 Ok(mem::replace(path, Value::Empty))
             }
             (Read::Replace, [data, path]) => {
-                let pieces = pieces(data)?;
-                let given = path_of(path)?;
-                let path = self.reached(&given, Grant::Write, Follow::Links, Fault::CannotWrite)?;
-                self.kept = None;
-                writing::replace(&path, &pieces).map_err(|error| Fault::CannotWrite(shown(&given), error))?;
+                {
+                    let held = data_of(data)?;
+                    let pieces = held.pieces();
+                    let given = path_of(path)?;
+                    let path = self.reached(&given, Grant::Write, Follow::Links, Fault::CannotWrite)?;
+                    self.kept = None;
+                    writing::replace(&path, &pieces).map_err(|error| Fault::CannotWrite(shown(&given), error))?;
+                }
                 Ok(mem::replace(data, Value::Empty))
             }
             (Read::MakeDirectory | Read::Remove, [path]) => {
@@ -193,10 +195,11 @@ impl Outside {
     }
 
     fn fill(&mut self, buffer: &mut Value, path: &Value, at: &Value) -> Result<(), Fault> {
-        let Value::Vector(vector) = buffer else { return Err(not_a_buffer(buffer)) };
-        if vector.element() != Some(Element::Uint8) {
-            return Err(not_a_buffer(buffer));
-        }
+        let length = match buffer.as_vector() {
+            Some(vector) if vector.element() == Some(Element::Uint8) => vector.length(),
+            _ => return Err(not_a_buffer(buffer)),
+        };
+        let Value::Vector(stamp, vector) = buffer else { unreachable!("a buffer is a vector") };
         let (given, position) = (path_of(path)?, whole(at)?);
         let path = self.reached(&given, Grant::Read, Follow::Links, Fault::CannotRead)?;
         let size = self.size(&path, &given)?;
@@ -204,15 +207,18 @@ impl Outside {
             return Err(past_end(&given, at.clone()));
         };
         let end = Value::Integer(size.cast_signed());
-        if vector.length() as u64 > size - start {
+        if length as u64 > size - start {
             return Err(past_end(&given, end));
         }
         let file = &self.kept.as_ref().expect("a sized file is kept").file;
-        let read = if let Some(vector) = Rc::get_mut(vector) {
+        let read = if let Some(vector) = Stamped::alone(vector) {
             read_into(file, vector.leaves_mut(), start)
         } else {
-            let mut fresh = Vector::zeroed(Element::Uint8, vector.length());
-            read_into(file, fresh.leaves_mut(), start).map(|()| *vector = Rc::new(fresh))
+            let mut fresh = Vector::zeroed(Element::Uint8, length);
+            read_into(file, fresh.leaves_mut(), start).map(|()| {
+                *vector = Stamped::new(fresh);
+                *stamp = 0;
+            })
         };
         read.map_err(|error| match error {
             Some(error) => Fault::CannotRead(shown(&given), error),
@@ -283,7 +289,8 @@ impl Outside {
     }
 
     fn write(&mut self, data: &Value, path: &Value, at: &Value) -> Result<(), Fault> {
-        let pieces = pieces(data)?;
+        let held = data_of(data)?;
+        let pieces = held.pieces();
         let (given, position) = (path_of(path)?, whole(at)?);
         let past = || past_end(&given, at.clone());
         let start = u64::try_from(position).map_err(|_| past())?;
@@ -300,7 +307,8 @@ impl Outside {
     }
 
     fn append(&mut self, data: &Value, path: &Value) -> Result<(), Fault> {
-        let pieces = pieces(data)?;
+        let held = data_of(data)?;
+        let pieces = held.pieces();
         let given = path_of(path)?;
         let path = self.reached(&given, Grant::Write, Follow::Links, Fault::CannotWrite)?;
         let file = self.opened(&path, Access::Append, true);
@@ -426,22 +434,23 @@ fn info(path: &Path, given: &Path, symbols: &mut Symbols) -> Result<Value, Fault
     for (key, value) in entries {
         table.insert(Value::Keyword(symbols.keyword(key)), value)?;
     }
-    Ok(Value::Table(Rc::new(table)))
+    Ok(Value::table(table))
 }
 
 fn zone_link() -> Value {
     match fs::symlink_metadata(LOCAL_ZONE) {
         Ok(metadata) if metadata.file_type().is_symlink() => fs::read_link(LOCAL_ZONE)
             .map_or(Value::False, |target| named(&system::written(&system::units(target.as_os_str())))),
-        Ok(_) => Value::String(Rc::new(String::new())),
+        Ok(_) => Value::string(String::new()),
         Err(_) => Value::False,
     }
 }
 
 pub(crate) fn path_of(path: &Value) -> Result<Cow<'_, Path>, Fault> {
     match path {
-        Value::String(text) => Ok(Cow::Borrowed(Path::new(text.as_str()))),
-        Value::Vector(units) if units.element() == Some(system::ELEMENT) => {
+        Value::String(stamp, text) => Ok(Cow::Owned(PathBuf::from(&*text.text(*stamp)))),
+        Value::Vector(stamp, units) if units.at(*stamp).element() == Some(system::ELEMENT) => {
+            let units = units.at(*stamp);
             let bytes: Vec<u8> = units.chunks().flatten().copied().collect();
             let units = bytes.as_chunks::<{ size_of::<Unit>() }>().0.iter().map(|&unit| Unit::from_le_bytes(unit));
             Ok(Cow::Owned(PathBuf::from(system::name(&units.collect::<Vec<_>>()))))
@@ -477,9 +486,9 @@ pub(crate) fn path_value(path: Option<PathBuf>) -> Value {
 pub(crate) fn named(units: &[Unit]) -> Value {
     let vector = || {
         let bytes: Vec<u8> = units.iter().flat_map(|unit| unit.to_le_bytes()).collect();
-        Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(system::ELEMENT), &bytes)))
+        Value::vector(Vector::of_bytes(&Item::Number(system::ELEMENT), &bytes))
     };
-    system::text(units).map_or_else(vector, |text| Value::String(Rc::new(text)))
+    system::text(units).map_or_else(vector, Value::string)
 }
 
 pub(crate) fn shown(path: &Path) -> String {

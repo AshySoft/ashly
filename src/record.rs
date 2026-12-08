@@ -53,7 +53,7 @@ pub(crate) enum Written {
     Value(usize, Value),
     Number(usize, [u8; 8], usize),
     Record(usize, Rc<Record>),
-    Many(usize, Rc<Vector>),
+    Many(usize, Vector),
 }
 
 #[derive(Clone)]
@@ -163,7 +163,7 @@ impl Type {
                     let at = at + position(&left[0], *count).ok()? * item.bytes();
                     left = &left[1..];
                     if left.is_empty() {
-                        let whole = matches!(value, Value::Vector(_));
+                        let whole = matches!(value, Value::Vector(..));
                         return if whole { None } else { Some(item.written(value, start + at)) };
                     }
                     (item, at)
@@ -185,7 +185,7 @@ impl Whole {
                 return Err(Fault::GivenTwice(keyword(part)));
             }
             let vector = whole(&value, &self.item, self.parts.len()).map_err(|kind| in_field(kind, &self.name))?;
-            return Ok(Some(Value::Vector(vector)));
+            return Ok(Some(Value::vector(vector)));
         }
         let (given, missing): (Vec<_>, Vec<_>) = parts.partition(|(_, given)| given.is_some());
         match missing.first() {
@@ -198,7 +198,7 @@ impl Whole {
         }
     }
 
-    pub(crate) fn default(&self, value: &Value) -> Result<Rc<Vector>, Fault> {
+    pub(crate) fn default(&self, value: &Value) -> Result<Vector, Fault> {
         whole(value, &self.item, self.parts.len()).map_err(|kind| in_field(kind, &self.name))
     }
 
@@ -212,7 +212,7 @@ impl Whole {
             self.item.written(value, 0).map_err(|kind| in_field(kind, part))?;
         }
         let values: Vec<Value> = parts.into_iter().map(|(_, value)| value).collect();
-        Vector::of(&self.item, &values).map(|vector| Value::Vector(Rc::new(vector)))
+        Vector::of(&self.item, &values).map(Value::vector)
     }
 }
 
@@ -454,7 +454,7 @@ fn identical(left: &Value, right: &Value) -> bool {
 }
 
 pub(crate) fn gathered(item: &Item, bytes: &[u8], count: usize) -> Value {
-    Value::Vector(Rc::new(Vector::of_bytes(item, &bytes[..count * item.bytes()])))
+    Value::vector(Vector::of_bytes(item, &bytes[..count * item.bytes()]))
 }
 
 pub(crate) fn inlined<'a>(value: &'a Value, made_as: &Rc<Type>) -> Result<&'a Rc<Record>, Fault> {
@@ -464,12 +464,12 @@ pub(crate) fn inlined<'a>(value: &'a Value, made_as: &Rc<Type>) -> Result<&'a Rc
     }
 }
 
-fn whole(value: &Value, item: &Item, count: usize) -> Result<Rc<Vector>, Fault> {
+fn whole(value: &Value, item: &Item, count: usize) -> Result<Vector, Fault> {
     let vector = of(value)?;
     if vector.length() != count {
         return Err(Fault::LengthsDiffer(count, vector.length()));
     }
-    alike(vector, item)
+    alike(&vector, item)
 }
 
 pub(crate) fn put_field(

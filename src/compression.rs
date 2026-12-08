@@ -1,6 +1,5 @@
 use std::io::Write as _;
 use std::mem;
-use std::rc::Rc;
 
 use flate2::Compression;
 use flate2::write::{DeflateEncoder, GzEncoder, ZlibEncoder};
@@ -17,7 +16,7 @@ use crate::numbers::whole;
 use crate::printer::culprit;
 use crate::value::Value;
 use crate::vector::{Element, Item, Vector};
-use crate::writing::pieces;
+use crate::writing::data_of;
 
 const PIECE: usize = 65_536;
 const WINDOW: usize = 32_768;
@@ -82,13 +81,13 @@ impl Format {
 }
 
 fn bytes(bytes: &[u8]) -> Value {
-    Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), bytes)))
+    Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), bytes))
 }
 
 pub(crate) fn joined(chunks: &Value) -> Result<Value, Fault> {
     let mut all = Vec::new();
     for chunk in items(chunks) {
-        for piece in pieces(chunk)? {
+        for piece in data_of(chunk)?.pieces() {
             all.extend_from_slice(piece);
         }
     }
@@ -111,7 +110,7 @@ impl Encoder {
     }
 
     pub(crate) fn feed(&mut self, chunk: &Value) -> Result<(), Fault> {
-        for piece in pieces(chunk)? {
+        for piece in data_of(chunk)?.pieces() {
             match self {
                 Self::Gzip(encoder) => encoder.write_all(piece).expect(WRITTEN),
                 Self::Zlib(encoder) => encoder.write_all(piece).expect(WRITTEN),
@@ -190,7 +189,7 @@ impl Decoder {
             self.ended = true;
             return Ok(());
         }
-        for piece in pieces(chunk)? {
+        for piece in data_of(chunk)?.pieces() {
             self.input.extend_from_slice(piece);
         }
         Ok(())

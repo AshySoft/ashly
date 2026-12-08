@@ -6,6 +6,7 @@ use crate::builtins::cell_of;
 use crate::error::Fault;
 use crate::printer::culprit;
 use crate::sets::add_all;
+use crate::stamps::Stamped;
 use crate::strings::write_text;
 use crate::table::Table;
 use crate::table::flattened;
@@ -14,16 +15,16 @@ use crate::vector::{Bytes, Item, Vector, alike};
 
 enum Part<'a> {
     Number(Bytes<'a>),
-    Numbers(Rc<Vector>),
+    Numbers(Vector),
 }
 
 pub(crate) fn append(collection: &mut Value, values: &[Value], spread: u32) -> Result<(), Fault> {
     match collection {
-        Value::Vector(vector) if vector.is_any() => append_values(vector, values, spread),
-        Value::Vector(vector) => append_numbers(vector, values, spread),
+        Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => append_values(stamp, vector, values, spread),
+        Value::Vector(stamp, vector) => append_numbers(stamp, vector, values, spread),
         Value::Cons(_) | Value::Empty => append_elements(collection, values, spread),
-        Value::Set(set) => append_members(set, values, spread),
-        Value::String(text) => append_text(text, values, spread),
+        Value::Set(stamp, set) => append_members(stamp, set, values, spread),
+        Value::String(stamp, text) => append_text(stamp, text, values, spread),
         other => Err(Fault::NotA(culprit(":sequence, :set or :string"), culprit(other))),
     }
 }
@@ -32,15 +33,20 @@ fn is_spread(spread: u32, at: usize) -> bool {
     u32::try_from(at).is_ok_and(|at| spread.unbounded_shr(at) & 1 == 1)
 }
 
-fn append_numbers(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Result<(), Fault> {
+fn append_numbers(
+    stamp: &mut u32,
+    vector: &mut Rc<Stamped<Vector>>,
+    values: &[Value],
+    spread: u32,
+) -> Result<(), Fault> {
+    let item = vector.at(*stamp).item().clone();
     if let [value] = values
         && !is_spread(spread, 0)
     {
-        let bytes = vector.item().write(value)?;
-        Rc::make_mut(vector).add(&bytes);
+        let bytes = item.write(value)?;
+        Stamped::changed(stamp, vector).add(&bytes);
         return Ok(());
     }
-    let item = vector.item().clone();
     let part = |(at, value)| if is_spread(spread, at) { numbers(value, &item) } else { number(value, &item) };
     let parts: Vec<Part> = values.iter().enumerate().map(part).collect::<Result<_, _>>()?;
     for part in &parts {
@@ -48,7 +54,7 @@ fn append_numbers(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Res
             budget::spend_count(numbers.length())?;
         }
     }
-    let vector = Rc::make_mut(vector);
+    let vector = Stamped::changed(stamp, vector);
     for part in parts {
         match part {
             Part::Number(bytes) => vector.add(&bytes),
@@ -58,23 +64,38 @@ fn append_numbers(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Res
     Ok(())
 }
 
-fn append_values(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Result<(), Fault> {
+fn append_values(
+    stamp: &mut u32,
+    vector: &mut Rc<Stamped<Vector>>,
+    values: &[Value],
+    spread: u32,
+) -> Result<(), Fault> {
     unopened(values, spread)?;
     for (at, value) in values.iter().enumerate() {
-        if let Value::Vector(other) = value
+        if let Some(other) = value.as_vector()
             && is_spread(spread, at)
         {
             budget::spend_count(other.length())?;
         }
     }
-    let vector = Rc::make_mut(vector);
+    let vector = Stamped::changed(stamp, vector);
     for (at, value) in values.iter().enumerate() {
         match value {
             _ if !is_spread(spread, at) => vector.push_value(value.clone()),
-            Value::Vector(other) if other.is_any() => vector.append(other),
-            Value::Vector(other) => other.values().for_each(|value| vector.push_value(value)),
-            Value::Table(table) => flattened(table).into_iter().for_each(|value| vector.push_value(value)),
-            Value::Set(set) => set.keys().for_each(|value| vector.push_value(value.clone())),
+            Value::Vector(other_stamp, other) => {
+                let other = other.at(*other_stamp);
+                if other.is_any() {
+                    vector.append(&other);
+                } else {
+                    other.values().for_each(|value| vector.push_value(value));
+                }
+            }
+            Value::Table(table_stamp, table) => {
+                for value in flattened(&table.at(*table_stamp)) {
+                    vector.push_value(value);
+                }
+            }
+            Value::Set(set_stamp, set) => set.at(*set_stamp).keys().for_each(|value| vector.push_value(value.clone())),
             list => items(list).for_each(|value| vector.push_value(value.clone())),
         }
     }
@@ -87,7 +108,7 @@ fn unopened(values: &[Value], spread: u32) -> Result<(), Fault> {
 }
 
 fn opens(value: &Value) -> bool {
-    matches!(value, Value::Cons(_) | Value::Empty | Value::Vector(_) | Value::Table(_) | Value::Set(_))
+    matches!(value, Value::Cons(_) | Value::Empty | Value::Vector(..) | Value::Table(..) | Value::Set(..))
 }
 
 fn number<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, Fault> {
@@ -96,10 +117,10 @@ fn number<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, Fault> {
 
 fn numbers<'a>(value: &'a Value, item: &Item) -> Result<Part<'a>, Fault> {
     Ok(Part::Numbers(match value {
-        Value::Vector(vector) => alike(vector, item)?,
-        Value::Cons(_) | Value::Empty => Rc::new(Vector::of(item, items(value))?),
-        Value::Table(table) => Rc::new(Vector::of(item, &flattened(table))?),
-        Value::Set(set) => Rc::new(Vector::of(item, set.keys())?),
+        Value::Vector(stamp, vector) => alike(&vector.at(*stamp), item)?,
+        Value::Cons(_) | Value::Empty => Vector::of(item, items(value))?,
+        Value::Table(stamp, table) => Vector::of(item, &flattened(&table.at(*stamp)))?,
+        Value::Set(stamp, set) => Vector::of(item, set.at(*stamp).keys())?,
         other => return Err(Fault::HoldsNothing(culprit(other))),
     }))
 }
@@ -110,9 +131,9 @@ fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<()
     for (at, value) in values.iter().enumerate().rev() {
         added = match value {
             _ if !is_spread(spread, at) => Value::cons(value.clone(), added, None),
-            Value::Vector(vector) => onto(vector.values().collect(), added),
-            Value::Table(table) => onto(flattened(table), added),
-            Value::Set(set) => onto(set.keys().cloned().collect(), added),
+            Value::Vector(stamp, vector) => onto(vector.at(*stamp).values().collect(), added),
+            Value::Table(stamp, table) => onto(flattened(&table.at(*stamp)), added),
+            Value::Set(stamp, set) => onto(set.at(*stamp).keys().cloned().collect(), added),
             list if matches!(added, Value::Empty) => list.clone(),
             list => onto(items(list).cloned().collect(), added),
         };
@@ -129,39 +150,46 @@ fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<()
     Ok(())
 }
 
-fn append_members(set: &mut Rc<Table>, values: &[Value], spread: u32) -> Result<(), Fault> {
+fn append_members(stamp: &mut u32, set: &mut Rc<Stamped<Table>>, values: &[Value], spread: u32) -> Result<(), Fault> {
     unopened(values, spread)?;
     let mut members = Vec::with_capacity(values.len());
     for (at, value) in values.iter().enumerate() {
         match value {
             _ if !is_spread(spread, at) => members.push(value.clone()),
-            Value::Vector(vector) => members.extend(vector.values()),
-            Value::Table(table) => members.extend(flattened(table)),
-            Value::Set(other) => members.extend(other.keys().cloned()),
+            Value::Vector(other_stamp, vector) => members.extend(vector.at(*other_stamp).values()),
+            Value::Table(other_stamp, table) => members.extend(flattened(&table.at(*other_stamp))),
+            Value::Set(other_stamp, other) => members.extend(other.at(*other_stamp).keys().cloned()),
             list => members.extend(items(list).cloned()),
         }
     }
-    add_all(set, &members)
+    add_all(stamp, set, &members)
 }
 
 fn onto(elements: Vec<Value>, list: Value) -> Value {
     elements.into_iter().rfold(list, |rest, first| Value::cons(first, rest, None))
 }
 
-fn append_text(text: &mut Rc<String>, values: &[Value], spread: u32) -> Result<(), Fault> {
+fn append_text(stamp: &mut u32, text: &mut Rc<Stamped<String>>, values: &[Value], spread: u32) -> Result<(), Fault> {
     unopened(values, spread)?;
-    if Rc::get_mut(text).is_none() {
-        budget::spend_count(text.len())?;
+    if Rc::strong_count(text) > 1 {
+        budget::spend_count(text.text(*stamp).len())?;
     }
-    let text = Rc::make_mut(text);
+    let mut added = String::new();
     for (at, value) in values.iter().enumerate() {
         match value {
-            _ if !is_spread(spread, at) => write_text(text, value),
-            Value::Vector(vector) => vector.values().for_each(|value| write_text(text, &value)),
-            Value::Table(table) => flattened(table).iter().for_each(|value| write_text(text, value)),
-            Value::Set(set) => set.keys().for_each(|value| write_text(text, value)),
-            list => items(list).for_each(|value| write_text(text, value)),
+            _ if !is_spread(spread, at) => write_text(&mut added, value),
+            Value::Vector(other_stamp, vector) => {
+                vector.at(*other_stamp).values().for_each(|value| write_text(&mut added, &value));
+            }
+            Value::Table(other_stamp, table) => {
+                for value in &flattened(&table.at(*other_stamp)) {
+                    write_text(&mut added, value);
+                }
+            }
+            Value::Set(other_stamp, set) => set.at(*other_stamp).keys().for_each(|value| write_text(&mut added, value)),
+            list => items(list).for_each(|value| write_text(&mut added, value)),
         }
     }
+    Stamped::changed(stamp, text).push_str(&added);
     Ok(())
 }

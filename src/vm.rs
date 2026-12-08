@@ -25,6 +25,7 @@ use crate::record::Record;
 use crate::sets::filled;
 use crate::sleep::{duration, sleep};
 use crate::stack::{Stack, Window};
+use crate::stamps::Stamped;
 use crate::standard::StandardStream;
 use crate::strings::{Pieces, text_into};
 use crate::table::{Table, flattened};
@@ -275,13 +276,13 @@ impl Machine {
     }
 
     fn matched_vector(&mut self, value: &Value, required: usize, tail: Tail) -> bool {
-        let Value::Vector(vector) = value else { return false };
+        let Some(vector) = value.as_vector() else { return false };
         let length = vector.length();
         let fits = if tail == Tail::None { length == required } else { length >= required };
         if fits {
             self.stack.extend(vector.values().take(required));
             if tail == Tail::Rest {
-                self.stack.push(Value::Vector(Rc::new(vector.sliced(required, length))));
+                self.stack.push(Value::vector(vector.sliced(required, length)));
             }
         }
         fits
@@ -298,7 +299,7 @@ impl Machine {
         let start = self.stack.len();
         for key in keys {
             let found = match value {
-                Value::Table(table) => table.get(key).ok().flatten().cloned(),
+                Value::Table(stamp, table) => table.at(*stamp).get(key).ok().flatten().cloned(),
                 Value::Record(record) => record.get(key).ok(),
                 _ => None,
             };
@@ -641,8 +642,8 @@ impl Interpreter {
 
     pub(crate) fn error_table(&mut self, error: &Error) -> (Value, Value) {
         let kind = Value::Keyword(self.symbols.keyword(error.kind().name()));
-        let message = Value::String(Rc::new(error.message()));
-        let place = Value::String(Rc::new(located(error.position, &self.paths)));
+        let message = Value::string(error.message());
+        let place = Value::string(located(error.position, &self.paths));
         let frames = Value::listed(error.frames.iter().map(|frame| self.frame_table(frame)).collect::<Vec<_>>());
         let [kind_key, message_key, place_key, frames_key, .., data_key, status_key] = &self.caught_keys;
         let data = match error.data() {
@@ -664,10 +665,10 @@ impl Interpreter {
     }
 
     fn frame_table(&self, frame: &error::Frame) -> Value {
-        let place = |at| Value::String(Rc::new(framed(at, &self.paths)));
+        let place = |at| Value::string(framed(at, &self.paths));
         let tail_called = frame.tail_called.map_or(Value::Empty, place);
         let times = Value::Integer(i64::try_from(frame.times).unwrap_or(i64::MAX));
-        let function = Value::String(Rc::new(frame.function.clone()));
+        let function = Value::string(frame.function.clone());
         let [_, _, place_key, _, function_key, tail_key, times_key, ..] = &self.caught_keys;
         keyed([
             (function_key, function),
@@ -1272,7 +1273,11 @@ impl Interpreter {
         }
         if matches!(comparison, Comparison::Equal) {
             let (holds, deep) = match (left, right) {
-                (Value::String(left), Value::String(right)) => (same_text(left, right), false),
+                (Value::String(left_stamp, left), Value::String(right_stamp, right)) => {
+                    let same = Stamped::same(*left_stamp, left, *right_stamp, right)
+                        || same_text(&left.text(*left_stamp), &right.text(*right_stamp));
+                    (same, false)
+                }
                 _ => (equal(left, right), !left.is_key() && !right.is_key()),
             };
             self.consume(base, side, &operands);
@@ -1598,10 +1603,10 @@ impl Interpreter {
             Slow::InModule => self.in_module()?,
             Slow::Print(standard) => {
                 let (end, value) = (m.pop(), m.pop());
-                let Value::String(end) = &end else { return Err(self.fail(Fault::NotAString(culprit(&end)))) };
+                let Some(end) = end.as_text() else { return Err(self.fail(Fault::NotAString(culprit(&end)))) };
                 let _viewing = Viewing::new(Some(self.view(self.calling())));
                 let place = if standard == StandardStream::Error { &mut self.errors } else { &mut self.output };
-                if let Err(kind) = printed(place, &mut self.left, &self.stop, &value, end) {
+                if let Err(kind) = printed(place, &mut self.left, &self.stop, &value, &end) {
                     return Err(self.fail(kind));
                 }
                 self.machine.stack.push(value);
@@ -1643,7 +1648,7 @@ impl Interpreter {
                 let value = m.pop();
                 match &value {
                     Value::Cons(_) | Value::Empty => m.building().extend(items(&value).cloned()),
-                    Value::Vector(vector) => m.building().extend(vector.values()),
+                    Value::Vector(stamp, vector) => m.building().extend(vector.at(*stamp).values()),
                     _ => return Err(self.fail(Fault::NotAListOrVector(culprit(&value)))),
                 }
             }
@@ -1651,9 +1656,9 @@ impl Interpreter {
                 let value = m.pop();
                 match &value {
                     Value::Cons(_) | Value::Empty => m.building().extend(items(&value).cloned()),
-                    Value::Vector(vector) => m.building().extend(vector.values()),
-                    Value::Table(table) => m.building().extend(flattened(table)),
-                    Value::Set(set) => m.building().extend(set.keys().cloned()),
+                    Value::Vector(stamp, vector) => m.building().extend(vector.at(*stamp).values()),
+                    Value::Table(stamp, table) => m.building().extend(flattened(&table.at(*stamp))),
+                    Value::Set(stamp, set) => m.building().extend(set.at(*stamp).keys().cloned()),
                     _ => return Err(self.fail(Fault::HoldsNothing(culprit(&value)))),
                 }
             }
@@ -1667,7 +1672,7 @@ impl Interpreter {
             }
             Slow::VectorEnd => {
                 let parts = m.builders.pop().expect(BUILDING);
-                m.stack.push(Value::Vector(Rc::new(Vector::of_any(parts))));
+                m.stack.push(Value::vector(Vector::of_any(parts)));
             }
             Slow::SetEnd => {
                 let parts = m.builders.pop().expect(BUILDING);
@@ -1684,7 +1689,7 @@ impl Interpreter {
                         return Err(self.fail(kind));
                     }
                 }
-                m.stack.push(Value::Table(Rc::new(table)));
+                m.stack.push(Value::table(table));
             }
             Slow::Markers(splice) => {
                 let operands = m.builders.pop().expect(BUILDING);
@@ -1923,7 +1928,7 @@ impl Interpreter {
     fn computing(&mut self, builtin: Builtin, name: &Symbol, start: usize) -> Result<Value, Fault> {
         if let Builtin::Process(program) = builtin {
             let Self { machine, symbols, errors, left, stop, outside, .. } = self;
-            let mut say = |text: &str| printed(errors, left, stop, &Value::String(Rc::new(text.to_owned())), "");
+            let mut say = |text: &str| printed(errors, left, stop, &Value::string(text.to_owned()), "");
             budget::spend_sizes(&machine.stack[start..])?;
             let reach = &outside.reach;
             let value = process::compute(program, name, &machine.stack[start..], symbols, stop, reach, &mut say)?;
@@ -2369,7 +2374,7 @@ fn keyed<const N: usize>(pairs: [(&Value, Value); N]) -> Value {
     for (key, value) in pairs {
         table.insert(key.clone(), value).expect("a keyword is a key");
     }
-    Value::Table(Rc::new(table))
+    Value::table(table)
 }
 
 pub(crate) fn function_named(code: &Code) -> Cow<'_, str> {
@@ -2389,7 +2394,7 @@ fn take(frame: &mut Window, from: Slot) -> Value {
 fn got(holder: &Value, key: &Value) -> Option<Value> {
     match holder {
         Value::Record(record) => record.get(key).ok(),
-        Value::Vector(vector) => element(vector, key).ok(),
+        Value::Vector(stamp, vector) => element(&vector.at(*stamp), key).ok(),
         mapping => mappings::get(mapping, key).ok(),
     }
 }

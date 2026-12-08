@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::rc::Rc;
 
 use crate::error::{Error, Fault, PROMPT, Position, home};
 use crate::files::Module;
@@ -217,14 +216,12 @@ impl<'a> Reader<'a> {
             (Some(Open { kind: Kind::Begin { delivered: true, .. }, .. }), ')') => return Ok(None),
             (Some(Open { at, kind: Kind::Begin { head, .. }, .. }), ')') => Ok((list(vec![head], at), at)),
             (Some(Open { at, kind: Kind::List(items), .. }), ')') => Ok((list(items, at), at)),
-            (Some(Open { at, kind: Kind::Vector(parts), .. }), ']') => {
-                Ok((Value::Vector(Rc::new(literal(parts, at))), at))
-            }
+            (Some(Open { at, kind: Kind::Vector(parts), .. }), ']') => Ok((Value::vector(literal(parts, at)), at)),
             (Some(Open { kind: Kind::Table { key: Some((key, at)), .. }, .. }), '}') => {
                 Err(Fault::NoKeyValue(culprit(key)).read_at(at))
             }
-            (Some(Open { at, kind: Kind::Table { table, .. }, .. }), '}') => Ok((Value::Table(Rc::new(table)), at)),
-            (Some(Open { at, kind: Kind::Set(set), .. }), '}') => Ok((Value::Set(Rc::new(set)), at)),
+            (Some(Open { at, kind: Kind::Table { table, .. }, .. }), '}') => Ok((Value::table(table), at)),
+            (Some(Open { at, kind: Kind::Set(set), .. }), '}') => Ok((Value::set(set), at)),
             (Some(Open { at, kind: Kind::Quote { prefix, .. } | Kind::Comma { prefix }, .. }), _) => {
                 Err(Fault::MissingOperand(prefix).read_at(at))
             }
@@ -307,7 +304,7 @@ impl<'a> Reader<'a> {
         loop {
             let escape = self.position;
             match self.bump() {
-                Some('"') => return Ok(Value::String(Rc::new(string))),
+                Some('"') => return Ok(Value::string(string)),
                 Some('\\') => match self.bump() {
                     Some(escaped @ ('"' | '\\')) => string.push(escaped),
                     Some('n') => string.push('\n'),
@@ -343,7 +340,7 @@ impl<'a> Reader<'a> {
         let mut string = String::new();
         loop {
             match self.bump() {
-                Some('"') => return Ok(Value::String(Rc::new(string))),
+                Some('"') => return Ok(Value::string(string)),
                 Some('\\') => {
                     string.push('\\');
                     match self.bump() {

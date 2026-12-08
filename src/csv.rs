@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::rc::Rc;
 
 use crate::analyzer::items;
 use crate::error::Fault;
@@ -8,7 +7,7 @@ use crate::gathered::{Fail, Gathered, Next, Place, Text, failed};
 use crate::printer::{culprit, write_digits};
 use crate::table::Table;
 use crate::value::Value;
-use crate::writing::pieces;
+use crate::writing::data_of;
 
 const MARK: &[u8] = b"\xef\xbb\xbf";
 const WRITTEN: &str = "a string takes every write";
@@ -20,13 +19,14 @@ pub(crate) struct Stream {
 
 struct State {
     header: bool,
-    names: Option<Vec<Rc<String>>>,
+    names: Option<Vec<Value>>,
     width: Option<usize>,
     first: bool,
 }
 
 pub(crate) fn parse(text: &Value, header: &Value) -> Result<Value, Fault> {
-    let pieces = pieces(text)?;
+    let held = data_of(text)?;
+    let pieces = held.pieces();
     let bytes: Cow<'_, [u8]> =
         if let [piece] = pieces[..] { Cow::Borrowed(piece) } else { Cow::Owned(pieces.concat()) };
     let mut state = State::new(header)?;
@@ -87,21 +87,21 @@ impl State {
         text.at = after;
         self.first = false;
         if !self.header {
-            return Ok(Some(Next::Value(Value::listed(fields.into_iter().map(Value::String)))));
+            return Ok(Some(Next::Value(Value::listed(fields.into_iter().map(Value::string).collect::<Vec<_>>()))));
         }
         let Some(names) = &self.names else {
             let mut seen = HashSet::new();
-            if let Some(twice) = fields.iter().find(|name| !seen.insert(Rc::clone(name))) {
-                return Err(Fail::Fault(Fault::ColumnTwice(culprit(Value::String(Rc::clone(twice))))));
+            if let Some(twice) = fields.iter().find(|name| !seen.insert(name.as_str())) {
+                return Err(Fail::Fault(Fault::ColumnTwice(culprit(Value::string(twice.as_str())))));
             }
-            self.names = Some(fields);
+            self.names = Some(fields.into_iter().map(Value::string).collect());
             return Ok(None);
         };
         let mut table = Table::sized(width);
         for (name, field) in names.iter().zip(fields) {
-            table.insert(Value::String(Rc::clone(name)), Value::String(field)).map_err(Fail::Fault)?;
+            table.insert(name.clone(), Value::string(field)).map_err(Fail::Fault)?;
         }
-        Ok(Some(Next::Value(Value::Table(Rc::new(table)))))
+        Ok(Some(Next::Value(Value::table(table))))
     }
 }
 
@@ -109,7 +109,7 @@ fn checked(bytes: &[u8], from: usize, to: usize) -> Result<&str, Fail> {
     str::from_utf8(&bytes[from..to]).map_err(|error| Fail::Bad(from + error.valid_up_to()))
 }
 
-fn record(bytes: &[u8], start: usize, complete: bool) -> Result<(Vec<Rc<String>>, usize), Fail> {
+fn record(bytes: &[u8], start: usize, complete: bool) -> Result<(Vec<String>, usize), Fail> {
     let mut fields = Vec::new();
     let mut at = start;
     loop {
@@ -150,7 +150,7 @@ fn record(bytes: &[u8], start: usize, complete: bool) -> Result<(Vec<Rc<String>>
             }
             checked(bytes, from, at)?.to_owned()
         };
-        fields.push(Rc::new(field));
+        fields.push(field);
         match bytes.get(at) {
             Some(b',') => at += 1,
             Some(b'\n') => return Ok((fields, at + 1)),
@@ -169,7 +169,7 @@ pub(crate) fn string(rows: &Value) -> Result<Value, Fault> {
     for (place, row) in items(rows).enumerate() {
         let fields: Vec<Value> = match row {
             Value::Empty | Value::Cons(_) => items(row).cloned().collect(),
-            Value::Vector(vector) => vector.values().collect(),
+            Value::Vector(stamp, vector) => vector.at(*stamp).values().collect(),
             other => return Err(Fault::NotA(culprit(":list or :vector"), culprit(other))),
         };
         if fields.is_empty() {
@@ -187,13 +187,14 @@ pub(crate) fn string(rows: &Value) -> Result<Value, Fault> {
         }
         out.push_str("\r\n");
     }
-    Ok(Value::String(Rc::new(out)))
+    Ok(Value::string(out))
 }
 
 fn written(out: &mut String, field: &Value, alone: bool) -> Result<(), Fault> {
     let mut digits = String::new();
+    let held = field.as_text();
     let text = match field {
-        Value::String(text) => text.as_str(),
+        Value::String(..) => held.as_deref().expect("a string holds text"),
         Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name(),
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => {
             write_digits(field, &mut digits).expect(WRITTEN);

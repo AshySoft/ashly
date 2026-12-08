@@ -1,5 +1,4 @@
 use std::io::{self, BufRead};
-use std::rc::Rc;
 
 use crate::builtins::truth;
 use crate::error::Fault;
@@ -50,7 +49,7 @@ pub(crate) fn line(input: Option<&mut Box<dyn Input>>, end: &Value) -> Result<Va
         bytes.pop_if(|last| *last == b'\r');
     }
     match String::from_utf8(bytes) {
-        Ok(line) => Ok(Value::String(Rc::new(line))),
+        Ok(line) => Ok(Value::string(line)),
         Err(error) => Err(Fault::NotText(culprit(bytes_of(&error.into_bytes())))),
     }
 }
@@ -93,7 +92,7 @@ pub(crate) fn exit(status: &Value) -> Fault {
 }
 
 fn bytes_of(bytes: &[u8]) -> Value {
-    Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), bytes)))
+    Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), bytes))
 }
 
 fn cannot_read(error: io::Error) -> Fault {

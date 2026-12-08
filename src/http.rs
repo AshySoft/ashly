@@ -1,5 +1,4 @@
 use std::fmt::Write as _;
-use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::analyzer::items;
@@ -7,7 +6,7 @@ use crate::error::Fault;
 use crate::printer::culprit;
 use crate::value::{Symbol, Value};
 use crate::vector::{Element, Item, Vector};
-use crate::writing::pieces;
+use crate::writing::data_of;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Http {
@@ -33,11 +32,11 @@ pub(crate) fn compute(http: Http, name: &Symbol, arguments: &[Value]) -> Result<
         (Http::Text, [chunks]) => text(joined(chunks)?),
         (Http::Line, [chunks]) => line(chunks),
         (Http::Length, [data]) => {
-            let length: usize = pieces(data)?.iter().map(|piece| piece.len()).sum();
+            let length: usize = data_of(data)?.pieces().iter().map(|piece| piece.len()).sum();
             Ok(Value::Integer(i64::try_from(length).unwrap_or(i64::MAX)))
         }
         (Http::Target, [path, query]) => Ok(target(path, query)),
-        (Http::Date, []) => Ok(Value::String(Rc::new(date(SystemTime::now())))),
+        (Http::Date, []) => Ok(Value::string(date(SystemTime::now()))),
         _ => Err(Fault::ArgumentCount(culprit(name))),
     }
 }
@@ -45,7 +44,7 @@ pub(crate) fn compute(http: Http, name: &Symbol, arguments: &[Value]) -> Result<
 fn joined(chunks: &Value) -> Result<Vec<u8>, Fault> {
     let mut bytes = Vec::new();
     for chunk in items(chunks) {
-        for piece in pieces(chunk)? {
+        for piece in data_of(chunk)?.pieces() {
             bytes.extend_from_slice(piece);
         }
     }
@@ -54,10 +53,10 @@ fn joined(chunks: &Value) -> Result<Vec<u8>, Fault> {
 
 fn text(bytes: Vec<u8>) -> Result<Value, Fault> {
     match String::from_utf8(bytes) {
-        Ok(text) => Ok(Value::String(Rc::new(text))),
+        Ok(text) => Ok(Value::string(text)),
         Err(error) => {
             let bytes = Vector::of_bytes(&Item::Number(Element::Uint8), &error.into_bytes());
-            Err(Fault::NotText(culprit(Value::Vector(Rc::new(bytes)))))
+            Err(Fault::NotText(culprit(Value::vector(bytes))))
         }
     }
 }
@@ -70,17 +69,17 @@ fn line(chunks: &Value) -> Result<Value, Fault> {
     let rest = &bytes[at + 1..];
     let mut parts = vec![text(line)?];
     if !rest.is_empty() {
-        parts.push(Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), rest))));
+        parts.push(Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), rest)));
     }
     Ok(Value::listed(parts))
 }
 
 fn target(path: &Value, query: &Value) -> Value {
     let text = |value: &Value| match value {
-        Value::String(text) => text.to_string(),
+        Value::String(stamp, text) => text.text(*stamp).to_owned(),
         _ => String::new(),
     };
-    Value::String(Rc::new(request_target(&text(path), &text(query))))
+    Value::string(request_target(&text(path), &text(query)))
 }
 
 pub(crate) fn request_target(path: &str, query: &str) -> String {

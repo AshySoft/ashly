@@ -159,11 +159,11 @@ fn relative(path: &Value, base: &Value) -> Result<Value, Fault> {
 
 fn matches(path: &Value, pattern: &Value) -> Result<Value, Fault> {
     let path = parsed(&units(path)?);
-    let Value::String(text) = pattern else {
+    let Some(text) = pattern.as_text() else {
         return Err(Fault::NotA(culprit(":string"), culprit(pattern)));
     };
-    let pattern = parsed(&system::units(OsStr::new(text.as_str())));
-    let parts = pattern.parts.iter().map(|part| compiled(part, text)).collect::<Result<Vec<_>, _>>()?;
+    let pattern = parsed(&system::units(OsStr::new(&*text)));
+    let parts = pattern.parts.iter().map(|part| compiled(part, &text)).collect::<Result<Vec<_>, _>>()?;
     let points: Vec<Vec<u32>> = path.parts.iter().map(|part| system::code_points(part)).collect();
     let matched = path.root == pattern.root
         && wild(

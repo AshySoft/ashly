@@ -1,7 +1,6 @@
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use crate::compression;
 use crate::csv;
@@ -231,7 +230,7 @@ impl FileReader {
             bytes.pop_if(|last| *last == b'\r');
         }
         match String::from_utf8(bytes) {
-            Ok(text) => Ok(Some(Value::String(Rc::new(text)))),
+            Ok(text) => Ok(Some(Value::string(text))),
             Err(error) => Err(Fault::NotText(culprit(bytes_of(&error.into_bytes())))),
         }
     }
@@ -252,5 +251,5 @@ impl FileReader {
 }
 
 fn bytes_of(bytes: &[u8]) -> Value {
-    Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), bytes)))
+    Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), bytes))
 }

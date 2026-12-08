@@ -1,7 +1,7 @@
 use crate::builtins::equal;
 use crate::error::Fault;
 use crate::value::Value;
-use crate::writing::pieces;
+use crate::writing::data_of;
 
 pub(crate) enum Fail {
     Short,
@@ -100,7 +100,8 @@ impl Gathered {
             self.ended = true;
             return Ok(());
         }
-        let pieces = pieces(chunk)?;
+        let held = data_of(chunk)?;
+        let pieces = held.pieces();
         if self.at > 0 && self.at >= self.buffer.len() / 2 {
             self.place = self.place.after(&self.buffer[..self.at]);
             self.buffer.drain(..self.at);

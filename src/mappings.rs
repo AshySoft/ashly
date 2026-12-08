@@ -8,6 +8,7 @@ use crate::builtins::equal_to;
 use crate::error::Fault;
 use crate::printer::culprit;
 use crate::sets;
+use crate::stamps::{Stamped, View};
 use crate::strings::write_text;
 use crate::table::{Table, contents};
 use crate::value::Value;
@@ -35,9 +36,9 @@ impl Index {
     }
 }
 
-pub(crate) fn lookup<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a Value>, Fault> {
-    if let Value::Table(table) = mapping {
-        return table.get(key);
+pub(crate) fn lookup(mapping: &Value, key: &Value) -> Result<Option<Value>, Fault> {
+    if let Value::Table(stamp, table) = mapping {
+        return Ok(table.at(*stamp).get(key)?.cloned());
     }
     if !mapping.is_list() {
         return Err(Fault::NotKeyed(culprit(mapping)));
@@ -46,14 +47,14 @@ pub(crate) fn lookup<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a V
     for association in associations(mapping, paired(mapping)) {
         let (held, value) = association?;
         if same(held) {
-            return Ok(Some(value));
+            return Ok(Some(value.clone()));
         }
     }
     Ok(None)
 }
 
 pub(crate) fn get(mapping: &Value, key: &Value) -> Result<Value, Fault> {
-    lookup(mapping, key)?.cloned().ok_or_else(|| Fault::NoKey(culprit(key)))
+    lookup(mapping, key)?.ok_or_else(|| Fault::NoKey(culprit(key)))
 }
 
 pub(crate) fn get_each(mapping: &Value, keys: &[Value]) -> Result<Value, Fault> {
@@ -70,7 +71,7 @@ pub(crate) fn pairs(mapping: &Value) -> Result<Value, Fault> {
 
 pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Result<Value, Fault> {
     let parts: Vec<Value> = match mapping {
-        Value::Table(table) => table.entries().map(part).collect(),
+        Value::Table(stamp, table) => table.at(*stamp).entries().map(part).collect(),
         Value::Record(record) => {
             record.entries().map(|(field, value)| part((&Value::Keyword(field.clone()), &value))).collect()
         }
@@ -150,30 +151,27 @@ pub(crate) fn put_entry(list: &mut Value, key: &Value, value: &Value) -> Result<
     Ok(())
 }
 
-pub(crate) fn put_key(table: &mut Rc<Table>, key: &Value, value: &Value) -> Result<(), Fault> {
-    if let Some(table) = Rc::get_mut(table) {
-        table.insert(key.clone(), value.clone())?;
-        table.position = None;
-        return Ok(());
-    }
-    let room = usize::from(table.get(key)?.is_none());
-    changed(table, room).insert(key.clone(), value.clone())
+pub(crate) fn put_key(
+    stamp: &mut u32,
+    table: &mut Rc<Stamped<Table>>,
+    key: &Value,
+    value: &Value,
+) -> Result<(), Fault> {
+    let room = usize::from(table.at(*stamp).get(key)?.is_none());
+    changed(stamp, table, room).insert(key.clone(), value.clone())
 }
 
-pub(crate) fn take_all(table: &mut Rc<Table>, others: &[Value]) -> Result<(), Fault> {
-    let others: Vec<&Table> = others.iter().map(of).collect::<Result<_, _>>()?;
-    let table = changed(table, others.iter().map(|other| other.length()).sum());
+pub(crate) fn take_all(stamp: &mut u32, table: &mut Rc<Stamped<Table>>, others: &[Value]) -> Result<(), Fault> {
+    let others: Vec<View<Table>> = others.iter().map(of).collect::<Result<_, _>>()?;
+    let table = changed(stamp, table, others.iter().map(|other| other.length()).sum());
     for other in others {
-        table.take(other);
+        table.take(&other);
     }
     Ok(())
 }
 
-pub(crate) fn changed(table: &mut Rc<Table>, room: usize) -> &mut Table {
-    if Rc::get_mut(table).is_none() {
-        *table = Rc::new(table.copied(room));
-    }
-    let table = Rc::make_mut(table);
+pub(crate) fn changed<'a>(stamp: &mut u32, table: &'a mut Rc<Stamped<Table>>, room: usize) -> &'a mut Table {
+    let table = Stamped::changed_by(stamp, table, |table| table.copied(room));
     table.position = None;
     table
 }
@@ -205,20 +203,20 @@ fn merge(lists: &[Value]) -> Result<Value, Fault> {
 }
 
 pub(crate) fn without(mapping: &Value, keys: &[Value]) -> Result<Value, Fault> {
-    if let Value::Set(_) = mapping {
+    if let Value::Set(..) = mapping {
         return sets::changing(sets::drop_members, mapping, keys);
     }
-    let Value::Table(table) = mapping else { return split(mapping, keys, false) };
-    let mut table = Table::clone(table);
+    let Some(table) = mapping.as_table() else { return split(mapping, keys, false) };
+    let mut table = Table::clone(&table);
     keys.iter().try_for_each(|key| table.remove(key))?;
     Ok(made(table))
 }
 
 pub(crate) fn only(mapping: &Value, keys: &[Value]) -> Result<Value, Fault> {
-    if let Value::Set(_) = mapping {
+    if let Value::Set(..) = mapping {
         return sets::changing(sets::keep_members, mapping, keys);
     }
-    let Value::Table(table) = mapping else { return split(mapping, keys, true) };
+    let Some(table) = mapping.as_table() else { return split(mapping, keys, true) };
     table.only(keys).map(made)
 }
 
@@ -251,7 +249,7 @@ pub(crate) fn gather(given: &Value, series: &[Value]) -> Result<Value, Fault> {
         budget::spend_count(series.len())?;
     }
     Ok(match given {
-        Value::Table(_) => {
+        Value::Table(..) => {
             let mut table = Table::sized(series.len());
             for item in series {
                 let (key, value) = pair(item)?;
@@ -259,27 +257,24 @@ pub(crate) fn gather(given: &Value, series: &[Value]) -> Result<Value, Fault> {
             }
             made(table)
         }
-        Value::Set(_) => sets::set_of(series)?,
-        Value::String(_) => {
+        Value::Set(..) => sets::set_of(series)?,
+        Value::String(..) => {
             let mut text = String::new();
             for item in series {
                 write_text(&mut text, item);
             }
-            Value::String(Rc::new(text))
+            Value::string(text)
         }
-        Value::Vector(vector) => Value::Vector(Rc::new(Vector::of(vector.item(), series)?)),
+        Value::Vector(stamp, vector) => Value::vector(Vector::of(vector.at(*stamp).item(), series)?),
         _ => Value::list(series),
     })
 }
 
 fn made(mut table: Table) -> Value {
     table.position = None;
-    Value::Table(Rc::new(table))
+    Value::table(table)
 }
 
-pub(crate) fn of(value: &Value) -> Result<&Table, Fault> {
-    match value {
-        Value::Table(table) => Ok(table),
-        _ => Err(Fault::NotATable(culprit(value))),
-    }
+pub(crate) fn of(value: &Value) -> Result<View<'_, Table>, Fault> {
+    value.as_table().ok_or_else(|| Fault::NotATable(culprit(value)))
 }

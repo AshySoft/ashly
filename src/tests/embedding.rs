@@ -25,7 +25,13 @@ fn chat(text: &str) -> Interpreter {
 fn hosting() -> Interpreter {
     let mut interpreter = interpreter();
     let generate = |arguments: &Arguments<'_>| {
-        Ok(HostValue::from(format!("re: {}", arguments.get(0).as_ref().and_then(HostValue::as_str).unwrap_or("?"))))
+        Ok(HostValue::from(format!(
+            "re: {}",
+            arguments
+                .get(0)
+                .and_then(|given| given.as_str().map(|text| text.to_owned()))
+                .unwrap_or_else(|| "?".to_owned())
+        )))
     };
     interpreter.give("host", "generate", 1..=1, generate).expect("the function is given");
     interpreter
@@ -88,7 +94,11 @@ fn a_table_is_made_from_pairs_as_table_takes_its_arguments() {
 fn a_host_reads_a_values_string_integer_or_float() {
     let mut interpreter = interpreter();
     let values = interpreter.load(r#"(list "elf" 42 (pow 2 64) 1.5 2.5f)"#).unwrap().elements().unwrap();
-    let read: Vec<_> = values.iter().map(|value| (value.as_str(), value.as_integer(), value.as_float())).collect();
+    let read: Vec<_> = values
+        .iter()
+        .map(|value| (value.as_str().map(|text| text.to_owned()), value.as_integer(), value.as_float()))
+        .collect();
+    let read: Vec<_> = read.iter().map(|(text, integer, float)| (text.as_deref(), *integer, *float)).collect();
     assert_eq!(
         read,
         [
@@ -196,7 +206,7 @@ fn a_host_reads_an_errors_data_in_its_table_and_may_send_the_error_to_another_th
     let table = interpreter.error_value(&error);
     let data = table.lookup(&interpreter.keyword("data").unwrap()).unwrap().unwrap();
     let room = data.lookup(&interpreter.keyword("room").unwrap()).unwrap().unwrap();
-    assert_eq!(room.as_str(), Some("cellar"));
+    assert_eq!(room.as_str().as_deref(), Some("cellar"));
     let sent = thread::spawn(move || error.message()).join().unwrap();
     assert_eq!(sent, "no room");
 }

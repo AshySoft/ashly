@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -34,6 +35,7 @@ use crate::real::{Domain, arctangent, hypot, near, real};
 use crate::regex::Scan;
 use crate::sets;
 use crate::sort::{clamp, extreme, ordered, sort};
+use crate::stamps::Stamped;
 use crate::standard::StandardStream;
 use crate::strings::{
     cased, character, code, decimals, decode, encode, every, fold_case, graphemes, join, normalize, pad, recase,
@@ -711,10 +713,10 @@ pub(crate) const CORE: [(&str, Builtin); 125] = [
     ("true?", Builtin::Is(|value| matches!(value, Value::True))),
     ("false?", Builtin::Is(|value| matches!(value, Value::False))),
     ("keyword?", Builtin::Is(|value| matches!(value, Value::Keyword(_)))),
-    ("string?", Builtin::Is(|value| matches!(value, Value::String(_)))),
-    ("vector?", Builtin::Is(|value| matches!(value, Value::Vector(_)))),
-    ("table?", Builtin::Is(|value| matches!(value, Value::Table(_)))),
-    ("set?", Builtin::Is(|value| matches!(value, Value::Set(_)))),
+    ("string?", Builtin::Is(|value| matches!(value, Value::String(..)))),
+    ("vector?", Builtin::Is(|value| matches!(value, Value::Vector(..)))),
+    ("table?", Builtin::Is(|value| matches!(value, Value::Table(..)))),
+    ("set?", Builtin::Is(|value| matches!(value, Value::Set(..)))),
     ("alist?", Builtin::Is(is_alist)),
     ("plist?", Builtin::Is(is_plist)),
     ("fn?", Builtin::Is(|value| matches!(value, Value::Function(function) if !function.generator))),
@@ -979,9 +981,10 @@ pub(crate) fn compute(
         (Builtin::Pad, [value, options @ ..]) => pad(value, options),
         (Builtin::Split, [text, options @ ..]) => split(text, options),
         (Builtin::Trim, [text, start, end]) => trim(text, !matches!(start, Value::False), !matches!(end, Value::False)),
-        (Builtin::Text(test), [Value::String(text)]) => {
+        (Builtin::Text(test), [Value::String(stamp, text)]) => {
+            let text = text.text(*stamp);
             budget::spend_count(text.len())?;
-            Ok(truth(test(text)))
+            Ok(truth(test(&text)))
         }
         (Builtin::Text(_), [other]) => Err(Fault::NotAString(culprit(other))),
         (Builtin::Character, [point]) => character(point),
@@ -1016,12 +1019,13 @@ pub(crate) fn compute(
         (Builtin::With, [_, ..]) => with(arguments),
         (Builtin::Without, [mapping, keys @ ..]) => without(mapping, keys),
         (Builtin::Only, [mapping, keys @ ..]) => only(mapping, keys),
-        (Builtin::Get, [Value::Vector(vector), index]) => element(vector, index),
+        (Builtin::Get, [Value::Vector(stamp, vector), index]) => element(&vector.at(*stamp), index),
         (Builtin::Get, [Value::Record(record), field]) => record.get(field),
         (Builtin::Get, [mapping, key]) => get(mapping, key),
         (Builtin::Get, [holder, keys @ ..]) if !keys.is_empty() => get_along(holder, keys),
-        (Builtin::GetEach, [Value::Vector(vector), indices @ ..]) => {
-            let elements: Vec<Value> = indices.iter().map(|index| element(vector, index)).collect::<Result<_, _>>()?;
+        (Builtin::GetEach, [Value::Vector(stamp, vector), indices @ ..]) => {
+            let vector = vector.at(*stamp);
+            let elements: Vec<Value> = indices.iter().map(|index| element(&vector, index)).collect::<Result<_, _>>()?;
             Ok(Value::listed(elements))
         }
         (Builtin::GetEach, [Value::Record(record), fields @ ..]) => record.get_each(fields),
@@ -1036,17 +1040,17 @@ pub(crate) fn compute(
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Type, [value]) => Ok(type_value(value, symbols)),
         (Builtin::IsType, [value, name]) => is_of_type(value, name, symbols).map(truth),
-        (Builtin::Written, [value]) => Ok(Value::String(Rc::new(Ungrouped(value).to_string()))),
-        (Builtin::Culprit, [value]) => Ok(Value::String(Rc::new(culprit(value).to_string()))),
+        (Builtin::Written, [value]) => Ok(Value::string(Ungrouped(value).to_string())),
+        (Builtin::Culprit, [value]) => Ok(Value::string(culprit(value).to_string())),
         (Builtin::GroupTypes, [group]) => group_types(group, symbols),
         (Builtin::TypeGroups, [name]) => type_groups(name, symbols),
         (Builtin::IsGroup, [name]) => Ok(truth(is_group(name, symbols))),
         (Builtin::Gensym, given) => gensym(given, symbols),
         (Builtin::Time, []) => Ok(Value::Integer(time())),
         (Builtin::Clock, []) => Ok(Value::Integer(clock())),
-        (Builtin::TimeZones, []) => Ok(Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), ZONES)))),
+        (Builtin::TimeZones, []) => Ok(Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), ZONES))),
         (Builtin::ZoneSettings, []) => {
-            let setting = |name| std::env::var(name).map_or(Value::False, |value| Value::String(Rc::new(value)));
+            let setting = |name| std::env::var(name).map_or(Value::False, Value::string);
             Ok(Value::listed([setting("TZ"), setting("TZDIR")]))
         }
         (Builtin::Keyword, [value]) => keyword(value, symbols),
@@ -1110,7 +1114,8 @@ pub(crate) fn compute(
 }
 
 fn signaled(message: &Value, options: &[Value]) -> Result<Fault, Fault> {
-    let Value::String(message) = message else { return Err(Fault::NotAString(culprit(message))) };
+    let Value::String(stamp, message) = message else { return Err(Fault::NotAString(culprit(message))) };
+    let message = message.text(*stamp).to_owned();
     let [kind, data] = self::options(options, ["kind", "data"])?;
     let kind = match kind {
         None => ErrorKind::Error,
@@ -1121,11 +1126,11 @@ fn signaled(message: &Value, options: &[Value]) -> Result<Fault, Fault> {
     };
     let data = match data {
         None => None,
-        Some(Value::Table(table)) if table.length() == 0 => None,
-        Some(table @ Value::Table(_)) => Some(table.clone()),
+        Some(Value::Table(stamp, table)) if table.at(*stamp).length() == 0 => None,
+        Some(table @ Value::Table(..)) => Some(table.clone()),
         Some(given) => return Err(Fault::NotATable(culprit(given))),
     };
-    Ok(Fault::Signaled(kind, message.to_string(), data))
+    Ok(Fault::Signaled(kind, message, data))
 }
 
 fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, Fault> {
@@ -1165,16 +1170,18 @@ pub(crate) fn options<'a, const N: usize>(
 
 fn reverse(collection: &Value) -> Result<Value, Fault> {
     match collection {
-        Value::String(text) => {
+        Value::String(stamp, text) => {
+            let text = text.text(*stamp);
             budget::spend_count(text.len())?;
-            Ok(Value::String(Rc::new(text.chars().rev().collect())))
+            Ok(Value::string(text.chars().rev().collect::<String>()))
         }
         Value::Cons(_) | Value::Empty => {
             Ok(items(collection).fold(Value::Empty, |rest, element| Value::cons(element.clone(), rest, None)))
         }
-        Value::Vector(vector) => {
+        Value::Vector(stamp, vector) => {
+            let vector = vector.at(*stamp);
             budget::spend_count(vector.length())?;
-            Ok(Value::Vector(Rc::new(vector.picked((0..vector.length()).rev()))))
+            Ok(Value::vector(vector.picked((0..vector.length()).rev())))
         }
         _ => Err(Fault::NotAListOrString(culprit(collection))),
     }
@@ -1193,8 +1200,8 @@ fn empty_into(into: &Value) -> Result<Value, Fault> {
     let empty = match into {
         Value::Empty => true,
         Value::Cons(_) => false,
-        Value::Vector(vector) => vector.length() == 0,
-        Value::Table(table) | Value::Set(table) => table.length() == 0,
+        Value::Vector(stamp, vector) => vector.at(*stamp).length() == 0,
+        Value::Table(stamp, table) | Value::Set(stamp, table) => table.at(*stamp).length() == 0,
         other => return Err(Fault::HoldsNothing(culprit(other))),
     };
     if empty { Ok(into.clone()) } else { Err(Fault::NotEmpty(culprit(into))) }
@@ -1207,10 +1214,11 @@ pub(crate) fn natural(count: &Value) -> Result<usize, Fault> {
 fn distinct(sequence: &Value) -> Result<Value, Fault> {
     let elements: Vec<Value> = match sequence {
         Value::Cons(_) | Value::Empty => items(sequence).cloned().collect(),
-        Value::Vector(vector) => vector.values().collect(),
-        Value::String(text) => {
+        Value::Vector(stamp, vector) => vector.at(*stamp).values().collect(),
+        Value::String(stamp, text) => {
+            let text = text.text(*stamp);
             budget::spend_count(text.len())?;
-            return Ok(distinct_characters(text));
+            return Ok(distinct_characters(&text));
         }
         _ => return Err(Fault::NotA(culprit(":sequence, :string or :stream"), culprit(sequence))),
     };
@@ -1226,14 +1234,15 @@ fn distinct(sequence: &Value) -> Result<Value, Fault> {
 
 fn distinct_characters(text: &str) -> Value {
     let mut seen = HashSet::new();
-    Value::String(Rc::new(text.chars().filter(|&character| seen.insert(character)).collect()))
+    Value::string(text.chars().filter(|&character| seen.insert(character)).collect::<String>())
 }
 
 fn length(collection: &Value) -> Result<Value, Fault> {
     let length = match collection {
-        Value::Table(table) | Value::Set(table) => Some(table.length()),
-        Value::Vector(vector) => Some(vector.length()),
-        Value::String(string) => {
+        Value::Table(stamp, table) | Value::Set(stamp, table) => Some(table.at(*stamp).length()),
+        Value::Vector(stamp, vector) => Some(vector.at(*stamp).length()),
+        Value::String(stamp, string) => {
+            let string = string.text(*stamp);
             budget::spend_count(string.len())?;
             Some(string.chars().count())
         }
@@ -1247,17 +1256,17 @@ fn is_empty(collection: &Value) -> Result<bool, Fault> {
     match collection {
         Value::Empty => Ok(true),
         Value::Cons(_) => Ok(false),
-        Value::Table(table) | Value::Set(table) => Ok(table.length() == 0),
-        Value::Vector(vector) => Ok(vector.length() == 0),
-        Value::String(string) => Ok(string.is_empty()),
+        Value::Table(stamp, table) | Value::Set(stamp, table) => Ok(table.at(*stamp).length() == 0),
+        Value::Vector(stamp, vector) => Ok(vector.at(*stamp).length() == 0),
+        Value::String(stamp, string) => Ok(string.text(*stamp).is_empty()),
         _ => Err(Fault::NotACollection(culprit(collection))),
     }
 }
 
 fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
     match list {
-        Value::Vector(vector) => return element(vector, index),
-        Value::String(text) => return character_at(text, index),
+        Value::Vector(stamp, vector) => return element(&vector.at(*stamp), index),
+        Value::String(stamp, text) => return character_at(&text.text(*stamp), index),
         _ => {}
     }
     let mut left = whole(index)?;
@@ -1278,7 +1287,7 @@ fn character_at(text: &str, index: &Value) -> Result<Value, Fault> {
     budget::spend_count(text.len())?;
     let found = usize::try_from(whole(index)?).ok().and_then(|at| text.chars().nth(at));
     let character = found.ok_or_else(|| Fault::NoElement(culprit(index)))?;
-    Ok(Value::String(Rc::new(character.to_string())))
+    Ok(Value::string(character.to_string()))
 }
 
 pub(crate) fn put_nth(list: &mut Value, index: &Value, value: &Value) -> Result<(), Fault> {
@@ -1304,11 +1313,12 @@ pub(crate) fn cell_of(list: &mut Value) -> &mut Cons {
 fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
     let same = equal_to(value);
     match collection {
-        Value::Table(table) => Ok(table.values().any(same)),
-        Value::Set(set) => set.holds(value),
-        Value::Vector(vector) => Ok(vector.values().any(|held| same(&held))),
+        Value::Table(stamp, table) => Ok(table.at(*stamp).values().any(same)),
+        Value::Set(stamp, set) => set.at(*stamp).holds(value),
+        Value::Vector(stamp, vector) => Ok(vector.at(*stamp).values().any(|held| same(&held))),
         Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
-        Value::String(text) => {
+        Value::String(stamp, text) => {
+            let text = text.text(*stamp);
             budget::spend_count(text.len())?;
             Ok(text.contains(sole(value)?))
         }
@@ -1469,7 +1479,7 @@ fn not_a_type(written: &Value) -> Fault {
 pub(crate) fn type_of(value: &Value, symbols: &mut Symbols) -> Symbol {
     match value {
         Value::Record(record) => record.made_as.name.clone(),
-        Value::Vector(vector) => symbols.vector_type(vector.item()),
+        Value::Vector(stamp, vector) => symbols.vector_type(vector.at(*stamp).item()),
         other => symbols.core_type(type_at(other)).clone(),
     }
 }
@@ -1477,8 +1487,8 @@ pub(crate) fn type_of(value: &Value, symbols: &mut Symbols) -> Symbol {
 pub(crate) fn type_value(value: &Value, symbols: &mut Symbols) -> Value {
     match value {
         Value::Record(record) => Value::Symbol(record.made_as.name.clone()),
-        Value::Vector(vector) => {
-            let named = symbols.vector_type(vector.item());
+        Value::Vector(stamp, vector) => {
+            let named = symbols.vector_type(vector.at(*stamp).item());
             written_type(&named, symbols)
         }
         other => Value::Keyword(symbols.core_type(type_at(other)).clone()),
@@ -1534,14 +1544,14 @@ fn type_at(value: &Value) -> usize {
         Value::Big(_) => const { named("bigint") },
         Value::Float(_) => const { named("float64") },
         Value::Float32(_) => const { named("float32") },
-        Value::String(_) => const { named("string") },
+        Value::String(..) => const { named("string") },
         Value::Symbol(_) => const { named("symbol") },
         Value::Keyword(_) => const { named("keyword") },
         Value::False | Value::True => const { named("boolean") },
         Value::Empty | Value::Gone | Value::Cons(_) => const { named("list") },
-        Value::Table(_) => const { named("table") },
-        Value::Set(_) => const { named("set") },
-        Value::Vector(_) | Value::Record(_) => unreachable!("a vector's and a record's types are their own"),
+        Value::Table(..) => const { named("table") },
+        Value::Set(..) => const { named("set") },
+        Value::Vector(..) | Value::Record(_) => unreachable!("a vector's and a record's types are their own"),
         Value::Function(function) => {
             if function.generator {
                 const { named("stream") }
@@ -1620,7 +1630,8 @@ fn gensym(given: &[Value], symbols: &mut Symbols) -> Result<Value, Fault> {
 fn read_number(value: &Value) -> Result<Value, Fault> {
     match value {
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => Ok(value.clone()),
-        Value::String(text) => {
+        Value::String(stamp, text) => {
+            let text = text.text(*stamp);
             budget::spend_count(text.len())?;
             Ok(reader::number(text.trim()).and_then(Result::ok).unwrap_or(Value::False))
         }
@@ -1631,7 +1642,8 @@ fn read_number(value: &Value) -> Result<Value, Fault> {
 pub(crate) fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String, Fault> {
     let name = match value {
         Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().to_owned(),
-        Value::String(text) => {
+        Value::String(stamp, text) => {
+            let text = text.text(*stamp);
             budget::spend_count(text.len())?;
             text.to_lowercase()
         }
@@ -1716,43 +1728,55 @@ pub(crate) fn equal(left: &Value, right: &Value) -> bool {
     if left.is_key() || right.is_key() {
         return equal_atoms(left, right);
     }
-    let mut pending = vec![(left, right)];
-    while let Some(pair) = pending.pop() {
+    let mut pending = vec![(Cow::Borrowed(left), Cow::Borrowed(right))];
+    while let Some((left, right)) = pending.pop() {
         if !budget::going() {
             return false;
         }
-        let same = match pair {
-            (Value::Cons(left), Value::Cons(right)) => {
-                pending.extend([(&left.rest, &right.rest), (&left.first, &right.first)]);
+        let same = match (&*left, &*right) {
+            (Value::Cons(_), Value::Cons(_)) => {
+                pending.extend(iter::zip(parts(&left, cell_parts), parts(&right, cell_parts)));
                 true
             }
-            (Value::Comma(left), Value::Comma(right)) | (Value::CommaAt(left), Value::CommaAt(right)) => {
-                pending.push((&left.first, &right.first));
+            (Value::Comma(_), Value::Comma(_)) | (Value::CommaAt(_), Value::CommaAt(_)) => {
+                pending.extend(iter::zip(parts(&left, marked_part), parts(&right, marked_part)));
                 true
             }
-            (Value::Set(left), Value::Set(right)) => {
+            (Value::Set(left_stamp, left), Value::Set(right_stamp, right)) => {
+                let (left, right) = (left.at(*left_stamp), right.at(*right_stamp));
                 left.length() == right.length() && left.keys().all(|member| right.holds(member).unwrap_or(false))
             }
-            (Value::Table(left), Value::Table(right)) => {
-                let pairs: Option<Vec<_>> =
-                    left.entries().map(|(key, value)| Some((value, right.get(key).ok()??))).collect();
+            (Value::Table(left_stamp, left), Value::Table(right_stamp, right)) => {
+                let (left, right) = (left.at(*left_stamp), right.at(*right_stamp));
+                let pairs: Option<Vec<_>> = left
+                    .entries()
+                    .map(|(key, value)| Some((Cow::Owned(value.clone()), Cow::Owned(right.get(key).ok()??.clone()))))
+                    .collect();
                 let same = left.length() == right.length() && pairs.is_some();
                 pending.extend(pairs.into_iter().flatten());
                 same
             }
-            (Value::Vector(left), Value::Vector(right)) => match left.slots().zip(right.slots()) {
-                Some((lefts, rights)) => {
-                    pending.extend(lefts.zip(rights));
-                    left.length() == right.length()
+            (Value::Vector(left_stamp, left), Value::Vector(right_stamp, right)) => {
+                let (left, right) = (left.at(*left_stamp), right.at(*right_stamp));
+                match left.slots().zip(right.slots()) {
+                    Some((lefts, rights)) => {
+                        let pairs: Vec<_> = lefts
+                            .zip(rights)
+                            .map(|(left, right)| (Cow::Owned(left.clone()), Cow::Owned(right.clone())))
+                            .collect();
+                        pending.extend(pairs);
+                        left.length() == right.length()
+                    }
+                    None => left.equals(&right),
                 }
-                None => left.equals(right),
-            },
-            (Value::Record(left), Value::Record(right)) => {
-                pending.extend(iter::zip(&left.values, &right.values).rev());
-                left.is_alike(right)
+            }
+            (Value::Record(left_record), Value::Record(right_record)) => {
+                pending.extend(iter::zip(parts_of(&left, field_parts), parts_of(&right, field_parts)).rev());
+                left_record.is_alike(right_record)
             }
             (left, right) => equal_atoms(left, right),
         };
+
         if !same {
             return false;
         }
@@ -1767,7 +1791,10 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
         (Value::Integer(left), Value::Integer(right)) => left == right,
         (Value::Big(left), Value::Big(right)) => left == right,
         (Value::Float(left), Value::Float(right)) => left.get() == right.get(),
-        (Value::String(left), Value::String(right)) => same_text(left, right),
+        (Value::String(left_stamp, left), Value::String(right_stamp, right)) => {
+            Stamped::same(*left_stamp, left, *right_stamp, right)
+                || same_text(&left.text(*left_stamp), &right.text(*right_stamp))
+        }
         (Value::Function(left), Value::Function(right)) => Rc::ptr_eq(left, right),
         (Value::Handle(left), Value::Handle(right)) => Rc::ptr_eq(left, right),
         (Value::Process(left), Value::Process(right)) => Rc::ptr_eq(left, right),
@@ -1775,15 +1802,14 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
     }
 }
 
-pub(crate) fn same_text(left: &Rc<String>, right: &Rc<String>) -> bool {
-    Rc::ptr_eq(left, right)
-        || match (left.as_bytes(), right.as_bytes()) {
-            ([left], [right]) => left == right,
-            (left, right) => {
-                budget::charge_count(left.len().min(right.len()));
-                left == right
-            }
+pub(crate) fn same_text(left: &str, right: &str) -> bool {
+    match (left.as_bytes(), right.as_bytes()) {
+        ([left], [right]) => left == right,
+        (left, right) => {
+            budget::charge_count(left.len().min(right.len()));
+            left == right
         }
+    }
 }
 
 fn check_numbers(arguments: &[Value]) -> Result<(), Fault> {
@@ -1842,4 +1868,42 @@ fn compare(comparison: Comparison, arguments: &[Value]) -> Result<Value, Fault> 
     check_numbers(arguments)?;
     let mut pairs = arguments.array_windows().filter_map(|[left, right]| number(left).zip(number(right)));
     Ok(truth(pairs.all(|(left, right)| comparison.holds(order(left, right)))))
+}
+
+fn cell_parts(value: &Value) -> [&Value; 2] {
+    match value {
+        Value::Cons(cell) => [&cell.rest, &cell.first],
+        _ => unreachable!("a pair of conses"),
+    }
+}
+
+fn marked_part(value: &Value) -> [&Value; 1] {
+    match value {
+        Value::Comma(cell) | Value::CommaAt(cell) => [&cell.first],
+        _ => unreachable!("a pair of markers"),
+    }
+}
+
+fn field_parts(value: &Value) -> Vec<&Value> {
+    match value {
+        Value::Record(record) => record.values.iter().collect(),
+        _ => unreachable!("a pair of records"),
+    }
+}
+
+fn parts<'a, const N: usize>(
+    value: &Cow<'a, Value>,
+    pick: impl for<'b> Fn(&'b Value) -> [&'b Value; N],
+) -> [Cow<'a, Value>; N] {
+    match value {
+        Cow::Borrowed(value) => pick(value).map(Cow::Borrowed),
+        Cow::Owned(value) => pick(value).map(|part| Cow::Owned(part.clone())),
+    }
+}
+
+fn parts_of<'a>(value: &Cow<'a, Value>, pick: impl for<'b> Fn(&'b Value) -> Vec<&'b Value>) -> Vec<Cow<'a, Value>> {
+    match value {
+        Cow::Borrowed(value) => pick(value).into_iter().map(Cow::Borrowed).collect(),
+        Cow::Owned(value) => pick(value).into_iter().map(|part| Cow::Owned(part.clone())).collect(),
+    }
 }

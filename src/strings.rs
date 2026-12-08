@@ -1,7 +1,7 @@
+use std::borrow::Cow;
 use std::fmt::{self, Write};
 use std::iter;
 use std::ops::RangeInclusive;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use unicode_normalization::UnicodeNormalization;
@@ -26,7 +26,7 @@ const COMBINED_ACCENTS: RangeInclusive<char> = '\u{300}'..='\u{36f}';
 pub(crate) fn character(point: &Value) -> Result<Value, Fault> {
     let found = u32::try_from(whole(point)?).ok().and_then(char::from_u32);
     let found = found.ok_or_else(|| Fault::NotACodePoint(culprit(point)))?;
-    Ok(Value::String(Rc::new(found.into())))
+    Ok(Value::string(found))
 }
 
 pub(crate) fn code(text: &Value) -> Result<Value, Fault> {
@@ -34,29 +34,29 @@ pub(crate) fn code(text: &Value) -> Result<Value, Fault> {
 }
 
 pub(crate) fn string(values: &[Value]) -> Value {
-    if let [string @ Value::String(_)] = values {
+    if let [string @ Value::String(..)] = values {
         return string.clone();
     }
     let mut text = String::with_capacity(values.iter().map(room).sum());
     for value in values {
         write_text(&mut text, value);
     }
-    Value::String(Rc::new(text))
+    Value::string(text)
 }
 
 pub(crate) fn join(series: &Value, separator: &Value) -> Result<Value, Fault> {
-    let Value::String(separator) = separator else { return Err(Fault::NotAString(culprit(separator))) };
+    let Some(separator) = separator.as_text() else { return Err(Fault::NotAString(culprit(separator))) };
     let mut walk = Walk::of(series.clone())?;
     let mut joined = String::new();
     let mut first = true;
     while let Some(item) = walk.next()? {
         if !first {
-            joined.push_str(separator);
+            joined.push_str(&separator);
         }
         write_text(&mut joined, &item);
         first = false;
     }
-    Ok(Value::String(Rc::new(joined)))
+    Ok(Value::string(joined))
 }
 
 pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, Fault> {
@@ -84,7 +84,7 @@ pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, Fault> {
         text.push('.');
     }
     filled(&mut text, '0', count - held)?;
-    Ok(Value::String(Rc::new(text)))
+    Ok(Value::string(text))
 }
 
 pub(crate) fn pad(value: &Value, given: &[Value]) -> Result<Value, Fault> {
@@ -100,7 +100,7 @@ pub(crate) fn pad(value: &Value, given: &[Value]) -> Result<Value, Fault> {
     filled(&mut padded, fill, before)?;
     padded.push_str(&text);
     filled(&mut padded, fill, after)?;
-    Ok(Value::String(Rc::new(padded)))
+    Ok(Value::string(padded))
 }
 
 pub(crate) fn filled(text: &mut String, fill: char, count: usize) -> Result<(), Fault> {
@@ -112,7 +112,7 @@ pub(crate) fn filled(text: &mut String, fill: char, count: usize) -> Result<(), 
 }
 
 pub(crate) fn sole(value: &Value) -> Result<char, Fault> {
-    let Value::String(text) = value else { return Err(Fault::NotAString(culprit(value))) };
+    let Some(text) = value.as_text() else { return Err(Fault::NotAString(culprit(value))) };
     let mut characters = text.chars();
     match (characters.next(), characters.next()) {
         (Some(character), None) => Ok(character),
@@ -121,35 +121,36 @@ pub(crate) fn sole(value: &Value) -> Result<char, Fault> {
 }
 
 pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, Fault> {
-    let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
-    let separator = match option(options, "separator")? {
-        None => " ",
-        Some(Value::String(separator)) if separator.is_empty() => {
-            return Err(Fault::NothingToSplitAt(culprit(Value::String(Rc::clone(separator)))));
+    let Some(text) = text.as_text() else { return Err(Fault::NotAString(culprit(text))) };
+    let given = option(options, "separator")?;
+    let separator = match given.map(|given| (given, given.as_text())) {
+        None => Cow::Borrowed(" "),
+        Some((given, Some(separator))) if separator.is_empty() => {
+            return Err(Fault::NothingToSplitAt(culprit(given)));
         }
-        Some(Value::String(separator)) => separator.as_str(),
-        Some(other) => return Err(Fault::NotAString(culprit(other))),
+        Some((_, Some(separator))) => Cow::Owned(separator.to_owned()),
+        Some((other, None)) => return Err(Fault::NotAString(culprit(other))),
     };
     budget::spend_count(text.len())?;
-    let parts = text.split(separator).map(|part| match part.as_bytes() {
-        &[byte] => Value::String(lone(char::from(byte))),
-        _ => Value::String(Rc::new(part.to_owned())),
+    let parts = text.split(&*separator).map(|part| match part.as_bytes() {
+        &[byte] => lone(char::from(byte)),
+        _ => Value::string(part.to_owned()),
     });
     Ok(Value::listed(parts.collect::<Vec<_>>()))
 }
 
 pub(crate) fn trim(text: &Value, start: bool, end: bool) -> Result<Value, Fault> {
-    let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
+    let Some(text) = text.as_text() else { return Err(Fault::NotAString(culprit(text))) };
     budget::spend_count(text.len())?;
-    let trimmed = if start { text.trim_start() } else { text.as_str() };
+    let trimmed = if start { text.trim_start() } else { &text };
     let trimmed = if end { trimmed.trim_end() } else { trimmed };
-    Ok(Value::String(Rc::new(trimmed.to_owned())))
+    Ok(Value::string(trimmed.to_owned()))
 }
 
 pub(crate) fn recase(text: &Value, case: fn(&str) -> String) -> Result<Value, Fault> {
-    let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
+    let Some(text) = text.as_text() else { return Err(Fault::NotAString(culprit(text))) };
     budget::spend_count(text.len())?;
-    Ok(Value::String(Rc::new(case(text))))
+    Ok(Value::string(case(&text)))
 }
 
 pub(crate) fn fold_case(text: &str) -> String {
@@ -157,9 +158,9 @@ pub(crate) fn fold_case(text: &str) -> String {
 }
 
 pub(crate) fn segments(text: &Value, cut: fn(&str) -> Vec<&str>) -> Result<Value, Fault> {
-    let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
+    let Some(text) = text.as_text() else { return Err(Fault::NotAString(culprit(text))) };
     budget::spend_count(text.len())?;
-    Ok(Value::listed(cut(text).into_iter().map(|piece| Value::String(Rc::new(piece.to_owned())))))
+    Ok(Value::listed(cut(&text).into_iter().map(|piece| Value::string(piece.to_owned())).collect::<Vec<_>>()))
 }
 
 pub(crate) fn graphemes(text: &str) -> Vec<&str> {
@@ -175,7 +176,7 @@ pub(crate) fn sentences(text: &str) -> Vec<&str> {
 }
 
 pub(crate) fn normalize(text: &Value, options: &[Value]) -> Result<Value, Fault> {
-    let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
+    let Some(text) = text.as_text() else { return Err(Fault::NotAString(culprit(text))) };
     let form = option(options, "form")?;
     budget::spend_count(text.len())?;
     let named = match form {
@@ -190,23 +191,23 @@ pub(crate) fn normalize(text: &Value, options: &[Value]) -> Result<Value, Fault>
         "nfkd" => text.nfkd().collect(),
         _ => return Err(Fault::NotAForm(culprit(form.expect("a form named none of the four was given")))),
     };
-    Ok(Value::String(Rc::new(normal)))
+    Ok(Value::string(normal))
 }
 
 pub(crate) fn encode(text: &Value) -> Result<Value, Fault> {
-    let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
+    let Some(text) = text.as_text() else { return Err(Fault::NotAString(culprit(text))) };
     budget::spend_count(text.len())?;
-    Ok(Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), text.as_bytes()))))
+    Ok(Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), text.as_bytes())))
 }
 
 pub(crate) fn decode(bytes: &Value) -> Result<Value, Fault> {
-    let Value::Vector(vector) = bytes else { return Err(Fault::NotA(culprit("(vector :uint8)"), culprit(bytes))) };
+    let Some(vector) = bytes.as_vector() else { return Err(Fault::NotA(culprit("(vector :uint8)"), culprit(bytes))) };
     if vector.element() != Some(Element::Uint8) {
         return Err(Fault::NotA(culprit("(vector :uint8)"), culprit(bytes)));
     }
     budget::spend_count(vector.length())?;
     let text = String::from_utf8(vector.chunks().collect::<Vec<_>>().concat());
-    text.map(|text| Value::String(Rc::new(text))).map_err(|_| Fault::NotText(culprit(bytes)))
+    text.map(Value::string).map_err(|_| Fault::NotText(culprit(bytes)))
 }
 
 pub(crate) fn cased(text: &str, one: fn(char) -> bool, other: fn(char) -> bool) -> bool {
@@ -243,9 +244,10 @@ pub(crate) fn write_text(text: &mut String, value: &Value) {
 
 pub(crate) fn text_into(out: &mut impl Write, value: &Value) -> fmt::Result {
     match value {
-        Value::String(string) => {
+        Value::String(stamp, string) => {
+            let string = string.text(*stamp);
             budget::charge_count(string.len());
-            out.write_str(string)
+            out.write_str(&string)
         }
         Value::Symbol(symbol) | Value::Keyword(symbol) => {
             budget::charge_count(symbol.name().len());
@@ -303,7 +305,7 @@ fn write_integer(text: &mut String, integer: i64) {
 
 fn room(value: &Value) -> usize {
     match value {
-        Value::String(string) => string.len(),
+        Value::String(stamp, string) => string.text(*stamp).len(),
         Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().len(),
         _ => ROOM,
     }

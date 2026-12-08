@@ -111,7 +111,7 @@ fn an_error_of_put_with_several_keys_leaves_everything_as_it_was() {
 
 fn address(value: &Value) -> *const () {
     match value {
-        Value::Table(table) => Rc::as_ptr(table).cast(),
+        Value::Table(_, table) => Rc::as_ptr(table).cast(),
         Value::Record(record) => Rc::as_ptr(record).cast(),
         _ => panic!("a table or a record"),
     }

@@ -100,7 +100,7 @@ fn kind(value: &Value) -> Kind {
     match value {
         Value::False | Value::True => Kind::Boolean,
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => Kind::Number,
-        Value::String(_) => Kind::String,
+        Value::String(..) => Kind::String,
         Value::Symbol(_) => Kind::Symbol,
         Value::Keyword(_) => Kind::Keyword,
         Value::Empty | Value::Cons(_) => Kind::List,
@@ -138,9 +138,10 @@ fn compare_ends(left: &Value, right: &Value, odd: &Odd) -> Ordering {
         (Value::Empty, Value::Empty) => Ordering::Equal,
         (Value::Empty, Value::Cons(_)) => Ordering::Less,
         (Value::Cons(_), Value::Empty) => Ordering::Greater,
-        (Value::String(left), Value::String(right)) => {
+        (Value::String(left_stamp, left), Value::String(right_stamp, right)) => {
+            let (left, right) = (left.text(*left_stamp), right.text(*right_stamp));
             budget::charge_count(left.len().min(right.len()));
-            left.cmp(right)
+            left.cmp(&right)
         }
         (Value::Symbol(left), Value::Symbol(right)) | (Value::Keyword(left), Value::Keyword(right)) => {
             left.name().cmp(right.name()).then_with(|| left.module().cmp(right.module()))

@@ -1,3 +1,4 @@
+use std::cell::Ref;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
@@ -28,11 +29,11 @@ pub(crate) struct Patterns {
 impl Patterns {
     pub(crate) fn compute(&mut self, scan: Scan, arguments: &[Value], symbols: &mut Symbols) -> Result<Value, Fault> {
         match (scan, arguments) {
-            (Scan::Escape, [text]) => Ok(Value::String(Rc::new(fancy_regex::escape(text_of(text)?).into_owned()))),
+            (Scan::Escape, [text]) => Ok(Value::string(fancy_regex::escape(&text_of(text)?).into_owned())),
             (Scan::Find, [text, pattern]) => {
                 let text = text_of(text)?;
                 let regex = self.compiled(pattern)?;
-                match regex.captures(text).map_err(|refusal| refused(&refusal, pattern))? {
+                match regex.captures(&*text).map_err(|refusal| refused(&refusal, pattern))? {
                     Some(captures) => {
                         let start = text[..captures.get(0).map_or(0, |whole| whole.start())].chars().count();
                         Ok(matched(&captures, start, symbols))
@@ -44,7 +45,7 @@ impl Patterns {
                 let text = text_of(text)?;
                 let regex = self.compiled(pattern)?;
                 let (mut byte, mut character, mut matches) = (0, 0, Vec::new());
-                for captures in regex.captures_iter(text) {
+                for captures in regex.captures_iter(&*text) {
                     let captures = captures.map_err(|refusal| refused(&refusal, pattern))?;
                     let whole = captures.get(0).expect("a match has its whole text");
                     let start = character + text[byte..whole.start()].chars().count();
@@ -56,9 +57,8 @@ impl Patterns {
             (Scan::Split, [text, pattern]) => {
                 let text = text_of(text)?;
                 let regex = self.compiled(pattern)?;
-                let parts = regex.split(text).map(|part| {
-                    part.map(|part| Value::String(Rc::new(part.to_owned())))
-                        .map_err(|refusal| refused(&refusal, pattern))
+                let parts = regex.split(&text).map(|part| {
+                    part.map(|part| Value::string(part.to_owned())).map_err(|refusal| refused(&refusal, pattern))
                 });
                 Ok(Value::listed(parts.collect::<Result<Vec<_>, _>>()?))
             }
@@ -78,8 +78,8 @@ impl Patterns {
 
     fn compiled(&mut self, pattern: &Value) -> Result<&Regex, Fault> {
         let text = text_of(pattern)?;
-        if !self.compiled.contains_key(text) {
-            let regex = RegexBuilder::new(text)
+        if !self.compiled.contains_key(&*text) {
+            let regex = RegexBuilder::new(&text)
                 .backtrack_limit(BACKTRACK_LIMIT)
                 .build()
                 .map_err(|refusal| refused(&refusal, pattern))?;
@@ -88,24 +88,21 @@ impl Patterns {
             {
                 self.compiled.remove(&oldest);
             }
-            let key: Rc<str> = text.into();
+            let key: Rc<str> = (&*text).into();
             self.order.push_back(Rc::clone(&key));
             self.compiled.insert(key, regex);
         }
-        Ok(&self.compiled[text])
+        Ok(&self.compiled[&*text])
     }
 }
 
-fn text_of(value: &Value) -> Result<&str, Fault> {
-    match value {
-        Value::String(text) => Ok(text),
-        _ => Err(Fault::NotAString(culprit(value))),
-    }
+fn text_of(value: &Value) -> Result<Ref<'_, str>, Fault> {
+    value.as_text().ok_or_else(|| Fault::NotAString(culprit(value)))
 }
 
 fn matched(captures: &Captures<str>, start: usize, symbols: &mut Symbols) -> Value {
     let whole = captures.get(0).expect("a match has its whole text").as_str();
-    let text = |part: &str| Value::String(Rc::new(part.to_owned()));
+    let text = |part: &str| Value::string(part.to_owned());
     let groups = (1..captures.len()).map(|group| captures.get(group).map_or(Value::False, |part| text(part.as_str())));
     let end = start + whole.chars().count();
     let position = |at: usize| Value::Integer(i64::try_from(at).expect("a string's length fits an int64"));
@@ -119,7 +116,7 @@ fn matched(captures: &Captures<str>, start: usize, symbols: &mut Symbols) -> Val
     for (key, value) in entries {
         table.insert(Value::Keyword(symbols.keyword(key)), value).expect("a keyword is a key");
     }
-    Value::Table(Rc::new(table))
+    Value::table(table)
 }
 
 fn refused(refusal: &Refusal, pattern: &Value) -> Fault {

@@ -1,10 +1,8 @@
-use std::rc::Rc;
-
 use crate::error::Fault;
 use crate::printer::culprit;
 use crate::value::Value;
 use crate::vector::{Element, Item, Vector};
-use crate::writing::pieces;
+use crate::writing::data_of;
 
 const STANDARD: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -19,11 +17,11 @@ fn flag(value: &Value) -> Result<bool, Fault> {
 }
 
 fn bytes(data: &Value) -> Result<Vec<u8>, Fault> {
-    Ok(pieces(data)?.concat())
+    Ok(data_of(data)?.pieces().concat())
 }
 
 fn vector(bytes: &[u8]) -> Value {
-    Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), bytes)))
+    Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), bytes))
 }
 
 fn place(text: &[u8], at: usize) -> u64 {
@@ -46,7 +44,7 @@ pub(crate) fn base64_encode(data: &Value, url: &Value) -> Result<Value, Fault> {
             }
         }
     }
-    Ok(Value::String(Rc::new(out)))
+    Ok(Value::string(out))
 }
 
 pub(crate) fn base64_decode(text: &Value, url: &Value) -> Result<Value, Fault> {
@@ -90,7 +88,7 @@ pub(crate) fn hex_encode(data: &Value) -> Result<Value, Fault> {
         out.push(char::from(DIGITS[usize::from(byte >> 4)]));
         out.push(char::from(DIGITS[usize::from(byte & 15)]));
     }
-    Ok(Value::String(Rc::new(out)))
+    Ok(Value::string(out))
 }
 
 pub(crate) fn hex_decode(text: &Value) -> Result<Value, Fault> {

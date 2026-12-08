@@ -137,8 +137,10 @@ impl Interpreter {
                     Some(module) => self.modules[module].name.to_string(),
                     None => return Err(Fault::Missing(culprit(name.name()))),
                 },
-                Value::String(path) if path.ends_with(".ash") => self.module_of(&**path),
-                Value::String(path) => return Err(Fault::NotEntered(culprit(&**path))),
+                Value::String(stamp, path) if path.text(*stamp).ends_with(".ash") => {
+                    self.module_of(&*path.text(*stamp))
+                }
+                Value::String(stamp, path) => return Err(Fault::NotEntered(culprit(&*path.text(*stamp)))),
                 other => return Err(Fault::NotA(culprit(":symbol or :string"), culprit(other))),
             },
             _ => return Err(Fault::ArgumentCount(culprit("in-module"))),

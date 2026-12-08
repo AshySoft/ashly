@@ -75,7 +75,7 @@ fn code_compiled_before_a_constant_is_defined_again_keeps_the_old_value() {
 fn a_collection_constant_is_put_in_place_shared_and_never_written_over() {
     let mut interpreter = interpreter();
     let address = |value: Result<HostValue, _>| match value.map(HostValue::into_value) {
-        Ok(Value::Table(table)) => Rc::as_ptr(&table).addr(),
+        Ok(Value::Table(_, table)) => Rc::as_ptr(&table).addr(),
         _ => panic!("a table"),
     };
     let held = address(interpreter.load("(const t (table 'a 1)) (fn f () t) t"));

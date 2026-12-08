@@ -5,6 +5,7 @@ use std::rc::{Rc, Weak};
 use crate::Interpreter;
 use crate::code::{Cell, Code, Env, Upvalue};
 use crate::record::Record;
+use crate::stamps::Stamped;
 use crate::table::{Body, Entry, Node as Trie, Slot, Table};
 use crate::value::{Cons, Function, Runs, Value};
 use crate::vector::{Node as Branch, SLOTS, Vector};
@@ -16,11 +17,11 @@ enum Node {
     Code(Rc<Code>),
     Members(Rc<[Rc<Code>]>),
     Cons(Rc<Cons>),
-    Table(Rc<Table>),
+    Table(Rc<Stamped<Table>>),
     Record(Rc<Record>),
     Trie(Rc<Trie>),
     Entry(Rc<Entry>),
-    Vector(Rc<Vector>),
+    Vector(Rc<Stamped<Vector>>),
     Branch(Rc<Vec<Branch<Value, SLOTS>>>),
     Leaf(Rc<[Value; SLOTS]>),
 }
@@ -30,9 +31,9 @@ impl Node {
         match value {
             Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => Some(Self::Cons(Rc::clone(cell))),
             Value::Function(function) => Some(Self::Function(Rc::clone(function))),
-            Value::Table(table) | Value::Set(table) => Some(Self::Table(Rc::clone(table))),
+            Value::Table(_, table) | Value::Set(_, table) => Some(Self::Table(Rc::clone(table))),
             Value::Record(record) => Some(Self::Record(Rc::clone(record))),
-            Value::Vector(vector) if vector.is_any() => Some(Self::Vector(Rc::clone(vector))),
+            Value::Vector(_, vector) if vector.nests() => Some(Self::Vector(Rc::clone(vector))),
             _ => None,
         }
     }
@@ -105,7 +106,7 @@ impl Node {
             }
             Self::Members(members) => into.extend(members.iter().cloned().map(Self::Code)),
             Self::Cons(cell) => into.extend(Self::of(&cell.first).into_iter().chain(Self::of(&cell.rest))),
-            Self::Table(table) => match &table.body {
+            Self::Table(table) => match &table.newest().body {
                 Body::Flat(pairs) => {
                     into.extend(pairs.iter().flat_map(|(key, value)| [key, value]).filter_map(Self::of));
                 }
@@ -118,6 +119,7 @@ impl Node {
             })),
             Self::Entry(entry) => into.extend([&entry.key, &entry.value].into_iter().filter_map(Self::of)),
             Self::Vector(vector) => {
+                let vector = vector.newest();
                 into.extend(vector.tail().iter().filter_map(Self::of));
                 into.extend(vector.root().map(Self::branch));
             }

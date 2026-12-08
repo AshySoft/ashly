@@ -1,15 +1,15 @@
 use std::mem;
-use std::rc::Rc;
 
 use crate::error::Fault;
 use crate::numbers::whole;
 use crate::printer::culprit;
+use crate::stamps::{Stamped, View};
 use crate::value::{Symbols, Value};
 use crate::vector::{Element, Item, Vector};
 
-fn of_bytes(bytes: &Value) -> Result<&Rc<Vector>, Fault> {
-    match bytes {
-        Value::Vector(vector) if vector.element() == Some(Element::Uint8) => Ok(vector),
+fn of_bytes(bytes: &Value) -> Result<View<'_, Vector>, Fault> {
+    match bytes.as_vector() {
+        Some(vector) if vector.element() == Some(Element::Uint8) => Ok(vector),
         _ => Err(Fault::NotA(culprit("(vector :uint8)"), culprit(bytes))),
     }
 }
@@ -76,7 +76,7 @@ pub(crate) fn read(bytes: &Value, kind: &Value, at: &Value, order: &Value, symbo
     let vector = of_bytes(bytes)?;
     let item = packed(kind, symbols)?;
     let big = big(order)?;
-    let start = start(vector, at, item.bytes())?;
+    let start = start(&vector, at, item.bytes())?;
     let mut held = vector.span(start, item.bytes()).expect("the bytes are within the vector").into_owned();
     let numbers = numbers(&item);
     ordered(&mut held, &numbers, big);
@@ -89,10 +89,10 @@ pub(crate) fn write(arguments: &mut [Value], symbols: &Symbols) -> Result<Value,
     of_bytes(bytes)?;
     let item = packed(kind, symbols)?;
     let big = big(order)?;
-    let start = start(of_bytes(bytes)?, at, item.bytes())?;
+    let start = start(&*of_bytes(bytes)?, at, item.bytes())?;
     let mut held = item.write(value)?.to_vec();
     ordered(&mut held, &numbers(&item), big);
-    let Value::Vector(vector) = bytes else { unreachable!("the bytes are a vector") };
-    Rc::make_mut(vector).put_bytes(start, &held);
+    let Value::Vector(stamp, vector) = bytes else { unreachable!("the bytes are a vector") };
+    Stamped::changed(stamp, vector).put_bytes(start, &held);
     Ok(mem::replace(bytes, Value::Empty))
 }

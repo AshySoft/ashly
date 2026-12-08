@@ -17,6 +17,7 @@ use crate::methods::Methods;
 use crate::modules::CORE;
 use crate::reader::DOTS;
 use crate::record::{Constructor, Record, Type};
+use crate::stamps::Stamped;
 use crate::table::{Entry, Node, Table};
 use crate::vector::{ANY, ELEMENTS, Element, Item, Vector};
 use crate::walk::Place;
@@ -33,11 +34,11 @@ pub enum Value {
     Symbol(Symbol),
     Keyword(Symbol),
     Cons(Rc<Cons>),
-    Table(Rc<Table>),
-    Set(Rc<Table>),
-    Vector(Rc<Vector>),
+    Table(u32, Rc<Stamped<Table>>),
+    Set(u32, Rc<Stamped<Table>>),
+    Vector(u32, Rc<Stamped<Vector>>),
     Record(Rc<Record>),
-    String(Rc<String>),
+    String(u32, Rc<Stamped<String>>),
     Function(Rc<Function>),
     Handle(Rc<Handle>),
     Process(Rc<Process>),
@@ -128,11 +129,11 @@ pub(crate) enum Pending {
     Cons(Rc<Cons>),
     Function(Rc<Function>),
     Env(Rc<Env>),
-    Table(Rc<Table>),
+    Table(Rc<Stamped<Table>>),
     Record(Rc<Record>),
     Node(Rc<Node>),
     Entry(Rc<Entry>),
-    Vector(Rc<Vector>),
+    Vector(Rc<Stamped<Vector>>),
 }
 
 impl Clone for Value {
@@ -159,11 +160,11 @@ impl Value {
             Self::Symbol(symbol) => Self::Symbol(symbol.clone()),
             Self::Keyword(symbol) => Self::Keyword(symbol.clone()),
             Self::Cons(cell) => Self::Cons(Rc::clone(cell)),
-            Self::Table(table) => Self::Table(Rc::clone(table)),
-            Self::Set(set) => Self::Set(Rc::clone(set)),
-            Self::Vector(vector) => Self::Vector(Rc::clone(vector)),
+            Self::Table(stamp, table) => Self::Table(*stamp, Rc::clone(table)),
+            Self::Set(stamp, set) => Self::Set(*stamp, Rc::clone(set)),
+            Self::Vector(stamp, vector) => Self::Vector(*stamp, Rc::clone(vector)),
             Self::Record(record) => Self::Record(Rc::clone(record)),
-            Self::String(string) => Self::String(Rc::clone(string)),
+            Self::String(stamp, string) => Self::String(*stamp, Rc::clone(string)),
             Self::Function(function) => Self::Function(Rc::clone(function)),
             Self::Handle(handle) => Self::Handle(Rc::clone(handle)),
             Self::Process(process) => Self::Process(Rc::clone(process)),
@@ -192,12 +193,12 @@ impl Value {
     pub(crate) fn nests(&self) -> bool {
         match self {
             Self::Cons(_)
-            | Self::Table(_)
+            | Self::Table(..)
             | Self::Record(_)
             | Self::Function(_)
             | Self::Comma(_)
             | Self::CommaAt(_) => true,
-            Self::Vector(vector) => vector.is_any(),
+            Self::Vector(_, vector) => vector.nests(),
             _ => false,
         }
     }
@@ -222,9 +223,9 @@ impl Value {
         !matches!(
             self,
             Self::Cons(_)
-                | Self::Table(_)
-                | Self::Set(_)
-                | Self::Vector(_)
+                | Self::Table(..)
+                | Self::Set(..)
+                | Self::Vector(..)
                 | Self::Record(_)
                 | Self::Function(_)
                 | Self::Handle(_)
@@ -252,6 +253,22 @@ impl Value {
             budget::charge(1);
             Value::cons(first, rest, None)
         })
+    }
+
+    pub(crate) fn table(table: Table) -> Value {
+        Value::Table(0, Stamped::new(table))
+    }
+
+    pub(crate) fn set(set: Table) -> Value {
+        Value::Set(0, Stamped::new(set))
+    }
+
+    pub(crate) fn vector(vector: Vector) -> Value {
+        Value::Vector(0, Stamped::new(vector))
+    }
+
+    pub(crate) fn string(text: impl Into<String>) -> Value {
+        Value::String(0, Stamped::new(text.into()))
     }
 
     pub(crate) fn marker(operand: Value, splice: bool) -> Value {
@@ -454,9 +471,9 @@ pub(crate) fn set_aside(value: Value, pending: &mut Vec<Pending>) {
     match value {
         Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => pending.push(Pending::Cons(cell)),
         Value::Function(function) => pending.push(Pending::Function(function)),
-        Value::Table(table) => pending.push(Pending::Table(table)),
+        Value::Table(_, table) => pending.push(Pending::Table(table)),
         Value::Record(record) => pending.push(Pending::Record(record)),
-        Value::Vector(vector) if vector.is_any() => pending.push(Pending::Vector(vector)),
+        Value::Vector(_, vector) if vector.nests() => pending.push(Pending::Vector(vector)),
         flat => flat.release(),
     }
 }

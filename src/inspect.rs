@@ -13,9 +13,9 @@ use crate::error::{Error, Position, framed, home, is_core};
 use crate::host::Defined;
 use crate::modules::{View, is_builtin, shown_module};
 use crate::printer::{Viewing, controls_escaped, grouped};
-use crate::table::Table;
+
 use crate::value::{Function, Inside, Runs, Symbol, Value};
-use crate::vector::{ANY, Item, Vector};
+use crate::vector::{ANY, Item};
 use crate::vm::function_named;
 use crate::walk::Place;
 
@@ -64,10 +64,10 @@ enum Target {
 enum Body {
     Made(Vec<Entry>),
     List(Value, usize),
-    Vector(Rc<Vector>),
-    Table(Rc<Table>),
-    Set(Rc<Table>),
-    Text(Rc<String>, Vec<usize>),
+    Vector(Value),
+    Table(Value),
+    Set(Value),
+    Text(Value, Vec<usize>),
 }
 
 pub(crate) struct Brief {
@@ -207,8 +207,9 @@ impl Body {
         match self {
             Self::Made(entries) => entries.len(),
             Self::List(_, length) => *length,
-            Self::Vector(vector) => vector.length(),
-            Self::Table(table) | Self::Set(table) => table.length(),
+            Self::Vector(vector) => vector.as_vector().map_or(0, |vector| vector.length()),
+            Self::Table(table) => table.as_table().map_or(0, |table| table.length()),
+            Self::Set(set) => set.as_set().map_or(0, |set| set.length()),
             Self::Text(_, starts) => starts.len(),
         }
     }
@@ -222,21 +223,28 @@ impl Body {
                 let elements = items(list).skip(from).take(count).zip(from..);
                 elements.map(|(element, at)| part(at.to_string(), element.clone())).collect()
             }
-            Self::Vector(vector) => ats.filter_map(|at| Some(part(at.to_string(), vector.get(at)?))).collect(),
+            Self::Vector(vector) => {
+                let vector = vector.as_vector().expect("an inspected vector");
+                ats.filter_map(|at| Some(part(at.to_string(), vector.get(at)?))).collect()
+            }
             Self::Table(table) => {
+                let table = table.as_table().expect("an inspected table");
                 let pairs = table.flat().expect("an inspected table is flat").get(ats).unwrap_or_default();
                 pairs.iter().map(|(key, value)| part(brief(key), value.clone())).collect()
             }
             Self::Set(set) => {
+                let set = set.as_set().expect("an inspected set");
                 let members = set.flat().expect("an inspected set is flat").get(ats.clone()).unwrap_or_default();
                 members.iter().zip(ats).map(|((member, _), at)| part(at.to_string(), member.clone())).collect()
             }
-            Self::Text(text, starts) => ats
-                .map(|at| {
+            Self::Text(text, starts) => {
+                let text = text.as_text().expect("an inspected string");
+                ats.map(|at| {
                     let end = starts.get(at + 1).map_or(text.len(), |next| next - 1);
                     entry((at + 1).to_string(), controls_escaped(&text[starts[at]..end]), Target::Nothing)
                 })
-                .collect(),
+                .collect()
+            }
         }
     }
 }
@@ -267,7 +275,8 @@ impl Interpreter {
         let made = |entries| (Vec::new(), Body::Made(entries));
         match value {
             Value::Empty | Value::Cons(_) => (Vec::new(), Body::List(value.clone(), items(value).count())),
-            Value::Vector(vector) => {
+            Value::Vector(stamp, vector) => {
+                let vector = vector.at(*stamp);
                 let element = match vector.item() {
                     Item::Number(element) => format!(":{}", element.name()),
                     Item::Record(made_as) => brief(&Value::Symbol(made_as.name.clone())),
@@ -277,23 +286,26 @@ impl Interpreter {
                     entry("element type", element, Target::Nothing),
                     entry("length", count(vector.length()), Target::Nothing),
                 ];
-                (header, Body::Vector(Rc::clone(vector)))
+                (header, Body::Vector(value.clone()))
             }
-            Value::Table(table) => {
-                let flat = if table.flat().is_some() { Rc::clone(table) } else { Rc::new(table.ordered()) };
+            Value::Table(stamp, table) => {
+                let table = table.at(*stamp);
+                let flat = if table.flat().is_some() { value.clone() } else { Value::table(table.ordered()) };
                 (vec![entry("count", count(table.length()), Target::Nothing)], Body::Table(flat))
             }
-            Value::Set(set) => {
-                let flat = if set.flat().is_some() { Rc::clone(set) } else { Rc::new(set.ordered()) };
+            Value::Set(stamp, set) => {
+                let set = set.at(*stamp);
+                let flat = if set.flat().is_some() { value.clone() } else { Value::set(set.ordered()) };
                 (vec![entry("count", count(set.length()), Target::Nothing)], Body::Set(flat))
             }
             Value::Record(record) => {
                 made(record.entries().map(|(field, value)| part(field.name(), value.into_owned())).collect())
             }
-            Value::String(text) => {
+            Value::String(stamp, text) => {
+                let text = text.text(*stamp);
                 let starts = iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1)).collect();
                 let length = entry("length", count(text.chars().count()), Target::Nothing);
-                (vec![length], Body::Text(Rc::clone(text), starts))
+                (vec![length], Body::Text(value.clone(), starts))
             }
             Value::Integer(integer) if *integer >= 0 => {
                 (bases(&format!("{integer:x}"), &format!("{integer:b}")), Body::Made(Vec::new()))
@@ -463,14 +475,15 @@ impl Interpreter {
 fn walk_entries(place: &Place) -> Vec<Entry> {
     match place {
         [left @ (Value::Cons(_) | Value::Empty), Value::Empty, Value::Empty] => vec![part("items left", left.clone())],
-        [series @ Value::String(text), Value::Integer(at), Value::Empty] => {
+        [series @ Value::String(stamp, text), Value::Integer(at), Value::Empty] => {
+            let text = text.text(*stamp);
             let at = usize::try_from(*at).expect("a string is gone over from its start");
             vec![
                 part("series", series.clone()),
                 entry("next position", count(text[..at].chars().count()), Target::Nothing),
             ]
         }
-        [series @ (Value::Vector(_) | Value::Table(_) | Value::Set(_)), Value::Integer(at), Value::Empty] => {
+        [series @ (Value::Vector(..) | Value::Table(..) | Value::Set(..)), Value::Integer(at), Value::Empty] => {
             vec![part("series", series.clone()), entry("next position", brief(&Value::Integer(*at)), Target::Nothing)]
         }
         [inner @ Value::Function(_), Value::Symbol(_), Value::Empty] => vec![part("stream", inner.clone())],

@@ -166,7 +166,7 @@ fn a_buffer_nothing_else_holds_is_written_over_and_a_held_one_is_left_alone() {
     let long = format!("{}/long.bin", made("place"));
     let mut interpreter = interpreter();
     let address = |value: Result<HostValue, _>| match value.map(HostValue::into_value) {
-        Ok(Value::Vector(vector)) => Rc::as_ptr(&vector).addr(),
+        Ok(Value::Vector(_, vector)) => Rc::as_ptr(&vector).addr(),
         _ => panic!("a vector"),
     };
     let text = format!(

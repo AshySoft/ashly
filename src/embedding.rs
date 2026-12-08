@@ -1,3 +1,4 @@
+use std::cell::Ref;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::iter;
 use std::ops::{Bound, RangeBounds};
@@ -69,7 +70,7 @@ impl Hosts {
 impl Interpreter {
     pub fn symbol(&mut self, module: Option<&str>, name: &str) -> Result<HostValue, Error> {
         let Some(module) = module else {
-            let name = builtins::name(&Value::String(Rc::new(name.to_owned())), reader::is_symbol).map_err(unplaced)?;
+            let name = builtins::name(&Value::string(name.to_owned()), reader::is_symbol).map_err(unplaced)?;
             let symbol = self.reads(home(ANONYMOUS), &name);
             return Ok(self.given(Value::Symbol(symbol)));
         };
@@ -84,7 +85,7 @@ impl Interpreter {
     }
 
     pub fn keyword(&mut self, name: &str) -> Result<HostValue, Error> {
-        let name = Value::String(Rc::new(name.to_owned()));
+        let name = Value::string(name.to_owned());
         builtins::keyword(&name, &mut self.symbols).map(|keyword| self.given(keyword)).map_err(unplaced)
     }
 
@@ -250,11 +251,11 @@ impl HostValue {
             owner = joined(joined(owner, &key)?, &value)?;
             table.insert(key.value, value.value).map_err(unplaced)?;
         }
-        Ok(Self { value: Value::Table(Rc::new(table)), owner, view: None })
+        Ok(Self { value: Value::table(table), owner, view: None })
     }
 
-    pub fn as_str(&self) -> Option<&str> {
-        if let Value::String(text) = &self.value { Some(text) } else { None }
+    pub fn as_str(&self) -> Option<Ref<'_, str>> {
+        self.value.as_text()
     }
 
     pub fn as_integer(&self) -> Option<i64> {
@@ -276,8 +277,8 @@ impl HostValue {
     pub fn elements(&self) -> Option<Vec<HostValue>> {
         let values: Vec<Value> = match &self.value {
             Value::Empty | Value::Cons(_) => analyzer::items(&self.value).cloned().collect(),
-            Value::Vector(vector) => vector.values().collect(),
-            Value::Set(set) => set.keys().cloned().collect(),
+            Value::Vector(stamp, vector) => vector.at(*stamp).values().collect(),
+            Value::Set(stamp, set) => set.at(*stamp).keys().cloned().collect(),
             _ => return None,
         };
         Some(values.into_iter().map(|value| self.part(value)).collect())
@@ -285,12 +286,12 @@ impl HostValue {
 
     pub fn lookup(&self, key: &HostValue) -> Result<Option<HostValue>, Error> {
         joined(self.owner, key)?;
-        let Value::Table(table) = &self.value else { return Ok(None) };
+        let Some(table) = self.value.as_table() else { return Ok(None) };
         Ok(table.get(&key.value).ok().flatten().map(|value| self.part(value.clone())))
     }
 
     pub fn pairs(&self) -> Option<Vec<(HostValue, HostValue)>> {
-        let Value::Table(table) = &self.value else { return None };
+        let table = self.value.as_table()?;
         Some(table.entries().map(|(key, value)| (self.part(key.clone()), self.part(value.clone()))).collect())
     }
 
@@ -334,13 +335,13 @@ impl From<i64> for HostValue {
 
 impl From<&str> for HostValue {
     fn from(text: &str) -> Self {
-        Self::neutral(Value::String(Rc::new(text.to_owned())))
+        Self::neutral(Value::string(text.to_owned()))
     }
 }
 
 impl From<String> for HostValue {
     fn from(text: String) -> Self {
-        Self::neutral(Value::String(Rc::new(text)))
+        Self::neutral(Value::string(text))
     }
 }
 
@@ -391,9 +392,9 @@ fn holds_none(value: &Value) -> bool {
         | Value::Big(_)
         | Value::Float(_)
         | Value::Float32(_)
-        | Value::String(_) => true,
+        | Value::String(..) => true,
         Value::Symbol(symbol) => !symbol.is_interned(),
-        Value::Vector(vector) => matches!(vector.item(), Item::Number(_)),
+        Value::Vector(stamp, vector) => matches!(vector.at(*stamp).item(), Item::Number(_)),
         _ => false,
     }
 }

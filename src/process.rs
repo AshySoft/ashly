@@ -23,7 +23,7 @@ use crate::system;
 use crate::table::Table;
 use crate::value::{Symbol, Symbols, Value};
 use crate::vector::{Element, Item, Vector};
-use crate::writing::pieces;
+use crate::writing::data_of;
 
 const POLL: Duration = Duration::from_millis(10);
 const CHUNK: usize = 65_536;
@@ -147,13 +147,13 @@ pub(crate) fn compute(
             let mut table = Table::sized(2);
             table.insert(Value::Keyword(symbols.keyword("status")), Value::Integer(status))?;
             table.insert(Value::Keyword(symbols.keyword("output")), text(output)?)?;
-            Ok(Value::Table(Rc::new(table)))
+            Ok(Value::table(table))
         }
         (Program::Kill, [process]) => {
             drop(process_of(process)?.open.borrow_mut().take());
             Ok(Value::Empty)
         }
-        (Program::Environment, []) if reach.programs().is_err() => Ok(Value::Table(Rc::new(Table::sized(0)))),
+        (Program::Environment, []) if reach.programs().is_err() => Ok(Value::table(Table::sized(0))),
         (Program::Environment, []) => environment(),
         (Program::Granted, []) => Ok(truth(reach.programs().is_ok())),
         _ => Err(Fault::ArgumentCount(culprit(name))),
@@ -174,14 +174,14 @@ fn start(
     };
     let variables = match environment {
         Value::False => None,
-        Value::Table(table) => Some(variables(table)?),
+        Value::Table(stamp, table) => Some(variables(&table.at(*stamp))?),
         other => return Err(Fault::NotA(culprit(":table"), culprit(other))),
     };
     let feed = match input {
         Value::False => Feed::Script,
         Value::Process(source) => Feed::Source(Rc::clone(source)),
-        other => match pieces(other) {
-            Ok(pieces) => Feed::Data(pieces.concat()),
+        other => match data_of(other) {
+            Ok(held) => Feed::Data(held.pieces().concat()),
             Err(_) => return Err(Fault::NotA(culprit(":string, (vector :uint8) or :process"), culprit(other))),
         },
     };
@@ -247,7 +247,7 @@ fn variables(table: &Table) -> Result<Vec<(OsString, OsString)>, Fault> {
     table
         .entries()
         .map(|(name, value)| {
-            let Value::String(text) = name else { return Err(Fault::NotA(culprit(":string"), culprit(name))) };
+            let Some(text) = name.as_text() else { return Err(Fault::NotA(culprit(":string"), culprit(name))) };
             let mut after = text.chars();
             if after.next().is_none() || after.as_str().contains('=') {
                 return Err(Fault::NotAVariableName(culprit(name)));
@@ -342,7 +342,7 @@ fn line(value: &Value, end: &Value, stop: &AtomicBool, say: &mut Say<'_>) -> Res
 }
 
 fn write(value: &Value, data: &Value, stop: &AtomicBool, say: &mut Say<'_>) -> Result<(), Fault> {
-    let bytes = pieces(data)?.concat();
+    let bytes = data_of(data)?.pieces().concat();
     let mut running = running(value)?;
     let Running { input, errors, .. } = &mut *running;
     let writer = match input {
@@ -532,10 +532,10 @@ fn decoded(bytes: &mut Vec<u8>, ended: bool) -> String {
 
 fn text(bytes: Vec<u8>) -> Result<Value, Fault> {
     match String::from_utf8(bytes) {
-        Ok(text) => Ok(Value::String(Rc::new(text))),
+        Ok(text) => Ok(Value::string(text)),
         Err(error) => {
             let bytes = Vector::of_bytes(&Item::Number(Element::Uint8), &error.into_bytes());
-            Err(Fault::NotText(culprit(Value::Vector(Rc::new(bytes)))))
+            Err(Fault::NotText(culprit(Value::vector(bytes))))
         }
     }
 }
@@ -556,7 +556,7 @@ fn environment() -> Result<Value, Fault> {
     for (name, value) in env::vars_os() {
         let Some(name) = system::text(&system::units(&name)) else { continue };
         let name = if cfg!(windows) { name.to_uppercase() } else { name };
-        table.insert(Value::String(Rc::new(name)), named(&system::units(&value)))?;
+        table.insert(Value::string(name), named(&system::units(&value)))?;
     }
-    Ok(Value::Table(Rc::new(table)))
+    Ok(Value::table(table))
 }

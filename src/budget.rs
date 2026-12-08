@@ -261,16 +261,19 @@ pub(crate) fn time_left() -> Option<Duration> {
 
 fn size(value: &Value) -> usize {
     match value {
-        Value::Table(table) => table.values().map(flat_size).fold(table.length(), usize::saturating_add),
+        Value::Table(stamp, table) => {
+            let table = table.at(*stamp);
+            table.values().map(flat_size).fold(table.length(), usize::saturating_add)
+        }
         _ => flat_size(value),
     }
 }
 
 fn flat_size(value: &Value) -> usize {
     match value {
-        Value::String(text) => text.len(),
-        Value::Vector(vector) => vector.length(),
-        Value::Table(table) | Value::Set(table) => table.length(),
+        Value::String(stamp, text) => text.text(*stamp).len(),
+        Value::Vector(stamp, vector) => vector.at(*stamp).length(),
+        Value::Table(stamp, table) | Value::Set(stamp, table) => table.at(*stamp).length(),
         _ => 0,
     }
 }

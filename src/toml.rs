@@ -12,10 +12,11 @@ use crate::gathered::{Fail, Place, failed};
 use crate::numbers;
 use crate::printer::{culprit, write_digits};
 use crate::record::Record;
+use crate::stamps::Stamped;
 use crate::table::Table;
 use crate::value::{Float, Value};
 use crate::vector::Vector;
-use crate::writing::pieces;
+use crate::writing::data_of;
 
 const WRITTEN: &str = "a string takes every write";
 const MARK: &[u8] = b"\xef\xbb\xbf";
@@ -79,7 +80,8 @@ impl Tab {
 }
 
 pub(crate) fn parse(text: &Value) -> Result<Value, Fault> {
-    let pieces = pieces(text)?;
+    let held = data_of(text)?;
+    let pieces = held.pieces();
     let bytes: Cow<'_, [u8]> =
         if let [piece] = pieces[..] { Cow::Borrowed(piece) } else { Cow::Owned(pieces.concat()) };
     let mut parser = Parser { bytes: &bytes, at: 0, tabs: vec![Tab::new(How::Header)], stamps: Vec::new() };
@@ -314,13 +316,13 @@ impl Parser<'_> {
                 let value = match node {
                     Node::Value(value) => value,
                     Node::Table(inner) => made[inner - root].take().expect("a table below is made first"),
-                    Node::Tables(list) => Value::Vector(Rc::new(Vector::of_any(
+                    Node::Tables(list) => Value::vector(Vector::of_any(
                         list.into_iter().map(|inner| made[inner - root].take().expect("a table below is made first")),
-                    ))),
+                    )),
                 };
-                table.insert(Value::String(Rc::new(name.to_string())), value).expect("a string is a key");
+                table.insert(Value::string(name.to_string()), value).expect("a string is a key");
             }
-            made[index - root] = Some(Value::Table(Rc::new(table)));
+            made[index - root] = Some(Value::table(table));
         }
         self.tabs.truncate(root.max(1));
         made[0].take().expect("the table is made")
@@ -338,7 +340,7 @@ impl Parser<'_> {
                         continue;
                     }
                     self.at += 1;
-                    Value::Vector(Rc::new(Vector::of_any([])))
+                    Value::vector(Vector::of_any([]))
                 }
                 Some(b'{') => {
                     self.at += 1;
@@ -350,7 +352,7 @@ impl Parser<'_> {
                         continue;
                     }
                     self.at += 1;
-                    Value::Table(Rc::new(Table::sized(0)))
+                    Value::table(Table::sized(0))
                 }
                 _ => self.scalar()?,
             };
@@ -388,7 +390,7 @@ impl Parser<'_> {
                     _ => return Err(Fail::Bad(self.at)),
                 }
                 value = match open.pop().expect("a container is open") {
-                    Open::Array(items) => Value::Vector(Rc::new(Vector::of_any(items))),
+                    Open::Array(items) => Value::vector(Vector::of_any(items)),
                     Open::Inline(tab, _) => self.finish(tab),
                 };
             }
@@ -406,7 +408,7 @@ impl Parser<'_> {
             Some(b'+' | b'-' | b'0'..=b'9' | b'i' | b'n') => return self.number(),
             _ => return Err(Fail::Bad(self.at)),
         };
-        Ok(Value::String(Rc::new(text)))
+        Ok(Value::string(text))
     }
 
     fn word(&mut self, word: &[u8], value: Value) -> Result<Value, Fail> {
@@ -732,7 +734,7 @@ impl Parser<'_> {
     }
 
     fn stamped(&mut self, text: String) -> Value {
-        let stamp = Value::String(Rc::new(text));
+        let stamp = Value::string(text);
         self.stamps.push(stamp.clone());
         stamp
     }
@@ -757,11 +759,11 @@ struct Frame {
 impl Frame {
     fn of(value: &Value) -> Option<Self> {
         let (keys, items): (Option<Vec<Value>>, Vec<Value>) = match value {
-            Value::Table(table) => {
-                let (keys, items) = table.entries().map(|(key, item)| (key.clone(), item.clone())).unzip();
+            Value::Table(stamp, table) => {
+                let (keys, items) = table.at(*stamp).entries().map(|(key, item)| (key.clone(), item.clone())).unzip();
                 (Some(keys), items)
             }
-            Value::Vector(vector) if vector.is_any() => (None, vector.values().collect()),
+            Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => (None, vector.at(*stamp).values().collect()),
             _ => return None,
         };
         Some(Self { keys, done: Vec::with_capacity(items.len()), items, at: 0 })
@@ -774,18 +776,18 @@ impl Frame {
                 for (key, value) in keys.into_iter().zip(self.done) {
                     table.insert(key, value).expect("a key read back is a key");
                 }
-                Value::Table(Rc::new(table))
+                Value::table(table)
             }
-            None => Value::Vector(Rc::new(Vector::of_any(self.done))),
+            None => Value::vector(Vector::of_any(self.done)),
         }
     }
 }
 
 pub(crate) fn dated(document: &Value, stamps: &Value, records: &Value) -> Result<Value, Fault> {
-    let found: HashMap<*const String, &Value> = items(stamps)
+    let found: HashMap<*const Stamped<String>, &Value> = items(stamps)
         .zip(items(records))
         .filter_map(|(stamp, record)| match stamp {
-            Value::String(text) => Some((Rc::as_ptr(text), record)),
+            Value::String(_, text) => Some((Rc::as_ptr(text), record)),
             _ => None,
         })
         .collect();
@@ -803,7 +805,7 @@ pub(crate) fn dated(document: &Value, stamps: &Value, records: &Value) -> Result
         };
         frame.at += 1;
         match &item {
-            Value::String(text) if found.contains_key(&Rc::as_ptr(text)) => {
+            Value::String(_, text) if found.contains_key(&Rc::as_ptr(text)) => {
                 frame.done.push(found[&Rc::as_ptr(text)].clone());
             }
             _ => match Frame::of(&item) {
@@ -831,10 +833,10 @@ fn below(value: &Value) -> Vec<Value> {
         Value::Record(record) if time_of(value).is_none() => {
             record.entries().map(|(_, value)| value.into_owned()).collect()
         }
-        Value::Table(table) => table.values().cloned().collect(),
+        Value::Table(stamp, table) => table.at(*stamp).values().cloned().collect(),
         Value::Cons(_) => items(value).cloned().collect(),
-        Value::Vector(vector) if vector.is_any() => vector.values().collect(),
-        Value::Set(set) => set.keys().cloned().collect(),
+        Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => vector.at(*stamp).values().collect(),
+        Value::Set(stamp, set) => set.at(*stamp).keys().cloned().collect(),
         _ => Vec::new(),
     }
 }
@@ -866,7 +868,7 @@ enum Kind {
 }
 
 fn is_tabular(value: &Value) -> bool {
-    matches!(value, Value::Table(_)) || matches!(value, Value::Record(_)) && time_of(value).is_none()
+    matches!(value, Value::Table(..)) || matches!(value, Value::Record(_)) && time_of(value).is_none()
 }
 
 fn kind(value: &Value) -> Kind {
@@ -874,8 +876,8 @@ fn kind(value: &Value) -> Kind {
         return Kind::Section;
     }
     let elements = match value {
-        Value::Cons(_) | Value::Set(_) => below(value),
-        Value::Vector(vector) if vector.is_any() => below(value),
+        Value::Cons(_) | Value::Set(..) => below(value),
+        Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => below(value),
         _ => return Kind::Plain,
     };
     if !elements.is_empty() && elements.iter().all(is_tabular) { Kind::Sections } else { Kind::Plain }
@@ -889,7 +891,7 @@ enum Task {
 
 struct Writer {
     out: String,
-    stamps: HashMap<*const Record, Rc<String>>,
+    stamps: HashMap<*const Record, String>,
     path: Vec<Rc<str>>,
 }
 
@@ -903,11 +905,11 @@ struct Section {
 pub(crate) fn string(value: &Value, times: &Value, texts: &Value) -> Result<Value, Fault> {
     let mut stamps = HashMap::new();
     for (time, text) in items(times).zip(items(texts)) {
-        let (Some(record), Value::String(text)) = (time_of(time), text) else { continue };
+        let (Some(record), Some(text)) = (time_of(time), text.as_text()) else { continue };
         if text.starts_with(['+', '-']) {
             return Err(Fault::NotATomlDate(culprit(time)));
         }
-        stamps.insert(Rc::as_ptr(record), Rc::clone(text));
+        stamps.insert(Rc::as_ptr(record), text.to_owned());
     }
     if !is_tabular(value) {
         return Err(Fault::NotA(culprit(":table"), culprit(value)));
@@ -918,25 +920,25 @@ pub(crate) fn string(value: &Value, times: &Value, texts: &Value) -> Result<Valu
         budget::tick()?;
         writer.section(section, &mut sections)?;
     }
-    Ok(Value::String(Rc::new(writer.out)))
+    Ok(Value::string(writer.out))
 }
 
 fn entries(value: &Value) -> Result<Vec<(Rc<str>, Value)>, Fault> {
     if let Value::Record(record) = value {
         return Ok(record.entries().map(|(field, value)| (Rc::from(field.name()), value.into_owned())).collect());
     }
-    let Value::Table(table) = value else { unreachable!("a section is a table or record") };
+    let Some(table) = value.as_table() else { unreachable!("a section is a table or record") };
     let mut names = HashSet::new();
-    let named = table.keys().any(|key| !matches!(key, Value::String(_)));
+    let named = table.keys().any(|key| !matches!(key, Value::String(..)));
     let mut entries = Vec::with_capacity(table.length());
     for (key, value) in table.entries() {
         let name: Rc<str> = match key {
-            Value::String(text) => text.as_str().into(),
+            Value::String(stamp, text) => (&*text.text(*stamp)).into(),
             Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().into(),
             _ => return Err(Fault::NotATomlKey(culprit(key))),
         };
         if named && !names.insert(Rc::clone(&name)) {
-            return Err(Fault::KeyTwice(culprit(Value::String(Rc::new(name.to_string())))));
+            return Err(Fault::KeyTwice(culprit(Value::string(name.to_string()))));
         }
         entries.push((name, value.clone()));
     }
@@ -1013,9 +1015,9 @@ impl Writer {
             Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => {
                 write_digits(value, &mut self.out).expect(WRITTEN);
             }
-            Value::String(text) => quoted(&mut self.out, text),
+            Value::String(stamp, text) => quoted(&mut self.out, &text.text(*stamp)),
             Value::Symbol(symbol) | Value::Keyword(symbol) => quoted(&mut self.out, symbol.name()),
-            Value::Table(_) | Value::Record(_) => {
+            Value::Table(..) | Value::Record(_) => {
                 let entries = entries(value)?;
                 if entries.is_empty() {
                     self.out.push_str("{}");
@@ -1032,11 +1034,12 @@ impl Writer {
                     }
                 }
             }
-            Value::Cons(_) | Value::Set(_) | Value::Vector(_) => {
+            Value::Cons(_) | Value::Set(..) | Value::Vector(..) => {
                 self.out.push('[');
                 tasks.push(Task::Text("]"));
                 let elements = match value {
-                    Value::Vector(vector) if !vector.is_any() => vector.values().collect(),
+                    Value::Vector(stamp, vector) if !vector.at(*stamp).is_any() => vector.at(*stamp).values().collect(),
+
                     _ => below(value),
                 };
                 for (at, element) in elements.into_iter().enumerate().rev() {

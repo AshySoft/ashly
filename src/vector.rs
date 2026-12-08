@@ -11,6 +11,7 @@ use crate::error::{Fault, Position};
 use crate::numbers::{Precision, float, integer, number, precision, single, whole, word};
 use crate::printer::{culprit, grouped};
 use crate::record::{Record, Type, Written, inlined};
+use crate::stamps::{Stamped, View};
 use crate::value::{Float, Float32, Pending, Symbols, Value, dismantle, set_aside};
 
 const LEAF: usize = 8192;
@@ -918,7 +919,7 @@ pub(crate) fn made(elements: &[Value]) -> Result<Value, Fault> {
         }
         vector.push(value)?;
     }
-    Ok(Value::Vector(Rc::new(vector)))
+    Ok(Value::vector(vector))
 }
 
 fn records(made_as: &Rc<Type>, records: &[Value]) -> Result<Value, Fault> {
@@ -928,7 +929,7 @@ fn records(made_as: &Rc<Type>, records: &[Value]) -> Result<Value, Fault> {
     if let Some(other) = records.iter().find(|record| inlined(record, made_as).is_err()) {
         return Err(Fault::Mixed(culprit(other)));
     }
-    Vector::of(&Item::Record(Rc::clone(made_as)), records).map(|vector| Value::Vector(Rc::new(vector)))
+    Vector::of(&Item::Record(Rc::clone(made_as)), records).map(Value::vector)
 }
 
 pub(crate) fn vector(name: &Value, elements: &Value, symbols: &Symbols) -> Result<Value, Fault> {
@@ -937,7 +938,7 @@ pub(crate) fn vector(name: &Value, elements: &Value, symbols: &Symbols) -> Resul
     for element in items(elements) {
         vector.push(element)?;
     }
-    Ok(Value::Vector(Rc::new(vector)))
+    Ok(Value::vector(vector))
 }
 
 pub(crate) fn filled(name: &Value, count: &Value, value: &Value, symbols: &Symbols) -> Result<Value, Fault> {
@@ -951,7 +952,7 @@ pub(crate) fn filled(name: &Value, count: &Value, value: &Value, symbols: &Symbo
             Vector::repeated(item, &bytes, count)
         }
     };
-    Ok(Value::Vector(Rc::new(vector.ok_or(Fault::VectorTooLong)?)))
+    Ok(Value::vector(vector.ok_or(Fault::VectorTooLong)?))
 }
 
 fn within(index: &Value, length: usize) -> Result<Option<usize>, Fault> {
@@ -975,49 +976,55 @@ pub(crate) fn element(vector: &Vector, index: &Value) -> Result<Value, Fault> {
     Ok(vector.get(place).expect("a place is within its vector"))
 }
 
-pub(crate) fn put_element(vector: &mut Rc<Vector>, index: &Value, value: &Value) -> Result<(), Fault> {
-    if vector.is_any() {
-        let place = place(vector, index)?;
-        Rc::make_mut(vector).set(place, value.clone());
+pub(crate) fn put_element(
+    stamp: &mut u32,
+    vector: &mut Rc<Stamped<Vector>>,
+    index: &Value,
+    value: &Value,
+) -> Result<(), Fault> {
+    let (item, length) = {
+        let held = vector.at(*stamp);
+        (held.item.clone(), held.length())
+    };
+    if let Item::Any = item {
+        let place = position(index, length)?;
+        Stamped::changed(stamp, vector).set(place, value.clone());
         return Ok(());
     }
-    if let Value::Vector(other) = value {
-        let other = alike(other, &vector.item)?;
-        return put_elements(vector, index, &other);
+    if let Some(other) = value.as_vector() {
+        let other = alike(&other, &item)?;
+        return put_elements(stamp, vector, index, &other);
     }
-    let place = place(vector, index)?;
-    let bytes = vector.item.write(value)?;
-    let start = place * vector.item.bytes();
-    Rc::make_mut(vector).bytes_tree_mut().put(start, &bytes);
+    let place = position(index, length)?;
+    let bytes = item.write(value)?;
+    let start = place * item.bytes();
+    Stamped::changed(stamp, vector).bytes_tree_mut().put(start, &bytes);
     Ok(())
 }
 
-fn put_elements(vector: &mut Rc<Vector>, index: &Value, other: &Vector) -> Result<(), Fault> {
-    let length = vector.length();
+fn put_elements(stamp: &mut u32, vector: &mut Rc<Stamped<Vector>>, index: &Value, other: &Vector) -> Result<(), Fault> {
+    let length = vector.at(*stamp).length();
     let start = usize::try_from(whole(index)?).ok().filter(|&start| start <= length);
     let start = start.ok_or_else(|| Fault::NoElement(culprit(index)))?;
     if other.length() > length - start {
         return Err(Fault::NoElement(culprit(grouped(length))));
     }
     budget::spend_count(other.length())?;
-    Rc::make_mut(vector).put_all(start, other);
+    Stamped::changed(stamp, vector).put_all(start, other);
     Ok(())
 }
 
-pub(crate) fn alike(other: &Rc<Vector>, item: &Item) -> Result<Rc<Vector>, Fault> {
+pub(crate) fn alike(other: &Vector, item: &Item) -> Result<Vector, Fault> {
     if other.item == *item {
-        return Ok(Rc::clone(other));
+        return Ok(other.clone());
     }
     let mut made = Vector::new(item.clone());
     other.values().try_for_each(|value| made.push(&value))?;
-    Ok(Rc::new(made))
+    Ok(made)
 }
 
-pub(crate) fn of(value: &Value) -> Result<&Rc<Vector>, Fault> {
-    match value {
-        Value::Vector(vector) => Ok(vector),
-        _ => Err(Fault::NotAVector(culprit(value))),
-    }
+pub(crate) fn of(value: &Value) -> Result<View<'_, Vector>, Fault> {
+    value.as_vector().ok_or_else(|| Fault::NotAVector(culprit(value)))
 }
 
 fn zeros() -> Rc<[u8; LEAF]> {

@@ -51,6 +51,7 @@ mod sets;
 mod sleep;
 mod sort;
 mod stack;
+mod stamps;
 mod standard;
 mod strings;
 mod system;

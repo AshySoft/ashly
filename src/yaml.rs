@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
-use std::rc::Rc;
 
 use saphyr_parser::{Event, Marker, Parser, ScalarStyle, Span, Tag};
 
@@ -14,7 +13,7 @@ use crate::printer::{culprit, write_digits};
 use crate::table::Table;
 use crate::value::{Float, Value};
 use crate::vector::Vector;
-use crate::writing::pieces;
+use crate::writing::data_of;
 
 const WRITTEN: &str = "a string takes every write";
 const CORE: &str = "tag:yaml.org,2002:";
@@ -76,7 +75,8 @@ impl Wrong {
 }
 
 pub(crate) fn parse(text: &Value) -> Result<Value, Fault> {
-    let pieces = pieces(text)?;
+    let held = data_of(text)?;
+    let pieces = held.pieces();
     let bytes: Cow<'_, [u8]> =
         if let [piece] = pieces[..] { Cow::Borrowed(piece) } else { Cow::Owned(pieces.concat()) };
     let text = str::from_utf8(&bytes).map_err(|error| {
@@ -176,7 +176,7 @@ impl Builder {
                 return Ok(None);
             }
             Event::SequenceEnd | Event::MappingEnd => match self.open.pop().expect("a node is open") {
-                Open::Sequence(items, anchor) => (Value::Vector(Rc::new(Vector::of_any(items))), anchor),
+                Open::Sequence(items, anchor) => (Value::vector(Vector::of_any(items)), anchor),
                 Open::Mapping(mapping) => (*mapping).made()?,
             },
             Event::Alias(anchor) => (self.anchors.get(&anchor).cloned().ok_or(Wrong::At(at))?, 0),
@@ -215,16 +215,16 @@ impl Builder {
 impl Mapping {
     fn merge(&mut self, value: &Value, at: Marker) -> Result<(), Wrong> {
         if self.merged.is_some() {
-            return Err(Wrong::Fault(Fault::KeyTwice(culprit(Value::String(Rc::new("<<".to_owned()))))));
+            return Err(Wrong::Fault(Fault::KeyTwice(culprit(Value::string("<<".to_owned())))));
         }
         let sources: Vec<Value> = match value {
-            Value::Table(_) => vec![value.clone()],
-            Value::Vector(vector) if vector.is_any() => vector.values().collect(),
+            Value::Table(..) => vec![value.clone()],
+            Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => vector.at(*stamp).values().collect(),
             _ => return Err(Wrong::At(at)),
         };
         let mut merged = Table::sized(0);
         for source in sources {
-            let Value::Table(source) = source else { return Err(Wrong::At(at)) };
+            let Some(source) = source.as_table() else { return Err(Wrong::At(at)) };
             for (key, value) in source.entries() {
                 if merged.get(key).map_err(Wrong::Fault)?.is_none() {
                     merged.insert(key.clone(), value.clone()).map_err(Wrong::Fault)?;
@@ -236,16 +236,16 @@ impl Mapping {
     }
 
     fn made(self) -> Result<(Value, usize), Wrong> {
-        let Some(mut table) = self.merged else { return Ok((Value::Table(Rc::new(self.own)), self.anchor)) };
+        let Some(mut table) = self.merged else { return Ok((Value::table(self.own), self.anchor)) };
         for (key, value) in self.own.entries() {
             table.insert(key.clone(), value.clone()).map_err(Wrong::Fault)?;
         }
-        Ok((Value::Table(Rc::new(table)), self.anchor))
+        Ok((Value::table(table), self.anchor))
     }
 }
 
 fn scalar(text: &str, style: ScalarStyle, tag: Option<&Tag>, at: Marker) -> Result<Value, Wrong> {
-    let string = || Value::String(Rc::new(text.to_owned()));
+    let string = || Value::string(text.to_owned());
     let Some(tag) = tag else {
         return if style == ScalarStyle::Plain { resolved(text) } else { Ok(string()) };
     };
@@ -339,7 +339,7 @@ fn resolved(text: &str) -> Result<Value, Wrong> {
     if let Some(value) = boolean(text) {
         return Ok(value);
     }
-    integer(text).or_else(|| float(text)).unwrap_or_else(|| Ok(Value::String(Rc::new(text.to_owned()))))
+    integer(text).or_else(|| float(text)).unwrap_or_else(|| Ok(Value::string(text.to_owned())))
 }
 
 impl Stream {
@@ -432,18 +432,18 @@ pub(crate) fn string(value: &Value) -> Result<Value, Fault> {
             Task::Node(value, indent, spot) => node(&mut out, &mut tasks, &value, indent, spot)?,
         }
     }
-    Ok(Value::String(Rc::new(out)))
+    Ok(Value::string(out))
 }
 
 fn node(out: &mut String, tasks: &mut Vec<Task>, value: &Value, indent: usize, spot: Spot) -> Result<(), Fault> {
     let entries = match value {
-        Value::Table(_) | Value::Record(_) => Some(entries(value)?),
+        Value::Table(..) | Value::Record(_) => Some(entries(value)?),
         _ => None,
     };
     let items = match value {
         Value::Cons(_) => Some(items(value).cloned().collect::<Vec<_>>()),
-        Value::Vector(vector) => Some(vector.values().collect()),
-        Value::Set(set) => Some(set.keys().cloned().collect()),
+        Value::Vector(stamp, vector) => Some(vector.at(*stamp).values().collect()),
+        Value::Set(stamp, set) => Some(set.at(*stamp).keys().cloned().collect()),
         _ => None,
     };
     let empty = entries.as_ref().is_some_and(Vec::is_empty) || items.as_ref().is_some_and(Vec::is_empty);
@@ -507,14 +507,14 @@ fn entries(value: &Value) -> Result<Vec<(String, Value)>, Fault> {
             })
             .collect());
     }
-    let Value::Table(table) = value else { unreachable!("a mapping is a table or a record") };
+    let Some(table) = value.as_table() else { unreachable!("a mapping is a table or a record") };
     let mut names = HashSet::new();
     let named = table.keys().any(|key| matches!(key, Value::Symbol(_) | Value::Keyword(_)));
     let mut entries = Vec::with_capacity(table.length());
     for (key, value) in table.entries() {
         let mut written = String::new();
         match key {
-            Value::String(name) => text(&mut written, name),
+            Value::String(stamp, name) => text(&mut written, &name.text(*stamp)),
             Value::Symbol(symbol) | Value::Keyword(symbol) => text(&mut written, symbol.name()),
             Value::Integer(_)
             | Value::Big(_)
@@ -527,14 +527,14 @@ fn entries(value: &Value) -> Result<Vec<(String, Value)>, Fault> {
             }
             _ => return Err(Fault::NotAYamlKey(culprit(key))),
         }
-        if named && matches!(key, Value::String(_) | Value::Symbol(_) | Value::Keyword(_)) {
+        if named && matches!(key, Value::String(..) | Value::Symbol(_) | Value::Keyword(_)) {
             let name = match key {
-                Value::String(name) => name.to_string(),
+                Value::String(stamp, name) => name.text(*stamp).to_owned(),
                 Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().to_owned(),
                 _ => unreachable!("a key named by text"),
             };
             if !names.insert(name.clone()) {
-                return Err(Fault::KeyTwice(culprit(Value::String(Rc::new(name)))));
+                return Err(Fault::KeyTwice(culprit(Value::string(name))));
             }
         }
         entries.push((written, value.clone()));
@@ -550,7 +550,7 @@ fn scalar_text(out: &mut String, value: &Value) -> Result<(), Fault> {
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => {
             write_digits(value, out).expect(WRITTEN);
         }
-        Value::String(name) => text(out, name),
+        Value::String(stamp, name) => text(out, &name.text(*stamp)),
         Value::Symbol(symbol) | Value::Keyword(symbol) => text(out, symbol.name()),
         _ => return Err(Fault::NotAYamlValue(culprit(value))),
     }
@@ -565,7 +565,7 @@ fn plain(text: &str) -> bool {
     let Some(first) = text.chars().next() else { return false };
     let older = ["y", "n", "yes", "no", "on", "off"].iter().any(|word| text.eq_ignore_ascii_case(word));
     !older
-        && matches!(resolved(text), Ok(Value::String(_)))
+        && matches!(resolved(text), Ok(Value::String(..)))
         && !"-?:,[]{}#&*!|>'\"%@` ".contains(first)
         && !text.starts_with("...")
         && !text.ends_with([' ', ':'])

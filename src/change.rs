@@ -115,22 +115,22 @@ fn computed_inside(
 }
 
 fn is_vector(value: &Value) -> bool {
-    matches!(value, Value::Vector(_))
+    matches!(value, Value::Vector(..))
 }
 
 fn change(builtin: Builtin, arguments: &mut [Value], symbols: &mut Symbols) -> Option<Result<(), Fault>> {
     Some(match (builtin, arguments) {
         (Builtin::Put, [holder, key, value]) => put(holder, key, value, symbols),
         (Builtin::Put, [holder, keys @ .., value]) if keys.len() > 1 => put_along(holder, keys, value, symbols),
-        (Builtin::PutNth, [Value::Vector(vector), index, value]) => put_element(vector, index, value),
+        (Builtin::PutNth, [Value::Vector(stamp, vector), index, value]) => put_element(stamp, vector, index, value),
         (Builtin::PutNth, [list, index, value]) => put_nth(list, index, value),
-        (Builtin::With, [Value::Table(table), others @ ..]) => take_all(table, others),
+        (Builtin::With, [Value::Table(stamp, table), others @ ..]) => take_all(stamp, table, others),
         (Builtin::With, [Value::Record(record), tables @ ..]) => put_fields(record, tables, symbols),
-        (Builtin::Without, [Value::Set(set), members @ ..]) => sets::drop_members(set, members),
-        (Builtin::Only, [Value::Set(set), members @ ..]) => sets::keep_members(set, members),
-        (Builtin::Union, [Value::Set(set), others @ ..]) => sets::unite(set, others),
-        (Builtin::Intersection, [Value::Set(set), others @ ..]) => sets::intersect(set, others),
-        (Builtin::Difference, [Value::Set(set), others @ ..]) => sets::subtract(set, others),
+        (Builtin::Without, [Value::Set(stamp, set), members @ ..]) => sets::drop_members(stamp, set, members),
+        (Builtin::Only, [Value::Set(stamp, set), members @ ..]) => sets::keep_members(stamp, set, members),
+        (Builtin::Union, [Value::Set(stamp, set), others @ ..]) => sets::unite(stamp, set, others),
+        (Builtin::Intersection, [Value::Set(stamp, set), others @ ..]) => sets::intersect(stamp, set, others),
+        (Builtin::Difference, [Value::Set(stamp, set), others @ ..]) => sets::subtract(stamp, set, others),
         (Builtin::Append, [collection, values @ ..]) => append(collection, values, 0),
         (Builtin::AppendAll(spread), [collection, values @ ..]) => append(collection, values, spread),
         (Builtin::List, elements @ [_, ..]) => {

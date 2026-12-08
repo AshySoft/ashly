@@ -203,13 +203,13 @@ fn answer(interpreter: &mut Interpreter, session: &RefCell<Session>, request: &s
         return ("(:error -1 \"malformed request\")".to_owned(), None);
     };
     let mut compiled = None;
-    let text = |at: usize| parts.get(at).and_then(HostValue::as_str);
-    let module = text(2).map(|given| named(interpreter, given));
+    let text = |at: usize| parts.get(at).and_then(|part| part.as_str().map(|text| text.to_owned()));
+    let module = text(2).map(|given| named(interpreter, &given));
     let module = module.as_deref();
     let number =
         |at: usize| parts.get(at).and_then(HostValue::as_integer).and_then(|number| u32::try_from(number).ok());
     let answered = match (kind, parts.len()) {
-        ("entry", 3) => text(2).map(|entry| entered(interpreter, session, entry)),
+        ("entry", 3) => text(2).map(|entry| entered(interpreter, session, &entry)),
         ("clear", 2) => {
             interpreter.clear_history();
             session.borrow_mut().error = None;
@@ -217,26 +217,27 @@ fn answer(interpreter: &mut Interpreter, session: &RefCell<Session>, request: &s
         }
         ("in-module", 3) => module.map(|module| switched(interpreter, module)),
         ("load", 3) => text(2).map(|file| {
-            compiled = Some((id, interpreter.module_of(file)));
-            loaded(interpreter, file)
+            compiled = Some((id, interpreter.module_of(&file)));
+            loaded(interpreter, &file)
         }),
         ("compile", 6) => match (module, number(3), number(4), text(5)) {
             (Some(module), Some(line), Some(column), Some(text)) => {
                 compiled = Some((id, module.to_owned()));
-                Some(printed(interpreter.load_at(module, line, column, text).map_err(|error| error.to_string())))
+                Some(printed(interpreter.load_at(module, line, column, &text).map_err(|error| error.to_string())))
             }
             _ => None,
         },
-        ("definitions", 4) => module.zip(text(3)).map(|(module, name)| defined(interpreter, module, name)),
-        ("signature", 4) => module.zip(text(3)).map(|(module, name)| shaped(interpreter, module, name)),
-        ("macro-p", 4) => module.zip(text(3)).map(|(module, form)| match interpreter.is_macro_call(module, form) {
+        ("definitions", 4) => module.zip(text(3)).map(|(module, name)| defined(interpreter, module, &name)),
+        ("signature", 4) => module.zip(text(3)).map(|(module, name)| shaped(interpreter, module, &name)),
+        ("macro-p", 4) => module.zip(text(3)).map(|(module, form)| match interpreter.is_macro_call(module, &form) {
             Ok(called) => Ok((if called { "t" } else { "()" }).to_owned()),
             Err(error) => Err(error.message()),
         }),
-        ("expand", 4) => module.zip(text(3)).map(|(module, form)| expanded(interpreter, module, form)),
+        ("expand", 4) => module.zip(text(3)).map(|(module, form)| expanded(interpreter, module, &form)),
         ("completions", 3) => module.map(|module| completed(interpreter, module)),
         ("test", 3..) => {
-            let names = parts[3..].iter().map(|name| name.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>();
+            let names =
+                parts[3..].iter().map(|name| name.as_str().map(|name| name.to_owned())).collect::<Option<Vec<_>>>();
             module.zip(names).map(|(module, names)| {
                 interpreter.set_debugging(false);
                 let tested = tested(interpreter, module, &names);
@@ -245,11 +246,11 @@ fn answer(interpreter: &mut Interpreter, session: &RefCell<Session>, request: &s
             })
         }
         ("source", 3) => {
-            text(2).map(|module| core_text(module).map(quoted).ok_or_else(|| format!("no module of core's: {module}")))
+            text(2).map(|module| core_text(&module).map(quoted).ok_or_else(|| format!("no module of core's: {module}")))
         }
         ("inspect", 6) => match (module, number(3), number(4), text(5)) {
             (Some(module), Some(line), Some(column), Some(text)) => {
-                let value = interpreter.load_at(module, line, column, text).map_err(|error| error.to_string());
+                let value = interpreter.load_at(module, line, column, &text).map_err(|error| error.to_string());
                 Some(value.and_then(|value| opened(interpreter, session, &Part::Value(value))))
             }
             _ => None,
@@ -308,7 +309,7 @@ fn debugged(interpreter: &mut Interpreter, session: &RefCell<Session>, level: us
     let Some(kind) = kind.strip_prefix("debug-") else { return Debugged::Other };
     let number =
         |at: usize| parts.get(at).and_then(HostValue::as_integer).and_then(|number| usize::try_from(number).ok());
-    let text = |at: usize| parts.get(at).and_then(HostValue::as_str);
+    let text = |at: usize| parts.get(at).and_then(|part| part.as_str().map(|text| text.to_owned()));
     match (kind, parts.len()) {
         ("quit", 2) => return Debugged::Quit(id),
         _ if number(2) != Some(level) => return Debugged::Answer(replied(id, None)),
@@ -323,10 +324,10 @@ fn debugged(interpreter: &mut Interpreter, session: &RefCell<Session>, level: us
         }),
         ("frame", 4, Some(frame)) => Some(Ok(details(interpreter, level, frame))),
         ("eval", 5, Some(frame)) => {
-            text(4).map(|text| ran(interpreter, level, frame, text).map(|value| quoted(&Shown(&value).to_string())))
+            text(4).map(|text| ran(interpreter, level, frame, &text).map(|value| quoted(&Shown(&value).to_string())))
         }
         ("inspect", 5, Some(frame)) => text(4).map(|text| {
-            let value = ran(interpreter, level, frame, text)?;
+            let value = ran(interpreter, level, frame, &text)?;
             opened(interpreter, session, &Part::Value(value))
         }),
         ("inspect-variable", 5, Some(frame)) => {
@@ -337,9 +338,9 @@ fn debugged(interpreter: &mut Interpreter, session: &RefCell<Session>, level: us
         ("inspect-error", 3, _) => {
             interpreter.debug_error_value(level).map(|value| opened(interpreter, session, &Part::Value(value)))
         }
-        ("restart", 4 | 5, _) => return restarted(interpreter, level, id, number(3), text(4)),
+        ("restart", 4 | 5, _) => return restarted(interpreter, level, id, number(3), text(4).as_deref()),
         ("retry", 4, Some(frame)) if retries[frame] => return Debugged::Restart(id, Restart::RetryFrame(frame)),
-        ("return", 5, Some(frame)) => match text(4).map(|text| ran(interpreter, level, frame, text)) {
+        ("return", 5, Some(frame)) => match text(4).map(|text| ran(interpreter, level, frame, &text)) {
             Some(Ok(value)) => return Debugged::Restart(id, Restart::Return(frame, value)),
             Some(Err(error)) => Some(Err(error)),
             None => None,

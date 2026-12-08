@@ -1,5 +1,4 @@
 use std::iter;
-use std::rc::Rc;
 
 use multiversion::multiversion;
 
@@ -9,6 +8,7 @@ use crate::builtins::{Builtin, Lanes, OPERAND, Operator, compute, float_step};
 use crate::error::Fault;
 use crate::numbers::{Precision, float, number, precision, single, step, word};
 use crate::printer::culprit;
+use crate::stamps::View;
 use crate::value::{Float, Float32, Symbol, Symbols, Value};
 use crate::vector::{Element, Item, Vector};
 
@@ -22,7 +22,7 @@ pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value])
     let operands: Vec<&Value> = identity.iter().chain(arguments).collect();
     let kind = widest(arguments);
     if let Some(fused) = fused(operator, &operands, length, kind) {
-        return Ok(Value::Vector(Rc::new(fused)));
+        return Ok(Value::vector(fused));
     }
     let result = if kind == Precision::Single {
         Vector::of_singles(&floats(operator, name, kind, &operands, length)?)
@@ -35,7 +35,7 @@ pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value])
             None => exact(operator, name, &operands, length, element)?,
         }
     };
-    Ok(Value::Vector(Rc::new(result)))
+    Ok(Value::vector(result))
 }
 
 pub(crate) fn each(
@@ -53,7 +53,7 @@ pub(crate) fn each(
     let element = element(lanes, arguments);
     let mut row = arguments.to_vec();
     if length == 0 {
-        row.iter_mut().filter(|value| matches!(value, Value::Vector(_))).for_each(|value| *value = Value::Integer(1));
+        row.iter_mut().filter(|value| matches!(value, Value::Vector(..))).for_each(|value| *value = Value::Integer(1));
         if let Some(kind) = compute(builtin, name, &row, symbols).err().filter(of_call) {
             return Err(kind);
         }
@@ -69,7 +69,7 @@ pub(crate) fn each(
             _ => results.push(&result)?,
         }
     }
-    Ok(Value::Vector(Rc::new(results)))
+    Ok(Value::vector(results))
 }
 
 fn of_call(kind: &Fault) -> bool {
@@ -104,7 +104,7 @@ fn element(lanes: Lanes, arguments: &[Value]) -> Element {
 
 pub(crate) fn rows(values: &Value) -> Result<Value, Fault> {
     let values: Vec<Value> = items(values).cloned().collect();
-    if let Some(any) = values.iter().find(|value| matches!(value, Value::Vector(vector) if vector.is_any())) {
+    if let Some(any) = values.iter().find(|value| value.as_vector().is_some_and(|vector| vector.is_any())) {
         return Err(Fault::NotANumber(culprit(any)));
     }
     let rows = (0..length(&values)?).map(|at| {
@@ -120,7 +120,7 @@ fn is_lane(value: &Value) -> bool {
 
 fn held(value: &Value) -> Option<Element> {
     match value {
-        Value::Vector(vector) => vector.element(),
+        Value::Vector(stamp, vector) => vector.at(*stamp).element(),
         _ => None,
     }
 }
@@ -130,7 +130,7 @@ pub(crate) fn is_numbers(value: &Value) -> bool {
 }
 
 fn is_records(value: &Value) -> bool {
-    matches!(value, Value::Vector(vector) if vector.element().is_none())
+    value.as_vector().is_some_and(|vector| vector.element().is_none())
 }
 
 fn widest(values: &[Value]) -> Precision {
@@ -144,7 +144,7 @@ fn widest(values: &[Value]) -> Precision {
 fn length(values: &[Value]) -> Result<usize, Fault> {
     let mut length = None;
     for value in values {
-        let Value::Vector(vector) = value else { continue };
+        let Some(vector) = value.as_vector() else { continue };
         match *length.get_or_insert(vector.length()) {
             length if length != vector.length() => return Err(Fault::LengthsDiffer(length, vector.length())),
             _ => {}
@@ -158,7 +158,7 @@ fn length(values: &[Value]) -> Result<usize, Fault> {
 
 fn lane(value: &Value, at: usize) -> Value {
     match value {
-        Value::Vector(vector) => vector.get(at).expect("vectors of one length have each position"),
+        Value::Vector(stamp, vector) => vector.at(*stamp).get(at).expect("vectors of one length have each position"),
         other => other.clone(),
     }
 }
@@ -171,10 +171,10 @@ fn floats(
     length: usize,
 ) -> Result<Vec<f64>, Fault> {
     let numbers = |operand: &Value| match operand {
-        Value::Vector(vector) if kind == Precision::Single => {
-            Ok(vector.singles().expect(OPERAND).into_iter().map(f64::from).collect())
+        Value::Vector(stamp, vector) if kind == Precision::Single => {
+            Ok(vector.at(*stamp).singles().expect(OPERAND).into_iter().map(f64::from).collect())
         }
-        Value::Vector(vector) => Ok(vector.floats().expect(OPERAND)),
+        Value::Vector(stamp, vector) => Ok(vector.at(*stamp).floats().expect(OPERAND)),
         other => kind.of(other).map(|float| vec![float; length]),
     };
     let (first, others) = operands.split_first().expect(OPERAND);
@@ -189,7 +189,7 @@ fn floats(
 
 fn integers(operator: Operator, operands: &[&Value], length: usize) -> Option<Vec<i64>> {
     let numbers = |operand: &Value| match operand {
-        Value::Vector(vector) => vector.integers(),
+        Value::Vector(stamp, vector) => vector.at(*stamp).integers(),
         Value::Integer(integer) => Some(vec![*integer; length]),
         _ => None,
     };
@@ -326,15 +326,18 @@ where
     F: Fn(T) -> bool,
     S: Fn(Operator, T, T) -> (T, i64),
 {
-    let source = |operand: &'a Value| match operand {
-        Value::Vector(vector) => Some(Source::Lanes(vector)),
-        other => scalar(other).map(Source::Scalar),
+    let views: Vec<Option<View<'a, Vector>>> = operands.iter().map(|operand| operand.as_vector()).collect();
+    let source = |at: usize| match &views[at] {
+        Some(vector) => Some(Source::Lanes(vector)),
+        None => scalar(operands[at]).map(Source::Scalar),
     };
     let shape = (operator, length, element);
-    let [first, second, rest @ ..] = operands else { return None };
-    let mut sum = combined(kernel, shape, (source(first)?, source(second)?))?;
-    for operand in rest {
-        sum = combined(kernel, shape, (Source::Lanes(&sum), source(operand)?))?;
+    if operands.len() < 2 {
+        return None;
+    }
+    let mut sum = combined(kernel, shape, (source(0)?, source(1)?))?;
+    for at in 2..operands.len() {
+        sum = combined(kernel, shape, (Source::Lanes(&sum), source(at)?))?;
     }
     Some(sum)
 }

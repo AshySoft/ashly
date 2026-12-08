@@ -243,7 +243,7 @@ impl Target {
     pub(crate) fn name(&self) -> Option<&Rc<Local>> {
         match self {
             Self::Name(local) => Some(local),
-            Self::List(_) | Self::Vector(_) | Self::Table(_) => None,
+            Self::List(_) | Self::Vector(..) | Self::Table(..) => None,
         }
     }
 }
@@ -459,7 +459,7 @@ impl<'a> Analyzer<'a> {
         budget::spend(1).map_err(|fault| Box::new(fault.at(at)))?;
         let cell = match form {
             Value::Cons(cell) => cell,
-            Value::Table(table) => return self.table(table, at),
+            Value::Table(stamp, table) => return self.table(&table.at(*stamp), at),
             _ => return self.atom(form, at),
         };
         if let Some(marked) = marker(cell) {
@@ -528,10 +528,12 @@ impl<'a> Analyzer<'a> {
     fn place(&self, form: &Value, at: Position) -> Position {
         match form {
             Value::Cons(cell) if self.trusts(Rc::as_ptr(cell).cast()) => cell.position().unwrap_or(at),
-            Value::Table(table) | Value::Set(table) if self.trusts(Rc::as_ptr(table).cast()) => {
-                table.position.unwrap_or(at)
+            Value::Table(stamp, table) | Value::Set(stamp, table) if self.trusts(Rc::as_ptr(table).cast()) => {
+                table.at(*stamp).position.unwrap_or(at)
             }
-            Value::Vector(vector) if self.trusts(Rc::as_ptr(vector).cast()) => vector.position.unwrap_or(at),
+            Value::Vector(stamp, vector) if self.trusts(Rc::as_ptr(vector).cast()) => {
+                vector.at(*stamp).position.unwrap_or(at)
+            }
             _ => at,
         }
     }
@@ -585,7 +587,7 @@ impl<'a> Analyzer<'a> {
     fn written(&self, form: &Value) -> bool {
         match form {
             Value::Cons(cell) => self.trusts(Rc::as_ptr(cell).cast()),
-            Value::Table(table) => self.trusts(Rc::as_ptr(table).cast()),
+            Value::Table(_, table) => self.trusts(Rc::as_ptr(table).cast()),
             _ => self.trusted.is_empty(),
         }
     }
@@ -951,7 +953,7 @@ impl<'a> Analyzer<'a> {
     fn binding(&mut self, binding: &Value, at: Position, form: &'static str) -> Analysis<Binding> {
         let Some(&[target, value]) = written(binding).as_deref() else { return malformed(form, at) };
         let writing = self.written(binding);
-        if matches!(target, Value::Cons(_) | Value::Table(_) | Value::Vector(_)) {
+        if matches!(target, Value::Cons(_) | Value::Table(..) | Value::Vector(..)) {
             let value = self.form(value, at, Place::Inner)?;
             let outer = mem::replace(&mut self.writing, writing);
             let target = self.target(target, at, &mut HashSet::new());
@@ -1152,7 +1154,7 @@ impl<'a> Analyzer<'a> {
         let keywords = written.iter().position(|part| matches!(part, Value::Keyword(_))).unwrap_or(written.len());
         let (mut wanted, mut plain) = (Vec::new(), Vec::new());
         for &parameter in &written[..keywords] {
-            let Value::Vector(vector) = parameter else {
+            let Some(vector) = parameter.as_vector() else {
                 wanted.push(Wanted::Any);
                 plain.push(parameter.clone());
                 continue;
@@ -1408,7 +1410,7 @@ impl<'a> Analyzer<'a> {
         names: &mut HashSet<Symbol>,
     ) -> Analysis<(Held, Zero, Box<[Symbol]>)> {
         let Value::Cons(cell) = held else {
-            let at = if let Value::Vector(_) = held { self.place(held, at) } else { at };
+            let at = if let Value::Vector(..) = held { self.place(held, at) } else { at };
             let (held, zero) = self.held_one(held, at)?;
             return Ok((held, zero, Box::default()));
         };
@@ -1426,7 +1428,7 @@ impl<'a> Analyzer<'a> {
         let (count, (names, keywords)): (_, (Vec<_>, Vec<_>)) = match parts.as_slice() {
             [] => {
                 let kind = self.interpreter.symbols.vector_type(&item);
-                let zero = Value::Vector(Rc::new(Vector::new(item)));
+                let zero = Value::vector(Vector::new(item));
                 return Ok((Held::Value(Some(kind)), Some(constant(zero, at)), Box::default()));
             }
             [size @ (Value::Integer(_) | Value::Big(_))] => (refusing(size_of(size), at)?, Default::default()),
@@ -1558,9 +1560,11 @@ impl<'a> Analyzer<'a> {
         let (cell, splice) = match template {
             Value::Cons(cell) if marker(cell).is_some() => return fail(Fault::QuotedMarker(culprit(template)), at),
             Value::Cons(cell) => return self.template_list(cell, at, level),
-            Value::Table(table) => return self.template_table(template, table, at, level),
-            Value::Vector(vector) if vector.is_any() => return self.template_vector(template, vector, at, level),
-            Value::Set(set) => return self.template_set(template, set, at, level),
+            Value::Table(stamp, table) => return self.template_table(template, &table.at(*stamp), at, level),
+            Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => {
+                return self.template_vector(template, &vector.at(*stamp), at, level);
+            }
+            Value::Set(stamp, set) => return self.template_set(template, &set.at(*stamp), at, level),
             Value::Comma(cell) => (cell, false),
             Value::CommaAt(cell) => (cell, true),
             _ => return Ok(Template::Constant(template.clone())),
@@ -1686,8 +1690,8 @@ impl<'a> Analyzer<'a> {
     }
 
     fn target(&mut self, parameter: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Target> {
-        if let Value::Table(table) = parameter {
-            return self.table_pattern(table, at, names);
+        if let Value::Table(stamp, table) = parameter {
+            return self.table_pattern(&table.at(*stamp), at, names);
         }
         if let Value::Cons(cell) = parameter {
             if marker(cell).is_some() {
@@ -1698,8 +1702,8 @@ impl<'a> Analyzer<'a> {
             self.depth -= 1;
             return Ok(Target::List(parameters));
         }
-        if let Value::Vector(vector) = parameter {
-            return self.vector_pattern(vector, self.place(parameter, at), names);
+        if let Value::Vector(stamp, vector) = parameter {
+            return self.vector_pattern(&vector.at(*stamp), self.place(parameter, at), names);
         }
         let name = parameter_name(parameter, at, names)?;
         Ok(Target::Name(self.bound(name, at)))
@@ -1818,7 +1822,7 @@ fn table_kind(keys: Vec<Value>, values: Vec<Node>) -> Kind {
             _ => return Kind::Table(keys.into(), values.into()),
         }
     }
-    Kind::Constant(Value::Table(Rc::new(table)))
+    Kind::Constant(Value::table(table))
 }
 
 fn first(list: &Value) -> Option<&Value> {
@@ -1838,18 +1842,20 @@ fn unnamed(first: Option<&Value>) -> bool {
 
 fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
     let &[datum] = parts else { return malformed("quote", at) };
-    let mut pending = vec![(datum, at)];
+    let mut pending = vec![(datum.clone(), at)];
     while let Some((value, at)) = pending.pop() {
-        match value {
+        match &value {
             Value::Cons(cell) if marker(cell).is_some() => {
-                return fail(Fault::QuotedMarker(culprit(value)), cell.position().unwrap_or(at));
+                return fail(Fault::QuotedMarker(culprit(&value)), cell.position().unwrap_or(at));
             }
             Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
-                pending.extend([(&cell.rest, at), (&cell.first, at)]);
+                pending.extend([(cell.rest.clone(), at), (cell.first.clone(), at)]);
             }
-            Value::Table(table) => pending.extend(table.values().map(|value| (value, at))),
-            Value::Set(set) => pending.extend(set.keys().map(|member| (member, at))),
-            Value::Vector(vector) => pending.extend(vector.slots().into_iter().flatten().map(|value| (value, at))),
+            Value::Table(stamp, table) => pending.extend(table.at(*stamp).values().map(|value| (value.clone(), at))),
+            Value::Set(stamp, set) => pending.extend(set.at(*stamp).keys().map(|member| (member.clone(), at))),
+            Value::Vector(stamp, vector) => {
+                pending.extend(vector.at(*stamp).slots().into_iter().flatten().map(|value| (value.clone(), at)));
+            }
             _ => {}
         }
     }
@@ -1875,20 +1881,22 @@ pub(crate) fn items(list: &Value) -> impl Iterator<Item = &Value> {
 }
 
 fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*const ()>) {
-    let mut pending: Vec<&Value> = roots.into_iter().collect();
+    let mut pending: Vec<Value> = roots.into_iter().cloned().collect();
     while let Some(value) = pending.pop() {
-        match value {
+        match &value {
             Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
                 if reached.insert(Rc::as_ptr(cell).cast()) {
-                    pending.extend([&cell.first, &cell.rest]);
+                    pending.extend([cell.first.clone(), cell.rest.clone()]);
                 }
             }
-            Value::Table(table) if reached.insert(Rc::as_ptr(table).cast()) => {
-                pending.extend(table.values());
+            Value::Table(stamp, table) if reached.insert(Rc::as_ptr(table).cast()) => {
+                pending.extend(table.at(*stamp).values().cloned());
             }
-            Value::Set(set) if reached.insert(Rc::as_ptr(set).cast()) => pending.extend(set.keys()),
-            Value::Vector(vector) if reached.insert(Rc::as_ptr(vector).cast()) => {
-                pending.extend(vector.slots().into_iter().flatten());
+            Value::Set(stamp, set) if reached.insert(Rc::as_ptr(set).cast()) => {
+                pending.extend(set.at(*stamp).keys().cloned());
+            }
+            Value::Vector(stamp, vector) if reached.insert(Rc::as_ptr(vector).cast()) => {
+                pending.extend(vector.at(*stamp).slots().into_iter().flatten().cloned());
             }
             _ => {}
         }
@@ -2004,20 +2012,24 @@ fn is_called(cell: &Cons, operator: &str) -> bool {
 fn checked(expansion: &Value, trusted: &HashSet<*const ()>) -> Result<(), Fault> {
     let mut seen = HashSet::new();
     let mut new = |place: *const ()| !trusted.contains(&place) && seen.insert(place);
-    let mut pending = vec![expansion];
+    let mut pending = vec![expansion.clone()];
     while let Some(value) = pending.pop() {
-        match value {
+        match &value {
             Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) if new(Rc::as_ptr(cell).cast()) => {
-                pending.extend([&cell.first, &cell.rest]);
+                pending.extend([cell.first.clone(), cell.rest.clone()]);
             }
-            Value::Table(table) if new(Rc::as_ptr(table).cast()) => pending.extend(table.values()),
-            Value::Set(set) if new(Rc::as_ptr(set).cast()) => pending.extend(set.keys()),
-            Value::Vector(vector) if vector.is_any() && new(Rc::as_ptr(vector).cast()) => {
-                pending.extend(vector.slots().into_iter().flatten());
+            Value::Table(stamp, table) if new(Rc::as_ptr(table).cast()) => {
+                pending.extend(table.at(*stamp).values().cloned());
+            }
+            Value::Set(stamp, set) if new(Rc::as_ptr(set).cast()) => pending.extend(set.at(*stamp).keys().cloned()),
+            Value::Vector(stamp, vector) if vector.at(*stamp).is_any() && new(Rc::as_ptr(vector).cast()) => {
+                pending.extend(vector.at(*stamp).slots().into_iter().flatten().cloned());
             }
             Value::Function(_) => return Err(Fault::FunctionInCode),
-            Value::Record(_) => return Err(Fault::RecordInCode(culprit(value))),
-            Value::Vector(vector) if vector.is_records() => return Err(Fault::RecordInCode(culprit(value))),
+            Value::Record(_) => return Err(Fault::RecordInCode(culprit(&value))),
+            Value::Vector(stamp, vector) if vector.at(*stamp).is_records() => {
+                return Err(Fault::RecordInCode(culprit(&value)));
+            }
             _ => {}
         }
     }
@@ -2034,10 +2046,11 @@ fn core_zero(core: &str) -> Option<Value> {
     Some(match core {
         "int" => Value::Integer(0),
         "float" => Value::Float(Float::new(0.0)),
-        "string" => Value::String(Rc::default()),
+        "string" => Value::string(String::new()),
+
         "list" => Value::Empty,
-        "table" => Value::Table(Rc::new(Table::sized(0))),
-        "set" => Value::Set(Rc::new(Table::sized(0))),
+        "table" => Value::table(Table::sized(0)),
+        "set" => Value::set(Table::sized(0)),
         "boolean" => Value::False,
         _ => return None,
     })

@@ -9,6 +9,7 @@ use crate::error::Fault;
 use crate::mappings::gather;
 use crate::numbers::{is_integer, is_negative, minus, number, order, plus};
 use crate::printer::culprit;
+use crate::stamps::Stamped;
 use crate::value::{Function, Runs, Symbol, Value};
 
 pub(crate) const PLACE: usize = 3;
@@ -18,7 +19,7 @@ const END: &str = "end";
 pub(crate) type Place = [Value; PLACE];
 
 thread_local! {
-    static ASCII: [Rc<String>; 128] = array::from_fn(|code| Rc::new(char::from_u32(code as u32).into_iter().collect()));
+    static ASCII: [Rc<Stamped<String>>; 128] = array::from_fn(|code| Stamped::new(char::from_u32(code as u32).into_iter().collect()));
 }
 
 pub(crate) struct Walk {
@@ -52,14 +53,14 @@ pub(crate) fn start(walked: Value) -> Result<Place, Fault> {
     match walked {
         Value::Integer(end) => Ok([end.saturating_sub(1), 0, 1].map(Value::Integer)),
         Value::Big(_) => Ok([minus(&walked, &Value::Integer(1)), Value::Integer(0), Value::Integer(1)]),
-        Value::Table(ref table) if table.flat().is_none() => {
-            Ok([Value::Table(Rc::new(table.ordered())), Value::Integer(0), Value::Empty])
+        Value::Table(stamp, ref table) if table.at(stamp).flat().is_none() => {
+            Ok([Value::table(table.at(stamp).ordered()), Value::Integer(0), Value::Empty])
         }
-        Value::Set(ref set) if set.flat().is_none() => {
-            Ok([Value::Set(Rc::new(set.ordered())), Value::Integer(0), Value::Empty])
+        Value::Set(stamp, ref set) if set.at(stamp).flat().is_none() => {
+            Ok([Value::set(set.at(stamp).ordered()), Value::Integer(0), Value::Empty])
         }
         Value::Cons(_) | Value::Empty => Ok([walked, Value::Empty, Value::Empty]),
-        Value::String(_) | Value::Vector(_) | Value::Table(_) | Value::Set(_) => {
+        Value::String(..) | Value::Vector(..) | Value::Table(..) | Value::Set(..) => {
             Ok([walked, Value::Integer(0), Value::Empty])
         }
         Value::Function(ref function) if function.generator => {
@@ -71,7 +72,7 @@ pub(crate) fn start(walked: Value) -> Result<Place, Fault> {
 
 pub(crate) fn beside(walked: Value) -> Result<Place, Fault> {
     match walked {
-        Value::Cons(_) | Value::Empty | Value::Table(_) | Value::Set(_) | Value::Vector(_) => start(walked),
+        Value::Cons(_) | Value::Empty | Value::Table(..) | Value::Set(..) | Value::Vector(..) => start(walked),
         Value::Function(ref function) if function.generator => start(walked),
         _ => Ok([walked, Value::Empty, Value::True]),
     }
@@ -113,13 +114,14 @@ pub(crate) fn advance(place: &mut Place) -> Option<Value> {
 fn advanced(place: &mut Place) -> Option<Value> {
     let [rest, next, step] = place;
     match (&*rest, &*next, &*step) {
-        (Value::Vector(vector), &Value::Integer(at), Value::Empty) => {
-            let value = vector.get(usize::try_from(at).expect("a vector is gone over from its start"))?;
+        (Value::Vector(stamp, vector), &Value::Integer(at), Value::Empty) => {
+            let value = vector.at(*stamp).get(usize::try_from(at).expect("a vector is gone over from its start"))?;
             *next = Value::Integer(at + 1);
             Some(value)
         }
-        (Value::Table(_), ..) => pair(place).map(|(key, value)| Value::listed([key, value])),
-        (Value::Set(set), &Value::Integer(at), Value::Empty) => {
+        (Value::Table(..), ..) => pair(place).map(|(key, value)| Value::listed([key, value])),
+        (Value::Set(stamp, set), &Value::Integer(at), Value::Empty) => {
+            let set = set.at(*stamp);
             let (member, _) = set.flat()?.get(usize::try_from(at).expect("a set is gone over from its start"))?;
             let member = member.clone();
             *next = Value::Integer(at + 1);
@@ -135,27 +137,29 @@ fn advanced(place: &mut Place) -> Option<Value> {
             let Runs::Walk(walk) = &function.runs else { return None };
             advance(&mut walk.borrow_mut())
         }
-        (Value::String(text), &Value::Integer(at), Value::Empty) => {
+        (Value::String(stamp, text), &Value::Integer(at), Value::Empty) => {
+            let text = text.text(*stamp);
             let rest = &text[usize::try_from(at).expect("a string is gone over from its start")..];
             let character = rest.chars().next()?;
             *next = Value::Integer(at + i64::try_from(character.len_utf8()).expect("a character is a few bytes"));
-            Some(Value::String(lone(character)))
+            Some(lone(character))
         }
         _ => None,
     }
 }
 
 pub(crate) fn pair([table, next, _]: &mut Place) -> Option<(Value, Value)> {
-    let (Value::Table(table), &Value::Integer(at)) = (&*table, &*next) else { return None };
+    let (Value::Table(stamp, table), &Value::Integer(at)) = (&*table, &*next) else { return None };
+    let table = table.at(*stamp);
     let (key, value) = table.flat()?.get(usize::try_from(at).expect("a table is gone over from its start"))?;
     *next = Value::Integer(at + 1);
     Some((key.clone(), value.clone()))
 }
 
 #[inline]
-pub(crate) fn lone(character: char) -> Rc<String> {
+pub(crate) fn lone(character: char) -> Value {
     let known = ASCII.with(|known| known.get(character as usize).cloned());
-    known.unwrap_or_else(|| Rc::new(character.into()))
+    Value::String(0, known.unwrap_or_else(|| Stamped::new(character.into())))
 }
 
 #[cold]
@@ -200,7 +204,7 @@ pub(crate) fn partition(series: &Value, count: usize, even: bool) -> Result<Valu
 
 pub(crate) fn opened(item: &Value) -> Result<Value, Fault> {
     match item {
-        Value::Cons(_) | Value::Empty | Value::Vector(_) | Value::Table(_) | Value::Set(_) | Value::String(_) => {
+        Value::Cons(_) | Value::Empty | Value::Vector(..) | Value::Table(..) | Value::Set(..) | Value::String(..) => {
             Ok(item.clone())
         }
         Value::Function(function) if function.generator => Ok(item.clone()),
@@ -253,14 +257,16 @@ pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Fau
             }
             Ok(Value::listed(items(rest).take(length).cloned().collect::<Vec<_>>()))
         }
-        Value::String(text) => {
+        Value::String(stamp, text) => {
+            let text = text.text(*stamp);
             budget::spend_count(text.len())?;
-            Ok(Value::String(Rc::new(text.chars().skip(from).take(length).collect())))
+            Ok(Value::string(text.chars().skip(from).take(length).collect::<String>()))
         }
-        Value::Vector(vector) if from == 0 && to >= vector.length() => Ok(series.clone()),
-        Value::Vector(vector) => {
+        Value::Vector(stamp, vector) if from == 0 && to >= vector.at(*stamp).length() => Ok(series.clone()),
+        Value::Vector(stamp, vector) => {
+            let vector = vector.at(*stamp);
             budget::spend_count(to.min(vector.length()).saturating_sub(from))?;
-            Ok(Value::Vector(Rc::new(vector.sliced(from, to.min(vector.length())))))
+            Ok(Value::vector(vector.sliced(from, to.min(vector.length()))))
         }
         _ => {
             let mut walk = Walk::of(series.clone())?;
@@ -295,7 +301,7 @@ pub(crate) fn drop(series: &Value, count: i64) -> Result<Value, Fault> {
 
 pub(crate) fn sequence(series: &Value) -> Result<Value, Fault> {
     match series {
-        Value::Cons(_) | Value::Empty | Value::String(_) | Value::Vector(_) | Value::Integer(_) | Value::Big(_) => {
+        Value::Cons(_) | Value::Empty | Value::String(..) | Value::Vector(..) | Value::Integer(_) | Value::Big(_) => {
             Ok(series.clone())
         }
         Value::Function(function) if function.generator => Ok(series.clone()),
@@ -316,9 +322,10 @@ pub(crate) fn mismatch(left: &Value, right: &Value) -> Result<Value, Fault> {
 }
 
 pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, Fault> {
-    if let (Value::String(text), Value::String(part)) = (series, part) {
+    if let (Value::String(text_stamp, text), Value::String(part_stamp, part)) = (series, part) {
+        let (text, part) = (text.text(*text_stamp), part.text(*part_stamp));
         budget::spend_count(text.len().saturating_add(part.len()))?;
-        let before = text.find(part.as_str()).map(|end| text[..end].chars().count());
+        let before = text.find(&*part).map(|end| text[..end].chars().count());
         return Ok(before.map_or(Value::False, position));
     }
     let mut walk = Walk::of(sequence(series)?)?;
@@ -339,12 +346,15 @@ pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, Fault> {
 
 pub(crate) fn replace(series: &Value, part: &Value, new: &Value) -> Result<Value, Fault> {
     let nothing = || Fault::NothingToReplace(culprit(part));
-    if let (Value::String(text), Value::String(part), Value::String(new)) = (series, part, new) {
-        let part = Some(part.as_str()).filter(|part| !part.is_empty()).ok_or_else(nothing)?;
+    if let (Value::String(text_stamp, text), Value::String(part_stamp, part), Value::String(new_stamp, new)) =
+        (series, part, new)
+    {
+        let (text, part, new) = (text.text(*text_stamp), part.text(*part_stamp), new.text(*new_stamp));
+        let part = Some(&*part).filter(|part| !part.is_empty()).ok_or_else(nothing)?;
         budget::spend_count(text.len())?;
-        let replaced = text.replace(part, new);
+        let replaced = text.replace(part, &new);
         budget::spend_count(replaced.len())?;
-        return Ok(Value::String(Rc::new(replaced)));
+        return Ok(Value::string(replaced));
     }
     let (walked, sought, put) = (all(series)?, all(part)?, all(new)?);
     if sought.is_empty() {
@@ -383,12 +393,14 @@ fn size(count: i64) -> usize {
 
 fn length(series: &Value) -> Result<usize, Fault> {
     Ok(match series {
-        Value::String(text) => {
+        Value::String(stamp, text) => {
+            let text = text.text(*stamp);
             budget::spend_count(text.len())?;
             text.chars().count()
         }
-        Value::Table(table) | Value::Set(table) => table.length(),
-        Value::Vector(vector) => vector.length(),
+        Value::Table(stamp, table) | Value::Set(stamp, table) => table.at(*stamp).length(),
+        Value::Vector(stamp, vector) => vector.at(*stamp).length(),
+
         Value::Cons(_) | Value::Empty => items(series).count(),
         _ => {
             let mut walk = Walk::of(series.clone())?;

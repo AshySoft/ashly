@@ -1,5 +1,5 @@
+use std::cell::Ref;
 use std::fmt::Write as _;
-use std::rc::Rc;
 
 use crate::analyzer::items;
 use crate::error::Fault;
@@ -39,24 +39,21 @@ impl Url {
 
 pub(crate) fn compute(url: Url, name: &Symbol, arguments: &[Value], symbols: &mut Symbols) -> Result<Value, Fault> {
     match (url, arguments) {
-        (Url::Parse, [text]) => parse(text_of(text)?, symbols),
-        (Url::Resolve, [base, relative]) => resolve(text_of(base)?, text_of(relative)?),
+        (Url::Parse, [text]) => parse(&text_of(text)?, symbols),
+        (Url::Resolve, [base, relative]) => resolve(&text_of(base)?, &text_of(relative)?),
         (Url::Encode, [text]) => Ok(text_value(encoded(text_of(text)?.as_bytes(), false))),
-        (Url::Decode, [text]) => decoded(text_of(text)?, false).map(text_value),
+        (Url::Decode, [text]) => decoded(&text_of(text)?, false).map(text_value),
         (Url::Query, [mapping]) => query(mapping),
         _ => Err(Fault::ArgumentCount(culprit(name))),
     }
 }
 
-fn text_of(value: &Value) -> Result<&str, Fault> {
-    match value {
-        Value::String(text) => Ok(text),
-        other => Err(Fault::NotAString(culprit(other))),
-    }
+fn text_of(value: &Value) -> Result<Ref<'_, str>, Fault> {
+    value.as_text().ok_or_else(|| Fault::NotAString(culprit(value)))
 }
 
 fn text_value(text: String) -> Value {
-    Value::String(Rc::new(text))
+    Value::string(text)
 }
 
 fn split(text: &str) -> Reference {
@@ -118,7 +115,7 @@ pub(crate) fn located(text: &str) -> Result<Located, Fault> {
         (host.to_ascii_lowercase(), port)
     };
     if !host.is_ascii() {
-        return Err(Fault::NotAsciiHost(culprit(Value::String(Rc::new(host)))));
+        return Err(Fault::NotAsciiHost(culprit(Value::string(host))));
     }
     let port = match port {
         "" => port_for(&scheme),
@@ -155,7 +152,7 @@ fn parse(text: &str, symbols: &mut Symbols) -> Result<Value, Fault> {
     for (key, value) in entries {
         table.insert(Value::Keyword(symbols.keyword(key)), value)?;
     }
-    Ok(Value::Table(Rc::new(table)))
+    Ok(Value::table(table))
 }
 
 fn fields(query: &str) -> Result<Value, Fault> {
@@ -196,7 +193,7 @@ fn decoded(text: &str, form: bool) -> Result<String, Fault> {
     }
     String::from_utf8(decoded).map_err(|error| {
         let bytes = Vector::of_bytes(&Item::Number(Element::Uint8), &error.into_bytes());
-        Fault::NotText(culprit(Value::Vector(Rc::new(bytes))))
+        Fault::NotText(culprit(Value::vector(bytes)))
     })
 }
 
@@ -220,7 +217,7 @@ fn query(mapping: &Value) -> Result<Value, Fault> {
         let Some(parts) = crate::analyzer::elements(pair) else { continue };
         let [key, value] = parts.as_slice() else { continue };
         let text = |part: &Value| match string(std::slice::from_ref(part)) {
-            Value::String(text) => encoded(text.as_bytes(), true),
+            Value::String(stamp, text) => encoded(text.text(stamp).as_bytes(), true),
             _ => unreachable!("string gives a string"),
         };
         written.push(format!("{}={}", text(key), text(value)));

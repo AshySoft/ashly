@@ -13,7 +13,7 @@ use crate::printer::{culprit, write_digits};
 use crate::table::Table;
 use crate::value::{Float, Value};
 use crate::vector::Vector;
-use crate::writing::pieces;
+use crate::writing::data_of;
 
 const WRITTEN: &str = "a string takes every write";
 
@@ -59,7 +59,8 @@ enum Expect {
 }
 
 pub(crate) fn parse(text: &Value) -> Result<Value, Fault> {
-    let pieces = pieces(text)?;
+    let held = data_of(text)?;
+    let pieces = held.pieces();
     let bytes: Cow<'_, [u8]> =
         if let [piece] = pieces[..] { Cow::Borrowed(piece) } else { Cow::Owned(pieces.concat()) };
     let mut parser = Parser { bytes: &bytes, at: 0, complete: true };
@@ -102,7 +103,7 @@ impl Parser<'_> {
                         continue;
                     }
                     self.at += 1;
-                    Value::Vector(Rc::new(Vector::of_any([])))
+                    Value::vector(Vector::of_any([]))
                 }
                 b'{' => {
                     self.at += 1;
@@ -113,7 +114,7 @@ impl Parser<'_> {
                         continue;
                     }
                     self.at += 1;
-                    Value::Table(Rc::new(Table::sized(0)))
+                    Value::table(Table::sized(0))
                 }
                 _ => self.scalar()?,
             };
@@ -137,8 +138,8 @@ impl Parser<'_> {
                     }
                     (b']', Open::Array(_)) | (b'}', Open::Object(..)) => {
                         value = match open.pop().expect("a container is open") {
-                            Open::Array(items) => Value::Vector(Rc::new(Vector::of_any(items))),
-                            Open::Object(table, _) => Value::Table(Rc::new(table)),
+                            Open::Array(items) => Value::vector(Vector::of_any(items)),
+                            Open::Object(table, _) => Value::table(table),
                         };
                     }
                     _ => return Err(Fail::Bad(self.at - 1)),
@@ -157,12 +158,12 @@ impl Parser<'_> {
             return Err(Fail::Bad(self.at));
         }
         self.at += 1;
-        Ok(Value::String(Rc::new(key)))
+        Ok(Value::string(key))
     }
 
     fn scalar(&mut self) -> Result<Value, Fail> {
         match self.peek()? {
-            b'"' => self.string().map(|text| Value::String(Rc::new(text))),
+            b'"' => self.string().map(Value::string),
             b'-' | b'0'..=b'9' => self.number(),
             b't' => self.literal(b"true", Value::True),
             b'f' => self.literal(b"false", Value::False),
@@ -348,7 +349,7 @@ pub(crate) fn string(value: &Value, indent: &Value) -> Result<Value, Fault> {
             Task::Value(value, depth) => write(&mut out, &mut tasks, &value, depth, indent)?,
         }
     }
-    Ok(Value::String(Rc::new(out)))
+    Ok(Value::string(out))
 }
 
 fn write(out: &mut String, tasks: &mut Vec<Task>, value: &Value, depth: usize, indent: usize) -> Result<(), Fault> {
@@ -359,18 +360,19 @@ fn write(out: &mut String, tasks: &mut Vec<Task>, value: &Value, depth: usize, i
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => {
             write_digits(value, out).expect(WRITTEN);
         }
-        Value::String(text) => quoted(out, text),
+        Value::String(stamp, text) => quoted(out, &text.text(*stamp)),
         Value::Symbol(symbol) | Value::Keyword(symbol) => quoted(out, symbol.name()),
         Value::Cons(_) => {
             opened(out, tasks, '[', items(value).map(|item| (None, item.clone())).collect(), depth, indent);
         }
-        Value::Vector(vector) => {
-            opened(out, tasks, '[', vector.values().map(|item| (None, item)).collect(), depth, indent);
+        Value::Vector(stamp, vector) => {
+            opened(out, tasks, '[', vector.at(*stamp).values().map(|item| (None, item)).collect(), depth, indent);
         }
-        Value::Set(set) => {
-            opened(out, tasks, '[', set.keys().map(|item| (None, item.clone())).collect(), depth, indent);
+        Value::Set(stamp, set) => {
+            let members = set.at(*stamp).keys().map(|item| (None, item.clone())).collect();
+            opened(out, tasks, '[', members, depth, indent);
         }
-        Value::Table(table) => opened(out, tasks, '{', entries(table)?, depth, indent),
+        Value::Table(stamp, table) => opened(out, tasks, '{', entries(&table.at(*stamp))?, depth, indent),
         Value::Record(record) => {
             let fields = record.entries().map(|(field, value)| (Some(field.name().into()), value.into_owned()));
             opened(out, tasks, '{', fields.collect(), depth, indent);
@@ -382,16 +384,16 @@ fn write(out: &mut String, tasks: &mut Vec<Task>, value: &Value, depth: usize, i
 
 fn entries(table: &Table) -> Result<Entries, Fault> {
     let mut names = HashSet::new();
-    let named = table.keys().any(|key| !matches!(key, Value::String(_)));
+    let named = table.keys().any(|key| !matches!(key, Value::String(..)));
     let mut entries = Vec::with_capacity(table.length());
     for (key, value) in table.entries() {
         let name: Rc<str> = match key {
-            Value::String(text) => text.as_str().into(),
+            Value::String(stamp, text) => (&*text.text(*stamp)).into(),
             Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().into(),
             _ => return Err(Fault::NotAJsonKey(culprit(key))),
         };
         if named && !names.insert(Rc::clone(&name)) {
-            return Err(Fault::KeyTwice(culprit(Value::String(Rc::new(name.to_string())))));
+            return Err(Fault::KeyTwice(culprit(Value::string(name.to_string()))));
         }
         entries.push((Some(name), value.clone()));
     }
@@ -454,14 +456,14 @@ impl Stream {
         let keys: Option<Vec<Value>> = match at {
             Value::False => None,
             Value::Empty | Value::Cons(_) => Some(items(at).cloned().collect()),
-            Value::Vector(vector) => Some(vector.values().collect()),
+            Value::Vector(stamp, vector) => Some(vector.at(*stamp).values().collect()),
             _ => return Err(Fault::NotA(culprit("false, :list or :vector"), culprit(at))),
         };
         let path = keys
             .map(|keys| {
                 keys.into_iter()
                     .map(|key| match key {
-                        Value::String(text) => Ok(text.to_string()),
+                        Value::String(stamp, text) => Ok(text.text(stamp).to_owned()),
                         other => Err(Fault::NotA(culprit(":string"), culprit(other))),
                     })
                     .collect::<Result<Vec<_>, _>>()
@@ -566,11 +568,11 @@ impl State {
             (Expect::First | Expect::Next, b'"') => {
                 let key = parser.key()?;
                 let wanted = &self.path.as_ref().expect("entries are gone through along a path")[depth];
-                let Value::String(key) = key else { unreachable!("a key is a string") };
-                if *key.as_str() != *wanted {
+                let Some(text) = key.as_text() else { unreachable!("a key is a string") };
+                if *text != **wanted {
                     self.phase = Phase::Skip;
                 } else if self.found[depth] {
-                    return Err(Fail::Fault(Fault::KeyTwice(culprit(Value::String(key)))));
+                    return Err(Fail::Fault(Fault::KeyTwice(culprit(&key))));
                 } else {
                     self.found[depth] = true;
                     self.phase = Phase::Into;

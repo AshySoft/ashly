@@ -300,14 +300,14 @@ fn kind_of(value: &Value) -> u64 {
         Value::Float32(_) => 12,
         Value::Symbol(_) => 4,
         Value::Keyword(_) => 5,
-        Value::Table(_) => 6,
-        Value::Set(_) => 28,
-        Value::Vector(vector) => match vector.item() {
+        Value::Table(..) => 6,
+        Value::Set(..) => 28,
+        Value::Vector(stamp, vector) => match vector.at(*stamp).item() {
             Item::Number(element) => VECTORS + *element as u64,
             Item::Record(made_as) => made_as.name.address() ^ 7,
             Item::Any => VECTORS + ELEMENTS.len() as u64,
         },
-        Value::String(_) => 8,
+        Value::String(..) => 8,
         Value::Function(function) => {
             if function.generator {
                 11

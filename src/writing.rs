@@ -1,20 +1,38 @@
+use std::cell::Ref;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, IoSlice, Write as _};
 use std::path::{Path, PathBuf};
 
 use crate::error::Fault;
 use crate::printer::culprit;
+use crate::stamps::View;
 use crate::system;
 use crate::value::Value;
-use crate::vector::Element;
+use crate::vector::{Element, Vector};
 
 const LINKS: usize = 40;
 const ATTEMPTS: usize = 16;
 
-pub(crate) fn pieces(data: &Value) -> Result<Vec<&[u8]>, Fault> {
+pub(crate) enum Data<'a> {
+    Text(Ref<'a, str>),
+    Bytes(View<'a, Vector>),
+}
+
+impl Data<'_> {
+    pub(crate) fn pieces(&self) -> Vec<&[u8]> {
+        match self {
+            Self::Text(text) => vec![text.as_bytes()],
+            Self::Bytes(vector) => vector.chunks().collect(),
+        }
+    }
+}
+
+pub(crate) fn data_of(data: &Value) -> Result<Data<'_>, Fault> {
     match data {
-        Value::String(text) => Ok(vec![text.as_bytes()]),
-        Value::Vector(vector) if vector.element() == Some(Element::Uint8) => Ok(vector.chunks().collect()),
+        Value::String(stamp, text) => Ok(Data::Text(text.text(*stamp))),
+        Value::Vector(stamp, vector) if vector.at(*stamp).element() == Some(Element::Uint8) => {
+            Ok(Data::Bytes(vector.at(*stamp)))
+        }
         _ => Err(Fault::NotA(culprit(":string or (vector :uint8)"), culprit(data))),
     }
 }

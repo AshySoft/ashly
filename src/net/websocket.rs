@@ -1,6 +1,5 @@
 use std::cell::{Cell, RefCell};
 use std::io;
-use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
@@ -11,7 +10,7 @@ use crate::http::request_target;
 use crate::printer::culprit;
 use crate::url::{Located, located, port_for};
 use crate::value::Value;
-use crate::writing::pieces;
+use crate::writing::data_of;
 
 const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MOST: usize = 1 << 28;
@@ -85,8 +84,8 @@ fn broken(reason: impl Into<String>) -> Broken {
 }
 
 pub(super) fn connect(url: &Value, stop: &AtomicBool, reach: &Reach) -> Result<Value, Fault> {
-    let Value::String(text) = url else { return Err(Fault::NotA(culprit(":string"), culprit(url))) };
-    let located = located(text)?;
+    let Some(text) = url.as_text() else { return Err(Fault::NotA(culprit(":string"), culprit(url))) };
+    let located = located(&text)?;
     if !matches!(located.scheme.as_str(), "ws" | "wss") {
         return Err(Fault::NotAWebsocketUrl(culprit(url)));
     }
@@ -156,8 +155,8 @@ fn handshake(stream: &mut Stream, kept: &mut Vec<u8>, located: &Located, key: &s
 
 pub(super) fn send(value: &Value, data: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
     let (_, mut open) = opened(value, Some(Holds::Websocket))?;
-    let opcode = if matches!(data, Value::String(_)) { TEXT } else { BINARY };
-    let payload = pieces(data)?.concat();
+    let opcode = if matches!(data, Value::String(..)) { TEXT } else { BINARY };
+    let payload = data_of(data)?.pieces().concat();
     let Some(Open::Websocket(socket)) = &mut *open else { unreachable!("a websocket holds a connection") };
     let done = if socket.ended {
         Err(Broken::Io(io::Error::new(io::ErrorKind::NotConnected, "the server closed the connection")))
@@ -180,7 +179,7 @@ pub(super) fn receive(value: &Value, stop: &AtomicBool) -> Result<Value, Fault> 
     match message {
         None => Ok(Value::False),
         Some((TEXT, data)) => match String::from_utf8(data) {
-            Ok(text) => Ok(Value::String(Rc::new(text))),
+            Ok(text) => Ok(Value::string(text)),
             Err(error) => Err(Fault::NotText(culprit(bytes(&error.into_bytes())))),
         },
         Some((_, data)) => Ok(bytes(&data)),

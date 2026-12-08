@@ -1,5 +1,4 @@
 use std::ops::{BitAnd, BitOr, BitXor, Not};
-use std::rc::Rc;
 
 use num_bigint::BigInt;
 
@@ -189,7 +188,7 @@ pub(crate) fn string(bits: &Value, given: &[Value]) -> Result<Value, Fault> {
     let mut text = String::new();
     filled(&mut text, '0', length.map_or(Ok(0), natural)?.saturating_sub(digits.len()))?;
     text.push_str(&digits);
-    Ok(Value::String(Rc::new(text)))
+    Ok(Value::string(text))
 }
 
 pub(crate) fn unsigned(word: i64) -> Value {
