@@ -2462,7 +2462,7 @@ A record's keys are its fields' names as keywords, such as `:hp`, and no others.
 
 The value is the last argument. With more than one key, it is put in what the keys before the last lead to, which have to be there, and the whole is given with that changed.
 
-What is given stays as it was. When nothing else holds a table, a vector or a record, its place is used for the new one, so a loop that sets a variable to one made from its own value copies nothing. It holds for what is changed further in too. `put-nth`, `append` and `with` do the same.
+What is given stays as it was. When nothing else holds a table, a vector or a record, its place is used for the new one, so a loop that sets a variable to one made from its own value copies nothing. It holds for what is changed further in too. `put-nth`, `append` and `with` do the same. A change of one key, element or end of a table, vector, set or string that something else holds uses its place as well, and whatever held it still sees it as it was.
 
 ```ashly
 (put {a 1 b 2} 'a 9)                       ; {a 9 b 2}

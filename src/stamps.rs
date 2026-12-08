@@ -1,15 +1,613 @@
-use std::cell::{Cell, Ref, RefCell};
+use std::cell::{Cell, Ref, RefCell, RefMut};
+use std::mem;
 use std::ops::Deref;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
+use std::slice;
 
-use crate::table::Table;
-use crate::value::{Pending, Value};
-use crate::vector::Vector;
+use crate::budget;
+use crate::builtins::equal_atoms;
+use crate::error::Fault;
+use crate::printer::culprit;
+use crate::table::{Table, key_hash};
+use crate::value::{Pending, Value, dismantle, set_aside};
+use crate::vector::{Item, Vector};
+
+const NONE: u32 = u32::MAX;
+const GROWN: u64 = u64::MAX;
 
 pub(crate) trait Contents: Clone {
     fn nests(&self) -> bool;
 
     fn release(&mut self, pending: &mut Vec<Pending>);
+
+    fn most(&self) -> usize;
+
+    fn undo(&mut self, undo: Undo);
+
+    fn emptied(&self) -> Self;
+
+    fn copy_cost(&self) -> usize {
+        0
+    }
+
+    fn version<'a>(newest: &Self, undos: impl Iterator<Item = &'a Undo>) -> Self {
+        let mut copy = newest.clone();
+        for undo in undos {
+            copy.undo(undo.clone());
+        }
+        copy
+    }
+}
+
+#[derive(Clone)]
+pub(crate) enum Old {
+    Value(Value),
+    Bytes(Box<[u8]>),
+}
+
+#[derive(Clone)]
+pub(crate) enum Undo {
+    Element(usize, Old),
+    Key(Value, Option<Value>),
+    Removed(Value, Value, u64),
+    Grew(usize),
+}
+
+struct Record {
+    generation: u32,
+    previous: u32,
+    undo: Undo,
+}
+
+#[derive(Default)]
+struct Records {
+    list: Vec<Record>,
+    newest: Vec<(u64, u32)>,
+    grows: Vec<(u32, usize)>,
+}
+
+#[repr(C)]
+pub struct Stamped<T> {
+    generation: Cell<u32>,
+    noted: Cell<bool>,
+    records: Cell<Option<Box<Records>>>,
+    contents: RefCell<T>,
+}
+
+pub(crate) enum View<'a, T> {
+    Newest(Ref<'a, T>),
+    Copy(T),
+}
+
+pub(crate) enum Noted {
+    Table(Weak<Stamped<Table>>),
+    Vector(Weak<Stamped<Vector>>),
+}
+
+pub(crate) enum Candidate {
+    Table(Rc<Stamped<Table>>),
+    Vector(Rc<Stamped<Vector>>),
+}
+
+thread_local! {
+    static NOTED: RefCell<Vec<Noted>> = const { RefCell::new(Vec::new()) };
+}
+
+impl<T> Deref for View<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        match self {
+            Self::Newest(contents) => contents,
+            Self::Copy(contents) => contents,
+        }
+    }
+}
+
+impl Undo {
+    fn values(&self) -> impl Iterator<Item = &Value> {
+        let (first, second) = match self {
+            Self::Element(_, Old::Value(value)) => (Some(value), None),
+            Self::Key(key, old) => (Some(key), old.as_ref()),
+            Self::Removed(key, value, _) => (Some(key), Some(value)),
+            Self::Element(_, Old::Bytes(_)) | Self::Grew(_) => (None, None),
+        };
+        first.into_iter().chain(second)
+    }
+
+    fn into_values(self) -> impl Iterator<Item = Value> {
+        let (first, second) = match self {
+            Self::Element(_, Old::Value(value)) => (Some(value), None),
+            Self::Key(key, old) => (Some(key), old),
+            Self::Removed(key, value, _) => (Some(key), Some(value)),
+            Self::Element(_, Old::Bytes(_)) | Self::Grew(_) => (None, None),
+        };
+        first.into_iter().chain(second)
+    }
+}
+
+impl Records {
+    fn push(&mut self, generation: u32, element: u64, undo: Undo) {
+        let at = u32::try_from(self.list.len()).expect("undo records are capped");
+        let mut previous = NONE;
+        if let Undo::Grew(length) = undo {
+            self.grows.push((generation, length));
+        } else {
+            match self.newest.binary_search_by_key(&element, |&(element, _)| element) {
+                Ok(place) => previous = mem::replace(&mut self.newest[place].1, at),
+                Err(place) => self.newest.insert(place, (element, at)),
+            }
+        }
+        self.list.push(Record { generation, previous, undo });
+    }
+
+    fn since(&self, stamp: u32) -> impl Iterator<Item = &Record> {
+        self.list.iter().rev().take_while(move |record| record.generation >= stamp)
+    }
+
+    fn length_at(&self, stamp: u32) -> Option<usize> {
+        let since = self.grows.partition_point(|&(generation, _)| generation < stamp);
+        self.grows.get(since).map(|&(_, length)| length)
+    }
+
+    fn oldest(&self, stamp: u32, element: u64, same: impl Fn(&Undo) -> bool) -> Option<&Undo> {
+        let Ok(place) = self.newest.binary_search_by_key(&element, |&(element, _)| element) else { return None };
+        let (mut at, mut found) = (self.newest[place].1, None);
+        while at != NONE {
+            let record = &self.list[at as usize];
+            if record.generation < stamp {
+                break;
+            }
+            if same(&record.undo) {
+                found = Some(&record.undo);
+            }
+            at = record.previous;
+        }
+        found
+    }
+
+    fn release(&mut self, pending: &mut Vec<Pending>) {
+        for record in self.list.drain(..) {
+            for value in record.undo.into_values() {
+                set_aside(value, pending);
+            }
+        }
+    }
+}
+
+impl Drop for Records {
+    fn drop(&mut self) {
+        if self.list.iter().any(|record| record.undo.values().any(Value::nests)) {
+            dismantle(|pending| self.release(pending));
+        }
+    }
+}
+
+impl<T: Contents> Stamped<T> {
+    pub(crate) fn new(contents: T) -> Rc<Self> {
+        Rc::new(Self {
+            generation: Cell::new(0),
+            noted: Cell::new(false),
+            records: Cell::new(None),
+            contents: RefCell::new(contents),
+        })
+    }
+
+    #[inline]
+    pub(crate) fn at(self: &Rc<Self>, stamp: u32) -> View<'_, T> {
+        if stamp == self.generation.get() {
+            return View::Newest(self.contents.borrow());
+        }
+        self.older(stamp)
+    }
+
+    #[inline(never)]
+    fn older(self: &Rc<Self>, stamp: u32) -> View<'_, T> {
+        if Rc::strong_count(self) == 1 && self.roll_back(stamp) {
+            return View::Newest(self.contents.borrow());
+        }
+        View::Copy(self.version(stamp))
+    }
+
+    #[inline]
+    pub(crate) fn is_current(&self, stamp: u32) -> bool {
+        stamp == self.generation.get()
+    }
+
+    pub(crate) fn newest(&self) -> Ref<'_, T> {
+        self.contents.borrow()
+    }
+
+    pub(crate) fn nests(&self) -> bool {
+        self.contents.try_borrow().map_or(true, |contents| contents.nests())
+    }
+
+    pub(crate) fn same(left_stamp: u32, left: &Rc<Self>, right_stamp: u32, right: &Rc<Self>) -> bool {
+        left_stamp == right_stamp && Rc::ptr_eq(left, right)
+    }
+
+    #[inline]
+    pub(crate) fn settle(self: &Rc<Self>, stamp: u32) {
+        if stamp != self.generation.get() {
+            self.settle_older(stamp);
+        }
+    }
+
+    #[inline(never)]
+    fn settle_older(self: &Rc<Self>, stamp: u32) {
+        if Rc::strong_count(self) == 1 {
+            self.roll_back(stamp);
+        }
+    }
+
+    fn sees_newest(self: &Rc<Self>, stamp: u32) -> bool {
+        stamp == self.generation.get() || (Rc::strong_count(self) == 1 && self.roll_back(stamp))
+    }
+
+    fn roll_back(&self, stamp: u32) -> bool {
+        let Ok(mut contents) = self.contents.try_borrow_mut() else { return false };
+        let records = self.records.take();
+        if let Some(mut records) = records {
+            let kept = records.list.partition_point(|record| record.generation < stamp);
+            let undone: Vec<Record> = records.list.drain(kept..).rev().collect();
+            for record in undone {
+                contents.undo(record.undo);
+            }
+            drop(contents);
+            drop(records);
+        }
+        self.generation.set(stamp);
+        true
+    }
+
+    fn version(&self, stamp: u32) -> T {
+        let contents = self.contents.borrow();
+        let records = self.records.take();
+        let undos = records.iter().flat_map(|records| records.since(stamp)).map(|record| &record.undo);
+        let copy = T::version(&contents, undos);
+        self.records.set(records);
+        copy
+    }
+
+    fn records_held(&self) -> usize {
+        let records = self.records.take();
+        let held = records.as_ref().map_or(0, |records| records.list.len());
+        self.records.set(records);
+        held
+    }
+
+    #[inline]
+    pub(crate) fn alone<'a>(stamp: &mut u32, structure: &'a mut Rc<Self>) -> Option<RefMut<'a, T>> {
+        if Rc::strong_count(structure) > 1 {
+            return None;
+        }
+        if *stamp != 0 || structure.generation.get() != 0 {
+            structure.forget(*stamp);
+            *stamp = 0;
+        }
+        Some(structure.contents.borrow_mut())
+    }
+
+    #[inline(never)]
+    fn forget(&self, stamp: u32) {
+        if stamp != self.generation.get() {
+            self.roll_back(stamp);
+        }
+        drop(self.records.take());
+        self.generation.set(0);
+    }
+
+    fn fresh<'a>(stamp: &mut u32, structure: &'a mut Rc<Self>, contents: T) -> RefMut<'a, T> {
+        budget::charge_count(contents.copy_cost());
+        *structure = Self::new(contents);
+        *stamp = 0;
+        structure.contents.borrow_mut()
+    }
+
+    pub(crate) fn changed<'a>(stamp: &mut u32, structure: &'a mut Rc<Self>) -> RefMut<'a, T> {
+        Self::changed_by(stamp, structure, T::clone)
+    }
+
+    pub(crate) fn changed_by<'a>(
+        stamp: &mut u32,
+        structure: &'a mut Rc<Self>,
+        copy: impl FnOnce(&T) -> T,
+    ) -> RefMut<'a, T> {
+        if Rc::strong_count(structure) == 1 {
+            return Self::alone(stamp, structure).expect("a structure no other reference holds");
+        }
+        let copy = match structure.at(*stamp) {
+            View::Newest(newest) => copy(&newest),
+            View::Copy(version) => version,
+        };
+        Self::fresh(stamp, structure, copy)
+    }
+
+    #[inline]
+    pub(crate) fn change(
+        stamp: &mut u32,
+        structure: &mut Rc<Self>,
+        stored: &[Value],
+        undo: impl FnOnce(&T) -> (u64, Undo),
+        change: impl FnOnce(&mut T),
+    ) where
+        Self: Noting,
+    {
+        if *stamp == 0 && structure.generation.get() == 0 && Rc::strong_count(structure) == 1 {
+            return change(&mut structure.contents.borrow_mut());
+        }
+        Self::change_shared(stamp, structure, stored, undo, change);
+    }
+
+    #[inline(never)]
+    fn change_shared(
+        stamp: &mut u32,
+        structure: &mut Rc<Self>,
+        stored: &[Value],
+        undo: impl FnOnce(&T) -> (u64, Undo),
+        change: impl FnOnce(&mut T),
+    ) where
+        Self: Noting,
+    {
+        if let Some(mut contents) = Self::alone(stamp, structure) {
+            return change(&mut contents);
+        }
+        if *stamp != structure.generation.get() {
+            let copy = structure.version(*stamp);
+            return change(&mut Self::fresh(stamp, structure, copy));
+        }
+        let generation = structure.generation.get();
+        let full = generation == NONE
+            || structure.records_held() >= structure.contents.try_borrow().map_or(0, |held| held.most());
+        if full || structure.contents.try_borrow_mut().is_err() {
+            let copy = structure.contents.borrow().clone();
+            return change(&mut Self::fresh(stamp, structure, copy));
+        }
+        if stored.iter().any(Value::nests) && !structure.noted.replace(true) {
+            NOTED.with_borrow_mut(|noted| noted.push(Self::noted(structure)));
+        }
+        let mut contents = structure.contents.borrow_mut();
+        let (element, undo) = undo(&contents);
+        change(&mut contents);
+        drop(contents);
+        let mut records = structure.records.take().unwrap_or_default();
+        records.push(generation, element, undo);
+        structure.records.set(Some(records));
+        structure.generation.set(generation + 1);
+        *stamp = generation + 1;
+    }
+
+    pub(crate) fn recorded(&self) -> Vec<Value> {
+        let _held = self.contents.borrow();
+        let records = self.records.take();
+        let values = records.iter().flat_map(|records| &records.list).flat_map(|record| record.undo.values().cloned());
+        let values = values.collect();
+        self.records.set(records);
+        values
+    }
+
+    pub(crate) fn clear(&self) {
+        let records = self.records.take();
+        let emptied = self.contents.borrow().emptied();
+        let old = self.contents.replace(emptied);
+        drop(old);
+        drop(records);
+    }
+
+    pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
+        self.contents.get_mut().release(pending);
+        if let Some(records) = self.records.get_mut() {
+            records.release(pending);
+        }
+    }
+}
+
+pub(crate) trait Noting {
+    fn noted(structure: &Rc<Self>) -> Noted;
+}
+
+impl Noting for Stamped<Table> {
+    fn noted(structure: &Rc<Self>) -> Noted {
+        Noted::Table(Rc::downgrade(structure))
+    }
+}
+
+impl Noting for Stamped<Vector> {
+    fn noted(structure: &Rc<Self>) -> Noted {
+        Noted::Vector(Rc::downgrade(structure))
+    }
+}
+
+impl Noting for Stamped<String> {
+    fn noted(_: &Rc<Self>) -> Noted {
+        unreachable!("a string stores no values")
+    }
+}
+
+pub(crate) fn candidates() -> Vec<Candidate> {
+    NOTED.with_borrow_mut(|noted| {
+        noted.retain(|noted| match noted {
+            Noted::Table(table) => table.strong_count() > 0,
+            Noted::Vector(vector) => vector.strong_count() > 0,
+        });
+        noted
+            .iter()
+            .filter_map(|noted| match noted {
+                Noted::Table(table) => table.upgrade().map(Candidate::Table),
+                Noted::Vector(vector) => vector.upgrade().map(Candidate::Vector),
+            })
+            .collect()
+    })
+}
+
+impl Stamped<Vector> {
+    #[inline]
+    pub(crate) fn element(self: &Rc<Self>, stamp: u32, at: usize) -> Option<Value> {
+        if stamp == self.generation.get() {
+            return self.contents.borrow().get(at);
+        }
+        self.older_element(stamp, at)
+    }
+
+    #[inline(never)]
+    fn older_element(self: &Rc<Self>, stamp: u32, at: usize) -> Option<Value> {
+        if self.sees_newest(stamp) {
+            return self.contents.borrow().get(at);
+        }
+        let contents = self.contents.borrow();
+        let records = self.records.take();
+        let found = records.as_deref().map(|records| {
+            let past = records.length_at(stamp).is_some_and(|length| at >= length);
+            let old = records.oldest(stamp, at as u64, |_| true).map(|undo| match undo {
+                Undo::Element(_, Old::Value(value)) => value.clone(),
+                Undo::Element(_, Old::Bytes(bytes)) => contents.item().read(bytes),
+                Undo::Key(..) | Undo::Removed(..) | Undo::Grew(_) => {
+                    unreachable!("a vector's element records its element")
+                }
+            });
+            (past, old)
+        });
+        self.records.set(records);
+        match found {
+            Some((true, _)) => None,
+            Some((false, Some(old))) => Some(old),
+            _ => contents.get(at),
+        }
+    }
+
+    pub(crate) fn element_bytes(self: &Rc<Self>, stamp: u32, at: usize) -> Option<Vec<u8>> {
+        if self.sees_newest(stamp) {
+            return self.contents.borrow().bytes(at).map(std::borrow::Cow::into_owned);
+        }
+        let contents = self.contents.borrow();
+        let records = self.records.take();
+        let found = records.as_deref().map(|records| {
+            let past = records.length_at(stamp).is_some_and(|length| at >= length);
+            let old = records.oldest(stamp, at as u64, |_| true).map(|undo| match undo {
+                Undo::Element(_, Old::Bytes(bytes)) => bytes.to_vec(),
+                Undo::Element(_, Old::Value(_)) | Undo::Key(..) | Undo::Removed(..) | Undo::Grew(_) => {
+                    unreachable!("a packed vector's element records its bytes")
+                }
+            });
+            (past, old)
+        });
+        self.records.set(records);
+        match found {
+            Some((true, _)) => None,
+            Some((false, Some(old))) => Some(old),
+            _ => contents.bytes(at).map(std::borrow::Cow::into_owned),
+        }
+    }
+
+    pub(crate) fn put(stamp: &mut u32, structure: &mut Rc<Self>, at: usize, value: &Value) {
+        let undo = |vector: &Vector| {
+            let old = vector.slot(at).expect("a place is within its vector").clone();
+            (at as u64, Undo::Element(at, Old::Value(old)))
+        };
+        Self::change(stamp, structure, slice::from_ref(value), undo, |vector| vector.set(at, value.clone()));
+    }
+
+    pub(crate) fn rewrite(stamp: &mut u32, structure: &mut Rc<Self>, at: usize, change: impl FnOnce(&mut Vector)) {
+        let undo = |vector: &Vector| {
+            let old = vector.bytes(at).expect("a place is within its vector").into_owned().into_boxed_slice();
+            (at as u64, Undo::Element(at, Old::Bytes(old)))
+        };
+        Self::change(stamp, structure, &[], undo, change);
+    }
+
+    pub(crate) fn grow(stamp: &mut u32, structure: &mut Rc<Self>, stored: &[Value], grow: impl FnOnce(&mut Vector)) {
+        Self::change(stamp, structure, stored, |vector| (GROWN, Undo::Grew(vector.length())), grow);
+    }
+}
+
+impl Stamped<Table> {
+    #[inline]
+    pub(crate) fn lookup(self: &Rc<Self>, stamp: u32, key: &Value) -> Result<Option<Value>, Fault> {
+        if stamp == self.generation.get() {
+            return Ok(self.contents.borrow().get(key)?.cloned());
+        }
+        self.older_lookup(stamp, key)
+    }
+
+    #[inline(never)]
+    fn older_lookup(self: &Rc<Self>, stamp: u32, key: &Value) -> Result<Option<Value>, Fault> {
+        if self.sees_newest(stamp) {
+            return Ok(self.contents.borrow().get(key)?.cloned());
+        }
+        let contents = self.contents.borrow();
+        let held = contents.get(key)?.cloned();
+        let records = self.records.take();
+        let same = |undo: &Undo| matches!(undo, Undo::Key(recorded, _) | Undo::Removed(recorded, ..) if equal_atoms(recorded, key));
+        let old =
+            records.as_deref().and_then(|records| records.oldest(stamp, key_hash(key), same)).map(|undo| match undo {
+                Undo::Key(_, old) => old.clone(),
+                Undo::Removed(_, value, _) => Some(value.clone()),
+                Undo::Element(..) | Undo::Grew(_) => unreachable!("a table's key records its key"),
+            });
+        self.records.set(records);
+        Ok(old.unwrap_or(held))
+    }
+
+    pub(crate) fn put(stamp: &mut u32, structure: &mut Rc<Self>, key: &Value, value: &Value) -> Result<(), Fault> {
+        if !key.is_key() {
+            return Err(Fault::NotAKey(culprit(key)));
+        }
+        let undo = |table: &Table| {
+            let old = table.get(key).expect("a key was checked").cloned();
+            (key_hash(key), Undo::Key(key.clone(), old))
+        };
+        let change = |table: &mut Table| {
+            table.position = None;
+            table.insert(key.clone(), value.clone()).expect("a key was checked");
+        };
+        Self::change(stamp, structure, slice::from_ref(value), undo, change);
+        Ok(())
+    }
+
+    pub(crate) fn remove(stamp: &mut u32, structure: &mut Rc<Self>, key: &Value) -> Result<(), Fault> {
+        if !key.is_key() {
+            return Err(Fault::NotAKey(culprit(key)));
+        }
+        if structure.lookup(*stamp, key)?.is_none() {
+            return Ok(());
+        }
+        let undo = |table: &Table| {
+            let (held, value, order) = table.held(key).expect("a held key");
+            (key_hash(key), Undo::Removed(held.clone(), value.clone(), order))
+        };
+        let change = |table: &mut Table| {
+            table.position = None;
+            table.remove(key).expect("a key was checked");
+        };
+        Self::change(stamp, structure, &[], undo, change);
+        Ok(())
+    }
+}
+
+impl Stamped<String> {
+    #[inline]
+    pub(crate) fn text(self: &Rc<Self>, stamp: u32) -> Ref<'_, str> {
+        if stamp == self.generation.get() {
+            return Ref::map(self.contents.borrow(), String::as_str);
+        }
+        self.older_text(stamp)
+    }
+
+    #[inline(never)]
+    fn older_text(self: &Rc<Self>, stamp: u32) -> Ref<'_, str> {
+        if Rc::strong_count(self) == 1 && self.roll_back(stamp) {
+            return Ref::map(self.contents.borrow(), String::as_str);
+        }
+        let contents = self.contents.borrow();
+        let records = self.records.take();
+        let length = records.as_deref().and_then(|records| records.length_at(stamp));
+        self.records.set(records);
+        Ref::map(contents, |text| length.map_or(text.as_str(), |length| &text[..length]))
+    }
+
+    pub(crate) fn append(stamp: &mut u32, structure: &mut Rc<Self>, write: impl FnOnce(&mut String)) {
+        Self::change(stamp, structure, &[], |text| (GROWN, Undo::Grew(text.len())), write);
+    }
 }
 
 impl Contents for Vector {
@@ -19,6 +617,26 @@ impl Contents for Vector {
 
     fn release(&mut self, pending: &mut Vec<Pending>) {
         Vector::release(self, pending);
+    }
+
+    fn most(&self) -> usize {
+        match self.item() {
+            Item::Any => (self.length() / 8).clamp(2, 50),
+            Item::Number(_) | Item::Record(_) => (self.length() / 512).clamp(1, 8),
+        }
+    }
+
+    fn undo(&mut self, undo: Undo) {
+        match undo {
+            Undo::Element(at, Old::Value(value)) => self.set(at, value),
+            Undo::Element(at, Old::Bytes(bytes)) => self.put_element_bytes(at, &bytes),
+            Undo::Grew(length) => self.truncate(length),
+            Undo::Key(..) | Undo::Removed(..) => unreachable!("a vector records elements"),
+        }
+    }
+
+    fn emptied(&self) -> Self {
+        Vector::new(self.item().clone())
     }
 }
 
@@ -30,6 +648,23 @@ impl Contents for Table {
     fn release(&mut self, pending: &mut Vec<Pending>) {
         Table::release(self, pending);
     }
+
+    fn most(&self) -> usize {
+        6
+    }
+
+    fn undo(&mut self, undo: Undo) {
+        match undo {
+            Undo::Key(key, Some(old)) => self.insert(key, old).expect("a recorded key is a key"),
+            Undo::Key(key, None) => self.remove(&key).expect("a recorded key is a key"),
+            Undo::Removed(key, value, order) => self.restore(key, value, order),
+            Undo::Element(..) | Undo::Grew(_) => unreachable!("a table records keys"),
+        }
+    }
+
+    fn emptied(&self) -> Self {
+        Table::default()
+    }
 }
 
 impl Contents for String {
@@ -38,79 +673,32 @@ impl Contents for String {
     }
 
     fn release(&mut self, _: &mut Vec<Pending>) {}
-}
 
-pub struct Stamped<T> {
-    generation: Cell<u32>,
-    contents: RefCell<T>,
-}
+    fn most(&self) -> usize {
+        (self.len() / 512).max(4)
+    }
 
-pub(crate) enum View<'a, T> {
-    Newest(Ref<'a, T>),
-}
-
-impl<T> Deref for View<'_, T> {
-    type Target = T;
-
-    fn deref(&self) -> &T {
-        match self {
-            Self::Newest(contents) => contents,
+    fn undo(&mut self, undo: Undo) {
+        match undo {
+            Undo::Grew(length) => self.truncate(length),
+            Undo::Element(..) | Undo::Key(..) | Undo::Removed(..) => unreachable!("a string only grows"),
         }
     }
-}
 
-impl<T: Contents> Stamped<T> {
-    pub(crate) fn new(contents: T) -> Rc<Self> {
-        Rc::new(Self { generation: Cell::new(0), contents: RefCell::new(contents) })
+    fn emptied(&self) -> Self {
+        Self::new()
     }
 
-    pub(crate) fn at(self: &Rc<Self>, stamp: u32) -> View<'_, T> {
-        debug_assert_eq!(stamp, self.generation.get(), "a reference sees its structure's generation");
-        View::Newest(self.contents.borrow())
+    fn copy_cost(&self) -> usize {
+        self.len()
     }
 
-    pub(crate) fn changed<'a>(stamp: &mut u32, structure: &'a mut Rc<Self>) -> &'a mut T {
-        Self::changed_by(stamp, structure, T::clone)
-    }
-
-    pub(crate) fn changed_by<'a>(
-        stamp: &mut u32,
-        structure: &'a mut Rc<Self>,
-        copy: impl FnOnce(&T) -> T,
-    ) -> &'a mut T {
-        if Rc::get_mut(structure).is_none() {
-            let copy = copy(&structure.at(*stamp));
-            *structure = Self::new(copy);
-            *stamp = 0;
-        }
-        Rc::get_mut(structure).expect("a structure no other reference holds").contents.get_mut()
-    }
-
-    pub(crate) fn alone(structure: &mut Rc<Self>) -> Option<&mut T> {
-        Rc::get_mut(structure).map(|alone| alone.contents.get_mut())
-    }
-
-    pub(crate) fn same(left_stamp: u32, left: &Rc<Self>, right_stamp: u32, right: &Rc<Self>) -> bool {
-        left_stamp == right_stamp && Rc::ptr_eq(left, right)
-    }
-
-    pub(crate) fn newest(&self) -> Ref<'_, T> {
-        self.contents.borrow()
-    }
-
-    pub(crate) fn nests(&self) -> bool {
-        self.contents.try_borrow().map_or(true, |contents| contents.nests())
-    }
-
-    pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
-        self.contents.get_mut().release(pending);
-    }
-}
-
-impl Stamped<String> {
-    pub(crate) fn text(self: &Rc<Self>, stamp: u32) -> Ref<'_, str> {
-        debug_assert_eq!(stamp, self.generation.get(), "a reference sees its structure's generation");
-        Ref::map(self.contents.borrow(), String::as_str)
+    fn version<'a>(newest: &Self, undos: impl Iterator<Item = &'a Undo>) -> Self {
+        let length = undos.fold(newest.len(), |length, undo| match undo {
+            Undo::Grew(old) => *old,
+            Undo::Element(..) | Undo::Key(..) | Undo::Removed(..) => length,
+        });
+        newest[..length].to_owned()
     }
 }
 

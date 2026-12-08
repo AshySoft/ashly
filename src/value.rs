@@ -160,11 +160,12 @@ impl Value {
             Self::Symbol(symbol) => Self::Symbol(symbol.clone()),
             Self::Keyword(symbol) => Self::Keyword(symbol.clone()),
             Self::Cons(cell) => Self::Cons(Rc::clone(cell)),
-            Self::Table(stamp, table) => Self::Table(*stamp, Rc::clone(table)),
-            Self::Set(stamp, set) => Self::Set(*stamp, Rc::clone(set)),
-            Self::Vector(stamp, vector) => Self::Vector(*stamp, Rc::clone(vector)),
+            Self::Table(stamp, table) if table.is_current(*stamp) => Self::Table(*stamp, Rc::clone(table)),
+            Self::Set(stamp, set) if set.is_current(*stamp) => Self::Set(*stamp, Rc::clone(set)),
+            Self::Vector(stamp, vector) if vector.is_current(*stamp) => Self::Vector(*stamp, Rc::clone(vector)),
+            Self::String(stamp, string) if string.is_current(*stamp) => Self::String(*stamp, Rc::clone(string)),
+            Self::Table(..) | Self::Set(..) | Self::Vector(..) | Self::String(..) => self.share_older(),
             Self::Record(record) => Self::Record(Rc::clone(record)),
-            Self::String(stamp, string) => Self::String(*stamp, Rc::clone(string)),
             Self::Function(function) => Self::Function(Rc::clone(function)),
             Self::Handle(handle) => Self::Handle(Rc::clone(handle)),
             Self::Process(process) => Self::Process(Rc::clone(process)),
@@ -179,6 +180,30 @@ impl Value {
             | Self::Float32(_) => {
                 unreachable!("a plain value is copied")
             }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn share_older(&self) -> Self {
+        match self {
+            Self::Table(stamp, table) => {
+                table.settle(*stamp);
+                Self::Table(*stamp, Rc::clone(table))
+            }
+            Self::Set(stamp, set) => {
+                set.settle(*stamp);
+                Self::Set(*stamp, Rc::clone(set))
+            }
+            Self::Vector(stamp, vector) => {
+                vector.settle(*stamp);
+                Self::Vector(*stamp, Rc::clone(vector))
+            }
+            Self::String(stamp, string) => {
+                string.settle(*stamp);
+                Self::String(*stamp, Rc::clone(string))
+            }
+            _ => unreachable!("only a structure holds a stamp"),
         }
     }
 

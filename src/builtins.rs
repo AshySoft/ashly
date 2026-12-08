@@ -43,7 +43,7 @@ use crate::strings::{
 };
 use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
-use crate::vector::{ANY, ELEMENTS, Element, Item, Vector, element, filled, made, of, vector};
+use crate::vector::{ANY, ELEMENTS, Element, Item, Vector, element_at, filled, made, of, vector};
 use crate::walk::{
     Walk, chain, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, start, take, zip,
 };
@@ -1019,13 +1019,13 @@ pub(crate) fn compute(
         (Builtin::With, [_, ..]) => with(arguments),
         (Builtin::Without, [mapping, keys @ ..]) => without(mapping, keys),
         (Builtin::Only, [mapping, keys @ ..]) => only(mapping, keys),
-        (Builtin::Get, [Value::Vector(stamp, vector), index]) => element(&vector.at(*stamp), index),
+        (Builtin::Get, [Value::Vector(stamp, vector), index]) => element_at(*stamp, vector, index),
         (Builtin::Get, [Value::Record(record), field]) => record.get(field),
         (Builtin::Get, [mapping, key]) => get(mapping, key),
         (Builtin::Get, [holder, keys @ ..]) if !keys.is_empty() => get_along(holder, keys),
         (Builtin::GetEach, [Value::Vector(stamp, vector), indices @ ..]) => {
-            let vector = vector.at(*stamp);
-            let elements: Vec<Value> = indices.iter().map(|index| element(&vector, index)).collect::<Result<_, _>>()?;
+            let elements: Vec<Value> =
+                indices.iter().map(|index| element_at(*stamp, vector, index)).collect::<Result<_, _>>()?;
             Ok(Value::listed(elements))
         }
         (Builtin::GetEach, [Value::Record(record), fields @ ..]) => record.get_each(fields),
@@ -1265,7 +1265,7 @@ fn is_empty(collection: &Value) -> Result<bool, Fault> {
 
 fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
     match list {
-        Value::Vector(stamp, vector) => return element(&vector.at(*stamp), index),
+        Value::Vector(stamp, vector) => return element_at(*stamp, vector, index),
         Value::String(stamp, text) => return character_at(&text.text(*stamp), index),
         _ => {}
     }
@@ -1791,10 +1791,7 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
         (Value::Integer(left), Value::Integer(right)) => left == right,
         (Value::Big(left), Value::Big(right)) => left == right,
         (Value::Float(left), Value::Float(right)) => left.get() == right.get(),
-        (Value::String(left_stamp, left), Value::String(right_stamp, right)) => {
-            Stamped::same(*left_stamp, left, *right_stamp, right)
-                || same_text(&left.text(*left_stamp), &right.text(*right_stamp))
-        }
+        (Value::String(..), Value::String(..)) => same_strings(left, right),
         (Value::Function(left), Value::Function(right)) => Rc::ptr_eq(left, right),
         (Value::Handle(left), Value::Handle(right)) => Rc::ptr_eq(left, right),
         (Value::Process(left), Value::Process(right)) => Rc::ptr_eq(left, right),
@@ -1802,7 +1799,14 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
     }
 }
 
-pub(crate) fn same_text(left: &str, right: &str) -> bool {
+#[inline(never)]
+pub(crate) fn same_strings(left: &Value, right: &Value) -> bool {
+    let (Value::String(left_stamp, left), Value::String(right_stamp, right)) = (left, right) else { return false };
+    Stamped::same(*left_stamp, left, *right_stamp, right)
+        || same_text(&left.text(*left_stamp), &right.text(*right_stamp))
+}
+
+fn same_text(left: &str, right: &str) -> bool {
     match (left.as_bytes(), right.as_bytes()) {
         ([left], [right]) => left == right,
         (left, right) => {

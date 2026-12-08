@@ -73,6 +73,7 @@ mod sleep;
 mod slice;
 mod sort;
 mod spread;
+mod stamps;
 mod standard;
 mod stats;
 mod stop;

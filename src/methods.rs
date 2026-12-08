@@ -5,8 +5,9 @@ use crate::builtins::{equal, type_of, written_type};
 use crate::groups::Groups;
 use crate::modules::USER;
 use crate::printer::{Culprit, culprit, listed as listing};
+use crate::stamps::Stamped;
 use crate::value::{Function, Symbol, Symbols, Value};
-use crate::vector::{ELEMENTS, Item};
+use crate::vector::{ELEMENTS, Item, Vector};
 use crate::vm::accepts;
 
 const MOST_KNOWN: usize = 64;
@@ -291,6 +292,15 @@ fn types(arguments: &[Value], symbols: &mut Symbols) -> Vec<Symbol> {
     arguments.iter().map(|argument| type_of(argument, symbols)).collect()
 }
 
+#[inline(never)]
+fn vector_kind(vector: &Stamped<Vector>) -> u64 {
+    match vector.newest().item() {
+        Item::Number(element) => VECTORS + *element as u64,
+        Item::Record(made_as) => made_as.name.address() ^ 7,
+        Item::Any => VECTORS + ELEMENTS.len() as u64,
+    }
+}
+
 fn kind_of(value: &Value) -> u64 {
     match value {
         Value::Empty | Value::Gone | Value::Cons(_) => 0,
@@ -302,11 +312,7 @@ fn kind_of(value: &Value) -> u64 {
         Value::Keyword(_) => 5,
         Value::Table(..) => 6,
         Value::Set(..) => 28,
-        Value::Vector(stamp, vector) => match vector.at(*stamp).item() {
-            Item::Number(element) => VECTORS + *element as u64,
-            Item::Record(made_as) => made_as.name.address() ^ 7,
-            Item::Any => VECTORS + ELEMENTS.len() as u64,
-        },
+        Value::Vector(_, vector) => vector_kind(vector),
         Value::String(..) => 8,
         Value::Function(function) => {
             if function.generator {

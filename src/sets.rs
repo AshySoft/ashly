@@ -40,13 +40,13 @@ type Set = Rc<Stamped<Table>>;
 
 pub(crate) fn add_all(stamp: &mut u32, set: &mut Set, members: &[Value]) -> Result<(), Fault> {
     check(members)?;
-    let set = changed(stamp, set, members.len());
+    let mut set = changed(stamp, set, members.len());
     members.iter().try_for_each(|member| set.add(member.clone()))
 }
 
 pub(crate) fn unite(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Result<(), Fault> {
     let others = all(others)?;
-    let set = changed(stamp, set, others.iter().map(|other| other.length()).sum());
+    let mut set = changed(stamp, set, others.iter().map(|other| other.length()).sum());
     for other in others {
         for member in other.keys() {
             set.add(member.clone())?;
@@ -75,7 +75,10 @@ pub(crate) fn subtract(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Resu
 
 pub(crate) fn drop_members(stamp: &mut u32, set: &mut Set, members: &[Value]) -> Result<(), Fault> {
     check(members)?;
-    let set = changed(stamp, set, 0);
+    if let [member] = members {
+        return Stamped::<Table>::remove(stamp, set, member);
+    }
+    let mut set = changed(stamp, set, 0);
     members.iter().try_for_each(|member| set.remove(member))
 }
 

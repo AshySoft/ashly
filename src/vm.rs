@@ -7,7 +7,9 @@ use std::{iter, mem};
 
 use crate::analyzer::items;
 use crate::budget::{self, Spending};
-use crate::builtins::{self, Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, same_text, truth};
+use crate::builtins::{
+    self, Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, same_strings, truth,
+};
 use crate::change::computed;
 use crate::code::{
     Access, Code, Env, Holder, Make, MethodCode, Op, Role, Row, Side, Site, Slot, Slow, Tail, Update, Upvalue, Within,
@@ -25,13 +27,12 @@ use crate::record::Record;
 use crate::sets::filled;
 use crate::sleep::{duration, sleep};
 use crate::stack::{Stack, Window};
-use crate::stamps::Stamped;
 use crate::standard::StandardStream;
 use crate::strings::{Pieces, text_into};
 use crate::table::{Table, flattened};
 use crate::urandom;
 use crate::value::{Cons, Float, Function, Global, Inside, Runs, Spot, Symbol, Value};
-use crate::vector::{Vector, element};
+use crate::vector::{Vector, element_at};
 use crate::walk::{self, PLACE, Place, advance, beside, generator, pair, start};
 use crate::{Interpreter, Printed};
 
@@ -299,7 +300,7 @@ impl Machine {
         let start = self.stack.len();
         for key in keys {
             let found = match value {
-                Value::Table(stamp, table) => table.at(*stamp).get(key).ok().flatten().cloned(),
+                Value::Table(stamp, table) => table.lookup(*stamp, key).ok().flatten(),
                 Value::Record(record) => record.get(key).ok(),
                 _ => None,
             };
@@ -1273,11 +1274,7 @@ impl Interpreter {
         }
         if matches!(comparison, Comparison::Equal) {
             let (holds, deep) = match (left, right) {
-                (Value::String(left_stamp, left), Value::String(right_stamp, right)) => {
-                    let same = Stamped::same(*left_stamp, left, *right_stamp, right)
-                        || same_text(&left.text(*left_stamp), &right.text(*right_stamp));
-                    (same, false)
-                }
+                (Value::String(..), Value::String(..)) => (same_strings(left, right), false),
                 _ => (equal(left, right), !left.is_key() && !right.is_key()),
             };
             self.consume(base, side, &operands);
@@ -2394,7 +2391,7 @@ fn take(frame: &mut Window, from: Slot) -> Value {
 fn got(holder: &Value, key: &Value) -> Option<Value> {
     match holder {
         Value::Record(record) => record.get(key).ok(),
-        Value::Vector(stamp, vector) => element(&vector.at(*stamp), key).ok(),
+        Value::Vector(stamp, vector) => element_at(*stamp, vector, key).ok(),
         mapping => mappings::get(mapping, key).ok(),
     }
 }

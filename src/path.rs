@@ -3,6 +3,7 @@ use std::{iter, mem};
 
 use crate::error::Fault;
 use crate::mappings::{changed, lookup, put_entry, put_key};
+use crate::numbers::whole;
 use crate::printer::culprit;
 use crate::record::{Spot, Type, gathered, put_field};
 use crate::stamps::Stamped;
@@ -19,26 +20,48 @@ enum Step {
     Done(Value),
 }
 
+const BORROWED: usize = 16;
+
 pub(crate) fn along<'a>(value: &Value, keys: impl Iterator<Item = &'a Value>) -> Result<Value, (usize, Fault)> {
-    let mut place = Place::Held(value.clone());
-    let mut steps = keys.enumerate();
+    descend(value, &mut keys.enumerate(), 0)
+}
+
+fn descend<'a>(
+    value: &Value,
+    steps: &mut impl Iterator<Item = (usize, &'a Value)>,
+    depth: usize,
+) -> Result<Value, (usize, Fault)> {
+    if depth < BORROWED
+        && let Value::Table(stamp, table) = value
+        && table.is_current(*stamp)
+    {
+        let Some((step, key)) = steps.next() else { return Ok(value.clone()) };
+        let table = table.newest();
+        let held = table.get(key).map_err(|kind| (step, kind))?;
+        return descend(held.ok_or_else(|| (step, Fault::NoKey(culprit(key))))?, steps, depth + 1);
+    }
+    owned(value.clone(), steps)
+}
+
+fn owned<'a>(value: Value, steps: &mut impl Iterator<Item = (usize, &'a Value)>) -> Result<Value, (usize, Fault)> {
+    let mut place = Place::Held(value);
     while let Some((step, key)) = steps.next() {
         let failed = |kind| (step, kind);
         let next = match place {
             Place::Held(Value::Record(record)) => {
-                field(&record.made_as, &record.values, &record.bytes, 0, (step, key), &mut steps)?
+                field(&record.made_as, &record.values, &record.bytes, 0, (step, key), steps)?
             }
             Place::Packed(Item::Record(made_as), bytes, start) => {
-                field(&made_as, &[], &bytes, start, (step, key), &mut steps)?
+                field(&made_as, &[], &bytes, start, (step, key), steps)?
             }
             Place::Held(Value::Vector(stamp, vector)) => {
-                let vector = vector.at(stamp);
-                let at = self::place(&vector, key).map_err(failed)?;
-                Step::Next(if vector.is_any() {
-                    Place::Held(vector.slot(at).expect("a place is within its vector").clone())
+                let item = vector.newest().item().clone();
+                let missing = || failed(Fault::NoElement(culprit(key)));
+                let at = usize::try_from(whole(key).map_err(failed)?).map_err(|_| missing())?;
+                Step::Next(if let Item::Any = item {
+                    Place::Held(vector.element(stamp, at).ok_or_else(missing)?)
                 } else {
-                    let bytes = vector.bytes(at).expect("a place is within its vector").into_owned();
-                    Place::Packed(vector.item().clone(), bytes, 0)
+                    Place::Packed(item, vector.element_bytes(stamp, at).ok_or_else(missing)?, 0)
                 })
             }
             Place::Held(other) => {
@@ -154,14 +177,23 @@ fn put_packed(held: &mut Value, keys: &[Value], value: &Value, symbols: &mut Sym
                 (Rc::clone(made_as), self::place(&held, &keys[0]).ok()?)
             };
             let written = made_as.reach(&keys[1..], value, symbols)?;
-            Some(written.map(|written| Stamped::changed(stamp, vector).write(at, &written)))
+            Some(written.map(|written| Stamped::rewrite(stamp, vector, at, |vector| vector.write(at, &written))))
         }
         _ => None,
     }
 }
 
 fn taken(held: &mut Value, key: &Value) -> Result<Value, Fault> {
+    if let Value::Table(stamp, table) = held
+        && let Some(mut table) = Stamped::alone(stamp, table)
+    {
+        table.position = None;
+        return table.exchange(key, Value::Empty)?.ok_or_else(|| Fault::NoKey(culprit(key)));
+    }
     let inner = along(held, iter::once(key)).map_err(|(_, kind)| kind)?;
+    if is_shared(held) {
+        return Ok(inner);
+    }
     match held {
         Value::Table(stamp, table) => changed(stamp, table, 0).insert(key.clone(), Value::Empty)?,
         Value::Record(record) => Rc::make_mut(record).clear(key),
@@ -172,4 +204,13 @@ fn taken(held: &mut Value, key: &Value) -> Result<Value, Fault> {
         _ => {}
     }
     Ok(inner)
+}
+
+fn is_shared(held: &Value) -> bool {
+    match held {
+        Value::Table(_, table) => Rc::strong_count(table) > 1,
+        Value::Vector(_, vector) => Rc::strong_count(vector) > 1,
+        Value::Record(record) => Rc::strong_count(record) > 1,
+        _ => false,
+    }
 }

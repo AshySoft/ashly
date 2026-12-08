@@ -53,7 +53,7 @@ pub(crate) enum Written {
     Value(usize, Value),
     Number(usize, [u8; 8], usize),
     Record(usize, Rc<Record>),
-    Many(usize, Vector),
+    Many(usize, Box<Vector>),
 }
 
 #[derive(Clone)]
@@ -224,7 +224,7 @@ impl Spot {
             }
             Self::Value(at, _) => Ok(Written::Value(*at, value.clone())),
             Self::One(item, at) => item.written(value, start + at),
-            Self::Many(item, at, count, _) => Ok(Written::Many(start + at, whole(value, item, *count)?)),
+            Self::Many(item, at, count, _) => Ok(Written::Many(start + at, Box::new(whole(value, item, *count)?))),
         }
     }
 }

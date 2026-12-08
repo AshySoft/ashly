@@ -289,6 +289,12 @@ impl<T: Unit, const N: usize> Tree<T, N> {
         self.leaves * N + self.tail.len()
     }
 
+    fn cut_tail(&mut self, units: usize) -> bool {
+        let Some(kept) = units.checked_sub(self.leaves * N) else { return false };
+        self.tail.truncate(kept);
+        true
+    }
+
     fn rooted(mut nodes: Vec<Node<T, N>>, tail: Vec<T>) -> Self {
         let (leaves, mut height) = (nodes.len(), 0);
         while nodes.len() > 1 {
@@ -581,6 +587,26 @@ impl Vector {
             Store::Bytes(tree) => tree,
             Store::Values(_) => unreachable!("a vector of any values packs nothing"),
         }
+    }
+
+    pub(crate) fn truncate(&mut self, length: usize) {
+        if length >= self.length() {
+            return;
+        }
+        let cut = match &mut self.store {
+            Store::Bytes(tree) => tree.cut_tail(length * self.item.bytes()),
+            Store::Values(tree) => tree.cut_tail(length),
+        };
+        if !cut {
+            let position = self.position;
+            *self = self.sliced(0, length);
+            self.position = position;
+        }
+    }
+
+    pub(crate) fn put_element_bytes(&mut self, at: usize, bytes: &[u8]) {
+        let start = at * self.item.bytes();
+        self.bytes_tree_mut().put(start, bytes);
     }
 
     pub(crate) fn leaves_mut(&mut self) -> Vec<&mut [u8]> {
@@ -971,11 +997,6 @@ pub(crate) fn has_place(vector: &Vector, index: &Value) -> Result<bool, Fault> {
     within(index, vector.length()).map(|place| place.is_some())
 }
 
-pub(crate) fn element(vector: &Vector, index: &Value) -> Result<Value, Fault> {
-    let place = place(vector, index)?;
-    Ok(vector.get(place).expect("a place is within its vector"))
-}
-
 pub(crate) fn put_element(
     stamp: &mut u32,
     vector: &mut Rc<Stamped<Vector>>,
@@ -988,7 +1009,7 @@ pub(crate) fn put_element(
     };
     if let Item::Any = item {
         let place = position(index, length)?;
-        Stamped::changed(stamp, vector).set(place, value.clone());
+        Stamped::<Vector>::put(stamp, vector, place, value);
         return Ok(());
     }
     if let Some(other) = value.as_vector() {
@@ -997,9 +1018,13 @@ pub(crate) fn put_element(
     }
     let place = position(index, length)?;
     let bytes = item.write(value)?;
-    let start = place * item.bytes();
-    Stamped::changed(stamp, vector).bytes_tree_mut().put(start, &bytes);
+    Stamped::rewrite(stamp, vector, place, |vector| vector.put_element_bytes(place, &bytes));
     Ok(())
+}
+
+pub(crate) fn element_at(stamp: u32, vector: &Rc<Stamped<Vector>>, index: &Value) -> Result<Value, Fault> {
+    let place = usize::try_from(whole(index)?).ok();
+    place.and_then(|place| vector.element(stamp, place)).ok_or_else(|| Fault::NoElement(culprit(index)))
 }
 
 fn put_elements(stamp: &mut u32, vector: &mut Rc<Stamped<Vector>>, index: &Value, other: &Vector) -> Result<(), Fault> {

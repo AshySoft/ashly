@@ -5,7 +5,7 @@ use std::rc::{Rc, Weak};
 use crate::Interpreter;
 use crate::code::{Cell, Code, Env, Upvalue};
 use crate::record::Record;
-use crate::stamps::Stamped;
+use crate::stamps::{self, Candidate, Stamped};
 use crate::table::{Body, Entry, Node as Trie, Slot, Table};
 use crate::value::{Cons, Function, Runs, Value};
 use crate::vector::{Node as Branch, SLOTS, Vector};
@@ -106,22 +106,26 @@ impl Node {
             }
             Self::Members(members) => into.extend(members.iter().cloned().map(Self::Code)),
             Self::Cons(cell) => into.extend(Self::of(&cell.first).into_iter().chain(Self::of(&cell.rest))),
-            Self::Table(table) => match &table.newest().body {
-                Body::Flat(pairs) => {
-                    into.extend(pairs.iter().flat_map(|(key, value)| [key, value]).filter_map(Self::of));
+            Self::Table(table) => {
+                match &table.newest().body {
+                    Body::Flat(pairs) => {
+                        into.extend(pairs.iter().flat_map(|(key, value)| [key, value]).filter_map(Self::of));
+                    }
+                    Body::Trie(trie) => into.extend(trie.root.clone().map(Self::Trie)),
                 }
-                Body::Trie(trie) => into.extend(trie.root.clone().map(Self::Trie)),
-            },
+                into.extend(table.recorded().iter().filter_map(Self::of));
+            }
             Self::Record(record) => into.extend(record.values.iter().filter_map(Self::of)),
             Self::Trie(trie) => into.extend(trie.slots.iter().map(|slot| match slot {
                 Slot::Entry(entry) => Self::Entry(Rc::clone(entry)),
                 Slot::Node(trie) => Self::Trie(Rc::clone(trie)),
             })),
             Self::Entry(entry) => into.extend([&entry.key, &entry.value].into_iter().filter_map(Self::of)),
-            Self::Vector(vector) => {
-                let vector = vector.newest();
+            Self::Vector(stamped) => {
+                let vector = stamped.newest();
                 into.extend(vector.tail().iter().filter_map(Self::of));
                 into.extend(vector.root().map(Self::branch));
+                into.extend(stamped.recorded().iter().filter_map(Self::of));
             }
             Self::Branch(nodes) => into.extend(nodes.iter().map(Self::branch)),
             Self::Leaf(slots) => into.extend(slots.iter().filter_map(Self::of)),
@@ -139,6 +143,15 @@ impl Interpreter {
 
     pub(crate) fn collect_cycles(&mut self) {
         let mut pending: Vec<Node> = self.candidates.values().filter_map(Weak::upgrade).map(Node::Cell).collect();
+        let structures: Vec<Node> = stamps::candidates()
+            .into_iter()
+            .map(|candidate| match candidate {
+                Candidate::Table(table) => Node::Table(table),
+                Candidate::Vector(vector) => Node::Vector(vector),
+            })
+            .collect();
+        let noted: HashSet<*const ()> = structures.iter().map(Node::key).collect();
+        pending.extend(structures);
         let mut graph = HashMap::new();
         while let Some(node) = pending.pop() {
             if let Seen::Vacant(entry) = graph.entry(node.key()) {
@@ -164,10 +177,14 @@ impl Interpreter {
             }
         }
         for (key, node) in &graph {
-            if let Node::Cell(cell) = node
-                && !live.contains(key)
-            {
-                cell.replace(Value::Empty);
+            if live.contains(key) {
+                continue;
+            }
+            match node {
+                Node::Cell(cell) => drop(cell.replace(Value::Empty)),
+                Node::Table(table) if noted.contains(key) => table.clear(),
+                Node::Vector(vector) if noted.contains(key) => vector.clear(),
+                _ => {}
             }
         }
         drop(graph);

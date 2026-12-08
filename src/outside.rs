@@ -211,7 +211,7 @@ impl Outside {
             return Err(past_end(&given, end));
         }
         let file = &self.kept.as_ref().expect("a sized file is kept").file;
-        let read = if let Some(vector) = Stamped::alone(vector) {
+        let read = if let Some(mut vector) = Stamped::alone(stamp, vector) {
             read_into(file, vector.leaves_mut(), start)
         } else {
             let mut fresh = Vector::zeroed(Element::Uint8, length);

@@ -1,3 +1,4 @@
+use std::cell::RefMut;
 use std::collections::HashMap;
 use std::iter;
 use std::rc::Rc;
@@ -38,16 +39,27 @@ impl Index {
 
 pub(crate) fn lookup(mapping: &Value, key: &Value) -> Result<Option<Value>, Fault> {
     if let Value::Table(stamp, table) = mapping {
-        return Ok(table.at(*stamp).get(key)?.cloned());
+        return table.lookup(*stamp, key);
     }
+    Ok(listed(mapping, key)?.cloned())
+}
+
+fn listed<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a Value>, Fault> {
     if !mapping.is_list() {
         return Err(Fault::NotKeyed(culprit(mapping)));
     }
-    let same = equal_to(key);
-    for association in associations(mapping, paired(mapping)) {
-        let (held, value) = association?;
+    let (same, paired) = (equal_to(key), paired(mapping));
+    let mut parts = items(mapping);
+    while let Some(held) = parts.next() {
+        let (held, value) = if paired {
+            pair(held)?
+        } else if held.is_key() {
+            (held, parts.next().ok_or_else(|| Fault::NoKeyValue(culprit(held)))?)
+        } else {
+            return Err(Fault::NotAKey(culprit(held)));
+        };
         if same(held) {
-            return Ok(Some(value.clone()));
+            return Ok(Some(value));
         }
     }
     Ok(None)
@@ -157,21 +169,20 @@ pub(crate) fn put_key(
     key: &Value,
     value: &Value,
 ) -> Result<(), Fault> {
-    let room = usize::from(table.at(*stamp).get(key)?.is_none());
-    changed(stamp, table, room).insert(key.clone(), value.clone())
+    Stamped::<Table>::put(stamp, table, key, value)
 }
 
 pub(crate) fn take_all(stamp: &mut u32, table: &mut Rc<Stamped<Table>>, others: &[Value]) -> Result<(), Fault> {
     let others: Vec<View<Table>> = others.iter().map(of).collect::<Result<_, _>>()?;
-    let table = changed(stamp, table, others.iter().map(|other| other.length()).sum());
+    let mut table = changed(stamp, table, others.iter().map(|other| other.length()).sum());
     for other in others {
         table.take(&other);
     }
     Ok(())
 }
 
-pub(crate) fn changed<'a>(stamp: &mut u32, table: &'a mut Rc<Stamped<Table>>, room: usize) -> &'a mut Table {
-    let table = Stamped::changed_by(stamp, table, |table| table.copied(room));
+pub(crate) fn changed<'a>(stamp: &mut u32, table: &'a mut Rc<Stamped<Table>>, room: usize) -> RefMut<'a, Table> {
+    let mut table = Stamped::changed_by(stamp, table, |table| table.copied(room));
     table.position = None;
     table
 }

@@ -290,3 +290,20 @@ fn a_frame_reused_by_tail_calls_shows_and_retries_its_last_call() {
     let text = "(fn last (n) (first n))\n(fn down (n) (if (= n 0) (last 7) (down (- n 1))))\n(list (down 3))";
     assert_eq!(session.load(text), "1: not of type :list: 7 [abort] | (last 7) | top level\n=> (700)");
 }
+
+#[test]
+fn an_argument_the_debugger_keeps_is_changed_in_place_and_its_frame_shows_the_version_it_was_given() {
+    let mut session = debugged(vec![abort()]);
+    let address =
+        |interpreter: &mut Interpreter, text: &str| match interpreter.load(text).map(crate::HostValue::into_value) {
+            Ok(crate::Value::Vector(_, vector)) => Rc::as_ptr(&vector).addr(),
+            _ => panic!("a vector"),
+        };
+    let held = address(&mut session.interpreter, "(const held (collect 30 :as [])) held");
+    let changed = address(&mut session.interpreter, "(fn change (v) (put v 0 :x)) (change held)");
+    assert_eq!(held, changed);
+    assert_eq!(
+        session.load("(fn grow (s) (let ((longer (append s \"cd\"))) (first longer))) (grow \"ab\")"),
+        "1: not of type :list: \"abcd\" [abort] | (grow \"ab\") | top level\n=> 1:46: not of type :list: \"abcd\""
+    );
+}

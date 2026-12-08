@@ -100,7 +100,7 @@ impl Table {
         check(key)?;
         Ok(match &self.body {
             Body::Flat(pairs) => place(pairs, key).map(|at| &pairs[at].1),
-            Body::Trie(trie) => trie.entry(key, hash(key)).map(|entry| &entry.value),
+            Body::Trie(trie) => trie.entry(key, key_hash(key)).map(|entry| &entry.value),
         })
     }
 
@@ -177,6 +177,30 @@ impl Table {
         Ok(())
     }
 
+    pub(crate) fn exchange(&mut self, key: &Value, value: Value) -> Result<Option<Value>, Fault> {
+        check(key)?;
+        Ok(match &mut self.body {
+            Body::Flat(pairs) => place(pairs, key).map(|at| mem::replace(&mut pairs[at].1, value)),
+            Body::Trie(trie) => {
+                trie.root.as_mut().and_then(|root| Rc::make_mut(root).exchange(key, key_hash(key), 0, value))
+            }
+        })
+    }
+
+    pub(crate) fn held(&self, key: &Value) -> Option<(&Value, &Value, u64)> {
+        match &self.body {
+            Body::Flat(pairs) => place(pairs, key).map(|at| (&pairs[at].0, &pairs[at].1, at as u64)),
+            Body::Trie(trie) => trie.entry(key, key_hash(key)).map(|entry| (&entry.key, &entry.value, entry.order)),
+        }
+    }
+
+    pub(crate) fn restore(&mut self, key: Value, value: Value, order: u64) {
+        match &mut self.body {
+            Body::Flat(pairs) => pairs.insert(usize::try_from(order).expect("a flat table's place"), (key, value)),
+            Body::Trie(trie) => trie.restore(key, value, order),
+        }
+    }
+
     pub(crate) fn only(&self, keys: &[Value]) -> Result<Self, Fault> {
         keys.iter().try_for_each(check)?;
         let mut only = Self::default();
@@ -189,7 +213,7 @@ impl Table {
                 }
             }
             Body::Trie(trie) => {
-                let mut entries: Vec<&Entry> = keys.iter().filter_map(|key| trie.entry(key, hash(key))).collect();
+                let mut entries: Vec<&Entry> = keys.iter().filter_map(|key| trie.entry(key, key_hash(key))).collect();
                 entries.sort_unstable_by_key(|entry| entry.order);
                 for entry in entries {
                     only.put(entry.key.clone(), entry.value.clone());
@@ -248,14 +272,14 @@ impl Trie {
         let mut root = Node { bitmap: 0, slots: Vec::with_capacity(pairs.len() + 1) };
         let length = pairs.len();
         for ((key, value), order) in pairs.into_iter().zip(0..) {
-            let hash = hash(&key);
+            let hash = key_hash(&key);
             root.insert(Entry { key, value, hash, order }, 0);
         }
         Self { root: Some(Rc::new(root)), length, added: length as u64 }
     }
 
     fn put(&mut self, key: Value, value: Value) {
-        let hash = hash(&key);
+        let hash = key_hash(&key);
         let entry = Entry { key, value, hash, order: self.added };
         if Rc::make_mut(self.root.get_or_insert_default()).insert(entry, 0) {
             self.added += 1;
@@ -263,8 +287,15 @@ impl Trie {
         }
     }
 
+    fn restore(&mut self, key: Value, value: Value, order: u64) {
+        let hash = key_hash(&key);
+        if Rc::make_mut(self.root.get_or_insert_default()).insert(Entry { key, value, hash, order }, 0) {
+            self.length += 1;
+        }
+    }
+
     fn remove(&mut self, key: &Value) {
-        let hash = hash(key);
+        let hash = key_hash(key);
         if self.entry(key, hash).is_some()
             && let Some(root) = &mut self.root
         {
@@ -350,6 +381,15 @@ impl Node {
         }
     }
 
+    fn exchange(&mut self, key: &Value, hash: u64, shift: u32, value: Value) -> Option<Value> {
+        let index = self.place(key, hash, shift).ok()?;
+        match &mut self.slots[index] {
+            Slot::Node(node) => Rc::make_mut(node).exchange(key, hash, shift + BITS, value),
+            Slot::Entry(old) if equal_atoms(&old.key, key) => Some(mem::replace(&mut Rc::make_mut(old).value, value)),
+            Slot::Entry(_) => None,
+        }
+    }
+
     fn remove(&mut self, key: &Value, hash: u64, shift: u32) {
         let Ok(index) = self.place(key, hash, shift) else { return };
         let slot = &mut self.slots[index];
@@ -423,7 +463,7 @@ fn place(pairs: &[(Value, Value)], key: &Value) -> Option<usize> {
     }
 }
 
-fn hash(key: &Value) -> u64 {
+pub(crate) fn key_hash(key: &Value) -> u64 {
     match key {
         Value::Empty => mix(0, 0),
         Value::False => mix(0, 1),
@@ -477,12 +517,12 @@ pub(crate) fn contents(value: &Value) -> u64 {
                 7
             }
             Value::Table(stamp, table) => {
-                let entry = |(key, value)| mix(hash(key), hash(value));
+                let entry = |(key, value)| mix(key_hash(key), key_hash(value));
                 table.at(*stamp).entries().map(entry).fold(8, u64::wrapping_add)
             }
-            Value::Set(stamp, set) => set.at(*stamp).keys().map(hash).fold(11, u64::wrapping_add),
+            Value::Set(stamp, set) => set.at(*stamp).keys().map(key_hash).fold(11, u64::wrapping_add),
             Value::Vector(stamp, vector) => {
-                vector.at(*stamp).values().fold(9, |hashed, value| mix(hashed, hash(&value)))
+                vector.at(*stamp).values().fold(9, |hashed, value| mix(hashed, key_hash(&value)))
             }
             Value::Record(record) => {
                 pending.extend(&record.values);
@@ -490,7 +530,7 @@ pub(crate) fn contents(value: &Value) -> u64 {
                 record.bytes.iter().fold(named, |hashed, byte| mix(hashed, u64::from(*byte)))
             }
             Value::Function(function) => Rc::as_ptr(function).addr() as u64,
-            atom => hash(atom),
+            atom => key_hash(atom),
         };
         hashed = mix(hashed, part);
     }

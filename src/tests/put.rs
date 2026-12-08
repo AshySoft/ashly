@@ -169,8 +169,10 @@ fn a_value_nothing_else_holds_is_written_over() {
             interpreter.load(&format!("(let ((v {value})) (fn change () (set v {put})) (fn held () v)) (held)")),
         );
         assert_eq!(address(interpreter.load("(change)")), before, "{put}");
-        let held = interpreter.load("(held)");
-        assert_ne!(address(interpreter.load("(change)")), address(held), "{put}");
+        let held = interpreter.load("(held)").unwrap();
+        let shown_before = held.to_string();
+        interpreter.load("(change)").unwrap();
+        assert_eq!(held.to_string(), shown_before, "{put}");
     }
 }
 

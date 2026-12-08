@@ -173,7 +173,7 @@ user> (if 1 2)   ; an if needs its else value
 1:1: malformed if
 ```
 
-Sharing a value is always safe, since nothing can change it under you. Making a new value from an old one is cheap. A table that differs in one key shares the rest of the old table, and a value that nothing else holds is written over in place.
+Sharing a value is always safe, since nothing can change it under you. Making a new value from an old one is cheap. A table that differs in one key shares the rest of the old table, and a value that nothing else holds is written over in place. One that others hold has one key, element or end changed in place too, and each of them goes on seeing the version it had.
 
 Integers never overflow, and the fixed widths of C are there when you work with bits. Vectors hold numbers packed in memory, and arithmetic takes a whole vector at once:
 

@@ -113,12 +113,19 @@ pub(crate) fn advance(place: &mut Place) -> Option<Value> {
 #[inline(never)]
 fn advanced(place: &mut Place) -> Option<Value> {
     let [rest, next, step] = place;
+    if let (Value::Vector(stamp, vector), Value::Integer(at), Value::Empty) = (&*rest, &mut *next, &*step) {
+        let value = vector.element(*stamp, usize::try_from(*at).expect("a vector is gone over from its start"))?;
+        *at += 1;
+        return Some(value);
+    }
+    if let (Value::String(stamp, text), Value::Integer(at), Value::Empty) = (&*rest, &mut *next, &*step) {
+        let text = text.text(*stamp);
+        let rest = &text[usize::try_from(*at).expect("a string is gone over from its start")..];
+        let character = rest.chars().next()?;
+        *at += i64::try_from(character.len_utf8()).expect("a character is a few bytes");
+        return Some(lone(character));
+    }
     match (&*rest, &*next, &*step) {
-        (Value::Vector(stamp, vector), &Value::Integer(at), Value::Empty) => {
-            let value = vector.at(*stamp).get(usize::try_from(at).expect("a vector is gone over from its start"))?;
-            *next = Value::Integer(at + 1);
-            Some(value)
-        }
         (Value::Table(..), ..) => pair(place).map(|(key, value)| Value::listed([key, value])),
         (Value::Set(stamp, set), &Value::Integer(at), Value::Empty) => {
             let set = set.at(*stamp);
@@ -137,22 +144,15 @@ fn advanced(place: &mut Place) -> Option<Value> {
             let Runs::Walk(walk) = &function.runs else { return None };
             advance(&mut walk.borrow_mut())
         }
-        (Value::String(stamp, text), &Value::Integer(at), Value::Empty) => {
-            let text = text.text(*stamp);
-            let rest = &text[usize::try_from(at).expect("a string is gone over from its start")..];
-            let character = rest.chars().next()?;
-            *next = Value::Integer(at + i64::try_from(character.len_utf8()).expect("a character is a few bytes"));
-            Some(lone(character))
-        }
         _ => None,
     }
 }
 
 pub(crate) fn pair([table, next, _]: &mut Place) -> Option<(Value, Value)> {
-    let (Value::Table(stamp, table), &Value::Integer(at)) = (&*table, &*next) else { return None };
+    let (Value::Table(stamp, table), Value::Integer(at)) = (&*table, next) else { return None };
     let table = table.at(*stamp);
-    let (key, value) = table.flat()?.get(usize::try_from(at).expect("a table is gone over from its start"))?;
-    *next = Value::Integer(at + 1);
+    let (key, value) = table.flat()?.get(usize::try_from(*at).expect("a table is gone over from its start"))?;
+    *at += 1;
     Some((key.clone(), value.clone()))
 }
 

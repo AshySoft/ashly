@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::fmt::{self, Write};
 use std::iter;
 use std::ops::RangeInclusive;
@@ -123,16 +122,17 @@ pub(crate) fn sole(value: &Value) -> Result<char, Fault> {
 pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, Fault> {
     let Some(text) = text.as_text() else { return Err(Fault::NotAString(culprit(text))) };
     let given = option(options, "separator")?;
-    let separator = match given.map(|given| (given, given.as_text())) {
-        None => Cow::Borrowed(" "),
+    let held = given.map(|given| (given, given.as_text()));
+    let separator: &str = match &held {
+        None => " ",
         Some((given, Some(separator))) if separator.is_empty() => {
-            return Err(Fault::NothingToSplitAt(culprit(given)));
+            return Err(Fault::NothingToSplitAt(culprit(*given)));
         }
-        Some((_, Some(separator))) => Cow::Owned(separator.to_owned()),
-        Some((other, None)) => return Err(Fault::NotAString(culprit(other))),
+        Some((_, Some(separator))) => separator,
+        Some((other, None)) => return Err(Fault::NotAString(culprit(*other))),
     };
     budget::spend_count(text.len())?;
-    let parts = text.split(&*separator).map(|part| match part.as_bytes() {
+    let parts = text.split(separator).map(|part| match part.as_bytes() {
         &[byte] => lone(char::from(byte)),
         _ => Value::string(part.to_owned()),
     });
