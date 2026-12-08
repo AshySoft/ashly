@@ -101,6 +101,10 @@ fn run_gives_a_programs_output_and_feeds_it_input() {
 fn run_raises_for_a_status_other_than_zero_and_wait_never_does() {
     assert_eq!(process("(process:run (list \"sh\" \"-c\" \"exit 3\"))"), "2:1: sh exited with status 3");
     assert_eq!(kind("(process:run (list \"sh\" \"-c\" \"exit 3\"))"), ":system");
+    let data = "(try (process:run (list \"sh\" \"-c\" \"exit 3\")) (fn (e k) (get e :data)))";
+    assert_eq!(process(data), "{:status 3}");
+    let missing = "(try (process:run (list \"no-such-program-here\")) (fn (e k) (has-key? e :data)))";
+    assert_eq!(process(missing), "false");
     let waited = "(process:wait (process:start (list \"sh\" \"-c\" \"echo out; exit 3\")))";
     assert_eq!(process(waited), "{:status 3 :output \"out\n\"}");
     let killed = "(get (process:wait (process:start (list \"sh\" \"-c\" \"kill -9 $$\"))) :status)";

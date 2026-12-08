@@ -146,6 +146,7 @@
                                seed
                                ": "
                                (get last :message))
-                       :kind (if (has? raised-kinds kind) kind :error)))
+                       :kind (if (has? raised-kinds kind) kind :error)
+                       :data (if (has-key? last :data) (get last :data) {})))
               ())))
       true)))

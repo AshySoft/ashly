@@ -2030,13 +2030,14 @@ A process is a handle, as a socket from [`ashly/net`](#net) is, and prints as it
 
 ### `(process:run command :input false :directory false :environment false)` {#process-run}
 
-Runs the program to its end and gives what it wrote to its standard output as a string. A program that ends with a status other than 0 is an error naming it and its status, so a failure is never missed. When you expect a failure, as from `grep` finding nothing, use [`process:start`](#process-start) and [`process:wait`](#process-wait), which give you the status. Output that isn't UTF-8 is an error. Its input is empty unless `:input` gives one.
+Runs the program to its end and gives what it wrote to its standard output as a string. A program that ends with a status other than 0 is an error naming it and its status, so a failure is never missed. The error carries the status in its data, so when you expect a failure, as from `grep` finding nothing, a [`try`](@/core-reference.md#try) handler reads it as `(get e :data :status)`. [`process:start`](#process-start) and [`process:wait`](#process-wait) give you the status without an error. Output that isn't UTF-8 is an error. Its input is empty unless `:input` gives one.
 
 ```ashly
 (require (ashly process))                                        ; true
 (process:run (list "printf" "%s-%s" "a b" "c"))                   ; "a b-c"
 (process:run (list "tr" "a-z" "A-Z") :input "loud")               ; "LOUD"
 (process:run (list "sh" "-c" "exit 3"))                           ; error: sh exited with status 3
+(try (process:run (list "grep" "x" "/dev/null")) (fn (e k) (get e :data :status)))   ; 1
 (process:run (list "no-such-program"))                           ; error: cannot run no-such-program: No such file or directory (os error 2)
 (process:run (list "head" "-c" "3") :input (process:start (list "printf" "abcdef")))   ; "abc"
 ```
@@ -2138,7 +2139,7 @@ This function is in `ashly/property`, a module of the standard library, so a fil
 
 Calls `make` with a generator to get an input, then `check` with that input, as many times as `:runs` says, and gives `true` when every call of `check` ran without an error. Both are functions, or the quoted names of functions as [`call`](@/core-reference.md#call) takes them. `make` draws its input with [`ashly/random`](#random)'s functions from the generator it is given, and a list holds several inputs, which `check`'s parameter can take apart as `(fn ((a b)) ...)`. An error in `make` is raised as it is.
 
-The generators draw from one made from `:seed`, which is 64 random bits from the system when you give none, so each check draws differently and the same seed repeats a whole check. When `check` raises an error, `check` makes the input again from fewer and smaller random numbers, keeping each change after which it still fails with the same kind of error at the same place. So a list loses items, and its numbers fall toward 0, or toward the first of a [`random:range`](#random-range). Then it raises an error saying `fails for`, the smallest input, the seed and the message that input failed with. It tries the input at most 2,000 times while making it smaller.
+The generators draw from one made from `:seed`, which is 64 random bits from the system when you give none, so each check draws differently and the same seed repeats a whole check. When `check` raises an error, `check` makes the input again from fewer and smaller random numbers, keeping each change after which it still fails with the same kind of error at the same place. So a list loses items, and its numbers fall toward 0, or toward the first of a [`random:range`](#random-range). Then it raises an error saying `fails for`, the smallest input, the seed and the message that input failed with, carrying the data of that input's error. It tries the input at most 2,000 times while making it smaller.
 
 ```ashly
 (require (ashly random))                                    ; true

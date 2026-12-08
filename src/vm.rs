@@ -12,7 +12,7 @@ use crate::change::computed;
 use crate::code::{
     Access, Code, Env, Holder, Make, MethodCode, Op, Row, Side, Site, Slot, Slow, Tail, Update, Upvalue, Within,
 };
-use crate::error::{self, Error, ErrorKind, Fault, HOST_CALL, Position, TOP_LEVEL, framed, home, located};
+use crate::error::{self, Data, Error, ErrorKind, Fault, HOST_CALL, Position, TOP_LEVEL, framed, home, located};
 use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules;
@@ -86,6 +86,40 @@ enum Pending {
     Value,
     Error(Error),
     Return(Rc<Symbol>, Value),
+}
+
+#[derive(Default)]
+pub(crate) struct Carried {
+    next: u64,
+    pub(crate) held: Vec<(u64, Value)>,
+    escaped: Option<u64>,
+}
+
+impl Carried {
+    fn hold(&mut self, data: Value) -> u64 {
+        let ticket = self.next;
+        self.next += 1;
+        self.held.push((ticket, data));
+        ticket
+    }
+
+    fn data(&self, ticket: u64) -> Option<&Value> {
+        self.held.iter().find(|(held, _)| *held == ticket).map(|(_, data)| data)
+    }
+
+    fn release(&mut self, ticket: Option<u64>) {
+        if let Some(ticket) = ticket {
+            self.held.retain(|(held, _)| *held != ticket);
+        }
+    }
+
+    fn settle(&mut self, escaping: Option<&Error>) {
+        if let Some(error) = escaping {
+            self.escaped = error.held();
+        }
+        let escaped = self.escaped;
+        self.held.retain(|(held, _)| Some(*held) == escaped);
+    }
 }
 
 enum Target {
@@ -437,7 +471,7 @@ impl Machine {
         open.expect("a body that defers is open")
     }
 
-    fn deferring(&mut self, open: usize, pending: Pending) {
+    fn deferring(&mut self, open: usize, pending: Pending) -> Option<Pending> {
         self.catches.truncate(open + 1);
         let mark = self.catches[open].mark;
         self.unwind(mark);
@@ -445,9 +479,7 @@ impl Machine {
         let region = self.catches[open].region.as_deref_mut().expect("a region is open");
         let stopping = matches!(&region.pending, Some(Pending::Error(error)) if error.kind() == ErrorKind::Stopped);
         let stops = matches!(&pending, Pending::Error(error) if error.kind() == ErrorKind::Stopped);
-        if stops || !stopping {
-            region.pending = Some(pending);
-        }
+        if stops || !stopping { region.pending.replace(pending) } else { Some(pending) }
     }
 
     fn unwind(&mut self, catch: Mark) {
@@ -484,6 +516,7 @@ impl Interpreter {
         machine.builders.clear();
         machine.extras.clear();
         machine.windows.clear();
+        self.carried.get_mut().settle(result.as_ref().err());
         result
     }
 
@@ -496,7 +529,11 @@ impl Interpreter {
             let stopped = error.kind() == ErrorKind::Stopped;
             let catches = &self.machine.catches;
             match catches.iter().rposition(|catch| catch.tag.is_none() && (!stopped || catch.region.is_some())) {
-                Some(open) if catches[open].region.is_some() => self.machine.deferring(open, Pending::Error(error)),
+                Some(open) if catches[open].region.is_some() => {
+                    if let Some(Pending::Error(dropped)) = self.machine.deferring(open, Pending::Error(error)) {
+                        self.carried.get_mut().release(dropped.held());
+                    }
+                }
                 Some(open) => self.caught(open, &error),
                 None => return Err(error),
             }
@@ -510,6 +547,7 @@ impl Interpreter {
         let catch = m.catches.pop().expect("a try is open");
         m.unwind(catch.mark);
         let (table, kind) = self.error_table(error);
+        self.carried.get_mut().release(error.held());
         self.machine.stack.extend([table, kind]);
     }
 
@@ -518,8 +556,22 @@ impl Interpreter {
         let message = Value::String(Rc::new(error.message()));
         let place = Value::String(Rc::new(located(error.position, &self.paths)));
         let frames = Value::listed(error.frames.iter().map(|frame| self.frame_table(frame)).collect::<Vec<_>>());
-        let [kind_key, message_key, place_key, frames_key, ..] = &self.caught_keys;
-        let table = keyed([(kind_key, kind.clone()), (message_key, message), (place_key, place), (frames_key, frames)]);
+        let [kind_key, message_key, place_key, frames_key, .., data_key, status_key] = &self.caught_keys;
+        let data = match error.data() {
+            Some(Data::Status(status)) => Some(keyed([(status_key, Value::Integer(status))])),
+            Some(Data::Held(ticket)) => self.carried.get_mut().data(ticket).cloned(),
+            None => None,
+        };
+        let table = match data {
+            Some(data) => keyed([
+                (kind_key, kind.clone()),
+                (message_key, message),
+                (data_key, data),
+                (place_key, place),
+                (frames_key, frames),
+            ]),
+            None => keyed([(kind_key, kind.clone()), (message_key, message), (place_key, place), (frames_key, frames)]),
+        };
         (table, kind)
     }
 
@@ -528,7 +580,7 @@ impl Interpreter {
         let tail_called = frame.tail_called.map_or(Value::Empty, place);
         let times = Value::Integer(i64::try_from(frame.times).unwrap_or(i64::MAX));
         let function = Value::String(Rc::new(frame.function.clone()));
-        let [_, _, place_key, _, function_key, tail_key, times_key] = &self.caught_keys;
+        let [_, _, place_key, _, function_key, tail_key, times_key, ..] = &self.caught_keys;
         keyed([
             (function_key, function),
             (place_key, place(frame.position)),
@@ -563,13 +615,18 @@ impl Interpreter {
         self.fail_in(kind, at, false)
     }
 
-    fn fail_in(&self, kind: Fault, at: Position, called: bool) -> Error {
+    fn fail_in(&self, mut kind: Fault, at: Position, called: bool) -> Error {
+        let carried = kind.carried();
         let shown = self.places(at).next().unwrap_or(at);
         let error = {
             let _viewing = Viewing::new(Some(self.view(shown.source)));
             kind.at(shown)
         };
-        error.with_frames(self.frames(at, called))
+        let error = error.with_frames(self.frames(at, called));
+        match carried {
+            Some(data) => error.holding(self.carried.borrow_mut().hold(data)),
+            None => error,
+        }
     }
 
     fn frames(&self, at: Position, called: bool) -> Vec<error::Frame> {

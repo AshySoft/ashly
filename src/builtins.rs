@@ -1099,14 +1099,21 @@ pub(crate) fn compute(
 
 fn signaled(message: &Value, options: &[Value]) -> Result<Fault, Fault> {
     let Value::String(message) = message else { return Err(Fault::NotAString(culprit(message))) };
-    let kind = match option(options, "kind")? {
+    let [kind, data] = self::options(options, ["kind", "data"])?;
+    let kind = match kind {
         None => ErrorKind::Error,
         Some(given) => {
             let named = if let Value::Keyword(name) = given { ErrorKind::raised(name.name()) } else { None };
             named.ok_or_else(|| Fault::NotAKind(culprit(given)))?
         }
     };
-    Ok(Fault::Signaled(kind, message.to_string()))
+    let data = match data {
+        None => None,
+        Some(Value::Table(table)) if table.length() == 0 => None,
+        Some(table @ Value::Table(_)) => Some(table.clone()),
+        Some(given) => return Err(Fault::NotATable(culprit(given))),
+    };
+    Ok(Fault::Signaled(kind, message.to_string(), data))
 }
 
 fn cell<'a>(value: &'a Value, name: &Symbol) -> Result<&'a Cons, Fault> {

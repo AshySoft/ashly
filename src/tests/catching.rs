@@ -20,6 +20,64 @@ fn the_handler_gets_the_error_as_a_table_and_its_kind_and_try_gives_what_it_give
 }
 
 #[test]
+fn an_error_carries_its_data_to_the_handler_right_after_its_message() {
+    let raised = "(try (error \"no room\" :kind :missing :data {:room 'cellar :floor 2}) (fn (e k) e))";
+    let frames = r#":frames ({:function "top level" :place "1:6" :tail-called () :times 1})"#;
+    let table =
+        format!(r#"{{:kind :missing :message "no room" :data {{:room cellar :floor 2}} :place "1:6" {frames}}}"#);
+    assert_eq!(load(raised), table);
+    assert_eq!(load("(try (error \"x\" :data {:f (fn () 7)}) (fn (e k) (call (get e :data :f))))"), "7");
+    assert_eq!(load("(error \"no room\" :data {:room 'cellar})"), "1:1: no room");
+}
+
+#[test]
+fn an_error_without_data_or_with_empty_data_has_none_in_its_table() {
+    for raised in ["(first 3)", "(error \"x\")", "(error \"x\" :data {})", "(error \"x\" :kind :value :data {})"] {
+        assert_eq!(load(&format!("(try {raised} (fn (e k) (has-key? e :data)))")), "false", "{raised}");
+    }
+    assert_eq!(load("(try (first 3) (fn (e k) (has-key? e :data :status)))"), "false");
+}
+
+#[test]
+fn data_that_is_not_a_table_is_a_type_error_at_the_error_call() {
+    assert_eq!(load("(list (error \"x\" :data [1]))"), "1:7: not of type :table: [1]");
+    assert_eq!(load("(error \"x\" :data '(:a 1))"), "1:1: not of type :table: (:a 1)");
+    assert_eq!(load("(record r a) (error \"x\" :data (r :a 1))"), "1:14: not of type :table: #[r :a 1]");
+    assert_eq!(load("(try (error \"x\" :data false) (fn (e k) k))"), ":type");
+    assert_eq!(load("(error \"x\" :data {:a 1} :data {:b 2})"), "1:1: given twice: :data");
+}
+
+#[test]
+fn data_goes_with_its_error_through_deferred_forms_and_a_handler_raising_it_again() {
+    let deferred = "(try (begin (defer (+ 1 1)) (error \"x\" :data {:n 1})) (fn (e k) (get e :data)))";
+    assert_eq!(load(deferred), "{:n 1}");
+    let replaced =
+        "(try (begin (defer (error \"y\" :data {:n 2})) (error \"x\" :data {:n 1})) (fn (e k) (get e :data)))";
+    assert_eq!(load(replaced), "{:n 2}");
+    let again = "(try (try (error \"a\" :data {:n 1}) (fn (e k) (error \"b\" :kind k :data (get e :data))))
+                      (fn (e k) (list (get e :message) (get e :data))))";
+    assert_eq!(load(again), "(\"b\" {:n 1})");
+}
+
+#[test]
+fn only_the_data_of_the_latest_error_to_leave_a_run_is_kept() {
+    let mut interpreter = interpreter();
+    let caught = "(let ((n 0)) (while (< n 100) (try (error \"x\" :data {:n n}) (fn (e k) (inc n)))) n)";
+    assert_eq!(shown(interpreter.load(caught)), "100");
+    assert_eq!(interpreter.carried.borrow().held.len(), 0);
+    let replaced = "(try (begin (defer (error \"y\" :data {:n 2})) (error \"x\" :data {:n 1})) (fn (e k) k))";
+    assert_eq!(shown(interpreter.load(replaced)), ":error");
+    assert_eq!(interpreter.carried.borrow().held.len(), 0);
+    let first = interpreter.load("(error \"x\" :data {:n 1})").unwrap_err();
+    assert_eq!(shown(interpreter.load("(+ 1 2)")), "3");
+    assert_eq!(interpreter.carried.borrow().held.len(), 1);
+    assert!(interpreter.error_value(&first).to_string().contains(":data {:n 1}"));
+    drop(interpreter.load("(first 3)").unwrap_err());
+    assert_eq!(interpreter.carried.borrow().held.len(), 0);
+    assert!(!interpreter.error_value(&first).to_string().contains(":data"));
+}
+
+#[test]
 fn the_error_table_holds_every_frame_waiting_when_it_was_raised() {
     let text =
         "(fn inner (x) (first x))\n(fn outer (x) (list (inner x)))\n(list (try (outer 3) (fn (e k) (get e :frames))))";

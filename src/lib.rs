@@ -77,6 +77,7 @@ pub use places::{data_dir, module_path};
 pub use printer::Shown;
 pub use standard::{Input, StandardStream, Terminal};
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsString;
@@ -105,11 +106,12 @@ use places::ModulePath;
 use printer::{QUOTA, Viewing};
 use reader::Reader;
 use value::{CORE_HOME, Function, Inside, Symbol, Symbols, Value};
-use vm::Machine;
+use vm::{Carried, Machine};
 
 type Output = Box<dyn FnMut(&str)>;
 
-const CAUGHT_KEYS: [&str; 7] = ["kind", "message", "place", "frames", "function", "tail-called", "times"];
+const CAUGHT_KEYS: [&str; 9] =
+    ["kind", "message", "place", "frames", "function", "tail-called", "times", "data", "status"];
 
 struct Printed {
     into: Output,
@@ -133,7 +135,8 @@ pub struct Interpreter {
     left: Option<usize>,
     depth_limit: usize,
     core_frames: bool,
-    caught_keys: [Value; 7],
+    caught_keys: [Value; 9],
+    carried: RefCell<Carried>,
     dispatch: u64,
     outside: Outside,
     allowed: Vec<&'static str>,
@@ -175,6 +178,7 @@ impl Interpreter {
             depth_limit,
             core_frames: false,
             caught_keys,
+            carried: RefCell::default(),
             dispatch: 0,
             outside: Outside::new(stop, id),
             allowed: Vec::new(),

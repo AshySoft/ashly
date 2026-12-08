@@ -50,6 +50,16 @@ fn shrinking_keeps_only_inputs_failing_with_the_same_kind_at_the_same_place() {
 }
 
 #[test]
+fn the_failure_raised_keeps_the_data_of_the_smallest_inputs_error() {
+    let text = "(try (property:check (fn (rng) (random:range rng 0 1000))
+                                      (fn (n) (if (< n 10) true (error \"large\" :data {:n n}))) :seed 5)
+                     (fn (e kind) (get e :data)))";
+    assert_eq!(checked(text), "{:n 10}");
+    let plain = "(try (property:check 'small-list (fn (xs) (assert (< (length xs) 5))) :seed 2) (fn (e kind) (has-key? e :data)))";
+    assert_eq!(checked(plain), "false");
+}
+
+#[test]
 fn a_failure_of_a_kind_no_script_raises_is_raised_as_an_error() {
     let text = "(fn deep (n) (+ 1 (deep n)))
                 (try (property:check 'small-list 'deep :seed 4) (fn (e kind) (list kind (get e :message))))";

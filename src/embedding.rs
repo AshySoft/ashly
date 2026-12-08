@@ -60,7 +60,7 @@ impl Hosts {
                 Err(Fault::OtherInterpreter(culprit(&value)))
             }
             Ok(HostValue { value, .. }) => Ok(value),
-            Err((kind, message)) if kind.is_raised() => Err(Fault::Signaled(kind, message)),
+            Err((kind, message)) if kind.is_raised() => Err(Fault::Signaled(kind, message, None)),
             Err((kind, _)) => Err(Fault::NotAKind(culprit(&*format!(":{}", kind.name())))),
         }
     }

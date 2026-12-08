@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::printer::{Culprit, controls_escaped, grouped};
 use crate::reader::DEPTH_LIMIT;
+use crate::value::Value;
 use crate::{modules, system};
 
 const SHOWN_FRAMES: usize = 20;
@@ -57,6 +58,13 @@ pub struct Error {
     pub frames: Vec<Frame>,
     paths: Vec<Arc<str>>,
     status: Option<u8>,
+    data: Option<Data>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Data {
+    Held(u64),
+    Status(i64),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -341,7 +349,7 @@ pub(crate) enum Fault {
     OtherInterpreter(Culprit),
     NotAPattern(Culprit, String),
     Backtracks(Culprit),
-    Signaled(ErrorKind, String),
+    Signaled(ErrorKind, String, Option<Value>),
 }
 
 impl Fault {
@@ -360,7 +368,12 @@ impl Fault {
     pub(crate) fn at(self, position: Position) -> Error {
         let (kind, unfinished, message) = (self.kind(), self.is_unfinished(), self.to_string());
         let status = if let Self::Exit(status) = self { Some(status) } else { None };
-        Error { message, unfinished, kind, position, frames: Vec::new(), paths: Vec::new(), status }
+        let data = if let Self::ExitedWith(_, status) = self { Some(Data::Status(status)) } else { None };
+        Error { message, unfinished, kind, position, frames: Vec::new(), paths: Vec::new(), status, data }
+    }
+
+    pub(crate) fn carried(&mut self) -> Option<Value> {
+        if let Self::Signaled(_, _, data) = self { data.take() } else { None }
     }
 
     pub(crate) fn read_at(self, position: Position) -> Error {
@@ -576,7 +589,7 @@ impl Fault {
             | Self::NoInput => ErrorKind::System,
             Self::Stopped | Self::Exit(_) => ErrorKind::Stopped,
             Self::InField(fault, _) => fault.kind(),
-            Self::Signaled(kind, _) => *kind,
+            Self::Signaled(kind, ..) => *kind,
         }
     }
 }
@@ -614,6 +627,19 @@ impl Error {
 
     pub(crate) fn with_kind(mut self, kind: ErrorKind) -> Self {
         self.kind = kind;
+        self
+    }
+
+    pub(crate) fn data(&self) -> Option<Data> {
+        self.data
+    }
+
+    pub(crate) fn held(&self) -> Option<u64> {
+        if let Some(Data::Held(ticket)) = self.data { Some(ticket) } else { None }
+    }
+
+    pub(crate) fn holding(mut self, ticket: u64) -> Self {
+        self.data = Some(Data::Held(ticket));
         self
     }
 
@@ -942,7 +968,7 @@ impl Display for Fault {
             Self::OtherInterpreter(value) => write!(f, "made by another interpreter: {value}"),
             Self::NotAPattern(pattern, reason) => write!(f, "not a pattern: {pattern}, {reason}"),
             Self::Backtracks(pattern) => write!(f, "pattern backtracks past 10000000 steps: {pattern}"),
-            Self::Signaled(_, message) => f.write_str(message),
+            Self::Signaled(_, message, _) => f.write_str(message),
         }
     }
 }

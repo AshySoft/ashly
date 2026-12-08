@@ -190,6 +190,18 @@ fn an_error_in_a_script_reaches_the_host_with_its_kind_message_place_and_frames(
 }
 
 #[test]
+fn a_host_reads_an_errors_data_in_its_table_and_may_send_the_error_to_another_thread() {
+    let mut interpreter = chat("(fn reply (message)\n  (error \"no room\" :data {:room message}))\n(export reply)");
+    let error = interpreter.call(CHAT, "reply", &[HostValue::from("cellar")]).unwrap_err();
+    let table = interpreter.error_value(&error);
+    let data = table.lookup(&interpreter.keyword("data").unwrap()).unwrap().unwrap();
+    let room = data.lookup(&interpreter.keyword("room").unwrap()).unwrap().unwrap();
+    assert_eq!(room.as_str(), Some("cellar"));
+    let sent = thread::spawn(move || error.message()).join().unwrap();
+    assert_eq!(sent, "no room");
+}
+
+#[test]
 fn a_hosts_call_adds_no_frame_with_core_frames_shown_too() {
     let mut interpreter = chat("(fn reply (message)\n  (list (first message)))\n(export reply)");
     interpreter.show_core_frames();
