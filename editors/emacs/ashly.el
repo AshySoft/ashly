@@ -103,13 +103,13 @@ A process already running keeps what it was started with until a restart."
 (defconst ashly-core-functions
   '("*" "+" "-" "/" "<" "<=" "=" ">" ">=" "abs" "alist?" "alpha?" "alphanumeric?" "always" "any?"
     "append" "ascii?" "boolean?" "broadcast" "call" "ceiling" "chain" "character" "clamp" "code"
-    "collect" "cons" "count" "cut" "cycle" "decimals" "decode" "difference" "digit?" "distinct"
+    "collect" "cons" "count" "cut" "cycle" "decimals" "decode" "difference" "digit?" "distinct" "div"
     "down-case" "drop" "drop-until" "drop-while" "empty?" "encode" "ends-with?" "error" "even?"
     "every?" "expand" "expand-all" "false?" "fill" "filter" "find" "first" "flatten" "float32"
     "float64" "float?" "floor" "fn?" "fold-case" "format" "gcd" "gensym" "get" "get-each" "graphemes"
     "group-types" "has-key?" "has?" "identity" "in-module" "int" "int16" "int32" "int64" "int8"
-    "int?" "interleave" "intersection" "is" "join" "keys" "keyword" "keyword?" "lcm" "length" "lerp"
-    "list" "list?" "listed" "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next"
+    "int?" "interleave" "intersection" "is" "isqrt" "join" "keys" "keyword" "keyword?" "lcm" "length"
+    "lerp" "list" "list?" "listed" "lowercase?" "map" "max" "min" "minus?" "mismatch" "mod" "next"
     "normalize" "not" "nth" "number" "number?" "odd?" "once" "only" "pad" "pairs" "partition"
     "plist?" "plus?" "position" "pow" "print" "put" "put-nth" "range" "reduce" "rem" "remove"
     "repeat" "replace" "rest" "reverse" "round" "search" "sentences" "separate" "set-of" "set?"
@@ -199,6 +199,7 @@ A process already running keeps what it was started with until a restart."
     ("difference" "(difference set more...)")
     ("digit?" "(digit? string)")
     ("distinct" "(distinct series)")
+    ("div" "(div number divisor)")
     ("down-case" "(down-case string)")
     ("drop" "(drop series count)")
     ("drop-until" "(drop-until function series)")
@@ -306,6 +307,7 @@ A process already running keeps what it was started with until a restart."
     ("interleave" "(interleave series more...)")
     ("intersection" "(intersection set more...)")
     ("is" "(is value)")
+    ("isqrt" "(isqrt integer)")
     ("join" "(join series :separator \"\")")
     ("json:parse" "(json:parse text)")
     ("json:stream" "(json:stream chunks :at false)")
@@ -331,6 +333,9 @@ A process already running keeps what it was started with until a restart."
     ("math:atanh" "(math:atanh number)")
     ("math:cos" "(math:cos angle)")
     ("math:cosh" "(math:cosh number)")
+    ("math:exp" "(math:exp power)")
+    ("math:fma" "(math:fma number multiplier addend)")
+    ("math:hypot" "(math:hypot number more...)")
     ("math:log" "(math:log number :base 2.718281828459045)")
     ("math:sin" "(math:sin angle)")
     ("math:sinh" "(math:sinh number)")
