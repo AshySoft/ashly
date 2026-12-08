@@ -71,6 +71,7 @@ mod slice;
 mod sort;
 mod spread;
 mod standard;
+mod stats;
 mod stop;
 mod streams;
 mod strings;

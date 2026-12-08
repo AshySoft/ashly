@@ -37,6 +37,7 @@ pub(crate) const ZLIB: u32 = 24;
 pub(crate) const DEFLATE: u32 = 25;
 pub(crate) const ZSTD: u32 = 26;
 pub(crate) const DECIMAL: u32 = 27;
+pub(crate) const STATS: u32 = 28;
 pub(crate) const PROMPT: u32 = 1 << 31;
 pub(crate) const HOST_CALL: Position = Position::start(CORE_SOURCE);
 
@@ -700,6 +701,7 @@ pub(crate) const fn is_core(source: u32) -> bool {
             | DEFLATE
             | ZSTD
             | DECIMAL
+            | STATS
     )
 }
 

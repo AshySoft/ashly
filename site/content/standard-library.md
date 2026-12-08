@@ -2471,6 +2471,85 @@ Gives a pattern that matches the text exactly, with a `\` before each character 
 (regex:find "is 1+1=(2)?" (regex:escape "1+1=(2)"))    ; {:text "1+1=(2)" :start 3 :end 10 :groups ()}
 ```
 
+## ashly/stats {#stats}
+
+`ashly/stats` sums up a series of numbers: its average, its middle, how spread out it is and where a given share of it falls. Each function takes whatever [`for`](@/core-reference.md#for) takes, so a list, a vector or a stream of numbers.
+
+```ashly-repl
+user> (require (ashly stats))
+true
+user> (const frames [16.2 16.9 15.8 33.1 16.4 17.0 16.1])
+frames
+user> (stats:mean frames)
+18.785714285714285
+user> (stats:median frames)
+16.4
+user> (stats:percentile frames 95)
+28.27
+```
+
+[`(stats:mean series)`](#stats-mean)
+: The average
+
+[`(stats:median series)`](#stats-median)
+: The middle number
+
+[`(stats:percentile series percent)`](#stats-percentile)
+: The number that percent of the way through by rank
+
+[`(stats:variance series :sample true)`](#stats-variance)
+: How spread out the numbers are
+
+[`(stats:deviation series :sample true)`](#stats-variance)
+: The spread in the numbers' own units
+
+A series with no numbers in it is an error, and so is an item that is no number.
+
+### `(stats:mean series)` {#stats-mean}
+
+Gives the sum of the numbers divided by how many there are, as a float. Integers are summed exactly, and floats with the rounding error of each addition carried along, so a long series of small numbers doesn't drift.
+
+```ashly
+(require (ashly stats))                            ; true
+(stats:mean [1 2 3 4])                             ; 2.5
+(stats:mean (collect (take (repeat 0.1) 100000)))  ; 0.1
+(stats:mean ())                                    ; error: mean of ()
+```
+
+### `(stats:median series)` {#stats-median}
+
+Gives the middle number once they're sorted, as it is, or halfway between the two middle numbers when there's an even count. It's the 50th [percentile](#stats-percentile).
+
+```ashly
+(require (ashly stats))   ; true
+(stats:median [3 1 2])    ; 2
+(stats:median [1 2 3 4])  ; 2.5
+```
+
+### `(stats:percentile series percent)` {#stats-percentile}
+
+Sorts the numbers and goes `percent` of the way from the least to the greatest by rank, from 0 to 100, as NumPy and spreadsheets' `PERCENTILE.INC` do. A rank between two numbers gives a point between them by [`lerp`](@/core-reference.md#lerp), so the 95th percentile of frame times tells how slow the slowest frames run.
+
+```ashly
+(require (ashly stats))            ; true
+(stats:percentile [1 2 3 4 5] 95)  ; 4.8
+(stats:percentile [10 20 30] 0)    ; 10
+(stats:percentile [10 20 30] 100)  ; 30
+(stats:percentile [10 20 30] 101)  ; error: not from 0 to 100: 101
+```
+
+### `(stats:variance series :sample true)`<br>`(stats:deviation series :sample true)` {#stats-variance}
+
+`stats:variance` gives the average squared distance of the numbers from their mean, and `stats:deviation`, its square root, gives that spread in the numbers' own units. They take the numbers as a sample of something larger and divide by one less than the count, as statistics usually does, unless `:sample` is `false`, which divides by the count.
+
+```ashly
+(require (ashly stats))                            ; true
+(stats:variance [2 4 4 4 5 5 7 9])                 ; 4.571428571428571
+(stats:variance [2 4 4 4 5 5 7 9] :sample false)   ; 4.0
+(stats:deviation [2 4 4 4 5 5 7 9] :sample false)  ; 2.0
+(stats:variance [5])                               ; error: a sample of one number: [5]
+```
+
 ## ashly/time {#ashly-time}
 
 `ashly/time` works with moments and with dates and times on the calendar. A moment is an `instant`, the nanoseconds since the start of 1970 in UTC. A reading of the calendar and clock with no zone, such as a birthday or a meeting at 9:00, is a `civil` reading, holding a date, a time of day or both. A zone, such as `"Europe/Paris"`, turns one into the other, and the functions that need one take `:zone`, your local zone unless you give another.
