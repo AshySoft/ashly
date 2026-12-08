@@ -1,11 +1,9 @@
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::{array, mem};
 
 use crate::analyzer::items;
+use crate::budget;
 use crate::builtins::{Range, equal};
 use crate::error::Fault;
 use crate::mappings::gather;
@@ -19,46 +17,25 @@ const END: &str = "end";
 
 pub(crate) type Place = [Value; PLACE];
 
-const CHECKED: u32 = 1 << 16;
-
 thread_local! {
     static ASCII: [Rc<String>; 128] = array::from_fn(|code| Rc::new(char::from_u32(code as u32).into_iter().collect()));
-    static STOP: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
-}
-
-pub(crate) struct Watching(Option<Arc<AtomicBool>>);
-
-impl Watching {
-    pub(crate) fn new(stop: &Arc<AtomicBool>) -> Self {
-        Self(STOP.replace(Some(Arc::clone(stop))))
-    }
-}
-
-impl Drop for Watching {
-    fn drop(&mut self) {
-        STOP.set(self.0.take());
-    }
 }
 
 pub(crate) struct Walk {
     place: Place,
-    turns: u32,
 }
 
 impl Walk {
     pub(crate) fn of(walked: Value) -> Result<Self, Fault> {
-        Ok(Self { place: start(walked)?, turns: 0 })
+        Ok(Self { place: start(walked)? })
     }
 
     pub(crate) fn counting(range: Range) -> Self {
-        Self { place: count(range), turns: 0 }
+        Self { place: count(range) }
     }
 
     pub(crate) fn next(&mut self) -> Result<Option<Value>, Fault> {
-        self.turns = self.turns.wrapping_add(1);
-        if self.turns.is_multiple_of(CHECKED) && is_stopped() {
-            return Err(Fault::Stopped);
-        }
+        budget::tick()?;
         Ok(advance(&mut self.place))
     }
 
@@ -69,10 +46,6 @@ impl Walk {
         }
         Ok(items)
     }
-}
-
-fn is_stopped() -> bool {
-    STOP.with_borrow(|stop| stop.as_ref().is_some_and(|stop| stop.swap(false, Ordering::Relaxed)))
 }
 
 pub(crate) fn start(walked: Value) -> Result<Place, Fault> {
@@ -254,6 +227,7 @@ pub(crate) fn flatten(series: &Value) -> Result<Value, Fault> {
     while let Some(item) = walk.next()? {
         pending.push(item);
         while let Some(value) = pending.pop() {
+            budget::tick()?;
             match value {
                 Value::Cons(cell) => pending.extend([cell.rest.clone(), cell.first.clone()]),
                 Value::Empty => {}
@@ -271,6 +245,7 @@ pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Fau
             let mut rest = series;
             for _ in 0..from {
                 let Value::Cons(cell) = rest else { break };
+                budget::tick()?;
                 rest = &cell.rest;
             }
             if to == usize::MAX {
@@ -278,9 +253,15 @@ pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Fau
             }
             Ok(Value::listed(items(rest).take(length).cloned().collect::<Vec<_>>()))
         }
-        Value::String(text) => Ok(Value::String(Rc::new(text.chars().skip(from).take(length).collect()))),
+        Value::String(text) => {
+            budget::spend_count(text.len())?;
+            Ok(Value::String(Rc::new(text.chars().skip(from).take(length).collect())))
+        }
         Value::Vector(vector) if from == 0 && to >= vector.length() => Ok(series.clone()),
-        Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.sliced(from, to.min(vector.length()))))),
+        Value::Vector(vector) => {
+            budget::spend_count(to.min(vector.length()).saturating_sub(from))?;
+            Ok(Value::Vector(Rc::new(vector.sliced(from, to.min(vector.length())))))
+        }
         _ => {
             let mut walk = Walk::of(series.clone())?;
             let mut kept = Vec::new();
@@ -336,6 +317,7 @@ pub(crate) fn mismatch(left: &Value, right: &Value) -> Result<Value, Fault> {
 
 pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, Fault> {
     if let (Value::String(text), Value::String(part)) = (series, part) {
+        budget::spend_count(text.len().saturating_add(part.len()))?;
         let before = text.find(part.as_str()).map(|end| text[..end].chars().count());
         return Ok(before.map_or(Value::False, position));
     }
@@ -344,6 +326,7 @@ pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, Fault> {
     let mut found = VecDeque::with_capacity(part.len());
     let mut at = 0;
     while found.len() < part.len() || !found.iter().zip(&part).all(|(item, other)| equal(item, other)) {
+        budget::spend_count(part.len())?;
         if found.len() == part.len() {
             found.pop_front();
             at += 1;
@@ -358,7 +341,10 @@ pub(crate) fn replace(series: &Value, part: &Value, new: &Value) -> Result<Value
     let nothing = || Fault::NothingToReplace(culprit(part));
     if let (Value::String(text), Value::String(part), Value::String(new)) = (series, part, new) {
         let part = Some(part.as_str()).filter(|part| !part.is_empty()).ok_or_else(nothing)?;
-        return Ok(Value::String(Rc::new(text.replace(part, new))));
+        budget::spend_count(text.len())?;
+        let replaced = text.replace(part, new);
+        budget::spend_count(replaced.len())?;
+        return Ok(Value::String(Rc::new(replaced)));
     }
     let (walked, sought, put) = (all(series)?, all(part)?, all(new)?);
     if sought.is_empty() {
@@ -367,6 +353,7 @@ pub(crate) fn replace(series: &Value, part: &Value, new: &Value) -> Result<Value
     let mut replaced = Vec::with_capacity(walked.len());
     let mut left = walked.as_slice();
     while let [first, rest @ ..] = left {
+        budget::spend_count(sought.len())?;
         if left.len() >= sought.len() && left.iter().zip(&sought).all(|(item, other)| equal(item, other)) {
             replaced.extend_from_slice(&put);
             left = &left[sought.len()..];
@@ -396,7 +383,10 @@ fn size(count: i64) -> usize {
 
 fn length(series: &Value) -> Result<usize, Fault> {
     Ok(match series {
-        Value::String(text) => text.chars().count(),
+        Value::String(text) => {
+            budget::spend_count(text.len())?;
+            text.chars().count()
+        }
         Value::Table(table) | Value::Set(table) => table.length(),
         Value::Vector(vector) => vector.length(),
         Value::Cons(_) | Value::Empty => items(series).count(),

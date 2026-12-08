@@ -1,5 +1,6 @@
 mod backtraces;
 mod bits;
+mod budgets;
 mod builtins;
 mod bytes;
 mod calls;

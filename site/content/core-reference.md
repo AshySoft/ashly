@@ -690,7 +690,7 @@ Special form. Leaves the block or function of that name, which gives the value. 
 
 Special form. Runs its forms later, when the body it stands in is left, and gives `()`. Write it right after making something that needs cleaning up, so the cleanup stands beside it and runs however the code after it ends. A body is the forms of a function, a `let`, `flet`, `for`, `while`, `block` or `begin`, and a `for` or `while` body is left at the end of each pass.
 
-However the body is left, by its last value, an error, a [`return`](#return) or a stop, its deferred forms run first, the last one reached running first, and then the body is left the same way. The forms see variables as they are when they run. An error in a deferred form takes the place of how the body was being left, and the body's other deferred forms still run, though a stop always goes on stopping. A `defer` has to stand inside a body, and its forms can't `return` out of themselves.
+However the body is left, by its last value, an error, a [`return`](#return) or a stop, its deferred forms run first, the last one reached running first, and then the body is left the same way. The forms see variables as they are when they run. An error in a deferred form takes the place of how the body was being left, and the body's other deferred forms still run, though a stop always goes on stopping. When a script runs out of the steps or time it was given, each deferred form still runs until it would take a step, so a call that closes a socket finishes and one that prints or loops doesn't. A `defer` has to stand inside a body, and its forms can't `return` out of themselves.
 
 ```ashly-repl
 user> (let ((n 1))
@@ -3314,6 +3314,7 @@ Every error has a kind, a keyword that sorts it with the errors like it, and a m
 | `:definition` | a definition is refused, such as a name defined twice in one load |
 | `:system` | the operating system refuses a read |
 | `:stopped` | the script is stopped from outside |
+| `:budget` | the script runs out of the steps or the time it was given |
 | `:form` | code is malformed or misplaced |
 | `:module` | a module cannot be named, found or loaded |
 | `:read` | the reader refuses text |
@@ -3381,7 +3382,7 @@ Macro. Gives `true` when the form gives anything but `false`, and otherwise rais
 
 Special form. Runs the form and gives its value. When the form raises an error, `try` calls the handler with the error and its kind and gives what the handler gives. The error is a table of `:kind`, `:message`, `:place` and `:frames`, with `:data` after `:message` when the error carries a table of data, as [`error`](#error) can give it. Ask for one key of the data as `(has-key? e :data :status)`, which is also false when the error carries no data. The place is the file, line and column the error prints with. `:frames` lists the calls that were waiting when the error was raised, innermost first, each a table of `:function`, the function's name as a string, `:place`, `:tail-called`, the place of the last tail call that took the frame over or `()`, and `:times`, the number of such calls in a row from one place. It holds every frame, as an error prints them but never cut off. The handler is a function of two arguments, or a function's name quoted as [`call`](#call) takes it, as `'on-error` for a file's own. It is evaluated before the form runs, and an error raised while evaluating it or while it runs goes past its own `try`. A handler takes two arguments when it requires two, or fewer and has a rest parameter, since a keyword parameter would read the kind as an option's name. One that cannot is an error before the form runs, whether it is your own function or core's.
 
-A stop is never caught, and neither is an error refused as the script loads. An error from a stream made inside the form and asked after it is not caught either. The form is not in tail position, so a call ending it costs depth, while the handler's call ending a function costs none.
+A stop is never caught, and neither is running out of the steps or time a script was given, or an error refused as the script loads. An error from a stream made inside the form and asked after it is not caught either. The form is not in tail position, so a call ending it costs depth, while the handler's call ending a function costs none.
 
 ```ashly
 (try (+ 1 2) (fn (e k) k))                 ; 3

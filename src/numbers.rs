@@ -5,6 +5,7 @@ use std::rc::Rc;
 use num_bigint::{BigInt, Sign};
 use num_traits::{FromPrimitive, ToPrimitive};
 
+use crate::budget;
 use crate::builtins::Operator;
 use crate::error::Fault;
 use crate::printer::culprit;
@@ -178,7 +179,10 @@ pub(crate) fn is_even(value: &Value) -> Result<bool, Fault> {
 pub(crate) fn big(integer: &Value) -> Cow<'_, BigInt> {
     match integer {
         Value::Integer(integer) => Cow::Owned((*integer).into()),
-        Value::Big(big) => Cow::Borrowed(big),
+        Value::Big(big) => {
+            budget::charge(words(big));
+            Cow::Borrowed(big)
+        }
         _ => unreachable!("{INTEGER}"),
     }
 }
@@ -186,8 +190,16 @@ pub(crate) fn big(integer: &Value) -> Cow<'_, BigInt> {
 pub(crate) fn value(integer: BigInt) -> Value {
     match i64::try_from(integer) {
         Ok(integer) => Value::Integer(integer),
-        Err(large) => Value::Big(Rc::new(large.into_original())),
+        Err(large) => {
+            let large = large.into_original();
+            budget::charge(words(&large));
+            Value::Big(Rc::new(large))
+        }
     }
+}
+
+pub(crate) fn words(integer: &BigInt) -> u64 {
+    integer.bits().div_ceil(64)
 }
 
 pub(crate) fn sized(integer: BigInt, name: &Symbol) -> Result<Value, Fault> {

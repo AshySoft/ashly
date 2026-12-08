@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::cmp::Ordering;
 
 use crate::analyzer::items;
+use crate::budget;
 use crate::builtins::Comparison;
 use crate::error::Fault;
 use crate::mappings::gather;
@@ -110,9 +111,15 @@ fn kind(value: &Value) -> Kind {
 type Odd = RefCell<Option<Culprit>>;
 
 fn compare(left: &Value, right: &Value, odd: &Odd) -> Ordering {
+    if !budget::going() {
+        return Ordering::Equal;
+    }
     let (Value::Cons(_), Value::Cons(_)) = (left, right) else { return compare_ends(left, right, odd) };
     let mut pending = vec![(left, right)];
     while let Some((left, right)) = pending.pop() {
+        if !budget::going() {
+            return Ordering::Equal;
+        }
         if let (Value::Cons(left), Value::Cons(right)) = (left, right) {
             pending.extend([(&left.rest, &right.rest), (&left.first, &right.first)]);
             continue;
@@ -131,7 +138,10 @@ fn compare_ends(left: &Value, right: &Value, odd: &Odd) -> Ordering {
         (Value::Empty, Value::Empty) => Ordering::Equal,
         (Value::Empty, Value::Cons(_)) => Ordering::Less,
         (Value::Cons(_), Value::Empty) => Ordering::Greater,
-        (Value::String(left), Value::String(right)) => left.cmp(right),
+        (Value::String(left), Value::String(right)) => {
+            budget::charge_count(left.len().min(right.len()));
+            left.cmp(right)
+        }
         (Value::Symbol(left), Value::Symbol(right)) | (Value::Keyword(left), Value::Keyword(right)) => {
             left.name().cmp(right.name()).then_with(|| left.module().cmp(right.module()))
         }

@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::budget;
 use crate::builtins::{natural, option, options};
 use crate::error::Fault;
 use crate::numbers::whole;
@@ -61,7 +62,10 @@ pub(crate) fn join(series: &Value, separator: &Value) -> Result<Value, Fault> {
 pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, Fault> {
     let (digits, held) = match value {
         Value::Integer(integer) => (integer.to_string(), 0),
-        Value::Big(integer) => (integer.to_string(), 0),
+        Value::Big(integer) => {
+            budget::spend(crate::numbers::words(integer))?;
+            (integer.to_string(), 0)
+        }
         Value::Float(float) => {
             let held = count.min(MOST_DECIMALS);
             (format!("{:.held$}", float.get()), held)
@@ -101,6 +105,7 @@ pub(crate) fn pad(value: &Value, given: &[Value]) -> Result<Value, Fault> {
 
 pub(crate) fn filled(text: &mut String, fill: char, count: usize) -> Result<(), Fault> {
     let length = fill.len_utf8().checked_mul(count).ok_or(Fault::TooLong)?;
+    budget::spend_count(count)?;
     text.try_reserve(length).map_err(|_| Fault::TooLong)?;
     text.extend(iter::repeat_n(fill, count));
     Ok(())
@@ -125,6 +130,7 @@ pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, Fault> {
         Some(Value::String(separator)) => separator.as_str(),
         Some(other) => return Err(Fault::NotAString(culprit(other))),
     };
+    budget::spend_count(text.len())?;
     let parts = text.split(separator).map(|part| match part.as_bytes() {
         &[byte] => Value::String(lone(char::from(byte))),
         _ => Value::String(Rc::new(part.to_owned())),
@@ -134,6 +140,7 @@ pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, Fault> {
 
 pub(crate) fn trim(text: &Value, start: bool, end: bool) -> Result<Value, Fault> {
     let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
+    budget::spend_count(text.len())?;
     let trimmed = if start { text.trim_start() } else { text.as_str() };
     let trimmed = if end { trimmed.trim_end() } else { trimmed };
     Ok(Value::String(Rc::new(trimmed.to_owned())))
@@ -141,6 +148,7 @@ pub(crate) fn trim(text: &Value, start: bool, end: bool) -> Result<Value, Fault>
 
 pub(crate) fn recase(text: &Value, case: fn(&str) -> String) -> Result<Value, Fault> {
     let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
+    budget::spend_count(text.len())?;
     Ok(Value::String(Rc::new(case(text))))
 }
 
@@ -150,6 +158,7 @@ pub(crate) fn fold_case(text: &str) -> String {
 
 pub(crate) fn segments(text: &Value, cut: fn(&str) -> Vec<&str>) -> Result<Value, Fault> {
     let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
+    budget::spend_count(text.len())?;
     Ok(Value::listed(cut(text).into_iter().map(|piece| Value::String(Rc::new(piece.to_owned())))))
 }
 
@@ -168,6 +177,7 @@ pub(crate) fn sentences(text: &str) -> Vec<&str> {
 pub(crate) fn normalize(text: &Value, options: &[Value]) -> Result<Value, Fault> {
     let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
     let form = option(options, "form")?;
+    budget::spend_count(text.len())?;
     let named = match form {
         None => "nfc",
         Some(Value::Keyword(form)) => form.name(),
@@ -185,6 +195,7 @@ pub(crate) fn normalize(text: &Value, options: &[Value]) -> Result<Value, Fault>
 
 pub(crate) fn encode(text: &Value) -> Result<Value, Fault> {
     let Value::String(text) = text else { return Err(Fault::NotAString(culprit(text))) };
+    budget::spend_count(text.len())?;
     Ok(Value::Vector(Rc::new(Vector::of_bytes(&Item::Number(Element::Uint8), text.as_bytes()))))
 }
 
@@ -193,6 +204,7 @@ pub(crate) fn decode(bytes: &Value) -> Result<Value, Fault> {
     if vector.element() != Some(Element::Uint8) {
         return Err(Fault::NotA(culprit("(vector :uint8)"), culprit(bytes)));
     }
+    budget::spend_count(vector.length())?;
     let text = String::from_utf8(vector.chunks().collect::<Vec<_>>().concat());
     text.map(|text| Value::String(Rc::new(text))).map_err(|_| Fault::NotText(culprit(bytes)))
 }
@@ -231,8 +243,14 @@ pub(crate) fn write_text(text: &mut String, value: &Value) {
 
 pub(crate) fn text_into(out: &mut impl Write, value: &Value) -> fmt::Result {
     match value {
-        Value::String(string) => out.write_str(string),
-        Value::Symbol(symbol) | Value::Keyword(symbol) => out.write_str(symbol.name()),
+        Value::String(string) => {
+            budget::charge_count(string.len());
+            out.write_str(string)
+        }
+        Value::Symbol(symbol) | Value::Keyword(symbol) => {
+            budget::charge_count(symbol.name().len());
+            out.write_str(symbol.name())
+        }
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => write_digits(value, out),
         _ => write!(out, "{}", Ungrouped(value)),
     }

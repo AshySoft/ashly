@@ -5,6 +5,7 @@ use std::mem;
 use std::rc::Rc;
 
 use crate::analyzer::items;
+use crate::budget;
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text, failed};
 use crate::numbers::{self, whole};
@@ -336,6 +337,7 @@ pub(crate) fn string(value: &Value, indent: &Value) -> Result<Value, Fault> {
     let mut out = String::new();
     let mut tasks = vec![Task::Value(value.clone(), 0)];
     while let Some(task) = tasks.pop() {
+        budget::tick()?;
         match task {
             Task::Text(text) => out.push_str(text),
             Task::Name(name) => quoted(&mut out, &name),

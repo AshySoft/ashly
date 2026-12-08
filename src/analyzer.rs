@@ -4,6 +4,7 @@ use std::rc::Rc;
 use std::{iter, mem};
 
 use crate::Interpreter;
+use crate::budget;
 use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, Fault, Position, home, is_core};
 use crate::files::wanted;
@@ -455,6 +456,7 @@ impl<'a> Analyzer<'a> {
 
     fn form(&mut self, form: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
         let at = self.place(form, at);
+        budget::spend(1).map_err(|fault| Box::new(fault.at(at)))?;
         let cell = match form {
             Value::Cons(cell) => cell,
             Value::Table(table) => return self.table(table, at),
@@ -1866,6 +1868,7 @@ pub(crate) fn items(list: &Value) -> impl Iterator<Item = &Value> {
     let mut rest = list;
     iter::from_fn(move || {
         let Value::Cons(cell) = rest else { return None };
+        budget::charge(1);
         rest = &cell.rest;
         Some(&cell.first)
     })

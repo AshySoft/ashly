@@ -8,7 +8,9 @@ use crate::analyzer::{
     Target, Template,
 };
 use crate::builtins::Builtin;
-use crate::code::{self, Access, Code, GroupCode, Holder, Nested, Op, Row, Side, Slot, Slow, Tail, Update, Within};
+use crate::code::{
+    self, Access, Code, GroupCode, Holder, Nested, Op, Role, Row, Side, Slot, Slow, Tail, Update, Within,
+};
 use crate::error::Position;
 use crate::liveness::{mark_form, mark_function};
 use crate::record::{Type, Whole};
@@ -716,6 +718,8 @@ impl<'a> Compiler<'a> {
             Kind::Try(form, handler) => self.attempt(form, handler, tail, at),
             Kind::Defer(lambda) => {
                 let function = self.nested(lambda);
+                let code = &mut self.state().code.functions[function].code;
+                Rc::get_mut(code).expect("a function just compiled is held once").role = Role::Deferred;
                 self.emit(Slow::Closure(function), at);
                 self.emit(Slow::Defer, at);
             }
@@ -793,7 +797,7 @@ impl<'a> Compiler<'a> {
         let function = self.nested(lambda);
         if expands && at.in_core() {
             let code = &mut self.state().code.functions[function].code;
-            Rc::get_mut(code).expect("a function just compiled is held once").core_macro = true;
+            Rc::get_mut(code).expect("a function just compiled is held once").role = Role::CoreMacro;
         }
         let global = self.interpreter.operators.id(name);
         let define = if expands { Slow::DefineMacro { global, function } } else { Slow::DefineFn { global, function } };
@@ -1318,7 +1322,7 @@ impl<'a> Compiler<'a> {
         let builtin = push(&mut self.state().code.builtins, (Builtin::Call, name));
         self.emit_call(Slow::Dynamic { builtin, count: 1, tail: false }, at);
         self.emit(Slow::Drop(1), at);
-        self.emit(Slow::Jump(start), at);
+        self.emit(Slow::Redo(start), at);
         self.patch(next);
         self.state().depth = depth + 1;
         self.emit(Slow::Resume, at);

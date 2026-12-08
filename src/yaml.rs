@@ -6,6 +6,7 @@ use std::rc::Rc;
 use saphyr_parser::{Event, Marker, Parser, ScalarStyle, Span, Tag};
 
 use crate::analyzer::items;
+use crate::budget;
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text};
 use crate::numbers;
@@ -423,6 +424,7 @@ pub(crate) fn string(value: &Value) -> Result<Value, Fault> {
     let mut out = String::new();
     let mut tasks = vec![Task::Node(value.clone(), 0, Spot::Top)];
     while let Some(task) = tasks.pop() {
+        budget::tick()?;
         match task {
             Task::Text(text) => out.push_str(text),
             Task::Owned(text) => out.push_str(&text),

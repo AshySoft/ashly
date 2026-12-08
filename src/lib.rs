@@ -1,6 +1,7 @@
 mod analyzer;
 mod append;
 mod bits;
+mod budget;
 mod builtins;
 mod bytes;
 mod change;
@@ -86,9 +87,11 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 use std::{iter, mem};
 
 use analyzer::{Analyzer, IGNORED, Node, RESERVED};
+use budget::{Budget, Spending};
 use code::{Cell, Code, Names};
 use compiler::Compiler;
 use error::{ANONYMOUS, CORE_SOURCE, Fault, PROMPT};
@@ -129,6 +132,7 @@ pub struct Interpreter {
     machine: Machine,
     finished: Option<Value>,
     stop: Arc<AtomicBool>,
+    budget: Rc<Budget>,
     disassembly: Option<Output>,
     output: Option<Printed>,
     errors: Option<Printed>,
@@ -171,6 +175,7 @@ impl Interpreter {
             machine: Machine::default(),
             finished: None,
             stop: Arc::clone(&stop),
+            budget: Budget::new(Arc::clone(&stop)),
             disassembly: None,
             output: None,
             errors: None,
@@ -234,6 +239,18 @@ impl Interpreter {
 
     pub fn stop_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.stop)
+    }
+
+    pub fn set_steps(&mut self, steps: Option<u64>) {
+        self.budget.set_steps(steps);
+    }
+
+    pub fn steps_left(&self) -> Option<u64> {
+        self.budget.steps_left()
+    }
+
+    pub fn set_deadline(&mut self, deadline: Option<Instant>) {
+        self.budget.set_deadline(deadline);
     }
 
     pub fn set_module_path(&mut self, directory: Option<PathBuf>) {
@@ -395,6 +412,7 @@ impl Interpreter {
     }
 
     fn load_unit(&mut self, mut reader: Reader, mut source: u32, depth: usize) -> Result<Value, Error> {
+        let _spending = Spending::new(&self.budget);
         let mut last = None;
         let recording = depth == 0 && self.entered.is_some() && !error::is_core(source);
         if recording {

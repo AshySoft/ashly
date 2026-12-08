@@ -5,6 +5,7 @@ use std::{iter, mem};
 
 use crate::analyzer::items;
 use crate::bits::unsigned;
+use crate::budget;
 use crate::builtins::{equal, natural};
 use crate::error::{Fault, Position};
 use crate::numbers::{Precision, float, integer, number, precision, single, whole, word};
@@ -685,7 +686,7 @@ impl Vector {
 
     pub(crate) fn slots(&self) -> Option<impl DoubleEndedIterator<Item = &Value>> {
         let Store::Values(tree) = &self.store else { return None };
-        Some(tree.chunks().flatten())
+        Some(tree.chunks().flatten().inspect(|_| budget::charge(1)))
     }
 
     pub(crate) fn push(&mut self, value: &Value) -> Result<(), Fault> {
@@ -777,7 +778,8 @@ impl Vector {
         let numbers =
             move |chunk| self.chunk(chunk).chunks_exact(element.bytes()).map(move |bytes| element.read(bytes));
         let slots = self.slots().into_iter().flatten().cloned();
-        (0..chunks).flat_map(numbers).chain((0..records).map_while(|at| self.get(at))).chain(slots)
+        let made = (0..chunks).flat_map(numbers).chain((0..records).map_while(|at| self.get(at)));
+        made.inspect(|_| budget::charge(1)).chain(slots)
     }
 
     pub(crate) fn equals(&self, other: &Self) -> bool {
@@ -941,6 +943,7 @@ pub(crate) fn vector(name: &Value, elements: &Value, symbols: &Symbols) -> Resul
 pub(crate) fn filled(name: &Value, count: &Value, value: &Value, symbols: &Symbols) -> Result<Value, Fault> {
     let item = Item::of(name, symbols)?;
     let count = natural(count)?;
+    budget::spend_count(count)?;
     let vector = match item {
         Item::Any => Vector::repeated_value(value, count),
         item => {
@@ -996,6 +999,7 @@ fn put_elements(vector: &mut Rc<Vector>, index: &Value, other: &Vector) -> Resul
     if other.length() > length - start {
         return Err(Fault::NoElement(culprit(grouped(length))));
     }
+    budget::spend_count(other.length())?;
     Rc::make_mut(vector).put_all(start, other);
     Ok(())
 }

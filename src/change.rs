@@ -4,6 +4,7 @@ use std::rc::Rc;
 use crate::analyzer::items;
 
 use crate::append::append;
+use crate::budget;
 use crate::builtins::{Builtin, compute, put_nth};
 use crate::error::Fault;
 use crate::formats::{self, Binary, Format};
@@ -51,20 +52,58 @@ pub(crate) fn computed(
     symbols: &mut Symbols,
     outside: &mut Outside,
 ) -> Result<Value, Fault> {
+    let value = computed_whole(builtin, name, arguments, symbols, outside)?;
+    budget::owed()?;
+    Ok(value)
+}
+
+fn computed_whole(
+    builtin: Builtin,
+    name: &Symbol,
+    arguments: &mut [Value],
+    symbols: &mut Symbols,
+    outside: &mut Outside,
+) -> Result<Value, Fault> {
     match builtin {
-        Builtin::Outside(read) => return outside.compute(read, name, arguments, symbols),
-        Builtin::Hosted(index) => return outside.hosts.call(index, name, arguments),
-        Builtin::Regex(scan) => return outside.patterns.compute(scan, arguments, symbols),
-        Builtin::Pathname(pathname) => return pathnames::compute(pathname, name, arguments),
-        Builtin::Net(net) => return net::compute(net, name, arguments, symbols, &outside.stop),
-        Builtin::Url(url) => return url::compute(url, name, arguments, symbols),
-        Builtin::Http(http) => return http::compute(http, name, arguments),
-        Builtin::Reading(reading) => return readers::compute(reading, name, arguments),
-        Builtin::Format(format) => return formats::compute(format, arguments, symbols),
-        _ => {}
+        Builtin::Outside(read) => outward(arguments, |arguments| outside.compute(read, name, arguments, symbols)),
+        Builtin::Hosted(index) => outside.hosts.call(index, name, arguments),
+        Builtin::Regex(scan) => outward(arguments, |arguments| outside.patterns.compute(scan, arguments, symbols)),
+        Builtin::Pathname(pathname) => outward(arguments, |arguments| pathnames::compute(pathname, name, arguments)),
+        Builtin::Net(net) => {
+            let stop = &outside.stop;
+            outward(arguments, |arguments| net::compute(net, name, arguments, symbols, stop))
+        }
+        Builtin::Url(url) => outward(arguments, |arguments| url::compute(url, name, arguments, symbols)),
+        Builtin::Http(http) => outward(arguments, |arguments| http::compute(http, name, arguments)),
+        Builtin::Reading(reading) => outward(arguments, |arguments| readers::compute(reading, name, arguments)),
+        Builtin::Format(format) => outward(arguments, |arguments| formats::compute(format, arguments, symbols)),
+        _ => computed_inside(builtin, name, arguments, symbols),
     }
+}
+
+#[inline(never)]
+fn outward(
+    arguments: &mut [Value],
+    compute: impl FnOnce(&mut [Value]) -> Result<Value, Fault>,
+) -> Result<Value, Fault> {
+    budget::spend_sizes(arguments)?;
+    let value = compute(arguments)?;
+    budget::charge_size(&value);
+    Ok(value)
+}
+
+fn computed_inside(
+    builtin: Builtin,
+    name: &Symbol,
+    arguments: &mut [Value],
+    symbols: &mut Symbols,
+) -> Result<Value, Fault> {
     match change(builtin, arguments, symbols) {
-        Some(changed) => changed.map(|()| mem::replace(&mut arguments[0], Value::Empty)),
+        Some(changed) => {
+            changed?;
+            budget::owed()?;
+            Ok(mem::replace(&mut arguments[0], Value::Empty))
+        }
         None if arguments.iter().any(is_vector) => match builtin.lanes() {
             Some(lanes) if arguments.iter().any(is_numbers) => each(builtin, lanes, name, arguments, symbols),
             _ => compute(builtin, name, arguments, symbols),

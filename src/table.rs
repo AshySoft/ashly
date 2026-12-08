@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use num_bigint::Sign;
 
+use crate::budget;
 use crate::builtins::equal_atoms;
 use crate::error::{Fault, Position};
 use crate::hash::{self, mix};
@@ -204,7 +205,7 @@ impl Table {
             Body::Trie(trie) => (Default::default(), trie.entries()),
         };
         let pairs = pairs.iter().map(|(key, value)| (key, value));
-        pairs.chain(entries.into_iter().map(|entry| (&entry.key, &entry.value)))
+        pairs.chain(entries.into_iter().map(|entry| (&entry.key, &entry.value))).inspect(|_| budget::charge(1))
     }
 
     pub(crate) fn ordered(&self) -> Self {
@@ -425,15 +426,21 @@ fn hash(key: &Value) -> u64 {
         Value::False => mix(0, 1),
         Value::True => mix(0, 2),
         Value::Integer(integer) => mix(1, integer.cast_unsigned()),
-        Value::Big(integer) => match exact(integer) {
-            Some(float) => mix(2, float.to_bits()),
-            None => integer.iter_u64_digits().fold(mix(6, u64::from(integer.sign() == Sign::Minus)), mix),
-        },
+        Value::Big(integer) => {
+            if let Some(float) = exact(integer) {
+                return mix(2, float.to_bits());
+            }
+            budget::charge(crate::numbers::words(integer));
+            integer.iter_u64_digits().fold(mix(6, u64::from(integer.sign() == Sign::Minus)), mix)
+        }
         Value::Float(float) => hashed(float.get()),
         Value::Float32(float) => hashed(float.get().into()),
         Value::Symbol(symbol) => mix(3, symbol.address()),
         Value::Keyword(symbol) => mix(4, symbol.address()),
-        Value::String(string) => hash::text(string.as_bytes()),
+        Value::String(string) => {
+            budget::charge_count(string.len());
+            hash::text(string.as_bytes())
+        }
         _ => 0,
     }
 }
@@ -453,6 +460,9 @@ pub(crate) fn contents(value: &Value) -> u64 {
     let mut hashed = 0;
     let mut pending = vec![value];
     while let Some(value) = pending.pop() {
+        if !budget::going() {
+            return hashed;
+        }
         let part = match value {
             Value::Cons(cell) => {
                 pending.extend([&cell.rest, &cell.first]);

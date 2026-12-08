@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::budget;
 use crate::error::Fault;
 use crate::numbers::whole;
 use crate::printer::culprit;
@@ -96,6 +97,7 @@ impl<'a> Wait<'a> {
 
     fn tick(&self) -> Duration {
         let left = self.within.map_or(TICK, |within| within.saturating_sub(self.started.elapsed()));
+        let left = budget::time_left().map_or(left, |until| left.min(until));
         left.clamp(Duration::from_millis(1), TICK)
     }
 
@@ -342,7 +344,7 @@ pub(crate) fn close_reader(value: &Value) {
 }
 
 fn stopped(stop: &AtomicBool) -> Result<(), Fault> {
-    if stop.swap(false, Ordering::Relaxed) { Err(Fault::Stopped) } else { Ok(()) }
+    if stop.swap(false, Ordering::Relaxed) { Err(Fault::Stopped) } else { budget::waited() }
 }
 
 fn waited<T: Send + 'static>(

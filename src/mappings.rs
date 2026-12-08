@@ -3,6 +3,7 @@ use std::iter;
 use std::rc::Rc;
 
 use crate::analyzer::items;
+use crate::budget;
 use crate::builtins::equal_to;
 use crate::error::Fault;
 use crate::printer::culprit;
@@ -122,6 +123,7 @@ fn pair(list: &Value) -> Result<Association<'_>, Fault> {
 
 pub(crate) fn table(parts: &[Value]) -> Result<Value, Fault> {
     let (pairs, rest) = parts.as_chunks();
+    budget::spend_count(pairs.len())?;
     let mut table = Table::sized(pairs.len());
     for [key, value] in pairs {
         table.insert(key.clone(), value.clone())?;
@@ -245,6 +247,9 @@ fn list(associations: &[Association<'_>], paired: bool) -> Value {
 }
 
 pub(crate) fn gather(given: &Value, series: &[Value]) -> Result<Value, Fault> {
+    if !given.is_list() {
+        budget::spend_count(series.len())?;
+    }
     Ok(match given {
         Value::Table(_) => {
             let mut table = Table::sized(series.len());

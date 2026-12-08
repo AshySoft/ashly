@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use super::{interpreter, shown};
 use crate::Value;
+use crate::budget::{Budget, Spending};
 use crate::error::Fault;
-use crate::walk::{Walk, Watching};
+use crate::walk::Walk;
 
 #[test]
 fn a_stop_requested_between_calls_stops_the_next_call_at_its_first_instruction() {
@@ -37,7 +38,8 @@ fn a_stop_from_another_thread_ends_an_endless_loop() {
 #[test]
 fn a_builtin_going_over_a_series_stops_within_its_walk() {
     let stop = Arc::new(AtomicBool::new(true));
-    let _watching = Watching::new(&stop);
+    let budget = Budget::new(Arc::clone(&stop));
+    let _spending = Spending::new(&budget);
     let walked = Walk::of(Value::Integer(1 << 20)).and_then(Walk::rest);
     assert!(matches!(walked, Err(Fault::Stopped)));
     assert!(!stop.load(Ordering::Relaxed));

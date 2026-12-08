@@ -6,6 +6,7 @@ use std::mem;
 use std::rc::Rc;
 
 use crate::analyzer::items;
+use crate::budget;
 use crate::error::Fault;
 use crate::gathered::{Fail, Place, failed};
 use crate::numbers;
@@ -843,6 +844,9 @@ pub(crate) fn times(value: &Value) -> Value {
     let mut seen = HashSet::new();
     let mut pending = vec![value.clone()];
     while let Some(value) = pending.pop() {
+        if !budget::going() {
+            break;
+        }
         match time_of(&value) {
             Some(record) => {
                 if seen.insert(Rc::as_ptr(record)) {
@@ -911,6 +915,7 @@ pub(crate) fn string(value: &Value, times: &Value, texts: &Value) -> Result<Valu
     let mut writer = Writer { out: String::new(), stamps, path: Vec::new() };
     let mut sections = vec![Section { depth: 0, name: None, value: value.clone(), array: false }];
     while let Some(section) = sections.pop() {
+        budget::tick()?;
         writer.section(section, &mut sections)?;
     }
     Ok(Value::String(Rc::new(writer.out)))
@@ -986,6 +991,7 @@ impl Writer {
     fn inline(&mut self, value: Value) -> Result<(), Fault> {
         let mut tasks = vec![Task::Value(value)];
         while let Some(task) = tasks.pop() {
+            budget::tick()?;
             match task {
                 Task::Text(text) => self.out.push_str(text),
                 Task::Key(name) => key(&mut self.out, &name),

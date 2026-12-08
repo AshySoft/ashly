@@ -4,6 +4,7 @@ use std::fmt::{self, Debug, Display, Formatter, Write};
 use std::rc::Rc;
 
 use crate::analyzer::items;
+use crate::budget;
 use crate::code::Within;
 use crate::embedding::HostValue;
 use crate::modules::{View, shown_module};
@@ -167,6 +168,9 @@ impl Value {
 
     fn print_all(mut pending: Vec<Piece<'_>>, f: &mut Formatter<'_>, groups: bool) -> fmt::Result {
         while let Some(piece) = pending.pop() {
+            if !budget::going() {
+                return Ok(());
+            }
             let value = match piece {
                 Piece::Value(value) => value,
                 Piece::Read(value) => {
@@ -219,7 +223,10 @@ impl Value {
                     f.write_str("#[")?;
                     write_symbol(&record.made_as.name, f)
                 }
-                Self::String(string) => quoted_string(string, f),
+                Self::String(string) => {
+                    budget::charge_count(string.len());
+                    quoted_string(string, f)
+                }
                 Self::Function(function) => write_function(function, f),
                 Self::Handle(handle) => write!(f, "{handle}"),
                 Self::Process(process) => write!(f, "{process}"),

@@ -102,6 +102,7 @@ pub(crate) enum Slow {
     MakeCell { slot: usize, cell: usize },
     Pop,
     Jump(usize),
+    Redo(usize),
     JumpIfFalse(usize),
     Case(usize),
     Walk,
@@ -227,7 +228,15 @@ pub(crate) struct Code {
     pub(crate) required: usize,
     pub(crate) more: bool,
     pub(crate) rest: bool,
-    pub(crate) core_macro: bool,
+    pub(crate) role: Role,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Role {
+    #[default]
+    Plain,
+    CoreMacro,
+    Deferred,
 }
 
 #[derive(Clone, Copy)]
@@ -448,6 +457,7 @@ impl Code {
             Slow::MakeCell { slot, cell } => format!("make-cell {slot} in {cell}"),
             Slow::Pop => "pop".to_owned(),
             Slow::Jump(target) => format!("jump {target}"),
+            Slow::Redo(target) => format!("redo {target}"),
             Slow::JumpIfFalse(target) => format!("jump-if-false {target}"),
             Slow::Case(table) => {
                 let targets: Vec<String> =

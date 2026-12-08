@@ -13,6 +13,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::analyzer::items;
+use crate::budget;
 use crate::error::Fault;
 use crate::outside::{named, path_of, shown};
 use crate::printer::culprit;
@@ -269,7 +270,7 @@ fn running(value: &Value) -> Result<RefMut<'_, Running>, Fault> {
 }
 
 fn stopped(stop: &AtomicBool) -> Result<(), Fault> {
-    if stop.swap(false, Ordering::Relaxed) { Err(Fault::Stopped) } else { Ok(()) }
+    if stop.swap(false, Ordering::Relaxed) { Err(Fault::Stopped) } else { budget::waited() }
 }
 
 fn finished(process: &Process, stop: &AtomicBool, say: &mut Say<'_>) -> Result<(i64, Vec<u8>), Fault> {

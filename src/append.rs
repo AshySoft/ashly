@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use crate::analyzer::items;
+use crate::budget;
 use crate::builtins::cell_of;
 use crate::error::Fault;
 use crate::printer::culprit;
@@ -42,6 +43,11 @@ fn append_numbers(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Res
     let item = vector.item().clone();
     let part = |(at, value)| if is_spread(spread, at) { numbers(value, &item) } else { number(value, &item) };
     let parts: Vec<Part> = values.iter().enumerate().map(part).collect::<Result<_, _>>()?;
+    for part in &parts {
+        if let Part::Numbers(numbers) = part {
+            budget::spend_count(numbers.length())?;
+        }
+    }
     let vector = Rc::make_mut(vector);
     for part in parts {
         match part {
@@ -54,6 +60,13 @@ fn append_numbers(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Res
 
 fn append_values(vector: &mut Rc<Vector>, values: &[Value], spread: u32) -> Result<(), Fault> {
     unopened(values, spread)?;
+    for (at, value) in values.iter().enumerate() {
+        if let Value::Vector(other) = value
+            && is_spread(spread, at)
+        {
+            budget::spend_count(other.length())?;
+        }
+    }
     let vector = Rc::make_mut(vector);
     for (at, value) in values.iter().enumerate() {
         match value {
@@ -109,6 +122,7 @@ fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<()
     }
     let mut end = list;
     while !matches!(end, Value::Empty) {
+        budget::tick()?;
         end = &mut cell_of(end).rest;
     }
     *end = added;
@@ -136,6 +150,9 @@ fn onto(elements: Vec<Value>, list: Value) -> Value {
 
 fn append_text(text: &mut Rc<String>, values: &[Value], spread: u32) -> Result<(), Fault> {
     unopened(values, spread)?;
+    if Rc::get_mut(text).is_none() {
+        budget::spend_count(text.len())?;
+    }
     let text = Rc::make_mut(text);
     for (at, value) in values.iter().enumerate() {
         match value {

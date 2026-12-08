@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::analyzer::{RESERVED, elements, items};
 use crate::bits::{self, Direction, Logic};
+use crate::budget;
 use crate::code::Code;
 use crate::error::{self, ErrorKind, Fault, home};
 use crate::formats::Format;
@@ -970,7 +971,10 @@ pub(crate) fn compute(
         (Builtin::Pad, [value, options @ ..]) => pad(value, options),
         (Builtin::Split, [text, options @ ..]) => split(text, options),
         (Builtin::Trim, [text, start, end]) => trim(text, !matches!(start, Value::False), !matches!(end, Value::False)),
-        (Builtin::Text(test), [Value::String(text)]) => Ok(truth(test(text))),
+        (Builtin::Text(test), [Value::String(text)]) => {
+            budget::spend_count(text.len())?;
+            Ok(truth(test(text)))
+        }
         (Builtin::Text(_), [other]) => Err(Fault::NotAString(culprit(other))),
         (Builtin::Character, [point]) => character(point),
         (Builtin::Code, [text]) => code(text),
@@ -1153,11 +1157,17 @@ pub(crate) fn options<'a, const N: usize>(
 
 fn reverse(collection: &Value) -> Result<Value, Fault> {
     match collection {
-        Value::String(text) => Ok(Value::String(Rc::new(text.chars().rev().collect()))),
+        Value::String(text) => {
+            budget::spend_count(text.len())?;
+            Ok(Value::String(Rc::new(text.chars().rev().collect())))
+        }
         Value::Cons(_) | Value::Empty => {
             Ok(items(collection).fold(Value::Empty, |rest, element| Value::cons(element.clone(), rest, None)))
         }
-        Value::Vector(vector) => Ok(Value::Vector(Rc::new(vector.picked((0..vector.length()).rev())))),
+        Value::Vector(vector) => {
+            budget::spend_count(vector.length())?;
+            Ok(Value::Vector(Rc::new(vector.picked((0..vector.length()).rev()))))
+        }
         _ => Err(Fault::NotAListOrString(culprit(collection))),
     }
 }
@@ -1190,7 +1200,10 @@ fn distinct(sequence: &Value) -> Result<Value, Fault> {
     let elements: Vec<Value> = match sequence {
         Value::Cons(_) | Value::Empty => items(sequence).cloned().collect(),
         Value::Vector(vector) => vector.values().collect(),
-        Value::String(text) => return Ok(distinct_characters(text)),
+        Value::String(text) => {
+            budget::spend_count(text.len())?;
+            return Ok(distinct_characters(text));
+        }
         _ => return Err(Fault::NotA(culprit(":sequence, :string or :stream"), culprit(sequence))),
     };
     let mut kept: Vec<Value> = Vec::new();
@@ -1212,7 +1225,10 @@ fn length(collection: &Value) -> Result<Value, Fault> {
     let length = match collection {
         Value::Table(table) | Value::Set(table) => Some(table.length()),
         Value::Vector(vector) => Some(vector.length()),
-        Value::String(string) => Some(string.chars().count()),
+        Value::String(string) => {
+            budget::spend_count(string.len())?;
+            Some(string.chars().count())
+        }
         _ => elements(collection).map(|elements| elements.len()),
     };
     let length = length.ok_or_else(|| Fault::NotACollection(culprit(collection)))?;
@@ -1239,6 +1255,7 @@ fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
     let mut left = whole(index)?;
     let mut rest = list;
     loop {
+        budget::tick()?;
         match rest {
             Value::Cons(cell) if left == 0 => return Ok(cell.first.clone()),
             Value::Cons(cell) if left > 0 => rest = &cell.rest,
@@ -1250,6 +1267,7 @@ fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
 }
 
 fn character_at(text: &str, index: &Value) -> Result<Value, Fault> {
+    budget::spend_count(text.len())?;
     let found = usize::try_from(whole(index)?).ok().and_then(|at| text.chars().nth(at));
     let character = found.ok_or_else(|| Fault::NoElement(culprit(index)))?;
     Ok(Value::String(Rc::new(character.to_string())))
@@ -1282,7 +1300,10 @@ fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
         Value::Set(set) => set.holds(value),
         Value::Vector(vector) => Ok(vector.values().any(|held| same(&held))),
         Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
-        Value::String(text) => Ok(text.contains(sole(value)?)),
+        Value::String(text) => {
+            budget::spend_count(text.len())?;
+            Ok(text.contains(sole(value)?))
+        }
         _ => Err(Fault::NotACollection(culprit(collection))),
     }
 }
@@ -1591,7 +1612,10 @@ fn gensym(given: &[Value], symbols: &mut Symbols) -> Result<Value, Fault> {
 fn read_number(value: &Value) -> Result<Value, Fault> {
     match value {
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => Ok(value.clone()),
-        Value::String(text) => Ok(reader::number(text.trim()).and_then(Result::ok).unwrap_or(Value::False)),
+        Value::String(text) => {
+            budget::spend_count(text.len())?;
+            Ok(reader::number(text.trim()).and_then(Result::ok).unwrap_or(Value::False))
+        }
         _ => Err(Fault::NotANumberOrString(culprit(value))),
     }
 }
@@ -1599,7 +1623,10 @@ fn read_number(value: &Value) -> Result<Value, Fault> {
 pub(crate) fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String, Fault> {
     let name = match value {
         Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().to_owned(),
-        Value::String(text) => text.to_lowercase(),
+        Value::String(text) => {
+            budget::spend_count(text.len())?;
+            text.to_lowercase()
+        }
         _ => return Err(Fault::NotASymbolOrString(culprit(value))),
     };
     if reads(&name) { Ok(name) } else { Err(Fault::Unnameable(culprit(value))) }
@@ -1683,6 +1710,9 @@ pub(crate) fn equal(left: &Value, right: &Value) -> bool {
     }
     let mut pending = vec![(left, right)];
     while let Some(pair) = pending.pop() {
+        if !budget::going() {
+            return false;
+        }
         let same = match pair {
             (Value::Cons(left), Value::Cons(right)) => {
                 pending.extend([(&left.rest, &right.rest), (&left.first, &right.first)]);
@@ -1741,7 +1771,10 @@ pub(crate) fn same_text(left: &Rc<String>, right: &Rc<String>) -> bool {
     Rc::ptr_eq(left, right)
         || match (left.as_bytes(), right.as_bytes()) {
             ([left], [right]) => left == right,
-            (left, right) => left == right,
+            (left, right) => {
+                budget::charge_count(left.len().min(right.len()));
+                left == right
+            }
         }
 }
 
