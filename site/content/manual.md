@@ -1010,15 +1010,15 @@ A test checks that your code does what you meant. [`test`](@/core-reference.md#t
 
 (export roll)
 
-(fn clamp (n)
+(fn clamp-face (n)
   (min n 6))
 
 (fn roll (rng sides)
-  (clamp (+ 1 (random:bounded rng sides))))
+  (clamp-face (+ 1 (random:bounded rng sides))))
 
 (test clamp-keeps-faces
-  (assert (= (clamp 9) 6))
-  (assert (= (clamp 0) 1)))
+  (assert (= (clamp-face 9) 6))
+  (assert (= (clamp-face 0) 1)))
 
 (test roll-stays-on-the-die
   (let ((rng (random:rng :seed 7)))
@@ -1026,12 +1026,12 @@ A test checks that your code does what you meant. [`test`](@/core-reference.md#t
       (assert (<= 1 (roll rng 6) 6)))))
 ```
 
-`ashly test` loads the `.ash` files you name, and every one below the directories you name, or below the directory you're in when you name none. Then it runs the tests they define and prints each failure as an error prints, below the name of its test. The failed assertion shows its call again with the values it was given, so you see that `(clamp 0)` gave 0:
+`ashly test` loads the `.ash` files you name, and every one below the directories you name, or below the directory you're in when you name none. Then it runs the tests they define and prints each failure as an error prints, below the name of its test. The failed assertion shows its call again with the values it was given, so you see that `(clamp-face 0)` gave 0:
 
 ```ashly-repl
 $ ashly test
 clamp-keeps-faces failed
-dice.ash:13:3: assertion failed: (= (clamp 0) 1), as (= 0 1)
+dice.ash:13:3: assertion failed: (= (clamp-face 0) 1), as (= 0 1)
   in clamp-keeps-faces at dice.ash:13:3
 
 1 passed, 1 failed

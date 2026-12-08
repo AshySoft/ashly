@@ -325,6 +325,7 @@ pub(crate) enum Fault {
     BelowOne(Culprit),
     BelowZero(Culprit),
     RootOfNegative(Culprit),
+    LowAboveHigh(Culprit, Culprit),
     AcoshBelowOne(Culprit),
     NoRealResult(Culprit),
     NoWidth(Culprit),
@@ -493,6 +494,7 @@ impl Fault {
             | Self::NotACodePoint(_)
             | Self::Unnameable(_)
             | Self::BelowZero(_)
+            | Self::LowAboveHigh(..)
             | Self::NoWidth(_)
             | Self::ZeroStep
             | Self::NegativeCount(_)
@@ -924,6 +926,7 @@ impl Display for Fault {
             Self::NotInUnit(number) => write!(f, "not between -1 and 1: {number}"),
             Self::NoWidth(width) => write!(f, "not from 1 to 64: {width}"),
             Self::BelowZero(number) | Self::RootOfNegative(number) => write!(f, "below 0: {number}"),
+            Self::LowAboveHigh(low, high) => write!(f, "low above high: {low}, {high}"),
             Self::BelowOne(number) | Self::AcoshBelowOne(number) => write!(f, "below 1: {number}"),
             Self::LogarithmOf(number) => write!(f, "logarithm of {number}"),
             Self::LogarithmTo(base) => write!(f, "logarithm to base {base}"),

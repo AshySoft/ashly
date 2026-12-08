@@ -969,6 +969,12 @@ user> (max 3 1.5 7)
 [`(max value more...)`](#min)
 : The greatest of them
 
+[`(clamp value low high)`](#clamp)
+: The value kept from low to high
+
+[`(lerp from to fraction)`](#lerp)
+: The point a fraction of the way from one number to another
+
 [`(abs number)`](#abs)
 : The number without its sign
 
@@ -1151,6 +1157,32 @@ Give one of the values as it is, by the order [`sort`](#sort) gives.
 (max 3 1.5 2)      ; 3
 (max '(3 1 2)...)  ; 3
 (min "elf" "ant")  ; "ant"
+```
+
+### `(clamp value low high)` {#clamp}
+
+Gives `low` when the value is below it, `high` when the value is above it, and the value as it is otherwise. It takes anything [`min`](#min) and [`max`](#min) take, in the order they use. A `low` above `high` is an error.
+
+```ashly
+(clamp 300 0 255)         ; 255
+(clamp -5 0 255)          ; 0
+(clamp 1.0 1 2)           ; 1.0
+(clamp "q" "a" "m")       ; "m"
+(clamp [300 -5 7] 0 255)  ; [255 0 7]
+(clamp 5 3 1)             ; error: low above high: 3, 1
+```
+
+### `(lerp from to fraction)` {#lerp}
+
+Gives the point that fraction of the way from one number to the other: `from` at 0, `to` at 1, and the point on the line through them at any other fraction, below 0 and past 1 included. Integers alone give an exact integer. With floats it gives `from` and `to` exactly at the ends, stays between them for every fraction from 0 to 1, and never steps back as the fraction grows.
+
+```ashly
+(lerp 0 10 0.25)                        ; 2.5
+(lerp 0 10 2)                           ; 20
+(lerp -3 -0.9 1.0)                      ; -0.9
+(lerp 1.0 2.0 0.2)                      ; 1.2
+(map (partial 'lerp 0 100) '(0 0.5 1))  ; (0 50.0 100)
+(lerp [0 0 0] [255 128 64] 0.5)         ; [127.5 64.0 32.0]
 ```
 
 ### `(abs number)` {#abs}

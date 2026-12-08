@@ -711,24 +711,24 @@
 <span class="giallo-l"></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">export</span><span> roll)</span></span>
 <span class="giallo-l"></span>
-<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> clamp</span><span> (n)</span></span>
+<span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> clamp-face</span><span> (n)</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #ABC4F9;">min</span><span> n </span><span style="color: #F6AB6B;">6</span><span>))</span></span>
 <span class="giallo-l"></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">fn</span><span style="color: #FFBD34;"> roll</span><span> (rng sides)</span></span>
-<span class="giallo-l"><span>  (clamp (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1</span><span> (</span><span style="color: #91A0B1;">random:</span><span>bounded rng sides))))</span></span>
+<span class="giallo-l"><span>  (clamp-face (</span><span style="color: #ABC4F9;">+</span><span style="color: #F6AB6B;"> 1</span><span> (</span><span style="color: #91A0B1;">random:</span><span>bounded rng sides))))</span></span>
 <span class="giallo-l"></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">test</span><span> clamp-keeps-faces</span></span>
-<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">assert</span><span> (</span><span style="color: #ABC4F9;">=</span><span> (clamp </span><span style="color: #F6AB6B;">9</span><span>)</span><span style="color: #F6AB6B;"> 6</span><span>))</span></span>
-<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">assert</span><span> (</span><span style="color: #ABC4F9;">=</span><span> (clamp </span><span style="color: #F6AB6B;">0</span><span>)</span><span style="color: #F6AB6B;"> 1</span><span>)))</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">assert</span><span> (</span><span style="color: #ABC4F9;">=</span><span> (clamp-face </span><span style="color: #F6AB6B;">9</span><span>)</span><span style="color: #F6AB6B;"> 6</span><span>))</span></span>
+<span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">assert</span><span> (</span><span style="color: #ABC4F9;">=</span><span> (clamp-face </span><span style="color: #F6AB6B;">0</span><span>)</span><span style="color: #F6AB6B;"> 1</span><span>)))</span></span>
 <span class="giallo-l"></span>
 <span class="giallo-l"><span>(</span><span style="color: #44A5FF;">test</span><span> roll-stays-on-the-die</span></span>
 <span class="giallo-l"><span>  (</span><span style="color: #44A5FF;">let</span><span> ((rng (</span><span style="color: #91A0B1;">random:</span><span>rng </span><span style="color: #ABC4F9;">:seed</span><span style="color: #F6AB6B;"> 7</span><span>)))</span></span>
 <span class="giallo-l"><span>    (</span><span style="color: #44A5FF;">for</span><span> (_ </span><span style="color: #F6AB6B;">100</span><span>)</span></span>
 <span class="giallo-l"><span>      (</span><span style="color: #44A5FF;">assert</span><span> (</span><span style="color: #ABC4F9;">&lt;=</span><span style="color: #F6AB6B;"> 1</span><span> (roll rng </span><span style="color: #F6AB6B;">6</span><span>)</span><span style="color: #F6AB6B;"> 6</span><span>)))))</span></span></code></pre>
-<p><code>ashly test</code> loads the <code>.ash</code> files you name, and every one below the directories you name, or below the directory you're in when you name none. Then it runs the tests they define and prints each failure as an error prints, below the name of its test. The failed assertion shows its call again with the values it was given, so you see that <code>(clamp 0)</code> gave 0:</p>
+<p><code>ashly test</code> loads the <code>.ash</code> files you name, and every one below the directories you name, or below the directory you're in when you name none. Then it runs the tests they define and prints each failure as an error prints, below the name of its test. The failed assertion shows its call again with the values it was given, so you see that <code>(clamp-face 0)</code> gave 0:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly test</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">clamp-keeps-faces failed</span></span>
-<span class="giallo-l"><span style="color: #F75D59;">dice.ash:13:3: assertion failed: (= (clamp 0) 1), as (= 0 1)</span></span>
+<span class="giallo-l"><span style="color: #F75D59;">dice.ash:13:3: assertion failed: (= (clamp-face 0) 1), as (= 0 1)</span></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">  in clamp-keeps-faces at dice.ash:13:3</span></span>
 <span class="giallo-l"></span>
 <span class="giallo-l"><span style="color: #C3C8CC;">1 passed, 1 failed</span></span></code></pre>

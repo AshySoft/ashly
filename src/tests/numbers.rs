@@ -796,3 +796,60 @@ fn an_integer_wraps_to_fewer_bits() {
         ]);
     }
 }
+
+#[test]
+fn lerp_gives_its_ends_and_the_points_on_their_line() {
+    each(&[
+        ("(list (lerp 0 10 0.25) (lerp 0 10 0) (lerp 0 10 1) (lerp 0 10 2) (lerp 1 4 -1))", "(2.5 0 10 20 -2)"),
+        ("(= (lerp 0 (pow 10 30) 3) (* 3 (pow 10 30)))", "true"),
+        ("(list (lerp 0.5f 1 0.5f) (lerp 1 2 0.25f) (lerp 1.0f 2 0.5))", "(0.75f 1.25f 1.5)"),
+        ("(lerp [0 10] 20 0.5)", "[10.0 15.0]"),
+        ("(lerp [0 10] 20 2)", "[40 30]"),
+    ]);
+}
+
+#[test]
+fn a_float_lerp_is_exact_at_its_ends_and_never_passes_them() {
+    each(&[
+        ("(list (lerp -3 -0.9 1.0) (lerp -3 -0.9 0.0) (lerp 1.0 2.0 0.2) (lerp 0.1 0.1 0.3))", "(-0.9 -3.0 1.2 0.1)"),
+        ("(list (lerp 2.0 -1.0 1.0) (lerp -2.0 1.0 0.5) (lerp 0.1 0.7 1.0) (lerp 0.7 0.1 1.0))", "(-1.0 -0.5 0.7 0.1)"),
+        (
+            "(let ((points (map (fn (step) (lerp 0.1 0.3 (/ step 255.0))) (range 0 255)))) (= points (sort points)))",
+            "true",
+        ),
+    ]);
+}
+
+#[test]
+fn lerp_takes_three_numbers_and_a_float_past_its_range_is_an_error() {
+    each(&[
+        ("(lerp 1 2 'a)", "1:1: not of type :number: a"),
+        ("(lerp 1 2)", "1:1: wrong number of arguments: lerp"),
+        ("(lerp float64-max float64-min 2.0)", "1:1: float out of range: lerp"),
+        ("(lerp float32-max 0 -1.0f)", "1:1: float out of range: lerp"),
+    ]);
+}
+
+#[test]
+fn clamp_keeps_a_value_between_its_bounds() {
+    each(&[
+        ("(list (clamp 5 1 3) (clamp -1 1 3) (clamp 2 1 3) (clamp 2 2 2))", "(3 1 2 2)"),
+        ("(list (clamp 1.0 1 2) (clamp 2.0 1 2) (clamp 3 1 2.0) (clamp 0 1.0 2))", "(1.0 2.0 2.0 1.0)"),
+        ("(list (clamp \"q\" \"a\" \"m\") (clamp :b :a :c))", "(\"m\" :b)"),
+        (
+            "(list (clamp [300 -5 7] 0 255) (clamp [1 5] [2 0] [3 4]) (clamp (vector :uint8 1 200) 10 100))",
+            "([255 0 7] [2 4] [10 100])",
+        ),
+    ]);
+}
+
+#[test]
+fn clamp_takes_ordered_values_of_one_kind_with_its_low_not_above_its_high() {
+    each(&[
+        ("(clamp 5 3 1)", "1:1: low above high: 3, 1"),
+        ("(clamp \"b\" \"z\" \"a\")", "1:1: low above high: \"z\", \"a\""),
+        ("(clamp [1 2] [0 3] [2 2])", "1:1: low above high: 3, 2"),
+        ("(clamp 1 \"a\" \"b\")", "1:1: can't be ordered: \"a\""),
+        ("(clamp 1 2)", "1:1: wrong number of arguments: clamp"),
+    ]);
+}

@@ -63,6 +63,21 @@ pub(crate) fn extreme(comparison: Comparison, values: &[Value]) -> Result<Value,
     Ok(extreme.clone())
 }
 
+pub(crate) fn clamp(value: &Value, low: &Value, high: &Value) -> Result<Value, Fault> {
+    check([value, low, high])?;
+    if compared(low, high)?.is_gt() {
+        return Err(Fault::LowAboveHigh(culprit(low), culprit(high)));
+    }
+    let clamped = if compared(value, low)?.is_lt() {
+        low
+    } else if compared(value, high)?.is_gt() {
+        high
+    } else {
+        value
+    };
+    Ok(clamped.clone())
+}
+
 fn check<'a>(values: impl IntoIterator<Item = &'a Value>) -> Result<(), Fault> {
     let mut same = None;
     for value in values {

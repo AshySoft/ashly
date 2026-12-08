@@ -383,6 +383,39 @@ fn integer_power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value,
     sized(base.pow(exponent), name)
 }
 
+fn numbers_only<'a>(values: impl IntoIterator<Item = &'a Value>) -> Result<(), Fault> {
+    match values.into_iter().find(|value| number(value).is_none()) {
+        Some(unfit) => Err(Fault::NotANumber(culprit(unfit))),
+        None => Ok(()),
+    }
+}
+
+fn finite(kind: Precision, float: f64, name: &Symbol) -> Result<Value, Fault> {
+    if float.is_finite() { Ok(kind.value(float)) } else { Err(Fault::FloatOutOfRange(culprit(name))) }
+}
+
+pub(crate) fn lerp(from: &Value, to: &Value, fraction: &Value, name: &Symbol) -> Result<Value, Fault> {
+    let given = [from, to, fraction];
+    numbers_only(given)?;
+    if given.into_iter().all(is_integer) {
+        let along = step(Operator::Multiply, fraction, &step(Operator::Subtract, to, from, name)?, name)?;
+        return step(Operator::Add, from, &along, name);
+    }
+    let kind = widest(given);
+    let (a, b, t) = (kind.of(from)?, kind.of(to)?, kind.of(fraction)?);
+    let round = |float| kind.round(float);
+    let result = if (a <= 0.0 && b >= 0.0) || (a >= 0.0 && b <= 0.0) {
+        round(round(t * b) + round(round(1.0 - t) * a))
+    } else if t == 1.0 {
+        b
+    } else {
+        let x = round(a + round(t * round(b - a)));
+        let past = if (t > 1.0) == (b > a) { b < x } else { b > x };
+        if past { x } else { b }
+    };
+    finite(kind, result, name)
+}
+
 pub(crate) fn int(value: &Value) -> Result<Value, Fault> {
     match number(value) {
         Some(Number::Float(float)) => Ok(truncated(float)),

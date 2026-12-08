@@ -19,8 +19,8 @@ use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, on
 use crate::modules;
 use crate::net::Net;
 use crate::numbers::{
-    Precision, absolute, float, gcd, int, integer, is_even, is_integer, is_negative, lcm, number, order, power, sign,
-    single, step, whole, widest,
+    Precision, absolute, float, gcd, int, integer, is_even, is_integer, is_negative, lcm, lerp, number, order, power,
+    sign, single, step, whole, widest,
 };
 use crate::outside::Read;
 use crate::path::{get_along, has_along, has_key};
@@ -32,7 +32,7 @@ use crate::readers::Reading;
 use crate::real::{Domain, arctangent, near, real};
 use crate::regex::Scan;
 use crate::sets;
-use crate::sort::{extreme, ordered, sort};
+use crate::sort::{clamp, extreme, ordered, sort};
 use crate::standard::StandardStream;
 use crate::strings::{
     cased, character, code, decimals, decode, encode, every, fold_case, graphemes, join, normalize, pad, recase,
@@ -159,6 +159,8 @@ pub(crate) enum Builtin {
     Float32,
     Power,
     Extreme(Comparison),
+    Clamp,
+    Lerp,
     Log,
     Real(fn(f64) -> f64, Domain),
     Arctangent,
@@ -337,6 +339,8 @@ impl Builtin {
                 | Self::Float32
                 | Self::Power
                 | Self::Extreme(_)
+                | Self::Clamp
+                | Self::Lerp
                 | Self::Log
                 | Self::Wrap(_)
                 | Self::BitNot
@@ -377,6 +381,8 @@ impl Builtin {
             | Self::Round
             | Self::Power
             | Self::Extreme(_)
+            | Self::Clamp
+            | Self::Lerp
             | Self::Gcd
             | Self::Lcm => Lanes::OfKind,
             Self::Int => Lanes::Integers,
@@ -531,7 +537,7 @@ impl Builtin {
                 Pathname::Name | Pathname::Parent | Pathname::Stem | Pathname::Extension | Pathname::Normalize,
             )
             | Self::Regex(Scan::Escape) => (1, Some(1)),
-            Self::PutNth | Self::Outside(Read::Fill | Read::Write) => (3, Some(3)),
+            Self::PutNth | Self::Clamp | Self::Lerp | Self::Outside(Read::Fill | Read::Write) => (3, Some(3)),
             Self::Net(net) => net.arity(),
             Self::Url(url) => url.arity(),
             Self::Http(http) => http.arity(),
@@ -565,7 +571,7 @@ impl Builtin {
     }
 }
 
-pub(crate) const CORE: [(&str, Builtin); 121] = [
+pub(crate) const CORE: [(&str, Builtin); 123] = [
     ("call", Builtin::Call),
     ("expand", Builtin::Expand),
     ("error", Builtin::Error),
@@ -640,6 +646,8 @@ pub(crate) const CORE: [(&str, Builtin); 121] = [
     ("pow", Builtin::Power),
     ("min", Builtin::Extreme(Comparison::Less)),
     ("max", Builtin::Extreme(Comparison::Greater)),
+    ("clamp", Builtin::Clamp),
+    ("lerp", Builtin::Lerp),
     ("sqrt", Builtin::Real(f64::sqrt, Domain::FromZero)),
     ("uint8", Builtin::Wrap(Element::Uint8)),
     ("uint16", Builtin::Wrap(Element::Uint16)),
@@ -1022,6 +1030,8 @@ pub(crate) fn compute(
         (Builtin::Float32, [value]) => single(value).map(|float| Value::Float32(Float32::new(float))),
         (Builtin::Power, [base, exponent]) => power(base, exponent, name),
         (Builtin::Extreme(comparison), [_, ..]) => extreme(comparison, arguments),
+        (Builtin::Clamp, [value, low, high]) => clamp(value, low, high),
+        (Builtin::Lerp, [from, to, fraction]) => lerp(from, to, fraction, name),
         (Builtin::Log, [value, options @ ..]) => log(value, options),
         (Builtin::Real(of, domain), [value]) => real(value, name, of, domain),
         (Builtin::Arctangent, [y, options @ ..]) => arctangent(y, options),
