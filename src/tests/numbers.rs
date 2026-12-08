@@ -853,3 +853,57 @@ fn clamp_takes_ordered_values_of_one_kind_with_its_low_not_above_its_high() {
         ("(clamp 1 2)", "1:1: wrong number of arguments: clamp"),
     ]);
 }
+
+#[test]
+fn div_rounds_its_quotient_toward_negative_infinity() {
+    each(&[
+        ("(list (div 7 2) (div -7 2) (div 7 -2) (div -7 -2) (div 6 3) (div -6 3))", "(3 -4 -4 3 2 -2)"),
+        (
+            "(list (div int64-min -1) (div (pow 10 30) -7))",
+            "(9_223_372_036_854_775_808 -142_857_142_857_142_857_142_857_142_858)",
+        ),
+        ("(every? (fn (x) (every? (fn (y) (= x (+ (* y (div x y)) (mod x y)))) '(-3 -2 2 3))) (range -9 9))", "true"),
+        ("(list (div [7 -7] 2) (div (vector :uint8 7 9) 2) (div [7 -7] 2.0))", "([3 -4] [3 4] [3.0 -4.0])"),
+    ]);
+}
+
+#[test]
+fn div_of_a_float_gives_a_whole_float_as_python_floor_division_does() {
+    each(&[
+        ("(list (div 7.0 0.1) (div -7.5 2) (div 7 2.0) (div 7.5f 2) (div 7.5f 2.0))", "(69.0 -4.0 3.0 3.0f 3.0)"),
+        ("(list (div 1 -0.3) (div -0.5 0.25) (div 0.0 -3))", "(-4.0 -2.0 0.0)"),
+        ("(div float64-max 0.5)", "1:1: float out of range: div"),
+    ]);
+}
+
+#[test]
+fn div_takes_two_numbers_and_no_zero_divisor() {
+    each(&[
+        ("(div 1 0)", "1:1: division by zero"),
+        ("(div 1.0 0)", "1:1: division by zero"),
+        ("(div (pow 2 70) 0)", "1:1: division by zero"),
+        ("(div 'a 1)", "1:1: not of type :number: a"),
+        ("(div 1)", "1:1: wrong number of arguments: div"),
+        ("(div 1 2 3)", "1:1: wrong number of arguments: div"),
+    ]);
+}
+
+#[test]
+fn isqrt_gives_an_integer_square_root_rounded_down() {
+    each(&[
+        ("(list (isqrt 17) (isqrt 16) (isqrt 15) (isqrt 1) (isqrt 0) (isqrt int64-max))", "(4 4 3 1 0 3_037_000_499)"),
+        ("(list (= (isqrt (pow 10 40)) (pow 10 20)) (= (isqrt (- (pow 10 40) 1)) (- (pow 10 20) 1)))", "(true true)"),
+        ("(isqrt (vector :uint8 16 17))", "[4 4]"),
+    ]);
+}
+
+#[test]
+fn isqrt_takes_an_integer_not_below_zero() {
+    each(&[
+        ("(isqrt -1)", "1:1: below 0: -1"),
+        ("(isqrt (- (pow 2 70)))", "1:1: below 0: -1_180_591_620_717_411_303_424"),
+        ("(isqrt 4.0)", "1:1: not of type :int: 4.0"),
+        ("(isqrt [4.0])", "1:1: not of type :int: 4.0"),
+        ("(isqrt 1 2)", "1:1: wrong number of arguments: isqrt"),
+    ]);
+}

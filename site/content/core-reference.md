@@ -900,11 +900,17 @@ user> (max 3 1.5 7)
 [`(rem number divisor)`](#mod)
 : What a division leaves, rounded toward zero
 
+[`(div number divisor)`](#div)
+: The quotient rounded down
+
 [`(pow base power)`](#pow)
 : The base raised to the power
 
 [`(sqrt number)`](#sqrt)
 : The square root
+
+[`(isqrt integer)`](#isqrt)
+: The square root of an integer, rounded down
 
 [`int8-min`](#limits) [`int8-max`](#limits)
 : \-128 and 127
@@ -1075,6 +1081,20 @@ Give what is left after dividing. What `mod` gives has the divisor's sign. What 
 (rem -5.5 2)  ; -1.5
 ```
 
+### `(div number divisor)` {#div}
+
+Divides and rounds the quotient down, toward negative infinity, where [`/`](#/) rounds toward zero. It goes with [`mod`](#mod) as `/` goes with `rem`: the divisor times what `div` gives, plus what `mod` gives, is the number again. Two integers give an exact integer, and a float on either side gives a whole float. A float divisor is the float nearest what you wrote, so 0.1, a little more than a tenth, goes into 7.0 only 69 times.
+
+```ashly
+(div 7 2)      ; 3
+(div -7 2)     ; -4
+(/ -7 2)       ; -3
+(mod -7 2)     ; 1
+(div 7.5 2)    ; 3.0
+(div 7.0 0.1)  ; 69.0
+(div 1 0)      ; error: division by zero
+```
+
 ### `(pow base power)` {#pow}
 
 Two integers give an exact integer, and a power below 0 between them is an error. A float on either side gives a float, a `:float32` when no `:float64` is there, and a negative base to a fractional power is an error, since the result is no real number. A float power is the same to its last digit on every system.
@@ -1096,6 +1116,18 @@ Gives a float, a `:float32` of a `:float32`. A number below 0 is an error.
 (sqrt 2)     ; 1.4142135623730951
 (sqrt 2.0f)  ; 1.4142135f
 (sqrt -1)    ; error: below 0: -1
+```
+
+### `(isqrt integer)` {#isqrt}
+
+Gives the greatest integer whose square is no more than the integer, exactly, whatever its size. An integer below 0 is an error, and so is a float, even a whole one.
+
+```ashly
+(isqrt 17)           ; 4
+(isqrt 16)           ; 4
+(isqrt (pow 10 40))  ; 100_000_000_000_000_000_000
+(isqrt -1)           ; error: below 0: -1
+(isqrt 4.0)          ; error: not of type :int: 4.0
 ```
 
 ### `int8-min` `int8-max`<br>`int16-min` `int16-max`<br>`int32-min` `int32-max`<br>`int64-min` `int64-max`<br>`uint8-min` `uint8-max`<br>`uint16-min` `uint16-max`<br>`uint32-min` `uint32-max`<br>`uint64-min` `uint64-max`<br>`float64-min` `float64-max`<br>`float32-min` `float32-max` {#limits}

@@ -19,8 +19,8 @@ use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, on
 use crate::modules;
 use crate::net::Net;
 use crate::numbers::{
-    Precision, absolute, float, gcd, int, integer, is_even, is_integer, is_negative, lcm, lerp, number, order, power,
-    sign, single, step, whole, widest,
+    Precision, absolute, float, floor_divide, fused, gcd, int, integer, integer_root, is_even, is_integer, is_negative,
+    lcm, lerp, number, order, power, sign, single, step, whole, widest,
 };
 use crate::outside::Read;
 use crate::path::{get_along, has_along, has_key};
@@ -29,7 +29,7 @@ use crate::printer::{Ungrouped, culprit};
 use crate::process::Program;
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::readers::Reading;
-use crate::real::{Domain, arctangent, near, real};
+use crate::real::{Domain, arctangent, hypot, near, real};
 use crate::regex::Scan;
 use crate::sets;
 use crate::sort::{clamp, extreme, ordered, sort};
@@ -161,6 +161,10 @@ pub(crate) enum Builtin {
     Extreme(Comparison),
     Clamp,
     Lerp,
+    Div,
+    Isqrt,
+    Hypot,
+    Fma,
     Log,
     Real(fn(f64) -> f64, Domain),
     Arctangent,
@@ -341,6 +345,10 @@ impl Builtin {
                 | Self::Extreme(_)
                 | Self::Clamp
                 | Self::Lerp
+                | Self::Div
+                | Self::Isqrt
+                | Self::Hypot
+                | Self::Fma
                 | Self::Log
                 | Self::Wrap(_)
                 | Self::BitNot
@@ -373,7 +381,7 @@ impl Builtin {
         Some(match self {
             Self::Float => Lanes::Wrapped(Element::Float),
             Self::Float32 => Lanes::Wrapped(Element::Float32),
-            Self::Log | Self::Real(..) | Self::Arctangent => Lanes::Floats,
+            Self::Log | Self::Real(..) | Self::Arctangent | Self::Hypot => Lanes::Floats,
             Self::Abs
             | Self::Signum
             | Self::Ceiling
@@ -383,6 +391,9 @@ impl Builtin {
             | Self::Extreme(_)
             | Self::Clamp
             | Self::Lerp
+            | Self::Div
+            | Self::Isqrt
+            | Self::Fma
             | Self::Gcd
             | Self::Lcm => Lanes::OfKind,
             Self::Int => Lanes::Integers,
@@ -431,6 +442,7 @@ impl Builtin {
             | Self::IsType
             | Self::Decimals
             | Self::Power
+            | Self::Div
             | Self::BitSet
             | Self::Range
             | Self::Shift(_)
@@ -465,6 +477,7 @@ impl Builtin {
             | Self::Arithmetic(_)
             | Self::Compare(_)
             | Self::WrapSubtract
+            | Self::Hypot
             | Self::Pathname(Pathname::Join) => (1, None),
             Self::Get | Self::HasKey => (2, None),
             Self::Put => (3, None),
@@ -509,6 +522,7 @@ impl Builtin {
             | Self::Float
             | Self::Float32
             | Self::Real(..)
+            | Self::Isqrt
             | Self::Wrap(_)
             | Self::Even
             | Self::Odd
@@ -537,7 +551,9 @@ impl Builtin {
                 Pathname::Name | Pathname::Parent | Pathname::Stem | Pathname::Extension | Pathname::Normalize,
             )
             | Self::Regex(Scan::Escape) => (1, Some(1)),
-            Self::PutNth | Self::Clamp | Self::Lerp | Self::Outside(Read::Fill | Read::Write) => (3, Some(3)),
+            Self::PutNth | Self::Clamp | Self::Lerp | Self::Fma | Self::Outside(Read::Fill | Read::Write) => {
+                (3, Some(3))
+            }
             Self::Net(net) => net.arity(),
             Self::Url(url) => url.arity(),
             Self::Http(http) => http.arity(),
@@ -571,7 +587,7 @@ impl Builtin {
     }
 }
 
-pub(crate) const CORE: [(&str, Builtin); 123] = [
+pub(crate) const CORE: [(&str, Builtin); 125] = [
     ("call", Builtin::Call),
     ("expand", Builtin::Expand),
     ("error", Builtin::Error),
@@ -649,6 +665,7 @@ pub(crate) const CORE: [(&str, Builtin); 123] = [
     ("clamp", Builtin::Clamp),
     ("lerp", Builtin::Lerp),
     ("sqrt", Builtin::Real(f64::sqrt, Domain::FromZero)),
+    ("isqrt", Builtin::Isqrt),
     ("uint8", Builtin::Wrap(Element::Uint8)),
     ("uint16", Builtin::Wrap(Element::Uint16)),
     ("uint32", Builtin::Wrap(Element::Uint32)),
@@ -668,6 +685,7 @@ pub(crate) const CORE: [(&str, Builtin); 123] = [
     ("*", Builtin::Arithmetic(Operator::Multiply)),
     ("/", Builtin::Arithmetic(Operator::Divide)),
     ("mod", Builtin::Arithmetic(Operator::Modulo)),
+    ("div", Builtin::Div),
     ("rem", Builtin::Arithmetic(Operator::Remainder)),
     ("zero?", Builtin::Sign(Comparison::Equal)),
     ("minus?", Builtin::Sign(Comparison::Less)),
@@ -780,7 +798,7 @@ pub(crate) const PROCESS: [(&str, Builtin); 3] = [
     ("kill", Builtin::Process(Program::Kill)),
 ];
 
-pub(crate) const MATH: [(&str, Builtin); 13] = [
+pub(crate) const MATH: [(&str, Builtin); 16] = [
     ("sin", Builtin::Real(libm::sin, Domain::Every)),
     ("cos", Builtin::Real(libm::cos, Domain::Every)),
     ("tan", Builtin::Real(libm::tan, Domain::Every)),
@@ -794,6 +812,9 @@ pub(crate) const MATH: [(&str, Builtin); 13] = [
     ("acosh", Builtin::Real(libm::acosh, Domain::FromOne)),
     ("atanh", Builtin::Real(libm::atanh, Domain::Unit)),
     ("log", Builtin::Log),
+    ("exp", Builtin::Real(libm::exp, Domain::Every)),
+    ("hypot", Builtin::Hypot),
+    ("fma", Builtin::Fma),
 ];
 
 pub(crate) struct Standard {
@@ -1032,6 +1053,10 @@ pub(crate) fn compute(
         (Builtin::Extreme(comparison), [_, ..]) => extreme(comparison, arguments),
         (Builtin::Clamp, [value, low, high]) => clamp(value, low, high),
         (Builtin::Lerp, [from, to, fraction]) => lerp(from, to, fraction, name),
+        (Builtin::Div, [dividend, divisor]) => floor_divide(dividend, divisor, name),
+        (Builtin::Isqrt, [value]) => integer_root(value),
+        (Builtin::Hypot, values @ [_, ..]) => hypot(values, name),
+        (Builtin::Fma, [left, right, added]) => fused(left, right, added, name),
         (Builtin::Log, [value, options @ ..]) => log(value, options),
         (Builtin::Real(of, domain), [value]) => real(value, name, of, domain),
         (Builtin::Arctangent, [y, options @ ..]) => arctangent(y, options),
@@ -1622,7 +1647,11 @@ fn log(value: &Value, options: &[Value]) -> Result<Value, Fault> {
                 return Err(Fault::LogarithmTo(culprit(value)));
             }
             base => {
-                let log = libm::log(number) / libm::log(base);
+                let log = match base {
+                    2.0 => libm::log2(number),
+                    10.0 => libm::log10(number),
+                    _ => libm::log(number) / libm::log(base),
+                };
                 let whole = log.round();
                 if libm::pow(base, whole) == number { whole } else { log }
             }

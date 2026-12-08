@@ -416,6 +416,62 @@ pub(crate) fn lerp(from: &Value, to: &Value, fraction: &Value, name: &Symbol) ->
     finite(kind, result, name)
 }
 
+pub(crate) fn floor_divide(dividend: &Value, divisor: &Value, name: &Symbol) -> Result<Value, Fault> {
+    numbers_only([dividend, divisor])?;
+    if is_integer(dividend) && is_integer(divisor) {
+        if let (&Value::Integer(left), &Value::Integer(right)) = (dividend, divisor)
+            && let Some(quotient) = left.checked_div(right)
+        {
+            let rest = left % right;
+            return Ok(Value::Integer(quotient - i64::from(rest != 0 && (rest < 0) != (right < 0))));
+        }
+        let (left, right) = (&*big(dividend), &*big(divisor));
+        if right.sign() == Sign::NoSign {
+            return Err(Fault::DivisionByZero);
+        }
+        let rest = left % right;
+        let quotient = left / right;
+        let low = rest.sign() != Sign::NoSign && rest.sign() != right.sign();
+        return sized(if low { quotient - 1 } else { quotient }, name);
+    }
+    let kind = widest([dividend, divisor]);
+    let (x, y) = (kind.of(dividend)?, kind.of(divisor)?);
+    if y == 0.0 {
+        return Err(Fault::DivisionByZero);
+    }
+    let rest = x % y;
+    let mut quotient = (x - rest) / y;
+    if rest != 0.0 && (y < 0.0) != (rest < 0.0) {
+        quotient -= 1.0;
+    }
+    let whole = quotient.floor();
+    finite(kind, kind.round(if quotient - whole > 0.5 { whole + 1.0 } else { whole }), name)
+}
+
+pub(crate) fn integer_root(given: &Value) -> Result<Value, Fault> {
+    if is_negative(integer(given)?) {
+        return Err(Fault::RootOfNegative(culprit(given)));
+    }
+    Ok(match given {
+        Value::Integer(small) => Value::Integer(small.isqrt()),
+        large => value(big(large).sqrt()),
+    })
+}
+
+pub(crate) fn fused(left: &Value, right: &Value, added: &Value, name: &Symbol) -> Result<Value, Fault> {
+    let given = [left, right, added];
+    numbers_only(given)?;
+    if given.into_iter().all(is_integer) {
+        return step(Operator::Add, &step(Operator::Multiply, left, right, name)?, added, name);
+    }
+    let kind = widest(given);
+    let result = match kind {
+        Precision::Single => f64::from(libm::fmaf(single(left)?, single(right)?, single(added)?)),
+        Precision::Exact | Precision::Double => libm::fma(float(left)?, float(right)?, float(added)?),
+    };
+    finite(kind, result, name)
+}
+
 pub(crate) fn int(value: &Value) -> Result<Value, Fault> {
     match number(value) {
         Some(Number::Float(float)) => Ok(truncated(float)),

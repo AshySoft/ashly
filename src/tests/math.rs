@@ -207,3 +207,63 @@ fn log_of_what_has_no_logarithm_is_an_error() {
 fn log_of_an_integer_past_the_greatest_float_is_out_of_range() {
     assert_eq!(math("(math:log (pow 10 400))"), format!("1:1: float out of range: 10{}", "_000".repeat(133)));
 }
+
+#[test]
+fn log_to_base_two_or_ten_computes_as_log2_and_log10() {
+    each(&[
+        (
+            "(list (math:log 10 :base 2) (math:log 3 :base 2) (math:log 12345 :base 2.0))",
+            "(3.321928094887362 1.584962500721156 13.591639216030144)",
+        ),
+        (
+            "(list (math:log 2 :base 10) (math:log 5 :base 10.0f) (math:log 0.5 :base 10))",
+            "(0.3010299956639812 0.69897f -0.3010299956639812)",
+        ),
+    ]);
+}
+
+#[test]
+fn exp_raises_e_to_a_power() {
+    each(&[
+        (
+            "(list (math:exp 0) (math:exp 1) (math:exp -1) (math:exp 1.0f) (math:exp -1000))",
+            "(1.0 2.7182818284590455 0.36787944117144233 2.7182817f 0.0)",
+        ),
+        ("(math:exp (vector :float32 0 1))", "[1.0f 2.7182817f]"),
+        ("(math:exp 710)", "1:1: float out of range: math:exp"),
+        ("(math:exp 'a)", "1:1: not of type :number: a"),
+    ]);
+}
+
+#[test]
+fn hypot_gives_the_square_root_of_the_sum_of_squares_without_overflowing_midway() {
+    each(&[
+        (
+            "(list (math:hypot 3 4) (math:hypot 1 2 2) (math:hypot -3) (math:hypot 3.0f 4) (math:hypot 0 0))",
+            "(5.0 3.0 3.0 5.0f 0.0)",
+        ),
+        (
+            "(list (math:hypot [3 5] [4 12]) (< (math:hypot (/ float64-max 2) (/ float64-max 2)) float64-max))",
+            "([5.0 13.0] true)",
+        ),
+        ("(= (math:hypot 1.5 2 3.25 4) (math:hypot (math:hypot (math:hypot 1.5 2) 3.25) 4))", "true"),
+        ("(math:hypot float64-max float64-max)", "1:1: float out of range: math:hypot"),
+        ("(math:hypot 1 'a)", "1:1: not of type :number: a"),
+        ("(math:hypot)", "1:1: wrong number of arguments: math:hypot"),
+    ]);
+}
+
+#[test]
+fn fma_multiplies_and_adds_rounding_once() {
+    each(&[
+        (
+            "(list (math:fma 2 3 4) (math:fma 0.1 10 -1) (+ (* 0.1 10) -1) (math:fma 1.5f 2 0.25f) (math:fma 1.5f 2 0.25))",
+            "(10 0.00000000000000005551115123125783 0.0 3.25f 3.25)",
+        ),
+        ("(= (math:fma (pow 2 64) (pow 2 64) 1) (+ (pow 2 128) 1))", "true"),
+        ("(math:fma [1 2] 3 [1.0 0.5])", "[4.0 6.5]"),
+        ("(math:fma float64-max 2 0)", "1:1: float out of range: math:fma"),
+        ("(math:fma 1 2 'a)", "1:1: not of type :number: a"),
+        ("(math:fma 1 2)", "1:1: wrong number of arguments: math:fma"),
+    ]);
+}

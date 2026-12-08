@@ -1244,7 +1244,7 @@ Each value is read as [`json:parse`](#json-parse) reads one, and the lines and c
 
 ## ashly/math {#math}
 
-`ashly/math` holds the trigonometric and hyperbolic functions, logarithms and `pi`. Its functions are core's own under names that read well after the module's name, so calling one costs no more than calling core's `sqrt`:
+`ashly/math` holds the trigonometric and hyperbolic functions, logarithms, `exp`, `hypot`, `fma` and `pi`. Its functions are core's own under names that read well after the module's name, so calling one costs no more than calling core's `sqrt`:
 
 ```ashly-repl
 user> (require (ashly math))
@@ -1257,6 +1257,15 @@ user> (math:log 8 :base 2)
 
 [`(math:log number :base 2.718281828459045)`](#log)
 : The logarithm, natural by default
+
+[`(math:exp power)`](#exp)
+: e raised to the power
+
+[`(math:hypot number more...)`](#hypot)
+: The length of the line from 0 to a point
+
+[`(math:fma number multiplier addend)`](#fma)
+: A product and a sum rounded once
 
 [`(math:sin angle)`](#sin)
 : The sine
@@ -1301,15 +1310,51 @@ These are in `ashly/math`, a module of the standard library, so a file requires 
 
 ### `(math:log number :base 2.718281828459045)` {#log}
 
-Gives a float. The number has to be above 0, and so does the base, which cannot be 1. Without a base it is the natural logarithm.
+Gives a float. The number has to be above 0, and so does the base, which cannot be 1. Without a base it is the natural logarithm. A base of 2 or 10 has a routine of its own, closer than dividing one logarithm by another.
 
 ```ashly
 (require (ashly math))     ; true
 (math:log 1)               ; 0.0
 (math:log 8 :base 2)       ; 3.0
 (math:log 1000 :base 10)   ; 3.0
+(math:log 10 :base 2)      ; 3.321928094887362
 (math:log 0)               ; error: logarithm of 0
 (math:log 8 :base 1)       ; error: logarithm to base 1
+```
+
+### `(math:exp power)` {#exp}
+
+Gives e raised to the power, as a float. A result past the greatest float is an error, and one too small for a float is 0.0.
+
+```ashly
+(require (ashly math))  ; true
+(math:exp 0)            ; 1.0
+(math:exp 1)            ; 2.7182818284590455
+(math:exp -1)           ; 0.36787944117144233
+(math:exp 710)          ; error: float out of range: math:exp
+```
+
+### `(math:hypot number more...)` {#hypot}
+
+Gives the square root of the sum of the numbers' squares, as a float: the length of the line from 0 to the point they make. No step on the way overflows when the result fits in a float. With more than two numbers, it measures the first two, then that length with the third, and so on.
+
+```ashly
+(require (ashly math))     ; true
+(math:hypot 3 4)           ; 5.0
+(math:hypot 1 2 2)         ; 3.0
+(math:hypot -3)            ; 3.0
+(math:hypot [3 5] [4 12])  ; [5.0 13.0]
+```
+
+### `(math:fma number multiplier addend)` {#fma}
+
+Multiplies the number by the multiplier and adds the addend, rounding once at the end, where `*` and then `+` round twice. Integers alone give an exact integer.
+
+```ashly
+(require (ashly math))  ; true
+(math:fma 2 3 4)        ; 10
+(math:fma 0.1 10 -1)    ; 0.00000000000000005551115123125783
+(+ (* 0.1 10) -1)       ; 0.0
 ```
 
 ### `(math:sin angle)`<br>`(math:cos angle)`<br>`(math:tan angle)` {#sin}
