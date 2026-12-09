@@ -290,12 +290,12 @@ impl Interpreter {
             }
             Value::Table(stamp, table) => {
                 let table = table.at(*stamp);
-                let flat = if table.flat().is_some() { value.clone() } else { Value::table(table.ordered()) };
+                let flat = Value::table(table.ordered());
                 (vec![entry("count", count(table.length()), Target::Nothing)], Body::Table(flat))
             }
             Value::Set(stamp, set) => {
                 let set = set.at(*stamp);
-                let flat = if set.flat().is_some() { value.clone() } else { Value::set(set.ordered()) };
+                let flat = Value::set(set.ordered());
                 (vec![entry("count", count(set.length()), Target::Nothing)], Body::Set(flat))
             }
             Value::Record(record) => {

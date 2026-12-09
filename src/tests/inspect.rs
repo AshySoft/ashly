@@ -88,6 +88,18 @@ fn a_set_shows_its_count_then_each_member_by_its_place_in_order() {
 }
 
 #[test]
+fn an_inspected_table_or_set_shows_what_it_held_after_a_newer_version_grows_past_sixteen() {
+    let mut interpreter = interpreter();
+    let numbers: Vec<String> = (0..16).map(|n| n.to_string()).collect();
+    let pairs: Vec<String> = numbers.iter().map(|n| format!("{n} {n}")).collect();
+    let table = viewed(&mut interpreter, &format!("(const t {{{}}}) t", pairs.join(" ")));
+    let set = viewed(&mut interpreter, &format!("(const s #{{{}}}) s", numbers.join(" ")));
+    interpreter.load("(list (put t 16 16) (append s 16))").expect("both grow");
+    assert_eq!((table.line_count(), rendered(&table, 16, 1)), (17, vec!["15: 15 ->16".to_owned()]));
+    assert_eq!((set.line_count(), rendered(&set, 16, 1)), (17, vec!["15: 15 ->16".to_owned()]));
+}
+
+#[test]
 fn a_string_shows_its_length_then_its_lines_none_a_part() {
     let expected = "\"héllo\\nwo\\u0001\\n\" :string\nlength: 10\n1: héllo\n2: wo\\u0001\n3: ";
     assert_eq!(inspected("\"héllo\nwo\u{1}\n\""), expected);
