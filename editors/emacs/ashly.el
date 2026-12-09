@@ -21,6 +21,9 @@
 ;; `try' catches stops in a debugger with its frames alive, as SLY's does.
 ;; `ashly-toggle-trace' records the calls of a function, which
 ;; `ashly-show-trace' shows as a tree, as SLY's trace dialog does.
+;; `ashly-toggle-profiling' samples where the time goes and counts the
+;; values each function makes, which `ashly-show-profile' shows and
+;; `ashly-write-flame-graph' writes as a flame graph.
 ;; `ashly-toggle-sticker' marks a form so each value it gives is recorded,
 ;; shown on the form and replayed by `ashly-replay-stickers', as SLY's
 ;; stickers do.
@@ -1087,7 +1090,7 @@ core's form of that name."
 ;;;; Connections
 
 (cl-defstruct (ashly--connection (:constructor ashly--make-connection) (:copier nil))
-  root process buffer prompt inspector debugger trace replay levels windows reached dropped
+  root process buffer prompt inspector debugger trace profile replay levels windows reached dropped
   (pending (make-hash-table)) (marking (make-hash-table)) (arming (make-hash-table)) (unarmed (make-hash-table))
   (next 0) (module "user") (inbox "") busy (running 0))
 
@@ -1147,7 +1150,8 @@ It is the current project's root, else `default-directory'."
   (setf (ashly--connection-levels connection) nil)
   (ashly--disarm-stickers connection)
   (dolist (buffer (list (ashly--connection-inspector connection) (ashly--connection-debugger connection)
-                        (ashly--connection-trace connection) (ashly--connection-replay connection)))
+                        (ashly--connection-trace connection) (ashly--connection-profile connection)
+                        (ashly--connection-replay connection)))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (let ((inhibit-read-only t))
@@ -1401,6 +1405,7 @@ It goes after the entry running, or before the prompt when none runs."
                                                     'ashly-repl-error-face)))
                      (ashly--repl-prompt connection)
                      (ashly--trace-after connection)
+                     (ashly--profile-after connection)
                      (ashly--stickers-after connection))))))
 
 (defun ashly--repl-value (connection shown number)
@@ -1638,6 +1643,7 @@ report adds how many of the stickers REQUEST carries did not arm."
                                            (if (= missed 1) "1 sticker" (format "%d stickers" missed)))
                                 (ashly--report ok value)))
                             (ashly--trace-after connection)
+                            (ashly--profile-after connection)
                             (ashly--stickers-after connection))))))
 
 (defun ashly-load-file ()
@@ -1783,6 +1789,7 @@ The counts go to the echo area, and the failures to `*ashly tests*'."
                  (cl-decf (ashly--connection-running connection))
                  (if ok (ashly--show-tests connection value) (ashly--report nil value))
                  (ashly--trace-after connection)
+                 (ashly--profile-after connection)
                  (ashly--stickers-after connection))))
 
 (defun ashly--then-run-tests (connection request module names)
@@ -2723,6 +2730,199 @@ NAME is read as the buffer's module reads it, the name at point offered."
     (pop-to-buffer buffer)
     (with-current-buffer buffer
       (ashly-trace-refresh))))
+
+;;;; Profiling
+
+(defvar-local ashly--profile-connection nil
+  "The connection whose profile a profile buffer shows.")
+
+(defvar ashly-profile-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "g") #'ashly-profile-refresh)
+    (define-key map (kbd "C-k") #'ashly-profile-clear)
+    (define-key map (kbd "q") #'quit-window)
+    (define-key map (kbd "TAB") #'forward-button)
+    (define-key map (kbd "<backtab>") #'backward-button)
+    map)
+  "Keys of the ashly profile buffer, the trace buffer's.")
+
+(define-derived-mode ashly-profile-mode special-mode "ashly profile"
+  "Show where a running ashly's time went and what each function made.
+\\{ashly-profile-mode-map}"
+  (setq-local truncate-lines t)
+  (setq-local revert-buffer-function (lambda (&rest _) (ashly-profile-refresh))))
+
+(defun ashly--profile-buffer (connection)
+  "CONNECTION's profile buffer, made when it has none."
+  (let ((buffer (ashly--connection-profile connection)))
+    (unless (buffer-live-p buffer)
+      (setq buffer (get-buffer-create
+                    (format "*ashly profile %s*"
+                            (file-name-nondirectory (directory-file-name (ashly--connection-root connection))))))
+      (with-current-buffer buffer
+        (ashly-profile-mode)
+        (setq ashly--profile-connection connection))
+      (setf (ashly--connection-profile connection) buffer))
+    buffer))
+
+(defun ashly--profile-live ()
+  "The connection of the current profile buffer, or an error when it has ended."
+  (let ((connection ashly--profile-connection))
+    (unless (and connection (memq connection ashly--connections))
+      (user-error "This profile's ashly has ended"))
+    connection))
+
+(defun ashly--profile-after (connection)
+  "Read CONNECTION's profile afresh when its profile buffer shows in a window."
+  (when-let* ((buffer (ashly--connection-profile connection))
+              ((buffer-live-p buffer))
+              ((get-buffer-window buffer t))
+              ((memq connection ashly--connections)))
+    (with-current-buffer buffer
+      (ashly-profile-refresh))))
+
+(defun ashly-profile-refresh ()
+  "Read the profile afresh."
+  (interactive)
+  (let ((connection (ashly--profile-live))
+        (buffer (current-buffer)))
+    (ashly--send connection (list :profile-report)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (when (buffer-live-p buffer)
+                       (with-current-buffer buffer
+                         (ashly--profile-show connection value))))))))
+
+(defun ashly--profile-milliseconds (microseconds)
+  "MICROSECONDS as whole milliseconds, grouped by thousands."
+  (ashly--profile-thousands (/ (+ microseconds 500) 1000)))
+
+(defun ashly--profile-thousands (number)
+  "NUMBER written with commas between its thousands."
+  (let ((digits (number-to-string number))
+        (grouped ""))
+    (while (> (length digits) 3)
+      (setq grouped (concat "," (substring digits -3) grouped)
+            digits (substring digits 0 -3)))
+    (concat digits grouped)))
+
+(defun ashly--profile-percent (part whole)
+  "PART of WHOLE as a percent with one decimal."
+  (if (zerop whole)
+      "0.0%"
+    (let ((tenths (/ (+ (* part 1000) (/ whole 2)) whole)))
+      (format "%d.%d%%" (/ tenths 10) (% tenths 10)))))
+
+(defun ashly--profile-table (headers rows numbers)
+  "Insert ROWS under HEADERS, the first NUMBERS columns right-aligned.
+A cell is a string or a cons of its text and the place its button goes to."
+  (let* ((text (lambda (cell) (if (consp cell) (car cell) cell)))
+         (widths (apply #'cl-mapcar
+                        (lambda (&rest cells) (apply #'max (mapcar (lambda (cell) (string-width (funcall text cell))) cells)))
+                        headers rows))
+         (last (1- (length headers))))
+    (dolist (row (cons (mapcar (lambda (header) (propertize header 'face 'bold)) headers) rows))
+      (cl-loop for cell in row
+               for width in widths
+               for column from 0
+               do (let* ((shown (funcall text cell))
+                         (pad (make-string (- width (string-width shown)) ?\s)))
+                    (when (< column numbers) (insert pad))
+                    (if (consp cell)
+                        (let ((place (cdr cell))
+                              (connection ashly--profile-connection))
+                          (insert-text-button shown 'action (lambda (_) (ashly--trace-visit connection place))
+                                              'follow-link t 'help-echo "RET: go to the definition"))
+                      (insert shown))
+                    (when (and (>= column numbers) (< column last)) (insert pad))
+                    (when (< column last) (insert "  "))))
+      (insert "\n"))))
+
+(defun ashly--profile-show (connection report)
+  "Show REPORT, CONNECTION's profile as the server sends it."
+  (pcase-let ((`(,on ,stopped ,time ,functions) report)
+              (inhibit-read-only t)
+              (line (line-number-at-pos)))
+    (erase-buffer)
+    (setq ashly--profile-connection connection)
+    (insert (propertize "Profiling is " 'face 'bold) (if on "on" "off") "\n\n")
+    (insert (ashly--profile-milliseconds time) " ms profiled"
+            (if (eq stopped t) (propertize " before sampling stopped" 'face 'warning) "") "\n")
+    (let ((named (lambda (name place) (if (equal place '(:core)) name (cons name place))))
+          timed made)
+      (pcase-dolist (`(,name ,place ,own ,total ,kinds) functions)
+        (when (> total 0)
+          (push (list (ashly--profile-milliseconds own) (ashly--profile-percent own time)
+                      (ashly--profile-milliseconds total) (ashly--profile-percent total time)
+                      (funcall named name place) (ashly--debugger-place place))
+                timed))
+        (pcase-dolist (`(,kind ,count) kinds)
+          (push (list count (substring (symbol-name kind) 1) name (funcall named name place) (ashly--debugger-place place))
+                made)))
+      (when timed
+        (ashly--profile-table '("own ms" "own %" "total ms" "total %" "function" "place") (nreverse timed) 4))
+      (when made
+        (setq made (sort made (lambda (left right)
+                                (or (> (car left) (car right))
+                                    (and (= (car left) (car right))
+                                         (or (string< (nth 2 left) (nth 2 right))
+                                             (and (string= (nth 2 left) (nth 2 right))
+                                                  (string< (nth 1 left) (nth 1 right)))))))))
+        (insert "\n")
+        (ashly--profile-table '("count" "kind" "function" "place")
+                              (mapcar (lambda (row) (list (ashly--profile-thousands (car row)) (nth 1 row) (nth 3 row) (nth 4 row)))
+                                      made)
+                              1)))
+    (goto-char (point-min))
+    (forward-line (1- line))))
+
+(defun ashly-profile-clear ()
+  "Clear the profile, so it starts again from nothing."
+  (interactive)
+  (let ((connection (ashly--profile-live))
+        (buffer (current-buffer)))
+    (ashly--send connection (list :profile-clear)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (with-current-buffer buffer
+                       (ashly-profile-refresh)))))))
+
+(defun ashly-toggle-profiling ()
+  "Turn profiling on in the current project's ashly, or off when it is on."
+  (interactive)
+  (let ((connection (ashly--live-connection)))
+    (ashly--send connection (list :profile)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (message "Profiling is %s" (if value "on" "off"))
+                     (when-let* ((buffer (ashly--connection-profile connection))
+                                 ((buffer-live-p buffer)))
+                       (with-current-buffer buffer
+                         (ashly-profile-refresh))))))))
+
+(defun ashly-show-profile ()
+  "Show the profile buffer of the current project's ashly, read afresh."
+  (interactive)
+  (let ((buffer (ashly--profile-buffer (ashly--live-connection))))
+    (pop-to-buffer buffer)
+    (with-current-buffer buffer
+      (ashly-profile-refresh))))
+
+(defun ashly-write-flame-graph (file)
+  "Write the flame graph of the current project's ashly to FILE, as folded stacks."
+  (interactive (list (read-file-name "Write flame graph to: " nil nil nil "profile.folded")))
+  (let ((connection (ashly--live-connection))
+        (file (expand-file-name file)))
+    (ashly--send connection (list :profile-flame)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (let ((coding-system-for-write 'utf-8-unix))
+                       (write-region value nil file nil 'silent))
+                     (message "Wrote %s" (abbreviate-file-name file)))))))
 
 ;;;; Stickers
 

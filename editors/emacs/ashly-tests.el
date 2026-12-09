@@ -1229,6 +1229,53 @@ Gives the last message shown meanwhile."
         (should-error (ashly-trace-refresh) :type 'user-error)
         (kill-buffer)))))
 
+(defun ashly-tests-profile (connection)
+  "Let CONNECTION's answers arrive, then give its profile buffer's text."
+  (ashly-tests-settle connection)
+  (with-current-buffer (ashly--profile-buffer connection)
+    (buffer-substring-no-properties (point-min) (point-max))))
+
+(ert-deftest ashly-a-profile-shows-each-functions-time-and-what-it-made-and-writes-a-flame-graph ()
+  (ashly-tests-running
+    (ashly-tests-enter connection "(fn nap () (sleep 0.03) (list 1))")
+    (with-current-buffer (ashly--connection-buffer connection)
+      (should (equal (ashly-tests-said connection #'ashly-toggle-profiling) "Profiling is on"))
+      (ashly-show-profile))
+    (should (equal (ashly-tests-profile connection) "Profiling is on\n\n0 ms profiled\n"))
+    (ashly-tests-enter connection "(nap)")
+    (let ((shown (ashly-tests-profile connection)))
+      (should (string-match-p "\\`Profiling is on\n\n[0-9,]+ ms profiled\nown ms +own % +total ms +total % +function +place\n"
+                              shown))
+      (should (string-match-p "  sleep +ashly:[0-9]+:1\n" shown))
+      (should (string-match-p "  nap +an entry in user, 1:1\n" shown))
+      (should (string-suffix-p "\n\ncount  kind  function  place\n    1  list  list      written in Rust\n" shown)))
+    (with-current-buffer (ashly--profile-buffer connection)
+      (goto-char (point-min))
+      (search-forward "  nap")
+      (should (equal (ashly-tests-said connection (lambda () (push-button (1- (point)))))
+                     "It was defined in an entry in user, 1:1"))
+      (let ((flame (make-temp-file "ashly-flame" nil ".folded")))
+        (unwind-protect
+            (progn
+              (should (string-prefix-p "Wrote " (ashly-tests-said connection (lambda () (ashly-write-flame-graph flame)))))
+              (with-temp-buffer
+                (insert-file-contents flame)
+                (should (string-match-p "\\`top level 1:1;nap 1:1;sleep ashly:[0-9]+:1 [0-9]+\n" (buffer-string)))))
+          (delete-file flame)))
+      (ashly-profile-clear)
+      (should (equal (ashly-tests-profile connection) "Profiling is on\n\n0 ms profiled\n")))
+    (with-current-buffer (ashly--connection-buffer connection)
+      (should (equal (ashly-tests-said connection #'ashly-toggle-profiling) "Profiling is off")))
+    (should (equal (ashly-tests-profile connection) "Profiling is off\n\n0 ms profiled\n"))
+    (let ((profile (ashly--profile-buffer connection)))
+      (with-current-buffer (ashly--connection-buffer connection)
+        (ashly-repl-quit))
+      (setq connection nil)
+      (with-current-buffer profile
+        (should (string-suffix-p "; ashly ended\n" (buffer-string)))
+        (should-error (ashly-profile-refresh) :type 'user-error)
+        (kill-buffer)))))
+
 (defun ashly-tests-stickers ()
   "Each sticker in the buffer as its number, its text, its level and its face."
   (mapcar (lambda (sticker)
