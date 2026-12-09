@@ -281,6 +281,8 @@ pub(crate) enum Fault {
     NotGiven(Culprit),
     UnknownKeyword(Culprit),
     GivenTwice(Culprit),
+    NoValueFor(Culprit),
+    NoDirectiveFor(Culprit),
     RecursionTooDeep(usize),
     Stopped,
     StickerReached(usize),
@@ -319,6 +321,7 @@ pub(crate) enum Fault {
     NotASequence(Culprit),
     NothingToReplace(Culprit),
     NothingToSplitAt(Culprit),
+    NotADirective(Culprit),
     NotWalkable(Culprit),
     NotOpened(Culprit),
     NotOneArgument(Culprit),
@@ -478,6 +481,8 @@ impl Fault {
             | Self::NotGiven(_)
             | Self::UnknownKeyword(_)
             | Self::GivenTwice(_)
+            | Self::NoValueFor(_)
+            | Self::NoDirectiveFor(_)
             | Self::UnpairedKey(_) => ErrorKind::Arguments,
             Self::NoKey(_)
             | Self::NoElement(_)
@@ -535,6 +540,7 @@ impl Fault {
             | Self::NotEmpty(_)
             | Self::NothingToReplace(_)
             | Self::NothingToSplitAt(_)
+            | Self::NotADirective(_)
             | Self::NotOneArgument(_)
             | Self::NotTwoArguments(_)
             | Self::NotACharacter(_)
@@ -923,6 +929,8 @@ impl Display for Fault {
             Self::NotGiven(keyword) => write!(f, "not given: {keyword}"),
             Self::UnknownKeyword(keyword) => write!(f, "unknown keyword: {keyword}"),
             Self::GivenTwice(keyword) => write!(f, "given twice: {keyword}"),
+            Self::NoValueFor(directive) => write!(f, "no value for: {directive}"),
+            Self::NoDirectiveFor(value) => write!(f, "no directive for: {value}"),
             Self::RecursionTooDeep(limit) => write!(f, "recursion deeper than {}", grouped(*limit)),
             Self::Stopped => f.write_str("stopped"),
             Self::StickerReached(sticker) => write!(f, "sticker reached: {sticker}"),
@@ -967,6 +975,7 @@ impl Display for Fault {
             Self::NotKeyed(value) => write!(f, "not of type :sequence, :table or a record: {value}"),
             Self::NotAMappingOrRecord(value) => write!(f, "not of type :list, :table or a record: {value}"),
             Self::NothingToSplitAt(value) => write!(f, "nothing to split at: {value}"),
+            Self::NotADirective(directive) => write!(f, "not a directive: {directive}"),
             Self::NothingToReplace(value) => write!(f, "nothing to replace: {value}"),
             Self::NotASequence(value) => write!(f, "not of type :sequence, :string, :int or :stream: {value}"),
             Self::NotOpened(value) => write!(f, "not of type :collection or :stream: {value}"),

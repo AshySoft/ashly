@@ -39,8 +39,8 @@ use crate::sort::{clamp, extreme, ordered, sort};
 use crate::stamps::Stamped;
 use crate::standard::StandardStream;
 use crate::strings::{
-    cased, character, code, decimals, decode, encode, every, fold_case, graphemes, join, normalize, pad, recase,
-    segments, sentences, sole, split, string, titlecase, trim, words,
+    cased, character, code, decimals, decode, encode, every, fold_case, format, graphemes, join, normalize, pad,
+    recase, segments, sentences, sole, split, string, titlecase, trim, words,
 };
 use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
@@ -128,6 +128,7 @@ pub(crate) enum Builtin {
     Number,
     String,
     Join,
+    Template,
     Decimals,
     Pad,
     Split,
@@ -329,9 +330,6 @@ impl Builtin {
             "replace" => Self::Replace,
             "sequence" => Self::Sequence,
             "sort" => Self::Sort,
-            "bits-and" => Self::Logic(Logic::And),
-            "bits->>" => Self::Shift(Direction::Right),
-            "bits-string" => Self::BitString,
             "bits-length" => Self::BitLength,
             _ => Self::Format(Format::named(name).expect("core names no other")),
         }
@@ -487,6 +485,7 @@ impl Builtin {
             | Self::Compare(_)
             | Self::WrapSubtract
             | Self::Hypot
+            | Self::Template
             | Self::Pathname(Pathname::Join) => (1, None),
             Self::Get | Self::HasKey => (2, None),
             Self::Put => (3, None),
@@ -580,6 +579,7 @@ impl Builtin {
             Self::Symbol
                 | Self::String
                 | Self::Join
+                | Self::Template
                 | Self::Written
                 | Self::Culprit
                 | Self::GroupTypes
@@ -597,7 +597,7 @@ impl Builtin {
     }
 }
 
-pub(crate) const CORE: [(&str, Builtin); 125] = [
+pub(crate) const CORE: [(&str, Builtin); 126] = [
     ("call", Builtin::Call),
     ("expand", Builtin::Expand),
     ("error", Builtin::Error),
@@ -642,6 +642,7 @@ pub(crate) const CORE: [(&str, Builtin); 125] = [
     ("number", Builtin::Number),
     ("string", Builtin::String),
     ("split", Builtin::Split),
+    ("format", Builtin::Template),
     ("decimals", Builtin::Decimals),
     ("pad", Builtin::Pad),
     ("up-case", Builtin::Recase(str::to_uppercase)),
@@ -1058,6 +1059,7 @@ pub(crate) fn compute(
         (Builtin::Number, [value]) => read_number(value),
         (Builtin::String, values) => Ok(string(values)),
         (Builtin::Join, [series, separator]) => join(series, separator),
+        (Builtin::Template, [template, values @ ..]) => format(template, values),
         (Builtin::Abs, [value]) => of_kind(value, absolute, f64::abs),
         (Builtin::Ceiling, [value]) => of_kind(value, Value::clone, f64::ceil),
         (Builtin::Signum, [value]) => of_kind(value, sign, float_sign),

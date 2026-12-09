@@ -1,8 +1,10 @@
 use std::fmt::{self, Write};
 use std::iter;
 use std::ops::RangeInclusive;
+use std::slice;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use num_bigint::Sign;
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -59,6 +61,10 @@ pub(crate) fn join(series: &Value, separator: &Value) -> Result<Value, Fault> {
 }
 
 pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, Fault> {
+    decimal_text(value, count).map(Value::string)
+}
+
+fn decimal_text(value: &Value, count: usize) -> Result<String, Fault> {
     let (digits, held) = match value {
         Value::Integer(integer) => (integer.to_string(), 0),
         Value::Big(integer) => {
@@ -83,7 +89,137 @@ pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, Fault> {
         text.push('.');
     }
     filled(&mut text, '0', count - held)?;
-    Ok(Value::string(text))
+    Ok(text)
+}
+
+pub(crate) fn format(template: &Value, values: &[Value]) -> Result<Value, Fault> {
+    let Some(template) = template.as_text() else { return Err(Fault::NotAString(culprit(template))) };
+    budget::spend_count(template.len())?;
+    let mut given = values.iter();
+    let mut text = String::with_capacity(template.len());
+    let mut left: &str = &template;
+    while let Some(at) = left.find('%') {
+        text.push_str(&left[..at]);
+        left = directive(&left[at..], &mut given, &mut text)?;
+    }
+    text.push_str(left);
+    match given.next() {
+        Some(value) => Err(Fault::NoDirectiveFor(culprit(value))),
+        None => Ok(Value::string(text)),
+    }
+}
+
+fn directive<'a>(left: &'a str, given: &mut slice::Iter<'_, Value>, text: &mut String) -> Result<&'a str, Fault> {
+    let bytes = left.as_bytes();
+    let (mut at, mut group, mut zeros) = (1, false, false);
+    loop {
+        match bytes.get(at) {
+            Some(b',') if !group => group = true,
+            Some(b'0') if !zeros => zeros = true,
+            _ => break,
+        }
+        at += 1;
+    }
+    let width = count_at(bytes, &mut at);
+    let places = (bytes.get(at) == Some(&b'.')).then(|| {
+        at += 1;
+        count_at(bytes, &mut at)
+    });
+    let letter = left[at..].chars().next();
+    let end = at + letter.map_or(0, char::len_utf8);
+    let (seen, rest) = left.split_at(end);
+    let bare = !group && !zeros && width.is_none() && places.is_none();
+    let fits = match letter {
+        Some('%' | 'n') if bare => {
+            text.push(if letter == Some('%') { '%' } else { '\n' });
+            return Ok(rest);
+        }
+        Some('s') => !group && !zeros && places.is_none(),
+        Some('d') => places.is_none(),
+        Some('x' | 'b') => !group && places.is_none(),
+        Some('f') => places.is_none_or(|count| count.is_some()),
+        _ => false,
+    };
+    let Some(letter) = letter.filter(|_| fits) else { return Err(Fault::NotADirective(culprit(seen))) };
+    let Some(value) = given.next() else { return Err(Fault::NoValueFor(culprit(seen))) };
+    let mut body = written(letter, value, places.flatten())?;
+    let negative = body.starts_with('-');
+    if negative {
+        body.remove(0);
+    }
+    if group {
+        body = grouped(&body);
+    }
+    let (width, sign) = (width.unwrap_or(0), usize::from(negative));
+    let length = body.chars().count();
+    let zeros = if zeros { width.saturating_sub(sign).saturating_sub(length) } else { 0 };
+    filled(text, ' ', width.saturating_sub(sign.saturating_add(zeros).saturating_add(length)))?;
+    if negative {
+        text.push('-');
+    }
+    filled(text, '0', zeros)?;
+    text.push_str(&body);
+    Ok(rest)
+}
+
+fn count_at(bytes: &[u8], at: &mut usize) -> Option<usize> {
+    let start = *at;
+    let mut count: usize = 0;
+    while let Some(digit @ b'0'..=b'9') = bytes.get(*at) {
+        count = count.saturating_mul(10).saturating_add(usize::from(digit - b'0'));
+        *at += 1;
+    }
+    (*at > start).then_some(count)
+}
+
+fn written(letter: char, value: &Value, places: Option<usize>) -> Result<String, Fault> {
+    let mut body = String::new();
+    match (letter, value) {
+        ('s', _) => write!(body, "{}", Ungrouped(value)).expect(WRITTEN),
+        ('f', Value::Float(_) | Value::Float32(_)) => match places {
+            Some(count) => body = decimal_text(value, count)?,
+            None => write_text(&mut body, value),
+        },
+        ('f', _) => return Err(Fault::NotA(culprit(":float"), culprit(value))),
+        (_, Value::Integer(integer)) => {
+            let integer = *integer;
+            let magnitude = integer.unsigned_abs();
+            let written = match letter {
+                'x' => write!(body, "{}{magnitude:x}", if integer < 0 { "-" } else { "" }),
+                'b' => write!(body, "{}{magnitude:b}", if integer < 0 { "-" } else { "" }),
+                _ => write!(body, "{integer}"),
+            };
+            written.expect(WRITTEN);
+        }
+        (_, Value::Big(integer)) => {
+            budget::spend(crate::numbers::words(integer))?;
+            if integer.sign() == Sign::Minus {
+                body.push('-');
+            }
+            let digits = match letter {
+                'x' => integer.magnitude().to_str_radix(16),
+                'b' => integer.magnitude().to_str_radix(2),
+                _ => integer.magnitude().to_string(),
+            };
+            body.push_str(&digits);
+        }
+        _ => return Err(Fault::NotAnInteger(culprit(value))),
+    }
+    Ok(body)
+}
+
+fn grouped(body: &str) -> String {
+    let (integral, rest) = body.split_at(body.find('.').unwrap_or(body.len()));
+    let length = integral.chars().count();
+    let mut out = String::with_capacity(body.len() + length / 3);
+    for (index, digit) in integral.chars().enumerate() {
+        if index > 0 && (length - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out.push_str(rest);
+    out
 }
 
 pub(crate) fn pad(value: &Value, given: &[Value]) -> Result<Value, Fault> {
