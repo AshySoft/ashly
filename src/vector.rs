@@ -693,10 +693,9 @@ impl Vector {
     }
 
     pub(crate) fn length(&self) -> usize {
-        match (&self.item, &self.store) {
-            (Item::Number(element), Store::Bytes(tree)) => tree.units() >> element.bytes().trailing_zeros(),
-            (_, Store::Bytes(tree)) => tree.units() / self.item.bytes(),
-            (_, Store::Values(tree)) => tree.units(),
+        match &self.store {
+            Store::Bytes(tree) => tree.units() / self.item.bytes(),
+            Store::Values(tree) => tree.units(),
         }
     }
 
