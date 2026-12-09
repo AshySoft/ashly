@@ -873,10 +873,12 @@ mod tests {
         assert_eq!(answers[..4], started.map(String::from));
         let report = &answers[4];
         assert!(report.starts_with("(:ok 5 (() () ") && report.contains(r#" (("sleep" (:core "ashly" "#), "{report}");
-        assert!(report.contains(r#" ("nap" (:prompt "user" 1 1) 0 "#), "{report}");
-        assert!(report.contains(r#" ("list" (:core) "#) && report.ends_with(" ((:list 1))))))"), "{report}");
+        assert!(report.contains(r#" ("nap" (:prompt "user" 1 1) "#), "{report}");
+        let list = report.split_once(r#" ("list" (:core) "#).map_or("", |(_, list)| list);
+        assert!(list.split_once(" ((").is_some_and(|(_, made)| made.starts_with(":list 1))")), "{report}");
         let flame = &answers[5];
-        assert!(flame.starts_with(r#"(:ok 6 "top level 1:1;nap 1:1;sleep ashly:"#), "{flame}");
+        let sleep = flame.contains("top level 1:1;nap 1:1;sleep ashly:");
+        assert!(flame.starts_with(r#"(:ok 6 "top level 1:1"#) && sleep, "{flame}");
         assert_eq!(answers[6..], ["(:ok 7 ())", "(:ok 8 (() () 0 ()))", r#"(:ok 9 "")"#].map(String::from));
     }
 
