@@ -19,6 +19,8 @@
 ;; `ashly-inspect-last-expression' open a form's value in the inspector,
 ;; as RET does on a value or the last error the REPL shows.  An error no
 ;; `try' catches stops in a debugger with its frames alive, as SLY's does.
+;; `ashly-toggle-trace' records the calls of a function, which
+;; `ashly-show-trace' shows as a tree, as SLY's trace dialog does.
 
 ;;; Code:
 
@@ -1080,7 +1082,7 @@ core's form of that name."
 ;;;; Connections
 
 (cl-defstruct (ashly--connection (:constructor ashly--make-connection) (:copier nil))
-  root process buffer prompt inspector debugger levels windows
+  root process buffer prompt inspector debugger trace levels windows
   (pending (make-hash-table)) (marking (make-hash-table)) (next 0) (module "user") (inbox "") busy (running 0))
 
 (defvar ashly--connections nil
@@ -1137,7 +1139,8 @@ It is the current project's root, else `default-directory'."
     (process-put process 'ashly-connection nil)
     (delete-process process))
   (setf (ashly--connection-levels connection) nil)
-  (dolist (buffer (list (ashly--connection-inspector connection) (ashly--connection-debugger connection)))
+  (dolist (buffer (list (ashly--connection-inspector connection) (ashly--connection-debugger connection)
+                        (ashly--connection-trace connection)))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (let ((inhibit-read-only t))
@@ -1234,6 +1237,8 @@ An error the server answers with is a `user-error'."
     (define-key map (kbd "RET") #'ashly-repl-return)
     (define-key map [remap comint-send-input] #'ashly-repl-return)
     (define-key map (kbd "C-c C-c") #'ashly-repl-interrupt)
+    (define-key map (kbd "C-c C-t") #'ashly-toggle-trace)
+    (define-key map (kbd "C-c T") #'ashly-show-trace)
     (define-key map (kbd ",") #'ashly-repl-shortcut)
     map)
   "Keys of the ashly REPL.")
@@ -1381,7 +1386,8 @@ It goes after the entry running, or before the prompt when none runs."
                              (_ (error "An answer it cannot show: %S" value)))
                          (error (ashly--repl-insert connection (format "ashly.el: %s\n" (error-message-string failure))
                                                     'ashly-repl-error-face)))
-                     (ashly--repl-prompt connection))))))
+                     (ashly--repl-prompt connection)
+                     (ashly--trace-after connection))))))
 
 (defun ashly--repl-value (connection shown number)
   "Show SHOWN, the value numbered NUMBER in the history, in CONNECTION's REPL."
@@ -1609,7 +1615,8 @@ Until the answer comes, completion asks the process for nothing."
   (ashly--send connection request
                (lambda (ok value)
                  (cl-decf (ashly--connection-running connection))
-                 (ashly--report ok value))))
+                 (ashly--report ok value)
+                 (ashly--trace-after connection))))
 
 (defun ashly-load-file ()
   "Save the visited file when changed and load it into ashly."
@@ -1747,7 +1754,8 @@ The counts go to the echo area, and the failures to `*ashly tests*'."
   (ashly--send connection `(:test ,module ,@names)
                (lambda (ok value)
                  (cl-decf (ashly--connection-running connection))
-                 (if ok (ashly--show-tests connection value) (ashly--report nil value)))))
+                 (if ok (ashly--show-tests connection value) (ashly--report nil value))
+                 (ashly--trace-after connection))))
 
 (defun ashly--then-run-tests (connection request module names)
   "Send REQUEST to CONNECTION, then run the tests NAMES of MODULE if it succeeds."
@@ -2393,6 +2401,289 @@ A restart that calls another function asks for the form giving it."
        (message "Frame %d is in an entry in %s, %d:%d" number (ashly--shown-module module) line column))
       (_ (message "Frame %d is written in Rust" number)))))
 
+;;;; Tracing
+
+(defvar-local ashly--trace-connection nil
+  "The connection whose traced calls a trace buffer shows.")
+
+(defvar-local ashly--trace-depths nil
+  "The depth in the tree of each entry a trace buffer has shown, by its number.")
+
+(defvar ashly-trace-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "g") #'ashly-trace-refresh)
+    (define-key map (kbd "C-k") #'ashly-trace-clear)
+    (define-key map (kbd "q") #'quit-window)
+    (define-key map (kbd "TAB") #'forward-button)
+    (define-key map (kbd "<backtab>") #'backward-button)
+    map)
+  "Keys of the ashly trace buffer, SLY's trace dialog's.")
+
+(define-derived-mode ashly-trace-mode special-mode "ashly trace"
+  "Browse the recorded calls of a running ashly's traced functions as a tree.
+\\{ashly-trace-mode-map}"
+  (setq-local truncate-lines t)
+  (setq-local revert-buffer-function (lambda (&rest _) (ashly-trace-refresh))))
+
+(defun ashly--trace-buffer (connection)
+  "CONNECTION's trace buffer, made when it has none."
+  (let ((buffer (ashly--connection-trace connection)))
+    (unless (buffer-live-p buffer)
+      (setq buffer (get-buffer-create
+                    (format "*ashly trace %s*"
+                            (file-name-nondirectory (directory-file-name (ashly--connection-root connection))))))
+      (with-current-buffer buffer
+        (ashly-trace-mode)
+        (setq ashly--trace-connection connection)
+        (ashly--trace-empty))
+      (setf (ashly--connection-trace connection) buffer))
+    buffer))
+
+(defun ashly--trace-empty ()
+  "Empty the current trace buffer of its entries."
+  (let ((inhibit-read-only t))
+    (erase-buffer)
+    (insert (propertize "Traced: " 'face 'bold) "\n" (propertize "Entries: " 'face 'bold) "0\n\n")
+    (setq ashly--trace-depths (make-hash-table))))
+
+(defun ashly--trace-live ()
+  "The connection of the current trace buffer, or an error when it has ended."
+  (let ((connection ashly--trace-connection))
+    (unless (and connection (memq connection ashly--connections))
+      (user-error "This trace's ashly has ended"))
+    connection))
+
+(defun ashly--trace-after (connection)
+  "Read CONNECTION's entries afresh when its trace buffer shows in a window."
+  (when-let* ((buffer (ashly--connection-trace connection))
+              ((buffer-live-p buffer))
+              ((get-buffer-window buffer t))
+              ((memq connection ashly--connections)))
+    (with-current-buffer buffer
+      (ashly-trace-refresh))))
+
+(defun ashly--trace-entry-start (number)
+  "Where entry NUMBER's line starts, or nil."
+  (let ((at (point-min))
+        found)
+    (while (and (not found) (setq at (text-property-not-all at (point-max) 'ashly-entry nil)))
+      (if (and (eql (get-text-property at 'ashly-entry) number) (not (get-text-property at 'ashly-details)))
+          (setq found at)
+        (setq at (or (next-single-property-change at 'ashly-entry) (point-max)))))
+    found))
+
+(defun ashly--trace-from ()
+  "The number of the first entry to read afresh.
+It is the first entry still running, else the one after the last shown."
+  (let ((at (point-min))
+        (next 0)
+        running)
+    (while (and (not running) (setq at (text-property-not-all at (point-max) 'ashly-entry nil)))
+      (let ((number (get-text-property at 'ashly-entry)))
+        (if (and (eq (get-text-property at 'ashly-end) :running) (not (get-text-property at 'ashly-details)))
+            (setq running number)
+          (setq next (max next (1+ number)))
+          (setq at (or (next-single-property-change at 'ashly-entry) (point-max))))))
+    (or running next)))
+
+(defun ashly-trace-refresh ()
+  "Read the traced functions and the entries afresh.
+The entries are read from the first still running, else after the last."
+  (interactive)
+  (let ((connection (ashly--trace-live))
+        (buffer (current-buffer))
+        (from (ashly--trace-from)))
+    (ashly--send connection (list :trace-entries from)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (when (buffer-live-p buffer)
+                       (with-current-buffer buffer
+                         (ashly--trace-show connection from value))))))))
+
+(defun ashly--trace-show (connection from page)
+  "Show PAGE of CONNECTION's entries from entry FROM.
+They replace the entries shown from FROM on, and the header is read afresh."
+  (pcase-let ((`(,traced ,stopped ,entries ,left) page)
+              (inhibit-read-only t))
+    (save-excursion
+      (goto-char (point-min))
+      (delete-region (point) (line-beginning-position 3))
+      (insert (propertize "Traced: " 'face 'bold))
+      (if (null traced)
+          (insert (propertize "nothing" 'face 'font-lock-comment-face))
+        (pcase-dolist (`(,name ,module) traced)
+          (insert-text-button name 'action (lambda (_) (ashly--untrace connection module name))
+                              'follow-link t 'help-echo (format "RET: untrace %s of %s" name (ashly--shown-module module)))
+          (insert " ")))
+      (insert "\n" (propertize "Entries: " 'face 'bold) (number-to-string (+ from (length entries) left))
+              (if (eq stopped t) (propertize ", recording stopped" 'face 'warning) "")
+              "\n")
+      (delete-region (or (ashly--trace-entry-start from)
+                         (text-property-any (point-min) (point-max) 'ashly-more t)
+                         (point-max))
+                     (point-max))
+      (goto-char (point-max))
+      (ashly--trace-entries entries left))))
+
+(defun ashly--trace-entries (entries left)
+  "Insert ENTRIES, then a button fetching the LEFT after them."
+  (pcase-dolist (`(,number ,parent ,call ,end) entries)
+    (let ((depth (if parent (1+ (gethash parent ashly--trace-depths 0)) 0))
+          (start (point)))
+      (puthash number depth ashly--trace-depths)
+      (insert (format "%5d " number) (make-string (* 2 depth) ?\s))
+      (insert-text-button call 'action (lambda (_) (ashly-trace-toggle-details number))
+                          'follow-link t 'help-echo "RET: show or hide the entry's place, arguments and value")
+      (insert " => " (pcase end
+                       (:running (propertize "running" 'face 'font-lock-comment-face))
+                       (:left (propertize "left" 'face 'font-lock-comment-face))
+                       (_ end))
+              "\n")
+      (add-text-properties start (point) (list 'ashly-entry number 'ashly-end end))))
+  (when (> left 0)
+    (let ((start (point)))
+      (insert-text-button (format "more, %d left" left) 'action #'ashly--trace-more 'follow-link t
+                          'help-echo "RET: show the next entries")
+      (insert "\n")
+      (put-text-property start (point) 'ashly-more t))))
+
+(defun ashly--trace-more (button)
+  "Replace BUTTON with the next entries."
+  (let ((connection (ashly--trace-live))
+        (buffer (current-buffer))
+        (start (copy-marker (button-start button)))
+        (from (ashly--trace-from)))
+    (ashly--send connection (list :trace-entries from)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (with-current-buffer buffer
+                       (let ((inhibit-read-only t))
+                         (save-excursion
+                           (goto-char start)
+                           (delete-region start (line-beginning-position 2))
+                           (ashly--trace-entries (nth 2 value) (nth 3 value))))))))))
+
+(defun ashly-trace-toggle-details (number)
+  "Show or hide the place, arguments and value of entry NUMBER."
+  (let* ((connection (ashly--trace-live))
+         (start (or (ashly--trace-entry-start number) (user-error "No entry %d" number)))
+         (line (save-excursion (goto-char start) (line-beginning-position 2)))
+         (buffer (current-buffer)))
+    (if (and (< line (point-max)) (get-text-property line 'ashly-details))
+        (let ((inhibit-read-only t))
+          (delete-region line (or (next-single-property-change line 'ashly-details) (point-max))))
+      (ashly--send connection (list :trace-entry number)
+                   (lambda (ok value)
+                     (if (not ok)
+                         (ashly--report nil value)
+                       (with-current-buffer buffer
+                         (ashly--trace-insert-details connection number value))))))))
+
+(defun ashly--trace-insert-details (connection number details)
+  "Insert DETAILS of CONNECTION's entry NUMBER below its line.
+DETAILS are its place and arguments, and its value follows them."
+  (pcase-let ((`(,place ,arguments) details)
+              (inhibit-read-only t))
+    (when-let* ((start (ashly--trace-entry-start number))
+                (line (save-excursion (goto-char start) (line-beginning-position 2)))
+                ((not (and (< line (point-max)) (get-text-property line 'ashly-details)))))
+      (let ((end (get-text-property start 'ashly-end))
+            (indent (make-string (+ 8 (* 2 (gethash number ashly--trace-depths 0))) ?\s)))
+        (save-excursion
+          (goto-char line)
+          (insert indent (propertize "place" 'face 'font-lock-keyword-face) ": ")
+          (insert-text-button (ashly--debugger-place place) 'action (lambda (_) (ashly--trace-visit connection place))
+                              'follow-link t 'help-echo "RET: go to the definition")
+          (insert "\n")
+          (seq-do-indexed
+           (lambda (text at)
+             (insert indent "> ")
+             (insert-text-button text 'action (lambda (_) (ashly--inspect connection (list :trace-inspect number at)))
+                                 'follow-link t 'help-echo "RET: inspect")
+             (insert "\n"))
+           arguments)
+          (when (stringp end)
+            (insert indent "< ")
+            (insert-text-button end 'action (lambda (_) (ashly--inspect connection (list :trace-inspect-value number)))
+                                'follow-link t 'help-echo "RET: inspect")
+            (insert "\n"))
+          (add-text-properties line (point) (list 'ashly-details t 'ashly-entry number)))))))
+
+(defun ashly--trace-visit (connection place)
+  "Go to PLACE, an entry's place as CONNECTION's server sends it."
+  (pcase place
+    (`(:file ,path ,line ,column) (ashly--inspector-visit connection path line column))
+    (`(:core ,module ,line ,column)
+     (let ((location (ashly--core-location connection module line column)))
+       (pop-to-buffer (marker-buffer (xref-location-marker location)))
+       (goto-char (xref-location-marker location))))
+    (`(:prompt ,module ,line ,column)
+     (message "It was defined in an entry in %s, %d:%d" (ashly--shown-module module) line column))
+    (_ (message "It is written in Rust"))))
+
+(defun ashly-trace-clear ()
+  "Clear the entries recorded so far, numbering them from 0 again."
+  (interactive)
+  (let ((connection (ashly--trace-live))
+        (buffer (current-buffer)))
+    (ashly--send connection (list :trace-clear)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (with-current-buffer buffer
+                       (ashly--trace-empty)
+                       (ashly-trace-refresh)))))))
+
+(defun ashly--untrace (connection module name)
+  "Untrace NAME of MODULE in CONNECTION's ashly."
+  (ashly--send connection (list :trace module name)
+               (lambda (ok value)
+                 (cond ((not ok) (ashly--report nil value))
+                       (value (ashly--send connection (list :trace module name) #'ignore)))
+                 (ashly--trace-traced connection))))
+
+(defun ashly--trace-traced (connection)
+  "Show what CONNECTION traces in its trace buffer, when it has one."
+  (when-let* ((buffer (ashly--connection-trace connection))
+              ((buffer-live-p buffer)))
+    (with-current-buffer buffer
+      (ashly-trace-refresh))))
+
+(defun ashly-toggle-trace (name)
+  "Trace the function NAME, or untrace it when it is traced.
+NAME is read as the buffer's module reads it, the name at point offered."
+  (interactive
+   (let ((at (thing-at-point 'symbol t)))
+     (list (read-string (format-prompt "Trace or untrace" at) nil nil at))))
+  (let ((connection (ashly--live-connection)))
+    (ashly--send connection (list :trace (ashly--module connection) name)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (message "%s is %s" name (if value "traced" "untraced"))
+                     (ashly--trace-traced connection))))))
+
+(defun ashly-untrace-all ()
+  "Untrace every function."
+  (interactive)
+  (let ((connection (ashly--live-connection)))
+    (ashly--send connection (list :untrace-all)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (message "Nothing is traced")
+                     (ashly--trace-traced connection))))))
+
+(defun ashly-show-trace ()
+  "Show the trace buffer of the current project's ashly, its entries read afresh."
+  (interactive)
+  (let ((buffer (ashly--trace-buffer (ashly--live-connection))))
+    (pop-to-buffer buffer)
+    (with-current-buffer buffer
+      (ashly-trace-refresh))))
+
 ;;;; Definitions
 
 (defun ashly--xref-backend ()
@@ -2654,6 +2945,8 @@ The candidates are of the category `ashly-name', matched by `flex'."
 (defvar ashly-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "C-c C-c") #'ashly-compile-defun)
+    (define-key map (kbd "C-c C-t") #'ashly-toggle-trace)
+    (define-key map (kbd "C-c T") #'ashly-show-trace)
     map)
   "Keys of `ashly-mode'.")
 

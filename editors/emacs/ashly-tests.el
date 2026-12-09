@@ -1178,5 +1178,56 @@ Gives the last message shown meanwhile."
       (should (looking-at "user1/tested.ash:5:3"))
       (kill-buffer))))
 
+(defun ashly-tests-trace (connection)
+  "Let CONNECTION's answers arrive, then give its trace buffer's text."
+  (ashly-tests-settle connection)
+  (with-current-buffer (ashly--trace-buffer connection)
+    (buffer-substring-no-properties (point-min) (point-max))))
+
+(defun ashly-tests-said (connection action)
+  "Call ACTION and give what CONNECTION's answers to it say in the echo area."
+  (let (said)
+    (cl-letf (((symbol-function 'message)
+               (lambda (format &rest arguments) (setq said (substring-no-properties
+                                                           (apply #'format-message format arguments))))))
+      (funcall action)
+      (ashly-tests-settle connection))
+    said))
+
+(ert-deftest ashly-traced-calls-show-as-a-tree-whose-parts-open-in-the-inspector ()
+  (ashly-tests-running
+    (ashly-tests-enter connection "(fn fact (n) (if (= n 0) 1 (* n (fact (- n 1)))))")
+    (with-current-buffer (ashly--connection-buffer connection)
+      (should (equal (ashly-tests-said connection (lambda () (ashly-toggle-trace "fact"))) "fact is traced"))
+      (should (equal (ashly-tests-said connection (lambda () (ashly-toggle-trace "map"))) "not traceable: map"))
+      (ashly-show-trace))
+    (ashly-tests-enter connection "(fact 2)")
+    (should (equal (ashly-tests-trace connection)
+                   (concat "Traced: fact \nEntries: 3\n\n    0 (fact 2) => 2\n    1   (fact 1) => 1\n"
+                           "    2     (fact 0) => 1\n")))
+    (with-current-buffer (ashly--trace-buffer connection)
+      (ashly-trace-toggle-details 1)
+      (should (string-match-p (concat "    1   (fact 1) => 1\n          place: an entry in user, 1:1\n"
+                                      "          > 1\n          < 1\n    2     (fact 0)")
+                              (ashly-tests-trace connection)))
+      (goto-char (point-min))
+      (search-forward "          > ")
+      (should (string-prefix-p "1\n:uint8\n" (ashly-tests-shown connection #'push-button)))
+      (ashly-trace-toggle-details 1)
+      (should (string-suffix-p "Entries: 3\n\n    0 (fact 2) => 2\n    1   (fact 1) => 1\n    2     (fact 0) => 1\n"
+                               (ashly-tests-trace connection)))
+      (ashly-trace-clear)
+      (should (equal (ashly-tests-trace connection) "Traced: fact \nEntries: 0\n\n"))
+      (should (equal (ashly-tests-said connection #'ashly-untrace-all) "Nothing is traced"))
+      (should (equal (ashly-tests-trace connection) "Traced: nothing\nEntries: 0\n\n")))
+    (let ((trace (ashly--trace-buffer connection)))
+      (with-current-buffer (ashly--connection-buffer connection)
+        (ashly-repl-quit))
+      (setq connection nil)
+      (with-current-buffer trace
+        (should (string-suffix-p "; ashly ended\n" (buffer-string)))
+        (should-error (ashly-trace-refresh) :type 'user-error)
+        (kill-buffer)))))
+
 (provide 'ashly-tests)
 ;;; ashly-tests.el ends here
