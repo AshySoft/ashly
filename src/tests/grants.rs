@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs, process};
 
 use super::{DEPTH_LIMIT, shown};
-use crate::{BUILTIN_MODULES, Grants, Interpreter};
+use crate::{BUILTIN_MODULES, Grants, Interpreter, system};
 
 const REQUIRED: &str = "(require (ashly file)) (require (ashly net)) (require (ashly process)) (require (ashly os))";
 
@@ -74,6 +74,7 @@ fn a_read_grant_reaches_below_its_path_and_a_write_grant_changes_it() {
     fs::write(scratch.at("secret.txt"), "s").unwrap();
     let grants = Grants::nothing().read(scratch.at("data")).write(scratch.at("out")).read(scratch.at("one.txt"));
     let mut interpreter = confined(&grants);
+    let missing = format!("1:1: cannot read {{d}}/one.txt: {}", system::not_found());
     each(
         &mut interpreter,
         &scratch,
@@ -94,7 +95,7 @@ fn a_read_grant_reaches_below_its_path_and_a_write_grant_changes_it() {
                 "(list (file:granted? \"{d}/data/a.txt\") (file:granted? \"{d}/data/a.txt\" :write true) (file:granted? \"{d}/out/new\" :write true) (file:granted? \"{d}\"))",
                 "(true false true false)",
             ),
-            ("(file:size \"{d}/one.txt\")", "1:1: cannot read {d}/one.txt: No such file or directory (os error 2)"),
+            ("(file:size \"{d}/one.txt\")", &missing),
             ("(file:write \"x\" \"{d}/data/x.txt\" 0)", "1:1: cannot write {d}/data/x.txt: not granted"),
             ("(file:size \"{d}/secret.txt\")", "1:1: cannot read {d}/secret.txt: not granted"),
             ("(file:size \"{d}/data/../secret.txt\")", "1:1: cannot read {d}/data/../secret.txt: not granted"),

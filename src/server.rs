@@ -752,6 +752,7 @@ fn quoted(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::io::{self, Read};
     use std::path::PathBuf;
     use std::thread;
@@ -940,8 +941,10 @@ mod tests {
                 "(:ok 14 (() () 0))".to_owned(),
                 r#"(:error 15 "malformed request")"#.to_owned(),
                 "(:stickers 16 ())".to_owned(),
-                r#"(:error 16 "cannot load src/tests/files/none.ash: No such file or directory (os error 2)")"#
-                    .to_owned(),
+                format!(
+                    r#"(:error 16 "cannot load src/tests/files/none.ash: {}")"#,
+                    fs::metadata("src/tests/files/none.ash").unwrap_err()
+                ),
             ]
         );
     }
