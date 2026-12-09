@@ -61,6 +61,7 @@ mod system;
 mod table;
 #[cfg(test)]
 mod tests;
+mod text;
 #[cfg(feature = "tls")]
 mod tls;
 mod toml;

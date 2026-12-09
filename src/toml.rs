@@ -14,6 +14,7 @@ use crate::printer::{culprit, write_digits};
 use crate::record::Record;
 use crate::stamps::Stamped;
 use crate::table::Table;
+use crate::text::Text;
 use crate::value::{Float, Value};
 use crate::vector::Vector;
 use crate::writing::data_of;
@@ -784,7 +785,7 @@ impl Frame {
 }
 
 pub(crate) fn dated(document: &Value, stamps: &Value, records: &Value) -> Result<Value, Fault> {
-    let found: HashMap<*const Stamped<String>, &Value> = items(stamps)
+    let found: HashMap<*const Stamped<Text>, &Value> = items(stamps)
         .zip(items(records))
         .filter_map(|(stamp, record)| match stamp {
             Value::String(_, text) => Some((Rc::as_ptr(text), record)),

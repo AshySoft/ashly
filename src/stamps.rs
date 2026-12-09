@@ -10,6 +10,7 @@ use crate::error::Fault;
 use crate::made::{Made, made};
 use crate::printer::culprit;
 use crate::table::{Order, Table, key_hash};
+use crate::text::Text;
 use crate::value::{Pending, Value, dismantle, set_aside};
 use crate::vector::{Item, Vector};
 
@@ -429,7 +430,7 @@ impl Noting for Stamped<Vector> {
     }
 }
 
-impl Noting for Stamped<String> {
+impl Noting for Stamped<Text> {
     fn noted(_: &Rc<Self>) -> Noted {
         unreachable!("a string stores no values")
     }
@@ -602,29 +603,87 @@ impl Stamped<Table> {
     }
 }
 
-impl Stamped<String> {
+pub(crate) struct Places<'a> {
+    text: Ref<'a, Text>,
+    length: usize,
+}
+
+impl Places<'_> {
+    #[inline]
+    pub(crate) fn text(&self) -> &str {
+        &self.text.as_str()[..self.length]
+    }
+
+    #[inline]
+    pub(crate) fn count(&self) -> Result<usize, Fault> {
+        let (count, scanned) = self.text.count(self.length);
+        budget::spend_count(scanned)?;
+        Ok(count)
+    }
+
+    #[inline]
+    pub(crate) fn start(&self, position: usize) -> Result<Option<usize>, Fault> {
+        let (start, scanned) = self.text.start(self.length, position);
+        budget::spend_count(scanned)?;
+        Ok(start)
+    }
+}
+
+impl Stamped<Text> {
     #[inline]
     pub(crate) fn text(self: &Rc<Self>, stamp: u32) -> Ref<'_, str> {
         if stamp == self.generation.get() {
-            return Ref::map(self.contents.borrow(), String::as_str);
+            return Ref::map(self.contents.borrow(), Text::as_str);
         }
         self.older_text(stamp)
     }
 
     #[inline(never)]
     fn older_text(self: &Rc<Self>, stamp: u32) -> Ref<'_, str> {
-        if Rc::strong_count(self) == 1 && self.roll_back(stamp) {
-            return Ref::map(self.contents.borrow(), String::as_str);
+        let length = self.older_length(stamp);
+        Ref::map(self.contents.borrow(), |text| &text.as_str()[..length.unwrap_or(text.len())])
+    }
+
+    #[inline(never)]
+    fn older_length(self: &Rc<Self>, stamp: u32) -> Option<usize> {
+        if self.sees_newest(stamp) {
+            return None;
         }
-        let contents = self.contents.borrow();
         let records = self.records.take();
         let length = records.as_deref().and_then(|records| records.length_at(stamp));
         self.records.set(records);
-        Ref::map(contents, |text| length.map_or(text.as_str(), |length| &text[..length]))
+        length
+    }
+
+    #[inline]
+    pub(crate) fn places(self: &Rc<Self>, stamp: u32) -> Places<'_> {
+        if stamp == self.generation.get() {
+            let text = self.contents.borrow();
+            if !text.wants_index() {
+                let length = text.len();
+                return Places { text, length };
+            }
+        }
+        self.found_places(stamp)
+    }
+
+    #[inline(never)]
+    fn found_places(self: &Rc<Self>, stamp: u32) -> Places<'_> {
+        let older = if stamp == self.generation.get() { None } else { self.older_length(stamp) };
+        if self.contents.borrow().wants_index()
+            && let Ok(mut contents) = self.contents.try_borrow_mut()
+        {
+            budget::charge_count(contents.len());
+            contents.find();
+        }
+        let text = self.contents.borrow();
+        let length = older.unwrap_or(text.len());
+        Places { text, length }
     }
 
     pub(crate) fn append(stamp: &mut u32, structure: &mut Rc<Self>, write: impl FnOnce(&mut String)) {
-        Self::change(stamp, structure, (&[], Made::String), |text| (GROWN, Undo::Grew(text.len())), write);
+        let grew = |text: &Text| (GROWN, Undo::Grew(text.len()));
+        Self::change(stamp, structure, (&[], Made::String), grew, |text| text.push(write));
     }
 }
 
@@ -689,7 +748,7 @@ impl Contents for Table {
     }
 }
 
-impl Contents for String {
+impl Contents for Text {
     const MADE: Made = Made::String;
 
     fn nests(&self) -> bool {
@@ -710,7 +769,7 @@ impl Contents for String {
     }
 
     fn emptied(&self) -> Self {
-        Self::new()
+        Self::default()
     }
 
     fn copy_cost(&self) -> usize {
@@ -722,7 +781,7 @@ impl Contents for String {
             Undo::Grew(old) => *old,
             Undo::Element(..) | Undo::Key(..) | Undo::Removed(..) => length,
         });
-        newest[..length].to_owned()
+        Self::new(newest.as_str()[..length].to_owned())
     }
 }
 

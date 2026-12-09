@@ -1,4 +1,9 @@
-use super::{load, loaded_in_turn};
+use std::rc::Rc;
+
+use super::{interpreter, load, loaded_in_turn};
+use crate::HostValue;
+use crate::value::Value;
+use crate::walk::lone;
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -19,6 +24,54 @@ fn nth_of_a_string_gives_the_character_at_a_position() {
         ("(nth \"elf\" (pow 2 70))", "1:1: no such element: 1_180_591_620_717_411_303_424"),
         ("(nth \"elf\" 1.0)", "1:1: not of type :int: 1.0"),
     ]);
+}
+
+#[test]
+fn a_string_read_by_position_keeps_its_places_as_append_adds_to_it() {
+    each(&[
+        (
+            "(let ((s (pad \"\" :start 100 :with \"a\"))) (length s) (set s (append s \"é\" (pad \"\" :start 100 :with \"b\")))
+               (list (length s) (nth s 99) (nth s 100) (nth s 101) (nth s 200) (slice s :from 63 :to 66) (slice s :from 99 :to 102)))",
+            "(201 \"a\" \"é\" \"b\" \"b\" \"aaa\" \"aéb\")",
+        ),
+        (
+            "(let ((s (pad \"\" :start 130 :with \"é\")) (old s)) (length s) (set s (append s \"xyz\"))
+               (list (length old) (length s) (nth s 131) (nth old 129) (take old -1) (drop s 128) (take s 65)))",
+            &format!("(130 133 \"y\" \"é\" \"é\" \"ééxyz\" \"{}\")", "é".repeat(65)),
+        ),
+        (
+            "(let ((s (pad \"\" :start 128 :with \"ü\")))
+               (list (length s) (nth s 127) (slice s :from 127 :to 200) (slice s :from 128 :to 200)))",
+            "(128 \"ü\" \"ü\" \"\")",
+        ),
+        ("(let ((s (pad \"\" :start 128 :with \"ü\"))) (nth s 128))", "1:42: no such element: 128"),
+    ]);
+}
+
+#[test]
+fn reading_a_string_by_position_costs_the_same_wherever_it_reads() {
+    let spent = |text: &str, near: bool, turns: u64| {
+        let (nth, from, take) = if near { (3, 2, 3) } else { (99_990, 99_990, -3) };
+        let reads = format!("(nth s {nth}) (slice s :from {from} :to {}) (take s {take}) (length s)", from + 3);
+        let mut interpreter = interpreter();
+        interpreter.set_steps(Some(u64::MAX));
+        interpreter.load(&format!("(let ((s {text})) (for (i {turns}) {reads}))")).unwrap();
+        u64::MAX - interpreter.steps_left().unwrap()
+    };
+    let reads = |text: &str, near: bool| spent(text, near, 400) - spent(text, near, 200);
+    let ascii = "(pad \"\" :start 100_000 :with \"a\")";
+    assert_eq!(reads(ascii, true), reads(ascii, false));
+    let other = "(pad \"x\" :start 100_000 :with \"é\")";
+    let (near, far) = (reads(other, true), reads(other, false));
+    assert!(near.max(far) < 200 * 1000, "{near} {far}");
+}
+
+#[test]
+fn nth_gives_the_one_string_kept_for_a_character_below_128() {
+    let mut interpreter = interpreter();
+    let read = interpreter.load("(nth \"naïve elf\" 1)").map(HostValue::into_value).unwrap();
+    let (Value::String(_, read), Value::String(_, kept)) = (read, lone('a')) else { panic!("strings") };
+    assert!(Rc::ptr_eq(&read, &kept));
 }
 
 #[test]

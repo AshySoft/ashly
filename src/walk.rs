@@ -11,6 +11,7 @@ use crate::mappings::gather;
 use crate::numbers::{is_integer, is_negative, minus, number, order, plus};
 use crate::printer::culprit;
 use crate::stamps::Stamped;
+use crate::text::Text;
 use crate::value::{Function, Runs, Symbol, Value};
 
 pub(crate) const PLACE: usize = 3;
@@ -20,7 +21,7 @@ const END: &str = "end";
 pub(crate) type Place = [Value; PLACE];
 
 thread_local! {
-    static ASCII: [Rc<Stamped<String>>; 128] = array::from_fn(|code| Stamped::new(char::from_u32(code as u32).into_iter().collect()));
+    static ASCII: [Rc<Stamped<Text>>; 128] = array::from_fn(|code| Stamped::new(Text::new(char::from_u32(code as u32).into_iter().collect())));
 }
 
 pub(crate) struct Walk {
@@ -164,7 +165,7 @@ pub(crate) fn lone(character: char) -> Value {
         0,
         known.unwrap_or_else(|| {
             made(Made::String);
-            Stamped::new(character.into())
+            Stamped::new(Text::new(character.into()))
         }),
     )
 }
@@ -265,9 +266,11 @@ pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Fau
             Ok(Value::listed(items(rest).take(length).cloned().collect::<Vec<_>>()))
         }
         Value::String(stamp, text) => {
-            let text = text.text(*stamp);
-            budget::spend_count(text.len())?;
-            Ok(Value::string(text.chars().skip(from).take(length).collect::<String>()))
+            let places = text.places(*stamp);
+            let Some(start) = places.start(from)? else { return Ok(Value::string("")) };
+            let end = places.start(from.saturating_add(length))?.unwrap_or(places.text().len());
+            budget::spend_count(end - start)?;
+            Ok(Value::string(&places.text()[start..end]))
         }
         Value::Vector(stamp, vector) if from == 0 && to >= vector.at(*stamp).length() => Ok(series.clone()),
         Value::Vector(stamp, vector) => {
@@ -400,14 +403,9 @@ fn size(count: i64) -> usize {
 
 fn length(series: &Value) -> Result<usize, Fault> {
     Ok(match series {
-        Value::String(stamp, text) => {
-            let text = text.text(*stamp);
-            budget::spend_count(text.len())?;
-            text.chars().count()
-        }
+        Value::String(stamp, text) => text.places(*stamp).count()?,
         Value::Table(stamp, table) | Value::Set(stamp, table) => table.at(*stamp).length(),
         Value::Vector(stamp, vector) => vector.at(*stamp).length(),
-
         Value::Cons(_) | Value::Empty => items(series).count(),
         _ => {
             let mut walk = Walk::of(series.clone())?;

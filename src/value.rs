@@ -20,6 +20,7 @@ use crate::reader::DOTS;
 use crate::record::{Constructor, Record, Type};
 use crate::stamps::Stamped;
 use crate::table::{Entry, Node, Table};
+use crate::text::Text;
 use crate::vector::{ANY, ELEMENTS, Element, Item, Vector};
 use crate::walk::Place;
 
@@ -39,7 +40,7 @@ pub enum Value {
     Set(u32, Rc<Stamped<Table>>),
     Vector(u32, Rc<Stamped<Vector>>),
     Record(Rc<Record>),
-    String(u32, Rc<Stamped<String>>),
+    String(u32, Rc<Stamped<Text>>),
     Function(Rc<Function>),
     Handle(Rc<Handle>),
     Process(Rc<Process>),
@@ -299,7 +300,7 @@ impl Value {
 
     pub(crate) fn string(text: impl Into<String>) -> Value {
         made(Made::String);
-        Value::String(0, Stamped::new(text.into()))
+        Value::String(0, Stamped::new(Text::new(text.into())))
     }
 
     pub(crate) fn marker(operand: Value, splice: bool) -> Value {

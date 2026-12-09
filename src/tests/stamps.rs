@@ -7,6 +7,7 @@ use crate::sets::drop_members;
 use crate::table::Table;
 use crate::value::{Float, Value};
 use crate::vector::{Element, Item, Vector, element_at, put_element};
+use crate::walk::slice;
 use crate::{HostValue, Interpreter};
 
 const STEPS: usize = 6000;
@@ -183,14 +184,28 @@ fn versions_of_a_set_each_read_as_they_were_made_however_they_are_shared() {
     }
 }
 
+fn read_by_position(value: &Value, model: &str, random: &mut Random, step: usize) {
+    let Value::String(stamp, text) = value else { panic!("a string") };
+    let starts: Vec<usize> = model.char_indices().map(|(at, _)| at).chain([model.len()]).collect();
+    let place = random.next(starts.len() + 3);
+    let places = text.places(*stamp);
+    assert_eq!(places.count().unwrap(), starts.len() - 1, "step {step}");
+    assert_eq!(places.start(place).unwrap(), starts.get(place).copied(), "step {step}");
+    drop(places);
+    let (from, to) = (place.min(starts.len() - 1), (place + random.next(70)).min(starts.len() - 1));
+    let sliced = slice(value, place, place + to - from).unwrap();
+    assert_eq!(&*sliced.as_text().unwrap(), &model[starts[from]..starts[to]], "step {step}");
+}
+
 #[test]
 fn versions_of_a_string_each_read_as_they_were_made_however_they_are_shared() {
+    const PIECES: [&str; 4] = ["ab", "é", "日本", "x"];
     for seed in 1..=4 {
         let mut random = Random(seed);
         let mut held: Vec<(Value, String)> = vec![(Value::string("start"), "start".to_owned())];
         for step in 0..STEPS {
             let at = random.next(held.len());
-            match random.next(8) {
+            match random.next(10) {
                 0 if held.len() < MOST_HELD => {
                     let copy = held[at].clone();
                     held.push(copy);
@@ -198,9 +213,16 @@ fn versions_of_a_string_each_read_as_they_were_made_however_they_are_shared() {
                 1 if held.len() > 1 => drop(held.swap_remove(at)),
                 2..=4 => {
                     let (value, model) = &mut held[at];
-                    let added = step.to_string();
+                    let added = match random.next(3) {
+                        0 => step.to_string(),
+                        _ => PIECES[random.next(PIECES.len())].repeat(random.next(40)),
+                    };
                     append(value, &[Value::string(added.as_str())], 0).unwrap();
                     model.push_str(&added);
+                }
+                5..=7 => {
+                    let (value, model) = &held[at];
+                    read_by_position(value, model, &mut random, step);
                 }
                 _ => {
                     let (value, model) = &held[at];

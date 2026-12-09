@@ -11,6 +11,7 @@ use crate::stamps::Stamped;
 use crate::strings::write_text;
 use crate::table::Table;
 use crate::table::flattened;
+use crate::text::Text;
 use crate::value::Value;
 use crate::vector::{Bytes, Item, Vector, alike};
 
@@ -185,10 +186,10 @@ fn onto(elements: Vec<Value>, list: Value) -> Value {
     elements.into_iter().rfold(list, |rest, first| Value::cons(first, rest, None))
 }
 
-fn append_text(stamp: &mut u32, text: &mut Rc<Stamped<String>>, values: &[Value], spread: u32) -> Result<(), Fault> {
+fn append_text(stamp: &mut u32, text: &mut Rc<Stamped<Text>>, values: &[Value], spread: u32) -> Result<(), Fault> {
     unopened(values, spread)?;
     if let Some(mut held) = Stamped::alone(stamp, text) {
-        write_appended(&mut held, values, spread);
+        held.push(|held| write_appended(held, values, spread));
         return Ok(());
     }
     if let [value] = values

@@ -36,7 +36,7 @@ use crate::real::{Domain, arctangent, hypot, near, real};
 use crate::regex::Scan;
 use crate::sets;
 use crate::sort::{clamp, extreme, ordered, sort};
-use crate::stamps::Stamped;
+use crate::stamps::{Places, Stamped};
 use crate::standard::StandardStream;
 use crate::strings::{
     cased, character, code, decimals, decode, encode, every, fold_case, format, graphemes, join, normalize, pad,
@@ -46,7 +46,8 @@ use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
 use crate::vector::{ANY, ELEMENTS, Element, Item, Vector, element_at, filled, made, of, vector};
 use crate::walk::{
-    Walk, chain, drop, flatten, half, mismatch, opened, partition, replace, search, sequence, slice, start, take, zip,
+    Walk, chain, drop, flatten, half, lone, mismatch, opened, partition, replace, search, sequence, slice, start, take,
+    zip,
 };
 
 pub(crate) const OPERAND: &str = "an identity stands in for a missing operand";
@@ -1244,11 +1245,7 @@ fn length(collection: &Value) -> Result<Value, Fault> {
     let length = match collection {
         Value::Table(stamp, table) | Value::Set(stamp, table) => Some(table.at(*stamp).length()),
         Value::Vector(stamp, vector) => Some(vector.at(*stamp).length()),
-        Value::String(stamp, string) => {
-            let string = string.text(*stamp);
-            budget::spend_count(string.len())?;
-            Some(string.chars().count())
-        }
+        Value::String(stamp, string) => Some(string.places(*stamp).count()?),
         _ => elements(collection).map(|elements| elements.len()),
     };
     let length = length.ok_or_else(|| Fault::NotACollection(culprit(collection)))?;
@@ -1269,7 +1266,7 @@ fn is_empty(collection: &Value) -> Result<bool, Fault> {
 fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
     match list {
         Value::Vector(stamp, vector) => return element_at(*stamp, vector, index),
-        Value::String(stamp, text) => return character_at(&text.text(*stamp), index),
+        Value::String(stamp, text) => return character_at(&text.places(*stamp), index),
         _ => {}
     }
     let mut left = whole(index)?;
@@ -1286,11 +1283,14 @@ fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
     }
 }
 
-fn character_at(text: &str, index: &Value) -> Result<Value, Fault> {
-    budget::spend_count(text.len())?;
-    let found = usize::try_from(whole(index)?).ok().and_then(|at| text.chars().nth(at));
+fn character_at(places: &Places<'_>, index: &Value) -> Result<Value, Fault> {
+    let start = match usize::try_from(whole(index)?) {
+        Ok(at) => places.start(at)?,
+        Err(_) => None,
+    };
+    let found = start.and_then(|start| places.text()[start..].chars().next());
     let character = found.ok_or_else(|| Fault::NoElement(culprit(index)))?;
-    Ok(Value::string(character.to_string()))
+    Ok(lone(character))
 }
 
 pub(crate) fn put_nth(list: &mut Value, index: &Value, value: &Value) -> Result<(), Fault> {
