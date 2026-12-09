@@ -127,15 +127,15 @@ fn a_module_shows_its_file_requires_exports_and_definitions() {
     module(&mut interpreter, "shapes", text).expect("the module loads");
     let shapes = interpreter.module_of("src/tests/files/shapes.ash");
     let view = interpreter.inspect_module(&shapes).expect("the module is inspected");
+    assert_eq!((in_files(&shapes), view.kind()), ("{shapes}".to_owned(), "module"));
     let expected = [
-        "shapes module",
         "file: shapes.ash",
         "require: ashly/bits as b ->1",
         "export: area",
         "area: function #[function area] ->3",
         "side: constant 2 ->4",
     ];
-    assert_eq!(in_files(&whole(&view)), expected.join("\n"));
+    assert_eq!(in_files(&rendered(&view, 0, view.line_count()).join("\n")), expected.join("\n"));
     let bits = opened(&mut interpreter, &view, 1);
     assert_eq!(rendered(&bits, 0, 1), ["file: none, it is builtin"]);
     let and = rendered(&bits, 0, bits.line_count()).into_iter().find(|line| line.starts_with("and: "));
@@ -152,8 +152,9 @@ fn a_function_shows_its_name_place_parameters_and_the_variables_it_closes_over()
     let spin = interpreter.module_of("src/tests/files/spin.ash");
     let closure = interpreter.call(Some(&spin), "spin", &[HostValue::from(5)]).expect("the closure is made");
     let view = interpreter.inspect(&closure).expect("the closure is inspected");
-    let expected = "#[function in spin:spin] :fn\nname: fn in spin\nplace: spin.ash:3:5 @spin.ash:3:5\nparameters: (x :by 1)\nk: (5) ->3\nn: 5 ->4";
-    assert_eq!(in_files(&whole(&view)), expected);
+    assert_eq!((in_files(&closure.to_string()), view.kind()), ("#[function in spin:spin]".to_owned(), ":fn"));
+    let expected = "name: fn in spin\nplace: spin.ash:3:5 @spin.ash:3:5\nparameters: (x :by 1)\nk: (5) ->3\nn: 5 ->4";
+    assert_eq!(in_files(&rendered(&view, 0, view.line_count()).join("\n")), expected);
     let global = interpreter.load_at(&spin, 9, 1, "#'spin").expect("the function is given");
     let global = interpreter.inspect(&global).expect("the function is inspected");
     assert_eq!(
