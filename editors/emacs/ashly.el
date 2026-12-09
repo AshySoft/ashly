@@ -21,13 +21,18 @@
 ;; `try' catches stops in a debugger with its frames alive, as SLY's does.
 ;; `ashly-toggle-trace' records the calls of a function, which
 ;; `ashly-show-trace' shows as a tree, as SLY's trace dialog does.
+;; `ashly-toggle-sticker' marks a form so each value it gives is recorded,
+;; shown on the form and replayed by `ashly-replay-stickers', as SLY's
+;; stickers do.
 
 ;;; Code:
 
 (require 'cl-lib)
+(require 'color)
 (require 'comint)
 (require 'compile)
 (require 'flymake)
+(require 'hi-lock)
 (require 'lisp-mode)
 (require 'pp)
 (require 'project)
@@ -1082,8 +1087,9 @@ core's form of that name."
 ;;;; Connections
 
 (cl-defstruct (ashly--connection (:constructor ashly--make-connection) (:copier nil))
-  root process buffer prompt inspector debugger trace levels windows
-  (pending (make-hash-table)) (marking (make-hash-table)) (next 0) (module "user") (inbox "") busy (running 0))
+  root process buffer prompt inspector debugger trace replay levels windows reached dropped
+  (pending (make-hash-table)) (marking (make-hash-table)) (arming (make-hash-table)) (unarmed (make-hash-table))
+  (next 0) (module "user") (inbox "") busy (running 0))
 
 (defvar ashly--connections nil
   "The connections to running ashly processes, one for each project root.")
@@ -1139,8 +1145,9 @@ It is the current project's root, else `default-directory'."
     (process-put process 'ashly-connection nil)
     (delete-process process))
   (setf (ashly--connection-levels connection) nil)
+  (ashly--disarm-stickers connection)
   (dolist (buffer (list (ashly--connection-inspector connection) (ashly--connection-debugger connection)
-                        (ashly--connection-trace connection)))
+                        (ashly--connection-trace connection) (ashly--connection-replay connection)))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (let ((inhibit-read-only t))
@@ -1188,6 +1195,8 @@ It is the current project's root, else `default-directory'."
     (`(:warnings ,id ,warnings) (ashly--mark connection id warnings))
     (`(:debug ,level ,error ,restarts ,frames ,left) (ashly--debug-stop connection level error restarts frames left))
     (`(:debug-end ,level) (ashly--debug-end connection level))
+    (`(:stickers ,id ,armed) (ashly--armed connection id armed))
+    (`(:sticker-reached ,number) (setf (ashly--connection-reached connection) number))
     (`(:module ,module)
      (setf (ashly--connection-module connection) module)
      (ashly--repl-reprompt connection))))
@@ -1210,6 +1219,10 @@ It is the current project's root, else `default-directory'."
   (let ((id (cl-incf (ashly--connection-next connection))))
     (when callback
       (puthash id callback (ashly--connection-pending connection)))
+    (when-let* ((dropped (ashly--connection-dropped connection)))
+      (setf (ashly--connection-dropped connection) nil)
+      (ashly--write connection (format "(:stickers-drop %d %S)" (cl-incf (ashly--connection-next connection))
+                                       (sort dropped #'<))))
     (ashly--write connection (let ((print-escape-newlines nil)
                                    (print-escape-control-characters nil)
                                    (print-escape-nonascii nil)
@@ -1387,7 +1400,8 @@ It goes after the entry running, or before the prompt when none runs."
                          (error (ashly--repl-insert connection (format "ashly.el: %s\n" (error-message-string failure))
                                                     'ashly-repl-error-face)))
                      (ashly--repl-prompt connection)
-                     (ashly--trace-after connection))))))
+                     (ashly--trace-after connection)
+                     (ashly--stickers-after connection))))))
 
 (defun ashly--repl-value (connection shown number)
   "Show SHOWN, the value numbered NUMBER in the history, in CONNECTION's REPL."
@@ -1610,13 +1624,21 @@ resolves to the module's name."
 
 (defun ashly--run (connection request)
   "Send REQUEST, which runs code, to CONNECTION and report its value.
-Until the answer comes, completion asks the process for nothing."
+Until the answer comes, completion asks the process for nothing.  The
+report adds how many of the stickers REQUEST carries did not arm."
   (cl-incf (ashly--connection-running connection))
-  (ashly--send connection request
-               (lambda (ok value)
-                 (cl-decf (ashly--connection-running connection))
-                 (ashly--report ok value)
-                 (ashly--trace-after connection))))
+  (let (id)
+    (setq id (ashly--send connection request
+                          (lambda (ok value)
+                            (cl-decf (ashly--connection-running connection))
+                            (let ((missed (gethash id (ashly--connection-unarmed connection))))
+                              (remhash id (ashly--connection-unarmed connection))
+                              (if (and ok missed)
+                                  (message "%s (%s did not arm)" (or value "")
+                                           (if (= missed 1) "1 sticker" (format "%d stickers" missed)))
+                                (ashly--report ok value)))
+                            (ashly--trace-after connection)
+                            (ashly--stickers-after connection))))))
 
 (defun ashly-load-file ()
   "Save the visited file when changed and load it into ashly."
@@ -1625,7 +1647,9 @@ Until the answer comes, completion asks the process for nothing."
          (module (ashly--file-module)))
     (when (buffer-modified-p)
       (save-buffer))
-    (ashly--watch connection (ashly--run connection (list :load module)) nil)))
+    (ashly--watch connection
+                  (ashly--run connection (ashly--stuck connection (list :load module) (point-min) (point-max) t))
+                  nil)))
 
 (defun ashly--top-level-bounds ()
   "The start and end of the top-level form at or after point."
@@ -1648,9 +1672,12 @@ Until the answer comes, completion asks the process for nothing."
     (pulse-momentary-highlight-region start (cdr bounds))
     (ashly--watch connection
                   (ashly--run connection
-                              (list :compile module (line-number-at-pos start t)
-                                    (1+ (- start (save-excursion (goto-char start) (line-beginning-position))))
-                                    (buffer-substring-no-properties start (cdr bounds))))
+                              (ashly--stuck connection
+                                            (list :compile module (line-number-at-pos start t)
+                                                  (1+ (- start (save-excursion (goto-char start)
+                                                                               (line-beginning-position))))
+                                                  (buffer-substring-no-properties start (cdr bounds)))
+                                            start (cdr bounds) t))
                   bounds)))
 
 (defun ashly-sync ()
@@ -1755,7 +1782,8 @@ The counts go to the echo area, and the failures to `*ashly tests*'."
                (lambda (ok value)
                  (cl-decf (ashly--connection-running connection))
                  (if ok (ashly--show-tests connection value) (ashly--report nil value))
-                 (ashly--trace-after connection))))
+                 (ashly--trace-after connection)
+                 (ashly--stickers-after connection))))
 
 (defun ashly--then-run-tests (connection request module names)
   "Send REQUEST to CONNECTION, then run the tests NAMES of MODULE if it succeeds."
@@ -1784,9 +1812,12 @@ The counts go to the echo area, and the failures to `*ashly tests*'."
          (name (or (ashly--test-name start) (user-error "Not a test"))))
     (pulse-momentary-highlight-region start (cdr bounds))
     (ashly--then-run-tests connection
-                           (list :compile module (line-number-at-pos start t)
-                                 (1+ (- start (save-excursion (goto-char start) (line-beginning-position))))
-                                 (buffer-substring-no-properties start (cdr bounds)))
+                           (ashly--stuck connection
+                                         (list :compile module (line-number-at-pos start t)
+                                               (1+ (- start (save-excursion (goto-char start)
+                                                                            (line-beginning-position))))
+                                               (buffer-substring-no-properties start (cdr bounds)))
+                                         start (cdr bounds))
                            module (list name))))
 
 (defun ashly-test-file ()
@@ -1796,7 +1827,8 @@ The counts go to the echo area, and the failures to `*ashly tests*'."
          (module (ashly--file-module)))
     (when (buffer-modified-p)
       (save-buffer))
-    (ashly--then-run-tests connection (list :load module) module nil)))
+    (ashly--then-run-tests connection (ashly--stuck connection (list :load module) (point-min) (point-max))
+                           module nil)))
 
 (defun ashly-test-project ()
   "Run `ashly test' at the project's root in the buffer `*ashly test*'."
@@ -1881,7 +1913,9 @@ until it is answered."
                    (cl-decf (ashly--connection-running connection)))
                  (cond ((not ok) (ashly--report nil value))
                        ((null value) (message "No view there"))
-                       (t (ashly--inspector-show connection value))))))
+                       (t (ashly--inspector-show connection value)))
+                 (when runs
+                   (ashly--stickers-after connection)))))
 
 (defun ashly--inspector-show (connection view)
   "Show VIEW in CONNECTION's inspector.
@@ -1999,11 +2033,14 @@ With EVENT, a click, inspect the one clicked."
 (defun ashly--inspect-text (start end)
   "Inspect the value of the text from START to END.
 It runs as the file's forms at their place."
-  (ashly--inspect (ashly--live-connection)
-                  (list :inspect (ashly--file-module) (line-number-at-pos start t)
-                        (1+ (- start (save-excursion (goto-char start) (line-beginning-position))))
-                        (buffer-substring-no-properties start end))
-                  t))
+  (let ((connection (ashly--live-connection)))
+    (ashly--inspect connection
+                    (ashly--stuck connection
+                                  (list :inspect (ashly--file-module) (line-number-at-pos start t)
+                                        (1+ (- start (save-excursion (goto-char start) (line-beginning-position))))
+                                        (buffer-substring-no-properties start end))
+                                  start end)
+                    t)))
 
 (defun ashly-inspect-defun ()
   "Inspect the value of the top-level form at point.
@@ -2076,7 +2113,10 @@ LEFT counts the frames not yet sent."
     (setf (ashly--connection-windows connection) (current-window-configuration)))
   (push (list level error restarts frames left) (ashly--connection-levels connection))
   (ashly--debugger-show connection)
-  (pop-to-buffer (ashly--debugger-buffer connection)))
+  (pop-to-buffer (ashly--debugger-buffer connection))
+  (when-let* ((sticker (ashly--connection-reached connection)))
+    (setf (ashly--connection-reached connection) nil)
+    (ashly--sticker-show sticker)))
 
 (defun ashly--debug-end (connection level)
   "Drop LEVEL and those above it from CONNECTION's debugger.
@@ -2684,6 +2724,557 @@ NAME is read as the buffer's module reads it, the name at point offered."
     (with-current-buffer buffer
       (ashly-trace-refresh))))
 
+;;;; Stickers
+
+(defface ashly-sticker-placed-face
+  '((((background dark)) :background "light grey" :foreground "black")
+    (t :background "light grey"))
+  "Face of a sticker not armed, as SLY's `sly-stickers-placed-face'.")
+
+(defface ashly-sticker-armed-face '((t :inherit hi-blue))
+  "Face of an armed sticker whose recordings are not yet fetched.")
+
+(defface ashly-sticker-recordings-face '((t :inherit hi-green))
+  "Face of an armed sticker with recordings.")
+
+(defface ashly-sticker-empty-face '((t :inherit hi-pink))
+  "Face of an armed sticker with no recordings.")
+
+(defface ashly-sticker-left-face '((t :strike-through t :inherit ashly-sticker-empty-face))
+  "Face of a sticker whose newest recording is of its form left early.")
+
+(defconst ashly--sticker-levels 4
+  "The nesting at which a sticker's color is darkest.")
+
+(defvar ashly--sticker-count 0
+  "The number the last sticker placed took.")
+
+(defvar ashly--stickers (make-hash-table)
+  "Each sticker placed, an overlay, by its number.")
+
+(defun ashly--sticker-p (overlay)
+  "Whether OVERLAY is a sticker."
+  (overlay-get overlay 'ashly-sticker))
+
+(defun ashly--stickers-in (start end)
+  "The stickers wholly from START to END, by where they start."
+  (sort (seq-filter (lambda (overlay)
+                      (and (ashly--sticker-p overlay)
+                           (>= (overlay-start overlay) start)
+                           (<= (overlay-end overlay) end)))
+                    (overlays-in start end))
+        (lambda (left right) (< (overlay-start left) (overlay-start right)))))
+
+(defun ashly--sticker-place (sticker)
+  "STICKER's number and the line and column where its form starts."
+  (save-excursion
+    (goto-char (overlay-start sticker))
+    (list (overlay-get sticker 'ashly-sticker) (line-number-at-pos nil t) (1+ (current-column)))))
+
+(defun ashly--stuck (connection request start end &optional note)
+  "REQUEST, loading or compiling the text from START to END, with its stickers.
+The stickers are added as its last argument and await the numbers that
+arm, which CONNECTION reports for the request about to be sent.  NOTE has
+`ashly--run' say how many did not arm.  REQUEST goes unchanged when the
+text holds none."
+  (let ((stickers (ashly--stickers-in start end)))
+    (if (null stickers)
+        request
+      (puthash (1+ (ashly--connection-next connection)) (cons note stickers) (ashly--connection-arming connection))
+      (append request (list (mapcar #'ashly--sticker-place stickers))))))
+
+(defun ashly--armed (connection id armed)
+  "Arm the stickers request ID of CONNECTION carried whose numbers are ARMED."
+  (pcase (gethash id (ashly--connection-arming connection))
+    (`(,note . ,stickers)
+     (remhash id (ashly--connection-arming connection))
+     (dolist (sticker stickers)
+       (when (overlay-buffer sticker)
+         (overlay-put sticker 'ashly-recorded nil)
+         (overlay-put sticker 'ashly-connection (and (memq (overlay-get sticker 'ashly-sticker) armed) connection))
+         (ashly--sticker-paint sticker)))
+     (let ((missed (seq-count (lambda (sticker) (not (overlay-get sticker 'ashly-connection))) stickers)))
+       (when (and note (> missed 0))
+         (puthash id missed (ashly--connection-unarmed connection)))))))
+
+(defun ashly--sticker-said (sticker)
+  "What STICKER's tooltip and the echo area say of it."
+  (let ((number (overlay-get sticker 'ashly-sticker)))
+    (pcase (overlay-get sticker 'ashly-recorded)
+      ((guard (not (overlay-get sticker 'ashly-connection))) (format "Sticker %d is not armed" number))
+      ('nil (format "Sticker %d is armed" number))
+      (`(0 . ,_) (format "Sticker %d has no recordings" number))
+      (`(,count ,_ ,value)
+       (format "Sticker %d has %d recording%s, the newest %s" number count (if (= count 1) "" "s")
+               (if (eq value :left) "left" value))))))
+
+(defun ashly--sticker-paint (sticker)
+  "Give STICKER the face and tooltip its state calls for, darker as it nests."
+  (let* ((face (pcase (overlay-get sticker 'ashly-recorded)
+                 ((guard (not (overlay-get sticker 'ashly-connection))) 'ashly-sticker-placed-face)
+                 ('nil 'ashly-sticker-armed-face)
+                 (`(0 . ,_) 'ashly-sticker-empty-face)
+                 (`(,_ ,_ :left) 'ashly-sticker-left-face)
+                 (_ 'ashly-sticker-recordings-face)))
+         (level (or (overlay-get sticker 'priority) 0))
+         (color (face-attribute face :background nil t))
+         (darker (and (stringp color) (color-defined-p color)
+                      (color-darken-name color (* 25 (/ (min level ashly--sticker-levels)
+                                                        (float ashly--sticker-levels)))))))
+    (overlay-put sticker 'face (if darker `(:inherit ,face :background ,darker) face))
+    (overlay-put sticker 'help-echo (ashly--sticker-said sticker))))
+
+(defun ashly--stickers-relevel ()
+  "Set each sticker's level in the buffer to the number of stickers around it."
+  (let ((stickers (ashly--stickers-in (point-min) (point-max))))
+    (dolist (sticker stickers)
+      (overlay-put sticker 'priority
+                   (seq-count (lambda (other)
+                                (and (not (eq other sticker))
+                                     (<= (overlay-start other) (overlay-start sticker))
+                                     (>= (overlay-end other) (overlay-end sticker))))
+                              stickers))
+      (ashly--sticker-paint sticker))))
+
+(defun ashly--sticker-remove (sticker)
+  "Remove STICKER, dropping it from the process that armed it."
+  (let ((number (overlay-get sticker 'ashly-sticker))
+        (connection (overlay-get sticker 'ashly-connection))
+        (buffer (overlay-buffer sticker)))
+    (remhash number ashly--stickers)
+    (delete-overlay sticker)
+    (when (and connection (memq connection ashly--connections))
+      (push number (ashly--connection-dropped connection)))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (ashly--stickers-relevel)))))
+
+(defun ashly--sticker-modified (sticker _after start end &optional _length)
+  "Remove STICKER when the text changing from START to END is not all blank."
+  (when (and (overlay-buffer sticker)
+             (save-excursion (goto-char start) (skip-chars-forward " \t\n" end) (< (point) end)))
+    (let ((inhibit-modification-hooks t))
+      (ashly--sticker-remove sticker))))
+
+(defun ashly--stickers-killed ()
+  "Drop the stickers of the buffer being killed."
+  (mapc #'ashly--sticker-remove (ashly--stickers-in (point-min) (point-max))))
+
+(defun ashly--disarm-stickers (connection)
+  "Leave every sticker CONNECTION armed placed and unarmed."
+  (maphash (lambda (_ sticker)
+             (when (eq (overlay-get sticker 'ashly-connection) connection)
+               (overlay-put sticker 'ashly-connection nil)
+               (overlay-put sticker 'ashly-recorded nil)
+               (ashly--sticker-paint sticker)))
+           ashly--stickers))
+
+(defun ashly--form-bounds ()
+  "The start and end of the form at point.
+It is the name at point, else the form starting at point, else the
+innermost list around point."
+  (let ((name (bounds-of-thing-at-point 'symbol))
+        (around (nth 1 (syntax-ppss))))
+    (cond ((and name (< (point) (cdr name))) name)
+          ((and (not (eobp)) (memq (char-syntax (char-after)) '(?\( ?\" ?' ?_ ?w)))
+           (cons (point) (scan-sexps (point) 1)))
+          (around (cons around (scan-sexps around 1)))
+          (t (user-error "No form at point")))))
+
+(defun ashly-toggle-sticker ()
+  "Place a sticker on the form at point, or remove the sticker on it.
+The form is the name at point, else the one starting at point, else the
+innermost list around point.  A load or compile of the form arms the
+sticker, and each value the form gives is recorded from then on."
+  (interactive)
+  (when (nth 8 (syntax-ppss))
+    (user-error "No sticker goes in a string or comment"))
+  (pcase-let* ((`(,start . ,end) (ashly--form-bounds))
+               (stickers (seq-filter #'ashly--sticker-p (overlays-in start end)))
+               (same (seq-find (lambda (sticker) (and (= (overlay-start sticker) start) (= (overlay-end sticker) end)))
+                               stickers)))
+    (cond (same
+           (ashly--sticker-remove same)
+           (message "Removed sticker %d" (overlay-get same 'ashly-sticker)))
+          ((seq-some (lambda (sticker)
+                       (let ((from (overlay-start sticker)) (to (overlay-end sticker)))
+                         (not (or (and (<= from start) (>= to end)) (and (>= from start) (<= to end))
+                                  (<= to start) (>= from end)))))
+                     stickers)
+           (user-error "A sticker cannot go partly over another"))
+          (t
+           (let ((sticker (make-overlay start end nil t nil))
+                 (number (cl-incf ashly--sticker-count)))
+             (overlay-put sticker 'ashly-sticker number)
+             (overlay-put sticker 'modification-hooks '(ashly--sticker-modified))
+             (puthash number sticker ashly--stickers)
+             (ashly--stickers-relevel)
+             (message "Placed sticker %d" number))))))
+
+(defun ashly--clear-stickers (start end)
+  "Remove the stickers from START to END, saying how many."
+  (let ((stickers (ashly--stickers-in start end)))
+    (mapc #'ashly--sticker-remove stickers)
+    (message (pcase (length stickers)
+               (0 "No stickers to remove")
+               (1 "Removed 1 sticker")
+               (count (format "Removed %d stickers" count))))))
+
+(defun ashly-clear-defun-stickers ()
+  "Remove the stickers in the top-level form at point."
+  (interactive)
+  (let ((bounds (ashly--top-level-bounds)))
+    (ashly--clear-stickers (car bounds) (cdr bounds))))
+
+(defun ashly-clear-buffer-stickers ()
+  "Remove the stickers in the buffer."
+  (interactive)
+  (ashly--clear-stickers (point-min) (point-max)))
+
+(defun ashly--armed-stickers (connection)
+  "The stickers CONNECTION armed."
+  (let (armed)
+    (maphash (lambda (_ sticker)
+               (when (eq (overlay-get sticker 'ashly-connection) connection)
+                 (push sticker armed)))
+             ashly--stickers)
+    armed))
+
+(defun ashly--fetch-stickers (connection &optional then)
+  "Read CONNECTION's recordings afresh and show them on their stickers' forms.
+THEN is called with the number of stickers read."
+  (ashly--send connection (list :stickers-fetch)
+               (lambda (ok value)
+                 (if (not ok)
+                     (ashly--report nil value)
+                   (pcase-dolist (`(,number ,count ,newest) value)
+                     (when-let* ((sticker (gethash number ashly--stickers))
+                                 ((overlay-buffer sticker))
+                                 ((eq (overlay-get sticker 'ashly-connection) connection)))
+                       (overlay-put sticker 'ashly-recorded (cons count newest))
+                       (ashly--sticker-paint sticker)))
+                   (when then
+                     (funcall then (length value)))))))
+
+(defun ashly--stickers-after (connection)
+  "Read CONNECTION's recordings afresh when it has armed a sticker."
+  (when (and (memq connection ashly--connections) (ashly--armed-stickers connection))
+    (ashly--fetch-stickers connection)))
+
+(defun ashly-fetch-stickers ()
+  "Show the newest recording of each armed sticker on its form."
+  (interactive)
+  (ashly--fetch-stickers (ashly--live-connection)
+                         (lambda (count) (message "Fetched the recordings of %d sticker%s" count
+                                                  (if (= count 1) "" "s")))))
+
+(defun ashly--sticker-search (forward)
+  "Go to the next sticker, the previous unless FORWARD, saying what it holds."
+  (let* ((starts (mapcar #'overlay-start (ashly--stickers-in (point-min) (point-max))))
+         (start (if forward
+                    (seq-find (lambda (start) (> start (point))) starts)
+                  (seq-find (lambda (start) (< start (point))) (reverse starts)))))
+    (unless start
+      (user-error (if forward "No later sticker" "No earlier sticker")))
+    (goto-char start)
+    (message "%s" (ashly--sticker-said (ashly--sticker-at start)))))
+
+(defun ashly--sticker-at (position)
+  "The innermost sticker at POSITION, or nil."
+  (car (sort (seq-filter #'ashly--sticker-p (overlays-at position))
+             (lambda (left right) (> (overlay-get left 'priority) (overlay-get right 'priority))))))
+
+(defun ashly-next-sticker ()
+  "Go to the next sticker, saying how many recordings it has and the newest."
+  (interactive)
+  (ashly--sticker-search t))
+
+(defun ashly-previous-sticker ()
+  "Go to the previous sticker, saying how many recordings it has and the newest."
+  (interactive)
+  (ashly--sticker-search nil))
+
+(defun ashly-inspect-sticker ()
+  "Inspect the newest value of the sticker at point."
+  (interactive)
+  (let ((sticker (or (ashly--sticker-at (point)) (user-error "No sticker at point")))
+        (connection (ashly--live-connection)))
+    (pcase (overlay-get sticker 'ashly-recorded)
+      ((guard (not (eq (overlay-get sticker 'ashly-connection) connection)))
+       (user-error "Sticker %d is not armed" (overlay-get sticker 'ashly-sticker)))
+      (`(,_ ,newest ,value)
+       (if (eq value :left)
+           (user-error "Sticker %d's form was left" (overlay-get sticker 'ashly-sticker))
+         (ashly--inspect connection (list :sticker-inspect newest))))
+      (_ (user-error "Sticker %d has no recordings" (overlay-get sticker 'ashly-sticker))))))
+
+(defun ashly-toggle-break-on-stickers ()
+  "Turn breaking on stickers on or off.
+While it is on, reaching an armed sticker's form stops in the debugger
+before the form runs."
+  (interactive)
+  (ashly--send (ashly--live-connection) (list :stickers-break)
+               (lambda (ok value)
+                 (if ok
+                     (message "Breaking on stickers is %s" (if value "on" "off"))
+                   (ashly--report nil value)))))
+
+(defun ashly--sticker-show (number &optional select)
+  "Show sticker NUMBER in its buffer and flash it, selecting it when SELECT.
+Return nil when it is no longer placed."
+  (when-let* ((sticker (gethash number ashly--stickers))
+              (buffer (overlay-buffer sticker))
+              (window (if select (progn (pop-to-buffer buffer) (selected-window)) (display-buffer buffer t))))
+    (set-window-point window (overlay-start sticker))
+    (when select
+      (goto-char (overlay-start sticker)))
+    (with-current-buffer buffer
+      (pulse-momentary-highlight-region (overlay-start sticker) (overlay-end sticker)))
+    t))
+
+;;;; Replaying stickers
+
+(defvar-local ashly--replay-connection nil
+  "The connection whose recordings a replay buffer steps through.")
+
+(defvar-local ashly--replay-recordings []
+  "The recordings a replay buffer read, each its number, sticker and value.")
+
+(defvar-local ashly--replay-at nil
+  "The index of the recording a replay buffer shows, or nil.")
+
+(defvar-local ashly--replay-stopped nil
+  "Whether recording had stopped when the replay buffer read its recordings.")
+
+(defvar-local ashly--replay-skipped nil
+  "The numbers of the stickers whose recordings a replay buffer skips.")
+
+(defvar ashly-stickers-replay-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "n") #'ashly-replay-next)
+    (define-key map (kbd "SPC") #'ashly-replay-next)
+    (define-key map (kbd "p") #'ashly-replay-previous)
+    (define-key map (kbd "DEL") #'ashly-replay-previous)
+    (define-key map (kbd "N") #'ashly-replay-next-of-sticker)
+    (define-key map (kbd "P") #'ashly-replay-previous-of-sticker)
+    (define-key map (kbd "<") #'ashly-replay-first)
+    (define-key map (kbd ">") #'ashly-replay-last)
+    (define-key map (kbd "v") #'ashly-replay-show-sticker)
+    (define-key map (kbd "x") #'ashly-replay-toggle-skip)
+    (define-key map (kbd "R") #'ashly-replay-skip-none)
+    (define-key map (kbd "g") #'ashly-replay-refresh)
+    (define-key map (kbd "F") #'ashly-replay-clear)
+    (define-key map (kbd "q") #'quit-window)
+    (define-key map (kbd "TAB") #'forward-button)
+    (define-key map (kbd "<backtab>") #'backward-button)
+    map)
+  "Keys of the ashly sticker replay, SLY's sticker replay's.")
+
+(define-derived-mode ashly-stickers-replay-mode special-mode "ashly stickers"
+  "Step through the values a running ashly's stickers recorded, in order.
+\\{ashly-stickers-replay-mode-map}"
+  (setq-local revert-buffer-function (lambda (&rest _) (ashly-replay-refresh))))
+
+(defun ashly--replay-buffer (connection)
+  "CONNECTION's replay buffer, made when it has none."
+  (let ((buffer (ashly--connection-replay connection)))
+    (unless (buffer-live-p buffer)
+      (setq buffer (get-buffer-create
+                    (format "*ashly stickers %s*"
+                            (file-name-nondirectory (directory-file-name (ashly--connection-root connection))))))
+      (with-current-buffer buffer
+        (ashly-stickers-replay-mode)
+        (setq ashly--replay-connection connection))
+      (setf (ashly--connection-replay connection) buffer))
+    buffer))
+
+(defun ashly--replay-live ()
+  "The connection of the current replay buffer, or an error when it has ended."
+  (let ((connection ashly--replay-connection))
+    (unless (and connection (memq connection ashly--connections))
+      (user-error "This replay's ashly has ended"))
+    connection))
+
+(defun ashly--replay-read (connection buffer then &optional from read)
+  "Read CONNECTION's recordings into BUFFER by pages from FROM, then call THEN.
+READ holds the recordings read so far, newest first."
+  (ashly--send connection (list :sticker-recordings (or from 0))
+               (lambda (ok value)
+                 (if (not ok)
+                     (ashly--report nil value)
+                   (pcase-let* ((`(,stopped ,recordings ,left) value)
+                                (read (append (reverse recordings) read)))
+                     (cond ((> left 0)
+                            (ashly--replay-read connection buffer then (+ (or from 0) (length recordings)) read))
+                           ((buffer-live-p buffer)
+                            (with-current-buffer buffer
+                              (setq ashly--replay-recordings (vconcat (nreverse read))
+                                    ashly--replay-stopped (eq stopped t))
+                              (funcall then)))))))))
+
+(defun ashly--replay-shown-p (index)
+  "Whether the recording at INDEX is one the replay steps through."
+  (not (memq (nth 1 (aref ashly--replay-recordings index)) ashly--replay-skipped)))
+
+(defun ashly--replay-find (from step &optional sticker)
+  "The index of the first recording from FROM going by STEP not skipped, or nil.
+With STICKER, the first of that sticker's."
+  (let ((index from)
+        found)
+    (while (and (not found) (>= index 0) (< index (length ashly--replay-recordings)))
+      (when (if sticker
+                (eql (nth 1 (aref ashly--replay-recordings index)) sticker)
+              (ashly--replay-shown-p index))
+        (setq found index))
+      (cl-incf index step))
+    found))
+
+(defun ashly--replay-show (&optional quiet)
+  "Show the recording the replay is at, and unless QUIET its sticker."
+  (let ((connection ashly--replay-connection)
+        (inhibit-read-only t)
+        (total (length ashly--replay-recordings)))
+    (erase-buffer)
+    (if (not ashly--replay-at)
+        (insert (if (= total 0) "No recordings" (format "None of the %d recordings is shown" total)))
+      (pcase-let* ((`(,number ,sticker ,value) (aref ashly--replay-recordings ashly--replay-at))
+                   (placed (gethash sticker ashly--stickers)))
+        (insert (propertize (format "Recording %d of %d" number total) 'face 'bold)
+                (if ashly--replay-stopped (propertize ", recording stopped" 'face 'warning) "")
+                "\n"
+                (if (and placed (overlay-buffer placed))
+                    (with-current-buffer (overlay-buffer placed)
+                      (format "Sticker %d on line %d of %s" sticker (line-number-at-pos (overlay-start placed) t)
+                              (buffer-name)))
+                  (format "Sticker %d, removed" sticker))
+                "\n=> ")
+        (if (eq value :left)
+            (insert (propertize "left" 'face 'font-lock-comment-face))
+          (insert-text-button value 'action (lambda (_) (ashly--inspect connection (list :sticker-inspect number)))
+                              'follow-link t 'help-echo "RET: inspect"))
+        (insert "\n")
+        (unless quiet
+          (ashly--sticker-show sticker))))
+    (when ashly--replay-skipped
+      (insert "\n" (format "Skipping sticker%s %s" (if (cdr ashly--replay-skipped) "s" "")
+                           (string-join (mapcar #'number-to-string (sort (copy-sequence ashly--replay-skipped) #'<))
+                                        ", "))
+              "\n"))
+    (insert "\n" (propertize "n next, p previous, x skip this sticker, q quit" 'face 'font-lock-comment-face))
+    (goto-char (point-min))))
+
+(defun ashly--replay-move (index nothing)
+  "Show the recording at INDEX, or say NOTHING when INDEX is nil."
+  (unless index
+    (user-error "%s" nothing))
+  (setq ashly--replay-at index)
+  (ashly--replay-show))
+
+(defun ashly--replay-from (step)
+  "Where a move by STEP starts: beside the recording shown, else at an end."
+  (cond (ashly--replay-at (+ ashly--replay-at step))
+        ((> step 0) 0)
+        (t (1- (length ashly--replay-recordings)))))
+
+(defun ashly-replay-next ()
+  "Show the next recording."
+  (interactive)
+  (ashly--replay-move (ashly--replay-find (ashly--replay-from 1) 1) "No later recording"))
+
+(defun ashly-replay-previous ()
+  "Show the previous recording."
+  (interactive)
+  (ashly--replay-move (ashly--replay-find (ashly--replay-from -1) -1) "No earlier recording"))
+
+(defun ashly--replay-sticker ()
+  "The number of the sticker whose recording the replay shows."
+  (nth 1 (aref ashly--replay-recordings (or ashly--replay-at (user-error "No recording shown")))))
+
+(defun ashly-replay-next-of-sticker ()
+  "Show the next recording of the sticker whose recording shows."
+  (interactive)
+  (ashly--replay-move (ashly--replay-find (1+ ashly--replay-at) 1 (ashly--replay-sticker))
+                      "No later recording of this sticker"))
+
+(defun ashly-replay-previous-of-sticker ()
+  "Show the previous recording of the sticker whose recording shows."
+  (interactive)
+  (ashly--replay-move (ashly--replay-find (1- ashly--replay-at) -1 (ashly--replay-sticker))
+                      "No earlier recording of this sticker"))
+
+(defun ashly-replay-first ()
+  "Show the first recording."
+  (interactive)
+  (ashly--replay-move (ashly--replay-find 0 1) "No recording"))
+
+(defun ashly-replay-last ()
+  "Show the last recording."
+  (interactive)
+  (ashly--replay-move (ashly--replay-find (1- (length ashly--replay-recordings)) -1) "No recording"))
+
+(defun ashly-replay-show-sticker ()
+  "Go to the sticker whose recording shows."
+  (interactive)
+  (let ((sticker (ashly--replay-sticker)))
+    (unless (ashly--sticker-show sticker t)
+      (user-error "Sticker %d is removed" sticker))))
+
+(defun ashly-replay-toggle-skip ()
+  "Skip the shown recording's sticker's recordings, or stop skipping them."
+  (interactive)
+  (let ((sticker (ashly--replay-sticker)))
+    (if (memq sticker ashly--replay-skipped)
+        (progn (setq ashly--replay-skipped (delq sticker ashly--replay-skipped))
+               (ashly--replay-show t))
+      (push sticker ashly--replay-skipped)
+      (setq ashly--replay-at (or (ashly--replay-find ashly--replay-at 1) (ashly--replay-find ashly--replay-at -1)))
+      (ashly--replay-show))))
+
+(defun ashly-replay-skip-none ()
+  "Stop skipping any sticker's recordings."
+  (interactive)
+  (setq ashly--replay-skipped nil)
+  (ashly--replay-show t))
+
+(defun ashly-replay-refresh ()
+  "Read the recordings afresh, staying at the recording shown."
+  (interactive)
+  (let ((connection (ashly--replay-live))
+        (buffer (current-buffer))
+        (at ashly--replay-at))
+    (ashly--replay-read connection buffer
+                        (lambda ()
+                          (setq ashly--replay-at (and (> (length ashly--replay-recordings) 0)
+                                                      (ashly--replay-find
+                                                       (min (or at 0) (1- (length ashly--replay-recordings))) 1)))
+                          (ashly--replay-show t)))))
+
+(defun ashly-replay-clear ()
+  "Clear the recordings, numbering them from 0 again."
+  (interactive)
+  (let ((connection (ashly--replay-live))
+        (buffer (current-buffer)))
+    (ashly--send connection (list :stickers-clear)
+                 (lambda (ok value)
+                   (if (not ok)
+                       (ashly--report nil value)
+                     (with-current-buffer buffer
+                       (setq ashly--replay-at nil)
+                       (ashly-replay-refresh))
+                     (ashly--stickers-after connection))))))
+
+(defun ashly-replay-stickers ()
+  "Step through the values the stickers recorded, from the first, in order."
+  (interactive)
+  (let* ((connection (ashly--live-connection))
+         (buffer (ashly--replay-buffer connection)))
+    (ashly--replay-read connection buffer
+                        (lambda ()
+                          (setq ashly--replay-at (and (> (length ashly--replay-recordings) 0)
+                                                      (ashly--replay-find 0 1)))
+                          (pop-to-buffer buffer)
+                          (ashly--replay-show)))))
+
 ;;;; Definitions
 
 (defun ashly--xref-backend ()
@@ -2947,6 +3538,11 @@ The candidates are of the category `ashly-name', matched by `flex'."
     (define-key map (kbd "C-c C-c") #'ashly-compile-defun)
     (define-key map (kbd "C-c C-t") #'ashly-toggle-trace)
     (define-key map (kbd "C-c T") #'ashly-show-trace)
+    (define-key map (kbd "C-c C-s C-s") #'ashly-toggle-sticker)
+    (define-key map (kbd "C-c C-s C-d") #'ashly-clear-defun-stickers)
+    (define-key map (kbd "C-c C-s C-k") #'ashly-clear-buffer-stickers)
+    (define-key map (kbd "C-c C-s S") #'ashly-fetch-stickers)
+    (define-key map (kbd "C-c C-s C-r") #'ashly-replay-stickers)
     map)
   "Keys of `ashly-mode'.")
 
@@ -2968,6 +3564,7 @@ The candidates are of the category `ashly-name', matched by `flex'."
   (add-hook 'eldoc-documentation-functions #'ashly-eldoc-function nil t)
   (add-hook 'completion-at-point-functions #'ashly-completion-at-point nil t)
   (add-hook 'flymake-diagnostic-functions #'ashly-flymake nil t)
+  (add-hook 'kill-buffer-hook #'ashly--stickers-killed nil t)
   (ashly--macrostep-setup))
 
 ;;;###autoload
