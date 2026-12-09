@@ -176,13 +176,20 @@ impl Records {
             }
         }
     }
+
+    fn empty(&mut self) {
+        if self.list.iter().any(|record| record.undo.values().any(Value::nests)) {
+            dismantle(|pending| self.release(pending));
+        }
+        self.list.clear();
+        self.newest.clear();
+        self.grows.clear();
+    }
 }
 
 impl Drop for Records {
     fn drop(&mut self) {
-        if self.list.iter().any(|record| record.undo.values().any(Value::nests)) {
-            dismantle(|pending| self.release(pending));
-        }
+        self.empty();
     }
 }
 
@@ -249,15 +256,14 @@ impl<T: Contents> Stamped<T> {
 
     fn roll_back(&self, stamp: u32) -> bool {
         let Ok(mut contents) = self.contents.try_borrow_mut() else { return false };
-        let records = self.records.take();
-        if let Some(mut records) = records {
+        if let Some(mut records) = self.records.take() {
             let kept = records.list.partition_point(|record| record.generation < stamp);
-            let undone: Vec<Record> = records.list.drain(kept..).rev().collect();
-            for record in undone {
+            for record in records.list.drain(kept..).rev() {
                 contents.undo(record.undo);
             }
             drop(contents);
-            drop(records);
+            records.empty();
+            self.records.set(Some(records));
         }
         self.generation.set(stamp);
         true
