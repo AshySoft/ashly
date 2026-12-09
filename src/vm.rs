@@ -83,6 +83,7 @@ pub(crate) struct Mark {
     stack: usize,
     builders: usize,
     windows: usize,
+    opened: usize,
 }
 
 #[derive(Default)]
@@ -505,7 +506,8 @@ impl Machine {
     fn open(&mut self, tag: Option<Rc<Symbol>>, region: Option<Box<Region>>, target: usize) {
         let (waiting, stack, builders, windows) =
             (self.waiting.len(), self.stack.len(), self.builders.len(), self.windows.len());
-        self.catches.push(Catch { tag, region, mark: Mark { target, waiting, stack, builders, windows } });
+        let mark = Mark { target, waiting, stack, builders, windows, opened: self.opened.len() };
+        self.catches.push(Catch { tag, region, mark });
     }
 
     fn region(&mut self) -> &mut Region {
@@ -540,6 +542,9 @@ impl Machine {
         self.current.pc = catch.target;
         self.cells.truncate(self.current.cells + self.current.code.cells);
         self.forget_kept();
+        if self.opened.len() > catch.opened {
+            self.close_above(catch.opened);
+        }
     }
 
     #[inline]
@@ -603,7 +608,7 @@ impl Interpreter {
         self.machine.current.code = code;
         let raised = budget::tick().err().map(|fault| self.exhausted(1, fault, 0));
         let result = self.attempts(raised);
-        if self.tracing.is_some() {
+        if !self.machine.opened.is_empty() || !self.machine.closed.is_empty() {
             self.trace_ended(result.as_ref().ok());
         }
         let machine = &mut self.machine;
@@ -719,7 +724,7 @@ impl Interpreter {
         self.run(Rc::new(Code::calling(values.collect(), name, at)))
     }
 
-    fn fail(&self, kind: Fault) -> Error {
+    pub(crate) fn fail(&self, kind: Fault) -> Error {
         self.fail_at(kind, self.machine.current.at())
     }
 
@@ -1615,6 +1620,12 @@ impl Interpreter {
             }
             Slow::Try(target) => self.open_try(target)?,
             Slow::Uncatch => drop(m.catches.pop()),
+            Slow::Reach { sticker, tail } => {
+                let source = m.current.at().source;
+                self.reach(sticker, tail, source)?;
+            }
+            Slow::Stick => m.stick(),
+            Slow::Unstick(count) => m.unstick(count),
             Slow::Throw(access) => self.throw(access)?,
             Slow::Region(_) | Slow::Defer | Slow::Leave | Slow::NextDeferred(_) | Slow::Resume => self.deferral(op)?,
             Slow::Dynamic { builtin, count, tail } => self.dispatch(&code.builtins[builtin], count, tail)?,

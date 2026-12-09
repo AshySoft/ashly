@@ -76,6 +76,7 @@ mod spread;
 mod stamps;
 mod standard;
 mod stats;
+mod stickers;
 mod stop;
 mod streams;
 mod strings;

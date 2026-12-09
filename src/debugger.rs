@@ -49,11 +49,16 @@ impl Debugging {
     pub(crate) fn on(&self) -> bool {
         self.on
     }
+
+    pub(crate) fn machines(&self) -> impl Iterator<Item = &Machine> {
+        self.levels.iter().map(|level| &level.machine)
+    }
 }
 
 struct Level {
     machine: Machine,
     error: Error,
+    sticker: Option<usize>,
     resume: Option<Resume>,
     frames: Vec<Stopped>,
     entering: bool,
@@ -86,6 +91,10 @@ impl Interpreter {
 
     pub fn debug_error(&self, level: usize) -> Option<&Error> {
         Some(&self.level(level)?.error)
+    }
+
+    pub fn debug_sticker(&self, level: usize) -> Option<usize> {
+        self.level(level)?.sticker
     }
 
     pub fn debug_frames(&self, level: usize) -> Option<impl ExactSizeIterator<Item = &DebugFrame>> {
@@ -192,15 +201,17 @@ impl Interpreter {
 
     pub(crate) fn stop_at(&mut self, error: Error, resume: Option<Resume>) -> Result<(), Error> {
         self.flush_trace();
+        let sticker = self.take_reached();
         let frames = self.stopped_frames(&error);
         let (machine, entering, tracked) = (mem::take(&mut self.machine), self.entering, self.tracked());
         self.carried.get_mut().pin(error.held());
         let debugging = self.debugging.as_mut().expect("only a debugger stops");
-        debugging.levels.push(Level { machine, error, resume, frames, entering, tracked });
+        debugging.levels.push(Level { machine, error, sticker, resume, frames, entering, tracked });
         let (level, debugger) = (debugging.levels.len(), Rc::clone(&debugging.debugger));
         let restart = debugger(self, level);
         let debugging = self.debugging.as_mut().expect("only a debugger stops");
-        let Level { machine, error, resume, frames, entering, tracked } = debugging.levels.pop().expect(NOT_STOPPED);
+        let Level { machine, error, resume, frames, entering, tracked, .. } =
+            debugging.levels.pop().expect(NOT_STOPPED);
         (self.machine, self.entering) = (machine, entering);
         self.track(tracked);
         self.carried.get_mut().unpin(error.held());
@@ -296,6 +307,7 @@ impl Interpreter {
                 m.cells.truncate(cells);
                 m.cells.resize(cells, None);
                 (m.current.pc, m.current.tail_called) = (0, None);
+                m.close_open(0, None);
                 m.forget(1, None);
                 Ok(())
             }

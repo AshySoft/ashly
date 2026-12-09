@@ -9,7 +9,8 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 
 use ashly::{
-    ErrorKind, HostValue, Inspection, Interpreter, Opens, Origin, Part, Restart, Shown, Signatures, TraceEnd, core_text,
+    ErrorKind, HostValue, Inspection, Interpreter, Opens, Origin, Part, Recorded, Restart, Shown, Signatures, TraceEnd,
+    core_text,
 };
 
 const INTERRUPT: &str = "(:interrupt)";
@@ -84,7 +85,7 @@ pub(crate) fn serve_on(
 impl<W: Write> Server<W> {
     fn serve(&self, interpreter: &mut Interpreter, request: &str) -> io::Result<()> {
         let module = interpreter.prompt_module().to_owned();
-        let (reply, compiled) = answer(interpreter, &self.session, request);
+        let (reply, compiled, armed) = answer(interpreter, &self.session, request);
         interpreter.stop_flag().store(false, Ordering::Relaxed);
         self.waiting.fetch_sub(1, Ordering::Relaxed);
         let mut output = self.output.borrow_mut();
@@ -99,10 +100,19 @@ impl<W: Write> Server<W> {
             });
             send(&mut *output, &format!("(:warnings {id} ({}))", warned.collect::<Vec<_>>().join(" ")))?;
         }
+        if let Some((id, armed)) = armed {
+            let armed: Vec<String> = armed.iter().map(ToString::to_string).collect();
+            send(&mut *output, &format!("(:stickers {id} ({}))", armed.join(" ")))?;
+        }
         send(&mut *output, &reply)
     }
 
     fn debug(&self, interpreter: &mut Interpreter, level: usize) -> Restart {
+        if let Some(sticker) = interpreter.debug_sticker(level)
+            && self.say(&format!("(:sticker-reached {sticker})")).is_err()
+        {
+            self.quitting.set(true);
+        }
         if self.say(&stopped(interpreter, level)).is_err() {
             self.quitting.set(true);
         }
@@ -194,14 +204,33 @@ fn send(output: &mut impl Write, message: &str) -> io::Result<()> {
     output.flush()
 }
 
-fn answer(interpreter: &mut Interpreter, session: &RefCell<Session>, request: &str) -> (String, Compiled) {
+fn answer(interpreter: &mut Interpreter, session: &RefCell<Session>, request: &str) -> (String, Compiled, Armed) {
     let read = interpreter.read(request).unwrap_or_default();
     let parts = read.first().and_then(HostValue::elements).unwrap_or_default();
     let (Some(kind), Some(id)) =
         (parts.first().and_then(HostValue::as_keyword), parts.get(1).and_then(HostValue::as_integer))
     else {
-        return ("(:error -1 \"malformed request\")".to_owned(), None);
+        return ("(:error -1 \"malformed request\")".to_owned(), None, None);
     };
+    let stuck = matches!((kind, parts.len()), ("load", 4) | ("compile" | "inspect", 7));
+    if stuck {
+        match parts.last().and_then(placed) {
+            Some(places) => interpreter.place_stickers(places),
+            None => return (replied(id, None), None, None),
+        }
+    }
+    let parts = if stuck { &parts[..parts.len() - 1] } else { &parts[..] };
+    let (reply, compiled) = answered(interpreter, session, kind, id, parts);
+    (reply, compiled, stuck.then(|| (id, interpreter.armed_stickers())))
+}
+
+fn answered(
+    interpreter: &mut Interpreter,
+    session: &RefCell<Session>,
+    kind: &str,
+    id: i64,
+    parts: &[HostValue],
+) -> (String, Compiled) {
     let mut compiled = None;
     let text = |at: usize| parts.get(at).and_then(|part| part.as_str().map(|text| text.to_owned()));
     let module = text(2).map(|given| named(interpreter, &given));
@@ -291,6 +320,29 @@ fn answer(interpreter: &mut Interpreter, session: &RefCell<Session>, request: &s
             interpreter.clear_trace();
             Some(Ok("()".to_owned()))
         }
+        ("stickers-fetch", 2) => Some(Ok(sticker_counts(interpreter))),
+        ("sticker-recordings", 3) => {
+            let count = interpreter.recording_count();
+            number(2).filter(|&from| from as usize <= count).map(|from| Ok(recording_page(interpreter, from as usize)))
+        }
+        ("sticker-inspect", 3) => number(2)
+            .and_then(|recording| interpreter.recording_value(recording as usize))
+            .map(|value| opened(interpreter, session, &Part::Value(value))),
+        ("stickers-clear", 2) => {
+            interpreter.clear_recordings();
+            Some(Ok("()".to_owned()))
+        }
+        ("stickers-drop", 3) => parts[2].elements().and_then(|numbers| {
+            let numbers: Option<Vec<usize>> =
+                numbers.iter().map(|number| usize::try_from(number.as_integer()?).ok()).collect();
+            interpreter.drop_stickers(&numbers?);
+            Some(Ok("()".to_owned()))
+        }),
+        ("stickers-break", 2) => {
+            let on = !interpreter.breaks_on_stickers();
+            interpreter.break_on_stickers(on);
+            Some(Ok((if on { "t" } else { "()" }).to_owned()))
+        }
         (kind, 2 | 3) if kind.starts_with("inspect-") && !session.borrow().views.is_empty() => {
             inspected(interpreter, &mut session.borrow_mut(), kind, number(2).map(|number| number as usize))
         }
@@ -300,6 +352,44 @@ fn answer(interpreter: &mut Interpreter, session: &RefCell<Session>, request: &s
 }
 
 type Compiled = Option<(i64, String)>;
+
+type Armed = Option<(i64, Vec<usize>)>;
+
+fn placed(stickers: &HostValue) -> Option<Vec<(usize, u32, u32)>> {
+    let stickers = stickers.elements()?;
+    let number = |value: &HostValue| value.as_integer().and_then(|number| u32::try_from(number).ok());
+    let placed = stickers.iter().map(|sticker| match sticker.elements()?.as_slice() {
+        [sticker, line, column] => Some((usize::try_from(sticker.as_integer()?).ok()?, number(line)?, number(column)?)),
+        _ => None,
+    });
+    placed.collect()
+}
+
+fn recorded(recorded: &Recorded) -> String {
+    match recorded {
+        Recorded::Value(text) => quoted(text),
+        Recorded::Left => ":left".to_owned(),
+    }
+}
+
+fn sticker_counts(interpreter: &mut Interpreter) -> String {
+    let counts = interpreter.sticker_counts().into_iter().map(|count| {
+        let newest = count.newest.map_or_else(|| "()".to_owned(), |(at, value)| format!("({at} {})", recorded(&value)));
+        format!("({} {} {newest})", count.sticker, count.count)
+    });
+    format!("({})", counts.collect::<Vec<_>>().join(" "))
+}
+
+fn recording_page(interpreter: &mut Interpreter, from: usize) -> String {
+    let stopped = if interpreter.recording_stopped() { "t" } else { "()" };
+    let recordings = interpreter
+        .recordings(from, PAGE)
+        .into_iter()
+        .enumerate()
+        .map(|(at, recording)| format!("({} {} {})", from + at, recording.sticker, recorded(&recording.recorded)));
+    let left = interpreter.recording_count().saturating_sub(from + PAGE);
+    format!("({stopped} ({}) {left})", recordings.collect::<Vec<_>>().join(" "))
+}
 
 fn replied(id: i64, answered: Option<Result<String, String>>) -> String {
     match answered {
@@ -729,6 +819,73 @@ mod tests {
                 "(:ok 14 (() () () 0))".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn stickers_given_with_a_compile_record_each_value_read_as_recordings_that_open_in_the_inspector() {
+        let answers = served(
+            &[
+                r#"(:compile 1 "user" 1 1 "(fn f (x) (+ x 1))" ((0 1 11) (1 1 7)))"#,
+                r#"(:entry 2 "(list (f 1) (f 2))")"#,
+                "(:stickers-fetch 3)",
+                "(:sticker-recordings 4 0)",
+                "(:sticker-recordings 5 1)",
+                "(:sticker-recordings 6 3)",
+                "(:sticker-inspect 7 1)",
+                "(:sticker-inspect 8 2)",
+                "(:stickers-drop 9 (0))",
+                "(:stickers-fetch 10)",
+                "(:stickers-break 11)",
+                "(:stickers-break 12)",
+                "(:stickers-clear 13)",
+                "(:sticker-recordings 14 0)",
+                r#"(:compile 15 "user" 1 1 "(+ 1 2)" ((0 1)))"#,
+                r#"(:load 16 "src/tests/files/none.ash" ())"#,
+            ],
+            None,
+        );
+        let number = |n: u8| format!(r#"("{n}" ":uint8" (("hexadecimal" "0x{n}" ()) ("binary" "0b{n:b}" ())) 0)"#);
+        assert_eq!(
+            answers,
+            [
+                "(:stickers 1 (0))".to_owned(),
+                r#"(:ok 1 "f")"#.to_owned(),
+                r#"(:ok 2 ("(2 3)" 0))"#.to_owned(),
+                r#"(:ok 3 ((0 2 (1 "3"))))"#.to_owned(),
+                r#"(:ok 4 (() ((0 0 "2") (1 0 "3")) 0))"#.to_owned(),
+                r#"(:ok 5 (() ((1 0 "3")) 0))"#.to_owned(),
+                r#"(:error 6 "malformed request")"#.to_owned(),
+                format!("(:ok 7 {})", number(3)),
+                r#"(:error 8 "malformed request")"#.to_owned(),
+                "(:ok 9 ())".to_owned(),
+                "(:ok 10 ())".to_owned(),
+                "(:ok 11 t)".to_owned(),
+                "(:ok 12 ())".to_owned(),
+                "(:ok 13 ())".to_owned(),
+                "(:ok 14 (() () 0))".to_owned(),
+                r#"(:error 15 "malformed request")"#.to_owned(),
+                "(:stickers 16 ())".to_owned(),
+                r#"(:error 16 "cannot load src/tests/files/none.ash: No such file or directory (os error 2)")"#
+                    .to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_sticker_reached_while_breaking_stops_in_the_debugger_naming_its_sticker() {
+        let answers = debugged(&[
+            ("", r#"(:compile 1 "user" 1 1 "(fn f (x) (+ x 1))" ((4 1 11)))"#),
+            ("", "(:stickers-break 2)"),
+            ("", r#"(:entry 3 "(f 1)")"#),
+            ("(:debug 1", "(:debug-restart 4 1 1)"),
+        ]);
+        assert_eq!(answers[..4], ["(:stickers 1 (4))", r#"(:ok 1 "f")"#, "(:ok 2 t)", "(:sticker-reached 4)"]);
+        assert!(
+            answers[4].starts_with(r#"(:debug 1 "1:11: sticker reached: 4" (("abort" "#)
+                && answers[4].contains(r#"("continue" "Continue from the stop")"#),
+            "{answers:?}"
+        );
+        assert_eq!(answers[5..], ["(:ok 4 ())", "(:debug-end 1)", r#"(:ok 3 ("2" 0))"#]);
     }
 
     #[test]

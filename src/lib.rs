@@ -53,6 +53,7 @@ mod sort;
 mod stack;
 mod stamps;
 mod standard;
+mod stickers;
 mod strings;
 mod system;
 mod table;
@@ -83,6 +84,7 @@ pub use outline::top_level_forms;
 pub use places::{data_dir, module_path};
 pub use printer::Shown;
 pub use standard::{Input, StandardStream, Terminal};
+pub use stickers::{Recorded, StickerCount, StickerRecording};
 pub use tracing::{TraceEnd, TraceEntry};
 
 use std::cell::RefCell;
@@ -148,6 +150,8 @@ pub struct Interpreter {
     fast_depth: usize,
     debugging: Option<Box<debugger::Debugging>>,
     tracing: Option<Box<tracing::Tracing>>,
+    sticking: Option<Box<stickers::Sticking>>,
+    stickers: Option<Box<stickers::Stickers>>,
     core_frames: bool,
     caught_keys: [Value; 9],
     carried: RefCell<Carried>,
@@ -194,6 +198,8 @@ impl Interpreter {
             fast_depth: depth_limit,
             debugging: None,
             tracing: None,
+            sticking: None,
+            stickers: None,
             core_frames: false,
             caught_keys,
             carried: RefCell::default(),
@@ -423,7 +429,21 @@ impl Interpreter {
 
     fn load_read(&mut self, reader: Reader, source: u32, depth: usize) -> Result<Value, Error> {
         let outer = mem::take(&mut self.unit);
+        if depth > 0 {
+            let loaded = self.load_unit(reader.streaming(), source, depth);
+            self.unit = outer;
+            return loaded;
+        }
+        let (reader, stuck) = match self.start_sticking() {
+            Some((places, stuck)) => (reader.marking(places), Some(stuck)),
+            None => (reader, None),
+        };
+        let unstuck = if stuck.is_none() { self.sticking.take() } else { None };
         let loaded = self.load_unit(reader.streaming(), source, depth);
+        match stuck {
+            Some(stuck) => self.end_sticking(stuck),
+            None => self.sticking = unstuck,
+        }
         self.unit = outer;
         loaded
     }
@@ -438,6 +458,11 @@ impl Interpreter {
         loop {
             let _viewing = Viewing::new(Some(self.view(source)));
             let Some((at, form)) = reader.form(&mut self.symbols, &self.modules)? else { break };
+            if depth == 0
+                && let Some(sticking) = &mut self.sticking
+            {
+                sticking.find(reader.found.drain(..), &form);
+            }
             if recording {
                 self.defining.get_or_insert_with(Defining::default).home = error::home(source);
             }

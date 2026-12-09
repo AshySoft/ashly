@@ -123,7 +123,7 @@ impl Liveness {
                 join(live, after);
                 self.node(handler, live);
             }
-            Kind::Const(_, value) => self.node(value, live),
+            Kind::Const(_, value) | Kind::Sticker(_, value) => self.node(value, live),
             Kind::Call(_, arguments) => self.body(arguments, live),
             Kind::Spread(_, arguments) => {
                 for (argument, _) in arguments.iter().rev() {

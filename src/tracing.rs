@@ -37,14 +37,17 @@ enum End {
 
 pub(crate) struct Open {
     pub(crate) depth: usize,
-    entry: usize,
-    epoch: u64,
+    pub(crate) opened: Opened,
 }
 
-pub(crate) struct Closed {
-    entry: usize,
-    epoch: u64,
-    value: Option<Value>,
+pub(crate) enum Opened {
+    Call { entry: usize, epoch: u64 },
+    Form { sticker: Option<usize>, source: u32, tail: bool },
+}
+
+pub(crate) enum Closed {
+    Call { entry: usize, epoch: u64, value: Option<Value> },
+    Form { sticker: usize, source: u32, value: Option<Value> },
 }
 
 pub struct TraceEntry {
@@ -63,8 +66,28 @@ pub enum TraceEnd {
 impl Machine {
     pub(crate) fn close_open(&mut self, depth: usize, returned: Option<&Value>) {
         while let Some(open) = self.opened.pop_if(|open| open.depth >= depth) {
-            let value = returned.filter(|_| open.depth == depth).cloned();
-            self.closed.push(Closed { entry: open.entry, epoch: open.epoch, value });
+            let returned = returned.filter(|_| open.depth == depth);
+            let returned = returned.filter(|_| !matches!(open.opened, Opened::Form { tail: false, .. }));
+            self.close(&open, returned);
+        }
+    }
+
+    pub(crate) fn close_above(&mut self, count: usize) {
+        while self.opened.len() > count {
+            let open = self.opened.pop().expect("an open call or form is above the count");
+            self.close(&open, None);
+        }
+        self.rewatch();
+    }
+
+    pub(crate) fn close(&mut self, open: &Open, value: Option<&Value>) {
+        let value = value.cloned();
+        match open.opened {
+            Opened::Call { entry, epoch } => self.closed.push(Closed::Call { entry, epoch, value }),
+            Opened::Form { sticker: Some(sticker), source, .. } => {
+                self.closed.push(Closed::Form { sticker, source, value });
+            }
+            Opened::Form { sticker: None, .. } => {}
         }
     }
 }
@@ -166,12 +189,16 @@ impl Interpreter {
         let tracing = self.tracing.as_mut().expect("a traced function is traced");
         let m = &mut self.machine;
         let depth = m.waiting.len() + usize::from(!tail);
-        let below = m.opened.iter().rev().find(|open| open.depth < depth);
-        let parent = below.filter(|open| open.epoch == tracing.epoch).map(|open| open.entry);
+        let mut calls = m.opened.iter().rev().filter_map(|open| match open.opened {
+            Opened::Call { entry, epoch } => Some((open.depth, entry, epoch)),
+            Opened::Form { .. } => None,
+        });
+        let below = calls.find(|&(below, ..)| below < depth);
+        let parent = below.filter(|&(_, _, epoch)| epoch == tracing.epoch).map(|(_, entry, _)| entry);
         let arguments = m.stack[m.stack.len() - count..m.stack.len()].into();
         let entry = tracing.entries.len();
         tracing.entries.push(Entry { code: Rc::clone(code), arguments, parent, end: End::Running });
-        m.opened.push(Open { depth, entry, epoch: tracing.epoch });
+        m.opened.push(Open { depth, opened: Opened::Call { entry, epoch: tracing.epoch } });
         m.rewatch();
     }
 
@@ -181,11 +208,19 @@ impl Interpreter {
     }
 
     pub(crate) fn flush_trace(&mut self) {
-        let closed = mem::take(&mut self.machine.closed);
-        let Some(tracing) = &mut self.tracing else { return };
-        for Closed { entry, epoch, value } in closed {
-            if epoch == tracing.epoch {
-                tracing.entries[entry].end = value.map_or(End::Left, End::Returned);
+        if self.machine.closed.is_empty() {
+            return;
+        }
+        for closed in mem::take(&mut self.machine.closed) {
+            match closed {
+                Closed::Call { entry, epoch, value } => {
+                    if let Some(tracing) = &mut self.tracing
+                        && epoch == tracing.epoch
+                    {
+                        tracing.entries[entry].end = value.map_or(End::Left, End::Returned);
+                    }
+                }
+                Closed::Form { sticker, source, value } => self.record_closed(sticker, source, value),
             }
         }
     }

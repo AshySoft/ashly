@@ -176,6 +176,9 @@ pub(crate) enum Slow {
     Match { required: usize, tail: Tail, called: bool, vector: bool },
     MatchTable { keys: usize, count: usize, called: bool },
     EndKeys,
+    Reach { sticker: usize, tail: bool },
+    Stick,
+    Unstick(usize),
 }
 
 #[derive(Default)]
@@ -590,6 +593,9 @@ impl Code {
             }
             Slow::MatchTable { count, .. } => format!("match-table {count}"),
             Slow::EndKeys => "end-keys".to_owned(),
+            Slow::Reach { sticker, tail: is_tail } => format!("reach {sticker}{}", tail(is_tail)),
+            Slow::Stick => "stick".to_owned(),
+            Slow::Unstick(count) => format!("unstick {count}"),
         }
     }
 }

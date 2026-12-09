@@ -1,11 +1,13 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::ptr;
 
 use crate::error::{Error, Fault, PROMPT, Position, home};
 use crate::files::Module;
 use crate::modules;
 use crate::numbers::read;
 use crate::printer::culprit;
+use crate::stickers::{Found, Places, shared};
 use crate::table::Table;
 use crate::value::{Float, Float32, Spot, Symbol, Symbols, Value};
 use crate::vector::literal;
@@ -31,6 +33,8 @@ pub(crate) struct Reader<'a> {
     streams: bool,
     whole: bool,
     pub(crate) prefixes: HashSet<String>,
+    places: Places,
+    pub(crate) found: Vec<Found>,
 }
 
 struct Open {
@@ -38,6 +42,7 @@ struct Open {
     depth: usize,
     backquotes: usize,
     kind: Kind,
+    marked: Vec<(usize, usize)>,
 }
 
 enum Kind {
@@ -56,8 +61,24 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn starting(text: &'a str, position: Position) -> Self {
-        let prefixes = HashSet::new();
-        Self { text, offset: 0, position, open: Vec::new(), history: false, streams: false, whole: false, prefixes }
+        Self {
+            text,
+            offset: 0,
+            position,
+            open: Vec::new(),
+            history: false,
+            streams: false,
+            whole: false,
+            prefixes: HashSet::new(),
+            places: Places::new(),
+            found: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn marking(mut self, places: Places) -> Self {
+        self.places = places;
+        self
     }
 
     #[must_use]
@@ -200,7 +221,7 @@ impl<'a> Reader<'a> {
             | Kind::Vector(_)
             | Kind::Quote { .. } => (depth + 1, backquotes),
         };
-        self.open.push(Open { at, depth, backquotes, kind });
+        self.open.push(Open { at, depth, backquotes, kind, marked: Vec::new() });
         Ok(())
     }
 
@@ -215,7 +236,11 @@ impl<'a> Reader<'a> {
         let closed = match (self.open.pop(), closer) {
             (Some(Open { kind: Kind::Begin { delivered: true, .. }, .. }), ')') => return Ok(None),
             (Some(Open { at, kind: Kind::Begin { head, .. }, .. }), ')') => Ok((list(vec![head], at), at)),
-            (Some(Open { at, kind: Kind::List(items), .. }), ')') => Ok((list(items, at), at)),
+            (Some(Open { at, kind: Kind::List(items), marked, .. }), ')') => {
+                let list = list(items, at);
+                self.found_in(&list, marked);
+                Ok((list, at))
+            }
             (Some(Open { at, kind: Kind::Vector(parts), .. }), ']') => Ok((Value::vector(literal(parts, at)), at)),
             (Some(Open { kind: Kind::Table { key: Some((key, at)), .. }, .. }), '}') => {
                 Err(Fault::NoKeyValue(culprit(key)).read_at(at))
@@ -236,6 +261,9 @@ impl<'a> Reader<'a> {
                 let open = self.open.last_mut().expect("a begin opens in a list");
                 open.kind = Kind::Begin { head: value, delivered: false };
                 return Ok(None);
+            }
+            if !self.places.is_empty() {
+                self.mark(&value, here);
             }
             (value, here) = match self.open.last_mut() {
                 None => return Ok(Some((None, value))),
@@ -271,6 +299,33 @@ impl<'a> Reader<'a> {
                 Some(Open { at, kind: Kind::Comma { prefix }, .. }) => (Value::marker(value, *prefix == ",@"), *at),
             };
             self.open.pop();
+        }
+    }
+
+    fn mark(&mut self, value: &Value, here: Position) {
+        let Some(&number) = self.places.get(&(here.line, here.column)) else { return };
+        if let Some(shared) = shared(value) {
+            self.found.push(Found::Shared(shared, number));
+            return;
+        }
+        match self.open.last_mut() {
+            None | Some(Open { kind: Kind::Begin { .. }, .. }) => self.found.push(Found::Top(number)),
+            Some(Open { kind: Kind::List(items), marked, .. }) => marked.push((items.len(), number)),
+            Some(_) => {}
+        }
+    }
+
+    fn found_in(&mut self, list: &Value, marked: Vec<(usize, usize)>) {
+        for (index, number) in marked {
+            let mut rest = list;
+            for _ in 0..index {
+                if let Value::Cons(cell) = rest {
+                    rest = &cell.rest;
+                }
+            }
+            if let Value::Cons(cell) = rest {
+                self.found.push(Found::Slot(ptr::from_ref(&cell.first), number));
+            }
         }
     }
 

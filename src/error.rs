@@ -283,6 +283,7 @@ pub(crate) enum Fault {
     GivenTwice(Culprit),
     RecursionTooDeep(usize),
     Stopped,
+    StickerReached(usize),
     OutOfSteps,
     OutOfTime,
     BlockExited(Culprit),
@@ -619,7 +620,7 @@ impl Fault {
             | Self::Program(..)
             | Self::ExitedWith(..)
             | Self::NoInput => ErrorKind::System,
-            Self::Stopped | Self::Exit(_) => ErrorKind::Stopped,
+            Self::Stopped | Self::StickerReached(_) | Self::Exit(_) => ErrorKind::Stopped,
             Self::OutOfSteps | Self::OutOfTime => ErrorKind::Budget,
             Self::InField(fault, _) => fault.kind(),
             Self::Signaled(kind, ..) => *kind,
@@ -924,6 +925,7 @@ impl Display for Fault {
             Self::GivenTwice(keyword) => write!(f, "given twice: {keyword}"),
             Self::RecursionTooDeep(limit) => write!(f, "recursion deeper than {}", grouped(*limit)),
             Self::Stopped => f.write_str("stopped"),
+            Self::StickerReached(sticker) => write!(f, "sticker reached: {sticker}"),
             Self::OutOfSteps => f.write_str("out of steps"),
             Self::OutOfTime => f.write_str("out of time"),
             Self::Exit(status) => write!(f, "exited with status {status}"),

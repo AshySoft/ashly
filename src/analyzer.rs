@@ -87,6 +87,7 @@ pub(crate) enum Kind {
     Missing(Symbol),
     Path(Box<Path>),
     Make(Box<Make>),
+    Sticker(usize, Box<Node>),
 }
 
 pub(crate) type Dead = RefCell<Vec<(Vec<Rc<Local>>, Vec<Rc<Local>>)>>;
@@ -282,6 +283,7 @@ pub(crate) struct Analyzer<'a> {
     trusted: Vec<HashSet<*const ()>>,
     watched: Vec<Rc<Watched>>,
     writing: bool,
+    marked: Option<usize>,
 }
 
 impl Shape {
@@ -311,6 +313,7 @@ impl<'a> Analyzer<'a> {
             trusted: Vec::new(),
             watched: Vec::new(),
             writing: false,
+            marked: None,
         }
     }
 
@@ -318,12 +321,19 @@ impl<'a> Analyzer<'a> {
         let at = self.place(form, at);
         let Value::Cons(cell) = form else { return self.run(form, at) };
         if let Some(expansion) = self.expand(cell, at)? {
+            if self.marked.is_none() {
+                self.marked = self.interpreter.sticker_at(form);
+            }
             let value = self.top_level(&expansion, at)?;
             self.leave_expansion();
             return Ok(value);
         }
         let Value::Symbol(operator) = &cell.first else { return self.run(form, at) };
-        match self.special_form(cell, operator) {
+        let special = self.special_form(cell, operator);
+        if matches!(special, Some("begin" | "require" | "shadow" | "export")) {
+            self.marked = None;
+        }
+        match special {
             Some("begin") => self.forms(cell, at),
             Some("require") => self.require(cell, at),
             Some("shadow") => self.shadow(cell, at),
@@ -439,7 +449,13 @@ impl<'a> Analyzer<'a> {
 
     fn run(&mut self, form: &Value, at: Position) -> Analysis<Value> {
         self.interpreter.unit.begun = true;
-        let node = self.form(form, at, Place::TopLevel)?;
+        let mut node = self.form(form, at, Place::TopLevel)?;
+        if let Some(sticker) = self.marked.take()
+            && let Some(sticking) = &mut self.interpreter.sticking
+        {
+            node = sticking.wrap(sticker, node);
+        }
+        self.interpreter.arm_wrapped();
         for watched in mem::take(&mut self.watched) {
             if !watched.used.get() {
                 self.interpreter.warn_at(watched.at, &Lint::UnusedLocal(culprit(&watched.name)));
@@ -455,6 +471,13 @@ impl<'a> Analyzer<'a> {
     }
 
     fn form(&mut self, form: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
+        let Some(sticker) = self.interpreter.sticker_at(form) else { return self.unmarked(form, at, place) };
+        let node = self.unmarked(form, at, place)?;
+        let sticking = self.interpreter.sticking.as_mut().expect("a marked form is read with stickers");
+        Ok(sticking.wrap(sticker, node))
+    }
+
+    fn unmarked(&mut self, form: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
         let at = self.place(form, at);
         budget::spend(1).map_err(|fault| Box::new(fault.at(at)))?;
         let cell = match form {

@@ -109,6 +109,7 @@ impl Interpreter {
 pub(crate) fn leaves(node: &Node) -> bool {
     match &node.kind {
         Kind::Return(..) => true,
+        Kind::Sticker(_, inner) => leaves(inner),
         Kind::Call(callee, _) | Kind::Spread(callee, _) => callee.is_error(),
         Kind::Begin(body) | Kind::Region(body) | Kind::Let(_, body) | Kind::Flet(_, _, body) => {
             body.last().is_some_and(leaves)
@@ -125,6 +126,7 @@ pub(crate) fn leaves(node: &Node) -> bool {
 pub(crate) fn defines(node: &Node) -> bool {
     match &node.kind {
         Kind::Fn(..) | Kind::Macro(..) | Kind::Method(_) | Kind::Const(..) => true,
+        Kind::Sticker(_, inner) => defines(inner),
         Kind::Begin(body) | Kind::Region(body) | Kind::Let(_, body) | Kind::Flet(_, _, body) => {
             body.iter().any(defines)
         }

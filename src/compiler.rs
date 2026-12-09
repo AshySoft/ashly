@@ -39,6 +39,7 @@ struct Exit {
     depth: usize,
     builders: usize,
     windows: usize,
+    stickers: usize,
     tail: bool,
     jumps: Vec<usize>,
 }
@@ -51,6 +52,7 @@ struct State {
     depth: usize,
     builders: usize,
     windows: usize,
+    stickers: usize,
     label: usize,
     exits: Vec<Exit>,
     holders: Vec<Rc<Local>>,
@@ -101,6 +103,7 @@ impl State {
             depth: 0,
             builders: 0,
             windows: 0,
+            stickers: 0,
             label: 0,
             exits: Vec::new(),
             holders: Vec::new(),
@@ -761,7 +764,21 @@ impl<'a> Compiler<'a> {
             Kind::Path(path) => self.path(path, at),
             Kind::Missing(keyword) => self.missing(keyword, at),
             Kind::Template(template) => self.build(template, at),
+            Kind::Sticker(sticker, inner) => self.stick(*sticker, inner, tail, at),
         }
+    }
+
+    fn stick(&mut self, sticker: usize, inner: &Node, tail: bool, at: Position) {
+        let tail = tail && !escapes(inner, &mut Vec::new());
+        self.emit(Slow::Reach { sticker, tail }, at);
+        if tail {
+            self.node(inner, true);
+            return;
+        }
+        self.state().stickers += 1;
+        self.node(inner, false);
+        self.state().stickers -= 1;
+        self.emit(Slow::Stick, at);
     }
 
     fn method(&mut self, method: &Method, at: Position) {
@@ -1262,9 +1279,9 @@ impl<'a> Compiler<'a> {
         });
         let tail = tail && catch.is_none();
         let state = self.state();
-        let (depth, builders, windows) = (state.depth, state.builders, state.windows);
-        let exit =
-            Exit { block: Some(Rc::clone(block)), region: false, depth, builders, windows, tail, jumps: Vec::new() };
+        let (depth, builders, windows, stickers) = (state.depth, state.builders, state.windows, state.stickers);
+        let block = Some(Rc::clone(block));
+        let exit = Exit { block, region: false, depth, builders, windows, stickers, tail, jumps: Vec::new() };
         state.exits.push(exit);
         self.body(body, tail);
         let exit = self.state().exits.pop().expect("a block is open");
@@ -1307,6 +1324,7 @@ impl<'a> Compiler<'a> {
         let values = depth - state.exits[exit].depth;
         let builders = state.builders - state.exits[exit].builders;
         let windows = state.windows - state.exits[exit].windows;
+        let stickers = state.stickers - state.exits[exit].stickers;
         if state.exits[exit].tail && caught == 0 && builders == 0 && windows == 0 {
             self.node(value, true);
             self.emit(Slow::Return, at);
@@ -1314,6 +1332,9 @@ impl<'a> Compiler<'a> {
             return;
         }
         self.node(value, false);
+        if stickers > 0 {
+            self.emit(Slow::Unstick(stickers), at);
+        }
         for _ in 0..caught {
             self.emit(Slow::Uncatch, at);
         }
@@ -1332,8 +1353,10 @@ impl<'a> Compiler<'a> {
     fn region(&mut self, body: &[Node], at: Position) {
         let open = self.emit(Slow::Region(0), at);
         let state = self.state();
-        let (depth, builders, windows) = (state.depth, state.builders, state.windows);
-        state.exits.push(Exit { block: None, region: true, depth, builders, windows, tail: false, jumps: Vec::new() });
+        let (depth, builders, windows, stickers) = (state.depth, state.builders, state.windows, state.stickers);
+        let exit =
+            Exit { block: None, region: true, depth, builders, windows, stickers, tail: false, jumps: Vec::new() };
+        state.exits.push(exit);
         self.body(body, false);
         self.state().exits.pop();
         self.emit(Slow::Leave, at);
@@ -1355,9 +1378,9 @@ impl<'a> Compiler<'a> {
         self.node(handler, false);
         let catch = self.emit(Slow::Try(0), at);
         let state = self.state();
-        let (builders, windows) = (state.builders, state.windows);
-        let exit =
-            Exit { block: None, region: false, depth: depth + 1, builders, windows, tail: false, jumps: Vec::new() };
+        let (builders, windows, stickers) = (state.builders, state.windows, state.stickers);
+        let (region, tail_exit, jumps) = (false, false, Vec::new());
+        let exit = Exit { block: None, region, depth: depth + 1, builders, windows, stickers, tail: tail_exit, jumps };
         state.exits.push(exit);
         self.node(form, false);
         self.state().exits.pop();
@@ -1540,6 +1563,74 @@ impl<'a> Compiler<'a> {
         for part in parts {
             self.fill(part, at);
         }
+    }
+}
+
+fn escapes(node: &Node, inside: &mut Vec<*const Block>) -> bool {
+    let any = |nodes: &[Node], inside: &mut Vec<*const Block>| nodes.iter().any(|node| escapes(node, inside));
+    match &node.kind {
+        Kind::Constant(_)
+        | Kind::Local(..)
+        | Kind::Lambda(_)
+        | Kind::Member(..)
+        | Kind::Defer(_)
+        | Kind::Fn(..)
+        | Kind::Macro(..)
+        | Kind::Method(_)
+        | Kind::Missing(_) => false,
+        Kind::Return(block, value) => !inside.contains(&Rc::as_ptr(block)) || escapes(value, inside),
+        Kind::Block(block, body) => {
+            inside.push(Rc::as_ptr(block));
+            let escaping = any(body, inside);
+            inside.pop();
+            escaping
+        }
+        Kind::If(nodes, _)
+        | Kind::Begin(nodes)
+        | Kind::Region(nodes)
+        | Kind::Flet(_, _, nodes)
+        | Kind::Call(_, nodes)
+        | Kind::Table(_, nodes)
+        | Kind::Record(_, nodes) => any(nodes, inside),
+        Kind::Case(key, clauses) => escapes(key, inside) || clauses.iter().any(|(_, body)| any(body, inside)),
+        Kind::Set(pairs) => pairs.iter().any(|(_, value)| escapes(value, inside)),
+        Kind::Let(bindings, body) => {
+            bindings.iter().any(|binding| escapes(&binding.value, inside) || target_escapes(&binding.target, inside))
+                || any(body, inside)
+        }
+        Kind::For(binding, body) => {
+            escapes(&binding.value, inside) || target_escapes(&binding.target, inside) || any(body, inside)
+        }
+        Kind::While(test, body) => escapes(test, inside) || any(body, inside),
+        Kind::Try(form, handler) => escapes(form, inside) || escapes(handler, inside),
+        Kind::Const(_, value) | Kind::Sticker(_, value) => escapes(value, inside),
+        Kind::Spread(_, arguments) => arguments.iter().any(|(argument, _)| escapes(argument, inside)),
+        Kind::Make(make) => any(&make.values, inside),
+        Kind::Path(path) => escapes(&path.base, inside) || escapes(&path.key, inside),
+        Kind::Template(template) => template_escapes(template, inside),
+    }
+}
+
+fn target_escapes(target: &Target, inside: &mut Vec<*const Block>) -> bool {
+    match target {
+        Target::Name(_) => false,
+        Target::List(parameters) | Target::Vector(parameters) => {
+            parameters.required.iter().any(|target| target_escapes(target, inside))
+                || parameters.keys.iter().any(|key| escapes(&key.default, inside))
+        }
+        Target::Table(keyed) => keyed.targets.iter().any(|target| target_escapes(target, inside)),
+    }
+}
+
+fn template_escapes(template: &Template, inside: &mut Vec<*const Block>) -> bool {
+    match template {
+        Template::Constant(_) => false,
+        Template::Unquote(node) | Template::Splice(node) => escapes(node, inside),
+        Template::List(templates, _)
+        | Template::Vector(templates)
+        | Template::Set(templates)
+        | Template::Table(_, templates) => templates.iter().any(|template| template_escapes(template, inside)),
+        Template::Marker(template, _) => template_escapes(template, inside),
     }
 }
 
