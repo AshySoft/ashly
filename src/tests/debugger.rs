@@ -80,6 +80,22 @@ fn an_error_no_try_catches_stops_with_each_frame_called_with_its_arguments() {
 }
 
 #[test]
+fn a_stopped_error_names_its_place_in_its_file_as_the_error_it_ends_as_does() {
+    let mut interpreter = interpreter();
+    let shown = Rc::new(RefCell::new(String::new()));
+    let logged = Rc::clone(&shown);
+    interpreter.debug(move |interpreter, level| {
+        let error = interpreter.debug_error(level).map(ToString::to_string).unwrap_or_default();
+        *logged.borrow_mut() = error.lines().next().unwrap_or_default().to_owned();
+        Restart::Abort
+    });
+    let ended = interpreter.load_file("src/tests/files/stopped.ash", &format!("{FIRST}(g 5)"));
+    let ended = ended.map_err(|error| error.to_string().lines().next().unwrap_or_default().to_owned());
+    assert_eq!(*shown.borrow(), "src/tests/files/stopped.ash:1:11: not of type :list: 5");
+    assert_eq!(ended.err().as_deref(), Some(shown.borrow().as_str()));
+}
+
+#[test]
 fn an_error_a_try_catches_never_stops() {
     let mut session = debugged(Vec::new());
     assert_eq!(session.load(&format!("{FIRST}(try (g 5) (fn (e k) k))")), "=> :type");

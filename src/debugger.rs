@@ -200,6 +200,7 @@ impl Interpreter {
     }
 
     pub(crate) fn stop_at(&mut self, error: Error, resume: Option<Resume>) -> Result<(), Error> {
+        let error = error.placed(&self.paths);
         self.flush_trace();
         let sticker = self.take_reached();
         let frames = self.stopped_frames(&error);
