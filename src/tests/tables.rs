@@ -180,6 +180,22 @@ fn a_large_table_is_gone_over_in_the_order_its_keys_were_added() {
 }
 
 #[test]
+fn a_walk_goes_over_each_of_sixteen_entries_when_its_body_grows_the_table_or_set_past_sixteen() {
+    let numbers: Vec<String> = (0..16).map(|n| n.to_string()).collect();
+    let pairs: Vec<String> = numbers.iter().map(|n| format!("{n} {n}")).collect();
+    let table = format!(
+        "(let ((t {{{}}}) (seen ())) (for ((k v) t) (set seen (cons k seen)) (set t (put t (+ k 100) k))) (list (length (reverse seen)) (length t)))",
+        pairs.join(" ")
+    );
+    assert_eq!(load(&table), "(16 32)");
+    let set = format!(
+        "(let ((s #{{{}}}) (seen ())) (for (m s) (set seen (cons m seen)) (if (= m 4) (begin (set s (append s 100)) (set s (without s 3))) ())) (reverse seen))",
+        numbers.join(" ")
+    );
+    assert_eq!(load(&set), format!("({})", numbers.join(" ")));
+}
+
+#[test]
 fn a_long_chain_of_tables_drops_prints_and_compares_without_exhausting_the_stack() {
     let build = format!("(fn build (n t) (if (= n 0) t (build (- n 1) (table :a (list t))))) (build {LONG} 1)");
     assert!(load(&build).starts_with("{:a ({:a ({:a "));
