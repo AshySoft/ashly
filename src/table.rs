@@ -52,6 +52,12 @@ pub(crate) enum Slot {
     Node(Rc<Node>),
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Order {
+    Flat(usize),
+    Added(u64),
+}
+
 #[derive(Clone)]
 pub(crate) struct Entry {
     pub(crate) key: Value,
@@ -187,17 +193,26 @@ impl Table {
         })
     }
 
-    pub(crate) fn held(&self, key: &Value) -> Option<(&Value, &Value, u64)> {
+    pub(crate) fn held(&self, key: &Value) -> Option<(&Value, &Value, Order)> {
         match &self.body {
-            Body::Flat(pairs) => place(pairs, key).map(|at| (&pairs[at].0, &pairs[at].1, at as u64)),
-            Body::Trie(trie) => trie.entry(key, key_hash(key)).map(|entry| (&entry.key, &entry.value, entry.order)),
+            Body::Flat(pairs) => place(pairs, key).map(|at| (&pairs[at].0, &pairs[at].1, Order::Flat(at))),
+            Body::Trie(trie) => {
+                trie.entry(key, key_hash(key)).map(|entry| (&entry.key, &entry.value, Order::Added(entry.order)))
+            }
         }
     }
 
-    pub(crate) fn restore(&mut self, key: Value, value: Value, order: u64) {
-        match &mut self.body {
-            Body::Flat(pairs) => pairs.insert(usize::try_from(order).expect("a flat table's place"), (key, value)),
-            Body::Trie(trie) => trie.restore(key, value, order),
+    pub(crate) fn restore(&mut self, key: Value, value: Value, order: Order) {
+        match (&mut self.body, order) {
+            (Body::Flat(pairs), Order::Flat(at)) => pairs.insert(at, (key, value)),
+            (Body::Trie(trie), Order::Added(order)) => trie.restore(key, value, order),
+            (Body::Trie(trie), Order::Flat(at)) => {
+                let mut pairs: Vec<(Value, Value)> =
+                    trie.entries().into_iter().map(|entry| (entry.key.clone(), entry.value.clone())).collect();
+                pairs.insert(at, (key, value));
+                self.body = Body::Flat(pairs);
+            }
+            (Body::Flat(_), Order::Added(_)) => unreachable!("a table records nothing as a trie before it grows one"),
         }
     }
 

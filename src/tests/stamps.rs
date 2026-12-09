@@ -284,6 +284,20 @@ fn an_older_version_of_a_set_keeps_the_member_it_held_when_an_equal_one_is_taken
 }
 
 #[test]
+fn an_older_version_of_a_set_keeps_its_order_when_a_newer_one_grows_past_sixteen_members() {
+    let older = |dropped| {
+        load(&format!(
+            "(let ((old (collect (range 0 15) :as #{{}})) (fewer (without old {dropped})) (more (append fewer 100)))
+               (append more 101)
+               (collect old))"
+        ))
+    };
+    for dropped in 0..16 {
+        assert_eq!(older(dropped), "(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)", "{dropped}");
+    }
+}
+
+#[test]
 fn a_change_through_an_older_version_copies_that_version_and_leaves_the_newest_alone() {
     assert_eq!(
         load("(let ((old [:a :b :c]) (new (put old 0 'n)) (other (put old 2 'o))) (list old new other))"),

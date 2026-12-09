@@ -9,7 +9,7 @@ use crate::builtins::equal_atoms;
 use crate::error::Fault;
 use crate::made::{Made, made};
 use crate::printer::culprit;
-use crate::table::{Table, key_hash};
+use crate::table::{Order, Table, key_hash};
 use crate::value::{Pending, Value, dismantle, set_aside};
 use crate::vector::{Item, Vector};
 
@@ -52,7 +52,7 @@ pub(crate) enum Old {
 pub(crate) enum Undo {
     Element(usize, Old),
     Key(Value, Option<Value>),
-    Removed(Value, Value, u64),
+    Removed(Value, Value, Order),
     Grew(usize),
 }
 
