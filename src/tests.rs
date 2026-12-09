@@ -59,6 +59,7 @@ mod patterns;
 mod printer;
 mod printing_symbols;
 mod process;
+mod profile;
 mod property;
 mod put;
 mod random;

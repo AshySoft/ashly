@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use crate::builtins::equal_atoms;
 use crate::error::Fault;
+use crate::made::Made;
 use crate::mappings::changed;
 use crate::printer::culprit;
 use crate::stamps::{Stamped, View};
@@ -40,13 +41,13 @@ type Set = Rc<Stamped<Table>>;
 
 pub(crate) fn add_all(stamp: &mut u32, set: &mut Set, members: &[Value]) -> Result<(), Fault> {
     check(members)?;
-    let mut set = changed(stamp, set, members.len());
+    let mut set = changed(stamp, set, members.len(), Made::Set);
     members.iter().try_for_each(|member| set.add(member.clone()))
 }
 
 pub(crate) fn unite(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Result<(), Fault> {
     let others = all(others)?;
-    let mut set = changed(stamp, set, others.iter().map(|other| other.length()).sum());
+    let mut set = changed(stamp, set, others.iter().map(|other| other.length()).sum(), Made::Set);
     for other in others {
         for member in other.keys() {
             set.add(member.clone())?;
@@ -60,7 +61,7 @@ pub(crate) fn intersect(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Res
     if others.is_empty() {
         return Ok(());
     }
-    changed(stamp, set, 0).retain(|member| others.iter().all(|other| other.holds(member).unwrap_or(false)));
+    changed(stamp, set, 0, Made::Set).retain(|member| others.iter().all(|other| other.holds(member).unwrap_or(false)));
     Ok(())
 }
 
@@ -69,22 +70,22 @@ pub(crate) fn subtract(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Resu
     if others.is_empty() {
         return Ok(());
     }
-    changed(stamp, set, 0).retain(|member| !others.iter().any(|other| other.holds(member).unwrap_or(false)));
+    changed(stamp, set, 0, Made::Set).retain(|member| !others.iter().any(|other| other.holds(member).unwrap_or(false)));
     Ok(())
 }
 
 pub(crate) fn drop_members(stamp: &mut u32, set: &mut Set, members: &[Value]) -> Result<(), Fault> {
     check(members)?;
     if let [member] = members {
-        return Stamped::<Table>::remove(stamp, set, member);
+        return Stamped::<Table>::remove(stamp, set, member, Made::Set);
     }
-    let mut set = changed(stamp, set, 0);
+    let mut set = changed(stamp, set, 0, Made::Set);
     members.iter().try_for_each(|member| set.remove(member))
 }
 
 pub(crate) fn keep_members(stamp: &mut u32, set: &mut Set, members: &[Value]) -> Result<(), Fault> {
     check(members)?;
-    changed(stamp, set, 0).retain(|member| members.iter().any(|kept| equal_atoms(kept, member)));
+    changed(stamp, set, 0, Made::Set).retain(|member| members.iter().any(|kept| equal_atoms(kept, member)));
     Ok(())
 }
 

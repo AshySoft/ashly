@@ -13,6 +13,7 @@ use crate::builtins::truth;
 use crate::embedding::Hosts;
 use crate::error::Fault;
 use crate::grants::{Access as Grant, Follow, Reach};
+use crate::made::{Made, made};
 use crate::numbers::whole;
 use crate::places::{self, ModulePath};
 use crate::printer::{controls_escaped, culprit};
@@ -216,6 +217,7 @@ impl Outside {
         } else {
             let mut fresh = Vector::zeroed(Element::Uint8, length);
             read_into(file, fresh.leaves_mut(), start).map(|()| {
+                made(Made::Vector);
                 *vector = Stamped::new(fresh);
                 *stamp = 0;
             })

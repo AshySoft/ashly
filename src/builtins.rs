@@ -17,6 +17,7 @@ use crate::error::{self, ErrorKind, Fault, home};
 use crate::formats::Format;
 use crate::http::Http;
 use crate::lanes::{self, rows};
+use crate::made;
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
 use crate::modules;
 use crate::net::Net;
@@ -1305,7 +1306,7 @@ pub(crate) fn put_nth(list: &mut Value, index: &Value, value: &Value) -> Result<
 
 pub(crate) fn cell_of(list: &mut Value) -> &mut Cons {
     let Value::Cons(cell) = list else { unreachable!("an element was found in its cell") };
-    let cell = Rc::make_mut(cell);
+    let cell = made::owned(cell, made::Made::List);
     cell.spot = Spot::Nowhere;
     cell
 }
@@ -1516,6 +1517,7 @@ fn generator_of(function: &Rc<Function>) -> Result<Value, Fault> {
     if !takes {
         return Err(Fault::NotOneArgument(culprit(Value::Function(Rc::clone(function)))));
     }
+    made::made(made::Made::Stream);
     Ok(Value::Function(Rc::new(Function {
         code: Rc::clone(&function.code),
         env: function.env.clone(),
@@ -1527,6 +1529,7 @@ fn generator_of(function: &Rc<Function>) -> Result<Value, Fault> {
 fn walker(series: &Value, fallback: &Value) -> Result<Value, Fault> {
     let Value::Function(fallback) = fallback else { unreachable!("core gives a walker its fallback function") };
     let runs = Runs::Walk(RefCell::new(start(series.clone())?));
+    made::made(made::Made::Stream);
     Ok(Value::Function(Rc::new(Function { code: Rc::clone(&fallback.code), env: None, generator: true, runs })))
 }
 

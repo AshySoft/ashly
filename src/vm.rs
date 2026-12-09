@@ -15,6 +15,7 @@ use crate::code::{
     Access, Code, Env, Holder, Make, MethodCode, Op, Role, Row, Side, Site, Slot, Slow, Tail, Update, Upvalue, Within,
 };
 use crate::error::{self, Data, Error, ErrorKind, Fault, HOST_CALL, Position, TOP_LEVEL, framed, home, located};
+use crate::made::{self, Made, made};
 use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
 use crate::modules;
@@ -56,6 +57,7 @@ pub(crate) struct Machine {
     pub(crate) kept_values: Vec<Value>,
     pub(crate) resume: Option<Resume>,
     pub(crate) watched: usize,
+    pub(crate) profiling: bool,
     pub(crate) opened: Vec<Open>,
     pub(crate) closed: Vec<Closed>,
 }
@@ -493,6 +495,7 @@ impl Machine {
 
     fn closure(&self, function: usize) -> Rc<Function> {
         let (code, env) = self.closed(function);
+        made(Made::Fn);
         Rc::new(Function { code, env, generator: false, runs: Runs::Code })
     }
 
@@ -577,6 +580,10 @@ impl Machine {
     }
 
     pub(crate) fn rewatch(&mut self) {
+        if self.profiling {
+            self.watched = usize::MAX;
+            return;
+        }
         let kept = self.kept.last().map_or(0, |kept| kept.depth);
         self.watched = kept.max(self.opened.last().map_or(0, |open| open.depth));
     }
@@ -606,8 +613,10 @@ impl Interpreter {
         self.machine.cells.resize(code.cells, None);
         self.machine.stack.ensure(0, code.deepest);
         self.machine.current.code = code;
+        self.profile_begin();
         let raised = budget::tick().err().map(|fault| self.exhausted(1, fault, 0));
         let result = self.attempts(raised);
+        self.profile_end();
         if !self.machine.opened.is_empty() || !self.machine.closed.is_empty() {
             self.trace_ended(result.as_ref().ok());
         }
@@ -623,6 +632,7 @@ impl Interpreter {
         machine.kept.clear();
         machine.kept_values.clear();
         machine.watched = 0;
+        machine.profiling = false;
         machine.resume = None;
         self.carried.get_mut().settle(result.as_ref().err());
         result
@@ -637,6 +647,9 @@ impl Interpreter {
                     Err(error) => error,
                 },
             };
+            if self.machine.profiling {
+                self.profile_frame();
+            }
             let resume = self.machine.resume.take();
             let error = if self.stops(&error) {
                 match self.stop_at(error, resume) {
@@ -842,11 +855,9 @@ impl Interpreter {
                         fill(frame, from, value);
                     }
                     Op::Jump(target) => {
-                        if (target as usize) < pc
-                            && budget::due()
-                            && let Err(fault) = budget::check()
-                        {
-                            return Err(self.exhausted(pc, fault, target as usize));
+                        if (target as usize) < pc && budget::due() {
+                            self.turn(pc, target as usize)?;
+                            frame = self.machine.stack.window(base);
                         }
                         pc = target as usize;
                     }
@@ -881,10 +892,9 @@ impl Interpreter {
                         let place = frame[at..].first_chunk_mut::<PLACE>().expect("a loop keeps its places");
                         if let Some(value) = advance(place) {
                             put(frame, slot + PLACE as Slot, value);
-                            if budget::due()
-                                && let Err(fault) = budget::check()
-                            {
-                                return Err(self.exhausted(pc, fault, target as usize));
+                            if budget::due() {
+                                self.turn(pc, target as usize)?;
+                                frame = self.machine.stack.window(base);
                             }
                             pc = target as usize;
                         } else if generator(place).is_some() {
@@ -1071,8 +1081,8 @@ impl Interpreter {
                             m.cells.truncate(m.current.cells);
                         }
                         let Some(caller) = m.waiting.pop() else { return Ok(value) };
-                        m.current.resume(caller);
-                        m.returned(&value);
+                        self.come_back(caller, &value);
+                        let m = &mut self.machine;
                         mem::forget(mem::replace(&mut m.stack.slots[base], value));
                         m.stack.top = base + 1;
                         break;
@@ -1086,7 +1096,7 @@ impl Interpreter {
                         if resumed < pc
                             && !matches!(code.cold[cold as usize].0, Slow::Redo(_))
                             && budget::due()
-                            && let Err(fault) = budget::check()
+                            && let Err(fault) = self.checkpoint()
                         {
                             return Err(self.exhausted(resumed + 1, fault, resumed));
                         }
@@ -1182,8 +1192,8 @@ impl Interpreter {
             }
         };
         if matches!(function.runs, Runs::Walk(_)) && count == 2 {
-            budget::tick().map_err(|fault| self.fail(fault))?;
             let function = Rc::clone(function);
+            self.ticked()?;
             drop(self.machine.extract(start));
             self.machine.walked(&function);
             return Ok(());
@@ -1355,11 +1365,55 @@ impl Interpreter {
     #[cold]
     #[inline(never)]
     fn checked(&mut self, code: &Rc<Code>, env: Option<&Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
-        let Err(fault) = budget::check() else { return Ok(()) };
+        let Err(fault) = self.checkpoint() else { return Ok(()) };
         if matches!(fault, Fault::Stopped) && self.debugging.is_some() {
             self.machine.resume = Some(Resume::Enter(Rc::clone(code), env.cloned(), count, tail));
         }
         Err(self.fail(fault))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn checkpoint(&mut self) -> Result<(), Fault> {
+        budget::check()?;
+        if self.machine.profiling {
+            self.profile_sample();
+        }
+        Ok(())
+    }
+
+    #[inline]
+    fn ticked(&mut self) -> Result<(), Error> {
+        if budget::due() {
+            return self.checkpoint().map_err(|fault| self.fail(fault));
+        }
+        Ok(())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn turn(&mut self, pc: usize, target: usize) -> Result<(), Error> {
+        self.checkpoint().map_err(|fault| self.exhausted(pc, fault, target))
+    }
+
+    #[inline(always)]
+    fn come_back(&mut self, caller: Frame, value: &Value) {
+        if self.machine.watched > self.machine.waiting.len() {
+            self.returning(caller, value);
+        } else {
+            self.machine.current.resume(caller);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn returning(&mut self, caller: Frame, value: &Value) {
+        if self.machine.profiling {
+            self.profile_returning(&caller);
+        }
+        let m = &mut self.machine;
+        m.current.resume(caller);
+        m.returned(value);
     }
 
     #[cold]
@@ -1521,9 +1575,8 @@ impl Interpreter {
                     self.finished = Some(value);
                     return Ok(());
                 };
-                m.current.resume(caller);
-                m.returned(&value);
-                m.stack.push(value);
+                self.come_back(caller, &value);
+                self.machine.stack.push(value);
                 return Ok(());
             }
             Slow::SetCell(cell) => {
@@ -1587,6 +1640,7 @@ impl Interpreter {
             Slow::Member(callee) => {
                 let (group, member) = code.callees[callee];
                 let (code, env) = m.member(group, member);
+                made(Made::Fn);
                 m.stack.push(Value::Function(Rc::new(Function {
                     code,
                     env: Some(env),
@@ -1660,7 +1714,10 @@ impl Interpreter {
             Slow::Record { made_as, count } => {
                 let given = m.stack.take_from(m.stack.len() - count);
                 match Record::new(&code.types[made_as], given, &mut self.symbols) {
-                    Ok(record) => m.stack.push(Value::Record(Rc::new(record))),
+                    Ok(record) => {
+                        made(Made::Record);
+                        m.stack.push(Value::Record(Rc::new(record)));
+                    }
                     Err(kind) => return Err(self.fail_binding(kind, true)),
                 }
             }
@@ -1811,6 +1868,9 @@ impl Interpreter {
     }
 
     fn thrown(&mut self, tag: Rc<Symbol>, value: Value) -> Result<(), Error> {
+        if self.machine.profiling {
+            self.profile_frame();
+        }
         let m = &mut self.machine;
         let Some(index) =
             m.catches.iter().rposition(|catch| catch.tag.as_ref().is_some_and(|open| Rc::ptr_eq(open, &tag)))
@@ -1963,6 +2023,16 @@ impl Interpreter {
     }
 
     fn computing(&mut self, builtin: Builtin, name: &Symbol, start: usize) -> Result<Value, Fault> {
+        if !self.machine.profiling {
+            return self.compute(builtin, name, start);
+        }
+        self.profile_frame();
+        let computed = self.compute(builtin, name, start);
+        self.profile_builtin(name);
+        computed
+    }
+
+    fn compute(&mut self, builtin: Builtin, name: &Symbol, start: usize) -> Result<Value, Fault> {
         if let Builtin::Process(program) = builtin {
             let Self { machine, symbols, errors, left, stop, outside, .. } = self;
             let mut say = |text: &str| printed(errors, left, stop, &Value::string(text.to_owned()), "");
@@ -2050,6 +2120,7 @@ impl Interpreter {
         {
             let made = plan.made(&self.machine.stack[start..], &mut self.symbols).map_err(|kind| self.fail(kind))?;
             self.machine.cut(start);
+            made::made(Made::Record);
             self.machine.stack.push(Value::Record(Rc::new(made)));
             return Ok(());
         }
@@ -2134,7 +2205,10 @@ impl Interpreter {
 
     pub(crate) fn object(&mut self, global: usize) -> &Rc<Function> {
         let name = &self.operators.names[global];
-        self.operators.values[global].get_or_insert_with(|| Rc::new(Function::object(name.clone(), global)))
+        self.operators.values[global].get_or_insert_with(|| {
+            made::made(Made::Fn);
+            Rc::new(Function::object(name.clone(), global))
+        })
     }
 
     pub(crate) fn enter_target(&mut self, target: Target, count: usize, tail: bool) -> Result<(), Error> {
@@ -2205,6 +2279,9 @@ impl Interpreter {
 
     #[inline(never)]
     fn watch(&mut self, code: &Rc<Code>, count: usize, tail: bool) {
+        if self.machine.profiling {
+            self.profile_frame();
+        }
         self.trace_call(code, count, tail);
         if self.debugging.as_ref().is_some_and(|debugging| debugging.on()) {
             self.machine.keep(code, count, tail);
@@ -2218,7 +2295,7 @@ impl Interpreter {
             other => return Err(self.fail(Fault::NotAGenerator(culprit(other)))),
         };
         if let Runs::Walk(walk) = &function.runs {
-            budget::tick().map_err(|fault| self.fail(fault))?;
+            self.ticked()?;
             let Some(item) = advance(&mut walk.borrow_mut()) else {
                 return Err(self.fail(Fault::NoNext(culprit(Value::Function(function)))));
             };
@@ -2251,7 +2328,7 @@ impl Interpreter {
         m.stack.push(Value::Symbol(end));
         match function.runs {
             Runs::Walk(_) => {
-                budget::tick().map_err(|fault| self.fail(fault))?;
+                self.ticked()?;
                 self.machine.walked(&function);
                 Ok(())
             }

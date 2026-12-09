@@ -8,6 +8,7 @@ use num_traits::{FromPrimitive, ToPrimitive};
 use crate::budget;
 use crate::builtins::Operator;
 use crate::error::Fault;
+use crate::made::{Made, made};
 use crate::printer::culprit;
 use crate::value::{Float, Float32, Symbol, Value};
 
@@ -193,6 +194,7 @@ pub(crate) fn value(integer: BigInt) -> Value {
         Err(large) => {
             let large = large.into_original();
             budget::charge(words(&large));
+            made(Made::Bigint);
             Value::Big(Rc::new(large))
         }
     }

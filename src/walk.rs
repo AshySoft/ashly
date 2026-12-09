@@ -6,6 +6,7 @@ use crate::analyzer::items;
 use crate::budget;
 use crate::builtins::{Range, equal};
 use crate::error::Fault;
+use crate::made::{Made, made};
 use crate::mappings::gather;
 use crate::numbers::{is_integer, is_negative, minus, number, order, plus};
 use crate::printer::culprit;
@@ -159,7 +160,13 @@ pub(crate) fn pair([table, next, _]: &mut Place) -> Option<(Value, Value)> {
 #[inline]
 pub(crate) fn lone(character: char) -> Value {
     let known = ASCII.with(|known| known.get(character as usize).cloned());
-    Value::String(0, known.unwrap_or_else(|| Stamped::new(character.into())))
+    Value::String(
+        0,
+        known.unwrap_or_else(|| {
+            made(Made::String);
+            Stamped::new(character.into())
+        }),
+    )
 }
 
 #[cold]

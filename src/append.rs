@@ -4,6 +4,7 @@ use crate::analyzer::items;
 use crate::budget;
 use crate::builtins::cell_of;
 use crate::error::Fault;
+use crate::made::Made;
 use crate::printer::culprit;
 use crate::sets::add_all;
 use crate::stamps::Stamped;
@@ -175,7 +176,7 @@ fn append_members(stamp: &mut u32, set: &mut Rc<Stamped<Table>>, values: &[Value
         }
     }
     if let [member] = members.as_slice() {
-        return Stamped::<Table>::put(stamp, set, member, &Value::Empty);
+        return Stamped::<Table>::put(stamp, set, (member, &Value::Empty), Made::Set);
     }
     add_all(stamp, set, &members)
 }

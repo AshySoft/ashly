@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use crate::builtins::{equal, is_of, written_type};
 use crate::error::Fault;
+use crate::made::{Made, made};
 use crate::mappings;
 use crate::printer::{Culprit, culprit};
 use crate::reader::DEPTH_LIMIT;
@@ -396,7 +397,10 @@ impl Constructor {
         match (self.required, self.open.contains(&true)) {
             (true, _) => Fallback::Required,
             (false, true) => Fallback::Computed,
-            (false, false) => Fallback::Made(Value::Record(Rc::new(self.base.clone()))),
+            (false, false) => {
+                made(Made::Record);
+                Fallback::Made(Value::Record(Rc::new(self.base.clone())))
+            }
         }
     }
 

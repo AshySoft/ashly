@@ -8,6 +8,7 @@ use crate::bits::unsigned;
 use crate::budget;
 use crate::builtins::{equal, natural};
 use crate::error::{Fault, Position};
+use crate::made::{self, Made};
 use crate::numbers::{Precision, float, integer, number, precision, single, whole, word};
 use crate::printer::{culprit, grouped};
 use crate::record::{Record, Type, Written, inlined};
@@ -255,7 +256,10 @@ impl Item {
     pub(crate) fn read(&self, bytes: &[u8]) -> Value {
         match self {
             Self::Number(element) => element.read(bytes),
-            Self::Record(made_as) => Value::Record(Rc::new(Record::of_bytes(made_as, bytes))),
+            Self::Record(made_as) => {
+                made::made(Made::Record);
+                Value::Record(Rc::new(Record::of_bytes(made_as, bytes)))
+            }
             Self::Any => unreachable!("a vector of any values packs nothing"),
         }
     }

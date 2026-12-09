@@ -2,6 +2,7 @@ use std::rc::Rc;
 use std::{iter, mem};
 
 use crate::error::Fault;
+use crate::made::{self, Made};
 use crate::mappings::{changed, lookup, put_entry, put_key};
 use crate::numbers::whole;
 use crate::printer::culprit;
@@ -168,7 +169,7 @@ fn put_packed(held: &mut Value, keys: &[Value], value: &Value, symbols: &mut Sym
     match held {
         Value::Record(record) => {
             let written = record.made_as.reach(keys, value, symbols)?;
-            Some(written.map(|written| Rc::make_mut(record).write(written)))
+            Some(written.map(|written| made::owned(record, Made::Record).write(written)))
         }
         Value::Vector(stamp, vector) => {
             let (made_as, at) = {
@@ -195,8 +196,8 @@ fn taken(held: &mut Value, key: &Value) -> Result<Value, Fault> {
         return Ok(inner);
     }
     match held {
-        Value::Table(stamp, table) => changed(stamp, table, 0).insert(key.clone(), Value::Empty)?,
-        Value::Record(record) => Rc::make_mut(record).clear(key),
+        Value::Table(stamp, table) => changed(stamp, table, 0, Made::Table).insert(key.clone(), Value::Empty)?,
+        Value::Record(record) => made::owned(record, Made::Record).clear(key),
         Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => {
             let at = place(&vector.at(*stamp), key)?;
             Stamped::changed(stamp, vector).set(at, Value::Empty);

@@ -107,6 +107,49 @@ false
 
 A script asks what it has been granted with [`file:granted?`](@/standard-library.md#file-granted?), [`net:granted?`](@/standard-library.md#net-granted?) and [`process:granted?`](@/standard-library.md#process-granted?), so it can say what it needs before it starts.
 
+`--profile` shows where a slow script spends its time. When `ashly` ends, it prints a report on standard error: how long the script ran, then each function with the time spent in the function itself and the time spent in it and the functions it called, and then how many values of each kind each function made. Ashly notes which functions are running about once a millisecond, so a function that runs for less than that may show no time, while the counts of values made are exact:
+
+```ashly,name=elves.ash
+(fn names (n)
+  (map (fn (i) (string "elf" (mod i 500))) (range 0 n)))
+
+(fn longest (names)
+  (first (sort names :by 'length :reverse true)))
+
+(print (longest (names 200000)))
+```
+
+```text
+$ ashly --profile elves.ash
+elf100
+"elf100"
+133 ms profiled
+own ms  own %  total ms  total %  function     place
+    40  30.1%        95    71.9%  map          ashly:311:1
+    27  20.2%        27    20.2%  string       written in Rust
+    17  13.2%        17    13.2%  sort         written in Rust
+    15  11.6%        42    31.8%  fn in names  elves.ash:2:8
+     9   7.1%         9     7.1%  length       written in Rust
+     8   5.7%        56    42.0%  sort         ashly:576:1
+     6   4.6%        62    46.6%  longest      elves.ash:4:1
+     6   4.5%         6     4.5%  range        written in Rust
+     4   2.9%         4     2.9%  reverse      written in Rust
+     0   0.0%         0     0.0%  print        ashly:740:1
+     0   0.0%       133   100.0%  top level    elves.ash:7:1
+     0   0.0%         6     4.5%  names        elves.ash:1:1
+
+  count  kind    function   place
+400,002  list    map        ashly:311:1
+200,001  list    range      written in Rust
+200,001  list    sort       written in Rust
+200,001  string  string     written in Rust
+      1  fn      names      elves.ash:1:1
+      1  fn      top level  elves.ash:1:1
+      1  fn      top level  elves.ash:4:1
+```
+
+Core's functions and the built-in functions written in Rust each have a line of their own, so you can see that this script spends most of its time in `map` and in the `string` that makes each name. `names` has little time of its own because it calls `map` as the last thing it does, so `map` takes its place, as it does in an error's list of calls. `--flame` and a file name write the same samples as a flame graph, in the folded format that [speedscope](https://www.speedscope.app) and `flamegraph.pl` read.
+
 `ashly --help` lists the rest of its options.
 
 Most of the time you'll work at the REPL, which `--repl` starts. It shows a prompt, runs each entry you type and prints its value:

@@ -17,6 +17,7 @@ use crate::budget;
 use crate::builtins::truth;
 use crate::error::Fault;
 use crate::grants::Reach;
+use crate::made::{Made, made};
 use crate::outside::{named, path_of, shown};
 use crate::printer::culprit;
 use crate::system;
@@ -137,7 +138,9 @@ pub(crate) fn compute(
             text(output)
         }
         (Program::Start, [command, input, directory, environment]) => {
-            Ok(Value::Process(Rc::new(start(command, input, directory, environment, reach)?)))
+            let started = start(command, input, directory, environment, reach)?;
+            made(Made::Process);
+            Ok(Value::Process(Rc::new(started)))
         }
         (Program::Line, [process, end]) => line(process, end, stop, say),
         (Program::Write, [process, data]) => write(process, data, stop, say).map(|()| data.clone()),

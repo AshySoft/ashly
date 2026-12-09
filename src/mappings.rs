@@ -7,6 +7,7 @@ use crate::analyzer::items;
 use crate::budget;
 use crate::builtins::equal_to;
 use crate::error::Fault;
+use crate::made::Made;
 use crate::printer::culprit;
 use crate::sets;
 use crate::stamps::{Stamped, View};
@@ -169,20 +170,25 @@ pub(crate) fn put_key(
     key: &Value,
     value: &Value,
 ) -> Result<(), Fault> {
-    Stamped::<Table>::put(stamp, table, key, value)
+    Stamped::<Table>::put(stamp, table, (key, value), Made::Table)
 }
 
 pub(crate) fn take_all(stamp: &mut u32, table: &mut Rc<Stamped<Table>>, others: &[Value]) -> Result<(), Fault> {
     let others: Vec<View<Table>> = others.iter().map(of).collect::<Result<_, _>>()?;
-    let mut table = changed(stamp, table, others.iter().map(|other| other.length()).sum());
+    let mut table = changed(stamp, table, others.iter().map(|other| other.length()).sum(), Made::Table);
     for other in others {
         table.take(&other);
     }
     Ok(())
 }
 
-pub(crate) fn changed<'a>(stamp: &mut u32, table: &'a mut Rc<Stamped<Table>>, room: usize) -> RefMut<'a, Table> {
-    let mut table = Stamped::changed_by(stamp, table, |table| table.copied(room));
+pub(crate) fn changed<'a>(
+    stamp: &mut u32,
+    table: &'a mut Rc<Stamped<Table>>,
+    room: usize,
+    kind: Made,
+) -> RefMut<'a, Table> {
+    let mut table = Stamped::changed_by(stamp, table, |table| table.copied(room), kind);
     table.position = None;
     table
 }

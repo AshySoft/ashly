@@ -286,3 +286,36 @@ fn lint_loads_files_running_only_their_definitions_and_prints_each_warning_with_
         (Some(0), String::new(), String::new())
     );
 }
+
+#[test]
+fn profile_reports_on_standard_error_once_the_runner_ends_and_flame_writes_its_file() {
+    let directory = std::env::temp_dir().join(format!("ashly-flame-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory for the flame graph");
+    let flame = directory.join("run.folded");
+    let flame = flame.to_str().expect("a UTF-8 path");
+    let text = "(fn nap () (sleep 0.03) (list 1)) (nap)";
+    let profiled = ran(&["--profile", "--flame", flame, "-e", text], "");
+    assert!(profiled.status.success());
+    assert_eq!(written(profiled.stdout), "(1)\n");
+    let report = written(profiled.stderr);
+    let mut lines = report.lines();
+    assert!(lines.next().is_some_and(|line| line.ends_with(" ms profiled")), "{report}");
+    let header = lines.next().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "));
+    assert_eq!(header.as_deref(), Some("own ms own % total ms total % function place"));
+    let lines: Vec<String> = report.lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    assert!(lines.iter().any(|line| line.contains(" sleep ashly:")), "{report}");
+    let made = lines.iter().position(String::is_empty).map(|blank| &lines[blank + 1..]);
+    assert_eq!(
+        made,
+        Some(&["count kind function place", "1 list list written in Rust", "1 fn top level 1:1"].map(String::from)[..])
+    );
+    let folded = std::fs::read_to_string(flame).expect("the flame graph is written");
+    assert!(folded.lines().any(|line| line.starts_with("top level 1:")), "{folded}");
+    std::fs::remove_dir_all(&directory).expect("the directory is removed");
+    let failed = ran(&["--flame", "no/such/directory/run.folded", "-e", "(+ 1 2)"], "");
+    assert_eq!((failed.status.code(), written(failed.stdout)), (Some(1), "3\n".to_owned()));
+    assert!(written(failed.stderr).starts_with("ashly: no/such/directory/run.folded: "));
+    let erred = ran(&["--profile", "-e", "(first 1)"], "");
+    assert_eq!(erred.status.code(), Some(1));
+    assert!(written(erred.stderr).contains(" ms profiled\n"));
+}

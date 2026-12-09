@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use ashly::{
     ErrorKind, HostValue, Inspection, Interpreter, Opens, Origin, Part, Recorded, Restart, Shown, Signatures, TraceEnd,
@@ -343,6 +344,17 @@ fn answered(
             interpreter.break_on_stickers(on);
             Some(Ok((if on { "t" } else { "()" }).to_owned()))
         }
+        ("profile", 2) => {
+            let on = !interpreter.profiling();
+            interpreter.set_profiling(on);
+            Some(Ok((if on { "t" } else { "()" }).to_owned()))
+        }
+        ("profile-report", 2) => Some(Ok(profile_report(interpreter))),
+        ("profile-flame", 2) => Some(Ok(quoted(&interpreter.profile_flame()))),
+        ("profile-clear", 2) => {
+            interpreter.clear_profile();
+            Some(Ok("()".to_owned()))
+        }
         (kind, 2 | 3) if kind.starts_with("inspect-") && !session.borrow().views.is_empty() => {
             inspected(interpreter, &mut session.borrow_mut(), kind, number(2).map(|number| number as usize))
         }
@@ -512,6 +524,25 @@ fn toggled(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<St
     }
     interpreter.trace(module, name, false).map_err(|error| error.message())?;
     Ok("()".to_owned())
+}
+
+fn profile_report(interpreter: &Interpreter) -> String {
+    let report = interpreter.profile_report();
+    let micros = |time: Duration| time.as_micros();
+    let functions = report.functions.iter().map(|function| {
+        let made = function.made.iter().map(|(kind, count)| format!("(:{kind} {count})"));
+        format!(
+            "({} {} {} {} ({}))",
+            quoted(&function.name),
+            origin(&function.place),
+            micros(function.own),
+            micros(function.total),
+            made.collect::<Vec<_>>().join(" ")
+        )
+    });
+    let flag = |on: bool| if on { "t" } else { "()" };
+    let functions = functions.collect::<Vec<_>>().join(" ");
+    format!("({} {} {} ({functions}))", flag(interpreter.profiling()), flag(report.stopped), micros(report.time))
 }
 
 fn trace_page(interpreter: &mut Interpreter, from: usize) -> String {
@@ -819,6 +850,50 @@ mod tests {
                 "(:ok 14 (() () () 0))".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn profiling_turns_on_and_off_and_its_report_and_flame_graph_are_read_until_cleared() {
+        let answers = served(
+            &[
+                r#"(:entry 1 "(fn nap () (sleep 0.03) (list 1))")"#,
+                "(:profile 2)",
+                r#"(:entry 3 "(nap)")"#,
+                "(:profile 4)",
+                "(:profile-report 5)",
+                "(:profile-flame 6)",
+                "(:profile-clear 7)",
+                "(:profile-report 8)",
+                "(:profile-flame 9)",
+            ],
+            None,
+        );
+        let started = [r#"(:ok 1 ("nap" 0))"#, "(:ok 2 t)", r#"(:ok 3 ("(1)" 1))"#, "(:ok 4 ())"];
+        assert_eq!(answers[..4], started.map(String::from));
+        let report = &answers[4];
+        assert!(report.starts_with("(:ok 5 (() () ") && report.contains(r#" (("sleep" (:core "ashly" "#), "{report}");
+        assert!(report.contains(r#" ("nap" (:prompt "user" 1 1) 0 "#), "{report}");
+        assert!(report.contains(r#" ("list" (:core) "#) && report.ends_with(" ((:list 1))))))"), "{report}");
+        let flame = &answers[5];
+        assert!(flame.starts_with(r#"(:ok 6 "top level 1:1;nap 1:1;sleep ashly:"#), "{flame}");
+        assert_eq!(answers[6..], ["(:ok 7 ())", "(:ok 8 (() () 0 ()))", r#"(:ok 9 "")"#].map(String::from));
+    }
+
+    #[test]
+    fn a_profiled_run_stopped_in_the_debugger_goes_on_counting_once_it_leaves_the_stop() {
+        let answers = debugged(&[
+            ("", r#"(:entry 1 "(fn napper () (sleep 0.03) (cons 1 ()) (first 5))")"#),
+            ("", "(:profile 2)"),
+            ("", r#"(:entry 3 "(list (napper) (cons 3 ()))")"#),
+            ("(:debug 1", r#"(:debug-eval 4 1 0 "(cons 2 ())")"#),
+            ("", r#"(:debug-return 5 1 0 "7")"#),
+            ("", "(:profile-report 6)"),
+        ]);
+        assert_eq!(answers[3], r#"(:ok 4 "(2)")"#, "{answers:?}");
+        let report = answers.iter().find(|answer| answer.starts_with("(:ok 6 ")).expect("a report");
+        assert!(report.starts_with("(:ok 6 (t () "), "{report}");
+        assert!(report.contains(r#"("napper" (:prompt "user" 1 1) "#) && report.contains(" ((:list 1)))"), "{report}");
+        assert!(report.contains(r#"("top level" (:prompt "user" 1 1) "#), "{report}");
     }
 
     #[test]

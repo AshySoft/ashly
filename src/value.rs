@@ -13,6 +13,7 @@ use crate::builtins::{Builtin, GROUPS, TYPES, WIDTHS};
 use crate::code::{Code, Env, Upvalue};
 use crate::error::{CORE_SOURCE, Position, home};
 use crate::groups::Groups;
+use crate::made::{Made, made};
 use crate::methods::Methods;
 use crate::modules::CORE;
 use crate::reader::DOTS;
@@ -266,6 +267,7 @@ impl Value {
 
     pub(crate) fn placed(first: Value, rest: Value, spot: Spot) -> Value {
         debug_assert!(rest.is_list(), "a cons ends in a list");
+        made(Made::List);
         Value::Cons(Rc::new(Cons { first, rest, spot }))
     }
 
@@ -281,18 +283,22 @@ impl Value {
     }
 
     pub(crate) fn table(table: Table) -> Value {
+        made(Made::Table);
         Value::Table(0, Stamped::new(table))
     }
 
     pub(crate) fn set(set: Table) -> Value {
+        made(Made::Set);
         Value::Set(0, Stamped::new(set))
     }
 
     pub(crate) fn vector(vector: Vector) -> Value {
+        made(Made::Vector);
         Value::Vector(0, Stamped::new(vector))
     }
 
     pub(crate) fn string(text: impl Into<String>) -> Value {
+        made(Made::String);
         Value::String(0, Stamped::new(text.into()))
     }
 

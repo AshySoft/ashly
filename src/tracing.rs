@@ -177,7 +177,7 @@ impl Interpreter {
     pub(crate) fn watch_calls(&mut self) {
         let tracing = self.tracing.as_ref().is_some_and(|tracing| !tracing.traced.is_empty());
         let debugging = self.debugging.as_ref().is_some_and(|debugging| debugging.on());
-        self.fast_depth = if tracing || debugging { 0 } else { self.depth_limit };
+        self.fast_depth = if tracing || debugging || self.profile_on() { 0 } else { self.depth_limit };
     }
 
     pub(crate) fn trace_call(&mut self, code: &Rc<Code>, count: usize, tail: bool) {

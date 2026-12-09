@@ -6,6 +6,7 @@ mod interrupt;
 mod linting;
 mod reference;
 mod repl;
+mod report;
 mod screen;
 mod server;
 mod session;
@@ -35,6 +36,7 @@ const DEPTH_LIMIT: usize = 100_000;
 const CHECK: &str = "--check";
 const CORE_FRAMES: &str = "--core-frames";
 const DISASSEMBLE: &str = "--disassemble";
+const FLAME: &str = "--flame";
 const FORMAT: &str = "fmt";
 const GRANT_NET: &str = "--grant-net";
 const GRANT_NOTHING: &str = "--grant-nothing";
@@ -45,6 +47,7 @@ const HELP: &str = "--help";
 const HELP_SHORT: &str = "-h";
 const LINT: &str = "lint";
 const PASSED: &str = "--";
+const PROFILE: &str = "--profile";
 const REPL: &str = "--repl";
 const MODULE_PATH: &str = "--module-path";
 const NAMED: &str = "-n";
@@ -75,6 +78,8 @@ const OPTIONS: &str = "Options:
   -M, --module-path <directory>  Find packages in <directory> in place of the module path
   --disassemble                  Print the bytecode of each form loaded in place of its value
   --core-frames                  List the frames inside core's own text in every error
+  --profile                      Print each function's time and the values it made once ashly ends
+  --flame <file>                 Write a flame graph of where the time went to <file>
   --steps <count>                Give each file, -e text and entry <count> steps to run in
   --timeout <seconds>            End each file, -e text and entry still running after <seconds>
   --grant-read <path>            Let the scripts read the file or directory <path> and below it
@@ -89,9 +94,9 @@ const OPTIONS: &str = "Options:
   -- <argument>...               Pass the words after it to the scripts, which os:arguments gives
 
 Files and -e texts load in the order given, and --repl may stand anywhere among
-them. -M, --disassemble, --core-frames, --steps, --timeout and the --grant
-options come before the first of them. A script run as a program begins with
-the line
+them. -M, --disassemble, --core-frames, --profile, --flame, --steps, --timeout
+and the --grant options come before the first of them. A script run as a
+program begins with the line
 #!/usr/bin/env -S ashly --script
 
 The scripts reach every file, host and program the user can, unless a --grant
@@ -129,6 +134,7 @@ enum Mode {
 struct Program {
     disassembles: bool,
     core_frames: bool,
+    profiling: Profiling,
     script: bool,
     mode: Mode,
     module_path: Option<PathBuf>,
@@ -136,6 +142,49 @@ struct Program {
     arguments: Vec<OsString>,
     budget: Budget,
     grants: Option<Grants>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Profiling {
+    report: bool,
+    flame: Option<String>,
+}
+
+impl Profiling {
+    fn is_given(&self) -> bool {
+        self.report || self.flame.is_some()
+    }
+}
+
+#[derive(Default)]
+struct Afterwards {
+    report: Option<String>,
+    flame: Option<(String, String)>,
+}
+
+impl Afterwards {
+    fn of(profiling: &Profiling, interpreter: &Interpreter) -> Self {
+        if !profiling.is_given() {
+            return Self::default();
+        }
+        let report = profiling.report.then(|| report::report(&interpreter.profile_report()));
+        let flame = profiling.flame.as_ref().map(|file| (file.clone(), interpreter.profile_flame()));
+        Self { report, flame }
+    }
+
+    fn finish(self, status: ExitCode) -> ExitCode {
+        if let Some(report) = &self.report {
+            eprint!("{report}");
+        }
+        let Some((file, flame)) = self.flame else { return status };
+        match fs::write(&file, flame) {
+            Ok(()) => status,
+            Err(error) => {
+                eprintln!("ashly: {}: {error}", slashed(Path::new(&file)));
+                if status == ExitCode::SUCCESS { ExitCode::FAILURE } else { status }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -195,66 +244,74 @@ impl Input for StandardInput {
 }
 
 fn main() -> ExitCode {
-    let shown = thread::Builder::new()
+    let ran = thread::Builder::new()
         .stack_size(STACK)
         .spawn(started)
         .map_err(|error| Failure::Error(error.to_string()))
-        .and_then(|runner| runner.join().unwrap_or_else(|panic| panic::resume_unwind(panic)));
+        .map(|runner| runner.join().unwrap_or_else(|panic| panic::resume_unwind(panic)));
+    let (shown, afterwards) = ran.unwrap_or_else(|failure| (Err(failure), Afterwards::default()));
     match shown {
         Ok(shown) => {
             print!("{shown}");
-            ExitCode::SUCCESS
+            afterwards.finish(ExitCode::SUCCESS)
         }
         Err(Failure::Error(error)) => {
             eprintln!("{error}");
-            ExitCode::FAILURE
+            afterwards.finish(ExitCode::FAILURE)
         }
         Err(Failure::Interrupted(error)) => {
             eprintln!("{error}");
+            let _ = afterwards.finish(ExitCode::SUCCESS);
             interrupt::ended()
         }
-        Err(Failure::Exit(status)) => ExitCode::from(status),
+        Err(Failure::Exit(status)) => afterwards.finish(ExitCode::from(status)),
     }
 }
 
-fn started() -> Result<String, Failure> {
+fn started() -> (Result<String, Failure>, Afterwards) {
     let words: Vec<OsString> = env::args_os().skip(1).collect();
     if words == [VERSION] {
-        return Ok(format!("ashly {}\n", env!("ASHLY_VERSION")));
+        return (Ok(format!("ashly {}\n", env!("ASHLY_VERSION"))), Afterwards::default());
     }
-    let program = match read(words, env::var_os(VARIABLE))? {
-        Command::Run(program) => program,
-        Command::Test(program, testing) => {
+    let done = |shown| (shown, Afterwards::default());
+    match read(words, env::var_os(VARIABLE)) {
+        Err(error) => done(Err(Failure::Error(error))),
+        Ok(Command::Run(program)) => ran(&program),
+        Ok(Command::Test(program, testing)) => {
             let mut interpreter = interpreter(&program);
             interrupt::ends_on_another(interpreter.stop_flag());
-            return testing::run(&mut interpreter, &testing);
+            done(testing::run(&mut interpreter, &testing))
         }
-        Command::Lint(program, files) => {
+        Ok(Command::Lint(program, files)) => {
             let mut interpreter = interpreter(&program);
             interrupt::ends_on_another(interpreter.stop_flag());
-            return linting::run(&mut interpreter, &files);
+            done(linting::run(&mut interpreter, &files))
         }
-        Command::Format(formatting) => return formatting::run(&formatting),
-        Command::Help => return Ok(help()),
-    };
-    match program.mode {
-        Mode::Server => serve(&program),
-        Mode::Repl => converse(&program),
-        Mode::Run => {
-            let interpreter = interpreter(&program);
-            interrupt::ends_on_another(interpreter.stop_flag());
-            run(&program, interpreter)
-        }
+        Ok(Command::Format(formatting)) => done(formatting::run(&formatting)),
+        Ok(Command::Help) => done(Ok(help())),
     }
 }
 
-fn converse(program: &Program) -> Result<String, Failure> {
+fn ran(program: &Program) -> (Result<String, Failure>, Afterwards) {
+    if program.mode == Mode::Server {
+        return (serve(program), Afterwards::default());
+    }
     let mut interpreter = interpreter(program);
+    let shown = if program.mode == Mode::Repl {
+        converse(program, &mut interpreter)
+    } else {
+        interrupt::ends_on_another(interpreter.stop_flag());
+        run(program, &mut interpreter)
+    };
+    (shown, Afterwards::of(&program.profiling, &interpreter))
+}
+
+fn converse(program: &Program, interpreter: &mut Interpreter) -> Result<String, Failure> {
     let prompts = io::stdin().is_terminal();
     if prompts {
         interrupt::sets(interpreter.stop_flag());
     }
-    match load(&mut interpreter, program) {
+    match load(interpreter, program) {
         Err(Failure::Error(error) | Failure::Interrupted(error)) => eprintln!("{error}"),
         Err(exit) => return Err(exit),
         Ok(_) => {}
@@ -270,13 +327,13 @@ fn converse(program: &Program) -> Result<String, Failure> {
             eprintln!("{told}");
         }
         interpreter.record_entries();
-        started.offer(&mut interpreter, &mut io::stdout(), &mut io::stderr()).map_err(|error| error.to_string())?;
+        started.offer(interpreter, &mut io::stdout(), &mut io::stderr()).map_err(|error| error.to_string())?;
         editing = Some(started);
     }
     let shows_values = !program.disassembles;
     let budget = program.budget;
     let mut console = Console { input: StandardInput, output, errors, prompts, shows_values, editing, budget };
-    match console.run(&mut interpreter).map_err(|error| error.to_string())? {
+    match console.run(interpreter).map_err(|error| error.to_string())? {
         Some(status) => Err(Failure::Exit(status)),
         None => Ok(String::new()),
     }
@@ -315,6 +372,9 @@ fn interpreter(program: &Program) -> Interpreter {
     if program.core_frames {
         interpreter.show_core_frames();
     }
+    if program.profiling.is_given() {
+        interpreter.set_profiling(true);
+    }
     interpreter
 }
 
@@ -332,8 +392,8 @@ fn written(stream: &mut impl Write, text: &str) {
     }
 }
 
-fn run(program: &Program, mut interpreter: Interpreter) -> Result<String, Failure> {
-    let last = load(&mut interpreter, program)?;
+fn run(program: &Program, interpreter: &mut Interpreter) -> Result<String, Failure> {
+    let last = load(interpreter, program)?;
     Ok(if program.disassembles || program.script { String::new() } else { format!("{}\n", Shown(&last)) })
 }
 
@@ -352,6 +412,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     let (mut disassembles, mut core_frames, mut converses, mut serves, mut script) =
         (false, false, false, false, false);
     let mut budget = Budget::default();
+    let mut profiling = Profiling::default();
     let mut grants: Option<Grants> = None;
     let (mut named, mut given) = (None, Vec::new());
     let mut words = words.into_iter();
@@ -361,7 +422,8 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     while let Some(word) = next()? {
         match word.as_str() {
             TEST if given.is_empty() => {
-                if disassembles || converses || serves || budget.is_given() || grants.is_some() {
+                if disassembles || converses || serves || budget.is_given() || grants.is_some() || profiling.is_given()
+                {
                     return Err(usage("test takes only -M and --core-frames before it"));
                 }
                 let (mut names, mut paths) = (Vec::new(), Vec::new());
@@ -384,7 +446,15 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                 break;
             }
             LINT if given.is_empty() => {
-                if disassembles || core_frames || converses || serves || budget.is_given() || grants.is_some() {
+                let profiles = profiling.is_given();
+                if disassembles
+                    || core_frames
+                    || converses
+                    || serves
+                    || budget.is_given()
+                    || grants.is_some()
+                    || profiles
+                {
                     return Err(usage("lint takes only -M before it"));
                 }
                 let mut paths = Vec::new();
@@ -406,6 +476,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                 let program = Program {
                     disassembles,
                     core_frames,
+                    profiling,
                     script,
                     mode,
                     module_path,
@@ -417,7 +488,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                 return Ok(Command::Lint(program, testing::files(&paths)?));
             }
             FORMAT if given.is_empty() => {
-                let given = named.is_some() || budget.is_given() || grants.is_some();
+                let given = named.is_some() || budget.is_given() || grants.is_some() || profiling.is_given();
                 if disassembles || core_frames || converses || serves || given {
                     return Err(usage("fmt takes no option before it"));
                 }
@@ -447,8 +518,8 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                 break;
             }
             HELP | HELP_SHORT => return Ok(Command::Help),
-            DISASSEMBLE | CORE_FRAMES | MODULE_PATH | MODULE_PATH_SHORT | STEPS | TIMEOUT | GRANT_READ
-            | GRANT_WRITE | GRANT_NET | GRANT_RUN | GRANT_NOTHING
+            DISASSEMBLE | CORE_FRAMES | PROFILE | FLAME | MODULE_PATH | MODULE_PATH_SHORT | STEPS | TIMEOUT
+            | GRANT_READ | GRANT_WRITE | GRANT_NET | GRANT_RUN | GRANT_NOTHING
                 if !given.is_empty() =>
             {
                 return Err(usage(&format!("{word} comes before the first file or -e")));
@@ -477,6 +548,11 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
             }
             DISASSEMBLE => disassembles = true,
             CORE_FRAMES => core_frames = true,
+            PROFILE => profiling.report = true,
+            FLAME => {
+                let file = next()?.filter(|file| !file.is_empty());
+                profiling.flame = Some(file.ok_or_else(|| usage(&format!("{word} needs a file after it")))?);
+            }
             REPL => converses = true,
             SERVER => serves = true,
             MODULE_PATH | MODULE_PATH_SHORT => {
@@ -496,8 +572,18 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
         };
         let testing = Testing { names, files: testing::files(&paths)? };
         let (sources, mode) = (Vec::new(), Mode::Run);
-        let program =
-            Program { disassembles, core_frames, script, mode, module_path, sources, arguments, budget, grants };
+        let program = Program {
+            disassembles,
+            core_frames,
+            profiling,
+            script,
+            mode,
+            module_path,
+            sources,
+            arguments,
+            budget,
+            grants,
+        };
         return Ok(Command::Test(program, testing));
     }
     if serves && converses {
@@ -508,6 +594,9 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     }
     if serves && grants.is_some() {
         return Err(usage("--server takes no --grant option, since the editor loads its texts"));
+    }
+    if serves && profiling.is_given() {
+        return Err(usage("--server takes no --profile or --flame, since the editor profiles through its requests"));
     }
     if serves && !given.is_empty() {
         return Err(usage("--server takes no file or -e text, since the editor loads them"));
@@ -543,6 +632,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     Ok(Command::Run(Program {
         disassembles,
         core_frames,
+        profiling,
         script,
         mode,
         module_path,
@@ -618,8 +708,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        Budget, Command, DEPTH_LIMIT, Failure, Mode, Program, Source, help, host_and_port, interpreter, read, slashed,
-        usage,
+        Budget, Command, DEPTH_LIMIT, Failure, Mode, Profiling, Program, Source, help, host_and_port, interpreter,
+        read, slashed, usage,
     };
 
     const FILES: &str = "src/tests/files";
@@ -633,6 +723,7 @@ mod tests {
         let program = Program {
             disassembles: false,
             core_frames: false,
+            profiling: Profiling::default(),
             script: false,
             mode: Mode::Run,
             module_path: None,
@@ -647,7 +738,7 @@ mod tests {
     }
 
     fn run(program: &Program) -> Result<String, Failure> {
-        super::run(program, interpreter(program))
+        super::run(program, &mut interpreter(program))
     }
 
     fn failed(failure: Failure) -> String {
@@ -792,6 +883,21 @@ mod tests {
             (&["--steps", "5", "test"], "test takes only -M and --core-frames before it"),
             (&["--timeout", "5", "lint"], "lint takes only -M before it"),
             (&["--steps", "5", "fmt"], "fmt takes no option before it"),
+            (&["--flame"], "--flame needs a file after it"),
+            (&["--flame", "", "-e", "1"], "--flame needs a file after it"),
+            (&["-e", "1", "--profile"], "--profile comes before the first file or -e"),
+            (&["-e", "1", "--flame", "a"], "--flame comes before the first file or -e"),
+            (
+                &["--profile", "--server"],
+                "--server takes no --profile or --flame, since the editor profiles through its requests",
+            ),
+            (
+                &["--flame", "a", "--server"],
+                "--server takes no --profile or --flame, since the editor profiles through its requests",
+            ),
+            (&["--profile", "test"], "test takes only -M and --core-frames before it"),
+            (&["--flame", "a", "lint"], "lint takes only -M before it"),
+            (&["--profile", "fmt"], "fmt takes no option before it"),
             (&["--grant-read"], "--grant-read needs a path after it"),
             (&["--grant-write", "", "-e", "1"], "--grant-write needs a path after it"),
             (
@@ -823,6 +929,16 @@ mod tests {
         assert_eq!(ran(&["--timeout", "10", "-e", "(for (i 1000) i) 3"]), Ok("3".to_owned()));
         let read = program(["--steps", "7", "--timeout", "2.5", "-e", "1"].map(OsString::from).to_vec(), None);
         assert_eq!(read.map(|program| program.budget), Ok(Budget::of(Some(7), Some(Duration::from_millis(2500)))));
+    }
+
+    #[test]
+    fn profile_and_flame_profile_the_run_and_may_go_with_the_repl() {
+        let read = |words: &[&str]| program(words.iter().map(OsString::from).collect(), None);
+        let both = read(&["--profile", "--flame", "out.folded", "--repl"]).map(|program| program.profiling);
+        assert_eq!(both, Ok(Profiling { report: true, flame: Some("out.folded".to_owned()) }));
+        assert_eq!(read(&["-e", "1"]).map(|program| program.profiling), Ok(Profiling::default()));
+        let program = read(&["--profile", "-e", "1"]).unwrap();
+        assert!(interpreter(&program).profiling());
     }
 
     #[test]

@@ -214,6 +214,7 @@ impl Interpreter {
         let Level { machine, error, resume, frames, entering, tracked, .. } =
             debugging.levels.pop().expect(NOT_STOPPED);
         (self.machine, self.entering) = (machine, entering);
+        self.profile_resumed();
         self.track(tracked);
         self.carried.get_mut().unpin(error.held());
         self.restart(restart, error, resume, &frames)
@@ -277,6 +278,9 @@ impl Interpreter {
     }
 
     pub(crate) fn leave_frames(&mut self, depth: usize, leaving: Leaving) -> Result<(), Error> {
+        if self.machine.profiling {
+            self.profile_frame();
+        }
         let m = &mut self.machine;
         let regions = m.catches.iter().rposition(|catch| catch.region.is_some() && catch.mark.waiting >= depth);
         if let Some(open) = regions {

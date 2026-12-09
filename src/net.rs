@@ -12,6 +12,7 @@ use crate::budget;
 use crate::builtins::truth;
 use crate::error::Fault;
 use crate::grants::Reach;
+use crate::made::{Made, made};
 use crate::numbers::whole;
 use crate::printer::culprit;
 use crate::readers::Reader;
@@ -205,6 +206,13 @@ impl Handle {
     }
 
     fn value(self) -> Value {
+        made(match self.holds {
+            Holds::Socket => Made::Socket,
+            Holds::Listener => Made::Listener,
+            Holds::Udp => Made::Udp,
+            Holds::Websocket => Made::Websocket,
+            Holds::Reader => Made::Reader,
+        });
         Value::Handle(Rc::new(self))
     }
 

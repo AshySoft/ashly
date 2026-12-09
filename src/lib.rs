@@ -30,6 +30,7 @@ mod json;
 mod lanes;
 mod lint;
 mod liveness;
+mod made;
 mod mappings;
 mod methods;
 mod modules;
@@ -42,6 +43,7 @@ mod pathnames;
 mod places;
 mod printer;
 mod process;
+mod profile;
 mod reader;
 mod readers;
 mod real;
@@ -83,6 +85,7 @@ pub use modules::{BUILTIN_MODULES, core_text, shown_module};
 pub use outline::top_level_forms;
 pub use places::{data_dir, module_path};
 pub use printer::Shown;
+pub use profile::{ProfileReport, ProfiledFunction};
 pub use standard::{Input, StandardStream, Terminal};
 pub use stickers::{Recorded, StickerCount, StickerRecording};
 pub use tracing::{TraceEnd, TraceEntry};
@@ -152,6 +155,7 @@ pub struct Interpreter {
     tracing: Option<Box<tracing::Tracing>>,
     sticking: Option<Box<stickers::Sticking>>,
     stickers: Option<Box<stickers::Stickers>>,
+    profile: Option<Box<profile::Profile>>,
     core_frames: bool,
     caught_keys: [Value; 9],
     carried: RefCell<Carried>,
@@ -200,6 +204,7 @@ impl Interpreter {
             tracing: None,
             sticking: None,
             stickers: None,
+            profile: None,
             core_frames: false,
             caught_keys,
             carried: RefCell::default(),

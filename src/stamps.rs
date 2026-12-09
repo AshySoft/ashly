@@ -7,6 +7,7 @@ use std::slice;
 use crate::budget;
 use crate::builtins::equal_atoms;
 use crate::error::Fault;
+use crate::made::{Made, made};
 use crate::printer::culprit;
 use crate::table::{Table, key_hash};
 use crate::value::{Pending, Value, dismantle, set_aside};
@@ -16,6 +17,8 @@ const NONE: u32 = u32::MAX;
 const GROWN: u64 = u64::MAX;
 
 pub(crate) trait Contents: Clone {
+    const MADE: Made;
+
     fn nests(&self) -> bool;
 
     fn release(&mut self, pending: &mut Vec<Pending>);
@@ -297,21 +300,23 @@ impl<T: Contents> Stamped<T> {
         self.generation.set(0);
     }
 
-    fn fresh<'a>(stamp: &mut u32, structure: &'a mut Rc<Self>, contents: T) -> RefMut<'a, T> {
+    fn fresh<'a>(stamp: &mut u32, structure: &'a mut Rc<Self>, contents: T, kind: Made) -> RefMut<'a, T> {
         budget::charge_count(contents.copy_cost());
+        made(kind);
         *structure = Self::new(contents);
         *stamp = 0;
         structure.contents.borrow_mut()
     }
 
     pub(crate) fn changed<'a>(stamp: &mut u32, structure: &'a mut Rc<Self>) -> RefMut<'a, T> {
-        Self::changed_by(stamp, structure, T::clone)
+        Self::changed_by(stamp, structure, T::clone, T::MADE)
     }
 
     pub(crate) fn changed_by<'a>(
         stamp: &mut u32,
         structure: &'a mut Rc<Self>,
         copy: impl FnOnce(&T) -> T,
+        kind: Made,
     ) -> RefMut<'a, T> {
         if Rc::strong_count(structure) == 1 {
             return Self::alone(stamp, structure).expect("a structure no other reference holds");
@@ -320,14 +325,14 @@ impl<T: Contents> Stamped<T> {
             View::Newest(newest) => copy(&newest),
             View::Copy(version) => version,
         };
-        Self::fresh(stamp, structure, copy)
+        Self::fresh(stamp, structure, copy, kind)
     }
 
     #[inline]
     pub(crate) fn change(
         stamp: &mut u32,
         structure: &mut Rc<Self>,
-        stored: &[Value],
+        (stored, kind): (&[Value], Made),
         undo: impl FnOnce(&T) -> (u64, Undo),
         change: impl FnOnce(&mut T),
     ) where
@@ -336,14 +341,14 @@ impl<T: Contents> Stamped<T> {
         if *stamp == 0 && structure.generation.get() == 0 && Rc::strong_count(structure) == 1 {
             return change(&mut structure.contents.borrow_mut());
         }
-        Self::change_shared(stamp, structure, stored, undo, change);
+        Self::change_shared(stamp, structure, (stored, kind), undo, change);
     }
 
     #[inline(never)]
     fn change_shared(
         stamp: &mut u32,
         structure: &mut Rc<Self>,
-        stored: &[Value],
+        (stored, kind): (&[Value], Made),
         undo: impl FnOnce(&T) -> (u64, Undo),
         change: impl FnOnce(&mut T),
     ) where
@@ -354,14 +359,14 @@ impl<T: Contents> Stamped<T> {
         }
         if *stamp != structure.generation.get() {
             let copy = structure.version(*stamp);
-            return change(&mut Self::fresh(stamp, structure, copy));
+            return change(&mut Self::fresh(stamp, structure, copy, kind));
         }
         let generation = structure.generation.get();
         let full = generation == NONE
             || structure.records_held() >= structure.contents.try_borrow().map_or(0, |held| held.most());
         if full || structure.contents.try_borrow_mut().is_err() {
             let copy = structure.contents.borrow().clone();
-            return change(&mut Self::fresh(stamp, structure, copy));
+            return change(&mut Self::fresh(stamp, structure, copy, kind));
         }
         if stored.iter().any(Value::nests) && !structure.noted.replace(true) {
             NOTED.with_borrow_mut(|noted| noted.push(Self::noted(structure)));
@@ -504,7 +509,9 @@ impl Stamped<Vector> {
             let old = vector.slot(at).expect("a place is within its vector").clone();
             (at as u64, Undo::Element(at, Old::Value(old)))
         };
-        Self::change(stamp, structure, slice::from_ref(value), undo, |vector| vector.set(at, value.clone()));
+        Self::change(stamp, structure, (slice::from_ref(value), Made::Vector), undo, |vector| {
+            vector.set(at, value.clone());
+        });
     }
 
     pub(crate) fn rewrite(stamp: &mut u32, structure: &mut Rc<Self>, at: usize, change: impl FnOnce(&mut Vector)) {
@@ -512,11 +519,11 @@ impl Stamped<Vector> {
             let old = vector.bytes(at).expect("a place is within its vector").into_owned().into_boxed_slice();
             (at as u64, Undo::Element(at, Old::Bytes(old)))
         };
-        Self::change(stamp, structure, &[], undo, change);
+        Self::change(stamp, structure, (&[], Made::Vector), undo, change);
     }
 
     pub(crate) fn grow(stamp: &mut u32, structure: &mut Rc<Self>, stored: &[Value], grow: impl FnOnce(&mut Vector)) {
-        Self::change(stamp, structure, stored, |vector| (GROWN, Undo::Grew(vector.length())), grow);
+        Self::change(stamp, structure, (stored, Made::Vector), |vector| (GROWN, Undo::Grew(vector.length())), grow);
     }
 }
 
@@ -548,7 +555,12 @@ impl Stamped<Table> {
         Ok(old.unwrap_or(held))
     }
 
-    pub(crate) fn put(stamp: &mut u32, structure: &mut Rc<Self>, key: &Value, value: &Value) -> Result<(), Fault> {
+    pub(crate) fn put(
+        stamp: &mut u32,
+        structure: &mut Rc<Self>,
+        (key, value): (&Value, &Value),
+        kind: Made,
+    ) -> Result<(), Fault> {
         if !key.is_key() {
             return Err(Fault::NotAKey(culprit(key)));
         }
@@ -560,11 +572,11 @@ impl Stamped<Table> {
             table.position = None;
             table.insert(key.clone(), value.clone()).expect("a key was checked");
         };
-        Self::change(stamp, structure, slice::from_ref(value), undo, change);
+        Self::change(stamp, structure, (slice::from_ref(value), kind), undo, change);
         Ok(())
     }
 
-    pub(crate) fn remove(stamp: &mut u32, structure: &mut Rc<Self>, key: &Value) -> Result<(), Fault> {
+    pub(crate) fn remove(stamp: &mut u32, structure: &mut Rc<Self>, key: &Value, kind: Made) -> Result<(), Fault> {
         if !key.is_key() {
             return Err(Fault::NotAKey(culprit(key)));
         }
@@ -579,7 +591,7 @@ impl Stamped<Table> {
             table.position = None;
             table.remove(key).expect("a key was checked");
         };
-        Self::change(stamp, structure, &[], undo, change);
+        Self::change(stamp, structure, (&[], kind), undo, change);
         Ok(())
     }
 }
@@ -606,11 +618,13 @@ impl Stamped<String> {
     }
 
     pub(crate) fn append(stamp: &mut u32, structure: &mut Rc<Self>, write: impl FnOnce(&mut String)) {
-        Self::change(stamp, structure, &[], |text| (GROWN, Undo::Grew(text.len())), write);
+        Self::change(stamp, structure, (&[], Made::String), |text| (GROWN, Undo::Grew(text.len())), write);
     }
 }
 
 impl Contents for Vector {
+    const MADE: Made = Made::Vector;
+
     fn nests(&self) -> bool {
         self.is_any()
     }
@@ -641,6 +655,8 @@ impl Contents for Vector {
 }
 
 impl Contents for Table {
+    const MADE: Made = Made::Table;
+
     fn nests(&self) -> bool {
         true
     }
@@ -668,6 +684,8 @@ impl Contents for Table {
 }
 
 impl Contents for String {
+    const MADE: Made = Made::String;
+
     fn nests(&self) -> bool {
         false
     }
