@@ -248,6 +248,7 @@ pub(crate) enum Fault {
     CoreName(Culprit),
     ReservedModule(Culprit),
     NotEntered(Culprit),
+    NotTraceable(Culprit),
     Constant(Culprit),
     RestAndKeywords(&'static str),
     RestInMethod,
@@ -452,6 +453,7 @@ impl Fault {
             | Self::RecordInCode(_)
             | Self::QuotedMarker(_) => ErrorKind::Form,
             Self::Foreign(_)
+            | Self::NotTraceable(_)
             | Self::CoreName(_)
             | Self::NoMethods(_)
             | Self::MethodCount(..)
@@ -881,6 +883,7 @@ impl Display for Fault {
             Self::CoreName(name) => write!(f, "core's name: {name}"),
             Self::ReservedModule(name) => write!(f, "reserved name: {name}"),
             Self::NotEntered(name) => write!(f, "not loaded: {name}"),
+            Self::NotTraceable(name) => write!(f, "not traceable: {name}"),
             Self::Constant(name) => write!(f, "constant: {name}"),
             Self::RestAndKeywords(form) => write!(f, "a rest and keywords in one {form}"),
             Self::RestInMethod => f.write_str("a rest parameter in a method"),

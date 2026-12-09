@@ -45,6 +45,12 @@ pub(crate) struct Debugging {
     scope: Vec<(Symbol, Option<Value>)>,
 }
 
+impl Debugging {
+    pub(crate) fn on(&self) -> bool {
+        self.on
+    }
+}
+
 struct Level {
     machine: Machine,
     error: Error,
@@ -64,13 +70,13 @@ impl Interpreter {
     pub fn debug(&mut self, debugger: impl Fn(&mut Self, usize) -> Restart + 'static) {
         let debugger: Debugger = Rc::new(debugger);
         self.debugging = Some(Box::new(Debugging { debugger, on: true, levels: Vec::new(), scope: Vec::new() }));
-        self.fast_depth = 0;
+        self.watch_calls();
     }
 
     pub fn set_debugging(&mut self, on: bool) {
         if let Some(debugging) = &mut self.debugging {
             debugging.on = on;
-            self.fast_depth = if on { 0 } else { self.depth_limit };
+            self.watch_calls();
         }
     }
 
@@ -185,6 +191,7 @@ impl Interpreter {
     }
 
     pub(crate) fn stop_at(&mut self, error: Error, resume: Option<Resume>) -> Result<(), Error> {
+        self.flush_trace();
         let frames = self.stopped_frames(&error);
         let (machine, entering, tracked) = (mem::take(&mut self.machine), self.entering, self.tracked());
         self.carried.get_mut().pin(error.held());
@@ -280,7 +287,7 @@ impl Interpreter {
                 Ok(())
             }
             Leaving::Return(value) => {
-                m.called_back();
+                m.called_back(Some(&value));
                 m.stack.push(value);
                 Ok(())
             }
@@ -289,16 +296,16 @@ impl Interpreter {
                 m.cells.truncate(cells);
                 m.cells.resize(cells, None);
                 (m.current.pc, m.current.tail_called) = (0, None);
-                m.drop_kept(1);
+                m.forget(1, None);
                 Ok(())
             }
             Leaving::Retry(Some(target), arguments) => {
                 let count = arguments.len();
                 let tail = depth == 0;
                 if tail {
-                    m.drop_kept(0);
+                    m.forget(0, None);
                 } else {
-                    m.called_back();
+                    m.called_back(None);
                 }
                 self.machine.stack.extend(arguments);
                 self.enter_target(target, count, tail)
@@ -356,6 +363,8 @@ impl Machine {
             self.current = self.waiting.pop().expect("a frame waits below the one left");
             used = used.max(self.current.base + self.current.code.deepest);
         }
+        self.close_open(depth + 1, None);
+        self.rewatch();
         let kept = self.kept.iter().find(|kept| kept.depth == depth);
         let (builders, windows) = kept.map_or((0, 0), |kept| (kept.builders, kept.windows));
         self.builders.truncate(builders);
@@ -365,14 +374,14 @@ impl Machine {
         used
     }
 
-    fn called_back(&mut self) {
+    fn called_back(&mut self, returned: Option<&Value>) {
         let caller = self.waiting.pop().expect("a frame below the top level has a caller");
         self.current.resume(caller);
-        self.drop_kept(self.waiting.len() + 1);
+        self.forget(self.waiting.len() + 1, returned);
     }
 }
 
-fn source_of(code: &Code) -> u32 {
+pub(crate) fn source_of(code: &Code) -> u32 {
     code.positions.first().map_or(PROMPT, |at| at.source)
 }
 

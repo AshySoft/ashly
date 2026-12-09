@@ -2,6 +2,7 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 use crate::builtins::{equal, type_of, written_type};
+use crate::code::Code;
 use crate::groups::Groups;
 use crate::modules::USER;
 use crate::printer::{Culprit, culprit, listed as listing};
@@ -148,6 +149,10 @@ impl Methods {
         }
         self.specialize();
         Ok(())
+    }
+
+    pub(crate) fn runs(&self, code: &Rc<Code>) -> bool {
+        self.held.iter().any(|method| Rc::ptr_eq(&method.function.code, code))
     }
 
     pub(crate) fn holds(&self, wanted: &[Wanted]) -> bool {

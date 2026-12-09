@@ -30,6 +30,7 @@ use crate::stack::{Stack, Window};
 use crate::standard::StandardStream;
 use crate::strings::{Pieces, text_into};
 use crate::table::{Table, flattened};
+use crate::tracing::{Closed, Open};
 use crate::urandom;
 use crate::value::{Cons, Float, Function, Global, Inside, Runs, Spot, Symbol, Value};
 use crate::vector::{Vector, element_at};
@@ -54,6 +55,9 @@ pub(crate) struct Machine {
     pub(crate) kept: Vec<Kept>,
     pub(crate) kept_values: Vec<Value>,
     pub(crate) resume: Option<Resume>,
+    pub(crate) watched: usize,
+    pub(crate) opened: Vec<Open>,
+    pub(crate) closed: Vec<Closed>,
 }
 
 #[derive(Default)]
@@ -540,9 +544,23 @@ impl Machine {
 
     #[inline]
     fn forget_kept(&mut self) {
-        if self.kept.last().is_some_and(|kept| kept.depth > self.waiting.len()) {
-            self.drop_kept(self.waiting.len() + 1);
+        if self.watched > self.waiting.len() {
+            self.forget(self.waiting.len() + 1, None);
         }
+    }
+
+    #[inline]
+    fn returned(&mut self, value: &Value) {
+        if self.watched > self.waiting.len() {
+            self.forget(self.waiting.len() + 1, Some(value));
+        }
+    }
+
+    #[cold]
+    pub(crate) fn forget(&mut self, depth: usize, returned: Option<&Value>) {
+        self.drop_kept(depth);
+        self.close_open(depth, returned);
+        self.rewatch();
     }
 
     #[cold]
@@ -550,6 +568,12 @@ impl Machine {
         while let Some(kept) = self.kept.pop_if(|kept| kept.depth >= depth) {
             self.kept_values.truncate(kept.start);
         }
+        self.rewatch();
+    }
+
+    pub(crate) fn rewatch(&mut self) {
+        let kept = self.kept.last().map_or(0, |kept| kept.depth);
+        self.watched = kept.max(self.opened.last().map_or(0, |open| open.depth));
     }
 
     fn keep(&mut self, code: &Code, count: usize, tail: bool) {
@@ -563,6 +587,7 @@ impl Machine {
         }
         let (builders, windows) = (self.builders.len(), self.windows.len());
         self.kept.push(Kept { depth, start, count: keeps.then_some(count), builders, windows });
+        self.rewatch();
     }
 
     pub(crate) fn frame_at(&self, depth: usize) -> &Frame {
@@ -578,6 +603,9 @@ impl Interpreter {
         self.machine.current.code = code;
         let raised = budget::tick().err().map(|fault| self.exhausted(1, fault, 0));
         let result = self.attempts(raised);
+        if self.tracing.is_some() {
+            self.trace_ended(result.as_ref().ok());
+        }
         let machine = &mut self.machine;
         machine.current = Frame::default();
         machine.waiting.clear();
@@ -589,6 +617,7 @@ impl Interpreter {
         machine.windows.clear();
         machine.kept.clear();
         machine.kept_values.clear();
+        machine.watched = 0;
         machine.resume = None;
         self.carried.get_mut().settle(result.as_ref().err());
         result
@@ -1038,7 +1067,7 @@ impl Interpreter {
                         }
                         let Some(caller) = m.waiting.pop() else { return Ok(value) };
                         m.current.resume(caller);
-                        m.forget_kept();
+                        m.returned(&value);
                         mem::forget(mem::replace(&mut m.stack.slots[base], value));
                         m.stack.top = base + 1;
                         break;
@@ -1488,7 +1517,7 @@ impl Interpreter {
                     return Ok(());
                 };
                 m.current.resume(caller);
-                m.forget_kept();
+                m.returned(&value);
                 m.stack.push(value);
                 return Ok(());
             }
@@ -2147,8 +2176,8 @@ impl Interpreter {
         if !tail && self.machine.waiting.len() >= self.depth_limit {
             return Err(self.fail(Fault::RecursionTooDeep(self.depth_limit)));
         }
-        if self.debugging.is_some() {
-            self.machine.keep(&code, count, tail);
+        if self.fast_depth == 0 {
+            self.watch(&code, count, tail);
         }
         let m = &mut self.machine;
         if tail {
@@ -2161,6 +2190,14 @@ impl Interpreter {
             m.cells.resize(m.cells.len() + cells, None);
         }
         Ok(())
+    }
+
+    #[inline(never)]
+    fn watch(&mut self, code: &Rc<Code>, count: usize, tail: bool) {
+        self.trace_call(code, count, tail);
+        if self.debugging.as_ref().is_some_and(|debugging| debugging.on()) {
+            self.machine.keep(code, count, tail);
+        }
     }
 
     #[inline(never)]

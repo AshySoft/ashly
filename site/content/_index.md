@@ -184,7 +184,7 @@ user> (uint8 300)   ; the lowest 8 bits of 300
 44
 ```
 
-Ashly compiles each form to bytecode for a register machine. The `ashly` command is one program with nothing else to install, on Linux, macOS, Windows and the BSDs. The [Emacs package](https://github.com/ashyo-ai/ashly.el) gives you a REPL beside your files, completion, signatures as you type and a jump to any definition, including the parts of core written in Ashly. Its inspector opens any value the REPL shows part by part, down to the variables a function closes over. An error your code doesn't catch stops in its debugger with every call still waiting, so you can read each call's arguments and variables, run code inside one, and run a call again once you have fixed its function.
+Ashly compiles each form to bytecode for a register machine. The `ashly` command is one program with nothing else to install, on Linux, macOS, Windows and the BSDs. The [Emacs package](https://github.com/ashyo-ai/ashly.el) gives you a REPL beside your files, completion, signatures as you type and a jump to any definition, including the parts of core written in Ashly. Its inspector opens any value the REPL shows part by part, down to the variables a function closes over. An error your code doesn't catch stops in its debugger with every call still waiting, so you can read each call's arguments and variables, run code inside one, and run a call again once you have fixed its function. Tracing a function records each of its calls with its arguments and the value it returned, and shows them as a tree you can open in the inspector, without printing anything to the REPL.
 
 ## Links {#links}
 

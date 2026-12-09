@@ -61,6 +61,7 @@ mod tests;
 #[cfg(feature = "tls")]
 mod tls;
 mod toml;
+mod tracing;
 mod urandom;
 mod url;
 mod value;
@@ -82,6 +83,7 @@ pub use outline::top_level_forms;
 pub use places::{data_dir, module_path};
 pub use printer::Shown;
 pub use standard::{Input, StandardStream, Terminal};
+pub use tracing::{TraceEnd, TraceEntry};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -145,6 +147,7 @@ pub struct Interpreter {
     depth_limit: usize,
     fast_depth: usize,
     debugging: Option<Box<debugger::Debugging>>,
+    tracing: Option<Box<tracing::Tracing>>,
     core_frames: bool,
     caught_keys: [Value; 9],
     carried: RefCell<Carried>,
@@ -190,6 +193,7 @@ impl Interpreter {
             depth_limit,
             fast_depth: depth_limit,
             debugging: None,
+            tracing: None,
             core_frames: false,
             caught_keys,
             carried: RefCell::default(),

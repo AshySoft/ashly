@@ -9,7 +9,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 
 use ashly::{
-    ErrorKind, HostValue, Inspection, Interpreter, Opens, Origin, Part, Restart, Shown, Signatures, core_text,
+    ErrorKind, HostValue, Inspection, Interpreter, Opens, Origin, Part, Restart, Shown, Signatures, TraceEnd, core_text,
 };
 
 const INTERRUPT: &str = "(:interrupt)";
@@ -264,6 +264,33 @@ fn answer(interpreter: &mut Interpreter, session: &RefCell<Session>, request: &s
             let error = session.borrow().error.clone().ok_or_else(|| "no error kept".to_owned());
             Some(error.and_then(|error| opened(interpreter, session, &Part::Value(error))))
         }
+        ("trace", 4) => module.zip(text(3)).map(|(module, name)| toggled(interpreter, module, &name)),
+        ("untrace-all", 2) => {
+            interpreter.untrace_all();
+            Some(Ok("()".to_owned()))
+        }
+        ("trace-entries", 3) => {
+            let count = interpreter.trace_count();
+            number(2).filter(|&from| from as usize <= count).map(|from| Ok(trace_page(interpreter, from as usize)))
+        }
+        ("trace-entry", 3) => number(2).and_then(|entry| trace_details(interpreter, entry as usize)).map(Ok),
+        ("trace-inspect", 4) => match (number(2), number(3)) {
+            (Some(entry), Some(at)) => {
+                let argument = interpreter.trace_arguments(entry as usize).and_then(|mut all| {
+                    let at = at as usize;
+                    (at < all.len()).then(|| all.swap_remove(at).1)
+                });
+                argument.map(|value| opened(interpreter, session, &Part::Value(value)))
+            }
+            _ => None,
+        },
+        ("trace-inspect-value", 3) => number(2)
+            .and_then(|entry| interpreter.trace_value(entry as usize))
+            .map(|value| opened(interpreter, session, &Part::Value(value))),
+        ("trace-clear", 2) => {
+            interpreter.clear_trace();
+            Some(Ok("()".to_owned()))
+        }
         (kind, 2 | 3) if kind.starts_with("inspect-") && !session.borrow().views.is_empty() => {
             inspected(interpreter, &mut session.borrow_mut(), kind, number(2).map(|number| number as usize))
         }
@@ -387,6 +414,38 @@ fn origin(origin: &Origin) -> String {
         Origin::Core { module, line, column } => format!("(:core {} {line} {column})", quoted(module)),
         Origin::Rust => "(:core)".to_owned(),
     }
+}
+
+fn toggled(interpreter: &mut Interpreter, module: &str, name: &str) -> Result<String, String> {
+    if interpreter.trace(module, name, true).map_err(|error| error.message())? {
+        return Ok("t".to_owned());
+    }
+    interpreter.trace(module, name, false).map_err(|error| error.message())?;
+    Ok("()".to_owned())
+}
+
+fn trace_page(interpreter: &mut Interpreter, from: usize) -> String {
+    let traced = interpreter.traced();
+    let traced = traced.iter().map(|(name, module)| format!("({} {})", quoted(name), quoted(module)));
+    let stopped = if interpreter.trace_stopped() { "t" } else { "()" };
+    let entries = interpreter.trace_entries(from, PAGE).into_iter().enumerate().map(|(at, entry)| {
+        let parent = entry.parent.map_or_else(|| "()".to_owned(), |parent| parent.to_string());
+        let end = match entry.end {
+            TraceEnd::Running => ":running".to_owned(),
+            TraceEnd::Returned(text) => quoted(&text),
+            TraceEnd::Left => ":left".to_owned(),
+        };
+        format!("({} {parent} {} {end})", from + at, quoted(&entry.call))
+    });
+    let left = interpreter.trace_count().saturating_sub(from + PAGE);
+    let traced = traced.collect::<Vec<_>>().join(" ");
+    format!("(({traced}) {stopped} ({}) {left})", entries.collect::<Vec<_>>().join(" "))
+}
+
+fn trace_details(interpreter: &mut Interpreter, entry: usize) -> Option<String> {
+    let place = origin(&interpreter.trace_entries(entry, 1).pop()?.place);
+    let arguments = interpreter.trace_arguments(entry)?;
+    Some(format!("({place} ({}))", arguments.iter().map(|(text, _)| quoted(text)).collect::<Vec<_>>().join(" ")))
 }
 
 fn entered(interpreter: &mut Interpreter, session: &RefCell<Session>, entry: &str) -> Result<String, String> {
@@ -624,6 +683,52 @@ mod tests {
         serve_on(&mut interpreter, input, output, &served).expect("the client talks");
         drop(interpreter);
         talking.join().expect("the client ends")
+    }
+
+    #[test]
+    fn a_traced_functions_calls_are_read_as_entries_whose_parts_open_in_the_inspector() {
+        let answers = served(
+            &[
+                r#"(:entry 1 "(fn fact (n) (if (= n 0) 1 (* n (fact (- n 1)))))")"#,
+                r#"(:trace 2 "user" "fact")"#,
+                r#"(:entry 3 "(fact 2)")"#,
+                "(:trace-entries 4 0)",
+                "(:trace-entries 5 2)",
+                "(:trace-entries 51 4)",
+                "(:trace-entry 6 1)",
+                "(:trace-inspect 7 0 0)",
+                "(:trace-inspect-value 8 1)",
+                "(:trace-entry 9 3)",
+                "(:trace-inspect 10 0 1)",
+                r#"(:trace 11 "user" "fact")"#,
+                r#"(:trace 12 "user" "map")"#,
+                "(:trace-clear 13)",
+                "(:trace-entries 14 0)",
+            ],
+            None,
+        );
+        let number = |n: u8| format!(r#"("{n}" ":uint8" (("hexadecimal" "0x{n}" ()) ("binary" "0b{n:b}" ())) 0)"#);
+        assert_eq!(
+            answers,
+            [
+                r#"(:ok 1 ("fact" 0))"#.to_owned(),
+                "(:ok 2 t)".to_owned(),
+                r#"(:ok 3 ("2" 1))"#.to_owned(),
+                r#"(:ok 4 ((("fact" "user")) () ((0 () "(fact 2)" "2") (1 0 "(fact 1)" "1") (2 1 "(fact 0)" "1")) 0))"#
+                    .to_owned(),
+                r#"(:ok 5 ((("fact" "user")) () ((2 1 "(fact 0)" "1")) 0))"#.to_owned(),
+                r#"(:error 51 "malformed request")"#.to_owned(),
+                r#"(:ok 6 ((:prompt "user" 1 1) ("1")))"#.to_owned(),
+                format!("(:ok 7 {})", number(2)),
+                format!("(:ok 8 {})", number(1)),
+                r#"(:error 9 "malformed request")"#.to_owned(),
+                r#"(:error 10 "malformed request")"#.to_owned(),
+                "(:ok 11 ())".to_owned(),
+                r#"(:error 12 "not traceable: map")"#.to_owned(),
+                "(:ok 13 ())".to_owned(),
+                "(:ok 14 (() () () 0))".to_owned(),
+            ]
+        );
     }
 
     #[test]

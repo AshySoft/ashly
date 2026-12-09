@@ -280,7 +280,7 @@ impl Interpreter {
         Ok(u32::try_from(found).expect("an interpreter loads fewer than 2^31 modules"))
     }
 
-    fn read_one(&mut self, text: &str, source: u32) -> Result<Value, Error> {
+    pub(crate) fn read_one(&mut self, text: &str, source: u32) -> Result<Value, Error> {
         let mut reader = Reader::new(text, source);
         let _viewing = Viewing::new(Some(self.view(source)));
         let form = reader.form(&mut self.symbols, &self.modules)?;
@@ -323,6 +323,6 @@ impl Interpreter {
     }
 }
 
-fn unplaced(fault: Fault) -> Error {
+pub(crate) fn unplaced(fault: Fault) -> Error {
     fault.at(Position::start(ANONYMOUS))
 }
