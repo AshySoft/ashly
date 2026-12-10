@@ -473,6 +473,11 @@ impl Function {
         if let Some(mut env) = self.env.take().and_then(Rc::into_inner) {
             env.release(pending);
         }
+        if let Runs::Walk(place) = &mut self.runs {
+            for value in place.get_mut() {
+                set_aside(mem::replace(value, Value::Empty), pending);
+            }
+        }
     }
 }
 
@@ -504,7 +509,7 @@ impl Drop for Cons {
 impl Drop for Function {
     #[inline]
     fn drop(&mut self) {
-        if self.env.as_ref().is_some_and(|env| Rc::strong_count(env) == 1) {
+        if matches!(self.runs, Runs::Walk(_)) || self.env.as_ref().is_some_and(|env| Rc::strong_count(env) == 1) {
             dismantle(|pending| self.release(pending));
         }
     }
