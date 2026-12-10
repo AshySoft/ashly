@@ -1,5 +1,6 @@
 use std::io::Write as _;
 use std::mem;
+use std::ops::Deref;
 
 use flate2::Compression;
 use flate2::write::{DeflateEncoder, GzEncoder, ZlibEncoder};
@@ -47,9 +48,15 @@ enum Phase {
     Done,
 }
 
+#[derive(Default)]
+struct Input {
+    bytes: Vec<u8>,
+    passed: usize,
+}
+
 pub(crate) struct Decoder {
     format: Format,
-    input: Vec<u8>,
+    input: Input,
     output: Vec<u8>,
     ended: bool,
     phase: Phase,
@@ -164,11 +171,30 @@ impl Inflater {
     }
 }
 
+impl Deref for Input {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.bytes[self.passed..]
+    }
+}
+
+impl Input {
+    fn pass(&mut self, count: usize) {
+        self.passed += count;
+    }
+
+    fn add(&mut self, piece: &[u8]) {
+        self.bytes.drain(..mem::take(&mut self.passed));
+        self.bytes.extend_from_slice(piece);
+    }
+}
+
 impl Decoder {
     pub(crate) fn new(format: &Value) -> Self {
         Self {
             format: Format::of(format),
-            input: Vec::new(),
+            input: Input::default(),
             output: Vec::new(),
             ended: false,
             phase: Phase::Start,
@@ -190,7 +216,7 @@ impl Decoder {
             return Ok(());
         }
         for piece in data_of(chunk)?.pieces() {
-            self.input.extend_from_slice(piece);
+            self.input.add(piece);
         }
         Ok(())
     }
@@ -227,7 +253,7 @@ impl Decoder {
             Phase::Skip(left) => {
                 let skipped = (*left).min(self.input.len());
                 *left -= skipped;
-                self.input.drain(..skipped);
+                self.input.pass(skipped);
                 if *left == 0 {
                     self.phase = Phase::Start;
                 }
@@ -252,7 +278,7 @@ impl Decoder {
             Format::Zlib => self.phase = Phase::Inflate(Inflater::new(true)),
             Format::Gzip => {
                 let Some(length) = self.header()? else { return Ok(false) };
-                self.input.drain(..length);
+                self.input.pass(length);
                 (self.crc, self.size) = (crc32fast::Hasher::new(), 0);
                 self.phase = Phase::Inflate(Inflater::new(false));
             }
@@ -297,7 +323,7 @@ impl Decoder {
     fn inflate(&mut self) -> Result<bool, Fault> {
         let Phase::Inflate(inflater) = &mut self.phase else { unreachable!("inflating") };
         let (status, consumed, written) = inflater.run(&self.input);
-        self.input.drain(..consumed);
+        self.input.pass(consumed);
         if self.format == Format::Gzip {
             self.crc.update(written);
             self.size = self.size.wrapping_add(u32::try_from(written.len()).expect("a piece fits 32 bits"));
@@ -324,7 +350,7 @@ impl Decoder {
         if crc != mem::take(&mut self.crc).finalize() || size != self.size {
             return Err(self.bad());
         }
-        self.input.drain(..8);
+        self.input.pass(8);
         self.phase = Phase::Start;
         Ok(true)
     }
@@ -337,7 +363,7 @@ impl Decoder {
         if magic.is_some_and(|magic| magic & 0xffff_fff0 == 0x184d_2a50) {
             let length = self.input.get(4..8).ok_or_else(|| self.bad())?;
             let length = u32::from_le_bytes(length.try_into().expect("four bytes"));
-            self.input.drain(..8);
+            self.input.pass(8);
             self.phase = Phase::Skip(usize::try_from(length).expect("a length fits"));
             return Ok(true);
         }
@@ -358,7 +384,7 @@ impl Decoder {
         if decoder.init(&mut header).is_err() {
             return Err(self.bad());
         }
-        self.input.drain(..length);
+        self.input.pass(length);
         (self.expected, self.produced) = ((content > 0).then(|| decoder.content_size()), 0);
         self.phase = Phase::Zstd(decoder);
         Ok(true)
@@ -375,7 +401,7 @@ impl Decoder {
         if read > self.input.len() {
             return Err(Fault::NotCompressed("zstd"));
         }
-        self.input.drain(..read);
+        self.input.pass(read);
         self.output.extend_from_slice(&out[..written]);
         self.produced += written as u64;
         if decoder.is_finished() && decoder.can_collect() == 0 && written == 0 {

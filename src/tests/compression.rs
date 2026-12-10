@@ -84,6 +84,26 @@ fn stream_gives_pieces_of_at_most_65536_bytes_from_chunks() {
 }
 
 #[test]
+fn chunks_cut_anywhere_read_as_their_whole_through_every_member() {
+    for module in ["gzip", "zstd"] {
+        for cut in [1, 2, 7, 11, 64, 1000] {
+            assert_eq!(
+                packed(&format!(
+                    "(let ((text (join (map 'string (range 0 400))))
+                           (member ({module}:compress text))
+                           (data (append member ({module}:compress \"\")... member...))
+                           (cuts (map (fn (at) (slice data :from at :to (min (length data) (+ at {cut}))))
+                                      (range 0 (- (length data) 1) :by {cut}))))
+                       (= (decode (collect (chain ({module}:stream cuts)) :as (vector :uint8))) (string text text)))"
+                )),
+                "true",
+                "{module} {cut}"
+            );
+        }
+    }
+}
+
+#[test]
 fn data_that_is_not_valid_is_refused() {
     for (call, module) in [
         ("(gzip:decompress (vector :uint8))", "gzip"),
