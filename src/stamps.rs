@@ -12,6 +12,8 @@ use crate::printer::culprit;
 use crate::table::{Order, Table, key_hash};
 use crate::text::Text;
 use crate::value::{Pending, Value, dismantle, set_aside};
+#[cfg(any(test, not(feature = "runner")))]
+use crate::vector::spare;
 use crate::vector::{Item, Vector};
 
 const NONE: u32 = u32::MAX;
@@ -34,8 +36,12 @@ pub(crate) trait Contents: Clone {
         0
     }
 
+    fn copied(&self) -> Self {
+        self.clone()
+    }
+
     fn version<'a>(newest: &Self, undos: impl Iterator<Item = &'a Undo>) -> Self {
-        let mut copy = newest.clone();
+        let mut copy = newest.copied();
         for undo in undos {
             copy.undo(undo.clone());
         }
@@ -316,7 +322,7 @@ impl<T: Contents> Stamped<T> {
     }
 
     pub(crate) fn changed<'a>(stamp: &mut u32, structure: &'a mut Rc<Self>) -> RefMut<'a, T> {
-        Self::changed_by(stamp, structure, T::clone, T::MADE)
+        Self::changed_by(stamp, structure, T::copied, T::MADE)
     }
 
     pub(crate) fn changed_by<'a>(
@@ -372,7 +378,7 @@ impl<T: Contents> Stamped<T> {
         let full = generation == NONE
             || structure.records_held() >= structure.contents.try_borrow().map_or(0, |held| held.most());
         if full || structure.contents.try_borrow_mut().is_err() {
-            let copy = structure.contents.borrow().clone();
+            let copy = structure.contents.borrow().copied();
             return change(&mut Self::fresh(stamp, structure, copy, kind));
         }
         if stored.iter().any(Value::nests) && !structure.noted.replace(true) {
@@ -692,6 +698,11 @@ impl Contents for Vector {
 
     fn nests(&self) -> bool {
         self.is_any()
+    }
+
+    #[cfg(any(test, not(feature = "runner")))]
+    fn copied(&self) -> Self {
+        spare::copied(self)
     }
 
     fn release(&mut self, pending: &mut Vec<Pending>) {

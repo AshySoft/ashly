@@ -1015,6 +1015,46 @@ impl Drop for Vector {
         if self.is_any() {
             dismantle(|pending| self.release(pending));
         }
+        #[cfg(any(test, not(feature = "runner")))]
+        spare::leave(self);
+    }
+}
+
+#[cfg(any(test, not(feature = "runner")))]
+pub(crate) mod spare {
+    use std::cell::Cell;
+    use std::mem;
+
+    use super::{Store, Tree, Vector};
+
+    const LEAST: usize = 1024;
+
+    thread_local! {
+        static SPARE: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
+    }
+
+    pub(super) fn leave(vector: &mut Vector) {
+        let Store::Bytes(Tree { tail, .. }) = &mut vector.store else { return };
+        if tail.capacity() < LEAST {
+            return;
+        }
+        let _ = SPARE.try_with(|spare| {
+            let held = spare.take();
+            spare.set(if held.capacity() == 0 { mem::take(tail) } else { held });
+        });
+    }
+
+    pub(crate) fn copied(vector: &Vector) -> Vector {
+        let Store::Bytes(tree) = &vector.store else { return vector.clone() };
+        if tree.tail.len() < LEAST {
+            return vector.clone();
+        }
+        let mut tail = SPARE.try_with(Cell::take).unwrap_or_default();
+        tail.clear();
+        tail.reserve_exact(tree.tail.len());
+        tail.extend_from_slice(&tree.tail);
+        let store = Store::Bytes(Tree { tail, root: tree.root.clone(), ..*tree });
+        Vector { item: vector.item.clone(), store, position: vector.position }
     }
 }
 
@@ -1200,7 +1240,7 @@ fn first<const N: usize>(bytes: &[u8]) -> [u8; N] {
 mod tests {
     use std::rc::Rc;
 
-    use super::{BRANCHES, Element, Item, LEAF, SLOTS, Store, Tree, Unit, Vector};
+    use super::{BRANCHES, Element, Item, LEAF, SLOTS, Store, Tree, Unit, Vector, spare};
     use crate::value::Value;
 
     #[test]
@@ -1289,6 +1329,22 @@ mod tests {
             assert!(tree.height == 1 && tree.leaves <= BRANCHES, "{added}");
             assert!(matches!(queue.get(0), Some(Value::Integer(first)) if first as usize == added + 1 - 5 * SLOTS));
         }
+    }
+
+    #[test]
+    fn a_copy_takes_the_end_a_freed_vector_left_when_it_fits() {
+        let end = |vector: &Vector| vector.bytes_tree().tail.as_ptr();
+        let filled = |length: i64| Vector::of_integers(Element::Int64, &(0..length).collect::<Vec<_>>()).unwrap();
+        let (vector, longer, freed) = (filled(1000), filled(1024), filled(1001));
+        let left = end(&freed);
+        drop(freed);
+        let copy = spare::copied(&vector);
+        assert!(end(&copy) == left && copy.equals(&vector));
+        let other = spare::copied(&vector);
+        assert!(end(&other) != left && other.equals(&vector));
+        drop(filled(200));
+        let copy = spare::copied(&longer);
+        assert!(copy.equals(&longer) && copy.length() == 1024);
     }
 
     fn below(random: &mut u64, limit: usize) -> usize {
