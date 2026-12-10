@@ -913,13 +913,13 @@ pub(crate) fn key_hash(key: &Value) -> u64 {
         Value::Empty => mix(0, 0),
         Value::False => mix(0, 1),
         Value::True => mix(0, 2),
-        Value::Integer(integer) => mix(1, integer.cast_unsigned()),
+        Value::Integer(integer) => hash::number(1, integer.cast_unsigned()),
         Value::Big(integer) => {
             if let Some(float) = exact(integer) {
-                return mix(2, float.to_bits());
+                return hash::number(2, float.to_bits());
             }
             budget::charge(crate::numbers::words(integer));
-            integer.iter_u64_digits().fold(mix(6, u64::from(integer.sign() == Sign::Minus)), mix)
+            integer.iter_u64_digits().fold(hash::number(6, u64::from(integer.sign() == Sign::Minus)), mix)
         }
         Value::Float(float) => hashed(float.get()),
         Value::Float32(float) => hashed(float.get().into()),
@@ -936,8 +936,8 @@ pub(crate) fn key_hash(key: &Value) -> u64 {
 
 fn hashed(float: f64) -> u64 {
     match whole(float) {
-        Some(integer) => mix(1, integer.cast_unsigned()),
-        None => mix(2, float.to_bits()),
+        Some(integer) => hash::number(1, integer.cast_unsigned()),
+        None => hash::number(2, float.to_bits()),
     }
 }
 

@@ -1,8 +1,27 @@
-use std::hash::{BuildHasherDefault, Hasher};
+use std::array;
+use std::hash::{BuildHasher, BuildHasherDefault, Hasher, RandomState};
+use std::sync::LazyLock;
 
-const SECRETS: [u64; 4] = [0x2d35_8dcc_aa6c_78a5, 0x8bb8_4b93_962e_acc9, 0x4b33_a62e_d433_d4a3, 0x4d5a_2da5_1de1_aa47];
+static SECRETS: LazyLock<Secrets> = LazyLock::new(Secrets::drawn);
+
 const PAIR: usize = 16;
 const LANES: usize = 3;
+
+struct Secrets {
+    text: [u64; LANES + 1],
+    number: u64,
+}
+
+impl Secrets {
+    fn drawn() -> Self {
+        let random = RandomState::new();
+        Self { text: array::from_fn(|at| random.hash_one(at)), number: random.hash_one(LANES + 1) }
+    }
+}
+
+pub(crate) fn number(kind: u64, value: u64) -> u64 {
+    mix(SECRETS.number ^ kind, value)
+}
 
 pub(crate) fn mix(seed: u64, value: u64) -> u64 {
     let mixed = (seed.rotate_left(29) ^ value).wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -31,34 +50,38 @@ impl Hasher for Addresses {
 pub(crate) type ByAddress = BuildHasherDefault<Addresses>;
 
 pub(crate) fn text(bytes: &[u8]) -> u64 {
+    hashed(&SECRETS.text, bytes)
+}
+
+fn hashed(secrets: &[u64; LANES + 1], bytes: &[u8]) -> u64 {
     let length = bytes.len();
-    let mut state = SECRETS[0];
+    let mut state = secrets[0];
     let (first, last) = match length {
         0 => (0, 0),
         1..4 => (u64::from(bytes[0]) << 8 | u64::from(bytes[length / 2]), bytes[length - 1].into()),
         4..8 => (half(bytes), half(&bytes[length - 4..])),
         8..=PAIR => (word(bytes), word(&bytes[length - 8..])),
         _ => {
-            state = long(bytes);
+            state = long(secrets, bytes);
             (word(&bytes[length - PAIR..]), word(&bytes[length - 8..]))
         }
     };
-    fold(SECRETS[0] ^ length as u64, fold(first ^ SECRETS[1], last ^ state))
+    fold(secrets[0] ^ length as u64, fold(first ^ secrets[1], last ^ state))
 }
 
-fn long(bytes: &[u8]) -> u64 {
-    let mut lanes = [SECRETS[0]; LANES];
+fn long(secrets: &[u64; LANES + 1], bytes: &[u8]) -> u64 {
+    let mut lanes = [secrets[0]; LANES];
     let mut left = bytes;
     while left.len() > PAIR * LANES {
         let (turn, rest) = left.split_at(PAIR * LANES);
         for (index, (lane, pair)) in lanes.iter_mut().zip(turn.as_chunks::<PAIR>().0).enumerate() {
-            *lane = fold(word(pair) ^ SECRETS[index + 1], word(&pair[8..]) ^ *lane);
+            *lane = fold(word(pair) ^ secrets[index + 1], word(&pair[8..]) ^ *lane);
         }
         left = rest;
     }
     let mut state = lanes[0] ^ lanes[1] ^ lanes[2];
     while left.len() > PAIR {
-        state = fold(word(left) ^ SECRETS[1], word(&left[8..]) ^ state);
+        state = fold(word(left) ^ secrets[1], word(&left[8..]) ^ state);
         left = &left[PAIR..];
     }
     state
@@ -82,7 +105,7 @@ fn half(bytes: &[u8]) -> u64 {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{SECRETS, text};
+    use super::{SECRETS, Secrets, hashed, text};
 
     fn all_differ(keys: impl Iterator<Item = Vec<u8>>) {
         let keys: HashSet<Vec<u8>> = keys.collect();
@@ -122,7 +145,7 @@ mod tests {
 
     #[test]
     fn no_constant_in_a_string_hides_the_rest() {
-        for secret in SECRETS {
+        for secret in SECRETS.text {
             for length in [16, 32, 100] {
                 for place in (0..length - 7).step_by(8).filter(|place| (place ^ 8) + 8 <= length) {
                     let key = |number: u64| {
@@ -135,5 +158,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn keys_written_to_share_one_hash_share_none_under_secrets_drawn_anew() {
+        let known = [0x2d35_8dcc_aa6c_78a5, 0x8bb8_4b93_962e_acc9, 0x4b33_a62e_d433_d4a3, 0x4d5a_2da5_1de1_aa47];
+        let key = |at: u64| [at, 1, at ^ known[1] ^ known[2], 1, 2, 3, 4, 5].map(u64::to_le_bytes).concat();
+        let keys: Vec<_> = (0..500).map(key).collect();
+        let hashes = |secrets| keys.iter().map(|key| hashed(secrets, key)).collect::<HashSet<_>>().len();
+        assert_eq!(hashes(&known), 1);
+        assert_eq!(hashes(&Secrets::drawn().text), 500);
+        assert_ne!(Secrets::drawn().number, Secrets::drawn().number);
     }
 }
