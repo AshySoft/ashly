@@ -17,7 +17,7 @@ if ! command -v "$profdata" > /dev/null; then
 fi
 
 build() {
-  cargo build --locked --release --manifest-path "$root/Cargo.toml" --target "$target" \
+  cargo build --locked --profile dist --manifest-path "$root/Cargo.toml" --target "$target" \
     --config "target.$target.rustflags=['$1']" "${@:2}"
 }
 
@@ -25,7 +25,7 @@ rm -rf "$work/counts" "$work/runs"
 mkdir -p "$work/runs"
 build "-Cprofile-generate=$work/counts" --target-dir "$work"
 for program in "$root"/training/*.ash; do
-  (cd "$work/runs" && LLVM_PROFILE_FILE="$work/counts/%p.profraw" "$work/$target/release/ashly" "$program" > /dev/null)
+  (cd "$work/runs" && LLVM_PROFILE_FILE="$work/counts/%p.profraw" "$work/$target/dist/ashly" "$program" > /dev/null)
 done
 "$profdata" merge -o "$work/ashly.profdata" "$work/counts"
 build "-Cprofile-use=$work/ashly.profdata"

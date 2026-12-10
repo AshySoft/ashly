@@ -57,12 +57,12 @@ jobs:
         run: training/build.sh ${{ matrix.target }}
       - name: The binary names the release's version
         shell: bash
-        run: test "$(target/${{ matrix.target }}/release/ashly --version)" = "ashly ${GITHUB_REF_NAME#v}"
+        run: test "$(target/${{ matrix.target }}/dist/ashly --version)" = "ashly ${GITHUB_REF_NAME#v}"
       - if: ${{ !contains(matrix.target, 'windows') }}
-        run: tar -czf "ashly-${GITHUB_REF_NAME#v}-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" ashly
+        run: tar -czf "ashly-${GITHUB_REF_NAME#v}-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/dist" ashly
       - if: contains(matrix.target, 'windows')
         shell: pwsh
-        run: Compress-Archive -Path "target/${{ matrix.target }}/release/ashly.exe" -DestinationPath "ashly-$($env:GITHUB_REF_NAME.Substring(1))-${{ matrix.target }}.zip"
+        run: Compress-Archive -Path "target/${{ matrix.target }}/dist/ashly.exe" -DestinationPath "ashly-$($env:GITHUB_REF_NAME.Substring(1))-${{ matrix.target }}.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
