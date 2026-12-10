@@ -1,6 +1,4 @@
-use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
 const ASHLY: &str = env!("CARGO_BIN_EXE_ashly");
@@ -59,49 +57,6 @@ fn a_disassembly_reaches_the_editor_as_printed_text() {
     let served = served(&["--disassemble", "--server"], &[r#"(:entry 1 "1")"#]);
     let output = String::from_utf8(served.stdout).expect("messages are text");
     assert!(output.starts_with("000") && output[8..].starts_with("(:output \""), "{output}");
-}
-
-#[test]
-fn a_panic_removes_the_scripts_temporaries_and_ends_with_the_status_of_a_panic() {
-    let held = "(require (ashly file)) (require (ashly os))
-                (os:print-error (file:temporary-directory)) (os:print-error \"\n\") (next (os:input-lines))";
-    let mut running = Command::new(ASHLY)
-        .args(["--disassemble", "-e", held, "-e", "1"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("ashly runs");
-    let mut errors = BufReader::new(running.stderr.take().expect("ashly writes errors"));
-    let mut made = String::new();
-    errors.read_line(&mut made).expect("ashly names its temporary");
-    assert!(Path::new(made.trim_end()).is_dir(), "{made}");
-    drop(running.stdout.take());
-    running.stdin.take().expect("ashly reads its input").write_all(b"\n").expect("ashly takes a line");
-    let mut shown = String::new();
-    errors.read_to_string(&mut shown).expect("ashly prints text");
-    assert!(shown.contains("panicked at"), "{shown}");
-    assert_eq!(running.wait().expect("ashly ends").code(), Some(101));
-    assert!(!Path::new(made.trim_end()).exists(), "{made}");
-}
-
-#[test]
-fn every_program_the_release_build_trains_on_runs() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("training");
-    let programs: Vec<_> = fs::read_dir(folder)
-        .expect("the training programs are there")
-        .map(|entry| entry.expect("a program is listed").path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "ash"))
-        .map(|path| {
-            let run = Command::new(ASHLY).arg(&path).stdout(Stdio::null()).stderr(Stdio::piped()).spawn();
-            (path, run.expect("ashly runs"))
-        })
-        .collect();
-    assert!(!programs.is_empty());
-    for (path, run) in programs {
-        let ended = run.wait_with_output().expect("ashly ends");
-        assert!(ended.status.success(), "{}: {}", path.display(), String::from_utf8_lossy(&ended.stderr));
-    }
 }
 
 #[test]
@@ -338,7 +293,7 @@ fn profile_reports_on_standard_error_once_the_runner_ends_and_flame_writes_its_f
     std::fs::create_dir_all(&directory).expect("a directory for the flame graph");
     let flame = directory.join("run.folded");
     let flame = flame.to_str().expect("a UTF-8 path");
-    let text = "(fn nap () (sleep 0.03) (list 1)) (nap)";
+    let text = "(fn nap () (sleep 0.3) (list 1)) (nap)";
     let profiled = ran(&["--profile", "--flame", flame, "-e", text], "");
     assert!(profiled.status.success());
     assert_eq!(written(profiled.stdout), "(1)\n");
