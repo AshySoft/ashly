@@ -56,10 +56,10 @@ pub(crate) fn start(walked: Value) -> Result<Place, Fault> {
         Value::Integer(end) => Ok([end.saturating_sub(1), 0, 1].map(Value::Integer)),
         Value::Big(_) => Ok([minus(&walked, &Value::Integer(1)), Value::Integer(0), Value::Integer(1)]),
         Value::Table(stamp, ref table) if table.at(stamp).flat().is_none() => {
-            Ok([Value::table(table.at(stamp).ordered()), Value::Integer(0), Value::Empty])
+            Ok([Value::table(table.at(stamp).shared()), Value::Integer(0), Value::Integer(0)])
         }
         Value::Set(stamp, ref set) if set.at(stamp).flat().is_none() => {
-            Ok([Value::set(set.at(stamp).ordered()), Value::Integer(0), Value::Empty])
+            Ok([Value::set(set.at(stamp).shared()), Value::Integer(0), Value::Integer(0)])
         }
         Value::Cons(_) | Value::Empty => Ok([walked, Value::Empty, Value::Empty]),
         Value::String(..) | Value::Vector(..) | Value::Table(..) | Value::Set(..) => {
@@ -133,7 +133,7 @@ fn advanced(place: &mut Place) -> Option<Value> {
     }
     match (&*rest, &*next, &*step) {
         (Value::Table(..), ..) => pair(place).map(|(key, value)| Value::listed([key, value])),
-        (Value::Set(..), Value::Integer(_), Value::Empty) => member(place),
+        (Value::Set(..), Value::Integer(_), _) => member(place),
         (last, at, by) if [last, at, by].into_iter().all(is_integer) => {
             let (at, after) = counted(last, at, by)?;
             *next = after;
@@ -149,40 +149,74 @@ fn advanced(place: &mut Place) -> Option<Value> {
 }
 
 pub(crate) fn pair(place: &mut Place) -> Option<(Value, Value)> {
-    let [Value::Table(stamp, table), Value::Integer(at), _] = place else { return None };
-    let held = table.at(*stamp);
-    let Some(pairs) = held.flat() else {
-        mem::drop(held);
-        flattened(place);
-        return pair(place);
-    };
-    let (key, value) = pairs.get(usize::try_from(*at).expect("a table is gone over from its start"))?;
-    let pair = (key.clone(), value.clone());
-    *at += 1;
-    Some(pair)
+    if let [Value::Table(stamp, table), Value::Integer(at), _] = place
+        && table.is_current(*stamp)
+        && let Some(pairs) = table.newest().flat()
+    {
+        let (key, value) = pairs.get(usize::try_from(*at).expect("a table is gone over from its start"))?;
+        let pair = (key.clone(), value.clone());
+        *at += 1;
+        return Some(pair);
+    }
+    match place {
+        [Value::Table(..), ..] => stepped(place),
+        _ => None,
+    }
 }
 
 fn member(place: &mut Place) -> Option<Value> {
-    let [Value::Set(stamp, set), Value::Integer(at), _] = place else { return None };
-    let held = set.at(*stamp);
-    let Some(members) = held.flat() else {
+    if let [Value::Set(stamp, set), Value::Integer(at), _] = place
+        && set.is_current(*stamp)
+        && let Some(members) = set.newest().flat()
+    {
+        let (member, _) = members.get(usize::try_from(*at).expect("a set is gone over from its start"))?;
+        let member = member.clone();
+        *at += 1;
+        return Some(member);
+    }
+    stepped(place).map(|(member, _)| member)
+}
+
+#[inline(never)]
+fn stepped(place: &mut Place) -> Option<(Value, Value)> {
+    if let [Value::Table(stamp, table) | Value::Set(stamp, table), Value::Integer(at), Value::Empty] = place {
+        let held = table.at(*stamp);
+        if let Some(pairs) = held.flat() {
+            let (key, value) = pairs.get(usize::try_from(*at).expect("a table is gone over from its start"))?;
+            let pair = (key.clone(), value.clone());
+            *at += 1;
+            return Some(pair);
+        }
         mem::drop(held);
-        flattened(place);
-        return member(place);
+        regathered(place);
+    }
+    let [Value::Table(stamp, table) | Value::Set(stamp, table), Value::Integer(at), Value::Integer(added)] = place
+    else {
+        return None;
     };
-    let (member, _) = members.get(usize::try_from(*at).expect("a set is gone over from its start"))?;
-    let member = member.clone();
-    *at += 1;
-    Some(member)
+    let cursor = |at: &i64| usize::try_from(*at).expect("a table is gone over from its start");
+    let table = table.at(*stamp);
+    let (after, later, key, value) = table.stepped(cursor(at), cursor(added))?;
+    let place = |at: usize| i64::try_from(at).expect("a place fits");
+    (*at, *added) = (place(after), place(later));
+    Some((key.clone(), value.clone()))
 }
 
 #[cold]
-fn flattened([held, ..]: &mut Place) {
-    *held = match held {
-        Value::Table(stamp, table) => Value::table(table.at(*stamp).ordered()),
-        Value::Set(stamp, set) => Value::set(set.at(*stamp).ordered()),
-        _ => return,
+fn regathered([held, next, added]: &mut Place) {
+    let (Value::Table(stamp, table) | Value::Set(stamp, table), Value::Integer(given)) = (&*held, &*next) else {
+        return;
     };
+    let copy = table.at(*stamp).shared();
+    let (mut cursor, mut passed) = ((0, 0), 0);
+    while passed < *given
+        && let Some((at, later, ..)) = copy.stepped(cursor.0, cursor.1)
+    {
+        (cursor, passed) = ((at, later), passed + 1);
+    }
+    let place = |at: usize| Value::Integer(i64::try_from(at).expect("a place fits"));
+    *held = if let Value::Set(..) = held { Value::set(copy) } else { Value::table(copy) };
+    (*next, *added) = (place(cursor.0), place(cursor.1));
 }
 
 #[inline]

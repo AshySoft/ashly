@@ -476,6 +476,7 @@ fn whole(value: &Value, item: &Item, count: usize) -> Result<Vector, Fault> {
     alike(&vector, item)
 }
 
+#[inline(never)]
 pub(crate) fn put_field(
     record: &mut Rc<Record>,
     field: &Value,

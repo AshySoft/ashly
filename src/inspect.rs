@@ -290,12 +290,12 @@ impl Interpreter {
             }
             Value::Table(stamp, table) => {
                 let table = table.at(*stamp);
-                let flat = Value::table(table.ordered());
+                let flat = Value::table(table.flat_copy());
                 (vec![entry("count", count(table.length()), Target::Nothing)], Body::Table(flat))
             }
             Value::Set(stamp, set) => {
                 let set = set.at(*stamp);
-                let flat = Value::set(set.ordered());
+                let flat = Value::set(set.flat_copy());
                 (vec![entry("count", count(set.length()), Target::Nothing)], Body::Set(flat))
             }
             Value::Record(record) => {
@@ -485,6 +485,15 @@ fn walk_entries(place: &Place) -> Vec<Entry> {
         }
         [series @ (Value::Vector(..) | Value::Table(..) | Value::Set(..)), Value::Integer(at), Value::Empty] => {
             vec![part("series", series.clone()), entry("next position", brief(&Value::Integer(*at)), Target::Nothing)]
+        }
+        [
+            series @ (Value::Table(stamp, table) | Value::Set(stamp, table)),
+            Value::Integer(at),
+            Value::Integer(added),
+        ] => {
+            let cursor = |at: &i64| usize::try_from(*at).expect("a table is gone over from its start");
+            let passed = table.at(*stamp).passed(cursor(at), cursor(added));
+            vec![part("series", series.clone()), entry("next position", count(passed), Target::Nothing)]
         }
         [inner @ Value::Function(_), Value::Symbol(_), Value::Empty] => vec![part("stream", inner.clone())],
         [repeated, Value::Empty, Value::True] => vec![part("repeats", repeated.clone())],

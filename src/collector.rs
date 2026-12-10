@@ -6,7 +6,7 @@ use crate::Interpreter;
 use crate::code::{Cell, Code, Env, Upvalue};
 use crate::record::Record;
 use crate::stamps::{self, Candidate, Stamped};
-use crate::table::{Body, Entry, Node as Trie, Slot, Table};
+use crate::table::{Array, Body, Table};
 use crate::value::{Cons, Function, Runs, Value};
 use crate::vector::{Node as Branch, SLOTS, Vector};
 
@@ -19,8 +19,7 @@ enum Node {
     Cons(Rc<Cons>),
     Table(Rc<Stamped<Table>>),
     Record(Rc<Record>),
-    Trie(Rc<Trie>),
-    Entry(Rc<Entry>),
+    Array(Rc<Array>),
     Vector(Rc<Stamped<Vector>>),
     Branch(Rc<Vec<Branch<Value, SLOTS>>>),
     Leaf(Rc<[Value; SLOTS]>),
@@ -55,8 +54,7 @@ impl Node {
             Self::Cons(cell) => Rc::as_ptr(cell).cast(),
             Self::Table(table) => Rc::as_ptr(table).cast(),
             Self::Record(record) => Rc::as_ptr(record).cast(),
-            Self::Trie(trie) => Rc::as_ptr(trie).cast(),
-            Self::Entry(entry) => Rc::as_ptr(entry).cast(),
+            Self::Array(array) => Rc::as_ptr(array).cast(),
             Self::Vector(vector) => Rc::as_ptr(vector).cast(),
             Self::Branch(nodes) => Rc::as_ptr(nodes).cast(),
             Self::Leaf(slots) => Rc::as_ptr(slots).cast(),
@@ -73,8 +71,7 @@ impl Node {
             Self::Cons(cell) => Rc::strong_count(cell),
             Self::Table(table) => Rc::strong_count(table),
             Self::Record(record) => Rc::strong_count(record),
-            Self::Trie(trie) => Rc::strong_count(trie),
-            Self::Entry(entry) => Rc::strong_count(entry),
+            Self::Array(array) => Rc::strong_count(array),
             Self::Vector(vector) => Rc::strong_count(vector),
             Self::Branch(nodes) => Rc::strong_count(nodes),
             Self::Leaf(slots) => Rc::strong_count(slots),
@@ -111,16 +108,15 @@ impl Node {
                     Body::Flat(pairs) => {
                         into.extend(pairs.iter().flat_map(|(key, value)| [key, value]).filter_map(Self::of));
                     }
-                    Body::Trie(trie) => into.extend(trie.root.clone().map(Self::Trie)),
+                    Body::Ordered(ordered) => {
+                        into.push(Self::Array(Rc::clone(ordered.array())));
+                        into.extend(ordered.changed().filter_map(Self::of));
+                    }
                 }
                 into.extend(table.recorded().iter().filter_map(Self::of));
             }
             Self::Record(record) => into.extend(record.values.iter().filter_map(Self::of)),
-            Self::Trie(trie) => into.extend(trie.slots.iter().map(|slot| match slot {
-                Slot::Entry(entry) => Self::Entry(Rc::clone(entry)),
-                Slot::Node(trie) => Self::Trie(Rc::clone(trie)),
-            })),
-            Self::Entry(entry) => into.extend([&entry.key, &entry.value].into_iter().filter_map(Self::of)),
+            Self::Array(array) => into.extend(array.values().filter_map(Self::of)),
             Self::Vector(stamped) => {
                 let vector = stamped.newest();
                 into.extend(vector.tail().iter().filter_map(Self::of));

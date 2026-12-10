@@ -79,7 +79,7 @@ pub(crate) fn drop_members(stamp: &mut u32, set: &mut Set, members: &[Value]) ->
     if let [member] = members {
         return Stamped::<Table>::remove(stamp, set, member, Made::Set);
     }
-    let mut set = changed(stamp, set, 0, Made::Set);
+    let mut set = changed(stamp, set, members.len(), Made::Set);
     members.iter().try_for_each(|member| set.remove(member))
 }
 

@@ -1,5 +1,5 @@
-use std::mem;
 use std::rc::Rc;
+use std::{mem, slice};
 
 use num_bigint::Sign;
 
@@ -11,9 +11,9 @@ use crate::numbers::exact;
 use crate::printer::culprit;
 use crate::value::{Pending, Value, dismantle, set_aside};
 
-const BITS: u32 = 5;
-const DEEPEST: u32 = 60;
 const MOST_FLAT: usize = 16;
+const REPLACED: u64 = u64::MAX;
+const REMOVED: u64 = u64::MAX - 1;
 
 #[derive(Clone, Default)]
 pub struct Table {
@@ -24,32 +24,46 @@ pub struct Table {
 #[derive(Clone)]
 pub(crate) enum Body {
     Flat(Vec<(Value, Value)>),
-    Trie(Trie),
+    Ordered(Ordered),
+}
+
+#[derive(Clone)]
+pub(crate) struct Ordered {
+    array: Rc<Array>,
+    delta: Option<Box<Delta>>,
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct Trie {
-    pub(crate) root: Option<Rc<Node>>,
+pub(crate) struct Array {
+    entries: Vec<Entry>,
+    index: Index,
     length: usize,
     added: u64,
 }
 
-impl Default for Body {
-    fn default() -> Self {
-        Self::Flat(Vec::new())
-    }
-}
-
-#[derive(Clone, Default)]
-pub(crate) struct Node {
-    bitmap: u32,
-    pub(crate) slots: Vec<Slot>,
+#[derive(Clone)]
+pub(crate) struct Entry {
+    pair: Option<(Value, Value)>,
+    hash: u64,
+    order: u64,
 }
 
 #[derive(Clone)]
-pub(crate) enum Slot {
-    Entry(Rc<Entry>),
-    Node(Rc<Node>),
+struct Delta {
+    changes: Array,
+    length: usize,
+}
+
+#[derive(Clone)]
+enum Index {
+    Narrow(Box<[u32]>),
+    Wide(Box<[u64]>),
+}
+
+enum Change<'a> {
+    Replaced(&'a Value),
+    Added(&'a Value, &'a Value, u64),
+    Removed,
 }
 
 #[derive(Clone, Copy)]
@@ -58,12 +72,59 @@ pub(crate) enum Order {
     Added(u64),
 }
 
-#[derive(Clone)]
-pub(crate) struct Entry {
-    pub(crate) key: Value,
-    pub(crate) value: Value,
-    hash: u64,
-    order: u64,
+pub(crate) enum Entries<'a> {
+    Flat(slice::Iter<'a, (Value, Value)>),
+    Array(slice::Iter<'a, Entry>),
+    Delta { ordered: &'a Ordered, at: usize, added: usize },
+}
+
+trait Width: Copy + PartialEq {
+    const FREE: Self;
+
+    fn of(position: usize) -> Self;
+
+    fn position(self) -> usize;
+}
+
+#[cfg(test)]
+thread_local! {
+    static NARROWEST: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+}
+
+impl Default for Body {
+    fn default() -> Self {
+        Self::Flat(Vec::new())
+    }
+}
+
+impl Default for Index {
+    fn default() -> Self {
+        Self::Narrow(Box::default())
+    }
+}
+
+impl Width for u32 {
+    const FREE: Self = Self::MAX;
+
+    fn of(position: usize) -> Self {
+        Self::try_from(position).expect("a narrow index points below its free mark")
+    }
+
+    fn position(self) -> usize {
+        self as usize
+    }
+}
+
+impl Width for u64 {
+    const FREE: Self = Self::MAX;
+
+    fn of(position: usize) -> Self {
+        position as Self
+    }
+
+    fn position(self) -> usize {
+        usize::try_from(self).expect("a place fits in memory")
+    }
 }
 
 impl Table {
@@ -72,8 +133,7 @@ impl Table {
     }
 
     pub(crate) fn sized(length: usize) -> Self {
-        let body = if length > MOST_FLAT { Body::default() } else { Body::Flat(Vec::with_capacity(length)) };
-        Self { position: None, body }
+        Self { position: None, body: Body::Flat(Vec::with_capacity(length.min(MOST_FLAT))) }
     }
 
     pub(crate) fn copied(&self, room: usize) -> Self {
@@ -83,22 +143,26 @@ impl Table {
                 copy.extend_from_slice(pairs);
                 Body::Flat(copy)
             }
-            Body::Trie(trie) => Body::Trie(trie.clone()),
+            Body::Ordered(ordered) => Body::Ordered(ordered.clone()),
         };
         Self { position: None, body }
+    }
+
+    pub(crate) fn shared(&self) -> Self {
+        Self { position: None, body: self.body.clone() }
     }
 
     pub(crate) fn flat(&self) -> Option<&[(Value, Value)]> {
         match &self.body {
             Body::Flat(pairs) => Some(pairs),
-            Body::Trie(_) => None,
+            Body::Ordered(_) => None,
         }
     }
 
     pub(crate) fn length(&self) -> usize {
         match &self.body {
             Body::Flat(pairs) => pairs.len(),
-            Body::Trie(trie) => trie.length,
+            Body::Ordered(ordered) => ordered.length(),
         }
     }
 
@@ -106,7 +170,7 @@ impl Table {
         check(key)?;
         Ok(match &self.body {
             Body::Flat(pairs) => place(pairs, key).map(|at| &pairs[at].1),
-            Body::Trie(trie) => trie.entry(key, key_hash(key)).map(|entry| &entry.value),
+            Body::Ordered(ordered) => ordered.value(key, key_hash(key)),
         })
     }
 
@@ -131,26 +195,20 @@ impl Table {
     pub(crate) fn retain(&mut self, mut kept: impl FnMut(&Value) -> bool) {
         match &mut self.body {
             Body::Flat(pairs) => pairs.retain(|(key, _)| kept(key)),
-            Body::Trie(trie) => {
-                let dropped: Vec<(Value, u64)> = trie
-                    .entries()
-                    .into_iter()
-                    .filter(|entry| !kept(&entry.key))
-                    .map(|entry| (entry.key.clone(), entry.hash))
-                    .collect();
-                for (key, hash) in dropped {
-                    if let Some(root) = &mut trie.root {
-                        Rc::make_mut(root).remove(&key, hash, 0);
-                        trie.length -= 1;
-                    }
-                }
-            }
+            Body::Ordered(ordered) => ordered.retain(kept),
         }
     }
 
     pub(crate) fn take(&mut self, other: &Self) {
+        self.prepare(other.length());
         for (key, value) in other.entries() {
             self.put(key.clone(), value.clone());
+        }
+    }
+
+    pub(crate) fn prepare(&mut self, changes: usize) {
+        if let Body::Ordered(ordered) = &mut self.body {
+            ordered.prepare(changes);
         }
     }
 
@@ -163,10 +221,10 @@ impl Table {
             if pairs.len() < MOST_FLAT {
                 return pairs.push((key, value));
             }
-            self.body = Body::Trie(Trie::of(mem::take(pairs)));
+            self.body = Body::Ordered(Ordered::of(mem::take(pairs)));
         }
-        if let Body::Trie(trie) = &mut self.body {
-            trie.put(key, value);
+        if let Body::Ordered(ordered) = &mut self.body {
+            ordered.put(key, value);
         }
     }
 
@@ -178,26 +236,25 @@ impl Table {
                     pairs.remove(at);
                 }
             }
-            Body::Trie(trie) => trie.remove(key),
+            Body::Ordered(ordered) => ordered.remove(key),
         }
         Ok(())
     }
 
+    #[inline]
     pub(crate) fn exchange(&mut self, key: &Value, value: Value) -> Result<Option<Value>, Fault> {
         check(key)?;
         Ok(match &mut self.body {
             Body::Flat(pairs) => place(pairs, key).map(|at| mem::replace(&mut pairs[at].1, value)),
-            Body::Trie(trie) => {
-                trie.root.as_mut().and_then(|root| Rc::make_mut(root).exchange(key, key_hash(key), 0, value))
-            }
+            Body::Ordered(ordered) => ordered.exchange(key, value),
         })
     }
 
     pub(crate) fn held(&self, key: &Value) -> Option<(&Value, &Value, Order)> {
         match &self.body {
             Body::Flat(pairs) => place(pairs, key).map(|at| (&pairs[at].0, &pairs[at].1, Order::Flat(at))),
-            Body::Trie(trie) => {
-                trie.entry(key, key_hash(key)).map(|entry| (&entry.key, &entry.value, Order::Added(entry.order)))
+            Body::Ordered(ordered) => {
+                ordered.held(key, key_hash(key)).map(|(key, value, order)| (key, value, Order::Added(order)))
             }
         }
     }
@@ -205,14 +262,16 @@ impl Table {
     pub(crate) fn restore(&mut self, key: Value, value: Value, order: Order) {
         match (&mut self.body, order) {
             (Body::Flat(pairs), Order::Flat(at)) => pairs.insert(at, (key, value)),
-            (Body::Trie(trie), Order::Added(order)) => trie.restore(key, value, order),
-            (Body::Trie(trie), Order::Flat(at)) => {
+            (Body::Ordered(ordered), Order::Added(order)) => ordered.restore(key, value, order),
+            (Body::Ordered(ordered), Order::Flat(at)) => {
                 let mut pairs: Vec<(Value, Value)> =
-                    trie.entries().into_iter().map(|entry| (entry.key.clone(), entry.value.clone())).collect();
+                    ordered.entries().map(|(key, value)| (key.clone(), value.clone())).collect();
                 pairs.insert(at, (key, value));
                 self.body = Body::Flat(pairs);
             }
-            (Body::Flat(_), Order::Added(_)) => unreachable!("a table records nothing as a trie before it grows one"),
+            (Body::Flat(_), Order::Added(_)) => {
+                unreachable!("a table records nothing as ordered before it grows past its flat size")
+            }
         }
     }
 
@@ -227,27 +286,44 @@ impl Table {
                     }
                 }
             }
-            Body::Trie(trie) => {
-                let mut entries: Vec<&Entry> = keys.iter().filter_map(|key| trie.entry(key, key_hash(key))).collect();
-                entries.sort_unstable_by_key(|entry| entry.order);
-                for entry in entries {
-                    only.put(entry.key.clone(), entry.value.clone());
+            Body::Ordered(ordered) => {
+                let mut found: Vec<_> = keys.iter().filter_map(|key| ordered.held(key, key_hash(key))).collect();
+                found.sort_unstable_by_key(|&(_, _, order)| order);
+                for (key, value, _) in found {
+                    only.put(key.clone(), value.clone());
                 }
             }
         }
         Ok(only)
     }
 
-    pub(crate) fn entries(&self) -> impl DoubleEndedIterator<Item = (&Value, &Value)> {
-        let (pairs, entries) = match &self.body {
-            Body::Flat(pairs) => (pairs.as_slice(), Vec::new()),
-            Body::Trie(trie) => (Default::default(), trie.entries()),
-        };
-        let pairs = pairs.iter().map(|(key, value)| (key, value));
-        pairs.chain(entries.into_iter().map(|entry| (&entry.key, &entry.value))).inspect(|_| budget::charge(1))
+    pub(crate) fn entries(&self) -> Entries<'_> {
+        match &self.body {
+            Body::Flat(pairs) => Entries::Flat(pairs.iter()),
+            Body::Ordered(ordered) => ordered.entries(),
+        }
     }
 
-    pub(crate) fn ordered(&self) -> Self {
+    pub(crate) fn stepped(&self, at: usize, added: usize) -> Option<(usize, usize, &Value, &Value)> {
+        match &self.body {
+            Body::Flat(pairs) => pairs.get(at).map(|(key, value)| (at + 1, added, key, value)),
+            Body::Ordered(ordered) => ordered.step(at, added),
+        }
+    }
+
+    pub(crate) fn passed(&self, at: usize, added: usize) -> usize {
+        let mut cursor = (0, 0);
+        let mut passed = 0;
+        while cursor != (at, added)
+            && let Some((next, later, ..)) = self.stepped(cursor.0, cursor.1)
+        {
+            cursor = (next, later);
+            passed += 1;
+        }
+        passed
+    }
+
+    pub(crate) fn flat_copy(&self) -> Self {
         let pairs = self.entries().map(|(key, value)| (key.clone(), value.clone())).collect();
         Self { position: None, body: Body::Flat(pairs) }
     }
@@ -267,9 +343,9 @@ impl Table {
                     set_aside(mem::replace(value, Value::Empty), pending);
                 }
             }
-            Body::Trie(trie) => {
-                if let Some(mut root) = trie.root.take().and_then(Rc::into_inner) {
-                    root.release(pending);
+            Body::Ordered(_) => {
+                if let Body::Ordered(ordered) = mem::take(&mut self.body) {
+                    ordered.release(pending);
                 }
             }
         }
@@ -282,178 +358,532 @@ impl Drop for Table {
     }
 }
 
-impl Trie {
-    fn of(pairs: Vec<(Value, Value)>) -> Self {
-        let mut root = Node { bitmap: 0, slots: Vec::with_capacity(pairs.len() + 1) };
-        let length = pairs.len();
-        for ((key, value), order) in pairs.into_iter().zip(0..) {
-            let hash = key_hash(&key);
-            root.insert(Entry { key, value, hash, order }, 0);
+impl<'a> Iterator for Entries<'a> {
+    type Item = (&'a Value, &'a Value);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let found = match self {
+            Self::Flat(pairs) => pairs.next().map(|(key, value)| (key, value)),
+            Self::Array(entries) => entries.find_map(|entry| entry.pair.as_ref()).map(|(key, value)| (key, value)),
+            Self::Delta { ordered, at, added } => {
+                let (next, later, key, value) = ordered.step(*at, *added)?;
+                (*at, *added) = (next, later);
+                Some((key, value))
+            }
+        };
+        if found.is_some() {
+            budget::charge(1);
         }
-        Self { root: Some(Rc::new(root)), length, added: length as u64 }
+        found
+    }
+}
+
+impl Ordered {
+    #[inline(never)]
+    fn of(pairs: Vec<(Value, Value)>) -> Self {
+        let mut array = Array::with_room(pairs.len() + 1);
+        for (key, value) in pairs {
+            let (hash, order) = (key_hash(&key), array.next());
+            array.push(Entry { pair: Some((key, value)), hash, order });
+        }
+        Self { array: Rc::new(array), delta: None }
+    }
+
+    pub(crate) fn array(&self) -> &Rc<Array> {
+        &self.array
+    }
+
+    pub(crate) fn changed(&self) -> impl Iterator<Item = &Value> {
+        self.delta.iter().flat_map(|delta| delta.changes.values())
+    }
+
+    fn length(&self) -> usize {
+        self.delta.as_ref().map_or(self.array.length, |delta| delta.length)
+    }
+
+    #[inline(never)]
+    fn value(&self, key: &Value, hash: u64) -> Option<&Value> {
+        if let Some(delta) = &self.delta
+            && let Some(change) = delta.change(key, hash)
+        {
+            return match change {
+                Change::Replaced(value) | Change::Added(_, value, _) => Some(value),
+                Change::Removed => None,
+            };
+        }
+        self.array.value(key, hash)
+    }
+
+    #[inline(never)]
+    fn held(&self, key: &Value, hash: u64) -> Option<(&Value, &Value, u64)> {
+        let based = || self.array.find(key, hash).map(|at| self.array.held(at));
+        match self.delta.as_ref().and_then(|delta| delta.change(key, hash)) {
+            None => based(),
+            Some(Change::Replaced(value)) => based().map(|(key, _, order)| (key, value, order)),
+            Some(Change::Added(key, value, order)) => Some((key, value, order)),
+            Some(Change::Removed) => None,
+        }
+    }
+
+    fn own(&mut self) -> Option<&mut Array> {
+        let array = Rc::get_mut(&mut self.array)?;
+        if let Some(delta) = self.delta.take() {
+            array.merge(*delta);
+        }
+        Some(array)
+    }
+
+    fn delta(&mut self) -> (&Array, &mut Delta) {
+        let delta = self.delta.get_or_insert_with(|| Delta::over(&self.array));
+        (&self.array, delta)
+    }
+
+    fn settle(&mut self) {
+        if self.delta.as_ref().is_some_and(|delta| delta.changes.length > most_changes(self.array.length)) {
+            self.copy_whole(0);
+        }
+    }
+
+    #[inline(never)]
+    fn prepare(&mut self, changes: usize) {
+        if self.own().is_some() {
+            return;
+        }
+        let held = self.delta.as_ref().map_or(0, |delta| delta.changes.length);
+        if held + changes > most_changes(self.array.length) {
+            self.copy_whole(changes);
+        }
+    }
+
+    fn copy_whole(&mut self, room: usize) {
+        let mut whole = Array::clone(&self.array);
+        whole.entries.reserve(room);
+        if let Some(delta) = self.delta.take() {
+            whole.merge(*delta);
+        }
+        self.array = Rc::new(whole);
+    }
+
+    #[inline(never)]
+    fn put(&mut self, key: Value, value: Value) {
+        if let Some(array) = self.own() {
+            return array.put(key, value);
+        }
+        let hash = key_hash(&key);
+        let (array, delta) = self.delta();
+        delta.put(array, key, value, hash);
+        self.settle();
+    }
+
+    #[inline(never)]
+    fn remove(&mut self, key: &Value) {
+        if let Some(array) = self.own() {
+            return array.remove(key);
+        }
+        let hash = key_hash(key);
+        if self.delta.is_none() && self.array.find(key, hash).is_none() {
+            return;
+        }
+        let (array, delta) = self.delta();
+        delta.remove(array, key, hash);
+        self.settle();
+    }
+
+    #[inline(never)]
+    fn restore(&mut self, key: Value, value: Value, order: u64) {
+        let hash = key_hash(&key);
+        if let Some(array) = self.own() {
+            return array.restore(key, value, hash, order);
+        }
+        let (array, delta) = self.delta();
+        delta.restore(array, (key, value), hash, order);
+        self.settle();
+    }
+
+    #[inline(never)]
+    fn exchange(&mut self, key: &Value, value: Value) -> Option<Value> {
+        if let Some(array) = self.own() {
+            return array.exchange(key, value);
+        }
+        let old = self.value(key, key_hash(key))?.clone();
+        self.put(key.clone(), value);
+        Some(old)
+    }
+
+    fn retain(&mut self, mut kept: impl FnMut(&Value) -> bool) {
+        if let Some(array) = self.own() {
+            return array.retain(kept);
+        }
+        let dropped: Vec<Value> = self.entries().filter(|(key, _)| !kept(key)).map(|(key, _)| key.clone()).collect();
+        self.prepare(dropped.len());
+        for key in &dropped {
+            self.remove(key);
+        }
+    }
+
+    fn entries(&self) -> Entries<'_> {
+        match &self.delta {
+            None => Entries::Array(self.array.entries.iter()),
+            Some(_) => Entries::Delta { ordered: self, at: 0, added: 0 },
+        }
+    }
+
+    fn step(&self, mut at: usize, mut added: usize) -> Option<(usize, usize, &Value, &Value)> {
+        let entries = &self.array.entries;
+        let Some(delta) = &self.delta else {
+            loop {
+                let entry = entries.get(at)?;
+                at += 1;
+                if let Some((key, value)) = &entry.pair {
+                    return Some((at, added, key, value));
+                }
+            }
+        };
+        let based = loop {
+            let Some(entry) = entries.get(at) else { break None };
+            if let Some((key, value)) = &entry.pair {
+                match delta.change(key, entry.hash) {
+                    None => break Some((key, value, entry.order)),
+                    Some(Change::Replaced(value)) => break Some((key, value, entry.order)),
+                    Some(Change::Added(..) | Change::Removed) => {}
+                }
+            }
+            at += 1;
+        };
+        let fresh = loop {
+            let Some(entry) = delta.changes.entries.get(added) else { break None };
+            if let Some((key, value)) = &entry.pair
+                && entry.order < REMOVED
+            {
+                break Some((key, value, entry.order));
+            }
+            added += 1;
+        };
+        match (based, fresh) {
+            (Some((key, value, order)), Some((.., later))) if order < later => Some((at + 1, added, key, value)),
+            (Some((key, value, _)), None) => Some((at + 1, added, key, value)),
+            (_, Some((key, value, _))) => Some((at, added + 1, key, value)),
+            (None, None) => None,
+        }
+    }
+
+    #[inline(never)]
+    fn release(self, pending: &mut Vec<Pending>) {
+        if let Some(mut delta) = self.delta {
+            delta.changes.release(pending);
+        }
+        if let Some(mut array) = Rc::into_inner(self.array) {
+            array.release(pending);
+        }
+    }
+}
+
+impl Array {
+    fn with_room(room: usize) -> Self {
+        let mut array = Self { entries: Vec::with_capacity(room), ..Self::default() };
+        array.reindex(room);
+        array
+    }
+
+    fn find(&self, key: &Value, hash: u64) -> Option<usize> {
+        match &self.index {
+            Index::Narrow(slots) => find(slots, &self.entries, key, hash),
+            Index::Wide(slots) => find(slots, &self.entries, key, hash),
+        }
+    }
+
+    fn held(&self, at: usize) -> (&Value, &Value, u64) {
+        let entry = &self.entries[at];
+        let (key, value) = entry.pair.as_ref().expect("a place found holds an entry");
+        (key, value, entry.order)
+    }
+
+    fn value(&self, key: &Value, hash: u64) -> Option<&Value> {
+        self.find(key, hash).map(|at| self.held(at).1)
+    }
+
+    fn value_mut(&mut self, at: usize) -> &mut Value {
+        &mut self.entries[at].pair.as_mut().expect("a place found holds an entry").1
+    }
+
+    pub(crate) fn values(&self) -> impl Iterator<Item = &Value> {
+        self.entries.iter().filter_map(|entry| entry.pair.as_ref().map(|(_, value)| value))
+    }
+
+    fn next(&mut self) -> u64 {
+        let order = self.added;
+        self.added += 1;
+        order
+    }
+
+    fn point(&mut self, hash: u64, position: usize) {
+        match &mut self.index {
+            Index::Narrow(slots) => point(slots, hash, position),
+            Index::Wide(slots) => point(slots, hash, position),
+        }
+    }
+
+    fn reindex(&mut self, room: usize) {
+        let slots = (room.max(8) * 4).next_power_of_two();
+        self.index.clear(slots, wide(room));
+        for position in 0..self.entries.len() {
+            let hash = self.entries[position].hash;
+            self.point(hash, position);
+        }
+    }
+
+    fn push(&mut self, entry: Entry) {
+        let places = self.entries.len() + 1;
+        if places * 2 > self.index.slots() || (wide(places) && matches!(self.index, Index::Narrow(_))) {
+            self.reindex(places);
+        }
+        self.point(entry.hash, self.entries.len());
+        self.entries.push(entry);
+        self.length += 1;
     }
 
     fn put(&mut self, key: Value, value: Value) {
         let hash = key_hash(&key);
-        let entry = Entry { key, value, hash, order: self.added };
-        if Rc::make_mut(self.root.get_or_insert_default()).insert(entry, 0) {
-            self.added += 1;
-            self.length += 1;
+        if let Some(at) = self.find(&key, hash) {
+            *self.value_mut(at) = value;
+            return;
         }
-    }
-
-    fn restore(&mut self, key: Value, value: Value, order: u64) {
-        let hash = key_hash(&key);
-        if Rc::make_mut(self.root.get_or_insert_default()).insert(Entry { key, value, hash, order }, 0) {
-            self.length += 1;
-        }
+        let order = self.next();
+        self.push(Entry { pair: Some((key, value)), hash, order });
     }
 
     fn remove(&mut self, key: &Value) {
-        let hash = key_hash(key);
-        if self.entry(key, hash).is_some()
-            && let Some(root) = &mut self.root
+        self.remove_hashed(key, key_hash(key));
+    }
+
+    fn remove_hashed(&mut self, key: &Value, hash: u64) {
+        if let Some(at) = self.find(key, hash) {
+            self.empty(at);
+        }
+    }
+
+    fn empty(&mut self, at: usize) {
+        self.entries[at].pair = None;
+        self.length -= 1;
+        if self.length * 2 < self.entries.len() {
+            self.close_up();
+        }
+    }
+
+    fn close_up(&mut self) {
+        self.entries.retain(|entry| entry.pair.is_some());
+        self.reindex(self.entries.len());
+    }
+
+    fn restore(&mut self, key: Value, value: Value, hash: u64, order: u64) {
+        if order >= self.added {
+            self.added = order + 1;
+            return self.push(Entry { pair: Some((key, value)), hash, order });
+        }
+        let at = self.entries.partition_point(|entry| entry.order < order);
+        if let Some(place) = self.entries.get_mut(at)
+            && place.order == order
+            && place.pair.is_none()
         {
-            Rc::make_mut(root).remove(key, hash, 0);
-            self.length -= 1;
+            place.pair = Some((key, value));
+            self.length += 1;
+            return;
+        }
+        self.insert(at, Entry { pair: Some((key, value)), hash, order });
+    }
+
+    fn insert(&mut self, at: usize, entry: Entry) {
+        self.entries.insert(at, entry);
+        self.length += 1;
+        self.reindex(self.entries.len());
+    }
+
+    fn insert_added(&mut self, entry: Entry) {
+        self.added = self.added.max(entry.order + 1);
+        let later = self
+            .entries
+            .iter()
+            .position(|held| held.pair.is_some() && held.order > entry.order && held.order < REMOVED);
+        match later {
+            Some(at) => self.insert(at, entry),
+            None => self.push(entry),
         }
     }
 
-    fn entries(&self) -> Vec<&Entry> {
-        let mut entries = Vec::with_capacity(self.length);
-        let mut pending: Vec<&Node> = self.root.as_deref().into_iter().collect();
-        while let Some(node) = pending.pop() {
-            for slot in &node.slots {
-                match slot {
-                    Slot::Entry(entry) => entries.push(&**entry),
-                    Slot::Node(node) => pending.push(node),
+    fn exchange(&mut self, key: &Value, value: Value) -> Option<Value> {
+        let at = self.find(key, key_hash(key))?;
+        Some(mem::replace(self.value_mut(at), value))
+    }
+
+    fn retain(&mut self, mut kept: impl FnMut(&Value) -> bool) {
+        for entry in &mut self.entries {
+            if entry.pair.as_ref().is_some_and(|(key, _)| !kept(key)) {
+                entry.pair = None;
+                self.length -= 1;
+            }
+        }
+        if self.length * 2 < self.entries.len() {
+            self.close_up();
+        }
+    }
+
+    fn merge(&mut self, delta: Delta) {
+        let added = delta.changes.added;
+        for entry in delta.changes.entries {
+            let Some((key, value)) = entry.pair else { continue };
+            match entry.order {
+                REPLACED => {
+                    let at = self.find(&key, entry.hash).expect("a replaced key is in the array");
+                    *self.value_mut(at) = value;
+                }
+                REMOVED => self.remove_hashed(&key, entry.hash),
+                order => {
+                    self.remove_hashed(&key, entry.hash);
+                    self.restore(key, value, entry.hash, order);
                 }
             }
         }
-        entries.sort_unstable_by_key(|entry| entry.order);
-        entries
+        self.added = self.added.max(added);
     }
 
-    fn entry(&self, key: &Value, hash: u64) -> Option<&Entry> {
-        let mut node = self.root.as_deref()?;
-        let mut shift = 0;
-        loop {
-            match node.slot(key, hash, shift)? {
-                Slot::Entry(entry) => return equal_atoms(&entry.key, key).then_some(entry),
-                Slot::Node(next) => node = next,
+    fn release(&mut self, pending: &mut Vec<Pending>) {
+        for entry in &mut self.entries {
+            if let Some((_, value)) = &mut entry.pair {
+                set_aside(mem::replace(value, Value::Empty), pending);
             }
-            shift += BITS;
         }
     }
 }
 
-impl Node {
-    fn slot(&self, key: &Value, hash: u64, shift: u32) -> Option<&Slot> {
-        match self.place(key, hash, shift) {
-            Ok(index) => self.slots.get(index),
-            Err(_) => None,
-        }
+impl Delta {
+    fn over(array: &Array) -> Box<Self> {
+        Box::new(Self { changes: Array { added: array.added, ..Array::default() }, length: array.length })
     }
 
-    fn place(&self, key: &Value, hash: u64, shift: u32) -> Result<usize, usize> {
-        if shift >= DEEPEST {
-            let same = |slot: &Slot| matches!(slot, Slot::Entry(entry) if equal_atoms(&entry.key, key));
-            return self.slots.iter().position(same).ok_or(self.slots.len());
-        }
-        if self.bitmap == u32::MAX {
-            return Ok(((hash >> shift) & 31) as usize);
-        }
-        let bit = bit(hash, shift);
-        let index = (self.bitmap & (bit - 1)).count_ones() as usize;
-        if self.bitmap & bit == 0 { Err(index) } else { Ok(index) }
+    fn change(&self, key: &Value, hash: u64) -> Option<Change<'_>> {
+        let (key, value, order) = self.changes.held(self.changes.find(key, hash)?);
+        Some(match order {
+            REPLACED => Change::Replaced(value),
+            REMOVED => Change::Removed,
+            order => Change::Added(key, value, order),
+        })
     }
 
-    fn insert(&mut self, mut entry: Entry, shift: u32) -> bool {
-        let index = match self.place(&entry.key, entry.hash, shift) {
-            Ok(index) => index,
-            Err(index) => {
-                if shift < DEEPEST {
-                    self.bitmap |= bit(entry.hash, shift);
-                }
-                self.slots.insert(index, Slot::Entry(Rc::new(entry)));
-                return true;
+    fn add(&mut self, key: Value, value: Value, hash: u64) {
+        let order = self.changes.next();
+        self.changes.push(Entry { pair: Some((key, value)), hash, order });
+        self.length += 1;
+    }
+
+    fn put(&mut self, array: &Array, key: Value, value: Value, hash: u64) {
+        match self.changes.find(&key, hash) {
+            Some(at) if self.changes.entries[at].order == REMOVED => {
+                self.changes.empty(at);
+                self.add(key, value, hash);
             }
+            Some(at) => *self.changes.value_mut(at) = value,
+            None if array.find(&key, hash).is_some() => {
+                self.changes.push(Entry { pair: Some((key, value)), hash, order: REPLACED });
+            }
+            None => self.add(key, value, hash),
+        }
+    }
+
+    fn remove(&mut self, array: &Array, key: &Value, hash: u64) {
+        let Some(at) = self.changes.find(key, hash) else {
+            if array.find(key, hash).is_some() {
+                self.changes.push(Entry { pair: Some((key.clone(), Value::Empty)), hash, order: REMOVED });
+                self.length -= 1;
+            }
+            return;
         };
-        let slot = &mut self.slots[index];
-        match slot {
-            Slot::Node(node) => Rc::make_mut(node).insert(entry, shift + BITS),
-            Slot::Entry(old) if equal_atoms(&old.key, &entry.key) => {
-                mem::swap(&mut Rc::make_mut(old).value, &mut entry.value);
-                false
-            }
-            Slot::Entry(old) => {
-                let bitmap = if shift + BITS < DEEPEST { bit(old.hash, shift + BITS) } else { 0 };
-                let mut node = Self { bitmap, slots: vec![Slot::Entry(Rc::clone(old))] };
-                node.insert(entry, shift + BITS);
-                *slot = Slot::Node(Rc::new(node));
-                true
-            }
+        let order = self.changes.entries[at].order;
+        if order == REMOVED {
+            return;
+        }
+        self.length -= 1;
+        if order == REPLACED || array.find(key, hash).is_some() {
+            self.changes.entries[at].order = REMOVED;
+            *self.changes.value_mut(at) = Value::Empty;
+        } else {
+            self.changes.empty(at);
         }
     }
 
-    fn exchange(&mut self, key: &Value, hash: u64, shift: u32, value: Value) -> Option<Value> {
-        let index = self.place(key, hash, shift).ok()?;
-        match &mut self.slots[index] {
-            Slot::Node(node) => Rc::make_mut(node).exchange(key, hash, shift + BITS, value),
-            Slot::Entry(old) if equal_atoms(&old.key, key) => Some(mem::replace(&mut Rc::make_mut(old).value, value)),
-            Slot::Entry(_) => None,
+    fn restore(&mut self, array: &Array, (key, value): (Value, Value), hash: u64, order: u64) {
+        self.length += 1;
+        let Some(at) = self.changes.find(&key, hash) else {
+            return self.changes.insert_added(Entry { pair: Some((key, value)), hash, order });
+        };
+        if array.find(&key, hash).is_some_and(|based| array.entries[based].order == order) {
+            let entry = &mut self.changes.entries[at];
+            (entry.order, entry.pair) = (REPLACED, Some((key, value)));
+            return;
+        }
+        self.changes.empty(at);
+        self.changes.insert_added(Entry { pair: Some((key, value)), hash, order });
+    }
+}
+
+impl Index {
+    fn slots(&self) -> usize {
+        match self {
+            Self::Narrow(slots) => slots.len(),
+            Self::Wide(slots) => slots.len(),
         }
     }
 
-    fn remove(&mut self, key: &Value, hash: u64, shift: u32) {
-        let Ok(index) = self.place(key, hash, shift) else { return };
-        let slot = &mut self.slots[index];
-        match slot {
-            Slot::Node(node) => {
-                let node = Rc::make_mut(node);
-                node.remove(key, hash, shift + BITS);
-                if let [Slot::Entry(only)] = node.slots.as_slice() {
-                    *slot = Slot::Entry(Rc::clone(only));
-                }
-            }
-            Slot::Entry(_) => {
-                if shift < DEEPEST {
-                    self.bitmap &= !bit(hash, shift);
-                }
-                self.slots.remove(index);
-            }
-        }
-    }
-
-    pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
-        for slot in self.slots.drain(..) {
-            match slot {
-                Slot::Entry(entry) if Rc::strong_count(&entry) == 1 && entry.value.nests() => {
-                    pending.push(Pending::Entry(entry));
-                }
-                Slot::Node(node) if Rc::strong_count(&node) == 1 => pending.push(Pending::Node(node)),
-                Slot::Entry(_) | Slot::Node(_) => {}
-            }
+    fn clear(&mut self, slots: usize, wide: bool) {
+        match self {
+            Self::Narrow(held) if !wide && held.len() == slots => held.fill(u32::FREE),
+            Self::Wide(held) if wide && held.len() == slots => held.fill(u64::FREE),
+            _ if wide => *self = Self::Wide(vec![u64::FREE; slots].into()),
+            _ => *self = Self::Narrow(vec![u32::FREE; slots].into()),
         }
     }
 }
 
-impl Entry {
-    pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
-        set_aside(mem::replace(&mut self.value, Value::Empty), pending);
-    }
-}
-
-impl Drop for Entry {
-    fn drop(&mut self) {
-        if self.value.nests() {
-            dismantle(|pending| self.release(pending));
+fn find<W: Width>(slots: &[W], entries: &[Entry], key: &Value, hash: u64) -> Option<usize> {
+    let mask = slots.len().checked_sub(1)?;
+    let mut at = slot_of(hash) & mask;
+    loop {
+        let slot = slots[at];
+        if slot == W::FREE {
+            return None;
         }
+        let position = slot.position();
+        let entry = &entries[position];
+        if entry.hash == hash && entry.pair.as_ref().is_some_and(|(held, _)| equal_atoms(held, key)) {
+            return Some(position);
+        }
+        at = (at + 1) & mask;
     }
 }
 
-fn bit(hash: u64, shift: u32) -> u32 {
-    1 << ((hash >> shift) & 31)
+fn point<W: Width>(slots: &mut [W], hash: u64, position: usize) {
+    let mask = slots.len() - 1;
+    let mut at = slot_of(hash) & mask;
+    while slots[at] != W::FREE {
+        at = (at + 1) & mask;
+    }
+    slots[at] = W::of(position);
+}
+
+#[expect(clippy::cast_possible_truncation)]
+fn slot_of(hash: u64) -> usize {
+    hash as usize
+}
+
+fn wide(places: usize) -> bool {
+    #[cfg(test)]
+    if places > NARROWEST.get() {
+        return true;
+    }
+    u64::try_from(places).is_ok_and(|places| places > u64::from(u32::MAX))
+}
+
+fn most_changes(length: usize) -> usize {
+    length / 8 + 8
 }
 
 fn check(key: &Value) -> Result<(), Fault> {
@@ -555,20 +985,146 @@ pub(crate) fn contents(value: &Value) -> u64 {
 pub(crate) fn flattened(table: &Table) -> Vec<Value> {
     table.entries().flat_map(|(key, value)| [key.clone(), value.clone()]).collect()
 }
-
 #[cfg(test)]
 mod tests {
-    use super::{Body, Entry, MOST_FLAT, Node, Slot, Table};
+    use std::rc::Rc;
+
+    use super::{Array, Body, Entry, MOST_FLAT, NARROWEST, Order, Table};
     use crate::value::Value;
 
     const STEPS: usize = 6000;
 
+    struct Random(u64);
+
+    enum Undo {
+        Put(Value, Option<Value>),
+        Removed(Value, Value, Order),
+    }
+
+    impl Random {
+        fn below(&mut self, bound: u64) -> u64 {
+            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) % bound
+        }
+    }
+
+    fn integer(value: &Value) -> i64 {
+        match value {
+            Value::Integer(integer) => *integer,
+            _ => panic!("an integer"),
+        }
+    }
+
     fn held(table: &Table) -> Vec<(i64, i64)> {
-        let pair = |pair| match pair {
-            (&Value::Integer(key), &Value::Integer(value)) => (key, value),
-            _ => panic!("integers"),
-        };
-        table.entries().map(pair).collect()
+        table.entries().map(|(key, value)| (integer(key), integer(value))).collect()
+    }
+
+    fn array(table: &Table) -> Option<&Rc<Array>> {
+        match &table.body {
+            Body::Flat(_) => None,
+            Body::Ordered(ordered) => Some(&ordered.array),
+        }
+    }
+
+    fn agrees(table: &Table, model: &[(i64, i64)]) {
+        assert_eq!(held(table), model);
+        assert_eq!(table.length(), model.len());
+        let mut cursor = (0, 0);
+        for &(key, value) in model {
+            let (at, added, held_key, held_value) = table.stepped(cursor.0, cursor.1).expect("a step for each entry");
+            assert_eq!((integer(held_key), integer(held_value)), (key, value));
+            assert_eq!(table.passed(at, added), table.passed(cursor.0, cursor.1) + 1);
+            cursor = (at, added);
+        }
+        assert!(table.stepped(cursor.0, cursor.1).is_none());
+        for &(key, value) in model {
+            assert_eq!(table.get(&Value::Integer(key)).unwrap().map(integer), Some(value));
+        }
+    }
+
+    fn change(table: &mut Table, model: &mut Vec<(i64, i64)>, random: &mut Random, keys: u64) -> Option<Undo> {
+        let key = random.below(keys).cast_signed();
+        let place = model.iter().position(|&(held, _)| held == key);
+        assert_eq!(table.get(&Value::Integer(key)).unwrap().is_some(), place.is_some());
+        if random.below(3) == 0 {
+            let Some(place) = place else {
+                table.remove(&Value::Integer(key)).unwrap();
+                return None;
+            };
+            model.remove(place);
+            let (held, value, order) = table.held(&Value::Integer(key)).expect("a held key");
+            let undo = Undo::Removed(held.clone(), value.clone(), order);
+            table.remove(&Value::Integer(key)).unwrap();
+            return Some(undo);
+        }
+        let value = random.below(1 << 20).cast_signed();
+        match place {
+            Some(place) => model[place].1 = value,
+            None => model.push((key, value)),
+        }
+        let old = table.get(&Value::Integer(key)).unwrap().cloned();
+        table.insert(Value::Integer(key), Value::Integer(value)).unwrap();
+        Some(Undo::Put(Value::Integer(key), old))
+    }
+
+    fn undo(table: &mut Table, undo: Undo) {
+        match undo {
+            Undo::Put(key, Some(old)) => table.insert(key, old).unwrap(),
+            Undo::Put(key, None) => table.remove(&key).unwrap(),
+            Undo::Removed(key, value, order) => table.restore(key, value, order),
+        }
+    }
+
+    fn follow(keys: u64) -> Table {
+        let (mut table, mut model) = (Table::default(), Vec::new());
+        let mut copies = Vec::new();
+        let mut random = Random(keys);
+        for step in 0..STEPS {
+            change(&mut table, &mut model, &mut random, keys);
+            assert_eq!(table.length(), model.len());
+            if step % 500 == 0 {
+                copies.push((table.clone(), model.clone()));
+            }
+        }
+        for (table, model) in copies {
+            agrees(&table, &model);
+        }
+        agrees(&table, &model);
+        table
+    }
+
+    fn follow_versions(keys: u64, seed: u64) {
+        let mut random = Random(seed);
+        let mut held: Vec<(Table, Vec<(i64, i64)>)> = vec![(Table::default(), Vec::new())];
+        for _ in 0..800 {
+            let chosen = usize::try_from(random.below(held.len() as u64)).unwrap();
+            if random.below(3) == 0 {
+                let copy = held[chosen].clone();
+                held.push(copy);
+            }
+            if held.len() > 6 {
+                let dropped = usize::try_from(random.below(held.len() as u64)).unwrap();
+                held.swap_remove(dropped);
+                continue;
+            }
+            let (table, model) = &mut held[chosen];
+            let before = model.clone();
+            let mut undos = Vec::new();
+            for _ in 0..random.below(24) {
+                undos.extend(change(table, model, &mut random, keys));
+            }
+            agrees(table, model);
+            if random.below(2) == 0 {
+                for record in undos.into_iter().rev() {
+                    undo(table, record);
+                }
+                *model = before;
+                agrees(table, model);
+            }
+        }
+        for (table, model) in &held {
+            agrees(table, model);
+        }
     }
 
     #[test]
@@ -585,64 +1141,109 @@ mod tests {
     #[test]
     fn a_table_past_its_first_keys_holds_what_a_list_of_pairs_would() {
         let table = follow(MOST_FLAT as u64 + 8);
-        assert!(matches!(table.body, Body::Trie(_)));
+        assert!(matches!(table.body, Body::Ordered(_)));
     }
 
-    fn follow(keys: u64) -> Table {
-        let (mut table, mut model) = (Table::default(), Vec::new());
-        let mut copies = Vec::new();
-        let mut random = 1_u64;
-        for step in 0..STEPS {
-            random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-            let (key, removes) = ((random >> 33) % keys, (random >> 20).is_multiple_of(3));
-            let key = key.cast_signed();
-            let value = random.cast_signed();
-            let place = model.iter().position(|&(held, _)| held == key);
-            assert_eq!(table.get(&Value::Integer(key)).unwrap().is_some(), place.is_some());
-            match (place, removes) {
-                (Some(place), true) => drop(model.remove(place)),
-                (Some(place), false) => model[place].1 = value,
-                (None, true) => {}
-                (None, false) => model.push((key, value)),
-            }
-            if removes {
-                table.remove(&Value::Integer(key)).unwrap();
-            } else {
-                table.insert(Value::Integer(key), Value::Integer(value)).unwrap();
-            }
-            assert_eq!(table.length(), model.len());
-            if step % 500 == 0 {
-                copies.push((table.clone(), model.clone()));
-            }
+    #[test]
+    fn versions_changed_and_undone_through_shared_arrays_hold_what_lists_of_pairs_would() {
+        for (keys, seed) in [(12, 1), (24, 2), (40, 3), (300, 4), (3000, 5)] {
+            follow_versions(keys, seed);
         }
-        for (table, model) in copies {
-            assert_eq!(held(&table), model);
+    }
+
+    #[test]
+    fn a_table_indexed_by_64_bit_places_holds_what_one_indexed_by_32_would() {
+        NARROWEST.set(20);
+        follow(400);
+        for (keys, seed) in [(40, 6), (300, 7)] {
+            follow_versions(keys, seed);
         }
-        assert_eq!(held(&table), model);
-        table
+    }
+
+    #[test]
+    fn a_copy_shares_its_array_until_its_changes_pass_an_eighth_of_it_and_eight() {
+        let mut table = Table::default();
+        for key in 0..800 {
+            table.insert(Value::Integer(key), Value::Integer(key)).unwrap();
+        }
+        let mut copy = table.clone();
+        for key in 0..108 {
+            copy.insert(Value::Integer(key), Value::Integer(-key)).unwrap();
+            assert!(Rc::ptr_eq(array(&table).unwrap(), array(&copy).unwrap()));
+        }
+        copy.insert(Value::Integer(108), Value::Integer(-108)).unwrap();
+        assert!(!Rc::ptr_eq(array(&table).unwrap(), array(&copy).unwrap()));
+        let model: Vec<(i64, i64)> = (0..800).map(|key| (key, if key <= 108 { -key } else { key })).collect();
+        agrees(&copy, &model);
+        agrees(&table, &(0..800).map(|key| (key, key)).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_copy_taking_more_keys_than_its_bound_allows_copies_its_array_first() {
+        let (mut table, mut more) = (Table::default(), Table::default());
+        for key in 0..800 {
+            table.insert(Value::Integer(key), Value::Integer(key)).unwrap();
+        }
+        for key in 750..860 {
+            more.insert(Value::Integer(key), Value::Integer(-key)).unwrap();
+        }
+        let mut copy = table.clone();
+        copy.prepare(more.length());
+        assert!(!Rc::ptr_eq(array(&table).unwrap(), array(&copy).unwrap()));
+        copy.take(&more);
+        assert!(matches!(&copy.body, Body::Ordered(ordered) if ordered.delta.is_none()));
+        let model: Vec<(i64, i64)> = (0..860).map(|key| (key, if key < 750 { key } else { -key })).collect();
+        agrees(&copy, &model);
+    }
+
+    #[test]
+    fn a_table_whose_array_nothing_else_shares_takes_its_delta_in_at_its_next_change() {
+        let mut table = Table::default();
+        for key in 0..100 {
+            table.insert(Value::Integer(key), Value::Integer(key)).unwrap();
+        }
+        let copy = table.clone();
+        table.remove(&Value::Integer(3)).unwrap();
+        table.insert(Value::Integer(100), Value::Integer(100)).unwrap();
+        assert!(matches!(&table.body, Body::Ordered(ordered) if ordered.delta.is_some()));
+        drop(copy);
+        let shared = Rc::as_ptr(array(&table).unwrap());
+        table.insert(Value::Integer(101), Value::Integer(101)).unwrap();
+        assert!(matches!(&table.body, Body::Ordered(ordered) if ordered.delta.is_none()));
+        assert_eq!(Rc::as_ptr(array(&table).unwrap()), shared);
+        let model: Vec<(i64, i64)> = (0..102).filter(|&key| key != 3).map(|key| (key, key)).collect();
+        agrees(&table, &model);
+    }
+
+    #[test]
+    fn places_are_closed_up_once_fewer_than_half_hold_an_entry_and_a_key_put_back_keeps_its_place() {
+        let mut table = Table::default();
+        for key in 0..40 {
+            table.insert(Value::Integer(key), Value::Integer(key)).unwrap();
+        }
+        let (key, value, order) = table.held(&Value::Integer(5)).map(|(k, v, o)| (k.clone(), v.clone(), o)).unwrap();
+        for key in 0..20 {
+            table.remove(&Value::Integer(key)).unwrap();
+        }
+        assert_eq!(array(&table).unwrap().entries.len(), 40);
+        table.remove(&Value::Integer(20)).unwrap();
+        assert_eq!(array(&table).unwrap().entries.len(), 19);
+        table.restore(key, value, order);
+        let model: Vec<(i64, i64)> = (5..6).chain(21..40).map(|key| (key, key)).collect();
+        agrees(&table, &model);
     }
 
     #[test]
     fn keys_with_one_hash_are_told_apart() {
-        let entry = |key| Entry { key: Value::Integer(key), value: Value::Empty, hash: 7, order: 0 };
-        let mut node = Node::default();
-        for key in [1, 2, 3, 2] {
-            node.insert(entry(key), 0);
+        let mut array = Array::default();
+        for key in [1, 2, 3] {
+            let order = array.next();
+            array.push(Entry { pair: Some((Value::Integer(key), Value::Empty)), hash: 7, order });
         }
-        let found = |node: &Node, key| {
-            let (mut node, mut shift) = (node.clone(), 0);
-            while let Some(Slot::Node(next)) = node.slot(&Value::Integer(key), 7, shift).cloned() {
-                (node, shift) = ((*next).clone(), shift + super::BITS);
-            }
-            node.slot(&Value::Integer(key), 7, shift).is_some_and(
-                |slot| matches!(slot, Slot::Entry(entry) if matches!(entry.key, Value::Integer(held) if held == key)),
-            )
-        };
-        assert_eq!([1, 2, 3, 4].map(|key| found(&node, key)), [true, true, true, false]);
-        node.remove(&Value::Integer(2), 7, 0);
-        node.remove(&Value::Integer(4), 7, 0);
-        assert_eq!([1, 2, 3].map(|key| found(&node, key)), [true, false, true]);
-        node.remove(&Value::Integer(1), 7, 0);
-        assert!(matches!(node.slots.as_slice(), [Slot::Entry(_)]));
+        let found = |array: &Array, key| array.find(&Value::Integer(key), 7).is_some();
+        assert_eq!([1, 2, 3, 4].map(|key| found(&array, key)), [true, true, true, false]);
+        array.remove_hashed(&Value::Integer(2), 7);
+        array.remove_hashed(&Value::Integer(4), 7);
+        assert_eq!([1, 2, 3].map(|key| found(&array, key)), [true, false, true]);
     }
 }

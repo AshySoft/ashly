@@ -190,6 +190,7 @@ pub(crate) fn changed<'a>(
 ) -> RefMut<'a, Table> {
     let mut table = Stamped::changed_by(stamp, table, |table| table.copied(room), kind);
     table.position = None;
+    table.prepare(room);
     table
 }
 
@@ -225,6 +226,7 @@ pub(crate) fn without(mapping: &Value, keys: &[Value]) -> Result<Value, Fault> {
     }
     let Some(table) = mapping.as_table() else { return split(mapping, keys, false) };
     let mut table = Table::clone(&table);
+    table.prepare(keys.len());
     keys.iter().try_for_each(|key| table.remove(key))?;
     Ok(made(table))
 }

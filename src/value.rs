@@ -19,7 +19,7 @@ use crate::modules::CORE;
 use crate::reader::DOTS;
 use crate::record::{Constructor, Record, Type};
 use crate::stamps::Stamped;
-use crate::table::{Entry, Node, Table};
+use crate::table::Table;
 use crate::text::Text;
 use crate::vector::{ANY, ELEMENTS, Element, Item, Vector};
 use crate::walk::Place;
@@ -133,8 +133,6 @@ pub(crate) enum Pending {
     Env(Rc<Env>),
     Table(Rc<Stamped<Table>>),
     Record(Rc<Record>),
-    Node(Rc<Node>),
-    Entry(Rc<Entry>),
     Vector(Rc<Stamped<Vector>>),
 }
 
@@ -498,8 +496,6 @@ pub(crate) fn dismantle(release: impl FnOnce(&mut Vec<Pending>)) {
             Pending::Env(env) => last(env, |env| env.release(&mut pending)),
             Pending::Table(table) => last(table, |table| table.release(&mut pending)),
             Pending::Record(record) => last(record, |record| record.release(&mut pending)),
-            Pending::Node(node) => last(node, |node| node.release(&mut pending)),
-            Pending::Entry(entry) => last(entry, |entry| entry.release(&mut pending)),
             Pending::Vector(vector) => last(vector, |vector| vector.release(&mut pending)),
         }
     }
