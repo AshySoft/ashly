@@ -27,9 +27,15 @@ impl Stack {
     }
 
     pub(crate) fn push(&mut self, value: Value) {
-        if self.top == self.slots.len() {
-            self.reserve(1);
-        }
+        let Some(slot) = self.slots.get_mut(self.top) else { return self.push_grown(value) };
+        mem::forget(mem::replace(slot, value));
+        self.top += 1;
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn push_grown(&mut self, value: Value) {
+        self.reserve(1);
         self.place(value);
     }
 
