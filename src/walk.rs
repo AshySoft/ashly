@@ -336,8 +336,10 @@ pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Fau
         Value::Vector(stamp, vector) if from == 0 && to >= vector.at(*stamp).length() => Ok(series.clone()),
         Value::Vector(stamp, vector) => {
             let vector = vector.at(*stamp);
-            budget::spend_count(to.min(vector.length()).saturating_sub(from))?;
-            Ok(Value::vector(vector.sliced(from, to.min(vector.length()))))
+            let to = to.min(vector.length());
+            let from = from.min(to);
+            budget::spend_count(to - from)?;
+            Ok(Value::vector(vector.sliced(from, to)))
         }
         _ => {
             let mut walk = Walk::of(series.clone())?;
