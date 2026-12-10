@@ -102,10 +102,14 @@ pub(crate) fn advance(place: &mut Place) -> Option<Value> {
             let Some(after) = at.checked_add(*step) else { return advanced(place) };
             Some(Value::Integer(mem::replace(at, after)))
         }
-        [rest @ Value::Cons(_), ..] => {
-            let Value::Cons(cell) = &*rest else { return None };
-            let (first, tail) = (cell.first.clone(), cell.rest.clone());
-            *rest = tail;
+        [Value::Cons(cell), ..] => {
+            let first = cell.first.clone();
+            if let Value::Cons(tail) = &cell.rest {
+                *cell = Rc::clone(tail);
+            } else {
+                let tail = cell.rest.clone();
+                place[0] = tail;
+            }
             Some(first)
         }
         _ => advanced(place),
