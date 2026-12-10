@@ -204,6 +204,11 @@ impl Element {
             bytes[..4].copy_from_slice(&Float32::new(single(number)?).get().to_le_bytes());
             return Ok(bytes);
         }
+        if let Value::Integer(integer) = number
+            && self.holds(*integer)
+        {
+            return Ok(integer.to_le_bytes());
+        }
         float(number)?;
         let word = self.word(integer(number)?);
         let word = word.ok_or_else(|| Fault::NoRoom(self.name(), culprit(number)))?;
