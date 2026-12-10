@@ -151,6 +151,16 @@ fn a_comparison_is_a_step_of_its_own() {
 }
 
 #[test]
+fn a_sort_ends_with_its_budget_wherever_it_runs_out() {
+    let text = "(sort (map (fn (i) (mod (* i 7919) 10007)) (range 0 2000))) 1";
+    let all = spent(text);
+    for steps in (1..all).step_by(499) {
+        assert_eq!(stepped(steps).load(text).unwrap_err().message(), "out of steps", "{steps}");
+    }
+    assert_eq!(shown(stepped(all).load(text)), "1");
+}
+
+#[test]
 fn the_analyzer_spends_a_step_for_each_form_it_analyzes() {
     let text = "(macro many (n) (cons 'list (collect (range 0 n)))) (length (many 1000))";
     let few = "(macro many (n) (cons 'list (collect (range 0 n)))) (length (many 0))";

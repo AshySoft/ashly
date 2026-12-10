@@ -1,4 +1,5 @@
 use super::{LONG, digits, load};
+use crate::sort::arranged;
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -154,5 +155,67 @@ fn comparisons_of_what_has_no_order_are_errors() {
         ("(<)", "wrong number of arguments: <"),
     ] {
         assert_eq!(load(&format!("(list\n  {call})")), format!("2:3: {error}"), "{call}");
+    }
+}
+
+#[test]
+fn items_of_every_arrangement_are_put_in_order_with_equal_ones_in_their_places() {
+    let mixed = |at: usize| at.wrapping_mul(2_654_435_761) >> 7;
+    let arrangements: [(&str, &dyn Fn(usize) -> usize); 10] = [
+        ("mixed", &mixed),
+        ("rising", &|at| at),
+        ("falling", &|at| usize::MAX - at),
+        ("equal", &|_| 7),
+        ("two values", &|at| mixed(at) % 2),
+        ("few values", &|at| mixed(at) % 30),
+        ("rising to a mixed end", &|at| if at < 900 { at } else { mixed(at) % 1000 }),
+        ("teeth", &|at| at % 130),
+        ("falling teeth", &|at| 130 - at % 130),
+        ("rising with mixed stretches", &|at| if at / 100 % 3 == 1 { mixed(at) % 5000 } else { at }),
+    ];
+    for (arrangement, key) in arrangements {
+        for length in [0, 1, 2, 3, 15, 16, 17, 18, 63, 64, 65, 200, 1000, 5000] {
+            let items: Vec<(usize, usize)> = (0..length).map(|at| (key(at), at)).collect();
+            let mut expected = items.clone();
+            expected.sort_by_key(|&(key, _)| key);
+            let ordered = arranged(items, &mut |one, other| Ok(one.0 < other.0));
+            assert!(ordered.is_ok_and(|ordered| ordered == expected), "{arrangement} of {length}");
+        }
+    }
+}
+
+#[test]
+fn items_whose_order_is_made_against_the_sort_take_bounded_comparisons() {
+    const COUNT: usize = 20_000;
+    let (mut keys, mut settled, mut last) = (vec![COUNT; COUNT], 0, 0);
+    let mut compared = 0_usize;
+    let ordered = arranged((0..COUNT).collect(), &mut |one: usize, other: usize| {
+        compared += 1;
+        if keys[one] == COUNT && keys[other] == COUNT {
+            keys[if one == last { one } else { other }] = settled;
+            settled += 1;
+        }
+        if keys[one] == COUNT {
+            last = one;
+        } else if keys[other] == COUNT {
+            last = other;
+        }
+        Ok(keys[one] < keys[other])
+    });
+    assert!(ordered.is_ok_and(|ordered| ordered.is_sorted_by_key(|&at| keys[at])));
+    assert!(compared < COUNT * 200, "{compared}");
+}
+
+#[test]
+fn comparisons_that_contradict_each_other_never_crash() {
+    for length in [5, 17, 100, 3000] {
+        let mut seed = 42_u64;
+        let ordered = arranged((0..length).collect::<Vec<usize>>(), &mut |_, _| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            Ok(seed >> 63 == 1)
+        });
+        let mut ordered = ordered.unwrap_or_default();
+        ordered.sort_unstable();
+        assert!(ordered.into_iter().eq(0..length), "{length}");
     }
 }
