@@ -129,6 +129,10 @@ fn values_nested_past_the_stacks_reach_are_freed_however_each_holds_the_last() {
         "(stream {:a x})",
         "(let ((s (stream (list x x)))) (next s) s)",
         "(map 'identity (stream (list x)))",
+        "``#{,,x}",
+        "``#{,@,x}",
+        "(list ``#{,,x} x)",
+        "(kept :x ``#{1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 ,,x})",
     ];
     for wrap in wraps {
         let text = format!(

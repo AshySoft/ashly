@@ -9,7 +9,7 @@ use crate::error::{Fault, Position};
 use crate::hash::{self, mix};
 use crate::numbers::exact;
 use crate::printer::culprit;
-use crate::value::{Pending, Value, dismantle, set_aside};
+use crate::value::{Pending, Value, dismantle, set_aside_pair};
 
 const MOST_FLAT: usize = 16;
 const REPLACED: u64 = u64::MAX;
@@ -339,8 +339,8 @@ impl Table {
     pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
         match &mut self.body {
             Body::Flat(pairs) => {
-                for (_, value) in pairs {
-                    set_aside(mem::replace(value, Value::Empty), pending);
+                for pair in pairs {
+                    set_aside_pair(pair, pending);
                 }
             }
             Body::Ordered(_) => {
@@ -748,8 +748,8 @@ impl Array {
 
     fn release(&mut self, pending: &mut Vec<Pending>) {
         for entry in &mut self.entries {
-            if let Some((_, value)) = &mut entry.pair {
-                set_aside(mem::replace(value, Value::Empty), pending);
+            if let Some(pair) = &mut entry.pair {
+                set_aside_pair(pair, pending);
             }
         }
     }

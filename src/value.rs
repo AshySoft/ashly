@@ -536,11 +536,18 @@ fn last<T>(shared: Rc<T>, release: impl FnOnce(&mut T)) {
     }
 }
 
+pub(crate) fn set_aside_pair((key, value): &mut (Value, Value), pending: &mut Vec<Pending>) {
+    if let Value::Comma(_) | Value::CommaAt(_) = key {
+        set_aside(mem::replace(key, Value::Empty), pending);
+    }
+    set_aside(mem::replace(value, Value::Empty), pending);
+}
+
 pub(crate) fn set_aside(value: Value, pending: &mut Vec<Pending>) {
     match value {
         Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => pending.push(Pending::Cons(cell)),
         Value::Function(function) => pending.push(Pending::Function(function)),
-        Value::Table(_, table) => pending.push(Pending::Table(table)),
+        Value::Table(_, table) | Value::Set(_, table) => pending.push(Pending::Table(table)),
         Value::Record(record) => pending.push(Pending::Record(record)),
         Value::Vector(_, vector) if vector.nests() => pending.push(Pending::Vector(vector)),
         flat => flat.release(),
