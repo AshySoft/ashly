@@ -70,6 +70,10 @@ fn a_call_its_function_refuses_for_its_count_is_a_wrong_count() {
     );
     assert!(warned("(fn f () (pad 1 :width 3) (first '(1)...) (later 1))\n(fn later (x) x)").is_empty());
     assert_eq!(warned("(fn f () (flet ((g (x) x)) (g 1 2)))"), ["linted.ash:1:28: wrong number of arguments: g"]);
+    assert!(
+        warned("(fn f () (list (range 5 1 :by -2) (gensym :prefix 'x) (split \"a-b\" :separator \"-\")))").is_empty()
+    );
+    assert_eq!(warned("(fn f () (range 1))"), ["linted.ash:1:10: wrong number of arguments: range"]);
 }
 
 #[test]

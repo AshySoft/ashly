@@ -421,6 +421,8 @@ impl Builtin {
         matches!(
             self,
             Self::Error
+                | Self::Range
+                | Self::Gensym
                 | Self::Pad
                 | Self::Split
                 | Self::Normalize
