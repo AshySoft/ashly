@@ -50,20 +50,28 @@ fn listed<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a Value>, Faul
         return Err(Fault::NotKeyed(culprit(mapping)));
     }
     let (same, paired) = (equal_to(key), paired(mapping));
-    let mut parts = items(mapping);
-    while let Some(held) = parts.next() {
-        let (held, value) = if paired {
-            pair(held)?
-        } else if held.is_key() {
-            (held, parts.next().ok_or_else(|| Fault::NoKeyValue(culprit(held)))?)
+    let (mut rest, mut passed) = (mapping, 0);
+    let found = loop {
+        let Value::Cons(cell) = rest else { break Ok(None) };
+        let (held, value, after) = if paired {
+            let Some((held, value)) = halves(&cell.first) else {
+                break Err(Fault::NotAPair(culprit(&cell.first)));
+            };
+            (held, value, &cell.rest)
+        } else if cell.first.is_key() {
+            let Value::Cons(next) = &cell.rest else { break Err(Fault::NoKeyValue(culprit(&cell.first))) };
+            (&cell.first, &next.first, &next.rest)
         } else {
-            return Err(Fault::NotAKey(culprit(held)));
+            break Err(Fault::NotAKey(culprit(&cell.first)));
         };
+        passed += 1;
         if same(held) {
-            return Ok(Some(value));
+            break Ok(Some(value));
         }
-    }
-    Ok(None)
+        rest = after;
+    };
+    budget::charge(passed * if paired { 3 } else { 2 });
+    found
 }
 
 pub(crate) fn get(mapping: &Value, key: &Value) -> Result<Value, Fault> {
@@ -128,11 +136,14 @@ fn associations(list: &Value, paired: bool) -> impl Iterator<Item = Result<Assoc
 }
 
 fn pair(list: &Value) -> Result<Association<'_>, Fault> {
-    let mut parts = items(list);
-    match (parts.next(), parts.next(), parts.next()) {
-        (Some(key), Some(value), None) => Ok((key, value)),
-        _ => Err(Fault::NotAPair(culprit(list))),
-    }
+    budget::charge(2);
+    halves(list).ok_or_else(|| Fault::NotAPair(culprit(list)))
+}
+
+fn halves(list: &Value) -> Option<Association<'_>> {
+    let Value::Cons(key) = list else { return None };
+    let Value::Cons(value) = &key.rest else { return None };
+    (!matches!(value.rest, Value::Cons(_))).then_some((&key.first, &value.first))
 }
 
 pub(crate) fn table(parts: &[Value]) -> Result<Value, Fault> {

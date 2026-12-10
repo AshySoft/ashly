@@ -292,6 +292,21 @@ fn a_vector_whose_copy_was_appended_to_and_let_go_equals_one_of_its_numbers() {
 }
 
 #[test]
+fn a_vector_cut_anywhere_is_read_compared_changed_and_added_up_as_a_whole_one() {
+    let cut = |form: &str| {
+        format!("(let ((v (collect 5000 :as (vector :int64))) (a (drop v 3)) (b (slice v :from 2 :to 4999))) {form})")
+    };
+    each(&[
+        (&cut("(list (length a) (get a 0) (get a 1020) (get a 1021) (get a 4996) (has-key? a 4997))"), "(4_997 3 1_023 1_024 4_999 false)"),
+        (&cut("(list (= a (collect (range 3 4999) :as (vector :int64))) (= a b) (= (+ b 1) a) (= (drop b 1) (take a 4996)))"), "(true false true true)"),
+        (&cut("(let ((s (+ a b)) (d (- a b))) (list (get s 0) (get s 1021) (get s 4996) (reduce '+ d 0)))"), "(5 2_047 9_997 4_997)"),
+        (&cut("(let ((w (put (put a 1021 0) 0 [7 8]))) (list (take w 3) (get w 1021) (take a 3) (get v 1024)))"), "([7 8 5] 0 [3 4 5] 1_024)"),
+        (&cut("(let ((w (append a b... 9))) (list (length w) (get w 4997) (get w 9993) (get w 9994) (reduce '+ w 0)))"), "(9_995 2 4_998 9 24_990_006)"),
+        (&cut("(let (([x y rest...] a)) (list x y (length rest) (get rest 1019) (get rest -1)))"), "1:158: no such element: -1"),
+    ].map(|(form, shown): (&String, &str)| (form.as_str(), shown)));
+}
+
+#[test]
 fn a_long_vector_reads_back_every_element() {
     each(&[
         (

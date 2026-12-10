@@ -288,6 +288,12 @@ pub(crate) fn within(integer: &Value, length: usize) -> usize {
 }
 
 fn combined(operator: Operator, left: &Value, right: &Value) -> Option<BigInt> {
+    if let Operator::Multiply = operator
+        && let (Value::Big(large), &Value::Integer(small)) | (&Value::Integer(small), Value::Big(large)) = (left, right)
+    {
+        budget::charge(words(large));
+        return Some(&**large * small);
+    }
     let (left, right) = (&*big(left), &*big(right));
     Some(match operator {
         Operator::Add => left + right,

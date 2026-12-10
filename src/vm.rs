@@ -832,11 +832,12 @@ impl Interpreter {
                     Op::Put { into, from } => put_from(frame, into, from, true),
                     Op::GetCell { into, cell } => {
                         let at = self.machine.current.cells + cell as usize;
-                        let value = self.machine.cells[at].as_ref().expect(MADE).cell().borrow().clone();
-                        fill(frame, into, value);
+                        let cell = self.machine.cells[at].as_ref().expect(MADE).cell();
+                        cell.borrow().clone_to(&mut frame[usize::from(into)]);
                     }
                     Op::GetCaptured { into, index } => {
-                        fill(frame, into, self.machine.current.captured(index as usize).cell().borrow().clone());
+                        let cell = self.machine.current.captured(index as usize).cell();
+                        cell.borrow().clone_to(&mut frame[usize::from(into)]);
                     }
                     Op::SetCell { from, taken, cell } => {
                         let value = carry(frame, from, taken);
@@ -2586,8 +2587,12 @@ fn emptied(frame: &mut Window, into: Slot, from: Slot, taken: bool) -> bool {
 
 #[inline(always)]
 fn fill_from(frame: &mut Window, into: Slot, from: Slot, taken: bool) {
-    let value = carry(frame, from, taken);
-    fill(frame, into, value);
+    if taken {
+        let value = take(frame, from);
+        fill(frame, into, value);
+    } else if let Ok([from, into]) = frame.get_disjoint_mut([usize::from(from), usize::from(into)]) {
+        from.clone_to(into);
+    }
 }
 
 #[inline(always)]
@@ -2630,7 +2635,7 @@ fn carry(frame: &mut Window, from: Slot, taken: bool) -> Value {
 
 #[inline]
 fn fill(frame: &mut Window, into: Slot, value: Value) {
-    mem::forget(mem::replace(&mut frame[usize::from(into)], value));
+    value.fill(&mut frame[usize::from(into)]);
 }
 
 fn written(parts: Vec<Value>, shorthand: bool) -> Value {

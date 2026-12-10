@@ -22,8 +22,8 @@ use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, on
 use crate::modules;
 use crate::net::Net;
 use crate::numbers::{
-    Precision, absolute, float, floor_divide, fused, gcd, int, integer, integer_root, is_even, is_integer, is_negative,
-    lcm, lerp, number, order, power, sign, single, step, whole, widest,
+    Precision, absolute, float, floor_divide, folded, fused, gcd, int, integer, integer_root, is_even, is_integer,
+    is_negative, lcm, lerp, number, order, power, sign, single, step, whole, widest,
 };
 use crate::outside::Read;
 use crate::path::{get_along, has_along, has_key};
@@ -1844,6 +1844,9 @@ fn of_kind(value: &Value, integers: fn(&Value) -> Value, floats: fn(f64) -> f64)
 }
 
 fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value]) -> Result<Value, Fault> {
+    if let Some(result) = folded(operator, arguments) {
+        return Ok(result);
+    }
     if arguments.iter().any(lanes::is_numbers) {
         return lanes::arithmetic(operator, name, arguments);
     }

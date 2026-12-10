@@ -308,6 +308,30 @@ enum Source<'a, T> {
 }
 
 #[derive(Clone, Copy)]
+enum Run<'a, T> {
+    Lanes(&'a [u8]),
+    Scalar(T),
+}
+
+impl<'a, T> Source<'a, T> {
+    fn run(self, at: usize) -> Run<'a, T> {
+        match self {
+            Self::Lanes(vector) => Run::Lanes(vector.run(at)),
+            Self::Scalar(scalar) => Run::Scalar(scalar),
+        }
+    }
+}
+
+impl<T> Run<'_, T> {
+    fn length(&self) -> usize {
+        match self {
+            Self::Lanes(bytes) => bytes.len(),
+            Self::Scalar(_) => usize::MAX,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct Kernel<R, W, F, S> {
     read: R,
     write: W,
@@ -353,8 +377,23 @@ where
     F: Fn(T) -> bool,
     S: Fn(Operator, T, T) -> (T, i64),
 {
-    Vector::of_chunks(element, length, |index, chunk| {
-        by_operator(kernel, operator, chunk.as_chunks_mut().0, sources, index)
+    let start = match sources {
+        (Source::Lanes(vector), _) | (_, Source::Lanes(vector)) => vector.start(),
+        _ => 0,
+    };
+    Vector::of_chunks(element, start, length, |mut at, mut chunk| {
+        loop {
+            let (left, right) = (sources.0.run(at), sources.1.run(at));
+            let count = chunk.len().min(left.length()).min(right.length());
+            let (now, rest) = chunk.split_at_mut(count);
+            if !by_operator(kernel, operator, now.as_chunks_mut().0, (left, right)) {
+                return false;
+            }
+            if rest.is_empty() {
+                return true;
+            }
+            (at, chunk) = (at + count, rest);
+        }
     })
 }
 
@@ -363,8 +402,7 @@ fn by_operator<T: Copy, const N: usize, R, W, F, S>(
     kernel: &Kernel<R, W, F, S>,
     operator: Operator,
     out: &mut [[u8; N]],
-    sources: (Source<'_, T>, Source<'_, T>),
-    index: usize,
+    runs: (Run<'_, T>, Run<'_, T>),
 ) -> bool
 where
     R: Fn([u8; N]) -> T,
@@ -373,11 +411,11 @@ where
     S: Fn(Operator, T, T) -> (T, i64),
 {
     match operator {
-        Operator::Add => kernel.chunk(Operator::Add, out, sources, index),
-        Operator::Subtract => kernel.chunk(Operator::Subtract, out, sources, index),
-        Operator::Multiply => kernel.chunk(Operator::Multiply, out, sources, index),
-        Operator::Divide => kernel.chunk(Operator::Divide, out, sources, index),
-        Operator::Modulo | Operator::Remainder => kernel.chunk(operator, out, sources, index),
+        Operator::Add => kernel.chunk(Operator::Add, out, runs),
+        Operator::Subtract => kernel.chunk(Operator::Subtract, out, runs),
+        Operator::Multiply => kernel.chunk(Operator::Multiply, out, runs),
+        Operator::Divide => kernel.chunk(Operator::Divide, out, runs),
+        Operator::Modulo | Operator::Remainder => kernel.chunk(operator, out, runs),
     }
 }
 
@@ -387,8 +425,7 @@ impl<R, W, F, S> Kernel<R, W, F, S> {
         &'a self,
         operator: Operator,
         out: &mut [[u8; N]],
-        sources: (Source<'a, T>, Source<'a, T>),
-        index: usize,
+        runs: (Run<'a, T>, Run<'a, T>),
     ) -> bool
     where
         R: Fn([u8; N]) -> T,
@@ -396,23 +433,13 @@ impl<R, W, F, S> Kernel<R, W, F, S> {
         F: Fn(T) -> bool,
         S: Fn(Operator, T, T) -> (T, i64),
     {
-        let count = out.len();
         let read = &self.read;
-        let lanes = |vector: &'a Vector| {
-            let lanes = vector.chunk(index).as_chunks().0;
-            (lanes.len() == count).then(|| lanes.iter().map(move |bytes| read(*bytes)))
-        };
-        match sources {
-            (Source::Lanes(left), Source::Lanes(right)) => {
-                lanes(left).zip(lanes(right)).is_some_and(|(lefts, rights)| self.each(operator, out, lefts, rights))
-            }
-            (Source::Lanes(left), Source::Scalar(right)) => {
-                lanes(left).is_some_and(|lefts| self.each(operator, out, lefts, iter::repeat(right)))
-            }
-            (Source::Scalar(left), Source::Lanes(right)) => {
-                lanes(right).is_some_and(|rights| self.each(operator, out, iter::repeat(left), rights))
-            }
-            (Source::Scalar(_), Source::Scalar(_)) => false,
+        let lanes = |bytes: &'a [u8]| bytes.as_chunks().0.iter().map(move |bytes| read(*bytes));
+        match runs {
+            (Run::Lanes(left), Run::Lanes(right)) => self.each(operator, out, lanes(left), lanes(right)),
+            (Run::Lanes(left), Run::Scalar(right)) => self.each(operator, out, lanes(left), iter::repeat(right)),
+            (Run::Scalar(left), Run::Lanes(right)) => self.each(operator, out, iter::repeat(left), lanes(right)),
+            (Run::Scalar(_), Run::Scalar(_)) => false,
         }
     }
 

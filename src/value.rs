@@ -153,24 +153,48 @@ impl Clone for Value {
 }
 
 impl Value {
-    #[inline(never)]
     fn share(&self) -> Self {
+        let mut shared = Self::Gone;
+        self.share_into(&mut shared);
+        shared
+    }
+
+    #[inline]
+    pub(crate) fn fill(self, slot: &mut Self) {
+        mem::forget(mem::replace(slot, self));
+    }
+
+    #[inline]
+    pub(crate) fn clone_to(&self, slot: &mut Self) {
+        if self.is_plain() {
+            self.clone().fill(slot);
+        } else {
+            self.share_into(slot);
+        }
+    }
+
+    #[inline(never)]
+    fn share_into(&self, slot: &mut Self) {
         match self {
-            Self::Big(integer) => Self::Big(Rc::clone(integer)),
-            Self::Symbol(symbol) => Self::Symbol(symbol.clone()),
-            Self::Keyword(symbol) => Self::Keyword(symbol.clone()),
-            Self::Cons(cell) => Self::Cons(Rc::clone(cell)),
-            Self::Table(stamp, table) if table.is_current(*stamp) => Self::Table(*stamp, Rc::clone(table)),
-            Self::Set(stamp, set) if set.is_current(*stamp) => Self::Set(*stamp, Rc::clone(set)),
-            Self::Vector(stamp, vector) if vector.is_current(*stamp) => Self::Vector(*stamp, Rc::clone(vector)),
-            Self::String(stamp, string) if string.is_current(*stamp) => Self::String(*stamp, Rc::clone(string)),
-            Self::Table(..) | Self::Set(..) | Self::Vector(..) | Self::String(..) => self.share_older(),
-            Self::Record(record) => Self::Record(Rc::clone(record)),
-            Self::Function(function) => Self::Function(Rc::clone(function)),
-            Self::Handle(handle) => Self::Handle(Rc::clone(handle)),
-            Self::Process(process) => Self::Process(Rc::clone(process)),
-            Self::Comma(cell) => Self::Comma(Rc::clone(cell)),
-            Self::CommaAt(cell) => Self::CommaAt(Rc::clone(cell)),
+            Self::Big(integer) => Self::Big(Rc::clone(integer)).fill(slot),
+            Self::Symbol(symbol) => Self::Symbol(symbol.clone()).fill(slot),
+            Self::Keyword(symbol) => Self::Keyword(symbol.clone()).fill(slot),
+            Self::Cons(cell) => Self::Cons(Rc::clone(cell)).fill(slot),
+            Self::Table(stamp, table) if table.is_current(*stamp) => Self::Table(*stamp, Rc::clone(table)).fill(slot),
+            Self::Set(stamp, set) if set.is_current(*stamp) => Self::Set(*stamp, Rc::clone(set)).fill(slot),
+            Self::Vector(stamp, vector) if vector.is_current(*stamp) => {
+                Self::Vector(*stamp, Rc::clone(vector)).fill(slot);
+            }
+            Self::String(stamp, string) if string.is_current(*stamp) => {
+                Self::String(*stamp, Rc::clone(string)).fill(slot);
+            }
+            Self::Table(..) | Self::Set(..) | Self::Vector(..) | Self::String(..) => self.share_older().fill(slot),
+            Self::Record(record) => Self::Record(Rc::clone(record)).fill(slot),
+            Self::Function(function) => Self::Function(Rc::clone(function)).fill(slot),
+            Self::Handle(handle) => Self::Handle(Rc::clone(handle)).fill(slot),
+            Self::Process(process) => Self::Process(Rc::clone(process)).fill(slot),
+            Self::Comma(cell) => Self::Comma(Rc::clone(cell)).fill(slot),
+            Self::CommaAt(cell) => Self::CommaAt(Rc::clone(cell)).fill(slot),
             Self::Empty
             | Self::Gone
             | Self::False

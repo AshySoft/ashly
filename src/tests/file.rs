@@ -58,6 +58,18 @@ fn read_fills_a_buffer_with_the_files_bytes_from_a_position() {
 }
 
 #[test]
+fn read_fills_a_buffer_cut_from_another_held_or_not() {
+    let long = format!("{}/long.bin", made("cut"));
+    let wanted = "(collect (map (fn (i) (mod (+ i 100) 251)) 16000) :as (vector :uint8))";
+    for held in ["buffer", "0"] {
+        let read = format!(
+            "(let ((buffer (fill :uint8 19000 :with 9)) (cut (slice buffer :from 300 :to 16300)) (kept {held})) (set cut (file:read cut {long:?} 100)) (list (= cut {wanted}) (if (= kept 0) 9 (get kept 301))))"
+        );
+        assert_eq!(file(&read), "(true 9)", "{held}");
+    }
+}
+
+#[test]
 fn byte_gives_the_byte_at_a_position() {
     let long = format!("{}/long.bin", made("byte"));
     assert_eq!(file(&format!("(map (fn (at) (file:byte {long:?} at)) '(0 1 250 251 19999))")), "(0 1 250 0 170)");

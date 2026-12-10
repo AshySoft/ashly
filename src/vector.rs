@@ -76,6 +76,7 @@ enum Store {
 
 #[derive(Clone)]
 struct Tree<T, const N: usize> {
+    start: usize,
     leaves: usize,
     height: u32,
     root: Option<Node<T, N>>,
@@ -291,20 +292,20 @@ impl Deref for Bytes<'_> {
 
 impl<T: Unit, const N: usize> Tree<T, N> {
     fn new() -> Self {
-        Self { leaves: 0, height: 0, root: None, tail: Vec::new() }
+        Self { start: 0, leaves: 0, height: 0, root: None, tail: Vec::new() }
     }
 
     fn units(&self) -> usize {
-        self.leaves * N + self.tail.len()
+        self.leaves * N + self.tail.len() - self.start
     }
 
     fn cut_tail(&mut self, units: usize) -> bool {
-        let Some(kept) = units.checked_sub(self.leaves * N) else { return false };
+        let Some(kept) = (self.start + units).checked_sub(self.leaves * N) else { return false };
         self.tail.truncate(kept);
         true
     }
 
-    fn rooted(mut nodes: Vec<Node<T, N>>, tail: Vec<T>) -> Self {
+    fn rooted(start: usize, mut nodes: Vec<Node<T, N>>, tail: Vec<T>) -> Self {
         let (leaves, mut height) = (nodes.len(), 0);
         while nodes.len() > 1 {
             let mut below = nodes.into_iter().peekable();
@@ -314,11 +315,32 @@ impl<T: Unit, const N: usize> Tree<T, N> {
             }
             height += 1;
         }
-        Self { leaves, height, root: nodes.pop(), tail }
+        Self { start, leaves, height, root: nodes.pop(), tail }
     }
 
-    fn take(&mut self, other: &Self, from: usize, to: usize) {
-        let mut at = from;
+    fn sliced(&self, from: usize, to: usize) -> Self {
+        if to - from <= N {
+            return Self { tail: self.gathered(from, to), ..Self::new() };
+        }
+        let (start, end) = (self.start + from, self.start + to);
+        let last = (end - 1) / N;
+        let root = self.root.as_ref().expect("more than a leaf holds has leaves");
+        let (root, height, gone) = root.between(self.height, start / N, last - 1);
+        Self {
+            start: start - gone * N,
+            leaves: last - gone,
+            height,
+            root: Some(root),
+            tail: self.gathered(last * N - self.start, to),
+        }
+    }
+
+    fn append(&mut self, other: &Self) {
+        if self.units() == 0 {
+            *self = other.clone();
+            return;
+        }
+        let (mut at, to) = (other.start, other.start + other.units());
         while at < to {
             let (index, place) = (at / N, at % N);
             let next = to.min((index + 1) * N);
@@ -346,7 +368,8 @@ impl<T: Unit, const N: usize> Tree<T, N> {
         self.tail.push(unit);
     }
 
-    fn put(&mut self, mut start: usize, mut units: &[T]) {
+    fn put(&mut self, start: usize, mut units: &[T]) {
+        let mut start = self.start + start;
         while !units.is_empty() {
             let (index, place) = (start / N, start % N);
             let chunk = match &mut self.root {
@@ -360,6 +383,7 @@ impl<T: Unit, const N: usize> Tree<T, N> {
     }
 
     fn unit_mut(&mut self, at: usize) -> &mut T {
+        let at = self.start + at;
         let (index, place) = (at / N, at % N);
         match &mut self.root {
             Some(root) if index < self.leaves => &mut root.chunk(self.height * BITS, index)[place],
@@ -368,12 +392,43 @@ impl<T: Unit, const N: usize> Tree<T, N> {
     }
 
     fn within(&self, start: usize, length: usize) -> Option<&[T]> {
-        let chunk = if start / N > self.leaves { None } else { Some(self.chunk(start / N)) };
-        chunk?.get(start % N..start % N + length)
+        let start = start.checked_add(self.start)?;
+        let chunk = match start.checked_sub(self.leaves * N) {
+            Some(place) => self.tail.get(place..)?,
+            None => &self.chunk(start / N)[start % N..],
+        };
+        chunk.get(..length)
+    }
+
+    fn within_mut(&mut self, start: usize, length: usize) -> Option<&mut [T]> {
+        let start = start.checked_add(self.start)?;
+        let chunk = match (start.checked_sub(self.leaves * N), &mut self.root) {
+            (None, Some(root)) => &mut root.chunk(self.height * BITS, start / N)[start % N..],
+            (place, _) => self.tail.get_mut(place?..)?,
+        };
+        chunk.get_mut(..length)
     }
 
     fn chunks(&self) -> impl DoubleEndedIterator<Item = &[T]> {
-        (0..=self.leaves).map(|index| self.chunk(index))
+        let first = self.start / N;
+        (first..=self.leaves).map(move |index| {
+            let from = if index == first { self.start % N } else { 0 };
+            &self.chunk(index)[from..]
+        })
+    }
+
+    fn gathered(&self, from: usize, to: usize) -> Vec<T> {
+        let mut units = Vec::with_capacity(to - from);
+        while units.len() < to - from {
+            let run = self.run(from + units.len());
+            units.extend_from_slice(&run[..run.len().min(to - from - units.len())]);
+        }
+        units
+    }
+
+    fn run(&self, at: usize) -> &[T] {
+        let at = self.start + at;
+        &self.chunk(at / N)[at % N..]
     }
 
     fn chunk(&self, index: usize) -> &[T] {
@@ -416,6 +471,22 @@ impl<T: Unit, const N: usize> Tree<T, N> {
 }
 
 impl Tree<u8, LEAF> {
+    fn equals(&self, other: &Self) -> bool {
+        let (mut at, units) = (0, self.units());
+        if units != other.units() {
+            return false;
+        }
+        while at < units {
+            let (left, right) = (self.run(at), other.run(at));
+            let count = left.len().min(right.len());
+            if !alike_bytes(&left[..count], &right[..count]) {
+                return false;
+            }
+            at += count;
+        }
+        true
+    }
+
     fn add(&mut self, bytes: &[u8]) {
         self.flush();
         match bytes.as_array::<8>() {
@@ -431,6 +502,8 @@ impl Tree<u8, LEAF> {
             root.leaves_mut(&mut leaves);
         }
         leaves.push(&mut self.tail[..]);
+        let first = mem::take(&mut leaves[0]);
+        leaves[0] = &mut first[self.start % LEAF..];
         leaves
     }
 }
@@ -454,6 +527,42 @@ impl<T: Unit, const N: usize> Node<T, N> {
             Some(node) => node.grow(leaf, shift, index),
             None => nodes.push((0..shift / BITS).fold(leaf, |node, _| Self::Inner(Rc::new(vec![node])))),
         }
+    }
+
+    fn between(&self, height: u32, first: usize, last: usize) -> (Self, u32, usize) {
+        let Self::Inner(nodes) = self else { return (self.clone(), 0, first) };
+        let below = height - 1;
+        let shift = below * BITS;
+        let (low, high) = ((first >> shift) % BRANCHES, (last >> shift) % BRANCHES);
+        if low == high {
+            return nodes[low].between(below, first, last);
+        }
+        let mut nodes = nodes[low..=high].to_vec();
+        nodes[0].drop_before(shift, first);
+        nodes[high - low].drop_after(shift, last);
+        (Self::Inner(Rc::new(nodes)), height, first >> shift << shift)
+    }
+
+    fn drop_before(&mut self, shift: u32, first: usize) {
+        if first.is_multiple_of(1 << shift) {
+            return;
+        }
+        let Self::Inner(nodes) = self else { unreachable!("a leaf is whole") };
+        let (nodes, shift) = (Rc::make_mut(nodes), shift - BITS);
+        let at = (first >> shift) % BRANCHES;
+        nodes[..at].fill(Self::Inner(Rc::default()));
+        nodes[at].drop_before(shift, first);
+    }
+
+    fn drop_after(&mut self, shift: u32, last: usize) {
+        if (last + 1).is_multiple_of(1 << shift) {
+            return;
+        }
+        let Self::Inner(nodes) = self else { unreachable!("a leaf is whole") };
+        let (nodes, shift) = (Rc::make_mut(nodes), shift - BITS);
+        let at = (last >> shift) % BRANCHES;
+        nodes.truncate(at + 1);
+        nodes[at].drop_after(shift, last);
     }
 }
 
@@ -528,8 +637,8 @@ impl Vector {
     }
 
     fn packed_numbers<T: Copy, const N: usize>(element: Element, numbers: &[T], bytes: impl Fn(T) -> [u8; N]) -> Self {
-        let packed = Self::of_chunks(element, numbers.len(), |index, chunk| {
-            for (place, number) in chunk.as_chunks_mut().0.iter_mut().zip(&numbers[index * (LEAF / N)..]) {
+        let packed = Self::of_chunks(element, 0, numbers.len(), |at, chunk| {
+            for (place, number) in chunk.as_chunks_mut().0.iter_mut().zip(&numbers[at / N..]) {
                 *place = bytes(*number);
             }
             true
@@ -539,20 +648,24 @@ impl Vector {
 
     pub(crate) fn of_chunks(
         element: Element,
+        start: usize,
         length: usize,
         mut fill: impl FnMut(usize, &mut [u8]) -> bool,
     ) -> Option<Self> {
-        let bytes = length * element.bytes();
-        let leaves = bytes.saturating_sub(1) / LEAF;
+        let end = start + length * element.bytes();
+        let leaves = end.saturating_sub(1) / LEAF;
         let mut nodes = Vec::with_capacity(leaves);
-        for index in 0..leaves {
+        let mut from = start;
+        for _ in 0..leaves {
             let mut leaf = zeros();
-            fill(index, Rc::get_mut(&mut leaf).expect("a new leaf is held once")).then_some(())?;
+            let held = Rc::get_mut(&mut leaf).expect("a new leaf is held once");
+            fill(from - start, &mut held[from % LEAF..]).then_some(())?;
+            from = from / LEAF * LEAF + LEAF;
             nodes.push(Node::Leaf(leaf));
         }
-        let mut tail = vec![0; bytes - leaves * LEAF];
-        fill(leaves, &mut tail).then_some(())?;
-        Some(Self::packed(Item::Number(element), Tree::rooted(nodes, tail)))
+        let mut tail = vec![0; end - leaves * LEAF];
+        fill(from - start, &mut tail).then_some(())?;
+        Some(Self::packed(Item::Number(element), Tree::rooted(start, nodes, tail)))
     }
 
     pub(crate) fn repeated(item: Item, bytes: &[u8], count: usize) -> Option<Self> {
@@ -567,7 +680,7 @@ impl Vector {
             nodes.push(Node::Leaf(leaf.try_into().expect("a leaf's worth of bytes")));
         }
         let tail = pattern[at(leaves)..at(leaves) + total - leaves * LEAF].to_vec();
-        Some(Self::packed(item, Tree::rooted(nodes, tail)))
+        Some(Self::packed(item, Tree::rooted(0, nodes, tail)))
     }
 
     fn repeated_value(value: &Value, count: usize) -> Option<Self> {
@@ -577,11 +690,11 @@ impl Vector {
         let leaf: Rc<[Value; SLOTS]> = Rc::new(std::array::from_fn(|_| value.clone()));
         nodes.extend(iter::repeat_n(Node::Leaf(leaf), leaves));
         let tail = vec![value.clone(); count - leaves * SLOTS];
-        Some(Self { item: Item::Any, store: Store::Values(Tree::rooted(nodes, tail)), position: None })
+        Some(Self { item: Item::Any, store: Store::Values(Tree::rooted(0, nodes, tail)), position: None })
     }
 
     pub(crate) fn zeroed(element: Element, length: usize) -> Self {
-        Self::of_chunks(element, length, |_, _| true).expect("zeros always fill")
+        Self::of_chunks(element, 0, length, |_, _| true).expect("zeros always fill")
     }
 
     fn bytes_tree(&self) -> &Tree<u8, LEAF> {
@@ -742,24 +855,27 @@ impl Vector {
     }
 
     pub(crate) fn sliced(&self, from: usize, to: usize) -> Self {
-        let mut vector = Self::new(self.item.clone());
-        vector.take(self, from, to);
-        vector
+        let store = match &self.store {
+            Store::Values(tree) => Store::Values(tree.sliced(from, to)),
+            Store::Bytes(tree) => Store::Bytes(tree.sliced(from * self.item.bytes(), to * self.item.bytes())),
+        };
+        Self { item: self.item.clone(), store, position: None }
     }
 
     pub(crate) fn append(&mut self, other: &Self) {
-        self.take(other, 0, other.length());
-    }
-
-    fn take(&mut self, other: &Self, from: usize, to: usize) {
         match (&mut self.store, &other.store) {
-            (Store::Values(tree), Store::Values(others)) => tree.take(others, from, to),
-            (Store::Bytes(tree), Store::Bytes(others)) => {
-                let size = self.item.bytes();
-                tree.take(others, from * size, to * size);
-            }
+            (Store::Values(tree), Store::Values(others)) => tree.append(others),
+            (Store::Bytes(tree), Store::Bytes(others)) => tree.append(others),
             _ => unreachable!("a vector takes from one of its own kind"),
         }
+    }
+
+    pub(crate) fn start(&self) -> usize {
+        self.bytes_tree().start % LEAF
+    }
+
+    pub(crate) fn run(&self, at: usize) -> &[u8] {
+        self.bytes_tree().run(at)
     }
 
     pub(crate) fn set(&mut self, at: usize, value: Value) {
@@ -805,28 +921,19 @@ impl Vector {
     }
 
     pub(crate) fn values(&self) -> impl Iterator<Item = Value> {
-        let (chunks, records) = match self.item {
-            Item::Number(_) => (self.bytes_tree().leaves + 1, 0),
-            Item::Record(_) => (0, self.length()),
-            Item::Any => (0, 0),
-        };
+        let records = if self.is_records() { self.length() } else { 0 };
         let element = self.element().unwrap_or(Element::Int8);
+        let chunks = self.element().map(|_| self.chunks()).into_iter().flatten();
         let numbers =
-            move |chunk| self.chunk(chunk).chunks_exact(element.bytes()).map(move |bytes| element.read(bytes));
+            chunks.flat_map(move |chunk| chunk.chunks_exact(element.bytes()).map(move |bytes| element.read(bytes)));
         let slots = self.slots().into_iter().flatten().cloned();
-        let made = (0..chunks).flat_map(numbers).chain((0..records).map_while(|at| self.get(at)));
+        let made = numbers.chain((0..records).map_while(|at| self.get(at)));
         made.inspect(|_| budget::charge(1)).chain(slots)
     }
 
     pub(crate) fn equals(&self, other: &Self) -> bool {
         if self.item == other.item && !self.is_any() {
-            let mut start = 0;
-            return self.bytes_tree().units() == other.bytes_tree().units()
-                && self.chunks().all(|chunk| {
-                    let alike = other.span(start, chunk.len()).is_some_and(|others| *others == *chunk);
-                    start += chunk.len();
-                    alike
-                });
+            return self.bytes_tree().equals(other.bytes_tree());
         }
         self.length() == other.length() && self.values().zip(other.values()).all(|(left, right)| equal(&left, &right))
     }
@@ -848,21 +955,11 @@ impl Vector {
         if let Some(bytes) = tree.within(start, bytes) {
             return Some(Cow::Borrowed(bytes));
         }
-        let mut held = Vec::with_capacity(bytes);
-        while held.len() < bytes {
-            let next = start + held.len();
-            let chunk = &tree.chunk(next / LEAF)[next % LEAF..];
-            held.extend_from_slice(&chunk[..chunk.len().min(bytes - held.len())]);
-        }
-        Some(Cow::Owned(held))
+        Some(Cow::Owned(tree.gathered(start, start + bytes)))
     }
 
     pub(crate) fn chunks(&self) -> impl Iterator<Item = &[u8]> {
         self.bytes_tree().chunks()
-    }
-
-    pub(crate) fn chunk(&self, index: usize) -> &[u8] {
-        self.bytes_tree().chunk(index)
     }
 
     pub(crate) fn add(&mut self, bytes: &[u8]) {
@@ -1018,6 +1115,12 @@ pub(crate) fn put_element(
     index: &Value,
     value: &Value,
 ) -> Result<(), Fault> {
+    if let Some(mut held) = Stamped::alone(stamp, vector)
+        && let Vector { item: Item::Number(element), store: Store::Bytes(tree), .. } = &mut *held
+        && !matches!(value, Value::Vector(..))
+    {
+        return put_number(*element, tree, index, value);
+    }
     let (item, length) = {
         let held = vector.at(*stamp);
         (held.item.clone(), held.length())
@@ -1034,6 +1137,18 @@ pub(crate) fn put_element(
     let place = position(index, length)?;
     let bytes = item.write(value)?;
     Stamped::rewrite(stamp, vector, place, |vector| vector.put_element_bytes(place, &bytes));
+    Ok(())
+}
+
+fn put_number(element: Element, tree: &mut Tree<u8, LEAF>, index: &Value, number: &Value) -> Result<(), Fault> {
+    let start = usize::try_from(whole(index)?).ok().and_then(|place| place.checked_mul(element.bytes()));
+    let place = start.and_then(|start| tree.within_mut(start, element.bytes()));
+    let place = place.ok_or_else(|| Fault::NoElement(culprit(index)))?;
+    let written = element.write(number)?;
+    match place.as_mut_array() {
+        Some(place) => *place = written,
+        None => place.copy_from_slice(&written[..element.bytes()]),
+    }
     Ok(())
 }
 
@@ -1067,6 +1182,11 @@ pub(crate) fn of(value: &Value) -> Result<View<'_, Vector>, Fault> {
     value.as_vector().ok_or_else(|| Fault::NotAVector(culprit(value)))
 }
 
+fn alike_bytes(left: &[u8], right: &[u8]) -> bool {
+    let ((lefts, left), (rights, right)) = (left.as_chunks::<8>(), right.as_chunks::<8>());
+    lefts.iter().zip(rights).all(|(left, right)| left == right) && left.iter().eq(right)
+}
+
 fn zeros() -> Rc<[u8; LEAF]> {
     let zeros: Rc<[u8]> = iter::repeat_n(0, LEAF).collect();
     zeros.try_into().expect("a leaf's worth of bytes")
@@ -1078,7 +1198,9 @@ fn first<const N: usize>(bytes: &[u8]) -> [u8; N] {
 
 #[cfg(test)]
 mod tests {
-    use super::{Element, Item, LEAF, SLOTS, Vector};
+    use std::rc::Rc;
+
+    use super::{BRANCHES, Element, Item, LEAF, SLOTS, Store, Tree, Unit, Vector};
     use crate::value::Value;
 
     #[test]
@@ -1116,6 +1238,57 @@ mod tests {
             }
         }
         assert!(Vector::of_integers(Element::Uint8, &[1, 256]).is_err());
+    }
+
+    fn shared<T: Unit, const N: usize>(of: &Tree<T, N>, from: &Tree<T, N>) -> usize {
+        let held: Vec<_> = (0..from.leaves).filter_map(|index| from.leaf(index).map(Rc::as_ptr)).collect();
+        let (first, leaves) = (of.start / N, of.leaves);
+        (first..leaves).filter(|&index| held.contains(&Rc::as_ptr(of.leaf(index).expect("a held leaf")))).count()
+    }
+
+    #[test]
+    fn a_slice_shares_every_whole_leaf_between_its_ends_wherever_they_cut() {
+        let numbers = Vector::zeroed(Element::Int64, 70 * LEAF / 8);
+        let values = Vector::of_any((0..2500 * SLOTS as i64).map(Value::Integer));
+        let per = LEAF / 8;
+        for (from, to, leaves) in [(1, 70 * per, 69), (per - 1, 3 * per + 1, 3), (5 * per + 7, 40 * per + 3, 35)] {
+            let slice = numbers.sliced(from, to);
+            assert_eq!(shared(slice.bytes_tree(), numbers.bytes_tree()), leaves, "{from} {to}");
+            let again = slice.sliced(3, to - from - 3);
+            let whole = (to - 4) / per - (from + 3) / per;
+            assert_eq!(shared(again.bytes_tree(), numbers.bytes_tree()), whole, "{from} {to}");
+        }
+        let (Store::Values(tree), last) = (&values.store, 2500 * SLOTS) else { panic!("a vector of any values") };
+        for (from, to) in [(1, last), (33 * SLOTS + 5, 1500 * SLOTS + 9), (1023 * SLOTS + 1, 1025 * SLOTS + 1)] {
+            let slice = tree.sliced(from, to);
+            assert_eq!(shared(&slice, tree), (to - 1) / SLOTS - from / SLOTS, "{from} {to}");
+        }
+        let leaf = numbers.sliced(per / 2, per / 2 + per);
+        assert!(leaf.bytes_tree().leaves == 0 && leaf.chunks().count() == 1);
+    }
+
+    #[test]
+    fn leaves_before_a_vectors_start_are_let_go() {
+        let vector = Vector::of_any((0..40 * SLOTS as i64).map(Value::Integer));
+        let Store::Values(tree) = &vector.store else { panic!("a vector of any values") };
+        let leaves: Vec<_> = (0..39).map(|index| Rc::downgrade(tree.leaf(index).expect("a whole leaf"))).collect();
+        let slice = vector.sliced(35 * SLOTS + 1, 38 * SLOTS);
+        drop(vector);
+        let held: Vec<_> = (0..39).filter(|&index| leaves[index].strong_count() > 0).collect();
+        assert_eq!(held, [35, 36]);
+        assert_eq!(slice.length(), 3 * SLOTS - 1);
+    }
+
+    #[test]
+    fn a_queue_dropped_from_and_appended_to_stays_as_shallow_as_it_is_long() {
+        let mut queue = Vector::of_any((0..5 * SLOTS as i64).map(Value::Integer));
+        for added in 5 * SLOTS..200 * SLOTS {
+            queue = queue.sliced(1, 5 * SLOTS);
+            queue.push_value(Value::Integer(added as i64));
+            let Store::Values(tree) = &queue.store else { panic!("a vector of any values") };
+            assert!(tree.height == 1 && tree.leaves <= BRANCHES, "{added}");
+            assert!(matches!(queue.get(0), Some(Value::Integer(first)) if first as usize == added + 1 - 5 * SLOTS));
+        }
     }
 
     fn below(random: &mut u64, limit: usize) -> usize {
