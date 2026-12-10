@@ -820,7 +820,13 @@ impl Vector {
 
     pub(crate) fn equals(&self, other: &Self) -> bool {
         if self.item == other.item && !self.is_any() {
-            return self.bytes_tree().leaves == other.bytes_tree().leaves && self.chunks().eq(other.chunks());
+            let mut start = 0;
+            return self.bytes_tree().units() == other.bytes_tree().units()
+                && self.chunks().all(|chunk| {
+                    let alike = other.span(start, chunk.len()).is_some_and(|others| *others == *chunk);
+                    start += chunk.len();
+                    alike
+                });
         }
         self.length() == other.length() && self.values().zip(other.values()).all(|(left, right)| equal(&left, &right))
     }

@@ -284,6 +284,14 @@ fn vectors_are_equal_by_their_elements() {
 }
 
 #[test]
+fn a_vector_whose_copy_was_appended_to_and_let_go_equals_one_of_its_numbers() {
+    each(&[(
+        "(let ((v (fill :int64 1024 :with 7))) (let ((w v)) (set w (append w 1))) (list (= v (fill :int64 1024 :with 7)) (= (fill :int64 1024 :with 7) v) (= v (fill :int64 1025 :with 7)) (length v)))",
+        "(true true false 1_024)",
+    )]);
+}
+
+#[test]
 fn a_long_vector_reads_back_every_element() {
     each(&[
         (
