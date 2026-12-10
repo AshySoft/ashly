@@ -110,3 +110,26 @@ fn dropping_the_interpreter_frees_a_recursive_method_that_has_run() {
     drop(interpreter);
     assert_eq!(Rc::strong_count(&held), 1);
 }
+
+#[test]
+fn values_nested_past_the_stacks_reach_are_freed_however_each_holds_the_last() {
+    let wraps = [
+        "(cons x ())",
+        "(cons 1 x)",
+        "(cons x x)",
+        "(cons (list x) x)",
+        "(cons {:a x} x)",
+        "(list (hold x) x)",
+        "(hold x)",
+        "{:a x :b x}",
+        "(vector :any x x)",
+        "(kept :x x)",
+    ];
+    for wrap in wraps {
+        let text = format!(
+            "(fn hold (x) (fn () x)) (record kept x)
+             (let ((x ()) (also ())) (for (i 100_000) (set x {wrap}) (if (= i 50_000) (set also x) ())) 1)"
+        );
+        assert_eq!(interpreter().load(&text).unwrap().to_string(), "1", "{wrap}");
+    }
+}

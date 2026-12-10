@@ -231,6 +231,18 @@ impl Value {
     }
 
     #[inline]
+    fn ends_nest(&self) -> bool {
+        match self {
+            Self::Cons(cell) | Self::Comma(cell) | Self::CommaAt(cell) => Rc::strong_count(cell) == 1,
+            Self::Table(_, table) => Rc::strong_count(table) == 1,
+            Self::Record(record) => Rc::strong_count(record) == 1,
+            Self::Function(function) => Rc::strong_count(function) == 1,
+            Self::Vector(_, vector) => Rc::strong_count(vector) == 1 && vector.nests(),
+            _ => false,
+        }
+    }
+
+    #[inline]
     pub(crate) fn is_plain(&self) -> bool {
         matches!(
             self,
@@ -461,7 +473,7 @@ impl Env {
 impl Drop for Cons {
     #[inline]
     fn drop(&mut self) {
-        if self.first.nests() || self.rest.nests() {
+        if self.first.ends_nest() || self.rest.ends_nest() || (self.first.nests() && self.rest.nests()) {
             dismantle(|pending| self.release(pending));
         }
     }
@@ -470,7 +482,7 @@ impl Drop for Cons {
 impl Drop for Function {
     #[inline]
     fn drop(&mut self) {
-        if self.env.is_some() {
+        if self.env.as_ref().is_some_and(|env| Rc::strong_count(env) == 1) {
             dismantle(|pending| self.release(pending));
         }
     }
