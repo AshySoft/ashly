@@ -84,6 +84,7 @@ pub use inspect::{Inspection, Line, Opens, Part};
 pub use lint::Warning;
 pub use modules::{BUILTIN_MODULES, core_text, shown_module};
 pub use outline::top_level_forms;
+pub use outside::Temporaries;
 pub use places::{data_dir, module_path};
 pub use printer::Shown;
 pub use profile::{ProfileReport, ProfiledFunction};
@@ -264,6 +265,10 @@ impl Interpreter {
 
     pub fn stop_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.stop)
+    }
+
+    pub fn temporaries(&self) -> Temporaries {
+        self.outside.temporaries.clone()
     }
 
     pub fn set_steps(&mut self, steps: Option<u64>) {

@@ -17,10 +17,11 @@ use std::ffi::OsString;
 use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use std::{env, fs, panic, thread};
 
-use ashly::{ErrorKind, Grants, HostValue, Input, Interpreter, Shown};
+use ashly::{ErrorKind, Grants, HostValue, Input, Interpreter, Shown, Temporaries};
 use mimalloc::MiMalloc;
 
 use editing::Editing;
@@ -46,6 +47,7 @@ const GRANT_WRITE: &str = "--grant-write";
 const HELP: &str = "--help";
 const HELP_SHORT: &str = "-h";
 const LINT: &str = "lint";
+const PANICKED: i32 = 101;
 const PASSED: &str = "--";
 const PROFILE: &str = "--profile";
 const REPL: &str = "--repl";
@@ -243,7 +245,22 @@ impl Input for StandardInput {
     }
 }
 
+static TEMPORARIES: OnceLock<Temporaries> = OnceLock::new();
+
+fn ends_on_panic() {
+    let shown = panic::take_hook();
+    panic::set_hook(Box::new(move |panic| {
+        editing::abandon();
+        shown(panic);
+        if let Some(temporaries) = TEMPORARIES.get() {
+            temporaries.remove();
+        }
+        process::exit(PANICKED);
+    }));
+}
+
 fn main() -> ExitCode {
+    ends_on_panic();
     let ran = thread::Builder::new()
         .stack_size(STACK)
         .spawn(started)
@@ -348,6 +365,7 @@ fn serve(program: &Program) -> Result<String, Failure> {
 
 fn interpreter(program: &Program) -> Interpreter {
     let mut interpreter = Interpreter::new(DEPTH_LIMIT);
+    let _ = TEMPORARIES.set(interpreter.temporaries());
     interpreter.allow_modules(&ashly::BUILTIN_MODULES).expect("every builtin module is one");
     interpreter.set_grants(program.grants.as_ref().unwrap_or(&Grants::everything()));
     interpreter.set_module_path(program.module_path.clone());

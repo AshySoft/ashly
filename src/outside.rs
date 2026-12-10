@@ -5,8 +5,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, IoSliceMut, Read as _, Seek, SeekFrom};
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use crate::builtins::truth;
@@ -84,8 +84,24 @@ pub(crate) struct Outside {
     pub(crate) runner_dir: Option<PathBuf>,
     pub(crate) module_path: Option<ModulePath>,
     pub(crate) reach: Reach,
-    temporaries: Vec<PathBuf>,
+    pub(crate) temporaries: Temporaries,
     checked: usize,
+}
+
+#[derive(Clone, Default)]
+pub struct Temporaries(Arc<Mutex<Vec<PathBuf>>>);
+
+impl Temporaries {
+    fn paths(&self) -> MutexGuard<'_, Vec<PathBuf>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn remove(&self) {
+        let Ok(mut paths) = self.0.try_lock() else { return };
+        for path in paths.drain(..).rev() {
+            let _ = writing::remove(&path);
+        }
+    }
 }
 
 impl Outside {
@@ -101,7 +117,7 @@ impl Outside {
             runner_dir: None,
             module_path: None,
             reach: Reach::new(),
-            temporaries: Vec::new(),
+            temporaries: Temporaries::default(),
             checked: CHECKED,
         }
     }
@@ -340,13 +356,15 @@ impl Outside {
         };
         let made = writing::temporary(&directory, folder);
         let made = made.map_err(|error| Fault::CannotMake(format!("{what} in {}", shown(&directory)), error))?;
-        if self.temporaries.len() >= 2 * self.checked {
-            self.temporaries.retain(|path| fs::symlink_metadata(path).is_ok());
+        let mut paths = self.temporaries.paths();
+        if paths.len() >= 2 * self.checked {
+            paths.retain(|path| fs::symlink_metadata(path).is_ok());
             self.reach.forget_gone();
-            self.checked = self.temporaries.len().max(CHECKED);
+            self.checked = paths.len().max(CHECKED);
         }
         self.reach.own(&made);
-        self.temporaries.push(made.clone());
+        paths.push(made.clone());
+        drop(paths);
         Ok(path_value(Some(made)))
     }
 
@@ -464,9 +482,7 @@ pub(crate) fn path_of(path: &Value) -> Result<Cow<'_, Path>, Fault> {
 impl Drop for Outside {
     fn drop(&mut self) {
         self.kept = None;
-        for path in self.temporaries.drain(..).rev() {
-            let _ = writing::remove(&path);
-        }
+        self.temporaries.remove();
     }
 }
 

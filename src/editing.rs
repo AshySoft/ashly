@@ -150,9 +150,19 @@ impl Raw {
 
 impl Drop for Raw {
     fn drop(&mut self) {
-        #[cfg(unix)]
-        crossterm::execute!(io::stdout(), event::DisableBracketedPaste).ok();
-        terminal::disable_raw_mode().ok();
+        restore();
+    }
+}
+
+fn restore() {
+    #[cfg(unix)]
+    crossterm::execute!(io::stdout(), event::DisableBracketedPaste).ok();
+    terminal::disable_raw_mode().ok();
+}
+
+pub(crate) fn abandon() {
+    if terminal::is_raw_mode_enabled().unwrap_or(false) {
+        restore();
     }
 }
 

@@ -97,6 +97,11 @@ unicode-segmentation = "1.13.3"
 unicode-width = { version = "0.2", optional = true }
 xxhash-rust = { version = "0.8.21", features = ["xxh32", "xxh64", "xxh3"] }
 
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+
 [profile.dev.package."*"]
 opt-level = 3
 debug = false
