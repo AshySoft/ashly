@@ -102,6 +102,7 @@ impl Interpreter {
     fn layout(&mut self, top: &Group, prompt: Option<usize>) -> Layout<'_> {
         let mut survey = Survey::default();
         survey.group(top);
+        self.ready_all();
         let mut modules = HashMap::new();
         for (name, path) in survey.wanted {
             let Ok((module, _)) = self.find(Space::Builtin, &path, 0) else { continue };

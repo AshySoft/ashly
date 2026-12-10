@@ -620,6 +620,7 @@ impl<'a> Analyzer<'a> {
         if cell.is_shorthand() || self.functions.iter().any(|visible| visible.name == *name) {
             return Ok(None);
         }
+        self.interpreter.ready_macro(name);
         let Some(function) = self.interpreter.macros.get(name) else { return Ok(None) };
         let function = Rc::clone(function);
         self.descend(at)?;
@@ -763,7 +764,10 @@ impl<'a> Analyzer<'a> {
                 (builtin.arity().is_none_or(|(least, _)| count >= least), name.clone())
             }
             Callee::Builtin(builtin, name) => (builtin.takes(count), name.clone()),
-            Callee::Global(name) => (self.interpreter.takes(name, count), name.clone()),
+            Callee::Global(name) => {
+                self.interpreter.ready(name);
+                (self.interpreter.takes(name, count), name.clone())
+            }
             Callee::Local(group, member) => {
                 let found = self
                     .functions
@@ -1051,8 +1055,8 @@ impl<'a> Analyzer<'a> {
     fn is_cores_operator(&mut self, name: &Symbol) -> bool {
         RESERVED.contains(&name.name())
             || name.builtin().is_some()
-            || self.interpreter.macros.contains_key(name)
             || self.interpreter.function(name).is_some()
+            || self.interpreter.macros.contains_key(name)
     }
 
     fn block(&mut self, parts: &[&Value], at: Position) -> Analysis<Kind> {

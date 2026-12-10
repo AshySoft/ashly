@@ -164,6 +164,7 @@ impl Interpreter {
     pub fn definitions(&mut self, module: &str, name: &str) -> Result<Vec<Origin>, Error> {
         let source = self.entered(module)?;
         let Value::Symbol(name) = self.read_one(name, source)? else { return Ok(Vec::new()) };
+        self.ready(&name);
         let defined = self.definitions.get(&name).into_iter().flatten();
         let mut origins: Vec<Origin> = defined
             .filter(|Definition { defined, .. }| self.still_defined(&name, defined))
@@ -292,12 +293,13 @@ impl Interpreter {
         }
     }
 
-    fn macro_called(&self, form: &Value) -> Option<Rc<Function>> {
+    fn macro_called(&mut self, form: &Value) -> Option<Rc<Function>> {
         let Value::Cons(cell) = form else { return None };
         let Value::Symbol(operator) = &cell.first else { return None };
         if cell.is_shorthand() {
             return None;
         }
+        self.ready_macro(operator);
         self.macros.get(operator).cloned()
     }
 

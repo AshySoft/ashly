@@ -66,6 +66,7 @@ mod text;
 mod tls;
 mod toml;
 mod tracing;
+mod unread;
 mod urandom;
 mod url;
 mod value;
@@ -108,7 +109,7 @@ use analyzer::{Analyzer, IGNORED, Node, RESERVED};
 use budget::{Budget, Spending};
 use code::{Cell, Code, Names};
 use compiler::Compiler;
-use error::{ANONYMOUS, CORE_SOURCE, Fault, PROMPT};
+use error::{ANONYMOUS, Fault, PROMPT};
 use files::{Module, Unit};
 use globals::Globals;
 use hash::ByAddress;
@@ -122,6 +123,7 @@ use outside::Outside;
 use places::ModulePath;
 use printer::{QUOTA, Viewing};
 use reader::Reader;
+use unread::Unread;
 use value::{CORE_HOME, Function, Inside, Symbol, Symbols, Value};
 use vm::{Carried, Machine};
 
@@ -140,6 +142,7 @@ pub struct Interpreter {
     globals: Globals<Value>,
     operators: Globals<Rc<Function>>,
     macros: HashMap<Symbol, Rc<Function>>,
+    unread: HashMap<Symbol, Unread, ByAddress>,
     candidates: HashMap<*const Cell, Weak<Cell>, ByAddress>,
     modules: Vec<Module>,
     paths: Vec<Arc<str>>,
@@ -189,6 +192,7 @@ impl Interpreter {
             globals: Globals::new(),
             operators: Globals::new(),
             macros: HashMap::new(),
+            unread: HashMap::default(),
             candidates: HashMap::default(),
             modules: Vec::new(),
             paths: Vec::new(),
@@ -236,11 +240,8 @@ impl Interpreter {
         interpreter.outside.runner_dir = env::current_dir().ok();
         interpreter.symbols.name_types();
         interpreter.export_built_ins();
-        interpreter
-            .load_source(CORE_SOURCE, modules::core_text(CORE).expect("core is compiled in"), false)
-            .expect("core loads");
+        interpreter.find_core();
         interpreter.modules[CORE_HOME].loaded = true;
-        interpreter.symbols.recount();
         interpreter
     }
 

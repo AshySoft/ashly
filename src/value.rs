@@ -687,8 +687,8 @@ impl Symbols {
         self.types.get(name)
     }
 
-    pub(crate) fn recount(&mut self) {
-        self.made.clear();
+    pub(crate) fn renumber(&mut self, made: HashMap<String, u64>) -> HashMap<String, u64> {
+        mem::replace(&mut self.made, made)
     }
 
     pub(crate) fn gensym(&mut self, prefix: &str) -> Symbol {

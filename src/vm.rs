@@ -27,7 +27,7 @@ use crate::reader::is_symbol;
 use crate::record::Record;
 use crate::sets::filled;
 use crate::sleep::{duration, sleep};
-use crate::stack::{Stack, Window};
+use crate::stack::{Raised, Stack, Window};
 use crate::standard::StandardStream;
 use crate::strings::{Pieces, text_into};
 use crate::table::{Table, flattened};
@@ -602,6 +602,17 @@ impl Machine {
         self.rewatch();
     }
 
+    pub(crate) fn above(&mut self) -> (Self, Raised) {
+        let mut stack = mem::take(&mut self.stack);
+        let raised = stack.raise(self.current.base + self.current.code.deepest);
+        (Self { stack, ..Self::default() }, raised)
+    }
+
+    pub(crate) fn back(&mut self, above: Self, raised: Raised) {
+        self.stack = above.stack;
+        self.stack.lower(raised);
+    }
+
     pub(crate) fn frame_at(&self, depth: usize) -> &Frame {
         if depth == self.waiting.len() { &self.current } else { &self.waiting[depth] }
     }
@@ -611,8 +622,9 @@ impl Interpreter {
     pub(crate) fn run(&mut self, code: Rc<Code>) -> Result<Value, Error> {
         let _spending = Spending::new(&self.budget);
         self.machine.cells.resize(code.cells, None);
-        self.machine.stack.ensure(0, code.deepest);
-        self.machine.current.code = code;
+        let ground = self.machine.stack.ground;
+        self.machine.stack.ensure(ground, code.deepest);
+        (self.machine.current.code, self.machine.current.base) = (code, ground);
         self.profile_begin();
         let raised = budget::tick().err().map(|fault| self.exhausted(1, fault, 0));
         let result = self.attempts(raised);
@@ -1123,7 +1135,7 @@ impl Interpreter {
     #[inline]
     pub(crate) fn call_operator(&mut self, global: usize, count: usize, tail: bool, sited: bool) -> Result<(), Error> {
         let Some(object) = &self.operators.values[global] else {
-            return Err(self.undefined_call(Resume::Call { global, count, tail, sited }));
+            return self.call_unread(global, count, tail, sited);
         };
         let inside = object.global().inside.borrow();
         if let Inside::Code(code, env) = &*inside {
@@ -1136,6 +1148,17 @@ impl Interpreter {
         if methods {
             return self.enter_method(global, count, tail, sited);
         }
+        match self.reached(global) {
+            Some(target) => self.enter_target(target, count, tail),
+            None => Err(self.undefined_call(Resume::Call { global, count, tail, sited })),
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn call_unread(&mut self, global: usize, count: usize, tail: bool, sited: bool) -> Result<(), Error> {
+        let name = self.operators.names[global].clone();
+        self.ready(&name);
         match self.reached(global) {
             Some(target) => self.enter_target(target, count, tail),
             None => Err(self.undefined_call(Resume::Call { global, count, tail, sited })),
@@ -2429,6 +2452,11 @@ impl Interpreter {
         if cell.is_shorthand() {
             return Ok(());
         }
+        if self.is_unread_macro(operator) {
+            let operator = operator.clone();
+            self.ready(&operator);
+            return self.expand(name, start, tail);
+        }
         let Some(function) = self.macros.get(operator) else { return Ok(()) };
         let arguments: Vec<Value> = items(&cell.rest).cloned().collect();
         let (code, env, count) = (Rc::clone(&function.code), function.env.clone(), arguments.len());
@@ -2446,7 +2474,8 @@ impl Interpreter {
         self.global(name).ok_or_else(|| self.fail(Fault::UndefinedFunction(culprit(name))))
     }
 
-    fn global(&self, name: &Symbol) -> Option<Target> {
+    fn global(&mut self, name: &Symbol) -> Option<Target> {
+        self.ready(name);
         let defined = self.operators.find(name).and_then(|global| self.reached(global));
         defined.or_else(|| name.builtin().map(|builtin| Target::Builtin(builtin, name.clone())))
     }

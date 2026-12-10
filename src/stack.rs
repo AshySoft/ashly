@@ -13,6 +13,13 @@ pub(crate) struct Stack {
     pub(crate) slots: Vec<Value>,
     pub(crate) top: usize,
     extent: usize,
+    pub(crate) ground: usize,
+}
+
+pub(crate) struct Raised {
+    top: usize,
+    extent: usize,
+    ground: usize,
 }
 
 pub(crate) struct Taken<'a> {
@@ -71,12 +78,23 @@ impl Stack {
         (&mut self.slots[base..base + WINDOW]).try_into().expect("a frame has its window")
     }
 
+    pub(crate) fn raise(&mut self, used: usize) -> Raised {
+        let raised = Raised { top: self.top, extent: self.extent, ground: self.ground };
+        self.ground = self.top.max(used);
+        (self.top, self.extent) = (self.ground, self.ground);
+        raised
+    }
+
+    pub(crate) fn lower(&mut self, Raised { top, extent, ground }: Raised) {
+        (self.top, self.extent, self.ground) = (top, extent, ground);
+    }
+
     pub(crate) fn clear(&mut self) {
         let extent = self.extent.max(self.top).min(self.slots.len());
-        for value in &mut self.slots[..extent] {
+        for value in self.slots.get_mut(self.ground..extent).into_iter().flatten() {
             mem::replace(value, Value::Empty).release();
         }
-        (self.top, self.extent) = (0, 0);
+        (self.top, self.extent) = (self.ground, self.ground);
     }
 
     pub(crate) fn clear_above(&mut self, from: usize, used: usize) {

@@ -141,6 +141,12 @@ impl Profile {
         self.counts = made::counts();
     }
 
+    pub(crate) fn leave_out(&mut self, spent: Duration) {
+        if let Some(since) = &mut self.since {
+            *since += spent;
+        }
+    }
+
     fn function(&mut self, name: String, at: Option<Position>, code: Option<Rc<Code>>) -> u32 {
         let index = u32::try_from(self.functions.len()).expect("a profile holds fewer than 2^32 functions");
         self.functions.push(Function { name, at, _code: code, made: [0; KINDS] });

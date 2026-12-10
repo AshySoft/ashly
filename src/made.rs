@@ -65,6 +65,10 @@ pub(crate) fn counts() -> Counts {
     MADE.get()
 }
 
+pub(crate) fn restore(counts: Counts) {
+    MADE.set(counts);
+}
+
 pub(crate) fn since(seen: &mut Counts) -> Option<Counts> {
     let now = MADE.get();
     let (mut fresh, mut any) = ([0; 16], 0);

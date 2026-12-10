@@ -130,6 +130,7 @@ impl Interpreter {
     }
 
     pub(crate) fn function(&mut self, name: &Symbol) -> Option<Rc<Function>> {
+        self.ready(name);
         let module = name.home().map(|home| &self.modules[home]);
         let defined = match module.and_then(|module| module.operators.get(name)) {
             Some(&definer) => definer != "macro",
@@ -156,7 +157,9 @@ impl Interpreter {
     }
 
     pub(crate) fn defines_operator(&self, name: &Symbol) -> bool {
-        self.macros.contains_key(name) || self.operators.get(name).is_some_and(|object| object.defines())
+        self.unread.contains_key(name)
+            || self.macros.contains_key(name)
+            || self.operators.get(name).is_some_and(|object| object.defines())
     }
 
     pub(crate) fn keep_promises(&mut self, source: u32) -> Result<(), Error> {

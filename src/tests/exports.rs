@@ -215,7 +215,8 @@ fn completion_offers_another_modules_exported_names_by_the_name_a_require_gave()
 
 #[test]
 fn cores_text_exports_every_operator_it_defines_and_keeps_what_its_expansions_call() {
-    let interpreter = interpreter();
+    let mut interpreter = interpreter();
+    interpreter.ready_all();
     let core = interpreter.modules.iter().find(|known| &*known.name == "ashly").expect("core is a module");
     assert!(!core.operators.is_empty());
     let mut kept: Vec<&str> =
