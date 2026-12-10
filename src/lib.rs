@@ -18,6 +18,7 @@ mod files;
 mod format;
 mod formats;
 mod gathered;
+mod gcd;
 mod globals;
 mod grants;
 mod groups;

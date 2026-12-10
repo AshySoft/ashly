@@ -8,6 +8,7 @@ use num_traits::{FromPrimitive, ToPrimitive};
 use crate::budget;
 use crate::builtins::Operator;
 use crate::error::Fault;
+use crate::gcd;
 use crate::made::{Made, made};
 use crate::printer::culprit;
 use crate::value::{Float, Float32, Symbol, Value};
@@ -327,7 +328,7 @@ pub(crate) fn sign(integer: &Value) -> Value {
 }
 
 pub(crate) fn gcd(integers: &[Value]) -> Result<Value, Fault> {
-    integers.iter().try_fold(Value::Integer(0), |divisor, value| Ok(common(&divisor, integer(value)?)))
+    integers.iter().try_fold(Value::Integer(0), |divisor, value| common(&divisor, integer(value)?))
 }
 
 pub(crate) fn lcm(integers: &[Value], name: &Symbol) -> Result<Value, Fault> {
@@ -338,26 +339,17 @@ pub(crate) fn lcm(integers: &[Value], name: &Symbol) -> Result<Value, Fault> {
         return Ok(Value::Integer(0));
     }
     integers.iter().try_fold(Value::Integer(1), |multiple, integer| {
-        let divisor = common(&multiple, integer);
+        let divisor = common(&multiple, integer)?;
         let part = step(Operator::Divide, integer, &divisor, name)?;
         Ok(absolute(&step(Operator::Multiply, &multiple, &part, name)?))
     })
 }
 
-fn common(left: &Value, right: &Value) -> Value {
+fn common(left: &Value, right: &Value) -> Result<Value, Fault> {
     if let (&Value::Integer(left), &Value::Integer(right)) = (left, right) {
-        let (mut left, mut right) = (left.unsigned_abs(), right.unsigned_abs());
-        while right != 0 {
-            (left, right) = (right, left % right);
-        }
-        return value(left.into());
+        return Ok(value(gcd::words(left.unsigned_abs(), right.unsigned_abs()).into()));
     }
-    let (mut left, mut right) = (big(left).into_owned(), big(right).into_owned());
-    while right.sign() != Sign::NoSign {
-        let rest = &left % &right;
-        (left, right) = (right, rest);
-    }
-    absolute(&value(left))
+    Ok(value(gcd::gcd(big(left).magnitude(), big(right).magnitude())?.into()))
 }
 
 pub(crate) fn power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value, Fault> {

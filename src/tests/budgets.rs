@@ -151,6 +151,15 @@ fn a_comparison_is_a_step_of_its_own() {
 }
 
 #[test]
+fn gcd_of_large_integers_spends_as_it_goes_and_ends_with_its_budget() {
+    const LARGE: &str = "(gcd (pow 7 100_000) (pow 5 120_000))";
+    assert_eq!(stepped(1_000_000).load(LARGE).unwrap_err().message(), "out of steps");
+    let (mut interpreter, start) = (timed(50), Instant::now());
+    assert_eq!(interpreter.load(LARGE).unwrap_err().message(), "out of time");
+    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+}
+
+#[test]
 fn a_sort_ends_with_its_budget_wherever_it_runs_out() {
     let text = "(sort (map (fn (i) (mod (* i 7919) 10007)) (range 0 2000))) 1";
     let all = spent(text);

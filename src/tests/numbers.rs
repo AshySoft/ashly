@@ -1,4 +1,7 @@
+use num_bigint::BigUint;
+
 use super::load;
+use crate::gcd::gcd;
 use crate::reader::number;
 
 fn each(cases: &[(&str, &str)]) {
@@ -544,6 +547,36 @@ fn gcd_gives_the_greatest_common_divisor() {
     ]);
     each(&[("(gcd)", "0"), ("(gcd 0)", "0"), ("(gcd 0 0)", "0"), ("(gcd 0 5)", "5"), ("(gcd '(12 18)...)", "6")]);
     each(&[("(gcd -9223372036854775808 6)", "2"), ("(gcd -9223372036854775808)", "9_223_372_036_854_775_808")]);
+}
+
+#[test]
+fn gcd_of_large_integers_gives_what_remainders_alone_give() {
+    let mut seed = 42_u64;
+    let mut drawn = |words: usize| {
+        let mut draw = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 32) as u32
+        };
+        BigUint::new((0..words).map(|_| draw()).collect())
+    };
+    let fibonacci = |count: usize| {
+        (0..count).fold((BigUint::ZERO, BigUint::from(1_u8)), |(one, other), _| (other.clone(), one + other))
+    };
+    let mut pairs: Vec<_> = (0..400).map(|at| (drawn(at % 23), drawn(at % 31))).collect();
+    pairs.extend((1..60).map(|at| (drawn(at), drawn(at) * drawn(7))));
+    pairs.extend((1..60).map(|at| (drawn(at) * drawn(9), drawn(at / 2) * drawn(9))));
+    pairs.extend((80..600).step_by(13).map(fibonacci));
+    pairs.extend((60..300).step_by(7).map(|at| ((BigUint::from(1_u8) << at) - 1_u8, BigUint::from(1_u8) << (at - 1))));
+    for (one, other) in pairs {
+        for shared in [BigUint::from(1_u8), drawn(5)] {
+            let (one, other) = (&one * &shared, &other * &shared);
+            let (mut large, mut small) = (one.clone(), other.clone());
+            while small != BigUint::ZERO {
+                (large, small) = (small.clone(), large % small);
+            }
+            assert!(gcd(&one, &other).is_ok_and(|found| found == large), "{one} {other}");
+        }
+    }
 }
 
 #[test]
