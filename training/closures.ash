@@ -1,0 +1,28 @@
+(fn counter (start)
+  (let ((n start))
+    (fn (by) (inc n :by by) n)))
+
+(fn twice (f) (fn (x) (call f (call f x))))
+
+(fn remembered (f)
+  (let ((seen {}))
+    (fn (x)
+      (if (has-key? seen x)
+          (get seen x)
+          (let ((made (call f x))) (set seen (put seen x made)) made)))))
+
+(fn folded (f start values)
+  (if (empty? values) start (folded f (call f start (first values)) (rest values))))
+
+(let ((count (counter 10))
+      (slow (remembered (fn (x) (reduce '+ (range 1 x) 0))))
+      (total 0))
+  (for (i 20_000)
+    (call count (mod i 3))
+    (inc total :by (call (twice (partial + i)) 1))
+    (inc total :by (call slow (mod i 90))))
+  (flet ((even (n) (if (= n 0) true (odd (- n 1))))
+         (odd (n) (if (= n 0) false (even (- n 1)))))
+    (for (i 400) (if (even i) (inc total) ())))
+  (for (i 60) (inc total :by (folded (fn (a b) (+ a (* i b))) 0 (range 1 150))))
+  (list total (call count 0) (call (compose - +) 1 2)))
