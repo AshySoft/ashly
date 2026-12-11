@@ -49,12 +49,9 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
-          components: llvm-tools
       - if: contains(matrix.target, 'linux-musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - name: Build guided by the profile of the training programs
-        shell: bash
-        run: training/build.sh ${{ matrix.target }}
+      - run: cargo build --locked --profile dist --target ${{ matrix.target }}
       - name: The binary names the release's version
         shell: bash
         run: test "$(target/${{ matrix.target }}/dist/ashly --version)" = "ashly ${GITHUB_REF_NAME#v}"
