@@ -14,7 +14,7 @@ fn held(interpreter: &mut Interpreter) -> Rc<Function> {
 fn a_closure_set_into_a_binding_it_captures_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
     let held = held(&mut interpreter);
-    interpreter.load("(let ((kept held) (f 1)) (set f (fn () f)) 1)").unwrap();
+    interpreter.load("(let ((f 1)) (set f (fn () (list f held))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }
 
@@ -22,7 +22,7 @@ fn a_closure_set_into_a_binding_it_captures_is_freed_when_its_call_returns() {
 fn a_cycle_through_two_closures_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
     let held = held(&mut interpreter);
-    interpreter.load("(let ((kept held) (a 1)) (let ((b (fn () a))) (set a (fn () b))) 1)").unwrap();
+    interpreter.load("(let ((a 1)) (let ((b (fn () (list a held)))) (set a (fn () b))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }
 
@@ -42,10 +42,34 @@ fn a_cycle_the_host_holds_survives_each_call_until_the_host_lets_it_go() {
 }
 
 #[test]
+fn a_cycle_waits_for_steps_in_proportion_to_what_the_script_keeps() {
+    let cycle = "(let ((f 1)) (set f (fn () (list f held))) 1)";
+    for state in [
+        "(collect (range 1 1000))",
+        "(collect (map (fn (i) (list i i)) (range 1 1000)) :as {})",
+        "(collect (range 1 1000) :as [])",
+    ] {
+        let mut interpreter = interpreter();
+        let held = held(&mut interpreter);
+        interpreter.load(&format!("(let ((state ())) (fn keep (x) (set state x) 1)) (keep {state})")).unwrap();
+        for waiting in 1..=3 {
+            interpreter.load(cycle).unwrap();
+            assert_eq!(Rc::strong_count(&held), 2 + waiting, "{state}");
+        }
+        interpreter.load("(for (i 20_000) ())").unwrap();
+        assert_eq!(Rc::strong_count(&held), 2, "{state}");
+        interpreter.load("(keep ())").unwrap();
+        interpreter.load("(for (i 20_000) ())").unwrap();
+        interpreter.load(cycle).unwrap();
+        assert_eq!(Rc::strong_count(&held), 2, "{state}");
+    }
+}
+
+#[test]
 fn dropping_the_interpreter_frees_the_cycles_its_globals_held() {
     let mut interpreter = interpreter();
     let held = held(&mut interpreter);
-    interpreter.load("(const ring (let ((kept held) (f 1)) (set f (fn () f))))").unwrap();
+    interpreter.load("(const ring (let ((f 1)) (set f (fn () (list f held)))))").unwrap();
     drop(interpreter);
     assert_eq!(Rc::strong_count(&held), 1);
 }
@@ -64,7 +88,7 @@ fn dropping_the_interpreter_frees_a_cycle_through_a_constant_put_in_place() {
 fn a_cycle_through_a_comma_is_freed_when_its_call_returns() {
     let mut interpreter = interpreter();
     let held = held(&mut interpreter);
-    interpreter.load("(let ((kept held) (b 1)) (set b `(x `(y ,,(fn () b)))) 1)").unwrap();
+    interpreter.load("(let ((b 1)) (set b `(x `(y ,,(fn () (list b held))))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }
 

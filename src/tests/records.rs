@@ -297,7 +297,7 @@ fn a_cycle_through_a_record_is_freed_when_its_call_returns() {
     let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held").map(HostValue::into_value) else {
         panic!("a function")
     };
-    interpreter.load("(record r f g) (let ((kept held) (a 1)) (set a (r :f 1 :g (fn () a))) 1)").unwrap();
+    interpreter.load("(record r f g) (let ((a 1)) (set a (r :f 1 :g (fn () (list a held)))) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }
 

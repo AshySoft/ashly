@@ -145,6 +145,7 @@ pub struct Interpreter {
     macros: HashMap<Symbol, Rc<Function>>,
     unread: HashMap<Symbol, Unread, ByAddress>,
     candidates: HashMap<*const Cell, Weak<Cell>, ByAddress>,
+    kept: u64,
     modules: Vec<Module>,
     paths: Vec<Arc<str>>,
     machine: Machine,
@@ -195,6 +196,7 @@ impl Interpreter {
             macros: HashMap::new(),
             unread: HashMap::default(),
             candidates: HashMap::default(),
+            kept: 0,
             modules: Vec::new(),
             paths: Vec::new(),
             machine: Machine::default(),
@@ -333,7 +335,7 @@ impl Interpreter {
         let _viewing = Viewing::new(Some(self.view(source)));
         let forms = iter::from_fn(|| reader.form(&mut self.symbols, &self.modules).transpose());
         let forms: Result<Vec<Value>, Error> = forms.map(|form| Ok(form?.1)).collect();
-        self.collect_cycles();
+        self.collect_when_due();
         Ok(forms?.into_iter().map(|form| self.given_in(form, source)).collect())
     }
 
@@ -432,7 +434,7 @@ impl Interpreter {
 
     pub(crate) fn returned(&mut self) {
         self.outside.close();
-        self.collect_cycles();
+        self.collect_when_due();
     }
 
     fn load_forms(&mut self, source: u32, text: &str, depth: usize, file: bool) -> Result<Value, Error> {

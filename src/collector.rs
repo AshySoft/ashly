@@ -10,6 +10,9 @@ use crate::table::{Array, Body, Table};
 use crate::value::{Cons, Function, Runs, Value};
 use crate::vector::{Node as Branch, SLOTS, Vector};
 
+const FEW: u64 = 64;
+const STEPS: u64 = 16;
+
 enum Node {
     Cell(Rc<Cell>),
     Env(Rc<Env>),
@@ -78,6 +81,21 @@ impl Node {
         }
     }
 
+    fn size(&self) -> usize {
+        1 + match self {
+            Self::Cell(_) | Self::Function(_) | Self::Cons(_) => 0,
+            Self::Env(env) => env.upvalues.len(),
+            Self::Code(code) => code.constants.len() + code.functions.len(),
+            Self::Members(members) => members.len(),
+            Self::Table(table) => table.newest().flat().map_or(0, <[_]>::len),
+            Self::Record(record) => record.values.len(),
+            Self::Array(array) => array.places(),
+            Self::Vector(vector) => vector.newest().tail().len(),
+            Self::Branch(nodes) => nodes.len(),
+            Self::Leaf(slots) => slots.len(),
+        }
+    }
+
     fn children(&self, into: &mut Vec<Self>) {
         match self {
             Self::Cell(cell) => into.extend(Self::of(&cell.borrow())),
@@ -137,6 +155,12 @@ impl Interpreter {
         self.candidates.insert(Rc::as_ptr(cell), Rc::downgrade(cell));
     }
 
+    pub(crate) fn collect_when_due(&mut self) {
+        if self.kept <= FEW || self.budget.spent().get() >= self.kept.saturating_mul(STEPS) {
+            self.collect_cycles();
+        }
+    }
+
     pub(crate) fn collect_cycles(&mut self) {
         let mut pending: Vec<Node> = self.candidates.values().filter_map(Weak::upgrade).map(Node::Cell).collect();
         let structures: Vec<Node> = stamps::candidates()
@@ -166,9 +190,12 @@ impl Interpreter {
         }
         let mut reached: Vec<_> = outside.into_iter().filter(|&(_, count)| count > 0).map(|(key, _)| key).collect();
         let mut live = HashSet::new();
+        self.kept = 0;
         while let Some(key) = reached.pop() {
             if live.insert(key) {
-                graph[&key].children(&mut pending);
+                let node = &graph[&key];
+                self.kept += node.size() as u64;
+                node.children(&mut pending);
                 reached.extend(pending.drain(..).map(|child| child.key()));
             }
         }
@@ -183,6 +210,7 @@ impl Interpreter {
                 _ => {}
             }
         }
+        self.budget.spent().set(0);
         drop(graph);
         self.prune();
     }

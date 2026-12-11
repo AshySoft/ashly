@@ -46,6 +46,7 @@ pub(crate) struct Budget {
     deadline: Cell<Option<Instant>>,
     expired: Cell<bool>,
     granted: Cell<u64>,
+    spent: Cell<u64>,
     stop: Arc<AtomicBool>,
 }
 
@@ -56,6 +57,7 @@ impl Budget {
             deadline: Cell::new(None),
             expired: Cell::new(false),
             granted: Cell::new(0),
+            spent: Cell::new(0),
             stop,
         })
     }
@@ -73,10 +75,15 @@ impl Budget {
         self.expired.set(false);
     }
 
+    pub(crate) fn spent(&self) -> &Cell<u64> {
+        &self.spent
+    }
+
     fn settle(&self) -> bool {
         let granted = self.granted.replace(0);
         let spent = (granted - TICKS.get().min(granted)).saturating_add(DEBT.replace(0));
         TICKS.set(0);
+        self.spent.set(self.spent.get().saturating_add(spent));
         let Some(left) = self.steps.get() else { return false };
         self.steps.set(Some(left - spent.min(left)));
         spent > left
@@ -97,6 +104,7 @@ impl Budget {
             None => None,
         };
         self.steps.set(left);
+        self.spent.set(self.spent.get().saturating_add(needed));
         let grant = left.map_or(INTERVAL, |left| left.min(INTERVAL));
         self.granted.set(grant);
         TICKS.set(grant);

@@ -606,6 +606,10 @@ impl Array {
         &mut self.entries[at].pair.as_mut().expect("a place found holds an entry").1
     }
 
+    pub(crate) fn places(&self) -> usize {
+        self.entries.len()
+    }
+
     pub(crate) fn values(&self) -> impl Iterator<Item = &Value> {
         self.entries.iter().filter_map(|entry| entry.pair.as_ref().map(|(_, value)| value))
     }
