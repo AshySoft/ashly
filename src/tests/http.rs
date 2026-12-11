@@ -233,6 +233,21 @@ const HANDLER: &str = "(fn handle (request)
     (\"/odd\" 42)))";
 
 #[test]
+fn serve_answers_a_connection_as_soon_as_it_arrives() {
+    let server = server(HANDLER);
+    let mut took: Vec<Duration> = (0..21)
+        .map(|_| {
+            let started = Instant::now();
+            server.ask("GET / HTTP/1.1\r\n\r\n");
+            started.elapsed()
+        })
+        .collect();
+    took.sort();
+    assert!(took[10] < Duration::from_millis(5), "{took:?}");
+    server.stopped();
+}
+
+#[test]
 fn serve_answers_each_request_with_what_the_handler_gives() {
     let server = server(HANDLER);
     let answer = server.ask("GET /?a=1&b=x+y HTTP/1.1\r\nHost: here\r\n\r\n");

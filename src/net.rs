@@ -2,6 +2,8 @@ use std::cell::{Cell, RefCell, RefMut};
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+#[cfg(any(target_os = "linux", target_os = "android"))]
+use std::os::fd::OwnedFd;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -28,6 +30,7 @@ use websocket::Websocket;
 
 const TICK: Duration = Duration::from_millis(100);
 const POLL: Duration = Duration::from_millis(10);
+const SOON: Duration = Duration::from_micros(50);
 const CHUNK: usize = 65_536;
 const LINE: usize = 8_192;
 const DATAGRAM: usize = 65_536;
@@ -409,20 +412,41 @@ fn connect(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Valu
 fn listen(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
     reach.host(host, Some(port)).map_err(failed(format!("cannot listen on {}", place(host, port))))?;
     let target = host.to_owned();
-    let bound = waited(wait, move || {
-        let listener = TcpListener::bind((target.as_str(), port))?;
-        listener.set_nonblocking(true)?;
-        Ok(listener)
-    })?;
+    let bound = waited(wait, move || TcpListener::bind((target.as_str(), port)).and_then(patient))?;
     let listener = bound.map_err(failed(format!("cannot listen on {}", place(host, port))))?;
     let none = Err(io::ErrorKind::NotConnected.into());
     Ok(Handle::made(Holds::Listener, listener.local_addr(), none, Open::Listener(listener)).value())
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn patient(listener: TcpListener) -> io::Result<TcpListener> {
+    let socket = TcpStream::from(OwnedFd::from(listener));
+    socket.set_read_timeout(Some(POLL))?;
+    Ok(OwnedFd::from(socket).into())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn patient(listener: TcpListener) -> io::Result<TcpListener> {
+    listener.set_nonblocking(true)?;
+    Ok(listener)
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn rested(pause: Duration) -> Duration {
+    pause
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn rested(pause: Duration) -> Duration {
+    thread::sleep(pause);
+    (pause * 2).min(POLL)
 }
 
 fn accept(value: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
     let (_, open) = opened(value, Some(Holds::Listener))?;
     let Some(Open::Listener(listener)) = &*open else { unreachable!("a listener holds a listener") };
     let cannot = || failed(format!("cannot accept on {}", culprit(value)));
+    let mut pause = SOON;
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
@@ -431,7 +455,7 @@ fn accept(value: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
             }
             Err(error) if waiting(&error) => {
                 stopped(stop)?;
-                thread::sleep(POLL);
+                pause = rested(pause);
             }
             Err(error) => return Err(cannot()(error)),
         }
