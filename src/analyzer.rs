@@ -479,7 +479,7 @@ impl<'a> Analyzer<'a> {
 
     fn unmarked(&mut self, form: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
         let at = self.place(form, at);
-        budget::spend(1).map_err(|fault| Box::new(fault.at(at)))?;
+        spent(at)?;
         let cell = match form {
             Value::Cons(cell) => cell,
             Value::Table(stamp, table) => return self.table(&table.at(*stamp), at),
@@ -1584,6 +1584,7 @@ impl<'a> Analyzer<'a> {
 
     fn template(&mut self, template: &Value, at: Position, level: usize, element: bool) -> Analysis<Template> {
         let at = self.place(template, at);
+        spent(at)?;
         let (cell, splice) = match template {
             Value::Cons(cell) if marker(cell).is_some() => return fail(Fault::QuotedMarker(culprit(template)), at),
             Value::Cons(cell) => return self.template_list(cell, at, level),
@@ -1717,6 +1718,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn target(&mut self, parameter: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Target> {
+        spent(at)?;
         if let Value::Table(stamp, table) = parameter {
             return self.table_pattern(&table.at(*stamp), at, names);
         }
@@ -1870,7 +1872,14 @@ fn unnamed(first: Option<&Value>) -> bool {
 fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
     let &[datum] = parts else { return malformed("quote", at) };
     let mut pending = vec![(datum.clone(), at)];
+    let mut walked = HashSet::new();
     while let Some((value, at)) = pending.pop() {
+        if let Some(held) = held(&value) {
+            if !walked.insert(held) {
+                continue;
+            }
+            spent(at)?;
+        }
         match &value {
             Value::Cons(cell) if marker(cell).is_some() => {
                 return fail(Fault::QuotedMarker(culprit(&value)), cell.position().unwrap_or(at));
@@ -1887,6 +1896,19 @@ fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
         }
     }
     Ok(Kind::Constant(datum.clone()))
+}
+
+fn held(value: &Value) -> Option<(*const (), u32)> {
+    match value {
+        Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => Some((Rc::as_ptr(cell).cast(), 0)),
+        Value::Table(stamp, table) | Value::Set(stamp, table) => Some((Rc::as_ptr(table).cast(), *stamp)),
+        Value::Vector(stamp, vector) => Some((Rc::as_ptr(vector).cast(), *stamp)),
+        _ => None,
+    }
+}
+
+fn spent(at: Position) -> Analysis<()> {
+    budget::spend(1).map_err(|fault| Box::new(fault.at(at)))
 }
 
 fn written(list: &Value) -> Option<Vec<&Value>> {

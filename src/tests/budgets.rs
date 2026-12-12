@@ -214,6 +214,17 @@ fn an_error_a_spent_budget_or_a_stop_will_drop_walks_no_waiting_call() {
 }
 
 #[test]
+fn a_form_a_macro_builds_from_shared_parts_loads_or_ends_with_its_budget() {
+    let built = |start: &str, form: &str| {
+        format!("(macro m () (let ((x '{start})) (for (i 60) (set x (list x x))) {form})) (length (m))")
+    };
+    assert_eq!(shown(interpreter().load(&built("(1)", "(list 'quote x)"))), "2");
+    for form in [built("(1)", "(list 'backquote x)"), built("(_)", "(list 'let (list (list x ''(1 1))) ''(1 1))")] {
+        assert_eq!(stepped(100_000).load(&form).unwrap_err().message(), "out of steps", "{form}");
+    }
+}
+
+#[test]
 fn a_huge_json_indent_spends_its_spaces_before_it_writes_them() {
     let huge = "(require (ashly json)) (json:string [[1]] :indent 100_000_000_000)";
     assert_eq!(stepped(1000).load(huge).unwrap_err().message(), "out of steps");
