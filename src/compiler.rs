@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::{iter, mem, slice};
 
@@ -284,13 +285,12 @@ impl<'a> Compiler<'a> {
 
     fn emit_op(&mut self, op: Op, side: Side, at: Position) -> usize {
         let State { open, code, depth, .. } = self.state();
-        open.retain(|&(index, slot)| {
-            let closed = slot >= *depth;
-            if closed {
-                code.variables[index].end = code.ops.len();
-            }
-            !closed
-        });
+        while let Some(&(index, slot)) = open.last()
+            && slot >= *depth
+        {
+            code.variables[index].end = code.ops.len();
+            open.pop();
+        }
         code.ops.push(op);
         code.sides.push(side);
         code.positions.push(at);
@@ -1442,8 +1442,9 @@ impl<'a> Compiler<'a> {
         let general = matches!(op, Slow::Builtin { builtin, .. } if !self.state().code.builtins[builtin].0.changes());
         let holders = self.state().holders.len();
         let mut lent = Vec::new();
+        let lendable = lendables(arguments);
         for (index, argument) in arguments.iter().enumerate() {
-            match lendable(arguments, index) {
+            match lendable[index] {
                 Some(home) if general => {
                     lent.push((index, home));
                     self.emit(Slow::Take(home), argument.at);
@@ -1780,13 +1781,19 @@ fn disturbs(node: &Node, local: &Rc<Local>) -> bool {
     }
 }
 
-fn lendable(arguments: &[Node], index: usize) -> Option<usize> {
-    let Kind::Local(local, last) = &arguments[index].kind else { return None };
-    let apart = |later: &Node| match &later.kind {
-        Kind::Constant(_) => true,
-        Kind::Local(other, _) => !Rc::ptr_eq(other, local),
-        _ => false,
-    };
-    let lends = !last.get() && !local.captured.get() && arguments[index + 1..].iter().all(apart);
-    lends.then(|| local.slot.get())
+fn lendables(arguments: &[Node]) -> Vec<Option<usize>> {
+    let mut lendable = vec![None; arguments.len()];
+    let (mut apart, mut later) = (true, HashSet::new());
+    for (index, argument) in arguments.iter().enumerate().rev() {
+        match &argument.kind {
+            Kind::Local(local, last) => {
+                let lends = apart && !last.get() && !local.captured.get() && !later.contains(&Rc::as_ptr(local));
+                lendable[index] = lends.then(|| local.slot.get());
+                later.insert(Rc::as_ptr(local));
+            }
+            Kind::Constant(_) => {}
+            _ => apart = false,
+        }
+    }
+    lendable
 }

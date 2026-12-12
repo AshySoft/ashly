@@ -1,27 +1,35 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::mem;
 use std::rc::Rc;
 
 use crate::analyzer::{Block, Kind, Lambda, Local, Node, Parameters, Target, Template};
 use crate::hash::ByAddress;
 
-type Live = Vec<Rc<Local>>;
+#[derive(Clone, Default)]
+struct Live {
+    order: Vec<Rc<Local>>,
+    held: HashMap<*const Local, usize, ByAddress>,
+}
 
-const SCANNED: usize = 4096;
+#[derive(Default)]
+struct Kept {
+    order: Vec<Rc<Local>>,
+    counts: HashMap<*const Local, usize, ByAddress>,
+}
 
 struct Liveness {
     marks: bool,
     blocks: Vec<(*const Block, Live)>,
-    kept: Live,
+    kept: Kept,
 }
 
 pub(crate) fn mark_form(node: &Node) {
-    Liveness::new().node(node, &mut Live::new());
+    Liveness::new().node(node, &mut Live::default());
 }
 
 pub(crate) fn mark_function(lambda: &Lambda) {
     let mut liveness = Liveness::new();
-    let mut live = Live::new();
+    let mut live = Live::default();
     match &lambda.block {
         Some(block) => liveness.block(block, &lambda.body, &mut live),
         None => liveness.body(&lambda.body, &mut live),
@@ -31,7 +39,7 @@ pub(crate) fn mark_function(lambda: &Lambda) {
 
 impl Liveness {
     fn new() -> Self {
-        Self { marks: true, blocks: Vec::new(), kept: Live::new() }
+        Self { marks: true, blocks: Vec::new(), kept: Kept::default() }
     }
 
     fn node(&mut self, node: &Node, live: &mut Live) {
@@ -45,13 +53,11 @@ impl Liveness {
             | Kind::Defer(_)
             | Kind::Missing(_) => {}
             Kind::Local(local, last) => {
-                let read = has(live, local);
+                let read = live.has(local);
                 if self.marks {
-                    last.set(!read && !has(&self.kept, local) && !local.captured.get());
+                    last.set(!read && !self.kept.has(local) && !local.captured.get());
                 }
-                if !read {
-                    live.push(Rc::clone(local));
-                }
+                live.push(local);
             }
             Kind::If(parts, dead) => {
                 let (choices, otherwise) = parts.as_chunks();
@@ -62,7 +68,7 @@ impl Liveness {
                     let mut chosen = after.clone();
                     self.node(then, &mut chosen);
                     found.push((self.dead(live, &chosen), self.dead(&chosen, live)));
-                    join(live, chosen);
+                    live.join(&chosen);
                     self.node(test, live);
                 }
                 if self.marks {
@@ -75,13 +81,13 @@ impl Liveness {
                 for (_, body) in clauses {
                     let mut chosen = after.clone();
                     self.body(body, &mut chosen);
-                    join(live, chosen);
+                    live.join(&chosen);
                 }
                 self.node(key, live);
             }
             Kind::Set(pairs) => {
                 for (local, value) in pairs.iter().rev() {
-                    bind(local, live);
+                    live.remove(local);
                     self.node(value, live);
                 }
             }
@@ -103,7 +109,7 @@ impl Liveness {
                 let after = live.clone();
                 self.turns(live, |liveness, live| {
                     liveness.body(body, live);
-                    join(live, after.clone());
+                    live.join(&after);
                     liveness.node(test, live);
                 });
             }
@@ -116,11 +122,11 @@ impl Liveness {
                 self.node(value, live);
             }
             Kind::Try(form, handler) => {
-                let (after, kept) = (live.clone(), self.kept.len());
-                self.kept.extend_from_slice(live);
+                let (after, kept) = (live.clone(), self.kept.order.len());
+                self.kept.extend(live);
                 self.node(form, live);
                 self.kept.truncate(kept);
-                join(live, after);
+                live.join(&after);
                 self.node(handler, live);
             }
             Kind::Const(_, value) | Kind::Sticker(_, value) => self.node(value, live),
@@ -141,7 +147,7 @@ impl Liveness {
     }
 
     fn dead(&self, live: &Live, branch: &Live) -> Vec<Rc<Local>> {
-        let dies = |local: &&Rc<Local>| !has(branch, local) && !has(&self.kept, local) && !local.captured.get();
+        let dies = |local: &&Rc<Local>| !branch.has(local) && !self.kept.has(local) && !local.captured.get();
         live.iter().filter(dies).cloned().collect()
     }
 
@@ -156,16 +162,16 @@ impl Liveness {
         let marks = mem::replace(&mut self.marks, false);
         turn(self, &mut before);
         self.marks = marks;
-        join(live, before);
+        live.join(&before);
         if marks {
             turn(self, &mut live.clone());
         }
     }
 
     fn block(&mut self, block: &Rc<Block>, body: &[Node], live: &mut Live) {
-        let kept = self.kept.len();
+        let kept = self.kept.order.len();
         if block.nonlocal.get() {
-            self.kept.extend_from_slice(live);
+            self.kept.extend(live);
         }
         self.blocks.push((Rc::as_ptr(block), live.clone()));
         self.body(body, live);
@@ -175,7 +181,7 @@ impl Liveness {
 
     fn target(&mut self, target: &Target, live: &mut Live) {
         match target {
-            Target::Name(local) => bind(local, live),
+            Target::Name(local) => live.remove(local),
             Target::List(parameters) | Target::Vector(parameters) => self.parameters(parameters, live),
             Target::Table(keyed) => keyed.targets.iter().rev().for_each(|target| self.target(target, live)),
         }
@@ -184,22 +190,23 @@ impl Liveness {
     fn parameters(&mut self, parameters: &Parameters, live: &mut Live) {
         for key in parameters.keys.iter().rev() {
             for (local, part) in key.parts.iter().flat_map(|parts| parts.locals.iter().rev()) {
-                bind(local, live);
+                live.remove(local);
                 self.node(part, live);
             }
-            bind(&key.local, live);
+            live.remove(&key.local);
             if matches!(key.default.kind, Kind::Constant(_) | Kind::Missing(_)) {
                 continue;
             }
             let passed = live.clone();
             self.node(&key.default, live);
-            let kept = live.len() >= passed.len() && live.iter().zip(&passed).all(|(now, was)| Rc::ptr_eq(now, was));
+            let kept =
+                live.len() >= passed.len() && live.iter().zip(passed.iter()).all(|(now, was)| Rc::ptr_eq(now, was));
             if !kept {
-                join(live, passed);
+                live.join(&passed);
             }
         }
         if let Some(rest) = &parameters.rest {
-            bind(rest, live);
+            live.remove(rest);
         }
         for target in parameters.required.iter().rev() {
             self.target(target, live);
@@ -220,23 +227,70 @@ impl Liveness {
     }
 }
 
-fn has(live: &Live, local: &Rc<Local>) -> bool {
-    live.iter().any(|held| Rc::ptr_eq(held, local))
+impl Live {
+    fn has(&self, local: &Rc<Local>) -> bool {
+        self.held.contains_key(&Rc::as_ptr(local))
+    }
+
+    fn len(&self) -> usize {
+        self.held.len()
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &Rc<Local>> {
+        let held = &self.held;
+        self.order
+            .iter()
+            .enumerate()
+            .filter(move |(at, local)| held.get(&Rc::as_ptr(local)) == Some(at))
+            .map(|(_, local)| local)
+    }
+
+    fn push(&mut self, local: &Rc<Local>) {
+        if self.has(local) {
+            return;
+        }
+        if self.order.len() > 2 * self.held.len() + 16 {
+            let order: Vec<Rc<Local>> = self.iter().cloned().collect();
+            self.held = order.iter().enumerate().map(|(at, local)| (Rc::as_ptr(local), at)).collect();
+            self.order = order;
+        }
+        self.held.insert(Rc::as_ptr(local), self.order.len());
+        self.order.push(Rc::clone(local));
+    }
+
+    fn remove(&mut self, local: &Rc<Local>) {
+        self.held.remove(&Rc::as_ptr(local));
+    }
+
+    fn join(&mut self, other: &Self) {
+        for local in other.iter() {
+            self.push(local);
+        }
+    }
 }
 
-fn bind(local: &Rc<Local>, live: &mut Live) {
-    live.retain(|held| !Rc::ptr_eq(held, local));
-}
+impl Kept {
+    fn has(&self, local: &Rc<Local>) -> bool {
+        self.counts.contains_key(&Rc::as_ptr(local))
+    }
 
-fn join(live: &mut Live, other: Live) {
-    if live.len().saturating_mul(other.len()) <= SCANNED {
-        for local in other {
-            if !has(live, &local) {
-                live.push(local);
+    fn extend(&mut self, live: &Live) {
+        for local in live.iter() {
+            *self.counts.entry(Rc::as_ptr(local)).or_default() += 1;
+            self.order.push(Rc::clone(local));
+        }
+    }
+
+    fn truncate(&mut self, length: usize) {
+        while self.order.len() > length {
+            let Some(local) = self.order.pop() else { break };
+            let pointer = Rc::as_ptr(&local);
+            if let Some(count) = self.counts.get_mut(&pointer) {
+                *count -= 1;
+                if *count == 0 {
+                    self.counts.remove(&pointer);
+                }
             }
         }
-        return;
     }
-    let held: HashSet<*const Local, ByAddress> = live.iter().map(Rc::as_ptr).collect();
-    live.extend(other.into_iter().filter(|local| !held.contains(&Rc::as_ptr(local))));
 }

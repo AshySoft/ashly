@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::{iter, mem};
 
@@ -7,6 +7,7 @@ use crate::Interpreter;
 use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, Fault, Position, home, is_core};
 use crate::files::wanted;
+use crate::hash::ByAddress;
 use crate::host::Defined;
 use crate::lint::{Lint, defines, leaves};
 use crate::methods::{Signature, Wanted, alike};
@@ -272,6 +273,7 @@ pub(crate) struct Analyzer<'a> {
     home: usize,
     module: Rc<str>,
     locals: Vec<(Symbol, Rc<Local>)>,
+    named: HashMap<Symbol, Vec<usize>, ByAddress>,
     blocks: Vec<Rc<Block>>,
     bodies: Vec<Body>,
     floor: usize,
@@ -302,6 +304,7 @@ impl<'a> Analyzer<'a> {
             source,
             home: home(source),
             locals: Vec::new(),
+            named: HashMap::default(),
             blocks: Vec::new(),
             bodies: Vec::new(),
             floor: 0,
@@ -564,7 +567,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn variable(&mut self, name: &Symbol) -> Variable {
-        if let Some((_, local)) = self.locals.iter().rev().find(|(bound, _)| bound == name) {
+        if let Some((_, local)) = self.named.get(name).and_then(|places| places.last()).map(|&at| &self.locals[at]) {
             if local.owner != self.function {
                 local.captured.set(true);
             }
@@ -580,8 +583,21 @@ impl<'a> Analyzer<'a> {
     fn watched_local(&mut self, name: Symbol, watched: Option<Rc<Watched>>) -> Rc<Local> {
         let (owner, captured, slot) = (self.function, Cell::new(false), Cell::new(0));
         let local = Rc::new(Local { name: name.clone(), owner, captured, slot, watched });
+        self.named.entry(name.clone()).or_default().push(self.locals.len());
         self.locals.push((name, Rc::clone(&local)));
         local
+    }
+
+    fn forget(&mut self, kept: usize) {
+        while self.locals.len() > kept {
+            let Some((name, _)) = self.locals.pop() else { break };
+            if let Some(places) = self.named.get_mut(&name) {
+                places.pop();
+                if places.is_empty() {
+                    self.named.remove(&name);
+                }
+            }
+        }
     }
 
     fn bound(&mut self, name: Symbol, at: Position) -> Rc<Local> {
@@ -940,7 +956,7 @@ impl<'a> Analyzer<'a> {
         let bound = self.bindings(bindings, at)?;
         let place = if place == Place::Inner { Place::Inner } else { Place::LetBody };
         let body = self.bodied(body, at, place)?;
-        self.locals.truncate(outer);
+        self.forget(outer);
         Ok(Kind::Let(bound, body))
     }
 
@@ -962,7 +978,7 @@ impl<'a> Analyzer<'a> {
         let outer = self.locals.len();
         let binding = Box::new(self.binding(binding, self.place(binding, at), "for")?);
         let body = self.bodied(body, at, Place::Inner)?;
-        self.locals.truncate(outer);
+        self.forget(outer);
         Ok(Kind::For(binding, body))
     }
 
@@ -1291,7 +1307,7 @@ impl<'a> Analyzer<'a> {
         let read = |key: &Key| Node { at, kind: Kind::Local(Rc::clone(&key.local), Cell::new(false)) };
         let body = [Node { at, kind: Kind::Record(made_as, keys.iter().map(read).collect()) }];
         self.function = outer;
-        self.locals.truncate(locals);
+        self.forget(locals);
         let parameters = Parameters { required: Box::default(), rest: None, keys: keys.into() };
         let lambda = Lambda {
             name: Some(maker.clone()),
@@ -1678,7 +1694,7 @@ impl<'a> Analyzer<'a> {
         let block = written.map(|written| self.open_block(written));
         let body = self.bodied(body, at, Place::Inner)?;
         self.function = outer;
-        self.locals.truncate(locals);
+        self.forget(locals);
         self.blocks.truncate(blocks);
         Ok(Rc::new(Lambda { name, id, at, group, constructor: None, written: listed, parameters, block, body }))
     }

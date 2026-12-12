@@ -154,3 +154,13 @@ fn a_form_wider_than_the_registers_runs_whatever_its_last_argument_holds() {
         format!("(let ((r (list {} {looped}))) (list (first r) (nth r 65_535) (= (length r) 65_536)))", zeros(65_535));
     assert_eq!(load(&listed), "(0 510 true)");
 }
+
+#[test]
+fn a_let_of_many_names_each_read_in_calls_of_them_all_compiles_in_time_near_its_size() {
+    let many = "(macro many (n lists)
+  (let ((names (map (fn (i) (symbol (string \"v\" i))) (range 1 n))))
+    `(let (,@(map (fn (name) (list name 1)) names))
+       (+ ,@(map (fn (i) `(length (list ,@names))) (range 1 lists))))))
+(many 60000 10)";
+    assert_eq!(load(many), "600_000");
+}
