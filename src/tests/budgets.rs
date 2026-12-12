@@ -225,6 +225,14 @@ fn a_form_a_macro_builds_from_shared_parts_loads_or_ends_with_its_budget() {
 }
 
 #[test]
+fn expanding_a_macro_spends_a_step_for_each_part_of_its_arguments_it_walks() {
+    let numbers = (0..20_000).map(|i| i.to_string()).collect::<Vec<_>>().join(" ");
+    let nested = format!("(macro m (x) x) (length {}(quote ({numbers})){})", "(m ".repeat(90), ")".repeat(90));
+    assert_eq!(stepped(200_000).load(&nested).unwrap_err().message(), "out of steps");
+    assert!(spent(&nested) > 1_800_000);
+}
+
+#[test]
 fn a_huge_json_indent_spends_its_spaces_before_it_writes_them() {
     let huge = "(require (ashly json)) (json:string [[1]] :indent 100_000_000_000)";
     assert_eq!(stepped(1000).load(huge).unwrap_err().message(), "out of steps");

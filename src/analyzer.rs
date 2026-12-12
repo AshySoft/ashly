@@ -626,7 +626,7 @@ impl<'a> Analyzer<'a> {
         self.descend(at)?;
         let arguments: Vec<&Value> = items(&cell.rest).collect();
         let mut trusted = HashSet::new();
-        reach(arguments.iter().copied(), &mut trusted);
+        reach(arguments.iter().copied(), &mut trusted, at)?;
         if let Some(outer) = self.trusted.last() {
             trusted.retain(|cell| outer.contains(cell));
         }
@@ -1929,26 +1929,30 @@ pub(crate) fn items(list: &Value) -> impl Iterator<Item = &Value> {
     })
 }
 
-fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*const ()>) {
+fn reach<'a>(
+    roots: impl IntoIterator<Item = &'a Value>,
+    reached: &mut HashSet<*const ()>,
+    at: Position,
+) -> Analysis<()> {
     let mut pending: Vec<Value> = roots.into_iter().cloned().collect();
     while let Some(value) = pending.pop() {
-        match &value {
-            Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => {
-                if reached.insert(Rc::as_ptr(cell).cast()) {
-                    pending.extend([cell.first.clone(), cell.rest.clone()]);
-                }
-            }
-            Value::Table(stamp, table) if reached.insert(Rc::as_ptr(table).cast()) => {
-                pending.extend(table.at(*stamp).values().cloned());
-            }
-            Value::Set(stamp, set) if reached.insert(Rc::as_ptr(set).cast()) => {
-                pending.extend(set.at(*stamp).keys().cloned());
-            }
-            Value::Vector(stamp, vector) if reached.insert(Rc::as_ptr(vector).cast()) => {
-                pending.extend(vector.at(*stamp).slots().into_iter().flatten().cloned());
-            }
-            _ => {}
+        if let Some((place, _)) = held(&value)
+            && reached.insert(place)
+        {
+            spent(at)?;
+            pending.extend(parts_of(&value));
         }
+    }
+    Ok(())
+}
+
+fn parts_of(value: &Value) -> Vec<Value> {
+    match value {
+        Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => vec![cell.first.clone(), cell.rest.clone()],
+        Value::Table(stamp, table) => table.at(*stamp).values().cloned().collect(),
+        Value::Set(stamp, set) => set.at(*stamp).keys().cloned().collect(),
+        Value::Vector(stamp, vector) => vector.at(*stamp).slots().into_iter().flatten().cloned().collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -2060,26 +2064,23 @@ fn is_called(cell: &Cons, operator: &str) -> bool {
 
 fn checked(expansion: &Value, trusted: &HashSet<*const ()>) -> Result<(), Fault> {
     let mut seen = HashSet::new();
-    let mut new = |place: *const ()| !trusted.contains(&place) && seen.insert(place);
     let mut pending = vec![expansion.clone()];
     while let Some(value) = pending.pop() {
         match &value {
-            Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) if new(Rc::as_ptr(cell).cast()) => {
-                pending.extend([cell.first.clone(), cell.rest.clone()]);
-            }
-            Value::Table(stamp, table) if new(Rc::as_ptr(table).cast()) => {
-                pending.extend(table.at(*stamp).values().cloned());
-            }
-            Value::Set(stamp, set) if new(Rc::as_ptr(set).cast()) => pending.extend(set.at(*stamp).keys().cloned()),
-            Value::Vector(stamp, vector) if vector.at(*stamp).is_any() && new(Rc::as_ptr(vector).cast()) => {
-                pending.extend(vector.at(*stamp).slots().into_iter().flatten().cloned());
-            }
             Value::Function(_) => return Err(Fault::FunctionInCode),
             Value::Record(_) => return Err(Fault::RecordInCode(culprit(&value))),
             Value::Vector(stamp, vector) if vector.at(*stamp).is_records() => {
                 return Err(Fault::RecordInCode(culprit(&value)));
             }
+            Value::Vector(stamp, vector) if !vector.at(*stamp).is_any() => continue,
             _ => {}
+        }
+        if let Some((place, _)) = held(&value)
+            && !trusted.contains(&place)
+            && seen.insert(place)
+        {
+            budget::spend(1)?;
+            pending.extend(parts_of(&value));
         }
     }
     Ok(())
