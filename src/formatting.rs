@@ -3,7 +3,7 @@ use std::path::Path;
 
 use ashly::Interpreter;
 
-use crate::{DEPTH_LIMIT, Failure, testing};
+use crate::{DEPTH_LIMIT, Failure, output, testing};
 
 pub(crate) struct Formatting {
     pub(crate) check: bool,
@@ -21,7 +21,7 @@ pub(crate) fn run(formatting: &Formatting) -> Result<String, Failure> {
         let laid = match interpreter.format(&text, Some(&file)) {
             Ok(laid) => laid,
             Err(error) => {
-                eprintln!("{error}");
+                output::tell(format!("{error}\n").as_bytes());
                 failed = true;
                 continue;
             }
@@ -31,9 +31,9 @@ pub(crate) fn run(formatting: &Formatting) -> Result<String, Failure> {
         }
         changed = true;
         if formatting.check {
-            println!("{}", ashly::escaped_name(&file));
+            output::print(format!("{}\n", ashly::escaped_name(&file)).as_bytes());
         } else if let Err(error) = ashly::replace_file(Path::new(&file), laid.as_bytes()) {
-            eprintln!("{}: {error}", ashly::escaped_name(&file));
+            output::tell(format!("{}: {error}\n", ashly::escaped_name(&file)).as_bytes());
             failed = true;
         }
     }

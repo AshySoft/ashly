@@ -125,6 +125,29 @@ fn a_file_name_ashly_repeats_has_its_control_characters_escaped() {
     assert!(String::from_utf8_lossy(&missing.stderr).starts_with(&format!("{shown}/no\\u001b[2J.ash: ")));
 }
 
+#[test]
+fn ashly_ends_quietly_with_status_1_when_what_it_writes_cannot_be_written() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("unwritten");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("the directory is made");
+    for at in 0..2_000 {
+        std::fs::write(directory.join(format!("f{at}.ash")), "(+ 1").expect("the file is written");
+    }
+    let dir = directory.to_str().expect("the path is text");
+    for words in [&["-e", "(sleep 0.3) 1"][..], &["fmt", dir], &["fmt", "--check", dir], &["test", dir], &["--help"]] {
+        let mut ran = Command::new(ASHLY)
+            .args(words)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("ashly runs");
+        drop(ran.stdout.take());
+        drop(ran.stderr.take());
+        assert_eq!(ran.wait().expect("ashly ends").code(), Some(1), "{words:?}");
+    }
+}
+
 fn framed(message: &str) -> String {
     format!("{:08x}{message}", message.len())
 }

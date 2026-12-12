@@ -172,13 +172,13 @@ impl Afterwards {
 
     fn finish(self, status: ExitCode) -> ExitCode {
         if let Some(report) = &self.report {
-            eprint!("{report}");
+            output::tell(report.as_bytes());
         }
         let Some((file, flame)) = self.flame else { return status };
         match fs::write(&file, flame) {
             Ok(()) => status,
             Err(error) => {
-                eprintln!("ashly: {}: {error}", path_shown(&file));
+                output::tell(format!("ashly: {}: {error}\n", path_shown(&file)).as_bytes());
                 if status == ExitCode::SUCCESS { ExitCode::FAILURE } else { status }
             }
         }
@@ -323,7 +323,7 @@ fn converse(program: &Program, interpreter: &mut Interpreter) -> Result<String, 
         let (mut started, told) =
             Editing::new(data.as_ref().map(|data| data.join("history")), data.map(|data| data.join("session.ash")));
         if let Some(told) = told {
-            eprintln!("{told}");
+            output::tell(format!("{told}\n").as_bytes());
         }
         interpreter.record_entries();
         started.offer(interpreter, &mut io::stdout(), &mut io::stderr()).map_err(|error| error.to_string())?;
