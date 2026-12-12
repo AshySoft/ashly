@@ -45,6 +45,32 @@ fn parse_refuses_a_port_past_65535_and_a_host_outside_ascii() {
 }
 
 #[test]
+fn parse_refuses_every_host_rfc_3986_refuses() {
+    for written in [
+        "\"http://[::1]evil.example/x\"",
+        "\"http://ex ample.com/\"",
+        "\"http://[::1\"",
+        "\"http://a<b/\"",
+        "\"http://[not-an-address]/\"",
+        "\"http://[fe80::1%25en0]/\"",
+    ] {
+        let call = format!("(url:parse {written})");
+        assert_eq!(url(&call), format!("2:1: not a URL: {written}"), "{call}");
+        assert_eq!(kind(&call), ":value", "{call}");
+    }
+    let tabbed = "(url:parse (string \"http://a\" (character 9) \"b/\"))";
+    assert_eq!(url(tabbed), "2:1: not a URL: \"http://a\tb/\"");
+    for (written, host) in [
+        ("http://[::1]:8080/x", "(\"::1\" 8_080)"),
+        ("http://[v1.fe80::a+en1]/", "(\"v1.fe80::a+en1\" 80)"),
+        ("http://Ex%41mple.COM:81/", "(\"ex%41mple.com\" 81)"),
+        ("http://a!$&'()*+,;=-._~b/", "(\"a!$&'()*+,;=-._~b\" 80)"),
+    ] {
+        assert_eq!(url(&format!("(let ((p (url:parse {written:?}))) (list (get p :host) (get p :port)))")), host);
+    }
+}
+
+#[test]
 fn resolve_gives_what_rfc_3986s_examples_give() {
     for (relative, wanted) in [
         ("g:h", "g:h"),

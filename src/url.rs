@@ -1,5 +1,6 @@
 use std::cell::Ref;
 use std::fmt::Write as _;
+use std::net::Ipv6Addr;
 
 use crate::analyzer::items;
 use crate::error::Fault;
@@ -107,11 +108,19 @@ pub(crate) fn located(text: &str) -> Result<Located, Fault> {
     let scheme = reference.scheme.as_deref().unwrap_or("").to_ascii_lowercase();
     let authority = reference.authority.as_deref().unwrap_or("");
     let (user, place) = authority.rsplit_once('@').unwrap_or(("", authority));
+    let not_a_url = || Fault::NotAUrl(culprit(text_value(text.to_owned())));
     let (host, port) = if let Some(inner) = place.strip_prefix('[') {
-        let (host, after) = inner.split_once(']').unwrap_or((inner, ""));
-        (host.to_owned(), after.strip_prefix(':').unwrap_or(""))
+        let (host, after) = inner.split_once(']').ok_or_else(not_a_url)?;
+        let port = if after.is_empty() { after } else { after.strip_prefix(':').ok_or_else(not_a_url)? };
+        if host.parse::<Ipv6Addr>().is_err() && !future(host) {
+            return Err(not_a_url());
+        }
+        (host.to_owned(), port)
     } else {
         let (host, port) = place.split_once(':').unwrap_or((place, ""));
+        if host.is_ascii() && !registered(host) {
+            return Err(not_a_url());
+        }
         (host.to_ascii_lowercase(), port)
     };
     if !host.is_ascii() {
@@ -133,6 +142,33 @@ pub(crate) fn located(text: &str) -> Result<Located, Fault> {
         query: reference.query.unwrap_or_default(),
         fragment: reference.fragment.unwrap_or_default(),
     })
+}
+
+fn registered(host: &str) -> bool {
+    let bytes = host.as_bytes();
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        let length = match byte {
+            b'%' if bytes.get(at + 1..at + 3).is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit)) => 3,
+            b'-' | b'.' | b'_' | b'~' | b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b',' | b';' | b'=' => {
+                1
+            }
+            _ if byte.is_ascii_alphanumeric() => 1,
+            _ => return false,
+        };
+        at += length;
+    }
+    true
+}
+
+fn future(host: &str) -> bool {
+    let Some(rest) = host.strip_prefix(['v', 'V']) else { return false };
+    let Some((version, address)) = rest.split_once('.') else { return false };
+    let allowed = |byte: u8| byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:".contains(&byte);
+    !version.is_empty()
+        && version.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && !address.is_empty()
+        && address.bytes().all(allowed)
 }
 
 fn parse(text: &str, symbols: &mut Symbols) -> Result<Value, Fault> {

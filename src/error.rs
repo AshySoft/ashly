@@ -176,6 +176,7 @@ pub(crate) enum Fault {
     NotNamed(Culprit),
     Encrypted(Culprit),
     NotAsciiHost(Culprit),
+    NotAUrl(Culprit),
     NotAnEscape(Culprit),
     NotAbsolute(Culprit),
     NotAWebsocketUrl(Culprit),
@@ -560,6 +561,7 @@ impl Fault {
             | Self::NotNamed(_)
             | Self::Encrypted(_)
             | Self::NotAsciiHost(_)
+            | Self::NotAUrl(_)
             | Self::NotAnEscape(_)
             | Self::NotAbsolute(_)
             | Self::NotAWebsocketUrl(_)
@@ -815,6 +817,7 @@ impl Display for Fault {
             Self::NotNamed(socket) => write!(f, "not connected by net:connect: {socket}"),
             Self::Encrypted(socket) => write!(f, "already encrypted: {socket}"),
             Self::NotAsciiHost(host) => write!(f, "not an ASCII host: {host}"),
+            Self::NotAUrl(url) => write!(f, "not a URL: {url}"),
             Self::NotAnEscape(escape) => write!(f, "not a percent escape: {escape}"),
             Self::NotAbsolute(url) => write!(f, "not an absolute URL: {url}"),
             Self::NotAWebsocketUrl(url) => write!(f, "not a ws or wss URL: {url}"),
