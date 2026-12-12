@@ -2853,7 +2853,7 @@ user> (url:resolve "https://example.com/songs/elf.txt" "../covers/elf.png")
 
 Gives a table of the URL's parts: `:scheme`, `:user`, `:host`, `:port`, `:path`, `:query`, `:fields` and `:fragment`. A part the URL leaves out is `""`, so a relative URL parses too. The scheme and the host are lowercased, and an IPv6 host comes without its brackets. `:port` is the URL's own, or its scheme's when it gives none: 80 for `http` and `ws`, 443 for `https` and `wss`, 21 for `ftp`, and `false` for any other. The path, query and fragment keep their `%` escapes, since decoding a path would turn an escaped `/` into a separator.
 
-`:fields` gives the query's fields decoded, as a list of name and value pairs in order, so a name given twice keeps both, and [`get`](@/core-reference.md#get) gives the first. A `+` in a field is a space. A host with letters outside ASCII is refused for now.
+`:fields` gives the query's fields decoded, as a list of name and value pairs in order, so a name given twice keeps both, and [`get`](@/core-reference.md#get) gives the first. A `+` in a field is a space. A host with letters outside ASCII is refused for now, and so is any host the URL standard doesn't allow, such as one holding a space or `<`, or an IPv6 address followed by anything but a port.
 
 ```ashly
 (require (ashly url))                                                ; true
