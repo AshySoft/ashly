@@ -1749,19 +1749,26 @@ pub(crate) fn equal(left: &Value, right: &Value) -> bool {
                 pending.extend(iter::zip(parts(&left, marked_part), parts(&right, marked_part)));
                 true
             }
+            (Value::Set(left_stamp, left), Value::Set(right_stamp, right))
+            | (Value::Table(left_stamp, left), Value::Table(right_stamp, right))
+                if Stamped::same(*left_stamp, left, *right_stamp, right) =>
+            {
+                true
+            }
             (Value::Set(left_stamp, left), Value::Set(right_stamp, right)) => {
                 let (left, right) = (left.at(*left_stamp), right.at(*right_stamp));
                 left.length() == right.length() && left.keys().all(|member| right.holds(member).unwrap_or(false))
             }
             (Value::Table(left_stamp, left), Value::Table(right_stamp, right)) => {
                 let (left, right) = (left.at(*left_stamp), right.at(*right_stamp));
-                let pairs: Option<Vec<_>> = left
-                    .entries()
-                    .map(|(key, value)| Some((Cow::Owned(value.clone()), Cow::Owned(right.get(key).ok()??.clone()))))
-                    .collect();
-                let same = left.length() == right.length() && pairs.is_some();
-                pending.extend(pairs.into_iter().flatten());
-                same
+                left.length() == right.length()
+                    && left.entries().all(|(key, value)| match right.get(key) {
+                        Ok(Some(other)) => {
+                            pending.push((Cow::Owned(value.clone()), Cow::Owned(other.clone())));
+                            true
+                        }
+                        _ => false,
+                    })
             }
             (Value::Vector(left_stamp, left), Value::Vector(right_stamp, right)) => {
                 let (left, right) = (left.at(*left_stamp), right.at(*right_stamp));

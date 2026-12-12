@@ -116,6 +116,28 @@ fn union_intersection_and_difference_keep_the_first_sets_order() {
 }
 
 #[test]
+fn intersection_and_difference_over_fewer_other_members_keep_the_first_sets_members_and_order() {
+    let made = "(const s (collect (range 1 40) :as #{}))";
+    each(&[
+        (&format!("{made} (collect (intersection s #{{30.0 3 20 99}}))"), "(3 20 30)"),
+        (&format!("{made} (collect (intersection s #{{7 3 5}} #{{5 7 11 13 99}}))"), "(5 7)"),
+        (&format!("{made} (collect (difference s (collect (range 4 39) :as #{{}}) #{{1.0 99}}))"), "(2 3 40)"),
+        (&format!("{made} (intersection #{{5 1 4}} #{{4.0 1.0 2 3 6}} s)"), "#{1 4}"),
+        (&format!("{made} (difference #{{5 1 4 0}} #{{4.0 2 3 6}} s)"), "#{0}"),
+        (
+            &format!("{made} (let ((u (append s 'z))) (list (intersection s #{{2 1 z}}) (length s) (length u)))"),
+            "(#{1 2} 40 41)",
+        ),
+        (&format!("{made} (let ((u (append s 'z))) (list (difference u s) (length s) (length u)))"), "(#{z} 40 41)"),
+        ("(let ((s (collect 40 :as #{}))) (set s (intersection s #{3 1})) (set s (append s 2)) s)", "#{1 3 2}"),
+        (
+            "(let ((s (collect 40 :as #{}))) (set s (difference s (collect 38 :as #{}))) (set s (append s 0)) s)",
+            "#{38 39 0}",
+        ),
+    ]);
+}
+
+#[test]
 fn the_set_operations_take_sets_alone() {
     for call in ["(union #{a} x)", "(intersection #{a} x)", "(difference #{a} x)", "(union x #{a})", "(subset? x #{a})"]
     {

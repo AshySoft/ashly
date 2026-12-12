@@ -151,6 +151,28 @@ fn a_comparison_is_a_step_of_its_own() {
 }
 
 #[test]
+fn equality_of_tables_or_sets_of_unlike_sizes_or_of_one_with_itself_goes_over_no_entry() {
+    let made = "(let ((t (collect (map (fn (i) (list i i)) (range 0 10_000)) :as {})) \
+                (u (collect (map (fn (i) (list i i)) (range 0 10_001)) :as {})) \
+                (s (collect 10_000 :as #{})) (r (collect 10_001 :as #{})))";
+    let spends = |test: &str| spent(&format!("{made} {test} 1)")) - spent(&format!("{made} 1)"));
+    for test in ["(= t t)", "(= t u)", "(= s s)", "(= s r)", "(= u t)", "(= r s)"] {
+        assert!(spends(test) < 20, "{test} spent {}", spends(test));
+    }
+    assert!(spends("(= t (without u 10_000))") >= 10_000);
+    assert!(spends("(= s (without r 10_000))") >= 10_000);
+}
+
+#[test]
+fn intersection_and_difference_go_over_the_other_sets_when_they_hold_fewer_members() {
+    let made = "(let ((s (collect 10_000 :as #{})) (few #{9000 5 1}) (more #{5 9000 1 2}))";
+    let spends = |test: &str| spent(&format!("{made} {test} s)")) - spent(&format!("{made} s)"));
+    for test in ["(intersection s few)", "(intersection s more few)", "(difference s few more)"] {
+        assert!(spends(test) < 100, "{test} spent {}", spends(test));
+    }
+}
+
+#[test]
 fn gcd_of_large_integers_spends_as_it_goes_and_ends_with_its_budget() {
     const LARGE: &str = "(gcd (pow 7 100_000) (pow 5 120_000))";
     assert_eq!(stepped(1_000_000).load(LARGE).unwrap_err().message(), "out of steps");

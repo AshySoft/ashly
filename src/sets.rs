@@ -58,10 +58,15 @@ pub(crate) fn unite(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Result<
 
 pub(crate) fn intersect(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Result<(), Fault> {
     let others = all(others)?;
-    if others.is_empty() {
+    let Some(fewest) = others.iter().min_by_key(|other| other.length()) else { return Ok(()) };
+    let held = |member: &Value| others.iter().all(|other| other.holds(member).unwrap_or(false));
+    if fewest.length() < set.at(*stamp).length() {
+        let found: Vec<Value> = fewest.keys().filter(|member| held(member)).cloned().collect();
+        let kept = set.at(*stamp).only(&found)?;
+        *Stamped::changed_by(stamp, set, |_| Table::default(), Made::Set) = kept;
         return Ok(());
     }
-    changed(stamp, set, 0, Made::Set).retain(|member| others.iter().all(|other| other.holds(member).unwrap_or(false)));
+    changed(stamp, set, 0, Made::Set).retain(held);
     Ok(())
 }
 
@@ -69,6 +74,11 @@ pub(crate) fn subtract(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Resu
     let others = all(others)?;
     if others.is_empty() {
         return Ok(());
+    }
+    let dropped = others.iter().map(|other| other.length()).sum();
+    if dropped < set.at(*stamp).length() {
+        let mut set = changed(stamp, set, dropped, Made::Set);
+        return others.iter().flat_map(|other| other.keys()).try_for_each(|member| set.remove(member));
     }
     changed(stamp, set, 0, Made::Set).retain(|member| !others.iter().any(|other| other.holds(member).unwrap_or(false)));
     Ok(())

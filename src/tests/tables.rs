@@ -140,6 +140,22 @@ fn tables_are_equal_with_the_same_keys_and_equal_values_in_any_order() {
 }
 
 #[test]
+fn a_table_or_set_equals_itself_and_never_a_changed_version_sharing_its_structure() {
+    let made = "(let ((t (collect (map (fn (i) (list i (list i))) (range 0 40)) :as {})) (s (collect 40 :as #{})))";
+    assert_eq!(
+        load(&format!("{made} (list (= t t) (= s s) (= t t t) (= (list t s) (list t s))))")),
+        "(true true true true)"
+    );
+    assert_eq!(
+        load(&format!(
+            "{made} (let ((u (put t 3 '(4))) (r (without s 3)) (v (put t 40 0))) (list (= t u) (= s r) (= t v) (= u t))))"
+        )),
+        "(false false false false)"
+    );
+    assert_eq!(load("(let ((t {a 1})) (let ((u (put t 'a 2))) (list (= t t) (= u u) (= t u))))"), "(true true false)");
+}
+
+#[test]
 fn an_argument_that_is_no_table_is_an_error() {
     for call in ["(with {} 5)", "(with {} {} 5)"] {
         assert_eq!(load(call), "1:1: not of type :table: 5");
