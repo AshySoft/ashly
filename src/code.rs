@@ -8,7 +8,7 @@ use crate::error::{Position, located};
 use crate::methods::{SITE_KINDS, Signature};
 use crate::record::{Constructor, Plan, Type, Whole};
 use crate::standard::StandardStream;
-use crate::value::{Function, Symbol, Value};
+use crate::value::{Function, Pending, Symbol, Value, set_aside};
 
 pub(crate) type Cell = RefCell<Value>;
 
@@ -321,6 +321,15 @@ pub(crate) struct Names<'a> {
 }
 
 impl Code {
+    pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
+        let tables = self.tables.drain(..).flat_map(Vec::from);
+        let cases = self.cases.drain(..).flatten().map(|(value, _)| value);
+        for value in self.constants.drain(..).chain(self.written.take()).chain(tables).chain(cases) {
+            set_aside(value, pending);
+        }
+        pending.extend(self.functions.drain(..).map(|nested| Pending::Code(nested.code)));
+    }
+
     pub(crate) fn in_core(&self) -> bool {
         self.positions.first().is_some_and(|at| at.in_core())
     }

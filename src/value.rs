@@ -130,6 +130,7 @@ pub(crate) struct Symbols {
 pub(crate) enum Pending {
     Cons(Rc<Cons>),
     Function(Rc<Function>),
+    Code(Rc<Code>),
     Env(Rc<Env>),
     Table(Rc<Stamped<Table>>),
     Record(Rc<Record>),
@@ -473,10 +474,22 @@ impl Function {
         if let Some(mut env) = self.env.take().and_then(Rc::into_inner) {
             env.release(pending);
         }
-        if let Runs::Walk(place) = &mut self.runs {
-            for value in place.get_mut() {
-                set_aside(mem::replace(value, Value::Empty), pending);
+        if Rc::strong_count(&self.code) == 1 {
+            pending.push(Pending::Code(mem::take(&mut self.code)));
+        }
+        match &mut self.runs {
+            Runs::Walk(place) => {
+                for value in place.get_mut() {
+                    set_aside(mem::replace(value, Value::Empty), pending);
+                }
             }
+            Runs::Global(global) => {
+                if let Inside::Code(code, env) = mem::replace(global.inside.get_mut(), Inside::Nothing) {
+                    pending.push(Pending::Code(code));
+                    pending.extend(env.map(Pending::Env));
+                }
+            }
+            Runs::Code | Runs::Through(_) => {}
         }
     }
 }
@@ -509,7 +522,10 @@ impl Drop for Cons {
 impl Drop for Function {
     #[inline]
     fn drop(&mut self) {
-        if matches!(self.runs, Runs::Walk(_)) || self.env.as_ref().is_some_and(|env| Rc::strong_count(env) == 1) {
+        if matches!(self.runs, Runs::Walk(_) | Runs::Global(_))
+            || Rc::strong_count(&self.code) == 1
+            || self.env.as_ref().is_some_and(|env| Rc::strong_count(env) == 1)
+        {
             dismantle(|pending| self.release(pending));
         }
     }
@@ -522,6 +538,7 @@ pub(crate) fn dismantle(release: impl FnOnce(&mut Vec<Pending>)) {
         match next {
             Pending::Cons(cell) => last(cell, |cell| cell.release(&mut pending)),
             Pending::Function(function) => last(function, |function| function.release(&mut pending)),
+            Pending::Code(code) => last(code, |code| code.release(&mut pending)),
             Pending::Env(env) => last(env, |env| env.release(&mut pending)),
             Pending::Table(table) => last(table, |table| table.release(&mut pending)),
             Pending::Record(record) => last(record, |record| record.release(&mut pending)),

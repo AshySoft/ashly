@@ -136,6 +136,17 @@ fn dropping_the_interpreter_frees_a_recursive_method_that_has_run() {
 }
 
 #[test]
+fn dropping_the_interpreter_frees_a_chain_of_constants_each_a_function_reading_the_last() {
+    let chain = (1..100_000).map(|i| format!("(const f{i} (fn () f{}))", i - 1)).collect::<Vec<_>>().join(" ");
+    let mut interpreter = interpreter();
+    assert_eq!(
+        interpreter.load(&format!("(const f0 (fn () 1)) {chain} (call (call (call f2)))")).unwrap().to_string(),
+        "1"
+    );
+    drop(interpreter);
+}
+
+#[test]
 fn values_nested_past_the_stacks_reach_are_freed_however_each_holds_the_last() {
     let wraps = [
         "(cons x ())",
