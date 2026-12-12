@@ -52,7 +52,7 @@ wildcard_imports = "warn"
 
 [features]
 default = ["runner", "tls"]
-runner = ["dep:crossterm", "dep:mimalloc", "dep:unicode-width"]
+runner = ["dep:crossterm", "dep:mimalloc", "dep:rustix", "dep:unicode-width"]
 tls = ["dep:rustls", "dep:rustls-native-certs"]
 
 [[bin]]
@@ -96,6 +96,9 @@ unicode-normalization = "0.1.26"
 unicode-segmentation = "1.13.3"
 unicode-width = { version = "0.2", optional = true }
 xxhash-rust = { version = "0.8.21", features = ["xxh32", "xxh64", "xxh3"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["event", "std"], optional = true }
 
 [profile.dist]
 inherits = "release"

@@ -1,4 +1,5 @@
 use std::io::{self, BufRead};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::builtins::truth;
 use crate::error::Fault;
@@ -39,10 +40,10 @@ impl<R: BufRead> Input for R {
 
 pub(crate) type Terminals = Box<dyn Fn(StandardStream) -> Option<Terminal>>;
 
-pub(crate) fn line(input: Option<&mut Box<dyn Input>>, end: &Value) -> Result<Value, Fault> {
+pub(crate) fn line(input: Option<&mut Box<dyn Input>>, end: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
     let input = input.ok_or(Fault::NoInput)?;
     let mut bytes = Vec::new();
-    if input.line(&mut bytes).map_err(cannot_read)? == 0 {
+    if input.line(&mut bytes).map_err(|error| cannot_read(error, stop))? == 0 {
         return Ok(end.clone());
     }
     if bytes.pop_if(|last| *last == b'\n').is_some() {
@@ -54,10 +55,10 @@ pub(crate) fn line(input: Option<&mut Box<dyn Input>>, end: &Value) -> Result<Va
     }
 }
 
-pub(crate) fn rest(input: Option<&mut Box<dyn Input>>) -> Result<Value, Fault> {
+pub(crate) fn rest(input: Option<&mut Box<dyn Input>>, stop: &AtomicBool) -> Result<Value, Fault> {
     let input = input.ok_or(Fault::NoInput)?;
     let mut bytes = Vec::new();
-    input.rest(&mut bytes).map_err(cannot_read)?;
+    input.rest(&mut bytes).map_err(|error| cannot_read(error, stop))?;
     Ok(bytes_of(&bytes))
 }
 
@@ -95,6 +96,9 @@ fn bytes_of(bytes: &[u8]) -> Value {
     Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), bytes))
 }
 
-fn cannot_read(error: io::Error) -> Fault {
+fn cannot_read(error: io::Error, stop: &AtomicBool) -> Fault {
+    if stop.swap(false, Ordering::Relaxed) {
+        return Fault::Stopped;
+    }
     Fault::CannotRead(INPUT.to_owned(), error)
 }

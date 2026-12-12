@@ -13,15 +13,16 @@ mod server;
 mod session;
 mod terminal;
 mod testing;
+mod waiting;
 
 use std::ffi::OsString;
-use std::io::{self, BufRead, IsTerminal, Read};
+use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::sync::OnceLock;
 use std::{env, fs, panic, thread};
 
-use ashly::{ErrorKind, Grants, HostValue, Input, Interpreter, Shown, Temporaries, escaped_name};
+use ashly::{ErrorKind, Grants, HostValue, Interpreter, Shown, Temporaries, escaped_name};
 use mimalloc::MiMalloc;
 
 use editing::Editing;
@@ -30,6 +31,7 @@ use output::{Errors, Output};
 use repl::Console;
 use server::Served;
 use testing::Testing;
+use waiting::StandardInput;
 
 #[global_allocator]
 static ALLOCATOR: MiMalloc = MiMalloc;
@@ -203,20 +205,6 @@ impl From<String> for Failure {
     }
 }
 
-struct StandardInput;
-
-impl Input for StandardInput {
-    fn line(&mut self, into: &mut Vec<u8>) -> io::Result<usize> {
-        output::settle();
-        io::stdin().lock().read_until(b'\n', into)
-    }
-
-    fn rest(&mut self, into: &mut Vec<u8>) -> io::Result<usize> {
-        output::settle();
-        io::stdin().lock().read_to_end(into)
-    }
-}
-
 static TEMPORARIES: OnceLock<Temporaries> = OnceLock::new();
 
 fn ends_on_panic() {
@@ -330,7 +318,8 @@ fn converse(program: &Program, interpreter: &mut Interpreter) -> Result<String, 
         editing = Some(started);
     }
     let shows_values = !program.disassembles;
-    let mut console = Console { input: StandardInput, output: Output, errors: Errors, prompts, shows_values, editing };
+    let input = StandardInput(None);
+    let mut console = Console { input, output: Output, errors: Errors, prompts, shows_values, editing };
     match console.run(interpreter).map_err(|error| error.to_string())? {
         Some(status) => Err(Failure::Exit(status)),
         None => Ok(String::new()),
@@ -362,7 +351,7 @@ fn interpreter(program: &Program) -> Interpreter {
         } else {
             interpreter.print_errors(|text| output::tell(text.as_bytes()));
         }
-        interpreter.read_input_from(StandardInput);
+        interpreter.read_input_from(StandardInput(Some(interpreter.stop_flag())));
         interpreter.answer_terminals(terminal::answer);
     }
     if program.disassembles {

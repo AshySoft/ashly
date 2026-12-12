@@ -148,6 +148,43 @@ fn ashly_ends_quietly_with_status_1_when_what_it_writes_cannot_be_written() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn ctrl_c_ends_a_script_waiting_on_standard_input_at_once_and_runs_its_cleanup() {
+    let started = std::time::Instant::now();
+    let mut waiting = Command::new(ASHLY)
+        .args(["-e", "(require (ashly os)) (fn f () (defer (print 'cleaned)) (os:input-bytes)) (f)"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("ashly runs");
+    let held = waiting.stdin.take();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let interrupted = Command::new("kill").args(["-INT", &waiting.id().to_string()]).status().expect("kill runs");
+    assert!(interrupted.success());
+    let ended = waiting.wait_with_output().expect("ashly ends");
+    drop(held);
+    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    assert_eq!(String::from_utf8_lossy(&ended.stdout), "cleaned\n");
+    assert!(String::from_utf8_lossy(&ended.stderr).starts_with("1:56: stopped\n"), "{ended:?}");
+}
+
+#[test]
+fn a_piped_repl_entry_reads_the_lines_after_it_and_leaves_the_rest_for_the_next_entry() {
+    let mut repl = Command::new(ASHLY)
+        .arg("--repl")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("ashly runs");
+    let text = "(require (ashly os))\n(call (os:input-lines) false)\nline one\n(+ 1 2)\n";
+    repl.stdin.take().expect("the REPL reads its input").write_all(text.as_bytes()).expect("the REPL takes it");
+    let ended = repl.wait_with_output().expect("the REPL ends");
+    assert_eq!(String::from_utf8_lossy(&ended.stdout), "true\n\"line one\"\n3\n");
+}
+
 fn framed(message: &str) -> String {
     format!("{:08x}{message}", message.len())
 }

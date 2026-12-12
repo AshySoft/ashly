@@ -49,6 +49,7 @@ dependencies = [
  "multiversion",
  "num-bigint",
  "num-traits",
+ "rustix",
  "rustls",
  "rustls-native-certs",
  "ruzstd",
