@@ -21,7 +21,7 @@ use std::process::{self, ExitCode};
 use std::sync::OnceLock;
 use std::{env, fs, panic, thread};
 
-use ashly::{ErrorKind, Grants, HostValue, Input, Interpreter, Shown, Temporaries};
+use ashly::{ErrorKind, Grants, HostValue, Input, Interpreter, Shown, Temporaries, escaped_name};
 use mimalloc::MiMalloc;
 
 use editing::Editing;
@@ -178,7 +178,7 @@ impl Afterwards {
         match fs::write(&file, flame) {
             Ok(()) => status,
             Err(error) => {
-                eprintln!("ashly: {}: {error}", slashed(Path::new(&file)));
+                eprintln!("ashly: {}: {error}", path_shown(&file));
                 if status == ExitCode::SUCCESS { ExitCode::FAILURE } else { status }
             }
         }
@@ -420,7 +420,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                         NAMED => names.push(next()?.ok_or_else(|| usage("-n needs a text after it"))?),
                         VERSION => return Err(usage("--version stands alone")),
                         _ if word.len() > 1 && word.starts_with('-') => {
-                            return Err(usage(&format!("unknown option: {word}")));
+                            return Err(usage(&format!("unknown option: {}", escaped_name(&word))));
                         }
                         _ => paths.push(word),
                     }
@@ -439,7 +439,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                         HELP | HELP_SHORT => return Ok(Command::Help),
                         VERSION => return Err(usage("--version stands alone")),
                         _ if word.len() > 1 && word.starts_with('-') => {
-                            return Err(usage(&format!("unknown option: {word}")));
+                            return Err(usage(&format!("unknown option: {}", escaped_name(&word))));
                         }
                         _ => paths.push(word),
                     }
@@ -474,7 +474,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                         CHECK => check = true,
                         VERSION => return Err(usage("--version stands alone")),
                         _ if word.len() > 1 && word.starts_with('-') => {
-                            return Err(usage(&format!("unknown option: {word}")));
+                            return Err(usage(&format!("unknown option: {}", escaped_name(&word))));
                         }
                         _ => paths.push(word),
                     }
@@ -527,7 +527,9 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
             }
             TEXT => given.push((None, next()?.ok_or_else(|| usage("-e needs forms after it"))?)),
             VERSION => return Err(usage("--version stands alone")),
-            _ if word.len() > 1 && word.starts_with('-') => return Err(usage(&format!("unknown option: {word}"))),
+            _ if word.len() > 1 && word.starts_with('-') => {
+                return Err(usage(&format!("unknown option: {}", escaped_name(&word))));
+            }
             _ => given.push((Some(word), String::new())),
         }
     }
@@ -572,7 +574,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
         sources.push(match file {
             None => Source { file: None, text },
             Some(file) => {
-                let named = |error| format!("{}: {error}", slashed(Path::new(&file)));
+                let named = |error| format!("{}: {error}", path_shown(&file));
                 let any_name = script && index == last;
                 if !(any_name || file.ends_with(".ash")) {
                     return Err(named("not an .ash file".to_owned()));
@@ -615,7 +617,11 @@ fn host_and_port(word: &str) -> Option<(String, Option<u16>)> {
 }
 
 fn text(word: OsString) -> Result<String, String> {
-    word.into_string().map_err(|word| format!("{}: not valid UTF-8", word.to_string_lossy()))
+    word.into_string().map_err(|word| format!("{}: not valid UTF-8", escaped_name(&word.to_string_lossy())))
+}
+
+fn path_shown(path: &str) -> String {
+    escaped_name(&slashed(Path::new(path)))
 }
 
 fn slashed(path: &Path) -> String {
@@ -826,6 +832,7 @@ mod tests {
             (&["src/tests/files/late.ash", "--disassemble"], "--disassemble comes before the first file or -e"),
             (&["-e", "1", "--core-frames"], "--core-frames comes before the first file or -e"),
             (&["--root", "a"], "unknown option: --root"),
+            (&["--x\u{1b}[1m"], "unknown option: --x\\u001b[1m"),
             (&["-e", "1", "--version"], "--version stands alone"),
             (&["--server", "-e", "1"], served),
             (&["src/tests/files/late.ash", "--server"], served),

@@ -2,7 +2,7 @@ use std::fmt::{self, Display, Formatter};
 use std::io;
 use std::sync::Arc;
 
-use crate::printer::{Culprit, controls_escaped, grouped};
+use crate::printer::{Culprit, controls_escaped, escaped_name, grouped};
 use crate::reader::DEPTH_LIMIT;
 use crate::value::Value;
 use crate::{modules, system};
@@ -1015,8 +1015,8 @@ impl Display for Fault {
 
 impl Display for Error {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        let shown = |at: Position| controls_escaped(&framed(at, &self.paths));
-        write!(f, "{}: {}", controls_escaped(&located(self.position, &self.paths)), controls_escaped(&self.message))?;
+        let shown = |at: Position| escaped_name(&framed(at, &self.paths));
+        write!(f, "{}: {}", escaped_name(&located(self.position, &self.paths)), controls_escaped(&self.message))?;
         if let [only] = &*self.frames
             && only.function == TOP_LEVEL
             && only.position == self.position

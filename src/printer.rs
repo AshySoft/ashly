@@ -752,6 +752,18 @@ fn visible(next: char, into: &mut impl Write) -> fmt::Result {
     }
 }
 
+pub fn escaped_name(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for next in text.chars() {
+        match next {
+            '\n' => shown.push_str("\\n"),
+            '\t' => shown.push_str("\\t"),
+            _ => visible(next, &mut shown).expect("a string takes every write"),
+        }
+    }
+    shown
+}
+
 pub(crate) fn controls_escaped(text: &str) -> String {
     let mut shown = String::with_capacity(text.len());
     for next in text.chars() {

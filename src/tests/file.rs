@@ -120,6 +120,10 @@ fn a_path_that_cannot_be_read_or_listed_is_a_system_error() {
         (format!("(file:read (vector :uint8 0) {directory:?} 0)"), format!("cannot read {directory}")),
         (format!("(file:list \"{directory}/long.bin\")"), format!("cannot list {directory}/long.bin")),
         ("(file:size (string \"no\" (character 27) \"[2J\"))".to_owned(), "cannot read no\\u001b[2J".to_owned()),
+        (
+            "(file:size (string \"nope\" (character 10) \"fake:1:1: forged\" (character 9) \"line\"))".to_owned(),
+            "cannot read nope\\nfake:1:1: forged\\tline".to_owned(),
+        ),
     ] {
         let given = file(&read);
         let reason = given.strip_prefix(&format!("2:1: {error}: "));

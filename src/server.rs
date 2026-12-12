@@ -2,7 +2,6 @@ use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
@@ -689,8 +688,7 @@ fn named(interpreter: &Interpreter, given: &str) -> String {
 }
 
 fn loaded(interpreter: &mut Interpreter, file: &str) -> Result<String, String> {
-    let text = fs::read_to_string(file)
-        .map_err(|error| format!("cannot load {}: {error}", crate::slashed(Path::new(file))))?;
+    let text = fs::read_to_string(file).map_err(|error| format!("cannot load {}: {error}", crate::path_shown(file)))?;
     printed(interpreter.load_file(file, &text).map_err(|error| error.to_string()))
 }
 

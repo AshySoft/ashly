@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::Interpreter;
 use crate::analyzer::{Kind, Node};
 use crate::error::{Position, home, located};
-use crate::printer::{Culprit, controls_escaped};
+use crate::printer::{Culprit, controls_escaped, escaped_name};
 use crate::value::{Inside, Symbol};
 use crate::vm::accepts;
 
@@ -58,7 +58,7 @@ impl Warning {
 impl Display for Warning {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let at = Position { source: 0, ..self.position };
-        write!(f, "{}: {}", controls_escaped(&located(at, &self.paths)), controls_escaped(&self.message))
+        write!(f, "{}: {}", escaped_name(&located(at, &self.paths)), controls_escaped(&self.message))
     }
 }
 

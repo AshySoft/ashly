@@ -87,7 +87,7 @@ pub use modules::{BUILTIN_MODULES, core_text, shown_module};
 pub use outline::top_level_forms;
 pub use outside::Temporaries;
 pub use places::{data_dir, module_path};
-pub use printer::Shown;
+pub use printer::{Shown, escaped_name};
 pub use profile::{ProfileReport, ProfiledFunction};
 pub use standard::{Input, StandardStream, Terminal};
 pub use stickers::{Recorded, StickerCount, StickerRecording};

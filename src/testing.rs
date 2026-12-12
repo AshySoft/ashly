@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use ashly::{Error, ErrorKind, Interpreter};
+use ashly::{Error, ErrorKind, Interpreter, escaped_name};
 
 use crate::{Failure, output, slashed};
 
@@ -19,26 +19,26 @@ pub(crate) fn files(paths: &[String]) -> Result<Vec<(String, String)>, String> {
     }
     for path in paths {
         let shown = slashed(Path::new(path));
-        let metadata = fs::metadata(path).map_err(|error| format!("{shown}: {error}"))?;
+        let metadata = fs::metadata(path).map_err(|error| format!("{}: {error}", escaped_name(&shown)))?;
         if metadata.is_dir() {
             walked(Path::new(path), shown.trim_end_matches('/'), &mut found)?;
         } else if shown.ends_with(EXTENSION) {
             found.push(shown);
         } else {
-            return Err(format!("{shown}: not an .ash file"));
+            return Err(format!("{}: not an .ash file", escaped_name(&shown)));
         }
     }
     found
         .into_iter()
         .map(|file| match fs::read_to_string(&file) {
             Ok(text) => Ok((file, text)),
-            Err(error) => Err(format!("{file}: {error}")),
+            Err(error) => Err(format!("{}: {error}", escaped_name(&file))),
         })
         .collect()
 }
 
 fn walked(directory: &Path, shown: &str, found: &mut Vec<String>) -> Result<(), String> {
-    let cannot = |error| format!("{}: {error}", if shown.is_empty() { "." } else { shown });
+    let cannot = |error| format!("{}: {error}", if shown.is_empty() { ".".to_owned() } else { escaped_name(shown) });
     let mut entries = Vec::new();
     for entry in fs::read_dir(directory).map_err(cannot)? {
         let entry = entry.map_err(cannot)?;

@@ -104,6 +104,27 @@ fn fmt_leaves_a_file_whole_when_its_write_fails() {
     assert_eq!(std::fs::read_to_string(&file).expect("the file is there"), "(fn f (x) x)\n".repeat(1_000));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_name_ashly_repeats_has_its_control_characters_escaped() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("escaped-names");
+    let _ = std::fs::remove_dir_all(&directory);
+    let lined = directory.join("d\nfake:1:1: x");
+    std::fs::create_dir_all(&lined).expect("the directories are made");
+    std::fs::write(directory.join("a\u{1b}]0;OWNED\u{7}b.ash"), "(fn  f  ()  1)\n").expect("the file is written");
+    std::fs::write(lined.join("m.ash"), "(+ 1 (first 5))\n").expect("the file is written");
+    let listed = Command::new(ASHLY).args(["fmt", "--check"]).arg(&directory).output().expect("ashly runs");
+    let shown = directory.display();
+    assert_eq!(String::from_utf8_lossy(&listed.stdout), format!("{shown}/a\\u001b]0;OWNED\\u0007b.ash\n"));
+    let failed = Command::new(ASHLY).arg(lined.join("m.ash")).output().expect("ashly runs");
+    assert_eq!(
+        String::from_utf8_lossy(&failed.stderr),
+        format!("{shown}/d\\nfake:1:1: x/m.ash:1:6: not of type :list: 5\n")
+    );
+    let missing = Command::new(ASHLY).arg(directory.join("no\u{1b}[2J.ash")).output().expect("ashly runs");
+    assert!(String::from_utf8_lossy(&missing.stderr).starts_with(&format!("{shown}/no\\u001b[2J.ash: ")));
+}
+
 fn framed(message: &str) -> String {
     format!("{:08x}{message}", message.len())
 }

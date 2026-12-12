@@ -16,7 +16,7 @@ use crate::grants::{Access as Grant, Follow, Reach};
 use crate::made::{Made, made};
 use crate::numbers::whole;
 use crate::places::{self, ModulePath};
-use crate::printer::{controls_escaped, culprit};
+use crate::printer::{culprit, escaped_name};
 use crate::regex::Patterns;
 use crate::stamps::Stamped;
 use crate::standard::{self, Input, Terminals};
@@ -510,7 +510,7 @@ pub(crate) fn named(units: &[Unit]) -> Value {
 }
 
 pub(crate) fn shown(path: &Path) -> String {
-    controls_escaped(&path.to_string_lossy())
+    escaped_name(&path.to_string_lossy())
 }
 
 fn not_a_buffer(buffer: &Value) -> Fault {

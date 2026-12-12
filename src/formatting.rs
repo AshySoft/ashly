@@ -31,9 +31,9 @@ pub(crate) fn run(formatting: &Formatting) -> Result<String, Failure> {
         }
         changed = true;
         if formatting.check {
-            println!("{file}");
+            println!("{}", ashly::escaped_name(&file));
         } else if let Err(error) = ashly::replace_file(Path::new(&file), laid.as_bytes()) {
-            eprintln!("{file}: {error}");
+            eprintln!("{}: {error}", ashly::escaped_name(&file));
             failed = true;
         }
     }

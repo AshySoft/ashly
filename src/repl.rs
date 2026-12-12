@@ -2,7 +2,7 @@ use std::io::{self, Write};
 use std::mem;
 use std::sync::atomic::Ordering;
 
-use ashly::{Input, Interpreter, Shown, shown_module};
+use ashly::{Input, Interpreter, Shown, escaped_name, shown_module};
 
 use crate::editing::Editing;
 
@@ -26,7 +26,7 @@ impl<I: Input, O: Write, E: Write> Console<I, O, E> {
         }
         let mut entry = String::new();
         loop {
-            let prompt = format!("{}> ", shown_module(interpreter.prompt_module()));
+            let prompt = format!("{}> ", escaped_name(shown_module(interpreter.prompt_module())));
             self.prompt(&if entry.is_empty() { prompt } else { " ".repeat(prompt.len()) })?;
             let mut line = Vec::new();
             let ended = self.input.line(&mut line)? == 0;
@@ -51,7 +51,7 @@ impl<I: Input, O: Write, E: Write> Console<I, O, E> {
 
     fn edit(&mut self, editing: &mut Editing, interpreter: &mut Interpreter) -> io::Result<Option<u8>> {
         let ended = loop {
-            let prompt = format!("{}> ", shown_module(interpreter.prompt_module()));
+            let prompt = format!("{}> ", escaped_name(shown_module(interpreter.prompt_module())));
             let Some(entry) = editing.read(&prompt, interpreter, &mut self.output, &mut self.errors)? else {
                 break None;
             };
