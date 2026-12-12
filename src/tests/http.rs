@@ -113,6 +113,26 @@ fn redirects_are_followed_for_get_and_head_ten_at_most() {
 }
 
 #[test]
+fn a_redirect_to_another_host_is_followed_without_authorization_and_cookie() {
+    let (far, far_seen) = serving(vec![OK, OK]);
+    let away: &'static str = Box::leak(
+        format!("HTTP/1.1 302 Found\r\nLocation: http://localhost:{far}/next\r\nContent-Length: 0\r\n\r\n")
+            .into_boxed_str(),
+    );
+    let moved = "HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n";
+    let (near, near_seen) = serving(vec![away, moved, OK]);
+    let headers = "{\"Authorization\" \"Bearer SECRET\" :cookie \"sid=SECRET\" \"x-other\" \"kept\"}";
+    let call = format!("(get (http:request \"http://127.0.0.1:{near}/first\" :headers {headers}) :status)");
+    assert_eq!(http(&call), "200");
+    assert_eq!(http(&call), "200");
+    let near_seen = near_seen.lock().unwrap();
+    let far_seen = far_seen.lock().unwrap();
+    assert!(near_seen[0].contains("authorization: Bearer SECRET\r\ncookie: sid=SECRET\r\n"), "{}", near_seen[0]);
+    assert!(!far_seen[0].contains("SECRET") && far_seen[0].contains("x-other: kept"), "{}", far_seen[0]);
+    assert!(near_seen[2].starts_with("GET /next ") && near_seen[2].contains("cookie: sid=SECRET"), "{}", near_seen[2]);
+}
+
+#[test]
 fn a_failure_to_reach_the_server_or_read_its_answer_is_a_system_error() {
     let short = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc";
     let garbled = "SMTP ready\r\n\r\n";

@@ -18,10 +18,19 @@
         (error (string "not a header: " (inner culprit (list name text))) :kind :value))))
 
 (fn request (url :method "GET" :headers {} :body () :timeout 30)
-  (followed url method headers body timeout 10))
+  (followed url method headers body timeout 10 (url:parse url)))
 
-(fn followed (url method headers body timeout left)
-  (let (((response socket) (exchanged url method headers body timeout))
+(fn kept (headers url origin)
+  (let ((parts (url:parse url)))
+    (if (and (= (get parts :host) (get origin :host))
+             (not (and (= (get origin :scheme) "https") (= (get parts :scheme) "http"))))
+        headers
+        (collect (filter (fn ((name value))
+                           (not (has? '("authorization" "cookie") (down-case (string name)))))
+                         (pairs headers))))))
+
+(fn followed (url method headers body timeout left origin)
+  (let (((response socket) (exchanged url method (kept headers url origin) body timeout))
         (found (get response :headers)))
     (if (and (> left 0)
              (has? '(301 302 303 307 308) (get response :status))
@@ -34,7 +43,8 @@
                     headers
                     body
                     timeout
-                    (- left 1)))
+                    (- left 1)
+                    origin))
         response)))
 
 (fn exchanged (url method headers body timeout)
