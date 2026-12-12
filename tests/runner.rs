@@ -346,8 +346,8 @@ fn prints_to_anything_but_a_terminal_are_written_in_blocks() {
     use std::time::Duration;
     let (read, write) = UnixDatagram::pair().expect("a pair of sockets");
     read.set_read_timeout(Some(Duration::from_millis(50))).expect("a timeout is set");
-    rustix::net::sockopt::set_socket_send_buffer_size(&write, 1 << 18).expect("a block fits a datagram");
-    rustix::net::sockopt::set_socket_recv_buffer_size(&read, 1 << 18).expect("a block fits the receiving buffer");
+    rustix::net::sockopt::set_socket_send_buffer_size(&write, 1 << 16).expect("a block fits a datagram");
+    rustix::net::sockopt::set_socket_recv_buffer_size(&read, 1 << 16).expect("a block fits the receiving buffer");
     let mut running = Command::new(ASHLY)
         .args(["-e", "(for (i 5000) (print i))"])
         .stdout(OwnedFd::from(write))
