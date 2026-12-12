@@ -233,6 +233,23 @@ fn expanding_a_macro_spends_a_step_for_each_part_of_its_arguments_it_walks() {
 }
 
 #[test]
+fn a_regex_search_ends_at_the_deadline_or_its_steps_however_long_it_would_run() {
+    let searches = [
+        r#"(regex:find "ab" "(?~a){999999999}")"#,
+        r#"(regex:find-all (pad "" :start 100_000 :with "A") ".*[^A-Z]|[A-Z]")"#,
+        r#"(regex:find (pad "" :start 100_000 :with "a") "(?=[a-z]*[0-9])x")"#,
+    ];
+    for search in searches {
+        let (mut interpreter, start) = (timed(100), Instant::now());
+        let error = interpreter.load(&format!("(require (ashly regex)) {search}")).unwrap_err();
+        assert_eq!(error.message(), "out of time", "{search}");
+        assert!(start.elapsed() < Duration::from_secs(2), "{search} took {:?}", start.elapsed());
+    }
+    let repeated = stepped(100_000).load(&format!("(require (ashly regex)) {}", searches[0])).unwrap_err();
+    assert_eq!(repeated.message(), "out of steps");
+}
+
+#[test]
 fn a_huge_json_indent_spends_its_spaces_before_it_writes_them() {
     let huge = "(require (ashly json)) (json:string [[1]] :indent 100_000_000_000)";
     assert_eq!(stepped(1000).load(huge).unwrap_err().message(), "out of steps");
