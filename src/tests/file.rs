@@ -452,6 +452,21 @@ fn replace_keeps_permissions_and_refuses_what_the_script_cannot_write() {
 
 #[test]
 #[cfg(unix)]
+fn copy_and_replace_drop_the_set_user_id_set_group_id_and_sticky_bits() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = emptied("special-bits");
+    let (tool, copied) = (format!("{directory}/tool"), format!("{directory}/copied"));
+    fs::write(&tool, b"#!/bin/sh\n").unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o7755)).unwrap();
+    file(&format!("(file:copy {tool:?} {copied:?})"));
+    assert_eq!(fs::metadata(&copied).unwrap().permissions().mode() & 0o7777, 0o755);
+    file(&format!("(file:replace \"#!/bin/sh\nid\n\" {tool:?})"));
+    assert_eq!(fs::metadata(&tool).unwrap().permissions().mode() & 0o7777, 0o755);
+}
+
+#[test]
+#[cfg(unix)]
 fn replace_follows_a_link_to_the_file_it_names_and_leaves_other_hard_links() {
     use std::os::unix::fs::symlink;
 

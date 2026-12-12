@@ -114,8 +114,9 @@ fn swap(
         Err(error) => return Err(error),
     };
     let directory = target.parent().unwrap_or(Path::new(""));
-    let (new, file) = made(directory)?;
-    let filled = filled(&file, fill, permissions.or(kept), sync);
+    let permissions = permissions.or(kept).map(|permissions| system::ordinary(&permissions));
+    let (new, file) = made(directory, permissions.is_some())?;
+    let filled = filled(&file, fill, permissions, sync);
     drop(file);
     let swapped = filled.and_then(|()| fs::rename(&new, &target));
     if swapped.is_err() {
@@ -145,13 +146,18 @@ fn followed(path: &Path) -> io::Result<PathBuf> {
     Err(io::Error::other("too many levels of symbolic links"))
 }
 
-fn made(directory: &Path) -> io::Result<(PathBuf, File)> {
+fn made(directory: &Path, private: bool) -> io::Result<(PathBuf, File)> {
     let mut last = io::ErrorKind::AlreadyExists.into();
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    if private {
+        system::private(&mut options);
+    }
     for _ in 0..ATTEMPTS {
         let mut digits = [0; 8];
         getrandom::fill(&mut digits)?;
         let new = directory.join(format!(".ashly-{:016x}.tmp", u64::from_le_bytes(digits)));
-        match OpenOptions::new().write(true).create_new(true).open(&new) {
+        match options.open(&new) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => last = error,
             opened => return opened.map(|file| (new, file)),
         }
@@ -179,9 +185,45 @@ fn filled(
     permissions: Option<Permissions>,
     sync: bool,
 ) -> io::Result<()> {
-    fill(file)?;
     if let Some(permissions) = permissions {
         file.set_permissions(permissions)?;
     }
+    fill(file)?;
     if sync { file.sync_all() } else { Ok(()) }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::swap;
+
+    fn mode_while_filled(old: Option<u32>, given: Option<u32>) -> u32 {
+        let directory = format!("target/tests/writing/{}-{}", old.unwrap_or(0), given.unwrap_or(0));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        let path = format!("{directory}/file");
+        if let Some(old) = old {
+            fs::write(&path, b"old").unwrap();
+            fs::set_permissions(&path, Permissions::from_mode(old)).unwrap();
+        }
+        let mut seen = 0;
+        swap(path.as_ref(), given.map(Permissions::from_mode), false, |file| {
+            seen = file.metadata()?.permissions().mode() & 0o7777;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o7777, seen);
+        seen
+    }
+
+    #[test]
+    fn new_contents_are_written_under_the_permissions_they_end_with_and_no_special_bit() {
+        assert_eq!(mode_while_filled(Some(0o600), None), 0o600);
+        assert_eq!(mode_while_filled(Some(0o640), None), 0o640);
+        assert_eq!(mode_while_filled(Some(0o7755), None), 0o755);
+        assert_eq!(mode_while_filled(None, Some(0o6700)), 0o700);
+        assert_eq!(mode_while_filled(Some(0o644), Some(0o600)), 0o600);
+    }
 }

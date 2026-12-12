@@ -1,7 +1,7 @@
 #[cfg(unix)]
 mod units {
     use std::ffi::{OsStr, OsString};
-    use std::fs::{self, File, FileType, Metadata};
+    use std::fs::{self, File, FileType, Metadata, OpenOptions, Permissions};
     use std::io;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt};
@@ -85,6 +85,14 @@ mod units {
         }
     }
 
+    pub(crate) fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+        options.mode(0o600)
+    }
+
+    pub(crate) fn ordinary(permissions: &Permissions) -> Permissions {
+        Permissions::from_mode(permissions.mode() & 0o777)
+    }
+
     pub(crate) fn sync_directory(directory: &Path) {
         let directory = if directory.as_os_str().is_empty() { Path::new(".") } else { directory };
         if let Ok(opened) = File::open(directory) {
@@ -96,7 +104,7 @@ mod units {
 #[cfg(windows)]
 mod units {
     use std::ffi::{OsStr, OsString};
-    use std::fs::{self, File, FileType, Metadata};
+    use std::fs::{self, File, FileType, Metadata, OpenOptions, Permissions};
     use std::io;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::fs::{FileExt, FileTypeExt};
@@ -195,10 +203,18 @@ mod units {
         }
     }
 
+    pub(crate) fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+        options
+    }
+
+    pub(crate) fn ordinary(permissions: &Permissions) -> Permissions {
+        permissions.clone()
+    }
+
     pub(crate) fn sync_directory(_: &Path) {}
 }
 
 pub(crate) use units::{
-    ELEMENT, SLASH, Unit, already_exists, code_points, is_a_directory, made_private, name, not_found, permissions,
-    read_at, remove_entry, root, separates, sync_directory, text, units, written,
+    ELEMENT, SLASH, Unit, already_exists, code_points, is_a_directory, made_private, name, not_found, ordinary,
+    permissions, private, read_at, remove_entry, root, separates, sync_directory, text, units, written,
 };
