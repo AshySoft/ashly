@@ -379,7 +379,6 @@ fn marker(line: &[u8], mark: &[u8]) -> bool {
 
 fn cut(bytes: &[u8], at: usize, complete: bool) -> Option<usize> {
     let (mut content, mut started, mut opening) = (false, false, true);
-    let mut directives = None;
     let mut line = at;
     while line < bytes.len() {
         let end = match bytes[line..].iter().position(|&byte| byte == b'\n') {
@@ -391,15 +390,16 @@ fn cut(bytes: &[u8], at: usize, complete: bool) -> Option<usize> {
         let trimmed = text.trim_ascii_start();
         if marker(text, b"---") {
             if content || started {
-                return Some(directives.unwrap_or(line));
+                return Some(line);
             }
             (started, opening) = (true, false);
         } else if marker(text, b"...") {
-            (content, started, opening, directives) = (false, false, true, None);
-        } else if text.first() == Some(&b'%') && opening && !content {
-            directives.get_or_insert(line);
-        } else if !(trimmed.is_empty() || trimmed.starts_with(b"#")) {
-            (content, opening, directives) = (true, false, None);
+            (content, started, opening) = (false, false, true);
+        } else if !(trimmed.is_empty()
+            || trimmed.starts_with(b"#")
+            || text.first() == Some(&b'%') && opening && !content)
+        {
+            (content, opening) = (true, false);
         }
         line = end + 1;
     }

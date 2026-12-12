@@ -144,6 +144,8 @@ fn stream_gives_each_document_from_chunks() {
         "({\"a\" 1} {\"b\" 2} {\"c\" 3} [\"x\"])"
     );
     assert_eq!(streamed(&["---\n", "---\n", "x\n"]), "(() \"x\")");
+    assert_eq!(streamed(&["%YAML 1.2\n---\n---\nfoo\n"]), "(() \"foo\")");
+    assert_eq!(streamed(&["%YAML 1.2\n--- a\n", "--- b\n"]), "(\"a\" \"b\")");
     assert_eq!(streamed(&["a\n...\nb\n"]), "(\"a\" \"b\")");
     assert_eq!(streamed(&["# nothing\n"]), "()");
     assert_eq!(streamed(&[]), "()");
