@@ -772,20 +772,24 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "a_panic_removes_the_scripts_temporaries_and_ends_with_the_status_of_a_panic runs it in a process of its own"]
-    fn panics_holding_a_temporary() {
-        ends_on_panic();
-        let mut interpreter = interpreter(&running());
-        let made = interpreter.load("(require (ashly file)) (file:temporary-directory)").expect("a temporary is made");
-        eprintln!("made {}", &*made.as_str().expect("a path"));
-        panic!("the panic a crash of the runner stands for");
-    }
-
-    #[test]
     fn a_panic_removes_the_scripts_temporaries_and_ends_with_the_status_of_a_panic() {
+        const CRASHING: &str = "ASHLY_TEST_CRASHING";
+        if std::env::var_os(CRASHING).is_some() {
+            ends_on_panic();
+            let mut interpreter = interpreter(&running());
+            let made =
+                interpreter.load("(require (ashly file)) (file:temporary-directory)").expect("a temporary is made");
+            eprintln!("made {}", &*made.as_str().expect("a path"));
+            panic!("the panic a crash of the runner stands for");
+        }
         let test = std::env::current_exe().expect("the tests are a program");
         let ran = std::process::Command::new(test)
-            .args(["tests::panics_holding_a_temporary", "--exact", "--ignored", "--nocapture"])
+            .args([
+                "tests::a_panic_removes_the_scripts_temporaries_and_ends_with_the_status_of_a_panic",
+                "--exact",
+                "--nocapture",
+            ])
+            .env(CRASHING, "1")
             .output()
             .expect("the tests run");
         let shown = String::from_utf8_lossy(&ran.stderr);
