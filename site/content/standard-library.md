@@ -1290,7 +1290,7 @@ user> (http:request "ftp://example.com/")
 
 Sends a request and gives the response as a table of `:status`, an integer, `:headers`, a table with lowercase names, and `:body`, a [stream](@/core-reference.md#streams) of `:uint8` vectors that reads the body as you ask for it. Every status is a response, so a 404 is one you can read, and only failing to reach the server or read its answer is an error. A header the server sends twice has its values joined with `, `, except `set-cookie`, whose values come as a list.
 
-The URL starts with `http:` or `https:`, and `https:` is encrypted with [`net:tls`](#net-tls). `:headers` is a table of names and values to send, and the client adds `host`, `user-agent`, `accept-encoding` and `connection` unless you give them yourself. `:body` is a string, a `:uint8` vector, or a stream of them sent as it's read. `:timeout` is how many seconds to wait for the connection and for each piece of the answer, or `false` to wait as long as it takes. A redirect is followed for GET and HEAD, ten at most, and the connection closes once you have read the whole body.
+The URL starts with `http:` or `https:`, and `https:` is encrypted with [`net:tls`](#net-tls). `:headers` is a table of names and values to send, and the client adds `host`, `user-agent`, `accept-encoding` and `connection` unless you give them yourself. `:body` is a string, a `:uint8` vector, or a stream of them sent as it's read. `:timeout` is how many seconds to wait for the connection and for each piece of the answer, or `false` to wait as long as it takes. A redirect is followed for GET and HEAD, ten at most, and the connection closes once you have read the whole body. A response whose status line and headers pass 65,536 bytes is an error of kind `:system`, and so is a chunked body whose size line or trailers pass that many, so a server that never stops sending can't fill your memory.
 
 ```ashly
 (require (ashly http))                                    ; true
@@ -1312,7 +1312,7 @@ The URL starts with `http:` or `https:`, and `https:` is encrypted with [`net:tl
 
 Listens on the host's port and answers each request with what the handler gives, one request at a time, until you stop the script. The handler gets a table of the request's `:method`, `:path`, `:fields` from its query, `:headers` and `:body`, which [`http:text`](#http-text) reads as it reads a response's. It gives back a table of `:status`, 200 if you leave it out, `:headers` and `:body`, a string, a `:uint8` vector or a stream of them. The server adds `date`, `connection` and `content-length` to the headers unless you give them.
 
-If the handler fails, or gives back something other than a table, the client gets a 500 and the error goes to standard error, so one bad request doesn't stop the server. A client that keeps the server waiting 30 seconds is dropped. This file answers `/hello` and nothing else:
+If the handler fails, or gives back something other than a table, the client gets a 500 and the error goes to standard error, so one bad request doesn't stop the server. A request that isn't HTTP, or whose line and headers pass 65,536 bytes, gets a 400 without the handler being called. A client that keeps the server waiting 30 seconds is dropped. This file answers `/hello` and nothing else:
 
 ```text
 (require (ashly http))
