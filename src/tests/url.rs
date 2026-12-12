@@ -114,6 +114,8 @@ fn encode_decode_and_query_write_text_into_urls_and_back() {
     for (call, wanted) in [
         ("(url:decode \"%zz\")", "not a percent escape: \"%zz\""),
         ("(url:decode \"50%\")", "not a percent escape: \"%\""),
+        ("(url:decode \"a%+Ab\")", "not a percent escape: \"%+A\""),
+        ("(url:decode \"a%-1b\")", "not a percent escape: \"%-1\""),
         ("(url:decode \"%ff\")", "not valid UTF-8: [255]"),
     ] {
         assert_eq!(url(call), format!("2:1: {wanted}"), "{call}");

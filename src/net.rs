@@ -686,7 +686,8 @@ fn next(value: &Value, end: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
                 };
                 let written = String::from_utf8_lossy(&line);
                 let size = written.split(';').next().unwrap_or("").trim();
-                let Ok(size) = u64::from_str_radix(size, 16) else {
+                let hexadecimal = !size.is_empty() && size.bytes().all(|byte| byte.is_ascii_hexdigit());
+                let Some(size) = u64::from_str_radix(size, 16).ok().filter(|_| hexadecimal) else {
                     return Err(cannot()(io::Error::new(
                         io::ErrorKind::InvalidData,
                         format!("not a chunk size: {size}"),

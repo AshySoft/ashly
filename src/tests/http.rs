@@ -116,6 +116,10 @@ fn redirects_are_followed_for_get_and_head_ten_at_most() {
 fn a_failure_to_reach_the_server_or_read_its_answer_is_a_system_error() {
     let short = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc";
     let garbled = "SMTP ready\r\n\r\n";
+    let signed = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n+1\r\nz\r\n0\r\n\r\n";
+    let (port, _) = serving(vec![signed]);
+    let call = format!("(http:text (http:request \"http://127.0.0.1:{port}/\"))");
+    assert!(http(&call).ends_with(": not a chunk size: +1"), "{}", http(&call));
     let (port, _) = serving(vec![short, garbled, short]);
     let call = format!("(http:text (http:request \"http://127.0.0.1:{port}/\"))");
     assert!(http(&call).ends_with(": the body ended early"), "{}", http(&call));

@@ -172,7 +172,10 @@ fn decoded(text: &str, form: bool) -> Result<String, Fault> {
     while at < bytes.len() {
         match bytes[at] {
             b'%' => {
-                let escape = bytes.get(at + 1..at + 3).and_then(|digits| str::from_utf8(digits).ok());
+                let escape = bytes
+                    .get(at + 1..at + 3)
+                    .filter(|digits| digits.iter().all(u8::is_ascii_hexdigit))
+                    .and_then(|digits| str::from_utf8(digits).ok());
                 let Some(byte) = escape.and_then(|digits| u8::from_str_radix(digits, 16).ok()) else {
                     let end = (at + 3).min(bytes.len());
                     let written = String::from_utf8_lossy(&bytes[at..end]).into_owned();
