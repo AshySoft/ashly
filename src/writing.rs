@@ -210,7 +210,8 @@ mod tests {
         let path = format!("{directory}/file");
         if let Some(old) = old {
             fs::write(&path, b"old").unwrap();
-            fs::set_permissions(&path, Permissions::from_mode(old)).unwrap();
+            let special = |mode| fs::set_permissions(&path, Permissions::from_mode(mode));
+            special(old).or_else(|_| special(old & !0o1000)).unwrap();
         }
         let mut seen = 0;
         swap(path.as_ref(), given.map(Permissions::from_mode), false, |file| {

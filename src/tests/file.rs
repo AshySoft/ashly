@@ -462,7 +462,8 @@ fn copy_and_replace_drop_the_set_user_id_set_group_id_and_sticky_bits() {
     let directory = emptied("special-bits");
     let (tool, copied) = (format!("{directory}/tool"), format!("{directory}/copied"));
     fs::write(&tool, b"#!/bin/sh\n").unwrap();
-    fs::set_permissions(&tool, fs::Permissions::from_mode(0o7755)).unwrap();
+    let special = |mode| fs::set_permissions(&tool, fs::Permissions::from_mode(mode));
+    special(0o7755).or_else(|_| special(0o6755)).unwrap();
     file(&format!("(file:copy {tool:?} {copied:?})"));
     assert_eq!(fs::metadata(&copied).unwrap().permissions().mode() & 0o7777, 0o755);
     file(&format!("(file:replace \"#!/bin/sh\nid\n\" {tool:?})"));

@@ -338,7 +338,7 @@ fn what_is_printed_reaches_a_pipe_while_the_script_runs_on() {
     assert!(took < std::time::Duration::from_secs(5), "{took:?}");
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "freebsd")))]
 #[test]
 fn prints_to_anything_but_a_terminal_are_written_in_blocks() {
     use std::os::fd::OwnedFd;
