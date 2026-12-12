@@ -151,6 +151,35 @@ fn a_head_chunk_line_or_trailers_past_65_536_bytes_is_not_an_http_response() {
 }
 
 #[test]
+fn a_header_or_method_holding_a_line_break_or_nul_is_refused_before_anything_is_sent() {
+    let (port, seen) = serving(vec![OK]);
+    let url = format!("\"http://127.0.0.1:{port}/\"");
+    let breaking = "(string \"a\" (character 13) (character 10) \"x-injected: yes\")";
+    for (call, shown) in [
+        (
+            format!("(http:request {url} :headers {{\"X-Note\" {breaking}}})"),
+            "not a header: (\"x-note\" \"a\\u000d\\nx-injected: yes\")",
+        ),
+        (
+            format!("(http:request {url} :headers (list (list (string \"x\" (character 0)) 1)))"),
+            "not a header: (\"x\\u0000\" \"1\")",
+        ),
+        (format!("(http:request {url} :headers {{:x-line (character 10)}})"), "not a header: (\"x-line\" \"\\n\")"),
+        (format!("(http:request {url} :method {breaking})"), "not a method: \"a\\u000d\\nx-injected: yes\""),
+    ] {
+        assert_eq!(
+            http(&format!("(try {call} (fn (e kind) (list kind (get e :message))))")),
+            format!("(:value \"{}\")", shown.replace('\\', "\\\\").replace('"', "\\\""))
+        );
+    }
+    assert!(seen.lock().unwrap().is_empty());
+    assert_eq!(
+        http(&format!("(get (http:request {url} :headers {{\"x-tab\" (string \"a\" (character 9) \"b\")}}) :status)")),
+        "200"
+    );
+}
+
+#[test]
 fn a_timeout_ends_a_wait_for_the_server() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -307,7 +336,9 @@ const HANDLER: &str = "(fn handle (request)
     (\"/echo\" {:status 201 :body (string \"got \" (http:text request))})
     (\"/stream\" {:body (stream (list \"a\" \"\" (vector :uint8 98)))})
     (\"/fail\" (error \"boom\"))
-    (\"/odd\" 42)))";
+    (\"/odd\" 42)
+    (\"/header\" {:headers {\"location\" (string \"/next?from=\" (nth (first (get request :fields)) 1))}})
+    (\"/body\" {:body 'ok})))";
 
 #[test]
 fn serve_answers_a_connection_as_soon_as_it_arrives() {
@@ -395,6 +426,17 @@ fn serve_answers_500_for_a_handler_that_fails_and_400_for_a_request_that_is_not_
     let answer = server.ask("garbage\r\n\r\n");
     assert!(answer.starts_with("HTTP/1.1 400 Bad Request\r\n"), "{answer}");
     assert!(server.ask("GET / HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 200 OK"));
+    for path in ["/header?x=%0d%0aset-cookie:%20sid%3dattacker", "/body"] {
+        let answer = server.ask(&format!("GET {path} HTTP/1.1\r\n\r\n"));
+        assert!(answer.starts_with("HTTP/1.1 500 Internal Server Error\r\n"), "{answer}");
+        assert!(!answer.contains("set-cookie"), "{answer}");
+    }
     let (_, errors) = server.stopped();
-    assert_eq!(errors, "7:14: boom\n9:1: not a response: 42\n");
+    let lines: Vec<&str> = errors.lines().collect();
+    assert_eq!(lines[..2], ["7:14: boom", "11:1: not a response: 42"]);
+    assert!(
+        lines[2].ends_with(": not a header: (\"location\" \"/next?from=\\u000d\\nset-cookie: sid=attacker\")"),
+        "{errors}"
+    );
+    assert_eq!(lines.len(), 4, "{errors}");
 }

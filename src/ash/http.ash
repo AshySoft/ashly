@@ -6,6 +6,17 @@
 
 (const crlf (string (character 13) (character 10)))
 
+(const breaking (list (character 13) (character 10) (character 0)))
+
+(fn whole? (text)
+  (not (any? (fn (c) (has? text c)) breaking)))
+
+(fn field (name value)
+  (let ((text (string value)))
+    (if (and (whole? name) (whole? text))
+        (string name ": " text crlf)
+        (error (string "not a header: " (inner culprit (list name text))) :kind :value))))
+
 (fn request (url :method "GET" :headers {} :body () :timeout 30)
   (followed url method headers body timeout 10))
 
@@ -32,11 +43,12 @@
     (if (has? '("http" "https") scheme)
         ()
         (error (string "not an http or https URL: " (inner culprit url)) :kind :value))
-    (let ((socket (if timeout
+    (let ((text (head method parts headers body))
+          (socket (if timeout
                       (inner net-connect-within (get parts :host) (get parts :port) timeout)
                       (net:connect (get parts :host) (get parts :port)))))
       (if (= scheme "https") (net:tls socket) ())
-      (net:write socket (head method parts headers body))
+      (net:write socket text)
       (sent socket body)
       (list (answered socket method) socket))))
 
@@ -63,13 +75,14 @@
           (and (empty? body) (has? '("GET" "HEAD" "DELETE" "OPTIONS" "TRACE") method))
           ()
           (default "content-length" (inner byte-length (if (empty? body) "" body)))))
+    (if (whole? method) () (error (string "not a method: " (inner culprit method)) :kind :value))
     (let ((text (string method
                         " "
                         (inner http-target (get parts :path) (get parts :query))
                         " HTTP/1.1"
                         crlf)))
       (for ((name value) fields)
-        (set text (string text name ": " value crlf)))
+        (set text (string text (field name value))))
       (string text crlf))))
 
 (fn sent (socket body)
@@ -201,18 +214,18 @@
     (if (= request :late)
         ()
         (= request false)
-        (respond socket "GET" {:status 400})
+        (respond socket "GET" (built {:status 400}))
         (respond socket (get request :method) (answer handler request)))))
 
 (fn answer (handler request)
   (try (let ((response (call handler request)))
          (if (and (table? response)
                   (type? (if (has-key? response :status) (get response :status) 200) :int))
-             response
+             (built response)
              (error (string "not a response: " (inner culprit response)) :kind :value)))
        (fn (e kind)
          (os:print-error (string (get e :place) ": " (get e :message)))
-         {:status 500})))
+         (built {:status 500}))))
 
 (fn asked (socket)
   (let ((head (inner net-head socket))
@@ -235,7 +248,7 @@
        :headers headers
        :body (stream (fn (end) (inner net-next socket end)))})))
 
-(fn respond (socket method response)
+(fn built (response)
   (let ((status (if (has-key? response :status) (get response :status) 200))
         (body (if (has-key? response :body) (get response :body) ()))
         (given (if (has-key? response :headers)
@@ -257,6 +270,9 @@
                         (if (has-key? reasons status) (get reasons status) "")
                         crlf)))
       (for ((name value) fields)
-        (set text (string text name ": " value crlf)))
-      (net:write socket (string text crlf)))
-    (if (= method "HEAD") () (sent socket body))))
+        (set text (string text (field name value))))
+      (list (string text crlf) body))))
+
+(fn respond (socket method (head body))
+  (net:write socket head)
+  (if (= method "HEAD") () (sent socket body)))
