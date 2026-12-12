@@ -78,6 +78,35 @@ fn a_pattern_the_engine_refuses_is_a_value_error_with_its_reason() {
 }
 
 #[test]
+fn a_call_or_condition_naming_a_group_the_pattern_lacks_is_refused_wherever_it_stands() {
+    for (pattern, reason) in [
+        (r#"(a)(?(6)b|c)"#, "invalid condition on non-existent group 6"),
+        (r#"\g<999999999999>"#, "invalid subroutine call to non-existent group 999999999999"),
+        (r#"\g<5>{0}a"#, "invalid subroutine call to non-existent group 5"),
+    ] {
+        let refused = format!(r##"(try (re:find "ab" #"{pattern}") (fn (e kind) (list kind (get e :message))))"##);
+        assert_eq!(
+            regex(&refused),
+            format!(r#"(:value "not a pattern: \"{}\", {reason}")"#, pattern.replace('\\', r"\\\\"))
+        );
+    }
+    assert_eq!(regex(r##"(get (re:find "ab" #"(a)(?(1)b|c)") :text)"##), r#""ab""#);
+    assert_eq!(regex(r##"(get (re:find "aa" #"(a)\g<1>") :text)"##), r#""aa""#);
+}
+
+#[test]
+fn keep_out_inside_a_lookaround_or_a_group_one_calls_is_refused() {
+    for pattern in [r#"(?<=\K..)b"#, r#"(?=ab\K)a"#, r#"(a\K)(?<=\g<1>)b"#] {
+        for call in ["find-all", "split"] {
+            let refused =
+                format!(r##"(try (re:{call} "aabbab" #"{pattern}") (fn (e kind) (list kind (get e :message))))"##);
+            assert!(regex(&refused).ends_with(r#", \\K not permitted in lookahead/lookbehind")"#), "{call} {pattern}");
+        }
+    }
+    assert_eq!(regex(r##"(map (fn (m) (get m :text)) (re:find-all "aabbab" #"a\Kb"))"##), r#"("b" "b")"#);
+}
+
+#[test]
 fn a_search_that_backtracks_past_ten_million_steps_is_a_value_error() {
     let text = "a".repeat(40);
     assert_eq!(

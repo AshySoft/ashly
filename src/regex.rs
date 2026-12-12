@@ -2,7 +2,7 @@ use std::cell::Ref;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
-use fancy_regex::{Captures, CompileError, Error as Refusal, Regex, RegexBuilder, RuntimeError};
+use fancy_regex::{Captures, CompileError, Error as Refusal, Expr, Regex, RegexBuilder, RuntimeError};
 
 use crate::error::Fault;
 use crate::printer::culprit;
@@ -79,6 +79,7 @@ impl Patterns {
     fn compiled(&mut self, pattern: &Value) -> Result<&Regex, Fault> {
         let text = text_of(pattern)?;
         if !self.compiled.contains_key(&*text) {
+            checked(&text).map_err(|reason| Fault::NotAPattern(culprit(pattern), reason))?;
             let regex = RegexBuilder::new(&text)
                 .backtrack_limit(BACKTRACK_LIMIT)
                 .build()
@@ -94,6 +95,49 @@ impl Patterns {
         }
         Ok(&self.compiled[&*text])
     }
+}
+
+fn checked(pattern: &str) -> Result<(), String> {
+    let Ok(tree) = Expr::parse_tree(pattern) else { return Ok(()) };
+    let mut nodes = Vec::new();
+    let mut walk = vec![&tree.expr];
+    while let Some(expr) = walk.pop() {
+        nodes.push(expr);
+        walk.extend(expr.children_iter().collect::<Vec<_>>().into_iter().rev());
+    }
+    let groups: Vec<&Expr> =
+        nodes.iter().filter_map(|expr| if let Expr::Group(inner) = expr { Some(&**inner) } else { None }).collect();
+    for expr in &nodes {
+        match expr {
+            Expr::SubroutineCall(group) if *group > groups.len() => {
+                return Err(format!("invalid subroutine call to non-existent group {group}"));
+            }
+            Expr::BackrefExistsCondition { group, .. } if *group > groups.len() => {
+                return Err(format!("invalid condition on non-existent group {group}"));
+            }
+            Expr::LookAround(inner, _) if keeps_out(inner, &tree.expr, &groups) => {
+                return Err("\\K not permitted in lookahead/lookbehind".to_owned());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn keeps_out(around: &Expr, whole: &Expr, groups: &[&Expr]) -> bool {
+    let mut called = vec![false; groups.len() + 1];
+    let mut walk = vec![around];
+    while let Some(expr) = walk.pop() {
+        match expr {
+            Expr::KeepOut => return true,
+            Expr::SubroutineCall(group) if !called[*group] => {
+                called[*group] = true;
+                walk.push(if *group == 0 { whole } else { groups[*group - 1] });
+            }
+            _ => walk.extend(expr.children_iter()),
+        }
+    }
+    false
 }
 
 fn text_of(value: &Value) -> Result<Ref<'_, str>, Fault> {
