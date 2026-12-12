@@ -1239,7 +1239,7 @@ It warns of:
 - A form that can never run, because the form before it always leaves its body through [`return`](@/core-reference.md#return) or [`error`](@/core-reference.md#error).
 - A call with a number of arguments its function can't take.
 
-To see inside your macros and know how many arguments each function takes, `ashly lint` loads your files. It runs only the forms that define something, such as `fn`, `macro`, `const` and `record`, and compiles the rest without running them. That's why the `print` at the end of `shapes.ash` printed nothing, and why linting a script never does the script's work. It takes the paths `ashly test` takes, and it ends with a failing status when it finds anything.
+To see inside your macros and know how many arguments each function takes, `ashly lint` loads your files. It runs only the forms that define something, such as `fn`, `macro`, `const` and `record`, and compiles the rest without running them. That's why the `print` at the end of `shapes.ash` printed nothing, and why linting a script never does the script's work. A definition can still run code, as a `const` computing its value or a macro building its expansion, so `ashly lint` grants that code nothing: a definition that reads a file or reaches the network fails, unless you name what it may reach with the `--grant` options before `lint`, as `ashly --grant-read data lint`. It takes the paths `ashly test` takes, and it ends with a failing status when it finds anything.
 
 In Emacs, loading a file with `,cl` or compiling a form with `,ef` marks its warnings on the code through Flymake, when `flymake-mode` is on.
 
