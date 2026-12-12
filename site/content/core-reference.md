@@ -3351,7 +3351,7 @@ user> (assert (> hp 5))
 
 ### `(error message :kind :error :data {})` {#error}
 
-Takes a string and raises an error with it as the message, which stops the script unless a [`try`](#try) catches it. `:kind` gives the error its kind, so your own checks read as core's do. A script may give `:error`, `:type`, `:value`, `:arguments`, `:undefined`, `:missing`, `:arithmetic`, `:pattern`, `:no-case`, `:no-method` and `:system`. The other kinds happen only when the interpreter does what they name, and giving one is an error. A shown error writes the message's control characters but newline and tab by their code points, as a shown string does, while a `try` handler gets the message as raised.
+Takes a string and raises an error with it as the message, which stops the script unless a [`try`](#try) catches it. `:kind` gives the error its kind, so your own checks read as core's do. A script may give `:error`, `:type`, `:value`, `:arguments`, `:undefined`, `:missing`, `:arithmetic`, `:pattern`, `:no-case`, `:no-method` and `:system`. The other kinds happen only when the interpreter does what they name, and giving one is an error. A shown error writes the message's control characters but newline and tab by their code points, as a shown string does, and a file name's newlines and tabs as `\n` and `\t` too, so no name can pass for a line of its own, while a `try` handler gets the message as raised.
 
 `:data` gives the error a table that a handler reads under the error's `:data`, so it can act on what went wrong without reading the message. The kinds are fixed, so a key in the data, as `:reason`, tells your own errors apart. A table with no keys gives no data, and anything else but a table is an error. An error that nothing catches prints without its data.
 
