@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 use saphyr_parser::{Event, Marker, Parser, ScalarStyle, Span, Tag};
 
@@ -222,7 +223,13 @@ impl Mapping {
             _ => return Err(Wrong::At(at)),
         };
         let mut merged = Table::sized(0);
+        let mut seen = HashSet::new();
         for source in sources {
+            if let Value::Table(stamp, table) = &source
+                && !seen.insert((Rc::as_ptr(table), *stamp))
+            {
+                continue;
+            }
             let Some(source) = source.as_table() else { return Err(Wrong::At(at)) };
             for (key, value) in source.entries() {
                 if merged.get(key).map_err(Wrong::Fault)?.is_none() {

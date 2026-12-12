@@ -109,6 +109,21 @@ fn merge_keys_merge_mappings_before_the_mappings_own_entries() {
 }
 
 #[test]
+fn a_merge_of_one_mapping_named_many_times_takes_its_entries_once() {
+    let keys = (0..12_000).fold(String::new(), |mut keys, at| {
+        writeln!(keys, "  k{at}: {at}").unwrap();
+        keys
+    });
+    let aliases = vec!["*b"; 12_000].join(", ");
+    let text = format!("base: &b\n{keys}other: &o {{k1: x, extra: 1}}\nm:\n  <<: [*b, *o, {aliases}, *o]\n  k2: own\n");
+    let read = format!(
+        "(let ((m (get (yaml:parse {}) \"m\"))) (list (length m) (get m \"k1\") (get m \"k2\") (get m \"extra\")))",
+        literal(&text)
+    );
+    assert_eq!(yaml(&read), "(12_001 1 \"own\" 1)");
+}
+
+#[test]
 fn core_tags_choose_a_type_and_others_are_refused() {
     assert_eq!(
         parsed("[!!int \"12\", !!str 12, !!float 1, !!float -2.5, ! 12, !!null '', !!bool 'true', !!seq [], !!map {}]"),
