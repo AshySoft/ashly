@@ -305,3 +305,22 @@ fn a_method_on_series_takes_what_for_goes_over() {
         "(series series series other series)",
     )]);
 }
+
+#[test]
+fn a_long_chain_of_groups_holds_through_and_changes_with_its_first() {
+    let chain = "(macro groups (n) (let ((forms (list '(type-group g0 :int))))
+  (for (i (range 1 (+ n 1))) (set forms (cons `(type-group ,(symbol (string \"g\" i)) ,(symbol (string \"g\" (- i 1)))) forms)))
+  (cons 'begin (reverse forms))))
+(groups 3000)";
+    let mut interpreter = interpreter();
+    interpreter.load(chain).unwrap();
+    let held = "(list (type? 1 'g3000) (type? 1.5 'g3000) (type? 1 'g1500))";
+    assert_eq!(shown(interpreter.load(held)), "(true false true)");
+    interpreter.load("(type-group g0 :float)").unwrap();
+    assert_eq!(shown(interpreter.load(held)), "(false true false)");
+    interpreter.load("(type-group g1500 :string)").unwrap();
+    assert_eq!(
+        shown(interpreter.load("(list (type? 1.5 'g3000) (type? \"a\" 'g3000) (type? 1.5 'g1499))")),
+        "(false true true)"
+    );
+}

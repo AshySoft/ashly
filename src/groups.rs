@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::iter;
 use std::rc::Rc;
 
 use crate::hash::ByAddress;
@@ -68,7 +69,7 @@ impl Groups {
     }
 
     pub(crate) fn put(&mut self, group: &Symbol, module: &Rc<str>, types: &[Symbol]) -> bool {
-        let circular = |name: &Symbol| name == group || self.reached([name]).contains(group);
+        let circular = |name: &Symbol| name == group || self.held.get(name).is_some_and(|held| held.contains(group));
         if types.iter().any(circular) {
             return false;
         }
@@ -82,29 +83,47 @@ impl Groups {
                 None => entry.members.push((name.clone(), vec![Rc::clone(module)])),
             }
         }
-        self.gather();
+        self.refresh(group);
         true
     }
 
     pub(crate) fn keep(&mut self, module: &Rc<str>, groups: &HashSet<Symbol>) {
+        let mut changed = false;
         self.entries.retain(|name, group| {
-            if !groups.contains(name) {
+            if !groups.contains(name) && group.modules.contains(module) {
                 group.forget(module);
+                changed = true;
             }
             !group.modules.is_empty()
         });
-        self.gather();
+        if changed {
+            self.gather();
+        }
     }
 
     pub(crate) fn remove(&mut self, group: &Symbol) {
         if self.entries.remove(group).is_some() {
-            self.gather();
+            self.refresh(group);
         }
     }
 
     fn gather(&mut self) {
         self.version += 1;
         self.held = self.entries.keys().map(|group| (group.clone(), self.reached([group]))).collect();
+    }
+
+    fn refresh(&mut self, changed: &Symbol) {
+        self.version += 1;
+        let holders: Vec<Symbol> =
+            self.held.iter().filter(|(_, held)| held.contains(changed)).map(|(group, _)| group.clone()).collect();
+        for group in iter::once(changed.clone()).chain(holders) {
+            if self.entries.contains_key(&group) {
+                let reached = self.reached([&group]);
+                self.held.insert(group, reached);
+            } else {
+                self.held.remove(&group);
+            }
+        }
     }
 
     fn reached<'a>(&'a self, names: impl IntoIterator<Item = &'a Symbol>) -> HashSet<Symbol, ByAddress> {
