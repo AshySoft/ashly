@@ -2459,7 +2459,7 @@ These functions are in `ashly/regex`, a module of the standard library, so a fil
 
 A `|` between two patterns matches either one, as `#"elf|orc"` does. `\d` matches a digit of any script, such as `٢`, while `[0-9]` matches only 0 to 9. A `\` before any character that has a meaning in patterns matches that character itself, as `\.` and `\(` do, and [`regex:escape`](#regex-escape) puts one before each such character in a text.
 
-A pattern without backreferences or lookaround takes time that grows with the text alone, whatever the pattern. One with them may try many ways to match, so a search that takes more than ten million steps stops with an error of kind `:value` instead of running on. A pattern that isn't valid is an error of kind `:value` that gives the reason. Each interpreter keeps the patterns it has compiled lately, so a pattern used in a loop is compiled once.
+A pattern without backreferences or lookaround takes time that grows with the text alone, whatever the pattern. One with them may try many ways to match, so a search that takes more than ten million steps stops with an error of kind `:value` instead of running on. A pattern that isn't valid is an error of kind `:value` that gives the reason. As in Perl, that includes a pattern that calls or tests a group it doesn't have, such as `\g<5>` or `(?(5)a|b)` without five groups, and one with `\K` inside a lookahead or lookbehind. Each interpreter keeps the patterns it has compiled lately, so a pattern used in a loop is compiled once.
 
 ### `(regex:find text pattern)` {#regex-find}
 
