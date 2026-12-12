@@ -306,7 +306,7 @@ fn duration(nanoseconds: u64) -> Duration {
 }
 
 fn written(name: &str) -> String {
-    name.replace([';', '\n', '\r'], " ")
+    name.replace([';', '\n', '\u{b}', '\u{c}', '\r', '\u{85}', '\u{2028}', '\u{2029}'], " ")
 }
 
 impl Interpreter {
@@ -380,7 +380,7 @@ impl Interpreter {
             .functions
             .iter()
             .map(|function| match function.at {
-                Some(at) => format!("{} {}", written(&function.name), framed(at, &self.paths)),
+                Some(at) => written(&format!("{} {}", function.name, framed(at, &self.paths))),
                 None => written(&function.name),
             })
             .collect();

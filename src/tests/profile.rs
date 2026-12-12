@@ -174,3 +174,17 @@ fn the_flame_graph_writes_each_stack_from_the_outermost_frame_with_its_microseco
     assert!(flame.ends_with('\n'));
     assert!(lines.iter().all(|line| line.starts_with("top level 1:")));
 }
+
+#[test]
+fn a_semicolon_or_line_break_in_a_frames_name_or_path_is_written_as_a_space() {
+    let mut interpreter = interpreter();
+    let path = "d;x y/p;fake frame 1:1\u{2028}z\n.ash";
+    interpreter.load_file(path, "(fn nap () (sleep 0.04) 1)").expect("the file loads");
+    interpreter.set_profiling(true);
+    interpreter.load_file(path, "(fn nap () (sleep 0.04) 1) (nap)").expect("the file runs");
+    interpreter.set_profiling(false);
+    let flame = interpreter.profile_flame();
+    let line = flame.lines().find(|line| line.contains("nap d x y")).expect("the nap is sampled");
+    assert!(line.starts_with("top level d x y/p fake frame 1:1 z .ash:1:"), "{line}");
+    assert_eq!(line.matches(';').count(), 2, "{line}");
+}
