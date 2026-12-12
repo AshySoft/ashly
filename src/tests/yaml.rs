@@ -124,6 +124,14 @@ fn a_merge_of_one_mapping_named_many_times_takes_its_entries_once() {
 }
 
 #[test]
+fn a_stream_of_many_documents_in_one_string_reads_each_once() {
+    let many = "(join (take (repeat \"--- a\\n\") 100_000))";
+    assert_eq!(yaml(&format!("(length (collect (yaml:stream (list {many}))))")), "100_000");
+    let broken = format!("(collect (yaml:stream (list (string {many} \"--- [\\n\"))))");
+    assert_eq!(yaml(&broken), "2:1: not valid YAML at line 100002, column 1");
+}
+
+#[test]
 fn core_tags_choose_a_type_and_others_are_refused() {
     assert_eq!(
         parsed("[!!int \"12\", !!str 12, !!float 1, !!float -2.5, ! 12, !!null '', !!bool 'true', !!seq [], !!map {}]"),

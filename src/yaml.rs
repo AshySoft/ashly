@@ -373,8 +373,8 @@ fn step(text: &mut Text<'_>, pending: &mut VecDeque<Value>) -> Result<Option<Nex
     }
     let cut = cut(text.bytes, text.at, text.complete).ok_or(Fail::Short)?;
     let source = str::from_utf8(&text.bytes[text.at..cut]).map_err(|error| Fail::Bad(text.at + error.valid_up_to()))?;
-    let start = text.place.after(&text.bytes[..text.at]);
-    let documents = documents(source, false).map_err(|wrong| Fail::Fault(wrong.fault(start)))?;
+    let documents =
+        documents(source, false).map_err(|wrong| Fail::Fault(wrong.fault(text.place.after(&text.bytes[..text.at]))))?;
     text.at = cut;
     pending.extend(documents);
     Ok(pending.pop_front().map(Next::Value))
