@@ -185,11 +185,20 @@ impl Scanner<'_> {
     }
 
     fn element(&mut self) -> Result<(Node, Vec<Comment>), Error> {
+        let (depth, backquotes) = (self.depth, self.backquotes);
+        let (mut prefixes, mut hoisted) = (Vec::new(), Vec::new());
+        let inner = self.prefixed(&mut prefixes, &mut hoisted);
+        (self.depth, self.backquotes) = (depth, backquotes);
+        let mut node = inner?;
+        for prefix in prefixes.into_iter().rev() {
+            node = Node::Prefixed(prefix, Box::new(node));
+        }
+        Ok((node, hoisted))
+    }
+
+    fn plain(&mut self) -> Result<Node, Error> {
         let at = self.position;
         let rest = &self.text[self.offset..];
-        if let Some(prefix) = PREFIXES.into_iter().find(|prefix| rest.starts_with(prefix)) {
-            return self.prefixed(prefix, at);
-        }
         let node = match rest.chars().next() {
             Some(open @ ('(' | '[' | '{')) => {
                 self.descend(at)?;
@@ -210,7 +219,7 @@ impl Scanner<'_> {
             _ if rest.starts_with("#\"") => self.string(at, true)?,
             _ => self.token(),
         };
-        Ok((node, Vec::new()))
+        Ok(node)
     }
 
     fn descend(&mut self, at: Position) -> Result<(), Error> {
@@ -221,44 +230,42 @@ impl Scanner<'_> {
         Ok(())
     }
 
-    fn prefixed(&mut self, prefix: &'static str, at: Position) -> Result<(Node, Vec<Comment>), Error> {
-        let counted = !prefix.starts_with(',');
-        if counted {
-            self.descend(at)?;
-        } else if self.backquotes == 0 {
-            return Err(Fault::CommaOutsideBackquote.read_at(at));
-        }
-        let backquotes = self.backquotes;
-        self.backquotes = match prefix {
-            "`" => backquotes + 1,
-            _ if counted => backquotes,
-            _ => backquotes - 1,
-        };
-        for _ in prefix.chars() {
-            self.bump();
-        }
-        let mut hoisted = Vec::new();
+    fn prefixed(&mut self, prefixes: &mut Vec<&'static str>, hoisted: &mut Vec<Comment>) -> Result<Node, Error> {
         loop {
-            match self.peek() {
-                Some(';') => hoisted.push(Comment { text: self.comment(), blank: false }),
-                Some(next) if next.is_whitespace() => {
-                    self.bump();
+            let at = self.position;
+            let rest = &self.text[self.offset..];
+            let Some(prefix) = PREFIXES.into_iter().find(|prefix| rest.starts_with(prefix)) else {
+                return self.plain();
+            };
+            let counted = !prefix.starts_with(',');
+            if counted {
+                self.descend(at)?;
+            } else if self.backquotes == 0 {
+                return Err(Fault::CommaOutsideBackquote.read_at(at));
+            }
+            self.backquotes = match prefix {
+                "`" => self.backquotes + 1,
+                _ if counted => self.backquotes,
+                _ => self.backquotes - 1,
+            };
+            for _ in prefix.chars() {
+                self.bump();
+            }
+            loop {
+                match self.peek() {
+                    Some(';') => hoisted.push(Comment { text: self.comment(), blank: false }),
+                    Some(next) if next.is_whitespace() => {
+                        self.bump();
+                    }
+                    _ => break,
                 }
-                _ => break,
+            }
+            match self.peek() {
+                None => return Err(Fault::EndsAfter(prefix).read_at(at)),
+                Some(')' | ']' | '}') => return Err(Fault::MissingOperand(prefix).read_at(at)),
+                Some(_) => prefixes.push(prefix),
             }
         }
-        let inner = match self.peek() {
-            None => Err(Fault::EndsAfter(prefix).read_at(at)),
-            Some(')' | ']' | '}') => Err(Fault::MissingOperand(prefix).read_at(at)),
-            Some(_) => self.element(),
-        };
-        if counted {
-            self.depth -= 1;
-        }
-        self.backquotes = backquotes;
-        let (node, more) = inner?;
-        hoisted.extend(more);
-        Ok((Node::Prefixed(prefix, Box::new(node)), hoisted))
     }
 
     fn string(&mut self, at: Position, raw: bool) -> Result<Node, Error> {
