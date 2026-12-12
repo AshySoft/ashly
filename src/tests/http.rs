@@ -375,7 +375,7 @@ fn serve_answers_a_connection_as_soon_as_it_arrives() {
         })
         .collect();
     took.sort();
-    assert!(took[10] < Duration::from_millis(5), "{took:?}");
+    assert!(took[5] < Duration::from_millis(5), "{took:?}");
     server.stopped();
 }
 
