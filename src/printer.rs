@@ -13,7 +13,6 @@ use crate::record::Record;
 use crate::strings::write_text;
 use crate::table::Table;
 use crate::value::{CORE_HOME, Cons, Float, Float32, Function, Symbol, Value};
-use crate::vector::Vector;
 
 enum Piece {
     Value(Value),
@@ -21,6 +20,7 @@ enum Piece {
     Text(&'static str),
     Name(Symbol),
     Elements(Value, usize),
+    Entries(Table, (usize, usize), bool),
 }
 
 const WIDTH: usize = 100;
@@ -208,6 +208,23 @@ impl Value {
                     pending.push(Piece::Value(next));
                     continue;
                 }
+                Piece::Entries(table, cursor, set) => {
+                    let Some((at, added, key, value)) = table.stepped(cursor.0, cursor.1) else {
+                        f.write_char('}')?;
+                        continue;
+                    };
+                    if cursor != (0, 0) {
+                        f.write_char(' ')?;
+                    }
+                    let (key, value) = (key.clone(), value.clone());
+                    pending.push(Piece::Entries(table, (at, added), set));
+                    if set {
+                        pending.push(Piece::Value(key));
+                    } else {
+                        pending.extend([Piece::Value(value), Piece::Text(" "), Piece::Value(key)]);
+                    }
+                    continue;
+                }
             };
             match &value {
                 Self::Empty | Self::Gone => f.write_str("()"),
@@ -217,8 +234,14 @@ impl Value {
                 Self::Keyword(symbol) => write!(f, ":{}", symbol.name()),
                 Self::Cons(cell) => f.write_str(list(cell, &mut pending)),
                 Self::Integer(_) | Self::Big(_) | Self::Float(_) | Self::Float32(_) => write_number(&value, f, groups),
-                Self::Table(stamp, table) => f.write_str(entries(&table.at(*stamp), &mut pending)),
-                Self::Set(stamp, set) => f.write_str(members(&set.at(*stamp), &mut pending)),
+                Self::Table(stamp, table) => {
+                    pending.push(Piece::Entries(table.at(*stamp).shared(), (0, 0), false));
+                    f.write_char('{')
+                }
+                Self::Set(stamp, set) => {
+                    pending.push(Piece::Entries(set.at(*stamp).shared(), (0, 0), true));
+                    f.write_str("#{")
+                }
                 Self::Vector(..) => {
                     pending.push(Piece::Elements(value.clone(), 0));
                     f.write_char('[')
@@ -364,7 +387,55 @@ enum Part<'a> {
 enum Shape<'a> {
     Atom,
     Prefix(&'static str, &'a Value),
-    Group(&'static str, Vec<Part<'a>>, &'static str),
+    Group(&'static str, Elements<'a>, &'static str),
+}
+
+enum Elements<'a> {
+    Items(Box<dyn Iterator<Item = &'a Value> + 'a>),
+    Vector(&'a Value, usize),
+    Entries(Table, (usize, usize), bool),
+    Parts(std::vec::IntoIter<Part<'a>>),
+}
+
+impl<'a> Iterator for Elements<'a> {
+    type Item = Part<'a>;
+
+    fn next(&mut self) -> Option<Part<'a>> {
+        match self {
+            Elements::Items(items) => items.next().map(|item| Part::Value(Cow::Borrowed(item))),
+            Elements::Vector(Value::Vector(stamp, vector), at) => {
+                let next = vector.at(*stamp).get(*at)?;
+                *at += 1;
+                Some(Part::Value(Cow::Owned(next)))
+            }
+            Elements::Vector(..) => unreachable!("elements are a vector's"),
+            Elements::Entries(table, cursor, set) => {
+                let (at, added, key, value) = table.stepped(cursor.0, cursor.1)?;
+                let (key, value) = (Part::Value(Cow::Owned(key.clone())), Part::Value(Cow::Owned(value.clone())));
+                *cursor = (at, added);
+                Some(if *set { key } else { pair(key, value) })
+            }
+            Elements::Parts(parts) => parts.next(),
+        }
+    }
+}
+
+struct Capped {
+    text: String,
+    left: usize,
+}
+
+impl Write for Capped {
+    fn write_str(&mut self, printed: &str) -> fmt::Result {
+        for next in printed.chars() {
+            if self.left == 0 {
+                return Err(fmt::Error);
+            }
+            self.left -= 1;
+            self.text.push(next);
+        }
+        Ok(())
+    }
 }
 
 struct Room(usize);
@@ -475,7 +546,7 @@ impl Out {
                     self.put(prefix)?;
                     self.part(&Part::Value(Cow::Borrowed(operand)), flat, after)
                 }
-                Shape::Group(open, parts, close) => self.group(open, &parts, close, flat, after),
+                Shape::Group(open, parts, close) => self.group(open, parts, close, flat, after),
             },
         }
     }
@@ -483,7 +554,7 @@ impl Out {
     fn group(
         &mut self,
         open: &str,
-        parts: &[Part<'_>],
+        parts: Elements<'_>,
         close: &'static str,
         flat: bool,
         after: usize,
@@ -492,39 +563,45 @@ impl Out {
         self.open(close);
         let indent = self.column;
         let mut alone = false;
-        for (at, part) in parts.iter().enumerate() {
-            let after = if at + 1 == parts.len() { after + close.len() } else { 0 };
-            if at > 0 {
-                let separator = if attaches(&parts[at - 1], part) { "" } else { " " };
+        let mut parts = parts.peekable();
+        let mut before: Option<bool> = None;
+        while let Some(part) = parts.next() {
+            let after = if parts.peek().is_none() { after + close.len() } else { 0 };
+            let dots = matches!(&part, Part::Value(value) if all_dots(value));
+            if let Some(before_dots) = before.replace(dots) {
+                let attached = matches!(&part, Part::Value(value) if value.is_dots()) && !before_dots;
+                let separator = if attached { "" } else { " " };
                 if flat {
                     self.put(separator)?;
-                } else if !alone && self.fits(part, after + separator.len()) {
+                } else if !alone && self.fits(&part, after + separator.len()) {
                     self.put(separator)?;
-                    self.part(part, true, after)?;
+                    self.part(&part, true, after)?;
                     continue;
                 } else {
                     self.put("\n")?;
                     self.put(&" ".repeat(indent))?;
                 }
             }
-            let fits = flat || self.fits(part, after);
-            self.part(part, fits, after)?;
+            let fits = flat || self.fits(&part, after);
+            self.part(&part, fits, after)?;
             alone = !fits;
         }
         self.close()
     }
 
     fn atom(&mut self, value: &Value) -> Result<(), Stop> {
-        let text = Printed(value, self.groups).to_string();
-        match text.strip_prefix('"').and_then(|inside| inside.strip_suffix('"')) {
-            Some(inside) if matches!(value, Value::String(..)) => {
-                self.put("\"")?;
-                self.open("\"");
-                self.put(inside)?;
-                self.close()
-            }
-            _ => self.put(&text),
-        }
+        let mut capped = Capped { text: String::new(), left: self.left };
+        let Value::String(stamp, string) = value else {
+            let _ = write!(capped, "{}", Printed(value, self.groups));
+            return self.put(&capped.text);
+        };
+        self.put("\"")?;
+        self.open("\"");
+        let string = string.text(*stamp);
+        let _ = string.chars().try_for_each(|next| escaped(next, &mut capped));
+        budget::charge_count(capped.text.len());
+        self.put(&capped.text)?;
+        self.close()
     }
 }
 
@@ -532,25 +609,17 @@ fn shape(value: &Value) -> Shape<'_> {
     match value {
         Value::Cons(cell) => match short_form(cell) {
             Some((prefix, operand)) => Shape::Prefix(prefix, operand),
-            None => Shape::Group("(", each(value), ")"),
+            None => Shape::Group("(", Elements::Items(Box::new(items(value))), ")"),
         },
         Value::Table(stamp, table) => {
-            let entries = table
-                .at(*stamp)
-                .entries()
-                .map(|(key, value)| pair(Part::Value(Cow::Owned(key.clone())), Part::Value(Cow::Owned(value.clone()))))
-                .collect();
-            Shape::Group("{", entries, "}")
+            Shape::Group("{", Elements::Entries(table.at(*stamp).shared(), (0, 0), false), "}")
         }
-        Value::Set(stamp, set) => {
-            let members = set.at(*stamp).keys().map(|member| Part::Value(Cow::Owned(member.clone()))).collect();
-            Shape::Group("#{", members, "}")
-        }
-        Value::Vector(stamp, vector) => Shape::Group("[", vector_parts(&vector.at(*stamp)), "]"),
+        Value::Set(stamp, set) => Shape::Group("#{", Elements::Entries(set.at(*stamp).shared(), (0, 0), true), "}"),
+        Value::Vector(..) => Shape::Group("[", Elements::Vector(value, 0), "]"),
         Value::Record(record) => {
             let mut parts = vec![Part::Value(Cow::Owned(Value::Symbol(record.made_as.name.clone())))];
             parts.extend(record_fields(record));
-            Shape::Group("#[", parts, "]")
+            Shape::Group("#[", Elements::Parts(parts.into_iter()), "]")
         }
         Value::Comma(operand) => match &operand.first {
             Value::Symbol(symbol) if symbol.name().starts_with('@') => Shape::Prefix(", ", &operand.first),
@@ -570,18 +639,6 @@ fn record_fields(record: &Record) -> Vec<Part<'_>> {
 
 fn pair<'a>(key: Part<'a>, value: Part<'a>) -> Part<'a> {
     Part::Pair(Box::new(key), Box::new(value))
-}
-
-fn each(list: &Value) -> Vec<Part<'_>> {
-    items(list).map(|part| Part::Value(Cow::Borrowed(part))).collect()
-}
-
-fn vector_parts(vector: &Vector) -> Vec<Part<'static>> {
-    vector.values().map(|value| Part::Value(Cow::Owned(value))).collect()
-}
-
-fn attaches(before: &Part<'_>, part: &Part<'_>) -> bool {
-    matches!(part, Part::Value(value) if value.is_dots()) && !matches!(before, Part::Value(value) if all_dots(value))
 }
 
 fn list(cell: &Rc<Cons>, pending: &mut Vec<Piece>) -> &'static str {
@@ -623,33 +680,6 @@ fn write_number(number: &Value, f: &mut Formatter<'_>, groups: bool) -> fmt::Res
         f.write_char('f')?;
     }
     Ok(())
-}
-
-fn entries(table: &Table, pending: &mut Vec<Piece>) -> &'static str {
-    pending.push(Piece::Text("}"));
-    let start = pending.len();
-    for (key, value) in table.entries() {
-        let separator = if pending.len() == start { "" } else { " " };
-        pending.extend([
-            Piece::Text(separator),
-            Piece::Value(key.clone()),
-            Piece::Text(" "),
-            Piece::Value(value.clone()),
-        ]);
-    }
-    pending[start..].reverse();
-    "{"
-}
-
-fn members(set: &Table, pending: &mut Vec<Piece>) -> &'static str {
-    pending.push(Piece::Text("}"));
-    let start = pending.len();
-    for member in set.keys() {
-        let separator = if pending.len() == start { "" } else { " " };
-        pending.extend([Piece::Text(separator), Piece::Value(member.clone())]);
-    }
-    pending[start..].reverse();
-    "#{"
 }
 
 fn fields(record: &Record, pending: &mut Vec<Piece>) {
@@ -709,13 +739,15 @@ pub(crate) fn marker(cell: &Cons) -> Option<(&'static str, &Value)> {
 
 fn quoted_string(string: &str, f: &mut Formatter<'_>) -> fmt::Result {
     f.write_char('"')?;
-    for next in string.chars() {
-        if matches!(next, '"' | '\\') {
-            f.write_char('\\')?;
-        }
-        visible(next, f)?;
-    }
+    string.chars().try_for_each(|next| escaped(next, f))?;
     f.write_char('"')
+}
+
+fn escaped(next: char, into: &mut impl Write) -> fmt::Result {
+    if matches!(next, '"' | '\\') {
+        into.write_char('\\')?;
+    }
+    visible(next, into)
 }
 
 fn visible(next: char, into: &mut impl Write) -> fmt::Result {

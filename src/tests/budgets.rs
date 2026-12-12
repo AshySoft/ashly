@@ -173,6 +173,21 @@ fn intersection_and_difference_go_over_the_other_sets_when_they_hold_fewer_membe
 }
 
 #[test]
+fn an_error_naming_a_value_goes_over_only_what_its_text_shows() {
+    let made = [
+        "(let ((big (collect (range 1 100_000))) (x 1)) (for (i 200) (set x (cons x big)))",
+        "(let ((big (collect (map (fn (i) (list i i)) (range 1 100_000)) :as {})) (x 1)) (for (i 200) (set x (put big :k x)))",
+        "(let ((big (collect (range 1 100_000) :as #{})) (x 1)) (for (i 200) (set x (list x big)))",
+        "(let ((x (pad \"\" :start 10_000_000 :with \"a\")))",
+    ];
+    for made in made {
+        let named = spent(&format!("{made} (try (+ 1 x) (fn (e k) (length (get e :message)))))"));
+        let built = spent(&format!("{made} 1)"));
+        assert!(named - built < 100_000, "{made} spent {}", named - built);
+    }
+}
+
+#[test]
 fn a_huge_json_indent_spends_its_spaces_before_it_writes_them() {
     let huge = "(require (ashly json)) (json:string [[1]] :indent 100_000_000_000)";
     assert_eq!(stepped(1000).load(huge).unwrap_err().message(), "out of steps");
