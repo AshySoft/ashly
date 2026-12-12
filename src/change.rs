@@ -1,8 +1,8 @@
 use std::mem;
 use std::rc::Rc;
 
+use crate::analyzer::items;
 use crate::append::append;
-use crate::budget;
 use crate::builtins::{Builtin, compute, put_nth};
 use crate::error::Fault;
 use crate::formats::{self, Binary, Format};
@@ -50,46 +50,18 @@ pub(crate) fn computed(
     symbols: &mut Symbols,
     outside: &mut Outside,
 ) -> Result<Value, Fault> {
-    let value = computed_whole(builtin, name, arguments, symbols, outside)?;
-    budget::owed()?;
-    Ok(value)
-}
-
-fn computed_whole(
-    builtin: Builtin,
-    name: &Symbol,
-    arguments: &mut [Value],
-    symbols: &mut Symbols,
-    outside: &mut Outside,
-) -> Result<Value, Fault> {
     match builtin {
-        Builtin::Outside(read) => outward(arguments, |arguments| outside.compute(read, name, arguments, symbols)),
+        Builtin::Outside(read) => outside.compute(read, name, arguments, symbols),
         Builtin::Hosted(index) => outside.hosts.call(index, name, arguments),
-        Builtin::Regex(scan) => outward(arguments, |arguments| outside.patterns.compute(scan, arguments, symbols)),
-        Builtin::Pathname(pathname) => outward(arguments, |arguments| pathnames::compute(pathname, name, arguments)),
-        Builtin::Net(net) => {
-            let (stop, reach) = (&outside.stop, &outside.reach);
-            outward(arguments, |arguments| net::compute(net, name, arguments, symbols, stop, reach))
-        }
-        Builtin::Url(url) => outward(arguments, |arguments| url::compute(url, name, arguments, symbols)),
-        Builtin::Http(http) => outward(arguments, |arguments| http::compute(http, name, arguments)),
-        Builtin::Reading(reading) => {
-            outward(arguments, |arguments| readers::compute(reading, name, arguments, &outside.reach))
-        }
-        Builtin::Format(format) => outward(arguments, |arguments| formats::compute(format, arguments, symbols)),
+        Builtin::Regex(scan) => outside.patterns.compute(scan, arguments, symbols),
+        Builtin::Pathname(pathname) => pathnames::compute(pathname, name, arguments),
+        Builtin::Net(net) => net::compute(net, name, arguments, symbols, &outside.stop, &outside.reach),
+        Builtin::Url(url) => url::compute(url, name, arguments, symbols),
+        Builtin::Http(http) => http::compute(http, name, arguments),
+        Builtin::Reading(reading) => readers::compute(reading, name, arguments, &outside.reach),
+        Builtin::Format(format) => formats::compute(format, arguments, symbols),
         _ => computed_inside(builtin, name, arguments, symbols),
     }
-}
-
-#[inline(never)]
-fn outward(
-    arguments: &mut [Value],
-    compute: impl FnOnce(&mut [Value]) -> Result<Value, Fault>,
-) -> Result<Value, Fault> {
-    budget::spend_sizes(arguments)?;
-    let value = compute(arguments)?;
-    budget::charge_size(&value);
-    Ok(value)
 }
 
 fn computed_inside(
@@ -101,7 +73,6 @@ fn computed_inside(
     match change(builtin, arguments, symbols) {
         Some(changed) => {
             changed?;
-            budget::owed()?;
             Ok(mem::replace(&mut arguments[0], Value::Empty))
         }
         None if arguments.iter().any(is_vector) => match builtin.lanes() {
@@ -136,7 +107,8 @@ fn change(builtin: Builtin, arguments: &mut [Value], symbols: &mut Symbols) -> O
             Ok(())
         }
         (Builtin::Reverse, [list @ (Value::Cons(_) | Value::Empty)]) => {
-            budget::spend_count(cells(list)).map(|()| reverse_cells(list))
+            reverse_cells(list);
+            Ok(())
         }
         (Builtin::Gather, [given, backwards]) if given.is_list() && backwards.is_list() => {
             reverse_cells(backwards);
@@ -147,23 +119,12 @@ fn change(builtin: Builtin, arguments: &mut [Value], symbols: &mut Symbols) -> O
     })
 }
 
-fn cells(list: &Value) -> usize {
-    let (mut count, mut rest) = (0, list);
-    while let Value::Cons(cell) = rest {
-        (count, rest) = (count + 1, &cell.rest);
-    }
-    count
-}
-
 fn reverse_cells(list: &mut Value) {
     let (mut done, mut rest) = (Value::Empty, mem::replace(list, Value::Empty));
     while let Value::Cons(mut cell) = rest {
         let Some(owned) = Rc::get_mut(&mut cell) else {
-            let mut shared = Value::Cons(cell);
-            while let Value::Cons(cell) = shared {
-                done = Value::cons(cell.first.clone(), done, None);
-                shared = cell.rest.clone();
-            }
+            let shared = Value::Cons(cell);
+            done = items(&shared).fold(done, |rest, element| Value::cons(element.clone(), rest, None));
             break;
         };
         owned.spot = Spot::Nowhere;

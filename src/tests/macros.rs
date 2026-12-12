@@ -288,3 +288,9 @@ fn a_macro_takes_any_number_of_arguments() {
     let big = "(macro big () (cons 'm (map (fn (i) 1) (range 1 70000))))";
     assert_eq!(load(&format!("(macro m (xs...) (length xs)) {big} (big)")), "70_000");
 }
+
+#[test]
+fn a_quote_a_macro_builds_from_shared_parts_keeps_them_shared() {
+    let built = "(macro m () (let ((x '(1))) (for (i 60) (set x (list x x))) (list 'quote x))) (length (m))";
+    assert_eq!(load(built), "2");
+}

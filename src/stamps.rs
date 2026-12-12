@@ -4,7 +4,6 @@ use std::ops::Deref;
 use std::rc::{Rc, Weak};
 use std::slice;
 
-use crate::budget;
 use crate::builtins::equal_atoms;
 use crate::error::Fault;
 use crate::made::{Made, made};
@@ -31,10 +30,6 @@ pub(crate) trait Contents: Clone {
     fn undo(&mut self, undo: Undo);
 
     fn emptied(&self) -> Self;
-
-    fn copy_cost(&self) -> usize {
-        0
-    }
 
     fn copied(&self) -> Self {
         self.clone()
@@ -314,7 +309,6 @@ impl<T: Contents> Stamped<T> {
     }
 
     fn fresh<'a>(stamp: &mut u32, structure: &'a mut Rc<Self>, contents: T, kind: Made) -> RefMut<'a, T> {
-        budget::charge_count(contents.copy_cost());
         made(kind);
         *structure = Self::new(contents);
         *stamp = 0;
@@ -621,17 +615,13 @@ impl Places<'_> {
     }
 
     #[inline]
-    pub(crate) fn count(&self) -> Result<usize, Fault> {
-        let (count, scanned) = self.text.count(self.length);
-        budget::spend_count(scanned)?;
-        Ok(count)
+    pub(crate) fn count(&self) -> usize {
+        self.text.count(self.length)
     }
 
     #[inline]
-    pub(crate) fn start(&self, position: usize) -> Result<Option<usize>, Fault> {
-        let (start, scanned) = self.text.start(self.length, position);
-        budget::spend_count(scanned)?;
-        Ok(start)
+    pub(crate) fn start(&self, position: usize) -> Option<usize> {
+        self.text.start(self.length, position)
     }
 }
 
@@ -679,7 +669,6 @@ impl Stamped<Text> {
         if self.contents.borrow().wants_index()
             && let Ok(mut contents) = self.contents.try_borrow_mut()
         {
-            budget::charge_count(contents.len());
             contents.find();
         }
         let text = self.contents.borrow();
@@ -781,10 +770,6 @@ impl Contents for Text {
 
     fn emptied(&self) -> Self {
         Self::default()
-    }
-
-    fn copy_cost(&self) -> usize {
-        self.len()
     }
 
     fn version<'a>(newest: &Self, undos: impl Iterator<Item = &'a Undo>) -> Self {

@@ -195,7 +195,6 @@ impl Interpreter {
         debugging.on
             && !error.debugged
             && error.exit_status().is_none()
-            && error.kind() != ErrorKind::Budget
             && (error.kind() == ErrorKind::Stopped || !caught)
     }
 

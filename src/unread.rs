@@ -1,11 +1,9 @@
 use std::collections::HashMap;
 use std::mem;
-use std::sync::Arc;
 use std::time::Instant;
 
 use crate::Interpreter;
 use crate::analyzer::Analyzer;
-use crate::budget::{Budget, Spending};
 use crate::error::{CORE_SOURCE, Position};
 use crate::made;
 use crate::modules::{self, CORE};
@@ -72,7 +70,7 @@ impl Interpreter {
         let (above, raised) = self.machine.above();
         let mut machine = mem::replace(&mut self.machine, above);
         let unit = mem::take(&mut self.unit);
-        let budget = mem::replace(&mut self.budget, Budget::new(Arc::default()));
+        let stop = mem::take(&mut self.stop);
         let depths = (mem::replace(&mut self.depth_limit, DEPTH), mem::replace(&mut self.fast_depth, DEPTH));
         let (carried, numbered) = (self.carried.take(), self.symbols.renumber(HashMap::new()));
         let (disassembly, profile, sticking) = (self.disassembly.take(), self.profile.take(), self.sticking.take());
@@ -83,7 +81,7 @@ impl Interpreter {
         (self.depth_limit, self.fast_depth) = depths;
         mem::swap(&mut self.machine, &mut machine);
         self.machine.back(machine, raised);
-        (self.unit, self.budget) = (unit, budget);
+        (self.unit, self.stop) = (unit, stop);
         made::restore(counts);
         if let Some(profile) = &mut self.profile {
             profile.leave_out(started.elapsed());
@@ -91,7 +89,6 @@ impl Interpreter {
     }
 
     fn define_core(&mut self, Unread { at, line, .. }: Unread) {
-        let _spending = Spending::new(&self.budget);
         let _viewing = Viewing::new(Some(self.view(CORE_SOURCE)));
         let mut reader = Reader::starting(&core()[at..], Position { source: CORE_SOURCE, line, column: 1 });
         let form = reader.form(&mut self.symbols, &self.modules).expect("core reads");

@@ -42,7 +42,7 @@ fn a_cycle_the_host_holds_survives_each_call_until_the_host_lets_it_go() {
 }
 
 #[test]
-fn a_cycle_waits_for_steps_in_proportion_to_what_the_script_keeps() {
+fn a_cycle_waits_for_values_made_in_proportion_to_what_the_script_keeps() {
     let cycle = "(let ((f 1)) (set f (fn () (list f held))) 1)";
     for state in [
         "(collect (range 1 1000))",
@@ -56,10 +56,10 @@ fn a_cycle_waits_for_steps_in_proportion_to_what_the_script_keeps() {
             interpreter.load(cycle).unwrap();
             assert_eq!(Rc::strong_count(&held), 2 + waiting, "{state}");
         }
-        interpreter.load("(for (i 20_000) ())").unwrap();
+        interpreter.load("(for (i 20_000) (list i))").unwrap();
         assert_eq!(Rc::strong_count(&held), 2, "{state}");
         interpreter.load("(keep ())").unwrap();
-        interpreter.load("(for (i 20_000) ())").unwrap();
+        interpreter.load("(for (i 20_000) (list i))").unwrap();
         interpreter.load(cycle).unwrap();
         assert_eq!(Rc::strong_count(&held), 2, "{state}");
     }

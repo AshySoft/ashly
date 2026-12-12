@@ -2,7 +2,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::budget;
 use crate::error::Fault;
 use crate::numbers::float;
 use crate::printer::culprit;
@@ -24,9 +23,7 @@ pub(crate) fn sleep(duration: Duration, stop: &AtomicBool) -> Result<(), Fault> 
         if stop.swap(false, Ordering::Relaxed) {
             return Err(Fault::Stopped);
         }
-        budget::waited()?;
         let Some(left) = duration.checked_sub(start.elapsed()).filter(|left| !left.is_zero()) else { return Ok(()) };
-        let piece = budget::time_left().map_or(left, |until| left.min(until));
-        thread::sleep(piece.min(STEP));
+        thread::sleep(left.min(STEP));
     }
 }

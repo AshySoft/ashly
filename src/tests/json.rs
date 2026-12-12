@@ -288,3 +288,8 @@ fn json_lines_read_from_a_stream_of_lines() {
         "({\"n\" 1} {\"n\" 2})"
     );
 }
+
+#[test]
+fn an_indent_too_wide_to_hold_is_a_string_too_long() {
+    assert_eq!(json("(json:string [[1]] :indent int64-max)"), "2:1: string too long");
+}

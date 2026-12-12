@@ -3,7 +3,6 @@ use std::iter;
 use multiversion::multiversion;
 
 use crate::analyzer::items;
-use crate::budget;
 use crate::builtins::{Builtin, Lanes, OPERAND, Operator, compute, float_step};
 use crate::error::Fault;
 use crate::numbers::{Precision, float, number, precision, single, step, word};
@@ -17,7 +16,6 @@ pub(crate) fn arithmetic(operator: Operator, name: &Symbol, arguments: &[Value])
         return Err(Fault::NotANumber(culprit(other)));
     }
     let length = length(arguments)?;
-    budget::spend_count(length.saturating_mul(arguments.len()))?;
     let identity = (arguments.len() < 2).then_some(Value::Integer(operator.identity()));
     let operands: Vec<&Value> = identity.iter().chain(arguments).collect();
     let kind = widest(arguments);
@@ -49,7 +47,6 @@ pub(crate) fn each(
         return Err(Fault::NotANumber(culprit(records)));
     }
     let length = length(arguments)?;
-    budget::spend_count(length.saturating_mul(arguments.len()))?;
     let element = element(lanes, arguments);
     let mut row = arguments.to_vec();
     if length == 0 {

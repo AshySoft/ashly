@@ -3,7 +3,6 @@ use std::rc::Rc;
 use std::{array, mem};
 
 use crate::analyzer::items;
-use crate::budget;
 use crate::builtins::{Range, equal};
 use crate::error::Fault;
 use crate::made::{Made, made};
@@ -37,17 +36,16 @@ impl Walk {
         Self { place: count(range) }
     }
 
-    pub(crate) fn next(&mut self) -> Result<Option<Value>, Fault> {
-        budget::tick()?;
-        Ok(advance(&mut self.place))
+    pub(crate) fn next(&mut self) -> Option<Value> {
+        advance(&mut self.place)
     }
 
-    pub(crate) fn rest(mut self) -> Result<Vec<Value>, Fault> {
+    pub(crate) fn rest(mut self) -> Vec<Value> {
         let mut items = Vec::new();
-        while let Some(item) = self.next()? {
+        while let Some(item) = self.next() {
             items.push(item);
         }
-        Ok(items)
+        items
     }
 }
 
@@ -245,7 +243,7 @@ pub(crate) fn zip(walked: &[Value]) -> Result<Value, Fault> {
     let mut rows = Vec::new();
     loop {
         let mut row = Vec::with_capacity(others.len() + 1);
-        let Some(value) = first.next()? else { return Ok(Value::listed(rows)) };
+        let Some(value) = first.next() else { return Ok(Value::listed(rows)) };
         row.push(value);
         for place in &mut others {
             let Some(value) = advance(place) else { return Ok(Value::listed(rows)) };
@@ -258,7 +256,7 @@ pub(crate) fn zip(walked: &[Value]) -> Result<Value, Fault> {
 pub(crate) fn partition(series: &Value, count: usize, even: bool) -> Result<Value, Fault> {
     let mut walk = Walk::of(series.clone())?;
     let (mut groups, mut group) = (Vec::new(), Vec::new());
-    while let Some(item) = walk.next()? {
+    while let Some(item) = walk.next() {
         group.push(item);
         if group.len() == count {
             groups.push(gather(series, &group)?);
@@ -284,9 +282,9 @@ pub(crate) fn opened(item: &Value) -> Result<Value, Fault> {
 pub(crate) fn chain(series: &Value) -> Result<Value, Fault> {
     let mut walk = Walk::of(series.clone())?;
     let mut chained = Vec::new();
-    while let Some(item) = walk.next()? {
+    while let Some(item) = walk.next() {
         let mut inside = Walk::of(opened(&item)?)?;
-        while let Some(item) = inside.next()? {
+        while let Some(item) = inside.next() {
             chained.push(item);
         }
     }
@@ -297,10 +295,9 @@ pub(crate) fn flatten(series: &Value) -> Result<Value, Fault> {
     let mut walk = Walk::of(series.clone())?;
     let mut flat = Vec::new();
     let mut pending = Vec::new();
-    while let Some(item) = walk.next()? {
+    while let Some(item) = walk.next() {
         pending.push(item);
         while let Some(value) = pending.pop() {
-            budget::tick()?;
             match value {
                 Value::Cons(cell) => pending.extend([cell.rest.clone(), cell.first.clone()]),
                 Value::Empty => {}
@@ -318,7 +315,6 @@ pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Fau
             let mut rest = series;
             for _ in 0..from {
                 let Value::Cons(cell) = rest else { break };
-                budget::tick()?;
                 rest = &cell.rest;
             }
             if to == usize::MAX {
@@ -328,9 +324,8 @@ pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Fau
         }
         Value::String(stamp, text) => {
             let places = text.places(*stamp);
-            let Some(start) = places.start(from)? else { return Ok(Value::string("")) };
-            let end = places.start(from.saturating_add(length))?.unwrap_or(places.text().len());
-            budget::spend_count(end - start)?;
+            let Some(start) = places.start(from) else { return Ok(Value::string("")) };
+            let end = places.start(from.saturating_add(length)).unwrap_or(places.text().len());
             Ok(Value::string(&places.text()[start..end]))
         }
         Value::Vector(stamp, vector) if from == 0 && to >= vector.at(*stamp).length() => Ok(series.clone()),
@@ -338,7 +333,6 @@ pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Fau
             let vector = vector.at(*stamp);
             let to = to.min(vector.length());
             let from = from.min(to);
-            budget::spend_count(to - from)?;
             Ok(Value::vector(vector.sliced(from, to)))
         }
         _ => {
@@ -346,7 +340,7 @@ pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Fau
             let mut kept = Vec::new();
             let mut at = 0;
             while at < from.saturating_add(length)
-                && let Some(item) = walk.next()?
+                && let Some(item) = walk.next()
             {
                 if at >= from {
                     kept.push(item);
@@ -386,7 +380,7 @@ pub(crate) fn mismatch(left: &Value, right: &Value) -> Result<Value, Fault> {
     let (mut left, mut right) = (Walk::of(sequence(left)?)?, Walk::of(sequence(right)?)?);
     let mut at = 0;
     loop {
-        match (left.next()?, right.next()?) {
+        match (left.next(), right.next()) {
             (None, None) => return Ok(Value::False),
             (Some(left), Some(right)) if equal(&left, &right) => at += 1,
             _ => return Ok(Value::Integer(at)),
@@ -397,7 +391,6 @@ pub(crate) fn mismatch(left: &Value, right: &Value) -> Result<Value, Fault> {
 pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, Fault> {
     if let (Value::String(text_stamp, text), Value::String(part_stamp, part)) = (series, part) {
         let (text, part) = (text.text(*text_stamp), part.text(*part_stamp));
-        budget::spend_count(text.len().saturating_add(part.len()))?;
         let before = text.find(&*part).map(|end| text[..end].chars().count());
         return Ok(before.map_or(Value::False, position));
     }
@@ -406,12 +399,11 @@ pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, Fault> {
     let mut found = VecDeque::with_capacity(part.len());
     let mut at = 0;
     while found.len() < part.len() || !found.iter().zip(&part).all(|(item, other)| equal(item, other)) {
-        budget::spend_count(part.len())?;
         if found.len() == part.len() {
             found.pop_front();
             at += 1;
         }
-        let Some(item) = walk.next()? else { return Ok(Value::False) };
+        let Some(item) = walk.next() else { return Ok(Value::False) };
         found.push_back(item);
     }
     Ok(Value::Integer(at))
@@ -424,9 +416,7 @@ pub(crate) fn replace(series: &Value, part: &Value, new: &Value) -> Result<Value
     {
         let (text, part, new) = (text.text(*text_stamp), part.text(*part_stamp), new.text(*new_stamp));
         let part = Some(&*part).filter(|part| !part.is_empty()).ok_or_else(nothing)?;
-        budget::spend_count(text.len())?;
         let replaced = text.replace(part, &new);
-        budget::spend_count(replaced.len())?;
         return Ok(Value::string(replaced));
     }
     let (walked, sought, put) = (all(series)?, all(part)?, all(new)?);
@@ -436,7 +426,6 @@ pub(crate) fn replace(series: &Value, part: &Value, new: &Value) -> Result<Value
     let mut replaced = Vec::with_capacity(walked.len());
     let mut left = walked.as_slice();
     while let [first, rest @ ..] = left {
-        budget::spend_count(sought.len())?;
         if left.len() >= sought.len() && left.iter().zip(&sought).all(|(item, other)| equal(item, other)) {
             replaced.extend_from_slice(&put);
             left = &left[sought.len()..];
@@ -449,7 +438,7 @@ pub(crate) fn replace(series: &Value, part: &Value, new: &Value) -> Result<Value
 }
 
 fn all(series: &Value) -> Result<Vec<Value>, Fault> {
-    Walk::of(sequence(series)?)?.rest()
+    Ok(Walk::of(sequence(series)?)?.rest())
 }
 
 fn position(at: usize) -> Value {
@@ -466,14 +455,14 @@ fn size(count: i64) -> usize {
 
 fn length(series: &Value) -> Result<usize, Fault> {
     Ok(match series {
-        Value::String(stamp, text) => text.places(*stamp).count()?,
+        Value::String(stamp, text) => text.places(*stamp).count(),
         Value::Table(stamp, table) | Value::Set(stamp, table) => table.at(*stamp).length(),
         Value::Vector(stamp, vector) => vector.at(*stamp).length(),
         Value::Cons(_) | Value::Empty => items(series).count(),
         _ => {
             let mut walk = Walk::of(series.clone())?;
             let mut counted = 0;
-            while walk.next()?.is_some() {
+            while walk.next().is_some() {
                 counted += 1;
             }
             counted

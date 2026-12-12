@@ -4,7 +4,6 @@ use std::rc::Rc;
 use std::{iter, mem};
 
 use crate::Interpreter;
-use crate::budget;
 use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, Fault, Position, home, is_core};
 use crate::files::wanted;
@@ -479,7 +478,6 @@ impl<'a> Analyzer<'a> {
 
     fn unmarked(&mut self, form: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
         let at = self.place(form, at);
-        spent(at)?;
         let cell = match form {
             Value::Cons(cell) => cell,
             Value::Table(stamp, table) => return self.table(&table.at(*stamp), at),
@@ -626,7 +624,7 @@ impl<'a> Analyzer<'a> {
         self.descend(at)?;
         let arguments: Vec<&Value> = items(&cell.rest).collect();
         let mut trusted = HashSet::new();
-        reach(arguments.iter().copied(), &mut trusted, at)?;
+        reach(arguments.iter().copied(), &mut trusted);
         if let Some(outer) = self.trusted.last() {
             trusted.retain(|cell| outer.contains(cell));
         }
@@ -1584,7 +1582,6 @@ impl<'a> Analyzer<'a> {
 
     fn template(&mut self, template: &Value, at: Position, level: usize, element: bool) -> Analysis<Template> {
         let at = self.place(template, at);
-        spent(at)?;
         let (cell, splice) = match template {
             Value::Cons(cell) if marker(cell).is_some() => return fail(Fault::QuotedMarker(culprit(template)), at),
             Value::Cons(cell) => return self.template_list(cell, at, level),
@@ -1718,7 +1715,6 @@ impl<'a> Analyzer<'a> {
     }
 
     fn target(&mut self, parameter: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Target> {
-        spent(at)?;
         if let Value::Table(stamp, table) = parameter {
             return self.table_pattern(&table.at(*stamp), at, names);
         }
@@ -1874,11 +1870,8 @@ fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
     let mut pending = vec![(datum.clone(), at)];
     let mut walked = HashSet::new();
     while let Some((value, at)) = pending.pop() {
-        if let Some(held) = held(&value) {
-            if !walked.insert(held) {
-                continue;
-            }
-            spent(at)?;
+        if held(&value).is_some_and(|held| !walked.insert(held)) {
+            continue;
         }
         match &value {
             Value::Cons(cell) if marker(cell).is_some() => {
@@ -1907,10 +1900,6 @@ fn held(value: &Value) -> Option<(*const (), u32)> {
     }
 }
 
-fn spent(at: Position) -> Analysis<()> {
-    budget::spend(1).map_err(|fault| Box::new(fault.at(at)))
-}
-
 fn written(list: &Value) -> Option<Vec<&Value>> {
     elements(list)
 }
@@ -1923,27 +1912,20 @@ pub(crate) fn items(list: &Value) -> impl Iterator<Item = &Value> {
     let mut rest = list;
     iter::from_fn(move || {
         let Value::Cons(cell) = rest else { return None };
-        budget::charge(1);
         rest = &cell.rest;
         Some(&cell.first)
     })
 }
 
-fn reach<'a>(
-    roots: impl IntoIterator<Item = &'a Value>,
-    reached: &mut HashSet<*const ()>,
-    at: Position,
-) -> Analysis<()> {
+fn reach<'a>(roots: impl IntoIterator<Item = &'a Value>, reached: &mut HashSet<*const ()>) {
     let mut pending: Vec<Value> = roots.into_iter().cloned().collect();
     while let Some(value) = pending.pop() {
         if let Some((place, _)) = held(&value)
             && reached.insert(place)
         {
-            spent(at)?;
             pending.extend(parts_of(&value));
         }
     }
-    Ok(())
 }
 
 fn parts_of(value: &Value) -> Vec<Value> {
@@ -2079,7 +2061,6 @@ fn checked(expansion: &Value, trusted: &HashSet<*const ()>) -> Result<(), Fault>
             && !trusted.contains(&place)
             && seen.insert(place)
         {
-            budget::spend(1)?;
             pending.extend(parts_of(&value));
         }
     }

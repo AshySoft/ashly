@@ -338,3 +338,10 @@ fn a_cycle_through_a_comma_in_a_set_is_freed_when_its_call_returns() {
     interpreter.load("(let ((kept held) (b 1)) (set b `(x `#{,,(fn () (list b kept))})) 1)").unwrap();
     assert_eq!(Rc::strong_count(&held), 2);
 }
+
+#[test]
+fn only_finds_each_value_by_its_hash_and_a_set_is_a_subset_of_itself() {
+    let kept = "(let ((s (collect 200_000 :as #{})) (k (collect (range 0 200_000 :by 10)))) (length (only s k...)))";
+    assert_eq!(load(kept), "20_000");
+    each(&[("(only #{1 2 3} 3.0 1)", "#{1 3}"), ("(let ((s (collect 10 :as #{}))) (subset? s s))", "true")]);
+}

@@ -1,6 +1,5 @@
 use std::rc::Rc;
 
-use crate::builtins::equal_atoms;
 use crate::error::Fault;
 use crate::made::Made;
 use crate::mappings::changed;
@@ -47,7 +46,8 @@ pub(crate) fn add_all(stamp: &mut u32, set: &mut Set, members: &[Value]) -> Resu
 
 pub(crate) fn unite(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Result<(), Fault> {
     let others = all(others)?;
-    let mut set = changed(stamp, set, others.iter().map(|other| other.length()).sum(), Made::Set);
+    let added = others.iter().map(|other| other.length()).sum();
+    let mut set = changed(stamp, set, added, Made::Set);
     for other in others {
         for member in other.keys() {
             set.add(member.clone())?;
@@ -75,8 +75,9 @@ pub(crate) fn subtract(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Resu
     if others.is_empty() {
         return Ok(());
     }
-    let dropped = others.iter().map(|other| other.length()).sum();
-    if dropped < set.at(*stamp).length() {
+    let dropped: usize = others.iter().map(|other| other.length()).sum();
+    let length = set.at(*stamp).length();
+    if dropped < length {
         let mut set = changed(stamp, set, dropped, Made::Set);
         return others.iter().flat_map(|other| other.keys()).try_for_each(|member| set.remove(member));
     }
@@ -95,7 +96,8 @@ pub(crate) fn drop_members(stamp: &mut u32, set: &mut Set, members: &[Value]) ->
 
 pub(crate) fn keep_members(stamp: &mut u32, set: &mut Set, members: &[Value]) -> Result<(), Fault> {
     check(members)?;
-    changed(stamp, set, 0, Made::Set).retain(|member| members.iter().any(|kept| equal_atoms(kept, member)));
+    let kept = set.at(*stamp).only(members)?;
+    *Stamped::changed_by(stamp, set, |_| Table::default(), Made::Set) = kept;
     Ok(())
 }
 
@@ -111,8 +113,16 @@ pub(crate) fn changing(
 }
 
 pub(crate) fn is_subset(set: &Value, other: &Value) -> Result<bool, Fault> {
+    if let (Value::Set(stamp, held), Value::Set(other_stamp, other_held)) = (set, other)
+        && Stamped::same(*stamp, held, *other_stamp, other_held)
+    {
+        return Ok(true);
+    }
     let (set, other) = (of(set)?, of(other)?);
-    Ok(set.length() <= other.length() && set.keys().all(|member| other.holds(member).unwrap_or(false)))
+    if set.length() > other.length() {
+        return Ok(false);
+    }
+    Ok(set.keys().all(|member| other.holds(member).unwrap_or(false)))
 }
 
 fn all(others: &[Value]) -> Result<Vec<View<'_, Table>>, Fault> {

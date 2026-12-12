@@ -8,7 +8,6 @@ use std::{mem, ptr};
 
 use num_bigint::BigInt;
 
-use crate::budget;
 use crate::builtins::{Builtin, GROUPS, TYPES, WIDTHS};
 use crate::code::{Code, Env, Upvalue};
 use crate::error::{CORE_SOURCE, Position, home};
@@ -312,10 +311,7 @@ impl Value {
     }
 
     pub(crate) fn listed(values: impl IntoIterator<IntoIter: DoubleEndedIterator<Item = Value>>) -> Value {
-        values.into_iter().rfold(Value::Empty, |rest, first| {
-            budget::charge(1);
-            Value::cons(first, rest, None)
-        })
+        values.into_iter().rfold(Value::Empty, |rest, first| Value::cons(first, rest, None))
     }
 
     pub(crate) fn table(table: Table) -> Value {

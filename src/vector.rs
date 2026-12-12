@@ -5,7 +5,6 @@ use std::{iter, mem};
 
 use crate::analyzer::items;
 use crate::bits::unsigned;
-use crate::budget;
 use crate::builtins::{equal, natural};
 use crate::error::{Fault, Position};
 use crate::made::{self, Made};
@@ -471,7 +470,7 @@ impl<T: Unit, const N: usize> Tree<T, N> {
 }
 
 impl Tree<u8, LEAF> {
-    fn equals(&self, other: &Self, size: usize) -> bool {
+    fn equals(&self, other: &Self) -> bool {
         let (mut at, units) = (0, self.units());
         if units != other.units() {
             return false;
@@ -479,7 +478,7 @@ impl Tree<u8, LEAF> {
         while at < units {
             let (left, right) = (self.run(at), other.run(at));
             let count = left.len().min(right.len());
-            if !budget::going_for(count / size.max(1)) || !alike_bytes(&left[..count], &right[..count]) {
+            if !alike_bytes(&left[..count], &right[..count]) {
                 return false;
             }
             at += count;
@@ -835,7 +834,7 @@ impl Vector {
 
     pub(crate) fn slots(&self) -> Option<impl DoubleEndedIterator<Item = &Value>> {
         let Store::Values(tree) = &self.store else { return None };
-        Some(tree.chunks().flatten().inspect(|_| budget::charge(1)))
+        Some(tree.chunks().flatten())
     }
 
     pub(crate) fn push(&mut self, value: &Value) -> Result<(), Fault> {
@@ -928,12 +927,12 @@ impl Vector {
             chunks.flat_map(move |chunk| chunk.chunks_exact(element.bytes()).map(move |bytes| element.read(bytes)));
         let slots = self.slots().into_iter().flatten().cloned();
         let made = numbers.chain((0..records).map_while(|at| self.get(at)));
-        made.inspect(|_| budget::charge(1)).chain(slots)
+        made.chain(slots)
     }
 
     pub(crate) fn equals(&self, other: &Self) -> bool {
         if self.item == other.item && !self.is_any() {
-            return self.bytes_tree().equals(other.bytes_tree(), self.item.bytes());
+            return self.bytes_tree().equals(other.bytes_tree());
         }
         self.length() == other.length() && self.values().zip(other.values()).all(|(left, right)| equal(&left, &right))
     }
@@ -1122,7 +1121,6 @@ pub(crate) fn vector(name: &Value, elements: &Value, symbols: &Symbols) -> Resul
 pub(crate) fn filled(name: &Value, count: &Value, value: &Value, symbols: &Symbols) -> Result<Value, Fault> {
     let item = Item::of(name, symbols)?;
     let count = natural(count)?;
-    budget::spend_count(count)?;
     let vector = match item {
         Item::Any => Vector::repeated_value(value, count),
         item => {
@@ -1204,7 +1202,6 @@ fn put_elements(stamp: &mut u32, vector: &mut Rc<Stamped<Vector>>, index: &Value
     if other.length() > length - start {
         return Err(Fault::NoElement(culprit(grouped(length))));
     }
-    budget::spend_count(other.length())?;
     Stamped::changed(stamp, vector).put_all(start, other);
     Ok(())
 }

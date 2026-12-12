@@ -4,6 +4,7 @@ use std::rc::{Rc, Weak};
 
 use crate::Interpreter;
 use crate::code::{Cell, Code, Env, Upvalue};
+use crate::made;
 use crate::record::Record;
 use crate::stamps::{self, Candidate, Stamped};
 use crate::table::{Array, Body, Table};
@@ -11,7 +12,7 @@ use crate::value::{Cons, Function, Runs, Value};
 use crate::vector::{Node as Branch, SLOTS, Vector};
 
 const FEW: u64 = 64;
-const STEPS: u64 = 16;
+const MADE_PER_KEPT: u64 = 16;
 
 enum Node {
     Cell(Rc<Cell>),
@@ -156,7 +157,9 @@ impl Interpreter {
     }
 
     pub(crate) fn collect_when_due(&mut self) {
-        if self.kept <= FEW || self.budget.spent().get() >= self.kept.saturating_mul(STEPS) {
+        if self.kept <= FEW
+            || made::total().wrapping_sub(self.made_at_collection) >= self.kept.saturating_mul(MADE_PER_KEPT)
+        {
             self.collect_cycles();
         }
     }
@@ -210,7 +213,7 @@ impl Interpreter {
                 _ => {}
             }
         }
-        self.budget.spent().set(0);
+        self.made_at_collection = made::total();
         drop(graph);
         self.prune();
     }

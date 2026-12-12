@@ -49,24 +49,6 @@ fn a_string_read_by_position_keeps_its_places_as_append_adds_to_it() {
 }
 
 #[test]
-fn reading_a_string_by_position_costs_the_same_wherever_it_reads() {
-    let spent = |text: &str, near: bool, turns: u64| {
-        let (nth, from, take) = if near { (3, 2, 3) } else { (99_990, 99_990, -3) };
-        let reads = format!("(nth s {nth}) (slice s :from {from} :to {}) (take s {take}) (length s)", from + 3);
-        let mut interpreter = interpreter();
-        interpreter.set_steps(Some(u64::MAX));
-        interpreter.load(&format!("(let ((s {text})) (for (i {turns}) {reads}))")).unwrap();
-        u64::MAX - interpreter.steps_left().unwrap()
-    };
-    let reads = |text: &str, near: bool| spent(text, near, 400) - spent(text, near, 200);
-    let ascii = "(pad \"\" :start 100_000 :with \"a\")";
-    assert_eq!(reads(ascii, true), reads(ascii, false));
-    let other = "(pad \"x\" :start 100_000 :with \"é\")";
-    let (near, far) = (reads(other, true), reads(other, false));
-    assert!(near.max(far) < 200 * 1000, "{near} {far}");
-}
-
-#[test]
 fn nth_gives_the_one_string_kept_for_a_character_below_128() {
     let mut interpreter = interpreter();
     let read = interpreter.load("(nth \"naïve elf\" 1)").map(HostValue::into_value).unwrap();

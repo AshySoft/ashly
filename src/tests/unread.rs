@@ -22,17 +22,6 @@ fn every_form_of_cores_text_starts_a_line_and_is_read_at_its_first_use_or_all_at
 }
 
 #[test]
-fn a_first_use_of_cores_functions_and_macros_spends_the_steps_of_a_second() {
-    let mut interpreter = interpreter();
-    let mut spent = || {
-        interpreter.set_steps(Some(1_000_000));
-        assert_eq!(shown(interpreter.load(USED)), "((1 2) 3 whole)");
-        interpreter.steps_left()
-    };
-    assert_eq!(spent(), spent());
-}
-
-#[test]
 fn a_first_use_lists_none_of_cores_code_and_profiles_none_of_the_values_its_compiling_makes() {
     let mut interpreter = interpreter();
     let listed = Rc::new(RefCell::new(String::new()));

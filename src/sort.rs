@@ -2,7 +2,6 @@ use std::cell::RefCell;
 use std::cmp::Ordering;
 
 use crate::analyzer::items;
-use crate::budget;
 use crate::builtins::Comparison;
 use crate::error::Fault;
 use crate::mappings::gather;
@@ -26,14 +25,13 @@ enum Kind {
 }
 
 pub(crate) fn sort(series: &Value, keys: &Value, reverse: bool) -> Result<Value, Fault> {
-    let unsorted = Walk::of(series.clone())?.rest()?;
+    let unsorted = Walk::of(series.clone())?.rest();
     let keys: Vec<(&Value, usize)> =
         if matches!(keys, Value::False) { unsorted.iter().zip(0..).collect() } else { items(keys).zip(0..).collect() };
     check(keys.iter().map(|&(key, _)| key))?;
     let odd = RefCell::new(None);
     let order = arranged(keys, &mut |(one, _), (other, _)| {
         let (left, right) = if reverse { (other, one) } else { (one, other) };
-        budget::tick()?;
         Ok(contrast(left, right, &odd).is_lt())
     })?;
     match odd.into_inner() {
@@ -273,13 +271,13 @@ fn kind(value: &Value) -> Kind {
 type Odd = RefCell<Option<Culprit>>;
 
 fn compare(left: &Value, right: &Value, odd: &Odd) -> Ordering {
-    if budget::going() { contrast(left, right, odd) } else { Ordering::Equal }
+    contrast(left, right, odd)
 }
 
 fn contrast(mut left: &Value, mut right: &Value, odd: &Odd) -> Ordering {
     let (Value::Cons(_), Value::Cons(_)) = (left, right) else { return compare_ends(left, right, odd) };
     let mut pending = Vec::new();
-    while budget::going() {
+    loop {
         if let (Value::Cons(one), Value::Cons(other)) = (left, right) {
             pending.push((&one.rest, &other.rest));
             (left, right) = (&one.first, &other.first);
@@ -303,7 +301,6 @@ fn compare_ends(left: &Value, right: &Value, odd: &Odd) -> Ordering {
         (Value::Cons(_), Value::Empty) => Ordering::Greater,
         (Value::String(left_stamp, left), Value::String(right_stamp, right)) => {
             let (left, right) = (left.text(*left_stamp), right.text(*right_stamp));
-            budget::charge_count(left.len().min(right.len()));
             left.cmp(&right)
         }
         (Value::Symbol(left), Value::Symbol(right)) | (Value::Keyword(left), Value::Keyword(right)) => {

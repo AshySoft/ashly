@@ -130,7 +130,7 @@ fn prints_and_errors_sent_to_one_file_stand_in_the_order_they_were_made() {
 fn what_is_printed_reaches_a_pipe_while_the_script_runs_on() {
     let started = std::time::Instant::now();
     let mut running = Command::new(ASHLY)
-        .args(["--timeout", "10", "-e", "(print 1) (print 2) (print 3) (while true ())"])
+        .args(["-e", "(print 1) (print 2) (print 3) (while true ())"])
         .stdout(Stdio::piped())
         .spawn()
         .expect("ashly runs");

@@ -1,10 +1,9 @@
-use std::cell::{Cell, Ref};
+use std::cell::Ref;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use fancy_regex::{Captures, CompileError, Error as Refusal, Expr, Regex, RegexBuilder, RuntimeError};
 
-use crate::budget;
 use crate::error::Fault;
 use crate::printer::culprit;
 use crate::table::Table;
@@ -12,10 +11,6 @@ use crate::value::{Symbols, Value};
 
 const KEPT: usize = 64;
 const BACKTRACK_LIMIT: usize = 10_000_000;
-
-thread_local! {
-    static STOPPED: Cell<Option<Fault>> = const { Cell::new(None) };
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Scan {
@@ -51,7 +46,6 @@ impl Patterns {
                 let regex = self.compiled(pattern)?;
                 let (mut byte, mut character, mut matches) = (0, 0, Vec::new());
                 for captures in regex.captures_iter(&*text) {
-                    budget::check()?;
                     let captures = captures.map_err(|refusal| refused(&refusal, pattern))?;
                     let whole = captures.get(0).expect("a match has its whole text");
                     let start = character + text[byte..whole.start()].chars().count();
@@ -64,7 +58,6 @@ impl Patterns {
                 let text = text_of(text)?;
                 let regex = self.compiled(pattern)?;
                 let parts = regex.split(&text).map(|part| {
-                    budget::check()?;
                     part.map(|part| Value::string(part.to_owned())).map_err(|refusal| refused(&refusal, pattern))
                 });
                 Ok(Value::listed(parts.collect::<Result<Vec<_>, _>>()?))
@@ -89,7 +82,6 @@ impl Patterns {
             checked(&text).map_err(|reason| Fault::NotAPattern(culprit(pattern), reason))?;
             let regex = RegexBuilder::new(&text)
                 .backtrack_limit(BACKTRACK_LIMIT)
-                .stops(stopping)
                 .build()
                 .map_err(|refusal| refused(&refusal, pattern))?;
             if self.order.len() == KEPT
@@ -171,18 +163,9 @@ fn matched(captures: &Captures<str>, start: usize, symbols: &mut Symbols) -> Val
     Value::table(table)
 }
 
-fn stopping(ran: usize) -> bool {
-    let spent = budget::spend_count(ran);
-    let stops = spent.is_err();
-    STOPPED.set(spent.err());
-    stops
-}
-
 fn refused(refusal: &Refusal, pattern: &Value) -> Fault {
-    match refusal {
-        Refusal::RuntimeError(RuntimeError::BacktrackLimitExceeded) => return Fault::Backtracks(culprit(pattern)),
-        Refusal::RuntimeError(RuntimeError::Stopped) => return STOPPED.take().unwrap_or(Fault::Stopped),
-        _ => {}
+    if let Refusal::RuntimeError(RuntimeError::BacktrackLimitExceeded) = refusal {
+        return Fault::Backtracks(culprit(pattern));
     }
     let reason = match refusal {
         Refusal::ParseError(_, parse) => parse.to_string(),

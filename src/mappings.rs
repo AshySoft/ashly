@@ -4,7 +4,6 @@ use std::iter;
 use std::rc::Rc;
 
 use crate::analyzer::items;
-use crate::budget;
 use crate::builtins::equal_to;
 use crate::error::Fault;
 use crate::made::Made;
@@ -50,8 +49,8 @@ fn listed<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a Value>, Faul
         return Err(Fault::NotKeyed(culprit(mapping)));
     }
     let (same, paired) = (equal_to(key), paired(mapping));
-    let (mut rest, mut passed) = (mapping, 0);
-    let found = loop {
+    let mut rest = mapping;
+    loop {
         let Value::Cons(cell) = rest else { break Ok(None) };
         let (held, value, after) = if paired {
             let Some((held, value)) = halves(&cell.first) else {
@@ -64,14 +63,11 @@ fn listed<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a Value>, Faul
         } else {
             break Err(Fault::NotAKey(culprit(&cell.first)));
         };
-        passed += 1;
         if same(held) {
             break Ok(Some(value));
         }
         rest = after;
-    };
-    budget::charge(passed * if paired { 3 } else { 2 });
-    found
+    }
 }
 
 pub(crate) fn get(mapping: &Value, key: &Value) -> Result<Value, Fault> {
@@ -136,7 +132,6 @@ fn associations(list: &Value, paired: bool) -> impl Iterator<Item = Result<Assoc
 }
 
 fn pair(list: &Value) -> Result<Association<'_>, Fault> {
-    budget::charge(2);
     halves(list).ok_or_else(|| Fault::NotAPair(culprit(list)))
 }
 
@@ -148,7 +143,6 @@ fn halves(list: &Value) -> Option<Association<'_>> {
 
 pub(crate) fn table(parts: &[Value]) -> Result<Value, Fault> {
     let (pairs, rest) = parts.as_chunks();
-    budget::spend_count(pairs.len())?;
     let mut table = Table::sized(pairs.len());
     for [key, value] in pairs {
         table.insert(key.clone(), value.clone())?;
@@ -187,7 +181,6 @@ pub(crate) fn put_key(
 pub(crate) fn take_all(stamp: &mut u32, table: &mut Rc<Stamped<Table>>, others: &[Value]) -> Result<(), Fault> {
     let others: Vec<View<Table>> = others.iter().map(of).collect::<Result<_, _>>()?;
     let taken = others.iter().map(|other| other.length()).sum();
-    budget::spend_count(taken)?;
     let mut table = changed(stamp, table, taken, Made::Table);
     for other in others {
         table.take(&other);
@@ -277,9 +270,6 @@ fn list(associations: &[Association<'_>], paired: bool) -> Value {
 }
 
 pub(crate) fn gather(given: &Value, series: &[Value]) -> Result<Value, Fault> {
-    if !given.is_list() {
-        budget::spend_count(series.len())?;
-    }
     Ok(match given {
         Value::Table(..) => {
             let mut table = Table::sized(series.len());

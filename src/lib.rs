@@ -1,7 +1,6 @@
 mod analyzer;
 mod append;
 mod bits;
-mod budget;
 mod builtins;
 mod bytes;
 mod change;
@@ -103,11 +102,9 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
 use std::{iter, mem};
 
 use analyzer::{Analyzer, IGNORED, Node, RESERVED};
-use budget::{Budget, Spending};
 use code::{Cell, Code, Names};
 use compiler::Compiler;
 use error::{ANONYMOUS, Fault, PROMPT};
@@ -146,12 +143,12 @@ pub struct Interpreter {
     unread: HashMap<Symbol, Unread, ByAddress>,
     candidates: HashMap<*const Cell, Weak<Cell>, ByAddress>,
     kept: u64,
+    made_at_collection: u64,
     modules: Vec<Module>,
     paths: Vec<Arc<str>>,
     machine: Machine,
     finished: Option<Value>,
     stop: Arc<AtomicBool>,
-    budget: Rc<Budget>,
     disassembly: Option<Output>,
     output: Option<Printed>,
     errors: Option<Printed>,
@@ -197,12 +194,12 @@ impl Interpreter {
             unread: HashMap::default(),
             candidates: HashMap::default(),
             kept: 0,
+            made_at_collection: 0,
             modules: Vec::new(),
             paths: Vec::new(),
             machine: Machine::default(),
             finished: None,
             stop: Arc::clone(&stop),
-            budget: Budget::new(Arc::clone(&stop)),
             disassembly: None,
             output: None,
             errors: None,
@@ -273,18 +270,6 @@ impl Interpreter {
 
     pub fn temporaries(&self) -> Temporaries {
         self.outside.temporaries.clone()
-    }
-
-    pub fn set_steps(&mut self, steps: Option<u64>) {
-        self.budget.set_steps(steps);
-    }
-
-    pub fn steps_left(&self) -> Option<u64> {
-        self.budget.steps_left()
-    }
-
-    pub fn set_deadline(&mut self, deadline: Option<Instant>) {
-        self.budget.set_deadline(deadline);
     }
 
     pub fn set_grants(&mut self, grants: &Grants) {
@@ -464,7 +449,6 @@ impl Interpreter {
     }
 
     fn load_unit(&mut self, mut reader: Reader, mut source: u32, depth: usize) -> Result<Value, Error> {
-        let _spending = Spending::new(&self.budget);
         let mut last = None;
         let recording = depth == 0 && self.entered.is_some() && !error::is_core(source);
         if recording {

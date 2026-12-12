@@ -94,13 +94,12 @@ pub enum ErrorKind {
     Definition,
     System,
     Stopped,
-    Budget,
     Form,
     Module,
     Read,
 }
 
-const KINDS: [(ErrorKind, &str); 19] = [
+const KINDS: [(ErrorKind, &str); 18] = [
     (ErrorKind::Error, "error"),
     (ErrorKind::Type, "type"),
     (ErrorKind::Value, "value"),
@@ -116,7 +115,6 @@ const KINDS: [(ErrorKind, &str); 19] = [
     (ErrorKind::Definition, "definition"),
     (ErrorKind::System, "system"),
     (ErrorKind::Stopped, "stopped"),
-    (ErrorKind::Budget, "budget"),
     (ErrorKind::Form, "form"),
     (ErrorKind::Module, "module"),
     (ErrorKind::Read, "read"),
@@ -135,14 +133,7 @@ impl ErrorKind {
     pub(crate) fn is_raised(self) -> bool {
         !matches!(
             self,
-            Self::Depth
-                | Self::Exited
-                | Self::Definition
-                | Self::Stopped
-                | Self::Budget
-                | Self::Form
-                | Self::Module
-                | Self::Read
+            Self::Depth | Self::Exited | Self::Definition | Self::Stopped | Self::Form | Self::Module | Self::Read
         )
     }
 }
@@ -286,8 +277,6 @@ pub(crate) enum Fault {
     RecursionTooDeep(usize),
     Stopped,
     StickerReached(usize),
-    OutOfSteps,
-    OutOfTime,
     BlockExited(Culprit),
     NotAFunction(Culprit),
     NotATable(Culprit),
@@ -627,7 +616,6 @@ impl Fault {
             | Self::ExitedWith(..)
             | Self::NoInput => ErrorKind::System,
             Self::Stopped | Self::StickerReached(_) | Self::Exit(_) => ErrorKind::Stopped,
-            Self::OutOfSteps | Self::OutOfTime => ErrorKind::Budget,
             Self::InField(fault, _) => fault.kind(),
             Self::Signaled(kind, ..) => *kind,
         }
@@ -934,8 +922,6 @@ impl Display for Fault {
             Self::RecursionTooDeep(limit) => write!(f, "recursion deeper than {}", grouped(*limit)),
             Self::Stopped => f.write_str("stopped"),
             Self::StickerReached(sticker) => write!(f, "sticker reached: {sticker}"),
-            Self::OutOfSteps => f.write_str("out of steps"),
-            Self::OutOfTime => f.write_str("out of time"),
             Self::Exit(status) => write!(f, "exited with status {status}"),
             Self::NoInput => f.write_str("no standard input"),
             Self::NotText(bytes) => write!(f, "not valid UTF-8: {bytes}"),

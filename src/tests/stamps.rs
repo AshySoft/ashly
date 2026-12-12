@@ -189,8 +189,8 @@ fn read_by_position(value: &Value, model: &str, random: &mut Random, step: usize
     let starts: Vec<usize> = model.char_indices().map(|(at, _)| at).chain([model.len()]).collect();
     let place = random.next(starts.len() + 3);
     let places = text.places(*stamp);
-    assert_eq!(places.count().unwrap(), starts.len() - 1, "step {step}");
-    assert_eq!(places.start(place).unwrap(), starts.get(place).copied(), "step {step}");
+    assert_eq!(places.count(), starts.len() - 1, "step {step}");
+    assert_eq!(places.start(place), starts.get(place).copied(), "step {step}");
     drop(places);
     let (from, to) = (place.min(starts.len() - 1), (place + random.next(70)).min(starts.len() - 1));
     let sliced = slice(value, place, place + to - from).unwrap();

@@ -2,9 +2,6 @@ use std::mem;
 
 use num_bigint::BigUint;
 
-use crate::budget;
-use crate::error::Fault;
-
 const LEADING: u32 = 60;
 
 struct Turns {
@@ -13,10 +10,9 @@ struct Turns {
     small: [u64; 2],
 }
 
-pub(crate) fn gcd(left: &BigUint, right: &BigUint) -> Result<BigUint, Fault> {
+pub(crate) fn gcd(left: &BigUint, right: &BigUint) -> BigUint {
     let [mut large, mut small] = [left.max(right), left.min(right)].map(BigUint::to_u64_digits);
     while small.len() > 1 {
-        budget::spend_count(large.len())?;
         let turns = turns(&large, &small);
         if turns.count == 0 {
             let rest = integer(&large) % integer(&small);
@@ -26,9 +22,9 @@ pub(crate) fn gcd(left: &BigUint, right: &BigUint) -> Result<BigUint, Fault> {
         }
     }
     let large = integer(&large);
-    let Some(&small) = small.first() else { return Ok(large) };
+    let Some(&small) = small.first() else { return large };
     let rest = large % small;
-    Ok(words(small, rest.iter_u64_digits().next().unwrap_or_default()).into())
+    words(small, rest.iter_u64_digits().next().unwrap_or_default()).into()
 }
 
 pub(crate) fn words(mut large: u64, mut small: u64) -> u64 {

@@ -1,7 +1,6 @@
 use std::rc::Rc;
 
 use crate::analyzer::items;
-use crate::budget;
 use crate::builtins::cell_of;
 use crate::error::Fault;
 use crate::made::Made;
@@ -56,11 +55,6 @@ fn append_numbers(
     }
     let part = |(at, value)| if is_spread(spread, at) { numbers(value, &item) } else { number(value, &item) };
     let parts: Vec<Part> = values.iter().enumerate().map(part).collect::<Result<_, _>>()?;
-    for part in &parts {
-        if let Part::Numbers(numbers) = part {
-            budget::spend_count(numbers.length())?;
-        }
-    }
     Stamped::grow(stamp, vector, &[], |vector| {
         for part in parts {
             match part {
@@ -79,13 +73,6 @@ fn append_values(
     spread: u32,
 ) -> Result<(), Fault> {
     unopened(values, spread)?;
-    for (at, value) in values.iter().enumerate() {
-        if let Some(other) = value.as_vector()
-            && is_spread(spread, at)
-        {
-            budget::spend_count(other.length())?;
-        }
-    }
     let mut added = Vec::new();
     for (at, value) in values.iter().enumerate() {
         match value {
@@ -157,7 +144,6 @@ fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<()
     }
     let mut end = list;
     while !matches!(end, Value::Empty) {
-        budget::tick()?;
         end = &mut cell_of(end).rest;
     }
     *end = added;

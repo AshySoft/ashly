@@ -574,7 +574,7 @@ fn gcd_of_large_integers_gives_what_remainders_alone_give() {
             while small != BigUint::ZERO {
                 (large, small) = (small.clone(), large % small);
             }
-            assert!(gcd(&one, &other).is_ok_and(|found| found == large), "{one} {other}");
+            assert_eq!(gcd(&one, &other), large, "{one} {other}");
         }
     }
 }

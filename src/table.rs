@@ -3,7 +3,6 @@ use std::{mem, slice};
 
 use num_bigint::Sign;
 
-use crate::budget;
 use crate::builtins::equal_atoms;
 use crate::error::{Fault, Position};
 use crate::hash::{self, mix};
@@ -362,7 +361,7 @@ impl<'a> Iterator for Entries<'a> {
     type Item = (&'a Value, &'a Value);
 
     fn next(&mut self) -> Option<Self::Item> {
-        let found = match self {
+        match self {
             Self::Flat(pairs) => pairs.next().map(|(key, value)| (key, value)),
             Self::Array(entries) => entries.find_map(|entry| entry.pair.as_ref()).map(|(key, value)| (key, value)),
             Self::Delta { ordered, at, added } => {
@@ -370,11 +369,7 @@ impl<'a> Iterator for Entries<'a> {
                 (*at, *added) = (next, later);
                 Some((key, value))
             }
-        };
-        if found.is_some() {
-            budget::charge(1);
         }
-        found
     }
 }
 
@@ -922,7 +917,6 @@ pub(crate) fn key_hash(key: &Value) -> u64 {
             if let Some(float) = exact(integer) {
                 return hash::number(2, float.to_bits());
             }
-            budget::charge(crate::numbers::words(integer));
             integer.iter_u64_digits().fold(hash::number(6, u64::from(integer.sign() == Sign::Minus)), mix)
         }
         Value::Float(float) => hashed(float.get()),
@@ -931,7 +925,6 @@ pub(crate) fn key_hash(key: &Value) -> u64 {
         Value::Keyword(symbol) => mix(4, symbol.address()),
         Value::String(stamp, string) => {
             let string = string.text(*stamp);
-            budget::charge_count(string.len());
             hash::text(string.as_bytes())
         }
         _ => 0,
@@ -953,9 +946,6 @@ pub(crate) fn contents(value: &Value) -> u64 {
     let mut hashed = 0;
     let mut pending = vec![value];
     while let Some(value) = pending.pop() {
-        if !budget::going() {
-            return hashed;
-        }
         let part = match value {
             Value::Cons(cell) => {
                 pending.extend([&cell.rest, &cell.first]);

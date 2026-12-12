@@ -65,6 +65,10 @@ pub(crate) fn counts() -> Counts {
     MADE.get()
 }
 
+pub(crate) fn total() -> u64 {
+    MADE.get().iter().map(|&count| u64::from(count)).sum()
+}
+
 pub(crate) fn restore(counts: Counts) {
     MADE.set(counts);
 }

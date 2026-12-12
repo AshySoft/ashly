@@ -19,7 +19,6 @@ use std::io::{self, BufRead, IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
 use std::{env, fs, panic, thread};
 
 use ashly::{ErrorKind, Grants, HostValue, Input, Interpreter, Shown, Temporaries};
@@ -59,10 +58,8 @@ const MODULE_PATH_SHORT: &str = "-M";
 const SCRIPT: &str = "--script";
 const SERVER: &str = "--server";
 const STACK: usize = 8 * 1024 * 1024;
-const STEPS: &str = "--steps";
 const TEST: &str = "test";
 const TEXT: &str = "-e";
-const TIMEOUT: &str = "--timeout";
 const VERSION: &str = "--version";
 const VARIABLE: &str = "ASHLY_MODULE_PATH";
 const USAGE: &str = "Usage:
@@ -84,8 +81,6 @@ const OPTIONS: &str = "Options:
   --core-frames                  List the frames inside core's own text in every error
   --profile                      Print each function's time and the values it made once ashly ends
   --flame <file>                 Write a flame graph of where the time went to <file>
-  --steps <count>                Give each file, -e text and entry <count> steps to run in
-  --timeout <seconds>            End each file, -e text and entry still running after <seconds>
   --grant-read <path>            Let the scripts read the file or directory <path> and below it
   --grant-write <path>           Let the scripts read and write <path> and below it
   --grant-net <host>[:<port>]    Let the scripts reach <host>, on <port> alone when one is given
@@ -98,8 +93,8 @@ const OPTIONS: &str = "Options:
   -- <argument>...               Pass the words after it to the scripts, which os:arguments gives
 
 Files and -e texts load in the order given, and --repl may stand anywhere among
-them. -M, --disassemble, --core-frames, --profile, --flame, --steps, --timeout
-and the --grant options come before the first of them. A script run as a
+them. -M, --disassemble, --core-frames, --profile, --flame and the --grant
+options come before the first of them. A script run as a
 program begins with the line
 #!/usr/bin/env -S ashly --script
 
@@ -144,7 +139,6 @@ struct Program {
     module_path: Option<PathBuf>,
     sources: Vec<Source>,
     arguments: Vec<OsString>,
-    budget: Budget,
     grants: Option<Grants>,
 }
 
@@ -188,32 +182,6 @@ impl Afterwards {
                 if status == ExitCode::SUCCESS { ExitCode::FAILURE } else { status }
             }
         }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Budget {
-    steps: Option<u64>,
-    timeout: Option<Duration>,
-}
-
-impl Budget {
-    pub(crate) fn given<T>(self, interpreter: &mut Interpreter, load: impl FnOnce(&mut Interpreter) -> T) -> T {
-        interpreter.set_steps(self.steps);
-        interpreter.set_deadline(self.timeout.and_then(|timeout| Instant::now().checked_add(timeout)));
-        let loaded = load(interpreter);
-        interpreter.set_steps(None);
-        interpreter.set_deadline(None);
-        loaded
-    }
-
-    #[cfg(test)]
-    pub(crate) fn of(steps: Option<u64>, timeout: Option<Duration>) -> Self {
-        Self { steps, timeout }
-    }
-
-    fn is_given(self) -> bool {
-        self.steps.is_some() || self.timeout.is_some()
     }
 }
 
@@ -362,9 +330,7 @@ fn converse(program: &Program, interpreter: &mut Interpreter) -> Result<String, 
         editing = Some(started);
     }
     let shows_values = !program.disassembles;
-    let budget = program.budget;
-    let mut console =
-        Console { input: StandardInput, output: Output, errors: Errors, prompts, shows_values, editing, budget };
+    let mut console = Console { input: StandardInput, output: Output, errors: Errors, prompts, shows_values, editing };
     match console.run(interpreter).map_err(|error| error.to_string())? {
         Some(status) => Err(Failure::Exit(status)),
         None => Ok(String::new()),
@@ -430,7 +396,6 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     }
     let (mut disassembles, mut core_frames, mut converses, mut serves, mut script) =
         (false, false, false, false, false);
-    let mut budget = Budget::default();
     let mut profiling = Profiling::default();
     let mut grants: Option<Grants> = None;
     let (mut named, mut given) = (None, Vec::new());
@@ -441,8 +406,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
     while let Some(word) = next()? {
         match word.as_str() {
             TEST if given.is_empty() => {
-                if disassembles || converses || serves || budget.is_given() || grants.is_some() || profiling.is_given()
-                {
+                if disassembles || converses || serves || grants.is_some() || profiling.is_given() {
                     return Err(usage("test takes only -M and --core-frames before it"));
                 }
                 let (mut names, mut paths) = (Vec::new(), Vec::new());
@@ -466,14 +430,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
             }
             LINT if given.is_empty() => {
                 let profiles = profiling.is_given();
-                if disassembles
-                    || core_frames
-                    || converses
-                    || serves
-                    || budget.is_given()
-                    || grants.is_some()
-                    || profiles
-                {
+                if disassembles || core_frames || converses || serves || grants.is_some() || profiles {
                     return Err(usage("lint takes only -M before it"));
                 }
                 let mut paths = Vec::new();
@@ -501,13 +458,12 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                     module_path,
                     sources,
                     arguments,
-                    budget,
                     grants,
                 };
                 return Ok(Command::Lint(program, testing::files(&paths)?));
             }
             FORMAT if given.is_empty() => {
-                let given = named.is_some() || budget.is_given() || grants.is_some() || profiling.is_given();
+                let given = named.is_some() || grants.is_some() || profiling.is_given();
                 if disassembles || core_frames || converses || serves || given {
                     return Err(usage("fmt takes no option before it"));
                 }
@@ -537,8 +493,8 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                 break;
             }
             HELP | HELP_SHORT => return Ok(Command::Help),
-            DISASSEMBLE | CORE_FRAMES | PROFILE | FLAME | MODULE_PATH | MODULE_PATH_SHORT | STEPS | TIMEOUT
-            | GRANT_READ | GRANT_WRITE | GRANT_NET | GRANT_RUN | GRANT_NOTHING
+            DISASSEMBLE | CORE_FRAMES | PROFILE | FLAME | MODULE_PATH | MODULE_PATH_SHORT | GRANT_READ
+            | GRANT_WRITE | GRANT_NET | GRANT_RUN | GRANT_NOTHING
                 if !given.is_empty() =>
             {
                 return Err(usage(&format!("{word} comes before the first file or -e")));
@@ -556,15 +512,6 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
             }
             GRANT_RUN => grants = Some(grants.take().unwrap_or_default().programs()),
             GRANT_NOTHING => grants = Some(grants.take().unwrap_or_default()),
-            STEPS => {
-                let count = next()?.as_deref().and_then(steps);
-                budget.steps = Some(count.ok_or_else(|| usage(&format!("{word} needs a whole number after it")))?);
-            }
-            TIMEOUT => {
-                let seconds = next()?.as_deref().and_then(seconds);
-                budget.timeout =
-                    Some(seconds.ok_or_else(|| usage(&format!("{word} needs a number of seconds after it")))?);
-            }
             DISASSEMBLE => disassembles = true,
             CORE_FRAMES => core_frames = true,
             PROFILE => profiling.report = true,
@@ -591,25 +538,12 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
         };
         let testing = Testing { names, files: testing::files(&paths)? };
         let (sources, mode) = (Vec::new(), Mode::Run);
-        let program = Program {
-            disassembles,
-            core_frames,
-            profiling,
-            script,
-            mode,
-            module_path,
-            sources,
-            arguments,
-            budget,
-            grants,
-        };
+        let program =
+            Program { disassembles, core_frames, profiling, script, mode, module_path, sources, arguments, grants };
         return Ok(Command::Test(program, testing));
     }
     if serves && converses {
         return Err(usage("--server and --repl cannot both be given"));
-    }
-    if serves && budget.is_given() {
-        return Err(usage("--server takes no --steps or --timeout, since the editor loads its texts"));
     }
     if serves && grants.is_some() {
         return Err(usage("--server takes no --grant option, since the editor loads its texts"));
@@ -657,7 +591,6 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
         module_path,
         sources,
         arguments,
-        budget,
         grants,
     }))
 }
@@ -681,21 +614,6 @@ fn host_and_port(word: &str) -> Option<(String, Option<u16>)> {
     (!host.is_empty()).then(|| (host.to_owned(), port))
 }
 
-fn steps(word: &str) -> Option<u64> {
-    let bytes = word.as_bytes();
-    let digits = bytes.first().is_some_and(u8::is_ascii_digit) && bytes.last().is_some_and(u8::is_ascii_digit);
-    let separated = bytes.iter().all(|&byte| byte.is_ascii_digit() || byte == b'_');
-    if !digits || !separated {
-        return None;
-    }
-    word.replace('_', "").parse().ok()
-}
-
-fn seconds(word: &str) -> Option<Duration> {
-    let seconds: f64 = word.parse().ok().filter(|_| word.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.'))?;
-    Duration::try_from_secs_f64(seconds).ok()
-}
-
 fn text(word: OsString) -> Result<String, String> {
     word.into_string().map_err(|word| format!("{}: not valid UTF-8", word.to_string_lossy()))
 }
@@ -708,10 +626,10 @@ fn slashed(path: &Path) -> String {
 fn load(interpreter: &mut Interpreter, program: &Program) -> Result<HostValue, Failure> {
     let nothing = HostValue::list([]).map_err(|error| error.to_string())?;
     program.sources.iter().try_fold(nothing, |_, Source { file, text }| {
-        let loaded = program.budget.given(interpreter, |interpreter| match file {
+        let loaded = match file {
             Some(file) => interpreter.load_file(file, text),
             None => interpreter.load(text),
-        });
+        };
         loaded.map_err(|error| match error.exit_status() {
             Some(status) => Failure::Exit(status),
             None if error.kind() == ErrorKind::Stopped => Failure::Interrupted(error.to_string()),
@@ -724,11 +642,10 @@ fn load(interpreter: &mut Interpreter, program: &Program) -> Result<HostValue, F
 mod tests {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
-    use std::time::Duration;
 
     use super::{
-        Budget, Command, DEPTH_LIMIT, Failure, Mode, PANICKED, Profiling, Program, Source, ends_on_panic, help,
-        host_and_port, interpreter, read, slashed, usage,
+        Command, DEPTH_LIMIT, Failure, Mode, PANICKED, Profiling, Program, Source, ends_on_panic, help, host_and_port,
+        interpreter, read, slashed, usage,
     };
 
     const FILES: &str = "src/tests/files";
@@ -748,7 +665,6 @@ mod tests {
             module_path: None,
             sources,
             arguments: Vec::new(),
-            budget: Budget::default(),
             grants: None,
         };
         run(&program)
@@ -766,7 +682,6 @@ mod tests {
             module_path: None,
             sources: Vec::new(),
             arguments: Vec::new(),
-            budget: Budget::default(),
             grants: None,
         }
     }
@@ -928,23 +843,6 @@ mod tests {
             (&["fmt", "--version"], "--version stands alone"),
             (&["--core-frames", "lint"], "lint takes only -M before it"),
             (&["lint", "-n", "a"], "unknown option: -n"),
-            (&["--steps"], "--steps needs a whole number after it"),
-            (&["--steps", "x", "-e", "1"], "--steps needs a whole number after it"),
-            (&["--steps", "-1", "-e", "1"], "--steps needs a whole number after it"),
-            (&["--steps", "_1", "-e", "1"], "--steps needs a whole number after it"),
-            (&["--timeout", "-e", "1"], "--timeout needs a number of seconds after it"),
-            (&["--timeout", "-0.5", "-e", "1"], "--timeout needs a number of seconds after it"),
-            (&["--timeout", "1e3", "-e", "1"], "--timeout needs a number of seconds after it"),
-            (&["-e", "1", "--steps", "5"], "--steps comes before the first file or -e"),
-            (&["-e", "1", "--timeout", "5"], "--timeout comes before the first file or -e"),
-            (&["--steps", "5", "--server"], "--server takes no --steps or --timeout, since the editor loads its texts"),
-            (
-                &["--timeout", "5", "--server"],
-                "--server takes no --steps or --timeout, since the editor loads its texts",
-            ),
-            (&["--steps", "5", "test"], "test takes only -M and --core-frames before it"),
-            (&["--timeout", "5", "lint"], "lint takes only -M before it"),
-            (&["--steps", "5", "fmt"], "fmt takes no option before it"),
             (&["--flame"], "--flame needs a file after it"),
             (&["--flame", "", "-e", "1"], "--flame needs a file after it"),
             (&["-e", "1", "--profile"], "--profile comes before the first file or -e"),
@@ -979,18 +877,6 @@ mod tests {
         ] {
             assert_eq!(ran(arguments), Err(usage(wrong)), "{arguments:?}");
         }
-    }
-
-    #[test]
-    fn steps_and_timeout_give_each_file_and_text_its_own_budget() {
-        assert_eq!(ran(&["--steps", "1_000", "-e", "(for (i 1_000_000) i)"]), Err("1:6: out of steps".to_owned()));
-        let each = ["--steps", "300", "-e", "(for (i 200) i) 1", "-e", "(for (i 200) i) 2"];
-        assert_eq!(ran(&each), Ok("2".to_owned()));
-        let spun = ran(&["--timeout", "0.05", "-e", "(fn spin () (spin)) (spin)"]);
-        assert!(spun.as_ref().is_err_and(|error| error.starts_with("1:13: out of time\n")), "{spun:?}");
-        assert_eq!(ran(&["--timeout", "10", "-e", "(for (i 1000) i) 3"]), Ok("3".to_owned()));
-        let read = program(["--steps", "7", "--timeout", "2.5", "-e", "1"].map(OsString::from).to_vec(), None);
-        assert_eq!(read.map(|program| program.budget), Ok(Budget::of(Some(7), Some(Duration::from_millis(2500)))));
     }
 
     #[test]

@@ -67,20 +67,17 @@ impl Text {
     }
 
     #[inline]
-    pub(crate) fn count(&self, length: usize) -> (usize, usize) {
+    pub(crate) fn count(&self, length: usize) -> usize {
         match self {
-            Self::Plain(string) => (string[..length].chars().count(), length),
+            Self::Plain(string) => string[..length].chars().count(),
             Self::Indexed(indexed) => indexed.count(length),
         }
     }
 
     #[inline]
-    pub(crate) fn start(&self, length: usize, position: usize) -> (Option<usize>, usize) {
+    pub(crate) fn start(&self, length: usize, position: usize) -> Option<usize> {
         match self {
-            Self::Plain(string) => {
-                let found = starts(&string[..length]).nth(position);
-                (found, found.unwrap_or(length))
-            }
+            Self::Plain(string) => starts(&string[..length]).nth(position),
             Self::Indexed(indexed) => indexed.start(length, position),
         }
     }
@@ -137,29 +134,28 @@ impl Indexed {
         }
     }
 
-    fn count(&self, length: usize) -> (usize, usize) {
+    fn count(&self, length: usize) -> usize {
         if self.is_ascii() {
-            return (length, 0);
+            return length;
         }
         let kept = self.marks.partition_point(|&mark| mark <= length);
         let start = if kept == 0 { 0 } else { self.marks[kept - 1] };
-        (kept * STRIDE + self.string[start..length].chars().count(), length - start)
+        kept * STRIDE + self.string[start..length].chars().count()
     }
 
-    fn start(&self, length: usize, position: usize) -> (Option<usize>, usize) {
+    fn start(&self, length: usize, position: usize) -> Option<usize> {
         if self.is_ascii() {
-            return ((position <= length).then_some(position), 0);
+            return (position <= length).then_some(position);
         }
         let kept = position / STRIDE;
         let start = match kept {
             0 => 0,
             _ => match self.marks.get(kept - 1) {
                 Some(&mark) if mark <= length => mark,
-                _ => return (None, 0),
+                _ => return None,
             },
         };
-        let found = starts(&self.string[start..length]).nth(position % STRIDE).map(|at| start + at);
-        (found, found.unwrap_or(length) - start)
+        starts(&self.string[start..length]).nth(position % STRIDE).map(|at| start + at)
     }
 }
 

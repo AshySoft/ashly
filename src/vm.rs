@@ -1,12 +1,11 @@
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{iter, mem};
 
 use crate::analyzer::items;
-use crate::budget::{self, Spending};
 use crate::builtins::{
     self, Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, same_strings, truth,
 };
@@ -626,13 +625,13 @@ impl Machine {
 
 impl Interpreter {
     pub(crate) fn run(&mut self, code: Rc<Code>) -> Result<Value, Error> {
-        let _spending = Spending::new(&self.budget);
         self.machine.cells.resize(code.cells, None);
         let ground = self.machine.stack.ground;
         self.machine.stack.ensure(ground, code.deepest);
         (self.machine.current.code, self.machine.current.base) = (code, ground);
         self.profile_begin();
-        let raised = budget::tick().err().map(|fault| self.exhausted(1, fault, 0));
+        let raised = self.checkpoint().err().map(|fault| self.exhausted(1, fault, 0));
+        TICKS.set(INTERVAL);
         let result = self.attempts(raised);
         self.profile_end();
         if !self.machine.opened.is_empty() || !self.machine.closed.is_empty() {
@@ -778,13 +777,8 @@ impl Interpreter {
             kind.at(shown)
         };
         error.called = called;
-        if error.kind() != ErrorKind::Stopped && self.dropped(ends(&error)) {
+        if !ends(&error) && self.dropped(false) {
             return error;
-        }
-        if !ends(&error)
-            && let Err(spent) = budget::spend_count(self.machine.waiting.len() + 1)
-        {
-            return self.fail_in(spent, at, called);
         }
         let error = error.with_frames(self.frames(at, called));
         match carried {
@@ -890,7 +884,7 @@ impl Interpreter {
                         fill(frame, from, value);
                     }
                     Op::Jump(target) => {
-                        if (target as usize) < pc && budget::due() {
+                        if (target as usize) < pc && due() {
                             self.turn(pc, target as usize)?;
                             frame = self.machine.stack.window(base);
                         }
@@ -927,7 +921,7 @@ impl Interpreter {
                         let place = frame[at..].first_chunk_mut::<PLACE>().expect("a loop keeps its places");
                         if let Some(value) = advance(place) {
                             put(frame, slot + PLACE as Slot, value);
-                            if budget::due() {
+                            if due() {
                                 self.turn(pc, target as usize)?;
                                 frame = self.machine.stack.window(base);
                             }
@@ -1130,7 +1124,7 @@ impl Interpreter {
                         let Some(resumed) = self.resumed(&code, base) else { break };
                         if resumed < pc
                             && !matches!(code.cold[cold as usize].0, Slow::Redo(_))
-                            && budget::due()
+                            && due()
                             && let Err(fault) = self.checkpoint()
                         {
                             return Err(self.exhausted(resumed + 1, fault, resumed));
@@ -1363,14 +1357,11 @@ impl Interpreter {
             return Ok(comparison.holds(left.total_cmp(&right)));
         }
         if matches!(comparison, Comparison::Equal) {
-            let (holds, deep) = match (left, right) {
-                (Value::String(..), Value::String(..)) => (same_strings(left, right), false),
-                _ => (equal(left, right), !left.is_key() && !right.is_key()),
+            let holds = match (left, right) {
+                (Value::String(..), Value::String(..)) => same_strings(left, right),
+                _ => equal(left, right),
             };
             self.consume(base, side, &operands);
-            if deep {
-                budget::owed().map_err(|fault| self.fail(fault))?;
-            }
             return Ok(holds);
         }
         self.answered(base, side, operands)?;
@@ -1421,7 +1412,9 @@ impl Interpreter {
     #[cold]
     #[inline(never)]
     fn checkpoint(&mut self) -> Result<(), Fault> {
-        budget::check()?;
+        if self.stop.swap(false, Ordering::Relaxed) {
+            return Err(Fault::Stopped);
+        }
         if self.machine.profiling {
             self.profile_sample();
         }
@@ -1430,7 +1423,7 @@ impl Interpreter {
 
     #[inline]
     fn ticked(&mut self) -> Result<(), Error> {
-        if budget::due() {
+        if due() {
             return self.checkpoint().map_err(|fault| self.fail(fault));
         }
         Ok(())
@@ -2082,11 +2075,8 @@ impl Interpreter {
         if let Builtin::Process(program) = builtin {
             let Self { machine, symbols, errors, left, stop, outside, .. } = self;
             let mut say = |text: &str| printed(errors, left, stop, &Value::string(text.to_owned()), "");
-            budget::spend_sizes(&machine.stack[start..])?;
             let reach = &outside.reach;
             let value = process::compute(program, name, &machine.stack[start..], symbols, stop, reach, &mut say)?;
-            budget::charge_size(&value);
-            budget::owed()?;
             return Ok(value);
         }
         let arguments = &mut self.machine.stack[start..];
@@ -2279,7 +2269,7 @@ impl Interpreter {
         count: usize,
         tail: bool,
     ) -> Result<(), Error> {
-        if budget::due() && code.role != Role::Deferred {
+        if due() && code.role != Role::Deferred {
             self.checked(&code, env.as_ref(), count, tail)?;
         }
         let m = &mut self.machine;
@@ -2504,7 +2494,20 @@ impl Interpreter {
 }
 
 fn ends(error: &Error) -> bool {
-    matches!(error.kind(), ErrorKind::Stopped | ErrorKind::Budget)
+    error.kind() == ErrorKind::Stopped
+}
+
+const INTERVAL: u32 = 1_024;
+
+thread_local! {
+    static TICKS: Cell<u32> = const { Cell::new(0) };
+}
+
+#[inline(always)]
+fn due() -> bool {
+    let ticks = TICKS.get();
+    TICKS.set(if ticks == 0 { INTERVAL } else { ticks - 1 });
+    ticks == 0
 }
 
 fn unfit(code: &Code, kind: Fault) -> Fault {

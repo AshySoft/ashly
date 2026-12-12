@@ -11,7 +11,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::analyzer::{RESERVED, elements, items};
 use crate::bits::{self, Direction, Logic};
-use crate::budget;
 use crate::code::Code;
 use crate::error::{self, ErrorKind, Fault, home};
 use crate::formats::Format;
@@ -865,8 +864,8 @@ impl Range {
         Ok(Self { first: integer(first)?.clone(), last: integer(last)?.clone(), step: step.clone() })
     }
 
-    fn list(self) -> Result<Value, Fault> {
-        Walk::counting(self).rest().map(Value::listed)
+    fn list(self) -> Value {
+        Value::listed(Walk::counting(self).rest())
     }
 }
 
@@ -967,7 +966,7 @@ pub(crate) fn compute(
         (Builtin::Nth, [list, index]) => nth(list, index),
         (Builtin::Reverse, [collection]) => reverse(collection),
         (Builtin::Distinct, [list]) => distinct(list),
-        (Builtin::Range, [first, last, by @ ..]) => Range::of(first, last, by)?.list(),
+        (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
         (Builtin::Identity, [value]) => Ok(value.clone()),
         (Builtin::Zip, [_, ..]) => zip(arguments),
         (Builtin::Chain, [series]) => chain(series),
@@ -988,7 +987,6 @@ pub(crate) fn compute(
         (Builtin::Trim, [text, start, end]) => trim(text, !matches!(start, Value::False), !matches!(end, Value::False)),
         (Builtin::Text(test), [Value::String(stamp, text)]) => {
             let text = text.text(*stamp);
-            budget::spend_count(text.len())?;
             Ok(truth(test(&text)))
         }
         (Builtin::Text(_), [other]) => Err(Fault::NotAString(culprit(other))),
@@ -1178,7 +1176,6 @@ fn reverse(collection: &Value) -> Result<Value, Fault> {
     match collection {
         Value::String(stamp, text) => {
             let text = text.text(*stamp);
-            budget::spend_count(text.len())?;
             Ok(Value::string(text.chars().rev().collect::<String>()))
         }
         Value::Cons(_) | Value::Empty => {
@@ -1186,7 +1183,6 @@ fn reverse(collection: &Value) -> Result<Value, Fault> {
         }
         Value::Vector(stamp, vector) => {
             let vector = vector.at(*stamp);
-            budget::spend_count(vector.length())?;
             Ok(Value::vector(vector.picked((0..vector.length()).rev())))
         }
         _ => Err(Fault::NotAListOrString(culprit(collection))),
@@ -1223,7 +1219,6 @@ fn distinct(sequence: &Value) -> Result<Value, Fault> {
         Value::Vector(stamp, vector) => vector.at(*stamp).values().collect(),
         Value::String(stamp, text) => {
             let text = text.text(*stamp);
-            budget::spend_count(text.len())?;
             return Ok(distinct_characters(&text));
         }
         _ => return Err(Fault::NotA(culprit(":sequence, :string or :stream"), culprit(sequence))),
@@ -1247,7 +1242,7 @@ fn length(collection: &Value) -> Result<Value, Fault> {
     let length = match collection {
         Value::Table(stamp, table) | Value::Set(stamp, table) => Some(table.at(*stamp).length()),
         Value::Vector(stamp, vector) => Some(vector.at(*stamp).length()),
-        Value::String(stamp, string) => Some(string.places(*stamp).count()?),
+        Value::String(stamp, string) => Some(string.places(*stamp).count()),
         _ => elements(collection).map(|elements| elements.len()),
     };
     let length = length.ok_or_else(|| Fault::NotACollection(culprit(collection)))?;
@@ -1274,7 +1269,6 @@ fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
     let mut left = whole(index)?;
     let mut rest = list;
     loop {
-        budget::tick()?;
         match rest {
             Value::Cons(cell) if left == 0 => return Ok(cell.first.clone()),
             Value::Cons(cell) if left > 0 => rest = &cell.rest,
@@ -1287,7 +1281,7 @@ fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
 
 fn character_at(places: &Places<'_>, index: &Value) -> Result<Value, Fault> {
     let start = match usize::try_from(whole(index)?) {
-        Ok(at) => places.start(at)?,
+        Ok(at) => places.start(at),
         Err(_) => None,
     };
     let found = start.and_then(|start| places.text()[start..].chars().next());
@@ -1324,7 +1318,6 @@ fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
         Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
         Value::String(stamp, text) => {
             let text = text.text(*stamp);
-            budget::spend_count(text.len())?;
             Ok(text.contains(sole(value)?))
         }
         _ => Err(Fault::NotACollection(culprit(collection))),
@@ -1639,7 +1632,6 @@ fn read_number(value: &Value) -> Result<Value, Fault> {
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => Ok(value.clone()),
         Value::String(stamp, text) => {
             let text = text.text(*stamp);
-            budget::spend_count(text.len())?;
             Ok(reader::number(text.trim()).and_then(Result::ok).unwrap_or(Value::False))
         }
         _ => Err(Fault::NotANumberOrString(culprit(value))),
@@ -1651,7 +1643,6 @@ pub(crate) fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String
         Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().to_owned(),
         Value::String(stamp, text) => {
             let text = text.text(*stamp);
-            budget::spend_count(text.len())?;
             text.to_lowercase()
         }
         _ => return Err(Fault::NotASymbolOrString(culprit(value))),
@@ -1737,9 +1728,6 @@ pub(crate) fn equal(left: &Value, right: &Value) -> bool {
     }
     let mut pending = vec![(Cow::Borrowed(left), Cow::Borrowed(right))];
     while let Some((left, right)) = pending.pop() {
-        if !budget::going() {
-            return false;
-        }
         let same = match (&*left, &*right) {
             (Value::Cons(_), Value::Cons(_)) => {
                 pending.extend(iter::zip(parts(&left, cell_parts), parts(&right, cell_parts)));
@@ -1823,10 +1811,7 @@ pub(crate) fn same_strings(left: &Value, right: &Value) -> bool {
 fn same_text(left: &str, right: &str) -> bool {
     match (left.as_bytes(), right.as_bytes()) {
         ([left], [right]) => left == right,
-        (left, right) => {
-            budget::charge_count(left.len().min(right.len()));
-            left == right
-        }
+        (left, right) => left == right,
     }
 }
 

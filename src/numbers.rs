@@ -5,7 +5,6 @@ use std::rc::Rc;
 use num_bigint::{BigInt, Sign};
 use num_traits::{FromPrimitive, ToPrimitive};
 
-use crate::budget;
 use crate::builtins::Operator;
 use crate::error::Fault;
 use crate::gcd;
@@ -181,10 +180,7 @@ pub(crate) fn is_even(value: &Value) -> Result<bool, Fault> {
 pub(crate) fn big(integer: &Value) -> Cow<'_, BigInt> {
     match integer {
         Value::Integer(integer) => Cow::Owned((*integer).into()),
-        Value::Big(big) => {
-            budget::charge(words(big));
-            Cow::Borrowed(big)
-        }
+        Value::Big(big) => Cow::Borrowed(big),
         _ => unreachable!("{INTEGER}"),
     }
 }
@@ -194,15 +190,10 @@ pub(crate) fn value(integer: BigInt) -> Value {
         Ok(integer) => Value::Integer(integer),
         Err(large) => {
             let large = large.into_original();
-            budget::charge(words(&large));
             made(Made::Bigint);
             Value::Big(Rc::new(large))
         }
     }
-}
-
-pub(crate) fn words(integer: &BigInt) -> u64 {
-    integer.bits().div_ceil(64)
 }
 
 pub(crate) fn sized(integer: BigInt, name: &Symbol) -> Result<Value, Fault> {
@@ -292,7 +283,6 @@ fn combined(operator: Operator, left: &Value, right: &Value) -> Option<BigInt> {
     if let Operator::Multiply = operator
         && let (Value::Big(large), &Value::Integer(small)) | (&Value::Integer(small), Value::Big(large)) = (left, right)
     {
-        budget::charge(words(large));
         return Some(&**large * small);
     }
     let (left, right) = (&*big(left), &*big(right));
@@ -328,7 +318,7 @@ pub(crate) fn sign(integer: &Value) -> Value {
 }
 
 pub(crate) fn gcd(integers: &[Value]) -> Result<Value, Fault> {
-    integers.iter().try_fold(Value::Integer(0), |divisor, value| common(&divisor, integer(value)?))
+    integers.iter().try_fold(Value::Integer(0), |divisor, value| Ok(common(&divisor, integer(value)?)))
 }
 
 pub(crate) fn lcm(integers: &[Value], name: &Symbol) -> Result<Value, Fault> {
@@ -339,17 +329,17 @@ pub(crate) fn lcm(integers: &[Value], name: &Symbol) -> Result<Value, Fault> {
         return Ok(Value::Integer(0));
     }
     integers.iter().try_fold(Value::Integer(1), |multiple, integer| {
-        let divisor = common(&multiple, integer)?;
+        let divisor = common(&multiple, integer);
         let part = step(Operator::Divide, integer, &divisor, name)?;
         Ok(absolute(&step(Operator::Multiply, &multiple, &part, name)?))
     })
 }
 
-fn common(left: &Value, right: &Value) -> Result<Value, Fault> {
+fn common(left: &Value, right: &Value) -> Value {
     if let (&Value::Integer(left), &Value::Integer(right)) = (left, right) {
-        return Ok(value(gcd::words(left.unsigned_abs(), right.unsigned_abs()).into()));
+        return value(gcd::words(left.unsigned_abs(), right.unsigned_abs()).into());
     }
-    Ok(value(gcd::gcd(big(left).magnitude(), big(right).magnitude())?.into()))
+    value(gcd::gcd(big(left).magnitude(), big(right).magnitude()).into())
 }
 
 pub(crate) fn power(base: &Value, exponent: &Value, name: &Symbol) -> Result<Value, Fault> {
