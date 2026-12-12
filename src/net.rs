@@ -388,7 +388,9 @@ fn waited<T: Send + 'static>(
     work: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> Result<io::Result<T>, Fault> {
     let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || drop(sender.send(work())));
+    if let Err(refused) = thread::Builder::new().spawn(move || drop(sender.send(work()))) {
+        return Ok(Err(refused));
+    }
     loop {
         match receiver.recv_timeout(wait.tick()) {
             Ok(done) => return Ok(done),
@@ -420,13 +422,31 @@ fn socket(stream: TcpStream) -> io::Result<Handle> {
 fn connect(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
     reach.host(host, Some(port)).map_err(failed(format!("cannot connect to {}", place(host, port))))?;
     let target = host.to_owned();
-    let connected = waited(wait, move || TcpStream::connect((target.as_str(), port)))?.and_then(socket);
+    let deadline = wait.within.and_then(|within| wait.started.checked_add(within));
+    let connected = waited(wait, move || joined(&target, port, deadline))?.and_then(socket);
     let mut connected = connected.map_err(failed(format!("cannot connect to {}", place(host, port))))?;
     connected.host = Some(host.to_owned());
     if let Some(within) = wait.within {
         connected.limit(within).map_err(failed(format!("cannot connect to {}", place(host, port))))?;
     }
     Ok(connected.value())
+}
+
+fn joined(host: &str, port: u16, deadline: Option<Instant>) -> io::Result<TcpStream> {
+    let Some(deadline) = deadline else { return TcpStream::connect((host, port)) };
+    let mut failed = None;
+    for address in (host, port).to_socket_addrs()? {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        match TcpStream::connect_timeout(&address, left) {
+            Ok(stream) => return Ok(stream),
+            Err(error) if error.kind() == io::ErrorKind::TimedOut => return Err(io::ErrorKind::TimedOut.into()),
+            Err(error) => failed = Some(error),
+        }
+    }
+    Err(failed.unwrap_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "could not resolve to any addresses")))
 }
 
 fn listen(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {

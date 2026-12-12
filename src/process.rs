@@ -202,13 +202,23 @@ fn start(
         _ => command.stdin(Stdio::piped()),
     };
     let mut child = command.spawn().map_err(|error| Fault::Program(format!("cannot run {program}"), error))?;
-    let errors = Errors::of(child.stderr.take().expect("standard error is piped"));
+    let ended = |child: &mut Child, error| {
+        let _ = child.kill();
+        let _ = child.wait();
+        Fault::Program(format!("cannot run {program}"), error)
+    };
+    let errors = match Errors::of(child.stderr.take().expect("standard error is piped")) {
+        Ok(errors) => errors,
+        Err(error) => return Err(ended(&mut child, error)),
+    };
     let output = Output::Unread(child.stdout.take().expect("standard output is piped"));
     let (input, source) = match feed {
         Feed::Script => (Input::Open(child.stdin.take().expect("standard input is piped")), None),
         Feed::Data(bytes) => {
             let mut into = child.stdin.take().expect("standard input is piped");
-            thread::spawn(move || drop(into.write_all(&bytes)));
+            if let Err(error) = spawned(move || drop(into.write_all(&bytes))) {
+                return Err(ended(&mut child, error));
+            }
             (Input::Given, None)
         }
         Feed::Source(source) => (Input::Given, Some(source)),
@@ -288,11 +298,19 @@ fn stopped(stop: &AtomicBool) -> Result<(), Fault> {
     if stop.swap(false, Ordering::Relaxed) { Err(Fault::Stopped) } else { Ok(()) }
 }
 
+fn spawned(work: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    thread::Builder::new().spawn(work).map(drop)
+}
+
 fn finished(process: &Process, stop: &AtomicBool, say: &mut Say<'_>) -> Result<(i64, Vec<u8>), Fault> {
     let mut open = process.open.borrow_mut();
     let running = open.as_mut().expect("a process is waited for while open");
     running.input = Input::Ended;
-    let Running { child, output, errors, .. } = running;
+    if let Err(error) = running.output.begin() {
+        open.take();
+        return Err(cannot_read(process, error));
+    }
+    let Running { child, output, errors, .. } = open.as_mut().expect("a process is waited for while open");
     let mut rest = Vec::new();
     if let Some(reader) = output.reader() {
         while reader.fill(errors, stop, say)?.map_err(|error| cannot_read(process, error))? {}
@@ -322,6 +340,11 @@ fn cannot_read(process: &Process, error: io::Error) -> Fault {
 
 fn line(value: &Value, end: &Value, stop: &AtomicBool, say: &mut Say<'_>) -> Result<Value, Fault> {
     let mut running = running(value)?;
+    if let Err(error) = running.output.begin() {
+        drop(running);
+        process_of(value)?.open.borrow_mut().take();
+        return Err(Fault::Program(format!("cannot read {}", culprit(value)), error));
+    }
     let Running { output, errors, .. } = &mut *running;
     let Some(reader) = output.reader() else { return Err(Fault::OutputPiped(culprit(value))) };
     let mut searched = 0;
@@ -345,19 +368,26 @@ fn line(value: &Value, end: &Value, stop: &AtomicBool, say: &mut Say<'_>) -> Res
 
 fn write(value: &Value, data: &Value, stop: &AtomicBool, say: &mut Say<'_>) -> Result<(), Fault> {
     let bytes = data_of(data)?.pieces().concat();
+    let failed = |error| Fault::Program(format!("cannot write to {}", culprit(value)), error);
     let mut running = running(value)?;
+    if let Input::Open(_) = running.input {
+        let Input::Open(into) = mem::replace(&mut running.input, Input::Ended) else {
+            unreachable!("the input is open")
+        };
+        match Writer::of(into) {
+            Ok(writer) => running.input = Input::Writing(writer),
+            Err(error) => {
+                drop(running);
+                process_of(value)?.open.borrow_mut().take();
+                return Err(failed(error));
+            }
+        }
+    }
     let Running { input, errors, .. } = &mut *running;
     let writer = match input {
-        Input::Open(_) => {
-            let Input::Open(into) = mem::replace(input, Input::Ended) else { unreachable!("the input is open") };
-            *input = Input::Writing(Writer::of(into));
-            let Input::Writing(writer) = input else { unreachable!("the input is written") };
-            writer
-        }
         Input::Writing(writer) => writer,
-        Input::Given | Input::Ended => return Err(Fault::InputGiven(culprit(value))),
+        Input::Open(_) | Input::Given | Input::Ended => return Err(Fault::InputGiven(culprit(value))),
     };
-    let failed = |error| Fault::Program(format!("cannot write to {}", culprit(value)), error);
     if !bytes.is_empty() {
         writer.data.send(bytes).map_err(|_| failed(io::ErrorKind::BrokenPipe.into()))?;
         writer.owed += 1;
@@ -378,10 +408,10 @@ fn write(value: &Value, data: &Value, stop: &AtomicBool, say: &mut Say<'_>) -> R
 }
 
 impl Writer {
-    fn of(mut into: ChildStdin) -> Self {
+    fn of(mut into: ChildStdin) -> io::Result<Self> {
         let (data, taken) = mpsc::channel::<Vec<u8>>();
         let (wrote, done) = mpsc::channel();
-        thread::spawn(move || {
+        spawned(move || {
             for bytes in taken {
                 let written = into.write_all(&bytes).and_then(|()| into.flush());
                 let failed = written.is_err();
@@ -389,17 +419,21 @@ impl Writer {
                     break;
                 }
             }
-        });
-        Self { data, done, owed: 0 }
+        })?;
+        Ok(Self { data, done, owed: 0 })
     }
 }
 
 impl Output {
-    fn reader(&mut self) -> Option<&mut Reader> {
+    fn begin(&mut self) -> io::Result<()> {
         if let Self::Unread(_) = self {
             let Self::Unread(from) = mem::replace(self, Self::Piped) else { unreachable!("the output is unread") };
-            *self = Self::Reading(Reader::of(from));
+            *self = Self::Reading(Reader::of(from)?);
         }
+        Ok(())
+    }
+
+    fn reader(&mut self) -> Option<&mut Reader> {
         match self {
             Self::Reading(reader) => Some(reader),
             _ => None,
@@ -408,9 +442,9 @@ impl Output {
 }
 
 impl Reader {
-    fn of(mut from: ChildStdout) -> Self {
+    fn of(mut from: ChildStdout) -> io::Result<Self> {
         let (sender, chunks) = mpsc::sync_channel(1);
-        thread::spawn(move || {
+        spawned(move || {
             let mut buffer = vec![0; CHUNK];
             loop {
                 match from.read(&mut buffer) {
@@ -427,8 +461,8 @@ impl Reader {
                     }
                 }
             }
-        });
-        Self { chunks, kept: Vec::new(), ended: false }
+        })?;
+        Ok(Self { chunks, kept: Vec::new(), ended: false })
     }
 
     fn fill(&mut self, errors: &mut Errors, stop: &AtomicBool, say: &mut Say<'_>) -> Result<io::Result<bool>, Fault> {
@@ -456,9 +490,9 @@ impl Reader {
 }
 
 impl Errors {
-    fn of(mut from: impl Read + Send + 'static) -> Self {
+    fn of(mut from: impl Read + Send + 'static) -> io::Result<Self> {
         let (sender, chunks) = mpsc::channel();
-        thread::spawn(move || {
+        spawned(move || {
             let mut buffer = vec![0; CHUNK];
             loop {
                 match from.read(&mut buffer) {
@@ -472,8 +506,8 @@ impl Errors {
                     Err(_) => break,
                 }
             }
-        });
-        Self { chunks, carry: Vec::new(), ended: false }
+        })?;
+        Ok(Self { chunks, carry: Vec::new(), ended: false })
     }
 
     fn wait(&mut self, within: Duration) {

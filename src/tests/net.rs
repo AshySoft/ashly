@@ -253,3 +253,26 @@ fn tls_takes_a_plain_socket_net_connect_made() {
     assert!(net(&accepted).contains(": not connected by net:connect: #[socket 127.0.0.1:"), "{}", net(&accepted));
     assert_eq!(kind(&format!("{PAIR} (net:tls served))")), ":value");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_connection_a_timeout_cuts_short_leaves_no_thread_behind() {
+    use std::net::{TcpListener, TcpStream};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut queued = Vec::new();
+    while let Ok(stream) = TcpStream::connect_timeout(&address, Duration::from_millis(200)) {
+        queued.push(stream);
+        assert!(queued.len() < 1_000, "the listener's queue fills");
+    }
+    let threads = || std::fs::read_dir("/proc/self/task").unwrap().count();
+    let before = threads();
+    let call = format!("(require (ashly http)) (http:request \"http://127.0.0.1:{}/\" :timeout 0.05)", address.port());
+    for _ in 0..20 {
+        let shown = load(&call);
+        assert!(shown.ends_with(": timed out"), "{shown}");
+    }
+    thread::sleep(Duration::from_millis(100));
+    assert!(threads() <= before + 1, "{} threads, {before} before", threads());
+}
