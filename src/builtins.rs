@@ -270,6 +270,7 @@ impl Builtin {
             "net-connect-within" => Self::Net(Net::ConnectWithin),
             "net-frame" => Self::Net(Net::Frame),
             "net-next" => Self::Net(Net::Next),
+            "net-head" => Self::Net(Net::Head),
             "net-chunk" => Self::Net(Net::Chunk),
             "bytes-text" => Self::Http(Http::Text),
             "bytes-line" => Self::Http(Http::Line),

@@ -35,7 +35,7 @@ fn request_of(stream: &mut TcpStream) -> String {
     String::from_utf8_lossy(&seen).into_owned()
 }
 
-fn serving(replies: Vec<&'static str>) -> (u16, Seen) {
+fn serving<S: AsRef<str> + Send + 'static>(replies: Vec<S>) -> (u16, Seen) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let seen = Seen::default();
@@ -45,7 +45,7 @@ fn serving(replies: Vec<&'static str>) -> (u16, Seen) {
             let Ok((mut stream, _)) = listener.accept() else { return };
             let request = request_of(&mut stream);
             kept.lock().unwrap().push(request);
-            let _ = stream.write_all(reply.as_bytes());
+            let _ = stream.write_all(reply.as_ref().as_bytes());
         }
     });
     (port, seen)
@@ -124,6 +124,30 @@ fn a_failure_to_reach_the_server_or_read_its_answer_is_a_system_error() {
     assert_eq!(kind(&format!("(http:text (http:request \"http://127.0.0.1:{port}/\"))")), ":system");
     assert_eq!(http("(http:request \"ftp://127.0.0.1/\")"), "2:1: not an http or https URL: \"ftp://127.0.0.1/\"");
     assert_eq!(kind("(http:request \"ftp://127.0.0.1/\")"), ":value");
+}
+
+fn padded(start: &str, filler: char, end: &str, total: usize) -> String {
+    format!("{start}{}{end}", filler.to_string().repeat(total - start.len() - end.len()))
+}
+
+const CHUNKED: &str = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+
+#[test]
+fn a_head_chunk_line_or_trailers_past_65_536_bytes_is_not_an_http_response() {
+    let head = |total| padded("HTTP/1.1 200 OK\r\nx-pad: ", 'a', "\r\nContent-Length: 1\r\n\r\nz", total + 1);
+    let size = |total| format!("{CHUNKED}{}z\r\n0\r\n\r\n", padded("", '0', "1\r\n", total));
+    let ending = |total| format!("{CHUNKED}1\r\nz{}0\r\n\r\n", padded("", 'x', "\r\n", total));
+    let trailers = |total| format!("{CHUNKED}1\r\nz\r\n0\r\n{}", padded("t: ", 'a', "\r\n\r\n", total));
+    let cases: [(&dyn Fn(usize) -> String, &str); 4] =
+        [(&head, "a head"), (&size, "a chunk size line"), (&ending, "a line ending a chunk"), (&trailers, "trailers")];
+    for (reply, part) in cases {
+        let (port, _) = serving(vec![reply(65_536), reply(65_537)]);
+        let call = format!(
+            "(try (http:text (http:request \"http://127.0.0.1:{port}/\")) (fn (e kind) (list kind (get e :message))))"
+        );
+        assert_eq!(http(&call), "\"z\"", "{part}");
+        assert_eq!(http(&call), format!("(:system \"not an HTTP response: {part} past 65,536 bytes\")"));
+    }
 }
 
 #[test]
@@ -272,6 +296,20 @@ fn serve_answers_each_request_with_what_the_handler_gives() {
     let (ended, errors) = server.stopped();
     assert!(ended.ends_with(": stopped"), "{ended}");
     assert_eq!(errors, "");
+}
+
+#[test]
+fn serve_answers_400_for_a_head_past_65_536_bytes_and_a_chunk_line_past_it_fails_the_handler() {
+    let server = server(HANDLER);
+    let at = padded("GET / HTTP/1.1\r\nx-pad: ", 'a', "\r\n\r\n", 65_536);
+    assert!(server.ask(&at).starts_with("HTTP/1.1 200 OK\r\n"));
+    for past in ["a".repeat(65_536), padded("GET / HTTP/1.1\r\nx-pad: ", 'a', "", 65_536)] {
+        assert!(server.ask(&past).starts_with("HTTP/1.1 400 Bad Request\r\n"));
+    }
+    let chunked = format!("POST /echo HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n{}", "1".repeat(65_536));
+    assert!(server.ask(&chunked).starts_with("HTTP/1.1 500 Internal Server Error\r\n"));
+    let (_, errors) = server.stopped();
+    assert!(errors.ends_with(": not an HTTP request: a chunk size line past 65,536 bytes\n"), "{errors}");
 }
 
 #[test]

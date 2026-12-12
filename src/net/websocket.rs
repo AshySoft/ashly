@@ -3,7 +3,7 @@ use std::io;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use super::{CHUNK, Framing, Handle, Holds, Open, Stream, Wait, bytes, filled, line_bytes, opened, sent};
+use super::{CHUNK, Framing, HEAD, Handle, Holds, Lined, Open, Stream, Wait, bytes, filled, line_within, opened, sent};
 use crate::error::Fault;
 use crate::grants::Reach;
 use crate::http::request_target;
@@ -127,7 +127,18 @@ fn handshake(stream: &mut Stream, kept: &mut Vec<u8>, located: &Located, key: &s
         request_target(&located.path, &located.query)
     );
     sent(stream, &[request.as_bytes()], wait)??;
-    let status = line_bytes(stream, kept, wait)??.unwrap_or_default();
+    let mut left = HEAD;
+    let mut line = || -> Done<Option<Vec<u8>>> {
+        match line_within(stream, kept, wait, left)?? {
+            Lined::Line(line, length) => {
+                left -= length;
+                Ok(Some(line))
+            }
+            Lined::Ended => Ok(None),
+            Lined::Past => Err(broken("a head past 65,536 bytes")),
+        }
+    };
+    let status = line()?.unwrap_or_default();
     let status = String::from_utf8_lossy(&status).trim().to_owned();
     if status.split(' ').nth(1) != Some("101") {
         if status.is_empty() {
@@ -136,7 +147,7 @@ fn handshake(stream: &mut Stream, kept: &mut Vec<u8>, located: &Located, key: &s
         return Err(broken(format!("the server answered {status}")));
     }
     let mut accepted = None;
-    while let Some(line) = line_bytes(stream, kept, wait)?? {
+    while let Some(line) = line()? {
         if line.is_empty() {
             break;
         }

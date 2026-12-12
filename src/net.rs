@@ -32,6 +32,7 @@ const POLL: Duration = Duration::from_millis(10);
 const SOON: Duration = Duration::from_micros(50);
 const CHUNK: usize = 65_536;
 const LINE: usize = 8_192;
+const HEAD: usize = 65_536;
 const DATAGRAM: usize = 65_536;
 
 #[derive(Clone, Copy)]
@@ -53,6 +54,7 @@ pub(crate) enum Net {
     ConnectWithin,
     Frame,
     Next,
+    Head,
     Chunk,
     Within,
     WebsocketConnect,
@@ -174,6 +176,7 @@ impl Net {
             | Self::Peer
             | Self::Lookup
             | Self::Tls
+            | Self::Head
             | Self::WebsocketConnect
             | Self::WebsocketReceive => (1, Some(1)),
             Self::Send => (4, Some(4)),
@@ -275,6 +278,7 @@ pub(crate) fn compute(
         }
         (Net::Frame, [socket, kind, length]) => frame(socket, kind, length),
         (Net::Next, [socket, end]) => next(socket, end, stop),
+        (Net::Head, [socket]) => head(socket, stop),
         (Net::Chunk, [socket, data]) => chunk(socket, data, stop),
         (Net::Within, [socket, seconds]) => within(socket, seconds),
         (Net::Listen, [host, port]) => listen(&host_of(host)?, port_of(port)?, &Wait::of(stop, None), reach),
@@ -500,23 +504,79 @@ fn taken(stream: &mut Stream, kept: &mut Vec<u8>, most: usize, wait: &Wait<'_>) 
     Ok(filled(stream, &mut read, most, wait)?.map(|_| read))
 }
 
+enum Lined {
+    Line(Vec<u8>, usize),
+    Ended,
+    Past,
+}
+
 fn line_bytes(stream: &mut Stream, kept: &mut Vec<u8>, wait: &Wait<'_>) -> io::Result<Result<Option<Vec<u8>>, Fault>> {
+    Ok(line_within(stream, kept, wait, usize::MAX)?.map(|lined| match lined {
+        Lined::Line(line, _) => Some(line),
+        Lined::Ended => None,
+        Lined::Past => unreachable!("no line passes usize::MAX bytes"),
+    }))
+}
+
+fn line_within(
+    stream: &mut Stream,
+    kept: &mut Vec<u8>,
+    wait: &Wait<'_>,
+    most: usize,
+) -> io::Result<Result<Lined, Fault>> {
     let mut searched = 0;
     loop {
-        if let Some(at) = kept[searched..].iter().position(|&byte| byte == b'\n') {
+        let end = kept.len().min(most);
+        if let Some(at) = kept[searched..end].iter().position(|&byte| byte == b'\n') {
             let mut line: Vec<u8> = kept.drain(..=searched + at).collect();
+            let length = line.len();
             line.pop();
             line.pop_if(|last| *last == b'\r');
-            return Ok(Ok(Some(line)));
+            return Ok(Ok(Lined::Line(line, length)));
         }
-        searched = kept.len();
+        if kept.len() >= most {
+            return Ok(Ok(Lined::Past));
+        }
+        searched = end;
         match filled(stream, kept, LINE, wait)? {
-            Ok(0) if kept.is_empty() => return Ok(Ok(None)),
-            Ok(0) => return Ok(Ok(Some(std::mem::take(kept)))),
+            Ok(0) if kept.is_empty() => return Ok(Ok(Lined::Ended)),
+            Ok(0) => {
+                let line = std::mem::take(kept);
+                let length = line.len();
+                return Ok(Ok(Lined::Line(line, length)));
+            }
             Ok(_) => {}
             Err(fault) => return Ok(Err(fault)),
         }
     }
+}
+
+fn not_http(handle: &Handle, part: &str) -> Fault {
+    let what = if handle.host.is_some() { "not an HTTP response" } else { "not an HTTP request" };
+    Fault::Network(what.to_owned(), io::Error::new(io::ErrorKind::InvalidData, format!("{part} past 65,536 bytes")))
+}
+
+fn head(value: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    let (handle, mut open) = opened(value, Some(Holds::Socket))?;
+    let Some(Open::Socket(stream, kept)) = &mut *open else { unreachable!("a socket holds a stream") };
+    let wait = Wait::of(stop, handle.within.get());
+    let mut lines = Vec::new();
+    let mut left = HEAD;
+    loop {
+        match line_within(stream, kept, &wait, left).map_err(failed(format!("cannot read {}", culprit(value))))?? {
+            Lined::Line(line, _) if line.is_empty() => break,
+            Lined::Line(line, length) => {
+                left -= length;
+                match String::from_utf8(line) {
+                    Ok(text) => lines.push(Value::string(text)),
+                    Err(error) => return Err(Fault::NotText(culprit(bytes(&error.into_bytes())))),
+                }
+            }
+            Lined::Ended => break,
+            Lined::Past => return Err(not_http(handle, "a head")),
+        }
+    }
+    Ok(Value::listed(lines))
 }
 
 fn read(value: &Value, count: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
@@ -582,7 +642,11 @@ fn next(value: &Value, end: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
                 return Ok(bytes(&read));
             }
             Framing::Chunked(0) => {
-                let line = line_bytes(stream, kept, &wait).map_err(cannot())??.ok_or_else(early)?;
+                let line = match line_within(stream, kept, &wait, HEAD).map_err(cannot())?? {
+                    Lined::Line(line, _) => line,
+                    Lined::Ended => return Err(early()),
+                    Lined::Past => return Err(not_http(handle, "a chunk size line")),
+                };
                 let written = String::from_utf8_lossy(&line);
                 let size = written.split(';').next().unwrap_or("").trim();
                 let Ok(size) = u64::from_str_radix(size, 16) else {
@@ -592,8 +656,13 @@ fn next(value: &Value, end: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
                     )));
                 };
                 if size == 0 {
-                    while line_bytes(stream, kept, &wait).map_err(cannot())??.is_some_and(|trailer| !trailer.is_empty())
-                    {
+                    let mut left = HEAD;
+                    loop {
+                        match line_within(stream, kept, &wait, left).map_err(cannot())?? {
+                            Lined::Line(trailer, length) if !trailer.is_empty() => left -= length,
+                            Lined::Line(..) | Lined::Ended => break,
+                            Lined::Past => return Err(not_http(handle, "trailers")),
+                        }
                     }
                     handle.framing.set(Framing::Ended);
                     return Ok(end.clone());
@@ -608,7 +677,11 @@ fn next(value: &Value, end: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
                 }
                 let left = left - read.len() as u64;
                 if left == 0 {
-                    line_bytes(stream, kept, &wait).map_err(cannot())??.ok_or_else(early)?;
+                    match line_within(stream, kept, &wait, HEAD).map_err(cannot())?? {
+                        Lined::Line(..) => {}
+                        Lined::Ended => return Err(early()),
+                        Lined::Past => return Err(not_http(handle, "a line ending a chunk")),
+                    }
                 }
                 handle.framing.set(Framing::Chunked(left));
                 return Ok(bytes(&read));

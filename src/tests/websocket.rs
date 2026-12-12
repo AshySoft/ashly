@@ -187,7 +187,13 @@ fn net_close_says_goodbye_once_and_a_closed_websocket_is_refused() {
 
 #[test]
 fn a_failed_handshake_or_a_broken_frame_is_a_system_error() {
-    let cases: [(Reply, Play, &str, &str); 4] = [
+    let cases: [(Reply, Play, &str, &str); 5] = [
+        (
+            |_| format!("HTTP/1.1 101 Switching Protocols\r\nx-pad: {}\r\n\r\n", "a".repeat(65_492)),
+            |_| Vec::new(),
+            "(websocket:connect URL)",
+            ": a head past 65,536 bytes",
+        ),
         (
             |_| "HTTP/1.1 404 Not Found\r\n\r\n".to_owned(),
             |_| Vec::new(),

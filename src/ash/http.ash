@@ -86,15 +86,15 @@
   (error (string "not an HTTP response: " (inner culprit line)) :kind :system))
 
 (fn answered (socket method)
-  (let ((lines (net:lines socket))
-        (status-line (call lines false)))
-    (if (= status-line false) (refused socket "") ())
-    (let ((words (split status-line))
+  (let ((head (inner net-head socket)))
+    (if (empty? head) (refused socket "") ())
+    (let ((status-line (first head))
+          (words (split status-line))
           (status (if (and (> (length words) 1) (starts-with? (first words) "HTTP/"))
                       (try (number (nth words 1)) (fn (e kind) false))
                       false)))
       (if (type? status :int) () (refused socket status-line))
-      (let ((headers (fields socket lines)))
+      (let ((headers (fields socket (rest head))))
         (let (((kind length) (framing method status headers)))
           (inner net-frame socket kind length))
         {:status status
@@ -107,22 +107,20 @@
 
 (fn fields (socket lines)
   (let ((headers {}))
-    (block done
-      (while true
-        (let ((line (call lines false)))
-          (if (or (= line false) (= line "")) (return done headers) ())
-          (let ((parts (split line :separator ":")))
-            (if (< (length parts) 2) (refused socket line) ())
-            (let ((name (down-case (trim (first parts))))
-                  (value (trim (join (rest parts) :separator ":"))))
-              (set headers (if (= name "set-cookie")
-                               (put headers
-                                    name
-                                    (append (if (has-key? headers name) (get headers name) ())
-                                            value))
-                               (has-key? headers name)
-                               (put headers name (string (get headers name) ", " value))
-                               (put headers name value))))))))))
+    (for (line lines)
+      (let ((parts (split line :separator ":")))
+        (if (< (length parts) 2) (refused socket line) ())
+        (let ((name (down-case (trim (first parts))))
+              (value (trim (join (rest parts) :separator ":"))))
+          (set headers (if (= name "set-cookie")
+                           (put headers
+                                name
+                                (append (if (has-key? headers name) (get headers name) ())
+                                        value))
+                           (has-key? headers name)
+                           (put headers name (string (get headers name) ", " value))
+                           (put headers name value))))))
+    headers))
 
 (fn framing (method status headers)
   (if (or (= method "HEAD") (< status 200) (has? '(204 304) status))
@@ -214,14 +212,13 @@
          {:status 500})))
 
 (fn asked (socket)
-  (let ((lines (net:lines socket))
-        (line (call lines false))
-        (words (if line (split line) ())))
+  (let ((head (inner net-head socket))
+        (words (if (empty? head) () (split (first head)))))
     (if (and (= (length words) 3) (starts-with? (nth words 2) "HTTP/"))
         ()
         (error "not an HTTP request" :kind :system))
     (let ((target (url:parse (nth words 1)))
-          (headers (fields socket lines))
+          (headers (fields socket (rest head)))
           (kind (if (and (has-key? headers "transfer-encoding")
                          (ends-with? (down-case (get headers "transfer-encoding")) "chunked"))
                     :chunked
