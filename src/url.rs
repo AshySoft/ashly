@@ -216,11 +216,11 @@ fn query(mapping: &Value) -> Result<Value, Fault> {
     for pair in items(&pairs(mapping)?) {
         let Some(parts) = crate::analyzer::elements(pair) else { continue };
         let [key, value] = parts.as_slice() else { continue };
-        let text = |part: &Value| match string(std::slice::from_ref(part)) {
-            Value::String(stamp, text) => encoded(text.text(stamp).as_bytes(), true),
+        let text = |part: &Value| match string(std::slice::from_ref(part))? {
+            Value::String(stamp, text) => Ok(encoded(text.text(stamp).as_bytes(), true)),
             _ => unreachable!("string gives a string"),
         };
-        written.push(format!("{}={}", text(key), text(value)));
+        written.push(format!("{}={}", text(key)?, text(value)?));
     }
     Ok(text_value(written.join("&")))
 }

@@ -27,7 +27,7 @@ use crate::numbers::{
 use crate::outside::Read;
 use crate::path::{get_along, has_along, has_key};
 use crate::pathnames::Pathname;
-use crate::printer::{Ungrouped, culprit};
+use crate::printer::culprit;
 use crate::process::Program;
 use crate::reader::{self, is_keyword, is_symbol};
 use crate::readers::Reading;
@@ -39,7 +39,7 @@ use crate::stamps::{Places, Stamped};
 use crate::standard::StandardStream;
 use crate::strings::{
     cased, character, code, decimals, decode, encode, every, fold_case, format, graphemes, join, normalize, pad,
-    recase, segments, sentences, sole, split, string, titlecase, trim, words,
+    recase, segments, sentences, sole, split, string, titlecase, trim, whole_text, words,
 };
 use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
@@ -1044,7 +1044,7 @@ pub(crate) fn compute(
         (Builtin::Not, [value]) => Ok(truth(matches!(value, Value::False))),
         (Builtin::Type, [value]) => Ok(type_value(value, symbols)),
         (Builtin::IsType, [value, name]) => is_of_type(value, name, symbols).map(truth),
-        (Builtin::Written, [value]) => Ok(Value::string(Ungrouped(value).to_string())),
+        (Builtin::Written, [value]) => Ok(Value::string(whole_text(value)?)),
         (Builtin::Culprit, [value]) => Ok(Value::string(culprit(value).to_string())),
         (Builtin::GroupTypes, [group]) => group_types(group, symbols),
         (Builtin::TypeGroups, [name]) => type_groups(name, symbols),
@@ -1059,7 +1059,7 @@ pub(crate) fn compute(
         }
         (Builtin::Keyword, [value]) => keyword(value, symbols),
         (Builtin::Number, [value]) => read_number(value),
-        (Builtin::String, values) => Ok(string(values)),
+        (Builtin::String, values) => string(values),
         (Builtin::Join, [series, separator]) => join(series, separator),
         (Builtin::Template, [template, values @ ..]) => format(template, values),
         (Builtin::Abs, [value]) => of_kind(value, absolute, f64::abs),

@@ -339,13 +339,23 @@ pub(crate) fn string(value: &Value, indent: &Value) -> Result<Value, Fault> {
     let mut tasks = vec![Task::Value(value.clone(), 0)];
     while let Some(task) = tasks.pop() {
         match task {
-            Task::Text(text) => out.push_str(text),
-            Task::Name(name) => quoted(&mut out, &name),
+            Task::Text(text) => {
+                strings::room(&mut out, strings::escaped(0))?;
+                out.push_str(text);
+            }
+            Task::Name(name) => {
+                strings::room(&mut out, strings::escaped(name.len()))?;
+                quoted(&mut out, &name);
+            }
             Task::Line(depth) => {
+                strings::room(&mut out, strings::escaped(0))?;
                 out.push('\n');
                 strings::filled(&mut out, ' ', depth.saturating_mul(indent))?;
             }
-            Task::Value(value, depth) => write(&mut out, &mut tasks, &value, depth, indent)?,
+            Task::Value(value, depth) => {
+                strings::room(&mut out, strings::need(&value))?;
+                write(&mut out, &mut tasks, &value, depth, indent)?;
+            }
         }
     }
     Ok(Value::string(out))

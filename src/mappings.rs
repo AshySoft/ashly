@@ -283,7 +283,7 @@ pub(crate) fn gather(given: &Value, series: &[Value]) -> Result<Value, Fault> {
         Value::String(..) => {
             let mut text = String::new();
             for item in series {
-                write_text(&mut text, item);
+                write_text(&mut text, item)?;
             }
             Value::string(text)
         }

@@ -18,6 +18,8 @@ use crate::walk::{Walk, lone};
 
 const MOST_DECIMALS: usize = 1074;
 const ROOM: usize = 8;
+const INTEGER: usize = 20;
+const FLOAT: usize = 32;
 const WRITTEN: &str = "a string takes every write";
 const PIECE: usize = 8192;
 
@@ -33,15 +35,16 @@ pub(crate) fn code(text: &Value) -> Result<Value, Fault> {
     Ok(Value::Integer(u32::from(sole(text)?).into()))
 }
 
-pub(crate) fn string(values: &[Value]) -> Value {
+pub(crate) fn string(values: &[Value]) -> Result<Value, Fault> {
     if let [string @ Value::String(..)] = values {
-        return string.clone();
+        return Ok(string.clone());
     }
-    let mut text = String::with_capacity(values.iter().map(room).sum());
+    let mut text = String::new();
+    room(&mut text, values.iter().map(spare).fold(0, usize::saturating_add))?;
     for value in values {
-        write_text(&mut text, value);
+        write_text(&mut text, value)?;
     }
-    Value::string(text)
+    Ok(Value::string(text))
 }
 
 pub(crate) fn join(series: &Value, separator: &Value) -> Result<Value, Fault> {
@@ -51,9 +54,10 @@ pub(crate) fn join(series: &Value, separator: &Value) -> Result<Value, Fault> {
     let mut first = true;
     while let Some(item) = walk.next() {
         if !first {
+            room(&mut joined, separator.len())?;
             joined.push_str(&separator);
         }
-        write_text(&mut joined, &item);
+        write_text(&mut joined, &item)?;
         first = false;
     }
     Ok(Value::string(joined))
@@ -170,10 +174,10 @@ fn count_at(bytes: &[u8], at: &mut usize) -> Option<usize> {
 fn written(letter: char, value: &Value, places: Option<usize>) -> Result<String, Fault> {
     let mut body = String::new();
     match (letter, value) {
-        ('s', _) => write!(body, "{}", Ungrouped(value)).expect(WRITTEN),
+        ('s', _) => body = whole_text(value)?,
         ('f', Value::Float(_) | Value::Float32(_)) => match places {
             Some(count) => body = decimal_text(value, count)?,
-            None => write_text(&mut body, value),
+            None => write_text(&mut body, value)?,
         },
         ('f', _) => return Err(Fault::NotA(culprit(":float"), culprit(value))),
         (_, Value::Integer(integer)) => {
@@ -221,7 +225,7 @@ pub(crate) fn pad(value: &Value, given: &[Value]) -> Result<Value, Fault> {
     let (start, end) = (start.map_or(Ok(0), natural)?, end.map_or(Ok(0), natural)?);
     let fill = with.map_or(Ok(' '), sole)?;
     let mut text = String::new();
-    write_text(&mut text, value);
+    write_text(&mut text, value)?;
     let width = text.chars().count();
     let before = start.saturating_sub(width);
     let after = end.saturating_sub(width + before);
@@ -357,10 +361,58 @@ pub(crate) fn titlecase(text: &str) -> String {
     titled
 }
 
-pub(crate) fn write_text(text: &mut String, value: &Value) {
+pub(crate) fn write_text(text: &mut String, value: &Value) -> Result<(), Fault> {
     match value {
-        Value::Integer(integer) => write_integer(text, *integer),
-        _ => text_into(text, value).expect(WRITTEN),
+        Value::Integer(integer) => {
+            room(text, INTEGER)?;
+            write_integer(text, *integer);
+            Ok(())
+        }
+        _ => text_into(&mut Roomy(text), value).map_err(|_| Fault::TooLong),
+    }
+}
+
+pub(crate) fn whole_text(value: &Value) -> Result<String, Fault> {
+    let mut text = String::new();
+    write!(Roomy(&mut text), "{}", Ungrouped(value)).map_err(|_| Fault::TooLong)?;
+    Ok(text)
+}
+
+#[inline]
+pub(crate) fn room(out: &mut String, need: usize) -> Result<(), Fault> {
+    if out.capacity() - out.len() >= need {
+        return Ok(());
+    }
+    out.try_reserve(need).map_err(|_| Fault::TooLong)
+}
+
+pub(crate) fn bound(value: &Value) -> Option<usize> {
+    match value {
+        Value::String(stamp, text) => Some(text.text(*stamp).len()),
+        Value::Symbol(symbol) | Value::Keyword(symbol) => Some(symbol.name().len()),
+        Value::Integer(_) => Some(INTEGER),
+        Value::Float(_) | Value::Float32(_) => Some(FLOAT),
+        Value::Big(integer) => usize::try_from(integer.bits() / 3 + 2).ok(),
+        _ => None,
+    }
+}
+
+pub(crate) fn need(value: &Value) -> usize {
+    escaped(bound(value).unwrap_or(0))
+}
+
+pub(crate) fn escaped(length: usize) -> usize {
+    length.saturating_mul(6).saturating_add(PIECE)
+}
+
+struct Roomy<'a>(&'a mut String);
+
+impl Write for Roomy<'_> {
+    #[inline]
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        room(self.0, text.len()).map_err(|_| fmt::Error)?;
+        self.0.push_str(text);
+        Ok(())
     }
 }
 
@@ -421,10 +473,6 @@ fn write_integer(text: &mut String, integer: i64) {
     }
 }
 
-fn room(value: &Value) -> usize {
-    match value {
-        Value::String(stamp, string) => string.text(*stamp).len(),
-        Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().len(),
-        _ => ROOM,
-    }
+fn spare(value: &Value) -> usize {
+    bound(value).unwrap_or(ROOM)
 }

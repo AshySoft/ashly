@@ -9,7 +9,7 @@ use crate::embedding::HostValue;
 use crate::modules::{View, shown_module};
 use crate::reader::{BACKQUOTE, HISTORY, QUOTE, RECENT, UNINTERNED};
 use crate::record::Record;
-use crate::strings::write_text;
+use crate::strings::text_into;
 use crate::table::Table;
 use crate::value::{CORE_HOME, Cons, Float, Float32, Function, Symbol, Value};
 
@@ -295,7 +295,7 @@ pub(crate) fn shown_print(value: &Value, end: &str, left: usize) -> (String, Opt
         }
         _ => {
             let mut text = String::new();
-            write_text(&mut text, value);
+            text_into(&mut text, value).expect("a string takes every write");
             out.put(&text)
         }
     }

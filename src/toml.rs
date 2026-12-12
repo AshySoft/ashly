@@ -12,6 +12,7 @@ use crate::numbers;
 use crate::printer::{culprit, write_digits};
 use crate::record::Record;
 use crate::stamps::Stamped;
+use crate::strings;
 use crate::table::Table;
 use crate::text::Text;
 use crate::value::{Float, Value};
@@ -955,6 +956,8 @@ impl Writer {
             }
         }
         if section.array || (section.depth > 0 && (!plain.is_empty() || lower.is_empty())) {
+            let named = self.path.iter().map(|name| name.len()).fold(0, usize::saturating_add);
+            strings::room(&mut self.out, strings::escaped(named))?;
             if !self.out.is_empty() {
                 self.out.push('\n');
             }
@@ -968,6 +971,7 @@ impl Writer {
             self.out.push_str(if section.array { "]]\n" } else { "]\n" });
         }
         for (name, value) in plain {
+            strings::room(&mut self.out, strings::escaped(name.len()))?;
             key(&mut self.out, &name);
             self.out.push_str(" = ");
             self.inline(value)?;
@@ -990,9 +994,18 @@ impl Writer {
         let mut tasks = vec![Task::Value(value)];
         while let Some(task) = tasks.pop() {
             match task {
-                Task::Text(text) => self.out.push_str(text),
-                Task::Key(name) => key(&mut self.out, &name),
-                Task::Value(value) => self.written(&value, &mut tasks)?,
+                Task::Text(text) => {
+                    strings::room(&mut self.out, strings::escaped(0))?;
+                    self.out.push_str(text);
+                }
+                Task::Key(name) => {
+                    strings::room(&mut self.out, strings::escaped(name.len()))?;
+                    key(&mut self.out, &name);
+                }
+                Task::Value(value) => {
+                    strings::room(&mut self.out, strings::need(&value))?;
+                    self.written(&value, &mut tasks)?;
+                }
             }
         }
         Ok(())
@@ -1001,6 +1014,7 @@ impl Writer {
     fn written(&mut self, value: &Value, tasks: &mut Vec<Task>) -> Result<(), Fault> {
         if let Some(record) = time_of(value) {
             let text = self.stamps.get(&Rc::as_ptr(record)).ok_or_else(|| Fault::NotATomlValue(culprit(value)))?;
+            strings::room(&mut self.out, text.len())?;
             self.out.push_str(text);
             return Ok(());
         }

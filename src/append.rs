@@ -7,7 +7,7 @@ use crate::made::Made;
 use crate::printer::culprit;
 use crate::sets::add_all;
 use crate::stamps::Stamped;
-use crate::strings::write_text;
+use crate::strings::{bound, room, write_text};
 use crate::table::Table;
 use crate::table::flattened;
 use crate::text::Text;
@@ -174,36 +174,51 @@ fn onto(elements: Vec<Value>, list: Value) -> Value {
 
 fn append_text(stamp: &mut u32, text: &mut Rc<Stamped<Text>>, values: &[Value], spread: u32) -> Result<(), Fault> {
     unopened(values, spread)?;
-    if let Some(mut held) = Stamped::alone(stamp, text) {
-        held.push(|held| write_appended(held, values, spread));
-        return Ok(());
-    }
-    if let [value] = values
-        && !is_spread(spread, 0)
-        && value.is_key()
-        && !matches!(value, Value::String(_, other) if Rc::ptr_eq(other, text))
-    {
-        Stamped::append(stamp, text, |held| write_text(held, value));
-        return Ok(());
-    }
-    let mut added = String::new();
-    write_appended(&mut added, values, spread);
-    Stamped::append(stamp, text, |held| held.push_str(&added));
-    Ok(())
-}
-
-fn write_appended(out: &mut String, values: &[Value], spread: u32) {
-    for (at, value) in values.iter().enumerate() {
-        match value {
-            _ if !is_spread(spread, at) => write_text(out, value),
-            Value::Vector(stamp, vector) => vector.at(*stamp).values().for_each(|value| write_text(out, &value)),
-            Value::Table(stamp, table) => {
-                for value in &flattened(&table.at(*stamp)) {
-                    write_text(out, value);
-                }
-            }
-            Value::Set(stamp, set) => set.at(*stamp).keys().for_each(|value| write_text(out, value)),
-            list => items(list).for_each(|value| write_text(out, value)),
+    let known = if spread == 0 {
+        values.iter().map(bound).try_fold(0, |sum: usize, bound| Some(sum.saturating_add(bound?)))
+    } else {
+        None
+    };
+    let itself = values.iter().any(|value| matches!(value, Value::String(_, other) if Rc::ptr_eq(other, text)));
+    if let Some(need) = known {
+        let mut done = Ok(());
+        let written = |held: &mut String| {
+            done = room(held, need).and_then(|()| values.iter().try_for_each(|value| write_text(held, value)));
+        };
+        if let Some(mut held) = Stamped::alone(stamp, text) {
+            held.push(written);
+            return done;
+        }
+        if !itself {
+            Stamped::append(stamp, text, written);
+            return done;
         }
     }
+    let mut added = String::new();
+    write_appended(&mut added, values, spread)?;
+    let mut done = Ok(());
+    let pushed = |held: &mut String| done = room(held, added.len()).map(|()| held.push_str(&added));
+    if let Some(mut held) = Stamped::alone(stamp, text) {
+        held.push(pushed);
+        return done;
+    }
+    Stamped::append(stamp, text, pushed);
+    done
+}
+
+fn write_appended(out: &mut String, values: &[Value], spread: u32) -> Result<(), Fault> {
+    for (at, value) in values.iter().enumerate() {
+        match value {
+            _ if !is_spread(spread, at) => write_text(out, value)?,
+            Value::Vector(stamp, vector) => vector.at(*stamp).values().try_for_each(|value| write_text(out, &value))?,
+            Value::Table(stamp, table) => {
+                for value in &flattened(&table.at(*stamp)) {
+                    write_text(out, value)?;
+                }
+            }
+            Value::Set(stamp, set) => set.at(*stamp).keys().try_for_each(|value| write_text(out, value))?,
+            list => items(list).try_for_each(|value| write_text(out, value))?,
+        }
+    }
+    Ok(())
 }

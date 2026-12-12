@@ -23,6 +23,45 @@ fn the_runner_shows_a_deep_list_on_its_own_stack_whatever_the_main_threads() {
     assert!(shown == format!("{}...{}\n", "(".repeat(depth), ")".repeat(depth)), "not a shortened deep list");
 }
 
+#[cfg(target_os = "linux")]
+fn written_within_300_megabytes(writer: &str) -> Output {
+    let mut nested = vec!["a0: &a0 [x,x,x,x,x,x,x,x,x]".to_owned()];
+    nested.extend((1..10).map(|at| format!("a{at}: &a{at} [{}]", vec![format!("*a{}", at - 1); 9].join(","))));
+    let text = format!(
+        "(require (ashly yaml)) (require (ashly json)) (length ({writer} (yaml:parse {:?})))",
+        nested.join("\n")
+    );
+    Command::new("sh")
+        .args(["-c", "ulimit -v 300000 && exec \"$0\" -e \"$1\"", ASHLY, &text])
+        .output()
+        .expect("sh runs")
+}
+
+#[cfg(target_os = "linux")]
+fn too_long(writer: &str) {
+    let written = written_within_300_megabytes(writer);
+    assert_eq!(written.status.code(), Some(1), "{writer} {:?}", written.status);
+    assert!(String::from_utf8_lossy(&written.stderr).ends_with(": string too long\n"), "{writer}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn json_string_of_a_value_whose_text_outgrows_memory_is_a_string_too_long() {
+    too_long("json:string");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn yaml_string_of_a_value_whose_text_outgrows_memory_is_a_string_too_long() {
+    too_long("yaml:string");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn string_of_a_value_whose_text_outgrows_memory_is_a_string_too_long() {
+    too_long("string");
+}
+
 fn framed(message: &str) -> String {
     format!("{:08x}{message}", message.len())
 }

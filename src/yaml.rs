@@ -10,6 +10,7 @@ use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text};
 use crate::numbers;
 use crate::printer::{culprit, write_digits};
+use crate::strings;
 use crate::table::Table;
 use crate::value::{Float, Value};
 use crate::vector::Vector;
@@ -431,10 +432,19 @@ pub(crate) fn string(value: &Value) -> Result<Value, Fault> {
     let mut tasks = vec![Task::Node(value.clone(), 0, Spot::Top)];
     while let Some(task) = tasks.pop() {
         match task {
-            Task::Text(text) => out.push_str(text),
-            Task::Owned(text) => out.push_str(&text),
-            Task::Spaces(count) => out.extend(std::iter::repeat_n(' ', count)),
-            Task::Node(value, indent, spot) => node(&mut out, &mut tasks, &value, indent, spot)?,
+            Task::Text(text) => {
+                strings::room(&mut out, strings::escaped(0))?;
+                out.push_str(text);
+            }
+            Task::Owned(text) => {
+                strings::room(&mut out, strings::escaped(text.len()))?;
+                out.push_str(&text);
+            }
+            Task::Spaces(count) => strings::filled(&mut out, ' ', count)?,
+            Task::Node(value, indent, spot) => {
+                strings::room(&mut out, strings::need(&value))?;
+                node(&mut out, &mut tasks, &value, indent, spot)?;
+            }
         }
     }
     Ok(Value::string(out))
