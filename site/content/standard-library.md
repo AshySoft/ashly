@@ -950,7 +950,7 @@ Makes the file the size given in bytes, cutting off the bytes past it or adding 
 
 ### `(file:replace data path)` {#file-replace}
 
-Replaces the whole file with one holding just the data, and gives the data back. It writes a new file beside the old one, waits until the disk holds it, and renames it over the old one, so a crash or another program reading meanwhile finds the old file or the new one whole. Use it to save a file that matters, such as a configuration or a game's progress. A missing file is made. The new file keeps the old one's permissions, and when the path is a symbolic link, the file the link points to is replaced and the link stays. A file you can't write is refused, and so is anything that isn't a file, such as a directory.
+Replaces the whole file with one holding just the data, and gives the data back. It writes a new file beside the old one, waits until the disk holds it, and renames it over the old one, so a crash or another program reading meanwhile finds the old file or the new one whole. Use it to save a file that matters, such as a configuration or a game's progress. A missing file is made. The new file keeps the old one's permissions from its first byte, so nobody the old file kept out can read it while it's written, but not the set-user-ID, set-group-ID and sticky bits, which new contents shouldn't inherit. When the path is a symbolic link, the file the link points to is replaced and the link stays. A file you can't write is refused, and so is anything that isn't a file, such as a directory.
 
 ```ashly
 (require (ashly file))                       ; true
@@ -997,7 +997,7 @@ Moves a file, a symbolic link or a directory to the new path and gives the new p
 
 ### `(file:copy path new-path)` {#file-copy}
 
-Copies the file's bytes and permissions to the new path and gives the new path back. A file already at the new path is replaced whole, the way [`file:replace`](#file-replace) replaces one, so anyone reading it meanwhile finds the old file or the new one. When the path is a symbolic link, the file it points to is copied. A directory is refused, and so is a copy onto the file itself.
+Copies the file's bytes and permissions to the new path and gives the new path back, dropping the set-user-ID, set-group-ID and sticky bits as `cp` does. A file already at the new path is replaced whole, the way [`file:replace`](#file-replace) replaces one, so anyone reading it meanwhile finds the old file or the new one. When the path is a symbolic link, the file it points to is copied. A directory is refused, and so is a copy onto the file itself.
 
 ```ashly
 (require (ashly file))                                ; true
