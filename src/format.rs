@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::ops::Range;
-use std::ptr;
+use std::rc::Rc;
 use std::sync::Arc;
+use std::{iter, ptr};
 
 use crate::Interpreter;
 use crate::analyzer::RESERVED;
@@ -16,9 +17,15 @@ const BODY: usize = 2;
 const BUILTIN: &str = "ashly";
 const MARK: &str = "\u{1}";
 
+enum Piece {
+    Text(String),
+    Spaces(usize),
+    Laid(Rc<Vec<Piece>>),
+}
+
 #[derive(Clone)]
 struct Laid {
-    text: String,
+    text: Rc<Vec<Piece>>,
     first: usize,
     end: usize,
     lines: bool,
@@ -56,7 +63,7 @@ struct Plan {
 }
 
 struct Out {
-    text: String,
+    text: Vec<Piece>,
     column: usize,
     first: Option<usize>,
     fits: bool,
@@ -124,11 +131,18 @@ impl Interpreter {
 
 impl Out {
     fn at(column: usize) -> Self {
-        Self { text: String::new(), column, first: None, fits: true, remarked: false }
+        Self { text: Vec::new(), column, first: None, fits: true, remarked: false }
+    }
+
+    fn write(&mut self, text: &str) {
+        match self.text.last_mut() {
+            Some(Piece::Text(last)) => last.push_str(text),
+            _ => self.text.push(Piece::Text(text.to_owned())),
+        }
     }
 
     fn put(&mut self, text: &str) {
-        self.text.push_str(text);
+        self.write(text);
         self.column += text.chars().count();
     }
 
@@ -138,11 +152,8 @@ impl Out {
         }
         self.remarked = false;
         self.first.get_or_insert(self.column);
-        self.text.push('\n');
-        if blank {
-            self.text.push('\n');
-        }
-        self.text.extend(std::iter::repeat_n(' ', indent));
+        self.write(if blank { "\n\n" } else { "\n" });
+        self.text.push(Piece::Spaces(indent));
         self.column = indent;
     }
 
@@ -156,7 +167,7 @@ impl Out {
         if laid.lines {
             self.first.get_or_insert(laid.first);
         }
-        self.text.push_str(&laid.text);
+        self.text.push(Piece::Laid(Rc::clone(&laid.text)));
         self.column = laid.end;
         self.fits &= laid.fits;
     }
@@ -165,7 +176,7 @@ impl Out {
         if self.column > WIDTH {
             self.fits = false;
         }
-        self.text.push_str(text);
+        self.write(text);
         self.remarked = true;
     }
 
@@ -173,8 +184,8 @@ impl Out {
         if self.column > WIDTH {
             self.fits = false;
         }
-        self.text.extend(std::iter::repeat_n(' ', *gap));
-        self.text.push_str(text);
+        self.text.push(Piece::Spaces(*gap));
+        self.write(text);
         self.remarked = true;
     }
 
@@ -192,9 +203,23 @@ impl Out {
             end: self.column,
             lines: self.first.is_some(),
             fits,
-            text: self.text,
+            text: Rc::new(self.text),
         }
     }
+}
+
+fn flattened(pieces: &[Piece]) -> String {
+    let mut out = String::new();
+    let mut stack = vec![pieces.iter()];
+    while let Some(next) = stack.last_mut() {
+        match next.next() {
+            Some(Piece::Text(text)) => out.push_str(text),
+            Some(Piece::Spaces(count)) => out.extend(iter::repeat_n(' ', *count)),
+            Some(Piece::Laid(inner)) => stack.push(inner.iter()),
+            None => drop(stack.pop()),
+        }
+    }
+    out
 }
 
 impl Plan {
@@ -269,16 +294,16 @@ impl Layout<'_> {
             out.comment(&comment.text);
         }
         if !out.text.is_empty() {
-            out.text.push('\n');
+            out.write("\n");
         }
-        out.text
+        flattened(&out.text)
     }
 
     fn item(&mut self, item: &Item, column: usize, after: usize, context: Context) -> Laid {
         let tail = if item.dots { after + DOTS.len() } else { after };
         let mut laid = self.node(&item.node, column, tail, context);
         if item.dots {
-            laid.text.push_str(DOTS);
+            laid.text = Rc::new(vec![Piece::Laid(laid.text), Piece::Text(DOTS.to_owned())]);
             laid.end += DOTS.len();
             if !laid.lines {
                 laid.first = laid.end;
@@ -297,7 +322,7 @@ impl Layout<'_> {
                     _ => Context::Code,
                 };
                 let mut laid = self.node(inner, column + prefix.len(), after, context);
-                laid.text.insert_str(0, prefix);
+                laid.text = Rc::new(vec![Piece::Text((*prefix).to_owned()), Piece::Laid(laid.text)]);
                 laid
             }
             Node::Group(group) => {
@@ -739,10 +764,17 @@ fn name(node: Option<&Node>) -> Option<String> {
 fn atom(text: &str, column: usize, after: usize) -> Laid {
     if let (Some((first, _)), Some((_, last))) = (text.split_once('\n'), text.rsplit_once('\n')) {
         let (first, end) = (column + width(first), width(last));
-        return Laid { text: text.to_owned(), first, end, lines: true, fits: first <= WIDTH && end + after <= WIDTH };
+        let text = Rc::new(vec![Piece::Text(text.to_owned())]);
+        return Laid { text, first, end, lines: true, fits: first <= WIDTH && end + after <= WIDTH };
     }
     let end = column + width(text);
-    Laid { text: text.to_owned(), first: end, end, lines: false, fits: end + after <= WIDTH }
+    Laid {
+        text: Rc::new(vec![Piece::Text(text.to_owned())]),
+        first: end,
+        end,
+        lines: false,
+        fits: end + after <= WIDTH,
+    }
 }
 
 fn width(text: &str) -> usize {

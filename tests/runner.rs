@@ -62,6 +62,25 @@ fn string_of_a_value_whose_text_outgrows_memory_is_a_string_too_long() {
     too_long("string");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn fmt_lays_out_a_file_nested_forty_deep_within_300_megabytes() {
+    let nested = (0..40).fold("1".to_owned(), |inner, _| format!("(fn f (x) (let ((y [1 2 {{a {inner}}}])) y))"));
+    let mut fmt = Command::new("sh")
+        .args(["-c", "ulimit -v 300000 && exec \"$0\" fmt", ASHLY])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("sh runs");
+    fmt.stdin.take().expect("fmt reads its input").write_all(nested.as_bytes()).expect("fmt takes the text");
+    let laid = fmt.wait_with_output().expect("fmt ends");
+    assert!(laid.status.success(), "{:?} {}", laid.status, String::from_utf8_lossy(&laid.stderr));
+    let text = String::from_utf8(laid.stdout).expect("fmt writes text");
+    assert!(text.starts_with("(fn f (x)\n  (let ((y [1 2 {a (fn f (x) (let ((y [1 2 {a (fn f (x)"), "{text}");
+    assert_eq!(text.lines().count(), 330);
+}
+
 fn framed(message: &str) -> String {
     format!("{:08x}{message}", message.len())
 }
