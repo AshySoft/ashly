@@ -78,6 +78,12 @@ pub(crate) struct Catch {
     pub(crate) mark: Mark,
 }
 
+impl Catch {
+    fn catches(&self, stopped: bool) -> bool {
+        self.tag.is_none() && (!stopped || self.region.is_some())
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Mark {
     target: usize,
@@ -675,9 +681,9 @@ impl Interpreter {
             } else {
                 error
             };
-            let stopped = matches!(error.kind(), ErrorKind::Stopped | ErrorKind::Budget);
+            let stopped = ends(&error);
             let catches = &self.machine.catches;
-            match catches.iter().rposition(|catch| catch.tag.is_none() && (!stopped || catch.region.is_some())) {
+            match catches.iter().rposition(|catch| catch.catches(stopped)) {
                 Some(open) if catches[open].region.is_some() => {
                     if let Some(Pending::Error(dropped)) = self.machine.deferring(open, Pending::Error(error)) {
                         self.carried.get_mut().release(dropped.held());
@@ -767,16 +773,32 @@ impl Interpreter {
     fn fail_in(&self, mut kind: Fault, at: Position, called: bool) -> Error {
         let carried = kind.carried();
         let shown = self.places(at).next().unwrap_or(at);
-        let error = {
+        let mut error = {
             let _viewing = Viewing::new(Some(self.view(shown.source)));
             kind.at(shown)
         };
-        let mut error = error.with_frames(self.frames(at, called));
         error.called = called;
+        if error.kind() != ErrorKind::Stopped && self.dropped(ends(&error)) {
+            return error;
+        }
+        if !ends(&error)
+            && let Err(spent) = budget::spend_count(self.machine.waiting.len() + 1)
+        {
+            return self.fail_in(spent, at, called);
+        }
+        let error = error.with_frames(self.frames(at, called));
         match carried {
             Some(data) => error.holding(self.carried.borrow_mut().hold(data)),
             None => error,
         }
+    }
+
+    fn dropped(&self, stopped: bool) -> bool {
+        let catches = &self.machine.catches;
+        catches.iter().rposition(|catch| catch.catches(stopped)).is_some_and(|open| {
+            let pending = catches[open].region.as_ref().and_then(|region| region.pending.as_ref());
+            matches!(pending, Some(Pending::Error(error)) if ends(error))
+        })
     }
 
     fn frames(&self, at: Position, called: bool) -> Vec<error::Frame> {

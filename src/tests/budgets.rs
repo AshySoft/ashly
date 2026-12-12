@@ -13,6 +13,12 @@ fn stepped(steps: u64) -> Interpreter {
     interpreter
 }
 
+fn deep(steps: u64) -> Interpreter {
+    let mut interpreter = Interpreter::new(100_000);
+    interpreter.set_steps(Some(steps));
+    interpreter
+}
+
 fn timed(milliseconds: u64) -> Interpreter {
     let mut interpreter = interpreter();
     interpreter.set_deadline(Some(Instant::now() + Duration::from_millis(milliseconds)));
@@ -185,6 +191,26 @@ fn an_error_naming_a_value_goes_over_only_what_its_text_shows() {
         let built = spent(&format!("{made} 1)"));
         assert!(named - built < 100_000, "{made} spent {}", named - built);
     }
+}
+
+#[test]
+fn raising_an_error_spends_a_step_for_each_waiting_call_and_runs_out_where_it_stands() {
+    let down =
+        |raised: &str| format!("(fn down (n) (if (= n 0) (try {raised} (fn (e k) 1)) (+ 0 (down (- n 1))))) (down 90)");
+    let walked = spent(&down("(first ())")) - spent(&down("1"));
+    assert!((90..100).contains(&walked), "{walked}");
+    let error = stepped(spent(&down("1")) + 10).load(&down("(first ())")).unwrap_err();
+    assert_eq!((error.message(), error.position.column), ("out of steps".to_owned(), 31));
+    let deferred = "(fn a (n) (defer (b (+ n 1))) (first 1)) (fn b (n) (defer (a (+ n 1))) (first 1)) (a 0)";
+    assert_eq!(deep(20_000).load(deferred).unwrap_err().message(), "out of steps");
+}
+
+#[test]
+fn an_error_a_spent_budget_or_a_stop_will_drop_walks_no_waiting_call() {
+    let started = Instant::now();
+    let error = deep(50_000).load("(fn down () (defer (list 1)) (down) 1) (down)").unwrap_err();
+    assert_eq!(error.message(), "out of steps");
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
 }
 
 #[test]
