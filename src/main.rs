@@ -4,6 +4,7 @@ mod formatting;
 mod history;
 mod interrupt;
 mod linting;
+mod output;
 mod reference;
 mod repl;
 mod report;
@@ -14,7 +15,7 @@ mod terminal;
 mod testing;
 
 use std::ffi::OsString;
-use std::io::{self, BufRead, IsTerminal, Read, Write};
+use std::io::{self, BufRead, IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::sync::OnceLock;
@@ -26,6 +27,7 @@ use mimalloc::MiMalloc;
 
 use editing::Editing;
 use formatting::Formatting;
+use output::{Errors, Output};
 use repl::Console;
 use server::Served;
 use testing::Testing;
@@ -237,10 +239,12 @@ struct StandardInput;
 
 impl Input for StandardInput {
     fn line(&mut self, into: &mut Vec<u8>) -> io::Result<usize> {
+        output::settle();
         io::stdin().lock().read_until(b'\n', into)
     }
 
     fn rest(&mut self, into: &mut Vec<u8>) -> io::Result<usize> {
+        output::settle();
         io::stdin().lock().read_to_end(into)
     }
 }
@@ -251,6 +255,7 @@ fn ends_on_panic() {
     let shown = panic::take_hook();
     panic::set_hook(Box::new(move |panic| {
         editing::abandon();
+        output::abandon();
         shown(panic);
         if let Some(temporaries) = TEMPORARIES.get() {
             temporaries.remove();
@@ -263,25 +268,35 @@ fn main() -> ExitCode {
     ends_on_panic();
     let ran = thread::Builder::new()
         .stack_size(STACK)
-        .spawn(started)
+        .spawn(|| {
+            let ran = started();
+            output::end();
+            ran
+        })
         .map_err(|error| Failure::Error(error.to_string()))
-        .map(|runner| runner.join().unwrap_or_else(|panic| panic::resume_unwind(panic)));
+        .map(|runner| {
+            output::watch();
+            runner.join().unwrap_or_else(|panic| panic::resume_unwind(panic))
+        });
     let (shown, afterwards) = ran.unwrap_or_else(|failure| (Err(failure), Afterwards::default()));
     match shown {
         Ok(shown) => {
-            print!("{shown}");
+            output::last(shown.as_bytes());
             afterwards.finish(ExitCode::SUCCESS)
         }
         Err(Failure::Error(error)) => {
-            eprintln!("{error}");
+            output::tell(format!("{error}\n").as_bytes());
             afterwards.finish(ExitCode::FAILURE)
         }
         Err(Failure::Interrupted(error)) => {
-            eprintln!("{error}");
+            output::tell(format!("{error}\n").as_bytes());
             let _ = afterwards.finish(ExitCode::SUCCESS);
             interrupt::ended()
         }
-        Err(Failure::Exit(status)) => afterwards.finish(ExitCode::from(status)),
+        Err(Failure::Exit(status)) => {
+            output::settle();
+            afterwards.finish(ExitCode::from(status))
+        }
     }
 }
 
@@ -329,11 +344,10 @@ fn converse(program: &Program, interpreter: &mut Interpreter) -> Result<String, 
         interrupt::sets(interpreter.stop_flag());
     }
     match load(interpreter, program) {
-        Err(Failure::Error(error) | Failure::Interrupted(error)) => eprintln!("{error}"),
+        Err(Failure::Error(error) | Failure::Interrupted(error)) => output::tell(format!("{error}\n").as_bytes()),
         Err(exit) => return Err(exit),
         Ok(_) => {}
     }
-    let (output, errors) = (io::stdout(), io::stderr());
     let edits = prompts && io::stdout().is_terminal() && env::var_os("TERM").is_none_or(|term| term != "dumb");
     let mut editing = None;
     if edits {
@@ -349,7 +363,8 @@ fn converse(program: &Program, interpreter: &mut Interpreter) -> Result<String, 
     }
     let shows_values = !program.disassembles;
     let budget = program.budget;
-    let mut console = Console { input: StandardInput, output, errors, prompts, shows_values, editing, budget };
+    let mut console =
+        Console { input: StandardInput, output: Output, errors: Errors, prompts, shows_values, editing, budget };
     match console.run(interpreter).map_err(|error| error.to_string())? {
         Some(status) => Err(Failure::Exit(status)),
         None => Ok(String::new()),
@@ -372,20 +387,20 @@ fn interpreter(program: &Program) -> Interpreter {
     interpreter.pass_arguments(program.arguments.iter().cloned());
     if program.mode != Mode::Server {
         if io::stdout().is_terminal() {
-            interpreter.print_on_screen(write_out);
+            interpreter.print_on_screen(|text| output::print(text.as_bytes()));
         } else {
-            interpreter.print(write_out);
+            interpreter.print(|text| output::print(text.as_bytes()));
         }
         if io::stderr().is_terminal() {
-            interpreter.print_errors_on_screen(write_error);
+            interpreter.print_errors_on_screen(|text| output::tell(text.as_bytes()));
         } else {
-            interpreter.print_errors(write_error);
+            interpreter.print_errors(|text| output::tell(text.as_bytes()));
         }
         interpreter.read_input_from(StandardInput);
         interpreter.answer_terminals(terminal::answer);
     }
     if program.disassembles {
-        interpreter.disassemble(|listing| println!("{listing}"));
+        interpreter.disassemble(|listing| output::print(format!("{listing}\n").as_bytes()));
     }
     if program.core_frames {
         interpreter.show_core_frames();
@@ -394,20 +409,6 @@ fn interpreter(program: &Program) -> Interpreter {
         interpreter.set_profiling(true);
     }
     interpreter
-}
-
-fn write_out(text: &str) {
-    written(&mut io::stdout().lock(), text);
-}
-
-fn write_error(text: &str) {
-    written(&mut io::stderr().lock(), text);
-}
-
-fn written(stream: &mut impl Write, text: &str) {
-    if stream.write_all(text.as_bytes()).and_then(|()| stream.flush()).is_err() {
-        process::exit(1);
-    }
 }
 
 fn run(program: &Program, interpreter: &mut Interpreter) -> Result<String, Failure> {

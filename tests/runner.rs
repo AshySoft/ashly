@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Output, Stdio};
 
 const ASHLY: &str = env!("CARGO_BIN_EXE_ashly");
@@ -107,6 +107,65 @@ fn a_script_reads_standard_input_and_writes_standard_error_apart_from_its_output
     let piped = ran(&["-e", text], "one\nthree\n");
     assert!(piped.status.success());
     assert_eq!((written(piped.stdout), written(piped.stderr)), ("one\nthree\ndone\n".to_owned(), "3\n5\n".to_owned()));
+}
+
+#[test]
+fn prints_and_errors_sent_to_one_file_stand_in_the_order_they_were_made() {
+    let path = std::env::temp_dir().join(format!("ashly-order-{}", std::process::id()));
+    let file = std::fs::File::create(&path).expect("a file is made");
+    let text = "(require (ashly os)) (print 1) (print 2) (os:print-error 3) (print 4) (print 5) (first 6)";
+    let status = Command::new(ASHLY)
+        .args(["-e", text])
+        .stdout(file.try_clone().expect("the file is shared"))
+        .stderr(file)
+        .status()
+        .expect("ashly runs");
+    let written = std::fs::read_to_string(&path).expect("ashly wrote text");
+    std::fs::remove_file(&path).expect("the file goes");
+    assert_eq!(status.code(), Some(1));
+    assert!(written.starts_with("1\n2\n3\n4\n5\n1:"), "{written}");
+}
+
+#[test]
+fn what_is_printed_reaches_a_pipe_while_the_script_runs_on() {
+    let started = std::time::Instant::now();
+    let mut running = Command::new(ASHLY)
+        .args(["--timeout", "10", "-e", "(print 1) (print 2) (print 3) (while true ())"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("ashly runs");
+    let output = BufReader::new(running.stdout.take().expect("its output is piped"));
+    let lines: Vec<String> = output.lines().take(3).collect::<Result<_, _>>().expect("ashly prints text");
+    let took = started.elapsed();
+    running.kill().expect("ashly is ended");
+    running.wait().expect("ashly ends");
+    assert_eq!(lines, ["1", "2", "3"]);
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn prints_to_anything_but_a_terminal_are_written_in_blocks() {
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixDatagram;
+    use std::time::Duration;
+    let (read, write) = UnixDatagram::pair().expect("a pair of sockets");
+    read.set_read_timeout(Some(Duration::from_millis(50))).expect("a timeout is set");
+    let mut running = Command::new(ASHLY)
+        .args(["-e", "(for (i 5000) (print i))"])
+        .stdout(OwnedFd::from(write))
+        .spawn()
+        .expect("ashly runs");
+    let (mut writes, mut written, mut block) = (0, 0, vec![0; 65_536]);
+    loop {
+        match read.recv(&mut block) {
+            Ok(length) => (writes, written) = (writes + 1, written + length),
+            Err(_) if running.try_wait().expect("ashly is waited for").is_some() => break,
+            Err(_) => {}
+        }
+    }
+    assert_eq!(written, "()\n".len() + (0..5000).map(|i: u32| i.to_string().len() + 1).sum::<usize>());
+    assert!(writes < 50, "{writes}");
 }
 
 #[test]

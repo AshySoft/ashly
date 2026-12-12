@@ -1,6 +1,6 @@
 use ashly::Interpreter;
 
-use crate::{Failure, testing};
+use crate::{Failure, output, testing};
 
 pub(crate) fn run(interpreter: &mut Interpreter, files: &[(String, String)]) -> Result<String, Failure> {
     interpreter.lint_loads();
@@ -11,7 +11,7 @@ pub(crate) fn run(interpreter: &mut Interpreter, files: &[(String, String)]) -> 
             && let Err(error) = interpreter.load_file(file, text)
         {
             testing::stopped(&error)?;
-            eprintln!("{error}\n");
+            output::tell(format!("{error}\n\n").as_bytes());
             unloaded = true;
         }
         warnings.extend(interpreter.warnings());
@@ -22,7 +22,7 @@ pub(crate) fn run(interpreter: &mut Interpreter, files: &[(String, String)]) -> 
     let mut warned = false;
     for module in &modules {
         for warning in warnings.iter().filter(|warning| warning.module() == module) {
-            println!("{warning}");
+            output::print(format!("{warning}\n").as_bytes());
             warned = true;
         }
     }

@@ -3,7 +3,7 @@ use std::path::Path;
 
 use ashly::{Error, ErrorKind, Interpreter};
 
-use crate::{Failure, slashed};
+use crate::{Failure, output, slashed};
 
 const EXTENSION: &str = ".ash";
 
@@ -67,7 +67,7 @@ pub(crate) fn run(interpreter: &mut Interpreter, testing: &Testing) -> Result<St
             && let Err(error) = interpreter.load_file(file, text)
         {
             stopped(&error)?;
-            eprintln!("{error}\n");
+            output::tell(format!("{error}\n\n").as_bytes());
             unloaded += 1;
             continue;
         }
@@ -83,7 +83,7 @@ pub(crate) fn run(interpreter: &mut Interpreter, testing: &Testing) -> Result<St
                 Ok(_) => passed += 1,
                 Err(error) => {
                     stopped(&error)?;
-                    eprintln!("{name} failed\n{error}\n");
+                    output::tell(format!("{name} failed\n{error}\n\n").as_bytes());
                     failed += 1;
                 }
             }
@@ -93,7 +93,7 @@ pub(crate) fn run(interpreter: &mut Interpreter, testing: &Testing) -> Result<St
     if failed == 0 && unloaded == 0 {
         Ok(format!("{counts}\n"))
     } else {
-        println!("{counts}");
+        output::print(format!("{counts}\n").as_bytes());
         Err(Failure::Exit(1))
     }
 }
