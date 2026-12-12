@@ -1,10 +1,11 @@
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::ErrorKind;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
-use std::process;
+use std::path::PathBuf;
 
 use ashly::{Entered, Error};
+
+use crate::history::rewritten_whole;
 
 pub(crate) const USER: &str = "user";
 
@@ -79,7 +80,7 @@ impl Session {
             return None;
         }
         let path = self.file.as_ref()?;
-        let error = written(path, &self.text()).err()?;
+        let error = rewritten_whole(path, &self.text()).err()?;
         Some(format!("session: {}: {error}", path.display()))
     }
 }
@@ -105,16 +106,6 @@ fn named(text: &str) -> Option<String> {
     };
     let name = words.find(|word| !word.is_empty())?;
     Some(format!("{kind} {}", name.to_lowercase()))
-}
-
-fn written(path: &Path, text: &str) -> io::Result<()> {
-    if let Some(directory) = path.parent().filter(|directory| !directory.as_os_str().is_empty()) {
-        fs::create_dir_all(directory)?;
-    }
-    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let temporary = path.with_file_name(format!("{name}-{}", process::id()));
-    fs::write(&temporary, text)?;
-    fs::rename(&temporary, path)
 }
 
 fn offset(text: &str, (line, column): (u32, u32)) -> usize {
@@ -192,6 +183,24 @@ mod tests {
         assert_eq!(session.save(), None);
         assert_eq!(fs::read_to_string(&file).expect("the session is saved"), "(fn f () 1)\n");
         assert_eq!(session.saved(), Ok(Some("(fn f () 1)\n".to_owned())));
+        fs::remove_dir_all(directory).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_session_is_private_and_keeps_a_mode_its_user_set() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = std::env::temp_dir().join(format!("ashly-session-mode-{}", std::process::id()));
+        let file = directory.join("deeper/session.ash");
+        let mode = |path: &std::path::Path| fs::metadata(path).expect("the path is there").permissions().mode() & 0o777;
+        let mut session = Session::new(Some(file.clone()));
+        session.keep("(fn f () 1)", vec![entered(1, 1, 12, "user", &["fn f"])]);
+        assert_eq!(session.save(), None);
+        assert_eq!((mode(&file), mode(file.parent().expect("a directory"))), (0o600, 0o700));
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).expect("the mode is set");
+        assert_eq!(session.save(), None);
+        assert_eq!(mode(&file), 0o640);
         fs::remove_dir_all(directory).ok();
     }
 

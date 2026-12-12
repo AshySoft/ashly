@@ -1,6 +1,8 @@
 use std::collections::HashSet;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, ErrorKind, Write};
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::{mem, process};
 
@@ -51,7 +53,7 @@ impl History {
         }
         let path = self.file.as_ref()?;
         let appended = made(path).and_then(|()| {
-            let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+            let mut file = private(OpenOptions::new().create(true).append(true)).open(path)?;
             file.write_all(format!("{}\n", escaped(entry)).as_bytes())
         });
         let error = appended.err()?;
@@ -67,20 +69,43 @@ impl History {
     }
 }
 
-fn made(path: &Path) -> io::Result<()> {
+pub(crate) fn made(path: &Path) -> io::Result<()> {
     match path.parent() {
-        Some(directory) if !directory.as_os_str().is_empty() => fs::create_dir_all(directory),
+        Some(directory) if !directory.as_os_str().is_empty() => {
+            let mut builder = DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            builder.mode(0o700);
+            builder.create(directory)
+        }
         _ => Ok(()),
     }
 }
 
-fn rewritten(path: &Path, entries: &[String]) -> io::Result<()> {
+fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+    #[cfg(unix)]
+    options.mode(0o600);
+    options
+}
+
+pub(crate) fn rewritten_whole(path: &Path, text: &str) -> io::Result<()> {
     made(path)?;
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let temporary = path.with_file_name(format!("{name}-{}", process::id()));
+    let _ = fs::remove_file(&temporary);
+    let mut file = private(OpenOptions::new().write(true).create_new(true)).open(&temporary)?;
+    #[cfg(unix)]
+    if let Ok(kept) = fs::metadata(path) {
+        file.set_permissions(kept.permissions())?;
+    }
+    let written = file.write_all(text.as_bytes());
+    drop(file);
+    written.and_then(|()| fs::rename(&temporary, path)).inspect_err(|_| drop(fs::remove_file(&temporary)))
+}
+
+fn rewritten(path: &Path, entries: &[String]) -> io::Result<()> {
     let text: String = entries.iter().flat_map(|entry| [escaped(entry), "\n".to_owned()]).collect();
-    fs::write(&temporary, text)?;
-    fs::rename(&temporary, path)
+    rewritten_whole(path, &text)
 }
 
 fn escaped(entry: &str) -> String {
@@ -117,6 +142,25 @@ mod tests {
         let directory = std::env::temp_dir().join(format!("ashly-history-{}-{name}", std::process::id()));
         fs::remove_dir_all(&directory).ok();
         directory.join("deeper/history")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_history_is_private_in_a_private_folder_and_keeps_a_mode_its_user_set() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let file = place("modes");
+        let mode = |path: &std::path::Path| fs::metadata(path).expect("the path is there").permissions().mode() & 0o777;
+        let (mut history, _) = History::open(Some(file.clone()));
+        assert_eq!(history.add("(a)"), None);
+        let folder = file.parent().expect("a directory");
+        assert_eq!((mode(&file), mode(folder), mode(folder.parent().expect("a directory"))), (0o600, 0o700, 0o700));
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).expect("the mode is set");
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o750)).expect("the mode is set");
+        let (mut history, _) = History::open(Some(file.clone()));
+        assert_eq!(history.add("(b)"), None);
+        assert_eq!((mode(&file), mode(folder)), (0o640, 0o750));
+        fs::remove_dir_all(folder.parent().expect("a directory")).ok();
     }
 
     #[test]
