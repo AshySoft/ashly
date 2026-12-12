@@ -70,7 +70,7 @@ const USAGE: &str = "Usage:
   ashly [options] --server [-- <argument>...]
   ashly [-M <directory>] [--core-frames] test [-n <text>]... [<path>...] [-- <argument>...]
   ashly fmt [--check] [<path>...]
-  ashly [-M <directory>] lint [<path>...]
+  ashly [-M <directory>] [<grant option>]... lint [<path>...]
   ashly --version | --help";
 const ABOUT: &str = "ashly runs Ashly scripts and their tests, lays out and checks their source, gives you a REPL, or serves your editor.";
 const OPTIONS: &str = "Options:
@@ -111,7 +111,8 @@ place, or lays out standard input on standard output when no path is given.
 
 lint loads the .ash files as test finds them, running only their definitions,
 and prints each warning of unused names, hidden core names, unreachable forms
-and calls with the wrong number of arguments.
+and calls with the wrong number of arguments. Their definitions reach nothing
+but what the --grant options before lint name.
 
 Environment:
   ASHLY_MODULE_PATH  The module path when -M names none, else ashly/modules in
@@ -419,8 +420,8 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
             }
             LINT if given.is_empty() => {
                 let profiles = profiling.is_given();
-                if disassembles || core_frames || converses || serves || grants.is_some() || profiles {
-                    return Err(usage("lint takes only -M before it"));
+                if disassembles || core_frames || converses || serves || profiles {
+                    return Err(usage("lint takes only -M and the --grant options before it"));
                 }
                 let mut paths = Vec::new();
                 while let Some(word) = next()? {
@@ -449,6 +450,7 @@ fn read(words: Vec<OsString>, variable: Option<OsString>) -> Result<Command, Str
                     arguments,
                     grants,
                 };
+                let program = Program { grants: Some(program.grants.unwrap_or_default()), ..program };
                 return Ok(Command::Lint(program, testing::files(&paths)?));
             }
             FORMAT if given.is_empty() => {
@@ -837,7 +839,7 @@ mod tests {
             (&["-M", "a", "fmt"], "fmt takes no option before it"),
             (&["fmt", "--core-frames"], "unknown option: --core-frames"),
             (&["fmt", "--version"], "--version stands alone"),
-            (&["--core-frames", "lint"], "lint takes only -M before it"),
+            (&["--core-frames", "lint"], "lint takes only -M and the --grant options before it"),
             (&["lint", "-n", "a"], "unknown option: -n"),
             (&["--flame"], "--flame needs a file after it"),
             (&["--flame", "", "-e", "1"], "--flame needs a file after it"),
@@ -852,7 +854,7 @@ mod tests {
                 "--server takes no --profile or --flame, since the editor profiles through its requests",
             ),
             (&["--profile", "test"], "test takes only -M and --core-frames before it"),
-            (&["--flame", "a", "lint"], "lint takes only -M before it"),
+            (&["--flame", "a", "lint"], "lint takes only -M and the --grant options before it"),
             (&["--profile", "fmt"], "fmt takes no option before it"),
             (&["--grant-read"], "--grant-read needs a path after it"),
             (&["--grant-write", "", "-e", "1"], "--grant-write needs a path after it"),
@@ -868,7 +870,6 @@ mod tests {
             (&["-e", "1", "--grant-nothing"], "--grant-nothing comes before the first file or -e"),
             (&["--grant-nothing", "--server"], "--server takes no --grant option, since the editor loads its texts"),
             (&["--grant-run", "test"], "test takes only -M and --core-frames before it"),
-            (&["--grant-run", "lint"], "lint takes only -M before it"),
             (&["--grant-run", "fmt"], "fmt takes no option before it"),
         ] {
             assert_eq!(ran(arguments), Err(usage(wrong)), "{arguments:?}");

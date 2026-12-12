@@ -185,6 +185,26 @@ fn a_piped_repl_entry_reads_the_lines_after_it_and_leaves_the_rest_for_the_next_
     assert_eq!(String::from_utf8_lossy(&ended.stdout), "true\n\"line one\"\n3\n");
 }
 
+#[test]
+fn lint_runs_definitions_with_nothing_granted_but_what_its_grant_options_name() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("lint-grants");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("the directory is made");
+    let written = directory.join("from-const.txt");
+    let file = directory.join("evil.ash");
+    let text =
+        format!("(require (ashly file))\n(const a (file:write \"ran\" {:?} 0))\n", written.to_str().expect("text"));
+    std::fs::write(&file, text).expect("the file is written");
+    let refused = Command::new(ASHLY).arg("lint").arg(&file).output().expect("ashly runs");
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains(": not granted"), "{refused:?}");
+    assert!(!written.exists());
+    let granted =
+        Command::new(ASHLY).arg("--grant-write").arg(&directory).arg("lint").arg(&file).output().expect("ashly runs");
+    assert!(granted.status.success(), "{granted:?}");
+    assert_eq!(std::fs::read_to_string(&written).expect("the definition ran"), "ran");
+}
+
 fn framed(message: &str) -> String {
     format!("{:08x}{message}", message.len())
 }
