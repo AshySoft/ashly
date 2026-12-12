@@ -252,6 +252,31 @@ fn a_websocket_url_is_ws_or_wss() {
 }
 
 #[test]
+fn a_stop_ends_a_wait_for_a_message_however_often_pings_arrive() {
+    let (port, _) = serving(agreed, |stream| {
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(5) && stream.write_all(&[0x89, 0]).is_ok() {
+            thread::sleep(Duration::from_millis(50));
+        }
+        Vec::new()
+    });
+    let mut interpreter = interpreter();
+    let flag = interpreter.stop_flag();
+    let started = Instant::now();
+    let text =
+        format!("(require (ashly websocket))\n(websocket:receive (websocket:connect \"ws://127.0.0.1:{port}/\"))");
+    let shown = thread::scope(|scope| {
+        scope.spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            flag.store(true, Ordering::Relaxed);
+        });
+        shown(interpreter.load(&text))
+    });
+    assert!(shown.ends_with(": stopped"), "{shown}");
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+}
+
+#[test]
 fn a_stop_ends_a_wait_for_a_message() {
     let (port, _) = serving(agreed, |stream| {
         thread::sleep(Duration::from_secs(3));

@@ -196,8 +196,11 @@
 
 (fn served (socket handler)
   (inner net-within socket 30)
-  (let ((request (try (asked socket) (fn (e kind) false))))
-    (if (= request false)
+  (let ((request (try (asked socket)
+                      (fn (e kind) (if (ends-with? (get e :message) ": timed out") :late false)))))
+    (if (= request :late)
+        ()
+        (= request false)
         (respond socket "GET" {:status 400})
         (respond socket (get request :method) (answer handler request)))))
 

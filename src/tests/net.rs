@@ -133,6 +133,32 @@ fn a_stop_ends_a_wait_on_the_network() {
     }
 }
 
+pub(crate) fn trickling(start: &'static [u8], each: &'static [u8]) -> u16 {
+    use std::io::Write;
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else { return };
+        let started = Instant::now();
+        let mut sent = stream.write_all(start);
+        while sent.is_ok() && started.elapsed() < Duration::from_secs(5) {
+            thread::sleep(Duration::from_millis(50));
+            sent = stream.write_all(each);
+        }
+    });
+    port
+}
+
+#[test]
+fn a_stop_ends_a_wait_for_a_line_however_steadily_its_bytes_arrive() {
+    let port = trickling(b"", b"a");
+    let (shown, took) = stopped_after(&format!("(call (net:lines (net:connect \"127.0.0.1\" {port})) false)"));
+    assert!(shown.ends_with(": stopped"), "{shown}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
 #[test]
 fn a_handle_no_later_code_reads_is_closed_and_a_defer_keeps_one_open() {
     let unread =

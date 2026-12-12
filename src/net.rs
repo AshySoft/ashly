@@ -144,9 +144,27 @@ impl Read for Stream {
         match self {
             Self::Plain(stream) => stream.read(into),
             #[cfg(feature = "tls")]
-            Self::Tls(stream) => stream.read(into),
+            Self::Tls(stream) => {
+                let rustls::StreamOwned { conn, sock } = &mut **stream;
+                match conn.reader().read(into) {
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                    read => return read,
+                }
+                stepped(conn, sock)?;
+                conn.reader().read(into)
+            }
         }
     }
+}
+
+#[cfg(feature = "tls")]
+fn stepped(connection: &mut rustls::ClientConnection, socket: &mut TcpStream) -> io::Result<usize> {
+    while connection.wants_write() {
+        connection.write_tls(socket)?;
+    }
+    let read = connection.read_tls(socket)?;
+    connection.process_new_packets().map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    Ok(read)
 }
 
 impl Write for Stream {
@@ -472,22 +490,21 @@ fn filled(stream: &mut Stream, into: &mut Vec<u8>, most: usize, wait: &Wait<'_>)
     let start = into.len();
     into.resize(start + most, 0);
     loop {
+        let paused = wait.pause();
+        if !matches!(paused, Ok(None)) {
+            into.truncate(start);
+        }
+        match paused {
+            Ok(None) => {}
+            Ok(Some(over)) => return Err(over),
+            Err(fault) => return Ok(Err(fault)),
+        }
         match stream.read(&mut into[start..]) {
             Ok(read) => {
                 into.truncate(start + read);
                 return Ok(Ok(read));
             }
-            Err(error) if waiting(&error) => match wait.pause() {
-                Ok(None) => {}
-                Ok(Some(over)) => {
-                    into.truncate(start);
-                    return Err(over);
-                }
-                Err(fault) => {
-                    into.truncate(start);
-                    return Ok(Err(fault));
-                }
-            },
+            Err(error) if waiting(&error) => {}
             Err(error) => {
                 into.truncate(start);
                 return Err(error);
@@ -725,26 +742,28 @@ fn sent(stream: &mut Stream, pieces: &[&[u8]], wait: &Wait<'_>) -> io::Result<Re
     for piece in pieces {
         let mut left = *piece;
         while !left.is_empty() {
+            match wait.pause() {
+                Ok(None) => {}
+                Ok(Some(over)) => return Err(over),
+                Err(fault) => return Ok(Err(fault)),
+            }
             match stream.write(left) {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
                 Ok(wrote) => left = &left[wrote..],
-                Err(error) if waiting(&error) => match wait.pause() {
-                    Ok(None) => {}
-                    Ok(Some(over)) => return Err(over),
-                    Err(fault) => return Ok(Err(fault)),
-                },
+                Err(error) if waiting(&error) => {}
                 Err(error) => return Err(error),
             }
         }
     }
     loop {
+        match wait.pause() {
+            Ok(None) => {}
+            Ok(Some(over)) => return Err(over),
+            Err(fault) => return Ok(Err(fault)),
+        }
         match stream.flush() {
             Ok(()) => return Ok(Ok(())),
-            Err(error) if waiting(&error) => match wait.pause() {
-                Ok(None) => {}
-                Ok(Some(over)) => return Err(over),
-                Err(fault) => return Ok(Err(fault)),
-            },
+            Err(error) if waiting(&error) => {}
             Err(error) => return Err(error),
         }
     }
@@ -789,14 +808,13 @@ fn secured(mut stream: TcpStream, host: &str, kept: &[u8], wait: &Wait<'_>) -> R
         }
     }
     while connection.is_handshaking() {
-        match connection.complete_io(&mut stream) {
-            Ok((0, 0)) => return Ok(Err(io::ErrorKind::UnexpectedEof.into())),
+        if let Some(over) = wait.pause()? {
+            return Ok(Err(over));
+        }
+        match stepped(&mut connection, &mut stream) {
+            Ok(0) => return Ok(Err(io::ErrorKind::UnexpectedEof.into())),
             Ok(_) => {}
-            Err(error) if waiting(&error) => {
-                if let Some(over) = wait.pause()? {
-                    return Ok(Err(over));
-                }
-            }
+            Err(error) if waiting(&error) => {}
             Err(error) => return Ok(Err(error)),
         }
     }

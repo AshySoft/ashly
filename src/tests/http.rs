@@ -165,24 +165,77 @@ fn a_timeout_ends_a_wait_for_the_server() {
     assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
 }
 
-#[cfg(feature = "tls")]
 #[test]
-fn an_https_url_goes_through_tls_to_a_server_the_system_trusts() {
+fn a_timeout_ends_a_head_or_trailers_however_steadily_they_arrive() {
+    let head = super::net::trickling(b"HTTP/1.1 200 OK\r\n", b"x");
+    let trailers = super::net::trickling(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nz\r\n0\r\n", b"t");
+    for (port, call) in
+        [(head, "(http:request URL :timeout 0.3)"), (trailers, "(http:text (http:request URL :timeout 0.3))")]
+    {
+        let started = Instant::now();
+        let shown = http(&call.replace("URL", &format!("\"http://127.0.0.1:{port}/\"")));
+        assert!(shown.ends_with(": timed out"), "{shown}");
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    }
+}
+
+#[cfg(feature = "tls")]
+fn tls_server() -> rustls::ServerConfig {
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
     let chain = CertificateDer::pem_slice_iter(include_bytes!("files/tls/localhost.pem"));
     let chain = chain.collect::<Result<Vec<_>, _>>().unwrap();
     let key = PrivateKeyDer::from_pem_slice(include_bytes!("files/tls/localhost-key.pem")).unwrap();
     let provider = rustls::crypto::aws_lc_rs::default_provider();
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
+    rustls::ServerConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_no_client_auth()
         .with_single_cert(chain, key)
-        .unwrap();
+        .unwrap()
+}
+
+#[cfg(feature = "tls")]
+#[test]
+fn a_timeout_ends_a_wait_for_a_tls_record_however_steadily_its_bytes_arrive() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let config = tls_server();
+    thread::spawn(move || {
+        let Ok((mut tcp, _)) = listener.accept() else { return };
+        let mut connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
+        let mut stream = rustls::Stream::new(&mut connection, &mut tcp);
+        let mut seen = Vec::new();
+        let mut byte = [0];
+        while !seen.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|read| read == 1) {
+            seen.push(byte[0]);
+        }
+        let answer = format!("HTTP/1.1 200 OK\r\nx-pad: {}\r\nContent-Length: 0\r\n\r\n", "a".repeat(100));
+        connection.writer().write_all(answer.as_bytes()).unwrap();
+        let mut record = Vec::new();
+        while connection.wants_write() {
+            connection.write_tls(&mut record).unwrap();
+        }
+        for byte in record {
+            if tcp.write_all(&[byte]).is_err() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let started = Instant::now();
+    let shown = http(&format!("(http:request \"https://localhost:{port}/\" :timeout 0.3)"));
+    assert!(shown.ends_with(": timed out"), "{shown}");
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+}
+
+#[cfg(feature = "tls")]
+#[test]
+fn an_https_url_goes_through_tls_to_a_server_the_system_trusts() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let config = tls_server();
     thread::spawn(move || {
         let Ok((mut tcp, _)) = listener.accept() else { return };
         let mut connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
@@ -310,6 +363,25 @@ fn serve_answers_400_for_a_head_past_65_536_bytes_and_a_chunk_line_past_it_fails
     assert!(server.ask(&chunked).starts_with("HTTP/1.1 500 Internal Server Error\r\n"));
     let (_, errors) = server.stopped();
     assert!(errors.ends_with(": not an HTTP request: a chunk size line past 65,536 bytes\n"), "{errors}");
+}
+
+#[test]
+fn a_stop_ends_the_server_however_steadily_a_clients_head_arrives() {
+    let server = server(HANDLER);
+    let port = server.port;
+    thread::spawn(move || {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut sent = stream.write_all(b"GET / HTTP/1.1\r\n");
+        while sent.is_ok() {
+            thread::sleep(Duration::from_millis(50));
+            sent = stream.write_all(b"x");
+        }
+    });
+    thread::sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    let (ended, _) = server.stopped();
+    assert!(ended.ends_with(": stopped"), "{ended}");
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
 }
 
 #[test]
