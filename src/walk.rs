@@ -93,17 +93,23 @@ pub(crate) fn generator([function, end, _]: &Place) -> Option<(&Rc<Function>, &S
     }
 }
 
-#[inline]
+#[inline(always)]
 pub(crate) fn advance(place: &mut Place) -> Option<Value> {
-    match place {
-        [Value::Integer(last), Value::Integer(at), Value::Integer(step)] => {
-            let within = if *step > 0 { *at <= *last } else { *step < 0 && *at >= *last };
-            if !within {
-                return None;
-            }
-            let Some(after) = at.checked_add(*step) else { return advanced(place) };
-            Some(Value::Integer(mem::replace(at, after)))
+    if let [Value::Integer(last), Value::Integer(at), Value::Integer(step)] = place {
+        let within = if *step > 0 { *at <= *last } else { *step < 0 && *at >= *last };
+        if !within {
+            return None;
         }
+        if let Some(after) = at.checked_add(*step) {
+            return Some(Value::Integer(mem::replace(at, after)));
+        }
+    }
+    stepped_on(place)
+}
+
+#[inline(never)]
+fn stepped_on(place: &mut Place) -> Option<Value> {
+    match place {
         [Value::Cons(cell), ..] => {
             let first = cell.first.clone();
             if let Value::Cons(tail) = &cell.rest {
