@@ -7,6 +7,101 @@ use ashly::{Input, Interpreter, Shown, escaped_name, shown_module};
 use crate::editing::Editing;
 
 const NOT_TEXT: &str = "stream did not contain valid UTF-8";
+const NESTING: usize = 1_000;
+
+#[derive(Default, PartialEq, Eq)]
+enum Within {
+    #[default]
+    Code,
+    String,
+    Escape,
+}
+
+#[derive(Default)]
+struct Shape {
+    groups: Vec<(char, usize)>,
+    level: usize,
+    within: Within,
+    prefixed: bool,
+    broken: bool,
+}
+
+impl Shape {
+    fn feed(&mut self, line: &str) {
+        let mut characters = line.chars().peekable();
+        while let Some(next) = characters.next() {
+            match (&self.within, next) {
+                (Within::Escape, _) => self.within = Within::String,
+                (Within::String, '\\') => self.within = Within::Escape,
+                (Within::String, '"') => self.ended(),
+                (Within::String, _) => {}
+                (Within::Code, ';') => break,
+                (Within::Code, '`') => self.prefix(1),
+                (Within::Code, ',') => {
+                    characters.next_if_eq(&'@');
+                    self.prefix(-1);
+                }
+                (Within::Code, _) if next.is_whitespace() => {}
+                (Within::Code, _) => {
+                    let after =
+                        if next == '#' { characters.next_if(|after| matches!(after, '{' | '\'' | '"')) } else { None };
+                    match after.unwrap_or(next) {
+                        '\'' => self.prefix(0),
+                        '"' => (self.within, self.prefixed) = (Within::String, false),
+                        open @ ('(' | '[' | '{') => self.opened(open),
+                        close @ (')' | ']' | '}') => self.closed(close),
+                        _ => self.ended(),
+                    }
+                }
+            }
+        }
+    }
+
+    fn prefix(&mut self, change: isize) {
+        self.prefixed = true;
+        match self.level.checked_add_signed(change) {
+            Some(level) => self.level = level,
+            None => self.broken = true,
+        }
+    }
+
+    fn ended(&mut self) {
+        (self.within, self.prefixed, self.level) =
+            (Within::Code, false, self.groups.last().map_or(0, |&(_, level)| level));
+    }
+
+    fn opened(&mut self, open: char) {
+        self.groups.push((open, self.level));
+        self.prefixed = false;
+        if self.groups.len() > NESTING {
+            self.broken = true;
+        }
+    }
+
+    fn closed(&mut self, close: char) {
+        let matched =
+            self.groups.pop().is_some_and(|(open, _)| matches!((open, close), ('(', ')') | ('[', ']') | ('{', '}')));
+        if self.prefixed || !matched {
+            self.broken = true;
+        }
+        self.ended();
+    }
+
+    fn open(&self) -> bool {
+        !self.broken && (!self.groups.is_empty() || self.within != Within::Code || self.prefixed)
+    }
+}
+
+fn readable(interpreter: &mut Interpreter, line: &str, in_string: bool) -> bool {
+    let probed = if in_string { interpreter.read(&format!("\"{line}")) } else { interpreter.read(line) };
+    match probed {
+        Ok(_) => true,
+        Err(error) => {
+            let message = error.message();
+            error.is_unfinished() || message.starts_with("unmatched ") || message == "comma outside a backquote"
+        }
+    }
+}
 
 pub(crate) struct Console<I, O, E> {
     pub(crate) input: I,
@@ -24,23 +119,30 @@ impl<I: Input, O: Write, E: Write> Console<I, O, E> {
             self.editing = Some(editing);
             return ran;
         }
-        let mut entry = String::new();
+        let (mut entry, mut shape) = (String::new(), Shape::default());
         loop {
             let prompt = format!("{}> ", escaped_name(shown_module(interpreter.prompt_module())));
             self.prompt(&if entry.is_empty() { prompt } else { " ".repeat(prompt.len()) })?;
             let mut line = Vec::new();
             let ended = self.input.line(&mut line)? == 0;
-            entry.push_str(str::from_utf8(&line).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, NOT_TEXT))?);
+            let line = str::from_utf8(&line).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, NOT_TEXT))?;
+            entry.push_str(line);
+            let readable = readable(interpreter, line, shape.within != Within::Code);
+            shape.feed(line);
             if ended {
                 self.prompt("\n")?;
             }
             if ended && entry.is_empty() {
                 return Ok(None);
             }
+            if !ended && readable && shape.open() {
+                continue;
+            }
             match interpreter.read(&entry) {
-                Ok(forms) if forms.is_empty() => entry.clear(),
+                Ok(forms) if forms.is_empty() => (entry, shape) = (String::new(), Shape::default()),
                 Err(error) if error.is_unfinished() && !ended => {}
                 _ => {
+                    shape = Shape::default();
                     if let Some(status) = self.enter(interpreter, &mem::take(&mut entry))? {
                         return Ok(Some(status));
                     }
@@ -148,6 +250,19 @@ mod tests {
     fn an_entry_goes_on_until_its_forms_are_whole() {
         assert_eq!(typed("(+ 1\n\n   2)\n{a\n1}\n\"a\nb\"\n(list '\na)\n`\na\n"), "3\n{a 1}\n\"a\nb\"\n(a)\na\n");
         assert_eq!(typed("(const a 1) (list a\n  a)\n"), "(1 1)\n");
+    }
+
+    #[test]
+    fn an_entry_of_strings_comments_prefixes_and_sets_ends_where_its_forms_do() {
+        let text = "'#\"a(\"\n(list ; (\n 1)\n#{1\n2}\n#'\nlist\n,@\n; c\n`(a ,@b)\n(list \"\\\"(\")\n";
+        let shown = "\"a(\"\n(1)\n#{1 2}\n#[function list]\n1:1: comma outside a backquote\n1:2: undefined variable: b\n(\"\\\"(\")\n";
+        assert_eq!(typed(text), shown);
+    }
+
+    #[test]
+    fn an_entry_of_many_lines_is_read_once_it_is_whole() {
+        let text = format!("(length (list\n{}))\n", "1\n".repeat(200_000));
+        assert_eq!(typed(&text), "200_000\n");
     }
 
     #[test]
