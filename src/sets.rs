@@ -1,10 +1,12 @@
 use std::rc::Rc;
 
+use crate::builtins::holds_all;
 use crate::error::Fault;
 use crate::made::Made;
 use crate::mappings::changed;
 use crate::printer::culprit;
 use crate::stamps::{Stamped, View};
+use crate::stepping;
 use crate::table::Table;
 use crate::value::Value;
 
@@ -44,6 +46,10 @@ pub(crate) fn add_all(stamp: &mut u32, set: &mut Set, members: &[Value]) -> Resu
     members.iter().try_for_each(|member| set.add(member.clone()))
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a change in place runs to its end, so a stop never leaves a set half changed"
+)]
 pub(crate) fn unite(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Result<(), Fault> {
     let others = all(others)?;
     let added = others.iter().map(|other| other.length()).sum();
@@ -61,7 +67,13 @@ pub(crate) fn intersect(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Res
     let Some(fewest) = others.iter().min_by_key(|other| other.length()) else { return Ok(()) };
     let held = |member: &Value| others.iter().all(|other| other.holds(member).unwrap_or(false));
     if fewest.length() < set.at(*stamp).length() {
-        let found: Vec<Value> = fewest.keys().filter(|member| held(member)).cloned().collect();
+        let mut found = Vec::new();
+        for member in stepping::keys(fewest) {
+            let member = member?;
+            if held(member) {
+                found.push(member.clone());
+            }
+        }
         let kept = set.at(*stamp).only(&found)?;
         *Stamped::changed_by(stamp, set, |_| Table::default(), Made::Set) = kept;
         return Ok(());
@@ -70,6 +82,10 @@ pub(crate) fn intersect(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Res
     Ok(())
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a change in place runs to its end, so a stop never leaves a set half changed"
+)]
 pub(crate) fn subtract(stamp: &mut u32, set: &mut Set, others: &[Value]) -> Result<(), Fault> {
     let others = all(others)?;
     if others.is_empty() {
@@ -122,7 +138,7 @@ pub(crate) fn is_subset(set: &Value, other: &Value) -> Result<bool, Fault> {
     if set.length() > other.length() {
         return Ok(false);
     }
-    Ok(set.keys().all(|member| other.holds(member).unwrap_or(false)))
+    Ok(holds_all(&set, &other)?)
 }
 
 fn all(others: &[Value]) -> Result<Vec<View<'_, Table>>, Fault> {

@@ -8,6 +8,7 @@ use crate::made::{Made, made};
 use crate::mappings;
 use crate::printer::{Culprit, culprit};
 use crate::reader::DEPTH_LIMIT;
+use crate::stepping;
 use crate::value::{Pending, Symbol, Symbols, Value, dismantle, set_aside};
 use crate::vector::{Element, Item, Vector, alike, of, position};
 use crate::vm::passed;
@@ -203,6 +204,7 @@ impl Whole {
         whole(value, &self.item, self.parts.len()).map_err(|kind| in_field(kind, &self.name))
     }
 
+    #[expect(clippy::disallowed_methods, reason = "a record's defaults are one per field")]
     pub(crate) fn filled(&self, default: &Vector, arguments: &[Value]) -> Result<Value, Fault> {
         let part = |(value, part)| (part, passed(arguments, part).unwrap_or(value));
         self.of_parts(default.values().zip(&self.parts).map(part).collect())
@@ -454,7 +456,7 @@ impl Plan {
 }
 
 fn identical(left: &Value, right: &Value) -> bool {
-    equal(left, right) && left.to_string() == right.to_string()
+    equal(left, right).unwrap_or(false) && left.to_string() == right.to_string()
 }
 
 pub(crate) fn gathered(item: &Item, bytes: &[u8], count: usize) -> Value {
@@ -506,7 +508,9 @@ fn put_number(into: &mut [u8], bytes: [u8; 8], length: usize) {
 pub(crate) fn put_fields(record: &mut Rc<Record>, tables: &[Value], symbols: &mut Symbols) -> Result<(), Fault> {
     let mut put = Vec::new();
     for table in tables {
-        for (field, value) in mappings::of(table)?.entries() {
+        let table = mappings::of(table)?;
+        for entry in stepping::entries(&table) {
+            let (field, value) = entry?;
             put.push(record.made_as.written(field, value, symbols)?);
         }
     }

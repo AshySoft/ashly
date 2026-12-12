@@ -99,6 +99,7 @@ impl Module {
     }
 }
 
+#[expect(clippy::disallowed_methods, reason = "a path to load is a form of the source")]
 pub(crate) fn wanted(path: &Value) -> Option<(Space, &Symbol)> {
     match path {
         Value::Symbol(path) => Some((Space::Relative, path)),

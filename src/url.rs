@@ -2,10 +2,10 @@ use std::cell::Ref;
 use std::fmt::Write as _;
 use std::net::Ipv6Addr;
 
-use crate::analyzer::items;
 use crate::error::Fault;
 use crate::mappings::pairs;
 use crate::printer::culprit;
+use crate::stepping;
 use crate::strings::string;
 use crate::table::Table;
 use crate::value::{Symbol, Symbols, Value};
@@ -252,12 +252,14 @@ fn encoded(bytes: &[u8], form: bool) -> String {
 
 fn query(mapping: &Value) -> Result<Value, Fault> {
     let mut written = Vec::new();
-    for pair in items(&pairs(mapping)?) {
-        let Some(parts) = crate::analyzer::elements(pair) else { continue };
+    for pair in stepping::items(&pairs(mapping)?) {
+        let parts = stepping::items(pair?).owned()?;
         let [key, value] = parts.as_slice() else { continue };
-        let text = |part: &Value| match string(std::slice::from_ref(part))? {
-            Value::String(stamp, text) => Ok(encoded(text.text(stamp).as_bytes(), true)),
-            _ => unreachable!("string gives a string"),
+        let text = |part: &Value| -> Result<String, Fault> {
+            match string(std::slice::from_ref(part))? {
+                Value::String(stamp, text) => Ok(encoded(text.text(stamp).as_bytes(), true)),
+                _ => unreachable!("string gives a string"),
+            }
         };
         written.push(format!("{}={}", text(key)?, text(value)?));
     }

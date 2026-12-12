@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods, reason = "a host reads values outside a run")]
+
 use std::cell::Ref;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::iter;

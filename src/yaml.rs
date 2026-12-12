@@ -5,11 +5,11 @@ use std::rc::Rc;
 
 use saphyr_parser::{Event, Marker, Parser, ScalarStyle, Span, Tag};
 
-use crate::analyzer::items;
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text};
 use crate::numbers;
 use crate::printer::{culprit, write_digits};
+use crate::stepping::{self, items};
 use crate::strings;
 use crate::table::Table;
 use crate::value::{Float, Value};
@@ -213,6 +213,7 @@ impl Builder {
     }
 }
 
+#[expect(clippy::disallowed_methods, reason = "reading YAML text runs to its end")]
 impl Mapping {
     fn merge(&mut self, value: &Value, at: Marker) -> Result<(), Wrong> {
         if self.merged.is_some() {
@@ -456,9 +457,9 @@ fn node(out: &mut String, tasks: &mut Vec<Task>, value: &Value, indent: usize, s
         _ => None,
     };
     let items = match value {
-        Value::Cons(_) => Some(items(value).cloned().collect::<Vec<_>>()),
-        Value::Vector(stamp, vector) => Some(vector.at(*stamp).values().collect()),
-        Value::Set(stamp, set) => Some(set.at(*stamp).keys().cloned().collect()),
+        Value::Cons(_) => Some(items(value).owned()?),
+        Value::Vector(stamp, vector) => Some(stepping::values(&vector.at(*stamp))?),
+        Value::Set(stamp, set) => Some(stepping::keys(&set.at(*stamp)).owned()?),
         _ => None,
     };
     let empty = entries.as_ref().is_some_and(Vec::is_empty) || items.as_ref().is_some_and(Vec::is_empty);
@@ -524,9 +525,12 @@ fn entries(value: &Value) -> Result<Vec<(String, Value)>, Fault> {
     }
     let Some(table) = value.as_table() else { unreachable!("a mapping is a table or a record") };
     let mut names = HashSet::new();
-    let named = table.keys().any(|key| matches!(key, Value::Symbol(_) | Value::Keyword(_)));
+    let named = stepping::any(stepping::keys(&table), |key| {
+        Ok::<_, Fault>(matches!(key, Value::Symbol(_) | Value::Keyword(_)))
+    })?;
     let mut entries = Vec::with_capacity(table.length());
-    for (key, value) in table.entries() {
+    for entry in stepping::entries(&table) {
+        let (key, value) = entry?;
         let mut written = String::new();
         match key {
             Value::String(stamp, name) => text(&mut written, &name.text(*stamp)),

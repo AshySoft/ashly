@@ -5,13 +5,13 @@ use std::iter::repeat_n;
 use std::mem;
 use std::rc::Rc;
 
-use crate::analyzer::items;
 use crate::error::Fault;
 use crate::gathered::{Fail, Place, failed};
 use crate::numbers;
 use crate::printer::{culprit, write_digits};
 use crate::record::Record;
 use crate::stamps::Stamped;
+use crate::stepping::{self, items};
 use crate::strings;
 use crate::table::Table;
 use crate::text::Text;
@@ -758,16 +758,19 @@ struct Frame {
 }
 
 impl Frame {
-    fn of(value: &Value) -> Option<Self> {
+    fn of(value: &Value) -> Result<Option<Self>, Fault> {
         let (keys, items): (Option<Vec<Value>>, Vec<Value>) = match value {
             Value::Table(stamp, table) => {
-                let (keys, items) = table.at(*stamp).entries().map(|(key, item)| (key.clone(), item.clone())).unzip();
+                let table = table.at(*stamp);
+                let entries =
+                    stepping::entries(&table).map(|entry| entry.map(|(key, item)| (key.clone(), item.clone())));
+                let (keys, items) = entries.collect::<Result<Vec<_>, _>>()?.into_iter().unzip();
                 (Some(keys), items)
             }
-            Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => (None, vector.at(*stamp).values().collect()),
-            _ => return None,
+            Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => (None, stepping::values(&vector.at(*stamp))?),
+            _ => return Ok(None),
         };
-        Some(Self { keys, done: Vec::with_capacity(items.len()), items, at: 0 })
+        Ok(Some(Self { keys, done: Vec::with_capacity(items.len()), items, at: 0 }))
     }
 
     fn made(self) -> Value {
@@ -785,14 +788,13 @@ impl Frame {
 }
 
 pub(crate) fn dated(document: &Value, stamps: &Value, records: &Value) -> Result<Value, Fault> {
-    let found: HashMap<*const Stamped<Text>, &Value> = items(stamps)
-        .zip(items(records))
-        .filter_map(|(stamp, record)| match stamp {
-            Value::String(_, text) => Some((Rc::as_ptr(text), record)),
-            _ => None,
-        })
-        .collect();
-    let Some(top) = Frame::of(document) else { return Ok(document.clone()) };
+    let mut found: HashMap<*const Stamped<Text>, &Value> = HashMap::new();
+    for (stamp, record) in items(stamps).zip(items(records)) {
+        if let Value::String(_, text) = stamp? {
+            found.insert(Rc::as_ptr(text), record?);
+        }
+    }
+    let Some(top) = Frame::of(document)? else { return Ok(document.clone()) };
     let mut frames = vec![top];
     loop {
         let frame = frames.last_mut().expect("a frame is open");
@@ -809,7 +811,7 @@ pub(crate) fn dated(document: &Value, stamps: &Value, records: &Value) -> Result
             Value::String(_, text) if found.contains_key(&Rc::as_ptr(text)) => {
                 frame.done.push(found[&Rc::as_ptr(text)].clone());
             }
-            _ => match Frame::of(&item) {
+            _ => match Frame::of(&item)? {
                 Some(inner) => frames.push(inner),
                 None => frame.done.push(item),
             },
@@ -829,20 +831,20 @@ fn time_of(value: &Value) -> Option<&Rc<Record>> {
     }
 }
 
-fn below(value: &Value) -> Vec<Value> {
-    match value {
+fn below(value: &Value) -> Result<Vec<Value>, Fault> {
+    Ok(match value {
         Value::Record(record) if time_of(value).is_none() => {
             record.entries().map(|(_, value)| value.into_owned()).collect()
         }
-        Value::Table(stamp, table) => table.at(*stamp).values().cloned().collect(),
-        Value::Cons(_) => items(value).cloned().collect(),
-        Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => vector.at(*stamp).values().collect(),
-        Value::Set(stamp, set) => set.at(*stamp).keys().cloned().collect(),
+        Value::Table(stamp, table) => stepping::table_values(&table.at(*stamp)).owned()?,
+        Value::Cons(_) => items(value).owned()?,
+        Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => stepping::values(&vector.at(*stamp))?,
+        Value::Set(stamp, set) => stepping::keys(&set.at(*stamp)).owned()?,
         _ => Vec::new(),
-    }
+    })
 }
 
-pub(crate) fn times(value: &Value) -> Value {
+pub(crate) fn times(value: &Value) -> Result<Value, Fault> {
     let mut found = Vec::new();
     let mut seen = HashSet::new();
     let mut pending = vec![value.clone()];
@@ -853,10 +855,10 @@ pub(crate) fn times(value: &Value) -> Value {
                     found.push(value.clone());
                 }
             }
-            None => pending.extend(below(&value)),
+            None => pending.extend(below(&value)?),
         }
     }
-    Value::listed(found)
+    Ok(Value::listed(found))
 }
 
 enum Kind {
@@ -869,16 +871,16 @@ fn is_tabular(value: &Value) -> bool {
     matches!(value, Value::Table(..)) || matches!(value, Value::Record(_)) && time_of(value).is_none()
 }
 
-fn kind(value: &Value) -> Kind {
+fn kind(value: &Value) -> Result<Kind, Fault> {
     if is_tabular(value) {
-        return Kind::Section;
+        return Ok(Kind::Section);
     }
     let elements = match value {
-        Value::Cons(_) | Value::Set(..) => below(value),
-        Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => below(value),
-        _ => return Kind::Plain,
+        Value::Cons(_) | Value::Set(..) => below(value)?,
+        Value::Vector(stamp, vector) if vector.at(*stamp).is_any() => below(value)?,
+        _ => return Ok(Kind::Plain),
     };
-    if !elements.is_empty() && elements.iter().all(is_tabular) { Kind::Sections } else { Kind::Plain }
+    Ok(if !elements.is_empty() && elements.iter().all(is_tabular) { Kind::Sections } else { Kind::Plain })
 }
 
 enum Task {
@@ -903,6 +905,7 @@ struct Section {
 pub(crate) fn string(value: &Value, times: &Value, texts: &Value) -> Result<Value, Fault> {
     let mut stamps = HashMap::new();
     for (time, text) in items(times).zip(items(texts)) {
+        let (time, text) = (time?, text?);
         let (Some(record), Some(text)) = (time_of(time), text.as_text()) else { continue };
         if text.starts_with(['+', '-']) {
             return Err(Fault::NotATomlDate(culprit(time)));
@@ -926,9 +929,10 @@ fn entries(value: &Value) -> Result<Vec<(Rc<str>, Value)>, Fault> {
     }
     let Some(table) = value.as_table() else { unreachable!("a section is a table or record") };
     let mut names = HashSet::new();
-    let named = table.keys().any(|key| !matches!(key, Value::String(..)));
+    let named = stepping::any(stepping::keys(&table), |key| Ok::<_, Fault>(!matches!(key, Value::String(..))))?;
     let mut entries = Vec::with_capacity(table.length());
-    for (key, value) in table.entries() {
+    for entry in stepping::entries(&table) {
+        let (key, value) = entry?;
         let name: Rc<str> = match key {
             Value::String(stamp, text) => (&*text.text(*stamp)).into(),
             Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().into(),
@@ -949,7 +953,7 @@ impl Writer {
         let entries = entries(&section.value)?;
         let (mut plain, mut lower) = (Vec::new(), Vec::new());
         for (name, value) in entries {
-            match kind(&value) {
+            match kind(&value)? {
                 Kind::Plain => plain.push((name, value)),
                 Kind::Section => lower.push((name, value, false)),
                 Kind::Sections => lower.push((name, value, true)),
@@ -980,7 +984,7 @@ impl Writer {
         let depth = section.depth + 1;
         for (name, value, array) in lower.into_iter().rev() {
             if array {
-                for element in below(&value).into_iter().rev() {
+                for element in below(&value)?.into_iter().rev() {
                     sections.push(Section { depth, name: Some(Rc::clone(&name)), value: element, array: true });
                 }
             } else {
@@ -1047,9 +1051,10 @@ impl Writer {
                 self.out.push('[');
                 tasks.push(Task::Text("]"));
                 let elements = match value {
-                    Value::Vector(stamp, vector) if !vector.at(*stamp).is_any() => vector.at(*stamp).values().collect(),
-
-                    _ => below(value),
+                    Value::Vector(stamp, vector) if !vector.at(*stamp).is_any() => {
+                        stepping::values(&vector.at(*stamp))?
+                    }
+                    _ => below(value)?,
                 };
                 for (at, element) in elements.into_iter().enumerate().rev() {
                     tasks.push(Task::Value(element));

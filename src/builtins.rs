@@ -9,7 +9,7 @@ use std::slice;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::analyzer::{RESERVED, elements, items};
+use crate::analyzer::RESERVED;
 use crate::bits::{self, Direction, Logic};
 use crate::code::Code;
 use crate::error::{self, ErrorKind, Fault, home};
@@ -37,6 +37,7 @@ use crate::sets;
 use crate::sort::{clamp, extreme, ordered, sort};
 use crate::stamps::{Places, Stamped};
 use crate::standard::StandardStream;
+use crate::stepping::{self, Countdown, Stopped};
 use crate::strings::{
     cased, character, code, decimals, decode, encode, every, fold_case, format, graphemes, join, normalize, pad,
     recase, segments, sentences, sole, split, string, titlecase, trim, whole_text, words,
@@ -196,6 +197,7 @@ pub(crate) enum Builtin {
     Sign(Comparison),
     Empty,
     Is(fn(&Value) -> bool),
+    Shaped(fn(&Value) -> Result<bool, Fault>),
     Recase(fn(&str) -> String),
     Segments(fn(&str) -> Vec<&str>),
     Normalize,
@@ -539,6 +541,7 @@ impl Builtin {
             | Self::Odd
             | Self::Sign(_)
             | Self::Is(_)
+            | Self::Shaped(_)
             | Self::Empty
             | Self::BitNot
             | Self::BitCount
@@ -722,8 +725,8 @@ pub(crate) const CORE: [(&str, Builtin); 126] = [
     ("vector?", Builtin::Is(|value| matches!(value, Value::Vector(..)))),
     ("table?", Builtin::Is(|value| matches!(value, Value::Table(..)))),
     ("set?", Builtin::Is(|value| matches!(value, Value::Set(..)))),
-    ("alist?", Builtin::Is(is_alist)),
-    ("plist?", Builtin::Is(is_plist)),
+    ("alist?", Builtin::Shaped(is_alist)),
+    ("plist?", Builtin::Shaped(is_plist)),
     ("fn?", Builtin::Is(|value| matches!(value, Value::Function(function) if !function.generator))),
     ("stream?", Builtin::Is(|value| matches!(value, Value::Function(function) if function.generator))),
     ("empty?", Builtin::Empty),
@@ -865,8 +868,8 @@ impl Range {
         Ok(Self { first: integer(first)?.clone(), last: integer(last)?.clone(), step: step.clone() })
     }
 
-    fn list(self) -> Value {
-        Value::listed(Walk::counting(self).rest())
+    fn list(self) -> Result<Value, Fault> {
+        Ok(Value::listed(Walk::counting(self).rest()?))
     }
 }
 
@@ -958,7 +961,7 @@ pub(crate) fn compute(
         (Builtin::Special, [Value::Symbol(name)]) => Ok(truth(name.is_core() && RESERVED.contains(&name.name()))),
         (Builtin::Walker, [series, fallback]) => walker(series, fallback),
         (Builtin::Rows, [values]) => rows(values),
-        (Builtin::Literal, [numbers]) => made(&items(numbers).cloned().collect::<Vec<_>>()),
+        (Builtin::Literal, [numbers]) => made(&stepping::items(numbers).owned()?),
         (Builtin::VectorType, [value]) => Ok(match of(value)?.item() {
             Item::Number(element) => Value::Keyword(symbols.keyword(element.name())),
             Item::Record(made_as) => Value::Symbol(made_as.name.clone()),
@@ -967,7 +970,7 @@ pub(crate) fn compute(
         (Builtin::Nth, [list, index]) => nth(list, index),
         (Builtin::Reverse, [collection]) => reverse(collection),
         (Builtin::Distinct, [list]) => distinct(list),
-        (Builtin::Range, [first, last, by @ ..]) => Ok(Range::of(first, last, by)?.list()),
+        (Builtin::Range, [first, last, by @ ..]) => Range::of(first, last, by)?.list(),
         (Builtin::Identity, [value]) => Ok(value.clone()),
         (Builtin::Zip, [_, ..]) => zip(arguments),
         (Builtin::Chain, [series]) => chain(series),
@@ -1010,7 +1013,7 @@ pub(crate) fn compute(
         }
         (Builtin::Generator, [Value::Function(function)]) => generator_of(function),
         (Builtin::Gather, [given, backwards]) => {
-            let mut series: Vec<Value> = items(backwards).cloned().collect();
+            let mut series = stepping::items(backwards).owned()?;
             series.reverse();
             gather(given, &series)
         }
@@ -1109,11 +1112,17 @@ pub(crate) fn compute(
         | (Builtin::Arithmetic(operator), [_, ..]) => arithmetic(operator, name, arguments),
         (Builtin::Sign(comparison), [value]) => compare(comparison, &[value.clone(), Value::Integer(0)]),
         (Builtin::Compare(Comparison::Equal), [_, ..]) => {
-            Ok(truth(arguments.array_windows().all(|[left, right]| equal(left, right))))
+            for [left, right] in arguments.array_windows() {
+                if !equal(left, right)? {
+                    return Ok(Value::False);
+                }
+            }
+            Ok(Value::True)
         }
         (Builtin::Compare(comparison), [_, ..]) => ordered(comparison, arguments).map(truth),
         (Builtin::Empty, [collection]) => is_empty(collection).map(truth),
         (Builtin::Is(test), [value]) => Ok(truth(test(value))),
+        (Builtin::Shaped(test), [value]) => test(value).map(truth),
         _ => Err(Fault::ArgumentCount(culprit(name))),
     }
 }
@@ -1179,9 +1188,7 @@ fn reverse(collection: &Value) -> Result<Value, Fault> {
             let text = text.text(*stamp);
             Ok(Value::string(text.chars().rev().collect::<String>()))
         }
-        Value::Cons(_) | Value::Empty => {
-            Ok(items(collection).fold(Value::Empty, |rest, element| Value::cons(element.clone(), rest, None)))
-        }
+        Value::Cons(_) | Value::Empty => Ok(reversed(collection)?),
         Value::Vector(stamp, vector) => {
             let vector = vector.at(*stamp);
             Ok(Value::vector(vector.picked((0..vector.length()).rev())))
@@ -1210,14 +1217,18 @@ fn empty_into(into: &Value) -> Result<Value, Fault> {
     if empty { Ok(into.clone()) } else { Err(Fault::NotEmpty(culprit(into))) }
 }
 
+pub(crate) fn reversed(list: &Value) -> Result<Value, Stopped> {
+    stepping::items(list).folded(Value::Empty, |rest, element| Value::cons(element.clone(), rest, None))
+}
+
 pub(crate) fn natural(count: &Value) -> Result<usize, Fault> {
     usize::try_from(whole(count)?).map_err(|_| Fault::NegativeCount(culprit(count)))
 }
 
 fn distinct(sequence: &Value) -> Result<Value, Fault> {
     let elements: Vec<Value> = match sequence {
-        Value::Cons(_) | Value::Empty => items(sequence).cloned().collect(),
-        Value::Vector(stamp, vector) => vector.at(*stamp).values().collect(),
+        Value::Cons(_) | Value::Empty => stepping::items(sequence).owned()?,
+        Value::Vector(stamp, vector) => stepping::values(&vector.at(*stamp))?,
         Value::String(stamp, text) => {
             let text = text.text(*stamp);
             return Ok(distinct_characters(&text));
@@ -1227,7 +1238,7 @@ fn distinct(sequence: &Value) -> Result<Value, Fault> {
     let mut kept: Vec<Value> = Vec::new();
     let mut seen = Index::default();
     for element in elements {
-        if seen.add(&element, kept.len(), |at| &kept[at]).is_none() {
+        if seen.add(&element, kept.len(), |at| &kept[at])?.is_none() {
             kept.push(element);
         }
     }
@@ -1244,7 +1255,8 @@ fn length(collection: &Value) -> Result<Value, Fault> {
         Value::Table(stamp, table) | Value::Set(stamp, table) => Some(table.at(*stamp).length()),
         Value::Vector(stamp, vector) => Some(vector.at(*stamp).length()),
         Value::String(stamp, string) => Some(string.places(*stamp).count()),
-        _ => elements(collection).map(|elements| elements.len()),
+        _ if collection.is_list() => Some(stepping::items(collection).counted()?),
+        _ => None,
     };
     let length = length.ok_or_else(|| Fault::NotACollection(culprit(collection)))?;
     Ok(Value::Integer(i64::try_from(length).expect("a length fits in 64 bits")))
@@ -1268,7 +1280,7 @@ fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
         _ => {}
     }
     let mut left = whole(index)?;
-    let mut rest = list;
+    let (mut rest, mut countdown) = (list, Countdown::new());
     loop {
         match rest {
             Value::Cons(cell) if left == 0 => return Ok(cell.first.clone()),
@@ -1276,6 +1288,7 @@ fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
             Value::Cons(_) | Value::Empty => return Err(Fault::NoElement(culprit(index))),
             other => return Err(Fault::NotAListOrString(culprit(other))),
         }
+        countdown.turn()?;
         left -= 1;
     }
 }
@@ -1313,10 +1326,10 @@ pub(crate) fn cell_of(list: &mut Value) -> &mut Cons {
 fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
     let same = equal_to(value);
     match collection {
-        Value::Table(stamp, table) => Ok(table.at(*stamp).values().any(same)),
+        Value::Table(stamp, table) => Ok(stepping::any(stepping::table_values(&table.at(*stamp)), same)?),
         Value::Set(stamp, set) => set.at(*stamp).holds(value),
-        Value::Vector(stamp, vector) => Ok(vector.at(*stamp).values().any(|held| same(&held))),
-        Value::Cons(_) | Value::Empty => Ok(items(collection).any(same)),
+        Value::Vector(stamp, vector) => Ok(stepping::each(&vector.at(*stamp), same)?),
+        Value::Cons(_) | Value::Empty => Ok(stepping::any(stepping::items(collection), same)?),
         Value::String(stamp, text) => {
             let text = text.text(*stamp);
             Ok(text.contains(sole(value)?))
@@ -1463,7 +1476,7 @@ fn fits(value: &Value, width: &str) -> bool {
 }
 
 pub(crate) fn vector_type(written: &Value, symbols: &mut Symbols) -> Result<Symbol, Fault> {
-    match items(written).collect::<Vec<_>>().as_slice() {
+    match stepping::items(written).take(3).collect::<Result<Vec<_>, _>>()?.as_slice() {
         [Value::Symbol(head), element] if head.is_core_named("vector") => {
             Ok(symbols.vector_type(&Item::of(element, symbols).map_err(|_| not_a_type(written))?))
         }
@@ -1718,17 +1731,18 @@ pub(crate) fn truth(test: bool) -> Value {
     if test { Value::True } else { Value::False }
 }
 
-pub(crate) fn equal_to(value: &Value) -> impl Fn(&Value) -> bool {
+pub(crate) fn equal_to(value: &Value) -> impl Fn(&Value) -> Result<bool, Stopped> {
     let atom = value.is_key();
-    move |other| if atom { equal_atoms(other, value) } else { equal(other, value) }
+    move |other| if atom { Ok(equal_atoms(other, value)) } else { equal(other, value) }
 }
 
-pub(crate) fn equal(left: &Value, right: &Value) -> bool {
+pub(crate) fn equal(left: &Value, right: &Value) -> Result<bool, Stopped> {
     if left.is_key() || right.is_key() {
-        return equal_atoms(left, right);
+        return Ok(equal_atoms(left, right));
     }
-    let mut pending = vec![(Cow::Borrowed(left), Cow::Borrowed(right))];
+    let (mut pending, mut countdown) = (vec![(Cow::Borrowed(left), Cow::Borrowed(right))], Countdown::new());
     while let Some((left, right)) = pending.pop() {
+        countdown.turn()?;
         let same = match (&*left, &*right) {
             (Value::Cons(_), Value::Cons(_)) => {
                 pending.extend(iter::zip(parts(&left, cell_parts), parts(&right, cell_parts)));
@@ -1746,18 +1760,11 @@ pub(crate) fn equal(left: &Value, right: &Value) -> bool {
             }
             (Value::Set(left_stamp, left), Value::Set(right_stamp, right)) => {
                 let (left, right) = (left.at(*left_stamp), right.at(*right_stamp));
-                left.length() == right.length() && left.keys().all(|member| right.holds(member).unwrap_or(false))
+                left.length() == right.length() && holds_all(&left, &right)?
             }
             (Value::Table(left_stamp, left), Value::Table(right_stamp, right)) => {
                 let (left, right) = (left.at(*left_stamp), right.at(*right_stamp));
-                left.length() == right.length()
-                    && left.entries().all(|(key, value)| match right.get(key) {
-                        Ok(Some(other)) => {
-                            pending.push((Cow::Owned(value.clone()), Cow::Owned(other.clone())));
-                            true
-                        }
-                        _ => false,
-                    })
+                left.length() == right.length() && pairs_alike(&left, &right, &mut pending)?
             }
             (Value::Vector(left_stamp, left), Value::Vector(right_stamp, right)) => {
                 let (left, right) = (left.at(*left_stamp), right.at(*right_stamp));
@@ -1770,7 +1777,7 @@ pub(crate) fn equal(left: &Value, right: &Value) -> bool {
                         pending.extend(pairs);
                         left.length() == right.length()
                     }
-                    None => left.equals(&right),
+                    None => left.equals(&right)?,
                 }
             }
             (Value::Record(left_record), Value::Record(right_record)) => {
@@ -1781,10 +1788,32 @@ pub(crate) fn equal(left: &Value, right: &Value) -> bool {
         };
 
         if !same {
-            return false;
+            return Ok(false);
         }
     }
-    true
+    Ok(true)
+}
+
+pub(crate) fn holds_all(set: &crate::table::Table, other: &crate::table::Table) -> Result<bool, Stopped> {
+    for member in stepping::keys(set) {
+        if !other.holds(member?).unwrap_or(false) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn pairs_alike<'p>(
+    left: &crate::table::Table,
+    right: &crate::table::Table,
+    pending: &mut Vec<(Cow<'p, Value>, Cow<'p, Value>)>,
+) -> Result<bool, Stopped> {
+    for entry in stepping::entries(left) {
+        let (key, value) = entry?;
+        let Ok(Some(other)) = right.get(key) else { return Ok(false) };
+        pending.push((Cow::Owned(value.clone()), Cow::Owned(other.clone())));
+    }
+    Ok(true)
 }
 
 pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {

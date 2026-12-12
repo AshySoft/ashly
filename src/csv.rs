@@ -1,10 +1,10 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use crate::analyzer::items;
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text, failed};
 use crate::printer::{culprit, write_digits};
+use crate::stepping::{self, items};
 use crate::table::Table;
 use crate::value::Value;
 use crate::writing::data_of;
@@ -167,9 +167,10 @@ pub(crate) fn string(rows: &Value) -> Result<Value, Fault> {
     let mut out = String::new();
     let mut width = None;
     for (place, row) in items(rows).enumerate() {
+        let row = row?;
         let fields: Vec<Value> = match row {
-            Value::Empty | Value::Cons(_) => items(row).cloned().collect(),
-            Value::Vector(stamp, vector) => vector.at(*stamp).values().collect(),
+            Value::Empty | Value::Cons(_) => items(row).owned()?,
+            Value::Vector(stamp, vector) => stepping::values(&vector.at(*stamp))?,
             other => return Err(Fault::NotA(culprit(":list or :vector"), culprit(other))),
         };
         if fields.is_empty() {

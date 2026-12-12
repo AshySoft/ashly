@@ -3,7 +3,6 @@ use std::ops::Deref;
 use std::rc::Rc;
 use std::{iter, mem};
 
-use crate::analyzer::items;
 use crate::bits::unsigned;
 use crate::builtins::{equal, natural};
 use crate::error::{Fault, Position};
@@ -12,6 +11,7 @@ use crate::numbers::{Precision, float, integer, number, precision, single, whole
 use crate::printer::{culprit, grouped};
 use crate::record::{Record, Type, Written, inlined};
 use crate::stamps::{Stamped, View};
+use crate::stepping;
 use crate::value::{Float, Float32, Pending, Symbols, Value, dismantle, set_aside};
 
 const LEAF: usize = 8192;
@@ -930,11 +930,20 @@ impl Vector {
         made.chain(slots)
     }
 
-    pub(crate) fn equals(&self, other: &Self) -> bool {
+    #[expect(clippy::disallowed_methods, reason = "the other vector goes in step with this one, which is checked")]
+    pub(crate) fn equals(&self, other: &Self) -> Result<bool, stepping::Stopped> {
         if self.item == other.item && !self.is_any() {
-            return self.bytes_tree().equals(other.bytes_tree());
+            return Ok(self.bytes_tree().equals(other.bytes_tree()));
         }
-        self.length() == other.length() && self.values().zip(other.values()).all(|(left, right)| equal(&left, &right))
+        if self.length() != other.length() {
+            return Ok(false);
+        }
+        let mut rights = other.values();
+        let unequal = stepping::each(self, |left| match rights.next() {
+            Some(right) => Ok(!equal(left, &right)?),
+            None => Ok(true),
+        })?;
+        Ok(!unequal)
     }
 
     pub(crate) fn bytes(&self, at: usize) -> Option<Cow<'_, [u8]>> {
@@ -1112,8 +1121,8 @@ fn records(made_as: &Rc<Type>, records: &[Value]) -> Result<Value, Fault> {
 pub(crate) fn vector(name: &Value, elements: &Value, symbols: &Symbols) -> Result<Value, Fault> {
     let item = Item::of(name, symbols)?;
     let mut vector = Vector::new(item);
-    for element in items(elements) {
-        vector.push(element)?;
+    for element in stepping::items(elements) {
+        vector.push(element?)?;
     }
     Ok(Value::vector(vector))
 }
@@ -1211,7 +1220,7 @@ pub(crate) fn alike(other: &Vector, item: &Item) -> Result<Vector, Fault> {
         return Ok(other.clone());
     }
     let mut made = Vector::new(item.clone());
-    other.values().try_for_each(|value| made.push(&value))?;
+    stepping::each(other, |value| made.push(value).map(|()| false))?;
     Ok(made)
 }
 
@@ -1238,6 +1247,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::{BRANCHES, Element, Item, LEAF, SLOTS, Store, Tree, Unit, Vector, spare};
+    use crate::stepping;
     use crate::value::Value;
 
     #[test]
@@ -1254,7 +1264,7 @@ mod tests {
             assert_eq!(vector.length(), length);
             assert!(vector.get(length).is_none());
             let other = Vector::of(&Item::Number(Element::Uint8), &(0..length).map(at).collect::<Vec<_>>()).unwrap();
-            assert!(vector.equals(&other));
+            assert!(vector.equals(&other).unwrap());
         }
     }
 
@@ -1267,11 +1277,11 @@ mod tests {
                 let values: Vec<Value> = numbers.iter().copied().map(Value::Integer).collect();
                 let mut packed = Vector::of_integers(element, &numbers).unwrap();
                 let mut added = Vector::of(&Item::Number(element), &values).unwrap();
-                assert!(packed.equals(&added) && packed.integers().unwrap() == numbers, "{length}");
+                assert!(packed.equals(&added).unwrap() && packed.integers().unwrap() == numbers, "{length}");
                 for vector in [&mut packed, &mut added] {
                     vector.push(&Value::Integer(7)).unwrap();
                 }
-                assert!(packed.equals(&added), "{length}");
+                assert!(packed.equals(&added).unwrap(), "{length}");
             }
         }
         assert!(Vector::of_integers(Element::Uint8, &[1, 256]).is_err());
@@ -1336,12 +1346,12 @@ mod tests {
         let left = end(&freed);
         drop(freed);
         let copy = spare::copied(&vector);
-        assert!(end(&copy) == left && copy.equals(&vector));
+        assert!(end(&copy) == left && copy.equals(&vector).unwrap());
         let other = spare::copied(&vector);
-        assert!(end(&other) != left && other.equals(&vector));
+        assert!(end(&other) != left && other.equals(&vector).unwrap());
         drop(filled(200));
         let copy = spare::copied(&longer);
-        assert!(copy.equals(&longer) && copy.length() == 1024);
+        assert!(copy.equals(&longer).unwrap() && copy.length() == 1024);
     }
 
     fn below(random: &mut u64, limit: usize) -> usize {
@@ -1385,7 +1395,7 @@ mod tests {
                     }
                 }
                 assert_eq!(made.integers().unwrap(), model);
-                assert!(made.equals(&Vector::of_integers(element, &model).unwrap()));
+                assert!(made.equals(&Vector::of_integers(element, &model).unwrap()).unwrap());
                 assert!(vector.integers().unwrap() == numbers && other.integers().unwrap() == others);
                 let place = below(&mut random, 40);
                 if place < held.len() { held[place] = (made, model) } else { held.push((made, model)) }
@@ -1402,7 +1412,8 @@ mod tests {
             held.push((Vector::of_any(numbers.iter().copied().map(Value::Integer)), numbers));
         }
         let listed = |vector: &Vector| -> Vec<i64> {
-            vector.values().map(|value| if let Value::Integer(n) = value { n } else { panic!("an integer") }).collect()
+            let values = stepping::values(vector).unwrap().into_iter();
+            values.map(|value| if let Value::Integer(n) = value { n } else { panic!("an integer") }).collect()
         };
         for _ in 0..800 {
             let (vector, numbers) = held[below(&mut random, held.len())].clone();

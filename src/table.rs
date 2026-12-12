@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a table's own code goes over its entries, and built-ins step through them by stepping"
+)]
+
 use std::rc::Rc;
 use std::{mem, slice};
 
@@ -942,43 +947,6 @@ fn whole(float: f64) -> Option<i64> {
     if float.fract() == 0.0 { i64::try_from(float as i128).ok() } else { None }
 }
 
-pub(crate) fn contents(value: &Value) -> u64 {
-    let mut hashed = 0;
-    let mut pending = vec![value];
-    while let Some(value) = pending.pop() {
-        let part = match value {
-            Value::Cons(cell) => {
-                pending.extend([&cell.rest, &cell.first]);
-                6
-            }
-            Value::Comma(cell) | Value::CommaAt(cell) => {
-                pending.push(&cell.first);
-                7
-            }
-            Value::Table(stamp, table) => {
-                let entry = |(key, value)| mix(key_hash(key), key_hash(value));
-                table.at(*stamp).entries().map(entry).fold(8, u64::wrapping_add)
-            }
-            Value::Set(stamp, set) => set.at(*stamp).keys().map(key_hash).fold(11, u64::wrapping_add),
-            Value::Vector(stamp, vector) => {
-                vector.at(*stamp).values().fold(9, |hashed, value| mix(hashed, key_hash(&value)))
-            }
-            Value::Record(record) => {
-                pending.extend(&record.values);
-                let named = mix(10, record.made_as.name.address());
-                record.bytes.iter().fold(named, |hashed, byte| mix(hashed, u64::from(*byte)))
-            }
-            Value::Function(function) => Rc::as_ptr(function).addr() as u64,
-            atom => key_hash(atom),
-        };
-        hashed = mix(hashed, part);
-    }
-    hashed
-}
-
-pub(crate) fn flattened(table: &Table) -> Vec<Value> {
-    table.entries().flat_map(|(key, value)| [key.clone(), value.clone()]).collect()
-}
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;

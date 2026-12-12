@@ -1,12 +1,12 @@
 use std::cell::RefCell;
 use std::cmp::Ordering;
 
-use crate::analyzer::items;
 use crate::builtins::Comparison;
 use crate::error::Fault;
 use crate::mappings::gather;
 use crate::numbers::{number, order};
 use crate::printer::{Culprit, culprit};
+use crate::stepping::{Countdown, Stopped, items};
 use crate::value::Value;
 use crate::walk::Walk;
 
@@ -25,14 +25,18 @@ enum Kind {
 }
 
 pub(crate) fn sort(series: &Value, keys: &Value, reverse: bool) -> Result<Value, Fault> {
-    let unsorted = Walk::of(series.clone())?.rest();
-    let keys: Vec<(&Value, usize)> =
-        if matches!(keys, Value::False) { unsorted.iter().zip(0..).collect() } else { items(keys).zip(0..).collect() };
+    let unsorted = Walk::of(series.clone())?.rest()?;
+    let keys: Vec<(&Value, usize)> = if matches!(keys, Value::False) {
+        unsorted.iter().zip(0..).collect()
+    } else {
+        items(keys).zip(0..).map(|(key, at)| key.map(|key| (key, at))).collect::<Result<_, _>>()?
+    };
     check(keys.iter().map(|&(key, _)| key))?;
-    let odd = RefCell::new(None);
+    let (odd, mut countdown) = (RefCell::new(None), Countdown::new());
     let order = arranged(keys, &mut |(one, _), (other, _)| {
+        countdown.turn()?;
         let (left, right) = if reverse { (other, one) } else { (one, other) };
-        Ok(contrast(left, right, &odd).is_lt())
+        Ok(contrast(left, right, &odd)?.is_lt())
     })?;
     match odd.into_inner() {
         Some(odd) => Err(Fault::Unordered(odd)),
@@ -252,7 +256,7 @@ fn check<'a>(values: impl IntoIterator<Item = &'a Value>) -> Result<(), Fault> {
 
 fn compared(left: &Value, right: &Value) -> Result<Ordering, Fault> {
     let odd = Odd::default();
-    let order = compare(left, right, &odd);
+    let order = contrast(left, right, &odd)?;
     odd.into_inner().map_or(Ok(order), |odd| Err(Fault::Unordered(odd)))
 }
 
@@ -270,27 +274,24 @@ fn kind(value: &Value) -> Kind {
 
 type Odd = RefCell<Option<Culprit>>;
 
-fn compare(left: &Value, right: &Value, odd: &Odd) -> Ordering {
-    contrast(left, right, odd)
-}
-
-fn contrast(mut left: &Value, mut right: &Value, odd: &Odd) -> Ordering {
-    let (Value::Cons(_), Value::Cons(_)) = (left, right) else { return compare_ends(left, right, odd) };
-    let mut pending = Vec::new();
+fn contrast(mut left: &Value, mut right: &Value, odd: &Odd) -> Result<Ordering, Stopped> {
+    let (Value::Cons(_), Value::Cons(_)) = (left, right) else { return Ok(compare_ends(left, right, odd)) };
+    let (mut pending, mut countdown) = (Vec::new(), Countdown::new());
     loop {
         if let (Value::Cons(one), Value::Cons(other)) = (left, right) {
+            countdown.turn()?;
             pending.push((&one.rest, &other.rest));
             (left, right) = (&one.first, &other.first);
             continue;
         }
         let order = compare_ends(left, right, odd);
         if order.is_ne() {
-            return order;
+            return Ok(order);
         }
         let Some(next) = pending.pop() else { break };
         (left, right) = next;
     }
-    Ordering::Equal
+    Ok(Ordering::Equal)
 }
 
 fn compare_ends(left: &Value, right: &Value, odd: &Odd) -> Ordering {

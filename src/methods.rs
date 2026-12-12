@@ -49,6 +49,7 @@ pub(crate) enum Unfit {
     Count,
     None(Culprit),
     Neither(Box<[Culprit; 3]>),
+    Stopped,
 }
 
 pub(crate) enum Clash {
@@ -71,7 +72,7 @@ impl Wanted {
         match (self, other) {
             (Self::Any, Self::Any) => true,
             (Self::Named(name), Self::Named(other)) => name == other,
-            (Self::Equal(value), Self::Equal(other)) => equal(value, other),
+            (Self::Equal(value), Self::Equal(other)) => equal(value, other).unwrap_or(false),
             _ => false,
         }
     }
@@ -83,10 +84,10 @@ impl Wanted {
         }
     }
 
-    fn fits(&self, argument: &Value) -> bool {
+    fn fits(&self, argument: &Value) -> Result<bool, Unfit> {
         match self {
-            Self::Any | Self::Named(_) => true,
-            Self::Equal(value) => equal(value, argument),
+            Self::Any | Self::Named(_) => Ok(true),
+            Self::Equal(value) => equal(value, argument).map_err(|_| Unfit::Stopped),
         }
     }
 
@@ -203,19 +204,37 @@ impl Methods {
             Some(at) => at,
             None => self.learn(arguments, symbols)?,
         };
-        let fits = |method: &&usize| {
-            let wanted = self.held[**method].wanted.iter();
-            wanted.zip(arguments).all(|(wanted, argument)| wanted.fits(argument))
+        let fits = |method: usize| -> Result<bool, Unfit> {
+            for (wanted, argument) in self.held[method].wanted.iter().zip(arguments) {
+                if !wanted.fits(argument)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
         };
         let settled = matches!(self.known[at].1, Found::One(_));
         let chosen = match &self.known[at].1 {
             Found::One(method) => *method,
-            Found::Ordered(methods) => match methods.iter().find(fits) {
-                Some(method) => *method,
-                None => return Err(Unfit::None(listed(&types(arguments, symbols), symbols))),
-            },
+            Found::Ordered(methods) => {
+                let mut found = None;
+                for &method in methods {
+                    if fits(method)? {
+                        found = Some(method);
+                        break;
+                    }
+                }
+                match found {
+                    Some(method) => method,
+                    None => return Err(Unfit::None(listed(&types(arguments, symbols), symbols))),
+                }
+            }
             Found::Tied(methods) => {
-                let fitting: Vec<usize> = methods.iter().filter(fits).copied().collect();
+                let mut fitting = Vec::with_capacity(methods.len());
+                for &method in methods {
+                    if fits(method)? {
+                        fitting.push(method);
+                    }
+                }
                 self.closest(&fitting, &types(arguments, symbols), symbols)?
             }
         };

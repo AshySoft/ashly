@@ -84,7 +84,7 @@ pub(crate) fn compute(format: Format, arguments: &mut [Value], symbols: &Symbols
     match (format, &*arguments) {
         (Format::Toml(Toml::Parse), [text]) => toml::parse(text),
         (Format::Toml(Toml::Dated), [document, stamps, records]) => toml::dated(document, stamps, records),
-        (Format::Toml(Toml::Times), [value]) => Ok(toml::times(value)),
+        (Format::Toml(Toml::Times), [value]) => toml::times(value),
         (Format::Toml(Toml::String), [value, times, texts]) => toml::string(value, times, texts),
         (Format::Yaml(Yaml::Parse), [text]) => yaml::parse(text),
         (Format::Yaml(Yaml::String), [value]) => yaml::string(value),

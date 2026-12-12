@@ -46,7 +46,9 @@ pub(crate) fn hypot(values: &[Value], name: &Symbol) -> Result<Value, Fault> {
     let kind = widest(values).floating();
     let (first, others) = values.split_first().expect("hypot takes at least one number");
     let start = kind.of(first)?.abs();
-    let length = others.iter().try_fold(start, |length, value| Ok(kind.round(libm::hypot(length, kind.of(value)?))))?;
+    let length = others
+        .iter()
+        .try_fold(start, |length, value| Ok::<_, Fault>(kind.round(libm::hypot(length, kind.of(value)?))))?;
     if length.is_finite() { Ok(kind.value(length)) } else { Err(Fault::FloatOutOfRange(culprit(name))) }
 }
 

@@ -1,9 +1,8 @@
 use std::mem;
 use std::rc::Rc;
 
-use crate::analyzer::items;
 use crate::append::append;
-use crate::builtins::{Builtin, compute, put_nth};
+use crate::builtins::{Builtin, compute, put_nth, reversed};
 use crate::error::Fault;
 use crate::formats::{self, Binary, Format};
 use crate::http;
@@ -16,6 +15,7 @@ use crate::pathnames;
 use crate::readers;
 use crate::record::put_fields;
 use crate::sets;
+use crate::stepping;
 use crate::url;
 use crate::value::{Spot, Symbol, Symbols, Value};
 use crate::vector::put_element;
@@ -106,25 +106,32 @@ fn change(builtin: Builtin, arguments: &mut [Value], symbols: &mut Symbols) -> O
             elements[0] = Value::listed(elements.iter_mut().map(|element| mem::replace(element, Value::Empty)));
             Ok(())
         }
-        (Builtin::Reverse, [list @ (Value::Cons(_) | Value::Empty)]) => {
-            reverse_cells(list);
-            Ok(())
-        }
+        (Builtin::Reverse, [list @ (Value::Cons(_) | Value::Empty)]) => reverse_cells(list),
         (Builtin::Gather, [given, backwards]) if given.is_list() && backwards.is_list() => {
-            reverse_cells(backwards);
-            mem::swap(given, backwards);
-            Ok(())
+            reverse_cells(backwards).map(|()| mem::swap(given, backwards))
         }
         _ => return None,
     })
 }
 
-fn reverse_cells(list: &mut Value) {
+#[expect(clippy::disallowed_methods, reason = "the list was gone over first, so a stop leaves it as it was")]
+fn reverse_cells(list: &mut Value) -> Result<(), Fault> {
+    let alone = match list {
+        Value::Cons(cell) => Rc::get_mut(cell).is_some(),
+        _ => false,
+    };
+    if !alone {
+        *list = reversed(list)?;
+        return Ok(());
+    }
+    for item in stepping::items(list) {
+        item?;
+    }
     let (mut done, mut rest) = (Value::Empty, mem::replace(list, Value::Empty));
     while let Value::Cons(mut cell) = rest {
         let Some(owned) = Rc::get_mut(&mut cell) else {
             let shared = Value::Cons(cell);
-            done = items(&shared).fold(done, |rest, element| Value::cons(element.clone(), rest, None));
+            done = crate::analyzer::items(&shared).fold(done, |rest, element| Value::cons(element.clone(), rest, None));
             break;
         };
         owned.spot = Spot::Nowhere;
@@ -132,4 +139,5 @@ fn reverse_cells(list: &mut Value) {
         done = Value::Cons(cell);
     }
     *list = done;
+    Ok(())
 }

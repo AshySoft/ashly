@@ -1,9 +1,9 @@
 use std::fmt::Write as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::analyzer::items;
 use crate::error::Fault;
 use crate::printer::culprit;
+use crate::stepping::items;
 use crate::value::{Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 use crate::writing::data_of;
@@ -44,7 +44,7 @@ pub(crate) fn compute(http: Http, name: &Symbol, arguments: &[Value]) -> Result<
 fn joined(chunks: &Value) -> Result<Vec<u8>, Fault> {
     let mut bytes = Vec::new();
     for chunk in items(chunks) {
-        for piece in data_of(chunk)?.pieces() {
+        for piece in data_of(chunk?)?.pieces() {
             bytes.extend_from_slice(piece);
         }
     }

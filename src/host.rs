@@ -249,6 +249,7 @@ impl Interpreter {
         Ok(self.macro_called(&form).is_some())
     }
 
+    #[expect(clippy::disallowed_methods, reason = "an editor expands a form outside a run")]
     pub fn expand_in(&mut self, module: &str, text: &str) -> Result<String, Error> {
         let start = Position::start(ANONYMOUS);
         let source = self.entered(module)?;

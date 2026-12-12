@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods, reason = "tests read values outside a run")]
+
 use std::rc::Rc;
 
 use super::{interpreter, load, shown};

@@ -2,12 +2,12 @@ use std::iter;
 
 use multiversion::multiversion;
 
-use crate::analyzer::items;
 use crate::builtins::{Builtin, Lanes, OPERAND, Operator, compute, float_step};
 use crate::error::Fault;
 use crate::numbers::{Precision, float, number, precision, single, step, word};
 use crate::printer::culprit;
 use crate::stamps::View;
+use crate::stepping::items;
 use crate::value::{Float, Float32, Symbol, Symbols, Value};
 use crate::vector::{Element, Item, Vector};
 
@@ -100,7 +100,7 @@ fn element(lanes: Lanes, arguments: &[Value]) -> Element {
 }
 
 pub(crate) fn rows(values: &Value) -> Result<Value, Fault> {
-    let values: Vec<Value> = items(values).cloned().collect();
+    let values = items(values).owned()?;
     if let Some(any) = values.iter().find(|value| value.as_vector().is_some_and(|vector| vector.is_any())) {
         return Err(Fault::NotANumber(culprit(any)));
     }

@@ -12,6 +12,7 @@ use crate::builtins::{natural, option, options};
 use crate::error::Fault;
 use crate::numbers::whole;
 use crate::printer::{Ungrouped, culprit, write_digits};
+use crate::stepping::Countdown;
 use crate::value::Value;
 use crate::vector::{Element, Item, Vector};
 use crate::walk::{Walk, lone};
@@ -52,7 +53,7 @@ pub(crate) fn join(series: &Value, separator: &Value) -> Result<Value, Fault> {
     let mut walk = Walk::of(series.clone())?;
     let mut joined = String::new();
     let mut first = true;
-    while let Some(item) = walk.next() {
+    while let Some(item) = walk.next()? {
         if !first {
             room(&mut joined, separator.len())?;
             joined.push_str(&separator);
@@ -368,13 +369,21 @@ pub(crate) fn write_text(text: &mut String, value: &Value) -> Result<(), Fault> 
             write_integer(text, *integer);
             Ok(())
         }
-        _ => text_into(&mut Roomy(text), value).map_err(|_| Fault::TooLong),
+        Value::String(stamp, string) => pushed(text, &string.text(*stamp)),
+        Value::Symbol(symbol) | Value::Keyword(symbol) => pushed(text, symbol.name()),
+        _ => Roomy::into(text, |roomy| text_into(roomy, value)),
     }
+}
+
+fn pushed(text: &mut String, piece: &str) -> Result<(), Fault> {
+    room(text, piece.len())?;
+    text.push_str(piece);
+    Ok(())
 }
 
 pub(crate) fn whole_text(value: &Value) -> Result<String, Fault> {
     let mut text = String::new();
-    write!(Roomy(&mut text), "{}", Ungrouped(value)).map_err(|_| Fault::TooLong)?;
+    Roomy::into(&mut text, |roomy| write!(roomy, "{}", Ungrouped(value)))?;
     Ok(text)
 }
 
@@ -405,13 +414,30 @@ pub(crate) fn escaped(length: usize) -> usize {
     length.saturating_mul(6).saturating_add(PIECE)
 }
 
-struct Roomy<'a>(&'a mut String);
+struct Roomy<'a> {
+    text: &'a mut String,
+    failed: Option<Fault>,
+    countdown: Countdown,
+}
+
+impl<'a> Roomy<'a> {
+    fn into(text: &'a mut String, write: impl FnOnce(&mut Self) -> fmt::Result) -> Result<(), Fault> {
+        let mut roomy = Self { text, failed: None, countdown: Countdown::new() };
+        match write(&mut roomy) {
+            Ok(()) => Ok(()),
+            Err(fmt::Error) => Err(roomy.failed.unwrap_or(Fault::TooLong)),
+        }
+    }
+}
 
 impl Write for Roomy<'_> {
     #[inline]
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        room(self.0, text.len()).map_err(|_| fmt::Error)?;
-        self.0.push_str(text);
+        if let Err(fault) = self.countdown.turn().map_err(Fault::from).and_then(|()| room(self.text, text.len())) {
+            self.failed = Some(fault);
+            return Err(fmt::Error);
+        }
+        self.text.push_str(text);
         Ok(())
     }
 }

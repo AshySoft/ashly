@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods, reason = "analysis goes over code, which is bounded by its source")]
+
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;

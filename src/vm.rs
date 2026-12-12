@@ -5,7 +5,6 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{iter, mem};
 
-use crate::analyzer::items;
 use crate::builtins::{
     self, Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, same_strings, truth,
 };
@@ -28,8 +27,9 @@ use crate::sets::filled;
 use crate::sleep::{duration, sleep};
 use crate::stack::{Raised, Stack, Window};
 use crate::standard::StandardStream;
+use crate::stepping;
 use crate::strings::{Pieces, text_into};
-use crate::table::{Table, flattened};
+use crate::table::Table;
 use crate::tracing::{Closed, Open};
 use crate::urandom;
 use crate::value::{Cons, Float, Function, Global, Inside, Runs, Spot, Symbol, Value};
@@ -288,6 +288,7 @@ impl Machine {
         self.extras.truncate(self.windows.pop().expect(BINDING));
     }
 
+    #[expect(clippy::disallowed_methods, reason = "a pattern takes as many elements as it names")]
     fn matched_vector(&mut self, value: &Value, required: usize, tail: Tail) -> bool {
         let Some(vector) = value.as_vector() else { return false };
         let length = vector.length();
@@ -325,7 +326,7 @@ impl Machine {
         true
     }
 
-    fn matched(&mut self, value: &Value, required: usize, tail: Tail) -> bool {
+    fn matched(&mut self, value: &Value, required: usize, tail: Tail) -> Result<bool, Fault> {
         let start = self.stack.len();
         let mut rest = value;
         while let Value::Cons(cell) = rest
@@ -341,11 +342,18 @@ impl Machine {
             Tail::None => {}
             Tail::Rest => self.stack.push(rest.clone()),
             Tail::Keys => {
+                let extras = match stepping::items(rest).owned() {
+                    Ok(extras) => extras,
+                    Err(stopped) => {
+                        self.cut(start);
+                        return Err(stopped.into());
+                    }
+                };
                 self.windows.push(self.extras.len());
-                self.extras.extend(items(rest).cloned());
+                self.extras.extend(extras);
             }
         }
-        fits
+        Ok(fits)
     }
 
     #[inline]
@@ -625,6 +633,7 @@ impl Machine {
 
 impl Interpreter {
     pub(crate) fn run(&mut self, code: Rc<Code>) -> Result<Value, Error> {
+        let _watching = stepping::Watching::new(&self.stop);
         self.machine.cells.resize(code.cells, None);
         let ground = self.machine.stack.ground;
         self.machine.stack.ensure(ground, code.deepest);
@@ -770,6 +779,9 @@ impl Interpreter {
     }
 
     fn fail_in(&self, mut kind: Fault, at: Position, called: bool) -> Error {
+        if matches!(kind, Fault::Stopped) {
+            self.stop.store(false, Ordering::Relaxed);
+        }
         let carried = kind.carried();
         let shown = self.places(at).next().unwrap_or(at);
         let mut error = {
@@ -1358,9 +1370,10 @@ impl Interpreter {
         }
         if matches!(comparison, Comparison::Equal) {
             let holds = match (left, right) {
-                (Value::String(..), Value::String(..)) => same_strings(left, right),
+                (Value::String(..), Value::String(..)) => Ok(same_strings(left, right)),
                 _ => equal(left, right),
             };
+            let holds = holds.map_err(|stopped| self.fail(stopped.into()))?;
             self.consume(base, side, &operands);
             return Ok(holds);
         }
@@ -1779,21 +1792,16 @@ impl Interpreter {
             }
             Slow::ListSplice => {
                 let value = m.pop();
-                match &value {
-                    Value::Cons(_) | Value::Empty => m.building().extend(items(&value).cloned()),
-                    Value::Vector(stamp, vector) => m.building().extend(vector.at(*stamp).values()),
-                    _ => return Err(self.fail(Fault::NotAListOrVector(culprit(&value)))),
+                if !matches!(value, Value::Cons(_) | Value::Empty | Value::Vector(..)) {
+                    return Err(self.fail(Fault::NotAListOrVector(culprit(&value))));
                 }
+                let spread = stepping::spread(&value).map_err(|fault| self.fail(fault))?;
+                self.machine.building().extend(spread);
             }
             Slow::CallSplice => {
                 let value = m.pop();
-                match &value {
-                    Value::Cons(_) | Value::Empty => m.building().extend(items(&value).cloned()),
-                    Value::Vector(stamp, vector) => m.building().extend(vector.at(*stamp).values()),
-                    Value::Table(stamp, table) => m.building().extend(flattened(&table.at(*stamp))),
-                    Value::Set(stamp, set) => m.building().extend(set.at(*stamp).keys().cloned()),
-                    _ => return Err(self.fail(Fault::HoldsNothing(culprit(&value)))),
-                }
+                let spread = stepping::spread(&value).map_err(|fault| self.fail(fault))?;
+                self.machine.building().extend(spread);
             }
             Slow::ListEnd => {
                 let parts = m.builders.pop().expect(BUILDING);
@@ -1887,9 +1895,12 @@ impl Interpreter {
             }
             Slow::Match { required, tail, called, vector } => {
                 let value = m.pop();
-                let fits =
-                    if vector { m.matched_vector(&value, required, tail) } else { m.matched(&value, required, tail) };
-                if !fits {
+                let fits = if vector {
+                    Ok(m.matched_vector(&value, required, tail))
+                } else {
+                    m.matched(&value, required, tail)
+                };
+                if !fits.map_err(|fault| self.fail(fault))? {
                     return Err(self.fail_binding(Fault::NoMatch(culprit(&value)), called));
                 }
             }
@@ -2212,6 +2223,7 @@ impl Interpreter {
                     Unfit::Count => Fault::ArgumentCount(name),
                     Unfit::None(types) => Fault::NoMethod(name, types),
                     Unfit::Neither(clash) => Fault::NeitherCloser(name, clash),
+                    Unfit::Stopped => Fault::Stopped,
                 }))
             }
         }
@@ -2475,7 +2487,7 @@ impl Interpreter {
             return self.expand(name, start, tail);
         }
         let Some(function) = self.macros.get(operator) else { return Ok(()) };
-        let arguments: Vec<Value> = items(&cell.rest).cloned().collect();
+        let arguments = stepping::items(&cell.rest).owned().map_err(|stopped| self.fail(stopped.into()))?;
         let (code, env, count) = (Rc::clone(&function.code), function.env.clone(), arguments.len());
         self.machine.stack.truncate(start);
         self.machine.stack.extend(arguments);

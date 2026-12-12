@@ -4,11 +4,11 @@ use std::fmt::Write as _;
 use std::mem;
 use std::rc::Rc;
 
-use crate::analyzer::items;
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text, failed};
 use crate::numbers::{self, whole};
 use crate::printer::{culprit, write_digits};
+use crate::stepping::{self, items};
 use crate::strings;
 use crate::table::Table;
 use crate::value::{Float, Value};
@@ -372,14 +372,18 @@ fn write(out: &mut String, tasks: &mut Vec<Task>, value: &Value, depth: usize, i
         Value::String(stamp, text) => quoted(out, &text.text(*stamp)),
         Value::Symbol(symbol) | Value::Keyword(symbol) => quoted(out, symbol.name()),
         Value::Cons(_) => {
-            opened(out, tasks, '[', items(value).map(|item| (None, item.clone())).collect(), depth, indent);
+            let elements = items(value).map(|item| item.map(|item| (None, item.clone())));
+            opened(out, tasks, '[', elements.collect::<Result<_, _>>()?, depth, indent);
         }
         Value::Vector(stamp, vector) => {
-            opened(out, tasks, '[', vector.at(*stamp).values().map(|item| (None, item)).collect(), depth, indent);
+            let vector = vector.at(*stamp);
+            let elements = stepping::values(&vector)?.into_iter().map(|item| (None, item));
+            opened(out, tasks, '[', elements.collect(), depth, indent);
         }
         Value::Set(stamp, set) => {
-            let members = set.at(*stamp).keys().map(|item| (None, item.clone())).collect();
-            opened(out, tasks, '[', members, depth, indent);
+            let set = set.at(*stamp);
+            let members = stepping::keys(&set).map(|item| item.map(|item| (None, item.clone())));
+            opened(out, tasks, '[', members.collect::<Result<_, _>>()?, depth, indent);
         }
         Value::Table(stamp, table) => opened(out, tasks, '{', entries(&table.at(*stamp))?, depth, indent),
         Value::Record(record) => {
@@ -393,9 +397,10 @@ fn write(out: &mut String, tasks: &mut Vec<Task>, value: &Value, depth: usize, i
 
 fn entries(table: &Table) -> Result<Entries, Fault> {
     let mut names = HashSet::new();
-    let named = table.keys().any(|key| !matches!(key, Value::String(..)));
+    let named = stepping::any(stepping::keys(table), |key| Ok::<_, Fault>(!matches!(key, Value::String(..))))?;
     let mut entries = Vec::with_capacity(table.length());
-    for (key, value) in table.entries() {
+    for entry in stepping::entries(table) {
+        let (key, value) = entry?;
         let name: Rc<str> = match key {
             Value::String(stamp, text) => (&*text.text(*stamp)).into(),
             Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().into(),
@@ -464,8 +469,8 @@ impl Stream {
     pub(crate) fn new(at: &Value) -> Result<Self, Fault> {
         let keys: Option<Vec<Value>> = match at {
             Value::False => None,
-            Value::Empty | Value::Cons(_) => Some(items(at).cloned().collect()),
-            Value::Vector(stamp, vector) => Some(vector.at(*stamp).values().collect()),
+            Value::Empty | Value::Cons(_) => Some(items(at).owned()?),
+            Value::Vector(stamp, vector) => Some(stepping::values(&vector.at(*stamp))?),
             _ => return Err(Fault::NotA(culprit("false, :list or :vector"), culprit(at))),
         };
         let path = keys

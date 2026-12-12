@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods, reason = "printing cannot fail, so it runs to its end")]
+
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::fmt::{self, Debug, Display, Formatter, Write};

@@ -96,7 +96,7 @@ impl Gathered {
     }
 
     pub(crate) fn feed(&mut self, chunk: &Value, end: &Value) -> Result<(), Fault> {
-        if equal(chunk, end) {
+        if equal(chunk, end)? {
             self.ended = true;
             return Ok(());
         }

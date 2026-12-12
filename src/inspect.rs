@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods, reason = "an editor inspects values outside a run")]
+
 use std::fmt::{self, Write};
 use std::iter;
 use std::rc::Rc;

@@ -3,15 +3,16 @@ use std::collections::HashMap;
 use std::iter;
 use std::rc::Rc;
 
-use crate::analyzer::items;
 use crate::builtins::equal_to;
 use crate::error::Fault;
+use crate::hash::mix;
 use crate::made::Made;
 use crate::printer::culprit;
 use crate::sets;
 use crate::stamps::{Stamped, View};
+use crate::stepping::{self, Countdown, Stopped};
 use crate::strings::write_text;
-use crate::table::{Table, contents};
+use crate::table::{Table, key_hash};
 use crate::value::Value;
 use crate::vector::Vector;
 
@@ -21,19 +22,31 @@ type Association<'a> = (&'a Value, &'a Value);
 pub(crate) struct Index(HashMap<u64, Vec<usize>>);
 
 impl Index {
-    pub(crate) fn add<'a>(&mut self, value: &Value, next: usize, held: impl Fn(usize) -> &'a Value) -> Option<usize> {
+    pub(crate) fn add<'a>(
+        &mut self,
+        value: &Value,
+        next: usize,
+        held: impl Fn(usize) -> &'a Value,
+    ) -> Result<Option<usize>, Fault> {
         let same = equal_to(value);
-        let alike = self.0.entry(contents(value)).or_default();
-        let found = alike.iter().copied().find(|&at| same(held(at)));
-        if found.is_none() {
-            alike.push(next);
+        let alike = self.0.entry(contents(value)?).or_default();
+        for &at in alike.iter() {
+            if same(held(at))? {
+                return Ok(Some(at));
+            }
         }
-        found
+        alike.push(next);
+        Ok(None)
     }
 
-    fn holds<'a>(&self, value: &Value, held: impl Fn(usize) -> &'a Value) -> bool {
+    fn holds<'a>(&self, value: &Value, held: impl Fn(usize) -> &'a Value) -> Result<bool, Fault> {
         let same = equal_to(value);
-        self.0.get(&contents(value)).is_some_and(|alike| alike.iter().any(|&at| same(held(at))))
+        for &at in self.0.get(&contents(value)?).into_iter().flatten() {
+            if same(held(at))? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 
@@ -49,7 +62,7 @@ fn listed<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a Value>, Faul
         return Err(Fault::NotKeyed(culprit(mapping)));
     }
     let (same, paired) = (equal_to(key), paired(mapping));
-    let mut rest = mapping;
+    let (mut rest, mut countdown) = (mapping, Countdown::new());
     loop {
         let Value::Cons(cell) = rest else { break Ok(None) };
         let (held, value, after) = if paired {
@@ -63,9 +76,12 @@ fn listed<'a>(mapping: &'a Value, key: &Value) -> Result<Option<&'a Value>, Faul
         } else {
             break Err(Fault::NotAKey(culprit(&cell.first)));
         };
-        if same(held) {
-            break Ok(Some(value));
+        match same(held) {
+            Ok(true) => break Ok(Some(value)),
+            Ok(false) => {}
+            Err(stopped) => break Err(stopped.into()),
         }
+        countdown.turn()?;
         rest = after;
     }
 }
@@ -88,7 +104,9 @@ pub(crate) fn pairs(mapping: &Value) -> Result<Value, Fault> {
 
 pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Result<Value, Fault> {
     let parts: Vec<Value> = match mapping {
-        Value::Table(stamp, table) => table.at(*stamp).entries().map(part).collect(),
+        Value::Table(stamp, table) => {
+            stepping::entries(&table.at(*stamp)).map(|entry| entry.map(part)).collect::<Result<_, _>>()?
+        }
         Value::Record(record) => {
             record.entries().map(|(field, value)| part((&Value::Keyword(field.clone()), &value))).collect()
         }
@@ -101,12 +119,29 @@ pub(crate) fn each(mapping: &Value, part: fn(Association<'_>) -> Value) -> Resul
     Ok(Value::listed(parts))
 }
 
-pub(crate) fn is_alist(value: &Value) -> bool {
-    (paired(value) || matches!(value, Value::Empty)) && associations(value, true).all(|held| held.is_ok())
+pub(crate) fn is_alist(value: &Value) -> Result<bool, Fault> {
+    if !(paired(value) || matches!(value, Value::Empty)) {
+        return Ok(false);
+    }
+    well_formed(value, true)
 }
 
-pub(crate) fn is_plist(value: &Value) -> bool {
-    value.is_list() && !paired(value) && associations(value, false).all(|held| held.is_ok())
+pub(crate) fn is_plist(value: &Value) -> Result<bool, Fault> {
+    if !value.is_list() || paired(value) {
+        return Ok(false);
+    }
+    well_formed(value, false)
+}
+
+fn well_formed(value: &Value, paired: bool) -> Result<bool, Fault> {
+    for held in associations(value, paired) {
+        match held {
+            Ok(_) => {}
+            Err(Fault::Stopped) => return Err(Fault::Stopped),
+            Err(_) => return Ok(false),
+        }
+    }
+    Ok(true)
 }
 
 fn read(list: &Value) -> Result<impl Iterator<Item = Result<Association<'_>, Fault>>, Fault> {
@@ -118,13 +153,19 @@ fn paired(list: &Value) -> bool {
 }
 
 fn associations(list: &Value, paired: bool) -> impl Iterator<Item = Result<Association<'_>, Fault>> {
-    let mut parts = items(list);
+    let mut parts = stepping::items(list);
     iter::from_fn(move || {
-        let held = parts.next()?;
+        let held = match parts.next()? {
+            Ok(held) => held,
+            Err(stopped) => return Some(Err(stopped.into())),
+        };
         Some(if paired {
             pair(held)
         } else if held.is_key() {
-            parts.next().map(|value| (held, value)).ok_or_else(|| Fault::NoKeyValue(culprit(held)))
+            match parts.next() {
+                Some(value) => value.map(|value| (held, value)).map_err(Fault::from),
+                None => Err(Fault::NoKeyValue(culprit(held))),
+            }
         } else {
             Err(Fault::NotAKey(culprit(held)))
         })
@@ -210,7 +251,7 @@ fn merge(lists: &[Value]) -> Result<Value, Fault> {
     for (turn, list) in lists.iter().enumerate() {
         for association in associations(list, paired) {
             let (key, value) = association?;
-            match index.add(key, merged.len(), |at| merged[at].0) {
+            match index.add(key, merged.len(), |at| merged[at].0)? {
                 None => {
                     merged.push((key, value));
                     turns.push(turn);
@@ -248,12 +289,12 @@ pub(crate) fn only(mapping: &Value, keys: &[Value]) -> Result<Value, Fault> {
 fn split(mapping: &Value, keys: &[Value], keeps: bool) -> Result<Value, Fault> {
     let mut named = Index::default();
     for (at, key) in keys.iter().enumerate() {
-        named.add(key, at, |at| &keys[at]);
+        named.add(key, at, |at| &keys[at])?;
     }
     let mut kept = Vec::new();
     for association in read(mapping)? {
         let (key, value) = association?;
-        if named.holds(key, |at| &keys[at]) == keeps {
+        if named.holds(key, |at| &keys[at])? == keeps {
             kept.push((key, value));
         }
     }
@@ -295,6 +336,55 @@ pub(crate) fn gather(given: &Value, series: &[Value]) -> Result<Value, Fault> {
 fn made(mut table: Table) -> Value {
     table.position = None;
     Value::table(table)
+}
+
+fn contents(value: &Value) -> Result<u64, Fault> {
+    let (mut hashed, mut pending, mut countdown) = (0, vec![value], Countdown::new());
+    while let Some(value) = pending.pop() {
+        countdown.turn()?;
+        let part = match value {
+            Value::Cons(cell) => {
+                pending.extend([&cell.rest, &cell.first]);
+                6
+            }
+            Value::Comma(cell) | Value::CommaAt(cell) => {
+                pending.push(&cell.first);
+                7
+            }
+            Value::Table(stamp, table) => {
+                let mut part: u64 = 8;
+                for entry in stepping::entries(&table.at(*stamp)) {
+                    let (key, value) = entry?;
+                    part = part.wrapping_add(mix(key_hash(key), key_hash(value)));
+                }
+                part
+            }
+            Value::Set(stamp, set) => {
+                let mut part: u64 = 11;
+                for member in stepping::keys(&set.at(*stamp)) {
+                    part = part.wrapping_add(key_hash(member?));
+                }
+                part
+            }
+            Value::Vector(stamp, vector) => {
+                let mut part = 9;
+                stepping::each(&vector.at(*stamp), |value| {
+                    part = mix(part, key_hash(value));
+                    Ok::<_, Stopped>(false)
+                })?;
+                part
+            }
+            Value::Record(record) => {
+                pending.extend(&record.values);
+                let named = mix(10, record.made_as.name.address());
+                record.bytes.iter().fold(named, |hashed, byte| mix(hashed, u64::from(*byte)))
+            }
+            Value::Function(function) => Rc::as_ptr(function).addr() as u64,
+            atom => key_hash(atom),
+        };
+        hashed = mix(hashed, part);
+    }
+    Ok(hashed)
 }
 
 pub(crate) fn of(value: &Value) -> Result<View<'_, Table>, Fault> {

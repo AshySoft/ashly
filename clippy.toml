@@ -4,3 +4,12 @@ too-many-arguments-threshold = 7
 cognitive-complexity-threshold = 62
 
 ignore-interior-mutability = ["ashly::value::Symbol"]
+
+disallowed-methods = [
+    { path = "ashly::analyzer::items", reason = "a built-in steps through a list with stepping::items, so a stop ends it" },
+    { path = "ashly::analyzer::elements", reason = "a built-in steps through a list with stepping::items, so a stop ends it" },
+    { path = "ashly::vector::Vector::values", reason = "a built-in steps through a vector with stepping::values, so a stop ends it" },
+    { path = "ashly::table::Table::entries", reason = "a built-in steps through a table with stepping::entries, so a stop ends it" },
+    { path = "ashly::table::Table::keys", reason = "a built-in steps through a table or set with stepping::keys, so a stop ends it" },
+    { path = "ashly::table::Table::values", reason = "a built-in steps through a table with stepping::table_values, so a stop ends it" },
+]

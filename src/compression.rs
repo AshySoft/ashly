@@ -9,12 +9,12 @@ use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
 use ruzstd::decoding::FrameDecoder;
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
-use crate::analyzer::items;
 use crate::builtins::equal;
 use crate::error::Fault;
 use crate::gathered::Next;
 use crate::numbers::whole;
 use crate::printer::culprit;
+use crate::stepping::items;
 use crate::value::Value;
 use crate::vector::{Element, Item, Vector};
 use crate::writing::data_of;
@@ -94,7 +94,7 @@ fn bytes(bytes: &[u8]) -> Value {
 pub(crate) fn joined(chunks: &Value) -> Result<Value, Fault> {
     let mut all = Vec::new();
     for chunk in items(chunks) {
-        for piece in data_of(chunk)?.pieces() {
+        for piece in data_of(chunk?)?.pieces() {
             all.extend_from_slice(piece);
         }
     }
@@ -211,7 +211,7 @@ impl Decoder {
     }
 
     pub(crate) fn feed(&mut self, chunk: &Value, end: &Value) -> Result<(), Fault> {
-        if equal(chunk, end) {
+        if equal(chunk, end)? {
             self.ended = true;
             return Ok(());
         }

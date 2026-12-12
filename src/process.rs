@@ -12,13 +12,13 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread;
 use std::time::Duration;
 
-use crate::analyzer::items;
 use crate::builtins::truth;
 use crate::error::Fault;
 use crate::grants::Reach;
 use crate::made::{Made, made};
 use crate::outside::{named, path_of, shown};
 use crate::printer::culprit;
+use crate::stepping::{self, items};
 use crate::system;
 use crate::table::Table;
 use crate::value::{Symbol, Symbols, Value};
@@ -231,7 +231,7 @@ fn words(command: &Value) -> Result<Vec<OsString>, Fault> {
     if !command.is_list() {
         return Err(Fault::NotA(culprit(":list"), culprit(command)));
     }
-    let words: Vec<OsString> = items(command).map(unbroken).collect::<Result<_, _>>()?;
+    let words: Vec<OsString> = items(command).map(|word| unbroken(word?)).collect::<Result<_, _>>()?;
     if words.is_empty() {
         return Err(Fault::NoProgram);
     }
@@ -256,9 +256,9 @@ fn located(program: &OsString, directory: Option<&Path>) -> PathBuf {
 }
 
 fn variables(table: &Table) -> Result<Vec<(OsString, OsString)>, Fault> {
-    table
-        .entries()
-        .map(|(name, value)| {
+    stepping::entries(table)
+        .map(|entry| {
+            let (name, value) = entry?;
             let Some(text) = name.as_text() else { return Err(Fault::NotA(culprit(":string"), culprit(name))) };
             let mut after = text.chars();
             if after.next().is_none() || after.as_str().contains('=') {
