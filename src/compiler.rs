@@ -15,6 +15,7 @@ use crate::code::{
 use crate::error::Position;
 use crate::liveness::{mark_form, mark_function};
 use crate::record::{Type, Whole};
+use crate::stack::WINDOW;
 use crate::value::{Symbol, Value};
 use crate::walk::PLACE;
 
@@ -1472,6 +1473,7 @@ impl<'a> Compiler<'a> {
         let depth = self.state().depth;
         if let Slow::Dynamic { builtin, count: given @ 1.., tail } = op
             && matches!(self.state().code.builtins[builtin].0, Builtin::Call)
+            && windowed(depth)
             && let (Ok(count), Ok(start), Ok(builtin)) =
                 (u8::try_from(given), Slot::try_from(depth - given), u32::try_from(builtin))
         {
@@ -1661,7 +1663,14 @@ fn push<T>(items: &mut Vec<T>, item: T) -> usize {
     items.len() - 1
 }
 
+fn windowed(depth: usize) -> bool {
+    depth + 2 <= WINDOW
+}
+
 fn hot(op: Slow, depth: usize) -> Option<(Op, Side)> {
+    if !windowed(depth) {
+        return None;
+    }
     let place = |at: usize| Slot::try_from(at).ok();
     let index = |at: usize| u32::try_from(at).ok();
     let count = |count: usize| u8::try_from(count).ok();

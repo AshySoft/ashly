@@ -143,3 +143,14 @@ fn a_parameter_list_holds_required_then_rest_then_keyword_parameters() {
         assert_eq!(load(&format!("(fn f {parameters} 1)")), error);
     }
 }
+
+#[test]
+fn a_form_wider_than_the_registers_runs_whatever_its_last_argument_holds() {
+    let zeros = |count: usize| vec!["0"; count].join(" ");
+    let called = format!("(let ((x 1)) (= (length (list {} (+ x x x))) 65_534))", zeros(65_533));
+    assert_eq!(load(&called), "true");
+    let looped = "(let ((s 0)) (for (i 5) (set s (+ s i 100))) s)";
+    let listed =
+        format!("(let ((r (list {} {looped}))) (list (first r) (nth r 65_535) (= (length r) 65_536)))", zeros(65_535));
+    assert_eq!(load(&listed), "(0 510 true)");
+}
