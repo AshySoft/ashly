@@ -87,15 +87,6 @@ usage: shout word...
 
 Once you make it executable with `chmod +x shout.ash`, `./shout.ash hail` runs it, and the file after `--script` may have any name, so you can install it on your path as `shout`. A script reads what you pipe to it with [`os:input-lines`](@/standard-library.md#input-lines).
 
-`--steps` and `--timeout` stop a script that runs too long, such as one someone else wrote. `--steps` gives each file and `-e` text a number of steps, a step being a call or a turn of a loop, while a built-in spends one for each item it goes over or makes. `--timeout` gives each a number of seconds. A script that runs out of either stops with an error that [`try`](@/core-reference.md#try) doesn't catch, and at the REPL each entry gets them afresh:
-
-```ashly-repl
-$ ashly --steps 10_000 -e '(for (i 1_000_000) i)'
-1:6: out of steps
-$ ashly --timeout 0.5 -e '(sleep 10)'
-1:1: out of time
-```
-
 The `--grant` options run a script you don't trust with only what you give it. `ashly` lets a script reach every file, network host and program you can, until you give any `--grant` option, and then the script reaches only what those options name. `--grant-read` names a file or directory the script may read, along with everything below it, and `--grant-write` one it may read and write. `--grant-net` names a host the script may reach, with a port after a `:` to allow that port alone, as `--grant-net example.com:443`. `--grant-run` lets it run other programs, which can reach everything you can. `--grant-nothing` grants nothing, and each option may be given many times:
 
 ```ashly-repl
