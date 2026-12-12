@@ -250,6 +250,24 @@ fn a_regex_search_ends_at_the_deadline_or_its_steps_however_long_it_would_run() 
 }
 
 #[test]
+fn a_change_in_place_that_runs_out_of_steps_leaves_its_variable_as_it_was() {
+    let mut interpreter = interpreter();
+    let held =
+        "(let ((big (collect (range 1 1000))) (t {:a 1}) (u (collect (map (fn (i) (list i i)) (range 1 1000)) :as {})))
+                  (fn peek () (list (first big) (length t)))
+                  (fn turn () (set big (reverse big)))
+                  (fn widen () (set t (with t u))))";
+    interpreter.load(held).unwrap();
+    for change in ["(turn)", "(widen)"] {
+        interpreter.set_steps(Some(100));
+        assert_eq!(interpreter.load(change).unwrap_err().message(), "out of steps", "{change}");
+        interpreter.set_steps(None);
+        assert_eq!(shown(interpreter.load("(peek)")), "(1 1)", "{change}");
+    }
+    assert!(spent("(let ((big (collect (range 1 10_000)))) (set big (reverse big)) 1)") > 20_000);
+}
+
+#[test]
 fn a_huge_json_indent_spends_its_spaces_before_it_writes_them() {
     let huge = "(require (ashly json)) (json:string [[1]] :indent 100_000_000_000)";
     assert_eq!(stepped(1000).load(huge).unwrap_err().message(), "out of steps");

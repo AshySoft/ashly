@@ -1,8 +1,6 @@
 use std::mem;
 use std::rc::Rc;
 
-use crate::analyzer::items;
-
 use crate::append::append;
 use crate::budget;
 use crate::builtins::{Builtin, compute, put_nth};
@@ -138,8 +136,7 @@ fn change(builtin: Builtin, arguments: &mut [Value], symbols: &mut Symbols) -> O
             Ok(())
         }
         (Builtin::Reverse, [list @ (Value::Cons(_) | Value::Empty)]) => {
-            reverse_cells(list);
-            Ok(())
+            budget::spend_count(cells(list)).map(|()| reverse_cells(list))
         }
         (Builtin::Gather, [given, backwards]) if given.is_list() && backwards.is_list() => {
             reverse_cells(backwards);
@@ -150,12 +147,23 @@ fn change(builtin: Builtin, arguments: &mut [Value], symbols: &mut Symbols) -> O
     })
 }
 
+fn cells(list: &Value) -> usize {
+    let (mut count, mut rest) = (0, list);
+    while let Value::Cons(cell) = rest {
+        (count, rest) = (count + 1, &cell.rest);
+    }
+    count
+}
+
 fn reverse_cells(list: &mut Value) {
     let (mut done, mut rest) = (Value::Empty, mem::replace(list, Value::Empty));
     while let Value::Cons(mut cell) = rest {
         let Some(owned) = Rc::get_mut(&mut cell) else {
-            let shared = Value::Cons(cell);
-            done = items(&shared).fold(done, |rest, element| Value::cons(element.clone(), rest, None));
+            let mut shared = Value::Cons(cell);
+            while let Value::Cons(cell) = shared {
+                done = Value::cons(cell.first.clone(), done, None);
+                shared = cell.rest.clone();
+            }
             break;
         };
         owned.spot = Spot::Nowhere;

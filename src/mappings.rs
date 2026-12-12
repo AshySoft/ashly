@@ -186,7 +186,9 @@ pub(crate) fn put_key(
 
 pub(crate) fn take_all(stamp: &mut u32, table: &mut Rc<Stamped<Table>>, others: &[Value]) -> Result<(), Fault> {
     let others: Vec<View<Table>> = others.iter().map(of).collect::<Result<_, _>>()?;
-    let mut table = changed(stamp, table, others.iter().map(|other| other.length()).sum(), Made::Table);
+    let taken = others.iter().map(|other| other.length()).sum();
+    budget::spend_count(taken)?;
+    let mut table = changed(stamp, table, taken, Made::Table);
     for other in others {
         table.take(&other);
     }
