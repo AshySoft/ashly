@@ -440,13 +440,20 @@ fn joined(host: &str, port: u16, deadline: Option<Instant>) -> io::Result<TcpStr
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        match TcpStream::connect_timeout(&address, left) {
+        match TcpStream::connect_timeout(&address, left).and_then(confirmed) {
             Ok(stream) => return Ok(stream),
             Err(error) if error.kind() == io::ErrorKind::TimedOut => return Err(io::ErrorKind::TimedOut.into()),
             Err(error) => failed = Some(error),
         }
     }
     Err(failed.unwrap_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "could not resolve to any addresses")))
+}
+
+fn confirmed(stream: TcpStream) -> io::Result<TcpStream> {
+    match stream.take_error()? {
+        Some(error) => Err(error),
+        None => stream.peer_addr().map(|_| stream),
+    }
 }
 
 fn listen(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
@@ -472,12 +479,50 @@ fn patient(listener: TcpListener) -> io::Result<TcpListener> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn rested(pause: Duration) -> Duration {
+fn rested(_: &TcpListener, pause: Duration) -> Duration {
     pause
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
-fn rested(pause: Duration) -> Duration {
+#[cfg(any(
+    target_vendor = "apple",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd",
+    target_os = "dragonfly"
+))]
+fn rested(listener: &TcpListener, pause: Duration) -> Duration {
+    use std::os::fd::AsRawFd;
+
+    const POLLIN: i16 = 1;
+
+    #[repr(C)]
+    #[expect(dead_code, reason = "the system reads the place and the events and writes those that happened")]
+    struct Waited {
+        place: i32,
+        events: i16,
+        happened: i16,
+    }
+
+    unsafe extern "C" {
+        fn poll(waited: *mut Waited, count: u32, milliseconds: i32) -> i32;
+    }
+
+    let mut waited = Waited { place: listener.as_raw_fd(), events: POLLIN, happened: 0 };
+    let milliseconds = i32::try_from(POLL.as_millis()).unwrap_or(i32::MAX);
+    unsafe { poll(&raw mut waited, 1, milliseconds) };
+    pause
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_vendor = "apple",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd",
+    target_os = "dragonfly"
+)))]
+fn rested(_: &TcpListener, pause: Duration) -> Duration {
     thread::sleep(pause);
     (pause * 2).min(POLL)
 }
@@ -495,7 +540,7 @@ fn accept(value: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
             }
             Err(error) if waiting(&error) => {
                 stopped(stop)?;
-                pause = rested(pause);
+                pause = rested(listener, pause);
             }
             Err(error) => return Err(cannot()(error)),
         }
