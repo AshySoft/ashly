@@ -471,7 +471,7 @@ impl<T: Unit, const N: usize> Tree<T, N> {
 }
 
 impl Tree<u8, LEAF> {
-    fn equals(&self, other: &Self) -> bool {
+    fn equals(&self, other: &Self, size: usize) -> bool {
         let (mut at, units) = (0, self.units());
         if units != other.units() {
             return false;
@@ -479,7 +479,7 @@ impl Tree<u8, LEAF> {
         while at < units {
             let (left, right) = (self.run(at), other.run(at));
             let count = left.len().min(right.len());
-            if !alike_bytes(&left[..count], &right[..count]) {
+            if !budget::going_for(count / size.max(1)) || !alike_bytes(&left[..count], &right[..count]) {
                 return false;
             }
             at += count;
@@ -933,7 +933,7 @@ impl Vector {
 
     pub(crate) fn equals(&self, other: &Self) -> bool {
         if self.item == other.item && !self.is_any() {
-            return self.bytes_tree().equals(other.bytes_tree());
+            return self.bytes_tree().equals(other.bytes_tree(), self.item.bytes());
         }
         self.length() == other.length() && self.values().zip(other.values()).all(|(left, right)| equal(&left, &right))
     }

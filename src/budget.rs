@@ -220,13 +220,27 @@ pub(crate) fn going() -> bool {
     halted()
 }
 
+pub(crate) fn going_for(steps: usize) -> bool {
+    let steps = u64::try_from(steps).unwrap_or(u64::MAX);
+    let ticks = TICKS.get();
+    if ticks >= steps {
+        TICKS.set(ticks - steps);
+        return true;
+    }
+    halted_for(steps)
+}
+
 #[cold]
 #[inline(never)]
 fn halted() -> bool {
+    halted_for(1)
+}
+
+fn halted_for(steps: u64) -> bool {
     if FAILED.get().is_some() {
         return false;
     }
-    match checked(1) {
+    match checked(steps) {
         Ok(()) => true,
         Err(fault) => {
             FAILED.set(Some(Failure::of(&fault)));

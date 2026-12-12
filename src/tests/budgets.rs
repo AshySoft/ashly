@@ -268,6 +268,15 @@ fn a_change_in_place_that_runs_out_of_steps_leaves_its_variable_as_it_was() {
 }
 
 #[test]
+fn equality_of_packed_vectors_spends_a_step_for_each_element_it_compares() {
+    let made = "(let ((a (fill :uint8 100_000)) (b (fill :uint8 100_000 :with 0)) (c (fill :float64 1000)) (d (fill :uint8 99_999)))";
+    let spends = |test: &str| spent(&format!("{made} {test} 1)")) - spent(&format!("{made} 1)"));
+    assert!((100_000..101_000).contains(&spends("(= a b)")), "{}", spends("(= a b)"));
+    assert!((1000..1100).contains(&spends("(= c c)")), "{}", spends("(= c c)"));
+    assert!(spends("(= a d)") < 10, "{}", spends("(= a d)"));
+}
+
+#[test]
 fn a_huge_json_indent_spends_its_spaces_before_it_writes_them() {
     let huge = "(require (ashly json)) (json:string [[1]] :indent 100_000_000_000)";
     assert_eq!(stepped(1000).load(huge).unwrap_err().message(), "out of steps");
