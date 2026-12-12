@@ -727,8 +727,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        Budget, Command, DEPTH_LIMIT, Failure, Mode, Profiling, Program, Source, help, host_and_port, interpreter,
-        read, slashed, usage,
+        Budget, Command, DEPTH_LIMIT, Failure, Mode, PANICKED, Profiling, Program, Source, ends_on_panic, help,
+        host_and_port, interpreter, read, slashed, usage,
     };
 
     const FILES: &str = "src/tests/files";
@@ -754,6 +754,45 @@ mod tests {
         run(&program)
             .map(|shown| shown.trim_end().to_owned())
             .map_err(|failure| failed(failure).replace(&format!("{FILES}/"), ""))
+    }
+
+    fn running() -> Program {
+        Program {
+            disassembles: false,
+            core_frames: false,
+            profiling: Profiling::default(),
+            script: false,
+            mode: Mode::Run,
+            module_path: None,
+            sources: Vec::new(),
+            arguments: Vec::new(),
+            budget: Budget::default(),
+            grants: None,
+        }
+    }
+
+    #[test]
+    #[ignore = "a_panic_removes_the_scripts_temporaries_and_ends_with_the_status_of_a_panic runs it in a process of its own"]
+    fn panics_holding_a_temporary() {
+        ends_on_panic();
+        let mut interpreter = interpreter(&running());
+        let made = interpreter.load("(require (ashly file)) (file:temporary-directory)").expect("a temporary is made");
+        eprintln!("made {}", &*made.as_str().expect("a path"));
+        panic!("the panic a crash of the runner stands for");
+    }
+
+    #[test]
+    fn a_panic_removes_the_scripts_temporaries_and_ends_with_the_status_of_a_panic() {
+        let test = std::env::current_exe().expect("the tests are a program");
+        let ran = std::process::Command::new(test)
+            .args(["tests::panics_holding_a_temporary", "--exact", "--ignored", "--nocapture"])
+            .output()
+            .expect("the tests run");
+        let shown = String::from_utf8_lossy(&ran.stderr);
+        let made = shown.lines().find_map(|line| line.strip_prefix("made ")).expect("the temporary is named");
+        assert!(shown.contains("the panic a crash of the runner stands for"), "{shown}");
+        assert_eq!(ran.status.code(), Some(PANICKED), "{shown}");
+        assert!(!Path::new(made).exists(), "{made}");
     }
 
     fn run(program: &Program) -> Result<String, Failure> {
