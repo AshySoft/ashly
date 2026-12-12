@@ -10,6 +10,7 @@ use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text, failed};
 use crate::numbers::{self, whole};
 use crate::printer::{culprit, write_digits};
+use crate::strings;
 use crate::table::Table;
 use crate::value::{Float, Value};
 use crate::vector::Vector;
@@ -344,7 +345,7 @@ pub(crate) fn string(value: &Value, indent: &Value) -> Result<Value, Fault> {
             Task::Name(name) => quoted(&mut out, &name),
             Task::Line(depth) => {
                 out.push('\n');
-                out.extend(std::iter::repeat_n(' ', depth * indent));
+                strings::filled(&mut out, ' ', depth.saturating_mul(indent))?;
             }
             Task::Value(value, depth) => write(&mut out, &mut tasks, &value, depth, indent)?,
         }

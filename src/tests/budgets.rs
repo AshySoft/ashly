@@ -173,6 +173,16 @@ fn intersection_and_difference_go_over_the_other_sets_when_they_hold_fewer_membe
 }
 
 #[test]
+fn a_huge_json_indent_spends_its_spaces_before_it_writes_them() {
+    let huge = "(require (ashly json)) (json:string [[1]] :indent 100_000_000_000)";
+    assert_eq!(stepped(1000).load(huge).unwrap_err().message(), "out of steps");
+    assert_eq!(
+        shown(interpreter().load("(require (ashly json)) (json:string [[1]] :indent int64-max)")),
+        "1:24: string too long"
+    );
+}
+
+#[test]
 fn gcd_of_large_integers_spends_as_it_goes_and_ends_with_its_budget() {
     const LARGE: &str = "(gcd (pow 7 100_000) (pow 5 120_000))";
     assert_eq!(stepped(1_000_000).load(LARGE).unwrap_err().message(), "out of steps");
