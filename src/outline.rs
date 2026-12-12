@@ -46,6 +46,7 @@ struct Scanner<'a> {
     offset: usize,
     position: Position,
     depth: usize,
+    backquotes: usize,
 }
 
 pub(crate) fn outline(text: &str) -> Result<Outline<'_>, Error> {
@@ -56,7 +57,7 @@ pub(crate) fn outline(text: &str) -> Result<Outline<'_>, Error> {
         }
         None => (None, 0),
     };
-    let mut scanner = Scanner { text, offset, position: Position::start(0), depth: 0 };
+    let mut scanner = Scanner { text, offset, position: Position::start(0), depth: 0, backquotes: 0 };
     Ok(Outline { shebang, top: scanner.sequence(None)? })
 }
 
@@ -224,7 +225,15 @@ impl Scanner<'_> {
         let counted = !prefix.starts_with(',');
         if counted {
             self.descend(at)?;
+        } else if self.backquotes == 0 {
+            return Err(Fault::CommaOutsideBackquote.read_at(at));
         }
+        let backquotes = self.backquotes;
+        self.backquotes = match prefix {
+            "`" => backquotes + 1,
+            _ if counted => backquotes,
+            _ => backquotes - 1,
+        };
         for _ in prefix.chars() {
             self.bump();
         }
@@ -246,6 +255,7 @@ impl Scanner<'_> {
         if counted {
             self.depth -= 1;
         }
+        self.backquotes = backquotes;
         let (node, more) = inner?;
         hoisted.extend(more);
         Ok((Node::Prefixed(prefix, Box::new(node)), hoisted))

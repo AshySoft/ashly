@@ -129,6 +129,11 @@ fn a_text_whose_shape_does_not_read_is_refused_with_the_readers_error() {
     assert_eq!(laid("(f #{1 2"), "1:4: unclosed set");
     let error = interpreter().format("\n(", Some("dir/a.ash")).expect_err("the text is refused");
     assert_eq!(error.to_string(), "dir/a.ash:2:1: unclosed list");
+    assert_eq!(laid(&format!("{}a", ",".repeat(20_000))), "1:1: comma outside a backquote");
+    assert_eq!(laid("(f `(,,a))"), "1:7: comma outside a backquote");
+    assert_eq!(laid("`(a ,b ,@c `(,,d))"), "`(a ,b ,@c `(,,d))\n");
+    let nested = format!("{}{}a", "`".repeat(1_000), ",".repeat(1_000));
+    assert_eq!(laid(&nested), format!("{nested}\n"));
 }
 
 fn indented(before: &str) -> Option<usize> {
