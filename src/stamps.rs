@@ -304,7 +304,10 @@ impl<T: Contents> Stamped<T> {
         if stamp != self.generation.get() {
             self.roll_back(stamp);
         }
-        drop(self.records.take());
+        if let Some(mut records) = self.records.take() {
+            records.empty();
+            self.records.set(Some(records));
+        }
         self.generation.set(0);
     }
 
@@ -808,5 +811,33 @@ impl Value {
             Value::Set(stamp, set) => Some(set.at(*stamp)),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::Stamped;
+    use crate::made::Made;
+    use crate::table::Table;
+    use crate::value::Value;
+
+    fn room(table: &Stamped<Table>) -> Option<(usize, usize)> {
+        let records = table.records.take();
+        let room = records.as_ref().map(|records| (records.list.len(), records.list.capacity()));
+        table.records.set(records);
+        room
+    }
+
+    #[test]
+    fn a_table_alone_again_keeps_the_room_of_its_records_for_its_next_shared_change() {
+        let (mut stamp, mut table) = (0, Stamped::new(Table::default()));
+        let held = Rc::clone(&table);
+        Stamped::<Table>::put(&mut stamp, &mut table, (&Value::Integer(1), &Value::Integer(1)), Made::Table).unwrap();
+        assert_eq!(room(&table).map(|(length, _)| length), Some(1));
+        drop(held);
+        Stamped::<Table>::put(&mut stamp, &mut table, (&Value::Integer(1), &Value::Integer(2)), Made::Table).unwrap();
+        assert!(matches!(room(&table), Some((0, capacity)) if capacity > 0), "{:?}", room(&table));
     }
 }
