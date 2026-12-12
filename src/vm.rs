@@ -2072,6 +2072,11 @@ impl Interpreter {
     }
 
     fn compute(&mut self, builtin: Builtin, name: &Symbol, start: usize) -> Result<Value, Fault> {
+        if let Builtin::Clock = builtin
+            && !self.is_loadable(modules::OS)
+        {
+            return Err(Fault::Missing(culprit(modules::OS)));
+        }
         if let Builtin::Process(program) = builtin {
             let Self { machine, symbols, errors, left, stop, outside, .. } = self;
             let mut say = |text: &str| printed(errors, left, stop, &Value::string(text.to_owned()), "");

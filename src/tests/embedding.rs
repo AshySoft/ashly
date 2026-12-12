@@ -404,6 +404,16 @@ fn a_new_interpreter_allows_no_builtin_module_until_its_host_lists_them() {
 }
 
 #[test]
+fn time_reads_no_clock_in_a_host_that_leaves_out_ashly_os() {
+    let mut interpreter = hosting();
+    interpreter.allow_modules(&["ashly/math"]).unwrap();
+    let ran = "(let ((ran false)) (try (time (set ran true)) (fn (e kind) (list kind (get e :message) ran))))";
+    assert_eq!(shown(interpreter.load(ran)), "(:module \"no module ashly/os\" false)");
+    interpreter.allow_modules(&["ashly/os"]).unwrap();
+    assert_eq!(shown(interpreter.load("(get (time (+ 1 2)) :value)")), "3");
+}
+
+#[test]
 fn a_host_lists_the_builtin_modules_its_scripts_may_load() {
     let mut interpreter = hosting();
     interpreter.allow_modules(&["ashly/math", "ashly/file"]).unwrap();
