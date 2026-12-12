@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ashly::{
     ErrorKind, HostValue, Inspection, Interpreter, Opens, Origin, Part, Recorded, Restart, Shown, Signatures, TraceEnd,
@@ -16,6 +16,8 @@ use ashly::{
 const INTERRUPT: &str = "(:interrupt)";
 const LENGTH: usize = 8;
 const PAGE: usize = 100;
+const GRACE: Duration = Duration::from_secs(1);
+const PAUSE: Duration = Duration::from_millis(10);
 
 #[derive(Default)]
 struct Session {
@@ -35,6 +37,7 @@ struct Server<W> {
     session: RefCell<Session>,
     received: mpsc::Receiver<String>,
     waiting: Arc<AtomicUsize>,
+    closed: Arc<AtomicBool>,
     quitting: Cell<bool>,
 }
 
@@ -66,12 +69,12 @@ pub(crate) fn serve_on(
         let listing = Rc::clone(&output);
         interpreter.disassemble(move |text| printed_out(&listing, &format!("{text}\n")));
     }
-    let (stop, waiting) = (interpreter.stop_flag(), Arc::new(AtomicUsize::new(0)));
+    let (stop, waiting, closed) = (interpreter.stop_flag(), Arc::new(AtomicUsize::new(0)), Arc::default());
     let (requests, received) = mpsc::channel();
-    let listening = Arc::clone(&waiting);
-    thread::spawn(move || listen(input, &stop, &listening, &requests));
+    let (listening, closing) = (Arc::clone(&waiting), Arc::clone(&closed));
+    thread::spawn(move || listen(input, &stop, (&listening, &closing), requests));
     let session = RefCell::default();
-    let server = Rc::new(Server { output, session, received, waiting, quitting: Cell::new(false) });
+    let server = Rc::new(Server { output, session, received, waiting, closed, quitting: Cell::new(false) });
     if served.debugs {
         let debugging = Rc::clone(&server);
         interpreter.debug(move |interpreter, level| debugging.debug(interpreter, level));
@@ -86,7 +89,7 @@ impl<W: Write> Server<W> {
     fn serve(&self, interpreter: &mut Interpreter, request: &str) -> io::Result<()> {
         let module = interpreter.prompt_module().to_owned();
         let (reply, compiled, armed) = answer(interpreter, &self.session, request);
-        interpreter.stop_flag().store(false, Ordering::Relaxed);
+        interpreter.stop_flag().store(self.closed.load(Ordering::Relaxed), Ordering::Relaxed);
         self.waiting.fetch_sub(1, Ordering::Relaxed);
         let mut output = self.output.borrow_mut();
         if interpreter.prompt_module() != module {
@@ -124,7 +127,7 @@ impl<W: Write> Server<W> {
                 self.quitting.set(true);
                 continue;
             };
-            interpreter.stop_flag().store(false, Ordering::Relaxed);
+            interpreter.stop_flag().store(self.closed.load(Ordering::Relaxed), Ordering::Relaxed);
             match debugged(interpreter, &self.session, level, &request) {
                 Debugged::Answer(reply) => {
                     self.waiting.fetch_sub(1, Ordering::Relaxed);
@@ -166,7 +169,12 @@ impl<W: Write> Server<W> {
     }
 }
 
-fn listen(mut input: impl Read, stop: &AtomicBool, waiting: &AtomicUsize, requests: &mpsc::Sender<String>) {
+fn listen(
+    mut input: impl Read,
+    stop: &AtomicBool,
+    (waiting, closed): (&AtomicUsize, &AtomicBool),
+    requests: mpsc::Sender<String>,
+) {
     while let Ok(message) = receive(&mut input) {
         if message != INTERRUPT {
             waiting.fetch_add(1, Ordering::Relaxed);
@@ -176,6 +184,15 @@ fn listen(mut input: impl Read, stop: &AtomicBool, waiting: &AtomicUsize, reques
         } else if waiting.load(Ordering::Relaxed) > 0 {
             stop.store(true, Ordering::Relaxed);
         }
+    }
+    drop(requests);
+    let since = Instant::now();
+    while waiting.load(Ordering::Relaxed) > 0 {
+        if since.elapsed() >= GRACE {
+            closed.store(true, Ordering::Relaxed);
+            stop.store(true, Ordering::Relaxed);
+        }
+        thread::sleep(PAUSE);
     }
 }
 

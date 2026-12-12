@@ -146,6 +146,19 @@ fn served(options: &[&str], requests: &[&str]) -> Output {
 }
 
 #[test]
+fn the_server_stops_what_still_runs_a_second_after_its_input_closes_and_ends() {
+    let started = std::time::Instant::now();
+    let requests = [r#"(:entry 1 "(+ 1 2)")"#, r#"(:entry 2 "(while true 1)")"#, r#"(:entry 3 "(+ 3 4)")"#];
+    let served = served(&["--server"], &requests);
+    assert!(served.status.success(), "{:?}", served.status);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    let messages = String::from_utf8(served.stdout).expect("messages are text");
+    assert!(messages.starts_with(&framed(r#"(:ok 1 ("3" 0))"#)), "{messages}");
+    assert!(messages.contains(&framed(r#"(:error 3 "1:1: stopped")"#)), "{messages}");
+    assert!(messages.ends_with(&framed(r#"(:error 2 "1:1: stopped")"#)), "{messages}");
+}
+
+#[test]
 fn the_server_talks_over_standard_input_and_output_and_nothing_else_reaches_its_output() {
     let served = served(&["--server"], &[r#"(:entry 1 "(print 'entered) (+ 1 2)")"#]);
     assert!(served.status.success(), "{:?}", served.status);
