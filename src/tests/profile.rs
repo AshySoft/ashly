@@ -184,7 +184,8 @@ fn a_semicolon_or_line_break_in_a_frames_name_or_path_is_written_as_a_space() {
     interpreter.load_file(path, "(fn nap () (sleep 0.04) 1) (nap)").expect("the file runs");
     interpreter.set_profiling(false);
     let flame = interpreter.profile_flame();
-    let line = flame.lines().find(|line| line.contains("nap d x y")).expect("the nap is sampled");
+    let line =
+        flame.lines().find(|line| line.contains("nap d x y") && line.contains(";sleep ")).expect("the nap is sampled");
     assert!(line.starts_with("top level d x y/p fake frame 1:1 z .ash:1:"), "{line}");
     assert_eq!(line.matches(';').count(), 2, "{line}");
 }
