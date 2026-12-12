@@ -43,7 +43,7 @@ enum Phase {
     Start,
     Inflate(Box<Inflater>),
     Trailer,
-    Zstd(Box<FrameDecoder>),
+    Zstd(Box<FrameDecoder>, bool),
     Skip(usize),
     Done,
 }
@@ -249,7 +249,7 @@ impl Decoder {
             Phase::Start => self.start(),
             Phase::Inflate(_) => self.inflate(),
             Phase::Trailer => self.trailer(),
-            Phase::Zstd(_) => self.zstd(),
+            Phase::Zstd(..) => self.zstd(),
             Phase::Skip(left) => {
                 let skipped = (*left).min(self.input.len());
                 *left -= skipped;
@@ -386,18 +386,21 @@ impl Decoder {
         }
         self.input.pass(length);
         (self.expected, self.produced) = ((content > 0).then(|| decoder.content_size()), 0);
-        self.phase = Phase::Zstd(decoder);
+        self.phase = Phase::Zstd(decoder, descriptor & 4 != 0);
         Ok(true)
     }
 
     fn zstd(&mut self) -> Result<bool, Fault> {
-        let Phase::Zstd(decoder) = &mut self.phase else { unreachable!("decoding a frame") };
-        if self.input.len() < 4 && !self.ended && !decoder.is_finished() {
-            return Ok(false);
-        }
+        let Phase::Zstd(decoder, checksum) = &mut self.phase else { unreachable!("decoding a frame") };
+        let whole = block(&self.input)?.map(|(length, last)| length + if last && *checksum { 4 } else { 0 });
+        let source = match whole {
+            _ if decoder.is_finished() || decoder.can_collect() >= PIECE => &self.input[..0],
+            Some(length) if length <= self.input.len() => &self.input[..length],
+            _ if decoder.can_collect() > 0 => &self.input[..0],
+            _ => return Ok(false),
+        };
         let mut out = vec![0; PIECE];
-        let (read, written) =
-            decoder.decode_from_to(&self.input, &mut out).map_err(|_| Fault::NotCompressed("zstd"))?;
+        let (read, written) = decoder.decode_from_to(source, &mut out).map_err(|_| Fault::NotCompressed("zstd"))?;
         if read > self.input.len() {
             return Err(Fault::NotCompressed("zstd"));
         }
@@ -416,5 +419,37 @@ impl Decoder {
             return Ok(true);
         }
         Ok(read > 0 || written > 0)
+    }
+}
+
+fn block(input: &[u8]) -> Result<Option<(usize, bool)>, Fault> {
+    let Some(&[low, middle, high]) = input.get(..3) else { return Ok(None) };
+    let header = u32::from_le_bytes([low, middle, high, 0]);
+    let size = usize::try_from(header >> 3).expect("a block's size fits");
+    let content = match (header >> 1) & 3 {
+        0 | 2 => size,
+        1 => 1,
+        _ => return Err(Fault::NotCompressed("zstd")),
+    };
+    Ok(Some((3 + content, header & 1 == 1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Decoder, Next, bytes};
+    use crate::value::Value;
+
+    #[test]
+    fn a_zstd_frame_is_decoded_a_block_at_a_time_as_its_pieces_are_asked_for() {
+        let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0, 7 << 3];
+        for at in 0..9_000 {
+            let header = u32::from(at == 8_999) | 1 << 1 | (128 * 1024) << 3;
+            frame.extend_from_slice(&header.to_le_bytes()[..3]);
+            frame.push(b'A');
+        }
+        let mut decoder = Decoder::new(&Value::Empty);
+        decoder.feed(&bytes(&frame), &Value::Empty).expect("bytes are fed");
+        assert!(matches!(decoder.next(), Ok(Next::Value(_))));
+        assert!(decoder.input.len() > 35_000, "{}", decoder.input.len());
     }
 }
