@@ -81,6 +81,29 @@ fn fmt_lays_out_a_file_nested_forty_deep_within_300_megabytes() {
     assert_eq!(text.lines().count(), 330);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn fmt_leaves_a_file_whole_when_its_write_fails() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("fmt-write-fails");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("the directory is made");
+    let file = directory.join("big.ash");
+    let source = "(fn  f  (x)  x)\n".repeat(1_000);
+    std::fs::write(&file, &source).expect("the file is written");
+    let laid = Command::new("sh")
+        .args(["-c", "trap '' XFSZ && ulimit -f 8 && exec \"$0\" fmt \"$1\"", ASHLY])
+        .arg(&file)
+        .output()
+        .expect("sh runs");
+    assert_eq!(laid.status.code(), Some(1), "{:?}", laid.status);
+    assert!(String::from_utf8_lossy(&laid.stderr).ends_with("big.ash: File too large (os error 27)\n"));
+    assert_eq!(std::fs::read_to_string(&file).expect("the file is there"), source);
+    assert_eq!(std::fs::read_dir(&directory).expect("the directory reads").count(), 1);
+    let laid = Command::new(ASHLY).arg("fmt").arg(&file).output().expect("ashly runs");
+    assert!(laid.status.success());
+    assert_eq!(std::fs::read_to_string(&file).expect("the file is there"), "(fn f (x) x)\n".repeat(1_000));
+}
+
 fn framed(message: &str) -> String {
     format!("{:08x}{message}", message.len())
 }

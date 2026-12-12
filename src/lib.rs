@@ -92,6 +92,7 @@ pub use profile::{ProfileReport, ProfiledFunction};
 pub use standard::{Input, StandardStream, Terminal};
 pub use stickers::{Recorded, StickerCount, StickerRecording};
 pub use tracing::{TraceEnd, TraceEntry};
+pub use writing::replace_file;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

@@ -56,6 +56,10 @@ pub(crate) fn replace(path: &Path, pieces: &[&[u8]]) -> io::Result<()> {
     swap(path, None, true, |file| written(file, pieces))
 }
 
+pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    replace(path, &[bytes])
+}
+
 pub(crate) fn copy(path: &Path, new: &Path) -> io::Result<()> {
     let mut source = File::open(path)?;
     let metadata = source.metadata()?;

@@ -1,5 +1,5 @@
-use std::fs;
 use std::io::{self, Read};
+use std::path::Path;
 
 use ashly::Interpreter;
 
@@ -32,7 +32,7 @@ pub(crate) fn run(formatting: &Formatting) -> Result<String, Failure> {
         changed = true;
         if formatting.check {
             println!("{file}");
-        } else if let Err(error) = fs::write(&file, laid) {
+        } else if let Err(error) = ashly::replace_file(Path::new(&file), laid.as_bytes()) {
             eprintln!("{file}: {error}");
             failed = true;
         }
