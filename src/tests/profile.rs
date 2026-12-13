@@ -25,17 +25,29 @@ fn made(interpreter: &Interpreter) -> Vec<String> {
     made
 }
 
+fn evidence(interpreter: &Interpreter) -> String {
+    let report = interpreter.profile_report();
+    let functions: Vec<String> = report
+        .functions
+        .iter()
+        .map(|function| format!("{} {}: own {:?}, total {:?}", function.name, function.placed, function.own, function.total))
+        .collect();
+    format!("{:?} profiled\n{}\nflame graph:\n{}", report.time, functions.join("\n"), interpreter.profile_flame())
+}
+
 fn timed(interpreter: &Interpreter, name: &str) -> (Duration, Duration) {
     let report = interpreter.profile_report();
-    let function = report.functions.iter().find(|function| function.name == name).expect("the function was sampled");
+    let function = report.functions.iter().find(|function| function.name == name);
+    let function = function.unwrap_or_else(|| panic!("{name} was not sampled\n{}", evidence(interpreter)));
     (function.own, function.total)
 }
 
 fn napping(interpreter: &Interpreter) -> String {
     let flame = interpreter.profile_flame();
-    let line = flame.lines().find(|line| line.contains(";sleep ") || line.starts_with("sleep ")).expect("a nap");
+    let line = flame.lines().find(|line| line.contains(";sleep ") || line.starts_with("sleep "));
+    let line = line.unwrap_or_else(|| panic!("no nap was sampled\n{}", evidence(interpreter)));
     let (stack, micros) = line.rsplit_once(' ').expect("a line ends in its time");
-    assert!(micros.parse::<u64>().unwrap() >= 30_000, "{line}");
+    assert!(micros.parse::<u64>().unwrap() >= 30_000, "{line}\n{}", evidence(interpreter));
     let (outer, core) = stack.rsplit_once("sleep ashly:").expect("the nap is in core's sleep");
     assert!(core.split(':').all(|number| number.parse::<u32>().is_ok()), "{line}");
     format!("{outer}sleep")
@@ -104,15 +116,16 @@ fn a_wait_in_a_builtin_counts_to_it_and_to_each_function_holding_it() {
     let mut interpreter = interpreter();
     profiled(&mut interpreter, "(fn nap () (sleep 0.04) 1)\n(fn outer () (nap) 2)", "(outer)");
     assert_eq!(napping(&interpreter), "top level 1:1;outer 2:1;nap 1:1;sleep");
+    let shown = evidence(&interpreter);
     let (own, total) = timed(&interpreter, "sleep");
-    assert!(own >= NAP && total == own);
-    assert!(timed(&interpreter, "nap").0 < own / 2);
+    assert!(own >= NAP && total == own, "{shown}");
+    assert!(timed(&interpreter, "nap").0 < own / 2, "{shown}");
     for name in ["nap", "outer", "top level"] {
-        assert!(timed(&interpreter, name).1 >= NAP);
+        assert!(timed(&interpreter, name).1 >= NAP, "{name}\n{shown}");
     }
     let report = interpreter.profile_report();
-    assert!(report.time >= NAP && !report.stopped);
-    assert_eq!(report.functions[0].name, "sleep");
+    assert!(report.time >= NAP && !report.stopped, "{shown}");
+    assert_eq!(report.functions[0].name, "sleep", "{shown}");
     assert!(matches!(report.functions[0].place, Origin::Core { .. }));
 }
 
@@ -184,8 +197,8 @@ fn a_semicolon_or_line_break_in_a_frames_name_or_path_is_written_as_a_space() {
     interpreter.load_file(path, "(fn nap () (sleep 0.04) 1) (nap)").expect("the file runs");
     interpreter.set_profiling(false);
     let flame = interpreter.profile_flame();
-    let line =
-        flame.lines().find(|line| line.contains("nap d x y") && line.contains(";sleep ")).expect("the nap is sampled");
+    let line = flame.lines().find(|line| line.contains("nap d x y") && line.contains(";sleep "));
+    let line = line.unwrap_or_else(|| panic!("the nap was not sampled\n{}", evidence(&interpreter)));
     assert!(line.starts_with("top level d x y/p fake frame 1:1 z .ash:1:"), "{line}");
     assert_eq!(line.matches(';').count(), 2, "{line}");
 }
