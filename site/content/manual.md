@@ -193,7 +193,7 @@ Ashly runs on Linux, macOS, Windows, FreeBSD, OpenBSD and NetBSD, on x86_64 and 
 
 ### Downloading a Release {#downloading}
 
-Each [release](https://github.com/AshySoft/ashly/releases) has an archive for each system and processor, named for its version and target, as `ashly-0.1.0-x86_64-unknown-linux-musl.tar.gz`. The Windows ones are `.zip` files holding `ashly.exe`, and the others hold `ashly`. Pick the target for your system:
+Each [release](https://github.com/AshySoft/ashly/releases) has an archive for each system and processor, named for its version and target, as `ashly-0.2.0-x86_64-unknown-linux-musl.tar.gz`. The Windows ones are `.zip` files holding `ashly.exe`, and the others hold `ashly`. Pick the target for your system:
 
 | System | x86_64 | 64-bit ARM |
 |---|---|---|
