@@ -317,7 +317,7 @@ A process already running keeps what it was started with until a restart."
     ("hex:encode" "(hex:encode data)")
     ("http:lines" "(http:lines response)")
     ("http:request" "(http:request url :method \"GET\" :headers {} :body () :timeout 30)")
-    ("http:serve" "(http:serve host port handler)")
+    ("http:serve" "(http:serve listener handler)")
     ("http:text" "(http:text response)")
     ("identity" "(identity value)")
     ("if" "(if test value [test value]... else)")

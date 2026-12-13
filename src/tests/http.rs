@@ -314,23 +314,28 @@ struct Server {
 }
 
 fn server(handler: &str) -> Server {
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let text = format!("(require (ashly http))\n{handler}\n(http:serve \"127.0.0.1\" {port} 'handle)");
+    let text = format!(
+        "(require (ashly http)) (require (ashly net))\n{handler}\n(let ((listener (net:listen \"127.0.0.1\" 0))) (print (get (net:local listener) :port)) (http:serve listener 'handle))"
+    );
     let errors = Arc::new(Mutex::new(String::new()));
     let printed = Arc::clone(&errors);
     let (sender, receiver) = std::sync::mpsc::channel();
+    let (told, heard) = std::sync::mpsc::channel();
     let ended = thread::spawn(move || {
         let mut interpreter = super::interpreter();
         interpreter.print_errors(move |piece| printed.lock().unwrap().push_str(piece));
+        let mut line = String::new();
+        interpreter.print(move |piece| {
+            line.push_str(piece);
+            if let Some(port) = line.strip_suffix('\n') {
+                drop(told.send(port.replace('_', "")));
+            }
+        });
         sender.send(interpreter.stop_flag()).unwrap();
         super::shown(interpreter.load(&text))
     });
     let stop = receiver.recv().unwrap();
-    let started = Instant::now();
-    while TcpStream::connect(("127.0.0.1", port)).is_err() {
-        assert!(started.elapsed() < Duration::from_secs(5), "the server listens");
-        thread::sleep(Duration::from_millis(10));
-    }
+    let port = heard.recv_timeout(Duration::from_secs(5)).expect("the server tells its port").parse().unwrap();
     Server { port, stop, errors, ended }
 }
 
@@ -421,6 +426,31 @@ fn serve_answers_400_for_a_head_past_65_536_bytes_and_a_chunk_line_past_it_fails
 }
 
 #[test]
+fn serve_takes_an_open_listener_and_closes_it_however_it_ends() {
+    let given = "(http:serve \"127.0.0.1\" 'handle)";
+    assert!(http(given).contains(": not of type :listener: \"127.0.0.1\""), "{}", http(given));
+    assert_eq!(kind(given), ":type");
+    let old = "(http:serve \"127.0.0.1\" 8080 'handle)";
+    assert!(http(old).contains(": wrong number of arguments: http:serve"), "{}", http(old));
+    let mut interpreter = super::interpreter();
+    let printed = Arc::new(Mutex::new(String::new()));
+    let into = Arc::clone(&printed);
+    interpreter.print(move |piece| into.lock().unwrap().push_str(piece));
+    let flag = interpreter.stop_flag();
+    let text = "(require (ashly http)) (require (ashly net))
+                (let ((listener (net:listen \"127.0.0.1\" 0))) (defer (print (string listener))) (http:serve listener 'handle))";
+    let shown = thread::scope(|scope| {
+        scope.spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        super::shown(interpreter.load(text))
+    });
+    assert!(shown.ends_with(": stopped"), "{shown}");
+    assert!(printed.lock().unwrap().starts_with("#[closed listener 127.0.0.1:"), "{}", printed.lock().unwrap());
+}
+
+#[test]
 fn a_stop_ends_the_server_however_steadily_a_clients_head_arrives() {
     let server = server(HANDLER);
     let port = server.port;
@@ -457,7 +487,7 @@ fn serve_answers_500_for_a_handler_that_fails_and_400_for_a_request_that_is_not_
     }
     let (_, errors) = server.stopped();
     let lines: Vec<&str> = errors.lines().collect();
-    assert_eq!(lines[..2], ["7:14: boom", "11:1: not a response: 42"]);
+    assert_eq!(lines[..2], ["7:14: boom", "11:87: not a response: 42"]);
     assert!(
         lines[2].ends_with(": not a header: (\"location\" \"/next?from=\\u000d\\nset-cookie: sid=attacker\")"),
         "{errors}"

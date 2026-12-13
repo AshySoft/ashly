@@ -1283,7 +1283,7 @@ user> (http:request "ftp://example.com/")
 [`(http:lines response)`](#http-text)
 : The rest of the body as a stream of lines
 
-[`(http:serve host port handler)`](#http-serve)
+[`(http:serve listener handler)`](#http-serve)
 : Answers requests with a handler
 
 ### `(http:request url :method "GET" :headers {} :body () :timeout 30)` {#http-request}
@@ -1308,24 +1308,27 @@ The URL starts with `http:` or `https:`, and `https:` is encrypted with [`net:tl
 (collect (http:lines {:body (stream (list "Elf" (vector :uint8 '(10 75)...) "ing"))})) ; ("Elf" "King")
 ```
 
-### `(http:serve host port handler)` {#http-serve}
+### `(http:serve listener handler)` {#http-serve}
 
-Listens on the host's port and answers each request with what the handler gives, one request at a time, until you stop the script. The handler gets a table of the request's `:method`, `:path`, `:fields` from its query, `:headers` and `:body`, which [`http:text`](#http-text) reads as it reads a response's. It gives back a table of `:status`, 200 if you leave it out, `:headers` and `:body`, a string, a `:uint8` vector or a stream of them. The server adds `date`, `connection` and `content-length` to the headers unless you give them. A header holding a carriage return, a line feed or a NUL counts as the handler failing.
+Answers each request that comes to a listener from [`net:listen`](#net-listen) with what the handler gives, one request at a time, until you stop the script, and closes the listener when it ends. Since you make the listener first, one on port 0 tells you its port through [`net:local`](#net-local) before any client connects. The handler gets a table of the request's `:method`, `:path`, `:fields` from its query, `:headers` and `:body`, which [`http:text`](#http-text) reads as it reads a response's. It gives back a table of `:status`, 200 if you leave it out, `:headers` and `:body`, a string, a `:uint8` vector or a stream of them. The server adds `date`, `connection` and `content-length` to the headers unless you give them. A header holding a carriage return, a line feed or a NUL counts as the handler failing.
 
 If the handler fails, or gives back something other than a table, the client gets a 500 and the error goes to standard error, so one bad request doesn't stop the server. A request that isn't HTTP, or whose line and headers pass 65,536 bytes, gets a 400 without the handler being called. A client that keeps the server waiting 30 seconds is dropped. This file answers `/hello` and nothing else:
 
 ```text
 (require (ashly http))
+(require (ashly net))
 (fn handle (request)
   (if (= (get request :path) "/hello")
       {:headers {"content-type" "text/plain"} :body "Hello!"}
       {:status 404 :body "not found"}))
-(http:serve "127.0.0.1" 8080 'handle)
+(http:serve (net:listen "127.0.0.1" 8080) 'handle)
 ```
 
 ```ashly
 (require (ashly http))                               ; true
-(http:serve "127.0.0.1" 70000 'handle)               ; error: not a port: 70_000
+(require (ashly net))                                ; true
+(http:serve "127.0.0.1" 'handle)                     ; error: not of type :listener: "127.0.0.1"
+(http:serve (net:listen "127.0.0.1" 70000) 'handle)  ; error: not a port: 70_000
 ```
 
 ## ashly/json {#json}

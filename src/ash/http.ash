@@ -209,13 +209,13 @@
         503 "Service Unavailable"
         504 "Gateway Timeout"})
 
-(fn serve (host port handler)
-  (let ((listener (net:listen host port)))
-    (defer (net:close listener))
-    (while true
-      (let ((socket (net:accept listener)))
-        (defer (net:close socket))
-        (try (served socket handler) (fn (e kind) ()))))))
+(fn serve (listener handler)
+  (if (= (type listener) :listener) () (net:accept listener))
+  (defer (net:close listener))
+  (while true
+    (let ((socket (net:accept listener)))
+      (defer (net:close socket))
+      (try (served socket handler) (fn (e kind) ())))))
 
 (fn served (socket handler)
   (inner net-within socket 30)
