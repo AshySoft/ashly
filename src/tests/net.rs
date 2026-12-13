@@ -14,7 +14,13 @@ fn kind(call: &str) -> String {
 
 const PAIR: &str = "(let ((server (net:listen \"127.0.0.1\" 0))
                          (client (net:connect \"127.0.0.1\" (get (net:local server) :port)))
-                         (served (net:accept server)))";
+                         (served (let ((port (get (net:local client) :port)))
+                                   (block found
+                                     (while true
+                                       (let ((socket (net:accept server)))
+                                         (if (= (get (net:peer socket) :port) port)
+                                             (return found socket)
+                                             (net:close socket))))))))";
 
 #[test]
 fn a_socket_writes_bytes_another_reads_and_reads_end_once_it_closes() {
@@ -82,7 +88,7 @@ fn hosts_ports_counts_and_handles_are_checked() {
 
 #[test]
 fn a_failure_the_system_reports_names_what_failed() {
-    let refused = "(let ((listener (net:listen \"127.0.0.1\" 0)) (port (get (net:local listener) :port))) (net:close listener) (net:connect \"127.0.0.1\" port))";
+    let refused = "(net:connect \"127.0.0.1\" 1)";
     assert!(net(refused).contains(": cannot connect to 127.0.0.1:"), "{}", net(refused));
     assert_eq!(kind(refused), ":system");
     let unknown = "(net:lookup \"no-such-host.invalid\")";
@@ -104,6 +110,22 @@ fn udp_sends_packets_received_with_their_sender_and_cut_to_the_count() {
 fn lookup_gives_a_hosts_addresses_once_each() {
     assert_eq!(net("(net:lookup \"127.0.0.1\")"), "(\"127.0.0.1\")");
     assert_eq!(net("(net:lookup \"::1\")"), "(\"::1\")");
+}
+
+fn stopped_past(text: &str, limit: Duration) -> String {
+    let mut interpreter = interpreter();
+    let flag = interpreter.stop_flag();
+    let (done, finished) = std::sync::mpsc::channel::<()>();
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            if matches!(finished.recv_timeout(limit), Err(std::sync::mpsc::RecvTimeoutError::Timeout)) {
+                flag.store(true, Ordering::Relaxed);
+            }
+        });
+        let shown = shown(interpreter.load(&format!("(require (ashly net))\n{text}")));
+        drop(done);
+        shown
+    })
 }
 
 fn stopped_after(text: &str) -> (String, Duration) {
@@ -161,9 +183,8 @@ fn a_stop_ends_a_wait_for_a_line_however_steadily_its_bytes_arrive() {
 
 #[test]
 fn a_handle_no_later_code_reads_is_closed_and_a_defer_keeps_one_open() {
-    let unread =
-        "(let ((server (net:listen \"127.0.0.1\" 0))) (net:connect \"127.0.0.1\" (get (net:local server) :port)))";
-    assert!(net(unread).contains(": cannot connect to 127.0.0.1:"), "{}", net(unread));
+    let unread = format!("{PAIR} (net:local client) (net:read served 1))");
+    assert_eq!(stopped_past(&unread, Duration::from_secs(10)), "[]");
     let deferred = "(let ((server (net:listen \"127.0.0.1\" 0))) (defer (net:close server)) (type (net:connect \"127.0.0.1\" (get (net:local server) :port))))";
     assert_eq!(net(deferred), ":socket");
 }
