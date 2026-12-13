@@ -1,0 +1,88 @@
+name: Prepare a release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  commit:
+    name: Write the release commit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: A release is prepared from dev alone
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/dev ]; then
+            echo "::error::Prepare a release runs on dev, not $GITHUB_REF."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0
+          persist-credentials: true
+      - id: prepare
+        run: |
+          version=$(python3 .github/release.py prepare)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - id: commit
+        env:
+          VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit --all --message "chore(release): $VERSION"
+          git push --force origin "HEAD:refs/heads/release-$VERSION"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          {
+            echo "## The release commit of $VERSION"
+            echo
+            python3 .github/release.py notes "$VERSION"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  tests:
+    name: Test the release commit
+    needs: commit
+    uses: ./.github/workflows/tests.yml
+    with:
+      ref: ${{ needs.commit.outputs.sha }}
+
+  land:
+    name: Mark the commit tested and move dev to it
+    needs: [commit, tests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.commit.outputs.sha }}
+      VERSION: ${{ needs.commit.outputs.version }}
+    steps:
+      - run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=success -f context='release tests' -f description='The whole test matrix passed on this release commit'
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/dev" -f sha="$SHA" -F force=false
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/release-$VERSION"
+
+  discard:
+    name: Drop the release commit that failed
+    needs: [commit, tests]
+    if: ${{ always() && needs.commit.result == 'success' && needs.tests.result != 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.commit.outputs.version }}
+    steps:
+      - run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/release-$VERSION"

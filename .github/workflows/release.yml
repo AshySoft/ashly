@@ -1,11 +1,14 @@
-name: Release the runner
+name: Release
 
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 env:
   CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
@@ -13,22 +16,70 @@ env:
   CC_aarch64_unknown_linux_musl: musl-gcc
 
 jobs:
-  version:
+  tag:
+    name: Tag the tested release commit and move main to it
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      statuses: read
+    outputs:
+      version: ${{ steps.commit.outputs.version }}
+      sha: ${{ steps.commit.outputs.sha }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: The tag names the crate's version
+      - name: A release is made from dev alone
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "The tag $GITHUB_REF_NAME does not name the crate's version, $version." >&2
+          if [ "$GITHUB_REF" != refs/heads/dev ]; then
+            echo "::error::Release runs on dev, not $GITHUB_REF."
             exit 1
           fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0
+          persist-credentials: true
+      - id: commit
+        name: The head of dev is a release commit marked tested
+        run: |
+          sha=$(git rev-parse HEAD)
+          version=$(git log -1 --format=%s | sed -n 's/^chore(release): \([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p')
+          if [ -z "$version" ]; then
+            echo "::error::The head of dev is no release commit: $(git log -1 --format=%s)"
+            exit 1
+          fi
+          crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "$crate" != "$version" ]; then
+            echo "::error::The release commit names $version, where the crate's version is $crate."
+            exit 1
+          fi
+          tested=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/statuses" --jq '[.[] | select(.context == "release tests")][0].state')
+          if [ "$tested" != success ]; then
+            echo "::error::The release commit $sha carries no passing release tests status, so Prepare a release has not tested it."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Tag it
+        env:
+          VERSION: ${{ steps.commit.outputs.version }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          tagged=$(git rev-parse --verify --quiet "refs/tags/v$VERSION^{commit}" || true)
+          if [ -z "$tagged" ]; then
+            git tag "v$VERSION" "$SHA"
+            git push origin "refs/tags/v$VERSION"
+          elif [ "$tagged" != "$SHA" ]; then
+            echo "::error::The tag v$VERSION names $tagged, not the release commit $SHA."
+            exit 1
+          fi
+      - name: Move main to it
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: git push origin "$SHA:refs/heads/main"
 
   build:
-    needs: version
+    needs: tag
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -40,9 +91,12 @@ jobs:
           - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
           - { runner: macos-26-intel, target: x86_64-apple-darwin }
           - { runner: macos-latest, target: aarch64-apple-darwin }
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: v${{ needs.tag.outputs.version }}
           fetch-tags: true
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -54,29 +108,37 @@ jobs:
       - run: cargo build --locked --profile dist --target ${{ matrix.target }}
       - name: The binary names the release's version
         shell: bash
-        run: test "$(target/${{ matrix.target }}/dist/ashly --version)" = "ashly ${GITHUB_REF_NAME#v}"
+        run: test "$(target/${{ matrix.target }}/dist/ashly --version)" = "ashly $VERSION"
       - if: ${{ !contains(matrix.target, 'windows') }}
-        run: tar -czf "ashly-${GITHUB_REF_NAME#v}-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/dist" ashly
+        shell: bash
+        run: tar -czf "ashly-$VERSION-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/dist" ashly
       - if: contains(matrix.target, 'windows')
         shell: pwsh
-        run: Compress-Archive -Path "target/${{ matrix.target }}/dist/ashly.exe" -DestinationPath "ashly-$($env:GITHUB_REF_NAME.Substring(1))-${{ matrix.target }}.zip"
+        run: Compress-Archive -Path "target/${{ matrix.target }}/dist/ashly.exe" -DestinationPath "ashly-$env:VERSION-${{ matrix.target }}.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
           path: ashly-*
           if-no-files-found: error
 
-  release:
-    needs: build
+  publish:
+    name: Publish the release and the documentation
+    needs: [tag, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
       attestations: write
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.tag.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.tag.outputs.version }}
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: archives
@@ -87,7 +149,10 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: archives/ashly-*
-      - name: Attach the archives to the tag's release
+      - name: The release, with its changelog section as its notes
         run: |
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "ashly $GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" archives/* --clobber
+          python3 .github/release.py notes "$VERSION" > notes.md
+          gh release view "v$VERSION" > /dev/null 2>&1 || gh release create "v$VERSION" --verify-tag --title "ashly $VERSION" --notes-file notes.md
+          gh release upload "v$VERSION" archives/* --clobber
+      - name: The documentation, published from main
+        run: gh workflow run pages.yml --ref main
