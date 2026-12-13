@@ -124,13 +124,16 @@ impl Profile {
             return;
         }
         let (ticker, stopped) = mpsc::channel::<()>();
+        let (began, beginning) = mpsc::channel::<()>();
         let due = Arc::clone(&self.due);
         let spawned = thread::Builder::new().name("ashly profiler".to_owned()).spawn(move || {
+            let _ = began.send(());
             while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(INTERVAL) {
                 due.store(true, Ordering::Relaxed);
             }
         });
         if spawned.is_ok() {
+            let _ = beginning.recv();
             self.ticker = Some(ticker);
         }
     }
