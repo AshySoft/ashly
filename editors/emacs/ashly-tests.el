@@ -1261,7 +1261,7 @@ Gives the last message shown meanwhile."
               (should (string-prefix-p "Wrote " (ashly-tests-said connection (lambda () (ashly-write-flame-graph flame)))))
               (with-temp-buffer
                 (insert-file-contents flame)
-                (should (string-match-p "\\`top level 1:1;nap 1:1;sleep ashly:[0-9]+:1 [0-9]+\n" (buffer-string)))))
+                (should (string-match-p "^top level 1:1;nap 1:1;sleep ashly:[0-9]+:1 [0-9]+$" (buffer-string)))))
           (delete-file flame)))
       (ashly-profile-clear)
       (should (equal (ashly-tests-profile connection) "Profiling is on\n\n0 ms profiled\n")))
