@@ -1,23 +1,136 @@
-# ashly.el
+<p align="center">
+  <img src="../../site/static/logo.svg" alt="" width="96">
+</p>
 
-Emacs support for ashly, the scripting language of Ashyo.
+# Ashly for Emacs
 
-- `ashly-mode` edits `.ash` files, with highlighting, indentation, and `[]` and `{}` as delimiters for structural editing.
-- `ashly-format-buffer` lays out the buffer the way `ashly fmt` lays out a file and keeps your place in it. `ashly-mode` indents the way `ashly fmt` lays code out, so a line holding only a comment indents like the code after it.
-- `M-x ashly` starts the `ashly` runner for the current project and opens a REPL connected to it. A `,` typed at an empty prompt offers to quit, restart or clear it, and `C-c C-c` there stops what is running in the debugger, where `c` lets it go on.
-- Each value the REPL shows has a number, counted from 0. When you type `##` in the REPL, every value shows its number, and the one your digits complete changes color. `##3` in an entry is that value. Clearing the REPL empties this history, so the numbers start again at 0.
-- In a script's buffer, `ashly-load-file` loads the file into that process, `ashly-compile-defun` (`C-c C-c`) compiles the top-level form at point as part of the file's module, and `ashly-sync` switches the REPL to the file's module.
-- With `flymake-mode` on, loading a file or compiling a form marks the warnings `ashly lint` gives for that code: unused locals and requires, local names that hide core's, forms that never run and calls with the wrong number of arguments.
-- `ashly-test-at-point` compiles the `test` form at point and runs that test, `ashly-test-file` loads the file and runs its tests, and `ashly-test-project` runs `ashly test` at the project's root. The echo area shows how many passed and failed, and each failure lands in a buffer where `RET` on its place, or `next-error`, goes to the line that failed.
-- `RET` on a value the REPL shows, or on the last error it shows, opens it in the inspector, as `ashly-inspect-defun` and `ashly-inspect-last-expression` do for a form in a script's buffer. The inspector lists the value's parts, a page at a time for a long one, down to the variables a function closes over. `RET` opens the part at point, `l` and `n` go back and forward, `g` reads the value again, `q` closes the inspector and `M-RET` copies the part at point to the REPL as a new numbered value.
-- An error your code doesn't catch stops in the debugger, as SLY's does, with every call still waiting. Each frame shows the arguments it was called with, and `t` or `RET` on it shows its place and variables, where `RET` inspects a value. `e` runs a form in the frame at point and shows its value, `d` shows it in a buffer of its own, and `i` inspects it. `r` runs the frame's function again with its arguments, so you can fix the function with `ashly-compile-defun` first, and `R` returns a value from it. The digits choose a restart: `a` lets the error go on, `c` continues after `C-c C-c` stopped the entry, and `Q` gives up every level. An error in a form you run there stops a level deeper. The terminal REPL prints errors as before.
-- `ashly-toggle-trace` (`C-c C-t`) traces the function named at point, or stops tracing it, and `ashly-untrace-all` stops tracing every function. Each call of a traced function is recorded with its arguments and the value it returned, and `ashly-show-trace` (`C-c T`) shows the calls as a tree, as SLY's trace dialog does. The buffer reads new calls after each entry, load, compile or test while it is showing, and `g` reads them by hand. `RET` on a call shows where its function is defined, its arguments and its value, and `RET` on any of those opens it in the inspector. `C-k` clears the calls recorded so far. A call that an error or a `return` ended before it could return shows as `left`. Recording stops after 10,000 calls until you clear them.
-- `ashly-toggle-sticker` (`C-c C-s C-s`) puts a sticker on the form at point, or takes it off. Loading the file or compiling the form arms the sticker, and from then on each value the form gives is recorded, as SLY's stickers do. A run that an error or a `return` ended before the form gave a value is recorded as `left`. After each entry, load, compile or test, a sticker's color tells whether it has recordings, and hovering over it, or reaching it with `ashly-next-sticker`, shows how many it has and the newest. `ashly-inspect-sticker` opens the newest in the inspector. `ashly-replay-stickers` (`C-c C-s C-r`) steps through every recording in the order it was made and shows its sticker in the file: `n` and `p` move, `x` skips a sticker's recordings, `RET` inspects the value and `F` clears the recordings. With `ashly-toggle-break-on-stickers` on, reaching a sticker's form stops in the debugger before the form runs, and `c` lets it go on. Changing a form's text takes its sticker off, and recording stops after 10,000 values until you clear them.
-- `ashly-toggle-profiling` turns profiling on or off in the project's ashly. While it is on, each entry, load and test notes about once a millisecond which functions are running, and counts every value each function makes. `ashly-show-profile` shows each function's own time and its time with the functions it calls, then how many values of each kind each function made, and `RET` on a function goes to where it is defined. The buffer reads the profile again after each entry, load, compile or test while it is showing, `g` reads it by hand and `C-k` clears it. `ashly-write-flame-graph` writes the samples to a file as folded stacks, which speedscope or `flamegraph.pl` draws as a flame graph.
-- `xref-find-definitions` finds where a name is defined, in any file the process has loaded. A name core defines in ashly opens a read-only copy of core's text as the process runs it, and `macrostep-expand` expands macro calls in place.
-- ElDoc shows the signature of the call around point, with the parameter the argument at point fills highlighted. Core's signatures are built in, and those of the file's own functions, macros, methods and records come from the running process.
-- Completion at point offers the names the buffer's module can write: core's, built in, and the module's own and those of the modules it loaded, from the running process. Names match flexibly, so `tw` finds `take-while`, and company's popup shows each name's kind.
+`ashly.el` connects Emacs to a running Ashly, the way SLY does for Common Lisp. You edit `.ash` files with a REPL beside them, and the files and the REPL share one interpreter, so a function you compile from a file is the one the REPL calls next.
 
-The runner has to be on `exec-path`, or named by `ashly-program`. Setting `ashly-core-frames` starts it with `--core-frames`, so an error lists the calls inside core's own functions too, from the next start or restart. It runs in the project's root, or in the file's directory outside a project, and every `.ash` file is a module it can load and switch the REPL to. A file in the module path is its package's module, and any other goes by its path.
+## Installing
 
-The tests run with `emacs --batch -L . -l ashly-tests.el -f ert-run-tests-batch-and-exit`. Those that talk to a running ashly use the runner `ASHLY_PROGRAM` names, or a debug build of the ashly repository they sit in, and are skipped when neither exists.
+The package needs Emacs 30.1 or later and the `ashly` program, which the [installation guide](https://ashysoft.github.io/ashly/manual/#installation) explains how to get. With `use-package`, this installs the package from this repository:
+
+```elisp
+(use-package ashly
+  :vc (:url "https://github.com/AshySoft/ashly" :lisp-dir "editors/emacs"))
+```
+
+From a clone of the repository, put this directory on your `load-path` and `(require 'ashly)` instead.
+
+If `ashly` isn't on your `exec-path`, set `ashly-program` to the program's file name. The [macrostep](https://github.com/emacsorphanage/macrostep) package adds macro expansion in place, and [company](https://company-mode.github.io/) shows each completion's kind in its popup. Neither is required.
+
+## Getting Started
+
+Open an `.ash` file and run `M-x ashly`. It starts `ashly` at your project's root and opens a REPL connected to it. Type an expression at the prompt and press `RET` to run it.
+
+Back in the file, `C-c C-c` compiles the top-level form at point, and `M-x ashly-load-file` loads the whole file. `M-x ashly-sync` switches the REPL to the file's module, so the names the file defines are the ones the REPL sees.
+
+## Writing Code
+
+`ashly-mode` highlights and indents Ashly the way `ashly fmt` lays it out, and treats `[]` and `{}` as delimiters for structural editing. `M-x ashly-format-buffer` lays out the whole buffer through `ashly fmt` and keeps your place.
+
+While the REPL runs, the editor knows what your code defines:
+
+- Completion at point offers every name the buffer's module can write, matched flexibly, so `tw` finds `take-while`.
+- ElDoc shows the signature of the call around point, with the parameter at point highlighted.
+- `M-.` goes to a name's definition, including core's own Ashly source.
+- `macrostep-expand` expands the macro call at point in place.
+- With `flymake-mode` on, loading a file or compiling a form marks the warnings `ashly lint` gives, such as unused locals and calls with the wrong number of arguments.
+
+## The REPL
+
+Each value the REPL shows has a number. Type `##` to see every value's number, and write `##3` in an entry to use value 3.
+
+| Key | Action |
+|---|---|
+| `RET` | Run the entry when its forms are whole, else start a new indented line |
+| `M-RET` | Start a new line without running the entry |
+| `,` at an empty prompt | Quit, restart or clear the REPL |
+| `C-c C-c` | Stop the running entry in the debugger |
+
+The REPL keeps its input history across sessions in `ashly-repl-history-file`.
+
+## Testing
+
+| Command | Runs |
+|---|---|
+| `ashly-test-at-point` | The `test` form at point |
+| `ashly-test-file` | The file's tests, after loading it |
+| `ashly-test-project` | `ashly test` at the project's root |
+
+The echo area shows how many tests passed and failed. Failures land in a buffer where `RET` on a failure, or `next-error`, goes to the line that failed.
+
+## Inspector
+
+`RET` on a value the REPL shows, or on the last error, opens it in the inspector. `ashly-inspect-defun` and `ashly-inspect-last-expression` do the same for a form in a file. The inspector lists a value's parts, a page at a time for a long one, down to the variables a function closes over.
+
+| Key | Action |
+|---|---|
+| `RET` | Open the part at point |
+| `l` / `n` | Go back / forward |
+| `g` | Read the value again |
+| `M-RET` | Copy the part at point to the REPL as a new numbered value |
+| `q` | Close the inspector |
+
+## Debugger
+
+An error your code doesn't catch stops in the debugger with every call still waiting. Each frame shows the arguments it was called with, and you can fix a function with `C-c C-c` in its file and then run the call again.
+
+| Key | Action |
+|---|---|
+| `n` / `p` | Move to the next / previous frame |
+| `t` or `RET` | Show the frame's place and variables |
+| `v` | Show the frame's place in its file |
+| `e` | Run a form in the frame and show its value |
+| `i` | Run a form in the frame and inspect its value |
+| `r` | Run the frame's call again with its arguments |
+| `R` | Return a value you give from the frame |
+| `0` to `9` | Choose that restart |
+| `c` | Continue an entry that `C-c C-c` stopped |
+| `a` | Let the error go on |
+| `Q` | Give up every level |
+
+An error in a form you run in a frame stops one level deeper.
+
+## Tracing
+
+`C-c C-t` traces the function named at point, or stops tracing it, and `M-x ashly-untrace-all` stops them all. Each call of a traced function is recorded with its arguments and its result, and `C-c T` shows the calls as a tree. `RET` on a call shows where its function is defined, and `RET` on an argument or result opens it in the inspector. In the tree, `g` reads new calls and `C-k` clears them.
+
+## Stickers
+
+A sticker records each value a form gives as your code runs. `C-c C-s C-s` puts one on the form at point, or takes it off, and loading the file or compiling the form arms it. A sticker's color tells whether it has recordings, and hovering over it shows the newest. `M-x ashly-inspect-sticker` opens the newest value in the inspector.
+
+`C-c C-s C-r` replays every recording in the order it was made, showing its sticker in the file:
+
+| Key | Action |
+|---|---|
+| `n` / `p` | Move to the next / previous recording |
+| `x` | Skip this sticker's recordings |
+| `F` | Clear the recordings |
+| `q` | Leave the replay |
+
+With `M-x ashly-toggle-break-on-stickers` on, reaching a sticker's form stops in the debugger, and `c` lets it go on.
+
+## Profiler
+
+`M-x ashly-toggle-profiling` turns profiling on or off. While it is on, the profiler notes about once a millisecond which functions are running, and counts each value every function makes. `M-x ashly-show-profile` shows each function's own time, its time including the functions it calls, and what it made. `RET` on a function goes to its definition. `M-x ashly-write-flame-graph` writes the samples as folded stacks, which [speedscope](https://www.speedscope.app/) draws as a flame graph.
+
+## Settings
+
+| Setting | What it does |
+|---|---|
+| `ashly-program` | The `ashly` program to run, by name or file name |
+| `ashly-core-frames` | List the calls inside core's own functions in errors, from the next start |
+| `ashly-repl-history-file` | Where the REPL keeps its history, or `nil` for none |
+
+## Running the Package's Tests
+
+```sh
+emacs --batch -L . -l ashly-tests.el -f ert-run-tests-batch-and-exit
+```
+
+The tests that talk to a running Ashly use the program `ASHLY_PROGRAM` names, or a debug build in this repository, and are skipped when neither exists.
+
+## License
+
+The package is part of Ashly and released under the [MIT license](../../LICENSE).
