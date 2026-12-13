@@ -4,7 +4,7 @@
 ;; Version: 0.1.0
 ;; Package-Requires: ((emacs "30.1"))
 ;; Keywords: languages, lisp
-;; URL: https://github.com/AshySoft/ashly.el
+;; URL: https://github.com/AshySoft/ashly
 
 ;;; Commentary:
 

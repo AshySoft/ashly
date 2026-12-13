@@ -219,7 +219,7 @@ $ ashly -e '(+ 1 2)'
 
 A clone of the repository builds the static Linux binary instead, when Rust's `x86_64-unknown-linux-musl` target and the `musl-gcc` compiler wrapper are installed. The `musl-tools` package on Debian and Ubuntu holds the wrapper.
 
-If you use Emacs, the [Emacs package](https://github.com/AshySoft/ashly.el) lives in a repository of its own. Point its `ashly-program` setting at your `ashly`, unless it is already on your `PATH`.
+If you use Emacs, the [Emacs package](https://github.com/AshySoft/ashly/tree/main/editors/emacs) is in the `editors/emacs` directory of the repository. Point its `ashly-program` setting at your `ashly`, unless it is already on your `PATH`.
 
 ## Types {#types}
 
@@ -1278,7 +1278,7 @@ user> (game:intro)
 "CHANGED"
 ```
 
-A module loads once, so a later `require` of it loads nothing. Loading a file again with the Emacs package's load command runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The [Emacs package](https://github.com/AshySoft/ashly.el) does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.
+A module loads once, so a later `require` of it loads nothing. Loading a file again with the Emacs package's load command runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The [Emacs package](https://github.com/AshySoft/ashly/tree/main/editors/emacs) does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.
 
 ### Performance Traps {#performance-traps}
 

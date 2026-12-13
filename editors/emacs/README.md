@@ -20,4 +20,4 @@ Emacs support for ashly, the scripting language of Ashyo.
 
 The runner has to be on `exec-path`, or named by `ashly-program`. Setting `ashly-core-frames` starts it with `--core-frames`, so an error lists the calls inside core's own functions too, from the next start or restart. It runs in the project's root, or in the file's directory outside a project, and every `.ash` file is a module it can load and switch the REPL to. A file in the module path is its package's module, and any other goes by its path.
 
-The tests run with `emacs --batch -L . -l ashly-tests.el -f ert-run-tests-batch-and-exit`. Those that talk to a running ashly use the runner `ASHLY_PROGRAM` names, or a debug build of the ashly repository at `~/code/rust/ashly`, and are skipped when neither exists.
+The tests run with `emacs --batch -L . -l ashly-tests.el -f ert-run-tests-batch-and-exit`. Those that talk to a running ashly use the runner `ASHLY_PROGRAM` names, or a debug build of the ashly repository they sit in, and are skipped when neither exists.
