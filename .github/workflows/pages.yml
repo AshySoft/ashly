@@ -1,9 +1,6 @@
 name: Publish the documentation
 
 on:
-  push:
-    branches: [main]
-    paths: [site/public/**]
   workflow_dispatch:
 
 permissions:
