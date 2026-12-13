@@ -1666,7 +1666,12 @@ pub(crate) fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String
 
 type Made = fn() -> Value;
 
-pub(crate) const CONSTANTS: [(&str, Made); 20] = [
+const VERSION: &str = match option_env!("ASHLY_VERSION") {
+    Some(shown) => shown,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
+pub(crate) const CONSTANTS: [(&str, Made); 21] = [
     ("float64-min", || Value::Float(Float::new(f64::MIN))),
     ("float64-max", || Value::Float(Float::new(f64::MAX))),
     ("float32-min", || Value::Float32(Float32::new(f32::MIN))),
@@ -1687,6 +1692,7 @@ pub(crate) const CONSTANTS: [(&str, Made); 20] = [
     ("uint16-max", || Value::Integer(u16::MAX.into())),
     ("uint32-max", || Value::Integer(u32::MAX.into())),
     ("uint64-max", || bits::unsigned(-1)),
+    ("version", || Value::string(VERSION)),
 ];
 
 pub(crate) fn constant(symbol: &Symbol) -> Option<Value> {

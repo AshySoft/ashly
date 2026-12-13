@@ -65,7 +65,7 @@
       ]
     },
     "constant": {
-      "match": "(?<![^\\s()\\[\\]{}'`,@])(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+      "match": "(?<![^\\s()\\[\\]{}'`,@])(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
       "captures": {
         "1": {
           "name": "constant.language.ashly"
@@ -75,7 +75,7 @@
     "quoted": {
       "patterns": [
         {
-          "match": "'(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
+          "match": "'(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
         },
         {
           "begin": "'\\(",
@@ -190,7 +190,7 @@
           ]
         },
         {
-          "match": "(:[^\\s()\\[\\]{}\\\"'`,;]+)\\s+(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "match": "(:[^\\s()\\[\\]{}\\\"'`,;]+)\\s+(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
           "captures": {
             "1": {
               "name": "constant.other.keyword.ashly"
@@ -302,7 +302,7 @@
           ]
         },
         {
-          "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
+          "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
         },
         {
           "include": "#code"
@@ -337,7 +337,7 @@
           ]
         },
         {
-          "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
+          "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
         },
         {
           "include": "#code"
@@ -390,7 +390,7 @@
           ]
         },
         {
-          "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
+          "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
         },
         {
           "include": "#code"
@@ -432,7 +432,7 @@
           ]
         },
         {
-          "match": "(:default)\\s+(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "match": "(:default)\\s+(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
           "captures": {
             "1": {
               "name": "constant.other.keyword.ashly"
@@ -629,7 +629,7 @@
               ]
             },
             {
-              "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=\\s*\\))"
+              "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=\\s*\\))"
             },
             {
               "match": "\\G\\s*([^\\s()\\[\\]{}\\\"'`,;]+)(?=[\\s()\\[\\]{}\\\"'`,;]|$)(?!\\s*\\))",
@@ -936,7 +936,7 @@
           ]
         },
         {
-          "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
+          "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
         },
         {
           "include": "#code-template"
@@ -989,7 +989,7 @@
           ]
         },
         {
-          "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
+          "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
         },
         {
           "include": "#code-template"
@@ -1151,7 +1151,7 @@
               ]
             },
             {
-              "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=\\s*\\))"
+              "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=\\s*\\))"
             },
             {
               "match": "\\G\\s*([^\\s()\\[\\]{}\\\"'`,;]+)(?=[\\s()\\[\\]{}\\\"'`,;]|$)(?!\\s*\\))",
@@ -1446,7 +1446,7 @@
           ]
         },
         {
-          "match": ",@?(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "match": ",@?(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
           "captures": {
             "1": {
               "name": "constant.language.ashly"
@@ -1520,7 +1520,7 @@
           ]
         },
         {
-          "match": "(:default)\\s+(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "match": "(:default)\\s+(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
           "captures": {
             "1": {
               "name": "constant.other.keyword.ashly"
@@ -1574,7 +1574,7 @@
           ]
         },
         {
-          "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
+          "match": "\\G\\s*(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
         },
         {
           "include": "#code-template"
@@ -1632,7 +1632,7 @@
           ]
         },
         {
-          "match": "(:[^\\s()\\[\\]{}\\\"'`,;]+)\\s+(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "match": "(:[^\\s()\\[\\]{}\\\"'`,;]+)\\s+(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
           "captures": {
             "1": {
               "name": "constant.other.keyword.ashly"
@@ -1717,7 +1717,7 @@
     "quoted-template": {
       "patterns": [
         {
-          "match": "'(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
+          "match": "'(?:float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)"
         },
         {
           "begin": "'\\(",

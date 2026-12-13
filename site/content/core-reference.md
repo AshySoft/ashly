@@ -656,6 +656,9 @@ found
 [`(time form)`](#time)
 : The seconds the form took and its value
 
+[`version`](#version)
+: The version of Ashly running
+
 ### `(begin form more...)` {#begin}
 
 Special form. Runs its forms in order. At the top of a script its forms are at the top too, so it can hold definitions.
@@ -730,6 +733,15 @@ Macro. Runs the form and gives a table of `:seconds`, the time it took as a floa
 (get (time (+ 1 2)) :value)                 ; 3
 (<= 0.1 (get (time (sleep 0.1)) :seconds))  ; true
 (time)                                      ; error: malformed time
+```
+
+### `version` {#version}
+
+A constant holding the version of Ashly running, as `ashly --version` prints it after the name. A release holds its version alone, such as `"0.2.0"`, and a build of any other commit adds `-git-` and the commit's short hash. A program that embeds Ashly sees the version alone.
+
+```ashly
+(string? version)  ; true
+(set version "1")  ; error: constant: version
 ```
 
 ## Loops {#loops}

@@ -134,7 +134,7 @@ A process already running keeps what it was started with until a restart."
 (defconst ashly-core-constants
   '("float32-max" "float32-min" "float64-max" "float64-min" "int16-max" "int16-min" "int32-max"
     "int32-min" "int64-max" "int64-min" "int8-max" "int8-min" "uint16-max" "uint16-min" "uint32-max"
-    "uint32-min" "uint64-max" "uint64-min" "uint8-max" "uint8-min")
+    "uint32-min" "uint64-max" "uint64-min" "uint8-max" "uint8-min" "version")
   "Constants of core, kept current by the ashly names check.")
 
 (defconst ashly-core-signatures

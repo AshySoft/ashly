@@ -25,6 +25,19 @@ fn set_inc_and_dec_of_a_constant_are_refused_at_load() {
 }
 
 #[test]
+fn version_holds_what_the_runner_shows_after_its_name_and_set_refuses_it() {
+    let shown_version = option_env!("ASHLY_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+    assert_eq!(load("version"), format!("\"{shown_version}\""));
+    assert_eq!(load("(fn f () (set version 1))"), "1:10: constant: version");
+}
+
+#[test]
+fn the_emacs_package_carries_the_crates_version() {
+    let package = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/editors/emacs/ashly.el")).unwrap();
+    assert!(package.lines().any(|line| line == concat!(";; Version: ", env!("CARGO_PKG_VERSION"))));
+}
+
+#[test]
 fn set_names_another_modules_constant_in_full() {
     let mut interpreter = interpreter();
     module(&mut interpreter, "main", "(require user1/foo)").unwrap();
