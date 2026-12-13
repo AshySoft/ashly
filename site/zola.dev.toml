@@ -21,4 +21,4 @@ extra_grammars = ["highlight/ashly.json", "highlight/ashly-repl.json"]
 extra_themes = ["highlight/ashly-theme.json"]
 
 [extra]
-repository = "https://github.com/ashyo-ai/ashly"
+repository = "https://github.com/AshySoft/ashly"

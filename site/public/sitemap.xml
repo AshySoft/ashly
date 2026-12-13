@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
-        <loc>https://ashyo-ai.github.io/ashly/</loc>
+        <loc>https://ashysoft.github.io/ashly/</loc>
     </url>
     <url>
-        <loc>https://ashyo-ai.github.io/ashly/core-reference/</loc>
+        <loc>https://ashysoft.github.io/ashly/core-reference/</loc>
     </url>
     <url>
-        <loc>https://ashyo-ai.github.io/ashly/manual/</loc>
+        <loc>https://ashysoft.github.io/ashly/manual/</loc>
     </url>
     <url>
-        <loc>https://ashyo-ai.github.io/ashly/standard-library/</loc>
+        <loc>https://ashysoft.github.io/ashly/standard-library/</loc>
     </url>
 </urlset>

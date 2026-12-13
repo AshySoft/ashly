@@ -193,7 +193,7 @@ Ashly runs on Linux, macOS, Windows, FreeBSD, OpenBSD and NetBSD, on x86_64 and 
 
 ### Downloading a Release {#downloading}
 
-Each [release](https://github.com/ashyo-ai/ashly/releases) has an archive for each system and processor, named for its version and target, as `ashly-0.1.0-x86_64-unknown-linux-musl.tar.gz`. The Windows ones are `.zip` files holding `ashly.exe`, and the others hold `ashly`. Pick the target for your system:
+Each [release](https://github.com/AshySoft/ashly/releases) has an archive for each system and processor, named for its version and target, as `ashly-0.1.0-x86_64-unknown-linux-musl.tar.gz`. The Windows ones are `.zip` files holding `ashly.exe`, and the others hold `ashly`. Pick the target for your system:
 
 | System | x86_64 | 64-bit ARM |
 |---|---|---|
@@ -201,7 +201,7 @@ Each [release](https://github.com/ashyo-ai/ashly/releases) has an archive for ea
 | macOS | `x86_64-apple-darwin` | `aarch64-apple-darwin` |
 | Windows | `x86_64-pc-windows-msvc` | `aarch64-pc-windows-msvc` |
 
-Unpack it and put the program in a directory on your `PATH`. The Linux one is a static binary that runs on any distribution, and the Windows one needs no runtime installed beside it. The `SHA256SUMS` file in the release holds each archive's checksum, so you can check what you downloaded, and `gh attestation verify <archive> --repo ashyo-ai/ashly` shows that this repository's release workflow built it. The macOS one isn't signed, so macOS refuses to run it after a browser has downloaded it, until you clear the mark the browser left on the file:
+Unpack it and put the program in a directory on your `PATH`. The Linux one is a static binary that runs on any distribution, and the Windows one needs no runtime installed beside it. The `SHA256SUMS` file in the release holds each archive's checksum, so you can check what you downloaded, and `gh attestation verify <archive> --repo AshySoft/ashly` shows that this repository's release workflow built it. The macOS one isn't signed, so macOS refuses to run it after a browser has downloaded it, until you clear the mark the browser left on the file:
 
 ```ashly-repl
 $ xattr -d com.apple.quarantine ashly
@@ -212,14 +212,14 @@ $ xattr -d com.apple.quarantine ashly
 On every system, the BSDs included, Cargo builds `ashly` from its source and installs it in a directory on your `PATH`. You need Rust and a C compiler: Xcode's command line tools on macOS, Visual Studio's C++ build tools on Windows, and the system's own compiler elsewhere. On a BSD, the Rust your system packages builds it.
 
 ```ashly-repl
-$ cargo install --locked --git https://github.com/ashyo-ai/ashly
+$ cargo install --locked --git https://github.com/AshySoft/ashly
 $ ashly -e '(+ 1 2)'
 3
 ```
 
 A clone of the repository builds the static Linux binary instead, when Rust's `x86_64-unknown-linux-musl` target and the `musl-gcc` compiler wrapper are installed. The `musl-tools` package on Debian and Ubuntu holds the wrapper.
 
-If you use Emacs, the [Emacs package](https://github.com/ashyo-ai/ashly.el) lives in a repository of its own. Point its `ashly-program` setting at your `ashly`, unless it is already on your `PATH`.
+If you use Emacs, the [Emacs package](https://github.com/AshySoft/ashly.el) lives in a repository of its own. Point its `ashly-program` setting at your `ashly`, unless it is already on your `PATH`.
 
 ## Types {#types}
 
@@ -1278,7 +1278,7 @@ user> (game:intro)
 "CHANGED"
 ```
 
-A module loads once, so a later `require` of it loads nothing. Loading a file again with the Emacs package's load command runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The [Emacs package](https://github.com/ashyo-ai/ashly.el) does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.
+A module loads once, so a later `require` of it loads nothing. Loading a file again with the Emacs package's load command runs it afresh, so its constants take their new values in the code read from then on. Code in another file that reads one keeps the old value until you load that file again too, as it keeps a macro's old expansion. The [Emacs package](https://github.com/AshySoft/ashly.el) does all of this from the file you are editing, and adds completion, signatures as you type and a jump to any definition.
 
 ### Performance Traps {#performance-traps}
 

@@ -184,12 +184,12 @@ user> (uint8 300)   ; the lowest 8 bits of 300
 44
 ```
 
-Ashly compiles each form to bytecode for a register machine. The `ashly` command is one program with nothing else to install, on Linux, macOS, Windows and the BSDs. The [Emacs package](https://github.com/ashyo-ai/ashly.el) gives you a REPL beside your files, completion, signatures as you type and a jump to any definition, including the parts of core written in Ashly. Its inspector opens any value the REPL shows part by part, down to the variables a function closes over. An error your code doesn't catch stops in its debugger with every call still waiting, so you can read each call's arguments and variables, run code inside one, and run a call again once you have fixed its function. Tracing a function records each of its calls with its arguments and the value it returned, and shows them as a tree you can open in the inspector, without printing anything to the REPL. A sticker placed on a form records each value the form gives as your code runs. The newest shows on the form itself, and a replay steps through every value in the order it came, opening any of them in the inspector.
+Ashly compiles each form to bytecode for a register machine. The `ashly` command is one program with nothing else to install, on Linux, macOS, Windows and the BSDs. The [Emacs package](https://github.com/AshySoft/ashly.el) gives you a REPL beside your files, completion, signatures as you type and a jump to any definition, including the parts of core written in Ashly. Its inspector opens any value the REPL shows part by part, down to the variables a function closes over. An error your code doesn't catch stops in its debugger with every call still waiting, so you can read each call's arguments and variables, run code inside one, and run a call again once you have fixed its function. Tracing a function records each of its calls with its arguments and the value it returned, and shows them as a tree you can open in the inspector, without printing anything to the REPL. A sticker placed on a form records each value the form gives as your code runs. The newest shows on the form itself, and a replay steps through every value in the order it came, opening any of them in the inspector.
 
 ## Links {#links}
 
-- [Source code](https://github.com/ashyo-ai/ashly) of the interpreter and the `ashly` command
-- [Emacs package](https://github.com/ashyo-ai/ashly.el) for editing Ashly with a running REPL
+- [Source code](https://github.com/AshySoft/ashly) of the interpreter and the `ashly` command
+- [Emacs package](https://github.com/AshySoft/ashly.el) for editing Ashly with a running REPL
 - The [Manual](@/manual.md), which teaches the language
 - The [Core Reference](@/core-reference.md), which lists every operator of core
 - The [Standard Library](@/standard-library.md), which lists the modules you load yourself
