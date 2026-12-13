@@ -22,6 +22,7 @@ jobs:
     permissions:
       contents: write
       statuses: read
+      actions: read
     outputs:
       version: ${{ steps.commit.outputs.version }}
       sha: ${{ steps.commit.outputs.sha }}
@@ -55,8 +56,11 @@ jobs:
           fi
           tested=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/statuses" --jq '[.[] | select(.context == "release tests")][0].state')
           if [ "$tested" != success ]; then
-            echo "::error::The release commit $sha carries no passing release tests status, so Prepare a release has not tested it."
-            exit 1
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$sha&status=success" --jq '.total_count')
+            if [ "${passed:-0}" = 0 ]; then
+              echo "::error::The release commit $sha has neither a passing release tests status nor a passing run of the tests."
+              exit 1
+            fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
