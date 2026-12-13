@@ -302,6 +302,15 @@ fn tls_takes_a_plain_socket_net_connect_made() {
 fn a_connection_a_timeout_cuts_short_leaves_no_thread_behind() {
     use std::net::{TcpListener, TcpStream};
 
+    const ALONE: &str = "ASHLY_TEST_ALONE";
+    if std::env::var_os(ALONE).is_none() {
+        let name = "tests::net::a_connection_a_timeout_cuts_short_leaves_no_thread_behind";
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        let ran = child.args(["--exact", name, "--test-threads", "1"]).env(ALONE, "1").output().unwrap();
+        let shown = String::from_utf8_lossy(&ran.stdout);
+        assert!(ran.status.success() && shown.contains("1 passed"), "{shown}");
+        return;
+    }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let mut queued = Vec::new();
