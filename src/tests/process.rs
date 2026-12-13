@@ -1,9 +1,15 @@
+#[cfg(unix)]
 use std::cell::RefCell;
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::rc::Rc;
+#[cfg(unix)]
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+#[cfg(unix)]
 use std::thread;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use super::{interpreter, shown};
@@ -20,6 +26,7 @@ fn process(text: &str) -> String {
     shown(interpreter().load(&format!("(require (ashly process))\n{text}")))
 }
 
+#[cfg(unix)]
 fn complaining(text: &str) -> (String, String) {
     let _turn = one_at_a_time();
     let mut interpreter = interpreter();

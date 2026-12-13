@@ -496,7 +496,6 @@ fn rested(listener: &TcpListener, pause: Duration) -> Duration {
     const POLLIN: i16 = 1;
 
     #[repr(C)]
-    #[expect(dead_code, reason = "the system reads the place and the events and writes those that happened")]
     struct Waited {
         place: i32,
         events: i16,
