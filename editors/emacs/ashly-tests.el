@@ -1185,16 +1185,6 @@ Gives the last message shown meanwhile."
   (with-current-buffer (ashly--trace-buffer connection)
     (buffer-substring-no-properties (point-min) (point-max))))
 
-(defun ashly-tests-said (connection action)
-  "Call ACTION and give what CONNECTION's answers to it say in the echo area."
-  (let (said)
-    (cl-letf (((symbol-function 'message)
-               (lambda (format &rest arguments) (setq said (substring-no-properties
-                                                           (apply #'format-message format arguments))))))
-      (funcall action)
-      (ashly-tests-settle connection))
-    said))
-
 (ert-deftest ashly-traced-calls-show-as-a-tree-whose-parts-open-in-the-inspector ()
   (ashly-tests-running
     (ashly-tests-enter connection "(fn fact (n) (if (= n 0) 1 (* n (fact (- n 1)))))")
