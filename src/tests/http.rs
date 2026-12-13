@@ -5,6 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::load;
+use super::net::{accepted, dialed};
 
 type Seen = Arc<Mutex<Vec<String>>>;
 
@@ -42,7 +43,7 @@ fn serving<S: AsRef<str> + Send + 'static>(replies: Vec<S>) -> (u16, Seen) {
     let kept = Arc::clone(&seen);
     thread::spawn(move || {
         for reply in replies {
-            let Ok((mut stream, _)) = listener.accept() else { return };
+            let Ok(mut stream) = accepted(&listener) else { return };
             let request = request_of(&mut stream);
             kept.lock().unwrap().push(request);
             let _ = stream.write_all(reply.as_ref().as_bytes());
@@ -208,7 +209,7 @@ fn a_timeout_ends_a_wait_for_the_server() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     thread::spawn(move || {
-        let held = listener.accept();
+        let held = accepted(&listener);
         thread::sleep(Duration::from_secs(3));
         drop(held);
     });
@@ -256,7 +257,7 @@ fn a_timeout_ends_a_wait_for_a_tls_record_however_steadily_its_bytes_arrive() {
     let port = listener.local_addr().unwrap().port();
     let config = tls_server();
     thread::spawn(move || {
-        let Ok((mut tcp, _)) = listener.accept() else { return };
+        let Ok(mut tcp) = accepted(&listener) else { return };
         let mut connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
         let mut stream = rustls::Stream::new(&mut connection, &mut tcp);
         let mut seen = Vec::new();
@@ -290,7 +291,7 @@ fn an_https_url_goes_through_tls_to_a_server_the_system_trusts() {
     let port = listener.local_addr().unwrap().port();
     let config = tls_server();
     thread::spawn(move || {
-        let Ok((mut tcp, _)) = listener.accept() else { return };
+        let Ok(mut tcp) = accepted(&listener) else { return };
         let mut connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
         let mut stream = rustls::Stream::new(&mut connection, &mut tcp);
         let mut seen = Vec::new();
@@ -341,7 +342,7 @@ fn server(handler: &str) -> Server {
 
 impl Server {
     fn ask(&self, request: &str) -> String {
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let mut stream = dialed(self.port);
         stream.write_all(request.as_bytes()).unwrap();
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
@@ -467,7 +468,7 @@ fn a_stop_ends_the_server_however_steadily_a_clients_head_arrives() {
     let server = server(HANDLER);
     let port = server.port;
     thread::spawn(move || {
-        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut stream = dialed(port);
         let mut sent = stream.write_all(b"GET / HTTP/1.1\r\n");
         while sent.is_ok() {
             thread::sleep(Duration::from_millis(50));

@@ -155,6 +155,28 @@ fn a_stop_ends_a_wait_on_the_network() {
     }
 }
 
+pub(crate) fn accepted(listener: &std::net::TcpListener) -> std::io::Result<std::net::TcpStream> {
+    use std::io::ErrorKind;
+
+    listener.set_nonblocking(true)?;
+    let started = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => return stream.set_nonblocking(false).map(|()| stream),
+            Err(error) if error.kind() == ErrorKind::WouldBlock && started.elapsed() < Duration::from_secs(30) => {
+                thread::sleep(Duration::from_millis(1));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+pub(crate) fn dialed(port: u16) -> std::net::TcpStream {
+    use std::net::{SocketAddr, TcpStream};
+
+    TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(30)).unwrap()
+}
+
 pub(crate) fn trickling(start: &'static [u8], each: &'static [u8]) -> u16 {
     use std::io::Write;
     use std::net::TcpListener;
@@ -162,7 +184,7 @@ pub(crate) fn trickling(start: &'static [u8], each: &'static [u8]) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     thread::spawn(move || {
-        let Ok((mut stream, _)) = listener.accept() else { return };
+        let Ok(mut stream) = accepted(&listener) else { return };
         let started = Instant::now();
         let mut sent = stream.write_all(start);
         while sent.is_ok() && started.elapsed() < Duration::from_secs(5) {
@@ -217,7 +239,7 @@ fn serving(certificate: &'static [u8], key: &'static [u8]) -> u16 {
         .with_single_cert(chain, key)
         .unwrap();
     thread::spawn(move || {
-        let Ok((mut tcp, _)) = listener.accept() else { return };
+        let Ok(mut tcp) = accepted(&listener) else { return };
         let mut connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
         let mut stream = rustls::Stream::new(&mut connection, &mut tcp);
         let mut asked = [0; 4];

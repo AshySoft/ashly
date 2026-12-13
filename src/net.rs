@@ -433,16 +433,17 @@ fn connect(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Valu
 }
 
 fn joined(host: &str, port: u16, deadline: Option<Instant>) -> io::Result<TcpStream> {
-    let Some(deadline) = deadline else { return TcpStream::connect((host, port)) };
     let mut failed = None;
     for address in (host, port).to_socket_addrs()? {
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = deadline.map_or(Duration::MAX, |deadline| deadline.saturating_duration_since(Instant::now()));
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
         match TcpStream::connect_timeout(&address, left).and_then(confirmed) {
             Ok(stream) => return Ok(stream),
-            Err(error) if error.kind() == io::ErrorKind::TimedOut => return Err(io::ErrorKind::TimedOut.into()),
+            Err(error) if deadline.is_some() && error.kind() == io::ErrorKind::TimedOut => {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
             Err(error) => failed = Some(error),
         }
     }

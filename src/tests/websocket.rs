@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use super::net::accepted;
 use super::{interpreter, load, shown};
 use crate::net::websocket::accept;
 
@@ -51,7 +52,7 @@ fn serving(reply: Reply, play: Play) -> (u16, JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let played = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = accepted(&listener).unwrap();
         answering(&mut stream, reply, play)
     });
     (port, played)
@@ -319,7 +320,7 @@ fn a_wss_url_goes_through_tls() {
         .with_single_cert(chain, key)
         .unwrap();
     let played = thread::spawn(move || {
-        let (tcp, _) = listener.accept().unwrap();
+        let tcp = accepted(&listener).unwrap();
         let connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
         let mut stream = rustls::StreamOwned::new(connection, tcp);
         answering(&mut stream, agreed, closes)
