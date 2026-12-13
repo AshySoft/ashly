@@ -121,7 +121,7 @@
             (ashly-repl-mode)
             (dolist (entry entries)
               (ring-insert comint-input-ring entry))
-            (comint-write-input-ring))
+            (ashly--write-history))
           (with-temp-buffer
             (ashly-repl-mode)
             (comint-read-input-ring t)

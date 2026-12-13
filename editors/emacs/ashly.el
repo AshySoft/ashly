@@ -1574,10 +1574,15 @@ Output and prompts hold no entry, so nothing happens on them."
     (when (memq connection ashly--connections)
       (ashly--send connection (list :clear) #'ignore))))
 
+(defun ashly--write-history ()
+  "Write the REPL's history with the separator Emacs 30 misses."
+  (cl-letf (((default-value 'comint-input-ring-separator) comint-input-ring-separator))
+    (comint-write-input-ring)))
+
 (defun ashly--repl-killed ()
   "Save the REPL's history and end its ashly as its buffer is killed."
   (when (and comint-input-ring-file-name (> (ring-length comint-input-ring) 0))
-    (comint-write-input-ring))
+    (ashly--write-history))
   (when (and ashly--repl-connection (memq ashly--repl-connection ashly--connections))
     (ashly--close ashly--repl-connection)))
 
@@ -1588,7 +1593,7 @@ Output and prompts hold no entry, so nothing happens on them."
                 ((buffer-live-p buffer)))
       (with-current-buffer buffer
         (when comint-input-ring-file-name
-          (comint-write-input-ring))))))
+          (ashly--write-history))))))
 
 ;;;; Commands
 
