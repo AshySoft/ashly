@@ -433,21 +433,33 @@ fn serve_takes_an_open_listener_and_closes_it_however_it_ends() {
     let old = "(http:serve \"127.0.0.1\" 8080 'handle)";
     assert!(http(old).contains(": wrong number of arguments: http:serve"), "{}", http(old));
     let mut interpreter = super::interpreter();
-    let printed = Arc::new(Mutex::new(String::new()));
-    let into = Arc::clone(&printed);
-    interpreter.print(move |piece| into.lock().unwrap().push_str(piece));
+    let (told, heard) = std::sync::mpsc::channel();
+    let mut line = String::new();
+    interpreter.print(move |piece| {
+        line.push_str(piece);
+        while let Some(end) = line.find('\n') {
+            drop(told.send(line[..end].to_owned()));
+            line.drain(..=end);
+        }
+    });
     let flag = interpreter.stop_flag();
     let text = "(require (ashly http)) (require (ashly net))
-                (let ((listener (net:listen \"127.0.0.1\" 0))) (defer (print (string listener))) (http:serve listener 'handle))";
-    let shown = thread::scope(|scope| {
-        scope.spawn(move || {
-            thread::sleep(Duration::from_millis(150));
+                (let ((listener (net:listen \"127.0.0.1\" 0)))
+                  (defer (print (string listener)))
+                  (print \"serving\")
+                  (http:serve listener 'handle))";
+    let (shown, (serving, closed)) = thread::scope(|scope| {
+        let stopper = scope.spawn(move || {
+            let serving = heard.recv_timeout(Duration::from_secs(10));
             flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            (serving, heard.recv_timeout(Duration::from_secs(10)))
         });
-        super::shown(interpreter.load(text))
+        let shown = super::shown(interpreter.load(text));
+        (shown, stopper.join().unwrap())
     });
     assert!(shown.ends_with(": stopped"), "{shown}");
-    assert!(printed.lock().unwrap().starts_with("#[closed listener 127.0.0.1:"), "{}", printed.lock().unwrap());
+    assert_eq!(serving.as_deref(), Ok("serving"));
+    assert!(closed.as_deref().is_ok_and(|line| line.starts_with("#[closed listener 127.0.0.1:")), "{closed:?}");
 }
 
 #[test]
