@@ -1,18 +1,15 @@
-use std::cell::{Cell, RefCell};
 use std::io;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use super::{
-    Buffer, CHUNK, Framing, HEAD, Handle, Holds, Lined, Open, Stream, Wait, bytes, filled, line_within, opened, sent,
-};
+use super::{Broken, CHUNK, Connection, Done, Handle, Holds, Open, Wait, connected, opened};
+use crate::builtins::truth;
+use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
-use crate::grants::Reach;
 use crate::http::request_target;
 use crate::printer::culprit;
 use crate::url::{Located, located, port_for};
 use crate::value::Value;
-use crate::writing::data_of;
 
 const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MOST: usize = 1 << 28;
@@ -23,49 +20,30 @@ const CLOSE: u8 = 8;
 const PING: u8 = 9;
 const PONG: u8 = 10;
 const NORMAL: u16 = 1000;
+const GOODBYE: Duration = Duration::from_secs(1);
 
 pub(super) struct Websocket {
-    stream: Stream,
-    kept: Buffer,
-    ended: bool,
+    pub(super) connection: Connection,
+    stage: Stage,
+    gathered: Option<(u8, Vec<u8>)>,
+}
+
+enum Stage {
+    Opening { url: String, accept: String },
+    Open,
+    Ended,
 }
 
 impl Drop for Websocket {
     fn drop(&mut self) {
-        if !self.ended {
-            self.closing(&NORMAL.to_be_bytes());
+        if let Stage::Open = self.stage
+            && let Ok(frame) = framed(CLOSE, &NORMAL.to_be_bytes())
+        {
+            let unstopped = AtomicBool::new(false);
+            let _ = self.connection.send(&[&frame], &Wait::of(&unstopped, Some(GOODBYE)));
         }
     }
 }
-
-impl Websocket {
-    fn closing(&mut self, code: &[u8]) {
-        self.ended = true;
-        let unstopped = AtomicBool::new(false);
-        if let Ok(frame) = framed(CLOSE, code) {
-            let _ = sent(&mut self.stream, &[&frame], &Wait::of(&unstopped, Some(Duration::from_secs(1))));
-        }
-    }
-}
-
-enum Broken {
-    Io(io::Error),
-    Fault(Fault),
-}
-
-impl From<io::Error> for Broken {
-    fn from(error: io::Error) -> Self {
-        Self::Io(error)
-    }
-}
-
-impl From<Fault> for Broken {
-    fn from(fault: Fault) -> Self {
-        Self::Fault(fault)
-    }
-}
-
-type Done<T> = Result<T, Broken>;
 
 struct Header {
     start: usize,
@@ -73,52 +51,34 @@ struct Header {
     mask: Option<[u8; 4]>,
 }
 
-fn settled<T>(done: Done<T>, what: impl FnOnce() -> String) -> Result<T, Fault> {
-    match done {
-        Ok(value) => Ok(value),
-        Err(Broken::Io(error)) => Err(Fault::Network(what(), error)),
-        Err(Broken::Fault(fault)) => Err(fault),
-    }
+enum Received {
+    Message(u8, Vec<u8>),
+    Answer(Vec<u8>),
+    Goodbye(Vec<u8>),
+    Ended,
 }
 
 fn broken(reason: impl Into<String>) -> Broken {
     Broken::Io(io::Error::new(io::ErrorKind::InvalidData, reason.into()))
 }
 
-pub(super) fn connect(url: &Value, stop: &AtomicBool, reach: &Reach) -> Result<Value, Fault> {
-    let Some(text) = url.as_text() else { return Err(Fault::NotA(culprit(":string"), culprit(url))) };
-    let located = located(&text)?;
-    if !matches!(located.scheme.as_str(), "ws" | "wss") {
-        return Err(Fault::NotAWebsocketUrl(culprit(url)));
+fn place(url: &Value) -> Result<Located, Fault> {
+    let located = located(&url.as_text().ok_or_else(|| Fault::NotA(culprit(":string"), culprit(url)))?)?;
+    match located.scheme.as_str() {
+        "ws" | "wss" => Ok(located),
+        _ => Err(Fault::NotAWebsocketUrl(culprit(url))),
     }
-    let port = located.port.unwrap_or_default();
-    let wait = Wait::of(stop, None);
-    let socket = super::connect(&located.host, port, &wait, reach)?;
-    if located.scheme == "wss" {
-        super::tls(&socket, stop)?;
-    }
-    let Value::Handle(handle) = &socket else { unreachable!("connect gives a handle") };
-    let Some(Open::Socket(mut stream, mut kept)) = handle.open.borrow_mut().take() else {
-        unreachable!("a connected socket holds a stream")
-    };
-    let key = base64(&random::<16>()?);
-    let shaken = handshake(&mut stream, &mut kept, &located, &key, &wait);
-    settled(shaken, || format!("cannot open a WebSocket to {text}"))?;
-    let opened = Websocket { stream, kept, ended: false };
-    let made = Handle {
-        holds: Holds::Websocket,
-        host: handle.host.clone(),
-        label: None,
-        within: Cell::new(None),
-        framing: Cell::new(Framing::Ended),
-        local: handle.local,
-        peer: handle.peer,
-        open: RefCell::new(Some(Open::Websocket(opened))),
-    };
-    Ok(made.value())
 }
 
-fn handshake(stream: &mut Stream, kept: &mut Buffer, located: &Located, key: &str, wait: &Wait<'_>) -> Done<()> {
+pub(super) fn url(url: &Value) -> Result<Value, Fault> {
+    let located = place(url)?;
+    let port = Value::Integer(located.port.unwrap_or_default().into());
+    Ok(Value::listed([truth(located.scheme == "wss"), Value::string(located.host), port]))
+}
+
+pub(super) fn open(socket: &Value, url: &Value) -> Result<Value, Fault> {
+    let located = place(url)?;
+    let key = base64(&random::<16>()?);
     let shown = if located.host.contains(':') { format!("[{}]", located.host) } else { located.host.clone() };
     let host = match located.port {
         Some(port) if Some(port) != port_for(&located.scheme) => format!("{shown}:{port}"),
@@ -128,138 +88,136 @@ fn handshake(stream: &mut Stream, kept: &mut Buffer, located: &Located, key: &st
         "GET {} HTTP/1.1\r\nhost: {host}\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-key: {key}\r\nsec-websocket-version: 13\r\nuser-agent: ashly\r\n\r\n",
         request_target(&located.path, &located.query)
     );
-    sent(stream, &[request.as_bytes()], wait)??;
-    let mut left = HEAD;
-    let mut line = || -> Done<Option<Vec<u8>>> {
-        match line_within(stream, kept, wait, left)?? {
-            Lined::Line(line, length) => {
-                left -= length;
-                Ok(Some(line))
-            }
-            Lined::Ended => Ok(None),
-            Lined::Past => Err(broken("a head past 65,536 bytes")),
-        }
-    };
-    let status = line()?.unwrap_or_default();
-    let status = String::from_utf8_lossy(&status).trim().to_owned();
-    if status.split(' ').nth(1) != Some("101") {
-        if status.is_empty() {
-            return Err(broken("the server closed the connection"));
-        }
-        return Err(broken(format!("the server answered {status}")));
-    }
-    let mut accepted = None;
-    while let Some(line) = line()? {
-        if line.is_empty() {
-            break;
-        }
-        let line = String::from_utf8_lossy(&line);
-        if let Some((name, value)) = line.split_once(':')
-            && name.trim().eq_ignore_ascii_case("sec-websocket-accept")
-        {
-            accepted = Some(value.trim().to_owned());
-        }
-    }
-    if accepted.as_deref() != Some(accept(key).as_str()) {
-        return Err(broken("the server did not accept the handshake"));
-    }
-    Ok(())
+    let (handle, mut connected) = opened(socket, Some(Holds::Socket))?;
+    let Some(Open::Socket(connection)) = connected.take() else { unreachable!("a socket holds a connection") };
+    let url = url.as_text().expect("a URL is text").to_owned();
+    let stage = Stage::Opening { url, accept: accept(&key) };
+    let opened = Open::Websocket(Websocket { connection, stage, gathered: None });
+    let made = Handle::made(Holds::Websocket, handle.local, handle.peer, opened);
+    Ok(Value::listed([made.value(), Value::string(request)]))
 }
 
-pub(super) fn send(value: &Value, data: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
-    let (_, mut open) = opened(value, Some(Holds::Websocket))?;
-    let opcode = if matches!(data, Value::String(..)) { TEXT } else { BINARY };
-    let payload = data_of(data)?.pieces().concat();
-    let Some(Open::Websocket(socket)) = &mut *open else { unreachable!("a websocket holds a connection") };
-    let done = if socket.ended {
-        Err(Broken::Io(io::Error::new(io::ErrorKind::NotConnected, "the server closed the connection")))
-    } else {
-        let frame = framed(opcode, &payload)?;
-        written(socket, &frame, &Wait::of(stop, None))
-    };
-    settled(done, || format!("cannot send on {}", culprit(value)))?;
-    Ok(data.clone())
-}
-
-fn written(socket: &mut Websocket, frame: &[u8], wait: &Wait<'_>) -> Done<()> {
-    Ok(sent(&mut socket.stream, &[frame], wait)??)
-}
-
-pub(super) fn receive(value: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
-    let (_, mut open) = opened(value, Some(Holds::Websocket))?;
-    let Some(Open::Websocket(socket)) = &mut *open else { unreachable!("a websocket holds a connection") };
-    let message = settled(message(socket, &Wait::of(stop, None)), || format!("cannot receive on {}", culprit(value)))?;
-    match message {
-        None => Ok(Value::False),
-        Some((TEXT, data)) => match String::from_utf8(data) {
-            Ok(text) => Ok(Value::string(text)),
-            Err(error) => Err(Fault::NotText(culprit(bytes(&error.into_bytes())))),
-        },
-        Some((_, data)) => Ok(bytes(&data)),
-    }
-}
-
-fn message(socket: &mut Websocket, wait: &Wait<'_>) -> Done<Option<(u8, Vec<u8>)>> {
-    let mut gathered: Option<(u8, Vec<u8>)> = None;
-    while !socket.ended {
-        let Some((last, opcode, payload)) = frame(socket, wait)? else {
-            socket.ended = true;
-            if gathered.is_some() {
-                return Err(broken("the connection ended inside a message"));
-            }
-            break;
+pub(super) fn accepted(value: &Value, started: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    connected((value, Holds::Websocket, true), started, stop, |_, open, wait| {
+        let Open::Websocket(websocket) = open else { unreachable!("a websocket holds a connection") };
+        let head = websocket.connection.head(wait)?;
+        let mut lines = head.iter().map(|line| String::from_utf8_lossy(line));
+        let status = lines.next().unwrap_or_default().trim().to_owned();
+        if status.split(' ').nth(1) != Some("101") {
+            let closed = status.is_empty();
+            return Err(broken(if closed { CLOSED.to_owned() } else { format!("the server answered {status}") }));
+        }
+        let named = |line: &str| {
+            let (name, value) = line.split_once(':')?;
+            name.trim().eq_ignore_ascii_case("sec-websocket-accept").then(|| value.trim().to_owned())
         };
-        match opcode {
-            PING => {
-                let pong = framed(PONG, &payload)?;
-                written(socket, &pong, wait)?;
+        match &websocket.stage {
+            Stage::Opening { accept, .. }
+                if lines.filter_map(|line| named(&line)).next_back().as_ref() == Some(accept) =>
+            {
+                websocket.stage = Stage::Open;
+                Ok(Value::True)
             }
-            PONG => {}
-            CLOSE => socket.closing(payload.get(..2).unwrap_or_default()),
-            CONTINUATION | TEXT | BINARY => {
-                let (kind, mut data) = match (opcode, gathered.take()) {
-                    (CONTINUATION, Some(started)) => started,
-                    (CONTINUATION, None) => return Err(broken("a continuation outside a message")),
-                    (_, Some(_)) => return Err(broken("a message inside another")),
-                    (kind, None) => (kind, Vec::new()),
-                };
-                data.extend(payload);
-                if data.len() > MOST {
-                    return Err(broken("a message past 256 MiB"));
-                }
-                if last {
-                    return Ok(Some((kind, data)));
-                }
-                gathered = Some((kind, data));
-            }
-            other => return Err(broken(format!("a frame of unknown kind {other}"))),
+            _ => Err(broken("the server did not accept the handshake")),
         }
-    }
-    Ok(None)
+    })
 }
 
-fn frame(socket: &mut Websocket, wait: &Wait<'_>) -> Done<Option<(bool, u8, Vec<u8>)>> {
-    loop {
-        if let Some(Header { start, length, mask }) = header(&socket.kept)?
-            && socket.kept.len() >= start + length
-        {
-            let head = socket.kept[0];
-            let mut payload = socket.kept[start..start + length].to_vec();
-            socket.kept.pass(start + length);
-            if let Some(mask) = mask {
-                for (at, byte) in payload.iter_mut().enumerate() {
-                    *byte ^= mask[at % 4];
+const CLOSED: &str = "the server closed the connection";
+
+impl Websocket {
+    pub(super) fn opening(&self) -> Option<&str> {
+        if let Stage::Opening { url, .. } = &self.stage { Some(url) } else { None }
+    }
+
+    fn next(&mut self, wait: &Wait<'_>) -> Done<Received> {
+        while !matches!(self.stage, Stage::Ended) {
+            let Some((last, opcode, payload)) = self.frame(wait)? else {
+                self.stage = Stage::Ended;
+                if self.gathered.is_some() {
+                    return Err(broken("the connection ended inside a message"));
                 }
+                break;
+            };
+            match opcode {
+                PING => return Ok(Received::Answer(framed(PONG, &payload)?)),
+                PONG => {}
+                CLOSE => {
+                    self.stage = Stage::Ended;
+                    return Ok(Received::Goodbye(framed(CLOSE, payload.get(..2).unwrap_or_default())?));
+                }
+                CONTINUATION | TEXT | BINARY => {
+                    let (kind, mut data) = match (opcode, self.gathered.take()) {
+                        (CONTINUATION, Some(started)) => started,
+                        (CONTINUATION, None) => return Err(broken("a continuation outside a message")),
+                        (_, Some(_)) => return Err(broken("a message inside another")),
+                        (kind, None) => (kind, Vec::new()),
+                    };
+                    data.extend(payload);
+                    if data.len() > MOST {
+                        return Err(broken("a message past 256 MiB"));
+                    }
+                    if last {
+                        return Ok(Received::Message(kind, data));
+                    }
+                    self.gathered = Some((kind, data));
+                }
+                other => return Err(broken(format!("a frame of unknown kind {other}"))),
             }
-            return Ok(Some((head & 0x80 != 0, head & 0x0F, payload)));
         }
-        if filled(&mut socket.stream, &mut socket.kept, CHUNK, wait)?? == 0 {
-            if socket.kept.is_empty() {
-                return Ok(None);
+        Ok(Received::Ended)
+    }
+
+    fn frame(&mut self, wait: &Wait<'_>) -> Done<Option<(bool, u8, Vec<u8>)>> {
+        let connection = &mut self.connection;
+        loop {
+            if let Some(Header { start, length, mask }) = header(&connection.kept)?
+                && connection.kept.len() >= start + length
+            {
+                let head = connection.kept[0];
+                let mut payload: Vec<u8> = connection.kept.drain(..start + length).skip(start).collect();
+                if let Some(mask) = mask {
+                    for (at, byte) in payload.iter_mut().enumerate() {
+                        *byte ^= mask[at % 4];
+                    }
+                }
+                return Ok(Some((head & 0x80 != 0, head & 0x0F, payload)));
             }
-            return Err(broken("the connection ended inside a frame"));
+            if connection.more(CHUNK, wait)? == 0 {
+                if connection.kept.is_empty() {
+                    return Ok(None);
+                }
+                return Err(broken("the connection ended inside a frame"));
+            }
         }
     }
+}
+
+pub(super) fn frame(value: &Value, data: &Value) -> Result<Value, Fault> {
+    let (_, open) = opened(value, Some(Holds::Websocket))?;
+    let opcode = if matches!(data, Value::String(..)) { TEXT } else { BINARY };
+    let payload = bytes(data)?;
+    if let Some(Open::Websocket(Websocket { stage: Stage::Ended, .. })) = &*open {
+        let closed = io::Error::new(io::ErrorKind::NotConnected, CLOSED);
+        return Err(Fault::Network(format!("cannot send on {}", culprit(value)), closed));
+    }
+    Ok(vector(&framed(opcode, &payload)?))
+}
+
+pub(super) fn next(value: &Value, started: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    connected((value, Holds::Websocket, true), started, stop, |handle, open, wait| {
+        let Open::Websocket(websocket) = open else { unreachable!("a websocket holds a connection") };
+        Ok(match websocket.next(wait)? {
+            Received::Ended => Value::False,
+            Received::Answer(frame) => Value::listed([vector(&frame), Value::False]),
+            Received::Goodbye(frame) => {
+                handle.within.set(Some(GOODBYE));
+                Value::listed([vector(&frame), Value::True])
+            }
+            Received::Message(TEXT, data) => text(data)?,
+            Received::Message(_, data) => vector(&data),
+        })
+    })
 }
 
 fn header(kept: &[u8]) -> Done<Option<Header>> {

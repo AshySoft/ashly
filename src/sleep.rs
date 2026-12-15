@@ -1,3 +1,4 @@
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -8,6 +9,15 @@ use crate::printer::culprit;
 use crate::value::Value;
 
 const STEP: Duration = Duration::from_millis(10);
+
+pub(crate) fn origin() -> Instant {
+    static ORIGIN: OnceLock<Instant> = OnceLock::new();
+    *ORIGIN.get_or_init(Instant::now)
+}
+
+pub(crate) fn clock() -> i64 {
+    i64::try_from(origin().elapsed().as_nanos()).unwrap_or(i64::MAX)
+}
 
 pub(crate) fn duration(seconds: &Value) -> Result<Duration, Fault> {
     let number = float(seconds)?;

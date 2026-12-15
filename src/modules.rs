@@ -208,6 +208,7 @@ pub fn core_text(module: &str) -> Option<&'static str> {
         FILE => Some(include_str!("ash/file.ash")),
         NET => Some(include_str!("ash/net.ash")),
         HTTP => Some(include_str!("ash/http.ash")),
+        WEBSOCKET => Some(include_str!("ash/websocket.ash")),
         RANDOM => Some(include_str!("ash/random.ash")),
         REGEX => Some(include_str!("ash/regex.ash")),
         PROCESS => Some(include_str!("ash/process.ash")),

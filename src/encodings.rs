@@ -16,12 +16,19 @@ fn flag(value: &Value) -> Result<bool, Fault> {
     }
 }
 
-fn bytes(data: &Value) -> Result<Vec<u8>, Fault> {
+pub(crate) fn bytes(data: &Value) -> Result<Vec<u8>, Fault> {
     Ok(data_of(data)?.pieces().concat())
 }
 
-fn vector(bytes: &[u8]) -> Value {
+pub(crate) fn vector(bytes: &[u8]) -> Value {
     Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), bytes))
+}
+
+pub(crate) fn text(bytes: Vec<u8>) -> Result<Value, Fault> {
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(Value::string(text)),
+        Err(error) => Err(Fault::NotText(culprit(vector(&error.into_bytes())))),
+    }
 }
 
 fn place(text: &[u8], at: usize) -> u64 {

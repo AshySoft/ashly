@@ -6,8 +6,7 @@ use std::f64::consts::PI;
 use std::iter;
 use std::rc::Rc;
 use std::slice;
-use std::sync::OnceLock;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::analyzer::RESERVED;
 use crate::bits::{self, Direction, Logic};
@@ -34,6 +33,7 @@ use crate::readers::Reading;
 use crate::real::{Domain, arctangent, hypot, near, real};
 use crate::regex::Scan;
 use crate::sets;
+use crate::sleep::clock;
 use crate::sort::{clamp, extreme, ordered, sort};
 use crate::stamps::{Places, Stamped};
 use crate::standard::StandardStream;
@@ -268,16 +268,28 @@ impl Builtin {
             "file-granted" => Self::Outside(Read::Granted),
             "zone-file" => Self::Outside(Read::ZoneFile),
             "zone-link" => Self::Outside(Read::ZoneLink),
+            "net-started" => Self::Net(Net::Started),
+            "net-read" => Self::Net(Net::Read),
+            "net-write" => Self::Net(Net::Write),
             "net-line" => Self::Net(Net::Line),
+            "net-connect" => Self::Net(Net::Connect),
             "net-connect-within" => Self::Net(Net::ConnectWithin),
+            "net-tls" => Self::Net(Net::Tls),
             "net-frame" => Self::Net(Net::Frame),
             "net-next" => Self::Net(Net::Next),
             "net-head" => Self::Net(Net::Head),
-            "net-chunk" => Self::Net(Net::Chunk),
+            "websocket-url" => Self::Net(Net::WebsocketUrl),
+            "websocket-open" => Self::Net(Net::WebsocketOpen),
+            "websocket-accepted" => Self::Net(Net::WebsocketAccepted),
+            "websocket-frame" => Self::Net(Net::WebsocketFrame),
+            "websocket-write" => Self::Net(Net::WebsocketWrite),
+            "websocket-next" => Self::Net(Net::WebsocketNext),
             "bytes-text" => Self::Http(Http::Text),
+            "bytes-line" => Self::Http(Http::Line),
             "byte-length" => Self::Http(Http::Length),
             "http-target" => Self::Http(Http::Target),
             "http-date" => Self::Http(Http::Date),
+            "http-chunk" => Self::Http(Http::Chunk),
             "net-within" => Self::Net(Net::Within),
             "process-run" => Self::Process(Program::Run),
             "process-start" => Self::Process(Program::Start),
@@ -288,7 +300,6 @@ impl Builtin {
             "file-chunk" => Self::Reading(Reading::FileChunk),
             "json-parse" => Self::Reading(Reading::JsonParse),
             "json-string" => Self::Reading(Reading::JsonString),
-            "line-reader" => Self::Reading(Reading::LineReader),
             "json-reader" => Self::Reading(Reading::JsonReader),
             "csv-parse" => Self::Reading(Reading::CsvParse),
             "csv-string" => Self::Reading(Reading::CsvString),
@@ -779,13 +790,11 @@ pub(crate) const FILE: [(&str, Builtin); 24] = [
     ("matches?", Builtin::Pathname(Pathname::Matches)),
 ];
 
-pub(crate) const NET: [(&str, Builtin); 14] = [
+pub(crate) const NET: [(&str, Builtin); 12] = [
     ("close", Builtin::Net(Net::Close)),
     ("connect", Builtin::Net(Net::Connect)),
     ("listen", Builtin::Net(Net::Listen)),
     ("accept", Builtin::Net(Net::Accept)),
-    ("read", Builtin::Net(Net::Read)),
-    ("write", Builtin::Net(Net::Write)),
     ("udp", Builtin::Net(Net::Udp)),
     ("send", Builtin::Net(Net::Send)),
     ("receive", Builtin::Net(Net::Receive)),
@@ -802,12 +811,6 @@ pub(crate) const URL: [(&str, Builtin); 5] = [
     ("encode", Builtin::Url(Url::Encode)),
     ("decode", Builtin::Url(Url::Decode)),
     ("query", Builtin::Url(Url::Query)),
-];
-
-pub(crate) const WEBSOCKET: [(&str, Builtin); 3] = [
-    ("connect", Builtin::Net(Net::WebsocketConnect)),
-    ("send", Builtin::Net(Net::WebsocketSend)),
-    ("receive", Builtin::Net(Net::WebsocketReceive)),
 ];
 
 pub(crate) const PROCESS: [(&str, Builtin); 4] = [
@@ -843,13 +846,12 @@ pub(crate) struct Standard {
     pub(crate) constants: &'static [(&'static str, f64)],
 }
 
-pub(crate) const STANDARD: [Standard; 7] = [
+pub(crate) const STANDARD: [Standard; 6] = [
     Standard { module: modules::BITS, home: home(error::BITS), names: &BITS, constants: &[] },
     Standard { module: modules::FILE, home: home(error::FILE), names: &FILE, constants: &[] },
     Standard { module: modules::MATH, home: home(error::MATH), names: &MATH, constants: &[("pi", PI)] },
     Standard { module: modules::NET, home: home(error::NET), names: &NET, constants: &[] },
     Standard { module: modules::URL, home: home(error::URL), names: &URL, constants: &[] },
-    Standard { module: modules::WEBSOCKET, home: home(error::WEBSOCKET), names: &WEBSOCKET, constants: &[] },
     Standard { module: modules::PROCESS, home: home(error::PROCESS), names: &PROCESS, constants: &[] },
 ];
 
@@ -1618,11 +1620,6 @@ pub(crate) fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, Fau
 }
 
 const ZONES: &[u8] = include_bytes!("zones.bin");
-
-fn clock() -> i64 {
-    static ORIGIN: OnceLock<Instant> = OnceLock::new();
-    i64::try_from(ORIGIN.get_or_init(Instant::now).elapsed().as_nanos()).unwrap_or(i64::MAX)
-}
 
 fn time() -> i64 {
     let micros = |duration: Duration| i64::try_from(duration.as_micros()).unwrap_or(i64::MAX);

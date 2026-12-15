@@ -98,8 +98,8 @@
 (fn sent (socket body)
   (if (stream? body)
       (begin
-        (for (chunk body) (inner net-chunk socket chunk))
-        (net:write socket (string 0 crlf crlf)))
+        (for (chunk body) (net:write socket (inner http-chunk chunk)))
+        (net:write socket (inner http-chunk ())))
       (empty? body)
       ()
       (net:write socket body)))
@@ -109,7 +109,7 @@
   (error (string "not an HTTP response: " (inner culprit line)) :kind :system))
 
 (fn answered (socket method)
-  (let ((head (inner net-head socket)))
+  (let ((head (inner net-head socket (inner net-started))))
     (if (empty? head) (refused socket "") ())
     (let ((status-line (first head))
           (words (split status-line))
@@ -123,7 +123,7 @@
         {:status status
          :headers headers
          :body (stream (fn (end)
-                         (let ((chunk (inner net-next socket end)))
+                         (let ((chunk (inner net-next socket end (inner net-started))))
                            (if (= chunk end)
                                (begin (net:close socket) end)
                                chunk))))}))))
@@ -160,13 +160,24 @@
 
 (fn lines (response)
   (let ((body (get response :body))
-        (reader (inner line-reader)))
+        (pending ())
+        (ended false))
     (stream (fn (end)
-              (let ((got (inner reader-next reader end)))
-                (while (= got reader)
-                  (inner reader-feed reader (call body end) end)
-                  (set got (inner reader-next reader end)))
-                got)))))
+              (block found
+                (while true
+                  (let ((split (inner bytes-line pending)))
+                    (if split
+                        (begin (set pending (rest split)) (return found (first split)))
+                        ended
+                        (if (empty? pending)
+                            (return found end)
+                            (let ((last (inner bytes-text pending)))
+                              (set pending ())
+                              (return found last)))
+                        (let ((chunk (call body end)))
+                          (if (= chunk end)
+                              (set ended true)
+                              (set pending (append pending chunk))))))))))))
 
 (const reasons
        {100 "Continue"
@@ -227,7 +238,7 @@
          (built {:status 500}))))
 
 (fn asked (socket)
-  (let ((head (inner net-head socket))
+  (let ((head (inner net-head socket (inner net-started)))
         (words (if (empty? head) () (split (first head)))))
     (if (and (= (length words) 3) (starts-with? (nth words 2) "HTTP/"))
         ()
@@ -245,7 +256,7 @@
        :path (get target :path)
        :fields (get target :fields)
        :headers headers
-       :body (stream (fn (end) (inner net-next socket end)))})))
+       :body (stream (fn (end) (inner net-next socket end (inner net-started))))})))
 
 (fn built (response)
   (let ((status (if (has-key? response :status) (get response :status) 200))

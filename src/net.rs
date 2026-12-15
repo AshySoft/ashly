@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell, RefMut};
 use std::fmt;
 use std::io::{self, Read, Write};
+use std::mem;
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use std::os::fd::OwnedFd;
@@ -10,18 +11,17 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::buffer::{Buffer, unended};
 use crate::builtins::truth;
+use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
 use crate::grants::Reach;
 use crate::made::{Made, made};
 use crate::numbers::whole;
 use crate::printer::culprit;
 use crate::readers::Reader;
-use crate::sleep::duration;
+use crate::sleep::{clock, duration, origin};
 use crate::table::Table;
 use crate::value::{Symbol, Symbols, Value};
-use crate::vector::{Element, Item, Vector};
 use crate::writing::data_of;
 
 pub(crate) mod websocket;
@@ -53,14 +53,17 @@ pub(crate) enum Net {
     Lookup,
     Tls,
     ConnectWithin,
+    Started,
     Frame,
     Next,
     Head,
-    Chunk,
     Within,
-    WebsocketConnect,
-    WebsocketSend,
-    WebsocketReceive,
+    WebsocketUrl,
+    WebsocketOpen,
+    WebsocketAccepted,
+    WebsocketFrame,
+    WebsocketWrite,
+    WebsocketNext,
     Granted,
 }
 
@@ -84,14 +87,35 @@ pub struct Handle {
     open: RefCell<Option<Open>>,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 enum Framing {
-    #[default]
     Close,
     Length(u64),
-    Chunked(u64),
-    Ended,
+    Size,
+    Chunk(u64),
+    Ending,
+    Trailers(usize),
 }
+
+enum Broken {
+    Io(io::Error),
+    Past(&'static str),
+    Fault(Fault),
+}
+
+impl From<io::Error> for Broken {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<Fault> for Broken {
+    fn from(fault: Fault) -> Self {
+        Self::Fault(fault)
+    }
+}
+
+type Done<T> = Result<T, Broken>;
 
 struct Wait<'a> {
     stop: &'a AtomicBool,
@@ -109,19 +133,28 @@ impl<'a> Wait<'a> {
         left.clamp(Duration::from_millis(1), TICK)
     }
 
-    fn pause(&self) -> Result<Option<io::Error>, Fault> {
+    fn pause(&self) -> Done<()> {
         stopped(self.stop)?;
-        let over = self.within.is_some_and(|within| self.started.elapsed() >= within);
-        Ok(over.then(|| io::Error::new(io::ErrorKind::TimedOut, "timed out")))
+        match self.within {
+            Some(within) if self.started.elapsed() >= within => {
+                Err(io::Error::new(io::ErrorKind::TimedOut, "timed out").into())
+            }
+            _ => Ok(()),
+        }
     }
 }
 
 enum Open {
-    Socket(Stream, Buffer),
+    Socket(Connection),
     Listener(TcpListener),
     Udp(UdpSocket),
     Websocket(Websocket),
     Reader(Reader),
+}
+
+struct Connection {
+    stream: Stream,
+    kept: Vec<u8>,
 }
 
 enum Stream {
@@ -189,41 +222,38 @@ impl Write for Stream {
 impl Net {
     pub(crate) fn arity(self) -> (usize, Option<usize>) {
         match self {
-            Self::Close
-            | Self::Accept
-            | Self::Local
-            | Self::Peer
-            | Self::Lookup
-            | Self::Tls
-            | Self::Head
-            | Self::WebsocketConnect
-            | Self::WebsocketReceive => (1, Some(1)),
+            Self::Close | Self::Accept | Self::Local | Self::Peer | Self::Lookup | Self::Tls | Self::WebsocketUrl => {
+                (1, Some(1))
+            }
+            Self::Started => (0, Some(0)),
             Self::Send => (4, Some(4)),
-            Self::ConnectWithin | Self::Frame => (3, Some(3)),
+            Self::ConnectWithin
+            | Self::Frame
+            | Self::Next
+            | Self::Read
+            | Self::Write
+            | Self::Line
+            | Self::WebsocketWrite => (3, Some(3)),
             _ => (2, Some(2)),
         }
     }
 }
 
 impl Handle {
-    fn made(holds: Holds, local: io::Result<SocketAddr>, peer: io::Result<SocketAddr>, open: Open) -> Self {
-        let (local, peer) = (local.ok(), peer.ok());
+    fn made(holds: Holds, local: Option<SocketAddr>, peer: Option<SocketAddr>, open: Open) -> Self {
         let (within, framing) = (Cell::new(None), Cell::new(Framing::Close));
         Self { holds, host: None, label: None, within, framing, local, peer, open: RefCell::new(Some(open)) }
     }
 
     pub(crate) fn reader(label: String, reader: Reader) -> Value {
-        let none = || Err(io::ErrorKind::NotConnected.into());
-        let made = Self::made(Holds::Reader, none(), none(), Open::Reader(reader));
+        let made = Self::made(Holds::Reader, None, None, Open::Reader(reader));
         Self { label: Some(label), ..made }.value()
     }
 
     fn limit(&self, within: Duration) -> io::Result<()> {
         self.within.set(Some(within));
-        if let Some(Open::Socket(stream, _)) = &*self.open.borrow() {
-            let tick = Some(within.clamp(Duration::from_millis(1), TICK));
-            stream.tcp().set_read_timeout(tick)?;
-            stream.tcp().set_write_timeout(tick)?;
+        if let Some(Open::Socket(connection)) = &*self.open.borrow() {
+            connection.limit(within)?;
         }
         Ok(())
     }
@@ -295,16 +325,16 @@ pub(crate) fn compute(
             let within = Some(duration(seconds)?);
             connect(&host_of(host)?, port_of(port)?, &Wait::of(stop, within), reach)
         }
+        (Net::Started, []) => Ok(Value::Integer(clock())),
         (Net::Frame, [socket, kind, length]) => frame(socket, kind, length),
-        (Net::Next, [socket, end]) => next(socket, end, stop),
-        (Net::Head, [socket]) => head(socket, stop),
-        (Net::Chunk, [socket, data]) => chunk(socket, data, stop),
+        (Net::Next, [socket, end, started]) => next(socket, end, started, stop),
+        (Net::Head, [socket, started]) => head(socket, started, stop),
         (Net::Within, [socket, seconds]) => within(socket, seconds),
         (Net::Listen, [host, port]) => listen(&host_of(host)?, port_of(port)?, &Wait::of(stop, None), reach),
         (Net::Accept, [listener]) => accept(listener, stop),
-        (Net::Read, [socket, count]) => read(socket, count, stop),
-        (Net::Write, [socket, data]) => write(socket, data, stop).map(|()| data.clone()),
-        (Net::Line, [socket, end]) => line(socket, end, stop),
+        (Net::Read, [socket, count, started]) => read(socket, count, started, stop),
+        (Net::Write, [socket, data, started]) => write(socket, Holds::Socket, data, started, stop),
+        (Net::Line, [socket, end, started]) => line(socket, end, started, stop),
         (Net::Udp, [host, port]) => udp(&host_of(host)?, port_of(port)?, &Wait::of(stop, None), reach),
         (Net::Send, [udp, data, host, port]) => {
             send(udp, data, (&host_of(host)?, port_of(port)?), stop, reach).map(|()| data.clone())
@@ -317,9 +347,12 @@ pub(crate) fn compute(
         (Net::Peer, [socket]) => address(opened(socket, Some(Holds::Socket))?.0.peer, symbols),
         (Net::Lookup, [host]) => lookup(&host_of(host)?, &Wait::of(stop, None), reach),
         (Net::Tls, [socket]) => tls(socket, stop).map(|()| socket.clone()),
-        (Net::WebsocketConnect, [url]) => websocket::connect(url, stop, reach),
-        (Net::WebsocketSend, [socket, data]) => websocket::send(socket, data, stop),
-        (Net::WebsocketReceive, [socket]) => websocket::receive(socket, stop),
+        (Net::WebsocketUrl, [url]) => websocket::url(url),
+        (Net::WebsocketOpen, [socket, url]) => websocket::open(socket, url),
+        (Net::WebsocketAccepted, [socket, started]) => websocket::accepted(socket, started, stop),
+        (Net::WebsocketFrame, [socket, data]) => websocket::frame(socket, data),
+        (Net::WebsocketWrite, [socket, frame, started]) => write(socket, Holds::Websocket, frame, started, stop),
+        (Net::WebsocketNext, [socket, started]) => websocket::next(socket, started, stop),
         (Net::Granted, [host, port]) => Ok(truth(reach.host(&host_of(host)?, Some(port_of(port)?)).is_ok())),
         _ => Err(Fault::ArgumentCount(culprit(name))),
     }
@@ -395,11 +428,11 @@ fn waited<T: Send + 'static>(
     loop {
         match receiver.recv_timeout(wait.tick()) {
             Ok(done) => return Ok(done),
-            Err(RecvTimeoutError::Timeout) => {
-                if let Some(over) = wait.pause()? {
-                    return Ok(Err(over));
-                }
-            }
+            Err(RecvTimeoutError::Timeout) => match wait.pause() {
+                Err(Broken::Io(over)) => return Ok(Err(over)),
+                Err(Broken::Fault(fault)) => return Err(fault),
+                _ => {}
+            },
             Err(RecvTimeoutError::Disconnected) => unreachable!("the waited work always sends"),
         }
     }
@@ -416,8 +449,9 @@ fn failed(what: String) -> impl FnOnce(io::Error) -> Fault {
 fn socket(stream: TcpStream) -> io::Result<Handle> {
     stream.set_read_timeout(Some(TICK))?;
     stream.set_write_timeout(Some(TICK))?;
-    let (local, peer) = (stream.local_addr(), stream.peer_addr());
-    Ok(Handle::made(Holds::Socket, local, peer, Open::Socket(Stream::Plain(stream), Buffer::new())))
+    let (local, peer) = (stream.local_addr().ok(), stream.peer_addr().ok());
+    let connection = Connection { stream: Stream::Plain(stream), kept: Vec::new() };
+    Ok(Handle::made(Holds::Socket, local, peer, Open::Socket(connection)))
 }
 
 fn connect(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
@@ -463,8 +497,7 @@ fn listen(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value
     let target = host.to_owned();
     let bound = waited(wait, move || TcpListener::bind((target.as_str(), port)).and_then(patient))?;
     let listener = bound.map_err(failed(format!("cannot listen on {}", place(host, port))))?;
-    let none = Err(io::ErrorKind::NotConnected.into());
-    Ok(Handle::made(Holds::Listener, listener.local_addr(), none, Open::Listener(listener)).value())
+    Ok(Handle::made(Holds::Listener, listener.local_addr().ok(), None, Open::Listener(listener)).value())
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -552,209 +585,255 @@ fn count_of(count: &Value) -> Result<usize, Fault> {
     usize::try_from(whole(count)?).ok().filter(|&count| count > 0).ok_or_else(|| Fault::CountBelowOne(culprit(count)))
 }
 
-fn filled(stream: &mut Stream, into: &mut Buffer, most: usize, wait: &Wait<'_>) -> io::Result<Result<usize, Fault>> {
-    let read = into.fill(most, |room| {
-        loop {
-            match wait.pause() {
-                Ok(None) => {}
-                Ok(Some(over)) => return Err(Err(over)),
-                Err(fault) => return Err(Ok(fault)),
+impl Connection {
+    fn limit(&self, within: Duration) -> io::Result<()> {
+        let tick = Some(within.clamp(Duration::from_millis(1), TICK));
+        self.stream.tcp().set_read_timeout(tick)?;
+        self.stream.tcp().set_write_timeout(tick)
+    }
+
+    fn more(&mut self, most: usize, wait: &Wait<'_>) -> Done<usize> {
+        let start = self.kept.len();
+        self.kept.resize(start + most, 0);
+        let read = loop {
+            if let Err(broken) = wait.pause() {
+                break Err(broken);
             }
-            match stream.read(room) {
+            match self.stream.read(&mut self.kept[start..]) {
                 Err(error) if waiting(&error) => {}
-                read => return read.map_err(Err),
+                read => break read.map_err(Broken::Io),
             }
-        }
-    });
-    read.map_or_else(|broken| broken.map(Err), |read| Ok(Ok(read)))
-}
-
-fn taken(stream: &mut Stream, kept: &mut Buffer, most: usize, wait: &Wait<'_>) -> io::Result<Result<Vec<u8>, Fault>> {
-    if !kept.is_empty() {
-        return Ok(Ok(kept.take(most.min(kept.len()))));
+        };
+        self.kept.truncate(start + read.as_ref().copied().unwrap_or_default());
+        read
     }
-    let mut read = Buffer::new();
-    Ok(filled(stream, &mut read, most, wait)?.map(|_| read.rest()))
-}
 
-enum Lined {
-    Line(Vec<u8>, usize),
-    Ended,
-    Past,
-}
-
-fn line_bytes(stream: &mut Stream, kept: &mut Buffer, wait: &Wait<'_>) -> io::Result<Result<Option<Vec<u8>>, Fault>> {
-    Ok(line_within(stream, kept, wait, usize::MAX)?.map(|lined| match lined {
-        Lined::Line(line, _) => Some(line),
-        Lined::Ended => None,
-        Lined::Past => unreachable!("no line passes usize::MAX bytes"),
-    }))
-}
-
-fn line_within(
-    stream: &mut Stream,
-    kept: &mut Buffer,
-    wait: &Wait<'_>,
-    most: usize,
-) -> io::Result<Result<Lined, Fault>> {
-    loop {
-        if let Some(end) = kept.line(most) {
-            return Ok(Ok(Lined::Line(unended(kept.take(end)), end)));
+    fn taken(&mut self, most: usize, wait: &Wait<'_>) -> Done<Vec<u8>> {
+        if self.kept.is_empty() {
+            self.more(most, wait)?;
         }
-        if kept.len() >= most {
-            return Ok(Ok(Lined::Past));
-        }
-        match filled(stream, kept, LINE, wait)? {
-            Ok(0) if kept.is_empty() => return Ok(Ok(Lined::Ended)),
-            Ok(0) => {
-                let line = kept.rest();
+        Ok(self.kept.drain(..most.min(self.kept.len())).collect())
+    }
+
+    fn line(&mut self, most: usize, part: &'static str, wait: &Wait<'_>) -> Done<Option<(Vec<u8>, usize)>> {
+        let mut searched = 0;
+        loop {
+            let end = self.kept.len().min(most);
+            if let Some(at) = self.kept[searched..end].iter().position(|&byte| byte == b'\n') {
+                let mut line: Vec<u8> = self.kept.drain(..=searched + at).collect();
                 let length = line.len();
-                return Ok(Ok(Lined::Line(line, length)));
+                line.pop();
+                line.pop_if(|last| *last == b'\r');
+                return Ok(Some((line, length)));
             }
-            Ok(_) => {}
-            Err(fault) => return Ok(Err(fault)),
+            if self.kept.len() >= most {
+                return Err(Broken::Past(part));
+            }
+            searched = end;
+            if self.more(LINE, wait)? == 0 {
+                let line = mem::take(&mut self.kept);
+                let length = line.len();
+                return Ok((length > 0).then_some((line, length)));
+            }
         }
     }
-}
 
-fn not_http(handle: &Handle, part: &str) -> Fault {
-    let what = if handle.host.is_some() { "not an HTTP response" } else { "not an HTTP request" };
-    Fault::Network(what.to_owned(), io::Error::new(io::ErrorKind::InvalidData, format!("{part} past 65,536 bytes")))
-}
+    fn head(&mut self, wait: &Wait<'_>) -> Done<Vec<Vec<u8>>> {
+        let (mut line, mut searched) = (0, 0);
+        let end = loop {
+            let within = &self.kept[..self.kept.len().min(HEAD)];
+            if let Some(at) = within[searched..].iter().position(|&byte| byte == b'\n') {
+                let end = searched + at + 1;
+                if matches!(&within[line..end], b"\n" | b"\r\n") {
+                    break end;
+                }
+                (line, searched) = (end, end);
+                continue;
+            }
+            if within.len() == HEAD {
+                return Err(Broken::Past("a head"));
+            }
+            searched = within.len();
+            if self.more(LINE, wait)? == 0 {
+                break self.kept.len();
+            }
+        };
+        let head: Vec<u8> = self.kept.drain(..end).collect();
+        let lines = head.split_inclusive(|&byte| byte == b'\n').map(|line| {
+            let line = line.strip_suffix(b"\n").unwrap_or(line);
+            line.strip_suffix(b"\r").unwrap_or(line).to_vec()
+        });
+        Ok(lines.take_while(|line| !line.is_empty()).collect())
+    }
 
-fn head(value: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
-    let (handle, mut open) = opened(value, Some(Holds::Socket))?;
-    let Some(Open::Socket(stream, kept)) = &mut *open else { unreachable!("a socket holds a stream") };
-    let wait = Wait::of(stop, handle.within.get());
-    let mut lines = Vec::new();
-    let mut left = HEAD;
-    loop {
-        match line_within(stream, kept, &wait, left).map_err(failed(format!("cannot read {}", culprit(value))))?? {
-            Lined::Line(line, _) if line.is_empty() => break,
-            Lined::Line(line, length) => {
-                left -= length;
-                match String::from_utf8(line) {
-                    Ok(text) => lines.push(Value::string(text)),
-                    Err(error) => return Err(Fault::NotText(culprit(bytes(&error.into_bytes())))),
+    fn body(&mut self, framing: &Cell<Framing>, wait: &Wait<'_>) -> Done<Option<Vec<u8>>> {
+        let early = || Broken::Io(io::Error::new(io::ErrorKind::UnexpectedEof, "the body ended early"));
+        loop {
+            match framing.get() {
+                Framing::Length(0) => return Ok(None),
+                Framing::Length(left) | Framing::Chunk(left) => {
+                    let read = self.taken(usize::try_from(left).unwrap_or(CHUNK).min(CHUNK), wait)?;
+                    if read.is_empty() {
+                        return Err(early());
+                    }
+                    let left = left - read.len() as u64;
+                    framing.set(match framing.get() {
+                        Framing::Chunk(_) if left == 0 => Framing::Ending,
+                        Framing::Chunk(_) => Framing::Chunk(left),
+                        _ => Framing::Length(left),
+                    });
+                    return Ok(Some(read));
+                }
+                Framing::Close => {
+                    let read = self.taken(CHUNK, wait)?;
+                    if !read.is_empty() {
+                        return Ok(Some(read));
+                    }
+                    framing.set(Framing::Length(0));
+                }
+                Framing::Size => {
+                    let (line, _) = self.line(HEAD, "a chunk size line", wait)?.ok_or_else(early)?;
+                    framing.set(match chunk_size(&line)? {
+                        0 => Framing::Trailers(HEAD),
+                        size => Framing::Chunk(size),
+                    });
+                }
+                Framing::Ending => {
+                    self.line(HEAD, "a line ending a chunk", wait)?.ok_or_else(early)?;
+                    framing.set(Framing::Size);
+                }
+                Framing::Trailers(left) => framing.set(match self.line(left, "trailers", wait)? {
+                    Some((trailer, length)) if !trailer.is_empty() => Framing::Trailers(left - length),
+                    _ => Framing::Length(0),
+                }),
+            }
+        }
+    }
+
+    fn send(&mut self, pieces: &[&[u8]], wait: &Wait<'_>) -> Done<()> {
+        for piece in pieces {
+            let mut left = *piece;
+            while !left.is_empty() {
+                wait.pause()?;
+                match self.stream.write(left) {
+                    Ok(0) => return Err(Broken::Io(io::ErrorKind::WriteZero.into())),
+                    Ok(wrote) => left = &left[wrote..],
+                    Err(error) if waiting(&error) => {}
+                    Err(error) => return Err(Broken::Io(error)),
                 }
             }
-            Lined::Ended => break,
-            Lined::Past => return Err(not_http(handle, "a head")),
+        }
+        loop {
+            wait.pause()?;
+            match self.stream.flush() {
+                Err(error) if waiting(&error) => {}
+                flushed => return flushed.map_err(Broken::Io),
+            }
         }
     }
-    Ok(Value::listed(lines))
 }
 
-fn read(value: &Value, count: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
-    let (handle, mut open) = opened(value, Some(Holds::Socket))?;
-    let count = count_of(count)?;
-    let Some(Open::Socket(stream, kept)) = &mut *open else { unreachable!("a socket holds a stream") };
-    let wait = Wait::of(stop, handle.within.get());
-    let read =
-        taken(stream, kept, count.min(CHUNK), &wait).map_err(failed(format!("cannot read {}", culprit(value))))??;
-    Ok(bytes(&read))
+fn chunk_size(line: &[u8]) -> io::Result<u64> {
+    let written = String::from_utf8_lossy(line);
+    let size = written.split(';').next().unwrap_or("").trim();
+    let hexadecimal = !size.is_empty() && size.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let size = u64::from_str_radix(size, 16).ok().filter(|_| hexadecimal).ok_or(size);
+    size.map_err(|size| io::Error::new(io::ErrorKind::InvalidData, format!("not a chunk size: {size}")))
 }
 
-fn line(value: &Value, end: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
-    let (handle, mut open) = opened(value, Some(Holds::Socket))?;
-    let Some(Open::Socket(stream, kept)) = &mut *open else { unreachable!("a socket holds a stream") };
-    let wait = Wait::of(stop, handle.within.get());
-    let line = line_bytes(stream, kept, &wait).map_err(failed(format!("cannot read {}", culprit(value))))??;
-    let Some(line) = line else { return Ok(end.clone()) };
-    match String::from_utf8(line) {
-        Ok(text) => Ok(Value::string(text)),
-        Err(error) => Err(Fault::NotText(culprit(bytes(&error.into_bytes())))),
+impl Open {
+    fn connection(&mut self) -> &mut Connection {
+        match self {
+            Self::Socket(connection) => connection,
+            Self::Websocket(websocket) => &mut websocket.connection,
+            Self::Listener(_) | Self::Udp(_) | Self::Reader(_) => unreachable!("only a socket holds a connection"),
+        }
     }
+}
+
+fn cannot(value: &Value, open: &Open, reads: bool) -> String {
+    let what = match open {
+        Open::Websocket(websocket) => match websocket.opening() {
+            Some(url) => return format!("cannot open a WebSocket to {url}"),
+            None if reads => "cannot receive on",
+            None => "cannot send on",
+        },
+        _ if reads => "cannot read",
+        _ => "cannot write",
+    };
+    format!("{what} {}", culprit(value))
+}
+
+fn connected(
+    (value, holds, reads): (&Value, Holds, bool),
+    started: &Value,
+    stop: &AtomicBool,
+    work: impl FnOnce(&Handle, &mut Open, &Wait<'_>) -> Done<Value>,
+) -> Result<Value, Fault> {
+    let (handle, mut open) = opened(value, Some(holds))?;
+    let started = Duration::from_nanos(u64::try_from(whole(started)?).unwrap_or_default());
+    let wait = Wait { stop, within: handle.within.get(), started: origin() + started };
+    let open = open.as_mut().expect("an open socket");
+    let (what, error) = match work(handle, open, &wait) {
+        Ok(done) => return Ok(done),
+        Err(Broken::Fault(fault)) => return Err(fault),
+        Err(Broken::Io(error)) => (cannot(value, open, reads), error),
+        Err(Broken::Past(part)) => {
+            let what = match open {
+                Open::Websocket(_) => cannot(value, open, reads),
+                _ if handle.host.is_some() => "not an HTTP response".to_owned(),
+                _ => "not an HTTP request".to_owned(),
+            };
+            (what, io::Error::new(io::ErrorKind::InvalidData, format!("{part} past 65,536 bytes")))
+        }
+    };
+    Err(Fault::Network(what, error))
+}
+
+fn received(
+    value: &Value,
+    started: &Value,
+    stop: &AtomicBool,
+    read: impl FnOnce(&Handle, &mut Connection, &Wait<'_>) -> Done<Value>,
+) -> Result<Value, Fault> {
+    connected((value, Holds::Socket, true), started, stop, |handle, open, wait| read(handle, open.connection(), wait))
+}
+
+fn head(value: &Value, started: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    received(value, started, stop, |_, connection, wait| {
+        let lines = connection.head(wait)?.into_iter().map(text);
+        Ok(Value::listed(lines.collect::<Result<Vec<_>, _>>()?))
+    })
+}
+
+fn read(value: &Value, count: &Value, started: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    received(value, started, stop, |_, connection, wait| {
+        Ok(vector(&connection.taken(count_of(count)?.min(CHUNK), wait)?))
+    })
+}
+
+fn line(value: &Value, end: &Value, started: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    received(value, started, stop, |_, connection, wait| match connection.line(usize::MAX, "a line", wait)? {
+        None => Ok(end.clone()),
+        Some((line, _)) => Ok(text(line)?),
+    })
 }
 
 fn frame(value: &Value, kind: &Value, length: &Value) -> Result<Value, Fault> {
     let (handle, _) = opened(value, Some(Holds::Socket))?;
     let framing = match kind {
         Value::Keyword(kind) if kind.name() == "length" => Framing::Length(u64::try_from(whole(length)?).unwrap_or(0)),
-        Value::Keyword(kind) if kind.name() == "chunked" => Framing::Chunked(0),
+        Value::Keyword(kind) if kind.name() == "chunked" => Framing::Size,
         _ => Framing::Close,
     };
     handle.framing.set(framing);
     Ok(Value::Empty)
 }
 
-fn next(value: &Value, end: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
-    let (handle, mut open) = opened(value, Some(Holds::Socket))?;
-    let Some(Open::Socket(stream, kept)) = &mut *open else { unreachable!("a socket holds a stream") };
-    let wait = Wait::of(stop, handle.within.get());
-    let cannot = || failed(format!("cannot read {}", culprit(value)));
-    let early = || cannot()(io::Error::new(io::ErrorKind::UnexpectedEof, "the body ended early"));
-    loop {
-        match handle.framing.get() {
-            Framing::Ended | Framing::Length(0) => {
-                handle.framing.set(Framing::Ended);
-                return Ok(end.clone());
-            }
-            Framing::Length(left) => {
-                let read = taken(stream, kept, usize::try_from(left).unwrap_or(CHUNK).min(CHUNK), &wait)
-                    .map_err(cannot())??;
-                if read.is_empty() {
-                    return Err(early());
-                }
-                handle.framing.set(Framing::Length(left - read.len() as u64));
-                return Ok(bytes(&read));
-            }
-            Framing::Close => {
-                let read = taken(stream, kept, CHUNK, &wait).map_err(cannot())??;
-                if read.is_empty() {
-                    handle.framing.set(Framing::Ended);
-                    return Ok(end.clone());
-                }
-                return Ok(bytes(&read));
-            }
-            Framing::Chunked(0) => {
-                let line = match line_within(stream, kept, &wait, HEAD).map_err(cannot())?? {
-                    Lined::Line(line, _) => line,
-                    Lined::Ended => return Err(early()),
-                    Lined::Past => return Err(not_http(handle, "a chunk size line")),
-                };
-                let written = String::from_utf8_lossy(&line);
-                let size = written.split(';').next().unwrap_or("").trim();
-                let hexadecimal = !size.is_empty() && size.bytes().all(|byte| byte.is_ascii_hexdigit());
-                let Some(size) = u64::from_str_radix(size, 16).ok().filter(|_| hexadecimal) else {
-                    return Err(cannot()(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        format!("not a chunk size: {size}"),
-                    )));
-                };
-                if size == 0 {
-                    let mut left = HEAD;
-                    loop {
-                        match line_within(stream, kept, &wait, left).map_err(cannot())?? {
-                            Lined::Line(trailer, length) if !trailer.is_empty() => left -= length,
-                            Lined::Line(..) | Lined::Ended => break,
-                            Lined::Past => return Err(not_http(handle, "trailers")),
-                        }
-                    }
-                    handle.framing.set(Framing::Ended);
-                    return Ok(end.clone());
-                }
-                handle.framing.set(Framing::Chunked(size));
-            }
-            Framing::Chunked(left) => {
-                let read = taken(stream, kept, usize::try_from(left).unwrap_or(CHUNK).min(CHUNK), &wait)
-                    .map_err(cannot())??;
-                if read.is_empty() {
-                    return Err(early());
-                }
-                let left = left - read.len() as u64;
-                if left == 0 {
-                    match line_within(stream, kept, &wait, HEAD).map_err(cannot())?? {
-                        Lined::Line(..) => {}
-                        Lined::Ended => return Err(early()),
-                        Lined::Past => return Err(not_http(handle, "a line ending a chunk")),
-                    }
-                }
-                handle.framing.set(Framing::Chunked(left));
-                return Ok(bytes(&read));
-            }
-        }
-    }
+fn next(value: &Value, end: &Value, started: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    received(value, started, stop, |handle, connection, wait| {
+        Ok(connection.body(&handle.framing, wait)?.map_or_else(|| end.clone(), |read| vector(&read)))
+    })
 }
 
 fn within(value: &Value, seconds: &Value) -> Result<Value, Fault> {
@@ -765,69 +844,27 @@ fn within(value: &Value, seconds: &Value) -> Result<Value, Fault> {
     Ok(Value::Empty)
 }
 
-fn chunk(value: &Value, data: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
-    let length: usize = data_of(data)?.pieces().iter().map(|piece| piece.len()).sum();
-    if length > 0 {
-        write(value, &Value::string(format!("{length:x}\r\n")), stop)?;
-        write(value, data, stop)?;
-        write(value, &Value::string("\r\n".to_owned()), stop)?;
-    }
-    Ok(data.clone())
-}
-
-fn write(value: &Value, data: &Value, stop: &AtomicBool) -> Result<(), Fault> {
-    let (handle, mut open) = opened(value, Some(Holds::Socket))?;
-    let held = data_of(data)?;
-    let pieces = held.pieces();
-    let Some(Open::Socket(stream, _)) = &mut *open else { unreachable!("a socket holds a stream") };
-    let wait = Wait::of(stop, handle.within.get());
-    sent(stream, &pieces, &wait).map_err(failed(format!("cannot write {}", culprit(value))))?
-}
-
-fn sent(stream: &mut Stream, pieces: &[&[u8]], wait: &Wait<'_>) -> io::Result<Result<(), Fault>> {
-    for piece in pieces {
-        let mut left = *piece;
-        while !left.is_empty() {
-            match wait.pause() {
-                Ok(None) => {}
-                Ok(Some(over)) => return Err(over),
-                Err(fault) => return Ok(Err(fault)),
-            }
-            match stream.write(left) {
-                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                Ok(wrote) => left = &left[wrote..],
-                Err(error) if waiting(&error) => {}
-                Err(error) => return Err(error),
-            }
-        }
-    }
-    loop {
-        match wait.pause() {
-            Ok(None) => {}
-            Ok(Some(over)) => return Err(over),
-            Err(fault) => return Ok(Err(fault)),
-        }
-        match stream.flush() {
-            Ok(()) => return Ok(Ok(())),
-            Err(error) if waiting(&error) => {}
-            Err(error) => return Err(error),
-        }
-    }
+fn write(value: &Value, holds: Holds, data: &Value, started: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    connected((value, holds, false), started, stop, |_, open, wait| {
+        open.connection().send(&data_of(data)?.pieces(), wait)?;
+        Ok(data.clone())
+    })
 }
 
 fn tls(value: &Value, stop: &AtomicBool) -> Result<(), Fault> {
     let (handle, mut open) = opened(value, Some(Holds::Socket))?;
     let Some(host) = handle.host.clone() else { return Err(Fault::NotNamed(culprit(value))) };
-    if !matches!(&*open, Some(Open::Socket(Stream::Plain(_), _))) {
+    let Some(Open::Socket(Connection { stream: Stream::Plain(stream), kept })) =
+        open.take_if(|open| matches!(open, Open::Socket(Connection { stream: Stream::Plain(_), .. })))
+    else {
         return Err(Fault::Encrypted(culprit(value)));
-    }
-    let Some(Open::Socket(Stream::Plain(stream), kept)) = open.take() else { unreachable!("a plain socket is open") };
+    };
     let secured = secured(stream, &host, &kept, &Wait::of(stop, handle.within.get()))?;
     let secured = secured.map_err(failed(format!(
         "cannot start TLS with {}",
         place(&host, handle.peer.map_or(0, |peer| peer.port()))
     )))?;
-    *open = Some(Open::Socket(secured, Buffer::new()));
+    *open = Some(Open::Socket(Connection { stream: secured, kept: Vec::new() }));
     Ok(())
 }
 
@@ -854,8 +891,10 @@ fn secured(mut stream: TcpStream, host: &str, kept: &[u8], wait: &Wait<'_>) -> R
         }
     }
     while connection.is_handshaking() {
-        if let Some(over) = wait.pause()? {
-            return Ok(Err(over));
+        match wait.pause() {
+            Err(Broken::Io(over)) => return Ok(Err(over)),
+            Err(Broken::Fault(fault)) => return Err(fault),
+            _ => {}
         }
         match stepped(&mut connection, &mut stream) {
             Ok(0) => return Ok(Err(io::ErrorKind::UnexpectedEof.into())),
@@ -882,13 +921,12 @@ fn udp(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, F
         Ok(socket)
     })?;
     let socket = bound.map_err(failed(format!("cannot bind {}", place(host, port))))?;
-    let none = Err(io::ErrorKind::NotConnected.into());
-    Ok(Handle::made(Holds::Udp, socket.local_addr(), none, Open::Udp(socket)).value())
+    Ok(Handle::made(Holds::Udp, socket.local_addr().ok(), None, Open::Udp(socket)).value())
 }
 
 fn send(value: &Value, data: &Value, (host, port): (&str, u16), stop: &AtomicBool, reach: &Reach) -> Result<(), Fault> {
     let (handle, open) = opened(value, Some(Holds::Udp))?;
-    let bytes: Vec<u8> = data_of(data)?.pieces().concat();
+    let data = bytes(data)?;
     let Some(Open::Udp(socket)) = &*open else { unreachable!("a udp handle holds a socket") };
     let cannot = || failed(format!("cannot send to {}", place(host, port)));
     reach.host(host, Some(port)).map_err(cannot())?;
@@ -900,7 +938,7 @@ fn send(value: &Value, data: &Value, (host, port): (&str, u16), stop: &AtomicBoo
     let Some(address) = addresses.iter().find(|address| Some(address.is_ipv4()) == family).or(addresses.first()) else {
         return Err(cannot()(io::ErrorKind::NotFound.into()));
     };
-    socket.send_to(&bytes, address).map(drop).map_err(cannot())
+    socket.send_to(&data, address).map(drop).map_err(cannot())
 }
 
 fn receive(value: &Value, count: &Value, symbols: &mut Symbols, stop: &AtomicBool) -> Result<Value, Fault> {
@@ -912,7 +950,7 @@ fn receive(value: &Value, count: &Value, symbols: &mut Symbols, stop: &AtomicBoo
         match socket.recv_from(&mut packet) {
             Ok((read, from)) => {
                 packet.truncate(read.min(count));
-                let data = (Value::Keyword(symbols.keyword("data")), bytes(&packet));
+                let data = (Value::Keyword(symbols.keyword("data")), vector(&packet));
                 return table([data].into_iter().chain(parts(from, symbols)));
             }
             Err(error) if waiting(&error) => stopped(stop)?,
@@ -954,8 +992,4 @@ fn lookup(host: &str, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
         }
     }
     Ok(Value::listed(addresses.into_iter().map(Value::string)))
-}
-
-fn bytes(bytes: &[u8]) -> Value {
-    Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), bytes))
 }

@@ -1,0 +1,25 @@
+(export connect send receive)
+
+(fn connect (url)
+  (let (((encrypted host port) (inner websocket-url url))
+        (socket (inner net-connect host port)))
+    (if encrypted (inner net-tls socket) ())
+    (let (((websocket request) (inner websocket-open socket url)))
+      (written websocket request)
+      (inner websocket-accepted websocket (inner net-started))
+      websocket)))
+
+(fn written (websocket frame)
+  (inner websocket-write websocket frame (inner net-started)))
+
+(fn send (websocket data)
+  (written websocket (inner websocket-frame websocket data))
+  data)
+
+(fn receive (websocket)
+  (let ((got (inner websocket-next websocket (inner net-started))))
+    (if (list? got)
+        (let (((frame last) got))
+          (if last (try (written websocket frame) (fn (e kind) ())) (written websocket frame))
+          (receive websocket))
+        got)))

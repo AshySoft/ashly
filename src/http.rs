@@ -1,27 +1,21 @@
 use std::fmt::Write as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::buffer::{Buffer, unended};
+use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
-use crate::gathered::Next;
 use crate::printer::culprit;
 use crate::stepping::items;
 use crate::value::{Symbol, Value};
-use crate::vector::{Element, Item, Vector};
 use crate::writing::data_of;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Http {
     Text,
+    Line,
     Length,
     Target,
     Date,
-}
-
-#[derive(Default)]
-pub(crate) struct Lines {
-    held: Buffer,
-    ended: bool,
+    Chunk,
 }
 
 impl Http {
@@ -37,12 +31,14 @@ impl Http {
 pub(crate) fn compute(http: Http, name: &Symbol, arguments: &[Value]) -> Result<Value, Fault> {
     match (http, arguments) {
         (Http::Text, [chunks]) => text(joined(chunks)?),
+        (Http::Line, [chunks]) => line(chunks),
         (Http::Length, [data]) => {
             let length: usize = data_of(data)?.pieces().iter().map(|piece| piece.len()).sum();
             Ok(Value::Integer(i64::try_from(length).unwrap_or(i64::MAX)))
         }
         (Http::Target, [path, query]) => Ok(target(path, query)),
         (Http::Date, []) => Ok(Value::string(date(SystemTime::now()))),
+        (Http::Chunk, [data]) => chunk(data),
         _ => Err(Fault::ArgumentCount(culprit(name))),
     }
 }
@@ -57,31 +53,27 @@ fn joined(chunks: &Value) -> Result<Vec<u8>, Fault> {
     Ok(bytes)
 }
 
-fn text(bytes: Vec<u8>) -> Result<Value, Fault> {
-    match String::from_utf8(bytes) {
-        Ok(text) => Ok(Value::string(text)),
-        Err(error) => {
-            let bytes = Vector::of_bytes(&Item::Number(Element::Uint8), &error.into_bytes());
-            Err(Fault::NotText(culprit(Value::vector(bytes))))
-        }
+fn line(chunks: &Value) -> Result<Value, Fault> {
+    let bytes = joined(chunks)?;
+    let Some(at) = bytes.iter().position(|&byte| byte == b'\n') else { return Ok(Value::False) };
+    let mut line = bytes[..at].to_vec();
+    line.pop_if(|last| *last == b'\r');
+    let rest = &bytes[at + 1..];
+    let mut parts = vec![text(line)?];
+    if !rest.is_empty() {
+        parts.push(vector(rest));
     }
+    Ok(Value::listed(parts))
 }
 
-impl Lines {
-    pub(crate) fn next(&mut self) -> Result<Next, Fault> {
-        let end = match self.held.line(usize::MAX) {
-            Some(end) => end,
-            None if !self.ended => return Ok(Next::Need),
-            None if self.held.is_empty() => return Ok(Next::End),
-            None => self.held.len(),
-        };
-        Ok(Next::Value(text(unended(self.held.take(end)))?))
+fn chunk(data: &Value) -> Result<Value, Fault> {
+    if data.is_list() {
+        return Ok(Value::string("0\r\n\r\n".to_owned()));
     }
-
-    pub(crate) fn feed(&mut self, chunk: &Value, end: &Value) -> Result<(), Fault> {
-        self.ended = self.held.feed(chunk, end)?;
-        Ok(())
-    }
+    let data = bytes(data)?;
+    let framed =
+        if data.is_empty() { data } else { [format!("{:x}\r\n", data.len()).as_bytes(), &data, b"\r\n"].concat() };
+    Ok(vector(&framed))
 }
 
 fn target(path: &Value, query: &Value) -> Value {

@@ -746,6 +746,7 @@ pub(crate) const fn is_core(source: u32) -> bool {
             | REGEX
             | NET
             | HTTP
+            | WEBSOCKET
             | PROCESS
             | PROPERTY
             | JSON
