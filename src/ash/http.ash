@@ -160,24 +160,30 @@
 
 (fn lines (response)
   (let ((body (get response :body))
-        (pending ())
+        (held ())
+        (chunk "")
         (ended false))
     (stream (fn (end)
               (block found
                 (while true
-                  (let ((split (inner bytes-line pending)))
+                  (let ((split (inner bytes-line held chunk)))
                     (if split
-                        (begin (set pending (rest split)) (return found (first split)))
-                        ended
-                        (if (empty? pending)
-                            (return found end)
-                            (let ((last (inner bytes-text pending)))
-                              (set pending ())
-                              (return found last)))
-                        (let ((chunk (call body end)))
-                          (if (= chunk end)
-                              (set ended true)
-                              (set pending (append pending chunk))))))))))))
+                        (begin
+                          (set held ()
+                               chunk (nth split 1))
+                          (return found (first split)))
+                        (empty? chunk)
+                        ()
+                        (set held (cons chunk held)
+                             chunk ""))
+                    (if (not ended)
+                        (let ((more (call body end)))
+                          (if (= more end) (set ended true) (set chunk more)))
+                        (empty? held)
+                        (return found end)
+                        (let ((last (inner bytes-text (reverse held))))
+                          (set held ())
+                          (return found last))))))))))
 
 (const reasons
        {100 "Continue"

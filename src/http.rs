@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
 use crate::printer::culprit;
-use crate::stepping::items;
+use crate::stepping::{Stopped, items};
 use crate::value::{Symbol, Value};
 use crate::writing::data_of;
 
@@ -21,7 +21,7 @@ pub(crate) enum Http {
 impl Http {
     pub(crate) fn arity(self) -> (usize, Option<usize>) {
         match self {
-            Self::Target => (2, Some(2)),
+            Self::Target | Self::Line => (2, Some(2)),
             Self::Date => (0, Some(0)),
             _ => (1, Some(1)),
         }
@@ -30,8 +30,8 @@ impl Http {
 
 pub(crate) fn compute(http: Http, name: &Symbol, arguments: &[Value]) -> Result<Value, Fault> {
     match (http, arguments) {
-        (Http::Text, [chunks]) => text(joined(chunks)?),
-        (Http::Line, [chunks]) => line(chunks),
+        (Http::Text, [chunks]) => text(joined(items(chunks))?),
+        (Http::Line, [held, chunk]) => line(held, chunk),
         (Http::Length, [data]) => {
             let length: usize = data_of(data)?.pieces().iter().map(|piece| piece.len()).sum();
             Ok(Value::Integer(i64::try_from(length).unwrap_or(i64::MAX)))
@@ -43,9 +43,9 @@ pub(crate) fn compute(http: Http, name: &Symbol, arguments: &[Value]) -> Result<
     }
 }
 
-fn joined(chunks: &Value) -> Result<Vec<u8>, Fault> {
+fn joined<'a>(chunks: impl Iterator<Item = Result<&'a Value, Stopped>>) -> Result<Vec<u8>, Fault> {
     let mut bytes = Vec::new();
-    for chunk in items(chunks) {
+    for chunk in chunks {
         for piece in data_of(chunk?)?.pieces() {
             bytes.extend_from_slice(piece);
         }
@@ -53,17 +53,14 @@ fn joined(chunks: &Value) -> Result<Vec<u8>, Fault> {
     Ok(bytes)
 }
 
-fn line(chunks: &Value) -> Result<Value, Fault> {
-    let bytes = joined(chunks)?;
-    let Some(at) = bytes.iter().position(|&byte| byte == b'\n') else { return Ok(Value::False) };
-    let mut line = bytes[..at].to_vec();
+fn line(held: &Value, chunk: &Value) -> Result<Value, Fault> {
+    let chunk = bytes(chunk)?;
+    let Some(at) = chunk.iter().position(|&byte| byte == b'\n') else { return Ok(Value::False) };
+    let held = items(held).collect::<Result<Vec<_>, _>>()?;
+    let mut line = joined(held.into_iter().rev().map(Ok))?;
+    line.extend_from_slice(&chunk[..at]);
     line.pop_if(|last| *last == b'\r');
-    let rest = &bytes[at + 1..];
-    let mut parts = vec![text(line)?];
-    if !rest.is_empty() {
-        parts.push(vector(rest));
-    }
-    Ok(Value::listed(parts))
+    Ok(Value::listed([text(line)?, vector(&chunk[at + 1..])]))
 }
 
 fn chunk(data: &Value) -> Result<Value, Fault> {
@@ -133,7 +130,8 @@ fn date(now: SystemTime) -> String {
 mod tests {
     use std::time::{Duration, UNIX_EPOCH};
 
-    use super::date;
+    use super::{date, line};
+    use crate::value::Value;
 
     #[test]
     fn a_date_is_written_as_http_writes_one() {
@@ -141,5 +139,16 @@ mod tests {
         assert_eq!(date(UNIX_EPOCH + Duration::from_secs(784_111_777)), "Sun, 06 Nov 1994 08:49:37 GMT");
         assert_eq!(date(UNIX_EPOCH + Duration::from_hours(264_384)), "Tue, 29 Feb 2000 00:00:00 GMT");
         assert_eq!(date(UNIX_EPOCH + Duration::from_hours(499_008)), "Sat, 05 Dec 2026 00:00:00 GMT");
+    }
+
+    #[test]
+    fn a_line_is_searched_for_in_the_newest_chunk_alone() {
+        let found = |held: &[&str], chunk: &str| {
+            let held = Value::listed(held.iter().map(|&one| Value::string(one.to_owned())));
+            line(&held, &Value::string(chunk.to_owned())).unwrap().to_string()
+        };
+        assert_eq!(found(&["on", "held\n"], "ly\r\nnext\n"), "(\"held\nonly\" [110 101 120 116 10])");
+        assert_eq!(found(&["held\n"], "more"), "false");
+        assert_eq!(found(&["line\r"], "\nnext"), "(\"line\" [110 101 120 116])");
     }
 }
