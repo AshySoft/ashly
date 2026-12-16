@@ -110,6 +110,7 @@ fn data_that_is_not_valid_is_refused() {
         ("(gzip:decompress (vector :uint8 1 2 3))", "gzip"),
         (&format!("(gzip:decompress (slice {GZIP} :from 0 :to 30))") as &str, "gzip"),
         (&format!("(gzip:decompress (append {GZIP} 0))"), "gzip"),
+        (&format!("(gzip:decompress (append {GZIP} (slice {GZIP} :from 0 :to 15)...))"), "gzip"),
         (&format!("(gzip:decompress (put {GZIP} 30 0))"), "gzip"),
         (&format!("(zlib:decompress (put {ZLIB} 13 0))"), "zlib"),
         (&format!("(zlib:decompress (append {ZLIB} 0))"), "zlib"),

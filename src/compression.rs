@@ -41,6 +41,7 @@ pub(crate) enum Encoder {
 
 enum Phase {
     Start,
+    Header(u8),
     Inflate(Box<Inflater>),
     Trailer,
     Zstd(Box<FrameDecoder>, bool),
@@ -247,6 +248,7 @@ impl Decoder {
     fn step(&mut self) -> Result<bool, Fault> {
         match &mut self.phase {
             Phase::Start => self.start(),
+            Phase::Header(_) => Ok(self.header()),
             Phase::Inflate(_) => self.inflate(),
             Phase::Trailer => self.trailer(),
             Phase::Zstd(..) => self.zstd(),
@@ -277,47 +279,47 @@ impl Decoder {
             Format::Deflate => self.phase = Phase::Inflate(Inflater::new(false)),
             Format::Zlib => self.phase = Phase::Inflate(Inflater::new(true)),
             Format::Gzip => {
-                let Some(length) = self.header()? else { return Ok(false) };
-                self.input.pass(length);
+                let input = &self.input;
+                if (input.len() >= 2 && input[..2] != [0x1f, 0x8b])
+                    || (input.len() >= 4 && (input[2] != 8 || input[3] & 0xe0 != 0))
+                {
+                    return Err(self.bad());
+                }
+                if input.len() < 10 {
+                    return Ok(false);
+                }
+                self.phase = Phase::Header(input[3]);
+                self.input.pass(10);
                 (self.crc, self.size) = (crc32fast::Hasher::new(), 0);
-                self.phase = Phase::Inflate(Inflater::new(false));
             }
             Format::Zstd => return self.frame(),
         }
         Ok(true)
     }
 
-    fn header(&self) -> Result<Option<usize>, Fault> {
-        let input = &self.input;
-        let short = |at: usize| at > input.len();
-        if (input.len() >= 2 && input[..2] != [0x1f, 0x8b])
-            || (input.len() >= 4 && (input[2] != 8 || input[3] & 0xe0 != 0))
-        {
-            return Err(self.bad());
-        }
-        if short(10) {
-            return Ok(None);
-        }
-        let flags = input[3];
-        let mut at = 10;
-        if flags & 4 != 0 {
-            if short(at + 2) {
-                return Ok(None);
+    fn header(&mut self) -> bool {
+        let Phase::Header(flags) = &mut self.phase else { unreachable!("reading a header") };
+        let Some(field) = [4, 8, 16, 2].into_iter().find(|field| *flags & field != 0) else {
+            self.phase = Phase::Inflate(Inflater::new(false));
+            return true;
+        };
+        let length = match field {
+            4 => 2 + self.input.first_chunk().map_or(0, |&length| usize::from(u16::from_le_bytes(length))),
+            2 => 2,
+            _ => {
+                let Some(zero) = self.input.iter().position(|&byte| byte == 0) else {
+                    self.input.pass(self.input.len());
+                    return false;
+                };
+                zero + 1
             }
-            at += 2 + usize::from(u16::from_le_bytes([input[at], input[at + 1]]));
+        };
+        let whole = length <= self.input.len();
+        if whole {
+            *flags &= !field;
+            self.input.pass(length);
         }
-        for flag in [8, 16] {
-            if flags & flag != 0 {
-                match input.get(at..).and_then(|rest| rest.iter().position(|&byte| byte == 0)) {
-                    Some(zero) => at += zero + 1,
-                    None => return Ok(None),
-                }
-            }
-        }
-        if flags & 2 != 0 {
-            at += 2;
-        }
-        Ok((!short(at)).then_some(at))
+        whole
     }
 
     fn inflate(&mut self) -> Result<bool, Fault> {
@@ -437,7 +439,7 @@ fn block(input: &[u8]) -> Result<Option<(usize, bool)>, Fault> {
 #[cfg(test)]
 mod tests {
     use super::{Decoder, Next, bytes};
-    use crate::value::Value;
+    use crate::value::{Symbols, Value};
 
     #[test]
     fn a_zstd_frame_is_decoded_a_block_at_a_time_as_its_pieces_are_asked_for() {
@@ -451,5 +453,21 @@ mod tests {
         decoder.feed(&bytes(&frame), &Value::Empty).expect("bytes are fed");
         assert!(matches!(decoder.next(), Ok(Next::Value(_))));
         assert!(decoder.input.len() > 35_000, "{}", decoder.input.len());
+    }
+
+    #[test]
+    fn a_gzip_headers_fields_are_passed_as_they_arrive() {
+        let mut decoder = Decoder::new(&Value::Keyword(Symbols::default().keyword("gzip")));
+        let fields = b"\x1f\x8b\x08\x1e\0\0\0\0\0\xff\x04\0more the name\0the comment\0hc";
+        for &byte in fields {
+            decoder.feed(&bytes(&[byte]), &Value::Empty).expect("bytes are fed");
+            assert!(matches!(decoder.next(), Ok(Next::Need)));
+            assert!(decoder.input.len() < 10, "{}", decoder.input.len());
+        }
+        assert_eq!(decoder.input.len(), 0);
+        let data = b"\x4b\xcd\x49\x53\xc8\xce\xcc\x4b\x07\0\x1b\xa6\xda\x2d\x08\0\0\0";
+        decoder.feed(&bytes(data), &Value::Empty).expect("bytes are fed");
+        let Ok(Next::Value(told)) = decoder.next() else { panic!("the data follows its header") };
+        assert_eq!(told.to_string(), bytes(b"elf king").to_string());
     }
 }
