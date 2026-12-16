@@ -10,7 +10,12 @@ use crate::output;
 const PIECE: usize = 65_536;
 const PAUSE: Duration = Duration::from_millis(100);
 
-static PENDING: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static PENDING: Mutex<Pending> = Mutex::new(Pending { bytes: Vec::new(), searched: 0 });
+
+struct Pending {
+    bytes: Vec<u8>,
+    searched: usize,
+}
 
 pub(crate) struct StandardInput(pub(crate) Option<Arc<AtomicBool>>);
 
@@ -35,30 +40,45 @@ impl StandardInput {
 impl Input for StandardInput {
     fn line(&mut self, into: &mut Vec<u8>) -> io::Result<usize> {
         output::settle();
-        let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut searched = 0;
-        loop {
-            if let Some(at) = pending[searched..].iter().position(|&byte| byte == b'\n') {
-                into.extend(pending.drain(..=searched + at));
-                return Ok(searched + at + 1);
-            }
-            searched = pending.len();
-            if self.filled(&mut pending)? == 0 {
-                into.append(&mut pending);
-                return Ok(searched);
-            }
-        }
+        PENDING.lock().unwrap_or_else(PoisonError::into_inner).line(into, |pending| self.filled(pending))
     }
 
     fn rest(&mut self, into: &mut Vec<u8>) -> io::Result<usize> {
         output::settle();
-        let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
-        let start = into.len();
-        into.append(&mut pending);
-        while self.filled(&mut pending)? > 0 {
-            into.append(&mut pending);
+        PENDING.lock().unwrap_or_else(PoisonError::into_inner).rest(into, |pending| self.filled(pending))
+    }
+}
+
+impl Pending {
+    fn line(
+        &mut self,
+        into: &mut Vec<u8>,
+        mut filled: impl FnMut(&mut Vec<u8>) -> io::Result<usize>,
+    ) -> io::Result<usize> {
+        loop {
+            if let Some(at) = self.bytes[self.searched..].iter().position(|&byte| byte == b'\n') {
+                return Ok(self.taken(into, self.searched + at + 1));
+            }
+            self.searched = self.bytes.len();
+            if filled(&mut self.bytes)? == 0 {
+                return Ok(self.taken(into, self.bytes.len()));
+            }
         }
-        Ok(into.len() - start)
+    }
+
+    fn rest(
+        &mut self,
+        into: &mut Vec<u8>,
+        mut filled: impl FnMut(&mut Vec<u8>) -> io::Result<usize>,
+    ) -> io::Result<usize> {
+        while filled(&mut self.bytes)? > 0 {}
+        Ok(self.taken(into, self.bytes.len()))
+    }
+
+    fn taken(&mut self, into: &mut Vec<u8>, count: usize) -> usize {
+        self.searched = 0;
+        into.extend(self.bytes.drain(..count));
+        count
     }
 }
 
@@ -238,7 +258,39 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use super::{system, waited};
+    use super::{Pending, stopped, system, waited};
+
+    #[test]
+    fn a_line_a_stop_cut_short_is_searched_on_from_where_it_ran_out() {
+        let mut pending = Pending { bytes: b"past".to_vec(), searched: 0 };
+        let mut line = Vec::new();
+        assert!(pending.line(&mut line, |_| Err(stopped())).is_err());
+        pending.bytes[0] = b'\n';
+        let more = |bytes: &mut Vec<u8>| {
+            bytes.extend(b" it\nnext");
+            Ok(8)
+        };
+        assert_eq!(pending.line(&mut line, more).unwrap(), 8);
+        assert_eq!(pending.line(&mut line, |_| Ok(0)).unwrap(), 4);
+        assert_eq!(pending.line(&mut line, |_| Ok(0)).unwrap(), 0);
+        assert_eq!(line, b"\nast it\nnext");
+    }
+
+    #[test]
+    fn the_rest_a_stop_cut_short_is_whole_once_asked_for_again() {
+        let mut pending = Pending { bytes: b"one".to_vec(), searched: 3 };
+        let mut rest = Vec::new();
+        let mut reads = [Ok(&b" two"[..]), Err(stopped()), Ok(b" three"), Ok(b"")].into_iter();
+        let mut filled = |bytes: &mut Vec<u8>| {
+            let read = reads.next().unwrap()?;
+            bytes.extend(read);
+            Ok(read.len())
+        };
+        assert!(pending.rest(&mut rest, &mut filled).is_err());
+        assert_eq!(pending.rest(&mut rest, &mut filled).unwrap(), 13);
+        assert_eq!(rest, b"one two three");
+        assert_eq!((pending.bytes, pending.searched), (Vec::new(), 0));
+    }
 
     #[test]
     fn an_open_pipe_holding_nothing_is_not_ready() {
