@@ -279,6 +279,17 @@ fn each_ticket_is_offered_once_the_newest_first_and_eight_live_ones_are_kept_for
 }
 
 #[test]
+fn a_ticket_too_long_to_leave_a_hello_room_is_not_kept() {
+    let text = "(give \"localhost\" (fill :uint8 32_769) 60)
+                (give \"localhost\" (fill :uint8 32_768) 60)
+                (map (fn (_)
+                       (let ((ticket (get (begun \"localhost\") :ticket)))
+                         (if ticket (length (get ticket :identity)) ticket)))
+                     (range 1 2))";
+    assert_eq!(Door::ticketing().inside(text), "(32_768 false)");
+}
+
+#[test]
 fn a_ticket_past_its_lifetime_or_seven_days_is_dropped() {
     const WEEK: u32 = 604_800;
     let mut door = Door::ticketing();

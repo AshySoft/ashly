@@ -696,7 +696,9 @@
     (extensions-in read)
     (finish read)
     (if (empty? identity) (refuse :decode-error "an empty ticket") ())
-    (remember server :tickets (take (filter 'live? tickets) 8))
+    (if (> (length identity) 32_768)
+        ()
+        (remember server :tickets (take (filter 'live? tickets) 8)))
     session))
 
 (fn rekeyed (session asks)
