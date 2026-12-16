@@ -167,7 +167,7 @@ impl Dice {
         &from[self.below(from.len())]
     }
 
-    fn spoil(&mut self, data: &mut Vec<u8>) {
+    pub(super) fn spoil(&mut self, data: &mut Vec<u8>) {
         let at = self.below(data.len());
         match self.below(4) {
             0 => data.truncate(at),
@@ -657,9 +657,13 @@ impl Door {
 
 const CASES: u64 = 600;
 
+pub(super) fn first_seed() -> u64 {
+    std::env::var("ASHLY_TEST_SEED").map_or(0, |seed| seed.parse().unwrap())
+}
+
 #[test]
 fn a_chain_is_trusted_or_refused_for_the_fault_rustls_webpki_names() {
-    let first = std::env::var("ASHLY_TEST_SEED").map_or(0, |seed| seed.parse().unwrap());
+    let first = first_seed();
     let threads = thread::available_parallelism().map_or(1, NonZero::get);
     let judged = |from: u64| {
         let mut door = Door::new(&[]);

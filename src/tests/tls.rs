@@ -28,6 +28,7 @@ use crate::error::{self, Position};
 use crate::modules::TLS;
 
 mod certificates;
+mod records;
 
 use certificates::{Certificate, Key, names};
 
@@ -130,6 +131,10 @@ impl Door {
         }
     }
 
+    fn octets(&mut self, text: &str) -> Vec<u8> {
+        unhex(self.inside(&format!("(inner hex-encode {text})")).trim_matches('"'))
+    }
+
     fn net(&mut self, text: &str) -> String {
         shown(self.0.load(text))
     }
@@ -179,6 +184,14 @@ impl Served {
 
     fn plain(&self) -> ServerConfig {
         self.config(aws_lc_rs::default_provider(), &TLS13, WebPkiClientVerifier::no_client_auth())
+    }
+
+    fn asking(&self) -> ServerConfig {
+        let mut store = RootCertStore::empty();
+        store.add(CertificateDer::from(self.roots[0].clone())).unwrap();
+        let provider = aws_lc_rs::default_provider();
+        let asking = WebPkiClientVerifier::builder_with_provider(Arc::new(store), Arc::new(provider.clone()));
+        self.config(provider, &TLS13, asking.allow_unauthenticated().build().unwrap())
     }
 }
 
@@ -247,24 +260,29 @@ fn the_handshake_takes_each_cipher_suite_and_either_key_exchange_group_and_is_re
 }
 
 #[test]
-fn the_group_a_server_chose_leads_the_next_hello_and_a_session_is_resumed_by_a_second_one() {
+fn the_group_a_server_chose_leads_the_next_hello_and_a_second_one_starts_a_session_or_resumes_one() {
     let served = Served::new(&Key::p256());
-    let [classic, mut hybrid] = [kx_group::X25519, kx_group::X25519MLKEM768].map(|group| {
+    let [classic, hybrid] = [kx_group::X25519, kx_group::X25519MLKEM768].map(|group| {
         let provider = CryptoProvider { kx_groups: vec![group], ..aws_lc_rs::default_provider() };
         served.config(provider, &TLS13, WebPkiClientVerifier::no_client_auth())
     });
-    hybrid.session_storage = Arc::clone(&classic.session_storage);
+    let mut knowing = hybrid.clone();
+    knowing.session_storage = Arc::clone(&classic.session_storage);
     let mut door = Door::new(&served.roots);
-    let mut led = |config: ServerConfig| {
+    for (config, kind, shares) in [
+        (classic.clone(), HandshakeKind::Full, "(29)"),
+        (hybrid, HandshakeKind::FullWithHelloRetryRequest, "(4_588 29)"),
+        (classic, HandshakeKind::Full, "(29)"),
+        (knowing, HandshakeKind::Resumed, "(4_588 29)"),
+    ] {
         let (port, ended) = serve(config, |connection, tcp| {
             echoed(connection, tcp, 4);
             connection.handshake_kind().unwrap()
         });
         assert_eq!(door.tls("localhost", port, "(echoed socket 4)"), "true");
-        (ended.join().unwrap(), door.inside("(keys (get (begun \"localhost\") :shares))"))
-    };
-    assert_eq!(led(classic), (HandshakeKind::Full, "(29)".to_owned()));
-    assert_eq!(led(hybrid), (HandshakeKind::Resumed, "(4_588 29)".to_owned()));
+        assert_eq!(ended.join().unwrap(), kind);
+        assert_eq!(door.inside("(keys (get (begun \"localhost\") :shares))"), shares);
+    }
 }
 
 #[test]
@@ -395,8 +413,8 @@ fn the_hello_carries_the_extensions_rustls_sends_for_tls_1_3() {
         hello.extensions
     };
     assert_eq!(ml_dsa(sent), ml_dsa(wanted));
-    let spelled = "(inner hex-encode (get (begun (host-name \"WWW.Example.com.\")) :owed))";
-    let spelled = Hello::read(&unhex(Door::new(&[]).inside(spelled).trim_matches('"')));
+    let spelled = Door::new(&[]).octets("(get (begun (host-name \"WWW.Example.com.\")) :owed)");
+    let spelled = Hello::read(&spelled);
     assert_eq!(ml_dsa(spelled), ml_dsa(offered("WWW.Example.com.")));
     let orders = "(distinct (map (fn (_) (map 'first (get (begun \"localhost\") :offers))) (range 1 5)))";
     assert_eq!(Door::new(&[]).inside(&format!("(> (length {orders}) 1)")), "true");
@@ -442,6 +460,20 @@ impl Hello {
         }
         let suites = record[78..78 + wide(76)].to_vec();
         Self { start: [&record[..3], &record[9..11]].concat(), session: record[44..76].to_vec(), suites, extensions }
+    }
+}
+
+#[test]
+fn the_client_derives_the_secrets_keys_and_records_of_the_handshakes_in_rfc_8448() {
+    let curve = "(fn groups () '(29 23))
+                 (fn fresh-shares (group) (table group '(\"\" \"\")))
+                 (fn agreed (_ _ _) (inner hex-decode (get traces 5 :shared)))
+                 (fn greeted (session _) (noted session (inner hex-decode (nth (get traces 5 :hellos) 1))))";
+    let mut door = Door::new(&[]);
+    assert_eq!(door.inside(include_str!("files/tls/rfc8448.ash")), "ashly/tls:replayed");
+    for (section, first) in [(3, ""), (4, ""), (7, ""), (5, curve)] {
+        door.inside(first);
+        assert_eq!(door.inside(&format!("(replayed {section})")), "(false ())", "section {section}");
     }
 }
 
@@ -575,12 +607,7 @@ fn the_client_changes_its_keys_before_a_cipher_reaches_its_limit() {
 #[test]
 fn a_server_asking_for_a_certificate_is_told_there_is_none() {
     let served = Served::new(&Key::p256());
-    let mut store = RootCertStore::empty();
-    store.add(CertificateDer::from(served.roots[0].clone())).unwrap();
-    let provider = aws_lc_rs::default_provider();
-    let asking = WebPkiClientVerifier::builder_with_provider(Arc::new(store), Arc::new(provider.clone()));
-    let config = served.config(provider, &TLS13, asking.allow_unauthenticated().build().unwrap());
-    let (port, ended) = serve(config, |connection, tcp| {
+    let (port, ended) = serve(served.asking(), |connection, tcp| {
         echoed(connection, tcp, 4);
         connection.peer_certificates().is_none()
     });
