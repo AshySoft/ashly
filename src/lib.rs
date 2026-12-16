@@ -4,6 +4,8 @@ mod bits;
 mod buffer;
 mod builtins;
 mod bytes;
+#[cfg(all(feature = "tls", any(windows, target_os = "macos")))]
+mod calls;
 mod change;
 mod code;
 mod collector;
@@ -64,7 +66,6 @@ mod table;
 #[cfg(test)]
 mod tests;
 mod text;
-#[cfg(feature = "tls")]
 mod tls;
 mod toml;
 mod tracing;
@@ -111,7 +112,7 @@ use std::{iter, mem};
 use analyzer::{Analyzer, IGNORED, Node, RESERVED};
 use code::{Cell, Code, Names};
 use compiler::Compiler;
-use error::{ANONYMOUS, Fault, PROMPT};
+use error::{ANONYMOUS, CORE_SOURCE, Fault, PROMPT};
 use files::{Module, Unit};
 use globals::Globals;
 use hash::ByAddress;
@@ -119,7 +120,7 @@ use host::{Defining, Definition};
 use lint::Warned;
 use modules::{
     BASE64, BITS, BYTES, CORE, CSV, DECIMAL, DEFLATE, FILE, GZIP, HASH, HEX, HTTP, JSON, MATH, NET, OS, PROCESS,
-    PROPERTY, RANDOM, REGEX, STATS, TIME, TOML, URL, USER, WEBSOCKET, YAML, ZLIB, ZSTD,
+    PROPERTY, RANDOM, REGEX, STATS, TIME, TLS, TOML, URL, USER, WEBSOCKET, YAML, ZLIB, ZSTD,
 };
 use outside::Outside;
 use places::ModulePath;
@@ -236,7 +237,7 @@ impl Interpreter {
         };
         for module in [
             USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV,
-            TIME, TOML, YAML, BASE64, HEX, BYTES, HASH, GZIP, ZLIB, DEFLATE, ZSTD, DECIMAL, STATS,
+            TIME, TOML, YAML, BASE64, HEX, BYTES, HASH, GZIP, ZLIB, DEFLATE, ZSTD, DECIMAL, STATS, TLS,
         ] {
             interpreter.add_module(module, Arc::default());
         }
@@ -244,7 +245,7 @@ impl Interpreter {
         interpreter.outside.runner_dir = env::current_dir().ok();
         interpreter.symbols.name_types();
         interpreter.export_built_ins();
-        interpreter.find_core();
+        interpreter.find_unread(CORE_SOURCE);
         interpreter.modules[CORE_HOME].loaded = true;
         interpreter
     }

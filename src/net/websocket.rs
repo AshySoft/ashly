@@ -1,8 +1,8 @@
 use std::io;
+use std::mem;
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
 
-use super::{Broken, CHUNK, Connection, Done, Handle, Holds, Open, Wait, connected, opened};
+use super::{Broken, CHUNK, Connection, Done, GOODBYE, Handle, Holds, Open, Wait, connected, opened};
 use crate::builtins::truth;
 use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
@@ -20,7 +20,6 @@ const CLOSE: u8 = 8;
 const PING: u8 = 9;
 const PONG: u8 = 10;
 const NORMAL: u16 = 1000;
-const GOODBYE: Duration = Duration::from_secs(1);
 
 pub(super) struct Websocket {
     pub(super) connection: Connection,
@@ -36,11 +35,10 @@ enum Stage {
 
 impl Drop for Websocket {
     fn drop(&mut self) {
-        if let Stage::Open = self.stage
-            && let Ok(frame) = framed(CLOSE, &NORMAL.to_be_bytes())
+        if self.connection.secured.is_none()
+            && let Ok(frame) = self.goodbye()
         {
-            let unstopped = AtomicBool::new(false);
-            let _ = self.connection.send(&[&frame], &Wait::of(&unstopped, Some(GOODBYE)));
+            let _ = self.connection.send(&[&frame], &Wait::goodbye());
         }
     }
 }
@@ -116,7 +114,7 @@ pub(super) fn accepted(value: &Value, started: &Value, stop: &AtomicBool) -> Res
                 if lines.filter_map(|line| named(&line)).next_back().as_ref() == Some(accept) =>
             {
                 websocket.stage = Stage::Open;
-                Ok(Value::True)
+                Ok(Value::Empty)
             }
             _ => Err(broken("the server did not accept the handshake")),
         }
@@ -168,6 +166,13 @@ impl Websocket {
         Ok(Received::Ended)
     }
 
+    pub(super) fn goodbye(&mut self) -> Result<Vec<u8>, Fault> {
+        match mem::replace(&mut self.stage, Stage::Ended) {
+            Stage::Open => framed(CLOSE, &NORMAL.to_be_bytes()),
+            Stage::Opening { .. } | Stage::Ended => Ok(Vec::new()),
+        }
+    }
+
     fn frame(&mut self, wait: &Wait<'_>) -> Done<Option<(bool, u8, Vec<u8>)>> {
         let connection = &mut self.connection;
         loop {
@@ -175,7 +180,7 @@ impl Websocket {
                 && connection.kept.len() >= start + length
             {
                 let head = connection.kept[0];
-                let mut payload: Vec<u8> = connection.kept.drain(..start + length).skip(start).collect();
+                let mut payload = connection.drained(start + length).split_off(start);
                 if let Some(mask) = mask {
                     for (at, byte) in payload.iter_mut().enumerate() {
                         *byte ^= mask[at % 4];
@@ -331,16 +336,13 @@ fn sha1(bytes: &[u8]) -> [u8; 20] {
 #[cfg(test)]
 mod tests {
     use super::{accept, base64, sha1};
+    use crate::tests::unhex;
 
     #[test]
     fn the_handshake_answers_the_example_key_of_rfc_6455() {
         assert_eq!(accept("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
         assert_eq!([base64(b""), base64(b"f"), base64(b"fo"), base64(b"foobar")], ["", "Zg==", "Zm8=", "Zm9vYmFy"]);
-        assert_eq!(sha1(b"abc").to_vec(), bytes("a9993e364706816aba3e25717850c26c9cd0d89d"));
-        assert_eq!(sha1(&[b'a'; 1000]).to_vec(), bytes("291e9a6c66994949b57ba5e650361e98fc36b1ba"));
-    }
-
-    fn bytes(hex: &str) -> Vec<u8> {
-        (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap()).collect()
+        assert_eq!(sha1(b"abc").to_vec(), unhex("a9993e364706816aba3e25717850c26c9cd0d89d"));
+        assert_eq!(sha1(&[b'a'; 1000]).to_vec(), unhex("291e9a6c66994949b57ba5e650361e98fc36b1ba"));
     }
 }

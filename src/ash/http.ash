@@ -1,6 +1,7 @@
 (require (ashly net))
 (require (ashly url))
 (require (ashly os))
+(require (ashly tls))
 
 (export request text lines serve)
 
@@ -108,8 +109,14 @@
   (net:close socket)
   (error (string "not an HTTP response: " (inner culprit line)) :kind :system))
 
+(fn head-of (socket)
+  (tls:reading socket (fn (started) (inner net-head socket started))))
+
+(fn chunk-of (socket end)
+  (tls:reading socket (fn (started) (inner net-next socket end started))))
+
 (fn answered (socket method)
-  (let ((head (inner net-head socket (inner net-started))))
+  (let ((head (head-of socket)))
     (if (empty? head) (refused socket "") ())
     (let ((status-line (first head))
           (words (split status-line))
@@ -123,7 +130,7 @@
         {:status status
          :headers headers
          :body (stream (fn (end)
-                         (let ((chunk (inner net-next socket end (inner net-started))))
+                         (let ((chunk (chunk-of socket end)))
                            (if (= chunk end)
                                (begin (net:close socket) end)
                                chunk))))}))))
@@ -244,7 +251,7 @@
          (built {:status 500}))))
 
 (fn asked (socket)
-  (let ((head (inner net-head socket (inner net-started)))
+  (let ((head (head-of socket))
         (words (if (empty? head) () (split (first head)))))
     (if (and (= (length words) 3) (starts-with? (nth words 2) "HTTP/"))
         ()
@@ -262,7 +269,7 @@
        :path (get target :path)
        :fields (get target :fields)
        :headers headers
-       :body (stream (fn (end) (inner net-next socket end (inner net-started))))})))
+       :body (stream (fn (end) (chunk-of socket end)))})))
 
 (fn built (response)
   (let ((status (if (has-key? response :status) (get response :status) 200))

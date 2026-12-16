@@ -69,10 +69,10 @@ impl Format {
             | Self::Yaml(_)
             | Self::Joined
             | Self::Encoding(Encoding::HexEncode | Encoding::HexDecode) => (1, Some(1)),
-            Self::Encoding(Encoding::Base64Encode | Encoding::Base64Decode) => (2, Some(2)),
+            Self::Encoding(Encoding::Base64Encode) => (2, Some(2)),
             Self::Binary(Binary::Read) => (4, Some(4)),
             Self::Binary(Binary::Write) => (5, Some(5)),
-            Self::Toml(Toml::Dated | Toml::String) => (3, Some(3)),
+            Self::Toml(Toml::Dated | Toml::String) | Self::Encoding(Encoding::Base64Decode) => (3, Some(3)),
         }
     }
 }
@@ -89,7 +89,7 @@ pub(crate) fn compute(format: Format, arguments: &mut [Value], symbols: &Symbols
         (Format::Yaml(Yaml::Parse), [text]) => yaml::parse(text),
         (Format::Yaml(Yaml::String), [value]) => yaml::string(value),
         (Format::Encoding(Encoding::Base64Encode), [data, url]) => encodings::base64_encode(data, url),
-        (Format::Encoding(Encoding::Base64Decode), [text, url]) => encodings::base64_decode(text, url),
+        (Format::Encoding(Encoding::Base64Decode), [text, url, loose]) => encodings::base64_decode(text, url, loose),
         (Format::Encoding(Encoding::HexEncode), [data]) => encodings::hex_encode(data),
         (Format::Encoding(Encoding::HexDecode), [text]) => encodings::hex_decode(text),
         (Format::Binary(Binary::Read), [data, kind, at, order]) => bytes::read(data, kind, at, order, symbols),

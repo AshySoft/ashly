@@ -42,6 +42,7 @@ use crate::strings::{
     cased, character, code, decimals, decode, encode, every, fold_case, format, graphemes, join, normalize, pad,
     recase, segments, sentences, sole, split, string, titlecase, trim, whole_text, words,
 };
+use crate::tls::Tls;
 use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
 use crate::vector::{ANY, ELEMENTS, Element, Item, Vector, element_at, filled, made, of, vector};
@@ -142,6 +143,7 @@ pub(crate) enum Builtin {
     Outside(Read),
     Pathname(Pathname),
     Net(Net),
+    Tls(Tls),
     Url(Url),
     Http(Http),
     Reading(Reading),
@@ -274,7 +276,26 @@ impl Builtin {
             "net-line" => Self::Net(Net::Line),
             "net-connect" => Self::Net(Net::Connect),
             "net-connect-within" => Self::Net(Net::ConnectWithin),
-            "net-tls" => Self::Net(Net::Tls),
+            "net-close" => Self::Net(Net::Close),
+            "net-secure" => Self::Net(Net::Secure),
+            "net-secured" => Self::Net(Net::Secured),
+            "net-record" => Self::Net(Net::Record),
+            "net-session" => Self::Net(Net::Session),
+            "net-opened" => Self::Net(Net::Opened),
+            "net-sealed" => Self::Net(Net::Sealed),
+            "net-parting" => Self::Net(Net::Parting),
+            "net-failed" => Self::Net(Net::Failed),
+            "tls-digest" => Self::Tls(Tls::Digest),
+            "tls-extract" => Self::Tls(Tls::Extract),
+            "tls-expand" => Self::Tls(Tls::Expand),
+            "tls-seal" => Self::Tls(Tls::Seal),
+            "tls-open" => Self::Tls(Tls::Open),
+            "tls-share" => Self::Tls(Tls::Share),
+            "tls-agree" => Self::Tls(Tls::Agree),
+            "tls-encapsulation" => Self::Tls(Tls::Encapsulation),
+            "tls-decapsulate" => Self::Tls(Tls::Decapsulate),
+            "tls-verify" => Self::Tls(Tls::Verify),
+            "tls-trusted" => Self::Tls(Tls::Trusted),
             "net-frame" => Self::Net(Net::Frame),
             "net-next" => Self::Net(Net::Next),
             "net-head" => Self::Net(Net::Head),
@@ -345,6 +366,8 @@ impl Builtin {
             "sequence" => Self::Sequence,
             "sort" => Self::Sort,
             "bits-length" => Self::BitLength,
+            "bits-xor" => Self::Logic(Logic::Xor),
+            "bits-and" => Self::Logic(Logic::And),
             _ => Self::Format(Format::named(name).expect("core names no other")),
         }
     }
@@ -581,6 +604,7 @@ impl Builtin {
                 (3, Some(3))
             }
             Self::Net(net) => net.arity(),
+            Self::Tls(tls) => tls.arity(),
             Self::Url(url) => url.arity(),
             Self::Http(http) => http.arity(),
             Self::Reading(reading) => reading.arity(),
@@ -790,8 +814,7 @@ pub(crate) const FILE: [(&str, Builtin); 24] = [
     ("matches?", Builtin::Pathname(Pathname::Matches)),
 ];
 
-pub(crate) const NET: [(&str, Builtin); 12] = [
-    ("close", Builtin::Net(Net::Close)),
+pub(crate) const NET: [(&str, Builtin); 10] = [
     ("connect", Builtin::Net(Net::Connect)),
     ("listen", Builtin::Net(Net::Listen)),
     ("accept", Builtin::Net(Net::Accept)),
@@ -801,7 +824,6 @@ pub(crate) const NET: [(&str, Builtin); 12] = [
     ("local", Builtin::Net(Net::Local)),
     ("peer", Builtin::Net(Net::Peer)),
     ("lookup", Builtin::Net(Net::Lookup)),
-    ("tls", Builtin::Net(Net::Tls)),
     ("granted?", Builtin::Net(Net::Granted)),
 ];
 

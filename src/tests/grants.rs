@@ -6,17 +6,17 @@ use crate::{BUILTIN_MODULES, Grants, Interpreter, system};
 
 const REQUIRED: &str = "(require (ashly file)) (require (ashly net)) (require (ashly process)) (require (ashly os))";
 
-struct Scratch(PathBuf);
+pub(super) struct Scratch(PathBuf);
 
 impl Scratch {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         let path = env::temp_dir().join(format!("ashly-grants-{name}-{}", process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         Self(path)
     }
 
-    fn at(&self, name: &str) -> PathBuf {
+    pub(super) fn at(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
 

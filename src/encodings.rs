@@ -54,9 +54,13 @@ pub(crate) fn base64_encode(data: &Value, url: &Value) -> Result<Value, Fault> {
     Ok(Value::string(out))
 }
 
-pub(crate) fn base64_decode(text: &Value, url: &Value) -> Result<Value, Fault> {
+pub(crate) fn base64_decode(text: &Value, url: &Value, loose: &Value) -> Result<Value, Fault> {
     let alphabet = if flag(url)? { URL } else { STANDARD };
-    let text = bytes(text)?;
+    let loose = flag(loose)?;
+    let mut text = bytes(text)?;
+    if loose {
+        text.retain(|byte| !matches!(byte, b'\t'..=b'\r' | b' '));
+    }
     let bad = |at: usize| Fault::NotBase64(place(&text, at));
     let padding = text.iter().rev().take_while(|&&byte| byte == b'=').count();
     let body = text.len() - padding;
@@ -79,7 +83,7 @@ pub(crate) fn base64_decode(text: &Value, url: &Value) -> Result<Value, Fault> {
     let left = body % 4;
     if left > 0 {
         let spare = 6 * left - 8 * (left - 1);
-        if word & ((1 << spare) - 1) != 0 {
+        if !loose && word & ((1 << spare) - 1) != 0 {
             return Err(bad(body - 1));
         }
         let word = word >> spare;

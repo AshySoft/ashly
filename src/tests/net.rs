@@ -220,82 +220,46 @@ fn a_handle_no_later_code_reads_is_closed_and_a_defer_keeps_one_open() {
 }
 
 #[cfg(feature = "tls")]
-pub(crate) fn authority() -> Vec<rustls::pki_types::CertificateDer<'static>> {
-    use rustls::pki_types::pem::PemObject;
-    let pem = include_bytes!("files/tls/authority.pem");
-    rustls::pki_types::CertificateDer::pem_slice_iter(pem).collect::<Result<_, _>>().expect("the test authority reads")
-}
-
-#[cfg(feature = "tls")]
-fn serving(certificate: &'static [u8], key: &'static [u8]) -> u16 {
+fn serving() -> u16 {
     use std::io::{Read, Write};
-    use std::net::TcpListener;
-    use std::sync::Arc;
 
-    use rustls::pki_types::pem::PemObject;
-    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    use super::http::tls_server;
+    use super::tls::serve;
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let chain = CertificateDer::pem_slice_iter(certificate).collect::<Result<Vec<_>, _>>().unwrap();
-    let key = PrivateKeyDer::from_pem_slice(key).unwrap();
-    let provider = rustls::crypto::aws_lc_rs::default_provider();
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(chain, key)
-        .unwrap();
-    thread::spawn(move || {
-        let Ok(mut tcp) = accepted(&listener) else { return };
-        let mut connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
-        let mut stream = rustls::Stream::new(&mut connection, &mut tcp);
+    let (port, _) = serve(tls_server(), |connection, tcp| {
+        let mut stream = rustls::Stream::new(connection, tcp);
         let mut asked = [0; 4];
         if stream.read_exact(&mut asked).is_ok() {
             let _ = stream.write_all(b"pong");
             let _ = stream.flush();
         }
         connection.send_close_notify();
-        let _ = connection.complete_io(&mut tcp);
+        let _ = connection.complete_io(tcp);
     });
     port
 }
 
 #[cfg(feature = "tls")]
-const TRUSTED: (&[u8], &[u8]) =
-    (include_bytes!("files/tls/localhost.pem"), include_bytes!("files/tls/localhost-key.pem"));
-
-#[cfg(feature = "tls")]
 #[test]
 fn tls_encrypts_a_socket_whose_server_the_system_or_test_authority_trusts() {
-    let port = serving(TRUSTED.0, TRUSTED.1);
+    let port = serving();
     let text = format!(
         "(let ((socket (net:connect \"localhost\" {port}))) (list (= (net:tls socket) socket) (net:write socket \"ping\") (net:read socket 10) (net:read socket 10) (type socket)))"
     );
     assert_eq!(net(&text), "(true \"ping\" [112 111 110 103] [] :socket)");
-    let again = serving(TRUSTED.0, TRUSTED.1);
+    let again = serving();
     let twice = format!("(let ((socket (net:connect \"localhost\" {again}))) (net:tls socket) (net:tls socket))");
     assert!(net(&twice).contains(": already encrypted: #[socket "), "{}", net(&twice));
 }
 
-#[cfg(feature = "tls")]
+#[cfg(not(feature = "tls"))]
 #[test]
-fn tls_refuses_a_server_no_authority_vouches_for_or_one_named_otherwise() {
-    let stranger = serving(include_bytes!("files/tls/stranger.pem"), include_bytes!("files/tls/stranger-key.pem"));
-    let call = format!("(let ((socket (net:connect \"localhost\" {stranger}))) (net:tls socket))");
-    let refused = net(&call);
-    assert!(
-        refused.contains(&format!(": cannot start TLS with localhost:{stranger}: invalid peer certificate")),
-        "{refused}"
+fn a_build_without_tls_says_so_and_closes_the_socket() {
+    let text = format!(
+        "{PAIR} (list (try (net:tls client) (fn (e kind) (list kind (nth (split (get e :message) :separator \": \") 1))))
+                      (try (net:read client 1) (fn (e _) (starts-with? (get e :message) \"closed: \")))))"
     );
-    let renamed = serving(TRUSTED.0, TRUSTED.1);
-    let by_address = net(&format!("(let ((socket (net:connect \"127.0.0.1\" {renamed}))) (net:tls socket))"));
-    assert!(by_address.contains(": invalid peer certificate"), "{by_address}");
-    let closed = format!(
-        "(let ((socket (net:connect \"localhost\" {}))) (try (net:tls socket) (fn (e kind) kind)) (net:read socket 1))",
-        serving(include_bytes!("files/tls/stranger.pem"), include_bytes!("files/tls/stranger-key.pem"))
-    );
-    assert!(net(&closed).contains(": closed: #[closed socket"), "{}", net(&closed));
+    assert_eq!(net(&text), "((:system \"this build has no TLS\") true)");
 }
 
 #[test]
@@ -310,14 +274,10 @@ fn tls_takes_a_plain_socket_net_connect_made() {
 fn a_connection_a_timeout_cuts_short_leaves_no_thread_behind() {
     use std::net::{TcpListener, TcpStream};
 
-    const ALONE: &str = "ASHLY_TEST_ALONE";
-    if std::env::var_os(ALONE).is_none() {
-        let name = "tests::net::a_connection_a_timeout_cuts_short_leaves_no_thread_behind";
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-        let ran = child.args(["--exact", name, "--test-threads", "1"]).env(ALONE, "1").output().unwrap();
-        let shown = String::from_utf8_lossy(&ran.stdout);
-        assert!(ran.status.success() && shown.contains("1 passed"), "{shown}");
-        return;
+    use super::{alone, passed};
+
+    if let Some(mut child) = alone("tests::net::a_connection_a_timeout_cuts_short_leaves_no_thread_behind") {
+        return passed(&child.output().unwrap());
     }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();

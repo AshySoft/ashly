@@ -1,10 +1,25 @@
-(export lines read write)
+(require (ashly tls))
+
+(export lines read write tls close)
 
 (fn read (socket count)
-  (inner net-read socket count (inner net-started)))
+  (tls:reading socket (fn (started) (inner net-read socket count started))))
 
 (fn write (socket data)
-  (inner net-write socket data (inner net-started)))
+  (tls:writing socket data (fn (started) (inner net-write socket data started))))
 
 (fn lines (socket)
-  (stream (fn (end) (inner net-line socket end (inner net-started)))))
+  (stream (fn (end)
+            (tls:reading socket (fn (started) (inner net-line socket end started))))))
+
+(fn tls (socket)
+  (tls:start socket))
+
+(fn close (handle)
+  (let ((goodbye (inner net-close handle)))
+    (if (empty? goodbye)
+        ()
+        (begin
+          (defer (inner net-close handle))
+          (tls:leave handle (first goodbye))
+          ()))))

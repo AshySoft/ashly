@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use crate::Interpreter;
 use crate::analyzer::elements;
-use crate::error::{Error, Fault, Position, home};
+use crate::error::{Error, Fault, Position, home, is_core};
 use crate::methods::Signature;
-use crate::modules::{self, CORE, PACKAGES, Shorts, USER, is_part, path_parts, shown_module};
+use crate::modules::{self, CORE, PACKAGES, Shorts, TLS, USER, is_part, path_parts, shown_module};
 use crate::places;
 use crate::printer::{QUOTA, culprit};
 use crate::system;
@@ -263,7 +263,12 @@ impl Interpreter {
         match space {
             Space::Builtin => {
                 let module = format!("{CORE}/{path}");
-                if self.is_loadable(&module) { Ok((module, None)) } else { Err(Fault::Missing(culprit(module))) }
+                let private = module == TLS && is_core(from);
+                if private || self.is_loadable(&module) {
+                    Ok((module, None))
+                } else {
+                    Err(Fault::Missing(culprit(module)))
+                }
             }
             Space::Package => {
                 let module = format!("{PACKAGES}/{path}");
@@ -314,6 +319,11 @@ impl Interpreter {
             Some(Progress::Loaded) => return Ok(source),
             Some(Progress::Loading) => return Err(Fault::CircularLoad(shown_module(module).to_owned()).at(at)),
             None => {}
+        }
+        if module == TLS {
+            self.find_unread(source);
+            self.module_mut(source).finish();
+            return Ok(source);
         }
         let held = self.module(source);
         let core = modules::core_text(module);

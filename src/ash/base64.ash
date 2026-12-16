@@ -6,4 +6,4 @@
   (inner base64-encode data url))
 
 (fn decode (text :url false)
-  (inner base64-decode text url))
+  (inner base64-decode text url false))

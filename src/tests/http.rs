@@ -252,7 +252,7 @@ fn a_timeout_ends_a_head_or_trailers_however_steadily_they_arrive() {
 }
 
 #[cfg(feature = "tls")]
-fn tls_server() -> rustls::ServerConfig {
+pub(super) fn tls_server() -> rustls::ServerConfig {
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 
@@ -293,6 +293,21 @@ fn a_timeout_ends_a_wait_for_a_tls_record_however_steadily_its_bytes_arrive() {
             if tcp.write_all(&[byte]).is_err() {
                 return;
             }
+            thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let started = Instant::now();
+    let shown = http(&format!("(http:request \"https://localhost:{port}/\" :timeout 0.3)"));
+    assert!(shown.ends_with(": timed out"), "{shown}");
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+}
+
+#[cfg(feature = "tls")]
+#[test]
+fn a_timeout_ends_a_head_however_steadily_its_tls_records_arrive() {
+    let (port, _) = super::tls::serve(tls_server(), |connection, tcp| {
+        let mut stream = rustls::Stream::new(connection, tcp);
+        while stream.write_all(b"x").and_then(|()| stream.flush()).is_ok() {
             thread::sleep(Duration::from_millis(50));
         }
     });

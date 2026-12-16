@@ -8,7 +8,7 @@ fn laid(text: &str) -> String {
 
 #[test]
 fn a_text_laid_out_already_is_left_as_it_is() {
-    for directory in ["src/ash", "src/tests/files/layout"] {
+    for directory in ["src/ash", "src/private", "src/tests/files/layout"] {
         for entry in fs::read_dir(directory).expect("the directory is there") {
             let path = entry.expect("its entry is readable").path();
             let text = fs::read_to_string(&path).expect("the file is text");
@@ -186,7 +186,7 @@ fn a_new_line_reads_the_parameters_of_what_earlier_entries_defined() {
 #[test]
 fn every_line_laid_out_starts_where_a_new_line_after_the_text_above_is_indented() {
     let (mut checked, mut misses) = (0, Vec::new());
-    for directory in ["src/ash", "src/tests/files/layout"] {
+    for directory in ["src/ash", "src/private", "src/tests/files/layout"] {
         for entry in fs::read_dir(directory).expect("the directory is there") {
             let path = entry.expect("its entry is readable").path();
             let text = fs::read_to_string(&path).expect("the file is text");

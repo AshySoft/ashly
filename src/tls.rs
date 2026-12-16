@@ -1,30 +1,45 @@
-use std::sync::{Arc, OnceLock};
+#[cfg(feature = "tls")]
+mod primitives;
+#[cfg(feature = "tls")]
+mod trusted;
 
-use rustls::ClientConfig;
+#[cfg(feature = "tls")]
+pub(crate) use primitives::compute;
 
-static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
-
-pub(crate) fn config() -> Arc<ClientConfig> {
-    Arc::clone(CONFIG.get_or_init(|| {
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-        #[cfg(test)]
-        roots.add_parsable_certificates(crate::tests::net::authority());
-        let builder = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
-        let builder = builder.with_safe_default_protocol_versions().expect("aws-lc-rs offers the default versions");
-        Arc::new(builder.with_root_certificates(roots).with_no_client_auth())
-    }))
+#[derive(Clone, Copy)]
+pub(crate) enum Tls {
+    Digest,
+    Extract,
+    Expand,
+    Seal,
+    Open,
+    Share,
+    Agree,
+    Encapsulation,
+    Decapsulate,
+    Verify,
+    Trusted,
 }
 
-#[cfg(test)]
-mod tests {
-    use rustls::NamedGroup;
-
-    use super::config;
-
-    #[test]
-    fn the_client_offers_post_quantum_key_exchange_first() {
-        let groups: Vec<NamedGroup> = config().crypto_provider().kx_groups.iter().map(|group| group.name()).collect();
-        assert_eq!(groups.first(), Some(&NamedGroup::X25519MLKEM768), "{groups:?}");
+impl Tls {
+    pub(crate) fn arity(self) -> (usize, Option<usize>) {
+        let count = match self {
+            Self::Encapsulation | Self::Trusted => 0,
+            Self::Share => 1,
+            Self::Digest | Self::Agree | Self::Decapsulate => 2,
+            Self::Extract => 3,
+            Self::Expand => 4,
+            Self::Seal | Self::Open | Self::Verify => 5,
+        };
+        (count, Some(count))
     }
+}
+
+#[cfg(not(feature = "tls"))]
+pub(crate) fn compute(
+    _: Tls,
+    _: &crate::value::Symbol,
+    _: &[crate::value::Value],
+) -> Result<crate::value::Value, crate::error::Fault> {
+    unreachable!("a build without TLS starts none")
 }

@@ -54,7 +54,7 @@ wildcard_imports = "warn"
 [features]
 default = ["runner", "tls"]
 runner = ["dep:crossterm", "dep:mimalloc", "dep:rustix", "dep:unicode-width"]
-tls = ["dep:rustls", "dep:rustls-native-certs"]
+tls = ["dep:aws-lc-rs", "dep:windows-sys"]
 
 [[bin]]
 name = "ashly"
@@ -71,6 +71,7 @@ required-features = ["runner"]
 
 [dependencies]
 adler2 = "2.0.1"
+aws-lc-rs = { version = "1.18.1", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"], optional = true }
 blake2 = "0.11.0"
 blake3 = { version = "1.8.9", features = ["pure"] }
 caseless = "0.2.2"
@@ -86,8 +87,6 @@ miniz_oxide = "0.9.1"
 multiversion = "0.9.2"
 num-bigint = "0.5.1"
 num-traits = "0.2.19"
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"], optional = true }
-rustls-native-certs = { version = "0.8", optional = true }
 ruzstd = "0.9.1"
 saphyr-parser = "0.4.1"
 sha1 = "0.11.0"
@@ -100,6 +99,13 @@ xxhash-rust = { version = "0.8.21", features = ["xxh32", "xxh64", "xxh3"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", default-features = false, features = ["event", "std"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"], optional = true }
+
+[dev-dependencies]
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+rustls-webpki = { version = "0.103.17", features = ["aws-lc-rs"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 rustix = { version = "1.1.6", default-features = false, features = ["net", "std"] }

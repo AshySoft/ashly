@@ -1,8 +1,7 @@
 use std::cell::{Cell, RefCell, RefMut};
 use std::fmt;
 use std::io::{self, Read, Write};
-use std::mem;
-use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use std::os::fd::OwnedFd;
 use std::rc::Rc;
@@ -11,7 +10,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::builtins::truth;
+use crate::builtins::{natural, truth};
 use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
 use crate::grants::Reach;
@@ -35,6 +34,9 @@ const CHUNK: usize = 65_536;
 const LINE: usize = 8_192;
 const HEAD: usize = 65_536;
 const DATAGRAM: usize = 65_536;
+const RECORD: usize = 5;
+const LONGEST: usize = 16_384 + 2_048;
+const GOODBYE: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy)]
 pub(crate) enum Net {
@@ -51,7 +53,6 @@ pub(crate) enum Net {
     Local,
     Peer,
     Lookup,
-    Tls,
     ConnectWithin,
     Started,
     Frame,
@@ -65,6 +66,14 @@ pub(crate) enum Net {
     WebsocketWrite,
     WebsocketNext,
     Granted,
+    Secure,
+    Secured,
+    Record,
+    Session,
+    Opened,
+    Sealed,
+    Parting,
+    Failed,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -98,6 +107,7 @@ enum Framing {
 }
 
 enum Broken {
+    Record,
     Io(io::Error),
     Past(&'static str),
     Fault(Fault),
@@ -128,6 +138,11 @@ impl<'a> Wait<'a> {
         Self { stop, within, started: Instant::now() }
     }
 
+    fn goodbye() -> Self {
+        static UNSTOPPED: AtomicBool = AtomicBool::new(false);
+        Self::of(&UNSTOPPED, Some(GOODBYE))
+    }
+
     fn tick(&self) -> Duration {
         let left = self.within.map_or(TICK, |within| within.saturating_sub(self.started.elapsed()));
         left.clamp(Duration::from_millis(1), TICK)
@@ -153,86 +168,50 @@ enum Open {
 }
 
 struct Connection {
-    stream: Stream,
+    stream: TcpStream,
     kept: Vec<u8>,
+    searched: usize,
+    secured: Option<Secured>,
 }
 
-enum Stream {
-    Plain(TcpStream),
-    #[cfg(feature = "tls")]
-    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
+struct Secured {
+    session: Value,
+    received: Vec<u8>,
+    owed: Vec<u8>,
+    stage: Stage,
 }
 
-impl Stream {
-    fn tcp(&self) -> &TcpStream {
-        match self {
-            Self::Plain(stream) => stream,
-            #[cfg(feature = "tls")]
-            Self::Tls(stream) => &stream.sock,
-        }
-    }
-}
-
-impl Read for Stream {
-    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::Plain(stream) => stream.read(into),
-            #[cfg(feature = "tls")]
-            Self::Tls(stream) => {
-                let rustls::StreamOwned { conn, sock } = &mut **stream;
-                match conn.reader().read(into) {
-                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-                    read => return read,
-                }
-                stepped(conn, sock)?;
-                conn.reader().read(into)
-            }
-        }
-    }
-}
-
-#[cfg(feature = "tls")]
-fn stepped(connection: &mut rustls::ClientConnection, socket: &mut TcpStream) -> io::Result<usize> {
-    while connection.wants_write() {
-        connection.write_tls(socket)?;
-    }
-    let read = connection.read_tls(socket)?;
-    connection.process_new_packets().map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    Ok(read)
-}
-
-impl Write for Stream {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        match self {
-            Self::Plain(stream) => stream.write(bytes),
-            #[cfg(feature = "tls")]
-            Self::Tls(stream) => stream.write(bytes),
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        match self {
-            Self::Plain(stream) => stream.flush(),
-            #[cfg(feature = "tls")]
-            Self::Tls(stream) => stream.flush(),
-        }
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Starting,
+    Open,
+    Ended,
+    Parted,
 }
 
 impl Net {
     pub(crate) fn arity(self) -> (usize, Option<usize>) {
         match self {
-            Self::Close | Self::Accept | Self::Local | Self::Peer | Self::Lookup | Self::Tls | Self::WebsocketUrl => {
-                (1, Some(1))
-            }
+            Self::Close
+            | Self::Accept
+            | Self::Local
+            | Self::Peer
+            | Self::Lookup
+            | Self::Secure
+            | Self::Secured
+            | Self::Session
+            | Self::WebsocketUrl => (1, Some(1)),
             Self::Started => (0, Some(0)),
-            Self::Send => (4, Some(4)),
+            Self::Send | Self::Sealed => (4, Some(4)),
+            Self::Opened => (5, Some(5)),
             Self::ConnectWithin
             | Self::Frame
             | Self::Next
             | Self::Read
             | Self::Write
             | Self::Line
+            | Self::Parting
+            | Self::Failed
             | Self::WebsocketWrite => (3, Some(3)),
             _ => (2, Some(2)),
         }
@@ -316,10 +295,7 @@ pub(crate) fn compute(
     reach: &Reach,
 ) -> Result<Value, Fault> {
     match (net, arguments) {
-        (Net::Close, [handle]) => {
-            opened(handle, None)?.1.take();
-            Ok(Value::Empty)
-        }
+        (Net::Close, [handle]) => close(handle),
         (Net::Connect, [host, port]) => connect(&host_of(host)?, port_of(port)?, &Wait::of(stop, None), reach),
         (Net::ConnectWithin, [host, port, seconds]) => {
             let within = Some(duration(seconds)?);
@@ -340,13 +316,19 @@ pub(crate) fn compute(
             send(udp, data, (&host_of(host)?, port_of(port)?), stop, reach).map(|()| data.clone())
         }
         (Net::Receive, [udp, count]) => receive(udp, count, symbols, stop),
-        (Net::Local, [handle]) => {
-            let holds = handle_of(handle)?.holds;
-            address(opened(handle, Some(holds))?.0.local, symbols)
-        }
+        (Net::Local, [handle]) => address(held(handle)?.0.local, symbols),
         (Net::Peer, [socket]) => address(opened(socket, Some(Holds::Socket))?.0.peer, symbols),
         (Net::Lookup, [host]) => lookup(&host_of(host)?, &Wait::of(stop, None), reach),
-        (Net::Tls, [socket]) => tls(socket, stop).map(|()| socket.clone()),
+        (Net::Secure, [socket]) => secure(socket),
+        (Net::Secured, [socket]) => {
+            encrypted(socket, |connection| connection.secured().1.stage = Stage::Open).map(|()| Value::Empty)
+        }
+        (Net::Record, [handle, started]) => record(handle, started, stop),
+        (Net::Session, [handle]) => encrypted(handle, |connection| connection.secured().1.session.clone()),
+        (Net::Opened, [handle, session, length, data, owed]) => open_record(handle, session, length, data, owed),
+        (Net::Sealed, [handle, session, records, started]) => sealed(handle, session, records, started, stop),
+        (Net::Parting, [handle, session, records]) => parting(handle, session, records),
+        (Net::Failed, [handle, reads, reason]) => Err(failure(handle, reads, reason)?),
         (Net::WebsocketUrl, [url]) => websocket::url(url),
         (Net::WebsocketOpen, [socket, url]) => websocket::open(socket, url),
         (Net::WebsocketAccepted, [socket, started]) => websocket::accepted(socket, started, stop),
@@ -396,6 +378,10 @@ fn opened(value: &Value, wanted: Option<Holds>) -> Result<(&Handle, RefMut<'_, O
         return Err(Fault::Closed(culprit(value)));
     }
     Ok((handle, open))
+}
+
+fn held(value: &Value) -> Result<(&Handle, RefMut<'_, Option<Open>>), Fault> {
+    opened(value, Some(handle_of(value)?.holds))
 }
 
 pub(crate) fn reading<T>(value: &Value, read: impl FnOnce(&mut Reader) -> T) -> Result<Option<T>, Fault> {
@@ -450,7 +436,7 @@ fn socket(stream: TcpStream) -> io::Result<Handle> {
     stream.set_read_timeout(Some(TICK))?;
     stream.set_write_timeout(Some(TICK))?;
     let (local, peer) = (stream.local_addr().ok(), stream.peer_addr().ok());
-    let connection = Connection { stream: Stream::Plain(stream), kept: Vec::new() };
+    let connection = Connection { stream, kept: Vec::new(), searched: 0, secured: None };
     Ok(Handle::made(Holds::Socket, local, peer, Open::Socket(connection)))
 }
 
@@ -585,80 +571,84 @@ fn count_of(count: &Value) -> Result<usize, Fault> {
     usize::try_from(whole(count)?).ok().filter(|&count| count > 0).ok_or_else(|| Fault::CountBelowOne(culprit(count)))
 }
 
+fn filled(stream: &mut TcpStream, into: &mut Vec<u8>, most: usize, wait: &Wait<'_>) -> Done<usize> {
+    let start = into.len();
+    into.resize(start + most, 0);
+    let read = loop {
+        if let Err(broken) = wait.pause() {
+            break Err(broken);
+        }
+        match stream.read(&mut into[start..]) {
+            Err(error) if waiting(&error) => {}
+            read => break read.map_err(Broken::Io),
+        }
+    };
+    into.truncate(start + read.as_ref().copied().unwrap_or_default());
+    read
+}
+
 impl Connection {
     fn limit(&self, within: Duration) -> io::Result<()> {
         let tick = Some(within.clamp(Duration::from_millis(1), TICK));
-        self.stream.tcp().set_read_timeout(tick)?;
-        self.stream.tcp().set_write_timeout(tick)
+        self.stream.set_read_timeout(tick)?;
+        self.stream.set_write_timeout(tick)
     }
 
     fn more(&mut self, most: usize, wait: &Wait<'_>) -> Done<usize> {
-        let start = self.kept.len();
-        self.kept.resize(start + most, 0);
-        let read = loop {
-            if let Err(broken) = wait.pause() {
-                break Err(broken);
-            }
-            match self.stream.read(&mut self.kept[start..]) {
-                Err(error) if waiting(&error) => {}
-                read => break read.map_err(Broken::Io),
-            }
-        };
-        self.kept.truncate(start + read.as_ref().copied().unwrap_or_default());
-        read
+        match &self.secured {
+            None => filled(&mut self.stream, &mut self.kept, most, wait),
+            Some(secured) if secured.stage == Stage::Ended => Ok(0),
+            Some(_) => Err(Broken::Record),
+        }
     }
 
     fn taken(&mut self, most: usize, wait: &Wait<'_>) -> Done<Vec<u8>> {
         if self.kept.is_empty() {
             self.more(most, wait)?;
         }
-        Ok(self.kept.drain(..most.min(self.kept.len())).collect())
+        Ok(self.drained(most.min(self.kept.len())))
     }
 
-    fn line(&mut self, most: usize, part: &'static str, wait: &Wait<'_>) -> Done<Option<(Vec<u8>, usize)>> {
-        let mut searched = 0;
+    fn drained(&mut self, count: usize) -> Vec<u8> {
+        self.searched = 0;
+        self.kept.drain(..count).collect()
+    }
+
+    fn through(
+        &mut self,
+        ends: impl Fn(&[u8]) -> bool,
+        most: usize,
+        part: &'static str,
+        wait: &Wait<'_>,
+    ) -> Done<Vec<u8>> {
         loop {
-            let end = self.kept.len().min(most);
-            if let Some(at) = self.kept[searched..end].iter().position(|&byte| byte == b'\n') {
-                let mut line: Vec<u8> = self.kept.drain(..=searched + at).collect();
-                let length = line.len();
-                line.pop();
-                line.pop_if(|last| *last == b'\r');
-                return Ok(Some((line, length)));
+            let within = &self.kept[..self.kept.len().min(most)];
+            let end = (self.searched..within.len()).find(|&at| within[at] == b'\n' && ends(&within[..at]));
+            if let Some(end) = end {
+                return Ok(self.drained(end + 1));
             }
-            if self.kept.len() >= most {
+            if within.len() == most {
                 return Err(Broken::Past(part));
             }
-            searched = end;
+            self.searched = within.len();
             if self.more(LINE, wait)? == 0 {
-                let line = mem::take(&mut self.kept);
-                let length = line.len();
-                return Ok((length > 0).then_some((line, length)));
+                return Ok(self.drained(self.kept.len()));
             }
         }
     }
 
+    fn line(&mut self, most: usize, part: &'static str, wait: &Wait<'_>) -> Done<Option<(Vec<u8>, usize)>> {
+        let mut line = self.through(|_| true, most, part, wait)?;
+        let length = line.len();
+        if line.pop_if(|last| *last == b'\n').is_some() {
+            line.pop_if(|last| *last == b'\r');
+        }
+        Ok((length > 0).then_some((line, length)))
+    }
+
     fn head(&mut self, wait: &Wait<'_>) -> Done<Vec<Vec<u8>>> {
-        let (mut line, mut searched) = (0, 0);
-        let end = loop {
-            let within = &self.kept[..self.kept.len().min(HEAD)];
-            if let Some(at) = within[searched..].iter().position(|&byte| byte == b'\n') {
-                let end = searched + at + 1;
-                if matches!(&within[line..end], b"\n" | b"\r\n") {
-                    break end;
-                }
-                (line, searched) = (end, end);
-                continue;
-            }
-            if within.len() == HEAD {
-                return Err(Broken::Past("a head"));
-            }
-            searched = within.len();
-            if self.more(LINE, wait)? == 0 {
-                break self.kept.len();
-            }
-        };
-        let head: Vec<u8> = self.kept.drain(..end).collect();
+        let blank = |before: &[u8]| matches!(before.strip_suffix(b"\r").unwrap_or(before), [] | [.., b'\n']);
+        let head = self.through(blank, HEAD, "a head", wait)?;
         let lines = head.split_inclusive(|&byte| byte == b'\n').map(|line| {
             let line = line.strip_suffix(b"\n").unwrap_or(line);
             line.strip_suffix(b"\r").unwrap_or(line).to_vec()
@@ -711,24 +701,63 @@ impl Connection {
     }
 
     fn send(&mut self, pieces: &[&[u8]], wait: &Wait<'_>) -> Done<()> {
+        if self.secured.is_some() {
+            return Err(Broken::Record);
+        }
         for piece in pieces {
             let mut left = *piece;
             while !left.is_empty() {
-                wait.pause()?;
-                match self.stream.write(left) {
-                    Ok(0) => return Err(Broken::Io(io::ErrorKind::WriteZero.into())),
-                    Ok(wrote) => left = &left[wrote..],
-                    Err(error) if waiting(&error) => {}
-                    Err(error) => return Err(Broken::Io(error)),
-                }
+                left = &left[sent(&mut self.stream, left, wait)?..];
             }
         }
+        Ok(())
+    }
+
+    fn part(&mut self) -> bool {
+        let parting = self.secured.as_mut().filter(|secured| !matches!(secured.stage, Stage::Starting | Stage::Parted));
+        parting.map(|secured| secured.stage = Stage::Parted).is_some()
+    }
+
+    fn secured(&mut self) -> (&mut TcpStream, &mut Secured) {
+        (&mut self.stream, self.secured.as_mut().expect("an encrypted connection holds its session"))
+    }
+
+    fn record(&mut self, wait: &Wait<'_>) -> Done<Option<Vec<u8>>> {
+        let (stream, Secured { received, .. }) = self.secured();
         loop {
-            wait.pause()?;
-            match self.stream.flush() {
-                Err(error) if waiting(&error) => {}
-                flushed => return flushed.map_err(Broken::Io),
+            if let &[kind, major, _, high, low, ..] = received.as_slice() {
+                let length = usize::from(u16::from_be_bytes([high, low]));
+                let whole =
+                    if matches!((kind, major), (20..=24, 3)) && length < LONGEST { RECORD + length } else { RECORD };
+                if received.len() >= whole {
+                    return Ok(Some(received[..whole].to_vec()));
+                }
             }
+            if filled(stream, received, RECORD + LONGEST, wait)? == 0 {
+                return Ok(None);
+            }
+        }
+    }
+
+    fn seal(&mut self, session: &Value, records: &[u8], wait: &Wait<'_>) -> Done<()> {
+        let (stream, secured) = self.secured();
+        secured.session = session.clone();
+        secured.owed.extend_from_slice(records);
+        while !secured.owed.is_empty() {
+            let wrote = sent(stream, &secured.owed, wait)?;
+            secured.owed.drain(..wrote);
+        }
+        Ok(())
+    }
+}
+
+fn sent(stream: &mut TcpStream, bytes: &[u8], wait: &Wait<'_>) -> Done<usize> {
+    loop {
+        wait.pause()?;
+        match stream.write(bytes) {
+            Ok(0) => return Err(Broken::Io(io::ErrorKind::WriteZero.into())),
+            Err(error) if waiting(&error) => {}
+            wrote => return wrote.map_err(Broken::Io),
         }
     }
 }
@@ -751,8 +780,11 @@ impl Open {
     }
 }
 
-fn cannot(value: &Value, open: &Open, reads: bool) -> String {
+fn cannot(value: &Value, handle: &Handle, open: &Open, reads: bool) -> String {
     let what = match open {
+        Open::Socket(Connection { secured: Some(Secured { stage: Stage::Starting, .. }), .. }) => {
+            return unstarted(handle);
+        }
         Open::Websocket(websocket) => match websocket.opening() {
             Some(url) => return format!("cannot open a WebSocket to {url}"),
             None if reads => "cannot receive on",
@@ -776,11 +808,12 @@ fn connected(
     let open = open.as_mut().expect("an open socket");
     let (what, error) = match work(handle, open, &wait) {
         Ok(done) => return Ok(done),
+        Err(Broken::Record) => return Ok(value.clone()),
         Err(Broken::Fault(fault)) => return Err(fault),
-        Err(Broken::Io(error)) => (cannot(value, open, reads), error),
+        Err(Broken::Io(error)) => (cannot(value, handle, open, reads), error),
         Err(Broken::Past(part)) => {
             let what = match open {
-                Open::Websocket(_) => cannot(value, open, reads),
+                Open::Websocket(_) => cannot(value, handle, open, reads),
                 _ if handle.host.is_some() => "not an HTTP response".to_owned(),
                 _ => "not an HTTP request".to_owned(),
             };
@@ -847,69 +880,97 @@ fn within(value: &Value, seconds: &Value) -> Result<Value, Fault> {
 fn write(value: &Value, holds: Holds, data: &Value, started: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
     connected((value, holds, false), started, stop, |_, open, wait| {
         open.connection().send(&data_of(data)?.pieces(), wait)?;
-        Ok(data.clone())
+        Ok(Value::Empty)
     })
 }
 
-fn tls(value: &Value, stop: &AtomicBool) -> Result<(), Fault> {
+fn close(value: &Value) -> Result<Value, Fault> {
+    let (_, mut open) = opened(value, None)?;
+    let goodbye = match &mut *open {
+        Some(Open::Socket(connection)) => connection.part().then(Vec::new),
+        Some(Open::Websocket(websocket)) => websocket.connection.part().then(|| websocket.goodbye()).transpose()?,
+        _ => None,
+    };
+    let Some(goodbye) = goodbye else {
+        open.take();
+        return Ok(Value::Empty);
+    };
+    Ok(Value::listed([vector(&goodbye)]))
+}
+
+fn encrypted<T>(value: &Value, work: impl FnOnce(&mut Connection) -> T) -> Result<T, Fault> {
+    let (_, mut open) = held(value)?;
+    Ok(work(open.as_mut().expect("an open socket").connection()))
+}
+
+fn secure(value: &Value) -> Result<Value, Fault> {
     let (handle, mut open) = opened(value, Some(Holds::Socket))?;
-    let Some(host) = handle.host.clone() else { return Err(Fault::NotNamed(culprit(value))) };
-    let Some(Open::Socket(Connection { stream: Stream::Plain(stream), kept })) =
-        open.take_if(|open| matches!(open, Open::Socket(Connection { stream: Stream::Plain(_), .. })))
-    else {
+    let Some(host) = &handle.host else { return Err(Fault::NotNamed(culprit(value))) };
+    let connection = open.as_mut().expect("an open socket").connection();
+    if connection.secured.is_some() {
         return Err(Fault::Encrypted(culprit(value)));
-    };
-    let secured = secured(stream, &host, &kept, &Wait::of(stop, handle.within.get()))?;
-    let secured = secured.map_err(failed(format!(
-        "cannot start TLS with {}",
-        place(&host, handle.peer.map_or(0, |peer| peer.port()))
-    )))?;
-    *open = Some(Open::Socket(Connection { stream: secured, kept: Vec::new() }));
-    Ok(())
+    }
+    if cfg!(not(feature = "tls")) {
+        open.take();
+        return Err(Fault::Network(unstarted(handle), io::Error::other("this build has no TLS")));
+    }
+    let received = connection.drained(connection.kept.len());
+    connection.secured = Some(Secured { session: Value::Empty, received, owed: Vec::new(), stage: Stage::Starting });
+    Ok(match host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(address)) => vector(&address.octets()),
+        Ok(IpAddr::V6(address)) => vector(&address.octets()),
+        Err(_) => Value::string(host.clone()),
+    })
 }
 
-#[cfg(feature = "tls")]
-fn secured(mut stream: TcpStream, host: &str, kept: &[u8], wait: &Wait<'_>) -> Result<io::Result<Stream>, Fault> {
-    use rustls::pki_types::ServerName;
-    let name = match ServerName::try_from(host.to_owned()) {
-        Ok(name) => name,
-        Err(error) => return Ok(Err(io::Error::new(io::ErrorKind::InvalidInput, error))),
-    };
-    let mut connection = match rustls::ClientConnection::new(crate::tls::config(), name) {
-        Ok(connection) => connection,
-        Err(error) => return Ok(Err(io::Error::other(error))),
-    };
-    if !kept.is_empty() {
-        let fed = connection.read_tls(&mut &kept[..]).and_then(|_| {
-            connection
-                .process_new_packets()
-                .map(drop)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-        });
-        if let Err(error) = fed {
-            return Ok(Err(error));
-        }
-    }
-    while connection.is_handshaking() {
-        match wait.pause() {
-            Err(Broken::Io(over)) => return Ok(Err(over)),
-            Err(Broken::Fault(fault)) => return Err(fault),
-            _ => {}
-        }
-        match stepped(&mut connection, &mut stream) {
-            Ok(0) => return Ok(Err(io::ErrorKind::UnexpectedEof.into())),
-            Ok(_) => {}
-            Err(error) if waiting(&error) => {}
-            Err(error) => return Ok(Err(error)),
-        }
-    }
-    Ok(Ok(Stream::Tls(Box::new(rustls::StreamOwned::new(connection, stream)))))
+fn unstarted(handle: &Handle) -> String {
+    let host = handle.host.as_deref().unwrap_or_default();
+    format!("cannot start TLS with {}", place(host, handle.peer.map_or(0, |peer| peer.port())))
 }
 
-#[cfg(not(feature = "tls"))]
-#[expect(clippy::unnecessary_wraps, reason = "it takes the place of the TLS build's, which a stop can end")]
-fn secured(_: TcpStream, _: &str, _: &[u8], _: &Wait<'_>) -> Result<io::Result<Stream>, Fault> {
-    Ok(Err(io::Error::other("this build has no TLS")))
+fn record(value: &Value, started: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    let holds = handle_of(value)?.holds;
+    connected((value, holds, true), started, stop, |_, open, wait| {
+        Ok(open.connection().record(wait)?.map_or(Value::False, |record| vector(&record)))
+    })
+}
+
+fn open_record(value: &Value, session: &Value, length: &Value, data: &Value, owed: &Value) -> Result<Value, Fault> {
+    let (length, owed) = (natural(length)?, bytes(owed)?);
+    let data = if let Value::False = data { None } else { Some(bytes(data)?) };
+    encrypted(value, |connection| {
+        connection.kept.extend(data.as_deref().unwrap_or_default());
+        let (_, secured) = connection.secured();
+        secured.session = session.clone();
+        secured.received.drain(..length);
+        secured.owed.extend(owed);
+        if data.is_none() {
+            secured.stage = Stage::Ended;
+        }
+    })?;
+    Ok(Value::Empty)
+}
+
+fn sealed(value: &Value, session: &Value, records: &Value, started: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
+    let records = bytes(records)?;
+    let holds = handle_of(value)?.holds;
+    connected((value, holds, false), started, stop, |_, open, wait| {
+        open.connection().seal(session, &records, wait)?;
+        Ok(Value::Empty)
+    })
+}
+
+fn parting(value: &Value, session: &Value, records: &Value) -> Result<Value, Fault> {
+    let records = bytes(records)?;
+    encrypted(value, |connection| drop(connection.seal(session, &records, &Wait::goodbye())))?;
+    Ok(Value::Empty)
+}
+
+fn failure(value: &Value, reads: &Value, reason: &Value) -> Result<Fault, Fault> {
+    let (handle, open) = held(value)?;
+    let what = cannot(value, handle, open.as_ref().expect("an open socket"), !matches!(reads, Value::False));
+    let reason = reason.as_text().expect("a failure's reason is text");
+    Ok(Fault::Network(what, io::Error::other(reason.to_owned())))
 }
 
 fn udp(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
@@ -992,4 +1053,62 @@ fn lookup(host: &str, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
         }
     }
     Ok(Value::listed(addresses.into_iter().map(Value::string)))
+}
+
+#[cfg(all(test, feature = "tls"))]
+mod tests {
+    use super::{AtomicBool, Broken, Connection, Done, Secured, Stage, TcpListener, TcpStream, Value, Wait};
+
+    fn connection(kept: &[u8]) -> Connection {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let secured = Secured { session: Value::Empty, received: Vec::new(), owed: Vec::new(), stage: Stage::Open };
+        Connection { stream, kept: kept.to_vec(), searched: 0, secured: Some(secured) }
+    }
+
+    fn done<T>(connection: &mut Connection, work: impl Fn(&mut Connection, &Wait<'_>) -> Done<T>) -> Option<T> {
+        match work(connection, &Wait::of(&AtomicBool::new(false), None)) {
+            Ok(done) => Some(done),
+            Err(Broken::Record) => None,
+            Err(_) => panic!("work breaks off for a record alone"),
+        }
+    }
+
+    fn line(connection: &mut Connection) -> Option<String> {
+        let (line, _) = done(connection, |connection, wait| connection.line(usize::MAX, "a line", wait))??;
+        Some(String::from_utf8(line).unwrap())
+    }
+
+    #[test]
+    fn a_line_read_again_after_a_record_is_searched_on_from_where_it_ran_out_and_anew_once_bytes_are_taken() {
+        let mut connection = connection(b"past");
+        assert_eq!(line(&mut connection), None);
+        connection.kept[0] = b'\n';
+        connection.kept.extend(b" it\nnext");
+        assert_eq!(line(&mut connection).as_deref(), Some("\nast it"));
+        assert_eq!(line(&mut connection), None);
+        assert_eq!(done(&mut connection, |connection, wait| connection.taken(3, wait)).unwrap(), b"nex");
+        connection.kept.extend(b"\n");
+        assert_eq!(line(&mut connection).as_deref(), Some("t"));
+    }
+
+    #[test]
+    fn a_head_read_again_after_a_record_is_searched_on_from_where_it_ran_out() {
+        for ending in ["\n", "\r\n"] {
+            let mut blank = connection(format!("{ending}past").as_bytes());
+            assert_eq!(done(&mut blank, Connection::head), Some(Vec::new()));
+            assert_eq!(blank.kept, b"past");
+            let head = format!("one{ending}two{ending}{ending}");
+            for cut in 1..head.len() {
+                let mut connection = connection(&head.as_bytes()[..cut]);
+                let head_of = |connection: &mut Connection| done(connection, Connection::head);
+                assert_eq!(head_of(&mut connection), None);
+                connection.kept[0] = b'\n';
+                connection.kept.extend(&head.as_bytes()[cut..]);
+                connection.kept.extend(b"past");
+                assert_eq!(head_of(&mut connection), Some(Vec::new()), "{head:?} cut at {cut}");
+                assert_eq!(connection.kept, b"past", "{head:?} cut at {cut}");
+            }
+        }
+    }
 }

@@ -37,6 +37,7 @@ pub(crate) const DEFLATE: &str = "ashly/deflate";
 pub(crate) const ZSTD: &str = "ashly/zstd";
 pub(crate) const DECIMAL: &str = "ashly/decimal";
 pub(crate) const STATS: &str = "ashly/stats";
+pub(crate) const TLS: &str = "ashly/tls";
 pub const BUILTIN_MODULES: [&str; 27] = [
     OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV, TIME, TOML, YAML,
     BASE64, HEX, BYTES, HASH, GZIP, ZLIB, DEFLATE, ZSTD, DECIMAL, STATS,
@@ -228,6 +229,7 @@ pub fn core_text(module: &str) -> Option<&'static str> {
         ZSTD => Some(include_str!("ash/zstd.ash")),
         DECIMAL => Some(include_str!("ash/decimal.ash")),
         STATS => Some(include_str!("ash/stats.ash")),
+        TLS => Some(include_str!("private/tls.ash")),
         _ => None,
     }
 }

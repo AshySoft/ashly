@@ -4,33 +4,35 @@ use std::time::Instant;
 
 use crate::Interpreter;
 use crate::analyzer::Analyzer;
-use crate::error::{CORE_SOURCE, Position};
+use crate::error::{Position, TLS, home};
 use crate::made;
-use crate::modules::{self, CORE};
+use crate::modules;
 use crate::printer::Viewing;
 use crate::reader::Reader;
 use crate::value::{CORE_HOME, Symbol};
 
 const DEPTH: usize = 1_000;
+const TLS_HOME: usize = home(TLS);
 
 #[derive(Clone, Copy)]
 pub(crate) struct Unread {
+    source: u32,
     at: usize,
     line: u32,
     expands: bool,
 }
 
 impl Interpreter {
-    pub(crate) fn find_core(&mut self) {
-        let text = core();
+    pub(crate) fn find_unread(&mut self, source: u32) {
+        let text = self.unread_text(source);
         let (mut at, mut line) = (0, 1);
         for written in text.split_inclusive('\n') {
             let name = |definer: &str| written.strip_prefix(definer)?.split([' ', '\n']).next();
-            let unread = |expands| Unread { at, line, expands };
+            let unread = |expands| Unread { source, at, line, expands };
             if let Some(name) = name("(fn ") {
-                self.unread.insert(self.symbols.intern(CORE_HOME, name), unread(false));
+                self.unread.insert(self.symbols.intern(home(source), name), unread(false));
             } else if let Some(name) = name("(macro ") {
-                self.unread.insert(self.symbols.intern(CORE_HOME, name), unread(true));
+                self.unread.insert(self.symbols.intern(home(source), name), unread(true));
             } else if written.starts_with('(') {
                 self.read_core(unread(false));
             }
@@ -40,7 +42,7 @@ impl Interpreter {
     }
 
     pub(crate) fn ready(&mut self, name: &Symbol) {
-        if name.is_core()
+        if matches!(name.home(), Some(CORE_HOME | TLS_HOME))
             && let Some(unread) = self.unread.remove(name)
         {
             self.read_core(unread);
@@ -88,15 +90,16 @@ impl Interpreter {
         }
     }
 
-    fn define_core(&mut self, Unread { at, line, .. }: Unread) {
-        let _viewing = Viewing::new(Some(self.view(CORE_SOURCE)));
-        let mut reader = Reader::starting(&core()[at..], Position { source: CORE_SOURCE, line, column: 1 });
+    fn unread_text(&self, source: u32) -> &'static str {
+        modules::core_text(&self.module(source).name).expect("the module is compiled in")
+    }
+
+    fn define_core(&mut self, Unread { source, at, line, .. }: Unread) {
+        let _viewing = Viewing::new(Some(self.view(source)));
+        let text = &self.unread_text(source)[at..];
+        let mut reader = Reader::starting(text, Position { source, line, column: 1 });
         let form = reader.form(&mut self.symbols, &self.modules).expect("core reads");
         let (at, form) = form.expect("a form of core's is found where it starts");
-        Analyzer::new(self, CORE_SOURCE, 0).top_level(&form, at).expect("core compiles");
+        Analyzer::new(self, source, 0).top_level(&form, at).expect("core compiles");
     }
-}
-
-fn core() -> &'static str {
-    modules::core_text(CORE).expect("core is compiled in")
 }

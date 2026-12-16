@@ -16,6 +16,7 @@ use crate::readers;
 use crate::record::put_fields;
 use crate::sets;
 use crate::stepping;
+use crate::tls;
 use crate::url;
 use crate::value::{Spot, Symbol, Symbols, Value};
 use crate::vector::put_element;
@@ -58,6 +59,7 @@ pub(crate) fn computed(
         Builtin::Net(net) => net::compute(net, name, arguments, symbols, &outside.stop, &outside.reach),
         Builtin::Url(url) => url::compute(url, name, arguments, symbols),
         Builtin::Http(http) => http::compute(http, name, arguments),
+        Builtin::Tls(tls) => tls::compute(tls, name, arguments),
         Builtin::Reading(reading) => readers::compute(reading, name, arguments, &outside.reach),
         Builtin::Format(format) => formats::compute(format, arguments, symbols),
         _ => computed_inside(builtin, name, arguments, symbols),

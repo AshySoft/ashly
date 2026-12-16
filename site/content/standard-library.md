@@ -1728,7 +1728,7 @@ Gives a [stream](@/core-reference.md#streams) of the lines that arrive on the so
 
 ### `(net:tls socket)` {#net-tls}
 
-Encrypts a socket made by [`net:connect`](#net-connect) and gives it back, so `(net:tls (net:connect "example.com" 443))` is a socket to a web server's HTTPS port. The server's certificate has to be for the host you connected to and signed by an authority your system trusts, or the socket is closed and it's an error. Reading, lines and writing work on the socket as before, encrypted from then on. A protocol that starts in plain text and switches to TLS, as a mail server's does, encrypts the socket it already has. A socket from [`net:accept`](#net-accept) has no host to check, so it can't be encrypted.
+Encrypts a socket made by [`net:connect`](#net-connect) and gives it back, so `(net:tls (net:connect "example.com" 443))` is a socket to a web server's HTTPS port. The server's certificate has to be for the host you connected to and signed by an authority your system trusts, or the socket is closed and it's an error. The connection uses TLS 1.3, so a server that only knows an older version is an error too. Reading, lines and writing work on the socket as before, encrypted from then on. A protocol that starts in plain text and switches to TLS, as a mail server's does, encrypts the socket it already has. A socket from [`net:accept`](#net-accept) has no host to check, so it can't be encrypted.
 
 ```ashly
 (require (ashly net))                                                  ; true
@@ -1796,7 +1796,7 @@ Gives a list of the host's addresses as strings, in the order the system gives t
 
 ### `(net:close handle)` {#net-close}
 
-Closes the handle and gives `()`. Closing a closed handle does nothing, so [`defer`](@/core-reference.md#defer) and a close of your own may both close one, while using a closed handle any other way is an error.
+Closes the handle and gives `()`. Closing a socket encrypted with [`net:tls`](#net-tls) first tells the other side that the connection ends here, which a socket that closes by itself doesn't do. Closing a closed handle does nothing, so [`defer`](@/core-reference.md#defer) and a close of your own may both close one, while using a closed handle any other way is an error.
 
 ```ashly
 (require (ashly net))                                         ; true
@@ -2903,7 +2903,7 @@ Gives the keys and values of a table or a list of pairs as a form's query string
 
 ## ashly/websocket {#websocket}
 
-`ashly/websocket` keeps a conversation open with a web server, where either side sends a message whenever it likes. A message is text or bytes, and a connection is a handle like a socket of [`ashly/net`](#net), so [`net:close`](#net-close) closes it, and it closes by itself once your script no longer uses it. This script greets a chat server and prints what comes back until the server closes the connection:
+`ashly/websocket` keeps a conversation open with a web server, where either side sends a message whenever it likes. A message is text or bytes, and a connection is a handle like a socket of [`ashly/net`](#net), so [`net:close`](#net-close) closes it, and it closes by itself once your script no longer uses it. A `wss:` connection that closes by itself ends without a word to the server, so use `net:close` when the server should know you have left. This script greets a chat server and prints what comes back until the server closes the connection:
 
 ```text
 (require (ashly websocket))

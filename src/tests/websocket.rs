@@ -112,13 +112,13 @@ fn messages_go_both_ways_as_text_and_binary_and_the_handle_closes_after_its_last
     let (port, played) = serving(agreed, closes);
     let text = format!(
         "(let ((ws (websocket:connect \"ws://127.0.0.1:{port}/chat?room=a b\")))
-           (list (type ws) (websocket:send ws \"h\u{e9}llo\") (websocket:receive ws) (websocket:send ws (vector :uint8 1 2))
+           (list (type ws) (ends-with? (string ws) \" to 127.0.0.1:{port}]\") (websocket:send ws \"h\u{e9}llo\") (websocket:receive ws) (websocket:send ws (vector :uint8 1 2))
                  (websocket:receive ws) (websocket:send ws \"\") (websocket:receive ws)
                  (length (websocket:send ws (fill :uint8 300))) (length (websocket:receive ws))
                  (length (websocket:send ws (fill :uint8 70000))) (length (websocket:receive ws))))"
     );
     let shown = websocket(&text);
-    assert_eq!(shown, "(:websocket \"h\u{e9}llo\" \"h\u{e9}llo\" [1 2] [1 2] \"\" \"\" 300 300 70_000 70_000)");
+    assert_eq!(shown, "(:websocket true \"h\u{e9}llo\" \"h\u{e9}llo\" [1 2] [1 2] \"\" \"\" 300 300 70_000 70_000)");
     let seen = played.join().unwrap();
     assert!(
         seen[0].starts_with(&format!(
@@ -294,33 +294,23 @@ fn a_stop_ends_a_wait_for_a_message() {
 
 #[cfg(feature = "tls")]
 #[test]
-fn a_wss_url_goes_through_tls() {
-    use std::sync::Arc;
+fn a_wss_url_goes_through_tls_and_only_net_close_sends_its_close() {
+    use super::http::tls_server;
+    use super::tls::serve;
 
-    use rustls::pki_types::pem::PemObject;
-    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-
-    let chain = CertificateDer::pem_slice_iter(include_bytes!("files/tls/localhost.pem"));
-    let chain = chain.collect::<Result<Vec<_>, _>>().unwrap();
-    let key = PrivateKeyDer::from_pem_slice(include_bytes!("files/tls/localhost-key.pem")).unwrap();
-    let provider = rustls::crypto::aws_lc_rs::default_provider();
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(chain, key)
-        .unwrap();
-    let (port, played) = raw(move |tcp| {
-        let mut connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
-        answering(&mut rustls::Stream::new(&mut connection, tcp), agreed, closes)
-    });
-    let text = format!(
-        "(let ((ws (websocket:connect \"wss://localhost:{port}/\"))) (websocket:send ws \"secret\") (websocket:receive ws))"
-    );
-    assert_eq!(websocket(&text), "\"secret\"");
-    let seen = played.join().unwrap();
-    assert!(seen[0].contains(&format!("\r\nhost: localhost:{port}\r\n")), "{}", seen[0]);
-    assert_eq!(seen[1..], ["close 1000"]);
+    for (left, sent) in [("", &[][..]), ("(net:close ws) ", &["close 1000"])] {
+        let (port, played) =
+            serve(tls_server(), |connection, tcp| answering(&mut rustls::Stream::new(connection, tcp), agreed, closes));
+        let text = format!(
+            "(let ((ws (websocket:connect \"wss://localhost:{port}/\")))
+               (websocket:send ws \"secret\")
+               (let ((got (websocket:receive ws))) {left}got))"
+        );
+        assert_eq!(websocket(&text), "\"secret\"");
+        let seen = played.join().unwrap();
+        assert!(seen[0].contains(&format!("\r\nhost: localhost:{port}\r\n")), "{}", seen[0]);
+        assert_eq!(seen[1..], *sent);
+    }
 }
 
 #[test]
