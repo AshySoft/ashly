@@ -295,6 +295,14 @@ fn a_wait_a_stop_cuts_short_gives_the_output_it_had_read_once_asked_again() {
     assert_eq!(output, "\"out\n\"");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_line_a_stop_cuts_short_is_whole_once_asked_for_again() {
+    let program = "printf cut; sleep 0.2; echo stop >&2; sleep 0.3; echo ' short'; printf last";
+    let lines = asked_again_after_a_stop(program, "(next (process:lines p))", "(collect (process:lines p))");
+    assert_eq!(lines, "(\"cut short\" \"last\")");
+}
+
 #[cfg(windows)]
 #[test]
 fn a_programs_status_is_its_exit_code_on_windows() {

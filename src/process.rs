@@ -89,6 +89,7 @@ enum Output {
 struct Reader {
     chunks: Receiver<io::Result<Vec<u8>>>,
     kept: Vec<u8>,
+    searched: usize,
     ended: bool,
 }
 
@@ -346,20 +347,21 @@ fn line(value: &Value, end: &Value, stop: &AtomicBool, say: &mut Say<'_>) -> Res
     }
     let Running { output, errors, .. } = &mut *running;
     let Some(reader) = output.reader() else { return Err(Fault::OutputPiped(culprit(value))) };
-    let mut searched = 0;
     loop {
-        if let Some(at) = reader.kept[searched..].iter().position(|&byte| byte == b'\n') {
-            let mut line: Vec<u8> = reader.kept.drain(..=searched + at).collect();
+        if let Some(at) = reader.kept[reader.searched..].iter().position(|&byte| byte == b'\n') {
+            let end = mem::take(&mut reader.searched) + at;
+            let mut line: Vec<u8> = reader.kept.drain(..=end).collect();
             line.pop();
             line.pop_if(|last| *last == b'\r');
             return text(line);
         }
-        searched = reader.kept.len();
+        reader.searched = reader.kept.len();
         let filled = reader.fill(errors, stop, say)?;
         if !filled.map_err(|error| Fault::Program(format!("cannot read {}", culprit(value)), error))? {
             if reader.kept.is_empty() {
                 return Ok(end.clone());
             }
+            reader.searched = 0;
             return text(mem::take(&mut reader.kept));
         }
     }
@@ -461,7 +463,7 @@ impl Reader {
                 }
             }
         })?;
-        Ok(Self { chunks, kept: Vec::new(), ended: false })
+        Ok(Self { chunks, kept: Vec::new(), searched: 0, ended: false })
     }
 
     fn fill(&mut self, errors: &mut Errors, stop: &AtomicBool, say: &mut Say<'_>) -> Result<io::Result<bool>, Fault> {
@@ -608,7 +610,7 @@ mod tests {
         let ((output, chunks), (complaint, complaints)) = (mpsc::sync_channel(1), mpsc::channel());
         output.send(Ok(b"out".to_vec())).unwrap();
         complaint.send(b"stop".to_vec()).unwrap();
-        let mut reader = Reader { chunks, kept: Vec::new(), ended: false };
+        let mut reader = Reader { chunks, kept: Vec::new(), searched: 0, ended: false };
         let mut errors = Errors { chunks: complaints, carry: Vec::new(), ended: false };
         let stop = AtomicBool::new(false);
         let filled = reader.fill(&mut errors, &stop, &mut |_| {
