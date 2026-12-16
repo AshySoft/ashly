@@ -1728,7 +1728,7 @@ Gives a [stream](@/core-reference.md#streams) of the lines that arrive on the so
 
 ### `(net:tls socket)` {#net-tls}
 
-Encrypts a socket made by [`net:connect`](#net-connect) and gives it back, so `(net:tls (net:connect "example.com" 443))` is a socket to a web server's HTTPS port. The server's certificate has to be for the host you connected to and signed by an authority your system trusts, or the socket is closed and it's an error. The connection uses TLS 1.3, so a server that only knows an older version is an error too. Reading, lines and writing work on the socket as before, encrypted from then on. A protocol that starts in plain text and switches to TLS, as a mail server's does, encrypts the socket it already has. A socket from [`net:accept`](#net-accept) has no host to check, so it can't be encrypted.
+Encrypts a socket made by [`net:connect`](#net-connect) and gives it back, so `(net:tls (net:connect "example.com" 443))` is a socket to a web server's HTTPS port. The server's certificate has to be for the host you connected to and signed by an authority your system trusts, or the socket is closed and it's an error. The connection uses TLS 1.3, so a server that only knows an older version is an error too. Encrypting another connection to the same host later in the run resumes the earlier session if the server allows it, which skips checking the certificate again. Reading, lines and writing work on the socket as before, encrypted from then on. A protocol that starts in plain text and switches to TLS, as a mail server's does, encrypts the socket it already has. A socket from [`net:accept`](#net-accept) has no host to check, so it can't be encrypted.
 
 ```ashly
 (require (ashly net))                                                  ; true

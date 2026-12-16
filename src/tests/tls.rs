@@ -84,7 +84,14 @@ impl Door {
                (let ((keys {KEYS})
                      (sending keys)
                      (session (with (begun \"localhost\")
-                                    {{:read keys :write keys :updates 0 :replied false :chain () :owed \"\" :retried false}}
+                                    {{:read keys
+                                     :write keys
+                                     :resumption (fill :uint8 32)
+                                     :updates 0
+                                     :replied false
+                                     :chain ()
+                                     :owed \"\"
+                                     :retried false}}
                                     fields)))
                  (try (begin
                         (for ((kind text) records)
@@ -98,6 +105,17 @@ impl Door {
                                               (counted sending)))))
                         (list (get session :stage) (get session :data)))
                       (fn (e _) (list (get e :data :alert) (get e :message))))))"
+        ));
+        door
+    }
+
+    fn ticketing() -> Self {
+        let mut door = Self::new(&[]);
+        door.inside(&format!(
+            "(fn give (server identity lifetime)
+               (ticketed {{:server server :resumption (fill :uint8 32) :read {KEYS}}}
+                         ()
+                         (parts (bytes (wide lifetime 4) (octets 0 0 0 9 1 1) (sized 2 identity) (octets 0 0)))))"
         ));
         door
     }
@@ -198,9 +216,8 @@ fn rest(tcp: &mut TcpStream) -> Vec<u8> {
 }
 
 #[test]
-fn the_handshake_takes_each_cipher_suite_and_either_key_exchange_group() {
+fn the_handshake_takes_each_cipher_suite_and_either_key_exchange_group_and_is_resumed_the_next_time() {
     let served = Served::new(&Key::p256());
-    let mut door = Door::new(&served.roots);
     for suite in [
         cipher_suite::TLS13_AES_256_GCM_SHA384,
         cipher_suite::TLS13_AES_128_GCM_SHA256,
@@ -210,23 +227,113 @@ fn the_handshake_takes_each_cipher_suite_and_either_key_exchange_group() {
             let provider =
                 CryptoProvider { cipher_suites: vec![suite], kx_groups: vec![group], ..aws_lc_rs::default_provider() };
             let config = served.config(provider, &TLS13, WebPkiClientVerifier::no_client_auth());
-            let (port, ended) = serve(config, |connection, tcp| {
-                let data = echoed(connection, tcp, 70_000);
-                assert_eq!(data, vec![7; 70_000]);
-                (
-                    connection.negotiated_cipher_suite().unwrap().suite(),
-                    connection.negotiated_key_exchange_group().unwrap().name(),
-                    connection.handshake_kind().unwrap(),
-                    connection.server_name().map(ToOwned::to_owned),
-                )
-            });
-            assert_eq!(door.tls("localhost", port, "(echoed socket 70000)"), "true");
-            assert_eq!(
-                ended.join().unwrap(),
-                (suite.suite(), group.name(), HandshakeKind::Full, Some("localhost".to_owned()))
-            );
+            let mut door = Door::new(&served.roots);
+            for kind in [HandshakeKind::Full, HandshakeKind::Resumed] {
+                let (port, ended) = serve(config.clone(), |connection, tcp| {
+                    let data = echoed(connection, tcp, 70_000);
+                    assert_eq!(data, vec![7; 70_000]);
+                    (
+                        connection.negotiated_cipher_suite().unwrap().suite(),
+                        connection.negotiated_key_exchange_group().unwrap().name(),
+                        connection.handshake_kind().unwrap(),
+                        connection.server_name().map(ToOwned::to_owned),
+                    )
+                });
+                assert_eq!(door.tls("localhost", port, "(echoed socket 70000)"), "true");
+                assert_eq!(ended.join().unwrap(), (suite.suite(), group.name(), kind, Some("localhost".to_owned())));
+            }
         }
     }
+}
+
+#[test]
+fn the_group_a_server_chose_leads_the_next_hello_and_a_session_is_resumed_by_a_second_one() {
+    let served = Served::new(&Key::p256());
+    let [classic, mut hybrid] = [kx_group::X25519, kx_group::X25519MLKEM768].map(|group| {
+        let provider = CryptoProvider { kx_groups: vec![group], ..aws_lc_rs::default_provider() };
+        served.config(provider, &TLS13, WebPkiClientVerifier::no_client_auth())
+    });
+    hybrid.session_storage = Arc::clone(&classic.session_storage);
+    let mut door = Door::new(&served.roots);
+    let mut led = |config: ServerConfig| {
+        let (port, ended) = serve(config, |connection, tcp| {
+            echoed(connection, tcp, 4);
+            connection.handshake_kind().unwrap()
+        });
+        assert_eq!(door.tls("localhost", port, "(echoed socket 4)"), "true");
+        (ended.join().unwrap(), door.inside("(keys (get (begun \"localhost\") :shares))"))
+    };
+    assert_eq!(led(classic), (HandshakeKind::Full, "(29)".to_owned()));
+    assert_eq!(led(hybrid), (HandshakeKind::Resumed, "(4_588 29)".to_owned()));
+}
+
+#[test]
+fn each_ticket_is_offered_once_the_newest_first_and_eight_live_ones_are_kept_for_a_server() {
+    let text = "(for (n (range 1 10)) (give \"localhost\" (octets n) 60))
+                (give \"localhost\" (octets 11) 0)
+                (map (fn (_)
+                       (let ((ticket (get (begun \"LocalHost\") :ticket)))
+                         (if ticket (nth (get ticket :identity) 0) ticket)))
+                     (range 1 9))";
+    assert_eq!(Door::ticketing().inside(text), "(10 9 8 7 6 5 4 3 false)");
+}
+
+#[test]
+fn a_ticket_past_its_lifetime_or_seven_days_is_dropped() {
+    const WEEK: u32 = 604_800;
+    let mut door = Door::ticketing();
+    for (lifetime, age, offered) in
+        [(60, 30, true), (60, 60, false), (WEEK + 60, WEEK - 30, true), (WEEK + 60, WEEK, false)]
+    {
+        let text = format!(
+            "(give \"localhost\" \"old\" 60)
+             (give \"localhost\" \"new\" {lifetime})
+             (let (((newest older...) (get (recalled \"localhost\") :tickets)))
+               (remember \"localhost\"
+                         :tickets
+                         (cons (put newest :since (- (get newest :since) (* {age} 1_000_000))) older))
+               (list (get (begun \"localhost\") :ticket :identity)
+                     (length (get (recalled \"localhost\") :tickets))))"
+        );
+        let wanted = if offered { "([110 101 119] 1)" } else { "([111 108 100] 0)" };
+        assert_eq!(door.inside(&text), wanted, "{lifetime} {age}");
+        door.inside("(remember \"localhost\" :tickets ())");
+    }
+}
+
+#[test]
+fn the_first_of_thirty_two_servers_is_forgotten_for_another() {
+    let text = "(for (n (range 1 32)) (give (string n) \"t\" 60))
+                (give \"1\" \"t\" 60)
+                (give \"33\" \"t\" 60)
+                (map (fn (n) (length (get (recalled (string n)) :tickets))) '(1 2 32 33))";
+    assert_eq!(Door::ticketing().inside(text), "(0 1 1 1)");
+}
+
+#[test]
+fn a_ticket_is_offered_with_its_age_in_milliseconds_hidden_by_the_number_the_server_added() {
+    let text = "(let ((ticket {:identity \"id\"
+                              :suite (get (suites) 4866)
+                              :add 4_294_967_295
+                              :since (- (inner time) 100_000_000)})
+                      (read (parts (claimed ticket)))
+                      (identities (parts (sized-in read 2))))
+                  (list (sized-in identities 2)
+                        (<= 99_999 (int-in identities 4) 109_999)
+                        (done? identities)
+                        (length (sized-in (parts (sized-in read 2)) 1))
+                        (done? read)))";
+    assert_eq!(Door::ticketing().inside(text), "([105 100] true true 48 true)");
+}
+
+#[test]
+fn a_second_hello_offers_the_ticket_only_under_a_cipher_suite_of_its_hash() {
+    let text = "(map (fn (suite)
+                       (give \"localhost\" \"id\" 60)
+                       (let ((again (retried (begun \"localhost\") \"\" suite {44 (octets 0 1 5)})))
+                         (get (or (get again :ticket) {:identity false}) :identity)))
+                     '(4865 4866 4867))";
+    assert_eq!(Door::ticketing().inside(text), "([105 100] false [105 100])");
 }
 
 #[test]
@@ -573,19 +680,23 @@ fn record(kind: u8, data: &[u8]) -> Vec<u8> {
     [&[kind, 3, 3][..], &sized(data)].concat()
 }
 
-fn answered(answer: impl FnOnce(&[u8]) -> Vec<u8> + Send + 'static) -> (String, Vec<u8>) {
+fn answered(door: &mut Door, answer: impl FnOnce(&[u8]) -> Vec<u8> + Send + 'static) -> (String, Vec<u8>) {
     let (port, ended) = raw(move |tcp| {
         let sent = hello(tcp);
         tcp.write_all(&answer(&sent.session)).unwrap();
         rest(tcp)
     });
-    let shown = Door::new(&[]).tls("localhost", port, "socket");
+    let shown = door.tls("localhost", port, "socket");
     let reason = shown.split_once(&format!("cannot start TLS with localhost:{port}: ")).map(|(_, reason)| reason);
     (reason.unwrap_or(&shown).to_owned(), ended.join().unwrap())
 }
 
 fn refused(answer: impl FnOnce(&[u8]) -> Vec<u8> + Send + 'static) -> (String, Option<u8>) {
-    let (reason, rest) = answered(answer);
+    refused_by(&mut Door::new(&[]), answer)
+}
+
+fn refused_by(door: &mut Door, answer: impl FnOnce(&[u8]) -> Vec<u8> + Send + 'static) -> (String, Option<u8>) {
+    let (reason, rest) = answered(door, answer);
     let alert = if let &[.., 21, 3, 3, 0, 2, 2, alert] = rest.as_slice() { Some(alert) } else { None };
     (reason, alert)
 }
@@ -607,6 +718,7 @@ fn an_answer_to_the_hello_tls_1_3_does_not_allow_is_refused_with_its_alert() {
         (Answer { compression: 1, ..Answer::right() }, unoffered, 47),
         (Answer { suite: 0x1304, ..Answer::right() }, unoffered, 47),
         (with(vec![kept(), share(), (16, vec![])]), unasked, 110),
+        (with(vec![kept(), share(), (41, vec![0, 0])]), "an extension nobody asked for: 41", 110),
         (with(vec![kept(), share(), share()]), "an extension sent twice", 47),
         (with(vec![kept()]), "the server sent no key share", 109),
         (with(vec![kept(), (51, vec![0, 23, 0, 1, 4])]), "the server chose a key share the client did not send", 47),
@@ -621,6 +733,24 @@ fn an_answer_to_the_hello_tls_1_3_does_not_allow_is_refused_with_its_alert() {
         (Answer::retry(&[(16, &[])]), unasked, 110),
     ] {
         let shown = refused(move |session| record(22, &answer.message(session)));
+        assert_eq!(shown, (reason.to_owned(), Some(alert)));
+    }
+}
+
+#[test]
+fn a_server_resuming_a_session_the_client_did_not_offer_is_refused() {
+    let unoffered = "the server resumed a session the client did not offer";
+    for (suite, chosen, reason, alert) in [
+        (0x1301, vec![0, 1], unoffered, 47),
+        (0x1302, vec![0, 0], unoffered, 47),
+        (0x1301, vec![0], "a handshake message cut short", 50),
+        (0x1301, vec![0, 0, 0], "a handshake message longer than its parts", 50),
+    ] {
+        let mut door = Door::ticketing();
+        door.inside("(give \"localhost\" \"id\" 60)");
+        let mut answer = Answer { suite, ..Answer::right() };
+        answer.extensions.push((41, chosen));
+        let shown = refused_by(&mut door, move |session| record(22, &answer.message(session)));
         assert_eq!(shown, (reason.to_owned(), Some(alert)));
     }
 }
@@ -683,7 +813,7 @@ fn a_record_arriving_with_the_plain_text_before_tls_is_read_by_the_handshake() {
 
 #[test]
 fn a_change_of_ciphers_goes_before_the_clients_first_encrypted_record() {
-    let (reason, rest) = answered(|session| {
+    let (reason, rest) = answered(&mut Door::new(&[]), |session| {
         let answer = record(22, &Answer::right().message(session));
         [answer, record(23, &[0; 32])].concat()
     });
@@ -699,7 +829,7 @@ fn nothing_follows_the_servers_last_handshake_message_under_its_keys() {
         door.inside(&format!(
             "(let ((keys {KEYS})
                    (session (with (begun \"localhost\")
-                                  {{:stage :finished :read keys :write keys :secret (fill :uint8 32)}}))
+                                  {{:stage :finished :read keys :write keys :secret (fill :uint8 32) :group 29}}))
                    (closed (closing (get keys :suite) (get keys :secret) (get session :transcript)))
                    (record (protected keys (bytes (message 20 closed) {after} (octets 22)))))
                (try (get (stepped session record) :stage)
@@ -794,13 +924,24 @@ fn encrypted_records_tls_does_not_allow_are_refused_with_their_alert() {
     for (stage, records, wanted) in [
         (":open", "(23 \"6869\")".to_owned(), "(:open [104 105])"),
         (":open", "(0 \"6869170000\")".to_owned(), "(:open [104 105])"),
-        (":open", "(22 \"040000020000\")".to_owned(), "(:open \"\")"),
+        (":open", "(22 \"0400000f00000e100000000001610001620000\")".to_owned(), "(:open \"\")"),
+        (":open", "(22 \"0400000e00000e1000000000016100000000\")".to_owned(), "(:decode-error \"an empty ticket\")"),
+        (
+            ":open",
+            "(22 \"0400001700000e1000000000016100016200080001000000010000\")".to_owned(),
+            "(:illegal-parameter \"an extension sent twice\")",
+        ),
+        (
+            ":open",
+            "(22 \"0400001000000e10000000000161000162000000\")".to_owned(),
+            "(:decode-error \"a handshake message longer than its parts\")",
+        ),
         (":open", "(22 \"18\") (22 \"00000100\")".to_owned(), "(:open \"\")"),
         (":open", "(22 \"\") (22 \"18\") (22 \"\") (22 \"00000100\")".to_owned(), "(:open \"\")"),
         (":open", "(22 \"\") (23 \"61\")".to_owned(), "(:open [97])"),
         (
             ":open",
-            "(22 \"04\") (22 \"0000\") (22 \"02\") (22 \"00\") (22 \"0004\") (22 \"000000\") (23 \"61\")".to_owned(),
+            "(22 \"04\") (22 \"0000\") (22 \"0f\") (22 \"00000e100000\") (22 \"0000016100016200000400\") (22 \"000f00000e100000000001610001620000\") (23 \"61\")".to_owned(),
             "(:open [97])",
         ),
         (":open", "(21 \"0100\")".to_owned(), "(:open false)"),

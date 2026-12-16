@@ -384,15 +384,26 @@
 (fn groups ()
   '(4588 29))
 
-(fn fresh-shares ()
+(fn fresh-shares (group)
   (let ((private (drawn))
         (public (inner tls-share private))
-        ((hybrid share) (inner tls-encapsulation)))
-    {4588 (list (list hybrid private) (bytes share public))
-     29 (list private public)}))
+        (shares {29 (list private public)}))
+    (if (= group 29)
+        shares
+        (let (((hybrid share) (inner tls-encapsulation)))
+          (with {4588 (list (list hybrid private) (bytes share public))} shares)))))
+
+(fn age (ticket)
+  (max 0 (/ (- (inner time) (get ticket :since)) 1_000)))
+
+(fn live? (ticket)
+  (< (age ticket) (get ticket :lifetime)))
 
 (fn begun (host)
-  (let ((shares (fresh-shares))
+  (let ((server (down-case (string host)))
+        ({:group group :tickets kept} (recalled server))
+        (tickets (filter 'live? kept))
+        (shares (fresh-shares group))
         (offers (list (list 5 (octets 1 0 0 0 0))
                       (list 10 (numbers (groups)))
                       (list 11 (octets 1 0))
@@ -406,7 +417,9 @@
                    offers))
         (session {:stage :hello
                   :host host
+                  :server server
                   :shares shares
+                  :ticket (if (empty? tickets) false (first tickets))
                   :random (drawn)
                   :id (drawn)
                   :offers (sort named :by (fn (_) (inner urandom 32)))
@@ -422,19 +435,35 @@
                   :empties 0
                   :changes 0
                   :warnings 0}))
+    (if (empty? kept) () (remember server :tickets (drop tickets 1)))
     (greeted session 1)))
 
 (fn message (kind data)
   (bytes (octets kind) (sized 3 data)))
 
+(fn claimed (ticket)
+  (let ((age (wide (+ (age ticket) (get ticket :add)) 4)))
+    (bytes (sized 2 (bytes (sized 2 (get ticket :identity)) age))
+           (sized 2 (sized 1 (zeros (get ticket :suite)))))))
+
+(fn bound (hello ticket transcript)
+  (let (({:suite suite :secret secret} ticket)
+        (end (- (length hello) (get suite :size)))
+        (signed (bytes transcript (slice hello :to (- end 3)))))
+    (bytes (slice hello :to end) (closing suite (derived suite secret "res binder" "") signed))))
+
 (fn greeted (session version)
-  (let ((hello (message 1
+  (let (({:ticket ticket :offers offers :transcript transcript} session)
+        (hello (message 1
                         (bytes (octets 3 3)
                                (get session :random)
                                (sized 1 (get session :id))
                                (numbers (keys (suites)))
                                (octets 1 0)
-                               (entries (get session :offers))))))
+                               (entries (if ticket
+                                            (append offers (list 41 (claimed ticket)))
+                                            offers)))))
+        (hello (if ticket (bound hello ticket transcript) hello)))
     (noted (reduce (fn (session piece) (owing session (framed 22 version piece)))
                    (partition hello 16_384)
                    session)
@@ -455,7 +484,8 @@
     (if (and (= id (get session :id)) (= compression 0) (has-key? (suites) suite))
         ()
         (refuse :illegal-parameter "the server chose what the client did not offer"))
-    (check-offered extensions (if retry '(43 44 51) '(43 51)))
+    (check-offered extensions
+                   (if retry '(43 44 51) (get session :ticket) '(41 43 51) '(43 51)))
     (aligned session)
     (if retry
         (retried session message suite extensions)
@@ -464,24 +494,28 @@
 (fn retried (session message suite extensions)
   (let ((cookie (and (has-key? extensions 44) (only-in (get extensions 44) 'sized-in)))
         (group (and (has-key? extensions 51) (only-in (get extensions 51) 'int-in)))
-        (shares (get session :shares)))
+        ({:shares shares :ticket ticket} session)
+        (shared (has-key? shares group)))
     (if (get session :retried)
         (refuse :unexpected-message "the server asked for a second hello twice")
-        (and group (not (has-key? shares group)))
+        (and group (not (has? (groups) group)))
         (refuse :illegal-parameter "the server asked for a key share the client does not offer")
-        (not cookie)
+        (not (or cookie (and group (not shared))))
         (refuse :illegal-parameter
                 "the server asked for a second hello no different from the first")
-        (empty? cookie)
+        (and cookie (empty? cookie))
         (refuse :decode-error "an empty cookie")
         ())
-    (let ((shares (if group (table group (get shares group)) shares))
+    (let ((shares (if group
+                      (table group (get (if shared shares (fresh-shares group)) group))
+                      shares))
           (offers (map (fn ((kind data)) (list kind (if (= kind 51) (offer shares) data)))
                        (get session :offers)))
           (hash (get (suites) suite :hash))
           (digest (inner tls-digest hash (get session :transcript))))
       (greeted (with session {:shares shares
-                              :offers (cons (list 44 (sized 2 cookie)) offers)
+                              :offers (if cookie (cons (list 44 (sized 2 cookie)) offers) offers)
+                              :ticket (and ticket (= (get ticket :suite :hash) hash) ticket)
                               :retried suite
                               :transcript (bytes (message 254 digest) message)
                               :owed (change-of-ciphers)})
@@ -503,6 +537,9 @@
 (fn zeros (suite)
   (fill :uint8 (get suite :size)))
 
+(fn early (suite shared)
+  (inner tls-extract (get suite :hash) (zeros suite) shared))
+
 (fn keys-of (suite secret)
   {:suite suite
    :secret secret
@@ -523,18 +560,25 @@
         (group (int-in read 2))
         (public (sized-in read 2))
         (shares (get session :shares))
-        (suite (get (suites) number)))
+        (suite (get (suites) number))
+        (ticket (and (has-key? extensions 41) (get session :ticket))))
     (finish read)
-    (if (has-key? shares group)
-        ()
-        (refuse :illegal-parameter "the server chose a key share the client did not send"))
+    (if (not (has-key? shares group))
+        (refuse :illegal-parameter "the server chose a key share the client did not send")
+        (and ticket
+             (not (and (= (only-in (get extensions 41) 'int-in) 0)
+                       (= (get ticket :suite :hash) (get suite :hash)))))
+        (refuse :illegal-parameter "the server resumed a session the client did not offer")
+        ())
     (let ((shared (agreed group (first (get shares group)) public))
           (session (noted session message))
-          (early (inner tls-extract (get suite :hash) (zeros suite) (zeros suite)))
+          (early (if ticket (get ticket :secret) (early suite (zeros suite))))
           (secret (extracted suite early shared))
           (transcript (get session :transcript)))
       (with (if (get session :retried) session (owing session (change-of-ciphers)))
             {:stage :extensions
+             :group group
+             :ticket ticket
              :secret secret
              :read (keys-of suite (derived suite secret "s hs traffic" transcript))
              :write (keys-of suite (derived suite secret "c hs traffic" transcript))}))))
@@ -548,7 +592,7 @@
       (if (and (has-key? extensions kind) (not (empty? (get extensions kind))))
           (refuse :decode-error "an extension longer than its parts")
           ()))
-    (noted (put session :stage :certificate) message)))
+    (noted (put session :stage (if (get session :ticket) :finished :certificate)) message)))
 
 (fn requested (session message read)
   (let ((context (sized-in read 1))
@@ -620,7 +664,10 @@
           (certificate (if (get session :asked) (message 11 (octets 0 0 0 0)) ""))
           (closed (closing suite client (bytes transcript certificate)))
           (flight (bytes certificate (message 20 closed))))
+      (remember (get session :server) :group (get session :group))
       {:stage :open
+       :server (get session :server)
+       :resumption (derived suite secret "res master" (bytes transcript flight))
        :owed (get (sealed session 22 flight) :owed)
        :read (keys-of suite (derived suite secret "s ap traffic" transcript))
        :write (keys-of suite (derived suite secret "c ap traffic" transcript))
@@ -632,8 +679,25 @@
        :updates 0
        :replied false})))
 
-(fn ticketed (session _ _)
-  session)
+(fn ticketed (session _ read)
+  (let ((lifetime (int-in read 4))
+        (add (int-in read 4))
+        (nonce (sized-in read 1))
+        (identity (sized-in read 2))
+        ({:server server :resumption resumption :read {:suite suite}} session)
+        (shared (expanded suite resumption "resumption" nonce (get suite :size)))
+        (ticket {:identity identity
+                 :suite suite
+                 :secret (early suite shared)
+                 :add add
+                 :since (inner time)
+                 :lifetime (* 1_000 (min lifetime 604_800))})
+        (tickets (cons ticket (get (recalled server) :tickets))))
+    (extensions-in read)
+    (finish read)
+    (if (empty? identity) (refuse :decode-error "an empty ticket") ())
+    (remember server :tickets (take (filter 'live? tickets) 8))
+    session))
 
 (fn rekeyed (session asks)
   (let ((session (sealed session 22 (message 24 (octets asks)))))
@@ -1260,3 +1324,15 @@
   (fn trusted ()
     (if roots () (set roots (system-roots)))
     roots))
+
+(fn recalled (server)
+  (let ((servers (known)))
+    (if (has-key? servers server) (get servers server) {:group (first (groups)) :tickets ()})))
+
+(fn remember (server key value)
+  (let ((servers (put (known) server (put (recalled server) key value))))
+    (know (if (> (length servers) 32) (without servers (first (keys servers))) servers))))
+
+(let ((servers {}))
+  (fn known () servers)
+  (fn know (changed) (set servers changed)))
