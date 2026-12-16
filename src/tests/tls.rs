@@ -754,6 +754,21 @@ fn a_second_hello_follows_the_digest_of_the_first_in_the_transcript() {
 }
 
 #[test]
+fn a_hello_longer_than_a_record_goes_in_several() {
+    let text = "(let ((asked (octets 2 0 0 0))
+                      (again (retried (begun \"localhost\") asked 4866 {44 (sized 2 (fill :uint8 20_000))}))
+                      (read (parts (slice (get again :owed) :from 6)))
+                      (pieces ()))
+                  (until (done? read)
+                    (set pieces (append pieces (list (call read 3) (sized-in read 2)))))
+                  (list (map 'first pieces)
+                        (length (nth (first pieces) 1))
+                        (= (get again :transcript)
+                           (bytes (slice (get again :transcript) :to 52) asked (map (fn ((_ piece)) piece) pieces)...))))";
+    assert_eq!(Door::new(&[]).inside(text), "(([22 3 3] [22 3 3]) 16_384 true)");
+}
+
+#[test]
 fn the_pieces_of_a_handshake_message_are_joined_for_its_length_and_again_once_it_is_whole() {
     let text = "(let ((session (begun \"localhost\")) (held ()))
                   (for (piece (list (octets 2) (octets 0 0) (octets 9) (octets 1) (octets 2 3)))

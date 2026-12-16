@@ -435,7 +435,10 @@
                                (numbers (keys (suites)))
                                (octets 1 0)
                                (entries (get session :offers))))))
-    (noted (owing session (framed 22 version hello)) hello)))
+    (noted (reduce (fn (session piece) (owing session (framed 22 version piece)))
+                   (partition hello 16_384)
+                   session)
+           hello)))
 
 (fn answered (session message read)
   (let ((version (call read 2))
