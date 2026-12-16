@@ -64,9 +64,6 @@ fn line(held: &Value, chunk: &Value) -> Result<Value, Fault> {
 }
 
 fn chunk(data: &Value) -> Result<Value, Fault> {
-    if data.is_list() {
-        return Ok(Value::string("0\r\n\r\n".to_owned()));
-    }
     let data = bytes(data)?;
     let framed =
         if data.is_empty() { data } else { [format!("{:x}\r\n", data.len()).as_bytes(), &data, b"\r\n"].concat() };

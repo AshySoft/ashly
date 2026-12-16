@@ -100,7 +100,7 @@
   (if (stream? body)
       (begin
         (for (chunk body) (net:write socket (inner http-chunk chunk)))
-        (net:write socket (inner http-chunk ())))
+        (net:write socket (string 0 crlf crlf)))
       (empty? body)
       ()
       (net:write socket body)))

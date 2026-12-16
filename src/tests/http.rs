@@ -86,6 +86,23 @@ fn a_request_writes_its_method_target_and_headers_with_defaults_the_script_may_r
 }
 
 #[test]
+fn a_body_streams_item_that_is_no_bytes_is_a_type_error_and_never_ends_the_body() {
+    let (port, seen) = serving(vec![OK; 4]);
+    let put = |body: &str| {
+        format!("(http:request \"http://127.0.0.1:{port}/\" :method \"PUT\" :body (stream (list {body})))")
+    };
+    for item in ["(list 1 2)", "()", "5"] {
+        assert_eq!(kind(&put(&format!("\"a\" {item} \"b\""))), ":type", "{item}");
+    }
+    http(&put("\"whole\""));
+    let seen = seen.lock().unwrap();
+    for cut in &seen[..3] {
+        assert!(cut.ends_with("\r\n\r\n1\r\na\r\n"), "{cut}");
+    }
+    assert!(seen[3].ends_with("\r\n\r\n5\r\nwhole\r\n0\r\n\r\n"), "{}", seen[3]);
+}
+
+#[test]
 fn a_body_comes_in_chunks_until_close_or_not_at_all() {
     let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n6;ext=1\r\nhello\n\r\n1\r\nw\r\n5\r\norld!\r\n0\r\nTrailer: x\r\n\r\n";
     let closing = "HTTP/1.1 200 OK\r\n\r\nuntil\r\nclose";
@@ -397,7 +414,7 @@ const HANDLER: &str = "(fn handle (request)
   (case (get request :path)
     (\"/\" {:headers {\"Content-Type\" \"text/plain\"} :body (string (get request :method) \" \" (get request :fields))})
     (\"/echo\" {:status 201 :body (string \"got \" (http:text request))})
-    (\"/stream\" {:body (stream (list \"a\" \"\" (vector :uint8 98)))})
+    (\"/stream\" {:body (stream (list \"a\" \"\" (vector :uint8 98)))}) (\"/mixed\" {:body (stream (list \"a\" () \"b\"))})
     (\"/fail\" (error \"boom\"))
     (\"/odd\" 42)
     (\"/header\" {:headers {\"location\" (string \"/next?from=\" (nth (first (get request :fields)) 1))}})
@@ -438,6 +455,8 @@ fn serve_answers_each_request_with_what_the_handler_gives() {
             && streamed.ends_with("\r\n\r\n1\r\na\r\n1\r\nb\r\n0\r\n\r\n"),
         "{streamed}"
     );
+    let mixed = server.ask("GET /mixed HTTP/1.1\r\n\r\n");
+    assert!(mixed.ends_with("\r\n\r\n1\r\na\r\n"), "{mixed}");
     let head = server.ask("HEAD / HTTP/1.1\r\n\r\n");
     assert!(head.ends_with("content-length: 7\r\n\r\n"), "{head}");
     let (ended, errors) = server.stopped();
