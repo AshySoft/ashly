@@ -209,6 +209,18 @@ fn directory_is_the_programs_working_directory_and_a_relative_program_is_found_f
 
 #[cfg(unix)]
 #[test]
+fn a_relative_program_is_found_from_a_relative_directory() {
+    let directory = "target/tests/process/relative";
+    fs::create_dir_all(directory).unwrap();
+    let script = format!("{directory}/here.sh");
+    fs::write(&script, "#!/bin/sh\necho found\n").unwrap();
+    fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let run = format!("(process:run (list \"./here.sh\") :directory \"{directory}\")");
+    assert_eq!(process(&run), "\"found\n\"");
+}
+
+#[cfg(unix)]
+#[test]
 fn environment_replaces_the_programs_whole_environment() {
     assert_eq!(process("(process:run (list \"/usr/bin/env\") :environment {\"A\" \"1\"})"), "\"A=1\n\"");
     let added = "(process:run (list \"sh\" \"-c\" \"echo $ASHLY_ADDED$HOME\") :environment (with process:environment {\"ASHLY_ADDED\" \"x\"}))";

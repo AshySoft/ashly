@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::mem;
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -189,8 +189,9 @@ fn start(
         },
     };
     let program = shown(Path::new(&words[0]));
-    reach.programs().map_err(|error| Fault::Program(format!("cannot run {program}"), error))?;
-    let mut command = Command::new(located(&words[0], directory.as_deref()));
+    let cannot = |error| Fault::Program(format!("cannot run {program}"), error);
+    reach.programs().map_err(cannot)?;
+    let mut command = Command::new(located(&words[0], directory.as_deref()).map_err(cannot)?);
     command.args(&words[1..]).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(directory) = &directory {
         command.current_dir(directory);
@@ -202,11 +203,11 @@ fn start(
         Feed::Source(source) => command.stdin(Stdio::from(piped(source, input)?)),
         _ => command.stdin(Stdio::piped()),
     };
-    let mut child = command.spawn().map_err(|error| Fault::Program(format!("cannot run {program}"), error))?;
+    let mut child = command.spawn().map_err(cannot)?;
     let ended = |child: &mut Child, error| {
         let _ = child.kill();
         let _ = child.wait();
-        Fault::Program(format!("cannot run {program}"), error)
+        cannot(error)
     };
     let errors = match Errors::of(child.stderr.take().expect("standard error is piped")) {
         Ok(errors) => errors,
@@ -247,12 +248,12 @@ fn unbroken(value: &Value) -> Result<OsString, Fault> {
     Ok(word)
 }
 
-fn located(program: &OsString, directory: Option<&Path>) -> PathBuf {
+fn located(program: &OsString, directory: Option<&Path>) -> io::Result<PathBuf> {
     let path = Path::new(program);
     let separated = system::units(program).into_iter().any(system::separates);
     match directory {
-        Some(directory) if separated && path.is_relative() => directory.join(path),
-        _ => path.to_path_buf(),
+        Some(directory) if separated && path.is_relative() => path::absolute(directory.join(path)),
+        _ => Ok(path.to_path_buf()),
     }
 }
 
