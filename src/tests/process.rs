@@ -275,6 +275,26 @@ fn a_stop_ends_a_wait_on_a_program_and_kills_runs() {
     }
 }
 
+#[cfg(unix)]
+fn asked_again_after_a_stop(program: &str, asked: &str, again: &str) -> String {
+    let _turn = one_at_a_time();
+    let mut interpreter = interpreter();
+    let flag = interpreter.stop_flag();
+    interpreter.print_errors(move |_| flag.store(true, Ordering::Relaxed));
+    let started = format!("(require (ashly process)) (const p (process:start (list \"sh\" \"-c\" \"{program}\")))");
+    let stopped = shown(interpreter.load(&format!("{started} {asked}")));
+    assert!(stopped.ends_with(": stopped"), "{stopped}");
+    shown(interpreter.load(again))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_wait_a_stop_cuts_short_gives_the_output_it_had_read_once_asked_again() {
+    let program = "echo out; exec >&-; sleep 0.2; echo stop >&2; sleep 0.3";
+    let output = asked_again_after_a_stop(program, "(process:wait p)", "(get (process:wait p) :output)");
+    assert_eq!(output, "\"out\n\"");
+}
+
 #[cfg(windows)]
 #[test]
 fn a_programs_status_is_its_exit_code_on_windows() {
