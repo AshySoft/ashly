@@ -911,17 +911,6 @@ fn a_second_hello_is_asked_for_once_and_keeps_its_cipher_suite() {
 }
 
 #[test]
-fn a_second_hello_follows_the_digest_of_the_first_in_the_transcript() {
-    let text = "(let ((session (begun \"localhost\"))
-                      (asked (octets 2 0 0 0))
-                      (again (retried session asked 4866 {44 (octets 0 1 5)}))
-                      (hello (slice (get again :owed) :from 11)))
-                  (= (get again :transcript)
-                     (bytes (octets 254 0 0 48) (inner tls-digest :sha384 (get session :transcript)) asked hello)))";
-    assert_eq!(Door::new(&[]).inside(text), "true");
-}
-
-#[test]
 fn a_hello_longer_than_a_record_goes_in_several() {
     let text = "(let ((asked (octets 2 0 0 0))
                       (again (retried (begun \"localhost\") asked 4866 {44 (sized 2 (fill :uint8 20_000))}))

@@ -117,8 +117,7 @@
     (with (begun "server") {:id id
                             :offers (pairs (extensions-in read))
                             :shares (table 29 (list private (inner tls-share private)))
-                            :transcript hello
-                            :owed ""})))
+                            :transcript hello})))
 
 (fn joined (keys)
   (bytes (get keys :secret) (get keys :key) (get keys :iv)))
