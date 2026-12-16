@@ -180,7 +180,8 @@ impl Websocket {
                 && connection.kept.len() >= start + length
             {
                 let head = connection.kept[0];
-                let mut payload = connection.drained(start + length).split_off(start);
+                let mut payload = connection.kept[start..start + length].to_vec();
+                connection.kept.pass(start + length);
                 if let Some(mask) = mask {
                     for (at, byte) in payload.iter_mut().enumerate() {
                         *byte ^= mask[at % 4];

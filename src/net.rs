@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell, RefMut};
 use std::fmt;
 use std::io::{self, Read, Write};
+use std::mem;
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use std::os::fd::OwnedFd;
@@ -10,6 +11,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::buffer::{Buffer, unended};
 use crate::builtins::{natural, truth};
 use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
@@ -169,15 +171,14 @@ enum Open {
 
 struct Connection {
     stream: TcpStream,
-    kept: Vec<u8>,
-    searched: usize,
+    kept: Buffer,
     secured: Option<Secured>,
 }
 
 struct Secured {
     session: Value,
-    received: Vec<u8>,
-    owed: Vec<u8>,
+    received: Buffer,
+    owed: Buffer,
     stage: Stage,
 }
 
@@ -436,7 +437,7 @@ fn socket(stream: TcpStream) -> io::Result<Handle> {
     stream.set_read_timeout(Some(TICK))?;
     stream.set_write_timeout(Some(TICK))?;
     let (local, peer) = (stream.local_addr().ok(), stream.peer_addr().ok());
-    let connection = Connection { stream, kept: Vec::new(), searched: 0, secured: None };
+    let connection = Connection { stream, kept: Buffer::new(), secured: None };
     Ok(Handle::made(Holds::Socket, local, peer, Open::Socket(connection)))
 }
 
@@ -571,20 +572,16 @@ fn count_of(count: &Value) -> Result<usize, Fault> {
     usize::try_from(whole(count)?).ok().filter(|&count| count > 0).ok_or_else(|| Fault::CountBelowOne(culprit(count)))
 }
 
-fn filled(stream: &mut TcpStream, into: &mut Vec<u8>, most: usize, wait: &Wait<'_>) -> Done<usize> {
-    let start = into.len();
-    into.resize(start + most, 0);
-    let read = loop {
-        if let Err(broken) = wait.pause() {
-            break Err(broken);
+fn filled(stream: &mut TcpStream, into: &mut Buffer, most: usize, wait: &Wait<'_>) -> Done<usize> {
+    into.fill(most, |room| {
+        loop {
+            wait.pause()?;
+            match stream.read(room) {
+                Err(error) if waiting(&error) => {}
+                read => return read.map_err(Broken::Io),
+            }
         }
-        match stream.read(&mut into[start..]) {
-            Err(error) if waiting(&error) => {}
-            read => break read.map_err(Broken::Io),
-        }
-    };
-    into.truncate(start + read.as_ref().copied().unwrap_or_default());
-    read
+    })
 }
 
 impl Connection {
@@ -606,12 +603,7 @@ impl Connection {
         if self.kept.is_empty() {
             self.more(most, wait)?;
         }
-        Ok(self.drained(most.min(self.kept.len())))
-    }
-
-    fn drained(&mut self, count: usize) -> Vec<u8> {
-        self.searched = 0;
-        self.kept.drain(..count).collect()
+        Ok(self.kept.take(most.min(self.kept.len())))
     }
 
     fn through(
@@ -622,37 +614,28 @@ impl Connection {
         wait: &Wait<'_>,
     ) -> Done<Vec<u8>> {
         loop {
-            let within = &self.kept[..self.kept.len().min(most)];
-            let end = (self.searched..within.len()).find(|&at| within[at] == b'\n' && ends(&within[..at]));
-            if let Some(end) = end {
-                return Ok(self.drained(end + 1));
+            if let Some(end) = self.kept.line(most, &ends) {
+                return Ok(self.kept.take(end));
             }
-            if within.len() == most {
+            if self.kept.len() >= most {
                 return Err(Broken::Past(part));
             }
-            self.searched = within.len();
             if self.more(LINE, wait)? == 0 {
-                return Ok(self.drained(self.kept.len()));
+                return Ok(self.kept.rest());
             }
         }
     }
 
     fn line(&mut self, most: usize, part: &'static str, wait: &Wait<'_>) -> Done<Option<(Vec<u8>, usize)>> {
-        let mut line = self.through(|_| true, most, part, wait)?;
+        let line = self.through(|_| true, most, part, wait)?;
         let length = line.len();
-        if line.pop_if(|last| *last == b'\n').is_some() {
-            line.pop_if(|last| *last == b'\r');
-        }
-        Ok((length > 0).then_some((line, length)))
+        Ok((length > 0).then(|| (unended(line), length)))
     }
 
     fn head(&mut self, wait: &Wait<'_>) -> Done<Vec<Vec<u8>>> {
-        let blank = |before: &[u8]| matches!(before.strip_suffix(b"\r").unwrap_or(before), [] | [.., b'\n']);
+        let blank = |before: &[u8]| matches!(before, [] | [b'\r'] | [.., b'\n'] | [.., b'\n', b'\r']);
         let head = self.through(blank, HEAD, "a head", wait)?;
-        let lines = head.split_inclusive(|&byte| byte == b'\n').map(|line| {
-            let line = line.strip_suffix(b"\n").unwrap_or(line);
-            line.strip_suffix(b"\r").unwrap_or(line).to_vec()
-        });
+        let lines = head.split_inclusive(|&byte| byte == b'\n').map(|line| unended(line.to_vec()));
         Ok(lines.take_while(|line| !line.is_empty()).collect())
     }
 
@@ -725,7 +708,7 @@ impl Connection {
     fn record(&mut self, wait: &Wait<'_>) -> Done<Option<Vec<u8>>> {
         let (stream, Secured { received, .. }) = self.secured();
         loop {
-            if let &[kind, major, _, high, low, ..] = received.as_slice() {
+            if let &[kind, major, _, high, low, ..] = &received[..] {
                 let length = usize::from(u16::from_be_bytes([high, low]));
                 let whole =
                     if matches!((kind, major), (20..=24, 3)) && length < LONGEST { RECORD + length } else { RECORD };
@@ -742,10 +725,10 @@ impl Connection {
     fn seal(&mut self, session: &Value, records: &[u8], wait: &Wait<'_>) -> Done<()> {
         let (stream, secured) = self.secured();
         secured.session = session.clone();
-        secured.owed.extend_from_slice(records);
+        secured.owed.add(records);
         while !secured.owed.is_empty() {
             let wrote = sent(stream, &secured.owed, wait)?;
-            secured.owed.drain(..wrote);
+            secured.owed.pass(wrote);
         }
         Ok(())
     }
@@ -914,8 +897,8 @@ fn secure(value: &Value) -> Result<Value, Fault> {
         open.take();
         return Err(Fault::Network(unstarted(handle), io::Error::other("this build has no TLS")));
     }
-    let received = connection.drained(connection.kept.len());
-    connection.secured = Some(Secured { session: Value::Empty, received, owed: Vec::new(), stage: Stage::Starting });
+    let received = mem::take(&mut connection.kept);
+    connection.secured = Some(Secured { session: Value::Empty, received, owed: Buffer::new(), stage: Stage::Starting });
     Ok(match host.parse::<IpAddr>() {
         Ok(IpAddr::V4(address)) => vector(&address.octets()),
         Ok(IpAddr::V6(address)) => vector(&address.octets()),
@@ -939,11 +922,11 @@ fn open_record(value: &Value, session: &Value, length: &Value, data: &Value, owe
     let (length, owed) = (natural(length)?, bytes(owed)?);
     let data = if let Value::False = data { None } else { Some(bytes(data)?) };
     encrypted(value, |connection| {
-        connection.kept.extend(data.as_deref().unwrap_or_default());
+        connection.kept.add(data.as_deref().unwrap_or_default());
         let (_, secured) = connection.secured();
         secured.session = session.clone();
-        secured.received.drain(..length);
-        secured.owed.extend(owed);
+        secured.received.pass(length);
+        secured.owed.add(&owed);
         if data.is_none() {
             secured.stage = Stage::Ended;
         }
@@ -1057,13 +1040,19 @@ fn lookup(host: &str, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
 
 #[cfg(all(test, feature = "tls"))]
 mod tests {
-    use super::{AtomicBool, Broken, Connection, Done, Secured, Stage, TcpListener, TcpStream, Value, Wait};
+    use super::{
+        AtomicBool, Broken, Buffer, Connection, Done, Read, Secured, Stage, TICK, TcpListener, TcpStream, Value, Wait,
+        thread,
+    };
 
-    fn connection(kept: &[u8]) -> Connection {
+    fn connection(kept: &str) -> (Connection, TcpStream) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let secured = Secured { session: Value::Empty, received: Vec::new(), owed: Vec::new(), stage: Stage::Open };
-        Connection { stream, kept: kept.to_vec(), searched: 0, secured: Some(secured) }
+        let (received, owed) = (Buffer::new(), Buffer::new());
+        let secured = Some(Secured { session: Value::Empty, received, owed, stage: Stage::Open });
+        let mut connection = Connection { stream, kept: Buffer::new(), secured };
+        connection.kept.add(kept.as_bytes());
+        (connection, listener.accept().unwrap().0)
     }
 
     fn done<T>(connection: &mut Connection, work: impl Fn(&mut Connection, &Wait<'_>) -> Done<T>) -> Option<T> {
@@ -1080,34 +1069,52 @@ mod tests {
     }
 
     #[test]
-    fn a_line_read_again_after_a_record_is_searched_on_from_where_it_ran_out_and_anew_once_bytes_are_taken() {
-        let mut connection = connection(b"past");
+    fn a_line_broken_off_for_a_record_is_whole_once_read_again_and_a_read_between_takes_its_start() {
+        let (mut connection, _) = connection("past");
         assert_eq!(line(&mut connection), None);
-        connection.kept[0] = b'\n';
-        connection.kept.extend(b" it\nnext");
-        assert_eq!(line(&mut connection).as_deref(), Some("\nast it"));
+        connection.kept.add(b" it\nnext");
+        assert_eq!(line(&mut connection).as_deref(), Some("past it"));
         assert_eq!(line(&mut connection), None);
         assert_eq!(done(&mut connection, |connection, wait| connection.taken(3, wait)).unwrap(), b"nex");
-        connection.kept.extend(b"\n");
+        connection.kept.add(b"\n\n");
         assert_eq!(line(&mut connection).as_deref(), Some("t"));
+        assert_eq!(line(&mut connection).as_deref(), Some(""));
     }
 
     #[test]
-    fn a_head_read_again_after_a_record_is_searched_on_from_where_it_ran_out() {
+    fn records_a_slow_reader_takes_in_parts_arrive_whole_and_in_order() {
+        let (mut connection, mut peer) = connection("");
+        connection.limit(TICK).unwrap();
+        let records: Vec<u8> = (0..32_000_000_u32).map(|at| (at / 7).to_le_bytes()[0]).collect();
+        let arrived = thread::scope(|scope| {
+            let reading = scope.spawn(move || {
+                let mut arrived = Vec::new();
+                thread::sleep(TICK * 3);
+                peer.read_to_end(&mut arrived).unwrap();
+                arrived
+            });
+            done(&mut connection, |connection, wait| connection.seal(&Value::Empty, &records, wait)).unwrap();
+            drop(connection);
+            reading.join().unwrap()
+        });
+        assert!(arrived == records, "{} of {}", arrived.len(), records.len());
+    }
+
+    #[test]
+    fn a_head_broken_off_anywhere_for_a_record_is_whole_once_read_again() {
         for ending in ["\n", "\r\n"] {
-            let mut blank = connection(format!("{ending}past").as_bytes());
+            let (mut blank, _) = connection(&format!("{ending}past"));
             assert_eq!(done(&mut blank, Connection::head), Some(Vec::new()));
-            assert_eq!(blank.kept, b"past");
+            assert_eq!(&blank.kept[..], b"past");
             let head = format!("one{ending}two{ending}{ending}");
             for cut in 1..head.len() {
-                let mut connection = connection(&head.as_bytes()[..cut]);
-                let head_of = |connection: &mut Connection| done(connection, Connection::head);
-                assert_eq!(head_of(&mut connection), None);
-                connection.kept[0] = b'\n';
-                connection.kept.extend(&head.as_bytes()[cut..]);
-                connection.kept.extend(b"past");
-                assert_eq!(head_of(&mut connection), Some(Vec::new()), "{head:?} cut at {cut}");
-                assert_eq!(connection.kept, b"past", "{head:?} cut at {cut}");
+                let (mut connection, _) = connection(&head[..cut]);
+                assert_eq!(done(&mut connection, Connection::head), None);
+                connection.kept.add(&head.as_bytes()[cut..]);
+                connection.kept.add(b"past");
+                let lines = done(&mut connection, Connection::head).unwrap();
+                assert_eq!(lines, [b"one", b"two"], "{head:?} cut at {cut}");
+                assert_eq!(&connection.kept[..], b"past", "{head:?} cut at {cut}");
             }
         }
     }

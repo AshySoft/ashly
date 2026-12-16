@@ -1,4 +1,4 @@
-(export start reading writing leave)
+(export start given reading writing leave)
 
 (fn bytes (parts...)
   (inner bytes-joined parts))
@@ -80,14 +80,14 @@
         (inner net-secured socket)
         (shaken socket (refill socket started) started))))
 
+(fn given (holder wanted read feed)
+  (let ((got (call read wanted)))
+    (if (= got holder)
+        (begin (call feed wanted) (given holder wanted read feed))
+        got)))
+
 (fn reading (handle read)
-  (let ((started (inner net-started)))
-    (flet ((again ()
-             (let ((got (call read started)))
-               (if (= got handle)
-                   (begin (refill handle started) (again))
-                   got))))
-      (again))))
+  (given handle (inner net-started) read (fn (started) (refill handle started))))
 
 (fn writing (handle data write)
   (let ((started (inner net-started)))

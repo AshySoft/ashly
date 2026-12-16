@@ -237,6 +237,15 @@ fn a_timeout_ends_a_wait_for_the_server() {
 }
 
 #[test]
+fn lines_are_read_across_the_chunks_they_are_cut_into_to_the_bodys_end() {
+    let lines =
+        |chunks| http(&format!("(collect (http:lines {{:body (stream (list {chunks}))}}))").replace("CR", "\r"));
+    assert_eq!(lines("\"a\" \"\" \"bCR\" \"\nc\n\nd\n\""), "(\"ab\" \"c\" \"\" \"d\")");
+    assert_eq!(lines("\"a\nb\" (vector :uint8 99 13)"), "(\"a\" \"bc\\u000d\")");
+    assert_eq!(lines(""), "()");
+}
+
+#[test]
 fn a_line_a_timeout_cuts_short_is_whole_once_asked_for_again() {
     let (port, _) = raw(|stream| {
         request_of(stream);

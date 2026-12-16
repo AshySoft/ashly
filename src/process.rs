@@ -12,6 +12,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread;
 use std::time::Duration;
 
+use crate::buffer::{Buffer, unended};
 use crate::builtins::truth;
 use crate::encodings::text;
 use crate::error::Fault;
@@ -88,7 +89,7 @@ enum Output {
 
 struct Reader {
     chunks: Receiver<io::Result<Vec<u8>>>,
-    kept: Vec<u8>,
+    kept: Buffer,
     ended: bool,
 }
 
@@ -311,10 +312,8 @@ fn finished(process: &Process, stop: &AtomicBool, say: &mut Say<'_>) -> Result<(
         return Err(cannot_read(process, error));
     }
     let Running { child, output, errors, .. } = open.as_mut().expect("a process is waited for while open");
-    let mut rest = Vec::new();
     if let Some(reader) = output.reader() {
         while reader.fill(errors, stop, say)?.map_err(|error| cannot_read(process, error))? {}
-        rest = mem::take(&mut reader.kept);
     }
     while !errors.ended {
         errors.wait(POLL);
@@ -330,6 +329,7 @@ fn finished(process: &Process, stop: &AtomicBool, say: &mut Say<'_>) -> Result<(
         pause = (pause * 2).min(POLL);
         stopped(stop)?;
     };
+    let rest = output.reader().map(|reader| reader.kept.rest()).unwrap_or_default();
     open.take();
     Ok((status_of(status), rest))
 }
@@ -347,21 +347,14 @@ fn line(value: &Value, end: &Value, stop: &AtomicBool, say: &mut Say<'_>) -> Res
     }
     let Running { output, errors, .. } = &mut *running;
     let Some(reader) = output.reader() else { return Err(Fault::OutputPiped(culprit(value))) };
-    let mut searched = 0;
     loop {
-        if let Some(at) = reader.kept[searched..].iter().position(|&byte| byte == b'\n') {
-            let mut line: Vec<u8> = reader.kept.drain(..=searched + at).collect();
-            line.pop();
-            line.pop_if(|last| *last == b'\r');
-            return text(line);
+        if let Some(end) = reader.kept.line(usize::MAX, |_| true) {
+            return text(unended(reader.kept.take(end)));
         }
-        searched = reader.kept.len();
         let filled = reader.fill(errors, stop, say)?;
         if !filled.map_err(|error| Fault::Program(format!("cannot read {}", culprit(value)), error))? {
-            if reader.kept.is_empty() {
-                return Ok(end.clone());
-            }
-            return text(mem::take(&mut reader.kept));
+            let rest = reader.kept.rest();
+            return if rest.is_empty() { Ok(end.clone()) } else { text(rest) };
         }
     }
 }
@@ -462,7 +455,7 @@ impl Reader {
                 }
             }
         })?;
-        Ok(Self { chunks, kept: Vec::new(), ended: false })
+        Ok(Self { chunks, kept: Buffer::new(), ended: false })
     }
 
     fn fill(&mut self, errors: &mut Errors, stop: &AtomicBool, say: &mut Say<'_>) -> Result<io::Result<bool>, Fault> {
@@ -471,13 +464,13 @@ impl Reader {
         }
         loop {
             let received = self.chunks.recv_timeout(POLL);
+            if let Ok(Ok(chunk)) = &received {
+                self.kept.add(chunk);
+            }
             errors.forward(say)?;
             stopped(stop)?;
             match received {
-                Ok(Ok(chunk)) => {
-                    self.kept.extend_from_slice(&chunk);
-                    return Ok(Ok(true));
-                }
+                Ok(Ok(_)) => return Ok(Ok(true)),
                 Ok(Err(error)) => return Ok(Err(error)),
                 Err(RecvTimeoutError::Disconnected) => {
                     self.ended = true;
@@ -585,4 +578,28 @@ fn environment() -> Result<Value, Fault> {
         table.insert(Value::string(name), named(&system::units(&value)))?;
     }
     Ok(Value::table(table))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+
+    use super::{Buffer, Errors, Reader};
+
+    #[test]
+    fn output_that_arrives_as_a_stop_does_is_kept() {
+        let ((output, chunks), (complaint, complaints)) = (mpsc::sync_channel(1), mpsc::channel());
+        output.send(Ok(b"out".to_vec())).unwrap();
+        complaint.send(b"stop".to_vec()).unwrap();
+        let mut reader = Reader { chunks, kept: Buffer::new(), ended: false };
+        let mut errors = Errors { chunks: complaints, carry: Vec::new(), ended: false };
+        let stop = AtomicBool::new(false);
+        let filled = reader.fill(&mut errors, &stop, &mut |_| {
+            stop.store(true, Ordering::Relaxed);
+            Ok(())
+        });
+        assert!(filled.is_err());
+        assert_eq!(&reader.kept[..], b"out");
+    }
 }

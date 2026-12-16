@@ -33,7 +33,7 @@ impl Buffer {
         }
     }
 
-    pub(crate) fn add(&mut self, piece: &[u8]) {
+    pub fn add(&mut self, piece: &[u8]) {
         self.room();
         self.bytes.extend_from_slice(piece);
     }
@@ -57,9 +57,9 @@ impl Buffer {
         read
     }
 
-    pub fn line(&mut self, most: usize) -> Option<usize> {
+    pub fn line(&mut self, most: usize, ends: impl Fn(&[u8]) -> bool) -> Option<usize> {
         let within = &self[..self.len().min(most)];
-        let end = (self.searched..within.len()).find(|&at| within[at] == b'\n');
+        let end = (self.searched..within.len()).find(|&at| within[at] == b'\n' && ends(&within[..at]));
         self.searched = end.unwrap_or(within.len());
         end.map(|end| end + 1)
     }
@@ -69,7 +69,7 @@ impl Buffer {
         self.searched = 0;
     }
 
-    pub(crate) fn take(&mut self, count: usize) -> Vec<u8> {
+    pub fn take(&mut self, count: usize) -> Vec<u8> {
         let taken = self[..count].to_vec();
         self.pass(count);
         taken
@@ -94,12 +94,12 @@ mod tests {
     use super::Buffer;
 
     fn line(buffer: &mut Buffer) -> Option<Vec<u8>> {
-        buffer.line(usize::MAX).map(|end| buffer.take(end))
+        buffer.line(usize::MAX, |_| true).map(|end| buffer.take(end))
     }
 
     #[test]
     fn a_piece_is_given_without_moving_the_bytes_after_it() {
-        let mut buffer = Buffer::new();
+        let mut buffer = Buffer::default();
         buffer.add(b"one\ntwo\nthree\nfour");
         let start = buffer.as_ptr() as usize;
         assert_eq!(line(&mut buffer).unwrap(), b"one\n");
@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn bytes_given_make_room_only_once_they_are_as_many_as_those_held() {
-        let mut buffer = Buffer::new();
+        let mut buffer = Buffer::default();
         buffer.add(&[1; 109]);
         for given in 1..10 {
             buffer.pass(1);
@@ -130,12 +130,12 @@ mod tests {
 
     #[test]
     fn a_line_is_searched_for_on_from_where_the_bytes_ran_out_and_anew_once_some_are_given() {
-        let mut buffer = Buffer::new();
+        let mut buffer = Buffer::default();
         buffer.add(b"past");
         assert_eq!(line(&mut buffer), None);
         buffer.bytes[0] = b'\n';
         buffer.add(b" it\nnow\nnext");
-        assert_eq!(buffer.line(usize::MAX), Some(8));
+        assert_eq!(buffer.line(usize::MAX, |_| true), Some(8));
         assert_eq!(line(&mut buffer).unwrap(), b"\nast it\n");
         assert_eq!(line(&mut buffer).unwrap(), b"now\n");
         assert_eq!(line(&mut buffer), None);
@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn a_read_that_fails_leaves_the_bytes_held_and_one_that_works_adds_its_count() {
-        let mut buffer = Buffer::new();
+        let mut buffer = Buffer::default();
         buffer.add(b"held");
         assert_eq!(buffer.fill(8, |_| Err::<usize, _>("cut")), Err("cut"));
         assert_eq!(&buffer[..], b"held");
