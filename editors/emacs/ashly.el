@@ -1092,7 +1092,7 @@ core's form of that name."
 (cl-defstruct (ashly--connection (:constructor ashly--make-connection) (:copier nil))
   root process buffer prompt inspector debugger trace profile replay levels windows reached dropped
   (pending (make-hash-table)) (marking (make-hash-table)) (arming (make-hash-table)) (unarmed (make-hash-table))
-  (next 0) (module "user") (inbox "") busy (running 0))
+  (next 0) (module "user") (inbox "") (taken 0) pieces (short 8) busy (running 0))
 
 (defvar ashly--connections nil
   "The connections to running ashly processes, one for each project root.")
@@ -1174,7 +1174,8 @@ It is the current project's root, else `default-directory'."
 (defun ashly--filter (process bytes)
   "Take BYTES from PROCESS and act on each whole message."
   (when-let* ((connection (process-get process 'ashly-connection)))
-    (setf (ashly--connection-inbox connection) (concat (ashly--connection-inbox connection) bytes))
+    (push bytes (ashly--connection-pieces connection))
+    (cl-decf (ashly--connection-short connection) (length bytes))
     (let (message)
       (while (setq message (ashly--take connection))
         (condition-case problem
@@ -1182,13 +1183,25 @@ It is the current project's root, else `default-directory'."
           (error (message "ashly: %s" (error-message-string problem))))))))
 
 (defun ashly--take (connection)
-  "Take the next whole message from CONNECTION's inbox, or nil."
-  (let ((inbox (ashly--connection-inbox connection)))
-    (when (>= (length inbox) 8)
-      (let ((end (+ 8 (string-to-number (substring inbox 0 8) 16))))
-        (when (>= (length inbox) end)
-          (setf (ashly--connection-inbox connection) (substring inbox end))
-          (car (read-from-string (decode-coding-string (substring inbox 8 end) 'utf-8))))))))
+  "Take the next whole message from CONNECTION's inbox, or nil.
+The pieces that arrive join what is left of the inbox once they hold all it
+is short of."
+  (when (and (ashly--connection-pieces connection) (<= (ashly--connection-short connection) 0))
+    (setf (ashly--connection-inbox connection)
+          (apply #'concat
+                 (substring (ashly--connection-inbox connection) (ashly--connection-taken connection))
+                 (reverse (ashly--connection-pieces connection)))
+          (ashly--connection-taken connection) 0
+          (ashly--connection-pieces connection) nil))
+  (unless (ashly--connection-pieces connection)
+    (let* ((inbox (ashly--connection-inbox connection))
+           (start (ashly--connection-taken connection))
+           (text (+ start 8))
+           (end (if (< (length inbox) text) text (+ text (string-to-number (substring inbox start text) 16)))))
+      (setf (ashly--connection-short connection) (- end (length inbox)))
+      (when (>= (length inbox) end)
+        (setf (ashly--connection-taken connection) end)
+        (car (read-from-string (decode-coding-string (substring inbox text end) 'utf-8)))))))
 
 (defun ashly--dispatch (connection message)
   "Act on MESSAGE from CONNECTION's server."
