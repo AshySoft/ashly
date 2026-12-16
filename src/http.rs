@@ -67,9 +67,9 @@ impl Lines {
             None if self.held.is_empty() => return Ok(Next::End),
             None => self.held.len(),
         };
-        let line = text(unended(self.held[..end].to_vec()))?;
+        let line = unended(self.held[..end].to_vec());
         self.held.pass(end);
-        Ok(Next::Value(line))
+        Ok(Next::Value(text(line)?))
     }
 
     pub(crate) fn feed(&mut self, chunk: &Value, end: &Value) -> Result<(), Fault> {
