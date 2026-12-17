@@ -23,6 +23,7 @@ use crate::text::Text;
 use crate::vector::{ANY, ELEMENTS, Element, Item, Vector};
 use crate::walk::Place;
 
+#[repr(u8)]
 pub enum Value {
     Empty,
     Gone,
@@ -723,5 +724,58 @@ impl Symbols {
         let count = self.made.entry(prefix.to_owned()).or_default();
         *count += 1;
         Symbol::fresh(&format!("{prefix}{count}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ops::Range;
+    use std::ptr;
+
+    use super::{Float, Float32, Symbol, Value};
+    use crate::HostValue;
+    use crate::tests::interpreter;
+
+    fn lies<T>(value: &Value, field: &T, bytes: Range<usize>) {
+        let start = ptr::from_ref(field).addr() - ptr::from_ref(value).addr();
+        assert_eq!(start..start + size_of::<T>(), bytes, "{value}");
+    }
+
+    #[test]
+    fn a_value_is_its_kind_in_a_byte_its_stamp_from_byte_4_and_its_payload_from_byte_8() {
+        assert_eq!(align_of::<Value>(), 8);
+        assert_eq!(size_of::<Result<Value, [u8; 15]>>(), 16, "a kind takes one byte");
+        let text = r#"(require (ashly net)) (require (ashly os)) (require (ashly process)) (record point x)
+            (list 1 1.5 1.5f (pow 2 64) 'x :x '(1) {} #{1} [] (point :x 1) "x" #'list
+                  (net:udp "127.0.0.1" 0) (process:start (list os:runner-file "--list")))"#;
+        let made = interpreter().load(text).unwrap().elements().unwrap();
+        let markers = [false, true].map(|splice| Value::marker(Value::Empty, splice));
+        for value in made.iter().map(HostValue::value).chain(&markers) {
+            match value {
+                Value::Empty | Value::Gone | Value::False | Value::True => {}
+                Value::Integer(integer) => lies(value, integer, 8..16),
+                Value::Float(Float(bits)) => lies(value, bits, 8..16),
+                Value::Float32(Float32(bits)) => lies(value, bits, 8..12),
+                Value::Big(integer) => lies(value, integer, 8..16),
+                Value::Symbol(Symbol(name)) | Value::Keyword(Symbol(name)) => lies(value, name, 8..16),
+                Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => lies(value, cell, 8..16),
+                Value::Table(stamp, table) | Value::Set(stamp, table) => {
+                    lies(value, stamp, 4..8);
+                    lies(value, table, 8..16);
+                }
+                Value::Vector(stamp, vector) => {
+                    lies(value, stamp, 4..8);
+                    lies(value, vector, 8..16);
+                }
+                Value::String(stamp, string) => {
+                    lies(value, stamp, 4..8);
+                    lies(value, string, 8..16);
+                }
+                Value::Record(record) => lies(value, record, 8..16),
+                Value::Function(function) => lies(value, function, 8..16),
+                Value::Handle(handle) => lies(value, handle, 8..16),
+                Value::Process(process) => lies(value, process, 8..16),
+            }
+        }
     }
 }

@@ -110,7 +110,7 @@ const DEPTH_LIMIT: usize = 100;
 const LONG: usize = 20_000;
 const FILES: &str = "src/tests/files";
 
-fn interpreter() -> Interpreter {
+pub(crate) fn interpreter() -> Interpreter {
     let mut interpreter = Interpreter::new(DEPTH_LIMIT);
     interpreter.allow_modules(&BUILTIN_MODULES).expect("every builtin module is one");
     interpreter.set_grants(&crate::Grants::everything());
