@@ -1992,7 +1992,7 @@ Each system keeps these directories in its own place:
 | `cache-dir` | `.cache` in your home | `Library/Caches` in your home | `%LOCALAPPDATA%` |
 | `temp-dir` | `$TMPDIR`, else `/tmp` | `$TMPDIR`, else your own temporary directory | `%TMP%`, else `%TEMP%`, else `%USERPROFILE%` |
 
-On every system, `config-dir`, `data-dir` and `cache-dir` are `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME` and `$XDG_CACHE_HOME` when those hold absolute paths, so a setup that names them keeps them wherever it runs. A variable holding a relative path is passed over, and on Windows an unset `%APPDATA%` or `%LOCALAPPDATA%` gives `AppData/Roaming` or `AppData/Local` in your home.
+On every system, `config-dir`, `data-dir` and `cache-dir` are `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME` and `$XDG_CACHE_HOME` when those hold absolute paths, so a setup that names them keeps them wherever it runs. A variable holding a relative path is passed over, and on Windows an unset `%APPDATA%` or `%LOCALAPPDATA%` gives `AppData/Roaming` or `AppData/Local` in your home. On macOS your own temporary directory is used only while `$TMPDIR` is unset, so a relative `$TMPDIR` gives `/tmp`.
 
 Every path here is written with `/` between its parts, so on Windows `C:\Users\elf` is `"C:/Users/elf"`. A directory the system can't give, as a home for a user it doesn't know, is `false`. A directory whose name isn't valid text is a vector of its units, as [`file:list`](#file-list) gives such names.
 
