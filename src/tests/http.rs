@@ -5,7 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::load;
-use super::net::{accepted, dialed};
+use super::net::{accepted, dialed, raw};
 
 type Seen = Arc<Mutex<Vec<String>>>;
 
@@ -217,6 +217,24 @@ fn a_timeout_ends_a_wait_for_the_server() {
     let call = format!("(http:request \"http://127.0.0.1:{port}/\" :timeout 0.2)");
     assert!(http(&call).ends_with(": timed out"), "{}", http(&call));
     assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_line_a_timeout_cuts_short_is_whole_once_asked_for_again() {
+    let (port, _) = raw(|stream| {
+        request_of(stream);
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\n\r\nfirst\nse");
+        thread::sleep(Duration::from_millis(500));
+        let _ = stream.write_all(b"cond\nlast");
+    });
+    let text = format!(
+        "(let ((lines (http:lines (http:request \"http://127.0.0.1:{port}/\" :timeout 0.2))) (late false) (got ()))
+           (while (< (length got) 3)
+             (let ((line (try (next lines) (fn (e _) (set late true) :late))))
+               (if (= line :late) () (set got (append got line)))))
+           (list late got))"
+    );
+    assert_eq!(http(&text), "(true (\"first\" \"second\" \"last\"))");
 }
 
 #[test]

@@ -1,10 +1,9 @@
 use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::sync::atomic::Ordering;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::net::accepted;
+use super::net::raw;
 use super::{interpreter, load, shown};
 use crate::net::websocket::accept;
 
@@ -49,13 +48,7 @@ fn answering(stream: &mut dyn Duplex, reply: Reply, play: Play) -> Vec<String> {
 }
 
 fn serving(reply: Reply, play: Play) -> (u16, JoinHandle<Vec<String>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let played = thread::spawn(move || {
-        let mut stream = accepted(&listener).unwrap();
-        answering(&mut stream, reply, play)
-    });
-    (port, played)
+    raw(move |stream| answering(stream, reply, play))
 }
 
 fn sent(stream: &mut dyn Duplex, first: u8, payload: &[u8]) {
@@ -307,8 +300,6 @@ fn a_wss_url_goes_through_tls() {
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
     let chain = CertificateDer::pem_slice_iter(include_bytes!("files/tls/localhost.pem"));
     let chain = chain.collect::<Result<Vec<_>, _>>().unwrap();
     let key = PrivateKeyDer::from_pem_slice(include_bytes!("files/tls/localhost-key.pem")).unwrap();
@@ -319,11 +310,9 @@ fn a_wss_url_goes_through_tls() {
         .with_no_client_auth()
         .with_single_cert(chain, key)
         .unwrap();
-    let played = thread::spawn(move || {
-        let tcp = accepted(&listener).unwrap();
-        let connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
-        let mut stream = rustls::StreamOwned::new(connection, tcp);
-        answering(&mut stream, agreed, closes)
+    let (port, played) = raw(move |tcp| {
+        let mut connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
+        answering(&mut rustls::Stream::new(&mut connection, tcp), agreed, closes)
     });
     let text = format!(
         "(let ((ws (websocket:connect \"wss://localhost:{port}/\"))) (websocket:send ws \"secret\") (websocket:receive ws))"

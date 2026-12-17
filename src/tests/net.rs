@@ -171,6 +171,14 @@ pub(crate) fn accepted(listener: &std::net::TcpListener) -> std::io::Result<std:
     }
 }
 
+pub(crate) fn raw<T: Send + 'static>(
+    play: impl FnOnce(&mut std::net::TcpStream) -> T + Send + 'static,
+) -> (u16, thread::JoinHandle<T>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    (port, thread::spawn(move || play(&mut accepted(&listener).unwrap())))
+}
+
 pub(crate) fn dialed(port: u16) -> std::net::TcpStream {
     use std::net::{SocketAddr, TcpStream};
 
