@@ -110,7 +110,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     use std::{fs, io, path::Path};
 
-    use super::{Duration, Socket};
+    use super::{Duration, Socket, elapsed, uptime};
 
     #[cfg(target_os = "linux")]
     #[test]
@@ -129,6 +129,15 @@ mod tests {
         for within in [Duration::from_secs(10_000_000_000), Duration::MAX] {
             let socket = Socket::connect(&listener.local_addr().unwrap(), within).unwrap();
             assert_eq!(socket.local().unwrap(), listener.accept().unwrap().1);
+        }
+    }
+
+    #[test]
+    fn a_connection_this_machine_refuses_fails_at_once() {
+        for address in ["127.0.0.1:1", "[::1]:1"] {
+            let started = uptime();
+            assert!(Socket::connect(&address.parse().unwrap(), Duration::from_secs(10)).is_err(), "{address}");
+            assert!(elapsed(started) < Duration::from_secs(1), "{address} took {:?}", elapsed(started));
         }
     }
 }

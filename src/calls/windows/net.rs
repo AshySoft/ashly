@@ -3,13 +3,16 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
 use std::ptr;
 use std::time::Duration;
 
+use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::Networking::WinSock::{
-    AF_INET, AF_INET6, FD_SET, FIONBIO, IN_ADDR, IN_ADDR_0, IN6_ADDR, IN6_ADDR_0, INVALID_SOCKET, SO_ERROR,
-    SO_RCVTIMEO, SO_SNDTIMEO, SOCK_DGRAM, SOCK_STREAM, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKADDR_IN6_0,
-    SOCKADDR_INET, SOCKET, SOL_SOCKET, TIMEVAL, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED, WSADATA, WSAEMSGSIZE,
-    WSAESHUTDOWN, WSAEWOULDBLOCK, WSAGetLastError, WSASocketW, WSAStartup, accept, bind, closesocket, connect,
-    getpeername, getsockname, getsockopt, ioctlsocket, listen, recv, recvfrom, select, send, sendto, setsockopt,
+    AF_INET, AF_INET6, FD_SET, FIONBIO, IN_ADDR, IN_ADDR_0, IN6_ADDR, IN6_ADDR_0, INVALID_SOCKET, SIO_TCP_INITIAL_RTO,
+    SO_ERROR, SO_RCVTIMEO, SO_SNDTIMEO, SOCK_DGRAM, SOCK_STREAM, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKADDR_IN6_0,
+    SOCKADDR_INET, SOCKET, SOL_SOCKET, TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS, TCP_INITIAL_RTO_PARAMETERS, TIMEVAL,
+    WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED, WSADATA, WSAEMSGSIZE, WSAESHUTDOWN, WSAEWOULDBLOCK,
+    WSAGetLastError, WSAIoctl, WSASocketW, WSAStartup, accept, bind, closesocket, connect, getpeername, getsockname,
+    getsockopt, ioctlsocket, listen, recv, recvfrom, select, send, sendto, setsockopt,
 };
+use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 
 use super::milliseconds;
 use crate::calls::Once;
@@ -106,8 +109,41 @@ impl Socket {
         counted(unsafe { bind(self.0, (&raw const address).cast(), ADDRESS) }).map(drop)
     }
 
+    fn unretried(&self) {
+        static HONORED: Once<bool> = Once::new();
+        let honored = HONORED.get(|| {
+            let mut version =
+                OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32, ..OSVERSIONINFOW::default() };
+            let known = unsafe { RtlGetVersion(&raw mut version) } == 0;
+            known && (version.dwMajorVersion, version.dwMinorVersion, version.dwBuildNumber) >= (10, 0, 16_299)
+        });
+        if *honored {
+            let retries = TCP_INITIAL_RTO_PARAMETERS {
+                MaxSynRetransmissions: TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS as u8,
+                ..TCP_INITIAL_RTO_PARAMETERS::default()
+            };
+            let (given, size, mut returned) = ((&raw const retries).cast(), size_of_val(&retries) as u32, 0);
+            unsafe {
+                WSAIoctl(
+                    self.0,
+                    SIO_TCP_INITIAL_RTO,
+                    given,
+                    size,
+                    ptr::null_mut(),
+                    0,
+                    &raw mut returned,
+                    ptr::null_mut(),
+                    None,
+                )
+            };
+        }
+    }
+
     pub(crate) fn connect(address: &SocketAddr, within: Duration) -> io::Result<Self> {
         let socket = Self::made(address, SOCK_STREAM)?;
+        if address.ip().is_loopback() {
+            socket.unretried();
+        }
         let address = written(address);
         socket.wait_for_calls(false)?;
         let connected = counted(unsafe { connect(socket.0, (&raw const address).cast(), ADDRESS) });
