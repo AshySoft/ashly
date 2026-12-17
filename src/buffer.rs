@@ -64,6 +64,21 @@ impl Buffer {
         end.map(|end| end + 1)
     }
 
+    pub fn read_line<E>(
+        &mut self,
+        piece: usize,
+        mut read: impl FnMut(&mut [u8]) -> Result<usize, E>,
+    ) -> Result<Vec<u8>, E> {
+        loop {
+            if let Some(end) = self.line(usize::MAX, |_| true) {
+                return Ok(self.take(end));
+            }
+            if self.fill(piece, &mut read)? == 0 {
+                return Ok(self.rest());
+            }
+        }
+    }
+
     pub fn pass(&mut self, count: usize) {
         self.passed += count;
         self.searched = 0;
