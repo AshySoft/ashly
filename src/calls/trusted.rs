@@ -55,7 +55,7 @@ mod system {
         fn made(copy: impl FnOnce(*mut Reference) -> i32) -> Option<Self> {
             let mut made = ptr::null();
             let status = copy(&raw mut made);
-            (status == DONE && !made.is_null()).then_some(Self(made))
+            (status == DONE && !made.is_null()).then(|| Self(made))
         }
 
         fn text(text: &str) -> Self {
@@ -176,5 +176,13 @@ mod system {
         }
         let uses = unsafe { slice::from_raw_parts(held.rgpszUsageIdentifier, held.cUsageIdentifier as usize) };
         uses.iter().any(|&named| unsafe { CStr::from_ptr(named.cast()) } == SERVER)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_systems_trusted_certificates_are_read() {
+        assert!(!super::trusted_certificates().is_empty());
     }
 }
