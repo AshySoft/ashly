@@ -12,6 +12,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread;
 use std::time::Duration;
 
+use crate::buffer::unended;
 use crate::builtins::truth;
 use crate::error::Fault;
 use crate::grants::Reach;
@@ -351,10 +352,7 @@ fn line(value: &Value, end: &Value, stop: &AtomicBool, say: &mut Say<'_>) -> Res
     loop {
         if let Some(at) = reader.kept[reader.searched..].iter().position(|&byte| byte == b'\n') {
             let end = mem::take(&mut reader.searched) + at;
-            let mut line: Vec<u8> = reader.kept.drain(..=end).collect();
-            line.pop();
-            line.pop_if(|last| *last == b'\r');
-            return text(line);
+            return text(unended(reader.kept.drain(..=end).collect()));
         }
         reader.searched = reader.kept.len();
         let filled = reader.fill(errors, stop, say)?;

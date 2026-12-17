@@ -10,6 +10,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::buffer::unended;
 use crate::builtins::truth;
 use crate::error::Fault;
 use crate::grants::Reach;
@@ -610,11 +611,9 @@ fn line_within(
     loop {
         let end = kept.len().min(most);
         if let Some(at) = kept[searched..end].iter().position(|&byte| byte == b'\n') {
-            let mut line: Vec<u8> = kept.drain(..=searched + at).collect();
+            let line: Vec<u8> = kept.drain(..=searched + at).collect();
             let length = line.len();
-            line.pop();
-            line.pop_if(|last| *last == b'\r');
-            return Ok(Ok(Lined::Line(line, length)));
+            return Ok(Ok(Lined::Line(unended(line), length)));
         }
         if kept.len() >= most {
             return Ok(Ok(Lined::Past));

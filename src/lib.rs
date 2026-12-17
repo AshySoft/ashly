@@ -1,6 +1,7 @@
 mod analyzer;
 mod append;
 mod bits;
+mod buffer;
 mod builtins;
 mod bytes;
 mod change;
