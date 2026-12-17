@@ -78,6 +78,7 @@ mod walk;
 mod writing;
 mod yaml;
 
+pub use buffer::Buffer;
 pub use debugger::{DebugFrame, DebugVariable, Restart};
 pub use embedding::{Arguments, HostValue, Raised};
 pub use error::{Error, ErrorKind, Frame, Position};

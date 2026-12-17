@@ -12,7 +12,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread;
 use std::time::Duration;
 
-use crate::buffer::unended;
+use crate::buffer::{Buffer, unended};
 use crate::builtins::truth;
 use crate::error::Fault;
 use crate::grants::Reach;
@@ -89,8 +89,7 @@ enum Output {
 
 struct Reader {
     chunks: Receiver<io::Result<Vec<u8>>>,
-    kept: Vec<u8>,
-    searched: usize,
+    kept: Buffer,
     ended: bool,
 }
 
@@ -331,7 +330,7 @@ fn finished(process: &Process, stop: &AtomicBool, say: &mut Say<'_>) -> Result<(
         pause = (pause * 2).min(POLL);
         stopped(stop)?;
     };
-    let rest = output.reader().map(|reader| mem::take(&mut reader.kept)).unwrap_or_default();
+    let rest = output.reader().map(|reader| reader.kept.rest()).unwrap_or_default();
     open.take();
     Ok((status_of(status), rest))
 }
@@ -350,18 +349,13 @@ fn line(value: &Value, end: &Value, stop: &AtomicBool, say: &mut Say<'_>) -> Res
     let Running { output, errors, .. } = &mut *running;
     let Some(reader) = output.reader() else { return Err(Fault::OutputPiped(culprit(value))) };
     loop {
-        if let Some(at) = reader.kept[reader.searched..].iter().position(|&byte| byte == b'\n') {
-            let end = mem::take(&mut reader.searched) + at;
-            return text(unended(reader.kept.drain(..=end).collect()));
+        if let Some(end) = reader.kept.line(usize::MAX) {
+            return text(unended(reader.kept.take(end)));
         }
-        reader.searched = reader.kept.len();
         let filled = reader.fill(errors, stop, say)?;
         if !filled.map_err(|error| Fault::Program(format!("cannot read {}", culprit(value)), error))? {
-            if reader.kept.is_empty() {
-                return Ok(end.clone());
-            }
-            reader.searched = 0;
-            return text(mem::take(&mut reader.kept));
+            let rest = reader.kept.rest();
+            return if rest.is_empty() { Ok(end.clone()) } else { text(rest) };
         }
     }
 }
@@ -462,7 +456,7 @@ impl Reader {
                 }
             }
         })?;
-        Ok(Self { chunks, kept: Vec::new(), searched: 0, ended: false })
+        Ok(Self { chunks, kept: Buffer::new(), ended: false })
     }
 
     fn fill(&mut self, errors: &mut Errors, stop: &AtomicBool, say: &mut Say<'_>) -> Result<io::Result<bool>, Fault> {
@@ -472,7 +466,7 @@ impl Reader {
         loop {
             let received = self.chunks.recv_timeout(POLL);
             if let Ok(Ok(chunk)) = &received {
-                self.kept.extend_from_slice(chunk);
+                self.kept.add(chunk);
             }
             errors.forward(say)?;
             stopped(stop)?;
@@ -602,14 +596,14 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
 
-    use super::{Errors, Reader};
+    use super::{Buffer, Errors, Reader};
 
     #[test]
     fn output_that_arrives_as_a_stop_does_is_kept() {
         let ((output, chunks), (complaint, complaints)) = (mpsc::sync_channel(1), mpsc::channel());
         output.send(Ok(b"out".to_vec())).unwrap();
         complaint.send(b"stop".to_vec()).unwrap();
-        let mut reader = Reader { chunks, kept: Vec::new(), searched: 0, ended: false };
+        let mut reader = Reader { chunks, kept: Buffer::new(), ended: false };
         let mut errors = Errors { chunks: complaints, carry: Vec::new(), ended: false };
         let stop = AtomicBool::new(false);
         let filled = reader.fill(&mut errors, &stop, &mut |_| {

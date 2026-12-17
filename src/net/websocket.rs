@@ -3,7 +3,9 @@ use std::io;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use super::{CHUNK, Framing, HEAD, Handle, Holds, Lined, Open, Stream, Wait, bytes, filled, line_within, opened, sent};
+use super::{
+    Buffer, CHUNK, Framing, HEAD, Handle, Holds, Lined, Open, Stream, Wait, bytes, filled, line_within, opened, sent,
+};
 use crate::error::Fault;
 use crate::grants::Reach;
 use crate::http::request_target;
@@ -24,7 +26,7 @@ const NORMAL: u16 = 1000;
 
 pub(super) struct Websocket {
     stream: Stream,
-    kept: Vec<u8>,
+    kept: Buffer,
     ended: bool,
 }
 
@@ -116,7 +118,7 @@ pub(super) fn connect(url: &Value, stop: &AtomicBool, reach: &Reach) -> Result<V
     Ok(made.value())
 }
 
-fn handshake(stream: &mut Stream, kept: &mut Vec<u8>, located: &Located, key: &str, wait: &Wait<'_>) -> Done<()> {
+fn handshake(stream: &mut Stream, kept: &mut Buffer, located: &Located, key: &str, wait: &Wait<'_>) -> Done<()> {
     let shown = if located.host.contains(':') { format!("[{}]", located.host) } else { located.host.clone() };
     let host = match located.port {
         Some(port) if Some(port) != port_for(&located.scheme) => format!("{shown}:{port}"),
@@ -242,7 +244,8 @@ fn frame(socket: &mut Websocket, wait: &Wait<'_>) -> Done<Option<(bool, u8, Vec<
             && socket.kept.len() >= start + length
         {
             let head = socket.kept[0];
-            let mut payload: Vec<u8> = socket.kept.drain(..start + length).skip(start).collect();
+            let mut payload = socket.kept[start..start + length].to_vec();
+            socket.kept.pass(start + length);
             if let Some(mask) = mask {
                 for (at, byte) in payload.iter_mut().enumerate() {
                     *byte ^= mask[at % 4];

@@ -160,30 +160,13 @@
 
 (fn lines (response)
   (let ((body (get response :body))
-        (held ())
-        (chunk "")
-        (ended false))
+        (reader (inner line-reader)))
     (stream (fn (end)
-              (block found
-                (while true
-                  (let ((split (inner bytes-line held chunk)))
-                    (if split
-                        (begin
-                          (set held ()
-                               chunk (nth split 1))
-                          (return found (first split)))
-                        (empty? chunk)
-                        ()
-                        (set held (cons chunk held)
-                             chunk ""))
-                    (if (not ended)
-                        (let ((more (call body end)))
-                          (if (= more end) (set ended true) (set chunk more)))
-                        (empty? held)
-                        (return found end)
-                        (let ((last (inner bytes-text (reverse held))))
-                          (set held ())
-                          (return found last))))))))))
+              (let ((got (inner reader-next reader end)))
+                (while (= got reader)
+                  (inner reader-feed reader (call body end) end)
+                  (set got (inner reader-next reader end)))
+                got)))))
 
 (const reasons
        {100 "Continue"
