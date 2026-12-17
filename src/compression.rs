@@ -1,6 +1,5 @@
 use std::io::Write as _;
 use std::mem;
-use std::ops::Deref;
 
 use flate2::Compression;
 use flate2::write::{DeflateEncoder, GzEncoder, ZlibEncoder};
@@ -9,6 +8,7 @@ use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
 use ruzstd::decoding::FrameDecoder;
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
+use crate::buffer::Buffer;
 use crate::builtins::equal;
 use crate::error::Fault;
 use crate::gathered::Next;
@@ -49,15 +49,9 @@ enum Phase {
     Done,
 }
 
-#[derive(Default)]
-struct Input {
-    bytes: Vec<u8>,
-    passed: usize,
-}
-
 pub(crate) struct Decoder {
     format: Format,
-    input: Input,
+    input: Buffer,
     output: Vec<u8>,
     ended: bool,
     phase: Phase,
@@ -172,30 +166,11 @@ impl Inflater {
     }
 }
 
-impl Deref for Input {
-    type Target = [u8];
-
-    fn deref(&self) -> &[u8] {
-        &self.bytes[self.passed..]
-    }
-}
-
-impl Input {
-    fn pass(&mut self, count: usize) {
-        self.passed += count;
-    }
-
-    fn add(&mut self, piece: &[u8]) {
-        self.bytes.drain(..mem::take(&mut self.passed));
-        self.bytes.extend_from_slice(piece);
-    }
-}
-
 impl Decoder {
     pub(crate) fn new(format: &Value) -> Self {
         Self {
             format: Format::of(format),
-            input: Input::default(),
+            input: Buffer::default(),
             output: Vec::new(),
             ended: false,
             phase: Phase::Start,

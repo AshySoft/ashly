@@ -1,6 +1,7 @@
 use std::io::{self, BufRead};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::buffer::unended;
 use crate::builtins::truth;
 use crate::error::Fault;
 use crate::numbers::whole;
@@ -46,10 +47,7 @@ pub(crate) fn line(input: Option<&mut Box<dyn Input>>, end: &Value, stop: &Atomi
     if input.line(&mut bytes).map_err(|error| cannot_read(error, stop))? == 0 {
         return Ok(end.clone());
     }
-    if bytes.pop_if(|last| *last == b'\n').is_some() {
-        bytes.pop_if(|last| *last == b'\r');
-    }
-    match String::from_utf8(bytes) {
+    match String::from_utf8(unended(bytes)) {
         Ok(line) => Ok(Value::string(line)),
         Err(error) => Err(Fault::NotText(culprit(bytes_of(&error.into_bytes())))),
     }

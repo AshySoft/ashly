@@ -2,6 +2,7 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
 
+use crate::buffer::unended;
 use crate::compression;
 use crate::csv;
 use crate::error::Fault;
@@ -226,10 +227,7 @@ impl FileReader {
         if read == 0 {
             return Ok(None);
         }
-        if bytes.pop_if(|last| *last == b'\n').is_some() {
-            bytes.pop_if(|last| *last == b'\r');
-        }
-        match String::from_utf8(bytes) {
+        match String::from_utf8(unended(bytes)) {
             Ok(text) => Ok(Some(Value::string(text))),
             Err(error) => Err(Fault::NotText(culprit(bytes_of(&error.into_bytes())))),
         }
