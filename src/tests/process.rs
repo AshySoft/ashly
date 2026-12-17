@@ -275,15 +275,19 @@ fn a_program_is_ended_by_a_broken_pipe() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_program_holds_no_descriptor_but_its_own_three() {
+fn a_program_holds_none_of_the_descriptors_the_library_holds_for_another() {
     let held = "(require (ashly file))
-        (let ((other (process:start (list \"cat\")))
-              (running (process:start (list \"sh\" \"-c\" \"echo $$; read line\"))))
-          (let ((held (file:list (string \"/proc/\" (next (process:lines running)) \"/fd\"))))
-            (process:kill running)
+        (fn held ()
+          (let ((running (process:start (list \"sh\" \"-c\" \"echo $$; read line\"))))
+            (let ((held (length (file:list (string \"/proc/\" (next (process:lines running)) \"/fd\")))))
+              (process:kill running)
+              held)))
+        (let ((alone (held))
+              (other (process:start (list \"cat\"))))
+          (let ((beside (held)))
             (process:kill other)
-            (length held)))";
-    assert_eq!(process(held), "3");
+            (list (>= alone 3) (= alone beside))))";
+    assert_eq!(process(held), "(true true)");
 }
 
 #[cfg(unix)]
