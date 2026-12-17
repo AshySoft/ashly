@@ -2,7 +2,7 @@ name: Test the library and runner
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, native-code]
   pull_request:
   workflow_dispatch:
   workflow_call:
