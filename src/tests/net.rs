@@ -155,28 +155,62 @@ fn a_stop_ends_a_wait_on_the_network() {
     }
 }
 
-pub(crate) fn accepted(listener: &std::net::TcpListener) -> std::io::Result<std::net::TcpStream> {
-    use std::io::ErrorKind;
+pub(crate) struct Loopback(Vec<std::net::TcpListener>);
 
-    listener.set_nonblocking(true)?;
-    let started = Instant::now();
-    loop {
-        match listener.accept() {
-            Ok((stream, _)) => return stream.set_nonblocking(false).map(|()| stream),
-            Err(error) if error.kind() == ErrorKind::WouldBlock && started.elapsed() < Duration::from_secs(30) => {
-                thread::sleep(Duration::from_millis(1));
+impl Loopback {
+    pub(crate) fn new() -> Self {
+        use std::net::{Ipv6Addr, TcpListener};
+
+        loop {
+            let four = TcpListener::bind("127.0.0.1:0").unwrap();
+            let six = TcpListener::bind((Ipv6Addr::LOCALHOST, four.local_addr().unwrap().port()));
+            if !six.as_ref().is_err_and(|error| error.kind() == std::io::ErrorKind::AddrInUse) {
+                let listeners = [Ok(four), six].into_iter().flatten();
+                return Self(listeners.inspect(|listener| listener.set_nonblocking(true).unwrap()).collect());
             }
-            Err(error) => return Err(error),
         }
+    }
+
+    pub(crate) fn port(&self) -> u16 {
+        self.0[0].local_addr().unwrap().port()
+    }
+
+    pub(crate) fn accepted(&self) -> std::io::Result<std::net::TcpStream> {
+        use std::io::ErrorKind;
+
+        let started = Instant::now();
+        loop {
+            for listener in &self.0 {
+                match listener.accept() {
+                    Ok((stream, _)) => return stream.set_nonblocking(false).map(|()| stream),
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            if started.elapsed() > Duration::from_secs(30) {
+                return Err(ErrorKind::WouldBlock.into());
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+#[test]
+fn a_test_server_is_reached_at_every_address_localhost_names() {
+    use std::net::{TcpStream, ToSocketAddrs};
+
+    let listener = Loopback::new();
+    for address in ("localhost", listener.port()).to_socket_addrs().unwrap() {
+        TcpStream::connect_timeout(&address, Duration::from_secs(1)).unwrap();
+        listener.accepted().unwrap();
     }
 }
 
 pub(crate) fn raw<T: Send + 'static>(
     play: impl FnOnce(&mut std::net::TcpStream) -> T + Send + 'static,
 ) -> (u16, thread::JoinHandle<T>) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    (port, thread::spawn(move || play(&mut accepted(&listener).unwrap())))
+    let listener = Loopback::new();
+    (listener.port(), thread::spawn(move || play(&mut listener.accepted().unwrap())))
 }
 
 pub(crate) fn dialed(port: u16) -> std::net::TcpStream {
@@ -187,12 +221,11 @@ pub(crate) fn dialed(port: u16) -> std::net::TcpStream {
 
 pub(crate) fn trickling(start: &'static [u8], each: &'static [u8]) -> u16 {
     use std::io::Write;
-    use std::net::TcpListener;
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = Loopback::new();
+    let port = listener.port();
     thread::spawn(move || {
-        let Ok(mut stream) = accepted(&listener) else { return };
+        let Ok(mut stream) = listener.accepted() else { return };
         let started = Instant::now();
         let mut sent = stream.write_all(start);
         while sent.is_ok() && started.elapsed() < Duration::from_secs(5) {

@@ -1,11 +1,11 @@
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use super::load;
-use super::net::{accepted, dialed, raw};
+use super::net::{Loopback, dialed, raw};
 
 type Seen = Arc<Mutex<Vec<String>>>;
 
@@ -37,13 +37,13 @@ fn request_of(stream: &mut TcpStream) -> String {
 }
 
 fn serving<S: AsRef<str> + Send + 'static>(replies: Vec<S>) -> (u16, Seen) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = Loopback::new();
+    let port = listener.port();
     let seen = Seen::default();
     let kept = Arc::clone(&seen);
     thread::spawn(move || {
         for reply in replies {
-            let Ok(mut stream) = accepted(&listener) else { return };
+            let Ok(mut stream) = listener.accepted() else { return };
             let request = request_of(&mut stream);
             kept.lock().unwrap().push(request);
             let _ = stream.write_all(reply.as_ref().as_bytes());
@@ -223,10 +223,10 @@ fn a_header_or_method_holding_a_line_break_or_nul_is_refused_before_anything_is_
 
 #[test]
 fn a_timeout_ends_a_wait_for_the_server() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = Loopback::new();
+    let port = listener.port();
     thread::spawn(move || {
-        let held = accepted(&listener);
+        let held = listener.accepted();
         thread::sleep(Duration::from_secs(3));
         drop(held);
     });
@@ -304,11 +304,11 @@ pub(super) fn tls_server() -> rustls::ServerConfig {
 #[cfg(feature = "tls")]
 #[test]
 fn a_timeout_ends_a_wait_for_a_tls_record_however_steadily_its_bytes_arrive() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = Loopback::new();
+    let port = listener.port();
     let config = tls_server();
     thread::spawn(move || {
-        let Ok(mut tcp) = accepted(&listener) else { return };
+        let Ok(mut tcp) = listener.accepted() else { return };
         let mut connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
         let mut stream = rustls::Stream::new(&mut connection, &mut tcp);
         let mut seen = Vec::new();
@@ -353,11 +353,11 @@ fn a_timeout_ends_a_head_however_steadily_its_tls_records_arrive() {
 #[cfg(feature = "tls")]
 #[test]
 fn an_https_url_goes_through_tls_to_a_server_the_system_trusts() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = Loopback::new();
+    let port = listener.port();
     let config = tls_server();
     thread::spawn(move || {
-        let Ok(mut tcp) = accepted(&listener) else { return };
+        let Ok(mut tcp) = listener.accepted() else { return };
         let mut connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
         let mut stream = rustls::Stream::new(&mut connection, &mut tcp);
         let mut seen = Vec::new();
