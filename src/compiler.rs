@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::rc::Rc;
 use std::{iter, mem, slice};
 
@@ -14,6 +13,7 @@ use crate::code::{
     Within,
 };
 use crate::error::Position;
+use crate::hash::HashSet;
 use crate::liveness::{mark_form, mark_function};
 use crate::record::{Type, Whole};
 use crate::stack::WINDOW;
@@ -1783,7 +1783,7 @@ fn disturbs(node: &Node, local: &Rc<Local>) -> bool {
 
 fn lendables(arguments: &[Node]) -> Vec<Option<usize>> {
     let mut lendable = vec![None; arguments.len()];
-    let (mut apart, mut later) = (true, HashSet::new());
+    let (mut apart, mut later) = (true, HashSet::default());
     for (index, argument) in arguments.iter().enumerate().rev() {
         match &argument.kind {
             Kind::Local(local, last) => {

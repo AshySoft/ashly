@@ -1,11 +1,11 @@
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::mem;
 use std::rc::Rc;
 
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text, failed};
+use crate::hash::HashSet;
 use crate::numbers::{self, whole};
 use crate::printer::{culprit, write_digits};
 use crate::stepping::{self, items};
@@ -396,7 +396,7 @@ fn write(out: &mut String, tasks: &mut Vec<Task>, value: &Value, depth: usize, i
 }
 
 fn entries(table: &Table) -> Result<Entries, Fault> {
-    let mut names = HashSet::new();
+    let mut names = HashSet::default();
     let named = stepping::any(stepping::keys(table), |key| Ok::<_, Fault>(!matches!(key, Value::String(..))))?;
     let mut entries = Vec::with_capacity(table.length());
     for entry in stepping::entries(table) {

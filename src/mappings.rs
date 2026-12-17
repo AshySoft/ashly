@@ -1,11 +1,10 @@
 use std::cell::RefMut;
-use std::collections::HashMap;
 use std::iter;
 use std::rc::Rc;
 
 use crate::builtins::equal_to;
 use crate::error::Fault;
-use crate::hash::mix;
+use crate::hash::{HashMap, mix};
 use crate::made::Made;
 use crate::printer::culprit;
 use crate::sets;

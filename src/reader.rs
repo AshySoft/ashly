@@ -1,9 +1,9 @@
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::ptr;
 
 use crate::error::{Error, Fault, PROMPT, Position, home};
 use crate::files::Module;
+use crate::hash::HashSet;
 use crate::modules;
 use crate::numbers::read;
 use crate::printer::culprit;
@@ -69,8 +69,8 @@ impl<'a> Reader<'a> {
             history: false,
             streams: false,
             whole: false,
-            prefixes: HashSet::new(),
-            places: Places::new(),
+            prefixes: HashSet::default(),
+            places: Places::default(),
             found: Vec::new(),
         }
     }

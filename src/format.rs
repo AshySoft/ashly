@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -9,6 +8,7 @@ use crate::analyzer::RESERVED;
 use crate::builtins::Builtin;
 use crate::error::{Error, Position, home};
 use crate::files::Space;
+use crate::hash::HashMap;
 use crate::outline::{Comment, DOTS, Group, Item, Node, Outline, closer, opener, outline};
 use crate::value::{CORE_HOME, Inside};
 
@@ -110,7 +110,7 @@ impl Interpreter {
         let mut survey = Survey::default();
         survey.group(top);
         self.ready_all();
-        let mut modules = HashMap::new();
+        let mut modules = HashMap::default();
         for (name, path) in survey.wanted {
             let Ok((module, _)) = self.find(Space::Builtin, &path, 0) else { continue };
             if let Ok(source) = self.load_once(&module, None, Position::start(0), 0) {
@@ -124,7 +124,7 @@ impl Interpreter {
             base: survey.base,
             prompt,
             locals: Vec::new(),
-            memo: HashMap::new(),
+            memo: HashMap::default(),
         }
     }
 }

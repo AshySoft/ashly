@@ -1,10 +1,11 @@
 use std::cell::Ref;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 use fancy_regex::{Captures, CompileError, Error as Refusal, Expr, Regex, RegexBuilder, RuntimeError};
 
 use crate::error::Fault;
+use crate::hash::HashMap;
 use crate::printer::culprit;
 use crate::table::Table;
 use crate::value::{Symbols, Value};

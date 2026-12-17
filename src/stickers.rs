@@ -1,10 +1,10 @@
-use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::ptr;
 use std::rc::Rc;
 
 use crate::analyzer::{Kind, Node};
 use crate::error::{Error, Fault};
+use crate::hash::{HashMap, HashSet};
 use crate::inspect::brief;
 use crate::printer::Viewing;
 use crate::tracing::{Open, Opened};

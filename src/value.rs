@@ -1,7 +1,7 @@
+use crate::hash::HashMap;
 use crate::net::Handle;
 use crate::process::Process;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::{mem, ptr};
@@ -573,7 +573,7 @@ pub(crate) fn set_aside(value: Value, pending: &mut Vec<Pending>) {
 
 impl Symbols {
     pub(crate) fn add(&mut self, module: &Rc<str>) {
-        self.tables.push((Rc::clone(module), HashMap::new()));
+        self.tables.push((Rc::clone(module), HashMap::default()));
     }
 
     pub(crate) fn intern(&mut self, home: usize, name: &str) -> Symbol {

@@ -1,20 +1,19 @@
-use std::collections::HashMap;
 use std::mem;
 use std::rc::Rc;
 
 use crate::analyzer::{Block, Kind, Lambda, Local, Node, Parameters, Target, Template};
-use crate::hash::ByAddress;
+use crate::hash::HashMap;
 
 #[derive(Clone, Default)]
 struct Live {
     order: Vec<Rc<Local>>,
-    held: HashMap<*const Local, usize, ByAddress>,
+    held: HashMap<*const Local, usize>,
 }
 
 #[derive(Default)]
 struct Kept {
     order: Vec<Rc<Local>>,
-    counts: HashMap<*const Local, usize, ByAddress>,
+    counts: HashMap<*const Local, usize>,
 }
 
 struct Liveness {

@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
@@ -7,6 +7,7 @@ use saphyr_parser::{Event, Marker, Parser, ScalarStyle, Span, Tag};
 
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text};
+use crate::hash::{HashMap, HashSet};
 use crate::numbers;
 use crate::printer::{culprit, write_digits};
 use crate::stepping::{self, items};
@@ -225,7 +226,7 @@ impl Mapping {
             _ => return Err(Wrong::At(at)),
         };
         let mut merged = Table::sized(0);
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for source in sources {
             if let Value::Table(stamp, table) = &source
                 && !seen.insert((Rc::as_ptr(table), *stamp))
@@ -524,7 +525,7 @@ fn entries(value: &Value) -> Result<Vec<(String, Value)>, Fault> {
             .collect());
     }
     let Some(table) = value.as_table() else { unreachable!("a mapping is a table or a record") };
-    let mut names = HashSet::new();
+    let mut names = HashSet::default();
     let named = stepping::any(stepping::keys(&table), |key| {
         Ok::<_, Fault>(matches!(key, Value::Symbol(_) | Value::Keyword(_)))
     })?;

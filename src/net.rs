@@ -9,10 +9,11 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::buffer::{Buffer, unended};
 use crate::builtins::{natural, truth};
+use crate::calls::{elapsed, uptime};
 use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
 use crate::grants::Reach;
@@ -132,12 +133,12 @@ type Done<T> = Result<T, Broken>;
 struct Wait<'a> {
     stop: &'a AtomicBool,
     within: Option<Duration>,
-    started: Instant,
+    started: Duration,
 }
 
 impl<'a> Wait<'a> {
     fn of(stop: &'a AtomicBool, within: Option<Duration>) -> Self {
-        Self { stop, within, started: Instant::now() }
+        Self { stop, within, started: uptime() }
     }
 
     fn goodbye() -> Self {
@@ -146,14 +147,14 @@ impl<'a> Wait<'a> {
     }
 
     fn tick(&self) -> Duration {
-        let left = self.within.map_or(TICK, |within| within.saturating_sub(self.started.elapsed()));
+        let left = self.within.map_or(TICK, |within| within.saturating_sub(elapsed(self.started)));
         left.clamp(Duration::from_millis(1), TICK)
     }
 
     fn pause(&self) -> Done<()> {
         stopped(self.stop)?;
         match self.within {
-            Some(within) if self.started.elapsed() >= within => {
+            Some(within) if elapsed(self.started) >= within => {
                 Err(io::Error::new(io::ErrorKind::TimedOut, "timed out").into())
             }
             _ => Ok(()),
@@ -454,10 +455,10 @@ fn connect(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Valu
     Ok(connected.value())
 }
 
-fn joined(host: &str, port: u16, deadline: Option<Instant>) -> io::Result<TcpStream> {
+fn joined(host: &str, port: u16, deadline: Option<Duration>) -> io::Result<TcpStream> {
     let mut failed = None;
     for address in (host, port).to_socket_addrs()? {
-        let left = deadline.map_or(Duration::MAX, |deadline| deadline.saturating_duration_since(Instant::now()));
+        let left = deadline.map_or(Duration::MAX, |deadline| deadline.saturating_sub(uptime()));
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }

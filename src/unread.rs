@@ -1,10 +1,10 @@
-use std::collections::HashMap;
 use std::mem;
-use std::time::Instant;
 
 use crate::Interpreter;
 use crate::analyzer::Analyzer;
+use crate::calls::{elapsed, uptime};
 use crate::error::{Position, TLS, home};
+use crate::hash::HashMap;
 use crate::made;
 use crate::modules;
 use crate::printer::Viewing;
@@ -68,13 +68,13 @@ impl Interpreter {
     #[cold]
     #[inline(never)]
     fn read_core(&mut self, unread: Unread) {
-        let (started, counts) = (Instant::now(), made::counts());
+        let (started, counts) = (uptime(), made::counts());
         let (above, raised) = self.machine.above();
         let mut machine = mem::replace(&mut self.machine, above);
         let unit = mem::take(&mut self.unit);
         let stop = mem::take(&mut self.stop);
         let depths = (mem::replace(&mut self.depth_limit, DEPTH), mem::replace(&mut self.fast_depth, DEPTH));
-        let (carried, numbered) = (self.carried.take(), self.symbols.renumber(HashMap::new()));
+        let (carried, numbered) = (self.carried.take(), self.symbols.renumber(HashMap::default()));
         let (disassembly, profile, sticking) = (self.disassembly.take(), self.profile.take(), self.sticking.take());
         self.define_core(unread);
         (self.disassembly, self.profile, self.sticking) = (disassembly, profile, sticking);
@@ -86,7 +86,7 @@ impl Interpreter {
         (self.unit, self.stop) = (unit, stop);
         made::restore(counts);
         if let Some(profile) = &mut self.profile {
-            profile.leave_out(started.elapsed());
+            profile.leave_out(elapsed(started));
         }
     }
 

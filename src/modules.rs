@@ -1,10 +1,10 @@
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::builtins;
 use crate::error::{Error, Fault};
 use crate::files::Module;
+use crate::hash::{HashMap, HashSet};
 use crate::printer::culprit;
 use crate::value::{CORE_HOME, Function, Symbol, Symbols, Value};
 
@@ -62,8 +62,8 @@ pub(crate) struct Shorts {
 
 impl Shorts {
     pub(crate) fn of(own: usize) -> Self {
-        let view = View { own, names: HashMap::new(), shadows: HashSet::new() };
-        Self { names: HashMap::new(), view: Rc::new(view) }
+        let view = View { own, names: HashMap::default(), shadows: HashSet::default() };
+        Self { names: HashMap::default(), view: Rc::new(view) }
     }
 
     pub(crate) fn get(&self, short: &str) -> Option<usize> {

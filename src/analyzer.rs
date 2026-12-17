@@ -1,7 +1,6 @@
 #![expect(clippy::disallowed_methods, reason = "analysis goes over code, which is bounded by its source")]
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::{iter, mem};
 
@@ -9,7 +8,7 @@ use crate::Interpreter;
 use crate::builtins::{self, Builtin, compute};
 use crate::error::{Error, ErrorKind, Fault, Position, home, is_core};
 use crate::files::wanted;
-use crate::hash::ByAddress;
+use crate::hash::{HashMap, HashSet};
 use crate::host::Defined;
 use crate::lint::{Lint, defines, leaves};
 use crate::methods::{Signature, Wanted, alike};
@@ -275,7 +274,7 @@ pub(crate) struct Analyzer<'a> {
     home: usize,
     module: Rc<str>,
     locals: Vec<(Symbol, Rc<Local>)>,
-    named: HashMap<Symbol, Vec<usize>, ByAddress>,
+    named: HashMap<Symbol, Vec<usize>>,
     blocks: Vec<Rc<Block>>,
     bodies: Vec<Body>,
     floor: usize,
@@ -641,7 +640,7 @@ impl<'a> Analyzer<'a> {
         let function = Rc::clone(function);
         self.descend(at)?;
         let arguments: Vec<&Value> = items(&cell.rest).collect();
-        let mut trusted = HashSet::new();
+        let mut trusted = HashSet::default();
         reach(arguments.iter().copied(), &mut trusted);
         if let Some(outer) = self.trusted.last() {
             trusted.retain(|cell| outer.contains(cell));
@@ -999,7 +998,7 @@ impl<'a> Analyzer<'a> {
         if matches!(target, Value::Cons(_) | Value::Table(..) | Value::Vector(..)) {
             let value = self.form(value, at, Place::Inner)?;
             let outer = mem::replace(&mut self.writing, writing);
-            let target = self.target(target, at, &mut HashSet::new());
+            let target = self.target(target, at, &mut HashSet::default());
             self.writing = outer;
             return Ok(Binding { target: target?, value, at });
         }
@@ -1044,7 +1043,7 @@ impl<'a> Analyzer<'a> {
         let list = self.place(functions, at);
         let writing = self.written(functions);
         let Some(functions) = written(functions) else { return malformed("flet", list) };
-        let mut names = HashSet::new();
+        let mut names = HashSet::default();
         let mut definitions = Vec::with_capacity(functions.len());
         for (member, function) in functions.into_iter().enumerate() {
             let at = self.place(function, list);
@@ -1281,7 +1280,7 @@ impl<'a> Analyzer<'a> {
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
         let locals = self.locals.len();
         let last = written.iter().rposition(|field| items(field).any(is_default)).unwrap_or_default();
-        let mut names = HashSet::new();
+        let mut names = HashSet::default();
         let (mut fields, mut keys) = (Vec::with_capacity(written.len()), Vec::with_capacity(written.len()));
         let mut places = Vec::with_capacity(written.len());
         for (index, field) in written.iter().enumerate() {
@@ -1689,7 +1688,7 @@ impl<'a> Analyzer<'a> {
         let listed = parameters.clone();
         let written = self.written(parameters);
         let writing = mem::replace(&mut self.writing, written);
-        let parameters = self.parameters(parameters, at, &mut HashSet::new(), Shape::Parameters);
+        let parameters = self.parameters(parameters, at, &mut HashSet::default(), Shape::Parameters);
         self.writing = writing;
         let parameters = parameters?;
         let (name, written) = name.unzip();
@@ -1886,7 +1885,7 @@ fn unnamed(first: Option<&Value>) -> bool {
 fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
     let &[datum] = parts else { return malformed("quote", at) };
     let mut pending = vec![(datum.clone(), at)];
-    let mut walked = HashSet::new();
+    let mut walked = HashSet::default();
     while let Some((value, at)) = pending.pop() {
         if held(&value).is_some_and(|held| !walked.insert(held)) {
             continue;
@@ -2063,7 +2062,7 @@ fn is_called(cell: &Cons, operator: &str) -> bool {
 }
 
 fn checked(expansion: &Value, trusted: &HashSet<*const ()>) -> Result<(), Fault> {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut pending = vec![expansion.clone()];
     while let Some(value) = pending.pop() {
         match &value {

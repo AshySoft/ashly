@@ -1,16 +1,16 @@
-use std::collections::HashMap;
 use std::iter;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::Interpreter;
+use crate::calls::uptime;
 use crate::code::Code;
 use crate::error::{HOST_CALL, Position, TOP_LEVEL, framed};
-use crate::hash::ByAddress;
+use crate::hash::HashMap;
 use crate::host::Origin;
 use crate::made::{self, Counts, KINDS, NAMES};
 use crate::value::Symbol;
@@ -27,14 +27,14 @@ pub(crate) struct Profile {
     on: bool,
     due: Arc<AtomicBool>,
     ticker: Option<Sender<()>>,
-    since: Option<Instant>,
+    since: Option<Duration>,
     functions: Vec<Function>,
-    codes: HashMap<*const Code, u32, ByAddress>,
+    codes: HashMap<*const Code, u32>,
     last: Option<(*const Code, u32)>,
-    builtins: HashMap<Symbol, u32, ByAddress>,
+    builtins: HashMap<Symbol, u32>,
     cut: Option<u32>,
     nodes: Vec<Node>,
-    children: HashMap<usize, u32, ByAddress>,
+    children: HashMap<usize, u32>,
     stopped: bool,
     time: u64,
     counts: Counts,
@@ -139,7 +139,7 @@ impl Profile {
     }
 
     fn restart(&mut self) {
-        self.since = Some(Instant::now());
+        self.since = Some(uptime());
         self.due.store(false, Ordering::Relaxed);
         self.counts = made::counts();
     }
@@ -229,12 +229,12 @@ impl Profile {
     fn sample(&mut self, stack: Stack<'_>, leaf: Option<&Symbol>) {
         self.due.store(false, Ordering::Relaxed);
         let Some(since) = self.since else { return };
-        let now = Instant::now();
+        let now = uptime();
         self.since = Some(now);
         if self.stopped {
             return;
         }
-        let weight = u64::try_from(now.duration_since(since).as_nanos()).unwrap_or(u64::MAX);
+        let weight = u64::try_from(now.saturating_sub(since).as_nanos()).unwrap_or(u64::MAX);
         let Some(mut node) = self.framed(stack) else { return };
         if let Some(leaf) = leaf {
             let builtin = self.of_builtin(leaf);

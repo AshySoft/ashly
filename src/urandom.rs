@@ -1,6 +1,7 @@
 use num_bigint::{BigInt, Sign};
 
 use crate::builtins::natural;
+use crate::calls;
 use crate::error::Fault;
 use crate::numbers::{MOST_BITS, value};
 use crate::printer::culprit;
@@ -27,5 +28,5 @@ pub(crate) fn bits(count: &Value, name: &Symbol) -> Result<Value, Fault> {
 }
 
 pub(crate) fn read(bytes: &mut [u8]) -> Result<(), Fault> {
-    getrandom::fill(bytes).map_err(|error| Fault::CannotRead(SOURCE.to_owned(), error.into()))
+    calls::random(bytes).map_err(|error| Fault::CannotRead(SOURCE.to_owned(), error))
 }

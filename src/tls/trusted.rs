@@ -1,8 +1,9 @@
-use std::collections::HashSet;
+use std::env;
 use std::path::{Path, PathBuf};
-use std::{env, fs};
 
+use crate::calls::{self, Kind};
 use crate::encodings::vector;
+use crate::hash::HashSet;
 use crate::value::Value;
 
 #[derive(Default)]
@@ -12,8 +13,8 @@ struct Trusted {
 }
 
 pub(super) fn certificates() -> Value {
-    let file = env::var_os("SSL_CERT_FILE").map(PathBuf::from);
-    let directories = env::var_os("SSL_CERT_DIR").unwrap_or_default();
+    let file = calls::variable("SSL_CERT_FILE").map(PathBuf::from);
+    let directories = calls::variable("SSL_CERT_DIR").unwrap_or_default();
     let directories: Vec<PathBuf> =
         env::split_paths(&directories).filter(|directory| !directory.as_os_str().is_empty()).collect();
     let trusted = if file.is_some() || !directories.is_empty() {
@@ -34,24 +35,29 @@ pub(super) fn certificates() -> Value {
 }
 
 fn texts(file: Option<&Path>, directories: &[impl AsRef<Path>]) -> Vec<String> {
-    let mut seen: HashSet<PathBuf> = file.and_then(|file| fs::canonicalize(file).ok()).into_iter().collect();
-    let entries = directories.iter().filter_map(|directory| fs::read_dir(directory).ok()).flatten().flatten();
-    let entries = entries
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file() && fs::canonicalize(path).is_ok_and(|whole| seen.insert(whole)));
+    let mut seen: HashSet<PathBuf> = file.and_then(|file| calls::canonical(file).ok()).into_iter().collect();
+    let entries = directories.iter().map(AsRef::as_ref).flat_map(|directory| {
+        let names = calls::names(directory).ok().into_iter().flatten().flatten();
+        names.map(move |name| directory.join(name))
+    });
+    let entries = entries.filter(|path| {
+        calls::stat(path).is_ok_and(|stat| stat.kind == Kind::File)
+            && calls::canonical(path).is_ok_and(|whole| seen.insert(whole))
+    });
     let paths = file.map(Path::to_path_buf).into_iter().chain(entries);
-    paths.filter_map(|path| fs::read(path).ok()).map(|text| String::from_utf8_lossy(&text).into_owned()).collect()
+    let texts = paths.filter_map(|path| calls::contents(&path).ok());
+    texts.map(|text| String::from_utf8_lossy(&text).into_owned()).collect()
 }
 
 #[cfg(any(windows, target_os = "macos"))]
 fn system() -> Trusted {
-    Trusted { encoded: crate::calls::trusted_certificates(), ..Trusted::default() }
+    Trusted { encoded: calls::trusted_certificates(), ..Trusted::default() }
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn system() -> Trusted {
     let (files, directories) = STORE;
-    let file = files.iter().map(Path::new).find(|path| path.exists());
+    let file = files.iter().map(Path::new).find(|path| calls::stat(path).is_ok());
     Trusted { texts: texts(file, directories), ..Trusted::default() }
 }
 

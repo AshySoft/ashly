@@ -31,9 +31,9 @@ pub(crate) fn mix(seed: u64, value: u64) -> u64 {
 }
 
 #[derive(Default)]
-pub(crate) struct Addresses(u64);
+pub(crate) struct Mixed(u64);
 
-impl Hasher for Addresses {
+impl Hasher for Mixed {
     fn finish(&self) -> u64 {
         self.0
     }
@@ -47,7 +47,8 @@ impl Hasher for Addresses {
     }
 }
 
-pub(crate) type ByAddress = BuildHasherDefault<Addresses>;
+pub(crate) type HashMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<Mixed>>;
+pub(crate) type HashSet<T> = std::collections::HashSet<T, BuildHasherDefault<Mixed>>;
 
 pub(crate) fn text(bytes: &[u8]) -> u64 {
     hashed(&SECRETS.text, bytes)

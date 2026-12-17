@@ -3,6 +3,7 @@ use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, IoSlice, Write as _};
 use std::path::{Path, PathBuf};
 
+use crate::calls::{self, Kind};
 use crate::error::Fault;
 use crate::printer::culprit;
 use crate::stamps::View;
@@ -69,22 +70,22 @@ pub(crate) fn copy(path: &Path, new: &Path) -> io::Result<()> {
     if !metadata.is_file() {
         return Err(io::Error::other("not a file"));
     }
-    if fs::canonicalize(new).is_ok_and(|new| fs::canonicalize(path).is_ok_and(|path| path == new)) {
+    if calls::canonical(new).is_ok_and(|new| calls::canonical(path).is_ok_and(|path| path == new)) {
         return Err(io::Error::other("the same file"));
     }
     swap(new, Some(metadata.permissions()), false, |mut file| io::copy(&mut source, &mut file).map(drop))
 }
 
 pub(crate) fn rename(path: &Path, new: &Path) -> io::Result<()> {
-    if let Ok(there) = fs::symlink_metadata(new) {
-        if there.is_dir() {
+    if let Ok(there) = calls::link_stat(new) {
+        if there.kind == Kind::Directory {
             return Err(system::is_a_directory());
         }
-        if fs::symlink_metadata(path)?.is_dir() {
+        if calls::link_stat(path)?.kind == Kind::Directory {
             return Err(system::already_exists());
         }
     }
-    fs::rename(path, new)
+    calls::rename(path, new)
 }
 
 pub(crate) fn unremovable(path: &Path) -> bool {
@@ -122,7 +123,7 @@ fn swap(
     let (new, file) = made(directory, permissions.is_some())?;
     let filled = filled(&file, fill, permissions, sync);
     drop(file);
-    let swapped = filled.and_then(|()| fs::rename(&new, &target));
+    let swapped = filled.and_then(|()| calls::rename(&new, &target));
     if swapped.is_err() {
         let _ = fs::remove_file(&new);
     }
@@ -134,50 +135,49 @@ fn swap(
 }
 
 fn followed(path: &Path) -> io::Result<PathBuf> {
-    if let Err(error) = fs::metadata(path)
+    if let Err(error) = calls::stat(path)
         && error.kind() != io::ErrorKind::NotFound
     {
         return Err(error);
     }
     let mut target = path.to_owned();
     for _ in 0..LINKS {
-        if !fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        if !calls::link_stat(&target).is_ok_and(|stat| stat.kind == Kind::Link) {
             return Ok(target);
         }
-        let link = fs::read_link(&target)?;
+        let link = calls::read_link(&target)?;
         target = target.parent().map_or_else(|| link.clone(), |parent| parent.join(&link));
     }
     Err(io::Error::other("too many levels of symbolic links"))
 }
 
 fn made(directory: &Path, private: bool) -> io::Result<(PathBuf, File)> {
-    let mut last = io::ErrorKind::AlreadyExists.into();
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     if private {
         system::private(&mut options);
     }
-    for _ in 0..ATTEMPTS {
-        let mut digits = [0; 8];
-        getrandom::fill(&mut digits)?;
-        let new = directory.join(format!(".ashly-{:016x}.tmp", u64::from_le_bytes(digits)));
-        match options.open(&new) {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => last = error,
-            opened => return opened.map(|file| (new, file)),
-        }
-    }
-    Err(last)
+    named(directory, ".ashly-", ".tmp", |new| options.open(new))
 }
 
 pub(crate) fn temporary(directory: &Path, folder: bool) -> io::Result<PathBuf> {
+    Ok(named(directory, "ashly-", "", |new| system::made_private(new, folder))?.0)
+}
+
+fn named<T>(
+    directory: &Path,
+    start: &str,
+    end: &str,
+    make: impl Fn(&Path) -> io::Result<T>,
+) -> io::Result<(PathBuf, T)> {
     let mut last = io::ErrorKind::AlreadyExists.into();
     for _ in 0..ATTEMPTS {
         let mut digits = [0; 8];
-        getrandom::fill(&mut digits)?;
-        let new = directory.join(format!("ashly-{:016x}", u64::from_le_bytes(digits)));
-        match system::made_private(&new, folder) {
+        calls::random(&mut digits)?;
+        let new = directory.join(format!("{start}{:016x}{end}", u64::from_le_bytes(digits)));
+        match make(&new) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => last = error,
-            made => return made.map(|()| new),
+            made => return made.map(|made| (new, made)),
         }
     }
     Err(last)

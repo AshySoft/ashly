@@ -1,8 +1,8 @@
 use std::borrow::Cow;
-use std::collections::HashSet;
 
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text, failed};
+use crate::hash::HashSet;
 use crate::printer::{culprit, write_digits};
 use crate::stepping::{self, items};
 use crate::table::Table;
@@ -90,7 +90,7 @@ impl State {
             return Ok(Some(Next::Value(Value::listed(fields.into_iter().map(Value::string).collect::<Vec<_>>()))));
         }
         let Some(names) = &self.names else {
-            let mut seen = HashSet::new();
+            let mut seen = HashSet::default();
             if let Some(twice) = fields.iter().find(|name| !seen.insert(name.as_str())) {
                 return Err(Fail::Fault(Fault::ColumnTwice(culprit(Value::string(twice.as_str())))));
             }

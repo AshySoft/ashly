@@ -1,5 +1,4 @@
 use std::cell::{RefCell, RefMut};
-use std::env;
 use std::ffi::OsString;
 use std::fmt;
 use std::io::{self, Read, Write};
@@ -14,6 +13,7 @@ use std::time::Duration;
 
 use crate::buffer::{Buffer, unended};
 use crate::builtins::truth;
+use crate::calls;
 use crate::encodings::text;
 use crate::error::Fault;
 use crate::grants::Reach;
@@ -572,7 +572,7 @@ fn status_of(status: ExitStatus) -> i64 {
 
 fn environment() -> Result<Value, Fault> {
     let mut table = Table::sized(0);
-    for (name, value) in env::vars_os() {
+    for (name, value) in calls::environment() {
         let Some(name) = system::text(&system::units(&name)) else { continue };
         let name = if cfg!(windows) { name.to_uppercase() } else { name };
         table.insert(Value::string(name), named(&system::units(&value)))?;

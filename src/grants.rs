@@ -1,9 +1,9 @@
 use std::borrow::Cow;
-use std::fs;
 use std::io;
 use std::net::IpAddr;
-use std::path::{self, Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
+use crate::calls::{self, Kind};
 use crate::system;
 
 const LINKS: usize = 40;
@@ -116,7 +116,7 @@ impl Reach {
     pub(crate) fn making<'a>(&self, path: &'a Path) -> io::Result<Cow<'a, Path>> {
         let Some(granted) = &self.granted else { return Ok(Cow::Borrowed(path)) };
         let resolved = resolve(path, Follow::Links)?;
-        let first = resolved.ancestors().take_while(|made| fs::symlink_metadata(made).is_err()).last();
+        let first = resolved.ancestors().take_while(|made| calls::link_stat(made).is_err()).last();
         if self.holds(granted, first.unwrap_or(&resolved), Access::Write) {
             Ok(Cow::Owned(resolved))
         } else {
@@ -155,7 +155,7 @@ impl Reach {
     }
 
     pub(crate) fn forget_gone(&mut self) {
-        self.own.retain(|path| fs::symlink_metadata(path).is_ok());
+        self.own.retain(|path| calls::link_stat(path).is_ok());
     }
 }
 
@@ -167,7 +167,7 @@ fn resolve(path: &Path, follow: Follow) -> io::Result<PathBuf> {
     if path.as_os_str().is_empty() {
         return Err(not_granted());
     }
-    let whole = path::absolute(path)?;
+    let whole = calls::absolute(path)?;
     if follow == Follow::NotLast
         && names_last(path)
         && let Some(Component::Normal(name)) = whole.components().next_back()
@@ -186,7 +186,7 @@ fn names_last(path: &Path) -> bool {
 }
 
 fn placed(path: &Path) -> io::Result<PathBuf> {
-    resolved(&path::absolute(path)?)
+    resolved(&calls::absolute(path)?)
 }
 
 enum Step {
@@ -195,7 +195,7 @@ enum Step {
 }
 
 fn resolved(whole: &Path) -> io::Result<PathBuf> {
-    if let Ok(found) = fs::canonicalize(whole) {
+    if let Ok(found) = calls::canonical(whole) {
         return Ok(found);
     }
     let mut whole = whole.to_owned();
@@ -220,15 +220,15 @@ fn step(whole: &Path) -> io::Result<Step> {
             }
             Component::Normal(name) => {
                 let next = base.join(name);
-                match fs::symlink_metadata(&next) {
-                    Ok(metadata) if metadata.file_type().is_symlink() => {
-                        let mut further = base.join(fs::read_link(&next)?);
+                match calls::link_stat(&next) {
+                    Ok(stat) if stat.kind == Kind::Link => {
+                        let mut further = base.join(calls::read_link(&next)?);
                         further.extend(parts);
-                        return Ok(Step::Link(path::absolute(further)?));
+                        return Ok(Step::Link(calls::absolute(&further)?));
                     }
                     Ok(_) => base = next,
                     Err(_) => {
-                        let mut found = fs::canonicalize(&base)?;
+                        let mut found = calls::canonical(&base)?;
                         found.push(name);
                         for part in parts {
                             match part {
@@ -245,5 +245,5 @@ fn step(whole: &Path) -> io::Result<Step> {
             }
         }
     }
-    fs::canonicalize(&base).map(Step::Done)
+    calls::canonical(&base).map(Step::Done)
 }

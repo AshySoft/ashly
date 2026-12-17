@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::iter::repeat_n;
 use std::mem;
@@ -7,6 +6,7 @@ use std::rc::Rc;
 
 use crate::error::Fault;
 use crate::gathered::{Fail, Place, failed};
+use crate::hash::{HashMap, HashSet};
 use crate::numbers;
 use crate::printer::{culprit, write_digits};
 use crate::record::Record;
@@ -67,7 +67,7 @@ struct Parser<'a> {
 
 impl Tab {
     fn new(how: How) -> Self {
-        Self { entries: Vec::new(), index: HashMap::new(), how }
+        Self { entries: Vec::new(), index: HashMap::default(), how }
     }
 
     fn find(&self, name: &str) -> Option<&Node> {
@@ -788,7 +788,7 @@ impl Frame {
 }
 
 pub(crate) fn dated(document: &Value, stamps: &Value, records: &Value) -> Result<Value, Fault> {
-    let mut found: HashMap<*const Stamped<Text>, &Value> = HashMap::new();
+    let mut found: HashMap<*const Stamped<Text>, &Value> = HashMap::default();
     for (stamp, record) in items(stamps).zip(items(records)) {
         if let Value::String(_, text) = stamp? {
             found.insert(Rc::as_ptr(text), record?);
@@ -846,7 +846,7 @@ fn below(value: &Value) -> Result<Vec<Value>, Fault> {
 
 pub(crate) fn times(value: &Value) -> Result<Value, Fault> {
     let mut found = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut pending = vec![value.clone()];
     while let Some(value) = pending.pop() {
         match time_of(&value) {
@@ -903,7 +903,7 @@ struct Section {
 }
 
 pub(crate) fn string(value: &Value, times: &Value, texts: &Value) -> Result<Value, Fault> {
-    let mut stamps = HashMap::new();
+    let mut stamps = HashMap::default();
     for (time, text) in items(times).zip(items(texts)) {
         let (time, text) = (time?, text?);
         let (Some(record), Some(text)) = (time_of(time), text.as_text()) else { continue };
@@ -928,7 +928,7 @@ fn entries(value: &Value) -> Result<Vec<(Rc<str>, Value)>, Fault> {
         return Ok(record.entries().map(|(field, value)| (Rc::from(field.name()), value.into_owned())).collect());
     }
     let Some(table) = value.as_table() else { unreachable!("a section is a table or record") };
-    let mut names = HashSet::new();
+    let mut names = HashSet::default();
     let named = stepping::any(stepping::keys(&table), |key| Ok::<_, Fault>(!matches!(key, Value::String(..))))?;
     let mut entries = Vec::with_capacity(table.length());
     for entry in stepping::entries(&table) {

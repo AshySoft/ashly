@@ -1,9 +1,9 @@
 use std::collections::hash_map::Entry as Seen;
-use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use crate::Interpreter;
 use crate::code::{Cell, Code, Env, Upvalue};
+use crate::hash::{HashMap, HashSet};
 use crate::made;
 use crate::record::Record;
 use crate::stamps::{self, Candidate, Stamped};
@@ -175,7 +175,7 @@ impl Interpreter {
             .collect();
         let noted: HashSet<*const ()> = structures.iter().map(Node::key).collect();
         pending.extend(structures);
-        let mut graph = HashMap::new();
+        let mut graph = HashMap::default();
         while let Some(node) = pending.pop() {
             if let Seen::Vacant(entry) = graph.entry(node.key()) {
                 node.children(&mut pending);
@@ -192,7 +192,7 @@ impl Interpreter {
             }
         }
         let mut reached: Vec<_> = outside.into_iter().filter(|&(_, count)| count > 0).map(|(key, _)| key).collect();
-        let mut live = HashSet::new();
+        let mut live = HashSet::default();
         self.kept = 0;
         while let Some(key) = reached.pop() {
             if live.insert(key) {

@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::env;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, IoSliceMut, Read as _, Seek, SeekFrom};
@@ -7,9 +6,9 @@ use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::UNIX_EPOCH;
 
 use crate::builtins::truth;
+use crate::calls::{self, Kind};
 use crate::embedding::Hosts;
 use crate::error::Fault;
 use crate::grants::{Access as Grant, Follow, Reach};
@@ -156,7 +155,8 @@ impl Outside {
             }
             (Read::Directory, [path]) => {
                 let given = path_of(path)?;
-                Ok(truth(self.reached(&given, Grant::Read, Follow::Links, Fault::CannotRead)?.is_dir()))
+                let path = self.reached(&given, Grant::Read, Follow::Links, Fault::CannotRead)?;
+                Ok(truth(calls::is_directory(&path)))
             }
             (Read::Info, [path]) => {
                 let given = path_of(path)?;
@@ -166,7 +166,7 @@ impl Outside {
                 let access = if matches!(write, Value::False) { Grant::Read } else { Grant::Write };
                 Ok(truth(self.reach.grants(&path_of(path)?, access)))
             }
-            (Read::ZoneFile, [path]) => Ok(fs::read(path_of(path)?)
+            (Read::ZoneFile, [path]) => Ok(calls::contents(&path_of(path)?)
                 .map_or(Value::False, |bytes| Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), &bytes)))),
             (Read::ZoneLink, []) => Ok(zone_link()),
             (Read::TemporaryFile, []) => self.temporary(false),
@@ -350,7 +350,7 @@ impl Outside {
 
     fn temporary(&mut self, folder: bool) -> Result<Value, Fault> {
         let what = if folder { "a temporary directory" } else { "a temporary file" };
-        let Some(directory) = places::place("temp", |name| env::var_os(name), places::home().as_deref()) else {
+        let Some(directory) = places::place("temp", calls::variable, places::home().as_deref()) else {
             let none = io::Error::new(io::ErrorKind::NotFound, "the system names no temporary directory");
             return Err(Fault::CannotMake(what.to_owned(), none));
         };
@@ -358,7 +358,7 @@ impl Outside {
         let made = made.map_err(|error| Fault::CannotMake(format!("{what} in {}", shown(&directory)), error))?;
         let mut paths = self.temporaries.paths();
         if paths.len() >= 2 * self.checked {
-            paths.retain(|path| fs::symlink_metadata(path).is_ok());
+            paths.retain(|path| calls::link_stat(path).is_ok());
             self.reach.forget_gone();
             self.checked = paths.len().max(CHECKED);
         }
@@ -410,11 +410,9 @@ fn read_into(mut file: &File, mut leaves: Vec<&mut [u8]>, start: u64) -> Result<
 
 fn list(path: &Path, given: &Path) -> Result<Value, Fault> {
     let cannot = |error| Fault::CannotList(shown(given), error);
-    let mut names = Vec::new();
-    for entry in fs::read_dir(path).map_err(cannot)? {
-        let name = system::units(&entry.map_err(cannot)?.file_name());
-        names.push((system::code_points(&name), name));
-    }
+    let names = calls::names(path).map_err(cannot)?.map(|name| name.map(|name| system::units(&name)));
+    let names = names.map(|name| name.map(|name| (system::code_points(&name), name)));
+    let mut names = names.collect::<io::Result<Vec<_>>>().map_err(cannot)?;
     names.sort_unstable();
     let mut directory = system::units(given.as_os_str());
     if !directory.last().is_some_and(|&unit| system::separates(unit)) {
@@ -425,30 +423,21 @@ fn list(path: &Path, given: &Path) -> Result<Value, Fault> {
 
 fn info(path: &Path, given: &Path, symbols: &mut Symbols) -> Result<Value, Fault> {
     let cannot = |error| Fault::CannotRead(shown(given), error);
-    let metadata = fs::symlink_metadata(path).map_err(cannot)?;
-    let kind = metadata.file_type();
-    let (which, size) = if kind.is_symlink() {
-        ("link", 0)
-    } else if kind.is_dir() {
-        ("directory", 0)
-    } else if kind.is_file() {
-        ("file", metadata.len())
-    } else {
-        ("other", 0)
-    };
-    let modified = match metadata.modified().map_err(cannot)?.duration_since(UNIX_EPOCH) {
-        Ok(since) => i64::try_from(since.as_micros()).unwrap_or(i64::MAX),
-        Err(before) => i64::try_from(before.duration().as_micros()).map_or(i64::MIN, |micros| -micros),
+    let stat = calls::link_stat(path).map_err(cannot)?;
+    let (which, size) = match stat.kind {
+        Kind::Link => ("link", 0),
+        Kind::Directory => ("directory", 0),
+        Kind::File => ("file", stat.size),
+        Kind::Other => ("other", 0),
     };
     let mut entries = vec![
         ("kind", Value::Keyword(symbols.keyword(which))),
         ("size", Value::Integer(size.cast_signed())),
-        ("modified", Value::Integer(modified)),
-        ("permissions", Value::Integer(system::permissions(&metadata))),
+        ("modified", Value::Integer(stat.modified)),
+        ("permissions", Value::Integer(stat.permissions)),
     ];
-    if kind.is_symlink() {
-        let target = fs::read_link(path).map_err(cannot)?;
-        entries.push(("target", named(&system::written(&system::units(target.as_os_str())))));
+    if stat.kind == Kind::Link {
+        entries.push(("target", written_path(&calls::read_link(path).map_err(cannot)?)));
     }
     let mut table = Table::sized(entries.len());
     for (key, value) in entries {
@@ -458,9 +447,11 @@ fn info(path: &Path, given: &Path, symbols: &mut Symbols) -> Result<Value, Fault
 }
 
 fn zone_link() -> Value {
-    match fs::symlink_metadata(LOCAL_ZONE) {
-        Ok(metadata) if metadata.file_type().is_symlink() => fs::read_link(LOCAL_ZONE)
-            .map_or(Value::False, |target| named(&system::written(&system::units(target.as_os_str())))),
+    let local = Path::new(LOCAL_ZONE);
+    match calls::link_stat(local) {
+        Ok(stat) if stat.kind == Kind::Link => {
+            calls::read_link(local).map_or(Value::False, |target| written_path(&target))
+        }
         Ok(_) => Value::string(String::new()),
         Err(_) => Value::False,
     }
@@ -490,15 +481,19 @@ impl Outside {
     fn place(&self, which: &str) -> Value {
         path_value(match which {
             "runner-dir" => self.runner_dir.clone(),
-            "runner-file" => env::current_exe().ok().filter(|file| file.is_absolute()),
+            "runner-file" => calls::program_file().filter(|file| file.is_absolute()),
             "module-path" => self.module_path.as_ref().map(|root| root.whole.clone()),
-            _ => places::place(which, |name| env::var_os(name), places::home().as_deref()),
+            _ => places::place(which, calls::variable, places::home().as_deref()),
         })
     }
 }
 
 pub(crate) fn path_value(path: Option<PathBuf>) -> Value {
-    path.map_or(Value::False, |path| named(&system::written(&system::units(places::trimmed(&path).as_os_str()))))
+    path.map_or(Value::False, |path| written_path(&places::trimmed(&path)))
+}
+
+fn written_path(path: &Path) -> Value {
+    named(&system::written(&system::units(path.as_os_str())))
 }
 
 pub(crate) fn named(units: &[Unit]) -> Value {

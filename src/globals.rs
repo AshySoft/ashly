@@ -1,17 +1,11 @@
-use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, Hasher};
-
-use crate::hash::{mix, text};
+use crate::hash::HashMap;
 use crate::value::Symbol;
 
 pub(crate) struct Globals<T> {
     pub(crate) names: Vec<Symbol>,
     pub(crate) values: Vec<Option<T>>,
-    ids: HashMap<Symbol, usize, BuildHasherDefault<AddressHasher>>,
+    ids: HashMap<Symbol, usize>,
 }
-
-#[derive(Default)]
-struct AddressHasher(u64);
 
 impl<T> Globals<T> {
     pub(crate) fn new() -> Self {
@@ -39,19 +33,5 @@ impl<T> Globals<T> {
 
     pub(crate) fn clear(&mut self) {
         self.values.fill_with(|| None);
-    }
-}
-
-impl Hasher for AddressHasher {
-    fn write(&mut self, bytes: &[u8]) {
-        self.0 = mix(self.0, text(bytes));
-    }
-
-    fn write_usize(&mut self, address: usize) {
-        self.0 = mix(self.0, address as u64);
-    }
-
-    fn finish(&self) -> u64 {
-        self.0
     }
 }

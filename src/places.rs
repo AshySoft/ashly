@@ -1,7 +1,7 @@
-use std::env;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
+use crate::calls;
 use crate::files::slashed;
 
 pub(crate) const VARIABLE: &str = "ASHLY_MODULE_PATH";
@@ -12,7 +12,7 @@ pub(crate) struct ModulePath {
 }
 
 pub fn data_dir() -> Option<PathBuf> {
-    place("data", |name| env::var_os(name), home().as_deref())
+    place("data", calls::variable, home().as_deref())
 }
 
 pub fn module_path(variable: Option<OsString>) -> Result<Option<PathBuf>, String> {
@@ -24,7 +24,7 @@ pub fn module_path(variable: Option<OsString>) -> Result<Option<PathBuf>, String
 }
 
 pub(crate) fn home() -> Option<PathBuf> {
-    env::home_dir().filter(|home| home.is_absolute())
+    calls::home().filter(|home| home.is_absolute())
 }
 
 pub(crate) fn place(which: &str, variable: impl Fn(&str) -> Option<OsString>, home: Option<&Path>) -> Option<PathBuf> {
@@ -53,7 +53,7 @@ fn conventional(which: &str, absolute: impl Fn(&str) -> Option<PathBuf>, home: O
 #[cfg(target_os = "macos")]
 fn conventional(which: &str, absolute: impl Fn(&str) -> Option<PathBuf>, home: Option<&Path>) -> Option<PathBuf> {
     let inside = |folder: &str| home.map(|home| home.join(folder));
-    let own = || Some(env::temp_dir()).filter(|temp| temp.is_absolute());
+    let own = || Some(calls::temporary_directory()).filter(|temp| temp.is_absolute());
     match which {
         "config" | "data" => inside("Library/Application Support"),
         "cache" => inside("Library/Caches"),
@@ -67,7 +67,7 @@ fn conventional(which: &str, absolute: impl Fn(&str) -> Option<PathBuf>, home: O
     match which {
         "config" | "data" => absolute("APPDATA").or_else(|| inside("AppData/Roaming")),
         "cache" => absolute("LOCALAPPDATA").or_else(|| inside("AppData/Local")),
-        _ => Some(env::temp_dir()).filter(|temp| temp.is_absolute()),
+        _ => Some(calls::temporary_directory()).filter(|temp| temp.is_absolute()),
     }
 }
 

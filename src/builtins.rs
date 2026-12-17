@@ -1,18 +1,18 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::HashSet;
 use std::f64::consts::PI;
 use std::iter;
 use std::rc::Rc;
 use std::slice;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::analyzer::RESERVED;
 use crate::bits::{self, Direction, Logic};
+use crate::calls;
 use crate::code::Code;
 use crate::error::{self, ErrorKind, Fault, home};
 use crate::formats::Format;
+use crate::hash::HashSet;
 use crate::http::Http;
 use crate::lanes::{self, rows};
 use crate::made;
@@ -1077,11 +1077,13 @@ pub(crate) fn compute(
         (Builtin::TypeGroups, [name]) => type_groups(name, symbols),
         (Builtin::IsGroup, [name]) => Ok(truth(is_group(name, symbols))),
         (Builtin::Gensym, given) => gensym(given, symbols),
-        (Builtin::Time, []) => Ok(Value::Integer(time())),
+        (Builtin::Time, []) => Ok(Value::Integer(calls::wall_clock())),
         (Builtin::Clock, []) => Ok(Value::Integer(clock())),
         (Builtin::TimeZones, []) => Ok(Value::vector(Vector::of_bytes(&Item::Number(Element::Uint8), ZONES))),
         (Builtin::ZoneSettings, []) => {
-            let setting = |name| std::env::var(name).map_or(Value::False, Value::string);
+            let setting = |name| {
+                calls::variable(name).and_then(|value| value.into_string().ok()).map_or(Value::False, Value::string)
+            };
             Ok(Value::listed([setting("TZ"), setting("TZDIR")]))
         }
         (Builtin::Keyword, [value]) => keyword(value, symbols),
@@ -1270,7 +1272,7 @@ fn distinct(sequence: &Value) -> Result<Value, Fault> {
 }
 
 fn distinct_characters(text: &str) -> Value {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     Value::string(text.chars().filter(|&character| seen.insert(character)).collect::<String>())
 }
 
@@ -1642,14 +1644,6 @@ pub(crate) fn keyword(value: &Value, symbols: &mut Symbols) -> Result<Value, Fau
 }
 
 const ZONES: &[u8] = include_bytes!("zones.bin");
-
-fn time() -> i64 {
-    let micros = |duration: Duration| i64::try_from(duration.as_micros()).unwrap_or(i64::MAX);
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(since) => micros(since),
-        Err(before) => -micros(before.duration()),
-    }
-}
 
 fn gensym(given: &[Value], symbols: &mut Symbols) -> Result<Value, Fault> {
     let [prefix] = options(given, ["prefix"])?;

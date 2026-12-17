@@ -4,7 +4,6 @@ mod bits;
 mod buffer;
 mod builtins;
 mod bytes;
-#[cfg(all(feature = "tls", any(windows, target_os = "macos")))]
 mod calls;
 mod change;
 mod code;
@@ -99,8 +98,6 @@ pub use tracing::{TraceEnd, TraceEntry};
 pub use writing::replace_file;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
-use std::env;
 use std::ffi::OsString;
 use std::fmt::{self, Debug, Formatter};
 use std::path::{Path, PathBuf};
@@ -115,7 +112,7 @@ use compiler::Compiler;
 use error::{ANONYMOUS, CORE_SOURCE, Fault, PROMPT};
 use files::{Module, Unit};
 use globals::Globals;
-use hash::ByAddress;
+use hash::{HashMap, HashSet};
 use host::{Defining, Definition};
 use lint::Warned;
 use modules::{
@@ -145,8 +142,8 @@ pub struct Interpreter {
     globals: Globals<Value>,
     operators: Globals<Rc<Function>>,
     macros: HashMap<Symbol, Rc<Function>>,
-    unread: HashMap<Symbol, Unread, ByAddress>,
-    candidates: HashMap<*const Cell, Weak<Cell>, ByAddress>,
+    unread: HashMap<Symbol, Unread>,
+    candidates: HashMap<*const Cell, Weak<Cell>>,
     kept: u64,
     made_at_collection: u64,
     modules: Vec<Module>,
@@ -195,7 +192,7 @@ impl Interpreter {
             symbols,
             globals: Globals::new(),
             operators: Globals::new(),
-            macros: HashMap::new(),
+            macros: HashMap::default(),
             unread: HashMap::default(),
             candidates: HashMap::default(),
             kept: 0,
@@ -227,7 +224,7 @@ impl Interpreter {
             history: None,
             recent: [Value::Empty, Value::Empty, Value::Empty],
             unit: Unit::default(),
-            definitions: HashMap::new(),
+            definitions: HashMap::default(),
             entered: None,
             defining: None,
             end: Symbol::fresh("end"),
@@ -242,7 +239,7 @@ impl Interpreter {
             interpreter.add_module(module, Arc::default());
         }
         interpreter.modules[0].loaded = true;
-        interpreter.outside.runner_dir = env::current_dir().ok();
+        interpreter.outside.runner_dir = calls::working_directory().ok();
         interpreter.symbols.name_types();
         interpreter.export_built_ins();
         interpreter.find_unread(CORE_SOURCE);
@@ -262,7 +259,7 @@ impl Interpreter {
 
     fn built_in_exports(&mut self, home: usize) -> HashSet<Symbol> {
         let Some(standard) = builtins::STANDARD.iter().find(|standard| standard.home == home) else {
-            return HashSet::new();
+            return HashSet::default();
         };
         let names =
             standard.names.iter().map(|&(name, _)| name).chain(standard.constants.iter().map(|&(name, _)| name));

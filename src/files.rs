@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -7,7 +6,9 @@ use std::sync::Arc;
 
 use crate::Interpreter;
 use crate::analyzer::elements;
+use crate::calls::{self, Kind};
 use crate::error::{Error, Fault, Position, home, is_core};
+use crate::hash::{HashMap, HashSet};
 use crate::methods::Signature;
 use crate::modules::{self, CORE, PACKAGES, Shorts, TLS, USER, is_part, path_parts, shown_module};
 use crate::places;
@@ -70,12 +71,12 @@ impl Module {
         Self {
             name: name.into(),
             shorts: Shorts::of(own),
-            constants: HashSet::new(),
-            operators: HashMap::new(),
-            types: HashSet::new(),
-            methods: HashMap::new(),
-            exports: HashSet::new(),
-            exported: HashSet::new(),
+            constants: HashSet::default(),
+            operators: HashMap::default(),
+            types: HashSet::default(),
+            methods: HashMap::default(),
+            exports: HashSet::default(),
+            exported: HashSet::default(),
             tests: Vec::new(),
             defined_tests: None,
             promised: Vec::new(),
@@ -122,13 +123,12 @@ pub(crate) fn slashed(path: &Path) -> String {
 fn exists(directory: &Path, path: &str) -> bool {
     let mut place = directory.to_path_buf();
     for part in format!("{path}.ash").split('/') {
-        let Ok(mut entries) = fs::read_dir(&place) else { return false };
-        if !entries.any(|entry| entry.is_ok_and(|entry| entry.file_name() == part)) {
+        if !calls::names(&place).is_ok_and(|mut names| names.any(|name| name.is_ok_and(|name| name == part))) {
             return false;
         }
         place.push(part);
     }
-    place.is_file()
+    calls::stat(&place).is_ok_and(|stat| stat.kind == Kind::File)
 }
 
 fn joined(directory: &Path, path: &str) -> PathBuf {

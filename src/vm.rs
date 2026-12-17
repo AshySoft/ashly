@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -57,6 +57,7 @@ pub(crate) struct Machine {
     pub(crate) resume: Option<Resume>,
     pub(crate) watched: usize,
     pub(crate) profiling: bool,
+    ticks: u32,
     pub(crate) opened: Vec<Open>,
     pub(crate) closed: Vec<Closed>,
 }
@@ -640,7 +641,7 @@ impl Interpreter {
         (self.machine.current.code, self.machine.current.base) = (code, ground);
         self.profile_begin();
         let raised = self.checkpoint().err().map(|fault| self.exhausted(1, fault, 0));
-        TICKS.set(INTERVAL);
+        self.machine.ticks = INTERVAL;
         let result = self.attempts(raised);
         self.profile_end();
         if !self.machine.opened.is_empty() || !self.machine.closed.is_empty() {
@@ -896,7 +897,7 @@ impl Interpreter {
                         fill(frame, from, value);
                     }
                     Op::Jump(target) => {
-                        if (target as usize) < pc && due() {
+                        if (target as usize) < pc && due(&mut self.machine.ticks) {
                             self.turn(pc, target as usize)?;
                             frame = self.machine.stack.window(base);
                         }
@@ -933,7 +934,7 @@ impl Interpreter {
                         let place = frame[at..].first_chunk_mut::<PLACE>().expect("a loop keeps its places");
                         if let Some(value) = advance(place) {
                             put(frame, slot + PLACE as Slot, value);
-                            if due() {
+                            if due(&mut self.machine.ticks) {
                                 self.turn(pc, target as usize)?;
                                 frame = self.machine.stack.window(base);
                             }
@@ -1136,7 +1137,7 @@ impl Interpreter {
                         let Some(resumed) = self.resumed(&code, base) else { break };
                         if resumed < pc
                             && !matches!(code.cold[cold as usize].0, Slow::Redo(_))
-                            && due()
+                            && due(&mut self.machine.ticks)
                             && let Err(fault) = self.checkpoint()
                         {
                             return Err(self.exhausted(resumed + 1, fault, resumed));
@@ -1436,7 +1437,7 @@ impl Interpreter {
 
     #[inline]
     fn ticked(&mut self) -> Result<(), Error> {
-        if due() {
+        if due(&mut self.machine.ticks) {
             return self.checkpoint().map_err(|fault| self.fail(fault));
         }
         Ok(())
@@ -2286,7 +2287,7 @@ impl Interpreter {
         count: usize,
         tail: bool,
     ) -> Result<(), Error> {
-        if due() && code.role != Role::Deferred {
+        if due(&mut self.machine.ticks) && code.role != Role::Deferred {
             self.checked(&code, env.as_ref(), count, tail)?;
         }
         let m = &mut self.machine;
@@ -2516,15 +2517,11 @@ fn ends(error: &Error) -> bool {
 
 const INTERVAL: u32 = 1_024;
 
-thread_local! {
-    static TICKS: Cell<u32> = const { Cell::new(0) };
-}
-
 #[inline(always)]
-fn due() -> bool {
-    let ticks = TICKS.get();
-    TICKS.set(if ticks == 0 { INTERVAL } else { ticks - 1 });
-    ticks == 0
+fn due(ticks: &mut u32) -> bool {
+    let due = *ticks == 0;
+    *ticks = if due { INTERVAL } else { *ticks - 1 };
+    due
 }
 
 fn unfit(code: &Code, kind: Fault) -> Fault {
