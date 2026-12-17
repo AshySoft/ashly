@@ -48,6 +48,7 @@ pub enum Value {
 }
 
 #[derive(Clone)]
+#[repr(transparent)]
 pub struct Symbol(Rc<Name>);
 
 struct Name {
@@ -62,9 +63,11 @@ const KEYWORD: usize = usize::MAX - 1;
 pub(crate) const CORE_HOME: usize = home(CORE_SOURCE);
 
 #[derive(Clone, Copy)]
+#[repr(transparent)]
 pub struct Float(u64);
 
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct Float32(u32);
 
 const _: () = assert!(size_of::<Value>() == 16);
