@@ -782,10 +782,6 @@ fn within(value: &Value, seconds: &Value) -> Result<Value, Fault> {
 }
 
 fn chunk(value: &Value, data: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
-    if data.is_list() {
-        write(value, &Value::string("0\r\n\r\n".to_owned()), stop)?;
-        return Ok(Value::Empty);
-    }
     let length: usize = data_of(data)?.pieces().iter().map(|piece| piece.len()).sum();
     if length > 0 {
         write(value, &Value::string(format!("{length:x}\r\n")), stop)?;
