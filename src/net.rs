@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::buffer::unended;
+use crate::buffer::{Buffer, unended};
 use crate::builtins::truth;
 use crate::error::Fault;
 use crate::grants::Reach;
@@ -117,7 +117,7 @@ impl<'a> Wait<'a> {
 }
 
 enum Open {
-    Socket(Stream, Vec<u8>),
+    Socket(Stream, Buffer),
     Listener(TcpListener),
     Udp(UdpSocket),
     Websocket(Websocket),
@@ -417,7 +417,7 @@ fn socket(stream: TcpStream) -> io::Result<Handle> {
     stream.set_read_timeout(Some(TICK))?;
     stream.set_write_timeout(Some(TICK))?;
     let (local, peer) = (stream.local_addr(), stream.peer_addr());
-    Ok(Handle::made(Holds::Socket, local, peer, Open::Socket(Stream::Plain(stream), Vec::new())))
+    Ok(Handle::made(Holds::Socket, local, peer, Open::Socket(Stream::Plain(stream), Buffer::new())))
 }
 
 fn connect(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
@@ -552,39 +552,29 @@ fn count_of(count: &Value) -> Result<usize, Fault> {
     usize::try_from(whole(count)?).ok().filter(|&count| count > 0).ok_or_else(|| Fault::CountBelowOne(culprit(count)))
 }
 
-fn filled(stream: &mut Stream, into: &mut Vec<u8>, most: usize, wait: &Wait<'_>) -> io::Result<Result<usize, Fault>> {
-    let start = into.len();
-    into.resize(start + most, 0);
-    loop {
-        let paused = wait.pause();
-        if !matches!(paused, Ok(None)) {
-            into.truncate(start);
-        }
-        match paused {
-            Ok(None) => {}
-            Ok(Some(over)) => return Err(over),
-            Err(fault) => return Ok(Err(fault)),
-        }
-        match stream.read(&mut into[start..]) {
-            Ok(read) => {
-                into.truncate(start + read);
-                return Ok(Ok(read));
+fn filled(stream: &mut Stream, into: &mut Buffer, most: usize, wait: &Wait<'_>) -> io::Result<Result<usize, Fault>> {
+    let read = into.fill(most, |room| {
+        loop {
+            match wait.pause() {
+                Ok(None) => {}
+                Ok(Some(over)) => return Err(Err(over)),
+                Err(fault) => return Err(Ok(fault)),
             }
-            Err(error) if waiting(&error) => {}
-            Err(error) => {
-                into.truncate(start);
-                return Err(error);
+            match stream.read(room) {
+                Err(error) if waiting(&error) => {}
+                read => return read.map_err(Err),
             }
         }
-    }
+    });
+    read.map_or_else(|broken| broken.map(Err), |read| Ok(Ok(read)))
 }
 
-fn taken(stream: &mut Stream, kept: &mut Vec<u8>, most: usize, wait: &Wait<'_>) -> io::Result<Result<Vec<u8>, Fault>> {
+fn taken(stream: &mut Stream, kept: &mut Buffer, most: usize, wait: &Wait<'_>) -> io::Result<Result<Vec<u8>, Fault>> {
     if !kept.is_empty() {
-        return Ok(Ok(kept.drain(..most.min(kept.len())).collect()));
+        return Ok(Ok(kept.take(most.min(kept.len()))));
     }
-    let mut read = Vec::new();
-    Ok(filled(stream, &mut read, most, wait)?.map(|_| read))
+    let mut read = Buffer::new();
+    Ok(filled(stream, &mut read, most, wait)?.map(|_| read.rest()))
 }
 
 enum Lined {
@@ -593,7 +583,7 @@ enum Lined {
     Past,
 }
 
-fn line_bytes(stream: &mut Stream, kept: &mut Vec<u8>, wait: &Wait<'_>) -> io::Result<Result<Option<Vec<u8>>, Fault>> {
+fn line_bytes(stream: &mut Stream, kept: &mut Buffer, wait: &Wait<'_>) -> io::Result<Result<Option<Vec<u8>>, Fault>> {
     Ok(line_within(stream, kept, wait, usize::MAX)?.map(|lined| match lined {
         Lined::Line(line, _) => Some(line),
         Lined::Ended => None,
@@ -603,26 +593,21 @@ fn line_bytes(stream: &mut Stream, kept: &mut Vec<u8>, wait: &Wait<'_>) -> io::R
 
 fn line_within(
     stream: &mut Stream,
-    kept: &mut Vec<u8>,
+    kept: &mut Buffer,
     wait: &Wait<'_>,
     most: usize,
 ) -> io::Result<Result<Lined, Fault>> {
-    let mut searched = 0;
     loop {
-        let end = kept.len().min(most);
-        if let Some(at) = kept[searched..end].iter().position(|&byte| byte == b'\n') {
-            let line: Vec<u8> = kept.drain(..=searched + at).collect();
-            let length = line.len();
-            return Ok(Ok(Lined::Line(unended(line), length)));
+        if let Some(end) = kept.line(most) {
+            return Ok(Ok(Lined::Line(unended(kept.take(end)), end)));
         }
         if kept.len() >= most {
             return Ok(Ok(Lined::Past));
         }
-        searched = end;
         match filled(stream, kept, LINE, wait)? {
             Ok(0) if kept.is_empty() => return Ok(Ok(Lined::Ended)),
             Ok(0) => {
-                let line = std::mem::take(kept);
+                let line = kept.rest();
                 let length = line.len();
                 return Ok(Ok(Lined::Line(line, length)));
             }
@@ -842,7 +827,7 @@ fn tls(value: &Value, stop: &AtomicBool) -> Result<(), Fault> {
         "cannot start TLS with {}",
         place(&host, handle.peer.map_or(0, |peer| peer.port()))
     )))?;
-    *open = Some(Open::Socket(secured, Vec::new()));
+    *open = Some(Open::Socket(secured, Buffer::new()));
     Ok(())
 }
 

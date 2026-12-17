@@ -9,6 +9,7 @@ use crate::error::Fault;
 use crate::gathered::Next;
 use crate::grants::{Access, Follow, Reach};
 use crate::hashes;
+use crate::http;
 use crate::json;
 use crate::net::{self, Handle};
 use crate::outside::{path_of, shown};
@@ -25,6 +26,7 @@ pub(crate) enum Reading {
     FileReader,
     FileLine,
     FileChunk,
+    LineReader,
     JsonParse,
     JsonString,
     JsonReader,
@@ -45,6 +47,7 @@ pub(crate) enum Reading {
 
 pub(crate) enum Reader {
     File(Box<FileReader>),
+    Lines(Box<http::Lines>),
     Json(Box<json::Stream>),
     Csv(Box<csv::Stream>),
     Yaml(Box<yaml::Stream>),
@@ -71,7 +74,7 @@ impl Reading {
             | Self::Decoder
             | Self::EncoderEnd => (1, Some(1)),
             Self::Feed => (3, Some(3)),
-            Self::YamlReader => (0, Some(0)),
+            Self::LineReader | Self::YamlReader => (0, Some(0)),
             _ => (2, Some(2)),
         }
     }
@@ -85,6 +88,7 @@ pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value], reac
         }
         (Reading::FileLine, [reader, end]) => item(reader, end, |file| file.line(reach)),
         (Reading::FileChunk, [reader, end]) => item(reader, end, |file| file.chunk(reach)),
+        (Reading::LineReader, []) => Ok(Handle::reader("lines".to_owned(), Reader::Lines(Box::default()))),
         (Reading::JsonParse, [text]) => json::parse(text),
         (Reading::JsonString, [value, indent]) => json::string(value, indent),
         (Reading::JsonReader, [at]) => {
@@ -167,7 +171,8 @@ fn item(
 ) -> Result<Value, Fault> {
     let read = net::reading(reader, |held| match held {
         Reader::File(file) => read(file),
-        Reader::Json(_)
+        Reader::Lines(_)
+        | Reader::Json(_)
         | Reader::Csv(_)
         | Reader::Yaml(_)
         | Reader::Hash(_)
@@ -184,6 +189,7 @@ fn item(
 impl Reader {
     fn next(&mut self) -> Result<Next, Fault> {
         match self {
+            Self::Lines(lines) => lines.next(),
             Self::Json(stream) => stream.next(),
             Self::Csv(stream) => stream.next(),
             Self::Yaml(stream) => stream.next(),
@@ -194,6 +200,7 @@ impl Reader {
 
     fn feed(&mut self, chunk: &Value, end: &Value) -> Result<(), Fault> {
         match self {
+            Self::Lines(lines) => lines.feed(chunk, end),
             Self::Json(stream) => stream.feed(chunk, end),
             Self::Csv(stream) => stream.feed(chunk, end),
             Self::Yaml(stream) => stream.feed(chunk, end),

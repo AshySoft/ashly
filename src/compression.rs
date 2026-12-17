@@ -9,7 +9,6 @@ use ruzstd::decoding::FrameDecoder;
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use crate::buffer::Buffer;
-use crate::builtins::equal;
 use crate::error::Fault;
 use crate::gathered::Next;
 use crate::numbers::whole;
@@ -52,7 +51,7 @@ enum Phase {
 pub(crate) struct Decoder {
     format: Format,
     input: Buffer,
-    output: Vec<u8>,
+    output: Buffer,
     ended: bool,
     phase: Phase,
     members: usize,
@@ -170,8 +169,8 @@ impl Decoder {
     pub(crate) fn new(format: &Value) -> Self {
         Self {
             format: Format::of(format),
-            input: Buffer::default(),
-            output: Vec::new(),
+            input: Buffer::new(),
+            output: Buffer::new(),
             ended: false,
             phase: Phase::Start,
             members: 0,
@@ -187,13 +186,7 @@ impl Decoder {
     }
 
     pub(crate) fn feed(&mut self, chunk: &Value, end: &Value) -> Result<(), Fault> {
-        if equal(chunk, end)? {
-            self.ended = true;
-            return Ok(());
-        }
-        for piece in data_of(chunk)?.pieces() {
-            self.input.add(piece);
-        }
+        self.ended = self.input.feed(chunk, end)?;
         Ok(())
     }
 
@@ -206,7 +199,7 @@ impl Decoder {
         if !self.output.is_empty() {
             let taken = self.output.len().min(PIECE);
             let piece = bytes(&self.output[..taken]);
-            self.output.drain(..taken);
+            self.output.pass(taken);
             return Ok(Next::Value(piece));
         }
         if !self.ended {
@@ -305,7 +298,7 @@ impl Decoder {
             self.crc.update(written);
             self.size = self.size.wrapping_add(u32::try_from(written.len()).expect("a piece fits 32 bits"));
         }
-        self.output.extend_from_slice(written);
+        self.output.add(written);
         let moved = consumed > 0 || !written.is_empty();
         match status {
             TINFLStatus::Done => {
@@ -382,7 +375,7 @@ impl Decoder {
             return Err(Fault::NotCompressed("zstd"));
         }
         self.input.pass(read);
-        self.output.extend_from_slice(&out[..written]);
+        self.output.add(&out[..written]);
         self.produced += written as u64;
         if decoder.is_finished() && decoder.can_collect() == 0 && written == 0 {
             let checksum = decoder.get_checksum_from_data();
