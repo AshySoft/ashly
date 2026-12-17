@@ -246,6 +246,13 @@ fn lines_are_read_across_the_chunks_they_are_cut_into_to_the_bodys_end() {
 }
 
 #[test]
+fn a_line_that_is_not_text_is_an_error_and_the_next_line_follows_it() {
+    let text = "(let ((lines (http:lines {:body (stream (list \"ok\n\" (vector :uint8 255 10) \"next\n\"))})))
+                  (list (next lines) (try (next lines) (fn (e _) :refused)) (next lines)))";
+    assert_eq!(http(text), "(\"ok\" :refused \"next\")");
+}
+
+#[test]
 fn a_line_a_timeout_cuts_short_is_whole_once_asked_for_again() {
     let (port, _) = raw(|stream| {
         request_of(stream);
