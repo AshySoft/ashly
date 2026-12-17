@@ -644,19 +644,19 @@ fn a_connection_the_server_drops_without_the_close_of_tls_is_an_error_that_stays
 
 #[test]
 fn a_stop_while_a_handshake_waits_closes_the_socket() {
-    let (port, ended) = raw(rest);
     let mut door = Door::new(&[]);
     let stop = door.0.stop_flag();
-    let stopping = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(200));
+    let (port, ended) = raw(move |tcp| {
+        let mut head = [0; 5];
+        tcp.read_exact(&mut head).unwrap();
         stop.store(true, Ordering::Relaxed);
+        [&head[..], &rest(tcp)].concat()
     });
     let started = Instant::now();
     let stopped = door.net(&format!("(const socket (net:connect \"localhost\" {port})) (net:tls socket)"));
     assert!(stopped.ends_with(": stopped"), "{stopped}");
     assert!(ended.join().unwrap().len() > 1_000);
     assert!(started.elapsed() < Duration::from_secs(5));
-    stopping.join().unwrap();
 }
 
 struct Answer {
