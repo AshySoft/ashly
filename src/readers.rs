@@ -1,7 +1,7 @@
-use std::io::{self, BufRead, BufReader, Read};
+use std::io;
 use std::path::PathBuf;
 
-use crate::buffer::unended;
+use crate::buffer::{Buffer, unended};
 use crate::calls::{self, File};
 use crate::compression;
 use crate::csv;
@@ -57,7 +57,8 @@ pub(crate) enum Reader {
 
 pub(crate) struct FileReader {
     path: PathBuf,
-    file: Option<BufReader<File>>,
+    file: Option<File>,
+    kept: Buffer,
 }
 
 impl Reading {
@@ -82,7 +83,7 @@ impl Reading {
 pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value], reach: &Reach) -> Result<Value, Fault> {
     match (reading, arguments) {
         (Reading::FileReader, [path]) => {
-            let file = FileReader { path: path_of(path)?.into_owned(), file: None };
+            let file = FileReader { path: path_of(path)?.into_owned(), file: None, kept: Buffer::new() };
             Ok(Handle::reader(culprit(path).to_string(), Reader::File(Box::new(file))))
         }
         (Reading::FileLine, [reader, end]) => item(reader, end, |file| file.line(reach)),
@@ -210,39 +211,62 @@ impl Reader {
 }
 
 impl FileReader {
-    fn opened(&mut self, reach: &Reach) -> Result<&mut BufReader<File>, Fault> {
+    fn read<T>(
+        &mut self,
+        reach: &Reach,
+        take: impl FnOnce(&mut Buffer, &mut dyn FnMut(&mut [u8]) -> io::Result<usize>) -> io::Result<T>,
+    ) -> Result<T, Fault> {
+        let cannot = |error| Fault::CannotRead(shown(&self.path), error);
         if self.file.is_none() {
-            let cannot = |error| Fault::CannotRead(shown(&self.path), error);
             let path = reach.path(&self.path, Access::Read, Follow::Links).map_err(cannot)?;
-            let file = calls::open_file(&path).map_err(cannot)?;
-            self.file = Some(BufReader::with_capacity(BUFFER, file));
+            self.file = Some(calls::open_file(&path).map_err(cannot)?);
         }
-        Ok(self.file.as_mut().expect("a file was opened"))
-    }
-
-    fn cannot(&self, error: io::Error) -> Fault {
-        Fault::CannotRead(shown(&self.path), error)
+        let file = self.file.as_ref().expect("a file was opened");
+        take(&mut self.kept, &mut |room| file.read(room)).map_err(|error| {
+            self.kept.pass(self.kept.len());
+            cannot(error)
+        })
     }
 
     fn line(&mut self, reach: &Reach) -> Result<Option<Value>, Fault> {
-        let mut bytes = Vec::new();
-        let read = self.opened(reach)?.read_until(b'\n', &mut bytes).map_err(|error| self.cannot(error))?;
-        if read == 0 {
-            return Ok(None);
-        }
-        text(unended(bytes)).map(Some)
+        let line = self.read(reach, |kept, read| kept.read_line(BUFFER, read))?;
+        if line.is_empty() { Ok(None) } else { text(unended(line)).map(Some) }
     }
 
     fn chunk(&mut self, reach: &Reach) -> Result<Option<Value>, Fault> {
-        let mut bytes = vec![0; BUFFER];
-        let mut filled = 0;
-        while filled < BUFFER {
-            match self.opened(reach)?.read(&mut bytes[filled..]) {
-                Ok(0) => break,
-                Ok(read) => filled += read,
-                Err(error) => return Err(self.cannot(error)),
-            }
-        }
-        Ok((filled > 0).then(|| vector(&bytes[..filled])))
+        let count = self.read(reach, |kept, read| {
+            while kept.len() < BUFFER && kept.fill(BUFFER - kept.len(), &mut *read)? > 0 {}
+            Ok(kept.len().min(BUFFER))
+        })?;
+        let chunk = (count > 0).then(|| vector(&self.kept[..count]));
+        self.kept.pass(count);
+        Ok(chunk)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::path::Path;
+    use std::{fs, thread};
+
+    use super::{Buffer, FileReader, Reach, calls};
+
+    #[test]
+    fn the_part_of_a_line_read_before_a_read_fails_is_lost_as_rusts_reader_loses_it() {
+        let path = Path::new("target/tests/readers/cut");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "short\nnext\n").unwrap();
+        let file = Some(calls::open_file(path).unwrap());
+        let mut reader = FileReader { path: path.to_owned(), file, kept: Buffer::new() };
+        reader.kept.add(b"cut ");
+        let mut reader = thread::spawn(move || {
+            calls::refuse(libc::SYS_read, libc::EIO);
+            assert!(reader.line(&Reach::new()).is_err());
+            reader
+        })
+        .join()
+        .unwrap();
+        let line = reader.line(&Reach::new()).unwrap().unwrap();
+        assert_eq!(line.as_text().as_deref(), Some("short"));
     }
 }

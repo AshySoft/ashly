@@ -35,6 +35,13 @@ fn lines_gives_each_line_without_its_ending() {
 }
 
 #[test]
+fn a_line_running_past_the_65536_bytes_read_at_a_time_comes_whole() {
+    let bytes = [&[b'a'; 70_000][..], b"\n", &[b'b'; CHUNK], b"\nc"].concat();
+    let directory = made("long_lines", &[("long.txt", &bytes)]);
+    assert_eq!(file(&format!("(collect (map 'length (file:lines \"{directory}/long.txt\")))")), "(70_000 65_536 1)");
+}
+
+#[test]
 fn chunks_gives_the_bytes_in_vectors_of_65536() {
     let bytes: Vec<u8> = (0..2 * CHUNK + 1000).map(|at| (at % 251) as u8).collect();
     let directory = made("chunks", &[("long.bin", &bytes), ("empty.bin", b""), ("whole.bin", &bytes[..CHUNK])]);
