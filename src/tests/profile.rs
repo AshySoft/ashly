@@ -30,7 +30,9 @@ fn evidence(interpreter: &Interpreter) -> String {
     let functions: Vec<String> = report
         .functions
         .iter()
-        .map(|function| format!("{} {}: own {:?}, total {:?}", function.name, function.placed, function.own, function.total))
+        .map(|function| {
+            format!("{} {}: own {:?}, total {:?}", function.name, function.placed, function.own, function.total)
+        })
         .collect();
     format!("{:?} profiled\n{}\nflame graph:\n{}", report.time, functions.join("\n"), interpreter.profile_flame())
 }
