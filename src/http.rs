@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::buffer::{Buffer, unended};
+use crate::calls;
 use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
 use crate::gathered::Next;
@@ -43,7 +43,7 @@ pub(crate) fn compute(http: Http, name: &Symbol, arguments: &[Value]) -> Result<
             Ok(Value::Integer(i64::try_from(length).unwrap_or(i64::MAX)))
         }
         (Http::Target, [path, query]) => Ok(target(path, query)),
-        (Http::Date, []) => Ok(Value::string(date(SystemTime::now()))),
+        (Http::Date, []) => Ok(Value::string(date(u64::try_from(calls::wall_clock()).unwrap_or(0) / 1_000_000))),
         (Http::Chunk, [data]) => chunk(data),
         _ => Err(Fault::ArgumentCount(culprit(name))),
     }
@@ -120,8 +120,7 @@ fn escape(text: &str, more: &str) -> String {
     escaped
 }
 
-fn date(now: SystemTime) -> String {
-    let seconds = now.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+fn date(seconds: u64) -> String {
     let (days, time) = (seconds / 86_400, seconds % 86_400);
     let weekday = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][usize::try_from(days % 7).unwrap_or(0)];
     let shifted = days + 719_468;
@@ -140,15 +139,13 @@ fn date(now: SystemTime) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, UNIX_EPOCH};
-
     use super::date;
 
     #[test]
     fn a_date_is_written_as_http_writes_one() {
-        assert_eq!(date(UNIX_EPOCH), "Thu, 01 Jan 1970 00:00:00 GMT");
-        assert_eq!(date(UNIX_EPOCH + Duration::from_secs(784_111_777)), "Sun, 06 Nov 1994 08:49:37 GMT");
-        assert_eq!(date(UNIX_EPOCH + Duration::from_hours(264_384)), "Tue, 29 Feb 2000 00:00:00 GMT");
-        assert_eq!(date(UNIX_EPOCH + Duration::from_hours(499_008)), "Sat, 05 Dec 2026 00:00:00 GMT");
+        assert_eq!(date(0), "Thu, 01 Jan 1970 00:00:00 GMT");
+        assert_eq!(date(784_111_777), "Sun, 06 Nov 1994 08:49:37 GMT");
+        assert_eq!(date(264_384 * 3_600), "Tue, 29 Feb 2000 00:00:00 GMT");
+        assert_eq!(date(499_008 * 3_600), "Sat, 05 Dec 2026 00:00:00 GMT");
     }
 }

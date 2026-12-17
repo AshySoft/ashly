@@ -221,6 +221,73 @@ fn a_relative_program_is_found_from_a_relative_directory() {
 
 #[cfg(unix)]
 #[test]
+fn a_program_is_looked_up_in_the_path_of_the_environment_it_is_given_as_rust_looks_it_up() {
+    let directory = "target/tests/process/looked_up";
+    fs::create_dir_all(format!("{directory}/bin")).unwrap();
+    let files = [
+        ("bin/ashly-tool", 0o755, "#!/bin/sh\necho $0 $1\n"),
+        ("bin/ashly-plain", 0o755, "echo plain $0 $1\n"),
+        ("ashly-shut", 0o644, "#!/bin/sh\n"),
+    ];
+    for (name, mode, text) in files {
+        fs::write(format!("{directory}/{name}"), text).unwrap();
+        let permissions = std::os::unix::fs::PermissionsExt::from_mode(mode);
+        fs::set_permissions(format!("{directory}/{name}"), permissions).unwrap();
+    }
+    let bin = std::path::absolute(directory).unwrap().join("bin").to_str().unwrap().to_owned();
+    let (wide, long) = (format!("/{}:{bin}", "a".repeat(300)), format!("/{}:{bin}", "b".repeat(5_000)));
+    let cases = [
+        ("ashly-tool", &*format!("/ashly-nowhere:{bin}")),
+        ("ashly-tool", "/ashly-nowhere:bin"),
+        ("ashly-tool", "bin/"),
+        ("ashly-tool", ""),
+        ("ashly-shut", ":/ashly-nowhere"),
+        ("ashly-shut", "/ashly-nowhere:"),
+        ("ashly-tool", &*wide),
+        ("ashly-tool", &*long),
+        ("ashly-plain", "bin"),
+        (&*format!("{bin}/ashly-plain"), "bin"),
+        ("ashly-none", "/ashly-nowhere"),
+        ("ashly-none", "bin:ashly-shut"),
+        ("ashly-none", "ashly-shut:/ashly-nowhere"),
+        ("", "bin"),
+    ];
+    for (program, path) in cases {
+        let options = format!(":environment {{\"PATH\" \"{path}\"}} :directory \"{directory}\"");
+        let ours = process(&format!("(process:run (list \"{program}\" \"x\") {options})"));
+        let mut command = std::process::Command::new(program);
+        let theirs = match command.arg("x").env_clear().env("PATH", path).current_dir(directory).output() {
+            Ok(ran) => format!("\"{}\"", String::from_utf8(ran.stdout).unwrap()),
+            Err(error) => format!("2:1: cannot run {program}: {error}"),
+        };
+        assert_eq!(ours, theirs, "{program} in {path}");
+    }
+    let usual = "(process:run (list \"sh\" \"-c\" \"echo found\") :environment {})";
+    assert_eq!(process(usual), "\"found\n\"");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_is_ended_by_a_broken_pipe() {
+    let ended = "(process:wait (process:start (list \"sh\" \"-c\" \"kill -PIPE $$; echo on\")))";
+    assert_eq!(process(ended), "{:status 141 :output \"\"}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_program_holds_no_descriptor_but_its_own_three() {
+    let held = "(require (ashly file))
+        (let ((other (process:start (list \"cat\")))
+              (running (process:start (list \"sh\" \"-c\" \"echo $$; read line\"))))
+          (let ((held (file:list (string \"/proc/\" (next (process:lines running)) \"/fd\"))))
+            (process:kill running)
+            (process:kill other)
+            (length held)))";
+    assert_eq!(process(held), "3");
+}
+
+#[cfg(unix)]
+#[test]
 fn environment_replaces_the_programs_whole_environment() {
     assert_eq!(process("(process:run (list \"/usr/bin/env\") :environment {\"A\" \"1\"})"), "\"A=1\n\"");
     let added = "(process:run (list \"sh\" \"-c\" \"echo $ASHLY_ADDED$HOME\") :environment (with process:environment {\"ASHLY_ADDED\" \"x\"}))";

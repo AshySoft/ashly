@@ -2,12 +2,11 @@ use std::iter;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Duration;
 
 use crate::Interpreter;
-use crate::calls::uptime;
+use crate::calls::{Nothing, Sender, channel, uptime};
 use crate::code::Code;
 use crate::error::{HOST_CALL, Position, TOP_LEVEL, framed};
 use crate::hash::HashMap;
@@ -123,17 +122,17 @@ impl Profile {
         if self.ticker.is_some() {
             return;
         }
-        let (ticker, stopped) = mpsc::channel::<()>();
-        let (began, beginning) = mpsc::channel::<()>();
+        let (ticker, stopped) = channel::<()>(1);
+        let (began, beginning) = channel(1);
         let due = Arc::clone(&self.due);
         let spawned = thread::Builder::new().name("ashly profiler".to_owned()).spawn(move || {
-            let _ = began.send(());
-            while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(INTERVAL) {
+            began.send(());
+            while let Err(Nothing::Yet) = stopped.receive(Some(INTERVAL)) {
                 due.store(true, Ordering::Relaxed);
             }
         });
         if spawned.is_ok() {
-            let _ = beginning.recv();
+            let _ = beginning.receive(None);
             self.ticker = Some(ticker);
         }
     }

@@ -1,8 +1,7 @@
 use std::array;
-use std::hash::{BuildHasher, BuildHasherDefault, Hasher, RandomState};
-use std::sync::LazyLock;
+use std::hash::{BuildHasherDefault, Hasher};
 
-static SECRETS: LazyLock<Secrets> = LazyLock::new(Secrets::drawn);
+use crate::calls::{self, Once};
 
 const PAIR: usize = 16;
 const LANES: usize = 3;
@@ -14,13 +13,20 @@ struct Secrets {
 
 impl Secrets {
     fn drawn() -> Self {
-        let random = RandomState::new();
-        Self { text: array::from_fn(|at| random.hash_one(at)), number: random.hash_one(LANES + 1) }
+        let mut bytes = [0; size_of::<Self>()];
+        calls::random(&mut bytes, false).expect("the system draws random bytes");
+        let drawn = |at: usize| word(&bytes[at * size_of::<u64>()..]);
+        Self { text: array::from_fn(drawn), number: drawn(LANES + 1) }
     }
 }
 
+fn secrets() -> &'static Secrets {
+    static SECRETS: Once<Secrets> = Once::new();
+    SECRETS.get(Secrets::drawn)
+}
+
 pub(crate) fn number(kind: u64, value: u64) -> u64 {
-    mix(SECRETS.number ^ kind, value)
+    mix(secrets().number ^ kind, value)
 }
 
 pub(crate) fn mix(seed: u64, value: u64) -> u64 {
@@ -51,7 +57,7 @@ pub(crate) type HashMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefau
 pub(crate) type HashSet<T> = std::collections::HashSet<T, BuildHasherDefault<Mixed>>;
 
 pub(crate) fn text(bytes: &[u8]) -> u64 {
-    hashed(&SECRETS.text, bytes)
+    hashed(&secrets().text, bytes)
 }
 
 fn hashed(secrets: &[u64; LANES + 1], bytes: &[u8]) -> u64 {
@@ -106,7 +112,7 @@ fn half(bytes: &[u8]) -> u64 {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{SECRETS, Secrets, hashed, text};
+    use super::{Secrets, hashed, secrets, text};
 
     fn all_differ(keys: impl Iterator<Item = Vec<u8>>) {
         let keys: HashSet<Vec<u8>> = keys.collect();
@@ -146,7 +152,7 @@ mod tests {
 
     #[test]
     fn no_constant_in_a_string_hides_the_rest() {
-        for secret in SECRETS.text {
+        for secret in secrets().text {
             for length in [16, 32, 100] {
                 for place in (0..length - 7).step_by(8).filter(|place| (place ^ 8) + 8 <= length) {
                     let key = |number: u64| {

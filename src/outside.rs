@@ -1,14 +1,13 @@
 use std::borrow::Cow;
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, IoSliceMut, Read as _, Seek, SeekFrom};
+use std::io::{self, IoSliceMut};
 use std::mem;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::builtins::truth;
-use crate::calls::{self, Kind};
+use crate::calls::{self, File, Kind, Lock, Opening};
 use crate::embedding::Hosts;
 use crate::error::Fault;
 use crate::grants::{Access as Grant, Follow, Reach};
@@ -88,17 +87,13 @@ pub(crate) struct Outside {
 }
 
 #[derive(Clone, Default)]
-pub struct Temporaries(Arc<Mutex<Vec<PathBuf>>>);
+pub struct Temporaries(Arc<Lock<Vec<PathBuf>>>);
 
 impl Temporaries {
-    fn paths(&self) -> MutexGuard<'_, Vec<PathBuf>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     pub fn remove(&self) {
-        let Ok(mut paths) = self.0.try_lock() else { return };
+        let Some(mut paths) = self.0.try_lock() else { return };
         for path in paths.drain(..).rev() {
-            let _ = writing::remove(&path);
+            let _ = calls::remove(&path);
         }
     }
 }
@@ -252,7 +247,7 @@ impl Outside {
             return Err(past_end(&given, at.clone()));
         };
         let mut byte = [0];
-        match system::read_at(file, &mut byte, start) {
+        match file.read_at(&mut byte, start) {
             Ok(1) => Ok(Value::Integer(byte[0].into())),
             Ok(_) => Err(past_end(&given, at.clone())),
             Err(error) => Err(Fault::CannotRead(shown(&given), error)),
@@ -270,17 +265,14 @@ impl Outside {
     }
 
     fn size(&mut self, path: &Path, given: &Path) -> Result<u64, Fault> {
-        let metadata = self.open(path, given)?.metadata().map_err(|error| Fault::CannotRead(shown(given), error))?;
-        Ok(metadata.len())
+        let stat = self.open(path, given)?.stat().map_err(|error| Fault::CannotRead(shown(given), error))?;
+        Ok(stat.size)
     }
 
     fn open(&mut self, path: &Path, given: &Path) -> Result<&File, Fault> {
         if !self.kept.as_ref().is_some_and(|kept| kept.path == path && kept.readable) {
             let cannot = |error| Fault::CannotRead(shown(given), error);
-            let file = File::open(path).map_err(cannot)?;
-            if file.metadata().map_err(cannot)?.is_dir() {
-                return Err(cannot(system::is_a_directory()));
-            }
+            let file = calls::open_file(path).map_err(cannot)?;
             self.kept = Some(Kept { path: path.to_owned(), file, access: Access::Read, readable: true });
         }
         Ok(&self.kept.as_ref().expect("a file was kept").file)
@@ -288,17 +280,10 @@ impl Outside {
 
     fn opened(&mut self, path: &Path, access: Access, create: bool) -> io::Result<&File> {
         if !self.kept.as_ref().is_some_and(|kept| kept.path == path && kept.access == access) {
-            let mut options = OpenOptions::new();
-            options.read(true).create(create);
-            if access == Access::Append {
-                options.append(true);
-            } else {
-                options.write(true);
-            }
-            let (file, readable) = match options.open(path) {
-                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-                    (options.read(false).open(path)?, false)
-                }
+            let append = access == Access::Append;
+            let open = |read| File::open(path, Opening::Write { read, append, create });
+            let (file, readable) = match open(true) {
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => (open(false)?, false),
                 opened => (opened?, true),
             };
             self.kept = Some(Kept { path: path.to_owned(), file, access, readable });
@@ -314,14 +299,14 @@ impl Outside {
         let start = u64::try_from(position).map_err(|_| past())?;
         let path = self.reached(&given, Grant::Write, Follow::Links, Fault::CannotWrite)?;
         let cannot = |error| Fault::CannotWrite(shown(&given), error);
-        let mut file = match self.opened(&path, Access::Write, start == 0) {
+        let file = match self.opened(&path, Access::Write, start == 0) {
             Err(error) if start > 0 && error.kind() == io::ErrorKind::NotFound => return Err(past()),
             opened => opened.map_err(cannot)?,
         };
-        if start > file.metadata().map_err(cannot)?.len() {
+        if start > file.stat().map_err(cannot)?.size {
             return Err(past());
         }
-        file.seek(SeekFrom::Start(start)).and_then(|_| written(file, &pieces)).map_err(cannot)
+        file.seek(start).and_then(|()| written(file, &pieces)).map_err(cannot)
     }
 
     fn append(&mut self, data: &Value, path: &Value) -> Result<(), Fault> {
@@ -339,13 +324,13 @@ impl Outside {
         if matches!(read, Read::MakeDirectory) {
             let cannot = |error| Fault::CannotMake(shown(&given), error);
             let path = self.reach.making(&given).map_err(cannot)?;
-            return fs::create_dir_all(&path).map_err(cannot);
+            return writing::make_directories(&path).map_err(cannot);
         }
         if writing::unremovable(&given) {
             return Err(Fault::Unremovable(shown(&given)));
         }
         let path = self.reached(&given, Grant::Write, Follow::NotLast, Fault::CannotRemove)?;
-        writing::remove(&path).map_err(|error| Fault::CannotRemove(shown(&given), error))
+        calls::remove(&path).map_err(|error| Fault::CannotRemove(shown(&given), error))
     }
 
     fn temporary(&mut self, folder: bool) -> Result<Value, Fault> {
@@ -356,7 +341,7 @@ impl Outside {
         };
         let made = writing::temporary(&directory, folder);
         let made = made.map_err(|error| Fault::CannotMake(format!("{what} in {}", shown(&directory)), error))?;
-        let mut paths = self.temporaries.paths();
+        let mut paths = self.temporaries.0.lock();
         if paths.len() >= 2 * self.checked {
             paths.retain(|path| calls::link_stat(path).is_ok());
             self.reach.forget_gone();
@@ -388,20 +373,19 @@ impl Outside {
         let size = u64::try_from(whole(size)?).map_err(|_| Fault::BelowZero(culprit(size)))?;
         let path = self.reached(&given, Grant::Write, Follow::Links, Fault::CannotWrite)?;
         let file = self.opened(&path, Access::Write, true);
-        file.and_then(|file| file.set_len(size)).map_err(|error| Fault::CannotWrite(shown(&given), error))
+        file.and_then(|file| file.resize(size)).map_err(|error| Fault::CannotWrite(shown(&given), error))
     }
 }
 
-fn read_into(mut file: &File, mut leaves: Vec<&mut [u8]>, start: u64) -> Result<(), Option<io::Error>> {
+fn read_into(file: &File, mut leaves: Vec<&mut [u8]>, start: u64) -> Result<(), Option<io::Error>> {
     leaves.retain(|leaf| !leaf.is_empty());
     let mut slices: Vec<IoSliceMut> = leaves.iter_mut().map(|leaf| IoSliceMut::new(leaf)).collect();
     let mut left = &mut slices[..];
-    file.seek(SeekFrom::Start(start)).map_err(Some)?;
+    file.seek(start).map_err(Some)?;
     while !left.is_empty() {
         match file.read_vectored(left) {
             Ok(0) => return Err(None),
             Ok(read) => IoSliceMut::advance_slices(&mut left, read),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(Some(error)),
         }
     }
@@ -434,7 +418,7 @@ fn info(path: &Path, given: &Path, symbols: &mut Symbols) -> Result<Value, Fault
         ("kind", Value::Keyword(symbols.keyword(which))),
         ("size", Value::Integer(size.cast_signed())),
         ("modified", Value::Integer(stat.modified)),
-        ("permissions", Value::Integer(stat.permissions)),
+        ("permissions", Value::Integer(stat.permissions.shown())),
     ];
     if stat.kind == Kind::Link {
         entries.push(("target", written_path(&calls::read_link(path).map_err(cannot)?)));

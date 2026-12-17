@@ -1,19 +1,16 @@
 use std::cell::{Cell, RefCell, RefMut};
 use std::fmt;
-use std::io::{self, Read, Write};
+use std::io;
 use std::mem;
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use std::os::fd::OwnedFd;
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
 use crate::buffer::{Buffer, unended};
 use crate::builtins::{natural, truth};
-use crate::calls::{elapsed, uptime};
+use crate::calls::{Nothing, Socket, channel, elapsed, uptime};
 use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
 use crate::grants::Reach;
@@ -32,7 +29,6 @@ use websocket::Websocket;
 
 const TICK: Duration = Duration::from_millis(100);
 const POLL: Duration = Duration::from_millis(10);
-const SOON: Duration = Duration::from_micros(50);
 const CHUNK: usize = 65_536;
 const LINE: usize = 8_192;
 const HEAD: usize = 65_536;
@@ -164,14 +160,14 @@ impl<'a> Wait<'a> {
 
 enum Open {
     Socket(Connection),
-    Listener(TcpListener),
-    Udp(UdpSocket),
+    Listener(Socket),
+    Udp(Socket),
     Websocket(Websocket),
     Reader(Reader),
 }
 
 struct Connection {
-    stream: TcpStream,
+    stream: Socket,
     kept: Buffer,
     secured: Option<Secured>,
 }
@@ -409,19 +405,21 @@ fn waited<T: Send + 'static>(
     wait: &Wait<'_>,
     work: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> Result<io::Result<T>, Fault> {
-    let (sender, receiver) = mpsc::channel();
-    if let Err(refused) = thread::Builder::new().spawn(move || drop(sender.send(work()))) {
+    let (sender, receiver) = channel(1);
+    if let Err(refused) = thread::Builder::new().spawn(move || {
+        sender.send(work());
+    }) {
         return Ok(Err(refused));
     }
     loop {
-        match receiver.recv_timeout(wait.tick()) {
+        match receiver.receive(Some(wait.tick())) {
             Ok(done) => return Ok(done),
-            Err(RecvTimeoutError::Timeout) => match wait.pause() {
+            Err(Nothing::Yet) => match wait.pause() {
                 Err(Broken::Io(over)) => return Ok(Err(over)),
                 Err(Broken::Fault(fault)) => return Err(fault),
                 _ => {}
             },
-            Err(RecvTimeoutError::Disconnected) => unreachable!("the waited work always sends"),
+            Err(Nothing::Left) => unreachable!("the waited work always sends"),
         }
     }
 }
@@ -434,11 +432,10 @@ fn failed(what: String) -> impl FnOnce(io::Error) -> Fault {
     move |error| Fault::Network(what, error)
 }
 
-fn socket(stream: TcpStream) -> io::Result<Handle> {
-    stream.set_read_timeout(Some(TICK))?;
-    stream.set_write_timeout(Some(TICK))?;
-    let (local, peer) = (stream.local_addr().ok(), stream.peer_addr().ok());
+fn socket(stream: Socket) -> io::Result<Handle> {
+    let (local, peer) = (stream.local(), stream.peer());
     let connection = Connection { stream, kept: Buffer::new(), secured: None };
+    connection.limit(TICK)?;
     Ok(Handle::made(Holds::Socket, local, peer, Open::Socket(connection)))
 }
 
@@ -455,116 +452,51 @@ fn connect(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Valu
     Ok(connected.value())
 }
 
-fn joined(host: &str, port: u16, deadline: Option<Duration>) -> io::Result<TcpStream> {
-    let mut failed = None;
-    for address in (host, port).to_socket_addrs()? {
+fn joined(host: &str, port: u16, deadline: Option<Duration>) -> io::Result<Socket> {
+    first(host, port, |address| {
         let left = deadline.map_or(Duration::MAX, |deadline| deadline.saturating_sub(uptime()));
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        match TcpStream::connect_timeout(&address, left).and_then(confirmed) {
-            Ok(stream) => return Ok(stream),
+        match Socket::connect(address, left) {
             Err(error) if deadline.is_some() && error.kind() == io::ErrorKind::TimedOut => {
-                return Err(io::ErrorKind::TimedOut.into());
+                Err(io::ErrorKind::TimedOut.into())
             }
+            connected => Ok(connected),
+        }
+    })
+}
+
+fn first(host: &str, port: u16, open: impl Fn(&SocketAddr) -> io::Result<io::Result<Socket>>) -> io::Result<Socket> {
+    let mut failed = None;
+    for address in (host, port).to_socket_addrs()? {
+        match open(&address)? {
+            Ok(opened) => return Ok(opened),
             Err(error) => failed = Some(error),
         }
     }
     Err(failed.unwrap_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "could not resolve to any addresses")))
 }
 
-fn confirmed(stream: TcpStream) -> io::Result<TcpStream> {
-    match stream.take_error()? {
-        Some(error) => Err(error),
-        None => stream.peer_addr().map(|_| stream),
-    }
-}
-
 fn listen(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
     reach.host(host, Some(port)).map_err(failed(format!("cannot listen on {}", place(host, port))))?;
     let target = host.to_owned();
-    let bound = waited(wait, move || TcpListener::bind((target.as_str(), port)).and_then(patient))?;
+    let bound = waited(wait, move || first(&target, port, |address| Ok(Socket::listen(address))))?;
     let listener = bound.map_err(failed(format!("cannot listen on {}", place(host, port))))?;
-    Ok(Handle::made(Holds::Listener, listener.local_addr().ok(), None, Open::Listener(listener)).value())
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn patient(listener: TcpListener) -> io::Result<TcpListener> {
-    let socket = TcpStream::from(OwnedFd::from(listener));
-    socket.set_read_timeout(Some(POLL))?;
-    Ok(OwnedFd::from(socket).into())
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
-fn patient(listener: TcpListener) -> io::Result<TcpListener> {
-    listener.set_nonblocking(true)?;
-    Ok(listener)
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn rested(_: &TcpListener, pause: Duration) -> Duration {
-    pause
-}
-
-#[cfg(any(
-    target_vendor = "apple",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd",
-    target_os = "dragonfly"
-))]
-fn rested(listener: &TcpListener, pause: Duration) -> Duration {
-    use std::os::fd::AsRawFd;
-
-    const POLLIN: i16 = 1;
-
-    #[repr(C)]
-    struct Waited {
-        place: i32,
-        events: i16,
-        happened: i16,
-    }
-
-    unsafe extern "C" {
-        fn poll(waited: *mut Waited, count: u32, milliseconds: i32) -> i32;
-    }
-
-    let mut waited = Waited { place: listener.as_raw_fd(), events: POLLIN, happened: 0 };
-    let milliseconds = i32::try_from(POLL.as_millis()).unwrap_or(i32::MAX);
-    unsafe { poll(&raw mut waited, 1, milliseconds) };
-    pause
-}
-
-#[cfg(not(any(
-    target_os = "linux",
-    target_os = "android",
-    target_vendor = "apple",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd",
-    target_os = "dragonfly"
-)))]
-fn rested(_: &TcpListener, pause: Duration) -> Duration {
-    thread::sleep(pause);
-    (pause * 2).min(POLL)
+    Ok(Handle::made(Holds::Listener, listener.local(), None, Open::Listener(listener)).value())
 }
 
 fn accept(value: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
     let (_, open) = opened(value, Some(Holds::Listener))?;
     let Some(Open::Listener(listener)) = &*open else { unreachable!("a listener holds a listener") };
     let cannot = || failed(format!("cannot accept on {}", culprit(value)));
-    let mut pause = SOON;
     loop {
         match listener.accept() {
-            Ok((stream, _)) => {
-                let made = stream.set_nonblocking(false).and_then(|()| socket(stream));
-                return made.map(Handle::value).map_err(cannot());
-            }
             Err(error) if waiting(&error) => {
                 stopped(stop)?;
-                pause = rested(listener, pause);
+                listener.asked(POLL).map_err(cannot())?;
             }
-            Err(error) => return Err(cannot()(error)),
+            accepted => return accepted.and_then(socket).map(Handle::value).map_err(cannot()),
         }
     }
 }
@@ -573,7 +505,7 @@ fn count_of(count: &Value) -> Result<usize, Fault> {
     usize::try_from(whole(count)?).ok().filter(|&count| count > 0).ok_or_else(|| Fault::CountBelowOne(culprit(count)))
 }
 
-fn filled(stream: &mut TcpStream, into: &mut Buffer, most: usize, wait: &Wait<'_>) -> Done<usize> {
+fn filled(stream: &Socket, into: &mut Buffer, most: usize, wait: &Wait<'_>) -> Done<usize> {
     into.fill(most, |room| {
         loop {
             wait.pause()?;
@@ -587,14 +519,14 @@ fn filled(stream: &mut TcpStream, into: &mut Buffer, most: usize, wait: &Wait<'_
 
 impl Connection {
     fn limit(&self, within: Duration) -> io::Result<()> {
-        let tick = Some(within.clamp(Duration::from_millis(1), TICK));
-        self.stream.set_read_timeout(tick)?;
-        self.stream.set_write_timeout(tick)
+        let tick = within.clamp(Duration::from_millis(1), TICK);
+        self.stream.limit_reads(tick)?;
+        self.stream.limit_writes(tick)
     }
 
     fn more(&mut self, most: usize, wait: &Wait<'_>) -> Done<usize> {
         match &self.secured {
-            None => filled(&mut self.stream, &mut self.kept, most, wait),
+            None => filled(&self.stream, &mut self.kept, most, wait),
             Some(secured) if secured.stage == Stage::Ended => Ok(0),
             Some(_) => Err(Broken::Record),
         }
@@ -691,7 +623,7 @@ impl Connection {
         for piece in pieces {
             let mut left = *piece;
             while !left.is_empty() {
-                left = &left[sent(&mut self.stream, left, wait)?..];
+                left = &left[sent(&self.stream, left, wait)?..];
             }
         }
         Ok(())
@@ -702,8 +634,8 @@ impl Connection {
         parting.map(|secured| secured.stage = Stage::Parted).is_some()
     }
 
-    fn secured(&mut self) -> (&mut TcpStream, &mut Secured) {
-        (&mut self.stream, self.secured.as_mut().expect("an encrypted connection holds its session"))
+    fn secured(&mut self) -> (&Socket, &mut Secured) {
+        (&self.stream, self.secured.as_mut().expect("an encrypted connection holds its session"))
     }
 
     fn record(&mut self, wait: &Wait<'_>) -> Done<Option<Vec<u8>>> {
@@ -735,7 +667,7 @@ impl Connection {
     }
 }
 
-fn sent(stream: &mut TcpStream, bytes: &[u8], wait: &Wait<'_>) -> Done<usize> {
+fn sent(stream: &Socket, bytes: &[u8], wait: &Wait<'_>) -> Done<usize> {
     loop {
         wait.pause()?;
         match stream.write(bytes) {
@@ -961,12 +893,12 @@ fn udp(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, F
     reach.host(host, Some(port)).map_err(failed(format!("cannot bind {}", place(host, port))))?;
     let target = host.to_owned();
     let bound = waited(wait, move || {
-        let socket = UdpSocket::bind((target.as_str(), port))?;
-        socket.set_read_timeout(Some(TICK))?;
+        let socket = first(&target, port, |address| Ok(Socket::udp(address)))?;
+        socket.limit_reads(TICK)?;
         Ok(socket)
     })?;
     let socket = bound.map_err(failed(format!("cannot bind {}", place(host, port))))?;
-    Ok(Handle::made(Holds::Udp, socket.local_addr().ok(), None, Open::Udp(socket)).value())
+    Ok(Handle::made(Holds::Udp, socket.local(), None, Open::Udp(socket)).value())
 }
 
 fn send(value: &Value, data: &Value, (host, port): (&str, u16), stop: &AtomicBool, reach: &Reach) -> Result<(), Fault> {
@@ -983,7 +915,7 @@ fn send(value: &Value, data: &Value, (host, port): (&str, u16), stop: &AtomicBoo
     let Some(address) = addresses.iter().find(|address| Some(address.is_ipv4()) == family).or(addresses.first()) else {
         return Err(cannot()(io::ErrorKind::NotFound.into()));
     };
-    socket.send_to(&data, address).map(drop).map_err(cannot())
+    socket.send_to(&data, address).map_err(cannot())
 }
 
 fn receive(value: &Value, count: &Value, symbols: &mut Symbols, stop: &AtomicBool) -> Result<Value, Fault> {
@@ -992,7 +924,7 @@ fn receive(value: &Value, count: &Value, symbols: &mut Symbols, stop: &AtomicBoo
     let Some(Open::Udp(socket)) = &*open else { unreachable!("a udp handle holds a socket") };
     let mut packet = vec![0; DATAGRAM];
     loop {
-        match socket.recv_from(&mut packet) {
+        match socket.receive_from(&mut packet) {
             Ok((read, from)) => {
                 packet.truncate(read.min(count));
                 let data = (Value::Keyword(symbols.keyword("data")), vector(&packet));
@@ -1039,16 +971,57 @@ fn lookup(host: &str, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
     Ok(Value::listed(addresses.into_iter().map(Value::string)))
 }
 
+#[cfg(test)]
+mod search {
+    use std::cell::Cell;
+    use std::io;
+
+    use super::first;
+
+    #[test]
+    fn the_next_address_is_tried_after_a_refusal_and_none_once_the_time_is_over() {
+        let tried = Cell::new(0);
+        let open = |over: bool| {
+            tried.set(0);
+            let failed = first("localhost", 1, |_| {
+                tried.set(tried.get() + 1);
+                let refused = io::Error::from(io::ErrorKind::ConnectionRefused);
+                if over { Err(io::ErrorKind::TimedOut.into()) } else { Ok(Err(refused)) }
+            });
+            (failed.err().map(|error| error.kind()), tried.get())
+        };
+        assert_eq!(open(true), (Some(io::ErrorKind::TimedOut), 1));
+        assert_eq!(open(false).0, Some(io::ErrorKind::ConnectionRefused));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_time_the_system_ends_is_over_for_a_connection_with_a_deadline_alone() {
+        let failed = std::thread::spawn(|| {
+            crate::calls::refuse(libc::SYS_connect, libc::ETIMEDOUT);
+            let deadline = super::uptime() + super::TICK * 100;
+            [Some(deadline), None].map(|deadline| {
+                let failed = super::joined("127.0.0.1", 1, deadline).err().unwrap();
+                (failed.kind(), failed.raw_os_error())
+            })
+        });
+        let timed_out = |code| (io::ErrorKind::TimedOut, code);
+        assert_eq!(failed.join().unwrap(), [timed_out(None), timed_out(Some(libc::ETIMEDOUT))]);
+    }
+}
+
 #[cfg(all(test, feature = "tls"))]
 mod tests {
+    use std::io::Read;
+    use std::net::{TcpListener, TcpStream};
+
     use super::{
-        AtomicBool, Broken, Buffer, Connection, Done, Read, Secured, Stage, TICK, TcpListener, TcpStream, Value, Wait,
-        thread,
+        AtomicBool, Broken, Buffer, Connection, Done, Duration, Secured, Socket, Stage, TICK, Value, Wait, thread,
     };
 
     fn connection(kept: &str) -> (Connection, TcpStream) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let stream = Socket::connect(&listener.local_addr().unwrap(), Duration::MAX).unwrap();
         let (received, owed) = (Buffer::new(), Buffer::new());
         let secured = Some(Secured { session: Value::Empty, received, owed, stage: Stage::Open });
         let mut connection = Connection { stream, kept: Buffer::new(), secured };

@@ -1,30 +1,40 @@
+mod sync;
 #[cfg(all(feature = "tls", any(windows, target_os = "macos")))]
 mod trusted;
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
 
-use std::env;
 use std::ffi::OsString;
-use std::fs::{self, Metadata};
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
+#[cfg(unix)]
+use unix as system;
+#[cfg(windows)]
+use windows as system;
+
+pub(crate) use sync::{Lock, Nothing, Once, Receiver, Sender, channel};
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use system::refuse;
 #[cfg(any(windows, target_os = "macos"))]
-pub(crate) use std::env::temp_dir as temporary_directory;
-pub(crate) use std::env::{current_dir as working_directory, home_dir as home, vars_os as environment};
-pub(crate) use std::fs::{canonicalize as canonical, read as contents, read_link, rename};
-pub(crate) use std::path::absolute;
-pub(crate) use std::thread::sleep;
+pub(crate) use system::temporary_directory;
+pub(crate) use system::{
+    Child, File, Permissions, Socket, canonical, environment, home, link_stat, make_directory, names, program_file,
+    random, read_link, remove, rename, sleep, start, stat, sync_directory, uptime, variable, wall_clock,
+    working_directory,
+};
 #[cfg(all(feature = "tls", any(windows, target_os = "macos")))]
 pub(crate) use trusted::trusted_certificates;
-
-use crate::system;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     File,
     Directory,
     Link,
+    #[cfg_attr(windows, expect(dead_code, reason = "Windows has files, directories and links alone"))]
     Other,
 }
 
@@ -32,68 +42,93 @@ pub(crate) struct Stat {
     pub(crate) kind: Kind,
     pub(crate) size: u64,
     pub(crate) modified: i64,
-    pub(crate) permissions: i64,
+    pub(crate) permissions: Permissions,
 }
 
-fn micros(time: SystemTime) -> i64 {
-    match time.duration_since(UNIX_EPOCH) {
-        Ok(since) => i64::try_from(since.as_micros()).unwrap_or(i64::MAX),
-        Err(before) => i64::try_from(before.duration().as_micros()).map_or(i64::MIN, |micros| -micros),
+#[derive(Clone, Copy)]
+pub(crate) enum Opening {
+    Read,
+    Write {
+        read: bool,
+        append: bool,
+        create: bool,
+    },
+    New {
+        #[cfg_attr(windows, expect(dead_code, reason = "a new file takes its directory's permissions on Windows"))]
+        private: bool,
+    },
+}
+
+pub(crate) struct Program<'a> {
+    pub(crate) words: &'a [OsString],
+    pub(crate) directory: Option<&'a Path>,
+    pub(crate) variables: Option<Vec<(OsString, OsString)>>,
+    pub(crate) input: Option<File>,
+}
+
+pub(crate) struct Started {
+    pub(crate) child: Child,
+    pub(crate) input: Option<File>,
+    pub(crate) output: File,
+    pub(crate) errors: File,
+}
+
+impl Read for File {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        File::read(self, into)
     }
 }
 
-fn described(metadata: &Metadata) -> io::Result<Stat> {
-    let kind = metadata.file_type();
-    let kind = if kind.is_symlink() {
-        Kind::Link
-    } else if kind.is_dir() {
-        Kind::Directory
-    } else if kind.is_file() {
-        Kind::File
-    } else {
-        Kind::Other
-    };
-    let (modified, permissions) = (micros(metadata.modified()?), system::permissions(metadata));
-    Ok(Stat { kind, size: metadata.len(), modified, permissions })
+pub(crate) fn absolute(path: &Path) -> io::Result<PathBuf> {
+    if path.as_os_str().is_empty() { Ok(PathBuf::new()) } else { system::absolute(path) }
 }
 
-pub(crate) fn stat(path: &Path) -> io::Result<Stat> {
-    described(&fs::metadata(path)?)
-}
-
-pub(crate) fn link_stat(path: &Path) -> io::Result<Stat> {
-    described(&fs::symlink_metadata(path)?)
+pub(crate) fn open_file(path: &Path) -> io::Result<File> {
+    let file = File::open(path, Opening::Read)?;
+    if file.stat()?.kind == Kind::Directory { Err(crate::system::is_a_directory()) } else { Ok(file) }
 }
 
 pub(crate) fn is_directory(path: &Path) -> bool {
     stat(path).is_ok_and(|stat| stat.kind == Kind::Directory)
 }
 
-pub(crate) fn names(path: &Path) -> io::Result<impl Iterator<Item = io::Result<OsString>>> {
-    Ok(fs::read_dir(path)?.map(|entry| entry.map(|entry| entry.file_name())))
-}
-
-pub(crate) fn program_file() -> Option<PathBuf> {
-    env::current_exe().ok()
-}
-
-pub(crate) fn random(bytes: &mut [u8]) -> io::Result<()> {
-    Ok(getrandom::fill(bytes)?)
-}
-
-pub(crate) fn variable(name: &str) -> Option<OsString> {
-    env::var_os(name)
-}
-
-pub(crate) fn wall_clock() -> i64 {
-    micros(SystemTime::now())
-}
-
-pub(crate) fn uptime() -> Duration {
-    static ORIGIN: OnceLock<Instant> = OnceLock::new();
-    ORIGIN.get_or_init(Instant::now).elapsed()
+pub(crate) fn contents(path: &Path) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path, Opening::Read)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(file.stat().map_or(0, |stat| usize::try_from(stat.size).unwrap_or(usize::MAX)))?;
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 pub(crate) fn elapsed(since: Duration) -> Duration {
     uptime().saturating_sub(since)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+    #[cfg(target_os = "linux")]
+    use std::{fs, io, path::Path};
+
+    use super::{Duration, Socket};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_larger_than_memory_is_an_error() {
+        let path = Path::new("target/tests/calls/large");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let file = fs::File::create(path).unwrap();
+        file.set_len(i64::MAX.cast_unsigned()).or_else(|_| file.set_len(1 << 43)).unwrap();
+        assert_eq!(super::contents(path).unwrap_err().kind(), io::ErrorKind::OutOfMemory);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_connection_is_made_within_any_time_however_long() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        for within in [Duration::from_secs(10_000_000_000), Duration::MAX] {
+            let socket = Socket::connect(&listener.local_addr().unwrap(), within).unwrap();
+            assert_eq!(socket.local().unwrap(), listener.accept().unwrap().1);
+        }
+    }
 }

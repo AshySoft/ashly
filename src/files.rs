@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -129,6 +129,11 @@ fn exists(directory: &Path, path: &str) -> bool {
         place.push(part);
     }
     calls::stat(&place).is_ok_and(|stat| stat.kind == Kind::File)
+}
+
+fn text_of(file: &Path) -> io::Result<String> {
+    let refused = |_| io::Error::new(io::ErrorKind::InvalidData, "stream did not contain valid UTF-8");
+    String::from_utf8(calls::contents(file)?).map_err(refused)
 }
 
 fn joined(directory: &Path, path: &str) -> PathBuf {
@@ -339,7 +344,7 @@ impl Interpreter {
             (None, Some(text)) => Cow::Owned(text.to_string()),
             (None, None) => Cow::Owned(
                 self.file_of(module, false)
-                    .map_or_else(|| Err(system::not_found()), fs::read_to_string)
+                    .map_or_else(|| Err(system::not_found()), |file| text_of(&file))
                     .map_err(|error| Fault::CannotLoad(self.paths[source as usize].to_string(), error).at(at))?,
             ),
         };

@@ -81,6 +81,13 @@ fn fmt_lays_out_a_file_nested_forty_deep_within_300_megabytes() {
     assert_eq!(text.lines().count(), 330);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_relative_temporary_directory_the_environment_names_is_passed_over() {
+    let shown = Command::new(ASHLY).env("TMPDIR", "here").args(["-e", "(require (ashly os)) os:temp-dir"]).output();
+    assert_eq!(String::from_utf8_lossy(&shown.expect("ashly runs").stdout), "\"/tmp\"\n");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn fmt_leaves_a_file_whole_when_its_write_fails() {

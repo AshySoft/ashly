@@ -28,5 +28,5 @@ pub(crate) fn bits(count: &Value, name: &Symbol) -> Result<Value, Fault> {
 }
 
 pub(crate) fn read(bytes: &mut [u8]) -> Result<(), Fault> {
-    calls::random(bytes).map_err(|error| Fault::CannotRead(SOURCE.to_owned(), error))
+    calls::random(bytes, true).map_err(|error| Fault::CannotRead(SOURCE.to_owned(), error))
 }

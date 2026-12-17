@@ -1,8 +1,7 @@
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use crate::calls::{self, elapsed, uptime};
+use crate::calls::{self, Once, elapsed, uptime};
 use crate::error::Fault;
 use crate::numbers::float;
 use crate::printer::culprit;
@@ -11,8 +10,8 @@ use crate::value::Value;
 const STEP: Duration = Duration::from_millis(10);
 
 pub(crate) fn origin() -> Duration {
-    static ORIGIN: OnceLock<Duration> = OnceLock::new();
-    *ORIGIN.get_or_init(uptime)
+    static ORIGIN: Once<Duration> = Once::new();
+    *ORIGIN.get(uptime)
 }
 
 pub(crate) fn clock() -> i64 {

@@ -1,8 +1,8 @@
-use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
 
 use crate::buffer::unended;
+use crate::calls::{self, File};
 use crate::compression;
 use crate::csv;
 use crate::encodings::{text, vector};
@@ -15,7 +15,6 @@ use crate::json;
 use crate::net::{self, Handle};
 use crate::outside::{path_of, shown};
 use crate::printer::culprit;
-use crate::system;
 use crate::value::{Symbol, Value};
 use crate::yaml;
 
@@ -214,11 +213,8 @@ impl FileReader {
     fn opened(&mut self, reach: &Reach) -> Result<&mut BufReader<File>, Fault> {
         if self.file.is_none() {
             let cannot = |error| Fault::CannotRead(shown(&self.path), error);
-            let file =
-                File::open(reach.path(&self.path, Access::Read, Follow::Links).map_err(cannot)?).map_err(cannot)?;
-            if file.metadata().map_err(cannot)?.is_dir() {
-                return Err(cannot(system::is_a_directory()));
-            }
+            let path = reach.path(&self.path, Access::Read, Follow::Links).map_err(cannot)?;
+            let file = calls::open_file(&path).map_err(cannot)?;
             self.file = Some(BufReader::with_capacity(BUFFER, file));
         }
         Ok(self.file.as_mut().expect("a file was opened"))
@@ -244,7 +240,6 @@ impl FileReader {
             match self.opened(reach)?.read(&mut bytes[filled..]) {
                 Ok(0) => break,
                 Ok(read) => filled += read,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(self.cannot(error)),
             }
         }
