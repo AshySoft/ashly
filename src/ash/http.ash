@@ -99,7 +99,7 @@
   (if (stream? body)
       (begin
         (for (chunk body) (inner net-chunk socket chunk))
-        (inner net-chunk socket ()))
+        (net:write socket (string 0 crlf crlf)))
       (empty? body)
       ()
       (net:write socket body)))
