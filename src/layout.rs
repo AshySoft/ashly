@@ -10,6 +10,7 @@ use std::mem::{self, ManuallyDrop, offset_of};
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{slice, str, vec};
 
 use crate::hash::HashMap;
@@ -88,8 +89,10 @@ pub(crate) enum List {
 
 thread_local! {
     static LISTED: RefCell<[HashMap<NonNull<Header>, TypeId>; 2]> = RefCell::new([HashMap::default(), HashMap::default()]);
-    static FREED: Cell<u64> = const { Cell::new(0) };
+    static FREED: Cell<u64> = Cell::new(drawn());
 }
+
+static DRAWN: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
@@ -456,10 +459,15 @@ impl<T: Heap> Deref for Counted<T> {
     }
 }
 
+fn drawn() -> u64 {
+    let drawn = DRAWN.try_update(Ordering::Relaxed, Ordering::Relaxed, |drawn| drawn.checked_add(1));
+    drawn.expect("fewer than 2^64 counts are drawn") + 1
+}
+
 fn leave(header: &Header, object: NonNull<Header>) {
     let flags = header.flags.get();
     if flags & SITED != 0 {
-        FREED.set(FREED.get().checked_add(1).expect("fewer than 2^64 functions a site held are freed"));
+        let _drawn = FREED.try_with(|freed| freed.set(drawn()));
     }
     if flags & LISTS != 0 {
         let _gone = LISTED.try_with(|listed| {
@@ -486,7 +494,7 @@ impl Site {
         version: [u64; 2],
         sits: impl FnOnce(&[u64; SITE_KINDS]) -> bool,
     ) -> Option<Counted<Function>> {
-        if self.version != version || !sits(&self.kinds) || self.freed != FREED.get() {
+        if self.version != version || !sits(&self.kinds) || FREED.try_with(Cell::get) != Ok(self.freed) {
             return None;
         }
         self.function.map(|function| unsafe { Counted::shared(function) })
@@ -495,7 +503,7 @@ impl Site {
     pub(crate) fn of(version: [u64; 2], kinds: [u64; SITE_KINDS], function: &Counted<Function>) -> Self {
         let flags = &function.header().flags;
         flags.set(flags.get() | SITED);
-        Self { version, freed: FREED.get(), kinds, function: Some(function.object) }
+        Self { version, freed: FREED.try_with(Cell::get).unwrap_or(0), kinds, function: Some(function.object) }
     }
 }
 
@@ -887,8 +895,9 @@ impl<T: ?Sized> Drop for RefMut<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-    use std::ptr;
+    use std::cell::{Cell, RefCell};
+    use std::sync::Mutex;
+    use std::{ptr, thread};
 
     use num_bigint::BigInt;
 
@@ -902,6 +911,24 @@ mod tests {
 
     #[derive(Clone)]
     pub(super) struct Packed;
+
+    struct Late(RefCell<Option<(Site, Counted<Function>)>>);
+
+    static CHOSEN: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+
+    thread_local! {
+        static LATE: Late = const { Late(RefCell::new(None)) };
+    }
+
+    impl Drop for Late {
+        fn drop(&mut self) {
+            let Some((site, function)) = self.0.take() else { return };
+            drop(function);
+            if let Ok(mut chosen) = CHOSEN.lock() {
+                chosen.push(site.chosen([1, 2], |_| true).is_some());
+            }
+        }
+    }
 
     impl Heap for Packed {
         const KIND: Kind = Kind::Record;
@@ -995,6 +1022,21 @@ mod tests {
     }
 
     #[test]
+    fn a_site_hands_back_nothing_once_its_function_is_freed_as_its_thread_ends_whichever_thread_local_ends_first() {
+        thread::spawn(|| {
+            let first = Counted::new(Function::object(Symbol::fresh("f"), 0));
+            Site::of([1, 2], [3; 4], &first);
+            drop(first);
+            let function = Counted::new(Function::object(Symbol::fresh("g"), 0));
+            let site = Site::of([1, 2], [3; 4], &function);
+            LATE.with(|late| late.0.replace(Some((site, function))));
+        })
+        .join()
+        .expect("the thread ends");
+        assert_eq!(*CHOSEN.lock().expect("the site was asked"), [false]);
+    }
+
+    #[test]
     fn a_site_holds_its_function_uncounted_and_hands_it_back_only_at_the_version_it_noted() {
         let function = Counted::new(Function::object(Symbol::fresh("f"), 0));
         let site = Site::of([1, 2], [3; 4], &function);
@@ -1004,6 +1046,19 @@ mod tests {
         let chosen = site.chosen([1, 2], |kinds| *kinds == [3; 4]).expect("the noted function");
         assert!(Counted::ptr_eq(&chosen, &function));
         assert_eq!(Counted::count(&function), 2);
+    }
+
+    #[test]
+    fn a_site_still_hands_back_its_function_after_another_thread_frees_one_a_site_held() {
+        let function = Counted::new(Function::object(Symbol::fresh("f"), 0));
+        let site = Site::of([1, 2], [3; 4], &function);
+        thread::spawn(|| {
+            let other = Counted::new(Function::object(Symbol::fresh("g"), 0));
+            Site::of([1, 2], [3; 4], &other);
+        })
+        .join()
+        .expect("the thread ends");
+        assert!(site.chosen([1, 2], |_| true).is_some());
     }
 
     #[test]
