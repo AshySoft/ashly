@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::ops::Deref;
 use std::rc::Rc;
 use std::{iter, mem, slice};
@@ -235,7 +234,7 @@ impl<'a> Compiler<'a> {
             if let Op::Global { .. } | Op::TailGlobal { .. } = hot {
                 let sites = &mut self.state().code.sites;
                 side.builtin = u32::try_from(sites.len()).expect("a function has fewer than 2^32 calls");
-                sites.push(RefCell::default());
+                sites.push(std::cell::Cell::default());
             }
             if let Op::Clear { from, count } = hot
                 && let Some(Op::Clear { from: before, count: cleared }) = self.state().code.ops.last().copied()

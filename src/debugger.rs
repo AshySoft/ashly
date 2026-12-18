@@ -3,7 +3,7 @@ use std::mem;
 use std::rc::Rc;
 
 use crate::analyzer::IGNORED;
-use crate::code::{Code, Storage, Upvalue};
+use crate::code::{Code, Storage, Upvalue, read_cell};
 use crate::error::{Error, ErrorKind, Fault, HOST_CALL, PROMPT, TOP_LEVEL, home};
 use crate::files::Tracked;
 use crate::host::Origin;
@@ -412,7 +412,7 @@ fn variables(machine: &Machine, depth: usize) -> Vec<(Symbol, Option<Value>)> {
         .iter()
         .zip(upvalues)
         .filter_map(|(name, upvalue)| match (name, upvalue) {
-            (Some(name), Upvalue::Cell(cell)) => Some((name.clone(), Some(cell.borrow().clone()))),
+            (Some(name), Upvalue::Cell(cell)) => Some((name.clone(), Some(read_cell(cell)))),
             _ => None,
         })
         .collect();
@@ -423,7 +423,7 @@ fn variables(machine: &Machine, depth: usize) -> Vec<(Symbol, Option<Value>)> {
                 value => Some(value.clone()),
             },
             Storage::Cell(cell) => match machine.cells.get(frame.cells + cell) {
-                Some(Some(Upvalue::Cell(cell))) => Some(cell.borrow().clone()),
+                Some(Some(Upvalue::Cell(cell))) => Some(read_cell(cell)),
                 _ => None,
             },
         };

@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::fmt::Write;
 use std::sync::Arc;
 
@@ -10,7 +9,7 @@ use crate::record::{Constructor, Plan, Type, Whole};
 use crate::standard::StandardStream;
 use crate::value::{Pending, Symbol, Value, set_aside};
 
-pub(crate) type Cell = RefCell<Value>;
+pub(crate) type Cell = std::cell::Cell<Value>;
 
 impl Heap for Cell {
     const KIND: Kind = Kind::Cell;
@@ -246,7 +245,7 @@ pub(crate) struct Code {
     pub(crate) rows: Array<Row>,
     pub(crate) updates: Array<Update>,
     pub(crate) lent: Array<Array<Lend>>,
-    pub(crate) sites: Array<RefCell<Site>>,
+    pub(crate) sites: Array<std::cell::Cell<Site>>,
     pub(crate) cells: usize,
     pub(crate) deepest: usize,
     pub(crate) required: usize,
@@ -374,6 +373,13 @@ pub(crate) enum Upvalue {
     Cell(Counted<Cell>),
     Group(Counted<Env>),
     Tag(Counted<Symbol>),
+}
+
+pub(crate) fn read_cell(cell: &Cell) -> Value {
+    let value = cell.replace(Value::Empty);
+    let read = value.clone();
+    cell.set(value);
+    read
 }
 
 impl Heap for Code {

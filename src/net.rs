@@ -205,7 +205,7 @@ enum Open {
 struct Connection {
     stream: Socket,
     kept: Buffer,
-    secured: Option<Secured>,
+    secured: Maybe<Secured>,
 }
 
 #[repr(C)]
@@ -525,7 +525,7 @@ fn failed(what: String) -> impl FnOnce(io::Error) -> Fault {
 
 fn socket(stream: Socket) -> io::Result<Handle> {
     let (local, peer) = (stream.local(), stream.peer());
-    let connection = Connection { stream, kept: Buffer::new(), secured: None };
+    let connection = Connection { stream, kept: Buffer::new(), secured: Maybe::Nothing };
     connection.limit(TICK)?;
     Ok(Handle::made(Holds::Socket, local, peer, Open::Socket(connection)))
 }
@@ -626,7 +626,7 @@ impl Connection {
     }
 
     fn more(&mut self, most: usize, wait: &Wait<'_>) -> Done<usize> {
-        match &self.secured {
+        match self.secured.get() {
             None => filled(&self.stream, &mut self.kept, most, wait),
             Some(secured) if secured.stage == Stage::Ended => Ok(0),
             Some(_) => Err(Broken::Record),
@@ -718,7 +718,7 @@ impl Connection {
     }
 
     fn send(&mut self, pieces: &[&[u8]], wait: &Wait<'_>) -> Done<()> {
-        if self.secured.is_some() {
+        if self.secured.get().is_some() {
             return Err(Broken::Record);
         }
         for piece in pieces {
@@ -731,12 +731,13 @@ impl Connection {
     }
 
     fn part(&mut self) -> bool {
-        let parting = self.secured.as_mut().filter(|secured| !matches!(secured.stage, Stage::Starting | Stage::Parted));
+        let parting =
+            self.secured.get_mut().filter(|secured| !matches!(secured.stage, Stage::Starting | Stage::Parted));
         parting.map(|secured| secured.stage = Stage::Parted).is_some()
     }
 
     fn secured(&mut self) -> (&Socket, &mut Secured) {
-        (&self.stream, self.secured.as_mut().expect("an encrypted connection holds its session"))
+        (&self.stream, self.secured.get_mut().expect("an encrypted connection holds its session"))
     }
 
     fn record(&mut self, wait: &Wait<'_>) -> Done<Option<Vec<u8>>> {
@@ -799,7 +800,7 @@ impl Open {
 
 fn cannot(value: &Value, handle: &Counted<Handle>, open: &Open, reads: bool) -> String {
     let what = match open {
-        Open::Socket(Connection { secured: Some(Secured { stage: Stage::Starting, .. }), .. }) => {
+        Open::Socket(Connection { secured: Maybe::Just(Secured { stage: Stage::Starting, .. }), .. }) => {
             return unstarted(handle);
         }
         Open::Websocket(websocket) => match websocket.opening() {
@@ -927,7 +928,7 @@ fn secure(value: &Value) -> Result<Value, Fault> {
     let (handle, mut open) = opened(value, Some(Holds::Socket))?;
     let Some(host) = handle.host() else { return Err(Fault::NotNamed(culprit(value))) };
     let connection = open.get_mut().expect("an open socket").connection();
-    if connection.secured.is_some() {
+    if connection.secured.get().is_some() {
         return Err(Fault::Encrypted(culprit(value)));
     }
     if cfg!(not(feature = "tls")) {
@@ -936,7 +937,7 @@ fn secure(value: &Value) -> Result<Value, Fault> {
     }
     let received = mem::take(&mut connection.kept);
     let secured = Secured { session: Value::Empty, received, owed: Buffer::new(), stage: Stage::Starting };
-    connection.secured = Some(secured);
+    connection.secured = Maybe::Just(secured);
     Ok(match host.parse::<IpAddr>() {
         Ok(IpAddr::V4(address)) => vector(&address.octets()),
         Ok(IpAddr::V6(address)) => vector(&address.octets()),
@@ -1142,13 +1143,15 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::thread;
 
-    use super::{AtomicBool, Broken, Buffer, Connection, Done, Duration, Secured, Socket, Stage, TICK, Value, Wait};
+    use super::{
+        AtomicBool, Broken, Buffer, Connection, Done, Duration, Maybe, Secured, Socket, Stage, TICK, Value, Wait,
+    };
 
     fn connection(kept: &str) -> (Connection, TcpStream) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let stream = Socket::connect(&listener.local_addr().unwrap(), Duration::MAX).unwrap();
         let (received, owed) = (Buffer::new(), Buffer::new());
-        let secured = Some(Secured { session: Value::Empty, received, owed, stage: Stage::Open });
+        let secured = Maybe::Just(Secured { session: Value::Empty, received, owed, stage: Stage::Open });
         let mut connection = Connection { stream, kept: Buffer::new(), secured };
         connection.kept.add(kept.as_bytes());
         (connection, listener.accept().unwrap().0)

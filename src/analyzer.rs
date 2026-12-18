@@ -1547,7 +1547,7 @@ impl<'a> Analyzer<'a> {
             return Ok(None);
         }
         let bytes = match &one {
-            Value::Record(record) => record.bytes.repeat(count),
+            Value::Record(record) => record.packed().repeat(count),
             _ => vec![0; count * item.bytes()],
         };
         Ok(Some(constant(gathered(item, &bytes, count), at)))

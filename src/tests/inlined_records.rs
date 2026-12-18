@@ -140,14 +140,14 @@ fn records_lie_in_a_record_as_structs_do_in_a_c_struct() {
     let Ok(Value::Record(bob)) = interpreter().load(&format!("{PERSON}bob")).map(HostValue::into_value) else {
         panic!("a record")
     };
-    let float = |at: usize| f64::from_le_bytes(*bob.bytes[at..].first_chunk().unwrap());
+    let float = |at: usize| f64::from_le_bytes(*bob.packed()[at..].first_chunk().unwrap());
     let right = offset_of!(Person, arms) + size_of::<Arm>();
-    assert_eq!(bob.bytes.len(), size_of::<Person>());
-    assert_eq!(bob.bytes[offset_of!(Person, id)..][..4], 1_u32.to_le_bytes());
+    assert_eq!(bob.packed().len(), size_of::<Person>());
+    assert_eq!(bob.packed()[offset_of!(Person, id)..][..4], 1_u32.to_le_bytes());
     assert_eq!(float(offset_of!(Person, height)).to_bits(), 180_f64.to_bits());
     assert_eq!(float(right + offset_of!(Arm, length)).to_bits(), 2_f64.to_bits());
-    assert_eq!(bob.bytes[right + offset_of!(Arm, scars)], 2);
-    assert_eq!(bob.bytes[right + offset_of!(Arm, hand) + offset_of!(Hand, fingers)], 2);
+    assert_eq!(bob.packed()[right + offset_of!(Arm, scars)], 2);
+    assert_eq!(bob.packed()[right + offset_of!(Arm, hand) + offset_of!(Hand, fingers)], 2);
     assert_eq!(float(right + offset_of!(Arm, hand) + offset_of!(Hand, grip)).to_bits(), 2.5_f64.to_bits());
 }
 
@@ -156,7 +156,7 @@ fn small_records_lie_in_a_record_as_small_structs_do() {
     let text = "(record p (a :uint8) (b :uint16)) (record q (c :uint8) (ps (vector p p0 p1 p2)) (d :uint8))
         (fn mp (n) (p :a n :b n)) (q :c 1 :p0 (mp 2) :p1 (mp 3) :p2 (mp 4) :d 5)";
     let Ok(Value::Record(q)) = interpreter().load(text).map(HostValue::into_value) else { panic!("a record") };
-    assert_eq!(*q.bytes, [1, 0, 2, 0, 2, 0, 3, 0, 3, 0, 4, 0, 4, 0, 5, 0]);
+    assert_eq!(*q.packed(), [1, 0, 2, 0, 2, 0, 3, 0, 3, 0, 4, 0, 4, 0, 5, 0]);
 }
 
 #[test]

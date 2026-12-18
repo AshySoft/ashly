@@ -444,7 +444,7 @@ fn a_default_sees_the_numbers_of_the_groups_before_it() {
 fn put_writes_over_the_numbers_of_a_record_nothing_else_holds() {
     let mut interpreter = interpreter();
     let place = |value: Value| match value {
-        Value::Record(record) => (Counted::as_ptr(&record), record.bytes.as_ptr()),
+        Value::Record(record) => (Counted::as_ptr(&record), record.packed().as_ptr()),
         _ => panic!("a record"),
     };
     let changes =
@@ -484,7 +484,7 @@ struct Mixed {
 
 fn bytes(text: &str) -> Vec<u8> {
     match interpreter().load(text).map(HostValue::into_value) {
-        Ok(Value::Record(record)) => record.bytes.to_vec(),
+        Ok(Value::Record(record)) => record.packed().to_vec(),
         _ => panic!("a record"),
     }
 }

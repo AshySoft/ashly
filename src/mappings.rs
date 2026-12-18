@@ -376,7 +376,7 @@ fn contents(value: &Value) -> Result<u64, Fault> {
             Value::Record(record) => {
                 pending.extend(record.values());
                 let named = mix(10, record.made_as.name.address());
-                record.bytes.iter().fold(named, |hashed, byte| mix(hashed, u64::from(*byte)))
+                record.packed().iter().fold(named, |hashed, byte| mix(hashed, u64::from(*byte)))
             }
             Value::Function(function) => Counted::as_ptr(function).addr() as u64,
             atom => key_hash(atom),

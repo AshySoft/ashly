@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::marker::PhantomData;
 use std::ops::Deref;
-use std::rc::Rc;
 use std::{iter, mem};
 
 use crate::bits::unsigned;
@@ -92,7 +91,7 @@ struct Tree<T: Unit, const N: usize> {
 #[repr(u8)]
 pub(crate) enum Node<T: Unit, const N: usize> {
     Inner(Counted<Branch<T, N>>),
-    Leaf(Rc<[T; N]>),
+    Leaf(Counted<[T; N]>),
 }
 
 #[repr(C)]
@@ -100,27 +99,35 @@ pub(crate) struct Branch<T, const N: usize>(PhantomData<T>);
 
 pub(crate) trait Unit: Clone + Sized {
     const BRANCH: Kind;
+    const LEAF: Kind;
 
-    fn full<const N: usize>(tail: &mut Array<Self>) -> Rc<[Self; N]>;
+    fn full<const N: usize>(tail: &mut Array<Self>) -> Counted<[Self; N]>;
 }
 
 impl Unit for u8 {
     const BRANCH: Kind = Kind::ByteBranch;
+    const LEAF: Kind = Kind::ByteLeaf;
 
-    fn full<const N: usize>(tail: &mut Array<Self>) -> Rc<[Self; N]> {
+    fn full<const N: usize>(tail: &mut Array<Self>) -> Counted<[Self; N]> {
         let full = <[u8; N]>::try_from(&tail[..]).expect("a full tail is a leaf");
         tail.edit().clear();
-        Rc::new(full)
+        Counted::new(full)
     }
 }
 
 impl Unit for Value {
     const BRANCH: Kind = Kind::Branch;
+    const LEAF: Kind = Kind::Leaf;
 
-    fn full<const N: usize>(tail: &mut Array<Self>) -> Rc<[Self; N]> {
+    fn full<const N: usize>(tail: &mut Array<Self>) -> Counted<[Self; N]> {
         let full = mem::replace(tail, Array::with_capacity(N)).into_vec().try_into();
-        Rc::new(full.unwrap_or_else(|_| unreachable!("a full tail is a leaf")))
+        Counted::new(full.unwrap_or_else(|_| unreachable!("a full tail is a leaf")))
     }
+}
+
+impl<T: Unit, const N: usize> Heap for [T; N] {
+    const KIND: Kind = T::LEAF;
+    type Part = ();
 }
 
 impl<T: Unit, const N: usize> Heap for Branch<T, N> {
@@ -138,7 +145,7 @@ impl<T: Unit, const N: usize> Clone for Node<T, N> {
     fn clone(&self) -> Self {
         match self {
             Self::Inner(nodes) => Self::Inner(Counted::clone(nodes)),
-            Self::Leaf(leaf) => Self::Leaf(Rc::clone(leaf)),
+            Self::Leaf(leaf) => Self::Leaf(Counted::clone(leaf)),
         }
     }
 }
@@ -305,7 +312,7 @@ impl Item {
     pub(crate) fn write<'a>(&self, value: &'a Value) -> Result<Bytes<'a>, Fault> {
         match self {
             Self::Number(element) => Ok(Bytes::Number(element.write(value)?, element.bytes())),
-            Self::Record(made_as) => Ok(Bytes::Record(&inlined(value, made_as)?.bytes)),
+            Self::Record(made_as) => Ok(Bytes::Record(inlined(value, made_as)?.packed())),
             Self::Any => unreachable!("a vector of any values packs nothing"),
         }
     }
@@ -378,7 +385,9 @@ impl<T: Unit, const N: usize> Tree<T, N> {
             let next = to.min((index + 1) * N);
             if place == 0 && next - at == N && next < to && self.tail.len().is_multiple_of(N) {
                 self.flush();
-                self.grow(Node::Leaf(Rc::clone(other.leaf(index).expect("a whole chunk before another is a leaf"))));
+                self.grow(Node::Leaf(Counted::clone(
+                    other.leaf(index).expect("a whole chunk before another is a leaf"),
+                )));
             } else {
                 self.extend(&other.chunk(index)[place..place + next - at]);
             }
@@ -467,7 +476,7 @@ impl<T: Unit, const N: usize> Tree<T, N> {
         self.leaf(index).map_or(&self.tail, |leaf| &leaf[..])
     }
 
-    fn leaf(&self, index: usize) -> Option<&Rc<[T; N]>> {
+    fn leaf(&self, index: usize) -> Option<&Counted<[T; N]>> {
         let (mut node, mut shift) = (self.root.get().filter(|_| index < self.leaves)?, self.height * BITS);
         loop {
             match node {
@@ -543,7 +552,7 @@ impl Tree<u8, LEAF> {
 impl<T: Unit, const N: usize> Node<T, N> {
     fn chunk(&mut self, shift: u32, index: usize) -> &mut [T] {
         match self {
-            Self::Leaf(units) => &mut Rc::make_mut(units)[..],
+            Self::Leaf(units) => &mut Counted::make_mut(units)[..],
             Self::Inner(nodes) => {
                 let shift = shift - BITS;
                 children(nodes)[(index >> shift) % BRANCHES].chunk(shift, index)
@@ -608,10 +617,10 @@ impl Node<u8, LEAF> {
     fn leaves_mut<'a>(&'a mut self, leaves: &mut Vec<&'a mut [u8]>) {
         match self {
             Self::Leaf(bytes) => {
-                if Rc::get_mut(bytes).is_none() {
+                if Counted::get_mut(bytes).is_none() {
                     *bytes = zeros();
                 }
-                leaves.push(&mut Rc::get_mut(bytes).expect("a leaf no other vector holds")[..]);
+                leaves.push(&mut Counted::get_mut(bytes).expect("a leaf no other vector holds")[..]);
             }
             Self::Inner(nodes) => children(nodes).iter_mut().for_each(|node| node.leaves_mut(leaves)),
         }
@@ -696,7 +705,7 @@ impl Vector {
         let mut from = start;
         for _ in 0..leaves {
             let mut leaf = zeros();
-            let held = Rc::get_mut(&mut leaf).expect("a new leaf is held once");
+            let held = Counted::get_mut(&mut leaf).expect("a new leaf is held once");
             fill(from - start, &mut held[from % LEAF..]).then_some(())?;
             from = from / LEAF * LEAF + LEAF;
             nodes.push(Node::Leaf(leaf));
@@ -715,7 +724,7 @@ impl Vector {
         let at = |index: usize| index * LEAF % bytes.len();
         for index in 0..leaves {
             let leaf = <[u8; LEAF]>::try_from(&pattern[at(index)..at(index) + LEAF]).expect("a leaf's worth of bytes");
-            nodes.push(Node::Leaf(Rc::new(leaf)));
+            nodes.push(Node::Leaf(Counted::new(leaf)));
         }
         let tail = pattern[at(leaves)..at(leaves) + total - leaves * LEAF].to_vec();
         Some(Self::packed(item, Tree::rooted(0, nodes, tail)))
@@ -725,7 +734,7 @@ impl Vector {
         let leaves = count.saturating_sub(1) / SLOTS;
         let mut nodes = Vec::new();
         nodes.try_reserve_exact(leaves).ok()?;
-        let leaf: Rc<[Value; SLOTS]> = Rc::new(std::array::from_fn(|_| value.clone()));
+        let leaf: Counted<[Value; SLOTS]> = Counted::new(std::array::from_fn(|_| value.clone()));
         nodes.extend(iter::repeat_n(Node::Leaf(leaf), leaves));
         let tail = vec![value.clone(); count - leaves * SLOTS];
         Some(Self { item: Item::Any, store: Store::Values(Tree::rooted(0, nodes, tail)), position: Maybe::Nothing })
@@ -1049,7 +1058,7 @@ impl Node<Value, SLOTS> {
                 }
             }
             Self::Leaf(slots) => {
-                for value in Rc::into_inner(slots).into_iter().flatten() {
+                for value in Counted::into_inner(slots).into_iter().flatten() {
                     set_aside(value, pending);
                 }
             }
@@ -1278,8 +1287,8 @@ fn alike_bytes(left: &[u8], right: &[u8]) -> bool {
     lefts.iter().zip(rights).all(|(left, right)| left == right) && left.iter().eq(right)
 }
 
-fn zeros() -> Rc<[u8; LEAF]> {
-    Rc::new([0; LEAF])
+fn zeros() -> Counted<[u8; LEAF]> {
+    Counted::new([0; LEAF])
 }
 
 fn first<const N: usize>(bytes: &[u8]) -> [u8; N] {
@@ -1288,9 +1297,8 @@ fn first<const N: usize>(bytes: &[u8]) -> [u8; N] {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
-
     use super::{BRANCHES, Element, Item, LEAF, SLOTS, Store, Tree, Unit, Vector, spare};
+    use crate::layout::Counted;
     use crate::stepping;
     use crate::value::Value;
 
@@ -1332,9 +1340,9 @@ mod tests {
     }
 
     fn shared<T: Unit, const N: usize>(of: &Tree<T, N>, from: &Tree<T, N>) -> usize {
-        let held: Vec<_> = (0..from.leaves).filter_map(|index| from.leaf(index).map(Rc::as_ptr)).collect();
+        let held: Vec<_> = (0..from.leaves).filter_map(|index| from.leaf(index).map(Counted::as_ptr)).collect();
         let (first, leaves) = (of.start / N, of.leaves);
-        (first..leaves).filter(|&index| held.contains(&Rc::as_ptr(of.leaf(index).expect("a held leaf")))).count()
+        (first..leaves).filter(|&index| held.contains(&Counted::as_ptr(of.leaf(index).expect("a held leaf")))).count()
     }
 
     #[test]
@@ -1362,10 +1370,10 @@ mod tests {
     fn leaves_before_a_vectors_start_are_let_go() {
         let vector = Vector::of_any((0..40 * SLOTS as i64).map(Value::Integer));
         let Store::Values(tree) = &vector.store else { panic!("a vector of any values") };
-        let leaves: Vec<_> = (0..39).map(|index| Rc::downgrade(tree.leaf(index).expect("a whole leaf"))).collect();
+        let leaves: Vec<_> = (0..39).map(|index| Counted::clone(tree.leaf(index).expect("a whole leaf"))).collect();
         let slice = vector.sliced(35 * SLOTS + 1, 38 * SLOTS);
         drop(vector);
-        let held: Vec<_> = (0..39).filter(|&index| leaves[index].strong_count() > 0).collect();
+        let held: Vec<_> = (0..39).filter(|&index| Counted::count(&leaves[index]) > 1).collect();
         assert_eq!(held, [35, 36]);
         assert_eq!(slice.length(), 3 * SLOTS - 1);
     }

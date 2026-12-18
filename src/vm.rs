@@ -9,10 +9,10 @@ use crate::builtins::{
 use crate::change::computed;
 use crate::code::{
     Access, Block, Called, Case, Cell, Code, Cold, Env, Holder, Lend, Local, Make, Members, MethodCode, Op, Path, Role,
-    Row, Side, Slot, Slow, Tail, Update, Upvalue, Within,
+    Row, Side, Slot, Slow, Tail, Update, Upvalue, Within, read_cell,
 };
 use crate::error::{self, Data, Error, ErrorKind, Fault, HOST_CALL, Position, TOP_LEVEL, framed, home, located};
-use crate::layout::{Counted, List, Words};
+use crate::layout::{Counted, List, Site, Words};
 use crate::made::{self, Made, made};
 use crate::mappings;
 use crate::methods::{Clash, Method, Methods, Unfit};
@@ -876,11 +876,11 @@ impl Interpreter {
                     Op::GetCell { into, cell } => {
                         let at = self.machine.current.cells + cell as usize;
                         let cell = self.machine.cells[at].as_ref().expect(MADE).cell();
-                        cell.borrow().clone_to(&mut frame[usize::from(into)]);
+                        read_cell(cell).fill(&mut frame[usize::from(into)]);
                     }
                     Op::GetCaptured { into, index } => {
                         let cell = self.machine.current.captured(index as usize).cell();
-                        cell.borrow().clone_to(&mut frame[usize::from(into)]);
+                        read_cell(cell).fill(&mut frame[usize::from(into)]);
                     }
                     Op::SetCell { from, taken, cell } => {
                         let value = carry(frame, from, taken);
@@ -1507,7 +1507,7 @@ impl Interpreter {
                 m.stack.push(value);
             }
             Slow::GetCell(cell) => {
-                let value = m.cell(cell).cell().borrow().clone();
+                let value = read_cell(m.cell(cell).cell());
                 m.stack.push(value);
             }
             Slow::Take(slot) => {
@@ -1515,7 +1515,7 @@ impl Interpreter {
                 m.stack.push(value);
             }
             Slow::GetCaptured(index) => {
-                let value = m.current.captured(index).cell().borrow().clone();
+                let value = read_cell(m.current.captured(index).cell());
                 m.stack.push(value);
             }
             Slow::Set(slot) => {
@@ -2161,7 +2161,7 @@ impl Interpreter {
         if value.nests() {
             Counted::list(cell, List::Candidates);
         }
-        *cell.borrow_mut() = value;
+        cell.set(value);
     }
 
     fn make(&mut self, Make { global, plan, keywords }: &Make, count: usize, tail: bool) -> Result<(), Error> {
@@ -2192,12 +2192,11 @@ impl Interpreter {
         let Inside::Methods(methods) = &mut *inside else { unreachable!("only a function with methods chooses one") };
         let methods = Counted::get_mut(methods).expect("one function holds its methods");
         let start = self.machine.stack.len() - count;
-        let version = (self.symbols.groups.version, self.dispatch);
+        let version = [self.symbols.groups.version, self.dispatch];
         let current = &self.machine.current;
         let site = sited.then(|| &current.code.sites[current.code.sides[current.pc - 1].builtin as usize]);
         let arguments = &self.machine.stack[start..];
-        if let Some(function) =
-            site.and_then(|site| site.borrow().chosen(version, |kinds| methods.sits(kinds, arguments)))
+        if let Some(function) = site.and_then(|site| site.get().chosen(version, |kinds| methods.sits(kinds, arguments)))
         {
             let (code, env) = (Counted::clone(&function.code), function.env.clone());
             drop((function, inside));
@@ -2209,7 +2208,7 @@ impl Interpreter {
                 if settled && let Some(site) = site {
                     let function = Counted::clone(function);
                     if let Some(kinds) = methods.kinds(arguments) {
-                        site.borrow_mut().note(version, kinds, &function);
+                        site.set(Site::of(version, kinds, &function));
                     }
                 }
                 drop(inside);

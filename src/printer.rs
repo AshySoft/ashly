@@ -256,7 +256,7 @@ impl Value {
                 }
                 Self::Function(function) => write_function(function, f),
                 Self::Handle(handle) => write!(f, "{handle}"),
-                Self::Process(process) => write!(f, "{}", **process),
+                Self::Process(process) => write!(f, "{process}"),
                 Self::Comma(operand) => {
                     pending.push(Piece::Value(operand.first.clone()));
                     match &operand.first {

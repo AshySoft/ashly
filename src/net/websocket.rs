@@ -44,7 +44,7 @@ struct Message {
 
 impl Drop for Websocket {
     fn drop(&mut self) {
-        if self.connection.secured.is_none()
+        if self.connection.secured.get().is_none()
             && let Ok(frame) = self.goodbye()
         {
             let _ = self.connection.send(&[&frame], &Wait::goodbye());

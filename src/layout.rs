@@ -1,9 +1,11 @@
 use std::alloc::{self, Layout};
 use std::cell::{Cell, RefCell, UnsafeCell};
+use std::ffi::OsStr;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::marker::PhantomData;
 use std::mem::{self, ManuallyDrop, offset_of};
 use std::ops::{Deref, DerefMut};
+use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::{slice, str, vec};
 
@@ -35,8 +37,11 @@ pub(crate) enum Kind {
     Tag,
     Type,
     Constructor,
+    Storage,
     Branch,
+    Leaf,
     ByteBranch,
+    ByteLeaf,
     Records,
     Methods,
     Index,
@@ -79,7 +84,7 @@ thread_local! {
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
 pub(crate) struct Site {
-    version: (u64, u64),
+    version: [u64; 2],
     kinds: [u64; SITE_KINDS],
     function: Option<NonNull<Header>>,
 }
@@ -105,6 +110,9 @@ pub(crate) struct Writing<'a> {
     words: &'a mut Words,
     held: String,
 }
+
+#[repr(transparent)]
+pub(crate) struct Filename(Array<u8>);
 
 #[derive(Clone, Copy, Default)]
 #[repr(u8)]
@@ -277,6 +285,12 @@ impl<T: Heap> Counted<T> {
         Self::unique(this).then(|| unsafe { slice::from_raw_parts_mut(at.as_ptr(), parts) })
     }
 
+    pub(crate) fn bytes_mut(this: &mut Self) -> Option<&mut [u8]> {
+        const { assert!(!T::TEXT, "an object's text is never written in place") };
+        let (.., at, bytes) = this.regions();
+        Self::unique(this).then(|| unsafe { slice::from_raw_parts_mut(at.as_ptr(), bytes) })
+    }
+
     pub(crate) fn copy(this: &Self) -> Self
     where
         T: Clone,
@@ -432,7 +446,7 @@ pub(crate) fn listed<T: Heap>(list: List) -> Vec<Counted<T>> {
 impl Site {
     pub(crate) fn chosen(
         &self,
-        version: (u64, u64),
+        version: [u64; 2],
         sits: impl FnOnce(&[u64; SITE_KINDS]) -> bool,
     ) -> Option<Counted<Function>> {
         if self.version != version || !sits(&self.kinds) {
@@ -441,8 +455,8 @@ impl Site {
         self.function.map(|function| unsafe { Counted::shared(function) })
     }
 
-    pub(crate) fn note(&mut self, version: (u64, u64), kinds: [u64; SITE_KINDS], function: &Counted<Function>) {
-        *self = Self { version, kinds, function: Some(function.object) };
+    pub(crate) fn of(version: [u64; 2], kinds: [u64; SITE_KINDS], function: &Counted<Function>) -> Self {
+        Self { version, kinds, function: Some(function.object) }
     }
 }
 
@@ -643,6 +657,20 @@ impl Drop for Writing<'_> {
     }
 }
 
+impl From<PathBuf> for Filename {
+    fn from(path: PathBuf) -> Self {
+        Self(Array::from(path.into_os_string().into_encoded_bytes()))
+    }
+}
+
+impl Deref for Filename {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        Path::new(unsafe { OsStr::from_encoded_bytes_unchecked(&self.0) })
+    }
+}
+
 impl<T> Maybe<T> {
     pub(crate) fn get(&self) -> Option<&T> {
         match self {
@@ -801,13 +829,20 @@ impl<T: ?Sized> Drop for RefMut<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::Cell;
 
-    use super::{Counted, Kind, List, STUCK, Site, listed};
+    use super::{Counted, Heap, Kind, List, STUCK, Site, listed};
+    use crate::net::Handle;
+    use crate::readers::Reader;
+    use crate::tests::interpreter;
     use crate::value::{Function, Symbol, Value};
 
-    fn cell(value: Value) -> Counted<RefCell<Value>> {
-        Counted::new(RefCell::new(value))
+    fn cell(value: Value) -> Counted<Cell<Value>> {
+        Counted::new(Cell::new(value))
+    }
+
+    fn word<T: Heap>(object: &Counted<T>, at: usize) -> usize {
+        unsafe { object.object.cast::<u8>().add(at).cast::<usize>().read() }
     }
 
     #[test]
@@ -836,7 +871,7 @@ mod tests {
 
     #[test]
     fn an_object_in_a_list_leaves_it_as_it_is_freed_however_it_is_freed() {
-        let held = || listed::<RefCell<Value>>(List::Candidates).len();
+        let held = || listed::<Cell<Value>>(List::Candidates).len();
         let (before, first, second) = (held(), cell(Value::Empty), cell(Value::Empty));
         for listed in [&first, &second, &first] {
             Counted::list(listed, List::Candidates);
@@ -850,15 +885,73 @@ mod tests {
     }
 
     #[test]
+    fn an_object_in_a_list_lends_itself_to_no_writer_so_a_write_copies_it() {
+        #[derive(Clone)]
+        struct Packed;
+        impl Heap for Packed {
+            const KIND: Kind = Kind::Record;
+            const BYTES: bool = true;
+            type Part = Value;
+        }
+        let mut packed = Counted::made(Packed, [Value::Integer(1)], &[2]);
+        Counted::list(&packed, List::Noted);
+        assert!(Counted::get_mut(&mut packed).is_none() && Counted::parts_mut(&mut packed).is_none());
+        assert!(Counted::bytes_mut(&mut packed).is_none());
+        let listed = Counted::as_ptr(&packed);
+        Counted::make_mut(&mut packed);
+        assert_ne!(Counted::as_ptr(&packed), listed);
+        assert!(Counted::bytes_mut(&mut packed).is_some_and(|bytes| *bytes == [2]));
+    }
+
+    #[test]
     fn a_site_holds_its_function_uncounted_and_hands_it_back_only_at_the_version_it_noted() {
         let function = Counted::new(Function::object(Symbol::fresh("f"), 0));
-        let mut site = Site::default();
-        site.note((1, 2), [3; 4], &function);
+        let site = Site::of([1, 2], [3; 4], &function);
         assert_eq!(Counted::count(&function), 1);
-        assert!(site.chosen((1, 3), |_| true).is_none());
-        assert!(site.chosen((1, 2), |kinds| *kinds != [3; 4]).is_none());
-        let chosen = site.chosen((1, 2), |kinds| *kinds == [3; 4]).expect("the noted function");
+        assert!(site.chosen([1, 3], |_| true).is_none());
+        assert!(site.chosen([1, 2], |kinds| *kinds != [3; 4]).is_none());
+        let chosen = site.chosen([1, 2], |kinds| *kinds == [3; 4]).expect("the noted function");
         assert!(Counted::ptr_eq(&chosen, &function));
         assert_eq!(Counted::count(&function), 2);
+    }
+
+    #[test]
+    fn a_string_is_its_header_version_fields_length_capacity_and_a_pointer_to_bytes_of_their_own() {
+        let text = "a".repeat(80);
+        let Value::String(_, string) = Value::string(text.clone()) else { panic!("a string") };
+        let [records, versions, length, capacity, bytes, index] = [8, 16, 24, 32, 40, 48].map(|at| word(&string, at));
+        assert_eq!((records, versions, length, index), (0, 0, 80, 0));
+        assert!(capacity >= 80);
+        assert_eq!(unsafe { std::slice::from_raw_parts(bytes as *const u8, length) }, text.as_bytes());
+    }
+
+    #[test]
+    fn a_strings_index_is_one_object_of_its_count_and_the_place_of_every_64th_character_made_at_its_first_read() {
+        let Value::String(stamp, string) = Value::string("\u{e9}".repeat(130)) else { panic!("a string") };
+        assert_eq!(word(&string, 48), 0);
+        assert_eq!(string.places(stamp).start(129), Some(258));
+        let index = std::ptr::with_exposed_provenance::<u8>(word(&string, 48));
+        let [count, marked, first, second] = [16, 24, 32, 40].map(|at| unsafe { index.add(at).cast::<usize>().read() });
+        assert_eq!((unsafe { index.read() }, count, marked, first, second), (Kind::Index as u8, 130, 2, 128, 256));
+    }
+
+    #[test]
+    fn a_handle_holds_its_name_inline_after_its_fields() {
+        let Value::Handle(handle) = Handle::reader("lines", Reader::Lines(Box::default())) else { panic!("a handle") };
+        let after = Counted::as_ptr(&handle).addr() + size_of::<Handle>();
+        assert_eq!((Counted::spelling(&handle), Counted::bytes(&handle).as_ptr().addr()), ("lines", after));
+    }
+
+    #[test]
+    fn a_record_holds_its_counts_its_type_and_then_its_values_and_packed_bytes_inline() {
+        let text = "(record point x (y :int32)) (point :x 'named :y 7)";
+        let Value::Record(record) = interpreter().load(text).unwrap().into_value() else { panic!("a record") };
+        let counts = unsafe { record.object.cast::<u8>().add(8).cast::<[u32; 2]>().read() };
+        assert_eq!(counts, [1, 4]);
+        assert_eq!(word(&record, 16), record.made_as.object.as_ptr().addr());
+        assert!(matches!(&record.values()[0], Value::Symbol(name) if name.name() == "named"));
+        assert_eq!(record.values().as_ptr().addr(), record.object.as_ptr().addr() + 24);
+        assert_eq!(record.packed().as_ptr().addr(), record.object.as_ptr().addr() + 40);
+        assert_eq!(record.packed(), 7_i32.to_le_bytes());
     }
 }

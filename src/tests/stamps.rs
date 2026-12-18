@@ -265,6 +265,20 @@ fn a_change_of_one_element_key_or_end_of_a_value_something_else_holds_is_made_in
 }
 
 #[test]
+fn a_string_a_host_reads_is_lent_while_read_so_appending_to_it_meanwhile_copies_it() {
+    let mut interpreter = interpreter();
+    let held = interpreter.load("(const held \"some text\") held").unwrap();
+    let Value::String(_, string) = held.value() else { panic!("a string") };
+    let at = Counted::as_ptr(string).addr();
+    let read = held.as_str().unwrap();
+    let append = "(let ((v held)) (append v \" and more\"))";
+    assert_ne!(address(interpreter.load(append)), at);
+    assert_eq!(&*read, "some text");
+    drop(read);
+    assert_eq!(address(interpreter.load(append)), at, "a string read no longer is changed in place");
+}
+
+#[test]
 fn a_change_of_many_elements_or_keys_of_a_value_something_else_holds_copies_it() {
     for (value, change) in [
         ("{:a 1}", "(with v {:b 2 :c 3})"),

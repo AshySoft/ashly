@@ -9,7 +9,7 @@ use num_bigint::Sign;
 use crate::Interpreter;
 use crate::analyzer::items;
 use crate::builtins::type_value;
-use crate::code::{Code, Env, Upvalue};
+use crate::code::{Code, Env, Upvalue, read_cell};
 use crate::embedding::HostValue;
 use crate::error::{Error, Position, framed, home, is_core};
 use crate::host::Defined;
@@ -460,7 +460,7 @@ impl Interpreter {
         let upvalues = env.map_or(&[][..], Counted::parts);
         for (name, upvalue) in code.captured.iter().zip(upvalues) {
             if let (Some(name), Upvalue::Cell(cell)) = (name, upvalue) {
-                entries.push(part(self.written_in(home, &Value::Symbol(name.clone())), cell.borrow().clone()));
+                entries.push(part(self.written_in(home, &Value::Symbol(name.clone())), read_cell(cell)));
             }
         }
         entries

@@ -71,7 +71,6 @@ pub(crate) enum Written {
 #[repr(C)]
 pub struct Record {
     pub(crate) made_as: Counted<Type>,
-    pub(crate) bytes: Array<u8>,
 }
 
 const HELD: &str = "a record no other value holds";
@@ -91,6 +90,7 @@ impl Eq for Counted<Type> {}
 
 impl Heap for Record {
     const KIND: Kind = Kind::Record;
+    const BYTES: bool = true;
     type Part = Value;
 
     fn freeing(&mut self, values: &mut [Value]) {
@@ -289,7 +289,7 @@ impl Written {
         match self {
             Self::Value(..) => {}
             Self::Number(at, bytes, length) => write(*at, &bytes[..*length]),
-            Self::Record(at, record) => write(*at, &record.bytes),
+            Self::Record(at, record) => write(*at, record.packed()),
             Self::Many(at, vector) => {
                 let mut at = *at;
                 for chunk in vector.chunks() {
@@ -316,19 +316,11 @@ impl Record {
 
     fn empty(made_as: &Counted<Type>) -> Counted<Self> {
         let values = iter::repeat_n(Value::Empty, made_as.values);
-        Counted::made(
-            Self { made_as: Counted::clone(made_as), bytes: Array::from(vec![0; made_as.bytes]) },
-            values,
-            &[],
-        )
+        Counted::made(Self { made_as: Counted::clone(made_as) }, values, &vec![0; made_as.bytes])
     }
 
     pub(crate) fn of_bytes(made_as: &Counted<Type>, bytes: &[u8]) -> Counted<Self> {
-        Counted::made(
-            Self { made_as: Counted::clone(made_as), bytes: Array::from(bytes[..made_as.bytes].to_vec()) },
-            [],
-            &[],
-        )
+        Counted::made(Self { made_as: Counted::clone(made_as) }, [], &bytes[..made_as.bytes])
     }
 
     pub(crate) fn has(&self, field: &Value) -> bool {
@@ -345,15 +337,19 @@ impl Counted<Record> {
         Counted::parts(self)
     }
 
+    pub(crate) fn packed(&self) -> &[u8] {
+        Counted::bytes(self)
+    }
+
     pub(crate) fn write(&mut self, written: Written) {
         Counted::unshare(self);
         match written {
             Written::Value(at, value) => Counted::parts_mut(self).expect(HELD)[at] = value,
             Written::Number(at, bytes, length) => {
-                put_number(&mut Counted::get_mut(self).expect(HELD).bytes[at..], bytes, length);
+                put_number(&mut Counted::bytes_mut(self).expect(HELD)[at..], bytes, length);
             }
             packed => {
-                let into = &mut Counted::get_mut(self).expect(HELD).bytes;
+                let into = Counted::bytes_mut(self).expect(HELD);
                 packed.each(|at, bytes| into[at..at + bytes.len()].copy_from_slice(bytes));
             }
         }
@@ -362,8 +358,8 @@ impl Counted<Record> {
     fn read(&self, spot: &Spot) -> Cow<'_, Value> {
         match spot {
             Spot::Value(at, _) => Cow::Borrowed(&self.values()[*at]),
-            Spot::One(item, at) => Cow::Owned(item.read(&self.bytes[*at..])),
-            Spot::Many(item, at, count, _) => Cow::Owned(gathered(item, &self.bytes[*at..], *count)),
+            Spot::One(item, at) => Cow::Owned(item.read(&self.packed()[*at..])),
+            Spot::Many(item, at, count, _) => Cow::Owned(gathered(item, &self.packed()[*at..], *count)),
         }
     }
 
@@ -376,7 +372,7 @@ impl Counted<Record> {
 
     pub(crate) fn get(&self, field: &Value) -> Result<Value, Fault> {
         match self.made_as.spot(field) {
-            Some(&Spot::One(Item::Number(element), at)) => Ok(element.read(&self.bytes[at..])),
+            Some(&Spot::One(Item::Number(element), at)) => Ok(element.read(&self.packed()[at..])),
             Some(spot) => Ok(self.read(spot).into_owned()),
             None => Err(Fault::NoKey(culprit(field))),
         }
@@ -392,7 +388,7 @@ impl Counted<Record> {
     }
 
     pub(crate) fn is_alike(&self, other: &Self) -> bool {
-        self.is_a(&other.made_as) && *self.bytes == *other.bytes
+        self.is_a(&other.made_as) && self.packed() == other.packed()
     }
 }
 
@@ -478,7 +474,7 @@ impl Counted<Constructor> {
         Counted::ptr_eq(&held.made_as, &others.made_as)
             && Counted::parts(self) == Counted::parts(other)
             && self.required == other.required
-            && *held.bytes == *others.bytes
+            && held.packed() == others.packed()
             && held.values().iter().zip(others.values()).all(|(left, right)| identical(left, right))
     }
 
@@ -556,7 +552,7 @@ pub(crate) fn put_field(
     if let Some(&Spot::One(Item::Number(element), at)) = record.made_as.spot(field) {
         let bytes = element.write(value)?;
         Counted::unshare(record);
-        put_number(&mut Counted::get_mut(record).expect(HELD).bytes[at..], bytes, element.bytes());
+        put_number(&mut Counted::bytes_mut(record).expect(HELD)[at..], bytes, element.bytes());
         return Ok(());
     }
     let written = record.made_as.written(field, value, symbols)?;

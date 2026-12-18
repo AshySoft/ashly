@@ -13,7 +13,7 @@ use crate::calls::{self, Child, Pipe, Started};
 use crate::encodings::text;
 use crate::error::Fault;
 use crate::grants::Reach;
-use crate::layout::{Counted, Heap, Kind, Lent, Maybe, RefMut, Words};
+use crate::layout::{Counted, Heap, Kind, Lent, Maybe, RefMut};
 use crate::made::{Made, made};
 use crate::outside::{named, path_of, shown};
 use crate::printer::culprit;
@@ -54,13 +54,14 @@ impl Program {
 #[repr(C)]
 pub struct Process {
     id: u32,
-    program: Words,
-    open: Lent<Option<Running>>,
+    open: Lent<Maybe<Running>>,
     relay: Lent<Maybe<Relay>>,
 }
 
 impl Heap for Process {
     const KIND: Kind = Kind::Process;
+    const BYTES: bool = true;
+    const TEXT: bool = true;
     type Part = ();
 }
 
@@ -112,10 +113,10 @@ enum Feed<'a> {
     Source(Counted<Process>),
 }
 
-impl fmt::Display for Process {
+impl fmt::Display for Counted<Process> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let closed = if self.open.try_borrow().is_some_and(|open| open.is_none()) { "closed " } else { "" };
-        write!(f, "#[{closed}process {} {}]", self.id, self.program)
+        let closed = if self.open.try_borrow().is_some_and(|open| open.get().is_none()) { "closed " } else { "" };
+        write!(f, "#[{closed}process {} {}]", self.id, Self::spelling(self))
     }
 }
 
@@ -133,14 +134,14 @@ pub(crate) fn compute(
             let process = start(command, input, directory, environment, reach)?;
             let (status, output) = finished(&process, stop, say)?;
             if status != 0 {
-                return Err(Fault::ExitedWith(process.program.to_string(), status));
+                return Err(Fault::ExitedWith(Counted::spelling(&process).to_owned(), status));
             }
             text(output)
         }
         (Program::Start, [command, input, directory, environment]) => {
             let started = start(command, input, directory, environment, reach)?;
             made(Made::Process);
-            Ok(Value::Process(Counted::new(started)))
+            Ok(Value::Process(started))
         }
         (Program::Line, [process, end]) => line(process, end, stop, say),
         (Program::Write, [process, data]) => write(process, data, stop, say).map(|()| data.clone()),
@@ -169,7 +170,7 @@ fn start(
     directory: &Value,
     environment: &Value,
     reach: &Reach,
-) -> Result<Process, Fault> {
+) -> Result<Counted<Process>, Fault> {
     let mut words = words(command)?;
     let directory = match directory {
         Value::False => None,
@@ -204,7 +205,7 @@ fn start(
         Ok(started) => started,
         Err(error) => {
             if let (Feed::Source(source), Some(unread)) = (&feed, fed) {
-                source.open.borrow_mut().as_mut().expect("a process piped from is open").output =
+                source.open.borrow_mut().get_mut().expect("a process piped from is open").output =
                     Output::Unread(unread);
             }
             return Err(cannot(error));
@@ -228,8 +229,9 @@ fn start(
         (_, None) => unreachable!("a program fed by no process has an input of its own"),
     };
     let running = Running { child, input, output: Output::Unread(output), errors: Reader::of(errors), source };
-    let (id, program) = (running.child.id(), Words::from(program));
-    Ok(Process { id, program, open: Lent::new(Some(running)), relay: Lent::new(Maybe::Nothing) })
+    let process =
+        Process { id: running.child.id(), open: Lent::new(Maybe::Just(running)), relay: Lent::new(Maybe::Nothing) };
+    Ok(Counted::made(process, [], program.as_bytes()))
 }
 
 fn words(command: &Value) -> Result<Vec<OsString>, Fault> {
@@ -272,7 +274,7 @@ fn variables(table: &Table) -> Result<Vec<(OsString, OsString)>, Fault> {
 
 fn piped(source: &Process, value: &Value) -> Result<Pipe, Fault> {
     let mut open = source.open.borrow_mut();
-    let Some(running) = open.as_mut() else { return Err(Fault::Closed(culprit(value))) };
+    let Some(running) = open.get_mut() else { return Err(Fault::Closed(culprit(value))) };
     match mem::replace(&mut running.output, Output::Piped) {
         Output::Unread(output) => Ok(output),
         Output::Piped => Err(Fault::OutputPiped(culprit(value))),
@@ -283,7 +285,7 @@ fn piped(source: &Process, value: &Value) -> Result<Pipe, Fault> {
     }
 }
 
-fn process_of(value: &Value) -> Result<&Process, Fault> {
+fn process_of(value: &Value) -> Result<&Counted<Process>, Fault> {
     match value {
         Value::Process(process) => Ok(process),
         other => Err(Fault::NotA(culprit(":process"), culprit(other))),
@@ -292,7 +294,7 @@ fn process_of(value: &Value) -> Result<&Process, Fault> {
 
 fn running(value: &Value) -> Result<RefMut<'_, Running>, Fault> {
     let open = process_of(value)?.open.borrow_mut();
-    RefMut::filter_map(open, Option::as_mut).map_err(|_| Fault::Closed(culprit(value)))
+    RefMut::filter_map(open, Maybe::get_mut).map_err(|_| Fault::Closed(culprit(value)))
 }
 
 fn stopped(stop: &AtomicBool) -> Result<(), Fault> {
@@ -300,7 +302,7 @@ fn stopped(stop: &AtomicBool) -> Result<(), Fault> {
 }
 
 fn round(
-    process: &Process,
+    process: &Counted<Process>,
     running: &mut Running,
     reading: bool,
     within: Duration,
@@ -308,11 +310,11 @@ fn round(
     say: &mut Say<'_>,
 ) -> Result<io::Result<()>, Fault> {
     let feeders: Vec<Counted<Process>> =
-        iter::successors(running.source.clone(), |feeder| feeder.open.borrow().as_ref()?.source.clone()).collect();
+        iter::successors(running.source.clone(), |feeder| feeder.open.borrow().get()?.source.clone()).collect();
     let mut fed: Vec<RefMut<'_, Running>> =
-        feeders.iter().filter_map(|feeder| RefMut::filter_map(feeder.open.borrow_mut(), Option::as_mut).ok()).collect();
+        feeders.iter().filter_map(|feeder| RefMut::filter_map(feeder.open.borrow_mut(), Maybe::get_mut).ok()).collect();
     let mut relays: Vec<RefMut<'_, Maybe<Relay>>> =
-        iter::once(process).chain(feeders.iter().map(|feeder| &**feeder)).map(|each| each.relay.borrow_mut()).collect();
+        iter::once(process).chain(&feeders).map(|each| each.relay.borrow_mut()).collect();
     let relaying = relays.iter().filter_map(|relay| {
         let Relay { from, into } = relay.get()?;
         if into.owed.is_empty() { from.get() } else { into.waiting() }
@@ -339,9 +341,9 @@ fn round(
     Ok(waited.and(served))
 }
 
-fn finished(process: &Process, stop: &AtomicBool, say: &mut Say<'_>) -> Result<(i64, Vec<u8>), Fault> {
+fn finished(process: &Counted<Process>, stop: &AtomicBool, say: &mut Say<'_>) -> Result<(i64, Vec<u8>), Fault> {
     let mut open = process.open.borrow_mut();
-    let running = open.as_mut().expect("a process is waited for while open");
+    let running = open.get_mut().expect("a process is waited for while open");
     running.input.end();
     running.output.begin();
     let failed = |error| cannot_read(process, error);
@@ -362,7 +364,7 @@ fn finished(process: &Process, stop: &AtomicBool, say: &mut Say<'_>) -> Result<(
     Ok((status, rest))
 }
 
-fn cannot_read(process: &Process, error: io::Error) -> Fault {
+fn cannot_read(process: &Counted<Process>, error: io::Error) -> Fault {
     Fault::Program(format!("cannot read {process}"), error)
 }
 
@@ -577,21 +579,31 @@ mod tests {
     use crate::grants::Grants;
     use crate::layout::Counted;
 
-    #[test]
-    fn output_a_feeder_wrote_reaches_the_program_it_feeds_whether_the_feeder_is_waited_for_or_killed() {
+    fn sorting(input: &Value) -> Counted<Process> {
         let mut reach = Reach::new();
         reach.set(&Grants::everything());
-        let (sort, stop) = (Value::list(&[Value::string("sort")]), AtomicBool::new(false));
-        let started = |input: &Value| start(&sort, input, &Value::False, &Value::False, &reach).unwrap();
+        start(&Value::list(&[Value::string("sort")]), input, &Value::False, &Value::False, &reach).unwrap()
+    }
+
+    #[test]
+    fn a_process_holds_its_programs_name_inline_after_its_fields() {
+        let process = sorting(&Value::string(""));
+        let after = Counted::as_ptr(&process).addr() + size_of::<Process>();
+        assert_eq!((Counted::spelling(&process), Counted::bytes(&process).as_ptr().addr()), ("sort", after));
+    }
+
+    #[test]
+    fn output_a_feeder_wrote_reaches_the_program_it_feeds_whether_the_feeder_is_waited_for_or_killed() {
+        let stop = AtomicBool::new(false);
         let sorted = if cfg!(windows) { &b"apple\r\nbanana\r\n"[..] } else { b"apple\nbanana\n" };
-        let endings: [fn(&Process, &AtomicBool); 2] = [
+        let endings: [fn(&Counted<Process>, &AtomicBool); 2] = [
             |feeder, stop| drop(finished(feeder, stop, &mut |_| Ok(())).unwrap()),
             |feeder, _| drop(feeder.open.borrow_mut().take()),
         ];
         for end in endings {
-            let feeder = Counted::new(started(&Value::string("banana\napple\n")));
-            let fed = started(&Value::Process(Counted::clone(&feeder)));
-            while feeder.open.borrow_mut().as_mut().unwrap().child.status().unwrap().is_none() {
+            let feeder = sorting(&Value::string("banana\napple\n"));
+            let fed = sorting(&Value::Process(Counted::clone(&feeder)));
+            while feeder.open.borrow_mut().get_mut().unwrap().child.status().unwrap().is_none() {
                 thread::sleep(Duration::from_millis(1));
             }
             end(&feeder, &stop);

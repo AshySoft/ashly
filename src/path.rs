@@ -50,7 +50,7 @@ fn owned<'a>(value: Value, steps: &mut impl Iterator<Item = (usize, &'a Value)>)
         let failed = |kind| (step, kind);
         let next = match place {
             Place::Held(Value::Record(record)) => {
-                field(&record.made_as, record.values(), &record.bytes, 0, (step, key), steps)?
+                field(&record.made_as, record.values(), record.packed(), 0, (step, key), steps)?
             }
             Place::Packed(Item::Record(made_as), bytes, start) => {
                 field(&made_as, &[], &bytes, start, (step, key), steps)?

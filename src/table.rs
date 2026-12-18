@@ -3,7 +3,6 @@
     reason = "a table's own code goes over its entries, and built-ins step through them by stepping"
 )]
 
-use std::rc::Rc;
 use std::{mem, slice};
 
 use num_bigint::Sign;
@@ -11,7 +10,7 @@ use num_bigint::Sign;
 use crate::builtins::equal_atoms;
 use crate::error::{Fault, Position};
 use crate::hash::{self, mix};
-use crate::layout::{self, Maybe};
+use crate::layout::{Array, Counted, Heap, Kind, Maybe};
 use crate::numbers::exact;
 use crate::printer::culprit;
 use crate::value::{Pending, Value, dismantle, set_aside_pair};
@@ -30,7 +29,7 @@ pub struct Table {
 #[derive(Clone)]
 #[repr(u8)]
 pub(crate) enum Body {
-    Flat(layout::Array<Pair>),
+    Flat(Array<Pair>),
     Ordered(Ordered),
 }
 
@@ -44,14 +43,14 @@ pub(crate) struct Pair {
 #[derive(Clone)]
 #[repr(C)]
 pub(crate) struct Ordered {
-    array: Rc<Array>,
+    storage: Counted<Storage>,
     delta: Option<Box<Delta>>,
 }
 
 #[derive(Clone, Default)]
 #[repr(C)]
-pub(crate) struct Array {
-    entries: layout::Array<Entry>,
+pub(crate) struct Storage {
+    entries: Array<Entry>,
     index: Index,
     length: usize,
     added: u64,
@@ -60,7 +59,7 @@ pub(crate) struct Array {
 #[derive(Clone)]
 #[repr(C)]
 pub(crate) struct Entry {
-    pair: Option<(Value, Value)>,
+    pair: Pair,
     hash: u64,
     order: u64,
 }
@@ -68,15 +67,15 @@ pub(crate) struct Entry {
 #[derive(Clone)]
 #[repr(C)]
 struct Delta {
-    changes: Array,
+    changes: Storage,
     length: usize,
 }
 
 #[derive(Clone)]
 #[repr(u8)]
 enum Index {
-    Narrow(layout::Array<u32>),
-    Wide(layout::Array<u64>),
+    Narrow(Array<u32>),
+    Wide(Array<u64>),
 }
 
 enum Change<'a> {
@@ -94,7 +93,7 @@ pub(crate) enum Order {
 
 pub(crate) enum Entries<'a> {
     Flat(slice::Iter<'a, Pair>),
-    Array(slice::Iter<'a, Entry>),
+    Storage(slice::Iter<'a, Entry>),
     Delta { ordered: &'a Ordered, at: usize, added: usize },
 }
 
@@ -111,21 +110,36 @@ thread_local! {
     static NARROWEST: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
 }
 
+impl Heap for Storage {
+    const KIND: Kind = Kind::Storage;
+    type Part = ();
+}
+
 impl Default for Body {
     fn default() -> Self {
-        Self::Flat(layout::Array::new())
+        Self::Flat(Array::new())
     }
 }
 
 impl Default for Index {
     fn default() -> Self {
-        Self::Narrow(layout::Array::new())
+        Self::Narrow(Array::new())
     }
 }
 
 impl Pair {
     fn of((key, value): (&Value, &Value)) -> Self {
         Self { key: key.clone(), value: value.clone() }
+    }
+
+    fn held(&self) -> Option<(&Value, &Value)> {
+        (!matches!(self.key, Value::Gone)).then_some((&self.key, &self.value))
+    }
+
+    fn take(&mut self) -> Option<(Value, Value)> {
+        let key = mem::replace(&mut self.key, Value::Gone);
+        let value = mem::replace(&mut self.value, Value::Empty);
+        (!matches!(key, Value::Gone)).then_some((key, value))
     }
 }
 
@@ -159,7 +173,7 @@ impl Table {
     }
 
     pub(crate) fn sized(length: usize) -> Self {
-        Self { position: Maybe::Nothing, body: Body::Flat(layout::Array::with_capacity(length.min(MOST_FLAT))) }
+        Self { position: Maybe::Nothing, body: Body::Flat(Array::with_capacity(length.min(MOST_FLAT))) }
     }
 
     pub(crate) fn copied(&self, room: usize) -> Self {
@@ -167,7 +181,7 @@ impl Table {
             Body::Flat(pairs) => {
                 let mut copy = Vec::with_capacity((pairs.len() + room).min(MOST_FLAT));
                 copy.extend_from_slice(pairs);
-                Body::Flat(layout::Array::from(copy))
+                Body::Flat(Array::from(copy))
             }
             Body::Ordered(ordered) => Body::Ordered(ordered.clone()),
         };
@@ -292,7 +306,7 @@ impl Table {
             (Body::Ordered(ordered), Order::Flat(at)) => {
                 let mut pairs: Vec<Pair> = ordered.entries().map(Pair::of).collect();
                 pairs.insert(at, Pair { key, value });
-                self.body = Body::Flat(layout::Array::from(pairs));
+                self.body = Body::Flat(Array::from(pairs));
             }
             (Body::Flat(_), Order::Added(_)) => {
                 unreachable!("a table records nothing as ordered before it grows past its flat size")
@@ -388,7 +402,7 @@ impl<'a> Iterator for Entries<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         match self {
             Self::Flat(pairs) => pairs.next().map(|Pair { key, value }| (key, value)),
-            Self::Array(entries) => entries.find_map(|entry| entry.pair.as_ref()).map(|(key, value)| (key, value)),
+            Self::Storage(entries) => entries.find_map(|entry| entry.pair.held()),
             Self::Delta { ordered, at, added } => {
                 let (next, later, key, value) = ordered.step(*at, *added)?;
                 (*at, *added) = (next, later);
@@ -400,17 +414,17 @@ impl<'a> Iterator for Entries<'a> {
 
 impl Ordered {
     #[inline(never)]
-    fn of(pairs: layout::Array<Pair>) -> Self {
-        let mut array = Array::with_room(pairs.len() + 1);
-        for Pair { key, value } in pairs {
-            let (hash, order) = (key_hash(&key), array.next());
-            array.push(Entry { pair: Some((key, value)), hash, order });
+    fn of(pairs: Array<Pair>) -> Self {
+        let mut storage = Storage::with_room(pairs.len() + 1);
+        for pair in pairs {
+            let (hash, order) = (key_hash(&pair.key), storage.next());
+            storage.push(Entry { pair, hash, order });
         }
-        Self { array: Rc::new(array), delta: None }
+        Self { storage: Counted::new(storage), delta: None }
     }
 
-    pub(crate) fn array(&self) -> &Rc<Array> {
-        &self.array
+    pub(crate) fn storage(&self) -> &Counted<Storage> {
+        &self.storage
     }
 
     pub(crate) fn changed(&self) -> impl Iterator<Item = &Value> {
@@ -418,7 +432,7 @@ impl Ordered {
     }
 
     fn length(&self) -> usize {
-        self.delta.as_ref().map_or(self.array.length, |delta| delta.length)
+        self.delta.as_ref().map_or(self.storage.length, |delta| delta.length)
     }
 
     #[inline(never)]
@@ -431,12 +445,12 @@ impl Ordered {
                 Change::Removed => None,
             };
         }
-        self.array.value(key, hash)
+        self.storage.value(key, hash)
     }
 
     #[inline(never)]
     fn held(&self, key: &Value, hash: u64) -> Option<(&Value, &Value, u64)> {
-        let based = || self.array.find(key, hash).map(|at| self.array.held(at));
+        let based = || self.storage.find(key, hash).map(|at| self.storage.held(at));
         match self.delta.as_ref().and_then(|delta| delta.change(key, hash)) {
             None => based(),
             Some(Change::Replaced(value)) => based().map(|(key, _, order)| (key, value, order)),
@@ -445,21 +459,21 @@ impl Ordered {
         }
     }
 
-    fn own(&mut self) -> Option<&mut Array> {
-        let array = Rc::get_mut(&mut self.array)?;
+    fn own(&mut self) -> Option<&mut Storage> {
+        let storage = Counted::get_mut(&mut self.storage)?;
         if let Some(delta) = self.delta.take() {
-            array.merge(*delta);
+            storage.merge(*delta);
         }
-        Some(array)
+        Some(storage)
     }
 
-    fn delta(&mut self) -> (&Array, &mut Delta) {
-        let delta = self.delta.get_or_insert_with(|| Delta::over(&self.array));
-        (&self.array, delta)
+    fn delta(&mut self) -> (&Storage, &mut Delta) {
+        let delta = self.delta.get_or_insert_with(|| Delta::over(&self.storage));
+        (&self.storage, delta)
     }
 
     fn settle(&mut self) {
-        if self.delta.as_ref().is_some_and(|delta| delta.changes.length > most_changes(self.array.length)) {
+        if self.delta.as_ref().is_some_and(|delta| delta.changes.length > most_changes(self.storage.length)) {
             self.copy_whole(0);
         }
     }
@@ -470,60 +484,60 @@ impl Ordered {
             return;
         }
         let held = self.delta.as_ref().map_or(0, |delta| delta.changes.length);
-        if held + changes > most_changes(self.array.length) {
+        if held + changes > most_changes(self.storage.length) {
             self.copy_whole(changes);
         }
     }
 
     fn copy_whole(&mut self, room: usize) {
-        let mut whole = Array::clone(&self.array);
+        let mut whole = Storage::clone(&self.storage);
         whole.entries.edit().reserve(room);
         if let Some(delta) = self.delta.take() {
             whole.merge(*delta);
         }
-        self.array = Rc::new(whole);
+        self.storage = Counted::new(whole);
     }
 
     #[inline(never)]
     fn put(&mut self, key: Value, value: Value) {
-        if let Some(array) = self.own() {
-            return array.put(key, value);
+        if let Some(storage) = self.own() {
+            return storage.put(key, value);
         }
         let hash = key_hash(&key);
-        let (array, delta) = self.delta();
-        delta.put(array, key, value, hash);
+        let (storage, delta) = self.delta();
+        delta.put(storage, key, value, hash);
         self.settle();
     }
 
     #[inline(never)]
     fn remove(&mut self, key: &Value) {
-        if let Some(array) = self.own() {
-            return array.remove(key);
+        if let Some(storage) = self.own() {
+            return storage.remove(key);
         }
         let hash = key_hash(key);
-        if self.delta.is_none() && self.array.find(key, hash).is_none() {
+        if self.delta.is_none() && self.storage.find(key, hash).is_none() {
             return;
         }
-        let (array, delta) = self.delta();
-        delta.remove(array, key, hash);
+        let (storage, delta) = self.delta();
+        delta.remove(storage, key, hash);
         self.settle();
     }
 
     #[inline(never)]
     fn restore(&mut self, key: Value, value: Value, order: u64) {
         let hash = key_hash(&key);
-        if let Some(array) = self.own() {
-            return array.restore(key, value, hash, order);
+        if let Some(storage) = self.own() {
+            return storage.restore(key, value, hash, order);
         }
-        let (array, delta) = self.delta();
-        delta.restore(array, (key, value), hash, order);
+        let (storage, delta) = self.delta();
+        delta.restore(storage, Pair { key, value }, hash, order);
         self.settle();
     }
 
     #[inline(never)]
     fn exchange(&mut self, key: &Value, value: Value) -> Option<Value> {
-        if let Some(array) = self.own() {
-            return array.exchange(key, value);
+        if let Some(storage) = self.own() {
+            return storage.exchange(key, value);
         }
         let old = self.value(key, key_hash(key))?.clone();
         self.put(key.clone(), value);
@@ -531,8 +545,8 @@ impl Ordered {
     }
 
     fn retain(&mut self, mut kept: impl FnMut(&Value) -> bool) {
-        if let Some(array) = self.own() {
-            return array.retain(kept);
+        if let Some(storage) = self.own() {
+            return storage.retain(kept);
         }
         let dropped: Vec<Value> = self.entries().filter(|(key, _)| !kept(key)).map(|(key, _)| key.clone()).collect();
         self.prepare(dropped.len());
@@ -543,25 +557,25 @@ impl Ordered {
 
     fn entries(&self) -> Entries<'_> {
         match &self.delta {
-            None => Entries::Array(self.array.entries.iter()),
+            None => Entries::Storage(self.storage.entries.iter()),
             Some(_) => Entries::Delta { ordered: self, at: 0, added: 0 },
         }
     }
 
     fn step(&self, mut at: usize, mut added: usize) -> Option<(usize, usize, &Value, &Value)> {
-        let entries = &self.array.entries;
+        let entries = &self.storage.entries;
         let Some(delta) = &self.delta else {
             loop {
                 let entry = entries.get(at)?;
                 at += 1;
-                if let Some((key, value)) = entry.pair.as_ref() {
+                if let Some((key, value)) = entry.pair.held() {
                     return Some((at, added, key, value));
                 }
             }
         };
         let based = loop {
             let Some(entry) = entries.get(at) else { break None };
-            if let Some((key, value)) = entry.pair.as_ref() {
+            if let Some((key, value)) = entry.pair.held() {
                 match delta.change(key, entry.hash) {
                     None => break Some((key, value, entry.order)),
                     Some(Change::Replaced(value)) => break Some((key, value, entry.order)),
@@ -572,7 +586,7 @@ impl Ordered {
         };
         let fresh = loop {
             let Some(entry) = delta.changes.entries.get(added) else { break None };
-            if let Some((key, value)) = entry.pair.as_ref()
+            if let Some((key, value)) = entry.pair.held()
                 && entry.order < REMOVED
             {
                 break Some((key, value, entry.order));
@@ -592,17 +606,17 @@ impl Ordered {
         if let Some(mut delta) = self.delta {
             delta.changes.release(pending);
         }
-        if let Some(mut array) = Rc::into_inner(self.array) {
-            array.release(pending);
+        if let Some(mut storage) = Counted::into_inner(self.storage) {
+            storage.release(pending);
         }
     }
 }
 
-impl Array {
+impl Storage {
     fn with_room(room: usize) -> Self {
-        let mut array = Self { entries: layout::Array::with_capacity(room), ..Self::default() };
-        array.reindex(room);
-        array
+        let mut storage = Self { entries: Array::with_capacity(room), ..Self::default() };
+        storage.reindex(room);
+        storage
     }
 
     fn find(&self, key: &Value, hash: u64) -> Option<usize> {
@@ -614,7 +628,7 @@ impl Array {
 
     fn held(&self, at: usize) -> (&Value, &Value, u64) {
         let entry = &self.entries[at];
-        let (key, value) = entry.pair.as_ref().expect("a place found holds an entry");
+        let (key, value) = entry.pair.held().expect("a place found holds an entry");
         (key, value, entry.order)
     }
 
@@ -623,7 +637,9 @@ impl Array {
     }
 
     fn value_mut(&mut self, at: usize) -> &mut Value {
-        &mut self.entries[at].pair.as_mut().expect("a place found holds an entry").1
+        let pair = &mut self.entries[at].pair;
+        debug_assert!(pair.held().is_some(), "a place found holds an entry");
+        &mut pair.value
     }
 
     pub(crate) fn places(&self) -> usize {
@@ -631,7 +647,7 @@ impl Array {
     }
 
     pub(crate) fn values(&self) -> impl Iterator<Item = &Value> {
-        self.entries.iter().filter_map(|entry| entry.pair.as_ref().map(|(_, value)| value))
+        self.entries.iter().filter_map(|entry| entry.pair.held().map(|(_, value)| value))
     }
 
     fn next(&mut self) -> u64 {
@@ -673,7 +689,7 @@ impl Array {
             return;
         }
         let order = self.next();
-        self.push(Entry { pair: Some((key, value)), hash, order });
+        self.push(Entry { pair: Pair { key, value }, hash, order });
     }
 
     fn remove(&mut self, key: &Value) {
@@ -695,25 +711,25 @@ impl Array {
     }
 
     fn close_up(&mut self) {
-        self.entries.edit().retain(|entry| entry.pair.is_some());
+        self.entries.edit().retain(|entry| entry.pair.held().is_some());
         self.reindex(self.entries.len());
     }
 
     fn restore(&mut self, key: Value, value: Value, hash: u64, order: u64) {
         if order >= self.added {
             self.added = order + 1;
-            return self.push(Entry { pair: Some((key, value)), hash, order });
+            return self.push(Entry { pair: Pair { key, value }, hash, order });
         }
         let at = self.entries.partition_point(|entry| entry.order < order);
         if let Some(place) = self.entries.get_mut(at)
             && place.order == order
-            && place.pair.is_none()
+            && place.pair.held().is_none()
         {
-            place.pair = Some((key, value));
+            place.pair = Pair { key, value };
             self.length += 1;
             return;
         }
-        self.insert(at, Entry { pair: Some((key, value)), hash, order });
+        self.insert(at, Entry { pair: Pair { key, value }, hash, order });
     }
 
     fn insert(&mut self, at: usize, entry: Entry) {
@@ -727,7 +743,7 @@ impl Array {
         let later = self
             .entries
             .iter()
-            .position(|held| held.pair.is_some() && held.order > entry.order && held.order < REMOVED);
+            .position(|held| held.pair.held().is_some() && held.order > entry.order && held.order < REMOVED);
         match later {
             Some(at) => self.insert(at, entry),
             None => self.push(entry),
@@ -741,7 +757,7 @@ impl Array {
 
     fn retain(&mut self, mut kept: impl FnMut(&Value) -> bool) {
         for entry in &mut self.entries {
-            if entry.pair.as_ref().is_some_and(|(key, _)| !kept(key)) {
+            if entry.pair.held().is_some_and(|(key, _)| !kept(key)) {
                 entry.pair.take();
                 self.length -= 1;
             }
@@ -757,7 +773,7 @@ impl Array {
             let Some((key, value)) = entry.pair.take() else { continue };
             match entry.order {
                 REPLACED => {
-                    let at = self.find(&key, entry.hash).expect("a replaced key is in the array");
+                    let at = self.find(&key, entry.hash).expect("a replaced key is in the storage");
                     *self.value_mut(at) = value;
                 }
                 REMOVED => self.remove_hashed(&key, entry.hash),
@@ -772,16 +788,14 @@ impl Array {
 
     fn release(&mut self, pending: &mut Vec<Pending>) {
         for entry in &mut self.entries {
-            if let Some((key, value)) = entry.pair.take() {
-                set_aside_pair(&mut Pair { key, value }, pending);
-            }
+            set_aside_pair(&mut entry.pair, pending);
         }
     }
 }
 
 impl Delta {
-    fn over(array: &Array) -> Box<Self> {
-        Box::new(Self { changes: Array { added: array.added, ..Array::default() }, length: array.length })
+    fn over(storage: &Storage) -> Box<Self> {
+        Box::new(Self { changes: Storage { added: storage.added, ..Storage::default() }, length: storage.length })
     }
 
     fn change(&self, key: &Value, hash: u64) -> Option<Change<'_>> {
@@ -795,28 +809,29 @@ impl Delta {
 
     fn add(&mut self, key: Value, value: Value, hash: u64) {
         let order = self.changes.next();
-        self.changes.push(Entry { pair: Some((key, value)), hash, order });
+        self.changes.push(Entry { pair: Pair { key, value }, hash, order });
         self.length += 1;
     }
 
-    fn put(&mut self, array: &Array, key: Value, value: Value, hash: u64) {
+    fn put(&mut self, storage: &Storage, key: Value, value: Value, hash: u64) {
         match self.changes.find(&key, hash) {
             Some(at) if self.changes.entries[at].order == REMOVED => {
                 self.changes.empty(at);
                 self.add(key, value, hash);
             }
             Some(at) => *self.changes.value_mut(at) = value,
-            None if array.find(&key, hash).is_some() => {
-                self.changes.push(Entry { pair: Some((key, value)), hash, order: REPLACED });
+            None if storage.find(&key, hash).is_some() => {
+                self.changes.push(Entry { pair: Pair { key, value }, hash, order: REPLACED });
             }
             None => self.add(key, value, hash),
         }
     }
 
-    fn remove(&mut self, array: &Array, key: &Value, hash: u64) {
+    fn remove(&mut self, storage: &Storage, key: &Value, hash: u64) {
         let Some(at) = self.changes.find(key, hash) else {
-            if array.find(key, hash).is_some() {
-                self.changes.push(Entry { pair: Some((key.clone(), Value::Empty)), hash, order: REMOVED });
+            if storage.find(key, hash).is_some() {
+                let pair = Pair { key: key.clone(), value: Value::Empty };
+                self.changes.push(Entry { pair, hash, order: REMOVED });
                 self.length -= 1;
             }
             return;
@@ -826,7 +841,7 @@ impl Delta {
             return;
         }
         self.length -= 1;
-        if order == REPLACED || array.find(key, hash).is_some() {
+        if order == REPLACED || storage.find(key, hash).is_some() {
             self.changes.entries[at].order = REMOVED;
             *self.changes.value_mut(at) = Value::Empty;
         } else {
@@ -834,18 +849,18 @@ impl Delta {
         }
     }
 
-    fn restore(&mut self, array: &Array, (key, value): (Value, Value), hash: u64, order: u64) {
+    fn restore(&mut self, storage: &Storage, pair: Pair, hash: u64, order: u64) {
         self.length += 1;
-        let Some(at) = self.changes.find(&key, hash) else {
-            return self.changes.insert_added(Entry { pair: Some((key, value)), hash, order });
+        let Some(at) = self.changes.find(&pair.key, hash) else {
+            return self.changes.insert_added(Entry { pair, hash, order });
         };
-        if array.find(&key, hash).is_some_and(|based| array.entries[based].order == order) {
+        if storage.find(&pair.key, hash).is_some_and(|based| storage.entries[based].order == order) {
             let entry = &mut self.changes.entries[at];
-            (entry.order, entry.pair) = (REPLACED, Some((key, value)));
+            (entry.order, entry.pair) = (REPLACED, pair);
             return;
         }
         self.changes.empty(at);
-        self.changes.insert_added(Entry { pair: Some((key, value)), hash, order });
+        self.changes.insert_added(Entry { pair, hash, order });
     }
 }
 
@@ -861,8 +876,8 @@ impl Index {
         match self {
             Self::Narrow(held) if !wide && held.len() == slots => held.fill(u32::FREE),
             Self::Wide(held) if wide && held.len() == slots => held.fill(u64::FREE),
-            _ if wide => *self = Self::Wide(layout::Array::from(vec![u64::FREE; slots])),
-            _ => *self = Self::Narrow(layout::Array::from(vec![u32::FREE; slots])),
+            _ if wide => *self = Self::Wide(Array::from(vec![u64::FREE; slots])),
+            _ => *self = Self::Narrow(Array::from(vec![u32::FREE; slots])),
         }
     }
 }
@@ -877,7 +892,7 @@ fn find<W: Width>(slots: &[W], entries: &[Entry], key: &Value, hash: u64) -> Opt
         }
         let position = slot.position();
         let entry = &entries[position];
-        if entry.hash == hash && entry.pair.as_ref().is_some_and(|(held, _)| equal_atoms(held, key)) {
+        if entry.hash == hash && entry.pair.held().is_some_and(|(held, _)| equal_atoms(held, key)) {
             return Some(position);
         }
         at = (at + 1) & mask;
@@ -969,9 +984,8 @@ fn whole(float: f64) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
-
-    use super::{Array, Body, Entry, MOST_FLAT, NARROWEST, Order, Table};
+    use super::{Body, Entry, MOST_FLAT, NARROWEST, Order, Pair, Storage, Table};
+    use crate::layout::Counted;
     use crate::value::Value;
 
     const STEPS: usize = 6000;
@@ -1001,10 +1015,10 @@ mod tests {
         table.entries().map(|(key, value)| (integer(key), integer(value))).collect()
     }
 
-    fn array(table: &Table) -> Option<&Rc<Array>> {
+    fn storage(table: &Table) -> Option<&Counted<Storage>> {
         match &table.body {
             Body::Flat(_) => None,
-            Body::Ordered(ordered) => Some(&ordered.array),
+            Body::Ordered(ordered) => Some(&ordered.storage),
         }
     }
 
@@ -1151,10 +1165,10 @@ mod tests {
         let mut copy = table.clone();
         for key in 0..108 {
             copy.insert(Value::Integer(key), Value::Integer(-key)).unwrap();
-            assert!(Rc::ptr_eq(array(&table).unwrap(), array(&copy).unwrap()));
+            assert!(Counted::ptr_eq(storage(&table).unwrap(), storage(&copy).unwrap()));
         }
         copy.insert(Value::Integer(108), Value::Integer(-108)).unwrap();
-        assert!(!Rc::ptr_eq(array(&table).unwrap(), array(&copy).unwrap()));
+        assert!(!Counted::ptr_eq(storage(&table).unwrap(), storage(&copy).unwrap()));
         let model: Vec<(i64, i64)> = (0..800).map(|key| (key, if key <= 108 { -key } else { key })).collect();
         agrees(&copy, &model);
         agrees(&table, &(0..800).map(|key| (key, key)).collect::<Vec<_>>());
@@ -1171,7 +1185,7 @@ mod tests {
         }
         let mut copy = table.clone();
         copy.prepare(more.length());
-        assert!(!Rc::ptr_eq(array(&table).unwrap(), array(&copy).unwrap()));
+        assert!(!Counted::ptr_eq(storage(&table).unwrap(), storage(&copy).unwrap()));
         copy.take(&more);
         assert!(matches!(&copy.body, Body::Ordered(ordered) if ordered.delta.is_none()));
         let model: Vec<(i64, i64)> = (0..860).map(|key| (key, if key < 750 { key } else { -key })).collect();
@@ -1189,10 +1203,10 @@ mod tests {
         table.insert(Value::Integer(100), Value::Integer(100)).unwrap();
         assert!(matches!(&table.body, Body::Ordered(ordered) if ordered.delta.is_some()));
         drop(copy);
-        let shared = Rc::as_ptr(array(&table).unwrap());
+        let shared = Counted::as_ptr(storage(&table).unwrap());
         table.insert(Value::Integer(101), Value::Integer(101)).unwrap();
         assert!(matches!(&table.body, Body::Ordered(ordered) if ordered.delta.is_none()));
-        assert_eq!(Rc::as_ptr(array(&table).unwrap()), shared);
+        assert_eq!(Counted::as_ptr(storage(&table).unwrap()), shared);
         let model: Vec<(i64, i64)> = (0..102).filter(|&key| key != 3).map(|key| (key, key)).collect();
         agrees(&table, &model);
     }
@@ -1207,9 +1221,9 @@ mod tests {
         for key in 0..20 {
             table.remove(&Value::Integer(key)).unwrap();
         }
-        assert_eq!(array(&table).unwrap().entries.len(), 40);
+        assert_eq!(storage(&table).unwrap().entries.len(), 40);
         table.remove(&Value::Integer(20)).unwrap();
-        assert_eq!(array(&table).unwrap().entries.len(), 19);
+        assert_eq!(storage(&table).unwrap().entries.len(), 19);
         table.restore(key, value, order);
         let model: Vec<(i64, i64)> = (5..6).chain(21..40).map(|key| (key, key)).collect();
         agrees(&table, &model);
@@ -1217,15 +1231,15 @@ mod tests {
 
     #[test]
     fn keys_with_one_hash_are_told_apart() {
-        let mut array = Array::default();
+        let mut storage = Storage::default();
         for key in [1, 2, 3] {
-            let order = array.next();
-            array.push(Entry { pair: Some((Value::Integer(key), Value::Empty)), hash: 7, order });
+            let order = storage.next();
+            storage.push(Entry { pair: Pair { key: Value::Integer(key), value: Value::Empty }, hash: 7, order });
         }
-        let found = |array: &Array, key| array.find(&Value::Integer(key), 7).is_some();
-        assert_eq!([1, 2, 3, 4].map(|key| found(&array, key)), [true, true, true, false]);
-        array.remove_hashed(&Value::Integer(2), 7);
-        array.remove_hashed(&Value::Integer(4), 7);
-        assert_eq!([1, 2, 3].map(|key| found(&array, key)), [true, false, true]);
+        let found = |storage: &Storage, key| storage.find(&Value::Integer(key), 7).is_some();
+        assert_eq!([1, 2, 3, 4].map(|key| found(&storage, key)), [true, true, true, false]);
+        storage.remove_hashed(&Value::Integer(2), 7);
+        storage.remove_hashed(&Value::Integer(4), 7);
+        assert_eq!([1, 2, 3].map(|key| found(&storage, key)), [true, false, true]);
     }
 }
