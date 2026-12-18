@@ -1,13 +1,31 @@
+use std::cell::RefCell;
 use std::rc::Rc;
+use std::thread;
 
 use super::interpreter;
 use crate::{Function, HostValue, Interpreter, Value};
+
+thread_local! {
+    static HOST: RefCell<Option<Interpreter>> = const { RefCell::new(None) };
+}
 
 fn held(interpreter: &mut Interpreter) -> Rc<Function> {
     let Ok(Value::Function(held)) = interpreter.load("(const held (fn () 1)) held").map(HostValue::into_value) else {
         panic!("a function")
     };
     held
+}
+
+#[test]
+fn an_interpreter_a_thread_local_holds_drops_as_its_thread_ends_whichever_thread_local_ends_first() {
+    thread::spawn(|| {
+        HOST.with(|_| ());
+        let mut interpreter = interpreter();
+        interpreter.load("(let ((f 1)) (set f (fn () (list f))) 1)").unwrap();
+        HOST.with(|host| host.replace(Some(interpreter)));
+    })
+    .join()
+    .expect("the thread ends");
 }
 
 #[test]
