@@ -1,4 +1,5 @@
 use std::alloc::{self, Layout};
+use std::any::TypeId;
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::ffi::OsStr;
 use std::fmt::{self, Debug, Display, Formatter};
@@ -9,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::{slice, str, vec};
 
-use crate::hash::HashSet;
+use crate::hash::HashMap;
 use crate::methods::SITE_KINDS;
 use crate::value::Function;
 
@@ -78,7 +79,7 @@ pub(crate) enum List {
 }
 
 thread_local! {
-    static LISTED: RefCell<[HashSet<NonNull<Header>>; 2]> = RefCell::new([HashSet::default(), HashSet::default()]);
+    static LISTED: RefCell<[HashMap<NonNull<Header>, TypeId>; 2]> = RefCell::new([HashMap::default(), HashMap::default()]);
 }
 
 #[derive(Clone, Copy, Default)]
@@ -351,11 +352,14 @@ impl<T: Heap> Counted<T> {
         Some((body, taken))
     }
 
-    pub(crate) fn list(this: &Self, list: List) {
+    pub(crate) fn list(this: &Self, list: List)
+    where
+        T: 'static,
+    {
         let flags = &this.header().flags;
         if flags.get() & list.flag() == 0 {
             flags.set(flags.get() | list.flag());
-            LISTED.with_borrow_mut(|listed| listed[list as usize].insert(this.object));
+            LISTED.with_borrow_mut(|listed| listed[list as usize].insert(this.object, TypeId::of::<T>()));
         }
     }
 
@@ -436,10 +440,10 @@ fn leave(header: &Header, object: NonNull<Header>) {
     }
 }
 
-pub(crate) fn listed<T: Heap>(list: List) -> Vec<Counted<T>> {
+pub(crate) fn listed<T: Heap + 'static>(list: List) -> Vec<Counted<T>> {
     LISTED.with_borrow(|listed| {
-        let of_kind = listed[list as usize].iter().filter(|header| unsafe { header.as_ref() }.kind == T::KIND);
-        of_kind.map(|&header| unsafe { Counted::shared(header) }).collect()
+        let of_type = listed[list as usize].iter().filter(|&(_, &listed)| listed == TypeId::of::<T>());
+        of_type.map(|(&header, _)| unsafe { Counted::shared(header) }).collect()
     })
 }
 
@@ -882,6 +886,20 @@ mod tests {
         assert_eq!(held(), before + 1);
         assert!(Counted::into_inner(second).is_some());
         assert_eq!(held(), before);
+    }
+
+    #[test]
+    fn a_list_hands_back_only_the_objects_of_the_type_asked_for_whatever_kind_another_names() {
+        struct Other;
+        impl Heap for Other {
+            const KIND: Kind = Kind::Cell;
+            type Part = ();
+        }
+        let held = || listed::<Cell<Value>>(List::Candidates).len();
+        let (before, other) = (held(), Counted::new(Other));
+        Counted::list(&other, List::Candidates);
+        assert_eq!(held(), before);
+        assert_eq!(listed::<Other>(List::Candidates).len(), 1);
     }
 
     #[test]

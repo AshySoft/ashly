@@ -18,7 +18,7 @@ use crate::vector::{Item, Vector};
 const NONE: u32 = u32::MAX;
 const GROWN: u64 = u64::MAX;
 
-pub(crate) trait Contents: Clone {
+pub(crate) trait Contents: Clone + 'static {
     const MADE: Made;
     const KIND: Kind;
 
