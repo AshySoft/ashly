@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::hash_map::Entry as Seen;
 use std::rc::{Rc, Weak};
 
@@ -148,14 +149,24 @@ impl Node {
     }
 }
 
-impl Interpreter {
-    pub(crate) fn remember(&mut self, cell: &Rc<Cell>) {
-        if self.candidates.len() == self.candidates.capacity() {
-            self.prune();
-        }
-        self.candidates.insert(Rc::as_ptr(cell), Rc::downgrade(cell));
-    }
+thread_local! {
+    static CANDIDATES: RefCell<HashMap<*const Cell, Weak<Cell>>> = RefCell::new(HashMap::default());
+}
 
+pub(crate) fn remember(cell: &Rc<Cell>) {
+    CANDIDATES.with_borrow_mut(|candidates| {
+        if candidates.len() == candidates.capacity() {
+            prune(candidates);
+        }
+        candidates.insert(Rc::as_ptr(cell), Rc::downgrade(cell));
+    });
+}
+
+fn prune(candidates: &mut HashMap<*const Cell, Weak<Cell>>) {
+    candidates.retain(|_, cell| cell.strong_count() > 0);
+}
+
+impl Interpreter {
     pub(crate) fn collect_when_due(&mut self) {
         if self.kept <= FEW
             || made::total().wrapping_sub(self.made_at_collection) >= self.kept.saturating_mul(MADE_PER_KEPT)
@@ -165,7 +176,9 @@ impl Interpreter {
     }
 
     pub(crate) fn collect_cycles(&mut self) {
-        let mut pending: Vec<Node> = self.candidates.values().filter_map(Weak::upgrade).map(Node::Cell).collect();
+        let candidates = CANDIDATES
+            .try_with(|candidates| candidates.borrow().values().filter_map(Weak::upgrade).map(Node::Cell).collect());
+        let mut pending: Vec<Node> = candidates.unwrap_or_default();
         let structures: Vec<Node> = stamps::candidates()
             .into_iter()
             .map(|candidate| match candidate {
@@ -215,10 +228,6 @@ impl Interpreter {
         }
         self.made_at_collection = made::total();
         drop(graph);
-        self.prune();
-    }
-
-    fn prune(&mut self) {
-        self.candidates.retain(|_, cell| cell.strong_count() > 0);
+        let _pruned = CANDIDATES.try_with(|candidates| prune(&mut candidates.borrow_mut()));
     }
 }

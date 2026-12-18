@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::fmt::Write as _;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{iter, mem};
 
@@ -10,8 +10,9 @@ use crate::builtins::{
 };
 use crate::change::computed;
 use crate::code::{
-    Access, Code, Env, Holder, Make, MethodCode, Op, Role, Row, Side, Site, Slot, Slow, Tail, Update, Upvalue, Within,
+    Access, Code, Env, Holder, Make, MethodCode, Op, Role, Row, Side, Slot, Slow, Tail, Update, Upvalue, Within,
 };
+use crate::collector;
 use crate::error::{self, Data, Error, ErrorKind, Fault, HOST_CALL, Position, TOP_LEVEL, framed, home, located};
 use crate::made::{self, Made, made};
 use crate::mappings;
@@ -2002,13 +2003,6 @@ impl Interpreter {
         Ok(())
     }
 
-    fn assign(&mut self, cell: &Rc<RefCell<Value>>, value: Value) {
-        if value.nests() {
-            self.remember(cell);
-        }
-        *cell.borrow_mut() = value;
-    }
-
     #[inline(never)]
     fn in_module(&mut self) -> Result<(), Error> {
         let module = self.machine.pop();
@@ -2152,17 +2146,15 @@ impl Interpreter {
         updated
     }
 
-    fn hold(&mut self, holder: Holder, value: Value) {
-        match holder {
-            Holder::Cell(cell) => {
-                let cell = Rc::clone(self.machine.cell(cell).cell());
-                self.assign(&cell, value);
-            }
-            Holder::Captured(index) => {
-                let cell = Rc::clone(self.machine.current.captured(index).cell());
-                self.assign(&cell, value);
-            }
+    fn hold(&self, holder: Holder, value: Value) {
+        let cell = match holder {
+            Holder::Cell(cell) => self.machine.cell(cell).cell(),
+            Holder::Captured(index) => self.machine.current.captured(index).cell(),
+        };
+        if value.nests() {
+            collector::remember(cell);
         }
+        *cell.borrow_mut() = value;
     }
 
     fn make(&mut self, Make { global, plan, keywords }: &Make, count: usize, tail: bool) -> Result<(), Error> {
@@ -2195,24 +2187,21 @@ impl Interpreter {
         let version = (self.symbols.groups.version, self.dispatch);
         let current = &self.machine.current;
         let site = sited.then(|| &current.code.sites[current.code.sides[current.pc - 1].builtin as usize]);
-        if let Some(site) = site {
-            let held = site.borrow();
-            if held.version == version
-                && methods.sits(&held.kinds, &self.machine.stack[start..])
-                && let Some(function) = held.function.as_ref().and_then(Weak::upgrade)
-            {
-                let (code, env) = (Rc::clone(&function.code), function.env.clone());
-                drop((held, inside));
-                return self.enter(code, env, count, tail);
-            }
+        let arguments = &self.machine.stack[start..];
+        if let Some(function) =
+            site.and_then(|site| site.borrow().chosen(version, |kinds| methods.sits(kinds, arguments)))
+        {
+            let (code, env) = (Rc::clone(&function.code), function.env.clone());
+            drop((function, inside));
+            return self.enter(code, env, count, tail);
         }
-        match methods.choose(&self.machine.stack[start..], &mut self.symbols) {
+        match methods.choose(arguments, &mut self.symbols) {
             Ok((function, settled)) => {
                 let (code, env) = (Rc::clone(&function.code), function.env.clone());
                 if settled && let Some(site) = site {
-                    let function = Some(Rc::downgrade(function));
-                    if let Some(kinds) = methods.kinds(&self.machine.stack[start..]) {
-                        *site.borrow_mut() = Site { version, kinds, function };
+                    let function = Rc::clone(function);
+                    if let Some(kinds) = methods.kinds(arguments) {
+                        site.borrow_mut().note(version, kinds, &function);
                     }
                 }
                 drop(inside);

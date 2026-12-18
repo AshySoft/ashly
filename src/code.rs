@@ -183,9 +183,9 @@ pub(crate) enum Slow {
 
 #[derive(Default)]
 pub(crate) struct Site {
-    pub(crate) version: (u64, u64),
-    pub(crate) kinds: [u64; SITE_KINDS],
-    pub(crate) function: Option<Weak<Function>>,
+    version: (u64, u64),
+    kinds: [u64; SITE_KINDS],
+    function: Option<Weak<Function>>,
 }
 
 #[derive(Clone)]
@@ -318,6 +318,23 @@ pub(crate) struct Names<'a> {
     pub(crate) globals: &'a [Symbol],
     pub(crate) operators: &'a [Symbol],
     pub(crate) paths: &'a [Arc<str>],
+}
+
+impl Site {
+    pub(crate) fn chosen(
+        &self,
+        version: (u64, u64),
+        sits: impl FnOnce(&[u64; SITE_KINDS]) -> bool,
+    ) -> Option<Rc<Function>> {
+        if self.version != version || !sits(&self.kinds) {
+            return None;
+        }
+        self.function.as_ref()?.upgrade()
+    }
+
+    pub(crate) fn note(&mut self, version: (u64, u64), kinds: [u64; SITE_KINDS], function: &Rc<Function>) {
+        *self = Self { version, kinds, function: Some(Rc::downgrade(function)) };
+    }
 }
 
 impl Code {

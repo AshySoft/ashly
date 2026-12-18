@@ -102,13 +102,13 @@ use std::cell::RefCell;
 use std::ffi::OsString;
 use std::fmt::{self, Debug, Formatter};
 use std::path::{Path, PathBuf};
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::{iter, mem};
 
 use analyzer::{Analyzer, IGNORED, Node, RESERVED};
-use code::{Cell, Code, Names};
+use code::{Code, Names};
 use compiler::Compiler;
 use error::{ANONYMOUS, CORE_SOURCE, Fault, PROMPT};
 use files::{Module, Unit};
@@ -144,7 +144,6 @@ pub struct Interpreter {
     operators: Globals<Rc<Function>>,
     macros: HashMap<Symbol, Rc<Function>>,
     unread: HashMap<Symbol, Unread>,
-    candidates: HashMap<*const Cell, Weak<Cell>>,
     kept: u64,
     made_at_collection: u64,
     modules: Vec<Module>,
@@ -195,7 +194,6 @@ impl Interpreter {
             operators: Globals::new(),
             macros: HashMap::default(),
             unread: HashMap::default(),
-            candidates: HashMap::default(),
             kept: 0,
             made_at_collection: 0,
             modules: Vec::new(),
