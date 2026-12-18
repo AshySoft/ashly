@@ -900,6 +900,15 @@ mod tests {
     use crate::tests::interpreter;
     use crate::value::{Cons, Function, Symbol, Value};
 
+    #[derive(Clone)]
+    pub(super) struct Packed;
+
+    impl Heap for Packed {
+        const KIND: Kind = Kind::Record;
+        const BYTES: bool = true;
+        type Part = Value;
+    }
+
     fn cell(value: Value) -> Counted<Cell<Value>> {
         Counted::new(Cell::new(value))
     }
@@ -963,13 +972,6 @@ mod tests {
 
     #[test]
     fn an_object_in_a_list_lends_itself_to_no_writer_so_a_write_copies_it() {
-        #[derive(Clone)]
-        struct Packed;
-        impl Heap for Packed {
-            const KIND: Kind = Kind::Record;
-            const BYTES: bool = true;
-            type Part = Value;
-        }
         let mut packed = Counted::made(Packed, [Value::Integer(1)], &[2]);
         Counted::list(&packed, List::Noted);
         assert!(Counted::get_mut(&mut packed).is_none() && Counted::parts_mut(&mut packed).is_none());

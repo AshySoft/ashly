@@ -511,3 +511,14 @@ fn a_host_functions_result_of_another_interpreter_is_refused_at_the_scripts_call
     assert_eq!(shown(b.load(caught)), ":value");
     assert_eq!(shown(b.load("(require (pkg host)) (host:echo (list :mine 'too))")), "(:mine too)");
 }
+
+#[test]
+fn a_value_the_host_holds_stays_whole_once_its_interpreter_and_every_other_on_its_thread_is_dropped() {
+    let held = interpreter().load("(list \"more than fourteen bytes\" 100_000_000_000_000_000_000_000)").unwrap();
+    let mut other = interpreter();
+    other
+        .load("(for (i 100_000) (list (string i \" more than fourteen bytes\") (* i 100_000_000_000_000_000_000_000)))")
+        .unwrap();
+    drop(other);
+    assert_eq!(held.to_string(), "(\"more than fourteen bytes\" 100_000_000_000_000_000_000_000)");
+}
