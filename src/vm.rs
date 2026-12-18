@@ -32,7 +32,7 @@ use crate::strings::{Pieces, text_into};
 use crate::table::Table;
 use crate::tracing::{Closed, Open};
 use crate::urandom;
-use crate::value::{Cons, Float, Function, Global, Inside, Runs, Spot, Symbol, Value};
+use crate::value::{Cons, Float, Function, Global, Inside, Runs, Symbol, Value};
 use crate::vector::{Vector, element_at};
 use crate::walk::{self, PLACE, Place, advance, beside, generator, pair, start};
 use crate::{Interpreter, Printed};
@@ -2712,8 +2712,7 @@ fn fill(frame: &mut Window, into: Slot, value: Value) {
 fn written(parts: Vec<Value>, shorthand: bool) -> Value {
     let mut parts = parts.into_iter();
     let first = parts.next().expect("a form is built with its operator");
-    let rest = parts.rfold(Value::Empty, |rest, first| Value::cons(first, rest, None));
-    Value::placed(first, rest, if shorthand { Spot::Built } else { Spot::Nowhere })
+    Value::placed(first, Value::listed(parts), None, shorthand)
 }
 
 fn printed(

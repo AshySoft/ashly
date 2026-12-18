@@ -19,7 +19,7 @@ use crate::printer::{culprit, marker, short_form};
 use crate::reader::{DEPTH_LIMIT, DOTS, RECENT, is_symbol};
 use crate::record::{BYTES_LIMIT, Constructor, Fallback, Field, Held, Plan, Type, gathered};
 use crate::table::Table;
-use crate::value::{CORE_HOME, Cons, Float, Inside, Spot, Symbol, Value};
+use crate::value::{CORE_HOME, Cons, Float, Inside, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 use crate::vm::accepts;
 
@@ -631,7 +631,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn expand(&mut self, cell: &Cons, at: Position) -> Analysis<Option<Value>> {
+    fn expand(&mut self, cell: &Counted<Cons>, at: Position) -> Analysis<Option<Value>> {
         let Value::Symbol(name) = &cell.first else { return Ok(None) };
         if cell.is_shorthand() || self.functions.iter().any(|visible| visible.name == *name) {
             return Ok(None);
@@ -657,13 +657,13 @@ impl<'a> Analyzer<'a> {
         self.depth -= 1;
     }
 
-    fn list(&mut self, cell: &Cons, at: Position, place: Place) -> Analysis<Box<Node>> {
+    fn list(&mut self, cell: &Counted<Cons>, at: Position, place: Place) -> Analysis<Box<Node>> {
         self.descend(at)?;
         let operator = head(cell, at)?;
         let form = self.special_form(cell, operator).unwrap_or("call");
         misplaced(cell, form, at, place)?;
         let parts: Vec<&Value> = items(&cell.rest).collect();
-        let written = self.trusts(std::ptr::from_ref(cell).cast());
+        let written = self.trusts(Counted::as_ptr(cell).cast());
         let kind = match form {
             "call" => self.call(operator, &parts, at, written),
             _ => self.special(form, &parts, at, place),
@@ -813,7 +813,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn special_form(&self, cell: &Cons, operator: &Symbol) -> Option<&'static str> {
+    fn special_form(&self, cell: &Counted<Cons>, operator: &Symbol) -> Option<&'static str> {
         if !operator.is_core() {
             return None;
         }
@@ -1217,10 +1217,9 @@ impl<'a> Analyzer<'a> {
             return fail(Fault::RestInMethod, list);
         }
         plain.extend(written[keywords..].iter().copied().cloned());
-        let mut parameters = Value::listed(plain);
-        if let Value::Cons(cell) = &mut parameters {
-            Counted::make_mut(cell).spot = Spot::Read(list);
-        }
+        let mut plain = plain.into_iter();
+        let parameters =
+            plain.next().map_or(Value::Empty, |first| Value::cons(first, Value::listed(plain), Some(list)));
         Ok((Counted::made(Wants, wanted, &[]), parameters))
     }
 
@@ -1623,7 +1622,7 @@ impl<'a> Analyzer<'a> {
         Ok(if splice { Template::Splice(node) } else { Template::Unquote(node) })
     }
 
-    fn template_list(&mut self, cell: &Cons, at: Position, level: usize) -> Analysis<Template> {
+    fn template_list(&mut self, cell: &Counted<Cons>, at: Position, level: usize) -> Analysis<Template> {
         self.descend(at)?;
         let nested = short_form(cell).is_some_and(|(prefix, _)| prefix == "`");
         let mut parts = vec![self.template(&cell.first, at, level, true)?];

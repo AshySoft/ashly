@@ -9,7 +9,7 @@ use crate::numbers::read;
 use crate::printer::culprit;
 use crate::stickers::{Found, Places, shared};
 use crate::table::Table;
-use crate::value::{Float, Float32, Spot, Symbol, Symbols, Value};
+use crate::value::{Float, Float32, Symbol, Symbols, Value};
 use crate::vector::literal;
 
 pub(crate) const DEPTH_LIMIT: usize = 1000;
@@ -294,7 +294,7 @@ impl<'a> Reader<'a> {
                 }
                 Some(Open { at, kind: Kind::Quote { operator, .. }, .. }) => {
                     let list = Value::cons(value, Value::Empty, Some(*at));
-                    (Value::placed(Value::Symbol(operator.clone()), list, Spot::Shorthand(*at)), *at)
+                    (Value::placed(Value::Symbol(operator.clone()), list, Some(*at), true), *at)
                 }
                 Some(Open { at, kind: Kind::Comma { prefix }, .. }) => (Value::marker(value, *prefix == ",@"), *at),
             };
@@ -501,7 +501,7 @@ fn member(set: &mut Table, value: Value, at: Position) -> Result<(), Error> {
 
 fn marker(prefix: &str, number: i64, at: Position) -> Value {
     let number = Value::cons(Value::Integer(number), Value::Empty, Some(at));
-    Value::placed(Value::Symbol(Symbol::fresh(prefix)), number, Spot::Shorthand(at))
+    Value::placed(Value::Symbol(Symbol::fresh(prefix)), number, Some(at), true)
 }
 
 fn recent(token: &str, source: u32) -> Option<i64> {

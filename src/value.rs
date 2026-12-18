@@ -78,11 +78,11 @@ const _: () = assert!(size_of::<Value>() == 16);
 pub struct Cons {
     pub(crate) first: Value,
     pub(crate) rest: Value,
-    pub(crate) spot: Spot,
+    spot: Spot,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Spot {
+enum Spot {
     Nowhere,
     Read(Position),
     Shorthand(Position),
@@ -330,12 +330,18 @@ impl Value {
     }
 
     pub(crate) fn cons(first: Value, rest: Value, position: Option<Position>) -> Value {
-        Self::placed(first, rest, position.map_or(Spot::Nowhere, Spot::Read))
+        Self::placed(first, rest, position, false)
     }
 
-    pub(crate) fn placed(first: Value, rest: Value, spot: Spot) -> Value {
+    pub(crate) fn placed(first: Value, rest: Value, position: Option<Position>, shorthand: bool) -> Value {
         debug_assert!(rest.is_list(), "a cons ends in a list");
         made(Made::List);
+        let spot = match (position, shorthand) {
+            (None, false) => Spot::Nowhere,
+            (Some(at), false) => Spot::Read(at),
+            (Some(at), true) => Spot::Shorthand(at),
+            (None, true) => Spot::Built,
+        };
         Value::Cons(Counted::new(Cons { first, rest, spot }))
     }
 
@@ -454,7 +460,7 @@ impl Hash for Symbol {
     }
 }
 
-impl Cons {
+impl Counted<Cons> {
     pub(crate) fn position(&self) -> Option<Position> {
         match self.spot {
             Spot::Nowhere | Spot::Built => None,
@@ -466,6 +472,14 @@ impl Cons {
         matches!(self.spot, Spot::Shorthand(_) | Spot::Built)
     }
 
+    pub(crate) fn unplaced_mut(&mut self) -> Option<&mut Cons> {
+        let cell = Counted::get_mut(self)?;
+        cell.spot = Spot::Nowhere;
+        Some(cell)
+    }
+}
+
+impl Cons {
     fn release(&mut self, pending: &mut Vec<Pending>) {
         let (mut first, mut rest) = self.parts();
         loop {

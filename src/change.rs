@@ -18,7 +18,7 @@ use crate::sets;
 use crate::stepping;
 use crate::tls;
 use crate::url;
-use crate::value::{Spot, Symbol, Symbols, Value};
+use crate::value::{Symbol, Symbols, Value};
 use crate::vector::put_element;
 
 impl Builtin {
@@ -131,12 +131,11 @@ fn reverse_cells(list: &mut Value) -> Result<(), Fault> {
     }
     let (mut done, mut rest) = (Value::Empty, mem::replace(list, Value::Empty));
     while let Value::Cons(mut cell) = rest {
-        let Some(owned) = Counted::get_mut(&mut cell) else {
+        let Some(owned) = cell.unplaced_mut() else {
             let shared = Value::Cons(cell);
             done = crate::analyzer::items(&shared).fold(done, |rest, element| Value::cons(element.clone(), rest, None));
             break;
         };
-        owned.spot = Spot::Nowhere;
         rest = mem::replace(&mut owned.rest, done);
         done = Value::Cons(cell);
     }

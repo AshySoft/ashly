@@ -43,7 +43,7 @@ use crate::strings::{
 };
 use crate::tls::Tls;
 use crate::url::Url;
-use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Spot, Symbol, Symbols, Value};
+use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Symbol, Symbols, Value};
 use crate::vector::{ANY, ELEMENTS, Element, Item, Vector, element_at, filled, made, of, vector};
 use crate::walk::{
     Walk, chain, drop, flatten, half, lone, mismatch, opened, partition, replace, search, sequence, slice, start, take,
@@ -1345,10 +1345,13 @@ pub(crate) fn put_nth(list: &mut Value, index: &Value, value: &Value) -> Result<
 }
 
 pub(crate) fn cell_of(list: &mut Value) -> &mut Cons {
+    if let Value::Cons(cell) = list
+        && Counted::get_mut(cell).is_none()
+    {
+        *list = Value::cons(cell.first.clone(), cell.rest.clone(), None);
+    }
     let Value::Cons(cell) = list else { unreachable!("an element was found in its cell") };
-    let cell = Counted::get_mut(made::owned(cell, made::Made::List)).expect("a cell held once");
-    cell.spot = Spot::Nowhere;
-    cell
+    cell.unplaced_mut().expect("a cell held once")
 }
 
 fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
