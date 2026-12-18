@@ -474,16 +474,15 @@ fn a_programs_status_is_its_exit_code_on_windows() {
 #[cfg(windows)]
 #[test]
 fn input_given_written_or_piped_reaches_a_program_on_windows() {
-    let given = "(collect (process:lines (process:start (list \"sort\") :input \"b\na\n\")))";
-    assert_eq!(process(given), "(\"a\" \"b\")");
-    let sorted = "(string \"a\" (character 13) \"\nb\" (character 13) \"\n\")";
-    let written =
-        "(let ((p (process:start (list \"sort\")))) (process:write p \"b\na\n\") (get (process:wait p) :output))";
+    let given = "(collect (process:lines (process:start (list \"sort\") :input \"banana\napple\n\")))";
+    assert_eq!(process(given), "(\"apple\" \"banana\")");
+    let sorted = "(string \"apple\" (character 13) \"\nbanana\" (character 13) \"\n\")";
+    let written = "(let ((p (process:start (list \"sort\")))) (process:write p \"banana\napple\n\") (get (process:wait p) :output))";
     assert_eq!(process(&format!("(= {written} {sorted})")), "true");
-    let piped = "(process:start (list \"cmd\" \"/c\" \"echo b& echo a\"))";
+    let piped = "(process:start (list \"cmd\" \"/c\" \"echo banana& echo apple\"))";
     assert_eq!(
         process(&format!("(collect (process:lines (process:start (list \"sort\") :input {piped})))")),
-        "(\"a\" \"b\")"
+        "(\"apple\" \"banana\")"
     );
     let lines = "(join (take (repeat \"line\n\") 40000))";
     let twice = format!("(length (process:run (list \"sort\") :input (process:start (list \"sort\") :input {lines})))");

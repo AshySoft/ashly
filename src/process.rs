@@ -567,13 +567,13 @@ mod tests {
         reach.set(&Grants::everything());
         let (sort, stop) = (Value::list(&[Value::string("sort")]), AtomicBool::new(false));
         let started = |input: &Value| start(&sort, input, &Value::False, &Value::False, &reach).unwrap();
-        let sorted = if cfg!(windows) { &b"a\r\nb\r\n"[..] } else { b"a\nb\n" };
+        let sorted = if cfg!(windows) { &b"apple\r\nbanana\r\n"[..] } else { b"apple\nbanana\n" };
         let endings: [fn(&Process, &AtomicBool); 2] = [
             |feeder, stop| drop(finished(feeder, stop, &mut |_| Ok(())).unwrap()),
             |feeder, _| drop(feeder.open.borrow_mut().take()),
         ];
         for end in endings {
-            let feeder = Rc::new(started(&Value::string("b\na\n")));
+            let feeder = Rc::new(started(&Value::string("banana\napple\n")));
             let fed = started(&Value::Process(Rc::clone(&feeder)));
             while feeder.open.borrow_mut().as_mut().unwrap().child.status().unwrap().is_none() {
                 thread::sleep(Duration::from_millis(1));
