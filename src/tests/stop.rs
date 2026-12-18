@@ -1,4 +1,3 @@
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -8,6 +7,7 @@ use super::{interpreter, shown};
 use crate::HostValue;
 use crate::append::append;
 use crate::error::Fault;
+use crate::layout::Counted;
 use crate::stamps::Stamped;
 use crate::stepping::{self, Watching};
 use crate::text::Text;
@@ -107,5 +107,5 @@ fn text_appended_in_place_and_stopped_partway_is_left_as_it_was() {
     let Value::String(stamp, held) = &text else { unreachable!("appending to text leaves text") };
     assert!(matches!(appended, Err(Fault::Stopped)));
     assert_eq!(&*held.text(*stamp), "held");
-    assert!(Rc::strong_count(held) == 1);
+    assert!(Counted::count(held) == 1);
 }

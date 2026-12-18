@@ -1,5 +1,6 @@
 use std::cell::Cell;
-use std::rc::Rc;
+
+use crate::layout::{Counted, Heap};
 
 pub(crate) const KINDS: usize = 15;
 
@@ -54,11 +55,11 @@ pub(crate) fn made(kind: Made) {
     });
 }
 
-pub(crate) fn owned<T: Clone>(held: &mut Rc<T>, kind: Made) -> &mut T {
-    if Rc::get_mut(held).is_none() {
+pub(crate) fn owned<T: Clone + Heap>(held: &mut Counted<T>, kind: Made) -> &mut T {
+    if Counted::get_mut(held).is_none() {
         made(kind);
     }
-    Rc::make_mut(held)
+    Counted::make_mut(held)
 }
 
 pub(crate) fn counts() -> Counts {

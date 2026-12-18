@@ -1,13 +1,13 @@
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
-use std::rc::Rc;
 
 use saphyr_parser::{Event, Marker, Parser, ScalarStyle, Span, Tag};
 
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text};
 use crate::hash::{HashMap, HashSet};
+use crate::layout::Counted;
 use crate::numbers;
 use crate::printer::{culprit, write_digits};
 use crate::stepping::{self, items};
@@ -229,7 +229,7 @@ impl Mapping {
         let mut seen = HashSet::default();
         for source in sources {
             if let Value::Table(stamp, table) = &source
-                && !seen.insert((Rc::as_ptr(table), *stamp))
+                && !seen.insert((Counted::as_ptr(table), *stamp))
             {
                 continue;
             }

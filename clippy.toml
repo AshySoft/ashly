@@ -3,8 +3,6 @@ too-many-lines-threshold = 305
 too-many-arguments-threshold = 7
 cognitive-complexity-threshold = 62
 
-ignore-interior-mutability = ["ashly::value::Symbol"]
-
 disallowed-methods = [
     { path = "ashly::analyzer::items", reason = "a built-in steps through a list with stepping::items, so a stop ends it" },
     { path = "ashly::analyzer::elements", reason = "a built-in steps through a list with stepping::items, so a stop ends it" },

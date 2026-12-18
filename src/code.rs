@@ -1,14 +1,15 @@
 use std::cell::RefCell;
 use std::fmt::Write;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::builtins::{Builtin, Comparison, Operator};
 use crate::error::{Position, located};
-use crate::methods::{SITE_KINDS, Signature};
+use crate::layout::{Counted, Site};
+use crate::methods::Signature;
 use crate::record::{Constructor, Plan, Type, Whole};
 use crate::standard::StandardStream;
-use crate::value::{Function, Pending, Symbol, Value, set_aside};
+use crate::value::{Pending, Symbol, Value, set_aside};
 
 pub(crate) type Cell = RefCell<Value>;
 
@@ -181,13 +182,6 @@ pub(crate) enum Slow {
     Unstick(usize),
 }
 
-#[derive(Default)]
-pub(crate) struct Site {
-    version: (u64, u64),
-    kinds: [u64; SITE_KINDS],
-    function: Option<Weak<Function>>,
-}
-
 #[derive(Clone)]
 pub(crate) enum Within {
     Global(Symbol),
@@ -309,7 +303,7 @@ pub(crate) struct Env {
 
 #[derive(Clone)]
 pub(crate) enum Upvalue {
-    Cell(Rc<Cell>),
+    Cell(Counted<Cell>),
     Group(Rc<Env>),
     Tag(Rc<Symbol>),
 }
@@ -318,23 +312,6 @@ pub(crate) struct Names<'a> {
     pub(crate) globals: &'a [Symbol],
     pub(crate) operators: &'a [Symbol],
     pub(crate) paths: &'a [Arc<str>],
-}
-
-impl Site {
-    pub(crate) fn chosen(
-        &self,
-        version: (u64, u64),
-        sits: impl FnOnce(&[u64; SITE_KINDS]) -> bool,
-    ) -> Option<Rc<Function>> {
-        if self.version != version || !sits(&self.kinds) {
-            return None;
-        }
-        self.function.as_ref()?.upgrade()
-    }
-
-    pub(crate) fn note(&mut self, version: (u64, u64), kinds: [u64; SITE_KINDS], function: &Rc<Function>) {
-        *self = Self { version, kinds, function: Some(Rc::downgrade(function)) };
-    }
 }
 
 impl Code {

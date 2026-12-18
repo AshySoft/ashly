@@ -1,7 +1,6 @@
-use std::rc::Rc;
-
 use super::{interpreter, load, loaded_in_turn};
 use crate::HostValue;
+use crate::layout::Counted;
 use crate::value::Value;
 use crate::walk::lone;
 
@@ -53,7 +52,7 @@ fn nth_gives_the_one_string_kept_for_a_character_below_128() {
     let mut interpreter = interpreter();
     let read = interpreter.load("(nth \"naïve elf\" 1)").map(HostValue::into_value).unwrap();
     let (Value::String(_, read), Value::String(_, kept)) = (read, lone('a')) else { panic!("strings") };
-    assert!(Rc::ptr_eq(&read, &kept));
+    assert!(Counted::ptr_eq(&read, &kept));
 }
 
 #[test]

@@ -3,6 +3,7 @@ use std::mem::offset_of;
 use std::rc::Rc;
 
 use super::{LONG, interpreter, load, loaded_in_turn};
+use crate::layout::Counted;
 use crate::{HostValue, Value};
 
 const POINT: &str = "(record point x (y :default (* 2 x)))\n";
@@ -189,7 +190,7 @@ fn put_gives_a_record_with_a_value_in_a_field() {
 fn put_writes_over_a_record_nothing_else_holds() {
     let mut interpreter = interpreter();
     let place = |value: Value| match value {
-        Value::Record(record) => Rc::as_ptr(&record),
+        Value::Record(record) => Counted::as_ptr(&record),
         _ => panic!("a record"),
     };
     let held = "(let ((p (point :x 1 :y 2))) (fn change (i) (set p (put p :x i))) (fn held () p))";
@@ -298,7 +299,7 @@ fn a_cycle_through_a_record_is_freed_when_its_call_returns() {
         panic!("a function")
     };
     interpreter.load("(record r f g) (let ((a 1)) (set a (r :f 1 :g (fn () (list a held)))) 1)").unwrap();
-    assert_eq!(Rc::strong_count(&held), 2);
+    assert_eq!(Counted::count(&held), 2);
 }
 
 #[test]
@@ -443,7 +444,7 @@ fn a_default_sees_the_numbers_of_the_groups_before_it() {
 fn put_writes_over_the_numbers_of_a_record_nothing_else_holds() {
     let mut interpreter = interpreter();
     let place = |value: Value| match value {
-        Value::Record(record) => (Rc::as_ptr(&record), record.bytes.as_ptr()),
+        Value::Record(record) => (Counted::as_ptr(&record), record.bytes.as_ptr()),
         _ => panic!("a record"),
     };
     let changes =

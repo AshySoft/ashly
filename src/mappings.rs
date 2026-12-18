@@ -1,10 +1,10 @@
 use std::cell::RefMut;
 use std::iter;
-use std::rc::Rc;
 
 use crate::builtins::equal_to;
 use crate::error::Fault;
 use crate::hash::{HashMap, mix};
+use crate::layout::Counted;
 use crate::made::Made;
 use crate::printer::culprit;
 use crate::sets;
@@ -211,14 +211,14 @@ pub(crate) fn put_entry(list: &mut Value, key: &Value, value: &Value) -> Result<
 
 pub(crate) fn put_key(
     stamp: &mut u32,
-    table: &mut Rc<Stamped<Table>>,
+    table: &mut Counted<Stamped<Table>>,
     key: &Value,
     value: &Value,
 ) -> Result<(), Fault> {
     Stamped::<Table>::put(stamp, table, (key, value), Made::Table)
 }
 
-pub(crate) fn take_all(stamp: &mut u32, table: &mut Rc<Stamped<Table>>, others: &[Value]) -> Result<(), Fault> {
+pub(crate) fn take_all(stamp: &mut u32, table: &mut Counted<Stamped<Table>>, others: &[Value]) -> Result<(), Fault> {
     let others: Vec<View<Table>> = others.iter().map(of).collect::<Result<_, _>>()?;
     let taken = others.iter().map(|other| other.length()).sum();
     let mut table = changed(stamp, table, taken, Made::Table);
@@ -230,7 +230,7 @@ pub(crate) fn take_all(stamp: &mut u32, table: &mut Rc<Stamped<Table>>, others: 
 
 pub(crate) fn changed<'a>(
     stamp: &mut u32,
-    table: &'a mut Rc<Stamped<Table>>,
+    table: &'a mut Counted<Stamped<Table>>,
     room: usize,
     kind: Made,
 ) -> RefMut<'a, Table> {
@@ -378,7 +378,7 @@ fn contents(value: &Value) -> Result<u64, Fault> {
                 let named = mix(10, record.made_as.name.address());
                 record.bytes.iter().fold(named, |hashed, byte| mix(hashed, u64::from(*byte)))
             }
-            Value::Function(function) => Rc::as_ptr(function).addr() as u64,
+            Value::Function(function) => Counted::as_ptr(function).addr() as u64,
             atom => key_hash(atom),
         };
         hashed = mix(hashed, part);

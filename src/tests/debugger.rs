@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
 use super::{interpreter, shown};
+use crate::layout::Counted;
 use crate::{Interpreter, Restart};
 
 type Step = Box<dyn FnOnce(&mut Interpreter, usize) -> Restart>;
@@ -312,7 +313,7 @@ fn an_argument_the_debugger_keeps_is_changed_in_place_and_its_frame_shows_the_ve
     let mut session = debugged(vec![abort()]);
     let address =
         |interpreter: &mut Interpreter, text: &str| match interpreter.load(text).map(crate::HostValue::into_value) {
-            Ok(crate::Value::Vector(_, vector)) => Rc::as_ptr(&vector).addr(),
+            Ok(crate::Value::Vector(_, vector)) => Counted::as_ptr(&vector).addr(),
             _ => panic!("a vector"),
         };
     let held = address(&mut session.interpreter, "(const held (collect 30 :as [])) held");

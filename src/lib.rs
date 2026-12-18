@@ -31,6 +31,7 @@ mod http;
 mod inspect;
 mod json;
 mod lanes;
+mod layout;
 mod lint;
 mod liveness;
 mod made;
@@ -115,6 +116,7 @@ use files::{Module, Unit};
 use globals::Globals;
 use hash::{HashMap, HashSet};
 use host::{Defining, Definition};
+use layout::Counted;
 use lint::Warned;
 use modules::{
     BASE64, BITS, BYTES, CORE, CSV, DECIMAL, DEFLATE, FILE, GZIP, HASH, HEX, HTTP, JSON, MATH, NET, OS, PROCESS,
@@ -141,8 +143,8 @@ struct Printed {
 pub struct Interpreter {
     symbols: Symbols,
     globals: Globals<Value>,
-    operators: Globals<Rc<Function>>,
-    macros: HashMap<Symbol, Rc<Function>>,
+    operators: Globals<Counted<Function>>,
+    macros: HashMap<Symbol, Counted<Function>>,
     unread: HashMap<Symbol, Unread>,
     kept: u64,
     made_at_collection: u64,

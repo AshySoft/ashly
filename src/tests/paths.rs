@@ -1,7 +1,6 @@
-use std::rc::Rc;
-
 use super::{LONG, headline, interpreter, load};
 use crate::Value;
+use crate::layout::Counted;
 
 const BOB: &str = "(record hand (fingers :uint8) (grip :float64 :default 0))
 (record arm (length :float64) (hand hand) (marks (vector :int16 m0 m1) :default [0 0]))
@@ -111,8 +110,8 @@ fn an_error_of_put_with_several_keys_leaves_everything_as_it_was() {
 
 fn address(value: &Value) -> *const () {
     match value {
-        Value::Table(_, table) => Rc::as_ptr(table).cast(),
-        Value::Record(record) => Rc::as_ptr(record).cast(),
+        Value::Table(_, table) => Counted::as_ptr(table).cast(),
+        Value::Record(record) => Counted::as_ptr(record).cast(),
         _ => panic!("a table or a record"),
     }
 }

@@ -1,11 +1,11 @@
 use std::mem;
 use std::ptr;
-use std::rc::Rc;
 
 use crate::analyzer::{Kind, Node};
 use crate::error::{Error, Fault};
 use crate::hash::{HashMap, HashSet};
 use crate::inspect::brief;
+use crate::layout::Counted;
 use crate::printer::Viewing;
 use crate::tracing::{Open, Opened};
 use crate::value::Value;
@@ -65,10 +65,10 @@ pub struct StickerCount {
 
 pub(crate) fn shared(value: &Value) -> Option<*const ()> {
     match value {
-        Value::Cons(cell) => Some(Rc::as_ptr(cell).cast()),
-        Value::Table(_, held) | Value::Set(_, held) => Some(Rc::as_ptr(held).cast()),
-        Value::Vector(_, held) => Some(Rc::as_ptr(held).cast()),
-        Value::String(_, held) => Some(Rc::as_ptr(held).cast()),
+        Value::Cons(cell) => Some(Counted::as_ptr(cell).cast()),
+        Value::Table(_, held) | Value::Set(_, held) => Some(Counted::as_ptr(held).cast()),
+        Value::Vector(_, held) => Some(Counted::as_ptr(held).cast()),
+        Value::String(_, held) => Some(Counted::as_ptr(held).cast()),
         _ => None,
     }
 }

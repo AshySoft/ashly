@@ -5,6 +5,7 @@ use crate::builtins;
 use crate::error::{Error, Fault};
 use crate::files::Module;
 use crate::hash::{HashMap, HashSet};
+use crate::layout::Counted;
 use crate::printer::culprit;
 use crate::value::{CORE_HOME, Function, Symbol, Symbols, Value};
 
@@ -130,7 +131,7 @@ impl Interpreter {
         self.globals.get(name).cloned()
     }
 
-    pub(crate) fn function(&mut self, name: &Symbol) -> Option<Rc<Function>> {
+    pub(crate) fn function(&mut self, name: &Symbol) -> Option<Counted<Function>> {
         self.ready(name);
         let module = name.home().map(|home| &self.modules[home]);
         let defined = match module.and_then(|module| module.operators.get(name)) {
@@ -141,7 +142,7 @@ impl Interpreter {
         };
         defined.then(|| {
             let global = self.operators.id(name);
-            Rc::clone(self.object(global))
+            Counted::clone(self.object(global))
         })
     }
 

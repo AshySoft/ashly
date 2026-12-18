@@ -5,7 +5,6 @@ use std::io;
 use std::iter;
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -15,6 +14,7 @@ use crate::calls::{self, Child, Pipe, Started};
 use crate::encodings::text;
 use crate::error::Fault;
 use crate::grants::Reach;
+use crate::layout::Counted;
 use crate::made::{Made, made};
 use crate::outside::{named, path_of, shown};
 use crate::printer::culprit;
@@ -63,7 +63,7 @@ struct Running {
     input: Input,
     output: Output,
     errors: Reader,
-    source: Option<Rc<Process>>,
+    source: Option<Counted<Process>>,
 }
 
 enum Input {
@@ -97,7 +97,7 @@ struct Relay {
 enum Feed<'a> {
     Script,
     Data(Data<'a>),
-    Source(Rc<Process>),
+    Source(Counted<Process>),
 }
 
 impl fmt::Display for Process {
@@ -128,7 +128,7 @@ pub(crate) fn compute(
         (Program::Start, [command, input, directory, environment]) => {
             let started = start(command, input, directory, environment, reach)?;
             made(Made::Process);
-            Ok(Value::Process(Rc::new(started)))
+            Ok(Value::Process(Counted::new(started)))
         }
         (Program::Line, [process, end]) => line(process, end, stop, say),
         (Program::Write, [process, data]) => write(process, data, stop, say).map(|()| data.clone()),
@@ -170,7 +170,7 @@ fn start(
     };
     let feed = match input {
         Value::False => Feed::Script,
-        Value::Process(source) => Feed::Source(Rc::clone(source)),
+        Value::Process(source) => Feed::Source(Counted::clone(source)),
         other => match data_of(other) {
             Ok(held) => Feed::Data(held),
             Err(_) => return Err(Fault::NotA(culprit(":string, (vector :uint8) or :process"), culprit(other))),
@@ -294,12 +294,12 @@ fn round(
     stop: &AtomicBool,
     say: &mut Say<'_>,
 ) -> Result<io::Result<()>, Fault> {
-    let feeders: Vec<Rc<Process>> =
+    let feeders: Vec<Counted<Process>> =
         iter::successors(running.source.clone(), |feeder| feeder.open.borrow().as_ref()?.source.clone()).collect();
     let mut fed: Vec<RefMut<'_, Running>> =
         feeders.iter().filter_map(|feeder| RefMut::filter_map(feeder.open.borrow_mut(), Option::as_mut).ok()).collect();
     let mut relays: Vec<RefMut<'_, Option<Relay>>> =
-        iter::once(process).chain(feeders.iter().map(Rc::as_ref)).map(|each| each.relay.borrow_mut()).collect();
+        iter::once(process).chain(feeders.iter().map(|feeder| &**feeder)).map(|each| each.relay.borrow_mut()).collect();
     let relaying = relays.iter().filter_map(|relay| {
         let Relay { from, into } = relay.as_ref()?;
         if into.owed.is_empty() { from.as_ref() } else { into.waiting() }
@@ -553,13 +553,13 @@ fn environment() -> Result<Value, Fault> {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
     use std::sync::atomic::AtomicBool;
     use std::thread;
     use std::time::Duration;
 
     use super::{Process, Reach, Value, finished, start};
     use crate::grants::Grants;
+    use crate::layout::Counted;
 
     #[test]
     fn output_a_feeder_wrote_reaches_the_program_it_feeds_whether_the_feeder_is_waited_for_or_killed() {
@@ -573,8 +573,8 @@ mod tests {
             |feeder, _| drop(feeder.open.borrow_mut().take()),
         ];
         for end in endings {
-            let feeder = Rc::new(started(&Value::string("banana\napple\n")));
-            let fed = started(&Value::Process(Rc::clone(&feeder)));
+            let feeder = Counted::new(started(&Value::string("banana\napple\n")));
+            let fed = started(&Value::Process(Counted::clone(&feeder)));
             while feeder.open.borrow_mut().as_mut().unwrap().child.status().unwrap().is_none() {
                 thread::sleep(Duration::from_millis(1));
             }

@@ -1,9 +1,9 @@
 use std::collections::VecDeque;
-use std::rc::Rc;
 use std::{array, mem};
 
 use crate::builtins::{Range, equal};
 use crate::error::Fault;
+use crate::layout::Counted;
 use crate::made::{Made, made};
 use crate::mappings::gather;
 use crate::numbers::{is_integer, is_negative, minus, number, order, plus};
@@ -20,7 +20,7 @@ const END: &str = "end";
 pub(crate) type Place = [Value; PLACE];
 
 thread_local! {
-    static ASCII: [Rc<Stamped<Text>>; 128] = array::from_fn(|code| Stamped::new(Text::new(char::from_u32(code as u32).into_iter().collect())));
+    static ASCII: [Counted<Stamped<Text>>; 128] = array::from_fn(|code| Stamped::new(Text::new(char::from_u32(code as u32).into_iter().collect())));
 }
 
 pub(crate) struct Walk {
@@ -86,7 +86,7 @@ pub(crate) fn count(range: Range) -> Place {
     [range.last, range.first, range.step]
 }
 
-pub(crate) fn generator([function, end, _]: &Place) -> Option<(&Rc<Function>, &Symbol)> {
+pub(crate) fn generator([function, end, _]: &Place) -> Option<(&Counted<Function>, &Symbol)> {
     match (function, end) {
         (Value::Function(function), Value::Symbol(end)) => Some((function, end)),
         _ => None,
@@ -113,7 +113,7 @@ fn stepped_on(place: &mut Place) -> Option<Value> {
         [Value::Cons(cell), ..] => {
             let first = cell.first.clone();
             if let Value::Cons(tail) = &cell.rest {
-                *cell = Rc::clone(tail);
+                *cell = Counted::clone(tail);
             } else {
                 let tail = cell.rest.clone();
                 place[0] = tail;

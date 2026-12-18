@@ -12,8 +12,8 @@ use crate::change::computed;
 use crate::code::{
     Access, Code, Env, Holder, Make, MethodCode, Op, Role, Row, Side, Slot, Slow, Tail, Update, Upvalue, Within,
 };
-use crate::collector;
 use crate::error::{self, Data, Error, ErrorKind, Fault, HOST_CALL, Position, TOP_LEVEL, framed, home, located};
+use crate::layout::{Counted, List};
 use crate::made::{self, Made, made};
 use crate::mappings;
 use crate::methods::{Clash, Method, Unfit};
@@ -183,7 +183,7 @@ pub(crate) enum Target {
 enum Quick {
     Code(Rc<Code>, Option<Rc<Env>>),
     Builtin(Builtin),
-    Walk(Rc<Function>),
+    Walk(Counted<Function>),
 }
 
 impl Frame {
@@ -216,7 +216,7 @@ impl Frame {
 }
 
 impl Upvalue {
-    fn cell(&self) -> &Rc<RefCell<Value>> {
+    fn cell(&self) -> &Counted<RefCell<Value>> {
         match self {
             Self::Cell(cell) => cell,
             _ => unreachable!("a variable is captured as its cell"),
@@ -508,10 +508,10 @@ impl Machine {
         (Rc::clone(&nested.code), env)
     }
 
-    fn closure(&self, function: usize) -> Rc<Function> {
+    fn closure(&self, function: usize) -> Counted<Function> {
         let (code, env) = self.closed(function);
         made(Made::Fn);
-        Rc::new(Function { code, env, generator: false, runs: Runs::Code })
+        Counted::new(Function { code, env, generator: false, runs: Runs::Code })
     }
 
     fn member(&self, group: Access, member: usize) -> (Rc<Code>, Rc<Env>) {
@@ -756,11 +756,11 @@ impl Interpreter {
 
     pub(crate) fn expand_with(
         &mut self,
-        function: &Rc<Function>,
+        function: &Counted<Function>,
         arguments: &[&Value],
         at: Position,
     ) -> Result<Value, Error> {
-        let values = iter::once(Value::Function(Rc::clone(function))).chain(arguments.iter().copied().cloned());
+        let values = iter::once(Value::Function(Counted::clone(function))).chain(arguments.iter().copied().cloned());
         let name = self.symbols.core("call");
         self.run(Rc::new(Code::calling(values.collect(), name, at)))
     }
@@ -1246,7 +1246,7 @@ impl Interpreter {
             }
         };
         if matches!(function.runs, Runs::Walk(_)) && count == 2 {
-            let function = Rc::clone(function);
+            let function = Counted::clone(function);
             self.ticked()?;
             drop(self.machine.extract(start));
             self.machine.walked(&function);
@@ -1645,7 +1645,7 @@ impl Interpreter {
             Slow::MakeCell { slot, cell } => {
                 let slot = m.current.base + slot;
                 let value = mem::replace(&mut m.stack[slot], Value::Empty);
-                m.make(cell, Upvalue::Cell(Rc::new(RefCell::new(value))));
+                m.make(cell, Upvalue::Cell(Counted::new(RefCell::new(value))));
             }
             Slow::Case(table) => {
                 let key = m.pop();
@@ -1695,7 +1695,7 @@ impl Interpreter {
                 let (group, member) = code.callees[callee];
                 let (code, env) = m.member(group, member);
                 made(Made::Fn);
-                m.stack.push(Value::Function(Rc::new(Function {
+                m.stack.push(Value::Function(Counted::new(Function {
                     code,
                     env: Some(env),
                     generator: false,
@@ -1770,7 +1770,7 @@ impl Interpreter {
                 match Record::new(&code.types[made_as], given, &mut self.symbols) {
                     Ok(record) => {
                         made(Made::Record);
-                        m.stack.push(Value::Record(Rc::new(record)));
+                        m.stack.push(Value::Record(Counted::new(record)));
                     }
                     Err(kind) => return Err(self.fail_binding(kind, true)),
                 }
@@ -2152,7 +2152,7 @@ impl Interpreter {
             Holder::Captured(index) => self.machine.current.captured(index).cell(),
         };
         if value.nests() {
-            collector::remember(cell);
+            Counted::list(cell, List::Candidates);
         }
         *cell.borrow_mut() = value;
     }
@@ -2166,7 +2166,7 @@ impl Interpreter {
             let made = plan.made(&self.machine.stack[start..], &mut self.symbols).map_err(|kind| self.fail(kind))?;
             self.machine.cut(start);
             made::made(Made::Record);
-            self.machine.stack.push(Value::Record(Rc::new(made)));
+            self.machine.stack.push(Value::Record(Counted::new(made)));
             return Ok(());
         }
         let m = &mut self.machine;
@@ -2199,7 +2199,7 @@ impl Interpreter {
             Ok((function, settled)) => {
                 let (code, env) = (Rc::clone(&function.code), function.env.clone());
                 if settled && let Some(site) = site {
-                    let function = Rc::clone(function);
+                    let function = Counted::clone(function);
                     if let Some(kinds) = methods.kinds(arguments) {
                         site.borrow_mut().note(version, kinds, &function);
                     }
@@ -2223,7 +2223,7 @@ impl Interpreter {
         let MethodCode { global, function, wanted, source } = code;
         let function = self.machine.closure(*function);
         self.dispatch += 1;
-        let object = Rc::clone(self.object(*global));
+        let object = Counted::clone(self.object(*global));
         let module = &self.modules[home(*source)];
         let name = &self.operators.names[*global];
         self.macros.remove(name);
@@ -2246,11 +2246,11 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn object(&mut self, global: usize) -> &Rc<Function> {
+    pub(crate) fn object(&mut self, global: usize) -> &Counted<Function> {
         let name = &self.operators.names[global];
         self.operators.values[global].get_or_insert_with(|| {
             made::made(Made::Fn);
-            Rc::new(Function::object(name.clone(), global))
+            Counted::new(Function::object(name.clone(), global))
         })
     }
 
@@ -2334,7 +2334,7 @@ impl Interpreter {
     #[inline(never)]
     fn ask_next(&mut self) -> Result<(), Error> {
         let function = match self.machine.top() {
-            Value::Function(function) if function.generator => Rc::clone(function),
+            Value::Function(function) if function.generator => Counted::clone(function),
             other => return Err(self.fail(Fault::NotAGenerator(culprit(other)))),
         };
         if let Runs::Walk(walk) = &function.runs {
@@ -2367,7 +2367,7 @@ impl Interpreter {
     fn ask(&mut self, place: usize) -> Result<(), Error> {
         let m = &mut self.machine;
         let (function, end) = generator(m.place(place)).expect("only a generator is asked");
-        let (function, end) = (Rc::clone(function), end.clone());
+        let (function, end) = (Counted::clone(function), end.clone());
         m.stack.push(Value::Symbol(end));
         match function.runs {
             Runs::Walk(_) => {
@@ -2445,7 +2445,7 @@ impl Interpreter {
         let global = match self.machine.stack.get(start)? {
             Value::Function(function) => match &function.runs {
                 Runs::Code => return Some(Quick::Code(Rc::clone(&function.code), function.env.clone())),
-                Runs::Walk(_) => return Some(Quick::Walk(Rc::clone(function))),
+                Runs::Walk(_) => return Some(Quick::Walk(Counted::clone(function))),
                 Runs::Global(global) => global,
                 Runs::Through(function) => function.global(),
             },

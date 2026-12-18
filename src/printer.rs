@@ -8,6 +8,7 @@ use std::rc::Rc;
 use crate::analyzer::items;
 use crate::code::Within;
 use crate::embedding::HostValue;
+use crate::layout::Counted;
 use crate::modules::{View, shown_module};
 use crate::reader::{BACKQUOTE, HISTORY, QUOTE, RECENT, UNINTERNED};
 use crate::record::Record;
@@ -17,7 +18,7 @@ use crate::value::{CORE_HOME, Cons, Float, Float32, Function, Symbol, Value};
 
 enum Piece {
     Value(Value),
-    Tail(Rc<Cons>, &'static str),
+    Tail(Counted<Cons>, &'static str),
     Text(&'static str),
     Name(Symbol),
     Elements(Value, usize),
@@ -126,7 +127,7 @@ impl Debug for Float32 {
 impl Debug for Cons {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let mut pending = Vec::new();
-        f.write_str(list(&Rc::new(self.clone()), &mut pending))?;
+        f.write_str(list(&Counted::new(self.clone()), &mut pending))?;
         Value::print_all(pending, f, true)
     }
 }
@@ -254,8 +255,8 @@ impl Value {
                     quoted_string(&string, f)
                 }
                 Self::Function(function) => write_function(function, f),
-                Self::Handle(handle) => write!(f, "{handle}"),
-                Self::Process(process) => write!(f, "{process}"),
+                Self::Handle(handle) => write!(f, "{}", **handle),
+                Self::Process(process) => write!(f, "{}", **process),
                 Self::Comma(operand) => {
                     pending.push(Piece::Value(operand.first.clone()));
                     match &operand.first {
@@ -637,19 +638,19 @@ fn pair<'a>(key: Part<'a>, value: Part<'a>) -> Part<'a> {
     Part::Pair(Box::new(key), Box::new(value))
 }
 
-fn list(cell: &Rc<Cons>, pending: &mut Vec<Piece>) -> &'static str {
+fn list(cell: &Counted<Cons>, pending: &mut Vec<Piece>) -> &'static str {
     if let Some((prefix, operand)) = short_form(cell) {
         pending.push(Piece::Value(operand.clone()));
         return prefix;
     }
-    pending.extend([Piece::Tail(Rc::clone(cell), ")"), Piece::Value(cell.first.clone())]);
+    pending.extend([Piece::Tail(Counted::clone(cell), ")"), Piece::Value(cell.first.clone())]);
     "("
 }
 
 pub(crate) fn write_digits(number: &Value, out: &mut impl Write) -> fmt::Result {
     match number {
         Value::Integer(integer) => write!(out, "{integer}"),
-        Value::Big(integer) => write!(out, "{integer}"),
+        Value::Big(integer) => write!(out, "{}", **integer),
         Value::Float(float) if float.get().fract() == 0.0 => write!(out, "{}.0", float.get()),
         Value::Float(float) => write!(out, "{}", float.get()),
         Value::Float32(float) if float.get().fract() == 0.0 => write!(out, "{}.0", float.get()),
@@ -693,7 +694,7 @@ fn fields(record: &Record, pending: &mut Vec<Piece>) {
 
 fn tail(cell: &Cons, end: &'static str, pending: &mut Vec<Piece>) -> &'static str {
     let Value::Cons(next) = &cell.rest else { return end };
-    pending.extend([Piece::Tail(Rc::clone(next), end), Piece::Value(next.first.clone())]);
+    pending.extend([Piece::Tail(Counted::clone(next), end), Piece::Value(next.first.clone())]);
     if next.first.is_dots() && !all_dots(&cell.first) { "" } else { " " }
 }
 

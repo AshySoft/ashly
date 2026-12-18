@@ -2,6 +2,7 @@ use std::rc::Rc;
 use std::{iter, mem};
 
 use crate::error::Fault;
+use crate::layout::Counted;
 use crate::made::{self, Made};
 use crate::mappings::{changed, lookup, put_entry, put_key};
 use crate::numbers::whole;
@@ -209,9 +210,9 @@ fn taken(held: &mut Value, key: &Value) -> Result<Value, Fault> {
 
 fn is_shared(held: &Value) -> bool {
     match held {
-        Value::Table(_, table) => Rc::strong_count(table) > 1,
-        Value::Vector(_, vector) => Rc::strong_count(vector) > 1,
-        Value::Record(record) => Rc::strong_count(record) > 1,
+        Value::Table(_, table) => Counted::count(table) > 1,
+        Value::Vector(_, vector) => Counted::count(vector) > 1,
+        Value::Record(record) => Counted::count(record) > 1,
         _ => false,
     }
 }

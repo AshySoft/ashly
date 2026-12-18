@@ -4,6 +4,7 @@ use std::rc::Rc;
 use crate::builtins::{equal, type_of, written_type};
 use crate::code::Code;
 use crate::groups::Groups;
+use crate::layout::Counted;
 use crate::modules::USER;
 use crate::printer::{Culprit, culprit, listed as listing};
 use crate::stamps::Stamped;
@@ -27,7 +28,7 @@ pub(crate) type Signature = Rc<[Wanted]>;
 pub(crate) struct Method {
     pub(crate) wanted: Signature,
     pub(crate) module: Rc<str>,
-    pub(crate) function: Rc<Function>,
+    pub(crate) function: Counted<Function>,
 }
 
 #[derive(Default)]
@@ -191,7 +192,7 @@ impl Methods {
         &mut self,
         arguments: &[Value],
         symbols: &mut Symbols,
-    ) -> Result<(&Rc<Function>, bool), Unfit> {
+    ) -> Result<(&Counted<Function>, bool), Unfit> {
         let Some(arguments) = arguments.get(..self.count) else { return Err(Unfit::Count) };
         if self.version != symbols.groups.version {
             self.version = symbols.groups.version;

@@ -1,7 +1,6 @@
-use std::rc::Rc;
-
 use crate::builtins::holds_all;
 use crate::error::Fault;
+use crate::layout::Counted;
 use crate::made::Made;
 use crate::mappings::changed;
 use crate::printer::culprit;
@@ -38,7 +37,7 @@ pub(crate) fn filled(parts: Vec<Value>) -> Result<Value, Fault> {
     Ok(made(set))
 }
 
-type Set = Rc<Stamped<Table>>;
+type Set = Counted<Stamped<Table>>;
 
 pub(crate) fn add_all(stamp: &mut u32, set: &mut Set, members: &[Value]) -> Result<(), Fault> {
     check(members)?;
@@ -123,7 +122,7 @@ pub(crate) fn changing(
     others: &[Value],
 ) -> Result<Value, Fault> {
     let Value::Set(stamp, set) = set else { return Err(Fault::NotASet(culprit(set))) };
-    let (mut stamp, mut set) = (*stamp, Rc::clone(set));
+    let (mut stamp, mut set) = (*stamp, Counted::clone(set));
     change(&mut stamp, &mut set, others)?;
     Ok(Value::Set(stamp, set))
 }

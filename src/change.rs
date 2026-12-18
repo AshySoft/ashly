@@ -1,5 +1,4 @@
 use std::mem;
-use std::rc::Rc;
 
 use crate::append::append;
 use crate::builtins::{Builtin, compute, put_nth, reversed};
@@ -7,6 +6,7 @@ use crate::error::Fault;
 use crate::formats::{self, Binary, Format};
 use crate::http;
 use crate::lanes::{each, is_numbers};
+use crate::layout::Counted;
 use crate::mappings::take_all;
 use crate::net;
 use crate::outside::{Outside, Read};
@@ -119,7 +119,7 @@ fn change(builtin: Builtin, arguments: &mut [Value], symbols: &mut Symbols) -> O
 #[expect(clippy::disallowed_methods, reason = "the list was gone over first, so a stop leaves it as it was")]
 fn reverse_cells(list: &mut Value) -> Result<(), Fault> {
     let alone = match list {
-        Value::Cons(cell) => Rc::get_mut(cell).is_some(),
+        Value::Cons(cell) => Counted::get_mut(cell).is_some(),
         _ => false,
     };
     if !alone {
@@ -131,7 +131,7 @@ fn reverse_cells(list: &mut Value) -> Result<(), Fault> {
     }
     let (mut done, mut rest) = (Value::Empty, mem::replace(list, Value::Empty));
     while let Value::Cons(mut cell) = rest {
-        let Some(owned) = Rc::get_mut(&mut cell) else {
+        let Some(owned) = Counted::get_mut(&mut cell) else {
             let shared = Value::Cons(cell);
             done = crate::analyzer::items(&shared).fold(done, |rest, element| Value::cons(element.clone(), rest, None));
             break;

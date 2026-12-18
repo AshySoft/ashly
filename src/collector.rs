@@ -1,13 +1,13 @@
-use std::cell::RefCell;
 use std::collections::hash_map::Entry as Seen;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::code::{Cell, Code, Env, Upvalue};
 use crate::hash::{HashMap, HashSet};
+use crate::layout::{self, Counted, List};
 use crate::made;
 use crate::record::Record;
-use crate::stamps::{self, Candidate, Stamped};
+use crate::stamps::Stamped;
 use crate::table::{Array, Body, Table};
 use crate::value::{Cons, Function, Runs, Value};
 use crate::vector::{Node as Branch, SLOTS, Vector};
@@ -16,16 +16,16 @@ const FEW: u64 = 64;
 const MADE_PER_KEPT: u64 = 16;
 
 enum Node {
-    Cell(Rc<Cell>),
+    Cell(Counted<Cell>),
     Env(Rc<Env>),
-    Function(Rc<Function>),
+    Function(Counted<Function>),
     Code(Rc<Code>),
     Members(Rc<[Rc<Code>]>),
-    Cons(Rc<Cons>),
-    Table(Rc<Stamped<Table>>),
-    Record(Rc<Record>),
+    Cons(Counted<Cons>),
+    Table(Counted<Stamped<Table>>),
+    Record(Counted<Record>),
     Array(Rc<Array>),
-    Vector(Rc<Stamped<Vector>>),
+    Vector(Counted<Stamped<Vector>>),
     Branch(Rc<Vec<Branch<Value, SLOTS>>>),
     Leaf(Rc<[Value; SLOTS]>),
 }
@@ -33,11 +33,11 @@ enum Node {
 impl Node {
     fn of(value: &Value) -> Option<Self> {
         match value {
-            Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => Some(Self::Cons(Rc::clone(cell))),
-            Value::Function(function) => Some(Self::Function(Rc::clone(function))),
-            Value::Table(_, table) | Value::Set(_, table) => Some(Self::Table(Rc::clone(table))),
-            Value::Record(record) => Some(Self::Record(Rc::clone(record))),
-            Value::Vector(_, vector) if vector.nests() => Some(Self::Vector(Rc::clone(vector))),
+            Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => Some(Self::Cons(Counted::clone(cell))),
+            Value::Function(function) => Some(Self::Function(Counted::clone(function))),
+            Value::Table(_, table) | Value::Set(_, table) => Some(Self::Table(Counted::clone(table))),
+            Value::Record(record) => Some(Self::Record(Counted::clone(record))),
+            Value::Vector(_, vector) if vector.nests() => Some(Self::Vector(Counted::clone(vector))),
             _ => None,
         }
     }
@@ -51,16 +51,16 @@ impl Node {
 
     fn key(&self) -> *const () {
         match self {
-            Self::Cell(cell) => Rc::as_ptr(cell).cast(),
+            Self::Cell(cell) => Counted::as_ptr(cell).cast(),
             Self::Env(env) => Rc::as_ptr(env).cast(),
-            Self::Function(function) => Rc::as_ptr(function).cast(),
+            Self::Function(function) => Counted::as_ptr(function).cast(),
             Self::Code(code) => Rc::as_ptr(code).cast(),
             Self::Members(members) => Rc::as_ptr(members).cast(),
-            Self::Cons(cell) => Rc::as_ptr(cell).cast(),
-            Self::Table(table) => Rc::as_ptr(table).cast(),
-            Self::Record(record) => Rc::as_ptr(record).cast(),
+            Self::Cons(cell) => Counted::as_ptr(cell).cast(),
+            Self::Table(table) => Counted::as_ptr(table).cast(),
+            Self::Record(record) => Counted::as_ptr(record).cast(),
             Self::Array(array) => Rc::as_ptr(array).cast(),
-            Self::Vector(vector) => Rc::as_ptr(vector).cast(),
+            Self::Vector(vector) => Counted::as_ptr(vector).cast(),
             Self::Branch(nodes) => Rc::as_ptr(nodes).cast(),
             Self::Leaf(slots) => Rc::as_ptr(slots).cast(),
         }
@@ -68,16 +68,16 @@ impl Node {
 
     fn count(&self) -> usize {
         match self {
-            Self::Cell(cell) => Rc::strong_count(cell),
+            Self::Cell(cell) => Counted::count(cell) as usize,
             Self::Env(env) => Rc::strong_count(env),
-            Self::Function(function) => Rc::strong_count(function),
+            Self::Function(function) => Counted::count(function) as usize,
             Self::Code(code) => Rc::strong_count(code),
             Self::Members(members) => Rc::strong_count(members),
-            Self::Cons(cell) => Rc::strong_count(cell),
-            Self::Table(table) => Rc::strong_count(table),
-            Self::Record(record) => Rc::strong_count(record),
+            Self::Cons(cell) => Counted::count(cell) as usize,
+            Self::Table(table) => Counted::count(table) as usize,
+            Self::Record(record) => Counted::count(record) as usize,
             Self::Array(array) => Rc::strong_count(array),
-            Self::Vector(vector) => Rc::strong_count(vector),
+            Self::Vector(vector) => Counted::count(vector) as usize,
             Self::Branch(nodes) => Rc::strong_count(nodes),
             Self::Leaf(slots) => Rc::strong_count(slots),
         }
@@ -103,7 +103,7 @@ impl Node {
             Self::Cell(cell) => into.extend(Self::of(&cell.borrow())),
             Self::Env(env) => {
                 into.extend(env.upvalues.iter().filter_map(|upvalue| match upvalue {
-                    Upvalue::Cell(cell) => Some(Self::Cell(Rc::clone(cell))),
+                    Upvalue::Cell(cell) => Some(Self::Cell(Counted::clone(cell))),
                     Upvalue::Group(env) => Some(Self::Env(Rc::clone(env))),
                     Upvalue::Tag(_) => None,
                 }));
@@ -149,23 +149,6 @@ impl Node {
     }
 }
 
-thread_local! {
-    static CANDIDATES: RefCell<HashMap<*const Cell, Weak<Cell>>> = RefCell::new(HashMap::default());
-}
-
-pub(crate) fn remember(cell: &Rc<Cell>) {
-    CANDIDATES.with_borrow_mut(|candidates| {
-        if candidates.len() == candidates.capacity() {
-            prune(candidates);
-        }
-        candidates.insert(Rc::as_ptr(cell), Rc::downgrade(cell));
-    });
-}
-
-fn prune(candidates: &mut HashMap<*const Cell, Weak<Cell>>) {
-    candidates.retain(|_, cell| cell.strong_count() > 0);
-}
-
 impl Interpreter {
     pub(crate) fn collect_when_due(&mut self) {
         if self.kept <= FEW
@@ -176,18 +159,9 @@ impl Interpreter {
     }
 
     pub(crate) fn collect_cycles(&mut self) {
-        let candidates = CANDIDATES
-            .try_with(|candidates| candidates.borrow().values().filter_map(Weak::upgrade).map(Node::Cell).collect());
-        let mut pending: Vec<Node> = candidates.unwrap_or_default();
-        let structures: Vec<Node> = stamps::candidates()
-            .into_iter()
-            .map(|candidate| match candidate {
-                Candidate::Table(table) => Node::Table(table),
-                Candidate::Vector(vector) => Node::Vector(vector),
-            })
-            .collect();
-        let noted: HashSet<*const ()> = structures.iter().map(Node::key).collect();
-        pending.extend(structures);
+        let mut pending: Vec<Node> = layout::listed(List::Candidates).into_iter().map(Node::Cell).collect();
+        pending.extend(layout::listed(List::Noted).into_iter().map(Node::Table));
+        pending.extend(layout::listed(List::Noted).into_iter().map(Node::Vector));
         let mut graph = HashMap::default();
         while let Some(node) = pending.pop() {
             if let Seen::Vacant(entry) = graph.entry(node.key()) {
@@ -221,13 +195,12 @@ impl Interpreter {
             }
             match node {
                 Node::Cell(cell) => drop(cell.replace(Value::Empty)),
-                Node::Table(table) if noted.contains(key) => table.clear(),
-                Node::Vector(vector) if noted.contains(key) => vector.clear(),
+                Node::Table(table) if Counted::is_listed(table, List::Noted) => table.clear(),
+                Node::Vector(vector) if Counted::is_listed(vector, List::Noted) => vector.clear(),
                 _ => {}
             }
         }
         self.made_at_collection = made::total();
         drop(graph);
-        let _pruned = CANDIDATES.try_with(|candidates| prune(&mut candidates.borrow_mut()));
     }
 }

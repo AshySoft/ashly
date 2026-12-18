@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use crate::builtins::{equal, is_of, written_type};
 use crate::error::Fault;
+use crate::layout::Counted;
 use crate::made::{Made, made};
 use crate::mappings;
 use crate::printer::{Culprit, culprit};
@@ -54,7 +55,7 @@ pub(crate) struct Whole {
 pub(crate) enum Written {
     Value(usize, Value),
     Number(usize, [u8; 8], usize),
-    Record(usize, Rc<Record>),
+    Record(usize, Counted<Record>),
     Many(usize, Box<Vector>),
 }
 
@@ -236,7 +237,7 @@ impl Item {
     fn written(&self, value: &Value, at: usize) -> Result<Written, Fault> {
         Ok(match self {
             Self::Number(element) => Written::Number(at, element.write(value)?, element.bytes()),
-            Self::Record(made_as) => Written::Record(at, Rc::clone(inlined(value, made_as)?)),
+            Self::Record(made_as) => Written::Record(at, Counted::clone(inlined(value, made_as)?)),
             Self::Any => unreachable!("a field packs no vector of any values"),
         })
     }
@@ -401,7 +402,7 @@ impl Constructor {
             (false, true) => Fallback::Computed,
             (false, false) => {
                 made(Made::Record);
-                Fallback::Made(Value::Record(Rc::new(self.base.clone())))
+                Fallback::Made(Value::Record(Counted::new(self.base.clone())))
             }
         }
     }
@@ -463,7 +464,7 @@ pub(crate) fn gathered(item: &Item, bytes: &[u8], count: usize) -> Value {
     Value::vector(Vector::of_bytes(item, &bytes[..count * item.bytes()]))
 }
 
-pub(crate) fn inlined<'a>(value: &'a Value, made_as: &Rc<Type>) -> Result<&'a Rc<Record>, Fault> {
+pub(crate) fn inlined<'a>(value: &'a Value, made_as: &Rc<Type>) -> Result<&'a Counted<Record>, Fault> {
     match value {
         Value::Record(record) if record.is_a(made_as) => Ok(record),
         _ => Err(Fault::NotA(culprit(&made_as.name), culprit(value))),
@@ -480,18 +481,18 @@ fn whole(value: &Value, item: &Item, count: usize) -> Result<Vector, Fault> {
 
 #[inline(never)]
 pub(crate) fn put_field(
-    record: &mut Rc<Record>,
+    record: &mut Counted<Record>,
     field: &Value,
     value: &Value,
     symbols: &mut Symbols,
 ) -> Result<(), Fault> {
     if let Some(&Spot::One(Item::Number(element), at)) = record.made_as.spot(field) {
         let bytes = element.write(value)?;
-        put_number(&mut Rc::make_mut(record).bytes[at..], bytes, element.bytes());
+        put_number(&mut Counted::make_mut(record).bytes[at..], bytes, element.bytes());
         return Ok(());
     }
     let written = record.made_as.written(field, value, symbols)?;
-    Rc::make_mut(record).write(written);
+    Counted::make_mut(record).write(written);
     Ok(())
 }
 
@@ -505,7 +506,7 @@ fn put_number(into: &mut [u8], bytes: [u8; 8], length: usize) {
 }
 
 #[inline(never)]
-pub(crate) fn put_fields(record: &mut Rc<Record>, tables: &[Value], symbols: &mut Symbols) -> Result<(), Fault> {
+pub(crate) fn put_fields(record: &mut Counted<Record>, tables: &[Value], symbols: &mut Symbols) -> Result<(), Fault> {
     let mut put = Vec::new();
     for table in tables {
         let table = mappings::of(table)?;
@@ -514,7 +515,7 @@ pub(crate) fn put_fields(record: &mut Rc<Record>, tables: &[Value], symbols: &mu
             put.push(record.made_as.written(field, value, symbols)?);
         }
     }
-    let record = Rc::make_mut(record);
+    let record = Counted::make_mut(record);
     for written in put {
         record.write(written);
     }

@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::rc::Rc;
 
 use num_bigint::{BigInt, Sign};
 use num_traits::{FromPrimitive, ToPrimitive};
@@ -8,6 +7,7 @@ use num_traits::{FromPrimitive, ToPrimitive};
 use crate::builtins::Operator;
 use crate::error::Fault;
 use crate::gcd;
+use crate::layout::Counted;
 use crate::made::{Made, made};
 use crate::printer::culprit;
 use crate::value::{Float, Float32, Symbol, Value};
@@ -81,7 +81,7 @@ impl Number<'_> {
             Self::Integer(integer) => Ok(integer as f64),
             Self::Big(big) => {
                 let float = big.to_f64().filter(|float| float.is_finite());
-                float.ok_or_else(|| Fault::FloatOutOfRange(culprit(Value::Big(Rc::new(big.clone())))))
+                float.ok_or_else(|| Fault::FloatOutOfRange(culprit(Value::Big(Counted::new(big.clone())))))
             }
             Self::Float(float) => Ok(float),
             Self::Float32(float) => Ok(float.into()),
@@ -94,7 +94,7 @@ impl Number<'_> {
         match self {
             Self::Integer(integer) => Ok(integer as f32),
             Self::Big(big) => {
-                big.to_f32().filter(|float| float.is_finite()).ok_or_else(|| out(Value::Big(Rc::new(big.clone()))))
+                big.to_f32().filter(|float| float.is_finite()).ok_or_else(|| out(Value::Big(Counted::new(big.clone()))))
             }
             Self::Float(float) => Some(float as f32)
                 .filter(|single| single.is_finite())
@@ -191,7 +191,7 @@ pub(crate) fn value(integer: BigInt) -> Value {
         Err(large) => {
             let large = large.into_original();
             made(Made::Bigint);
-            Value::Big(Rc::new(large))
+            Value::Big(Counted::new(large))
         }
     }
 }

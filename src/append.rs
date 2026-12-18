@@ -1,7 +1,6 @@
-use std::rc::Rc;
-
 use crate::builtins::cell_of;
 use crate::error::Fault;
+use crate::layout::Counted;
 use crate::made::Made;
 use crate::printer::culprit;
 use crate::sets::add_all;
@@ -40,7 +39,7 @@ fn is_spread(spread: u32, at: usize) -> bool {
 
 fn append_numbers(
     stamp: &mut u32,
-    vector: &mut Rc<Stamped<Vector>>,
+    vector: &mut Counted<Stamped<Vector>>,
     values: &[Value],
     spread: u32,
 ) -> Result<(), Fault> {
@@ -67,7 +66,7 @@ fn append_numbers(
 
 fn append_values(
     stamp: &mut u32,
-    vector: &mut Rc<Stamped<Vector>>,
+    vector: &mut Counted<Stamped<Vector>>,
     values: &[Value],
     spread: u32,
 ) -> Result<(), Fault> {
@@ -140,7 +139,12 @@ fn append_elements(list: &mut Value, values: &[Value], spread: u32) -> Result<()
     Ok(())
 }
 
-fn append_members(stamp: &mut u32, set: &mut Rc<Stamped<Table>>, values: &[Value], spread: u32) -> Result<(), Fault> {
+fn append_members(
+    stamp: &mut u32,
+    set: &mut Counted<Stamped<Table>>,
+    values: &[Value],
+    spread: u32,
+) -> Result<(), Fault> {
     unopened(values, spread)?;
     let mut members = Vec::with_capacity(values.len());
     for (at, value) in values.iter().enumerate() {
@@ -159,14 +163,14 @@ fn onto(elements: Vec<Value>, list: Value) -> Value {
     elements.into_iter().rfold(list, |rest, first| Value::cons(first, rest, None))
 }
 
-fn append_text(stamp: &mut u32, text: &mut Rc<Stamped<Text>>, values: &[Value], spread: u32) -> Result<(), Fault> {
+fn append_text(stamp: &mut u32, text: &mut Counted<Stamped<Text>>, values: &[Value], spread: u32) -> Result<(), Fault> {
     unopened(values, spread)?;
     let known = if spread == 0 {
         values.iter().map(bound).try_fold(0, |sum: usize, bound| Some(sum.saturating_add(bound?)))
     } else {
         None
     };
-    let itself = values.iter().any(|value| matches!(value, Value::String(_, other) if Rc::ptr_eq(other, text)));
+    let itself = values.iter().any(|value| matches!(value, Value::String(_, other) if Counted::ptr_eq(other, text)));
     if let Some(need) = known {
         let mut done = Ok(());
         let written = |held: &mut String| {

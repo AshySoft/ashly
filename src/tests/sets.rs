@@ -1,6 +1,5 @@
-use std::rc::Rc;
-
 use super::{interpreter, load, read};
+use crate::layout::Counted;
 use crate::reader::DEPTH_LIMIT;
 use crate::{HostValue, Value};
 
@@ -336,7 +335,7 @@ fn a_cycle_through_a_comma_in_a_set_is_freed_when_its_call_returns() {
         panic!("a function");
     };
     interpreter.load("(let ((kept held) (b 1)) (set b `(x `#{,,(fn () (list b kept))})) 1)").unwrap();
-    assert_eq!(Rc::strong_count(&held), 2);
+    assert_eq!(Counted::count(&held), 2);
 }
 
 #[test]

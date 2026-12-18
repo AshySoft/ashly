@@ -7,6 +7,7 @@ use std::rc::Rc;
 use crate::error::Fault;
 use crate::gathered::{Fail, Place, failed};
 use crate::hash::{HashMap, HashSet};
+use crate::layout::Counted;
 use crate::numbers;
 use crate::printer::{culprit, write_digits};
 use crate::record::Record;
@@ -791,7 +792,7 @@ pub(crate) fn dated(document: &Value, stamps: &Value, records: &Value) -> Result
     let mut found: HashMap<*const Stamped<Text>, &Value> = HashMap::default();
     for (stamp, record) in items(stamps).zip(items(records)) {
         if let Value::String(_, text) = stamp? {
-            found.insert(Rc::as_ptr(text), record?);
+            found.insert(Counted::as_ptr(text), record?);
         }
     }
     let Some(top) = Frame::of(document)? else { return Ok(document.clone()) };
@@ -808,8 +809,8 @@ pub(crate) fn dated(document: &Value, stamps: &Value, records: &Value) -> Result
         };
         frame.at += 1;
         match &item {
-            Value::String(_, text) if found.contains_key(&Rc::as_ptr(text)) => {
-                frame.done.push(found[&Rc::as_ptr(text)].clone());
+            Value::String(_, text) if found.contains_key(&Counted::as_ptr(text)) => {
+                frame.done.push(found[&Counted::as_ptr(text)].clone());
             }
             _ => match Frame::of(&item)? {
                 Some(inner) => frames.push(inner),
@@ -819,7 +820,7 @@ pub(crate) fn dated(document: &Value, stamps: &Value, records: &Value) -> Result
     }
 }
 
-fn time_of(value: &Value) -> Option<&Rc<Record>> {
+fn time_of(value: &Value) -> Option<&Counted<Record>> {
     match value {
         Value::Record(record)
             if record.made_as.name.module() == "ashly/time"
@@ -851,7 +852,7 @@ pub(crate) fn times(value: &Value) -> Result<Value, Fault> {
     while let Some(value) = pending.pop() {
         match time_of(&value) {
             Some(record) => {
-                if seen.insert(Rc::as_ptr(record)) {
+                if seen.insert(Counted::as_ptr(record)) {
                     found.push(value.clone());
                 }
             }
@@ -910,7 +911,7 @@ pub(crate) fn string(value: &Value, times: &Value, texts: &Value) -> Result<Valu
         if text.starts_with(['+', '-']) {
             return Err(Fault::NotATomlDate(culprit(time)));
         }
-        stamps.insert(Rc::as_ptr(record), text.to_owned());
+        stamps.insert(Counted::as_ptr(record), text.to_owned());
     }
     if !is_tabular(value) {
         return Err(Fault::NotA(culprit(":table"), culprit(value)));
@@ -1017,7 +1018,7 @@ impl Writer {
 
     fn written(&mut self, value: &Value, tasks: &mut Vec<Task>) -> Result<(), Fault> {
         if let Some(record) = time_of(value) {
-            let text = self.stamps.get(&Rc::as_ptr(record)).ok_or_else(|| Fault::NotATomlValue(culprit(value)))?;
+            let text = self.stamps.get(&Counted::as_ptr(record)).ok_or_else(|| Fault::NotATomlValue(culprit(value)))?;
             strings::room(&mut self.out, text.len())?;
             self.out.push_str(text);
             return Ok(());

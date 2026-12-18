@@ -1,6 +1,5 @@
-use std::rc::Rc;
-
 use super::{LONG, interpreter, load};
+use crate::layout::Counted;
 use crate::{HostValue, Value};
 
 #[test]
@@ -245,7 +244,7 @@ fn a_cycle_through_a_table_is_freed_when_its_call_returns() {
     interpreter
         .load("(let ((kept held) (t 1)) (set t (with (table :a (fn () (list t kept)) :b 2) {:c 3})) 1)")
         .unwrap();
-    assert_eq!(Rc::strong_count(&held), 2);
+    assert_eq!(Counted::count(&held), 2);
 }
 
 #[test]
@@ -256,7 +255,7 @@ fn a_cycle_through_two_tables_sharing_their_entries_is_freed() {
     };
     let text = "(let ((kept held) (t 1) (u 1)) (set t (table :a (fn () (list t u kept))) u (with t {:b 2})) 1)";
     interpreter.load(text).unwrap();
-    assert_eq!(Rc::strong_count(&held), 2);
+    assert_eq!(Counted::count(&held), 2);
 }
 
 #[test]
@@ -281,7 +280,7 @@ fn a_cycle_through_a_table_of_many_keys_is_freed_when_its_call_returns() {
     let many = "(table (chain (zip (range 1 20) (range 1 20)))...)";
     let text = format!("(let ((kept held) (t 1)) (set t (with {many} (table :a (fn () (list t kept))))) 1)");
     interpreter.load(&text).unwrap();
-    assert_eq!(Rc::strong_count(&held), 2);
+    assert_eq!(Counted::count(&held), 2);
 }
 
 #[test]

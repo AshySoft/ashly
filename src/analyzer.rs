@@ -10,6 +10,7 @@ use crate::error::{Error, ErrorKind, Fault, Position, home, is_core};
 use crate::files::wanted;
 use crate::hash::{HashMap, HashSet};
 use crate::host::Defined;
+use crate::layout::Counted;
 use crate::lint::{Lint, defines, leaves};
 use crate::methods::{Signature, Wanted, alike};
 use crate::modules;
@@ -552,11 +553,11 @@ impl<'a> Analyzer<'a> {
 
     fn place(&self, form: &Value, at: Position) -> Position {
         match form {
-            Value::Cons(cell) if self.trusts(Rc::as_ptr(cell).cast()) => cell.position().unwrap_or(at),
-            Value::Table(stamp, table) | Value::Set(stamp, table) if self.trusts(Rc::as_ptr(table).cast()) => {
+            Value::Cons(cell) if self.trusts(Counted::as_ptr(cell).cast()) => cell.position().unwrap_or(at),
+            Value::Table(stamp, table) | Value::Set(stamp, table) if self.trusts(Counted::as_ptr(table).cast()) => {
                 table.at(*stamp).position.unwrap_or(at)
             }
-            Value::Vector(stamp, vector) if self.trusts(Rc::as_ptr(vector).cast()) => {
+            Value::Vector(stamp, vector) if self.trusts(Counted::as_ptr(vector).cast()) => {
                 vector.at(*stamp).position.unwrap_or(at)
             }
             _ => at,
@@ -624,8 +625,8 @@ impl<'a> Analyzer<'a> {
 
     fn written(&self, form: &Value) -> bool {
         match form {
-            Value::Cons(cell) => self.trusts(Rc::as_ptr(cell).cast()),
-            Value::Table(_, table) => self.trusts(Rc::as_ptr(table).cast()),
+            Value::Cons(cell) => self.trusts(Counted::as_ptr(cell).cast()),
+            Value::Table(_, table) => self.trusts(Counted::as_ptr(table).cast()),
             _ => self.trusted.is_empty(),
         }
     }
@@ -637,7 +638,7 @@ impl<'a> Analyzer<'a> {
         }
         self.interpreter.ready_macro(name);
         let Some(function) = self.interpreter.macros.get(name) else { return Ok(None) };
-        let function = Rc::clone(function);
+        let function = Counted::clone(function);
         self.descend(at)?;
         let arguments: Vec<&Value> = items(&cell.rest).collect();
         let mut trusted = HashSet::default();
@@ -1218,7 +1219,7 @@ impl<'a> Analyzer<'a> {
         plain.extend(written[keywords..].iter().copied().cloned());
         let mut parameters = Value::listed(plain);
         if let Value::Cons(cell) = &mut parameters {
-            Rc::make_mut(cell).spot = Spot::Read(list);
+            Counted::make_mut(cell).spot = Spot::Read(list);
         }
         Ok((wanted.into(), parameters))
     }
@@ -1910,9 +1911,9 @@ fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
 
 fn held(value: &Value) -> Option<(*const (), u32)> {
     match value {
-        Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => Some((Rc::as_ptr(cell).cast(), 0)),
-        Value::Table(stamp, table) | Value::Set(stamp, table) => Some((Rc::as_ptr(table).cast(), *stamp)),
-        Value::Vector(stamp, vector) => Some((Rc::as_ptr(vector).cast(), *stamp)),
+        Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => Some((Counted::as_ptr(cell).cast(), 0)),
+        Value::Table(stamp, table) | Value::Set(stamp, table) => Some((Counted::as_ptr(table).cast(), *stamp)),
+        Value::Vector(stamp, vector) => Some((Counted::as_ptr(vector).cast(), *stamp)),
         _ => None,
     }
 }

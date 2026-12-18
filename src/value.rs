@@ -12,6 +12,7 @@ use crate::builtins::{Builtin, GROUPS, TYPES, WIDTHS};
 use crate::code::{Code, Env, Upvalue};
 use crate::error::{CORE_SOURCE, Position, home};
 use crate::groups::Groups;
+use crate::layout::Counted;
 use crate::made::{Made, made};
 use crate::methods::Methods;
 use crate::modules::CORE;
@@ -32,27 +33,27 @@ pub enum Value {
     Integer(i64),
     Float(Float),
     Float32(Float32),
-    Big(Rc<BigInt>),
+    Big(Counted<BigInt>),
     Symbol(Symbol),
     Keyword(Symbol),
-    Cons(Rc<Cons>),
-    Table(u32, Rc<Stamped<Table>>),
-    Set(u32, Rc<Stamped<Table>>),
-    Vector(u32, Rc<Stamped<Vector>>),
-    Record(Rc<Record>),
-    String(u32, Rc<Stamped<Text>>),
-    Function(Rc<Function>),
-    Handle(Rc<Handle>),
-    Process(Rc<Process>),
-    Comma(Rc<Cons>),
-    CommaAt(Rc<Cons>),
+    Cons(Counted<Cons>),
+    Table(u32, Counted<Stamped<Table>>),
+    Set(u32, Counted<Stamped<Table>>),
+    Vector(u32, Counted<Stamped<Vector>>),
+    Record(Counted<Record>),
+    String(u32, Counted<Stamped<Text>>),
+    Function(Counted<Function>),
+    Handle(Counted<Handle>),
+    Process(Counted<Process>),
+    Comma(Counted<Cons>),
+    CommaAt(Counted<Cons>),
 }
 
 #[derive(Clone)]
 #[repr(transparent)]
-pub struct Symbol(Rc<Name>);
+pub struct Symbol(Counted<Name>);
 
-struct Name {
+pub(crate) struct Name {
     text: String,
     home: usize,
     module: Rc<str>,
@@ -101,7 +102,7 @@ pub(crate) enum Runs {
     Code,
     Walk(RefCell<Place>),
     Global(Global),
-    Through(Rc<Function>),
+    Through(Counted<Function>),
 }
 
 pub(crate) struct Global {
@@ -131,13 +132,13 @@ pub(crate) struct Symbols {
 }
 
 pub(crate) enum Pending {
-    Cons(Rc<Cons>),
-    Function(Rc<Function>),
+    Cons(Counted<Cons>),
+    Function(Counted<Function>),
     Code(Rc<Code>),
     Env(Rc<Env>),
-    Table(Rc<Stamped<Table>>),
-    Record(Rc<Record>),
-    Vector(Rc<Stamped<Vector>>),
+    Table(Counted<Stamped<Table>>),
+    Record(Counted<Record>),
+    Vector(Counted<Stamped<Vector>>),
 }
 
 impl Clone for Value {
@@ -180,25 +181,27 @@ impl Value {
     #[inline(never)]
     fn share_into(&self, slot: &mut Self) {
         match self {
-            Self::Big(integer) => Self::Big(Rc::clone(integer)).fill(slot),
+            Self::Big(integer) => Self::Big(Counted::clone(integer)).fill(slot),
             Self::Symbol(symbol) => Self::Symbol(symbol.clone()).fill(slot),
             Self::Keyword(symbol) => Self::Keyword(symbol.clone()).fill(slot),
-            Self::Cons(cell) => Self::Cons(Rc::clone(cell)).fill(slot),
-            Self::Table(stamp, table) if table.is_current(*stamp) => Self::Table(*stamp, Rc::clone(table)).fill(slot),
-            Self::Set(stamp, set) if set.is_current(*stamp) => Self::Set(*stamp, Rc::clone(set)).fill(slot),
+            Self::Cons(cell) => Self::Cons(Counted::clone(cell)).fill(slot),
+            Self::Table(stamp, table) if table.is_current(*stamp) => {
+                Self::Table(*stamp, Counted::clone(table)).fill(slot);
+            }
+            Self::Set(stamp, set) if set.is_current(*stamp) => Self::Set(*stamp, Counted::clone(set)).fill(slot),
             Self::Vector(stamp, vector) if vector.is_current(*stamp) => {
-                Self::Vector(*stamp, Rc::clone(vector)).fill(slot);
+                Self::Vector(*stamp, Counted::clone(vector)).fill(slot);
             }
             Self::String(stamp, string) if string.is_current(*stamp) => {
-                Self::String(*stamp, Rc::clone(string)).fill(slot);
+                Self::String(*stamp, Counted::clone(string)).fill(slot);
             }
             Self::Table(..) | Self::Set(..) | Self::Vector(..) | Self::String(..) => self.share_older().fill(slot),
-            Self::Record(record) => Self::Record(Rc::clone(record)).fill(slot),
-            Self::Function(function) => Self::Function(Rc::clone(function)).fill(slot),
-            Self::Handle(handle) => Self::Handle(Rc::clone(handle)).fill(slot),
-            Self::Process(process) => Self::Process(Rc::clone(process)).fill(slot),
-            Self::Comma(cell) => Self::Comma(Rc::clone(cell)).fill(slot),
-            Self::CommaAt(cell) => Self::CommaAt(Rc::clone(cell)).fill(slot),
+            Self::Record(record) => Self::Record(Counted::clone(record)).fill(slot),
+            Self::Function(function) => Self::Function(Counted::clone(function)).fill(slot),
+            Self::Handle(handle) => Self::Handle(Counted::clone(handle)).fill(slot),
+            Self::Process(process) => Self::Process(Counted::clone(process)).fill(slot),
+            Self::Comma(cell) => Self::Comma(Counted::clone(cell)).fill(slot),
+            Self::CommaAt(cell) => Self::CommaAt(Counted::clone(cell)).fill(slot),
             Self::Empty
             | Self::Gone
             | Self::False
@@ -217,19 +220,19 @@ impl Value {
         match self {
             Self::Table(stamp, table) => {
                 table.settle(*stamp);
-                Self::Table(*stamp, Rc::clone(table))
+                Self::Table(*stamp, Counted::clone(table))
             }
             Self::Set(stamp, set) => {
                 set.settle(*stamp);
-                Self::Set(*stamp, Rc::clone(set))
+                Self::Set(*stamp, Counted::clone(set))
             }
             Self::Vector(stamp, vector) => {
                 vector.settle(*stamp);
-                Self::Vector(*stamp, Rc::clone(vector))
+                Self::Vector(*stamp, Counted::clone(vector))
             }
             Self::String(stamp, string) => {
                 string.settle(*stamp);
-                Self::String(*stamp, Rc::clone(string))
+                Self::String(*stamp, Counted::clone(string))
             }
             _ => unreachable!("only a structure holds a stamp"),
         }
@@ -259,11 +262,11 @@ impl Value {
     #[inline]
     fn ends_nest(&self) -> bool {
         match self {
-            Self::Cons(cell) | Self::Comma(cell) | Self::CommaAt(cell) => Rc::strong_count(cell) == 1,
-            Self::Table(_, table) => Rc::strong_count(table) == 1,
-            Self::Record(record) => Rc::strong_count(record) == 1,
-            Self::Function(function) => Rc::strong_count(function) == 1,
-            Self::Vector(_, vector) => Rc::strong_count(vector) == 1 && vector.nests(),
+            Self::Cons(cell) | Self::Comma(cell) | Self::CommaAt(cell) => Counted::count(cell) == 1,
+            Self::Table(_, table) => Counted::count(table) == 1,
+            Self::Record(record) => Counted::count(record) == 1,
+            Self::Function(function) => Counted::count(function) == 1,
+            Self::Vector(_, vector) => Counted::count(vector) == 1 && vector.nests(),
             _ => false,
         }
     }
@@ -307,7 +310,7 @@ impl Value {
     pub(crate) fn placed(first: Value, rest: Value, spot: Spot) -> Value {
         debug_assert!(rest.is_list(), "a cons ends in a list");
         made(Made::List);
-        Value::Cons(Rc::new(Cons { first, rest, spot }))
+        Value::Cons(Counted::new(Cons { first, rest, spot }))
     }
 
     pub fn list(values: &[Value]) -> Value {
@@ -339,7 +342,7 @@ impl Value {
     }
 
     pub(crate) fn marker(operand: Value, splice: bool) -> Value {
-        let cell = Rc::new(Cons { first: operand, rest: Value::Empty, spot: Spot::Nowhere });
+        let cell = Counted::new(Cons { first: operand, rest: Value::Empty, spot: Spot::Nowhere });
         if splice { Value::CommaAt(cell) } else { Value::Comma(cell) }
     }
 }
@@ -370,7 +373,7 @@ impl Symbol {
     }
 
     fn made(text: &str, home: usize, module: Rc<str>, builtin: Option<Builtin>) -> Self {
-        Self(Rc::new(Name { text: text.to_owned(), home, module, builtin: Cell::new(builtin) }))
+        Self(Counted::new(Name { text: text.to_owned(), home, module, builtin: Cell::new(builtin) }))
     }
 
     pub(crate) fn is_interned(&self) -> bool {
@@ -406,13 +409,13 @@ impl Symbol {
     }
 
     pub(crate) fn address(&self) -> u64 {
-        Rc::as_ptr(&self.0).addr() as u64
+        Counted::as_ptr(&self.0).addr() as u64
     }
 }
 
 impl PartialEq for Symbol {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
+        Counted::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -420,7 +423,7 @@ impl Eq for Symbol {}
 
 impl Hash for Symbol {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        ptr::hash(Rc::as_ptr(&self.0), state);
+        ptr::hash(Counted::as_ptr(&self.0), state);
     }
 }
 
@@ -441,7 +444,7 @@ impl Cons {
         loop {
             set_aside(first, pending);
             let Value::Cons(cell) = rest else { return };
-            let Some(mut cell) = Rc::into_inner(cell) else { return };
+            let Some(mut cell) = Counted::into_inner(cell) else { return };
             (first, rest) = cell.parts();
             mem::forget(cell);
         }
@@ -499,7 +502,7 @@ impl Env {
         for upvalue in self.upvalues.drain(..) {
             match upvalue {
                 Upvalue::Cell(cell) => {
-                    if let Some(cell) = Rc::into_inner(cell) {
+                    if let Some(cell) = Counted::into_inner(cell) {
                         set_aside(cell.into_inner(), pending);
                     }
                 }
@@ -536,19 +539,21 @@ pub(crate) fn dismantle(release: impl FnOnce(&mut Vec<Pending>)) {
     release(&mut pending);
     while let Some(next) = pending.pop() {
         match next {
-            Pending::Cons(cell) => last(cell, |cell| cell.release(&mut pending)),
-            Pending::Function(function) => last(function, |function| function.release(&mut pending)),
-            Pending::Code(code) => last(code, |code| code.release(&mut pending)),
-            Pending::Env(env) => last(env, |env| env.release(&mut pending)),
-            Pending::Table(table) => last(table, |table| table.release(&mut pending)),
-            Pending::Record(record) => last(record, |record| record.release(&mut pending)),
-            Pending::Vector(vector) => last(vector, |vector| vector.release(&mut pending)),
+            Pending::Cons(cell) => last(Counted::into_inner(cell), |cell| cell.release(&mut pending)),
+            Pending::Function(function) => {
+                last(Counted::into_inner(function), |function| function.release(&mut pending));
+            }
+            Pending::Code(code) => last(Rc::into_inner(code), |code| code.release(&mut pending)),
+            Pending::Env(env) => last(Rc::into_inner(env), |env| env.release(&mut pending)),
+            Pending::Table(table) => last(Counted::into_inner(table), |table| table.release(&mut pending)),
+            Pending::Record(record) => last(Counted::into_inner(record), |record| record.release(&mut pending)),
+            Pending::Vector(vector) => last(Counted::into_inner(vector), |vector| vector.release(&mut pending)),
         }
     }
 }
 
-fn last<T>(shared: Rc<T>, release: impl FnOnce(&mut T)) {
-    if let Some(mut owned) = Rc::into_inner(shared) {
+fn last<T>(owned: Option<T>, release: impl FnOnce(&mut T)) {
+    if let Some(mut owned) = owned {
         release(&mut owned);
     }
 }

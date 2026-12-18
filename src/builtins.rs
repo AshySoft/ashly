@@ -15,6 +15,7 @@ use crate::formats::Format;
 use crate::hash::HashSet;
 use crate::http::Http;
 use crate::lanes::{self, rows};
+use crate::layout::Counted;
 use crate::made;
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
 use crate::modules;
@@ -1533,7 +1534,7 @@ pub(crate) fn type_value(value: &Value, symbols: &mut Symbols) -> Value {
     }
 }
 
-fn generator_of(function: &Rc<Function>) -> Result<Value, Fault> {
+fn generator_of(function: &Counted<Function>) -> Result<Value, Fault> {
     let one = |code: &Code| code.required == 1 || code.more && code.required == 0;
     let (takes, runs) = match &function.runs {
         Runs::Global(global) => {
@@ -1547,15 +1548,15 @@ fn generator_of(function: &Rc<Function>) -> Result<Value, Fault> {
                     )));
                 }
             };
-            (takes, Runs::Through(Rc::clone(function)))
+            (takes, Runs::Through(Counted::clone(function)))
         }
         Runs::Code | Runs::Walk(_) | Runs::Through(_) => (one(&function.code), Runs::Code),
     };
     if !takes {
-        return Err(Fault::NotOneArgument(culprit(Value::Function(Rc::clone(function)))));
+        return Err(Fault::NotOneArgument(culprit(Value::Function(Counted::clone(function)))));
     }
     made::made(made::Made::Stream);
-    Ok(Value::Function(Rc::new(Function {
+    Ok(Value::Function(Counted::new(Function {
         code: Rc::clone(&function.code),
         env: function.env.clone(),
         generator: true,
@@ -1567,7 +1568,7 @@ fn walker(series: &Value, fallback: &Value) -> Result<Value, Fault> {
     let Value::Function(fallback) = fallback else { unreachable!("core gives a walker its fallback function") };
     let runs = Runs::Walk(RefCell::new(start(series.clone())?));
     made::made(made::Made::Stream);
-    Ok(Value::Function(Rc::new(Function { code: Rc::clone(&fallback.code), env: None, generator: true, runs })))
+    Ok(Value::Function(Counted::new(Function { code: Rc::clone(&fallback.code), env: None, generator: true, runs })))
 }
 
 fn type_at(value: &Value) -> usize {
@@ -1840,12 +1841,12 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
         (Value::Empty, Value::Empty) | (Value::False, Value::False) | (Value::True, Value::True) => true,
         (Value::Symbol(left), Value::Symbol(right)) | (Value::Keyword(left), Value::Keyword(right)) => left == right,
         (Value::Integer(left), Value::Integer(right)) => left == right,
-        (Value::Big(left), Value::Big(right)) => left == right,
+        (Value::Big(left), Value::Big(right)) => **left == **right,
         (Value::Float(left), Value::Float(right)) => left.get() == right.get(),
         (Value::String(..), Value::String(..)) => same_strings(left, right),
-        (Value::Function(left), Value::Function(right)) => Rc::ptr_eq(left, right),
-        (Value::Handle(left), Value::Handle(right)) => Rc::ptr_eq(left, right),
-        (Value::Process(left), Value::Process(right)) => Rc::ptr_eq(left, right),
+        (Value::Function(left), Value::Function(right)) => Counted::ptr_eq(left, right),
+        (Value::Handle(left), Value::Handle(right)) => Counted::ptr_eq(left, right),
+        (Value::Process(left), Value::Process(right)) => Counted::ptr_eq(left, right),
         _ => number(left).zip(number(right)).is_some_and(|(left, right)| order(left, right).is_eq()),
     }
 }

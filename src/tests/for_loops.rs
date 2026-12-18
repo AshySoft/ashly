@@ -1,6 +1,5 @@
-use std::rc::Rc;
-
 use super::{DEPTH_LIMIT, LONG, digits, interpreter, load};
+use crate::layout::Counted;
 use crate::{HostValue, Value};
 
 #[test]
@@ -120,7 +119,7 @@ fn a_for_lets_go_of_the_list_it_has_gone_over() {
         panic!("a function")
     };
     interpreter.load("(for (x (list held held)) x)").unwrap();
-    assert_eq!(Rc::strong_count(&held), 2);
+    assert_eq!(Counted::count(&held), 2);
 }
 
 #[test]

@@ -3,7 +3,6 @@ use std::fmt;
 use std::io;
 use std::mem;
 use std::net::{IpAddr, SocketAddr};
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -13,6 +12,7 @@ use crate::calls::{Socket, Working, elapsed, resolve, uptime};
 use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
 use crate::grants::Reach;
+use crate::layout::Counted;
 use crate::made::{Made, made};
 use crate::numbers::whole;
 use crate::printer::culprit;
@@ -242,7 +242,7 @@ impl Handle {
             Holds::Websocket => Made::Websocket,
             Holds::Reader => Made::Reader,
         });
-        Value::Handle(Rc::new(self))
+        Value::Handle(Counted::new(self))
     }
 
     pub(crate) fn kind_code(&self) -> u64 {

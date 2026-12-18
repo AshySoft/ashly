@@ -1,9 +1,8 @@
 #![expect(clippy::disallowed_methods, reason = "tests read values outside a run")]
 
-use std::rc::Rc;
-
 use super::{interpreter, load, shown};
 use crate::append::append;
+use crate::layout::Counted;
 use crate::mappings::{lookup, put_key};
 use crate::sets::drop_members;
 use crate::table::Table;
@@ -237,9 +236,9 @@ fn versions_of_a_string_each_read_as_they_were_made_however_they_are_shared() {
 
 fn address(value: Result<HostValue, crate::Error>) -> usize {
     match value.map(HostValue::into_value) {
-        Ok(Value::Vector(_, vector)) => Rc::as_ptr(&vector).addr(),
-        Ok(Value::Table(_, table) | Value::Set(_, table)) => Rc::as_ptr(&table).addr(),
-        Ok(Value::String(_, text)) => Rc::as_ptr(&text).addr(),
+        Ok(Value::Vector(_, vector)) => Counted::as_ptr(&vector).addr(),
+        Ok(Value::Table(_, table) | Value::Set(_, table)) => Counted::as_ptr(&table).addr(),
+        Ok(Value::String(_, text)) => Counted::as_ptr(&text).addr(),
         _ => panic!("a vector, table, set or string"),
     }
 }
@@ -342,7 +341,7 @@ fn a_value_put_into_itself_holds_the_version_it_had_and_is_freed_with_its_cycle(
     };
     interpreter.load("(let ((v [:a :b])) (let ((w v)) (put v 0 (list v held))) 1)").unwrap();
     interpreter.load("(let ((t {:a 1})) (let ((u t)) (put t :self (list t held))) 1)").unwrap();
-    assert_eq!(Rc::strong_count(&held), 2);
+    assert_eq!(Counted::count(&held), 2);
 }
 
 #[test]

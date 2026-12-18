@@ -1,6 +1,5 @@
-use std::rc::Rc;
-
 use super::{interpreter, load, loaded_in_turn, shown};
+use crate::layout::Counted;
 use crate::{HostValue, Value};
 
 fn each(cases: &[(&str, &str)]) {
@@ -161,8 +160,8 @@ fn a_value_nothing_else_holds_is_written_over() {
     ] {
         let mut interpreter = interpreter();
         let address = |value: Result<HostValue, _>| match value.map(HostValue::into_value) {
-            Ok(Value::Vector(_, vector)) => Rc::as_ptr(&vector).addr(),
-            Ok(Value::Table(_, table)) => Rc::as_ptr(&table).addr(),
+            Ok(Value::Vector(_, vector)) => Counted::as_ptr(&vector).addr(),
+            Ok(Value::Table(_, table)) => Counted::as_ptr(&table).addr(),
             _ => panic!("a vector or a table"),
         };
         let before = address(
@@ -288,7 +287,7 @@ fn put_nth_gives_a_list_or_a_vector_with_a_value_at_a_position() {
 fn cells_nothing_else_holds_are_written_over() {
     let mut interpreter = interpreter();
     let address = |value: Result<HostValue, _>| match value.map(HostValue::into_value) {
-        Ok(Value::Cons(cell)) => Rc::as_ptr(&cell).addr(),
+        Ok(Value::Cons(cell)) => Counted::as_ptr(&cell).addr(),
         _ => panic!("a list"),
     };
     let before = address(
@@ -308,7 +307,7 @@ fn a_cycle_through_a_list_put_into_is_freed_when_its_call_returns() {
         panic!("a function")
     };
     interpreter.load("(let ((kept held) (l (list 1 2))) (set l (put-nth l 0 (fn () (list l kept)))) 1)").unwrap();
-    assert_eq!(Rc::strong_count(&held), 2);
+    assert_eq!(Counted::count(&held), 2);
 }
 
 #[test]

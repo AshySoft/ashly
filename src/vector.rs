@@ -6,6 +6,7 @@ use std::{iter, mem};
 use crate::bits::unsigned;
 use crate::builtins::{equal, natural};
 use crate::error::{Fault, Position};
+use crate::layout::Counted;
 use crate::made::{self, Made};
 use crate::numbers::{Precision, float, integer, number, precision, single, whole, word};
 use crate::printer::{culprit, grouped};
@@ -263,7 +264,7 @@ impl Item {
             Self::Number(element) => element.read(bytes),
             Self::Record(made_as) => {
                 made::made(Made::Record);
-                Value::Record(Rc::new(Record::of_bytes(made_as, bytes)))
+                Value::Record(Counted::new(Record::of_bytes(made_as, bytes)))
             }
             Self::Any => unreachable!("a vector of any values packs nothing"),
         }
@@ -1158,7 +1159,7 @@ pub(crate) fn has_place(vector: &Vector, index: &Value) -> Result<bool, Fault> {
 
 pub(crate) fn put_element(
     stamp: &mut u32,
-    vector: &mut Rc<Stamped<Vector>>,
+    vector: &mut Counted<Stamped<Vector>>,
     index: &Value,
     value: &Value,
 ) -> Result<(), Fault> {
@@ -1199,12 +1200,17 @@ fn put_number(element: Element, tree: &mut Tree<u8, LEAF>, index: &Value, number
     Ok(())
 }
 
-pub(crate) fn element_at(stamp: u32, vector: &Rc<Stamped<Vector>>, index: &Value) -> Result<Value, Fault> {
+pub(crate) fn element_at(stamp: u32, vector: &Counted<Stamped<Vector>>, index: &Value) -> Result<Value, Fault> {
     let place = usize::try_from(whole(index)?).ok();
     place.and_then(|place| vector.element(stamp, place)).ok_or_else(|| Fault::NoElement(culprit(index)))
 }
 
-fn put_elements(stamp: &mut u32, vector: &mut Rc<Stamped<Vector>>, index: &Value, other: &Vector) -> Result<(), Fault> {
+fn put_elements(
+    stamp: &mut u32,
+    vector: &mut Counted<Stamped<Vector>>,
+    index: &Value,
+    other: &Vector,
+) -> Result<(), Fault> {
     let length = vector.at(*stamp).length();
     let start = usize::try_from(whole(index)?).ok().filter(|&start| start <= length);
     let start = start.ok_or_else(|| Fault::NoElement(culprit(index)))?;

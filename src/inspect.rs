@@ -13,6 +13,7 @@ use crate::code::{Code, Env, Upvalue};
 use crate::embedding::HostValue;
 use crate::error::{Error, Position, framed, home, is_core};
 use crate::host::Defined;
+use crate::layout::Counted;
 use crate::modules::{View, is_builtin, shown_module};
 use crate::printer::{Viewing, controls_escaped, grouped};
 
@@ -419,7 +420,7 @@ impl Interpreter {
         entries
     }
 
-    fn function_entries(&self, function: &Rc<Function>) -> Vec<Entry> {
+    fn function_entries(&self, function: &Counted<Function>) -> Vec<Entry> {
         let Runs::Global(global) = &function.runs else {
             return self.code_entries(&function.code, function.env.as_ref());
         };
@@ -465,10 +466,10 @@ impl Interpreter {
         entries
     }
 
-    fn stream_entries(&self, stream: &Rc<Function>) -> Vec<Entry> {
+    fn stream_entries(&self, stream: &Counted<Function>) -> Vec<Entry> {
         match &stream.runs {
             Runs::Walk(place) => walk_entries(&place.borrow()),
-            Runs::Through(function) => vec![part("calls", Value::Function(Rc::clone(function)))],
+            Runs::Through(function) => vec![part("calls", Value::Function(Counted::clone(function)))],
             Runs::Code | Runs::Global(_) => self.code_entries(&stream.code, stream.env.as_ref()),
         }
     }

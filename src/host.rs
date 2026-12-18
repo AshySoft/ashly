@@ -1,7 +1,7 @@
 use crate::analyzer::{IGNORED, RESERVED, items};
+use crate::layout::Counted;
 use crate::outline::DOTS;
 use std::mem;
-use std::rc::Rc;
 
 use crate::Interpreter;
 use crate::builtins;
@@ -267,7 +267,7 @@ impl Interpreter {
         let home = self.entered(module)? as usize;
         let functions = self.modules[home].tests.iter().filter_map(|name| {
             let function = self.operators.get(name)?;
-            Some((name.name().to_owned(), self.given(Value::Function(Rc::clone(function)))))
+            Some((name.name().to_owned(), self.given(Value::Function(Counted::clone(function)))))
         });
         Ok(functions.collect())
     }
@@ -294,7 +294,7 @@ impl Interpreter {
         }
     }
 
-    fn macro_called(&mut self, form: &Value) -> Option<Rc<Function>> {
+    fn macro_called(&mut self, form: &Value) -> Option<Counted<Function>> {
         let Value::Cons(cell) = form else { return None };
         let Value::Symbol(operator) = &cell.first else { return None };
         if cell.is_shorthand() {
