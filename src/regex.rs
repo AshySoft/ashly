@@ -115,10 +115,14 @@ fn checked(pattern: &str) -> Result<(), String> {
             Expr::BackrefExistsCondition { group, .. } if *group > groups.len() => {
                 return Err(format!("invalid condition on non-existent group {group}"));
             }
-            Expr::LookAround(inner, _) if keeps_out(inner, &tree.expr, &groups) => {
-                return Err("\\K not permitted in lookahead/lookbehind".to_owned());
-            }
             _ => {}
+        }
+    }
+    for expr in &nodes {
+        if let Expr::LookAround(inner, _) = expr
+            && keeps_out(inner, &tree.expr, &groups)
+        {
+            return Err("\\K not permitted in lookahead/lookbehind".to_owned());
         }
     }
     Ok(())

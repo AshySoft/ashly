@@ -83,6 +83,7 @@ fn a_call_or_condition_naming_a_group_the_pattern_lacks_is_refused_wherever_it_s
         (r#"(a)(?(6)b|c)"#, "invalid condition on non-existent group 6"),
         (r#"\g<999999999999>"#, "invalid subroutine call to non-existent group 999999999999"),
         (r#"\g<5>{0}a"#, "invalid subroutine call to non-existent group 5"),
+        (r#"(?=\g<5>)a"#, "invalid subroutine call to non-existent group 5"),
     ] {
         let refused = format!(r##"(try (re:find "ab" #"{pattern}") (fn (e kind) (list kind (get e :message))))"##);
         assert_eq!(
