@@ -214,7 +214,7 @@ impl Interpreter {
         let Level { machine, error, resume, frames, entering, tracked, .. } =
             debugging.levels.pop().expect(NOT_STOPPED);
         (self.machine, self.entering) = (machine, entering);
-        self.profile_resumed();
+        self.profile_begin();
         self.track(tracked);
         self.carried.get_mut().unpin(error.held());
         self.restart(restart, error, resume, &frames)

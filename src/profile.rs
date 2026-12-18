@@ -412,16 +412,6 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn profile_resumed(&mut self) {
-        self.machine.profiling = self.profile_on();
-        self.machine.rewatch();
-        if self.machine.profiling
-            && let Some(profile) = &mut self.profile
-        {
-            profile.restart();
-        }
-    }
-
     #[cold]
     #[inline(never)]
     pub(crate) fn profile_returning(&mut self, caller: &Frame) {
