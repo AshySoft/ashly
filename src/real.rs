@@ -6,7 +6,7 @@ use num_traits::{Float as _, Signed as _};
 
 use crate::builtins::option;
 use crate::error::Fault;
-use crate::numbers::{Number, float, number, order, precision, widest};
+use crate::numbers::{Number, big, float, number, order, precision, widest};
 use crate::printer::culprit;
 use crate::value::{Float, Symbol, Value};
 
@@ -89,8 +89,7 @@ fn exactly_near(x: &Value, y: &Value, rel: &Value, abs: &Value) -> Result<bool, 
 
 fn scaled(value: &Value) -> Result<BigInt, Fault> {
     match number(value).ok_or_else(|| Fault::NotANumber(culprit(value)))? {
-        Number::Integer(integer) => Ok(BigInt::from(integer) << SCALE),
-        Number::Big(integer) => Ok(integer << SCALE),
+        Number::Integer(_) | Number::Big(_) => Ok(big(value) << SCALE),
         Number::Float32(float) => scaled(&Value::Float(Float::new(float.into()))),
         Number::Float(float) => {
             let (mantissa, exponent, sign) = float.integer_decode();

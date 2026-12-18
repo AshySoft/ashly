@@ -10,7 +10,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::builtins::{natural, option, options};
 use crate::error::Fault;
-use crate::numbers::whole;
+use crate::numbers::{big, whole};
 use crate::printer::{Ungrouped, culprit, write_digits};
 use crate::stepping::Countdown;
 use crate::value::Value;
@@ -71,7 +71,7 @@ pub(crate) fn decimals(value: &Value, count: usize) -> Result<Value, Fault> {
 fn decimal_text(value: &Value, count: usize) -> Result<String, Fault> {
     let (digits, held) = match value {
         Value::Integer(integer) => (integer.to_string(), 0),
-        Value::Big(integer) => (integer.to_string(), 0),
+        Value::Big(_) => (big(value).to_string(), 0),
         Value::Float(float) => {
             let held = count.min(MOST_DECIMALS);
             (format!("{:.held$}", float.get()), held)
@@ -191,7 +191,8 @@ fn written(letter: char, value: &Value, places: Option<usize>) -> Result<String,
             };
             written.expect(WRITTEN);
         }
-        (_, Value::Big(integer)) => {
+        (_, Value::Big(_)) => {
+            let integer = big(value);
             if integer.sign() == Sign::Minus {
                 body.push('-');
             }

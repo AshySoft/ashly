@@ -4,8 +4,6 @@ use std::fmt::{self, Write};
 use std::iter;
 use std::rc::Rc;
 
-use num_bigint::Sign;
-
 use crate::Interpreter;
 use crate::analyzer::items;
 use crate::builtins::type_value;
@@ -15,6 +13,7 @@ use crate::error::{Error, Position, framed, home, is_core};
 use crate::host::Defined;
 use crate::layout::Counted;
 use crate::modules::{View, is_builtin, shown_module};
+use crate::numbers::{big, is_negative};
 use crate::printer::{Viewing, controls_escaped, grouped};
 
 use crate::value::{Function, Inside, Runs, Symbol, Value};
@@ -309,10 +308,8 @@ impl Interpreter {
                 let length = entry("length", count(text.chars().count()), Target::Nothing);
                 (vec![length], Body::Text(value.clone(), starts))
             }
-            Value::Integer(integer) if *integer >= 0 => {
-                (bases(&format!("{integer:x}"), &format!("{integer:b}")), Body::Made(Vec::new()))
-            }
-            Value::Big(integer) if integer.sign() != Sign::Minus => {
+            Value::Integer(_) | Value::Big(_) if !is_negative(value) => {
+                let integer = big(value);
                 (bases(&integer.to_str_radix(16), &integer.to_str_radix(2)), Body::Made(Vec::new()))
             }
             Value::Symbol(symbol) => made(self.symbol_entries(symbol)),

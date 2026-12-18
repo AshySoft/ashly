@@ -1,4 +1,4 @@
-use std::ops::{BitAnd, BitOr, BitXor, Not};
+use std::ops::{BitAnd, BitOr, BitXor};
 
 use num_bigint::BigInt;
 
@@ -39,7 +39,7 @@ pub(crate) fn logic(logic: Logic, values: &[Value]) -> Result<Value, Fault> {
     values.iter().try_fold(first, |bits, other| {
         Ok(match (&bits, integer(other)?) {
             (&Value::Integer(left), &Value::Integer(right)) => Value::Integer(logic.apply(left, right)),
-            (left, right) => value(logic.apply(big(left).into_owned(), big(right).into_owned())),
+            (left, right) => value(logic.apply(big(left), big(right))),
         })
     })
 }
@@ -47,7 +47,7 @@ pub(crate) fn logic(logic: Logic, values: &[Value]) -> Result<Value, Fault> {
 pub(crate) fn complement(bits: &Value) -> Result<Value, Fault> {
     Ok(match integer(bits)? {
         Value::Integer(bits) => Value::Integer(!bits),
-        other => value(!big(other).into_owned()),
+        other => value(!big(other)),
     })
 }
 
@@ -84,7 +84,7 @@ pub(crate) fn shift(
 fn down(bits: &Value, by: u64) -> Value {
     match bits {
         Value::Integer(bits) => Value::Integer(bits.unbounded_shr(steps(by))),
-        other => value(&*big(other) >> by),
+        other => value(big(other) >> by),
     }
 }
 
@@ -98,7 +98,7 @@ fn up(bits: &Value, by: u64, name: &Symbol) -> Result<Value, Fault> {
     if by > MOST_BITS {
         return Err(Fault::IntegerTooLarge(culprit(name)));
     }
-    sized(&*big(bits) << by, name)
+    sized(big(bits) << by, name)
 }
 
 fn steps(by: u64) -> u32 {
@@ -149,7 +149,7 @@ pub(crate) fn length(bits: &Value) -> Result<Value, Fault> {
 fn magnitude(integer: &Value) -> Value {
     match integer {
         Value::Integer(integer) => Value::Integer(integer ^ (integer >> (i64::BITS - 1))),
-        other if is_negative(other) => value(big(other).into_owned().not()),
+        other if is_negative(other) => value(!big(other)),
         other => other.clone(),
     }
 }
@@ -178,7 +178,7 @@ pub(crate) fn field(bits: &Value, given: &[Value], name: &Symbol) -> Result<Valu
     }
     let length = length.min(MOST_BITS);
     let mask = (BigInt::from(1) << length) - 1;
-    Ok(value(&*big(&moved) & mask))
+    Ok(value(big(&moved) & mask))
 }
 
 pub(crate) fn string(bits: &Value, given: &[Value]) -> Result<Value, Fault> {

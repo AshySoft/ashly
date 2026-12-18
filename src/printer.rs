@@ -10,6 +10,7 @@ use crate::code::Within;
 use crate::embedding::HostValue;
 use crate::layout::Counted;
 use crate::modules::{View, shown_module};
+use crate::numbers::big;
 use crate::reader::{BACKQUOTE, HISTORY, QUOTE, RECENT, UNINTERNED};
 use crate::record::Record;
 use crate::strings::text_into;
@@ -639,7 +640,7 @@ fn list(cell: &Counted<Cons>, pending: &mut Vec<Piece>) -> &'static str {
 pub(crate) fn write_digits(number: &Value, out: &mut impl Write) -> fmt::Result {
     match number {
         Value::Integer(integer) => write!(out, "{integer}"),
-        Value::Big(integer) => write!(out, "{}", **integer),
+        Value::Big(_) => write!(out, "{}", big(number)),
         Value::Float(float) if float.get().fract() == 0.0 => write!(out, "{}.0", float.get()),
         Value::Float(float) => write!(out, "{}", float.get()),
         Value::Float32(float) if float.get().fract() == 0.0 => write!(out, "{}.0", float.get()),

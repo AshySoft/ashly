@@ -8,7 +8,7 @@ use crate::builtins::{equal, natural};
 use crate::error::{Fault, Position};
 use crate::layout::{Array, Counted, Heap, Kind, Maybe};
 use crate::made::{self, Made};
-use crate::numbers::{Precision, float, integer, number, precision, single, whole, word};
+use crate::numbers::{Precision, big, float, integer, number, precision, single, whole, word};
 use crate::printer::{culprit, grouped};
 use crate::record::{Record, Type, Written, inlined};
 use crate::stamps::{Stamped, View};
@@ -258,7 +258,7 @@ impl Element {
     fn word(self, integer: &Value) -> Option<i64> {
         match integer {
             Value::Integer(integer) => self.holds(*integer).then_some(*integer),
-            Value::Big(integer) if self == Self::Uint64 => u64::try_from(&**integer).ok().map(u64::cast_signed),
+            Value::Big(_) if self == Self::Uint64 => u64::try_from(big(integer)).ok().map(u64::cast_signed),
             _ => None,
         }
     }

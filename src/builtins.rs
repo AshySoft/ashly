@@ -19,7 +19,7 @@ use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, on
 use crate::modules;
 use crate::net::Net;
 use crate::numbers::{
-    Precision, absolute, float, floor_divide, folded, fused, gcd, int, integer, integer_root, is_even, is_integer,
+    Precision, absolute, big, float, floor_divide, folded, fused, gcd, int, integer, integer_root, is_even, is_integer,
     is_negative, lcm, lerp, number, order, power, sign, single, step, whole, widest,
 };
 use crate::outside::Read;
@@ -1480,7 +1480,7 @@ pub(crate) fn is_of(value: &Value, written: &Symbol, symbols: &mut Symbols) -> b
 fn fits(value: &Value, width: &str) -> bool {
     let range = |least: i128, most: i128| match value {
         Value::Integer(integer) => (least..=most).contains(&i128::from(*integer)),
-        Value::Big(big) => i128::try_from(&**big).is_ok_and(|integer| (least..=most).contains(&integer)),
+        Value::Big(_) => i128::try_from(big(value)).is_ok_and(|integer| (least..=most).contains(&integer)),
         _ => false,
     };
     match width {
@@ -1836,7 +1836,6 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
         (Value::Empty, Value::Empty) | (Value::False, Value::False) | (Value::True, Value::True) => true,
         (Value::Symbol(left), Value::Symbol(right)) | (Value::Keyword(left), Value::Keyword(right)) => left == right,
         (Value::Integer(left), Value::Integer(right)) => left == right,
-        (Value::Big(left), Value::Big(right)) => **left == **right,
         (Value::Float(left), Value::Float(right)) => left.get() == right.get(),
         _ if let Some(same) = same_strings(left, right) => same,
         (Value::Function(left), Value::Function(right)) => Counted::ptr_eq(left, right),

@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::cmp::Ordering;
 
 use num_bigint::{BigInt, Sign};
@@ -21,7 +20,7 @@ const INTEGER: &str = "only integers are computed with as such";
 #[derive(Clone, Copy)]
 pub(crate) enum Number<'a> {
     Integer(i64),
-    Big(&'a BigInt),
+    Big(&'a Counted<BigInt>),
     Float(f64),
     Float32(f32),
 }
@@ -81,7 +80,7 @@ impl Number<'_> {
             Self::Integer(integer) => Ok(integer as f64),
             Self::Big(big) => {
                 let float = big.to_f64().filter(|float| float.is_finite());
-                float.ok_or_else(|| Fault::FloatOutOfRange(culprit(Value::Big(Counted::new(big.clone())))))
+                float.ok_or_else(|| Fault::FloatOutOfRange(culprit(Value::Big(Counted::clone(big)))))
             }
             Self::Float(float) => Ok(float),
             Self::Float32(float) => Ok(float.into()),
@@ -94,7 +93,7 @@ impl Number<'_> {
         match self {
             Self::Integer(integer) => Ok(integer as f32),
             Self::Big(big) => {
-                big.to_f32().filter(|float| float.is_finite()).ok_or_else(|| out(Value::Big(Counted::new(big.clone()))))
+                big.to_f32().filter(|float| float.is_finite()).ok_or_else(|| out(Value::Big(Counted::clone(big))))
             }
             Self::Float(float) => Some(float as f32)
                 .filter(|single| single.is_finite())
@@ -169,7 +168,8 @@ pub(crate) fn word(value: &Value) -> Result<i64, Fault> {
 pub(crate) fn is_negative(integer: &Value) -> bool {
     match integer {
         Value::Integer(integer) => *integer < 0,
-        other => big(other).sign() == Sign::Minus,
+        Value::Big(big) => big.sign() == Sign::Minus,
+        _ => unreachable!("{INTEGER}"),
     }
 }
 
@@ -177,10 +177,10 @@ pub(crate) fn is_even(value: &Value) -> Result<bool, Fault> {
     Ok(word(value)? % 2 == 0)
 }
 
-pub(crate) fn big(integer: &Value) -> Cow<'_, BigInt> {
+pub(crate) fn big(integer: &Value) -> BigInt {
     match integer {
-        Value::Integer(integer) => Cow::Owned((*integer).into()),
-        Value::Big(big) => Cow::Borrowed(big),
+        Value::Integer(integer) => (*integer).into(),
+        Value::Big(big) => BigInt::clone(big),
         _ => unreachable!("{INTEGER}"),
     }
 }
@@ -266,11 +266,11 @@ pub(crate) fn step(operator: Operator, left: &Value, right: &Value, name: &Symbo
 }
 
 pub(crate) fn plus(left: &Value, right: &Value) -> Value {
-    value(&*big(left) + &*big(right))
+    value(big(left) + big(right))
 }
 
 pub(crate) fn minus(left: &Value, right: &Value) -> Value {
-    value(&*big(left) - &*big(right))
+    value(big(left) - big(right))
 }
 
 pub(crate) fn within(integer: &Value, length: usize) -> usize {
@@ -285,7 +285,7 @@ fn combined(operator: Operator, left: &Value, right: &Value) -> Option<BigInt> {
     {
         return Some(&**large * small);
     }
-    let (left, right) = (&*big(left), &*big(right));
+    let (left, right) = (&big(left), &big(right));
     Some(match operator {
         Operator::Add => left + right,
         Operator::Subtract => left - right,
@@ -305,7 +305,7 @@ fn modulo(left: &BigInt, right: &BigInt) -> BigInt {
 pub(crate) fn absolute(integer: &Value) -> Value {
     match integer {
         Value::Integer(small) if *small != i64::MIN => Value::Integer(small.abs()),
-        other => value(big(other).magnitude().clone().into()),
+        other => value(big(other).into_parts().1.into()),
     }
 }
 
@@ -427,7 +427,7 @@ pub(crate) fn floor_divide(dividend: &Value, divisor: &Value, name: &Symbol) -> 
             let rest = left % right;
             return Ok(Value::Integer(quotient - i64::from(rest != 0 && (rest < 0) != (right < 0))));
         }
-        let (left, right) = (&*big(dividend), &*big(divisor));
+        let (left, right) = (&big(dividend), &big(divisor));
         if right.sign() == Sign::NoSign {
             return Err(Fault::DivisionByZero);
         }
