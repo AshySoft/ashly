@@ -125,7 +125,7 @@ own ms  own %  total ms  total %  function     place
      6   4.6%        62    46.6%  longest      elves.ash:4:1
      6   4.5%         6     4.5%  range        written in Rust
      4   2.9%         4     2.9%  reverse      written in Rust
-     0   0.0%         0     0.0%  print        ashly:740:1
+     0   0.0%         0     0.0%  print        ashly:642:1
      0   0.0%       133   100.0%  top level    elves.ash:7:1
      0   0.0%         6     4.5%  names        elves.ash:1:1
 
