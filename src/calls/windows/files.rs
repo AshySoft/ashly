@@ -70,7 +70,7 @@ fn described(attributes: u32, tag: u32, written: FILETIME, (high, low): (u32, u3
     Stat { kind, size, modified: micros(written), permissions: Permissions(attributes) }
 }
 
-fn opened(path: &[u16], access: u32, creation: u32, flags: u32) -> io::Result<File> {
+pub(super) fn opened(path: &[u16], access: u32, creation: u32, flags: u32) -> io::Result<File> {
     let handle = unsafe { CreateFileW(path.as_ptr(), access, EVERYONE, ptr::null(), creation, flags, ptr::null_mut()) };
     if handle == INVALID_HANDLE_VALUE { Err(failed(last_code())) } else { Ok(File(Handle(handle))) }
 }

@@ -65,11 +65,16 @@ fn pipe() -> rustix::io::Result<(OwnedFd, OwnedFd)> {
 }
 
 fn ready(descriptor: &OwnedFd, events: PollFlags, within: Duration) -> io::Result<PollFlags> {
-    const LONGEST: Duration = Duration::from_hours(1);
     let mut waited = [PollFd::new(descriptor, events)];
-    match poll(&mut waited, Timespec::try_from(within.min(LONGEST)).ok().as_ref()) {
-        Err(Errno::INTR) => Ok(PollFlags::empty()),
-        polled => Ok(polled.map(|_| waited[0].revents())?),
+    polled(&mut waited, within)?;
+    Ok(waited[0].revents())
+}
+
+fn polled(waited: &mut [PollFd<'_>], within: Duration) -> io::Result<()> {
+    const LONGEST: Duration = Duration::from_hours(1);
+    match poll(waited, Timespec::try_from(within.min(LONGEST)).ok().as_ref()) {
+        Err(Errno::INTR) => Ok(()),
+        polled => Ok(polled.map(drop)?),
     }
 }
 
