@@ -16,7 +16,10 @@ use crate::value::Function;
 
 const STUCK: u32 = u32::MAX;
 const WRITING: u32 = u32::MAX;
+const LISTS: u8 = List::Candidates.flag() | List::Noted.flag();
 const SITED: u8 = 1 << 2;
+const PART: u8 = 1 << 3;
+const KIND_FLAGS: u32 = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -53,6 +56,7 @@ pub(crate) trait Heap: Sized {
     const KIND: Kind;
     const BYTES: bool = false;
     const TEXT: bool = false;
+    const ONE_PART: bool = false;
     type Part;
 
     fn freeing(&mut self, _parts: &mut [Self::Part]) {}
@@ -153,14 +157,15 @@ struct Filling<T: Heap> {
 }
 
 impl List {
-    fn flag(self) -> u8 {
+    const fn flag(self) -> u8 {
         1 << self as u8
     }
 }
 
 impl<T: Heap> Counted<T> {
     const HAS_PARTS: bool = size_of::<T::Part>() != 0;
-    const BYTES_COUNT: usize = 8 + 4 * Self::HAS_PARTS as usize;
+    const COUNTS_PARTS: bool = Self::HAS_PARTS && !T::ONE_PART;
+    const BYTES_COUNT: usize = 8 + 4 * Self::COUNTS_PARTS as usize;
     const BODY: usize = (Self::BYTES_COUNT + 4 * T::BYTES as usize).next_multiple_of(align_of::<T>());
     const PARTS: usize = (Self::BODY + size_of::<T>()).next_multiple_of(align_of::<T::Part>());
 
@@ -174,13 +179,15 @@ impl<T: Heap> Counted<T> {
     }
 
     fn allocate(body: T, parts: usize, bytes: usize) -> NonNull<Header> {
+        assert!(!T::ONE_PART || parts <= 1, "an object of one part is given one at most");
         let shape = Self::shape(parts, bytes);
         let object = NonNull::new(unsafe { alloc::alloc(shape) }).unwrap_or_else(|| alloc::handle_alloc_error(shape));
         let object = object.cast::<Header>();
         let count = |count: usize| u32::try_from(count).expect("an object holds fewer than 2^32 parts");
         unsafe {
-            object.write(Header { kind: T::KIND, flags: Cell::new(0), count: Cell::new(1) });
-            if Self::HAS_PARTS {
+            let flags = if T::ONE_PART && parts == 1 { PART } else { 0 };
+            object.write(Header { kind: T::KIND, flags: Cell::new(flags), count: Cell::new(1) });
+            if Self::COUNTS_PARTS {
                 object.byte_add(8).cast::<u32>().write(count(parts));
             }
             if T::BYTES {
@@ -237,7 +244,9 @@ impl<T: Heap> Counted<T> {
 
     fn counts(&self) -> (usize, usize) {
         let read = |at: usize| unsafe { self.object.byte_add(at).cast::<u32>().read() } as usize;
-        (if Self::HAS_PARTS { read(8) } else { 0 }, if T::BYTES { read(Self::BYTES_COUNT) } else { 0 })
+        let flags = unsafe { self.object.as_ref() }.flags.get();
+        let parts = if Self::COUNTS_PARTS { read(8) } else { usize::from(T::ONE_PART && flags & PART != 0) };
+        (parts, if T::BYTES { read(Self::BYTES_COUNT) } else { 0 })
     }
 
     fn regions(&self) -> (NonNull<T::Part>, usize, NonNull<u8>, usize) {
@@ -252,7 +261,17 @@ impl<T: Heap> Counted<T> {
 
     fn unique(this: &Self) -> bool {
         let header = this.header();
-        header.count.get() == 1 && header.flags.get() == 0
+        header.count.get() == 1 && header.flags.get() & (LISTS | SITED) == 0
+    }
+
+    pub(crate) fn flags(this: &Self) -> u8 {
+        this.header().flags.get() >> KIND_FLAGS
+    }
+
+    pub(crate) fn set_flags(this: &mut Self, flags: u8) {
+        debug_assert!(flags.leading_zeros() >= KIND_FLAGS, "a kind's flags fit in the bits its header leaves them");
+        let header = &this.header().flags;
+        header.set(header.get() & !(u8::MAX << KIND_FLAGS) | flags << KIND_FLAGS);
     }
 
     pub(crate) fn ptr_eq(this: &Self, other: &Self) -> bool {
@@ -323,7 +342,7 @@ impl<T: Heap> Counted<T> {
     }
 
     pub(crate) fn into_inner(this: Self) -> Option<T> {
-        const { assert!(!Self::HAS_PARTS && !T::BYTES, "an object with parts gives them up in place") };
+        const { assert!(!mem::needs_drop::<T::Part>(), "an object whose parts need dropping gives them up in place") };
         if Self::count(&this) != 1 {
             return None;
         }
@@ -331,8 +350,9 @@ impl<T: Heap> Counted<T> {
         let header = this.header();
         header.count.set(0);
         leave(header, this.object);
+        let (parts, bytes) = this.counts();
         let body = unsafe { this.body().read() };
-        unsafe { alloc::dealloc(this.object.as_ptr().cast(), Self::shape(0, 0)) };
+        unsafe { alloc::dealloc(this.object.as_ptr().cast(), Self::shape(parts, bytes)) };
         Some(body)
     }
 
@@ -434,7 +454,7 @@ fn leave(header: &Header, object: NonNull<Header>) {
     if flags & SITED != 0 {
         FREED.set(FREED.get().checked_add(1).expect("fewer than 2^64 functions a site held are freed"));
     }
-    if flags & !SITED != 0 {
+    if flags & LISTS != 0 {
         let _gone = LISTED.try_with(|listed| {
             let mut listed = listed.borrow_mut();
             for list in [List::Candidates, List::Noted] {
@@ -842,12 +862,14 @@ impl<T: ?Sized> Drop for RefMut<'_, T> {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::ptr;
 
     use super::{Counted, Heap, Kind, List, STUCK, Site, listed};
+    use crate::error::Position;
     use crate::net::Handle;
     use crate::readers::Reader;
     use crate::tests::interpreter;
-    use crate::value::{Function, Symbol, Value};
+    use crate::value::{Cons, Function, Symbol, Value};
 
     fn cell(value: Value) -> Counted<Cell<Value>> {
         Counted::new(Cell::new(value))
@@ -951,6 +973,42 @@ mod tests {
         let chosen = site.chosen([1, 2], |kinds| *kinds == [3; 4]).expect("the noted function");
         assert!(Counted::ptr_eq(&chosen, &function));
         assert_eq!(Counted::count(&function), 2);
+    }
+
+    #[test]
+    fn a_cell_is_its_header_and_two_values_in_40_bytes_and_a_read_cell_holds_its_position_after_them_in_56() {
+        let at = Position { source: 3, line: 4, column: 5 };
+        let cells = [None, Some(at)].map(|position| match Value::cons(Value::Integer(1), Value::Empty, position) {
+            Value::Cons(cell) => cell,
+            _ => unreachable!("a cons is a cell"),
+        });
+        for cell in &cells {
+            let header = cell.object.as_ptr().addr();
+            let (first, rest) = (ptr::from_ref(&cell.first).addr(), ptr::from_ref(&cell.rest).addr());
+            assert_eq!((first - header, rest - header), (8, 24));
+        }
+        let sizes = cells.each_ref().map(|cell| {
+            let (parts, bytes) = cell.counts();
+            Counted::<Cons>::shape(parts, bytes).size()
+        });
+        let position = unsafe { cells[1].object.cast::<u8>().add(40).cast::<[u32; 3]>().read() };
+        assert_eq!((sizes, position), ([40, 56], [3, 4, 5]));
+        assert_eq!((cells[0].position(), cells[1].position()), (None, Some(at)));
+    }
+
+    #[test]
+    fn a_read_cell_written_in_place_drops_its_position_and_shorthand_mark_and_keeps_its_size() {
+        let at = Position { source: 3, line: 4, column: 5 };
+        let Value::Cons(mut cell) = Value::placed(Value::Integer(1), Value::Empty, Some(at), true) else {
+            panic!("a cell")
+        };
+        let shared = Counted::clone(&cell);
+        assert!(cell.unplaced_mut().is_none());
+        assert!(shared.is_shorthand() && shared.position() == Some(at));
+        drop(shared);
+        assert!(cell.unplaced_mut().is_some());
+        assert!(!cell.is_shorthand() && cell.position().is_none());
+        assert_eq!(cell.counts(), (1, 0));
     }
 
     #[test]

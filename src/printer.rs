@@ -124,14 +124,6 @@ impl Debug for Float32 {
     }
 }
 
-impl Debug for Cons {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        let mut pending = Vec::new();
-        f.write_str(list(&Counted::new(self.clone()), &mut pending))?;
-        Value::print_all(pending, f, true)
-    }
-}
-
 impl Debug for Function {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write_function(self, f)

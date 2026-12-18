@@ -74,22 +74,14 @@ pub struct Float32(u32);
 
 const _: () = assert!(size_of::<Value>() == 16);
 
-#[derive(Clone)]
+#[repr(C)]
 pub struct Cons {
     pub(crate) first: Value,
     pub(crate) rest: Value,
-    spot: Spot,
 }
 
-#[derive(Clone, Copy)]
-enum Spot {
-    Nowhere,
-    Read(Position),
-    Shorthand(Position),
-    Built,
-}
-
-const _: () = assert!(size_of::<Cons>() == 48);
+const PLACED: u8 = 1;
+const SHORTHAND: u8 = 2;
 
 impl Heap for BigInt {
     const KIND: Kind = Kind::Big;
@@ -105,7 +97,8 @@ impl Heap for Name {
 
 impl Heap for Cons {
     const KIND: Kind = Kind::Cons;
-    type Part = ();
+    const ONE_PART: bool = true;
+    type Part = Position;
 }
 
 impl Heap for Function {
@@ -336,13 +329,9 @@ impl Value {
     pub(crate) fn placed(first: Value, rest: Value, position: Option<Position>, shorthand: bool) -> Value {
         debug_assert!(rest.is_list(), "a cons ends in a list");
         made(Made::List);
-        let spot = match (position, shorthand) {
-            (None, false) => Spot::Nowhere,
-            (Some(at), false) => Spot::Read(at),
-            (Some(at), true) => Spot::Shorthand(at),
-            (None, true) => Spot::Built,
-        };
-        Value::Cons(Counted::new(Cons { first, rest, spot }))
+        let mut cell = Counted::made(Cons { first, rest }, position, &[]);
+        Counted::set_flags(&mut cell, (PLACED * u8::from(position.is_some())) | (SHORTHAND * u8::from(shorthand)));
+        Value::Cons(cell)
     }
 
     pub fn list(values: &[Value]) -> Value {
@@ -374,7 +363,7 @@ impl Value {
     }
 
     pub(crate) fn marker(operand: Value, splice: bool) -> Value {
-        let cell = Counted::new(Cons { first: operand, rest: Value::Empty, spot: Spot::Nowhere });
+        let cell = Counted::made(Cons { first: operand, rest: Value::Empty }, None, &[]);
         if splice { Value::CommaAt(cell) } else { Value::Comma(cell) }
     }
 }
@@ -462,20 +451,17 @@ impl Hash for Symbol {
 
 impl Counted<Cons> {
     pub(crate) fn position(&self) -> Option<Position> {
-        match self.spot {
-            Spot::Nowhere | Spot::Built => None,
-            Spot::Read(at) | Spot::Shorthand(at) => Some(at),
-        }
+        Counted::parts(self).first().copied().filter(|_| Counted::flags(self) & PLACED != 0)
     }
 
     pub(crate) fn is_shorthand(&self) -> bool {
-        matches!(self.spot, Spot::Shorthand(_) | Spot::Built)
+        Counted::flags(self) & SHORTHAND != 0
     }
 
     pub(crate) fn unplaced_mut(&mut self) -> Option<&mut Cons> {
-        let cell = Counted::get_mut(self)?;
-        cell.spot = Spot::Nowhere;
-        Some(cell)
+        Counted::get_mut(self)?;
+        Counted::set_flags(self, 0);
+        Counted::get_mut(self)
     }
 }
 
