@@ -482,10 +482,12 @@ fn leave(header: &Header, object: NonNull<Header>) {
 }
 
 pub(crate) fn listed<T: Heap + 'static>(list: List) -> Vec<Counted<T>> {
-    LISTED.with_borrow(|listed| {
+    let listed = LISTED.try_with(|listed| {
+        let listed = listed.borrow();
         let of_type = listed[list as usize].iter().filter(|&(_, &listed)| listed == TypeId::of::<T>());
         of_type.map(|(&header, _)| unsafe { Counted::shared(header) }).collect()
-    })
+    });
+    listed.unwrap_or_default()
 }
 
 impl Site {
