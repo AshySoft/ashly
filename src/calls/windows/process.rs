@@ -347,7 +347,7 @@ pub(crate) fn start(program: Program<'_>) -> io::Result<Started> {
     };
     line.push(0);
     let directory = program.directory.map(|directory| plain(wide(directory.as_os_str())?)).transpose()?;
-    let variables = program.variables.as_deref().map(block);
+    let variables = program.variables.map(|variables| block(&variables));
     let _turn = TURN.lock();
     let (input, its_input) = pipe(false)?;
     let ((output, its_output), (errors, its_errors)) = (pipe(true)?, pipe(true)?);

@@ -1,3 +1,4 @@
+#![cfg_attr(target_os = "openbsd", allow(clippy::missing_const_for_thread_local))]
 mod analyzer;
 mod append;
 mod bits;
