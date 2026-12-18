@@ -16,6 +16,7 @@ use crate::value::Function;
 
 const STUCK: u32 = u32::MAX;
 const WRITING: u32 = u32::MAX;
+const SITED: u8 = 1 << 2;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -80,12 +81,14 @@ pub(crate) enum List {
 
 thread_local! {
     static LISTED: RefCell<[HashMap<NonNull<Header>, TypeId>; 2]> = RefCell::new([HashMap::default(), HashMap::default()]);
+    static FREED: Cell<u64> = const { Cell::new(0) };
 }
 
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
 pub(crate) struct Site {
     version: [u64; 2],
+    freed: u64,
     kinds: [u64; SITE_KINDS],
     function: Option<NonNull<Header>>,
 }
@@ -428,7 +431,10 @@ impl<T: Heap> Deref for Counted<T> {
 
 fn leave(header: &Header, object: NonNull<Header>) {
     let flags = header.flags.get();
-    if flags != 0 {
+    if flags & SITED != 0 {
+        FREED.set(FREED.get().checked_add(1).expect("fewer than 2^64 functions a site held are freed"));
+    }
+    if flags & !SITED != 0 {
         let _gone = LISTED.try_with(|listed| {
             let mut listed = listed.borrow_mut();
             for list in [List::Candidates, List::Noted] {
@@ -453,14 +459,16 @@ impl Site {
         version: [u64; 2],
         sits: impl FnOnce(&[u64; SITE_KINDS]) -> bool,
     ) -> Option<Counted<Function>> {
-        if self.version != version || !sits(&self.kinds) {
+        if self.version != version || !sits(&self.kinds) || self.freed != FREED.get() {
             return None;
         }
         self.function.map(|function| unsafe { Counted::shared(function) })
     }
 
     pub(crate) fn of(version: [u64; 2], kinds: [u64; SITE_KINDS], function: &Counted<Function>) -> Self {
-        Self { version, kinds, function: Some(function.object) }
+        let flags = &function.header().flags;
+        flags.set(flags.get() | SITED);
+        Self { version, freed: FREED.get(), kinds, function: Some(function.object) }
     }
 }
 
@@ -919,6 +927,18 @@ mod tests {
         Counted::make_mut(&mut packed);
         assert_ne!(Counted::as_ptr(&packed), listed);
         assert!(Counted::bytes_mut(&mut packed).is_some_and(|bytes| *bytes == [2]));
+    }
+
+    #[test]
+    fn a_site_hands_back_nothing_once_its_function_is_freed_and_lends_the_function_to_no_writer() {
+        let mut function = Counted::new(Function::object(Symbol::fresh("f"), 0));
+        let site = Site::of([1, 2], [3; 4], &function);
+        assert!(Counted::get_mut(&mut function).is_none());
+        drop(function);
+        assert!(site.chosen([1, 2], |_| true).is_none());
+        let mut held = Some(Counted::new(Function::object(Symbol::fresh("g"), 0)));
+        let site = Site::of([1, 2], [3; 4], held.as_ref().expect("a function"));
+        assert!(site.chosen([1, 2], |_| held.take().is_some()).is_none());
     }
 
     #[test]
