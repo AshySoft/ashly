@@ -216,6 +216,16 @@ fn a_held_variable_is_updated_by_what_makes_its_value_from_it() {
 }
 
 #[test]
+fn only_a_typed_parameter_is_checked_at_the_call_after_its_default_and_where_it_is_set() {
+    let listing = disassembled("(fn f ((n : :int) m (:k : :int) 1 :j 2) (set m (+ m 1)) (set n (+ n 1)))").concat();
+    let body: Vec<&str> =
+        listing.lines().skip_while(|line| !line.starts_with("fn f")).skip(1).map(|line| &line[18..]).collect();
+    let typed: Vec<&str> = body.iter().copied().filter(|op| op.starts_with("typed")).collect();
+    assert_eq!(typed, ["typed 0 n", "typed 2 k", "typed 4 n"], "{listing}");
+    assert!(body.contains(&"arithmetic + 1 with 1 to 1"), "{listing}");
+}
+
+#[test]
 fn a_reference_lists_as_the_function_itself_or_the_local_function_it_takes() {
     let listing = disassembled("(fn f () 1) (list #'f (flet ((g () 2)) #'g))").remove(1);
     assert!(listing.contains("constant #[function f] to 0\n"), "{listing}");

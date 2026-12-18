@@ -74,7 +74,7 @@ It also stands in the body of a `let` at the top of a script, where it closes ov
 
 ### Parameters {#parameters}
 
-`fn`, `flet` and `macro` all take the same parameter lists.
+`fn`, `flet` and `macro` all take the same parameter lists, though only `fn` and `flet` take types in them.
 
 | Written | Takes |
 |---|---|
@@ -84,6 +84,8 @@ It also stands in the body of a `let` at the top of a script, where it closes ov
 | `((a b) c)` | Two, the first a list of two, taken apart. |
 | `([a b] c)` | Two, the first a vector of two, taken apart. |
 | `({:a a} c)` | Two, the first a table or a record with the key `:a`, taken apart. |
+| `((w h : :float64) n)` | Three, the first two of the type `:float64`. |
+| `(a (:size : :int) 10)` | One, and after it `:size` with an integer. Left out, `size` is 10. |
 
 ```ashly
 (fn show (a others...) (list a others))
@@ -103,9 +105,18 @@ It also stands in the body of a `let` at the top of a script, where it closes ov
 (fn named ({:name n}) n)
 (named {:name "elf" :hp 3})    ; "elf"
 (named {:hp 3})                ; error: does not match its pattern: {:hp 3}
+(fn area ((w h : :float64) n) (* w h n))
+(area 2.0 3.0 2)               ; 12.0
+(area 2 3.0 2)                 ; error: not of type :float64: 2, in parameter w
+(fn zoom ((:scale : :float64) 1.0) scale)
+(zoom :scale 2)                ; error: not of type :float64: 2, in parameter scale
+(fn halve ((n : :int)) (set n (* n 0.5)))
+(halve 3)                      ; error: not of type :int: 1.5, in parameter n
 ```
 
 A default is evaluated at each call that leaves its keyword out, and sees the parameters before it. A rest parameter and keyword parameters never stand in one list. A list in place of a name is a pattern. It is written as a parameter list is and matches a list as the parameters match a call's arguments. A rest in it is a list. A pattern in brackets matches a vector instead, and holds names, patterns and a rest, which is a vector of the same type, but no keyword parameters. Neither matches the other's kind. A pattern in braces is written as a table is, with a name or a pattern under each key, and takes a table or a [record](#records) apart by key. It ignores other keys, and a key it names that is missing is an error. `_` is a name for what you do not need, and may be used any number of times.
+
+A list of names, a colon standing alone and a type gives each of those parameters the type, and a list of one keyword, a colon and a type gives a keyword parameter one, with its default after the list. The type is any that [`type?`](#type?) takes, an integer width meaning an integer that fits it. It has to be defined above the function. A call giving such a parameter a value of another type is an error, of kind `:type`, as is a default of another type and a `set` of the parameter to one. A rest parameter and the names in a pattern take no type, and neither do a macro's parameters.
 
 ### `(method name (parameter...) form more...)` {#method}
 
@@ -146,7 +157,7 @@ A number is chosen by `:int`, `:float` or `:number`. An integer's width, such as
 (method size ([n :uint8]) 'small)               ; error: no method or group goes by an integer's size: :uint8, write :int
 ```
 
-The types have to be defined above. All methods of a function take the same number of arguments, and none takes a rest parameter. Keywords are each method's own and have no part in the choice.
+The types have to be defined above. All methods of a function take the same number of arguments, and none takes a rest parameter. Keywords are each method's own and have no part in the choice. A keyword parameter takes a type as a function's does, written as `((:speed : :int) 1)`, while brackets are the only types a positional parameter takes.
 
 ```ashly
 (method hit (a [b :int] :speed 1) (list a speed))       ; hit
@@ -316,7 +327,7 @@ Special form. Binds in order, each value seeing the targets before it, then runs
 
 ### `(set name value [name value]...)` {#set}
 
-Special form. Assigns names and values in turn and gives the last value. Each name is a variable that a `let`, a `for` or a function's parameters made, so a [constant](#const) is refused.
+Special form. Assigns names and values in turn and gives the last value. Each name is a variable that a `let`, a `for` or a function's parameters made, so a [constant](#const) is refused. A parameter with a [type](#parameters) takes only a value of that type.
 
 ```ashly
 (let ((a 1) (b 2))
@@ -337,7 +348,7 @@ Macros. Set a variable to its value plus or minus `:by`, and give that.
 
 ### `(flet ((name (parameter...) form more...)...) form more...)` {#flet}
 
-Special form. Defines functions for its forms alone and gives the last form's value. They can call each other and themselves, and [`(fn name)`](#fn-name) gives one to pass along.
+Special form. Defines functions for its forms alone and gives the last form's value. They can call each other and themselves, and [`(fn name)`](#fn-name) gives one to pass along. Their [parameters](#parameters) are written as a global function's are, types included.
 
 ```ashly
 (flet ((down (n) (if (= n 0) 'done (down (- n 1))))

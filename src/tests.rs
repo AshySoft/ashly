@@ -51,6 +51,7 @@ mod modules;
 pub(crate) mod net;
 mod numbers;
 mod os;
+mod parameter_types;
 mod partition;
 mod pathnames;
 mod paths;

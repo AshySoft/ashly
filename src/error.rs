@@ -153,7 +153,6 @@ pub(crate) enum Fault {
     MissingOperand(&'static str),
     EndsAfter(&'static str),
     UnknownEscape(String),
-    LoneColon,
     CommaOutsideBackquote,
     Unreadable(Culprit),
     TooDeep,
@@ -417,7 +416,6 @@ impl Fault {
             | Self::MissingOperand(_)
             | Self::EndsAfter(_)
             | Self::UnknownEscape(_)
-            | Self::LoneColon
             | Self::CommaOutsideBackquote
             | Self::Unreadable(_)
             | Self::NoForms => ErrorKind::Read,
@@ -796,7 +794,6 @@ impl Display for Fault {
             Self::UnmatchedBracket => f.write_str("unmatched ]"),
             Self::MissingOperand(prefix) | Self::EndsAfter(prefix) => write!(f, "nothing after {prefix}"),
             Self::UnknownEscape(escaped) => write!(f, "unknown escape: \\{escaped}"),
-            Self::LoneColon => f.write_str("keyword with no name"),
             Self::CommaOutsideBackquote => f.write_str("comma outside a backquote"),
             Self::Unreadable(token) => write!(f, "unreadable token: {token}"),
             Self::TooDeep => write!(f, "lists nested more than {} deep", grouped(DEPTH_LIMIT)),

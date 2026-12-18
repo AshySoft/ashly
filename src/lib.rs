@@ -254,7 +254,11 @@ impl Interpreter {
     fn export_built_ins(&mut self) {
         let core =
             builtins::CORE.iter().map(|&(name, _)| name).chain(builtins::CONSTANTS.iter().map(|&(name, _)| name));
-        let core = core.chain(RESERVED).chain([IGNORED, reader::DOTS]).map(|name| self.symbols.core(name)).collect();
+        let core = core
+            .chain(RESERVED)
+            .chain([IGNORED, reader::DOTS, reader::COLON])
+            .map(|name| self.symbols.core(name))
+            .collect();
         self.modules[CORE_HOME].exports = core;
         for standard in &builtins::STANDARD {
             self.modules[standard.home].exports = self.built_in_exports(standard.home);

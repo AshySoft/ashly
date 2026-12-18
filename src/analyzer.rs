@@ -142,6 +142,7 @@ pub(crate) struct Local {
     pub(crate) owner: usize,
     pub(crate) captured: Cell<bool>,
     pub(crate) slot: Cell<usize>,
+    pub(crate) typed: Option<Symbol>,
     watched: Option<Rc<Watched>>,
 }
 
@@ -579,12 +580,12 @@ impl<'a> Analyzer<'a> {
     }
 
     fn local(&mut self, name: Symbol) -> Rc<Local> {
-        self.watched_local(name, None)
+        self.watched_local(name, None, None)
     }
 
-    fn watched_local(&mut self, name: Symbol, watched: Option<Rc<Watched>>) -> Rc<Local> {
+    fn watched_local(&mut self, name: Symbol, watched: Option<Rc<Watched>>, typed: Option<Symbol>) -> Rc<Local> {
         let (owner, captured, slot) = (self.function, Cell::new(false), Cell::new(0));
-        let local = Rc::new(Local { name: name.clone(), owner, captured, slot, watched });
+        let local = Rc::new(Local { name: name.clone(), owner, captured, slot, typed, watched });
         self.named.entry(name.clone()).or_default().push(self.locals.len());
         self.locals.push((name, Rc::clone(&local)));
         local
@@ -602,12 +603,12 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn bound(&mut self, name: Symbol, at: Position) -> Rc<Local> {
+    fn bound(&mut self, name: Symbol, at: Position, typed: Option<Symbol>) -> Rc<Local> {
         let watched = self.watch(&name, at);
         if watched.is_some() && name.is_core() && self.interpreter.constant(&name).is_some() {
             self.interpreter.warn_at(at, &Lint::Hides(culprit(&name)));
         }
-        self.watched_local(name, watched)
+        self.watched_local(name, watched, typed)
     }
 
     fn watch(&mut self, name: &Symbol, at: Position) -> Option<Rc<Watched>> {
@@ -1006,7 +1007,7 @@ impl<'a> Analyzer<'a> {
         let name = name(target, at)?;
         let value = self.form(value, at, Place::Inner)?;
         let outer = mem::replace(&mut self.writing, writing);
-        let local = self.bound(name, at);
+        let local = self.bound(name, at, None);
         self.writing = outer;
         Ok(Binding { target: Target::Name(local), value, at })
     }
@@ -1125,6 +1126,9 @@ impl<'a> Analyzer<'a> {
         if body.is_empty() {
             return malformed(definer, at);
         }
+        if definer == "macro" && items(parameters).any(is_typed) {
+            return malformed(Shape::Parameters.label(), self.place(parameters, at));
+        }
         let (name, written) = self.operator(defined, at, definer)?;
         let shape = shape(&written, parameters.clone());
         self.interpreter.defined_at(&name, Defined::Operator, at, shape);
@@ -1194,15 +1198,18 @@ impl<'a> Analyzer<'a> {
     fn wanted(&mut self, parameters: &Value, at: Position) -> Analysis<(Signature, Value)> {
         let list = self.place(parameters, at);
         let Some(written) = written(parameters) else { return malformed(Shape::Parameters.label(), list) };
-        let keywords = written.iter().position(|part| matches!(part, Value::Keyword(_))).unwrap_or(written.len());
+        let keywords = written.iter().position(|part| opens_keys(part)).unwrap_or(written.len());
         let (mut wanted, mut plain) = (Vec::new(), Vec::new());
         for &parameter in &written[..keywords] {
+            let at = self.place(parameter, list);
+            if is_typed(parameter) {
+                return malformed("method", at);
+            }
             let Some(vector) = parameter.as_vector() else {
                 wanted.push(Wanted::Any);
                 plain.push(parameter.clone());
                 continue;
             };
-            let at = self.place(parameter, list);
             let Some(slots) = vector.slots() else { return malformed("method", at) };
             let parts: Vec<&Value> = slots.collect();
             let &[ref names @ .., last] = parts.as_slice() else { return malformed("method", at) };
@@ -1712,12 +1719,20 @@ impl<'a> Analyzer<'a> {
         shape: Shape,
     ) -> Analysis<Parameters> {
         let list = self.place(parameters, at);
-        let Some(parameters) = written(parameters) else { return malformed(shape.label(), list) };
+        let untyped = |parts: &Vec<&Value>| shape == Shape::Parameters || !parts.iter().any(|part| part.is_colon());
+        let Some(parameters) = written(parameters).filter(untyped) else { return malformed(shape.label(), list) };
         let (mut required, mut rest, mut keys) = (Vec::new(), None, Vec::new());
         let mut left = parameters.into_iter().peekable();
-        while let Some(parameter) = left.next_if(|next| !matches!(next, Value::Keyword(_))) {
+        while let Some(parameter) = left.next_if(|next| !opens_keys(next)) {
             let is_rest = left.next_if(|next| next.is_dots()).is_some();
             match (is_rest, rest.is_some()) {
+                (false, false) if is_typed(parameter) => {
+                    let (group, typed) = self.typed(parameter, list, shape)?;
+                    for name in group {
+                        let name = parameter_name(name, list, names)?;
+                        required.push(Target::Name(self.bound(name, list, Some(typed.clone()))));
+                    }
+                }
                 (false, false) => required.push(self.target(parameter, list, names)?),
                 (true, false) => rest = Some(self.rest(parameter, list, names, shape)?),
                 (_, true) => return malformed(shape.label(), list),
@@ -1726,13 +1741,30 @@ impl<'a> Analyzer<'a> {
         if rest.is_some() && left.peek().is_some() {
             return fail(Fault::RestAndKeywords(shape.label()), list);
         }
-        while let Some(keyword) = left.next() {
+        while let Some(parameter) = left.next() {
+            let (keyword, typed) = if is_typed(parameter) {
+                let (group, typed) = self.typed(parameter, list, shape)?;
+                let [keyword] = group[..] else { return malformed(shape.label(), list) };
+                (keyword, Some(typed))
+            } else {
+                (parameter, None)
+            };
             let (Value::Keyword(keyword), Some(default)) = (keyword, left.next()) else {
                 return malformed(shape.label(), list);
             };
-            keys.push(self.key(keyword, default, list, names)?);
+            keys.push(self.key(keyword, default, list, names, typed)?);
         }
         Ok(Parameters { required: required.into(), rest, keys: keys.into() })
+    }
+
+    fn typed<'v>(&mut self, group: &'v Value, at: Position, shape: Shape) -> Analysis<(Vec<&'v Value>, Symbol)> {
+        let mut names: Vec<&Value> = items(group).collect();
+        match names.split_off(names.len().saturating_sub(2)).as_slice() {
+            [colon, written] if shape == Shape::Parameters && colon.is_colon() && !names.is_empty() => {
+                Ok((names, self.declared_type(written, at)?))
+            }
+            _ => malformed(shape.label(), at),
+        }
     }
 
     fn target(&mut self, parameter: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Target> {
@@ -1752,7 +1784,7 @@ impl<'a> Analyzer<'a> {
             return self.vector_pattern(&vector.at(*stamp), self.place(parameter, at), names);
         }
         let name = parameter_name(parameter, at, names)?;
-        Ok(Target::Name(self.bound(name, at)))
+        Ok(Target::Name(self.bound(name, at, None)))
     }
 
     fn table_pattern(&mut self, table: &Table, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Target> {
@@ -1793,17 +1825,24 @@ impl<'a> Analyzer<'a> {
     ) -> Analysis<Rc<Local>> {
         let Value::Symbol(_) = parameter else { return malformed(shape.label(), at) };
         let name = parameter_name(parameter, at, names)?;
-        Ok(self.bound(name, at))
+        Ok(self.bound(name, at, None))
     }
 
-    fn key(&mut self, keyword: &Symbol, default: &Value, at: Position, names: &mut HashSet<Symbol>) -> Analysis<Key> {
+    fn key(
+        &mut self,
+        keyword: &Symbol,
+        default: &Value,
+        at: Position,
+        names: &mut HashSet<Symbol>,
+        typed: Option<Symbol>,
+    ) -> Analysis<Key> {
         if !is_symbol(keyword.name()) {
             return fail(Fault::NotAName(culprit(Value::Keyword(keyword.clone()))), at);
         }
         let read = self.interpreter.reads(self.home, keyword.name());
         let name = parameter_name(&Value::Symbol(read), at, names)?;
         let default = self.form(default, at, Place::Inner)?;
-        Ok(Key { local: self.local(name), keyword: keyword.clone(), default, parts: None })
+        Ok(Key { local: self.watched_local(name, None, typed), keyword: keyword.clone(), default, parts: None })
     }
 }
 
@@ -1811,14 +1850,28 @@ fn arity(parameters: &Value) -> Option<(usize, bool)> {
     let parameters = written(parameters)?;
     let mut left = parameters.into_iter().peekable();
     let (mut required, mut more) = (0, false);
-    while let Some(parameter) = left.next_if(|next| !matches!(next, Value::Keyword(_))) {
+    while let Some(parameter) = left.next_if(|next| !opens_keys(next)) {
         if parameter.is_dots() || left.next_if(|next| next.is_dots()).is_some() {
             more = true;
+        } else if is_typed(parameter) {
+            required += items(parameter).count().saturating_sub(2);
         } else {
             required += 1;
         }
     }
     Some((required, more || left.peek().is_some()))
+}
+
+fn is_typed(parameter: &Value) -> bool {
+    items(parameter).any(Value::is_colon)
+}
+
+fn opens_keys(parameter: &Value) -> bool {
+    match parameter {
+        Value::Keyword(_) => true,
+        Value::Cons(cell) => matches!(cell.first, Value::Keyword(_)) && is_typed(parameter),
+        _ => false,
+    }
 }
 
 fn fail<T>(kind: Fault, at: Position) -> Analysis<T> {
@@ -1961,7 +2014,7 @@ fn parts_of(value: &Value) -> Vec<Value> {
 
 fn name(value: &Value, at: Position) -> Analysis<Symbol> {
     match value {
-        Value::Symbol(name) if !value.is_dots() => Ok(name.clone()),
+        Value::Symbol(name) if !value.is_dots() && !value.is_colon() => Ok(name.clone()),
         _ => fail(Fault::NotAName(culprit(value)), at),
     }
 }

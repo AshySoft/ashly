@@ -18,6 +18,7 @@ pub(crate) const BACKQUOTE: &str = "backquote";
 const FUNCTION: &str = "fn";
 const BEGIN: &str = "begin";
 pub(crate) const DOTS: &str = "...";
+pub(crate) const COLON: &str = ":";
 pub(crate) const UNINTERNED: &str = "#:";
 pub(crate) const RECENT: &str = "#";
 pub(crate) const HISTORY: &str = "##";
@@ -428,7 +429,6 @@ impl<'a> Reader<'a> {
         let kind = match number(token) {
             Some(Ok(number)) => return Ok(number),
             Some(Err(kind)) => kind,
-            None if token == ":" => Fault::LoneColon,
             None if token.contains(char::is_control) => Fault::Unreadable(culprit(token)),
             None if token.starts_with(UNINTERNED) => match uninterned(token) {
                 Some(symbol) => return Ok(symbol),
@@ -441,11 +441,15 @@ impl<'a> Reader<'a> {
             None if ends_in_dot(token) || token.starts_with('#') || (token.starts_with(':') && has_colon(token)) => {
                 Fault::Unreadable(culprit(token))
             }
-            None if let Some(keyword) = name.strip_prefix(':') => return Ok(Value::Keyword(symbols.keyword(keyword))),
+            None if let Some(keyword) = name.strip_prefix(':').filter(|keyword| !keyword.is_empty()) => {
+                return Ok(Value::Keyword(symbols.keyword(keyword)));
+            }
             None => match (name.as_str(), name.split_once(':')) {
                 ("true", _) => return Ok(Value::True),
                 ("false", _) => return Ok(Value::False),
-                (_, None) => return Ok(Value::Symbol(modules::plain(symbols, modules, home(at.source), &name))),
+                (COLON, _) | (_, None) => {
+                    return Ok(Value::Symbol(modules::plain(symbols, modules, home(at.source), &name)));
+                }
                 (_, Some(parts @ (prefix, plain))) if is_symbol(plain) => {
                     let found = modules::qualified(symbols, modules, home(at.source), parts, &name);
                     if found.is_ok() {
@@ -532,6 +536,10 @@ fn undotted(token: &str) -> &str {
 
 pub(crate) fn is_keyword(name: &str) -> bool {
     !matches!(name.chars().next(), None | Some(':')) && is_token(&format!(":{name}"))
+}
+
+pub(crate) fn reads_as_symbol(name: &str) -> bool {
+    name == COLON || is_symbol(name)
 }
 
 pub(crate) fn is_symbol(name: &str) -> bool {

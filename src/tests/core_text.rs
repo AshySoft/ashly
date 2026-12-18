@@ -127,6 +127,12 @@ fn expand_all_expands_bodies_and_key_defaults_and_no_parameters() {
 }
 
 #[test]
+fn expand_all_expands_a_typed_keywords_default_and_no_type() {
+    let text = "(fn f ((and or : (vector :and)) (:c : (vector :or)) (and a b)) (and c d))";
+    assert_eq!(expanded(text), "(fn f ((and or : (vector :and)) (:c : (vector :or)) (if a b false)) (if c d false))");
+}
+
+#[test]
 fn expand_all_expands_a_cases_key_and_bodies_and_no_values() {
     assert_eq!(
         expanded("(case (and a b) ((and c) (and d e)) (and 1))"),

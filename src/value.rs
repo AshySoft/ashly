@@ -15,7 +15,7 @@ use crate::made::{Made, made};
 use crate::methods::Methods;
 use crate::modules::CORE;
 use crate::numbers::Big;
-use crate::reader::DOTS;
+use crate::reader::{COLON, DOTS};
 use crate::record::{self, Constructor, Record, Type};
 use crate::stamps::Stamped;
 use crate::table::{Pair, Table};
@@ -308,6 +308,10 @@ impl Value {
 
     pub(crate) fn is_dots(&self) -> bool {
         matches!(self, Self::Symbol(symbol) if symbol.name() == DOTS)
+    }
+
+    pub(crate) fn is_colon(&self) -> bool {
+        matches!(self, Self::Symbol(symbol) if symbol.name() == COLON)
     }
 
     pub(crate) fn is_key(&self) -> bool {

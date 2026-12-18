@@ -184,6 +184,7 @@ pub(crate) enum Slow {
     Fill(usize),
     Match { required: usize, tail: Tail, called: bool, vector: bool },
     MatchTable { keys: usize, count: usize, called: bool },
+    Typed { slot: usize, typed: usize, called: bool },
     EndKeys,
     Reach { sticker: usize, tail: bool },
     Stick,
@@ -238,6 +239,7 @@ pub(crate) struct Code {
     pub(crate) tables: Array<Array<Value>>,
     pub(crate) types: Array<Counted<Type>>,
     pub(crate) wholes: Array<Whole>,
+    pub(crate) typed: Array<Typed>,
     pub(crate) paths: Array<Path>,
     pub(crate) makes: Array<Make>,
     pub(crate) methods: Array<MethodCode>,
@@ -285,6 +287,12 @@ pub(crate) struct Local {
 pub(crate) struct Case {
     pub(crate) value: Value,
     pub(crate) target: usize,
+}
+
+#[repr(C)]
+pub(crate) struct Typed {
+    pub(crate) kind: Symbol,
+    pub(crate) name: Symbol,
 }
 
 #[repr(C)]
@@ -697,6 +705,7 @@ impl Code {
                 format!("match{} {required}{tail}", if vector { "-vector" } else { "" })
             }
             Slow::MatchTable { count, .. } => format!("match-table {count}"),
+            Slow::Typed { slot, typed, .. } => format!("typed {slot} {}", self.typed[typed].name),
             Slow::EndKeys => "end-keys".to_owned(),
             Slow::Reach { sticker, tail: is_tail } => format!("reach {sticker}{}", tail(is_tail)),
             Slow::Stick => "stick".to_owned(),

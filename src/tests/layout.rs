@@ -70,6 +70,20 @@ fn a_broken_call_gives_each_argument_and_each_keyword_pair_a_line_of_its_own() {
 }
 
 #[test]
+fn a_typed_group_counts_its_names_and_a_typed_keyword_starts_the_pairs() {
+    let text = "(fn tag ((kind level : :keyword) (:end : :int) 1) kind)\n(tag :warning :error\n :end 2)";
+    assert_eq!(
+        laid(text),
+        "(fn tag ((kind level : :keyword) (:end : :int) 1) kind)\n(tag :warning\n     :error\n     :end 2)\n"
+    );
+    let local = "(flet ((tell ((kind : :keyword) (:end : :int) 1) kind))\n (tell :warning\n :end 2))";
+    assert_eq!(
+        laid(local),
+        "(flet ((tell ((kind : :keyword) (:end : :int) 1) kind))\n  (tell :warning\n        :end 2))\n"
+    );
+}
+
+#[test]
 fn a_pair_is_parted_only_when_it_alone_passes_the_width() {
     let long = "\"a value long enough that the pair it stands in passes the width of a line, and then some more\"";
     assert_eq!(laid(&format!("{{name {long} age 3}}")), format!("{{name\n {long}\n age 3}}\n"));

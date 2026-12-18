@@ -10,6 +10,7 @@ use crate::error::{Error, Position, home};
 use crate::files::Space;
 use crate::hash::HashMap;
 use crate::outline::{Comment, DOTS, Group, Item, Node, Outline, closer, opener, outline};
+use crate::reader::COLON;
 use crate::value::{CORE_HOME, Inside};
 
 const WIDTH: usize = 100;
@@ -741,13 +742,22 @@ fn pairs(items: &[Item], from: Option<usize>) -> usize {
     if alternates { start } else { items.len() }
 }
 
-fn required(parameters: &Group, typed: bool) -> usize {
+fn required(parameters: &Group, method: bool) -> usize {
     let mut count = 0;
     for parameter in &parameters.items {
         match &parameter.node {
             _ if parameter.dots => break,
             Node::Atom(text) if text.starts_with(':') || text.ends_with(DOTS) => break,
-            Node::Group(written) if typed && written.open == '[' => count += written.items.len().saturating_sub(1),
+            Node::Group(written) if method && written.open == '[' => count += written.items.len().saturating_sub(1),
+            Node::Group(written)
+                if written.open == '('
+                    && written.items.iter().any(|item| matches!(&item.node, Node::Atom(text) if text == COLON)) =>
+            {
+                match written.items.first().map(|item| &item.node) {
+                    Some(Node::Atom(text)) if text.starts_with(':') => break,
+                    _ => count += written.items.len().saturating_sub(2),
+                }
+            }
             _ => count += 1,
         }
     }

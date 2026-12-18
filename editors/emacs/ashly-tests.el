@@ -261,6 +261,8 @@
   (should (equal (ashly-tests-faces-of "(flet ((g (list) (list 1))) (g 1))" "list") '(nil ashly-core-function-face)))
   (should (equal (ashly-tests-faces-of "(method m ([list :int] (list)) list)" "list") '(nil nil nil)))
   (should (equal (ashly-tests-faces-of "(fn f ({:a (list b)}) b)" "list") '(nil)))
+  (should (equal (ashly-tests-faces-of "(fn f ((v : (vector :uint8)) (:by : (vector :int8)) (vector 1)) v)" "vector")
+                 '(nil nil ashly-core-function-face)))
   (should (equal (ashly-tests-faces-of "(let ((float64-max 3)) (list float64-max))" "float64-max")
                  '(nil font-lock-constant-face))))
 
@@ -472,6 +474,14 @@
     (should (equal (ashly-tests-filled sort '("sort" ("xs" ":reverse" "true") 2)) ":reverse false"))
     (should-not (ashly-tests-filled sort '("sort" ("xs" ":nope" "1") 2)))
     (should (equal (ashly-tests-filled "(table [key value]...)" '("table" ("a" "1" "b") 2)) "[key value]..."))))
+
+(ert-deftest ashly-an-argument-fills-its-name-in-a-typed-group-or-a-typed-keyword ()
+  (let ((area "(area (w h : :float64) n (:scale : :float64) 1.0)"))
+    (should (equal (ashly-tests-filled area '("area" ("1.0") 0)) "w"))
+    (should (equal (ashly-tests-filled area '("area" ("1.0" "2.0") 1)) "h"))
+    (should (equal (ashly-tests-filled area '("area" ("1.0" "2.0" "3") 2)) "n"))
+    (should (equal (ashly-tests-filled area '("area" ("1.0" "2.0" "3" ":scale") 3)) "(:scale : :float64) 1.0"))
+    (should-not (ashly-tests-filled area '("area" ("1.0" "2.0" "3" ":by") 3)))))
 
 (ert-deftest ashly-a-signature-shows-its-name-and-the-parameter-at-point ()
   (let ((shown (ashly--signature-text '("(map function series)") '("map" ("f") 0))))

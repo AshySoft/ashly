@@ -261,6 +261,7 @@ impl<'a> Compiler<'a> {
                 | Slow::Missing(_)
                 | Slow::Match { .. }
                 | Slow::MatchTable { .. }
+                | Slow::Typed { .. }
                 | Slow::EndKeys
         );
         let builds = matches!(
@@ -906,8 +907,9 @@ impl<'a> Compiler<'a> {
             if keep && index > 0 {
                 self.emit(Slow::Pop, at);
             }
-            let holder = self.holder(local);
-            if let Some(holder) = holder
+            let (holder, quick) = (self.holder(local), local.typed.is_none());
+            if quick
+                && let Some(holder) = holder
                 && let Kind::Call(callee, arguments) = &value.kind
                 && let Callee::Builtin(builtin, _) = &**callee
                 && builtin.changes()
@@ -920,17 +922,20 @@ impl<'a> Compiler<'a> {
                 }
                 continue;
             }
-            if let (false, None) = (keep, holder) {
+            if quick && let (false, None) = (keep, holder) {
                 self.assign(local, value);
                 continue;
             }
-            if let (false, Some(holder)) = (keep, holder)
+            if quick
+                && let (false, Some(holder)) = (keep, holder)
                 && self.fits(1)
             {
                 self.hold(holder, value);
                 continue;
             }
             self.node(value, false);
+            let top = self.state().depth - 1;
+            self.check(local, top, false, at);
             let op = match holder {
                 Some(Holder::Cell(cell)) => Slow::SetCell(cell),
                 Some(Holder::Captured(index)) => Slow::SetCaptured(index),
@@ -1188,6 +1193,7 @@ impl<'a> Compiler<'a> {
             match target {
                 Target::Name(local) => {
                     local.slot.set(slot);
+                    self.check(local, slot, called, at);
                     self.enclose(local, at);
                 }
                 Target::List(parameters) => {
@@ -1246,6 +1252,8 @@ impl<'a> Compiler<'a> {
                 let passed = self.emit(Slow::Key { keyword, target: 0 }, at);
                 self.node(&key.default, false);
                 self.patch(passed);
+                let top = self.state().depth - 1;
+                self.check(&key.local, top, called, at);
                 self.declare(&key.local, at);
                 continue;
             };
@@ -1263,6 +1271,12 @@ impl<'a> Compiler<'a> {
             }
         }
         self.emit(Slow::EndKeys, at);
+    }
+
+    fn check(&mut self, local: &Local, slot: usize, called: bool, at: Position) {
+        let Some(kind) = &local.typed else { return };
+        let typed = push(&mut self.state().code.typed, code::Typed { kind: kind.clone(), name: local.name.clone() });
+        self.emit(Slow::Typed { slot, typed, called }, at);
     }
 
     fn name(&mut self, target: &Target, at: Position, called: bool) {

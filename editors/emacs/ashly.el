@@ -757,12 +757,18 @@ With MOST, at most that many."
                                     (and (<= (car element) position) (< position (cdr element))))))
 
 (defun ashly--keyword-before-p (elements index &optional keyword)
-  "Whether the element of ELEMENTS before INDEX is a keyword.
+  "Whether the element of ELEMENTS before INDEX is a keyword, alone or typed.
 With KEYWORD, whether it is that one."
   (let ((before (and index (> index 0) (nth (1- index) elements))))
     (and before
          (let ((text (buffer-substring-no-properties (car before) (cdr before))))
-           (if keyword (equal text keyword) (string-prefix-p ":" text))))))
+           (if keyword (equal text keyword) (ashly--keyword-of text))))))
+
+(defun ashly--keyword-of (text)
+  "The keyword a parameter written as TEXT names, alone or typed in a group
+of it, a lone colon and a type, or nil."
+  (and (string-match "\\`(?\\(:[^ \t\n()]+\\)\\(?:\\'\\|[ \t\n]+:[ \t\n]\\)" text)
+       (match-string 1 text)))
 
 (defun ashly--after-core-prefix (name)
   "NAME after the buffer's `shadow' prefix, or nil when it has none."
@@ -3579,7 +3585,8 @@ The index is -1 on the operator, or as many as there are past the last."
             (list operator (reverse arguments) (or index (length arguments)))))))))
 
 (defun ashly--parameters (signature)
-  "The start and end in SIGNATURE of its name and of each parameter after it."
+  "The start and end in SIGNATURE of its name and of each parameter after it.
+Each name of a group typing names, as `(w h : :float64)', is a parameter."
   (with-temp-buffer
     (set-syntax-table ashly-mode-syntax-table)
     (insert signature)
@@ -3591,7 +3598,14 @@ The index is -1 on the operator, or as many as there are past the last."
               (forward-sexp 1)
               (when (looking-at "\\.\\.\\.")
                 (goto-char (match-end 0)))
-              (push (cons (1- start) (1- (point))) parts)))
+              (if (string-match-p "\\`([^:][^\0]*[ \t\n]:[ \t\n]" (buffer-substring-no-properties start (point)))
+                  (save-excursion
+                    (goto-char (1+ start))
+                    (while (progn (forward-comment (buffer-size)) (not (looking-at ":[ \t\n]")))
+                      (let ((name (point)))
+                        (forward-sexp 1)
+                        (push (cons (1- name) (1- (point))) parts))))
+                (push (cons (1- start) (1- (point))) parts))))
         (scan-error nil))
       (nreverse parts))))
 
@@ -3601,15 +3615,16 @@ CALL is what `ashly--call-at-point' gives.  The value is a start and an end."
   (pcase-let* ((`(,_ ,arguments ,index) call)
                (parameters (cdr (ashly--parameters signature)))
                (text (lambda (part) (substring signature (car part) (cdr part))))
-               (keyword-p (lambda (part) (string-prefix-p ":" (funcall text part))))
+               (keyword-p (lambda (part) (ashly--keyword-of (funcall text part))))
                (positional (cl-position-if keyword-p parameters)))
     (cond
      ((< index 0) nil)
      ((and positional (>= index positional))
       (let* ((pair (- index positional))
              (keyword (nth (if (cl-evenp pair) index (1- index)) arguments))
-             (at (and keyword (cl-position keyword parameters
-                                            :test (lambda (keyword part) (equal keyword (funcall text part)))))))
+             (at (and keyword
+                      (cl-position keyword parameters
+                                   :test (lambda (keyword part) (equal keyword (funcall keyword-p part)))))))
         (when at
           (cons (car (nth at parameters)) (cdr (or (nth (1+ at) parameters) (nth at parameters)))))))
      (t

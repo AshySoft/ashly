@@ -163,6 +163,22 @@ fn three_dots_name_nothing() {
 }
 
 #[test]
+fn a_lone_colon_names_nothing() {
+    assert_eq!(load(":"), "1:1: undefined variable: :");
+    for text in [
+        "(fn : () 1)",
+        "(const : 1)",
+        "(let ((: 1)) 1)",
+        "(block : 1)",
+        "(set : 1)",
+        "(flet ((: () 1)) 1)",
+        "(fn f (:) 1)",
+    ] {
+        assert!(load(text).ends_with(": not a name: :"), "{text}: {}", load(text));
+    }
+}
+
+#[test]
 fn a_keyword_is_refused_wherever_a_name_stands() {
     for (text, culprit) in [("(fn :f () 1)", ":f"), ("(const :v 1)", ":v"), ("(block :b 1)", ":b")] {
         assert_eq!(load(text), format!("1:1: not a name: {culprit}"));

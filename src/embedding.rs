@@ -72,7 +72,7 @@ impl Hosts {
 impl Interpreter {
     pub fn symbol(&mut self, module: Option<&str>, name: &str) -> Result<HostValue, Error> {
         let Some(module) = module else {
-            let name = builtins::name(&Value::string(name.to_owned()), reader::is_symbol).map_err(unplaced)?;
+            let name = builtins::name(&Value::string(name.to_owned()), reader::reads_as_symbol).map_err(unplaced)?;
             let symbol = self.reads(home(ANONYMOUS), &name);
             return Ok(self.given(Value::Symbol(symbol)));
         };

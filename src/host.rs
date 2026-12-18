@@ -10,7 +10,7 @@ use crate::error::{ANONYMOUS, Error, Fault, Position, is_core};
 use crate::methods::{Signature, Wanted, alike};
 use crate::modules::{self, USER, shown_module};
 use crate::printer::{Viewing, culprit};
-use crate::reader::Reader;
+use crate::reader::{COLON, Reader};
 use crate::value::{CORE_HOME, Function, Inside, Symbol, Value};
 
 #[derive(Debug)]
@@ -238,7 +238,7 @@ impl Interpreter {
         let exported = self.symbols.interned(CORE_HOME).filter(|symbol| {
             modules::exports(core, symbol) || builtins::constant(symbol).is_some() || RESERVED.contains(&symbol.name())
         });
-        let written = |name: &String| !here.shorts.shadows(name) && name != IGNORED && name != DOTS;
+        let written = |name: &String| !here.shorts.shadows(name) && ![IGNORED, DOTS, COLON].contains(&name.as_str());
         let mut names: Vec<String> = exported.map(|symbol| symbol.name().to_owned()).filter(written).collect();
         names.sort_unstable();
         names.dedup();

@@ -352,6 +352,9 @@ fn a_host_makes_a_symbol_of_a_modules_exported_name_or_as_user_reads_it() {
     assert_eq!(shown(interpreter.symbol(CHAT, "quiet")), "1:1: private: pkg/chat:quiet");
     assert_eq!(shown(interpreter.symbol(CHAT, "#shout")), "1:1: not a name: #shout");
     assert_eq!(shown(interpreter.symbol(None, "Shout")), "user:shout");
+    let colon = interpreter.symbol(None, ":").expect("a lone colon names a symbol");
+    let read = interpreter.read(":").expect("a lone colon reads").remove(0);
+    assert_eq!(shown(interpreter.call(Some("ashly"), "=", &[colon, read])), "true");
     assert_eq!(shown(interpreter.symbol(Some("ashly"), "map")), "ashly:map");
 }
 

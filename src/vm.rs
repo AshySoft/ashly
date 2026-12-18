@@ -4,12 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::{iter, mem};
 
 use crate::builtins::{
-    self, Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, same_strings, truth,
+    self, Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, of_type, same_strings, truth,
 };
 use crate::change::computed;
 use crate::code::{
     Access, Block, Called, Case, Cell, Code, Cold, Env, Holder, Lend, Local, Make, Members, MethodCode, Op, Path, Role,
-    Row, Side, Slot, Slow, Tail, Update, Upvalue, Within, read_cell,
+    Row, Side, Slot, Slow, Tail, Typed, Update, Upvalue, Within, read_cell,
 };
 use crate::error::{self, Data, Error, ErrorKind, Fault, HOST_CALL, Position, TOP_LEVEL, framed, home, located};
 use crate::layout::{Counted, List, Site, Words};
@@ -21,7 +21,7 @@ use crate::numbers::{Precision, folded, is_integer, reckoned, step, widened};
 use crate::path::{self, along};
 use crate::printer::{Viewing, culprit, shown_print};
 use crate::process;
-use crate::reader::is_symbol;
+use crate::reader::reads_as_symbol;
 use crate::record::Record;
 use crate::sets::filled;
 use crate::sleep::{duration, sleep};
@@ -1910,6 +1910,12 @@ impl Interpreter {
                     return Err(self.fail_binding(Fault::NoMatch(culprit(&value)), called));
                 }
             }
+            Slow::Typed { slot, typed, called } => {
+                let Typed { kind, name } = &code.typed[typed];
+                if let Err(fault) = of_type(&m.stack[base + slot], kind, &mut self.symbols) {
+                    return Err(self.fail_binding(Fault::In(Box::new(fault), "parameter", culprit(name)), called));
+                }
+            }
             Slow::EndKeys => m.end_keys(),
             _ => unreachable!("only a binding is bound"),
         }
@@ -2105,7 +2111,7 @@ impl Interpreter {
                 Ok(Value::Symbol(modules::plain(&mut self.symbols, &self.modules, home(calling), given.name())))
             }
             (Builtin::Symbol, [given]) => {
-                let read = builtins::name(given, is_symbol)?;
+                let read = builtins::name(given, reads_as_symbol)?;
                 Ok(Value::Symbol(modules::plain(&mut self.symbols, &self.modules, home(calling), &read)))
             }
             _ => computed(builtin, name, &mut self.machine.stack[start..], &mut self.symbols, &mut self.outside),

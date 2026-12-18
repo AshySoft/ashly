@@ -70,6 +70,8 @@ fn a_call_its_function_refuses_for_its_count_is_a_wrong_count() {
     );
     assert!(warned("(fn f () (pad 1 :width 3) (first '(1)...) (later 1))\n(fn later (x) x)").is_empty());
     assert_eq!(warned("(fn f () (flet ((g (x) x)) (g 1 2)))"), ["linted.ash:1:28: wrong number of arguments: g"]);
+    let typed = "(fn f () (flet ((g ((x y : :int) (:by : :int) 1) (+ x y by))) (g 1 2 :by 3) (g 1)))";
+    assert_eq!(warned(typed), ["linted.ash:1:77: wrong number of arguments: g"]);
     assert!(
         warned("(fn f () (list (range 5 1 :by -2) (gensym :prefix 'x) (split \"a-b\" :separator \"-\")))").is_empty()
     );

@@ -161,8 +161,9 @@ fn a_token_starting_with_a_colon_reads_as_a_downcased_keyword() {
 }
 
 #[test]
-fn a_lone_colon_is_refused() {
-    assert_eq!(read("(a :)"), "1:4: keyword with no name");
+fn a_lone_colon_reads_as_cores_symbol_and_prints_as_written() {
+    assert_eq!(read("(a :)"), "(a :)");
+    assert_eq!(load("(= ': (first '(:)) (first (rest '(w : :int))))"), "true");
 }
 
 #[test]
@@ -188,7 +189,7 @@ fn a_token_ending_in_three_dots_reads_as_two() {
     let text = "(map (fn (x) (= x '...)) '(a... 1... 1.5... :k... \"s\"... (b)... {c 1}... ...))";
     assert_eq!(load(text), format!("({}true)", "false true ".repeat(7)));
     assert_eq!(read("a... ... (...)"), "a ... ... (...)");
-    assert_eq!(read(":... "), "1:1: keyword with no name");
+    assert_eq!(read(":... "), ": ...");
 }
 
 #[test]

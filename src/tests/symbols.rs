@@ -78,7 +78,7 @@ fn symbol_gives_the_symbol_of_a_string_in_lower_case() {
 fn a_symbol_made_of_a_string_is_the_one_the_reader_makes_of_it() {
     for name in [
         "elf", "Elf", "+", "-", "a.b", "a..b", "a/b", "map", "/", "//", "/=", "1+", "1/2", ".5", "&a", "|a|", "a#",
-        "x-1", "élan", "...", "nil", "quote", "-x0",
+        "x-1", "élan", "...", ":", "nil", "quote", "-x0",
     ] {
         assert_eq!(
             load(&format!("(list (= (symbol \"{name}\") '{name}) (= (symbol (string '{name})) '{name}))")),
@@ -106,7 +106,6 @@ fn a_string_that_reads_as_no_symbol_of_its_name_is_an_error() {
         "a;b",
         "a...",
         "42...",
-        ":",
         ":a",
         "::a",
         "a:b",

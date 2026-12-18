@@ -512,7 +512,7 @@ user> (list 'elf-king '1+ '/= 'ok? '<-)
 (elf-king 1+ /= ok? <-)
 ```
 
-A few rules keep the reader unambiguous. A colon starts a keyword, or stands once inside a name, after a module's name, so no name holds another. `#` stands only before a colon and a name, to make a fresh symbol no other equals, as [`gensym`](@/core-reference.md#gensym) does. A name ending in `...` reads as the name followed by `...`, which spreads it in a call. No name ends in a dot except `...` itself, so a dot at the end of a name always means spreading. `true` and `false` read as the two booleans, so neither is a symbol:
+A few rules keep the reader unambiguous. A colon starts a keyword, or stands once inside a name, after a module's name, so no name holds another. A colon standing alone is a symbol that names nothing, which a parameter list writes before a [type](#functions). `#` stands only before a colon and a name, to make a fresh symbol no other equals, as [`gensym`](@/core-reference.md#gensym) does. A name ending in `...` reads as the name followed by `...`, which spreads it in a call. No name ends in a dot except `...` itself, so a dot at the end of a name always means spreading. `true` and `false` read as the two booleans, so neither is a symbol:
 
 ```ashly-repl
 user> 'a:b:c
@@ -685,6 +685,19 @@ user> (fn total (first-score scores...) (+ first-score scores...))
 total
 user> (total 1 2 3)
 6
+```
+
+A parameter may say what type its argument has. Write the parameters in a list with a colon standing alone and the type at its end, and the function checks each call. A keyword parameter is typed the same way, its keyword alone before the colon and its default after the list. Setting a typed parameter to a value of another type is an error too:
+
+```ashly-repl
+user> (fn grow ((w h : :int) (:by : :int) 1) (list (+ w by) (+ h by)))
+grow
+user> (grow 3 4 :by 2)
+(5 6)
+user> (grow 3 4.5)
+1:1: not of type :int: 4.5, in parameter h
+user> (grow 3 4 :by 0.5)
+1:1: not of type :int: 0.5, in parameter by
 ```
 
 `fn` without a name makes a function on the spot. You hand it to another function, or call it with `call`. To hand over a named function, write `#'` before its name. [`#'double`](@/core-reference.md#fn-name) is short for `(fn double)`, which gives the function `double` names:
