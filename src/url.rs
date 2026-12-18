@@ -1,4 +1,4 @@
-use std::cell::Ref;
+use crate::layout::Ref;
 use std::fmt::Write as _;
 use std::net::Ipv6Addr;
 
@@ -12,6 +12,7 @@ use crate::value::{Symbol, Symbols, Value};
 use crate::vector::{Element, Item, Vector};
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Url {
     Parse,
     Resolve,

@@ -63,7 +63,7 @@ impl Defined {
             Self::Constant => format!("const {name}"),
             Self::Operator => format!("fn {name}"),
             Self::Method(wanted) => {
-                let wanted: Vec<String> = wanted.iter().map(Wanted::key).collect();
+                let wanted: Vec<String> = Counted::parts(wanted).iter().map(Wanted::key).collect();
                 format!("method {name} {}", wanted.join(" "))
             }
             Self::Group => format!("group {name}"),

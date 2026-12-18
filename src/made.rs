@@ -55,11 +55,12 @@ pub(crate) fn made(kind: Made) {
     });
 }
 
-pub(crate) fn owned<T: Clone + Heap>(held: &mut Counted<T>, kind: Made) -> &mut T {
+pub(crate) fn owned<T: Clone + Heap<Part: Clone>>(held: &mut Counted<T>, kind: Made) -> &mut Counted<T> {
     if Counted::get_mut(held).is_none() {
         made(kind);
+        Counted::unshare(held);
     }
-    Counted::make_mut(held)
+    held
 }
 
 pub(crate) fn counts() -> Counts {

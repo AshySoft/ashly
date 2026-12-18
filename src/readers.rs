@@ -21,6 +21,7 @@ use crate::yaml;
 const BUFFER: usize = 65_536;
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Reading {
     FileReader,
     FileLine,
@@ -44,6 +45,7 @@ pub(crate) enum Reading {
     Feed,
 }
 
+#[repr(u8)]
 pub(crate) enum Reader {
     File(Box<FileReader>),
     Lines(Box<http::Lines>),
@@ -55,6 +57,7 @@ pub(crate) enum Reader {
     Encoder(Box<compression::Encoder>),
 }
 
+#[repr(C)]
 pub(crate) struct FileReader {
     path: PathBuf,
     file: Option<File>,
@@ -84,25 +87,21 @@ pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value], reac
     match (reading, arguments) {
         (Reading::FileReader, [path]) => {
             let file = FileReader { path: path_of(path)?.into_owned(), file: None, kept: Buffer::new() };
-            Ok(Handle::reader(culprit(path).to_string(), Reader::File(Box::new(file))))
+            Ok(Handle::reader(&culprit(path).to_string(), Reader::File(Box::new(file))))
         }
         (Reading::FileLine, [reader, end]) => item(reader, end, |file| file.line(reach)),
         (Reading::FileChunk, [reader, end]) => item(reader, end, |file| file.chunk(reach)),
-        (Reading::LineReader, []) => Ok(Handle::reader("lines".to_owned(), Reader::Lines(Box::default()))),
+        (Reading::LineReader, []) => Ok(Handle::reader("lines", Reader::Lines(Box::default()))),
         (Reading::JsonParse, [text]) => json::parse(text),
         (Reading::JsonString, [value, indent]) => json::string(value, indent),
-        (Reading::JsonReader, [at]) => {
-            Ok(Handle::reader("json".to_owned(), Reader::Json(Box::new(json::Stream::new(at)?))))
-        }
+        (Reading::JsonReader, [at]) => Ok(Handle::reader("json", Reader::Json(Box::new(json::Stream::new(at)?)))),
         (Reading::CsvParse, [text, header]) => csv::parse(text, header),
         (Reading::CsvString, [rows]) => csv::string(rows),
-        (Reading::CsvReader, [header]) => {
-            Ok(Handle::reader("csv".to_owned(), Reader::Csv(Box::new(csv::Stream::new(header)?))))
-        }
-        (Reading::YamlReader, []) => Ok(Handle::reader("yaml".to_owned(), Reader::Yaml(Box::new(yaml::Stream::new())))),
+        (Reading::CsvReader, [header]) => Ok(Handle::reader("csv", Reader::Csv(Box::new(csv::Stream::new(header)?)))),
+        (Reading::YamlReader, []) => Ok(Handle::reader("yaml", Reader::Yaml(Box::new(yaml::Stream::new())))),
         (Reading::HashStart, [name]) => {
             let state = hashes::of(name)?;
-            Ok(Handle::reader(culprit(name).to_string(), Reader::Hash(Box::new(state))))
+            Ok(Handle::reader(&culprit(name).to_string(), Reader::Hash(Box::new(state))))
         }
         (Reading::HashFeed, [state, chunk]) => {
             hashing(state, |hashed| hashed.feed(chunk))??;
@@ -114,12 +113,12 @@ pub(crate) fn compute(reading: Reading, name: &Symbol, arguments: &[Value], reac
             Ok(digest)
         }
         (Reading::Decoder, [format]) => Ok(Handle::reader(
-            culprit(format).to_string(),
+            &culprit(format).to_string(),
             Reader::Decoder(Box::new(compression::Decoder::new(format))),
         )),
         (Reading::Encoder, [format, level]) => {
             let encoder = compression::Encoder::new(format, level)?;
-            Ok(Handle::reader(culprit(format).to_string(), Reader::Encoder(Box::new(encoder))))
+            Ok(Handle::reader(&culprit(format).to_string(), Reader::Encoder(Box::new(encoder))))
         }
         (Reading::EncoderFeed, [state, chunk]) => {
             encoding(state, |encoder| encoder.feed(chunk))??;

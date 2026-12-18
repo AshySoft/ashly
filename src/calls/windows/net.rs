@@ -22,6 +22,7 @@ use crate::calls::Once;
 const WAITING: i32 = 128;
 const ADDRESS: i32 = size_of::<SOCKADDR_INET>() as i32;
 
+#[repr(transparent)]
 pub(crate) struct Socket(SOCKET);
 
 impl Drop for Socket {

@@ -1,6 +1,6 @@
+use crate::layout::Counted;
 use std::ffi::CStr;
 use std::iter;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -43,7 +43,7 @@ pub(crate) struct Profile {
 struct Function {
     name: String,
     at: Option<Position>,
-    _code: Option<Rc<Code>>,
+    _code: Option<Counted<Code>>,
     made: [u64; KINDS],
 }
 
@@ -135,14 +135,14 @@ impl Profile {
         }
     }
 
-    fn function(&mut self, name: String, at: Option<Position>, code: Option<Rc<Code>>) -> u32 {
+    fn function(&mut self, name: String, at: Option<Position>, code: Option<Counted<Code>>) -> u32 {
         let index = u32::try_from(self.functions.len()).expect("a profile holds fewer than 2^32 functions");
         self.functions.push(Function { name, at, _code: code, made: [0; KINDS] });
         index
     }
 
-    fn of_code(&mut self, code: &Rc<Code>, entry: bool) -> u32 {
-        let held = Rc::as_ptr(code);
+    fn of_code(&mut self, code: &Counted<Code>, entry: bool) -> u32 {
+        let held = Counted::as_ptr(code);
         if let Some((last, index)) = self.last
             && last == held
         {
@@ -155,9 +155,9 @@ impl Profile {
         let (name, at) = if entry {
             (TOP_LEVEL.to_owned(), code.positions.last().copied())
         } else {
-            (function_named(code).into_owned(), code.made_at.or_else(|| code.positions.first().copied()))
+            (function_named(code).into_owned(), code.made_at.get().or_else(|| code.positions.first()).copied())
         };
-        let index = self.function(name, at, Some(Rc::clone(code)));
+        let index = self.function(name, at, Some(Counted::clone(code)));
         self.codes.insert(held, index);
         self.last = Some((held, index));
         index

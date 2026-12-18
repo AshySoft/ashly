@@ -7,6 +7,7 @@ mod trusted;
 pub(crate) use primitives::compute;
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Tls {
     Digest,
     Extract,

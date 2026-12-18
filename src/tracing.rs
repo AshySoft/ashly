@@ -1,6 +1,6 @@
+use crate::layout::Counted;
 use std::fmt::Write as _;
 use std::mem;
-use std::rc::Rc;
 
 use crate::code::Code;
 use crate::debugger::source_of;
@@ -22,7 +22,7 @@ pub(crate) struct Tracing {
 }
 
 struct Entry {
-    code: Rc<Code>,
+    code: Counted<Code>,
     arguments: Box<[Value]>,
     parent: Option<usize>,
     end: End,
@@ -180,7 +180,7 @@ impl Interpreter {
         self.fast_depth = if tracing || debugging || self.profile_on() { 0 } else { self.depth_limit };
     }
 
-    pub(crate) fn trace_call(&mut self, code: &Rc<Code>, count: usize, tail: bool) {
+    pub(crate) fn trace_call(&mut self, code: &Counted<Code>, count: usize, tail: bool) {
         let Some(tracing) = &self.tracing else { return };
         let Some(name) = code.name.as_ref().filter(|name| tracing.traced.contains(name)) else { return };
         if tracing.entries.len() >= RECORDED || !self.runs(name, code) {
@@ -197,7 +197,7 @@ impl Interpreter {
         let parent = below.filter(|&(_, _, epoch)| epoch == tracing.epoch).map(|(_, entry, _)| entry);
         let arguments = m.stack[m.stack.len() - count..m.stack.len()].into();
         let entry = tracing.entries.len();
-        tracing.entries.push(Entry { code: Rc::clone(code), arguments, parent, end: End::Running });
+        tracing.entries.push(Entry { code: Counted::clone(code), arguments, parent, end: End::Running });
         m.opened.push(Open { depth, opened: Opened::Call { entry, epoch: tracing.epoch } });
         m.rewatch();
     }
@@ -237,10 +237,10 @@ impl Interpreter {
         }
     }
 
-    fn runs(&self, name: &Symbol, code: &Rc<Code>) -> bool {
+    fn runs(&self, name: &Symbol, code: &Counted<Code>) -> bool {
         let Some(object) = self.operators.get(name) else { return false };
         match &*object.global().inside.borrow() {
-            Inside::Code(held, _) => Rc::ptr_eq(held, code) && code.constructor.is_none(),
+            Inside::Code(held, _) => Counted::ptr_eq(held, code) && code.constructor.is_none(),
             Inside::Methods(methods) => methods.runs(code),
             Inside::Builtin(_) | Inside::Nothing => false,
         }
@@ -257,7 +257,7 @@ impl Interpreter {
             }
             brief.write_char(')')
         });
-        let at = entry.code.made_at.or_else(|| entry.code.positions.first().copied());
+        let at = entry.code.made_at.get().or_else(|| entry.code.positions.first()).copied();
         let end = match &entry.end {
             End::Running => TraceEnd::Running,
             End::Returned(value) => TraceEnd::Returned(brief(value)),

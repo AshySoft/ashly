@@ -1,4 +1,4 @@
-use std::cell::RefMut;
+use crate::layout::{Maybe, RefMut};
 use std::iter;
 
 use crate::builtins::equal_to;
@@ -235,7 +235,7 @@ pub(crate) fn changed<'a>(
     kind: Made,
 ) -> RefMut<'a, Table> {
     let mut table = Stamped::changed_by(stamp, table, |table| table.copied(room), kind);
-    table.position = None;
+    table.position = Maybe::Nothing;
     table.prepare(room);
     table
 }
@@ -333,7 +333,7 @@ pub(crate) fn gather(given: &Value, series: &[Value]) -> Result<Value, Fault> {
 }
 
 fn made(mut table: Table) -> Value {
-    table.position = None;
+    table.position = Maybe::Nothing;
     Value::table(table)
 }
 
@@ -374,7 +374,7 @@ fn contents(value: &Value) -> Result<u64, Fault> {
                 part
             }
             Value::Record(record) => {
-                pending.extend(&record.values);
+                pending.extend(record.values());
                 let named = mix(10, record.made_as.name.address());
                 record.bytes.iter().fold(named, |hashed, byte| mix(hashed, u64::from(*byte)))
             }

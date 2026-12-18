@@ -1,11 +1,10 @@
 use std::cell::RefCell;
 use std::fmt::Write;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::builtins::{Builtin, Comparison, Operator};
 use crate::error::{Position, located};
-use crate::layout::{Counted, Site};
+use crate::layout::{Array, Counted, Heap, Kind, Maybe, Site};
 use crate::methods::Signature;
 use crate::record::{Constructor, Plan, Type, Whole};
 use crate::standard::StandardStream;
@@ -13,7 +12,13 @@ use crate::value::{Pending, Symbol, Value, set_aside};
 
 pub(crate) type Cell = RefCell<Value>;
 
+impl Heap for Cell {
+    const KIND: Kind = Kind::Cell;
+    type Part = ();
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Access {
     Cell(usize),
     Own,
@@ -21,6 +26,7 @@ pub(crate) enum Access {
 }
 
 #[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
 pub(crate) enum Tail {
     None,
     Rest,
@@ -30,6 +36,7 @@ pub(crate) enum Tail {
 pub(crate) type Slot = u16;
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Op {
     Constant { into: Slot, index: u32 },
     Move { into: Slot, from: Slot },
@@ -38,13 +45,13 @@ pub(crate) enum Op {
     Put { into: Slot, from: Slot },
     GetCell { into: Slot, cell: u32 },
     GetCaptured { into: Slot, index: u32 },
-    SetCell { from: Slot, taken: bool, cell: u32 },
-    SetCaptured { from: Slot, taken: bool, index: u32 },
+    SetCell { taken: bool, from: Slot, cell: u32 },
+    SetCaptured { taken: bool, from: Slot, index: u32 },
     Clear { from: Slot, count: Slot },
     Unwind { from: Slot, count: Slot },
     Jump(u32),
-    JumpIfFalse { from: Slot, target: u32, taken: bool },
-    JumpIfTrue { from: Slot, target: u32, taken: bool },
+    JumpIfFalse { taken: bool, from: Slot, target: u32 },
+    JumpIfTrue { taken: bool, from: Slot, target: u32 },
     Next { slot: Slot, target: u32 },
     NextPair { slot: Slot, target: u32 },
     Loop { slot: Slot, target: u32 },
@@ -59,9 +66,9 @@ pub(crate) enum Op {
     WhenWith { comparison: Comparison, left: Slot, with: i16, target: u16 },
     First { into: Slot, from: Slot, taken: bool },
     Rest { into: Slot, from: Slot, taken: bool },
-    Cons { into: Slot, first: Slot, rest: Slot, taken: u8 },
-    GetKey { into: Slot, from: Slot, key: Slot, taken: bool },
-    GetAt { into: Slot, from: Slot, key: Slot, taken: u8 },
+    Cons { taken: u8, into: Slot, first: Slot, rest: Slot },
+    GetKey { taken: bool, into: Slot, from: Slot, key: Slot },
+    GetAt { taken: u8, into: Slot, from: Slot, key: Slot },
     Empty { into: Slot, from: Slot, taken: bool },
     Not { into: Slot, from: Slot, taken: bool },
     Builtin { count: u8, at: Slot, builtin: u32 },
@@ -78,6 +85,7 @@ pub(crate) enum Op {
 }
 
 #[derive(Clone, Copy, Default)]
+#[repr(C)]
 pub(crate) struct Side {
     pub(crate) builtin: u32,
     pub(crate) top: Slot,
@@ -87,6 +95,7 @@ pub(crate) struct Side {
 const _: () = assert!(size_of::<Op>() == 8);
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Slow {
     Far { op: Op, target: usize },
     PutKey { into: Slot, from: Slot, value: Slot, key: usize, taken: u8 },
@@ -183,11 +192,13 @@ pub(crate) enum Slow {
 }
 
 #[derive(Clone)]
+#[repr(u8)]
 pub(crate) enum Within {
     Global(Symbol),
     Local(Symbol),
 }
 
+#[repr(C)]
 pub(crate) struct Variable {
     pub(crate) name: Symbol,
     pub(crate) storage: Storage,
@@ -196,44 +207,46 @@ pub(crate) struct Variable {
 }
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Storage {
     Slot(usize),
     Cell(usize),
 }
 
 #[derive(Default)]
+#[repr(C)]
 pub(crate) struct Code {
     pub(crate) name: Option<Symbol>,
-    pub(crate) within: Option<Within>,
-    pub(crate) made_at: Option<Position>,
-    pub(crate) written: Option<Value>,
-    pub(crate) captured: Box<[Option<Symbol>]>,
-    pub(crate) variables: Vec<Variable>,
-    pub(crate) ops: Vec<Op>,
-    pub(crate) cold: Vec<(Slow, Option<usize>)>,
-    pub(crate) sides: Vec<Side>,
-    pub(crate) positions: Vec<Position>,
-    pub(crate) constants: Vec<Value>,
-    pub(crate) symbols: Vec<Symbol>,
-    pub(crate) functions: Vec<Nested>,
-    pub(crate) groups: Vec<GroupCode>,
-    pub(crate) blocks: Vec<(Symbol, usize)>,
-    pub(crate) builtins: Vec<(Builtin, Symbol)>,
-    pub(crate) callees: Vec<(Access, usize)>,
-    pub(crate) calls: Vec<Slow>,
-    pub(crate) keys: Vec<Box<[Symbol]>>,
-    pub(crate) cases: Vec<Vec<(Value, usize)>>,
-    pub(crate) tables: Vec<Box<[Value]>>,
-    pub(crate) types: Vec<Rc<Type>>,
-    pub(crate) wholes: Vec<Whole>,
-    pub(crate) paths: Vec<Path>,
-    pub(crate) makes: Vec<Make>,
-    pub(crate) methods: Vec<MethodCode>,
-    pub(crate) constructor: Option<Rc<Constructor>>,
-    pub(crate) rows: Vec<Row>,
-    pub(crate) updates: Vec<Update>,
-    pub(crate) lent: Vec<Box<[(usize, usize)]>>,
-    pub(crate) sites: Vec<RefCell<Site>>,
+    pub(crate) within: Maybe<Within>,
+    pub(crate) made_at: Maybe<Position>,
+    pub(crate) written: Maybe<Value>,
+    pub(crate) captured: Array<Option<Symbol>>,
+    pub(crate) variables: Array<Variable>,
+    pub(crate) ops: Array<Op>,
+    pub(crate) cold: Array<Cold>,
+    pub(crate) sides: Array<Side>,
+    pub(crate) positions: Array<Position>,
+    pub(crate) constants: Array<Value>,
+    pub(crate) symbols: Array<Symbol>,
+    pub(crate) functions: Array<Nested>,
+    pub(crate) groups: Array<GroupCode>,
+    pub(crate) blocks: Array<Block>,
+    pub(crate) builtins: Array<Called>,
+    pub(crate) callees: Array<Local>,
+    pub(crate) calls: Array<Slow>,
+    pub(crate) keys: Array<Array<Symbol>>,
+    pub(crate) cases: Array<Array<Case>>,
+    pub(crate) tables: Array<Array<Value>>,
+    pub(crate) types: Array<Counted<Type>>,
+    pub(crate) wholes: Array<Whole>,
+    pub(crate) paths: Array<Path>,
+    pub(crate) makes: Array<Make>,
+    pub(crate) methods: Array<MethodCode>,
+    pub(crate) constructor: Option<Counted<Constructor>>,
+    pub(crate) rows: Array<Row>,
+    pub(crate) updates: Array<Update>,
+    pub(crate) lent: Array<Array<Lend>>,
+    pub(crate) sites: Array<RefCell<Site>>,
     pub(crate) cells: usize,
     pub(crate) deepest: usize,
     pub(crate) required: usize,
@@ -242,7 +255,54 @@ pub(crate) struct Code {
     pub(crate) role: Role,
 }
 
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct Cold {
+    pub(crate) slow: Slow,
+    pub(crate) depth: Maybe<usize>,
+}
+
+#[repr(C)]
+pub(crate) struct Block {
+    pub(crate) name: Symbol,
+    pub(crate) cell: usize,
+}
+
+#[derive(Clone)]
+#[repr(C)]
+pub(crate) struct Called {
+    pub(crate) builtin: Builtin,
+    pub(crate) name: Symbol,
+}
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct Local {
+    pub(crate) group: Access,
+    pub(crate) member: usize,
+}
+
+#[repr(C)]
+pub(crate) struct Case {
+    pub(crate) value: Value,
+    pub(crate) target: usize,
+}
+
+#[repr(C)]
+pub(crate) struct Path {
+    pub(crate) keys: Array<Value>,
+    pub(crate) places: Array<Position>,
+}
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct Lend {
+    pub(crate) argument: usize,
+    pub(crate) home: usize,
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Role {
     #[default]
     Plain,
@@ -251,12 +311,14 @@ pub(crate) enum Role {
 }
 
 #[derive(Clone, Copy)]
+#[repr(C)]
 pub(crate) struct Row {
     pub(crate) slot: usize,
     pub(crate) count: usize,
     pub(crate) spread: bool,
 }
 
+#[repr(C)]
 pub(crate) struct MethodCode {
     pub(crate) global: usize,
     pub(crate) function: usize,
@@ -264,15 +326,15 @@ pub(crate) struct MethodCode {
     pub(crate) source: u32,
 }
 
+#[repr(C)]
 pub(crate) struct Make {
     pub(crate) global: usize,
     pub(crate) plan: Plan,
-    pub(crate) keywords: Box<[Symbol]>,
+    pub(crate) keywords: Array<Symbol>,
 }
 
-pub(crate) type Path = (Box<[Value]>, Box<[Position]>);
-
 #[derive(Clone, Copy)]
+#[repr(C)]
 pub(crate) struct Update {
     pub(crate) holder: Holder,
     pub(crate) builtin: usize,
@@ -280,32 +342,64 @@ pub(crate) struct Update {
 }
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Holder {
     Cell(usize),
     Captured(usize),
 }
 
+#[repr(C)]
 pub(crate) struct Nested {
-    pub(crate) code: Rc<Code>,
-    pub(crate) captures: Box<[Access]>,
+    pub(crate) code: Counted<Code>,
+    pub(crate) captures: Array<Access>,
 }
 
+#[repr(C)]
 pub(crate) struct GroupCode {
-    pub(crate) members: Rc<[Rc<Code>]>,
-    pub(crate) captures: Box<[Access]>,
+    pub(crate) members: Counted<Members>,
+    pub(crate) captures: Array<Access>,
 }
 
-#[derive(Default)]
+#[repr(C)]
+pub(crate) struct Members;
+
+#[repr(C)]
 pub(crate) struct Env {
-    pub(crate) members: Option<Rc<[Rc<Code>]>>,
-    pub(crate) upvalues: Vec<Upvalue>,
+    pub(crate) members: Option<Counted<Members>>,
 }
 
 #[derive(Clone)]
+#[repr(u8)]
 pub(crate) enum Upvalue {
     Cell(Counted<Cell>),
-    Group(Rc<Env>),
-    Tag(Rc<Symbol>),
+    Group(Counted<Env>),
+    Tag(Counted<Symbol>),
+}
+
+impl Heap for Code {
+    const KIND: Kind = Kind::Code;
+    type Part = ();
+}
+
+impl Heap for Members {
+    const KIND: Kind = Kind::Members;
+    type Part = Counted<Code>;
+}
+
+impl Heap for Env {
+    const KIND: Kind = Kind::Env;
+    type Part = Upvalue;
+}
+
+impl Heap for Symbol {
+    const KIND: Kind = Kind::Tag;
+    type Part = ();
+}
+
+impl Default for Counted<Code> {
+    fn default() -> Self {
+        Self::new(Code::default())
+    }
 }
 
 pub(crate) struct Names<'a> {
@@ -316,12 +410,13 @@ pub(crate) struct Names<'a> {
 
 impl Code {
     pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
-        let tables = self.tables.drain(..).flat_map(Vec::from);
-        let cases = self.cases.drain(..).flatten().map(|(value, _)| value);
-        for value in self.constants.drain(..).chain(self.written.take()).chain(tables).chain(cases) {
+        let tables = std::mem::take(&mut self.tables).into_iter().flatten();
+        let cases = std::mem::take(&mut self.cases).into_iter().flatten().map(|case| case.value);
+        let constants = std::mem::take(&mut self.constants).into_iter();
+        for value in constants.chain(self.written.take()).chain(tables).chain(cases) {
             set_aside(value, pending);
         }
-        pending.extend(self.functions.drain(..).map(|nested| Pending::Code(nested.code)));
+        pending.extend(std::mem::take(&mut self.functions).into_iter().map(|nested| Pending::Code(nested.code)));
     }
 
     pub(crate) fn in_core(&self) -> bool {
@@ -331,15 +426,16 @@ impl Code {
     pub(crate) fn calling(values: Vec<Value>, call: Symbol, at: Position) -> Self {
         let mut code = Self::default();
         let count = values.len();
-        code.constants = values;
-        code.builtins.push((Builtin::Call, call));
-        code.cold.extend((0..count).map(|index| (Slow::Constant(index), (index == 0).then_some(0))));
-        code.cold.push((Slow::Dynamic { builtin: 0, count, tail: false }, None));
+        code.constants = Array::from(values);
+        code.builtins.push(Called { builtin: Builtin::Call, name: call });
+        let constant = |index: usize| Cold { slow: Slow::Constant(index), depth: (index == 0).then_some(0).into() };
+        code.cold.extend((0..count).map(constant));
+        code.cold.push(Cold { slow: Slow::Dynamic { builtin: 0, count, tail: false }, depth: Maybe::Nothing });
         let cold = |index: usize| Op::Cold(u32::try_from(index).expect("a call has fewer than 2^32 arguments"));
         code.ops.extend((0..=count).map(cold));
         code.ops.push(Op::Return { from: 0, count: 1 });
-        code.sides = vec![Side::default(); code.ops.len()];
-        (code.positions, code.deepest) = (vec![at; code.ops.len()], count + 1);
+        code.sides = Array::from(vec![Side::default(); code.ops.len()]);
+        (code.positions, code.deepest) = (Array::from(vec![at; code.ops.len()]), count + 1);
         code
     }
 
@@ -362,14 +458,14 @@ impl Code {
             out.push('\n');
             nested.code.disassemble("fn", names, out);
         }
-        for member in self.groups.iter().flat_map(|group| group.members.iter()) {
+        for member in self.groups.iter().flat_map(|group| Counted::parts(&group.members)) {
             out.push('\n');
             member.disassemble("flet", names, out);
         }
     }
 
     fn describe(&self, op: Op, index: usize, names: &Names<'_>) -> String {
-        let builtin = || &self.builtins[self.sides[index].builtin as usize].1;
+        let builtin = || &self.builtins[self.sides[index].builtin as usize].name;
         match op {
             Op::Constant { into, index } => format!("constant {} to {into}", self.constants[index as usize]),
             Op::Move { into, from } | Op::Store { into, from } => format!("get {from} to {into}"),
@@ -411,15 +507,15 @@ impl Code {
             Op::Empty { into, from, .. } => format!("empty? {from} to {into}"),
             Op::Not { into, from, .. } => format!("not {from} to {into}"),
             Op::Lend { count, at, lent } => {
-                let homes: Vec<String> = self.lent[lent as usize].iter().map(|(_, home)| home.to_string()).collect();
+                let homes: Vec<String> = self.lent[lent as usize].iter().map(|lend| lend.home.to_string()).collect();
                 format!(
                     "builtin {} {count} at {at} lent {}",
-                    self.builtins[self.sides[index].builtin as usize].1,
+                    self.builtins[self.sides[index].builtin as usize].name,
                     homes.join(" ")
                 )
             }
             Op::Builtin { count, at, builtin } => {
-                format!("builtin {} {count} at {at}", self.builtins[builtin as usize].1)
+                format!("builtin {} {count} at {at}", self.builtins[builtin as usize].name)
             }
             Op::Call { count, at, tail } => format!("{} {count} at {at}{}", builtin(), if tail { " tail" } else { "" }),
             Op::Global { count, at, global } => {
@@ -429,7 +525,7 @@ impl Code {
                 format!("call {} {count} at {at} tail", names.operators[global as usize])
             }
             Op::Local { count, at, callee } | Op::TailLocal { count, at, callee } => {
-                let (group, member) = self.callees[callee as usize];
+                let Local { group, member } = self.callees[callee as usize];
                 let group = match group {
                     Access::Cell(cell) => format!("cell {cell}"),
                     Access::Own => "own".to_owned(),
@@ -439,8 +535,8 @@ impl Code {
                 format!("call-local {group} {member} {count} at {at}{tail}")
             }
             Op::Return { from, .. } => format!("return {from}"),
-            Op::Build(cold) | Op::Bind(cold) => self.describe_slow(self.cold[cold as usize].0, names),
-            Op::Cold(cold) => match self.cold[cold as usize].0 {
+            Op::Build(cold) | Op::Bind(cold) => self.describe_slow(self.cold[cold as usize].slow, names),
+            Op::Cold(cold) => match self.cold[cold as usize].slow {
                 Slow::Far { op, target } => {
                     let near = self.describe(op, index, names);
                     format!("{} to {target}", near.rsplit_once(" to ").map_or(near.as_str(), |(test, _)| test))
@@ -476,7 +572,7 @@ impl Code {
                     Holder::Cell(cell) => format!("cell {cell}"),
                     Holder::Captured(index) => format!("captured {index}"),
                 };
-                format!("update {holder} {}", self.builtins[builtin].1)
+                format!("update {holder} {}", self.builtins[builtin].name)
             }
             Slow::MakeCell { slot, cell } => format!("make-cell {slot} in {cell}"),
             Slow::Pop => "pop".to_owned(),
@@ -485,7 +581,7 @@ impl Code {
             Slow::JumpIfFalse(target) => format!("jump-if-false {target}"),
             Slow::Case(table) => {
                 let targets: Vec<String> =
-                    self.cases[table].iter().map(|(value, target)| format!("{value} to {target}")).collect();
+                    self.cases[table].iter().map(|Case { value, target }| format!("{value} to {target}")).collect();
                 format!("case {}", targets.join(", "))
             }
             Slow::Walk => "walk".to_owned(),
@@ -507,7 +603,7 @@ impl Code {
             Slow::Unwind { values, builders } => format!("unwind {values} {builders}"),
             Slow::Closure(function) => format!("closure {function}"),
             Slow::Member(callee) => {
-                let (group, member) = self.callees[callee];
+                let Local { group, member } = self.callees[callee];
                 format!("local {} {member}", access(group))
             }
             Slow::Group { group, cell } => format!("group {group} in {cell}"),
@@ -517,7 +613,7 @@ impl Code {
             Slow::DefineMethod(method) => {
                 format!("define-method {}", names.operators[self.methods[method].global])
             }
-            Slow::Catch { block, target } => format!("catch {} else {target}", self.blocks[block].0),
+            Slow::Catch { block, target } => format!("catch {} else {target}", self.blocks[block].name),
             Slow::Try(target) => format!("try else {target}"),
             Slow::Uncatch => "uncatch".to_owned(),
             Slow::Region(target) => format!("region else {target}"),
@@ -545,13 +641,13 @@ impl Code {
                 format!("make {} {}{}", names.operators[*global], keywords.join(" "), tail(is_tail))
             }
             Slow::Path(path) => {
-                let keys: Vec<String> = self.paths[path].0.iter().map(ToString::to_string).collect();
+                let keys: Vec<String> = self.paths[path].keys.iter().map(ToString::to_string).collect();
                 format!("path {}", keys.join(" "))
             }
             Slow::Record { made_as, count } => format!("record {} {count}", self.types[made_as].name),
-            Slow::Arithmetic { builtin, .. } => format!("arithmetic {}", self.builtins[builtin].1),
-            Slow::Fold { builtin, count, .. } => format!("arithmetic {} {count}", self.builtins[builtin].1),
-            Slow::Compare { builtin, .. } => format!("compare {}", self.builtins[builtin].1),
+            Slow::Arithmetic { builtin, .. } => format!("arithmetic {}", self.builtins[builtin].name),
+            Slow::Fold { builtin, count, .. } => format!("arithmetic {} {count}", self.builtins[builtin].name),
+            Slow::Compare { builtin, .. } => format!("compare {}", self.builtins[builtin].name),
             Slow::First(_) => "first".to_owned(),
             Slow::Rest(_) => "rest".to_owned(),
             Slow::Cons(_) => "cons".to_owned(),
@@ -562,20 +658,20 @@ impl Code {
             Slow::Sleep => "sleep".to_owned(),
             Slow::Urandom => "urandom".to_owned(),
             Slow::InModule => "in-module".to_owned(),
-            Slow::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].1),
+            Slow::Builtin { builtin, count } => format!("builtin {} {count}", self.builtins[builtin].name),
             Slow::Lend { builtin, count, lent } => {
-                let homes: Vec<String> = self.lent[lent].iter().map(|(_, home)| home.to_string()).collect();
-                format!("builtin {} {count} lent {}", self.builtins[builtin].1, homes.join(" "))
+                let homes: Vec<String> = self.lent[lent].iter().map(|lend| lend.home.to_string()).collect();
+                format!("builtin {} {count} lent {}", self.builtins[builtin].name, homes.join(" "))
             }
             Slow::Global { global, count, tail: is_tail } => {
                 format!("call {} {count}{}", names.operators[global], tail(is_tail))
             }
             Slow::Local { callee, count, tail: is_tail } => {
-                let (group, member) = self.callees[callee];
+                let Local { group, member } = self.callees[callee];
                 format!("call-local {} {member} {count}{}", access(group), tail(is_tail))
             }
             Slow::Dynamic { builtin, count, tail: is_tail } => {
-                format!("{} {count}{}", self.builtins[builtin].1, tail(is_tail))
+                format!("{} {count}{}", self.builtins[builtin].name, tail(is_tail))
             }
             Slow::Spread(call) => format!("spread {}", self.describe_slow(self.calls[call], names)),
             Slow::Return => "return".to_owned(),

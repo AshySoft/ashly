@@ -140,7 +140,7 @@ impl Debug for Function {
 
 fn write_function(function: &Function, f: &mut Formatter<'_>) -> fmt::Result {
     let kind = if function.generator { "stream" } else { "function" };
-    match (&function.code.name, &function.code.within) {
+    match (&function.code.name, function.code.within.get()) {
         (Some(name), _) => {
             write!(f, "#[{kind} ")?;
             write_symbol(name, f)?;
@@ -255,7 +255,7 @@ impl Value {
                     quoted_string(&string, f)
                 }
                 Self::Function(function) => write_function(function, f),
-                Self::Handle(handle) => write!(f, "{}", **handle),
+                Self::Handle(handle) => write!(f, "{handle}"),
                 Self::Process(process) => write!(f, "{}", **process),
                 Self::Comma(operand) => {
                     pending.push(Piece::Value(operand.first.clone()));
@@ -627,7 +627,7 @@ fn shape(value: &Value) -> Shape<'_> {
     }
 }
 
-fn record_fields(record: &Record) -> Vec<Part<'_>> {
+fn record_fields(record: &Counted<Record>) -> Vec<Part<'_>> {
     record
         .entries()
         .map(|(name, value)| pair(Part::Text(Cow::Owned(format!(":{}", name.name()))), Part::Value(value)))
@@ -679,7 +679,7 @@ fn write_number(number: &Value, f: &mut Formatter<'_>, groups: bool) -> fmt::Res
     Ok(())
 }
 
-fn fields(record: &Record, pending: &mut Vec<Piece>) {
+fn fields(record: &Counted<Record>, pending: &mut Vec<Piece>) {
     pending.push(Piece::Text("]"));
     for (field, value) in record.entries().rev() {
         pending.extend([

@@ -8,6 +8,7 @@ use crate::error::{Error, ErrorKind, Fault, HOST_CALL, PROMPT, TOP_LEVEL, home};
 use crate::files::Tracked;
 use crate::host::Origin;
 use crate::inspect::{brief, briefly};
+use crate::layout::Counted;
 use crate::printer::{Viewing, culprit};
 use crate::value::{Symbol, Value};
 use crate::vm::{Frame, Leaving, Machine, Pending, Resume, Target, function_named};
@@ -268,11 +269,11 @@ impl Interpreter {
         let held = m.frame_at(frame.depth);
         let kept = m.kept.iter().find(|kept| kept.depth == frame.depth);
         let arguments = kept.and_then(|kept| Some(m.kept_values[kept.start..kept.start + kept.count?].to_vec()));
-        let global = match (&held.code.name, &held.code.within) {
+        let global = match (&held.code.name, held.code.within.get()) {
             (Some(name), None) => self.operators.find(name).and_then(|global| self.reached(global)),
             _ => None,
         };
-        let target = global.unwrap_or_else(|| Target::Code(Rc::clone(&held.code), held.env.clone()));
+        let target = global.unwrap_or_else(|| Target::Code(Counted::clone(&held.code), held.env.clone()));
         Leaving::Retry(Some(target), arguments.unwrap_or_default())
     }
 
@@ -405,7 +406,7 @@ fn variables(machine: &Machine, depth: usize) -> Vec<(Symbol, Option<Value>)> {
     let frame = machine.frame_at(depth);
     let code = &frame.code;
     let at = frame.pc.saturating_sub(1);
-    let upvalues = frame.env.as_ref().map_or(&[][..], |env| &env.upvalues[..]);
+    let upvalues = frame.env.as_ref().map_or(&[][..], Counted::parts);
     let mut variables: Vec<(Symbol, Option<Value>)> = code
         .captured
         .iter()

@@ -1,9 +1,7 @@
 use std::borrow::Cow;
-use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::f64::consts::PI;
 use std::iter;
-use std::rc::Rc;
 use std::slice;
 
 use crate::analyzer::RESERVED;
@@ -15,7 +13,7 @@ use crate::formats::Format;
 use crate::hash::HashSet;
 use crate::http::Http;
 use crate::lanes::{self, rows};
-use crate::layout::Counted;
+use crate::layout::{Counted, Lent};
 use crate::made;
 use crate::mappings::{Index, each, gather, get, get_each, is_alist, is_plist, only, pairs, table, with, without};
 use crate::modules;
@@ -55,6 +53,7 @@ use crate::walk::{
 pub(crate) const OPERAND: &str = "an identity stands in for a missing operand";
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Builtin {
     Call,
     Expand,
@@ -221,6 +220,7 @@ pub(crate) enum Lanes {
 }
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Operator {
     Add,
     Subtract,
@@ -231,6 +231,7 @@ pub(crate) enum Operator {
 }
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Comparison {
     Equal,
     Less,
@@ -1345,7 +1346,7 @@ pub(crate) fn put_nth(list: &mut Value, index: &Value, value: &Value) -> Result<
 
 pub(crate) fn cell_of(list: &mut Value) -> &mut Cons {
     let Value::Cons(cell) = list else { unreachable!("an element was found in its cell") };
-    let cell = made::owned(cell, made::Made::List);
+    let cell = Counted::get_mut(made::owned(cell, made::Made::List)).expect("a cell held once");
     cell.spot = Spot::Nowhere;
     cell
 }
@@ -1557,7 +1558,7 @@ fn generator_of(function: &Counted<Function>) -> Result<Value, Fault> {
     }
     made::made(made::Made::Stream);
     Ok(Value::Function(Counted::new(Function {
-        code: Rc::clone(&function.code),
+        code: Counted::clone(&function.code),
         env: function.env.clone(),
         generator: true,
         runs,
@@ -1566,9 +1567,14 @@ fn generator_of(function: &Counted<Function>) -> Result<Value, Fault> {
 
 fn walker(series: &Value, fallback: &Value) -> Result<Value, Fault> {
     let Value::Function(fallback) = fallback else { unreachable!("core gives a walker its fallback function") };
-    let runs = Runs::Walk(RefCell::new(start(series.clone())?));
+    let runs = Runs::Walk(Lent::new(start(series.clone())?));
     made::made(made::Made::Stream);
-    Ok(Value::Function(Counted::new(Function { code: Rc::clone(&fallback.code), env: None, generator: true, runs })))
+    Ok(Value::Function(Counted::new(Function {
+        code: Counted::clone(&fallback.code),
+        env: None,
+        generator: true,
+        runs,
+    })))
 }
 
 fn type_at(value: &Value) -> usize {
@@ -1942,7 +1948,7 @@ fn marked_part(value: &Value) -> [&Value; 1] {
 
 fn field_parts(value: &Value) -> Vec<&Value> {
     match value {
-        Value::Record(record) => record.values.iter().collect(),
+        Value::Record(record) => record.values().iter().collect(),
         _ => unreachable!("a pair of records"),
     }
 }

@@ -10,12 +10,14 @@ use crate::strings::filled;
 use crate::value::{Symbol, Value};
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Direction {
     Left,
     Right,
 }
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Logic {
     And,
     Or,

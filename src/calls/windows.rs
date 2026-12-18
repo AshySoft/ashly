@@ -43,6 +43,7 @@ const VERBATIM: [u16; 4] = [BACKSLASH, BACKSLASH, QUESTION, BACKSLASH];
 const NATIVE: [u16; 4] = [BACKSLASH, QUESTION, QUESTION, BACKSLASH];
 const SHARED: [u16; 8] = [BACKSLASH, BACKSLASH, QUESTION, BACKSLASH, 0x55, 0x4E, 0x43, BACKSLASH];
 
+#[repr(transparent)]
 struct Handle(HANDLE);
 
 unsafe impl Send for Handle {}

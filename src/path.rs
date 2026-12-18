@@ -1,8 +1,7 @@
-use std::rc::Rc;
 use std::{iter, mem};
 
 use crate::error::Fault;
-use crate::layout::Counted;
+use crate::layout::{Counted, Maybe};
 use crate::made::{self, Made};
 use crate::mappings::{changed, lookup, put_entry, put_key};
 use crate::numbers::whole;
@@ -51,7 +50,7 @@ fn owned<'a>(value: Value, steps: &mut impl Iterator<Item = (usize, &'a Value)>)
         let failed = |kind| (step, kind);
         let next = match place {
             Place::Held(Value::Record(record)) => {
-                field(&record.made_as, &record.values, &record.bytes, 0, (step, key), steps)?
+                field(&record.made_as, record.values(), &record.bytes, 0, (step, key), steps)?
             }
             Place::Packed(Item::Record(made_as), bytes, start) => {
                 field(&made_as, &[], &bytes, start, (step, key), steps)?
@@ -86,7 +85,7 @@ fn owned<'a>(value: Value, steps: &mut impl Iterator<Item = (usize, &'a Value)>)
 }
 
 fn field<'a>(
-    made_as: &Type,
+    made_as: &Counted<Type>,
     values: &[Value],
     bytes: &[u8],
     start: usize,
@@ -176,7 +175,7 @@ fn put_packed(held: &mut Value, keys: &[Value], value: &Value, symbols: &mut Sym
             let (made_as, at) = {
                 let held = vector.at(*stamp);
                 let Item::Record(made_as) = held.item() else { return None };
-                (Rc::clone(made_as), self::place(&held, &keys[0]).ok()?)
+                (Counted::clone(made_as), self::place(&held, &keys[0]).ok()?)
             };
             let written = made_as.reach(&keys[1..], value, symbols)?;
             Some(written.map(|written| Stamped::rewrite(stamp, vector, at, |vector| vector.write(at, &written))))
@@ -189,7 +188,7 @@ fn taken(held: &mut Value, key: &Value) -> Result<Value, Fault> {
     if let Value::Table(stamp, table) = held
         && let Some(mut table) = Stamped::alone(stamp, table)
     {
-        table.position = None;
+        table.position = Maybe::Nothing;
         return table.exchange(key, Value::Empty)?.ok_or_else(|| Fault::NoKey(culprit(key)));
     }
     let inner = along(held, iter::once(key)).map_err(|(_, kind)| kind)?;

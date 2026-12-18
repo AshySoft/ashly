@@ -12,6 +12,7 @@ use crate::value::Value;
 const INPUT: &str = "standard input";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum StandardStream {
     Input,
     Output,

@@ -9,6 +9,7 @@ use crate::analyzer::elements;
 use crate::calls::{self, Kind};
 use crate::error::{Error, Fault, Position, home, is_core};
 use crate::hash::{HashMap, HashSet};
+use crate::layout::Counted;
 use crate::methods::Signature;
 use crate::modules::{self, CORE, PACKAGES, Shorts, TLS, USER, is_part, path_parts, shown_module};
 use crate::places;
@@ -211,7 +212,9 @@ impl Interpreter {
             for (name, object) in objects.filter_map(|(name, object)| Some((name, object.as_ref()?))) {
                 let mut inside = object.global().inside.borrow_mut();
                 if let Inside::Methods(methods) = &mut *inside
-                    && !methods.keep(&module.name, module.methods.get(name).map_or(&[], Vec::as_slice))
+                    && !Counted::get_mut(methods)
+                        .expect("one function holds its methods")
+                        .keep(&module.name, module.methods.get(name).map_or(&[], Vec::as_slice))
                 {
                     *inside = Inside::Nothing;
                 }

@@ -12,7 +12,7 @@ use crate::hash::{HashMap, HashSet};
 use crate::host::Defined;
 use crate::layout::Counted;
 use crate::lint::{Lint, defines, leaves};
-use crate::methods::{Signature, Wanted, alike};
+use crate::methods::{Signature, Wanted, Wants, alike};
 use crate::modules;
 use crate::numbers::is_negative;
 use crate::printer::{culprit, marker, short_form};
@@ -85,7 +85,7 @@ pub(crate) enum Kind {
     Spread(Box<Callee>, Box<[(Node, bool)]>),
     Template(Box<Template>),
     Table(Box<[Value]>, Box<[Node]>),
-    Record(Rc<Type>, Box<[Node]>),
+    Record(Counted<Type>, Box<[Node]>),
     Missing(Symbol),
     Path(Box<Path>),
     Make(Box<Make>),
@@ -191,7 +191,7 @@ pub(crate) struct Lambda {
     pub(crate) id: usize,
     pub(crate) at: Position,
     pub(crate) group: Option<Rc<Group>>,
-    pub(crate) constructor: Option<Rc<Constructor>>,
+    pub(crate) constructor: Option<Counted<Constructor>>,
     pub(crate) written: Value,
     pub(crate) parameters: Parameters,
     pub(crate) block: Option<Rc<Block>>,
@@ -555,10 +555,10 @@ impl<'a> Analyzer<'a> {
         match form {
             Value::Cons(cell) if self.trusts(Counted::as_ptr(cell).cast()) => cell.position().unwrap_or(at),
             Value::Table(stamp, table) | Value::Set(stamp, table) if self.trusts(Counted::as_ptr(table).cast()) => {
-                table.at(*stamp).position.unwrap_or(at)
+                table.at(*stamp).position.get().copied().unwrap_or(at)
             }
             Value::Vector(stamp, vector) if self.trusts(Counted::as_ptr(vector).cast()) => {
-                vector.at(*stamp).position.unwrap_or(at)
+                vector.at(*stamp).position.get().copied().unwrap_or(at)
             }
             _ => at,
         }
@@ -677,7 +677,7 @@ impl<'a> Analyzer<'a> {
             Kind::Call(callee, arguments) => match &**callee {
                 Callee::Builtin(Builtin::Get, _) if arguments.len() > 1 => got(node),
                 Callee::Global(name) => match self.interpreter.symbols.maker(name) {
-                    Some(constructor) => constructed(node, &Rc::clone(constructor)),
+                    Some(constructor) => constructed(node, &Counted::clone(constructor)),
                     None => node,
                 },
                 _ => node,
@@ -1164,8 +1164,8 @@ impl<'a> Analyzer<'a> {
         if methods.iter().any(|method| alike(method, &wanted)) {
             return fail(Fault::DefinedTwice(culprit(&name)), at);
         }
-        methods.push(Rc::clone(&wanted));
-        self.interpreter.defined_at(&name, Defined::Method(Rc::clone(&wanted)), at, shape);
+        methods.push(Counted::clone(&wanted));
+        self.interpreter.defined_at(&name, Defined::Method(Counted::clone(&wanted)), at, shape);
         let lambda = self.lambda(Some((name.clone(), written)), None, &parameters, body, at)?;
         Ok(Kind::Method(Box::new(Method { name, wanted, lambda, source: self.source })))
     }
@@ -1221,7 +1221,7 @@ impl<'a> Analyzer<'a> {
         if let Value::Cons(cell) = &mut parameters {
             Counted::make_mut(cell).spot = Spot::Read(list);
         }
-        Ok((wanted.into(), parameters))
+        Ok((Counted::made(Wants, wanted, &[]), parameters))
     }
 
     fn want(&mut self, want: &Value, at: Position) -> Analysis<Wanted> {
@@ -1536,13 +1536,11 @@ impl<'a> Analyzer<'a> {
         let one = match item {
             Item::Number(_) => item.read(&[0; 8]),
             Item::Any => unreachable!("a field packs no vector of any values"),
-            Item::Record(made_as) => {
-                match self.interpreter.symbols.constructor(&made_as.name).map(|made| made.zero()) {
-                    None | Some(Fallback::Required) => return Ok(None),
-                    Some(Fallback::Made(record)) => record,
-                    Some(Fallback::Computed) => return self.made_zero(made_as, count, at).map(Some),
-                }
-            }
+            Item::Record(made_as) => match self.interpreter.symbols.constructor(&made_as.name).map(Counted::zero) {
+                None | Some(Fallback::Required) => return Ok(None),
+                Some(Fallback::Made(record)) => record,
+                Some(Fallback::Computed) => return self.made_zero(made_as, count, at).map(Some),
+            },
         };
         let Some(count) = count else { return Ok(Some(constant(one, at))) };
         if count.saturating_mul(item.bytes()) > BYTES_LIMIT {
@@ -1555,7 +1553,7 @@ impl<'a> Analyzer<'a> {
         Ok(Some(constant(gathered(item, &bytes, count), at)))
     }
 
-    fn made_zero(&mut self, made_as: &Rc<Type>, count: Option<usize>, at: Position) -> Analysis<Box<Node>> {
+    fn made_zero(&mut self, made_as: &Counted<Type>, count: Option<usize>, at: Position) -> Analysis<Box<Node>> {
         let made = Value::list(&[Value::Symbol(made_as.name.clone())]);
         let form = match count {
             None => made,
@@ -1999,7 +1997,7 @@ fn is_default(value: &Value) -> bool {
     matches!(value, Value::Keyword(keyword) if keyword.name() == "default")
 }
 
-fn constructed(mut node: Box<Node>, constructor: &Rc<Constructor>) -> Box<Node> {
+fn constructed(mut node: Box<Node>, constructor: &Counted<Constructor>) -> Box<Node> {
     let Kind::Call(callee, arguments) = &mut node.kind else { return node };
     let Callee::Global(name) = &**callee else { return node };
     let (pairs, []) = arguments.as_chunks() else { return node };

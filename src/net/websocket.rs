@@ -7,6 +7,7 @@ use crate::builtins::truth;
 use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
 use crate::http::request_target;
+use crate::layout::{Array, Maybe, Words};
 use crate::printer::culprit;
 use crate::url::{Located, located, port_for};
 use crate::value::Value;
@@ -21,16 +22,24 @@ const PING: u8 = 9;
 const PONG: u8 = 10;
 const NORMAL: u16 = 1000;
 
+#[repr(C)]
 pub(super) struct Websocket {
     pub(super) connection: Connection,
     stage: Stage,
-    gathered: Option<(u8, Vec<u8>)>,
+    gathered: Maybe<Message>,
 }
 
+#[repr(u8)]
 enum Stage {
-    Opening { url: String, accept: String },
+    Opening { url: Words, accept: Words },
     Open,
     Ended,
+}
+
+#[repr(C)]
+struct Message {
+    kind: u8,
+    data: Array<u8>,
 }
 
 impl Drop for Websocket {
@@ -88,10 +97,11 @@ pub(super) fn open(socket: &Value, url: &Value) -> Result<Value, Fault> {
     );
     let (handle, mut connected) = opened(socket, Some(Holds::Socket))?;
     let Some(Open::Socket(connection)) = connected.take() else { unreachable!("a socket holds a connection") };
-    let url = url.as_text().expect("a URL is text").to_owned();
-    let stage = Stage::Opening { url, accept: accept(&key) };
-    let opened = Open::Websocket(Websocket { connection, stage, gathered: None });
-    let made = Handle::made(Holds::Websocket, handle.local, handle.peer, opened);
+    let url = Words::from(&*url.as_text().expect("a URL is text"));
+    let stage = Stage::Opening { url, accept: Words::from(accept(&key)) };
+    let opened = Open::Websocket(Websocket { connection, stage, gathered: Maybe::Nothing });
+    let [local, peer] = handle.addresses();
+    let made = Handle::made(Holds::Websocket, local, peer, opened);
     Ok(Value::listed([made.value(), Value::string(request)]))
 }
 
@@ -111,7 +121,7 @@ pub(super) fn accepted(value: &Value, started: &Value, stop: &AtomicBool) -> Res
         };
         match &websocket.stage {
             Stage::Opening { accept, .. }
-                if lines.filter_map(|line| named(&line)).next_back().as_ref() == Some(accept) =>
+                if lines.filter_map(|line| named(&line)).next_back().as_deref() == Some(accept.as_str()) =>
             {
                 websocket.stage = Stage::Open;
                 Ok(Value::Empty)
@@ -125,14 +135,14 @@ const CLOSED: &str = "the server closed the connection";
 
 impl Websocket {
     pub(super) fn opening(&self) -> Option<&str> {
-        if let Stage::Opening { url, .. } = &self.stage { Some(url) } else { None }
+        if let Stage::Opening { url, .. } = &self.stage { Some(url.as_str()) } else { None }
     }
 
     fn next(&mut self, wait: &Wait<'_>) -> Done<Received> {
         while !matches!(self.stage, Stage::Ended) {
             let Some((last, opcode, payload)) = self.frame(wait)? else {
                 self.stage = Stage::Ended;
-                if self.gathered.is_some() {
+                if self.gathered.get().is_some() {
                     return Err(broken("the connection ended inside a message"));
                 }
                 break;
@@ -146,7 +156,7 @@ impl Websocket {
                 }
                 CONTINUATION | TEXT | BINARY => {
                     let (kind, mut data) = match (opcode, self.gathered.take()) {
-                        (CONTINUATION, Some(started)) => started,
+                        (CONTINUATION, Some(Message { kind, data })) => (kind, data.into_vec()),
                         (CONTINUATION, None) => return Err(broken("a continuation outside a message")),
                         (_, Some(_)) => return Err(broken("a message inside another")),
                         (kind, None) => (kind, Vec::new()),
@@ -158,7 +168,7 @@ impl Websocket {
                     if last {
                         return Ok(Received::Message(kind, data));
                     }
-                    self.gathered = Some((kind, data));
+                    self.gathered = Maybe::Just(Message { kind, data: Array::from(data) });
                 }
                 other => return Err(broken(format!("a frame of unknown kind {other}"))),
             }
@@ -203,7 +213,7 @@ pub(super) fn frame(value: &Value, data: &Value) -> Result<Value, Fault> {
     let (_, open) = opened(value, Some(Holds::Websocket))?;
     let opcode = if matches!(data, Value::String(..)) { TEXT } else { BINARY };
     let payload = bytes(data)?;
-    if let Some(Open::Websocket(Websocket { stage: Stage::Ended, .. })) = &*open {
+    if let Maybe::Just(Open::Websocket(Websocket { stage: Stage::Ended, .. })) = &*open {
         let closed = io::Error::new(io::ErrorKind::NotConnected, CLOSED);
         return Err(Fault::Network(format!("cannot send on {}", culprit(value)), closed));
     }
@@ -217,7 +227,7 @@ pub(super) fn next(value: &Value, started: &Value, stop: &AtomicBool) -> Result<
             Received::Ended => Value::False,
             Received::Answer(frame) => Value::listed([vector(&frame), Value::False]),
             Received::Goodbye(frame) => {
-                handle.within.set(Some(GOODBYE));
+                handle.within.set(Maybe::Just(GOODBYE.into()));
                 Value::listed([vector(&frame), Value::True])
             }
             Received::Message(TEXT, data) => text(data)?,

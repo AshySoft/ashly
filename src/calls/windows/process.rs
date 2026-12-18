@@ -36,6 +36,7 @@ use super::{
 };
 use crate::buffer::Buffer;
 use crate::calls::{CHUNK, Lock, Program, Started, sleep};
+use crate::layout::{Array, Maybe};
 
 const QUOTE: u16 = 0x22;
 const SPACE: u16 = 0x20;
@@ -45,10 +46,11 @@ const PIPE: u32 = 65_536;
 
 static TURN: Lock<()> = Lock::new(());
 
+#[repr(C)]
 pub(crate) struct Child {
     handle: Handle,
     id: u32,
-    status: Option<i64>,
+    status: Maybe<i64>,
 }
 
 impl Child {
@@ -57,24 +59,24 @@ impl Child {
     }
 
     pub(crate) fn status(&mut self) -> io::Result<Option<i64>> {
-        if self.status.is_none() {
+        if self.status.get().is_none() {
             match unsafe { WaitForSingleObject(self.handle.0, 0) } {
                 WAIT_TIMEOUT => {}
                 WAIT_OBJECT_0 => {
                     let mut code = 0;
                     done(unsafe { GetExitCodeProcess(self.handle.0, &raw mut code) })?;
-                    self.status = Some(code.into());
+                    self.status = Maybe::Just(code.into());
                 }
                 _ => return Err(failed(last_code())),
             }
         }
-        Ok(self.status)
+        Ok(self.status.into())
     }
 }
 
 impl Drop for Child {
     fn drop(&mut self) {
-        if self.status.is_none() {
+        if self.status.get().is_none() {
             unsafe {
                 TerminateProcess(self.handle.0, 1);
                 WaitForSingleObject(self.handle.0, INFINITE);
@@ -83,11 +85,12 @@ impl Drop for Child {
     }
 }
 
+#[repr(C)]
 pub(crate) struct Pipe {
     handle: Handle,
     event: Handle,
     place: Box<OVERLAPPED>,
-    bytes: Box<[u8]>,
+    bytes: Array<u8>,
     busy: bool,
 }
 
@@ -185,7 +188,7 @@ fn pipe(ours_reads: bool) -> io::Result<(Pipe, File)> {
                 return Err(failed(last_code()));
             }
             let place = Box::new(OVERLAPPED { hEvent: event, ..OVERLAPPED::default() });
-            let bytes = vec![0; CHUNK].into_boxed_slice();
+            let bytes = Array::from(vec![0; CHUNK]);
             let ours = Pipe { handle, event: Handle(event), place, bytes, busy: false };
             return Ok((ours, opened(&name, theirs, OPEN_EXISTING, 0)?));
         }
@@ -374,7 +377,7 @@ pub(crate) fn start(program: Program<'_>) -> io::Result<Started> {
         )
     })?;
     drop(Handle(made.hThread));
-    let child = Child { handle: Handle(made.hProcess), id: made.dwProcessId, status: None };
+    let child = Child { handle: Handle(made.hProcess), id: made.dwProcessId, status: Maybe::Nothing };
     Ok(Started { child, input: Some(input), output, errors })
 }
 

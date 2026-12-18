@@ -1,11 +1,11 @@
-use std::cell::{Cell, Ref, RefCell, RefMut};
+use std::cell::Cell;
 use std::mem;
 use std::ops::Deref;
 use std::slice;
 
 use crate::builtins::equal_atoms;
 use crate::error::Fault;
-use crate::layout::{Counted, Kind, List};
+use crate::layout::{Array, Counted, Heap, Kind, Lent, List, Maybe, Ref, RefMut};
 use crate::made::{Made, made};
 use crate::printer::culprit;
 use crate::table::{Order, Table, key_hash};
@@ -46,37 +46,53 @@ pub(crate) trait Contents: Clone {
 }
 
 #[derive(Clone)]
+#[repr(u8)]
 pub(crate) enum Old {
     Value(Value),
-    Bytes(Box<[u8]>),
+    Bytes(Array<u8>),
 }
 
 #[derive(Clone)]
+#[repr(u8)]
 pub(crate) enum Undo {
     Element(usize, Old),
-    Key(Value, Option<Value>),
+    Key(Value, Value),
+    Added(Value),
     Removed(Value, Value, Order),
     Grew(usize),
 }
 
+#[repr(C)]
 struct Record {
     generation: u32,
     previous: u32,
     undo: Undo,
 }
 
+#[repr(C)]
+struct Newest {
+    element: u64,
+    at: u32,
+}
+
+#[repr(C)]
+struct Growth {
+    generation: u32,
+    length: usize,
+}
+
 #[derive(Default)]
+#[repr(C)]
 struct Records {
-    list: Vec<Record>,
-    newest: Vec<(u64, u32)>,
-    grows: Vec<(u32, usize)>,
+    list: Array<Record>,
+    newest: Array<Newest>,
+    grows: Array<Growth>,
 }
 
 #[repr(C)]
 pub struct Stamped<T> {
-    generation: Cell<u32>,
-    records: Cell<Option<Box<Records>>>,
-    contents: RefCell<T>,
+    records: Cell<Option<Counted<Records>>>,
+    contents: Lent<T, Cell<u32>>,
 }
 
 pub(crate) enum View<'a, T> {
@@ -98,9 +114,8 @@ impl<T> Deref for View<'_, T> {
 impl Undo {
     fn values(&self) -> impl Iterator<Item = &Value> {
         let (first, second) = match self {
-            Self::Element(_, Old::Value(value)) => (Some(value), None),
-            Self::Key(key, old) => (Some(key), old.as_ref()),
-            Self::Removed(key, value, _) => (Some(key), Some(value)),
+            Self::Element(_, Old::Value(value)) | Self::Added(value) => (Some(value), None),
+            Self::Key(key, value) | Self::Removed(key, value, _) => (Some(key), Some(value)),
             Self::Element(_, Old::Bytes(_)) | Self::Grew(_) => (None, None),
         };
         first.into_iter().chain(second)
@@ -108,9 +123,8 @@ impl Undo {
 
     fn into_values(self) -> impl Iterator<Item = Value> {
         let (first, second) = match self {
-            Self::Element(_, Old::Value(value)) => (Some(value), None),
-            Self::Key(key, old) => (Some(key), old),
-            Self::Removed(key, value, _) => (Some(key), Some(value)),
+            Self::Element(_, Old::Value(value)) | Self::Added(value) => (Some(value), None),
+            Self::Key(key, value) | Self::Removed(key, value, _) => (Some(key), Some(value)),
             Self::Element(_, Old::Bytes(_)) | Self::Grew(_) => (None, None),
         };
         first.into_iter().chain(second)
@@ -122,11 +136,11 @@ impl Records {
         let at = u32::try_from(self.list.len()).expect("undo records are capped");
         let mut previous = NONE;
         if let Undo::Grew(length) = undo {
-            self.grows.push((generation, length));
+            self.grows.push(Growth { generation, length });
         } else {
-            match self.newest.binary_search_by_key(&element, |&(element, _)| element) {
-                Ok(place) => previous = mem::replace(&mut self.newest[place].1, at),
-                Err(place) => self.newest.insert(place, (element, at)),
+            match self.newest.binary_search_by_key(&element, |newest| newest.element) {
+                Ok(place) => previous = mem::replace(&mut self.newest[place].at, at),
+                Err(place) => self.newest.edit().insert(place, Newest { element, at }),
             }
         }
         self.list.push(Record { generation, previous, undo });
@@ -137,13 +151,13 @@ impl Records {
     }
 
     fn length_at(&self, stamp: u32) -> Option<usize> {
-        let since = self.grows.partition_point(|&(generation, _)| generation < stamp);
-        self.grows.get(since).map(|&(_, length)| length)
+        let since = self.grows.partition_point(|growth| growth.generation < stamp);
+        self.grows.get(since).map(|growth| growth.length)
     }
 
     fn oldest(&self, stamp: u32, element: u64, same: impl Fn(&Undo) -> bool) -> Option<&Undo> {
-        let Ok(place) = self.newest.binary_search_by_key(&element, |&(element, _)| element) else { return None };
-        let (mut at, mut found) = (self.newest[place].1, None);
+        let Ok(place) = self.newest.binary_search_by_key(&element, |newest| newest.element) else { return None };
+        let (mut at, mut found) = (self.newest[place].at, None);
         while at != NONE {
             let record = &self.list[at as usize];
             if record.generation < stamp {
@@ -158,7 +172,7 @@ impl Records {
     }
 
     fn release(&mut self, pending: &mut Vec<Pending>) {
-        for record in self.list.drain(..) {
+        for record in self.list.edit().drain(..) {
             for value in record.undo.into_values() {
                 set_aside(value, pending);
             }
@@ -169,9 +183,9 @@ impl Records {
         if self.list.iter().any(|record| record.undo.values().any(Value::nests)) {
             dismantle(|pending| self.release(pending));
         }
-        self.list.clear();
-        self.newest.clear();
-        self.grows.clear();
+        self.list.edit().clear();
+        self.newest.edit().clear();
+        self.grows.edit().clear();
     }
 }
 
@@ -181,14 +195,33 @@ impl Drop for Records {
     }
 }
 
+impl Heap for Records {
+    const KIND: Kind = Kind::Records;
+    type Part = ();
+}
+
+fn held(records: &mut Counted<Records>) -> &mut Records {
+    Counted::get_mut(records).expect("one structure holds its records")
+}
+
+impl<T: Contents> Heap for Stamped<T> {
+    const KIND: Kind = T::KIND;
+    type Part = ();
+}
+
 impl<T: Contents> Stamped<T> {
     pub(crate) fn new(contents: T) -> Counted<Self> {
-        Counted::new(Self { generation: Cell::new(0), records: Cell::new(None), contents: RefCell::new(contents) })
+        Counted::new(Self { records: Cell::new(None), contents: Lent::beside(Cell::new(0), contents) })
+    }
+
+    #[inline]
+    fn generation(&self) -> &Cell<u32> {
+        &self.contents.beside
     }
 
     #[inline]
     pub(crate) fn is_current(&self, stamp: u32) -> bool {
-        stamp == self.generation.get()
+        stamp == self.generation().get()
     }
 
     pub(crate) fn newest(&self) -> Ref<'_, T> {
@@ -196,7 +229,7 @@ impl<T: Contents> Stamped<T> {
     }
 
     pub(crate) fn nests(&self) -> bool {
-        self.contents.try_borrow().map_or(true, |contents| contents.nests())
+        self.contents.try_borrow().is_none_or(|contents| contents.nests())
     }
 
     pub(crate) fn same(left_stamp: u32, left: &Counted<Self>, right_stamp: u32, right: &Counted<Self>) -> bool {
@@ -204,17 +237,17 @@ impl<T: Contents> Stamped<T> {
     }
 
     fn roll_back(&self, stamp: u32) -> bool {
-        let Ok(mut contents) = self.contents.try_borrow_mut() else { return false };
+        let Some(mut contents) = self.contents.try_borrow_mut() else { return false };
         if let Some(mut records) = self.records.take() {
             let kept = records.list.partition_point(|record| record.generation < stamp);
-            for record in records.list.drain(kept..).rev() {
+            for record in held(&mut records).list.edit().drain(kept..).rev() {
                 contents.undo(record.undo);
             }
             drop(contents);
-            records.empty();
+            held(&mut records).empty();
             self.records.set(Some(records));
         }
-        self.generation.set(stamp);
+        self.generation().set(stamp);
         true
     }
 
@@ -239,7 +272,7 @@ impl<T: Contents> Stamped<T> {
         if Counted::count(structure) > 1 {
             return None;
         }
-        if *stamp != 0 || structure.generation.get() != 0 {
+        if *stamp != 0 || structure.generation().get() != 0 {
             structure.forget(*stamp);
             *stamp = 0;
         }
@@ -248,14 +281,14 @@ impl<T: Contents> Stamped<T> {
 
     #[inline(never)]
     fn forget(&self, stamp: u32) {
-        if stamp != self.generation.get() {
+        if stamp != self.generation().get() {
             self.roll_back(stamp);
         }
         if let Some(mut records) = self.records.take() {
-            records.empty();
+            held(&mut records).empty();
             self.records.set(Some(records));
         }
-        self.generation.set(0);
+        self.generation().set(0);
     }
 
     fn fresh<'a>(stamp: &mut u32, structure: &'a mut Counted<Self>, contents: T, kind: Made) -> RefMut<'a, T> {
@@ -293,7 +326,7 @@ impl<T: Contents> Stamped<T> {
         undo: impl FnOnce(&T) -> (u64, Undo),
         change: impl FnOnce(&mut T),
     ) {
-        if *stamp == 0 && structure.generation.get() == 0 && Counted::count(structure) == 1 {
+        if *stamp == 0 && structure.generation().get() == 0 && Counted::count(structure) == 1 {
             return change(&mut structure.contents.borrow_mut());
         }
         Self::change_shared(stamp, structure, (stored, kind), undo, change);
@@ -310,14 +343,14 @@ impl<T: Contents> Stamped<T> {
         if let Some(mut contents) = Self::alone(stamp, structure) {
             return change(&mut contents);
         }
-        if *stamp != structure.generation.get() {
+        if *stamp != structure.generation().get() {
             let copy = structure.version(*stamp);
             return change(&mut Self::fresh(stamp, structure, copy, kind));
         }
-        let generation = structure.generation.get();
+        let generation = structure.generation().get();
         let full = generation == NONE
             || structure.records_held() >= structure.contents.try_borrow().map_or(0, |held| held.most());
-        if full || structure.contents.try_borrow_mut().is_err() {
+        if full || structure.contents.is_lent() {
             let copy = structure.contents.borrow().copied();
             return change(&mut Self::fresh(stamp, structure, copy, kind));
         }
@@ -328,10 +361,10 @@ impl<T: Contents> Stamped<T> {
         let (element, undo) = undo(&contents);
         change(&mut contents);
         drop(contents);
-        let mut records = structure.records.take().unwrap_or_default();
-        records.push(generation, element, undo);
+        let mut records = structure.records.take().unwrap_or_else(|| Counted::new(Records::default()));
+        held(&mut records).push(generation, element, undo);
         structure.records.set(Some(records));
-        structure.generation.set(generation + 1);
+        structure.generation().set(generation + 1);
         *stamp = generation + 1;
     }
 
@@ -355,7 +388,7 @@ impl<T: Contents> Stamped<T> {
     pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
         self.contents.get_mut().release(pending);
         if let Some(records) = self.records.get_mut() {
-            records.release(pending);
+            held(records).release(pending);
         }
     }
 }
@@ -363,7 +396,7 @@ impl<T: Contents> Stamped<T> {
 impl<T: Contents> Counted<Stamped<T>> {
     #[inline]
     pub(crate) fn at(&self, stamp: u32) -> View<'_, T> {
-        if stamp == self.generation.get() {
+        if stamp == self.generation().get() {
             return View::Newest(self.contents.borrow());
         }
         self.older(stamp)
@@ -379,7 +412,7 @@ impl<T: Contents> Counted<Stamped<T>> {
 
     #[inline]
     pub(crate) fn settle(&self, stamp: u32) {
-        if stamp != self.generation.get() {
+        if stamp != self.generation().get() {
             self.settle_older(stamp);
         }
     }
@@ -392,14 +425,14 @@ impl<T: Contents> Counted<Stamped<T>> {
     }
 
     fn sees_newest(&self, stamp: u32) -> bool {
-        stamp == self.generation.get() || (Self::count(self) == 1 && self.roll_back(stamp))
+        stamp == self.generation().get() || (Self::count(self) == 1 && self.roll_back(stamp))
     }
 }
 
 impl Counted<Stamped<Vector>> {
     #[inline]
     pub(crate) fn element(&self, stamp: u32, at: usize) -> Option<Value> {
-        if stamp == self.generation.get() {
+        if stamp == self.generation().get() {
             return self.contents.borrow().get(at);
         }
         self.older_element(stamp, at)
@@ -417,7 +450,7 @@ impl Counted<Stamped<Vector>> {
             let old = records.oldest(stamp, at as u64, |_| true).map(|undo| match undo {
                 Undo::Element(_, Old::Value(value)) => value.clone(),
                 Undo::Element(_, Old::Bytes(bytes)) => contents.item().read(bytes),
-                Undo::Key(..) | Undo::Removed(..) | Undo::Grew(_) => {
+                Undo::Key(..) | Undo::Added(_) | Undo::Removed(..) | Undo::Grew(_) => {
                     unreachable!("a vector's element records its element")
                 }
             });
@@ -441,7 +474,11 @@ impl Counted<Stamped<Vector>> {
             let past = records.length_at(stamp).is_some_and(|length| at >= length);
             let old = records.oldest(stamp, at as u64, |_| true).map(|undo| match undo {
                 Undo::Element(_, Old::Bytes(bytes)) => bytes.to_vec(),
-                Undo::Element(_, Old::Value(_)) | Undo::Key(..) | Undo::Removed(..) | Undo::Grew(_) => {
+                Undo::Element(_, Old::Value(_))
+                | Undo::Key(..)
+                | Undo::Added(_)
+                | Undo::Removed(..)
+                | Undo::Grew(_) => {
                     unreachable!("a packed vector's element records its bytes")
                 }
             });
@@ -469,7 +506,7 @@ impl Stamped<Vector> {
 
     pub(crate) fn rewrite(stamp: &mut u32, structure: &mut Counted<Self>, at: usize, change: impl FnOnce(&mut Vector)) {
         let undo = |vector: &Vector| {
-            let old = vector.bytes(at).expect("a place is within its vector").into_owned().into_boxed_slice();
+            let old = Array::from(vector.bytes(at).expect("a place is within its vector").into_owned());
             (at as u64, Undo::Element(at, Old::Bytes(old)))
         };
         Self::change(stamp, structure, (&[], Made::Vector), undo, change);
@@ -488,7 +525,7 @@ impl Stamped<Vector> {
 impl Counted<Stamped<Table>> {
     #[inline]
     pub(crate) fn lookup(&self, stamp: u32, key: &Value) -> Result<Option<Value>, Fault> {
-        if stamp == self.generation.get() {
+        if stamp == self.generation().get() {
             return Ok(self.contents.borrow().get(key)?.cloned());
         }
         self.older_lookup(stamp, key)
@@ -502,11 +539,11 @@ impl Counted<Stamped<Table>> {
         let contents = self.contents.borrow();
         let held = contents.get(key)?.cloned();
         let records = self.records.take();
-        let same = |undo: &Undo| matches!(undo, Undo::Key(recorded, _) | Undo::Removed(recorded, ..) if equal_atoms(recorded, key));
+        let same = |undo: &Undo| matches!(undo, Undo::Key(recorded, _) | Undo::Added(recorded) | Undo::Removed(recorded, ..) if equal_atoms(recorded, key));
         let old =
             records.as_deref().and_then(|records| records.oldest(stamp, key_hash(key), same)).map(|undo| match undo {
-                Undo::Key(_, old) => old.clone(),
-                Undo::Removed(_, value, _) => Some(value.clone()),
+                Undo::Key(_, old) | Undo::Removed(_, old, _) => Some(old.clone()),
+                Undo::Added(_) => None,
                 Undo::Element(..) | Undo::Grew(_) => unreachable!("a table's key records its key"),
             });
         self.records.set(records);
@@ -525,11 +562,14 @@ impl Stamped<Table> {
             return Err(Fault::NotAKey(culprit(key)));
         }
         let undo = |table: &Table| {
-            let old = table.get(key).expect("a key was checked").cloned();
-            (key_hash(key), Undo::Key(key.clone(), old))
+            let undo = match table.get(key).expect("a key was checked") {
+                Some(old) => Undo::Key(key.clone(), old.clone()),
+                None => Undo::Added(key.clone()),
+            };
+            (key_hash(key), undo)
         };
         let change = |table: &mut Table| {
-            table.position = None;
+            table.position = Maybe::Nothing;
             table.insert(key.clone(), value.clone()).expect("a key was checked");
         };
         Self::change(stamp, structure, (slice::from_ref(value), kind), undo, change);
@@ -548,7 +588,7 @@ impl Stamped<Table> {
             (key_hash(key), Undo::Removed(held.clone(), value.clone(), order))
         };
         let change = |table: &mut Table| {
-            table.position = None;
+            table.position = Maybe::Nothing;
             table.remove(key).expect("a key was checked");
         };
         Self::change(stamp, structure, (&[], kind), undo, change);
@@ -581,7 +621,7 @@ impl Places<'_> {
 impl Counted<Stamped<Text>> {
     #[inline]
     pub(crate) fn text(&self, stamp: u32) -> Ref<'_, str> {
-        if stamp == self.generation.get() {
+        if stamp == self.generation().get() {
             return Ref::map(self.contents.borrow(), Text::as_str);
         }
         self.older_text(stamp)
@@ -606,7 +646,7 @@ impl Counted<Stamped<Text>> {
 
     #[inline]
     pub(crate) fn places(&self, stamp: u32) -> Places<'_> {
-        if stamp == self.generation.get() {
+        if stamp == self.generation().get() {
             let text = self.contents.borrow();
             if !text.wants_index() {
                 let length = text.len();
@@ -618,9 +658,9 @@ impl Counted<Stamped<Text>> {
 
     #[inline(never)]
     fn found_places(&self, stamp: u32) -> Places<'_> {
-        let older = if stamp == self.generation.get() { None } else { self.older_length(stamp) };
+        let older = if stamp == self.generation().get() { None } else { self.older_length(stamp) };
         if self.contents.borrow().wants_index()
-            && let Ok(mut contents) = self.contents.try_borrow_mut()
+            && let Some(mut contents) = self.contents.try_borrow_mut()
         {
             contents.find();
         }
@@ -666,7 +706,7 @@ impl Contents for Vector {
             Undo::Element(at, Old::Value(value)) => self.set(at, value),
             Undo::Element(at, Old::Bytes(bytes)) => self.put_element_bytes(at, &bytes),
             Undo::Grew(length) => self.truncate(length),
-            Undo::Key(..) | Undo::Removed(..) => unreachable!("a vector records elements"),
+            Undo::Key(..) | Undo::Added(_) | Undo::Removed(..) => unreachable!("a vector records elements"),
         }
     }
 
@@ -693,8 +733,8 @@ impl Contents for Table {
 
     fn undo(&mut self, undo: Undo) {
         match undo {
-            Undo::Key(key, Some(old)) => self.insert(key, old).expect("a recorded key is a key"),
-            Undo::Key(key, None) => self.remove(&key).expect("a recorded key is a key"),
+            Undo::Key(key, old) => self.insert(key, old).expect("a recorded key is a key"),
+            Undo::Added(key) => self.remove(&key).expect("a recorded key is a key"),
             Undo::Removed(key, value, order) => self.restore(key, value, order),
             Undo::Element(..) | Undo::Grew(_) => unreachable!("a table records keys"),
         }
@@ -722,7 +762,9 @@ impl Contents for Text {
     fn undo(&mut self, undo: Undo) {
         match undo {
             Undo::Grew(length) => self.truncate(length),
-            Undo::Element(..) | Undo::Key(..) | Undo::Removed(..) => unreachable!("a string only grows"),
+            Undo::Element(..) | Undo::Key(..) | Undo::Added(_) | Undo::Removed(..) => {
+                unreachable!("a string only grows")
+            }
         }
     }
 
@@ -733,7 +775,7 @@ impl Contents for Text {
     fn version<'a>(newest: &Self, undos: impl Iterator<Item = &'a Undo>) -> Self {
         let length = undos.fold(newest.len(), |length, undo| match undo {
             Undo::Grew(old) => *old,
-            Undo::Element(..) | Undo::Key(..) | Undo::Removed(..) => length,
+            Undo::Element(..) | Undo::Key(..) | Undo::Added(_) | Undo::Removed(..) => length,
         });
         Self::new(newest.as_str()[..length].to_owned())
     }

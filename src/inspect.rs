@@ -233,12 +233,12 @@ impl Body {
             Self::Table(table) => {
                 let table = table.as_table().expect("an inspected table");
                 let pairs = table.flat().expect("an inspected table is flat").get(ats).unwrap_or_default();
-                pairs.iter().map(|(key, value)| part(brief(key), value.clone())).collect()
+                pairs.iter().map(|pair| part(brief(&pair.key), pair.value.clone())).collect()
             }
             Self::Set(set) => {
                 let set = set.as_set().expect("an inspected set");
                 let members = set.flat().expect("an inspected set is flat").get(ats.clone()).unwrap_or_default();
-                members.iter().zip(ats).map(|((member, _), at)| part(at.to_string(), member.clone())).collect()
+                members.iter().zip(ats).map(|(member, at)| part(at.to_string(), member.key.clone())).collect()
             }
             Self::Text(text, starts) => {
                 let text = text.as_text().expect("an inspected string");
@@ -379,7 +379,7 @@ impl Interpreter {
                     .constructor
                     .as_ref()
                     .zip(constructor)
-                    .is_some_and(|(made, wanted)| Rc::ptr_eq(made, wanted)) =>
+                    .is_some_and(|(made, wanted)| Counted::ptr_eq(made, wanted)) =>
             {
                 Some(maker.clone())
             }
@@ -444,20 +444,20 @@ impl Interpreter {
         }
     }
 
-    fn code_entries(&self, code: &Code, env: Option<&Rc<Env>>) -> Vec<Entry> {
+    fn code_entries(&self, code: &Code, env: Option<&Counted<Env>>) -> Vec<Entry> {
         let mut entries = vec![entry("name", cut(&function_named(code)), Target::Nothing)];
-        if let Some(at) = code.made_at {
+        if let Some(&at) = code.made_at.get() {
             let target = match at.path_in(&self.paths) {
                 Some(path) if !is_core(at.source) => Target::Place(path.to_owned(), at),
                 _ => Target::Nothing,
             };
             entries.push(entry("place", framed(at, &self.paths), target));
         }
-        let home = code.made_at.map(|at| home(at.source));
-        if let Some(written) = &code.written {
+        let home = code.made_at.get().map(|at| home(at.source));
+        if let Some(written) = code.written.get() {
             entries.push(entry("parameters", self.written_in(home, written), Target::Nothing));
         }
-        let upvalues = env.map_or(&[][..], |env| &env.upvalues[..]);
+        let upvalues = env.map_or(&[][..], Counted::parts);
         for (name, upvalue) in code.captured.iter().zip(upvalues) {
             if let (Some(name), Upvalue::Cell(cell)) = (name, upvalue) {
                 entries.push(part(self.written_in(home, &Value::Symbol(name.clone())), cell.borrow().clone()));

@@ -1,22 +1,20 @@
-use std::cell::{Cell, RefCell};
+use std::alloc::{self, Layout};
+use std::cell::{Cell, RefCell, UnsafeCell};
+use std::fmt::{self, Debug, Display, Formatter};
 use std::marker::PhantomData;
-use std::mem::{ManuallyDrop, offset_of};
-use std::ops::Deref;
-use std::ptr::{self, NonNull};
-
-use num_bigint::BigInt;
+use std::mem::{self, ManuallyDrop, offset_of};
+use std::ops::{Deref, DerefMut};
+use std::ptr::NonNull;
+use std::{slice, str, vec};
 
 use crate::hash::HashSet;
 use crate::methods::SITE_KINDS;
-use crate::net::Handle;
-use crate::process::Process;
-use crate::record::Record;
-use crate::stamps::{Contents, Stamped};
-use crate::value::{Cons, Function, Name, Value};
+use crate::value::Function;
 
 const STUCK: u32 = u32::MAX;
+const WRITING: u32 = u32::MAX;
 
-#[derive(PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub(crate) enum Kind {
     Big,
@@ -30,10 +28,27 @@ pub(crate) enum Kind {
     Handle,
     Process,
     Cell,
+    Code,
+    Env,
+    Members,
+    Signature,
+    Tag,
+    Type,
+    Constructor,
+    Branch,
+    ByteBranch,
+    Records,
+    Methods,
+    Index,
 }
 
-pub(crate) trait Heap {
+pub(crate) trait Heap: Sized {
     const KIND: Kind;
+    const BYTES: bool = false;
+    const TEXT: bool = false;
+    type Part;
+
+    fn freeing(&mut self, _parts: &mut [Self::Part]) {}
 }
 
 #[repr(C)]
@@ -45,15 +60,10 @@ struct Header {
 
 const _: () = assert!(size_of::<Header>() == 8 && offset_of!(Header, flags) == 1 && offset_of!(Header, count) == 4);
 
-#[repr(C)]
-struct Object<T> {
-    header: Header,
-    body: T,
-}
-
+#[repr(transparent)]
 pub(crate) struct Counted<T: Heap> {
-    object: NonNull<Object<T>>,
-    owns: PhantomData<Object<T>>,
+    object: NonNull<Header>,
+    owns: PhantomData<T>,
 }
 
 #[derive(Clone, Copy)]
@@ -66,47 +76,68 @@ thread_local! {
     static LISTED: RefCell<[HashSet<NonNull<Header>>; 2]> = RefCell::new([HashSet::default(), HashSet::default()]);
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
 pub(crate) struct Site {
     version: (u64, u64),
     kinds: [u64; SITE_KINDS],
-    function: Option<NonNull<Object<Function>>>,
+    function: Option<NonNull<Header>>,
 }
 
-impl Heap for BigInt {
-    const KIND: Kind = Kind::Big;
+#[repr(C)]
+pub(crate) struct Array<T> {
+    length: usize,
+    capacity: usize,
+    pointer: NonNull<T>,
+    owns: PhantomData<T>,
 }
 
-impl Heap for Name {
-    const KIND: Kind = Kind::Symbol;
+pub(crate) struct Editing<'a, T> {
+    array: &'a mut Array<T>,
+    held: Vec<T>,
 }
 
-impl Heap for Cons {
-    const KIND: Kind = Kind::Cons;
+#[derive(Clone, Default)]
+#[repr(transparent)]
+pub(crate) struct Words(Array<u8>);
+
+pub(crate) struct Writing<'a> {
+    words: &'a mut Words,
+    held: String,
 }
 
-impl<T: Contents> Heap for Stamped<T> {
-    const KIND: Kind = T::KIND;
+#[derive(Clone, Copy, Default)]
+#[repr(u8)]
+pub(crate) enum Maybe<T> {
+    #[default]
+    Nothing,
+    Just(T),
 }
 
-impl Heap for Record {
-    const KIND: Kind = Kind::Record;
+#[repr(C)]
+pub(crate) struct Lent<T, B = ()> {
+    pub(crate) beside: B,
+    mark: Cell<u32>,
+    value: UnsafeCell<T>,
 }
 
-impl Heap for Function {
-    const KIND: Kind = Kind::Function;
+pub struct Ref<'a, T: ?Sized> {
+    value: NonNull<T>,
+    mark: &'a Cell<u32>,
 }
 
-impl Heap for Handle {
-    const KIND: Kind = Kind::Handle;
+pub(crate) struct RefMut<'a, T: ?Sized> {
+    value: NonNull<T>,
+    mark: &'a Cell<u32>,
+    lent: PhantomData<&'a mut T>,
 }
 
-impl Heap for Process {
-    const KIND: Kind = Kind::Process;
-}
-
-impl Heap for RefCell<Value> {
-    const KIND: Kind = Kind::Cell;
+struct Filling<T: Heap> {
+    object: NonNull<Header>,
+    parts: usize,
+    bytes: usize,
+    written: usize,
+    owns: PhantomData<T>,
 }
 
 impl List {
@@ -116,25 +147,100 @@ impl List {
 }
 
 impl<T: Heap> Counted<T> {
-    pub(crate) fn new(body: T) -> Self {
-        const { assert!(align_of::<T>() <= 8, "a body starts at byte 8, right after its header") };
-        let header = Header { kind: T::KIND, flags: Cell::new(0), count: Cell::new(1) };
-        Self { object: NonNull::from(Box::leak(Box::new(Object { header, body }))), owns: PhantomData }
+    const HAS_PARTS: bool = size_of::<T::Part>() != 0;
+    const BYTES_COUNT: usize = 8 + 4 * Self::HAS_PARTS as usize;
+    const BODY: usize = (Self::BYTES_COUNT + 4 * T::BYTES as usize).next_multiple_of(align_of::<T>());
+    const PARTS: usize = (Self::BODY + size_of::<T>()).next_multiple_of(align_of::<T::Part>());
+
+    fn shape(parts: usize, bytes: usize) -> Layout {
+        const { assert!(align_of::<T>() <= 8 && align_of::<T::Part>() <= 8, "a body and its parts align to 8 at most") };
+        let size = parts.checked_mul(size_of::<T::Part>()).and_then(|size| size.checked_add(Self::PARTS + bytes));
+        let align = align_of::<Header>().max(align_of::<T>()).max(align_of::<T::Part>());
+        Layout::from_size_align(size.expect("an object fits in memory"), align)
+            .expect("an object fits in memory")
+            .pad_to_align()
     }
 
-    unsafe fn shared(object: NonNull<Object<T>>) -> Self {
+    fn allocate(body: T, parts: usize, bytes: usize) -> NonNull<Header> {
+        let shape = Self::shape(parts, bytes);
+        let object = NonNull::new(unsafe { alloc::alloc(shape) }).unwrap_or_else(|| alloc::handle_alloc_error(shape));
+        let object = object.cast::<Header>();
+        let count = |count: usize| u32::try_from(count).expect("an object holds fewer than 2^32 parts");
+        unsafe {
+            object.write(Header { kind: T::KIND, flags: Cell::new(0), count: Cell::new(1) });
+            if Self::HAS_PARTS {
+                object.byte_add(8).cast::<u32>().write(count(parts));
+            }
+            if T::BYTES {
+                object.byte_add(Self::BYTES_COUNT).cast::<u32>().write(count(bytes));
+            }
+            object.byte_add(Self::BODY).cast::<T>().write(body);
+        }
+        object
+    }
+
+    pub(crate) fn new(body: T) -> Self {
+        const { assert!(!Self::HAS_PARTS && !T::BYTES, "an object with parts is made with them") };
+        Self { object: Self::allocate(body, 0, 0), owns: PhantomData }
+    }
+
+    pub(crate) fn made(
+        body: T,
+        parts: impl IntoIterator<IntoIter: ExactSizeIterator<Item = T::Part>>,
+        bytes: &[u8],
+    ) -> Self {
+        assert!(T::BYTES || bytes.is_empty(), "only an object with bytes is given them");
+        assert!(!T::TEXT || str::from_utf8(bytes).is_ok(), "an object's text is UTF-8");
+        let mut parts = parts.into_iter();
+        let count = parts.len();
+        let object = Self::allocate(body, count, bytes.len());
+        let mut filling = Filling::<T> { object, parts: count, bytes: bytes.len(), written: 0, owns: PhantomData };
+        let at = unsafe { object.byte_add(Self::PARTS).cast::<T::Part>() };
+        unsafe { at.add(count).cast::<u8>().copy_from_nonoverlapping(NonNull::from(bytes).cast(), bytes.len()) };
+        while filling.written < count {
+            let part = parts.next().expect("an object is given as many parts as it was told");
+            unsafe { at.add(filling.written).write(part) };
+            filling.written += 1;
+        }
+        mem::forget(filling);
+        let made = Self { object, owns: PhantomData };
+        assert!(parts.next().is_none(), "an object is given as many parts as it was told");
+        made
+    }
+
+    unsafe fn shared(object: NonNull<Header>) -> Self {
         Self::clone(&ManuallyDrop::new(Self { object, owns: PhantomData }))
     }
 
     fn header(&self) -> &Header {
-        let header = unsafe { &(*self.object.as_ptr()).header };
+        let header = unsafe { self.object.as_ref() };
         debug_assert_eq!(header.kind, T::KIND, "an object is read as the kind it was made");
         debug_assert!(header.count.get() > 0, "an object is read only while it is held");
         header
     }
 
+    fn body(&self) -> NonNull<T> {
+        unsafe { self.object.byte_add(Self::BODY).cast() }
+    }
+
+    fn counts(&self) -> (usize, usize) {
+        let read = |at: usize| unsafe { self.object.byte_add(at).cast::<u32>().read() } as usize;
+        (if Self::HAS_PARTS { read(8) } else { 0 }, if T::BYTES { read(Self::BYTES_COUNT) } else { 0 })
+    }
+
+    fn regions(&self) -> (NonNull<T::Part>, usize, NonNull<u8>, usize) {
+        let (parts, bytes) = self.counts();
+        let at = unsafe { self.object.byte_add(Self::PARTS).cast::<T::Part>() };
+        (at, parts, unsafe { at.add(parts).cast() }, bytes)
+    }
+
     pub(crate) fn count(this: &Self) -> u32 {
         this.header().count.get()
+    }
+
+    fn unique(this: &Self) -> bool {
+        let header = this.header();
+        header.count.get() == 1 && header.flags.get() == 0
     }
 
     pub(crate) fn ptr_eq(this: &Self, other: &Self) -> bool {
@@ -142,38 +248,100 @@ impl<T: Heap> Counted<T> {
     }
 
     pub(crate) fn as_ptr(this: &Self) -> *const T {
-        ptr::from_ref(&**this)
+        this.body().as_ptr()
+    }
+
+    pub(crate) fn parts(this: &Self) -> &[T::Part] {
+        this.header();
+        let (at, parts, ..) = this.regions();
+        unsafe { slice::from_raw_parts(at.as_ptr(), parts) }
+    }
+
+    pub(crate) fn bytes(this: &Self) -> &[u8] {
+        this.header();
+        let (.., at, bytes) = this.regions();
+        unsafe { slice::from_raw_parts(at.as_ptr(), bytes) }
+    }
+
+    pub(crate) fn spelling(this: &Self) -> &str {
+        const { assert!(T::TEXT, "only an object of text reads as text") };
+        unsafe { str::from_utf8_unchecked(Self::bytes(this)) }
     }
 
     pub(crate) fn get_mut(this: &mut Self) -> Option<&mut T> {
-        (Self::count(this) == 1).then(|| unsafe { &mut (*this.object.as_ptr()).body })
+        Self::unique(this).then(|| unsafe { this.body().as_mut() })
+    }
+
+    pub(crate) fn parts_mut(this: &mut Self) -> Option<&mut [T::Part]> {
+        let (at, parts, ..) = this.regions();
+        Self::unique(this).then(|| unsafe { slice::from_raw_parts_mut(at.as_ptr(), parts) })
+    }
+
+    pub(crate) fn copy(this: &Self) -> Self
+    where
+        T: Clone,
+        T::Part: Clone,
+    {
+        Self::made(T::clone(this), Self::parts(this).iter().cloned(), Self::bytes(this))
+    }
+
+    pub(crate) fn unshare(this: &mut Self)
+    where
+        T: Clone,
+        T::Part: Clone,
+    {
+        if !Self::unique(this) {
+            *this = Self::copy(this);
+        }
     }
 
     pub(crate) fn make_mut(this: &mut Self) -> &mut T
     where
         T: Clone,
+        T::Part: Clone,
     {
-        if Self::count(this) != 1 {
-            *this = Self::new(T::clone(this));
-        }
-        unsafe { &mut (*this.object.as_ptr()).body }
+        Self::unshare(this);
+        unsafe { this.body().as_mut() }
     }
 
     pub(crate) fn into_inner(this: Self) -> Option<T> {
+        const { assert!(!Self::HAS_PARTS && !T::BYTES, "an object with parts gives them up in place") };
         if Self::count(&this) != 1 {
             return None;
         }
         let this = ManuallyDrop::new(this);
-        let Object { header, body } = *unsafe { Box::from_raw(this.object.as_ptr()) };
-        leave(&header, this.object.cast());
+        let header = this.header();
+        header.count.set(0);
+        leave(header, this.object);
+        let body = unsafe { this.body().read() };
+        unsafe { alloc::dealloc(this.object.as_ptr().cast(), Self::shape(0, 0)) };
         Some(body)
+    }
+
+    pub(crate) fn into_parts(this: Self) -> Option<(T, Vec<T::Part>)> {
+        if Self::count(&this) != 1 {
+            return None;
+        }
+        let this = ManuallyDrop::new(this);
+        let header = this.header();
+        header.count.set(0);
+        leave(header, this.object);
+        let (at, parts, _, bytes) = this.regions();
+        let body = unsafe { this.body().read() };
+        let mut taken = Vec::with_capacity(parts);
+        unsafe {
+            at.as_ptr().copy_to_nonoverlapping(taken.as_mut_ptr(), parts);
+            taken.set_len(parts);
+            alloc::dealloc(this.object.as_ptr().cast(), Self::shape(parts, bytes));
+        }
+        Some((body, taken))
     }
 
     pub(crate) fn list(this: &Self, list: List) {
         let flags = &this.header().flags;
         if flags.get() & list.flag() == 0 {
             flags.set(flags.get() | list.flag());
-            LISTED.with_borrow_mut(|listed| listed[list as usize].insert(this.object.cast()));
+            LISTED.with_borrow_mut(|listed| listed[list as usize].insert(this.object));
         }
     }
 
@@ -185,8 +353,27 @@ impl<T: Heap> Counted<T> {
     fn free(&self) {
         let header = self.header();
         header.count.set(0);
-        leave(header, self.object.cast());
-        drop(unsafe { Box::from_raw(self.object.as_ptr()) });
+        leave(header, self.object);
+        let (at, parts, _, bytes) = self.regions();
+        unsafe {
+            let parts = NonNull::slice_from_raw_parts(at, parts);
+            self.body().as_mut().freeing(&mut *parts.as_ptr());
+            self.body().drop_in_place();
+            parts.drop_in_place();
+        }
+        let shape = Self::shape(parts, bytes);
+        unsafe { alloc::dealloc(self.object.as_ptr().cast(), shape) };
+    }
+}
+
+impl<T: Heap> Drop for Filling<T> {
+    fn drop(&mut self) {
+        let at = unsafe { self.object.byte_add(Counted::<T>::PARTS).cast::<T::Part>() };
+        unsafe {
+            NonNull::slice_from_raw_parts(at, self.written).drop_in_place();
+            self.object.byte_add(Counted::<T>::BODY).cast::<T>().drop_in_place();
+            alloc::dealloc(self.object.as_ptr().cast(), Counted::<T>::shape(self.parts, self.bytes));
+        }
     }
 }
 
@@ -217,7 +404,7 @@ impl<T: Heap> Deref for Counted<T> {
     #[inline]
     fn deref(&self) -> &T {
         self.header();
-        unsafe { &(*self.object.as_ptr()).body }
+        unsafe { self.body().as_ref() }
     }
 }
 
@@ -238,7 +425,7 @@ fn leave(header: &Header, object: NonNull<Header>) {
 pub(crate) fn listed<T: Heap>(list: List) -> Vec<Counted<T>> {
     LISTED.with_borrow(|listed| {
         let of_kind = listed[list as usize].iter().filter(|header| unsafe { header.as_ref() }.kind == T::KIND);
-        of_kind.map(|header| unsafe { Counted::shared(header.cast()) }).collect()
+        of_kind.map(|&header| unsafe { Counted::shared(header) }).collect()
     })
 }
 
@@ -256,6 +443,359 @@ impl Site {
 
     pub(crate) fn note(&mut self, version: (u64, u64), kinds: [u64; SITE_KINDS], function: &Counted<Function>) {
         *self = Self { version, kinds, function: Some(function.object) };
+    }
+}
+
+impl<T> Array<T> {
+    pub(crate) const fn new() -> Self {
+        Self { length: 0, capacity: 0, pointer: NonNull::dangling(), owns: PhantomData }
+    }
+
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
+        Self::from(Vec::with_capacity(capacity))
+    }
+
+    #[cfg(any(test, not(feature = "runner")))]
+    pub(crate) fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    pub(crate) fn into_vec(self) -> Vec<T> {
+        let this = ManuallyDrop::new(self);
+        unsafe { Vec::from_raw_parts(this.pointer.as_ptr(), this.length, this.capacity) }
+    }
+
+    pub(crate) fn edit(&mut self) -> Editing<'_, T> {
+        let held = mem::take(self).into_vec();
+        Editing { array: self, held }
+    }
+
+    #[inline]
+    pub(crate) fn push(&mut self, item: T) {
+        if self.length == self.capacity {
+            return self.edit().push(item);
+        }
+        unsafe { self.pointer.add(self.length).write(item) };
+        self.length += 1;
+    }
+}
+
+impl<T> From<Vec<T>> for Array<T> {
+    fn from(held: Vec<T>) -> Self {
+        let mut held = ManuallyDrop::new(held);
+        let pointer = NonNull::new(held.as_mut_ptr()).expect("a vec's pointer is never null");
+        Self { length: held.len(), capacity: held.capacity(), pointer, owns: PhantomData }
+    }
+}
+
+impl<T> Default for Array<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> Drop for Array<T> {
+    fn drop(&mut self) {
+        drop(unsafe { Vec::from_raw_parts(self.pointer.as_ptr(), self.length, self.capacity) });
+    }
+}
+
+impl<T> Deref for Array<T> {
+    type Target = [T];
+
+    #[inline]
+    fn deref(&self) -> &[T] {
+        unsafe { slice::from_raw_parts(self.pointer.as_ptr(), self.length) }
+    }
+}
+
+impl<T> DerefMut for Array<T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut [T] {
+        unsafe { slice::from_raw_parts_mut(self.pointer.as_ptr(), self.length) }
+    }
+}
+
+impl<T: Clone> Clone for Array<T> {
+    fn clone(&self) -> Self {
+        Self::from(self.to_vec())
+    }
+}
+
+impl<T> FromIterator<T> for Array<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(items: I) -> Self {
+        Self::from(Vec::from_iter(items))
+    }
+}
+
+impl<T> Extend<T> for Array<T> {
+    fn extend<I: IntoIterator<Item = T>>(&mut self, items: I) {
+        self.edit().extend(items);
+    }
+}
+
+impl<T> IntoIterator for Array<T> {
+    type Item = T;
+    type IntoIter = vec::IntoIter<T>;
+
+    fn into_iter(self) -> vec::IntoIter<T> {
+        self.into_vec().into_iter()
+    }
+}
+
+impl<'a, T> IntoIterator for &'a Array<T> {
+    type Item = &'a T;
+    type IntoIter = slice::Iter<'a, T>;
+
+    fn into_iter(self) -> slice::Iter<'a, T> {
+        self.iter()
+    }
+}
+
+impl<'a, T> IntoIterator for &'a mut Array<T> {
+    type Item = &'a mut T;
+    type IntoIter = slice::IterMut<'a, T>;
+
+    fn into_iter(self) -> slice::IterMut<'a, T> {
+        self.iter_mut()
+    }
+}
+
+unsafe impl<T: Send> Send for Array<T> {}
+
+unsafe impl<T: Sync> Sync for Array<T> {}
+
+impl<T> Deref for Editing<'_, T> {
+    type Target = Vec<T>;
+
+    fn deref(&self) -> &Vec<T> {
+        &self.held
+    }
+}
+
+impl<T> DerefMut for Editing<'_, T> {
+    fn deref_mut(&mut self) -> &mut Vec<T> {
+        &mut self.held
+    }
+}
+
+impl<T> Drop for Editing<'_, T> {
+    fn drop(&mut self) {
+        *self.array = Array::from(mem::take(&mut self.held));
+    }
+}
+
+impl Words {
+    pub(crate) fn as_str(&self) -> &str {
+        unsafe { str::from_utf8_unchecked(&self.0) }
+    }
+
+    pub(crate) fn edit(&mut self) -> Writing<'_> {
+        let held = unsafe { String::from_utf8_unchecked(mem::take(self).0.into_vec()) };
+        Writing { words: self, held }
+    }
+}
+
+impl From<String> for Words {
+    fn from(held: String) -> Self {
+        Self(Array::from(held.into_bytes()))
+    }
+}
+
+impl From<&str> for Words {
+    fn from(held: &str) -> Self {
+        Self::from(held.to_owned())
+    }
+}
+
+impl Deref for Words {
+    type Target = str;
+
+    #[inline]
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl Display for Words {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        Display::fmt(self.as_str(), formatter)
+    }
+}
+
+impl Deref for Writing<'_> {
+    type Target = String;
+
+    fn deref(&self) -> &String {
+        &self.held
+    }
+}
+
+impl DerefMut for Writing<'_> {
+    fn deref_mut(&mut self) -> &mut String {
+        &mut self.held
+    }
+}
+
+impl Drop for Writing<'_> {
+    fn drop(&mut self) {
+        *self.words = Words::from(mem::take(&mut self.held));
+    }
+}
+
+impl<T> Maybe<T> {
+    pub(crate) fn get(&self) -> Option<&T> {
+        match self {
+            Self::Nothing => None,
+            Self::Just(held) => Some(held),
+        }
+    }
+
+    pub(crate) fn get_mut(&mut self) -> Option<&mut T> {
+        match self {
+            Self::Nothing => None,
+            Self::Just(held) => Some(held),
+        }
+    }
+
+    pub(crate) fn take(&mut self) -> Option<T> {
+        mem::take(self).into()
+    }
+}
+
+impl<T> From<Option<T>> for Maybe<T> {
+    fn from(held: Option<T>) -> Self {
+        held.map_or(Self::Nothing, Self::Just)
+    }
+}
+
+impl<T> From<Maybe<T>> for Option<T> {
+    fn from(held: Maybe<T>) -> Self {
+        match held {
+            Maybe::Nothing => None,
+            Maybe::Just(held) => Some(held),
+        }
+    }
+}
+
+impl<T> Lent<T> {
+    pub(crate) fn new(value: T) -> Self {
+        Self::beside((), value)
+    }
+}
+
+impl<T, B> Lent<T, B> {
+    pub(crate) fn beside(beside: B, value: T) -> Self {
+        Self { beside, mark: Cell::new(0), value: UnsafeCell::new(value) }
+    }
+
+    pub(crate) fn try_borrow(&self) -> Option<Ref<'_, T>> {
+        let lent = self.mark.get();
+        (lent < WRITING - 1).then(|| {
+            self.mark.set(lent + 1);
+            Ref { value: NonNull::from(unsafe { &*self.value.get() }), mark: &self.mark }
+        })
+    }
+
+    #[track_caller]
+    pub(crate) fn borrow(&self) -> Ref<'_, T> {
+        self.try_borrow().expect("a value is read while nothing writes it")
+    }
+
+    pub(crate) fn try_borrow_mut(&self) -> Option<RefMut<'_, T>> {
+        (self.mark.get() == 0).then(|| {
+            self.mark.set(WRITING);
+            RefMut { value: NonNull::from(unsafe { &mut *self.value.get() }), mark: &self.mark, lent: PhantomData }
+        })
+    }
+
+    #[track_caller]
+    pub(crate) fn borrow_mut(&self) -> RefMut<'_, T> {
+        self.try_borrow_mut().expect("a value is written while nothing reads it")
+    }
+
+    pub(crate) fn is_lent(&self) -> bool {
+        self.mark.get() != 0
+    }
+
+    pub(crate) fn get_mut(&mut self) -> &mut T {
+        self.value.get_mut()
+    }
+
+    #[track_caller]
+    pub(crate) fn replace(&self, value: T) -> T {
+        mem::replace(&mut *self.borrow_mut(), value)
+    }
+}
+
+impl<'a, T: ?Sized> Ref<'a, T> {
+    pub(crate) fn map<U: ?Sized>(this: Self, read: impl FnOnce(&T) -> &U) -> Ref<'a, U> {
+        let this = ManuallyDrop::new(this);
+        Ref { value: NonNull::from(read(unsafe { this.value.as_ref() })), mark: this.mark }
+    }
+}
+
+impl<T: ?Sized> Deref for Ref<'_, T> {
+    type Target = T;
+
+    #[inline]
+    fn deref(&self) -> &T {
+        unsafe { self.value.as_ref() }
+    }
+}
+
+impl<T: ?Sized> Drop for Ref<'_, T> {
+    #[inline]
+    fn drop(&mut self) {
+        self.mark.set(self.mark.get() - 1);
+    }
+}
+
+impl<T: ?Sized + Display> Display for Ref<'_, T> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        Display::fmt(&**self, formatter)
+    }
+}
+
+impl<T: ?Sized + Debug> Debug for Ref<'_, T> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        Debug::fmt(&**self, formatter)
+    }
+}
+
+impl<'a, T: ?Sized> RefMut<'a, T> {
+    pub(crate) fn filter_map<U: ?Sized>(
+        this: Self,
+        write: impl FnOnce(&mut T) -> Option<&mut U>,
+    ) -> Result<RefMut<'a, U>, Self> {
+        let mut this = ManuallyDrop::new(this);
+        match write(unsafe { this.value.as_mut() }) {
+            Some(value) => Ok(RefMut { value: NonNull::from(value), mark: this.mark, lent: PhantomData }),
+            None => Err(ManuallyDrop::into_inner(this)),
+        }
+    }
+}
+
+impl<T: ?Sized> Deref for RefMut<'_, T> {
+    type Target = T;
+
+    #[inline]
+    fn deref(&self) -> &T {
+        unsafe { self.value.as_ref() }
+    }
+}
+
+impl<T: ?Sized> DerefMut for RefMut<'_, T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut T {
+        unsafe { self.value.as_mut() }
+    }
+}
+
+impl<T: ?Sized> Drop for RefMut<'_, T> {
+    #[inline]
+    fn drop(&mut self) {
+        self.mark.set(0);
     }
 }
 

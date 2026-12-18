@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text, failed};
 use crate::hash::HashSet;
+use crate::layout::{Array, Maybe};
 use crate::printer::{culprit, write_digits};
 use crate::stepping::{self, items};
 use crate::table::Table;
@@ -12,15 +13,17 @@ use crate::writing::data_of;
 const MARK: &[u8] = b"\xef\xbb\xbf";
 const WRITTEN: &str = "a string takes every write";
 
+#[repr(C)]
 pub(crate) struct Stream {
     gathered: Gathered,
     state: State,
 }
 
+#[repr(C)]
 struct State {
     header: bool,
-    names: Option<Vec<Value>>,
-    width: Option<usize>,
+    names: Maybe<Array<Value>>,
+    width: Maybe<usize>,
     first: bool,
 }
 
@@ -64,7 +67,7 @@ impl State {
             Value::False => false,
             other => return Err(Fault::NotA(culprit(":boolean"), culprit(other))),
         };
-        Ok(Self { header, names: None, width: None, first: true })
+        Ok(Self { header, names: Maybe::Nothing, width: Maybe::Nothing, first: true })
     }
 
     fn step(&mut self, text: &mut Text<'_>) -> Result<Option<Next>, Fail> {
@@ -79,7 +82,8 @@ impl State {
             return if text.complete { Ok(Some(Next::End)) } else { Err(Fail::Short) };
         }
         let (fields, after) = record(text.bytes, start, text.complete)?;
-        let width = *self.width.get_or_insert(fields.len());
+        let width = *self.width.get().unwrap_or(&fields.len());
+        self.width = Maybe::Just(width);
         if fields.len() != width {
             let line = text.place.after(&text.bytes[..start]).line;
             return Err(Fail::Fault(Fault::WrongFieldsAt(line, fields.len(), width)));
@@ -89,12 +93,12 @@ impl State {
         if !self.header {
             return Ok(Some(Next::Value(Value::listed(fields.into_iter().map(Value::string).collect::<Vec<_>>()))));
         }
-        let Some(names) = &self.names else {
+        let Some(names) = self.names.get() else {
             let mut seen = HashSet::default();
             if let Some(twice) = fields.iter().find(|name| !seen.insert(name.as_str())) {
                 return Err(Fail::Fault(Fault::ColumnTwice(culprit(Value::string(twice.as_str())))));
             }
-            self.names = Some(fields.into_iter().map(Value::string).collect());
+            self.names = Maybe::Just(fields.into_iter().map(Value::string).collect());
             return Ok(None);
         };
         let mut table = Table::sized(width);

@@ -1,10 +1,9 @@
 use std::borrow::Cow;
-use std::mem;
-use std::rc::Rc;
+use std::{iter, mem};
 
 use crate::builtins::{equal, is_of, written_type};
 use crate::error::Fault;
-use crate::layout::Counted;
+use crate::layout::{Array, Counted, Heap, Kind};
 use crate::made::{Made, made};
 use crate::mappings;
 use crate::printer::{Culprit, culprit};
@@ -27,10 +26,10 @@ pub(crate) enum Held {
     Many(Item, usize, Box<[Symbol]>),
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
+#[repr(C)]
 pub(crate) struct Type {
     pub(crate) name: Symbol,
-    spots: Box<[(Symbol, Spot)]>,
     fields: usize,
     values: usize,
     bytes: usize,
@@ -38,17 +37,26 @@ pub(crate) struct Type {
     depth: usize,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
+#[repr(C)]
+pub(crate) struct Slot {
+    name: Symbol,
+    spot: Spot,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Spot {
     Value(usize, Option<Symbol>),
     One(Item, usize),
     Many(Item, usize, usize, usize),
 }
 
+#[repr(C)]
 pub(crate) struct Whole {
     pub(crate) name: Symbol,
     pub(crate) item: Item,
-    pub(crate) parts: Box<[Symbol]>,
+    pub(crate) parts: Array<Symbol>,
     pub(crate) defaulted: bool,
 }
 
@@ -60,17 +68,42 @@ pub(crate) enum Written {
 }
 
 #[derive(Clone)]
+#[repr(C)]
 pub struct Record {
-    pub(crate) made_as: Rc<Type>,
-    pub(crate) values: Box<[Value]>,
-    pub(crate) bytes: Box<[u8]>,
+    pub(crate) made_as: Counted<Type>,
+    pub(crate) bytes: Array<u8>,
+}
+
+const HELD: &str = "a record no other value holds";
+
+impl Heap for Type {
+    const KIND: Kind = Kind::Type;
+    type Part = Slot;
+}
+
+impl PartialEq for Counted<Type> {
+    fn eq(&self, other: &Self) -> bool {
+        Counted::ptr_eq(self, other) || (**self == **other && Counted::parts(self) == Counted::parts(other))
+    }
+}
+
+impl Eq for Counted<Type> {}
+
+impl Heap for Record {
+    const KIND: Kind = Kind::Record;
+    type Part = Value;
+
+    fn freeing(&mut self, values: &mut [Value]) {
+        if values.iter().any(Value::nests) {
+            dismantle(|pending| release(values, pending));
+        }
+    }
 }
 
 impl Type {
-    pub(crate) fn new(name: Symbol, fields: &[Field]) -> Result<Self, Fault> {
+    pub(crate) fn new(name: Symbol, fields: &[Field]) -> Result<Counted<Self>, Fault> {
         let (mut whole, mut parts) = (Vec::with_capacity(fields.len()), Vec::new());
-        let mut made =
-            Self { name, spots: Box::default(), fields: fields.len(), values: 0, bytes: 0, align: 1, depth: 1 };
+        let mut made = Self { name, fields: fields.len(), values: 0, bytes: 0, align: 1, depth: 1 };
         for field in fields {
             let spot = match &field.held {
                 Held::Value(kind) => {
@@ -81,17 +114,19 @@ impl Type {
                 Held::Many(item, count, names) => {
                     let at = made.place(item, *count)?;
                     for (index, name) in names.iter().enumerate() {
-                        parts.push((name.clone(), Spot::One(item.clone(), at + index * item.bytes())));
+                        parts.push(Slot {
+                            name: name.clone(),
+                            spot: Spot::One(item.clone(), at + index * item.bytes()),
+                        });
                     }
                     Spot::Many(item.clone(), at, *count, names.len())
                 }
             };
-            whole.push((field.name.clone(), spot));
+            whole.push(Slot { name: field.name.clone(), spot });
         }
         whole.append(&mut parts);
         made.bytes = made.bytes.next_multiple_of(made.align);
-        made.spots = whole.into();
-        Ok(made)
+        Ok(Counted::made(made, whole, &[]))
     }
 
     fn place(&mut self, item: &Item, count: usize) -> Result<usize, Fault> {
@@ -113,11 +148,21 @@ impl Type {
         self.bytes
     }
 
+    pub(crate) fn is_of_numbers(&self) -> bool {
+        self.values == 0 && self.bytes > 0
+    }
+}
+
+impl Counted<Type> {
+    fn slots(&self) -> &[Slot] {
+        Counted::parts(self)
+    }
+
     pub(crate) fn numbers(&self) -> Vec<(usize, Element)> {
         let mut found = Vec::new();
         let mut pending = vec![(self, 0)];
         while let Some((made_as, base)) = pending.pop() {
-            for (_, spot) in &made_as.spots[..made_as.fields] {
+            for Slot { spot, .. } in &made_as.slots()[..made_as.fields] {
                 let (item, at, count) = match spot {
                     Spot::One(item, at) => (item, *at, 1),
                     Spot::Many(item, at, count, _) => (item, *at, *count),
@@ -127,7 +172,7 @@ impl Type {
                     let place = base + at + index * item.bytes();
                     match item {
                         Item::Number(element) => found.push((place, *element)),
-                        Item::Record(inner) => pending.push((&**inner, place)),
+                        Item::Record(inner) => pending.push((inner, place)),
                         Item::Any => {}
                     }
                 }
@@ -136,13 +181,9 @@ impl Type {
         found
     }
 
-    pub(crate) fn is_of_numbers(&self) -> bool {
-        self.values == 0 && self.bytes > 0
-    }
-
     pub(crate) fn spot(&self, field: &Value) -> Option<&Spot> {
         let Value::Keyword(name) = field else { return None };
-        self.spots.iter().find(|(field, _)| field == name).map(|(_, spot)| spot)
+        self.slots().iter().find(|slot| slot.name == *name).map(|slot| &slot.spot)
     }
 
     fn written(&self, field: &Value, value: &Value, symbols: &mut Symbols) -> Result<Written, Fault> {
@@ -150,7 +191,7 @@ impl Type {
     }
 
     pub(crate) fn field_written(&self, field: usize, value: &Value, symbols: &mut Symbols) -> Result<Written, Fault> {
-        let (name, spot) = &self.spots[field];
+        let Slot { name, spot } = &self.slots()[field];
         spot.written(value, 0, symbols).map_err(|kind| in_field(kind, name))
     }
 
@@ -262,10 +303,10 @@ impl Written {
 
 impl Record {
     pub(crate) fn new(
-        made_as: &Rc<Type>,
+        made_as: &Counted<Type>,
         given: impl Iterator<Item = Value>,
         symbols: &mut Symbols,
-    ) -> Result<Self, Fault> {
+    ) -> Result<Counted<Self>, Fault> {
         let mut record = Self::empty(made_as);
         for (field, value) in given.enumerate() {
             record.write(made_as.field_written(field, &value, symbols)?);
@@ -273,42 +314,64 @@ impl Record {
         Ok(record)
     }
 
-    fn empty(made_as: &Rc<Type>) -> Self {
-        Self {
-            made_as: Rc::clone(made_as),
-            values: vec![Value::Empty; made_as.values].into(),
-            bytes: vec![0; made_as.bytes].into(),
-        }
+    fn empty(made_as: &Counted<Type>) -> Counted<Self> {
+        let values = iter::repeat_n(Value::Empty, made_as.values);
+        Counted::made(
+            Self { made_as: Counted::clone(made_as), bytes: Array::from(vec![0; made_as.bytes]) },
+            values,
+            &[],
+        )
     }
 
-    pub(crate) fn of_bytes(made_as: &Rc<Type>, bytes: &[u8]) -> Self {
-        Self { made_as: Rc::clone(made_as), values: Box::default(), bytes: bytes[..made_as.bytes].into() }
+    pub(crate) fn of_bytes(made_as: &Counted<Type>, bytes: &[u8]) -> Counted<Self> {
+        Counted::made(
+            Self { made_as: Counted::clone(made_as), bytes: Array::from(bytes[..made_as.bytes].to_vec()) },
+            [],
+            &[],
+        )
+    }
+
+    pub(crate) fn has(&self, field: &Value) -> bool {
+        self.made_as.spot(field).is_some()
+    }
+
+    pub(crate) fn is_a(&self, made_as: &Counted<Type>) -> bool {
+        self.made_as == *made_as
+    }
+}
+
+impl Counted<Record> {
+    pub(crate) fn values(&self) -> &[Value] {
+        Counted::parts(self)
     }
 
     pub(crate) fn write(&mut self, written: Written) {
+        Counted::unshare(self);
         match written {
-            Written::Value(at, value) => self.values[at] = value,
-            Written::Number(at, bytes, length) => put_number(&mut self.bytes[at..], bytes, length),
-            packed => packed.each(|at, bytes| self.bytes[at..at + bytes.len()].copy_from_slice(bytes)),
+            Written::Value(at, value) => Counted::parts_mut(self).expect(HELD)[at] = value,
+            Written::Number(at, bytes, length) => {
+                put_number(&mut Counted::get_mut(self).expect(HELD).bytes[at..], bytes, length);
+            }
+            packed => {
+                let into = &mut Counted::get_mut(self).expect(HELD).bytes;
+                packed.each(|at, bytes| into[at..at + bytes.len()].copy_from_slice(bytes));
+            }
         }
     }
 
     fn read(&self, spot: &Spot) -> Cow<'_, Value> {
         match spot {
-            Spot::Value(at, _) => Cow::Borrowed(&self.values[*at]),
+            Spot::Value(at, _) => Cow::Borrowed(&self.values()[*at]),
             Spot::One(item, at) => Cow::Owned(item.read(&self.bytes[*at..])),
             Spot::Many(item, at, count, _) => Cow::Owned(gathered(item, &self.bytes[*at..], *count)),
         }
     }
 
     pub(crate) fn clear(&mut self, field: &Value) {
-        if let Some(&Spot::Value(at, _)) = Rc::clone(&self.made_as).spot(field) {
-            self.values[at] = Value::Empty;
+        if let Some(&Spot::Value(at, _)) = Counted::clone(&self.made_as).spot(field) {
+            Counted::unshare(self);
+            Counted::parts_mut(self).expect(HELD)[at] = Value::Empty;
         }
-    }
-
-    pub(crate) fn has(&self, field: &Value) -> bool {
-        self.made_as.spot(field).is_some()
     }
 
     pub(crate) fn get(&self, field: &Value) -> Result<Value, Fault> {
@@ -325,29 +388,17 @@ impl Record {
     }
 
     pub(crate) fn entries(&self) -> impl DoubleEndedIterator<Item = (&Symbol, Cow<'_, Value>)> {
-        self.made_as.spots[..self.made_as.fields].iter().map(|(field, spot)| (field, self.read(spot)))
-    }
-
-    pub(crate) fn is_a(&self, made_as: &Rc<Type>) -> bool {
-        Rc::ptr_eq(&self.made_as, made_as) || self.made_as == *made_as
+        self.made_as.slots()[..self.made_as.fields].iter().map(|slot| (&slot.name, self.read(&slot.spot)))
     }
 
     pub(crate) fn is_alike(&self, other: &Self) -> bool {
-        self.is_a(&other.made_as) && self.bytes == other.bytes
-    }
-
-    pub(crate) fn release(&mut self, pending: &mut Vec<Pending>) {
-        for value in &mut self.values {
-            set_aside(mem::replace(value, Value::Empty), pending);
-        }
+        self.is_a(&other.made_as) && *self.bytes == *other.bytes
     }
 }
 
-impl Drop for Record {
-    fn drop(&mut self) {
-        if self.values.iter().any(Value::nests) {
-            dismantle(|pending| self.release(pending));
-        }
+pub(crate) fn release(values: &mut [Value], pending: &mut Vec<Pending>) {
+    for value in values {
+        set_aside(mem::replace(value, Value::Empty), pending);
     }
 }
 
@@ -365,91 +416,107 @@ pub(crate) enum Fallback {
     Made(Value),
 }
 
+#[repr(C)]
 pub(crate) struct Constructor {
-    base: Record,
-    open: Box<[bool]>,
+    base: Counted<Record>,
     required: bool,
 }
 
 #[derive(Clone)]
+#[repr(C)]
 pub(crate) struct Plan {
-    pub(crate) constructor: Rc<Constructor>,
-    writes: Box<[(usize, usize)]>,
+    pub(crate) constructor: Counted<Constructor>,
+    writes: Array<Write>,
+}
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Write {
+    argument: usize,
+    field: usize,
+}
+
+impl Heap for Constructor {
+    const KIND: Kind = Kind::Constructor;
+    type Part = bool;
 }
 
 impl Constructor {
     pub(crate) fn new(
-        made_as: &Rc<Type>,
+        made_as: &Counted<Type>,
         defaults: impl Iterator<Item = Option<Value>>,
         required: bool,
         symbols: &mut Symbols,
-    ) -> Self {
+    ) -> Counted<Self> {
         let mut base = Record::empty(made_as);
         let mut open = Vec::with_capacity(made_as.fields);
-        for ((_, spot), default) in made_as.spots[..made_as.fields].iter().zip(defaults) {
+        for (Slot { spot, .. }, default) in made_as.slots()[..made_as.fields].iter().zip(defaults) {
             let written = default.and_then(|default| spot.written(&default, 0, symbols).ok());
             open.push(written.is_none());
             if let Some(written) = written {
                 base.write(written);
             }
         }
-        Self { base, open: open.into(), required }
+        Counted::made(Self { base, required }, open, &[])
     }
+}
 
+impl Counted<Constructor> {
     pub(crate) fn zero(&self) -> Fallback {
-        match (self.required, self.open.contains(&true)) {
+        match (self.required, Counted::parts(self).contains(&true)) {
             (true, _) => Fallback::Required,
             (false, true) => Fallback::Computed,
             (false, false) => {
                 made(Made::Record);
-                Fallback::Made(Value::Record(Counted::new(self.base.clone())))
+                Fallback::Made(Value::Record(Counted::copy(&self.base)))
             }
         }
     }
 
     pub(crate) fn is(&self, other: &Self) -> bool {
         let (held, others) = (&self.base, &other.base);
-        Rc::ptr_eq(&held.made_as, &others.made_as)
-            && self.open == other.open
+        Counted::ptr_eq(&held.made_as, &others.made_as)
+            && Counted::parts(self) == Counted::parts(other)
             && self.required == other.required
-            && held.bytes == others.bytes
-            && held.values.iter().zip(&others.values).all(|(left, right)| identical(left, right))
+            && *held.bytes == *others.bytes
+            && held.values().iter().zip(others.values()).all(|(left, right)| identical(left, right))
     }
 
-    pub(crate) fn plan(self: &Rc<Self>, keywords: &[Symbol]) -> Option<Plan> {
-        let made_as = &self.base.made_as;
+    pub(crate) fn plan(&self, keywords: &[Symbol]) -> Option<Plan> {
+        let (made_as, open) = (&self.base.made_as, Counted::parts(self));
         let given = |name: &Symbol| keywords.iter().position(|keyword| keyword == name);
         let (mut groups, mut writes) = (Vec::new(), Vec::new());
         let mut part = made_as.fields;
-        for (field, (name, spot)) in made_as.spots[..made_as.fields].iter().enumerate() {
+        for (field, Slot { name, spot }) in made_as.slots()[..made_as.fields].iter().enumerate() {
             let &Spot::Many(_, _, _, count @ 1..) = spot else {
                 match given(name) {
-                    Some(argument) => writes.push((argument, field)),
-                    None if self.open[field] => return None,
+                    Some(argument) => writes.push(Write { argument, field }),
+                    None if open[field] => return None,
                     None => {}
                 }
                 continue;
             };
             let parts = part..part + count;
             part += count;
-            let found = parts.filter_map(|part| Some((given(&made_as.spots[part].0)?, part)));
-            let found: Vec<(usize, usize)> = found.collect();
+            let found =
+                parts.filter_map(|part| Some(Write { argument: given(&made_as.slots()[part].name)?, field: part }));
+            let found: Vec<Write> = found.collect();
             match given(name) {
-                Some(argument) if found.is_empty() => groups.push((argument, field)),
-                None if !self.open[field] || found.len() == count => groups.extend(found),
+                Some(argument) if found.is_empty() => groups.push(Write { argument, field }),
+                None if !open[field] || found.len() == count => groups.extend(found),
                 _ => return None,
             }
         }
         groups.append(&mut writes);
-        (groups.len() == keywords.len()).then(|| Plan { constructor: Rc::clone(self), writes: groups.into() })
+        (groups.len() == keywords.len()).then(|| Plan { constructor: Counted::clone(self), writes: groups.into() })
     }
 }
 
 impl Plan {
-    pub(crate) fn made(&self, arguments: &[Value], symbols: &mut Symbols) -> Result<Record, Fault> {
-        let mut record = self.constructor.base.clone();
-        for &(argument, spot) in &self.writes {
-            let written = record.made_as.field_written(spot, &arguments[argument], symbols)?;
+    pub(crate) fn made(&self, arguments: &[Value], symbols: &mut Symbols) -> Result<Counted<Record>, Fault> {
+        let mut record = Counted::copy(&self.constructor.base);
+        for &Write { argument, field } in &self.writes {
+            let written = record.made_as.field_written(field, &arguments[argument], symbols)?;
             record.write(written);
         }
         Ok(record)
@@ -464,7 +531,7 @@ pub(crate) fn gathered(item: &Item, bytes: &[u8], count: usize) -> Value {
     Value::vector(Vector::of_bytes(item, &bytes[..count * item.bytes()]))
 }
 
-pub(crate) fn inlined<'a>(value: &'a Value, made_as: &Rc<Type>) -> Result<&'a Counted<Record>, Fault> {
+pub(crate) fn inlined<'a>(value: &'a Value, made_as: &Counted<Type>) -> Result<&'a Counted<Record>, Fault> {
     match value {
         Value::Record(record) if record.is_a(made_as) => Ok(record),
         _ => Err(Fault::NotA(culprit(&made_as.name), culprit(value))),
@@ -488,11 +555,12 @@ pub(crate) fn put_field(
 ) -> Result<(), Fault> {
     if let Some(&Spot::One(Item::Number(element), at)) = record.made_as.spot(field) {
         let bytes = element.write(value)?;
-        put_number(&mut Counted::make_mut(record).bytes[at..], bytes, element.bytes());
+        Counted::unshare(record);
+        put_number(&mut Counted::get_mut(record).expect(HELD).bytes[at..], bytes, element.bytes());
         return Ok(());
     }
     let written = record.made_as.written(field, value, symbols)?;
-    Counted::make_mut(record).write(written);
+    record.write(written);
     Ok(())
 }
 
@@ -515,7 +583,6 @@ pub(crate) fn put_fields(record: &mut Counted<Record>, tables: &[Value], symbols
             put.push(record.made_as.written(field, value, symbols)?);
         }
     }
-    let record = Counted::make_mut(record);
     for written in put {
         record.write(written);
     }

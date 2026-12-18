@@ -11,6 +11,7 @@ use crate::value::{Symbol, Value};
 use crate::writing::data_of;
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Http {
     Text,
     Length,
@@ -20,6 +21,7 @@ pub(crate) enum Http {
 }
 
 #[derive(Default)]
+#[repr(C)]
 pub(crate) struct Lines {
     held: Buffer,
     ended: bool,

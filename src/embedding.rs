@@ -1,6 +1,6 @@
 #![expect(clippy::disallowed_methods, reason = "a host reads values outside a run")]
 
-use std::cell::Ref;
+use crate::layout::{Counted, Ref};
 use std::fmt::{self, Debug, Display, Formatter};
 use std::iter;
 use std::ops::{Bound, RangeBounds};
@@ -121,7 +121,7 @@ impl Interpreter {
         let values = iter::once(function).chain(arguments).map(|value| self.taken(value)).collect::<Result<_, _>>()?;
         self.begin();
         let code = Code::calling(values, self.symbols.core("call"), HOST_CALL);
-        let called = self.run(Rc::new(code)).map_err(|error| error.placed(&self.paths));
+        let called = self.run(Counted::new(code)).map_err(|error| error.placed(&self.paths));
         self.returned();
         called.map(|value| self.given(value))
     }

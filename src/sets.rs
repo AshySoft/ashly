@@ -1,6 +1,6 @@
 use crate::builtins::holds_all;
 use crate::error::Fault;
-use crate::layout::Counted;
+use crate::layout::{Counted, Maybe};
 use crate::made::Made;
 use crate::mappings::changed;
 use crate::printer::culprit;
@@ -14,7 +14,7 @@ pub(crate) fn of(value: &Value) -> Result<View<'_, Table>, Fault> {
 }
 
 pub(crate) fn made(mut set: Table) -> Value {
-    set.position = None;
+    set.position = Maybe::Nothing;
     Value::set(set)
 }
 

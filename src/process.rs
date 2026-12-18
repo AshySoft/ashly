@@ -1,4 +1,3 @@
-use std::cell::{RefCell, RefMut};
 use std::ffi::OsString;
 use std::fmt;
 use std::io;
@@ -14,7 +13,7 @@ use crate::calls::{self, Child, Pipe, Started};
 use crate::encodings::text;
 use crate::error::Fault;
 use crate::grants::Reach;
-use crate::layout::Counted;
+use crate::layout::{Counted, Heap, Kind, Lent, Maybe, RefMut, Words};
 use crate::made::{Made, made};
 use crate::outside::{named, path_of, shown};
 use crate::printer::culprit;
@@ -29,6 +28,7 @@ const POLL: Duration = Duration::from_millis(10);
 pub(crate) type Say<'a> = dyn FnMut(&str) -> Result<(), Fault> + 'a;
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Program {
     Run,
     Start,
@@ -51,13 +51,20 @@ impl Program {
     }
 }
 
+#[repr(C)]
 pub struct Process {
     id: u32,
-    program: String,
-    open: RefCell<Option<Running>>,
-    relay: RefCell<Option<Relay>>,
+    program: Words,
+    open: Lent<Option<Running>>,
+    relay: Lent<Maybe<Relay>>,
 }
 
+impl Heap for Process {
+    const KIND: Kind = Kind::Process;
+    type Part = ();
+}
+
+#[repr(C)]
 struct Running {
     child: Child,
     input: Input,
@@ -66,6 +73,7 @@ struct Running {
     source: Option<Counted<Process>>,
 }
 
+#[repr(u8)]
 enum Input {
     Open(Writer),
     Ending(Writer),
@@ -73,24 +81,28 @@ enum Input {
     Ended,
 }
 
+#[repr(C)]
 struct Writer {
     pipe: Pipe,
     owed: Buffer,
 }
 
+#[repr(u8)]
 enum Output {
     Unread(Pipe),
     Reading(Reader),
     Piped,
 }
 
+#[repr(C)]
 struct Reader {
-    pipe: Option<Pipe>,
+    pipe: Maybe<Pipe>,
     kept: Buffer,
 }
 
+#[repr(C)]
 struct Relay {
-    from: Option<Pipe>,
+    from: Maybe<Pipe>,
     into: Writer,
 }
 
@@ -102,7 +114,7 @@ enum Feed<'a> {
 
 impl fmt::Display for Process {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let closed = if self.open.try_borrow().is_ok_and(|open| open.is_none()) { "closed " } else { "" };
+        let closed = if self.open.try_borrow().is_some_and(|open| open.is_none()) { "closed " } else { "" };
         write!(f, "#[{closed}process {} {}]", self.id, self.program)
     }
 }
@@ -121,7 +133,7 @@ pub(crate) fn compute(
             let process = start(command, input, directory, environment, reach)?;
             let (status, output) = finished(&process, stop, say)?;
             if status != 0 {
-                return Err(Fault::ExitedWith(process.program.clone(), status));
+                return Err(Fault::ExitedWith(process.program.to_string(), status));
             }
             text(output)
         }
@@ -210,13 +222,14 @@ fn start(
         }
         (Feed::Source(source), into) => {
             *source.relay.borrow_mut() =
-                fed.zip(into).map(|(from, into)| Relay { from: Some(from), into: Writer::of(into) });
+                fed.zip(into).map(|(from, into)| Relay { from: Maybe::Just(from), into: Writer::of(into) }).into();
             (Input::Ended, Some(source))
         }
         (_, None) => unreachable!("a program fed by no process has an input of its own"),
     };
     let running = Running { child, input, output: Output::Unread(output), errors: Reader::of(errors), source };
-    Ok(Process { id: running.child.id(), program, open: RefCell::new(Some(running)), relay: RefCell::new(None) })
+    let (id, program) = (running.child.id(), Words::from(program));
+    Ok(Process { id, program, open: Lent::new(Some(running)), relay: Lent::new(Maybe::Nothing) })
 }
 
 fn words(command: &Value) -> Result<Vec<OsString>, Fault> {
@@ -298,21 +311,24 @@ fn round(
         iter::successors(running.source.clone(), |feeder| feeder.open.borrow().as_ref()?.source.clone()).collect();
     let mut fed: Vec<RefMut<'_, Running>> =
         feeders.iter().filter_map(|feeder| RefMut::filter_map(feeder.open.borrow_mut(), Option::as_mut).ok()).collect();
-    let mut relays: Vec<RefMut<'_, Option<Relay>>> =
+    let mut relays: Vec<RefMut<'_, Maybe<Relay>>> =
         iter::once(process).chain(feeders.iter().map(|feeder| &**feeder)).map(|each| each.relay.borrow_mut()).collect();
     let relaying = relays.iter().filter_map(|relay| {
-        let Relay { from, into } = relay.as_ref()?;
-        if into.owed.is_empty() { from.as_ref() } else { into.waiting() }
+        let Relay { from, into } = relay.get()?;
+        if into.owed.is_empty() { from.get() } else { into.waiting() }
     });
     let pipes: Vec<&Pipe> =
         running.pipes(reading).chain(fed.iter().flat_map(|feeder| feeder.pipes(false))).chain(relaying).collect();
     let waited = Pipe::wait(&pipes, within);
     let served = running.serve(reading);
     for relay in &mut relays {
-        relay.take_if(|Relay { from, into }| {
+        let ended = relay.get_mut().is_some_and(|Relay { from, into }| {
             let moved = if into.owed.is_empty() { read(from, &mut into.owed) } else { into.serve() };
-            moved.is_err() || (from.is_none() && into.owed.is_empty())
+            moved.is_err() || (from.get().is_none() && into.owed.is_empty())
         });
+        if ended {
+            relay.take();
+        }
     }
     running.errors.forward(say)?;
     for feeder in &mut fed {
@@ -331,8 +347,8 @@ fn finished(process: &Process, stop: &AtomicBool, say: &mut Say<'_>) -> Result<(
     let failed = |error| cannot_read(process, error);
     let mut pause = Duration::from_micros(100);
     let status = loop {
-        let drained =
-            running.errors.pipe.is_none() && running.output.reader().is_none_or(|reader| reader.pipe.is_none());
+        let drained = running.errors.pipe.get().is_none()
+            && running.output.reader().is_none_or(|reader| reader.pipe.get().is_none());
         if drained && let Some(status) = running.child.status().map_err(failed)? {
             break status;
         }
@@ -358,7 +374,7 @@ fn line(value: &Value, end: &Value, stop: &AtomicBool, say: &mut Say<'_>) -> Res
         if let Some(end) = reader.kept.line(usize::MAX, |_| true) {
             return text(unended(reader.kept.take(end)));
         }
-        if reader.pipe.is_none() {
+        if reader.pipe.get().is_none() {
             let rest = reader.kept.rest();
             return if rest.is_empty() { Ok(end.clone()) } else { text(rest) };
         }
@@ -385,10 +401,10 @@ fn write(value: &Value, data: &Value, stop: &AtomicBool, say: &mut Say<'_>) -> R
 impl Running {
     fn pipes(&self, reading: bool) -> impl Iterator<Item = &Pipe> {
         let output = match &self.output {
-            Output::Reading(reader) if reading => reader.pipe.as_ref(),
+            Output::Reading(reader) if reading => reader.pipe.get(),
             _ => None,
         };
-        self.input.writer().and_then(Writer::waiting).into_iter().chain(output).chain(self.errors.pipe.as_ref())
+        self.input.writer().and_then(Writer::waiting).into_iter().chain(output).chain(self.errors.pipe.get())
     }
 
     fn serve(&mut self, reading: bool) -> io::Result<()> {
@@ -480,7 +496,7 @@ impl Output {
 
 impl Reader {
     fn of(pipe: Pipe) -> Self {
-        Self { pipe: Some(pipe), kept: Buffer::new() }
+        Self { pipe: Maybe::Just(pipe), kept: Buffer::new() }
     }
 
     fn serve(&mut self) -> io::Result<()> {
@@ -488,17 +504,17 @@ impl Reader {
     }
 
     fn forward(&mut self, say: &mut Say<'_>) -> Result<(), Fault> {
-        let text = decoded(&mut self.kept, self.pipe.is_none());
+        let text = decoded(&mut self.kept, self.pipe.get().is_none());
         if text.is_empty() { Ok(()) } else { say(&text) }
     }
 }
 
-fn read(from: &mut Option<Pipe>, into: &mut Buffer) -> io::Result<()> {
-    let Some(pipe) = from else { return Ok(()) };
+fn read(from: &mut Maybe<Pipe>, into: &mut Buffer) -> io::Result<()> {
+    let Some(pipe) = from.get_mut() else { return Ok(()) };
     match pipe.read(into) {
-        Some(Ok(0)) => *from = None,
+        Some(Ok(0)) => *from = Maybe::Nothing,
         Some(Err(error)) => {
-            *from = None;
+            *from = Maybe::Nothing;
             return Err(error);
         }
         Some(Ok(_)) | None => {}

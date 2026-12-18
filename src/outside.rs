@@ -25,6 +25,7 @@ use crate::vector::{Element, Item, Vector};
 use crate::writing::{self, data_of, written};
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Read {
     Arguments,
     Place,

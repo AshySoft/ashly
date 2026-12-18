@@ -1,5 +1,6 @@
 use crate::builtins::equal;
 use crate::error::Fault;
+use crate::layout::Array;
 use crate::value::Value;
 use crate::writing::data_of;
 
@@ -10,6 +11,7 @@ pub(crate) enum Fail {
 }
 
 #[derive(Clone, Copy)]
+#[repr(C)]
 pub(crate) struct Place {
     pub(crate) line: u64,
     pub(crate) column: u64,
@@ -21,8 +23,9 @@ pub(crate) enum Next {
     Need,
 }
 
+#[repr(C)]
 pub(crate) struct Gathered {
-    buffer: Vec<u8>,
+    buffer: Array<u8>,
     at: usize,
     ended: bool,
     wanted: usize,
@@ -64,7 +67,7 @@ pub(crate) fn failed(fail: Fail, start: Place, bytes: &[u8], bad: fn(u64, u64) -
 
 impl Gathered {
     pub(crate) fn new() -> Self {
-        Self { buffer: Vec::new(), at: 0, ended: false, wanted: 0, place: Place::START }
+        Self { buffer: Array::new(), at: 0, ended: false, wanted: 0, place: Place::START }
     }
 
     pub(crate) fn next(
@@ -104,11 +107,12 @@ impl Gathered {
         let pieces = held.pieces();
         if self.at > 0 && self.at >= self.buffer.len() / 2 {
             self.place = self.place.after(&self.buffer[..self.at]);
-            self.buffer.drain(..self.at);
+            self.buffer.edit().drain(..self.at);
             self.at = 0;
         }
+        let mut buffer = self.buffer.edit();
         for piece in pieces {
-            self.buffer.extend_from_slice(piece);
+            buffer.extend_from_slice(piece);
         }
         Ok(())
     }

@@ -17,6 +17,7 @@ use rustix::process::{Pid, Signal, WaitOptions, kill_process, waitpid};
 use super::{File, environ, pipe, polled, terminated};
 use crate::buffer::Buffer;
 use crate::calls::{CHUNK, Program, Started};
+use crate::layout::Maybe;
 #[cfg(any(target_os = "netbsd", target_os = "openbsd"))]
 use forked::launched;
 #[cfg(not(any(target_os = "netbsd", target_os = "openbsd")))]
@@ -24,14 +25,15 @@ use spawned::launched;
 
 const NUL: &str = "nul byte found in provided data";
 
+#[repr(C)]
 pub(crate) struct Child {
     id: Pid,
-    status: Option<i64>,
+    status: Maybe<i64>,
 }
 
 impl Child {
     fn of(id: i32) -> Self {
-        Self { id: Pid::from_raw(id).expect("a started program has an id"), status: None }
+        Self { id: Pid::from_raw(id).expect("a started program has an id"), status: Maybe::Nothing }
     }
 
     pub(crate) fn id(&self) -> u32 {
@@ -43,25 +45,26 @@ impl Child {
     }
 
     fn waited(&mut self, options: WaitOptions) -> io::Result<Option<i64>> {
-        if self.status.is_none()
+        if self.status.get().is_none()
             && let Some((_, ended)) = retry_on_intr(|| waitpid(Some(self.id), options))?
         {
             let signal = || 128 + i64::from(ended.terminating_signal().unwrap_or(0));
-            self.status = Some(ended.exit_status().map_or_else(signal, i64::from));
+            self.status = Maybe::Just(ended.exit_status().map_or_else(signal, i64::from));
         }
-        Ok(self.status)
+        Ok(self.status.into())
     }
 }
 
 impl Drop for Child {
     fn drop(&mut self) {
-        if self.status.is_none() {
+        if self.status.get().is_none() {
             let _ = kill_process(self.id, Signal::KILL);
             let _ = self.waited(WaitOptions::empty());
         }
     }
 }
 
+#[repr(C)]
 pub(crate) struct Pipe {
     file: File,
     events: PollFlags,

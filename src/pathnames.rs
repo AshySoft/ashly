@@ -9,6 +9,7 @@ use crate::system::{self, SLASH, Unit};
 use crate::value::{Symbol, Value};
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Pathname {
     Join,
     Name,

@@ -3,12 +3,14 @@ use std::ops::Deref;
 
 use crate::builtins::equal;
 use crate::error::Fault;
+use crate::layout::Array;
 use crate::value::Value;
 use crate::writing::data_of;
 
 #[derive(Default)]
+#[repr(C)]
 pub struct Buffer {
-    bytes: Vec<u8>,
+    bytes: Array<u8>,
     passed: usize,
     searched: usize,
 }
@@ -24,18 +26,18 @@ impl Deref for Buffer {
 impl Buffer {
     #[must_use]
     pub const fn new() -> Self {
-        Self { bytes: Vec::new(), passed: 0, searched: 0 }
+        Self { bytes: Array::new(), passed: 0, searched: 0 }
     }
 
     fn room(&mut self) {
         if self.passed >= self.len() {
-            self.bytes.drain(..mem::take(&mut self.passed));
+            self.bytes.edit().drain(..mem::take(&mut self.passed));
         }
     }
 
     pub fn add(&mut self, piece: &[u8]) {
         self.room();
-        self.bytes.extend_from_slice(piece);
+        self.bytes.edit().extend_from_slice(piece);
     }
 
     pub(crate) fn feed(&mut self, chunk: &Value, end: &Value) -> Result<bool, Fault> {
@@ -51,9 +53,9 @@ impl Buffer {
     pub fn fill<E>(&mut self, most: usize, read: impl FnOnce(&mut [u8]) -> Result<usize, E>) -> Result<usize, E> {
         self.room();
         let start = self.bytes.len();
-        self.bytes.resize(start + most, 0);
+        self.bytes.edit().resize(start + most, 0);
         let read = read(&mut self.bytes[start..]);
-        self.bytes.truncate(start + read.as_ref().copied().unwrap_or_default());
+        self.bytes.edit().truncate(start + read.as_ref().copied().unwrap_or_default());
         read
     }
 
@@ -91,7 +93,8 @@ impl Buffer {
     }
 
     pub fn rest(&mut self) -> Vec<u8> {
-        let Self { mut bytes, passed, .. } = mem::take(self);
+        let Self { bytes, passed, .. } = mem::take(self);
+        let mut bytes = bytes.into_vec();
         bytes.drain(..passed);
         bytes
     }

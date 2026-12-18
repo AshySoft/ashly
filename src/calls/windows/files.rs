@@ -42,6 +42,7 @@ use crate::calls::{Kind, Opening, Stat};
 const EVERYONE: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 const ATTEMPTS: usize = 50;
 
+#[repr(transparent)]
 pub(crate) struct File(pub(super) Handle);
 
 #[derive(Clone, Copy)]

@@ -1,10 +1,9 @@
 use std::cmp::Ordering;
-use std::rc::Rc;
 
 use crate::builtins::{equal, type_of, written_type};
 use crate::code::Code;
 use crate::groups::Groups;
-use crate::layout::Counted;
+use crate::layout::{Array, Counted, Heap, Kind, Words};
 use crate::modules::USER;
 use crate::printer::{Culprit, culprit, listed as listing};
 use crate::stamps::Stamped;
@@ -17,33 +16,56 @@ const VECTORS: u64 = 32;
 pub(crate) const SITE_KINDS: usize = 4;
 
 #[derive(Clone)]
+#[repr(u8)]
 pub(crate) enum Wanted {
     Any,
     Named(Symbol),
     Equal(Value),
 }
 
-pub(crate) type Signature = Rc<[Wanted]>;
+#[repr(C)]
+pub(crate) struct Wants;
 
+pub(crate) type Signature = Counted<Wants>;
+
+#[repr(C)]
 pub(crate) struct Method {
     pub(crate) wanted: Signature,
-    pub(crate) module: Rc<str>,
+    pub(crate) module: Words,
     pub(crate) function: Counted<Function>,
 }
 
 #[derive(Default)]
+#[repr(C)]
 pub(crate) struct Methods {
     count: usize,
-    held: Vec<Method>,
-    specialized: Box<[usize]>,
-    known: Vec<(Box<[u64]>, Found)>,
+    held: Array<Method>,
+    specialized: Array<usize>,
+    known: Array<Known>,
     version: u64,
 }
 
+#[repr(C)]
+struct Known {
+    kinds: Array<u64>,
+    found: Found,
+}
+
+#[repr(u8)]
 enum Found {
     One(usize),
-    Ordered(Box<[usize]>),
-    Tied(Box<[usize]>),
+    Ordered(Array<usize>),
+    Tied(Array<usize>),
+}
+
+impl Heap for Methods {
+    const KIND: Kind = Kind::Methods;
+    type Part = ();
+}
+
+impl Heap for Wants {
+    const KIND: Kind = Kind::Signature;
+    type Part = Wanted;
 }
 
 pub(crate) enum Unfit {
@@ -114,7 +136,8 @@ impl Wanted {
     }
 }
 
-pub(crate) fn alike(wanted: &[Wanted], other: &[Wanted]) -> bool {
+pub(crate) fn alike(wanted: &Signature, other: &Signature) -> bool {
+    let (wanted, other) = (Counted::parts(wanted), Counted::parts(other));
     wanted.len() == other.len() && wanted.iter().zip(other).all(|(wanted, other)| wanted.is(other))
 }
 
@@ -135,17 +158,17 @@ impl Methods {
     }
 
     pub(crate) fn add(&mut self, method: Method, loaded: &[Signature]) -> Result<(), Clash> {
-        let count = method.wanted.len();
+        let count = Counted::parts(&method.wanted).len();
         if count != self.count {
             if self.held.iter().any(|held| !held.is_stale(&method.module, loaded)) {
                 return Err(Clash::Count(self.count));
             }
-            self.held.clear();
+            self.held.edit().clear();
             self.count = count;
         }
-        self.known.clear();
+        self.known.edit().clear();
         match self.held.iter_mut().find(|held| alike(&held.wanted, &method.wanted)) {
-            Some(held) if held.module != method.module => return Err(Clash::Twice),
+            Some(held) if *held.module != *method.module => return Err(Clash::Twice),
             Some(held) => *held = method,
             None => self.held.push(method),
         }
@@ -153,23 +176,24 @@ impl Methods {
         Ok(())
     }
 
-    pub(crate) fn runs(&self, code: &Rc<Code>) -> bool {
-        self.held.iter().any(|method| Rc::ptr_eq(&method.function.code, code))
+    pub(crate) fn runs(&self, code: &Counted<Code>) -> bool {
+        self.held.iter().any(|method| Counted::ptr_eq(&method.function.code, code))
     }
 
-    pub(crate) fn holds(&self, wanted: &[Wanted]) -> bool {
+    pub(crate) fn holds(&self, wanted: &Signature) -> bool {
         self.held.iter().any(|held| alike(&held.wanted, wanted))
     }
 
     pub(crate) fn keep(&mut self, module: &str, loaded: &[Signature]) -> bool {
-        self.held.retain(|held| !held.is_stale(module, loaded));
-        self.known.clear();
+        self.held.edit().retain(|held| !held.is_stale(module, loaded));
+        self.known.edit().clear();
         self.specialize();
         !self.held.is_empty()
     }
 
     fn specialize(&mut self) {
-        let specialized = |&at: &usize| self.held.iter().any(|held| !matches!(held.wanted[at], Wanted::Any));
+        let specialized =
+            |&at: &usize| self.held.iter().any(|held| !matches!(Counted::parts(&held.wanted)[at], Wanted::Any));
         self.specialized = (0..self.count).filter(specialized).collect();
     }
 
@@ -196,25 +220,25 @@ impl Methods {
         let Some(arguments) = arguments.get(..self.count) else { return Err(Unfit::Count) };
         if self.version != symbols.groups.version {
             self.version = symbols.groups.version;
-            self.known.clear();
+            self.known.edit().clear();
         }
-        let same = |(kinds, _): &(Box<[u64]>, Found)| {
-            kinds.iter().zip(&self.specialized).all(|(kind, &at)| *kind == kind_of(&arguments[at]))
+        let same = |known: &Known| {
+            known.kinds.iter().zip(&self.specialized).all(|(kind, &at)| *kind == kind_of(&arguments[at]))
         };
         let at = match self.known.iter().position(same) {
             Some(at) => at,
             None => self.learn(arguments, symbols)?,
         };
         let fits = |method: usize| -> Result<bool, Unfit> {
-            for (wanted, argument) in self.held[method].wanted.iter().zip(arguments) {
+            for (wanted, argument) in Counted::parts(&self.held[method].wanted).iter().zip(arguments) {
                 if !wanted.fits(argument)? {
                     return Ok(false);
                 }
             }
             Ok(true)
         };
-        let settled = matches!(self.known[at].1, Found::One(_));
-        let chosen = match &self.known[at].1 {
+        let settled = matches!(self.known[at].found, Found::One(_));
+        let chosen = match &self.known[at].found {
             Found::One(method) => *method,
             Found::Ordered(methods) => {
                 let mut found = None;
@@ -244,19 +268,20 @@ impl Methods {
 
     fn learn(&mut self, arguments: &[Value], symbols: &mut Symbols) -> Result<usize, Unfit> {
         let owns = types(arguments, symbols);
-        let fits =
-            |method: &Method| method.wanted.iter().zip(&owns).all(|(wanted, own)| wanted.may_fit(own, &symbols.groups));
+        let fits = |method: &Method| {
+            Counted::parts(&method.wanted).iter().zip(&owns).all(|(wanted, own)| wanted.may_fit(own, &symbols.groups))
+        };
         let fitting: Vec<usize> = (0..self.held.len()).filter(|&at| fits(&self.held[at])).collect();
-        let by_value = |&at: &usize| self.held[at].wanted.iter().any(|wanted| matches!(wanted, Wanted::Equal(_)));
+        let by_value = |&at: &usize| equals(&self.held[at]);
         let found = if fitting.iter().any(by_value) {
             self.ordered(fitting, &owns, &symbols.groups)
         } else {
             Found::One(self.closest(&fitting, &owns, symbols)?)
         };
         if self.known.len() == MOST_KNOWN {
-            self.known.clear();
+            self.known.edit().clear();
         }
-        self.known.push((self.specialized.iter().map(|&at| kind_of(&arguments[at])).collect(), found));
+        self.known.push(Known { kinds: self.specialized.iter().map(|&at| kind_of(&arguments[at])).collect(), found });
         Ok(self.known.len() - 1)
     }
 
@@ -267,7 +292,8 @@ impl Methods {
         owns: &[Symbol],
         groups: &Groups,
     ) -> Result<Ordering, (Symbol, Symbol)> {
-        let pairs = self.held[left].wanted.iter().zip(&self.held[right].wanted[..]).zip(owns);
+        let pairs =
+            Counted::parts(&self.held[left].wanted).iter().zip(Counted::parts(&self.held[right].wanted)).zip(owns);
         let mut compared = pairs.map(|((left, right), own)| left.closer(right, own, groups));
         compared.find(|found| !matches!(found, Ok(Ordering::Equal))).unwrap_or(Ok(Ordering::Equal))
     }
@@ -276,7 +302,7 @@ impl Methods {
         let compare = |left, right| self.compare(left, right, owns, groups);
         let tied = fitting.iter().any(|&one| fitting.iter().any(|&other| compare(one, other).is_err()));
         if tied {
-            return Found::Tied(fitting.into());
+            return Found::Tied(Array::from(fitting));
         }
         let mut ordered = Vec::with_capacity(fitting.len());
         while !fitting.is_empty() {
@@ -285,13 +311,13 @@ impl Methods {
                 .position(|&one| fitting.iter().all(|&other| !matches!(compare(other, one), Ok(Ordering::Greater))));
             let method = fitting.remove(closest.unwrap_or_default());
             ordered.push(method);
-            if !self.held[method].wanted.iter().any(|wanted| matches!(wanted, Wanted::Equal(_))) {
+            if !equals(&self.held[method]) {
                 break;
             }
         }
         match ordered[..] {
-            [one] if !self.held[one].wanted.iter().any(|wanted| matches!(wanted, Wanted::Equal(_))) => Found::One(one),
-            _ => Found::Ordered(ordered.into()),
+            [one] if !equals(&self.held[one]) => Found::One(one),
+            _ => Found::Ordered(Array::from(ordered)),
         }
     }
 
@@ -311,6 +337,10 @@ impl Methods {
         }
         Ok(best)
     }
+}
+
+fn equals(method: &Method) -> bool {
+    Counted::parts(&method.wanted).iter().any(|wanted| matches!(wanted, Wanted::Equal(_)))
 }
 
 fn types(arguments: &[Value], symbols: &mut Symbols) -> Vec<Symbol> {

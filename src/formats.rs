@@ -7,6 +7,7 @@ use crate::value::{Symbols, Value};
 use crate::yaml;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Format {
     Toml(Toml),
     Yaml(Yaml),
@@ -16,12 +17,14 @@ pub(crate) enum Format {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Binary {
     Read,
     Write,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Encoding {
     Base64Encode,
     Base64Decode,
@@ -30,12 +33,14 @@ pub(crate) enum Encoding {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Yaml {
     Parse,
     String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Toml {
     Parse,
     Dated,

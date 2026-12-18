@@ -1,7 +1,7 @@
 use crate::hash::HashMap;
 use crate::net::Handle;
 use crate::process::Process;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::{mem, ptr};
@@ -12,14 +12,14 @@ use crate::builtins::{Builtin, GROUPS, TYPES, WIDTHS};
 use crate::code::{Code, Env, Upvalue};
 use crate::error::{CORE_SOURCE, Position, home};
 use crate::groups::Groups;
-use crate::layout::Counted;
+use crate::layout::{Counted, Heap, Kind, Lent, Maybe};
 use crate::made::{Made, made};
 use crate::methods::Methods;
 use crate::modules::CORE;
 use crate::reader::DOTS;
-use crate::record::{Constructor, Record, Type};
+use crate::record::{self, Constructor, Record, Type};
 use crate::stamps::Stamped;
-use crate::table::Table;
+use crate::table::{Pair, Table};
 use crate::text::Text;
 use crate::vector::{ANY, ELEMENTS, Element, Item, Vector};
 use crate::walk::Place;
@@ -53,11 +53,11 @@ pub enum Value {
 #[repr(transparent)]
 pub struct Symbol(Counted<Name>);
 
+#[repr(C)]
 pub(crate) struct Name {
-    text: String,
     home: usize,
-    module: Rc<str>,
-    builtin: Cell<Option<Builtin>>,
+    builtin: Cell<Maybe<Builtin>>,
+    split: usize,
 }
 
 const GENSYM: usize = usize::MAX;
@@ -91,29 +91,55 @@ pub(crate) enum Spot {
 
 const _: () = assert!(size_of::<Cons>() == 48);
 
+impl Heap for BigInt {
+    const KIND: Kind = Kind::Big;
+    type Part = ();
+}
+
+impl Heap for Name {
+    const KIND: Kind = Kind::Symbol;
+    const BYTES: bool = true;
+    const TEXT: bool = true;
+    type Part = ();
+}
+
+impl Heap for Cons {
+    const KIND: Kind = Kind::Cons;
+    type Part = ();
+}
+
+impl Heap for Function {
+    const KIND: Kind = Kind::Function;
+    type Part = ();
+}
+
+#[repr(C)]
 pub struct Function {
-    pub(crate) code: Rc<Code>,
-    pub(crate) env: Option<Rc<Env>>,
+    pub(crate) code: Counted<Code>,
+    pub(crate) env: Option<Counted<Env>>,
     pub(crate) generator: bool,
     pub(crate) runs: Runs,
 }
 
+#[repr(u8)]
 pub(crate) enum Runs {
     Code,
-    Walk(RefCell<Place>),
+    Walk(Lent<Place>),
     Global(Global),
     Through(Counted<Function>),
 }
 
+#[repr(C)]
 pub(crate) struct Global {
     pub(crate) index: usize,
-    pub(crate) inside: RefCell<Inside>,
+    pub(crate) inside: Lent<Inside>,
 }
 
+#[repr(u8)]
 pub(crate) enum Inside {
     Nothing,
-    Code(Rc<Code>, Option<Rc<Env>>),
-    Methods(Box<Methods>),
+    Code(Counted<Code>, Option<Counted<Env>>),
+    Methods(Counted<Methods>),
     Builtin(Builtin),
 }
 
@@ -121,9 +147,9 @@ pub(crate) enum Inside {
 pub(crate) struct Symbols {
     tables: Vec<(Rc<str>, HashMap<String, Symbol>)>,
     keywords: HashMap<String, Symbol>,
-    types: HashMap<Symbol, Rc<Type>>,
-    constructors: HashMap<Symbol, Rc<Constructor>>,
-    makers: HashMap<Symbol, Rc<Constructor>>,
+    types: HashMap<Symbol, Counted<Type>>,
+    constructors: HashMap<Symbol, Counted<Constructor>>,
+    makers: HashMap<Symbol, Counted<Constructor>>,
     cores: Vec<Symbol>,
     vectors: Vec<(Symbol, Value)>,
     records: HashMap<Symbol, Symbol>,
@@ -134,8 +160,8 @@ pub(crate) struct Symbols {
 pub(crate) enum Pending {
     Cons(Counted<Cons>),
     Function(Counted<Function>),
-    Code(Rc<Code>),
-    Env(Rc<Env>),
+    Code(Counted<Code>),
+    Env(Counted<Env>),
     Table(Counted<Stamped<Table>>),
     Record(Counted<Record>),
     Vector(Counted<Stamped<Vector>>),
@@ -369,11 +395,12 @@ impl Float32 {
 
 impl Symbol {
     pub(crate) fn fresh(name: &str) -> Self {
-        Self::made(name, GENSYM, Rc::from(""), None)
+        Self::made(name, GENSYM, "", None)
     }
 
-    fn made(text: &str, home: usize, module: Rc<str>, builtin: Option<Builtin>) -> Self {
-        Self(Counted::new(Name { text: text.to_owned(), home, module, builtin: Cell::new(builtin) }))
+    fn made(text: &str, home: usize, module: &str, builtin: Option<Builtin>) -> Self {
+        let name = Name { home, builtin: Cell::new(builtin.into()), split: text.len() };
+        Self(Counted::made(name, [], [text, module].concat().as_bytes()))
     }
 
     pub(crate) fn is_interned(&self) -> bool {
@@ -389,23 +416,23 @@ impl Symbol {
     }
 
     pub(crate) fn is_core_named(&self, name: &str) -> bool {
-        self.is_core() && self.0.text == name
+        self.is_core() && self.name() == name
     }
 
     pub(crate) fn module(&self) -> &str {
-        &self.0.module
+        &Counted::spelling(&self.0)[self.0.split..]
     }
 
     pub fn name(&self) -> &str {
-        &self.0.text
+        &Counted::spelling(&self.0)[..self.0.split]
     }
 
     pub(crate) fn builtin(&self) -> Option<Builtin> {
-        self.0.builtin.get()
+        self.0.builtin.get().into()
     }
 
     pub(crate) fn host(&self, builtin: Builtin) {
-        self.0.builtin.set(Some(builtin));
+        self.0.builtin.set(Maybe::Just(builtin));
     }
 
     pub(crate) fn address(&self) -> u64 {
@@ -457,8 +484,8 @@ impl Cons {
 
 impl Function {
     pub(crate) fn object(name: Symbol, index: usize) -> Self {
-        let inside = RefCell::new(name.builtin().map_or(Inside::Nothing, Inside::Builtin));
-        let code = Rc::new(Code { name: Some(name), ..Code::default() });
+        let inside = Lent::new(name.builtin().map_or(Inside::Nothing, Inside::Builtin));
+        let code = Counted::new(Code { name: Some(name), ..Code::default() });
         Self { code, env: None, generator: false, runs: Runs::Global(Global { index, inside }) }
     }
 
@@ -474,10 +501,10 @@ impl Function {
     }
 
     fn release(&mut self, pending: &mut Vec<Pending>) {
-        if let Some(mut env) = self.env.take().and_then(Rc::into_inner) {
-            env.release(pending);
+        if let Some(env) = self.env.take() {
+            release_env(env, pending);
         }
-        if Rc::strong_count(&self.code) == 1 {
+        if Counted::count(&self.code) == 1 {
             pending.push(Pending::Code(mem::take(&mut self.code)));
         }
         match &mut self.runs {
@@ -497,18 +524,16 @@ impl Function {
     }
 }
 
-impl Env {
-    fn release(&mut self, pending: &mut Vec<Pending>) {
-        for upvalue in self.upvalues.drain(..) {
-            match upvalue {
-                Upvalue::Cell(cell) => {
-                    if let Some(cell) = Counted::into_inner(cell) {
-                        set_aside(cell.into_inner(), pending);
-                    }
+fn release_env(env: Counted<Env>, pending: &mut Vec<Pending>) {
+    for upvalue in Counted::into_parts(env).into_iter().flat_map(|(_, upvalues)| upvalues) {
+        match upvalue {
+            Upvalue::Cell(cell) => {
+                if let Some(cell) = Counted::into_inner(cell) {
+                    set_aside(cell.into_inner(), pending);
                 }
-                Upvalue::Group(env) => pending.push(Pending::Env(env)),
-                Upvalue::Tag(_) => {}
             }
+            Upvalue::Group(env) => pending.push(Pending::Env(env)),
+            Upvalue::Tag(_) => {}
         }
     }
 }
@@ -526,8 +551,8 @@ impl Drop for Function {
     #[inline]
     fn drop(&mut self) {
         if matches!(self.runs, Runs::Walk(_) | Runs::Global(_))
-            || Rc::strong_count(&self.code) == 1
-            || self.env.as_ref().is_some_and(|env| Rc::strong_count(env) == 1)
+            || Counted::count(&self.code) == 1
+            || self.env.as_ref().is_some_and(|env| Counted::count(env) == 1)
         {
             dismantle(|pending| self.release(pending));
         }
@@ -543,10 +568,14 @@ pub(crate) fn dismantle(release: impl FnOnce(&mut Vec<Pending>)) {
             Pending::Function(function) => {
                 last(Counted::into_inner(function), |function| function.release(&mut pending));
             }
-            Pending::Code(code) => last(Rc::into_inner(code), |code| code.release(&mut pending)),
-            Pending::Env(env) => last(Rc::into_inner(env), |env| env.release(&mut pending)),
+            Pending::Code(code) => last(Counted::into_inner(code), |code| code.release(&mut pending)),
+            Pending::Env(env) => release_env(env, &mut pending),
             Pending::Table(table) => last(Counted::into_inner(table), |table| table.release(&mut pending)),
-            Pending::Record(record) => last(Counted::into_inner(record), |record| record.release(&mut pending)),
+            Pending::Record(mut record) => {
+                if let Some(values) = Counted::parts_mut(&mut record) {
+                    record::release(values, &mut pending);
+                }
+            }
             Pending::Vector(vector) => last(Counted::into_inner(vector), |vector| vector.release(&mut pending)),
         }
     }
@@ -558,7 +587,7 @@ fn last<T>(owned: Option<T>, release: impl FnOnce(&mut T)) {
     }
 }
 
-pub(crate) fn set_aside_pair((key, value): &mut (Value, Value), pending: &mut Vec<Pending>) {
+pub(crate) fn set_aside_pair(Pair { key, value }: &mut Pair, pending: &mut Vec<Pending>) {
     if let Value::Comma(_) | Value::CommaAt(_) = key {
         set_aside(mem::replace(key, Value::Empty), pending);
     }
@@ -587,7 +616,7 @@ impl Symbols {
             return interned.clone();
         }
         let builtin = if home == CORE_HOME { Builtin::named(name) } else { Builtin::standard(module, name) };
-        let interned = Symbol::made(name, home, Rc::clone(module), builtin);
+        let interned = Symbol::made(name, home, module, builtin);
         table.insert(name.to_owned(), interned.clone());
         interned
     }
@@ -600,7 +629,7 @@ impl Symbols {
         if let Some(interned) = self.keywords.get(name) {
             return interned.clone();
         }
-        let interned = Symbol::made(name, KEYWORD, Rc::from(""), None);
+        let interned = Symbol::made(name, KEYWORD, "", None);
         self.keywords.insert(name.to_owned(), interned.clone());
         interned
     }
@@ -680,44 +709,47 @@ impl Symbols {
         put
     }
 
-    pub(crate) fn define(&mut self, made_as: Type) -> Rc<Type> {
+    pub(crate) fn define(&mut self, made_as: Counted<Type>) -> Counted<Type> {
         self.groups.remove(&made_as.name);
         if let Some(known) = self.types.get(&made_as.name)
-            && **known == made_as
+            && *known == made_as
         {
-            return Rc::clone(known);
+            return Counted::clone(known);
         }
-        let made_as = Rc::new(made_as);
-        self.types.insert(made_as.name.clone(), Rc::clone(&made_as));
+        self.types.insert(made_as.name.clone(), Counted::clone(&made_as));
         made_as
     }
 
-    pub(crate) fn construct(&mut self, name: &Symbol, maker: &Symbol, constructor: Constructor) -> Rc<Constructor> {
+    pub(crate) fn construct(
+        &mut self,
+        name: &Symbol,
+        maker: &Symbol,
+        constructor: Counted<Constructor>,
+    ) -> Counted<Constructor> {
         let constructor = match self.constructors.get(name) {
-            Some(known) if known.is(&constructor) => Rc::clone(known),
+            Some(known) if known.is(&constructor) => Counted::clone(known),
             _ => {
-                let constructor = Rc::new(constructor);
-                self.constructors.insert(name.clone(), Rc::clone(&constructor));
+                self.constructors.insert(name.clone(), Counted::clone(&constructor));
                 constructor
             }
         };
-        self.makers.insert(maker.clone(), Rc::clone(&constructor));
+        self.makers.insert(maker.clone(), Counted::clone(&constructor));
         constructor
     }
 
-    pub(crate) fn constructor(&self, name: &Symbol) -> Option<&Rc<Constructor>> {
+    pub(crate) fn constructor(&self, name: &Symbol) -> Option<&Counted<Constructor>> {
         self.constructors.get(name)
     }
 
-    pub(crate) fn maker(&self, name: &Symbol) -> Option<&Rc<Constructor>> {
+    pub(crate) fn maker(&self, name: &Symbol) -> Option<&Counted<Constructor>> {
         self.makers.get(name)
     }
 
-    pub(crate) fn record_types(&self) -> impl Iterator<Item = &Rc<Type>> {
+    pub(crate) fn record_types(&self) -> impl Iterator<Item = &Counted<Type>> {
         self.types.values()
     }
 
-    pub(crate) fn type_named(&self, name: &Symbol) -> Option<&Rc<Type>> {
+    pub(crate) fn type_named(&self, name: &Symbol) -> Option<&Counted<Type>> {
         self.types.get(name)
     }
 

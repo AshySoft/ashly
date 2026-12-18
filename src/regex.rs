@@ -1,4 +1,4 @@
-use std::cell::Ref;
+use crate::layout::Ref;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -14,6 +14,7 @@ const KEPT: usize = 64;
 const BACKTRACK_LIMIT: usize = 10_000_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
 pub(crate) enum Scan {
     Find,
     FindAll,

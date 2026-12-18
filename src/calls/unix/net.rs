@@ -21,6 +21,7 @@ const QUIETLY: SendFlags = SendFlags::NOSIGNAL;
 #[cfg(target_os = "macos")]
 const QUIETLY: SendFlags = SendFlags::empty();
 
+#[repr(transparent)]
 pub(crate) struct Socket(OwnedFd);
 
 fn addressed(address: SocketAddrAny) -> Option<SocketAddr> {

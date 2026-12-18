@@ -13,6 +13,7 @@ use crate::value::{Float, Symbol, Value};
 const SCALE: usize = 1075;
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Domain {
     Every,
     Unit,

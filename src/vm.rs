@@ -1,7 +1,5 @@
 use std::borrow::Cow;
-use std::cell::RefCell;
 use std::fmt::Write as _;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{iter, mem};
 
@@ -10,13 +8,14 @@ use crate::builtins::{
 };
 use crate::change::computed;
 use crate::code::{
-    Access, Code, Env, Holder, Make, MethodCode, Op, Role, Row, Side, Slot, Slow, Tail, Update, Upvalue, Within,
+    Access, Block, Called, Case, Cell, Code, Cold, Env, Holder, Lend, Local, Make, Members, MethodCode, Op, Path, Role,
+    Row, Side, Slot, Slow, Tail, Update, Upvalue, Within,
 };
 use crate::error::{self, Data, Error, ErrorKind, Fault, HOST_CALL, Position, TOP_LEVEL, framed, home, located};
-use crate::layout::{Counted, List};
+use crate::layout::{Counted, List, Words};
 use crate::made::{self, Made, made};
 use crate::mappings;
-use crate::methods::{Clash, Method, Unfit};
+use crate::methods::{Clash, Method, Methods, Unfit};
 use crate::modules;
 use crate::numbers::{Precision, folded, is_integer, reckoned, step, widened};
 use crate::path::{self, along};
@@ -65,8 +64,8 @@ pub(crate) struct Machine {
 
 #[derive(Default)]
 pub(crate) struct Frame {
-    pub(crate) code: Rc<Code>,
-    pub(crate) env: Option<Rc<Env>>,
+    pub(crate) code: Counted<Code>,
+    pub(crate) env: Option<Counted<Env>>,
     pub(crate) pc: usize,
     pub(crate) base: usize,
     pub(crate) cells: usize,
@@ -74,7 +73,7 @@ pub(crate) struct Frame {
 }
 
 pub(crate) struct Catch {
-    pub(crate) tag: Option<Rc<Symbol>>,
+    pub(crate) tag: Option<Counted<Symbol>>,
     pub(crate) region: Option<Box<Region>>,
     pub(crate) mark: Mark,
 }
@@ -104,7 +103,7 @@ pub(crate) struct Region {
 pub(crate) enum Pending {
     Value,
     Error(Error),
-    Return(Rc<Symbol>, Value),
+    Return(Counted<Symbol>, Value),
     Leave(usize, Leaving),
 }
 
@@ -122,7 +121,7 @@ pub(crate) struct Kept {
 }
 
 pub(crate) enum Resume {
-    Enter(Rc<Code>, Option<Rc<Env>>, usize, bool),
+    Enter(Counted<Code>, Option<Counted<Env>>, usize, bool),
     At(usize),
     Call { global: usize, count: usize, tail: bool, sited: bool },
 }
@@ -175,20 +174,20 @@ impl Carried {
 }
 
 pub(crate) enum Target {
-    Code(Rc<Code>, Option<Rc<Env>>),
+    Code(Counted<Code>, Option<Counted<Env>>),
     Builtin(Builtin, Symbol),
     Methods(usize),
 }
 
 enum Quick {
-    Code(Rc<Code>, Option<Rc<Env>>),
+    Code(Counted<Code>, Option<Counted<Env>>),
     Builtin(Builtin),
     Walk(Counted<Function>),
 }
 
 impl Frame {
     #[inline]
-    fn suspend(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, base: usize, cells: usize) -> Self {
+    fn suspend(&mut self, code: Counted<Code>, env: Option<Counted<Env>>, base: usize, cells: usize) -> Self {
         Self {
             code: mem::replace(&mut self.code, code),
             env: mem::replace(&mut self.env, env),
@@ -211,26 +210,26 @@ impl Frame {
     }
 
     fn captured(&self, index: usize) -> &Upvalue {
-        &self.env.as_ref().expect("code that reads captures has them").upvalues[index]
+        &Counted::parts(self.env.as_ref().expect("code that reads captures has them"))[index]
     }
 }
 
 impl Upvalue {
-    fn cell(&self) -> &Counted<RefCell<Value>> {
+    fn cell(&self) -> &Counted<Cell> {
         match self {
             Self::Cell(cell) => cell,
             _ => unreachable!("a variable is captured as its cell"),
         }
     }
 
-    fn group(&self) -> &Rc<Env> {
+    fn group(&self) -> &Counted<Env> {
         match self {
             Self::Group(env) => env,
             _ => unreachable!("a local function is captured as its group"),
         }
     }
 
-    fn tag(&self) -> &Rc<Symbol> {
+    fn tag(&self) -> &Counted<Symbol> {
         match self {
             Self::Tag(tag) => tag,
             _ => unreachable!("a block is captured as its tag"),
@@ -474,7 +473,7 @@ impl Machine {
     }
 
     #[inline]
-    fn reuse(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize) {
+    fn reuse(&mut self, code: Counted<Code>, env: Option<Counted<Env>>, count: usize) {
         let (to, from) = (self.current.base, self.stack.len() - count);
         for index in 0..count {
             self.stack.swap(to + index, from + index);
@@ -493,19 +492,21 @@ impl Machine {
     fn upvalue(&self, access: Access) -> Upvalue {
         match access {
             Access::Cell(cell) => self.cell(cell).clone(),
-            Access::Own => Upvalue::Group(Rc::clone(self.current.env.as_ref().expect("a local function has a group"))),
+            Access::Own => {
+                Upvalue::Group(Counted::clone(self.current.env.as_ref().expect("a local function has a group")))
+            }
             Access::Captured(index) => self.current.captured(index).clone(),
         }
     }
 
-    fn capture(&self, members: Option<Rc<[Rc<Code>]>>, captures: &[Access]) -> Rc<Env> {
-        Rc::new(Env { members, upvalues: captures.iter().map(|&access| self.upvalue(access)).collect() })
+    fn capture(&self, members: Option<Counted<Members>>, captures: &[Access]) -> Counted<Env> {
+        Counted::made(Env { members }, captures.iter().map(|&access| self.upvalue(access)), &[])
     }
 
-    fn closed(&self, function: usize) -> (Rc<Code>, Option<Rc<Env>>) {
+    fn closed(&self, function: usize) -> (Counted<Code>, Option<Counted<Env>>) {
         let nested = &self.current.code.functions[function];
         let env = (!nested.captures.is_empty()).then(|| self.capture(None, &nested.captures));
-        (Rc::clone(&nested.code), env)
+        (Counted::clone(&nested.code), env)
     }
 
     fn closure(&self, function: usize) -> Counted<Function> {
@@ -514,14 +515,14 @@ impl Machine {
         Counted::new(Function { code, env, generator: false, runs: Runs::Code })
     }
 
-    fn member(&self, group: Access, member: usize) -> (Rc<Code>, Rc<Env>) {
-        let env = Rc::clone(self.upvalue(group).group());
+    fn member(&self, group: Access, member: usize) -> (Counted<Code>, Counted<Env>) {
+        let env = Counted::clone(self.upvalue(group).group());
         let members = env.members.as_ref().expect("a group has its members");
-        (Rc::clone(&members[member]), env)
+        (Counted::clone(&Counted::parts(members)[member]), env)
     }
 
     #[inline(never)]
-    fn open(&mut self, tag: Option<Rc<Symbol>>, region: Option<Box<Region>>, target: usize) {
+    fn open(&mut self, tag: Option<Counted<Symbol>>, region: Option<Box<Region>>, target: usize) {
         let (waiting, stack, builders, windows) =
             (self.waiting.len(), self.stack.len(), self.builders.len(), self.windows.len());
         let mark = Mark { target, waiting, stack, builders, windows, opened: self.opened.len() };
@@ -634,7 +635,7 @@ impl Machine {
 }
 
 impl Interpreter {
-    pub(crate) fn run(&mut self, code: Rc<Code>) -> Result<Value, Error> {
+    pub(crate) fn run(&mut self, code: Counted<Code>) -> Result<Value, Error> {
         let _watching = stepping::Watching::new(&self.stop);
         self.machine.cells.resize(code.cells, None);
         let ground = self.machine.stack.ground;
@@ -762,7 +763,7 @@ impl Interpreter {
     ) -> Result<Value, Error> {
         let values = iter::once(Value::Function(Counted::clone(function))).chain(arguments.iter().copied().cloned());
         let name = self.symbols.core("call");
-        self.run(Rc::new(Code::calling(values.collect(), name, at)))
+        self.run(Counted::new(Code::calling(values.collect(), name, at)))
     }
 
     pub(crate) fn fail(&self, kind: Fault) -> Error {
@@ -851,8 +852,8 @@ impl Interpreter {
             if let Some(value) = self.finished.take() {
                 return Ok(value);
             }
-            let code = Rc::clone(&self.machine.current.code);
-            let (ops, constants) = (code.ops.as_slice(), code.constants.as_slice());
+            let code = Counted::clone(&self.machine.current.code);
+            let (ops, constants) = (&code.ops[..], &code.constants[..]);
             let (base, mut pc) = (self.machine.current.base, self.machine.current.pc);
             let mut frame = self.machine.stack.window(base);
             loop {
@@ -1137,7 +1138,7 @@ impl Interpreter {
                         self.cold(cold as usize, &code, base)?;
                         let Some(resumed) = self.resumed(&code, base) else { break };
                         if resumed < pc
-                            && !matches!(code.cold[cold as usize].0, Slow::Redo(_))
+                            && !matches!(code.cold[cold as usize].slow, Slow::Redo(_))
                             && due(&mut self.machine.ticks)
                             && let Err(fault) = self.checkpoint()
                         {
@@ -1151,9 +1152,9 @@ impl Interpreter {
         }
     }
 
-    fn resumed(&self, code: &Rc<Code>, base: usize) -> Option<usize> {
+    fn resumed(&self, code: &Counted<Code>, base: usize) -> Option<usize> {
         let current = &self.machine.current;
-        let same = self.finished.is_none() && current.base == base && Rc::ptr_eq(&current.code, code);
+        let same = self.finished.is_none() && current.base == base && Counted::ptr_eq(&current.code, code);
         same.then_some(current.pc)
     }
 
@@ -1169,7 +1170,7 @@ impl Interpreter {
         };
         let inside = object.global().inside.borrow();
         if let Inside::Code(code, env) = &*inside {
-            let (code, env) = (Rc::clone(code), env.clone());
+            let (code, env) = (Counted::clone(code), env.clone());
             drop(inside);
             return self.enter(code, env, count, tail);
         }
@@ -1212,7 +1213,7 @@ impl Interpreter {
     #[inline]
     fn held(&self, global: &Global) -> Option<Target> {
         match &*global.inside.borrow() {
-            Inside::Code(code, env) => Some(Target::Code(Rc::clone(code), env.clone())),
+            Inside::Code(code, env) => Some(Target::Code(Counted::clone(code), env.clone())),
             Inside::Methods(_) => Some(Target::Methods(global.index)),
             Inside::Builtin(builtin) => Some(Target::Builtin(*builtin, self.operators.names[global.index].clone())),
             Inside::Nothing => None,
@@ -1223,12 +1224,12 @@ impl Interpreter {
         match &function.runs {
             Runs::Global(global) => self.held(global).ok_or_else(|| self.undefined_function(global.index)),
             Runs::Through(function) => self.target(function),
-            Runs::Code | Runs::Walk(_) => Ok(Target::Code(Rc::clone(&function.code), function.env.clone())),
+            Runs::Code | Runs::Walk(_) => Ok(Target::Code(Counted::clone(&function.code), function.env.clone())),
         }
     }
 
     #[inline]
-    fn call_local(&mut self, (group, member): (Access, usize), count: usize, tail: bool) -> Result<(), Error> {
+    fn call_local(&mut self, Local { group, member }: Local, count: usize, tail: bool) -> Result<(), Error> {
         let (code, env) = self.machine.member(group, member);
         self.enter(code, Some(env), count, tail)
     }
@@ -1252,7 +1253,7 @@ impl Interpreter {
             self.machine.walked(&function);
             return Ok(());
         }
-        let (code, env) = (Rc::clone(&function.code), function.env.clone());
+        let (code, env) = (Counted::clone(&function.code), function.env.clone());
         drop(self.machine.extract(start));
         self.enter(code, env, count - 1, tail)
     }
@@ -1349,7 +1350,7 @@ impl Interpreter {
             return Ok(Some(kind.value(result)));
         }
         if is_integer(left) && is_integer(right) {
-            let name = &self.machine.current.code.builtins[side.builtin as usize].1;
+            let name = &self.machine.current.code.builtins[side.builtin as usize].name;
             let value = step(operator, left, right, name).map_err(|kind| self.fail(kind))?;
             self.consume(base, side, &operands);
             return Ok(Some(value));
@@ -1416,10 +1417,16 @@ impl Interpreter {
 
     #[cold]
     #[inline(never)]
-    fn checked(&mut self, code: &Rc<Code>, env: Option<&Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
+    fn checked(
+        &mut self,
+        code: &Counted<Code>,
+        env: Option<&Counted<Env>>,
+        count: usize,
+        tail: bool,
+    ) -> Result<(), Error> {
         let Err(fault) = self.checkpoint() else { return Ok(()) };
         if matches!(fault, Fault::Stopped) && self.debugging.is_some() {
-            self.machine.resume = Some(Resume::Enter(Rc::clone(code), env.cloned(), count, tail));
+            self.machine.resume = Some(Resume::Enter(Counted::clone(code), env.cloned(), count, tail));
         }
         Err(self.fail(fault))
     }
@@ -1481,8 +1488,8 @@ impl Interpreter {
     }
 
     fn cold(&mut self, cold: usize, code: &Code, base: usize) -> Result<(), Error> {
-        let (op, top) = code.cold[cold];
-        if let Some(top) = top {
+        let Cold { slow: op, depth } = code.cold[cold];
+        if let Some(&top) = depth.get() {
             self.machine.stack.top = base + top;
         }
         let m = &mut self.machine;
@@ -1645,12 +1652,12 @@ impl Interpreter {
             Slow::MakeCell { slot, cell } => {
                 let slot = m.current.base + slot;
                 let value = mem::replace(&mut m.stack[slot], Value::Empty);
-                m.make(cell, Upvalue::Cell(Counted::new(RefCell::new(value))));
+                m.make(cell, Upvalue::Cell(Counted::new(Cell::new(value))));
             }
             Slow::Case(table) => {
                 let key = m.pop();
                 let mut values = code.cases[table].iter();
-                let Some((_, target)) = values.find(|(value, _)| equal_atoms(value, &key)) else {
+                let Some(Case { target, .. }) = values.find(|case| equal_atoms(&case.value, &key)) else {
                     return Err(self.fail(Fault::NoCase(culprit(&key))));
                 };
                 m.current.pc = *target;
@@ -1692,7 +1699,7 @@ impl Interpreter {
                 m.stack.push(Value::Function(function));
             }
             Slow::Member(callee) => {
-                let (group, member) = code.callees[callee];
+                let Local { group, member } = code.callees[callee];
                 let (code, env) = m.member(group, member);
                 made(Made::Fn);
                 m.stack.push(Value::Function(Counted::new(Function {
@@ -1704,7 +1711,7 @@ impl Interpreter {
             }
             Slow::Group { group, cell } => {
                 let group = &code.groups[group];
-                let env = m.capture(Some(Rc::clone(&group.members)), &group.captures);
+                let env = m.capture(Some(Counted::clone(&group.members)), &group.captures);
                 m.make(cell, Upvalue::Group(env));
             }
             Slow::DefineConst(global) => self.globals.values[global] = Some(m.pop()),
@@ -1721,9 +1728,9 @@ impl Interpreter {
             }
             Slow::DefineMethod(method) => self.define_method(&code.methods[method])?,
             Slow::Catch { block, target } => {
-                let (name, cell) = &code.blocks[block];
-                let tag = Rc::new(name.clone());
-                m.make(*cell, Upvalue::Tag(Rc::clone(&tag)));
+                let Block { name, cell } = &code.blocks[block];
+                let tag = Counted::new(name.clone());
+                m.make(*cell, Upvalue::Tag(Counted::clone(&tag)));
                 m.open(Some(tag), None, target);
             }
             Slow::Try(target) => self.open_try(target)?,
@@ -1759,7 +1766,7 @@ impl Interpreter {
             Slow::Make { make, count, tail } => self.make(&code.makes[make], count, tail)?,
             Slow::Path(path) => {
                 let (key, base) = (m.pop(), m.pop());
-                let (rest, places) = &code.paths[path];
+                let Path { keys: rest, places } = &code.paths[path];
                 match along(&base, iter::once(&key).chain(rest)) {
                     Ok(value) => m.stack.push(value),
                     Err((step, kind)) => return Err(self.fail_at(kind, places[step])),
@@ -1770,7 +1777,7 @@ impl Interpreter {
                 match Record::new(&code.types[made_as], given, &mut self.symbols) {
                     Ok(record) => {
                         made(Made::Record);
-                        m.stack.push(Value::Record(Counted::new(record)));
+                        m.stack.push(Value::Record(record));
                     }
                     Err(kind) => return Err(self.fail_binding(kind, true)),
                 }
@@ -1781,8 +1788,8 @@ impl Interpreter {
     }
 
     fn build(&mut self, built: usize, code: &Code, base: usize) -> Result<(), Error> {
-        let (op, top) = code.cold[built];
-        if let Some(top) = top {
+        let Cold { slow: op, depth } = code.cold[built];
+        if let Some(&top) = depth.get() {
             self.machine.stack.top = base + top;
         }
         let m = &mut self.machine;
@@ -1844,8 +1851,8 @@ impl Interpreter {
     }
 
     fn bind(&mut self, bound: usize, code: &Code, base: usize) -> Result<usize, Error> {
-        let (op, top) = code.cold[bound];
-        if let Some(top) = top {
+        let Cold { slow: op, depth } = code.cold[bound];
+        if let Some(&top) = depth.get() {
             self.machine.stack.top = base + top;
         }
         let m = &mut self.machine;
@@ -1915,17 +1922,17 @@ impl Interpreter {
     fn throw(&mut self, access: Access) -> Result<(), Error> {
         let m = &mut self.machine;
         let value = m.pop();
-        let tag = Rc::clone(m.upvalue(access).tag());
+        let tag = Counted::clone(m.upvalue(access).tag());
         self.thrown(tag, value)
     }
 
-    fn thrown(&mut self, tag: Rc<Symbol>, value: Value) -> Result<(), Error> {
+    fn thrown(&mut self, tag: Counted<Symbol>, value: Value) -> Result<(), Error> {
         if self.machine.profiling {
             self.profile_frame();
         }
         let m = &mut self.machine;
         let Some(index) =
-            m.catches.iter().rposition(|catch| catch.tag.as_ref().is_some_and(|open| Rc::ptr_eq(open, &tag)))
+            m.catches.iter().rposition(|catch| catch.tag.as_ref().is_some_and(|open| Counted::ptr_eq(open, &tag)))
         else {
             return Err(self.fail(Fault::BlockExited(culprit(&*tag))));
         };
@@ -2053,7 +2060,7 @@ impl Interpreter {
     fn builtin(&mut self, builtin: usize, count: usize) -> Result<(), Error> {
         let m = &mut self.machine;
         let start = m.stack.len() - count;
-        let (builtin, name) = &m.current.code.builtins[builtin];
+        let Called { builtin, name } = &m.current.code.builtins[builtin];
         let builtin = *builtin;
         let name = name.clone();
         match self.computing(builtin, &name, start) {
@@ -2119,13 +2126,13 @@ impl Interpreter {
         self.lend(code.sides[pc - 1].builtin as usize, usize::from(count), &code.lent[lent as usize], base)
     }
 
-    fn lend(&mut self, builtin: usize, count: usize, lent: &[(usize, usize)], base: usize) -> Result<(), Error> {
+    fn lend(&mut self, builtin: usize, count: usize, lent: &[Lend], base: usize) -> Result<(), Error> {
         let start = self.machine.stack.len() - count;
-        let (builtin, name) = self.machine.current.code.builtins[builtin].clone();
+        let Called { builtin, name } = self.machine.current.code.builtins[builtin].clone();
         let computed = self.computing(builtin, &name, start);
         let m = &mut self.machine;
-        for &(index, home) in lent {
-            m.stack.slots.swap(start + index, base + home);
+        for &Lend { argument, home } in lent {
+            m.stack.slots.swap(start + argument, base + home);
         }
         match computed {
             Ok(value) => {
@@ -2161,12 +2168,12 @@ impl Interpreter {
         let target = self.reached(*global);
         let start = self.machine.stack.len() - count;
         if let Some(Target::Code(code, _)) = &target
-            && code.constructor.as_ref().is_some_and(|known| Rc::ptr_eq(known, &plan.constructor))
+            && code.constructor.as_ref().is_some_and(|known| Counted::ptr_eq(known, &plan.constructor))
         {
             let made = plan.made(&self.machine.stack[start..], &mut self.symbols).map_err(|kind| self.fail(kind))?;
             self.machine.cut(start);
             made::made(Made::Record);
-            self.machine.stack.push(Value::Record(Counted::new(made)));
+            self.machine.stack.push(Value::Record(made));
             return Ok(());
         }
         let m = &mut self.machine;
@@ -2183,6 +2190,7 @@ impl Interpreter {
         let object = self.operators.values[global].as_ref().expect("a function with methods is defined");
         let mut inside = object.global().inside.borrow_mut();
         let Inside::Methods(methods) = &mut *inside else { unreachable!("only a function with methods chooses one") };
+        let methods = Counted::get_mut(methods).expect("one function holds its methods");
         let start = self.machine.stack.len() - count;
         let version = (self.symbols.groups.version, self.dispatch);
         let current = &self.machine.current;
@@ -2191,13 +2199,13 @@ impl Interpreter {
         if let Some(function) =
             site.and_then(|site| site.borrow().chosen(version, |kinds| methods.sits(kinds, arguments)))
         {
-            let (code, env) = (Rc::clone(&function.code), function.env.clone());
+            let (code, env) = (Counted::clone(&function.code), function.env.clone());
             drop((function, inside));
             return self.enter(code, env, count, tail);
         }
         match methods.choose(arguments, &mut self.symbols) {
             Ok((function, settled)) => {
-                let (code, env) = (Rc::clone(&function.code), function.env.clone());
+                let (code, env) = (Counted::clone(&function.code), function.env.clone());
                 if settled && let Some(site) = site {
                     let function = Counted::clone(function);
                     if let Some(kinds) = methods.kinds(arguments) {
@@ -2228,12 +2236,13 @@ impl Interpreter {
         let name = &self.operators.names[*global];
         self.macros.remove(name);
         let loaded = module.methods.get(name).map_or(&[][..], Vec::as_slice);
-        let method = Method { wanted: Rc::clone(wanted), module: Rc::clone(&module.name), function };
+        let method = Method { wanted: Counted::clone(wanted), module: Words::from(&*module.name), function };
         let mut inside = object.global().inside.borrow_mut();
         if !matches!(*inside, Inside::Methods(_)) {
-            *inside = Inside::Methods(Box::default());
+            *inside = Inside::Methods(Counted::new(Methods::default()));
         }
         let Inside::Methods(methods) = &mut *inside else { unreachable!("methods were made") };
+        let methods = Counted::get_mut(methods).expect("one function holds its methods");
         match methods.add(method, loaded) {
             Ok(()) => Ok(()),
             Err(clash) => {
@@ -2271,8 +2280,8 @@ impl Interpreter {
     #[inline]
     pub(crate) fn enter(
         &mut self,
-        code: Rc<Code>,
-        env: Option<Rc<Env>>,
+        code: Counted<Code>,
+        env: Option<Counted<Env>>,
         count: usize,
         tail: bool,
     ) -> Result<(), Error> {
@@ -2295,7 +2304,13 @@ impl Interpreter {
         Ok(())
     }
 
-    fn enter_fully(&mut self, code: Rc<Code>, env: Option<Rc<Env>>, count: usize, tail: bool) -> Result<(), Error> {
+    fn enter_fully(
+        &mut self,
+        code: Counted<Code>,
+        env: Option<Counted<Env>>,
+        count: usize,
+        tail: bool,
+    ) -> Result<(), Error> {
         if !accepts(code.required, code.more, count) {
             let called = code.name.as_ref().map_or_else(|| culprit(code.called()), culprit);
             return Err(self.fail(unfit(&code, Fault::ArgumentCount(called))));
@@ -2321,7 +2336,7 @@ impl Interpreter {
     }
 
     #[inline(never)]
-    fn watch(&mut self, code: &Rc<Code>, count: usize, tail: bool) {
+    fn watch(&mut self, code: &Counted<Code>, count: usize, tail: bool) {
         if self.machine.profiling {
             self.profile_frame();
         }
@@ -2351,7 +2366,7 @@ impl Interpreter {
         if let Runs::Through(_) = function.runs {
             return self.enter_global(&function, 1, false);
         }
-        self.enter(Rc::clone(&function.code), function.env.clone(), 1, false)
+        self.enter(Counted::clone(&function.code), function.env.clone(), 1, false)
     }
 
     #[inline(never)]
@@ -2376,7 +2391,7 @@ impl Interpreter {
                 Ok(())
             }
             Runs::Global(_) | Runs::Through(_) => self.enter_global(&function, 1, false),
-            Runs::Code => self.enter(Rc::clone(&function.code), function.env.clone(), 1, false),
+            Runs::Code => self.enter(Counted::clone(&function.code), function.env.clone(), 1, false),
         }
     }
 
@@ -2400,7 +2415,7 @@ impl Interpreter {
         }
     }
 
-    fn dispatch(&mut self, (builtin, name): &(Builtin, Symbol), count: usize, tail: bool) -> Result<(), Error> {
+    fn dispatch(&mut self, Called { builtin, name }: &Called, count: usize, tail: bool) -> Result<(), Error> {
         let start = self.machine.stack.len() - count;
         if matches!(builtin, Builtin::Call)
             && let Some(quick) = self.quickly(start)
@@ -2412,7 +2427,7 @@ impl Interpreter {
                     self.machine.walked(&function);
                     Ok(())
                 }
-                (Quick::Walk(function), _) => self.enter(Rc::clone(&function.code), None, count - 1, tail),
+                (Quick::Walk(function), _) => self.enter(Counted::clone(&function.code), None, count - 1, tail),
                 (Quick::Builtin(builtin), Value::Symbol(name)) => {
                     self.enter_target(Target::Builtin(builtin, name), count - 1, tail)
                 }
@@ -2444,7 +2459,7 @@ impl Interpreter {
     fn quickly(&self, start: usize) -> Option<Quick> {
         let global = match self.machine.stack.get(start)? {
             Value::Function(function) => match &function.runs {
-                Runs::Code => return Some(Quick::Code(Rc::clone(&function.code), function.env.clone())),
+                Runs::Code => return Some(Quick::Code(Counted::clone(&function.code), function.env.clone())),
                 Runs::Walk(_) => return Some(Quick::Walk(Counted::clone(function))),
                 Runs::Global(global) => global,
                 Runs::Through(function) => function.global(),
@@ -2456,7 +2471,7 @@ impl Interpreter {
             _ => return None,
         };
         match &*global.inside.borrow() {
-            Inside::Code(code, env) => Some(Quick::Code(Rc::clone(code), env.clone())),
+            Inside::Code(code, env) => Some(Quick::Code(Counted::clone(code), env.clone())),
             Inside::Builtin(builtin) if !builtin.calls() => Some(Quick::Builtin(*builtin)),
             Inside::Builtin(_) | Inside::Methods(_) | Inside::Nothing => None,
         }
@@ -2478,7 +2493,7 @@ impl Interpreter {
         }
         let Some(function) = self.macros.get(operator) else { return Ok(()) };
         let arguments = stepping::items(&cell.rest).owned().map_err(|stopped| self.fail(stopped.into()))?;
-        let (code, env, count) = (Rc::clone(&function.code), function.env.clone(), arguments.len());
+        let (code, env, count) = (Counted::clone(&function.code), function.env.clone(), arguments.len());
         self.machine.stack.truncate(start);
         self.machine.stack.extend(arguments);
         self.enter(code, env, count, tail)
@@ -2558,7 +2573,7 @@ fn keyed<const N: usize>(pairs: [(&Value, Value); N]) -> Value {
 }
 
 pub(crate) fn function_named(code: &Code) -> Cow<'_, str> {
-    match (&code.name, &code.within) {
+    match (&code.name, code.within.get()) {
         (Some(name), _) => Cow::Borrowed(name.name()),
         (None, Some(Within::Global(name) | Within::Local(name))) => Cow::Owned(format!("fn in {}", name.name())),
         (None, None) => Cow::Borrowed("fn"),

@@ -14,6 +14,7 @@ use crate::calls::{Kind, Opening, Stat};
 
 const DIRECTORY: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
 
+#[repr(transparent)]
 pub(crate) struct File(pub(super) OwnedFd);
 
 #[derive(Clone, Copy)]

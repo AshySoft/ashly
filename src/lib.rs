@@ -87,6 +87,7 @@ pub use error::{Error, ErrorKind, Frame, Position};
 pub use grants::Grants;
 pub use host::{Entered, Origin, Signatures};
 pub use inspect::{Inspection, Line, Opens, Part};
+pub use layout::Ref;
 pub use lint::Warning;
 pub use modules::{BUILTIN_MODULES, core_text, shown_module};
 pub use outline::top_level_forms;
@@ -103,7 +104,6 @@ use std::cell::RefCell;
 use std::ffi::OsString;
 use std::fmt::{self, Debug, Formatter};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::{iter, mem};
@@ -490,7 +490,7 @@ impl Interpreter {
         last.ok_or_else(|| Fault::NoForms.at(Position::start(source)))
     }
 
-    pub(crate) fn compile(&mut self, node: &Node) -> Rc<Code> {
+    pub(crate) fn compile(&mut self, node: &Node) -> Counted<Code> {
         let code = Compiler::top_level(self, node);
         if let Some(disassembly) = &mut self.disassembly {
             let names = Names { globals: &self.globals.names, operators: &self.operators.names, paths: &self.paths };

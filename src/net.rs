@@ -1,8 +1,8 @@
-use std::cell::{Cell, RefCell, RefMut};
+use std::cell::Cell;
 use std::fmt;
 use std::io;
 use std::mem;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use crate::calls::{Socket, Working, elapsed, resolve, uptime};
 use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
 use crate::grants::Reach;
-use crate::layout::Counted;
+use crate::layout::{Counted, Heap, Kind, Lent, Maybe, RefMut};
 use crate::made::{Made, made};
 use crate::numbers::whole;
 use crate::printer::culprit;
@@ -37,6 +37,7 @@ const LONGEST: usize = 16_384 + 2_048;
 const GOODBYE: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub(crate) enum Net {
     Close,
     Connect,
@@ -75,6 +76,7 @@ pub(crate) enum Net {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 enum Holds {
     Socket,
     Listener,
@@ -83,18 +85,51 @@ enum Holds {
     Reader,
 }
 
+#[repr(C)]
 pub struct Handle {
     holds: Holds,
-    host: Option<String>,
-    label: Option<String>,
-    within: Cell<Option<Duration>>,
+    named: Named,
+    within: Cell<Maybe<Span>>,
     framing: Cell<Framing>,
-    local: Option<SocketAddr>,
-    peer: Option<SocketAddr>,
-    open: RefCell<Option<Open>>,
+    local: Maybe<Address>,
+    peer: Maybe<Address>,
+    open: Lent<Maybe<Open>>,
 }
 
 #[derive(Clone, Copy)]
+#[repr(C)]
+struct Span {
+    seconds: u64,
+    nanos: u32,
+}
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Address {
+    ip: [u8; 16],
+    port: u16,
+    six: bool,
+    flow: u32,
+    scope: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum Named {
+    Nothing,
+    Host,
+    Label,
+}
+
+impl Heap for Handle {
+    const KIND: Kind = Kind::Handle;
+    const BYTES: bool = true;
+    const TEXT: bool = true;
+    type Part = ();
+}
+
+#[derive(Clone, Copy)]
+#[repr(u8)]
 enum Framing {
     Close,
     Length(u64),
@@ -157,6 +192,7 @@ impl<'a> Wait<'a> {
     }
 }
 
+#[repr(u8)]
 enum Open {
     Socket(Connection),
     Listener(Socket),
@@ -165,12 +201,14 @@ enum Open {
     Reader(Reader),
 }
 
+#[repr(C)]
 struct Connection {
     stream: Socket,
     kept: Buffer,
     secured: Option<Secured>,
 }
 
+#[repr(C)]
 struct Secured {
     session: Value,
     received: Buffer,
@@ -179,6 +217,7 @@ struct Secured {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 enum Stage {
     Starting,
     Open,
@@ -215,26 +254,74 @@ impl Net {
     }
 }
 
+impl From<Duration> for Span {
+    fn from(span: Duration) -> Self {
+        Self { seconds: span.as_secs(), nanos: span.subsec_nanos() }
+    }
+}
+
+impl From<Span> for Duration {
+    fn from(span: Span) -> Self {
+        Self::new(span.seconds, span.nanos)
+    }
+}
+
+impl From<SocketAddr> for Address {
+    fn from(address: SocketAddr) -> Self {
+        match address {
+            SocketAddr::V4(address) => {
+                let mut ip = [0; 16];
+                ip[..4].copy_from_slice(&address.ip().octets());
+                Self { ip, port: address.port(), six: false, flow: 0, scope: 0 }
+            }
+            SocketAddr::V6(address) => {
+                let (ip, port, flow, scope) =
+                    (address.ip().octets(), address.port(), address.flowinfo(), address.scope_id());
+                Self { ip, port, six: true, flow, scope }
+            }
+        }
+    }
+}
+
+impl From<Address> for SocketAddr {
+    fn from(Address { ip, port, six, flow, scope }: Address) -> Self {
+        if six {
+            Self::V6(SocketAddrV6::new(Ipv6Addr::from(ip), port, flow, scope))
+        } else {
+            Self::V4(SocketAddrV4::new(Ipv4Addr::new(ip[0], ip[1], ip[2], ip[3]), port))
+        }
+    }
+}
+
 impl Handle {
     fn made(holds: Holds, local: Option<SocketAddr>, peer: Option<SocketAddr>, open: Open) -> Self {
-        let (within, framing) = (Cell::new(None), Cell::new(Framing::Close));
-        Self { holds, host: None, label: None, within, framing, local, peer, open: RefCell::new(Some(open)) }
+        let (within, framing) = (Cell::new(Maybe::Nothing), Cell::new(Framing::Close));
+        let [local, peer] = [local, peer].map(|address| address.map(Address::from).into());
+        let (named, open) = (Named::Nothing, Lent::new(Maybe::Just(open)));
+        Self { holds, named, within, framing, local, peer, open }
     }
 
-    pub(crate) fn reader(label: String, reader: Reader) -> Value {
-        let made = Self::made(Holds::Reader, None, None, Open::Reader(reader));
-        Self { label: Some(label), ..made }.value()
+    pub(crate) fn reader(label: &str, reader: Reader) -> Value {
+        Self::made(Holds::Reader, None, None, Open::Reader(reader)).named(Named::Label, label)
     }
 
     fn limit(&self, within: Duration) -> io::Result<()> {
-        self.within.set(Some(within));
-        if let Some(Open::Socket(connection)) = &*self.open.borrow() {
+        self.within.set(Maybe::Just(within.into()));
+        if let Maybe::Just(Open::Socket(connection)) = &*self.open.borrow() {
             connection.limit(within)?;
         }
         Ok(())
     }
 
+    fn addresses(&self) -> [Option<SocketAddr>; 2] {
+        [self.local, self.peer].map(|address| address.get().copied().map(SocketAddr::from))
+    }
+
     fn value(self) -> Value {
+        self.named(Named::Nothing, "")
+    }
+
+    fn named(self, named: Named, name: &str) -> Value {
         made(match self.holds {
             Holds::Socket => Made::Socket,
             Holds::Listener => Made::Listener,
@@ -242,7 +329,7 @@ impl Handle {
             Holds::Websocket => Made::Websocket,
             Holds::Reader => Made::Reader,
         });
-        Value::Handle(Counted::new(self))
+        Value::Handle(Counted::made(Self { named, ..self }, [], name.as_bytes()))
     }
 
     pub(crate) fn kind_code(&self) -> u64 {
@@ -266,17 +353,24 @@ impl Handle {
     }
 }
 
-impl fmt::Display for Handle {
+impl Counted<Handle> {
+    fn host(&self) -> Option<&str> {
+        (self.named == Named::Host).then(|| Self::spelling(self))
+    }
+}
+
+impl fmt::Display for Counted<Handle> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let closed = if self.open.try_borrow().is_ok_and(|open| open.is_none()) { "closed " } else { "" };
+        let closed = if self.open.try_borrow().is_some_and(|open| open.get().is_none()) { "closed " } else { "" };
         write!(f, "#[{closed}{}", self.type_name())?;
-        if let Some(label) = &self.label {
-            write!(f, " {label}")?;
+        if self.named == Named::Label {
+            write!(f, " {}", Self::spelling(self))?;
         }
-        if let Some(local) = self.local {
+        let [local, peer] = self.addresses();
+        if let Some(local) = local {
             write!(f, " {local}")?;
         }
-        if let Some(peer) = self.peer {
+        if let Some(peer) = peer {
             write!(f, " to {peer}")?;
         }
         f.write_str("]")
@@ -313,8 +407,8 @@ pub(crate) fn compute(
             send(udp, data, (&host_of(host)?, port_of(port)?), stop, reach).map(|()| data.clone())
         }
         (Net::Receive, [udp, count]) => receive(udp, count, symbols, stop),
-        (Net::Local, [handle]) => address(held(handle)?.0.local, symbols),
-        (Net::Peer, [socket]) => address(opened(socket, Some(Holds::Socket))?.0.peer, symbols),
+        (Net::Local, [handle]) => address(held(handle)?.0.addresses()[0], symbols),
+        (Net::Peer, [socket]) => address(opened(socket, Some(Holds::Socket))?.0.addresses()[1], symbols),
         (Net::Lookup, [host]) => lookup(&host_of(host)?, &Wait::of(stop, None), reach),
         (Net::Secure, [socket]) => secure(socket),
         (Net::Secured, [socket]) => {
@@ -353,14 +447,14 @@ fn place(host: &str, port: u16) -> String {
     if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
-fn handle_of(value: &Value) -> Result<&Handle, Fault> {
+fn handle_of(value: &Value) -> Result<&Counted<Handle>, Fault> {
     match value {
         Value::Handle(handle) => Ok(handle),
         other => Err(Fault::NotA(culprit(":socket, :listener, :udp or :websocket"), culprit(other))),
     }
 }
 
-fn opened(value: &Value, wanted: Option<Holds>) -> Result<(&Handle, RefMut<'_, Option<Open>>), Fault> {
+fn opened(value: &Value, wanted: Option<Holds>) -> Result<(&Counted<Handle>, RefMut<'_, Maybe<Open>>), Fault> {
     let handle = match (value, wanted) {
         (Value::Handle(handle), None) => handle,
         (Value::Handle(handle), Some(wanted)) if handle.holds == wanted => handle,
@@ -372,13 +466,13 @@ fn opened(value: &Value, wanted: Option<Holds>) -> Result<(&Handle, RefMut<'_, O
         (other, None) => return handle_of(other).map(|_| unreachable!("a handle is opened above")),
     };
     let open = handle.open.borrow_mut();
-    if open.is_none() && wanted.is_some() {
+    if open.get().is_none() && wanted.is_some() {
         return Err(Fault::Closed(culprit(value)));
     }
     Ok((handle, open))
 }
 
-fn held(value: &Value) -> Result<(&Handle, RefMut<'_, Option<Open>>), Fault> {
+fn held(value: &Value) -> Result<(&Counted<Handle>, RefMut<'_, Maybe<Open>>), Fault> {
     opened(value, Some(handle_of(value)?.holds))
 }
 
@@ -387,7 +481,7 @@ pub(crate) fn reading<T>(value: &Value, read: impl FnOnce(&mut Reader) -> T) -> 
         Err(Fault::Closed(_)) => return Ok(None),
         opened => opened?,
     };
-    let Some(Open::Reader(reader)) = &mut *open else { unreachable!("a reader holds what it reads") };
+    let Maybe::Just(Open::Reader(reader)) = &mut *open else { unreachable!("a reader holds what it reads") };
     Ok(Some(read(reader)))
 }
 
@@ -441,12 +535,11 @@ fn connect(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Valu
     let target = host.to_owned();
     let deadline = wait.within.and_then(|within| wait.started.checked_add(within));
     let connected = waited(wait, move || joined(&target, port, deadline))?.and_then(socket);
-    let mut connected = connected.map_err(failed(format!("cannot connect to {}", place(host, port))))?;
-    connected.host = Some(host.to_owned());
+    let connected = connected.map_err(failed(format!("cannot connect to {}", place(host, port))))?;
     if let Some(within) = wait.within {
         connected.limit(within).map_err(failed(format!("cannot connect to {}", place(host, port))))?;
     }
-    Ok(connected.value())
+    Ok(connected.named(Named::Host, host))
 }
 
 fn joined(host: &str, port: u16, deadline: Option<Duration>) -> io::Result<Socket> {
@@ -496,7 +589,7 @@ fn listen(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value
 
 fn accept(value: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
     let (_, open) = opened(value, Some(Holds::Listener))?;
-    let Some(Open::Listener(listener)) = &*open else { unreachable!("a listener holds a listener") };
+    let Maybe::Just(Open::Listener(listener)) = &*open else { unreachable!("a listener holds a listener") };
     let cannot = || failed(format!("cannot accept on {}", culprit(value)));
     loop {
         match listener.accept() {
@@ -704,7 +797,7 @@ impl Open {
     }
 }
 
-fn cannot(value: &Value, handle: &Handle, open: &Open, reads: bool) -> String {
+fn cannot(value: &Value, handle: &Counted<Handle>, open: &Open, reads: bool) -> String {
     let what = match open {
         Open::Socket(Connection { secured: Some(Secured { stage: Stage::Starting, .. }), .. }) => {
             return unstarted(handle);
@@ -724,12 +817,13 @@ fn connected(
     (value, holds, reads): (&Value, Holds, bool),
     started: &Value,
     stop: &AtomicBool,
-    work: impl FnOnce(&Handle, &mut Open, &Wait<'_>) -> Done<Value>,
+    work: impl FnOnce(&Counted<Handle>, &mut Open, &Wait<'_>) -> Done<Value>,
 ) -> Result<Value, Fault> {
     let (handle, mut open) = opened(value, Some(holds))?;
     let started = Duration::from_nanos(u64::try_from(whole(started)?).unwrap_or_default());
-    let wait = Wait { stop, within: handle.within.get(), started: origin() + started };
-    let open = open.as_mut().expect("an open socket");
+    let within = Option::<Span>::from(handle.within.get()).map(Duration::from);
+    let wait = Wait { stop, within, started: origin() + started };
+    let open = open.get_mut().expect("an open socket");
     let (what, error) = match work(handle, open, &wait) {
         Ok(done) => return Ok(done),
         Err(Broken::Record) => return Ok(value.clone()),
@@ -738,7 +832,7 @@ fn connected(
         Err(Broken::Past(part)) => {
             let what = match open {
                 Open::Websocket(_) => cannot(value, handle, open, reads),
-                _ if handle.host.is_some() => "not an HTTP response".to_owned(),
+                _ if handle.host().is_some() => "not an HTTP response".to_owned(),
                 _ => "not an HTTP request".to_owned(),
             };
             (what, io::Error::new(io::ErrorKind::InvalidData, format!("{part} past 65,536 bytes")))
@@ -751,7 +845,7 @@ fn received(
     value: &Value,
     started: &Value,
     stop: &AtomicBool,
-    read: impl FnOnce(&Handle, &mut Connection, &Wait<'_>) -> Done<Value>,
+    read: impl FnOnce(&Counted<Handle>, &mut Connection, &Wait<'_>) -> Done<Value>,
 ) -> Result<Value, Fault> {
     connected((value, Holds::Socket, true), started, stop, |handle, open, wait| read(handle, open.connection(), wait))
 }
@@ -811,8 +905,10 @@ fn write(value: &Value, holds: Holds, data: &Value, started: &Value, stop: &Atom
 fn close(value: &Value) -> Result<Value, Fault> {
     let (_, mut open) = opened(value, None)?;
     let goodbye = match &mut *open {
-        Some(Open::Socket(connection)) => connection.part().then(Vec::new),
-        Some(Open::Websocket(websocket)) => websocket.connection.part().then(|| websocket.goodbye()).transpose()?,
+        Maybe::Just(Open::Socket(connection)) => connection.part().then(Vec::new),
+        Maybe::Just(Open::Websocket(websocket)) => {
+            websocket.connection.part().then(|| websocket.goodbye()).transpose()?
+        }
         _ => None,
     };
     let Some(goodbye) = goodbye else {
@@ -824,13 +920,13 @@ fn close(value: &Value) -> Result<Value, Fault> {
 
 fn encrypted<T>(value: &Value, work: impl FnOnce(&mut Connection) -> T) -> Result<T, Fault> {
     let (_, mut open) = held(value)?;
-    Ok(work(open.as_mut().expect("an open socket").connection()))
+    Ok(work(open.get_mut().expect("an open socket").connection()))
 }
 
 fn secure(value: &Value) -> Result<Value, Fault> {
     let (handle, mut open) = opened(value, Some(Holds::Socket))?;
-    let Some(host) = &handle.host else { return Err(Fault::NotNamed(culprit(value))) };
-    let connection = open.as_mut().expect("an open socket").connection();
+    let Some(host) = handle.host() else { return Err(Fault::NotNamed(culprit(value))) };
+    let connection = open.get_mut().expect("an open socket").connection();
     if connection.secured.is_some() {
         return Err(Fault::Encrypted(culprit(value)));
     }
@@ -839,17 +935,18 @@ fn secure(value: &Value) -> Result<Value, Fault> {
         return Err(Fault::Network(unstarted(handle), io::Error::other("this build has no TLS")));
     }
     let received = mem::take(&mut connection.kept);
-    connection.secured = Some(Secured { session: Value::Empty, received, owed: Buffer::new(), stage: Stage::Starting });
+    let secured = Secured { session: Value::Empty, received, owed: Buffer::new(), stage: Stage::Starting };
+    connection.secured = Some(secured);
     Ok(match host.parse::<IpAddr>() {
         Ok(IpAddr::V4(address)) => vector(&address.octets()),
         Ok(IpAddr::V6(address)) => vector(&address.octets()),
-        Err(_) => Value::string(host.clone()),
+        Err(_) => Value::string(host),
     })
 }
 
-fn unstarted(handle: &Handle) -> String {
-    let host = handle.host.as_deref().unwrap_or_default();
-    format!("cannot start TLS with {}", place(host, handle.peer.map_or(0, |peer| peer.port())))
+fn unstarted(handle: &Counted<Handle>) -> String {
+    let host = handle.host().unwrap_or_default();
+    format!("cannot start TLS with {}", place(host, handle.addresses()[1].map_or(0, |peer| peer.port())))
 }
 
 fn record(value: &Value, started: &Value, stop: &AtomicBool) -> Result<Value, Fault> {
@@ -892,7 +989,7 @@ fn parting(value: &Value, session: &Value, records: &Value) -> Result<Value, Fau
 
 fn failure(value: &Value, reads: &Value, reason: &Value) -> Result<Fault, Fault> {
     let (handle, open) = held(value)?;
-    let what = cannot(value, handle, open.as_ref().expect("an open socket"), !matches!(reads, Value::False));
+    let what = cannot(value, handle, open.get().expect("an open socket"), !matches!(reads, Value::False));
     let reason = reason.as_text().expect("a failure's reason is text");
     Ok(Fault::Network(what, io::Error::other(reason.to_owned())))
 }
@@ -912,12 +1009,12 @@ fn udp(host: &str, port: u16, wait: &Wait<'_>, reach: &Reach) -> Result<Value, F
 fn send(value: &Value, data: &Value, (host, port): (&str, u16), stop: &AtomicBool, reach: &Reach) -> Result<(), Fault> {
     let (handle, open) = opened(value, Some(Holds::Udp))?;
     let data = bytes(data)?;
-    let Some(Open::Udp(socket)) = &*open else { unreachable!("a udp handle holds a socket") };
+    let Maybe::Just(Open::Udp(socket)) = &*open else { unreachable!("a udp handle holds a socket") };
     let cannot = || failed(format!("cannot send to {}", place(host, port)));
     reach.host(host, Some(port)).map_err(cannot())?;
     let target = host.to_owned();
     let addresses = waited(&Wait::of(stop, None), move || addresses(&target, port))?.map_err(cannot())?;
-    let family = handle.local.map(|local| local.is_ipv4());
+    let family = handle.addresses()[0].map(|local| local.is_ipv4());
     let Some(address) = addresses.iter().find(|address| Some(address.is_ipv4()) == family).or(addresses.first()) else {
         return Err(cannot()(io::ErrorKind::NotFound.into()));
     };
@@ -927,7 +1024,7 @@ fn send(value: &Value, data: &Value, (host, port): (&str, u16), stop: &AtomicBoo
 fn receive(value: &Value, count: &Value, symbols: &mut Symbols, stop: &AtomicBool) -> Result<Value, Fault> {
     let (_, open) = opened(value, Some(Holds::Udp))?;
     let count = count_of(count)?;
-    let Some(Open::Udp(socket)) = &*open else { unreachable!("a udp handle holds a socket") };
+    let Maybe::Just(Open::Udp(socket)) = &*open else { unreachable!("a udp handle holds a socket") };
     let mut packet = vec![0; DATAGRAM];
     loop {
         match socket.receive_from(&mut packet) {

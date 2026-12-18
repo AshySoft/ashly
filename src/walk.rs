@@ -10,6 +10,7 @@ use crate::numbers::{is_integer, is_negative, minus, number, order, plus};
 use crate::printer::culprit;
 use crate::stamps::Stamped;
 use crate::stepping::{self, Countdown, Stopped};
+use crate::table::Pair;
 use crate::text::Text;
 use crate::value::{Function, Runs, Symbol, Value};
 
@@ -161,7 +162,7 @@ pub(crate) fn pair(place: &mut Place) -> Option<(Value, Value)> {
         && table.is_current(*stamp)
         && let Some(pairs) = table.newest().flat()
     {
-        let (key, value) = pairs.get(usize::try_from(*at).expect("a table is gone over from its start"))?;
+        let Pair { key, value } = pairs.get(usize::try_from(*at).expect("a table is gone over from its start"))?;
         let pair = (key.clone(), value.clone());
         *at += 1;
         return Some(pair);
@@ -177,8 +178,7 @@ fn member(place: &mut Place) -> Option<Value> {
         && set.is_current(*stamp)
         && let Some(members) = set.newest().flat()
     {
-        let (member, _) = members.get(usize::try_from(*at).expect("a set is gone over from its start"))?;
-        let member = member.clone();
+        let member = members.get(usize::try_from(*at).expect("a set is gone over from its start"))?.key.clone();
         *at += 1;
         return Some(member);
     }
@@ -190,7 +190,7 @@ fn stepped(place: &mut Place) -> Option<(Value, Value)> {
     if let [Value::Table(stamp, table) | Value::Set(stamp, table), Value::Integer(at), Value::Empty] = place {
         let held = table.at(*stamp);
         if let Some(pairs) = held.flat() {
-            let (key, value) = pairs.get(usize::try_from(*at).expect("a table is gone over from its start"))?;
+            let Pair { key, value } = pairs.get(usize::try_from(*at).expect("a table is gone over from its start"))?;
             let pair = (key.clone(), value.clone());
             *at += 1;
             return Some(pair);

@@ -1,161 +1,159 @@
-use std::{iter, mem};
+use std::iter;
+
+use crate::layout::{Counted, Heap, Kind, Words};
 
 const STRIDE: usize = 64;
 
-#[derive(Clone)]
-pub(crate) enum Text {
-    Plain(String),
-    Indexed(Box<Indexed>),
+#[derive(Clone, Default)]
+#[repr(C)]
+pub(crate) struct Text {
+    words: Words,
+    index: Option<Counted<Index>>,
 }
 
-#[derive(Clone)]
-pub(crate) struct Indexed {
-    string: String,
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Index {
     count: usize,
-    marks: Vec<usize>,
+    marked: usize,
 }
 
-const _: () = assert!(size_of::<Text>() == size_of::<String>());
+impl Heap for Index {
+    const KIND: Kind = Kind::Index;
+    type Part = usize;
+}
 
 impl Text {
     pub(crate) fn new(string: String) -> Self {
-        Self::Plain(string)
+        Self { words: Words::from(string), index: None }
     }
 
     #[inline]
     pub(crate) fn as_str(&self) -> &str {
-        match self {
-            Self::Plain(string) => string,
-            Self::Indexed(indexed) => &indexed.string,
-        }
+        &self.words
     }
 
     #[inline]
     pub(crate) fn len(&self) -> usize {
-        self.as_str().len()
+        self.words.len()
     }
 
     #[inline]
     pub(crate) fn wants_index(&self) -> bool {
-        matches!(self, Self::Plain(string) if string.len() >= STRIDE)
+        self.index.is_none() && self.len() >= STRIDE
     }
 
     pub(crate) fn find(&mut self) {
-        if let Self::Plain(string) = self
-            && string.len() >= STRIDE
-        {
-            *self = Self::Indexed(Box::new(Indexed::new(mem::take(string))));
+        if self.wants_index() {
+            let mut index = Counted::made(Index { count: 0, marked: 0 }, [], &[]);
+            index.extend(&self.words, 0);
+            self.index = Some(index);
         }
     }
 
     pub(crate) fn push(&mut self, write: impl FnOnce(&mut String)) {
-        match self {
-            Self::Plain(string) => write(string),
-            Self::Indexed(indexed) => {
-                let from = indexed.string.len();
-                write(&mut indexed.string);
-                indexed.extend(from);
-            }
+        let from = self.len();
+        write(&mut self.words.edit());
+        if let Some(index) = &mut self.index {
+            index.extend(&self.words, from);
         }
     }
 
     pub(crate) fn truncate(&mut self, length: usize) {
-        match self {
-            Self::Plain(string) => string.truncate(length),
-            Self::Indexed(indexed) => indexed.truncate(length),
+        if let Some(index) = &mut self.index {
+            index.truncate(&self.words, length);
         }
+        self.words.edit().truncate(length);
     }
 
     #[inline]
     pub(crate) fn count(&self, length: usize) -> usize {
-        match self {
-            Self::Plain(string) => string[..length].chars().count(),
-            Self::Indexed(indexed) => indexed.count(length),
+        match &self.index {
+            None => self.words[..length].chars().count(),
+            Some(index) => index.chars(&self.words, length),
         }
     }
 
     #[inline]
     pub(crate) fn start(&self, length: usize, position: usize) -> Option<usize> {
-        match self {
-            Self::Plain(string) => starts(&string[..length]).nth(position),
-            Self::Indexed(indexed) => indexed.start(length, position),
+        match &self.index {
+            None => starts(&self.words[..length]).nth(position),
+            Some(index) => index.start(&self.words, length, position),
         }
     }
 }
 
-impl Default for Text {
-    fn default() -> Self {
-        Self::new(String::new())
-    }
-}
-
-impl Indexed {
-    fn new(string: String) -> Self {
-        let mut indexed = Self { string, count: 0, marks: Vec::new() };
-        indexed.extend(0);
-        indexed
+impl Counted<Index> {
+    fn marks(&self) -> &[usize] {
+        &Self::parts(self)[..self.marked]
     }
 
-    fn is_ascii(&self) -> bool {
-        self.count == self.string.len()
-    }
-
-    fn extend(&mut self, from: usize) {
-        if self.count == from {
-            if self.string[from..].is_ascii() {
-                self.count = self.string.len();
+    fn extend(&mut self, text: &str, from: usize) {
+        let mut count = self.count;
+        let mut added = Vec::new();
+        if count == from {
+            if text[from..].is_ascii() {
+                Self::make_mut(self).count = text.len();
                 return;
             }
-            self.marks = (STRIDE..from).step_by(STRIDE).collect();
+            added.extend((STRIDE..from).step_by(STRIDE));
         }
-        for (at, &byte) in self.string.as_bytes().iter().enumerate().skip(from) {
+        for (at, &byte) in text.as_bytes().iter().enumerate().skip(from) {
             if is_continuation(byte) {
                 continue;
             }
-            if self.count > 0 && self.count.is_multiple_of(STRIDE) {
-                self.marks.push(at);
+            if count > 0 && count.is_multiple_of(STRIDE) {
+                added.push(at);
             }
-            self.count += 1;
+            count += 1;
         }
-    }
-
-    fn truncate(&mut self, length: usize) {
-        let ascii = self.is_ascii();
-        self.string.truncate(length);
-        if ascii {
-            self.count = length;
+        let (kept, marked) = (self.marked, self.marked + added.len());
+        let room = Self::parts(self).len();
+        if marked > room {
+            let mut marks = Vec::with_capacity(marked.max(2 * room));
+            marks.extend(self.marks().iter().chain(&added));
+            marks.resize(marks.capacity(), 0);
+            *self = Self::made(Index { count, marked }, marks, &[]);
             return;
         }
-        self.marks.truncate(self.marks.partition_point(|&mark| mark < length));
-        let start = self.marks.last().copied().unwrap_or(0);
-        self.count = self.marks.len() * STRIDE + self.string[start..].chars().count();
-        if self.is_ascii() {
-            self.marks = Vec::new();
-        }
+        Self::unshare(self);
+        Self::parts_mut(self).expect("an index held once")[kept..marked].copy_from_slice(&added);
+        *Self::get_mut(self).expect("an index held once") = Index { count, marked };
     }
 
-    fn count(&self, length: usize) -> usize {
-        if self.is_ascii() {
+    fn truncate(&mut self, text: &str, length: usize) {
+        if self.count == text.len() {
+            Self::make_mut(self).count = length;
+            return;
+        }
+        let kept = self.marks().partition_point(|&mark| mark < length);
+        let start = if kept == 0 { 0 } else { self.marks()[kept - 1] };
+        let count = kept * STRIDE + text[start..length].chars().count();
+        *Self::make_mut(self) = Index { count, marked: if count == length { 0 } else { kept } };
+    }
+
+    fn chars(&self, text: &str, length: usize) -> usize {
+        if self.count == text.len() {
             return length;
         }
-        let kept = self.marks.partition_point(|&mark| mark <= length);
-        let start = if kept == 0 { 0 } else { self.marks[kept - 1] };
-        kept * STRIDE + self.string[start..length].chars().count()
+        let kept = self.marks().partition_point(|&mark| mark <= length);
+        let start = if kept == 0 { 0 } else { self.marks()[kept - 1] };
+        kept * STRIDE + text[start..length].chars().count()
     }
 
-    fn start(&self, length: usize, position: usize) -> Option<usize> {
-        if self.is_ascii() {
+    fn start(&self, text: &str, length: usize, position: usize) -> Option<usize> {
+        if self.count == text.len() {
             return (position <= length).then_some(position);
         }
         let kept = position / STRIDE;
         let start = match kept {
             0 => 0,
-            _ => match self.marks.get(kept - 1) {
+            _ => match self.marks().get(kept - 1) {
                 Some(&mark) if mark <= length => mark,
                 _ => return None,
             },
         };
-        starts(&self.string[start..length]).nth(position % STRIDE).map(|at| start + at)
+        starts(&text[start..length]).nth(position % STRIDE).map(|at| start + at)
     }
 }
 

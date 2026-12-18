@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::ops::Deref;
 use std::rc::Rc;
 use std::{iter, mem, slice};
 
@@ -9,11 +10,12 @@ use crate::analyzer::{
 };
 use crate::builtins::Builtin;
 use crate::code::{
-    self, Access, Code, GroupCode, Holder, Nested, Op, Role, Row, Side, Slot, Slow, Storage, Tail, Update, Variable,
-    Within,
+    self, Access, Called, Case, Code, Cold, GroupCode, Holder, Members, Nested, Op, Role, Row, Side, Slot, Slow,
+    Storage, Tail, Update, Variable, Within,
 };
 use crate::error::Position;
 use crate::hash::HashSet;
+use crate::layout::{Array, Counted, Maybe};
 use crate::liveness::{mark_form, mark_function};
 use crate::record::{Type, Whole};
 use crate::stack::WINDOW;
@@ -96,7 +98,7 @@ impl Entity {
 
 impl State {
     fn new(id: usize, group: Option<Rc<Group>>, captures: usize, name: Option<Symbol>, within: Option<Within>) -> Self {
-        let code = Code { name, within, ..Code::default() };
+        let code = Code { name, within: within.into(), ..Code::default() };
         Self {
             id,
             group,
@@ -115,7 +117,7 @@ impl State {
 }
 
 impl<'a> Compiler<'a> {
-    pub(crate) fn top_level(interpreter: &'a mut Interpreter, node: &Node) -> Rc<Code> {
+    pub(crate) fn top_level(interpreter: &'a mut Interpreter, node: &Node) -> Counted<Code> {
         let states = vec![State::new(0, None, 0, None, None)];
         let mut compiler = Self { interpreter, states, captures: vec![Vec::new()] };
         mark_form(node);
@@ -131,16 +133,16 @@ impl<'a> Compiler<'a> {
         let around = self.state();
         let within = match (&around.code.name, &around.group) {
             (Some(name), None) => Some(Within::Global(name.clone())),
-            (Some(name), Some(_)) => match &around.code.within {
+            (Some(name), Some(_)) => match around.code.within.get() {
                 Some(Within::Global(global)) if global.is_core() => Some(Within::Global(global.clone())),
                 _ => Some(Within::Local(name.clone())),
             },
-            (None, _) => around.code.within.clone(),
+            (None, _) => around.code.within.get().cloned(),
         };
         self.states.push(State::new(lambda.id, lambda.group.clone(), captures, lambda.name.clone(), within));
     }
 
-    fn close(&mut self, at: Position) -> Rc<Code> {
+    fn close(&mut self, at: Position) -> Counted<Code> {
         self.emit(Slow::Return, at);
         let mut state = self.states.pop().expect("a function is being compiled");
         let end = state.code.ops.len();
@@ -152,7 +154,7 @@ impl<'a> Compiler<'a> {
             Entity::Group(_) | Entity::Block(_) => None,
         };
         state.code.captured = self.captures[state.captures].iter().map(named).collect();
-        Rc::new(state.code)
+        Counted::new(state.code)
     }
 
     fn emit(&mut self, op: Slow, at: Position) -> usize {
@@ -248,7 +250,7 @@ impl<'a> Compiler<'a> {
         let code = &mut self.state().code;
         let cold = u32::try_from(code.cold.len()).expect("a function has fewer than 2^32 instructions");
         let keeps = matches!(op, Slow::RestArgs(_) | Slow::Extras(_) | Slow::NextRowAgain { .. });
-        code.cold.push((op, (!keeps).then_some(depth)));
+        code.cold.push(Cold { slow: op, depth: (!keeps).then_some(depth).into() });
         let binds = matches!(
             op,
             Slow::RestArgs(_)
@@ -299,9 +301,9 @@ impl<'a> Compiler<'a> {
 
     fn unemit(&mut self) {
         let code = &mut self.state().code;
-        code.ops.pop();
-        code.sides.pop();
-        code.positions.pop();
+        code.ops.edit().pop();
+        code.sides.edit().pop();
+        code.positions.edit().pop();
     }
 
     fn last_read(&mut self) -> Option<(Slot, bool)> {
@@ -363,7 +365,7 @@ impl<'a> Compiler<'a> {
             return false;
         }
         let depth = self.state().depth;
-        let builtin_index = push(&mut self.state().code.builtins, (*builtin, name.clone()));
+        let builtin_index = push(&mut self.state().code.builtins, Called { builtin: *builtin, name: name.clone() });
         let top = slot(depth);
         let into = into.map_or(top, slot);
         let (op, taken) = match (*builtin, arguments) {
@@ -431,7 +433,7 @@ impl<'a> Compiler<'a> {
         let put = Slow::PutKey { into: slot(into.unwrap_or(depth)), from, value, key, taken };
         let code = &mut self.state().code;
         let cold = u32::try_from(code.cold.len()).expect("a function has fewer than 2^32 instructions");
-        code.cold.push((put, None));
+        code.cold.push(Cold { slow: put, depth: Maybe::Nothing });
         self.emit_op(Op::Cold(cold), Side::default(), at);
         self.state().depth = depth + usize::from(into.is_none());
         true
@@ -478,7 +480,8 @@ impl<'a> Compiler<'a> {
             && self.fits(3)
         {
             let comparison = *comparison;
-            let builtin = push(&mut self.state().code.builtins, (Builtin::Compare(comparison), name.clone()));
+            let called = Called { builtin: Builtin::Compare(comparison), name: name.clone() };
+            let builtin = push(&mut self.state().code.builtins, called);
             let (op, taken) = match (self.operands(left, right), holds) {
                 ((left, Right::With(with), taken), true) => (Op::WhenWith { comparison, left, with, target: 0 }, taken),
                 ((left, Right::With(with), taken), false) => {
@@ -641,7 +644,7 @@ impl<'a> Compiler<'a> {
                     *near = here;
                 } else {
                     let cold = u32::try_from(code.cold.len()).expect("a function has fewer than 2^32 instructions");
-                    code.cold.push((Slow::Far { op: code.ops[at], target: here }, None));
+                    code.cold.push(Cold { slow: Slow::Far { op: code.ops[at], target: here }, depth: Maybe::Nothing });
                     code.ops[at] = Op::Cold(cold);
                 }
             }
@@ -650,7 +653,7 @@ impl<'a> Compiler<'a> {
             | Op::JumpIfTrue { target: jump, .. }
             | Op::Next { target: jump, .. }
             | Op::NextPair { target: jump, .. } => *jump = target,
-            Op::Cold(cold) | Op::Bind(cold) | Op::Build(cold) => match &mut code.cold[*cold as usize].0 {
+            Op::Cold(cold) | Op::Bind(cold) | Op::Build(cold) => match &mut code.cold[*cold as usize].slow {
                 Slow::Far { target, .. }
                 | Slow::Jump(target)
                 | Slow::JumpIfFalse(target)
@@ -704,7 +707,7 @@ impl<'a> Compiler<'a> {
         self.access(self.states.len() - 1, entity)
     }
 
-    fn captured(&mut self, captures: usize) -> Box<[Access]> {
+    fn captured(&mut self, captures: usize) -> Array<Access> {
         self.captures[captures].iter().map(|&(_, access)| access).collect()
     }
 
@@ -720,7 +723,7 @@ impl<'a> Compiler<'a> {
             }
             Kind::Member(group, member) => {
                 let group = self.reach(&Entity::Group(Rc::clone(group)));
-                let callee = push(&mut self.state().code.callees, (group, *member));
+                let callee = push(&mut self.state().code.callees, code::Local { group, member: *member });
                 self.emit(Slow::Member(callee), at);
             }
             Kind::If(parts, dead) => self.branch(parts, dead, tail, at),
@@ -737,7 +740,7 @@ impl<'a> Compiler<'a> {
             Kind::Defer(lambda) => {
                 let function = self.nested(lambda);
                 let code = &mut self.state().code.functions[function].code;
-                Rc::get_mut(code).expect("a function just compiled is held once").role = Role::Deferred;
+                Counted::get_mut(code).expect("a function just compiled is held once").role = Role::Deferred;
                 self.emit(Slow::Closure(function), at);
                 self.emit(Slow::Defer, at);
             }
@@ -786,17 +789,17 @@ impl<'a> Compiler<'a> {
         let Method { name, wanted, lambda, source } = method;
         let function = self.nested(lambda);
         let global = self.interpreter.operators.id(name);
-        let method = code::MethodCode { global, function, wanted: Rc::clone(wanted), source: *source };
+        let method = code::MethodCode { global, function, wanted: Counted::clone(wanted), source: *source };
         let method = push(&mut self.state().code.methods, method);
         self.emit(Slow::DefineMethod(method), at);
         self.constant(Value::Symbol(name.clone()), at);
     }
 
-    fn record(&mut self, made_as: &Rc<Type>, fields: &[Node], at: Position) {
+    fn record(&mut self, made_as: &Counted<Type>, fields: &[Node], at: Position) {
         for field in fields {
             self.node(field, false);
         }
-        let made_as = push(&mut self.state().code.types, Rc::clone(made_as));
+        let made_as = push(&mut self.state().code.types, Counted::clone(made_as));
         self.emit(Slow::Record { made_as, count: fields.len() }, at);
     }
 
@@ -805,7 +808,7 @@ impl<'a> Compiler<'a> {
         self.node(&path.key, false);
         let keys = path.rest.iter().map(|(key, _)| key.clone()).collect();
         let places = iter::once(path.at).chain(path.rest.iter().map(|&(_, at)| at)).collect();
-        let path = push(&mut self.state().code.paths, (keys, places));
+        let path = push(&mut self.state().code.paths, code::Path { keys, places });
         self.emit(Slow::Path(path), at);
     }
 
@@ -815,7 +818,7 @@ impl<'a> Compiler<'a> {
         }
         let global = self.interpreter.operators.id(&make.name);
         let count = make.keywords.len();
-        let made = code::Make { global, plan: make.plan.clone(), keywords: make.keywords.clone() };
+        let made = code::Make { global, plan: make.plan.clone(), keywords: make.keywords.to_vec().into() };
         let make = push(&mut self.state().code.makes, made);
         self.emit(Slow::Make { make, count, tail }, at);
     }
@@ -829,7 +832,7 @@ impl<'a> Compiler<'a> {
         let function = self.nested(lambda);
         if expands && at.in_core() {
             let code = &mut self.state().code.functions[function].code;
-            Rc::get_mut(code).expect("a function just compiled is held once").role = Role::CoreMacro;
+            Counted::get_mut(code).expect("a function just compiled is held once").role = Role::CoreMacro;
         }
         let global = self.interpreter.operators.id(name);
         let define = if expands { Slow::DefineMacro { global, function } } else { Slow::DefineFn { global, function } };
@@ -862,14 +865,14 @@ impl<'a> Compiler<'a> {
 
     fn case(&mut self, key: &Node, clauses: &[Clause], tail: bool, at: Position) {
         self.node(key, false);
-        let table = push(&mut self.state().code.cases, Vec::new());
+        let table = push(&mut self.state().code.cases, Array::new());
         self.emit(Slow::Case(table), at);
         let depth = self.state().depth;
         let mut ends = Vec::with_capacity(clauses.len());
         for (values, body) in clauses {
             let code = &mut self.state().code;
             let target = code.ops.len();
-            code.cases[table].extend(values.iter().map(|value| (value.clone(), target)));
+            code.cases[table].extend(values.iter().map(|value| Case { value: value.clone(), target }));
             self.state().label = target;
             self.state().depth = depth;
             self.body(body, tail);
@@ -973,10 +976,10 @@ impl<'a> Compiler<'a> {
     fn update(&mut self, holder: Holder) {
         let depth = self.state().depth;
         let code = &mut self.state().code;
-        code.sides.pop();
-        let (builtin, count) = match code.ops.pop() {
+        code.sides.edit().pop();
+        let (builtin, count) = match code.ops.edit().pop() {
             Some(Op::Builtin { count, builtin, .. }) => (builtin as usize, usize::from(count)),
-            Some(Op::Cold(cold)) => match code.cold[cold as usize].0 {
+            Some(Op::Cold(cold)) => match code.cold[cold as usize].slow {
                 Slow::Builtin { builtin, count } => (builtin, count),
                 _ => unreachable!("a builtin was called"),
             },
@@ -984,7 +987,7 @@ impl<'a> Compiler<'a> {
         };
         let update = push(&mut code.updates, Update { holder, builtin, count });
         let cold = u32::try_from(code.cold.len()).expect("a function has fewer than 2^32 instructions");
-        code.cold.push((Slow::Update(update), Some(depth - 1 + count)));
+        code.cold.push(Cold { slow: Slow::Update(update), depth: Maybe::Just(depth - 1 + count) });
         code.ops.push(Op::Cold(cold));
         code.sides.push(Side::default());
     }
@@ -1138,7 +1141,8 @@ impl<'a> Compiler<'a> {
             members.push(self.function(lambda, captures));
         }
         let captures = self.captured(captures);
-        let group = push(&mut self.state().code.groups, GroupCode { members: members.into(), captures });
+        let members = Counted::made(Members, members, &[]);
+        let group = push(&mut self.state().code.groups, GroupCode { members, captures });
         self.emit(Slow::Group { group, cell }, at);
         self.body(body, tail);
     }
@@ -1150,12 +1154,12 @@ impl<'a> Compiler<'a> {
         push(&mut self.state().code.functions, Nested { code, captures })
     }
 
-    fn function(&mut self, lambda: &Lambda, captures: usize) -> Rc<Code> {
+    fn function(&mut self, lambda: &Lambda, captures: usize) -> Counted<Code> {
         mark_function(lambda);
         self.open(lambda, captures);
         let code = &mut self.state().code;
         code.constructor.clone_from(&lambda.constructor);
-        (code.made_at, code.written) = (Some(lambda.at), Some(lambda.written.clone()));
+        (code.made_at, code.written) = (Maybe::Just(lambda.at), Maybe::Just(lambda.written.clone()));
         self.arguments(&lambda.parameters, lambda.at);
         match &lambda.block {
             Some(block) => self.block(block, &lambda.body, true, lambda.at),
@@ -1224,7 +1228,7 @@ impl<'a> Compiler<'a> {
 
     fn matched_table(&mut self, keys: &[Value], targets: &[Target], at: Position, called: bool) {
         let from = self.state().depth - 1;
-        let keys = push(&mut self.state().code.tables, keys.into());
+        let keys = push(&mut self.state().code.tables, keys.to_vec().into());
         self.emit(Slow::MatchTable { keys, count: targets.len(), called }, at);
         self.placed(targets, from, at, called);
     }
@@ -1246,8 +1250,8 @@ impl<'a> Compiler<'a> {
                 self.declare(&key.local, at);
                 continue;
             };
-            let (name, parts) = (key.keyword.clone(), names.clone());
-            let whole = Whole { name, item: item.clone(), parts, defaulted: *defaulted };
+            let (name, parts) = (key.keyword.clone(), names.to_vec());
+            let whole = Whole { name, item: item.clone(), parts: parts.into(), defaulted: *defaulted };
             let whole = push(&mut self.state().code.wholes, whole);
             let given = self.emit(Slow::Whole { whole, target: 0 }, at);
             self.node(&key.default, false);
@@ -1275,7 +1279,7 @@ impl<'a> Compiler<'a> {
         let catch = block.nonlocal.get().then(|| {
             let cell = self.cell();
             block.slot.set(cell);
-            let block = push(&mut self.state().code.blocks, (block.name.clone(), cell));
+            let block = push(&mut self.state().code.blocks, code::Block { name: block.name.clone(), cell });
             self.emit(Slow::Catch { block, target: 0 }, at)
         });
         let tail = tail && catch.is_none();
@@ -1365,7 +1369,7 @@ impl<'a> Compiler<'a> {
         let start = self.state().code.ops.len();
         let next = self.emit(Slow::NextDeferred(0), at);
         let name = self.interpreter.symbols.core("call");
-        let builtin = push(&mut self.state().code.builtins, (Builtin::Call, name));
+        let builtin = push(&mut self.state().code.builtins, Called { builtin: Builtin::Call, name });
         self.emit_call(Slow::Dynamic { builtin, count: 1, tail: false }, at);
         self.emit(Slow::Drop(1), at);
         self.emit(Slow::Redo(start), at);
@@ -1394,7 +1398,7 @@ impl<'a> Compiler<'a> {
         self.patch(catch);
         self.state().depth = depth + 3;
         let name = self.interpreter.symbols.core("call");
-        let builtin = push(&mut self.state().code.builtins, (Builtin::Call, name));
+        let builtin = push(&mut self.state().code.builtins, Called { builtin: Builtin::Call, name });
         self.emit_call(Slow::Dynamic { builtin, count: 3, tail }, at);
         for end in ends {
             self.patch(end);
@@ -1422,7 +1426,7 @@ impl<'a> Compiler<'a> {
 
     fn invoke(&mut self, callee: &Callee, arguments: &[Node], tail: bool, at: Position) {
         let op = match self.callee(callee, arguments.len(), tail) {
-            Slow::Builtin { builtin, count } => match (self.state().code.builtins[builtin].0, count) {
+            Slow::Builtin { builtin, count } => match (self.state().code.builtins[builtin].builtin, count) {
                 (Builtin::Arithmetic(operator), 2) => Slow::Arithmetic { operator, builtin },
                 (Builtin::Arithmetic(operator), 1 | 3..) if operator.folds() => Slow::Fold { operator, builtin, count },
                 (Builtin::Compare(comparison), 2) => Slow::Compare { comparison, builtin },
@@ -1439,14 +1443,15 @@ impl<'a> Compiler<'a> {
             },
             op => op,
         };
-        let general = matches!(op, Slow::Builtin { builtin, .. } if !self.state().code.builtins[builtin].0.changes());
+        let general =
+            matches!(op, Slow::Builtin { builtin, .. } if !self.state().code.builtins[builtin].builtin.changes());
         let holders = self.state().holders.len();
         let mut lent = Vec::new();
         let lendable = lendables(arguments);
         for (index, argument) in arguments.iter().enumerate() {
             match lendable[index] {
                 Some(home) if general => {
-                    lent.push((index, home));
+                    lent.push(code::Lend { argument: index, home });
                     self.emit(Slow::Take(home), argument.at);
                 }
                 _ => self.node(argument, false),
@@ -1463,7 +1468,7 @@ impl<'a> Compiler<'a> {
         self.state().holders.truncate(holders);
         let op = match op {
             Slow::Builtin { builtin, count } if !lent.is_empty() => {
-                Slow::Lend { builtin, count, lent: push(&mut self.state().code.lent, lent.into_boxed_slice()) }
+                Slow::Lend { builtin, count, lent: push(&mut self.state().code.lent, Array::from(lent)) }
             }
             op => op,
         };
@@ -1473,7 +1478,7 @@ impl<'a> Compiler<'a> {
     fn emit_call(&mut self, op: Slow, at: Position) {
         let depth = self.state().depth;
         if let Slow::Dynamic { builtin, count: given @ 1.., tail } = op
-            && matches!(self.state().code.builtins[builtin].0, Builtin::Call)
+            && matches!(self.state().code.builtins[builtin].builtin, Builtin::Call)
             && windowed(depth)
             && let (Ok(count), Ok(start), Ok(builtin)) =
                 (u8::try_from(given), Slot::try_from(depth - given), u32::try_from(builtin))
@@ -1499,7 +1504,7 @@ impl<'a> Compiler<'a> {
     fn callee(&mut self, callee: &Callee, count: usize, tail: bool) -> Slow {
         match callee {
             Callee::Builtin(builtin, name) => {
-                let index = push(&mut self.state().code.builtins, (*builtin, name.clone()));
+                let index = push(&mut self.state().code.builtins, Called { builtin: *builtin, name: name.clone() });
                 match builtin {
                     Builtin::Call | Builtin::Expand => Slow::Dynamic { builtin: index, count, tail },
                     _ => Slow::Builtin { builtin: index, count },
@@ -1508,14 +1513,14 @@ impl<'a> Compiler<'a> {
             Callee::Global(name) => Slow::Global { global: self.interpreter.operators.id(name), count, tail },
             Callee::Local(group, member) => {
                 let group = self.reach(&Entity::Group(Rc::clone(group)));
-                let callee = push(&mut self.state().code.callees, (group, *member));
+                let callee = push(&mut self.state().code.callees, code::Local { group, member: *member });
                 Slow::Local { callee, count, tail }
             }
         }
     }
 
     fn end_table(&mut self, keys: &[Value], at: Position) {
-        let table = push(&mut self.state().code.tables, keys.into());
+        let table = push(&mut self.state().code.tables, keys.to_vec().into());
         self.emit(Slow::TableEnd(table), at);
     }
 
@@ -1659,8 +1664,8 @@ fn slot(at: usize) -> Slot {
     Slot::try_from(at).expect("a register op's slots fit a place")
 }
 
-fn push<T>(items: &mut Vec<T>, item: T) -> usize {
-    items.push(item);
+fn push<T>(items: &mut (impl Extend<T> + Deref<Target = [T]>), item: T) -> usize {
+    items.extend([item]);
     items.len() - 1
 }
 

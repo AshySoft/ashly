@@ -2,7 +2,7 @@ use std::collections::hash_map::Entry as Seen;
 use std::rc::Rc;
 
 use crate::Interpreter;
-use crate::code::{Cell, Code, Env, Upvalue};
+use crate::code::{Cell, Code, Env, Members, Upvalue};
 use crate::hash::{HashMap, HashSet};
 use crate::layout::{self, Counted, List};
 use crate::made;
@@ -10,23 +10,23 @@ use crate::record::Record;
 use crate::stamps::Stamped;
 use crate::table::{Array, Body, Table};
 use crate::value::{Cons, Function, Runs, Value};
-use crate::vector::{Node as Branch, SLOTS, Vector};
+use crate::vector::{Branch, Node as Child, SLOTS, Vector};
 
 const FEW: u64 = 64;
 const MADE_PER_KEPT: u64 = 16;
 
 enum Node {
     Cell(Counted<Cell>),
-    Env(Rc<Env>),
+    Env(Counted<Env>),
     Function(Counted<Function>),
-    Code(Rc<Code>),
-    Members(Rc<[Rc<Code>]>),
+    Code(Counted<Code>),
+    Members(Counted<Members>),
     Cons(Counted<Cons>),
     Table(Counted<Stamped<Table>>),
     Record(Counted<Record>),
     Array(Rc<Array>),
     Vector(Counted<Stamped<Vector>>),
-    Branch(Rc<Vec<Branch<Value, SLOTS>>>),
+    Branch(Counted<Branch<Value, SLOTS>>),
     Leaf(Rc<[Value; SLOTS]>),
 }
 
@@ -42,26 +42,26 @@ impl Node {
         }
     }
 
-    fn branch(node: &Branch<Value, SLOTS>) -> Self {
+    fn branch(node: &Child<Value, SLOTS>) -> Self {
         match node {
-            Branch::Inner(nodes) => Self::Branch(Rc::clone(nodes)),
-            Branch::Leaf(slots) => Self::Leaf(Rc::clone(slots)),
+            Child::Inner(nodes) => Self::Branch(Counted::clone(nodes)),
+            Child::Leaf(slots) => Self::Leaf(Rc::clone(slots)),
         }
     }
 
     fn key(&self) -> *const () {
         match self {
             Self::Cell(cell) => Counted::as_ptr(cell).cast(),
-            Self::Env(env) => Rc::as_ptr(env).cast(),
+            Self::Env(env) => Counted::as_ptr(env).cast(),
             Self::Function(function) => Counted::as_ptr(function).cast(),
-            Self::Code(code) => Rc::as_ptr(code).cast(),
-            Self::Members(members) => Rc::as_ptr(members).cast(),
+            Self::Code(code) => Counted::as_ptr(code).cast(),
+            Self::Members(members) => Counted::as_ptr(members).cast(),
             Self::Cons(cell) => Counted::as_ptr(cell).cast(),
             Self::Table(table) => Counted::as_ptr(table).cast(),
             Self::Record(record) => Counted::as_ptr(record).cast(),
             Self::Array(array) => Rc::as_ptr(array).cast(),
             Self::Vector(vector) => Counted::as_ptr(vector).cast(),
-            Self::Branch(nodes) => Rc::as_ptr(nodes).cast(),
+            Self::Branch(nodes) => Counted::as_ptr(nodes).cast(),
             Self::Leaf(slots) => Rc::as_ptr(slots).cast(),
         }
     }
@@ -69,16 +69,16 @@ impl Node {
     fn count(&self) -> usize {
         match self {
             Self::Cell(cell) => Counted::count(cell) as usize,
-            Self::Env(env) => Rc::strong_count(env),
+            Self::Env(env) => Counted::count(env) as usize,
             Self::Function(function) => Counted::count(function) as usize,
-            Self::Code(code) => Rc::strong_count(code),
-            Self::Members(members) => Rc::strong_count(members),
+            Self::Code(code) => Counted::count(code) as usize,
+            Self::Members(members) => Counted::count(members) as usize,
             Self::Cons(cell) => Counted::count(cell) as usize,
             Self::Table(table) => Counted::count(table) as usize,
             Self::Record(record) => Counted::count(record) as usize,
             Self::Array(array) => Rc::strong_count(array),
             Self::Vector(vector) => Counted::count(vector) as usize,
-            Self::Branch(nodes) => Rc::strong_count(nodes),
+            Self::Branch(nodes) => Counted::count(nodes) as usize,
             Self::Leaf(slots) => Rc::strong_count(slots),
         }
     }
@@ -86,14 +86,14 @@ impl Node {
     fn size(&self) -> usize {
         1 + match self {
             Self::Cell(_) | Self::Function(_) | Self::Cons(_) => 0,
-            Self::Env(env) => env.upvalues.len(),
+            Self::Env(env) => Counted::parts(env).len(),
             Self::Code(code) => code.constants.len() + code.functions.len(),
-            Self::Members(members) => members.len(),
+            Self::Members(members) => Counted::parts(members).len(),
             Self::Table(table) => table.newest().flat().map_or(0, <[_]>::len),
-            Self::Record(record) => record.values.len(),
+            Self::Record(record) => record.values().len(),
             Self::Array(array) => array.places(),
             Self::Vector(vector) => vector.newest().tail().len(),
-            Self::Branch(nodes) => nodes.len(),
+            Self::Branch(nodes) => Counted::parts(nodes).len(),
             Self::Leaf(slots) => slots.len(),
         }
     }
@@ -102,31 +102,31 @@ impl Node {
         match self {
             Self::Cell(cell) => into.extend(Self::of(&cell.borrow())),
             Self::Env(env) => {
-                into.extend(env.upvalues.iter().filter_map(|upvalue| match upvalue {
+                into.extend(Counted::parts(env).iter().filter_map(|upvalue| match upvalue {
                     Upvalue::Cell(cell) => Some(Self::Cell(Counted::clone(cell))),
-                    Upvalue::Group(env) => Some(Self::Env(Rc::clone(env))),
+                    Upvalue::Group(env) => Some(Self::Env(Counted::clone(env))),
                     Upvalue::Tag(_) => None,
                 }));
                 into.extend(env.members.clone().map(Self::Members));
             }
             Self::Function(function) => {
                 into.extend(function.env.clone().map(Self::Env));
-                into.push(Self::Code(Rc::clone(&function.code)));
+                into.push(Self::Code(Counted::clone(&function.code)));
                 if let Runs::Walk(walk) = &function.runs {
                     into.extend(walk.borrow().iter().filter_map(Self::of));
                 }
             }
             Self::Code(code) => {
                 into.extend(code.constants.iter().filter_map(Self::of));
-                into.extend(code.functions.iter().map(|nested| Self::Code(Rc::clone(&nested.code))));
-                into.extend(code.groups.iter().map(|group| Self::Members(Rc::clone(&group.members))));
+                into.extend(code.functions.iter().map(|nested| Self::Code(Counted::clone(&nested.code))));
+                into.extend(code.groups.iter().map(|group| Self::Members(Counted::clone(&group.members))));
             }
-            Self::Members(members) => into.extend(members.iter().cloned().map(Self::Code)),
+            Self::Members(members) => into.extend(Counted::parts(members).iter().cloned().map(Self::Code)),
             Self::Cons(cell) => into.extend(Self::of(&cell.first).into_iter().chain(Self::of(&cell.rest))),
             Self::Table(table) => {
                 match &table.newest().body {
                     Body::Flat(pairs) => {
-                        into.extend(pairs.iter().flat_map(|(key, value)| [key, value]).filter_map(Self::of));
+                        into.extend(pairs.iter().flat_map(|pair| [&pair.key, &pair.value]).filter_map(Self::of));
                     }
                     Body::Ordered(ordered) => {
                         into.push(Self::Array(Rc::clone(ordered.array())));
@@ -135,7 +135,7 @@ impl Node {
                 }
                 into.extend(table.recorded().iter().filter_map(Self::of));
             }
-            Self::Record(record) => into.extend(record.values.iter().filter_map(Self::of)),
+            Self::Record(record) => into.extend(record.values().iter().filter_map(Self::of)),
             Self::Array(array) => into.extend(array.values().filter_map(Self::of)),
             Self::Vector(stamped) => {
                 let vector = stamped.newest();
@@ -143,7 +143,7 @@ impl Node {
                 into.extend(vector.root().map(Self::branch));
                 into.extend(stamped.recorded().iter().filter_map(Self::of));
             }
-            Self::Branch(nodes) => into.extend(nodes.iter().map(Self::branch)),
+            Self::Branch(nodes) => into.extend(Counted::parts(nodes).iter().map(Self::branch)),
             Self::Leaf(slots) => into.extend(slots.iter().filter_map(Self::of)),
         }
     }

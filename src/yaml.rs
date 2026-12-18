@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::collections::VecDeque;
 use std::fmt::Write as _;
 
 use saphyr_parser::{Event, Marker, Parser, ScalarStyle, Span, Tag};
@@ -7,7 +6,7 @@ use saphyr_parser::{Event, Marker, Parser, ScalarStyle, Span, Tag};
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text};
 use crate::hash::{HashMap, HashSet};
-use crate::layout::Counted;
+use crate::layout::{Array, Counted};
 use crate::numbers;
 use crate::printer::{culprit, write_digits};
 use crate::stepping::{self, items};
@@ -50,9 +49,10 @@ struct Builder {
     open: Vec<Open>,
 }
 
+#[repr(C)]
 pub(crate) struct Stream {
     gathered: Gathered,
-    pending: VecDeque<Value>,
+    pending: Array<Value>,
 }
 
 impl Wrong {
@@ -353,11 +353,11 @@ fn resolved(text: &str) -> Result<Value, Wrong> {
 
 impl Stream {
     pub(crate) fn new() -> Self {
-        Self { gathered: Gathered::new(), pending: VecDeque::new() }
+        Self { gathered: Gathered::new(), pending: Array::new() }
     }
 
     pub(crate) fn next(&mut self) -> Result<Next, Fault> {
-        if let Some(document) = self.pending.pop_front() {
+        if let Some(document) = self.pending.edit().pop() {
             return Ok(Next::Value(document));
         }
         let pending = &mut self.pending;
@@ -369,7 +369,7 @@ impl Stream {
     }
 }
 
-fn step(text: &mut Text<'_>, pending: &mut VecDeque<Value>) -> Result<Option<Next>, Fail> {
+fn step(text: &mut Text<'_>, pending: &mut Array<Value>) -> Result<Option<Next>, Fail> {
     if text.at == text.bytes.len() {
         return if text.complete { Ok(Some(Next::End)) } else { Err(Fail::Short) };
     }
@@ -378,8 +378,9 @@ fn step(text: &mut Text<'_>, pending: &mut VecDeque<Value>) -> Result<Option<Nex
     let documents =
         documents(source, false).map_err(|wrong| Fail::Fault(wrong.fault(text.place.after(&text.bytes[..text.at]))))?;
     text.at = cut;
-    pending.extend(documents);
-    Ok(pending.pop_front().map(Next::Value))
+    let mut pending = pending.edit();
+    pending.extend(documents.into_iter().rev());
+    Ok(pending.pop().map(Next::Value))
 }
 
 fn marker(line: &[u8], mark: &[u8]) -> bool {

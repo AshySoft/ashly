@@ -6,6 +6,7 @@ use std::rc::Rc;
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text, failed};
 use crate::hash::HashSet;
+use crate::layout::{Array, Maybe, Words};
 use crate::numbers::{self, whole};
 use crate::printer::{culprit, write_digits};
 use crate::stepping::{self, items};
@@ -30,19 +31,22 @@ enum Open {
     Object(Table, Value),
 }
 
+#[repr(C)]
 pub(crate) struct Stream {
     gathered: Gathered,
     state: State,
 }
 
+#[repr(C)]
 struct State {
-    path: Option<Vec<String>>,
+    path: Maybe<Array<Words>>,
     shown: Value,
-    found: Vec<bool>,
+    found: Array<bool>,
     phase: Phase,
 }
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 enum Phase {
     Top,
     Entries(Expect),
@@ -52,6 +56,7 @@ enum Phase {
 }
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 enum Expect {
     First,
     Next,
@@ -477,13 +482,13 @@ impl Stream {
             .map(|keys| {
                 keys.into_iter()
                     .map(|key| match key {
-                        Value::String(stamp, text) => Ok(text.text(stamp).to_owned()),
+                        Value::String(stamp, text) => Ok(Words::from(&*text.text(stamp))),
                         other => Err(Fault::NotA(culprit(":string"), culprit(other))),
                     })
-                    .collect::<Result<Vec<_>, _>>()
+                    .collect::<Result<Array<_>, _>>()
             })
             .transpose()?;
-        let state = State { path, shown: at.clone(), found: Vec::new(), phase: Phase::Top };
+        let state = State { path: path.into(), shown: at.clone(), found: Array::new(), phase: Phase::Top };
         Ok(Self { gathered: Gathered::new(), state })
     }
 
@@ -511,7 +516,7 @@ impl State {
                 if parser.at == parser.bytes.len() {
                     return if parser.complete { Ok(Some(Next::End)) } else { Err(Fail::Short) };
                 }
-                if self.path.is_none() {
+                if self.path.get().is_none() {
                     let start = parser.at;
                     let value = parser.value()?;
                     parser.delimited(start)?;
@@ -549,7 +554,7 @@ impl State {
     }
 
     fn enter(&mut self, parser: &mut Parser<'_>) -> Result<(), Fail> {
-        let length = self.path.as_ref().map_or(0, Vec::len);
+        let length = self.path.get().map_or(0, |path| path.len());
         let array = self.found.len() == length;
         if parser.peek()? != if array { b'[' } else { b'{' } {
             return Err(Fail::Fault(Fault::NoJsonArray(culprit(&self.shown))));
@@ -572,7 +577,7 @@ impl State {
                 if !self.found[depth] {
                     return Err(Fail::Fault(Fault::NoJsonArray(culprit(&self.shown))));
                 }
-                self.found.pop();
+                self.found.edit().pop();
                 self.phase = if self.found.is_empty() { Phase::Top } else { Phase::Entries(Expect::Separator) };
             }
             (Expect::Separator, b',') => {
@@ -581,7 +586,7 @@ impl State {
             }
             (Expect::First | Expect::Next, b'"') => {
                 let key = parser.key()?;
-                let wanted = &self.path.as_ref().expect("entries are gone through along a path")[depth];
+                let wanted = &self.path.get().expect("entries are gone through along a path")[depth];
                 let Some(text) = key.as_text() else { unreachable!("a key is a string") };
                 if *text != **wanted {
                     self.phase = Phase::Skip;
