@@ -200,10 +200,13 @@ fn start(
         command.env_clear().envs(variables);
     }
     match &feed {
-        Feed::Source(source) => command.stdin(Stdio::from(piped(source, input)?)),
+        Feed::Source(source) => command.stdin(Stdio::from(piped(source, input)?.map_err(cannot)?)),
         _ => command.stdin(Stdio::piped()),
     };
     let mut child = command.spawn().map_err(cannot)?;
+    if let Feed::Source(source) = &feed {
+        source.open.borrow_mut().as_mut().expect("a process piped from is open").output = Output::Piped;
+    }
     let ended = |child: &mut Child, error| {
         let _ = child.kill();
         let _ = child.wait();
@@ -271,17 +274,25 @@ fn variables(table: &Table) -> Result<Vec<(OsString, OsString)>, Fault> {
         .collect()
 }
 
-fn piped(source: &Process, value: &Value) -> Result<ChildStdout, Fault> {
-    let mut open = source.open.borrow_mut();
-    let Some(running) = open.as_mut() else { return Err(Fault::Closed(culprit(value))) };
-    match mem::replace(&mut running.output, Output::Piped) {
-        Output::Unread(output) => Ok(output),
-        Output::Piped => Err(Fault::OutputPiped(culprit(value))),
-        reading @ Output::Reading(_) => {
-            running.output = reading;
-            Err(Fault::OutputRead(culprit(value)))
-        }
+fn piped(source: &Process, value: &Value) -> Result<io::Result<ChildStdout>, Fault> {
+    match source.open.borrow().as_ref().map(|running| &running.output) {
+        None => Err(Fault::Closed(culprit(value))),
+        Some(Output::Unread(output)) => Ok(duplicate(output)),
+        Some(Output::Piped) => Err(Fault::OutputPiped(culprit(value))),
+        Some(Output::Reading(_)) => Err(Fault::OutputRead(culprit(value))),
     }
+}
+
+#[cfg(unix)]
+fn duplicate(output: &ChildStdout) -> io::Result<ChildStdout> {
+    use std::os::fd::AsFd;
+    output.as_fd().try_clone_to_owned().map(ChildStdout::from)
+}
+
+#[cfg(windows)]
+fn duplicate(output: &ChildStdout) -> io::Result<ChildStdout> {
+    use std::os::windows::io::AsHandle;
+    output.as_handle().try_clone_to_owned().map(ChildStdout::from)
 }
 
 fn process_of(value: &Value) -> Result<&Process, Fault> {

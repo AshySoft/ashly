@@ -177,6 +177,15 @@ fn input_given_a_process_pipes_its_output_in() {
 
 #[cfg(unix)]
 #[test]
+fn a_program_that_cannot_start_leaves_the_output_of_the_process_given_as_its_input_unread() {
+    let text = "(let ((a (process:start (list \"sort\") :input \"kept\n\")))
+                  (try (process:start (list \"ashly-no-such-program\") :input a) (fn (e kind) kind))
+                  (collect (process:lines a)))";
+    assert_eq!(process(text), "(\"kept\")");
+}
+
+#[cfg(unix)]
+#[test]
 fn error_output_is_written_where_os_print_error_writes_as_it_arrives() {
     let text = "(process:run (list \"sh\" \"-c\" \"echo first >&2; echo out; printf second >&2\"))";
     assert_eq!(complaining(text), ("\"out\n\"".to_owned(), "first\nsecond".to_owned()));
