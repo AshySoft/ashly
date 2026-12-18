@@ -581,13 +581,12 @@ impl Out {
 
     fn atom(&mut self, value: &Value) -> Result<(), Stop> {
         let mut capped = Capped { text: String::new(), left: self.left };
-        let Value::String(stamp, string) = value else {
+        let Some(string) = value.as_text() else {
             let _ = write!(capped, "{}", Printed(value, self.groups));
             return self.put(&capped.text);
         };
         self.put("\"")?;
         self.open("\"");
-        let string = string.text(*stamp);
         let _ = string.chars().try_for_each(|next| escaped(next, &mut capped));
         self.put(&capped.text)?;
         self.close()

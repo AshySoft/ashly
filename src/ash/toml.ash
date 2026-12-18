@@ -7,7 +7,7 @@
   (let (((document stamps) (inner toml-parse text)))
     (if (empty? stamps)
         document
-        (inner toml-dated document stamps (map 'time:parse stamps)))))
+        (inner toml-dated document (map 'time:parse stamps)))))
 
 (fn stamp (value)
   (if (type? value 'time:instant)

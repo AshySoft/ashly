@@ -195,7 +195,7 @@ fn written(out: &mut String, field: &Value, alone: bool) -> Result<(), Fault> {
     let mut digits = String::new();
     let held = field.as_text();
     let text = match field {
-        Value::String(..) => held.as_deref().expect("a string holds text"),
+        _ if let Some(text) = held.as_deref() => text,
         Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name(),
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => {
             write_digits(field, &mut digits).expect(WRITTEN);

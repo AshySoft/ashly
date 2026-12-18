@@ -304,8 +304,7 @@ impl Interpreter {
             Value::Record(record) => {
                 made(record.entries().map(|(field, value)| part(field.name(), value.into_owned())).collect())
             }
-            Value::String(stamp, text) => {
-                let text = text.text(*stamp);
+            _ if let Some(text) = value.as_text() => {
                 let starts = iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1)).collect();
                 let length = entry("length", count(text.chars().count()), Target::Nothing);
                 (vec![length], Body::Text(value.clone(), starts))
@@ -478,8 +477,7 @@ impl Interpreter {
 fn walk_entries(place: &Place) -> Vec<Entry> {
     match place {
         [left @ (Value::Cons(_) | Value::Empty), Value::Empty, Value::Empty] => vec![part("items left", left.clone())],
-        [series @ Value::String(stamp, text), Value::Integer(at), Value::Empty] => {
-            let text = text.text(*stamp);
+        [series, Value::Integer(at), Value::Empty] if let Some(text) = series.as_text() => {
             let at = usize::try_from(*at).expect("a string is gone over from its start");
             vec![
                 part("series", series.clone()),

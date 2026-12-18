@@ -133,8 +133,7 @@ fn advanced(place: &mut Place) -> Option<Value> {
         *at += 1;
         return Some(value);
     }
-    if let (Value::String(stamp, text), Value::Integer(at), Value::Empty) = (&*rest, &mut *next, &*step) {
-        let text = text.text(*stamp);
+    if let (Some(text), Value::Integer(at), Value::Empty) = (rest.as_text(), &mut *next, &*step) {
         let rest = &text[usize::try_from(*at).expect("a string is gone over from its start")..];
         let character = rest.chars().next()?;
         *at += i64::try_from(character.len_utf8()).expect("a character is a few bytes");
@@ -335,8 +334,7 @@ pub(crate) fn slice(series: &Value, from: usize, to: usize) -> Result<Value, Fau
             let taken = stepping::items(rest).take(length).map(Result::<&Value, Stopped>::cloned);
             Ok(Value::listed(taken.collect::<Result<Vec<_>, _>>()?))
         }
-        Value::String(stamp, text) => {
-            let places = text.places(*stamp);
+        _ if let Some(places) = series.places() => {
             let Some(start) = places.start(from) else { return Ok(Value::string("")) };
             let end = places.start(from.saturating_add(length)).unwrap_or(places.text().len());
             Ok(Value::string(&places.text()[start..end]))
@@ -411,8 +409,7 @@ pub(crate) fn mismatch(left: &Value, right: &Value) -> Result<Value, Fault> {
 }
 
 pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, Fault> {
-    if let (Value::String(text_stamp, text), Value::String(part_stamp, part)) = (series, part) {
-        let (text, part) = (text.text(*text_stamp), part.text(*part_stamp));
+    if let (Some(text), Some(part)) = (series.as_text(), part.as_text()) {
         let before = text.find(&*part).map(|end| text[..end].chars().count());
         return Ok(before.map_or(Value::False, position));
     }
@@ -433,10 +430,7 @@ pub(crate) fn search(series: &Value, part: &Value) -> Result<Value, Fault> {
 
 pub(crate) fn replace(series: &Value, part: &Value, new: &Value) -> Result<Value, Fault> {
     let nothing = || Fault::NothingToReplace(culprit(part));
-    if let (Value::String(text_stamp, text), Value::String(part_stamp, part), Value::String(new_stamp, new)) =
-        (series, part, new)
-    {
-        let (text, part, new) = (text.text(*text_stamp), part.text(*part_stamp), new.text(*new_stamp));
+    if let (Some(text), Some(part), Some(new)) = (series.as_text(), part.as_text(), new.as_text()) {
         let part = Some(&*part).filter(|part| !part.is_empty()).ok_or_else(nothing)?;
         let replaced = text.replace(part, &new);
         return Ok(Value::string(replaced));
@@ -477,7 +471,7 @@ fn size(count: i64) -> usize {
 
 fn length(series: &Value) -> Result<usize, Fault> {
     Ok(match series {
-        Value::String(stamp, text) => text.places(*stamp).count(),
+        _ if let Some(places) = series.places() => places.count(),
         Value::Table(stamp, table) | Value::Set(stamp, table) => table.at(*stamp).length(),
         Value::Vector(stamp, vector) => vector.at(*stamp).length(),
         Value::Cons(_) | Value::Empty => stepping::items(series).counted()?,

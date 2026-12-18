@@ -369,7 +369,7 @@ pub(crate) fn write_text(text: &mut String, value: &Value) -> Result<(), Fault> 
             write_integer(text, *integer);
             Ok(())
         }
-        Value::String(stamp, string) => pushed(text, &string.text(*stamp)),
+        _ if let Some(string) = value.as_text() => pushed(text, &string),
         Value::Symbol(symbol) | Value::Keyword(symbol) => pushed(text, symbol.name()),
         _ => Roomy::into(text, |roomy| text_into(roomy, value)),
     }
@@ -397,7 +397,7 @@ pub(crate) fn room(out: &mut String, need: usize) -> Result<(), Fault> {
 
 pub(crate) fn bound(value: &Value) -> Option<usize> {
     match value {
-        Value::String(stamp, text) => Some(text.text(*stamp).len()),
+        _ if let Some(text) = value.as_text() => Some(text.len()),
         Value::Symbol(symbol) | Value::Keyword(symbol) => Some(symbol.name().len()),
         Value::Integer(_) => Some(INTEGER),
         Value::Float(_) | Value::Float32(_) => Some(FLOAT),
@@ -444,10 +444,7 @@ impl Write for Roomy<'_> {
 
 pub(crate) fn text_into(out: &mut impl Write, value: &Value) -> fmt::Result {
     match value {
-        Value::String(stamp, string) => {
-            let string = string.text(*stamp);
-            out.write_str(&string)
-        }
+        _ if let Some(string) = value.as_text() => out.write_str(&string),
         Value::Symbol(symbol) | Value::Keyword(symbol) => out.write_str(symbol.name()),
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => write_digits(value, out),
         _ => write!(out, "{}", Ungrouped(value)),

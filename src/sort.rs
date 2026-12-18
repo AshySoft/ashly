@@ -300,10 +300,7 @@ fn compare_ends(left: &Value, right: &Value, odd: &Odd) -> Ordering {
         (Value::Empty, Value::Empty) => Ordering::Equal,
         (Value::Empty, Value::Cons(_)) => Ordering::Less,
         (Value::Cons(_), Value::Empty) => Ordering::Greater,
-        (Value::String(left_stamp, left), Value::String(right_stamp, right)) => {
-            let (left, right) = (left.text(*left_stamp), right.text(*right_stamp));
-            left.cmp(&right)
-        }
+        _ if let (Some(left), Some(right)) = (left.as_text(), right.as_text()) => left.cmp(&right),
         (Value::Symbol(left), Value::Symbol(right)) | (Value::Keyword(left), Value::Keyword(right)) => {
             left.name().cmp(right.name()).then_with(|| left.module().cmp(right.module()))
         }

@@ -432,10 +432,10 @@ pub(crate) fn compute(
 }
 
 fn host_of(host: &Value) -> Result<String, Fault> {
-    match host {
-        Value::String(stamp, text) if text.text(*stamp).contains('\0') => Err(Fault::HoldsNul(culprit(host))),
-        Value::String(stamp, text) => Ok(text.text(*stamp).to_owned()),
-        other => Err(Fault::NotA(culprit(":string"), culprit(other))),
+    match host.as_text() {
+        Some(text) if text.contains('\0') => Err(Fault::HoldsNul(culprit(host))),
+        Some(text) => Ok(text.to_owned()),
+        None => Err(Fault::NotA(culprit(":string"), culprit(host))),
     }
 }
 

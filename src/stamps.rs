@@ -789,6 +789,13 @@ impl Value {
         }
     }
 
+    pub(crate) fn places(&self) -> Option<Places<'_>> {
+        match self {
+            Value::String(stamp, text) => Some(text.places(*stamp)),
+            _ => None,
+        }
+    }
+
     pub(crate) fn as_vector(&self) -> Option<View<'_, Vector>> {
         match self {
             Value::Vector(stamp, vector) => Some(vector.at(*stamp)),

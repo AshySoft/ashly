@@ -1372,10 +1372,7 @@ impl Interpreter {
             return Ok(comparison.holds(left.total_cmp(&right)));
         }
         if matches!(comparison, Comparison::Equal) {
-            let holds = match (left, right) {
-                (Value::String(..), Value::String(..)) => Ok(same_strings(left, right)),
-                _ => equal(left, right),
-            };
+            let holds = same_strings(left, right).map_or_else(|| equal(left, right), Ok);
             let holds = holds.map_err(|stopped| self.fail(stopped.into()))?;
             self.consume(base, side, &operands);
             return Ok(holds);

@@ -257,10 +257,8 @@ fn query(mapping: &Value) -> Result<Value, Fault> {
         let parts = stepping::items(pair?).owned()?;
         let [key, value] = parts.as_slice() else { continue };
         let text = |part: &Value| -> Result<String, Fault> {
-            match string(std::slice::from_ref(part))? {
-                Value::String(stamp, text) => Ok(encoded(text.text(stamp).as_bytes(), true)),
-                _ => unreachable!("string gives a string"),
-            }
+            let written = string(std::slice::from_ref(part))?;
+            Ok(encoded(text_of(&written)?.as_bytes(), true))
         };
         written.push(format!("{}={}", text(key)?, text(value)?));
     }

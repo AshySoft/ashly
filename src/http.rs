@@ -88,10 +88,7 @@ fn chunk(data: &Value) -> Result<Value, Fault> {
 }
 
 fn target(path: &Value, query: &Value) -> Value {
-    let text = |value: &Value| match value {
-        Value::String(stamp, text) => text.text(*stamp).to_owned(),
-        _ => String::new(),
-    };
+    let text = |value: &Value| value.as_text().as_deref().unwrap_or_default().to_owned();
     Value::string(request_target(&text(path), &text(query)))
 }
 

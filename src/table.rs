@@ -934,10 +934,7 @@ fn place(pairs: &[Pair], key: &Value) -> Option<usize> {
     match key {
         Value::Symbol(key) => held.position(|held| matches!(held, Value::Symbol(held) if held == key)),
         Value::Keyword(key) => held.position(|held| matches!(held, Value::Keyword(held) if held == key)),
-        Value::String(stamp, key) => {
-            let key = key.text(*stamp);
-            held.position(|held| held.as_text().is_some_and(|held| *held == *key))
-        }
+        _ if let Some(key) = key.as_text() => held.position(|held| held.as_text().is_some_and(|held| *held == *key)),
         Value::Integer(key) => held.position(|held| match held {
             Value::Integer(held) => held == key,
             Value::Float(_) | Value::Float32(_) => equal_atoms(held, &Value::Integer(*key)),
@@ -963,10 +960,7 @@ pub(crate) fn key_hash(key: &Value) -> u64 {
         Value::Float32(float) => hashed(float.get().into()),
         Value::Symbol(symbol) => mix(3, symbol.address()),
         Value::Keyword(symbol) => mix(4, symbol.address()),
-        Value::String(stamp, string) => {
-            let string = string.text(*stamp);
-            hash::text(string.as_bytes())
-        }
+        _ if let Some(string) = key.as_text() => hash::text(string.as_bytes()),
         _ => 0,
     }
 }

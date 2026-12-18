@@ -1015,11 +1015,10 @@ pub(crate) fn compute(
         (Builtin::Pad, [value, options @ ..]) => pad(value, options),
         (Builtin::Split, [text, options @ ..]) => split(text, options),
         (Builtin::Trim, [text, start, end]) => trim(text, !matches!(start, Value::False), !matches!(end, Value::False)),
-        (Builtin::Text(test), [Value::String(stamp, text)]) => {
-            let text = text.text(*stamp);
-            Ok(truth(test(&text)))
-        }
-        (Builtin::Text(_), [other]) => Err(Fault::NotAString(culprit(other))),
+        (Builtin::Text(test), [text]) => match text.as_text() {
+            Some(text) => Ok(truth(test(&text))),
+            None => Err(Fault::NotAString(culprit(text))),
+        },
         (Builtin::Character, [point]) => character(point),
         (Builtin::Code, [text]) => code(text),
         (Builtin::Half, [series]) => half(series),
@@ -1156,8 +1155,8 @@ pub(crate) fn compute(
 }
 
 fn signaled(message: &Value, options: &[Value]) -> Result<Fault, Fault> {
-    let Value::String(stamp, message) = message else { return Err(Fault::NotAString(culprit(message))) };
-    let message = message.text(*stamp).to_owned();
+    let Some(text) = message.as_text() else { return Err(Fault::NotAString(culprit(message))) };
+    let message = text.to_owned();
     let [kind, data] = self::options(options, ["kind", "data"])?;
     let kind = match kind {
         None => ErrorKind::Error,
@@ -1212,10 +1211,7 @@ pub(crate) fn options<'a, const N: usize>(
 
 fn reverse(collection: &Value) -> Result<Value, Fault> {
     match collection {
-        Value::String(stamp, text) => {
-            let text = text.text(*stamp);
-            Ok(Value::string(text.chars().rev().collect::<String>()))
-        }
+        _ if let Some(text) = collection.as_text() => Ok(Value::string(text.chars().rev().collect::<String>())),
         Value::Cons(_) | Value::Empty => Ok(reversed(collection)?),
         Value::Vector(stamp, vector) => {
             let vector = vector.at(*stamp);
@@ -1257,10 +1253,7 @@ fn distinct(sequence: &Value) -> Result<Value, Fault> {
     let elements: Vec<Value> = match sequence {
         Value::Cons(_) | Value::Empty => stepping::items(sequence).owned()?,
         Value::Vector(stamp, vector) => stepping::values(&vector.at(*stamp))?,
-        Value::String(stamp, text) => {
-            let text = text.text(*stamp);
-            return Ok(distinct_characters(&text));
-        }
+        _ if let Some(text) = sequence.as_text() => return Ok(distinct_characters(&text)),
         _ => return Err(Fault::NotA(culprit(":sequence, :string or :stream"), culprit(sequence))),
     };
     let mut kept: Vec<Value> = Vec::new();
@@ -1282,7 +1275,7 @@ fn length(collection: &Value) -> Result<Value, Fault> {
     let length = match collection {
         Value::Table(stamp, table) | Value::Set(stamp, table) => Some(table.at(*stamp).length()),
         Value::Vector(stamp, vector) => Some(vector.at(*stamp).length()),
-        Value::String(stamp, string) => Some(string.places(*stamp).count()),
+        _ if let Some(places) = collection.places() => Some(places.count()),
         _ if collection.is_list() => Some(stepping::items(collection).counted()?),
         _ => None,
     };
@@ -1296,7 +1289,7 @@ fn is_empty(collection: &Value) -> Result<bool, Fault> {
         Value::Cons(_) => Ok(false),
         Value::Table(stamp, table) | Value::Set(stamp, table) => Ok(table.at(*stamp).length() == 0),
         Value::Vector(stamp, vector) => Ok(vector.at(*stamp).length() == 0),
-        Value::String(stamp, string) => Ok(string.text(*stamp).is_empty()),
+        _ if let Some(text) = collection.as_text() => Ok(text.is_empty()),
         _ => Err(Fault::NotACollection(culprit(collection))),
     }
 }
@@ -1304,7 +1297,7 @@ fn is_empty(collection: &Value) -> Result<bool, Fault> {
 fn nth(list: &Value, index: &Value) -> Result<Value, Fault> {
     match list {
         Value::Vector(stamp, vector) => return element_at(*stamp, vector, index),
-        Value::String(stamp, text) => return character_at(&text.places(*stamp), index),
+        _ if let Some(places) = list.places() => return character_at(&places, index),
         _ => {}
     }
     let mut left = whole(index)?;
@@ -1361,10 +1354,7 @@ fn has(collection: &Value, value: &Value) -> Result<bool, Fault> {
         Value::Set(stamp, set) => set.at(*stamp).holds(value),
         Value::Vector(stamp, vector) => Ok(stepping::each(&vector.at(*stamp), same)?),
         Value::Cons(_) | Value::Empty => Ok(stepping::any(stepping::items(collection), same)?),
-        Value::String(stamp, text) => {
-            let text = text.text(*stamp);
-            Ok(text.contains(sole(value)?))
-        }
+        _ if let Some(text) = collection.as_text() => Ok(text.contains(sole(value)?)),
         _ => Err(Fault::NotACollection(culprit(collection))),
     }
 }
@@ -1667,8 +1657,7 @@ fn gensym(given: &[Value], symbols: &mut Symbols) -> Result<Value, Fault> {
 fn read_number(value: &Value) -> Result<Value, Fault> {
     match value {
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => Ok(value.clone()),
-        Value::String(stamp, text) => {
-            let text = text.text(*stamp);
+        _ if let Some(text) = value.as_text() => {
             Ok(reader::number(text.trim()).and_then(Result::ok).unwrap_or(Value::False))
         }
         _ => Err(Fault::NotANumberOrString(culprit(value))),
@@ -1678,10 +1667,7 @@ fn read_number(value: &Value) -> Result<Value, Fault> {
 pub(crate) fn name(value: &Value, reads: impl Fn(&str) -> bool) -> Result<String, Fault> {
     let name = match value {
         Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().to_owned(),
-        Value::String(stamp, text) => {
-            let text = text.text(*stamp);
-            text.to_lowercase()
-        }
+        _ if let Some(text) = value.as_text() => text.to_lowercase(),
         _ => return Err(Fault::NotASymbolOrString(culprit(value))),
     };
     if reads(&name) { Ok(name) } else { Err(Fault::Unnameable(culprit(value))) }
@@ -1852,7 +1838,7 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
         (Value::Integer(left), Value::Integer(right)) => left == right,
         (Value::Big(left), Value::Big(right)) => **left == **right,
         (Value::Float(left), Value::Float(right)) => left.get() == right.get(),
-        (Value::String(..), Value::String(..)) => same_strings(left, right),
+        _ if let Some(same) = same_strings(left, right) => same,
         (Value::Function(left), Value::Function(right)) => Counted::ptr_eq(left, right),
         (Value::Handle(left), Value::Handle(right)) => Counted::ptr_eq(left, right),
         (Value::Process(left), Value::Process(right)) => Counted::ptr_eq(left, right),
@@ -1861,17 +1847,13 @@ pub(crate) fn equal_atoms(left: &Value, right: &Value) -> bool {
 }
 
 #[inline(never)]
-pub(crate) fn same_strings(left: &Value, right: &Value) -> bool {
-    let (Value::String(left_stamp, left), Value::String(right_stamp, right)) = (left, right) else { return false };
-    Stamped::same(*left_stamp, left, *right_stamp, right)
-        || same_text(&left.text(*left_stamp), &right.text(*right_stamp))
-}
-
-fn same_text(left: &str, right: &str) -> bool {
-    match (left.as_bytes(), right.as_bytes()) {
-        ([left], [right]) => left == right,
-        (left, right) => left == right,
+pub(crate) fn same_strings(left: &Value, right: &Value) -> Option<bool> {
+    if let (Value::String(left_stamp, held), Value::String(right_stamp, other)) = (left, right)
+        && Stamped::same(*left_stamp, held, *right_stamp, other)
+    {
+        return Some(true);
     }
+    Some(*left.as_text()? == *right.as_text()?)
 }
 
 fn check_numbers(arguments: &[Value]) -> Result<(), Fault> {

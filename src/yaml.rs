@@ -532,7 +532,7 @@ fn entries(value: &Value) -> Result<Vec<(String, Value)>, Fault> {
         let (key, value) = entry?;
         let mut written = String::new();
         match key {
-            Value::String(stamp, name) => text(&mut written, &name.text(*stamp)),
+            _ if let Some(name) = key.as_text() => text(&mut written, &name),
             Value::Symbol(symbol) | Value::Keyword(symbol) => text(&mut written, symbol.name()),
             Value::Integer(_)
             | Value::Big(_)
@@ -547,9 +547,8 @@ fn entries(value: &Value) -> Result<Vec<(String, Value)>, Fault> {
         }
         if named && matches!(key, Value::String(..) | Value::Symbol(_) | Value::Keyword(_)) {
             let name = match key {
-                Value::String(stamp, name) => name.text(*stamp).to_owned(),
                 Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().to_owned(),
-                _ => unreachable!("a key named by text"),
+                _ => key.as_text().expect("a key named by text").to_owned(),
             };
             if !names.insert(name.clone()) {
                 return Err(Fault::KeyTwice(culprit(Value::string(name))));
@@ -568,7 +567,7 @@ fn scalar_text(out: &mut String, value: &Value) -> Result<(), Fault> {
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => {
             write_digits(value, out).expect(WRITTEN);
         }
-        Value::String(stamp, name) => text(out, &name.text(*stamp)),
+        _ if let Some(name) = value.as_text() => text(out, &name),
         Value::Symbol(symbol) | Value::Keyword(symbol) => text(out, symbol.name()),
         _ => return Err(Fault::NotAYamlValue(culprit(value))),
     }

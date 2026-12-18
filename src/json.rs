@@ -371,7 +371,7 @@ fn write(out: &mut String, tasks: &mut Vec<Task>, value: &Value, depth: usize, i
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => {
             write_digits(value, out).expect(WRITTEN);
         }
-        Value::String(stamp, text) => quoted(out, &text.text(*stamp)),
+        _ if let Some(text) = value.as_text() => quoted(out, &text),
         Value::Symbol(symbol) | Value::Keyword(symbol) => quoted(out, symbol.name()),
         Value::Cons(_) => {
             let elements = items(value).map(|item| item.map(|item| (None, item.clone())));
@@ -404,7 +404,7 @@ fn entries(table: &Table) -> Result<Entries, Fault> {
     for entry in stepping::entries(table) {
         let (key, value) = entry?;
         let name: Rc<str> = match key {
-            Value::String(stamp, text) => (&*text.text(*stamp)).into(),
+            _ if let Some(text) = key.as_text() => (&*text).into(),
             Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().into(),
             _ => return Err(Fault::NotAJsonKey(culprit(key))),
         };
@@ -478,9 +478,9 @@ impl Stream {
         let path = keys
             .map(|keys| {
                 keys.into_iter()
-                    .map(|key| match key {
-                        Value::String(stamp, text) => Ok(Words::from(&*text.text(stamp))),
-                        other => Err(Fault::NotA(culprit(":string"), culprit(other))),
+                    .map(|key| match key.as_text() {
+                        Some(text) => Ok(Words::from(&*text)),
+                        None => Err(Fault::NotA(culprit(":string"), culprit(&key))),
                     })
                     .collect::<Result<Array<_>, _>>()
             })

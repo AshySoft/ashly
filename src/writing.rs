@@ -36,7 +36,7 @@ impl Data<'_> {
 
 pub(crate) fn data_of(data: &Value) -> Result<Data<'_>, Fault> {
     match data {
-        Value::String(stamp, text) => Ok(Data::Text(text.text(*stamp))),
+        _ if let Some(text) = data.as_text() => Ok(Data::Text(text)),
         Value::Vector(stamp, vector) if vector.at(*stamp).element() == Some(Element::Uint8) => {
             Ok(Data::Bytes(vector.at(*stamp)))
         }

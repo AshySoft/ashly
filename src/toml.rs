@@ -10,11 +10,9 @@ use crate::layout::Counted;
 use crate::numbers;
 use crate::printer::{culprit, write_digits};
 use crate::record::Record;
-use crate::stamps::Stamped;
 use crate::stepping::{self, items};
 use crate::strings;
 use crate::table::Table;
-use crate::text::Text;
 use crate::value::{Float, Value};
 use crate::vector::Vector;
 use crate::writing::data_of;
@@ -733,9 +731,9 @@ impl Parser<'_> {
     }
 
     fn stamped(&mut self, text: String) -> Value {
-        let stamp = Value::string(text);
-        self.stamps.push(stamp.clone());
-        stamp
+        let at = Value::Integer(i64::try_from(self.stamps.len()).expect("a document holds fewer than 2^63 dates"));
+        self.stamps.push(Value::string(text));
+        Value::list(&[at])
     }
 }
 
@@ -785,13 +783,8 @@ impl Frame {
     }
 }
 
-pub(crate) fn dated(document: &Value, stamps: &Value, records: &Value) -> Result<Value, Fault> {
-    let mut found: HashMap<*const Stamped<Text>, &Value> = HashMap::default();
-    for (stamp, record) in items(stamps).zip(items(records)) {
-        if let Value::String(_, text) = stamp? {
-            found.insert(Counted::as_ptr(text), record?);
-        }
-    }
+pub(crate) fn dated(document: &Value, records: &Value) -> Result<Value, Fault> {
+    let records = items(records).owned()?;
     let Some(top) = Frame::of(document)? else { return Ok(document.clone()) };
     let mut frames = vec![top];
     loop {
@@ -806,8 +799,9 @@ pub(crate) fn dated(document: &Value, stamps: &Value, records: &Value) -> Result
         };
         frame.at += 1;
         match &item {
-            Value::String(_, text) if found.contains_key(&Counted::as_ptr(text)) => {
-                frame.done.push(found[&Counted::as_ptr(text)].clone());
+            Value::Cons(date) => {
+                let Value::Integer(at) = date.first else { unreachable!("a date is left as its index") };
+                frame.done.push(records[usize::try_from(at).expect("an index is not below 0")].clone());
             }
             _ => match Frame::of(&item)? {
                 Some(inner) => frames.push(inner),
@@ -932,7 +926,7 @@ fn entries(value: &Value) -> Result<Vec<(Rc<str>, Value)>, Fault> {
     for entry in stepping::entries(&table) {
         let (key, value) = entry?;
         let name: Rc<str> = match key {
-            Value::String(stamp, text) => (&*text.text(*stamp)).into(),
+            _ if let Some(text) = key.as_text() => (&*text).into(),
             Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().into(),
             _ => return Err(Fault::NotATomlKey(culprit(key))),
         };
@@ -1026,7 +1020,7 @@ impl Writer {
             Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => {
                 write_digits(value, &mut self.out).expect(WRITTEN);
             }
-            Value::String(stamp, text) => quoted(&mut self.out, &text.text(*stamp)),
+            _ if let Some(text) = value.as_text() => quoted(&mut self.out, &text),
             Value::Symbol(symbol) | Value::Keyword(symbol) => quoted(&mut self.out, symbol.name()),
             Value::Table(..) | Value::Record(_) => {
                 let entries = entries(value)?;

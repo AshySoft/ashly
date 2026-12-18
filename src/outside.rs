@@ -444,7 +444,7 @@ fn zone_link() -> Value {
 
 pub(crate) fn path_of(path: &Value) -> Result<Cow<'_, Path>, Fault> {
     match path {
-        Value::String(stamp, text) => Ok(Cow::Owned(PathBuf::from(&*text.text(*stamp)))),
+        _ if let Some(text) = path.as_text() => Ok(Cow::Owned(PathBuf::from(&*text))),
         Value::Vector(stamp, units) if units.at(*stamp).element() == Some(system::ELEMENT) => {
             let units = units.at(*stamp);
             let bytes: Vec<u8> = units.chunks().flatten().copied().collect();
