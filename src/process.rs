@@ -188,7 +188,16 @@ fn start(
         _ => None,
     };
     let start = calls::Program { words: &words, directory: directory.as_deref(), variables, input: fed.as_ref() };
-    let Started { child, input, output, errors } = calls::start(start).map_err(cannot)?;
+    let Started { child, input, output, errors } = match calls::start(start) {
+        Ok(started) => started,
+        Err(error) => {
+            if let (Feed::Source(source), Some(unread)) = (&feed, fed) {
+                source.open.borrow_mut().as_mut().expect("a process piped from is open").output =
+                    Output::Unread(unread);
+            }
+            return Err(cannot(error));
+        }
+    };
     let (input, source) = match (feed, input) {
         (Feed::Script, Some(into)) => (Input::Open(Writer::of(into)), None),
         (Feed::Data(data), Some(into)) => {

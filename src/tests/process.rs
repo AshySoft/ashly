@@ -178,6 +178,14 @@ fn input_given_a_process_pipes_its_output_in() {
 }
 
 #[test]
+fn a_program_that_cannot_start_leaves_the_output_of_the_process_given_as_its_input_unread() {
+    let text = "(let ((a (process:start (list \"sort\") :input \"kept\n\")))
+                  (try (process:start (list \"ashly-no-such-program\") :input a) (fn (e kind) kind))
+                  (collect (process:lines a)))";
+    assert_eq!(process(text), "(\"kept\")");
+}
+
+#[test]
 fn a_feeder_ends_once_the_program_it_feeds_has_ended_without_reading() {
     let feeder = "(process:start (list \"sort\") :input (join (take (repeat \"line\n\") 40000)))";
     let ended = if cfg!(windows) { "(list \"cmd\" \"/c\" \"exit 0\")" } else { "(list \"true\")" };
