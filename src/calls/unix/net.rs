@@ -2,13 +2,13 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use rustix::event::{PollFd, PollFlags, poll};
+use rustix::event::PollFlags;
 use rustix::fd::OwnedFd;
 use rustix::io::{Errno, ioctl_fionbio, retry_on_intr};
 use rustix::net::sockopt::{Timeout, set_socket_reuseaddr, set_socket_timeout, socket_error};
 use rustix::net::{AddressFamily, RecvFlags, SendFlags, SocketAddrAny, SocketType, bind, recv, recvfrom, send, sendto};
-use rustix::time::Timespec;
 
+use super::ready;
 use crate::calls::{elapsed, uptime};
 
 const WAITING: i32 = 128;
@@ -133,15 +133,6 @@ impl Socket {
 fn closed_on_start(socket: OwnedFd) -> rustix::io::Result<OwnedFd> {
     rustix::io::ioctl_fioclex(&socket)?;
     Ok(socket)
-}
-
-fn ready(socket: &OwnedFd, events: PollFlags, within: Duration) -> io::Result<PollFlags> {
-    const LONGEST: Duration = Duration::from_hours(1);
-    let mut waited = [PollFd::new(socket, events)];
-    match poll(&mut waited, Timespec::try_from(within.min(LONGEST)).ok().as_ref()) {
-        Err(Errno::INTR) => Ok(PollFlags::empty()),
-        polled => Ok(polled.map(|_| waited[0].revents())?),
-    }
 }
 
 #[cfg(all(test, target_os = "linux"))]

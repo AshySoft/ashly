@@ -7,11 +7,11 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::ptr;
 
-use rustix::fd::{AsRawFd, OwnedFd};
+use rustix::fd::AsRawFd;
 use rustix::io::retry_on_intr;
 use rustix::process::{Pid, Signal, WaitOptions, kill_process, waitpid};
 
-use super::{File, environ, terminated};
+use super::{File, environ, pipe, terminated};
 use crate::calls::{Program, Started};
 #[cfg(any(target_os = "netbsd", target_os = "openbsd"))]
 use forked::launched;
@@ -55,18 +55,6 @@ impl Drop for Child {
             let _ = kill_process(self.id, Signal::KILL);
             let _ = self.waited(WaitOptions::empty());
         }
-    }
-}
-
-fn pipe() -> rustix::io::Result<(OwnedFd, OwnedFd)> {
-    #[cfg(not(target_os = "macos"))]
-    return rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC);
-    #[cfg(target_os = "macos")]
-    {
-        let (reading, writing) = rustix::pipe::pipe()?;
-        rustix::io::ioctl_fioclex(&reading)?;
-        rustix::io::ioctl_fioclex(&writing)?;
-        Ok((reading, writing))
     }
 }
 

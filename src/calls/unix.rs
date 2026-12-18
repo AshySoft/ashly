@@ -15,8 +15,8 @@ use std::path::{Component, Path, PathBuf};
 use std::ptr;
 use std::time::Duration;
 
-#[cfg(target_os = "linux")]
 use rustix::event::{PollFd, PollFlags, poll};
+use rustix::fd::OwnedFd;
 use rustix::io::{Errno, retry_on_intr};
 #[cfg(target_os = "linux")]
 use rustix::rand::{GetRandomFlags, getrandom};
@@ -50,6 +50,27 @@ fn terminated(text: &[u8], refused: &'static str) -> io::Result<CString> {
 
 fn owned(bytes: &[u8]) -> OsString {
     OsStr::from_bytes(bytes).to_owned()
+}
+
+fn pipe() -> rustix::io::Result<(OwnedFd, OwnedFd)> {
+    #[cfg(not(target_os = "macos"))]
+    return rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC);
+    #[cfg(target_os = "macos")]
+    {
+        let (reading, writing) = rustix::pipe::pipe()?;
+        rustix::io::ioctl_fioclex(&reading)?;
+        rustix::io::ioctl_fioclex(&writing)?;
+        Ok((reading, writing))
+    }
+}
+
+fn ready(descriptor: &OwnedFd, events: PollFlags, within: Duration) -> io::Result<PollFlags> {
+    const LONGEST: Duration = Duration::from_hours(1);
+    let mut waited = [PollFd::new(descriptor, events)];
+    match poll(&mut waited, Timespec::try_from(within.min(LONGEST)).ok().as_ref()) {
+        Err(Errno::INTR) => Ok(PollFlags::empty()),
+        polled => Ok(polled.map(|_| waited[0].revents())?),
+    }
 }
 
 fn micros(seconds: i64, nanoseconds: impl Into<i128>) -> i64 {

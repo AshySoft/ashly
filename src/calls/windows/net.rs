@@ -85,14 +85,18 @@ fn length(bytes: &[u8]) -> i32 {
     i32::try_from(bytes.len()).unwrap_or(i32::MAX)
 }
 
+fn started() {
+    static READY: Once<()> = Once::new();
+    READY.get(|| {
+        let mut data = WSADATA::default();
+        let status = unsafe { WSAStartup(0x202, &raw mut data) };
+        assert!(status == 0, "the system starts its sockets");
+    });
+}
+
 impl Socket {
     fn made(address: &SocketAddr, kind: i32) -> io::Result<Self> {
-        static READY: Once<()> = Once::new();
-        READY.get(|| {
-            let mut data = WSADATA::default();
-            let status = unsafe { WSAStartup(0x202, &raw mut data) };
-            assert!(status == 0, "the system starts its sockets");
-        });
+        started();
         let family = if address.is_ipv4() { AF_INET } else { AF_INET6 };
         let flags = WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT;
         let socket = unsafe { WSASocketW(family.into(), kind, 0, ptr::null(), 0, flags) };

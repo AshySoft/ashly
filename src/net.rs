@@ -467,9 +467,13 @@ fn joined(host: &str, port: u16, deadline: Option<Duration>) -> io::Result<Socke
     })
 }
 
+fn addresses(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+    (host, port).to_socket_addrs().map(Iterator::collect)
+}
+
 fn first(host: &str, port: u16, open: impl Fn(&SocketAddr) -> io::Result<io::Result<Socket>>) -> io::Result<Socket> {
     let mut failed = None;
-    for address in (host, port).to_socket_addrs()? {
+    for address in addresses(host, port)? {
         match open(&address)? {
             Ok(opened) => return Ok(opened),
             Err(error) => failed = Some(error),
@@ -908,9 +912,7 @@ fn send(value: &Value, data: &Value, (host, port): (&str, u16), stop: &AtomicBoo
     let cannot = || failed(format!("cannot send to {}", place(host, port)));
     reach.host(host, Some(port)).map_err(cannot())?;
     let target = host.to_owned();
-    let lookup = move || (target.as_str(), port).to_socket_addrs().map(Iterator::collect::<Vec<_>>);
-    let addresses = waited(&Wait::of(stop, None), lookup)?;
-    let addresses = addresses.map_err(cannot())?;
+    let addresses = waited(&Wait::of(stop, None), move || addresses(&target, port))?.map_err(cannot())?;
     let family = handle.local.map(|local| local.is_ipv4());
     let Some(address) = addresses.iter().find(|address| Some(address.is_ipv4()) == family).or(addresses.first()) else {
         return Err(cannot()(io::ErrorKind::NotFound.into()));
@@ -959,7 +961,7 @@ fn table(entries: impl IntoIterator<Item = (Value, Value)>) -> Result<Value, Fau
 fn lookup(host: &str, wait: &Wait<'_>, reach: &Reach) -> Result<Value, Fault> {
     reach.host(host, None).map_err(failed(format!("cannot look up {host}")))?;
     let target = host.to_owned();
-    let found = waited(wait, move || (target.as_str(), 0).to_socket_addrs().map(Iterator::collect::<Vec<_>>))?;
+    let found = waited(wait, move || addresses(&target, 0))?;
     let found = found.map_err(failed(format!("cannot look up {host}")))?;
     let mut addresses: Vec<String> = Vec::new();
     for address in found {
