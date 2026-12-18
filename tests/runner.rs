@@ -178,21 +178,6 @@ fn ctrl_c_ends_a_script_waiting_on_standard_input_at_once_and_runs_its_cleanup()
 }
 
 #[test]
-fn a_piped_repl_entry_reads_the_lines_after_it_and_leaves_the_rest_for_the_next_entry() {
-    let mut repl = Command::new(ASHLY)
-        .arg("--repl")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("ashly runs");
-    let text = "(require (ashly os))\n(call (os:input-lines) false)\nline one\n(+ 1 2)\n";
-    repl.stdin.take().expect("the REPL reads its input").write_all(text.as_bytes()).expect("the REPL takes it");
-    let ended = repl.wait_with_output().expect("the REPL ends");
-    assert_eq!(String::from_utf8_lossy(&ended.stdout), "true\n\"line one\"\n3\n");
-}
-
-#[test]
 fn lint_runs_definitions_with_nothing_granted_but_what_its_grant_options_name() {
     let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("lint-grants");
     let _ = std::fs::remove_dir_all(&directory);

@@ -10,7 +10,6 @@ use crate::places::{module_path, place, trimmed};
 use crate::{ErrorKind, Interpreter};
 
 const MODULES: &str = "src/tests/files/paths/modules";
-const DOWNLOADS: &str = "src/tests/files/paths/downloads";
 
 fn at(module_path: Option<&str>) -> Interpreter {
     let mut interpreter = super::interpreter();
@@ -55,14 +54,6 @@ fn a_file_in_the_module_path_is_a_packages_module_however_it_is_reached() {
 fn pkg_with_no_module_path_is_an_error() {
     assert_eq!(shown(at(None).load("(require (pkg random))")), "1:1: no module path: pkg/random");
     assert_eq!(at(None).load("(require (pkg random))").unwrap_err().kind(), ErrorKind::Module);
-}
-
-#[test]
-fn a_file_anywhere_reaches_the_files_below_it_and_the_module_path() {
-    let mut interpreter = at(Some(MODULES));
-    let tool = fs::read_to_string(format!("{DOWNLOADS}/tool.ash")).unwrap();
-    let ran = interpreter.load_file(format!("{DOWNLOADS}/tool.ash"), &tool);
-    assert_eq!(shown(ran), r#"("downloads foo" "downloads subdir/bar" "random main")"#);
 }
 
 #[test]

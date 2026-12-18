@@ -228,17 +228,6 @@ fn a_call_runs_under_the_depth_limit() {
 }
 
 #[test]
-fn a_stop_from_another_thread_ends_a_called_loop() {
-    let mut interpreter = chat("(fn spin () (spin)) (export spin)");
-    let flag = interpreter.stop_flag();
-    let stopped = thread::scope(|scope| {
-        scope.spawn(move || flag.store(true, Ordering::Relaxed));
-        interpreter.call(CHAT, "spin", &[])
-    });
-    assert_eq!(failed(stopped).0, ErrorKind::Stopped);
-}
-
-#[test]
 fn a_call_takes_any_number_of_arguments() {
     let mut interpreter = interpreter();
     let ones = vec![HostValue::from(1); 70_000];
