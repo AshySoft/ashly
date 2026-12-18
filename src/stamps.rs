@@ -440,7 +440,8 @@ impl Noting for Stamped<Text> {
 }
 
 pub(crate) fn candidates() -> Vec<Candidate> {
-    NOTED.with_borrow_mut(|noted| {
+    let candidates = NOTED.try_with(|noted| {
+        let mut noted = noted.borrow_mut();
         noted.retain(|noted| match noted {
             Noted::Table(table) => table.strong_count() > 0,
             Noted::Vector(vector) => vector.strong_count() > 0,
@@ -452,7 +453,8 @@ pub(crate) fn candidates() -> Vec<Candidate> {
                 Noted::Vector(vector) => vector.upgrade().map(Candidate::Vector),
             })
             .collect()
-    })
+    });
+    candidates.unwrap_or_default()
 }
 
 impl Stamped<Vector> {
