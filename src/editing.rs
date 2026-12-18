@@ -296,18 +296,7 @@ fn key(event: Event) -> Option<Key> {
 
 #[cfg(unix)]
 fn stopped() {
-    use std::ffi::c_int;
-
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    const SIGTSTP: c_int = 20;
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    const SIGTSTP: c_int = 18;
-
-    unsafe extern "C" {
-        fn raise(signal: c_int) -> c_int;
-    }
-
-    unsafe { raise(SIGTSTP) };
+    unsafe { libc::raise(libc::SIGTSTP) };
 }
 
 #[cfg(not(unix))]

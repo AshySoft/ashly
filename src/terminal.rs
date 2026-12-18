@@ -13,23 +13,12 @@ pub(crate) fn answer(stream: StandardStream) -> Option<Terminal> {
 
 #[cfg(unix)]
 mod system {
-    use std::ffi::{c_int, c_ulong};
     use std::os::fd::AsRawFd;
 
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    const TIOCGWINSZ: c_ulong = 0x5413;
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    const TIOCGWINSZ: c_ulong = 0x4008_7468;
-    const COLUMNS: usize = 1;
-
-    unsafe extern "C" {
-        fn ioctl(descriptor: c_int, request: c_ulong, ...) -> c_int;
-    }
-
     pub(super) fn width(stream: &impl AsRawFd) -> Option<usize> {
-        let mut size = [0_u16; 4];
-        let asked = unsafe { ioctl(stream.as_raw_fd(), TIOCGWINSZ, &raw mut size) };
-        (asked == 0).then(|| usize::from(size[COLUMNS]))
+        let mut size = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
+        let asked = unsafe { libc::ioctl(stream.as_raw_fd(), libc::TIOCGWINSZ, &raw mut size) };
+        (asked == 0).then(|| usize::from(size.ws_col))
     }
 }
 

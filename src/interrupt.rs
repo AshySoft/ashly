@@ -18,21 +18,14 @@ fn stop() {
 
 #[cfg(unix)]
 mod system {
-    const SIGINT: i32 = 2;
-    const SIG_DFL: usize = 0;
-    const SIG_IGN: usize = 1;
+    use libc::{SIG_DFL, SIG_IGN, SIGINT, c_int, raise, sighandler_t, signal};
 
-    unsafe extern "C" {
-        fn signal(signal: i32, handler: usize) -> usize;
-        fn raise(signal: i32) -> i32;
-    }
-
-    extern "C" fn interrupted(_: i32) {
+    extern "C" fn interrupted(_: c_int) {
         super::stop();
     }
 
     pub(super) fn handle() {
-        let handler = interrupted as extern "C" fn(i32) as usize;
+        let handler = interrupted as extern "C" fn(c_int) as sighandler_t;
         if unsafe { signal(SIGINT, handler) } == SIG_IGN {
             unsafe { signal(SIGINT, SIG_IGN) };
         }
