@@ -1,5 +1,6 @@
 use std::cell::UnsafeCell;
 use std::collections::VecDeque;
+use std::io;
 use std::marker::PhantomData;
 use std::mem;
 use std::ops::{Deref, DerefMut};
@@ -8,12 +9,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use std::time::Duration;
 
-use super::system::{wait, wake};
-use super::{elapsed, uptime};
+use super::system::{Thread, wait, wake};
+use super::{elapsed, uptime, variable};
 
 const FREE: u32 = 0;
 const HELD: u32 = 1;
 const WANTED: u32 = 2;
+const LEAST_STACK: usize = 2 * 1024 * 1024;
 
 pub(crate) struct Lock<T> {
     state: AtomicU32,
@@ -201,14 +203,38 @@ impl<T> Drop for Receiver<T> {
     }
 }
 
+pub(crate) struct Working<T> {
+    thread: Thread,
+    done: Arc<Lock<Option<T>>>,
+}
+
+impl<T: Send + 'static> Working<T> {
+    pub(crate) fn start(work: impl FnOnce() -> T + Send + 'static) -> io::Result<Self> {
+        static STACK: Once<usize> = Once::new();
+        let stack = *STACK.get(|| {
+            let given = variable("RUST_MIN_STACK");
+            given.and_then(|given| given.to_str()?.parse().ok()).unwrap_or(LEAST_STACK)
+        });
+        let done = Arc::new(Lock::new(None));
+        let given = Arc::clone(&done);
+        let thread = Thread::start(stack, Box::new(move || *given.lock() = Some(work())))?;
+        Ok(Self { thread, done })
+    }
+
+    pub(crate) fn done(&self, within: Duration) -> Option<T> {
+        if self.thread.ended(within) { self.done.lock().take() } else { None }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::hint;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread;
     use std::time::Duration;
 
-    use super::{Lock, Nothing, Once, channel, elapsed, uptime};
+    use super::{Lock, Nothing, Once, Working, channel, elapsed, uptime};
 
     const SOON: Duration = Duration::from_millis(20);
 
@@ -266,6 +292,17 @@ mod tests {
         assert_eq!(Arc::strong_count(&held), 1);
         assert!(!sender.send(Arc::clone(&held)));
         assert_eq!(Arc::strong_count(&held), 1);
+    }
+
+    #[test]
+    fn work_on_a_thread_of_its_own_has_the_stack_rusts_threads_have() {
+        let working = Working::start(|| hint::black_box([1_u8; 1 << 20]).iter().map(|&byte| usize::from(byte)).sum());
+        let summed: usize = loop {
+            if let Some(summed) = working.as_ref().unwrap().done(SOON) {
+                break summed;
+            }
+        };
+        assert_eq!(summed, 1 << 20);
     }
 
     #[test]

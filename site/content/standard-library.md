@@ -1644,7 +1644,7 @@ user> (type served)
 [`(net:granted? host port)`](#net-granted?)
 : Tells whether the script may reach a host's port
 
-A host is a name or an address written as a string, an IPv6 one without brackets, as `"::1"`. A port is an integer from 0 to 65535, and 0 asks the system for a free one. A handle prints as its type and addresses, as `#[socket 10.0.0.2:52344 to 93.184.216.34:80]`, and `=` is true only of a handle and itself.
+A host is a name or an address written as a string, an IPv6 one without brackets, as `"::1"`. A host holding a NUL character is an error of kind `:value`, and an empty host has no addresses. A port is an integer from 0 to 65535, and 0 asks the system for a free one. A handle prints as its type and addresses, as `#[socket 10.0.0.2:52344 to 93.184.216.34:80]`, and `=` is true only of a handle and itself.
 
 Every call that waits, for a connection, a lookup, data or a packet, ends when you stop the script, so Ctrl-C ends a script waiting on the network. A failure the system reports is an error of kind `:system` naming what failed and why.
 

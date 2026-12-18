@@ -1,14 +1,17 @@
+use std::ffi::CStr;
 use std::io;
 use std::net::SocketAddr;
+use std::ptr;
 use std::time::Duration;
 
 use rustix::event::PollFlags;
 use rustix::fd::OwnedFd;
 use rustix::io::{Errno, ioctl_fionbio, retry_on_intr};
+use rustix::net::addr::SocketAddrStorage;
 use rustix::net::sockopt::{Timeout, set_socket_reuseaddr, set_socket_timeout, socket_error};
 use rustix::net::{AddressFamily, RecvFlags, SendFlags, SocketAddrAny, SocketType, bind, recv, recvfrom, send, sendto};
 
-use super::ready;
+use super::{NUL, ready, terminated};
 use crate::calls::{elapsed, uptime};
 
 const WAITING: i32 = 128;
@@ -127,6 +130,41 @@ impl Socket {
         let (read, _, address) = recvfrom(&self.0, into, RecvFlags::empty())?;
         Ok((read, address.and_then(addressed).ok_or(Errno::AFNOSUPPORT)?))
     }
+}
+
+pub(crate) fn resolve(host: &str) -> io::Result<Vec<SocketAddr>> {
+    let host = terminated(host.as_bytes(), NUL)?;
+    let hints = libc::addrinfo {
+        ai_flags: 0,
+        ai_family: libc::AF_UNSPEC,
+        ai_socktype: libc::SOCK_STREAM,
+        ai_protocol: 0,
+        ai_addrlen: 0,
+        ai_addr: ptr::null_mut(),
+        ai_canonname: ptr::null_mut(),
+        ai_next: ptr::null_mut(),
+    };
+    let mut found = ptr::null_mut();
+    let status = unsafe { libc::getaddrinfo(host.as_ptr(), ptr::null(), &raw const hints, &raw mut found) };
+    if status != 0 {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        if super::glibc_version().is_some_and(|version| version < (2, 26)) {
+            unsafe { libc::res_init() };
+        }
+        if status == libc::EAI_SYSTEM {
+            return Err(io::Error::last_os_error());
+        }
+        let reason = unsafe { CStr::from_ptr(libc::gai_strerror(status)) }.to_string_lossy();
+        return Err(io::Error::other(format!("failed to lookup address information: {reason}")));
+    }
+    let (mut addresses, mut entry) = (Vec::new(), found);
+    while let Some(each) = unsafe { entry.as_ref() } {
+        let address = unsafe { SocketAddrAny::read(each.ai_addr.cast::<SocketAddrStorage>(), each.ai_addrlen) };
+        addresses.extend(addressed(address));
+        entry = each.ai_next;
+    }
+    unsafe { libc::freeaddrinfo(found) };
+    Ok(addresses)
 }
 
 #[cfg(target_os = "macos")]

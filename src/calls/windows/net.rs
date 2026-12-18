@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
 use std::ptr;
@@ -5,16 +6,17 @@ use std::time::Duration;
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::Networking::WinSock::{
-    AF_INET, AF_INET6, FD_SET, FIONBIO, IN_ADDR, IN_ADDR_0, IN6_ADDR, IN6_ADDR_0, INVALID_SOCKET, SIO_TCP_INITIAL_RTO,
-    SO_ERROR, SO_RCVTIMEO, SO_SNDTIMEO, SOCK_DGRAM, SOCK_STREAM, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKADDR_IN6_0,
-    SOCKADDR_INET, SOCKET, SOL_SOCKET, TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS, TCP_INITIAL_RTO_PARAMETERS, TIMEVAL,
-    WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED, WSADATA, WSAEMSGSIZE, WSAESHUTDOWN, WSAEWOULDBLOCK,
-    WSAGetLastError, WSAIoctl, WSASocketW, WSAStartup, accept, bind, closesocket, connect, getpeername, getsockname,
-    getsockopt, ioctlsocket, listen, recv, recvfrom, select, send, sendto, setsockopt,
+    ADDRINFOW, AF_INET, AF_INET6, FD_SET, FIONBIO, FreeAddrInfoW, GetAddrInfoW, IN_ADDR, IN_ADDR_0, IN6_ADDR,
+    IN6_ADDR_0, INVALID_SOCKET, SIO_TCP_INITIAL_RTO, SO_ERROR, SO_RCVTIMEO, SO_SNDTIMEO, SOCK_DGRAM, SOCK_STREAM,
+    SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKADDR_IN6_0, SOCKADDR_INET, SOCKET, SOL_SOCKET,
+    TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS, TCP_INITIAL_RTO_PARAMETERS, TIMEVAL, WSA_FLAG_NO_HANDLE_INHERIT,
+    WSA_FLAG_OVERLAPPED, WSADATA, WSAEMSGSIZE, WSAESHUTDOWN, WSAEWOULDBLOCK, WSAGetLastError, WSAIoctl, WSANO_DATA,
+    WSASocketW, WSAStartup, accept, bind, closesocket, connect, getpeername, getsockname, getsockopt, ioctlsocket,
+    listen, recv, recvfrom, select, send, sendto, setsockopt,
 };
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 
-use super::milliseconds;
+use super::{milliseconds, wide};
 use crate::calls::Once;
 
 const WAITING: i32 = 128;
@@ -92,6 +94,30 @@ fn started() {
         let status = unsafe { WSAStartup(0x202, &raw mut data) };
         assert!(status == 0, "the system starts its sockets");
     });
+}
+
+pub(crate) fn resolve(host: &str) -> io::Result<Vec<SocketAddr>> {
+    if host.is_empty() {
+        return Err(io::Error::from_raw_os_error(WSANO_DATA));
+    }
+    started();
+    let host = wide(OsStr::new(host))?;
+    let hints = ADDRINFOW { ai_socktype: SOCK_STREAM, ..ADDRINFOW::default() };
+    let mut found = ptr::null_mut();
+    match unsafe { GetAddrInfoW(host.as_ptr(), ptr::null(), &raw const hints, &raw mut found) } {
+        0 => {}
+        refused => return Err(io::Error::from_raw_os_error(refused)),
+    }
+    let (mut addresses, mut entry) = (Vec::new(), found);
+    while let Some(each) = unsafe { entry.as_ref() } {
+        let mut address = SOCKADDR_INET::default();
+        let size = each.ai_addrlen.min(size_of::<SOCKADDR_INET>());
+        unsafe { ptr::copy_nonoverlapping(each.ai_addr.cast::<u8>(), (&raw mut address).cast::<u8>(), size) };
+        addresses.extend(read(&address));
+        entry = each.ai_next;
+    }
+    unsafe { FreeAddrInfoW(found) };
+    Ok(addresses)
 }
 
 impl Socket {

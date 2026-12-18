@@ -30,9 +30,9 @@ use windows_sys::Win32::UI::Shell::GetUserProfileDirectoryW;
 pub(crate) use files::{
     File, Permissions, canonical, link_stat, make_directory, names, read_link, remove, rename, stat, sync_directory,
 };
-pub(crate) use net::Socket;
+pub(crate) use net::{Socket, resolve};
 pub(crate) use process::{Child, start};
-pub(super) use threads::{wait, wake};
+pub(super) use threads::{Thread, wait, wake};
 
 const BACKSLASH: u16 = 0x5C;
 const SLASH: u16 = 0x2F;

@@ -75,6 +75,7 @@ fn hosts_ports_counts_and_handles_are_checked() {
         ("(net:connect \"127.0.0.1\" 70000)", "not a port: 70_000", ":value"),
         ("(net:listen \"127.0.0.1\" -1)", "not a port: -1", ":value"),
         ("(net:connect 'local 80)", "not of type :string: local", ":type"),
+        ("(net:connect (string \"a\" (character 0) \"b\") 80)", "holds a NUL: \"a\\u0000b\"", ":value"),
         ("(net:read 3 1)", "not of type :socket: 3", ":type"),
         ("(net:accept (net:udp \"127.0.0.1\" 0))", "not of type :listener: #[udp 127.0.0.1:", ":type"),
         ("(net:close 3)", "not of type :socket, :listener, :udp or :websocket: 3", ":type"),
@@ -91,9 +92,12 @@ fn a_failure_the_system_reports_names_what_failed() {
     let refused = "(net:connect \"127.0.0.1\" 1)";
     assert!(net(refused).contains(": cannot connect to 127.0.0.1:"), "{}", net(refused));
     assert_eq!(kind(refused), ":system");
-    let unknown = "(net:lookup \"no-such-host.invalid\")";
-    assert!(net(unknown).contains(": cannot look up no-such-host.invalid: "), "{}", net(unknown));
-    assert_eq!(kind(unknown), ":system");
+    for (unknown, named) in
+        [("(net:lookup \"no-such-host.invalid\")", "no-such-host.invalid"), ("(net:lookup \"\")", "")]
+    {
+        assert!(net(unknown).contains(&format!(": cannot look up {named}: ")), "{}", net(unknown));
+        assert_eq!(kind(unknown), ":system");
+    }
 }
 
 #[test]
@@ -110,6 +114,10 @@ fn udp_sends_packets_received_with_their_sender_and_cut_to_the_count() {
 fn lookup_gives_a_hosts_addresses_once_each() {
     assert_eq!(net("(net:lookup \"127.0.0.1\")"), "(\"127.0.0.1\")");
     assert_eq!(net("(net:lookup \"::1\")"), "(\"::1\")");
+    let local = net("(net:lookup \"localhost\")");
+    let found: Vec<&str> = local.trim_matches(['(', ')']).split(' ').collect();
+    assert!(found.iter().any(|address| ["\"127.0.0.1\"", "\"::1\""].contains(address)), "{local}");
+    assert!(found.iter().enumerate().all(|(at, address)| !found[..at].contains(address)), "{local}");
 }
 
 fn stopped_past(text: &str, limit: Duration) -> String {

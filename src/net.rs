@@ -2,15 +2,14 @@ use std::cell::{Cell, RefCell, RefMut};
 use std::fmt;
 use std::io;
 use std::mem;
-use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 use std::time::Duration;
 
 use crate::buffer::{Buffer, unended};
 use crate::builtins::{natural, truth};
-use crate::calls::{Nothing, Socket, channel, elapsed, uptime};
+use crate::calls::{Socket, Working, elapsed, resolve, uptime};
 use crate::encodings::{bytes, text, vector};
 use crate::error::Fault;
 use crate::grants::Reach;
@@ -340,6 +339,7 @@ pub(crate) fn compute(
 
 fn host_of(host: &Value) -> Result<String, Fault> {
     match host {
+        Value::String(stamp, text) if text.text(*stamp).contains('\0') => Err(Fault::HoldsNul(culprit(host))),
         Value::String(stamp, text) => Ok(text.text(*stamp).to_owned()),
         other => Err(Fault::NotA(culprit(":string"), culprit(other))),
     }
@@ -405,21 +405,18 @@ fn waited<T: Send + 'static>(
     wait: &Wait<'_>,
     work: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> Result<io::Result<T>, Fault> {
-    let (sender, receiver) = channel(1);
-    if let Err(refused) = thread::Builder::new().spawn(move || {
-        sender.send(work());
-    }) {
-        return Ok(Err(refused));
-    }
+    let working = match Working::start(work) {
+        Ok(working) => working,
+        Err(refused) => return Ok(Err(refused)),
+    };
     loop {
-        match receiver.receive(Some(wait.tick())) {
-            Ok(done) => return Ok(done),
-            Err(Nothing::Yet) => match wait.pause() {
-                Err(Broken::Io(over)) => return Ok(Err(over)),
-                Err(Broken::Fault(fault)) => return Err(fault),
-                _ => {}
-            },
-            Err(Nothing::Left) => unreachable!("the waited work always sends"),
+        if let Some(done) = working.done(wait.tick()) {
+            return Ok(done);
+        }
+        match wait.pause() {
+            Err(Broken::Io(over)) => return Ok(Err(over)),
+            Err(Broken::Fault(fault)) => return Err(fault),
+            _ => {}
         }
     }
 }
@@ -468,7 +465,14 @@ fn joined(host: &str, port: u16, deadline: Option<Duration>) -> io::Result<Socke
 }
 
 fn addresses(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
-    (host, port).to_socket_addrs().map(Iterator::collect)
+    let mut addresses = match host.parse() {
+        Ok(address) => vec![SocketAddr::new(address, port)],
+        Err(_) => resolve(host)?,
+    };
+    for address in &mut addresses {
+        address.set_port(port);
+    }
+    Ok(addresses)
 }
 
 fn first(host: &str, port: u16, open: impl Fn(&SocketAddr) -> io::Result<io::Result<Socket>>) -> io::Result<Socket> {
@@ -978,7 +982,7 @@ mod search {
     use std::cell::Cell;
     use std::io;
 
-    use super::first;
+    use super::{AtomicBool, Fault, TICK, Wait, elapsed, first, uptime, waited};
 
     #[test]
     fn the_next_address_is_tried_after_a_refusal_and_none_once_the_time_is_over() {
@@ -1010,16 +1014,38 @@ mod search {
         let timed_out = |code| (io::ErrorKind::TimedOut, code);
         assert_eq!(failed.join().unwrap(), [timed_out(None), timed_out(Some(libc::ETIMEDOUT))]);
     }
+
+    #[test]
+    fn a_stop_ends_a_wait_on_work_the_system_has_not_finished() {
+        let (stop, started) = (AtomicBool::new(true), uptime());
+        let waited = waited(&Wait::of(&stop, None), || {
+            crate::calls::sleep(TICK * 30);
+            Ok(())
+        });
+        assert!(matches!(waited, Err(Fault::Stopped)));
+        assert!(elapsed(started) < TICK * 10, "{:?}", elapsed(started));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_thread_the_system_refuses_is_an_error_of_the_wait() {
+        let refused = std::thread::spawn(|| {
+            crate::calls::refuse(libc::SYS_clone3, libc::ENOSYS);
+            crate::calls::refuse(libc::SYS_clone, libc::EAGAIN);
+            let waited = waited(&Wait::of(&AtomicBool::new(false), None), || Ok(()));
+            waited.ok().and_then(Result::err).and_then(|error| error.raw_os_error())
+        });
+        assert_eq!(refused.join().unwrap(), Some(libc::EAGAIN));
+    }
 }
 
 #[cfg(all(test, feature = "tls"))]
 mod tests {
     use std::io::Read;
     use std::net::{TcpListener, TcpStream};
+    use std::thread;
 
-    use super::{
-        AtomicBool, Broken, Buffer, Connection, Done, Duration, Secured, Socket, Stage, TICK, Value, Wait, thread,
-    };
+    use super::{AtomicBool, Broken, Buffer, Connection, Done, Duration, Secured, Socket, Stage, TICK, Value, Wait};
 
     fn connection(kept: &str) -> (Connection, TcpStream) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

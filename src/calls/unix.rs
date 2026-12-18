@@ -26,9 +26,9 @@ use rustix::time::{ClockId, Timespec, clock_gettime};
 pub(crate) use files::{
     File, Permissions, canonical, link_stat, make_directory, names, read_link, remove, rename, stat, sync_directory,
 };
-pub(crate) use net::Socket;
+pub(crate) use net::{Socket, resolve};
 pub(crate) use process::{Child, start};
-pub(super) use threads::{wait, wake};
+pub(super) use threads::{Thread, wait, wake};
 
 #[cfg(target_os = "netbsd")]
 use crate::calls::Kind;
@@ -173,6 +173,13 @@ fn drawn(bytes: &mut [u8]) -> rustix::io::Result<usize> {
 #[cfg(not(any(target_env = "musl", target_os = "openbsd")))]
 fn symbol(name: &CStr) -> *mut c_void {
     unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) }
+}
+
+#[cfg(target_env = "gnu")]
+fn glibc_version() -> Option<(u32, u32)> {
+    let version = unsafe { CStr::from_ptr(libc::gnu_get_libc_version()) }.to_str().ok()?;
+    let mut numbers = version.split('.').map(str::parse);
+    Some((numbers.next()?.ok()?, numbers.next()?.ok()?))
 }
 
 fn last_error() -> Errno {

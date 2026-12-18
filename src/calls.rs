@@ -16,14 +16,14 @@ use unix as system;
 #[cfg(windows)]
 use windows as system;
 
-pub(crate) use sync::{Lock, Nothing, Once, Receiver, Sender, channel};
+pub(crate) use sync::{Lock, Nothing, Once, Receiver, Sender, Working, channel};
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use system::refuse;
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) use system::temporary_directory;
 pub(crate) use system::{
     Child, File, Permissions, Socket, canonical, environment, home, link_stat, make_directory, names, program_file,
-    random, read_link, remove, rename, sleep, start, stat, sync_directory, uptime, variable, wall_clock,
+    random, read_link, remove, rename, resolve, sleep, start, stat, sync_directory, uptime, variable, wall_clock,
     working_directory,
 };
 #[cfg(all(feature = "tls", any(windows, target_os = "macos")))]

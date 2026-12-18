@@ -1,7 +1,91 @@
+use std::ffi::c_void;
+use std::io;
+use std::mem::MaybeUninit;
+use std::ptr;
+use std::time::Duration;
+
+use rustix::event::PollFlags;
+use rustix::fd::OwnedFd;
+
 #[cfg(not(any(target_os = "macos", target_os = "netbsd")))]
 pub(in crate::calls) use address::{wait, wake};
 #[cfg(any(target_os = "macos", target_os = "netbsd"))]
 pub(in crate::calls) use gate::{wait, wake};
+
+use super::{pipe, ready};
+
+pub(in crate::calls) struct Thread(OwnedFd);
+
+struct Attributes(Box<MaybeUninit<libc::pthread_attr_t>>);
+
+impl Attributes {
+    fn with_stack(stack: usize) -> io::Result<Self> {
+        let mut made = Box::new(MaybeUninit::uninit());
+        assert_eq!(unsafe { libc::pthread_attr_init(made.as_mut_ptr()) }, 0, "thread attributes are made");
+        let mut made = Self(made);
+        let attributes = made.0.as_mut_ptr();
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        let least = match super::symbol(c"__pthread_get_minstack") {
+            found if found.is_null() => libc::PTHREAD_STACK_MIN,
+            found => unsafe {
+                std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const libc::pthread_attr_t) -> usize>(found)(
+                    attributes,
+                )
+            },
+        };
+        #[cfg(target_os = "netbsd")]
+        let least = usize::try_from(unsafe { libc::sysconf(libc::_SC_THREAD_STACK_MIN) }).unwrap_or(2048);
+        #[cfg(not(any(all(target_os = "linux", target_env = "gnu"), target_os = "netbsd")))]
+        let least = libc::PTHREAD_STACK_MIN;
+        let stack = stack.max(least);
+        if unsafe { libc::pthread_attr_setstacksize(attributes, stack) } != 0 {
+            let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(1);
+            let paged = stack.checked_next_multiple_of(page);
+            if paged.is_none_or(|paged| unsafe { libc::pthread_attr_setstacksize(attributes, paged) } != 0) {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid stack size"));
+            }
+        }
+        Ok(made)
+    }
+}
+
+impl Drop for Attributes {
+    fn drop(&mut self) {
+        unsafe { libc::pthread_attr_destroy(self.0.as_mut_ptr()) };
+    }
+}
+
+impl Thread {
+    pub(in crate::calls) fn start(stack: usize, work: Box<dyn FnOnce() + Send>) -> io::Result<Self> {
+        let attributes = Attributes::with_stack(stack)?;
+        let (ended, ending) = pipe()?;
+        let work: Box<Box<dyn FnOnce() + Send>> = Box::new(Box::new(move || {
+            work();
+            drop(ending);
+        }));
+        let (given, mut made) = (Box::into_raw(work), MaybeUninit::uninit());
+        match unsafe { libc::pthread_create(made.as_mut_ptr(), attributes.0.as_ptr(), run, given.cast()) } {
+            0 => {
+                unsafe { libc::pthread_detach(made.assume_init()) };
+                Ok(Self(ended))
+            }
+            refused => {
+                drop(unsafe { Box::from_raw(given) });
+                Err(io::Error::from_raw_os_error(refused))
+            }
+        }
+    }
+
+    pub(in crate::calls) fn ended(&self, within: Duration) -> bool {
+        ready(&self.0, PollFlags::IN, within).is_ok_and(|happened| !happened.is_empty())
+    }
+}
+
+extern "C" fn run(given: *mut c_void) -> *mut c_void {
+    let work = unsafe { Box::from_raw(given.cast::<Box<dyn FnOnce() + Send>>()) };
+    work();
+    ptr::null_mut()
+}
 
 #[cfg(not(any(target_os = "macos", target_os = "netbsd")))]
 mod address {

@@ -74,9 +74,7 @@ fn change() -> Option<Change> {
 
 #[cfg(target_env = "gnu")]
 fn tells_failures() -> bool {
-    let version = unsafe { CStr::from_ptr(libc::gnu_get_libc_version()) }.to_str().unwrap_or_default();
-    let mut numbers = version.split('.').map_while(|number| number.parse::<u32>().ok());
-    (numbers.next(), numbers.next()) >= (Some(2), Some(24))
+    super::super::glibc_version() >= Some((2, 24))
 }
 
 #[cfg(not(target_env = "gnu"))]
