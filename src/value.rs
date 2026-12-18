@@ -6,8 +6,6 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::{mem, ptr};
 
-use num_bigint::BigInt;
-
 use crate::builtins::{Builtin, GROUPS, TYPES, WIDTHS};
 use crate::code::{Code, Env, Upvalue};
 use crate::error::{CORE_SOURCE, Position, home};
@@ -16,6 +14,7 @@ use crate::layout::{Counted, Heap, Kind, Lent, Maybe, Short};
 use crate::made::{Made, made};
 use crate::methods::Methods;
 use crate::modules::CORE;
+use crate::numbers::Big;
 use crate::reader::DOTS;
 use crate::record::{self, Constructor, Record, Type};
 use crate::stamps::Stamped;
@@ -33,7 +32,7 @@ pub enum Value {
     Integer(i64),
     Float(Float),
     Float32(Float32),
-    Big(Counted<BigInt>),
+    Big(Counted<Big>),
     Symbol(Symbol),
     Keyword(Symbol),
     Cons(Counted<Cons>),
@@ -83,11 +82,6 @@ pub struct Cons {
 
 const PLACED: u8 = 1;
 const SHORTHAND: u8 = 2;
-
-impl Heap for BigInt {
-    const KIND: Kind = Kind::Big;
-    type Part = ();
-}
 
 impl Heap for Name {
     const KIND: Kind = Kind::Symbol;

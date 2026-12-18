@@ -891,9 +891,12 @@ mod tests {
     use std::cell::Cell;
     use std::ptr;
 
+    use num_bigint::BigInt;
+
     use super::{Counted, Heap, Kind, List, STUCK, Site, listed};
     use crate::error::Position;
     use crate::net::Handle;
+    use crate::numbers::{self, Big};
     use crate::readers::Reader;
     use crate::tests::interpreter;
     use crate::value::{Cons, Function, Symbol, Value};
@@ -1036,6 +1039,18 @@ mod tests {
         assert!(cell.unplaced_mut().is_some());
         assert!(!cell.is_shorthand() && cell.position().is_none());
         assert_eq!(cell.counts(), (1, 0));
+    }
+
+    #[test]
+    fn a_big_integer_is_its_header_a_count_of_limbs_a_sign_byte_and_its_limbs_inline_from_byte_16() {
+        for (sign, negative) in [(1, 0), (-1, 1)] {
+            let Value::Big(integer) = numbers::value(BigInt::from(sign * (3_i128 << 64 | 5))) else { panic!("a big") };
+            let header = integer.object.cast::<u8>();
+            let (count, byte) = unsafe { (header.add(8).cast::<u32>().read(), header.add(12).read()) };
+            let (parts, bytes) = integer.counts();
+            let size = Counted::<Big>::shape(parts, bytes).size();
+            assert_eq!((count, byte, [word(&integer, 16), word(&integer, 24)], size), (2, negative, [5, 3], 32));
+        }
     }
 
     #[test]

@@ -144,6 +144,28 @@ fn integers_and_floats_compare_exactly_past_64_bits() {
 }
 
 #[test]
+fn integers_past_64_bits_compare_by_sign_then_length_then_digits_from_the_most_significant() {
+    each(&[
+        (
+            "(list (< (pow 2 64) (pow 2 128)) (< (- (pow 2 128)) (- (pow 2 64))) (< (- (pow 2 128)) (pow 2 64)) (< (+ (pow 2 127) 1) (+ (pow 2 127) (pow 2 64))))",
+            "(true true true true)",
+        ),
+        (
+            "(list (= (pow 2 100) (* (pow 2 50) (pow 2 50))) (= (pow 2 100) (- (pow 2 100))) (= (pow 2 100) (+ (pow 2 100) 1)))",
+            "(true false false)",
+        ),
+    ]);
+}
+
+#[test]
+fn an_integer_past_64_bits_a_float_holds_exactly_hashes_as_that_float_whichever_limbs_hold_its_bits() {
+    each(&[(
+        "(map (fn (n) (length (distinct (list (list n) (list (float64 n)))))) (list (+ (pow 2 100) (pow 2 48)) (- (+ (pow 2 127) (pow 2 75))) (pow 2 1023)))",
+        "(1 1 1)",
+    )]);
+}
+
+#[test]
 fn an_integer_past_the_greatest_float_is_out_of_range_for_one() {
     for form in [
         "(+ 1.0 (pow 10 400))",

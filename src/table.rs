@@ -5,13 +5,11 @@
 
 use std::{mem, slice};
 
-use num_bigint::Sign;
-
 use crate::builtins::equal_atoms;
 use crate::error::{Fault, Position};
 use crate::hash::{self, mix};
 use crate::layout::{Array, Counted, Heap, Kind, Maybe};
-use crate::numbers::exact;
+use crate::numbers::{exact, is_negative};
 use crate::printer::culprit;
 use crate::value::{Pending, Value, dismantle, set_aside_pair};
 
@@ -954,7 +952,7 @@ pub(crate) fn key_hash(key: &Value) -> u64 {
             if let Some(float) = exact(integer) {
                 return hash::number(2, float.to_bits());
             }
-            integer.iter_u64_digits().fold(hash::number(6, u64::from(integer.sign() == Sign::Minus)), mix)
+            Counted::parts(integer).iter().copied().fold(hash::number(6, u64::from(is_negative(key))), mix)
         }
         Value::Float(float) => hashed(float.get()),
         Value::Float32(float) => hashed(float.get().into()),

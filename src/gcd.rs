@@ -2,6 +2,8 @@ use std::mem;
 
 use num_bigint::BigUint;
 
+use crate::numbers::magnitude;
+
 const LEADING: u32 = 60;
 
 struct Turns {
@@ -15,13 +17,13 @@ pub(crate) fn gcd(left: &BigUint, right: &BigUint) -> BigUint {
     while small.len() > 1 {
         let turns = turns(&large, &small);
         if turns.count == 0 {
-            let rest = integer(&large) % integer(&small);
+            let rest = magnitude(&large) % magnitude(&small);
             large = mem::replace(&mut small, rest.to_u64_digits());
         } else {
             turns.take(&mut large, &mut small);
         }
     }
-    let large = integer(&large);
+    let large = magnitude(&large);
     let Some(&small) = small.first() else { return large };
     let rest = large % small;
     words(small, rest.iter_u64_digits().next().unwrap_or_default()).into()
@@ -32,10 +34,6 @@ pub(crate) fn words(mut large: u64, mut small: u64) -> u64 {
         (large, small) = (small, large % small);
     }
     large
-}
-
-fn integer(digits: &[u64]) -> BigUint {
-    BigUint::new(digits.iter().flat_map(|&digit| [digit as u32, (digit >> 32) as u32]).collect())
 }
 
 fn turns(large: &[u64], small: &[u64]) -> Turns {

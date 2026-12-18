@@ -1,12 +1,12 @@
 use std::cmp::Ordering;
 
-use num_bigint::{BigInt, Sign};
+use num_bigint::{BigInt, BigUint, Sign};
 use num_traits::{FromPrimitive, ToPrimitive};
 
 use crate::builtins::Operator;
 use crate::error::Fault;
 use crate::gcd;
-use crate::layout::Counted;
+use crate::layout::{Counted, Heap, Kind};
 use crate::made::{Made, made};
 use crate::printer::culprit;
 use crate::value::{Float, Float32, Symbol, Value};
@@ -15,14 +15,36 @@ pub(crate) const MOST_BITS: u64 = 1_000_000;
 const FLOAT_BITS: u64 = 1024;
 const FLOAT_DIGITS: u64 = 53;
 const EXACT: u64 = 1 << FLOAT_DIGITS;
+const LIMB: f64 = 18_446_744_073_709_551_616.0;
 const INTEGER: &str = "only integers are computed with as such";
 
 #[derive(Clone, Copy)]
 pub(crate) enum Number<'a> {
     Integer(i64),
-    Big(&'a Counted<BigInt>),
+    Big(&'a Counted<Big>),
     Float(f64),
     Float32(f32),
+}
+
+#[repr(C)]
+pub(crate) struct Big {
+    negative: bool,
+}
+
+impl Heap for Big {
+    const KIND: Kind = Kind::Big;
+    type Part = u64;
+}
+
+impl Counted<Big> {
+    pub(crate) fn bits(&self) -> u64 {
+        let limbs = Counted::parts(self);
+        u64::from(u64::BITS) * limbs.len() as u64 - limbs.last().map_or(0, |last| u64::from(last.leading_zeros()))
+    }
+
+    fn bigint(&self) -> BigInt {
+        BigInt::from_biguint(if self.negative { Sign::Minus } else { Sign::Plus }, magnitude(Counted::parts(self)))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -79,7 +101,7 @@ impl Number<'_> {
         match self {
             Self::Integer(integer) => Ok(integer as f64),
             Self::Big(big) => {
-                let float = big.to_f64().filter(|float| float.is_finite());
+                let float = big.bigint().to_f64().filter(|float| float.is_finite());
                 float.ok_or_else(|| Fault::FloatOutOfRange(culprit(Value::Big(Counted::clone(big)))))
             }
             Self::Float(float) => Ok(float),
@@ -92,9 +114,11 @@ impl Number<'_> {
         let out = |value: Value| Fault::FloatOutOfRange(culprit(value));
         match self {
             Self::Integer(integer) => Ok(integer as f32),
-            Self::Big(big) => {
-                big.to_f32().filter(|float| float.is_finite()).ok_or_else(|| out(Value::Big(Counted::clone(big))))
-            }
+            Self::Big(big) => big
+                .bigint()
+                .to_f32()
+                .filter(|float| float.is_finite())
+                .ok_or_else(|| out(Value::Big(Counted::clone(big)))),
             Self::Float(float) => Some(float as f32)
                 .filter(|single| single.is_finite())
                 .ok_or_else(|| out(Value::Float(Float::new(float)))),
@@ -158,17 +182,18 @@ pub(crate) fn whole(value: &Value) -> Result<i64, Fault> {
 pub(crate) fn word(value: &Value) -> Result<i64, Fault> {
     match integer(value)? {
         Value::Integer(integer) => Ok(*integer),
-        other => {
-            let low = big(other).iter_u64_digits().next().unwrap_or_default().cast_signed();
-            Ok(if is_negative(other) { low.wrapping_neg() } else { low })
+        Value::Big(big) => {
+            let low = Counted::parts(big)[0].cast_signed();
+            Ok(if big.negative { low.wrapping_neg() } else { low })
         }
+        _ => unreachable!("{INTEGER}"),
     }
 }
 
 pub(crate) fn is_negative(integer: &Value) -> bool {
     match integer {
         Value::Integer(integer) => *integer < 0,
-        Value::Big(big) => big.sign() == Sign::Minus,
+        Value::Big(big) => big.negative,
         _ => unreachable!("{INTEGER}"),
     }
 }
@@ -180,9 +205,13 @@ pub(crate) fn is_even(value: &Value) -> Result<bool, Fault> {
 pub(crate) fn big(integer: &Value) -> BigInt {
     match integer {
         Value::Integer(integer) => (*integer).into(),
-        Value::Big(big) => BigInt::clone(big),
+        Value::Big(big) => big.bigint(),
         _ => unreachable!("{INTEGER}"),
     }
+}
+
+pub(crate) fn magnitude(limbs: &[u64]) -> BigUint {
+    BigUint::new(limbs.iter().flat_map(|&limb| [limb as u32, (limb >> 32) as u32]).collect())
 }
 
 pub(crate) fn value(integer: BigInt) -> Value {
@@ -191,7 +220,8 @@ pub(crate) fn value(integer: BigInt) -> Value {
         Err(large) => {
             let large = large.into_original();
             made(Made::Bigint);
-            Value::Big(Counted::new(large))
+            let big = Big { negative: large.sign() == Sign::Minus };
+            Value::Big(Counted::made(big, large.iter_u64_digits(), &[]))
         }
     }
 }
@@ -283,7 +313,7 @@ fn combined(operator: Operator, left: &Value, right: &Value) -> Option<BigInt> {
     if let Operator::Multiply = operator
         && let (Value::Big(large), &Value::Integer(small)) | (&Value::Integer(small), Value::Big(large)) = (left, right)
     {
-        return Some(&**large * small);
+        return Some(large.bigint() * small);
     }
     let (left, right) = (&big(left), &big(right));
     Some(match operator {
@@ -490,9 +520,16 @@ fn truncated(float: f64) -> Value {
     }
 }
 
-pub(crate) fn exact(integer: &BigInt) -> Option<f64> {
-    let digits = integer.bits() - integer.trailing_zeros().unwrap_or_default();
-    if integer.bits() <= FLOAT_BITS && digits <= FLOAT_DIGITS { integer.to_f64() } else { None }
+#[expect(clippy::cast_precision_loss)]
+pub(crate) fn exact(integer: &Counted<Big>) -> Option<f64> {
+    let (limbs, bits) = (Counted::parts(integer), integer.bits());
+    let low = limbs.iter().position(|&limb| limb != 0)?;
+    let trailing = u64::from(u64::BITS) * low as u64 + u64::from(limbs[low].trailing_zeros());
+    if bits > FLOAT_BITS || bits - trailing > FLOAT_DIGITS {
+        return None;
+    }
+    let float = limbs.iter().rev().fold(0.0, |high, &limb| high * LIMB + limb as f64);
+    Some(if integer.negative { -float } else { float })
 }
 
 pub(crate) fn order(left: Number<'_>, right: Number<'_>) -> Ordering {
@@ -501,9 +538,9 @@ pub(crate) fn order(left: Number<'_>, right: Number<'_>) -> Ordering {
         (Number::Float(left), Number::Float(right)) => left.total_cmp(&right),
         (Number::Integer(left), Number::Float(right)) => mixed(left, right),
         (Number::Float(left), Number::Integer(right)) => mixed(right, left).reverse(),
-        (Number::Big(left), Number::Big(right)) => left.cmp(right),
-        (Number::Big(left), Number::Integer(right)) => left.cmp(&right.into()),
-        (Number::Integer(left), Number::Big(right)) => BigInt::from(left).cmp(right),
+        (Number::Big(left), Number::Big(right)) => limbs_order(left, right.negative, Counted::parts(right)),
+        (Number::Big(left), Number::Integer(right)) => limbs_order(left, right < 0, &[right.unsigned_abs()]),
+        (Number::Integer(left), Number::Big(right)) => limbs_order(right, left < 0, &[left.unsigned_abs()]).reverse(),
         (Number::Big(left), Number::Float(right)) => against(left, right),
         (Number::Float(left), Number::Big(right)) => against(right, left).reverse(),
         (Number::Float32(_), _) | (_, Number::Float32(_)) => unreachable!("a float32 is widened before it is ordered"),
@@ -515,8 +552,17 @@ fn mixed(integer: i64, float: f64) -> Ordering {
     i128::from(integer).cmp(&(whole as i128)).then(whole.total_cmp(&float))
 }
 
-fn against(integer: &BigInt, float: f64) -> Ordering {
-    integer.cmp(&BigInt::from_f64(float).expect("a float is finite"))
+fn against(integer: &Counted<Big>, float: f64) -> Ordering {
+    let (sign, limbs) = BigInt::from_f64(float).expect("a float is finite").to_u64_digits();
+    limbs_order(integer, sign == Sign::Minus, &limbs)
+}
+
+fn limbs_order(integer: &Counted<Big>, negative: bool, limbs: &[u64]) -> Ordering {
+    negative.cmp(&integer.negative).then_with(|| {
+        let own = Counted::parts(integer);
+        let magnitude = own.len().cmp(&limbs.len()).then_with(|| own.iter().rev().cmp(limbs.iter().rev()));
+        if integer.negative { magnitude.reverse() } else { magnitude }
+    })
 }
 
 pub(crate) fn read(digits: &str, radix: u32) -> Option<Value> {
