@@ -211,7 +211,7 @@ impl Websocket {
 
 pub(super) fn frame(value: &Value, data: &Value) -> Result<Value, Fault> {
     let (_, open) = opened(value, Some(Holds::Websocket))?;
-    let opcode = if matches!(data, Value::String(..)) { TEXT } else { BINARY };
+    let opcode = if matches!(data, Value::String(..) | Value::Short(_)) { TEXT } else { BINARY };
     let payload = bytes(data)?;
     if let Maybe::Just(Open::Websocket(Websocket { stage: Stage::Ended, .. })) = &*open {
         let closed = io::Error::new(io::ErrorKind::NotConnected, CLOSED);

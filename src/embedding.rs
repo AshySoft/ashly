@@ -394,7 +394,8 @@ fn holds_none(value: &Value) -> bool {
         | Value::Big(_)
         | Value::Float(_)
         | Value::Float32(_)
-        | Value::String(..) => true,
+        | Value::String(..)
+        | Value::Short(_) => true,
         Value::Symbol(symbol) => !symbol.is_interned(),
         Value::Vector(stamp, vector) => matches!(vector.at(*stamp).item(), Item::Number(_)),
         _ => false,

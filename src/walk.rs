@@ -1,17 +1,14 @@
 use std::collections::VecDeque;
-use std::{array, mem};
+use std::mem;
 
 use crate::builtins::{Range, equal};
 use crate::error::Fault;
 use crate::layout::Counted;
-use crate::made::{Made, made};
 use crate::mappings::gather;
 use crate::numbers::{is_integer, is_negative, minus, number, order, plus};
 use crate::printer::culprit;
-use crate::stamps::Stamped;
 use crate::stepping::{self, Countdown, Stopped};
 use crate::table::Pair;
-use crate::text::Text;
 use crate::value::{Function, Runs, Symbol, Value};
 
 pub(crate) const PLACE: usize = 3;
@@ -19,10 +16,6 @@ pub(crate) const PLACE: usize = 3;
 const END: &str = "end";
 
 pub(crate) type Place = [Value; PLACE];
-
-thread_local! {
-    static ASCII: [Counted<Stamped<Text>>; 128] = array::from_fn(|code| Stamped::new(Text::new(char::from_u32(code as u32).into_iter().collect())));
-}
 
 pub(crate) struct Walk {
     place: Place,
@@ -65,7 +58,7 @@ pub(crate) fn start(walked: Value) -> Result<Place, Fault> {
             Ok([Value::set(set.at(stamp).shared()), Value::Integer(0), Value::Integer(0)])
         }
         Value::Cons(_) | Value::Empty => Ok([walked, Value::Empty, Value::Empty]),
-        Value::String(..) | Value::Vector(..) | Value::Table(..) | Value::Set(..) => {
+        Value::String(..) | Value::Short(_) | Value::Vector(..) | Value::Table(..) | Value::Set(..) => {
             Ok([walked, Value::Integer(0), Value::Empty])
         }
         Value::Function(ref function) if function.generator => {
@@ -228,14 +221,7 @@ fn regathered([held, next, added]: &mut Place) {
 
 #[inline]
 pub(crate) fn lone(character: char) -> Value {
-    let known = ASCII.with(|known| known.get(character as usize).cloned());
-    Value::String(
-        0,
-        known.unwrap_or_else(|| {
-            made(Made::String);
-            Stamped::new(Text::new(character.into()))
-        }),
-    )
+    Value::string(character.encode_utf8(&mut [0; 4]))
 }
 
 #[cold]
@@ -280,9 +266,13 @@ pub(crate) fn partition(series: &Value, count: usize, even: bool) -> Result<Valu
 
 pub(crate) fn opened(item: &Value) -> Result<Value, Fault> {
     match item {
-        Value::Cons(_) | Value::Empty | Value::Vector(..) | Value::Table(..) | Value::Set(..) | Value::String(..) => {
-            Ok(item.clone())
-        }
+        Value::Cons(_)
+        | Value::Empty
+        | Value::Vector(..)
+        | Value::Table(..)
+        | Value::Set(..)
+        | Value::String(..)
+        | Value::Short(_) => Ok(item.clone()),
         Value::Function(function) if function.generator => Ok(item.clone()),
         _ => Err(Fault::NotOpened(culprit(item))),
     }
@@ -379,9 +369,13 @@ pub(crate) fn drop(series: &Value, count: i64) -> Result<Value, Fault> {
 
 pub(crate) fn sequence(series: &Value) -> Result<Value, Fault> {
     match series {
-        Value::Cons(_) | Value::Empty | Value::String(..) | Value::Vector(..) | Value::Integer(_) | Value::Big(_) => {
-            Ok(series.clone())
-        }
+        Value::Cons(_)
+        | Value::Empty
+        | Value::String(..)
+        | Value::Short(_)
+        | Value::Vector(..)
+        | Value::Integer(_)
+        | Value::Big(_) => Ok(series.clone()),
         Value::Function(function) if function.generator => Ok(series.clone()),
         _ => Err(Fault::NotASequence(culprit(series))),
     }

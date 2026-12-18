@@ -29,7 +29,7 @@ const COMBINED_ACCENTS: RangeInclusive<char> = '\u{300}'..='\u{36f}';
 pub(crate) fn character(point: &Value) -> Result<Value, Fault> {
     let found = u32::try_from(whole(point)?).ok().and_then(char::from_u32);
     let found = found.ok_or_else(|| Fault::NotACodePoint(culprit(point)))?;
-    Ok(Value::string(found))
+    Ok(lone(found))
 }
 
 pub(crate) fn code(text: &Value) -> Result<Value, Fault> {
@@ -37,7 +37,7 @@ pub(crate) fn code(text: &Value) -> Result<Value, Fault> {
 }
 
 pub(crate) fn string(values: &[Value]) -> Result<Value, Fault> {
-    if let [string @ Value::String(..)] = values {
+    if let [string @ (Value::String(..) | Value::Short(_))] = values {
         return Ok(string.clone());
     }
     let mut text = String::new();
@@ -265,11 +265,7 @@ pub(crate) fn split(text: &Value, options: &[Value]) -> Result<Value, Fault> {
         Some((_, Some(separator))) => separator,
         Some((other, None)) => return Err(Fault::NotAString(culprit(*other))),
     };
-    let parts = text.split(separator).map(|part| match part.as_bytes() {
-        &[byte] => lone(char::from(byte)),
-        _ => Value::string(part.to_owned()),
-    });
-    Ok(Value::listed(parts.collect::<Vec<_>>()))
+    Ok(Value::listed(text.split(separator).map(Value::string).collect::<Vec<_>>()))
 }
 
 pub(crate) fn trim(text: &Value, start: bool, end: bool) -> Result<Value, Fault> {

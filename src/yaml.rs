@@ -545,7 +545,7 @@ fn entries(value: &Value) -> Result<Vec<(String, Value)>, Fault> {
             }
             _ => return Err(Fault::NotAYamlKey(culprit(key))),
         }
-        if named && matches!(key, Value::String(..) | Value::Symbol(_) | Value::Keyword(_)) {
+        if named && matches!(key, Value::String(..) | Value::Short(_) | Value::Symbol(_) | Value::Keyword(_)) {
             let name = match key {
                 Value::Symbol(symbol) | Value::Keyword(symbol) => symbol.name().to_owned(),
                 _ => key.as_text().expect("a key named by text").to_owned(),
@@ -582,7 +582,7 @@ fn plain(text: &str) -> bool {
     let Some(first) = text.chars().next() else { return false };
     let older = ["y", "n", "yes", "no", "on", "off"].iter().any(|word| text.eq_ignore_ascii_case(word));
     !older
-        && matches!(resolved(text), Ok(Value::String(..)))
+        && matches!(resolved(text), Ok(Value::String(..) | Value::Short(_)))
         && !"-?:,[]{}#&*!|>'\"%@` ".contains(first)
         && !text.starts_with("...")
         && !text.ends_with([' ', ':'])

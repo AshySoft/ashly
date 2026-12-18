@@ -320,7 +320,7 @@ pub(crate) fn gather(given: &Value, series: &[Value]) -> Result<Value, Fault> {
             made(table)
         }
         Value::Set(..) => sets::set_of(series)?,
-        Value::String(..) => {
+        Value::String(..) | Value::Short(_) => {
             let mut text = String::new();
             for item in series {
                 write_text(&mut text, item)?;

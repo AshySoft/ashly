@@ -16,6 +16,7 @@ use crate::value::Function;
 
 const STUCK: u32 = u32::MAX;
 const WRITING: u32 = u32::MAX;
+const SHORT: usize = 14;
 const LISTS: u8 = List::Candidates.flag() | List::Noted.flag();
 const SITED: u8 = 1 << 2;
 const PART: u8 = 1 << 3;
@@ -122,6 +123,13 @@ pub(crate) struct Writing<'a> {
 #[repr(transparent)]
 pub(crate) struct Filename(Array<u8>);
 
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct Short {
+    length: u8,
+    bytes: [u8; SHORT],
+}
+
 #[derive(Clone, Copy, Default)]
 #[repr(u8)]
 pub(crate) enum Maybe<T> {
@@ -139,7 +147,7 @@ pub(crate) struct Lent<T, B = ()> {
 
 pub struct Ref<'a, T: ?Sized> {
     value: NonNull<T>,
-    mark: &'a Cell<u32>,
+    mark: Option<&'a Cell<u32>>,
 }
 
 pub(crate) struct RefMut<'a, T: ?Sized> {
@@ -703,6 +711,19 @@ impl Deref for Filename {
     }
 }
 
+impl Short {
+    pub(crate) fn new(text: &str) -> Option<Self> {
+        let mut bytes = [0; SHORT];
+        bytes.get_mut(..text.len())?.copy_from_slice(text.as_bytes());
+        Some(Self { length: u8::try_from(text.len()).ok()?, bytes })
+    }
+
+    #[inline]
+    pub(crate) fn as_str(&self) -> &str {
+        unsafe { str::from_utf8_unchecked(&self.bytes[..usize::from(self.length)]) }
+    }
+}
+
 impl<T> Maybe<T> {
     pub(crate) fn get(&self) -> Option<&T> {
         match self {
@@ -753,7 +774,7 @@ impl<T, B> Lent<T, B> {
         let lent = self.mark.get();
         (lent < WRITING - 1).then(|| {
             self.mark.set(lent + 1);
-            Ref { value: NonNull::from(unsafe { &*self.value.get() }), mark: &self.mark }
+            Ref { value: NonNull::from(unsafe { &*self.value.get() }), mark: Some(&self.mark) }
         })
     }
 
@@ -789,6 +810,10 @@ impl<T, B> Lent<T, B> {
 }
 
 impl<'a, T: ?Sized> Ref<'a, T> {
+    pub(crate) fn unmarked(value: &'a T) -> Self {
+        Self { value: NonNull::from(value), mark: None }
+    }
+
     pub(crate) fn map<U: ?Sized>(this: Self, read: impl FnOnce(&T) -> &U) -> Ref<'a, U> {
         let this = ManuallyDrop::new(this);
         Ref { value: NonNull::from(read(unsafe { this.value.as_ref() })), mark: this.mark }
@@ -807,7 +832,9 @@ impl<T: ?Sized> Deref for Ref<'_, T> {
 impl<T: ?Sized> Drop for Ref<'_, T> {
     #[inline]
     fn drop(&mut self) {
-        self.mark.set(self.mark.get() - 1);
+        if let Some(mark) = self.mark {
+            mark.set(mark.get() - 1);
+        }
     }
 }
 
@@ -1019,6 +1046,16 @@ mod tests {
         assert_eq!((records, versions, length, index), (0, 0, 80, 0));
         assert!(capacity >= 80);
         assert_eq!(unsafe { std::slice::from_raw_parts(bytes as *const u8, length) }, text.as_bytes());
+    }
+
+    #[test]
+    fn a_string_of_at_most_14_bytes_lies_in_its_value_its_length_in_byte_1_and_its_bytes_from_byte_2() {
+        let held = Value::string("fourteen bytes");
+        let bytes = unsafe { (&raw const held).cast::<[u8; 16]>().read() };
+        assert_eq!((bytes[1], &bytes[2..]), (14, &b"fourteen bytes"[..]));
+        assert!(matches!(Value::string("é".repeat(7)), Value::Short(short) if short.as_str() == "é".repeat(7)));
+        assert!(matches!(Value::string(""), Value::Short(short) if short.as_str().is_empty()));
+        assert!(matches!(Value::string("fifteen bytes!!"), Value::String(..)));
     }
 
     #[test]

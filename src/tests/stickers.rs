@@ -63,6 +63,16 @@ fn a_marked_name_records_each_read_unless_a_macro_copies_it() {
 }
 
 #[test]
+fn a_marked_string_of_at_most_14_bytes_records_each_read_unless_a_macro_copies_it_as_a_number_does() {
+    let mut interpreter = interpreter();
+    let text =
+        "(fn g (ok) (if ok »\"elf\" 0))\n(fn h (ok) (and ok »\"elf\"))\n(fn k (ok) (and ok »\"elf of the wood\"))";
+    assert_eq!(stuck(&mut interpreter, text), [0, 2]);
+    assert_eq!(shown(interpreter.load("(list (g true) (h true) (k true))")), r#"("elf" "elf" "elf of the wood")"#);
+    assert_eq!(recordings(&mut interpreter), r#"0 "elf" | 2 "elf of the wood""#);
+}
+
+#[test]
 fn a_form_never_run_as_code_arms_no_sticker() {
     let mut interpreter = interpreter();
     let text = "(fn p (»(a b) c) (let ((»(d e) '»(1 2))) (list a d e c)))\n(fn q »(x) x)";

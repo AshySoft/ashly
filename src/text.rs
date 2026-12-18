@@ -157,7 +157,7 @@ impl Counted<Index> {
     }
 }
 
-fn starts(text: &str) -> impl Iterator<Item = usize> {
+pub(crate) fn starts(text: &str) -> impl Iterator<Item = usize> {
     text.char_indices().map(|(at, _)| at).chain(iter::once(text.len()))
 }
 

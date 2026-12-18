@@ -399,7 +399,9 @@ fn write(out: &mut String, tasks: &mut Vec<Task>, value: &Value, depth: usize, i
 
 fn entries(table: &Table) -> Result<Entries, Fault> {
     let mut names = HashSet::default();
-    let named = stepping::any(stepping::keys(table), |key| Ok::<_, Fault>(!matches!(key, Value::String(..))))?;
+    let named = stepping::any(stepping::keys(table), |key| {
+        Ok::<_, Fault>(!matches!(key, Value::String(..) | Value::Short(_)))
+    })?;
     let mut entries = Vec::with_capacity(table.length());
     for entry in stepping::entries(table) {
         let (key, value) = entry?;

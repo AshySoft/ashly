@@ -368,7 +368,7 @@ fn kind_of(value: &Value) -> u64 {
         Value::Table(..) => 6,
         Value::Set(..) => 28,
         Value::Vector(_, vector) => vector_kind(vector),
-        Value::String(..) => 8,
+        Value::String(..) | Value::Short(_) => 8,
         Value::Function(function) => {
             if function.generator {
                 11

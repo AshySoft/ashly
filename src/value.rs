@@ -12,7 +12,7 @@ use crate::builtins::{Builtin, GROUPS, TYPES, WIDTHS};
 use crate::code::{Code, Env, Upvalue};
 use crate::error::{CORE_SOURCE, Position, home};
 use crate::groups::Groups;
-use crate::layout::{Counted, Heap, Kind, Lent, Maybe};
+use crate::layout::{Counted, Heap, Kind, Lent, Maybe, Short};
 use crate::made::{Made, made};
 use crate::methods::Methods;
 use crate::modules::CORE;
@@ -42,6 +42,7 @@ pub enum Value {
     Vector(u32, Counted<Stamped<Vector>>),
     Record(Counted<Record>),
     String(u32, Counted<Stamped<Text>>),
+    Short(Short),
     Function(Counted<Function>),
     Handle(Counted<Handle>),
     Process(Counted<Process>),
@@ -171,6 +172,7 @@ impl Clone for Value {
             Self::Integer(integer) => Self::Integer(integer),
             Self::Float(float) => Self::Float(float),
             Self::Float32(float) => Self::Float32(float),
+            Self::Short(short) => Self::Short(short),
             _ => self.share(),
         }
     }
@@ -227,7 +229,8 @@ impl Value {
             | Self::True
             | Self::Integer(_)
             | Self::Float(_)
-            | Self::Float32(_) => {
+            | Self::Float32(_)
+            | Self::Short(_) => {
                 unreachable!("a plain value is copied")
             }
         }
@@ -294,7 +297,14 @@ impl Value {
     pub(crate) fn is_plain(&self) -> bool {
         matches!(
             self,
-            Self::Empty | Self::Gone | Self::False | Self::True | Self::Integer(_) | Self::Float(_) | Self::Float32(_)
+            Self::Empty
+                | Self::Gone
+                | Self::False
+                | Self::True
+                | Self::Integer(_)
+                | Self::Float(_)
+                | Self::Float32(_)
+                | Self::Short(_)
         )
     }
 
@@ -357,7 +367,10 @@ impl Value {
         Value::Vector(0, Stamped::new(vector))
     }
 
-    pub(crate) fn string(text: impl Into<String>) -> Value {
+    pub(crate) fn string(text: impl AsRef<str> + Into<String>) -> Value {
+        if let Some(short) = Short::new(text.as_ref()) {
+            return Value::Short(short);
+        }
         made(Made::String);
         Value::String(0, Stamped::new(Text::new(text.into())))
     }
@@ -783,7 +796,7 @@ mod tests {
         assert_eq!(align_of::<Value>(), 8);
         assert_eq!(size_of::<Result<Value, [u8; 15]>>(), 16, "a kind takes one byte");
         let text = r#"(require (ashly net)) (require (ashly os)) (require (ashly process)) (record point x)
-            (list 1 1.5 1.5f (pow 2 64) 'x :x '(1) {} #{1} [] (point :x 1) "x" #'list
+            (list 1 1.5 1.5f (pow 2 64) 'x :x '(1) {} #{1} [] (point :x 1) "x" "more than 14 bytes" #'list
                   (net:udp "127.0.0.1" 0) (process:start (list os:runner-file "--list")))"#;
         let made = interpreter().load(text).unwrap().elements().unwrap();
         let markers = [false, true].map(|splice| Value::marker(Value::Empty, splice));
@@ -808,6 +821,7 @@ mod tests {
                     lies(value, stamp, 4..8);
                     lies(value, string, 8..16);
                 }
+                Value::Short(short) => lies(value, short, 1..16),
                 Value::Record(record) => lies(value, record, 8..16),
                 Value::Function(function) => lies(value, function, 8..16),
                 Value::Handle(handle) => lies(value, handle, 8..16),

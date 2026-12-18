@@ -242,10 +242,8 @@ impl Value {
                     f.write_str("#[")?;
                     write_symbol(&record.made_as.name, f)
                 }
-                Self::String(stamp, string) => {
-                    let string = string.text(*stamp);
-                    quoted_string(&string, f)
-                }
+                Self::String(stamp, string) => quoted_string(&string.text(*stamp), f),
+                Self::Short(short) => quoted_string(short.as_str(), f),
                 Self::Function(function) => write_function(function, f),
                 Self::Handle(handle) => write!(f, "{handle}"),
                 Self::Process(process) => write!(f, "{process}"),

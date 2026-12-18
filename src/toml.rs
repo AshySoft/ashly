@@ -921,7 +921,9 @@ fn entries(value: &Value) -> Result<Vec<(Rc<str>, Value)>, Fault> {
     }
     let Some(table) = value.as_table() else { unreachable!("a section is a table or record") };
     let mut names = HashSet::default();
-    let named = stepping::any(stepping::keys(&table), |key| Ok::<_, Fault>(!matches!(key, Value::String(..))))?;
+    let named = stepping::any(stepping::keys(&table), |key| {
+        Ok::<_, Fault>(!matches!(key, Value::String(..) | Value::Short(_)))
+    })?;
     let mut entries = Vec::with_capacity(table.length());
     for entry in stepping::entries(&table) {
         let (key, value) = entry?;

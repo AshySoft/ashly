@@ -129,17 +129,16 @@ own ms  own %  total ms  total %  function     place
      0   0.0%       133   100.0%  top level    elves.ash:7:1
      0   0.0%         6     4.5%  names        elves.ash:1:1
 
-  count  kind    function   place
-400,002  list    map        ashly:311:1
-200,001  list    range      written in Rust
-200,001  list    sort       written in Rust
-200,001  string  string     written in Rust
-      1  fn      names      elves.ash:1:1
-      1  fn      top level  elves.ash:1:1
-      1  fn      top level  elves.ash:4:1
+  count  kind  function   place
+400,002  list  map        ashly:311:1
+200,001  list  range      written in Rust
+200,001  list  sort       written in Rust
+      1  fn    names      elves.ash:1:1
+      1  fn    top level  elves.ash:1:1
+      1  fn    top level  elves.ash:4:1
 ```
 
-Core's functions and the built-in functions written in Rust each have a line of their own, so you can see that this script spends most of its time in `map` and in the `string` that makes each name. `names` has little time of its own because it calls `map` as the last thing it does, so `map` takes its place, as it does in an error's list of calls. `--flame` and a file name write the same samples as a flame graph, in the folded format that [speedscope](https://www.speedscope.app) and `flamegraph.pl` read.
+Core's functions and the built-in functions written in Rust each have a line of their own, so you can see that this script spends most of its time in `map` and in the `string` that makes each name. The names have no line among the counts: a string of 14 bytes or fewer is kept inside whatever holds it, as a number is, so making one counts as no value made. `names` has little time of its own because it calls `map` as the last thing it does, so `map` takes its place, as it does in an error's list of calls. `--flame` and a file name write the same samples as a flame graph, in the folded format that [speedscope](https://www.speedscope.app) and `flamegraph.pl` read.
 
 `ashly --help` lists the rest of its options.
 

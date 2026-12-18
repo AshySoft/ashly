@@ -238,9 +238,7 @@ fn a_string_reads_its_quote_and_backslash_escapes() {
         .into_iter()
         .map(HostValue::into_value)
         .collect::<Vec<_>>();
-    assert!(
-        matches!(forms.as_slice(), [string @ Value::String(..)] if *string.as_text().unwrap() == *r#"say "hi" \ now"#)
-    );
+    assert!(matches!(forms.as_slice(), [string] if string.as_text().is_some_and(|text| *text == *r#"say "hi" \ now"#)));
 }
 
 #[test]
@@ -281,13 +279,7 @@ b""#,
         .into_iter()
         .map(HostValue::into_value)
         .collect::<Vec<_>>();
-    let strings: Vec<String> = forms
-        .iter()
-        .map(|form| match form {
-            Value::String(..) => form.as_text().unwrap().to_owned(),
-            _ => panic!("not a string"),
-        })
-        .collect();
+    let strings: Vec<String> = forms.iter().map(|form| form.as_text().expect("a string").to_owned()).collect();
     assert_eq!(strings, [r#"\d+\"x\\"#, "", "a\nb"]);
 }
 

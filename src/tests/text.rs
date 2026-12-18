@@ -1,8 +1,5 @@
 use super::{interpreter, load, loaded_in_turn};
-use crate::HostValue;
-use crate::layout::Counted;
 use crate::value::Value;
-use crate::walk::lone;
 
 fn each(cases: &[(&str, &str)]) {
     for (form, shown) in cases {
@@ -48,11 +45,13 @@ fn a_string_read_by_position_keeps_its_places_as_append_adds_to_it() {
 }
 
 #[test]
-fn nth_gives_the_one_string_kept_for_a_character_below_128() {
+fn nth_gives_each_character_held_inside_its_value() {
     let mut interpreter = interpreter();
-    let read = interpreter.load("(nth \"naïve elf\" 1)").map(HostValue::into_value).unwrap();
-    let (Value::String(_, read), Value::String(_, kept)) = (read, lone('a')) else { panic!("strings") };
-    assert!(Counted::ptr_eq(&read, &kept));
+    let read = interpreter.load("(list (nth \"naïve elf\" 1) (nth \"naïve elf\" 2) (nth \"a\u{1f600}\" 1))").unwrap();
+    let characters = read.elements().unwrap();
+    for (character, wanted) in characters.iter().zip(["a", "ï", "\u{1f600}"]) {
+        assert!(matches!(character.value(), Value::Short(short) if short.as_str() == wanted), "{wanted}");
+    }
 }
 
 #[test]
@@ -101,6 +100,7 @@ fn append_adds_values_text_to_a_strings_end() {
         ("(append \"x\" \"yz\"...)", "1:1: not of type :sequence, :table or :set: \"yz\""),
         ("(fn f (s more...) (append s more...)) (list (f \"a\" 1 2) (f \"a\"))", "(\"a12\" \"a\")"),
         ("(list (call 'append \"a\" 'b) (reduce 'append '(1 2 3) \"\"))", "(\"ab\" \"123\")"),
+        ("(append \"more than 14 bytes \" '(1 \"s\")... 2)", "\"more than 14 bytes 1s2\""),
     ]);
 }
 
@@ -115,6 +115,14 @@ fn append_leaves_a_string_something_else_holds_unchanged() {
             "1:37: not of type :sequence, :table or :set: \"x\"",
         ),
         ("(let ((a \"x\")) (list (append a a) a))", "(\"xx\" \"x\")"),
+        (
+            "(let ((a \"more than 14 bytes\")) (list (append a a) a))",
+            r#"("more than 14 bytesmore than 14 bytes" "more than 14 bytes")"#,
+        ),
+        (
+            "(let ((a \"thirteen byte\") (b (append a \"s\")) (c (append b \"!\"))) (list a b c (append c \"?\") c))",
+            r#"("thirteen byte" "thirteen bytes" "thirteen bytes!" "thirteen bytes!?" "thirteen bytes!")"#,
+        ),
         (
             "(let ((s \"x\") (grow (fn () (set s (append s \"y\"))))) (call grow) (let ((t s)) (call grow) (list t s)))",
             "(\"xy\" \"xyy\")",

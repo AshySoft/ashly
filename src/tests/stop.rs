@@ -8,9 +8,7 @@ use crate::HostValue;
 use crate::append::append;
 use crate::error::Fault;
 use crate::layout::Counted;
-use crate::stamps::Stamped;
 use crate::stepping::{self, Watching};
-use crate::text::Text;
 use crate::value::{Float, Value};
 
 const ROWS: &str = "(let ((row (range 1 100_000))
@@ -101,11 +99,11 @@ fn a_list_stepped_through_yields_the_stop_after_1024_items_and_leaves_it_set() {
 fn text_appended_in_place_and_stopped_partway_is_left_as_it_was() {
     let flag = Arc::new(AtomicBool::new(true));
     let _watching = Watching::new(&flag);
-    let mut text = Value::String(0, Stamped::new(Text::new("held".to_owned())));
+    let mut text = Value::string("held past the inline limit");
     let added = vec![Value::Float(Float::new(0.5)); 2_000];
     let appended = append(&mut text, &added, 0);
     let Value::String(stamp, held) = &text else { unreachable!("appending to text leaves text") };
     assert!(matches!(appended, Err(Fault::Stopped)));
-    assert_eq!(&*held.text(*stamp), "held");
+    assert_eq!(&*held.text(*stamp), "held past the inline limit");
     assert!(Counted::count(held) == 1);
 }

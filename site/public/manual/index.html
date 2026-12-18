@@ -191,15 +191,14 @@
 <span class="giallo-l"><span>     0   0.0%       133   100.0%  top level    elves.ash:7:1</span></span>
 <span class="giallo-l"><span>     0   0.0%         6     4.5%  names        elves.ash:1:1</span></span>
 <span class="giallo-l"></span>
-<span class="giallo-l"><span>  count  kind    function   place</span></span>
-<span class="giallo-l"><span>400,002  list    map        ashly:311:1</span></span>
-<span class="giallo-l"><span>200,001  list    range      written in Rust</span></span>
-<span class="giallo-l"><span>200,001  list    sort       written in Rust</span></span>
-<span class="giallo-l"><span>200,001  string  string     written in Rust</span></span>
-<span class="giallo-l"><span>      1  fn      names      elves.ash:1:1</span></span>
-<span class="giallo-l"><span>      1  fn      top level  elves.ash:1:1</span></span>
-<span class="giallo-l"><span>      1  fn      top level  elves.ash:4:1</span></span></code></pre>
-<p>Core's functions and the built-in functions written in Rust each have a line of their own, so you can see that this script spends most of its time in <code>map</code> and in the <code>string</code> that makes each name. <code>names</code> has little time of its own because it calls <code>map</code> as the last thing it does, so <code>map</code> takes its place, as it does in an error's list of calls. <code>--flame</code> and a file name write the same samples as a flame graph, in the folded format that <a rel="external" href="https://www.speedscope.app">speedscope</a> and <code>flamegraph.pl</code> read.</p>
+<span class="giallo-l"><span>  count  kind  function   place</span></span>
+<span class="giallo-l"><span>400,002  list  map        ashly:311:1</span></span>
+<span class="giallo-l"><span>200,001  list  range      written in Rust</span></span>
+<span class="giallo-l"><span>200,001  list  sort       written in Rust</span></span>
+<span class="giallo-l"><span>      1  fn    names      elves.ash:1:1</span></span>
+<span class="giallo-l"><span>      1  fn    top level  elves.ash:1:1</span></span>
+<span class="giallo-l"><span>      1  fn    top level  elves.ash:4:1</span></span></code></pre>
+<p>Core's functions and the built-in functions written in Rust each have a line of their own, so you can see that this script spends most of its time in <code>map</code> and in the <code>string</code> that makes each name. The names have no line among the counts: a string of 14 bytes or fewer is kept inside whatever holds it, as a number is, so making one counts as no value made. <code>names</code> has little time of its own because it calls <code>map</code> as the last thing it does, so <code>map</code> takes its place, as it does in an error's list of calls. <code>--flame</code> and a file name write the same samples as a flame graph, in the folded format that <a rel="external" href="https://www.speedscope.app">speedscope</a> and <code>flamegraph.pl</code> read.</p>
 <p><code>ashly --help</code> lists the rest of its options.</p>
 <p>Most of the time you'll work at the REPL, which <code>--repl</code> starts. It shows a prompt, runs each entry you type and prints its value:</p>
 <pre class="giallo" style="color: #F5F5F5; background-color: #090A0F;" data-lang="ashly-repl"><code ><span class="giallo-l"><span style="color: #C99D4E;">$</span><span> ashly --repl</span></span>

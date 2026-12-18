@@ -29,6 +29,13 @@ pub(crate) fn append(collection: &mut Value, values: &[Value], spread: u32) -> R
         Value::Cons(_) | Value::Empty => append_elements(collection, values, spread),
         Value::Set(stamp, set) => append_members(stamp, set, values, spread),
         Value::String(stamp, text) => append_text(stamp, text, values, spread),
+        Value::Short(short) => {
+            let mut text = short.as_str().to_owned();
+            unopened(values, spread)?;
+            write_appended(&mut text, values, spread)?;
+            *collection = Value::string(text);
+            Ok(())
+        }
         other => Err(Fault::NotA(culprit(":sequence, :set or :string"), culprit(other))),
     }
 }

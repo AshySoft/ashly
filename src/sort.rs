@@ -264,7 +264,7 @@ fn kind(value: &Value) -> Kind {
     match value {
         Value::False | Value::True => Kind::Boolean,
         Value::Integer(_) | Value::Big(_) | Value::Float(_) | Value::Float32(_) => Kind::Number,
-        Value::String(..) => Kind::String,
+        Value::String(..) | Value::Short(_) => Kind::String,
         Value::Symbol(_) => Kind::Symbol,
         Value::Keyword(_) => Kind::Keyword,
         Value::Empty | Value::Cons(_) => Kind::List,

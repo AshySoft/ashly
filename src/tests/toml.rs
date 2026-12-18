@@ -117,6 +117,9 @@ fn dates_and_times_read_as_the_records_of_ashly_time() {
         "{\"a\" #[time:civil :year 1_979 :month 5 :day 27 :hour 7 :minute 32 :second 59 :ns 123_456_789]}"
     );
     assert_eq!(parsed("a = [2000-02-29, 2024-02-29]").matches("civil").count(), 2);
+    let alike = parsed("a = [1979-05-27, \"1979-05-27\"]\nb = { c = \"07:32\", d = 07:32 }");
+    assert_eq!((alike.matches("civil").count(), alike.matches("\"1979-05-27\"").count()), (2, 1), "{alike}");
+    assert!(alike.contains("\"c\" \"07:32\""), "{alike}");
     for text in ["1900-02-29", "2026-13-01", "2026-04-31", "24:00:00", "07:60", "1979-05-27T07:32+24:00", "07:32Z"] {
         assert!(parsed(&format!("a = {text}")).starts_with("2:1: not valid TOML at line 1"), "{text}");
     }

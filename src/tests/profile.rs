@@ -63,7 +63,7 @@ fn each_value_made_counts_by_kind_to_the_function_or_builtin_making_it() {
 (fn making (n)
   (let ((t {:a n}) (p (point :x n :y 2)) (f (fn () n)) (b (* n 100000000000000000000)))
     (inner n)
-    (list t p f b (string \"a\" n) (set-of n))))";
+    (list t p f b (string \"a longer string \" n) (set-of n))))";
     profiled(&mut interpreter, text, "(making 3)");
     assert_eq!(
         made(&interpreter),
@@ -78,6 +78,15 @@ fn each_value_made_counts_by_kind_to_the_function_or_builtin_making_it() {
             "string written in Rust string 1",
         ]
     );
+}
+
+#[test]
+fn a_string_of_at_most_14_bytes_counts_as_no_value_made_as_an_integer_does() {
+    let mut interpreter = interpreter();
+    let text = "(fn texts (n)
+  (list (string \"elf \" n) (append \"elf\" n) (string \"thirteen byte\" n) (string \"thirteen byte\" n n)))";
+    profiled(&mut interpreter, text, "(texts 3)");
+    assert_eq!(made(&interpreter), ["list written in Rust list 4", "string written in Rust string 1"]);
 }
 
 #[test]

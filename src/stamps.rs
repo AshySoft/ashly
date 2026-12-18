@@ -9,7 +9,7 @@ use crate::layout::{Array, Counted, Heap, Kind, Lent, List, Maybe, Ref, RefMut};
 use crate::made::{Made, made};
 use crate::printer::culprit;
 use crate::table::{Order, Table, key_hash};
-use crate::text::Text;
+use crate::text::{Text, starts};
 use crate::value::{Pending, Value, dismantle, set_aside};
 #[cfg(any(test, not(feature = "runner")))]
 use crate::vector::spare;
@@ -596,25 +596,34 @@ impl Stamped<Table> {
     }
 }
 
-pub(crate) struct Places<'a> {
-    text: Ref<'a, Text>,
-    length: usize,
+pub(crate) enum Places<'a> {
+    Held(Ref<'a, Text>, usize),
+    Short(&'a str),
 }
 
 impl Places<'_> {
     #[inline]
     pub(crate) fn text(&self) -> &str {
-        &self.text.as_str()[..self.length]
+        match self {
+            Self::Held(text, length) => &text.as_str()[..*length],
+            Self::Short(text) => text,
+        }
     }
 
     #[inline]
     pub(crate) fn count(&self) -> usize {
-        self.text.count(self.length)
+        match self {
+            Self::Held(text, length) => text.count(*length),
+            Self::Short(text) => text.chars().count(),
+        }
     }
 
     #[inline]
     pub(crate) fn start(&self, position: usize) -> Option<usize> {
-        self.text.start(self.length, position)
+        match self {
+            Self::Held(text, length) => text.start(*length, position),
+            Self::Short(text) => starts(text).nth(position),
+        }
     }
 }
 
@@ -650,7 +659,7 @@ impl Counted<Stamped<Text>> {
             let text = self.contents.borrow();
             if !text.wants_index() {
                 let length = text.len();
-                return Places { text, length };
+                return Places::Held(text, length);
             }
         }
         self.found_places(stamp)
@@ -666,7 +675,7 @@ impl Counted<Stamped<Text>> {
         }
         let text = self.contents.borrow();
         let length = older.unwrap_or(text.len());
-        Places { text, length }
+        Places::Held(text, length)
     }
 }
 
@@ -785,6 +794,7 @@ impl Value {
     pub(crate) fn as_text(&self) -> Option<Ref<'_, str>> {
         match self {
             Value::String(stamp, text) => Some(text.text(*stamp)),
+            Value::Short(short) => Some(Ref::unmarked(short.as_str())),
             _ => None,
         }
     }
@@ -792,6 +802,7 @@ impl Value {
     pub(crate) fn places(&self) -> Option<Places<'_>> {
         match self {
             Value::String(stamp, text) => Some(text.places(*stamp)),
+            Value::Short(short) => Some(Places::Short(short.as_str())),
             _ => None,
         }
     }

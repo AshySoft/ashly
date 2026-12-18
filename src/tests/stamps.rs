@@ -186,10 +186,9 @@ fn versions_of_a_set_each_read_as_they_were_made_however_they_are_shared() {
 }
 
 fn read_by_position(value: &Value, model: &str, random: &mut Random, step: usize) {
-    let Value::String(stamp, text) = value else { panic!("a string") };
     let starts: Vec<usize> = model.char_indices().map(|(at, _)| at).chain([model.len()]).collect();
     let place = random.next(starts.len() + 3);
-    let places = text.places(*stamp);
+    let places = value.places().expect("a string");
     assert_eq!(places.count(), starts.len() - 1, "step {step}");
     assert_eq!(places.start(place), starts.get(place).copied(), "step {step}");
     drop(places);
@@ -256,7 +255,7 @@ fn a_change_of_one_element_key_or_end_of_a_value_something_else_holds_is_made_in
         ("(collect 30 :as [])", "(append v 1 2 3)"),
         ("{:a 1}", "(put v :b 2)"),
         ("#{1 2}", "(append v 3)"),
-        ("\"some text\"", "(append v \" and more\")"),
+        ("\"some longer text\"", "(append v \" and more\")"),
     ] {
         let mut interpreter = interpreter();
         let (held, changed) = held_and_changed(&mut interpreter, value, change);
@@ -267,13 +266,13 @@ fn a_change_of_one_element_key_or_end_of_a_value_something_else_holds_is_made_in
 #[test]
 fn a_string_a_host_reads_is_lent_while_read_so_appending_to_it_meanwhile_copies_it() {
     let mut interpreter = interpreter();
-    let held = interpreter.load("(const held \"some text\") held").unwrap();
+    let held = interpreter.load("(const held \"some longer text\") held").unwrap();
     let Value::String(_, string) = held.value() else { panic!("a string") };
     let at = Counted::as_ptr(string).addr();
     let read = held.as_str().unwrap();
     let append = "(let ((v held)) (append v \" and more\"))";
     assert_ne!(address(interpreter.load(append)), at);
-    assert_eq!(&*read, "some text");
+    assert_eq!(&*read, "some longer text");
     drop(read);
     assert_eq!(address(interpreter.load(append)), at, "a string read no longer is changed in place");
 }
