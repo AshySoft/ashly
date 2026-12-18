@@ -2061,11 +2061,11 @@ user> (process:wait p)
 [`(process:granted?)`](#process-granted?)
 : Tells whether the script may run programs
 
-A program's name without a `/` is looked up on your `PATH`. `run` and `start` take three options. `:input` is a string or a `:uint8` vector to give the program as its input, or a process from `start`, whose output then goes straight into this program's input as a shell's `|` sends it. `:directory` is the directory the program runs in, and a program named with a relative path, as `./build.sh`, is found from there. `:environment` is a table of variable names and values that the program gets in place of your whole environment, so `(with process:environment {"CC" "clang"})` gives it yours with one more.
+A program's name without a `/` is looked up on your `PATH`. `run` and `start` take three options. `:input` is a string or a `:uint8` vector to give the program as its input, or a process from `start`, whose output then goes straight into this program's input as a shell's `|` sends it. `start` writes as much of a string or vector as the program's input takes at once, and the rest while your script waits on the process. On Windows, a process's output reaches the program it feeds only while your script waits on one of the two. `:directory` is the directory the program runs in, and a program named with a relative path, as `./build.sh`, is found from there. `:environment` is a table of variable names and values that the program gets in place of your whole environment, so `(with process:environment {"CC" "clang"})` gives it yours with one more.
 
 A script runs programs only when it has been granted them, as `ashly` grants unless you narrow it with [`--grant-run`](@/manual.md#getting-started) and the other `--grant` options. A program runs with everything you can reach, so granting programs grants as much as granting everything. Without the grant, `run` and `start` are errors of kind `:system` whose reason is `not granted`, as `cannot run git: not granted`, and `process:environment` is empty, since your environment can hold keys a script could send away.
 
-What a program writes to its standard error shows on yours as it writes it, so a build's warnings and progress appear while it runs. A program's status is the number it exits with, 0 when it worked. On Linux, macOS and the BSDs, a program killed by a signal has the status a shell reports for it, 128 and the signal's number.
+What a program writes to its standard error shows on yours while your script waits on the program or on a program it feeds, so a build's warnings and progress appear as it runs. A program's status is the number it exits with, 0 when it worked. On Linux, macOS and the BSDs, a program killed by a signal has the status a shell reports for it, 128 and the signal's number.
 
 A process is a handle, as a socket from [`ashly/net`](#net) is, and prints as its type, the system's id for it and its program, as `#[process 4242 cat]`. When nothing will use a process again, its program is killed, so end each one you start with [`process:wait`](#process-wait), or keep it running until the code around it ends with `(defer (process:kill p))`. Every call that waits on a program ends when you stop the script, and the program `run` waits on is killed then. Ctrl-C stops a script that `ashly` runs, so its deferred forms run before it ends, and a second Ctrl-C ends it at once.
 
@@ -2106,7 +2106,7 @@ Gives a [stream](@/core-reference.md#streams) of the program's output lines, eac
 
 ### `(process:write process data)` {#process-write}
 
-Writes all of the data, a string as its UTF-8 bytes or a `:uint8` vector, to the program's input, and gives it back. It waits until the program has taken it. [`process:wait`](#process-wait) ends the input, so a program that reads to the end of its input, as `sort` does, answers once you wait for it.
+Writes all of the data, a string as its UTF-8 bytes or a `:uint8` vector, to the program's input, and gives it back. It waits until the program has taken it. When a stop cuts that wait short, the rest is written the next time your script waits on the process. [`process:wait`](#process-wait) ends the input, so a program that reads to the end of its input, as `sort` does, answers once you wait for it.
 
 ```ashly
 (require (ashly process))                                        ; true

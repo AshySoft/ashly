@@ -5,22 +5,37 @@ use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows_sys::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_HANDLE_EOF, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, GENERIC_READ,
+    GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation, WAIT_FAILED, WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
+};
 use windows_sys::Win32::Globalization::{CSTR_EQUAL, CSTR_LESS_THAN, CompareStringOrdinal};
-use windows_sys::Win32::Storage::FileSystem::{GetFileAttributesW, INVALID_FILE_ATTRIBUTES};
-use windows_sys::Win32::System::Pipes::CreatePipe;
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, GetFileAttributesW, INVALID_FILE_ATTRIBUTES, OPEN_EXISTING,
+    PIPE_ACCESS_INBOUND, PIPE_ACCESS_OUTBOUND, ReadFile, WriteFile,
+};
+use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+use windows_sys::Win32::System::Pipes::{
+    CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+};
 use windows_sys::Win32::System::SystemInformation::{GetSystemDirectoryW, GetWindowsDirectoryW};
+use windows_sys::Win32::System::SystemServices::MAXIMUM_WAIT_OBJECTS;
 use windows_sys::Win32::System::Threading::{
-    CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess, INFINITE, PROCESS_INFORMATION,
-    STARTF_USESTDHANDLES, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    CREATE_UNICODE_ENVIRONMENT, CreateEventW, CreateProcessW, GetCurrentProcessId, GetExitCodeProcess, INFINITE,
+    PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOW, TerminateProcess, WaitForMultipleObjects,
+    WaitForSingleObject,
 };
 
+use super::files::opened;
 use super::{
-    BACKSLASH, DOT, File, Handle, VERBATIM, done, failed, filled, filled_path, is_separator, last_code, plain,
-    program_file, usual, variable, whole, wide,
+    BACKSLASH, DOT, File, Handle, VERBATIM, done, failed, filled, filled_path, is_separator, last_code, milliseconds,
+    plain, program_file, random, sleep, usual, variable, whole, wide,
 };
-use crate::calls::{Lock, Program, Started};
+use crate::buffer::Buffer;
+use crate::calls::{CHUNK, Lock, Program, Started};
 
 const QUOTE: u16 = 0x22;
 const SPACE: u16 = 0x20;
@@ -68,10 +83,118 @@ impl Drop for Child {
     }
 }
 
-fn pipe() -> io::Result<(File, File)> {
-    let (mut reading, mut writing) = (ptr::null_mut(), ptr::null_mut());
-    done(unsafe { CreatePipe(&raw mut reading, &raw mut writing, ptr::null(), PIPE) })?;
-    Ok((File(Handle(reading)), File(Handle(writing))))
+pub(crate) struct Pipe {
+    handle: Handle,
+    event: Handle,
+    place: Box<OVERLAPPED>,
+    bytes: Box<[u8]>,
+    busy: bool,
+}
+
+impl Pipe {
+    pub(crate) fn wait(pipes: &[&Self], within: Duration) -> io::Result<()> {
+        if pipes.iter().any(|pipe| !pipe.busy) {
+            return Ok(());
+        }
+        let events: Vec<HANDLE> = pipes.iter().take(MAXIMUM_WAIT_OBJECTS as usize).map(|pipe| pipe.event.0).collect();
+        if events.is_empty() {
+            sleep(within);
+            return Ok(());
+        }
+        let count = u32::try_from(events.len()).expect("a wait takes at most 64 events");
+        match unsafe { WaitForMultipleObjects(count, events.as_ptr(), 0, milliseconds(within)) } {
+            WAIT_FAILED => Err(failed(last_code())),
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) fn read(&mut self, into: &mut Buffer) -> Option<io::Result<usize>> {
+        let read = self.turn(|pipe| {
+            let length = u32::try_from(pipe.bytes.len()).expect("a chunk's length fits");
+            unsafe { ReadFile(pipe.handle.0, pipe.bytes.as_mut_ptr(), length, ptr::null_mut(), &raw mut *pipe.place) }
+        });
+        Some(match read? {
+            Ok(count) => {
+                into.add(&self.bytes[..count]);
+                Ok(count)
+            }
+            Err(ERROR_BROKEN_PIPE | ERROR_HANDLE_EOF) => Ok(0),
+            Err(refused) => Err(failed(refused)),
+        })
+    }
+
+    pub(crate) fn write(&mut self, bytes: &[u8]) -> Option<io::Result<usize>> {
+        let written = self.turn(|pipe| {
+            let count = bytes.len().min(pipe.bytes.len());
+            pipe.bytes[..count].copy_from_slice(&bytes[..count]);
+            let length = u32::try_from(count).expect("a chunk's length fits");
+            unsafe { WriteFile(pipe.handle.0, pipe.bytes.as_ptr(), length, ptr::null_mut(), &raw mut *pipe.place) }
+        });
+        written.map(|written| written.map_err(failed))
+    }
+
+    fn turn(&mut self, issue: impl FnOnce(&mut Self) -> i32) -> Option<Result<usize, u32>> {
+        if !self.busy {
+            let issued = issue(self);
+            let refused = last_code();
+            if issued == 0 && refused != ERROR_IO_PENDING {
+                return Some(Err(refused));
+            }
+            self.busy = true;
+        }
+        let mut count = 0;
+        let done = unsafe { GetOverlappedResult(self.handle.0, &raw const *self.place, &raw mut count, 0) };
+        let refused = last_code();
+        if done == 0 && refused == ERROR_IO_INCOMPLETE {
+            return None;
+        }
+        self.busy = false;
+        Some(if done == 0 { Err(refused) } else { Ok(count as usize) })
+    }
+}
+
+impl Drop for Pipe {
+    fn drop(&mut self) {
+        if self.busy {
+            let mut count = 0;
+            unsafe {
+                CancelIoEx(self.handle.0, &raw const *self.place);
+                GetOverlappedResult(self.handle.0, &raw const *self.place, &raw mut count, 1);
+            }
+        }
+    }
+}
+
+fn pipe(ours_reads: bool) -> io::Result<(Pipe, File)> {
+    const ATTEMPTS: usize = 10;
+    let (direction, theirs) =
+        if ours_reads { (PIPE_ACCESS_INBOUND, GENERIC_WRITE) } else { (PIPE_ACCESS_OUTBOUND, GENERIC_READ) };
+    let flags = direction | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED;
+    let mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
+    let mut attempts = 0;
+    loop {
+        let mut drawn = [0; size_of::<u64>()];
+        random(&mut drawn, false)?;
+        let name = format!(r"\\.\pipe\ashly.{}.{}", unsafe { GetCurrentProcessId() }, u64::from_ne_bytes(drawn));
+        let name = wide(OsStr::new(&name))?;
+        let made = unsafe { CreateNamedPipeW(name.as_ptr(), flags, mode, 1, PIPE, PIPE, 0, ptr::null()) };
+        if made != INVALID_HANDLE_VALUE {
+            let handle = Handle(made);
+            let event = unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) };
+            if event.is_null() {
+                return Err(failed(last_code()));
+            }
+            let place = Box::new(OVERLAPPED { hEvent: event, ..OVERLAPPED::default() });
+            let bytes = vec![0; CHUNK].into_boxed_slice();
+            let ours = Pipe { handle, event: Handle(event), place, bytes, busy: false };
+            return Ok((ours, opened(&name, theirs, OPEN_EXISTING, 0)?));
+        }
+        let refused = last_code();
+        attempts += 1;
+        if refused != ERROR_ACCESS_DENIED || attempts == ATTEMPTS {
+            return Err(failed(refused));
+        }
+    }
 }
 
 fn has_end(name: &[u16], end: &str) -> bool {
@@ -226,11 +349,8 @@ pub(crate) fn start(program: Program<'_>) -> io::Result<Started> {
     let directory = program.directory.map(|directory| plain(wide(directory.as_os_str())?)).transpose()?;
     let variables = program.variables.as_deref().map(block);
     let _turn = TURN.lock();
-    let (its_input, input) = match program.input {
-        Some(input) => (input, None),
-        None => pipe().map(|(reading, writing)| (reading, Some(writing)))?,
-    };
-    let ((output, its_output), (errors, its_errors)) = (pipe()?, pipe()?);
+    let (input, its_input) = pipe(false)?;
+    let ((output, its_output), (errors, its_errors)) = (pipe(true)?, pipe(true)?);
     let handles = [&its_input, &its_output, &its_errors].map(|File(Handle(handle))| *handle);
     for handle in handles {
         done(unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) })?;
@@ -255,7 +375,7 @@ pub(crate) fn start(program: Program<'_>) -> io::Result<Started> {
     })?;
     drop(Handle(made.hThread));
     let child = Child { handle: Handle(made.hProcess), id: made.dwProcessId, status: None };
-    Ok(Started { child, input, output, errors })
+    Ok(Started { child, input: Some(input), output, errors })
 }
 
 #[cfg(test)]

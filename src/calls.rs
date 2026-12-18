@@ -16,18 +16,20 @@ use unix as system;
 #[cfg(windows)]
 use windows as system;
 
-pub(crate) use sync::{Lock, Nothing, Once, Receiver, Sender, Working, channel};
+pub(crate) use sync::{Lock, Nothing, Once, Sender, Working, channel};
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use system::refuse;
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) use system::temporary_directory;
 pub(crate) use system::{
-    Child, File, Permissions, Socket, canonical, environment, home, link_stat, make_directory, names, program_file,
-    random, read_link, remove, rename, resolve, sleep, start, stat, sync_directory, uptime, variable, wall_clock,
-    working_directory,
+    Child, File, Permissions, Pipe, Socket, canonical, environment, home, link_stat, make_directory, names,
+    program_file, random, read_link, remove, rename, resolve, sleep, start, stat, sync_directory, uptime, variable,
+    wall_clock, working_directory,
 };
 #[cfg(all(feature = "tls", any(windows, target_os = "macos")))]
 pub(crate) use trusted::trusted_certificates;
+
+const CHUNK: usize = 65_536;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -63,14 +65,15 @@ pub(crate) struct Program<'a> {
     pub(crate) words: &'a [OsString],
     pub(crate) directory: Option<&'a Path>,
     pub(crate) variables: Option<Vec<(OsString, OsString)>>,
-    pub(crate) input: Option<File>,
+    #[cfg_attr(windows, expect(dead_code, reason = "a Windows program fed by another reads a pipe of its own"))]
+    pub(crate) input: Option<&'a Pipe>,
 }
 
 pub(crate) struct Started {
     pub(crate) child: Child,
-    pub(crate) input: Option<File>,
-    pub(crate) output: File,
-    pub(crate) errors: File,
+    pub(crate) input: Option<Pipe>,
+    pub(crate) output: Pipe,
+    pub(crate) errors: Pipe,
 }
 
 impl Read for File {

@@ -12,6 +12,8 @@ use std::thread;
 #[cfg(unix)]
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+use super::{alone, passed};
 use super::{interpreter, shown};
 use crate::system::ELEMENT;
 
@@ -173,6 +175,67 @@ fn input_given_a_process_pipes_its_output_in() {
     let lines = "(let ((p (process:start (list \"echo\"))) (q (process:start (list \"cat\") :input p))) (list q (next (process:lines p))))";
     assert!(process(lines).contains(": its output goes to another process: "), "{}", process(lines));
     assert_eq!(kind(lines), ":value");
+}
+
+#[test]
+fn a_feeder_ends_once_the_program_it_feeds_has_ended_without_reading() {
+    let feeder = "(process:start (list \"sort\") :input (join (take (repeat \"line\n\") 40000)))";
+    let ended = if cfg!(windows) { "(list \"cmd\" \"/c\" \"exit 0\")" } else { "(list \"true\")" };
+    let text = format!(
+        "(let ((a {feeder}) (b (process:start {ended} :input a))) (process:wait b) (>= (get (process:wait a) :status) 0))"
+    );
+    assert_eq!(process(&text), "true");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_wait_serves_the_input_and_error_output_of_each_process_feeding_its_program() {
+    let fed = "(process:start (list \"sh\" \"-c\" \"cat; echo fed >&2\") :input (fill :uint8 300000))";
+    let text = format!(
+        "(process:run (list \"sh\" \"-c\" \"wc -c | tr -d ' '\") :input (process:start (list \"cat\") :input {fed}))"
+    );
+    assert_eq!(complaining(&text), ("\"300000\n\"".to_owned(), "fed\n".to_owned()));
+}
+
+#[cfg(unix)]
+#[test]
+fn input_given_that_the_pipe_takes_at_once_is_ended_without_a_wait() {
+    let _turn = one_at_a_time();
+    let directory = "target/tests/process/ended";
+    fs::create_dir_all(directory).unwrap();
+    let ended = format!("{directory}/ended");
+    let _ = fs::remove_file(&ended);
+    let mut interpreter = interpreter();
+    let program = format!("cat > {ended}.part; mv {ended}.part {ended}");
+    let text = format!(
+        "(require (ashly process)) (const p (process:start (list \"sh\" \"-c\" \"{program}\") :input \"fits\"))"
+    );
+    interpreter.load(&text).unwrap();
+    let started = Instant::now();
+    while fs::metadata(&ended).is_err() {
+        assert!(started.elapsed() < Duration::from_secs(10), "the input was never ended");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(fs::read_to_string(&ended).unwrap(), "fits");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn no_thread_serves_a_process() {
+    if let Some(mut child) = alone("tests::process::no_thread_serves_a_process") {
+        return passed(&child.output().unwrap());
+    }
+    let threads = || fs::read_dir("/proc/self/task").unwrap().count();
+    let mut interpreter = interpreter();
+    let before = threads();
+    let text = "(require (ashly process))
+                (const written (process:start (list \"cat\")))
+                (const given (process:start (list \"cat\") :input (fill :uint8 300000 :with 10)))
+                (const piped (process:start (list \"cat\") :input (process:start (list \"cat\") :input \"piped\n\")))
+                (process:write written \"written\n\")
+                (list (next (process:lines written)) (next (process:lines given)) (next (process:lines piped)))";
+    assert_eq!(interpreter.load(text).unwrap().to_string(), "(\"written\" \"\" \"piped\")");
+    assert_eq!(threads(), before);
 }
 
 #[cfg(unix)]
@@ -386,8 +449,35 @@ fn a_line_a_stop_cuts_short_is_whole_once_asked_for_again() {
     assert_eq!(lines, "(\"cut short\" \"last\")");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_write_a_stop_cuts_short_goes_on_once_the_script_waits() {
+    let program = "echo stop >&2; sleep 0.2; wc -c | tr -d ' '";
+    let write = "(process:write p (fill :uint8 1000000))";
+    assert_eq!(asked_again_after_a_stop(program, write, "(get (process:wait p) :output)"), "\"1000000\n\"");
+}
+
 #[cfg(windows)]
 #[test]
 fn a_programs_status_is_its_exit_code_on_windows() {
     assert_eq!(process("(get (process:wait (process:start (list \"cmd\" \"/c\" \"exit 3\"))) :status)"), "3");
+}
+
+#[cfg(windows)]
+#[test]
+fn input_given_written_or_piped_reaches_a_program_on_windows() {
+    let given = "(collect (process:lines (process:start (list \"sort\") :input \"b\na\n\")))";
+    assert_eq!(process(given), "(\"a\" \"b\")");
+    let sorted = "(string \"a\" (character 13) \"\nb\" (character 13) \"\n\")";
+    let written =
+        "(let ((p (process:start (list \"sort\")))) (process:write p \"b\na\n\") (get (process:wait p) :output))";
+    assert_eq!(process(&format!("(= {written} {sorted})")), "true");
+    let piped = "(process:start (list \"cmd\" \"/c\" \"echo b& echo a\"))";
+    assert_eq!(
+        process(&format!("(collect (process:lines (process:start (list \"sort\") :input {piped})))")),
+        "(\"a\" \"b\")"
+    );
+    let lines = "(join (take (repeat \"line\n\") 40000))";
+    let twice = format!("(length (process:run (list \"sort\") :input (process:start (list \"sort\") :input {lines})))");
+    assert_eq!(process(&twice), "240_000");
 }

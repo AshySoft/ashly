@@ -27,7 +27,7 @@ pub(crate) use files::{
     File, Permissions, canonical, link_stat, make_directory, names, read_link, remove, rename, stat, sync_directory,
 };
 pub(crate) use net::{Socket, resolve};
-pub(crate) use process::{Child, start};
+pub(crate) use process::{Child, Pipe, start};
 pub(super) use threads::{Thread, wait, wake};
 
 #[cfg(target_os = "netbsd")]
