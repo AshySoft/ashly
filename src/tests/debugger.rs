@@ -169,6 +169,42 @@ fn a_frame_shows_what_it_closes_over_then_its_variables_gone_once_handed_on() {
 }
 
 #[test]
+fn a_result_of_the_wrong_type_stops_in_its_frame_and_a_value_returned_from_it_goes_unchecked() {
+    let seen = Rc::new(RefCell::new(String::new()));
+    let noted = Rc::clone(&seen);
+    let returned = step(move |interpreter, level| {
+        *noted.borrow_mut() = variables(interpreter, level, 0);
+        Restart::Return(0, interpreter.run_in_frame(level, 0, "'a").unwrap())
+    });
+    let mut session = debugged(vec![returned]);
+    let text = "(fn f (x) (declare (y :int) :result :int) (let ((y (+ x 1))) (if (> y 0) (list y) x)))\n(list (f 1))";
+    assert_eq!(session.load(text), "1: not of type :int: (2), in result of f [abort] | (f 1) | top level\n=> (a)");
+    assert_eq!(seen.take(), "x=1 y gone");
+}
+
+#[test]
+fn retrying_a_frame_reached_by_a_tail_call_checks_the_result_types_it_took() {
+    let retried = step(|interpreter, _| {
+        interpreter.load("(fn g (x) 'a)").unwrap();
+        Restart::RetryFrame(0)
+    });
+    let mut session = debugged(vec![retried, abort()]);
+    let text = "(fn g (x) (first x))\n(fn f (x) (declare :result :int) (g x))\n(list (f 5))";
+    let stops = "1: not of type :list: 5 [abort] | (g 5) | top level\n\
+        1: not of type :int: a, in result of f [abort] | (g 5) | top level\n";
+    assert_eq!(session.load(text), format!("{stops}=> 2:34: not of type :int: a, in result of f"));
+}
+
+#[test]
+fn a_returned_result_is_checked_once_the_deferred_forms_it_leaves_have_run() {
+    let mut session = debugged(vec![abort()]);
+    let text =
+        "(fn f () (declare :result :int) (try (begin (defer (print 'deferred)) (return f 'a)) (fn (e k) 1)) 2)\n(f)";
+    let stopped = "deferred\n1: not of type :int: a, in result of f [abort] | (f) | top level\n";
+    assert_eq!(session.load(text), format!("{stopped}=> 1:71: not of type :int: a, in result of f"));
+}
+
+#[test]
 fn a_form_run_in_a_frame_sees_its_variables_as_constants() {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let noted = Rc::clone(&seen);

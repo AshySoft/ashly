@@ -98,8 +98,8 @@ A process already running keeps what it was started with until a restart."
 ;;;; Names
 
 (defconst ashly-special-forms
-  '("backquote" "begin" "block" "case" "defer" "export" "flet" "for" "if" "let" "quote" "require"
-    "return" "set" "shadow" "try" "while")
+  '("backquote" "begin" "block" "case" "declare" "defer" "export" "flet" "for" "if" "let" "quote"
+    "require" "return" "set" "shadow" "try" "while")
   "Special forms of the language, kept current by the ashly names check.")
 
 (defconst ashly-defining-forms
@@ -215,6 +215,7 @@ A process already running keeps what it was started with until a restart."
     ("decimal:round" "(decimal:round decimal :places 0 :rounding :half-even)")
     ("decimal:string" "(decimal:string decimal :places 0)")
     ("decimals" "(decimals number count)")
+    ("declare" "(declare (name... type)... :inline false :debug true)" "(declare (name... type)... :result type :inline false :debug true)")
     ("decode" "(decode bytes)")
     ("defer" "(defer form more...)")
     ("deflate:compress" "(deflate:compress data :level 6)")
@@ -808,7 +809,7 @@ the file defines it or an `flet' around OPEN binds it."
              ((or "macro" "method") (cond ((eql index 2) 'params) ((eql index 1) 'data) (t 'code)))
              ((or "case" "typecase") (if (memql index '(0 1)) 'code 'clause))
              ("record" (cond ((eql index 0) 'code) ((eql index 1) 'data) (t 'field)))
-             ((or "type-group" "shadow") (if (eql index 0) 'code 'data))
+             ((or "type-group" "shadow" "declare") (if (eql index 0) 'code 'data))
              ((or "with-gensyms" "once-only" "const" "block" "return") (if (eql index 1) 'data 'code))
              (_ 'code)))))
       ('bindings 'binding)

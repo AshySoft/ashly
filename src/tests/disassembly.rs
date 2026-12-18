@@ -226,6 +226,20 @@ fn only_a_typed_parameter_is_checked_at_the_call_after_its_default_and_where_it_
 }
 
 #[test]
+fn a_declared_local_is_checked_where_it_takes_a_value_and_a_result_before_each_return() {
+    let listing =
+        disassembled("(fn f (v) (declare (n :int) :result :int) (let ((n v)) (set n (+ n 1)) (if v n (f n))))")
+            .concat();
+    let body: Vec<&str> =
+        listing.lines().skip_while(|line| !line.starts_with("fn f")).skip(1).map(|line| &line[18..]).collect();
+    let typed: Vec<&str> =
+        body.iter().copied().filter(|op| op.starts_with("typed") || op.starts_with("return")).collect();
+    let checked = ["typed 1 n", "typed 2 n", "typed 2 result of f", "return 2", "typed 2 result of f", "return 2"];
+    assert_eq!(typed, checked, "{listing}");
+    assert!(body.iter().any(|op| op.starts_with("call f 1") && op.ends_with(" tail")), "{listing}");
+}
+
+#[test]
 fn a_reference_lists_as_the_function_itself_or_the_local_function_it_takes() {
     let listing = disassembled("(fn f () 1) (list #'f (flet ((g () 2)) #'g))").remove(1);
     assert!(listing.contains("constant #[function f] to 0\n"), "{listing}");

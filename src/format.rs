@@ -417,7 +417,7 @@ impl Layout<'_> {
         let Some(head) = self.head(group) else { return Shape::Aligned };
         let defined = group.items.get(1).is_some_and(|item| name(Some(&item.node)).is_some());
         match head.as_str() {
-            "export" => Shape::Data,
+            "export" | "declare" => Shape::Data,
             "set" => Shape::Set,
             "fn" if defined && group.items.len() > 2 => Shape::Define(2),
             "fn" | "test" => Shape::Define(1),

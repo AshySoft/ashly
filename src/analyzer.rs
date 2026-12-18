@@ -6,6 +6,7 @@ use std::{iter, mem};
 
 use crate::Interpreter;
 use crate::builtins::{self, Builtin, compute};
+use crate::code::Typing;
 use crate::error::{Error, ErrorKind, Fault, Position, home, is_core};
 use crate::files::wanted;
 use crate::hash::{HashMap, HashSet};
@@ -23,7 +24,7 @@ use crate::value::{CORE_HOME, Cons, Float, Inside, Symbol, Value};
 use crate::vector::{Element, Item, Vector};
 use crate::vm::accepts;
 
-pub(crate) const RESERVED: [&str; 24] = [
+pub(crate) const RESERVED: [&str; 25] = [
     "quote",
     "backquote",
     "if",
@@ -35,6 +36,7 @@ pub(crate) const RESERVED: [&str; 24] = [
     "return",
     "try",
     "defer",
+    "declare",
     "case",
     "for",
     "while",
@@ -53,6 +55,7 @@ pub(crate) const RESERVED: [&str; 24] = [
 pub(crate) const IGNORED: &str = "_";
 const VECTOR_TYPE: &str = "vector";
 const INNER: &str = "inner";
+const DECLARE: &str = "declare";
 
 pub(crate) struct Node {
     pub(crate) at: Position,
@@ -142,7 +145,7 @@ pub(crate) struct Local {
     pub(crate) owner: usize,
     pub(crate) captured: Cell<bool>,
     pub(crate) slot: Cell<usize>,
-    pub(crate) typed: Option<Symbol>,
+    pub(crate) typed: Option<(Symbol, Typing)>,
     watched: Option<Rc<Watched>>,
 }
 
@@ -179,6 +182,14 @@ pub(crate) struct Binding {
     pub(crate) at: Position,
 }
 
+struct Declared {
+    at: Position,
+    parameters: HashSet<Symbol>,
+    locals: Vec<(Symbol, Symbol, bool)>,
+    result: Option<Symbol>,
+    inline: Option<Position>,
+}
+
 struct Visible {
     name: Symbol,
     group: Rc<Group>,
@@ -197,6 +208,7 @@ pub(crate) struct Lambda {
     pub(crate) parameters: Parameters,
     pub(crate) block: Option<Rc<Block>>,
     pub(crate) body: Box<[Node]>,
+    pub(crate) result: Option<Symbol>,
 }
 
 pub(crate) struct Parameters {
@@ -288,6 +300,8 @@ pub(crate) struct Analyzer<'a> {
     watched: Vec<Rc<Watched>>,
     writing: bool,
     marked: Option<usize>,
+    declared: Vec<Declared>,
+    reached: usize,
 }
 
 impl Shape {
@@ -319,6 +333,8 @@ impl<'a> Analyzer<'a> {
             watched: Vec::new(),
             writing: false,
             marked: None,
+            declared: Vec::new(),
+            reached: usize::MAX,
         }
     }
 
@@ -577,6 +593,7 @@ impl<'a> Analyzer<'a> {
         if let Some((_, local)) = self.named.get(name).and_then(|places| places.last()).map(|&at| &self.locals[at]) {
             if local.owner != self.function {
                 local.captured.set(true);
+                self.reached = self.reached.min(local.owner);
             }
             return Variable::Local(Rc::clone(local));
         }
@@ -587,7 +604,17 @@ impl<'a> Analyzer<'a> {
         self.watched_local(name, None, None)
     }
 
-    fn watched_local(&mut self, name: Symbol, watched: Option<Rc<Watched>>, typed: Option<Symbol>) -> Rc<Local> {
+    fn watched_local(
+        &mut self,
+        name: Symbol,
+        watched: Option<Rc<Watched>>,
+        typed: Option<(Symbol, Typing)>,
+    ) -> Rc<Local> {
+        let typed = typed.or_else(|| {
+            let (_, kind, bound) = self.declared.last_mut()?.locals.iter_mut().find(|(local, ..)| *local == name)?;
+            *bound = true;
+            Some((kind.clone(), Typing::Variable))
+        });
         let (owner, captured, slot) = (self.function, Cell::new(false), Cell::new(0));
         let local = Rc::new(Local { name: name.clone(), owner, captured, slot, typed, watched });
         self.named.entry(name.clone()).or_default().push(self.locals.len());
@@ -607,7 +634,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn bound(&mut self, name: Symbol, at: Position, typed: Option<Symbol>) -> Rc<Local> {
+    fn bound(&mut self, name: Symbol, at: Position, typed: Option<(Symbol, Typing)>) -> Rc<Local> {
         let watched = self.watch(&name, at);
         if watched.is_some() && name.is_core() && self.interpreter.constant(&name).is_some() {
             self.interpreter.warn_at(at, &Lint::Hides(culprit(&name)));
@@ -743,6 +770,7 @@ impl<'a> Analyzer<'a> {
             let callee = callee(self)?;
             if written && self.warns() {
                 self.counted(&callee, arguments.len(), at);
+                self.ahead(&callee, at);
             }
             let folded = self.folded(&callee, &arguments).map(Kind::Constant);
             return Ok(folded.unwrap_or_else(|| Kind::Call(Box::new(callee), arguments)));
@@ -754,6 +782,9 @@ impl<'a> Analyzer<'a> {
             spread.push((node, left.next_if(|next| next.is_dots()).is_some()));
         }
         let callee = callee(self)?;
+        if written && self.warns() {
+            self.ahead(&callee, at);
+        }
         if let (Callee::Builtin(Builtin::Append, name), [(_, false), others @ ..]) = (&callee, spread.as_slice())
             && others.len() <= SPREAD_LIMIT
         {
@@ -805,6 +836,13 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    fn ahead(&mut self, callee: &Callee, at: Position) {
+        let Callee::Global(name) = callee else { return };
+        if name.home() == Some(self.home) && !self.interpreter.module(self.source).operators.contains_key(name) {
+            self.interpreter.unit.called.entry(name.clone()).or_default().push(at);
+        }
+    }
+
     fn callee(&self, name: &Symbol) -> Callee {
         if let Some(visible) = self.functions.iter().rev().find(|visible| visible.name == *name) {
             if let Some(watched) = &visible.watched {
@@ -836,12 +874,22 @@ impl<'a> Analyzer<'a> {
     }
 
     fn bodied(&mut self, forms: &[&Value], at: Position, place: Place) -> Analysis<Box<[Node]>> {
+        self.declaring(forms, at, place, None)
+    }
+
+    fn declaring(
+        &mut self,
+        forms: &[&Value],
+        at: Position,
+        place: Place,
+        definer: Option<&'static str>,
+    ) -> Analysis<Box<[Node]>> {
         let opened = Body { function: self.function, blocks: self.blocks.len(), deferred: false, crossed: Vec::new() };
         self.bodies.push(opened);
-        let body = self.body(forms, at, place);
+        let body = self.opened(forms, at, place, definer);
         let opened = self.bodies.pop().expect("a body is open");
-        let body = body?;
-        self.reached(forms, &body);
+        let (body, declared) = body?;
+        self.reached(&forms[declared..], &body);
         if !opened.deferred {
             return Ok(body);
         }
@@ -849,6 +897,80 @@ impl<'a> Analyzer<'a> {
             block.nonlocal.set(true);
         }
         Ok(Box::new([Node { at, kind: Kind::Region(body) }]))
+    }
+
+    fn opened(
+        &mut self,
+        forms: &[&Value],
+        at: Position,
+        place: Place,
+        definer: Option<&'static str>,
+    ) -> Analysis<(Box<[Node]>, usize)> {
+        let (Some(definer), Some((first, rest))) = (definer, forms.split_first()) else {
+            return Ok((self.body(forms, at, place)?, 0));
+        };
+        match self.opening(first, at)? {
+            Some(first) => Ok((iter::once(*first).chain(self.body(rest, at, place)?).collect(), 0)),
+            None if rest.is_empty() => malformed(definer, at),
+            None => Ok((self.body(rest, at, place)?, 1)),
+        }
+    }
+
+    fn opening(&mut self, form: &Value, at: Position) -> Analysis<Option<Box<Node>>> {
+        let Value::Cons(cell) = form else { return self.form(form, at, Place::Inner).map(Some) };
+        let at = self.place(form, at);
+        if matches!(&cell.first, Value::Symbol(operator) if self.special_form(cell, operator) == Some(DECLARE)) {
+            self.declare(form, at)?;
+            return Ok(None);
+        }
+        let expansion = if marker(cell).is_some() { None } else { self.expand(cell, at)? };
+        let Some(expansion) = expansion else { return self.form(form, at, Place::Inner).map(Some) };
+        let opened = self.opening(&expansion, at);
+        self.leave_expansion();
+        Ok(opened?.map(|node| self.stuck(form, node)))
+    }
+
+    fn declare(&mut self, form: &Value, at: Position) -> Analysis<()> {
+        let parts: Vec<&Value> = items(form).skip(1).collect();
+        let (groups, options) = parts.split_at(parts.iter().take_while(|part| matches!(part, Value::Cons(_))).count());
+        let (options, []) = options.as_chunks() else { return malformed(DECLARE, at) };
+        if parts.is_empty() {
+            return malformed(DECLARE, at);
+        }
+        let mut locals: Vec<(Symbol, Symbol, bool)> = Vec::new();
+        for group in groups {
+            let parts = written(group).unwrap_or_default();
+            let [names @ .., kind] = parts.as_slice() else { return malformed(DECLARE, at) };
+            if names.is_empty() {
+                return malformed(DECLARE, at);
+            }
+            let kind = self.declared_type(kind, at)?;
+            for written in names {
+                let named = name(written, at)?;
+                if self.declared.last().is_some_and(|declared| declared.parameters.contains(&named)) {
+                    return fail(Fault::TypedParameter(culprit(&named)), at);
+                }
+                if locals.iter().any(|(local, ..)| *local == named) {
+                    return fail(Fault::NamedTwice(culprit(&named)), at);
+                }
+                locals.push((named, kind.clone(), false));
+            }
+        }
+        let (mut result, mut inline, mut debug) = (None, None, false);
+        for &[option, value] in options {
+            let Value::Keyword(option) = option else { return malformed(DECLARE, at) };
+            let flag = matches!(value, Value::True | Value::False);
+            match option.name() {
+                "result" if result.is_none() => result = Some(self.declared_type(value, at)?),
+                "inline" if flag && inline.is_none() => inline = Some(matches!(value, Value::True)),
+                "debug" if flag && !debug => debug = true,
+                _ => return malformed(DECLARE, at),
+            }
+        }
+        let inline = (inline == Some(true) && self.warns() && self.written(form)).then_some(at);
+        let declared = self.declared.last_mut().expect("a body that declares is a function's");
+        (declared.at, declared.locals, declared.result, declared.inline) = (at, locals, result, inline);
+        Ok(())
     }
 
     fn reached(&mut self, forms: &[&Value], body: &[Node]) {
@@ -871,7 +993,7 @@ impl<'a> Analyzer<'a> {
         };
         body.deferred = true;
         let floor = mem::replace(&mut self.floor, self.blocks.len());
-        let lambda = self.lambda(None, None, &Value::Empty, parts, at);
+        let lambda = self.lambda(None, None, &Value::Empty, parts, at, None);
         self.floor = floor;
         Ok(Kind::Defer(lambda?))
     }
@@ -886,7 +1008,7 @@ impl<'a> Analyzer<'a> {
         if body.is_empty() {
             return malformed("fn", at);
         }
-        Ok(Kind::Lambda(self.lambda(None, None, parameters, body, at)?))
+        Ok(Kind::Lambda(self.lambda(None, None, parameters, body, at, Some("fn"))?))
     }
 
     fn reference(&mut self, written: &Value, at: Position) -> Analysis<Kind> {
@@ -1035,7 +1157,7 @@ impl<'a> Analyzer<'a> {
         let mut members = Vec::with_capacity(definitions.len());
         for (name, parts, at) in definitions {
             let name = Some((name.clone(), name));
-            members.push(self.lambda(name, Some(Rc::clone(group)), parts[1], &parts[2..], at)?);
+            members.push(self.lambda(name, Some(Rc::clone(group)), parts[1], &parts[2..], at, Some("flet"))?);
         }
         Ok(members.into())
     }
@@ -1136,7 +1258,8 @@ impl<'a> Analyzer<'a> {
         let (name, written) = self.operator(defined, at, definer)?;
         let shape = shape(&written, parameters.clone());
         self.interpreter.defined_at(&name, Defined::Operator, at, shape);
-        let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at)?;
+        let declares = (definer != "macro").then_some(definer);
+        let lambda = self.lambda(Some((name.clone(), written)), None, parameters, body, at, declares)?;
         Ok(if definer == "macro" { Kind::Macro(name, lambda) } else { Kind::Fn(name, lambda) })
     }
 
@@ -1148,7 +1271,7 @@ impl<'a> Analyzer<'a> {
         let (name, written) = self.operator(defined, at, "fn")?;
         self.interpreter.defined_at(&name, Defined::Operator, at, shape(&written, Value::Empty));
         self.interpreter.mark_test(home(self.source), &name);
-        let lambda = self.lambda(Some((name.clone(), written)), None, &Value::Empty, body, at)?;
+        let lambda = self.lambda(Some((name.clone(), written)), None, &Value::Empty, body, at, Some("test"))?;
         Ok(Kind::Fn(name, lambda))
     }
 
@@ -1174,7 +1297,7 @@ impl<'a> Analyzer<'a> {
         }
         methods.push(Counted::clone(&wanted));
         self.interpreter.defined_at(&name, Defined::Method(Counted::clone(&wanted)), at, shape);
-        let lambda = self.lambda(Some((name.clone(), written)), None, &parameters, body, at)?;
+        let lambda = self.lambda(Some((name.clone(), written)), None, &parameters, body, at, Some("method"))?;
         Ok(Kind::Method(Box::new(Method { name, wanted, lambda, source: self.source })))
     }
 
@@ -1331,6 +1454,7 @@ impl<'a> Analyzer<'a> {
             parameters,
             block: None,
             body: body.into(),
+            result: None,
         };
         let made = Kind::Fn(maker, Rc::new(lambda));
         if !apart {
@@ -1696,23 +1820,57 @@ impl<'a> Analyzer<'a> {
         parameters: &Value,
         body: &[&Value],
         at: Position,
+        definer: Option<&'static str>,
     ) -> Analysis<Rc<Lambda>> {
         self.made += 1;
         let (id, outer) = (self.made, mem::replace(&mut self.function, self.made));
-        let (locals, blocks) = (self.locals.len(), self.blocks.len());
+        let (locals, blocks, reached) =
+            (self.locals.len(), self.blocks.len(), mem::replace(&mut self.reached, usize::MAX));
         let listed = parameters.clone();
         let written = self.written(parameters);
         let writing = mem::replace(&mut self.writing, written);
-        let parameters = self.parameters(parameters, at, &mut HashSet::default(), Shape::Parameters);
+        if definer.is_some() {
+            let parameters = HashSet::default();
+            self.declared.push(Declared { at, parameters, locals: Vec::new(), result: None, inline: None });
+        }
+        let mut names = HashSet::default();
+        let parameters = self.parameters(parameters, at, &mut names, Shape::Parameters);
         self.writing = writing;
         let parameters = parameters?;
+        if let Some(declared) = self.declared.last_mut().filter(|_| definer.is_some()) {
+            declared.parameters = names;
+        }
         let (name, written) = name.unzip();
         let block = written.map(|written| self.open_block(written));
-        let body = self.bodied(body, at, Place::Inner)?;
+        let body = self.declaring(body, at, Place::Inner, definer)?;
+        let reads = self.reached < id;
+        self.reached = self.reached.min(reached);
         self.function = outer;
         self.forget(locals);
         self.blocks.truncate(blocks);
-        Ok(Rc::new(Lambda { name, id, at, group, constructor: None, written: listed, parameters, block, body }))
+        let declared = definer.and_then(|_| self.declared.pop());
+        let result = match declared {
+            Some(declared) => self.settle(declared, name.as_ref().filter(|_| group.is_none()), reads)?,
+            None => None,
+        };
+        let constructor = None;
+        Ok(Rc::new(Lambda { name, id, at, group, constructor, written: listed, parameters, block, body, result }))
+    }
+
+    fn settle(&mut self, declared: Declared, global: Option<&Symbol>, reads: bool) -> Analysis<Option<Symbol>> {
+        let Declared { at, locals, result, inline, .. } = declared;
+        if let Some((name, ..)) = locals.iter().find(|(.., bound)| !bound) {
+            return fail(Fault::NotALocal(culprit(name)), at);
+        }
+        if let (Some(inline), Some(global)) = (inline, global) {
+            if reads {
+                self.interpreter.warn_at(inline, &Lint::InlineReads(culprit(global)));
+            }
+            for at in self.interpreter.unit.called.remove(global).unwrap_or_default() {
+                self.interpreter.warn_at(at, &Lint::CalledEarly(culprit(global)));
+            }
+        }
+        Ok(result)
     }
 
     fn parameters(
@@ -1734,7 +1892,7 @@ impl<'a> Analyzer<'a> {
                     let (group, typed) = self.typed(parameter, list, shape)?;
                     for name in group {
                         let name = parameter_name(name, list, names)?;
-                        required.push(Target::Name(self.bound(name, list, Some(typed.clone()))));
+                        required.push(Target::Name(self.bound(name, list, Some((typed.clone(), Typing::Parameter)))));
                     }
                 }
                 (false, false) => required.push(self.target(parameter, list, names)?),
@@ -1846,7 +2004,8 @@ impl<'a> Analyzer<'a> {
         let read = self.interpreter.reads(self.home, keyword.name());
         let name = parameter_name(&Value::Symbol(read), at, names)?;
         let default = self.form(default, at, Place::Inner)?;
-        Ok(Key { local: self.watched_local(name, None, typed), keyword: keyword.clone(), default, parts: None })
+        let local = self.watched_local(name, None, typed.map(|kind| (kind, Typing::Parameter)));
+        Ok(Key { local, keyword: keyword.clone(), default, parts: None })
     }
 }
 
@@ -1911,7 +2070,7 @@ fn misplaced(cell: &Cons, form: &'static str, at: Position, place: Place) -> Ana
         "fn" => place == Place::Inner && !unnamed(first(&cell.rest)) && !single(&cell.rest),
         "method" | "test" => place == Place::Inner,
         "const" | "macro" | "record" | "type-group" => place != Place::TopLevel,
-        "require" | "shadow" | "export" => true,
+        "require" | "shadow" | "export" | "declare" => true,
         _ => false,
     };
     if misplaced { fail(Fault::Misplaced(form), at) } else { Ok(()) }

@@ -32,7 +32,7 @@ use crate::strings::{Pieces, text_into};
 use crate::table::Table;
 use crate::tracing::{Closed, Open};
 use crate::urandom;
-use crate::value::{Cons, Float, Function, Global, Inside, Runs, Symbol, Value};
+use crate::value::{Cons, Float, Function, Global, Inside, Runs, Symbol, Symbols, Value};
 use crate::vector::{Vector, element_at};
 use crate::walk::{self, PLACE, Place, advance, beside, generator, pair, start};
 use crate::{Interpreter, Printed};
@@ -70,6 +70,7 @@ pub(crate) struct Frame {
     pub(crate) base: usize,
     pub(crate) cells: usize,
     pub(crate) tail_called: Option<Position>,
+    pub(crate) owed: Vec<(Counted<Code>, Position)>,
 }
 
 pub(crate) struct Catch {
@@ -103,7 +104,7 @@ pub(crate) struct Region {
 pub(crate) enum Pending {
     Value,
     Error(Error),
-    Return(Counted<Symbol>, Value),
+    Return(Counted<Symbol>, Value, Option<Position>),
     Leave(usize, Leaving),
 }
 
@@ -195,18 +196,29 @@ impl Frame {
             base: mem::replace(&mut self.base, base),
             cells: mem::replace(&mut self.cells, cells),
             tail_called: self.tail_called.take(),
+            owed: mem::take(&mut self.owed),
         }
     }
 
     #[inline]
     pub(crate) fn resume(&mut self, caller: Self) {
-        let Self { code, env, pc, base, cells, tail_called } = caller;
+        let Self { code, env, pc, base, cells, tail_called, owed } = caller;
         (self.code, self.env, self.pc) = (code, env, pc);
-        (self.base, self.cells, self.tail_called) = (base, cells, tail_called);
+        (self.base, self.cells, self.tail_called, self.owed) = (base, cells, tail_called, owed);
     }
 
     pub(crate) fn at(&self) -> Position {
         self.code.positions[self.pc - 1]
+    }
+
+    #[cold]
+    fn owe(&mut self, at: Position) {
+        let kind = |code: &Code| code.result.get().map(|&typed| code.typed[typed].kind().clone());
+        let owing = kind(&self.code);
+        if let Some(paid) = self.owed.iter().position(|(code, _)| kind(code) == owing) {
+            self.owed.remove(paid);
+        }
+        self.owed.push((Counted::clone(&self.code), at));
     }
 
     fn captured(&self, index: usize) -> &Upvalue {
@@ -485,6 +497,9 @@ impl Machine {
         let at = self.current.at();
         if !at.in_core() {
             self.current.tail_called = Some(at);
+        }
+        if self.current.code.result.get().is_some() {
+            self.current.owe(at);
         }
         (self.current.code, self.current.env, self.current.pc) = (code, env, 0);
     }
@@ -1118,6 +1133,9 @@ impl Interpreter {
                         break;
                     }
                     Op::Return { from, count } => {
+                        if !self.machine.current.owed.is_empty() {
+                            slow!(self.repay(base + usize::from(from)));
+                        }
                         let value = take(frame, from);
                         clear(frame, 0, count);
                         let m = &mut self.machine;
@@ -1624,6 +1642,10 @@ impl Interpreter {
             Slow::Global { global, count, tail } => return self.call_operator(global, count, tail, false),
             Slow::Local { callee, count, tail } => return self.call_local(code.callees[callee], count, tail),
             Slow::Return => {
+                if !m.current.owed.is_empty() {
+                    self.repay(self.machine.stack.len() - 1)?;
+                }
+                let m = &mut self.machine;
                 let value = m.pop();
                 m.cut(base);
                 if code.cells > 0 {
@@ -1738,7 +1760,7 @@ impl Interpreter {
             }
             Slow::Stick => m.stick(),
             Slow::Unstick(count) => m.unstick(count),
-            Slow::Throw(access) => self.throw(access)?,
+            Slow::Throw { tag, checked } => self.throw(tag, checked)?,
             Slow::Region(_) | Slow::Defer | Slow::Leave | Slow::NextDeferred(_) | Slow::Resume => self.deferral(op)?,
             Slow::Dynamic { builtin, count, tail } => self.dispatch(&code.builtins[builtin], count, tail)?,
             Slow::Spread(call) => self.spread(code.calls[call], code)?,
@@ -1911,9 +1933,8 @@ impl Interpreter {
                 }
             }
             Slow::Typed { slot, typed, called } => {
-                let Typed { kind, name } = &code.typed[typed];
-                if let Err(fault) = of_type(&m.stack[base + slot], kind, &mut self.symbols) {
-                    return Err(self.fail_binding(Fault::In(Box::new(fault), "parameter", culprit(name)), called));
+                if let Err(fault) = typed_as(&m.stack[base + slot], code, typed, &mut self.symbols) {
+                    return Err(self.fail_binding(fault, called));
                 }
             }
             Slow::EndKeys => m.end_keys(),
@@ -1922,14 +1943,29 @@ impl Interpreter {
         Ok(self.machine.current.pc)
     }
 
-    fn throw(&mut self, access: Access) -> Result<(), Error> {
+    #[cold]
+    #[inline(never)]
+    fn repay(&mut self, slot: usize) -> Result<(), Error> {
+        let Self { machine, symbols, .. } = self;
+        let unpaid = machine.current.owed.iter().rev().find_map(|(code, at)| {
+            let typed = *code.result.get().expect("a function owed a result declares it");
+            typed_as(&machine.stack.slots[slot], code, typed, symbols).err().map(|fault| (fault, *at))
+        });
+        match unpaid {
+            Some((fault, at)) => Err(self.fail_at(fault, at)),
+            None => Ok(()),
+        }
+    }
+
+    fn throw(&mut self, access: Access, checked: bool) -> Result<(), Error> {
         let m = &mut self.machine;
         let value = m.pop();
         let tag = Counted::clone(m.upvalue(access).tag());
-        self.thrown(tag, value)
+        let returned = checked.then(|| m.current.at());
+        self.thrown(tag, value, returned)
     }
 
-    fn thrown(&mut self, tag: Counted<Symbol>, value: Value) -> Result<(), Error> {
+    fn thrown(&mut self, tag: Counted<Symbol>, value: Value, returned: Option<Position>) -> Result<(), Error> {
         if self.machine.profiling {
             self.profile_frame();
         }
@@ -1944,14 +1980,21 @@ impl Interpreter {
             if m.catches[open].region.as_ref().is_some_and(|region| region.pending.is_some()) {
                 return Err(self.fail(Fault::LeftDeferred(culprit(&*tag))));
             }
-            m.deferring(open, Pending::Return(tag, value));
+            m.deferring(open, Pending::Return(tag, value, returned));
             return Ok(());
         }
         let catch = m.catches.swap_remove(index);
         m.catches.truncate(index);
         m.unwind(catch.mark);
-        m.stack.push(value);
-        Ok(())
+        let Some(at) = returned else {
+            m.stack.push(value);
+            return Ok(());
+        };
+        let code = Counted::clone(&m.current.code);
+        let typed = *code.result.get().expect("a return checked lands in a function declaring its result");
+        let checked = typed_as(&value, &code, typed, &mut self.symbols);
+        self.machine.stack.push(value);
+        checked.map_err(|fault| self.fail_at(fault, at))
     }
 
     fn deferral(&mut self, op: Slow) -> Result<(), Error> {
@@ -1979,9 +2022,9 @@ impl Interpreter {
         let catch = m.catches.pop().expect("a body that defers is open");
         match catch.region.and_then(|region| region.pending) {
             Some(Pending::Error(error)) => Err(error),
-            Some(Pending::Return(tag, value)) => {
+            Some(Pending::Return(tag, value, returned)) => {
                 m.pop();
-                self.thrown(tag, value)
+                self.thrown(tag, value, returned)
             }
             Some(Pending::Leave(depth, leaving)) => {
                 m.pop();
@@ -2572,6 +2615,14 @@ fn keyed<const N: usize>(pairs: [(&Value, Value); N]) -> Value {
         table.insert(key.clone(), value).expect("a keyword is a key");
     }
     Value::table(table)
+}
+
+fn typed_as(value: &Value, code: &Code, typed: usize, symbols: &mut Symbols) -> Result<(), Fault> {
+    let typed = &code.typed[typed];
+    of_type(value, typed.kind(), symbols).map_err(|fault| match typed {
+        Typed::Local { name, typing, .. } => Fault::In(Box::new(fault), typing.word(), culprit(name)),
+        Typed::Result(_) => Fault::In(Box::new(fault), "result of", culprit(&*function_named(code))),
+    })
 }
 
 pub(crate) fn function_named(code: &Code) -> Cow<'_, str> {

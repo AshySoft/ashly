@@ -84,6 +84,23 @@ fn a_typed_group_counts_its_names_and_a_typed_keyword_starts_the_pairs() {
 }
 
 #[test]
+fn a_declare_form_is_laid_as_data_keeping_its_breaks_and_going_on_where_a_line_passes_the_width() {
+    let wide = "(fn f (w)\n  (declare (scaled-width scaled-height :float64) (count :int) :result :float64 :inline true :debug false)\n  w)";
+    assert_eq!(
+        laid(wide),
+        "(fn f (w)\n  (declare (scaled-width scaled-height :float64) (count :int) :result :float64 :inline true :debug\n           \
+         false)\n  w)\n"
+    );
+    let broken = "(fn f (w)\n  (declare (alpha\n beta :int)\n (count :int)\n  :result\n :int :inline true)\n  w)";
+    assert_eq!(
+        laid(broken),
+        "(fn f (w)\n  (declare (alpha\n            beta :int)\n           (count :int)\n           :result\n           \
+         :int :inline true)\n  w)\n"
+    );
+    assert_eq!(laid("(fn f (x) (declare (y :int) :result :int) x)"), "(fn f (x) (declare (y :int) :result :int) x)\n");
+}
+
+#[test]
 fn a_pair_is_parted_only_when_it_alone_passes_the_width() {
     let long = "\"a value long enough that the pair it stands in passes the width of a line, and then some more\"";
     assert_eq!(laid(&format!("{{name {long} age 3}}")), format!("{{name\n {long}\n age 3}}\n"));

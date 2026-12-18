@@ -14,6 +14,8 @@ pub(crate) enum Lint {
     Hides(Culprit),
     Unreachable(Culprit),
     Count(Culprit),
+    InlineReads(Culprit),
+    CalledEarly(Culprit),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +39,8 @@ impl Display for Lint {
             Self::Hides(name) => write!(f, "hides core's name: {name}"),
             Self::Unreachable(form) => write!(f, "unreachable form: {form}"),
             Self::Count(name) => write!(f, "wrong number of arguments: {name}"),
+            Self::InlineReads(name) => write!(f, "inline function reads a let's locals: {name}"),
+            Self::CalledEarly(name) => write!(f, "called before its inline definition: {name}"),
         }
     }
 }

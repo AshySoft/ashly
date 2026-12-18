@@ -250,6 +250,8 @@ pub(crate) enum Fault {
     NeitherCloser(Culprit, Box<[Culprit; 3]>),
     MethodCount(Culprit, usize),
     NamedTwice(Culprit),
+    TypedParameter(Culprit),
+    NotALocal(Culprit),
     DefinedTwice(Culprit),
     Misplaced(&'static str),
     NoBlock(Culprit),
@@ -439,6 +441,8 @@ impl Fault {
             | Self::RestAndKeywords(_)
             | Self::RestInMethod
             | Self::NamedTwice(_)
+            | Self::TypedParameter(_)
+            | Self::NotALocal(_)
             | Self::Misplaced(_)
             | Self::NoBlock(_)
             | Self::DeferOutsideBody
@@ -896,6 +900,8 @@ impl Display for Fault {
                 write!(f, "methods of {name} take {count} argument{}", if *count == 1 { "" } else { "s" })
             }
             Self::NamedTwice(name) => write!(f, "named twice: {name}"),
+            Self::TypedParameter(name) => write!(f, "typed in its parameter list: {name}"),
+            Self::NotALocal(name) => write!(f, "not a local: {name}"),
             Self::DefinedTwice(name) => write!(f, "defined twice: {name}"),
             Self::Misplaced(form) => write!(f, "misplaced {form}"),
             Self::NoCase(value) => write!(f, "no case for: {value}"),

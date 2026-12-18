@@ -148,7 +148,7 @@
          (walk (form hidden)
            (if (table? form)
                (fill (pairs form) hidden form)
-               (and (full? form) (symbol? (first form)))
+               (and (full? form) (symbol? (first form)) (not (= (first form) 'declare)))
                (let ((head (first form))
                      (parts (rest form)))
                  (if (and (full? parts)

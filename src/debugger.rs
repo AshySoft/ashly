@@ -319,13 +319,20 @@ impl Interpreter {
             Leaving::Retry(Some(target), arguments) => {
                 let count = arguments.len();
                 let tail = depth == 0;
-                if tail {
+                let owed = if tail {
                     m.forget(0, None);
+                    Vec::new()
                 } else {
+                    let owed = mem::take(&mut m.current.owed);
                     m.called_back(None);
-                }
+                    owed
+                };
                 self.machine.stack.extend(arguments);
-                self.enter_target(target, count, tail)
+                self.enter_target(target, count, tail)?;
+                if !tail && self.machine.waiting.len() == depth {
+                    self.machine.current.owed = owed;
+                }
+                Ok(())
             }
         }
     }

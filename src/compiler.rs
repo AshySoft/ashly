@@ -10,7 +10,7 @@ use crate::analyzer::{
 use crate::builtins::Builtin;
 use crate::code::{
     self, Access, Called, Case, Code, Cold, GroupCode, Holder, Members, Nested, Op, Role, Row, Side, Slot, Slow,
-    Storage, Tail, Update, Variable, Within,
+    Storage, Tail, Typing, Update, Variable, Within,
 };
 use crate::error::Position;
 use crate::hash::HashSet;
@@ -47,9 +47,15 @@ struct Exit {
     jumps: Vec<usize>,
 }
 
+struct Ending {
+    block: Option<Rc<Block>>,
+    last: Position,
+}
+
 struct State {
     id: usize,
     group: Option<Rc<Group>>,
+    ending: Option<Ending>,
     captures: usize,
     code: Code,
     depth: usize,
@@ -101,6 +107,7 @@ impl State {
         Self {
             id,
             group,
+            ending: None,
             captures,
             code,
             depth: 0,
@@ -142,7 +149,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn close(&mut self, at: Position) -> Counted<Code> {
-        self.emit(Slow::Return, at);
+        self.exit(at);
         let mut state = self.states.pop().expect("a function is being compiled");
         let end = state.code.ops.len();
         for (index, _) in state.open.drain(..) {
@@ -194,7 +201,7 @@ impl<'a> Compiler<'a> {
             | Slow::ListPush
             | Slow::ListSplice
             | Slow::CallSplice
-            | Slow::Throw(_)
+            | Slow::Throw { .. }
             | Slow::Asked
             | Slow::Return => (0, 1),
             Slow::Match { required, tail, .. } => (required + usize::from(tail == Tail::Rest), 1),
@@ -569,7 +576,7 @@ impl<'a> Compiler<'a> {
 
     fn leave(&mut self, ends: &mut Vec<usize>, tail: bool, at: Position) {
         if tail {
-            self.emit(Slow::Return, at);
+            self.exit(at);
         } else {
             ends.push(self.emit(Slow::Jump(0), at));
         }
@@ -877,7 +884,7 @@ impl<'a> Compiler<'a> {
             self.state().depth = depth;
             self.body(body, tail);
             if tail {
-                self.emit(Slow::Return, at);
+                self.exit(at);
             } else {
                 ends.push(self.emit(Slow::Jump(0), at));
             }
@@ -1122,6 +1129,7 @@ impl<'a> Compiler<'a> {
 
     fn enclose(&mut self, local: &Local, at: Position) {
         let slot = local.slot.get();
+        self.check(local, slot, matches!(local.typed, Some((_, Typing::Parameter))), at);
         let storage = if local.captured.get() {
             let cell = self.cell();
             local.slot.set(cell);
@@ -1164,6 +1172,15 @@ impl<'a> Compiler<'a> {
         let code = &mut self.state().code;
         code.constructor.clone_from(&lambda.constructor);
         (code.made_at, code.written) = (Maybe::Just(lambda.at), Maybe::Just(lambda.written.clone()));
+        if let Some(kind) = &lambda.result {
+            code.result = Maybe::Just(push(&mut code.typed, code::Typed::Result(kind.clone())));
+            let last = match lambda.body.last() {
+                Some(Node { kind: Kind::Region(body), .. }) => body.last(),
+                last => last,
+            };
+            let last = last.map_or(lambda.at, |last| last.at);
+            self.state().ending = Some(Ending { block: lambda.block.clone(), last });
+        }
         self.arguments(&lambda.parameters, lambda.at);
         match &lambda.block {
             Some(block) => self.block(block, &lambda.body, true, lambda.at),
@@ -1193,7 +1210,6 @@ impl<'a> Compiler<'a> {
             match target {
                 Target::Name(local) => {
                     local.slot.set(slot);
-                    self.check(local, slot, called, at);
                     self.enclose(local, at);
                 }
                 Target::List(parameters) => {
@@ -1252,8 +1268,6 @@ impl<'a> Compiler<'a> {
                 let passed = self.emit(Slow::Key { keyword, target: 0 }, at);
                 self.node(&key.default, false);
                 self.patch(passed);
-                let top = self.state().depth - 1;
-                self.check(&key.local, top, called, at);
                 self.declare(&key.local, at);
                 continue;
             };
@@ -1274,9 +1288,29 @@ impl<'a> Compiler<'a> {
     }
 
     fn check(&mut self, local: &Local, slot: usize, called: bool, at: Position) {
-        let Some(kind) = &local.typed else { return };
-        let typed = push(&mut self.state().code.typed, code::Typed { kind: kind.clone(), name: local.name.clone() });
+        let Some((kind, typing)) = &local.typed else { return };
+        let typed = code::Typed::Local { kind: kind.clone(), name: local.name.clone(), typing: *typing };
+        let typed = push(&mut self.state().code.typed, typed);
         self.emit(Slow::Typed { slot, typed, called }, at);
+    }
+
+    fn exit(&mut self, at: Position) {
+        if let Some(Ending { last, .. }) = self.state().ending {
+            self.result(last);
+        }
+        self.emit(Slow::Return, at);
+    }
+
+    fn result(&mut self, at: Position) {
+        let state = self.state();
+        if let Some(&typed) = state.code.result.get() {
+            let slot = state.depth - 1;
+            self.emit(Slow::Typed { slot, typed, called: false }, at);
+        }
+    }
+
+    fn declares(&self, block: &Rc<Block>) -> bool {
+        self.states.iter().filter_map(|state| state.ending.as_ref()?.block.as_ref()).any(|own| Rc::ptr_eq(own, block))
     }
 
     fn name(&mut self, target: &Target, at: Position, called: bool) {
@@ -1326,8 +1360,8 @@ impl<'a> Compiler<'a> {
         });
         let Some(exit) = exit.filter(|&exit| !state.exits[exit + 1..].iter().any(|exit| exit.region)) else {
             self.node(value, false);
-            let tag = self.reach(&Entity::Block(Rc::clone(block)));
-            self.emit(Slow::Throw(tag), at);
+            let (tag, checked) = (self.reach(&Entity::Block(Rc::clone(block))), self.declares(block));
+            self.emit(Slow::Throw { tag, checked }, at);
             self.state().depth = depth + 1;
             return;
         };
@@ -1340,12 +1374,17 @@ impl<'a> Compiler<'a> {
         let windows = state.windows - state.exits[exit].windows;
         let stickers = state.stickers - state.exits[exit].stickers;
         let tail = state.exits[exit].tail && caught == 0 && builders == 0 && windows == 0;
-        self.node(value, tail);
         if tail {
-            self.emit(Slow::Return, at);
+            let last = self.state().ending.as_mut().map(|ending| mem::replace(&mut ending.last, at));
+            self.node(value, true);
+            self.exit(at);
+            if let (Some(ending), Some(last)) = (&mut self.state().ending, last) {
+                ending.last = last;
+            }
             self.state().depth = depth + 1;
             return;
         }
+        self.node(value, false);
         if stickers > 0 {
             self.emit(Slow::Unstick(stickers), at);
         }
@@ -1358,6 +1397,9 @@ impl<'a> Compiler<'a> {
         self.state().windows += windows;
         if values + builders > 0 {
             self.emit(Slow::Unwind { values, builders }, at);
+        }
+        if self.declares(block) {
+            self.result(at);
         }
         let jump = self.emit(Slow::Jump(0), at);
         self.state().exits[exit].jumps.push(jump);

@@ -133,6 +133,15 @@ fn expand_all_expands_a_typed_keywords_default_and_no_type() {
 }
 
 #[test]
+fn expand_all_leaves_a_declare_form_whole() {
+    let text = "(fn f () (declare (and or :int) :result (vector :int)) (let ((and 1) (or 2)) (and and or)))";
+    assert_eq!(
+        expanded(text),
+        "(fn f () (declare (and or :int) :result (vector :int)) (let ((and 1) (or 2)) (if and or false)))"
+    );
+}
+
+#[test]
 fn expand_all_expands_a_cases_key_and_bodies_and_no_values() {
     assert_eq!(
         expanded("(case (and a b) ((and c) (and d e)) (and 1))"),

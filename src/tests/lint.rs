@@ -97,3 +97,36 @@ fn a_lint_load_runs_only_the_forms_that_define() {
     let value = interpreter.call(Some(&defining), "seen", &[]).expect("the definitions ran");
     assert_eq!(value.to_string(), "(1 1 2)");
 }
+
+#[test]
+fn inline_on_a_global_function_reading_a_lets_locals_is_warned_once_at_its_declare_form() {
+    let text = "(let ((n 1))\n  (fn reads () (declare :inline true) (list n n))\n  (fn sets () (declare :inline true) (set n 2))\n  \
+        (fn plain () (declare :inline false) n)\n  (fn own () (declare :inline true) (let ((m 1)) (call (fn () m)))))";
+    assert_eq!(
+        warned(text),
+        [
+            "linted.ash:2:16: inline function reads a let's locals: reads",
+            "linted.ash:3:15: inline function reads a let's locals: sets"
+        ]
+    );
+    assert!(
+        warned(
+            "(let ((n 1)) (flet ((g () (declare :inline true) n)) (list (g) (call (fn () (declare :inline true) n)))))"
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn a_direct_call_written_above_its_inline_functions_definition_is_warned_at_the_call() {
+    let text = "(fn early () (list (later 1) (later [2]...)))\n(fn later (x) (declare :inline true) x)\n(fn after () (later 3))";
+    assert_eq!(
+        warned(text),
+        [
+            "linted.ash:1:20: called before its inline definition: later",
+            "linted.ash:1:30: called before its inline definition: later"
+        ]
+    );
+    assert!(warned("(fn early () (later 1))\n(fn later (x) x)").is_empty());
+    assert!(warned("(macro m () '(later 1))\n(fn early () (m))\n(fn later (x) (declare :inline true) x)").is_empty());
+}

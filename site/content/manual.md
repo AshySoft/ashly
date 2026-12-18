@@ -700,6 +700,23 @@ user> (grow 3 4 :by 0.5)
 1:1: not of type :int: 0.5, in parameter by
 ```
 
+A declare form, standing first in a function's body, gives types to the variables the body binds and to the value the function gives. Each list in it holds names and then their type, and `:result` names the type of the result. A value of another type is an error where the variable takes it, or where the function gives it:
+
+```ashly-repl
+user> (fn share (gold heroes) (declare (each :int) :result :int) (let ((each (/ gold heroes))) (if (> each 0) each 'none)))
+share
+user> (share 10 3)
+3
+user> (share 10.0 4)
+1:66: not of type :int: 2.5, in variable each
+  in share at 1:66
+  in top level at 1:1
+user> (share 1 3)
+1:60: not of type :int: none, in result of share
+  in share at 1:60
+  in top level at 1:1
+```
+
 `fn` without a name makes a function on the spot. You hand it to another function, or call it with `call`. To hand over a named function, write `#'` before its name. [`#'double`](@/core-reference.md#fn-name) is short for `(fn double)`, which gives the function `double` names:
 
 ```ashly-repl
@@ -1250,6 +1267,7 @@ It warns of:
 - A local function named like one of core's, which hides core's for the rest of its scope, and a local named like one of core's constants.
 - A form that can never run, because the form before it always leaves its body through [`return`](@/core-reference.md#return) or [`error`](@/core-reference.md#error).
 - A call with a number of arguments its function can't take.
+- A function whose [declare form](@/core-reference.md#declare) asks to be inlined, written in a `let` whose variables it reads, and a call written above the definition of the inline function it calls. Neither call could be inlined.
 
 To see inside your macros and know how many arguments each function takes, `ashly lint` loads your files. It runs only the forms that define something, such as `fn`, `macro`, `const` and `record`, and compiles the rest without running them. That's why the `print` at the end of `shapes.ash` printed nothing, and why linting a script never does the script's work. A definition can still run code, as a `const` computing its value or a macro building its expansion, so `ashly lint` grants that code nothing: a definition that reads a file or reaches the network fails, unless you name what it may reach with the `--grant` options before `lint`, as `ashly --grant-read data lint`. It takes the paths `ashly test` takes, and it ends with a failing status when it finds anything.
 

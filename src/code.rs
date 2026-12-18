@@ -8,6 +8,7 @@ use crate::methods::Signature;
 use crate::record::{Constructor, Plan, Type, Whole};
 use crate::standard::StandardStream;
 use crate::value::{Pending, Symbol, Value, set_aside};
+use crate::vm::function_named;
 
 pub(crate) type Cell = std::cell::Cell<Value>;
 
@@ -143,7 +144,7 @@ pub(crate) enum Slow {
     Leave,
     NextDeferred(usize),
     Resume,
-    Throw(Access),
+    Throw { tag: Access, checked: bool },
     ListStart,
     ListPush,
     ListSplice,
@@ -240,6 +241,7 @@ pub(crate) struct Code {
     pub(crate) types: Array<Counted<Type>>,
     pub(crate) wholes: Array<Whole>,
     pub(crate) typed: Array<Typed>,
+    pub(crate) result: Maybe<usize>,
     pub(crate) paths: Array<Path>,
     pub(crate) makes: Array<Make>,
     pub(crate) methods: Array<MethodCode>,
@@ -289,10 +291,34 @@ pub(crate) struct Case {
     pub(crate) target: usize,
 }
 
-#[repr(C)]
-pub(crate) struct Typed {
-    pub(crate) kind: Symbol,
-    pub(crate) name: Symbol,
+#[repr(u8)]
+pub(crate) enum Typed {
+    Local { kind: Symbol, name: Symbol, typing: Typing },
+    Result(Symbol),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Typing {
+    Parameter,
+    Variable,
+}
+
+impl Typed {
+    pub(crate) fn kind(&self) -> &Symbol {
+        match self {
+            Self::Local { kind, .. } | Self::Result(kind) => kind,
+        }
+    }
+}
+
+impl Typing {
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::Parameter => "parameter",
+            Self::Variable => "variable",
+        }
+    }
 }
 
 #[repr(C)]
@@ -635,7 +661,7 @@ impl Code {
             Slow::Leave => "leave".to_owned(),
             Slow::NextDeferred(target) => format!("next-deferred else {target}"),
             Slow::Resume => "resume".to_owned(),
-            Slow::Throw(tag) => format!("throw {}", access(tag)),
+            Slow::Throw { tag, checked } => format!("throw {}{}", access(tag), if checked { " checked" } else { "" }),
             Slow::ListStart => "list-start".to_owned(),
             Slow::ListPush => "list-push".to_owned(),
             Slow::ListSplice => "list-splice".to_owned(),
@@ -705,7 +731,10 @@ impl Code {
                 format!("match{} {required}{tail}", if vector { "-vector" } else { "" })
             }
             Slow::MatchTable { count, .. } => format!("match-table {count}"),
-            Slow::Typed { slot, typed, .. } => format!("typed {slot} {}", self.typed[typed].name),
+            Slow::Typed { slot, typed, .. } => match &self.typed[typed] {
+                Typed::Local { name, .. } => format!("typed {slot} {name}"),
+                Typed::Result(_) => format!("typed {slot} result of {}", function_named(self)),
+            },
             Slow::EndKeys => "end-keys".to_owned(),
             Slow::Reach { sticker, tail: is_tail } => format!("reach {sticker}{}", tail(is_tail)),
             Slow::Stick => "stick".to_owned(),

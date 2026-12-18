@@ -205,6 +205,12 @@
   (should (equal (ashly-tests-faces-of "(shadow (int8 length) :as base)" "int8") '(nil)))
   (should-not (ashly-tests-face-at "(shadow (int8 length) :as base)" "base")))
 
+(ert-deftest ashly-highlights-declare-as-a-form-and-what-it-holds-as-data ()
+  (let ((text "(fn f () (declare (list :int) :result (vector :int)) (let ((list 1)) (vector list)))"))
+    (should (equal (ashly-tests-faces-of text "declare") '(font-lock-keyword-face)))
+    (should (equal (ashly-tests-faces-of text "vector") '(nil ashly-core-function-face)))
+    (should (equal (ashly-tests-faces-of text "list") '(nil nil nil)))))
+
 (defun ashly-tests-faces-of (text word)
   "The faces of each WORD in TEXT, fontified as `ashly-mode' does."
   (ashly-tests-with-text text
@@ -364,6 +370,11 @@
     (should (looking-at " c)"))
     (backward-sexp)
     (should (looking-at "#{a b}"))))
+
+(ert-deftest ashly-indents-a-declare-form-as-fmt-lays-its-data ()
+  (dolist (text '("(fn f (w)\n  (declare (scaled-width scaled-height :float64) (count :int) :result :float64 :inline true :debug\n           false)\n  w)"
+                  "(fn f (w)\n  (declare (alpha\n            beta :int)\n           (count :int)\n           :result\n           :int :inline true)\n  w)"))
+    (should (equal (ashly-tests-indented text) text))))
 
 (ert-deftest ashly-indents-a-line-holding-a-comment-as-the-code-after-it ()
   (dolist (text '("; top\n(f a\n   ; why\n   b)"

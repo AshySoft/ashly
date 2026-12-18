@@ -65,6 +65,7 @@ pub(crate) struct Unit {
     pub(crate) begun: bool,
     pub(crate) shadowed: bool,
     pub(crate) required: Vec<(String, Position)>,
+    pub(crate) called: HashMap<Symbol, Vec<Position>>,
 }
 
 impl Module {

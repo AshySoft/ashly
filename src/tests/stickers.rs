@@ -251,3 +251,12 @@ fn retrying_the_top_level_leaves_its_marked_forms_before_running_it_again() {
     assert_eq!(shown(interpreter.load(&plain)), "(2)");
     assert_eq!((*stops.borrow(), recordings(&mut interpreter)), (3, "1 left | 0 2 | 1 2".to_owned()));
 }
+
+#[test]
+fn a_marked_form_at_the_start_or_end_of_a_declaring_functions_body_keeps_its_declaration_and_check() {
+    let mut interpreter = interpreter();
+    let text = "(macro typing () '(declare :result :int))\n(fn f () »(typing) »(block b (return b 'a)))\n(f)";
+    let (plain, places) = marked(text);
+    interpreter.place_stickers(places);
+    assert_eq!(shown(interpreter.load(&plain)), "2:28: not of type :int: a, in result of f");
+}

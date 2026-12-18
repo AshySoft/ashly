@@ -32,6 +32,12 @@ user> (twice limit)
 [`(fn name (parameter...) form more...)`](#fn)
 : Defines a function
 
+[`(declare (name... type)... :inline false :debug true)`](#declare)
+: Gives the types of a function's variables
+
+[`(declare (name... type)... :result type :inline false :debug true)`](#declare)
+: Gives the types of a function's variables and of its result
+
 [`(method name (parameter...) form more...)`](#method)
 : Defines what a function does for some types
 
@@ -116,7 +122,27 @@ It also stands in the body of a `let` at the top of a script, where it closes ov
 
 A default is evaluated at each call that leaves its keyword out, and sees the parameters before it. A rest parameter and keyword parameters never stand in one list. A list in place of a name is a pattern. It is written as a parameter list is and matches a list as the parameters match a call's arguments. A rest in it is a list. A pattern in brackets matches a vector instead, and holds names, patterns and a rest, which is a vector of the same type, but no keyword parameters. Neither matches the other's kind. A pattern in braces is written as a table is, with a name or a pattern under each key, and takes a table or a [record](#records) apart by key. It ignores other keys, and a key it names that is missing is an error. `_` is a name for what you do not need, and may be used any number of times.
 
-A list of names, a colon standing alone and a type gives each of those parameters the type, and a list of one keyword, a colon and a type gives a keyword parameter one, with its default after the list. The type is any that [`type?`](#type?) takes, an integer width meaning an integer that fits it. It has to be defined above the function. A call giving such a parameter a value of another type is an error, of kind `:type`, as is a default of another type and a `set` of the parameter to one. A rest parameter and the names in a pattern take no type, and neither do a macro's parameters.
+A list of names, a colon standing alone and a type gives each of those parameters the type, and a list of one keyword, a colon and a type gives a keyword parameter one, with its default after the list. The type is any that [`type?`](#type?) takes, an integer width meaning an integer that fits it. It has to be defined above the function. A call giving such a parameter a value of another type is an error, of kind `:type`, as is a default of another type and a `set` of the parameter to one. A rest parameter and the names in a pattern take no type, and neither do a macro's parameters. A function's other variables and its result take their types from a [declare form](#declare).
+
+### `(declare (name... type)... :inline false :debug true)`<br>`(declare (name... type)... :result type :inline false :debug true)` {#declare}
+
+Special form, standing first in the body of a function that [`fn`](#fn), [`method`](#method), [`flet`](#flet) or [`test`](#test) makes. Gives the types of the function's variables and of the value it gives. Each list holds names and then the type they take, any that [`type?`](#type?) takes, defined above the function. A name's type holds for every variable of that name the function's body binds, with [`let`](#let), [`for`](#for) or a pattern, its [`defer`](#defer) forms included and the functions written inside it left out. Binding or setting such a variable to a value of another type is an error, of kind `:type`, and so is a result of a type other than `:result`'s, raised at the [`return`](#return) or last form that gave it. The result is checked as it leaves the function, once the deferred forms of the bodies a `return` leaves have run, so no [`try`](#try) the `return` leaves catches the error.
+
+```ashly
+(fn share (gold heroes)
+  (declare (each :int) :result :int)
+  (let ((each (/ gold heroes)))
+    (if (> each 0) each 'none)))       ; share
+(share 10 3)                           ; 3
+(share 10.0 4)                         ; error: not of type :int: 2.5, in variable each
+(share 1 3)                            ; error: not of type :int: none, in result of share
+(fn twice (x) (declare (x :int)) x)    ; error: typed in its parameter list: x
+(fn same (x) (declare (y :int)) x)     ; error: not a local: y
+```
+
+A parameter takes its type in the [parameter list](#parameters), so a declare form naming one is an error, as is a name the body never binds and a name written twice. The lists come first and the options after, each at most once. A macro call standing first in the body declares when it expands to a declare form, and a declare form anywhere else is an error.
+
+`:inline` and `:debug` take `true` or `false` and are meant for a compiler: `:inline true` lets one copy the function into each of its calls, and `:debug false` lets it keep less of the function for the debugger. Ashly runs every function as it is written, so neither changes what a function does. [`ashly lint`](@/manual.md#linting) warns of `:inline true` on a function that reads a `let`'s variables, and of a call written above the definition of the inline function it calls, since neither call could be inlined.
 
 ### `(method name (parameter...) form more...)` {#method}
 
@@ -327,7 +353,7 @@ Special form. Binds in order, each value seeing the targets before it, then runs
 
 ### `(set name value [name value]...)` {#set}
 
-Special form. Assigns names and values in turn and gives the last value. Each name is a variable that a `let`, a `for` or a function's parameters made, so a [constant](#const) is refused. A parameter with a [type](#parameters) takes only a value of that type.
+Special form. Assigns names and values in turn and gives the last value. Each name is a variable that a `let`, a `for` or a function's parameters made, so a [constant](#const) is refused. A parameter or variable with a type, given in its [parameter list](#parameters) or a [declare form](#declare), takes only a value of that type.
 
 ```ashly
 (let ((a 1) (b 2))

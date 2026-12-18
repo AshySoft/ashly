@@ -12,6 +12,7 @@ mod core_text;
 mod csv;
 mod debugger;
 mod decimal;
+mod declarations;
 mod defer;
 mod disassembly;
 mod embedding;
