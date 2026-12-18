@@ -1,7 +1,9 @@
 use std::alloc::{self, Layout};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::iter;
 use std::ptr::NonNull;
+
+use crate::hash::HashMap;
 
 const BLOCK: usize = 64 * 1024;
 const STEP: usize = 16;
@@ -37,6 +39,7 @@ thread_local! {
     static POOLS: Pools = const {
         Pools { room: [const { Cell::new(None) }; CLASSES], kept: [const { Cell::new(None) }; CLASSES], full: Cell::new(None) }
     };
+    static SIZES: RefCell<HashMap<NonNull<u8>, Option<Layout>>> = RefCell::new(HashMap::default());
 }
 
 fn global(shape: Layout) -> NonNull<u8> {
@@ -49,7 +52,7 @@ const fn class(size: usize) -> usize {
 
 pub(super) fn take(shape: Layout) -> NonNull<u8> {
     let size = shape.size().next_multiple_of(STEP);
-    if size > SMALL {
+    let taken = if size > SMALL {
         global(shape)
     } else {
         let taken = POOLS.try_with(|pools| {
@@ -68,16 +71,27 @@ pub(super) fn take(shape: Layout) -> NonNull<u8> {
             slot
         });
         taken.unwrap_or_else(|_| Block::take(Block::new(size, true)))
+    };
+    if cfg!(debug_assertions) {
+        let _gone = SIZES.try_with(|sizes| sizes.borrow_mut().insert(taken, Some(shape)));
     }
+    taken
 }
 
 pub(super) unsafe fn give(object: NonNull<u8>, shape: Layout) {
+    debug_assert!(
+        SIZES
+            .try_with(|sizes| sizes.borrow_mut().insert(object, None))
+            .ok()
+            .flatten()
+            .is_none_or(|taken| taken == Some(shape)),
+        "an object goes back once, at the size it was taken"
+    );
     if shape.size() > SMALL {
         return unsafe { alloc::dealloc(object.as_ptr(), shape) };
     }
     let at = Block::of(object);
     let block = unsafe { at.as_ref() };
-    debug_assert_eq!(block.size, shape.size().next_multiple_of(STEP), "an object goes back to a block of its class");
     debug_assert!(block.held.get() > 0, "a block is given back no more objects than it gave");
     unsafe { object.cast::<Option<NonNull<u8>>>().write(block.free.get()) };
     block.free.set(Some(object));
@@ -282,6 +296,34 @@ mod tests {
             let again = cell(0);
             assert_eq!((blocks(48), Some(Block::of(again.object.cast()))), ((1, 0, false), kept));
         });
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    fn a_debug_build_fails_an_object_going_back_at_another_size_or_a_second_time_and_leaves_one_its_table_never_saw() {
+        use std::alloc::Layout;
+        use std::panic;
+
+        use super::{SIZES, give, take};
+
+        let shape = |size| Layout::from_size_align(size, 8).expect("a shape");
+        let refused = |object, shape| {
+            let failed = panic::catch_unwind(|| unsafe { give(object, shape) }).err();
+            failed.and_then(|failed| failed.downcast_ref::<&str>().copied())
+        };
+        for size in [48, 512] {
+            assert_eq!(
+                refused(take(shape(size)), shape(size + 16)),
+                Some("an object goes back once, at the size it was taken")
+            );
+            let object = take(shape(size));
+            unsafe { give(object, shape(size)) };
+            assert_eq!(refused(object, shape(size)), Some("an object goes back once, at the size it was taken"));
+            let unseen = take(shape(size));
+            SIZES.with_borrow_mut(|sizes| sizes.remove(&unseen));
+            assert_eq!(refused(unseen, shape(size)), None);
+            assert_eq!(refused(unseen, shape(size)), Some("an object goes back once, at the size it was taken"));
+        }
     }
 
     #[test]

@@ -1,10 +1,12 @@
 #![cfg_attr(target_os = "openbsd", allow(clippy::missing_const_for_thread_local))]
+#![deny(unsafe_code)]
 mod analyzer;
 mod append;
 mod bits;
 mod buffer;
 mod builtins;
 mod bytes;
+#[allow(unsafe_code)]
 mod calls;
 mod change;
 mod code;
@@ -31,6 +33,7 @@ mod http;
 mod inspect;
 mod json;
 mod lanes;
+#[allow(unsafe_code)]
 mod layout;
 mod lint;
 mod liveness;
