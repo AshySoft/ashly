@@ -48,26 +48,27 @@ const fn class(size: usize) -> usize {
 }
 
 pub(super) fn take(shape: Layout) -> NonNull<u8> {
-    if shape.size() > SMALL {
-        return global(shape);
-    }
     let size = shape.size().next_multiple_of(STEP);
-    let taken = POOLS.try_with(|pools| {
-        let room = &pools.room[class(size)];
-        let at = room.get().unwrap_or_else(|| {
-            let at = pools.kept[class(size)].take().unwrap_or_else(|| Block::new(size, false));
-            link(room, at);
-            at
+    if size > SMALL {
+        global(shape)
+    } else {
+        let taken = POOLS.try_with(|pools| {
+            let room = &pools.room[class(size)];
+            let at = room.get().unwrap_or_else(|| {
+                let at = pools.kept[class(size)].take().unwrap_or_else(|| Block::new(size, false));
+                link(room, at);
+                at
+            });
+            let slot = Block::take(at);
+            let block = unsafe { at.as_ref() };
+            if block.held.get() == block.capacity {
+                unlink(room, at);
+                link(&pools.full, at);
+            }
+            slot
         });
-        let slot = Block::take(at);
-        let block = unsafe { at.as_ref() };
-        if block.held.get() == block.capacity {
-            unlink(room, at);
-            link(&pools.full, at);
-        }
-        slot
-    });
-    taken.unwrap_or_else(|_| Block::take(Block::new(size, true)))
+        taken.unwrap_or_else(|_| Block::take(Block::new(size, true)))
+    }
 }
 
 pub(super) unsafe fn give(object: NonNull<u8>, shape: Layout) {
