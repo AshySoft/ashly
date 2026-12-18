@@ -1,4 +1,6 @@
-use std::alloc::{self, Layout};
+mod pools;
+
+use std::alloc::Layout;
 use std::any::TypeId;
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::ffi::OsStr;
@@ -188,9 +190,7 @@ impl<T: Heap> Counted<T> {
 
     fn allocate(body: T, parts: usize, bytes: usize) -> NonNull<Header> {
         assert!(!T::ONE_PART || parts <= 1, "an object of one part is given one at most");
-        let shape = Self::shape(parts, bytes);
-        let object = NonNull::new(unsafe { alloc::alloc(shape) }).unwrap_or_else(|| alloc::handle_alloc_error(shape));
-        let object = object.cast::<Header>();
+        let object = pools::take(Self::shape(parts, bytes)).cast::<Header>();
         let count = |count: usize| u32::try_from(count).expect("an object holds fewer than 2^32 parts");
         unsafe {
             let flags = if T::ONE_PART && parts == 1 { PART } else { 0 };
@@ -360,7 +360,7 @@ impl<T: Heap> Counted<T> {
         leave(header, this.object);
         let (parts, bytes) = this.counts();
         let body = unsafe { this.body().read() };
-        unsafe { alloc::dealloc(this.object.as_ptr().cast(), Self::shape(parts, bytes)) };
+        unsafe { pools::give(this.object.cast(), Self::shape(parts, bytes)) };
         Some(body)
     }
 
@@ -378,7 +378,7 @@ impl<T: Heap> Counted<T> {
         unsafe {
             at.as_ptr().copy_to_nonoverlapping(taken.as_mut_ptr(), parts);
             taken.set_len(parts);
-            alloc::dealloc(this.object.as_ptr().cast(), Self::shape(parts, bytes));
+            pools::give(this.object.cast(), Self::shape(parts, bytes));
         }
         Some((body, taken))
     }
@@ -410,8 +410,7 @@ impl<T: Heap> Counted<T> {
             self.body().drop_in_place();
             parts.drop_in_place();
         }
-        let shape = Self::shape(parts, bytes);
-        unsafe { alloc::dealloc(self.object.as_ptr().cast(), shape) };
+        unsafe { pools::give(self.object.cast(), Self::shape(parts, bytes)) };
     }
 }
 
@@ -421,7 +420,7 @@ impl<T: Heap> Drop for Filling<T> {
         unsafe {
             NonNull::slice_from_raw_parts(at, self.written).drop_in_place();
             self.object.byte_add(Counted::<T>::BODY).cast::<T>().drop_in_place();
-            alloc::dealloc(self.object.as_ptr().cast(), Counted::<T>::shape(self.parts, self.bytes));
+            pools::give(self.object.cast(), Counted::<T>::shape(self.parts, self.bytes));
         }
     }
 }
