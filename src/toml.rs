@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::iter::repeat_n;
 use std::mem;
@@ -83,9 +82,7 @@ impl Tab {
 
 pub(crate) fn parse(text: &Value) -> Result<Value, Fault> {
     let held = data_of(text)?;
-    let pieces = held.pieces();
-    let bytes: Cow<'_, [u8]> =
-        if let [piece] = pieces[..] { Cow::Borrowed(piece) } else { Cow::Owned(pieces.concat()) };
+    let bytes = held.bytes();
     let mut parser = Parser { bytes: &bytes, at: 0, tabs: vec![Tab::new(How::Header)], stamps: Vec::new() };
     let document = parser.document().map_err(|fail| failed(fail, Place::START, &bytes, Fault::NotToml))?;
     Ok(Value::list(&[document, Value::listed(parser.stamps)]))

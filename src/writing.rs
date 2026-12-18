@@ -1,9 +1,10 @@
-use crate::layout::Ref;
+use std::borrow::Cow;
 use std::io::{self, IoSlice};
 use std::path::{Path, PathBuf};
 
 use crate::calls::{self, File, Kind, Opening, Permissions, Stat};
 use crate::error::Fault;
+use crate::layout::Ref;
 use crate::printer::culprit;
 use crate::stamps::View;
 use crate::system;
@@ -25,6 +26,11 @@ impl Data<'_> {
             Self::Text(text) => vec![text.as_bytes()],
             Self::Bytes(vector) => vector.chunks().collect(),
         }
+    }
+
+    pub(crate) fn bytes(&self) -> Cow<'_, [u8]> {
+        let pieces = self.pieces();
+        if let [piece] = pieces[..] { Cow::Borrowed(piece) } else { Cow::Owned(pieces.concat()) }
     }
 }
 

@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use saphyr_parser::{Event, Marker, Parser, ScalarStyle, Span, Tag};
@@ -78,9 +77,7 @@ impl Wrong {
 
 pub(crate) fn parse(text: &Value) -> Result<Value, Fault> {
     let held = data_of(text)?;
-    let pieces = held.pieces();
-    let bytes: Cow<'_, [u8]> =
-        if let [piece] = pieces[..] { Cow::Borrowed(piece) } else { Cow::Owned(pieces.concat()) };
+    let bytes = held.bytes();
     let text = str::from_utf8(&bytes).map_err(|error| {
         let place = Place::START.after(&bytes[..error.valid_up_to()]);
         Fault::NotYaml(place.line, place.column + 1)

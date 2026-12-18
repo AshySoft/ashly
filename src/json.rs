@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::mem;
 use std::rc::Rc;
@@ -65,9 +64,7 @@ enum Expect {
 
 pub(crate) fn parse(text: &Value) -> Result<Value, Fault> {
     let held = data_of(text)?;
-    let pieces = held.pieces();
-    let bytes: Cow<'_, [u8]> =
-        if let [piece] = pieces[..] { Cow::Borrowed(piece) } else { Cow::Owned(pieces.concat()) };
+    let bytes = held.bytes();
     let mut parser = Parser { bytes: &bytes, at: 0, complete: true };
     let value = parser.value().and_then(|value| {
         parser.space();

@@ -1,5 +1,3 @@
-use std::borrow::Cow;
-
 use crate::error::Fault;
 use crate::gathered::{Fail, Gathered, Next, Place, Text, failed};
 use crate::hash::HashSet;
@@ -29,9 +27,7 @@ struct State {
 
 pub(crate) fn parse(text: &Value, header: &Value) -> Result<Value, Fault> {
     let held = data_of(text)?;
-    let pieces = held.pieces();
-    let bytes: Cow<'_, [u8]> =
-        if let [piece] = pieces[..] { Cow::Borrowed(piece) } else { Cow::Owned(pieces.concat()) };
+    let bytes = held.bytes();
     let mut state = State::new(header)?;
     let mut text = Text { bytes: &bytes, at: 0, complete: true, place: Place::START };
     let mut rows = Vec::new();
