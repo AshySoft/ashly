@@ -476,10 +476,14 @@ impl<'a> Analyzer<'a> {
     }
 
     fn form(&mut self, form: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
-        let Some(sticker) = self.interpreter.sticker_at(form) else { return self.unmarked(form, at, place) };
         let node = self.unmarked(form, at, place)?;
+        Ok(self.stuck(form, node))
+    }
+
+    fn stuck(&mut self, form: &Value, node: Box<Node>) -> Box<Node> {
+        let Some(sticker) = self.interpreter.sticker_at(form) else { return node };
         let sticking = self.interpreter.sticking.as_mut().expect("a marked form is read with stickers");
-        Ok(sticking.wrap(sticker, node))
+        sticking.wrap(sticker, node)
     }
 
     fn unmarked(&mut self, form: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {

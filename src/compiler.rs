@@ -1318,23 +1318,19 @@ impl<'a> Compiler<'a> {
 
     fn return_from(&mut self, block: &Rc<Block>, value: &Node, at: Position) {
         let depth = self.state().depth;
-        if block.owner != self.state().id {
-            self.node(value, false);
-            let tag = self.reach(&Entity::Block(Rc::clone(block)));
-            self.emit(Slow::Throw(tag), at);
-            self.state().depth = depth + 1;
-            return;
-        }
         let state = self.state();
-        let exit = state.exits.iter().rposition(|exit| exit.block.as_ref().is_some_and(|open| Rc::ptr_eq(open, block)));
-        let exit = exit.expect("a block's own function returns from inside it");
-        if state.exits[exit + 1..].iter().any(|exit| exit.region) {
+        let exit = (block.owner == state.id).then(|| {
+            let exit =
+                state.exits.iter().rposition(|exit| exit.block.as_ref().is_some_and(|open| Rc::ptr_eq(open, block)));
+            exit.expect("a block's own function returns from inside it")
+        });
+        let Some(exit) = exit.filter(|&exit| !state.exits[exit + 1..].iter().any(|exit| exit.region)) else {
             self.node(value, false);
             let tag = self.reach(&Entity::Block(Rc::clone(block)));
             self.emit(Slow::Throw(tag), at);
             self.state().depth = depth + 1;
             return;
-        }
+        };
         let state = self.state();
         let caught =
             state.exits[exit + 1..].iter().filter(|exit| exit.block.as_ref().is_none_or(|open| open.nonlocal.get()));
@@ -1343,13 +1339,13 @@ impl<'a> Compiler<'a> {
         let builders = state.builders - state.exits[exit].builders;
         let windows = state.windows - state.exits[exit].windows;
         let stickers = state.stickers - state.exits[exit].stickers;
-        if state.exits[exit].tail && caught == 0 && builders == 0 && windows == 0 {
-            self.node(value, true);
+        let tail = state.exits[exit].tail && caught == 0 && builders == 0 && windows == 0;
+        self.node(value, tail);
+        if tail {
             self.emit(Slow::Return, at);
             self.state().depth = depth + 1;
             return;
         }
-        self.node(value, false);
         if stickers > 0 {
             self.emit(Slow::Unstick(stickers), at);
         }
