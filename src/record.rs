@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::{iter, mem};
 
-use crate::builtins::{equal, is_of, written_type};
+use crate::builtins::{equal, of_type};
 use crate::error::Fault;
 use crate::layout::{Array, Counted, Heap, Kind};
 use crate::made::{Made, made};
@@ -264,10 +264,12 @@ impl Whole {
 impl Spot {
     fn written(&self, value: &Value, start: usize, symbols: &mut Symbols) -> Result<Written, Fault> {
         match self {
-            Self::Value(at, Some(kind)) if !is_of(value, kind, symbols) => {
-                Err(Fault::NotA(culprit(written_type(kind, symbols)), culprit(value)))
+            Self::Value(at, kind) => {
+                if let Some(kind) = kind {
+                    of_type(value, kind, symbols)?;
+                }
+                Ok(Written::Value(*at, value.clone()))
             }
-            Self::Value(at, _) => Ok(Written::Value(*at, value.clone())),
             Self::One(item, at) => item.written(value, start + at),
             Self::Many(item, at, count, _) => Ok(Written::Many(start + at, Box::new(whole(value, item, *count)?))),
         }
@@ -403,7 +405,7 @@ fn keyword(name: &Symbol) -> Culprit {
 }
 
 fn in_field(kind: Fault, field: &Symbol) -> Fault {
-    Fault::InField(Box::new(kind), keyword(field))
+    Fault::In(Box::new(kind), "field", keyword(field))
 }
 
 pub(crate) enum Fallback {

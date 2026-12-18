@@ -296,7 +296,7 @@ pub(crate) enum Fault {
     NotOfNumbers(Culprit),
     RecordTooLarge(Culprit),
     NotA(Culprit, Culprit),
-    InField(Box<Fault>, Culprit),
+    In(Box<Fault>, &'static str, Culprit),
     BigField(Culprit),
     NoRoom(&'static str, Culprit),
     Mixed(Culprit),
@@ -620,7 +620,7 @@ impl Fault {
             | Self::ExitedWith(..)
             | Self::NoInput => ErrorKind::System,
             Self::Stopped | Self::StickerReached(_) | Self::Exit(_) => ErrorKind::Stopped,
-            Self::InField(fault, _) => fault.kind(),
+            Self::In(fault, ..) => fault.kind(),
             Self::Signaled(kind, ..) => *kind,
         }
     }
@@ -947,7 +947,7 @@ impl Display for Fault {
             Self::RecordTooLarge(name) => write!(f, "record too large: {name}"),
             Self::NotOfNumbers(name) => write!(f, "not a type of numbers: {name}"),
             Self::NotA(name, value) => write!(f, "not of type {name}: {value}"),
-            Self::InField(kind, field) => write!(f, "{kind}, in field {field}"),
+            Self::In(kind, place, name) => write!(f, "{kind}, in {place} {name}"),
             Self::BigField(written) => write!(f, "not a field's type: {written}, write :int"),
             Self::NotAGroup(name) => write!(f, "not a type group: {name}"),
             Self::CircularGroup(name) => write!(f, "circular type group: {name}"),

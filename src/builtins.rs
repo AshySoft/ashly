@@ -1404,7 +1404,6 @@ pub(crate) const GROUPS: [(&str, &[&str]); 7] = [
 
 fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool, Fault> {
     let written = match name {
-        Value::Keyword(written) if symbols.is_width(written) => return Ok(fits(value, written.name())),
         Value::Keyword(written) if symbols.is_core_type(written) => written,
         Value::Symbol(written) if !written.is_core() && symbols.names_type(written) => written,
         Value::Symbol(written) if !written.is_core() => {
@@ -1417,6 +1416,13 @@ fn is_of_type(value: &Value, name: &Value, symbols: &mut Symbols) -> Result<bool
         _ => return Err(Fault::NotAType(culprit(name))),
     };
     Ok(is_of(value, written, symbols))
+}
+
+pub(crate) fn of_type(value: &Value, kind: &Symbol, symbols: &mut Symbols) -> Result<(), Fault> {
+    if is_of(value, kind, symbols) {
+        return Ok(());
+    }
+    Err(Fault::NotA(culprit(written_type(kind, symbols)), culprit(value)))
 }
 
 fn named_type(name: &Value, symbols: &mut Symbols) -> Result<Symbol, Fault> {
@@ -1472,7 +1478,10 @@ pub(crate) fn written_type(name: &Symbol, symbols: &Symbols) -> Value {
     }
 }
 
-pub(crate) fn is_of(value: &Value, written: &Symbol, symbols: &mut Symbols) -> bool {
+fn is_of(value: &Value, written: &Symbol, symbols: &mut Symbols) -> bool {
+    if symbols.is_width(written) {
+        return fits(value, written.name());
+    }
     let own = type_of(value, symbols);
     own == *written || symbols.groups.holds(written, &own)
 }

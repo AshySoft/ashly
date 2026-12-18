@@ -1391,6 +1391,12 @@ impl<'a> Analyzer<'a> {
             Value::Keyword(width) if builtins::WIDTHS.contains(&width.name()) => {
                 fail(Fault::ByWidth(culprit(written)), at)
             }
+            _ => self.declared_type(written, at),
+        }
+    }
+
+    fn declared_type(&mut self, written: &Value, at: Position) -> Analysis<Symbol> {
+        match written {
             Value::Keyword(core) if self.interpreter.symbols.is_core_type(core) => Ok(core.clone()),
             Value::Symbol(name) if !written.is_dots() => self.type_name(name, at),
             Value::Cons(cell) if is_called(cell, VECTOR_TYPE) => {
