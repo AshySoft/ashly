@@ -1,16 +1,15 @@
 use std::cell::UnsafeCell;
-use std::collections::VecDeque;
+use std::ffi::CStr;
 use std::io;
 use std::marker::PhantomData;
-use std::mem;
 use std::ops::{Deref, DerefMut};
 use std::ptr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
 use std::time::Duration;
 
-use super::system::{Thread, wait, wake};
-use super::{elapsed, uptime, variable};
+use super::system::{Thread, Timer, name_thread, wait, wake, yield_now};
+use super::variable;
 
 const FREE: u32 = 0;
 const HELD: u32 = 1;
@@ -106,103 +105,6 @@ impl<T> Once<T> {
     }
 }
 
-struct Queue<T> {
-    waiting: VecDeque<T>,
-    ended: bool,
-}
-
-struct Channel<T> {
-    queue: Lock<Queue<T>>,
-    changes: AtomicU32,
-}
-
-pub(crate) struct Sender<T> {
-    channel: Arc<Channel<T>>,
-    most: usize,
-}
-
-pub(crate) struct Receiver<T>(Arc<Channel<T>>);
-
-pub(crate) enum Nothing {
-    Yet,
-    Left,
-}
-
-pub(crate) fn channel<T>(most: usize) -> (Sender<T>, Receiver<T>) {
-    let queue = Lock::new(Queue { waiting: VecDeque::new(), ended: false });
-    let channel = Arc::new(Channel { queue, changes: AtomicU32::new(0) });
-    (Sender { channel: Arc::clone(&channel), most }, Receiver(channel))
-}
-
-impl<T> Channel<T> {
-    fn changed(&self) {
-        self.changes.fetch_add(1, Ordering::Release);
-        wake(&self.changes);
-    }
-}
-
-impl<T> Sender<T> {
-    pub(crate) fn send(&self, value: T) -> bool {
-        loop {
-            let seen = self.channel.changes.load(Ordering::Acquire);
-            let mut queue = self.channel.queue.lock();
-            if queue.ended {
-                return false;
-            }
-            if queue.waiting.len() < self.most {
-                queue.waiting.push_back(value);
-                drop(queue);
-                self.channel.changed();
-                return true;
-            }
-            drop(queue);
-            wait(&self.channel.changes, seen, None);
-        }
-    }
-}
-
-impl<T> Receiver<T> {
-    pub(crate) fn receive(&self, within: Option<Duration>) -> Result<T, Nothing> {
-        let started = uptime();
-        loop {
-            let seen = self.0.changes.load(Ordering::Acquire);
-            let mut queue = self.0.queue.lock();
-            let (value, ended) = (queue.waiting.pop_front(), queue.ended);
-            drop(queue);
-            if let Some(value) = value {
-                self.0.changed();
-                return Ok(value);
-            }
-            if ended {
-                return Err(Nothing::Left);
-            }
-            let left = within.map(|within| within.saturating_sub(elapsed(started)));
-            if left.is_some_and(|left| left.is_zero()) {
-                return Err(Nothing::Yet);
-            }
-            wait(&self.0.changes, seen, left);
-        }
-    }
-}
-
-impl<T> Drop for Sender<T> {
-    fn drop(&mut self) {
-        self.channel.queue.lock().ended = true;
-        self.channel.changed();
-    }
-}
-
-impl<T> Drop for Receiver<T> {
-    fn drop(&mut self) {
-        let mut queue = self.0.queue.lock();
-        queue.ended = true;
-        let unread = mem::take(&mut queue.waiting);
-        drop(queue);
-        self.0.changed();
-        drop(unread);
-    }
-}
-
 pub(crate) struct Working<T> {
     thread: Thread,
     done: Arc<Lock<Option<T>>>,
@@ -210,14 +112,9 @@ pub(crate) struct Working<T> {
 
 impl<T: Send + 'static> Working<T> {
     pub(crate) fn start(work: impl FnOnce() -> T + Send + 'static) -> io::Result<Self> {
-        static STACK: Once<usize> = Once::new();
-        let stack = *STACK.get(|| {
-            let given = variable("RUST_MIN_STACK");
-            given.and_then(|given| given.to_str()?.parse().ok()).unwrap_or(LEAST_STACK)
-        });
         let done = Arc::new(Lock::new(None));
         let given = Arc::clone(&done);
-        let thread = Thread::start(stack, Box::new(move || *given.lock() = Some(work())))?;
+        let thread = Thread::start(stack(), Box::new(move || *given.lock() = Some(work())))?;
         Ok(Self { thread, done })
     }
 
@@ -226,15 +123,56 @@ impl<T: Send + 'static> Working<T> {
     }
 }
 
+pub(crate) struct Ticker(Arc<AtomicBool>);
+
+impl Ticker {
+    pub(crate) fn start(name: &'static CStr, every: Duration, due: Arc<AtomicBool>) -> io::Result<Self> {
+        let running = Arc::new(AtomicBool::new(false));
+        let ticking = Arc::clone(&running);
+        let tick = move || {
+            name_thread(name);
+            let timer = Timer::new(every);
+            ticking.store(true, Ordering::Relaxed);
+            loop {
+                timer.wait();
+                if !ticking.load(Ordering::Relaxed) {
+                    break;
+                }
+                due.store(true, Ordering::Relaxed);
+            }
+        };
+        Thread::detached(stack(), Box::new(tick))?;
+        while !running.load(Ordering::Relaxed) {
+            yield_now();
+        }
+        Ok(Self(running))
+    }
+}
+
+impl Drop for Ticker {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+}
+
+fn stack() -> usize {
+    static STACK: Once<usize> = Once::new();
+    *STACK.get(|| {
+        let given = variable("RUST_MIN_STACK");
+        given.and_then(|given| given.to_str()?.parse().ok()).unwrap_or(LEAST_STACK)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::hint;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::thread;
     use std::time::Duration;
 
-    use super::{Lock, Nothing, Once, Working, channel, elapsed, uptime};
+    use super::{Lock, Once, Ticker, Working};
+    use crate::calls::{elapsed, uptime};
 
     const SOON: Duration = Duration::from_millis(20);
 
@@ -273,28 +211,6 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_gives_what_was_sent_in_order_then_tells_its_sender_is_gone() {
-        let (sender, receiver) = channel(1);
-        let sending = thread::spawn(move || (0..1_000).all(|value| sender.send(value)));
-        for value in 0..1_000 {
-            assert!(matches!(receiver.receive(None), Ok(received) if received == value));
-        }
-        assert!(sending.join().unwrap());
-        assert!(matches!(receiver.receive(None), Err(Nothing::Left)));
-    }
-
-    #[test]
-    fn what_a_dropped_receiver_left_unread_is_freed_at_once() {
-        let held = Arc::new(());
-        let (sender, receiver) = channel(2);
-        assert!(sender.send(Arc::clone(&held)));
-        drop(receiver);
-        assert_eq!(Arc::strong_count(&held), 1);
-        assert!(!sender.send(Arc::clone(&held)));
-        assert_eq!(Arc::strong_count(&held), 1);
-    }
-
-    #[test]
     fn work_on_a_thread_of_its_own_has_the_stack_rusts_threads_have() {
         let working = Working::start(|| hint::black_box([1_u8; 1 << 20]).iter().map(|&byte| usize::from(byte)).sum());
         let summed: usize = loop {
@@ -306,15 +222,20 @@ mod tests {
     }
 
     #[test]
-    fn a_wait_on_a_channel_ends_in_time_and_a_send_fails_once_the_receiver_is_gone() {
-        let (sender, receiver) = channel(1);
-        let started = uptime();
-        assert!(matches!(receiver.receive(Some(SOON)), Err(Nothing::Yet)));
-        assert!(elapsed(started) >= SOON);
-        assert!(sender.send(1));
-        let sending = thread::spawn(move || sender.send(2));
+    fn a_ticker_raises_its_flag_about_every_millisecond_until_it_drops() {
+        let due = Arc::new(AtomicBool::new(false));
+        let ticker = Ticker::start(c"ashly ticking", Duration::from_millis(1), Arc::clone(&due)).unwrap();
+        let least = if cfg!(any(target_os = "netbsd", target_os = "openbsd")) { 25 } else { 100 };
+        let (started, mut raised) = (uptime(), 0);
+        while raised < least && elapsed(started) < Duration::from_secs(1) {
+            raised += usize::from(due.swap(false, Ordering::Relaxed));
+            thread::yield_now();
+        }
+        assert_eq!(raised, least, "raised in {:?}", elapsed(started));
+        drop(ticker);
         thread::sleep(SOON);
-        drop(receiver);
-        assert!(!sending.join().unwrap());
+        due.store(false, Ordering::Relaxed);
+        thread::sleep(SOON);
+        assert!(!due.load(Ordering::Relaxed));
     }
 }

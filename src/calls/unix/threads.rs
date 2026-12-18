@@ -1,4 +1,4 @@
-use std::ffi::c_void;
+use std::ffi::{CStr, c_void};
 use std::io;
 use std::mem::MaybeUninit;
 use std::ptr;
@@ -57,17 +57,24 @@ impl Drop for Attributes {
 
 impl Thread {
     pub(in crate::calls) fn start(stack: usize, work: Box<dyn FnOnce() + Send>) -> io::Result<Self> {
-        let attributes = Attributes::with_stack(stack)?;
         let (ended, ending) = pipe()?;
-        let work: Box<Box<dyn FnOnce() + Send>> = Box::new(Box::new(move || {
-            work();
-            drop(ending);
-        }));
-        let (given, mut made) = (Box::into_raw(work), MaybeUninit::uninit());
+        Self::detached(
+            stack,
+            Box::new(move || {
+                work();
+                drop(ending);
+            }),
+        )?;
+        Ok(Self(ended))
+    }
+
+    pub(in crate::calls) fn detached(stack: usize, work: Box<dyn FnOnce() + Send>) -> io::Result<()> {
+        let attributes = Attributes::with_stack(stack)?;
+        let (given, mut made) = (Box::into_raw(Box::new(work)), MaybeUninit::uninit());
         match unsafe { libc::pthread_create(made.as_mut_ptr(), attributes.0.as_ptr(), run, given.cast()) } {
             0 => {
                 unsafe { libc::pthread_detach(made.assume_init()) };
-                Ok(Self(ended))
+                Ok(())
             }
             refused => {
                 drop(unsafe { Box::from_raw(given) });
@@ -85,6 +92,31 @@ extern "C" fn run(given: *mut c_void) -> *mut c_void {
     let work = unsafe { Box::from_raw(given.cast::<Box<dyn FnOnce() + Send>>()) };
     work();
     ptr::null_mut()
+}
+
+pub(in crate::calls) fn name_thread(name: &CStr) {
+    #[cfg(target_os = "linux")]
+    let _ = rustix::thread::set_name(name);
+    #[cfg(target_os = "macos")]
+    unsafe {
+        libc::pthread_setname_np(name.as_ptr())
+    };
+    #[cfg(target_os = "freebsd")]
+    unsafe {
+        libc::pthread_setname_np(libc::pthread_self(), name.as_ptr())
+    };
+    #[cfg(target_os = "openbsd")]
+    unsafe {
+        libc::pthread_set_name_np(libc::pthread_self(), name.as_ptr());
+    }
+    #[cfg(target_os = "netbsd")]
+    unsafe {
+        libc::pthread_setname_np(libc::pthread_self(), c"%s".as_ptr(), name.as_ptr().cast())
+    };
+}
+
+pub(in crate::calls) fn yield_now() {
+    rustix::thread::sched_yield();
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "netbsd")))]

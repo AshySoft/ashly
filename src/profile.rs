@@ -1,12 +1,12 @@
+use std::ffi::CStr;
 use std::iter;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 use std::time::Duration;
 
 use crate::Interpreter;
-use crate::calls::{Nothing, Sender, channel, uptime};
+use crate::calls::{Ticker, uptime};
 use crate::code::Code;
 use crate::error::{HOST_CALL, Position, TOP_LEVEL, framed};
 use crate::hash::HashMap;
@@ -15,6 +15,7 @@ use crate::made::{self, Counts, KINDS, NAMES};
 use crate::value::Symbol;
 use crate::vm::{Frame, Machine, function_named};
 
+const SAMPLER: &CStr = c"ashly profiler";
 const INTERVAL: Duration = Duration::from_millis(1);
 const DEEPEST: usize = 1_000;
 const PATHS: usize = 100_000;
@@ -25,7 +26,7 @@ const RUST: &str = "written in Rust";
 pub(crate) struct Profile {
     on: bool,
     due: Arc<AtomicBool>,
-    ticker: Option<Sender<()>>,
+    ticker: Option<Ticker>,
     since: Option<Duration>,
     functions: Vec<Function>,
     codes: HashMap<*const Code, u32>,
@@ -117,23 +118,8 @@ impl Profile {
         self.on = on;
         if !on {
             self.ticker = None;
-            return;
-        }
-        if self.ticker.is_some() {
-            return;
-        }
-        let (ticker, stopped) = channel::<()>(1);
-        let (began, beginning) = channel(1);
-        let due = Arc::clone(&self.due);
-        let spawned = thread::Builder::new().name("ashly profiler".to_owned()).spawn(move || {
-            began.send(());
-            while let Err(Nothing::Yet) = stopped.receive(Some(INTERVAL)) {
-                due.store(true, Ordering::Relaxed);
-            }
-        });
-        if spawned.is_ok() {
-            let _ = beginning.receive(None);
-            self.ticker = Some(ticker);
+        } else if self.ticker.is_none() {
+            self.ticker = Ticker::start(SAMPLER, INTERVAL, Arc::clone(&self.due)).ok();
         }
     }
 

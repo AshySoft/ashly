@@ -28,7 +28,7 @@ pub(crate) use files::{
 };
 pub(crate) use net::{Socket, resolve};
 pub(crate) use process::{Child, Pipe, start};
-pub(super) use threads::{Thread, wait, wake};
+pub(super) use threads::{Thread, name_thread, wait, wake, yield_now};
 
 #[cfg(target_os = "netbsd")]
 use crate::calls::Kind;
@@ -101,10 +101,18 @@ pub(crate) fn uptime() -> Duration {
     Duration::new(now.tv_sec.cast_unsigned(), nanoseconds)
 }
 
-pub(crate) fn sleep(duration: Duration) {
-    let mut left = Timespec::try_from(duration).unwrap_or(Timespec { tv_sec: i64::MAX, tv_nsec: 0 });
-    while let NanosleepRelativeResult::Interrupted(rest) = nanosleep(&left) {
-        left = rest;
+pub(super) struct Timer(Timespec);
+
+impl Timer {
+    pub(super) fn new(every: Duration) -> Self {
+        Self(Timespec::try_from(every).unwrap_or(Timespec { tv_sec: i64::MAX, tv_nsec: 0 }))
+    }
+
+    pub(super) fn wait(&self) {
+        let mut left = self.0;
+        while let NanosleepRelativeResult::Interrupted(rest) = nanosleep(&left) {
+            left = rest;
+        }
     }
 }
 

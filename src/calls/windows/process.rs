@@ -32,10 +32,10 @@ use windows_sys::Win32::System::Threading::{
 use super::files::opened;
 use super::{
     BACKSLASH, DOT, File, Handle, VERBATIM, done, failed, filled, filled_path, is_separator, last_code, milliseconds,
-    plain, program_file, random, sleep, usual, variable, whole, wide,
+    plain, program_file, random, usual, variable, whole, wide,
 };
 use crate::buffer::Buffer;
-use crate::calls::{CHUNK, Lock, Program, Started};
+use crate::calls::{CHUNK, Lock, Program, Started, sleep};
 
 const QUOTE: u16 = 0x22;
 const SPACE: u16 = 0x20;

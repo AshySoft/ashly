@@ -177,6 +177,17 @@ fn turning_profiling_off_keeps_the_profile_until_it_is_cleared() {
     assert_eq!(made(&interpreter), ["list written in Rust list 1"]);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_thread_named_ashly_profiler_runs_once_profiling_is_on() {
+    let mut interpreter = interpreter();
+    interpreter.set_profiling(true);
+    let tasks = std::fs::read_dir("/proc/self/task").unwrap();
+    let names: Vec<String> =
+        tasks.map(|task| std::fs::read_to_string(task.unwrap().path().join("comm")).unwrap_or_default()).collect();
+    assert!(names.iter().any(|name| name == "ashly profiler\n"), "{names:?}");
+}
+
 #[test]
 fn the_flame_graph_writes_each_stack_from_the_outermost_frame_with_its_microseconds_sorted() {
     let mut interpreter = interpreter();

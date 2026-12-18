@@ -16,14 +16,15 @@ use unix as system;
 #[cfg(windows)]
 use windows as system;
 
-pub(crate) use sync::{Lock, Nothing, Once, Sender, Working, channel};
+pub(crate) use sync::{Lock, Once, Ticker, Working};
+use system::Timer;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use system::refuse;
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) use system::temporary_directory;
 pub(crate) use system::{
     Child, File, Permissions, Pipe, Socket, canonical, environment, home, link_stat, make_directory, names,
-    program_file, random, read_link, remove, rename, resolve, sleep, start, stat, sync_directory, uptime, variable,
+    program_file, random, read_link, remove, rename, resolve, start, stat, sync_directory, uptime, variable,
     wall_clock, working_directory,
 };
 #[cfg(all(feature = "tls", any(windows, target_os = "macos")))]
@@ -105,6 +106,10 @@ pub(crate) fn contents(path: &Path) -> io::Result<Vec<u8>> {
 
 pub(crate) fn elapsed(since: Duration) -> Duration {
     uptime().saturating_sub(since)
+}
+
+pub(crate) fn sleep(duration: Duration) {
+    Timer::new(duration).wait();
 }
 
 #[cfg(test)]

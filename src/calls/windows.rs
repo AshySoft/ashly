@@ -32,7 +32,7 @@ pub(crate) use files::{
 };
 pub(crate) use net::{Socket, resolve};
 pub(crate) use process::{Child, Pipe, start};
-pub(super) use threads::{Thread, wait, wake};
+pub(super) use threads::{Thread, name_thread, wait, wake, yield_now};
 
 const BACKSLASH: u16 = 0x5C;
 const SLASH: u16 = 0x2F;
@@ -197,24 +197,28 @@ pub(crate) fn uptime() -> Duration {
     Duration::from_nanos(u64::try_from(nanoseconds).unwrap_or(u64::MAX))
 }
 
-pub(crate) fn sleep(duration: Duration) {
-    if !sleep_exactly(duration) {
-        unsafe { Sleep(milliseconds(duration)) };
-    }
+pub(super) struct Timer {
+    made: Option<Handle>,
+    every: Duration,
 }
 
-fn sleep_exactly(duration: Duration) -> bool {
-    let Ok(intervals) = i64::try_from(duration.as_nanos() / 100) else { return false };
-    let access = SYNCHRONIZE | TIMER_MODIFY_STATE;
-    let timer =
-        unsafe { CreateWaitableTimerExW(ptr::null(), ptr::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, access) };
-    if timer.is_null() {
-        return false;
+impl Timer {
+    pub(super) fn new(every: Duration) -> Self {
+        let access = SYNCHRONIZE | TIMER_MODIFY_STATE;
+        let made =
+            unsafe { CreateWaitableTimerExW(ptr::null(), ptr::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, access) };
+        Self { made: Some(made).filter(|made| !made.is_null()).map(Handle), every }
     }
-    let (timer, after) = (Handle(timer), -intervals);
-    unsafe {
-        SetWaitableTimer(timer.0, &raw const after, 0, None, ptr::null(), 0) != 0
-            && WaitForSingleObject(timer.0, INFINITE) == WAIT_OBJECT_0
+
+    pub(super) fn wait(&self) {
+        let after = i64::try_from(self.every.as_nanos() / 100).ok().map(|intervals| -intervals);
+        let waited = self.made.as_ref().zip(after).is_some_and(|(timer, after)| unsafe {
+            SetWaitableTimer(timer.0, &raw const after, 0, None, ptr::null(), 0) != 0
+                && WaitForSingleObject(timer.0, INFINITE) == WAIT_OBJECT_0
+        });
+        if !waited {
+            unsafe { Sleep(milliseconds(self.every)) };
+        }
     }
 }
 
