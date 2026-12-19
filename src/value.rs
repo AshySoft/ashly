@@ -107,6 +107,7 @@ pub struct Function {
     pub(crate) env: Option<Counted<Env>>,
     pub(crate) generator: bool,
     pub(crate) runs: Runs,
+    pub(crate) entry: Cell<usize>,
 }
 
 #[repr(u8)]
@@ -501,7 +502,7 @@ impl Function {
     }
 
     pub(crate) fn new(code: Counted<Code>, env: Option<Counted<Env>>, generator: bool, runs: Runs) -> Self {
-        Self { code, env, generator, runs }
+        Self { code, env, generator, runs, entry: Cell::default() }
     }
 
     pub(crate) fn global(&self) -> &Global {

@@ -1293,3 +1293,1705 @@
 
 (method template-nodes ([template marker-template])
   (template-nodes (get template :template)))
+
+(record code-object code constants nested)
+
+(const quiet-ops
+       #{:constant :argument :get-slot :set-slot :uncatch :enter-region :defer :thrown :caught})
+
+(const plain-ops #{:defer :enter-region :leave-region :uncatch :set-slot})
+
+(fn machine-code (analysis machine)
+  (code-of (ssa-form analysis) machine))
+
+(fn code-of (function machine)
+  (encoded-form (allocated-form (lowered-form (counted-form function) machine) x86-64) machine))
+
+(fn counted-form (function)
+  (let ((function (split-edges function))
+        (blocks (get function :blocks))
+        (entered (entry-states blocks))
+        (live (live-ins blocks entered))
+        (plain (plain-values blocks))
+        (placed (map (fn (block) (placed-counts block blocks entered live plain)) blocks))
+        (starts (reduce (fn (starts (_ edges)) (with starts edges)) placed {})))
+    (put function
+         :blocks
+         (collect (map (fn ((block (instructions _)))
+                         (let ((number (get block :number)))
+                           (put block
+                                :instructions
+                                (append (if (has-key? starts number) (get starts number) ())
+                                        instructions...))))
+                       (zip blocks placed))
+                  :as (vector :any)))))
+
+(fn split-edges (function)
+  (let ((blocks (get function :blocks)))
+    (for (from (collect (length blocks)))
+      (let ((successors (get blocks from :successors)))
+        (if (< (length successors) 2)
+            ()
+            (for ((index to) (zip (collect (length successors)) successors))
+              (if (< (length (get blocks to :predecessors)) 2)
+                  ()
+                  (let ((between (length blocks))
+                        (leading (map (fn (predecessor)
+                                        (if (= predecessor from) between predecessor))
+                                      (get blocks to :predecessors))))
+                    (set blocks (append (put (put blocks
+                                                  from
+                                                  :successors
+                                                  (put-nth (get blocks from :successors)
+                                                           index
+                                                           between))
+                                             to
+                                             :predecessors
+                                             leading)
+                                        (basic-block :number between
+                                                     :predecessors (list from)
+                                                     :phis ()
+                                                     :instructions ()
+                                                     :exit (instruction :number false
+                                                                        :op :jump
+                                                                        :operands ()
+                                                                        :data false
+                                                                        :at false)
+                                                     :successors (list to))))))))))
+    (put function :blocks blocks)))
+
+(fn protecting? (block)
+  (has? '(:try :catch) (get block :exit :op)))
+
+(fn entry-states (blocks)
+  (let ((entered (put (fill :any (length blocks) :with false) 0 '(() ())))
+        (waiting '(0)))
+    (until (empty? waiting)
+      (let ((block (nth blocks (first waiting)))
+            (state (state-after (get block :instructions) (nth entered (first waiting))))
+            (successors (get block :successors))
+            (states (if (protecting? block)
+                        (let (((landings regions) state))
+                          (list (list (cons (nth successors 1) landings) regions) state))
+                        (map (always state) successors))))
+        (set waiting (rest waiting))
+        (for ((successor state) (zip successors states))
+          (if (nth entered successor)
+              ()
+              (set entered (put entered successor state)
+                   waiting (cons successor waiting))))))
+    entered))
+
+(fn stepped ((landings regions) instruction)
+  (let ((op (get instruction :op)))
+    (if (= op :uncatch)
+        (list (rest landings) regions)
+        (= op :enter-region)
+        (list landings (cons (get instruction :number) regions))
+        (= op :leave-region)
+        (list landings (rest regions))
+        (list landings regions))))
+
+(fn states-through (instructions state)
+  (map (fn (instruction)
+         (let ((before state))
+           (set state (stepped state instruction))
+           before))
+       instructions))
+
+(fn state-after (instructions state)
+  (reduce 'stepped instructions state))
+
+(fn landed ((landings _) live)
+  (reduce (fn (all landing) (union all (nth live landing))) landings #{}))
+
+(fn numbers-of (instructions)
+  (set-of (map (fn (instruction) (get instruction :number)) instructions)...))
+
+(fn outgoing (block blocks live)
+  (reduce (fn (all successor)
+            (union all (difference (nth live successor) (numbers-of (get blocks successor :phis)))))
+          (get block :successors)
+          #{}))
+
+(fn phi-uses (block blocks)
+  (let ((successors (get block :successors)))
+    (if (= (length successors) 1)
+        (let ((successor (nth blocks (first successors)))
+              (at (position (is (get block :number)) (get successor :predecessors))))
+          (map (fn (phi) (nth (get phi :operands) at)) (get successor :phis)))
+        ())))
+
+(fn failing-exit? (exit)
+  (has? '(:throw :switch) (get exit :op)))
+
+(fn live-ins (blocks entered)
+  (let ((live (fill :any (length blocks) :with #{}))
+        (changed true))
+    (while changed
+      (set changed false)
+      (for (block (reverse (collect blocks)))
+        (let ((number (get block :number))
+              (now (block-live block blocks live (nth entered number))))
+          (if (= now (nth live number))
+              ()
+              (set live (put live number now)
+                   changed true)))))
+    live))
+
+(fn block-live (block blocks live state)
+  (let ((instructions (get block :instructions))
+        (exit (get block :exit))
+        (owned (union (outgoing block blocks live)
+                      (set-of (phi-uses block blocks)...)
+                      (set-of (get exit :operands)...)
+                      (if (failing-exit? exit)
+                          (landed (state-after instructions state) live)
+                          #{}))))
+    (for ((instruction before) (reverse (zip instructions (states-through instructions state))))
+      (if (has? quiet-ops (get instruction :op))
+          ()
+          (set owned (union owned (landed before live))))
+      (set owned (union (without owned (get instruction :number))
+                        (set-of (get instruction :operands)...))))
+    (difference owned (numbers-of (get block :phis)))))
+
+(fn plain-values (blocks)
+  (let ((plain #{}))
+    (for (block blocks)
+      (for (instruction (get block :instructions))
+        (let ((op (get instruction :op)))
+          (if (or (has? plain-ops op)
+                  (and (= op :constant) (plain-constant? (get instruction :data))))
+              (set plain (append plain (get instruction :number)))
+              ()))))
+    plain))
+
+(fn word? (value)
+  (and (int? value) (<= -9223372036854775808 value 9223372036854775807)))
+
+(fn plain-constant? (value)
+  (or (boolean? value) (= value ()) (float? value) (word? value)))
+
+(fn counting (op value plain)
+  (if (has? plain value)
+      ()
+      (list (instruction :number false :op op :operands (list value) :data false :at false))))
+
+(fn placed-counts (block blocks entered live plain)
+  (let ((instructions (get block :instructions))
+        (exit (get block :exit))
+        (op (get exit :op))
+        (state (nth entered (get block :number)))
+        (successors (get block :successors))
+        (borrowed (if (has? '(:branch :try) op) (get exit :operands) ()))
+        (consumed (if (has? '(:branch :try) op) () (get exit :operands)))
+        (flow (union (outgoing block blocks live)
+                     (set-of borrowed...)
+                     (if (failing-exit? exit) (landed (state-after instructions state) live) #{})))
+        (owned flow)
+        (after ()))
+    (for (value (reverse (append (phi-uses block blocks) consumed...)))
+      (if (has? owned value)
+          (set after (append (counting :retain value plain) after...))
+          (set owned (append owned value))))
+    (for ((instruction before) (reverse (zip instructions (states-through instructions state))))
+      (let ((number (get instruction :number))
+            (implied (if (has? quiet-ops (get instruction :op)) #{} (landed before live)))
+            (released (chain (map (fn (value) (counting :release value plain))
+                                  (difference implied owned))))
+            (retained ()))
+        (set owned (union owned implied))
+        (if (or (= number false) (has? owned number))
+            ()
+            (set released (append (counting :release number plain) released...)))
+        (set owned (without owned number))
+        (for (value (reverse (get instruction :operands)))
+          (if (has? owned value)
+              (set retained (append (counting :retain value plain) retained...))
+              (set owned (append owned value))))
+        (set after (append retained instruction released... after...))))
+    (let ((unused (chain (map (fn (phi)
+                                (if (has? owned (get phi :number))
+                                    ()
+                                    (counting :release (get phi :number) plain)))
+                              (get block :phis))))
+          (landing (if (protecting? block) (nth successors 1) false)))
+      (list (append unused after...)
+            (if (< (length successors) 2)
+                {}
+                (reduce (fn (edges successor)
+                          (if (= successor landing)
+                              edges
+                              (put edges
+                                   successor
+                                   (chain (map (fn (value) (counting :release value plain))
+                                               (difference flow (nth live successor)))))))
+                        successors
+                        {}))))))
+
+(record lowered-function shape blocks next constants nested frame)
+
+(record machine-block number instructions exit)
+
+(record lowering
+  machine
+  shape
+  entered
+  landings
+  used
+  next
+  emitted
+  constants
+  nested
+  frame
+  slots
+  resolved
+  value)
+
+(const argument-registers '((:rdi :rsi) (:rdx :rcx) (:r8 :r9)))
+
+(const rust-registers '((:rsi :rdx) (:rcx :r8)))
+
+(fn lowered-form (function machine)
+  (let ((blocks (get function :blocks))
+        (protecting (filter 'protecting? blocks))
+        (lambda (get function :lambda))
+        (parameters (and lambda (get lambda :parameters)))
+        (shape {:required (if parameters (length (get parameters :required)) 0)
+                :more (and parameters
+                           (or (get parameters :rest) (not (empty? (get parameters :keys)))))})
+        (state (reduce 'slotted
+                       (chain (map (fn (block) (get block :instructions)) blocks))
+                       (lowering :machine machine
+                                 :shape shape
+                                 :entered (entry-states blocks)
+                                 :landings (set-of (map (fn (block) (nth (get block :successors) 1))
+                                                        protecting)...)
+                                 :used (used-values blocks)
+                                 :next (* 2 (+ (highest-value blocks) 1))
+                                 :emitted ()
+                                 :constants ()
+                                 :nested ()
+                                 :frame (if (get shape :more) 16 0)
+                                 :slots (if (get shape :more) {:count -16} {})
+                                 :resolved false
+                                 :value false)))
+        (state (reduce (fn (state block)
+                         (slot-reserved state
+                                        (slot-key :record (get block :number))
+                                        (record-size state)))
+                       protecting
+                       state))
+        (state (if (any? (fn (block)
+                           (any? (fn (instruction)
+                                   (has? '(:captured :own-group) (get instruction :op)))
+                                 (get block :instructions)))
+                         blocks)
+                   (slot-reserved state :self 16)
+                   state))
+        (made ()))
+    (for (block blocks)
+      (set state (block-lowered (put state :emitted ()) block blocks)
+           made (cons (machine-block :number (get block :number)
+                                     :instructions (reverse (get state :emitted))
+                                     :exit (get state :value))
+                      made)))
+    (lowered-function :shape (put shape :slots (get state :slots))
+                      :blocks (collect (reverse made) :as (vector :any))
+                      :next (get state :next)
+                      :constants (get state :constants)
+                      :nested (get state :nested)
+                      :frame (get state :frame))))
+
+(fn highest-value (blocks)
+  (reduce (fn (highest block)
+            (reduce (fn (highest instruction)
+                      (let ((number (get instruction :number)))
+                        (if (and number (> number highest)) number highest)))
+                    (append (get block :phis) (get block :instructions)...)
+                    highest))
+          blocks
+          -1))
+
+(fn used-values (blocks)
+  (let ((used #{}))
+    (for (block blocks)
+      (for (instruction (append (get block :phis) (get block :instructions)... (get block :exit)))
+        (set used (append used (get instruction :operands)...))))
+    used))
+
+(fn slot-reserved (state key bytes)
+  (let ((frame (+ (get state :frame) bytes)))
+    (with state {:frame frame :slots (put (get state :slots) key (- frame))})))
+
+(fn slotted (state instruction)
+  (let ((op (get instruction :op))
+        (key (if (has? '(:get-slot :set-slot) op)
+                 (slot-key :local (get instruction :data :number))
+                 (= op :enter-region)
+                 (slot-key :region (get instruction :number))
+                 false)))
+    (if (and key (not (has-key? (get state :slots) key)))
+        (slot-reserved state key 16)
+        state)))
+
+(fn record-size (state)
+  (* 16 (div (+ (offset-of state :record) 15) 16)))
+
+(fn kind-of (state kind)
+  (get state :machine :kinds kind))
+
+(fn offset-of (state name)
+  (get state :machine :offsets name))
+
+(fn slot-key (kind number)
+  (string kind " " number))
+
+(fn local-slot? (key)
+  (and (string? key) (starts-with? key "local ")))
+
+(fn slot-of (state key)
+  (get state :slots key))
+
+(fn tag-of (value)
+  (* 2 value))
+
+(fn payload-of (value)
+  (+ (* 2 value) 1))
+
+(fn pair-of (value)
+  (list (tag-of value) (payload-of value)))
+
+(fn imm (n)
+  (list :imm n))
+
+(fn at (base offset)
+  (list :mem base offset))
+
+(fn immediate (state kind n)
+  (list (imm (kind-of state kind)) (imm n)))
+
+(fn lowered (state instructions)
+  (put state :emitted (append (reverse instructions) (get state :emitted)...)))
+
+(fn fresh-registers (state count)
+  (let ((next (get state :next)))
+    (with state {:next (+ next count) :value (map (fn (n) (+ next n)) count)})))
+
+(fn moved ((tag payload) (into-tag into-payload))
+  (list (list :mov into-tag tag) (list :mov into-payload payload)))
+
+(fn defined (state number pair)
+  (lowered state (moved pair (pair-of number))))
+
+(fn emptied (state number)
+  (if (has? (get state :used) number)
+      (defined state number (immediate state :empty 0))
+      state))
+
+(fn tabled (state entry)
+  (let ((constants (get state :constants)))
+    (with state {:constants (append constants entry) :value (length constants)})))
+
+(fn loaded (state entry retained)
+  (let ((state (tabled state entry))
+        (index (get state :value))
+        (state (fresh-registers state 2))
+        (pair (get state :value))
+        (state (lowered state
+                        (moved (list (list :constant index 0) (list :constant index 8)) pair))))
+    (put (if retained (lowered state (list (cons :retain pair))) state) :value pair)))
+
+(fn callee-reads (instructions unbound)
+  (let ((reads {})
+        (start 0))
+    (for ((instruction index) (zip instructions (collect (length instructions))))
+      (let ((op (get instruction :op))
+            (callee (if (= op :call) (get instruction :data :callee) false)))
+        (if (= op :retain)
+            ()
+            (begin
+              (if (and callee
+                       (if (= (type callee) 'global-callee)
+                           (has? unbound (get callee :name))
+                           (and (= (type callee) 'builtin-callee)
+                                (ashly-callee? (get instruction :data)))))
+                  (set reads (put reads start instruction))
+                  ())
+              (set start (+ index 1))))))
+    reads))
+
+(fn callee-read (state instruction)
+  (let ((callee (get instruction :data :callee))
+        (state (fresh-registers state 2))
+        (pair (get state :value)))
+    (put (if (= (type callee) 'global-callee)
+             (let ((state (tabled state (list :binding (get callee :name)))))
+               (lowered state
+                        (list (list :binding (get state :value))
+                              (list :mov (nth pair 1) :rax)
+                              (list :mov (first pair) (imm (kind-of state :function)))
+                              (cons :retain pair))))
+             (let ((value (pair-of (first (get instruction :operands)))))
+               (rust-called (lowered state (list (cons :retain value)))
+                            :callable
+                            (list value)
+                            pair)))
+         :resolved
+         pair)))
+
+(fn global-function (state name)
+  (if (get state :resolved)
+      (with state {:value (get state :resolved) :resolved false})
+      (loaded state (list :global name) true)))
+
+(fn literal (state value)
+  (if (word? value)
+      (put state :value (immediate state :integer value))
+      (boolean? value)
+      (put state :value (immediate state (if value :true :false) 0))
+      (= value ())
+      (put state :value (immediate state :empty 0))
+      (loaded state (list :value value) (not (float? value)))))
+
+(fn literals (state values)
+  (gathered state values 'literal))
+
+(fn rust-function (state name)
+  (let ((functions (get state :machine :functions)))
+    (if (has-key? functions name)
+        (get functions name)
+        (error (string name " has no place in Rust's table")))))
+
+(fn rust-called (state name values into)
+  (let (((place count) (rust-function state name)))
+    (if (= count false)
+        (any-called state place values into)
+        (= count (length values))
+        (fixed-called state place values into)
+        (let ((state (loaded state (list :value name) true)))
+          (rust-called state :wrong-builtin-count (cons (get state :value) values) into)))))
+
+(fn stack-stores (values base)
+  (chain (map (fn ((index pair))
+                (moved pair
+                       (list (at :rsp (+ base (* 16 index))) (at :rsp (+ base (* 16 index) 8)))))
+              (zip (collect (length values)) values))))
+
+(fn register-moves (values registers)
+  (chain (map (fn ((pair registers)) (moved pair registers)) (zip values registers))))
+
+(fn fixed-called (state place values into)
+  (let ((stacked (drop values 2))
+        (bytes (* 16 (length stacked)))
+        (passed (take values 2))
+        (registers (take rust-registers (length passed))))
+    (lowered state
+             (append (if (empty? stacked) () (list (list :stack (- bytes))))
+                     (stack-stores stacked 0)...
+                     (register-moves passed registers)...
+                     (list :mov :rdi :r15)
+                     (list :call-rust place (cons :rdi (chain registers)))
+                     (if (empty? stacked) () (list (list :stack bytes)))...
+                     (moved '(:rax :rdx) into)...))))
+
+(fn any-called (state place values into)
+  (let ((rest (drop values 2))
+        (bytes (+ 16 (* 16 (length rest))))
+        (gone (immediate state :gone 0))
+        (passed (take (append values gone gone) 2)))
+    (lowered state
+             (append (list (list :stack (- bytes)) (list :mov (at :rsp 0) (imm (length rest))))
+                     (stack-stores rest 16)...
+                     (register-moves passed rust-registers)...
+                     (list :lea :r9 (at :rsp 16))
+                     (list :mov :rdi :r15)
+                     (list :call-rust place '(:rdi :rsi :rdx :rcx :r8 :r9))
+                     (list :stack bytes)
+                     (moved '(:rax :rdx) into)...))))
+
+(fn ashly-call-setup (function values)
+  (let ((stacked (drop values 3))
+        (passed (take values 3))
+        (registers (take argument-registers (length passed))))
+    (list (append (if (empty? stacked) () (list (list :stack (- (* 16 (length stacked))))))
+                  (stack-stores stacked 0)...
+                  (register-moves passed registers)...
+                  (list :mov :rax function)
+                  (list :mov :r10 (imm (length values))))
+          (append '(:rax :r10) (chain registers)...))))
+
+(fn ashly-called (state function values into)
+  (let (((setup uses) (ashly-call-setup function values)))
+    (lowered state (append setup (list :call-ashly uses) (moved '(:rax :rdx) into)...))))
+
+(fn operation (state instruction name data)
+  (let ((state (literals state data)))
+    (rust-called state
+                 name
+                 (append (map 'pair-of (get instruction :operands)) (get state :value)...)
+                 (pair-of (get instruction :number)))))
+
+(fn leading (state instruction name data)
+  (let ((state (literals state data)))
+    (rust-called state
+                 name
+                 (append (get state :value) (map 'pair-of (get instruction :operands))...)
+                 (pair-of (get instruction :number)))))
+
+(fn key-plan (key)
+  (let ((parts (get key :parts)))
+    (list (get key :keyword)
+          (and parts (get parts :item))
+          (and parts (get parts :names))
+          (and parts (get parts :defaulted)))))
+
+(fn slot-loaded (state key retained)
+  (let ((offset (slot-of state key))
+        (state (fresh-registers state 2))
+        (pair (get state :value))
+        (state (lowered state (moved (list (at :rbp offset) (at :rbp (+ offset 8))) pair))))
+    (put (if retained (lowered state (list (cons :retain pair))) state) :value pair)))
+
+(fn self-called (state instruction name data)
+  (let ((state (slot-loaded state :self true))
+        (self (get state :value))
+        (state (literals state data)))
+    (rust-called state name (cons self (get state :value)) (pair-of (get instruction :number)))))
+
+(fn nested-entry (state function)
+  (let ((nested (get state :nested)))
+    (with state
+          {:nested (append nested (code-of function (get state :machine)))
+           :value (length nested)})))
+
+(fn data-operation (name)
+  (fn (state instruction) (operation state instruction name (list (get instruction :data)))))
+
+(fn bare-operation (name)
+  (fn (state instruction) (operation state instruction name ())))
+
+(const lowerings
+       {:constant (fn (state instruction)
+                    (let ((state (literal state (get instruction :data))))
+                      (defined state (get instruction :number) (get state :value))))
+        :argument 'argument-lowered
+        :rest-arguments (fn (state instruction) (rest-lowered state instruction :rest-arguments))
+        :argument-keywords (fn (state instruction)
+                             (rest-lowered state instruction :argument-keywords))
+        :element (data-operation :element)
+        :elements (data-operation :elements)
+        :element-keywords (data-operation :element-keywords)
+        :match (data-operation :match)
+        :match-table (data-operation :match-table)
+        :entry (data-operation :entry)
+        :check-keywords (fn (state instruction)
+                          (let ((data (get instruction :data)))
+                            (operation state
+                                       instruction
+                                       :check-keywords
+                                       (list (list (map (fn (key) (get key :keyword))
+                                                        (get data :keys))
+                                                   (get data :called))))))
+        :passed? (data-operation :passed?)
+        :passed (data-operation :passed)
+        :whole (fn (state instruction)
+                 (operation state instruction :whole (list (key-plan (get instruction :data)))))
+        :fill (fn (state instruction)
+                (operation state instruction :fill (list (key-plan (get instruction :data)))))
+        :check (fn (state instruction)
+                 (let ((data (get instruction :data)))
+                   (operation state
+                              instruction
+                              :check
+                              (list (list (get data :local :name)
+                                          (get data :local :type)
+                                          (get data :called))))))
+        :check-result (data-operation :check-result)
+        :captured (fn (state instruction)
+                    (self-called state instruction :captured (list (get instruction :data))))
+        :own-group (fn (state instruction) (self-called state instruction :own-group ()))
+        :make-cell (bare-operation :make-cell)
+        :get-cell (bare-operation :get-cell)
+        :set-cell (bare-operation :set-cell)
+        :get-slot (fn (state instruction)
+                    (let ((state (slot-loaded state
+                                              (slot-key :local (get instruction :data :number))
+                                              true)))
+                      (defined state (get instruction :number) (get state :value))))
+        :set-slot 'slot-set
+        :closure (fn (state instruction)
+                   (let ((state (nested-entry state (get instruction :data)))
+                         (state (loaded state (list :code (get state :value)) true)))
+                     (rust-called state
+                                  :closure
+                                  (cons (get state :value)
+                                        (map 'pair-of (get instruction :operands)))
+                                  (pair-of (get instruction :number)))))
+        :group (fn (state instruction)
+                 (let ((state (gathered state (get instruction :data) 'nested-entry))
+                       (state (loaded state (list :codes (get state :value)) true)))
+                   (rust-called state
+                                :group
+                                (cons (get state :value) (map 'pair-of (get instruction :operands)))
+                                (pair-of (get instruction :number)))))
+        :member (data-operation :member)
+        :call (fn (state instruction) (call-lowered state instruction false))
+        :make (fn (state instruction)
+                (let ((data (get instruction :data)))
+                  (leading state
+                           instruction
+                           :make
+                           (list (list (get data :name) (get data :keywords))))))
+        :build (fn (state instruction)
+                 (leading state instruction :build (list (get instruction :data))))
+        :markers (data-operation :markers)
+        :record (fn (state instruction)
+                  (leading state instruction :record (list (get instruction :data))))
+        :missing (data-operation :missing)
+        :path (data-operation :path)
+        :define-fn (data-operation :define-fn)
+        :define-macro (data-operation :define-macro)
+        :define-method (data-operation :define-method)
+        :define-const (data-operation :define-const)
+        :defer 'deferred
+        :enter-region 'region-entered
+        :leave-region 'region-left
+        :uncatch 'uncaught
+        :unstick (data-operation :unstick)
+        :reach (data-operation :reach)
+        :stick (bare-operation :stick)
+        :tag (fn (state instruction)
+               (operation state instruction :tag (list (get instruction :data :name))))
+        :thrown (fn (state instruction) (defined state (get instruction :number) '(:rax :rdx)))
+        :caught (fn (state instruction)
+                  (defined state
+                           (get instruction :number)
+                           (if (= (get instruction :data) :error) '(:rax :rdx) '(:rdi :rsi))))
+        :walk (bare-operation :walk)
+        :next (bare-operation :next)
+        :item (bare-operation :item)
+        :retain (fn (state instruction)
+                  (lowered state
+                           (list (cons :retain (pair-of (first (get instruction :operands)))))))
+        :release (fn (state instruction)
+                   (lowered state
+                            (list (cons :release (pair-of (first (get instruction :operands)))))))})
+
+(fn argument-lowered (state instruction)
+  (let ((index (get instruction :data))
+        (number (get instruction :number)))
+    (defined state
+             number
+             (if (get state :shape :more)
+                 (list (at :rbp (+ 16 (* 16 index))) (at :rbp (+ 24 (* 16 index))))
+                 (< index 3)
+                 (nth argument-registers index)
+                 (list (at :rbp (- (* 16 index) 32)) (at :rbp (- (* 16 index) 24)))))))
+
+(fn rest-lowered (state instruction name)
+  (let ((n (get instruction :data))
+        ((place _) (get state :machine :functions name))
+        (state (fresh-registers state 8))
+        ((count first-tag first-payload second-tag second-payload gone rest zero)
+         (get state :value)))
+    (lowered state
+             (append (list (list :mov count (at :rbp (slot-of state :count)))
+                           (list :mov first-tag (at :rbp (+ 16 (* 16 n))))
+                           (list :mov first-payload (at :rbp (+ 24 (* 16 n))))
+                           (list :mov second-tag (at :rbp (+ 32 (* 16 n))))
+                           (list :mov second-payload (at :rbp (+ 40 (* 16 n))))
+                           (list :mov gone (imm (kind-of state :gone)))
+                           (list :cmp count (imm (+ n 1)))
+                           (list :cmov :l first-tag gone)
+                           (list :cmp count (imm (+ n 2)))
+                           (list :cmov :l second-tag gone)
+                           (list :mov rest count)
+                           (list :sub rest (imm (+ n 2)))
+                           (list :mov zero (imm 0))
+                           (list :cmp rest (imm 0))
+                           (list :cmov :l rest zero)
+                           (list :stack -16)
+                           (list :mov (at :rsp 0) rest))
+                     (register-moves (list (list first-tag first-payload)
+                                           (list second-tag second-payload))
+                                     rust-registers)...
+                     (list :lea :r9 (at :rbp (+ 48 (* 16 n))))
+                     (list :mov :rdi :r15)
+                     (list :call-rust place '(:rdi :rsi :rdx :rcx :r8 :r9))
+                     (list :stack 16)
+                     (moved '(:rax :rdx) (pair-of (get instruction :number)))...))))
+
+(fn slot-set (state instruction)
+  (let ((key (slot-key :local (get instruction :data :number)))
+        (offset (slot-of state key))
+        (state (slot-loaded state key false))
+        (state (lowered state (list (cons :release (get state :value)))))
+        (state (lowered state (moved (pair-of (first (get instruction :operands)))
+                                     (list (at :rbp offset) (at :rbp (+ offset 8)))))))
+    (emptied state (get instruction :number))))
+
+(fn member-function (state callee group)
+  (let ((state (fresh-registers state 2))
+        (function (get state :value)))
+    (put (rust-called state
+                      :member
+                      (list (pair-of group) (immediate state :integer (get callee :member)))
+                      function)
+         :value
+         function)))
+
+(fn callee-function (state instruction)
+  (let ((data (get instruction :data))
+        (callee (get data :callee))
+        (operands (get instruction :operands))
+        (kind (type callee)))
+    (if (= kind 'global-callee)
+        (let ((state (global-function state (get callee :name))))
+          (put state :value (list (get state :value) (map 'pair-of operands))))
+        (= kind 'local-callee)
+        (let ((state (member-function state callee (first operands))))
+          (put state :value (list (get state :value) (map 'pair-of (rest operands)))))
+        (let ((state (lowered state (list (cons :release (pair-of (first operands)))))))
+          (with state
+                {:value (list (get state :resolved) (map 'pair-of (rest operands)))
+                 :resolved false})))))
+
+(fn ashly-callee? (data)
+  (let ((callee (get data :callee)))
+    (and (not (get data :spread))
+         (or (not (= (type callee) 'builtin-callee))
+             (and (= (get callee :name) 'call) (= (get callee :spreads) false))))))
+
+(fn call-lowered (state instruction tail)
+  (let ((data (get instruction :data))
+        (callee (get data :callee))
+        (into (pair-of (get instruction :number))))
+    (if (and (get data :spread) (= (type callee) 'builtin-callee))
+        (let ((state (literals state (list (get data :spread)))))
+          (rust-called state
+                       :spread-builtin
+                       (append (list (immediate state
+                                                :integer
+                                                (first (rust-function state (get callee :name))))
+                                     (first (get state :value)))
+                               (map 'pair-of (get instruction :operands))...)
+                       into))
+        (get data :spread)
+        (let ((state (if (= (type callee) 'local-callee)
+                         (member-function state callee (first (get instruction :operands)))
+                         (global-function state (get callee :name))))
+              (function (get state :value))
+              (state (literals state (list (get data :spread))))
+              (arguments (if (= (type callee) 'local-callee)
+                             (rest (get instruction :operands))
+                             (get instruction :operands))))
+          (rust-called state
+                       :spread
+                       (append (list function (first (get state :value)))
+                               (map 'pair-of arguments)...)
+                       into))
+        (ashly-callee? data)
+        (let ((state (callee-function state instruction))
+              (((_ function) values) (get state :value)))
+          (if tail
+              (let (((setup uses) (ashly-call-setup function values)))
+                (put (lowered state setup) :value (list :tail uses (max 0 (- (length values) 3)))))
+              (ashly-called state function values into)))
+        (int? (get callee :spreads))
+        (rust-called state
+                     :append-all
+                     (cons (immediate state :integer (get callee :spreads))
+                           (map 'pair-of (get instruction :operands)))
+                     into)
+        (rust-called state (get callee :name) (map 'pair-of (get instruction :operands)) into))))
+
+(fn record-written (state base offset head kind landing (tag payload))
+  (let ((field (fn (name more) (at base (+ offset (offset-of state name) more)))))
+    (list (list :mov (call field :previous 0) head)
+          (list :mov (call field :kind 0) (imm (get state :machine :records kind)))
+          (list :mov (call field :frame 0) :rbp)
+          (list :mov (call field :stack 0) :rsp)
+          (list :mov (call field :landing 0) landing)
+          (list :mov (call field :value 0) tag)
+          (list :mov (call field :value 8) payload))))
+
+(fn deferred (state instruction)
+  (let ((state (fresh-registers state 1))
+        ((head) (get state :value))
+        (chain (at :r15 (offset-of state :chain)))
+        (pair (pair-of (first (get instruction :operands))))
+        (state (lowered state
+                        (append (list (list :stack (- (record-size state))) (list :mov head chain))
+                                (record-written state :rsp 0 head :defer (imm 0) pair)...
+                                (list :mov chain :rsp)))))
+    (emptied state (get instruction :number))))
+
+(fn region-entered (state instruction)
+  (let ((offset (slot-of state (slot-key :region (get instruction :number))))
+        (state (fresh-registers state 1))
+        ((head) (get state :value))
+        (state (lowered state
+                        (list (list :mov head (at :r15 (offset-of state :chain)))
+                              (list :mov (at :rbp offset) head)
+                              (list :mov (at :rbp (+ offset 8)) :rsp)))))
+    (emptied state (get instruction :number))))
+
+(fn region-left (state instruction)
+  (let (((_ regions) (get state :value)))
+    (emptied (lowered state
+                      (list (list :leave-region (slot-of state
+                                                         (slot-key :region (first regions))))))
+             (get instruction :number))))
+
+(fn uncaught (state instruction)
+  (let ((state (fresh-registers state 4))
+        ((record previous tag payload) (get state :value))
+        (chain (at :r15 (offset-of state :chain)))
+        (state (lowered state
+                        (list (list :mov record chain)
+                              (list :mov previous (at record (offset-of state :previous)))
+                              (list :mov chain previous)
+                              (list :mov tag (at record (offset-of state :value)))
+                              (list :mov payload (at record (+ (offset-of state :value) 8)))
+                              (list :release tag payload)))))
+    (emptied state (get instruction :number))))
+
+(fn entry-lowered (state)
+  (let ((shape (get state :shape))
+        (slots (get state :slots))
+        (state (lowered state (list '(:enter))))
+        (state (if (get shape :more)
+                   (lowered state (list (list :mov (at :rbp (slot-of state :count)) :r10)))
+                   state))
+        (state (if (has-key? slots :self)
+                   (lowered state
+                            (list (list :mov
+                                        (at :rbp (slot-of state :self))
+                                        (imm (kind-of state :function)))
+                                  (list :mov (at :rbp (+ (slot-of state :self) 8)) :rax)))
+                   (let ((state (fresh-registers state 2))
+                         ((tag payload) (get state :value)))
+                     (lowered state
+                              (list (list :mov tag (imm (kind-of state :function)))
+                                    (list :mov payload :rax)
+                                    (list :release tag payload)))))))
+    (lowered state
+             (map (fn ((key offset)) (list :mov (at :rbp offset) (imm (kind-of state :empty))))
+                  (filter (fn ((key _)) (local-slot? key)) (pairs slots))))))
+
+(fn frame-released (state)
+  (reduce (fn (state (key _))
+            (if (or (= key :self) (local-slot? key))
+                (let ((state (slot-loaded state key false)))
+                  (lowered state (list (cons :release (get state :value)))))
+                state))
+          (pairs (get state :slots))
+          state))
+
+(fn phi-copies (state block blocks)
+  (let ((successors (get block :successors))
+        (successor (and (= (length successors) 1) (nth blocks (first successors))))
+        (phis (if successor (get successor :phis) ()))
+        (at (and successor (position (is (get block :number)) (get successor :predecessors))))
+        (state (fresh-registers state (* 2 (length phis))))
+        (temporaries (partition (get state :value) 2)))
+    (lowered state
+             (append (chain (map (fn ((phi pair))
+                                   (moved (pair-of (nth (get phi :operands) at)) pair))
+                                 (zip phis temporaries)))
+                     (chain (map (fn ((phi pair)) (moved pair (pair-of (get phi :number))))
+                                 (zip phis temporaries)))...))))
+
+(fn block-lowered (state block blocks)
+  (let ((number (get block :number))
+        (instructions (get block :instructions))
+        (exit (get block :exit))
+        (op (get exit :op))
+        (last (if (empty? instructions) false (first (reverse instructions))))
+        (tail (and last
+                   (= op :return)
+                   (= (get exit :operands) (list (get last :number)))
+                   (= (get last :op) :call)
+                   (get last :data :tail)
+                   (ashly-callee? (get last :data))))
+        (state (if (= number 0) (entry-lowered state) state))
+        (state (if (has? (get state :landings) number) (lowered state (list '(:landing))) state))
+        (states (states-through instructions (nth (get state :entered) number)))
+        (reads (callee-reads instructions (get state :machine :unbound)))
+        (state (reduce (fn (state (instruction before index))
+                         (let ((state (if (has-key? reads index)
+                                          (callee-read state (get reads index))
+                                          state)))
+                           (if (and tail (= instruction last))
+                               (frame-released state)
+                               (call (get lowerings (get instruction :op))
+                                     (put state :value before)
+                                     instruction))))
+                       (zip instructions states (collect (length instructions)))
+                       state)))
+    (if tail
+        (call-lowered state last true)
+        (exit-lowered state block blocks))))
+
+(fn exit-lowered (state block blocks)
+  (let ((exit (get block :exit))
+        (op (get exit :op))
+        (operands (get exit :operands))
+        (successors (get block :successors)))
+    (if (= op :jump)
+        (put (phi-copies state block blocks) :value (list :jump (first successors)))
+        (= op :branch)
+        (put state
+             :value
+             (list :branch (tag-of (first operands)) (first successors) (nth successors 1)))
+        (= op :switch)
+        (let ((state (literals state (list (get exit :data))))
+              (clauses (first (get state :value)))
+              (state (fresh-registers state 2))
+              (index (get state :value))
+              (state (rust-called state :case (list (pair-of (first operands)) clauses) index)))
+          (put state :value (list :switch (nth index 1) successors)))
+        (= op :return)
+        (let ((state (frame-released state)))
+          (put (lowered state (moved (pair-of (first operands)) '(:rax :rdx))) :value '(:return)))
+        (= op :throw)
+        (let ((state (fresh-registers state 2))
+              (state (rust-called state :throw (map 'pair-of operands) (get state :value))))
+          (put state :value '(:trap)))
+        (let ((record (slot-of state (slot-key :record (get block :number))))
+              (state (fresh-registers state 3))
+              ((head address base) (get state :value))
+              (chain (at :r15 (offset-of state :chain)))
+              (catching (= op :catch))
+              (pair (if catching (pair-of (first operands)) (immediate state :empty 0))))
+          (put (lowered state
+                        (append (list (list :mov head chain)
+                                      (list :lea address (list :label (nth successors 1))))
+                                (record-written state
+                                                :rbp
+                                                record
+                                                head
+                                                (if catching :block :try)
+                                                address
+                                                pair)...
+                                (list :lea base (at :rbp record))
+                                (list :mov chain base)))
+               :value
+               (list :protect (first successors) (nth successors 1)))))))
+
+(record allocated-function shape blocks constants nested frame assignment origins)
+
+(record register-file allocatable clobbering entered returned frame)
+
+(const x86-64
+       (register-file :allocatable '(:rax :rcx :rdx :rbx :rsi :rdi :r8 :r9 :r10 :r12 :r13 :r14)
+                      :clobbering #{:call-rust :call-ashly :landing :leave-region :binding}
+                      :entered (append '(:rax :r10) (chain argument-registers)...)
+                      :returned '(:rax :rdx)
+                      :frame :rbp))
+
+(fn allocated-form (lowered file)
+  (let ((registers (get file :allocatable))
+        (blocks (get lowered :blocks))
+        (frame (get lowered :frame))
+        (next (get lowered :next))
+        (origins {})
+        (slots {})
+        (spills #{})
+        (assignment false))
+    (until assignment
+      (let ((live (machine-live blocks file))
+            (fresh-spills (if (empty? spills) (crossing blocks live file) spills)))
+        (for (spilled (difference fresh-spills (set-of (keys slots)...)))
+          (set frame (+ frame 8)
+               slots (put slots spilled (- frame))))
+        (let (((rewritten after named)
+               (spill-rewritten blocks fresh-spills slots next origins file)))
+          (set blocks rewritten
+               next after
+               origins named
+               spills #{})
+          (let ((live (machine-live blocks file))
+                ((graph affinity vregs) (interference blocks live file))
+                ((colors failed) (colored vregs graph affinity registers)))
+            (if (empty? failed)
+                (set assignment colors)
+                (set spills (set-of (map (fn (vreg) (victim vreg graph origins)) failed)...)))))))
+    (allocated-function :shape (get lowered :shape)
+                        :blocks blocks
+                        :constants (get lowered :constants)
+                        :nested (get lowered :nested)
+                        :frame (* 16 (div (+ frame 15) 16))
+                        :assignment assignment
+                        :origins origins)))
+
+(fn victim (vreg graph origins)
+  (if (has-key? origins vreg)
+      (let ((others (filter (fn (other) (and (int? other) (not (has-key? origins other))))
+                            (collect (get graph vreg)))))
+        (if (empty? others)
+            (error (format "no register is left for v%d" vreg))
+            (first (sort others :by (fn (other) (- (length (get graph other))))))))
+      vreg))
+
+(fn operand-registers (operand)
+  (if (or (int? operand) (keyword? operand))
+      (list operand)
+      (and (list? operand) (= (first operand) :mem))
+      (filter (fn (part) (or (int? part) (keyword? part)))
+              (list (nth operand 1) (if (> (length operand) 3) (nth operand 3) false)))
+      ()))
+
+(fn effects (instruction file)
+  (let ((op (first instruction))
+        (registers (get file :allocatable))
+        ((defined used)
+         (if (= op :mov)
+             (let (((_ into from) instruction))
+               (if (or (int? into) (keyword? into))
+                   (list (list into) (operand-registers from))
+                   (list () (append (operand-registers into) (operand-registers from)...))))
+             (= op :lea)
+             (list (list (nth instruction 1)) (operand-registers (nth instruction 2)))
+             (= op :cmp)
+             (list ()
+                   (append (operand-registers (nth instruction 1))
+                           (operand-registers (nth instruction 2))...))
+             (= op :cmov)
+             (list (list (nth instruction 2))
+                   (cons (nth instruction 2) (operand-registers (nth instruction 3))))
+             (= op :sub)
+             (list (list (nth instruction 1))
+                   (cons (nth instruction 1) (operand-registers (nth instruction 2))))
+             (has? '(:call-rust :call-ashly) op)
+             (list registers (first (reverse instruction)))
+             (has? '(:retain :release) op)
+             (list () (rest instruction))
+             (= op :enter)
+             (list (get file :entered) ())
+             (has? '(:landing :leave-region :binding) op)
+             (list registers ())
+             (list () ()))))
+    (list (tracked defined registers) (tracked used registers))))
+
+(fn tracked (named registers)
+  (filter (fn (register) (or (int? register) (has? registers register))) named))
+
+(fn exit-uses (exit file)
+  (let ((op (first exit)))
+    (tracked (if (has? '(:branch :switch) op)
+                 (list (nth exit 1))
+                 (= op :return)
+                 (get file :returned)
+                 (= op :tail)
+                 (nth exit 1)
+                 ())
+             (get file :allocatable))))
+
+(fn exit-successors (exit)
+  (let ((op (first exit)))
+    (if (= op :jump)
+        (list (nth exit 1))
+        (= op :branch)
+        (list (nth exit 2) (nth exit 3))
+        (= op :switch)
+        (nth exit 2)
+        (= op :protect)
+        (list (nth exit 1) (nth exit 2))
+        ())))
+
+(fn live-out (block live)
+  (reduce (fn (all successor) (union all (nth live successor)))
+          (exit-successors (get block :exit))
+          #{}))
+
+(fn machine-live (blocks file)
+  (let ((live (fill :any (length blocks) :with #{}))
+        (changed true))
+    (while changed
+      (set changed false)
+      (for (block (reverse (collect blocks)))
+        (let ((now (union (live-out block live)
+                          (set-of (exit-uses (get block :exit) file)...))))
+          (for (instruction (reverse (get block :instructions)))
+            (let (((defined used) (effects instruction file)))
+              (set now (union (difference now (set-of defined...)) (set-of used...)))))
+          (if (= now (nth live (get block :number)))
+              ()
+              (set live (put live (get block :number) now)
+                   changed true)))))
+    live))
+
+(fn crossing (blocks live file)
+  (let ((crossed #{}))
+    (for (block blocks)
+      (let ((now (union (live-out block live) (set-of (exit-uses (get block :exit) file)...))))
+        (for (instruction (reverse (get block :instructions)))
+          (let (((defined used) (effects instruction file)))
+            (if (has? (get file :clobbering) (first instruction))
+                (set crossed (union crossed
+                                    (set-of (filter 'int?
+                                                    (difference now (set-of defined...)))...)))
+                ())
+            (set now (union (difference now (set-of defined...)) (set-of used...)))))))
+    crossed))
+
+(fn spill-rewritten (blocks spills slots next origins file)
+  (let ((origin (fn (vreg) (if (has-key? origins vreg) (get origins vreg) vreg)))
+        (rewrite (fn (instruction (defined used))
+                   (let ((touched (filter (fn (vreg) (has? spills vreg))
+                                          (distinct (append defined used...))))
+                         (names (table (chain (map (fn (vreg)
+                                                     (set next (+ next 1))
+                                                     (list vreg (- next 1)))
+                                                   touched))...)))
+                     (for (vreg touched)
+                       (set origins (put origins (get names vreg) (call origin vreg))))
+                     (append (map (fn (vreg)
+                                    (list :mov
+                                          (get names vreg)
+                                          (list :mem
+                                                (get file :frame)
+                                                (get slots (call origin vreg)))))
+                                  (filter (fn (vreg) (has? used vreg)) touched))
+                             (instruction-renamed instruction names)
+                             (map (fn (vreg)
+                                    (list :mov
+                                          (list :mem
+                                                (get file :frame)
+                                                (get slots (call origin vreg)))
+                                          (get names vreg)))
+                                  (filter (fn (vreg) (has? defined vreg)) touched))...))))
+        (rewritten (map (fn (block)
+                          (let ((instructions (chain (map (fn (instruction)
+                                                            (call rewrite
+                                                                  instruction
+                                                                  (effects instruction file)))
+                                                          (get block :instructions))))
+                                (exit (get block :exit))
+                                (loads (call rewrite exit (list () (exit-uses exit file)))))
+                            (with block
+                                  {:instructions (append instructions
+                                                         (take loads (- (length loads) 1))...)
+                                   :exit (first (reverse loads))})))
+                        blocks)))
+    (list (collect rewritten :as (vector :any)) next origins)))
+
+(fn interference (blocks live file)
+  (let ((graph {})
+        (affinity {})
+        (vregs #{})
+        (link (fn (from to)
+                (if (int? from)
+                    (set graph (put graph
+                                    from
+                                    (append (if (has-key? graph from) (get graph from) #{}) to)))
+                    ()))))
+    (for (block blocks)
+      (let ((now (union (live-out block live) (set-of (exit-uses (get block :exit) file)...))))
+        (set vregs (union vregs (set-of (filter 'int? (exit-uses (get block :exit) file))...)))
+        (for (instruction (reverse (get block :instructions)))
+          (let (((defined used) (effects instruction file))
+                (copied (and (= (first instruction) :mov)
+                             (= (length defined) 1)
+                             (= (length used) 1)
+                             (or (int? (nth instruction 2)) (keyword? (nth instruction 2)))
+                             (first used)))
+                (against (if copied (without now copied) now)))
+            (if copied
+                (for ((from to) (list (list (first defined) copied) (list copied (first defined))))
+                  (if (int? from)
+                      (set affinity (put affinity
+                                         from
+                                         (cons to
+                                               (if (has-key? affinity from)
+                                                   (get affinity from)
+                                                   ()))))
+                      ()))
+                ())
+            (for (register defined)
+              (for (other against)
+                (if (= register other)
+                    ()
+                    (begin
+                      (call link register other)
+                      (call link other register)))))
+            (set vregs (union vregs (set-of (filter 'int? (append defined used...))...))
+                 now (union (difference now (set-of defined...)) (set-of used...)))))))
+    (list graph affinity (sort (collect vregs)))))
+
+(fn colored (vregs graph affinity registers)
+  (let ((colors {})
+        (failed ()))
+    (for (vreg vregs)
+      (let ((color-of (fn (other)
+                        (if (keyword? other)
+                            other
+                            (if (has-key? colors other) (get colors other) false))))
+            (taken (set-of (filter 'identity
+                                   (map color-of
+                                        (if (has-key? graph vreg) (get graph vreg) #{})))...))
+            (free (fn (color) (and color (not (has? taken color)))))
+            (preferred (filter free
+                               (map color-of (if (has-key? affinity vreg) (get affinity vreg) ()))))
+            (choice (if (empty? preferred) (find free registers) (first preferred))))
+        (if choice
+            (set colors (put colors vreg choice))
+            (set failed (cons vreg failed)))))
+    (list colors failed)))
+
+(const register-numbers
+       {:rax 0
+        :rcx 1
+        :rdx 2
+        :rbx 3
+        :rsp 4
+        :rbp 5
+        :rsi 6
+        :rdi 7
+        :r8 8
+        :r9 9
+        :r10 10
+        :r11 11
+        :r12 12
+        :r13 13
+        :r14 14
+        :r15 15})
+
+(const conditions {:ae 3 :e 4 :ne 5 :l 12})
+
+(const saved '(:rax :rcx :rdx :rsi :rdi :r8 :r9 :r10))
+
+(fn instruction-renamed (instruction names)
+  (let ((op (first instruction))
+        (operand (fn (operand) (operand-renamed operand names))))
+    (if (has? '(:mov :lea :cmp :sub :retain :release) op)
+        (cons op (map operand (rest instruction)))
+        (= op :cmov)
+        (list op
+              (nth instruction 1)
+              (call operand (nth instruction 2))
+              (call operand (nth instruction 3)))
+        (has? '(:branch :switch) op)
+        (put-nth instruction 1 (call operand (nth instruction 1)))
+        instruction)))
+
+(fn operand-renamed (operand names)
+  (if (int? operand)
+      (if (has-key? names operand) (get names operand) operand)
+      (and (list? operand) (= (first operand) :mem))
+      (let ((based (put-nth operand 1 (operand-renamed (nth operand 1) names))))
+        (if (> (length operand) 3) (put-nth based 3 (operand-renamed (nth operand 3) names)) based))
+      operand))
+
+(fn little (n count :unsigned false)
+  (let ((bits (* 8 count))
+        (n (if (if unsigned (<= 0 n (- (pow 2 bits) 1)) (fits? n bits))
+               (mod n (pow 2 bits))
+               (error (string n
+                              " does not fit in "
+                              bits
+                              (if unsigned " unsigned" " signed")
+                              " bits"))))
+        (made ()))
+    (for (_ count)
+      (set made (cons (mod n 256) made)
+           n (div n 256)))
+    (reverse made)))
+
+(fn fits? (n bits)
+  (let ((half (pow 2 (- bits 1))))
+    (<= (- half) n (- half 1))))
+
+(fn register-number (register)
+  (get register-numbers register))
+
+(fn rm-parts (reg rm)
+  (let ((field (* 8 (mod reg 8))))
+    (if (keyword? rm)
+        (let ((number (register-number rm)))
+          (list (div reg 8) 0 (div number 8) (list (+ 192 field (mod number 8)))))
+        (not (= (first rm) :mem))
+        (list (div reg 8)
+              0
+              0
+              (list (+ 5 field) (list :rel (if (= (first rm) :label) (block-label (nth rm 1)) rm))))
+        (let ((base (register-number (nth rm 1)))
+              (disp (nth rm 2))
+              (index (if (> (length rm) 3) (register-number (nth rm 3)) false))
+              (low (mod base 8))
+              (mode (if (and (= disp 0) (not (= low 5))) 0 (fits? disp 8) 1 2))
+              (sib (if index
+                       (list (+ (* 64 (position (is (nth rm 4)) '(1 2 4 8)))
+                                (* 8 (mod index 8))
+                                low))
+                       (= low 4)
+                       '(36)
+                       ())))
+          (list (div reg 8)
+                (if index (div index 8) 0)
+                (div base 8)
+                (append (list (+ (* 64 mode) field (if (empty? sib) low 4)))
+                        sib...
+                        (if (= mode 0) () (= mode 1) (little disp 1) (little disp 4))...))))))
+
+(fn encoded (w opcode reg rm more :force false)
+  (let (((r x b tail) (rm-parts (if (keyword? reg) (register-number reg) reg) rm))
+        (rex (+ (* 8 w) (* 4 r) (* 2 x) b)))
+    (append (if (or force (> rex 0)) (list (+ 64 rex)) ()) opcode... tail... more...)))
+
+(fn immediate? (operand)
+  (and (list? operand) (= (first operand) :imm)))
+
+(fn mov-encoded (into from)
+  (if (and (keyword? into) (keyword? from))
+      (if (= into from) () (encoded 1 '(137) from into ()))
+      (and (keyword? into) (immediate? from))
+      (let ((n (nth from 1))
+            (number (register-number into)))
+        (if (<= 0 n 4294967295)
+            (append (if (> number 7) '(65) ())
+                    (+ 184 (mod number 8))
+                    (little n 4 :unsigned true)...)
+            (fits? n 32)
+            (encoded 1 '(199) 0 into (little n 4))
+            (append (list (+ 72 (div number 8)) (+ 184 (mod number 8))) (little n 8)...)))
+      (keyword? into)
+      (encoded 1 '(139) into from ())
+      (immediate? from)
+      (encoded 1 '(199) 0 into (little (nth from 1) 4))
+      (encoded 1 '(137) from into ())))
+
+(fn arithmetic-encoded (digit operand n w)
+  (if (fits? n 8)
+      (encoded w '(131) digit operand (little n 1))
+      (encoded w '(129) digit operand (little n 4))))
+
+(fn compare-encoded (left right)
+  (if (immediate? right)
+      (arithmetic-encoded 7 left (nth right 1) 1)
+      (keyword? right)
+      (encoded 1 '(57) right left ())
+      (encoded 1 '(59) left right ())))
+
+(fn pushed (register)
+  (let ((number (register-number register)))
+    (append (if (> number 7) '(65) ()) (+ 80 (mod number 8)))))
+
+(fn popped (register)
+  (let ((number (register-number register)))
+    (append (if (> number 7) '(65) ()) (+ 88 (mod number 8)))))
+
+(fn moved-if (condition into from)
+  (encoded 1 (list 15 (+ 64 (get conditions condition))) into from ()))
+
+(fn entry-reached (machine digit)
+  (encoded 0 '(255) digit (list :mem :rax (get machine :offsets :entry)) ()))
+
+(fn jumped-to (label)
+  (list 233 (list :rel label)))
+
+(fn branched-to (condition label)
+  (list 15 (+ 128 (get conditions condition)) (list :rel label)))
+
+(fn mark (where index)
+  (string "m" (join where :separator ".") "." index))
+
+(fn block-label (number)
+  (string "b" number))
+
+(fn kinds-mask (machine named)
+  (reduce (fn (mask kind) (+ mask (pow 2 (get machine :kinds kind)))) named 0))
+
+(fn counted-mask (machine)
+  (kinds-mask machine
+              (difference (set-of (keys (get machine :kinds))...)
+                          (set-of (get machine :plain)...))))
+
+(fn place-of (machine name)
+  (first (get machine :functions name)))
+
+(fn rust-call (place)
+  (encoded 0 '(255) 2 (list :mem :r15 (* 8 place)) ()))
+
+(fn rust-stub (machine name pair back)
+  (let (((tag payload) pair)
+        (source (fn (register)
+                  (let ((at (position (is register) saved)))
+                    (if at (list :mem :rsp (* 8 (- 7 at))) register)))))
+    (append (map 'pushed saved)
+            (list (mov-encoded :rsi (call source tag))
+                  (mov-encoded :rdx (call source payload))
+                  (mov-encoded :rdi :r15)
+                  (rust-call (place-of machine name)))...
+            (map 'popped (reverse saved))...
+            (jumped-to back))))
+
+(fn retained-items (machine tag payload where)
+  (let ((offsets (get machine :offsets))
+        ((done counting slow) (map (partial mark where) 3))
+        (count (list :mem payload (get offsets :count))))
+    (list (list (mov-encoded :r11 (imm (counted-mask machine)))
+                (encoded 1 '(15 163) tag :r11 ())
+                (branched-to :ae done)
+                (mov-encoded :r11 (imm (kinds-mask machine (get machine :stamped))))
+                (encoded 1 '(15 163) tag :r11 ())
+                (branched-to :ae counting)
+                (mov-encoded :r11 tag)
+                (encoded 1 '(193) 5 :r11 '(32))
+                (encoded 0 '(59) :r11 (list :mem payload (get offsets :generation)) ())
+                (branched-to :ne slow)
+                (list :define counting)
+                (encoded 0 '(131) 0 count '(1))
+                (encoded 0 '(131) 3 count '(0))
+                (list :define done))
+          (cons (list :define slow) (rust-stub machine :retain (list tag payload) done)))))
+
+(fn released-items (machine tag payload where)
+  (let (((done slow) (map (partial mark where) 2))
+        (count (list :mem payload (get machine :offsets :count))))
+    (list (list (mov-encoded :r11 (imm (counted-mask machine)))
+                (encoded 1 '(15 163) tag :r11 ())
+                (branched-to :ae done)
+                (encoded 0 '(139) :r11 count ())
+                (encoded 0 '(131) 7 :r11 '(1))
+                (branched-to :e slow)
+                (encoded 0 '(131) 7 :r11 '(255))
+                (branched-to :e done)
+                (encoded 0 '(255) 1 count ())
+                (list :define done))
+          (cons (list :define slow) (rust-stub machine :release (list tag payload) done)))))
+
+(fn bound-items (machine index where)
+  (let (((again empty) (map (partial mark where) 2)))
+    (list (list (list :define again)
+                (mov-encoded :rax (list :constant index 0))
+                (mov-encoded :rax (list :mem :rax 0))
+                (compare-encoded :rax (imm 0))
+                (branched-to :e empty))
+          (list (list :define empty)
+                (mov-encoded :rsi (imm (get machine :kinds :integer)))
+                (mov-encoded :rdx (list :constant index 8))
+                (mov-encoded :rdi :r15)
+                (rust-call (place-of machine :undefined-call))
+                (jumped-to again)))))
+
+(fn arguments-stacked ()
+  (append (list (popped :r11)) (map 'pushed '(:r9 :r8 :rcx :rdx :rsi :rdi :r11))...))
+
+(fn entered-items (function machine where)
+  (let ((shape (get function :shape))
+        (frame (get function :frame))
+        (more (get shape :more))
+        (wrong (mark where 0))
+        (framed (list (pushed :rbp) (mov-encoded :rbp :rsp)))
+        (opened (if (> frame 0) (list (arithmetic-encoded 5 :rsp frame 1)) ()))
+        (checked (list (arithmetic-encoded 7 :r10 (get shape :required) 1)
+                       (branched-to (if more :l :ne) wrong))))
+    (list (if more
+              (append (arguments-stacked) framed... opened... checked...)
+              (append checked framed... opened...))
+          (append (list (list :define wrong))
+                  (if more () (append (arguments-stacked) framed...))...
+                  (list (arithmetic-encoded 5 :rsp 16 1)
+                        (mov-encoded (list :mem :rsp 0) :r10)
+                        (encoded 1 '(141) :r9 (list :mem :rbp 16) ())
+                        (mov-encoded :rsi (imm (get machine :kinds :function)))
+                        (mov-encoded :rdx :rax)
+                        (mov-encoded :rcx (imm (get machine :kinds :integer)))
+                        (mov-encoded :r8 :r10)
+                        (mov-encoded :rdi :r15)
+                        (rust-call (place-of machine :wrong-count))
+                        '(15 11))...))))
+
+(fn region-left-items (machine offset where)
+  (let ((offsets (get machine :offsets))
+        ((again done) (map (partial mark where) 2))
+        (chain (list :mem :r15 (get offsets :chain)))
+        ((items cold) (released-items machine :rax :rdx (append where 1))))
+    (list (append (list (list :define again)
+                        (mov-encoded :rax chain)
+                        (compare-encoded :rax (list :mem :rbp offset))
+                        (branched-to :e done)
+                        (mov-encoded :rcx (list :mem :rax (get offsets :previous)))
+                        (mov-encoded chain :rcx)
+                        (mov-encoded :rax (list :mem :rax (+ (get offsets :value) 8)))
+                        (mov-encoded :r10 (imm 0))
+                        (entry-reached machine 2))
+                  items...
+                  (jumped-to again)
+                  (list :define done)
+                  (mov-encoded :rsp (list :mem :rbp (+ offset 8))))
+          cold)))
+
+(fn top-items (function into scratch)
+  (let ((shape (get function :shape)))
+    (if (get shape :more)
+        (list (mov-encoded scratch (list :mem :rbp (get shape :slots :count)))
+              (mov-encoded into (imm 3))
+              (compare-encoded scratch into)
+              (moved-if :l scratch into)
+              (encoded 1 '(193) 4 scratch '(4))
+              (encoded 1 '(141) into (list :mem :rbp 16 scratch 1) ()))
+        (list (encoded 1
+                       '(141)
+                       into
+                       (list :mem :rbp (+ 16 (* 16 (max 0 (- (get shape :required) 3)))))
+                       ())))))
+
+(fn returned-items (function)
+  (let ((shape (get function :shape)))
+    (if (get shape :more)
+        (append (top-items function :rsi :rcx)
+                (mov-encoded :r11 (list :mem :rbp 8))
+                (mov-encoded :rbp (list :mem :rbp 0))
+                (encoded 1 '(141) :rsp (list :mem :rsi -8) ())
+                (mov-encoded (list :mem :rsp 0) :r11)
+                '(195))
+        (let ((popping (* 16 (max 0 (- (get shape :required) 3)))))
+          (list (mov-encoded :rsp :rbp)
+                (popped :rbp)
+                (if (= popping 0) '(195) (cons 194 (little popping 2 :unsigned true))))))))
+
+(fn tail-items (function machine staged)
+  (append (list (mov-encoded :r11 (list :mem :rbp 8))
+                (mov-encoded :rbx (list :mem :rbp 0)))
+          (top-items function :r12 :r13)...
+          (chain (map (fn (index)
+                        (chain (map (fn (half)
+                                      (list (mov-encoded :r13
+                                                         (list :mem :rsp (+ (* 16 index) half)))
+                                            (mov-encoded (list :mem
+                                                               :r12
+                                                               (+ (* 16 (- index staged)) half))
+                                                         :r13)))
+                                    '(0 8))))
+                      (reverse (collect staged))))...
+          (encoded 1 '(141) :rsp (list :mem :r12 (- -8 (* 16 staged))) ())
+          (mov-encoded (list :mem :rsp 0) :r11)
+          (mov-encoded :rbp :rbx)
+          (entry-reached machine 4)))
+
+(fn instruction-items (instruction function machine where)
+  (let ((op (first instruction)))
+    (if (= op :mov)
+        (list (list (mov-encoded (nth instruction 1) (nth instruction 2))) ())
+        (= op :lea)
+        (list (list (encoded 1 '(141) (nth instruction 1) (nth instruction 2) ())) ())
+        (= op :cmp)
+        (list (list (compare-encoded (nth instruction 1) (nth instruction 2))) ())
+        (= op :cmov)
+        (list (list (moved-if (nth instruction 1) (nth instruction 2) (nth instruction 3))) ())
+        (= op :sub)
+        (list (list (arithmetic-encoded 5 (nth instruction 1) (nth (nth instruction 2) 1) 1)) ())
+        (= op :stack)
+        (let ((n (nth instruction 1)))
+          (list (list (if (< n 0)
+                          (arithmetic-encoded 5 :rsp (- n) 1)
+                          (arithmetic-encoded 0 :rsp n 1)))
+                ()))
+        (= op :call-rust)
+        (list (list (rust-call (nth instruction 1))) ())
+        (= op :call-ashly)
+        (list (list (entry-reached machine 2)) ())
+        (= op :retain)
+        (retained-items machine (nth instruction 1) (nth instruction 2) where)
+        (= op :release)
+        (released-items machine (nth instruction 1) (nth instruction 2) where)
+        (= op :binding)
+        (bound-items machine (nth instruction 1) where)
+        (= op :enter)
+        (entered-items function machine where)
+        (= op :leave-region)
+        (region-left-items machine (nth instruction 1) where)
+        (list () ()))))
+
+(fn exit-items (exit function machine next)
+  (let ((op (first exit))
+        (onward (fn (number) (if (= number next) () (list (jumped-to (block-label number)))))))
+    (if (= op :jump)
+        (call onward (nth exit 1))
+        (= op :branch)
+        (let (((_ tag then else) exit)
+              (test (encoded 0
+                             '(128)
+                             7
+                             tag
+                             (little (get machine :kinds :false) 1 :unsigned true)
+                             :force (<= 4 (register-number tag) 7))))
+          (if (= else next)
+              (list test (branched-to :ne (block-label then)))
+              (append (list test (branched-to :e (block-label else))) (call onward then)...)))
+        (= op :switch)
+        (let (((_ index targets) exit))
+          (append (chain (map (fn ((at target))
+                                (list (compare-encoded index (imm at))
+                                      (branched-to :e (block-label target))))
+                              (zip (collect (- (length targets) 1)) targets)))
+                  (call onward (first (reverse targets)))...))
+        (= op :return)
+        (returned-items function)
+        (= op :tail)
+        (tail-items function machine (nth exit 2))
+        (= op :trap)
+        '((15 11))
+        (call onward (nth exit 1)))))
+
+(fn encoded-form (function machine)
+  (let ((blocks (collect (get function :blocks)))
+        (assignment (get function :assignment))
+        (items ())
+        (cold ()))
+    (for ((block next)
+          (zip blocks (append (map (fn (block) (get block :number)) (rest blocks)) false)))
+      (let ((number (get block :number)))
+        (set items (cons (list :define (block-label number)) items))
+        (for ((instruction position)
+              (zip (get block :instructions) (collect (length (get block :instructions)))))
+          (let (((made aside) (instruction-items (instruction-renamed instruction assignment)
+                                                 function
+                                                 machine
+                                                 (list number position))))
+            (set items (append (reverse made) items...)
+                 cold (append (reverse aside) cold...))))
+        (set items (append (reverse (exit-items (instruction-renamed (get block :exit) assignment)
+                                                function
+                                                machine
+                                                next))
+                           items...))))
+    (code-object :code (machine-bytes (reverse (append cold items...)))
+                 :constants (get function :constants)
+                 :nested (get function :nested))))
+
+(fn machine-bytes (all)
+  (let ((items (remove 'empty? all))
+        (addresses {})
+        (at 0)
+        (sizes (map (fn (item)
+                      (if (= (first item) :define)
+                          0
+                          (reduce (fn (size part) (+ size (if (int? part) 1 4))) item 0)))
+                    items)))
+    (for ((item size) (zip items sizes))
+      (if (= (first item) :define)
+          (set addresses (put addresses (nth item 1) at))
+          (set at (+ at size))))
+    (let ((table (* 16 (div (+ at 15) 16)))
+          (bytes ())
+          (here 0))
+      (for ((item size) (zip items sizes))
+        (if (= (first item) :define)
+            ()
+            (let ((end (+ here size)))
+              (for (part item)
+                (if (int? part)
+                    (set bytes (cons part bytes))
+                    (let ((target (nth part 1))
+                          (address (if (string? target)
+                                       (get addresses target)
+                                       (+ table (* 16 (nth target 1)) (nth target 2)))))
+                      (set bytes (append (reverse (little (- address end) 4)) bytes...)))))
+              (set here end))))
+      (collect (reverse bytes) :as (vector :uint8)))))

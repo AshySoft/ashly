@@ -21,7 +21,7 @@ const SHARED: &str = "(let ((x 1))
   (flet ((f (y) (block b (if y (return b x) x))))
     (list (f x) (fn f))))";
 
-fn analyzed(interpreter: &mut Interpreter, text: &str, sticker: Option<usize>) -> Box<Node> {
+pub(super) fn analyzed(interpreter: &mut Interpreter, text: &str, sticker: Option<usize>) -> Box<Node> {
     stuck(interpreter, text, sticker.map(|sticker| (sticker, 0)))
 }
 
@@ -53,7 +53,7 @@ fn shown_in_compiler(interpreter: &Interpreter, read: Result<Value, crate::Error
     read.map_or_else(|error| error.to_string(), |value| value.to_string())
 }
 
-fn read_in(interpreter: &mut Interpreter, text: &str) -> String {
+pub(super) fn read_in(interpreter: &mut Interpreter, text: &str) -> String {
     let node = analyzed(interpreter, text, None);
     let read = interpreter.read_analysis(&node);
     shown_in_compiler(interpreter, read)
@@ -507,13 +507,13 @@ const BREAKING: &str = "(fn instruction-put (ssa block index key value)
   (let ((instructions (get ssa :blocks block :instructions)))
     (put ssa :blocks block :instructions (put-nth instructions index (put (nth instructions index) key value)))))";
 
-fn checking() -> Interpreter {
+pub(super) fn checking() -> Interpreter {
     let mut interpreter = interpreter();
     assert_eq!(shown(interpreter.load(CHECKER)), "nested");
     interpreter
 }
 
-fn called(interpreter: &mut Interpreter, name: &str, arguments: &[&Value]) -> Result<Value, crate::Error> {
+pub(super) fn called(interpreter: &mut Interpreter, name: &str, arguments: &[&Value]) -> Result<Value, crate::Error> {
     let name = interpreter.symbols.intern(home(ANONYMOUS), name);
     let function = interpreter.function(&name).unwrap();
     interpreter.expand_with(&function, arguments, Position::start(ANONYMOUS))
@@ -527,7 +527,7 @@ fn checked(interpreter: &mut Interpreter, node: &Node) -> Value {
     ssa
 }
 
-fn text_of(interpreter: &mut Interpreter, function: &Value) -> String {
+pub(super) fn text_of(interpreter: &mut Interpreter, function: &Value) -> String {
     called(interpreter, "ssa-text", &[function]).unwrap().as_text().unwrap().to_owned()
 }
 
@@ -806,42 +806,53 @@ fn the_compilers_run_builds_the_deepest_analysis_into_ssa() {
     assert_eq!(ssa(&deep, &[]).matches(" list").count(), 1_000);
 }
 
-#[test]
-fn every_function_of_core_and_the_standard_modules_builds_into_ssa_the_checker_passes() {
-    let mut interpreter = checking();
+pub(super) fn every_module(interpreter: &mut Interpreter) -> Vec<&'static str> {
     let standard: Vec<&str> = BUILTIN_MODULES.into_iter().filter(|module| core_text(module).is_some()).collect();
     let required: Vec<String> =
         standard.iter().map(|module| format!("(require ({}))", module.replace('/', " "))).collect();
     shown(interpreter.load(&required.concat()));
-    read_in(&mut interpreter, "1");
+    read_in(interpreter, "1");
     interpreter.ready_all();
-    for module in [CORE].into_iter().chain(standard).chain([TLS, modules::COMPILER]) {
-        let source =
-            u32::try_from(interpreter.modules.iter().position(|known| *known.name == *module).unwrap()).unwrap();
-        let mut reader = Reader::new(core_text(module).unwrap(), source);
+    [CORE].into_iter().chain(standard).chain([TLS, modules::COMPILER]).collect()
+}
+
+pub(super) fn each_form_of(
+    interpreter: &mut Interpreter,
+    module: &str,
+    mut each: impl FnMut(&mut Interpreter, Position, &Node),
+) {
+    let source = u32::try_from(interpreter.modules.iter().position(|known| *known.name == *module).unwrap()).unwrap();
+    let mut reader = Reader::new(core_text(module).unwrap(), source);
+    loop {
+        interpreter.begin();
+        let Some((at, form)) = ({
+            let _viewing = Viewing::new(Some(interpreter.view(source)));
+            reader.form(&mut interpreter.symbols, &interpreter.modules).unwrap()
+        }) else {
+            break;
+        };
+        if let Value::Cons(cell) = &form
+            && let Value::Symbol(head) = &cell.first
+            && ["require", "export", "shadow"].contains(&head.name())
+        {
+            continue;
+        }
+        let node = Analyzer::new(interpreter, source, 0).analysis(&form, at).unwrap();
+        each(interpreter, at, &node);
+    }
+}
+
+#[test]
+fn every_function_of_core_and_the_standard_modules_builds_into_ssa_the_checker_passes() {
+    let mut interpreter = checking();
+    for module in every_module(&mut interpreter) {
         let mut built = 0;
-        loop {
-            interpreter.begin();
-            let Some((at, form)) = ({
-                let _viewing = Viewing::new(Some(interpreter.view(source)));
-                reader.form(&mut interpreter.symbols, &interpreter.modules).unwrap()
-            }) else {
-                break;
-            };
-            if let Value::Cons(cell) = &form
-                && let Value::Symbol(head) = &cell.first
-                && ["require", "export", "shadow"].contains(&head.name())
-            {
-                continue;
-            }
-            let node = Analyzer::new(&mut interpreter, source, 0).analysis(&form, at).unwrap();
-            if let Err(error) =
-                interpreter.ssa_form(&node).and_then(|ssa| called(&mut interpreter, "check-ssa", &[&ssa]))
-            {
+        each_form_of(&mut interpreter, module, |interpreter, at, node| {
+            if let Err(error) = interpreter.ssa_form(node).and_then(|ssa| called(interpreter, "check-ssa", &[&ssa])) {
                 panic!("{module} at {at}: {error}");
             }
             built += 1;
-        }
+        });
         assert!(built > 0, "{module}");
     }
 }

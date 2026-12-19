@@ -273,7 +273,10 @@
 (fn instruction-text (instruction)
   (let ((op (get instruction :op))
         (data (get instruction :data)))
-    (join (append (list (value-text (get instruction :number)) "=" (string op))
+    (join (append (if (get instruction :number)
+                      (list (value-text (get instruction :number)) "=")
+                      ())
+                  (string op)
                   (map 'value-text (get instruction :operands))...
                   (if (has? '(:constant :argument :element :captured :member :entry :passed?
                                         :passed)

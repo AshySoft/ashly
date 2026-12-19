@@ -75,6 +75,8 @@ struct Header {
 
 const _: () = assert!(size_of::<Header>() == 8 && offset_of!(Header, flags) == 1 && offset_of!(Header, count) == 4);
 
+pub(crate) const COUNT: usize = offset_of!(Header, count);
+
 #[repr(transparent)]
 pub(crate) struct Counted<T: Heap> {
     object: NonNull<Header>,
@@ -179,7 +181,7 @@ impl<T: Heap> Counted<T> {
     const HAS_PARTS: bool = size_of::<T::Part>() != 0;
     const COUNTS_PARTS: bool = Self::HAS_PARTS && !T::ONE_PART;
     const BYTES_COUNT: usize = 8 + 4 * Self::COUNTS_PARTS as usize;
-    const BODY: usize = (Self::BYTES_COUNT + 4 * T::BYTES as usize).next_multiple_of(align_of::<T>());
+    pub(crate) const BODY: usize = (Self::BYTES_COUNT + 4 * T::BYTES as usize).next_multiple_of(align_of::<T>());
     const PARTS: usize = (Self::BODY + size_of::<T>()).next_multiple_of(align_of::<T::Part>());
 
     fn shape(parts: usize, bytes: usize) -> Layout {
@@ -907,7 +909,9 @@ mod tests {
     use crate::error::Position;
     use crate::net::Handle;
     use crate::numbers::{self, Big};
+    use crate::optimizing::{KINDS, PLAIN, STAMPED};
     use crate::readers::Reader;
+    use crate::stepping;
     use crate::tests::interpreter;
     use crate::value::{Cons, Function, Symbol, Value};
 
@@ -1139,6 +1143,30 @@ mod tests {
         let index = std::ptr::with_exposed_provenance::<u8>(word(&string, 48));
         let [count, marked, first, second] = [16, 24, 32, 40].map(|at| unsafe { index.add(at).cast::<usize>().read() });
         assert_eq!((unsafe { index.read() }, count, marked, first, second), (Kind::Index as u8, 130, 2, 128, 256));
+    }
+
+    #[test]
+    fn the_kinds_handed_to_the_compiler_name_each_values_kind_byte_and_whether_it_is_plain_or_stamped() {
+        let text = "(record point x) \
+                    (list () false true 1 1.5 (float32 1.5) (* 4294967296 4294967296) 'a :a '(1) {:a 1} #{1} [1] \
+                    (point :x 1) \"more than fourteen\" \"short\" (fn (x) x))";
+        let loaded = interpreter().load(text).unwrap().into_value();
+        let Value::Cons(cell) = Value::list(&[Value::Integer(1)]) else { panic!("a list") };
+        let Value::Handle(handle) = Handle::reader("lines", Reader::Lines(Box::default())) else { panic!("a handle") };
+        let built = [Value::Gone, Value::Handle(handle), Value::Comma(Counted::clone(&cell)), Value::CommaAt(cell)];
+        let samples: Vec<Value> = stepping::items(&loaded).owned().unwrap().into_iter().chain(built).collect();
+        let names = [
+            "empty", "false", "true", "integer", "float", "float32", "big", "symbol", "keyword", "cons", "table",
+            "set", "vector", "record", "string", "short", "function", "gone", "handle", "comma", "comma-at",
+        ];
+        assert_eq!(samples.len(), names.len());
+        for (sample, name) in samples.into_iter().zip(names) {
+            let kind = unsafe { (&raw const sample).cast::<u8>().read() };
+            assert_eq!(KINDS[usize::from(kind)], name);
+            assert_eq!(sample.is_plain(), PLAIN.contains(&name), "{name}");
+            let stamped = matches!(sample, Value::Table(..) | Value::Set(..) | Value::Vector(..) | Value::String(..));
+            assert_eq!(stamped, STAMPED.contains(&name), "{name}");
+        }
     }
 
     #[test]

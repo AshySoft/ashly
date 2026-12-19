@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::mem;
+use std::mem::{self, offset_of};
 use std::ops::Deref;
 use std::slice;
 
@@ -17,6 +17,10 @@ use crate::vector::{Item, Vector};
 
 const NONE: u32 = u32::MAX;
 const GROWN: u64 = u64::MAX;
+
+pub(crate) const GENERATION: usize = generation::<Table>();
+
+const _: () = assert!(generation::<Vector>() == GENERATION && generation::<Text>() == GENERATION);
 
 pub(crate) trait Contents: Clone + 'static {
     const MADE: Made;
@@ -93,6 +97,10 @@ struct Records {
 pub struct Stamped<T> {
     records: Cell<Option<Counted<Records>>>,
     contents: Lent<T, Cell<u32>>,
+}
+
+const fn generation<T: Contents>() -> usize {
+    Counted::<Stamped<T>>::BODY + offset_of!(Stamped<T>, contents) + offset_of!(Lent<T, Cell<u32>>, beside)
 }
 
 pub(crate) enum View<'a, T> {

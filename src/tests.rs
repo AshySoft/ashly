@@ -43,6 +43,7 @@ mod lists;
 mod literals;
 mod load;
 mod lookup;
+mod machine_code;
 mod macros;
 mod math;
 mod memory;
