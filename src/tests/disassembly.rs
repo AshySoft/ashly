@@ -240,6 +240,39 @@ fn a_declared_local_is_checked_where_it_takes_a_value_and_a_result_before_each_r
 }
 
 #[test]
+fn a_declared_result_is_checked_once_on_each_path_leaving_the_function() {
+    let paths = [
+        ("(let ((y x)) y)", 1, 1),
+        ("(g x)", 1, 1),
+        ("(case x (1 'a) (2 'b))", 3, 3),
+        ("(try x (fn (e k) 2))", 2, 2),
+        ("(return f x)", 2, 2),
+        ("(return f (if x 'a 1)) 2", 3, 3),
+        ("(block b (return b x))", 2, 2),
+        ("(try (return f x) (fn (e k) 2)) 3", 2, 2),
+        ("(try (return f (g x)) (fn (e k) 2)) 3", 2, 2),
+        ("(+ 1 (try (return f x) (fn (e k) 2)))", 2, 2),
+        ("(map (fn (y) (return f y)) x) 3", 1, 2),
+        ("(defer 1) (return f x)", 1, 2),
+        ("(block b (try (return b x) (fn (e k) 2)))", 2, 2),
+        ("(block b (call (fn () (return b x))))", 1, 1),
+    ];
+    for (body, checks, returns) in paths {
+        let listing = disassembled(&format!("(fn g (x) x) (fn f (x) (declare :result :int) {body})")).concat();
+        let own: Vec<&str> = listing
+            .lines()
+            .skip_while(|line| !line.starts_with("fn f"))
+            .skip(1)
+            .take_while(|line| !line.is_empty())
+            .map(|line| &line[18..])
+            .collect();
+        let checked = own.iter().filter(|op| op.starts_with("typed") && op.ends_with("result of f")).count();
+        let returned = own.iter().filter(|op| op.starts_with("return")).count();
+        assert_eq!((checked, returned), (checks, returns), "{body}\n{listing}");
+    }
+}
+
+#[test]
 fn a_reference_lists_as_the_function_itself_or_the_local_function_it_takes() {
     let listing = disassembled("(fn f () 1) (list #'f (flet ((g () 2)) #'g))").remove(1);
     assert!(listing.contains("constant #[function f] to 0\n"), "{listing}");

@@ -1947,8 +1947,13 @@ impl Interpreter {
     #[inline(never)]
     fn repay(&mut self, slot: usize) -> Result<(), Error> {
         let Self { machine, symbols, .. } = self;
+        let returning = &machine.current.code;
+        let own = returning.result.get().map(|&typed| returning.typed[typed].kind());
         let unpaid = machine.current.owed.iter().rev().find_map(|(code, at)| {
             let typed = *code.result.get().expect("a function owed a result declares it");
+            if own == Some(code.typed[typed].kind()) {
+                return None;
+            }
             typed_as(&machine.stack.slots[slot], code, typed, symbols).err().map(|fault| (fault, *at))
         });
         match unpaid {

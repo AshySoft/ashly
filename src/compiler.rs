@@ -149,10 +149,13 @@ impl<'a> Compiler<'a> {
     }
 
     fn close(&mut self, at: Position, landing: Option<usize>) -> Counted<Code> {
+        let depth = self.state().depth;
+        self.exit(at);
         if let Some(catch) = landing {
             self.patch(catch);
+            self.state().depth = depth;
+            self.emit(Slow::Return, at);
         }
-        self.exit(at);
         let mut state = self.states.pop().expect("a function is being compiled");
         let end = state.code.ops.len();
         for (index, _) in state.open.drain(..) {
@@ -1302,18 +1305,12 @@ impl<'a> Compiler<'a> {
     }
 
     fn exit(&mut self, at: Position) {
-        if let Some(Ending { last, .. }) = self.state().ending {
-            self.result(last);
+        let state = self.state();
+        if let (Some(&typed), Some(Ending { last, .. })) = (state.code.result.get(), &state.ending) {
+            let (slot, last) = (state.depth - 1, *last);
+            self.emit(Slow::Typed { slot, typed, called: false }, last);
         }
         self.emit(Slow::Return, at);
-    }
-
-    fn result(&mut self, at: Position) {
-        let state = self.state();
-        if let Some(&typed) = state.code.result.get() {
-            let slot = state.depth - 1;
-            self.emit(Slow::Typed { slot, typed, called: false }, at);
-        }
     }
 
     fn checking_at(&mut self, at: Position, compile: impl FnOnce(&mut Self)) {
@@ -1400,11 +1397,12 @@ impl<'a> Compiler<'a> {
             self.state().depth = depth + 1;
             return;
         }
+        let own = self.declares(block);
         self.node(value, false);
         if stickers > 0 {
             self.emit(Slow::Unstick(stickers), at);
         }
-        for _ in 0..caught {
+        for _ in 0..caught + usize::from(own && block.nonlocal.get()) {
             self.emit(Slow::Uncatch, at);
         }
         for _ in 0..windows {
@@ -1414,8 +1412,10 @@ impl<'a> Compiler<'a> {
         if values + builders > 0 {
             self.emit(Slow::Unwind { values, builders }, at);
         }
-        if self.declares(block) {
-            self.result(at);
+        if own {
+            self.checking_at(at, |compiler| compiler.exit(at));
+            self.state().depth = depth + 1;
+            return;
         }
         let jump = self.emit(Slow::Jump(0), at);
         self.state().exits[exit].jumps.push(jump);
