@@ -44,7 +44,7 @@ use crate::strings::{
 use crate::tls::Tls;
 use crate::url::Url;
 use crate::value::{Cons, Float, Float32, Function, Inside, Runs, Symbol, Symbols, Value};
-use crate::vector::{ANY, ELEMENTS, Element, Item, Vector, element_at, filled, made, of, vector};
+use crate::vector::{ELEMENTS, Element, Item, Vector, element_at, filled, made, of, vector};
 use crate::walk::{
     Walk, chain, drop, flatten, half, lone, mismatch, opened, partition, replace, search, sequence, slice, start, take,
     zip,
@@ -988,11 +988,7 @@ pub(crate) fn compute(
         (Builtin::Walker, [series, fallback]) => walker(series, fallback),
         (Builtin::Rows, [values]) => rows(values),
         (Builtin::Literal, [numbers]) => made(&stepping::items(numbers).owned()?),
-        (Builtin::VectorType, [value]) => Ok(match of(value)?.item() {
-            Item::Number(element) => Value::Keyword(symbols.keyword(element.name())),
-            Item::Record(made_as) => Value::Symbol(made_as.name.clone()),
-            Item::Any => Value::Keyword(symbols.keyword(ANY)),
-        }),
+        (Builtin::VectorType, [value]) => Ok(of(value)?.item().named(symbols)),
         (Builtin::Nth, [list, index]) => nth(list, index),
         (Builtin::Reverse, [collection]) => reverse(collection),
         (Builtin::Distinct, [list]) => distinct(list),

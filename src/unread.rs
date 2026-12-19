@@ -68,26 +68,32 @@ impl Interpreter {
     #[cold]
     #[inline(never)]
     fn read_core(&mut self, unread: Unread) {
+        let stop = mem::take(&mut self.stop);
+        self.unseen(DEPTH, |interpreter| interpreter.define_core(unread));
+        self.stop = stop;
+    }
+
+    pub(crate) fn unseen<T>(&mut self, depth: usize, run: impl FnOnce(&mut Self) -> T) -> T {
         let (started, counts) = (uptime(), made::counts());
         let (above, raised) = self.machine.above();
         let mut machine = mem::replace(&mut self.machine, above);
         let unit = mem::take(&mut self.unit);
-        let stop = mem::take(&mut self.stop);
-        let depths = (mem::replace(&mut self.depth_limit, DEPTH), mem::replace(&mut self.fast_depth, DEPTH));
+        let depths = (mem::replace(&mut self.depth_limit, depth), mem::replace(&mut self.fast_depth, depth));
         let (carried, numbered) = (self.carried.take(), self.symbols.renumber(HashMap::default()));
         let (disassembly, profile, sticking) = (self.disassembly.take(), self.profile.take(), self.sticking.take());
-        self.define_core(unread);
+        let ran = run(self);
         (self.disassembly, self.profile, self.sticking) = (disassembly, profile, sticking);
         self.carried.replace(carried);
         self.symbols.renumber(numbered);
         (self.depth_limit, self.fast_depth) = depths;
         mem::swap(&mut self.machine, &mut machine);
         self.machine.back(machine, raised);
-        (self.unit, self.stop) = (unit, stop);
+        self.unit = unit;
         made::restore(counts);
         if let Some(profile) = &mut self.profile {
             profile.leave_out(elapsed(started));
         }
+        ran
     }
 
     fn unread_text(&self, source: u32) -> &'static str {

@@ -290,6 +290,14 @@ impl Item {
         }
     }
 
+    pub(crate) fn named(&self, symbols: &mut Symbols) -> Value {
+        match self {
+            Self::Number(element) => Value::Keyword(symbols.keyword(element.name())),
+            Self::Record(made_as) => Value::Symbol(made_as.name.clone()),
+            Self::Any => Value::Keyword(symbols.keyword(ANY)),
+        }
+    }
+
     pub(crate) fn bytes(&self) -> usize {
         match self {
             Self::Number(element) => element.bytes(),
