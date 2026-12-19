@@ -14,7 +14,7 @@ use crate::printer::grouped;
 use crate::value::{Symbols, Value};
 
 const DEPTH: usize = 10_000;
-const ENTRY: &str = "read-analysis";
+const READ: &str = "read-analysis";
 
 macro_rules! tagged {
     ($($tagged:ident { $($variant:ident: $tag:literal),* $(,)? })*) => {
@@ -99,18 +99,19 @@ struct Handing<'s> {
     groups: Numbered<Group>,
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "a script's code reaches the compiler once it makes machine code"))]
 impl Interpreter {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "a script's code reaches the compiler once it makes machine code")
-    )]
     pub(crate) fn read_analysis(&mut self, node: &Node) -> Result<Value, Error> {
+        self.compiled(READ, node)
+    }
+
+    fn compiled(&mut self, entry: &str, node: &Node) -> Result<Value, Error> {
         self.unseen(DEPTH, |interpreter| {
             let source = interpreter.load_once(COMPILER, None, node.at, 0)?;
             let analysis = Handing::new(&mut interpreter.symbols).analysis(node);
-            let entry = interpreter.symbols.intern(home(source), ENTRY);
-            let read = interpreter.function(&entry).expect("the compiler defines its entry");
-            interpreter.expand_with(&read, &[&analysis], node.at)
+            let entry = interpreter.symbols.intern(home(source), entry);
+            let entered = interpreter.function(&entry).expect("the compiler defines its entries");
+            interpreter.expand_with(&entered, &[&analysis], node.at)
         })
     }
 }
