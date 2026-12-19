@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::process::{Command, Output, Stdio};
 
 const ASHLY: &str = env!("CARGO_BIN_EXE_ashly");
@@ -135,16 +135,16 @@ fn ashly_ends_quietly_with_status_1_when_what_it_writes_cannot_be_written() {
     }
     let dir = directory.to_str().expect("the path is text");
     for words in [&["-e", "(sleep 0.3) 1"][..], &["fmt", dir], &["fmt", "--check", dir], &["test", dir], &["--help"]] {
-        let mut ran = Command::new(ASHLY)
+        let (reader, writer) = io::pipe().expect("a pipe is made");
+        drop(reader);
+        let ran = Command::new(ASHLY)
             .args(words)
             .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+            .stdout(writer.try_clone().expect("the pipe's end is shared"))
+            .stderr(writer)
+            .status()
             .expect("ashly runs");
-        drop(ran.stdout.take());
-        drop(ran.stderr.take());
-        assert_eq!(ran.wait().expect("ashly ends").code(), Some(1), "{words:?}");
+        assert_eq!(ran.code(), Some(1), "{words:?}");
     }
 }
 
