@@ -11,6 +11,10 @@ mod calls;
 mod change;
 mod code;
 mod collector;
+#[cfg(feature = "compiled-code")]
+#[cfg_attr(not(test), expect(dead_code, reason = "code is placed once compiled code runs"))]
+#[allow(unsafe_code)]
+mod compiled;
 mod compiler;
 mod compression;
 mod csv;

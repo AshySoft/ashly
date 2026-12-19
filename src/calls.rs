@@ -18,6 +18,8 @@ use windows as system;
 
 pub(crate) use sync::{Lock, Once, Ticker, Working};
 use system::Timer;
+#[cfg(all(windows, feature = "compiled-code"))]
+pub(crate) use system::done;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use system::refuse;
 #[cfg(any(windows, target_os = "macos"))]

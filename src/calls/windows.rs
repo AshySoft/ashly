@@ -63,7 +63,7 @@ fn last_code() -> u32 {
     unsafe { GetLastError() }
 }
 
-fn done(status: i32) -> io::Result<()> {
+pub(crate) fn done(status: i32) -> io::Result<()> {
     if status == 0 { Err(failed(last_code())) } else { Ok(()) }
 }
 

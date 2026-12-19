@@ -160,7 +160,7 @@ pub(crate) fn unhex(text: &str) -> Vec<u8> {
     (0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap()).collect()
 }
 
-#[cfg(any(target_os = "linux", feature = "tls"))]
+#[cfg(any(target_os = "linux", feature = "tls", feature = "compiled-code"))]
 pub(crate) fn alone(test: &str) -> Option<std::process::Command> {
     const ALONE: &str = "ASHLY_TEST_ALONE";
     if std::env::var_os(ALONE).is_some() {
@@ -171,7 +171,7 @@ pub(crate) fn alone(test: &str) -> Option<std::process::Command> {
     Some(child)
 }
 
-#[cfg(any(target_os = "linux", feature = "tls"))]
+#[cfg(any(target_os = "linux", feature = "tls", feature = "compiled-code"))]
 pub(crate) fn passed(ran: &std::process::Output) {
     let (shown, errors) = (String::from_utf8_lossy(&ran.stdout), String::from_utf8_lossy(&ran.stderr));
     assert!(ran.status.success() && shown.contains("1 passed"), "{}: {shown}{errors}", ran.status);
