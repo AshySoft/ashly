@@ -80,15 +80,16 @@ pub(crate) fn serve_on(
         interpreter.debug(move |interpreter, level| debugging.debug(interpreter, level));
     }
     while let Ok(request) = server.received.recv() {
-        server.serve(interpreter, &request)?;
+        let parts = read(interpreter, &request);
+        server.serve(interpreter, &parts)?;
     }
     Ok(())
 }
 
 impl<W: Write> Server<W> {
-    fn serve(&self, interpreter: &mut Interpreter, request: &str) -> io::Result<()> {
+    fn serve(&self, interpreter: &mut Interpreter, parts: &[HostValue]) -> io::Result<()> {
         let module = interpreter.prompt_module().to_owned();
-        let (reply, compiled, armed) = answer(interpreter, &self.session, request);
+        let (reply, compiled, armed) = answer(interpreter, &self.session, parts);
         interpreter.stop_flag().store(self.closed.load(Ordering::Relaxed), Ordering::Relaxed);
         self.waiting.fetch_sub(1, Ordering::Relaxed);
         let mut output = self.output.borrow_mut();
@@ -128,7 +129,8 @@ impl<W: Write> Server<W> {
                 continue;
             };
             interpreter.stop_flag().store(self.closed.load(Ordering::Relaxed), Ordering::Relaxed);
-            match debugged(interpreter, &self.session, level, &request) {
+            let parts = read(interpreter, &request);
+            match debugged(interpreter, &self.session, level, &parts) {
                 Debugged::Answer(reply) => {
                     self.waiting.fetch_sub(1, Ordering::Relaxed);
                     if self.say(&reply).is_err() {
@@ -148,7 +150,7 @@ impl<W: Write> Server<W> {
                     self.quitting.set(true);
                 }
                 Debugged::Other => {
-                    if self.serve(interpreter, &request).is_err() {
+                    if self.serve(interpreter, &parts).is_err() {
                         self.quitting.set(true);
                     }
                 }
@@ -221,12 +223,17 @@ fn send(output: &mut impl Write, message: &str) -> io::Result<()> {
     output.flush()
 }
 
-fn answer(interpreter: &mut Interpreter, session: &RefCell<Session>, request: &str) -> (String, Compiled, Armed) {
+fn read(interpreter: &mut Interpreter, request: &str) -> Vec<HostValue> {
     let read = interpreter.read(request).unwrap_or_default();
-    let parts = read.first().and_then(HostValue::elements).unwrap_or_default();
-    let (Some(kind), Some(id)) =
-        (parts.first().and_then(HostValue::as_keyword), parts.get(1).and_then(HostValue::as_integer))
-    else {
+    read.first().and_then(HostValue::elements).unwrap_or_default()
+}
+
+fn kind_and_id(parts: &[HostValue]) -> Option<(&str, i64)> {
+    Some((parts.first()?.as_keyword()?, parts.get(1)?.as_integer()?))
+}
+
+fn answer(interpreter: &mut Interpreter, session: &RefCell<Session>, parts: &[HostValue]) -> (String, Compiled, Armed) {
+    let Some((kind, id)) = kind_and_id(parts) else {
         return ("(:error -1 \"malformed request\")".to_owned(), None, None);
     };
     let stuck = matches!((kind, parts.len()), ("load", 4) | ("compile" | "inspect", 7));
@@ -236,7 +243,7 @@ fn answer(interpreter: &mut Interpreter, session: &RefCell<Session>, request: &s
             None => return (replied(id, None), None, None),
         }
     }
-    let parts = if stuck { &parts[..parts.len() - 1] } else { &parts[..] };
+    let parts = if stuck { &parts[..parts.len() - 1] } else { parts };
     let (reply, compiled) = answered(interpreter, session, kind, id, parts);
     (reply, compiled, stuck.then(|| (id, interpreter.armed_stickers())))
 }
@@ -443,12 +450,8 @@ fn frames_from(interpreter: &Interpreter, level: usize, from: usize) -> (String,
     (format!("({})", shown.collect::<Vec<_>>().join(" ")), count.saturating_sub(from + PAGE))
 }
 
-fn debugged(interpreter: &mut Interpreter, session: &RefCell<Session>, level: usize, request: &str) -> Debugged {
-    let read = interpreter.read(request).unwrap_or_default();
-    let parts = read.first().and_then(HostValue::elements).unwrap_or_default();
-    let (Some(kind), Some(id)) =
-        (parts.first().and_then(HostValue::as_keyword), parts.get(1).and_then(HostValue::as_integer))
-    else {
+fn debugged(interpreter: &mut Interpreter, session: &RefCell<Session>, level: usize, parts: &[HostValue]) -> Debugged {
+    let Some((kind, id)) = kind_and_id(parts) else {
         return Debugged::Other;
     };
     let Some(kind) = kind.strip_prefix("debug-") else { return Debugged::Other };
